@@ -12,6 +12,9 @@ const code = async (work: Promise<unknown>) =>
 	((await work.catch((error: unknown) => error)) as { response?: { issues?: Array<{ code: string }> } }).response
 		?.issues?.[0]?.code;
 
+/** Still running whenever this test does. */
+const WELCOME_UNTIL = new Date(Date.now() + 90 * 86_400_000).toISOString();
+
 const welcome = (over: Partial<Coupon> = {}) =>
 	Coupon.parse({
 		id: 'cpn_w',
@@ -21,7 +24,7 @@ const welcome = (over: Partial<Coupon> = {}) =>
 		value: 5,
 		capINR: 500,
 		audience: { kind: 'firstOrder' },
-		validUntil: '2027-03-31T18:29:59.000Z',
+		validUntil: WELCOME_UNTIL,
 		newsletterWelcome: true,
 		...over,
 	});
@@ -117,7 +120,7 @@ describe('the newsletter for guests (consent brief, 23 Dec 2026)', () => {
 				capINR: 500,
 				minOrderINR: 0,
 				firstOrderOnly: true,
-				validUntil: '2027-03-31T18:29:59.000Z',
+				validUntil: WELCOME_UNTIL,
 			},
 			couponEnded: false,
 		});

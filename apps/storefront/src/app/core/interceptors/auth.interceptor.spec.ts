@@ -244,7 +244,7 @@ describe('storefront AuthInterceptor', () => {
 			await expect(firstValueFrom(run('POST', CREDENTIAL_URL))).rejects.toBeInstanceOf(HttpErrorResponse);
 
 			expect(refreshCalls).toBe(0);
-			expect(authClear).toHaveBeenCalledOnce();
+			expect(authClear.mock.calls).toEqual([[false]]);
 		});
 
 		it('clears the session and surfaces the original 401 when rotation fails', async () => {
@@ -255,8 +255,38 @@ describe('storefront AuthInterceptor', () => {
 
 			expect(refreshCalls).toBe(1);
 			expect(handler.forwarded()).toHaveLength(1);
-			expect(authClear).toHaveBeenCalledOnce();
+			expect(authClear.mock.calls).toEqual([[true]]);
 			expect(notificationService.notification).toBe(false);
+		});
+
+		// A database that is away, or no connection, is no answer about the session: nobody is shown as signed in, but
+		// what this browser holds of the customer stays.
+		it.each([0, 500, 503])(
+			'never takes a renewal without an answer (%i) for a session that is over',
+			async (status) => {
+				refreshResult = () => throwError(() => new HttpErrorResponse({ status }));
+				handler.responder = () => throwError(unauthorized);
+
+				await expect(firstValueFrom(run('GET'))).rejects.toMatchObject({ status: 401 });
+
+				expect(authClear.mock.calls).toEqual([[false]]);
+			},
+		);
+
+		it('knows the session is over when the replay is refused for it', async () => {
+			handler.responder = (_req, index) =>
+				throwError(() =>
+					index === 0
+						? unauthorized()
+						: new HttpErrorResponse({
+								status: 401,
+								error: { error: { code: 'unauthorized', reason: 'session_revoked' } },
+							}),
+				);
+
+			await expect(firstValueFrom(run('GET'))).rejects.toMatchObject({ status: 401 });
+
+			expect(authClear.mock.calls).toEqual([[true]]);
 		});
 
 		// Loop prevention: one failed rotation is a verdict about the session, not something
@@ -280,7 +310,7 @@ describe('storefront AuthInterceptor', () => {
 
 			expect(refreshCalls).toBe(1);
 			expect(handler.forwarded()).toHaveLength(2);
-			expect(authClear).toHaveBeenCalledOnce();
+			expect(authClear.mock.calls).toEqual([[false]]);
 		});
 
 		// The replay failing for an unrelated reason says nothing about the session.
@@ -393,7 +423,7 @@ describe('storefront AuthInterceptor', () => {
 
 			expect(csrfCalls).toBe(0);
 			expect(refreshCalls).toBe(1);
-			expect(authClear).toHaveBeenCalledOnce();
+			expect(authClear.mock.calls).toEqual([[true]]);
 		});
 
 		it('gives up when the rotation still fails after acquiring a token', async () => {
@@ -404,7 +434,7 @@ describe('storefront AuthInterceptor', () => {
 
 			expect(csrfCalls).toBe(1);
 			expect(refreshCalls).toBe(2);
-			expect(authClear).toHaveBeenCalledOnce();
+			expect(authClear.mock.calls).toEqual([[false]]);
 		});
 
 		// Server rendering has no cookie jar to populate and no user agent to carry the
@@ -434,7 +464,7 @@ describe('storefront AuthInterceptor', () => {
 			// populate and no user agent to carry the result, so both could only ever fail.
 			expect(refreshCalls).toBe(0);
 			expect(csrfCalls).toBe(0);
-			expect(authClear).toHaveBeenCalledOnce();
+			expect(authClear.mock.calls).toEqual([[false]]);
 		});
 	});
 
@@ -520,7 +550,7 @@ describe('storefront AuthInterceptor', () => {
 			await expect(firstValueFrom(run('GET'))).rejects.toMatchObject({ status: 401 });
 
 			expect(refreshCalls).toBe(0);
-			expect(authClear).toHaveBeenCalled();
+			expect(authClear.mock.calls).toEqual([[true]]);
 			expect(handler.forwarded()).toHaveLength(1);
 		});
 
@@ -534,7 +564,7 @@ describe('storefront AuthInterceptor', () => {
 			it('asks once more as a guest, so a page anyone may use still answers', async () => {
 				endedSession(of(new HttpResponse({ status: 200, body: 'guest bag' })));
 				await expect(firstValueFrom(run('GET'))).resolves.toMatchObject({ body: 'guest bag' });
-				expect(authClear).toHaveBeenCalled();
+				expect(authClear.mock.calls).toEqual([[true]]);
 				expect(handler.forwarded()).toHaveLength(2);
 			});
 

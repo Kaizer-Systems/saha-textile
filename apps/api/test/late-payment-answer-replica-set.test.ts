@@ -13,7 +13,7 @@ import {
 } from '@saha-textile/adapters-db-mongo';
 import { Order, PaymentAttempt } from '@saha-textile/contracts';
 import type { PaymentReport } from '@saha-textile/core-domain';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { shopper } from './checkout-copy';
 import { Bank, paymentsCopy } from './payments-copy';
@@ -169,6 +169,54 @@ describe.skipIf(!hasMongoEnv())('a gateway’s answer that arrives after a newer
 		// Nothing is left for the timed check to put right.
 		await copy(bank).sweep(NEXT_DAY);
 		expect(await page(bank)).toBe('paid');
+	});
+
+	describe('a final answer, when the server stops before the order has followed it', () => {
+		const flagged = () =>
+			OrderModel.updateOne(
+				{ _id: 'ord_1' },
+				{
+					$set: {
+						paymentReview: { attemptId: ATTEMPT_ID, reason: 'paymentNotFinal', at: NOW.toISOString() },
+					},
+				},
+			);
+		const order = async () => (await orders.findById('ord_1')) as Order;
+		const bankSays = (state: PaymentReport['state']) => {
+			const bank = new Bank();
+			bank.says.set(ATTEMPT_ID, { state });
+			return bank;
+		};
+		const asked = (bank: Bank) => stored().then((attempt) => copy(bank).settle(attempt, undefined, NOW));
+
+		it('not paid: kept with the pieces that go back and the flag that comes off, or not at all', async () => {
+			await flagged();
+			const before = await order();
+			const bank = bankSays('failed');
+			vi.spyOn(stock, 'release').mockRejectedValueOnce(new Error('the server stopped'));
+			await expect(asked(bank)).rejects.toThrow('the server stopped');
+			expect(await stored()).toMatchObject({ state: 'pending' });
+			expect(await order()).toMatchObject({ revision: before.revision, holdUntil: before.holdUntil });
+
+			expect(await asked(bank)).toMatchObject({ state: 'failed', nextCheckAt: null });
+			const after = await order();
+			expect(after).toMatchObject({ status: 'awaiting_payment', holdUntil: null, paymentReview: null });
+			expect(after.lines.map((line) => line.held)).toEqual([false]);
+		});
+
+		it('given back by the gateway itself: kept with the flag that comes off, or not at all', async () => {
+			await flagged();
+			const bank = bankSays('refunded');
+			vi.spyOn(MongoAdminOrderRepository.prototype, 'update').mockRejectedValueOnce(
+				new Error('the server stopped'),
+			);
+			await expect(asked(bank)).rejects.toThrow('the server stopped');
+			expect(await stored()).toMatchObject({ state: 'pending' });
+			expect((await order()).paymentReview).toMatchObject({ reason: 'paymentNotFinal' });
+
+			expect(await asked(bank)).toMatchObject({ state: 'refunded', nextCheckAt: null });
+			expect((await order()).paymentReview).toBeNull();
+		});
 	});
 
 	it('"pending" leaves the refund of a payment that came after the order was cancelled', async () => {

@@ -633,10 +633,10 @@ describe('locking the month from the days (AT2)', () => {
 });
 
 describe('a month locked between the reading and the saving', () => {
-	/** Open when it is first read, locked by somebody else once the step that saves reads it again. */
-	const lockedMeanwhile = () => {
-		const made = build({ access: { maySeeAll: true } });
-		made.monthStore.get.mockResolvedValueOnce(null).mockResolvedValue(NOV());
+	/** Open until the step that saves has the month's turn: whoever had it before has locked the month. */
+	const locksMeanwhile = (made: ReturnType<typeof build>) => {
+		const takeTurns = async () => void made.monthStore.get.mockResolvedValue(NOV());
+		Reflect.set(made.service, 'turns', { takeTurns });
 		return made;
 	};
 	const leave = { leaveKey: 'CL', from: '2026-11-26', to: '2026-11-26', half: false, reason: '' };
@@ -647,16 +647,17 @@ describe('a month locked between the reading and the saving', () => {
 		['a second lock', (service) => service.lock(accountant, '2026-11', new Date('2026-12-01T05:00:00Z'))],
 	];
 	it.each(saves)('refuses %s', async (_what, save) => {
-		const { service, days, monthStore } = lockedMeanwhile();
+		const { service, days, monthStore } = locksMeanwhile(build({ access: { maySeeAll: true } }));
 		await expect(save(service)).rejects.toSatisfy((e) => code(e) === 'attendance_locked');
 		expect(days.save).not.toHaveBeenCalled();
 		expect(monthStore.save).not.toHaveBeenCalled();
 	});
 
 	it('refuses a mark out', async () => {
-		const { service, days, monthStore } = build();
+		const made = build();
+		const { service, days } = made;
 		await service.markIn(staff('priya'), at('10:00'));
-		monthStore.get.mockResolvedValueOnce(null).mockResolvedValue(NOV());
+		locksMeanwhile(made);
 		await expect(service.markOut(staff('priya'), at('19:00'))).rejects.toSatisfy(
 			(e) => code(e) === 'attendance_locked',
 		);

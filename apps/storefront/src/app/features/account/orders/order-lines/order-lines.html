@@ -40,8 +40,8 @@
 					</a>
 					{{ 'my_order_replaced_by_rest' | transloco }}
 				</small>
-				} } @if (where()[line.lineId]; as parts) {
-				<!-- OD11 S1–S2: which parcel holds the piece. -->
+				} } @if (!part.left && where()[line.lineId]; as parts) {
+				<!-- OD11 S1–S2: which parcel holds the piece; one that couldn't be sent is in none. -->
 				<span class="st-piece-chip">
 					@for (part of parts; track $index) { {{ part.key | transloco: part.params }}@if (!$last) { · } }
 				</span>

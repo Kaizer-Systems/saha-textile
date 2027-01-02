@@ -22,6 +22,7 @@ describe('self-invoices gateway (D2–D4)', () => {
 				'/admin/accounts/payment-vouchers',
 			],
 			[gateway.create({} as never), 'POST', base],
+			[gateway.createIssued({ version: 2 } as never), 'POST', `${base}/issue`],
 			[gateway.save('s/1', {} as never), 'PUT', `${base}/s%2F1`],
 			[gateway.remove('s1'), 'DELETE', `${base}/s1`],
 			[gateway.get('s1'), 'GET', `${base}/s1`],

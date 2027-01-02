@@ -101,6 +101,7 @@ describe('CartLinesService', () => {
 		it('answers an empty cart for a stranger, without storing one', async () => {
 			expect(await h.service.current({})).toEqual({
 				id: null,
+				ofAccount: false,
 				currency: 'INR',
 				lines: [],
 				subtotalINR: 0,
@@ -278,7 +279,7 @@ describe('CartLinesService', () => {
 			const refused = await h.service.add(falseChoice, {}).catch((error: unknown) => error);
 			expect(refused).toBeInstanceOf(BadRequestException);
 			expect((refused as BadRequestException).getResponse()).toMatchObject({
-				issues: [{ code: 'unknown_option' }],
+				issues: [{ code: 'unknown_option', path: 'addons', params: { name: 'Silk' } }],
 			});
 		});
 
@@ -399,6 +400,14 @@ describe('CartLinesService', () => {
 			);
 			const kept = await h.service.update('a', { quantity: 1 }, signedIn);
 			expect(kept.lines).toHaveLength(2);
+
+			// Another tab gives the line its other colour while this edit is being priced: it is priced again with it.
+			h.carts.findByUserId.mockResolvedValue(owned([stored({ id: 'a', variationId: 'v2' })]));
+			h.carts.findByUserId.mockResolvedValueOnce(owned([stored({ id: 'a', variationId: 'v1' })]));
+			h.carts.save.mockClear();
+			const late = await h.service.update('a', { quantity: 4 }, signedIn);
+			expect(late.lines).toMatchObject([{ id: 'a', variationId: 'v2', quantity: 4 }]);
+			expect(h.carts.save).toHaveBeenCalledTimes(1);
 		});
 
 		it('removes a line', async () => {
@@ -417,7 +426,10 @@ describe('CartController', () => {
 			update: vi.fn(async () => view),
 			remove: vi.fn(async () => view),
 		};
-		const carts = { getCart: vi.fn(async () => ({ id: 'c1', guestToken: 'secret' })) };
+		const carts = {
+			getCart: vi.fn(async () => ({ id: 'c1', guestToken: 'secret' })),
+			mergeGuestCartForUser: vi.fn(async () => null),
+		};
 		const limits = { enforce: vi.fn(async () => {}) };
 		const controller = new CartController(carts as never, lines as never, limits as never, config);
 		return { controller, lines, carts, limits, reply: { setCookie: vi.fn() } };
@@ -427,11 +439,28 @@ describe('CartController', () => {
 	const stranger = { ip: '1.1.1.1' } as never;
 
 	it('reads with the session and the cookie', async () => {
-		const { controller, lines } = harnessed();
-		await controller.current(guest, undefined);
+		const { controller, lines, carts, reply } = harnessed();
+		await controller.current(guest, undefined, reply as never);
 		expect(lines.current).toHaveBeenCalledWith({ principal: undefined, guestToken: 'g' });
-		await controller.current(stranger, shopper);
+		await controller.current(stranger, shopper, reply as never);
 		expect(lines.current).toHaveBeenLastCalledWith({ principal: shopper, guestToken: null });
+		await controller.current(guest, staff, reply as never);
+		expect(carts.mergeGuestCartForUser).not.toHaveBeenCalled();
+		expect(reply.setCookie).not.toHaveBeenCalled();
+	});
+
+	it('joins a bag that still waits for the account, and reads on when the store does not answer', async () => {
+		const { controller, lines, carts, reply } = harnessed();
+		carts.mergeGuestCartForUser.mockRejectedValueOnce(new Error('cart down'));
+		expect(await controller.current(guest, shopper, reply as never)).toBe(view);
+		expect(reply.setCookie).not.toHaveBeenCalled();
+		expect(await controller.current(guest, shopper, reply as never)).toBe(view);
+		expect(carts.mergeGuestCartForUser.mock.calls).toEqual([
+			['cus_1', 'g'],
+			['cus_1', 'g'],
+		]);
+		expect(reply.setCookie.mock.calls).toEqual([[cookie, '', expect.objectContaining({ maxAge: 0 })]]);
+		expect(lines.current).toHaveBeenCalledTimes(2);
 	});
 
 	it('issues the cookie for a new guest and renews it on each change', async () => {
@@ -452,6 +481,10 @@ describe('CartController', () => {
 		await controller.addLine({} as never, stranger, shopper, reply as never);
 		await controller.updateLine('l1', { quantity: 2 } as never, stranger, shopper, reply as never);
 		await controller.removeLine('l1', stranger, shopper, reply as never);
+		// A bag that still waits to join keeps the life it was given at the sign-in, never 30 days of its own.
+		await controller.addLine({} as never, guest, shopper, reply as never);
+		await controller.updateLine('l1', { quantity: 2 } as never, guest, shopper, reply as never);
+		await controller.removeLine('l1', guest, shopper, reply as never);
 		expect(reply.setCookie).not.toHaveBeenCalled();
 	});
 
@@ -499,7 +532,10 @@ describe('fabric by the metre in the cart (M02–M04, M08–M10)', () => {
 		carts.findByUserId.mockResolvedValue(owned([]));
 		await expect(
 			service.add({ productId: 'p1', quantity: 5, addons: [] }, { principal: shopper }),
-		).rejects.toBeInstanceOf(BadRequestException);
+		).rejects.toMatchObject({
+			status: 400,
+			response: { issues: [{ code: 'below_shortest_cut', path: 'quantity', params: { cutTenths: 10 } }] },
+		});
 		await expect(
 			service.add({ productId: 'p1', quantity: 46, addons: [] }, { principal: shopper }),
 		).rejects.toBeInstanceOf(ConflictException);
@@ -520,11 +556,14 @@ describe('fabric by the metre in the cart (M02–M04, M08–M10)', () => {
 		expect(view.subtotalINR).toBe(0);
 	});
 
-	it('keeps a piece line to 99', async () => {
+	it('keeps a piece line to 99, and says so with the refusal', async () => {
 		const { service, carts } = harness();
 		carts.findByUserId.mockResolvedValue(owned([]));
 		await expect(
 			service.add({ productId: 'p1', quantity: 100, addons: [] }, { principal: shopper }),
-		).rejects.toBeInstanceOf(BadRequestException);
+		).rejects.toMatchObject({
+			status: 400,
+			response: { issues: [{ code: 'too_many_pieces', path: 'quantity', params: { most: 99 } }] },
+		});
 	});
 });

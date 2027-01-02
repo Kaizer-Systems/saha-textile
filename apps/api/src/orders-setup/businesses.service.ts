@@ -169,6 +169,9 @@ const setOffChange = (setOff: SetOffSetting): PartChange => ({
 /** What the orders of a business without a contact have on them. */
 const NO_CONTACT = { email: null, mobile: null };
 
+const zoneUnknown = () =>
+	new BadRequestException(codedRefusal('zone_unknown', 'That zone does not exist', 'customer.zoneId'));
+
 @Injectable()
 export class BusinessesService {
 	constructor(
@@ -310,8 +313,8 @@ export class BusinessesService {
 		};
 	}
 
-	async get(id: string): Promise<Business> {
-		const business = await this.businesses.findById(id);
+	async get(id: string, context?: TransactionContext): Promise<Business> {
+		const business = await this.businesses.findById(id, context);
 		if (!business) throw new NotFoundException(codedRefusal('business_not_found', 'That business does not exist'));
 		return business;
 	}
@@ -421,6 +424,7 @@ export class BusinessesService {
 				this.transactions,
 				'business',
 				async (context) => {
+					await this.holdZone(zoneId);
 					const saved = await this.businesses.save(
 						build(await this.gstSideOf(input, context)),
 						null,
@@ -542,21 +546,28 @@ export class BusinessesService {
 		// Copy check 9: the business's orders keep the name they were placed under (as issued) and copy it into their
 		// search words; a new legal name joins those words in the rename's own transaction.
 		const renamed = input.legalName !== current.legalName;
+		const typed = businessOnRecord(build({ ...partyGst(typedGst(input)), supplier: null }));
 		const write = async (context: TransactionContext) => {
-			const next = build(await this.gstSideOf(input, context));
+			// Papers first: the step sees the database as it stood at its first read (`DetailSave.sameCopy`).
 			const { rows, said } = await this.details.keepParty(
 				{
 					subject: { kind: 'business', id },
 					rows: current.details,
 					was: businessOnRecord(current),
-					is: businessOnRecord(next),
+					is: typed,
 					madeAt: current.updatedAt,
 					change: input.change,
 					by: actor,
 					now: new Date(),
+					sameCopy: async () => {
+						const stored = await this.businesses.findById(id, context);
+						if (stored?.revision !== revision) throw new StaleRevisionError('business', id);
+					},
 				},
 				context,
 			);
+			if (zoneId && zoneId !== was?.zoneId) await this.holdZone(zoneId);
+			const next = build(await this.gstSideOf(input, context));
 			const done = await this.businesses.save(rows ? { ...next, details: rows } : next, revision, context);
 			if (renamed) await this.orders?.addBuyerSearchName({ businessId: id }, next.legalName, context);
 			// Messages about orders still under way go to the contact the business has now.
@@ -644,7 +655,10 @@ export class BusinessesService {
 		await this.zoneFor(zoneId, true);
 		const roles = { ...current.roles, customer: { ...customer, zoneId } };
 		const metadata = { from: customer.zoneId, to: zoneId };
-		return this.changePart(current, { values: { roles }, action: 'business.zone', metadata }, actor);
+		return this.transactions.withTransaction(async () => {
+			await this.holdZone(zoneId);
+			return this.changePart(current, { values: { roles }, action: 'business.zone', metadata }, actor);
+		});
 	}
 
 	async statement(id: string, query: LedgerQuery): Promise<LedgerStatement> {
@@ -814,8 +828,15 @@ export class BusinessesService {
 			);
 		}
 		const zone = await this.zones.findById(zoneId);
-		if (!zone || zone.status === 'archived')
-			throw new BadRequestException(codedRefusal('zone_unknown', 'That zone does not exist', 'customer.zoneId'));
+		if (!zone || zone.status === 'archived') throw zoneUnknown();
 		return zone.id;
+	}
+
+	/**
+	 * In the step that gives a business this zone: a zone deleted or archived since it was picked is refused, and one
+	 * deleted at the same moment meets this hold (`PriceZoneRepository.hold`). RETAIL can never go, so nothing holds it.
+	 */
+	private async holdZone(zoneId: string): Promise<void> {
+		if (zoneId !== RETAIL_ZONE_ID && !(await this.zones.hold(zoneId))) throw zoneUnknown();
 	}
 }

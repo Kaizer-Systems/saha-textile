@@ -1,4 +1,3 @@
-import { HttpClient } from '@angular/common/http';
 import { PLATFORM_ID, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
@@ -8,7 +7,6 @@ import { of } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { StorefrontAuthGateway } from '@core/auth/auth-gateway';
-import { rememberNotifyIntent } from '@core/catalog/notify-intent';
 import { AuthStore } from '@core/state/auth.store';
 import { AuthService } from '@data-access/services/auth.service';
 
@@ -47,7 +45,6 @@ const render = (platform = 'browser', notice: string | null = null) => {
 		loginWithPassword: vi.fn(async () => true),
 		verifyLoginOtp: vi.fn(async () => true),
 	};
-	const http = { post: vi.fn(() => of({})) };
 	const gateway = { sessionNotice: vi.fn(() => of(notice)) };
 	const router = { navigateByUrl: vi.fn(async () => true) };
 	const auth: { redirectUrl?: string } = {};
@@ -55,7 +52,6 @@ const render = (platform = 'browser', notice: string | null = null) => {
 	TestBed.configureTestingModule({
 		providers: [
 			{ provide: AuthStore, useValue: store },
-			{ provide: HttpClient, useValue: http },
 			{ provide: StorefrontAuthGateway, useValue: gateway },
 			{ provide: Router, useValue: router },
 			{ provide: AuthService, useValue: auth },
@@ -65,7 +61,7 @@ const render = (platform = 'browser', notice: string | null = null) => {
 	});
 	TestBed.overrideComponent(Login, { set: { imports: [], template: '' } });
 	const login = TestBed.createComponent(Login).componentInstance;
-	return { login, store, http, router, auth, gateway };
+	return { login, store, router, auth, gateway };
 };
 
 afterEach(() => {
@@ -106,13 +102,13 @@ describe('Login identifier', () => {
 		expect(login.identifier()).toBe('+9719000000000');
 	});
 
-	it('falls back to India and to empty text', () => {
+	it('is empty text while nothing is typed', () => {
 		const { login } = render();
 		login.form.patchValue({ email: null, phone: null, country_code: null });
 		login.selectChannel('email');
 		expect(login.identifier()).toBe('');
 		login.selectChannel('phone');
-		expect(login.identifier()).toBe('+91');
+		expect(login.identifier()).toBe('');
 	});
 });
 
@@ -251,18 +247,6 @@ describe('Login.submit with a password', () => {
 		await login.submit();
 		expect(router.navigateByUrl).toHaveBeenCalledWith('/checkout');
 		expect(auth.redirectUrl).toBeUndefined();
-	});
-
-	it('finishes a pending stock alert after signing in', async () => {
-		const { login, http } = filled();
-		rememberNotifyIntent(sessionStorage, 'red saree', 'SKU-1');
-		await login.submit();
-		expect(http.post).toHaveBeenCalledWith(
-			expect.stringContaining('/catalog/products/red%20saree/stock-alerts'),
-			{ variantSku: 'SKU-1' },
-			{ withCredentials: true },
-		);
-		expect(sessionStorage.getItem('st_notify_intent')).toBeNull();
 	});
 });
 

@@ -1,4 +1,4 @@
-import type { CarryingPaper } from '@saha-textile/core-domain';
+import type { CarryingPaper, TransactionContext } from '@saha-textile/core-domain';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { connectMongo, disconnectMongo } from '../src/connection';
@@ -395,5 +395,21 @@ describe.skipIf(!hasMongoEnv())('the papers that carry a detail (integration, rs
 		const fresh = await papers.freshEInvoices(places, '2099-03-09T05:00:00.000Z');
 		expect(fresh).toEqual([expect.objectContaining({ number: id('i1'), ackDate: AT })]);
 		expect(await papers.freshEInvoices(places, '2099-03-11T05:00:00.000Z')).toEqual([]);
+	});
+
+	it('gives a step the open work in the same order, also drafts of one day without a number', async () => {
+		const weaver = id('weaver');
+		const draft = { createdAt: AT, supplierId: weaver, status: 'draft', totalINR: 100, orderedValueINR: 100 };
+		await put(PurchaseReturnModel, 'r2', { ...draft, number: null });
+		await put(PurchaseReturnModel, 'r1', { ...draft, number: null });
+		// An order and a return may carry one number and one id.
+		await put(PurchaseReturnModel, 'two', draft);
+		await put(PurchaseOrderModel, 'two', draft);
+		const ids = async (context?: TransactionContext) =>
+			(await papers.openWork(weaver, context)).work.map((row) => row.id.replace(P, ''));
+		expect(await ids()).toEqual(['two', 'two', 'r1', 'r2']);
+		const inStep = await new MongoTransactionManager().withTransaction((context) => ids(context));
+		expect(inStep).toEqual(['two', 'two', 'r1', 'r2']);
+		expect(await papers.count(party(id('nobody')), null)).toEqual({ issued: 0, since: 0 });
 	});
 });

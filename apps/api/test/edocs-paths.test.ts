@@ -34,7 +34,7 @@ import { Draining } from '../src/infra/cluster/draining';
 import { StartupTasks } from '../src/infra/cluster/startup-tasks';
 import { clusterHarness } from './cluster-harness';
 import { MemoryLeases, MemorySignals } from './cluster-memory-ports';
-import { EINVOICE_LAW, companyWithTurnover } from './einvoice-law-stubs';
+import { EINVOICE_LAW, EVERY_GST_YEAR, companyWithTurnover } from './einvoice-law-stubs';
 
 /** Every path through the e-document settings, records and the order page's Generate (addendum 2, D1). */
 
@@ -107,6 +107,8 @@ interface Options {
 	/** The company's 2025-26 PAN turnover (e-invoicing applies above RS-LIMITS' limit). */
 	/** Null: nobody confirmed a turnover. */
 	turnoverINR?: number | null;
+	/** The years with that turnover; 2025-26 alone when left out. */
+	turnoverYears?: string[];
 	locations?: unknown[];
 	/** What the printed invoice names as its seller, and whether every record behind it could be read. */
 	paper?: Partial<DocumentIssuer>;
@@ -186,7 +188,7 @@ function setup(options: Options = {}) {
 		EINVOICE_LAW as never,
 		(options.turnoverINR === null
 			? { getProfile: async () => ({}) }
-			: companyWithTurnover(options.turnoverINR)) as never,
+			: companyWithTurnover(options.turnoverINR, options.turnoverYears)) as never,
 	);
 	const detailsOf = vi.fn(async () => ({
 		whole: options.paperWhole ?? true,
@@ -465,11 +467,22 @@ describe('Generate on the order page through an automatic path (D1, AE7)', () =>
 
 	it('cites the shipped invoice when none waits, and refuses where the law asks for no e-invoices', async () => {
 		const shipped = { ...INVOICE, shipmentId: 'shp_1' };
-		// ₹3 crore of PAN turnover: below RS-LIMITS' e-invoice limit on the invoice's date.
-		const { bridge, connect, calls } = setup({ invoices: [shipped], turnoverINR: 30_000_000 });
+		// ₹3 crore of PAN turnover in every year: below RS-LIMITS' e-invoice limit on the invoice's date.
+		const under = { turnoverINR: 30_000_000, turnoverYears: EVERY_GST_YEAR };
+		const { bridge, connect, calls } = setup({ invoices: [shipped], ...under });
 		await connect('irpDirect', null);
 		expect(await bridge.raise(order(), 'eInvoice')).toEqual({ kind: 'refused', message: 'einvoice_not_enabled' });
 		expect(calls.at(-1)).toMatchObject({ code: 'einvoice_not_enabled' });
+	});
+
+	it('says that it can’t be told yet while earlier years are not confirmed (SA-02)', async () => {
+		const { bridge, connect, calls } = setup({ invoices: [INVOICE], turnoverINR: 30_000_000 });
+		await connect('irpDirect', null);
+		expect(await bridge.raise(order(), 'eInvoice')).toEqual({
+			kind: 'refused',
+			message: 'einvoice_turnover_incomplete',
+		});
+		expect(calls.at(-1)).toMatchObject({ code: 'einvoice_turnover_incomplete' });
 	});
 
 	it('says that nobody confirmed a turnover, never that the law asks for none (NB-40)', async () => {

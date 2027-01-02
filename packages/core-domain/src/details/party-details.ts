@@ -35,8 +35,8 @@ export function businessOnRecord(business: Business): PartyOnRecord {
 	};
 }
 
-/** A supplier as its papers print it. */
-export const supplierOnRecord = (supplier: Supplier): PartyOnRecord => ({
+/** A supplier as its papers print it; the tax type is on none of them. */
+export const supplierOnRecord = (supplier: Omit<Supplier, 'taxType'>): PartyOnRecord => ({
 	legalName: supplier.legalName,
 	gstin: supplier.gstin,
 	pan: supplier.pan,

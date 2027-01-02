@@ -36,7 +36,7 @@ import { GiftCardPreview } from '@shared/ui/gift-card-preview/gift-card-preview'
 import { NoData } from '@shared/ui/no-data/no-data';
 import { ShopAddressForm } from '@shared/ui/shop-address-form/shop-address-form';
 import { translatedBreadcrumb } from '@shared/util/breadcrumb-i18n';
-import { refusedCountry } from '@shared/util/country-rows';
+import { saidRefusal, type SaidRefusal } from '@shared/util/shop-refusals';
 
 import { CheckoutGiftCards } from './checkout-gift-cards/checkout-gift-cards';
 import { PaymentCurrencyPopup, popupCurrencies } from './payment-currency-popup/payment-currency-popup';
@@ -98,14 +98,6 @@ const OWN_ORDER_REFUSALS = new Set([
 	'piece_order_being_paid',
 ]);
 
-/** What the page says when the server refuses to price a checkout, by the refusal's code. */
-const QUOTE_REFUSALS: Readonly<Record<string, string>> = {
-	saved_address_incomplete: 'chk_saved_address_incomplete',
-	address_missing: 'chk_saved_address_removed',
-	currency_unknown: 'chk_pay_off_noGateway',
-	country_not_offered: 'country_not_offered',
-};
-
 /** The server's answer to what was asked: asking the same again gets the same. Anything else may work a moment later. */
 const isRefused = (error: unknown): boolean =>
 	error instanceof HttpErrorResponse && [400, 404, 409, 422].includes(error.status);
@@ -128,7 +120,6 @@ type PayOff = NonNullable<CheckoutQuote['payBlocked']> | 'refused';
 /** "new" or a saved address's server id. */
 type Choice = 'new' | string;
 
-/** An amount in the order's currency, the way the shop writes money. */
 /**
  * The words after the amount in "You pay the rest, ₹3,500, by card…" (checkout and pay page). They start with the
  * comma, so the templates keep them in their own element right after the amount: a space before them would read
@@ -138,6 +129,7 @@ export function payRestTail(currency: string): string {
 	return currency === 'INR' ? 'chk_pay_rest_inr' : 'chk_pay_rest_paypal';
 }
 
+/** An amount in the order's currency, the way the shop writes money. */
 export function shopMoney(amount: number, currency: string): string {
 	if (currency === 'INR') return `₹${Math.round(amount).toLocaleString('en-IN')}`;
 	try {
@@ -424,18 +416,16 @@ export class Checkout {
 	readonly q = computed<CheckoutQuote | null>(() => this.quote.data() ?? null);
 	/**
 	 * Why the server priced nothing. A refusal says what to change: a saved address that needs a correction or is gone,
-	 * a typed one it can't use, a currency the shop no longer sells. Anything else is "try again".
+	 * what is wrong in a typed one, a country we don't offer, a currency the shop no longer sells. Anything else is
+	 * "check the address" for a typed one, or "try again".
 	 */
-	readonly quoteProblem = computed(() => {
+	readonly quoteProblem = computed<SaidRefusal>(() => {
 		const error = this.quote.error();
-		const words = QUOTE_REFUSALS[refusalCode(error, '')];
-		if (words) return words;
+		const said = saidRefusal(error, this.transloco);
+		if (said) return said;
 		const typed = this.delivery() === 'new' || (!this.billingSame() && this.billing() === 'new');
-		return typed && isRefused(error) ? 'chk_address_refused' : 'chk_quote_failed';
+		return { key: typed && isRefused(error) ? 'chk_address_refused' : 'chk_quote_failed', params: {} };
 	});
-
-	/** The country we don't offer that a saved or typed address names ("We don't offer …"). */
-	readonly quoteWords = computed(() => refusedCountry(this.quote.error(), this.transloco.getActiveLang()));
 
 	/** Pay was refused for too few pieces: from then on a line with fewer left than asked says so, and keeps Pay off. */
 	private readonly tooFewLeft = signal(false);
@@ -462,7 +452,7 @@ export class Checkout {
 	readonly payProblem = computed<string | null>(() => {
 		const refused = this.refusal()?.words;
 		if (refused) return refused;
-		if (this.quote.isError()) return this.transloco.translate(this.quoteProblem(), this.quoteWords());
+		if (this.quote.isError()) return this.transloco.translate(this.quoteProblem().key, this.quoteProblem().params);
 		const failed = this.error();
 		// Pay takes a balance's share before the bank's page opens. It stays the shopper's until the rest is paid.
 		return failed && this.balancesUsed() ? `${failed} ${this.transloco.translate('chk_balance_yours')}` : failed;
@@ -480,8 +470,10 @@ export class Checkout {
 		return amount ? `${amount < 0 ? '−' : '+'}${this.rupees(Math.abs(amount))}` : null;
 	});
 
+	/** An amount in the order's currency; rupees keep their paise, so a piece's share of a coupon reads as its row does. */
 	money(amount: number): string {
-		return shopMoney(amount, this.q()?.currency ?? this.currency());
+		const currency = this.q()?.currency ?? this.currency();
+		return currency === 'INR' ? this.rupees(amount) : shopMoney(amount, currency);
 	}
 
 	/** A coupon's rupees in the order's currency (the quote converts at the same rate as the total). */
@@ -492,8 +484,9 @@ export class Checkout {
 		return this.money(amountINR * rate);
 	}
 
+	/** Whole rupees as the shop writes them ("₹500"), and the paise a coupon leaves ("₹89.75"), so the rows add up. */
 	rupees(amount: number): string {
-		return shopMoney(amount, 'INR');
+		return Number.isInteger(amount) ? shopMoney(amount, 'INR') : rupees2(amount);
 	}
 
 	/** "₹500.00": a balance with paise, as the gift cards and wallet step writes it (brief S3). */
@@ -569,7 +562,8 @@ export class Checkout {
 		if (abroad) return t('chk_ship_abroad', { count: abroad.furtherUnits ?? 0 });
 		const charged = entries.filter((entry) => entry.result === 'productCharge' && entry.amountINR > 0);
 		const [first] = charged;
-		if (!first) return entries.length ? t('chk_ship_all_free') : '';
+		// A rule that charges one amount for the whole order has no piece to name: the amount beside it says it all.
+		if (!first) return entries.length && !q.shipping.charge ? t('chk_ship_all_free') : '';
 		const units = charged.reduce((sum, entry) => sum + (entry.units ?? 1), 0);
 		const unit = first.unitAmountINR ?? first.amountINR;
 		const free = entries.some((entry) => entry.result === 'free');

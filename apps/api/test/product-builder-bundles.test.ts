@@ -28,7 +28,7 @@ const kit = (over: Record<string, unknown> = {}) =>
 
 interface Options {
 	bundles?: boolean;
-	methods?: 'none' | 'missing' | 'found';
+	methods?: 'missing' | 'gone meanwhile' | 'found';
 	reader?: Record<string, unknown> | null;
 	listed?: (query: Record<string, unknown>) => Array<{ sku: string }>;
 }
@@ -75,11 +75,12 @@ function build(rows: Product[], options: Options = {}) {
 		putLive: vi.fn(async () => undefined),
 	};
 	const methods =
-		options.methods === 'missing'
-			? { findById: async () => null }
-			: options.methods === 'found'
-				? { findById: async () => ({ id: 'bpm_pieces_added_up' }) }
-				: null;
+		options.methods === undefined
+			? null
+			: {
+					findById: async () => (options.methods === 'missing' ? null : { id: 'bpm_pieces_added_up' }),
+					hold: async () => options.methods === 'found',
+				};
 	const service = new ProductBuilderService(
 		catalog as never,
 		products as never,
@@ -232,10 +233,13 @@ describe('product builder: bundles', () => {
 			response: { issues: [{ code: 'set_inside_a_set' }] },
 		});
 
-		const unpriced = build([kit(), product()], { methods: 'missing' });
-		await expect(unpriced.service.saveBundle('kit', write(), null)).rejects.toMatchObject({
-			response: { issues: [{ code: 'picked_price_method_not_found' }] },
-		});
+		for (const methods of ['missing', 'gone meanwhile'] as const) {
+			const unpriced = build([kit(), product()], { methods });
+			await expect(unpriced.service.saveBundle('kit', write(), null)).rejects.toMatchObject({
+				response: { issues: [{ code: 'picked_price_method_not_found', path: 'pricing.methodId' }] },
+			});
+			expect(unpriced.bundles.save).not.toHaveBeenCalled();
+		}
 	});
 
 	it('saves a live product’s set as live, with its worked-out stock', async () => {

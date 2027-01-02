@@ -113,6 +113,42 @@ describe('the order tree shared by the shop and staff orders (bundle builder bri
 		});
 	});
 
+	it('spreads what promotional gift card money paid of a set over its pieces, and keeps none on the set or a free item', () => {
+		const at = '2026-12-26T06:30:00.000Z';
+		const same = (amount: number) => amount;
+		const line = {
+			id: 's',
+			productId: 'set',
+			variationId: null,
+			quantity: 1,
+			unitPriceINR: 3_000,
+			mrpINR: null,
+			setHeading: 'components' as const,
+			children: [
+				child({ key: 'saree', priceINR: 2_000 }),
+				child({ key: 'blouse', priceINR: 1_000 }),
+				child({ role: 'free', key: 'bag' }),
+			],
+		};
+		const own = { lineId: 's', couponINR: 600, promoINR: 300 } as never;
+		expect(setLine(own, line)[0]).toMatchObject({ couponINR: 0, promoINR: 0 });
+		const money = (rows: ReturnType<typeof childLines>) =>
+			rows.map(({ couponINR, promoINR }) => [couponINR, promoINR]);
+		expect(money(childLines(line, own, same, 600, at, 300))).toEqual([
+			[400, 200],
+			[200, 100],
+			[0, 0],
+		]);
+		// A product's share stays on its own line, and its free items carry none.
+		const product = { ...line, setHeading: null, children: [child({ role: 'free', key: 'bag' })] };
+		expect(setLine(own, product)).toEqual([own]);
+		expect(money(childLines(product, own, same, 600, at, 300))).toEqual([[0, 0]]);
+		// An order that used none says nothing of it.
+		const plain = { lineId: 's' } as never;
+		expect(setLine(plain, line)[0]).not.toHaveProperty('promoINR');
+		expect(childLines(line, plain, same, 600, at)[0]).not.toHaveProperty('promoINR');
+	});
+
 	it('prices a piece of cloth per metre beside its MRP per metre: ₹200 against ₹240, not ₹20', () => {
 		const line = {
 			id: 's',

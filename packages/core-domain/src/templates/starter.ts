@@ -51,6 +51,7 @@ import { PARTNER_PAY, PARTNER_PAY_SET } from './partner-rules';
 import { BLOCKED_CREDIT, BLOCKED_CREDIT_SET } from './blocked-credit';
 import { CASH_EXCEPTIONS, CASH_EXCEPTIONS_SET } from './cash-exceptions';
 import { SMALL_SUPPLIER_RULES, SMALL_SUPPLIER_SET } from './small-supplier-rules';
+import { TDS_FORM_SET, TDS_FORMS } from './tds-forms';
 import { CASH_LEDGERS, PETTY_GROUP } from '../cash/cash-rules';
 import { BANK_LEDGERS } from '../bank/bank-rules';
 import { DISPUTE_LEDGERS } from '../disputes/dispute-rules';
@@ -874,6 +875,15 @@ export function starterTemplates(now: string): AccountsTemplate[] {
 				TDS_CHALLAN_LINES,
 				'Income-tax Act 2025 s.393, Forms 140 and 141, ITNS 281N; to be confirmed by the CA.',
 				'2026-12-25',
+			),
+		]),
+		// What each TDS statement is called, by the day the sum was paid or credited: Form 26Q, or Form 140 from the 2025 Act.
+		template(TDS_FORM_SET, 'taxRules', 'TDS statements: the forms’ names', { all: true, kinds: [] }, [
+			version(
+				1,
+				TDS_FORMS,
+				'Income-tax Rules 1962 and 2026, and the income-tax portal’s Form Mapping Guide; to be confirmed by the CA.',
+				'2027-01-02',
 			),
 		]),
 		...STARTER_REPORTS.map((starter) =>

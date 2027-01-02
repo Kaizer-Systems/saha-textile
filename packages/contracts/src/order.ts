@@ -4,6 +4,7 @@ import { PhoneNumber, PostalAddressFields } from './address-book';
 import { AppliedCoupon } from './coupon';
 import { I18nString, Id, isCalendarDate, IsoDateTime, LocaleCode, PriceINR } from './common';
 import { GiftCardDraw, GiftCardPromoBack, OrderGiftCard } from './gift-cards';
+import { MessageWent } from './notification';
 import { OrderZoneSnapshot, ZoneRuleRef } from './price-zone';
 import { StockOutReason } from './stock-out-notes';
 
@@ -204,6 +205,13 @@ export const OrderLine = z.object({
 	pricing: OrderLinePricing.optional(),
 	/** Coupon money taken off this line, summed over every applied coupon. */
 	couponINR: PriceINR.default(0),
+	/**
+	 * The part of `couponINR` that promotional gift card money paid, so what goes back of it with a piece is measured by
+	 * what it paid of that piece (core `promoMeasure`). On every line of an order that used such money, 0 where it paid
+	 * nothing; left out on other orders, and on those placed before lines carried it. Copied value: checkout writes it with
+	 * the spread it comes from, in the order's own step, and a cancel shrinks it with the line as it does `couponINR`.
+	 */
+	promoINR: PriceINR.optional(),
 	tax: OrderLineTax.optional(),
 	categoryIds: z.array(Id).default([]),
 	mainCategoryId: Id.nullable().optional(),
@@ -411,6 +419,11 @@ export const OrderHistoryEntry = z.object({
 		'shipsFrom',
 		/** A piece on a stock-out note couldn't go: left out, or another one of the same sent. */
 		'pieceCheck',
+		/**
+		 * A stock-out note was printed for the first time. Never stored on the order: the order page's answer reads it
+		 * from the note itself (`printedAt`, `printedBy`), so it always says what the note says.
+		 */
+		'notePrinted',
 		/** A place's stock-out note became its tax invoice. */
 		'invoice',
 		/** Money held for left-out pieces was given back or used on another order. */
@@ -423,8 +436,20 @@ export const OrderHistoryEntry = z.object({
 	from: z.string().nullable().default(null),
 	to: z.string().nullable().default(null),
 	comment: z.string().max(1000).nullable().default(null),
-	/** Messages that went to the customer with this change (email / SMS template names). */
-	messages: z.array(z.object({ channel: z.enum(['email', 'sms']), template: z.string() })).default([]),
+	/**
+	 * Messages this change tells the customer (email / SMS template names). `place` is the last part of the key each is
+	 * sent under. `went` is what became of it, read from the message outbox whenever the order is shown and never stored.
+	 */
+	messages: z
+		.array(
+			z.object({
+				channel: z.enum(['email', 'sms']),
+				template: z.string(),
+				place: z.string().optional(),
+				went: MessageWent.optional(),
+			}),
+		)
+		.default([]),
 	detail: z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()])).default({}),
 });
 export type OrderHistoryEntry = z.infer<typeof OrderHistoryEntry>;

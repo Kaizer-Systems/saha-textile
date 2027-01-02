@@ -210,6 +210,11 @@ describe('each list’s own values stay in it', () => {
 		expect(check('hsnRates', entry('a', { code: '61' }))).toEqual([]);
 		const band = { aboveINR: null, upToINR: 1, priceBasis: 'tax_included_unit_price' as const };
 		expect(check('lawValues', entry('a', { hsnRate: band }))).toEqual(['template_entry_hsn:a']);
+		// A band holds for some price: one that ends where it starts, or below, holds for none.
+		const priced = (aboveINR: number | null, upToINR: number | null) =>
+			check('hsnRates', entry('a', { code: '61', hsnRate: { ...band, aboveINR, upToINR } }));
+		expect([priced(1, 2), priced(0, null), priced(null, 0)]).toEqual([[], [], []]);
+		expect([priced(2, 2), priced(3, 2)]).toEqual([['template_entry_band:a'], ['template_entry_band:a']]);
 		expect(check('limits', entry('a', { days: 180 }))).toEqual(['template_entry_value:a']);
 		expect(check('limits', entry('a', { window: { fromDayOfLastMonth: 1, daysAfterYearEnd: 15 } }))).toEqual([
 			'template_entry_value:a',

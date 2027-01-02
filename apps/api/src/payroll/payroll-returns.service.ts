@@ -38,7 +38,9 @@ import {
 	statutoryDue,
 	structureTotal,
 	TDS_DUE_RULE_SET,
+	TDS_FORM_SET,
 	tdsDueOn,
+	tdsFormOn,
 	tdsReturnPeriod,
 	daysInMonth,
 	istDay,
@@ -95,6 +97,9 @@ const MONTHLY: Record<Exclude<StatutoryKind, 'tds'>, (rows: readonly PayrollRow[
 	pt: (rows) => sum(rows, (r) => r.ptPaise),
 	lwf: (rows) => sum(rows, (r) => (r.lwfEmployeePaise ?? 0) + (r.lwfEmployerPaise ?? 0)),
 };
+/** What the return of TDS on salary is called for a period, by its last month; undefined where the rules name none. */
+const salaryForm = (forms: readonly TaxRuleEntry[], lastMonth: string) =>
+	tdsFormOn(forms, '24Q', monthEnd(lastMonth))?.code;
 const perState = (kind: StatutoryKind) => kind === 'pt' || kind === 'lwf';
 /**
  * A filing's key: professional tax and the welfare fund are filed per State. A filing kept before States were kept
@@ -125,7 +130,7 @@ export class PayrollReturnsService {
 		@Optional()
 		@Inject(COMPANY_REPOSITORY)
 		private readonly company: Pick<CompanyRepository, 'getFeatures'> | null = null,
-		/** Owner lock (12 Dec 2026): the 24Q's due day is the TDS due-date rules' (RS-TDS-DUE), never a date in code. */
+		/** Owner lock (12 Dec 2026): the salary TDS return's due day is the TDS due-date rules' (RS-TDS-DUE), never a date in code. */
 		@Optional()
 		@Inject(AccountsTemplatesService)
 		private readonly templates: Pick<AccountsTemplatesService, 'ruleSetEntries'> | null = null,
@@ -145,11 +150,20 @@ export class PayrollReturnsService {
 	 * Owner lock (12 Dec 2026): every installed TDS due-date rule (RS-TDS-DUE); each applies by its own dates to the
 	 * period it is for.
 	 */
-	private async tdsRules(): Promise<TaxRuleEntry[]> {
-		return (await this.templates?.ruleSetEntries(TDS_DUE_RULE_SET)) ?? [];
+	private tdsRules(): Promise<TaxRuleEntry[]> {
+		return this.ruleSet(TDS_DUE_RULE_SET);
 	}
 
-	/** The 24Q period (a quarter under today's rules) a month belongs to, by the TDS return rules; never coded quarters. */
+	/** What the TDS statements are called, each name by its own dates (RS-TDS-FORMS). */
+	private tdsForms(): Promise<TaxRuleEntry[]> {
+		return this.ruleSet(TDS_FORM_SET);
+	}
+
+	private async ruleSet(code: string): Promise<TaxRuleEntry[]> {
+		return (await this.templates?.ruleSetEntries(code)) ?? [];
+	}
+
+	/** The period a month's salary TDS is returned for (a quarter under today's rules), by the TDS return rules. */
 	private async returnPeriod(month: string, rules?: readonly TaxRuleEntry[]): Promise<{ from: string; to: string }> {
 		const period = tdsReturnPeriod(rules ?? (await this.tdsRules()), month);
 		if (!period) throw refuse('tds_due_dates_not_installed');
@@ -384,6 +398,7 @@ export class PayrollReturnsService {
 			over: boolean,
 			stateCode: string | null = null,
 			alone = true,
+			form?: string,
 		) => {
 			// A filing or payment kept with no State stands for the month's only State.
 			const kept = <T>(found: Map<string, T>) =>
@@ -405,6 +420,7 @@ export class PayrollReturnsService {
 				status: filing ? 'filed' : over ? 'ready' : 'later',
 				filedOn: filing?.filedOn ?? null,
 				reference: filing?.reference ?? '',
+				...(form ? { form } : {}),
 				// Salary TDS is paid by its challan on TDS payable, not here.
 				...(kind === 'tds'
 					? {}
@@ -449,6 +465,7 @@ export class PayrollReturnsService {
 			quarters.set(q.from, { q, runs: [...(quarters.get(q.from)?.runs ?? []), run] });
 		}
 		const current = istMonth(now);
+		const forms = quarters.size ? await this.tdsForms() : [];
 		for (const { q, runs: inQuarter } of quarters.values()) {
 			// The return's day by the rule in force for the quarter's last month (the period it is for).
 			const due = tdsDueOn(dueRules, 'TDS-RETURN', q.to);
@@ -464,6 +481,9 @@ export class PayrollReturnsService {
 					incomeTaxDeducted,
 				),
 				q.to < current,
+				null,
+				true,
+				salaryForm(forms, q.to),
 			);
 		}
 		// By due day, kind, then State: one key per return (due days are fixed-width, and no kind starts another).
@@ -496,8 +516,9 @@ export class PayrollReturnsService {
 							whole(incomeTaxDeducted(r)),
 						]),
 				);
+			const form = salaryForm(await this.tdsForms(), q.to);
 			return {
-				fileName: `24Q-${q.from}-to-${q.to}.csv`,
+				fileName: `${form ? `Form-${form}` : 'Salary-TDS'}-${q.from}-to-${q.to}.csv`,
 				text: csvText(['PAN', 'Employee', 'Month', 'Paid on', 'Salary paid', 'TDS deducted'], lines),
 			};
 		}

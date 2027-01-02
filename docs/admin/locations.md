@@ -172,7 +172,7 @@ The marks are set on the **Locations** card of Add User and Edit User. Setting t
 
 ## The header pill
 
-The pill in the admin's header shows the location the person is looking at. It lists **All my locations** first (**All locations** for someone who has every one), then the locations the person works at with their Home marked, then the ones they can only look at, each with an eye. Every other active location is listed greyed with a lock and cannot be picked. Below desktop width the pill is a pin with the location's short code.
+The pill in the admin's header shows the location the person is looking at. It lists **All my locations** first (**All locations** for someone who has every one), then the locations the person works at with their Home marked, then the ones they can only look at, each with an eye. Every other active location is listed greyed with a lock and cannot be picked. Past ten locations the menu has a search box, which looks through names and short codes; "All" stays above what it finds. The list shows about eight locations at a time and scrolls, with a line under it that says how many there are. Below desktop width the pill is a pin with the location's short code.
 
 The pill narrows what the screens show and gives a form its starting location. It never decides what the server allows: a record is judged by its own locations. Picking a look-only location puts the eye on the pill, and its hover says nothing can be changed there.
 

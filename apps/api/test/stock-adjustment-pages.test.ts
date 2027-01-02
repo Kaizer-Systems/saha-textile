@@ -81,7 +81,8 @@ function setup(
 		}),
 	};
 	const books = {
-		reversed: vi.fn(async () => ({ number: 'SA/26-27/0005', journalNumber: 'JV/26-27/000014' })),
+		number: vi.fn(async () => 'SA/26-27/0005'),
+		reversed: vi.fn(async () => 'JV/26-27/000014'),
 		nextNumber: vi.fn(async () => 'SA/26-27/0005'),
 	};
 	const formats = {
@@ -192,13 +193,17 @@ describe('Reverse (E3, super admin)', () => {
 				action: 'add',
 				quantity: 2,
 				unitCostINR: 310,
+				madeBy: null,
 				note: 'Counted wrong, the two were found',
+				referenceNumber: 'SA/26-27/0005',
 			}),
 			{ tx: 1 },
 		);
+		const holder = { kind: 'stockAdjustment', id: reversal.id };
+		expect(books.number).toHaveBeenCalledWith({ tx: 1 }, now, { holder, by: 'adm_1' });
 		expect(books.reversed).toHaveBeenCalledWith(
 			{ id: 'adj_1', number: 'SA/26-27/0004' },
-			reversal.id,
+			{ id: reversal.id, number: 'SA/26-27/0005' },
 			{ tx: 1 },
 			'adm_1',
 			now,
@@ -220,11 +225,11 @@ describe('Reverse (E3, super admin)', () => {
 		);
 	});
 
-	it('takes added pieces out again oldest-first, and costs a write-off with no value at nothing', async () => {
+	it('takes added pieces out of the layer they made, and costs a write-off with no value at nothing', async () => {
 		const added = setup({ rows: { adj_1: posted({ action: 'add' }) } });
 		const reversal = await added.pages.reverse('adj_1', why, owner);
 		expect(added.writer.apply).toHaveBeenCalledWith(
-			expect.objectContaining({ action: 'remove', unitCostINR: null }),
+			expect.objectContaining({ action: 'remove', unitCostINR: null, madeBy: 'SA/26-27/0004' }),
 			{ tx: 1 },
 		);
 		expect(reversal.costBreakdown).toBe('2 at ₹310');

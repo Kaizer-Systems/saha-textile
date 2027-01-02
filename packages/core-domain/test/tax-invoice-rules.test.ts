@@ -146,6 +146,29 @@ describe('tax invoices (accounts brief D1, D3; today’s rates until the CA conf
 			{ role: 'debtors_control', debitPaise: 49_900 },
 		]);
 	});
+
+	it('writes no row of ₹0: goods a discount paid in full move only their cost, and nothing without one', () => {
+		const sold = (shippingINR: number) =>
+			buildInvoiceLines(
+				[{ lineId: 'a', sku: 'KAT-1', title: 'Saree', hsn: '5007', quantity: 1, unit: 'PCS', lineTotalINR: 0 }],
+				{ interState: false, shippingINR, ...today },
+			).totals;
+		const cost = [
+			{ role: 'cost_of_goods_sold', debitPaise: 60_000 },
+			{ role: 'stock_in_hand', creditPaise: 60_000 },
+		];
+		expect(sold(0).totalINR).toBe(0);
+		expect(invoicePosting({ totals: sold(0), advanceINR: 0, costINR: 600 })).toEqual(cost);
+		expect(invoicePosting({ totals: sold(0), advanceINR: 0, costINR: 0 })).toEqual([]);
+		// The delivery paid in money is a sale as ever: ₹100 with its 5% inside.
+		expect(invoicePosting({ totals: sold(100), advanceINR: 100, costINR: 600 })).toEqual([
+			{ role: 'customer_advances', debitPaise: 10_000 },
+			{ role: 'sales', creditPaise: 9_524 },
+			{ role: 'output_cgst', creditPaise: 238 },
+			{ role: 'output_sgst', creditPaise: 238 },
+			...cost,
+		]);
+	});
 });
 
 describe('a tax invoice as an e-invoice (D1 + addendum 2)', () => {

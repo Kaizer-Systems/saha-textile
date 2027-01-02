@@ -475,21 +475,23 @@ export class StockOutNotesService {
 		);
 		if (note.status === 'open' && !note.printedAt) {
 			await this.started(note, principal, now);
-			await this.repo
-				.save(
-					{
-						...note,
-						printedAt: now.toISOString(),
-						printedBy: principal?.userId ?? null,
-						updatedAt: now.toISOString(),
-					},
-					note.revision,
-				)
-				// Printed twice at once: the first print's time stands.
-				.catch((error: unknown) => {
-					if ((error as Error).message !== 'stock_out_note_changed') throw error;
-				});
+			await this.keepFirstPrint(note.id, principal?.userId ?? null, now.toISOString());
 		}
 		return { number: note.number, pdf };
+	}
+
+	/**
+	 * Who printed an open note first, and when. The note is read here, after its paper is made: a piece marked in the
+	 * meantime stays marked and the print is still kept. Printed twice at once, the first print stands.
+	 */
+	private async keepFirstPrint(noteId: string, by: string | null, at: string): Promise<void> {
+		const note = await this.repo.get(noteId);
+		if (note?.status !== 'open' || note.printedAt) return;
+		try {
+			await this.repo.save({ ...note, printedAt: at, printedBy: by, updatedAt: at }, note.revision);
+		} catch (error) {
+			if ((error as Error).message !== 'stock_out_note_changed') throw error;
+			await this.keepFirstPrint(noteId, by, at);
+		}
 	}
 }

@@ -6,7 +6,7 @@ import { ActivatedRoute, Router } from '@angular/router';
 
 import { TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
-import { BehaviorSubject, of, throwError } from 'rxjs';
+import { BehaviorSubject, EMPTY, type Observable, of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { refused as refusedWith } from '@core/accounts/cash-short.testing';
@@ -1104,6 +1104,28 @@ describe('FormProduct Save as draft (brief § 7)', () => {
 		expect(drafts.discard).toHaveBeenCalledWith('pdr_1');
 		expect(service.getCatalogProduct).toHaveBeenCalledTimes(2);
 		expect(page.form.get('weight')?.value).toBe(500);
+	});
+
+	it('discards the draft also when the menu’s count and the product’s fresh copy don’t come', async () => {
+		// The drafts are read as the product opens; the menu asks for its count after a save and after the discard.
+		const list = vi.fn(() => throwError(() => new Error('down')) as Observable<unknown>);
+		list.mockReturnValueOnce(of({ items: [], mine: 0 }));
+		const { page, drafts, service, menu } = render({
+			params: { id: 'p1' },
+			modals: popups(true),
+			drafts: { list },
+		});
+		await flush();
+		page.form.get('weight')?.setValue(650);
+		await page.saveDraft();
+		service.getCatalogProduct.mockReturnValueOnce(EMPTY);
+		await page.discardDraft();
+		expect(drafts.discard).toHaveBeenCalledWith('pdr_1');
+		expect(page.draft()).toBeNull();
+		expect(list).toHaveBeenCalledTimes(3);
+		expect(menu.setBadge).not.toHaveBeenCalled();
+		// Nothing newer to show: what stands on the form stays.
+		expect(page.form.get('weight')?.value).toBe(650);
 	});
 
 	it('asks before leaving with unsaved work, and the browser asks on closing the tab', async () => {

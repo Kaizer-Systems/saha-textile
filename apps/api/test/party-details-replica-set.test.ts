@@ -7,21 +7,43 @@ import {
 	type BusinessWrite,
 	type DetailChange,
 	Order,
+	PartyOpeningPayWrite,
+	PartyOpeningWrite,
 	type PurchaseOrder,
 	PurchaseOrderWrite,
+	SelfInvoiceWrite,
 	type Supplier,
+	SupplierAdvanceWrite,
+	SupplierPaymentWrite,
 	SupplierWrite,
 } from '@saha-textile/contracts';
-import type { AuditLogRepository, DetailPapersPort, PurchaseOrderRepository } from '@saha-textile/core-domain';
+import type {
+	AuditLogRepository,
+	DetailPapersPort,
+	NumberAllocatorPort,
+	PurchaseOrderRepository,
+	SupplierRepository,
+} from '@saha-textile/core-domain';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { BusinessAddressesService } from '../src/admin-orders/business-addresses.service';
 import { AuditLogsService } from '../src/admin/audit-logs.service';
 import { DetailChangesService } from '../src/details/detail-changes.service';
-import { AUDIT_LOG_REPOSITORY, DETAIL_PAPERS, PURCHASE_ORDER_REPOSITORY } from '../src/infra/tokens';
+import { ExpenseBillsService } from '../src/expense-bills/expense-bills';
+import { SupplierPrepaymentsService } from '../src/expense-bills/supplier-prepayments';
+import {
+	AUDIT_LOG_REPOSITORY,
+	DETAIL_PAPERS,
+	NUMBER_ALLOCATOR,
+	PURCHASE_ORDER_REPOSITORY,
+	SUPPLIER_REPOSITORY,
+} from '../src/infra/tokens';
+import { PartyOpeningsService } from '../src/party-openings/party-openings.service';
 import { PurchaseOrdersService } from '../src/purchasing/purchase-orders.service';
 import { SuppliersService } from '../src/purchasing/suppliers.service';
+import { SelfInvoicesService } from '../src/self-invoices/self-invoices.service';
 import { bootOn, canRun, gstin, key, OWNER_ID, owner, refusal, service, shutDown } from './accuracy/boot';
+import { buy } from './accuracy/buying';
 import { addCatalogue, CATALOGUE } from './accuracy/catalogue';
 import { meanwhile } from './accuracy/meanwhile';
 import { TwoAccounts } from './accuracy/two-accounts';
@@ -101,6 +123,7 @@ describe.skipIf(!canRun())('a party whose details changed', { timeout: 120_000 }
 			...more,
 		} as unknown as BusinessWrite;
 	};
+	const suppliers = () => service(app, SuppliersService);
 	const saveBusiness = (write: BusinessWrite) => shop.businesses.update(partyId, write, OWNER_ID, true, true);
 	const both = async (one: () => Promise<unknown>) => {
 		const done = await Promise.allSettled([one(), one()]);
@@ -172,6 +195,145 @@ describe.skipIf(!canRun())('a party whose details changed', { timeout: 120_000 }
 		});
 	});
 
+	describe('a party whose first paper goes out while its form is being saved', () => {
+		const papers = () => app.get<DetailPapersPort>(DETAIL_PAPERS, { strict: false });
+		/** What makes their first paper: the payment voucher of a bill of theirs. */
+		const billed = async () => {
+			const { id } = await shop.bill(partyId, 1_000, '2026-11-02');
+			return () => shop.payBill(id, 500, TODAY);
+		};
+		/** The form as opened now, with a new name typed on it; what comes back presses Save. */
+		const FORMS: Record<string, () => Promise<() => Promise<unknown>>> = {
+			'the business’s form': async () => {
+				const write = await business({});
+				return () => saveBusiness(write);
+			},
+			'the supplier’s form': async () => {
+				const from = await suppliers().get(partyId);
+				const write = SupplierWrite.parse({ ...from, legalName: NEW, change: null });
+				return () => suppliers().update(partyId, write, OWNER_ID);
+			},
+		};
+		const RUNS = { before: 1, after: 2 };
+
+		for (const [form, opened] of Object.entries(FORMS)) {
+			for (const when of ['before', 'after'] as const)
+				it(`is asked about from ${form} when it goes out just ${when} the papers are looked up`, async () => {
+					const pay = await billed();
+					const press = await opened();
+					const { legalName } = await shop.businesses.get(partyId);
+					const asked = meanwhile(papers(), 'carried', when, pay);
+					expect(await refusal(press())).toBe('detail_change_needed');
+					expect(asked.calls()).toBe(RUNS[when]);
+					expect((await shop.businesses.get(partyId)).legalName).toBe(legalName);
+				});
+
+			it(`is refused from ${form} over what somebody saved since, before anything is asked`, async () => {
+				await (
+					await billed()
+				)();
+				const press = await opened();
+				const { legalName } = await shop.businesses.get(partyId);
+				const other = await business({ legalName, notes: 'Pays by cheque' });
+				meanwhile(papers(), 'carried', 'before', () => saveBusiness(other));
+				expect(await refusal(press())).toBe('stale_revision');
+				expect(await shop.businesses.get(partyId)).toMatchObject({ legalName, notes: 'Pays by cheque' });
+			});
+		}
+	});
+
+	describe('a paper made while the details of its party are being saved', () => {
+		const MOVED = { line: '9 Example Lane', city: 'Kolkata', pin: '700016' };
+		const THERE = '9 Example Lane, Kolkata 700016';
+		const paid = { paidOn: TODAY, mode: 'bank_transfer' as const, reference: 'UTR 1' };
+		const numbers = () => app.get<NumberAllocatorPort>(NUMBER_ALLOCATOR, { strict: false });
+		/** Their new name and address, saved whole when the paper's step first calls this. */
+		const movesAt = async <Store extends object>(store: Store, method: keyof Store & string) => {
+			const write = await business({ registeredAddress: MOVED });
+			meanwhile(store, method, 'before', () => saveBusiness(write));
+		};
+
+		it('is an expense bill’s voucher with their new name and address', async () => {
+			const { id } = await shop.bill(partyId, 1_000, '2026-11-02');
+			await movesAt(numbers(), 'issue');
+			const { voucher } = await shop.payBill(id, 500, TODAY);
+			expect(voucher).toMatchObject({ payeeName: NEW, payeeAddress: THERE });
+		});
+
+		it('is found with its bill and its supplier when they were renamed between the bill and the payment', async () => {
+			const bill = await shop.bill(partyId, 1_000, '2026-11-02');
+			await saveBusiness(await business({ registeredAddress: MOVED }));
+			const { voucher } = await shop.payBill(bill.id, 500, TODAY);
+			expect(voucher).toMatchObject({ payeeName: NEW, payeeAddress: THERE });
+			expect(await shop.billNow(bill.id)).toMatchObject({ supplierName: bill.supplierName, paidINR: 500 });
+			expect(bill.supplierName).not.toBe(NEW);
+			const ofBill = await service(app, ExpenseBillsService).paymentVouchers(bill.id);
+			const { statement, owedINR } = await suppliers().summary(partyId);
+			const paidRow = statement.find((row) => row.documentNumber === voucher.number);
+			expect([ofBill.map(({ id }) => id), paidRow?.paidOrCreditedINR, owedINR]).toEqual([[voucher.id], 500, 680]);
+		});
+
+		it('is a stock bill’s voucher with their new name and address, and the purchase entry keeps its own', async () => {
+			const { entry } = await buy(app, {
+				...{
+					supplierId: partyId,
+					locationId: shop.storeId,
+					number: `P/${key().slice(0, 8)}`,
+					date: '2026-11-02',
+				},
+				lines: [{ variantId: CATALOGUE.tant.variantId, quantity: 10, unitPriceINR: 100 }],
+			});
+			await movesAt(numbers(), 'issue');
+			const write = SupplierPaymentWrite.parse({ ...paid, amountINR: 350 });
+			const done = await service(app, SelfInvoicesService).payPurchaseEntry(entry.id, write, owner);
+			expect(done.voucher).toMatchObject({ payeeName: NEW, payeeAddress: THERE });
+			expect(done.entry.supplierName).toBe(entry.supplierName);
+			expect(entry.supplierName).not.toBe(NEW);
+		});
+
+		it('is an advance’s voucher with their new name and address', async () => {
+			await movesAt(app.get<SupplierRepository>(SUPPLIER_REPOSITORY, { strict: false }), 'claimPrepayments');
+			const write = SupplierAdvanceWrite.parse({ ...paid, amountINR: 300, requestKey: key() });
+			const made = service(app, SupplierPrepaymentsService).payAdvance(
+				partyId,
+				write,
+				{ id: shop.bankId },
+				owner,
+			);
+			expect(await made).toMatchObject({ payeeName: NEW, payeeAddress: THERE });
+		});
+
+		it('is the voucher of a bill from before the books with their new name and address', async () => {
+			const openings = service(app, PartyOpeningsService);
+			const old = { number: 'OLD/1', date: '2026-02-10', dueOn: '2026-02-25', amountINR: 1_000 };
+			const bill = await openings.add(
+				partyId,
+				PartyOpeningWrite.parse({ requestKey: key(), side: 'payable', kind: 'bill', ...old }),
+				owner,
+			);
+			await movesAt(numbers(), 'issue');
+			const write = PartyOpeningPayWrite.parse({ ...paid, amountINR: 400, version: bill.version });
+			const { opening, voucher } = await openings.pay(partyId, bill.id, write, owner);
+			expect(voucher).toMatchObject({ payeeName: NEW, payeeAddress: THERE });
+			expect(opening.partyName).toBe(bill.partyName);
+		});
+
+		it('is a self-invoice with their new name and address, though its draft was saved with the old ones', async () => {
+			partyId = await shop.business({ kind: 'unregistered', gstin: null }, null);
+			const invoices = service(app, SelfInvoicesService);
+			const draft = await invoices.create(
+				SelfInvoiceWrite.parse({
+					...{ supplierId: partyId, ruleKey: 'shop_rent', forMonth: '2026-11', receivedOn: '2026-11-05' },
+					...{ taxableINR: 2_000, locationId: shop.storeId },
+				}),
+				owner,
+			);
+			await movesAt(numbers(), 'issue');
+			const issued = await invoices.issue(draft.id, draft.version, owner);
+			expect(issued).toMatchObject({ supplierName: NEW, supplierAddress: THERE });
+		});
+	});
+
 	describe('two people who have the same business open', () => {
 		const book = () => service(app, BusinessAddressesService);
 		const godown = (revision: number | undefined) => ({
@@ -235,7 +397,6 @@ describe.skipIf(!canRun())('a party whose details changed', { timeout: 120_000 }
 	});
 
 	describe('a supplier with purchase orders', () => {
-		const suppliers = () => service(app, SuppliersService);
 		const orders = () => service(app, PurchaseOrdersService);
 		const draft = () =>
 			orders().create(

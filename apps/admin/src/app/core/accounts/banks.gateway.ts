@@ -14,6 +14,7 @@ import type {
 	BankLayout,
 	BankLayoutWrite,
 	BankLine,
+	BankLineLink,
 	BankLinePage,
 	BankLineQuery,
 	BankTransferWrite,
@@ -142,9 +143,12 @@ export class BanksGateway {
 		return this.http.post<BankLine>(this.line(id, lineId, 'reject'), period);
 	}
 
-	/** BA8: link a line to entries; or, for money going out, make the entry of money paid to a gateway (revision 8, E5). */
-	link(id: string, lineId: string, voucherIds: readonly string[], topUp: string | null = null): Observable<BankLine> {
-		return this.http.post<BankLine>(this.line(id, lineId, 'link'), { voucherIds, topUp });
+	/**
+	 * BA8: link a line to entries; or, for money going out, make the entry of money paid to a gateway (revision 8, E5). A
+	 * suggestion the line has in the period is turned down in the same save (`instead`).
+	 */
+	link(id: string, lineId: string, write: BankLineLink): Observable<BankLine> {
+		return this.http.post<BankLine>(this.line(id, lineId, 'link'), write);
 	}
 
 	unmatch(id: string, lineId: string): Observable<BankLine> {

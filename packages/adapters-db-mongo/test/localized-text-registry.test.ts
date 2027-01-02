@@ -86,6 +86,7 @@ const NOT_TEXT: Readonly<Record<string, string>> = {
 	'PaymentRequest.attempts': 'what a gateway reported of each payment: references, amounts and times',
 	'Settlement.undone': 'who took a payout import back, when, and the reason as written',
 	'TaxInvoice.credit': 'days given to pay and the due and settled days',
+	'TaxInvoice.paid': 'the payments its Payment line names, as issued; a method’s name is kept as it was that day',
 	'TaxInvoice.reminders': 'the messages sent about an invoice: a stage, days and addresses',
 	'TdsDeduction.source': 'the payment a deduction was taken from: its type, id and number',
 	'Coupon.channels': 'two flags',

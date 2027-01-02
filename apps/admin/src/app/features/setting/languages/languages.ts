@@ -7,6 +7,7 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
 import { languageName } from '@saha-textile/core-domain/languages';
 import { injectMutation, injectQueryClient } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { lastValueFrom, type Observable } from 'rxjs';
 
 import {
@@ -96,6 +97,8 @@ type Dialog =
 		HasPermissionDirective,
 		PluralPipe,
 		ReadFailed,
+		Select2,
+		Select2OptionDirective,
 	],
 })
 export class LanguagesSettings {
@@ -123,7 +126,7 @@ export class LanguagesSettings {
 	readonly error = signal<string | null>(null);
 	/** Why the to-do list of the open popup couldn't be read. */
 	readonly todoFailed = signal<string | null>(null);
-	readonly addControl = new FormControl('', { nonNullable: true });
+	readonly adding = signal('');
 	readonly eraseControl = new FormControl('', { nonNullable: true });
 
 	readonly areaLists = AREA_LISTS;
@@ -159,7 +162,7 @@ export class LanguagesSettings {
 	}
 
 	openAdd(): void {
-		this.addControl.setValue(this.addable().find((row) => row.inBoth)?.code ?? '');
+		this.adding.set(this.addable().find((row) => row.inBoth)?.code ?? '');
 		this.open({ kind: 'add' });
 	}
 
@@ -169,7 +172,7 @@ export class LanguagesSettings {
 	}
 
 	add(): void {
-		const code = this.addControl.value;
+		const code = this.adding();
 		if (!code) return;
 		this.run(() => this.gateway.add(code), true);
 	}

@@ -252,8 +252,8 @@ function harness(
 		{ getSettings: async () => ({ abroadPolicy: 'exportOffIndianInvoice', homeCountry: 'IN' }) } as never,
 		{ withTransaction: async (work: (context: unknown) => Promise<unknown>) => work({}) } as never,
 		{
-			plan: (_order: unknown, templates: string[]) =>
-				templates.map((template) => ({ channel: 'email' as const, template })),
+			plan: (_order: unknown, templates: string[], _earlierParcel: boolean, place: string) =>
+				templates.map((template) => ({ channel: 'email' as const, template, place })),
 			wait: async () => undefined,
 			send: async (order: { orderNumber: string }, templates: string[]) =>
 				void told.push(...templates.map((template) => `${order.orderNumber}:${template}`)),
@@ -286,7 +286,7 @@ describe('create order (oc01–oc03, ck01–ck08)', () => {
 		});
 	});
 
-	it('saves a new address to the customer only when the order is placed, never on a quote', async () => {
+	it('saves a new address to the customer with the order, never on a quote, and says who added it', async () => {
 		const { svc, saved } = harness();
 		const body: AdminOrderCreate = {
 			...input({ method: 'paymentLink' }),
@@ -433,7 +433,7 @@ describe('create order (oc01–oc03, ck01–ck08)', () => {
 		expect(told).toEqual(['ST-2611-482190:order_confirmed']);
 		expect(order.history[0]).toMatchObject({
 			kind: 'created',
-			messages: [{ channel: 'email', template: 'order_confirmed' }],
+			messages: [{ channel: 'email', template: 'order_confirmed', place: '1' }],
 		});
 		expect(ledger[0]).toMatchObject({
 			kind: 'orderOnAccount',

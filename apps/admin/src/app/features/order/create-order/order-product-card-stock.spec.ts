@@ -148,7 +148,9 @@ describe('placeWords (§8)', () => {
 			'ord_card_here(0) · ord_card_elsewhere(36) · ord_card_on_the_way(2)',
 		);
 		expect(placeWords(card({ stock: null, elsewhere: 0, onTheWay: 0 }), true, t)).toBe('ord_card_here(0)');
-		expect(placeWords(card({ stock: 25, soldBy: 'metre', elsewhere: 0 }), true, t)).toBe('ord_card_here(2.5 m)');
+		expect(placeWords(card({ stock: 25, soldBy: 'metre', elsewhere: 0 }), true, t)).toBe(
+			'ord_card_here(unit_metres(2.5))',
+		);
 	});
 
 	it('says an online card’s stock and where it ships from, or the plain words when none is online', () => {
@@ -178,6 +180,8 @@ describe('the order card (§8)', () => {
 		expect(page.mayRequest()).toBe(true);
 		expect(page.step()).toBe(1);
 		expect(page.qty(3)).toBe('3');
+		fixture.componentRef.setInput('card', card({ soldBy: 'metre' }));
+		expect(page.qty(25)).toBe('unit_metres(2.5)');
 
 		fixture.componentRef.setInput('card', card({ isBundle: true, setsPossible: 4 }));
 		expect(page.stock()).toBe('ord_card_sets_possible(4)');
@@ -286,10 +290,57 @@ describe('the order card (§8)', () => {
 		Object.defineProperty(window, 'innerWidth', { value: 100, configurable: true });
 		page.enter();
 		vi.advanceTimersByTime(110);
-		expect(page.tipLeft()).toBe(true);
+		expect(page.tipOpen()).toBe(true);
 		Object.defineProperty(window, 'innerWidth', { value: width, configurable: true });
 		await vi.runAllTimersAsync();
 		expect(orders.cardStock).toHaveBeenCalledTimes(1);
+	});
+
+	it('stands whole in the window beside its card, also at the end of a row and in the last row, and follows it', () => {
+		vi.useFakeTimers();
+		const { page, fixture } = mountCard();
+		const box = vi.spyOn(fixture.nativeElement as HTMLElement, 'getBoundingClientRect');
+		const at = (left: number, top: number) =>
+			box.mockReturnValue({ left, top, right: left + 150, bottom: top + 400 } as DOMRect);
+		const size = { innerWidth: window.innerWidth, innerHeight: window.innerHeight };
+		const sized = (to: typeof size) =>
+			Object.entries(to).forEach(([name, value]) =>
+				Object.defineProperty(window, name, { value, configurable: true }),
+			);
+		const opened = () => {
+			page.enter();
+			vi.advanceTimersByTime(110);
+			fixture.detectChanges();
+			return page.tipAt();
+		};
+		const closed = () => {
+			page.leave();
+			vi.advanceTimersByTime(220);
+			fixture.detectChanges();
+		};
+		sized({ innerWidth: 1440, innerHeight: 1000 });
+
+		// A list of cards that ends right behind the card doesn't count: only the window's edge does.
+		at(680, 640);
+		expect(opened()).toEqual({ x: 826, y: 680 });
+		// The list scrolls: the panel stays beside its card. Closed, it listens no more.
+		at(680, 540);
+		document.dispatchEvent(new Event('scroll'));
+		expect(page.tipAt()).toEqual({ x: 826, y: 580 });
+		closed();
+		at(680, 440);
+		document.dispatchEvent(new Event('scroll'));
+		expect(page.tipAt()).toEqual({ x: 826, y: 580 });
+
+		// No room to the right: on the card's left. The last row: as low as the whole panel still fits.
+		at(1200, 900);
+		expect(opened()).toEqual({ x: 904, y: 712 });
+		closed();
+		// Room on neither side, and a card partly above the window: kept inside it.
+		sized({ innerWidth: 390, innerHeight: 844 });
+		at(200, -100);
+		expect(opened()).toEqual({ x: 8, y: 8 });
+		sized(size);
 	});
 
 	it('says when no store has a piece, what is still to come from suppliers, and where to order more (co-hover)', () => {
@@ -662,7 +713,7 @@ describe('Stock in every location (§8)', () => {
 		expect(metres.page.shown(row)).toBe('1.3');
 		metres.page.step(row, 1);
 		expect(metres.page.ask()['bar']).toBe(23);
-		expect(metres.page.text(25)).toBe('2.5 m');
+		expect(metres.page.text(25)).toBe('unit_metres(2.5)');
 		const none = metres.page.rows()[4];
 		if (!none) throw new Error('row');
 		expect(metres.page.shown(none)).toBe('0');

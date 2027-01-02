@@ -13,6 +13,7 @@ import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
 import { CashService } from '../src/cash/cash.service';
 import { ScheduledJobs } from '../src/infra/cluster/scheduled-jobs';
 import { LedgerService } from '../src/ledger/ledger.service';
+import { LaterDetailsJob } from '../src/locations/later-details.job';
 import { LocationsService } from '../src/locations/locations.service';
 import { bootOn, canRun, OWNER_ID, service, shutDown } from './accuracy/boot';
 import { meanwhile } from './accuracy/meanwhile';
@@ -120,6 +121,8 @@ describe.skipIf(!canRun())('a location’s name that begins on a later day', { t
 
 	it('reaches them two days late, when no server ran on the day', async () => {
 		at(TWO_DAYS_LATE);
+		// The app of a test isn't started, so the job is registered as the start does it.
+		service(app, LaterDetailsJob).onModuleInit();
 		const jobs = service(app, ScheduledJobs);
 		expect(await jobs.poll('details-on-their-day')).toBe('ran');
 		expect([await names(), await lines()]).toEqual([NEW, 2]);

@@ -48,6 +48,7 @@ import {
 	STOCK_OUT_NOTE_REPOSITORY,
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
+import { paidNow } from '../documents/payment-line';
 import { AccountHoldService } from '../invoicing/account-hold.service';
 import { InvoicesService } from '../invoicing/invoices.service';
 import { accountsRefusal } from '../ledger/accounts-refusal';
@@ -263,6 +264,8 @@ export class NoteInvoiceService {
 									quantities: new Map(
 										outcomes.filter((o) => o.invoiced > 0).map((o) => [o.lineId, o.invoiced]),
 									),
+									// With the pieces left out of it, so what the order owes is what it asks from now on.
+									paid: async () => paidNow(decided, await this.money.moneyOf(decided)),
 								},
 								actorId,
 								at,

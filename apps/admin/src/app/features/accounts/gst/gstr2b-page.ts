@@ -5,6 +5,7 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
 import { istDay, monthPlus } from '@saha-textile/core-domain/days';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { GST_KEYS, GstReturnsGateway } from '@core/accounts/gst-returns.gateway';
@@ -67,6 +68,8 @@ export function creditText(tax: GstTaxHeads): string {
 		FormsModule,
 		HasPermissionDirective,
 		NumberDirective,
+		Select2,
+		Select2OptionDirective,
 	],
 	templateUrl: './gstr2b-page.html',
 })

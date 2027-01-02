@@ -209,44 +209,68 @@
 							(ngModelChange)="patch({ ratePercent: +$event })"
 						/>
 					</div>
+					} @if (ownValues()) {
+					<app-rule-value-fields
+						class="col-12"
+						[entry]="e"
+						[list]="list()"
+						[disabled]="!canEdit()"
+						(changed)="patch($event)"
+					/>
 					} @if (e.due; as d) {
 					<div class="col-md-4">
 						<label
 							class="form-label-title"
 							for="rs_due_return"
+							id="rs_due_return_label"
 						>
 							{{ 'rs_due_return' | transloco }}
 						</label>
-						<select
-							class="form-select"
+						<select2
+							class="custom-select keep-case"
 							id="rs_due_return"
+							ariaLabelledby="rs_due_return_label"
+							[value]="d.returnType"
 							[disabled]="!canEdit()"
-							[ngModel]="d.returnType"
-							(ngModelChange)="patchDue({ returnType: $event })"
+							(update)="patchDue({ returnType: $any($event.value) })"
 						>
 							@for (r of ['GSTR-1', 'GSTR-3B', 'GSTR-9']; track r) {
-							<option [value]="r">{{ r }}</option>
+							<ng-option
+								[value]="r"
+								[label]="r"
+							/>
 							}
-						</select>
+						</select2>
 					</div>
 					<div class="col-md-4">
 						<label
 							class="form-label-title"
 							for="rs_due_scheme"
+							id="rs_due_scheme_label"
 						>
 							{{ 'rs_due_scheme' | transloco }}
 						</label>
-						<select
-							class="form-select"
+						<select2
+							class="custom-select keep-case"
 							id="rs_due_scheme"
+							ariaLabelledby="rs_due_scheme_label"
+							[value]="d.scheme ?? ''"
 							[disabled]="!canEdit()"
-							[ngModel]="d.scheme ?? ''"
-							(ngModelChange)="patchDue({ scheme: $event || null })"
+							(update)="patchDue({ scheme: $any($event.value) || null })"
 						>
-							<option value="">{{ 'rs_due_scheme_any' | transloco }}</option>
-							<option value="monthly">{{ 'rs_due_scheme_monthly' | transloco }}</option>
-							<option value="qrmp">{{ 'rs_due_scheme_qrmp' | transloco }}</option>
-						</select>
+							<ng-option
+								value=""
+								[label]="'rs_due_scheme_any' | transloco"
+							/>
+							<ng-option
+								value="monthly"
+								[label]="'rs_due_scheme_monthly' | transloco"
+							/>
+							<ng-option
+								value="qrmp"
+								[label]="'rs_due_scheme_qrmp' | transloco"
+							/>
+						</select2>
 					</div>
 					@let countsDays = (d.daysAfter ?? null) !== null;
 					<div class="col-md-2">
@@ -331,7 +355,7 @@
 							(change)="role($any($event.target).value)"
 						/>
 					</div>
-					} @else {
+					} @else if (!ownValues()) {
 					<div class="col-md-3">
 						<label
 							class="form-label-title"
@@ -354,21 +378,29 @@
 						<label
 							class="form-label-title"
 							for="rs_per"
+							id="rs_per_label"
 						>
 							{{ 'rs_counts' | transloco }}
 						</label>
-						<select
-							class="form-select"
+						<select2
+							class="custom-select keep-case"
 							id="rs_per"
+							ariaLabelledby="rs_per_label"
+							[value]="e.limitPer ?? ''"
 							[disabled]="!canEdit()"
-							[ngModel]="e.limitPer ?? ''"
-							(ngModelChange)="patch({ limitPer: $event || null })"
+							(update)="patch({ limitPer: $any($event.value) || null })"
 						>
-							<option value="">{{ 'rs_per_none' | transloco }}</option>
+							<ng-option
+								value=""
+								[label]="'rs_per_none' | transloco"
+							/>
 							@for (per of pers; track per) {
-							<option [value]="per">{{ 'rs_per_' + per | transloco }}</option>
+							<ng-option
+								[value]="per"
+								[label]="'rs_per_' + per | transloco"
+							/>
 							}
-						</select>
+						</select2>
 					</div>
 					}
 					<div class="col-12">

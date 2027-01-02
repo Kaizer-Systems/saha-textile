@@ -89,6 +89,7 @@ const ORDERS: Record<string, unknown> = {
 	ord_c: { id: 'ord_c', channel: 'counter', shipsFromLocationId: 'loc_gar' },
 	ord_far: { id: 'ord_far', channel: 'counter', shipsFromLocationId: null },
 	ord_new: { id: 'ord_new', channel: 'counter', shipsFromLocationId: 'loc_gar' },
+	ord_owes: { id: 'ord_owes', channel: 'counter', shipsFromLocationId: 'loc_gar', balance: { dueINR: 900 } },
 	ord_shop: { id: 'ord_shop', channel: 'shop', shipsFromLocationId: 'loc_gar' },
 };
 
@@ -100,7 +101,7 @@ const LEAF_PLAN = {
 	repeat: null,
 };
 
-function setup(scope: { all: boolean; ids: string[]; current: string | null }) {
+function setup(scope: { all: boolean; ids: string[]; current: string | null }, bill: Partial<TaxInvoice> = {}) {
 	const price = vi.fn(async () => ({
 		lines: [PRICED],
 		subtotalINR: 1250.004,
@@ -160,7 +161,7 @@ function setup(scope: { all: boolean; ids: string[]; current: string | null }) {
 		{
 			counterPreview,
 			listForOrder: async (id: string) =>
-				id === 'ord_new' ? [{ ...INVOICE, status: 'cancelled' }] : [{ ...INVOICE, status: 'issued' }],
+				id === 'ord_new' ? [{ ...INVOICE, status: 'cancelled' }] : [{ ...INVOICE, status: 'issued', ...bill }],
 		} as never,
 		{ scope: async () => scope } as never,
 		{
@@ -366,12 +367,29 @@ describe('a counter sale’s print', () => {
 			'Original for recipient',
 			'roll80',
 		]);
+		expect(copies[0]?.values).not.toHaveProperty('payment');
 		await expect(service.print('ord_shop', null, undefined)).rejects.toThrow('counter_sale_not_found');
 		await expect(service.print('ord_none', null, undefined)).rejects.toThrow('counter_sale_not_found');
 		await expect(service.print('ord_new', null, undefined)).rejects.toThrow('counter_sale_not_found');
 		await expect(service.print('ord_far', null, undefined)).rejects.toThrow('location_out_of_scope');
 		const owner = setup({ all: true, ids: [], current: null });
 		await expect(owner.service.print('ord_far', null, undefined)).resolves.toBeTruthy();
+	});
+
+	it('says how the bill was paid, or on credit that it is not paid yet while its order owes', async () => {
+		const printed = async (bill: Partial<TaxInvoice>, orderId = 'ord_c') => {
+			const { service, renderActiveCopies } = setup({ all: true, ids: [], current: null }, bill);
+			await service.print(orderId, null, undefined);
+			const copies = (renderActiveCopies.mock.lastCall as unknown[])[1] as { values: Record<string, string> }[];
+			return copies[0]?.values['payment'];
+		};
+		const payments = [{ method: 'cash' as const, amountINR: INVOICE.totalINR }];
+		expect(await printed({ paid: { payments, dueINR: 0 } })).toBe('Paid · Cash');
+		const credit = { days: 30, dueOn: '2027-01-21' };
+		expect(await printed({ credit })).toBeUndefined();
+		expect(await printed({ credit }, 'ord_owes')).toBe(
+			'Not paid yet · on 30 days’ credit · payment due by 21 Jan 2027',
+		);
 	});
 });
 

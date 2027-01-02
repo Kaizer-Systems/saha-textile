@@ -36,6 +36,8 @@ const open = (from: string, by: string, note: string): CopiedValue => ({ from, f
 
 export const COPIED_VALUES: Readonly<Record<string, CopiedValue>> = {
 	// Customers and staff
+	// A line of the bell counts as unread again once it holds more than the person had read, so the number stays as read.
+	'adminUsers.bellRead.count': asIssued('the bell’s count when it was read', `${STORE}/bell-read.repository.ts`),
 	'adminUsers.permissionsVersion': sameStep('roles.permissions', `${STORE}/auth.repository.ts`),
 	'authSessions.roleAtLogin': asIssued('adminUsers.role', `${API}/auth/session.service.ts`),
 	'customers.identities': sameStep('authIdentities', `${STORE}/customer.repository.ts`),
@@ -188,7 +190,11 @@ export const COPIED_VALUES: Readonly<Record<string, CopiedValue>> = {
 	orderReturns: asIssued('orders, taxInvoices', `${API}/returns/returns.service.ts`),
 	creditNotes: asIssued('taxInvoices, orders', `${API}/returns/returns.service.ts`),
 	'creditNotes.refund': asIssued('giftCardLots.paidINR', `${API}/returns/returns.service.ts`),
+	// What the order held for the extra charge when its note was made, for the supplementary invoice's Payment line.
+	'debitNotes.paidAhead': asIssued('payments, orders', `${API}/invoicing/books-documents.service.ts`),
 	debitNotes: asIssued('taxInvoices, orders', `${API}/invoicing/books-documents.service.ts`),
+	// How the order had been paid when its invoice was made, for the invoice's Payment line.
+	'taxInvoices.paid': asIssued('payments, orders', `${API}/invoicing/invoices.service.ts`),
 	'taxInvoices.credit.settledOn': queue(
 		'orders.balance',
 		`${STORE}/ledger.repository.ts`,

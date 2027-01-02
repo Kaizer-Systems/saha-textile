@@ -284,6 +284,15 @@ describe('the card’s messages', () => {
 		expect(notices.addUrl('a b')).toBe('https://shop.example/en/gift-cards/add/a%20b');
 	});
 
+	it('sends a card again under the key of the press that asked for it', async () => {
+		const { send, notices } = setup();
+		const to = { code: 'X', link: 'l', email: 'riya@example.com', mobile: '+919000000001', self: false };
+		await notices.sendCard(card({ sentAt: '2026-12-08T06:00:00.000Z' }), { ...to, again: 'gift_card:press' });
+		expect(
+			(send.mock.calls as unknown as [{ idempotencyKey: string }][]).map(([message]) => message.idempotencyKey),
+		).toEqual(['gift_card:press:email', 'gift_card:press:sms']);
+	});
+
 	it('sends the SMS to a mobile in any country, beside the email, with a sender’s name in English letters', async () => {
 		const { send, notices } = setup();
 		const to = { code: 'X', link: 'l', email: 'riya@example.com', self: false };
@@ -346,11 +355,12 @@ describe('the card’s messages', () => {
 			email: 'buyer@example.com',
 			mobile: null,
 			self: true,
+			again: 'gift_card:press_1',
 		});
 		expect(send).toHaveBeenCalledWith(
 			expect.objectContaining({
 				templateKey: 'gift_card_to_give',
-				idempotencyKey: 'giftCard:gc_1:email:2026-12-08T00:00:00.000Z',
+				idempotencyKey: 'gift_card:press_1:email',
 				variables: expect.objectContaining({
 					add_url: '/en/gift-cards/add/l',
 					has_message: false,

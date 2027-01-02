@@ -376,7 +376,11 @@ describe('businesses (bz02, bz05, so02; DEC-B2B-ZONES)', () => {
 				forDocument: async (documentId: string) =>
 					entries.filter((entry) => (entry as { documentId: string }).documentId === documentId),
 			} as never,
-			{ findById: async (id: string) => zones.get(id) ?? null, list: async () => [...zones.values()] } as never,
+			{
+				findById: async (id: string) => zones.get(id) ?? null,
+				hold: async (id: string) => zones.has(id),
+				list: async () => [...zones.values()],
+			} as never,
 			{ withTransaction: (work: (context: object) => Promise<unknown>) => work({}) } as never,
 			{ issue: async (type: string) => (type === 'journal' ? 'JV/26-27/000001' : 'RC/26-27/000001') } as never,
 		);

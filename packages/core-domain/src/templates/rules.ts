@@ -190,24 +190,29 @@ function limitKeys(library: readonly AccountsTemplate[]): Set<string> {
 	);
 }
 
-/** An entry's values that belong to one list only, against the set's list (each code names the value out of place). */
+/** An entry's values that belong to one list only, against the set's list (each code names the value out of place, and the entry). */
 function listProblems(entry: TaxRuleEntry, list: TaxRuleSetContent['list'], limits: () => Set<string>): string[] {
 	const problems: string[] = [];
 	// A due-date rule needs its return, day and months (RS-DUE); a law value may count from a year's end with one.
-	if (list === 'dueDates' ? !entry.due : !!entry.due && list !== 'lawValues') problems.push('template_entry_due');
+	if (list === 'dueDates' ? !entry.due : !!entry.due && list !== 'lawValues')
+		problems.push(`template_entry_due:${entry.key}`);
 	// TDS terms sit only on TDS entries (an older TDS entry without them deducts for every class, always).
-	if (entry.tds && list !== 'tds') problems.push('template_entry_tds');
+	if (entry.tds && list !== 'tds') problems.push(`template_entry_tds:${entry.key}`);
 	// A former name is printed on the papers the entry names, for as long as it says.
 	const former = entry.field?.line === 'formerName' ? entry.field : null;
-	if (list === 'documentFields' ? !entry.field : !!entry.field) problems.push('template_entry_field');
-	else if (former && !(former.papers && entry.count)) problems.push('template_entry_field');
-	if (list === 'hsnRates' ? !/^\d{2,8}$/.test(entry.code) : !!entry.hsnRate) problems.push('template_entry_hsn');
+	if (list === 'documentFields' ? !entry.field : !!entry.field) problems.push(`template_entry_field:${entry.key}`);
+	else if (former && !(former.papers && entry.count)) problems.push(`template_entry_field:${entry.key}`);
+	if (list === 'hsnRates' ? !/^\d{2,8}$/.test(entry.code) : !!entry.hsnRate)
+		problems.push(`template_entry_hsn:${entry.key}`);
+	// A price band that ends where it starts, or below, holds for no price at all (RS-HSN-RATES).
+	const { aboveINR = null, upToINR = null } = entry.hsnRate ?? {};
+	if (aboveINR !== null && upToINR !== null && aboveINR >= upToINR) problems.push(`template_entry_band:${entry.key}`);
 	const counted = entry.count && !former;
 	if ((entry.days || entry.window || counted || entry.month || entry.tableRow) && list !== 'lawValues')
-		problems.push('template_entry_value');
+		problems.push(`template_entry_value:${entry.key}`);
 	const test = entry.tds?.test;
 	if (test?.test === 'prev_year_turnover_above' && test.limits.some((key) => !limits().has(key)))
-		problems.push('template_entry_test');
+		problems.push(`template_entry_test:${entry.key}`);
 	return problems;
 }
 
@@ -215,7 +220,8 @@ function listProblems(entry: TaxRuleEntry, list: TaxRuleSetContent['list'], limi
  * AT5's publishing checks for a tax rule set: entries for the same thing never overlap in their law dates (F-01), no
  * entry ends before it starts, an entry names only kinds the set applies to, every expense role an entry posts to has a
  * ledger in the chart of each kind it applies to, TDS sections and limits have their amount, a limit has no rate, each
- * list's own values sit only in it, and a TDS deductor test names limits and sections that exist.
+ * list's own values sit only in it, a price band ends above where it starts, and a TDS deductor test names limits and
+ * sections that exist.
  */
 export function ruleSetProblems(
 	template: Pick<AccountsTemplate, 'code' | 'appliesTo'>,
@@ -235,7 +241,7 @@ export function ruleSetProblems(
 		if ((content.list === 'tds' || content.list === 'limits') && entry.limitINR === null)
 			problems.add(`template_entry_limit:${entry.key}`);
 		if (content.list === 'limits' && entry.ratePercent !== 0) problems.add(`template_entry_rate:${entry.key}`);
-		for (const problem of listProblems(entry, content.list, limits)) problems.add(`${problem}:${entry.key}`);
+		for (const problem of listProblems(entry, content.list, limits)) problems.add(problem);
 		const test = entry.tds?.test;
 		if (test?.test === 'not_liable_under' && test.keys.some((key) => !keys.has(key) || key === entry.key))
 			problems.add(`template_entry_test:${entry.key}`);

@@ -43,6 +43,7 @@ describe.skipIf(!canRun())('the bank a payment voucher names', { timeout: 120_00
 		vi.useFakeTimers({ toFake: ['Date'] });
 		shop = new TwoAccounts(app);
 		await shop.setUp('2026-04-01', TODAY);
+		await shop.switches({ business_set_off: true });
 		await addCatalogue();
 		shop.today(TODAY);
 	}, 240_000);

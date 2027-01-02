@@ -6,6 +6,7 @@ import { apiIssueParams, apiIssues } from '@core/purchasing/purchasing-format';
 import { addressRefusalWords } from '@shared/util/address-refusal';
 import { countryName } from '@shared/util/country-names';
 import { placeRefusalKey } from '@shared/util/place-refusal';
+import { saidRefusal } from '@shared/util/said-refusals';
 
 import type { TranslocoService } from '@jsverse/transloco';
 
@@ -33,6 +34,7 @@ export const ORDER_NAMED: Readonly<Record<string, string>> = {
 	money_left_none: 'gb_none',
 	order_changed: 'ord_problem_stale_revision',
 	order_not_found: 'sn_problem_order_not_found',
+	payment_dispute_payment_open: 'ret_problem_payment_dispute_payment_open',
 	payment_missing: 'undo_problem_payment_not_found',
 	payment_not_found: 'undo_problem_payment_not_found',
 	product_variant_missing: 'setup_problem_product_variant_missing',
@@ -97,14 +99,18 @@ export function orderWords(error: unknown, transloco: Words, own: string | null 
 	return words && words !== paper.key ? words : null;
 }
 
-/** `orderWords`, else the API's own sentence for a code this admin doesn't know, else "that didn't work" (`failed`). */
+/**
+ * `orderWords`, else the words every page has for the code (an address we can't use), else the API's own sentence for a
+ * code this admin doesn't know, else "that didn't work" (`failed`).
+ */
 export function orderProblem(
 	error: unknown,
 	transloco: Words,
 	own: string | null = null,
 	failed = 'ord_action_failed',
 ): string {
-	return orderWords(error, transloco, own) ?? apiSentence(error, transloco.translate(failed));
+	const said = orderWords(error, transloco, own) ?? saidRefusal(error, transloco);
+	return said ?? apiSentence(error, transloco.translate(failed));
 }
 
 /** A refusal already in words, for the reason pop-up, which shows the sentence it is handed. */

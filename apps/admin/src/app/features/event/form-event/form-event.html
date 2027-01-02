@@ -277,14 +277,13 @@
 									[for]="'popup_image_side'"
 									[required]="false"
 								>
-									<select
-										class="form-select"
+									<select2
+										class="custom-select keep-case"
 										id="popup_image_side"
+										[title]="'event_picture_side' | transloco"
+										[data]="sideOptions()"
 										formControlName="popup_image_side"
-									>
-										<option value="right">{{ 'event_picture_right' | transloco }}</option>
-										<option value="left">{{ 'event_picture_left' | transloco }}</option>
-									</select>
+									/>
 									<p class="help-text">{{ 'event_picture_side_help' | transloco }}</p>
 								</app-form-fields>
 								@if (event()) {

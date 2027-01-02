@@ -49,6 +49,7 @@ import {
 	LOCATION_REPOSITORY,
 	SHOP_DETAILS_REPOSITORY,
 } from '../infra/tokens';
+import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
 import { type PartyChange, PartyWorkService } from './party-work.service';
 
 /** The right that saves each detail: the same one asks what the change would do. */
@@ -90,10 +91,19 @@ export interface DetailSave<Row extends DetailRow> {
 	change: DetailChange | null | undefined;
 	by: string | null;
 	now: Date;
+	/**
+	 * Refuses a form filled from an older copy, before anything is asked: its answer could not be saved. It is called once
+	 * the papers were looked up, never before: a step sees the database as it stood at the step's first read, and a paper
+	 * issued while the form is being saved must still be seen.
+	 */
+	sameCopy?: (context?: TransactionContext) => Promise<void>;
 }
 
 /** A save of a business or of a supplier: one record, whichever form saves it. */
-export interface PartySave extends Pick<DetailSave<PartyDetails>, 'rows' | 'madeAt' | 'change' | 'by' | 'now'> {
+export interface PartySave extends Pick<
+	DetailSave<PartyDetails>,
+	'rows' | 'madeAt' | 'change' | 'by' | 'now' | 'sameCopy'
+> {
 	subject: { kind: 'business' | 'supplier'; id: string };
 	was: PartyChange['was'];
 	is: PartyChange['is'];
@@ -135,12 +145,14 @@ export class DetailChangesService {
 	constructor(
 		@Inject(DETAIL_PAPERS) private readonly papers: DetailPapersPort,
 		@Inject(LOCATION_REPOSITORY) private readonly locations: Pick<LocationRepository, 'list'>,
-		@Inject(COMPANY_REPOSITORY) private readonly company: Pick<CompanyRepository, 'getProfile' | 'getRegistration'>,
+		@Inject(COMPANY_REPOSITORY)
+		private readonly company: Pick<CompanyRepository, 'getProfile' | 'getRegistration' | 'listRegistrations'>,
 		@Inject(AccessService) private readonly access: Pick<AccessService, 'isAdministrator'>,
 		@Inject(DateRulesService) private readonly dates: DayChecks,
 		@Inject(BUSINESS_REPOSITORY) private readonly businesses: Pick<BusinessRepository, 'findById'>,
 		@Inject(PartyWorkService) private readonly work: Pick<PartyWorkService, 'any' | 'list' | 'settle'>,
 		@Inject(SHOP_DETAILS_REPOSITORY) private readonly shop: Pick<ShopDetailsRepository, 'get'>,
+		@Inject(DocumentNumbersService) private readonly numbers: Pick<DocumentNumbersService, 'meetIssuing'>,
 	) {}
 
 	/** The papers that carry the subject's details: a registration's are those of the locations that bill under it. */
@@ -163,7 +175,23 @@ export class DetailChangesService {
 
 	/** Whether an issued paper carries the subject's details, read in the save's own step. */
 	async onPapers(subject: DetailSubject, context?: TransactionContext): Promise<boolean> {
-		return this.papers.carried(await this.papersOf(subject, context), null, context);
+		const carried = await this.papers.carried(await this.papersOf(subject, context), null, context);
+		if (!carried) await this.meetIssuing(context);
+		return carried;
+	}
+
+	/**
+	 * What a save that rests on the papers issued so far calls once it has looked for them. A paper issued after that look
+	 * and before the save stands in neither's sight, as the two write no record in common; here they meet, and the later of
+	 * the two runs again. A service made by hand, which saves outside a step, meets nobody.
+	 */
+	async meetIssuing(context?: TransactionContext): Promise<void> {
+		if (!context) return;
+		const registrations = await this.company.listRegistrations();
+		await this.numbers.meetIssuing(
+			registrations.map(({ id }) => id),
+			context,
+		);
 	}
 
 	/**
@@ -177,6 +205,7 @@ export class DetailChangesService {
 			return { rows: rows?.length ? [...rows] : undefined, shown: next, diffs: [], said: {} };
 		const of = await this.papersOf(subject, context);
 		const issued = await this.papers.carried(of, null, context);
+		await save.sameCopy?.(context);
 		const change = save.change ?? null;
 		if (change) await this.check(of, issued, { ...save, change }, context);
 		else if (issued || (of.kind === 'party' && (await this.work.any(of.id, context))))
@@ -188,6 +217,8 @@ export class DetailChangesService {
 		});
 		if ('problem' in made)
 			throw refuse(made.problem, 'The present details hold from a later day', 'change.on', { since: made.since });
+		// A payslip is given with its month's run, which the save of an employee's name writes too.
+		if (subject.kind !== 'employee') await this.meetIssuing(context);
 		return {
 			...made,
 			diffs: changedFields(present, next),

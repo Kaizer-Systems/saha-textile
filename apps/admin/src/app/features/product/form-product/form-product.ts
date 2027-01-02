@@ -719,7 +719,11 @@ export class FormProduct implements DraftMarks {
 			untracked(() => this.recomputeChanges());
 		});
 
-		this.transloco.selectTranslation().subscribe(() => this.buildOptions());
+		this.transloco.selectTranslation().subscribe(() => {
+			this.buildOptions();
+			// A missing quick length is named in the page's language ("2.5 m").
+			this.refreshMissing();
+		});
 		// The price and live-state boxes follow the person's permissions, also when those arrive or change later.
 		effect(() => {
 			this.mayPrice();
@@ -1262,7 +1266,7 @@ export class FormProduct implements DraftMarks {
 						.map(({ row, index }) => ({
 							key: `quick_length_${index}`,
 							label: 'gap_quick_length',
-							name: `${row.length} m`,
+							name: this.transloco.translate('unit_metres', { value: row.length }),
 						}))
 				: [];
 		return [...this.fields.gaps(locale), ...options, ...faq, ...images, ...lengths];

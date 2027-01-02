@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { cashProblem } from '@core/cash/cash-refusal';
@@ -62,7 +63,7 @@ const copyOf = ({ settings: { updatedAt } }: CashSettingsView) => ({ id: 'cash',
  */
 @Component({
 	selector: 'app-cash-boxes-settings',
-	imports: [PageWrapper, TranslocoModule, FormsModule, ReadFailed],
+	imports: [PageWrapper, TranslocoModule, FormsModule, ReadFailed, Select2, Select2OptionDirective],
 	templateUrl: './cash-boxes.html',
 })
 export class CashBoxesSettings {

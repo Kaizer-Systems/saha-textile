@@ -13,6 +13,7 @@ import { seedDocumentFormatsStep } from '../migrations/document-formats';
 import { listEmailPicturesAtFirstHome } from '../migrations/email-pictures-first-home';
 import { approveEmailsMsg91Approved } from '../migrations/emails-approved-at-msg91';
 import { keepOneLoginPerEmployee } from '../migrations/employee-login-key';
+import { keepOneOpenDisputePerPayment } from '../migrations/open-dispute-key';
 import { giveSeeWithExtras } from '../migrations/extras-with-see';
 import { fillEmailTemplateIds } from '../migrations/email-template-ids';
 import { startNewDatabaseWithFeaturesOn } from '../migrations/features-at-start';
@@ -907,6 +908,13 @@ export const DATA_MIGRATIONS: readonly DataMigration[] = [
 			'Counter sales (31 Dec 2026): the order of a sale at the till said "paid 0" and its whole total as due, beside its status "Paid", because its summary was worked out without its payments. The till works it out with them now. This step puts the orders already stored right: paid is the total and nothing is due, wherever the payments that came in come to the total. A sale with a return or a refund had its summary worked out again from the payments and is left alone. One whose payments don’t come to its total is named for a person. No payment, invoice, voucher, stock or day changes. Safe to run twice: an order that says it is paid is left alone',
 		half: 'expand',
 		up: () => counterSalesSayPaid(),
+	},
+	{
+		id: '0156-open-dispute-key',
+		description:
+			'Payment disputes (audit A-44): one payment could have two cases open at once, and each took the whole payment out of the books. Reads the draft and open cases: a payment with more than one is named with its order and its cases for a person, and the unique key waits; with none, the key is built. No dispute, entry or order changes. Safe to run twice: a key in place is left alone',
+		half: 'expand',
+		up: () => keepOneOpenDisputePerPayment(),
 	},
 	{
 		id: '0158-shop-details-from-their-places',

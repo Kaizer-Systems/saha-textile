@@ -65,6 +65,7 @@ const bulk = (
 		gapsFor: vi.fn(async () => options.gaps ?? []),
 		goLive: vi.fn(async () => ({ live: true, gaps: [] })),
 		freeSlug: vi.fn(async (base: string) => base),
+		holdPriceMethod: vi.fn(async () => true),
 	};
 	const products = {
 		findById: vi.fn(async (id: string) => rows.find((row) => row.id === id) ?? null),

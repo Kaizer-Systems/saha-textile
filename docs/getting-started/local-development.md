@@ -4,7 +4,7 @@ description: Local setup checklist for the monorepo and developer portal.
 search_keywords: 'mongo rs0 config.json env docker setup pnpm mongo:up check:naming replica set'
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 source_of_truth:
     - package.json
     - pnpm-workspace.yaml
@@ -78,6 +78,7 @@ pnpm turbo run lint typecheck test
 | `check:icon-titles`         | An icon-only admin action without a translated hover name                                              |
 | `check:law-values`          | A new State code, date, rate or money limit written into shipping source                               |
 | `check:single-copy`         | Code that is only right while one copy of a part runs                                                  |
+| `check:release-steps`       | Data migrations out of id order, repeated, or missing from the Release steps page                      |
 | `check:query-fields`        | A database query that filters on a field its model's schema does not declare                           |
 | `check:steps-read-inside`   | A transaction that reads or saves outside itself, with no reason written down                          |
 | `check:saves-whole`         | An operation that saves in several places, each by itself, with no reason written down                 |
@@ -92,7 +93,7 @@ pnpm turbo run lint typecheck test
 
 Each script documents its allow marker or allowlist file for deliberate exceptions. Run the root lint command before you finish a change.
 
-`pnpm typecheck` compiles each app's code with `ngc` and then its test files with `tsconfig.spec.json`, so a test whose types disagree with the code fails the check even though Vitest, which strips types, still runs it.
+`pnpm typecheck` compiles the storefront's and the admin's code with `ngc` and then their test files with `tsconfig.spec.json`, so a test whose types disagree with the code fails the check even though Vitest, which strips types, still runs it.
 
 A page of the shop or the admin takes only types from `@saha-textile/contracts` and `@saha-textile/core-domain`. Both packages are built as CommonJS, which a browser can't load. A value comes from an entry that is also built as ES modules: `@saha-textile/contracts/values` for lists and limits, and `@saha-textile/core-domain/purchasing`, `/access`, `/order-rules` and the other entries in that package's `exports` for rules. The admin's `storefront-setting.spec.ts` fails when a page imports a value from either package's root.
 
@@ -130,8 +131,9 @@ A page of the shop or the admin takes only types from `@saha-textile/contracts` 
 4. builds the one-gift-card-per-order-line key and sets coupon use counts back to their use rows;
 5. lists orders whose refunds do not tie with their payments;
 6. builds the one-tax-invoice-per-order-line key, and lists orders under way that have no place to go from or hold pieces that were never on a stock-out note;
-7. installs new law rule sets and templates;
-8. refreshes the search index.
+7. says how much opening stock still stands on the day it was keyed, and with `-- --opening-stock-day` moves it to the day before the books start;
+8. installs new law rule sets and templates;
+9. refreshes the search index.
 
 [Release steps](/deployment/release-steps) describes each step. A step with nothing to do reports that and is skipped. The command stops at the first step that fails. The run holds the `release` lease on the database from its first step to its last, so a second run started meanwhile stops at once and names the holder. Run it after you pull changes that add a model, an index, a migration or a role. Add `-- --without-search` when no Meilisearch is running, and `-- --json` for machine-readable output.
 
@@ -152,11 +154,15 @@ A page of the shop or the admin takes only types from `@saha-textile/contracts` 
 pnpm pipeline:local
 pnpm pipeline:local -- --from images
 pnpm pipeline:local -- --only release
+pnpm pipeline:local -- --branch <name>
 pnpm pipeline:local -- --json
 ```
 
+- Every run starts with a pull: it fetches GitHub and moves the branch forward when GitHub's copy is ahead. It never merges, and stops when both sides have commits of their own.
+- `--branch` builds another branch than the one checked out, without switching the folder.
+- One run goes at a time.
 - The release stage stops on any setting a release needs that the local project leaves blank, such as `MSG91_AUTH_KEY`, and on any address whose URL and host forms disagree. Anything filled in the local project's `/deployment` folder must agree with the stack's addresses.
-- The `checks` stage builds the apps inside the folder it runs in, so run it where no server is using those builds.
+- The `checks` stage builds the apps inside the folder it runs in, so run it where no server is using those builds. Another branch is checked in a clean copy of its last commit instead.
 - `.local-release/` (gitignored) keeps the newest three release folders, the image list and the run log. Every message names settings and stages, never a value.
 
 ## Environment and services
@@ -186,7 +192,7 @@ Local defaults target the Docker MongoDB replica set below, `console` notificati
 
 The machine's own MongoDB, Redis and search server use real logins, in the same shape as a droplet's. `pnpm secrets:setup-local` makes them once:
 
-- It fills every blank service setting in `apps/api/.env` with a strong random value (`MONGODB_USERNAME` and `MONGODB_PASSWORD`, `REDIS_PASSWORD`, `CSRF_SECRET` and similar), plus the local settings `REDIS_HOST`, `REDIS_PORT`, `DEPLOY_ENV=local` and `COOKIE_SECURE=true`. A setting that already has a value is never changed, and the file before is kept as `apps/api/.env.before-local-setup`.
+- It fills every blank service setting in `apps/api/.env` with a strong random value (`MONGODB_USERNAME` and `MONGODB_PASSWORD`, `REDIS_PASSWORD`, `CSRF_SECRET` and similar), plus the local settings `REDIS_HOST`, `REDIS_PORT`, `DEPLOY_ENV=local` and `COOKIE_SECURE=true`. `MAILBOX_TOKEN_KEY` and `ADMIN_APP_URL` go in only together with the three `GOOGLE_MAIL_*` settings. A setting that already has a value is never changed, and the file as it was before the first run is kept as `apps/api/.env.before-local-setup`.
 - It writes the gitignored `docker/dev-secrets/`: the replica-set keyfile, the database administrator's name and password, and the search server's `meilisearch.toml`. These are the local project's `/infrastructure` entries.
 - It creates the administrator (`root`, in `admin`) and the app login (`readWrite` on its own database only) in the running MongoDB, plus a test login for the test runners' own databases, and checks that all three log in.
 - It writes `docker/dev-secrets/for-infisical.env`, the `/api` settings the local project still lacks, ready to drop onto the project's `/api` folder.
@@ -199,7 +205,7 @@ The search server (the full stack's Meilisearch on port 7700, which `pnpm dev` a
 
 Test runners work on databases of their own (`saha_textile_e2e`, `saha_textile_it`, `saha_textile_test` and names derived from them), which the app login cannot reach. They log in with the machine's test login, `saha_textile_tests`, whose password `pnpm secrets:setup-local` makes once in `docker/dev-secrets/mongo-test-password`. MongoDB grants rights per database, not per name prefix, so this login can read, write and drop any database on the machine; each runner still refuses a database that is not a test database. The test login exists only on a developer machine, never in Infisical or on a droplet. Worktrees read the main folder's file. Without the file, as on CI, the address carries no login.
 
-`pnpm coverage`, `pnpm e2e`, `pnpm e2e:stack` and `pnpm e2e:session-rotation` use the test login on their own. An opt-in database suite runs through `scripts/secrets/test-login.mjs run`, which gives the command the test address, `MONGODB_DB_NAME` and `RUN_DB_IT=1`, and accepts only a test database name:
+`pnpm coverage`, `pnpm e2e`, `pnpm e2e:stack` and `pnpm e2e:session-rotation` use the test login on their own. In a working copy (a git worktree), `pnpm coverage` runs the tests of the API and the Mongo adapter only on a server that is named: `MONGODB_HOST=127.0.0.1 MONGODB_PORT=<port> pnpm coverage -- api`. An opt-in database suite runs through `scripts/secrets/test-login.mjs run`, which gives the command the test address, `MONGODB_DB_NAME` and `RUN_DB_IT=1`, and accepts only a test database name:
 
 ```bash
 node scripts/secrets/test-login.mjs run saha_textile_test -- pnpm --filter @saha-textile/adapters-db-mongo test
@@ -228,6 +234,8 @@ A local database that holds data under Mongoose-default collection names, such a
 pnpm mongo:align-collections -- --dry-run   # report only; changes nothing
 pnpm mongo:align-collections                # rename legacy collections to the declared names
 ```
+
+This command, `pnpm mongo:reconcile-indexes`, the other one-off data migrations and `seed:system-roles` read `MONGODB_*` from the terminal, not from `apps/api/.env`. Without them they open `saha_textile_local` on port 27017 with no login, which a server that requires logins refuses. `pnpm local:refresh` reads the file.
 
 The migration is idempotent. It refuses to merge when both the legacy and declared collections hold data, and it does not run at application startup.
 
@@ -276,13 +284,13 @@ Without Meilisearch the API starts normally and search answers 503. The [local s
 
 Image uploads use Redis, the media worker and the development Spaces bucket, even locally. Start Redis with `pnpm redis:up`, and start the worker with `pnpm --filter @saha-textile/api worker:dev` beside the API.
 
-The storefront's JSON-backed rows (cart, wishlist, compare, orders) show placeholder images. To replace them with real photos, put 3:4 JPEGs through the pipeline:
+The storefront's products, cart, wishlist, compare list and orders come from the API. The account's Refund page still reads the demo file `refund.json`, whose rows show placeholder images. To replace the pictures in the demo files with real photos, put 3:4 JPEG or PNG files through the pipeline:
 
 ```bash
 pnpm --filter @saha-textile/api seed:local-catalog-photos -- --i-am-local ~/photos/a.jpg ~/photos/b.jpg
 ```
 
-On macOS, convert a phone HEIC first with `sips -s format jpeg photo.heic --out photo.jpg`. The tool uploads each photo as an admin upload would, waits for the worker, then rewrites the demo JSON. Photos do not enter Git; only their CDN URLs do. `--assets=med_…,med_…` reuses uploaded photos, and `--clean` removes them and restores the placeholder. The tool refuses to run without `--i-am-local`, under `NODE_ENV=production`, against a non-loopback MongoDB, or against a database whose name does not end in `_local`.
+On macOS, convert a phone HEIC first with `sips -s format jpeg photo.heic --out photo.jpg`. The tool uploads each photo as an admin upload would, waits for the worker, then writes their addresses into the demo files under `apps/storefront/public/assets/data`. Photos do not enter Git; only their CDN URLs do. `--assets=med_…,med_…` reuses uploaded photos, and `--clean` removes them and restores the placeholder. The tool refuses to run without `--i-am-local`, under `NODE_ENV=production`, against a non-loopback MongoDB, or against a database whose name does not end in `_local` or `_sandbox`.
 
 The home page banners can use stand-in images. To fill every empty hero and promo slot through the pipeline:
 

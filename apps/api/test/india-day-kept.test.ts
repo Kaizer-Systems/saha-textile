@@ -1,8 +1,8 @@
+import { paypalDisputeNotice } from '@saha-textile/adapters-payments';
 import { Product, ShopEvent } from '@saha-textile/contracts';
 import { financialYearOfDay } from '@saha-textile/core-domain';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { paypalDisputeNotice } from '../src/disputes/paypal-dispute-notice';
 import { EventProductsService } from '../src/events/event-products.service';
 import { SetOffService } from '../src/returns/set-off.service';
 

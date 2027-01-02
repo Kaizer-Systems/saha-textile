@@ -1,5 +1,5 @@
 import type { Cart } from '@saha-textile/contracts';
-import type { CartRepository, TransactionContext } from '@saha-textile/core-domain';
+import { accountCartId, type CartRepository, type TransactionContext } from '@saha-textile/core-domain';
 
 import { toCart } from '../mappers';
 import { type CartDoc, CartModel } from '../models/index';
@@ -7,7 +7,7 @@ import { MongoTransactionManager, sessionFrom } from '../transaction-manager';
 
 export class MongoCartRepository implements CartRepository {
 	async findById(id: string): Promise<Cart | null> {
-		const doc = await CartModel.findById(id).lean<CartDoc>().exec();
+		const doc = await CartModel.findById(id, null, { session: sessionFrom() }).lean<CartDoc>().exec();
 		return doc ? toCart(doc) : null;
 	}
 
@@ -17,7 +17,9 @@ export class MongoCartRepository implements CartRepository {
 	}
 
 	async findByGuestToken(guestTokenHash: string): Promise<Cart | null> {
-		const doc = await CartModel.findOne({ guestToken: guestTokenHash }).lean<CartDoc>().exec();
+		const doc = await CartModel.findOne({ guestToken: guestTokenHash }, null, { session: sessionFrom() })
+			.lean<CartDoc>()
+			.exec();
 		return doc ? toCart(doc) : null;
 	}
 
@@ -55,7 +57,10 @@ export class MongoCartRepository implements CartRepository {
 		const account = accountDoc ? toCart(accountDoc) : null;
 		if (!taken) return account;
 		const guest = toCart(taken);
-		if (!account) return this.save({ ...guest, userId: input.userId, guestToken: null }, { session });
+		if (!account) {
+			const { userId } = input;
+			return this.save({ ...guest, id: accountCartId(userId), userId, guestToken: null }, { session });
+		}
 		return this.save({ ...account, lines: input.merge(account.lines, guest.lines) }, { session });
 	}
 

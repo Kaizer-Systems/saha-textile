@@ -71,7 +71,10 @@ export type DeductorClass = z.infer<typeof DeductorClass>;
  */
 export const DeductorTest = z.discriminatedUnion('test', [
 	z.object({ test: z.literal('always') }),
-	z.object({ test: z.literal('prev_year_turnover_above'), limits: z.array(Key).min(1).max(4) }),
+	z.object({
+		test: z.literal('prev_year_turnover_above'),
+		limits: z.array(Key).min(1, 'template_entry_limit').max(4),
+	}),
 	z.object({ test: z.literal('not_liable_under'), keys: z.array(Key).min(1).max(30) }),
 ]);
 export type DeductorTest = z.infer<typeof DeductorTest>;
@@ -93,7 +96,10 @@ export const TdsTerms = z.object({
 	onExcess: z.boolean().default(false),
 	/** The rate when the payee has no PAN, where the law sets one apart from the general rate (194Q's 5%). */
 	noPanRatePercent: z.number().min(0).max(100).nullable().default(null),
-	/** The statement it goes on: 24Q or 26Q under a TAN, 27EQ for collections, or a challan-cum-statement by PAN. */
+	/**
+	 * The statement it goes on: 24Q or 26Q under a TAN, 27EQ for collections, or a challan-cum-statement by PAN. An id
+	 * kept as it was first written: what the statement is called on a day is dated rule data (RS-TDS-FORMS: Form 140).
+	 */
 	form: z.enum(['24Q', '26Q', '26QB', '26QC', '26QD', '27EQ']).default('26Q'),
 	/** False: deposited by the deductor's PAN without a TAN (194M on Form 26QD, 194-IB on Form 26QC). */
 	tanNeeded: z.boolean().default(true),

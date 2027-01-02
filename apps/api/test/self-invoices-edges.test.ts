@@ -200,6 +200,23 @@ describe('a second self-invoice of the same supplier, service and month', () => 
 			},
 			{},
 		);
+		// A new one, made and issued in one step, is asked the same and goes with the same reason.
+		await expect(s.service.createIssued(write({ taxableINR: 9_000 }), owner, NOW)).rejects.toMatchObject({
+			status: 409,
+			response: { message: 'self_invoice_same_month', issues: [{ params: { month: '2026-11' } }] },
+		});
+		const sameMonthReason = 'The third lorry of the month';
+		const third = await s.service.createIssued(write({ taxableINR: 9_000, sameMonthReason }), owner, NOW);
+		expect(third).toMatchObject({ status: 'issued', taxableINR: 9_000 });
+		expect(s.log.append).toHaveBeenLastCalledWith(
+			'adm_owner',
+			'selfInvoice.issue',
+			'selfInvoice',
+			third.id,
+			[],
+			expect.objectContaining({ reason: sameMonthReason }),
+			{},
+		);
 		// Another month's is a supply of its own without a word.
 		expect((await issued(s, { forMonth: '2026-10' })).status).toBe('issued');
 	});

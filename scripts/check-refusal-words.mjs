@@ -29,7 +29,9 @@
  * How a code is read. TypeScript's own type checker gives the type of the code handed to `accountsRefusal`,
  * `codedRefusal`, `domainRefusal`, `mediaRefusal` or `refusalIssue`, or to a helper that passes its parameter on to them (`refuse('…')`), or the `code`
  * of its parameter (`refuseProblem(problem)`), so a code that comes out of a function whose return type lists its
- * answers is read as well, each part of a template text included. A code made of
+ * answers is read as well, each part of a template text included. An issue written by hand (`{ path, message, code }`) is
+ * read the same way, and a code that is the row of a list (`codes.map((code) => ({ path, message, code }))`) from the
+ * list. What a page says in words made of more than the code stands in `SAID_BY_PAGE`, with the page. A code made of
  * plain text that another file decides (an error a core function throws) is looked up in `ELSEWHERE`, which names that
  * function: its own texts are read, so a code added there is checked too. The codes of the request checks
  * (`message: 'settlement_store_needed'` in `packages/contracts`) are read from the files a screen's entry names. What an
@@ -73,20 +75,89 @@ const ALLOWED = 'scripts/refusal-words-allowlist.json';
  */
 export const SAID = {
 	admin: [`${ADMIN}/shared/util/said-refusals.ts`, 'SAID_REFUSALS'],
-	shop: [`${SHOP}/shared/util/said-refusals.ts`, 'SAID_REFUSALS'],
+	adminNamed: [`${ADMIN}/shared/util/said-refusals.ts`, 'SAID_NAMED'],
+	shop: [`${SHOP}/shared/util/shop-refusals.ts`, 'SAID_REFUSALS'],
 };
+/** What the shop says on every page (`saidRefusal`): the cart, the address pop-up, the checkout, a failed call's notice. */
+const SHOP_SAYS = { prefix: 'refused_', words: SHOP_WORDS, listed: SAID.shop, named: [SAID.shop[0], 'SAID_NAMED'] };
 /**
  * Files whose refusals a shopper reads too, beside someone in the admin: their codes need the shop's words as well, apart
  * from those an entry of `SCREENS` already looks up there.
  */
 const SHOPPER_TOO = [
-	'addresses/address-book.service.ts',
-	'common/once/once.interceptor.ts',
-	'consent/marketing-consent.service.ts',
-	'media/reviews.service.ts',
+	...[
+		'addresses/address-book.service.ts',
+		'common/once/once.interceptor.ts',
+		'consent/marketing-consent.service.ts',
+		'countries/country-offer.ts',
+		'media/reviews.service.ts',
+	].map((file) => ({ file, ...SHOP_SAYS })),
+	{ file: 'auth/password-policy.ts', prefix: '', words: SHOP_WORDS },
 ];
-/** What the shop's one notice for a failed call says (`ErrorService`). */
-const SHOP_SAYS = { prefix: 'refused_', words: SHOP_WORDS, listed: SAID.shop };
+
+/** A bill, a note or a bill photo another document holds already, by the kind of that document (`billSeenKey`). */
+const BILL_SEEN = [
+	...['purchaseEntry', 'purchaseEntry_draft', 'expenseBill', 'expenseBill_draft', 'expenseBillCreditNote'],
+	...['feeInvoice', 'pettyExpense', 'partyOpening'],
+].map((holder) => `bill_seen_paper_${holder}`);
+
+/**
+ * Codes that a page turns into words of its own, made of more than the code: which fields are still empty, which picture
+ * of which section, whose bill it is. By the service's file, then the page that does it (its file names each code) and the
+ * words it says each with, which are looked up in both languages like any other.
+ */
+export const SAID_BY_PAGE = {
+	// Go Live of a page layout: the pop-up reads its checks again, and each says its own problem with "Go to it".
+	'page-builder/page-go-live.service.ts': {
+		page: `${ADMIN}/features/page-builder/builder/pb-go-live.ts`,
+		codes: {
+			block_gone: ['pb_problem_block_gone'],
+			budget: ['pb_budget_over'],
+			duplicate_id: ['pb_problem_duplicate_id'],
+			empty: ['pb_problem_empty'],
+			link_gone: ['pb_links_todo_one', 'pb_links_todo_other'],
+			not_allowed: ['pb_problem_not_allowed'],
+			page_settings: ['pb_page_settings'],
+			phone_picture: ['pb_phone_todo'],
+			picture_missing: ['pb_problem_picture_missing'],
+			picture_not_ready: ['pb_problem_picture_not_ready'],
+			shape: ['pb_problem_shape'],
+			show_days: ['pb_days_todo_one', 'pb_days_todo_other'],
+			words: ['pb_go_live_held'],
+			words_unreadable: ['pb_words_todo_one', 'pb_words_todo_other'],
+		},
+	},
+	// The fields still empty in a language the shop shows, each opening its box.
+	'page-builder/page-builder.service.ts': {
+		page: `${ADMIN}/features/page-builder/pb-page-settings.ts`,
+		codes: { page_settings_incomplete: ['pb_settings_refused'] },
+	},
+	'legal/legal-pages.service.ts': {
+		page: `${ADMIN}/features/page/form-page/form-page.ts`,
+		codes: { legal_page_incomplete: ['page_save_refused'] },
+	},
+	'blog/blog-admin.service.ts': {
+		page: `${ADMIN}/core/catalog/go-live-report.ts`,
+		codes: { go_live_blocked: ['blog_go_live_blocked'] },
+	},
+	// Settings › Brand Kit › Loading animations.
+	'media/brand.service.ts': {
+		page: `${ADMIN}/features/setting/brand-kit/brand-loaders/brand-loaders.ts`,
+		codes: {
+			loader_file_not_svg: ['loader_file_not_svg'],
+			loader_file_not_webp: ['loader_file_not_webp'],
+			loader_file_too_big: ['loader_file_too_big'],
+		},
+	},
+	// On every page that takes a supplier's paper.
+	'purchasing/bill-register.ts': {
+		page: `${ADMIN}/core/purchasing/bill-seen.ts`,
+		codes: {
+			bill_seen_before: [...BILL_SEEN, 'bill_seen_photo_pettyExpense', 'bill_seen_photo_expenseClaim'],
+			bill_seen_meanwhile: ['bill_seen_meanwhile'],
+		},
+	},
+};
 
 /**
  * Which screen shows a file's refusals, and the word key it builds. The first entry that fits is used. `by`: only what
@@ -344,6 +415,8 @@ export const SCREENS = [
 		file: 'page-builder/',
 		prefix: 'pb_refused_',
 		named: [`${ADMIN}/core/accounts/page-refusals.ts`, 'PAGE_BUILDER_NAMED'],
+		// A picture whose words are still being measured only waits: the pop-up offers to go live by itself once it is done.
+		without: ['words_unmeasured'],
 	},
 	{
 		file: 'stock-out-notes/',
@@ -379,6 +452,8 @@ export const SCREENS = [
 	// A new email or phone number, and a full wishlist, which the shop says by the code itself.
 	{ file: 'storefront/contact-change.service.ts', prefix: '', words: SHOP_WORDS },
 	{ file: 'wishlist/', prefix: '', also: 'refused_', words: SHOP_WORDS },
+	// A gift card that comes to the cart incomplete: the gift card page itself says so.
+	{ file: 'cart/cart-lines.service.ts', by: ['addGiftCard'], prefix: 'gc_refusal_', words: SHOP_WORDS },
 	...['cart/', 'storefront/'].map((file) => ({ file, ...SHOP_SAYS })),
 	// The save of a set (`setRefusalKey` in core/catalog/set-refusal.ts), said by the admin's one toast.
 	{ file: 'catalog/', prefix: 'prod_problem_', contracts: { files: ['product-bundle.ts'], start: /^bundle_/ } },
@@ -452,8 +527,13 @@ export const SCREENS = [
 		named: [`${ADMIN}/core/purchasing/purchase-refusal.ts`, 'PURCHASE_NAMED'],
 		contracts: { files: ['inventory.ts', 'purchasing.ts'], start: /_/ },
 	},
-	// Users, Roles and an invitation (`refusalKey` in core/admin-users/refusals.ts); Settings › Notifications.
-	...['admin/admin-users.service.ts', 'admin/roles.service.ts', 'auth/admin-invite.service.ts'].map((file) => ({
+	// Users, Roles, an invitation and a PIN (`refusalKey` in core/admin-users/refusals.ts); Settings › Notifications.
+	...[
+		'admin/admin-users.service.ts',
+		'admin/roles.service.ts',
+		'auth/admin-invite.service.ts',
+		'auth/pin-policy.ts',
+	].map((file) => ({
 		file,
 		prefix: 'ur_refused_',
 		listed: [`${ADMIN}/core/admin-users/refusals.ts`, 'USER_ROLE_REFUSALS'],
@@ -461,6 +541,8 @@ export const SCREENS = [
 	{ file: 'access/', prefix: 'ur_refused_', listed: [`${ADMIN}/core/admin-users/refusals.ts`, 'USER_ROLE_REFUSALS'] },
 	// Signing in, signing up and an account's own links say a code by itself, in the admin and in the shop.
 	{ file: 'auth/admin-auth.controller.ts', prefix: '' },
+	// A password on Account › Security and on an invitation; the shop's own words for it are under the code itself.
+	{ file: 'auth/password-policy.ts', prefix: 'refused_' },
 	{ file: 'auth/', prefix: '', words: SHOP_WORDS },
 	// The shop's offers: the page a personal link opens, the newsletter box, an account's switches (one with no address
 	// says so beside it), and the words and terms a sign-up shows.
@@ -551,8 +633,9 @@ export const SCREENS = [
 	{ file: 'company/company.service.ts', by: ['saveAssetFirstMonth'], prefix: 'assets_problem_' },
 	{
 		file: 'company/company.service.ts',
-		by: ['saveRegistration'],
+		by: ['sameRegistration', 'saveRegistration'],
 		prefix: 'co_problem_',
+		also: 'gst_problem_',
 		listed: [`${ADMIN}/features/setting/company/gst-registrations.ts`, 'REGISTRATION_REFUSALS'],
 	},
 	{
@@ -566,6 +649,12 @@ export const SCREENS = [
 		prefix: 'co_problem_',
 		listed: [`${ADMIN}/features/setting/company/company-profile.ts`, 'COMPANY_REFUSALS'],
 	},
+	// An address or a mobile number, and a country we don't offer, on every form that takes one.
+	...['addresses/', 'countries/country-offer.ts'].map((file) => ({
+		file,
+		prefix: 'refused_',
+		named: [`${ADMIN}/data-access/services/error.service.ts`, 'CODED_WORDS'],
+	})),
 	{
 		file: 'countries/',
 		prefix: 'cno_error_',
@@ -637,7 +726,7 @@ export const SCREENS = [
 		by: ['build', 'address', 'refusal'],
 		prefix: 'chk_',
 		words: SHOP_WORDS,
-		named: [`${SHOP}/features/shop/checkout/checkout.ts`, 'QUOTE_REFUSALS'],
+		named: SHOP_SAYS.named,
 		// Said beside the business details, by the rule they break (`buyerRefused`).
 		without: ['buyer_gstin_abroad', 'buyer_tax_id_in_home_country', 'buyer_gstin_state_mismatch'],
 	},
@@ -667,6 +756,17 @@ export const SCREENS = [
  * thrown texts are read. `codes`: a code thrown by a repository, which no function's type can show.
  */
 export const ELSEWHERE = {
+	// Every publishing check of a template, each in core's own function.
+	'accounts-templates/accounts-templates.service.ts#publish': {
+		codes: ['template_no_draft'],
+		from: [
+			`${CORE}/templates/rules.ts#publishProblems`,
+			`${CORE}/templates/rules.ts#ruleSetProblems`,
+			`${CORE}/templates/rules.ts#listProblems`,
+			`${CORE}/templates/rules.ts#mergeCharts`,
+			`${CORE}/templates/report-rules.ts#reportProblems`,
+		],
+	},
 	'banks/reconcile.service.ts#keepRule': { from: [`${CORE}/bank/reconcile-rules.ts#ruleProblem`] },
 	'cash/cash-moves.service.ts#decide': { from: [`${CORE}/cash/cash-moves.ts#moveApprovalProblem`] },
 	'cash/cash.service.ts#counted': { from: [`${CORE}/cash/cash-rules.ts#countOf`] },
@@ -717,7 +817,7 @@ export const ELSEWHERE = {
 	'ledger/tds.service.ts#markIn26as': { codes: ['tds_receivable_unknown'] },
 	'returns/refund-vouchers.service.ts#answer': { codes: ['refund_voucher_changed'] },
 	'returns/returns.service.ts#deleteDraft': { codes: ['credit_note_not_draft'] },
-	'self-invoices/self-invoices.service.ts#build': {
+	'self-invoices/self-invoices.service.ts#suppliedBy': {
 		from: [`${CORE}/invoicing/self-invoice-rules.ts#selfInvoiceProblems`],
 	},
 	'self-invoices/self-invoices.service.ts#pay': {
@@ -825,10 +925,22 @@ export function codesGivenBy(place, root = ROOT) {
 	const [file, name] = place.split('#');
 	const source = sourceOf(root, file);
 	const codes = [];
+	const kept = new Map();
+	// A list handed back may be written out, or made with a code for each row: `[...rows.map((key) => `gone:${key}`), ...own]`.
+	const textsIn = (node) => {
+		if (!node) return [];
+		if (ts.isArrayLiteralExpression(node)) return node.elements.flatMap(textsIn);
+		if (ts.isSpreadElement(node) || ts.isParenthesizedExpression(node)) return textsIn(node.expression);
+		if (ts.isConditionalExpression(node)) return [...textsIn(node.whenTrue), ...textsIn(node.whenFalse)];
+		if (ts.isIdentifier(node)) return textsIn(kept.get(node.text));
+		const row = ts.isCallExpression(node) && /\.map$/.test(node.expression.getText(source)) && node.arguments[0];
+		return row && ts.isArrowFunction(row) ? textsIn(row.body) : textsOf(node);
+	};
 	each(source, (node) => {
 		if (!ts.isFunctionDeclaration(node) || node.name?.text !== name) return;
 		each(node, (inner) => {
-			if (ts.isReturnStatement(inner)) codes.push(...textsOf(inner.expression));
+			if (ts.isVariableDeclaration(inner)) kept.set(inner.name.getText(source), inner.initializer);
+			if (ts.isReturnStatement(inner)) codes.push(...textsIn(inner.expression));
 			if (ts.isNewExpression(inner) && inner.expression.getText(source) === 'Error')
 				codes.push(...textsOf(inner.arguments?.[0]));
 			if (ts.isCallExpression(inner)) {
@@ -840,12 +952,35 @@ export function codesGivenBy(place, root = ROOT) {
 	return codes;
 }
 
+/**
+ * The code of an issue written by hand (`{ path, message, code }`), as `HttpExceptionFilter` sends it on; none for any
+ * other node, such as a line of a log that has more to it, or a finding of a zod schema (`addIssue`).
+ */
+function codeOfIssue(node) {
+	if (!ts.isObjectLiteralExpression(node) || /\.addIssue$/.test(node.parent.expression?.getText() ?? '')) return null;
+	const given = new Map(node.properties.map((property) => [property.name?.getText(), property]));
+	const isIssue = ['path', 'message'].every((name) => given.has(name));
+	const hasMore = [...given.keys()].some((name) => name && !['path', 'message', 'code', 'params'].includes(name));
+	const code = isIssue && !hasMore ? given.get('code') : null;
+	return code ? (ts.isPropertyAssignment(code) ? code.initializer : code.name) : null;
+}
+
+/** The list whose row an identifier is, in a function handed to its `map` or `flatMap`. */
+function listOfRow(fn) {
+	const call = fn && fn.parent && ts.isCallExpression(fn.parent) && fn.parent.arguments[0] === fn ? fn.parent : null;
+	const called = call && ts.isPropertyAccessExpression(call.expression) ? call.expression : null;
+	return called && /^(map|flatMap)$/.test(called.name.text) ? called.expression : null;
+}
+
 /** Every refusal the files can throw: file (below `apps/api/src`), function, line, code (null when it can't be read). */
 export function refusalsThrown(files = serviceFiles(), root = ROOT) {
 	const program = programFor(root, files);
 	const checker = program.getTypeChecker();
 	const symbolOf = (node) => {
-		const symbol = checker.getSymbolAtLocation(node);
+		// `{ code }` names the property; the value is the variable of that name.
+		const symbol = ts.isShorthandPropertyAssignment(node.parent ?? node)
+			? checker.getShorthandAssignmentValueSymbol(node.parent)
+			: checker.getSymbolAtLocation(node);
 		return symbol && symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
 	};
 	const calledName = ({ expression }) =>
@@ -871,35 +1006,47 @@ export function refusalsThrown(files = serviceFiles(), root = ROOT) {
 	const calls = [];
 	for (const file of files) {
 		const source = program.getSourceFile(join(root, file));
+		const at = { file: file.slice(API.length + 1), source };
 		each(source, (node) => {
-			if (ts.isCallExpression(node)) calls.push({ file: file.slice(API.length + 1), source, call: node });
+			if (ts.isCallExpression(node)) calls.push({ ...at, call: node });
+			const code = codeOfIssue(node);
+			if (code) calls.push({ ...at, call: node, code });
 		});
 	}
+	// A code that is the row of a list (`codes.map((code) => ({ path, message, code }))`) is read from the list.
+	const rowOf = (code) => {
+		const row = parameterOf(code);
+		const list = row && listOfRow(row.fn);
+		return list ? { node: list, member: null, each: true } : { node: code, member: null };
+	};
 	// A helper that hands its own parameter on (`const refuse = (code) => new …(accountsRefusal(code))`) is read where
 	// it is called.
 	const helpers = new Map();
-	const codeOf = (call) => {
+	const codeOf = ({ call, code }) => {
+		if (code) return rowOf(code);
 		const name = calledName(call);
 		if (!name) return undefined;
 		const helper = MAKERS.has(name.text)
 			? { index: MAKERS.get(name.text), member: null }
 			: helpers.get(symbolOf(name));
 		const node = helper && call.arguments[helper.index];
-		return node ? { node, member: helper.member } : undefined;
+		return node ? { node, member: helper.member, each: helper.each } : undefined;
 	};
-	// `{ node, member }`: the code itself, or the thing whose `member` is the code.
-	const helperOf = ({ node, member }) => {
+	// `{ node, member, each }`: the code itself, the thing whose `member` is the code, or the list of them (`each`).
+	const helperOf = ({ node, member, each: rows }) => {
 		const part = !member && ts.isPropertyAccessExpression(node) ? node.name.text : member;
 		const parameter = parameterOf(part && !member ? node.expression : node);
-		return parameter ? { index: parameter.index, member: part, symbol: symbolOfFunction(parameter.fn) } : null;
+		return parameter
+			? { index: parameter.index, member: part, each: rows, symbol: symbolOfFunction(parameter.fn) }
+			: null;
 	};
 	for (let grew = true; grew;) {
 		grew = false;
-		for (const { call } of calls) {
+		for (const call of calls) {
 			const code = codeOf(call);
 			const helper = code ? helperOf(code) : null;
 			if (!helper?.symbol || helpers.has(helper.symbol)) continue;
-			helpers.set(helper.symbol, { index: helper.index, member: helper.member });
+			helpers.set(helper.symbol, { index: helper.index, member: helper.member, each: helper.each });
 			grew = true;
 		}
 	}
@@ -927,16 +1074,32 @@ export function refusalsThrown(files = serviceFiles(), root = ROOT) {
 		);
 	};
 
+	/** The codes of a list: of each of its parts where it is written out, else by what its type says it holds. */
+	const readRows = (node) => {
+		if (ts.isParenthesizedExpression(node) || ts.isSpreadElement(node)) return readRows(node.expression);
+		if (ts.isConditionalExpression(node)) return [...readRows(node.whenTrue), ...readRows(node.whenFalse)];
+		if (ts.isArrayLiteralExpression(node))
+			return node.elements.flatMap((part) => (ts.isSpreadElement(part) ? readRows(part) : read(part)));
+		const made = ts.isCallExpression(node) && ts.isArrowFunction(node.arguments[0] ?? node) && node.arguments[0];
+		if (made && listOfRow(made) && ts.isExpression(made.body)) return read(made.body);
+		const declared = ts.isIdentifier(node) ? symbolOf(node)?.valueDeclaration : undefined;
+		if (declared && ts.isVariableDeclaration(declared) && declared.initializer)
+			return readRows(declared.initializer);
+		const row = checker.getIndexTypeOfType(checker.getTypeAtLocation(node), ts.IndexKind.Number);
+		return row ? typed(row) : [null];
+	};
+
 	const found = [];
-	for (const { file, source, call } of calls) {
-		const code = codeOf(call);
+	for (const { file, source, ...made } of calls) {
+		const { call } = made;
+		const code = codeOf(made);
 		if (!code || helpers.has(helperOf(code)?.symbol)) continue;
 		let fn = call.parent;
 		while (fn && !(ts.isFunctionLike(fn) && symbolOfFunction(fn))) fn = fn.parent;
 		const by = fn ? symbolOfFunction(fn).name : '';
 		const line = source.getLineAndCharacterOfPosition(call.getStart(source)).line + 1;
 		const type = code.member ? memberType(code.node, code.member) : null;
-		const codes = code.member ? (type ? typed(type) : [null]) : read(code.node);
+		const codes = code.each ? readRows(code.node) : code.member ? (type ? typed(type) : [null]) : read(code.node);
 		for (const one of new Set(codes)) found.push({ file, by, line, code: one, text: code.node.getText(source) });
 	}
 	return found;
@@ -1104,8 +1267,10 @@ export function resolved(refusal, root = ROOT, elsewhere = ELSEWHERE) {
 	if (!isOpen(refusal.code)) return [refusal];
 	const entry = elsewhere[`${refusal.file}#${refusal.by}`];
 	if (!entry) return [refusal];
-	const codes = [...(entry.codes ?? []), ...(entry.from ?? []).flatMap((place) => codesGivenBy(place, root))];
-	return codes.map((code) => ({ ...refusal, code: (entry.prefix ?? '') + code }));
+	const given = (entry.from ?? []).map((place) => codesGivenBy(place, root));
+	// A function named here that gives no code the check can read is gone, or written in a way it doesn't know.
+	if (given.some((codes) => !codes.length)) return [refusal];
+	return [...(entry.codes ?? []), ...given.flat()].map((code) => ({ ...refusal, code: (entry.prefix ?? '') + code }));
 }
 
 /** The cash limits and an empty cash box: refusals of the books whose words name the figures sent with them. */
@@ -1203,38 +1368,52 @@ function contractRefusals(screen, root) {
 }
 
 /** Each refusal with the word key its screen builds, and what is wrong with it. */
-export function judge(refusals, { root = ROOT, screens = SCREENS, elsewhere = ELSEWHERE, words } = {}) {
+export function judge(
+	refusals,
+	{ root = ROOT, screens = SCREENS, elsewhere = ELSEWHERE, pages = SAID_BY_PAGE, words } = {},
+) {
 	const wordsOf = (files) => files.map((file) => JSON.parse(readFileSync(join(root, file), 'utf8')));
 	const said = words ?? wordsOf(WORDS);
-	const ownWords = new Map(screens.filter((s) => s.words).map((s) => [s, wordsOf(s.words)]));
-	const lists = new Map(screens.filter((s) => s.listed).map((s) => [s, listedCodes(s.listed, root)]));
-	const maps = new Map(screens.filter((s) => s.named).map((s) => [s, namedKeys(s.named, root)]));
-	const everywhere = existsSync(join(root, SAID.admin[0])) ? listedCodes(SAID.admin, root) : new Set();
 	const thrown = refusals.flatMap((refusal) => resolved(refusal, root, elsewhere));
-	const shop = { file: '', ...SHOP_SAYS };
+	const forShoppers = thrown.flatMap((refusal) => {
+		const screen = SHOPPER_TOO.find(({ file }) => file === refusal.file);
+		return screen && screenOf(refusal, screens)?.words !== SHOP_WORDS ? [{ ...refusal, screen }] : [];
+	});
+	const shown = [...screens, ...new Set(forShoppers.map(({ screen }) => screen))];
+	const ownWords = new Map(shown.filter((s) => s.words).map((s) => [s, wordsOf(s.words)]));
+	const lists = new Map(shown.filter((s) => s.listed).map((s) => [s, listedCodes(s.listed, root)]));
+	const maps = new Map(shown.filter((s) => s.named).map((s) => [s, namedKeys(s.named, root)]));
+	// The key of each refusal every page says the same way.
+	const hasSaid = existsSync(join(root, SAID.admin[0]));
+	const everywhere = new Map([
+		...(hasSaid ? [...listedCodes(SAID.admin, root)].map((code) => [code, `refused_${code}`]) : []),
+		...(hasSaid ? namedKeys(SAID.adminNamed, root) : []),
+	]);
 	const all = [
 		...thrown,
 		...screens.filter((screen) => screen.contracts).flatMap((screen) => contractRefusals(screen, root)),
 		...sharedChecks(everywhere, screens, root),
+		...forShoppers,
 	];
-	const forShoppers = thrown.filter(
-		(refusal) => SHOPPER_TOO.includes(refusal.file) && screenOf(refusal, screens)?.words !== SHOP_WORDS,
-	);
-	if (forShoppers.length) {
-		ownWords.set(shop, wordsOf(shop.words));
-		lists.set(shop, listedCodes(shop.listed, root));
-		all.push(...forShoppers.map((refusal) => ({ ...refusal, screen: shop })));
-	}
 	return all.map((refusal) => {
 		const screen = refusal.screen ?? screenOf(refusal, screens);
 		const at = { file: refusal.file, by: refusal.by, line: refusal.line, code: refusal.code };
 		if (isOpen(refusal.code)) return { ...at, code: refusal.text, key: null, problem: 'unreadable' };
 		// What every page says the same way, where the screen has no words of its own for it.
-		const shared = `refused_${refusal.code}`;
+		const shared = everywhere.get(refusal.code);
 		const isShared = !screen?.words && everywhere.has(refusal.code);
 		const sharedWords = said.every((language) => language[shared])
 			? { ...at, key: shared, problem: null }
 			: { ...at, key: shared, problem: 'no-words', words: WORDS };
+		const page = refusal.screen ? undefined : pages[refusal.file];
+		const keys = page?.codes[refusal.code];
+		if (keys) {
+			const key = keys.find((one) => !said.every((language) => language[one]));
+			if (key) return { ...at, key, problem: 'no-words', words: WORDS };
+			return readFileSync(join(root, page.page), 'utf8').includes(refusal.code)
+				? { ...at, key: keys[0], problem: null }
+				: { ...at, key: keys[0], problem: 'not-listed', list: page.page };
+		}
 		if (!screen) return isShared ? sharedWords : { ...at, key: null, problem: 'no-screen' };
 		const inWords = (key) => (ownWords.get(screen) ?? said).every((language) => language[key]);
 		// What follows a colon is a value (an amount, a period), put into the words or left out.
@@ -1260,6 +1439,14 @@ export function judge(refusals, { root = ROOT, screens = SCREENS, elsewhere = EL
 	});
 }
 
+/** The codes of `SAID_BY_PAGE` that its file throws no more. */
+export const goneFromPages = (refusals, pages = SAID_BY_PAGE) =>
+	Object.entries(pages).flatMap(([file, { codes }]) =>
+		Object.keys(codes)
+			.filter((code) => !refusals.some((one) => one.file === file && one.code === code))
+			.map((code) => ({ file, by: '', line: 1, code: `SAID_BY_PAGE: ${code}`, key: null, problem: 'not-used' })),
+	);
+
 const SAYS = {
 	'no-words': (one) => `no words: add "${one.key}" to ${one.words.join(' and ')}`,
 	'not-listed': (one) => `its words are there, but the screen doesn't use them: add it to ${one.list}`,
@@ -1277,7 +1464,8 @@ const SAYS = {
 function main() {
 	const allowed = JSON.parse(readFileSync(join(ROOT, ALLOWED), 'utf8'));
 	const sentences = [...plainSentences(), ...checkSentences()];
-	const judged = [...judge(refusalsThrown()), ...plainCodes(), ...notAllowed(sentences, allowed)];
+	const thrown = refusalsThrown();
+	const judged = [...judge(thrown), ...goneFromPages(thrown), ...plainCodes(), ...notAllowed(sentences, allowed)];
 	if (process.argv.includes('--sentences')) {
 		for (const one of sentences)
 			console.log([one.file, one.line, one.kind ?? 'check', one.by, one.code].join('\t'));

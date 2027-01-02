@@ -240,17 +240,23 @@ export class AdminCustomersService {
 		});
 	}
 
+	/** New activation links, sent once for one press: the older links end in the same step. */
 	async resendActivation(customerId: string, body: ResendCustomerActivationRequest): Promise<Customer> {
-		const { customer, messages } = await this.transactions.withTransaction(async (context) => {
-			const customer = await this.get(customerId);
-			if (customer.status === 'active') {
-				throw new BadRequestException(
-					codedRefusal('customer_already_active', 'Customer is already active', 'customer'),
-				);
-			}
-			this.assertActivationDestinations(body.activationChannels, customer.email, customer.phone);
-			return { customer, messages: await this.links.make(customer, body.activationChannels, context) };
-		});
+		const { customer, messages } = await addingOnce(
+			this.transactions,
+			'customerActivation',
+			async (context) => {
+				const customer = await this.get(customerId);
+				if (customer.status === 'active') {
+					throw new BadRequestException(
+						codedRefusal('customer_already_active', 'Customer is already active', 'customer'),
+					);
+				}
+				this.assertActivationDestinations(body.activationChannels, customer.email, customer.phone);
+				return { customer, messages: await this.links.make(customer, body.activationChannels, context) };
+			},
+			({ messages }) => messages,
+		);
 		await this.links.send(messages);
 		return customer;
 	}

@@ -111,6 +111,18 @@ describe.runIf(hasMongoEnv())('a narrow write to a product', () => {
 		expect((await row(suit.id))['lifetimeUnitsReceived']).toBe(0);
 	});
 
+	it('takes the units of a bill taken back off again, and never below nothing', async () => {
+		await products.addReceived(saree.id, 6);
+		await Promise.all([products.addReceived(saree.id, -2), products.addReceived(saree.id, -1)]);
+		expect((await row())['lifetimeUnitsReceived']).toBe(3);
+		await products.addReceived(saree.id, -4);
+		expect((await row())['lifetimeUnitsReceived']).toBe(0);
+		// A product kept from before the count was has none to begin with.
+		await elsewhere({ lifetimeUnitsReceived: undefined });
+		await products.addReceived(saree.id, 2);
+		expect((await row())['lifetimeUnitsReceived']).toBe(2);
+	});
+
 	it('leaves the collection that visitors of discontinued products were sent to, with the step or not at all', async () => {
 		const sent = (kind: string, path: string) => ({ replacementTarget: { kind, path } });
 		await elsewhere(sent('collection', '/collections/silk'));

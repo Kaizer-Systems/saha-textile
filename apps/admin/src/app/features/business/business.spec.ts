@@ -134,7 +134,14 @@ describe('business form (bz02)', () => {
 					useValue: { states: () => of([{ code: '19', name: 'West Bengal' }]), checkGstin: () => of(null) },
 				},
 				{ provide: NotificationService, useValue: { showSuccess: vi.fn(), showError: vi.fn() } },
-				{ provide: TranslocoService, useValue: { translate: (key: string) => key, getActiveLang: () => 'en' } },
+				{
+					provide: TranslocoService,
+					useValue: {
+						translate: (key: string) => key,
+						getActiveLang: () => 'en',
+						selectTranslation: () => of({}),
+					},
+				},
 				{ provide: QueryClient, useValue: { invalidateQueries: vi.fn() } },
 				{ provide: NgbModal, useValue: { open: vi.fn() } },
 				{ provide: AuthStore, useValue: { permissions: () => permissions } },

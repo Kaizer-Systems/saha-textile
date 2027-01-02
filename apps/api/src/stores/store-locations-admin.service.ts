@@ -14,6 +14,7 @@ import {
 } from '@saha-textile/contracts';
 import {
 	type AuditLogRepository,
+	type CashRepository,
 	type MediaAssetRepository,
 	type StoragePort,
 	type StoreLocationRepository,
@@ -25,9 +26,10 @@ import {
 
 import { codedRefusal, refuseOlderCopy, refuseOlderOrder } from '../common/coded-refusal';
 import { LanguageStore } from '../languages/language-store';
-import { STEPS_BY_HAND } from '../infra/steps-by-hand';
+import { STEPS_BY_HAND, TURNS_BY_HAND } from '../infra/steps-by-hand';
 import {
 	AUDIT_LOG_REPOSITORY,
+	CASH_REPOSITORY,
 	MEDIA_ASSET_REPOSITORY,
 	STORAGE_PORT,
 	STORE_LOCATION_REPOSITORY,
@@ -35,6 +37,9 @@ import {
 } from '../infra/tokens';
 import { addingOnce } from '../common/once/adding-once';
 import { stillThere } from '../common/once/still-there';
+
+/** The turn (`CashRepository.takeTurns`) each new store takes before it reads which place in the list is the last. */
+const NEW_STORE_TURN = 'storeLocations';
 
 /** Trimmed text per language, empty languages dropped. */
 const clean = (values: Readonly<Record<string, string>>): Record<string, string> =>
@@ -59,6 +64,7 @@ export class StoreLocationsAdminService {
 		@Optional() @Inject(AUDIT_LOG_REPOSITORY) private readonly audit: AuditLogRepository | null = null,
 		/** Not optional where the app wires it. */
 		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort = STEPS_BY_HAND,
+		@Inject(CASH_REPOSITORY) private readonly turns: Pick<CashRepository, 'takeTurns'> = TURNS_BY_HAND,
 	) {}
 
 	async list(): Promise<AdminStoreLocationRow[]> {
@@ -84,8 +90,8 @@ export class StoreLocationsAdminService {
 
 	/** Saves the form, over the copy it was filled from: an older one is refused. */
 	update(id: string, body: StoreLocationUpdateParsed, actor: string | null): Promise<StoreLocationSaveResult> {
-		return this.write(id, body, actor, async () => {
-			const current = await this.require(id);
+		return this.write(id, body, actor, async (context) => {
+			const current = await this.require(id, context);
 			refuseOlderCopy(body.expectedUpdatedAt, current.updatedAt ?? null);
 			return current;
 		});
@@ -94,11 +100,11 @@ export class StoreLocationsAdminService {
 	/** The list's switch. Switching on is refused, with the gaps, while anything is missing. */
 	setActive(id: string, active: boolean, actor: string | null): Promise<StoreLocationSaveResult> {
 		return this.transactions.withTransaction(async (context) => {
-			const store = await this.require(id);
+			const store = await this.require(id, context);
 			const gaps = active ? storeLocationGaps(store, this.languages.shop()) : [];
 			if (gaps.length) return { id, active: store.active, gaps };
 			if (store.active !== active) {
-				await this.stores.save({ ...store, active });
+				await this.stores.save({ ...store, active }, context);
 				const action = active ? 'store_location.activate' : 'store_location.deactivate';
 				await this.record(context, actor, action, id, {});
 			}
@@ -110,7 +116,7 @@ export class StoreLocationsAdminService {
 	async reorder({ ids, expectedIds }: StoreLocationOrderWrite, actor: string | null): Promise<void> {
 		if (new Set(ids).size !== ids.length) throw new BadRequestException('Each store may appear once');
 		await this.transactions.withTransaction(async (context) => {
-			const stored = (await this.stores.list()).map((store) => store.id);
+			const stored = (await this.stores.list(context)).map((store) => store.id);
 			if (ids.some((id) => !stored.includes(id)))
 				throw new BadRequestException(
 					codedRefusal('store_list_changed', 'Unknown store in the new order', 'ids'),
@@ -121,15 +127,15 @@ export class StoreLocationsAdminService {
 			);
 			// Stores the request left out keep their relative order after the ones it names.
 			const order = [...ids, ...stored.filter((id) => !ids.includes(id))];
-			await this.stores.setOrder(order);
+			await this.stores.setOrder(order, context);
 			await this.record(context, actor, 'store_location.reorder', null, { ids: order });
 		});
 	}
 
 	async remove(id: string, actor: string | null): Promise<void> {
 		await this.transactions.withTransaction(async (context) => {
-			await this.require(id);
-			await this.stores.remove(id);
+			await this.require(id, context);
+			await this.stores.remove(id, context);
 			await this.record(context, actor, 'store_location.delete', id, {});
 		});
 	}
@@ -139,7 +145,7 @@ export class StoreLocationsAdminService {
 		id: string,
 		body: StoreLocationWriteParsed,
 		actor: string | null,
-		over: () => Promise<StoreLocation | null>,
+		over: (context: TransactionContext) => Promise<StoreLocation | null>,
 	): Promise<StoreLocationSaveResult> {
 		const name = clean(body.name);
 		const address = clean(body.address);
@@ -173,14 +179,15 @@ export class StoreLocationsAdminService {
 			this.transactions,
 			'storeLocation',
 			async (context) => {
-				const current = await over();
-				await this.stores.save({
+				const current = await over(context);
+				const saved = {
 					...draft,
 					// A save that does not name the map position keeps the stored one.
 					geo: body.geo === undefined ? (current?.geo ?? null) : body.geo,
-					displayOrder: current ? current.displayOrder : await this.lastPlace(),
+					displayOrder: current ? current.displayOrder : await this.lastPlace(context),
 					active,
-				});
+				};
+				await this.stores.save(saved, context);
 				const action = current ? 'store_location.update' : 'store_location.create';
 				await this.record(context, actor, action, id, { active });
 			},
@@ -189,9 +196,10 @@ export class StoreLocationsAdminService {
 		return { id, active, gaps: body.active ? gaps : [] };
 	}
 
-	/** The place after every store there is. */
-	private async lastPlace(): Promise<number> {
-		return (await this.stores.list()).reduce((place, store) => Math.max(place, store.displayOrder + 1), 0);
+	/** The place after every store there is. New stores take turns, so two at the same moment don't get the same one. */
+	private async lastPlace(context: TransactionContext): Promise<number> {
+		await this.turns.takeTurns([NEW_STORE_TURN], null, context);
+		return (await this.stores.list(context)).reduce((place, store) => Math.max(place, store.displayOrder + 1), 0);
 	}
 
 	private async assertPhotos(ids: readonly string[]): Promise<void> {
@@ -206,8 +214,8 @@ export class StoreLocationsAdminService {
 			);
 	}
 
-	private async require(id: string): Promise<StoreLocation> {
-		const store = await this.stores.findById(id);
+	private async require(id: string, context?: TransactionContext): Promise<StoreLocation> {
+		const store = await this.stores.findById(id, context);
 		if (!store) throw new NotFoundException(codedRefusal('store_not_found', 'No such store', 'store'));
 		return store;
 	}

@@ -49,6 +49,27 @@ describe('the year’s checks (T3)', () => {
 		expect(view.checks.find((c) => c.key === 'accruals')).toMatchObject({ state: 'attention', count: 1 });
 	});
 
+	it('counts what waits in each gateway’s own clearing and in a payment method’s own too (A-10)', async () => {
+		const clearing = (id: string, role: string) => ({ id, groupId: 'g_ca', roles: [role] });
+		const view = await build({
+			chart: {
+				...CHART,
+				ledgers: [
+					...CHART.ledgers,
+					clearing('led_ccavenue', 'gateway_clearing_ccavenue'),
+					clearing('led_razorpay', 'gateway_clearing_razorpay'),
+					clearing('led_paypal', 'gateway_clearing_paypal'),
+					clearing('led_machine', 'payment_method_clearing'),
+				],
+			},
+			balances: {
+				...BALANCES,
+				'2027-03-31|': { led_ccavenue: 10_000, led_razorpay: -2_000, led_paypal: 300, led_machine: 40 },
+			},
+		}).service.view(YEAR);
+		expect(view.checks.find((c) => c.key === 'suspense')).toMatchObject({ amountPaise: 12_340 });
+	});
+
 	it('lets the closing entries go once everything else is done, and the close only once they are posted', async () => {
 		const view = await build().service.view(YEAR);
 		expect(view.checks.map((c) => [c.key, c.state])).toEqual([

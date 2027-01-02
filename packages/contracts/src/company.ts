@@ -155,6 +155,19 @@ export const TurnoverRow = z.object({
 });
 export type TurnoverRow = z.infer<typeof TurnoverRow>;
 
+/**
+ * SA-02: whether the confirmed turnovers ask for e-invoices on a day, by the limit in force on it. `needed` once a year is
+ * above the limit; not needed once every year since the limit's first one is confirmed and none is; until then nobody
+ * can say, and `missingYears` names the years nobody confirmed, oldest first. No e-invoice is made before it is needed.
+ */
+export const EInvoiceByTurnover = z.object({
+	needed: z.boolean(),
+	limitINR: Money,
+	since: FinancialYearLabel,
+	missingYears: z.array(FinancialYearLabel),
+});
+export type EInvoiceByTurnover = z.infer<typeof EInvoiceByTurnover>;
+
 /** MC-01: the year a day's TDS duty reads (the one before the day's year), with its confirmed turnover if any. */
 export const TurnoverStatus = z.object({
 	financialYear: FinancialYearLabel,
@@ -164,6 +177,10 @@ export const TurnoverStatus = z.object({
 	readIn: FinancialYearLabel,
 	/** SA-02: a row for each year from the one before the books start (an older confirmed one first) to `financialYear`, newest first. */
 	rows: z.array(TurnoverRow),
+	/** SA-02: the years before the last of `rows` that can be added, newest first, back to the first year of GST. */
+	earlier: z.array(FinancialYearLabel),
+	/** What the years say about e-invoices on the day; null when no limit is in force or none of its years is over. */
+	eInvoice: EInvoiceByTurnover.nullable(),
 	/** The company profile's last save, which a confirmation is checked against; null before the company is set up. */
 	updatedAt: IsoDateTime.nullable(),
 });

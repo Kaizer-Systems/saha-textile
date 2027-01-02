@@ -9,6 +9,7 @@ import type {
 	AdminUserListResponse as PeopleListResponse,
 	AdminUserLocationsWrite,
 	AdminUserUpdate,
+	MessageWent,
 	Role,
 } from '@saha-textile/contracts';
 
@@ -24,6 +25,16 @@ export type InviteToSend = Pick<AdminInviteRequest, 'email' | 'firstName' | 'sur
 	places?: AdminUserLocationsWrite;
 };
 export type PendingInvite = AdminInviteView;
+export interface InviteSent {
+	id: string;
+	staffId: string | null;
+	expiresAt: string;
+	emailStatus: MessageWent;
+}
+export interface InviteSentAgain {
+	sent: boolean;
+	emailStatus: MessageWent;
+}
 export type RoleWithPermissions = Role;
 /** The roles and extra permissions the signed-in person may give, as the server's own grant rules work them out. */
 export type Givable = AdminGivableResponse;
@@ -140,10 +151,14 @@ export abstract class AdminUsersGateway {
 
 	abstract invites(): Observable<PendingInvite[]>;
 
-	abstract invite(body: InviteToSend): Observable<{ id: string; staffId: string | null; expiresAt: string }>;
+	/** Invites somebody. `emailStatus`: what became of the email; the invitation waits either way. */
+	abstract invite(body: InviteToSend): Observable<InviteSent>;
 
-	/** Sends an invitation again: the old link ends and a new one starts. `sent` is false when it no longer waits. */
-	abstract resendInvite(inviteId: string): Observable<{ sent: boolean }>;
+	/**
+	 * Sends an invitation again: the old link ends and a new one starts. `sent` is false when it no longer waits, and
+	 * `emailStatus` says what became of the new one's email.
+	 */
+	abstract resendInvite(inviteId: string): Observable<InviteSentAgain>;
 
 	abstract withdrawInvite(inviteId: string): Observable<void>;
 }

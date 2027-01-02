@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { connectMongo, disconnectMongo } from '../src/connection';
 import { CompanyProfileModel, FeatureSwitchesModel, GstRegistrationModel } from '../src/models/company.model';
 import { MongoCompanyRepository } from '../src/repositories/company.repository';
+import { MongoTransactionManager } from '../src/transaction-manager';
 
 import { hasMongoEnv } from './mongo-test-env';
 
@@ -48,6 +49,12 @@ describe.skipIf(!hasMongoEnv())('company setup persistence (integration, rs0)', 
 			StaleVersionError,
 		);
 		expect((await repo.getProfile())?.legalName).toBe('Renamed');
+		// A step reads what it wrote itself; everybody else reads what is saved.
+		await new MongoTransactionManager().withTransaction(async (context) => {
+			await repo.saveProfile({ ...next, legalName: 'In the step' }, next.updatedAt, context);
+			expect((await repo.getProfile(context))?.legalName).toBe('In the step');
+			expect((await repo.getProfile())?.legalName).toBe('Renamed');
+		});
 	});
 
 	it('keeps one registration per GSTIN with its dated terms', async () => {

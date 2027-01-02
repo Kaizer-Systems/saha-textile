@@ -180,30 +180,30 @@ export class LanguagesService {
 		requestId: string | null,
 	): Promise<LanguageSettingsResponse> {
 		await this.store.refresh();
-		const current = await this.languages.find(change.code);
 		const shipped = shippedFrom(this.shipped()).find((row) => row.code === change.code) ?? null;
 		// The to-do total is asked for only when it can decide something.
 		const todo = change.kind === 'shop' && change.on ? (await this.todo(change.code)).total : 0;
 		const now = new Date().toISOString();
-		const decision = decideLanguageChange(current, change, { shipped, todo }, actorUserId, now);
-		if (!decision.ok) {
+		const decide = async () => {
+			const before = await this.languages.find(change.code);
+			const decision = decideLanguageChange(before, change, { shipped, todo }, actorUserId, now);
+			if (decision.ok) return { before, next: decision.changed ? decision.next : null };
 			if (decision.reason === 'unknown_language') throw new NotFoundException(REFUSALS.unknown_language);
 			throw domainRefusal(decision.reason, REFUSALS[decision.reason]);
-		}
-		let erasedItems = 0;
-		if (decision.changed) {
-			// Erase removes the text before the row says so: a failure part-way leaves it erasable again.
-			if (change.kind === 'erase') erasedItems = await this.coverage.erase(change.code);
-			await this.transactions.withTransaction(async (context) => {
-				await this.languages.save(decision.next);
-				await this.audit.append(
-					this.entry(actorUserId, change, current, decision.next, erasedItems, requestId),
-					context,
-				);
-			});
-			// Every other copy reads the list again too.
-			await this.store.changed();
-		}
+		};
+		// Erase removes the text before the row says so: a failure part-way leaves it erasable again.
+		const erases = change.kind === 'erase' && (await decide()).next !== null;
+		const erasedItems = erases ? await this.coverage.erase(change.code) : 0;
+		// Decided on the language as it stands in the step that saves it, so a change somebody else just made stays.
+		const changed = await this.transactions.withTransaction(async (context) => {
+			const { before, next } = await decide();
+			if (!next) return false;
+			await this.languages.save(next);
+			await this.audit.append(this.entry(actorUserId, change, before, next, erasedItems, requestId), context);
+			return true;
+		});
+		// Every other copy reads the list again too.
+		if (changed) await this.store.changed();
 		return this.settings();
 	}
 

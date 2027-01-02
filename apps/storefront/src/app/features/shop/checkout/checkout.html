@@ -27,8 +27,8 @@
 							<li>
 								<p class="text-content">
 									<span class="text-title">{{ 'chk_address' | transloco }}:</span>
-									{{ row.street }}, {{ row.city }}@if (row.state.name) {, {{ row.state.name }} }, {{
-									row.country.name }}
+									{{ row.street }}, {{ row.city }}{{ row.state.name ? ', ' + row.state.name : '' }},
+									{{ row.country.name }}
 								</p>
 							</li>
 							<li>
@@ -796,7 +796,9 @@
 							{{ payWords() }}
 						</button>
 						} @else if (quote.isError()) {
-						<p class="small text-danger mb-0">{{ quoteProblem() | transloco: quoteWords() }}</p>
+						<p class="small text-danger mb-0">
+							{{ quoteProblem().key | transloco: quoteProblem().params }}
+						</p>
 						} @else {
 						<app-no-data
 							[class]="'no-data-added'"

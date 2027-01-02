@@ -106,6 +106,9 @@ export class AdminGiftCardsController {
 	}
 
 	@Post(':id/resend')
+	@AddsOnce<AdminGiftCardsController>('giftCardMessage', ({ giftCards }, { id, params }) =>
+		giftCards.resent(String(params.id), id),
+	)
 	@HttpCode(200)
 	@RequirePermissions('customer.update')
 	@ApiOperation({ operationId: 'resendGiftCard', summary: 'Send the card again to its recipient or its holder' })

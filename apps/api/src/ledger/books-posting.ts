@@ -212,6 +212,15 @@ export class BooksPostingService {
 		}
 	}
 
+	/**
+	 * Where a gateway's money waits, for what it takes back out (a refund it makes): its own clearing, else where Where
+	 * money lands puts gateway money, as its payments land (audit A-10). A payment that names no gateway: there too.
+	 */
+	async gatewayMoney(gateway: PaymentGatewayId | undefined, by: string | null): Promise<LedgerRef> {
+		const own = gateway ? await this.gatewayClearing(gateway, by) : null;
+		return own ?? (receiptLanding('gateway', await this.landing.get()) as LedgerRef);
+	}
+
 	/** A rule reading "Where money lands"; a missing bank account refuses the step in words. */
 	private async lands<T>(pick: (landing: MoneyLanding) => T): Promise<T> {
 		const landing = await this.landing.get();
@@ -866,9 +875,19 @@ export class BooksPostingService {
 		);
 	}
 
-	/** The unused lots whose last day was `day`: Gift cards outstanding to Gift cards lapsed, one journal for the day. */
+	/**
+	 * The unused lots whose last day was `day`: Gift cards outstanding to Gift cards lapsed, one journal for each step
+	 * that empties lots of that day. The first has the day as its key. More can lapse for a day that has one (money an
+	 * unpaid order gave back after the day, more lots than one round takes) and gets a journal of its own, numbered after
+	 * the day's others as this step reads them: of two servers that take the same number the key lets one through, and
+	 * the other's step runs again. The lots are emptied in this step, so a journal from an earlier one is never the answer.
+	 */
 	async giftCardsLapsed(day: string, paise: number, outstanding: LedgerRef, context: TransactionContext) {
 		if (!(await this.templates.booksSetUp())) return null;
+		const source = { type: 'giftCardLapse' as const, id: day, number: day };
+		const earlier = (await this.ledger.vouchersOfSource(source.type, day, context)).length;
+		const key = earlier ? `giftCardLapse:${day}:${earlier + 1}` : `giftCardLapse:${day}`;
+		if (await this.ledger.voucherByKey(key, context)) throw new Error(`gift_card_lapse_key_taken:${key}`);
 		const lapsed = {
 			id: await this.ledger.ensureRoleLedger('gift_cards_lapsed', 'Gift cards lapsed', 'indirect_incomes', null),
 		};
@@ -877,8 +896,8 @@ export class BooksPostingService {
 			{
 				date: day,
 				narration: `Gift cards lapsed on ${day}`,
-				source: { type: 'giftCardLapse', id: day, number: day },
-				key: `giftCardLapse:${day}`,
+				source,
+				key,
 				// The timed job's posting: a lapse day in a shut month is booked on the first open day.
 				automatic: true,
 			},

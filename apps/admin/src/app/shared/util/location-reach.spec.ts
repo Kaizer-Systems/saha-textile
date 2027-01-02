@@ -1,7 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 
 import { provideTanStackQuery, QueryClient } from '@tanstack/angular-query-experimental';
-import { NEVER, of } from 'rxjs';
+import { NEVER, type Observable, of, Subject } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { LocationsGateway } from '@core/locations/locations.gateway';
@@ -20,15 +20,19 @@ const chipOf = (patch: Record<string, unknown> = {}) => ({
 	...patch,
 });
 
-async function reach(chip: Record<string, unknown> | null = chipOf()) {
+function reading(answer: () => Observable<unknown>) {
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
 		providers: [
-			provideTanStackQuery(new QueryClient()),
-			{ provide: LocationsGateway, useValue: { chip: () => (chip ? of(chip) : NEVER) } },
+			provideTanStackQuery(new QueryClient({ defaultOptions: { queries: { retry: 1, retryDelay: 0 } } })),
+			{ provide: LocationsGateway, useValue: { chip: answer } },
 		],
 	});
-	const signedIn = TestBed.runInInjectionContext(() => injectLocationReach());
+	return TestBed.runInInjectionContext(() => injectLocationReach());
+}
+
+async function reach(chip: Record<string, unknown> | null = chipOf()) {
+	const signedIn = reading(() => (chip ? of(chip) : NEVER));
 	if (chip) await vi.waitFor(() => expect(signedIn.ready()).toBe(true));
 	return signedIn;
 }
@@ -57,6 +61,24 @@ describe('where the signed-in person works', () => {
 		expect([r.ready(), r.worksAt(), r.looksAt(), r.current(), r.startAt()]).toEqual([false, [], [], null, null]);
 		expect([r.mustPick(), r.seesEvery(), r.everyOpen()]).toEqual([false, true, []]);
 		expect(r.lookOnly('madhyamgram')).toBe(false);
+	});
+
+	it('says the answer couldn’t be read only once every try of it has failed', async () => {
+		const waiting = await reach(null);
+		expect([waiting.ready(), waiting.failed()]).toEqual([false, false]);
+		const tries: Subject<unknown>[] = [];
+		const r = reading(() => {
+			tries.push(new Subject());
+			return tries.at(-1)!;
+		});
+		await vi.waitFor(() => expect(tries).toHaveLength(1));
+		tries[0]!.error(new Error('down'));
+		await vi.waitFor(() => expect(tries).toHaveLength(2));
+		expect([r.ready(), r.failed()]).toEqual([false, false]);
+		tries[1]!.error(new Error('down'));
+		await vi.waitFor(() => expect(r.failed()).toBe(true));
+		expect(r.ready()).toBe(false);
+		expect((await reach()).failed()).toBe(false);
 	});
 
 	it('refuses a record none of whose locations is one they work at', async () => {

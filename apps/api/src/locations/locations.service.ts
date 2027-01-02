@@ -77,7 +77,7 @@ import {
 	STOCK_READ_REPOSITORY,
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
-import { type DetailsKept, DetailChangesService } from '../details/detail-changes.service';
+import { type DetailSave, type DetailsKept, DetailChangesService } from '../details/detail-changes.service';
 import { ChangeSignals } from '../infra/cluster/change-signals';
 import { DEFAULT_STOCK_LOCATION_TOPIC } from '../infra/location-stock-movement';
 import {
@@ -266,9 +266,9 @@ export class LocationsService {
 		const recount = stockShowsOnWebsite(before) !== stockShowsOnWebsite(after);
 		const saved = await this.log
 			.step({ ...LOCATION_LINE, action: 'settings.location.update', by }, async (context) => {
-				// An older form is refused before anything is asked about papers: the answer could not be saved.
-				refuseOlderCopy(expectedUpdatedAt, (await this.repo.get(after.id, context))?.updatedAt ?? null);
-				const place = await this.placeKept(before, after, change, by, context);
+				const sameCopy = async () =>
+					refuseOlderCopy(expectedUpdatedAt, stillThere(await this.repo.get(after.id, context)).updatedAt);
+				const place = await this.placeKept(before, after, { change, by, sameCopy }, context);
 				const next = place
 					? { ...after, ...place.shown, ...(place.rows ? { places: place.rows } : {}) }
 					: after;
@@ -295,8 +295,7 @@ export class LocationsService {
 	private async placeKept(
 		before: Location,
 		after: Location,
-		change: LocationWrite['change'],
-		by: string | null,
+		how: Pick<DetailSave<LocationPlace>, 'change' | 'by' | 'sameCopy'>,
 		context?: TransactionContext,
 	): Promise<DetailsKept<LocationPlace> | null> {
 		if (!this.details) return null;
@@ -308,9 +307,8 @@ export class LocationsService {
 				next: placeOf(after),
 				// What it said before its last save stands in its earlier versions.
 				madeAt: before.updatedAt,
-				change,
-				by,
 				now: new Date(after.updatedAt),
+				...how,
 			},
 			context,
 		);

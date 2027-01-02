@@ -32,7 +32,6 @@ import {
 	type AdminUserRepository,
 	type AdminUserRoleAssignmentRepository,
 	type AttendanceDayRepository,
-	type AttendanceRepository,
 	type EmployeeRepository,
 	type LeaveRule,
 	type LeaveType,
@@ -49,7 +48,6 @@ import {
 	ADMIN_USER_REPOSITORY,
 	ADMIN_USER_ROLE_ASSIGNMENT_REPOSITORY,
 	ATTENDANCE_DAY_REPOSITORY,
-	ATTENDANCE_REPOSITORY,
 	EMPLOYEE_REPOSITORY,
 	LOCATION_REPOSITORY,
 	ROLE_REPOSITORY,
@@ -114,7 +112,6 @@ export class LeaveRequestsService {
 		@Inject(AttendanceDaysService) private readonly attendance: AttendanceDaysService,
 		@Inject(EMPLOYEE_REPOSITORY) private readonly employees: Pick<EmployeeRepository, 'list'>,
 		@Inject(ATTENDANCE_DAY_REPOSITORY) private readonly days: Pick<AttendanceDayRepository, 'get' | 'range'>,
-		@Inject(ATTENDANCE_REPOSITORY) private readonly months: Pick<AttendanceRepository, 'get'>,
 		@Inject(LOCATION_REPOSITORY)
 		private readonly locations: Pick<LocationRepository, 'list' | 'allAdminUserLocations'>,
 		// Who answers a request (optional: without them none is named).
@@ -250,18 +247,14 @@ export class LeaveRequestsService {
 		now: Date,
 	): Promise<AttendanceDay[]> {
 		const today = istDay(now);
-		const context = await this.attendance.monthContext(today.slice(0, 7));
-		const asked = (await this.attendance.leaveOf(e, today, context.leaveTypes(e.locationId))).find(
-			(l) => l.type.key === write.leaveKey,
-		);
-		if (!asked) throw refuse('leave_type_unknown');
+		const types = (await this.attendance.monthContext(today.slice(0, 7))).leaveTypes(e.locationId);
 		const picks = [...write.days].sort((a, b) => a.day.localeCompare(b.day));
 		const from = (picks[0] as LeavePick).day;
 		const to = (picks.at(-1) as LeavePick).day;
+		const months = monthsOf(from, to);
 		const offDays: string[] = [];
-		const lockedMonths: string[] = [];
 		const shifts = new Map<string, Shift>();
-		for (const month of monthsOf(from, to)) {
+		for (const month of months) {
 			const inMonth = await this.attendance.monthContext(month);
 			const calendar = inMonth.calendarFor(e);
 			shifts.set(month, inMonth.shiftFor(e));
@@ -270,60 +263,62 @@ export class LeaveRequestsService {
 				...calendar.holidays.map((h) => h.day),
 				...calendar.closures.map((c) => c.day),
 			);
-			if ((await this.months.get(month))?.lockedAt) lockedMonths.push(month);
 		}
-		const saved = new Map((await this.days.range(e.id, from, to)).map((d) => [d.day, d] as const));
-		const check = checkLeave(
-			{
-				halfDays: asked.rule.taking.halfDays,
-				noticeDays: asked.rule.taking.noticeDays ?? null,
-				countOffsBetween: asked.rule.taking.countOffsBetween,
-				most: leaveMost({
-					onRequestDays: asked.rule.credit.kind === 'on_request' ? asked.rule.credit.days : null,
-					left: asked.left,
-					waiting: asked.waiting,
-					canGoNegative: asked.rule.taking.canGoNegative,
-				}),
-			},
-			picks,
-			{
-				today,
-				roll: { joinedOn: e.joinedOn, leftOn: e.leftOn ?? null },
-				open: await this.attendance.openDays(leaveField(self), principal, e, now),
-				offDays,
-				asked: [...saved.values()].filter((d) => !!d.pending).map((d) => d.day),
-				lockedMonths,
-			},
-		);
-		const problem = check.problems[0];
-		if (problem) throw refuse(problem);
+		const open = await this.attendance.openDays(leaveField(self), principal, e, now);
 		const askedAt = now.toISOString();
 		const reason = write.reason || 'Leave asked for';
-		const next: { day: AttendanceDay; over: number | null }[] = [];
-		for (const p of check.counted) {
-			const before = saved.get(p.day) ?? null;
-			const change: DayChange = {
-				status: p.part === 'full' ? 'leave' : 'half',
-				leaveKey: write.leaveKey,
-				inAt: null,
-				outAt: null,
-				reason,
-				halfOf: p.part === 'full' ? null : p.part,
-			};
-			const base = before ?? blankDay(e, p.day);
-			next.push({
-				day: direct
-					? {
-							...changedDay(base, change, shifts.get(p.day.slice(0, 7)) as Shift, true),
-							changedBy: userId,
-							pending: null,
-						}
-					: { ...base, pending: { ...change, askedBy: userId, askedAt } },
-				over: before ? before.version : null,
-			});
-		}
-		return this.attendance.requestOnce(async (step) => {
-			await this.attendance.stillOpen([...new Set(next.map(({ day }) => day.day.slice(0, 7)))], step);
+		return this.attendance.requestOnce(e.id, async (step) => {
+			const asked = (await this.attendance.leaveOf(e, today, types)).find((l) => l.type.key === write.leaveKey);
+			if (!asked) throw refuse('leave_type_unknown');
+			const lockedMonths = await this.attendance.lockedOf(months, step);
+			const saved = new Map((await this.days.range(e.id, from, to)).map((d) => [d.day, d] as const));
+			const check = checkLeave(
+				{
+					halfDays: asked.rule.taking.halfDays,
+					noticeDays: asked.rule.taking.noticeDays ?? null,
+					countOffsBetween: asked.rule.taking.countOffsBetween,
+					most: leaveMost({
+						onRequestDays: asked.rule.credit.kind === 'on_request' ? asked.rule.credit.days : null,
+						left: asked.left,
+						waiting: asked.waiting,
+						canGoNegative: asked.rule.taking.canGoNegative,
+					}),
+				},
+				picks,
+				{
+					today,
+					roll: { joinedOn: e.joinedOn, leftOn: e.leftOn ?? null },
+					open,
+					offDays,
+					asked: [...saved.values()].filter((d) => !!d.pending).map((d) => d.day),
+					lockedMonths,
+				},
+			);
+			const problem = check.problems[0];
+			if (problem) throw refuse(problem);
+			const next: { day: AttendanceDay; over: number | null }[] = [];
+			for (const p of check.counted) {
+				const before = saved.get(p.day) ?? null;
+				const change: DayChange = {
+					status: p.part === 'full' ? 'leave' : 'half',
+					leaveKey: write.leaveKey,
+					inAt: null,
+					outAt: null,
+					reason,
+					halfOf: p.part === 'full' ? null : p.part,
+				};
+				const base = before ?? blankDay(e, p.day);
+				next.push({
+					day: direct
+						? {
+								...changedDay(base, change, shifts.get(p.day.slice(0, 7)) as Shift, true),
+								changedBy: userId,
+								pending: null,
+							}
+						: { ...base, pending: { ...change, askedBy: userId, askedAt } },
+					over: before ? before.version : null,
+				});
+			}
 			const done = await this.attendance.saveDays(next, step);
 			await this.attendance.log(
 				userId,

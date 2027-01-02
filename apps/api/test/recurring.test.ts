@@ -1,8 +1,9 @@
 import { BadRequestException, ConflictException, Logger, NotFoundException } from '@nestjs/common';
-import type { RecurringEntry, RecurringEntryWrite } from '@saha-textile/contracts';
+import type { AuditLog, RecurringEntry, RecurringEntryWrite } from '@saha-textile/contracts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { RECURRING_SWEEP_MS, RecurringService } from '../src/assets/recurring.service';
+import { SettingsLog } from '../src/infra/settings-log';
 import { dayChecks, dayRefusal } from './day-checks';
 import { clusterHarness } from './cluster-harness';
 import { refusalsInWords } from './refusals-in-words';
@@ -90,15 +91,26 @@ function build(options: { entries?: RecurringEntry[]; saveFails?: unknown } = {}
 			},
 		),
 	};
+	const append = vi.fn(async (line: AuditLog, _context?: unknown) => line);
 	let copies = 0;
 	let cluster = clusterHarness();
 	/** One API copy: its own timed-job registry over the shared stores. */
 	const make = () => {
 		cluster = clusterHarness(`copy-${++copies}`);
-		return new RecurringService(repo as never, ledger as never, tx as never, cluster.jobs, dayChecks());
+		const log = new SettingsLog(tx as never, { append });
+		return new RecurringService(repo as never, ledger as never, tx as never, cluster.jobs, dayChecks(), log);
 	};
 	const service = make();
-	return { service, make, repo, ledger, store, keys, tx, cluster: () => cluster };
+	/** The lines of the edit log, each as what was done, by whom and to what. */
+	const lines = () =>
+		append.mock.calls.map(([{ action, actorUserId, entityId, metadata, diffs }]) => ({
+			action,
+			by: actorUserId,
+			entityId,
+			metadata,
+			fields: diffs.map(({ field }) => field),
+		}));
+	return { service, make, repo, ledger, store, keys, tx, lines, cluster: () => cluster };
 }
 
 afterEach(() => {
@@ -311,8 +323,30 @@ describe('keeping recurring entries (R5)', () => {
 	it('removes one, and refuses one that isn’t there', async () => {
 		const { service, repo } = build({ entries: [entry('rec_1')] });
 		await service.remove('rec_1');
-		expect(repo.remove).toHaveBeenCalledWith('rec_1');
+		expect(repo.remove).toHaveBeenCalledWith('rec_1', expect.anything());
 		await expect(service.remove('rec_1')).rejects.toMatchObject(refusal('recurring_entry_not_found'));
+	});
+
+	it('says in the edit log who added, changed, answered and removed one, and what it changed', async () => {
+		const { service, store, lines } = build();
+		const accountant = { userId: 'adm_acc', permissions: [] } as never;
+		const { id } = await service.create(write({ startOn: '2026-11-28' }), accountant, now);
+		const missed = { missedOn: ['2026-11-05'] };
+		store.set(id, { ...(store.get(id) as RecurringEntry), ...missed });
+		await service.update(id, { ...write({ startOn: '2026-11-28', day: 6 }), version: 0 }, accountant, now);
+		await service.answerMissed(id, { day: '2026-11-05', make: false, version: 1 }, accountant, now);
+		await service.remove(id, accountant);
+		const about = { by: 'adm_acc', entityId: id, metadata: { what: 'Shop rent' } };
+		expect(lines()).toEqual([
+			{ ...about, action: 'accounts.recurring.add', fields: expect.arrayContaining(['what', 'day', 'lines']) },
+			{ ...about, action: 'accounts.recurring.change', fields: ['day', 'nextOn'] },
+			{ ...about, action: 'accounts.recurring.missed', fields: ['missedOn'] },
+			{ ...about, action: 'accounts.recurring.delete', fields: expect.arrayContaining(['what', 'day', 'lines']) },
+		]);
+		// One saved as it was says nothing.
+		const same = build({ entries: [entry('rec_1', { nextOn: '2026-12-05' })] });
+		await same.service.update('rec_1', { ...write(), version: 2 }, undefined, now);
+		expect(same.lines()).toEqual([]);
 	});
 });
 

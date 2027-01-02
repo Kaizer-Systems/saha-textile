@@ -250,12 +250,21 @@ The round looks at the record first and sends only what is still true:
 | Warning of a new sign-in address | `contact_change`      | The change was cancelled, started again (which has a warning of its own) or has run out, or the account is closed |
 | Newsletter confirmation          | `newsletter_confirm`  | The guest confirmed, turned offers off or opened an account, or the request was removed                           |
 | Answer to a product question     | `question_answer`     | The question was hidden or deleted, or its product is gone                                                        |
+| Our message about a payment link | `payment_request`     | The payment request was paid, cancelled, replaced or has run out                                                  |
+| A gift card sent again           | `gift_card`           | The card was blocked or refunded                                                                                  |
+| Tax invoice, payment reminder    | `invoice`             | Never sent by the round; see below                                                                                |
+
+An email about a tax invoice is marked on the invoice before it goes (`claimReminder`), which is what keeps the invoice to one message a day. Its row is there for that mark: when the server stopped, the round asks the outbox what became of the email. One that went leaves the mark; any other takes it off, so the order page says again that the invoice was not sent, the button sends it, and a reminder goes with the next round of `credit-reminder-round`.
 
 A message is tried once, as before. One that a switch stops, or that MSG91 refuses, ends in the outbox with that status and its row is deleted. Only a fault on our own side (the database did not answer) is tried again, up to five times; a row is deleted after three days whatever happened.
 
 The link of an invitation and of a customer's activation is worked out from its id with the server's key (`AuthService.messageSecrets`) and only its hash is stored, so another copy sends the same link.
 
-To add such a message: call `keep` inside the transaction, `send` after it, and register how the kind is sent with `onSend`. The sender reads the record, answers `done` when there is nothing left to say, and gives every send a key. `apps/api/test/whole-messages-replica-set.test.ts` stops the server before and after each change.
+**A message a button sends again** (Send as SMS, Send as email, Resend to holder, a customer's activation) goes once for each press. The press keeps its once-only key with the row, and the row's id names the message. The same press sent again finds that id, so it finishes the sending and never starts another ([Saves that add something once](./adds-once.md)).
+
+`sendAndTell` sends a message right after its step as `send` does, and answers what became of it for the person who pressed: `sent`, `waiting` (another copy is sending it, or the round will), `failed` (MSG91 refused it or could not deliver it) or `not_sent` (held back on purpose, or nothing to say). `messageWent` in `packages/contracts/src/notification.ts` is the one place that turns an outbox status into these four, and the admin says "sent" for `sent` alone. The order page's History and the result of **Cancel and refund** read the same four for the messages an order lists (`OrderNoticesService.withOutcomes`, see [History](../admin/orders-list-and-order-page.md#history)).
+
+To add such a message: call `keep` inside the transaction, `send` or `sendAndTell` after it, and register how the kind is sent with `onSend`. The sender reads the record, answers `done` when there is nothing left to say, and gives every send a key. `apps/api/test/whole-messages-replica-set.test.ts` stops the server before and after each change.
 
 ### Delivery reports
 

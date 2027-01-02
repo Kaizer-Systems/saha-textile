@@ -7,7 +7,7 @@ import { provideRouter } from '@angular/router';
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { type CompanyNamesOverTime, CompanyProfile } from '@saha-textile/contracts';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
-import { of, throwError } from 'rxjs';
+import { NEVER, of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { AccountsTemplatesGateway } from '@core/accounts/accounts-templates.gateway';
@@ -15,6 +15,7 @@ import { refusedByCode } from '@core/accounts/refused-screen.testing';
 import { shippedWords } from '@core/accounts/shipped-words.testing';
 import { CompanyGateway } from '@core/company/company.gateway';
 import { dayLimits } from '@core/date-rules/day-limits.testing';
+import { LocationsGateway } from '@core/locations/locations.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
@@ -30,7 +31,7 @@ const EARLIER = {
 	...{ to: '2025-08-14', next: false, by: 'Anita Sen', at: '2025-08-15T05:50:00.000Z' },
 };
 const FIRST = { ...EARLIER, id: 'first', names: ['Saha Textile Traders'], from: null, to: '2024-04-01', by: null };
-const profile = (updatedAt = '2026-12-31T10:40:00.000Z') =>
+const profile = (updatedAt: string | null = '2026-12-31T10:40:00.000Z') =>
 	CompanyProfile.parse({
 		...{ kind: 'proprietorship', legalName: 'Saha Textile Private Limited', tradeName: 'Saha Textile' },
 		...{ booksStartOn: '2026-04-01', proprietor: { name: 'Meera Dey', pan: 'DBYPS6736R' }, updatedAt },
@@ -38,13 +39,23 @@ const profile = (updatedAt = '2026-12-31T10:40:00.000Z') =>
 
 async function opened(
 	listed: CompanyNamesOverTime,
-	{ permissions = ['setting.index', 'company.edit'], refused }: { permissions?: string[]; refused?: unknown } = {},
+	{
+		permissions = ['setting.index', 'company.edit'],
+		refused,
+		company = profile(),
+	}: { permissions?: string[]; refused?: unknown; company?: CompanyProfile } = {},
 ) {
-	let saved = profile();
+	let saved = company;
 	const gateway = {
 		profile: vi.fn(() => of(saved)),
 		names: vi.fn(() => of(listed)),
 		booksStart: () => of({ booksStartOn: '2026-04-01', confirmedAt: null, proposed: null, basis: 'set' }),
+		// The page's last part is read again with it: without an answer it tries for seconds, and "Saved" waits for it.
+		turnover: () =>
+			of({
+				...{ financialYear: '2025-26', readIn: '2026-27', record: null, years: [], rows: [], earlier: [] },
+				...{ eInvoice: null, updatedAt: null },
+			}),
 		saveProfile: vi.fn(() => of(saved)),
 		undoNames: vi.fn(() => {
 			if (refused) return throwError(() => refused);
@@ -70,6 +81,7 @@ async function opened(
 			dayLimits('2026-12-31').provider,
 			{ provide: CompanyGateway, useValue: gateway },
 			{ provide: AccountsTemplatesGateway, useValue: { opens: () => of(opens) } },
+			{ provide: LocationsGateway, useValue: { chip: () => NEVER } },
 			{ provide: AuthStore, useValue: { permissions: signal(permissions), administrator: signal(false) } },
 			{ provide: NotificationService, useValue: notifier },
 		],
@@ -124,9 +136,10 @@ describe('the company’s names over time', () => {
 		page.set('tan', 'CALS12345A');
 		(el.querySelector('#co_names a') as HTMLElement).click();
 		await page.undoNames('next');
+		// Said once the page has read the company again.
+		await vi.waitFor(() => expect(notifier.showSuccess).toHaveBeenCalledWith('Saved'));
 		await settle();
 		expect(gateway.undoNames).toHaveBeenCalledExactlyOnceWith('next', '2026-12-31T10:40:00.000Z');
-		expect(notifier.showSuccess).toHaveBeenCalledWith('Saved');
 		expect(gateway.names).toHaveBeenCalledTimes(2);
 		expect(page.form()?.tan).toBe('CALS12345A');
 		// What is typed is saved over the copy the undo left.
@@ -144,5 +157,11 @@ describe('the company’s names over time', () => {
 		await page.undoNames('next');
 		expect(notifier.showError).toHaveBeenCalledWith(expect.stringContaining('already in use'));
 		expect(page.saving()).toBe(false);
+	});
+
+	it('asks without a copy where the company was never saved', async () => {
+		const { page, gateway } = await opened({ since: null, rows: [] }, { company: profile(null) });
+		await page.undoNames('next');
+		expect(gateway.undoNames).toHaveBeenCalledExactlyOnceWith('next', null);
 	});
 });

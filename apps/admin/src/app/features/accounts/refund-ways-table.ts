@@ -9,8 +9,8 @@ import { rowChoice, type RefundTable, type RefundTableRow } from '@core/accounts
 import { tableAmount } from '@core/gift-cards/gift-card-words';
 
 import { BuyerAskedFields } from './buyer-asked-fields';
+import { NO_LEDGERS_WORDS, type NoCash, type NoLedgers } from './cash-bank-ledgers';
 
-import type { NoLedgers } from './cash-bank-ledgers';
 import type { RefundRowResult } from '@core/accounts/refund-result';
 import type { BuyerAskedHow, Ledger, RefundWayHow } from '@saha-textile/contracts';
 
@@ -41,6 +41,8 @@ export class RefundWaysTable {
 	readonly bankLedgers = input<readonly Ledger[]>([]);
 	/** Once they were read: what to say where a way has no account to pay from, in place of an empty list. */
 	readonly noLedgers = input<NoLedgers | null>(null);
+	/** The same for cash, when that is another reason than for the banks. */
+	readonly noCash = input<NoCash | null>(null);
 	/** The order has a customer account, so the buyer's shop wallet is offered (R4). */
 	readonly walletAskable = input(false);
 	/** Start a return: nothing is paid yet, so a way asks for no ledger or reference (typed at Refund now). */
@@ -82,6 +84,12 @@ export class RefundWaysTable {
 	/** The ledgers a way pays from: cash ledgers for cash, our bank accounts for the others. */
 	ledgersFor(how: RefundWayHow): readonly Ledger[] {
 		return how === 'cash' ? this.cashLedgers() : this.bankLedgers();
+	}
+
+	/** The words where a way has no account to pay from; null while there is one, or while they are being read. */
+	noneFor(how: RefundWayHow): string | null {
+		const why = (how === 'cash' && this.noCash()) || this.noLedgers();
+		return why && !this.ledgersFor(how).length ? NO_LEDGERS_WORDS[why] : null;
 	}
 
 	/** The ledger shown picked: the one chosen, else the first of its kind (as drawn: "HDFC Bank", "Cash in hand"). */

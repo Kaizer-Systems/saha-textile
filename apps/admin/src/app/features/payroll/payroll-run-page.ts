@@ -1,11 +1,11 @@
 import { Component, computed, inject, signal } from '@angular/core';
-import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { claimsOn, pfCeilingParts } from '@saha-textile/core-domain/payroll-rules';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { LEDGER_KEYS, LedgerGateway } from '@core/accounts/ledger.gateway';
@@ -98,7 +98,16 @@ export function monthAsked(asked: string | null): string {
  */
 @Component({
 	selector: 'app-payroll-run-page',
-	imports: [DateBox, PageWrapper, TranslocoModule, FormsModule, RouterLink, HasPermissionDirective, PeriodPicker],
+	imports: [
+		DateBox,
+		PageWrapper,
+		TranslocoModule,
+		RouterLink,
+		HasPermissionDirective,
+		PeriodPicker,
+		Select2,
+		Select2OptionDirective,
+	],
 	templateUrl: './payroll-run-page.html',
 })
 export class PayrollRunPage {

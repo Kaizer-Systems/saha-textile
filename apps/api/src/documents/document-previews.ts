@@ -205,7 +205,7 @@ export function previewDocument(doc: DocumentKind): DocumentData {
 					ackNo: '112410123456789',
 					ackDate: TODAY,
 					ewayBill: '3410 1234 5678',
-					payment: 'Paid in full · card via CCAvenue · ref 3104 2211 9012',
+					payment: 'Paid · Online · ref 310422119012',
 					amountInWords: 'Rupees Fifty Two Thousand Four Hundred Seventy Five Only',
 				},
 				parties: {

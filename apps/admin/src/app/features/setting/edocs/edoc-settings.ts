@@ -4,8 +4,10 @@ import { RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
+import { limitSaid } from '@core/company/limit-said';
 import { dateRefusal } from '@core/date-rules/date-refusal';
 import { EDOC_KEYS, EDocsGateway, type EDocSettingsView } from '@core/edocs/edocs.gateway';
 import { apiProblem } from '@core/purchasing/purchasing-format';
@@ -65,7 +67,7 @@ const keysIn = (settings: EDocSettings | null, path: AutomaticEDocPath) =>
  */
 @Component({
 	selector: 'app-edoc-settings',
-	imports: [DateBox, PageWrapper, TranslocoModule, FormsModule, RouterLink],
+	imports: [DateBox, PageWrapper, TranslocoModule, FormsModule, RouterLink, Select2, Select2OptionDirective],
 	templateUrl: './edoc-settings.html',
 })
 export class EDocSettingsPage {
@@ -118,6 +120,14 @@ export class EDocSettingsPage {
 				this.threshold.set(s.eWayBillThresholdINR);
 			});
 		});
+	}
+
+	/** The turnover above which e-invoices are asked for today, in words, and the first year that counts. */
+	turnoverLimit(): { limit: string; since: string } | null {
+		const inForce = this.query.data()?.eInvoiceLimit;
+		if (!inForce) return null;
+		const limit = limitSaid(inForce.limitINR, (key, params) => this.transloco.translate(key, params));
+		return { limit, since: inForce.since };
 	}
 
 	keysOf(path: AutomaticEDocPath) {

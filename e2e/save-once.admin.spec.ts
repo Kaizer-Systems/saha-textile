@@ -28,10 +28,14 @@ const said = (language: 'en' | 'bn', key: string, values: Record<string, string>
 };
 
 /** The API does the next save sent to this address, and the network goes before its answer is in. */
-async function cutAfterSending(page: Page, path: string): Promise<{ sent: () => number }> {
+async function cutAfterSending(
+	page: Page,
+	path: string,
+	method: 'POST' | 'PUT' = 'POST',
+): Promise<{ sent: () => number }> {
 	let sent = 0;
 	await page.route(`${API_URL}${path}`, async (route) => {
-		if (route.request().method() !== 'POST' || sent) return route.fallback();
+		if (route.request().method() !== method || sent) return route.fallback();
 		sent += 1;
 		const answer = await route.fetch();
 		expect(answer.status(), await answer.text()).toBeLessThan(300);
@@ -123,6 +127,25 @@ for (const { at, width, height, language } of [
 			const words = said(language, 'refused_once_saved_already', { number: String(first?.['number']) });
 			await expect(page.locator('.toast-error', { hasText: words })).toBeVisible();
 			expect(await orders()).toEqual([first]);
+		});
+
+		test('a matching rule, which its page saves with PUT, is there once too after its answer got lost', async ({
+			page,
+		}) => {
+			const words = `LOST ANSWER ${tag}`;
+			const rules = () => saved('bankMatchRules', { words: new RegExp(`^${words}$`, 'i') });
+			await page.goto(`${ADMIN}/accounts/banks/matching-rules`, { waitUntil: 'networkidle' });
+			await page.locator('#bank_rule_add').click();
+			await page.locator('#bank_rule_words').fill(words);
+			const cut = await cutAfterSending(page, '/admin/accounts/banks/matching-rules', 'PUT');
+			await page.locator('#bank_rule_save').click();
+			await expect(page.locator('.toast-error').first()).toBeVisible();
+			expect([cut.sent(), (await rules()).length]).toEqual([1, 1]);
+
+			await page.locator('#bank_rule_save').click();
+			await expect(page.locator('#bank_rule_words')).toBeHidden();
+			await expect(page.locator('tbody tr', { hasText: new RegExp(words, 'i') })).toHaveCount(1);
+			expect(await rules()).toHaveLength(1);
 		});
 
 		test('a new form is another save, with the same words in it', async ({ page }) => {

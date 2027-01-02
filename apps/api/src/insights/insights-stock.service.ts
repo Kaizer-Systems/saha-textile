@@ -120,7 +120,7 @@ export class InsightsStockService {
 				if (!sold) return [];
 				const leadDays = Math.round(item.leadDays ?? DEFAULT_LEAD_DAYS);
 				const advice = restockAdvice({
-					inStock: item.inStock,
+					inStock: item.freeToSell,
 					onOrder: item.onOrder,
 					dailyPieces: sold,
 					leadDays,
@@ -132,7 +132,7 @@ export class InsightsStockService {
 						title: item.title,
 						sku: item.sku,
 						soldBy: item.soldBy,
-						inStock: item.inStock,
+						inStock: item.freeToSell,
 						perWeek: tidy(advice.perWeek),
 						daysLeft: advice.daysLeft === null ? null : tidy(advice.daysLeft),
 						leadDays,

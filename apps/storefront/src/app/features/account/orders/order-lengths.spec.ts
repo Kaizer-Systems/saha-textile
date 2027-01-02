@@ -72,6 +72,21 @@ describe('cloth on the shopper’s order', () => {
 		expect(words).not.toContain('× 23');
 	});
 
+	it('names its parcel on the part that goes, never on the part that couldn’t be sent', () => {
+		TestBed.configureTestingModule({
+			imports: [OrderLines, TranslocoTestingModule.forRoot({ langs: { en: {} } })],
+			providers: [provideRouter([])],
+		});
+		const fixture = TestBed.createComponent(OrderLines);
+		const cut = line({ trail: [part({ part: 'going', quantity: 15, reasons: [] }), part({})] });
+		fixture.componentRef.setInput('order', view([cut]));
+		fixture.componentRef.setInput('where', { c: [{ key: 'my_order_where_in', params: { n: 1 } }] });
+		fixture.detectChanges();
+		const words = (fixture.nativeElement as HTMLElement).textContent ?? '';
+		expect(words.match(/my_order_not_sent_of_length_why/g)).toHaveLength(1);
+		expect(words.match(/my_order_where_in/g)).toHaveLength(1);
+	});
+
 	it('is one piece among those that couldn’t be sent, and only when the whole cut stays behind', () => {
 		const saree = line({ lineId: 's', soldBy: undefined, trail: [part({ quantity: 2, ofOrdered: 3 })] });
 		expect(piecesNotSent([saree, line({ trail: [part({})] }), line({})])).toBe(2);

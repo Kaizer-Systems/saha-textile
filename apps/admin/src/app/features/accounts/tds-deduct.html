@@ -17,20 +17,28 @@
 		<label
 			class="form-label-title"
 			for="tds_section"
+			id="tds_section_label"
 		>
 			{{ 'tds_section' | transloco }}
 		</label>
-		<select
-			class="form-select"
+		<select2
+			class="custom-select keep-case"
 			id="tds_section"
-			[ngModel]="key()"
-			(ngModelChange)="setKey($event)"
+			ariaLabelledby="tds_section_label"
+			[value]="key()"
+			(update)="setKey($any($event.value))"
 		>
-			<option value="">—</option>
+			<ng-option
+				value=""
+				label="—"
+			/>
 			@for (c of choices(); track c.key) {
-			<option [value]="c.key">{{ c.code }} · {{ c.name }} · {{ c.ratePercent }}%</option>
+			<ng-option
+				[value]="c.key"
+				[label]="c.code + ' · ' + c.name + ' · ' + c.ratePercent + '%'"
+			/>
 			}
-		</select>
+		</select2>
 	</div>
 	<div class="col-md-6">
 		<label

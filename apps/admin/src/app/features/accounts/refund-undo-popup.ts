@@ -5,6 +5,7 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 import { firstValueFrom } from 'rxjs';
 
+import { refundWent } from '@core/accounts/refund-went';
 import { ReturnsGateway } from '@core/accounts/returns.gateway';
 import { dateWords } from '@core/i18n/date-language';
 import { orderProblem } from '@core/orders/order-refusal';
@@ -82,7 +83,8 @@ export class RefundUndoPopup {
 	readonly entries = computed(() => this.checks()?.entries.join(', ') || '—');
 	readonly intoName = computed(() => this.ledgers().find((l) => l.id === this.into())?.name ?? '');
 	/** "bank transfer", "UPI", "cash"…: how it went, in the sentence's words. */
-	readonly way = computed(() => this.transloco.translate(`cn_way_${this.note()?.refund?.method ?? 'bank_transfer'}`));
+	readonly went = computed(() => refundWent(this.note()?.refund));
+	readonly way = computed(() => this.transloco.translate(`cn_way_${this.went().way}`));
 	readonly offered = (how: 'never_left' | 'came_back'): boolean => !!this.checks()?.offered.includes(how);
 	readonly ready = computed(
 		() =>

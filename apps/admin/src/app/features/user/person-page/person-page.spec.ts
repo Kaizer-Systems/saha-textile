@@ -113,7 +113,7 @@ async function open(options: Options = {}) {
 		takeExtraAway: vi.fn((_id: string, _code: string) =>
 			answer('takeExtraAway', { ...(held as object), extras: [] }),
 		),
-		invite: vi.fn((_invite: unknown) => answer('invite', { staffId: 'pete1234' })),
+		invite: vi.fn((_invite: unknown) => answer('invite', { staffId: 'pete1234', emailStatus: 'sent' })),
 	};
 	const locations = {
 		list: vi.fn(() =>
@@ -483,8 +483,19 @@ describe('Add user', () => {
 		expect([c.person(), c.employeeOf()]).toEqual([null, null]);
 	});
 
+	it('says when the email did not go; the invitation waits on the Users list all the same', async () => {
+		const { c, notifier, router } = await open({
+			answers: { invite: () => of({ staffId: 'pete1234', emailStatus: 'failed' }) },
+		});
+		fill(c);
+		await c.send();
+		expect(notifier.showSuccess).not.toHaveBeenCalled();
+		expect(notifier.showError).toHaveBeenCalledWith('email_not_sent', { title: 'new@example.test' });
+		expect(router.navigateByUrl).toHaveBeenCalledWith('/admin-user');
+	});
+
 	it('sends no locations when none is marked or they are not the reader’s to set, any kind otherwise', async () => {
-		const none = await open({ answers: { invite: () => of({ staffId: null }) } });
+		const none = await open({ answers: { invite: () => of({ staffId: null, emailStatus: 'sent' }) } });
 		fill(none.c, { surname: '' });
 		await none.c.send();
 		expect(none.gateway.invite).toHaveBeenCalledWith({

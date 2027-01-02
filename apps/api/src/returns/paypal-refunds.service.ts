@@ -243,6 +243,7 @@ export class PaypalRefundsService {
 			if (!note || note.orderId !== order.id || note.status !== 'issued' || note.debitNoteId)
 				throw refuse('paypal_refund_not_open');
 			refuseWhileRefundIsSent(note);
+			if (note.refund?.paidInPaypal) throw refuse('paypal_refund_recorded');
 			const due = note.refund?.status === 'due';
 			const wallet = note.refund?.method === 'wallet' ? note.refund : null;
 			if (!due && !wallet) throw refuse('paypal_refund_not_open');
@@ -262,7 +263,20 @@ export class PaypalRefundsService {
 				fromWallet: !due,
 				owedFrom: due ? { role: 'debtors_control' } : 'wallet',
 				settle: async (record, by, context) => {
-					if (!due) return;
+					if (!due) {
+						await this.creditNotes.walletPaidInPaypal(
+							note,
+							{
+								recordId: record.id,
+								transactionId: record.transactionId,
+								voucherId: record.voucherId,
+								amountINR: record.owedINR,
+								on: record.date,
+							},
+							context,
+						);
+						return;
+					}
 					const refund: CreditNoteRefund = {
 						status: 'paid',
 						// PayPal's own day, as the books have it: money that comes back later is never before it.

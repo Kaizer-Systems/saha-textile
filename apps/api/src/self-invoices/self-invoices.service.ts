@@ -15,8 +15,10 @@ import {
 	SelfInvoice,
 	type PaymentVoucherCancel,
 	type PaymentVoucherListQuery,
+	type RcmChoice,
 	type SelfInvoiceCancel,
 	type SelfInvoiceForm,
+	type SelfInvoiceIssueNew,
 	type SelfInvoiceListQuery,
 	type SelfInvoicePayWrite,
 	type SelfInvoiceWrite,
@@ -320,6 +322,34 @@ export class SelfInvoicesService {
 		};
 	}
 
+	/**
+	 * What a self-invoice says of its supplier, by their record as it stands, and the tax its State decides. Copied values:
+	 * a draft takes them at every save and once more in the step that issues it; from then on they are kept as issued on
+	 * purpose.
+	 */
+	private async suppliedBy(
+		{ supplierId, taxableINR }: Pick<SelfInvoice, 'supplierId' | 'taxableINR'>,
+		choice: RcmChoice | null,
+		state: string,
+		context?: TransactionContext,
+	) {
+		const supplier = await this.suppliers.findById(supplierId, context);
+		if (!supplier) throw new NotFoundException(accountsRefusal('supplier_not_found'));
+		const [problem] = selfInvoiceProblems({ supplierGstin: supplier.gstin, choice });
+		if (problem || !choice) throw new BadRequestException(accountsRefusal(String(problem)));
+		// A registered supplier supplies from the State of its GSTIN; any other from its own.
+		const interState = (supplier.gstin?.slice(0, 2) ?? supplier.stateCode) !== state;
+		return {
+			supplierName: supplier.legalName,
+			supplierAddress: addressOf(supplier),
+			supplierStateCode: supplier.stateCode,
+			...(supplier.gstin ? { supplierGstin: supplier.gstin } : {}),
+			rule: choice,
+			interState,
+			...selfInvoiceTax(taxableINR, choice.ratePercent, interState),
+		};
+	}
+
 	/** A draft from the form: checked, with the rule copied and the tax worked out. */
 	private async build(
 		write: SelfInvoiceWrite,
@@ -327,40 +357,25 @@ export class SelfInvoicesService {
 		principal: AuthenticatedPrincipal | undefined,
 		now: Date,
 	): Promise<SelfInvoice> {
-		const supplier = await this.suppliers.findById(write.supplierId);
-		if (!supplier) throw new NotFoundException(accountsRefusal('supplier_not_found'));
 		// A new one names its location; a draft keeps its own unless the save names another the person works at.
 		const where = await this.where(principal, write.locationId ?? base?.locationId, !base);
 		const choice = (await this.templates.rcmChoices(write.receivedOn)).find((c) => c.key === write.ruleKey) ?? null;
-		const [problem] = selfInvoiceProblems({
-			supplierGstin: supplier.gstin,
-			choice,
-		});
-		if (problem || !choice) throw new BadRequestException(accountsRefusal(String(problem)));
-		// A registered supplier supplies from the State of its GSTIN; any other from its own.
-		const interState = (supplier.gstin?.slice(0, 2) ?? supplier.stateCode) !== where.state;
+		const supplied = await this.suppliedBy(write, choice, where.state);
 		const at = now.toISOString();
 		const actor = actorOf(principal);
 		return SelfInvoice.parse({
 			id: base?.id ?? `si_${randomUUID()}`,
 			number: null,
 			status: 'draft',
-			supplierId: supplier.id,
-			supplierName: supplier.legalName,
-			supplierAddress: addressOf(supplier),
-			supplierStateCode: supplier.stateCode,
-			// Copied value: kept as issued on purpose; a draft takes it again at every save.
-			...(supplier.gstin ? { supplierGstin: supplier.gstin } : {}),
-			rule: choice,
+			supplierId: write.supplierId,
+			...supplied,
 			forMonth: write.forMonth,
 			receivedOn: write.receivedOn,
 			date: null,
 			locationId: where.locationId,
 			gstRegistrationId: where.gstRegistrationId,
 			placeOfSupply: where.state,
-			interState,
 			taxableINR: write.taxableINR,
-			...selfInvoiceTax(write.taxableINR, choice.ratePercent, interState),
 			paidINR: 0,
 			paymentVouchers: [],
 			late: false,
@@ -380,17 +395,34 @@ export class SelfInvoicesService {
 
 	async create(write: SelfInvoiceWrite, principal: AuthenticatedPrincipal | undefined, now = new Date()) {
 		const draft = await this.build(write, null, principal, now);
-		const by = actorOf(principal);
+		return addingOnce(
+			this.tx,
+			'selfInvoice',
+			(context) => this.keepDraft(draft, context),
+			({ id }) => ({ id }),
+		);
+	}
+
+	/** A new draft, with its line in the edit log. */
+	private async keepDraft(draft: SelfInvoice, context: TransactionContext): Promise<SelfInvoice> {
+		await this.invoices.insert(draft, context);
 		const said = { supplier: draft.supplierName, what: draft.rule.name };
+		await this.log.append(draft.createdBy, 'selfInvoice.create', 'selfInvoice', draft.id, [], said, context);
+		return draft;
+	}
+
+	/** "Issue" on a new one: made and issued in one step, so one that can't be issued leaves no draft and takes no number. */
+	async createIssued(write: SelfInvoiceIssueNew, principal: AuthenticatedPrincipal | undefined, now = new Date()) {
+		const draft = await this.build(write, null, principal, now);
+		const issue = await this.readyToIssue(draft, principal, now, write.sameMonthReason ?? null);
 		return addingOnce(
 			this.tx,
 			'selfInvoice',
 			async (context) => {
-				await this.invoices.insert(draft, context);
-				await this.log.append(by, 'selfInvoice.create', 'selfInvoice', draft.id, [], said, context);
-				return draft;
+				await this.keepDraft(draft, context);
+				return this.issueIn(draft, issue, context);
 			},
-			({ id }) => ({ id }),
+			({ id, number }) => ({ id, number }),
 		);
 	}
 
@@ -442,7 +474,8 @@ export class SelfInvoicesService {
 	/**
 	 * D2 Issue: the SI number, the posting (through roles) and the 30-day flag, all or nothing. Another issued one of the
 	 * same supplier, rule and month is a warning: refused with its number until the person says why this is a supply of
-	 * its own (`sameMonthReason`), which the edit log keeps.
+	 * its own (`sameMonthReason`), which the edit log keeps. The supplier's details are those of this moment, whatever the
+	 * draft was saved with.
 	 */
 	async issue(
 		id: string,
@@ -452,8 +485,17 @@ export class SelfInvoicesService {
 		sameMonthReason: string | null = null,
 	) {
 		const draft = await this.draft(id, version);
-		const actor = actorOf(principal);
-		const date = istDay(now);
+		const issue = await this.readyToIssue(draft, principal, now, sameMonthReason);
+		return this.tx.withTransaction((context) => this.issueIn(draft, issue, context));
+	}
+
+	/** What a draft is issued with: its days checked by their rules, and its last day by rule 47A. */
+	private async readyToIssue(
+		draft: SelfInvoice,
+		principal: AuthenticatedPrincipal | undefined,
+		now: Date,
+		sameMonthReason: string | null,
+	) {
 		const stamp = await checkDay(this.dates, 'selfInvoice.receivedOn', draft.receivedOn, principal, { now });
 		await checkDay(this.dates, 'selfInvoice.forMonth', draft.forMonth, principal, {
 			now,
@@ -461,77 +503,93 @@ export class SelfInvoicesService {
 		});
 		// Rule 47A by the day the supply was received (RS-GST); no limit in force: never late.
 		const dueBy = selfInvoiceDeadline(draft.receivedOn, (await this.rule47A())(draft.receivedOn)?.days ?? null);
-		return this.tx.withTransaction(async (context) => {
-			// Read in this step: of two issued at once, the journal's next number is taken by one, and the other runs
-			// again and finds the first.
-			const same = sameSupplySelfInvoice(draft, await this.invoices.forSupplier(draft.supplierId, context));
-			if (same && !sameMonthReason)
-				throw new ConflictException(
-					accountsRefusal('self_invoice_same_month', {
-						number: String(selfInvoiceName(same)),
-						month: draft.forMonth,
-					}),
-				);
-			// s.31(3)(f): counted by the GST registration the self-invoice is made under (kept on the draft).
-			const number = await this.numbers.issue(
-				'selfInvoice',
-				{
-					date: now,
-					gstRegistrationId: draft.gstRegistrationId,
-					holder: { kind: 'selfInvoice', id },
-					by: actor,
-				},
-				context,
+		return { principal, now, sameMonthReason, stamp, dueBy };
+	}
+
+	/** Issues a draft in the step given: refused by any part of it, nothing of the step is kept. */
+	private async issueIn(
+		opened: SelfInvoice,
+		issue: Awaited<ReturnType<SelfInvoicesService['readyToIssue']>>,
+		context: TransactionContext,
+	): Promise<SelfInvoice> {
+		const { principal, now, sameMonthReason, stamp, dueBy } = issue;
+		const { id, supplierGstin: _saved, ...kept } = opened;
+		const draft: SelfInvoice = {
+			...kept,
+			id,
+			...(await this.suppliedBy(opened, opened.rule, opened.placeOfSupply, context)),
+		};
+		const actor = actorOf(principal);
+		const date = istDay(now);
+		// Read in this step: of two issued at once, the journal's next number is taken by one, and the other runs
+		// again and finds the first.
+		const same = sameSupplySelfInvoice(draft, await this.invoices.forSupplier(draft.supplierId, context));
+		if (same && !sameMonthReason)
+			throw new ConflictException(
+				accountsRefusal('self_invoice_same_month', {
+					number: String(selfInvoiceName(same)),
+					month: draft.forMonth,
+				}),
 			);
-			const posted = await this.ledger.post(
-				{
-					date,
-					narration: `Self-invoice ${number} · ${draft.supplierName} · ${draft.rule.name}`,
-					lines: selfInvoicePosting(draft).map((row) => ({
-						ledger: { role: row.role },
-						locationId: draft.locationId,
-						debitPaise: row.debitPaise,
-						creditPaise: row.creditPaise,
-					})),
-					source: { type: 'selfInvoice', id, number },
-					idempotencyKey: `selfInvoice:${id}`,
-					mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
-					stamp,
-					about: { party: draft.supplierName },
-				},
-				context,
-				actor,
-			);
-			const next: SelfInvoice = {
-				...draft,
-				number,
-				status: 'issued',
+		// s.31(3)(f): counted by the GST registration the self-invoice is made under (kept on the draft).
+		const number = await this.numbers.issue(
+			'selfInvoice',
+			{
+				date: now,
+				gstRegistrationId: draft.gstRegistrationId,
+				holder: { kind: 'selfInvoice', id },
+				by: actor,
+			},
+			context,
+		);
+		const posted = await this.ledger.post(
+			{
 				date,
-				// Audit C4-1.11: its tax counts in the return of its own day, until a payment made before it says otherwise.
-				taxOn: date,
-				late: dueBy !== null && date > dueBy,
-				journalVoucherId: posted.id,
-				updatedAt: now.toISOString(),
-				updatedBy: actor,
-				issuedAt: now.toISOString(),
-				issuedBy: actor,
-			};
-			const issued = await this.saveOrConflict(next, draft.version, context);
-			await this.log.append(
-				actor,
-				'selfInvoice.issue',
-				'selfInvoice',
-				id,
-				[],
-				{
-					number: issued.number,
-					late: issued.late,
-					...(same ? { besides: selfInvoiceName(same), reason: sameMonthReason } : {}),
-				},
-				context,
-			);
-			return issued;
-		});
+				narration: `Self-invoice ${number} · ${draft.supplierName} · ${draft.rule.name}`,
+				lines: selfInvoicePosting(draft).map((row) => ({
+					ledger: { role: row.role },
+					locationId: draft.locationId,
+					debitPaise: row.debitPaise,
+					creditPaise: row.creditPaise,
+				})),
+				source: { type: 'selfInvoice', id, number },
+				idempotencyKey: `selfInvoice:${id}`,
+				mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
+				stamp,
+				about: { party: draft.supplierName },
+			},
+			context,
+			actor,
+		);
+		const next: SelfInvoice = {
+			...draft,
+			number,
+			status: 'issued',
+			date,
+			// Audit C4-1.11: its tax counts in the return of its own day, until a payment made before it says otherwise.
+			taxOn: date,
+			late: dueBy !== null && date > dueBy,
+			journalVoucherId: posted.id,
+			updatedAt: now.toISOString(),
+			updatedBy: actor,
+			issuedAt: now.toISOString(),
+			issuedBy: actor,
+		};
+		const issued = await this.saveOrConflict(next, draft.version, context);
+		await this.log.append(
+			actor,
+			'selfInvoice.issue',
+			'selfInvoice',
+			id,
+			[],
+			{
+				number: issued.number,
+				late: issued.late,
+				...(same ? { besides: selfInvoiceName(same), reason: sameMonthReason } : {}),
+			},
+			context,
+		);
+		return issued;
 	}
 
 	/** Paid from: the cash named, or the cash ledger, for cash; else the bank ledger chosen, or the only one the books have. */
@@ -786,7 +844,8 @@ export class SelfInvoicesService {
 			entry,
 			context,
 		) => {
-			const supplier = await this.suppliers.findById(entry.supplierId);
+			// Their name and address of the moment the voucher is made, whatever the entry was made with.
+			const supplier = await this.suppliers.findById(entry.supplierId, context);
 			const voucherId = `pv_${randomUUID()}`;
 			const issued = await this.numbers.issueMoney(
 				{ money: 'supplierBill' },
@@ -807,7 +866,7 @@ export class SelfInvoicesService {
 				gstRegistrationId: issued.gstRegistrationId,
 				date: payment.paidOn,
 				supplierId: entry.supplierId,
-				payeeName: entry.supplierName,
+				payeeName: supplier?.legalName ?? entry.supplierName,
 				payeeAddress: supplier ? addressOf(supplier) : '',
 				against: { kind: 'purchaseEntry', id: entry.id, number: entry.number },
 				amountINR: payment.amountINR,

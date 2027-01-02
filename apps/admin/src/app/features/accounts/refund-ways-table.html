@@ -146,8 +146,8 @@
 	let-how="how"
 	let-layout="layout"
 >
-	@let c = choiceOf(row); @switch (asks(how)) { @case ('ledger') { @if (noLedgers() && !ledgersFor(how).length) {
-	<div class="alert alert-warning mt-1 mb-1 py-2">{{ 'rf_ledgers_' + noLedgers() | transloco }}</div>
+	@let c = choiceOf(row); @switch (asks(how)) { @case ('ledger') { @if (noneFor(how); as none) {
+	<div class="alert alert-warning mt-1 mb-1 py-2">{{ none | transloco }}</div>
 	} @else {
 	<div class="row g-2 mt-1">
 		<div class="col-6">

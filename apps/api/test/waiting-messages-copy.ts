@@ -25,6 +25,7 @@ export function waitingMessagesInMemory() {
 			return row?.stops ?? 0;
 		},
 		remove: async (id) => void rows.delete(id),
+		stillWaiting: async (ids) => ids.filter((id) => rows.has(id)),
 	};
 	return { rows, repository, service: new WaitingMessages(repository) };
 }

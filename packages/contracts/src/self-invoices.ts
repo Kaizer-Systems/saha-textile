@@ -187,6 +187,12 @@ export const SelfInvoiceIssue = z.object({
 });
 export type SelfInvoiceIssue = z.infer<typeof SelfInvoiceIssue>;
 
+/** "Issue" on a new one: the form, made and issued in one step. Refused, nothing of it is kept. */
+export const SelfInvoiceIssueNew = SelfInvoiceWrite.extend({
+	sameMonthReason: SelfInvoiceIssue.shape.sameMonthReason,
+});
+export type SelfInvoiceIssueNew = z.infer<typeof SelfInvoiceIssueNew>;
+
 export const SelfInvoiceCancel = z.object({
 	reason: z.string().trim().min(3).max(300),
 	version: z.number().int().nonnegative(),

@@ -2,7 +2,7 @@ import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import {
 	type GstRegistration,
 	GstRegistrationWrite,
-	LocationWrite,
+	LocationUpdate,
 	ShopDetailsWrite,
 	SupplierWrite,
 } from '@saha-textile/contracts';
@@ -84,7 +84,10 @@ describe.skipIf(!canRun())('each detail of the business in one place', { timeout
 		});
 		const locations = service(app, LocationsService);
 		const held = (await locations.list(owner)).find(({ id }) => id === storeId);
-		const moved = LocationWrite.parse({ ...held, address: '9 College Street', pin: '700073' });
+		const moved = LocationUpdate.parse({
+			...held,
+			...{ address: '9 College Street', pin: '700073', expectedUpdatedAt: held?.updatedAt },
+		});
 		await locations.update(storeId, moved, OWNER_ID);
 		expect(await view()).toMatchObject({ address: '9 College Street', pin: '700073', updatedAt: null });
 	});

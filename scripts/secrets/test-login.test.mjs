@@ -6,7 +6,14 @@ import { join } from 'node:path';
 import test from 'node:test';
 
 import { ROOT } from './inventory.mjs';
-import { TEST_PASSWORD_FILE, localMongoTarget, mainCheckout, testDatabaseUri, testRunEnv } from './test-login.mjs';
+import {
+	TEST_PASSWORD_FILE,
+	localMongoTarget,
+	mainCheckout,
+	takesMainServerUnasked,
+	testDatabaseUri,
+	testRunEnv,
+} from './test-login.mjs';
 
 function withRoot(fn) {
 	const root = mkdtempSync(join(tmpdir(), 'secrets-test-login-'));
@@ -62,6 +69,13 @@ test('host, port and replica set come from the environment first, then apps/api/
 test('the main folder is found from this checkout, and a folder outside git falls back to itself', () => {
 	assert.equal(mainCheckout(ROOT).length > 0, true);
 	withRoot((root) => assert.equal(mainCheckout(root), root));
+});
+
+test('a working copy takes the main folder’s server only when a port is named', () => {
+	assert.equal(takesMainServerUnasked({}, '/shop/copy', '/shop'), true);
+	assert.equal(takesMainServerUnasked({ MONGODB_PORT: '27461' }, '/shop/copy', '/shop'), false);
+	assert.equal(takesMainServerUnasked({}, '/shop', '/shop'), false, 'the main folder uses its own');
+	withRoot((root) => assert.equal(takesMainServerUnasked({}, root), false, 'outside git there is no main folder'));
 });
 
 test('run gives the command the test address, the database name and the opt-in flag, and clears the app login', () => {

@@ -344,9 +344,9 @@ export class PurchaseItemsService {
 				},
 				context,
 			);
+			await this.searchOutbox.request([id], new Date());
 		};
 		await this.support.adding('product', save, () => ({ id, number: sku }));
-		await this.searchOutbox.request([id], new Date()).catch(() => undefined);
 		return this.draftProduct(id, body.supplierId);
 	}
 

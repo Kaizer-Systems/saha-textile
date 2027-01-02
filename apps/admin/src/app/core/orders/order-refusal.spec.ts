@@ -138,7 +138,9 @@ describe('why a step on an order was refused', () => {
 		const { page, its } = words(lang);
 		const country = lang === 'en' ? 'France' : 'ফ্রান্স';
 		for (const [code, key] of Object.entries(ORDER_NAMED))
-			expect(page(refusedOrder(code, { countryCode: 'FR' }))).toBe(its[key]?.replace('{{country}}', country));
+			expect(page(refusedOrder(code, { countryCode: 'FR', caseId: 'PP-D-1' }))).toBe(
+				its[key]?.replace('{{country}}', country).replace('{{caseId}}', 'PP-D-1'),
+			);
 	});
 
 	it.each(['en', 'bn'] as const)('says the place guard’s, a pop-up’s own, the books’ and the papers’: %s', (lang) => {

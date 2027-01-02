@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
-import type { Customer, ShopEvent, ShopEventType } from '@saha-textile/contracts';
+import { type Customer, messageWent, type ShopEvent, type ShopEventType } from '@saha-textile/contracts';
 import {
 	type HeldOfferSmsRepository,
 	type NewHeldOfferSms,
@@ -108,11 +108,10 @@ export class EventMessenger {
 		};
 	}
 
-	/** One send; a failure for one person never stops the others. */
-	private async sendOne(send: () => Promise<unknown>): Promise<boolean> {
+	/** One send, and whether it went; a failure for one person never stops the others. */
+	private async sendOne(send: () => Promise<NotificationResult>): Promise<boolean> {
 		try {
-			await send();
-			return true;
+			return messageWent((await send()).status) === 'sent';
 		} catch (error) {
 			this.logger.warn(
 				`Event message not sent to one person: ${error instanceof Error ? error.message : 'unknown'}`,
@@ -122,7 +121,8 @@ export class EventMessenger {
 	}
 
 	/**
-	 * Sends to every person who agreed, each in their own language. Returns how many messages it asked for.
+	 * Sends to every person who agreed, each in their own language. Returns how many went: the SMS batched for their
+	 * window and the emails the provider took, never one it refused or that was held back.
 	 *
 	 * The SMS are batched first, each for its own window. The emails then go one after another, which takes a while for a
 	 * long list, so `current` reads the event again before each one: null stops the emails not sent yet, and an edited
@@ -250,11 +250,15 @@ export class EventMessenger {
 		});
 	}
 
-	/** "Send me a test": the message to the signed-in admin, in every language, with a sample Unsubscribe address. */
-	async test(event: ShopEvent, email: string): Promise<void> {
-		if (!this.notifications) return;
+	/**
+	 * "Send me a test": the message to the signed-in admin, in every language, with a sample Unsubscribe address. True
+	 * when each of them went.
+	 */
+	async test(event: ShopEvent, email: string): Promise<boolean> {
+		if (!this.notifications) return false;
+		let went = true;
 		for (const locale of this.languages.shop()) {
-			await this.notifications.send({
+			const { status } = await this.notifications.send({
 				channel: 'email',
 				category: 'transactional',
 				templateKey: EVENT_TEMPLATE_KEYS[event.type],
@@ -264,7 +268,9 @@ export class EventMessenger {
 					unsubscribe_url: shopLink(this.config?.media.shopOrigin, locale, '/offers'),
 				},
 			});
+			if (messageWent(status) !== 'sent') went = false;
 		}
+		return went;
 	}
 }
 

@@ -81,17 +81,27 @@ left and the shop's own set block on the right. -->
 							</div>
 							<div class="row g-3 align-items-end">
 								<div class="col-md-6">
-									<label class="form-label-title">{{ 'set_price_is' | transloco }}</label>
-									<select
-										class="form-select"
-										[ngModel]="d.pricing.methodId"
-										(ngModelChange)="setMethod($event)"
+									<label
+										class="form-label-title"
+										id="bundle_method_label"
+									>
+										{{ 'set_price_is' | transloco }}
+									</label>
+									<select2
+										class="custom-select keep-case"
+										id="bundle_method"
+										ariaLabelledby="bundle_method_label"
+										[value]="d.pricing.methodId"
+										(update)="setMethod($any($event.value))"
 									>
 										@for (m of methods(); track m.id) { @if (m.active || m.id ===
 										d.pricing.methodId) {
-										<option [value]="m.id">{{ m.name[lang()] || m.name['en'] }}</option>
+										<ng-option
+											[value]="m.id"
+											[label]="(m.name[lang()] || m.name['en'])!"
+										/>
 										} }
-									</select>
+									</select2>
 									@if (method(); as m) {
 									<p class="help-text mb-0">{{ m.help[lang()] || m.help['en'] }}</p>
 									}
@@ -149,28 +159,57 @@ left and the shop's own set block on the right. -->
 									/>
 								</div>
 								<div>
-									<label class="form-label-title">{{ 'bundle_level_source' | transloco }}</label>
-									<select
-										class="form-select"
-										[ngModel]="level.source.kind"
-										(ngModelChange)="setSource(at, $event)"
+									<label
+										class="form-label-title"
+										[id]="'bundle_source_' + at + '_label'"
 									>
-										<option value="items">{{ 'bundle_source_items' | transloco }}</option>
-										<option value="category">{{ 'bundle_source_category' | transloco }}</option>
-									</select>
+										{{ 'bundle_level_source' | transloco }}
+									</label>
+									<select2
+										class="custom-select min-w-cls keep-case"
+										[id]="'bundle_source_' + at"
+										[ariaLabelledby]="'bundle_source_' + at + '_label'"
+										[value]="level.source.kind"
+										(update)="setSource(at, $any($event.value))"
+									>
+										<ng-option
+											value="items"
+											[label]="'bundle_source_items' | transloco"
+										/>
+										<ng-option
+											value="category"
+											[label]="'bundle_source_category' | transloco"
+										/>
+									</select2>
 								</div>
 								@if (method()?.base?.kind === 'fixed' && level.items.length > level.take) {
 								<div>
-									<label class="form-label-title">{{ 'bundle_pick_price' | transloco }}</label>
-									<select
-										class="form-select"
-										[ngModel]="level.priceMode"
-										(ngModelChange)="setLevel(at, { priceMode: $event })"
+									<label
+										class="form-label-title"
+										[id]="'bundle_pick_price_' + at + '_label'"
 									>
-										<option value="difference">{{ 'bundle_mode_difference' | transloco }}</option>
-										<option value="included">{{ 'bundle_mode_included' | transloco }}</option>
-										<option value="own">{{ 'bundle_mode_own' | transloco }}</option>
-									</select>
+										{{ 'bundle_pick_price' | transloco }}
+									</label>
+									<select2
+										class="custom-select min-w-cls keep-case"
+										[id]="'bundle_pick_price_' + at"
+										[ariaLabelledby]="'bundle_pick_price_' + at + '_label'"
+										[value]="level.priceMode"
+										(update)="setLevel(at, { priceMode: $any($event.value) })"
+									>
+										<ng-option
+											value="difference"
+											[label]="'bundle_mode_difference' | transloco"
+										/>
+										<ng-option
+											value="included"
+											[label]="'bundle_mode_included' | transloco"
+										/>
+										<ng-option
+											value="own"
+											[label]="'bundle_mode_own' | transloco"
+										/>
+									</select2>
 								</div>
 								}
 								<button
@@ -191,17 +230,30 @@ left and the shop's own set block on the right. -->
 							@if (level.source.kind === 'category') { @let limitWrong = categoryLimitRefusal(level);
 							<div class="row g-2 align-items-end">
 								<div class="col-md-6">
-									<label class="form-label-title">{{ 'category' | transloco }}</label>
-									<select
-										class="form-select"
-										[ngModel]="level.source.categoryId"
-										(ngModelChange)="setSource(at, 'category', $event, level.source.limit)"
+									<label
+										class="form-label-title"
+										[id]="'bundle_category_' + at + '_label'"
 									>
-										<option value="">{{ 'select' | transloco }}</option>
+										{{ 'category' | transloco }}
+									</label>
+									<select2
+										class="custom-select keep-case"
+										[id]="'bundle_category_' + at"
+										[ariaLabelledby]="'bundle_category_' + at + '_label'"
+										[value]="level.source.categoryId"
+										(update)="setSource(at, 'category', $any($event.value), level.source.limit)"
+									>
+										<ng-option
+											value=""
+											[label]="'select' | transloco"
+										/>
 										@for (c of categoryChoices(); track c.id) {
-										<option [value]="c.id">{{ c.name }}</option>
+										<ng-option
+											[value]="c.id"
+											[label]="c.name"
+										/>
 										}
-									</select>
+									</select2>
 								</div>
 								<div class="col-md-3">
 									<label class="form-label-title">{{ 'bundle_source_limit' | transloco }}</label>
@@ -351,27 +403,56 @@ left and the shop's own set block on the right. -->
 					<p class="help-text">{{ 'bundle_rules_help' | transloco }}</p>
 					<div class="row g-3 mb-3">
 						<div class="col-md-5">
-							<label class="form-label-title">{{ 'bundle_rules_combine' | transloco }}</label>
-							<select
-								class="form-select"
-								[ngModel]="d.pricing.combine"
-								(ngModelChange)="setPricing({ combine: $event })"
+							<label
+								class="form-label-title"
+								id="bundle_combine_label"
 							>
-								<option value="all">{{ 'bundle_combine_all' | transloco }}</option>
-								<option value="first">{{ 'bundle_combine_first' | transloco }}</option>
-							</select>
+								{{ 'bundle_rules_combine' | transloco }}
+							</label>
+							<select2
+								class="custom-select keep-case"
+								id="bundle_combine"
+								ariaLabelledby="bundle_combine_label"
+								[value]="d.pricing.combine"
+								(update)="setPricing({ combine: $any($event.value) })"
+							>
+								<ng-option
+									value="all"
+									[label]="'bundle_combine_all' | transloco"
+								/>
+								<ng-option
+									value="first"
+									[label]="'bundle_combine_first' | transloco"
+								/>
+							</select2>
 						</div>
 						<div class="col-md-4">
-							<label class="form-label-title">{{ 'bundle_round_to' | transloco }}</label>
-							<select
-								class="form-select"
-								[ngModel]="d.pricing.roundTo"
-								(ngModelChange)="setPricing({ roundTo: $event })"
+							<label
+								class="form-label-title"
+								id="bundle_round_label"
 							>
-								<option value="none">{{ 'bundle_round_none' | transloco }}</option>
-								<option value="one">{{ 'bundle_round_one' | transloco }}</option>
-								<option value="ten">{{ 'bundle_round_ten' | transloco }}</option>
-							</select>
+								{{ 'bundle_round_to' | transloco }}
+							</label>
+							<select2
+								class="custom-select keep-case"
+								id="bundle_round"
+								ariaLabelledby="bundle_round_label"
+								[value]="d.pricing.roundTo"
+								(update)="setPricing({ roundTo: $any($event.value) })"
+							>
+								<ng-option
+									value="none"
+									[label]="'bundle_round_none' | transloco"
+								/>
+								<ng-option
+									value="one"
+									[label]="'bundle_round_one' | transloco"
+								/>
+								<ng-option
+									value="ten"
+									[label]="'bundle_round_ten' | transloco"
+								/>
+							</select2>
 						</div>
 					</div>
 					<app-bundle-rule-rows

@@ -12,6 +12,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { DetailChangesController } from '../src/details/detail-changes.controller';
 import { type DetailSave, DetailChangesService } from '../src/details/detail-changes.service';
+import { NO_PAPERS_BY_HAND } from '../src/infra/steps-by-hand';
 import { dayChecks, dayRefusal } from './day-checks';
 
 /**
@@ -100,7 +101,9 @@ function setup({
 	const company = {
 		getProfile: async () => profile,
 		getRegistration: async (id: string) => (id === 'gst_1' ? ({ names: [row('2026-06-01')] } as never) : null),
+		listRegistrations: async () => [{ id: 'gst_1' }, { id: 'gst_2' }] as never,
 	};
+	const numbers = { meetIssuing: vi.fn(async () => undefined) };
 	const work = {
 		any: vi.fn(async () => openWork),
 		list: vi.fn(async () => ({
@@ -120,8 +123,9 @@ function setup({
 		{ findById: async () => business },
 		work,
 		{ get: async () => ShopDetails.parse({ locationId: 'hat' }) },
+		numbers,
 	);
-	return { service, papers, access, asked, work };
+	return { service, papers, access, asked, work, numbers };
 }
 
 const company: DetailSubject = { kind: 'company', id: 'company' };
@@ -158,6 +162,48 @@ describe('what a save must answer once papers carry the old detail', () => {
 
 	it('refuses a save that doesn’t say which kind of change it is', async () => {
 		await expect(setup().service.keep(save(null))).rejects.toMatchObject(refused('detail_change_needed'));
+	});
+
+	it('refuses an older copy before it asks, once it has looked for the papers', async () => {
+		const { service, papers } = setup();
+		const sameCopy = vi.fn(async () => {
+			// A step sees the database as it stood at its first read: that is the papers.
+			expect(papers.carried).toHaveBeenCalledOnce();
+			throw new Error('saved by somebody else');
+		});
+		await expect(service.keep(save(null, { sameCopy }))).rejects.toThrow('saved by somebody else');
+		expect(sameCopy).toHaveBeenCalledOnce();
+	});
+
+	it('meets every paper being issued at that moment, once it has looked for the papers', async () => {
+		const { service, papers, numbers } = setup({ newest: null });
+		const step = {};
+		numbers.meetIssuing.mockImplementation(async () => {
+			expect(papers.carried).toHaveBeenCalledOnce();
+		});
+		await service.keep(save(null), step);
+		expect(numbers.meetIssuing.mock.calls).toEqual([[['gst_1', 'gst_2'], step]]);
+		numbers.meetIssuing.mockReset();
+		// An employee's payslip is given with the month's run, which the save of the name writes too.
+		await service.keep(save(null, { subject: { kind: 'employee', id: 'emp_1' } }), step);
+		// Nothing changed, and no step to meet in.
+		await service.keep(save(null, { next: names('K.R. Marketing') as never }), step);
+		await service.keep(save(null));
+		expect(numbers.meetIssuing).not.toHaveBeenCalled();
+		await service.onPapers(company, step);
+		expect(numbers.meetIssuing).toHaveBeenCalledOnce();
+		// A paper was found: that is the answer, whatever is issued beside it.
+		const carried = setup();
+		expect(await carried.service.onPapers(company, step)).toBe(true);
+		expect(carried.numbers.meetIssuing).not.toHaveBeenCalled();
+	});
+
+	it('asks nothing of a service made by hand, which hands back the rows it was given', async () => {
+		const rows = [row(null)] as never;
+		expect(await NO_PAPERS_BY_HAND.keep(save(null, { rows }))).toMatchObject({ rows, said: {} });
+		const held = { legalName: 'Nila Traders', gstin: null, pan: null, stateCode: '19', registeredAddress: null };
+		const party = { ...save(null, { rows }), was: held, is: held } as never;
+		expect(await NO_PAPERS_BY_HAND.keepParty(party, {})).toMatchObject({ rows, diffs: [] });
 	});
 
 	it('keeps the old detail from its day on, for anybody, when no paper since then carries it', async () => {
@@ -314,7 +360,7 @@ describe('whose papers carry a detail', () => {
 		]);
 		// With no location at all there is none that papers without one print.
 		const empty = setup({ newest: null });
-		await empty.service.keep(save(null, { subject: { kind: 'registration', id: 'gst_1' } }));
+		expect(await empty.service.onPapers({ kind: 'registration', id: 'gst_1' })).toBe(false);
 		expect(empty.asked).toEqual([{ kind: 'places', ids: [], unplaced: false }]);
 	});
 });
@@ -346,6 +392,7 @@ describe('the window', () => {
 		});
 		const view = (kind: DetailSubject['kind'], id: string) => routes.view({ kind, id }, {}, edits);
 		expect(await view('registration', 'gst_1')).toMatchObject({ since: 0, heldSince: '2026-06-01' });
+		expect(await view('registration', 'gone')).toMatchObject({ heldSince: null });
 		expect(await view('location', 'hat')).toMatchObject({ heldSince: null, principalPlace: true });
 		expect(await view('location', 'sil')).toMatchObject({ principalPlace: false });
 		expect(await view('location', 'gone')).toMatchObject({ heldSince: null, principalPlace: false });
@@ -427,12 +474,14 @@ describe('the window', () => {
 
 	it('says when there are more, and offers nothing to put right for somebody else’s name', async () => {
 		const listed = Array.from({ length: 201 }, (_, n) => paper(`C${n}`, '2026-12-01', { record: null }));
-		const { service, papers } = setup({ listed, kept: ['A9'] });
+		// An e-invoice whose own record isn't known can't be left out of the others.
+		const fresh = [{ ...paper('B7', '2027-01-02', { record: null }), ackDate: '2027-01-02T04:00:00.000Z' }];
+		const { service, papers } = setup({ listed, fresh, kept: ['A9'] });
 		const routes = new DetailChangesController(service);
 		const found = await routes.papers({ kind: 'business', id: 'biz_1' }, { page: 1 }, person('business.edit'));
 		expect(found.more).toBe(true);
-		expect(found.items).toHaveLength(200);
-		expect(found.items.every((one) => one.can === 'stays' && one.key === null)).toBe(true);
+		expect(found.items.map(({ can }) => can)).toEqual(['cancel', ...listed.slice(1).map(() => 'stays')]);
+		expect(found.items.every((one) => one.key === null)).toBe(true);
 		expect(papers.notHandedOut).not.toHaveBeenCalled();
 	});
 });

@@ -191,39 +191,55 @@
 							<label
 								class="form-label-title"
 								for="contra_from"
+								id="contra_from_label"
 							>
 								{{ 'vf_from' | transloco }}
 							</label>
-							<select
-								class="form-select"
+							<select2
+								class="custom-select keep-case"
 								id="contra_from"
-								[ngModel]="contra().from"
-								(ngModelChange)="setContra({ from: $event })"
+								ariaLabelledby="contra_from_label"
+								[value]="contra().from"
+								(update)="setContra({ from: $any($event.value) })"
 							>
-								<option value="">—</option>
+								<ng-option
+									value=""
+									label="—"
+								/>
 								@for (l of moneyLedgers(); track l.id) {
-								<option [value]="l.id">{{ l.name }}</option>
+								<ng-option
+									[value]="l.id"
+									[label]="l.name"
+								/>
 								}
-							</select>
+							</select2>
 						</div>
 						<div class="col-md-4">
 							<label
 								class="form-label-title"
 								for="contra_to"
+								id="contra_to_label"
 							>
 								{{ 'vf_to' | transloco }}
 							</label>
-							<select
-								class="form-select"
+							<select2
+								class="custom-select keep-case"
 								id="contra_to"
-								[ngModel]="contra().to"
-								(ngModelChange)="setContra({ to: $event })"
+								ariaLabelledby="contra_to_label"
+								[value]="contra().to"
+								(update)="setContra({ to: $any($event.value) })"
 							>
-								<option value="">—</option>
+								<ng-option
+									value=""
+									label="—"
+								/>
 								@for (l of moneyLedgers(); track l.id) {
-								<option [value]="l.id">{{ l.name }}</option>
+								<ng-option
+									[value]="l.id"
+									[label]="l.name"
+								/>
 								}
-							</select>
+							</select2>
 							@if (contra().from && contra().from === contra().to) {
 							<small class="text-danger d-block">{{ 'vf_contra_same' | transloco }}</small>
 							}
@@ -304,40 +320,58 @@
 							<div class="col-md-4">
 								@if (tax) {
 								<!-- B6-ED3: a tax line keeps its ledger, shown by name and never picked by hand. -->
-								<select
-									class="form-select"
+								<select2
+									class="custom-select keep-case"
+									[title]="'accounts_ledger' | transloco"
+									value=""
 									disabled
-									[attr.aria-label]="'accounts_ledger' | transloco"
+									[minCountForSearch]="0"
 								>
-									<option>{{ ledgerById().get(row.ledgerId)?.name }}</option>
-								</select>
+									<ng-option
+										value=""
+										[label]="ledgerById().get(row.ledgerId)?.name"
+									/>
+								</select2>
 								} @else {
-								<select
-									class="form-select"
-									[attr.aria-label]="'accounts_ledger' | transloco"
-									[ngModel]="row.ledgerId"
-									(ngModelChange)="setRow($index, { ledgerId: $event })"
+								<select2
+									class="custom-select keep-case"
+									[title]="'accounts_ledger' | transloco"
+									[value]="row.ledgerId"
+									[minCountForSearch]="0"
+									(update)="setRow($index, { ledgerId: $any($event.value) })"
 								>
-									<option value="">—</option>
+									<ng-option
+										value=""
+										label="—"
+									/>
 									@for (l of ledgers(); track l.id) {
-									<option [value]="l.id">{{ l.name }}</option>
+									<ng-option
+										[value]="l.id"
+										[label]="l.name"
+									/>
 									}
-								</select>
+								</select2>
 								}
 							</div>
 							<div class="col-md-4">
-								<select
-									class="form-select"
-									[attr.aria-label]="'accounts_location' | transloco"
+								<select2
+									class="custom-select keep-case"
+									[title]="'accounts_location' | transloco"
+									[value]="row.locationId"
 									[disabled]="tax"
-									[ngModel]="row.locationId"
-									(ngModelChange)="setRow($index, { locationId: $event })"
+									(update)="setRow($index, { locationId: $any($event.value) })"
 								>
-									<option value="">—</option>
+									<ng-option
+										value=""
+										label="—"
+									/>
 									@for (l of activeLocations(); track l.id) {
-									<option [value]="l.id">{{ l.name }}</option>
+									<ng-option
+										[value]="l.id"
+										[label]="l.name"
+									/>
 									}
-								</select>
+								</select2>
 							</div>
 							<div class="col-md-2">
 								<input
@@ -401,39 +435,57 @@
 						<div class="mb-2 rounded border p-2">
 							<label class="form-label mb-1">{{ 'accounts_ledger' | transloco }}</label>
 							@if (tax) {
-							<select
-								class="form-select mb-2"
+							<select2
+								class="custom-select keep-case d-block mb-2"
+								[title]="'accounts_ledger' | transloco"
+								value=""
 								disabled
-								[attr.aria-label]="'accounts_ledger' | transloco"
+								[minCountForSearch]="0"
 							>
-								<option>{{ ledgerById().get(row.ledgerId)?.name }}</option>
-							</select>
+								<ng-option
+									value=""
+									[label]="ledgerById().get(row.ledgerId)?.name"
+								/>
+							</select2>
 							} @else {
-							<select
-								class="form-select mb-2"
-								[attr.aria-label]="'accounts_ledger' | transloco"
-								[ngModel]="row.ledgerId"
-								(ngModelChange)="setRow($index, { ledgerId: $event })"
+							<select2
+								class="custom-select keep-case d-block mb-2"
+								[title]="'accounts_ledger' | transloco"
+								[value]="row.ledgerId"
+								[minCountForSearch]="0"
+								(update)="setRow($index, { ledgerId: $any($event.value) })"
 							>
-								<option value="">—</option>
+								<ng-option
+									value=""
+									label="—"
+								/>
 								@for (l of ledgers(); track l.id) {
-								<option [value]="l.id">{{ l.name }}</option>
+								<ng-option
+									[value]="l.id"
+									[label]="l.name"
+								/>
 								}
-							</select>
+							</select2>
 							}
 							<label class="form-label mb-1">{{ 'accounts_location' | transloco }}</label>
-							<select
-								class="form-select mb-2"
-								[attr.aria-label]="'accounts_location' | transloco"
+							<select2
+								class="custom-select keep-case d-block mb-2"
+								[title]="'accounts_location' | transloco"
+								[value]="row.locationId"
 								[disabled]="tax"
-								[ngModel]="row.locationId"
-								(ngModelChange)="setRow($index, { locationId: $event })"
+								(update)="setRow($index, { locationId: $any($event.value) })"
 							>
-								<option value="">—</option>
+								<ng-option
+									value=""
+									label="—"
+								/>
 								@for (l of activeLocations(); track l.id) {
-								<option [value]="l.id">{{ l.name }}</option>
+								<ng-option
+									[value]="l.id"
+									[label]="l.name"
+								/>
 								}
-							</select>
+							</select2>
 							<div class="row g-2">
 								<div class="col-6">
 									<label class="form-label mb-1">{{ 'accounts_debit' | transloco }}</label>

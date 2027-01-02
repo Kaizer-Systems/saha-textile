@@ -53,7 +53,10 @@ async function businesses(options: { orders?: boolean; stale?: boolean } = {}) {
 			findById: async () => saved.at(-1) ?? null,
 		} as never,
 		{} as never,
-		{ findById: async () => ({ id: 'zone_w', code: 'W', name: 'Wholesale', status: 'live' }) } as never,
+		{
+			findById: async () => ({ id: 'zone_w', code: 'W', name: 'Wholesale', status: 'live' }),
+			hold: async () => true,
+		} as never,
 		{ withTransaction: (work: (context: object) => Promise<unknown>) => work({ tx: 1 }) } as never,
 		{} as never,
 		{ append } as never,
@@ -149,13 +152,20 @@ describe('renaming a business (copy check 9)', () => {
 		expect(line?.diffs.map(({ field }) => field)).not.toContain('details');
 	});
 
-	it('asks nothing about papers when somebody saved it since the form was opened', async () => {
+	it('hands over whether somebody saved it since the form was opened, to be refused before anything is asked', async () => {
 		const h = await businesses();
-		const typed = { ...write, legalName: 'X Pvt Ltd', revision: 3 };
-		await expect(h.service.update(h.created.id, typed as never, 'adm', true, true)).rejects.toBeInstanceOf(
-			ConflictException,
-		);
-		expect(h.details.keepParty).not.toHaveBeenCalled();
+		const asked = vi.fn(async () => ({ rows: undefined, said: {} }) as never);
+		h.details.keepParty.mockImplementation(async ({ sameCopy }) => {
+			await sameCopy?.();
+			return asked();
+		});
+		const typed = { ...write, legalName: 'X Pvt Ltd' };
+		const save = (revision: number) =>
+			h.service.update(h.created.id, { ...typed, revision } as never, 'adm', true, true);
+		await expect(save(3)).rejects.toBeInstanceOf(ConflictException);
+		expect(asked).not.toHaveBeenCalled();
+		expect((await save(0)).legalName).toBe('X Pvt Ltd');
+		expect(asked).toHaveBeenCalledOnce();
 	});
 
 	it('still says someone saved first, and renames without the orders where none are wired', async () => {

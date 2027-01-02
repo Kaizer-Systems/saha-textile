@@ -6,6 +6,7 @@ export * from './order.repository';
 export * from './cart.repository';
 export * from './customer.repository';
 export * from './admin-user.repository';
+export * from './bell-read.repository';
 export * from './currency.repository';
 export * from './promotion.repository';
 export * from './auth.repository';

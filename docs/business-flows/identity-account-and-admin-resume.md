@@ -45,7 +45,7 @@ An account staff created is activated from its emailed link. `/auth/activate` is
 
 Guest browsing is always available, and public pages never return 401 to a guest. Login, registration, one-time-code and forgot-password are guest-only screens: a signed-in customer is redirected to `/account/dashboard`. `/account/*` routes redirect guests through the storefront `AuthGuard`.
 
-After sign-in, and after each session refresh, the API adopts a proven guest cart into the account's bag. A failed merge does not undo the sign-in. While the browser still holds a refresh cookie, the bag, the cookie choices, a product question and the newsletter box answer `session_expired` to a request whose access cookie has lapsed, so the browser refreshes first and the item goes into the account's bag, never a hidden guest bag.
+After sign-in, after each session refresh and when the bag is read, the API adopts a proven guest cart into the account's bag. A failed merge does not undo the sign-in. While the browser still holds a refresh cookie, the bag, the cookie choices, a product question and the newsletter box answer `session_expired` to a request whose access cookie has lapsed, so the browser refreshes first and the item goes into the account's bag, never a hidden guest bag.
 
 Password recovery accepts an email or phone, but the phone only finds the account. The reset link always goes to the email on the account, and the answer is the same for a known or unknown identifier.
 
@@ -160,6 +160,6 @@ Complex product, order and invoice forms need enough draft metadata to rebuild c
 
 ## Limitations
 
-- A guest's wishlist moves into the account at sign-in. One guest action is finished after sign-in: a Notify me request kept for the sign-in page ([Notify me across sign-in](./cart-and-intent.md#notify-me-across-sign-in)). For anything else the guard returns the shopper to the page they were on.
+- A guest's wishlist moves into the account at sign-in. One guest action is finished after sign-in: a Notify me request kept for the sign-in page ([Notify me across sign-in](./cart-and-intent.md#notify-me-across-sign-in)). For anything else, a sign-in with a password or a one-time code returns the shopper to the page they were on, and the other ways don't ([Proceed to checkout](./cart-and-intent.md#proceed-to-checkout)).
 - Wishlist, reviews, orders (`GET /orders/mine`), saved addresses and the wallet use the API. In My account, refunds, notifications and points read JSON data files.
 - Reload and crash recovery for complex admin forms is not built.

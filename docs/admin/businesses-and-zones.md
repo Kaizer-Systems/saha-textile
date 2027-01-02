@@ -181,6 +181,8 @@ A new legal name, GSTIN, PAN, State or billing address asks which kind of change
 
 On a saved business, a delivery address is saved by its own window. It names the revision too (`DELETE` takes it as `?revision=`), is refused over a newer one with the window left open, and writes a line of the edit log with the address before and after.
 
+**Deleting a supplier** (Purchases › Suppliers) hides the whole business, since one record is the supplier and the customer. It is refused while anything names the business: a purchase paper, a payment, an opening balance, money of its account or an order it placed (`supplier_has_documents`). Such a business is marked inactive instead.
+
 The country list of a delivery address leaves out the [countries we don't offer](./countries-not-offered.md), and the API refuses an address in one, a new one or an edited one. The country of a business abroad is picked on the supplier form and only kept by this one: a business there is saved as before, and a new one in a listed country is refused.
 
 ### API
@@ -258,4 +260,4 @@ An order keeps the zone, its version, the rule that priced each line and whether
 | `POST /admin/zones/try`        | `price_zone.index`   | Price products with unsaved rules.                                              |
 | `DELETE /admin/zones/:id`      | `price_zone.destroy` | Delete.                                                                         |
 
-The API refuses to delete or change RETAIL (`zone_system`), to delete a zone while a business uses it (`zone_in_use`, with the count), and to write or try rules that read the purchase cost without `stock.cost` (`cost_permission_needed`). A save made on an older revision is refused ("Someone else saved this zone first"). Zones live in `priceZones`; the contract is `packages/contracts/src/price-zone.ts`.
+The API refuses to delete or change RETAIL (`zone_system`), to delete a zone while a business uses it (`zone_in_use`, with the count; a zone given to a business at the same moment as its deletion either stays, or the business's save is refused with `zone_unknown`), and to write or try rules that read the purchase cost without `stock.cost` (`cost_permission_needed`). A save made on an older revision is refused ("Someone else saved this zone first"). Zones live in `priceZones`; the contract is `packages/contracts/src/price-zone.ts`.

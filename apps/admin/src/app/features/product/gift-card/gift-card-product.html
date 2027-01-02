@@ -1,16 +1,22 @@
 <div class="d-flex align-items-center justify-content-between mb-3 flex-wrap gap-2">
-	<select
-		class="form-select w-auto"
+	<select2
+		class="custom-select min-w-cls keep-case"
 		id="gh_kind"
-		[attr.aria-label]="'gh_all_kinds' | transloco"
-		[ngModel]="kind()"
-		(ngModelChange)="kind.set($event)"
+		[title]="'gh_all_kinds' | transloco"
+		[value]="kind()"
+		(update)="kind.set($any($event.value))"
 	>
-		<option value="">{{ 'gh_all_kinds' | transloco }}</option>
+		<ng-option
+			value=""
+			[label]="'gh_all_kinds' | transloco"
+		/>
 		@for (k of kinds; track k) {
-		<option [value]="k">{{ 'gh_kind_' + k | transloco }}</option>
+		<ng-option
+			[value]="k"
+			[label]="'gh_kind_' + k | transloco"
+		/>
 		}
-	</select>
+	</select2>
 	@if (canEdit()) {
 	<div class="d-flex gap-2">
 		<button

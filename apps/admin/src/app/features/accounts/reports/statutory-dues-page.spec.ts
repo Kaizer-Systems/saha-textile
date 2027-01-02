@@ -56,6 +56,8 @@ async function open(answer: StatutoryDues | 'down') {
 						dues_within_days: 'within {{days}} days',
 						dues_tds_payment: 'TDS payable',
 						payroll_return_pf: 'Provident fund',
+						payroll_return_tds: 'TDS on salary',
+						tds_form: 'Form {{form}}',
 						dues_status_overdue: 'Overdue',
 						dues_status_soon: 'Due soon',
 						dues_status_later: 'Later',
@@ -100,6 +102,12 @@ describe('Statutory dues', () => {
 		expect(pf?.what).toBe('Provident fund');
 		expect(pf?.status).toContain('Later');
 		expect(new Set(data.map((row) => row.id)).size).toBe(3);
+	});
+
+	it('calls the return of salary TDS by its form, when the rules name one', async () => {
+		const salary = { area: 'payroll', kind: 'tds', period: '2026-10' } as const;
+		const { page } = await open(dues({ rows: [due({ ...salary, form: '138' }), due(salary)] }));
+		expect(page.table().data?.map((row) => row.what)).toEqual(['TDS on salary · Form 138', 'TDS on salary']);
 	});
 
 	it('reads a month by its name, and the annual return’s year, or anything else, as it is', () => {

@@ -143,6 +143,12 @@ export interface AdminOrderRepository {
 	listOpenOnAccount(
 		businessId: string,
 	): Promise<Array<{ orderId: string; orderNumber: string; dueINR: number; placedAt: string; dueOn: string | null }>>;
+	/**
+	 * A customer's orders that are not settled, oldest first (audit A-36): still on their way from the order to the
+	 * buyer, or finished while money of the buyer's is still held on them or still to go back. A business account's
+	 * orders are not the person's.
+	 */
+	listUnsettledOfCustomer(customerId: string): Promise<Order[]>;
 	/** How many orders a customer has placed (first-order coupons). */
 	countPlacedByCustomer(customerId: string): Promise<number>;
 	/** Shop orders still waiting for payment whose 15-minute hold has run out (OD1), oldest first. */
@@ -385,7 +391,8 @@ export interface ShipmentRepository {
 
 /** Businesses: the supplier record of the purchases module with the customer side added. */
 export interface BusinessRepository {
-	findById(id: string): Promise<Business | null>;
+	/** Read in the step it is called from, handed in or running. */
+	findById(id: string, context?: TransactionContext): Promise<Business | null>;
 	list(query: BusinessListQuery): Promise<{ items: Business[]; total: number; counts: Record<string, number> }>;
 	/** Name, trade name, phone or GSTIN (the Create order picker). */
 	searchBuyers(q: string, limit: number): Promise<Business[]>;
@@ -426,6 +433,11 @@ export interface PriceZoneRepository {
 	findById(id: string): Promise<PriceZone | null>;
 	/** Saves with a revision check; a change of the rules raises the version. */
 	save(zone: PriceZone, expectedRevision: number | null): Promise<PriceZone>;
+	/**
+	 * Holds the zone for the save that gives it to a business, in that save's step. Deleting it at the same moment meets
+	 * the hold, so whichever comes later runs again with what the other saved. False when the zone is gone or archived.
+	 */
+	hold(id: string): Promise<boolean>;
 	delete(id: string): Promise<void>;
 }
 

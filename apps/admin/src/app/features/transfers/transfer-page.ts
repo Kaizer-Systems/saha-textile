@@ -6,6 +6,7 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom, map } from 'rxjs';
 
 import { money } from '@core/orders/order-format';
@@ -48,7 +49,17 @@ interface Count {
  */
 @Component({
 	selector: 'app-transfer-page',
-	imports: [DateBox, NumberDirective, PageWrapper, TranslocoModule, FormsModule, EWayBillActionsView, RouterLink],
+	imports: [
+		DateBox,
+		NumberDirective,
+		PageWrapper,
+		TranslocoModule,
+		FormsModule,
+		EWayBillActionsView,
+		RouterLink,
+		Select2,
+		Select2OptionDirective,
+	],
 	templateUrl: './transfer-page.html',
 })
 export class TransferPage {
@@ -190,7 +201,9 @@ export class TransferPage {
 	}
 
 	text(quantity: number | null, soldBy: 'piece' | 'metre'): string {
-		return quantity === null ? '—' : quantityText(quantity, soldBy);
+		return quantity === null
+			? '—'
+			: quantityText(quantity, soldBy, (key, params) => this.transloco.translate(key, params));
 	}
 
 	/** Revision 6, C1: the first step of a transfer the sender started reads "Sent", not "Requested". */
@@ -214,7 +227,7 @@ export class TransferPage {
 	lostText(t: TransferView): string {
 		return t.lines
 			.filter((l) => Number(l.arrived) < l.quantity)
-			.map((l) => `${quantityText(l.quantity - Number(l.arrived), l.soldBy)} ${l.title}`)
+			.map((l) => `${this.text(l.quantity - Number(l.arrived), l.soldBy)} ${l.title}`)
 			.join(', ');
 	}
 

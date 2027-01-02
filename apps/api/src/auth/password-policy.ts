@@ -1,5 +1,10 @@
 import { BadRequestException } from '@nestjs/common';
-import { evaluatePassword } from '@saha-textile/core-domain';
+import { evaluatePassword, PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from '@saha-textile/core-domain';
+
+import { codedRefusal } from '../common/coded-refusal';
+
+/** The length a refusal's sentence names, sent with it. */
+const LENGTHS = { too_short: { least: PASSWORD_MIN_LENGTH }, too_long: { most: PASSWORD_MAX_LENGTH } };
 
 /**
  * The single place a domain password verdict becomes an HTTP refusal.
@@ -29,8 +34,7 @@ export function assertPasswordAcceptable(password: string): void {
 	const decision = evaluatePassword(password);
 	if (decision.acceptable) return;
 
-	throw new BadRequestException({
-		message: 'Validation failed',
-		issues: [{ path: 'password', message: decision.message, code: `password_${decision.refusal}` }],
-	});
+	const { refusal, message } = decision;
+	const length = refusal === 'too_short' || refusal === 'too_long' ? LENGTHS[refusal] : undefined;
+	throw new BadRequestException(codedRefusal(`password_${refusal}`, message, 'password', length));
 }

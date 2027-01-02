@@ -1,4 +1,4 @@
-import { getCountries, getExampleNumber } from 'libphonenumber-js/max';
+import { type Examples, getCountries, getExampleNumber } from 'libphonenumber-js/max';
 import examples from 'libphonenumber-js/mobile/examples';
 import { describe, expect, it } from 'vitest';
 
@@ -33,7 +33,7 @@ describe('the number somebody typed', () => {
 
 	/** The example mobile of every country libphonenumber knows, in the ways a person may write it after its code. */
 	const mobiles = getCountries().map((country) => {
-		const example = getExampleNumber(country, examples)!;
+		const example = getExampleNumber(country, examples as unknown as Examples)!;
 		const code = `+${example.countryCallingCode}`;
 		return {
 			country,

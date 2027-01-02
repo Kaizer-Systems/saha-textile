@@ -127,7 +127,7 @@ export class AdminCustomersService {
 		const email = this.normalizeEmail(body.email);
 		const phone = body.phone.trim() ? phoneToSave(this.phones, body.phone, 'phone') : null;
 		this.assertActivationDestinations(body.activationChannels, email, phone);
-		await this.countries?.refuseMobile(phone, 'phone');
+		if (phone) await this.countries?.refuseMobile(phone, 'phone');
 
 		const existing = await this.customers.findByEmail(email);
 		if (existing)

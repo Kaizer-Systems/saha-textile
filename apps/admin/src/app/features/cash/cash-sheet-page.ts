@@ -7,6 +7,7 @@ import { ActivatedRoute } from '@angular/router';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom, map } from 'rxjs';
 
 import { cashProblem } from '@core/cash/cash-refusal';
@@ -35,7 +36,16 @@ type How = CashSettleWrite['how'];
  */
 @Component({
 	selector: 'app-cash-sheet-page',
-	imports: [ActsAtDirective, DateBox, PageWrapper, TranslocoModule, FormsModule, NgTemplateOutlet],
+	imports: [
+		ActsAtDirective,
+		DateBox,
+		PageWrapper,
+		TranslocoModule,
+		FormsModule,
+		NgTemplateOutlet,
+		Select2,
+		Select2OptionDirective,
+	],
 	templateUrl: './cash-sheet-page.html',
 })
 export class CashSheetPage {

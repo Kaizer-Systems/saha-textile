@@ -3,6 +3,7 @@ import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule } from '@jsverse/transloco';
 import { NgbDropdownModule } from '@ng-bootstrap/ng-bootstrap';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 
 import {
 	BAND_FIELDS,
@@ -52,7 +53,7 @@ const BAND_UNITS: Readonly<Record<ShippingBandField, string>> = {
 @Component({
 	selector: 'app-srb-node',
 	templateUrl: './srb-node.html',
-	imports: [FormsModule, NgbDropdownModule, TranslocoModule, SrbGroup],
+	imports: [FormsModule, NgbDropdownModule, TranslocoModule, SrbGroup, Select2, Select2OptionDirective],
 })
 export class SrbNode {
 	readonly node = input.required<ShippingNode | null>();

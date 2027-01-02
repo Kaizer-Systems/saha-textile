@@ -1,5 +1,5 @@
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
-import { AuditLogModel, MongoSupplierRepository, SupplierModel } from '@saha-textile/adapters-db-mongo';
+import { AuditLogModel, MongoSupplierRepository, OrderModel, SupplierModel } from '@saha-textile/adapters-db-mongo';
 import {
 	PurchaseEntryWrite,
 	PurchaseGoodsCheck,
@@ -26,7 +26,7 @@ import { TwoAccounts } from './accuracy/two-accounts';
 /**
  * A purchase draft, a purchase order, a stock count, a supplier and the shop's own details are saved together with their
  * line in the edit log, on the whole API and the replica set (`oneWithItsLine`): the bill register's keys and the paper's
- * number go with them. An order closed or cancelled is saved the same way.
+ * number go with them. An order closed or cancelled and a count finished or sent back are saved the same way.
  *
  *   MONGODB_URI=... MONGODB_DB_NAME=saha_textile_log_lines_purchases_test RUN_DB_IT=1 pnpm --filter @saha-textile/api exec vitest run test/log-lines-purchases-replica-set.test.ts
  */
@@ -199,6 +199,46 @@ describe.skipIf(!canRun())('a purchases step and its line in the edit log', { ti
 		});
 	});
 
+	it('a count’s empty lines confirmed, its counting finished, and a line sent back', async () => {
+		const counts = service(app, StockCountsService);
+		const [tant, kurta] = [CATALOGUE.tant.variantId, CATALOGUE.kurta.variantId];
+		const { id, number } = await counts.start(
+			StockCountStart.parse({
+				scope: { kind: 'skus', categoryIds: [], variantIds: [tant, kurta] },
+				locationId: shop.storeId,
+				blind: false,
+				counterIds: [],
+				label: 'Tant and kurta',
+			}),
+			OWNER_ID,
+		);
+		const none = await oneWithItsLine('stock.count.none_found', () => counts.confirmZeroLines(id, owner));
+		expect(none.line).toMatchObject({
+			entityId: id,
+			metadata: { text: expect.stringContaining(` confirmed none found for the rest of ${number}: 1 line with`) },
+		});
+		const counted = async () => (await counts.get(id, owner)).lines.map((line) => [line.variantId, line.counted]);
+		expect(new Map((await counted()) as [string, number | null][])).toEqual(
+			new Map([
+				[tant, null],
+				[kurta, 0],
+			]),
+		);
+		const review = await oneWithItsLine('stock.count.review', () => counts.finish(id, OWNER_ID, owner));
+		expect(review.done).toMatchObject({ status: 'review', warning: { code: 'lines_uncounted', uncounted: 1 } });
+		expect(review.line).toMatchObject({
+			entityId: id,
+			metadata: { text: expect.stringContaining(` finished counting ${number}: 1 of 2 SKUs counted.`) },
+		});
+		const back = await oneWithItsLine('stock.count.recount', () => counts.recount(id, [kurta], OWNER_ID));
+		expect(back.done).toMatchObject({ status: 'counting' });
+		expect(back.line).toMatchObject({
+			entityId: id,
+			metadata: { text: expect.stringContaining(` sent 1 line of ${number} back for a recount.`) },
+		});
+		expect((await counted()).map(([, pieces]) => pieces)).toEqual([null, null]);
+	});
+
 	it('a supplier changed, and one without bills deleted', async () => {
 		const suppliers = service(app, SuppliersService);
 		const saved = await suppliers.get(supplierId);
@@ -213,6 +253,15 @@ describe.skipIf(!canRun())('a purchases step and its line in the edit log', { ti
 		const unused = await shop.business({}, null);
 		await oneWithItsLine('purchase.supplier.delete', () => suppliers.remove(unused, OWNER_ID));
 		await expect(suppliers.get(unused)).rejects.toMatchObject({ status: 404 });
+		// One record is the supplier and the customer: with an order it placed it stays, and what it owes with it.
+		const buyer = await shop.business({}, null);
+		await OrderModel.collection.insertOne({
+			_id: 'ord_of_a_supplier',
+			orderNumber: 'ST-SUPPLIER',
+			buyer: { kind: 'business', businessId: buyer },
+		} as never);
+		expect(await refusal(suppliers.remove(buyer, OWNER_ID))).toBe('supplier_has_documents');
+		expect(await suppliers.get(buyer)).toMatchObject({ id: buyer, active: true });
 		// Another party's GSTIN is told in words, and nothing of the save stays.
 		const other = await suppliers.get(await shop.business({}, null));
 		const { gstin: theirs, pan } = other;

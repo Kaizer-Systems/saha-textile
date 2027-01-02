@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { filledFrom, Id, IsoDateTime, LocaleCode } from './common';
+import { CONTACT_MAX } from './values';
 
 /**
  * Gmail mailboxes in the admin (owner log § stores, Contact Us and Gmail mailboxes, 2026-11-08).
@@ -723,16 +724,16 @@ export const MAX_CONTACT_LINKS = 3;
 
 /** A Contact Us message (stores brief). The page's language says which language to reply in. */
 export const ContactMessageRequest = z.object({
-	name: z.string().trim().min(2).max(80),
-	email: z.string().trim().toLowerCase().email().max(254),
+	name: z.string().trim().min(2).max(CONTACT_MAX.name),
+	email: z.string().trim().toLowerCase().email().max(CONTACT_MAX.email),
 	/** Optional; Indian numbers are normalised by the API. */
-	phone: z.string().trim().max(20).optional().default(''),
-	subject: z.string().trim().min(3).max(120),
+	phone: z.string().trim().max(CONTACT_MAX.phone).optional().default(''),
+	subject: z.string().trim().min(3).max(CONTACT_MAX.subject),
 	message: z
 		.string()
 		.trim()
 		.min(10)
-		.max(2_000)
+		.max(CONTACT_MAX.message)
 		.refine((value) => (value.match(LINK) ?? []).length <= MAX_CONTACT_LINKS, { message: 'too_many_links' }),
 	locale: LocaleCode.default('en'),
 	/** Hidden from people; anything typed here marks a bot. */

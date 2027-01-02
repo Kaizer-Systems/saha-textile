@@ -282,6 +282,8 @@ export class ProductBulkService {
 					productId: id,
 					status: 'draft',
 				});
+				// Priced as the set it copies, whose method is there as long as it names it; held, so it can't go meanwhile.
+				await this.builder.holdPriceMethod(twin.pricing.methodId);
 				await this.bundles.save(twin);
 				// The first set's stock came with it, as it was when read.
 				await this.catalog.askForSets(id);

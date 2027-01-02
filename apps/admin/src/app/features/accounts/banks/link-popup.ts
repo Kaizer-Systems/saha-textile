@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { TranslocoModule } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 import { injectQuery } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { BANK_KEYS, BanksGateway } from '@core/accounts/banks.gateway';
@@ -33,7 +34,7 @@ export interface LinkStart {
 @Component({
 	selector: 'app-link-popup',
 	templateUrl: './link-popup.html',
-	imports: [TranslocoModule, FormsModule, ReadFailed],
+	imports: [TranslocoModule, FormsModule, ReadFailed, Select2, Select2OptionDirective],
 })
 export class LinkPopup {
 	readonly modal = inject(NgbActiveModal);

@@ -79,18 +79,21 @@
 		>
 			{{ 'bank_link_topup' | transloco }}
 		</label>
-		<select
-			class="form-select form-select-sm w-auto"
+		<select2
+			class="custom-select min-w-cls keep-case"
 			id="bank_link_topup_gateway"
-			[attr.aria-label]="'bank_link_topup' | transloco"
+			[title]="'bank_link_topup' | transloco"
+			[value]="topUp()"
 			[disabled]="!topUp()"
-			[ngModel]="topUp()"
-			(ngModelChange)="topUp.set($event)"
+			(update)="topUp.set($any($event.value))"
 		>
 			@for (g of gateways; track g) {
-			<option [value]="g">{{ names[g] }}</option>
+			<ng-option
+				[value]="g"
+				[label]="names[g]"
+			/>
 			}
-		</select>
+		</select2>
 		<small class="text-muted">{{ 'bank_link_topup_help' | transloco }}</small>
 	</div>
 	}

@@ -14,6 +14,7 @@ import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { promoOfLinesINR } from '@saha-textile/core-domain/gift-cards';
 import { smsDestination } from '@saha-textile/core-domain/order-rules';
 import { istDay } from '@saha-textile/core-domain/purchasing';
 import { injectQueryClient } from '@tanstack/angular-query-experimental';
@@ -298,14 +299,15 @@ export class Details {
 	readonly paypalRefunds = computed(() => this.moneyRows.data()?.paypalRefunds ?? []);
 	/**
 	 * B10-PROMO screens (proposal, 23 Dec 2026): the promotional gift card money checkout took off the order (its discount,
-	 * never a payment) and the cards it was on; null when none.
+	 * never a payment) and the cards it was on; null when none. It is what the money paid of the pieces still on the
+	 * order, as the Subtotal above it counts them: the share of a piece cancelled before its invoice left with the piece,
+	 * and stands beneath as given back. Of a whole order cancelled every line stays, and so does all that was used.
 	 */
 	readonly promoDiscount = computed(() => {
-		const draws = this.order()?.giftCardDiscounts ?? [];
-		const paise = draws.reduce((sum, draw) => sum + Math.round(draw.amountINR * 100), 0);
-		return paise > 0
-			? { amountINR: paise / 100, cards: [...new Set(draws.map((draw) => draw.last4))].join(', ') }
-			: null;
+		const order = this.order();
+		const amountINR = order ? promoOfLinesINR(order) : 0;
+		const cards = new Set((order?.giftCardDiscounts ?? []).map((draw) => draw.last4));
+		return amountINR > 0 ? { amountINR, cards: [...cards].join(', ') } : null;
 	});
 	/** The coupons alone: the balance's coupon figure holds the promotional money too. */
 	readonly couponsOnly = computed(

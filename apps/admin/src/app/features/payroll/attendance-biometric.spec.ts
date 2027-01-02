@@ -13,6 +13,7 @@ import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { AdvancedDropdown } from '@shared/ui/advanced-dropdown/advanced-dropdown';
 import { ExportMenu } from '@shared/ui/export-menu/export-menu';
+import { choose as chooseIn, chosenIn, optionsOf } from '@shared/ui/select/select.testing';
 
 import { AttendancePage, fileBase64 } from './attendance-page';
 import { AttendancePenalties } from './attendance-penalties';
@@ -159,7 +160,7 @@ async function biometric(options: Options = {}) {
 	fixture.detectChanges();
 	await settle();
 	const page = fixture.componentInstance;
-	const modal = <T extends HTMLElement = HTMLSelectElement>(selector: string) =>
+	const modal = <T extends HTMLElement>(selector: string) =>
 		[...document.querySelectorAll('.bio-test-modal')].at(-1)?.querySelector(selector) as T | null;
 	const text = (node: Element | null | undefined) => node?.textContent?.replace(/\s+/g, ' ').trim();
 	const open = async () => {
@@ -181,9 +182,8 @@ async function biometric(options: Options = {}) {
 		await settle();
 	};
 	const pick = async (selector: string, value: string) => {
-		const select = modal(selector) as HTMLSelectElement;
-		select.value = value;
-		select.dispatchEvent(new Event('change'));
+		const select = modal(selector) as HTMLElement;
+		chooseIn(select, value);
 		await settle();
 	};
 	const report = () => new File(['Emp No,Date,In,Out\n0042,02/11/2026,10:02,19:31\n'], 'november.csv');
@@ -266,8 +266,8 @@ describe('Upload from the biometric machine (B1)', { timeout: 20_000 }, () => {
 			],
 		]);
 		expect(text(modal('.alert-info'))).toBe('att_bio_match_first');
-		expect([...(modal('#att_bio_col_machineId')?.options ?? [])].map((o) => o.value)).toEqual(['', ...HEADINGS]);
-		expect([modal('#att_bio_order')?.value, modal<HTMLButtonElement>('#att_bio_read')?.disabled]).toEqual([
+		expect(optionsOf(modal('#att_bio_col_machineId')).map((o) => o.value)).toEqual(['', ...HEADINGS]);
+		expect([chosenIn(modal('#att_bio_order')), modal<HTMLButtonElement>('#att_bio_read')?.disabled]).toEqual([
 			'dmy',
 			true,
 		]);
@@ -313,7 +313,7 @@ describe('Upload from the biometric machine (B1)', { timeout: 20_000 }, () => {
 		expect(text([...document.querySelectorAll('.bio-test-modal small.help-text')][0])).toBe(
 			`3 rows outside ${page.month()}`,
 		);
-		expect([modal('#att_bio_hand')?.value, text(modal('#att_bio_confirm'))]).toEqual(['keep', 'Mark 42 days']);
+		expect([chosenIn(modal('#att_bio_hand')), text(modal('#att_bio_confirm'))]).toEqual(['keep', 'Mark 42 days']);
 	});
 
 	it('says nothing of rows outside the month when there are none', async () => {
@@ -334,7 +334,7 @@ describe('Upload from the biometric machine (B1)', { timeout: 20_000 }, () => {
 		await choose([report()]);
 		await pick('#att_bio_hand', 'replace');
 		await vi.waitFor(() => expect(gateway.biometric).toHaveBeenCalledTimes(2));
-		expect([page.bio()?.replaceHand, modal('#att_bio_hand')?.value]).toEqual([true, 'replace']);
+		expect([page.bio()?.replaceHand, chosenIn(modal('#att_bio_hand'))]).toEqual([true, 'replace']);
 		expect(gateway.biometric.mock.lastCall?.[0]).toMatchObject({
 			replaceHand: true,
 			columns: COLUMNS,

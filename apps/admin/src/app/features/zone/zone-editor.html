@@ -267,21 +267,20 @@
 
 							<div class="srb-line">
 								<span class="srb-kw">{{ 'zone_then_adjust' | transloco }}</span>
-								<select
-									class="form-select"
-									[attr.aria-label]="'zone_rounding' | transloco"
+								<select2
+									class="custom-select min-w-cls keep-case"
+									[title]="'zone_rounding' | transloco"
+									[value]="rule.rounding"
 									[disabled]="readOnly()"
-									(change)="update(rule, { rounding: $any($event.target).value })"
+									(update)="update(rule, { rounding: $any($event.value) })"
 								>
 									@for (item of ['none', 'upToTen', 'endingInNine']; track item) {
-									<option
+									<ng-option
 										[value]="item"
-										[selected]="rule.rounding === item"
-									>
-										{{ 'zone_rounding_' + item | transloco }}
-									</option>
+										[label]="'zone_rounding_' + item | transloco"
+									/>
 									}
-								</select>
+								</select2>
 								<div class="input-group">
 									<span class="input-group-text">{{ 'zone_floor' | transloco }} ₹</span>
 									<input

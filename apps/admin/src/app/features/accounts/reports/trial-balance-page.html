@@ -12,16 +12,22 @@
 				[required]="true"
 				[(value)]="asAt"
 			/>
-			<select
-				class="form-select w-auto"
+			<select2
+				class="custom-select min-w-cls keep-case"
 				id="tb_level"
-				[attr.aria-label]="'trial_balance_level' | transloco"
-				[ngModel]="level()"
-				(ngModelChange)="level.set($event)"
+				[title]="'trial_balance_level' | transloco"
+				[value]="level()"
+				(update)="level.set($any($event.value))"
 			>
-				<option value="group">{{ 'trial_balance_group_level' | transloco }}</option>
-				<option value="ledger">{{ 'trial_balance_ledger_level' | transloco }}</option>
-			</select>
+				<ng-option
+					value="group"
+					[label]="'trial_balance_group_level' | transloco"
+				/>
+				<ng-option
+					value="ledger"
+					[label]="'trial_balance_ledger_level' | transloco"
+				/>
+			</select2>
 			<app-export-menu
 				id="tb_export"
 				[disabled]="!chart.data() || !balances.data()"

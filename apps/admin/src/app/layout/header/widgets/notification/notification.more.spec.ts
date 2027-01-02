@@ -7,6 +7,7 @@ import { QueryClient } from '@tanstack/angular-query-experimental';
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
+import { bellReads } from '@core/bell/bell-reads.testing';
 import { StockGateway } from '@core/purchasing/stock.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NavService } from '@data-access/services/nav.service';
@@ -64,6 +65,7 @@ function widget(permissions: string[]) {
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
 		providers: [
+			bellReads().provider,
 			{ provide: NavService, useValue: {} },
 			{ provide: AuthStore, useValue: { permissions: signal(permissions) } },
 			{ provide: Router, useValue: router },

@@ -70,9 +70,18 @@
 									autocomplete="one-time-code"
 									formControlName="code"
 									[maxlength]="codeLength"
+									[attr.aria-describedby]="codeShort ? 'code_short' : null"
 									oninput="this.value = this.value.replace(/[^0-9]/g, '')"
 								/>
 							</div>
+							@if (codeShort) {
+							<div
+								class="invalid-feedback"
+								id="code_short"
+							>
+								{{ 'otp_digits_needed' | transloco: { count: codeLength } }}
+							</div>
+							}
 						</div>
 						}
 						<app-button

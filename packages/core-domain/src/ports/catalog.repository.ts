@@ -85,7 +85,10 @@ export interface ProductRepository {
 			context?: TransactionContext;
 		},
 	): Promise<Product | null>;
-	/** Adds stock units that came in to those the product has received, so two arrivals at once both count. */
+	/**
+	 * Adds stock units that came in to those the product has received, so two arrivals at once both count. A bill taken
+	 * back takes its units off again with a minus; the count never goes below nothing.
+	 */
 	addReceived(id: string, units: number, context?: TransactionContext): Promise<void>;
 	/**
 	 * Takes the collection their visitors are sent to off these discontinued products, as it is being deleted. One whose

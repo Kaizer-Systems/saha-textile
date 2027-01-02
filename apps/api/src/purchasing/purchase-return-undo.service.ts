@@ -192,7 +192,7 @@ export class PurchaseReturnUndoService {
 				: (doc.locationId ?? null);
 		const name = await this.support.nameOf(actor);
 		const now = new Date().toISOString();
-		const saved = await this.support.guardStale(() =>
+		return this.support.guardStale(() =>
 			this.support.inTransaction(async (context) => {
 				if (movedStock(doc)) await this.stockBack(doc, write.how, on, arrivedAt, layers, actor, now, context);
 				const voucher = await this.ledger.voucherByKey(`purchaseReturn:${doc.id}`, context);
@@ -247,15 +247,11 @@ export class PurchaseReturnUndoService {
 					},
 					context,
 				);
+				if (movedStock(doc))
+					await this.searchOutbox?.request([...new Set(doc.lines.map((line) => line.productId))], new Date());
 				return { ...next, version };
 			}),
 		);
-		if (movedStock(doc)) {
-			await this.searchOutbox
-				?.request([...new Set(doc.lines.map((line) => line.productId))], new Date())
-				.catch(() => undefined);
-		}
-		return saved;
 	}
 
 	/**

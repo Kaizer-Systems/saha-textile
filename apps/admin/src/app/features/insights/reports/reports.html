@@ -5,73 +5,74 @@
 				<label
 					class="form-label"
 					for="ins_pivot_rows"
+					id="ins_pivot_rows_label"
 				>
 					{{ 'ins_rows' | transloco }}
 				</label>
-				<select
+				<select2
+					class="custom-select keep-case"
 					id="ins_pivot_rows"
-					class="form-select form-select-sm"
-					(change)="setRows($any($event.target).value)"
+					ariaLabelledby="ins_pivot_rows_label"
+					[value]="rowsBy()"
+					(update)="setRows($any($event.value))"
 				>
 					@for (dim of rowChoices; track dim) {
-					<option
+					<ng-option
 						[value]="dim"
-						[selected]="rowsBy() === dim"
-					>
-						{{ 'ins_dim_' + dim | transloco }}
-					</option>
+						[label]="'ins_dim_' + dim | transloco"
+					/>
 					}
-				</select>
+				</select2>
 			</div>
 			<div class="col-md-3 col-6">
 				<label
 					class="form-label"
 					for="ins_pivot_columns"
+					id="ins_pivot_columns_label"
 				>
 					{{ 'ins_columns' | transloco }}
 				</label>
-				<select
+				<select2
+					class="custom-select keep-case"
 					id="ins_pivot_columns"
-					class="form-select form-select-sm"
-					(change)="setColumns($any($event.target).value)"
+					ariaLabelledby="ins_pivot_columns_label"
+					[value]="columnsBy() ?? ''"
+					(update)="setColumns($any($event.value))"
 				>
-					<option
+					<ng-option
 						value=""
-						[selected]="columnsBy() === null"
-					>
-						{{ 'ins_nothing' | transloco }}
-					</option>
+						[label]="'ins_nothing' | transloco"
+					/>
 					@for (dim of columnChoices; track dim) { @if (dim !== rowsBy()) {
-					<option
+					<ng-option
 						[value]="dim"
-						[selected]="columnsBy() === dim"
-					>
-						{{ 'ins_dim_' + dim | transloco }}
-					</option>
+						[label]="'ins_dim_' + dim | transloco"
+					/>
 					} }
-				</select>
+				</select2>
 			</div>
 			<div class="col-md-2 col-6">
 				<label
 					class="form-label"
 					for="ins_pivot_values"
+					id="ins_pivot_values_label"
 				>
 					{{ 'ins_values' | transloco }}
 				</label>
-				<select
+				<select2
+					class="custom-select keep-case"
 					id="ins_pivot_values"
-					class="form-select form-select-sm"
-					(change)="setMeasure($any($event.target).value)"
+					ariaLabelledby="ins_pivot_values_label"
+					[value]="current()"
+					(update)="setMeasure($any($event.value))"
 				>
 					@for (measure of measures(); track measure) {
-					<option
+					<ng-option
 						[value]="measure"
-						[selected]="measure === current()"
-					>
-						{{ 'ins_measure_' + measure | transloco }}
-					</option>
+						[label]="'ins_measure_' + measure | transloco"
+					/>
 					}
-				</select>
+				</select2>
 			</div>
 			<div class="col-md-4 ins-pivot-actions col-6">
 				<div

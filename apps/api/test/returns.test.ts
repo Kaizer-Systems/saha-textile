@@ -6,7 +6,14 @@ import {
 	type OrderReturn,
 	TaxInvoice,
 } from '@saha-textile/contracts';
-import { FAULT_RETURN_REASONS, GST_LAW, LAW_YEARS, StockMovementRefusedError } from '@saha-textile/core-domain';
+import {
+	FAULT_RETURN_REASONS,
+	GST_LAW,
+	LAW_YEARS,
+	splitTax,
+	StockMovementRefusedError,
+	wholeRupees,
+} from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { ReturnsService } from '../src/returns/returns.service';
@@ -1054,6 +1061,20 @@ describe('credit note drafts (B4, B10, B11)', () => {
 		await made.service.issue((await made.service.fromReturn(asked.id, null, NOW)).id, 0, null, NOW);
 		await expect(made.service.deleteDraft(made.notes[0]!.id, null)).rejects.toBeInstanceOf(ConflictException);
 	});
+
+	it('refuses a draft issued a moment before in words, and passes any other failure on', async () => {
+		const made = setup();
+		const { draft } = await checkedDraft(made);
+		const { notes } = made.service as unknown as { notes: { deleteDraft: () => Promise<void> } };
+		const failing = (message: string) => {
+			notes.deleteDraft = async () => {
+				throw new Error(message);
+			};
+			return expect(made.service.deleteDraft(draft.id, null)).rejects;
+		};
+		await failing('credit_note_not_draft').toBeInstanceOf(ConflictException);
+		await failing('db_down').toThrow('db_down');
+	});
 });
 
 describe('issuing a credit note (B4 → B5)', () => {
@@ -1225,6 +1246,55 @@ describe('issuing a credit note (B4 → B5)', () => {
 			made.service.check(asked.id, { lines: [{ lineId: 'a', outcome: 'restock', note: '' }] }, 'adm_1', later(3)),
 		).rejects.toThrow('db_down');
 	});
+
+	/** Two sarees at this price on one line of a tax invoice, with nothing else on it. */
+	const twoAt = (priceINR: number) => {
+		const split = splitTax(2 * priceINR, 5, false);
+		const { totalINR, ...tax } = split;
+		const sold = { ...invoice().lines[0]!, unitPriceINR: priceINR, ...split };
+		return { sold, made: setup({ invoices: [invoice({ lines: [sold], ...tax, ...wholeRupees(totalINR) })] }) };
+	};
+
+	it.each([999, 1_650, 2_500, 3_300])(
+		'credits the second of two equal pieces at ₹%d, whose halves of taxable value and GST come to a paisa more',
+		async (priceINR) => {
+			const { sold, made } = twoAt(priceINR);
+			for (const piece of ['first', 'last']) {
+				const { draft } = await checkedDraft(made);
+				const issued = await made.service.issue(draft.id, 0, null, NOW);
+				expect([piece, issued.status, issued.lines[0]?.totalINR, issued.totalINR]).toEqual([
+					piece,
+					'issued',
+					priceINR,
+					priceINR,
+				]);
+			}
+			// The line is given back to the last paisa in every column, and there is no third piece.
+			const back = (column: 'taxableINR' | 'cgstINR' | 'sgstINR' | 'totalINR') =>
+				made.notes.reduce((sum, note) => sum + Math.round((note.lines[0]?.[column] ?? 0) * 100), 0) / 100;
+			expect([back('taxableINR'), back('cgstINR'), back('sgstINR'), back('totalINR')]).toEqual([
+				sold.taxableINR,
+				sold.cgstINR,
+				sold.sgstINR,
+				sold.totalINR,
+			]);
+			await expect(checkedDraft(made)).rejects.toThrow('return_too_many:BAN-3');
+		},
+	);
+
+	it.each([999, 1_650, 2_500, 3_300])(
+		'issues both of two drafts at ₹%d a piece that were written before either was issued',
+		async (priceINR) => {
+			const { made } = twoAt(priceINR);
+			const { draft: first } = await checkedDraft(made);
+			const { draft: second } = await checkedDraft(made);
+			for (const { id } of [first, second])
+				expect(await made.service.issue(id, 0, null, NOW)).toMatchObject({
+					status: 'issued',
+					totalINR: priceINR,
+				});
+		},
+	);
 
 	it('refuses an issued note, a stale version, a lost note, more than the invoice, and a piece with no stock record', async () => {
 		const made = setup();
@@ -1436,9 +1506,20 @@ describe('undoing an issued credit note (B8, B9)', () => {
 		);
 	});
 
+	it('takes a damaged piece that was let go since out of free stock, and leaves its hold as it was closed', async () => {
+		const made = setup();
+		const { draft } = await checkedDraft(made, 'damaged');
+		const issued = await made.service.issue(draft.id, 0, null, NOW);
+		const letGo = { ...made.holds.get(issued.lines[0]!.holdId!)!, status: 'released', closedBy: 'adm_9' };
+		made.holds.set(letGo.id, letGo);
+		await made.service.cancel(issued.id, { reason: 'Made against the wrong invoice' }, superAdmin, NOW);
+		expect(made.moves.at(-1)).toMatchObject({ quantityDelta: -1, heldDelta: 0, reasonCode: 'undone' });
+		expect(made.holds.get(letGo.id)).toEqual(letGo);
+	});
+
 	it('undoes a note with a debit note this month, pieces out again, once', async () => {
 		const made = setup();
-		const { draft } = await checkedDraft(made);
+		const { asked, draft } = await checkedDraft(made);
 		const issued = await made.service.issue(draft.id, 0, null, NOW);
 		const debit = await made.service.debitNote(
 			issued.id,
@@ -1461,6 +1542,11 @@ describe('undoing an issued credit note (B8, B9)', () => {
 		);
 		expect(await made.service.debitNoteById(debit.id)).toEqual(debit);
 		await expect(made.service.debitNoteById('dn_x')).rejects.toBeInstanceOf(NotFoundException);
+		// Its return is Checked again with no note, as a cancel leaves it, and the same pieces get a note of their own.
+		expect(await made.service.getReturn(asked.id)).toMatchObject({ status: 'checked', creditNoteId: null });
+		const again = await made.service.fromReturn(asked.id, null, NOW);
+		expect(again).toMatchObject({ status: 'draft', returnId: asked.id, totalINR: 4_680 });
+		expect(again.id).not.toBe(issued.id);
 		const price = await made.service.priceAdjustment(
 			'ord_1',
 			{ lines: [{ lineId: 'b', lowerByINR: 50 }], reason: 'x', refundTo: 'original_payment' },
@@ -3262,7 +3348,7 @@ describe('the edit log, prints and the order’s documents (Q11, B1, B3)', () =>
 			['receipt', 'RC/26-27/000011', 14_040, null],
 			['packingSlip', 'P1', null, null],
 			['packingSlip', 'P2', null, null],
-			['return', 'ST-2611-482190/R1', 4_680, 'credit_note'],
+			['return', 'ST-2611-482190/R1', 4_680, 'checked'],
 			['creditNote', 'CN/26-27/000001', 4_680, null],
 			['creditNote', null, 100, 'draft'],
 			['debitNote', debit.number, 4_680, null],

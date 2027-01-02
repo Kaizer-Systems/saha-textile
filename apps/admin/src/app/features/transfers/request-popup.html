@@ -21,38 +21,48 @@
 			<label
 				class="form-label-title"
 				for="tr_send_from"
+				id="tr_send_from_label"
 			>
 				{{ 'tr_from' | transloco }}
 			</label>
-			<select
-				class="form-select"
+			<select2
+				class="custom-select keep-case"
 				id="tr_send_from"
-				[ngModel]="from()"
-				(ngModelChange)="setFrom($event)"
+				ariaLabelledby="tr_send_from_label"
+				[value]="from()"
+				(update)="setFrom($any($event.value))"
 			>
 				@for (place of homes(); track place.id) {
-				<option [value]="place.id">{{ place.name }}</option>
+				<ng-option
+					[value]="place.id"
+					[label]="place.name"
+				/>
 				}
-			</select>
+			</select2>
 		</div>
 		}
 		<div class="col-md-6">
 			<label
 				class="form-label-title"
 				for="tr_item"
+				id="tr_item_label"
 			>
 				{{ 'counter_item' | transloco }}
 			</label>
-			<select
-				class="form-select"
+			<select2
+				class="custom-select keep-case"
 				id="tr_item"
-				[ngModel]="variantId()"
-				(ngModelChange)="variantId.set($event)"
+				ariaLabelledby="tr_item_label"
+				[value]="variantId()"
+				(update)="variantId.set($any($event.value))"
 			>
 				@for (i of v.items; track i.variantId) {
-				<option [value]="i.variantId">{{ i.title }} ({{ i.sku }})</option>
+				<ng-option
+					[value]="i.variantId"
+					[label]="i.title + ' (' + i.sku + ')'"
+				/>
 				}
-			</select>
+			</select2>
 			@if (mode() === 'send') {
 			<small class="d-block text-muted mt-1">
 				{{ 'tr_from_free' | transloco: { place: fromName(), free: text(freeHere()) } }}
@@ -63,20 +73,28 @@
 			<label
 				class="form-label-title"
 				for="tr_to"
+				id="tr_to_label"
 			>
 				{{ (mode() === 'send' ? 'tr_send_to' : 'tr_to') | transloco }}
 			</label>
-			<select
-				class="form-select"
+			<select2
+				class="custom-select keep-case"
 				id="tr_to"
-				[ngModel]="to()"
-				(ngModelChange)="to.set($event)"
+				ariaLabelledby="tr_to_label"
+				[value]="to()"
+				(update)="to.set($any($event.value))"
 			>
-				<option value="">—</option>
+				<ng-option
+					value=""
+					label="—"
+				/>
 				@for (place of mode() === 'send' ? targets() : homes(); track place.id) {
-				<option [value]="place.id">{{ place.name }}</option>
+				<ng-option
+					[value]="place.id"
+					[label]="place.name"
+				/>
 				}
-			</select>
+			</select2>
 		</div>
 		@if (mode() === 'request') {
 		<div class="col-12">

@@ -95,7 +95,11 @@ async function setup(options: Options = {}) {
 			}),
 			setOffsOf: async () => options.setOffs ?? [],
 		} as never,
-		{ findById: async (id: string) => zones.get(id) ?? null, list: async () => [...zones.values()] } as never,
+		{
+			findById: async (id: string) => zones.get(id) ?? null,
+			hold: async (id: string) => zones.has(id),
+			list: async () => [...zones.values()],
+		} as never,
 		{ withTransaction: (work: (context: object) => Promise<unknown>) => work({}) } as never,
 		{ issue: async () => 'RC/26-27/000001' } as never,
 		null,

@@ -25,17 +25,20 @@
 		</div>
 		<div class="d-flex align-items-center flex-wrap gap-2">
 			@if (data.boxes.length > 1) {
-			<select
-				class="form-select w-auto"
+			<select2
+				class="custom-select min-w-cls keep-case"
 				id="cash_box"
-				[attr.aria-label]="'cash_box' | transloco"
-				[ngModel]="data.box.id"
-				(ngModelChange)="chooseBox($event)"
+				[title]="'cash_box' | transloco"
+				[value]="data.box.id"
+				(update)="chooseBox($any($event.value))"
 			>
 				@for (b of data.boxes; track b.id) {
-				<option [value]="b.id">{{ b.name }}</option>
+				<ng-option
+					[value]="b.id"
+					[label]="b.name"
+				/>
 				}
-			</select>
+			</select2>
 			} @if (mayCount()) { @if (view(); as v) { @if (v.sheet.status === 'open') {
 			<button
 				type="button"

@@ -182,7 +182,7 @@ describe('LanguagesSettings: the last cases', () => {
 		expect(view.addable()).toEqual([]);
 		expect(view.shipped('bn')).toBeUndefined();
 		view.openAdd();
-		expect(view.addControl.value).toBe('');
+		expect(view.adding()).toBe('');
 		view.add();
 		expect(gateway.add).not.toHaveBeenCalled();
 	});
@@ -193,7 +193,7 @@ describe('LanguagesSettings: the last cases', () => {
 		});
 		expect(view.shipped('ta')?.inBoth).toBe(false);
 		view.openAdd();
-		expect(view.addControl.value).toBe('');
+		expect(view.adding()).toBe('');
 	});
 
 	it('opens nothing for a bell reminder whose language is gone', async () => {

@@ -523,14 +523,19 @@ export class StockService {
 		};
 
 		if (adjustmentNeedsApproval(write.action, canApprove)) {
-			await this.requests.save(base, write.requestKey);
-			await this.support.record({
-				actor,
-				action: 'stock.adjustment.request',
-				entityType: 'stock_adjustment',
-				entityId: base.id,
-				text: `${name} asked to ${this.describe(fact, write, draw?.valueINR ?? null)}`,
-				facts: { variantId: fact.variantId, sku: fact.sku },
+			await this.support.inTransaction(async (context) => {
+				await this.requests.save(base, write.requestKey, context);
+				await this.support.record(
+					{
+						actor,
+						action: 'stock.adjustment.request',
+						entityType: 'stock_adjustment',
+						entityId: base.id,
+						text: `${name} asked to ${this.describe(fact, write, draw?.valueINR ?? null)}`,
+						facts: { variantId: fact.variantId, sku: fact.sku },
+					},
+					context,
+				);
 			});
 			return { outcome: 'requested', request: base, onHandAfter: fact.onHand, heldAfter: fact.held };
 		}

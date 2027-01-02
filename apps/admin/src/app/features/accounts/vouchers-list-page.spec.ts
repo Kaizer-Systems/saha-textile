@@ -12,6 +12,7 @@ import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PeriodPicker } from '@shared/ui/period-picker/period-picker';
+import { choose, isList, optionsOf } from '@shared/ui/select/select.testing';
 
 import { periodRange } from './edoc-list';
 import { rupees } from './ledger-helpers';
@@ -136,8 +137,11 @@ const enter = async (
 	box: Element | null,
 	value: string,
 ) => {
-	(box as HTMLInputElement).value = value;
-	box?.dispatchEvent(new Event(box instanceof HTMLSelectElement ? 'change' : 'input'));
+	if (isList(box)) choose(box, value);
+	else {
+		(box as HTMLInputElement).value = value;
+		box?.dispatchEvent(new Event('input'));
+	}
 	await settle(fixture);
 };
 
@@ -178,7 +182,7 @@ describe('posted vouchers (Q3, Q4)', () => {
 
 	it('reads one kind, a trimmed search and another page, each kind and search back on the first page', async () => {
 		const { fixture, page, calls } = await opened({ total: 60 });
-		expect([...(el<HTMLSelectElement>(fixture, '#vouchers_kind')?.options ?? [])].map((o) => o.value)).toEqual([
+		expect(optionsOf(el(fixture, '#vouchers_kind')).map((o) => o.value)).toEqual([
 			'',
 			'journal',
 			'receipt',

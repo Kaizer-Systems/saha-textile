@@ -87,18 +87,24 @@
 		/>
 		@if (kind() === 'card_machine' && storeChoices().length > 1) {
 		<!-- Revision 11 (K8): one store's payouts, its own and those matched to its machines. -->
-		<select
-			class="form-select form-select-sm w-auto"
+		<select2
+			class="custom-select min-w-cls keep-case"
 			id="stl_store_filter"
 			[title]="'stl_col_store' | transloco"
 			[value]="store()"
-			(change)="setStore($any($event.target).value)"
+			(update)="setStore($any($event.value))"
 		>
-			<option value="">{{ 'stl_every_store' | transloco }}</option>
+			<ng-option
+				value=""
+				[label]="'stl_every_store' | transloco"
+			/>
 			@for (s of storeChoices(); track s.id) {
-			<option [value]="s.id">{{ s.name }}</option>
+			<ng-option
+				[value]="s.id"
+				[label]="s.name"
+			/>
 			}
-		</select>
+		</select2>
 		}
 	</div>
 	@if (feeView()) {

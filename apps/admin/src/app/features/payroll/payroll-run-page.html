@@ -84,18 +84,24 @@
 			</button>
 			} @case ('posted') {
 			<!-- Payfix (REQUEST-24): the bank, the day (the admin's calendar) and Mark paid side by side. -->
-			<select
-				class="form-select w-auto"
+			<select2
+				class="custom-select min-w-cls keep-case"
 				id="run_bank"
-				[attr.aria-label]="'payroll_paid_from' | transloco"
-				[ngModel]="bankLedgerId()"
-				(ngModelChange)="bankLedgerId.set($event)"
+				[title]="'payroll_paid_from' | transloco"
+				[value]="bankLedgerId()"
+				(update)="bankLedgerId.set($any($event.value))"
 			>
-				<option value="">{{ 'payroll_paid_from' | transloco }}</option>
+				<ng-option
+					value=""
+					[label]="'payroll_paid_from' | transloco"
+				/>
 				@for (b of banks(); track b.id) {
-				<option [value]="b.id">{{ b.name }}</option>
+				<ng-option
+					[value]="b.id"
+					[label]="b.name"
+				/>
 				}
-			</select>
+			</select2>
 			<app-date-box
 				boxId="run_paid_on"
 				field="payroll.paidOn"
@@ -433,18 +439,24 @@
 							{{ 'payroll_bonus_year_open' | transloco: { month: monthName(last) } }}
 						</small>
 						}
-						<select
-							class="form-select form-select-sm mb-2"
+						<select2
+							class="custom-select keep-case d-block mb-2"
 							id="run_bonus_bank"
-							[attr.aria-label]="'payroll_paid_from' | transloco"
-							[ngModel]="bonusBank()"
-							(ngModelChange)="bonusBank.set($event)"
+							[title]="'payroll_paid_from' | transloco"
+							[value]="bonusBank()"
+							(update)="bonusBank.set($any($event.value))"
 						>
-							<option value="">{{ 'payroll_paid_from' | transloco }}</option>
+							<ng-option
+								value=""
+								[label]="'payroll_paid_from' | transloco"
+							/>
 							@for (l of banks(); track l.id) {
-							<option [value]="l.id">{{ l.name }}</option>
+							<ng-option
+								[value]="l.id"
+								[label]="l.name"
+							/>
 							}
-						</select>
+						</select2>
 						<app-date-box
 							class="d-block mb-2"
 							boxId="run_bonus_day"

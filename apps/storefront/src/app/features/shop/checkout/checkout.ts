@@ -36,7 +36,7 @@ import { GiftCardPreview } from '@shared/ui/gift-card-preview/gift-card-preview'
 import { NoData } from '@shared/ui/no-data/no-data';
 import { ShopAddressForm } from '@shared/ui/shop-address-form/shop-address-form';
 import { translatedBreadcrumb } from '@shared/util/breadcrumb-i18n';
-import { refusedCountry } from '@shared/util/country-rows';
+import { saidRefusal, type SaidRefusal } from '@shared/util/shop-refusals';
 
 import { CheckoutGiftCards } from './checkout-gift-cards/checkout-gift-cards';
 import { PaymentCurrencyPopup, popupCurrencies } from './payment-currency-popup/payment-currency-popup';
@@ -97,14 +97,6 @@ const OWN_ORDER_REFUSALS = new Set([
 	'piece_on_waiting_order',
 	'piece_order_being_paid',
 ]);
-
-/** What the page says when the server refuses to price a checkout, by the refusal's code. */
-const QUOTE_REFUSALS: Readonly<Record<string, string>> = {
-	saved_address_incomplete: 'chk_saved_address_incomplete',
-	address_missing: 'chk_saved_address_removed',
-	currency_unknown: 'chk_pay_off_noGateway',
-	country_not_offered: 'country_not_offered',
-};
 
 /** The server's answer to what was asked: asking the same again gets the same. Anything else may work a moment later. */
 const isRefused = (error: unknown): boolean =>
@@ -424,18 +416,16 @@ export class Checkout {
 	readonly q = computed<CheckoutQuote | null>(() => this.quote.data() ?? null);
 	/**
 	 * Why the server priced nothing. A refusal says what to change: a saved address that needs a correction or is gone,
-	 * a typed one it can't use, a currency the shop no longer sells. Anything else is "try again".
+	 * what is wrong in a typed one, a country we don't offer, a currency the shop no longer sells. Anything else is
+	 * "check the address" for a typed one, or "try again".
 	 */
-	readonly quoteProblem = computed(() => {
+	readonly quoteProblem = computed<SaidRefusal>(() => {
 		const error = this.quote.error();
-		const words = QUOTE_REFUSALS[refusalCode(error, '')];
-		if (words) return words;
+		const said = saidRefusal(error, this.transloco);
+		if (said) return said;
 		const typed = this.delivery() === 'new' || (!this.billingSame() && this.billing() === 'new');
-		return typed && isRefused(error) ? 'chk_address_refused' : 'chk_quote_failed';
+		return { key: typed && isRefused(error) ? 'chk_address_refused' : 'chk_quote_failed', params: {} };
 	});
-
-	/** The country we don't offer that a saved or typed address names ("We don't offer …"). */
-	readonly quoteWords = computed(() => refusedCountry(this.quote.error(), this.transloco.getActiveLang()));
 
 	/** Pay was refused for too few pieces: from then on a line with fewer left than asked says so, and keeps Pay off. */
 	private readonly tooFewLeft = signal(false);
@@ -462,7 +452,7 @@ export class Checkout {
 	readonly payProblem = computed<string | null>(() => {
 		const refused = this.refusal()?.words;
 		if (refused) return refused;
-		if (this.quote.isError()) return this.transloco.translate(this.quoteProblem(), this.quoteWords());
+		if (this.quote.isError()) return this.transloco.translate(this.quoteProblem().key, this.quoteProblem().params);
 		const failed = this.error();
 		// Pay takes a balance's share before the bank's page opens. It stays the shopper's until the rest is paid.
 		return failed && this.balancesUsed() ? `${failed} ${this.transloco.translate('chk_balance_yours')}` : failed;

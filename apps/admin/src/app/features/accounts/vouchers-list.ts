@@ -6,6 +6,7 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { todayInIndia } from '@saha-textile/core-domain/days';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { ledgerRefusal } from '@core/accounts/books-refusal';
@@ -41,6 +42,8 @@ import type { DashboardPeriodQuery, VoucherKind } from '@saha-textile/contracts'
 		RouterLink,
 		ShortDatePipe,
 		ReadFailed,
+		Select2,
+		Select2OptionDirective,
 	],
 	templateUrl: './vouchers-list.html',
 })

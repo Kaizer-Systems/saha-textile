@@ -194,35 +194,51 @@
 					<label
 						class="form-label-title"
 						for="rec_kind"
+						id="rec_kind_label"
 					>
 						{{ 'recurring_col_makes' | transloco }}
 					</label>
-					<select
-						class="form-select"
+					<select2
+						class="custom-select keep-case"
 						id="rec_kind"
-						[ngModel]="kind()"
-						(ngModelChange)="kind.set($event)"
+						ariaLabelledby="rec_kind_label"
+						[value]="kind()"
+						(update)="kind.set($any($event.value))"
 					>
-						<option value="journal">{{ 'recurring_makes_journal' | transloco }}</option>
-						<option value="payment">{{ 'recurring_makes_payment' | transloco }}</option>
-					</select>
+						<ng-option
+							value="journal"
+							[label]="'recurring_makes_journal' | transloco"
+						/>
+						<ng-option
+							value="payment"
+							[label]="'recurring_makes_payment' | transloco"
+						/>
+					</select2>
 				</div>
 				<div class="col-md-4">
 					<label
 						class="form-label-title"
 						for="rec_every"
+						id="rec_every_label"
 					>
 						{{ 'recurring_col_every' | transloco }}
 					</label>
-					<select
-						class="form-select"
+					<select2
+						class="custom-select keep-case"
 						id="rec_every"
-						[ngModel]="every()"
-						(ngModelChange)="every.set($event)"
+						ariaLabelledby="rec_every_label"
+						[value]="every()"
+						(update)="every.set($any($event.value))"
 					>
-						<option value="monthDay">{{ 'recurring_every_month_day' | transloco }}</option>
-						<option value="monthEnd">{{ 'recurring_every_month_end' | transloco }}</option>
-					</select>
+						<ng-option
+							value="monthDay"
+							[label]="'recurring_every_month_day' | transloco"
+						/>
+						<ng-option
+							value="monthEnd"
+							[label]="'recurring_every_month_end' | transloco"
+						/>
+					</select2>
 				</div>
 				@if (every() === 'monthDay') {
 				<div class="col-md-4">

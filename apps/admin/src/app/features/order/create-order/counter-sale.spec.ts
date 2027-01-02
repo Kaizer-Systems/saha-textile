@@ -17,6 +17,7 @@ import { OrdersGateway } from '@core/orders/orders.gateway';
 import { paperBooks } from '@core/orders/paper-books.testing';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { choose } from '@shared/ui/select/select.testing';
 
 import { CounterDesk, addressLine, counterWrites } from './counter-desk';
 import { CounterPayment, rupeesTyped, type CounterPaymentStart } from './counter-payment';
@@ -237,14 +238,12 @@ describe('the Sold at the counter switch (P1, picture 12)', () => {
 		two.desk.toggle(true);
 		await settle(two.fixture);
 		expect(two.desk.store()).toBeNull();
-		const select = two.fixture.nativeElement.querySelector('#counter_store') as HTMLSelectElement;
-		select.value = 'loc_bar';
-		select.dispatchEvent(new Event('change'));
+		const select = two.fixture.nativeElement.querySelector('#counter_store') as HTMLElement;
+		choose(select, 'loc_bar');
 		await settle(two.fixture);
 		expect(two.desk.store()).toEqual(BAR);
 		expect(two.fixture.nativeElement.textContent).toContain('counter_sheet_not_open');
-		select.value = '';
-		select.dispatchEvent(new Event('change'));
+		choose(select, '');
 		expect(two.desk.picked()).toBeNull();
 
 		const chip = setup({ stores: [GAR, BAR], current: 'loc_bar' });

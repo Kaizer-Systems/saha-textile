@@ -21,6 +21,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 
 import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
 import { AdminOrdersService } from '../src/admin-orders/admin-orders.service';
+import { RefundReask } from '../src/disputes/refund-reask';
 import { RefundVouchersService } from '../src/returns/refund-vouchers.service';
 import { ReturnsService } from '../src/returns/returns.service';
 import { cashPaymentsOver, person } from './cash-box-people';
@@ -37,6 +38,7 @@ import { cashPaymentsOver, person } from './cash-box-people';
  *   index would have refused it after the gateway paid (RR-01);
  * - Cancel pieces pressed twice on the same revision: one voucher, one refund;
  * - the held-money give-back pressed twice: one give-back; and the payment's cap refuses more than was paid;
+ * - a server that stops between the cancel and its refund: the round sends it from its own voucher, once;
  * - Pay by bank transfer against a waiting voucher is refused; two bank transfers on a refused voucher post once;
  * - a credit note's Refund now pressed twice: one gateway refund, one entry; and it never takes more of a payment than
  *   the payment's cap has left;
@@ -415,6 +417,36 @@ describe.skipIf(!hasMongoEnv())('refunds, raced by two API copies on the replica
 		).rejects.toMatchObject({ response: { issues: [{ code: 'refund_voucher_already_refunded' }] } });
 	});
 
+	it('a server that stops between the cancel and its refund: the round of two copies sends it, and it is posted once', async () => {
+		await orders.create(makeOrder(), null);
+		await payments.save(payment('pay_cash', 'cash', 5_550));
+		const stopped = copy();
+		vi.spyOn(stopped.refunds as unknown as { sendAll: () => Promise<never> }, 'sendAll').mockRejectedValue(
+			new Error('the server stopped'),
+		);
+		const byBank = { refund: { how: 'bank_transfer', ledgerId: 'led_hdfc', reference: 'UTR-0009' } };
+		await expect(
+			stopped.refunds.cancelAndRefund('ord_1', { ...(cancelWrite(0) as object), ...byBank } as never, actor, NOW),
+		).rejects.toThrow('the server stopped');
+		expect((await stored()).status).toBe('cancelled');
+		expect(await allVouchers()).toMatchObject([{ how: 'bank_transfer', status: 'to_send', amountINR: 5_550 }]);
+		expect(books.size).toBe(0);
+
+		const round = (at: Date) =>
+			new RefundReask(vouchers, { get: async () => OrderSettings.parse({}) }, copy().refunds, {} as never).sweep(
+				at,
+			);
+		// Not before its time: the request that saved it may still be sending it.
+		expect(await round(NOW)).toEqual({ asked: 0, answered: 0 });
+		const later = new Date(NOW.getTime() + 61 * 60_000);
+		await raceAtOnce(2, () => round(later));
+
+		expect(await allVouchers()).toMatchObject([{ reference: 'UTR-0009', status: 'refunded' }]);
+		expect(books.size).toBe(1);
+		expect(await payments.findById('pay_cash')).toMatchObject({ state: 'refunded' });
+		expect(await round(later)).toEqual({ asked: 0, answered: 0 });
+	});
+
 	it('two bank transfers against one refused voucher: one is recorded, the books post once', async () => {
 		await orders.create(makeOrder(), null);
 		await payments.save(payment('pay_gw', 'gateway', 5_550));
@@ -715,6 +747,29 @@ describe.skipIf(!hasMongoEnv())('refunds, raced by two API copies on the replica
 					state: 'refunded',
 					refundClaimedINR: 5_550,
 				});
+			});
+
+			it('a server that stops before the cash is booked: no round books it, a person of the box does', async () => {
+				await orders.create(makeOrder(), null);
+				const stopped = copy();
+				vi.spyOn(stopped.refunds as unknown as { sendAll: () => Promise<never> }, 'sendAll').mockRejectedValue(
+					new Error('the server stopped'),
+				);
+				await expect(
+					stopped.refunds.cancelAndRefund('ord_1', cancelInCash, by('adm_bar'), NOW, baranagar),
+				).rejects.toThrow('the server stopped');
+				const [waiting] = await allVouchers();
+				expect(waiting).toMatchObject({ how: 'cash', ledgerId: 'led_till', status: 'to_send' });
+
+				const settings = { get: async () => OrderSettings.parse({}) };
+				const round = new RefundReask(vouchers, settings, copy().refunds, {} as never);
+				const later = new Date(NOW.getTime() + 24 * 60 * 60_000);
+				expect(await round.sweep(later)).toEqual({ asked: 0, answered: 0 });
+				expect([(await allVouchers())[0], books.size]).toEqual([waiting, 0]);
+
+				await copy().refunds.retry(waiting!.id, 'adm_bar', later, baranagar);
+				expect((await allVouchers()).map((v) => v.status)).toEqual(['refunded']);
+				expect(books.size).toBe(1);
 			});
 
 			it('a refund still to send: refused to somebody of another location, sent once by two who may', async () => {

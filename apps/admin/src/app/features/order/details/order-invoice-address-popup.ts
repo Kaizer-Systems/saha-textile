@@ -3,6 +3,7 @@ import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { GeoGateway, injectGeoCountryQuery } from '@core/geo/geo.gateway';
@@ -24,7 +25,7 @@ export type InvoiceConfirmedHow = (typeof INVOICE_CONFIRMED_HOW)[number];
 @Component({
 	selector: 'app-order-invoice-address-popup',
 	templateUrl: './order-invoice-address-popup.html',
-	imports: [FormsModule, TranslocoModule, TitleCaseDirective],
+	imports: [FormsModule, TranslocoModule, TitleCaseDirective, Select2, Select2OptionDirective],
 })
 export class OrderInvoiceAddressPopup {
 	readonly modal = inject(NgbActiveModal);

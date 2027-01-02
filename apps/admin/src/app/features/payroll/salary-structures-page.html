@@ -79,18 +79,26 @@
 							<label
 								class="form-label-title"
 								for="sst_basis"
+								id="sst_basis_label"
 							>
 								{{ 'payroll_structure_basis' | transloco }}
 							</label>
-							<select
-								class="form-select"
+							<select2
+								class="custom-select keep-case"
 								id="sst_basis"
-								[ngModel]="basis()"
-								(ngModelChange)="basis.set($event)"
+								ariaLabelledby="sst_basis_label"
+								[value]="basis()"
+								(update)="basis.set($any($event.value))"
 							>
-								<option value="ctc">{{ 'payroll_basis_ctc' | transloco }}</option>
-								<option value="gross">{{ 'payroll_basis_gross' | transloco }}</option>
-							</select>
+								<ng-option
+									value="ctc"
+									[label]="'payroll_basis_ctc' | transloco"
+								/>
+								<ng-option
+									value="gross"
+									[label]="'payroll_basis_gross' | transloco"
+								/>
+							</select2>
 						</div>
 						<div class="col-md-4">
 							@if (basis() === 'ctc') {

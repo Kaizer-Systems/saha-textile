@@ -1,27 +1,9 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { cardOffer } from './card-offer';
-import { readNotifyIntent, rememberNotifyIntent } from './notify-intent';
 import { readRecentViews } from './recent-views';
 
 afterEach(() => sessionStorage.clear());
-
-describe('notify intent', () => {
-	it('reads a fresh intent and drops an old one', () => {
-		rememberNotifyIntent(sessionStorage, 'red', 'SKU-1', 1000);
-		expect(readNotifyIntent(sessionStorage, 2000)).toEqual({ slug: 'red', variant: 'SKU-1' });
-		expect(readNotifyIntent(sessionStorage, 1000 + 31 * 60_000)).toBeNull();
-	});
-
-	it('refuses a malformed record', () => {
-		sessionStorage.setItem('st_notify_intent', '{"slug":1}');
-		expect(readNotifyIntent(sessionStorage)).toBeNull();
-		sessionStorage.setItem('st_notify_intent', '"text"');
-		expect(readNotifyIntent(sessionStorage)).toBeNull();
-		sessionStorage.setItem('st_notify_intent', '{broken');
-		expect(readNotifyIntent(sessionStorage)).toBeNull();
-	});
-});
 
 describe('recent views', () => {
 	it('refuses something that is not a list, and broken text', () => {

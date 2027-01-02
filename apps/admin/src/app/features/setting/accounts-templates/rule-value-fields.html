@@ -127,21 +127,29 @@
 		<label
 			class="form-label-title"
 			for="rs_value_per"
+			id="rs_value_per_label"
 		>
 			{{ 'rs_counts' | transloco }}
 		</label>
-		<select
-			class="form-select"
+		<select2
+			class="custom-select keep-case"
 			id="rs_value_per"
+			ariaLabelledby="rs_value_per_label"
+			[value]="e.limitPer ?? ''"
 			[disabled]="disabled()"
-			[ngModel]="e.limitPer ?? ''"
-			(ngModelChange)="changed.emit({ limitPer: $event || null })"
+			(update)="changed.emit({ limitPer: $any($event.value) || null })"
 		>
-			<option value="">{{ 'rs_per_none' | transloco }}</option>
+			<ng-option
+				value=""
+				[label]="'rs_per_none' | transloco"
+			/>
 			@for (per of pers; track per) {
-			<option [value]="per">{{ 'rs_per_' + per | transloco }}</option>
+			<ng-option
+				[value]="per"
+				[label]="'rs_per_' + per | transloco"
+			/>
 			}
-		</select>
+		</select2>
 	</div>
 	} } @if (list() === 'hsnRates') {
 	<div class="col-md-3">

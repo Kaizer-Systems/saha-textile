@@ -45,6 +45,7 @@ import { PickBox } from '@shared/ui/pick-box/pick-box';
 import { RangeBox, type RangeDays } from '@shared/ui/range-box/range-box';
 import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 import { RecordMissing } from '@shared/ui/record-missing/record-missing';
+import { translatedOptions } from '@shared/ui/select/translated-options';
 
 import { istLabel } from '../events';
 
@@ -251,6 +252,11 @@ export class FormEvent {
 		products: ShopEventCategoryProducts | ShopEventTagProducts;
 	} | null>(null);
 
+	readonly sideOptions = translatedOptions(() => [
+		{ value: 'right', key: 'event_picture_right' },
+		{ value: 'left', key: 'event_picture_left' },
+	]);
+
 	readonly form = new FormGroup({
 		name: new FormControl('', { nonNullable: true }),
 		title: new FormControl('', { nonNullable: true }),
@@ -325,6 +331,8 @@ export class FormEvent {
 			popup_image_side: event.popupImageSide,
 			now_live_days: event.nowLiveDays,
 		});
+		// A theme dropdown tells its form of the value it is given: what was just read is no change to save.
+		this.form.markAsPristine();
 		this.fields.load({ title: event.title, message: event.message });
 		this.linkKind.set(this.kindOf(event.linkHref ?? ''));
 		const href = event.linkHref;
@@ -760,8 +768,8 @@ export class FormEvent {
 		// The notice of the failed call says a reason that has words.
 		if (codedRefusalKey(error)) return;
 		const issues =
-			(error as { error?: { error?: { issues?: { code?: string; path?: unknown[] }[] } } })?.error?.error
-				?.issues ?? [];
+			(error as { error?: { error?: { issues?: { code?: string; message?: string; path?: unknown[] }[] } } })
+				?.error?.error?.issues ?? [];
 		// Nothing on the form is wrong: someone else, or the clock, changed the event since this form opened.
 		const named = EVENT_NAMED[issues[0]?.code ?? ''];
 		if (named) {
@@ -775,7 +783,8 @@ export class FormEvent {
 					target: String(issue.path?.[1] ?? ''),
 					locale: null,
 					gaps: [],
-					detail: '',
+					// The product, the other sale or the day the line names; a problem without one sends its code again.
+					detail: issue.message && issue.message !== issue.code ? issue.message : '',
 				})),
 			);
 			this.active = 'review';
@@ -794,7 +803,10 @@ export class FormEvent {
 					language: t(`language_${locale ?? 'en'}`),
 				});
 			case 'not_ready':
-				return `${problem.detail}: ${goLiveLabels(problem.gaps, (key) => t(key)).join(', ')}`;
+				// A refused save names the product only; its own page lists what it lacks.
+				return problem.gaps.length
+					? `${problem.detail}: ${goLiveLabels(problem.gaps, (key) => t(key)).join(', ')}`
+					: t('event_problem_not_ready', { item: problem.detail });
 			case 'too_far_ahead':
 				return t('event_problem_too_far_ahead', {
 					field: t(`date_field_saleEvent_${problem.target}`),
@@ -915,7 +927,6 @@ export class FormEvent {
 		this.save(saved).subscribe({
 			next: (event) => {
 				this.load(event);
-				this.form.markAsPristine();
 				open();
 			},
 			error: (error: unknown) => {

@@ -122,6 +122,9 @@ const typedGst = ({ kind, gstin, pan, stateCode }: BusinessWrite) => ({ kind, gs
 
 const SAVED_FIRST = 'Someone else saved this business first';
 
+const zoneUnknown = () =>
+	new BadRequestException(codedRefusal('zone_unknown', 'That zone does not exist', 'customer.zoneId'));
+
 @Injectable()
 export class BusinessesService {
 	constructor(
@@ -368,6 +371,7 @@ export class BusinessesService {
 				this.transactions,
 				'business',
 				async (context) => {
+					await this.holdZone(zoneId);
 					const saved = await this.businesses.save(
 						build(await this.gstSideOf(input, context)),
 						null,
@@ -463,6 +467,7 @@ export class BusinessesService {
 		// search words; a new legal name joins those words in the rename's own transaction.
 		const orders = input.legalName !== current.legalName ? this.orders : null;
 		const write = async (context: TransactionContext) => {
+			if (zoneId && zoneId !== was?.zoneId) await this.holdZone(zoneId);
 			const next = build(await this.gstSideOf(input, context));
 			const done = await this.businesses.save(next, revision, context);
 			if (orders) await orders.addBuyerSearchName({ businessId: id }, next.legalName, context);
@@ -536,7 +541,10 @@ export class BusinessesService {
 			throw new ConflictException(codedRefusal('not_a_customer', 'This business does not buy from us', 'zoneId'));
 		await this.zoneFor(zoneId, true);
 		const roles = { ...current.roles, customer: { ...customer, zoneId } };
-		return this.changePart(current, { roles }, actor, 'business.zone', { from: customer.zoneId, to: zoneId });
+		return this.transactions.withTransaction(async () => {
+			await this.holdZone(zoneId);
+			return this.changePart(current, { roles }, actor, 'business.zone', { from: customer.zoneId, to: zoneId });
+		});
 	}
 
 	async statement(id: string, query: LedgerQuery): Promise<LedgerStatement> {
@@ -708,8 +716,15 @@ export class BusinessesService {
 			);
 		}
 		const zone = await this.zones.findById(zoneId);
-		if (!zone || zone.status === 'archived')
-			throw new BadRequestException(codedRefusal('zone_unknown', 'That zone does not exist', 'customer.zoneId'));
+		if (!zone || zone.status === 'archived') throw zoneUnknown();
 		return zone.id;
+	}
+
+	/**
+	 * In the step that gives a business this zone: a zone deleted or archived since it was picked is refused, and one
+	 * deleted at the same moment meets this hold (`PriceZoneRepository.hold`). RETAIL can never go, so nothing holds it.
+	 */
+	private async holdZone(zoneId: string): Promise<void> {
+		if (zoneId !== RETAIL_ZONE_ID && !(await this.zones.hold(zoneId))) throw zoneUnknown();
 	}
 }

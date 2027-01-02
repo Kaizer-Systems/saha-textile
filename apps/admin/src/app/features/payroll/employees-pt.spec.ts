@@ -13,6 +13,7 @@ import { dayLimits } from '@core/date-rules/day-limits.testing';
 import { LocationsGateway } from '@core/locations/locations.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { choose, chosenIn, optionsOf } from '@shared/ui/select/select.testing';
 
 import { EmployeesPage, employeeWrite } from './employees-page';
 
@@ -141,15 +142,9 @@ describe('what a State’s professional tax asks of a person (PT3)', () => {
 		(fixture.nativeElement.querySelector('#emp_add') as HTMLButtonElement).click();
 		await redraw();
 		expect([page.form().gender, page.form().disability, page.form().ptExemptReason]).toEqual(['', false, '']);
-		expect([...(field<HTMLSelectElement>('emp_gender')?.options ?? [])].map((o) => o.value)).toEqual([
-			'',
-			'woman',
-			'man',
-			'other',
-		]);
-		const gender = field<HTMLSelectElement>('emp_gender') as HTMLSelectElement;
-		gender.value = 'woman';
-		gender.dispatchEvent(new Event('change'));
+		expect(optionsOf(field('emp_gender')).map((o) => o.value)).toEqual(['', 'woman', 'man', 'other']);
+		const gender = field<HTMLElement>('emp_gender') as HTMLElement;
+		choose(gender, 'woman');
 		field('emp_disability')?.click();
 		const reason = field('emp_pt_exempt') as HTMLInputElement;
 		reason.value = 'Serving defence';
@@ -169,7 +164,7 @@ describe('what a State’s professional tax asks of a person (PT3)', () => {
 		(fixture.nativeElement.querySelector('button[title="edit"]') as HTMLButtonElement).click();
 		await redraw();
 		expect([
-			field<HTMLSelectElement>('emp_gender')?.value,
+			chosenIn(field('emp_gender')),
 			field('emp_disability')?.checked,
 			field('emp_pt_exempt')?.value,
 		]).toEqual(['woman', true, 'Serving defence']);

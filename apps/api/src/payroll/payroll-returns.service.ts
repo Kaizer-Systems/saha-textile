@@ -150,13 +150,17 @@ export class PayrollReturnsService {
 	 * Owner lock (12 Dec 2026): every installed TDS due-date rule (RS-TDS-DUE); each applies by its own dates to the
 	 * period it is for.
 	 */
-	private async tdsRules(): Promise<TaxRuleEntry[]> {
-		return (await this.templates?.ruleSetEntries(TDS_DUE_RULE_SET)) ?? [];
+	private tdsRules(): Promise<TaxRuleEntry[]> {
+		return this.ruleSet(TDS_DUE_RULE_SET);
 	}
 
 	/** What the TDS statements are called, each name by its own dates (RS-TDS-FORMS). */
-	private async tdsForms(): Promise<TaxRuleEntry[]> {
-		return (await this.templates?.ruleSetEntries(TDS_FORM_SET)) ?? [];
+	private tdsForms(): Promise<TaxRuleEntry[]> {
+		return this.ruleSet(TDS_FORM_SET);
+	}
+
+	private async ruleSet(code: string): Promise<TaxRuleEntry[]> {
+		return (await this.templates?.ruleSetEntries(code)) ?? [];
 	}
 
 	/** The period a month's salary TDS is returned for (a quarter under today's rules), by the TDS return rules. */

@@ -18,6 +18,7 @@ import { dayRules } from '@core/date-rules/day-rules.testing';
 import { saveBlob } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { choose, optionsOf } from '@shared/ui/select/select.testing';
 
 import { Gstr3bPage, gstr3bRows, setOffRows, tableKey } from './gstr3b-page';
 import { MarkFiledPopup } from './mark-filed-popup';
@@ -569,14 +570,13 @@ describe('posting the set-off (Q7)', () => {
 		const redraw = () => popup.view?.detectChanges();
 		redraw();
 		expect(modal('.modal-title')?.textContent).toContain('gstr3b_post_title');
-		const options = [...(modal('#gst_pay_from') as HTMLSelectElement).options].map((o) => o.textContent?.trim());
+		const options = optionsOf(modal('#gst_pay_from')).map((o) => o.textContent?.trim());
 		expect(options).toEqual(['—', 'HDFC current · XXXX1234']);
 		const confirm = modal('#gst_post_confirm') as HTMLButtonElement;
 		expect(confirm.disabled).toBe(true);
 
-		const bank = modal('#gst_pay_from') as HTMLSelectElement;
-		bank.value = 'b1';
-		bank.dispatchEvent(new Event('change'));
+		const bank = modal('#gst_pay_from') as HTMLElement;
+		choose(bank, 'b1');
 		type(modal('#gst_challan'), 'CPIN1');
 		redraw();
 		expect(page.payFrom()).toBe('b1');

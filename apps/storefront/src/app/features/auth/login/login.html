@@ -141,12 +141,20 @@
 										id="phone"
 										formControlName="phone"
 										autocomplete="tel-national"
+										[attr.aria-describedby]="phoneWrong ? 'phone_wrong' : null"
 										placeholder="{{ 'phone' | transloco }}"
 									/>
 									<label for="phone">{{ 'phone_number' | transloco }}</label>
 									@if (form.controls['phone'].touched && form.controls['phone'].errors?.['required'])
 									{
 									<div class="invalid-feedback">{{ 'phone_number_is_required' | transloco }}</div>
+									} @if (phoneWrong; as why) {
+									<div
+										class="invalid-feedback"
+										id="phone_wrong"
+									>
+										{{ why | transloco }}
+									</div>
 									}
 									<select2
 										class="custom-select intl-tel-input"
@@ -216,9 +224,18 @@
 											autocomplete="one-time-code"
 											formControlName="code"
 											[maxlength]="codeLength"
+											[attr.aria-describedby]="codeShort ? 'code_short' : null"
 											oninput="this.value = this.value.replace(/[^0-9]/g, '')"
 										/>
 									</div>
+									@if (codeShort) {
+									<div
+										class="invalid-feedback"
+										id="code_short"
+									>
+										{{ 'otp_digits_needed' | transloco: { count: codeLength } }}
+									</div>
+									}
 								</div>
 								<!--
 									Disabled until the backoff elapses, with the wait beside it so the

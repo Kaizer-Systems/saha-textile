@@ -26,6 +26,7 @@ import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
 import { AddressBookService } from '../src/addresses/address-book.service';
 import { AdminCustomersController } from '../src/admin/admin-customers.controller';
 import { StorefrontAddressesController } from '../src/storefront/storefront-addresses.controller';
+import { nothingOfItStays } from './accuracy/line-with-step';
 import { HOLDS, NOW, checkoutCopy, request, shopper, type World } from './checkout-copy';
 
 /**
@@ -128,23 +129,22 @@ describe.skipIf(!hasMongoEnv())('a saved address without a second line pays (rep
 		rows.flatMap((one) =>
 			Object.entries(one).flatMap(([part, value]) => (value === null && part !== 'altMobile' ? [part] : [])),
 		);
-	/** Pays with one saved address: the quote takes it, and Pay makes the order with it. */
-	const payWith = async (addressId: string) => {
+	/** A checkout priced for one address, and its Pay: the quote takes the address, and Pay makes the order with it. */
+	const checkoutTo = async (delivery: object, key: string) => {
 		const checkout = checkoutCopy(() => world, { onStart: () => undefined, addressBook: book, customers });
-		const asked = request({ delivery: { kind: 'saved', savedAddressId: addressId } });
+		const asked = request({ delivery });
 		const shown = await checkout.quote(asked, me, NOW);
-		const made = await checkout.place(
-			CheckoutPlace.parse({
-				...asked,
-				expected: { total: shown.totals.total, walletTakes: 0 },
-				seen: shown.seen,
-				idempotencyKey: `shop-${addressId}-0123456789abcdef`,
-			}),
-			me,
-			'en',
-			NOW,
-		);
-		return new MongoAdminOrderRepository().findById(made.orderId);
+		const pressed = CheckoutPlace.parse({
+			...asked,
+			expected: { total: shown.totals.total, walletTakes: 0 },
+			seen: shown.seen,
+			idempotencyKey: `shop-${key}-0123456789abcdef`,
+		});
+		return async () => (await checkout.place(pressed, me, 'en', NOW)).orderId;
+	};
+	const payWith = async (addressId: string) => {
+		const pay = await checkoutTo({ kind: 'saved', savedAddressId: addressId }, addressId);
+		return new MongoAdminOrderRepository().findById(await pay());
 	};
 
 	beforeAll(async () => {
@@ -255,6 +255,17 @@ describe.skipIf(!hasMongoEnv())('a saved address without a second line pays (rep
 		expect(address?.altMobile).toBeNull();
 		expect(PostalAddressInput.safeParse(address).success).toBe(true);
 		expect((await payWith('adr_old'))?.addresses?.delivery.line1).toBe('12 Lake Road');
+	});
+
+	it('"Save to my addresses" is saved with the order Pay makes, once', { timeout: 60_000 }, async () => {
+		const pay = await checkoutTo({ kind: 'new', address: typed, saveAs: 'Lake Road' }, 'lake-road');
+		await nothingOfItStays([MongoCustomerRepository.prototype, 'addAddress'], pay);
+
+		const two = await raceAtOnce(2, pay);
+
+		expect(two.map((press) => press.ok)).toEqual([true, true]);
+		expect(await OrderModel.countDocuments({})).toBe(1);
+		expect(await saved()).toMatchObject([{ label: 'Lake Road', line1: '12 Lake Road', isDefault: false }]);
 	});
 
 	it('every sample customer’s address pays', { timeout: 60_000 }, async () => {

@@ -7,6 +7,7 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
 import { asksReason } from '@saha-textile/core-domain/date-rules';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { cashProblem } from '@core/cash/cash-refusal';
@@ -49,7 +50,17 @@ type ClaimRow = ExpenseClaim & { locationName: string; [key: string]: unknown };
  */
 @Component({
 	selector: 'app-cash-claims-list',
-	imports: [DateBox, NumberDirective, PageWrapper, TranslocoModule, FormsModule, Table, PeriodPicker],
+	imports: [
+		DateBox,
+		NumberDirective,
+		PageWrapper,
+		TranslocoModule,
+		FormsModule,
+		Table,
+		PeriodPicker,
+		Select2,
+		Select2OptionDirective,
+	],
 	templateUrl: './claims-list.html',
 })
 export class CashClaimsListPage {

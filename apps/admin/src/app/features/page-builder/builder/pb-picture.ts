@@ -2,6 +2,7 @@ import { Component, DestroyRef, computed, inject, signal, viewChild } from '@ang
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { lastValueFrom } from 'rxjs';
 
 import { istInputKept } from '@core/i18n/ist-time';
@@ -49,7 +50,7 @@ const written = (text: Record<string, string> | undefined): boolean =>
 @Component({
 	selector: 'app-pb-picture',
 	templateUrl: './pb-picture.html',
-	imports: [RangeBox, TranslocoModule],
+	imports: [RangeBox, Select2, Select2OptionDirective, TranslocoModule],
 })
 export class PbPicture {
 	readonly modal = inject(NgbActiveModal);

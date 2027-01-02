@@ -43,6 +43,8 @@ export const madeHead: NonNullable<FileImportView['head']> = {
 	letters: 'utf-8',
 	separator: ',',
 	heading: ['AWB No', 'Freight'],
+	sorts: [['mixed'], ['amount']],
+	filled: [0, 1],
 	byte: 15,
 	line: 2,
 	number: 2,

@@ -43,7 +43,7 @@ export class ParcelListsService implements OnModuleInit {
 	) {}
 
 	onModuleInit(): void {
-		this.files.register({
+		this.files.onLastStep({
 			...PARCEL_LIST,
 			permission: 'expense_bill.create',
 			count: (file, context) => this.count(file, context),

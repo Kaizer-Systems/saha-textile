@@ -225,6 +225,33 @@ describe('a partner’s list with a row whose cells can’t be told apart', () =
 		]);
 		expect(faults).toEqual([]);
 	});
+
+	it('never takes the GST for the charge where a cell was left out', async () => {
+		const kept = new Kept();
+		const { database, desk, faults, brought, counted } = world(kept, null, 7);
+		const rows = [
+			'1,DL10002,Nila,250.00,45.00',
+			'2,DL10001,Anu,90.00,16.20',
+			'3,DL99,70.00,12.60',
+			'4,DL98,Ram,80.00',
+		];
+		const file = await brought(new TextEncoder().encode(`No,AWB,Consignee,Charge,GST\n${rows.join('\n')}\n`));
+		// In the third row the consignee was left out, so its GST stands under "Charge". The fourth has no GST.
+		expect(file).toMatchObject({ state: 'placing', rows: 4, open: 1, sums: { amount: '42000' } });
+		const found = database
+			.rowsOf(file.id)
+			.map(({ values, marks }) => [values.paise, marks.map(({ code }) => code)]);
+		expect(found).toEqual([
+			[25_000, []],
+			[9_000, []],
+			[null, ['cells_differ']],
+			[8_000, ['cells_fewer']],
+		]);
+		await desk.answer(file.id, 3, { amountINR: 70 }, 'adm_2');
+		expect(await counted(file.id)).toMatchObject({ state: 'brought_in' });
+		expect(kept.rows.map(({ amountPaise }) => amountPaise)).toEqual([25_000, 9_000, 7_000, 8_000]);
+		expect(faults).toEqual([]);
+	});
 });
 
 describe('what a partner’s list is read by', () => {

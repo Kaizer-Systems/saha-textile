@@ -29,6 +29,7 @@ const MARKS: Readonly<Record<NonNullable<RawRow['fault'] | RawRow['doubt']>, tru
 	cells_differ: true,
 	perhaps_several: true,
 	stray_quote: true,
+	cells_fewer: true,
 };
 /** Every reason an import stops for: the head of the file, its rows, and the second reading. */
 const STOPS = [

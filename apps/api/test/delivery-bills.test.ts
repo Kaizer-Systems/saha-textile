@@ -151,7 +151,7 @@ function setup(options: Options = {}) {
 	const courierBills = new CourierBills(bills, suppliers, linkStore, rows);
 	const kinds: ImportKindHere[] = [];
 	const files = {
-		register: (kind: ImportKindHere) => void kinds.push(kind),
+		onLastStep: (kind: ImportKindHere) => void kinds.push(kind),
 		start: vi.fn(async (_asked: unknown) => 'begun'),
 	};
 	const lists = new ParcelListsService(files as never, courierBills, linkStore, rows, importStore, audits);

@@ -12,6 +12,7 @@ import { BusinessesGateway } from '@core/business/businesses.gateway';
 import { PurchasingGateway } from '@core/purchasing/purchasing.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { isOff } from '@shared/ui/select/select.testing';
 
 import { BusinessForm } from './business-form';
 import { BusinessFormPopup } from './business-form-popup';
@@ -115,8 +116,8 @@ describe('the business form in a pop-up', () => {
 			fixture.detectChanges();
 			const el = fixture.nativeElement as HTMLElement;
 			const box = (id: string) => {
-				const select = el.querySelector(`select#${id}`) as HTMLSelectElement;
-				return [select.disabled, select.parentElement?.querySelector('.help-text')?.textContent?.trim()];
+				const list = el.querySelector(`#${id}`);
+				return [isOff(list), list?.parentElement?.querySelector('.help-text')?.textContent?.trim()];
 			};
 			return {
 				zone: box('biz_zone'),

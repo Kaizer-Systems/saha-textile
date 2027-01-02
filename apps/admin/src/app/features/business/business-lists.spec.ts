@@ -40,7 +40,7 @@ const SAVED = {
 	revision: 4,
 } as unknown as Business;
 
-async function form(permissions = ['business.edit', 'business.assign']) {
+async function form(permissions = ['business.edit', 'business.assign', 'business.hold']) {
 	const states = new Subject<Array<{ code: string; name: string }>>();
 	const zones = new Subject<unknown[]>();
 	TestBed.resetTestingModule();

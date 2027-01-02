@@ -614,13 +614,20 @@ describe.skipIf(!hasMongoEnv())('files brought in (integration, rs0)', { timeout
 			expect(await rows.roomBytes(id)).toBeGreaterThan(500);
 
 			// What stays with an import that counts: the marked ones, in the order of the file, up to so many rows or bytes.
-			const shown = await rows.listed(id, { page: 1, pageSize: 9 });
-			expect(shown.map((one) => one.row)).toEqual([2, 1]);
+			const marked = await rows.listed(id, { page: 1, pageSize: 9 });
+			expect(marked.map((one) => one.row)).toEqual([2, 1]);
 			const keep = (from: number, most: { rows: number; bytes: number }) =>
 				step((context) => rows.keep(id, from, most, context));
 			expect(await keep(1, { rows: 9, bytes: 5 })).toEqual([1]);
-			expect(await keep(2, { rows: 1, bytes: 999 })).toEqual([2]);
+			// It reads inside its step: what the same step has just saved stays too.
+			const later = { ...given, by: 'adm_later' };
+			const second = await step(async (context) => {
+				await rows.answer(id, 2, later, context);
+				return rows.keep(id, 2, { rows: 1, bytes: 999 }, context);
+			});
+			expect(second).toEqual([2]);
 			expect(await keep(3, { rows: 9, bytes: 999 })).toEqual([]);
+			const shown = marked.map((one) => (one.row === 2 ? { ...one, answer: later } : one));
 			expect(await rows.listed(id, { page: 1, pageSize: 9 })).toEqual(shown);
 			await rows.drop(id);
 			expect(await rows.listed(id, { page: 1, pageSize: 9 })).toEqual(shown);

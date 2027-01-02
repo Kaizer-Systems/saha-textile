@@ -240,9 +240,10 @@ export class MongoFileImportRowRepository implements FileImportRowRepository {
 		most: { readonly rows: number; readonly bytes: number },
 		context: TransactionContext,
 	): Promise<number[]> {
+		const session = sessionFrom(context);
 		// Only the marked ones are looked through, by their own index, in the order of the file.
 		const marked = this.of(importId)
-			.find({ list: { $in: [LIST.needs, LIST.marked] }, _id: { $gte: from } })
+			.find({ list: { $in: [LIST.needs, LIST.marked] }, _id: { $gte: from } }, { session })
 			.sort({ _id: 1 })
 			.hint({ list: 1, _id: 1 })
 			.limit(most.rows);
@@ -255,7 +256,7 @@ export class MongoFileImportRowRepository implements FileImportRowRepository {
 			bytes += rest.to - rest.from;
 			if (bytes >= most.bytes) break;
 		}
-		if (docs.length) await FileImportRowModel.insertMany(docs, { session: sessionFrom(context) });
+		if (docs.length) await FileImportRowModel.insertMany(docs, { session });
 		return numbers;
 	}
 

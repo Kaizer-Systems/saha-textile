@@ -321,7 +321,7 @@ Four records keep a copy of a picture's whole address as it was that day, and no
 
 An order's line keeps both the photo's id and that address. Wherever an order is shown, in the shop, the admin and its emails, `OrderPictures` looks the photo up by the id: the kept address is shown while it is one of the photo's files, and the photo's present address after a Replace. The kept address also stays for a line without an id and for a photo that is gone. An email that has been sent keeps the address it was sent with.
 
-What a photo's own record drops (a version taken off, a picture its new settings no longer make, the original of a photo that was refused) goes on the photo's list of kept files, due at once, in the write that drops it. Its deletion is asked for right after. When the queue is away it stays on the list, and `kept-files-sweep` asks again.
+What a photo's own record drops (a version taken off, a picture its new settings leave out, the original of a photo that was refused) goes on the photo's list of kept files, due at once, in the write that drops it. Its deletion is asked for right after. When the queue is away it stays on the list, and `kept-files-sweep` asks again.
 
 The garbage collection saves twenty photos at a time (`COLLECT_TOGETHER`) in one step with their audit line (`media.gc.run`), so a run that stops has a line for all it did; one that finds nothing leaves a line too. It is a dry run, which changes nothing and reports what it would do, until `MEDIA_GC_LIVE` is true.
 

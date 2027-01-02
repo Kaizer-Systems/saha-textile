@@ -1,7 +1,7 @@
 import type { MediaAsset } from '@saha-textile/contracts';
 
 import type { MediaAssetRepository } from '../ports/media.repository';
-import type { MediaJobQueuePort } from '../ports/media-job-queue.port';
+import type { FileDeletions } from '../ports/media-job-queue.port';
 import type { OneStepDeps } from '../ports/one-step';
 import type { StoragePort } from '../ports/storage.port';
 import { MEDIA_INGEST_POLICY } from './policy';
@@ -10,7 +10,7 @@ import { purgeAsset } from './garbage-collection';
 export interface ReviewPhotoDeps extends OneStepDeps {
 	assets: MediaAssetRepository;
 	storage: StoragePort;
-	queue: MediaJobQueuePort;
+	queue: FileDeletions;
 }
 
 export type ReviewPhotoRefusal = 'too_many' | 'not_found' | 'not_owned' | 'not_ready' | 'wrong_purpose';

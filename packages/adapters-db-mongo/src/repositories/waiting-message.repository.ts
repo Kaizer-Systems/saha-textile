@@ -26,6 +26,7 @@ export class MongoWaitingMessageRepository implements WaitingMessageRepository {
 						kind: { $literal: message.kind },
 						recordId: { $literal: message.recordId },
 						about: { $literal: message.about },
+						...(message.files ? { files: { $literal: message.files } } : {}),
 						sendBy: inMs(times.sendWithinMs),
 						heldUntil: inMs(times.holdMs),
 						stops: 0,
@@ -47,7 +48,9 @@ export class MongoWaitingMessageRepository implements WaitingMessageRepository {
 		)
 			.lean<WaitingMessageDoc>()
 			.exec();
-		return doc ? { id: doc._id, kind: doc.kind, recordId: doc.recordId, about: doc.about } : null;
+		if (!doc) return null;
+		const { _id: id, kind, recordId, about, files } = doc;
+		return { id, kind, recordId, about, ...(files ? { files } : {}) };
 	}
 
 	async putOff(id: string, ms: number): Promise<void> {

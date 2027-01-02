@@ -13,6 +13,8 @@ export interface WaitingMessageDoc {
 	recordId: string;
 	/** Ids and names only: never an address, an amount or a text. */
 	about: Record<string, string>;
+	/** Stored files and public addresses a save left behind (`media_job`), as they were in its step (`WaitingFiles`). */
+	files?: { keys: string[]; urls: string[] };
 	sendBy: Date;
 	/** Until then the copy that is sending it holds it; past it, the timed job may take it over. */
 	heldUntil: Date;
@@ -37,6 +39,7 @@ const WaitingMessageSchema = new Schema<WaitingMessageDoc>(
 		kind: { type: String, enum: KINDS, required: true },
 		recordId: { type: String, required: true },
 		about: { type: Schema.Types.Mixed, required: true },
+		files: { type: new Schema({ keys: [String], urls: [String] }, { _id: false }), required: false },
 		sendBy: { type: Date, required: true },
 		heldUntil: { type: Date, required: true },
 		stops: { type: Number, required: true },

@@ -48,6 +48,14 @@ export type MediaJob =
 	/** Page Builder FX-8: just after a switch at `at`, ask the shop for the page in each shop language. */
 	| { type: 'page-warm'; pageType: string; at: string };
 
+/** Stored files to delete, with their public addresses. */
+export type FilesToDelete = Extract<MediaJob, { type: 'delete-objects' }>;
+
+/** Who is asked for the files of a record that goes: the queue itself, or the step that removes the record. */
+export interface FileDeletions {
+	enqueue(job: FilesToDelete, options?: { delayMs?: number }): Promise<void>;
+}
+
 /**
  * Enqueue port for media jobs (`MediaJobQueuePort`), implemented with BullMQ + Redis at the
  * edge. Core enqueues and returns; the worker process runs the matching use case.

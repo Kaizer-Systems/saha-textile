@@ -275,7 +275,7 @@ A swatch shows the fabric, not the whole product photo. An admin drags a square 
 
 ## Review photos
 
-A customer's review photo is uploaded private, made into `review_thumb` and `review_full`, and its original deleted. The API checks that the photos attached to a review were uploaded by that customer and are ready (`checkReviewPhotos`): an asset id alone gives no right to a photo. Approving the review first switches each file to public in storage (`openReviewPhotos`), then makes the photos public and `live` in the step that saves the decision (`showReviewPhotos`), so no page names a photo before the decision stands. Rejecting it removes the records in that step and deletes the files (`discardReviewPhotos`). Until approval a moderator sees the photo through a signed address valid 10 minutes.
+A customer's review photo is uploaded private, made into `review_thumb` and `review_full`, and its original deleted. The API checks that the photos attached to a review were uploaded by that customer and are ready (`checkReviewPhotos`): an asset id alone gives no right to a photo. Approving the review first switches each file to public in storage (`openReviewPhotos`), then makes the photos public and `live` in the step that saves the decision (`showReviewPhotos`), so no page names a photo before the decision stands. Rejecting it, or an edit in which the customer drops a photo, removes the records in that step (`discardReviewPhotos`). The request to delete their files is written down there as well, so neither a stop nor [Redis being away](queues-and-worker.md#while-redis-is-away) leaves files nobody knows of. Until approval a moderator sees the photo through a signed address valid 10 minutes.
 
 ## Removing files
 

@@ -2,7 +2,7 @@ import type { AuditLog, MediaAsset } from '@saha-textile/contracts';
 
 import type { EmailPictureRepository } from '../ports/email-picture.repository';
 import type { AuditLogRepository } from '../ports/governance.repository';
-import type { MediaJobQueuePort } from '../ports/media-job-queue.port';
+import type { FileDeletions } from '../ports/media-job-queue.port';
 import type { MediaAssetRepository } from '../ports/media.repository';
 import { type OneStepDeps, inOneStep } from '../ports/one-step';
 import type { StoragePort } from '../ports/storage.port';
@@ -14,7 +14,7 @@ import { MEDIA_INGEST_POLICY } from './policy';
 export interface MediaGcDeps extends OneStepDeps {
 	assets: MediaAssetRepository;
 	storage: StoragePort;
-	queue: MediaJobQueuePort;
+	queue: FileDeletions;
 	audit: Pick<AuditLogRepository, 'append'>;
 	now: () => Date;
 	newId: () => string;
@@ -150,7 +150,8 @@ type PurgeDeps = Pick<MediaGcDeps, 'assets' | 'storage' | 'queue' | 'emailPictur
 
 /**
  * Asks for every stored file of a photo that is about to go, so that a stop leaves none behind. The job waits, then asks
- * the record: one that is still there, because the step that removes it was given up, keeps its files.
+ * the record: one that is still there, because the step that removes it was given up, keeps its files. A `queue` that
+ * keeps the request in that step itself has nothing to wait for.
  */
 const askForFiles = async (deps: PurgeDeps, asset: MediaAsset): Promise<void> => {
 	const keys = storedKeys(asset);

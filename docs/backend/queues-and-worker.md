@@ -55,14 +55,31 @@ The queue counts on the operations address (`BullMqQueueStats`) read the media q
 
 ### While Redis is away
 
-A queue's connection waits for Redis without end, which is right for a worker and wrong for a request. So in the API a media job that Redis has not taken within 2 seconds is refused (`answerWithinMs`, set in one place, `persistence.module.ts`). The worker and the seeds wait as before.
+A queue's connection waits for Redis without end, which is right for a worker and wrong for a request. So in the API a media job or a gift card's job that Redis has not taken within 2 seconds is refused (`REDIS_ANSWER`, the one place for that time). After one such refusal the next ones come at once, so versions asked for 60 photos wait 2 seconds and not two minutes (`AnswerLimit`). The queue has then sent Redis one question of its own, and its answer ends this without a restart. The worker and the seeds wait as before.
 
-Where the saved record says itself that the work waits, the [safety net](#the-redis-safety-net) finds it. Where nothing would say so, the save doesn't depend on that answer: the request is written down in the save's own transaction (`WaitingMediaJobs.keep`) and handed over after it (`send`), as the [messages that follow a change](notifications.md#messages-that-follow-a-change) are. One that Redis doesn't take stays on that list, and its round, every 20 seconds on one API copy, hands it over within about a minute of Redis being back.
+What is saved is answered as saved, also while Redis is away. Where the saved record says itself that the work waits, the request asks once (`askWorker`) and something finds the record later:
 
-| Written down with                         | The job              | Handed over a second time                                                            |
-| ----------------------------------------- | -------------------- | ------------------------------------------------------------------------------------ |
-| a product, for its first photo            | `reprocess`, primary | The photo is marked by the run that makes its sizes, so they are not asked for again |
-| a product or an attribute, for a cut left | `drop-cut`           | The cut has gone                                                                     |
+| Saved                                                                                                     | Found again by                                                  |
+| --------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| an upload that finished, a swatch cut, a version                                                          | the [safety net](#the-redis-safety-net), within about 7 minutes |
+| a Replace, a focal point, a new web file name on a photo with versions, older versions brought up to date | the safety net: each runs as a Replace                          |
+| a .zip                                                                                                    | the safety net                                                  |
+| a swatch cut that took another one's place                                                                | the nightly sweep of the cuts nothing uses (`cut-sweep`)        |
+| files a photo no longer needs (`keptFiles`)                                                               | the daily sweep of kept files                                   |
+| a gift card set for a moment                                                                              | the gift-card round, every 5 minutes from the card's moment     |
+
+Where nothing would say so, the save doesn't depend on that answer: the request is written down in the save's own transaction (`WaitingMediaJobs.keep`) and handed over after it (`send`), as the [messages that follow a change](notifications.md#messages-that-follow-a-change) are. One that Redis doesn't take stays on that list, and its round, every 20 seconds on one API copy, hands it over within about a minute of Redis being back. A row of this kind is kept for 30 days.
+
+| Written down with                                     | The job              | Handed over a second time                                                            |
+| ----------------------------------------------------- | -------------------- | ------------------------------------------------------------------------------------ |
+| a product, for its first photo                        | `reprocess`, primary | The photo is marked by the run that makes its sizes, so they are not asked for again |
+| a product or an attribute, for a cut left             | `drop-cut`           | The cut has gone                                                                     |
+| a file made private, for its public address           | `purge`              | The CDN forgets it once more; the next visitor is refused by Spaces                  |
+| a new web file name on a photo without versions       | `reprocess`, slug    | The run that gave its files the name made its versions, so it isn't asked for again  |
+| a review's edit or rejection, for the photos that go  | `delete-objects`     | The files have gone                                                                  |
+| a Go Live, a waiting one that goes live, and Put back | `page-warm`          | The queue keeps one job per page and moment; asking for a page changes nothing       |
+
+The rows of `purge` and `delete-objects` carry the file names and addresses as they were in the step (`WaitingFiles`), on purpose: the record that named them has gone by then or names others. Nobody renames a stored file, and the job asks the records once more, just before it deletes one, whether any of them names it.
 
 ## PDFs in the worker
 
@@ -235,7 +252,7 @@ Work the safety net does not need to cover:
 - **Gift cards sent at a moment.** The gift-card round (every 5 minutes, in the API) sends every card whose moment has passed straight from the database, whether or not its delayed job survived.
 - **Search changes.** They wait in the `searchOutbox` collection, those of a very large ask in `searchRequestLists` until the drain turns them into rows; the drain is a recurring job, which step 1 brings back.
 - **PDFs.** The API waits for each one; a lost job ends that request, and the person presses again ([PDFs in the worker](#pdfs-in-the-worker)).
-- **Page warms, purges and file deletes.** A lost warm leaves a page cold for its first visitor; a lost delete leaves files the nightly Spaces check reports. A delete is tried for nearly two days before it is given up.
+- **Page warms, purges and file deletes.** Those a save asks for wait beside it while Redis is away ([While Redis is away](#while-redis-is-away)). One that Redis loses after it took it is not asked for again: a lost warm leaves a page cold for its first visitor, and a lost delete leaves files the nightly Spaces check reports. A delete is tried for nearly two days before it is given up.
 
 ## Start-up tasks
 

@@ -13,6 +13,16 @@ export type WaitingMessageKind =
 	| 'media_job';
 
 /**
+ * The names of stored files and the public addresses that a save leaves behind. They are kept as they were in that step, on
+ * purpose: the record that named them has gone by then, or names others, so nothing could be read again. A stored file is
+ * never renamed, and the worker asks the records once more, just before it deletes one, whether any of them names it.
+ */
+export interface WaitingFiles {
+	readonly keys: readonly string[];
+	readonly urls: readonly string[];
+}
+
+/**
  * A message that follows a change, written down in the change's own step and taken off once it is sent. It names the
  * record it is about and nothing of what the message says: no address, no amount, no text. Those are read when it is
  * sent, so nothing here is a copy that could fall behind.
@@ -25,6 +35,8 @@ export interface WaitingMessage {
 	readonly recordId: string;
 	/** What else finds the message again, by id or name: the template, the parcel, the payment. */
 	readonly about: Readonly<Record<string, string>>;
+	/** Stored files to delete, and addresses the CDN is to forget (`media_job` alone). */
+	readonly files?: WaitingFiles;
 }
 
 /**

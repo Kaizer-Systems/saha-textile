@@ -228,7 +228,7 @@ The order, gift card and event senders catch a failed send, log the template and
 
 A message such as "Order confirmed" follows a change that is already saved. A server that stops between the two would lose it, so the message is written down in the change's own transaction and sent right after it. `WaitingMessages` (`apps/api/src/infra/waiting-messages.ts`) keeps the list, `waitingMessages`.
 
-1. **In the transaction:** `keep` adds a row. It names the kind of message and the record it is about, by id. It never holds an address, a name, an amount or a text: they are read when the message is sent, so the row is no copy of anything. A change that is not saved leaves no row.
+1. **In the transaction:** `keep` adds a row. It names the kind of message and the record it is about, by id. It never holds an address, a name, an amount or a text: they are read when the message is sent, so the row is no copy of anything (the file names of a [job for the image worker](queues-and-worker.md#while-redis-is-away) are the one exception). A change that is not saved leaves no row.
 2. **After the transaction:** the same copy sends the message and deletes the row.
 3. **When that copy stopped:** the job `waiting-message-round` (every 20 seconds, one API copy at a time) takes the rows nobody holds. A row is held for one minute, on the database's clock, by the copy that wrote it or took it.
 
@@ -251,9 +251,9 @@ The round looks at the record first and sends only what is still true:
 | Newsletter confirmation          | `newsletter_confirm`  | The guest confirmed, turned offers off or opened an account, or the request was removed                           |
 | Answer to a product question     | `question_answer`     | The question was hidden or deleted, or its product is gone                                                        |
 
-A message is tried once, as before. One that a switch stops, or that MSG91 refuses, ends in the outbox with that status and its row is deleted. Only a fault on our own side (the database did not answer) is tried again, up to five times; a row is deleted after three days whatever happened.
+A message is tried once, as before. One that a switch stops, or that MSG91 refuses, ends in the outbox with that status and its row is deleted. Only a fault on our own side (the database did not answer) is tried again, up to five times; a row is deleted after three days whatever happened, one for the image worker after 30.
 
-The list also holds work for the image worker that follows a save (`media_job`, [While Redis is away](queues-and-worker.md#while-redis-is-away)). Such a row names the photo and the job. Redis not answering is no fault of its own, so it waits until Redis is back.
+The list also holds work for the image worker that follows a save (`media_job`, [While Redis is away](queues-and-worker.md#while-redis-is-away)). Such a row names the photo or the page and the job. Redis not answering is no fault of its own, so it waits until Redis is back.
 
 The link of an invitation and of a customer's activation is worked out from its id with the server's key (`AuthService.messageSecrets`) and only its hash is stored, so another copy sends the same link.
 

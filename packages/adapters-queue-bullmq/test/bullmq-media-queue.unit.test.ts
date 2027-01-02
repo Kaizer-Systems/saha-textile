@@ -112,10 +112,45 @@ describe('BullMqMediaJobQueue', () => {
 			const asked = expect(queue.enqueue(job)).rejects.toThrow('Redis did not answer within 2000 ms');
 			await vi.advanceTimersByTimeAsync(2_000);
 			await asked;
-			// A Redis that answers is never cut short, and leaves no timer behind.
+			// It was slow for once: it has answered since. What it answers is never cut short, and no timer is left behind.
 			await queue.enqueue(job);
 			expect(queueApi.add).toHaveBeenCalledTimes(1);
 			expect(vi.getTimerCount()).toBe(0);
+		});
+
+		it.each([
+			['answers', (over: { answer: (count: number) => void }) => over.answer(0)],
+			[
+				'has ended the connection',
+				(over: { refuse: (error: Error) => void }) => over.refuse(new Error('closed')),
+			],
+		])('refuses every next job at once, until Redis %s', async (_what, ends) => {
+			let over!: { answer: (count: number) => void; refuse: (error: Error) => void };
+			queueApi.getJob.mockImplementationOnce(never).mockImplementationOnce(never);
+			queueApi.count.mockImplementationOnce(
+				() => new Promise<number>((answer, refuse) => (over = { answer, refuse })),
+			);
+			const queue = new BullMqMediaJobQueue(connection, { answerWithinMs: 2_000 });
+			// Two at the same moment wait together, and Redis is asked one question.
+			const first = Promise.allSettled([queue.enqueue(job), queue.enqueue(job)]);
+			await vi.advanceTimersByTimeAsync(2_000);
+			expect((await first).map(({ status }) => status)).toEqual(['rejected', 'rejected']);
+			for (let photo = 0; photo < 100; photo += 1)
+				await expect(queue.enqueue(job)).rejects.toThrow('Redis has not answered');
+			expect(vi.getTimerCount()).toBe(0);
+			expect([queueApi.add, queueApi.count].map((call) => call.mock.calls.length)).toEqual([0, 1]);
+			ends(over);
+			await vi.advanceTimersByTimeAsync(0);
+			await queue.enqueue(job);
+			expect(queueApi.add).toHaveBeenCalledTimes(1);
+		});
+
+		it('passes on what Redis itself refuses, and goes on asking', async () => {
+			queueApi.add.mockRejectedValueOnce(new Error('OOM command not allowed'));
+			const queue = new BullMqMediaJobQueue(connection, { answerWithinMs: 2_000 });
+			await expect(queue.enqueue(job)).rejects.toThrow('OOM command not allowed');
+			await queue.enqueue(job);
+			expect(queueApi.count).not.toHaveBeenCalled();
 		});
 
 		it('waits for Redis as long as it takes in the worker', async () => {

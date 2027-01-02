@@ -15,7 +15,7 @@ import { calendar, dayCell, dayInWords, indianDay, openCalendar, pickDay, pickMo
 import { moveOrder, packFromNotes, paidByCheque, placeOrder } from './order-steps';
 import { pastTheScreen } from './phone-width';
 import { copyProduct } from './product-copy';
-import { ADMIN, pickFrom } from './support';
+import { ADMIN, openDropdown, pickFrom } from './support';
 import { wordKeysOn } from './word-keys';
 
 /**
@@ -1280,7 +1280,13 @@ test.describe('Money screens', () => {
 		const popup = page.locator('.modal-content');
 		await pickFrom(popup.locator('#stl_which'), 'Another provider: type its name');
 		await popup.locator('#stl_provider').fill('Payout test');
-		await pickFrom(popup.locator('#stl_bank'), 'Gateway bank e2e');
+		// Esc shuts an open list alone: the pop-up stays, with what was typed.
+		const bank = popup.locator('#stl_bank');
+		await openDropdown(bank);
+		await page.keyboard.press('Escape');
+		await expect(bank.locator('.select2-container--open')).toHaveCount(0);
+		await pickFrom(bank, 'Gateway bank e2e');
+		await expect(popup.locator('#stl_provider')).toHaveValue('Payout test');
 		await popup.locator('#stl_file').setInputFiles({
 			name: 'payout.csv',
 			mimeType: 'text/csv',

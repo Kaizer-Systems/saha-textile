@@ -292,14 +292,11 @@ export class Hands implements TransactionManagerPort {
 			this.alive();
 			const step: Step = { writes: new Map(), seen: new Map() };
 			let done = false;
-			try {
-				const answer = await asStep(true, () => work(step as unknown as TransactionContext));
-				await this.write(() => {
-					done = this.database.end(step);
-				});
-				if (done) return answer;
-			} finally {
-			}
+			const answer = await asStep(true, () => work(step as unknown as TransactionContext));
+			await this.write(() => {
+				done = this.database.end(step);
+			});
+			if (done) return answer;
 		}
 	}
 

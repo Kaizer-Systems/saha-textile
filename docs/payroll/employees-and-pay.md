@@ -3,7 +3,7 @@ title: Employees and pay
 description: The employee record and its sealed personal numbers, salary structures built from the monthly gross or the yearly CTC, revising pay, increment cycles, arrears, revision letters, advances and money paid over.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 search_keywords: employee record aadhaar bank account sealed masked PAYROLL_PII_KEY pan uan esi number salary structure template ctc gross basic da hra special conveyance revise pay revision increment cycle rating plan arrears extra day arrears revision letter advance loan recovery overpayment paid over minimum wage skill level
 source_of_truth:
     - packages/contracts/src/payroll.ts
@@ -72,6 +72,7 @@ Rules of the record:
 - **Saved over the version read.** A change sends the record's `version`; a save that finds a later one is refused with `employee_changed` (409).
 - **A login is one person's.** The form's **Login** list holds every admin account by name and email (`GET /admin/payroll/employees/logins`, `payroll.edit`, so the person who keeps the employees needs no right to open Users). An account linked to another employee is shown with that person's name and cannot be picked. The save refuses a login another employee has with `employee_login_taken` (409); two saves at the same moment are decided by the unique key on the login, listed in `packages/adapters-db-mongo/src/once-per.ts` and built by release step `0069-employee-login-key`. Without a login the person cannot use My attendance, and the form says so under the list; it also says so of a login that is switched off, and of one that does not hold `attendance.use`. A person taken on again has a new record: the login is first taken off the old one.
 - **Linking is logged, and unlinking loses nothing.** Each change of the login writes `payroll.employee.login` to the audit log with the login before and after. Attendance, leave and pay are kept by the employee, never by the login. Users shows the employee a login is linked to, read only, to a reader with `payroll.edit`.
+- **A changed name** asks which kind of change it is once payslips carry the old one ([When a detail changes](../admin/detail-changes.md)). The new name goes onto the person's row in every run that is not paid yet, in the same save; a paid month keeps the name it was paid under.
 - **A person is never deleted.** A leaving day ends the roll; the record, its runs and its letters stay.
 
 ### The pension scheme's tick

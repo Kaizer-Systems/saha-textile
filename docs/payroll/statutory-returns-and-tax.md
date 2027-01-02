@@ -3,7 +3,7 @@ title: Statutory returns and tax
 description: How payroll works out provident fund, ESI, professional tax, the labour welfare fund, gratuity and bonus, income tax under both regimes and the month's TDS, and the returns that follow - portal files, due days, marking filed, paying, and Form 16 Part B.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 search_keywords: provident fund pf eps edli ecr esi esic professional tax labour welfare fund lwf gratuity provision statutory bonus code on wages income tax new regime old regime declaration proof hra 80c section 126 home loan tds 24q form 16 part b statutory returns due date challan trrn mark filed paid late contributions 36(1)(va) statutory dues tan
 source_of_truth:
     - packages/contracts/src/payroll.ts
@@ -241,7 +241,7 @@ The row keeps the working the month used (`tax`): the regime, the year's salary,
 
 Posting a run credits the month's TDS to TDS payable: each payslip's TDS line and any **Tax adjustment** added to it ([a tax adjustment is income tax](./payroll-runs-and-payslips.md#editing-payslips)). The money is paid by challan on Accounts › TDS payable, which lists the posted runs' salary TDS beside the other deductions ([TDS payable and challans](../accounts/tds.md#tds-payable-and-challans)).
 
-The return of TDS on salary is one per return period. What it is called follows the law in force for the period's last day (`RS-TDS-FORMS`): Form 138 from April 2026, Form 24Q before; the list shows it beside the return's name. The periods and the return's due day come from the TDS due-date rules (`RS-TDS-DUE`, its `TDS-RETURN` entries; see [Tax rule sets](../accounts/tax-rule-sets.md#rs-tds-due-tds-and-tan-due-dates)), read for the period's last month; with the rule set not installed, the returns list is refused with `tds_due_dates_not_installed`. A period's return is **Ready** once its last month is over. Its file (`Form-<form>-<from>-to-<to>.csv`) lists, per person and month with TDS: PAN, Employee, Month, Paid on, Salary paid (with a bonus paid in the month) and TDS deducted.
+The return of TDS on salary is one per return period. What it is called follows the law in force for the period's last day (`RS-TDS-FORMS`): Form 138 from April 2026, Form 24Q before; the list shows it beside the return's name. The periods and the return's due day come from the TDS due-date rules (`RS-TDS-DUE`, its `TDS-RETURN` entries; see [Tax rule sets](../accounts/tax-rule-sets.md#rs-tds-due-tds-and-tan-due-dates)), read for the period's last month; with the rule set not installed, the returns list is refused with `tds_due_dates_not_installed`. A period's return is **Ready** once its last month is over. Its file (`Form-<form>-<from>-to-<to>.csv`, or `Salary-TDS-<from>-to-<to>.csv` while no entry names the form) lists, per person and month with TDS: PAN, Employee, Month, Paid on, Salary paid (with a bonus paid in the month) and TDS deducted.
 
 ## Form 16 Part B
 

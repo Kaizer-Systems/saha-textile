@@ -3,7 +3,7 @@ title: Cash
 description: Cash boxes and their notes and coins, the day's cash sheet opened by counting the float and closed by a blind count, the ten ways a manager settles a difference, cash entered after its day's sheet was closed, cash from one buyer and to one person against the income-tax limits, petty expenses, refills of a fixed float, and staff expense claims.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 search_keywords: cash box till petty cash float denominations notes coins day sheet blind count count again difference short over settle suspense write off theft counterfeit recover staff late cash entry closed sheet explained by left to settle petty expense refill expense claim reimbursement 40A(3) cash limit paid anyway not deductible exception rule 6DD rule 26 RS-CASH-EXCEPTIONS
 source_of_truth:
     - packages/contracts/src/cash.ts
@@ -35,11 +35,11 @@ Every location keeps its cash in boxes: a till counted every day, or a petty cas
 
 **Notes and coins to count**: what is in circulation is on; the ₹2000 note and the rare ₹5, ₹2 and ₹1 notes are off and can be switched on. **Rules**: the amount above which a petty expense needs a bill, how many days an unexplained excess stays in suspense, and the difference a close accepts by itself (0: every difference goes to a manager).
 
-**Save** keeps the boxes, the notes and coins and the rules together. When one row is refused (a location that is gone, a box moved while its sheet is open), nothing is saved and no ledger is renamed. The ledger of a new box is made first, on its own: after a refusal it stays in the chart with nothing on it, and the next Save under the same name uses it.
+**Save** keeps the boxes, the notes and coins and the rules together. When one row is refused (a location that is gone, a box moved while its sheet is open), nothing is saved and no ledger is renamed. A new box's ledger is made in the same step, so a refused save leaves none behind; a ledger of that name that stands there with nothing on it is taken instead of a second one.
 
 The page is saved from the copy it was filled from. When somebody else has saved it since, **Save** answers "Someone else saved this first. Reload to see their changes." and writes nothing, so a float or a rule they changed isn't put back; what was typed stays on the page. While nothing was typed, the page shows their changes by itself.
 
-A box's ledger always carries the names of today. Renaming a box here renames its ledger in the same save, and so does renaming the location under Settings › Locations, for every box there, each with its line in the edit log. When a location is renamed while this page is saved, the one that finishes second works from what the first saved (a turn in `cashTurns`). Papers already printed keep the name of their day.
+A box's ledger always carries the names of today. Renaming a box here renames its ledger in the same save, and so does renaming the location under Settings › Locations, for every box there, each with its line in the edit log. A name typed ahead there reaches the ledgers on the day it begins. When a location is renamed while this page is saved, the one that finishes second works from what the first saved (a turn in `cashTurns`). Papers already printed keep the name of their day.
 
 ## The day's sheet
 
@@ -222,7 +222,7 @@ Version 3 of the shared chart (`CH-COMMON`) adds the Petty expenses group with e
 
 Cash follows the person's locations through [the place guard](../backend/security-and-identity.md). The lists, today's sheet and the petty check cover the locations the person works at, and are refused (`403 location_out_of_scope`) for someone who works at none. A sheet, a box's refill and a claim open at a location the person may see, and every step on them (opening a sheet on a box, counting, submitting, settling, a move and receiving it, a refill, deciding a claim) needs the person to work at the record's location. A new claim names its location (`location_needed` without one). Saving the settings, and releasing the suspense amounts that are due (every location's at once), need every location.
 
-A count, a cash move typed on the sheet, a petty expense, a refill and a claim each carry a one-time key. Pressed twice, or sent again after a lost answer, they count once and answer as the first time ([Saves that add something once](../backend/adds-once.md)).
+A new box, a count, a cash move typed on the sheet, a petty expense, a refill and a claim each carry a one-time key. Pressed twice, or sent again after a lost answer, they count once and answer as the first time ([Saves that add something once](../backend/adds-once.md)).
 
 ## Collections
 

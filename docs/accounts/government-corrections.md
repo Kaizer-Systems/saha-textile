@@ -3,7 +3,7 @@ title: Government corrections
 description: Corrections filed with, or demanded by, the government for a period already filed or a year already closed; the demand split into tax, interest, late fee and penalty; payments with challans, payments under protest, the appeal's decision and refunds, each posted in the open year naming the year it belongs to; the contingent liabilities note and the prior-period line in the statements.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 search_keywords: government corrections GC register demand order assessment order DRC-03 GSTR-1 amendment revised income-tax return TDS correction statement challan CIN CPIN BSR tax paid under protest appeal pre-deposit contingent liability prior-period items tax for earlier years interest on taxes late fee penalty not allowed refund interest drawings finalised year
 source_of_truth:
     - packages/contracts/src/gov-corrections.ts
@@ -161,7 +161,7 @@ happened, the day it happened (the challan's, the appeal's, the decision's), who
 | `POST` | `/admin/accounts/gov-corrections/:id/payments` | `accounts.post`  | Add a payment, a payment under protest or a refund |
 | `POST` | `/admin/accounts/gov-corrections/:id/decision` | `accounts.lock`  | Record the decision on an appeal                   |
 
-Every change takes the version read and is refused with `gov_correction_changed` when someone saved first.
+Every change takes the version read and is refused with `gov_correction_changed` when someone saved first. A new correction and a payment are added once, however often the same form is sent ([Saves that add something once](../backend/adds-once.md)).
 
 The register follows the person's locations through [the place guard](../backend/security-and-identity.md): the list
 shows the corrections at the locations they may see, a correction opens at such a location, and adding one (at the

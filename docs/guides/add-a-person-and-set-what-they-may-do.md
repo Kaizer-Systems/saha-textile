@@ -3,7 +3,7 @@ title: Add a person and set what they may do
 description: Invite someone to the admin, choose their role, give an extra permission, set the locations they work at and can only look at, make or change a role, switch a person off, and read what anyone changed.
 status: implemented
 audience: [beginner, operator]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 search_keywords: add user invite person staff ID role extra permission needs care locations works here can only look reach works at every location home switch off send the invite again withdraw accept invitation password PIN add role copy as a new role level staff admin administrator audit trail what a person can do
 source_of_truth:
     - apps/admin/src/app/features/user
@@ -80,7 +80,7 @@ Some steps are kept out of every role on purpose, and are given as extra permiss
 6. Read the summary on the right, **What they can do**: the role and extras, the level, the locations, the cash sheets they see and how they sign in.
 7. Press **Send invite**.
 
-The software emails the person a link to set their password, and the screen confirms with the staff ID it gave them. If it says "We could not send the email just now", the invitation is saved all the same: send it again from the Users list (see [While the invitation waits](#while-the-invitation-waits)). The account does not exist until the person accepts; the role, extras and locations apply the moment they do.
+The software emails the person a link to set their password, and the screen confirms with the staff ID it gave them. "Email: Waiting" means the email goes by itself in a while. If it says "We could not send the email just now", the invitation is saved all the same: send it again from the Users list (see [While the invitation waits](#while-the-invitation-waits)). The account does not exist until the person accepts; the role, extras and locations apply the moment they do.
 
 ### What the person does
 
@@ -137,7 +137,7 @@ Each extra shows who gave it and when. The cross beside one takes it away at onc
 
 1. Open **Users › All Users**. Filter by role, location or status, or search by name, email or staff ID.
 2. Press **Edit** on the person. The email and the staff ID cannot be changed.
-3. Change the names, the **Role**, the **Locations** or the **Status**, and press **Save changes**. Each part is saved in turn; if one is refused, the screen says why and the parts before it stay saved.
+3. Change the names, the **Role**, the **Locations** or the **Status**, and press **Save changes**. Everything you changed is saved together. If one part is refused, the screen says why under it and nothing is saved.
 
 For a reader who may change employees (**Prepare payroll**), Edit User also shows the **Employee** this login belongs to. A login linked to nobody can't open My attendance. The link is changed on the person's form in **Payroll › Employees**.
 

@@ -3,7 +3,7 @@ title: Deployment overview
 description: How the platform is packaged and configured for deployment.
 status: implemented
 audience: [operator, backend]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 source_of_truth:
     - apps/api/.env.example
     - docker/mongo/docker-compose.yml

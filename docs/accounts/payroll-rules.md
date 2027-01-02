@@ -3,7 +3,7 @@ title: Payroll rules
 description: Dated versions of the payroll rules, with professional tax and the labour welfare fund kept per State and applied by each employee's work location.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 search_keywords: payroll rules version professional tax labour welfare fund state slab half-yearly yearly due day work location women slabs february exemption actual pay starting set income tax slabs regime rebate surcharge bonus wages code on wages leave types PF ESI rates ceiling feature switches
 source_of_truth:
     - packages/contracts/src/payroll.ts
@@ -54,7 +54,7 @@ works at, and a day, a leave request or a penalty is changed only for an employe
 
 PF and EPS (rates and wage ceiling), ESI (rates and gross limit), EPF administration charges and EDLI, the
 headcounts at which PF, ESI, bonus and gratuity apply, the gratuity working, the most that may be deducted from a
-month's pay, and the PF and ESI due days.
+month's pay, and the PF and ESI due days. The ages the pension scheme ends at, and how the month of that birthday is worked, are law values of their own in `RS-LABOUR`, read on the month's last day ([The month the pension scheme ends in](../payroll/statutory-returns-and-tax.md#the-month-the-pension-scheme-ends-in)).
 
 ## The Feature switches
 

@@ -184,17 +184,19 @@ export async function discountShop(
 		gstin: gstin('19', 'AAACP1234A'),
 		pan: 'AAACP1234A',
 	});
-	await buy(app, {
-		supplierId: supplier.id,
-		locationId: barasat,
-		number: 'PW-1',
-		date: today,
-		lines: standing('barasat').map(({ id, costINR }) => ({
-			variantId: `v_${id}`,
-			quantity: 20,
-			unitPriceINR: costINR,
-		})),
-	});
+	const inBarasat = standing('barasat').map(({ id, costINR }) => ({
+		variantId: `v_${id}`,
+		quantity: 20,
+		unitPriceINR: costINR,
+	}));
+	if (inBarasat.length)
+		await buy(app, {
+			supplierId: supplier.id,
+			locationId: barasat,
+			number: 'PW-1',
+			date: today,
+			lines: inBarasat,
+		});
 	await delivery(0);
 	let shoppers = 0;
 	/** Who buys now. */

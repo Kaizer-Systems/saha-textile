@@ -262,8 +262,9 @@ describe.skipIf(!canRun() || process.env.RUN_REDIS_IT !== '1')(
 			startWorker();
 			await workerIsIdle();
 			// Once Redis is back, what was asked of it meanwhile arrives as well: none of it does more.
-			expect(doneWith(old)[0]).toBe('dropped');
-			expect(new Set(doneWith(old).slice(1))).toEqual(new Set(['gone']));
+			// Two of them may run side by side, so one deletes it and the others find it gone, in any order.
+			expect(doneWith(old).filter((outcome) => outcome === 'dropped')).toHaveLength(1);
+			expect(new Set(doneWith(old).filter((outcome) => outcome !== 'dropped'))).toEqual(new Set(['gone']));
 			expect(await photos.findById(old)).toBeNull();
 			expect(await photos.findById(next)).not.toBeNull();
 		});

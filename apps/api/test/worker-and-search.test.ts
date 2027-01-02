@@ -219,6 +219,7 @@ vi.mock('@saha-textile/adapters-db-mongo', () => {
 		MongoRoleRepository: plain,
 		MongoSavedBlockRepository: plain,
 		MongoMediaAssetRepository: class {
+			whereUsed = async () => new Map();
 			listStaleForRole = hoisted.stale;
 			findManyByIds = hoisted.photos;
 			holdFiles = async () => 'hold_1';

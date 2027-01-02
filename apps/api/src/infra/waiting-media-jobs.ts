@@ -71,9 +71,7 @@ const rowOf = (job: FollowingMediaJob): WaitingMessage => {
 		case 'drop-cut':
 			return row(`${type}:${job.assetId}`, job.assetId, { about: { type } });
 		case 'page-warm':
-			return row(`${type}:${job.pageType}:${job.at}`, job.pageType, {
-				about: { type, at: job.at, notBefore: new Date(Date.parse(job.at) + WARM_AFTER_MS).toISOString() },
-			});
+			return row(`${type}:${job.pageType}:${job.at}`, job.pageType, { about: { type, at: job.at } });
 		case 'purge':
 			return row(`${type}:${randomUUID()}`, job.assetId, {
 				about: { type },
@@ -142,9 +140,11 @@ export class WaitingMediaJobs implements FilesThatGo {
 		const job = await this.jobOf(row);
 		if (!job) return 'done';
 		const { notBefore } = row.about;
-		const asked = notBefore
-			? this.queue.enqueue(job, { delayMs: Math.max(0, Date.parse(notBefore) - Date.now()) })
-			: this.queue.enqueue(job);
+		const until = (moment: string) => Math.max(0, Date.parse(moment) - Date.now());
+		let wait: { delayMs: number } | undefined;
+		if (job.type === 'page-warm') wait = { delayMs: until(job.at) + WARM_AFTER_MS };
+		else if (notBefore) wait = { delayMs: until(notBefore) };
+		const asked = wait ? this.queue.enqueue(job, wait) : this.queue.enqueue(job);
 		return asked.then(
 			() => 'done',
 			() => 'held',

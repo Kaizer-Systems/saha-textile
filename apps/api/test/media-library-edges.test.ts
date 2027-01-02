@@ -959,7 +959,7 @@ describe('the lists that only fill with folders, stars and older trash', () => {
 			trashedAt: '2026-01-01T00:00:00.000Z',
 		});
 		expect(await h.service.purgeTrash(NOW)).toBeGreaterThan(0);
-		const urls = h.jobs.flatMap((job) => job.photos ?? []).flatMap((photo) => photo.urls);
+		const urls = h.jobs.flatMap((job) => job.urls ?? []);
 		expect(urls.some((url) => url.startsWith('https://cdn.test/'))).toBe(true);
 	});
 

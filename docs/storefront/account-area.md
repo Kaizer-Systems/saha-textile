@@ -81,7 +81,7 @@ Signing in also triggers three follow-ups elsewhere in the app:
 
 - The wishlist merges the guest list into the account (see [Wishlist](#wishlist)).
 - The cookie box sends this browser's cookie decision to the account, or takes the account's decision on a browser that has none (see [Cookie consent](./cookie-consent.md#the-record-on-the-server)).
-- A **Notify me** pressed while signed out is replayed: the sign-in page reads the saved product and variant from `sessionStorage` and posts the stock alert.
+- A **Notify me** pressed while signed out is sent after any way of signing in, on the next page, and kept until the API has answered ([Notify me across sign-in](../business-flows/cart-and-intent.md#notify-me-across-sign-in)).
 
 ## Sign-up
 

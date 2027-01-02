@@ -12,6 +12,7 @@ source_of_truth:
     - apps/storefront/src/app/core/guards/auth.guard.ts
     - apps/storefront/src/app/core/state/wishlist/wishlist.store.ts
     - apps/storefront/src/app/core/catalog/notify-intent.ts
+    - apps/storefront/src/app/core/catalog/kept-stock-alerts.ts
     - apps/storefront/src/app/features/auth/login/login.ts
     - packages/contracts/src/cart.ts
     - docs/engineering-live-context/codex-auth-architecture-db-and-request-plan.mdx
@@ -45,7 +46,7 @@ The cart is found from the session or the httpOnly `st_guest` cookie, never from
 | User cart              | Signed-in customer                     | Kept until the order is placed, which consumes it   | Cross-device cart                           |
 | Sign-in return address | The browser session                    | Until sign-in completes                             | Return to the page the guard stopped        |
 | Guest wishlist         | `st_wishlist` cookie                   | Browser session; at most 50 product ids             | Hearts before sign-in                       |
-| Notify me request      | `st_notify_intent` in `sessionStorage` | 30 minutes, or until the sign-in page uses it       | A guest's Notify me, finished after sign-in |
+| Notify me request      | `st_notify_intent` in `sessionStorage` | 30 minutes, or until the API answers it             | A guest's Notify me, finished after sign-in |
 
 The guest cart stores only a hash of the cookie value (`guestToken`). After the token key is changed, the previous key is also accepted for 30 days; a cart found under it is stored again under the current key.
 
@@ -102,15 +103,26 @@ Pieces the shopper's own unpaid orders keep count as in stock in their bag, whet
 
 ## Account-bound actions
 
-| Action              | Guest behaviour                                                                                              | After sign-in                                                               |
-| ------------------- | ------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------- |
-| Wishlist            | Saved in the `st_wishlist` session cookie                                                                    | The guest list merges into the account and the cookie is cleared            |
-| Proceed to checkout | The guard asks for sign-in                                                                                   | The shopper returns to checkout with the merged cart                        |
-| Notify me           | The product and variant are kept in `sessionStorage` (`st_notify_intent`) and the shopper is sent to sign in | The sign-in page asks for the stock alert itself, then sends the shopper on |
+| Action              | Guest behaviour                                                                                              | After sign-in                                                    |
+| ------------------- | ------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------- |
+| Wishlist            | Saved in the `st_wishlist` session cookie                                                                    | The guest list merges into the account and the cookie is cleared |
+| Proceed to checkout | The guard asks for sign-in                                                                                   | The shopper returns to checkout with the merged cart             |
+| Notify me           | The product and variant are kept in `sessionStorage` (`st_notify_intent`) and the shopper is sent to sign in | The shop sends the request by itself and says that it is saved   |
 
 ### Notify me across sign-in
 
-**Notify me** on a product that is out of stock needs an account. For a guest, the product page keeps the product's slug and the chosen variant's SKU in `sessionStorage` under `st_notify_intent` (`core/catalog/notify-intent.ts`) and opens the sign-in page. When the sign-in page completes a sign-in, by password or by one-time code, it reads the kept request, removes it, and posts it to `POST /catalog/products/:slug/stock-alerts` before it sends the shopper on. A request older than 30 minutes is ignored. The request lives in the tab's session storage, so it does not survive closing the tab, and only the sign-in page reads it: a shopper who signs up or signs in with Google or Facebook presses Notify me again on the product page.
+**Notify me** on a product that is out of stock needs an account. For a guest, the product page keeps the product's slug and the chosen variant's SKU in `sessionStorage` under `st_notify_intent` (`core/catalog/notify-intent.ts`) and opens the sign-in page. Requests for several products are kept beside each other.
+
+`KeptStockAlerts` (`core/catalog/kept-stock-alerts.ts`) runs on every page. It sends what is kept to `POST /catalog/products/:slug/stock-alerts` on the first page after a sign-in, whichever way the shopper signed in: password, one-time code, Google, Facebook or sign-up.
+
+| The API's answer                                 | What happens to the request                          | What the shopper reads                          |
+| ------------------------------------------------ | ---------------------------------------------------- | ----------------------------------------------- |
+| Saved                                            | Removed                                              | "We will email you when this is back in stock." |
+| Refused, for example because the product is gone | Removed                                              | The reason                                      |
+| None, or an outage                               | Kept, and sent again at the next page                | That something went wrong, once per page load   |
+| The session has ended                            | Kept, and sent when the same customer signs in again | Nothing                                         |
+
+A request is sent for one account only: one that went unanswered for a customer is removed when somebody else signs in. The API keeps one row for each customer and variant, so a request sent twice is saved once. A request older than 30 minutes is removed. It lives in the tab's session storage, so it does not survive closing the tab, and a link from an email opened in another tab doesn't find it.
 
 ## Without a connection
 
@@ -119,7 +131,7 @@ The cart page follows the browser's connection (`OnlineStatus`). Offline, it dra
 ## Limitations
 
 - Save-for-later does not exist.
-- Notify me is the only guest action finished after sign-in, and only by the sign-in page (password or one-time code). Any other account-bound action is taken again on the page the guard returns the shopper to.
+- Notify me is the only guest action finished after sign-in. Any other account-bound action is taken again on the page the guard returns the shopper to.
 - Cart changes are not queued offline; a change needs a connection.
 - Merged quantities are not capped at available stock; a line over stock reads `limited`.
 

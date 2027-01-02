@@ -452,8 +452,13 @@ export const SCREENS = [
 		named: [`${ADMIN}/core/purchasing/purchase-refusal.ts`, 'PURCHASE_NAMED'],
 		contracts: { files: ['inventory.ts', 'purchasing.ts'], start: /_/ },
 	},
-	// Users, Roles and an invitation (`refusalKey` in core/admin-users/refusals.ts); Settings › Notifications.
-	...['admin/admin-users.service.ts', 'admin/roles.service.ts', 'auth/admin-invite.service.ts'].map((file) => ({
+	// Users, Roles, an invitation and a PIN (`refusalKey` in core/admin-users/refusals.ts); Settings › Notifications.
+	...[
+		'admin/admin-users.service.ts',
+		'admin/roles.service.ts',
+		'auth/admin-invite.service.ts',
+		'auth/pin-policy.ts',
+	].map((file) => ({
 		file,
 		prefix: 'ur_refused_',
 		listed: [`${ADMIN}/core/admin-users/refusals.ts`, 'USER_ROLE_REFUSALS'],

@@ -548,6 +548,9 @@ describe.skipIf(!canRun())('an accounts step and its line in the edit log', { ti
 			});
 		});
 
+		const nextNumber = (number: string | null) =>
+			String(number).replace(/\d+$/, (digits) => String(Number(digits) + 1).padStart(digits.length, '0'));
+
 		it('a new self-invoice made and issued in one step, with its two lines or not at all', async () => {
 			const rent = async () => {
 				const write = SelfInvoiceIssueNew.parse(await rentOf('2026-10'));
@@ -555,9 +558,12 @@ describe.skipIf(!canRun())('an accounts step and its line in the edit log', { ti
 			};
 			// Its last part refused, the step leaves no draft, no number, no entry in the books and no line of its making.
 			const made = () => AuditLogModel.countDocuments({ action: 'selfInvoice.create' });
+			const before = await (await rent())();
 			const had = await made();
 			const { done, line } = await oneWithItsLine('selfInvoice.issue', await rent());
 			expect(done).toMatchObject({ status: 'issued', version: 1, journalVoucherId: expect.any(String) });
+			// The one refused before it, in its last part, gave no number away: this one has the very number it would have had.
+			expect(done.number).toBe(nextNumber(before.number));
 			expect(line).toMatchObject({ entityId: done.id, metadata: { number: done.number, late: false } });
 			expect(await made()).toBe(had + 1);
 			const other = await oneWithItsLine('selfInvoice.create', await rent());

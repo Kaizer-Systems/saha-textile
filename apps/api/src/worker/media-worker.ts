@@ -40,6 +40,7 @@ import {
 	MongoJobLeaseRepository,
 	MongoJobRunRepository,
 	MongoMediaWaitingWorkRepository,
+	MongoWaitingMessageRepository,
 	photosStoppedAtEmailFolder,
 } from '@saha-textile/adapters-db-mongo';
 import { YazlZipArchive } from '@saha-textile/adapters-archive-zip';
@@ -109,6 +110,8 @@ import { CountryOffer } from '../countries/country-offer';
 import { LanguageStore } from '../languages/language-store';
 import { LogOnlyCdnPurgeAdapter } from '../infra/log-only-cdn-purge.adapter';
 import { buildNotificationPort } from '../infra/notification-factory';
+import { WaitingMediaJobs } from '../infra/waiting-media-jobs';
+import { WaitingMessages } from '../infra/waiting-messages';
 import { MeilisearchSearch, noProductsLoaded } from '../search/meilisearch-search';
 import { catchUpSearch, drainSearchQueue, nightlySearchCheck } from '../search/search-release';
 import { composePageBuilderJobs } from '../page-builder/page-go-live.worker';
@@ -292,6 +295,7 @@ export const composeMediaWorker = async (config: AppConfig) => {
 
 	// Page Builder (step 7): Go Lives waiting for pictures, the nightly check and History upkeep.
 	const pageBuilder = composePageBuilderJobs(languages, storage, queue);
+	const filesGo = new WaitingMediaJobs(new WaitingMessages(new MongoWaitingMessageRepository()), queue, assets);
 
 	const plainHandlers: MediaJobHandlers = {
 		'page-go-live-waiting': async () => {
@@ -434,6 +438,8 @@ export const composeMediaWorker = async (config: AppConfig) => {
 					emailPictures,
 					storage,
 					cdn,
+					queue,
+					now,
 					transactions,
 					record: mediaLine,
 				},
@@ -441,7 +447,7 @@ export const composeMediaWorker = async (config: AppConfig) => {
 			),
 		'delete-objects': async (job) => {
 			const files = await deleteFiles({ assets, emailPictures, storage, cdn, queue, now }, job);
-			if (files.kept) logger.log(`Files: ${files.kept} not deleted, a photo or Clean up names them`);
+			if (files.kept) logger.log(`Files: ${files.kept} not deleted, something still names them`);
 			if (files.unknown.length)
 				logger.warn(`Files not deleted, they belong to no photo: ${files.unknown.slice(0, 20).join(', ')}`);
 			return files;
@@ -571,7 +577,7 @@ export const composeMediaWorker = async (config: AppConfig) => {
 					assets,
 					stars: new MongoMediaFavouriteRepository(),
 					links: new MongoShareLinkRepository(),
-					queue,
+					filesGo,
 					publicUrl: (key) => storage.getUrl(key),
 					transactions,
 					record: mediaLine,

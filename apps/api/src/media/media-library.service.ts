@@ -204,6 +204,8 @@ export class MediaLibraryService {
 		private readonly storageCheck: MediaStorageService,
 		@Inject(MEDIA_PROFILE_REPOSITORY) private readonly profiles: Pick<MediaProfileRepository, 'findByKey'>,
 		@Inject(ADMIN_USER_REPOSITORY) private readonly admins: Pick<AdminUserRepository, 'findById'>,
+		/** The image worker's jobs that follow a save: the files of what was deleted, an address to forget. */
+		@Inject(WaitingMediaJobs) private readonly follows: WaitingMediaJobs,
 		/** Email pictures of photos deleted for good are recorded for Clean up, never deleted (media step 3f). */
 		@Optional() @Inject(EMAIL_PICTURE_REPOSITORY) private readonly emailPictures?: EmailPictureRepository,
 		/** The shop's languages, for a photo's missing alt text (D14). */
@@ -214,8 +216,6 @@ export class MediaLibraryService {
 		@Optional() @Inject(MEDIA_CUT_REPOSITORY) private readonly cuts?: MediaCutRepository,
 		/** Not optional where the app wires it. */
 		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort | null = null,
-		/** Not optional where the app wires it. */
-		@Inject(WaitingMediaJobs) private readonly follows: WaitingMediaJobs | null = null,
 	) {}
 
 	/**
@@ -610,12 +610,14 @@ export class MediaLibraryService {
 
 	/**
 	 * Deletes for good what is in Trash (A20): the records at once, the stored files through a
-	 * queued job that also clears the CDN. Cannot be undone. The nightly purge shares this code.
+	 * queued job that also clears the CDN. Cannot be undone. The nightly purge shares this code. A photo that
+	 * something uses by now stays in Trash and is named.
 	 */
 	async deleteForever(actor: string, selection: MediaSelection): Promise<MediaOperationResult> {
 		const result = await deleteMediaForever(this.deleteDeps(actor), selection);
 		if (!result.ok) throw refuse(result.reason);
-		return { done: result.done, inUse: [], undoId: null };
+		const inUse = result.inUse.map(({ asset, usedOn }) => this.usedRow(asset, usedOn));
+		return { done: result.done, inUse, undoId: null };
 	}
 
 	/** Items trashed 30 days ago are removed for good (the worker runs the same use case nightly). */
@@ -631,7 +633,7 @@ export class MediaLibraryService {
 			assets: this.assets,
 			stars: this.stars,
 			links: this.links,
-			queue: this.queue,
+			filesGo: this.follows,
 			transactions: this.transactions,
 			publicUrl: (key: string) => this.storage.getUrl(key),
 			record: (action: string, metadata: Record<string, unknown>) => this.record(actor, action, metadata),
@@ -849,8 +851,8 @@ export class MediaLibraryService {
 	 * An upload this admin started and will not finish (cancelled, or failed for good): the record,
 	 * anything that reached Spaces, and its storage hold go. Only an unfinished upload of one's own.
 	 *
-	 * The file's deletion is queued first and waits until the record has gone, so a stop leaves no file behind. An upload that
-	 * finishes in the same second keeps its record, and the record its file.
+	 * The record goes in one step with the name of its file, so a stop leaves no file behind. The browser may still be sending
+	 * it, so it goes a little later. An upload that finishes in the same second keeps its record, and the record its file.
 	 */
 	async cancelUpload(actor: string, id: string, uploadId?: string): Promise<void> {
 		const asset = await this.requireUnfinished(actor, id);
@@ -860,9 +862,13 @@ export class MediaLibraryService {
 			// Parts already stored would otherwise stay billed until Spaces drops them.
 			await this.storage.abortMultipartUpload({ key, uploadId }).catch(() => undefined);
 		}
-		await this.queue.enqueue({ type: 'delete-objects', keys: [key], urls: [] }, { delayMs: FILES_WAIT_MS });
-		if (!(await this.assets.hardDelete(id, ['awaiting_upload'])))
-			throw new NotFoundException(codedRefusal('media_upload_not_found', 'Upload not found', 'file'));
+		const rows = await this.step(async (context) => {
+			if (!(await this.assets.hardDelete(id, ['awaiting_upload'])))
+				throw new NotFoundException(codedRefusal('media_upload_not_found', 'Upload not found', 'file'));
+			const notBefore = new Date(Date.now() + FILES_WAIT_MS).toISOString();
+			return this.follows.keep([{ type: 'delete-objects', keys: [key], urls: [], notBefore }], context);
+		});
+		await this.follows.send(rows);
 		await this.storageCheck.release(`res_${id}`);
 	}
 
@@ -975,10 +981,10 @@ export class MediaLibraryService {
 			const waiting = await this.step(async (context) => {
 				await this.assets.change(id, { visibility });
 				await this.record(actor, 'media.visibility', { name: fileName(asset), visibility }, id, context);
-				if (visibility === 'public' || !this.follows) return [];
+				if (visibility === 'public') return [];
 				return this.follows.keep([{ type: 'purge', assetId: id, urls }], context);
 			});
-			await this.follows?.send(waiting);
+			await this.follows.send(waiting);
 		}
 		return { done: 1, inUse: [], undoId: null };
 	}
@@ -1348,17 +1354,7 @@ export class MediaLibraryService {
 		const used = await this.files.whereUsed(candidates.map((asset) => asset.id));
 		const inUse = candidates.flatMap((asset) => {
 			const usedOn = used.get(asset.id) ?? [];
-			return usedOn.length
-				? [
-						{
-							id: asset.id,
-							name: fileName(asset),
-							usedOn,
-							bytes: storedBytes(asset),
-							thumbnailUrl: this.thumbnailOf(asset),
-						},
-					]
-				: [];
+			return usedOn.length ? [this.usedRow(asset, usedOn)] : [];
 		});
 		// A folder holding an image the website uses stays put, with everything in it.
 		const blockedFolders = new Set<string>();
@@ -1383,6 +1379,17 @@ export class MediaLibraryService {
 			(asset) => !blockedIds.has(asset.id) && !asset.trashedAt && !blockedFolders.has(asset.folderId as string),
 		);
 		return { folders, candidates, inUse, trashFolders, trashFiles, insideTrashed };
+	}
+
+	/** A photo that stays because something uses it, as the Media page names it. */
+	private usedRow(asset: MediaAsset, usedOn: string[]): MediaOperationResult['inUse'][number] {
+		return {
+			id: asset.id,
+			name: fileName(asset),
+			usedOn,
+			bytes: storedBytes(asset),
+			thumbnailUrl: this.thumbnailOf(asset),
+		};
 	}
 
 	private cleanName(typed: string): string {

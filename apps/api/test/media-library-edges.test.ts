@@ -11,6 +11,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { LanguageStore } from '../src/languages/language-store';
 import { MediaLibraryService } from '../src/media/media-library.service';
 import { changeIn } from './media-asset-change';
+import { mediaJobsInMemory } from './waiting-messages-copy';
 
 /** The Media page's in-memory stores, as media-library.test.ts builds them, with the stores handed back. */
 function harness() {
@@ -286,6 +287,7 @@ function harness() {
 			},
 		},
 		{ findById: async (id: string) => (id === 'adm_1' ? { displayName: 'Moulik' } : null) } as never,
+		mediaJobsInMemory(queue, assetRepo).service,
 		undefined,
 		LanguageStore.fixed(['en', 'bn']),
 		// Settings › Languages' Photos to-do: these two photos the website shows lack বাংলা alt text.

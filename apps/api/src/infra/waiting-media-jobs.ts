@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import {
 	type FileDeletions,
+	type FilesThatGo,
 	type FilesToDelete,
 	type MediaAssetRepository,
 	type MediaJob,
@@ -25,8 +26,8 @@ export type FollowingMediaJob =
 	| { type: 'drop-cut'; assetId: string }
 	/** The CDN forgets the addresses of a file made private. */
 	| { type: 'purge'; assetId: string; urls: string[] }
-	/** The files of a record that went with the save. */
-	| FilesToDelete
+	/** The files of a record that went with the save; `notBefore` when somebody may still be sending one of them. */
+	| (FilesToDelete & { notBefore?: string })
 	/** The shop is asked for a page just after a switch on it. */
 	| Extract<MediaJob, { type: 'page-warm' }>;
 
@@ -70,15 +71,18 @@ const rowOf = (job: FollowingMediaJob): WaitingMessage => {
 		case 'drop-cut':
 			return row(`${type}:${job.assetId}`, job.assetId, { about: { type } });
 		case 'page-warm':
-			return row(`${type}:${job.pageType}:${job.at}`, job.pageType, { about: { type, at: job.at } });
+			return row(`${type}:${job.pageType}:${job.at}`, job.pageType, {
+				about: { type, at: job.at, notBefore: new Date(Date.parse(job.at) + WARM_AFTER_MS).toISOString() },
+			});
 		case 'purge':
 			return row(`${type}:${randomUUID()}`, job.assetId, {
 				about: { type },
 				files: { keys: [], urls: job.urls },
 			});
 		case 'delete-objects': {
-			const { keys, urls } = job;
-			return row(`${type}:${randomUUID()}`, keys[0] as string, { about: { type }, files: { keys, urls } });
+			const { keys, urls, notBefore } = job;
+			const about = { type, ...(notBefore ? { notBefore } : {}) };
+			return row(`${type}:${randomUUID()}`, keys[0] as string, { about, files: { keys, urls } });
 		}
 	}
 };
@@ -100,7 +104,7 @@ const rowOf = (job: FollowingMediaJob): WaitingMessage => {
  * - a page asked for after a switch: the queue keeps one job for each page and moment, and asking changes nothing.
  */
 @Injectable()
-export class WaitingMediaJobs {
+export class WaitingMediaJobs implements FilesThatGo {
 	constructor(
 		private readonly waiting: WaitingMessages,
 		@Inject(MEDIA_JOB_QUEUE) private readonly queue: MediaJobQueuePort,
@@ -137,10 +141,10 @@ export class WaitingMediaJobs {
 	private async handOver(row: WaitingMessage): Promise<WaitingMessageOutcome> {
 		const job = await this.jobOf(row);
 		if (!job) return 'done';
-		const asked =
-			job.type === 'page-warm'
-				? this.queue.enqueue(job, { delayMs: Math.max(0, Date.parse(job.at) - Date.now()) + WARM_AFTER_MS })
-				: this.queue.enqueue(job);
+		const { notBefore } = row.about;
+		const asked = notBefore
+			? this.queue.enqueue(job, { delayMs: Math.max(0, Date.parse(notBefore) - Date.now()) })
+			: this.queue.enqueue(job);
 		return asked.then(
 			() => 'done',
 			() => 'held',

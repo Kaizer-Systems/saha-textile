@@ -104,6 +104,23 @@ describe('the image worker’s jobs that follow a save', () => {
 		expect(delays).toEqual([3_602_000, 2_000]);
 	});
 
+	it('lets a file wait that somebody may still be sending, also when Redis took the job late', async () => {
+		vi.useFakeTimers({ now: new Date('2026-11-17T09:00:00.000Z'), toFake: ['Date'] });
+		const notBefore = '2026-11-17T09:05:00.000Z';
+		const later: FollowingMediaJob = { type: 'delete-objects', ...FILES, notBefore };
+		await made.service.send(await made.service.keep([later], STEP));
+		away = true;
+		await made.service.send(await made.service.keep([later], STEP));
+		away = false;
+		vi.setSystemTime(new Date('2026-11-17T09:07:00.000Z'));
+		await nextRound();
+		vi.useRealTimers();
+		const delays = queue.enqueue.mock.calls.map(([, options]) => options?.delayMs);
+		expect(delays).toEqual([300_000, 300_000, 0]);
+		// The worker gets the files alone.
+		expect(taken).toEqual([GONE, GONE]);
+	});
+
 	it('takes the requests of what removes records in a step', async () => {
 		const add = vi.spyOn(made.waiting.repository, 'add');
 		const asked = made.service.deletionsIn(STEP);

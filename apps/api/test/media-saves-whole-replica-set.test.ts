@@ -151,12 +151,12 @@ describe.skipIf(!canRun())('a save of the Media page is whole, and there once', 
 		storageCheck,
 		profiles,
 		admins,
+		follows,
 		emailPictures,
 		languages,
 		undefined,
 		assets,
 		transactions,
-		follows,
 	);
 	const replacing = new MediaReplaceService(
 		assets,
@@ -208,7 +208,7 @@ describe.skipIf(!canRun())('a save of the Media page is whole, and there once', 
 		storageCheck,
 		transactions,
 	);
-	const cleanUp = new EmailPicturesService(emailPictures, storage, queue, audit, admins, transactions);
+	const cleanUp = new EmailPicturesService(emailPictures, storage, follows, audit, admins, transactions);
 	const brand = new BrandService(settings, assets, storage, roles, null, new SettingsLog(transactions, audit));
 	const moderation = new ReviewsService(
 		reviews,
@@ -583,7 +583,7 @@ describe.skipIf(!canRun())('a save of the Media page is whole, and there once', 
 			assets,
 			stars,
 			links,
-			queue,
+			filesGo: follows,
 			emailPictures,
 			transactions,
 			actor: ACTOR,
@@ -597,6 +597,8 @@ describe.skipIf(!canRun())('a save of the Media page is whole, and there once', 
 			links,
 			emailPictures,
 			transactions,
+			queue,
+			now: () => new Date(),
 			storage: { deleteMany: async () => undefined },
 			cdn: { purgeUrls: async () => undefined },
 			record: (action: string, metadata: Record<string, unknown>, by: string | null) =>
@@ -611,14 +613,31 @@ describe.skipIf(!canRun())('a save of the Media page is whole, and there once', 
 		};
 		const selection = { fileIds: ['med_2'], folderIds: ['fld_1'] };
 
-		it('stopped, everything is still in Trash, and the worker ends it with one line of who asked', async () => {
+		it('stopped, everything is still in Trash and no file is asked for; pressed again, all of it goes', async () => {
 			await inTrash();
 			const was = await saved();
 			stopped();
 			await expect(deleteMediaForever(deps, selection)).rejects.toThrow('the server stopped');
-			expect(await saved()).toBe(was);
-			const job = jobs.find((one) => one.type === 'delete-media') as Extract<MediaJob, { type: 'delete-media' }>;
-			expect(job.by).toBe(ACTOR);
+			expect([await saved(), jobs]).toEqual([was, []]);
+			await deleteMediaForever(deps, selection);
+			expect([await assets.findById('med_1'), await assets.findById('med_2')]).toEqual([null, null]);
+			expect([await stars.listAll(), await folders.findManyByIds(['fld_1'])]).toEqual([[], []]);
+			expect(await lines('media.delete_forever')).toMatchObject([
+				{ actorUserId: ACTOR, metadata: { files: ['med_1', 'med_2'], folders: ['fld_1'] } },
+			]);
+			expect(jobs).toMatchObject([{ type: 'delete-objects' }]);
+		});
+
+		it('a job an earlier version left is ended once by two workers, with one line of who asked', async () => {
+			await inTrash();
+			const photos = ['med_1', 'med_2'].map((id) => ({
+				id,
+				trashedAt: '2026-12-31T10:00:00.000Z',
+				keys: [`media/${id}/original.jpg`],
+				urls: [],
+				emailPictures: [],
+			}));
+			const job = { type: 'delete-media', photos, action: 'media.delete_forever', by: ACTOR } as const;
 			await Promise.all([finishDeletion(worker, job), finishDeletion(worker, job)]);
 			expect([await assets.findById('med_1'), await assets.findById('med_2')]).toEqual([null, null]);
 			expect(await stars.listAll()).toEqual([]);

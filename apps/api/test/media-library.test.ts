@@ -288,6 +288,7 @@ function harness() {
 			},
 		},
 		{ findById: async (id: string) => (id === 'adm_1' ? { displayName: 'Moulik' } : null) } as never,
+		mediaJobsInMemory(queue, assetRepo).service,
 		undefined,
 		LanguageStore.fixed(['en', 'bn']),
 		// Settings › Languages' Photos to-do: these two photos the website shows lack বাংলা alt text.
@@ -295,9 +296,6 @@ function harness() {
 			missingIds: async (area: string, code: string) =>
 				area === 'photos' && code === 'bn' ? ['med_used', 'med_other'] : [],
 		} as never,
-		undefined,
-		null,
-		mediaJobsInMemory(queue, assetRepo).service,
 	);
 	const file = (id: string, overrides: Record<string, unknown> = {}) =>
 		files.set(
@@ -563,6 +561,24 @@ describe('the Media page', () => {
 		expect(h.files.has('med_1')).toBe(false);
 		expect(h.deletedKeys).toEqual(['media/med_1/original.jpg']);
 		expect(h.audit[0]).toMatchObject({ action: 'media.delete_forever', actorUserId: 'adm_1' });
+		// One that something uses by now stays in Trash, and the answer names it as the Trash check does.
+		h.file('med_used', { trashedAt: '2026-11-01T00:00:00.000Z' });
+		h.used.set('med_used', ['product gallery · Red Banarasi Silk']);
+		expect(await h.service.deleteForever('adm_1', { fileIds: ['med_used'], folderIds: [] })).toEqual({
+			done: 0,
+			inUse: [
+				{
+					id: 'med_used',
+					name: 'med_used.jpg',
+					usedOn: ['product gallery · Red Banarasi Silk'],
+					bytes: 100,
+					thumbnailUrl: null,
+				},
+			],
+			undoId: null,
+		});
+		expect(h.files.has('med_used')).toBe(true);
+		h.files.delete('med_used');
 		h.file('med_old', { trashedAt: '2026-09-01T00:00:00.000Z' });
 		h.file('med_new', { trashedAt: '2026-11-14T00:00:00.000Z' });
 		expect(await h.service.purgeTrash(new Date('2026-11-15T00:00:00.000Z'))).toBe(1);

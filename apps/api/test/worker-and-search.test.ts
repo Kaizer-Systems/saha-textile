@@ -397,7 +397,7 @@ describe('composeMediaWorker', () => {
 		expect(hoisted.photos).toHaveBeenCalledWith(['med_1']);
 		expect(hoisted.emailPictures).toHaveBeenCalledWith([email]);
 		expect(hoisted.storage.deleteMany).toHaveBeenLastCalledWith([left], { withinMs: 60_000 });
-		expect(log).toHaveBeenCalledWith('Files: 2 not deleted, a photo or Clean up names them');
+		expect(log).toHaveBeenCalledWith('Files: 2 not deleted, something still names them');
 		expect(warn).toHaveBeenCalledWith(`Files not deleted, they belong to no photo: ${loader}`);
 		log.mockRestore();
 		warn.mockRestore();

@@ -17,6 +17,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 
 import { MediaLibraryService } from '../src/media/media-library.service';
 import { canRun } from './accuracy/boot';
+import { mediaJobsInMemory } from './waiting-messages-copy';
 
 /**
  * What a folder of the Media page says it holds follows its files: a move, Trash, a restore, Undo and an upload count its
@@ -45,6 +46,7 @@ describe.skipIf(!canRun())('what a Media folder says it holds', { timeout: 60_00
 		holds as never,
 		{} as never,
 		{} as never,
+		mediaJobsInMemory(queue, assets).service,
 		undefined,
 		undefined,
 		undefined,

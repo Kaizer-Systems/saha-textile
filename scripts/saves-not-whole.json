@@ -496,6 +496,42 @@
 		{
 			"in": ["keepOnlyWaitingStockAlerts"],
 			"reason": "The requests already emailed are copied to the sent list first and taken off the waiting one after. A copy that is there is kept, so the next run ends what a stop left."
+		},
+		{
+			"in": ["Msg91NotificationAdapter.send"],
+			"reason": "The message is claimed first: its row in the message outbox, held by its key, is saved before MSG91 is called, so two copies send one message. The plan's place is taken next and given back when MSG91 didn't take the message. What MSG91 answered is saved on the row after it. Another system can't be called inside a step; stopped in between, its place in the plan stays taken."
+		},
+		{
+			"in": ["AdminCustomersService.create"],
+			"reason": "The customer, the activation links and their messages are one step. The messages are sent after it; when this server stops first, the round of waiting messages sends them."
+		},
+		{
+			"in": ["AdminUsersService.giveStaffId", "AdminUsersService.setName"],
+			"reason": "The staff ID is taken from the one list of reserved IDs first, then written with its line in one step, only while the account has none. An ID taken and not written is a gap in the numbers, which is allowed; saving the name again gives an account without an ID its own."
+		},
+		{
+			"in": ["CustomerLifecycleService.changeSignInAddress", "CustomerLifecycleService.revokeAccess"],
+			"reason": "The change of the address, the rest of the form, its line, the warning and the end of every session, link and code are one step. Access is ended once more after it, for what was started meanwhile, and the warning is then sent; a second time changes nothing."
+		},
+		{
+			"in": ["WaitingMessages.finish", "WaitingMessages.givenUp", "WaitingMessages.round"],
+			"reason": "One message, one save: put off, taken off the list, or its stop counted. Taken off after too many stops in a save of its own: stopped in between, the next round counts once more and takes it off. The message's own key in the message outbox stops a second sending."
+		},
+		{
+			"in": ["savedUnlessMoved"],
+			"reason": "Each try is one step of its own: the turns and the save together, or nothing of either when another save took a turn meanwhile."
+		},
+		{
+			"in": ["YearCloseService.postClosing"],
+			"reason": "The step is claimed first, by the record saved with the next run while its revision is still the one read. The entries turned round, both new entries and the record are then one step. A claim without its entries posts nothing; pressed again, the next run posts them."
+		},
+		{
+			"in": ["CounterSalesService.make"],
+			"reason": "The whole sale is one step. Only when that step was undone because its order number is taken is the number skipped, in a save of its own, and the sale made again with the next one. An order number may have gaps."
+		},
+		{
+			"in": ["TransfersService.eWayBillChanged"],
+			"reason": "Both saves are made in the step that saves the e-way bill's record: EWayBillActionsService.saved calls this through EDocsService.eWayBillChanged, and nobody else does."
 		}
 	],
 	"each": [
@@ -724,25 +760,17 @@
 		{
 			"in": ["giveSeeWithExtras", "withdrawInvitesWithoutRole"],
 			"reason": "A release step: each person or invitation is one step with its line in the edit log. Run again after a stop, it does what was left."
+		},
+		{
+			"in": [
+				"IncrementsService.accept",
+				"SettlementsService.import",
+				"BooksCatchUpService.releaseReceiptTdsLegs"
+			],
+			"reason": "Each row, payout or receipt is one step of its own, with a key or a guard against a second time. A refused one is named and stops none of the others; sent again, those already saved are left as they are."
 		}
 	],
 	"toDo": {
-		"adapters-notifications-msg91": {
-			"several": {
-				"Msg91NotificationAdapter.send": 3
-			},
-			"each": []
-		},
-		"api/admin": {
-			"several": {
-				"AdminCustomersService.create": 2,
-				"AdminUsersService.giveStaffId": 2,
-				"AdminUsersService.setName": 2,
-				"CustomerLifecycleService.changeSignInAddress": 3,
-				"CustomerLifecycleService.revokeAccess": 5
-			},
-			"each": []
-		},
 		"api/admin-orders": {
 			"several": {
 				"AdminOrderCreateService.create": 3,
@@ -773,16 +801,6 @@
 			},
 			"each": ["AdminOrderCreateService.saveNewAddresses", "OrderNoticesService.deliver"]
 		},
-		"api/banks": {
-			"several": {},
-			"each": ["SettlementsService.import"]
-		},
-		"api/counter": {
-			"several": {
-				"CounterSalesService.make": 2
-			},
-			"each": []
-		},
 		"api/delivery-bills": {
 			"several": {
 				"DeliveryBillsService.upload": 2
@@ -806,25 +824,11 @@
 				"GiftCardsService.remind"
 			]
 		},
-		"api/infra": {
-			"several": {
-				"WaitingMessages.finish": 2,
-				"WaitingMessages.givenUp": 2,
-				"WaitingMessages.round": 2,
-				"savedUnlessMoved": 2
-			},
-			"each": []
-		},
 		"api/ledger": {
 			"several": {
-				"BooksImportService.bringIn": 2,
-				"YearCloseService.postClosing": 2
+				"BooksImportService.bringIn": 2
 			},
-			"each": ["BooksCatchUpService.releaseReceiptTdsLegs"]
-		},
-		"api/payroll": {
-			"several": {},
-			"each": ["IncrementsService.accept", "WorklistService.answer"]
+			"each": []
 		},
 		"api/purchasing": {
 			"several": {
@@ -886,12 +890,6 @@
 				"StockOutNotesService.check": 2,
 				"StockOutNotesService.print": 2,
 				"StockOutNotesService.sync": 2
-			},
-			"each": []
-		},
-		"api/transfers": {
-			"several": {
-				"TransfersService.eWayBillChanged": 2
 			},
 			"each": []
 		},

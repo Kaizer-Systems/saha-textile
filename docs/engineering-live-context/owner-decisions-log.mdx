@@ -4150,10 +4150,11 @@ How it is built: [Saves that add something once](../backend/adds-once.md).
 - **The sender.** An address on the shop's own mail domain, typed by a visitor as the address or inside the name, never stands in From. The mail's
   text says what was typed.
 - **One address everywhere, marked.** Developer: "no need for separate mailbox but yes dev and staging can have it marked in subject line like
-  you said while the prod version can drop that so as to seem like a normal email." Staging, development and local start the subject with
-  `[Staging]`, `[Dev]` or `[Local]`; production has no mark.
+  you said while the prod version can drop that so as to seem like a normal email." Staging starts the subject with `[Staging]`,
+  development and a developer's own computer with `[Dev]`; production has no mark.
 - **The reach of a key is accepted.** Google can't limit it to one mailbox: it could add mail to any mailbox of the domain. Developer: "Fine. Go on to
   create them." There are three, for development, staging and production, so that one can be withdrawn without the others. The developer presses the
-  button for each and puts it into Infisical.
+  button for each and puts it into Infisical; development's stands in `saha-textile-local` as well, as every development key from an outside
+  provider does.
 
 How it works: [Inbox and mailboxes](../admin/inbox-and-mailboxes.md#contact-us).

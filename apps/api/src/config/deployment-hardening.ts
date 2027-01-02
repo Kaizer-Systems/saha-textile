@@ -28,8 +28,8 @@ export function isStrictDeployment(config: Pick<AppConfig, 'nodeEnv' | 'deployEn
  */
 export function environmentMark(config: Pick<AppConfig, 'nodeEnv' | 'deployEnv'>): string {
 	if (config.deployEnv === 'staging') return '[Staging] ';
-	if (config.deployEnv === 'development') return '[Dev] ';
-	return isStrictDeployment(config) ? '' : '[Local] ';
+	// A development server and a developer's own computer, which shares its key.
+	return config.deployEnv !== 'development' && isStrictDeployment(config) ? '' : '[Dev] ';
 }
 
 /** Shortest secret accepted in a strict deployment: `openssl rand -hex 32` and up. */

@@ -977,7 +977,7 @@ describe('ContactMessagesService', () => {
 			fromAddress: 'rina@x.test',
 			to: 'care@shop.test',
 			replyTo: 'rina@x.test',
-			subject: '[Local] Contact Us: Blouse size',
+			subject: '[Dev] Contact Us: Blouse size',
 			messageId: `<${saved?.id}@sahatextile.com>`,
 		});
 		expect(saved?.id).toMatch(/^contact_[0-9a-f-]{36}$/);
@@ -1167,8 +1167,8 @@ describe('ContactMessagesService', () => {
 		expect(await subject({ nodeEnv: 'production', deployEnv: 'development' })).toBe(
 			'[Dev] Contact Us: Blouse size',
 		);
-		expect(await subject({ nodeEnv: 'production', deployEnv: 'local' })).toBe('[Local] Contact Us: Blouse size');
-		expect(await subject({ nodeEnv: 'development' })).toBe('[Local] Contact Us: Blouse size');
+		expect(await subject({ nodeEnv: 'production', deployEnv: 'local' })).toBe('[Dev] Contact Us: Blouse size');
+		expect(await subject({ nodeEnv: 'development' })).toBe('[Dev] Contact Us: Blouse size');
 		expect(await subject({ nodeEnv: 'production', deployEnv: 'production' })).toBe('Contact Us: Blouse size');
 		expect(await subject({ nodeEnv: 'production' })).toBe('Contact Us: Blouse size');
 	});

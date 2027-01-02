@@ -1,8 +1,12 @@
 import { generateKeyPairSync, randomBytes } from 'node:crypto';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { inspect } from 'node:util';
 
 import { GmailMailbox, GmailMailDrop } from '@saha-textile/adapters-mail-gmail';
 import { MongoMailboxTokenStore } from '@saha-textile/adapters-db-mongo';
+import { config as readSettingsFile } from 'dotenv';
 import { describe, expect, it, vi } from 'vitest';
 
 import { loadConfig } from '../src/config/app-config';
@@ -100,6 +104,16 @@ describe('the key that puts Contact Us messages into Gmail', () => {
 		expect(drop?.address).toBe('wecare@sahatextile.com');
 		expect(buildMailDrop(load())).toBeNull();
 		expect(buildMailDrop(load({ GOOGLE_CONTACT_MAIL_KEY: '', CONTACT_MAIL_ADDRESS: '' }))).toBeNull();
+	});
+
+	it('is in no test, whatever the settings file of this computer holds', () => {
+		const folder = mkdtempSync(join(tmpdir(), 'saha-textile-settings-'));
+		const path = join(folder, '.env');
+		writeFileSync(path, `GOOGLE_CONTACT_MAIL_KEY=${line()}\nCONTACT_MAIL_ADDRESS=wecare@sahatextile.com\n`);
+		readSettingsFile({ path, quiet: true });
+		rmSync(folder, { recursive: true });
+		expect(process.env.GOOGLE_CONTACT_MAIL_KEY).toBe('');
+		expect(buildMailDrop(loadConfig({ ...process.env, ...baseEnv }))).toBeNull();
 	});
 
 	it('shows no key when the settings are printed', () => {

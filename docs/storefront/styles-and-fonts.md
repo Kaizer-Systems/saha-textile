@@ -3,7 +3,7 @@ title: Styles, dark mode and fonts
 description: How the storefront's global stylesheet is built and ordered, how the theme's dark mode loads only when it is switched on, and how every text font is served from the apps' own addresses.
 status: implemented
 audience: [beginner, frontend, operations]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 source_of_truth:
     - apps/storefront/src/styles.css
     - apps/storefront/src/scss/app.scss
@@ -101,7 +101,7 @@ A page reaches a phone in pieces, and Chrome draws what it has read so far. The 
 
 The theme's icons are Remix Icon 4.9.1, one font of about 3,200 icons (189 KB as WOFF2), while the shop's templates use about a hundred. A preload of the whole font at high priority would compete with the page's first picture on a phone, so the font is split by `unicode-range`, the technique Google Fonts uses for large fonts: the same family is declared twice, each declaration covering different characters, and a browser downloads a file only when the page shows one of its characters.
 
-- `remixicon-shop.woff` holds the icons the shop names (templates, code and demo data) and the code points the theme's own styles draw: 125 icons, about 11 KB. `index.html` preloads it, so icons never reflow text.
+- `remixicon-shop.woff` holds the icons the shop names (templates, code and demo data) and the code points the theme's own styles draw: 126 icons, about 11 KB. `index.html` preloads it, so icons never reflow text.
 - Every other icon is declared from the vendor's own `remixicon.woff2`, unchanged, for the other characters only, so a page fetches it only if it ever shows one of them. Every icon of the font stays available.
 - The small file is the family's default face (no `unicode-range`), declared first, and the vendor font follows with its range: a browser tries the later face first for the characters it covers, so each icon comes from exactly one file. Icons are drawn from CSS `content`, not page text, so a `unicode-range` on the small face would make Beasties judge it unused and leave it out of the critical CSS; the header icons would then draw in a fallback on the first paint and the header would move when the stylesheets arrive. This order avoids that.
 - `index.html` links `public/assets/css/remixicon-shop.css`, which is the vendor's `remixicon.css` with only its `@font-face` replaced; every icon rule is the vendor's, byte for byte. The vendor stylesheet stays in the repository as the source, and the service worker does not precache it.
@@ -226,7 +226,7 @@ A button reached with the Tab key wears the ring the product options wear, 2 px 
 
 - **When it applies.** `ThemeModeStore` (`core/brand/theme-mode.ts`), created by `App`, decides the mode: the shopper's choice from the `st_theme` cookie, or, without a choice, `general.mode` in `site-config.json` (the site mode). When the Brand Kit's **Show the light/dark switch in the shop** is off, the cookie is ignored and everyone gets the site mode. `applyThemeMode`, run by the store whenever the mode changes, adds the `dark` class to `<html>` and appends a stylesheet link with the id `theme-dark` that loads `theme-dark.gen.css` when the mode is `dark`, and removes both otherwise.
 - **No flash.** The function also runs during server rendering, so a dark page arrives with the stylesheet already linked. In the browser it finds the server's link by its id and does not add a second one.
-- **No cost in light mode.** Light pages never request the file, so search engines and Lighthouse see the same page as without it. The service worker's precache list (`injectManifest.globIgnores` in `service-worker.vite.ts`) leaves it out, so light-mode shoppers do not download it in the background either.
+- **No cost in light mode.** Light pages never request the file, so search engines and Lighthouse see the same page as without it. The service worker stores no files, so light-mode shoppers do not download it in the background either; the list of files its build marker is made from (`injectManifest.globIgnores` in `service-worker.vite.ts`) leaves it out.
 - **Scoping.** `dark.scss` imports the base variables inside `.dark`, so the theme's default `--theme-color` lands under `.dark` and never overrides `theme-color.css`.
 
 The admin has its own dark mode, built the same colour-only way from its own theme rules; see [Admin styles and dark mode](../admin/styles-and-dark-mode.md).

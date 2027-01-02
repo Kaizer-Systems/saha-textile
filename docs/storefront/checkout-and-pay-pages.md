@@ -4,7 +4,7 @@ wide: true
 description: The checkout as the shopper sees it, step by step, the page the payment gateways return to, the pay page behind a payment link, and the 15 minutes an order's pieces are held.
 status: implemented
 audience: [beginner, frontend, backend]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 search_keywords: checkout steps delivery address billing address buying as business gstin tax id address in india gift cards wallet coupon summary round off pay place order payment return paid pending refunded currency popup rate changed pay page payment link token expired hold 15 minutes handoff redirect form post
 source_of_truth:
     - apps/storefront/src/app/pages/checkout
@@ -48,7 +48,7 @@ No popup opens on these pages: `/cart`, `/checkout` and `/pay` are on the quiet 
 
 ### 1. Delivery address
 
-Each saved address is a card to choose, with the default chosen at first. **+ A new address** ("For this order; save it too if you like.") opens the shop's address form, which follows the country's rules. Its country and phone-code lists leave out the [countries we don't offer](../admin/countries-not-offered.md); a saved address in one of them keeps its card, and choosing it says "We don't offer …." with **Pay** off. With a new address, **Save to my addresses** is ticked and **Name this address** asks for its label. Names and address lines start each word with a capital when the field is left. With no saved address the form is open from the start.
+Each saved address is a card to choose, with the default chosen at first. **+ A new address** ("For this order; save it too if you like.") opens the shop's address form, which follows the country's rules. Its country and phone-code lists leave out the [countries we don't offer](../admin/countries-not-offered.md); a saved address in one of them keeps its card, and choosing it says "We don't offer …." with **Pay** off. With a new address, **Save to my addresses** is ticked and **Name this address** asks for its label; the address is saved together with the order. Names and address lines start each word with a capital when the field is left. With no saved address the form is open from the start.
 
 ### 2. Billing address
 
@@ -102,17 +102,17 @@ The step says how the rest is paid, in one of these forms:
 
 The box headed **Checkout** lists each line with its picture, unit price and quantity (cloth in metres, "× 2.3 m", beside its price for one metre), then the totals:
 
-| Row                   | When it shows                                                                                |
-| --------------------- | -------------------------------------------------------------------------------------------- |
-| **Subtotal**          | Always                                                                                       |
-| A coupon's code       | One row per coupon that takes money off, as a minus                                          |
-| **Shipping**          | Always, with its reason under it ("2 discounted pieces × ₹80 · full-price pieces ship free") |
-| **Free delivery**     | A free-delivery coupon, as a minus of the shipping charge                                    |
-| **GST**               | Always: **Included**                                                                         |
-| **Round off**         | A rupee order whose total had paise: `−₹0.25` or `+₹0.50`                                    |
-| **Gift card balance** | The balance takes something off                                                              |
-| **Wallet**            | The wallet takes something off                                                               |
-| **Total**             | Reads **To pay** once a balance is used                                                      |
+| Row                   | When it shows                                                                                                                         |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| **Subtotal**          | Always                                                                                                                                |
+| A coupon's code       | One row per coupon that takes money off, as a minus                                                                                   |
+| **Shipping**          | Always, with its reason under it ("2 discounted pieces × ₹80 · full-price pieces ship free"); one amount for the whole order has none |
+| **Free delivery**     | A free-delivery coupon, as a minus of the shipping charge                                                                             |
+| **GST**               | Always: **Included**                                                                                                                  |
+| **Round off**         | A rupee order whose total had paise: `−₹0.25` or `+₹0.50`                                                                             |
+| **Gift card balance** | The balance takes something off                                                                                                       |
+| **Wallet**            | The wallet takes something off                                                                                                        |
+| **Total**             | Reads **To pay** once a balance is used                                                                                               |
 
 Under a line the summary says what applies to it: "MRP ₹12,000 · discounted", a coupon's share, "On sale (MRP …): coupons leave it out", the cart page's own words for a line that cannot be bought, or why a piece cannot go to the delivery country with **Remove**.
 
@@ -246,7 +246,7 @@ Every route goes through `CheckoutGateway` (`core/checkout/checkout.gateway.ts`)
 - **A new step** is a block in `checkout.html` with its choice in a signal. When the choice changes a price, add it to `request` (and to `CheckoutRequest` in `packages/contracts/src/checkout.ts`) so the quote prices it; when it does not, send it with **Pay** only, as the buyer is.
 - **A new reason Pay is off** is a `payBlocked` value in the contract and a `chk_pay_off_<reason>` key in both language files; `payWords()` picks it up by name. A reason only Pay can know goes in `sayRefusal()`, with `off` when the shopper has to change something first.
 - **A new coupon refusal** is a `chk_coupon_refusal_<reason>` key in both language files.
-- **Words** come from the `chk_`, `ret_` and `pay_` keys. Amounts are written by `shopMoney()`: whole rupees for INR, two decimals for other currencies.
+- **Words** come from the `chk_`, `ret_` and `pay_` keys. Amounts are written by `shopMoney()`: whole rupees for INR, two decimals for other currencies. In the checkout a rupee amount that has paise, such as a coupon's share, keeps them (`rupees()`), so the rows add up to the total.
 - The page never computes a total. A figure the page needs is added to the quote.
 
 ## Limitations
@@ -255,3 +255,4 @@ Every route goes through `CheckoutGateway` (`core/checkout/checkout.gateway.ts`)
 - The business details typed at **Buying as** are not remembered for the next order.
 - The checkout shows no tax lines: GST is included in every price.
 - The pay page pays one request in the currency it was sent in; it offers no coupon box and no gift card step.
+- The pay page has one sentence for every failed read: when the API does not answer, it too says that the link doesn't exist.

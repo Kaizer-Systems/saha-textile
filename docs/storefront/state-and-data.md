@@ -4,7 +4,7 @@ wide: true
 description: Practical rules for TanStack Query, SignalStore, classic NgRx, services, and local component state.
 status: scaffolded
 audience: [beginner, frontend]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 source_of_truth:
     - apps/storefront/src/app/app.config.ts
     - apps/storefront/src/app/core/config/runtime-config.ts
@@ -88,7 +88,7 @@ flowchart LR
     State --> Persistence["Browser persistence meta-reducer"]
 ```
 
-The API holds the cart and prices every line from the live catalogue; the effects load and write it through `CartService` at `/cart/current`. The browser copy, kept in `localStorage` by the meta-reducer, is only for drawing the page before the API answers. Its prices are never sent back.
+The API holds the cart and prices every line from the live catalogue; the effects load and write it through `CartService` at `/cart/current`. The browser copy, kept in `localStorage` by the meta-reducer, is only for drawing the page before the API answers. Its prices are never sent back. The copy of a signed-in customer's bag is emptied once the API has said that their session is over (`leaveAccountBag$`, on `sessionGone` of the auth store); a guest's bag stays, and so does any bag while the API does not answer.
 
 One effect (`serverCart$`) sends every call to `/cart/current`, reads and changes alike, one at a time and in the order they were asked. Each answer is the whole cart and replaces the cart state, so an answer from before a change never arrives after that change's own.
 
@@ -124,7 +124,7 @@ On a deployed host the app refuses to start when `apiUrl` or `siteUrl` is missin
 - Session state comes from `GET /auth/storefront/me`, resolved by an app initializer before routing. It is never stored in the browser.
 - A pending signup stays on the server. The registration route reads its safe projection after a reload, and discards it when the visitor leaves within the app.
 - `@saha-textile/http-transport` provides single-flight refresh, cross-tab locks, CSRF recovery, request ids and error mapping.
-- A 401 on an ordinary request rotates the session once and sends the request again. When the rotation itself is refused, the session has ended and the API has cleared its cookies: a request refused only as `session_expired` is sent once more as a guest (`replayAsGuest`), so a page anyone may use (the bag, the cookie choices) still answers, and a route that needs an account returns the first 401.
+- A 401 on an ordinary request rotates the session once and sends the request again. When the rotation gets no answer, the page shows nobody as signed in, and nothing is concluded about the session. When the rotation itself is refused, the session has ended and the API has cleared its cookies: a request refused only as `session_expired` is sent once more as a guest (`replayAsGuest`), so a page anyone may use (the bag, the cookie choices) still answers, and a route that needs an account returns the first 401.
 - Repository lint guards reject bearer tokens, browser token storage and cross-audience calls.
 
 ## Text and translations

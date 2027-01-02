@@ -116,6 +116,7 @@ async function payBill(answer: ExpenseBill | null = bill()) {
 				provide: ActivatedRoute,
 				useValue: {
 					paramMap: of(convertToParamMap({ id: 'eb_1' })),
+					queryParamMap: of(convertToParamMap({})),
 					snapshot: { queryParamMap: convertToParamMap({}) },
 				},
 			},

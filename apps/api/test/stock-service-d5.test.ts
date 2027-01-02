@@ -213,6 +213,9 @@ describe('All stock and one item (i01–i03)', () => {
 		const hidden = await setup({ facts: [fact({ onHand: 0 })], layers: [] }).service.list({} as never, staff);
 		expect(hidden.tiles).toMatchObject({ valueAtCostINR: null, outSoldLast30Days: 1 });
 		expect(hidden.items[0]?.valueAtCostINR).toBeNull();
+		// Its last pieces are in orders: nothing of it is free, so it counts as sold out too.
+		const inOrders = setup({ facts: [fact({ onHand: 2, reserved: 2 })], layers: [] });
+		expect((await inOrders.service.list({} as never, staff)).tiles.outSoldLast30Days).toBe(1);
 		const waiting = setup({ holdsOpen: { items: [], total: 0, counts: {} } });
 		expect((await waiting.service.list({} as never, staff)).tiles.heldWaitingForSupplier).toBe(0);
 	});
@@ -340,6 +343,16 @@ describe('Adjust (i04) with numbered adjustments (D5)', () => {
 		const unbooked = setup({ books: false });
 		await unbooked.service.adjust(write(), owner);
 		expect(unbooked.saved[0]).not.toHaveProperty('number');
+	});
+
+	it('says what is free to sell after it without the pieces kept for orders, as the stock list does', async () => {
+		// 14 on hand, 3 of them kept for orders: 11 can be sold, and 9 once 2 are held or written off.
+		const { service, records } = setup({ facts: [fact({ reserved: 3 })] });
+		const hold = write({ action: 'hold', holdReason: 'photoshoot', reasonCode: null });
+		expect(await service.preview(hold, owner)).toMatchObject({ onHandAfter: 14, heldAfter: 2, freeAfter: 9 });
+		expect(await service.preview(write(), owner)).toMatchObject({ onHandAfter: 12, freeAfter: 9 });
+		await service.adjust(hold, staff);
+		expect(records[0]?.text).toContain('Free to sell 11 → 9.');
 	});
 
 	it('keeps damaged pieces as a hold, never waiting, and moves and releases holds', async () => {

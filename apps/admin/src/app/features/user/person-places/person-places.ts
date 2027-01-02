@@ -12,12 +12,19 @@ import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 import { MadeFrom } from '@shared/util/made-from';
 
 import type { SignedInGiver } from '@core/admin-users/giver';
-import type { AdminUserLocationsWrite } from '@saha-textile/contracts';
+import type { AdminUserLocationsUpdate, AdminUserLocationsWrite } from '@saha-textile/contracts';
 
 /** How one location is marked on a person. Anything that is not one of the first two is no access. */
 export type PlaceMark = 'work' | 'look' | 'none';
 /** How far a person reaches: only the locations chosen, or every location to look at, or every location to work at. */
 export type EveryPlaceAnswer = 'none' | 'look' | 'work';
+
+/** What the page's Save sends of a person's locations, and how it tells the card that they were saved. */
+export interface PlacesToSave {
+	change: AdminUserLocationsUpdate;
+	/** `updatedAt` is the copy the server made of them. */
+	saved: (updatedAt: string | null) => Promise<void>;
+}
 
 /** A person's locations as this card holds them and as the server takes them. */
 export interface PlacesDraft {
@@ -42,8 +49,9 @@ const sameIds = (a: readonly string[], b: readonly string[]): boolean =>
  * (core `placesRefusal`): Works here where the giver works, Can only look where the giver can look, and whatever the
  * person already has stays theirs. A location the giver cannot see is kept as it is and sent back untouched.
  *
- * With a `userId` the card reads that person's locations and `save()` writes them (Edit user). Without one it holds
- * a draft for an invitation (Add user), read through `draft()`.
+ * With a `userId` the card reads that person's locations and hands the changed ones to the page (`toSave`), whose one
+ * Save sends them with the rest of the person (Edit user). Without one it holds a draft for an invitation (Add user),
+ * read through `draft()`.
  */
 @Component({
 	selector: 'app-person-places',
@@ -61,6 +69,8 @@ export class PersonPlaces {
 	readonly giver = input.required<SignedInGiver>();
 	/** The person's first name for the note, when known. */
 	readonly name = input<string>('');
+	/** Why the page's Save was refused for the locations, in the reader's words; empty when it wasn't. */
+	readonly refused = input<string>('');
 	/** Told whenever the draft changes, so the page's summary follows. */
 	readonly changed = output<PlacesDraft>();
 
@@ -229,19 +239,17 @@ export class PersonPlaces {
 		};
 	}
 
-	/**
-	 * Saves an existing person's locations when something changed. Rejects with the server's refusal, which the page
-	 * words; resolves false when there was nothing to save.
-	 */
-	async save(): Promise<boolean> {
-		if (!this.canEdit() || !this.userId() || !this.dirty()) return false;
+	/** What the page's Save sends of an existing person's locations; null when nothing of them was changed. */
+	toSave(): PlacesToSave | null {
+		const id = this.userId();
+		if (!this.canEdit() || !id || !this.dirty()) return null;
 		const sent = this.shown();
-		const { expectedUpdatedAt } = this.madeFrom;
-		const now = await firstValueFrom(
-			this.gateway.saveAdminUserLocations(this.userId(), { ...this.write(), expectedUpdatedAt }),
-		);
-		this.madeFrom.saved({ id: this.userId(), updatedAt: now.updatedAt }, sent);
-		await this.queryClient.invalidateQueries({ queryKey: ['locations'] });
-		return true;
+		return {
+			change: { ...this.write(), expectedUpdatedAt: this.madeFrom.expectedUpdatedAt },
+			saved: async (updatedAt) => {
+				this.madeFrom.saved({ id, updatedAt }, sent);
+				await this.queryClient.invalidateQueries({ queryKey: ['locations'] });
+			},
+		};
 	}
 }

@@ -1,4 +1,10 @@
-import { Business, Order, type OrderPayment } from '@saha-textile/contracts';
+import {
+	Business,
+	type MessageOutboxStatus,
+	Order,
+	OrderHistoryEntry,
+	type OrderPayment,
+} from '@saha-textile/contracts';
 import type { NotificationMessage } from '@saha-textile/core-domain';
 import { describe, expect, it } from 'vitest';
 
@@ -90,6 +96,44 @@ function harness(fail = false) {
 	);
 	return { svc, sent };
 }
+
+describe('what became of the messages the history lists', () => {
+	const history = (...messages: unknown[]) => [
+		OrderHistoryEntry.parse({ at: '2026-11-18T06:00:00.000Z', by: null, kind: 'status', messages }),
+	];
+	const waiting = waitingMessagesInMemory();
+	const notices = (statuses: Record<string, MessageOutboxStatus> | null) =>
+		new OrderNoticesService(
+			{} as never,
+			{} as never,
+			waiting.service,
+			null,
+			statuses && { statusesOf: async () => statuses },
+		);
+
+	it('reads each by its own key, and leaves an entry from before the places were kept as it is', async () => {
+		const sms = { channel: 'sms', template: 'order_shipped', place: '4' };
+		const email = { ...sms, channel: 'email' };
+		const old = { channel: 'email', template: 'order_confirmed' };
+		const svc = notices({ 'order:ord_1:order_shipped:email:4': 'suppressed_channel_disabled' });
+		const [entry] = await svc.withOutcomes({ id: 'ord_1', history: history(old, email, sms) });
+		expect(entry?.messages).toEqual([old, { ...email, went: 'not_sent' }, { ...sms, went: 'not_sent' }]);
+		await waiting.repository.add(
+			{ id: 'order:ord_1:order_shipped:4', kind: 'order', recordId: 'ord_1', about: {} },
+			{ sendWithinMs: 1_000, holdMs: 0 },
+			{} as never,
+		);
+		const [later] = await svc.withOutcomes({ id: 'ord_1', history: history(email, sms) });
+		expect(later?.messages.map(({ went }) => went)).toEqual(['not_sent', 'waiting']);
+	});
+
+	it('answers the history itself when it lists none, or nothing keeps what became of them', async () => {
+		const plain = history();
+		expect(await notices({}).withOutcomes({ id: 'ord_1', history: plain })).toBe(plain);
+		const placed = history({ channel: 'email', template: 'order_shipped', place: '4' });
+		expect(await notices(null).withOutcomes({ id: 'ord_1', history: placed })).toBe(placed);
+	});
+});
 
 describe('order messages: what the customer gets (orders brief, emails section)', () => {
 	it('fills order_confirmed’s business line for an order bought as a business, and leaves it empty otherwise (OD7 B5)', async () => {

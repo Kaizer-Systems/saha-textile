@@ -125,6 +125,29 @@ describe('the refund table (pictures a1–a6)', () => {
 		expect(table.choiceOf(row)).toMatchObject({ how: 'wallet', askedHow: 'phone', askedWords: 'Keep it' });
 	});
 
+	it('says why cash has no box here in place of an empty list, and the banks’ own reason for the others (R4-18)', () => {
+		const said = (inputs: Record<string, unknown>) => {
+			const { el, table } = draw([cash], { cashLedgers: [], ...inputs });
+			const warning = el.querySelector('.alert-warning')?.textContent?.trim().replace(/^en\./, '') ?? null;
+			return [warning, !!el.querySelector('#rf_d_pm_cash_ledger'), table.noneFor('upi')];
+		};
+		expect(said({ noLedgers: 'none', noCash: 'none_here' })).toEqual([
+			'cash_problem_cash_box_none_here',
+			false,
+			null,
+		]);
+		expect(said({ noLedgers: 'none', noCash: 'none', bankLedgers: [] })).toEqual([
+			'rf_ledgers_none',
+			false,
+			'rf_ledgers_none',
+		]);
+		expect(said({ noLedgers: 'failed' })).toEqual(['rf_ledgers_failed', false, null]);
+		// While they are being read nothing is said; with a box of theirs there is nothing to say.
+		expect(said({})).toEqual([null, true, null]);
+		const own = [ledger('led_bar', 'Baranagar till')];
+		expect(said({ noLedgers: 'none', noCash: 'none', cashLedgers: own })).toEqual([null, true, null]);
+	});
+
 	it('names each way, asks nothing but the buyer’s request at Start a return, and keeps ids apart', () => {
 		const { table, rows } = draw([cash], { planOnly: true, prefix: 'ret' });
 		const row = rows[0]!;

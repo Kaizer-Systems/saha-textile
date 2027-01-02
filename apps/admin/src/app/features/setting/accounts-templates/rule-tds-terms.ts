@@ -8,12 +8,20 @@ import { firstValueFrom } from 'rxjs';
 
 import { ACCOUNTS_TEMPLATE_KEYS, AccountsTemplatesGateway } from '@core/accounts/accounts-templates.gateway';
 
-import { PLAIN_TERMS } from './rule-columns';
+import { PLAIN_TERMS, RULE_TEST_DAYS } from './rule-columns';
 
 import type { DeductorClass, RuleTestDate, TaxRuleEntry, TdsTerms } from '@saha-textile/contracts';
 
 /** The rule set the turnover limits stand in, as the TDS duty reads them. */
 const LIMITS_SET = 'RS-LIMITS';
+/** The rule set that says what each statement is called, by the law in force. */
+const FORMS_SET = 'RS-TDS-FORMS';
+
+/** The turnover limits some terms name. */
+const limitsOf = (terms: TdsTerms | undefined): readonly string[] =>
+	terms?.test.test === 'prev_year_turnover_above' ? terms.test.limits : [];
+/** Limits as one choice, the same in whatever order they are named. */
+const together = (keys: readonly string[]): string => [...keys].sort().join(',');
 
 /**
  * The terms of the open TDS entry (SA-05): who deducts and when, the turnover limits or the sections that decide it, the
@@ -40,45 +48,52 @@ export class RuleTdsTerms {
 	readonly tests: readonly TdsTerms['test']['test'][] = ['always', 'prev_year_turnover_above', 'not_liable_under'];
 	readonly forms: readonly TdsTerms['form'][] = ['24Q', '26Q', '26QB', '26QC', '26QD', '27EQ'];
 	readonly times: readonly TdsTerms['deductAt'][] = ['payment_or_credit', 'year_or_tenancy_end'];
-	readonly days: readonly RuleTestDate[] = [
-		'credit_or_payment',
-		'time_of_supply',
-		'invoice_date',
-		'invoice_year',
-		'cash_moved',
-		'receipt',
-		'year_end',
-		'return_period',
-		'period_of_delay',
-		'document_date',
-	];
-
+	readonly days: readonly RuleTestDate[] = RULE_TEST_DAYS;
 	private readonly limits = injectQuery(() => ({
 		queryKey: ACCOUNTS_TEMPLATE_KEYS.one(LIMITS_SET),
 		queryFn: () => firstValueFrom(this.gateway.get(LIMITS_SET)),
 	}));
-	/** The newest version's limits that measure a turnover, each once: business, profession. */
+	private readonly formNames = injectQuery(() => ({
+		queryKey: ACCOUNTS_TEMPLATE_KEYS.one(FORMS_SET),
+		queryFn: () => firstValueFrom(this.gateway.get(FORMS_SET)),
+	}));
+	/** The newest version's limits that measure a turnover: their `code` says which one. */
 	private readonly turnovers = computed(() => {
 		const content = this.limits.data()?.versions.at(-1)?.content;
-		const rows = content?.kind === 'taxRules' ? content.entries.filter((row) => row.code) : [];
-		return new Map(rows.map((row) => [row.key, row]));
+		return content?.kind === 'taxRules' ? content.entries.filter((row) => row.code) : [];
 	});
-	/** What the turnover box offers: every limit together, each alone, and the entry's own choice when it is another. */
+	/** Those in force at some time while the entry is. */
+	private readonly inForce = computed(() => {
+		const { from, to } = this.entry();
+		return this.turnovers().filter((row) => (!to || row.from <= to) && (!row.to || row.to >= from));
+	});
+	private readonly offered = computed(() => new Set(this.inForce().map((row) => row.key)));
+	/** The combinations the set's other entries name, the one most of them name first; each of limits offered here only. */
+	private readonly combinations = computed(() => {
+		const named = new Map<string, number>();
+		for (const row of this.entries()) {
+			const keys = limitsOf(row.tds);
+			if (row === this.entry() || !keys.length || !keys.every((key) => this.offered().has(key))) continue;
+			named.set(together(keys), (named.get(together(keys)) ?? 0) + 1);
+		}
+		return [...named].sort(([, a], [, b]) => b - a).map(([value]) => value);
+	});
+	/** The entry's own choice; empty while none is made. */
+	readonly limitKeys = computed(() => together(limitsOf(this.terms())));
+	/**
+	 * What the turnover box offers: each combination the set names, each limit alone, and the entry's own choice when it is
+	 * another. Never every limit together: a limit of another section would change who has to deduct.
+	 */
 	readonly limitChoices = computed(() => {
-		const all = [...this.turnovers().keys()];
 		const own = this.limitKeys();
-		return [...new Set([own, all.join(','), ...all].filter(Boolean))].map((value) => ({
+		const choices = [...this.combinations(), ...this.offered()];
+		return [...new Set(own ? [...choices, own] : ['', ...choices])].map((value) => ({
 			value,
-			words: value
-				.split(',')
-				.map((key) => this.limitName(key))
-				.join(' · '),
+			words: value ? value.split(',').map(this.limitWords()).join(' · ') : '—',
 		}));
 	});
-	readonly limitKeys = computed(() => {
-		const { test } = this.terms();
-		return test.test === 'prev_year_turnover_above' ? test.limits.join(',') : '';
-	});
+	/** The chosen limits by their own names, whole: the box cuts a long one off on a narrow screen. */
+	readonly limitNames = computed(() => limitsOf(this.terms()).map((key) => this.turnoverOf().get(key)?.name ?? key));
 	/** The other sections of the set, each key once, for "not liable under". */
 	readonly sections = computed(() => {
 		const others = this.entries().filter(
@@ -91,10 +106,40 @@ export class RuleTdsTerms {
 		return test.test === 'not_liable_under' ? test.keys : [];
 	});
 
-	private limitName(key: string): string {
-		const code = this.turnovers().get(key)?.code;
-		return code ? this.transloco.translate(`rs_turnover_${code}`) : key;
+	/**
+	 * What the statement box calls a statement: its name by the law the entry stands under (the entry's last day, or its
+	 * first while it is open), "140 · Payments other than salary"; the id itself where the rules name none.
+	 */
+	formName(form: TdsTerms['form']): string {
+		const content = this.formNames.data()?.versions.at(-1)?.content;
+		const { from, to } = this.entry();
+		const day = to ?? from;
+		const named =
+			content?.kind === 'taxRules'
+				? content.entries.find(
+						(row) =>
+							row.key === `form_${form.toLowerCase()}` && row.from <= day && (!row.to || row.to >= day),
+					)
+				: undefined;
+		return named ? `${named.code} · ${named.name}` : form;
 	}
+
+	/** A limit by its key, as it stands while the entry is in force where it does. */
+	private readonly turnoverOf = computed(
+		() => new Map([...this.turnovers(), ...this.inForce()].map((row) => [row.key, row])),
+	);
+
+	/** A limit in the box: the turnover it measures, or its own name where another limit there measures the same. */
+	private readonly limitWords = computed(() => {
+		const limits = this.turnoverOf();
+		const codes = [...new Set([...this.offered(), ...limitsOf(this.terms())])].map((key) => limits.get(key)?.code);
+		return (key: string): string => {
+			const limit = limits.get(key);
+			if (!limit) return key;
+			const alone = codes.filter((code) => code === limit.code).length === 1;
+			return alone ? this.transloco.translate(`rs_turnover_${limit.code}`) : limit.name;
+		};
+	});
 
 	set(change: Partial<TdsTerms>): void {
 		this.changed.emit({ tds: { ...this.terms(), ...change } });
@@ -116,13 +161,14 @@ export class RuleTdsTerms {
 		this.set({ deductors: kept.length === this.classes.length ? null : kept });
 	}
 
-	/** When they deduct: a test that names limits or sections starts with every limit, or the first section, named. */
+	/**
+	 * When they deduct: a test that names limits starts with the combination most entries of the set name, and with none
+	 * chosen when no entry names one (the save is then refused); one that names sections starts with the first.
+	 */
 	setTest(test: TdsTerms['test']['test']): void {
 		if (test === 'always') return this.set({ test: { test } });
-		if (test === 'prev_year_turnover_above') {
-			const limits = [...this.turnovers().keys()];
-			return limits.length ? this.set({ test: { test, limits } }) : undefined;
-		}
+		if (test === 'prev_year_turnover_above')
+			return this.offered().size ? this.setLimits(this.combinations()[0] ?? '') : undefined;
 		const [first] = this.sections();
 		if (first) this.set({ test: { test, keys: [first.key] } });
 	}
@@ -130,11 +176,11 @@ export class RuleTdsTerms {
 	/** What the test box offers: one that could name nothing yet is left out, unless it is the entry's own. */
 	offers(test: TdsTerms['test']['test']): boolean {
 		if (test === 'always' || test === this.terms().test.test) return true;
-		return test === 'not_liable_under' ? this.sections().length > 0 : this.turnovers().size > 0;
+		return test === 'not_liable_under' ? this.sections().length > 0 : this.offered().size > 0;
 	}
 
 	setLimits(value: string): void {
-		this.set({ test: { test: 'prev_year_turnover_above', limits: value.split(',') } });
+		this.set({ test: { test: 'prev_year_turnover_above', limits: value.split(',').filter(Boolean) } });
 	}
 
 	toggleSection(key: string, on: boolean): void {

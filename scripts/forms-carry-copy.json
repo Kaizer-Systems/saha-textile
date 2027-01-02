@@ -12,9 +12,7 @@
 	"routes": {
 		"oneChoice": [
 			"PATCH /admin/notifications/channels",
-			"PUT /admin/users/:userId/role",
 			"PATCH /admin/users/:userId/status",
-			"PATCH /admin/users/:userId/name",
 			"PATCH /admin/customers/:customerId/addresses/:addressId",
 			"POST /admin/blog/posts/:id/status",
 			"PATCH /admin/orders/:orderId/salesman",

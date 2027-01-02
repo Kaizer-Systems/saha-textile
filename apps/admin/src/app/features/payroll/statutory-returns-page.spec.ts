@@ -45,7 +45,7 @@ const ret = (kind: string, status: string, over: Record<string, unknown> = {}) =
 });
 const RETURNS = [
 	ret('pf', 'ready'),
-	ret('tds', 'later', { period: '2026-10', periodTo: '2026-12', due: '2027-01-31' }),
+	ret('tds', 'later', { period: '2026-10', periodTo: '2026-12', due: '2027-01-31', form: '138' }),
 	ret('esi', 'filed', { filedOn: '2026-11-14', reference: 'ESI-778' }),
 ];
 
@@ -139,6 +139,7 @@ describe('the statutory returns page (S7)', () => {
 		expect(due[0]?.textContent).toContain('payroll_return_pf');
 		expect(due[0]?.textContent).toContain('November 2026');
 		expect(due[0]?.textContent).toContain('₹3,840.00');
+		expect(due[1]?.textContent).toContain('payroll_return_tds · tds_form');
 		expect(due[1]?.textContent).toContain('October 2026 – December 2026');
 		expect(due[1]?.textContent).toContain('payroll_statutory_status_later');
 		// Its file, Record payment and Mark as filed; one not due yet has its file only.

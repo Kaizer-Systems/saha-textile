@@ -9,6 +9,7 @@ import {
 	Optional,
 	ServiceUnavailableException,
 } from '@nestjs/common';
+import { isDisputeEvent, paypalDisputeNotice, type PayPalDisputeEvent } from '@saha-textile/adapters-payments';
 import {
 	OrderSettings,
 	PaymentGateway,
@@ -64,7 +65,6 @@ import { LedgerService } from '../ledger/ledger.service';
 import { WalletService } from '../wallet/wallet.service';
 import { GiftCardsService } from '../gift-cards/gift-cards.service';
 import { RefundVouchersService } from '../returns/refund-vouchers.service';
-import { isDisputeEvent, paypalDisputeNotice, type PayPalDisputeEvent } from '../disputes/paypal-dispute-notice';
 import { PaymentDisputesService } from '../disputes/payment-disputes.service';
 import { giveCouponUsesBack, letCouponUsesGo } from '../admin-orders/coupon-uses';
 import { OrderNoticesService } from '../admin-orders/order-notices.service';
@@ -1236,7 +1236,7 @@ export class ShopPaymentsService {
 										// A gateway refund is told once its gateway has answered (step 3).
 										messages:
 											toWallet && reason === 'soldOutBeforePayment'
-												? this.orders.told(current, ['order_refunded_sold_out'])
+												? this.orders.told(current, ['order_refunded_sold_out'], place)
 												: [],
 										detail: { reason, soldOutLines: soldOutLineIds.join(',') },
 									}),
@@ -1246,7 +1246,7 @@ export class ShopPaymentsService {
 				await this.orders.settle(cancelled, current.revision, SYSTEM, at, context, {
 					kind: 'payment',
 					// Already cancelled: the refund's own message is listed here (a cancel made here lists it on the cancel).
-					messages: cancelled === current && toWallet ? this.orders.told(current, [told]) : [],
+					messages: cancelled === current && toWallet ? this.orders.told(current, [told], place) : [],
 					detail: {
 						refund: refundReference,
 						outcome: outcomeAsked,
@@ -1315,7 +1315,7 @@ export class ShopPaymentsService {
 		// order already cancelled → "Refund processed".
 		const after = await this.orders.get(order.id);
 		await this.answeredAfterAll(after, attempt);
-		if (!toWallet) await this.refundTold(after, attempt, refundReference, told, now);
+		if (!toWallet) await this.refundTold(after, attempt, refundReference, told, place, now);
 		await this.notices?.send(after, [told], { soldOutLineIds, refundedINR: attempt.amountINR }, place);
 		return saved;
 	}
@@ -1330,6 +1330,7 @@ export class ShopPaymentsService {
 		attempt: PaymentAttempt,
 		refundReference: string,
 		told: string,
+		place: string,
 		now: Date,
 	): Promise<void> {
 		const at = now.toISOString();
@@ -1338,7 +1339,7 @@ export class ShopPaymentsService {
 				const current = await this.orders.get(order.id);
 				await this.orders.settle(current, current.revision, SYSTEM, at, context, {
 					kind: 'payment',
-					messages: this.orders.told(current, [told]),
+					messages: this.orders.told(current, [told], place),
 					detail: {
 						refund: refundReference,
 						outcome: 'accepted',

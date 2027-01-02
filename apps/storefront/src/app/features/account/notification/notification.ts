@@ -90,7 +90,10 @@ export class Notification {
 		}
 	}
 
-	/** A switch saves at once. A refusal puts the switch back and says why. */
+	/**
+	 * A switch saves at once, for the address its row shows. A refusal puts the switch back and says why. When the
+	 * account has another address by now, nothing was saved: the row shows that one, with its switch as it stands.
+	 */
 	async toggle(channel: OfferChannel, input: HTMLInputElement): Promise<void> {
 		const on = input.checked;
 		if (this.busy()) {
@@ -103,12 +106,13 @@ export class Notification {
 		try {
 			const offers = await firstValueFrom(
 				this.gateway.setAccountOffer(
-					{ channel, on, requestKey: newRequestKey() },
+					{ channel, on, address: this.offers()?.[channel].address, requestKey: newRequestKey() },
 					consentLocale(this.transloco.getActiveLang()),
 				),
 			);
 			this.offers.set(offers);
-			this.saved.set(`ofr_saved_${channel}_${on ? 'on' : 'off'}`);
+			input.checked = offers[channel].on;
+			if (offers[channel].on === on) this.saved.set(`ofr_saved_${channel}_${on ? 'on' : 'off'}`);
 		} catch (error) {
 			input.checked = !on;
 			this.refusal.set(this.refusalWords(error));

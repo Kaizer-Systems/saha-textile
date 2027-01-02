@@ -936,7 +936,10 @@ export class FormEvent {
 		const id = this.event()?.id;
 		if (!id) return;
 		this.events.sendTest(id).subscribe({
-			next: () => this.notifier.showSuccess(this.transloco.translate('event_test_sent')),
+			next: ({ sent }) =>
+				sent
+					? this.notifier.showSuccess(this.transloco.translate('event_test_sent'))
+					: this.notifier.showError(this.transloco.translate('event_test_failed')),
 			error: (error: unknown) => {
 				if (!codedRefusalKey(error)) this.notifier.showError(this.transloco.translate('event_test_failed'));
 			},

@@ -15,10 +15,10 @@
 	></button>
 </div>
 <div class="modal-body theme-form theme-form-2">
-	@if (s.removed) {
+	@if (s.suggested) {
 	<div class="alert alert-warning py-2">
 		<i class="ri-link-unlink me-1"></i>
-		{{ 'bank_link_removed' | transloco: { match: s.removed } }}
+		{{ 'bank_link_removed' | transloco: { match: s.suggested.match } }}
 	</div>
 	} @if (problem(); as p) {
 	<div class="alert alert-danger py-2">{{ p.key | transloco: p.params }}</div>

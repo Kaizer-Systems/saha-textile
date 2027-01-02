@@ -204,8 +204,28 @@ describe('the stock-out note’s boxes (Order to Invoice brief, picture 21)', ()
 		expect(html).toContain('Take from');
 		expect(html).toContain('If it can’t go: what is wrong');
 		expect(html).toContain('<div class="dz-write"></div>');
+		// Its words are not broken over two lines, whatever their length.
+		expect(html).toContain('<th class="dz-one-line">Can’t go</th>');
+		expect(html).toContain('.dz-one-line{white-space:nowrap}');
 		expect(html).toContain('<span class="dz-tick">✓</span>');
 		expect(html).toContain('Damaged or torn');
 		expect(html).toContain('Checked and packed by');
+	});
+
+	it('leaves room in its rows to write by hand, on every paper size, and in no other document’s rows', () => {
+		const printed = (doc: 'stockOutNote' | 'packingSlip', paper: 'a4' | 'a5' | 'roll80') =>
+			documentHtml(
+				{ name: 'Plain', paper, blocks: ourBlocks(doc) },
+				{ ...base, doc, rows: [{ kind: 'line', depth: 0, cells: { index: '1', item: 'Saree', qty: '1' } }] },
+				brand,
+			);
+		for (const paper of ['a4', 'a5', 'roll80'] as const)
+			expect(printed('stockOutNote', paper)).toContain('<table class="dz-table dz-by-hand">');
+		expect(printed('packingSlip', 'a4')).toContain('<table class="dz-table">');
+		// After the narrow roll's own row rule, so it holds there too.
+		const css = printed('stockOutNote', 'roll80');
+		expect(css.indexOf('.dz-table.dz-by-hand td{padding-top:10px;padding-bottom:10px}')).toBeGreaterThan(
+			css.indexOf('.dz-paper-roll80 .dz-table td{padding:3px 2px}'),
+		);
 	});
 });

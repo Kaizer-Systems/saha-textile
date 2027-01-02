@@ -132,7 +132,9 @@ export class RequestPopup {
 	}
 
 	text(quantity: number): string {
-		return quantityText(quantity, this.item()?.soldBy ?? 'piece');
+		return quantityText(quantity, this.item()?.soldBy ?? 'piece', (key, params) =>
+			this.transloco.translate(key, params),
+		);
 	}
 
 	async send(): Promise<void> {

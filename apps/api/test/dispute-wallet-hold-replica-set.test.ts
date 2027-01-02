@@ -448,17 +448,36 @@ describe.skipIf(!canRun())('the wallet money of a disputed payment', { timeout: 
 			expect(await wallet()).toEqual({ balance: 600, held: 300, cases: [0, 300] });
 		});
 
+		// A payment has one case at a time (audit A-44): the second waits, and the first holds the money for both.
 		it('holds a payment’s money once for two cases on it, and for the other one when the first closes', async () => {
 			await paidOrder();
 			// £3 of the payment: ₹315.
 			const first = await notice('a', { amount: 3, caseId: `PP-${id}-first` });
 			shop.minute();
-			await notice('a', { caseId: `PP-${id}-second` });
+			expect((await notice('a', { caseId: `PP-${id}-second` })).id).toBe(first.id);
 			await refund(await lowered(1, 500));
-			expect(await wallet()).toEqual({ balance: 500, held: 500, cases: [315, 185] });
+			expect(await wallet()).toEqual({ balance: 500, held: 500, cases: [500] });
 			await confirmed(first);
 			await closed(first, { outcome: 'won', backINR: 315 });
 			expect(await wallet()).toEqual({ balance: 500, held: 500, cases: [0, 500] });
+		});
+
+		it('takes back the lost case’s own part, and goes on holding the rest for the case that waited', async () => {
+			await paidOrder();
+			await refund(await lowered(1, 500));
+			const first = await notice('a', { amount: 3, caseId: `PP-${id}-first` });
+			expect(await wallet()).toEqual({ balance: 500, held: 315, cases: [315] });
+			shop.minute();
+			// The notice comes after the refund: what it is about is held from then on.
+			await notice('a', { caseId: `PP-${id}-second` });
+			expect(await wallet()).toEqual({ balance: 500, held: 500, cases: [500] });
+			await confirmed(first);
+			expect(await disputes().lostPreview(first.id, null)).toMatchObject({ owedINR: 315, walletINR: 315 });
+			const lost = await closed(first, { outcome: 'lost' });
+			expect(lost.close).toMatchObject({ owedINR: 315, walletINR: 315, receivableINR: 0 });
+			expect(await wallet()).toEqual({ balance: 185, held: 185, cases: [0, 185] });
+			const [, next] = await disputes().listForOrder(id);
+			expect(next).toMatchObject({ status: 'draft', caseId: `PP-${id}-second`, amount: 57 });
 		});
 	});
 

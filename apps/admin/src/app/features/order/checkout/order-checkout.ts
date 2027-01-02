@@ -507,10 +507,13 @@ export class OrderCheckout {
 	readonly placeWords = computed(() => {
 		if (this.paidAhead()) return this.t('ord_place_wallet');
 		const method = this.method();
-		const held = this.held();
-		// Picture 4: "Place order and request ₹400", what is left after the held money.
-		if (held && method === 'paymentLink')
-			return this.t('ord_place_request_amount', { amount: rupees(held.toPayINR) });
+		const quote = this.quote.data();
+		// Pictures 4 and 28: "Place order and request ₹400", what the request asks for: the summary's last line.
+		if (quote && method === 'paymentLink') {
+			const held = this.held();
+			const amount = held ? rupees(held.toPayINR) : this.money(this.walletUsed()?.toPay ?? quote.totals.total);
+			return this.t('ord_place_request_amount', { amount });
+		}
 		if (method === 'bankTransfer')
 			return this.received()
 				? this.t('ord_place_bank_received', { type: this.transferType() })

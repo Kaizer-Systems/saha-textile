@@ -18,6 +18,7 @@ import { AccountsPrints } from './accounts-prints';
 import { BooksCatchUpController, BooksCatchUpService } from './books-catch-up';
 import { BooksPostingService } from './books-posting';
 import { ClosedUpTo } from './closed-up-to';
+import { CompanyWithBooksController, CompanyWithBooksService } from './company-with-books';
 import { DocumentLockAsksController, EditLogService } from './edit-log';
 import { DocumentLocksController, LedgerController } from './ledger.controller';
 import { LedgerService } from './ledger.service';
@@ -51,6 +52,7 @@ import { PaymentMethodsService } from '../payment-methods/payment-methods.servic
 	],
 	controllers: [
 		LedgerController,
+		CompanyWithBooksController,
 		DocumentLocksController,
 		DocumentLockAsksController,
 		MoneyLandingController,
@@ -69,6 +71,7 @@ import { PaymentMethodsService } from '../payment-methods/payment-methods.servic
 	],
 	providers: [
 		LedgerService,
+		CompanyWithBooksService,
 		ClosedUpTo,
 		VoucherReversalsService,
 		EditLogService,

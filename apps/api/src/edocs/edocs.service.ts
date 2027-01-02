@@ -17,6 +17,7 @@ import {
 import {
 	EDocRefusedError,
 	EDocUnavailableError,
+	type EInvoiceDuty,
 	eInvoiceDuty,
 	eWayBillLimitOn,
 	istDay,
@@ -28,6 +29,7 @@ import {
 	type OrderSettingsRepository,
 	type ShopDetailsRepository,
 	type TransactionContext,
+	turnoverTotals,
 } from '@saha-textile/core-domain';
 
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
@@ -54,6 +56,16 @@ const PATH_KIND: Record<AutomaticEDocPath, 'eInvoice' | 'eWayBill'> = {
 	ewbProvider: 'eWayBill',
 };
 const NEEDS_PUBLIC_KEY = new Set<AutomaticEDocPath>(['irpDirect', 'ewbDirect']);
+
+/** With no rule data or company to read, nothing says whether the law asks for e-invoices, nor which years it would need. */
+const NO_EINVOICE_LAW: EInvoiceDuty = {
+	applies: false,
+	reportWithinDays: null,
+	turnoverConfirmed: false,
+	limitINR: null,
+	since: null,
+	missingYears: [],
+};
 
 /** What the edit log shows of a path's keys: where they lead. The rest of them is only named (`keysNamed`). */
 const whereKeysLead = (view: EDocKeysView | null) =>
@@ -97,6 +109,8 @@ export interface EDocSettingsView {
 	gstin: string | null;
 	settings: EDocSettings | null;
 	/** False without EDOC_KEYS_KEY: only the by-hand path can be used. */
+	/** The turnover above which e-invoices are asked for today and the first year that counts (RS-LIMITS, RS-YEARS). */
+	eInvoiceLimit: { limitINR: number; since: string } | null;
 	keysAvailable: boolean;
 }
 
@@ -129,19 +143,14 @@ export class EDocsService {
 	 * Company › Turnover) against RS-LIMITS' dated e-invoice limits, and RS-GST's reporting days. With no rule data or
 	 * company to read, the law can't be read as applying.
 	 */
-	async eInvoiceDuty(day: string): Promise<ReturnType<typeof eInvoiceDuty>> {
-		if (!this.templates || !this.company)
-			return { applies: false, reportWithinDays: null, turnoverConfirmed: false };
+	async eInvoiceDuty(day: string): Promise<EInvoiceDuty> {
+		if (!this.templates || !this.company) return NO_EINVOICE_LAW;
 		const [limits, law, profile] = await Promise.all([
 			this.templates.ruleSetEntries('RS-LIMITS'),
 			gstLaw(this.templates),
 			this.company.getProfile(),
 		]);
-		const turnovers = (profile?.yearTurnovers ?? []).map((t) => ({
-			financialYear: t.financialYear,
-			turnoverINR: t.businessINR + t.professionINR,
-		}));
-		return eInvoiceDuty({ day, turnovers, limits, law });
+		return eInvoiceDuty({ day, turnovers: turnoverTotals(profile), limits, law });
 	}
 
 	/** One business per deployment: its GSTIN is the shop's (Settings › Shop details). */
@@ -174,15 +183,19 @@ export class EDocsService {
 		return (await this.eInvoiceDuty(day)).applies && (from === null || from <= day);
 	}
 
-	/** The settings as the page reads them, with Rule 138's general limit today from RS-GST (shown, never a setting). */
+	/** The settings as the page reads them, with two limits of today's law beside them (shown, never a setting): Rule
+	 * 138's general limit from RS-GST, and the turnover above which e-invoices are asked for. */
 	async view(): Promise<EDocSettingsView> {
 		const gstin = await this.gstin();
 		const settings = gstin ? await this.settingsFor(gstin) : null;
+		const today = istDay(new Date());
+		const { limitINR, since } = await this.eInvoiceDuty(today);
 		return {
 			gstin,
 			settings: settings
-				? { ...settings, eWayBillThresholdINR: await this.eWayBillLimit(istDay(new Date()), null, null) }
+				? { ...settings, eWayBillThresholdINR: await this.eWayBillLimit(today, null, null) }
 				: null,
+			eInvoiceLimit: limitINR === null || since === null ? null : { limitINR, since },
 			keysAvailable: this.keys.available,
 		};
 	}

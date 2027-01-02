@@ -1,6 +1,6 @@
 import type { OrderPayment, PaymentDispute, WalletEntry, WalletEntryKind, WalletMove } from '@saha-textile/contracts';
 
-import { disputedShareINR } from './dispute-rules';
+import { disputedShareINR, disputedWithWaiting } from './dispute-rules';
 
 /**
  * What an open payment dispute holds in the customer's wallet (wallet brief version 2, approved 30 Nov 2026): only money
@@ -59,12 +59,12 @@ export function paymentMoneyLeftINR(
 }
 
 /** An open case as its hold is worked out. */
-export type HoldingDispute = Pick<PaymentDispute, 'id' | 'paymentId' | 'amount'>;
+export type HoldingDispute = Pick<PaymentDispute, 'id' | 'paymentId' | 'amount' | 'otherCases'>;
 
 /**
  * What each open case of an order holds, in rupees, the oldest case first: the money of its payment still in the wallet
- * that no older case of the same payment holds, up to the rupees it disputes and to what the wallet has (`freeINR`: the
- * balance less what cases of other orders hold).
+ * that no older case of the same payment holds, up to the rupees it disputes, with those of the cases waiting for it to
+ * close, and to what the wallet has (`freeINR`: the balance less what cases of other orders hold).
  */
 export function disputeWalletHolds(input: {
 	cases: readonly HoldingDispute[];
@@ -74,10 +74,12 @@ export function disputeWalletHolds(input: {
 }): number[] {
 	let room = paise(input.freeINR);
 	const left = new Map<string, number>();
-	return input.cases.map(({ paymentId, amount }) => {
+	return input.cases.map((each) => {
+		const { paymentId } = each;
 		const payment = input.payments.find(({ id }) => id === paymentId);
 		const mine = left.get(paymentId) ?? paise(input.leftINR(paymentId));
-		const holds = payment ? Math.max(0, Math.min(mine, room, paise(disputedShareINR(payment, amount)))) : 0;
+		const disputed = payment ? disputedShareINR(payment, disputedWithWaiting(each)) : 0;
+		const holds = Math.max(0, Math.min(mine, room, paise(disputed)));
 		left.set(paymentId, mine - holds);
 		room -= holds;
 		return holds / 100;

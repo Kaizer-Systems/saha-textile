@@ -2,6 +2,7 @@ import { PaymentGateway } from '@saha-textile/contracts';
 import { type Model, Schema, model, models } from 'mongoose';
 
 import { IS_TEXT } from './is-text';
+import { photoKey } from './photo-key';
 
 export interface OrderDoc {
 	_id: string;
@@ -165,4 +166,5 @@ OrderSchema.index(
 	{ partialFilterExpression: { 'moneyLeft.amountINR': { $gt: 0 } } },
 );
 
+photoKey(OrderSchema, 'lines.leftOut.photoAssetIds', 'lines.swapped.photoAssetIds');
 export const OrderModel: Model<OrderDoc> = (models.Order as Model<OrderDoc>) ?? model<OrderDoc>('Order', OrderSchema);

@@ -161,7 +161,7 @@ export default [
 		loadComponent: () => import('./assets/asset-form').then((m) => m.AssetFormPage),
 	},
 	{ path: 'assets/:id', loadComponent: () => import('./assets/asset-form').then((m) => m.AssetFormPage) },
-	// Brief 26 B3: TDS payable, challans and the 26Q working.
+	// Brief 26 B3: TDS payable, challans and the TDS return's working.
 	{ path: 'tds', loadComponent: () => import('./tds-payable-page').then((m) => m.TdsPayablePage) },
 	{ path: 'reports', loadComponent: () => import('./reports/reports-library').then((m) => m.ReportsLibraryPage) },
 	{

@@ -7,7 +7,7 @@ import {
 	type GstRegistration,
 	type JournalVoucher,
 } from '@saha-textile/contracts';
-import { LAW_YEARS, StaleVersionError, type CompanyRepository } from '@saha-textile/core-domain';
+import { LAW_YEARS, LIMITS_V3, StaleVersionError, type CompanyRepository } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { BooksStartReader } from '../src/company/books-start';
@@ -64,16 +64,17 @@ const roles = { findByKey: async (key: string) => (key === 'administrator' ? { i
 const assignments = {
 	findActive: async (userId: string) => (userId === 'usr_super' ? { id: 'asg' } : null),
 } as never;
-const templates = (years = LAW_YEARS.entries) =>
+const templates = (years = LAW_YEARS.entries, limits: typeof LIMITS_V3.entries = []) =>
 	({
 		booksSetUp: async () => false,
-		ruleSetEntries: async (code: string) => (code === 'RS-YEARS' ? years : []),
+		ruleSetEntries: async (code: string) => (code === 'RS-YEARS' ? years : code === 'RS-LIMITS' ? limits : []),
 	}) as never;
 const setup = (
 	vouchers: Posted[] = [],
 	saved: Partial<CompanyProfile> | null = {},
 	openingStock: Pick<OpeningStockDays, 'refuseMove' | 'moveWith'> | null = null,
 	names: Record<string, string> = {},
+	limits: typeof LIMITS_V3.entries = [],
 ) => {
 	const repo = new MemoryCompany();
 	repo.profile =
@@ -90,7 +91,7 @@ const setup = (
 	const service = new CompanyService(
 		repo,
 		{ get: async () => null, save: async () => undefined },
-		templates(),
+		templates(LAW_YEARS.entries, limits),
 		audit,
 		ledger(vouchers),
 		roles,
@@ -534,6 +535,8 @@ describe('last year’s turnover for the whole PAN (MC-01)', () => {
 			years: [],
 			readIn: '2026-27',
 			rows: [{ financialYear: '2025-26', record: null, confirmedByName: null }],
+			earlier: ['2024-25', '2023-24', '2022-23', '2021-22', '2020-21', '2019-20', '2018-19', '2017-18'],
+			eInvoice: null,
 			updatedAt: null,
 		});
 		await expect(none.confirmTurnover(write, 'usr_m', true)).rejects.toMatchObject({
@@ -581,6 +584,15 @@ describe('the rows of Turnover by year (SA-02)', () => {
 		expect(await shown({})).toEqual([['2025-26', null, null]]);
 	});
 
+	it('leave the years before them to be added, newest first, back to the first year of GST', async () => {
+		const earlier = async (saved: Partial<CompanyProfile>) =>
+			(await setup([], saved).service.turnoverStatus('2027-01-02')).earlier;
+		expect(await earlier({ booksStartOn: '2021-04-01' })).toEqual(['2019-20', '2018-19', '2017-18']);
+		// One added and confirmed moves the rows back to it, with the years between still to be confirmed.
+		expect(await earlier({ yearTurnovers: [record('2018-19', null)] })).toEqual(['2017-18']);
+		expect(await earlier({ booksStartOn: '2017-07-01' })).toEqual([]);
+	});
+
 	it('say which year’s TDS reads the last one, and the company’s last save', async () => {
 		const status = await setup().service.turnoverStatus('2027-03-31');
 		expect([status.readIn, status.financialYear, status.updatedAt]).toEqual([
@@ -588,6 +600,50 @@ describe('the rows of Turnover by year (SA-02)', () => {
 			'2025-26',
 			'2026-12-01T00:00:00.000Z',
 		]);
+	});
+});
+
+describe('whether e-invoices are needed, by the years confirmed (SA-02)', () => {
+	const year = (financialYear: string, businessINR: number, professionINR = 0) => ({
+		financialYear,
+		businessINR,
+		professionINR,
+		confirmedAt: '2026-04-05T06:00:00.000Z',
+		confirmedBy: null,
+		note: '',
+	});
+	const asked = async (yearTurnovers: CompanyProfile['yearTurnovers'], day = '2027-01-02') =>
+		(await setup([], { yearTurnovers }, null, {}, LIMITS_V3.entries).service.turnoverStatus(day)).eInvoice;
+	const law = { limitINR: 5_00_00_000, since: '2017-18' };
+	const ALL = Array.from({ length: 9 }, (_, at) => `${2017 + at}-${18 + at}`);
+
+	it('can’t be said from one year under the limit: the others since GST began are named', async () => {
+		expect(await asked([year('2025-26', 62_40_000)])).toEqual({
+			...law,
+			needed: false,
+			missingYears: ALL.slice(0, -1),
+		});
+		expect(await asked([])).toEqual({ ...law, needed: false, missingYears: ALL });
+	});
+
+	it('is said once a year is above it, business and profession together, or every year is under it', async () => {
+		expect(await asked([year('2019-20', 4_00_00_000, 1_00_00_001)])).toEqual({
+			...law,
+			needed: true,
+			missingYears: [],
+		});
+		expect(await asked(ALL.map((each) => year(each, 62_40_000)))).toEqual({
+			...law,
+			needed: false,
+			missingYears: [],
+		});
+	});
+
+	it('says nothing on a day no limit was in force, or before one of GST’s years was over', async () => {
+		expect(await asked([], '2020-09-30')).toBeNull();
+		const early = LIMITS_V3.entries.map((entry) => ({ ...entry, from: '2017-07-01' }));
+		const service = setup([], {}, null, {}, early).service;
+		expect((await service.turnoverStatus('2018-03-31')).eInvoice).toBeNull();
 	});
 });
 

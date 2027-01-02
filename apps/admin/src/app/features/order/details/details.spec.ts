@@ -258,8 +258,35 @@ describe('order page (od05–od08, pl01–pl05)', () => {
 		gateway.checkRequest.mockReturnValueOnce(
 			of({ recorded: true, payment: { amountINR: 15_800, reference: '313012345678' } }) as never,
 		);
+		const wentAs = (went: string) =>
+			data.set(
+				detail({
+					history: [{ kind: 'payment', messages: [{ channel: 'email', template: 'payment_receipt', went }] }],
+				} as never),
+			);
+		wentAs('sent');
 		await page.checkRequest({ id: 'q2', gateway: 'ccavenue' } as never);
 		expect(notifier.showSuccess).toHaveBeenLastCalledWith('ord_request_paid_detail_toast');
+	});
+
+	it('tells of a message only what became of it: sent, still waiting, refused, or nothing when it was held back', () => {
+		data.set(detail());
+		const { page } = render();
+		const messages = [
+			// From before the order kept where its messages went.
+			{ channel: 'email', template: 'order_confirmed' },
+			{ channel: 'email', template: 'order_shipped', went: 'sent' },
+			{ channel: 'sms', template: 'order_shipped', went: 'waiting' },
+			{ channel: 'email', template: 'order_delivered', went: 'failed' },
+			{ channel: 'sms', template: 'order_delivered', went: 'not_sent' },
+		];
+		const line = page.historyLine({ at: 'x', by: null, byName: null, kind: 'comment', messages } as never);
+		expect(line.messages.map((message) => page.messageWords(message))).toEqual([
+			'ord_channel_msg_email',
+			'ord_channel_msg_email',
+			'ord_channel_msg_sms: cofr_state_waiting',
+			'ord_channel_msg_email: ord_request_failed',
+		]);
 	});
 });
 

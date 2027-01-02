@@ -22,9 +22,11 @@ import { revealOpened } from '@shared/utils/reveal-opened';
 import { templateRefusals } from './accounts-templates-page';
 import {
 	COLUMN_HOLDS,
+	LIMIT_PERS,
 	bandWords,
 	columnsOf,
 	limitWords,
+	stateCodes,
 	statesWords,
 	valueWords,
 	whoNotes,
@@ -34,6 +36,7 @@ import {
 } from './rule-columns';
 import { RuleImpactList } from './rule-impact';
 import { RuleTdsTerms } from './rule-tds-terms';
+import { NEW_FIELD, RuleValueFields } from './rule-value-fields';
 import { newKey } from './template-builder';
 
 import type {
@@ -92,6 +95,7 @@ const HEADS: Readonly<Record<Exclude<RuleColumn, 'name' | 'code'>, string>> = {
 		RouterLink,
 		RuleImpactList,
 		RuleTdsTerms,
+		RuleValueFields,
 		Select2,
 		Select2OptionDirective,
 	],
@@ -173,7 +177,9 @@ export class RuleSetBuilderPage {
 		count: (key, count) => translateCount(this.transloco, key, count),
 	};
 	readonly whoNotes = (entry: TaxRuleEntry) => whoNotes(entry, this.words);
-	readonly pers: readonly NonNullable<TaxRuleEntry['limitPer']>[] = ['payment', 'month', 'year'];
+	readonly pers = LIMIT_PERS;
+	/** The lists whose entries hold something other than a charge, a section or a limit, each with fields of its own. */
+	readonly ownValues = computed(() => ['lawValues', 'hsnRates', 'documentFields'].includes(this.list()));
 	/** The keys of the newest version's entries, one for each entry: a key with two periods is there twice. */
 	private readonly published = computed(() => {
 		const versions = this.template.data()?.versions ?? [];
@@ -315,9 +321,18 @@ export class RuleSetBuilderPage {
 					this.content()?.list === 'dueDates'
 						? { returnType: 'GSTR-1', scheme: 'monthly', day: 11, monthsAfter: 1, states: [], period: null }
 						: null,
+				...(this.list() === 'documentFields' ? { field: NEW_FIELD } : {}),
+				...this.testedLikeTheRest(rows),
 			},
 		]);
 		this.choose(rows.length);
+	}
+
+	/** The law tests a new entry on the day it tests every other entry of the set on, when that is one day for all. */
+	private testedLikeTheRest(rows: readonly TaxRuleEntry[]): Pick<TaxRuleEntry, 'testedOn'> {
+		const days = new Set(rows.map((row) => row.testedOn));
+		const [testedOn] = days;
+		return days.size === 1 && testedOn ? { testedOn } : {};
 	}
 
 	/** A row picked or added: its editor opens below the whole table, in view with the cursor in it (ib-off). */
@@ -332,12 +347,7 @@ export class RuleSetBuilderPage {
 	}
 
 	/** "19, 27 ,x" → the two-digit State codes in it. */
-	statesOf(text: string): string[] {
-		return text
-			.split(',')
-			.map((part) => part.trim())
-			.filter((part) => /^\d{2}$/.test(part));
-	}
+	readonly statesOf = stateCodes;
 
 	/** The open entry changed: that one alone, whatever other entries have its key. */
 	patch(change: Partial<TaxRuleEntry>): void {
@@ -387,6 +397,10 @@ export class RuleSetBuilderPage {
 		this.selected.set(null);
 	}
 
+	/** An entry by its key, for a refusal that names it. */
+	private readonly nameOf = (key: string): string =>
+		this.content()?.entries.find((row) => row.key === key)?.name ?? key;
+
 	private async refresh(): Promise<void> {
 		await this.queryClient.invalidateQueries({ queryKey: ['accounts-templates'] });
 	}
@@ -413,7 +427,7 @@ export class RuleSetBuilderPage {
 			await this.refresh();
 			this.notifier.showSuccess(this.transloco.translate('tb_saved'));
 		} catch (error) {
-			this.problems.set(templateRefusals(error, this.transloco));
+			this.problems.set(templateRefusals(error, this.transloco, this.nameOf));
 		} finally {
 			this.busy.set(false);
 		}
@@ -432,7 +446,7 @@ export class RuleSetBuilderPage {
 				this.transloco.translate('tb_published', { version: String(this.nextVersion()) }),
 			);
 		} catch (error) {
-			this.problems.set(templateRefusals(error, this.transloco));
+			this.problems.set(templateRefusals(error, this.transloco, this.nameOf));
 		} finally {
 			this.busy.set(false);
 		}

@@ -167,7 +167,7 @@ Every worker start registers the schedules again (idempotently) in the `Asia/Kol
 | `search-check`         | 03:00 daily      | Compares the database with the search index and queues any difference                                                                                      |
 | `gc`                   | 03:30 daily      | Media garbage collection                                                                                                                                   |
 | `trash-purge`          | 03:45 daily      | Deletes what has been in the Media page's Trash for 30 days                                                                                                |
-| `upload-sweep`         | 03:50 daily      | Removes uploads still waiting for their bytes a day after they started                                                                                     |
+| `upload-sweep`         | 03:50 daily      | Removes uploads still waiting for their bytes a day after they started, and pictures of gift card designs no save took                                     |
 | `cut-sweep`            | 03:52 daily      | Deletes swatch cuts nothing uses, made over a day ago                                                                                                      |
 | `kept-files-sweep`     | 03:55 daily      | Deletes files kept after a Replace once their 7 days are over                                                                                              |
 | `youtube-refresh`      | 00:00 daily      | Refreshes the YouTube rail                                                                                                                                 |

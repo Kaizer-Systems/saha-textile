@@ -20,6 +20,7 @@ import {
 	type CashBox,
 	type ChartOfAccounts,
 	type ChartTemplateContent,
+	type CompanyProfile,
 	type DateStamp,
 	type DocumentLock,
 	GST_FIGURES_NEEDED,
@@ -42,7 +43,7 @@ import {
 	type VoucherAttachment,
 	type VoucherDetail,
 	VoucherDraft,
-	type VoucherDraftWrite,
+	VoucherDraftWrite,
 	type VoucherEdit,
 	type VoucherHistory,
 	type VoucherKind,
@@ -141,16 +142,17 @@ import { addChartItems } from './chart-additions';
 import { EditLogService } from './edit-log';
 import { nameInGroup, roleLedgerId } from './ledgers-named';
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
-import { CompanyService } from '../company/company.service';
+import { CompanyService, type CompanyToSave } from '../company/company.service';
 import { hsnRates } from '../gst/gst-law-entries';
 import { GstLocations } from '../gst/gst-locations';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
-import { payingChart } from '../cash/cash-books';
+import { othersBoxLedgers, payingChart } from '../cash/cash-books';
 import { adminNames } from '../common/admin-names';
 import { yearStartMonthOf } from '../common/company-year';
 import { checkDay, type DayChecks } from '../date-rules/check-day';
 import { DateRulesService } from '../date-rules/date-rules.service';
 import { savedUnlessMoved } from '../infra/saved-unless-moved';
+import { changedFields } from '../infra/settings-log';
 import { type LateFacts, stamped } from '../date-rules/date-stamp';
 import { periodOverFacts, reversalFacts, reverseOnFacts, taxPaidFacts } from '../date-rules/records-books';
 import {
@@ -311,6 +313,9 @@ type PostedListener = (
 	undone: JournalVoucher | undefined,
 ) => Promise<void>;
 
+/** What a draft says; who made it and when is the record's own. */
+const DraftContent = VoucherDraftWrite.omit({ expectedUpdatedAt: true });
+
 /**
  * The general ledger (accounts brief Q, T, D10; owner-approved 2026-11-23). Every voucher is checked by the core
  * rules, numbered from the journal series and written with its lines in one transaction; the same idempotency
@@ -343,8 +348,10 @@ export class LedgerService {
 		private readonly numbers: DocumentNumbersService,
 		private readonly locations: LocationsService,
 		private readonly templates: AccountsTemplatesService,
-		/** Cash sheets a month lock waits for (T2, accounts brief O); last so older callers keep working. */
-		@Optional()
+		/**
+		 * Cash sheets a month lock waits for (T2, accounts brief O), and whose each cash box is (R4-18); last so older
+		 * callers keep working. Not optional where the app wires it: without it a box's own people could not be told.
+		 */
 		@Inject(CASH_REPOSITORY)
 		private readonly cash: Pick<CashRepository, 'unfinishedIn' | 'boxes' | 'sheetOn' | 'lastSheetOn'> | null = null,
 		/** Transfers still on the way a month lock waits for (T2, accounts brief N). */
@@ -520,56 +527,106 @@ export class LedgerService {
 	async setUpBooks(by: string | null) {
 		const done = await this.savedUnlessTaken([COMPANY_KIND_TURN], async () => {
 			if (await this.templates.booksSetUp()) throw new ConflictException(accountsRefusal('books_already_set_up'));
-			await this.ensureChart();
-			const { chart } = await this.templates.startingChart();
+			return this.booksOf(await this.company.getProfile(), by);
+		});
+		if (!done) throw new ConflictException(accountsRefusal('company_profile_changed'));
+		return this.templates.library();
+	}
+
+	/**
+	 * The first save of Settings › Company and the books it sets up, in one step and in the same turn: the company, its
+	 * chart, what was installed and the partners' ledgers, or none of them. Books that are set up by then stay as they
+	 * are, and the company is saved by itself, by its own rules (its kind stays).
+	 */
+	async saveWithBooks(company: () => Promise<CompanyToSave>, by: string | null): Promise<CompanyProfile> {
+		const done = await this.savedUnlessTaken([COMPANY_KIND_TURN], async () => {
+			const { profile, save } = await company();
+			const setUp = (await this.templates.booksSetUp()) ? null : await this.booksOf(profile, by);
 			return async (context) => {
-				// A chart read before the kind was chosen was seeded from another kind's templates: add what this kind's lack.
-				await this.addToChart({ kind: 'chart', ...chart }, new Date(), context);
-				await this.templates.installUnlocked(by, new Date(), context);
+				await save();
+				await setUp?.(context);
+				return profile;
 			};
 		});
 		if (!done) throw new ConflictException(accountsRefusal('company_profile_changed'));
-		await this.partnerLedgers(by);
-		return this.templates.library();
+		return done.saved;
+	}
+
+	/** The books of a company with this profile, put together for the step that writes them. */
+	private async booksOf(
+		profile: CompanyProfile | null,
+		by: string | null,
+	): Promise<(context: TransactionContext) => Promise<void>> {
+		const kind = profile?.kind ?? 'proprietorship';
+		const { chart } = await this.templates.startingChart(kind);
+		return async (context) => {
+			const now = new Date();
+			// Nothing read the chart yet: all of it is added. One read before the kind was chosen was seeded from another
+			// kind's templates: what this kind's lack is added.
+			await this.addToChart({ kind: 'chart', ...chart }, now, context);
+			await this.templates.installUnlocked(by, now, context, kind);
+			if (profile) await this.partnerLedgers(profile, by, context);
+		};
 	}
 
 	/** A chart template's groups and ledgers the books lack, added with the step that installs it; returns their names. */
 	async addToChart(content: ChartTemplateContent, now: Date, context: TransactionContext): Promise<string[]> {
 		const roles = content.ledgers.flatMap(({ key, roles }) => rolesOf({ systemKey: key, roles }));
 		await this.takeRoles(roles, context);
-		return addChartItems(this.books, content, await this.chart(), now.toISOString(), context);
+		return addChartItems(this.books, content, await this.books.chartIn(context), now.toISOString(), context);
 	}
 
 	/**
 	 * AT3: a firm's or LLP's partners each get their own ledgers from Settings › Company: capital (an LLP's
 	 * contribution) and, with fixed capital, a current account for their share of profit, interest and remuneration.
-	 * Each plays its own role, so a later setup finds it again instead of making another.
+	 * Each plays its own role, so a role that a ledger of the books plays already gets no other. Added with the step that
+	 * sets the books up, each with its line in the edit log.
 	 */
-	private async partnerLedgers(by: string | null): Promise<void> {
-		const profile = await this.company.getProfile();
-		if (!profile || (profile.kind !== 'partnership' && profile.kind !== 'llp')) return;
+	private async partnerLedgers(
+		profile: CompanyProfile,
+		by: string | null,
+		context: TransactionContext,
+	): Promise<void> {
+		if (profile.kind !== 'partnership' && profile.kind !== 'llp') return;
+		const chart = await this.books.chartIn(context);
+		const groups = new Map(chart.groups.map((group) => [group.systemKey, group]));
 		// YC3: the share of profit Year close posts, beside interest and remuneration in the appropriation group.
-		const chart = await this.books.chart();
-		if (chart.groups.some((g) => g.systemKey === 'appropriation')) {
-			const share = PROFIT_LEDGERS.partners_profit_share as { name: string; groupKey: string };
-			await this.ensureRoleLedger('partners_profit_share', share.name, share.groupKey, by);
-		}
-		for (const partner of profile.partners) {
-			const capital = profile.kind === 'llp' ? 'contribution' : 'capital';
-			await this.ensureRoleLedger(
-				partnerRole('capital', partner.id),
-				`${partner.name} ${capital}`,
-				'capital_account',
-				by,
-			);
-			if (profile.partnersCapital === 'fixed_with_current')
-				await this.ensureRoleLedger(
-					partnerRole('current', partner.id),
-					`${partner.name} current account`,
-					'partners_current',
-					by,
-				);
-		}
+		const share = PROFIT_LEDGERS.partners_profit_share as { name: string; groupKey: string };
+		const capital = profile.kind === 'llp' ? 'contribution' : 'capital';
+		const fixed = profile.partnersCapital === 'fixed_with_current';
+		const wanted = [
+			...(groups.has('appropriation')
+				? [{ role: 'partners_profit_share', name: share.name, groupKey: share.groupKey }]
+				: []),
+			...profile.partners.flatMap(({ id, name }) => [
+				{ role: partnerRole('capital', id), name: `${name} ${capital}`, groupKey: 'capital_account' },
+				...(fixed
+					? [
+							{
+								role: partnerRole('current', id),
+								name: `${name} current account`,
+								groupKey: 'partners_current',
+							},
+						]
+					: []),
+			]),
+		];
+		const played = new Set(chart.ledgers.filter((ledger) => ledger.active !== false).flatMap(rolesOf));
+		const ids = new Set(chart.ledgers.map(({ id }) => id));
+		const made = wanted
+			.filter(({ role }) => !played.has(role))
+			.map(({ role, name, groupKey }) => {
+				const group = groups.get(groupKey);
+				if (!group) throw new BadRequestException(accountsRefusal('books_not_set_up'));
+				// The role's own id may be that of a ledger somebody switched off.
+				const id = ids.has(roleLedgerId(role)) ? `led_${randomUUID()}` : roleLedgerId(role);
+				return this.newLedger(id, [role], name, group, by);
+			});
+		await this.takeRoles(
+			made.flatMap(({ roles }) => roles),
+			context,
+		);
+		await this.addAll(made, by, context);
 	}
 
 	async chart(): Promise<ChartOfAccounts> {
@@ -585,6 +642,26 @@ export class LedgerService {
 	/** The chart as a pay form reads it for a person who does not see the books: the ledgers money is paid from only. */
 	async payingChart(): Promise<ChartOfAccounts> {
 		return payingChart(await this.chart());
+	}
+
+	/** The cash boxes' ledgers this person may not pay out of (`othersBoxLedgers`), as they stand now. */
+	async othersCashBoxes(principal: AuthenticatedPrincipal | undefined): Promise<string[]> {
+		return othersBoxLedgers((await this.cash?.boxes()) ?? [], await this.locations.scope(principal));
+	}
+
+	/**
+	 * R4-18: a voucher typed by hand takes cash out of a cash box only at a location the person works at, as every other
+	 * payment in cash does. Its lines may name a location of theirs and the box of another. An edit is judged by the cash
+	 * it takes beyond the version `before`, so words can still be put right on an entry whose cash stays as it is.
+	 */
+	private async refuseOthersCash(
+		lines: JournalVoucherWrite['lines'],
+		principal: AuthenticatedPrincipal | undefined,
+		before: readonly JournalLine[] = [],
+	): Promise<void> {
+		const taken = (from: Parameters<typeof netOn>[0], box: string) => Math.max(0, -netOn(from, box));
+		if ((await this.othersCashBoxes(principal)).some((box) => taken(lines, box) > taken(before, box)))
+			throw new ForbiddenException(accountsRefusal('location_out_of_scope'));
 	}
 
 	async addGroup(write: AccountGroupWrite, by: string | null): Promise<AccountGroup> {
@@ -692,7 +769,13 @@ export class LedgerService {
 			idOf.set(key, ledger.id);
 			return ledger.id;
 		});
-		if (!made.length) return { ids, made };
+		await this.addAll(made, by, context);
+		return { ids, made };
+	}
+
+	/** New ledgers in one go, each with its line in the edit log, in the step of `context`. */
+	private async addAll(made: readonly Ledger[], by: string | null, context: TransactionContext): Promise<void> {
+		if (!made.length) return;
 		await this.books.addLedgers(made, context);
 		await this.audit.appendAll(
 			made.map((ledger) =>
@@ -700,7 +783,6 @@ export class LedgerService {
 			),
 			context,
 		);
-		return { ids, made };
 	}
 
 	/**
@@ -1203,7 +1285,7 @@ export class LedgerService {
 		};
 	}
 
-	/** Q3, Q4: a voucher typed by hand, only at locations the person may see. */
+	/** Q3, Q4: a voucher typed by hand, only at locations the person may see; cash only out of a box there (R4-18). */
 	async postByHand(
 		write: JournalVoucherWrite,
 		principal: AuthenticatedPrincipal | undefined,
@@ -1211,6 +1293,7 @@ export class LedgerService {
 		const scope = await this.locations.scope(principal);
 		if (write.lines.some((line) => !scope.all && !scope.ids.includes(line.locationId)))
 			throw new ForbiddenException(accountsRefusal('location_out_of_scope'));
+		await this.refuseOthersCash(write.lines, principal);
 		const stamp = await checkDay(this.dates, 'voucher.date', write.date, principal);
 		await this.checkReverseOn(write, principal);
 		const lines = await this.stampLines(write.lines);
@@ -1298,24 +1381,29 @@ export class LedgerService {
 			updatedBy: principal?.userId ?? null,
 			key: current ? current.key : (options.key ?? null),
 		});
+		const keep = async (context: TransactionContext): Promise<VoucherDraft> => {
+			await this.books.saveDraft(draft, current ? expectedUpdatedAt : null, context);
+			const diffs = changedFields(current && DraftContent.parse(current), DraftContent.parse(draft));
+			if (diffs.length)
+				await this.log(
+					draft.updatedBy,
+					current ? 'accounts.draft.change' : 'accounts.draft.add',
+					'voucherDraft',
+					draft.id,
+					diffs,
+					{ kind: draft.kind, date: draft.date, narration: draft.narration },
+					context,
+				);
+			return draft;
+		};
 		// One made inside a caller's step is that step's own; any other new one is a save by itself, and is added once.
 		if (!current && !options.context)
-			return addingOnce(
-				this.tx,
-				'voucherDraft',
-				async (context) => {
-					await this.books.saveDraft(draft, null, context);
-					return draft;
-				},
-				({ id: added }) => ({ id: added }),
-			);
-		try {
-			await this.books.saveDraft(draft, current ? expectedUpdatedAt : null, options.context);
-		} catch (error) {
+			return addingOnce(this.tx, 'voucherDraft', keep, ({ id: added }) => ({ id: added }));
+		const saved = options.context ? keep(options.context) : this.tx.withTransaction(keep);
+		return saved.catch((error: unknown) => {
 			if (error instanceof StaleRevisionError) throw new ConflictException(accountsRefusal('draft_changed'));
 			throw error;
-		}
-		return draft;
+		});
 	}
 
 	async deleteDraft(id: string, principal: AuthenticatedPrincipal | undefined): Promise<void> {
@@ -1348,6 +1436,7 @@ export class LedgerService {
 		const scope = await this.locations.scope(principal);
 		if ([...previous.lines, ...write.lines].some((line) => !scope.all && !scope.ids.includes(line.locationId)))
 			throw new ForbiddenException(accountsRefusal('location_out_of_scope'));
+		await this.refuseOthersCash(write.lines, principal, previous.lines);
 		await this.refuseOwedByStaff(previous);
 		const stamp = await checkDay(this.dates, 'voucher.date', write.date, principal, { saved: previous.date });
 		await this.checkReverseOn(write, principal, previous.reverseOn);

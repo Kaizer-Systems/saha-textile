@@ -260,6 +260,19 @@ it('has words for every refusal of a version waiting and of how law updates are 
 	}
 });
 
+it('has words for every value of an entry that publishing refuses, which name the entry and say what to do', () => {
+	for (const lang of ['en', 'bn'] as const) {
+		const said = shippedWords(lang, /^at_problem_/);
+		const say = (key: string, params?: { name: string }) =>
+			(said[key] ?? '').replace('{{name}}', params?.name ?? '');
+		const sentences = ['test', 'tds', 'due', 'field', 'value'].map((own) =>
+			templateWords(`template_entry_${own}:contract`, say, (key) => (key === 'contract' ? 'Contractor' : key)),
+		);
+		expect(new Set(sentences).size).toBe(5);
+		for (const sentence of sentences) expect(sentence).toMatch(/^“Contractor”.{40,}[.।]$/);
+	}
+});
+
 describe('Update available (AT7)', () => {
 	it('opens the newer version with what it changes and what is kept, and installs it', async () => {
 		const { fixture, page, gateway, notifier } = setup();

@@ -101,7 +101,7 @@ A save and the switch both answer `id`, `active` and `gaps`. The save of a store
 | `404 store_not_found`          | An id that does not exist                                                                            |
 | `409 stale_revision`           | Somebody else saved the store since its form was filled, or moved the stores since the list was read |
 
-Stores the order request leaves out keep their relative order after the ones it names. Every change writes an audit line: `store_location.create`, `store_location.update`, `store_location.activate`, `store_location.deactivate`, `store_location.reorder` or `store_location.delete`.
+Stores the order request leaves out keep their relative order after the ones it names. A store's place is read in the step that saves it: two stores added at the same moment get a place each, and a store saved while the list is put in another order keeps its new place. Every change writes an audit line: `store_location.create`, `store_location.update`, `store_location.activate`, `store_location.deactivate`, `store_location.reorder` or `store_location.delete`.
 
 Stores live in the `storeLocations` collection. Their photos are made in the `store_photo` sizes by the image worker.
 

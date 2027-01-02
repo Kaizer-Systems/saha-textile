@@ -103,7 +103,12 @@ export function wherePieces(order: ShopOrderView): Record<string, Phrase[]> {
 			const count = parcel.pieces.find((piece) => piece.lineId === line.lineId)?.quantity ?? 0;
 			return count ? [{ count, n: index + 1 }] : [];
 		});
-		const left = line.quantity - places.reduce((sum, place) => sum + place.count, 0);
+		// Pieces that couldn't be sent wait for no parcel: the line says so itself (`lineParts`).
+		const going = (line.trail ?? [])
+			.filter((row) => row.part === 'left_out')
+			.reduce((count, row) => count - row.quantity, line.quantity);
+		if (!going) continue;
+		const left = going - places.reduce((sum, place) => sum + place.count, 0);
 		const whole = places.length + (left > 0 ? 1 : 0) === 1;
 		// A length of cloth in several places is said in metres ("1.5 m in parcel 1").
 		const said = line.soldBy === 'metre' ? 'length' : 'count';

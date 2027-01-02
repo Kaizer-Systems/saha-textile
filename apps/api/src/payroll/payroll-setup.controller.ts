@@ -105,8 +105,11 @@ export class PayrollSetupController {
 	@AddsOnce<PayrollSetupController>('salaryTemplate', ({ templates }, { id }) => templates.one(id))
 	@RequirePermissions('payroll.edit')
 	@ApiOperation({ operationId: 'payrollStructureCreate', summary: 'Add a salary structure template' })
-	createStructure(@Body(new ZodValidationPipe(SalaryTemplateWrite)) body: SalaryTemplateWrite) {
-		return this.templates.create(body);
+	createStructure(
+		@Body(new ZodValidationPipe(SalaryTemplateWrite)) body: SalaryTemplateWrite,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.templates.create(body, principal);
 	}
 
 	@Put('structures/:id')
@@ -115,8 +118,9 @@ export class PayrollSetupController {
 	updateStructure(
 		@Param('id') id: string,
 		@Body(new ZodValidationPipe(SalaryTemplateEdit)) body: SalaryTemplateEdit,
+		@Principal() principal?: AuthenticatedPrincipal,
 	) {
-		return this.templates.update(id, body);
+		return this.templates.update(id, body, principal);
 	}
 
 	@Get('runs/:month/payslips/:employeeId')

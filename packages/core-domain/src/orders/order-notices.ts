@@ -17,6 +17,15 @@ export interface OrderNotice {
 	template: string;
 }
 
+/** A message in the order's history: `place` is the last part of its key, by which the page finds what became of it. */
+export interface PlacedOrderNotice extends OrderNotice {
+	place: string;
+}
+
+/** The key an order's message is sent under, the same from every server copy. */
+export const orderNoticeKey = (orderId: string, { template, channel, place }: PlacedOrderNotice): string =>
+	`order:${orderId}:${template}:${channel}:${place}`;
+
 /** The customer's contact for order messages: the billing contact, never the India invoice address. */
 export interface OrderNoticeContact {
 	email: string | null;
@@ -99,6 +108,10 @@ export function plannedNotices(
 export function statusNoticePlace(order: Pick<Order, 'statusTimeline'>, template: string): string {
 	return String(order.statusTimeline.findLastIndex(({ status }) => STATUS_MESSAGES[status].includes(template)) + 1);
 }
+
+/** The place (`statusNoticePlace`) of the messages of the status this order is about to take. */
+export const nextStatusPlace = (order: Pick<Order, 'statusTimeline'>): string =>
+	String(order.statusTimeline.length + 1);
 
 /** What a message about an order is judged by when it is sent late: the order now, and what the message names. */
 export interface LateNoticeFacts {

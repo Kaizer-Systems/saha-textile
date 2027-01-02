@@ -4,6 +4,7 @@ import type {
 	CustomerRepository,
 	CustomerUpdateInput,
 	SignInAddressChange,
+	TransactionContext,
 } from '@saha-textile/core-domain';
 
 import { asDuplicateIdentifier } from '../duplicate-key';
@@ -82,6 +83,18 @@ export class MongoCustomerRepository implements CustomerRepository {
 	async findById(id: string): Promise<Customer | null> {
 		const doc = await CustomerModel.findById(id)
 			.session(sessionFrom() ?? null)
+			.lean<CustomerDoc>()
+			.exec();
+		return doc ? mapCustomer(doc) : null;
+	}
+
+	/** The row's own save counter goes up, as `holdForSignIn` does it; the day it was last changed stays as it was. */
+	async hold(id: string, context: TransactionContext): Promise<Customer | null> {
+		const doc = await CustomerModel.findOneAndUpdate(
+			{ _id: id, ...NOT_DELETED },
+			{ $inc: { __v: 1 } },
+			{ returnDocument: 'after', session: sessionFrom(context), timestamps: false },
+		)
 			.lean<CustomerDoc>()
 			.exec();
 		return doc ? mapCustomer(doc) : null;

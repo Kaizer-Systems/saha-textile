@@ -647,6 +647,13 @@ describe('the event form: languages, saving and publishing', () => {
 		c.sendTest();
 		expect(notifier.showError).toHaveBeenCalledWith('event_test_failed');
 		notifier.showError.mockClear();
+		notifier.showSuccess.mockClear();
+		// The provider refused it, or it is switched off: never "sent".
+		events.sendTest.mockReturnValueOnce(of({ sent: false }));
+		c.sendTest();
+		expect(notifier.showError).toHaveBeenCalledWith('event_test_failed');
+		expect(notifier.showSuccess).not.toHaveBeenCalled();
+		notifier.showError.mockClear();
 		events.sendTest.mockReturnValueOnce(throwError(() => refusedWith('no_email_for_test')));
 		c.sendTest();
 		expect(notifier.showError).not.toHaveBeenCalled();

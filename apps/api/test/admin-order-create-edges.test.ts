@@ -120,7 +120,11 @@ function harness(options: Options = {}) {
 			],
 		} as never,
 		{ convert: async () => ({ rateFromINR: 0.0095 }) } as never,
-		{ check: async () => checked, add: async () => undefined, refuseNotOffered: async () => undefined } as never,
+		{
+			check: async () => checked,
+			keepFromOrder: async () => undefined,
+			refuseNotOffered: async () => undefined,
+		} as never,
 		shipping as never,
 		{
 			orderNumber: async () => 'ST-2611-482190',

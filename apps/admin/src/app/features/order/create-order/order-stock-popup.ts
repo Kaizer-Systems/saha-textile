@@ -316,7 +316,7 @@ export class OrderStockPopup {
 	}
 
 	text(quantity: number): string {
-		return quantityText(quantity, this.soldBy());
+		return quantityText(quantity, this.soldBy(), (key, params) => this.transloco.translate(key, params));
 	}
 
 	/** A box shows metres for fabric; it holds tenths. */

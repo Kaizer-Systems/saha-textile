@@ -4,20 +4,22 @@ import { provideRouter } from '@angular/router';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { provideTanStackQuery, QueryClient } from '@tanstack/angular-query-experimental';
-import { NEVER, of, throwError } from 'rxjs';
+import { NEVER, type Observable, ReplaySubject, Subject, defer, map, of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { AccountsTemplatesGateway } from '@core/accounts/accounts-templates.gateway';
 import { refused, speak } from '@core/accounts/cash-short.testing';
+import { refusedStep } from '@core/accounts/refused-screen.testing';
 import { CompanyGateway } from '@core/company/company.gateway';
 import { dayLimits } from '@core/date-rules/day-limits.testing';
 import { setDateLanguage } from '@core/i18n/date-language';
+import { LocationsGateway } from '@core/locations/locations.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { CompanyProfileSettings } from './company-profile';
 
-import type { BooksStartState, CompanyProfile, TemplatesOpen } from '@saha-textile/contracts';
+import type { BooksStartState, CompanyProfile, LocationChip, TemplatesOpen } from '@saha-textile/contracts';
 
 const profile = (patch: Partial<CompanyProfile> = {}): CompanyProfile => ({
 	kind: 'proprietorship',
@@ -63,26 +65,61 @@ const started: BooksStartState = {
 /** The same day, set before anything stands in the books. */
 const empty: BooksStartState = { ...started, earliestEntryOn: null, openingBalancesOn: null };
 
+const GARIAHAT = { id: 'loc_gar', name: 'Gariahat', shortCode: 'GAR' };
+const BARASAT = { id: 'loc_bar', name: 'Barasat', shortCode: 'BAR' };
+/** Somebody who works at every location. */
+const everywhere: LocationChip = {
+	current: null,
+	allLocations: true,
+	choices: [GARIAHAT, BARASAT],
+	elsewhere: [],
+	lookOnly: [],
+	maySwitch: true,
+	maySeeAll: true,
+};
+
 function setup(
 	current: CompanyProfile | null,
 	permissions = ['setting.index', 'company.edit'],
 	options: {
 		booksSetUp?: boolean;
 		failSave?: boolean;
+		saveError?: string;
 		start?: BooksStartState;
 		confirmError?: unknown;
 		partnerPay?: TemplatesOpen['partnerPay'];
+		/** The header's answer about locations; one still on its way, or that couldn't be read. */
+		places?: Observable<LocationChip>;
+		/** The page's other reads, when they come later than the company or fail. */
+		opensRead?: (opens: TemplatesOpen) => Observable<TemplatesOpen>;
+		startRead?: Observable<BooksStartState>;
+		/** How often a read that failed is tried again. */
+		retry?: number;
+		administrator?: boolean;
 	} = {},
 ) {
 	const gateway = {
 		profile: vi.fn(() => (current ? of(current) : NEVER)),
-		booksStart: vi.fn(() => of(options.start ?? started)),
+		booksStart: vi.fn(() => options.startRead ?? of(options.start ?? started)),
 		turnover: () =>
-			of({ financialYear: '2025-26', readIn: '2026-27', record: null, years: [], rows: [], updatedAt: null }),
+			of({
+				financialYear: '2025-26',
+				readIn: '2026-27',
+				record: null,
+				years: [],
+				rows: [],
+				earlier: [],
+				updatedAt: null,
+			}),
 		confirmBooksStart: vi.fn(() => (options.confirmError ? throwError(() => options.confirmError) : of(started))),
 		saveProfile: vi.fn(() => (options.failSave ? throwError(() => new Error('down')) : of(current))),
+		saveWithBooks: vi.fn(() =>
+			options.saveError
+				? throwError(() => ({ error: { issues: [{ message: options.saveError }] } }))
+				: of(current),
+		),
 	};
-	const opens = {
+	const opens: TemplatesOpen = {
 		charts: [
 			{ code: 'CH-COMMON', name: 'Shared chart', version: 2 },
 			{ code: 'CH-PROP', name: 'Proprietor', version: 1 },
@@ -93,7 +130,7 @@ function setup(
 		booksSetUp: options.booksSetUp ?? false,
 		partnerPay: options.partnerPay ?? null,
 	};
-	const templates = { opens: vi.fn(() => of(opens)), setUpBooks: vi.fn(() => of([])) };
+	const templates = { opens: vi.fn(() => options.opensRead?.(opens) ?? of(opens)) };
 	const notifier = { showSuccess: vi.fn(), showError: vi.fn() };
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
@@ -107,11 +144,20 @@ function setup(
 		],
 		providers: [
 			provideRouter([]),
-			provideTanStackQuery(new QueryClient()),
+			provideTanStackQuery(
+				new QueryClient({ defaultOptions: { queries: { retry: options.retry ?? false, retryDelay: 0 } } }),
+			),
 			{ provide: CompanyGateway, useValue: gateway },
 			{ provide: AccountsTemplatesGateway, useValue: templates },
+			{ provide: LocationsGateway, useValue: { chip: () => options.places ?? of(everywhere) } },
 			dayLimits('2026-12-26').provider,
-			{ provide: AuthStore, useValue: { permissions: signal(permissions), administrator: signal(false) } },
+			{
+				provide: AuthStore,
+				useValue: {
+					permissions: signal(permissions),
+					administrator: signal(options.administrator ?? false),
+				},
+			},
 			{ provide: NotificationService, useValue: notifier },
 		],
 	});
@@ -167,12 +213,23 @@ describe('Settings › Company (accounts brief J1, CT1–CT6)', () => {
 		expect(fresh.page.booksSetUp()).toBe(false);
 		await settle(fresh.fixture);
 		expect(fresh.fixture.nativeElement.querySelector('#co_opens')?.textContent).toContain('Shared chart v2');
+		const read = fresh.templates.opens.mock.calls.length;
 		await fresh.page.save();
-		expect(fresh.templates.setUpBooks).toHaveBeenCalledTimes(1);
+		// One request saves the company and sets up its books; what the kind opens is then read again.
+		expect(fresh.gateway.saveWithBooks.mock.calls).toEqual([
+			[expect.objectContaining({ kind: 'proprietorship' }), '2026-11-23T10:00:00.000Z'],
+		]);
+		expect(fresh.gateway.saveProfile).not.toHaveBeenCalled();
+		await settle(fresh.fixture);
+		expect(fresh.templates.opens.mock.calls.length).toBeGreaterThan(read);
+		expect(fresh.notifier.showSuccess).toHaveBeenCalledWith('company_saved');
 		const noRight = setup(profile(owner));
 		await settle(noRight.fixture);
 		await noRight.page.save();
-		expect(noRight.templates.setUpBooks).not.toHaveBeenCalled();
+		expect([noRight.gateway.saveWithBooks.mock.calls, noRight.gateway.saveProfile.mock.calls.length]).toEqual([
+			[],
+			1,
+		]);
 		const set = setup(profile(owner), ['setting.index', 'company.edit', 'accounts_template.edit'], {
 			booksSetUp: true,
 		});
@@ -181,12 +238,182 @@ describe('Settings › Company (accounts brief J1, CT1–CT6)', () => {
 		set.page.pickKind('llp');
 		expect(set.page.form()?.kind).toBe('proprietorship');
 		await set.page.save();
-		expect(set.templates.setUpBooks).not.toHaveBeenCalled();
+		expect([set.gateway.saveWithBooks.mock.calls, set.gateway.saveProfile.mock.calls.length]).toEqual([[], 1]);
+		// Refused, nothing is saved and nothing read again: the form keeps what was typed.
+		const late = setup(profile(owner), ['setting.index', 'company.edit', 'accounts_template.edit'], {
+			saveError: 'company_profile_changed',
+		});
+		await settle(late.fixture);
+		late.page.set('tradeName', 'Typed here');
+		await late.page.save();
+		expect(late.notifier.showError).toHaveBeenCalledWith('co_problem_company_profile_changed');
+		expect([late.page.form()?.tradeName, late.gateway.profile.mock.calls.length]).toEqual(['Typed here', 1]);
 		const refused = setup(profile(owner), ['setting.index', 'company.edit'], { failSave: true });
 		await settle(refused.fixture);
 		await refused.page.save();
 		expect(refused.notifier.showError).toHaveBeenCalled();
 		expect(refused.page.saving()).toBe(false);
+	});
+
+	describe('the books belong to the whole company', () => {
+		const owned = profile({ proprietor: { name: 'Owner', pan: 'ABCPS1234D', openingCapitalINR: 0 } });
+		const noTemplates = ['setting.index', 'company.edit'];
+		const rights = [...noTemplates, 'accounts_template.edit'];
+		const atOne: LocationChip = { ...everywhere, choices: [GARIAHAT], elsewhere: [BARASAT], maySeeAll: false };
+		const button = (fixture: ReturnType<typeof setup>['fixture']) =>
+			fixture.nativeElement.querySelector('#co_save') as HTMLButtonElement;
+		/** What the button says, and what one press of it sends: the company with its books, or the company by itself. */
+		const pressed = async (permissions: string[], options: Parameters<typeof setup>[2]) => {
+			const { fixture, gateway, notifier } = setup(owned, permissions, options);
+			await settle(fixture);
+			const says = button(fixture).textContent?.trim();
+			button(fixture).click();
+			await settle(fixture);
+			expect(notifier.showSuccess).toHaveBeenCalledExactlyOnceWith('company_saved');
+			return [says, gateway.saveWithBooks.mock.calls.length, gateway.saveProfile.mock.calls.length];
+		};
+		const both = ['co_save_set_up', 1, 0];
+		const alone = ['save', 0, 1];
+
+		it('offers them to somebody who works at every location and may change the templates', async () => {
+			expect(await pressed(rights, { places: of(everywhere) })).toEqual(both);
+			// Every location by name, and a company that has none open yet.
+			expect(await pressed(rights, { places: of({ ...everywhere, maySeeAll: false }) })).toEqual(both);
+			expect(await pressed(rights, { places: of({ ...everywhere, choices: [], maySeeAll: false }) })).toEqual(
+				both,
+			);
+		});
+
+		it('says Save, and saves the company by itself, without the templates right or without every location', async () => {
+			expect(await pressed(noTemplates, { places: of(everywhere) })).toEqual(alone);
+			expect(await pressed(rights, { places: of(atOne) })).toEqual(alone);
+			// A location they can only look at is not one they work at.
+			const looksAt = { ...atOne, elsewhere: [], lookOnly: [BARASAT] };
+			expect(await pressed(rights, { places: of(looksAt) })).toEqual(alone);
+		});
+
+		/** Every text the button shows from now on, each once, in order; what the page shows before it has opened is null. */
+		const watched = async (fixture: ReturnType<typeof setup>['fixture'], ...steps: (() => void)[]) => {
+			const seen: (string | null)[] = [];
+			for (const step of [() => undefined, ...steps]) {
+				step();
+				for (let i = 0; i < 6; i++) {
+					await new Promise((r) => setTimeout(r, 0));
+					fixture.detectChanges();
+					const says = button(fixture)?.textContent?.trim() ?? null;
+					expect(!!fixture.nativeElement.querySelector('#co_legal')).toBe(says !== null);
+					if (!seen.length || seen.at(-1) !== says) seen.push(says);
+				}
+			}
+			return seen;
+		};
+
+		it('stays loading until where the person works is read, last of all, then shows the right button once', async () => {
+			for (const [answer, says, saves] of [
+				[everywhere, 'co_save_set_up', [1, 0]],
+				[atOne, 'save', [0, 1]],
+			] as const) {
+				const places = new Subject<LocationChip>();
+				// Kept for the save, which reads the page again.
+				const startRead = new ReplaySubject<BooksStartState>(1);
+				const { fixture, page, gateway } = setup(owned, rights, { places, startRead });
+				expect(await watched(fixture, () => startRead.next(started))).toEqual([null]);
+				expect(await watched(fixture, () => places.next(answer))).toEqual([null, says]);
+				expect(gateway.profile).toHaveBeenCalledTimes(1);
+				await page.save();
+				expect([gateway.saveWithBooks.mock.calls.length, gateway.saveProfile.mock.calls.length]).toEqual(saves);
+			}
+		});
+
+		it('doesn’t let one lost try decide the button: only a read that failed for good leaves Save', async () => {
+			/** Fails this many times, then answers. */
+			const lost = <T>(times: number, answer: T) => {
+				let tries = 0;
+				return defer(() => (tries++ < times ? throwError(() => new Error('down')) : of(answer)));
+			};
+			for (const [times, says] of [
+				[1, 'co_save_set_up'],
+				[2, 'save'],
+			] as const) {
+				const places = setup(owned, rights, { retry: 1, places: lost(times, everywhere) });
+				expect(await watched(places.fixture)).toEqual([null, says]);
+				let opensRead: Observable<TemplatesOpen> | undefined;
+				const opened = setup(owned, rights, {
+					retry: 1,
+					opensRead: (opens) => (opensRead ??= lost(times, opens)),
+				});
+				expect(await watched(opened.fixture)).toEqual([null, says]);
+			}
+		});
+
+		it('never offers books that are set up, and doesn’t know it while what the kind opens is unread', async () => {
+			const answered = new Subject<void>();
+			const late = setup(owned, rights, {
+				booksSetUp: true,
+				opensRead: (opens) => answered.pipe(map(() => opens)),
+			});
+			expect(await watched(late.fixture, () => answered.next())).toEqual([null, 'save']);
+		});
+
+		it('says Save once the books are set up with the company', async () => {
+			const { fixture, page, gateway } = setup(owned, rights);
+			expect((await watched(fixture)).at(-1)).toBe('co_save_set_up');
+			await page.save();
+			expect(await watched(fixture)).toEqual(['save']);
+			await page.save();
+			expect([gateway.saveWithBooks.mock.calls.length, gateway.saveProfile.mock.calls.length]).toEqual([1, 1]);
+		});
+
+		it('says Save when where the person works couldn’t be read, and stays loading while no answer comes', async () => {
+			const unread = throwError(() => new Error('down'));
+			expect(await pressed(rights, { places: unread })).toEqual(alone);
+			expect(await watched(setup(owned, rights, { places: NEVER }).fixture)).toEqual([null]);
+			for (const places of [unread, NEVER]) {
+				// An Administrator works everywhere, which the sign-in says by itself, and without the templates right
+				// nobody sets up the books: neither waits for the answer.
+				expect(await pressed(rights, { places, administrator: true })).toEqual(both);
+				expect(await pressed(noTemplates, { places })).toEqual(alone);
+			}
+		});
+
+		it.each([
+			[
+				'en',
+				'Setting up the books covers the whole company, so it needs someone who works at every location. Nothing was saved. Press Save to save the company by itself.',
+				'Save',
+			],
+			[
+				'bn',
+				'হিসাবের খাতা তৈরি করা গোটা কোম্পানির কাজ, তাই এমন কাউকে লাগবে যিনি সব লোকেশনে কাজ করেন। কিছু সেভ হয়নি। শুধু কোম্পানির তথ্য সেভ করতে “সেভ করুন” চাপুন।',
+				'সেভ করুন',
+			],
+		] as const)(
+			'refused after a location was taken away, in %s: says why, keeps what was typed, then saves the company',
+			async (lang, said, save) => {
+				const { fixture, page, gateway, notifier } = setup(owned, rights);
+				speak(lang);
+				await settle(fixture);
+				page.set('tradeName', 'Typed here');
+				page.setProprietor({ openingCapitalINR: 25_000 });
+				const typed = structuredClone(page.form());
+				// As the API's place guard answers: its code, beside a sentence in English.
+				gateway.saveWithBooks.mockReturnValue(
+					throwError(() => refusedStep('location_out_of_scope', { every: 1 })),
+				);
+				button(fixture).click();
+				await settle(fixture);
+				expect(notifier.showError).toHaveBeenCalledExactlyOnceWith(said);
+				expect([page.form(), gateway.saveProfile.mock.calls.length]).toEqual([typed, 0]);
+				expect([button(fixture).textContent?.trim(), button(fixture).disabled]).toEqual([save, false]);
+				button(fixture).click();
+				await settle(fixture);
+				expect(gateway.saveWithBooks).toHaveBeenCalledTimes(1);
+				expect(gateway.saveProfile).toHaveBeenCalledExactlyOnceWith(
+					expect.objectContaining({ tradeName: 'Typed here', proprietor: typed?.proprietor }),
+					'2026-11-23T10:00:00.000Z',
+				);
+			},
+		);
 	});
 
 	it('keeps the kind once the books are set up or an entry stands in them, and says what to do instead', async () => {

@@ -85,6 +85,25 @@ describe('the shopper’s parcels (OD11)', () => {
 		expect(splitFact(order)).toEqual({ key: 'my_order_split_shipped', params: { done: 2, total: 5, parcels: 2 } });
 	});
 
+	it('never says a piece that couldn’t be sent is waiting to ship: one of two, and a whole line', () => {
+		const order = view([parcel(1, 'shipped', [{ lineId: 'a', quantity: 1 }])], 1);
+		const row = (part: string, quantity: number, ofOrdered: number | null) => ({
+			part,
+			quantity,
+			ofOrdered,
+			total: 0,
+			reasons: [],
+		});
+		const [, a, b] = order.lines;
+		Object.assign(a as object, { trail: [row('going', 1, 2), row('left_out', 1, 2)] });
+		Object.assign(b as object, { trail: [row('left_out', 1, null)] });
+		order.orderItems = 3;
+		expect(wherePieces(order)).toEqual({
+			a: [{ key: 'my_order_where_in', params: { n: 1 } }],
+			c: [{ key: 'my_order_where_waiting', params: {} }],
+		});
+	});
+
 	it('S2: part delivered — parcel 1 delivered, parcel 2 on its way', () => {
 		const order = view(
 			[

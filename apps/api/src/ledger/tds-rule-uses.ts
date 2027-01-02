@@ -17,13 +17,15 @@ const LAST_DAY = '9999-12-31';
 
 /**
  * What a deduction's paper is called on the screens that list it. A payment of an expense bill or a self-invoice is its
- * payment voucher, whose id the deduction keeps; the other two are named as the books name them.
+ * payment voucher, whose id the deduction keeps; a partner's is the year close it was posted with; the other two are
+ * named as the books name them.
  */
 const DOCUMENT_TYPES: Readonly<Record<TdsDeduction['source']['type'], string>> = {
 	expenseBillPayment: 'paymentVoucher',
 	selfInvoicePayment: 'paymentVoucher',
 	supplierPayment: 'supplierPayment',
 	businessSetOff: 'businessSetOff',
+	partnerShare: 'yearClose',
 };
 
 /**

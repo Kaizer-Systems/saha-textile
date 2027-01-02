@@ -41,7 +41,7 @@ const row = (overrides: Record<string, unknown> = {}) => ({
 });
 
 const translate = { translate: vi.fn((key: string) => key), selectTranslate: () => of('') };
-const notifications = { showSuccess: vi.fn() };
+const notifications = { showSuccess: vi.fn(), showWarning: vi.fn() };
 
 describe('QuestionsAnswers page', () => {
 	const render = () => {
@@ -135,7 +135,7 @@ describe('AnswersModal', () => {
 	const render = (result: Promise<unknown> = Promise.resolve('closed')) => {
 		const open = vi.fn(() => ({ result }));
 		const dismissAll = vi.fn();
-		const api = { answer: vi.fn(() => of({})) };
+		const api = { answer: vi.fn(() => of({ emailStatus: 'sent' })) };
 		TestBed.resetTestingModule();
 		TestBed.configureTestingModule({
 			providers: [
@@ -168,6 +168,19 @@ describe('AnswersModal', () => {
 		await Promise.resolve();
 		await Promise.resolve();
 		expect(modal.closeResult).toBe(text);
+	});
+
+	it.each([
+		['waiting', 'showSuccess', ['email: cofr_state_waiting', { title: 'question_status_answered' }]],
+		['failed', 'showWarning', ['email: ord_request_failed', { title: 'question_status_answered' }]],
+		['not_sent', 'showSuccess', ['question_status_answered']],
+	] as const)('never says the customer was emailed when it is %s', async (emailStatus, how, said) => {
+		const { modal, api } = render();
+		api.answer.mockReturnValueOnce(of({ emailStatus }));
+		await modal.openModal(row() as never);
+		modal.answers.setValue('Yes');
+		modal.submit();
+		expect(notifications[how]).toHaveBeenLastCalledWith(...said);
 	});
 
 	it('publishes a first answer, corrects a later one, and refuses an empty one', async () => {

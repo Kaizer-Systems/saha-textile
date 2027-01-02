@@ -15,6 +15,7 @@ import type {
 	SelfInvoice,
 	SelfInvoiceCancel,
 	SelfInvoiceForm,
+	SelfInvoiceIssueNew,
 	SelfInvoiceList,
 	SelfInvoiceListQuery,
 	SelfInvoicePayWrite,
@@ -67,6 +68,10 @@ export class SelfInvoicesGateway {
 	}
 	create(write: SelfInvoiceWrite): Observable<SelfInvoice> {
 		return this.http.post<SelfInvoice>(this.base(), write, QUIET);
+	}
+	/** A new one made and issued in one step: refused, nothing of it is kept. */
+	createIssued(write: SelfInvoiceIssueNew): Observable<SelfInvoice> {
+		return this.http.post<SelfInvoice>(`${this.base()}/issue`, write, QUIET);
 	}
 	save(id: string, write: SelfInvoiceWrite): Observable<SelfInvoice> {
 		return this.http.put<SelfInvoice>(this.one(id), write, QUIET);

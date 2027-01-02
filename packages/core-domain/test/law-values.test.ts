@@ -20,6 +20,7 @@ import {
 	daysAfter,
 	documentFieldsOn,
 	gstYearOf,
+	gstYearsBefore,
 	hsnRateOn,
 	incomeTaxYearOf,
 	lawYearOf,
@@ -250,6 +251,10 @@ describe('the years the laws count in (RS-YEARS), apart from the books year', ()
 		expect(incomeTaxYearOf(years, '2026-04-01')?.label).toBe('2026-27');
 		expect(gstYearOf(years, '2025-02-28')).toEqual({ label: '2024-25', from: '2024-04-01', to: '2025-03-31' });
 		expect(gstYearOf(years, '2017-06-30')).toBeNull();
+		// Back to the year GST began in, which the data says; none before it, and none without the data.
+		expect(gstYearsBefore(years, '2020-04-01')).toEqual(['2017-18', '2018-19', '2019-20']);
+		expect(gstYearsBefore(years, '2018-03-31')).toEqual([]);
+		expect([gstYearsBefore(years, '2017-06-30'), gstYearsBefore([], '2026-12-10')]).toEqual([[], []]);
 		expect(lawYearOf(years, 'nothing', '2025-01-01')).toBeNull();
 		expect(yearFrom('2025-02-10', 1)).toEqual({ label: '2025', from: '2025-01-01', to: '2025-12-31' });
 		expect(yearFrom('2024-03-01', 3).to).toBe('2025-02-28');

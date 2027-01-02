@@ -59,6 +59,16 @@ export function turnoverOf(profile: Pick<CompanyProfile, 'yearTurnovers'>, finan
 	return (profile.yearTurnovers ?? []).find((record) => record.financialYear === financialYear) ?? null;
 }
 
+/** Each confirmed year with its whole turnover, business and profession together, as the e-invoice limits read it. */
+export function turnoverTotals(
+	profile: Pick<CompanyProfile, 'yearTurnovers'> | null,
+): { financialYear: string; turnoverINR: number }[] {
+	return (profile?.yearTurnovers ?? []).map(({ financialYear, businessINR, professionINR }) => ({
+		financialYear,
+		turnoverINR: businessINR + professionINR,
+	}));
+}
+
 /** MC-01: the yearly records with one year confirmed (replacing that year's earlier figure), newest year first. */
 export function withTurnover(profile: Pick<CompanyProfile, 'yearTurnovers'>, record: YearTurnover): YearTurnover[] {
 	return [

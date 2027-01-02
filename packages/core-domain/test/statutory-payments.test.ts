@@ -160,7 +160,14 @@ describe('one list of statutory due days (V-20)', () => {
 					ret({ kind: 'lwf', stateCode: '19', period: '2026-12', due: '2027-01-15', status: 'filed' }),
 					// Part paid by its first challan (which filed it): what is still owed stays listed.
 					ret({ kind: 'pf', period: '2026-11', status: 'filed', paidPaise: 60_000 }),
-					ret({ kind: 'tds', period: '2026-10', periodTo: '2026-12', due: '2027-01-31', amountPaise: 7_000 }),
+					ret({
+						kind: 'tds',
+						form: '138',
+						period: '2026-10',
+						periodTo: '2026-12',
+						due: '2027-01-31',
+						amountPaise: 7_000,
+					}),
 					ret({ kind: 'tds', period: '2027-01', periodTo: '2027-03', due: '2027-05-31', status: 'later' }),
 				],
 			},
@@ -176,6 +183,8 @@ describe('one list of statutory due days (V-20)', () => {
 			['payroll', 'pt', '2026-12', '19', '2027-01-21', 28_000, 'later'],
 			['payroll', 'tds', '2026-10', null, '2027-01-31', null, 'later'],
 		]);
+		// The return of salary TDS carries its name; nothing else has one.
+		expect(rows.filter((r) => 'form' in r).map((r) => [r.kind, r.form])).toEqual([['tds', '138']]);
 	});
 
 	it('gives a month and section one line: what each of its rows owes, less what older challans have left without a row', () => {

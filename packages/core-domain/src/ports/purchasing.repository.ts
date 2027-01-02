@@ -181,7 +181,7 @@ export interface PurchaseOrderRepository {
 	list(filter: DocumentListFilter): Promise<ListPage<PurchaseOrder> & { counts: Record<string, number> }>;
 	/** Insert (version 1) or update when `expectedVersion` matches; returns the saved version. */
 	save(order: PurchaseOrder, expectedVersion: number | null, context?: TransactionContext): Promise<number>;
-	remove(id: string): Promise<void>;
+	remove(id: string, context?: TransactionContext): Promise<void>;
 	openForSupplier(supplierId: string): Promise<PurchaseOrder[]>;
 	/**
 	 * Pieces (tenths of a metre for fabric) still to come per variant on orders sent to suppliers and not yet fully

@@ -64,6 +64,14 @@
 			}
 		</select2>
 	</div>
+	<div
+		class="col-md-6 align-self-end"
+		id="rs_limits_named"
+	>
+		@for (name of limitNames(); track $index) {
+		<small class="text-muted d-block">{{ name }}</small>
+		}
+	</div>
 	} @if (t.test.test === 'not_liable_under') {
 	<div
 		class="col-12"
@@ -84,7 +92,7 @@
 		}
 	</div>
 	}
-	<div class="col-md-3">
+	<div class="col-md-6">
 		<label
 			class="form-label-title"
 			for="rs_statement"
@@ -103,12 +111,12 @@
 			@for (form of forms; track form) {
 			<ng-option
 				[value]="form"
-				[label]="form"
+				[label]="formName(form)"
 			/>
 			}
 		</select2>
 	</div>
-	<div class="col-md-3 align-self-end">
+	<div class="col-md-6 align-self-end">
 		<label>
 			<input
 				type="checkbox"

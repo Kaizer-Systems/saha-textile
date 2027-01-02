@@ -141,7 +141,7 @@ A salary is six heads a month: `basic`, `da`, `hra`, `conveyance`, `special`, `o
 | `fixed`                          | An amount in rupees                                        |
 | `rest`                           | What the other lines leave                                 |
 
-A structure has each head at most once (`structure_head_twice`), at most one line taking the rest (`structure_rest_twice`), and `percent` lines adding up to 100 at most (`structure_over_100`).
+A structure has each head at most once (`structure_head_twice`), at most one line taking the rest (`structure_rest_twice`), and `percent` lines adding up to 100 at most (`structure_over_100`). A structure added or changed is saved in one step with its line in the edit log (`payroll.structure.add`, `.change`): who, and what changed.
 
 It is **built from** one of two figures:
 

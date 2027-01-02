@@ -49,6 +49,7 @@ const keys = (path: Keys['path'], over: Partial<Keys> = {}): Keys => ({
 const view = (patch: Partial<EDocSettings> = {}, over: Partial<EDocSettingsView> = {}): EDocSettingsView => ({
 	gstin: '19DBYPS6736R1ZZ',
 	keysAvailable: true,
+	eInvoiceLimit: { limitINR: 50_000_000, since: '2017-18' },
 	settings: {
 		gstin: '19DBYPS6736R1ZZ',
 		eInvoicePath: 'manual',

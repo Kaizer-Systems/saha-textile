@@ -24,7 +24,6 @@ import { WishlistStore } from '@core/state/wishlist/wishlist.store';
 import { ICartAddOrUpdate, ICart } from '@data-access/interfaces/cart.interface';
 import { IProduct } from '@data-access/interfaces/product.interface';
 import { CurrencySymbolPipe } from '@shared/pipes/currency-symbol.pipe';
-import { TitleCasePipe } from '@shared/pipes/title-case.pipe';
 import { ProductConfigModal } from '@shared/ui/modal/product-config-modal/product-config-modal';
 
 import { Button } from '../../button/button';
@@ -41,16 +40,7 @@ const CARD_SIZES = '(max-width: 575px) 44vw, (max-width: 991px) 43vw, 250px';
 	templateUrl: './product-box-horizontal.html',
 	styleUrls: ['./product-box-horizontal.scss'],
 	providers: [CurrencySymbolPipe],
-	imports: [
-		RouterLink,
-		Button,
-		NgbRating,
-		NgbTooltip,
-		ProductConfigModal,
-		TranslocoModule,
-		TitleCasePipe,
-		CurrencySymbolPipe,
-	],
+	imports: [RouterLink, Button, NgbRating, NgbTooltip, ProductConfigModal, TranslocoModule, CurrencySymbolPipe],
 })
 export class ProductBoxHorizontal {
 	private readonly wishlist = inject(WishlistStore);

@@ -74,7 +74,7 @@ Each location the order goes from has its own **Stock-out note** card, with the 
     - **Send another one of the same**, when the shelf holds a spare. The line under the choice says how many more are here.
     - **Leave it out**. The piece is taken off this order and its price is left for the buyer. With no spare here, this is the only choice.
 
-The first print or mark moves a Placed order to **Processing**. Every mark is saved as you make it, so two people can share a note. The line under the table counts progress: "3 of 4 checked: 2 good, 1 can't go."
+The first print or mark moves a Placed order to **Processing**. The order's **History** says who printed the note first, and when. Every mark is saved as you make it, so two people can share a note. The line under the table counts progress: "3 of 4 checked: 2 good, 1 can't go."
 
 A made-to-order piece shows **Being made** until it is ready. Mark it **Good** when it is; it then goes on this note's tax invoice.
 
@@ -114,7 +114,7 @@ The **E-invoice and e-way bill** card appears on an order that needs either docu
 | Document       | Needed for                                                                                                                            | Button                  |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- |
 | **E-invoice**  | A business's order, once the shop's GSTIN is e-invoice enabled (**Settings › E-invoice and e-way bill**, **E-invoice enabled from**). | **Generate e-invoice**  |
-| **E-way bill** | Goods at or above the value the GST rules set for the journey.                                                                        | **Generate e-way bill** |
+| **E-way bill** | Goods at or above the value the GST rules set for the journey. Pieces left out do not count.                                          | **Generate e-way bill** |
 
 With a connection, the button makes the document and fills in its number. By hand, it opens a pop-up:
 

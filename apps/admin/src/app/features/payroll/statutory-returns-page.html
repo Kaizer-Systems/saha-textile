@@ -109,7 +109,7 @@
 				@for (r of shown(); track r.kind + r.period + (r.stateCode ?? '')) {
 				<tr>
 					<td>
-						{{ 'payroll_return_' + r.kind | transloco }} @if (r.stateCode) {
+						{{ name(r) }} @if (r.stateCode) {
 						<small class="d-block text-muted">{{ stateName(r.stateCode) }}</small>
 						}
 					</td>

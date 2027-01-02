@@ -2,7 +2,7 @@ import { monthNameText } from '@core/date-rules/date-text';
 import { rupees } from '@core/purchasing/purchasing-format';
 
 import type { TableColumnKind } from '@data-access/interfaces/table.interface';
-import type { TaxRuleEntry, TaxRuleList, TdsTerms } from '@saha-textile/contracts';
+import type { RuleTestDate, TaxRuleEntry, TaxRuleList, TdsTerms } from '@saha-textile/contracts';
 
 /**
  * A tax rule set's table in the builder: which columns its list has, and each cell in words (SA-05). Every value is read
@@ -71,6 +71,33 @@ export const COLUMN_HOLDS: Readonly<Record<RuleColumn, TableColumnKind>> = {
 	states: 'text',
 	source: 'text',
 };
+
+/** What a limit counts, as the box offers it. */
+export const LIMIT_PERS: readonly NonNullable<TaxRuleEntry['limitPer']>[] = ['payment', 'month', 'year'];
+
+/** The days the law tests a rule on, as the box offers them. */
+export const RULE_TEST_DAYS: readonly RuleTestDate[] = [
+	'credit_or_payment',
+	'time_of_supply',
+	'invoice_date',
+	'invoice_year',
+	'cash_moved',
+	'receipt',
+	'year_end',
+	'return_period',
+	'period_of_delay',
+	'document_date',
+];
+
+/** "19, 27 ,x" → the two-digit State codes in it, each once. */
+export const stateCodes = (text: string): string[] => [
+	...new Set(
+		text
+			.split(',')
+			.map((part) => part.trim())
+			.filter((part) => /^\d{2}$/.test(part)),
+	),
+];
 
 /** "₹30,000 a payment", "₹25,00,000", or a dash when the limit isn't set. */
 export function limitWords({ limitINR, limitPer }: Pick<TaxRuleEntry, 'limitINR' | 'limitPer'>, w: RuleWords): string {

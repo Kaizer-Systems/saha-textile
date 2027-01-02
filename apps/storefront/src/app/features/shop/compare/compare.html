@@ -101,7 +101,10 @@
 							<h5>{{ 'saree_length' | transloco }}</h5>
 						</div>
 						<div class="inner-detail">
-							<p>{{ product.saree_length_m ? product.saree_length_m + ' m' : '-' }}</p>
+							<p>
+								{{ product.saree_length_m ? product.saree_length_m + ' ' + ('unit_m' | transloco) : '-'
+								}}
+							</p>
 						</div>
 					</div>
 					<div class="detail-part">
@@ -109,7 +112,10 @@
 							<h5>{{ 'blouse_piece' | transloco }}</h5>
 						</div>
 						<div class="inner-detail">
-							<p>{{ product.blouse_piece_m ? product.blouse_piece_m + ' m' : '-' }}</p>
+							<p>
+								{{ product.blouse_piece_m ? product.blouse_piece_m + ' ' + ('unit_m' | transloco) : '-'
+								}}
+							</p>
 						</div>
 					</div>
 					<div class="detail-part">

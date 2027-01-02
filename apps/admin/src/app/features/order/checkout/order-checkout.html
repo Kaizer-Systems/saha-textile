@@ -1149,8 +1149,8 @@
 									<div class="cart-content">
 										<h4>{{ line.title }}</h4>
 										<h5 class="text-theme">
-											{{ money(line.unitPrice) }} × {{ line.soldBy === 'metre' ? (line.quantity /
-											10) + ' m' : line.quantity }}
+											{{ money(line.unitPrice) }} × {{ line.soldBy === 'metre' ? ('unit_metres' |
+											transloco: { value: line.quantity / 10 }) : line.quantity }}
 										</h5>
 										<h5 class="price">{{ money(line.lineTotal) }}</h5>
 										@if (mrpLine(line); as mrp) {

@@ -511,9 +511,12 @@ describe('Run › Layout', () => {
 		expect(plan().disabled).toBe(true);
 		plan().run();
 		answer();
-		await render();
+		// Its button comes back once the page has been read again.
+		await vi.waitFor(async () => {
+			await render();
+			expect(plan().disabled).toBe(false);
+		});
 		expect(api.planOnlyLayout).toHaveBeenCalledOnce();
-		expect(plan().disabled).toBe(false);
 	});
 
 	it('follows a move under way and stops it before its switch (D6)', async () => {

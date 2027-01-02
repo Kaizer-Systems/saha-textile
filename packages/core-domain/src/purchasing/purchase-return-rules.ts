@@ -1,7 +1,14 @@
+import type {
+	PurchaseEntryLine,
+	PurchaseEntryTotals,
+	PurchaseReturn,
+	PurchaseReturnLine,
+} from '@saha-textile/contracts';
+
 import { roundMoney } from '../pricing/money';
-import { fromPaise, roundPaise, type SoldBy } from './money';
-import type { PurchaseTaxType } from './purchase-entry-math';
-import { formatQuantity } from './money';
+import { standsOnBill } from './kept-out-rules';
+import { formatQuantity, fromPaise, roundUnitCost, type SoldBy, toPaise } from './money';
+import { type PurchaseTaxType, shareByWeight } from './purchase-entry-math';
 
 /**
  * Purchase returns and debit notes (r01–r04). A return always starts from a posted purchase
@@ -93,35 +100,131 @@ export function freeToReturn(
 	return { max, capReason };
 }
 
-export interface ReturnLineMathInput {
-	quantity: number;
-	/** Per stock unit, from the entry's cost layer (before GST when ITC was claimable). */
-	unitCostPerStockUnitINR: number;
-	gstRatePct: number;
+/** A posted bill, as much of it as its returns are worked out from. */
+export interface ReturnedBill {
+	taxType: PurchaseTaxType;
+	lines: readonly Pick<PurchaseEntryLine, 'lineId' | 'quantity' | 'taxableINR' | 'taxINR' | 'freightShareINR'>[];
+	totals: Pick<PurchaseEntryTotals, 'cgstINR' | 'sgstINR' | 'igstINR'>;
 }
 
-/** The debit note's lines and totals: value at the entry's cost, GST as the bill charged it. */
-export function computeReturnTotals(taxType: PurchaseTaxType, lines: readonly ReturnLineMathInput[]) {
-	const computed = lines.map((line) => {
-		const taxable = roundPaise(line.quantity * line.unitCostPerStockUnitINR * 100);
-		const tax = taxType === 'none' ? 0 : roundPaise((taxable * line.gstRatePct) / 100);
-		return { taxable, tax };
+/** A return of the bill, as much of it as says what it took. */
+export type ReturnOfBill = Pick<PurchaseReturn, 'status' | 'writeOff' | 'cgstINR' | 'sgstINR'> & {
+	id: string;
+	lines: readonly Pick<PurchaseReturnLine, 'entryLineId' | 'quantity' | 'taxableINR' | 'taxINR'>[];
+};
+
+/**
+ * What one stock unit of a bill's line was charged before GST, its share of the freight included: per piece, or per tenth
+ * of a metre. It is the cost of the unit too, unless the GST can't be claimed: then the cost carries the GST as well.
+ */
+export function billedUnitValue(line: Pick<PurchaseEntryLine, 'quantity' | 'taxableINR' | 'freightShareINR'>): number {
+	return roundUnitCost((toPaise(line.taxableINR) + toPaise(line.freightShareINR)) / 100 / line.quantity);
+}
+
+/** What the returns in force leave of a bill's line, in paise. */
+interface BillLineLeft {
+	line: ReturnedBill['lines'][number];
+	pieces: number;
+	value: number;
+	tax: number;
+}
+
+const sumOf = (amounts: readonly number[]): number => amounts.reduce((sum, amount) => sum + amount, 0);
+
+/**
+ * A return's lines and totals, in the bill's own figures: the value before GST with the line's share of the freight, and
+ * the GST the bill charged on both, each at its own rate. One rule whoever bought the goods: a company that can't claim
+ * the GST gives the same paper back, and its books fold the GST into the cost (`billTotals`).
+ *
+ * What the returns in force took is off first (sent, settled or written off: `standsOnBill`; drafts and `but` are not).
+ * Some pieces take an equal share of what is left for each piece left on the line, in every column, and the last ones
+ * take all of it. So a line that goes back piece by piece gives back exactly what the bill charged, in any order, and a
+ * return worked out again when it is sent never counts on a draft.
+ */
+export function computeReturnTotals(
+	bill: ReturnedBill,
+	picks: readonly { entryLineId: string; quantity: number }[],
+	returned: readonly ReturnOfBill[] = [],
+	but: string | null = null,
+) {
+	const before = returned.filter((doc) => standsOnBill(doc) && doc.id !== but);
+	const heads = { cgst: toPaise(bill.totals.cgstINR), sgst: toPaise(bill.totals.sgstINR) };
+	const billTax = heads.cgst + heads.sgst + toPaise(bill.totals.igstINR);
+	const freightTax = billTax - sumOf(bill.lines.map((line) => toPaise(line.taxINR)));
+	const freightTaxes = shareByWeight(
+		Math.max(0, freightTax),
+		bill.lines.map((line) => toPaise(line.taxableINR)),
+	);
+	const left = new Map(
+		bill.lines.map((line, at) => {
+			const taken = before.flatMap((doc) => doc.lines).filter((row) => row.entryLineId === line.lineId);
+			const value = toPaise(line.taxableINR) + toPaise(line.freightShareINR);
+			const tax = toPaise(line.taxINR) + (freightTaxes[at] as number);
+			const row: BillLineLeft = {
+				line,
+				pieces: line.quantity - sumOf(taken.map(({ quantity }) => quantity)),
+				value: Math.max(0, value - sumOf(taken.map(({ taxableINR }) => toPaise(taxableINR)))),
+				tax: Math.max(0, tax - sumOf(taken.map(({ taxINR }) => toPaise(taxINR)))),
+			};
+			return [line.lineId, row] as const;
+		}),
+	);
+	const computed = picks.map(({ entryLineId, quantity }) => {
+		// Every pick is checked against the bill's lines before it is worked out.
+		const row = left.get(entryLineId) as BillLineLeft;
+		const part = (whole: number) => (quantity >= row.pieces ? whole : Math.round((whole * quantity) / row.pieces));
+		const given = { value: part(row.value), tax: part(row.tax), unitCostINR: billedUnitValue(row.line) };
+		row.pieces -= quantity;
+		row.value -= given.value;
+		row.tax -= given.tax;
+		return given;
 	});
-	const taxable = computed.reduce((sum, line) => sum + line.taxable, 0);
-	const tax = computed.reduce((sum, line) => sum + line.tax, 0);
-	const cgst = taxType === 'intra_state' ? Math.round(tax / 2) : 0;
+	const taxable = sumOf(computed.map((line) => line.value));
+	const tax = sumOf(computed.map((line) => line.tax));
+	const cgst = bill.taxType === 'intra_state' ? centralPart(heads, before, tax) : 0;
 	return {
 		lines: computed.map((line) => ({
-			taxableINR: fromPaise(line.taxable),
+			taxableINR: fromPaise(line.value),
 			taxINR: fromPaise(line.tax),
-			totalINR: fromPaise(line.taxable + line.tax),
+			totalINR: fromPaise(line.value + line.tax),
+			unitCostINR: line.unitCostINR,
 		})),
 		taxableINR: fromPaise(taxable),
 		cgstINR: fromPaise(cgst),
-		sgstINR: fromPaise(taxType === 'intra_state' ? tax - cgst : 0),
-		igstINR: fromPaise(taxType === 'inter_state' ? tax : 0),
+		sgstINR: fromPaise(bill.taxType === 'intra_state' ? tax - cgst : 0),
+		igstINR: fromPaise(bill.taxType === 'inter_state' ? tax : 0),
 		totalINR: fromPaise(taxable + tax),
 	};
+}
+
+/**
+ * A return with its figures by what is left of its bill now (`computeReturnTotals`), for the step that sends it or writes
+ * it off: another return may have been sent, or cancelled, since its draft was made.
+ */
+export function returnByItsBill(
+	doc: PurchaseReturn,
+	bill: ReturnedBill,
+	returned: readonly ReturnOfBill[],
+): PurchaseReturn {
+	const { lines, ...totals } = computeReturnTotals(bill, doc.lines, returned, doc.id);
+	return { ...doc, ...totals, lines: doc.lines.map((line, at) => ({ ...line, ...lines[at] })) };
+}
+
+/**
+ * How much of a return's GST is CGST, the rest being SGST. Half of a bill's GST is a paisa off when it is an odd number
+ * of paise, so the halves follow the bill's own two: what stays on the bill keeps the bill's share of each, and the
+ * return that takes the last of the GST takes what is left of both.
+ */
+function centralPart(
+	bill: { cgst: number; sgst: number },
+	before: readonly Pick<ReturnOfBill, 'cgstINR' | 'sgstINR'>[],
+	tax: number,
+): number {
+	const cgst = Math.max(0, bill.cgst - sumOf(before.map((doc) => toPaise(doc.cgstINR))));
+	const sgst = Math.max(0, bill.sgst - sumOf(before.map((doc) => toPaise(doc.sgstINR))));
+	const stays = Math.max(0, cgst + sgst - tax);
+	const keeps = stays ? Math.round((bill.cgst * stays) / (bill.cgst + bill.sgst)) : 0;
+	return Math.min(tax, cgst, Math.max(0, tax - sgst, cgst - keeps));
 }
 
 /** A part settlement leaves the rest open on the supplier's statement (r04). */

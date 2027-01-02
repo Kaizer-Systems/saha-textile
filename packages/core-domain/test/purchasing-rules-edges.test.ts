@@ -180,8 +180,11 @@ describe('purchase returns: how much is free to return', () => {
 
 describe('purchase returns: totals and settlement', () => {
 	it('adds no tax for a supplier whose bills carry none', () => {
+		const line = { lineId: 'l1', quantity: 2, taxableINR: 200, taxINR: 0, freightShareINR: 0 };
 		expect(
-			computeReturnTotals('none', [{ quantity: 2, unitCostPerStockUnitINR: 100, gstRatePct: 5 }]),
+			computeReturnTotals({ taxType: 'none', lines: [line], totals: { cgstINR: 0, sgstINR: 0, igstINR: 0 } }, [
+				{ entryLineId: 'l1', quantity: 2 },
+			]),
 		).toMatchObject({
 			taxableINR: 200,
 			igstINR: 0,

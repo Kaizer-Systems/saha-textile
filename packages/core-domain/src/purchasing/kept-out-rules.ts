@@ -20,6 +20,13 @@ export const canWriteOffKeptOut = (doc: Pick<PurchaseReturn, 'origin' | 'status'
 export const leavesPiecesFree = (doc: Pick<PurchaseReturn, 'status' | 'writeOff'>): boolean =>
 	doc.status === 'cancelled' && !doc.writeOff;
 
+/**
+ * Whether a return has taken its pieces and their money off the bill: sent or settled, or written off. A draft has not,
+ * and one that was cancelled gave them back.
+ */
+export const standsOnBill = (doc: Pick<PurchaseReturn, 'status' | 'writeOff'>): boolean =>
+	doc.status !== 'draft' && !leavesPiecesFree(doc);
+
 /** The status a return goes back to when its write-off is undone: the one it had. */
 export const statusBeforeWriteOff = (doc: Pick<PurchaseReturn, 'cancellation'>): 'draft' | 'cancelled' =>
 	doc.cancellation ? 'cancelled' : 'draft';

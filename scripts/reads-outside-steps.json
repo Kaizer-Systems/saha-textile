@@ -261,11 +261,6 @@
 			"reason": "What it reads outside is the rule set of the years a supplier's bill is counted by; no step changes it."
 		},
 		{
-			"store": "MongoPurchaseReturnRepository.forEntry",
-			"in": ["PurchaseReturnUndoService.undo", "PurchaseReturnsService.creditEntry"],
-			"reason": "The purchase entry is saved over its version, and the return just changed is put in by hand."
-		},
-		{
 			"store": "MongoPurchaseReturnRepository.forSupplier",
 			"in": ["PurchaseReturnsService.sharesOf"],
 			"reason": "The credit note's own record is saved over what was used of it, and the step runs again when another return took a share."

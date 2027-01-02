@@ -215,10 +215,15 @@ describe.skipIf(!hasMongoEnv())('a credit note’s refund over its payments, on 
 
 	/** The gateway's refunds by our reference, and the books' entries by their key. */
 	let refunded: Map<string, number>;
+	/** Every refund asked of the gateway, in order, in the payment's own minor units. */
+	let asked: number[];
 	let books: Set<string>;
 
-	/** One API copy: its own services on the shared database. `stop`: the save's last line can't be written. */
-	function copy({ stop = false } = {}) {
+	/**
+	 * One API copy: its own services on the shared database. `stop`: the save's last line can't be written. `silent`: the
+	 * gateway takes a refund and its answer is lost.
+	 */
+	function copy({ stop = false, silent = false } = {}) {
 		const admin = new (AdminOrdersService as unknown as new (...parts: unknown[]) => AdminOrdersService)(
 			orders,
 			payments,
@@ -252,16 +257,21 @@ describe.skipIf(!hasMongoEnv())('a credit note’s refund over its payments, on 
 			entryHolds: async () => ({ numbers: [], bankMatched: false, cashSheetClosed: false }),
 			dayOpenFor: async () => true,
 			nameOf: async () => 'Owner',
-			chart: async () => ({ ledgers: [], groups: [] }),
+			chart: async () => ({
+				ledgers: [{ id: 'led_bank', groupId: 'g_bank' }],
+				groups: [{ id: 'g_bank', systemKey: 'bank_accounts', parentId: null }],
+			}),
 		};
 		// The cases and the payments too, as the app wires them: a case closed puts what the others hold right.
 		const wallet = new WalletService(wallets, vouchers, notes, cases, payments);
 		const gateway = {
 			gateway: 'ccavenue',
-			refundPayment: async (input: { refundReference: string; amountMinor: number }) => (
-				refunded.set(input.refundReference, input.amountMinor),
-				{ outcome: 'accepted' }
-			),
+			refundPayment: async (input: { refundReference: string; amountMinor: number }) => {
+				refunded.set(input.refundReference, input.amountMinor);
+				asked.push(input.amountMinor);
+				if (silent) throw new Error('timeout');
+				return { outcome: 'accepted' };
+			},
 			fetchRefunds: async () => [],
 		};
 		const returns = new (ReturnsService as unknown as new (...parts: unknown[]) => ReturnsService)(
@@ -342,6 +352,7 @@ describe.skipIf(!hasMongoEnv())('a credit note’s refund over its payments, on 
 	beforeEach(async () => {
 		await Promise.all(models.map((model) => model.deleteMany({})));
 		refunded = new Map();
+		asked = [];
 		books = new Set();
 	});
 
@@ -411,6 +422,84 @@ describe.skipIf(!hasMongoEnv())('a credit note’s refund over its payments, on 
 				['pay_1', 7_020],
 				['pay_2', 7_020],
 			]);
+		});
+	});
+
+	describe('a payment in another currency, given back part by part (FX8)', () => {
+		/** An order of these pieces, paid at once with an odd number of cents through a gateway that refunds in dollars. */
+		const paidInDollars = async (lineIds: string[], amount: number) => {
+			const totalINR = 4_680 * lineIds.length;
+			await orders.create(
+				makeOrder({
+					lines: lineIds.map(line),
+					subtotalINR: totalINR,
+					subtotalPaid: totalINR,
+					totalINR,
+					totalPaid: totalINR,
+					balance: {
+						goodsINR: totalINR,
+						couponINR: 0,
+						shippingINR: 0,
+						totalINR,
+						paidINR: totalINR,
+						dueINR: 0,
+						paidAheadINR: 0,
+					},
+				}),
+				null,
+			);
+			await payments.save({ ...online('pay_1', totalINR), currency: 'USD', amount });
+			for (const lineId of lineIds) await notes.insert(noteFor(`cn_${lineId}`, lineId));
+		};
+		const refund = (id: string, over?: Parameters<typeof copy>[0]) =>
+			copy(over).returns.refund(id, { how: 'gateway' }, 'adm_1', NOW);
+		const cameBack = (id: string) =>
+			copy().returns.undoRefund(
+				id,
+				{ how: 'came_back', on: '2026-12-24', ledgerId: 'led_bank', reference: 'N1', reason: 'Card closed' },
+				'adm_1',
+				NOW,
+			);
+		const inCents = async (id: string) => Math.round(((await notes.get(id))?.refund?.amount ?? 0) * 100);
+
+		it('gives two and three parts back to the cent, and no more after that', async () => {
+			await paidInDollars(['a', 'b', 'c'], 100.01);
+			for (const id of ['cn_a', 'cn_b', 'cn_c']) await refund(id);
+			expect(asked).toEqual([3_334, 3_334, 3_333]);
+			expect((await payments.findById('pay_1'))?.refundClaimedINR).toBe(14_040);
+			await expect(refund('cn_c')).rejects.toThrow('credit_note_refund_not_due');
+		});
+
+		it('two halves refunded at the same moment are never both the first', async () => {
+			await paidInDollars(['a', 'b'], 100.01);
+			await raceAtOnce(2, (at: number) => refund(at ? 'cn_b' : 'cn_a'));
+			for (const id of ['cn_a', 'cn_b']) if ((await notes.get(id))?.refund?.status === 'due') await refund(id);
+			expect([...asked].sort()).toEqual([5_000, 5_001]);
+			expect((await inCents('cn_a')) + (await inCents('cn_b'))).toBe(10_001);
+		});
+
+		it('a part that came back on the way is given again as what is left', async () => {
+			await paidInDollars(['a', 'b', 'c'], 100.01);
+			await refund('cn_a');
+			await refund('cn_b');
+			await cameBack('cn_a');
+			await refund('cn_c');
+			await refund('cn_a');
+			// $33.34 came back; the three that stand are the $100.01 paid.
+			expect(asked).toEqual([3_334, 3_334, 3_334, 3_333]);
+			expect((await inCents('cn_a')) + (await inCents('cn_b')) + (await inCents('cn_c'))).toBe(10_001);
+		});
+
+		it('a refund with no answer is asked again for the same amount, whatever came back meanwhile', async () => {
+			await paidInDollars(['a', 'b', 'c'], 100.01);
+			await refund('cn_a');
+			await refund('cn_b');
+			await expect(refund('cn_c', { silent: true })).rejects.toThrow('timeout');
+			await cameBack('cn_a');
+			await refund('cn_c');
+			await refund('cn_a');
+			expect(asked).toEqual([3_334, 3_334, 3_333, 3_333, 3_334]);
+			expect((await inCents('cn_a')) + (await inCents('cn_b')) + (await inCents('cn_c'))).toBe(10_001);
 		});
 	});
 

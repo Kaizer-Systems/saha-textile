@@ -106,6 +106,9 @@ describe.skipIf(!hasMongoEnv())('customer, catalogue and inventory repositories 
 			expect(await repo.findById(`${P}none`)).toBeNull();
 			expect((await repo.findByPhone(phone))?.id).toBe(id);
 			expect(await repo.findByPhone('+000')).toBeNull();
+			// Asked for as the number read from it and as it was typed, whichever the account holds.
+			expect((await repo.findByPhone('+000', phone))?.id).toBe(id);
+			expect((await repo.findByPhone(phone, '+000'))?.id).toBe(id);
 			expect((await repo.findByEmail(email))?.id).toBe(id);
 			expect(await repo.findByEmail(`${P}none`)).toBeNull();
 		});

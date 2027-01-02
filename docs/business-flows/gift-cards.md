@@ -162,14 +162,14 @@ The write names each rupee payment's way back (`refund: { how: 'each', payments 
 
 ## The books
 
-| Event                                    | Posting                                                                                          |
-| ---------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| A card sold                              | Customer advances → **Gift cards outstanding** (no GST: a voucher is not a supply until used)    |
-| A card used                              | the receipt: Gift cards outstanding → customer advance; the tax invoice is the sale with its GST |
-| A refund back to a card                  | the voucher or credit note credits Gift cards outstanding again, as a new lot                    |
-| A lot's last day passes with money left  | Gift cards outstanding → **Gift cards lapsed** (indirect incomes), one journal per day           |
-| A promotional card                       | nothing at issue; a discount on the invoice when used                                            |
-| Promotional money given back on a cancel | nothing: a promotional lot on the card, never money                                              |
+| Event                                    | Posting                                                                                                                                                                              |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| A card sold                              | Customer advances → **Gift cards outstanding** (no GST: a voucher is not a supply until used)                                                                                        |
+| A card used                              | the receipt: Gift cards outstanding → customer advance; the tax invoice is the sale with its GST                                                                                     |
+| A refund back to a card                  | the voucher or credit note credits Gift cards outstanding again, as a new lot                                                                                                        |
+| A lot's last day passes with money left  | Gift cards outstanding → **Gift cards lapsed** (indirect incomes), one journal per day; what lapses for a day later (an unpaid order's money given back after it) gets a further one |
+| A promotional card                       | nothing at issue; a discount on the invoice when used                                                                                                                                |
+| Promotional money given back on a cancel | nothing: a promotional lot on the card, never money                                                                                                                                  |
 
 The two ledgers come with **CH-COMMON v12**. Books set up from an earlier chart version get each one the first time it is used, without a migration. A whole-business balance sheet adds a check: the open lots on its day (promotional lots left out) against the Gift cards outstanding ledger, "agrees" or apart by how much.
 

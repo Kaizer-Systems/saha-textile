@@ -1769,19 +1769,28 @@ export class GiftCardsService {
 		} while (after);
 	}
 
-	/** Lots past their last day: emptied into Gift cards lapsed, one journal per last day, all in one step per day. */
+	/** The key of a lot's next "expired" line: a lot that was given money back after it lapsed lapses again. */
+	private async lapseKey(lotId: string, context: TransactionContext): Promise<string> {
+		const first = `lot:${lotId}:expired`;
+		let key = first;
+		for (let more = 2; await this.cards.findEntryByKey(key, context); more += 1) key = `${first}:${more}`;
+		return key;
+	}
+
+	/** Lots past their last day: emptied into Gift cards lapsed, one step per last day with its journal. */
 	private async lapse(today: string): Promise<number> {
 		const due = await this.cards.lapseDue(today, 500);
 		const days = [...new Set(due.map((lot) => lot.expiresOn))].sort();
 		let count = 0;
 		for (const day of days) {
 			const lots = due.filter((lot) => lot.expiresOn === day);
-			await this.tx.withTransaction(async (context) => {
+			count += await this.tx.withTransaction(async (context) => {
+				let gone = 0;
 				let owed = 0;
 				for (const lot of lots) {
 					const taken = await this.cards.lapseLot(lot.id, day, context);
 					if (!taken) continue;
-					count += 1;
+					gone += 1;
 					if (lot.kind !== 'promotional') owed += taken;
 					const card = await this.refresh(lot.cardId, today, context);
 					await this.entry(
@@ -1798,7 +1807,7 @@ export class GiftCardsService {
 							orderId: lot.source.orderId,
 							orderNumber: lot.source.orderNumber,
 							document: null,
-							key: `lot:${lot.id}:expired`,
+							key: await this.lapseKey(lot.id, context),
 							at: lastMomentOf(day),
 						},
 						context,
@@ -1806,6 +1815,7 @@ export class GiftCardsService {
 				}
 				if (owed > 0)
 					await this.books.giftCardsLapsed(day, owed, { id: await this.outstandingLedger() }, context);
+				return gone;
 			});
 		}
 		return count;

@@ -1575,6 +1575,26 @@ describe('the round: issue, send, lapse, remind, bring chips up to date', () => 
 		expect(late.lapsed).toBe(2);
 		expect(made.books.giftCardsLapsed).not.toHaveBeenCalled();
 		expect(made.store.entries.at(-1)).toMatchObject({ customerId: null, balanceINR: 0, promotional: true });
+		// Money given back to a lot that has lapsed lapses again: a line and a journal of its own.
+		const again = await holding();
+		await again.made.service.sweep(new Date('2027-01-11T00:00:00.000Z'));
+		const [past] = [...again.made.store.lots.values()].filter((row) => row.expiresOn === '2027-01-10');
+		for (const back of [300, 200]) {
+			await again.made.store.giveToLot(past?.id as string, back * 100);
+			expect((await again.made.service.sweep(new Date('2027-01-11T00:05:00.000Z'))).lapsed).toBe(1);
+			expect(again.made.books.giftCardsLapsed).toHaveBeenLastCalledWith(
+				'2027-01-10',
+				back * 100,
+				{ id: 'led_gc' },
+				tx,
+			);
+		}
+		const lines = again.made.store.entries.filter((entry) => entry.kind === 'expired');
+		expect(lines.map((entry) => [entry.key, entry.amountINR])).toEqual([
+			[`lot:${past?.id}:expired`, -2_000],
+			[`lot:${past?.id}:expired:2`, -300],
+			[`lot:${past?.id}:expired:3`, -200],
+		]);
 		// A lot another round emptied meanwhile is passed over.
 		const raced = await holding();
 		const due = await raced.made.store.lapseDue('2027-01-11');

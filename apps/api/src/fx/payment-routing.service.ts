@@ -22,6 +22,8 @@ import {
 	type GeneralLedgerRepository,
 	type SettlementRepository,
 	type SiteSettingsRepository,
+	type TransactionContext,
+	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
@@ -32,6 +34,7 @@ import { gatewayBankFacts, paidInto } from '../date-rules/bank-switch';
 import type { DayChecks } from '../date-rules/check-day';
 import { DateRulesService } from '../date-rules/date-rules.service';
 import { payPalConfigOf } from '../infra/payment-gateway-factory';
+import { STEPS_BY_HAND } from '../infra/steps-by-hand';
 import { paymentFeeGstRate } from '../payment-methods/fee-gst-rate';
 import {
 	ADMIN_USER_REPOSITORY,
@@ -40,6 +43,7 @@ import {
 	GENERAL_LEDGER_REPOSITORY,
 	SETTLEMENT_REPOSITORY,
 	SITE_SETTINGS_REPOSITORY,
+	TRANSACTION_MANAGER,
 } from '../infra/tokens';
 
 /**
@@ -90,10 +94,12 @@ export class PaymentRoutingService {
 		@Inject(SETTLEMENT_REPOSITORY)
 		private readonly payouts: Pick<SettlementRepository, 'lastPaidInto'> | null = null,
 		@Inject(DateRulesService) private readonly dates: DayChecks | null = null,
+		/** Not optional where the app wires it. */
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort = STEPS_BY_HAND,
 	) {}
 
-	async current(): Promise<PaymentRoutingSettings> {
-		return PaymentRoutingSettings.parse((await this.settings.get('payments.routing')) ?? {});
+	async current(context?: TransactionContext): Promise<PaymentRoutingSettings> {
+		return PaymentRoutingSettings.parse((await this.settings.get('payments.routing', context)) ?? {});
 	}
 
 	/** The GST rate on a gateway's charge with no agreed rate, on a payment's day (`paymentFeeGstRate`). */
@@ -144,7 +150,18 @@ export class PaymentRoutingService {
 	}
 
 	async save(input: PaymentRoutingWrite, actor: string | null, now = new Date()): Promise<AdminPaymentRouting> {
-		const current = await this.current();
+		await this.transactions.withTransaction((context) => this.saveWithin(input, actor, now, context));
+		return this.view();
+	}
+
+	/** The settings with their line in the edit log, on the revision they stand at: of two saves at once the later is refused. */
+	private async saveWithin(
+		input: PaymentRoutingWrite,
+		actor: string | null,
+		now: Date,
+		context: TransactionContext,
+	): Promise<void> {
+		const current = await this.current(context);
 		if (input.revision !== current.revision) {
 			const by = current.updatedBy;
 			const byName = by ? ((await adminNames(this.admins, [by])).get(by) ?? null) : null;
@@ -179,21 +196,28 @@ export class PaymentRoutingService {
 		if (issues.length) throw new BadRequestException({ issues });
 		for (const id of GATEWAYS) await this.judgeBanks(id, current.paysInto[id], input.paysInto[id], now);
 		const at = now.toISOString();
-		await this.settings.set('payments.routing', {
-			...input,
-			revision: current.revision + 1,
-			updatedAt: at,
-			updatedBy: actor,
-		});
-		await this.record(actor, {
-			activeInrGateway: { from: current.activeInrGateway, to: input.activeInrGateway },
-			paypalTakesNewPayments: { from: current.paypalTakesNewPayments, to: input.paypalTakesNewPayments },
-			testMode: { from: current.testMode, to: input.testMode },
-			popups: { from: current.popups, to: input.popups },
-			paysInto: { from: current.paysInto, to: input.paysInto },
-			expectedCharges: { from: current.expectedCharges, to: input.expectedCharges },
-		});
-		return this.view();
+		await this.settings.set(
+			'payments.routing',
+			{
+				...input,
+				revision: current.revision + 1,
+				updatedAt: at,
+				updatedBy: actor,
+			},
+			context,
+		);
+		await this.record(
+			actor,
+			{
+				activeInrGateway: { from: current.activeInrGateway, to: input.activeInrGateway },
+				paypalTakesNewPayments: { from: current.paypalTakesNewPayments, to: input.paypalTakesNewPayments },
+				testMode: { from: current.testMode, to: input.testMode },
+				popups: { from: current.popups, to: input.popups },
+				paysInto: { from: current.paysInto, to: input.paysInto },
+				expectedCharges: { from: current.expectedCharges, to: input.expectedCharges },
+			},
+			context,
+		);
 	}
 
 	/** A bank the gateway already paid into stays in its list, and the next one takes over from a day the rules allow. */
@@ -218,7 +242,7 @@ export class PaymentRoutingService {
 				});
 	}
 
-	private async record(actorUserId: string | null, metadata: Record<string, unknown>) {
+	private async record(actorUserId: string | null, metadata: Record<string, unknown>, context: TransactionContext) {
 		if (!this.audit) return;
 		const entry: AuditLog = {
 			id: `audit_${randomUUID()}`,
@@ -237,6 +261,6 @@ export class PaymentRoutingService {
 			userAgentHash: null,
 			createdAt: new Date().toISOString(),
 		};
-		await this.audit.append(entry);
+		await this.audit.append(entry, context);
 	}
 }

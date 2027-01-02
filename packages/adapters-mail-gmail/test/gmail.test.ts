@@ -102,9 +102,12 @@ describe('buildImport', () => {
 			subject: 'Contact Us: Blouse size',
 			text: 'Hello',
 			messageId: 'contact_9f1@sahatextile.com',
+			writtenAt: '2026-11-09T10:00:00.000Z',
 		});
 		expect(message).toContain('From: "Rina" <rina@x.test>');
 		expect(message).toContain('Reply-To: rina@x.test');
+		// The day the customer wrote it, so a repeat is the same mail again.
+		expect(message).toContain('Date: Mon, 09 Nov 2026 10:00:00 GMT');
 		expect(message).toContain('Message-ID: <contact_9f1@sahatextile.com>\r\n');
 		expect(bodies(message)).toEqual(['Hello']);
 		expect(decodeRaw(toRaw(message))).toBe(message);
@@ -117,6 +120,7 @@ describe('buildImport', () => {
 				subject: 'S',
 				text: '',
 				messageId: '<contact_1@sahatextile.com>\r\nBcc: x@y.test',
+				writtenAt: '2026-11-09T10:00:00.000Z',
 			}),
 		).toContain('Message-ID: <contact_1@sahatextile.com> Bcc: x@y.test\r\n');
 		expect(
@@ -128,6 +132,7 @@ describe('buildImport', () => {
 				subject: 'S',
 				text: '',
 				messageId: 'contact_1@sahatextile.com',
+				writtenAt: '2026-11-09T10:00:00.000Z',
 			}),
 		).toContain('Content-Transfer-Encoding: base64\r\n\r\n\r\n');
 	});
@@ -544,10 +549,11 @@ describe('GmailMailbox changing mail', () => {
 			subject: 'S',
 			text: 'T',
 			messageId: 'contact_1@sahatextile.com',
+			writtenAt: '2026-11-09T10:00:00.000Z',
 		};
 		expect(await gmail.importMessage(credentials, mail)).toEqual({ id: 'imp1' });
 		const call = calls.find((entry) => entry.url.includes('/import'));
-		expect(call?.url).toContain('neverMarkSpam=true');
+		expect(call?.url).toContain('neverMarkSpam=true&internalDateSource=receivedTime');
 		expect(body(call).labelIds).toEqual(['INBOX', 'UNREAD']);
 	});
 });

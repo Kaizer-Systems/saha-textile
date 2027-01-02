@@ -1,7 +1,15 @@
-import { GmailMailbox } from '@saha-textile/adapters-mail-gmail';
+import { createPrivateKey } from 'node:crypto';
+
+import { GmailMailbox, GmailMailDrop } from '@saha-textile/adapters-mail-gmail';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { installGatewayRedirect, mailSettingsFor, startGatewaySimulator, type RunningSimulator } from '../src/index.ts';
+import {
+	installGatewayRedirect,
+	mailSettingsFor,
+	startGatewaySimulator,
+	TEST_CONTACT_ADDRESS,
+	type RunningSimulator,
+} from '../src/index.ts';
 import { control } from './support.ts';
 
 /** The real Gmail adapter with the test API's settings, as one API copy has it, reaching the simulator only. */
@@ -23,7 +31,21 @@ const mail = (messageId: string) => ({
 	subject: 'Contact Us: a saree',
 	text: 'Is the blue one in stock?',
 	messageId,
+	writtenAt: '2026-11-09T10:00:00.000Z',
 });
+/** The real add-only adapter with the test API's settings. */
+const newDrop = () => {
+	const env = mailSettingsFor('https://localhost:4000', 'https://localhost:4300');
+	const file = JSON.parse(Buffer.from(env['GOOGLE_CONTACT_MAIL_KEY'] as string, 'base64').toString('utf8'));
+	return new GmailMailDrop({
+		key: {
+			email: file.client_email,
+			keyId: file.private_key_id,
+			privateKey: createPrivateKey(file.private_key as string),
+		},
+		address: env['CONTACT_MAIL_ADDRESS'] as string,
+	});
+};
 
 describe('the stand-in Gmail', () => {
 	let simulator: RunningSimulator;
@@ -69,6 +91,34 @@ describe('the stand-in Gmail', () => {
 		expect(body['mail']).toHaveLength(2);
 		const log = simulator.store.state.log.filter((entry) => entry.gateway === 'gmail');
 		expect(log.map((entry) => entry.operation)).toEqual(['importMessage', 'importMessage']);
+	});
+
+	it('lets the add-only key place mail in any mailbox, and nothing else', async () => {
+		const drop = newDrop();
+		expect(drop.address).toBe(TEST_CONTACT_ADDRESS);
+		const { id } = await drop.place(ADDRESS, mail('<contact_4@sahatextile.com>'));
+		await drop.place(drop.address, mail('<contact_5@sahatextile.com>'));
+		expect(simulator.store.state.mail.map((row) => [row.mailbox, row.messageId])).toEqual([
+			[ADDRESS, '<contact_4@sahatextile.com>'],
+			[TEST_CONTACT_ADDRESS, '<contact_5@sahatextile.com>'],
+		]);
+		expect(simulator.store.state.mail[0]?.id).toBe(id);
+		const look = await fetch(`${simulator.address}/gmail/v1/users/me/messages`, {
+			headers: { authorization: `Bearer add-only:${ADDRESS}` },
+		});
+		expect(look.status).toBe(403);
+		// A request for any other right, or none at all, is refused.
+		const signIn = (assertion: string) =>
+			fetch(`${simulator.address}/token`, {
+				method: 'POST',
+				body: new URLSearchParams({
+					grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
+					...(assertion ? { assertion } : {}),
+				}),
+			});
+		const claims = (value: object) => `h.${Buffer.from(JSON.stringify(value)).toString('base64url')}.s`;
+		for (const assertion of ['', 'h', claims({ iss: 'a', sub: ADDRESS, scope: 'https://mail.google.com/' })])
+			expect(await (await signIn(assertion)).json()).toEqual({ error: 'unauthorized_client' });
 	});
 
 	it('loses an answer after placing the message, or refuses the call, when a test asks for it', async () => {

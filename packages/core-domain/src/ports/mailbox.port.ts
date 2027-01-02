@@ -84,6 +84,8 @@ export interface ImportedMail {
 	 * found again with `findByMessageId` instead of being imported twice.
 	 */
 	messageId: string;
+	/** When the customer wrote it: the mail's Date. The mailbox lists the mail by when it was placed. */
+	writtenAt: string;
 }
 
 /** Why a mailbox call failed, in words the API can act on. */
@@ -92,6 +94,31 @@ export class MailboxAccessRevoked extends Error {
 		super(`Google no longer allows access to ${address}`);
 		this.name = 'MailboxAccessRevoked';
 	}
+}
+
+/**
+ * The mail service refused the add-only key itself, or its right to this mailbox. Nothing was placed, so another way may
+ * carry the mail. `reason` is the service's own error code or status, never a key or a token.
+ */
+export class MailDropRefused extends Error {
+	constructor(readonly reason: string) {
+		super(`The mail service refused the add-only key: ${reason}`);
+		this.name = 'MailDropRefused';
+	}
+}
+
+/**
+ * Places mail in a mailbox of the shop's own domain with a key that may only add mail: it can't read, send or delete, and
+ * the mailbox need not be connected. Nobody can look with it whether an earlier mail arrived.
+ */
+export interface MailDropPort {
+	/** Where mail goes when no mailbox is chosen. */
+	readonly address: string;
+	/**
+	 * Places the mail in this address's Inbox, unread. `MailDropRefused` only when nothing was placed for certain. Once the
+	 * service says it has the mail, this never fails: a repeat would place it again. `id` is null when it gave none.
+	 */
+	place(address: string, mail: ImportedMail): Promise<{ id: string | null }>;
 }
 
 /**
@@ -252,6 +279,13 @@ export interface ClaimedContactMessage {
 	previous: ContactMessage['status'];
 }
 
+/** A Contact Us message that never arrived, and the moment the database deletes it. */
+export interface LeavingContactMessage {
+	id: string;
+	createdAt: string;
+	leavesAt: string;
+}
+
 /** Contact Us messages (`contactMessages`), deleted by the database 12 months after arrival. */
 export interface ContactMessageRepository {
 	save(message: ContactMessage): Promise<ContactMessage>;
@@ -259,13 +293,19 @@ export interface ContactMessageRepository {
 	/** A message with the same content hash since `since`, to skip a repeat. */
 	findRecentByHash(contentHash: string, since: string): Promise<ContactMessage | null>;
 	/**
-	 * Queued or failed messages, and held ones whose time ran out, due another attempt, oldest first. Only those that
-	 * arrived at `arrivedSince` or later: one that is no longer tried never takes the place of one that is.
+	 * Queued or failed messages, and held ones whose time ran out, that were not tried since `since`. They take turns: the
+	 * one tried longest ago comes first, so a message that is refused every time never stands before the others.
 	 */
-	listPending(arrivedSince: string, limit: number): Promise<ContactMessage[]>;
+	listPending(since: string, limit: number): Promise<ContactMessage[]>;
+	/** How many messages have not arrived yet, and what the newest try of any of them ended with. */
+	waiting(): Promise<{ count: number; lastError: string | null }>;
+	/** Messages that still wait, are deleted by the database within `withinMs`, and were not said to be (`saidLeaving`). */
+	listLeaving(withinMs: number, limit: number): Promise<LeavingContactMessage[]>;
+	/** Notes that the log has named these. */
+	saidLeaving(ids: readonly string[]): Promise<void>;
 	/**
 	 * Takes the message for one delivery attempt, `queued`/`failed` (or `sending` past its
-	 * `claimUntil`) → `sending`, held by `holder` for `forMs` of database time. One conditional
+	 * `claimUntil`) → `sending`, held by `holder` for `forMs` of database time, and notes the try (`triedAt`). One conditional
 	 * write, so of two copies asking at once exactly one gets it; null for the other.
 	 */
 	claim(id: string, holder: string, forMs: number): Promise<ClaimedContactMessage | null>;

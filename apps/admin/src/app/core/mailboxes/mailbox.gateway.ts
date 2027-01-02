@@ -50,6 +50,11 @@ import type {
 export interface MailboxesOverview {
 	configured: boolean;
 	domain: string;
+	/**
+	 * Where Contact Us messages go while no mailbox is chosen. Null on a server without the key that adds mail to Gmail
+	 * by itself: there they wait for a connected mailbox.
+	 */
+	contactAddress: string | null;
 	rows: AdminMailboxRow[];
 }
 

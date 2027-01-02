@@ -219,7 +219,7 @@ import { LogOnlyCdnPurgeAdapter } from './log-only-cdn-purge.adapter';
 import { buildInrPaymentGateway, payPalConfigOf } from './payment-gateway-factory';
 import { PAYPAL_SIGN_IN, ProviderSignIns } from './provider-sign-ins';
 import { WaitingMessages } from './waiting-messages';
-import { buildMailboxPort, buildMailboxTokenStore } from './mail-adapters-factory';
+import { buildMailboxPort, buildMailboxTokenStore, buildMailDrop } from './mail-adapters-factory';
 import { UnavailableYouTubeAdapter } from './unavailable-youtube.adapter';
 import { UnconfiguredStorageAdapter } from './unconfigured-storage.adapter';
 import { buildNotificationPort } from './notification-factory';
@@ -416,6 +416,7 @@ import {
 	SHARE_LINK_REPOSITORY,
 	STORAGE_LEDGER_REPOSITORY,
 	MEDIA_ZIP_REPOSITORY,
+	MAIL_DROP,
 	MAILBOX_PORT,
 	MAILBOX_REPOSITORY,
 	MAILBOX_ACCESS_REPOSITORY,
@@ -717,6 +718,7 @@ import { LanguageStore } from '../languages/language-store';
 			useFactory: buildMailboxPort,
 			inject: [APP_CONFIG, { token: SharedLimit, optional: true }],
 		},
+		{ provide: MAIL_DROP, useFactory: buildMailDrop, inject: [APP_CONFIG] },
 		{ provide: WISHLIST_REPOSITORY, useClass: MongoWishlistRepository },
 		// Purchases and stock (brief revision 2, accepted 2026-11-15).
 		// A stored party that is not a complete supplier is refused in words wherever a supplier is read.
@@ -1017,6 +1019,7 @@ import { LanguageStore } from '../languages/language-store';
 		MEDIA_ZIP_REPOSITORY,
 		MEDIA_BROWSE_REPOSITORY,
 		MEDIA_CUT_REPOSITORY,
+		MAIL_DROP,
 		MAILBOX_PORT,
 		MAILBOX_REPOSITORY,
 		MAILBOX_ACCESS_REPOSITORY,

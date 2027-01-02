@@ -224,6 +224,17 @@ whenever the server's `AGENT_KEY` is in Infisical. Nothing changes for a project
   `pnpm secrets:status` and the console's Secrets screen show it for the three server projects. The
   per-server folders are not listed there: each server has its own.
 
+### Changes on 2027-01-02: the Contact Us key (the developer fills it)
+
+`GOOGLE_CONTACT_MAIL_KEY` and `CONTACT_MAIL_ADDRESS` are two optional names of `/api`, in
+`saha-textile-development`, `saha-textile-staging` and `saha-textile-production`. Each environment has a key of its own; the
+address is the same in all three.
+
+- **Both or neither.** With only one of them the API refuses to start. `pnpm secrets:status -- <tier>` shows both as filled.
+- **A release refuses a filled name it does not know.** An environment whose `/api` holds the two names therefore takes only
+  releases whose `variable-names.json` lists them. An older one stops before it changes anything on the server.
+- `saha-textile-local` (this computer) stays without them, so form messages sent here do not reach the real Inbox.
+
 ## Filling values
 
 - `/api`: supported API settings. Optional providers, fallbacks and features can remain unset.

@@ -100,12 +100,25 @@ export class MailboxesSettings {
 	readonly domain = computed(() => this.query.data()?.domain ?? '');
 	readonly rows = computed(() => this.query.data()?.rows ?? []);
 	readonly contactTarget = computed(() => this.rows().find((row) => row.contactTarget)?.mailbox.id ?? null);
-	/** Only connected mailboxes may receive Contact Us messages. */
+	/** Where Contact Us messages go while no mailbox is chosen; empty when they wait for a connected one. */
+	readonly contactAddress = computed(() => this.query.data()?.contactAddress ?? '');
+	/** Only a connected mailbox can be chosen; the chosen one stays in the list, with its state, when it no longer is. */
 	readonly contactChoices = computed<Select2Data>(() => [
-		{ value: '', label: this.transloco.translate('mailbox_contact_none') },
+		{
+			value: '',
+			label: this.contactAddress()
+				? this.transloco.translate('mailbox_contact_own_address', { address: this.contactAddress() })
+				: this.transloco.translate('mailbox_contact_none'),
+		},
 		...this.rows()
-			.filter((row) => row.mailbox.status === 'connected')
-			.map((row) => ({ value: row.mailbox.id, label: row.mailbox.address })),
+			.filter((row) => row.contactTarget || row.mailbox.status === 'connected')
+			.map(({ mailbox: { id, address, status } }) => ({
+				value: id,
+				label:
+					status === 'connected'
+						? address
+						: `${address} (${this.transloco.translate('mailbox_status_' + status)})`,
+			})),
 	]);
 	readonly busy = signal(false);
 

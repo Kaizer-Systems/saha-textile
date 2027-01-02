@@ -106,7 +106,12 @@ export class MailboxesAdminService {
 		if (!(await this.isSuperAdmin(adminUserId))) throw new ForbiddenException(accountsRefusal('super_admin_only'));
 	}
 
-	async list(): Promise<{ configured: boolean; domain: string; rows: AdminMailboxRow[] }> {
+	async list(): Promise<{
+		configured: boolean;
+		domain: string;
+		contactAddress: string | null;
+		rows: AdminMailboxRow[];
+	}> {
 		const [mailboxes, contact] = await Promise.all([this.mailboxes.list(), this.contactMailboxId()]);
 		const rows = await Promise.all(
 			mailboxes.map(async (mailbox): Promise<AdminMailboxRow> => {
@@ -121,7 +126,8 @@ export class MailboxesAdminService {
 				};
 			}),
 		);
-		return { configured: this.configured, domain: this.config.mail.domain, rows };
+		const { domain, contactAddress = null } = this.config.mail;
+		return { configured: this.configured, domain, contactAddress, rows };
 	}
 
 	/**
@@ -310,8 +316,8 @@ export class MailboxesAdminService {
 	}
 
 	/**
-	 * Where Contact Us messages go; null stops delivery (messages wait in the database). The choice and its line are one
-	 * step; the one that is saved already leaves no second line.
+	 * Where Contact Us messages go; null for the add-only key's own address, or nowhere without that key (messages wait in
+	 * the database). The choice and its line are one step; the one that is saved already leaves no second line.
 	 */
 	setContactTarget(mailboxId: string | null, actor: string | null): Promise<{ mailboxId: string | null }> {
 		return this.transactions.withTransaction(async (context) => {

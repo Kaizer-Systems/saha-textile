@@ -3,6 +3,8 @@
  * computer: it is printed, documented and committed on purpose, and is never a real gateway credential.
  */
 
+import { generateKeyPairSync } from 'node:crypto';
+
 export interface CcavenueKeys {
 	merchantId: string;
 	accessCode: string;
@@ -109,9 +111,24 @@ export function apiSettingsFor(
 /** The Google Workspace domain a test API's mailboxes belong to; a sign-in code is an address on it. */
 export const TEST_MAIL_DOMAIN = 'saha-textile.test';
 
+/** Where Contact Us messages go in the simulator while no mailbox is chosen. */
+export const TEST_CONTACT_ADDRESS = `wecare@${TEST_MAIL_DOMAIN}`;
+
+/** A service account's key file as `GOOGLE_CONTACT_MAIL_KEY` wants it, with a key made for this run alone. */
+function addOnlyKey(): string {
+	const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+	const file = {
+		client_email: 'contact@local-gateway-simulator.test',
+		private_key_id: 'local-gateway-simulator',
+		private_key: privateKey.export({ type: 'pkcs8', format: 'pem' }),
+	};
+	return Buffer.from(JSON.stringify(file)).toString('base64');
+}
+
 /**
  * The Gmail settings a local or test API runs with beside the simulator, so an admin can connect a mailbox and Contact
- * Us messages reach it. Local test values again: they open nothing at Google, whose hosts the redirect brings here.
+ * Us messages reach it, or `TEST_CONTACT_ADDRESS` while none is chosen. Local test values again: they open nothing at
+ * Google, whose hosts the redirect brings here.
  */
 export function mailSettingsFor(apiOrigin: string, adminOrigin: string): Record<string, string> {
 	return {
@@ -121,6 +138,8 @@ export function mailSettingsFor(apiOrigin: string, adminOrigin: string): Record<
 		MAILBOX_TOKEN_KEY: Buffer.from('localgatewaysimulatormailboxkey1').toString('base64'),
 		MAILBOX_DOMAIN: TEST_MAIL_DOMAIN,
 		ADMIN_APP_URL: adminOrigin,
+		GOOGLE_CONTACT_MAIL_KEY: addOnlyKey(),
+		CONTACT_MAIL_ADDRESS: TEST_CONTACT_ADDRESS,
 	};
 }
 

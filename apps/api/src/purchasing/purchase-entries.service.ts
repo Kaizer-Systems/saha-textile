@@ -317,8 +317,8 @@ export class PurchaseEntriesService {
 		if (issues.length) throw refuseAll(issues);
 	}
 
-	private async load(id: string): Promise<PurchaseEntry> {
-		const entry = await this.entries.findById(id);
+	private async load(id: string, context?: TransactionContext): Promise<PurchaseEntry> {
+		const entry = await this.entries.findById(id, context);
 		if (!entry) throw missing('Purchase entry');
 		return entry;
 	}
@@ -503,13 +503,17 @@ export class PurchaseEntriesService {
 	}
 
 	async remove(id: string, actor: string | null): Promise<void> {
-		const entry = await this.load(id);
-		if (entry.status !== 'draft' && entry.status !== 'checked') {
-			throw refuse('entry_delete_draft_only', 'Only a draft can be deleted. A posted entry is voided instead.');
-		}
-		const text = `${await this.support.nameOf(actor)} deleted the draft for ${entry.supplierName}, bill ${entry.billNumber}.`;
-		// The draft and its keys in the bill register go together, so the bill can be entered again.
+		const name = await this.support.nameOf(actor);
+		// The draft and its keys in the bill register go together, so the bill can be entered again. Read in the step: one
+		// posted at this moment keeps both, or its bill could be entered twice.
 		await this.support.inTransaction(async (context) => {
+			const entry = await this.load(id, context);
+			if (entry.status !== 'draft' && entry.status !== 'checked')
+				throw refuse(
+					'entry_delete_draft_only',
+					'Only a draft can be deleted. A posted entry is voided instead.',
+				);
+			const text = `${name} deleted the draft for ${entry.supplierName}, bill ${entry.billNumber}.`;
 			await this.entries.remove(id, context);
 			await this.register.release({ kind: 'purchaseEntry', id }, context);
 			await this.support.record(

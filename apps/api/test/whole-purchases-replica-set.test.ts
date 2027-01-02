@@ -5,6 +5,7 @@ import {
 	InventoryCostLayerModel,
 	InventoryLedgerModel,
 	LocationModel,
+	MongoPurchaseEntryRepository,
 	MongoPurchaseReturnRepository,
 	MongoSearchOutboxRepository,
 	ProductModel,
@@ -12,6 +13,7 @@ import {
 	PurchaseInvoiceModel,
 	PurchaseReturnModel,
 	SearchOutboxModel,
+	SupplierBillKeyModel,
 } from '@saha-textile/adapters-db-mongo';
 import {
 	DraftProductFromLine,
@@ -178,6 +180,37 @@ describe.skipIf(!canRun())('what a purchase changes is one step', { timeout: 120
 		expect((await undo()).status).toBe('cancelled');
 		expect(await waiting()).toEqual([kurta.productId]);
 		expect(await refusal(undo())).toBe('purchase_return_undo_not_sent');
+	});
+
+	it('a bill draft deleted once for two presses, and not one posted meanwhile, whose bill stays in the register', async () => {
+		const typed = () => checkedBill(app, bill([{ variantId: kurta.variantId, quantity: 1, unitPriceINR: 500 }]));
+		const lines = () => AuditLogModel.countDocuments({ action: 'purchase.entry.delete' });
+		const registered = (id: string) => SupplierBillKeyModel.countDocuments({ holderId: id });
+		const first = await typed();
+		expect(await registered(first.id)).toBeGreaterThan(0);
+		const had = await lines();
+		const pressed = await raceAtOnce(2, () => entries().remove(first.id, OWNER_ID));
+		expect(pressed.filter((one) => one.ok)).toHaveLength(1);
+		expect([await registered(first.id), await lines()]).toEqual([0, had + 1]);
+
+		// Somebody posts it after this person's press was read: it keeps its place in the register, and no line says it
+		// was deleted.
+		const second = await typed();
+		const { findById } = MongoPurchaseEntryRepository.prototype;
+		vi.spyOn(MongoPurchaseEntryRepository.prototype, 'findById').mockImplementationOnce(async function (
+			this: MongoPurchaseEntryRepository,
+			...asked
+		) {
+			const read = await findById.apply(this, asked);
+			await PurchaseInvoiceModel.collection.updateOne(
+				{ _id: second.id as never },
+				{ $set: { status: 'posted' } },
+			);
+			return read;
+		});
+		expect(await refusal(entries().remove(second.id, OWNER_ID))).toBe('entry_delete_draft_only');
+		expect(await registered(second.id)).toBeGreaterThan(0);
+		expect([await PurchaseInvoiceModel.countDocuments({ _id: second.id }), await lines()]).toEqual([1, had + 1]);
 	});
 
 	it('a return draft deleted with its line, once for two presses, and not one that is sent meanwhile', async () => {

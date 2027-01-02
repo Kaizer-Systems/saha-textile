@@ -34,6 +34,7 @@ import {
 	ProductVariant,
 	ReturnCheck,
 	ReturnStart,
+	SelfInvoiceIssueNew,
 	SelfInvoicePayWrite,
 	SelfInvoiceWrite,
 	Shipment,
@@ -497,18 +498,16 @@ describe.skipIf(!canRun())('an accounts step and its line in the edit log', { ti
 
 	describe('self-invoices and purchase payments', () => {
 		const invoices = () => at(SelfInvoicesService);
+		const rentOf = async (forMonth: string) => ({
+			supplierId: await shop.business({ kind: 'unregistered', gstin: null }),
+			ruleKey: 'shop_rent',
+			forMonth,
+			receivedOn: '2026-11-05',
+			taxableINR: 2_000,
+			locationId: shop.storeId,
+		});
 		const draft = async (forMonth: string) =>
-			invoices().create(
-				SelfInvoiceWrite.parse({
-					supplierId: await shop.business({ kind: 'unregistered', gstin: null }),
-					ruleKey: 'shop_rent',
-					forMonth,
-					receivedOn: '2026-11-05',
-					taxableINR: 2_000,
-					locationId: shop.storeId,
-				}),
-				owner,
-			);
+			invoices().create(SelfInvoiceWrite.parse(await rentOf(forMonth)), owner);
 
 		it('a self-invoice issued, paid with its two lines, and another cancelled', async () => {
 			const made = await draft('2026-11');
@@ -546,6 +545,25 @@ describe.skipIf(!canRun())('an accounts step and its line in the edit log', { ti
 			expect(cancelled.line).toMatchObject({
 				diffs: [{ field: 'status', before: 'issued', after: 'cancelled' }],
 				metadata: undo,
+			});
+		});
+
+		it('a new self-invoice made and issued in one step, with its two lines or not at all', async () => {
+			const rent = async () => {
+				const write = SelfInvoiceIssueNew.parse(await rentOf('2026-10'));
+				return () => invoices().createIssued(write, owner);
+			};
+			// Its last part refused, the step leaves no draft, no number, no entry in the books and no line of its making.
+			const made = () => AuditLogModel.countDocuments({ action: 'selfInvoice.create' });
+			const had = await made();
+			const { done, line } = await oneWithItsLine('selfInvoice.issue', await rent());
+			expect(done).toMatchObject({ status: 'issued', version: 1, journalVoucherId: expect.any(String) });
+			expect(line).toMatchObject({ entityId: done.id, metadata: { number: done.number, late: false } });
+			expect(await made()).toBe(had + 1);
+			const other = await oneWithItsLine('selfInvoice.create', await rent());
+			expect(other.line).toMatchObject({
+				entityId: other.done.id,
+				metadata: { supplier: other.done.supplierName, what: other.done.rule.name },
 			});
 		});
 

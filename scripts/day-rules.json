@@ -869,6 +869,10 @@
 			"forMonth": "selfInvoice.forMonth",
 			"receivedOn": "selfInvoice.receivedOn"
 		},
+		"POST /admin/accounts/self-invoices/issue": {
+			"forMonth": "selfInvoice.forMonth",
+			"receivedOn": "selfInvoice.receivedOn"
+		},
 		"PUT /admin/accounts/self-invoices/:id": {
 			"forMonth": "selfInvoice.forMonth",
 			"receivedOn": "selfInvoice.receivedOn"

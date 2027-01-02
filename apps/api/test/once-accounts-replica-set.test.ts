@@ -1,6 +1,11 @@
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { getMongoose } from '@saha-textile/adapters-db-mongo';
-import { type ExpenseBill, PaymentMethodFeesWrite, SupplierAdvanceWrite } from '@saha-textile/contracts';
+import {
+	type ExpenseBill,
+	PaymentMethodFeesWrite,
+	SelfInvoiceIssueNew,
+	SupplierAdvanceWrite,
+} from '@saha-textile/contracts';
 import { monthEnd } from '@saha-textile/core-domain';
 import { afterAll, beforeAll, describe, vi } from 'vitest';
 
@@ -9,6 +14,7 @@ import { PaymentMethodsService } from '../src/payment-methods/payment-methods.se
 import { SupplierPrepaymentsService } from '../src/expense-bills/supplier-prepayments';
 import { GovCorrectionsService } from '../src/gov-corrections/gov-corrections.service';
 import { LedgerService } from '../src/ledger/ledger.service';
+import { SelfInvoicesService } from '../src/self-invoices/self-invoices.service';
 import { canRun, key, owner, OWNER_ID, service, shutDown } from './accuracy/boot';
 import { copiesOn, signIn, type SignedIn } from './accuracy/over-http';
 import { type Save, savesOnce } from './accuracy/saves-once';
@@ -30,6 +36,8 @@ describe.skipIf(!canRun())('saves of the accounts', { timeout: 90_000 }, () => {
 	let shop: TwoAccounts;
 	/** A supplier with a GSTIN, one without, and the ledger and the group the costs of these tests go to. */
 	let [supplierId, landlordId, rentId, costsId] = ['', '', '', ''];
+	/** A landlord whose self-invoice for the month is issued: another one is refused until the person says why. */
+	let issuedToId = '';
 	/** The gateways whose invoices the supplier sends, and the months that are over: each sends one a month. */
 	let invoicesLeft: { methodRowId: string; month: string }[] = [];
 	let made = 0;
@@ -58,6 +66,8 @@ describe.skipIf(!canRun())('saves of the accounts', { timeout: 90_000 }, () => {
 			gateways.map(({ id }) => ({ methodRowId: id, month })),
 		);
 		shop.today(TODAY);
+		issuedToId = await shop.business({ kind: 'unregistered', gstin: null }, null);
+		await at(SelfInvoicesService).createIssued(SelfInvoiceIssueNew.parse(rentOf(issuedToId)), owner);
 		person = await signIn(copies[0], OWNER_ID);
 	}, 300_000);
 	afterAll(async () => {
@@ -78,6 +88,15 @@ describe.skipIf(!canRun())('saves of the accounts', { timeout: 90_000 }, () => {
 		shop.today(TODAY);
 		return posted;
 	};
+	/** The shop's rent of November, of a landlord without a GSTIN: a self-invoice. */
+	const rentOf = (landlord: string) => ({
+		supplierId: landlord,
+		ruleKey: 'shop_rent',
+		forMonth: '2026-11',
+		receivedOn: '2026-11-05',
+		taxableINR: 2_000 + next(),
+		locationId: shop.storeId,
+	});
 	const correction = () => ({
 		tax: 'income_tax',
 		form: 'assessment_order',
@@ -304,19 +323,20 @@ describe.skipIf(!canRun())('saves of the accounts', { timeout: 90_000 }, () => {
 			},
 			{
 				route: 'POST /admin/accounts/self-invoices',
-				make: () => ({
-					url: '/admin/accounts/self-invoices',
-					body: {
-						supplierId: landlordId,
-						ruleKey: 'shop_rent',
-						forMonth: '2026-11',
-						receivedOn: '2026-11-05',
-						taxableINR: 2_000 + next(),
-						locationId: shop.storeId,
-					},
-				}),
+				make: () => ({ url: '/admin/accounts/self-invoices', body: rentOf(landlordId) }),
 				changed: typed({ taxableINR: 1_500 }),
 				refused: typed({ ruleKey: 'no_such_rule' }),
+			},
+			{
+				// Made and issued in one step: one refused as it is issued leaves no draft and takes no number.
+				route: 'POST /admin/accounts/self-invoices/issue',
+				make: async () => ({
+					url: '/admin/accounts/self-invoices/issue',
+					body: rentOf(await shop.business({ kind: 'unregistered', gstin: null }, null)),
+				}),
+				changed: typed({ taxableINR: 1_500 }),
+				refused: typed({ supplierId: issuedToId }),
+				numbered: true,
 			},
 			{
 				route: 'POST /admin/accounts/gov-corrections',

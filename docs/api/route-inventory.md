@@ -89,7 +89,7 @@ source_of_truth:
 
 # API route inventory
 
-This page lists every route the API exposes: 1392 routes in 57 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
+This page lists every route the API exposes: 1393 routes in 57 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
 
 The tables are generated from the controllers in `apps/api/src`: each route's method and path come from its `@Controller` and method decorators, its access from `@Public()`, `@Audience()`, `@RequirePermissions()`, `@RequireRoles()` and `@ResolvePermissions()`, and its purpose from the `@ApiOperation` summary. Every route comes from a controller; none is registered another way.
 
@@ -1430,6 +1430,7 @@ The books: accounts, journals, periods, imports, year close, account templates a
 | `GET`    | `/admin/accounts/self-invoices`                      | `accounts.index`                                                | Self-invoices by the day received, with every chip counted                                      |
 | `GET`    | `/admin/accounts/self-invoices/form`                 | `accounts.index`                                                | Suppliers without a GSTIN and the reverse-charge list                                           |
 | `POST`   | `/admin/accounts/self-invoices`                      | `accounts.post`                                                 | Save a reverse-charge supply as a draft                                                         |
+| `POST`   | `/admin/accounts/self-invoices/issue`                | `accounts.post`                                                 | Make a self-invoice and issue it in one step (SI number and posting)                            |
 | `GET`    | `/admin/accounts/self-invoices/:id`                  | `accounts.index`                                                | One self-invoice                                                                                |
 | `PUT`    | `/admin/accounts/self-invoices/:id`                  | `accounts.post`                                                 | Save a draft self-invoice                                                                       |
 | `DELETE` | `/admin/accounts/self-invoices/:id`                  | `accounts.post`                                                 | Delete a draft self-invoice                                                                     |

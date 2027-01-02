@@ -1,5 +1,7 @@
 import { type LayoutWatch, layoutWatchSchema } from '@saha-textile/release-console-contracts';
 
+import { oneStep } from '../store/one-step.js';
+
 import type { DatabaseSync } from 'node:sqlite';
 
 /**
@@ -28,7 +30,8 @@ const made = new WeakSet<DatabaseSync>();
 function ready(db: DatabaseSync): DatabaseSync {
 	if (!made.has(db)) {
 		db.exec(TABLES);
-		made.add(db);
+		// Made inside a step, they are there only once the step is kept: asked again next time.
+		if (!db.isTransaction) made.add(db);
 	}
 	return db;
 }
@@ -37,10 +40,15 @@ function ready(db: DatabaseSync): DatabaseSync {
 export const envKey = (p: string, r: string, env: string): string => `${p}/${r}/${env}`;
 
 export function addJobs(db: DatabaseSync, env: string, reading: JobsReading): void {
-	ready(db)
-		.prepare('INSERT INTO move_watch_jobs (env, ts, queues) VALUES (?, ?, ?)')
-		.run(env, reading.ts, JSON.stringify(reading.queues));
-	db.prepare('DELETE FROM move_watch_jobs WHERE ts < ?').run(reading.ts - JOBS_KEEP_MS);
+	ready(db);
+	oneStep(db, () => {
+		db.prepare('INSERT INTO move_watch_jobs (env, ts, queues) VALUES (?, ?, ?)').run(
+			env,
+			reading.ts,
+			JSON.stringify(reading.queues),
+		);
+		db.prepare('DELETE FROM move_watch_jobs WHERE ts < ?').run(reading.ts - JOBS_KEEP_MS);
+	});
 }
 
 /** An environment's job readings from `from` on, oldest first. */

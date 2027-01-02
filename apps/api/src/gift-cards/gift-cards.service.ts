@@ -1151,17 +1151,9 @@ export class GiftCardsService {
 		const draws = (order.giftCardDiscounts ?? []).map((draw) => ({ ...draw }));
 		const backs: GiftCardPromoBack[] = [];
 		const document = input.document ?? { type: 'order' as const, id: order.id, number: order.orderNumber };
-		const parts = promoBackShares(order.giftCardDiscounts ?? [], sharePaise, today);
-		let valueLeft = input.valuePaise ?? 0;
-		for (const [index, part] of parts.entries()) {
+		for (const part of promoBackShares(order.giftCardDiscounts ?? [], sharePaise, today, input.valuePaise)) {
 			const draw = draws.find((d) => d.lotId === part.draw.lotId) as GiftCardDraw;
 			draw.refundedINR = rupees(paise(draw.refundedINR) + part.paise);
-			// Each part carries its share of the pieces' value, the last what rounding leaves.
-			const value =
-				index === parts.length - 1
-					? valueLeft
-					: Math.round(((input.valuePaise ?? 0) * part.paise) / sharePaise);
-			valueLeft -= value;
 			const back = {
 				drawLotId: draw.lotId,
 				cardId: draw.cardId,
@@ -1172,7 +1164,7 @@ export class GiftCardsService {
 				reason: input.reason,
 				document,
 				round: input.round ?? 0,
-				valueINR: rupees(value),
+				valueINR: rupees(part.valuePaise),
 				on: today,
 				at,
 				by: input.by,

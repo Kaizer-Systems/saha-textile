@@ -379,12 +379,12 @@ check_running() {
 	admin="$(release_value "$RELEASE" ADMIN_URL)"
 	maps="$(maps_url)"
 	# Mongo and Redis must be up. Search may read "degraded": the shop sells without it, changes
-	# wait in the search queue, and a release that needed a new search version already built it.
+	# wait in the search queue, and a release that needed a new search version already built it. So may a provider that
+	# refused our last sign-in (lib.sh, READY_ENOUGH).
 	ops "$RELEASE" sh -s <<SCRIPT
 set -eu
 fetch() { curl -fsS $(ca_option) --max-time 20 "\$1"; }
-fetch "$api/health/ready" | jq -e '[.dependencies[] | select(.name != "search") | .status] | all(. == "up")' >/dev/null
-fetch "$api/health/ready" | jq -e '[.dependencies[] | select(.name == "search") | .status] | all(. == "up" or . == "degraded")' >/dev/null
+fetch "$api/health/ready" | jq -e '$READY_ENOUGH' >/dev/null
 fetch "$site/config.json" | jq -e '.apiUrl == "$api"' >/dev/null
 fetch "$admin/config.json" | jq -e '.apiUrl == "$api" and .mapsUrl == "$maps"' >/dev/null
 curl -fsSL $(ca_option) --max-time 20 "$site/" | grep -q '</html>'

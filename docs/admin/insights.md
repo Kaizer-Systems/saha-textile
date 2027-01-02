@@ -4,7 +4,7 @@ wide: true
 description: How Admin › Insights summarises sales into daily rows, how every chart reads them, who may see which figures, and how the chart frame, boards, builder and pivot are put together.
 status: implemented
 audience: [frontend, backend, operator]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 source_of_truth:
     - packages/contracts/src/insights.ts
     - packages/contracts/src/insights-customer-map.ts
@@ -89,18 +89,22 @@ The repository hands stock, stock on order, goods received and supplier figures 
 
 ### Profit, step by step
 
-"Did we make money?" on the Money tab walks from what customers paid to profit (`insightProfit` in `core-domain/src/insights/credit-rows.ts`), and the steps add up to the profit exactly. Price cuts and Parcels not delivered are drawn only in dates that had some.
+"Did we make money?" on the Money tab walks from what customers paid to profit (`insightProfit` in `core-domain/src/insights/credit-rows.ts`), and the steps add up to the profit exactly. Price cuts, Parcels not delivered and Delivery paid are drawn only in dates that had some.
 
 | Step                  | Meaning                                                                                                              |
 | --------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| Paid                  | Sales of the dates                                                                                                   |
+| Customers paid        | Sales of the dates                                                                                                   |
 | Returns               | Money given back for goods that came back                                                                            |
 | Price cuts            | Money given back where a lower price was agreed after the sale                                                       |
 | Parcels not delivered | Money given back for parcels that came back undelivered or were lost, less what couriers paid for the ones they lost |
 | GST                   | GST on the sales, less the GST inside everything given back                                                          |
-| Cost                  | Cost of the pieces sold, less the cost of pieces that came back to stock or are held as damaged                      |
+| Cost of sarees        | Cost of the pieces sold, less the cost of pieces that came back to stock or are held as damaged                      |
 | Delivery paid         | Delivery charged to customers, less its GST and what was given back of it                                            |
-| The running of it     | Couriers, payment fees, packing, and the running costs in the books                                                  |
+| Couriers              | What the couriers charged for the dates                                                                              |
+| Payment charges       | Gateway and PayPal fees                                                                                              |
+| Packing               | The packing cost per order from Settings › Insights                                                                  |
+| Running costs         | Salaries, rent and other expenses in the books                                                                       |
+| Profit                | What is left                                                                                                         |
 
 - Every issued credit note counts once, on its own date. Its lines are filtered and grouped by the sale they give back on. A courier's payment counts on the day it was received.
 - A cancelled credit note, and one a debit note undid, counts for nothing.

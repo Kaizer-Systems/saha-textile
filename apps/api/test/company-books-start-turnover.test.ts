@@ -90,7 +90,7 @@ const setup = (
 	const audit = { append: async (row: AuditLog) => (rows.push(row), row) };
 	const service = new CompanyService(
 		repo,
-		{ get: async () => null, save: async () => undefined },
+		{ get: async () => null, save: async () => undefined, nameHome: async () => undefined },
 		templates(LAW_YEARS.entries, limits),
 		audit,
 		ledger(vouchers),

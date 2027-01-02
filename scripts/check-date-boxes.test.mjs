@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, describe, test } from 'node:test';
 
-import { ALLOWLIST, borrowed, dateBoxes, found, run } from './check-date-boxes.mjs';
+import { ALLOWLIST, borrowed, dateBoxes, found, openedAgain, run } from './check-date-boxes.mjs';
 
 /** The guard that keeps the browser's own date boxes out: what it takes for one, and how its list only gets shorter. */
 const root = mkdtempSync(join(tmpdir(), 'date-boxes-'));
@@ -106,6 +106,25 @@ describe('each app has its own elements', () => {
 		assert.equal(run([], { root, apps, log: () => undefined, error: (text) => told.push(text) }), 1);
 		assert.match(told[0], /two\/src\/day\n.*An app never imports from another/);
 	});
+});
+
+test('a form’s box that only its template greys is refused', () => {
+	const at = (text) => openedAgain(text).map(({ line }) => line);
+	assert.deepEqual(at('<p></p>\n<select\n\tformControlName="zone"\n\t[attr.disabled]="may() ? null : true"\n>'), [2]);
+	assert.deepEqual(
+		at('<input [disabled]="a > b" [formControl]="box">\n<x-y [formControlName]="n" [disabled]="c" />'),
+		[1, 2],
+	);
+	// A box no form holds, one greyed never, a button beside it, a comment.
+	assert.deepEqual(at('<input [disabled]="a" [(ngModel)]="b"><x-y formControlName="n" [disabled]="false" />'), []);
+	assert.deepEqual(at('<input formControlName="n"><button [disabled]="a"></button>'), []);
+	assert.deepEqual(at('<!-- <input formControlName="n" [disabled]="a"> -->'), []);
+	const apps = { shut: 'its calendar' };
+	put('shut/src/a.ts', '@Component({ template: `<input formControlName="n" [disabled]="a">` })');
+	put(ALLOWLIST, JSON.stringify({ about: 'x', files: [] }));
+	const told = [];
+	assert.equal(run([], { root, apps, log: () => undefined, error: (text) => told.push(text) }), 1);
+	assert.match(told[0], /^shut\/src\/a\.ts:1: <input .*\n.*grey it by its control/);
 });
 
 test('the repository itself passes', () => {

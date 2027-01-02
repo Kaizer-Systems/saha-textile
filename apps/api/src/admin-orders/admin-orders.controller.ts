@@ -14,6 +14,7 @@ import {
 } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
+	BusinessAddressRemoval,
 	BusinessAddressWrite,
 	BusinessReceiptWrite,
 	AdminCartPlaces,
@@ -755,8 +756,12 @@ export class AdminBusinessAddressesController {
 	)
 	@RequirePermissions('business.edit')
 	@ApiOperation({ operationId: 'addBusinessAddress', summary: 'Add a delivery address to a business' })
-	add(@Param('id') id: string, @Body(new ZodValidationPipe(BusinessAddressWrite)) body: BusinessAddressWrite) {
-		return this.addresses.add(id, body);
+	add(
+		@Param('id') id: string,
+		@Body(new ZodValidationPipe(BusinessAddressWrite)) body: BusinessAddressWrite,
+		@Principal() principal: AuthenticatedPrincipal | undefined,
+	) {
+		return this.addresses.add(id, body, actorOf(principal).id);
 	}
 
 	@Put(':id/addresses/:addressId')
@@ -766,14 +771,20 @@ export class AdminBusinessAddressesController {
 		@Param('id') id: string,
 		@Param('addressId') addressId: string,
 		@Body(new ZodValidationPipe(BusinessAddressWrite)) body: BusinessAddressWrite,
+		@Principal() principal: AuthenticatedPrincipal | undefined,
 	) {
-		return this.addresses.replace(id, addressId, body);
+		return this.addresses.replace(id, addressId, body, actorOf(principal).id);
 	}
 
 	@Delete(':id/addresses/:addressId')
 	@RequirePermissions('business.edit')
 	@ApiOperation({ operationId: 'removeBusinessAddress', summary: 'Remove one of a business’s delivery addresses' })
-	remove(@Param('id') id: string, @Param('addressId') addressId: string) {
-		return this.addresses.remove(id, addressId);
+	remove(
+		@Param('id') id: string,
+		@Param('addressId') addressId: string,
+		@Query(new ZodValidationPipe(BusinessAddressRemoval)) { revision }: BusinessAddressRemoval,
+		@Principal() principal: AuthenticatedPrincipal | undefined,
+	) {
+		return this.addresses.remove(id, addressId, revision, actorOf(principal).id);
 	}
 }

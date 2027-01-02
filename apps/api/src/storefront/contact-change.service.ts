@@ -81,7 +81,10 @@ export class ContactChangeService {
 	}): Promise<PendingContactChangeState> {
 		await this.auth.assertStepUp(input.customerId, input.proof);
 
-		const newValue = this.normalise(input.field, input.rawValue);
+		const newValue =
+			input.field === 'email'
+				? this.auth.normalizeEmail(input.rawValue)
+				: this.auth.phoneToSave(input.rawValue, 'newPhone');
 		const customer = await this.auth.publicCustomer(input.customerId);
 
 		// Refusing this is not a disclosure — it is the caller's own value, which they can
@@ -338,10 +341,6 @@ export class ContactChangeService {
 				? await this.customers.findByEmail(record.newValue)
 				: await this.customers.findByPhone(record.newValue);
 		return owner !== null && owner.id !== record.customerId;
-	}
-
-	private normalise(field: ContactField, raw: string): string {
-		return field === 'email' ? this.auth.normalizeEmail(raw) : raw.trim();
 	}
 
 	/** The sliding extension, clamped so activity can never push past the absolute ceiling. */

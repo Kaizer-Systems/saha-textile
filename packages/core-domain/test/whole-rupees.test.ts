@@ -357,7 +357,7 @@ describe('a credit note follows its invoice (OS-15)', () => {
 	it('rounds its own total when it takes only part of the invoice', () => {
 		expect(noteTotals(lines(50.25))).toMatchObject({ totalINR: 50, roundOffINR: -0.25 });
 		const left = invoiceLeft({ totalINR: 100, roundOffINR: -0.5 }, []);
-		expect(left).toEqual({ leftINR: 100, leftExactINR: 100.5 });
+		expect(left).toEqual({ leftINR: 100, leftExactINR: 100.5, before: { exactPaise: 0, totalPaise: 0 } });
 		expect(noteTotals(lines(50.25), left)).toMatchObject({ totalINR: 50, roundOffINR: -0.25 });
 	});
 
@@ -371,7 +371,7 @@ describe('a credit note follows its invoice (OS-15)', () => {
 		// In two notes: the first rounds itself, the second takes the rest. Together: the invoice, to the rupee.
 		const first = noteTotals(lines(50.25), down);
 		const rest = invoiceLeft({ totalINR: 100, roundOffINR: -0.5 }, [first]);
-		expect(rest).toEqual({ leftINR: 50, leftExactINR: 50.25 });
+		expect(rest).toEqual({ leftINR: 50, leftExactINR: 50.25, before: { exactPaise: 5_025, totalPaise: 5_000 } });
 		const second = noteTotals(lines(50.25), rest);
 		expect([first.totalINR, second.totalINR, second.roundOffINR]).toEqual([50, 50, -0.25]);
 	});
@@ -383,6 +383,45 @@ describe('a credit note follows its invoice (OS-15)', () => {
 		const first = noteTotals(lines(100.6), invoiceLeft(invoice, []));
 		const second = noteTotals(lines(100.6), invoiceLeft(invoice, [first]));
 		expect([first.totalINR, second.totalINR]).toEqual([101, 100]);
+	});
+
+	it('rounds the running total of its notes, never each one alone', () => {
+		// Ten pieces of ₹499.60, one by one: each alone was ₹500, ₹4 more than the invoice of ₹4,996 in the end.
+		const invoice = { totalINR: 4_996, roundOffINR: 0 };
+		const notes: ReturnType<typeof noteTotals>[] = [];
+		for (let piece = 0; piece < 10; piece += 1) notes.push(noteTotals(lines(499.6), invoiceLeft(invoice, notes)));
+		expect(notes.map((note) => note.totalINR)).toEqual([500, 499, 500, 499, 500, 500, 499, 500, 499, 500]);
+		expect(notes.every((note) => Math.abs(note.roundOffINR) < 1)).toBe(true);
+		expect(notes.reduce((sum, note) => sum + note.totalINR, 0)).toBe(4_996);
+	});
+
+	it('puts right in its own Round off what the notes before it had rounded alone', () => {
+		// Three notes of an earlier release, each rounded alone to ₹500, stand as they were issued: ₹1,500 for ₹1,498.80.
+		const invoice = { totalINR: 4_996, roundOffINR: 0 };
+		const alone = [1, 2, 3].map(() => noteTotals(lines(499.6)));
+		expect(alone.map((note) => note.totalINR)).toEqual([500, 500, 500]);
+		const next = noteTotals(lines(499.6), invoiceLeft(invoice, alone));
+		expect(next).toMatchObject({ taxableINR: 499.6, totalINR: 498, roundOffINR: -1.6 });
+		// The rest of the pieces together: all that the invoice states less all its notes.
+		const rest = noteTotals(lines(2_997.6), invoiceLeft(invoice, [...alone, next]));
+		expect(rest).toMatchObject({ totalINR: 2_998, roundOffINR: 0.4 });
+	});
+
+	it('a draft for more than is left says what was asked, until it is refused', () => {
+		const invoice = { totalINR: 14_040, roundOffINR: 0 };
+		const left = invoiceLeft(invoice, [{ totalINR: 9_000, roundOffINR: 0 }]);
+		expect(noteTotals(lines(9_000), left)).toMatchObject({ totalINR: 9_000, roundOffINR: 0 });
+		expect(noteTotals(lines(5_040), left)).toMatchObject({ totalINR: 5_040, roundOffINR: 0 });
+	});
+
+	it('states nothing for pieces of ₹0, and nothing once its papers gave everything back', () => {
+		const invoice = { totalINR: 1, roundOffINR: -0.2 };
+		const some = { totalINR: 1, roundOffINR: 0.4 };
+		expect(noteTotals(lines(0), invoiceLeft(invoice, [some]))).toMatchObject({ totalINR: 0, roundOffINR: 0 });
+		expect(noteTotals(lines(0.6), invoiceLeft(invoice, [some]))).toMatchObject({ totalINR: 0, roundOffINR: -0.6 });
+		// Papers that state more than their invoice leave nothing, never less than nothing.
+		const more = { totalINR: 2, roundOffINR: 0.9 };
+		expect(noteTotals(lines(0.1), invoiceLeft(invoice, [more]))).toMatchObject({ totalINR: 0, roundOffINR: -0.1 });
 	});
 
 	it('an invoice rounded down can be credited in full, and a note for more than was invoiced is still refused', () => {

@@ -19,6 +19,9 @@
  * (`datetime-local`, `month`, `time`, `week`), `[type]="…'date'…"`, a type given by a script (`box.type = 'date'`,
  * `setAttribute('type', 'date')`), and a plain text box made into a date by its calendar or its hint (`ngbDatepicker`,
  * `placeholder="yyyy-mm-dd"`) that can be typed into: it isn't `readonly`, or it listens to `(input)`.
+ *
+ * Refused in the same templates: a form's box greyed by `[disabled]` or `[attr.disabled]`. Its control opens it again, so
+ * it is closed only in the code. The control greys it: `control.disable()`.
  */
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve } from 'node:path';
@@ -47,10 +50,14 @@ const SCRIPTED = new RegExp(
 	'g',
 );
 
+/** A file's text without its comments; their lines stay, so the numbers are the file's own. */
+const withoutComments = (text) => text.replace(/<!--[\s\S]*?-->/g, (comment) => comment.replace(/[^\n]/g, ' '));
+const lineAt = (text, index) => text.slice(0, index).split('\n').length;
+const oneLine = (box) => box.replace(/\s+/g, ' ');
+
 /** The boxes in one file's text, each with its line. */
 export function dateBoxes(text, file) {
-	// A comment goes, its lines stay, so the numbers are the file's own.
-	const shown = text.replace(/<!--[\s\S]*?-->/g, (comment) => comment.replace(/[^\n]/g, ' '));
+	const shown = withoutComments(text);
 	const tags = [...shown.matchAll(INPUT)].filter(
 		([tag]) => BROWSERS.some((kind) => kind.test(tag)) || (TEXT.test(tag) && TYPED_INTO(tag)),
 	);
@@ -58,9 +65,22 @@ export function dateBoxes(text, file) {
 	return [...tags, ...scripted]
 		.sort((a, b) => a.index - b.index)
 		.map(({ 0: box, index }) => ({
-			line: shown.slice(0, index).split('\n').length,
-			box: box.replace(/\s+/g, ' '),
+			line: lineAt(shown, index),
+			box: oneLine(box),
 		}));
+}
+
+const TAG = /<[a-z][\w-]*\s(?:[^>"']|"[^"]*"|'[^']*')*>/gi;
+const OF_A_FORM = /\s(?:formControlName|\[formControl(?:Name)?\])\s*=/;
+/** `="false"` greys nothing, so there is nothing to open again. */
+const GREYED = /\s\[(?:attr\.)?disabled\]\s*=\s*(?!["']false["'])/;
+
+/** The boxes of a form that only their template greys, each with its line. */
+export function openedAgain(text) {
+	const shown = withoutComments(text);
+	return [...shown.matchAll(TAG)]
+		.filter(([tag]) => OF_A_FORM.test(tag) && GREYED.test(tag))
+		.map(({ 0: box, index }) => ({ line: lineAt(shown, index), box: oneLine(box) }));
 }
 
 const isRead = (name) => /\.(html|ts)$/.test(name) && !/\.(spec|test|testing)\.ts$/.test(name);
@@ -136,9 +156,18 @@ export function run(argv, { root = ROOT, apps = APPS, log = console.log, error =
 			`${file}:${line}: ${from}\n    An app never imports from another: its date and time elements are its own, in its ` +
 				'own style. Rules both need live in packages/core-domain and packages/contracts.',
 		);
+	const open = Object.keys(apps)
+		.flatMap((app) => sourcesOf(root, app))
+		.flatMap((path) =>
+			openedAgain(readFileSync(path, 'utf8')).map((at) => ({ file: relative(root, path), ...at })),
+		);
+	for (const { file, line, box } of open)
+		error(
+			`${file}:${line}: ${box}\n    The form opens this box again: grey it by its control, control.disable(); a select2 by [value], [disabled] and (update) without its control.`,
+		);
 	for (const file of done)
 		error(`${ALLOWLIST}: ${file} is done. Take it off: node scripts/check-date-boxes.mjs --write.`);
-	if (fresh.length || done.length || taken.length) return 1;
+	if (fresh.length || done.length || taken.length || open.length) return 1;
 	const rest = left.size ? `; ${left.size} files still to do, none new` : '';
 	log(`check-date-boxes: OK (no date, month or time is typed${rest})`);
 	return 0;

@@ -45,6 +45,7 @@ import { QUIET_ERRORS } from '@core/interceptors/request-flags';
 import { ORDER_STATUS_PILL, orderMoment } from '@core/orders/order-format';
 import { escapeHtml, pill, rupees } from '@core/purchasing/purchasing-format';
 import { tablePage } from '@core/purchasing/purchasing.gateway';
+import { shippingProblemText, staleSave } from '@core/shipping/shipping.gateway';
 import { openedByQuery } from '@core/state/opened-record';
 import { Params } from '@data-access/interfaces/core.interface';
 import { ITableClickedAction, ITableConfig } from '@data-access/interfaces/table.interface';
@@ -62,10 +63,12 @@ import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 import { RecordMissing } from '@shared/ui/record-missing/record-missing';
 import { translatedOptions } from '@shared/ui/select/translated-options';
 import { Table } from '@shared/ui/table/table';
-import { addressProblem, type RefusedBox } from '@shared/util/address-refusal';
+import { type AddressCardLine, refusedOnLine, type RefusedBox } from '@shared/util/address-refusal';
 import { MadeFrom } from '@shared/util/made-from';
 import { numberedCountries } from '@shared/util/numbered-countries';
 import { phoneCodeOptions } from '@shared/util/phone-code-options';
+import { typedPhone } from '@shared/util/typed-phone';
+import { phoneDigits } from '@shared/validators/phone-digits';
 
 import {
 	addressCardLine,
@@ -259,6 +262,9 @@ export class FormCustomer {
 		},
 	}));
 
+	/** That somebody saved this customer after the form was opened, in words; what was typed stays in the form. */
+	readonly savedFirst = signal<string | null>(null);
+
 	private readonly updateMutation = injectMutation(() => ({
 		mutationFn: (vars: {
 			customerId: string;
@@ -281,6 +287,10 @@ export class FormCustomer {
 			this.madeFrom.saved({ id: customerId, updatedAt }, shown);
 			void this.queryClient.invalidateQueries({ queryKey: ['admin-customers'] });
 			void this.queryClient.invalidateQueries({ queryKey: ['admin-customer', this.customerId()] });
+		},
+		onMutate: () => this.savedFirst.set(null),
+		onError: (error) => {
+			if (staleSave(error)) this.savedFirst.set(shippingProblemText(error, this.transloco));
 		},
 	}));
 
@@ -360,7 +370,7 @@ export class FormCustomer {
 				displayName: new FormControl('', [Validators.required]),
 				email: new FormControl('', [Validators.required, Validators.email]),
 				country_code: new FormControl('91', [Validators.required]),
-				phone: new FormControl('', [Validators.required, Validators.pattern(/^[0-9]*$/)]),
+				phone: new FormControl('', [Validators.required, phoneDigits]),
 				status: new FormControl('pending', [Validators.required]),
 				channelEmail: new FormControl(true),
 				channelSms: new FormControl(false),
@@ -563,7 +573,7 @@ export class FormCustomer {
 
 		const displayName = String(this.form.get('displayName')?.value ?? '').trim();
 		const email = String(this.form.get('email')?.value ?? '').trim();
-		const phone = this.composePhone(
+		const phone = typedPhone(
 			String(this.form.get('country_code')?.value ?? '91'),
 			String(this.form.get('phone')?.value ?? ''),
 		);
@@ -823,13 +833,9 @@ export class FormCustomer {
 		return this.refused().addresses[row?.id ?? ''] ?? [];
 	}
 
-	/** Why an address's card was refused, at the line of the card that shows the box: its postal code, its phone, or the address. */
-	refusedOn(row: CustomerAddressRow, line: 'address' | 'postalCode' | 'phone'): string[] {
-		const lineOf = ({ box }: RefusedBox) =>
-			box === 'postalCode' ? box : box === 'mobile' || box === 'altMobile' ? 'phone' : 'address';
-		return this.refusedBoxesOf(row)
-			.filter((refused) => lineOf(refused) === line)
-			.map((refused) => addressProblem(refused, row, this.transloco));
+	/** Why an address's card was refused, at each of its lines. */
+	refusedOn(row: CustomerAddressRow, line: AddressCardLine): string[] {
+		return refusedOnLine(this.refusedBoxesOf(row), line, row, this.transloco);
 	}
 
 	phoneText(row: CustomerAddressRow): string {

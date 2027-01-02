@@ -304,6 +304,10 @@ export const COLLECTION_NAMES = {
 	YearClose: 'yearCloses',
 	/** Books brought in from another program (accounts brief I1). */
 	BooksImport: 'booksImports',
+	/** A file brought in, and how far that is; its rows wait in a collection of its own, `importRows_<id>`. */
+	FileImport: 'fileImports',
+	/** The rows with something marked in them, of the files that count. */
+	FileImportRow: 'fileImportRows',
 	/** Brief 25 EB1: bills for services and expenses. */
 	ExpenseBill: 'expenseBills',
 	/** Stock split by location (accounts brief F4). */

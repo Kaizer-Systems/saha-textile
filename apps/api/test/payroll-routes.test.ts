@@ -41,6 +41,7 @@ import { AccountsTemplatesModule } from '../src/accounts-templates/accounts-temp
 import { MoneyHeldModule } from '../src/admin-orders/money-held.module';
 import { CatalogModule } from '../src/catalog/catalog.module';
 import { DateRulesModule } from '../src/date-rules/date-rules.module';
+import { DetailChangesModule } from '../src/details/detail-changes.module';
 import { DocumentsModule } from '../src/documents/documents.module';
 import { GstModule } from '../src/gst/gst.module';
 import { LedgerModule } from '../src/ledger/ledger.module';
@@ -185,6 +186,7 @@ describe('the payroll module', () => {
 			// The worklist's live products whose HSN gives no GST rate.
 			CatalogModule,
 			DateRulesModule,
+			DetailChangesModule,
 		]);
 		expect(Reflect.getMetadata('controllers', PayrollModule)).toEqual([
 			PayrollController,

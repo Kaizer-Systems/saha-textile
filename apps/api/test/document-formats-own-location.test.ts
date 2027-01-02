@@ -10,6 +10,7 @@ import type {
 } from '@saha-textile/contracts';
 import {
 	DOCUMENT_FIELDS_RULE_SET,
+	type DocumentIssuerRepository,
 	type DocumentRenderRequest,
 	ourBlocks,
 	seedDocumentFormats,
@@ -18,7 +19,8 @@ import {
 import { describe, expect, it, vi } from 'vitest';
 
 import { DocumentFormatsController } from '../src/documents/document-formats.controller';
-import { DocumentFormatsService } from '../src/documents/document-formats.service';
+import { previewDocument } from '../src/documents/document-previews';
+import { DocumentFormatsService, issuedMoment } from '../src/documents/document-formats.service';
 import { STATEMENT_PRINTER } from '../src/documents/statement-printer';
 
 /**
@@ -80,6 +82,8 @@ const LINE_ENTRIES = (
 ).entries;
 const TODAY_RULES = { entries: LINE_ENTRIES, day: '2026-12-12' };
 
+type KeptWhen = Parameters<DocumentIssuerRepository['keep']>[2];
+
 interface Options {
 	/** The installed document-line rules (default: the library's); null: an older composition without them. */
 	lineEntries?: TaxRuleEntry[] | null;
@@ -89,12 +93,16 @@ interface Options {
 	shop?: unknown;
 	shopFails?: boolean;
 	company?: 'none' | 'fails';
-	kept?: 'none' | 'findFails' | 'keepFails' | 'keepEmpty';
+	/** What the company's record says, where a test needs more than the usual one. */
+	profile?: Record<string, unknown>;
+	kept?: 'none' | 'findFails' | 'keepFails' | 'slipMeanwhile';
 	signatures?: 'none' | 'fails' | 'missing';
 	brandFails?: boolean;
 	logo?: boolean;
 	modules?: 'none' | 'empty';
 	signatureFiles?: boolean;
+	/** Somebody else saved the format first. */
+	updateClash?: boolean;
 }
 
 function setup(options: Options = {}) {
@@ -109,8 +117,15 @@ function setup(options: Options = {}) {
 				null,
 		),
 		create: async (row: DocumentFormat) => (store.set(row.id, row), created.push(row), row),
-		update: async (row: DocumentFormat) => row,
-		switchOn: async () => null,
+		update: async (row: DocumentFormat) => (options.updateClash ? null : (store.set(row.id, row), row)),
+		switchOn: async (id: string) => {
+			const on = store.get(id);
+			if (!on) return null;
+			const off = [...store.values()].find((row) => row.doc === on.doc && row.active && row.id !== id) ?? null;
+			if (off) store.set(off.id, { ...off, active: false });
+			store.set(id, { ...on, active: true });
+			return { on: { ...on, active: true }, off };
+		},
 	};
 	const paperwork = {
 		logo: async () => ({ asset: options.logo ? LOGO : null, shopName: 'Saha Textile', themeColor: '#123456' }),
@@ -168,7 +183,12 @@ function setup(options: Options = {}) {
 			: {
 					getProfile: async () => {
 						if (options.company === 'fails') throw new Error('down');
-						return { legalName: 'Ananya Sen', tradeName: 'K.R. Marketing', pan: 'DBYPS6736R' };
+						return {
+							legalName: 'Ananya Sen',
+							tradeName: 'K.R. Marketing',
+							pan: 'DBYPS6736R',
+							...options.profile,
+						};
 					},
 					getRegistration: vi.fn(async (id: string) => {
 						if (options.company === 'fails') throw new Error('down');
@@ -181,19 +201,22 @@ function setup(options: Options = {}) {
 						);
 					}),
 				};
-	const keptRows = new Map<string, { issuer: DocumentIssuer }>();
+	const keptRows = new Map<string, { issuer: DocumentIssuer; keptAt: string }>();
+	let slips = 0;
 	const kept =
 		options.kept === 'none'
 			? null
 			: {
 					find: vi.fn(async (key: string) => {
 						if (options.kept === 'findFails') throw new Error('down');
-						return keptRows.get(key) ?? null;
+						return { kept: keptRows.get(key) ?? null, slips };
 					}),
-					keep: vi.fn(async (key: string, issuer: DocumentIssuer, keptAt: string) => {
+					keep: vi.fn(async (key: string, issuer: DocumentIssuer, when: KeptWhen) => {
 						if (options.kept === 'keepFails') throw new Error('down');
-						if (options.kept === 'keepEmpty') return null;
-						const row = keptRows.get(key) ?? { key, issuer, keptAt };
+						if (options.kept === 'slipMeanwhile') slips = 1;
+						if (when.slips !== slips) return null;
+						const before = keptRows.get(key);
+						const row = before && before.keptAt >= when.issuedAt ? before : { issuer, keptAt: when.at };
 						keptRows.set(key, row);
 						return row;
 					}),
@@ -247,12 +270,176 @@ describe('a document’s seller details from its own location (§9b)', () => {
 			signature: { id: 'dsg_aga', name: 'Store manager', title: 'Manager' },
 			asOf: '2026-11-20T05:00:00.000Z',
 		});
-		expect(made.kept?.keep).toHaveBeenCalledWith('taxInvoice:ti_1', issuerOf(seller), expect.any(String));
+		expect(made.kept?.keep).toHaveBeenCalledWith('taxInvoice:ti_1', issuerOf(seller), {
+			at: expect.any(String),
+			issuedAt: '2026-11-20T05:00:00.000Z',
+			slips: 0,
+		});
 		// Printed again after the location moved: the kept copy, as issued.
-		made.keptRows.set('taxInvoice:ti_1', { issuer: { ...issuerOf(seller), city: 'Kept city' } });
-		const again = await made.service.sellerOf({ doc: 'taxInvoice', id: 'ti_1', locationId: 'loc_mad' });
+		made.keptRows.set('taxInvoice:ti_1', {
+			issuer: { ...issuerOf(seller), city: 'Kept city' },
+			keptAt: '2026-11-20T05:00:00.000Z',
+		});
+		const again = await made.service.sellerOf({
+			doc: 'taxInvoice',
+			id: 'ti_1',
+			locationId: 'loc_mad',
+			issuedAt: '2026-11-20T05:00:00.000Z',
+		});
 		expect(issuerOf(again).city).toBe('Kept city');
 		expect(made.kept?.keep).toHaveBeenCalledTimes(1);
+	});
+
+	it('shows a paper on a screen with the details its print has, and keeps none by looking', async () => {
+		const made = setup();
+		const slip = {
+			doc: 'payslip',
+			id: '2026-11:emp_1',
+			locationId: 'loc_aga',
+			issuedAt: '2026-11-20T05:00:00.000Z',
+		} as const;
+		const seen = await made.service.shownOf(slip);
+		expect(seen).toMatchObject({ locationId: 'loc_aga', stateName: 'Tripura' });
+		expect(made.kept?.keep).not.toHaveBeenCalled();
+		const printed = issuerOf(await made.service.sellerOf(slip));
+		expect(printed).toEqual(seen);
+		made.keptRows.set('payslip:2026-11:emp_1', {
+			issuer: { ...printed, legalName: 'As printed' },
+			keptAt: '2026-11-21T05:00:00.000Z',
+		});
+		expect((await made.service.shownOf(slip)).legalName).toBe('As printed');
+	});
+
+	it('prints a draft with today’s details and keeps none of them, so the note issued later takes its own', async () => {
+		const made = setup();
+		const draft = { doc: 'creditNote', id: 'cn_7', locationId: 'loc_bar', issuedAt: null } as const;
+		expect(issuerOf(await made.service.sellerOf(draft)).city).toBe('Kolkata');
+		expect([made.kept?.find, made.kept?.keep].map((asked) => asked?.mock.calls)).toEqual([[], []]);
+		// A copy that a draft's print kept before drafts were told apart: the issued note replaces it, once.
+		const old = issuerOf(await made.service.sellerOf(draft));
+		made.keptRows.set('creditNote:cn_7', {
+			issuer: { ...old, city: 'Old town' },
+			keptAt: '2026-11-24T05:00:00.000Z',
+		});
+		const issued = { ...draft, issuedAt: '2026-11-25T05:00:00.000Z' };
+		expect(issuerOf(await made.service.sellerOf(issued)).city).toBe('Kolkata');
+		expect(issuerOf(await made.service.sellerOf(issued)).city).toBe('Kolkata');
+		expect(made.kept?.keep).toHaveBeenCalledTimes(1);
+	});
+
+	it('gives a paper dated earlier than it was typed the shop’s details of its own day', async () => {
+		const versionAt = vi.fn(async (id: string, at: string) => ({
+			...LOCATIONS[0],
+			id,
+			city: at < '2026-11-22T00:00:00.000Z' ? 'Old Barasat' : 'New Barasat',
+		}));
+		const made = setup({ versionAt });
+		// A leaf of 20 November typed in on the 25th; the shop moved on the 22nd.
+		const typed = { doc: 'taxInvoice', locationId: 'loc_bar', issuedAt: '2026-11-25T05:00:00.000Z' } as const;
+		const leaf = await made.service.sellerOf({ ...typed, id: 'ti_leaf', day: '2026-11-20' });
+		// What was written down by the day it was typed counts, for the leaf's own day.
+		expect(versionAt).toHaveBeenLastCalledWith('loc_bar', '2026-11-20T18:29:59.999Z', {
+			day: '2026-11-20',
+			known: typed.issuedAt,
+			paper: 'taxInvoice:ti_leaf',
+		});
+		expect(issuerOf(leaf)).toMatchObject({ city: 'Old Barasat', asOf: '2026-11-20T18:29:59.999Z' });
+		// Dated the day it is issued: the moment of issue itself, so what changes later that day is not on it.
+		const same = await made.service.sellerOf({ ...typed, id: 'ti_same', day: '2026-11-25' });
+		expect(versionAt).toHaveBeenLastCalledWith('loc_bar', typed.issuedAt, {
+			day: '2026-11-25',
+			known: typed.issuedAt,
+			paper: 'taxInvoice:ti_same',
+		});
+		expect(issuerOf(same).city).toBe('New Barasat');
+		// The copy is kept under the issue, so the leaf's next print finds it.
+		expect(issuerOf(await made.service.sellerOf({ ...typed, id: 'ti_leaf', day: '2026-11-20' })).city).toBe(
+			'Old Barasat',
+		);
+		expect(made.kept?.keep).toHaveBeenCalledTimes(2);
+	});
+
+	it('names the company, and its registration, as on the paper’s own day, however late it is first printed', async () => {
+		const row = (legalName: string, over: Record<string, unknown> = {}) => ({
+			id: legalName,
+			from: null,
+			recordedAt: '2026-04-01T05:00:00.000Z',
+			recordedBy: null,
+			kind: 'first',
+			reason: null,
+			legalName,
+			tradeName: 'K.R. Marketing',
+			...over,
+		});
+		// Renamed from 1 December; written down on the 10th.
+		const renamed = { from: '2026-12-01', recordedAt: '2026-12-10T05:00:00.000Z', kind: 'day' };
+		const names = [
+			row('Ananya Sen', { pan: 'DBYPS6736R' }),
+			row('Ananya Sen and Sons', { pan: 'DBYPS6736R', ...renamed }),
+		];
+		const made = setup({ profile: { legalName: 'Ananya Sen and Sons', names } });
+		made.company?.getRegistration.mockResolvedValue({
+			...(REGISTRATIONS['reg_wb'] as object),
+			legalName: 'Ananya Sen and Sons',
+			names: [row('Ananya Sen'), row('Ananya Sen and Sons', renamed)],
+		});
+		const on = async (issuedAt: string | null, day?: string) => {
+			const ref = { doc: 'taxInvoice', id: issuedAt && `ti_${issuedAt}${day}`, locationId: 'loc_bar' } as const;
+			const { legalName, registeredName } = issuerOf(await made.service.sellerOf({ ...ref, issuedAt, day }));
+			return [legalName, registeredName];
+		};
+		const [old, now] = [
+			['Ananya Sen', 'Ananya Sen'],
+			['Ananya Sen and Sons', 'Ananya Sen and Sons'],
+		];
+		expect(await on('2026-11-30T05:00:00.000Z')).toEqual(old);
+		// Issued after the day of the change, before anybody had written it down: as it was issued.
+		expect(await on('2026-12-05T05:00:00.000Z')).toEqual(old);
+		expect(await on('2026-12-11T05:00:00.000Z')).toEqual(now);
+		// Leaves typed in on the 12th, of a day before the change and of one after it.
+		expect(await on('2026-12-12T05:00:00.000Z', '2026-11-28')).toEqual(old);
+		expect(await on('2026-12-12T05:00:00.000Z', '2026-12-05')).toEqual(now);
+		// A working paper is of today.
+		expect(await on(null)).toEqual(now);
+	});
+
+	it('names the former name beside the new one on a letter, for the time and the companies the rules say', async () => {
+		const row = (legalName: string, from: string | null) => ({
+			...{ id: legalName, from, recordedAt: `${from ?? '2026-04-01'}T05:00:00.000Z`, recordedBy: null },
+			...{ kind: from ? 'day' : 'first', reason: null, legalName, tradeName: 'K.R. Marketing', pan: null },
+		});
+		const names = [row('Old Looms Pvt Ltd', null), row('New Looms Pvt Ltd', '2027-01-05')];
+		const profile = { kind: 'private_limited', legalName: 'New Looms Pvt Ltd', names };
+		const former = async (made: ReturnType<typeof setup>, doc: DocumentKind, day: string) => {
+			const ref = { doc, id: `${doc}_${day}`, locationId: 'loc_bar', issuedAt: `${day}T05:00:01.000Z` };
+			return issuerOf(await made.service.sellerOf(ref)).formerNames;
+		};
+		const made = setup({ profile });
+		expect(await former(made, 'revisionLetter', '2027-01-04')).toBeUndefined();
+		expect(await former(made, 'revisionLetter', '2027-01-05')).toEqual(['Old Looms Pvt Ltd']);
+		expect(await former(made, 'revisionLetter', '2029-01-04')).toEqual(['Old Looms Pvt Ltd']);
+		expect(await former(made, 'revisionLetter', '2029-01-05')).toBeUndefined();
+		// Whether a tax invoice says it is for the CA to answer.
+		expect(await former(made, 'taxInvoice', '2027-01-05')).toBeUndefined();
+		const firm = setup({ profile: { ...profile, kind: 'partnership' } });
+		expect(await former(firm, 'revisionLetter', '2027-01-05')).toBeUndefined();
+		const without = setup({ profile, lineEntries: null });
+		expect(await former(without, 'revisionLetter', '2027-01-05')).toBeUndefined();
+
+		// Rules that could not be read: the paper prints without, and the next print keeps its details.
+		const broken = setup({ profile });
+		broken.ruleSetEntries.mockRejectedValueOnce(new Error('down'));
+		expect(await former(broken, 'revisionLetter', '2027-01-06')).toBeUndefined();
+		expect(await former(broken, 'revisionLetter', '2027-01-06')).toEqual(['Old Looms Pvt Ltd']);
+	});
+
+	it('tells an issued paper from a draft by its number', () => {
+		const createdAt = '2026-11-20T05:00:00.000Z';
+		expect(issuedMoment({ number: null, createdAt, issuedAt: null })).toBeNull();
+		expect(issuedMoment({ number: 'CN/1', createdAt, issuedAt: '2026-11-25T05:00:00.000Z' })).toBe(
+			'2026-11-25T05:00:00.000Z',
+		);
+		expect(issuedMoment({ number: 'DN/1', createdAt })).toBe(createdAt);
 	});
 
 	it('reads the location as it was on the issue day, and an invoice’s own registration', async () => {
@@ -265,35 +452,47 @@ describe('a document’s seller details from its own location (§9b)', () => {
 			registrationId: 'reg_wb',
 			issuedAt: '2026-06-01T00:00:00.000Z',
 		});
-		expect(versionAt).toHaveBeenCalledWith('loc_mad', '2026-06-01T00:00:00.000Z');
+		expect(versionAt).toHaveBeenCalledWith('loc_mad', '2026-06-01T00:00:00.000Z', {
+			day: '2026-06-01',
+			known: '2026-06-01T00:00:00.000Z',
+			paper: 'creditNote:cn_1',
+		});
 		expect(issuerOf(seller)).toMatchObject({ city: 'Old Madhyamgram', gstin: '19DBYPS6736R1ZZ' });
 		// A location saved before versions were kept, or one whose history can't be read: as it is now.
 		const now = await setup({ versionAt: 'fails' }).service.sellerOf({
 			doc: 'receipt',
 			id: null,
 			locationId: 'loc_mad',
+			issuedAt: null,
 		});
 		expect(issuerOf(now).city).toBe('Kolkata');
 		const noHistory = await setup({ versionAt: 'none' }).service.sellerOf({
 			doc: 'receipt',
 			id: null,
 			locationId: 'loc_mad',
+			issuedAt: null,
 		});
 		expect(issuerOf(noHistory).city).toBe('Kolkata');
 	});
 
 	it('prints the default stock location for a document that records none, the company for one that is company-wide', async () => {
 		const made = setup();
-		const plain = await made.service.sellerOf({ doc: 'journal', id: null, locationId: null });
+		const plain = await made.service.sellerOf({ doc: 'journal', id: null, locationId: null, issuedAt: null });
 		expect(issuerOf(plain)).toMatchObject({ locationId: 'loc_bar', gstin: '19DBYPS6736R1ZZ', signature: null });
 		// Form 16 (under the TAN): no location; the principal GSTIN's registration from Shop details.
-		const wide = await made.service.sellerOf({ doc: 'form16', id: null, locationId: 'loc_aga', companyWide: true });
+		const wide = await made.service.sellerOf({
+			doc: 'form16',
+			id: null,
+			locationId: 'loc_aga',
+			issuedAt: null,
+			companyWide: true,
+		});
 		expect(issuerOf(wide)).toMatchObject({ locationId: null, gstin: '19DBYPS6736R1ZZ', city: 'Barasat' });
 		expect(made.company?.findRegistrationByGstin).toHaveBeenCalledWith('19DBYPS6736R1ZZ');
 		// A location with no registration of its own bills under the principal GSTIN; one that is gone reads as none.
-		const store = await made.service.sellerOf({ doc: 'receipt', id: null, locationId: 'loc_mad' });
+		const store = await made.service.sellerOf({ doc: 'receipt', id: null, locationId: 'loc_mad', issuedAt: null });
 		expect(issuerOf(store)).toMatchObject({ locationId: 'loc_mad', gstin: '19DBYPS6736R1ZZ', city: 'Kolkata' });
-		const gone = await made.service.sellerOf({ doc: 'receipt', id: null, locationId: 'loc_gone' });
+		const gone = await made.service.sellerOf({ doc: 'receipt', id: null, locationId: 'loc_gone', issuedAt: null });
 		expect(issuerOf(gone)).toMatchObject({ locationId: null, gstin: '19DBYPS6736R1ZZ' });
 	});
 
@@ -305,12 +504,24 @@ describe('a document’s seller details from its own location (§9b)', () => {
 			kept: 'findFails',
 			brandFails: true,
 		});
-		const seller = await blind.service.sellerOf({ doc: 'taxInvoice', id: 'ti_9', locationId: null });
+		const seller = await blind.service.sellerOf({
+			doc: 'taxInvoice',
+			id: 'ti_9',
+			locationId: null,
+			issuedAt: '2026-11-20T05:00:00.000Z',
+		});
 		expect(issuerOf(seller)).toMatchObject({ locationId: null, legalName: 'Saha Textile', gstin: null });
 		expect(blind.kept?.keep).not.toHaveBeenCalled();
 		const none = setup({ places: null, shop: null, company: 'none', kept: 'none', signatures: 'none' });
 		expect(
-			issuerOf(await none.service.sellerOf({ doc: 'taxInvoice', id: 'ti_9', locationId: 'loc_aga' })),
+			issuerOf(
+				await none.service.sellerOf({
+					doc: 'taxInvoice',
+					id: 'ti_9',
+					locationId: 'loc_aga',
+					issuedAt: '2026-11-20T05:00:00.000Z',
+				}),
+			),
 		).toMatchObject({
 			locationId: null,
 			legalName: 'Brand Shop',
@@ -319,7 +530,7 @@ describe('a document’s seller details from its own location (§9b)', () => {
 		const shaky = setup({ signatures: 'fails' });
 		shaky.company?.getRegistration.mockRejectedValueOnce(new Error('down'));
 		expect(
-			issuerOf(await shaky.service.sellerOf({ doc: 'receipt', id: null, locationId: 'loc_aga' })),
+			issuerOf(await shaky.service.sellerOf({ doc: 'receipt', id: null, locationId: 'loc_aga', issuedAt: null })),
 		).toMatchObject({
 			gstin: null,
 			signature: null,
@@ -330,6 +541,7 @@ describe('a document’s seller details from its own location (§9b)', () => {
 					doc: 'receipt',
 					id: null,
 					locationId: 'loc_aga',
+					issuedAt: null,
 				}),
 			).signature,
 		).toBeNull();
@@ -339,19 +551,24 @@ describe('a document’s seller details from its own location (§9b)', () => {
 					doc: 'receipt',
 					id: null,
 					locationId: 'loc_aga',
+					issuedAt: null,
 				}),
 			).signature,
 		).toBeNull();
 		// Shop details with no GSTIN: nothing to look up; a lookup that fails: no registration.
 		const noGstin = setup({ shop: { ...SHOP, gstin: null } });
 		expect(
-			issuerOf(await noGstin.service.sellerOf({ doc: 'receipt', id: null, locationId: 'loc_mad' })).gstin,
+			issuerOf(
+				await noGstin.service.sellerOf({ doc: 'receipt', id: null, locationId: 'loc_mad', issuedAt: null }),
+			).gstin,
 		).toBeNull();
 		expect(noGstin.company?.findRegistrationByGstin).not.toHaveBeenCalled();
 		const lookupFails = setup();
 		lookupFails.company?.findRegistrationByGstin.mockRejectedValueOnce(new Error('down'));
 		expect(
-			issuerOf(await lookupFails.service.sellerOf({ doc: 'receipt', id: null, locationId: 'loc_mad' })).gstin,
+			issuerOf(
+				await lookupFails.service.sellerOf({ doc: 'receipt', id: null, locationId: 'loc_mad', issuedAt: null }),
+			).gstin,
 		).toBeNull();
 	});
 
@@ -369,7 +586,12 @@ describe('a document’s seller details from its own location (§9b)', () => {
 	])('doesn’t keep a paper’s details when %s couldn’t be read; the next print does', async (what, broken) => {
 		const made = setup(broken);
 		if (what === 'the registration') made.company?.getRegistration.mockRejectedValueOnce(new Error('down'));
-		const ref = { doc: 'taxInvoice', id: 'ti_1', locationId: 'loc_aga' } as const;
+		const ref = {
+			doc: 'taxInvoice',
+			id: 'ti_1',
+			locationId: 'loc_aga',
+			issuedAt: '2026-11-20T05:00:00.000Z',
+		} as const;
 		await made.service.sellerOf(ref);
 		expect(made.kept?.keep).not.toHaveBeenCalled();
 		for (const key of ['places', 'shopFails', 'company', 'brandFails', 'signatures'] as const) delete broken[key];
@@ -385,16 +607,26 @@ describe('a document’s seller details from its own location (§9b)', () => {
 	it('prints today’s details when the copy can’t be kept', async () => {
 		const failing = setup({ kept: 'keepFails' });
 		expect(
-			issuerOf(await failing.service.sellerOf({ doc: 'receipt', id: 'rc_1', locationId: 'loc_bar' })),
+			issuerOf(
+				await failing.service.sellerOf({
+					doc: 'receipt',
+					id: 'rc_1',
+					locationId: 'loc_bar',
+					issuedAt: '2026-11-20T05:00:00.000Z',
+				}),
+			),
 		).toMatchObject({
 			locationId: 'loc_bar',
 		});
-		const empty = setup({ kept: 'keepEmpty' });
-		expect(
-			issuerOf(await empty.service.sellerOf({ doc: 'receipt', id: 'rc_1', locationId: 'loc_bar' })),
-		).toMatchObject({
-			locationId: 'loc_bar',
-		});
+	});
+
+	it('reads the details again when a slip put the paper right while they were read', async () => {
+		const { service, kept, keptRows } = setup({ kept: 'slipMeanwhile' });
+		const paper = { doc: 'receipt', id: 'rc_1', locationId: 'loc_bar' } as const;
+		const seller = await service.sellerOf({ ...paper, issuedAt: '2026-11-20T05:00:00.000Z' });
+		expect(issuerOf(seller)).toMatchObject({ locationId: 'loc_bar' });
+		expect(kept?.keep.mock.calls.map(([, , when]) => when.slips)).toEqual([0, 1]);
+		expect(keptRows.get('receipt:rc_1')?.issuer).toEqual(issuerOf(seller));
 	});
 
 	it('gives the shop’s own seller as the default stock location’s once the locations are known', async () => {
@@ -481,7 +713,7 @@ describe('the seller lines the law locks, by dated rules (owner lock, 12 Dec 202
 			blocks: noPan(ourBlocks('taxInvoice', 'pdf', TODAY_RULES)),
 		};
 		const made = setup({ formats: [saved], lineEntries: DATED });
-		const seller = await made.service.sellerOf({ doc: 'taxInvoice', id: null, locationId: null });
+		const seller = await made.service.sellerOf({ doc: 'taxInvoice', id: null, locationId: null, issuedAt: null });
 		// Issued at 11 pm on 31 December in India (17:29 UTC): the PAN is still only ticked, so as saved.
 		await made.service.renderActive('taxInvoice', invoice('2026-12-31T17:29:00.000Z', seller));
 		expect(made.ruleSetEntries).toHaveBeenLastCalledWith(DOCUMENT_FIELDS_RULE_SET);
@@ -649,6 +881,73 @@ describe('a statement’s PDF and Excel formats (§9)', () => {
 			['Cache-Control', 'no-store'],
 			Buffer.from([2]),
 		]);
+	});
+});
+
+/**
+ * "When a detail changes" (approved 31 Dec 2026): an old paper printed again has its own words, figures and signature, on
+ * today's logo and layout.
+ */
+describe('the signature of an old paper printed again', () => {
+	const signs = (format: DocumentFormat | undefined) =>
+		format?.blocks.find((block) => block.type === 'signature') as DocumentBlock;
+	/** A bill of supply's page: nothing on it names a moment, only its seller's details. */
+	const page = async (made: ReturnType<typeof setup>, issuedAt: string | null, day?: string) => ({
+		...previewDocument('purchaseReturnNote'),
+		issuedAt: undefined,
+		seller: await made.service.sellerOf({
+			doc: 'purchaseReturnNote',
+			id: issuedAt && 'prn_1',
+			locationId: 'loc_mad',
+			issuedAt,
+			...(day ? { day } : {}),
+		}),
+	});
+
+	it('signs each paper as on its own day, whichever paper it is', async () => {
+		const made = setup({ kept: 'none' });
+		await made.service.renderActive('purchaseReturnNote', await page(made, '2026-11-20T05:00:00.000Z'));
+		expect(made.imageFor).toHaveBeenLastCalledWith(expect.anything(), '2026-11-20T05:00:00.000Z', null);
+		// A leaf of a bill book typed in later signs as on the day it carries.
+		await made.service.renderActive(
+			'purchaseReturnNote',
+			await page(made, '2026-11-20T05:00:00.000Z', '2026-11-02'),
+		);
+		expect(made.imageFor).toHaveBeenLastCalledWith(expect.anything(), '2026-11-02T18:29:59.999Z', null);
+		// The moment the paper names itself goes first, and a plain page without details signs as the format does now.
+		const own = { ...(await page(made, '2026-11-20T05:00:00.000Z')), issuedAt: '2026-11-21T05:00:00.000Z' };
+		await made.service.renderActive('purchaseReturnNote', own);
+		expect(made.imageFor).toHaveBeenLastCalledWith(expect.anything(), '2026-11-21T05:00:00.000Z', null);
+		await made.service.renderActive('purchaseReturnNote', {
+			...own,
+			issuedAt: undefined,
+			seller: { name: 'S', lines: [] },
+		});
+		expect(made.imageFor).toHaveBeenLastCalledWith(expect.anything(), undefined, null);
+	});
+
+	it('keeps it when another format is switched on, in the same step', async () => {
+		const first = 'dfm_purchaseReturnNote_standard';
+		const made = setup();
+		const ours = made.store.get(first) as DocumentFormat;
+		const stamp = { id: 'dsg_owner', from: '2026-11-01T00:00:00.000Z' };
+		made.store.set(first, {
+			...ours,
+			blocks: ours.blocks.map((block) =>
+				block.type === 'signature' ? { ...block, signatureId: stamp.id, signatureHistory: [stamp] } : block,
+			),
+		});
+		const copy = await made.service.duplicate(first, 'usr_1');
+		expect(signs(copy).signatureHistory?.[0]?.from).not.toBe(stamp.from);
+		const { active, switchedOff } = await made.service.switchOn(copy.id, 'usr_1');
+		expect(switchedOff?.id).toBe(first);
+		expect(signs(active).signatureHistory).toEqual([stamp, { id: stamp.id, from: expect.any(String) }]);
+		expect(signs(made.store.get(copy.id))).toEqual(signs(active));
+		// Switched on again there is nothing to hand over.
+		expect((await made.service.switchOn(copy.id, 'usr_1')).switchedOff).toBeNull();
+
+		const clash = setup({ formats: [...made.store.values()], updateClash: true });
+		await expect(clash.service.switchOn(first, 'usr_1')).rejects.toThrow('document_format_changed');
 	});
 });
 

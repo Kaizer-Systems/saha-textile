@@ -590,11 +590,10 @@ export class AccountsTemplatesService {
 	async tdsSectionsOn(day: string): Promise<(TdsSection & { ref: RuleEntryRef })[]> {
 		const set = await this.installedRuleSet('RS-TDS');
 		if (!set) return [];
-		const [profile, limits, scope] = await Promise.all([
-			this.company.getProfile(),
-			this.ruleSetEntries('RS-LIMITS'),
-			this.scope(),
-		]);
+		// One after the other: closing a year asks for them in its own step.
+		const profile = await this.company.getProfile();
+		const limits = await this.ruleSetEntries('RS-LIMITS');
+		const scope = await this.scope();
 		// The year before, by the company's own year (Settings › Company); until the profile is saved, that
 		// setting's own default, never a month written here.
 		const year = precedingFinancialYear(day, yearStartMonthOf(profile));

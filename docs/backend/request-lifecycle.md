@@ -3,7 +3,7 @@ title: Request lifecycle and boundary tracing
 description: How a request enters the API, crosses application and domain boundaries, reaches an adapter, and returns safely.
 status: implemented
 audience: [beginner, backend, frontend]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 wide: true
 search_keywords: 'flight simulator photon checkout place idempotency transaction ghost stages trace'
 source_of_truth:
@@ -98,7 +98,6 @@ After the guards:
     - Whoever isn't signed in to the admin is refused with `session_missing` before the turn, so nothing of the body is read. Permissions are checked by the guards afterwards.
     - The turn ends when the route has answered, because the rows are in memory until then. It also ends when the browser goes away before the work has begun, when the body hasn't come in after 10 seconds, and when the work takes longer than 60 seconds, so neither a slow line nor work that hangs keeps the others out.
     - After waiting for 30 seconds a request is refused with `503` and the code `large_request_waited`.
-- `OnceInterceptor` answers a save that was done already: a route marked `@AddsOnce` takes the key its form sends, and a second request with the same key gets the first one's record instead of adding another ([Saves that add something once](./adds-once.md)).
 - The controller calls a service, and the service calls ports.
 - Ownership checks return 404 on mismatch for orders, carts and sessions.
 - `HttpExceptionFilter` turns every failure into `ApiErrorResponse`.

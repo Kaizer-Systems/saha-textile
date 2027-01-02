@@ -11,6 +11,7 @@ import { ScalingService, scaleAsk } from './scaling.service.js';
 import { NotReady } from '../layouts/layouts.service.js';
 import { HelperError } from '../runner/runner-client.js';
 import { ConsoleStore } from '../store/console-store.js';
+import { rowsOf } from '../store/whole.fixture.js';
 import * as runs from '../vendors/github-actions-runs.js';
 import { VendorError } from '../vendors/http.js';
 
@@ -151,6 +152,23 @@ describe('Scaling › Activity’s lines from the scalers', () => {
 			activity.onModuleDestroy();
 			expect(listener).toBeNull();
 			activity.onModuleDestroy();
+		});
+
+		it('keeps a frame’s lines together, or none of them', async () => {
+			const agents = {
+				onFrame: vi.fn(() => () => undefined),
+				view: () => ({ agents: [{ server: 'saha-textile-production', frame: frame() }] }),
+			};
+			const rows = await rowsOf(() => {
+				process.env['CONSOLE_DATA_DIR'] = mkdtempSync(join(tmpdir(), 'release-console-scaling-'));
+				const own = new ConsoleStore();
+				const activity = new ScalingActivity(agents as never, own);
+				activity.now = () => NOW;
+				// Its table is there, as after the first frame of any server.
+				activity.rows('production');
+				return { store: own, run: () => activity.record('production') };
+			});
+			expect(rows).toBe(5);
 		});
 
 		it('keeps each server’s watcher alert as its own line, two in the same second included', () => {

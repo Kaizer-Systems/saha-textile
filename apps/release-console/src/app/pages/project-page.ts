@@ -94,6 +94,7 @@ export function attentionTone(kind: string): Tone {
 										<button
 											type="submit"
 											class="btn d"
+											[disabled]="removing()"
 										>
 											Remove project
 										</button>
@@ -105,6 +106,7 @@ export function attentionTone(kind: string): Tone {
 									type="submit"
 									class="btn d"
 									style="justify-content: center"
+									[disabled]="removing()"
 								>
 									Remove project
 								</button>
@@ -241,6 +243,8 @@ export class ProjectPage {
 	readonly repo = input<string | undefined>(undefined);
 	protected readonly settingsTabs = SETTINGS_TABS;
 	protected readonly removeMessage = signal('');
+	/** The project is being removed: a second press would only be told that there is none. */
+	protected readonly removing = signal(false);
 	protected readonly missing: KitBlock[] = [
 		{
 			k: 'card',
@@ -490,7 +494,7 @@ export class ProjectPage {
 	protected async remove(e: Event, typed: string): Promise<void> {
 		e.preventDefault();
 		const p = this.ctx.project();
-		if (!p) return;
+		if (!p || this.removing()) return;
 		if (typed.trim() !== p.name) {
 			this.removeMessage.set(`Type the project name exactly: ${p.name}`);
 			return;
@@ -503,12 +507,15 @@ export class ProjectPage {
 			danger: true,
 		});
 		if (!check) return;
+		this.removing.set(true);
 		try {
 			await this.api.removeProject(p.id, check);
 			await this.queries.invalidateQueries({ queryKey: ['projects'] });
 			void this.router.navigate(['/console', 'projects']);
 		} catch (err) {
 			this.removeMessage.set((err as Error).message);
+		} finally {
+			this.removing.set(false);
 		}
 	}
 }

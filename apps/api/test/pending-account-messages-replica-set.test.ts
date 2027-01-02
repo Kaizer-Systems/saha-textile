@@ -1,3 +1,4 @@
+import { LibphonenumberPhoneCodes } from '@saha-textile/adapters-geo';
 import {
 	CustomerModel,
 	MessageOutboxModel,
@@ -74,6 +75,7 @@ function copy(asked: { template_id: string; to: string }[], options: { answer?: 
 		new MongoPendingAccountMessageRepository(),
 		new MongoTransactionManager(),
 		new MongoAuthSessionRepository(),
+		new LibphonenumberPhoneCodes(),
 	);
 }
 let codes: string[] = [];

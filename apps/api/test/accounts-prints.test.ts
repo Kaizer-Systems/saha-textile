@@ -62,13 +62,18 @@ function setup() {
 		store({
 			pv_1: {
 				id: 'pv_1',
+				number: 'PV/1',
+				date: '2026-11-18',
 				locationId: 'loc_mad',
 				gstRegistrationId: 'reg_wb',
 				createdAt: '2026-11-20T05:00:00.000Z',
 			},
 		}) as never,
 		store({ cn_1: { id: 'cn_1', number: 'CN/1' }, cn_2: { id: 'cn_2', number: null } }) as never,
-		store({ dn_1: { id: 'dn_1' }, dn_2: EXTRA_CHARGE }) as never,
+		store({
+			dn_1: { id: 'dn_1', number: 'DN/1', createdAt: '2026-11-21T05:00:00.000Z' },
+			dn_2: { ...EXTRA_CHARGE, number: 'DN/2' },
+		}) as never,
 		store({ rf_1: { id: 'rf_1' } }) as never,
 		store({ si_1: { id: 'si_1', number: 'SI/1' }, si_2: { id: 'si_2', number: null } }) as never,
 		store({
@@ -175,15 +180,17 @@ describe('printing the picked documents', () => {
 			locationId: 'loc_mad',
 			registrationId: 'reg_wb',
 			issuedAt: '2026-11-20T05:00:00.000Z',
+			day: '2026-11-18',
 		});
-		// A row that records none of them: the default location, no registration, today.
+		// A row that records neither: the default location, no registration.
 		await prints.picked('debitNotes', ['dn_1']);
 		expect(formats.sellerOf).toHaveBeenLastCalledWith({
 			doc: 'debitNote',
 			id: 'dn_1',
 			locationId: null,
 			registrationId: null,
-			issuedAt: null,
+			issuedAt: '2026-11-21T05:00:00.000Z',
+			day: null,
 		});
 	});
 

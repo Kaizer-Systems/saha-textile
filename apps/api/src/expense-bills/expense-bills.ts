@@ -196,6 +196,7 @@ export class ExpenseBillsService {
 			| 'undoHold'
 			| 'undoByKeys'
 			| 'ensureRoleLedger'
+			| 'ledgerName'
 		>,
 		@Inject(DocumentNumbersService)
 		private readonly numbers: Pick<DocumentNumbersService, 'issue' | 'issueMoney' | 'registrationAt'>,
@@ -1065,10 +1066,10 @@ export class ExpenseBillsService {
 			throw new BadRequestException(
 				accountsRefusal('expense_bill_tds_abroad_waits', { currency: foreign.currency }),
 			);
-		const supplier = await this.suppliers.findById(bill.supplierId);
 		// F-12 (audit, 12 Dec 2026): every payment to a supplier abroad (whatever currency it is billed in) says how the
 		// remittance rules (s.195, rule 37BB) were met: Form 15CA, Form 15CB, or that neither was needed.
-		if (supplier?.abroad && !remittanceAnswered(write.remittance)) throw refuse('expense_bill_remittance_needed');
+		const abroad = (await this.suppliers.findById(bill.supplierId))?.abroad;
+		if (abroad && !remittanceAnswered(write.remittance)) throw refuse('expense_bill_remittance_needed');
 		const settledINR = foreign ? roundMoney(foreign.amount * Number(bill.rateINR)) : write.amountINR;
 		const tds = await this.tdsFor(write, bill.supplierId);
 		const tdsINR = tds?.amountINR ?? 0;
@@ -1079,6 +1080,10 @@ export class ExpenseBillsService {
 		const by = principal?.userId ?? null;
 		const at = now.toISOString();
 		return this.transactions.withTransaction(async (context) => {
+			// The voucher is a paper of its own, with their name and address of the moment it is made, whatever the bill was
+			// entered with: read in this step, which a save of them meets.
+			const supplier = await this.suppliers.findById(bill.supplierId, context);
+			const payee = supplier?.legalName ?? bill.supplierName;
 			// A-70: cash above the day's limit for one person goes on only with an exception, or as paid anyway.
 			const cashOverLimit =
 				write.mode === 'cash'
@@ -1087,7 +1092,7 @@ export class ExpenseBillsService {
 								day: write.paidOn,
 								to: {
 									supplierId: bill.supplierId,
-									name: bill.supplierName,
+									name: payee,
 									gstin: bill.supplierGstin ?? null,
 								},
 								cashINR: write.amountINR,
@@ -1117,7 +1122,7 @@ export class ExpenseBillsService {
 			const posted = await this.ledger.post(
 				{
 					date: write.paidOn,
-					narration: `${VOUCHER_TITLES[issued.paper]} ${number} · ${bill.supplierName} · ${bill.number ?? bill.billNumber}`,
+					narration: `${VOUCHER_TITLES[issued.paper]} ${number} · ${payee} · ${bill.number ?? bill.billNumber}`,
 					...(await billPaymentLines(
 						this.ledger,
 						{
@@ -1139,7 +1144,7 @@ export class ExpenseBillsService {
 					source: { type: 'paymentVoucher', id: voucherId, number },
 					idempotencyKey: `paymentVoucher:${voucherId}`,
 					stamp,
-					about: { party: bill.supplierName },
+					about: { party: payee },
 					mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
 					// The late-document rule: the voucher keeps the day the money left; a shut month's entry is booked
 					// on the first open day the person accepted.
@@ -1156,7 +1161,8 @@ export class ExpenseBillsService {
 				gstRegistrationId: issued.gstRegistrationId,
 				date: write.paidOn,
 				supplierId: bill.supplierId,
-				payeeName: bill.supplierName,
+				// Copied values: who was paid and where they are, kept as issued on purpose.
+				payeeName: payee,
 				payeeAddress: supplier
 					? [supplier.address.line, [supplier.address.city, supplier.address.pin].filter(Boolean).join(' ')]
 							.filter(Boolean)
@@ -1172,6 +1178,8 @@ export class ExpenseBillsService {
 				mode: write.mode,
 				reference: write.reference,
 				paidFromLedgerId: 'id' in from ? from.id : null,
+				// Copied value: the ledger's name, kept as issued on purpose.
+				paidFromName: 'id' in from ? await this.ledger.ledgerName(from.id, context) : null,
 				// Copied value: what we pay the Government on the bill, kept as issued on purpose.
 				reverseChargeTaxINR: bill.reverseCharge
 					? roundMoney(bill.cgstINR + bill.sgstINR + bill.igstINR + bill.blockedTaxINR)

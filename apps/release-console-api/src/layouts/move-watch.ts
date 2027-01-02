@@ -199,7 +199,7 @@ export class MoveWatch implements OnModuleInit, OnModuleDestroy {
 			if (!active.includes(m) && this.banners.get(m.id)?.up) await this.banner(place, m.id, false, now);
 			// A put back that failed leaves the part on its new server: said loudly, once (review R6 A2).
 			if (m.action === 'move' && m.putBack?.state === 'failed' && now - Date.parse(m.createdAt) < DAY_MS)
-				this.putBackFailed(place, c.label, m, now);
+				if (this.putBackFailed(place, c.label, m, now)) this.flush(now);
 		}
 		if (!active.length) {
 			movesNow.delete(key);
@@ -282,35 +282,45 @@ export class MoveWatch implements OnModuleInit, OnModuleDestroy {
 			putBackAt: null,
 		};
 		const worse = worseWords(lines);
-		if (worse && now >= end - CANCEL_MARGIN_MS) this.late(place, c.label, run, worse, now);
+		// What is written down with this reading; true when a push waits to be sent.
+		let said = (): boolean => false;
+		if (worse && now >= end - CANCEL_MARGIN_MS) said = () => this.late(place, c.label, run, worse, now);
 		else if (worse) {
 			try {
 				await cancelRun(c.repository, c.key, run.id, this.layouts.http);
 				watch.worse = worse;
 				watch.putBackAt = watch.readAt;
-				this.putBack(place, c.label, run, worse, now);
+				said = () => this.putBack(place, c.label, run, worse, now);
 			} catch (err) {
 				// The run had just ended (GitHub: 409): the move was kept as the watch found it worse (review R6 A10).
-				if (err instanceof VendorError && err.status === 409) this.late(place, c.label, run, worse, now);
+				if (err instanceof VendorError && err.status === 409)
+					said = () => this.late(place, c.label, run, worse, now);
 				else
-					this.store.audit(
-						place.project,
-						'layout-move-put-back',
-						`${c.label} · ${run.part} · ${worse}, but the run could not be stopped, so it is tried again in a minute: ${(err as Error).message}`,
-					);
+					said = () => {
+						this.store.audit(
+							place.project,
+							'layout-move-put-back',
+							`${c.label} · ${run.part} · ${worse}, but the run could not be stopped, so it is tried again in a minute: ${(err as Error).message}`,
+						);
+						return false;
+					};
 			}
 		}
-		saveWatch(db, watch, now);
+		const waits = this.store.step(() => {
+			saveWatch(db, watch, now);
+			return said();
+		});
+		if (waits) this.flush(now);
 	}
 
-	/** Recorded, and pushed to every device: "<Env> · move put back". */
-	private putBack(place: Place, label: string, run: LayoutMoveRun, worse: string, now: number): void {
+	/** Recorded, and noted for every device: "<Env> · move put back". */
+	private putBack(place: Place, label: string, run: LayoutMoveRun, worse: string, now: number): boolean {
 		this.store.audit(
 			place.project,
 			'layout-move-put-back',
 			`${label} · ${run.part} · the watch found ${worse}: put back on its old server (Undo move) · run ${run.id}`,
 		);
-		this.push(place, now, {
+		return this.note(place, now, {
 			id: `move-put-back-${run.id}`,
 			kind: 'move-put-back',
 			where: label,
@@ -319,14 +329,14 @@ export class MoveWatch implements OnModuleInit, OnModuleDestroy {
 		});
 	}
 
-	/** A worse line found when the move is being kept: never a stop then; recorded and pushed instead. */
-	private late(place: Place, label: string, run: LayoutMoveRun, worse: string, now: number): void {
+	/** A worse line found when the move is being kept: never a stop then; recorded and noted for every device instead. */
+	private late(place: Place, label: string, run: LayoutMoveRun, worse: string, now: number): boolean {
 		this.store.audit(
 			place.project,
 			'layout-move-watch-late',
 			`${label} · ${run.part} · the watch found ${worse} as the move was being kept: it is kept, not put back (Undo move puts it back) · run ${run.id}`,
 		);
-		this.push(place, now, {
+		return this.note(place, now, {
 			id: `move-watch-late-${run.id}`,
 			kind: 'move-watch-late',
 			where: label,
@@ -335,8 +345,8 @@ export class MoveWatch implements OnModuleInit, OnModuleDestroy {
 		});
 	}
 
-	private putBackFailed(place: Place, label: string, run: LayoutMoveRun, now: number): void {
-		this.push(place, now, {
+	private putBackFailed(place: Place, label: string, run: LayoutMoveRun, now: number): boolean {
+		return this.note(place, now, {
 			id: `move-put-back-failed-${run.id}`,
 			kind: 'move-put-back-failed',
 			where: label,
@@ -345,7 +355,8 @@ export class MoveWatch implements OnModuleInit, OnModuleDestroy {
 		});
 	}
 
-	private push(
+	/** Notes a push for every device, once per id; true when it is new. */
+	private note(
 		place: Place,
 		now: number,
 		e: {
@@ -355,8 +366,12 @@ export class MoveWatch implements OnModuleInit, OnModuleDestroy {
 			body: string;
 			named: string;
 		},
-	): void {
-		if (!this.events.note({ ...e, url: `/p/${place.project}/r/${place.repo}/layout` }, now)) return;
+	): boolean {
+		return this.events.note({ ...e, url: `/p/${place.project}/r/${place.repo}/layout` }, now);
+	}
+
+	/** Sends the pushes that wait now; one that could not go is sent with the next look at them. */
+	private flush(now: number): void {
 		void this.events.flush(now).catch(() => undefined);
 	}
 

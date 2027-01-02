@@ -1310,6 +1310,43 @@ export const DOCUMENT_FIELDS: TaxRuleSetContent = {
 	],
 };
 
+/**
+ * v2 ("When a detail changes", approved 31 Dec 2026): a company that changed its name prints the former one beside it for
+ * two years, on the letters, bills and notices that leave it. The GST papers (the tax invoice first) and Form 16 wait for
+ * the CA's answer: with a yes they join `papers` in a version of their own.
+ */
+export const DOCUMENT_FIELDS_V2: TaxRuleSetContent = {
+	...DOCUMENT_FIELDS,
+	entries: [
+		...DOCUMENT_FIELDS.entries,
+		entry({
+			key: 'former_name',
+			name: 'The company’s former name beside the new one, for two years',
+			kinds: ['private_limited', 'private_limited_opc'],
+			from: '2014-04-01',
+			field: {
+				documents: 'named',
+				papers: [
+					'commercialNote',
+					'returnNote',
+					'packingSlip',
+					'purchaseOrder',
+					'purchaseReturnNote',
+					'paymentVoucher',
+					'revisionLetter',
+					'payslip',
+					'commissionStatement',
+				],
+				line: 'formerName',
+				print: 'locked',
+			},
+			count: { value: 2, unit: 'years' },
+			source: `Companies Act 2013 s.12(3), first proviso (business letters, billheads, letter papers, notices); ${CA}`,
+			testedOn: 'document_date',
+		}),
+	],
+};
+
 /* ---------------------------------------------------------------------------------------------- */
 /* RS-YEARS v1: the month each law's year starts in (income tax, GST, a company's books)             */
 /* ---------------------------------------------------------------------------------------------- */

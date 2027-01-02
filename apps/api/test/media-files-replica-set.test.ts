@@ -148,7 +148,7 @@ vi.mock('../src/search/search-release', () => ({
 	catchUpSearch: async () => 0,
 }));
 
-const DATABASE = process.env.MONGODB_DB_NAME ?? 'saha_textile_media_files_test';
+const DATABASE = 'saha_textile_media_files_test';
 const ACTOR = 'adm_1';
 const VERSION = 'product_3x4.as_is';
 

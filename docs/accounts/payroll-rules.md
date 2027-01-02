@@ -3,7 +3,7 @@ title: Payroll rules
 description: Dated versions of the payroll rules, with professional tax and the labour welfare fund kept per State and applied by each employee's work location.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 search_keywords: payroll rules version professional tax labour welfare fund state slab half-yearly yearly due day work location women slabs february exemption actual pay starting set income tax slabs regime rebate surcharge bonus wages code on wages leave types PF ESI rates ceiling feature switches
 source_of_truth:
     - packages/contracts/src/payroll.ts
@@ -54,7 +54,7 @@ works at, and a day, a leave request or a penalty is changed only for an employe
 
 PF and EPS (rates and wage ceiling), ESI (rates and gross limit), EPF administration charges and EDLI, the
 headcounts at which PF, ESI, bonus and gratuity apply, the gratuity working, the most that may be deducted from a
-month's pay, and the PF and ESI due days.
+month's pay, and the PF and ESI due days. The ages the pension scheme ends at, and how the month of that birthday is worked, are law values of their own in `RS-LABOUR`, read on the month's last day ([The month the pension scheme ends in](../payroll/statutory-returns-and-tax.md#the-month-the-pension-scheme-ends-in)).
 
 ## The Feature switches
 
@@ -139,7 +139,7 @@ notification, by the admin or the CA.
 | `lwfEmployeePaise`, `lwfEmployerPaise`, `lwfMonths`, `lwfDueDay` | The welfare fund's shares, the months it is due in, and its day                                                                                             |
 
 No State is assumed in code. A version that holds company-wide professional tax and welfare fund figures and no
-States reads them as the set of the company's home State: the State of the shop's GSTIN (Settings › Shop details). Until a GSTIN is saved such a version lists no States, and a run waits for each
+States reads them as the set of the company's home State: the State of the shop's GSTIN (Settings › GST registrations). Until a GSTIN is saved such a version lists no States, and a run waits for each
 person's State to be added. The built-in rules carry West Bengal's set as State-keyed data
 (`PAYROLL_STATES_2026`, beside the professional tax starting sets in `packages/core-domain/src/payroll/pt-starting-sets.ts`); a person working in any other State
 waits for that State's set. A field a version doesn't hold reads as absent: everyone on `ptSlabs`, no differing month,

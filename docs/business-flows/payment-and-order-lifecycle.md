@@ -4,7 +4,7 @@ wide: true
 description: Gateway selection, hosted payment, idempotency, atomic order records, status transitions, and ownership.
 status: scaffolded
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 source_of_truth:
     - apps/api/src/orders
     - apps/api/src/shop-checkout
@@ -206,7 +206,7 @@ kinds, routes, the mark-up and set-off) are in [Customer wallet, refund rules an
   way gives each share back where it came from, in the proportion it was paid: cancelling waiting pieces makes one
   refund voucher per payment (`proRataParts`), and a credit note's Refund now sends the wallet's share to the wallet as
   a refund of its own (`CreditNoteRefund.wallet`, its own voucher) beside the rest, which goes back through the gateway
-  or is paid by hand.
+  or is paid by hand. What one payment has no room left for goes to the others.
 - **Books.** The wallet is the `customer_wallet` ledger, a current liability. A refund voucher to the wallet posts
   Dr Customer advances, Cr Customer wallet balances, with any kept charge to Other income. A mark-up given back is
   Dr PayPal mark-up refunded (an indirect expense, role `paypal_markup_refunded`) on the same voucher, and the wallet

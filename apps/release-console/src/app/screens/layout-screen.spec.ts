@@ -331,7 +331,7 @@ describe('Run › Layout', () => {
 		expect(t).toContain('Remove old copy · PIN');
 		const titles = page.actions() as TitleButton[];
 		expect(titles.map((a) => [a.t, a.icon, a.title, a.disabled])).toEqual([
-			['Plan only', 'tabler/list-check', true, undefined],
+			['Plan only', 'tabler/list-check', true, false],
 			['Save layout · device check', undefined, true, false],
 		]);
 		titles[0]?.run();
@@ -497,6 +497,26 @@ describe('Run › Layout', () => {
 		await warned.c.planOnly();
 		await warned.render();
 		expect(warned.c.said()).toEqual({ tone: 'r', t: 'deploy.yml does not take plan_only yet.', url: null });
+	});
+
+	it('starts one plan when Plan only is pressed twice, and its button is off until GitHub answers', async () => {
+		const { page, api, render } = await make();
+		const plan = () => (page.actions() as TitleButton[])[0] as TitleButton;
+		let answer = (): void => undefined;
+		api.planOnlyLayout.mockImplementationOnce(
+			() => new Promise((done) => (answer = () => done({ message: 'Planned', url: null }))),
+		);
+		plan().run();
+		await render();
+		expect(plan().disabled).toBe(true);
+		plan().run();
+		answer();
+		// Its button comes back once the page has been read again.
+		await vi.waitFor(async () => {
+			await render();
+			expect(plan().disabled).toBe(false);
+		});
+		expect(api.planOnlyLayout).toHaveBeenCalledOnce();
 	});
 
 	it('follows a move under way and stops it before its switch (D6)', async () => {

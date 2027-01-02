@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
+import { LibphonenumberPhoneCodes } from '@saha-textile/adapters-geo';
 import {
 	AuditLogModel,
 	buildMongoConfig,
@@ -32,6 +33,8 @@ import { CustomerLifecycleService } from '../src/admin/customer-lifecycle.servic
 import { ContactChangeNotices } from '../src/auth/contact-change-notices';
 import { SettingsLog } from '../src/infra/settings-log';
 import { WaitingMessages } from '../src/infra/waiting-messages';
+
+process.env.MONGODB_DB_NAME = 'saha_textile_customer_form_test';
 
 vi.setConfig({ testTimeout: 240_000, hookTimeout: 180_000 });
 
@@ -69,7 +72,17 @@ function copy(sent: NotificationMessage[] = []) {
 		},
 	};
 	const none = {} as never;
-	const directory = new AdminCustomersService(customers, none, none, transactions, null, null, null, log);
+	const directory = new AdminCustomersService(
+		customers,
+		none,
+		none,
+		transactions,
+		new LibphonenumberPhoneCodes(),
+		null,
+		null,
+		null,
+		log,
+	);
 	const lifecycle = new CustomerLifecycleService(
 		transactions,
 		customers,
@@ -80,6 +93,7 @@ function copy(sent: NotificationMessage[] = []) {
 		new MongoOtpChallengeRepository(),
 		new MongoPendingContactChangeRepository(),
 		audit,
+		new LibphonenumberPhoneCodes(),
 		null,
 		new ContactChangeNotices(
 			new WaitingMessages(new MongoWaitingMessageRepository()),

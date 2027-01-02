@@ -41,6 +41,7 @@ export class InvoicePdfService {
 			locationId: invoice.locationId,
 			registrationId: invoice.gstRegistrationId,
 			issuedAt: invoice.createdAt,
+			day: invoice.date,
 		});
 		const band: InvoiceEDocs | null = eInvoice?.irn
 			? {

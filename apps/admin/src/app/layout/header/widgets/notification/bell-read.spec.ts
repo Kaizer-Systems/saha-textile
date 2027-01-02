@@ -146,6 +146,19 @@ describe('reading the bell', () => {
 		expect(closes).not.toHaveBeenCalled();
 	});
 
+	it('says the count beside the word in the panel’s head, not in the theme’s faded ornament', () => {
+		const { fixture, root, markAll } = bell();
+		const head = () => root.querySelector('.notification-dropdown > li') as HTMLElement;
+		expect(head().querySelector('.badge')?.textContent?.trim()).toBe('9');
+		// `.onhover-show-div li:first-child span` is 50 px, in the corner and nearly unseen.
+		expect(head().querySelector('span')).toBeNull();
+		// The theme's `btn` is 27 px wide at each side whatever else it wears, and fell under the word.
+		expect(markAll()?.classList.contains('btn')).toBe(false);
+		markAll()?.click();
+		fixture.detectChanges();
+		expect(head().querySelector('.badge')).toBeNull();
+	});
+
 	it('reads a line when it is opened, once, and leaves the others', () => {
 		const { fixture, root, reads, count } = bell();
 		const open = (selector: string) => {

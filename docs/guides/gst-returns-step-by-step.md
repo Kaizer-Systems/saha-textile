@@ -3,7 +3,7 @@ title: GST returns step by step
 description: Prepare a month's GSTR-1, check input credit against GSTR-2B, prepare GSTR-3B, post the set-off and challan, and enter the ARN that locks the month - with what differs for quarterly, composition and annual returns.
 status: implemented
 audience: [beginner, operator]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 search_keywords: GST return GSTR-1 GSTR-3B GSTR-2B input credit check IMS accept pending reject prepare from the books accountant checked send for approval approve CA download JSON portal ARN mark filed lock set-off challan PMT-06 CPIN CIN QRMP IFF quarterly composition CMP-08 GSTR-4 GSTR-6 ISD GSTR-9 annual return figures changed prepare again
 source_of_truth:
     - apps/admin/src/app/features/accounts/gst
@@ -197,6 +197,7 @@ For a quarter already approved or filed:
 | "The ARN is 10 to 20 letters and digits."                                                               | The ARN typed has the wrong shape.                                                                           | Copy it from the portal's acknowledgement.                                                    |
 | "… is marked filed with the ARN …, which isn’t in the portal’s shape. …" above the calendar             | A return was kept with an ARN the portal never gives. It still locks its period.                             | An Administrator takes it back on **Accounts › Periods and locks**; then mark it again.       |
 | "This isn't a GSTR-2B file from the portal (JSON)." / "This 2B is for another GSTIN."                   | The wrong file was chosen.                                                                                   | Download the month's 2B for this GSTIN again.                                                 |
+| "Document … from … has an amount that isn't a number, so nothing was taken from the file. …"            | The portal's file is damaged or was changed.                                                                 | Download it from the portal again and import that one.                                        |
 | "That month's GSTR-3B is filed, so its 2B can't change."                                                | The month is closed for input credit.                                                                        | Take the change up in a later month.                                                          |
 | "This is the first GSTR-3B made here for this GSTIN. …" above the tables                                | Nobody recorded what the portal's credit ledger held before this return.                                     | **Record it** on the card **Credit it starts from**.                                          |
 | "The portal keeps a supplier's credit note pending for a limited time, and it is over…"                 | The note was kept pending in an earlier period already.                                                      | Accept or reject it, on the portal and here.                                                  |

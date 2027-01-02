@@ -107,6 +107,8 @@ export class SshList {
 	protected readonly saved = computed(() => this.ctx.project()?.sshEmails ?? []);
 	protected readonly editing = signal(false);
 	protected readonly draft = signal<string[]>([]);
+	/** The list as it was opened, sent with the save. */
+	private readonly was = signal<string[]>([]);
 	protected readonly pin = signal('');
 	protected readonly busy = signal(false);
 	protected readonly message = signal('');
@@ -116,7 +118,7 @@ export class SshList {
 			? {
 					method: 'PUT',
 					path: `/api/projects/${this.ctx.projectId() ?? ''}/ssh-emails`,
-					body: { emails: this.draft() },
+					body: { emails: this.draft(), was: this.was() },
 				}
 			: null,
 	);
@@ -144,6 +146,7 @@ export class SshList {
 	});
 
 	protected open(): void {
+		this.was.set(this.saved());
 		this.draft.set([...this.saved()]);
 		this.message.set('');
 		this.editing.set(true);
@@ -163,8 +166,8 @@ export class SshList {
 			const r = await this.api.setSshEmails(this.ctx.projectId() ?? '', {
 				pin: this.pin(),
 				emails: this.draft(),
+				was: this.was(),
 			});
-			await this.queries.invalidateQueries({ queryKey: ['projects'] });
 			this.message.set(
 				r.hosts.length ? `Saved; Access updated on ${r.hosts.join(', ')}.` : 'Saved; no server has SSH yet.',
 			);
@@ -172,6 +175,8 @@ export class SshList {
 		} catch (err) {
 			this.message.set(err instanceof Error ? err.message : 'The console API did not answer.');
 		} finally {
+			// Read again after a refusal too: it may be that somebody else changed the list.
+			await this.queries.invalidateQueries({ queryKey: ['projects'] });
 			this.busy.set(false);
 		}
 	}

@@ -17,6 +17,7 @@ import {
 	type AttendanceLeaveDifference,
 	type AttendanceWrite,
 	type AuditFieldDiff,
+	type DetailRow,
 	type Employee,
 	type EmployeeEdit,
 	type EmployeeView,
@@ -30,6 +31,7 @@ import {
 	type DateStamp,
 	type IncomeTaxView,
 	type PayrollRow,
+	type PayslipFacts,
 	type PayrollRun,
 	type PayrollRunChange,
 	type PayrollRunView,
@@ -97,7 +99,6 @@ import {
 	stateRulesFor,
 	payChangeUsedIn,
 	payInsideMonth,
-	structureOn,
 	toppedUpBy,
 	schemesOffThatApply,
 	SWITCHED_SCHEMES,
@@ -119,7 +120,6 @@ import {
 	type PayrollRules,
 	type PayInput,
 	type PayrollRunRepository,
-	type SalaryStructure,
 	type StatutoryFilingRepository,
 	type TaxYearInput,
 	type TransactionContext,
@@ -139,6 +139,8 @@ import { DateRulesService } from '../date-rules/date-rules.service';
 import { PersonDaysCheck } from '../date-rules/person-days';
 import { inTheSheetOf } from '../date-rules/records-attendance';
 import { bonusPaidFacts, salaryPaidFacts } from '../date-rules/records-payroll';
+import { type DetailSave, DetailChangesService } from '../details/detail-changes.service';
+import { NO_PAPERS_BY_HAND } from '../infra/steps-by-hand';
 import {
 	ATTENDANCE_REPOSITORY,
 	AUDIT_LOG_REPOSITORY,
@@ -150,6 +152,7 @@ import {
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
 import { changedFields } from '../infra/settings-log';
+import { factsOf, factsWhenPaid, salaryOfMonth, workplaceOf } from '../documents/payslip-facts';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { LedgerService } from '../ledger/ledger.service';
 import { roleLedgerId } from '../ledger/ledgers-named';
@@ -193,15 +196,6 @@ export async function approvedRunAsking(
 }
 export const refuseAdvanceInRun = (run: { month: string; askedINR: number }) =>
 	new BadRequestException(accountsRefusal('employee_advance_in_run', run));
-/** A structure kept in rupees, in paise. */
-const paiseOf = (s: Employee['structure']): SalaryStructure => ({
-	basic: paise(s.basic),
-	da: paise(s.da),
-	hra: paise(s.hra),
-	special: paise(s.special),
-	conveyance: paise(s.conveyance),
-	other: paise(s.other),
-});
 const mask = (value: string) => (value ? `••••${value.slice(-4)}` : '');
 
 /**
@@ -502,6 +496,9 @@ export class PayrollService {
 		/** PE4: keeps a published run's edited figures as the salary. The app always wires it. */
 		@Inject(PayslipEditsService)
 		private readonly edits: Pick<PayslipEditsService, 'keep'> | null = null,
+		/** What kind of change a new name is, once payslips carry the old one. The app always wires it. */
+		@Inject(DetailChangesService)
+		private readonly details: Pick<DetailChangesService, 'keep'> = NO_PAPERS_BY_HAND,
 	) {}
 
 	switchedOff(): Promise<Set<SwitchedScheme>> {
@@ -630,13 +627,14 @@ export class PayrollService {
 		principal: AuthenticatedPrincipal | undefined,
 		now: Date,
 		context: TransactionContext,
+		said: Record<string, unknown>,
 	): Promise<void> {
 		const pay = ({ structure, ctcYearINR }: Employee) => ({ structure, ctcYearINR });
 		const lines = [
-			['payroll.employee.pay', changedFields(pay(before), pay(after))],
-			['payroll.employee.details', detailsChanged(before, after)],
+			['payroll.employee.pay', changedFields(pay(before), pay(after)), {}],
+			['payroll.employee.details', detailsChanged(before, after), said],
 		] as const;
-		for (const [action, diffs] of lines) {
+		for (const [action, diffs, answered] of lines) {
 			if (!diffs.length) continue;
 			await this.audit.append(
 				AuditLog.parse({
@@ -648,7 +646,7 @@ export class PayrollService {
 					entityId: after.id,
 					retentionTier: 'financial_security',
 					diffs,
-					metadata: { name: after.name },
+					metadata: { name: after.name, ...answered },
 					createdAt: now.toISOString(),
 				}),
 				context,
@@ -696,7 +694,7 @@ export class PayrollService {
 		principal?: AuthenticatedPrincipal,
 	): Promise<Employee> {
 		const current = await this.employee(id);
-		const { version, ...write } = edit;
+		const { version, change, ...write } = edit;
 		await this.loginFree(write.userId, id);
 		await this.openingPay?.check(current, write, principal);
 		// The part to be repaid in cash is the server's own; it is never more than what is due.
@@ -722,12 +720,46 @@ export class PayrollService {
 				// A run being approved on the old pay at this very moment: one of the two waits, then finds the other's.
 				for (const draft of drafts) await this.save(draft, draft.version, context);
 				const saved = await this.employees.save(next, version, context);
+				const answer = { change, by: principal?.userId ?? null, now };
+				const said = await this.renamed(current, saved, answer, context);
 				await this.openingPay?.log(current, saved, principal, now, context);
 				await this.logLogin(current, saved, principal, now, context);
-				await this.logForm(current, saved, principal, now, context);
+				await this.logForm(current, saved, principal, now, context, said);
 				return saved;
 			}),
 		);
+	}
+
+	/**
+	 * A new name. Payslips already given keep the name of their month, so once there is one the save says what kind of
+	 * change it is. A month not paid yet takes the new name in the same step: the name on a run is a copy of the
+	 * employee's until its payslips are given, and kept as issued on purpose from then on.
+	 */
+	private async renamed(
+		before: Employee,
+		after: Employee,
+		answer: Pick<DetailSave<DetailRow>, 'change' | 'by' | 'now'>,
+		context: TransactionContext,
+	): Promise<Record<string, unknown>> {
+		const { id, name } = after;
+		if (name === before.name) return {};
+		const { said } = await this.details.keep<DetailRow & { name: string }>(
+			{
+				...answer,
+				subject: { kind: 'employee', id },
+				rows: undefined,
+				present: { name: before.name },
+				next: { name },
+				madeAt: before.createdAt,
+			},
+			context,
+		);
+		for (const run of await this.runs.list(context)) {
+			if (run.status === 'paid' || !run.rows.some((row) => row.employeeId === id)) continue;
+			const rows = run.rows.map((row) => (row.employeeId === id ? { ...row, name } : row));
+			await this.save({ ...run, rows }, run.version, context);
+		}
+		return said;
 	}
 
 	/**
@@ -1379,8 +1411,7 @@ export class PayrollService {
 		const mine = closed.flatMap((r) =>
 			r.rows.filter((x) => x.employeeId === e.id).map((x) => ({ run: r, row: x })),
 		);
-		const dated = history.map((v) => ({ from: v.from, structure: paiseOf(v.structure) }));
-		const dueOn = (m: string) => structureOn(paiseOf(e.structure), dated, monthEnd(m));
+		const dueOn = (m: string) => salaryOfMonth(e, m);
 		const heads = arrearsDue({
 			since: (history[1] as (typeof history)[number]).from,
 			// What the heads paid: never the extra-day pay or lines added on the payslip (2 Dec 2026).
@@ -1503,11 +1534,7 @@ export class PayrollService {
 			const e = people.get(a.employeeId);
 			if (!e) return [];
 			// Brief 26 SR2: the salary in force in the month.
-			const structure = structureOn(
-				paiseOf(e.structure),
-				e.salaryHistory?.map((v) => ({ from: v.from, structure: paiseOf(v.structure) })),
-				monthEnd(month),
-			);
+			const structure = salaryOfMonth(e, month);
 			const stateCode = stateOf.get(e.locationId) ?? e.ptState;
 			const stateRules = stateRulesFor(states, stateCode);
 			if (!stateRules) missing.add(stateCode);
@@ -1729,6 +1756,27 @@ export class PayrollService {
 		};
 	}
 
+	/**
+	 * The run's rows, each with what its payslip says of the person beside the figures, read in the step that saves them.
+	 * Kept as issued on purpose ("When a detail changes", 31 Dec 2026): an old payslip printed again says what was paid.
+	 */
+	private async keepingFacts(
+		{ month, rows }: Pick<PayrollRun, 'month' | 'rows'>,
+		factsFor: (row: PayrollRow, e: Employee, workplace: string) => PayslipFacts,
+		now: Date,
+		context: TransactionContext,
+	): Promise<PayrollRow[]> {
+		const places = await this.locations.list(context);
+		const kept: PayrollRow[] = [];
+		for (const row of rows) {
+			const e = await this.employees.get(row.employeeId, context);
+			const place = places.find(({ id }) => id === row.locationId);
+			const workplace = place ? workplaceOf(place, month, now) : '';
+			kept.push(e ? { ...row, onPayslip: factsFor(row, e, workplace) } : row);
+		}
+		return kept;
+	}
+
 	private async save(run: PayrollRun, version: number | null, context?: Parameters<PayrollRunRepository['save']>[2]) {
 		try {
 			return await this.runs.save(run, version, context);
@@ -1947,6 +1995,12 @@ export class PayrollService {
 					return this.save(
 						{
 							...run,
+							rows: await this.keepingFacts(
+								run,
+								(_row, e, workplace) => factsOf(e, month, workplace),
+								now,
+								context,
+							),
 							status: 'approved',
 							approvedBy: by,
 							approvedAt: now.toISOString(),
@@ -2186,7 +2240,13 @@ export class PayrollService {
 			const payVoucherId = voucher?.id ?? null;
 			// PS-D2: each payslip takes its number now, in the year of the day paid; a reprint carries the same one.
 			const rows: PayrollRow[] = [];
-			for (const row of run.rows)
+			const withFacts = await this.keepingFacts(
+				run,
+				(row, e, workplace) => factsWhenPaid(row, e, month, workplace),
+				now,
+				context,
+			);
+			for (const row of withFacts)
 				rows.push({
 					...row,
 					...answerOf(answers, row.employeeId),

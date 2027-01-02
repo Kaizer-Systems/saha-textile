@@ -120,7 +120,7 @@ describe('businesses list (bz01)', () => {
 describe('business form (bz02)', () => {
 	function form(permissions: string[] = ['business.assign', 'business.credit']) {
 		const gateway = {
-			save: vi.fn((_id: string | null, body: unknown) => of({ id: 'biz_9', ...(body as object) })),
+			create: vi.fn((body: object) => of({ id: 'biz_9', ...body })),
 			setStanding: vi.fn(),
 		};
 		const router = { navigate: vi.fn() };
@@ -172,8 +172,7 @@ describe('business form (bz02)', () => {
 		page.contacts.at(0).patchValue({ name: 'Sumita Bose', email: 'accounts@example.test', mobile: '9830055667' });
 		expect(page.canSave()).toBe(true);
 		await page.save();
-		expect(gateway.save).toHaveBeenCalledWith(
-			null,
+		expect(gateway.create).toHaveBeenCalledWith(
 			expect.objectContaining({
 				customer: { zoneId: 'zone_w', creditLimitINR: 200_000, creditDays: 30 },
 				supplier: null,
@@ -186,7 +185,6 @@ describe('business form (bz02)', () => {
 					}),
 				],
 			}),
-			expect.anything(),
 		);
 		expect(router.navigate).toHaveBeenCalledWith(['/businesses', 'biz_9']);
 	});

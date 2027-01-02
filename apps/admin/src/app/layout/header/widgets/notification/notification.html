@@ -16,14 +16,16 @@
 		class="notification-dropdown onhover-show-div"
 		[class.active]="active"
 	>
-		<li>
+		<!-- The theme draws every <span> of this row as its large, faded ornament: the count is a <b>. Its `btn` keeps
+		     its wide sides beside `p-0`, so the words to press are a button without it, and all fit one line. -->
+		<li class="d-flex align-items-center flex-wrap gap-2">
 			<i class="ri-notification-line"></i>
-			<h6 class="f-18 mb-0">{{ 'notifications' | transloco }}</h6>
+			<h6 class="f-16 mb-0">{{ 'notifications' | transloco }}</h6>
 			@if (unreadNotificationCount(); as count) {
-			<span class="badge rounded-pill text-dark ms-2 bg-white">{{ count }}</span>
+			<b class="badge rounded-pill position-static text-dark bg-white">{{ count }}</b>
 			<button
 				type="button"
-				class="btn btn-sm text-decoration-underline ms-auto border-0 p-0 text-white"
+				class="text-decoration-underline f-14 ms-auto border-0 bg-transparent p-0 text-white"
 				id="bell_mark_all"
 				(click)="markAll($event)"
 			>

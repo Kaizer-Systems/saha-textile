@@ -59,7 +59,7 @@ import { canRun } from './accuracy/boot';
  *
  *   MONGODB_URI=... MONGODB_DB_NAME=saha_textile_pages_whole_test RUN_DB_IT=1 pnpm --filter @saha-textile/api exec vitest run test/pages-saved-whole-replica-set.test.ts
  */
-const DATABASE = process.env.MONGODB_DB_NAME ?? 'saha_textile_pages_whole_test';
+const DATABASE = 'saha_textile_pages_whole_test';
 const ACTOR = 'adm_1';
 const OWNER = [GO_LIVE_PERMISSION];
 const LONG_AGO = '2026-10-01T00:00:00.000Z';

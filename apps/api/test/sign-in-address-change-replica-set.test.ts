@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { BadRequestException, ConflictException } from '@nestjs/common';
+import { LibphonenumberPhoneCodes } from '@saha-textile/adapters-geo';
 import {
 	AuditLogModel,
 	AuthSessionModel,
@@ -100,6 +101,7 @@ function copy(sent: NotificationMessage[]) {
 		new MongoOtpChallengeRepository(),
 		new MongoPendingContactChangeRepository(),
 		new MongoAuditLogRepository(),
+		new LibphonenumberPhoneCodes(),
 		offers(),
 		new ContactChangeNotices(
 			new WaitingMessages(new MongoWaitingMessageRepository()),

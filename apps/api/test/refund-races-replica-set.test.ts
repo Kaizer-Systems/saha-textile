@@ -636,7 +636,7 @@ describe.skipIf(!hasMongoEnv())('refunds, raced by two API copies on the replica
 			expect(note?.refund).toMatchObject({ status: 'paid', method: 'gateway', amount: 1_850 });
 			expect(note?.refund?.sending ?? null).toBeNull();
 			expect(note?.refund?.claims).toEqual([
-				{ paymentId: 'pay_gw', paise: 185_000, gatewayReference: expect.any(String) },
+				{ paymentId: 'pay_gw', paise: 185_000, gatewayReference: expect.any(String), amountMinor: 185_000 },
 			]);
 			expect(await payments.findById('pay_gw')).toMatchObject({ refundClaimedINR: 1_850 });
 			expect([...books.keys()]).toEqual(['creditNoteRefund:cn_1']);

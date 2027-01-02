@@ -108,6 +108,7 @@ function setup(
 		post: vi.fn(async (_request: { lines: unknown[] }, _context: unknown, _by: string | null) => ({ id: 'jv_1' })),
 		ensureRoleLedger: vi.fn(async (role: string) => `led_${role}`),
 		chart: async () => options.chart ?? CHART,
+		ledgerName: vi.fn(async (id: string | null, _context?: unknown) => (id ? `${id} by name` : null)),
 		voucher: vi.fn(async (id: string) => ({ id, reversedById: options.reversed ? 'jv_by_hand' : null })),
 		voucherByKey: vi.fn(async (key: string) => (key === options.undone ? { id: 'jv_undo' } : null)),
 		reverseForDocument: vi.fn(async () => ({ id: 'jv_undo' })),
@@ -333,6 +334,7 @@ describe('Pay in advance', () => {
 			payeeAddress: 'Plot 7, Delhi 110020',
 			against: { kind: 'supplierAdvance', id: 'sup_ship', detail: 'advance' },
 			paidFromLedgerId: 'led_hdfc',
+			paidFromName: 'led_hdfc by name',
 			journalVoucherId: 'jv_1',
 			status: 'paid',
 		});

@@ -1,14 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import {
-	BANK_CHIPS,
-	BankAccountEdit,
-	BankAccountWrite,
-	BankTransferWrite,
-	Ifsc,
-	IfscQuery,
-	LocationBanksWrite,
-} from '../src/bank';
+import { BANK_CHIPS, BankAccountEdit, BankAccountWrite, BankTransferWrite, Ifsc, IfscQuery } from '../src/bank';
 import { BankLayoutWrite, BankLineQuery, StatementPreviewWrite, StatementSaveWrite } from '../src/bank-statement';
 
 /** Bank accounts and statements (accounts brief BA1–BA6): what the screens send. */
@@ -83,9 +75,5 @@ describe('bank accounts at locations, and transfers between them (brief 26 B6, B
 		// The form's own key is always there, and is a plain one.
 		for (const requestKey of [undefined, 'short', 'a key:with marks'])
 			expect(BankTransferWrite.safeParse({ ...transfer, requestKey }).success).toBe(false);
-		// Only the accounts whose tick the person changed; the others are not spoken of.
-		const ticks = { ticked: ['bank_1'], unticked: ['bank_2'] };
-		expect(LocationBanksWrite.parse(ticks)).toEqual(ticks);
-		expect(LocationBanksWrite.safeParse({ ticked: ['bank_1'] }).success).toBe(false);
 	});
 });

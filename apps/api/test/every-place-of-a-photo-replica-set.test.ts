@@ -25,7 +25,7 @@ import { nameAt, PHOTO_PLACES } from './photo-places';
  *
  *   MONGODB_URI=... MONGODB_DB_NAME=saha_textile_photo_places_test RUN_DB_IT=1 pnpm --filter @saha-textile/api exec vitest run test/every-place-of-a-photo-replica-set.test.ts
  */
-const DATABASE = process.env.MONGODB_DB_NAME ?? 'saha_textile_photo_places_test';
+const DATABASE = 'saha_textile_photo_places_test';
 const ACTOR = 'adm_1';
 const LONG_AGO = new Date('2026-06-01T00:00:00.000Z');
 

@@ -3,7 +3,7 @@ title: Counter sales
 description: Counter mode in Create order at a store, Take payment split between cash, UPI and card, the tax invoice printed on A4 or the 80 mm roll, exchanges at the counter on a credit note and a new sale, and the counter summary for a store's day.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 search_keywords: counter sale point of sale pos store billing scan sku barcode take payment cash upi card change roll 80 mm receipt a4 tax invoice paper book leaf exchange return credit note counter summary cashier copy rule 46 address 269ST
 source_of_truth:
     - packages/contracts/src/counter.ts
@@ -49,7 +49,7 @@ Create order shows the **Sold at the counter** switch on top only to a person wh
 
 ## The buyer's phone
 
-The bill keeps the phone as a number with its country's calling code, as every order does. Ten digits, or ten after a 0 or 91, are an Indian number; any other number is typed with a + and its country's code (`+44 7700 900123`). Spaces, dashes, brackets and Bengali digits are read. A phone that can't be read is refused, in **+ Add customer** and again by the sale (`counter_phone_unreadable`), saying what is expected.
+The bill keeps the phone as a number with its country's calling code, as every order does. Ten digits, or ten after a 0 or 91, are an Indian number; any other number is typed with a + and its country's code (`+44 7700 900123`), with or without the 0 dialled at home. Spaces, dashes, brackets and Bengali digits are read. A phone that can't be read is refused, in **+ Add customer** and again by the sale (`counter_phone_unreadable`), saying what is expected.
 
 | Case                                | What the bill keeps                                                                                                                                                                                                                           |
 | ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

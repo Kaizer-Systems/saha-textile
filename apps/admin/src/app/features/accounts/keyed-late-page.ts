@@ -9,6 +9,7 @@ import { Select2, type Select2Data, type Select2UpdateEvent } from 'ng-select2-c
 import { firstValueFrom } from 'rxjs';
 
 import { refusalWords } from '@core/accounts/books-refusal';
+import { documentLink } from '@core/accounts/document-pages';
 import { KEYED_LATE_KEYS, KeyedLateGateway, type KeyedLateAsk } from '@core/accounts/keyed-late.gateway';
 import { everyItem } from '@core/lists/every-row';
 import { LOCATION_KEYS, LocationsGateway } from '@core/locations/locations.gateway';
@@ -21,7 +22,6 @@ import { ACCOUNTS_PRESETS, PeriodPicker, type PeriodChoice } from '@shared/ui/pe
 import { Table } from '@shared/ui/table/table';
 
 import { accountsHint, accountsRange } from './accounts-period';
-import { documentLink } from './voucher-view';
 
 import type { ITableClickedAction, ITableConfig } from '@data-access/interfaces/table.interface';
 import type { KeyedLateChip, KeyedLateRow } from '@saha-textile/contracts';

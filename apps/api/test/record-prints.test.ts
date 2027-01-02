@@ -99,6 +99,22 @@ describe('record prints', () => {
 		expect(data.parties['payer']?.lines).toContain('GSTIN 19AAACB1234F1Z5');
 	});
 
+	it('prints a receipt with the buyer the order had when the money came', () => {
+		const payment = { method: 'upi', amountINR: 1, receiptNumber: 'RC/1', receivedOn: null, reference: null };
+		const before = { until: '2026-12-01T06:00:00.000Z', name: 'Nila Traders', gstin: '19AABCS1234K1ZD' };
+		const changed = {
+			...(order as Order),
+			buyerBefore: [{ ...before, billing: { ...address, line1: 'Old Road' } }],
+		};
+		const payer = (recordedAt: string) =>
+			orderReceiptData(changed as never, { ...payment, recordedAt } as never, seller, 'IN').parties['payer']
+				?.lines;
+		expect(payer('2026-11-21T06:00:00.000Z')).toEqual(
+			expect.arrayContaining(['Old Road', 'GSTIN 19AABCS1234K1ZD']),
+		);
+		expect(payer('2026-12-02T06:00:00.000Z')).toContain('GSTIN 19AAACB1234F1Z5');
+	});
+
 	it('names the place of supply, outside India included', () => {
 		const abroad = { ...address, countryCode: 'GB', country: 'GB' } as never;
 		expect(placeOfSupply(abroad, 'IN')).toBe('Outside India (96)');

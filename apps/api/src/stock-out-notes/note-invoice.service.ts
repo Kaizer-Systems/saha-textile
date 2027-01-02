@@ -24,10 +24,9 @@ import {
 	type LineOutcome,
 	noteOutcomes,
 	noteReady,
-	promoCarryingPaise,
+	promoBefore,
 	promoLeftPaise,
-	promoMeasure,
-	promoShareOf,
+	promoSharePaise,
 	StaleRevisionError,
 	type StockOutNoteRepository,
 	swapsShort,
@@ -152,11 +151,10 @@ export class NoteInvoiceService {
 		const pieces = outcomes.flatMap((outcome) =>
 			outcome.leftOut.map((piece) => ({ lineId: outcome.lineId, quantity: piece.quantity })),
 		);
-		const leftPaise = promoLeftPaise(order.giftCardDiscounts);
-		if (!this.giftCards || !pieces.length || leftPaise <= 0) return {};
+		if (!this.giftCards || !pieces.length || promoLeftPaise(order.giftCardDiscounts) <= 0) return {};
 		// Measured on the lines as they stand before this note's pieces are recorded as left out.
-		const { valuePaise } = promoMeasure(order.lines, pieces);
-		const sharePaise = promoShareOf({ leftPaise, carryingPaise: promoCarryingPaise(order), valuePaise });
+		const { creditNotes } = await this.money.moneyOf(order);
+		const { sharePaise, valuePaise } = promoSharePaise(order, pieces, promoBefore(order, creditNotes));
 		if (sharePaise <= 0) return {};
 		// Copied values: the draws' `refundedINR` and `promoBacks` on the order follow the lots made in this same
 		// transaction; the key (order and note) stops a second run.

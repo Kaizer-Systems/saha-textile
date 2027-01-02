@@ -78,9 +78,7 @@ const together = (answers) => {
  * `code` is what `readCode` answers; `wired` says which side of a condition the app takes when it only asks whether steps are
  * wired (`this.transactions ? … : …`).
  */
-export function keptRows({ checker, symbolAt, targets, handedIn }, wired) {
-	const isStep = (call) =>
-		ts.isPropertyAccessExpression(call.expression) && call.expression.name.text === 'withTransaction';
+export function keptRows({ checker, symbolAt, targets, handedIn, isStep }, wired) {
 	const valueOf = (name) =>
 		ts.isShorthandPropertyAssignment(name.parent)
 			? checker.getShorthandAssignmentValueSymbol(name.parent)

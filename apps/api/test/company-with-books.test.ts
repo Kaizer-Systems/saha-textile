@@ -1,4 +1,4 @@
-import type { CompanyProfileWrite } from '@saha-textile/contracts';
+import { type CompanyProfileWrite, DetailChange } from '@saha-textile/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
 import { CompanyWithBooksController, CompanyWithBooksService } from '../src/ledger/company-with-books';
@@ -9,7 +9,7 @@ describe('the company saved with its books', () => {
 	const person = (userId: string, ...permissions: string[]) => ({ userId, permissions }) as never;
 	const body = { profile, expectedUpdatedAt: '2026-12-26T04:30:00.000Z' };
 
-	it('asks the company’s own save, with who asks and whether they may, and hands it to the ledger', async () => {
+	it('asks the company’s own save, with who asks, whether they may and how a detail changed, and hands it to the ledger', async () => {
 		const ready = { profile, save: async () => undefined };
 		const profileToSave = vi.fn(async (..._asked: unknown[]) => ready);
 		const saveWithBooks = vi.fn(async (company: () => Promise<typeof ready>, _by: string | null) => {
@@ -20,11 +20,12 @@ describe('the company saved with its books', () => {
 		);
 		expect(await routes.save(body, person('adm_owner', 'company.edit'))).toBe(profile);
 		expect(await routes.save(body, person('adm_ca', 'accounts_template.edit'))).toBe(profile);
-		expect(await routes.save(body, undefined)).toBe(profile);
+		const change = DetailChange.parse({ kind: 'day', on: '2026-12-26' });
+		expect(await routes.save({ ...body, change }, undefined)).toBe(profile);
 		expect(profileToSave.mock.calls).toEqual([
-			[profile, 'adm_owner', true, body.expectedUpdatedAt],
-			[profile, 'adm_ca', false, body.expectedUpdatedAt],
-			[profile, null, false, body.expectedUpdatedAt],
+			[profile, 'adm_owner', true, body.expectedUpdatedAt, undefined],
+			[profile, 'adm_ca', false, body.expectedUpdatedAt, undefined],
+			[profile, null, false, body.expectedUpdatedAt, change],
 		]);
 		expect(saveWithBooks.mock.calls.map(([, by]) => by)).toEqual(['adm_owner', 'adm_ca', null]);
 	});

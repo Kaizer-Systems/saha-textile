@@ -652,25 +652,17 @@ export class PurchaseEntriesService {
 	}
 
 	/** Damaged pieces go back to the supplier, missing ones become a claim (p08): both as drafts. */
-	private goodsCheckDrafts(
-		entry: PurchaseEntry,
-		math: EntryMathResult,
-		number: string,
-		actor: string | null,
-	): PurchaseReturn[] {
+	private goodsCheckDrafts(entry: PurchaseEntry, number: string, actor: string | null): PurchaseReturn[] {
 		const now = new Date().toISOString();
 		const draft = (
 			kind: 'return_goods' | 'short_supply',
 			reason: PurchaseReturn['reason'],
 			picks: Array<{ line: PurchaseEntry['lines'][number]; quantity: number }>,
 		): PurchaseReturn => {
-			const totals = computeReturnTotals(
-				entry.taxType,
-				picks.map(({ line, quantity }) => ({
-					quantity,
-					unitCostPerStockUnitINR: perStockUnit(math, line.lineId),
-					gstRatePct: line.gstRatePct,
-				})),
+			// Worked out again when it is sent or written off, by what other returns have taken by then.
+			const { lines: figures, ...totals } = computeReturnTotals(
+				entry,
+				picks.map(({ line, quantity }) => ({ entryLineId: line.lineId, quantity })),
 			);
 			return {
 				id: `pr_${randomUUID()}`,
@@ -693,8 +685,8 @@ export class PurchaseEntriesService {
 						.join('; ') || null,
 				photoAssetIds: picks.flatMap(({ line }) => line.damagePhotoAssetIds),
 				lines: picks.map(({ line, quantity }, index) => ({
-					// computeReturnTotals gives one row per pick, in order.
-					...Object.assign({ taxableINR: 0, taxINR: 0, totalINR: 0 }, totals.lines[index]),
+					// One row of figures for each pick, in order.
+					...(figures[index] as (typeof figures)[number]),
 					lineId: `prl_${randomUUID()}`,
 					entryLineId: line.lineId,
 					productId: line.productId,
@@ -705,14 +697,9 @@ export class PurchaseEntriesService {
 					soldBy: line.soldBy,
 					imageUrl: line.imageUrl,
 					quantity,
-					unitCostINR: perStockUnit(math, line.lineId),
 					gstRatePct: line.gstRatePct,
 				})),
-				taxableINR: totals.taxableINR,
-				cgstINR: totals.cgstINR,
-				sgstINR: totals.sgstINR,
-				igstINR: totals.igstINR,
-				totalINR: totals.totalINR,
+				...totals,
 				challanNumber: null,
 				courier: null,
 				docket: null,
@@ -935,7 +922,7 @@ export class PurchaseEntriesService {
 				// Counted in the step that brings the units in, so the count and the stock are never one without the other.
 				for (const { productId, units } of arriving) await this.products.addReceived(productId, units, context);
 
-				const drafts = this.goodsCheckDrafts({ ...built.entry, lines: postedLines }, built.math, number, actor);
+				const drafts = this.goodsCheckDrafts({ ...built.entry, lines: postedLines }, number, actor);
 				for (const draft of drafts) await this.returns.save(draft, null, context);
 
 				// Goods that came before a stock count that has been posted: what it found over is these pieces, so they

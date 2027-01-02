@@ -1,4 +1,3 @@
-import { type HttpContext } from '@angular/common/http';
 import { type Type } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, Router, convertToParamMap } from '@angular/router';
@@ -12,10 +11,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { BusinessesGateway } from '@core/business/businesses.gateway';
 import { PartyOpeningsGateway } from '@core/business/party-openings.gateway';
-import { ONCE_ITEM, ONCE_STEP } from '@core/interceptors/request-flags';
 import { PurchasingGateway } from '@core/purchasing/purchasing.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { OrderSending } from '@features/purchasing/purchase-order/order-sending';
+import { DetailChanges } from '@shared/components/detail-change/detail-changes';
 
 import { BusinessForm } from './business-form';
 import { BusinessList } from './business-list';
@@ -23,7 +23,8 @@ import { BusinessPage } from './business-page';
 import { BusinessReceiptPopup } from './business-receipt-popup';
 import { BusinessStandingPopup } from './business-standing-popup';
 
-import type { Business, LedgerStatementRow } from '@saha-textile/contracts';
+import type { OwnAddressBook } from '@features/customer/form-customer/customer-address-popup';
+import type { Business, BusinessCreate, LedgerStatementRow } from '@saha-textile/contracts';
 
 /** Each query is a stand-in read from `h`; the popups answer what `h` says. */
 const h = vi.hoisted(() => ({
@@ -157,6 +158,26 @@ const popupRef = (result: unknown) => {
 	return { componentInstance: instance, result: promise };
 };
 
+/** The address window with Save pressed on what was typed: it closes once the page kept it, else it says why. */
+const addressWindow = (address: object) => {
+	const said: string[] = [];
+	let close = (_kept: object | null): void => undefined;
+	const result = new Promise<object | null>((done) => (close = done));
+	const start = vi.fn(async ({ own }: { own?: OwnAddressBook }) => {
+		const refused = await own?.save(address as never).then(
+			() => null,
+			(error: unknown) => own.said(error),
+		);
+		if (refused) said.push(refused);
+		// Refused, the person closes it in the end.
+		close(refused ? null : address);
+	});
+	return { ref: { componentInstance: { start }, result } as never, said, start };
+};
+/** Somebody else saved the business since this form was opened. */
+const savedSince = () =>
+	throwError(() => ({ error: { issues: [{ code: 'stale_revision', path: 'revision', message: 'x' }] } }));
+
 interface Setup {
 	id?: string | null;
 	permissions?: string[];
@@ -166,9 +187,9 @@ interface Setup {
 function services(options: Setup = {}) {
 	const gateway = {
 		get: vi.fn(() => of(business())),
-		save: vi.fn((_id: string | null, _body: unknown) => of(business({ id: 'biz_9' }))),
+		save: vi.fn((_id: string, _body: unknown) => of(business({ id: 'biz_9' }))),
+		create: vi.fn((_body: unknown) => of(business({ id: 'biz_9' }))),
 		setStanding: vi.fn((_id: string, _body: unknown) => of(business())),
-		setSetOff: vi.fn((_id: string, _body: unknown) => of(business())),
 		addAddress: vi.fn((_id: string, _body: unknown) => of(business({ addresses: [{ id: 'adr_1' }], revision: 5 }))),
 		replaceAddress: vi.fn(() => of(business({ addresses: [{ id: 'adr_1' }], revision: 6 }))),
 		removeAddress: vi.fn(() => of(business({ addresses: [], revision: 7 }))),
@@ -226,7 +247,8 @@ function services(options: Setup = {}) {
 		{
 			provide: AuthStore,
 			useValue: {
-				permissions: () => options.permissions ?? ['business.assign', 'business.credit', 'business.settle'],
+				permissions: () =>
+					options.permissions ?? ['business.assign', 'business.credit', 'business.hold', 'business.settle'],
 			},
 		},
 		{ provide: ActivatedRoute, useValue: { snapshot: { paramMap: params }, paramMap: of(params) } },
@@ -492,33 +514,56 @@ describe('business form: contacts, set-off and delivery addresses (bz02, so01)',
 		expect(c.addressRows().map((row) => row.label)).toEqual(['Shop 2']);
 	});
 
-	it('adds, replaces and removes the addresses of a saved business', async () => {
+	it('adds, replaces and removes the addresses of a saved business, each from the copy on the form', async () => {
 		const { c, gateway, modals, notifier } = make(BusinessForm);
 		await settle();
+		const opened = (c.body() as { revision: number }).revision;
+		const shop = { label: 'Shop', isDefault: true };
+		const typed = (address: object) => {
+			const made = addressWindow(address);
+			modals.open.mockReturnValueOnce(made.ref);
+			return made;
+		};
+		typed(shop);
 		await c.openAddress();
-		expect(gateway.addAddress).toHaveBeenCalledWith('biz_1', true);
+		expect(gateway.addAddress).toHaveBeenCalledWith('biz_1', { ...shop, revision: opened });
 		expect(c.addresses()).toEqual([{ id: 'adr_1' }]);
+		typed(shop);
 		await c.openAddress({ id: 'adr_1' } as never);
-		expect(gateway.replaceAddress).toHaveBeenCalledWith('biz_1', 'adr_1', true);
-		expect(notifier.showSuccess).toHaveBeenCalledWith('cust_address_saved');
-		gateway.addAddress.mockReturnValueOnce(throwError(() => new Error('down')));
-		await c.openAddress();
-		expect(notifier.showError).toHaveBeenCalled();
+		expect(gateway.replaceAddress).toHaveBeenCalledWith('biz_1', 'adr_1', { ...shop, revision: opened + 1 });
+		expect(notifier.showSuccess).toHaveBeenCalledTimes(2);
 		h.confirm = false;
 		await c.removeAddress({ id: 'adr_1', label: null } as never);
 		expect(gateway.removeAddress).not.toHaveBeenCalled();
 		h.confirm = true;
 		await c.removeAddress({ id: 'adr_1', label: 'Shop' } as never);
+		expect(gateway.removeAddress).toHaveBeenCalledWith('biz_1', 'adr_1', opened + 2);
 		expect(c.addresses()).toEqual([]);
-		gateway.removeAddress.mockReturnValueOnce(throwError(() => new Error('down')));
-		await c.removeAddress({ id: 'adr_1', label: 'Shop' } as never);
-		expect(notifier.showError).toHaveBeenCalledTimes(2);
-		modals.open.mockImplementation(() => popupRef(null) as never);
-		await c.openAddress();
-		expect(gateway.addAddress).toHaveBeenCalledTimes(2);
+		// The mocks answer with any revision: the form goes on from its own save only.
+		expect(c.body()).toMatchObject({ revision: opened + 3 });
+		expect(notifier.showError).not.toHaveBeenCalled();
 	});
 
-	it('changes addresses before the business has loaded without touching its revision', async () => {
+	it('is refused in words when somebody saved the business since, and keeps the copy it was opened from', async () => {
+		const { c, gateway, modals, notifier } = make(BusinessForm);
+		await settle();
+		const before = [c.addresses(), c.body()];
+		gateway.addAddress.mockReturnValueOnce(savedSince());
+		const made = addressWindow({ label: 'Shop', isDefault: false });
+		modals.open.mockReturnValueOnce(made.ref);
+		await c.openAddress();
+		expect(made.said).toEqual(['ship_err_stale_revision']);
+		expect(notifier.showSuccess).not.toHaveBeenCalled();
+		gateway.removeAddress.mockReturnValueOnce(savedSince());
+		await c.removeAddress({ id: 'adr_1', label: 'Shop' } as never);
+		expect(notifier.showError).toHaveBeenCalledExactlyOnceWith('ship_err_stale_revision');
+		gateway.removeAddress.mockReturnValueOnce(throwError(() => new Error('down')));
+		await c.removeAddress({ id: 'adr_1', label: 'Shop' } as never);
+		expect(notifier.showError).toHaveBeenLastCalledWith('ord_action_failed');
+		expect([c.addresses(), c.body()]).toEqual(before);
+	});
+
+	it('opens no address window before the business is read', async () => {
 		const setup = services();
 		setup.gateway.get.mockReturnValue(throwError(() => new Error('down')));
 		TestBed.resetTestingModule();
@@ -527,7 +572,7 @@ describe('business form: contacts, set-off and delivery addresses (bz02, so01)',
 		const c = TestBed.createComponent(BusinessForm).componentInstance;
 		await settle();
 		await c.openAddress();
-		await c.removeAddress({ id: 'adr_1', label: 'Shop' } as never);
+		expect(setup.modals.open).not.toHaveBeenCalled();
 		expect(c.body()).not.toHaveProperty('revision');
 		c.cancel();
 		expect(setup.router.navigate).toHaveBeenCalledWith(['/businesses']);
@@ -535,6 +580,20 @@ describe('business form: contacts, set-off and delivery addresses (bz02, so01)',
 });
 
 describe('business form: saving (bz02, bz05, so01)', () => {
+	const AGREEMENT = {
+		mode: 'agreement',
+		reference: 'STS/1',
+		signedOn: '2026-04-01',
+		validUntil: null,
+		mediaId: 'med_1',
+	};
+	const pickAgreement = (c: BusinessForm) => {
+		c.setOffMode.set('agreement');
+		c.setOffReference.set('STS/1');
+		c.setOffSignedOn.set('2026-04-01');
+		c.setOffCopy.set({ assetId: 'med_1', name: 'a.pdf' });
+	};
+
 	async function ready(options: Setup = {}) {
 		const made = make(BusinessForm, options);
 		await settle();
@@ -600,106 +659,130 @@ describe('business form: saving (bz02, bz05, so01)', () => {
 		expect(c.body().pan).toBeNull();
 	});
 
-	it('asks a reason for a new standing, then saves, sets the set-off and goes to the page', async () => {
+	it('asks a reason for a new standing, then saves it and the set-off with the business, and goes to the page', async () => {
 		const { c, gateway, router, notifier } = await ready();
 		c.form.controls.standing.setValue('blocked');
 		h.reason = null;
 		await c.save();
 		expect(gateway.save).not.toHaveBeenCalled();
 		h.reason = 'Paid late twice';
-		c.setOffMode.set('agreement');
-		c.setOffReference.set('STS/1');
-		c.setOffSignedOn.set('2026-04-01');
-		c.setOffCopy.set({ assetId: 'med_1', name: 'a.pdf' });
+		pickAgreement(c);
 		await c.save();
-		expect(gateway.setStanding).toHaveBeenCalledWith('biz_9', { standing: 'blocked', reason: 'Paid late twice' });
-		expect(gateway.setSetOff).toHaveBeenCalledWith(
-			expect.stringMatching(/^biz_/),
-			expect.objectContaining({ mode: 'agreement', revision: 4 }),
+		expect(gateway.save).toHaveBeenCalledExactlyOnceWith(
+			'biz_1',
+			expect.objectContaining({
+				revision: 4,
+				standing: { standing: 'blocked', reason: 'Paid late twice' },
+				setOff: AGREEMENT,
+			}),
 		);
+		expect(gateway.setStanding).not.toHaveBeenCalled();
 		expect(notifier.showSuccess).toHaveBeenCalledWith('biz_updated');
-		// The set-off answer is the business as it now stands (biz_1 here); the page opens on it.
-		expect(router.navigate).toHaveBeenCalledWith(['/businesses', 'biz_1']);
+		expect(router.navigate).toHaveBeenCalledWith(['/businesses', 'biz_9']);
 		c.cancel();
 		expect(router.navigate).toHaveBeenLastCalledWith(['/businesses', 'biz_1']);
 	});
 
-	it('says in words why the agreement was not saved, the switch having been turned off meanwhile', async () => {
-		const { c, gateway, notifier } = await ready();
-		c.setOffMode.set('agreement');
-		c.setOffReference.set('STS/1');
-		c.setOffSignedOn.set('2026-04-01');
-		c.setOffCopy.set({ assetId: 'med_1', name: 'a.pdf' });
-		const code = 'setoff_switched_off';
-		gateway.setSetOff.mockReturnValueOnce(
-			throwError(() => ({ status: 409, error: { issues: [{ code, message: code, path: 'mode' }] } })),
-		);
+	it('asks what kind of change a new name or address is, then sends the ticked orders again', async () => {
+		const { c, gateway, router, notifier } = await ready();
+		const ask = vi.spyOn(DetailChanges.prototype, 'save').mockResolvedValueOnce(null);
+		const again = vi.spyOn(OrderSending.prototype, 'again').mockResolvedValue(undefined);
+		const before = business();
+		c.onGstinInput('');
+		c.form.patchValue({ legalName: 'Roy and Sons LLP', stateCode: '77', line: '9 Park Street' });
+		c.form.patchValue({ kind: 'unregistered' });
 		await c.save();
-		expect(notifier.showError).toHaveBeenCalledWith('ord_action_failed');
+		expect([gateway.save.mock.calls.length, notifier.showSuccess.mock.calls.length, c.saving()]).toEqual([
+			0,
+			0,
+			false,
+		]);
+		const change = { kind: 'day', on: '2026-12-26', sendAgain: ['po_1'] } as never;
+		ask.mockImplementationOnce(async (_question, save) => ({ saved: await save(change), change }));
+		await c.save();
+		const asked = ask.mock.lastCall?.[0];
+		expect(asked).toMatchObject({
+			subject: { kind: 'business', id: before.id },
+			was: { name: before.legalName, gstin: before.gstin },
+			is: { name: 'Roy and Sons LLP', gstin: null, state: '77' },
+			stateCode: '77',
+		});
+		expect(asked?.is.address).toContain('9 Park Street, ');
+		expect(gateway.save).toHaveBeenLastCalledWith(before.id, expect.objectContaining({ change, revision: 4 }));
+		expect(again).toHaveBeenLastCalledWith(['po_1']);
+		expect(router.navigate).toHaveBeenLastCalledWith(['/businesses', 'biz_9']);
+		ask.mockRestore();
+		again.mockRestore();
 	});
 
-	it('goes over what its own steps saved: the set-off, and a second press after it was refused', async () => {
-		const { c, gateway } = await ready();
-		let revision = 4;
-		const next = (over: object = {}) => of(business({ revision: (revision += 1), ...over }));
-		gateway.save.mockImplementation(() => next());
-		gateway.setStanding.mockImplementation(() =>
-			next({ roles: { customer: { ...business().roles.customer, standing: 'blocked' }, supplier: true } }),
-		);
+	it('never sends the standing of somebody who may not change it', async () => {
+		const { c, gateway } = await ready({ permissions: ['business.credit'] });
+		expect(c.maySetStanding()).toBe(false);
+		// What stands on their form by now is not what they chose: no reason is asked, and it isn't sent.
+		c.form.controls.standing.setValue('blocked');
+		h.reason = 'Never asked';
+		await c.save();
+		expect(gateway.save).toHaveBeenCalledOnce();
+		expect(gateway.save.mock.lastCall?.[1]).not.toHaveProperty('standing');
+	});
+
+	it('keeps everything when the save is refused, and sends all of it again over the same copy', async () => {
+		const { c, gateway, notifier } = await ready();
+		pickAgreement(c);
 		c.form.controls.standing.setValue('blocked');
 		h.reason = 'Paid late twice';
-		c.setOffMode.set('agreement');
-		c.setOffReference.set('STS/1');
-		c.setOffSignedOn.set('2026-04-01');
-		c.setOffCopy.set({ assetId: 'med_1', name: 'a.pdf' });
-		const code = 'stale_revision';
-		gateway.setSetOff.mockReturnValueOnce(
+		gateway.save.mockReturnValueOnce(throwError(() => new Error('down')));
+		await c.save();
+		expect(notifier.showError).toHaveBeenCalledTimes(1);
+		await c.save();
+		const [first, second] = gateway.save.mock.calls.map(([, body]) => body);
+		expect(second).toEqual(first);
+		expect(second).toMatchObject({ revision: 4, standing: { standing: 'blocked' }, setOff: AGREEMENT });
+		expect(notifier.showSuccess).toHaveBeenCalledWith('biz_updated');
+	});
+
+	it('says in words why the agreement was not saved, the switch having been turned off meanwhile', async () => {
+		const { c, gateway, notifier } = await ready();
+		pickAgreement(c);
+		const code = 'setoff_switched_off';
+		gateway.save.mockReturnValueOnce(
 			throwError(() => ({
 				status: 409,
-				error: { error: { issues: [{ code, message: code, path: ['revision'] }] } },
+				error: { error: { issues: [{ code, message: code, path: ['setOff', 'mode'] }] } },
 			})),
 		);
 		await c.save();
-		expect(gateway.setSetOff).toHaveBeenLastCalledWith(
-			expect.any(String),
-			expect.objectContaining({ reference: 'STS/1', revision: 6 }),
-		);
-		await c.save();
-		expect(gateway.save.mock.calls.map(([, sent]) => (sent as { revision: number }).revision)).toEqual([4, 6]);
-		// The standing went in with the first press: it is neither asked for nor saved again.
-		expect(gateway.setStanding).toHaveBeenCalledTimes(1);
-		expect(gateway.setSetOff).toHaveBeenLastCalledWith(
-			expect.any(String),
-			expect.objectContaining({ reference: 'STS/1', revision: 7 }),
-		);
+		expect(notifier.showError).toHaveBeenCalledWith('ord_action_failed');
+		expect(c.serverErrors()).toEqual({ 'setOff.mode': 'ord_action_failed' });
+		// Until the setting is changed.
+		c.setOffMode.set('never');
+		TestBed.tick();
+		expect(c.serverErrors()).toEqual({});
 	});
 
-	it('leaves the set-off alone when unchanged or not allowed, and saves a new business’s typed addresses', async () => {
+	it('leaves the set-off alone when unchanged or not allowed, and saves a new business with its typed addresses', async () => {
 		const plain = await ready({ permissions: ['business.assign', 'business.credit'] });
-		plain.c.setOffMode.set('agreement');
-		plain.c.setOffReference.set('STS/1');
-		plain.c.setOffSignedOn.set('2026-04-01');
-		plain.c.setOffCopy.set({ assetId: 'med_1', name: 'a.pdf' });
+		pickAgreement(plain.c);
 		await plain.c.save();
-		expect(plain.gateway.setSetOff).not.toHaveBeenCalled();
+		const sent = ({ gateway }: typeof plain) => gateway.save.mock.lastCall?.[1];
+		expect(sent(plain)).not.toHaveProperty('setOff');
 		const unchanged = await ready();
 		await unchanged.c.save();
-		expect(unchanged.gateway.setSetOff).not.toHaveBeenCalled();
+		expect(sent(unchanged)).not.toHaveProperty('setOff');
 		const customerOnly = await ready();
 		customerOnly.c.form.controls.sellsToUs.setValue(false);
 		await customerOnly.c.save();
-		expect(customerOnly.gateway.setSetOff).not.toHaveBeenCalled();
+		expect(sent(customerOnly)).not.toHaveProperty('setOff');
 		const incomplete = await ready();
 		incomplete.c.setOffMode.set('agreement');
 		await incomplete.c.save();
 		// Nothing is saved without the agreement it asks for, neither the setting nor the business.
 		expect(incomplete.gateway.save).not.toHaveBeenCalled();
-		expect(incomplete.gateway.setSetOff).not.toHaveBeenCalled();
 		const supplierOnly = await ready();
 		supplierOnly.c.form.controls.buysFromUs.setValue(false);
 		supplierOnly.c.form.controls.standing.setValue('blocked');
 		await supplierOnly.c.save();
-		expect(supplierOnly.gateway.setStanding).not.toHaveBeenCalled();
+		expect(sent(supplierOnly)).not.toHaveProperty('standing');
 		const created = await ready({ id: null });
 		created.c.form.patchValue({ legalName: 'New', line: 'L', pin: '700001', kind: 'unregistered' });
 		created.c.draftAddresses.set([
@@ -707,63 +790,70 @@ describe('business form: saving (bz02, bz05, so01)', () => {
 			{ id: 'draft_b', body: { label: 'B' } as never },
 		]);
 		await created.c.save();
-		expect(created.gateway.addAddress).toHaveBeenCalledTimes(2);
+		const typed = expect.objectContaining({ legalName: 'New', addresses: [{ label: 'A' }, { label: 'B' }] });
+		expect(created.gateway.create).toHaveBeenCalledExactlyOnceWith(typed);
+		expect(created.gateway.addAddress).not.toHaveBeenCalled();
 		expect(created.notifier.showSuccess).toHaveBeenCalledWith('biz_created');
 		created.c.form.controls.legalName.setValue('');
 		await created.c.save();
-		expect(created.gateway.save).toHaveBeenCalledTimes(1);
+		expect(created.gateway.create).toHaveBeenCalledTimes(1);
 	});
 
-	it('sends every step under its own name again when an address failed, so that nothing is added twice', async () => {
-		const { c, gateway, notifier } = await ready({ id: null });
+	it('says why a typed address was refused on its card and in its window, and sends all of it again', async () => {
+		const { c, gateway, modals, notifier } = await ready({ id: null });
 		c.form.patchValue({ legalName: 'New', line: 'L', pin: '700001', kind: 'unregistered' });
-		c.draftAddresses.set([
-			{ id: 'draft_a', body: { label: 'A' } as never },
-			{ id: 'draft_b', body: { label: 'B' } as never },
+		const [shop, godown] = ['A', 'B'].map((label) => ({ id: `draft_${label}`, body: { label } as never }));
+		c.draftAddresses.set([shop, godown] as never);
+		TestBed.tick();
+		const pin = { path: ['addresses', '1', 'postalCode'], code: 'pin_unknown', message: 'x' };
+		gateway.create.mockReturnValueOnce(throwError(() => ({ error: { error: { issues: [pin] } } })));
+		await c.save();
+		expect(notifier.showError).toHaveBeenCalledExactlyOnceWith('cust_address_not_saved');
+		const lines = (row: unknown) =>
+			(['address', 'postalCode', 'phone'] as const).map((line) => c.refusedOn(row as never, line));
+		const [first, second] = c.addressRows();
+		expect([lines(first), lines(second)]).toEqual([
+			[[], [], []],
+			[[], [expect.stringContaining('ord_pin_unknown')], []],
 		]);
-		const fine = gateway.addAddress.getMockImplementation() as never;
-		gateway.addAddress.mockImplementationOnce(fine).mockReturnValueOnce(throwError(() => new Error('down')));
+		const { ref, start } = addressWindow({ label: 'B' });
+		modals.open.mockReturnValueOnce(ref);
+		await c.openAddress(second);
+		expect(start).toHaveBeenCalledWith(
+			expect.objectContaining({ refused: [{ box: 'postalCode', code: 'pin_unknown', params: {} }] }),
+		);
+		TestBed.tick();
+		// Typed again, its card says nothing any more.
+		expect(lines(c.addressRows()[1])).toEqual([[], [], []]);
 		await c.save();
-		expect(notifier.showError).toHaveBeenCalledTimes(1);
-		await c.save();
+		expect(gateway.create.mock.calls.map(([body]) => (body as BusinessCreate).addresses)).toEqual(
+			Array(2).fill([{ label: 'A' }, { label: 'B' }]),
+		);
 		expect(notifier.showSuccess).toHaveBeenCalledWith('biz_created');
-		const said = (call: unknown[]) => {
-			const context = call.at(-1) as HttpContext;
-			return [context.get(ONCE_STEP), context.get(ONCE_ITEM)];
-		};
-		expect(gateway.save.mock.calls.map(said)).toEqual([
-			[true, null],
-			[true, null],
-		]);
-		expect(gateway.addAddress.mock.calls.map(said)).toEqual([
-			[true, 'draft_a'],
-			[true, 'draft_b'],
-			[true, 'draft_a'],
-			[true, 'draft_b'],
-		]);
 	});
 
-	it('puts each refusal beside its field', async () => {
+	it('puts each refusal beside its field, until something on the form is changed', async () => {
 		const { c, gateway, notifier } = await ready();
-		gateway.save.mockReturnValueOnce(
-			throwError(() => ({
-				error: {
-					issues: [
-						{ code: 'gstin_taken', message: 'Already used', path: ['gstin'] },
-						{ code: 'pin_bad', message: 'Bad PIN', path: ['registeredAddress', 'pin'] },
-						{ code: 'name_long', message: 'Too long' },
-					],
-				},
-			})),
-		);
+		const issues = [
+			{ code: 'gstin_taken', message: 'Already used', path: ['gstin'] },
+			{ code: 'zone_unknown', message: 'That zone does not exist', path: ['customer', 'zoneId'] },
+			{ code: 'name_long', message: 'Too long', path: ['legalName'] },
+			{ code: 'name_short', message: 'Too short', path: ['legalName'] },
+		];
+		const refuse = () => gateway.save.mockReturnValueOnce(throwError(() => ({ error: { error: { issues } } })));
+		refuse();
 		await c.save();
-		expect(c.serverErrors()['gstin']).toBe('Already used');
-		expect(Object.values(c.serverErrors())).toContain('Bad PIN');
-		expect(Object.values(c.serverErrors())).toContain('Too long');
-		expect(notifier.showError).toHaveBeenCalled();
+		const all = { gstin: 'Already used', 'customer.zoneId': 'That zone does not exist', legalName: 'Too long' };
+		expect(c.serverErrors()).toEqual(all);
+		expect(notifier.showError).toHaveBeenCalledExactlyOnceWith('Already used');
 		expect(c.saving()).toBe(false);
 		c.onGstinInput('19AABCR1234F1Z5');
 		expect(c.serverErrors()['gstin']).toBeUndefined();
+		refuse();
+		await vi.advanceTimersByTimeAsync(350);
+		await c.save();
+		c.form.controls.zoneId.setValue('zone_w');
+		expect(c.serverErrors()).toEqual({});
 	});
 });
 

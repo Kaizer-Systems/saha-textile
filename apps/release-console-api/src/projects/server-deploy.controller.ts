@@ -147,17 +147,19 @@ export class ServerDeployController {
 				{ rotate, restartDatabase, action, tag },
 			),
 		);
-		if (rotate)
-			this.projects.setRotation(p, r, env, {
-				...this.projects.rotation(p, r, env),
-				requestedAt: new Date().toISOString(),
-			});
 		const what = deployWhat({ action, tag, rotate, restartDatabase });
-		this.store.audit(
-			c.project.id,
-			action === 'rollback' ? 'server-rollback-started' : 'server-deploy-started',
-			`${c.repo.name} · ${c.env.label} → GitHub environment ${c.target} · ${what}${allowBlank.length ? ` · allowed blank: ${allowBlank.join(', ')}` : ''}`,
-		);
+		this.store.step(() => {
+			if (rotate)
+				this.projects.setRotation(p, r, env, {
+					...this.projects.rotation(p, r, env),
+					requestedAt: new Date().toISOString(),
+				});
+			this.store.audit(
+				c.project.id,
+				action === 'rollback' ? 'server-rollback-started' : 'server-deploy-started',
+				`${c.repo.name} · ${c.env.label} → GitHub environment ${c.target} · ${what}${allowBlank.length ? ` · allowed blank: ${allowBlank.join(', ')}` : ''}`,
+			);
+		});
 		return { ok: true };
 	}
 

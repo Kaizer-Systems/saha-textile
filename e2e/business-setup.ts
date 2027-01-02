@@ -90,6 +90,9 @@ export async function ensurePounds(): Promise<void> {
 	});
 }
 
+/** The GSTIN of the shop's one registration: a fixed number, so two workers never make two. */
+export const SHOP_GSTIN = '19AAPFS4821K1ZM';
+
 /**
  * The warehouse online orders ship from, whose stock the website sells: the one that stands there, or the specs' own,
  * made in this State when a fresh database has none. Its id.
@@ -119,28 +122,22 @@ export async function ensureWarehouse(api: AdminApi, stateCode: string): Promise
 
 /**
  * Purchases wait for the shop's GSTIN (audit MC-05: no home State is assumed), and a fresh database has none. In this
- * order, so the place Shop details would make on its own never becomes the default stock location: a warehouse that
- * ships online first (when there is none), then Shop details with a West Bengal test GSTIN (when none is saved).
- * `shop-details.admin.spec.ts` empties that record, so it runs in its own project after the admin specs.
+ * order: a warehouse that ships online first (when there is none), then a GST registration in West Bengal, which Settings
+ * › Shop details and every paper read the GSTIN from.
  */
-export async function ensureShopDetails(api: AdminApi, gstin: string): Promise<void> {
-	await ensureWarehouse(api, gstin.slice(0, 2));
-	const shop = await api.ok<{ homeStateCode: string | null; updatedAt: string | null }>(
-		'GET',
-		'/admin/settings/shop-details',
-	);
-	if (shop.homeStateCode) return;
-	await api.ok('PUT', '/admin/settings/shop-details', {
+export async function ensureShopDetails(api: AdminApi): Promise<void> {
+	await ensureWarehouse(api, SHOP_GSTIN.slice(0, 2));
+	const home = async () =>
+		(await api.ok<{ homeStateCode: string | null }>('GET', '/admin/settings/shop-details')).homeStateCode;
+	if (await home()) return;
+	// Another worker may be adding the same one: whichever saves first, one is there after.
+	await api.try('POST', '/admin/company/registrations', {
+		gstin: SHOP_GSTIN,
 		legalName: 'Saha Textile',
-		tradeName: '',
-		gstin,
-		address: '14 Hazra Road, Kalighat',
-		city: 'Kolkata',
-		pin: '700026',
-		phone: '',
-		email: '',
-		expectedUpdatedAt: shop.updatedAt,
+		tradeName: 'Saha Textile',
+		terms: { from: '2025-04-01', kind: 'regular', scheme: 'monthly' },
 	});
+	expect(await home(), 'the home State of the shop').toBe(SHOP_GSTIN.slice(0, 2));
 }
 
 /**
@@ -165,10 +162,10 @@ export const UPI_METHOD = 'pm_upi';
  * Settings › Payment methods for the place the payment is taken at, and someone with a single location is simply at
  * it (the header pill, 23 Dec 2026), so the cards are the shop's own methods and UPI is greyed, "Needs a bank in
  * Settings › Payment methods", until it pays into one. So, each step checked first and safe on two workers at once:
- * the warehouse and Shop details (`ensureShopDetails`), the books, a bank account, and UPI paying into it from today.
+ * the warehouse and the shop's GSTIN (`ensureShopDetails`), the books, a bank account, and UPI paying into it from today.
  */
 export async function ensureShopTakesUpi(api: AdminApi): Promise<void> {
-	await ensureShopDetails(api, gstinFor('19', 'AAPFS'));
+	await ensureShopDetails(api);
 	const chart = await api.ok<{ groups: unknown[] }>('GET', '/admin/accounts/chart');
 	if (!chart.groups.length) {
 		const books = await api.try('POST', '/admin/accounts/templates/set-up-books');
@@ -218,25 +215,16 @@ export async function ensureShopTakesUpi(api: AdminApi): Promise<void> {
  */
 export async function ensureShopMakesTaxInvoices(api: AdminApi): Promise<void> {
 	await ensureShopTakesUpi(api);
-	const shop = await api.ok<{ gstin: string | null }>('GET', '/admin/settings/shop-details');
-	const registrations = async () =>
-		listOf(await api.ok<Json[] | { items: Json[] }>('GET', '/admin/company/registrations'));
-	let registration = (await registrations())[0];
-	if (!registration) {
-		await api.ok('POST', '/admin/company/registrations', {
-			gstin: shop.gstin,
-			legalName: 'Saha Textile',
-			tradeName: 'Saha Textile',
-			terms: { from: '2025-04-01', kind: 'regular', scheme: 'monthly' },
-		});
-		registration = (await registrations())[0];
-	}
+	const registration = listOf(await api.ok<Json[] | { items: Json[] }>('GET', '/admin/company/registrations'))[0];
 	expect(registration?.id, 'the shop’s GST registration').toBeTruthy();
-	const warehouse = listOf(await api.ok<Json[] | { items: Json[] }>('GET', '/admin/locations')).find(
-		(row) => row['warehouse'] && row['shipsOnline'],
-	);
-	if (!warehouse) throw new Error('No warehouse that ships online orders');
-	if (!warehouse['gstRegistrationId']) {
+	// Another worker may link the warehouse or switch the feature on at this very moment: a save over its own is refused,
+	// and what it saved is read again.
+	await expect(async () => {
+		const warehouse = listOf(await api.ok<Json[] | { items: Json[] }>('GET', '/admin/locations')).find(
+			(row) => row['warehouse'] && row['shipsOnline'],
+		);
+		if (!warehouse) throw new Error('No warehouse that ships online orders');
+		if (warehouse['gstRegistrationId']) return;
 		// The list's row carries figures of its own beside the location's fields; the save takes the fields.
 		const {
 			id,
@@ -255,12 +243,14 @@ export async function ensureShopMakesTaxInvoices(api: AdminApi): Promise<void> {
 			gstRegistrationId: registration?.id,
 			expectedUpdatedAt: updatedAt,
 		});
-	}
+	}).toPass({ timeout: 10_000 });
 	type Features = { rows: Array<{ key: string; on: boolean }>; updatedAt: string | null };
-	const features = await api.ok<Features>('GET', '/admin/company/features');
-	if (features.rows.find((row) => row.key === 'tax_invoices')?.on) return;
-	const on = Object.fromEntries(features.rows.map((row) => [row.key, row.on || row.key === 'tax_invoices']));
-	await api.ok('PUT', '/admin/company/features', { on, expectedUpdatedAt: features.updatedAt });
+	await expect(async () => {
+		const features = await api.ok<Features>('GET', '/admin/company/features');
+		if (features.rows.find((row) => row.key === 'tax_invoices')?.on) return;
+		const on = Object.fromEntries(features.rows.map((row) => [row.key, row.on || row.key === 'tax_invoices']));
+		await api.ok('PUT', '/admin/company/features', { on, expectedUpdatedAt: features.updatedAt });
+	}).toPass({ timeout: 10_000 });
 }
 
 /**
@@ -308,21 +298,24 @@ export const ensureBooksTakeLastMonth = (api: AdminApi): Promise<void> =>
 
 /** The bank account the shop's money comes to and is paid from, where nobody has set one: the first of its accounts. */
 export async function ensureMoneyLands(api: AdminApi): Promise<void> {
-	const {
-		updatedAt: expectedUpdatedAt,
-		updatedBy: _by,
-		...landing
-	} = await api.ok<Json>('GET', '/admin/accounts/money-landing');
-	if (landing['receivedByBank'] && landing['paidByBank']) return;
-	const { items } = await api.ok<{ items: Json[] }>('GET', '/admin/accounts/banks');
-	const bank = items[0]?.['ledgerId'] ?? items[0]?.id;
-	expect(bank, 'a bank account of the shop').toBeTruthy();
-	await api.ok('PUT', '/admin/accounts/money-landing', {
-		...landing,
-		receivedByBank: landing['receivedByBank'] ?? bank,
-		paidByBank: landing['paidByBank'] ?? bank,
-		expectedUpdatedAt,
-	});
+	// Another worker may set them at this very moment: a save over its own is refused, and what it set is read again.
+	await expect(async () => {
+		const {
+			updatedAt: expectedUpdatedAt,
+			updatedBy: _by,
+			...landing
+		} = await api.ok<Json>('GET', '/admin/accounts/money-landing');
+		if (landing['receivedByBank'] && landing['paidByBank']) return;
+		const { items } = await api.ok<{ items: Json[] }>('GET', '/admin/accounts/banks');
+		const bank = items[0]?.['ledgerId'] ?? items[0]?.id;
+		expect(bank, 'a bank account of the shop').toBeTruthy();
+		await api.ok('PUT', '/admin/accounts/money-landing', {
+			...landing,
+			receivedByBank: landing['receivedByBank'] ?? bank,
+			paidByBank: landing['paidByBank'] ?? bank,
+			expectedUpdatedAt,
+		});
+	}).toPass({ timeout: 10_000 });
 }
 
 /**

@@ -8,19 +8,18 @@ import {
 	type Json,
 } from './business-setup';
 import { withDatabase } from './database';
-import { STAINED, markPiece, packFromNotes, placeOrder, stockAt, takeByUpi, type StockOutNote } from './order-steps';
-import { copyProduct } from './product-copy';
 import {
-	ACCEPTED_COOKIES,
-	ADMIN,
-	ADMIN_STATE,
-	SHOP,
-	buyBoxReady,
-	openDropdown,
-	pickFrom,
-	signedIn,
-	typeInPicker,
-} from './support';
+	STAINED,
+	markPiece,
+	packFromNotes,
+	pickBuyer,
+	placeOrder,
+	stockAt,
+	takeByUpi,
+	type StockOutNote,
+} from './order-steps';
+import { copyProduct } from './product-copy';
+import { ACCEPTED_COOKIES, ADMIN, ADMIN_STATE, SHOP, buyBoxReady, openDropdown, pickFrom, signedIn } from './support';
 
 /**
  * From a paid order to its tax invoice when not everything goes as ordered (Order to invoice brief, approved 22 and 23
@@ -614,9 +613,7 @@ test.describe('From a paid order to its tax invoice, when a piece can’t go or 
 		// Picture 28: staff's checkout.
 		await page.goto(`${ADMIN}/order/create`);
 		await page.waitForLoadState('networkidle');
-		await page.locator('app-order-buyer-card .select2-selection').click();
-		await typeInPicker(page, COUPON_BUYER.email);
-		await page.locator('.select2-results__option', { hasText: COUPON_BUYER.email }).click();
+		await pickBuyer(page, COUPON_BUYER.email);
 		await page.locator('#order_search').fill(priced.sku);
 		await expect(page.locator('app-order-product-card')).toHaveCount(1);
 		await page.locator('app-order-product-card button.add-button:not([disabled])').click();

@@ -28,8 +28,18 @@ export const LISTS: readonly [file: string, repository: string, method: string, 
 	['content.repository', 'MongoReviewRepository', 'listApprovedForProduct', ['p1', PAGE], true],
 	['content.repository', 'MongoReviewRepository', 'list', [PAGE], true],
 	['customer.repository', 'MongoCustomerRepository', 'list', [{ ...PAGE, status: 'active' }], true],
+	// The papers of many collections as one list: sorted together, so no index can hold its order.
+	[
+		'detail-papers.repository',
+		'MongoDetailPapers',
+		'list',
+		[{ kind: 'company' }, { skip: 20, limit: 20, without: [] }],
+	],
 	['edocs.repository', 'MongoEDocRepository', 'list', [{ ...PAGE, kind: 'einvoice', gstin: 'g' }], true],
 	['edocs.repository', 'MongoEDocRepository', 'listCalls', [null, 2, 20], true],
+	// One list in two places: while the file comes in, and for good once it counts.
+	['file-import.repository', 'MongoFileImportRowRepository', 'listed', ['coming_in', PAGE]],
+	['file-import.repository', 'MongoFileImportRowRepository', 'listed', ['counts', PAGE], true],
 	['gift-card.repository', 'MongoGiftCardRepository', 'listCards', [{ ...PAGE, search: '', filter: 'all' }], true],
 	['gift-card.repository', 'MongoGiftCardRepository', 'entriesOfCustomer', ['c1', PAGE], true],
 	['gov-corrections.repository', 'MongoGovCorrectionRepository', 'list', [{ ...PAGE, filter: 'open', search: '' }]],

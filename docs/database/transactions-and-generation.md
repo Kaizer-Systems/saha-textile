@@ -4,7 +4,7 @@ wide: true
 description: How atomic writes work, and how the database catalogue is generated.
 status: implemented
 audience: [beginner, backend, operator]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 source_of_truth:
     - packages/adapters-db-mongo/src
     - packages/adapters-db-mongo/scripts/generate-catalogue.ts
@@ -64,58 +64,59 @@ sequenceDiagram
 
 Each workflow below opens one unit of work, and every record named commits or rolls back together.
 
-| Workflow                                                          | Records that commit together                                                                                                           |
-| ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| Signup finalisation                                               | Customer, password credential, provider identity                                                                                       |
-| Contact-change confirmation                                       | Proof consumption, identifier change, other sessions ended, audit record                                                               |
-| Password reset                                                    | Link used up, password, staff PIN held back, every session ended                                                                       |
-| Sign-in                                                           | The account held as it was checked, the session, a staff sign-in's audit record                                                        |
-| Activation and email links                                        | Link used up, status and proven address, terms and offers, the password typed                                                          |
-| A staff account switched off                                      | Status, invitations withdrawn, sessions ended, audit record                                                                            |
-| Customer soft delete and restore                                  | Status change, provider release, offers, sessions, links and codes ended, audit record                                                 |
-| A customer's sign-in address, by staff                            | Address, offers to the old one, sessions, links and codes ended, audit record                                                          |
-| Admin invite                                                      | Invite, audit record, its email on the waiting list                                                                                    |
-| An order's status, payment or parcel that is told to the customer | The change, and its message on the waiting list                                                                                        |
-| A new sign-in address asked for or set                            | The request or the change, the warning to the old address on the waiting list                                                          |
-| A guest's newsletter request                                      | The consent record, its confirmation email on the waiting list                                                                         |
-| Product save and discontinuation                                  | Product, variants, its questions, the products it offers, redirect for a changed address                                               |
-| Product deletion                                                  | Product, variants, set, its questions, the products it offers, redirects, drafts, audit record                                         |
-| A set's Build and Price rules                                     | The set, the photos its product shows, audit record                                                                                    |
-| FAQ, customer questions, sharing settings                         | The entry, the answer or the settings with the Brand Kit's X address, audit record                                                     |
-| Category save or deletion                                         | Category, the line of parents of those under it, menu places, HSN of its products, audit record                                        |
-| Draft product from a supplier's bill line                         | Product, its variant, the supplier's code for it, audit record                                                                         |
-| A supplier or a business account                                  | The account, its places and copied names, one audit line per field that changed                                                        |
-| Staff's change of a customer                                      | Name, status, offers, addresses, search words of their orders, audit record                                                            |
-| A page's layout that goes live, now or later                      | Its linked blocks' content as a revision, the schedule, the revision's mark, the layout's pointer, the review answered, audit record   |
-| A Go Live that waits for its pictures                             | Off the waiting list, on the schedule or dropped, audit record                                                                         |
-| A draft, a name, the settings or a saved block of a page          | The record, its hold on the categories and tags it shows, audit record                                                                 |
-| A legal page                                                      | The page, the version it replaces, audit record                                                                                        |
-| A blog post                                                       | The post, the redirect from its old address, its cover's words, its hold on its categories and tags, audit record                      |
-| A blog category or tag deleted                                    | The term, its place on every post, audit record                                                                                        |
-| A mailbox's sign-in, its people, its signature or a saved reply   | The record, for a sign-in its encrypted key too, audit record                                                                          |
-| An Inbox message taken back, or sent by Gmail                     | Its row in the outbox, audit record                                                                                                    |
-| A settings page                                                   | The settings, what follows from them, audit record                                                                                     |
-| The day's exchange rates                                          | Every rate, what the page shows of the fetch, audit record                                                                             |
-| Review moderation and edit                                        | Review decision, its photos, product rating aggregate, audit record                                                                    |
-| A save on the Media page                                          | The file, folder, link, profile, role or setting, audit record                                                                         |
-| A photo replaced, renamed or given a focal point                  | The point or the words, the run that makes its files again, audit record                                                               |
-| A Replace put in place                                            | The photo's new files, the list of old ones, the email pictures it leaves, its cuts waiting to be cut again                            |
-| Files deleted for good                                            | A hundred records, their stars and share links, the email pictures they leave, audit record                                            |
-| Shop order placement                                              | Order number, stock reservation, the order, the wallet spend and the order's updated totals                                            |
-| A gateway's payment on a shop order                               | The attempt's answer, the payment, its books voucher, the pieces kept, the order placed, its mark for staff, its pieces out of the bag |
-| A shop order with nothing left to pay                             | The order placed, its coupon uses, its pieces out of the bag                                                                           |
-| A payment held for a person                                       | The reason on the attempt, the mark on its order                                                                                       |
-| An e-invoice or e-way bill number on an order or transfer         | The number, its e-document record, the end of the record it replaces, the activity log's row                                           |
-| A new vehicle, an extension or a cancel of an e-way bill          | The record, the copy on its order or transfer, the by-hand row of the activity log                                                     |
-| Another place an order ships from                                 | The pieces kept there, the order, the transfer requests for the missing ones, audit record                                             |
-| Credit notes, returns and refund vouchers                         | Document number, stock put back, books voucher, the order's account and the document itself                                            |
-| Payment disputes                                                  | The dispute, its books voucher, the wallet hold and the note on the order                                                              |
-| Posting a voucher by hand                                         | The voucher with its lines, and deletion of the draft it was posted from                                                               |
-| The books set up from the templates                               | The chart's groups and ledgers, the installed templates, the turn of the company's kind                                                |
-| A ledger or a group added, changed or switched off                | The record, audit record                                                                                                               |
-| Shutting a month, or marking a return filed                       | The locks or the filing, the turn of each month they shut, audit record                                                                |
-| Locking a month's attendance                                      | Every person's row of the month, the penalties counted, the turn of the month, audit record                                            |
-| Stock transfers                                                   | Document number, the transfer, its log entry and the stock and voucher steps of each stage                                             |
+| Workflow                                                          | Records that commit together                                                                                                                               |
+| ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Signup finalisation                                               | The codes used up, customer, password credential, provider identity, consent                                                                               |
+| Contact-change confirmation                                       | Proof consumption, identifier change, other sessions ended, audit record                                                                                   |
+| Password reset                                                    | Link used up, password, staff PIN held back, every session ended                                                                                           |
+| Sign-in                                                           | The account held as it was checked, the session, a staff sign-in's audit record                                                                            |
+| Activation and email links                                        | Link used up, status and proven address, terms and offers, the password typed                                                                              |
+| A staff account switched off                                      | Status, invitations withdrawn, sessions ended, audit record                                                                                                |
+| Edit User                                                         | Names, role, locations, on or off, one audit record for each part                                                                                          |
+| Customer soft delete and restore                                  | Status change, provider release, offers, sessions, links and codes ended, audit record                                                                     |
+| A customer's sign-in address, by staff                            | Address, offers to the old one, sessions, links and codes ended, audit record                                                                              |
+| Admin invite                                                      | Invite, audit record, its email on the waiting list                                                                                                        |
+| An order's status, payment or parcel that is told to the customer | The change, and its message on the waiting list                                                                                                            |
+| A new sign-in address asked for or set                            | The request or the change, the warning to the old address on the waiting list                                                                              |
+| A guest's newsletter request                                      | The consent record, its confirmation email on the waiting list                                                                                             |
+| Product save and discontinuation                                  | Product, variants, its questions, the products it offers, redirect for a changed address                                                                   |
+| Product deletion                                                  | Product, variants, set, its questions, the products it offers, redirects, drafts, audit record                                                             |
+| A set's Build and Price rules                                     | The set, the photos its product shows, audit record                                                                                                        |
+| FAQ, customer questions, sharing settings                         | The entry, the answer or the settings with the Brand Kit's X address, audit record                                                                         |
+| Category save or deletion                                         | Category, the line of parents of those under it, menu places, HSN of its products, audit record                                                            |
+| Draft product from a supplier's bill line                         | Product, its variant, the supplier's code for it, audit record                                                                                             |
+| A supplier or a business account                                  | The account, its places and copied names, one audit line per field that changed                                                                            |
+| Staff's change of a customer                                      | Name, status, offers, addresses, search words of their orders, audit record                                                                                |
+| A page's layout that goes live, now or later                      | Its linked blocks' content as a revision, the schedule, the revision's mark, the layout's pointer, the review answered, audit record                       |
+| A Go Live that waits for its pictures                             | Off the waiting list, on the schedule or dropped, audit record                                                                                             |
+| A draft, a name, the settings or a saved block of a page          | The record, its hold on the categories and tags it shows, audit record                                                                                     |
+| A legal page                                                      | The page, the version it replaces, audit record                                                                                                            |
+| A blog post                                                       | The post, the redirect from its old address, its cover's words, its hold on its categories and tags, audit record                                          |
+| A blog category or tag deleted                                    | The term, its place on every post, audit record                                                                                                            |
+| A mailbox's sign-in, its people, its signature or a saved reply   | The record, for a sign-in its encrypted key too, audit record                                                                                              |
+| An Inbox message taken back, or sent by Gmail                     | Its row in the outbox, audit record                                                                                                                        |
+| A settings page                                                   | The settings, what follows from them, audit record                                                                                                         |
+| The day's exchange rates                                          | Every rate, what the page shows of the fetch, audit record                                                                                                 |
+| Review moderation and edit                                        | Review decision, its photos, product rating aggregate, audit record                                                                                        |
+| A save on the Media page                                          | The file, folder, link, profile, role or setting, audit record                                                                                             |
+| A photo replaced, renamed or given a focal point                  | The point or the words, the run that makes its files again, audit record                                                                                   |
+| A Replace put in place                                            | The photo's new files, the list of old ones, the email pictures it leaves, its cuts waiting to be cut again                                                |
+| Files deleted for good                                            | A hundred records, their stars and share links, the email pictures they leave, audit record                                                                |
+| Shop order placement                                              | Order number, stock reservation, the order, what gift cards and the wallet pay, an address saved with it, its coupon uses held, the order's updated totals |
+| A gateway's payment on a shop order                               | The attempt's answer, the payment, its books voucher, the pieces kept, the order placed, its mark for staff, its pieces out of the bag                     |
+| A shop order with nothing left to pay                             | The order placed, its coupon uses, its pieces out of the bag                                                                                               |
+| A payment held for a person                                       | The reason on the attempt, the mark on its order                                                                                                           |
+| An e-invoice or e-way bill number on an order or transfer         | The number, its e-document record, the end of the record it replaces, the activity log's row                                                               |
+| A new vehicle, an extension or a cancel of an e-way bill          | The record, the copy on its order or transfer, the by-hand row of the activity log                                                                         |
+| Another place an order ships from                                 | The pieces kept there, the order, the transfer requests for the missing ones, audit record                                                                 |
+| Credit notes, returns and refund vouchers                         | Document number, stock put back, books voucher, the order's account and the document itself                                                                |
+| Payment disputes                                                  | The dispute, its books voucher, the wallet hold and the note on the order                                                                                  |
+| Posting a voucher by hand                                         | The voucher with its lines, and deletion of the draft it was posted from                                                                                   |
+| The books set up from the templates                               | The chart's groups and ledgers, the installed templates, the turn of the company's kind                                                                    |
+| A ledger or a group added, changed or switched off                | The record, audit record                                                                                                                                   |
+| Shutting a month, or marking a return filed                       | The locks or the filing, the turn of each month they shut, audit record                                                                                    |
+| Locking a month's attendance                                      | Every person's row of the month, the penalties counted, the turn of the month, audit record                                                                |
+| Stock transfers                                                   | Document number, the transfer, its log entry and the stock and voucher steps of each stage                                                                 |
 
 Admin orders, payments and payment requests, the wallet, PayPal refunds, cash, banks, TDS, GST set-off, year close, self-invoices, expense bills, fixed assets, counter sales, payroll and purchases follow the same shape. Each opens one unit of work around the document, the counters it uses and, where it posts to the books, its voucher.
 
@@ -152,7 +153,8 @@ Do not wrap external network calls inside a database transaction. Use durable st
   API and fails where one saves twice outside a transaction, or once for each row of a list, unless
   `scripts/saves-not-whole.json` names the function and says why a stop loses nothing there. The places older than
   the check stand there under `toDo` until they are repaired, and nothing new is added to them. A setting and its line are
-  saved by `SettingsLog.step` (`apps/api/src/infra/settings-log.ts`).
+  saved by `SettingsLog.step` (`apps/api/src/infra/settings-log.ts`). The Release Console's API keeps its own database and
+  is read the same way; see [A save](/tooling/release-console/developing-the-console#a-save).
 - What another system does (a mail, a payment, a file, a search index) can't be undone with a transaction. Write a queued
   job in the transaction, or claim the item first and send its key with the request, so that a second try does nothing
   twice.
@@ -207,6 +209,7 @@ Document numbers come from `DocumentNumbersService`, the one allocator. Nothing 
 - The register has one unique key: series, scope, year and count (listed in `once-per.ts`). A line's `_id` is the printed number within its series and scope, so a printed number is also given once. This guards every series in one place. A delivery challan number is kept inside an order's parcel list, on a transfer and on a purchase return, where separate indexes could not see a repeat.
 - A counter never hands out a count at or below the highest count the register holds for it. A counter that was moved back or lost carries on above the last number issued.
 - `peek` shows the next number without taking it.
+- A save that rests on no paper being issued yet, such as a new name that replaces the old one without a question, looks for the papers in its step and then calls `DocumentNumbersService.meetIssuing`. That writes `met`, which nothing reads, on every counter such a paper could take today (`handedCounters` in core: the company's and each registration's, this year's and the one before). A step that is issuing a paper at the same moment writes one of them too, so the later of the two runs again and sees what the other saved. No count moves, and a counter that wasn't there isn't there afterwards. An issuing step has nothing to do for it, but runs again in vain when it read what it copies before the step began.
 - The first number a series issues locks its format. A saved numbering record that cannot be read refuses the number. The defaults are never printed in its place.
 - A format whose count restarts each year must carry the year in the number, or next year would print this year's numbers again. The rule is the platform's own: rule 46(b) asks only for numbers unique within the financial year. Release migration `0053-number-series-that-repeat` lists every series saved to start again each year with no year in its number that has already issued a number; it changes nothing.
 - A running order number cannot be set to start at or below a number already printed after the same prefix.
@@ -314,6 +317,6 @@ A backup that has never been restored is not a recovery plan.
 
 ## Limitations
 
-- Stock moves made by `applyDelta` rely on one conditional update, not on a transaction.
+- `InventoryRepository.applyDelta` joins a transaction only when it is given its context. Without one, its stock change is a single conditional update and the ledger row is written after it.
 - The accounts families are loose documents, so the catalogue lists only the fields their schemas declare.
 - The catalogue does not show request and response mappings, migration history or retention rules: the generator reads neither the contracts nor the release migrations.

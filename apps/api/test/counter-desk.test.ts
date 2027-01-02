@@ -355,6 +355,7 @@ describe('a counter sale’s print', () => {
 			locationId: INVOICE.locationId,
 			registrationId: INVOICE.gstRegistrationId,
 			issuedAt: INVOICE.createdAt,
+			day: INVOICE.date,
 		});
 		const [kind, copies, paper] = renderActiveCopies.mock.lastCall as unknown as [
 			string,

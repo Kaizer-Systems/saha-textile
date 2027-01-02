@@ -29,19 +29,25 @@ import {
 	type SupplierItemCodeRepository,
 	type SupplierPaymentRepository,
 	type SupplierRepository,
+	StaleRevisionError,
+	supplierOnRecord,
 	type TransactionContext,
 	GstinTakenError,
 	daysBetween,
 	financialYearOfDay,
 	istDay,
+	partyGst,
 	purchaseTaxType,
 	supplierSide,
 	supplierStatement,
 } from '@saha-textile/core-domain';
 
 import { yearStartMonthOf } from '../common/company-year';
+import { staleSaveRefusal } from '../common/coded-refusal';
 import { CountryOffer } from '../countries/country-offer';
+import { DetailChangesService } from '../details/detail-changes.service';
 import { changedFields } from '../infra/settings-log';
+import { NO_PAPERS_BY_HAND } from '../infra/steps-by-hand';
 import {
 	COMPANY_REPOSITORY,
 	EXPENSE_BILL_REPOSITORY,
@@ -109,6 +115,9 @@ export class SuppliersService {
 		private readonly company: Pick<CompanyRepository, 'getProfile'> | null = null,
 		/** Settings › Countries we don't offer: a supplier in one listed later keeps it. */
 		@Optional() @Inject(CountryOffer) private readonly countries: CountryOffer | null = null,
+		/** What a changed name, GSTIN or address does to the papers that carry it. Not optional where the app wires it. */
+		@Inject(DetailChangesService)
+		private readonly details: Pick<DetailChangesService, 'keepParty'> = NO_PAPERS_BY_HAND,
 	) {}
 
 	async list(query: SupplierListQuery): Promise<SupplierListResponse> {
@@ -266,11 +275,12 @@ export class SuppliersService {
 		}
 	}
 
-	private build(id: string, body: SupplierWrite, previous: Supplier | null, homeState: string): Supplier {
+	/** The supplier as typed; its tax type needs the home State, which the save's own step reads (`taxTypeOf`). */
+	private build(id: string, body: SupplierWrite, previous: Supplier | null): Omit<Supplier, 'taxType'> {
 		const now = new Date().toISOString();
-		// One rule for the supplier side, shared with the Businesses form (core `supplierSide`): a registered
-		// supplier's State and PAN come from the GSTIN (locked on the form), the tax type from the kind and the States.
-		const side = supplierSide(body, homeState);
+		// One rule for a party's GST standing, shared with the Businesses form (core `partyGst`): a registered supplier's
+		// State and PAN come from the GSTIN (locked on the form).
+		const side = partyGst(body);
 		const abroad = body.abroad ?? null;
 		// Left out, the answer they gave stays; a supplier abroad has no Udyam registration to be asked about.
 		const msme = abroad ? null : body.msme === undefined ? previous?.msme : body.msme;
@@ -292,16 +302,21 @@ export class SuppliersService {
 			contactName: body.contactName,
 			phone: body.phone,
 			email: body.email,
-			paymentTermsDays: side.paymentTermsDays,
-			usesItemCodes: side.usesItemCodes,
+			paymentTermsDays: body.paymentTermsDays,
+			usesItemCodes: body.usesItemCodes,
 			deliversParcels: body.deliversParcels ?? previous?.deliversParcels ?? false,
 			...(msme === undefined ? {} : { msme }),
 			notes: body.notes,
 			active: body.active,
-			taxType: side.taxType,
 			createdAt: previous?.createdAt ?? now,
 			updatedAt: now,
 		};
+	}
+
+	/** The tax type from the kind and the two States, by the rule both forms use (core `supplierSide`). */
+	private async taxTypeOf(body: SupplierWrite, context: TransactionContext): Promise<Pick<Supplier, 'taxType'>> {
+		const { taxType } = supplierSide(body, await this.support.homeStateOfStep(context));
+		return { taxType };
 	}
 
 	async create(body: SupplierWrite, actor: string | null): Promise<Supplier> {
@@ -312,8 +327,8 @@ export class SuppliersService {
 			this.support.adding(
 				'supplier',
 				async (context) => {
-					const home = await this.support.homeStateOfStep(context);
-					const supplier = this.build(`sup_${randomUUID()}`, body, null, home);
+					const made = this.build(`sup_${randomUUID()}`, body, null);
+					const supplier: Supplier = { ...made, ...(await this.taxTypeOf(body, context)) };
 					await this.suppliers.save(supplier, context);
 					await this.support.record(
 						{
@@ -333,24 +348,50 @@ export class SuppliersService {
 	}
 
 	async update(id: string, body: SupplierWrite, actor: string | null): Promise<Supplier> {
-		const { abroad } = await this.get(id);
+		const opened = await this.get(id);
+		const { revision } = body;
+		if (revision === undefined) throw refuse('revision_required', 'Send the revision you edited', 'revision');
 		await this.refuseDuplicateGstin(body, id);
-		await this.countries?.refuseCountry(body.abroad?.countryCode, 'abroad.countryCode', abroad?.countryCode);
+		await this.countries?.refuseCountry(body.abroad?.countryCode, 'abroad.countryCode', opened.abroad?.countryCode);
 		const by = await this.support.nameOf(actor);
 		// Bills already posted keep the tax they were entered with; only new bills change.
-		return this.gstinInWords(body, () =>
+		const save = () =>
 			this.support.inTransaction(async (context) => {
-				const home = await this.support.homeStateOfStep(context);
+				// Papers first: the step sees the database as it stood at its first read (`DetailSave.sameCopy`).
+				const { rows, said } = await this.details.keepParty(
+					{
+						subject: { kind: 'supplier', id },
+						rows: opened.details,
+						was: supplierOnRecord(opened),
+						is: supplierOnRecord(this.build(id, body, opened)),
+						madeAt: opened.updatedAt,
+						change: body.change,
+						by: actor,
+						now: new Date(),
+						sameCopy: async () => {
+							const { revision: stored = 0 } = await this.get(id, context);
+							if (stored !== revision) throw new StaleRevisionError('supplier', id);
+						},
+					},
+					context,
+				);
 				const previous = await this.get(id, context);
-				const next = this.build(id, body, previous, home);
-				const diffs = changedFields(previous, next);
+				const next: Supplier = {
+					...this.build(id, body, previous),
+					...(await this.taxTypeOf(body, context)),
+					...(rows ? { details: rows } : {}),
+					revision: revision + 1,
+				};
+				// The rows repeat the fields beside them.
+				const plain = { details: undefined, revision: undefined };
+				const diffs = changedFields({ ...previous, ...plain }, { ...next, ...plain });
 				const changed = diffs.filter(saidByItself).map(fieldWords);
 				// It moves the last day the law gives to pay each of their bills.
 				if (next.msme !== undefined && registrationWords(previous.msme) !== registrationWords(next.msme))
 					changed.push(
 						`Udyam registration ${registrationWords(previous.msme)} → ${registrationWords(next.msme)}`,
 					);
-				await this.suppliers.save(next, context);
+				await this.suppliers.save(next, context, revision);
 				await this.support.record(
 					{
 						actor,
@@ -359,12 +400,20 @@ export class SuppliersService {
 						entityId: id,
 						text: `${by} changed supplier ${next.legalName}${changed.length ? `: ${changed.join('; ')}` : '.'}`,
 						diffs,
+						facts: said,
 					},
 					context,
 				);
 				return next;
-			}),
-		);
+			});
+		try {
+			return await this.gstinInWords(body, save);
+		} catch (error) {
+			if (!(error instanceof StaleRevisionError)) throw error;
+			// One party, two forms: whoever saved it last from either one.
+			const last = await this.support.lastSave(['supplier', 'business'], id);
+			throw staleSaveRefusal('Someone else saved this supplier first', last, actor);
+		}
 	}
 
 	/** Soft delete, refused while any purchase entry or order names the supplier (s01). */

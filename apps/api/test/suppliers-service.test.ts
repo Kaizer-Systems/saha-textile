@@ -1,7 +1,8 @@
-import { gstinCheckCharacter } from '@saha-textile/contracts';
-import { GstinTakenError } from '@saha-textile/core-domain';
+import { gstinCheckCharacter, type Supplier } from '@saha-textile/contracts';
+import { GstinTakenError, StaleRevisionError } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
+import { NO_PAPERS_BY_HAND } from '../src/infra/steps-by-hand';
 import { refuse } from '../src/purchasing/purchasing-support';
 import { SupplierDues } from '../src/purchasing/supplier-dues';
 import { SuppliersService } from '../src/purchasing/suppliers.service';
@@ -66,6 +67,7 @@ const write = (patch: Record<string, unknown> = {}) =>
 		usesItemCodes: false,
 		notes: null,
 		active: true,
+		revision: 0,
 		...patch,
 	}) as never;
 
@@ -97,7 +99,13 @@ function setup(options: { hasDealings?: boolean; home?: string | null } = {}) {
 			supplier('sup_nogst', { gstin: null }),
 			supplier('sup_self', { gstin: SAME_PAN }),
 		],
-		save: vi.fn(async (s: unknown) => void saved.push(s)),
+		// As the store does: a save over another revision than the one that stands is refused.
+		save: vi.fn(async (s: { id: string }, _context?: unknown, revision = 0): Promise<void> => {
+			const read = (await repo.findById.mock.results.at(-1)?.value) as Partial<Supplier> | undefined;
+			const stands = read?.id === s.id ? (read.revision ?? 0) : 0;
+			if (stands !== revision) throw new StaleRevisionError('supplier', s.id);
+			saved.push(s);
+		}),
 		hasDealings: async () => options.hasDealings ?? false,
 		softDelete: vi.fn(async () => undefined),
 	};
@@ -159,6 +167,7 @@ function setup(options: { hasDealings?: boolean; home?: string | null } = {}) {
 		record: vi.fn(async (r: { action: string; text: string }) => void records.push(r)),
 		inTransaction: vi.fn(async (work: (context: object) => Promise<unknown>) => work({ session: 'tx' })),
 		activity: vi.fn(async () => ['rows']),
+		lastSave: vi.fn(async () => ({ by: 'u2', byName: 'Asha Pal', at: '2026-11-24T06:00:00.000Z' })),
 		adding: async <T>(_kind: string, work: (context: unknown) => Promise<T>) => work({}),
 	};
 	const issued = [
@@ -218,6 +227,7 @@ function setup(options: { hasDealings?: boolean; home?: string | null } = {}) {
 		list: async (id: string) => ({ rows: id === 'sup_c' ? [{ ...setOff, amountINR: -20 }] : [] }),
 	};
 	const itemCodes = { remember: vi.fn(async () => undefined) };
+	const details = { keepParty: vi.fn(NO_PAPERS_BY_HAND.keepParty) };
 	const service = new SuppliersService(
 		repo as never,
 		itemCodes as never,
@@ -237,8 +247,11 @@ function setup(options: { hasDealings?: boolean; home?: string | null } = {}) {
 		),
 		accounts as never,
 		NO_OPENINGS,
+		null,
+		null,
+		details,
 	);
-	return { service, repo, saved, records, support, itemCodes };
+	return { service, repo, saved, records, support, itemCodes, details };
 }
 
 describe('suppliers', () => {
@@ -320,6 +333,56 @@ describe('suppliers', () => {
 		expect(saved).toEqual([]);
 	});
 
+	it('is saved over the copy that was edited, never over somebody else’s newer one', async () => {
+		const { service, repo, saved, support, records } = setup();
+		await expect(service.update('sup_bose', write({ revision: undefined }), 'u1')).rejects.toMatchObject({
+			response: { message: 'revision_required' },
+		});
+		const first = (params: object) => ({
+			status: 409,
+			response: { issues: [expect.objectContaining({ code: 'stale_revision', params })] },
+		});
+		const at = '2026-11-24T06:00:00.000Z';
+		// Somebody else saved it since the form was opened, or in the same moment.
+		await expect(service.update('sup_bose', write({ revision: 3 }), 'u1')).rejects.toMatchObject(
+			first({ changedAt: at, changedBy: 'Asha Pal' }),
+		);
+		repo.save.mockRejectedValueOnce(new StaleRevisionError('supplier', 'sup_bose'));
+		await expect(service.update('sup_bose', write(), 'u2')).rejects.toMatchObject(
+			first({ changedAt: at, changedBy: 'Asha Pal', changedByYou: 1 }),
+		);
+		expect(support.lastSave).toHaveBeenCalledWith(['supplier', 'business'], 'sup_bose');
+		expect([saved, records]).toEqual([[], []]);
+		await service.update('sup_bose', write(), 'u1');
+		expect(repo.save).toHaveBeenLastCalledWith(expect.objectContaining({ revision: 1 }), expect.anything(), 0);
+	});
+
+	it('keeps the details its papers carry, and says in the edit log which kind of change it was', async () => {
+		const { service, repo, details, support } = setup();
+		const rows = [{ id: 'dtl_1' }];
+		details.keepParty.mockResolvedValueOnce({ rows, said: { change: 'slip', took: ['PO/1'] } } as never);
+		const change = { kind: 'slip', on: null, reason: 'One letter', take: ['po_1'] };
+		const done = await service.update('sup_bose', write({ legalName: 'Bose Property', change }), 'u1');
+		expect(done.details).toEqual(rows);
+		expect(details.keepParty).toHaveBeenCalledWith(
+			expect.objectContaining({
+				subject: { kind: 'supplier', id: 'sup_bose' },
+				rows: undefined,
+				was: expect.objectContaining({ legalName: 'Supplier sup_bose' }),
+				is: expect.objectContaining({ legalName: 'Bose Property' }),
+				madeAt: '2026-04-01T00:00:00.000Z',
+				change,
+				by: 'u1',
+			}),
+			{ session: 'tx' },
+		);
+		expect(repo.save).toHaveBeenCalledWith(expect.objectContaining({ details: rows }), expect.anything(), 0);
+		const [line] = support.record.mock.calls.at(-1) as unknown as [{ facts: object; diffs: { field: string }[] }];
+		expect(line.facts).toEqual({ change: 'slip', took: ['PO/1'] });
+		expect(line.diffs.map(({ field }) => field)).not.toContain('revision');
+		expect(line.diffs.some(({ field }) => field.startsWith('details'))).toBe(false);
+	});
+
 	it('adds and changes suppliers, refusing a GSTIN another supplier has', async () => {
 		const { service, saved, records, repo } = setup();
 		await expect(service.create(write(), 'u1')).rejects.toMatchObject({ response: { message: 'gstin_taken' } });
@@ -387,7 +450,7 @@ describe('suppliers', () => {
 		expect(records.at(-1)?.text).toContain('address.city Kolkata → Barasat; address.pin 700001 → 700124');
 		// The same form saved again over what is there now names no field.
 		repo.findById.mockResolvedValueOnce(saved.at(-1) as never).mockResolvedValueOnce(saved.at(-1) as never);
-		await service.update('sup_y', same, 'u1');
+		await service.update('sup_y', { ...(same as object), revision: 1 } as never, 'u1');
 		expect(records.at(-1)?.text).toMatch(/changed supplier Supplier sup_y\.$/);
 		expect(saved).toHaveLength(7);
 		const unknownState = await service.create(write({ gstin: gstin('00AAAPB1234C1Z'), stateCode: '00' }), 'u1');

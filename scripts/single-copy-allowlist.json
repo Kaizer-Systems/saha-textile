@@ -1261,6 +1261,26 @@
 			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
+			"file": "apps/api/src/file-imports/file-imports.service.ts",
+			"line": 45,
+			"rule": "service-state",
+			"symbol": "FileImportsService.kinds",
+			"text": "private readonly kinds: ImportKindHere[] = [];",
+			"fix": "F-SIGNAL",
+			"reason": "the kinds of file, filled from onModuleInit of each kind’s service and never changed afterwards; the same in every copy",
+			"acceptedBy": "lead, 2 Jan 2027 (reason checked in the code)"
+		},
+		{
+			"file": "apps/api/src/worker/file-import-round.ts",
+			"line": 12,
+			"rule": "timer",
+			"symbol": "pause",
+			"text": "setTimeout(resume, ms);",
+			"fix": "F-LEASE",
+			"reason": "the rest between two batches inside a leased round that ends after 20 seconds or when the worker is told to stop; what was done stands in the import’s record",
+			"acceptedBy": "lead, 2 Jan 2027 (reason checked in the code)"
+		},
+		{
 			"file": "packages/adapters-db-mongo/src/release/coupon-counts.ts",
 			"line": 73,
 			"rule": "timer",

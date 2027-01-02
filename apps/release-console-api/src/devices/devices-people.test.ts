@@ -120,6 +120,9 @@ describe('whose device it is', () => {
 			.exec(
 				"UPDATE devices SET account_id = NULL; INSERT INTO devices (id, name, proof, platform, created_at) VALUES ('old', 'Old Mac', 'Console PIN', 'mac', 'x')",
 			);
-		expect(new DevicesStore(t.store).get('old')?.account).toBe(t.accounts.find('asha')?.id);
+		// The console starts again.
+		t.store.onModuleDestroy();
+		const store = new ConsoleStore();
+		expect(new DevicesStore(store).get('old')?.account).toBe(new AccountsStore(store).find('asha')?.id);
 	});
 });

@@ -1820,6 +1820,8 @@ describe('the country of Returns and undelivered (brief "Dropdowns, alerts and s
 			'United Kingdom · cno_orders_other',
 			'Bangladesh · cno_orders_other',
 		]);
+		// A row is a flex box: name and note are one run of words in it, and the note is never broken.
+		for (const row of rows) expect(row.querySelector('span > small')?.className).toContain('text-nowrap');
 	});
 
 	it('reads another country only when a new one is picked, until the filter bar names one', async () => {

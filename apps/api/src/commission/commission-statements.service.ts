@@ -258,7 +258,7 @@ export class CommissionStatementsService {
 	 * what the books hold that day and is not an issued paper, so no copy of these lines is kept for it (no id).
 	 */
 	private sellerAt(locationId: string): Promise<DocumentData['seller']> {
-		return this.formats.sellerOf({ doc: 'commissionStatement', id: null, locationId });
+		return this.formats.sellerOf({ doc: 'commissionStatement', id: null, locationId, issuedAt: null });
 	}
 
 	private async print(

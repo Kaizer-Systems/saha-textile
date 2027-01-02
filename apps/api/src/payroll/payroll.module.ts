@@ -34,6 +34,7 @@ import { CommissionModule } from '../commission/commission.module';
 import { StuckPhotoWork } from '../media/stuck-photo-work';
 import { MoneyHeldModule } from '../admin-orders/money-held.module';
 import { DateRulesModule } from '../date-rules/date-rules.module';
+import { DetailChangesModule } from '../details/detail-changes.module';
 import { DisputesModule } from '../disputes/disputes.module';
 import { DocumentsModule } from '../documents/documents.module';
 import { TransfersModule } from '../transfers/transfers.module';
@@ -99,6 +100,8 @@ export { employeeStoreFor };
 		CatalogModule,
 		// The date rules: the day money left, for every payment here.
 		DateRulesModule,
+		// What a new name of an employee must answer once payslips carry the old one.
+		DetailChangesModule,
 	],
 	controllers: [
 		PayrollController,

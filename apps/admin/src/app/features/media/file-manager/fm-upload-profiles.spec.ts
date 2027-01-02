@@ -132,6 +132,14 @@ describe('a photo’s profile list in the upload popup (dd-u_fm_upload)', () => 
 		expect(menu.textContent).toContain('fm_profiles_foot_other');
 	});
 
+	it('keeps the chips and their arrow as they are while the list is open, without the theme’s filled button', async () => {
+		const { settle } = await review([photo('a.jpg')]);
+		const plain = () => rowOf('a.jpg').querySelector('.fm-pick')?.classList.contains('bg-transparent');
+		expect(plain()).toBe(false);
+		await openList('a.jpg', settle);
+		expect(plain()).toBe(true);
+	});
+
 	it('ticks a profile with its first fill, and a fill with its profile', async () => {
 		const { settle, picksOf } = await review([photo('a.jpg')]);
 		expect(words(rowOf('a.jpg'), '.fm-pchip')).toEqual(['fm_choose_profile']);

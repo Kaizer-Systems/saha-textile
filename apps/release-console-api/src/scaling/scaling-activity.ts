@@ -126,27 +126,30 @@ export class ScalingActivity implements OnModuleInit, OnModuleDestroy {
 		const latest = db.prepare(
 			"SELECT at, json FROM scaling_activity WHERE env = ? AND server = ? AND part = ? AND kind = 'decision' ORDER BY at DESC LIMIT 1",
 		);
-		for (const a of this.agents.view(environment, this.now()).agents) {
-			if (!a.frame) continue;
-			for (const line of linesOf(a.frame)) {
-				// A scaler decides every 30 s: the same decision again within its cool-down is the one already kept.
-				if (line.kind === 'decision') {
-					const last = latest.get(environment, a.server, line.part) as
-						{ at: string; json: string } | undefined;
-					const kept = last ? (JSON.parse(last.json) as ScalingActivityRow) : null;
-					if (
-						last &&
-						kept?.change === line.row.change &&
-						Date.parse(line.row.at) - Date.parse(last.at) < SAME_DECISION_MS
-					)
-						continue;
+		const { agents } = this.agents.view(environment, this.now());
+		this.store.step(() => {
+			for (const a of agents) {
+				if (!a.frame) continue;
+				for (const line of linesOf(a.frame)) {
+					// A scaler decides every 30 s: the same decision again within its cool-down is the one already kept.
+					if (line.kind === 'decision') {
+						const last = latest.get(environment, a.server, line.part) as
+							{ at: string; json: string } | undefined;
+						const kept = last ? (JSON.parse(last.json) as ScalingActivityRow) : null;
+						if (
+							last &&
+							kept?.change === line.row.change &&
+							Date.parse(line.row.at) - Date.parse(last.at) < SAME_DECISION_MS
+						)
+							continue;
+					}
+					insert.run(environment, a.server, line.row.at, line.kind, line.part, JSON.stringify(line.row));
 				}
-				insert.run(environment, a.server, line.row.at, line.kind, line.part, JSON.stringify(line.row));
 			}
-		}
-		db.prepare('DELETE FROM scaling_activity WHERE at < ?').run(
-			new Date(this.now() - SCALING_ACTIVITY_DAYS * DAY_MS).toISOString(),
-		);
+			db.prepare('DELETE FROM scaling_activity WHERE at < ?').run(
+				new Date(this.now() - SCALING_ACTIVITY_DAYS * DAY_MS).toISOString(),
+			);
+		});
 	}
 
 	/** The environment's kept lines, newest first. */

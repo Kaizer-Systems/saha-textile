@@ -149,11 +149,13 @@ describe('the page of a new customer that is refused', () => {
 		expect(mayNot.el.querySelector('#customer_btn')).not.toBeNull();
 	});
 
-	it.each(['displayName', 'email', 'phone'])('says it under %s, until something is typed', async (box) => {
-		const { page, settle, shown, el, notices } = await pressed(
-			refused({ path: box, code: 'customer_identifier_taken' }),
-		);
-		const words = 'refused_customer_identifier_taken';
+	it.each([
+		['displayName', 'customer_identifier_taken'],
+		['email', 'customer_identifier_taken'],
+		['phone', 'phone_number_is_invalid'],
+	])('says it under %s, until something is typed: %s', async (box, code) => {
+		const { page, settle, shown, el, notices } = await pressed(refused({ path: box, code }));
+		const words = `refused_${code}`;
 		expect(shown()).toEqual([words]);
 		const field = el.querySelector(`[formcontrolname="${box}"]`)?.closest('app-form-fields');
 		expect(field?.querySelector('.invalid-feedback')?.textContent).toBe(words);

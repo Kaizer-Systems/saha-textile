@@ -1,4 +1,11 @@
-import type { GiftCardDraw, GiftCardPromoBack, Order, OrderPayment, RefundVoucher } from '@saha-textile/contracts';
+import type {
+	CreditNote,
+	GiftCardDraw,
+	GiftCardPromoBack,
+	Order,
+	OrderPayment,
+	RefundVoucher,
+} from '@saha-textile/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
 import { RefundVouchersService } from '../src/returns/refund-vouchers.service';
@@ -64,9 +71,12 @@ function setup(
 		/** The lines on an issued tax invoice, with or without the service that makes their credit notes. */
 		invoiced?: string[];
 		creditNotes?: boolean;
+		/** Credit notes the order has already. */
+		notes?: CreditNote[];
 	} = {},
 ) {
 	const memory = new RefundMemory({ ...(options.order ?? order()) }, [...(options.payments ?? [online()])]);
+	memory.creditNotes.push(...(options.notes ?? []));
 	const giftCards = {
 		refundToCards: vi.fn(),
 		givePromoBack: vi.fn(
@@ -225,6 +235,32 @@ describe('B10-PROMO: Cancel pieces gives back the promotional share of every pie
 			expect(made.current().promoBacks?.map((back) => back.amountINR)).toEqual([875, 875]);
 			expect(made.current().giftCardDiscounts).toEqual([{ ...promo, refundedINR: 1_750 }]);
 		}
+	});
+
+	it('the last two of three pieces take all that is left, also when one came back on a credit note before', async () => {
+		const line = { lineId: 'a', quantity: 3, lineTotalINR: 5_000, couponINR: 100, promoINR: 100 };
+		const returned = {
+			id: 'cn_1',
+			status: 'issued',
+			kind: 'goods_returned',
+			reason: 'Wrong colour',
+			returnId: 'ret_1',
+			shipmentId: null,
+			totalINR: 1_633,
+			refund: { status: 'paid' },
+			lines: [{ lineId: 'a', quantity: 1 }],
+		} as never;
+		const made = setup({
+			order: order({
+				lines: [line] as never,
+				// The returned piece had ₹33.33 of the ₹100; the other two have ₹66.67.
+				giftCardDiscounts: [{ ...promo, amountINR: 100, refundedINR: 33.33 }],
+			}),
+			notes: [returned],
+		});
+		await made.service.cancelWaitingPieces('ord_1', cancelOf(['a', 2]), actor, NOW);
+		expect(made.giftCards.givePromoBack.mock.calls.map(([, sharePaise]) => sharePaise)).toEqual([6_667]);
+		expect(made.current().giftCardDiscounts?.[0]?.refundedINR).toBe(100);
 	});
 
 	it('adds to what came back before, and gives nothing for pieces with no share or without the gift card service', async () => {

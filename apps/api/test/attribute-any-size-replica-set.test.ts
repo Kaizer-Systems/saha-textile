@@ -178,7 +178,7 @@ describe.skipIf(!canRun())('an attribute that many products offer', { timeout: 1
 		const { updatedAt } = (await taxonomy().listAttributes())[0]!;
 		const forms = [colour('Ruby', '#9b111e'), colour('Garnet', '#733635')];
 		const saves = await raceAtOnce(2, (index) =>
-			taxonomy().saveAttribute({ ...forms[index]!, expectedUpdatedAt: updatedAt }, OWNER_ID),
+			taxonomy().saveAttribute({ ...forms[index]!, expectedUpdatedAt: updatedAt ?? null }, OWNER_ID),
 		);
 		expect(saves.filter(({ ok }) => ok)).toHaveLength(1);
 		const [now] = (await taxonomy().listAttributes())[0]!.terms;

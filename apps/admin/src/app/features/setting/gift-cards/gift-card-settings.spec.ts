@@ -140,8 +140,10 @@ describe('Settings › Gift cards', () => {
 		page.maxINR.set(30_000);
 		// Somebody else's save is read while this form holds what was typed.
 		queries.setQueryData(GIFT_CARD_KEYS.settings, { ...saved, minINR: 900, updatedAt: '2026-12-31T10:06:00.000Z' });
-		fixture.detectChanges();
-		await fixture.whenStable();
+		await vi.waitFor(() => {
+			fixture.detectChanges();
+			expect(page.settings.data()?.minINR).toBe(900);
+		});
 		const older = { code: 'stale_revision', message: 'Someone else saved this first', path: ['expectedUpdatedAt'] };
 		gateway.saveSettings.mockReturnValueOnce(throwError(() => ({ error: { error: { issues: [older] } } })));
 		await page.save();

@@ -29,9 +29,9 @@ vi.mock('@core/geo/geo.gateway', () => ({ injectCountryList: () => lists }));
 /** The phone-code picker's place in the form: the form sets its code, and it draws nothing. */
 @Directive({
 	selector: 'select2',
-	providers: [{ provide: NG_VALUE_ACCESSOR, useExisting: forwardRef(() => CodePicker), multi: true }],
+	providers: [{ provide: NG_VALUE_ACCESSOR, useExisting: forwardRef(() => CodePickerDirective), multi: true }],
 })
-class CodePicker implements ControlValueAccessor {
+class CodePickerDirective implements ControlValueAccessor {
 	writeValue(): void {}
 	registerOnChange(): void {}
 	registerOnTouched(): void {}
@@ -88,11 +88,11 @@ function draw<T>(type: Type<T>, lang: 'en' | 'bn') {
 	});
 	TestBed.overrideComponent(Login, {
 		remove: { imports: [SocialSignIn, Select2] },
-		add: { imports: [CodePicker], schemas: [NO_ERRORS_SCHEMA] },
+		add: { imports: [CodePickerDirective], schemas: [NO_ERRORS_SCHEMA] },
 	});
 	TestBed.overrideComponent(ForgotPassword, {
 		remove: { imports: [Select2] },
-		add: { imports: [CodePicker], schemas: [NO_ERRORS_SCHEMA] },
+		add: { imports: [CodePickerDirective], schemas: [NO_ERRORS_SCHEMA] },
 	});
 	vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
 	const fixture = TestBed.createComponent(type);

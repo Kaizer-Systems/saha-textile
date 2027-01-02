@@ -697,6 +697,13 @@ describe('a credit note’s page (B4, B5, B8, B9)', () => {
 		});
 		await kept.page.openRefund('refund' as never, due);
 		expect([kept.page.markup()?.back, kept.page.toWallet()]).toEqual([false, 10_000]);
+		// Pieces cancelled before they left have no return: the note's own kind is the reason.
+		const cancelled = setup({
+			current: due,
+			split: { walletINR: 10_000, restINR: 0, markupINR: 0, markupPercent: 6, markupWhy: 'not_sent' },
+		});
+		await cancelled.page.openRefund('refund' as never, due);
+		expect(cancelled.page.markup()?.why).toBe('cn_markup_why_not_sent');
 		// No PayPal share, or an older server that sends no reason: no mark-up row.
 		for (const split of [
 			{ walletINR: 2_000, restINR: 0, markupINR: 0, markupPercent: 0, markupWhy: 'changed_mind' },

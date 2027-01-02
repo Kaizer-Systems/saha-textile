@@ -65,6 +65,7 @@ const NOTE_KINDS: ReadonlySet<string> = new Set([
 	'price_adjustment',
 	'undelivered',
 	'lost_in_transit',
+	'not_sent',
 ]);
 
 @Component({

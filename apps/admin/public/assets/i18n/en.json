@@ -11425,6 +11425,7 @@
 	"cn_refund_note_row": "Credit note {{number}}",
 	"cn_markup_why_goods_returned": "Returned",
 	"cn_markup_why_price_adjustment": "A price agreed lower",
+	"cn_markup_why_not_sent": "Cancelled before the goods left",
 	"cn_markup_why_undelivered": "Refused at the door",
 	"cn_markup_why_lost_in_transit": "Lost or damaged by the courier",
 	"cn_refund_not_paypal": "not for PayPal payments",

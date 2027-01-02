@@ -11425,6 +11425,7 @@
 	"cn_refund_note_row": "ক্রেডিট নোট {{number}}",
 	"cn_markup_why_goods_returned": "ফেরত",
 	"cn_markup_why_price_adjustment": "দাম কমানো হয়েছে",
+	"cn_markup_why_not_sent": "মাল বেরোনোর আগেই বাতিল",
 	"cn_markup_why_undelivered": "দরজায় নেওয়া হয়নি",
 	"cn_markup_why_lost_in_transit": "কুরিয়ার হারিয়েছে বা নষ্ট করেছে",
 	"cn_refund_not_paypal": "PayPal পেমেন্টের জন্য নয়",

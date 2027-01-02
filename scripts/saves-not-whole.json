@@ -536,6 +536,14 @@
 		{
 			"in": ["GiftCardsService.remindOne"],
 			"reason": "The reminder goes first, once by the lot's and the round's own key, and the lot is marked after it, or the reason it didn't go is kept. Stopped in between, the next round asks again, and the key stops a second message."
+		},
+		{
+			"in": ["GiftCardsService.issueForOrder"],
+			"reason": "The order is claimed first, for a few minutes, and the claim is given back at the end. Left behind by a stopped server it ends by itself, and the next round issues what is missing."
+		},
+		{
+			"in": ["GiftCardsService.sweep"],
+			"reason": "The round's parts save by themselves, each card, order, day or lot in a step of its own, and the next round finds again what a stopped one left."
 		}
 	],
 	"each": [
@@ -784,6 +792,10 @@
 		{
 			"in": ["GiftCardsService.remind"],
 			"reason": "Each lot is reminded by itself and marked by itself, so a stopped round goes on with the lots not marked yet."
+		},
+		{
+			"in": ["GiftCardsService.lapse"],
+			"reason": "Each last day is one step: its lots emptied, their lines and the day's journal. A round that stops goes on with the days that are left."
 		}
 	],
 	"toDo": {
@@ -826,12 +838,10 @@
 		"api/gift-cards": {
 			"several": {
 				"GiftCardsService.issueClaimed": 4,
-				"GiftCardsService.issueForOrder": 3,
 				"GiftCardsService.resend": 2,
-				"GiftCardsService.send": 4,
-				"GiftCardsService.sweep": 6
+				"GiftCardsService.send": 4
 			},
-			"each": ["GiftCardsService.lapse"]
+			"each": []
 		},
 		"api/ledger": {
 			"several": {

@@ -151,7 +151,7 @@ describe('Settings › Gift cards', () => {
 			expect.objectContaining({ maxINR: 30_000, minINR: 500, expectedUpdatedAt: LATER }),
 		);
 		expect([page.maxINR(), page.minINR()]).toEqual([30_000, 500]);
-		expect(page.problem()).toBe('ship_err_stale_revision');
+		expect(page.problem()).toBe('Someone else saved this first. Reload to see their changes.');
 	});
 
 	it('adds a typed amount as a chip once, in order, up to eight, and removes one by its ×', async () => {

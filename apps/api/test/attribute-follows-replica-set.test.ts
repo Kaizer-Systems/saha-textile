@@ -328,7 +328,7 @@ describe.skipIf(!canRun())('the products that offer an attribute', { timeout: 12
 			const cut = (id: string) => ({ ...redNow, swatchAssetId: id, swatchVersionId: `${id}_1` });
 			await MediaAssetModel.collection.deleteMany({});
 			await media('med_first', 'med_own');
-			await taxonomy().saveAttribute(colours(cut('med_first'), blue, green), OWNER_ID);
+			await save(colours(cut('med_first'), blue, green));
 			await ProductModel.updateOne(
 				{ _id: 'p_red' },
 				{
@@ -341,7 +341,7 @@ describe.skipIf(!canRun())('the products that offer an attribute', { timeout: 12
 			const form = await opened('p_red');
 			// The default picture is cut again and the product follows, so nothing uses the first cut: the worker deletes it.
 			await media('med_second');
-			await taxonomy().saveAttribute(colours(cut('med_second'), blue, green), OWNER_ID);
+			await save(colours(cut('med_second'), blue, green));
 			await MediaAssetModel.collection.deleteOne({ _id: 'med_first' as never });
 			await send(form, ([first]) => [{ ...first!, priceDeltaINR: 90 }]);
 			expect(await picture()).toEqual(['med_second', 'med_second_1', 90]);

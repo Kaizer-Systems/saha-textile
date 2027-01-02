@@ -43,7 +43,7 @@ export function placeWords(
 	atCounter: boolean,
 	translate: (key: string, params?: object) => string,
 ): string {
-	const qty = (n: number) => quantityText(n, card.soldBy);
+	const qty = (n: number) => quantityText(n, card.soldBy, translate);
 	const stock = card.stock ?? 0;
 	if (atCounter)
 		return [
@@ -521,7 +521,7 @@ export class OrderProductCard implements OnDestroy {
 	readonly mayOrderMore = computed(() => this.auth.permissions().includes('purchase_order.create'));
 
 	qty(n: number): string {
-		return quantityText(n, this.card().soldBy);
+		return quantityText(n, this.card().soldBy, (key, params) => this.transloco.translate(key, params));
 	}
 
 	@HostListener('mouseenter')

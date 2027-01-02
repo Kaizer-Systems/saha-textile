@@ -289,7 +289,8 @@ describe.skipIf(!canRun())('a save of the Media page is whole, and there once', 
 		await profiles.insertMissing(SEEDED_MEDIA_PROFILES);
 		await roles.insertMissing(SEEDED_MEDIA_ROLES);
 		jobs = [];
-		line.mockClear();
+		// A stop that a case left unused goes too.
+		line.mockReset();
 	});
 	afterAll(async () => {
 		await getMongoose().connection.dropDatabase();
@@ -314,7 +315,14 @@ describe.skipIf(!canRun())('a save of the Media page is whole, and there once', 
 		[
 			'a plain file made public',
 			'media.visibility',
-			() => file('med_1', { kind: 'file', originalFormat: 'application/pdf', visibility: 'private' }),
+			() =>
+				file('med_1', {
+					kind: 'file',
+					originalFormat: 'application/pdf',
+					visibility: 'private',
+					versions: [],
+					derivatives: [],
+				}),
 			() => library.setFileVisibility(ACTOR, 'med_1', 'public'),
 		],
 		[
@@ -324,9 +332,9 @@ describe.skipIf(!canRun())('a save of the Media page is whole, and there once', 
 			() =>
 				library.addVersions(ACTOR, {
 					fileIds: ['med_1'],
-					versions: ['product_3x4.white'],
+					versions: [{ profileKey: 'product_3x4', fill: 'white' }],
 					many: false,
-				} as never),
+				}),
 		],
 		[
 			'a version taken off',
@@ -347,7 +355,11 @@ describe.skipIf(!canRun())('a save of the Media page is whole, and there once', 
 		[
 			'a focal point with the run that makes the crops again',
 			'media.focal',
-			() => file('med_1', { versions: [version('product_3x4.crop')] }),
+			() =>
+				file('med_1', {
+					versions: [version('product_3x4.crop')],
+					derivatives: [picture('med_1', 'product_3x4.crop')],
+				}),
 			() => replacing.setFocal(ACTOR, 'med_1', { x: 0.2, y: 0.3 }),
 		],
 		[
@@ -412,20 +424,27 @@ describe.skipIf(!canRun())('a save of the Media page is whole, and there once', 
 					{
 						key: 'media/email/med_1/a-300w-1.jpg',
 						assetId: 'med_1',
-						name: 'Red.jpg',
+						photoName: 'Red.jpg',
 						bytes: 5,
 						width: 300,
-						reason: 'deleted',
-						at: LONG_AGO,
-						by: null,
-					} as never,
+						why: 'deleted',
+						goneAt: LONG_AGO,
+						goneBy: null,
+						sentCount: 0,
+						lastSentAt: null,
+					},
 				]),
 			() => cleanUp.remove(ACTOR, ['media/email/med_1/a-300w-1.jpg']),
 		],
 		[
 			'the Brand Kit’s logo with the strips it redraws',
 			'settings.brand.update',
-			() => file('med_1', { purpose: 'brand' }),
+			() =>
+				file('med_1', {
+					purpose: 'brand',
+					versions: [version('logo_keep_shape.as_is')],
+					derivatives: [picture('med_1', 'logo_keep_shape.as_is', 'logo')],
+				}),
 			async () =>
 				brand.save(BrandSettings.parse({ ...(await brand.settingsValue()), logoAssetId: 'med_1' }), ACTOR),
 		],
@@ -492,10 +511,8 @@ describe.skipIf(!canRun())('a save of the Media page is whole, and there once', 
 				userId: ACTOR,
 				name: 'Media.zip',
 				state: 'adding',
-				files: 1,
-				bytes: 5,
-				totalFiles: 1,
-				totalBytes: 5,
+				files: { done: 1, total: 1 },
+				bytes: { done: 5, total: 5 },
 				createdAt: new Date().toISOString(),
 				readyAt: null,
 				expiresAt: null,

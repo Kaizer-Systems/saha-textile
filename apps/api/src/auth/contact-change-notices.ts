@@ -16,7 +16,7 @@ import {
 	NOTIFICATION_PORT,
 	PENDING_CONTACT_CHANGE_REPOSITORY,
 } from '../infra/tokens';
-import { WaitingMessages, type WaitingMessageOutcome } from '../infra/waiting-messages';
+import { WaitingMessages, type WaitingMessageOutcome, WARNED_FOR_DAYS } from '../infra/waiting-messages';
 import { contactChangeWarnings } from '../storefront/contact-change-warnings';
 
 /** A changed email or mobile: the new value, and what the account held before it. */
@@ -25,9 +25,6 @@ interface ContactMove {
 	before: string | null;
 	after: string;
 }
-
-/** Two weeks after a change its owner has noticed it, or asked us: a warning is of no use any more. */
-const WARNED_FOR_DAYS = 14;
 
 /** As many rows on the Worklist at most; a longer list says the same thing. */
 const MOST_ROWS = 50;
@@ -54,7 +51,7 @@ export class ContactChangeNotices {
 		private readonly pending: Pick<PendingContactChangeRepository, 'findByCustomerId'>,
 		@Inject(AUDIT_LOG_REPOSITORY) private readonly audit: Pick<AuditLogRepository, 'findById'>,
 	) {
-		waiting.onSend('contact_change', (message) => this.warn(message), WARNED_FOR_DAYS * 24 * 60 * 60_000);
+		waiting.onSend('contact_change', (message) => this.warn(message));
 	}
 
 	/** The warning of a change the customer asked for. A record keeps its id when it is started again, not its last moment. */

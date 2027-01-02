@@ -29,11 +29,19 @@ const LATER_MS = 5 * MINUTE;
  */
 const SEND_WITHIN_MS = 3 * 24 * 60 * MINUTE;
 
+/** Two weeks after a changed email or phone its owner has noticed it, or asked us: a warning is of no use any more. */
+export const WARNED_FOR_DAYS = 14;
+
+/** The messages that have to arrive: none is given up after a few faults, and each is tried for this long. */
+const TRIED_FOR_MS: { readonly [kind in WaitingMessageKind]?: number } = {
+	contact_change: WARNED_FOR_DAYS * 24 * 60 * MINUTE,
+};
+
 /** A message this copy and others could not finish so often is taken off: something about it is wrong. */
 const MOST_STOPS = 5;
 
 /**
- * Work for the image worker, and a message that has to arrive (`triedForMs`), stay on the list when they failed as often
+ * Work for the image worker, and a message that has to arrive (`TRIED_FOR_MS`), stay on the list when they failed as often
  * as they are tried. They are tried again after this long: what was wrong may have been put right by then.
  */
 export const STUCK_AGAIN_MS = 24 * 60 * MINUTE;
@@ -70,8 +78,6 @@ export type WaitingList = Pick<WaitingMessages, 'onSend' | 'keep' | 'send' | 'do
 export class WaitingMessages implements OnModuleInit {
 	private readonly logger = new Logger('WaitingMessages');
 	private readonly senders = new Map<WaitingMessageKind, Sender>();
-	/** The kinds that are never given up early, and for how long each is tried. */
-	private readonly triedFor = new Map<WaitingMessageKind, number>();
 
 	constructor(
 		@Inject(WAITING_MESSAGE_REPOSITORY) private readonly messages: WaitingMessageRepository,
@@ -90,20 +96,16 @@ export class WaitingMessages implements OnModuleInit {
 		);
 	}
 
-	/**
-	 * Called by the service that writes a kind down, when its module starts: how that kind is sent. With `triedForMs` a
-	 * message of the kind is not given up after a few faults. It is tried once a day for that long, and is stuck meanwhile.
-	 */
-	onSend(kind: WaitingMessageKind, send: Sender, triedForMs?: number): void {
+	/** Called by the service that writes a kind down, when its module starts: how that kind is sent. */
+	onSend(kind: WaitingMessageKind, send: Sender): void {
 		this.senders.set(kind, send);
-		if (triedForMs) this.triedFor.set(kind, triedForMs);
 	}
 
 	/** Writes a message down in the step of the change it follows. With `sendWithinMs` null it stays until it is done. */
 	keep(
 		message: WaitingMessage,
 		context: TransactionContext,
-		sendWithinMs: number | null = this.triedFor.get(message.kind) ?? SEND_WITHIN_MS,
+		sendWithinMs: number | null = TRIED_FOR_MS[message.kind] ?? SEND_WITHIN_MS,
 	): Promise<void> {
 		return this.messages.add(message, { sendWithinMs, holdMs: HOLD_MS }, context);
 	}
@@ -143,12 +145,13 @@ export class WaitingMessages implements OnModuleInit {
 	async round(context: Pick<JobContext, 'signal'>): Promise<string | void> {
 		const kinds = [...this.senders.keys()];
 		const messages = kinds.filter((kind) => kind !== 'media_job');
+		const lasting = kinds.filter((kind) => TRIED_FOR_MS[kind]);
 		let work = kinds.filter((kind) => kind === 'media_job');
 		let [finished, looked] = [0, 0];
 		while (!context.signal.aborted) {
 			let next = messages.length ? await this.messages.claimNext(messages, HOLD_MS) : null;
 			if (!next && work.length) next = await this.messages.claimNext(work, HOLD_MS);
-			const again = [...this.triedFor.keys(), ...work];
+			const again = [...lasting, ...work];
 			if (!next && again.length && looked < LOOKED_AT_A_ROUND) {
 				next = await this.messages.claimNext(again, HOLD_MS, { seen: true });
 				looked += 1;
@@ -194,7 +197,7 @@ export class WaitingMessages implements OnModuleInit {
 	private async givenUp({ id, kind, request }: WaitingMessage, reason: string): Promise<boolean> {
 		try {
 			if ((await this.messages.couldNot(id, request)) < MOST_STOPS) return false;
-			if (request || this.triedFor.has(kind)) {
+			if (request || TRIED_FOR_MS[kind]) {
 				const row = { id, ...(request ? { request } : {}) };
 				await this.messages.stuck(row, maskPersonalData(reason).slice(0, 300), STUCK_AGAIN_MS);
 			} else await this.messages.remove(id);

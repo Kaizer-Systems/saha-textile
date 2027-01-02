@@ -192,7 +192,7 @@ describe.skipIf(!canRun())('a credit note after the last day to lower GST', { ti
 		const open = await StockHoldModel.find({ variantId: 'v_1', status: 'open' }).lean();
 		return {
 			pieces: [stock?.quantity, place?.onHand],
-			held: [stock?.held, place?.held, open.reduce((sum, hold) => sum + hold.quantity, 0)],
+			held: [stock?.held, place?.held, open.reduce((sum, hold) => sum + Number(hold.quantity), 0)],
 		};
 	};
 

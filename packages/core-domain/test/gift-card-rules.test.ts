@@ -425,7 +425,7 @@ describe('B10-PROMO: an order’s promotional money back on a cancel', () => {
 		expect(shareOf({ lines, promoBacks }, 'saree', 0)).toBe(0);
 
 		// An order placed before its lines said so is measured as it always was.
-		const before = lines.map((line) => ({ ...line, promoINR: undefined }));
+		const before = lines.map((line) => ({ ...line, promoINR: undefined })) as never;
 		expect(linesCarryPromo(before)).toBe(false);
 		expect(shareOf({ lines: before }, 'saree', 150_000)).toBe(85_714);
 	});

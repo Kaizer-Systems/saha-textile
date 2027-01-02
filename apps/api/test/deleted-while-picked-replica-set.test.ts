@@ -175,7 +175,7 @@ describe.skipIf(!canRun())('what is picked while it is deleted', { timeout: 120_
 			way: 'a zone, by a business changed',
 			of: zone,
 			ready: async (zoneId) => {
-				const business = await shop.business({}, null);
+				const business = await shop.businesses.get(await shop.business({}, null));
 				const write = {
 					...business,
 					sellsToUs: true,
@@ -192,7 +192,7 @@ describe.skipIf(!canRun())('what is picked while it is deleted', { timeout: 120_
 			way: 'a zone, on the business’s own page',
 			of: zone,
 			ready: async (zoneId) => {
-				const { id } = await shop.business({}, null);
+				const id = await shop.business({}, null);
 				return { pick: () => shop.businesses.setZone(id, zoneId, OWNER_ID), picked: buyers(zoneId) };
 			},
 		},

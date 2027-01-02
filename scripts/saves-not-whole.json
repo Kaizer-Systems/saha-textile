@@ -403,7 +403,7 @@
 		},
 		"api/admin-orders": {
 			"several": {
-				"AdminOrderCreateService.create": 3,
+				"AdminOrderCreateService.create": 2,
 				"AdminOrdersService.addParcel": 2,
 				"AdminOrdersService.cancelWaiting": 2,
 				"AdminOrdersService.changeStatus": 2,
@@ -429,7 +429,7 @@
 				"PaymentRequestsService.stopAtGateway": 2,
 				"RupeeOrderService.switch": 3
 			},
-			"each": ["AdminOrderCreateService.saveNewAddresses", "OrderNoticesService.deliver"]
+			"each": ["OrderNoticesService.deliver"]
 		},
 		"api/assets": {
 			"several": {},
@@ -633,7 +633,7 @@
 			"several": {
 				"PayPageWalletService.pay": 3,
 				"PayPageWalletService.payOnce": 5,
-				"ShopCheckoutService.create": 4,
+				"ShopCheckoutService.create": 3,
 				"ShopCheckoutService.firstFree": 2,
 				"ShopCheckoutService.place": 4,
 				"ShopCheckoutService.reuse": 2,

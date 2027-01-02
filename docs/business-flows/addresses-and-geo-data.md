@@ -81,6 +81,8 @@ A `PATCH` (`SavedAddressPatch`) carries only the fields it changes, for example 
 
 An address in a [country we don't offer](../admin/countries-not-offered.md), or with a phone number of one, is refused with `country_not_offered` on every write, also when it was saved there earlier: `PATCH` and `PUT` need an offered country. The saved row stays as it is until then. Only an order placed before its country was listed keeps it, when staff correct its invoice address.
 
+An address typed for an order with **Save to my addresses** ticked (in the admin, **Save to the customer's addresses**) is saved in the order's own step (`AddressBookService.keepFromOrder`), so both are there or neither, and a second press adds neither. The order's check is the only one, and the address book never stops an order: an address the customer has already, under any name, is left out, and so is one of a customer deleted at that moment. When staff place the order, the edit log says who added the address.
+
 A part an address doesn't have (a second line, a landmark, a State's name) is left out of the stored row, never kept as null, and `savedAddressOf` (`packages/adapters-db-mongo/src/mappers.ts`) leaves such a null out when it reads one. Only `altMobile` is stored as null: no second number.
 
 ## Where the data comes from

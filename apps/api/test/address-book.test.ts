@@ -213,3 +213,70 @@ describe('saved addresses with the country rules (DEC-ADDRESS)', () => {
 		expect(rows[0]?.line1).toBe('14 Lake Road');
 	});
 });
+
+describe('the addresses an order was made with ("save this address")', () => {
+	/** As the order keeps the address: after its own check, with the saved address it came from (none). */
+	const ordered = async (over: Partial<SavedAddressWrite> = {}) => ({
+		...(await service().book.check({ ...kolkata, ...over })),
+		savedAddressId: null,
+	});
+	const named = (saveAs: string | null) => ({ kind: 'new', saveAs });
+
+	it('are saved by the name they were given, and no check is asked again', async () => {
+		const { book, rows, refuseAddress } = service();
+		const check = vi.spyOn(book, 'check');
+		const [home, office] = [await ordered(), await ordered({ line1: '4 Park Street' })];
+		await book.keepFromOrder('cus_1', [
+			{ choice: named('Home'), address: home },
+			{ choice: named('Office'), address: office },
+		]);
+		expect(rows.map(({ label, line1, isDefault }) => [label, line1, isDefault])).toEqual([
+			['Home', '12 Lake Road', false],
+			['Office', '4 Park Street', false],
+		]);
+		expect(rows[0]).toMatchObject({ id: expect.stringMatching(/^adr_/), state: 'West Bengal', gstStateCode: '19' });
+		expect(rows[0]).not.toHaveProperty('savedAddressId');
+		expect([check.mock.calls, refuseAddress.mock.calls]).toEqual([[], []]);
+	});
+
+	it('are left alone when nobody asked for it: a saved one, a new one unticked, the billing left the same', async () => {
+		const { book, rows } = service();
+		const address = await ordered();
+		const choices = [{ kind: 'saved', savedAddressId: 'adr_1' }, named(null), null];
+		await book.keepFromOrder(
+			'cus_1',
+			choices.map((choice) => ({ choice, address })),
+		);
+		expect(rows).toEqual([]);
+	});
+
+	it('are left out when the book has the same one, whatever its name and capitals, also within one order', async () => {
+		const { book, rows } = service();
+		await book.add('cus_1', { ...kolkata, label: 'Flat' });
+		await book.keepFromOrder('cus_1', [
+			{ choice: named('Home'), address: await ordered({ fullName: 'ANANYA DAS', line1: '12 lake road ' }) },
+			{ choice: named('Shop'), address: await ordered({ line2: 'First floor' }) },
+			{ choice: named('Shop again'), address: await ordered({ line2: 'First floor' }) },
+		]);
+		expect(rows.map(({ label }) => label)).toEqual(['Flat', 'Shop']);
+		// Another person's number at the same place is another address.
+		const altMobile = { countryCallingCode: '91', number: '9830099999' };
+		await book.keepFromOrder('cus_1', [{ choice: named('Her sister'), address: await ordered({ altMobile }) }]);
+		expect(rows.at(-1)).toMatchObject({ label: 'Her sister', altMobile });
+	});
+
+	it('are left out, and nothing is refused, for a customer who is gone', async () => {
+		const addAddress = vi.fn();
+		for (const found of [null, { id: 'cus_1', status: 'deleted', addresses: [] }]) {
+			const gone = { findById: async () => found, addAddress };
+			const book = new AddressBookService(
+				{} as never,
+				gone as never,
+				{ refuseAddress: async () => undefined },
+				plainSteps,
+			);
+			await book.keepFromOrder('cus_1', [{ choice: named('Home'), address: await ordered() }]);
+		}
+		expect(addAddress).not.toHaveBeenCalled();
+	});
+});

@@ -150,7 +150,7 @@ function harness(
 	const ledger: LedgerEntry[] = [];
 	const reserved: number[] = [];
 	const payments: unknown[] = [];
-	const saved: Array<[string, unknown]> = [];
+	const saved: unknown[] = [];
 	const told: string[] = [];
 	const [numbered, routed]: [string[], string[]] = [[], []];
 	const svc = new AdminOrderCreateService(
@@ -167,7 +167,7 @@ function harness(
 		{
 			refuseNotOffered: async () => undefined,
 			check: async () => checked,
-			add: async (id: string, address: unknown) => void saved.push([id, address]),
+			keepFromOrder: async (...kept: unknown[]) => void saved.push(kept),
 		} as never,
 		{
 			tryCart: async () => ({
@@ -297,7 +297,18 @@ describe('create order (oc01–oc03, ck01–ck08)', () => {
 		await svc.quote(body, rights);
 		expect(saved).toHaveLength(0);
 		await svc.create(body, actor, rights);
-		expect(saved).toEqual([['cus_1', expect.objectContaining({ label: 'Home', isDefault: false })]]);
+		// The address as the order's own check left it, with the name it is saved by, and who places the order.
+		const delivery = expect.objectContaining({ line1: checked.line1, state: checked.state }) as unknown;
+		expect(saved).toEqual([
+			[
+				'cus_1',
+				[
+					{ choice: expect.objectContaining({ kind: 'new', saveAs: 'Home' }) as unknown, address: delivery },
+					{ choice: null, address: delivery },
+				],
+				'adm_1',
+			],
+		]);
 	});
 
 	it('tries an unsaved coupon on a real cart, line by line', async () => {

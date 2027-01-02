@@ -112,6 +112,8 @@ function setup(
 		chartDown?: boolean;
 		/** The books hold a cash ledger too, and it is the cash box of a location this person doesn't work at. */
 		cashElsewhere?: boolean;
+		/** A cash box of the person's own location. */
+		ownTill?: boolean;
 		/** B7-ED5: what the refund's entry reads, and what the Reverse this refund pop-up closes with. */
 		voucher?: unknown;
 		undone?: unknown;
@@ -202,7 +204,9 @@ function setup(
 			{ id: 'led_old', name: 'Old', groupId: 'g_bank', active: false },
 			{ id: 'led_rent', name: 'Rent', groupId: 'g_exp', active: true },
 			{ id: 'led_lost', name: 'Lost', groupId: 'g_gone', active: true },
-			...(options.cashElsewhere ? [{ id: 'led_till', name: 'Till', groupId: 'g_cash', active: true }] : []),
+			...(options.cashElsewhere || options.ownTill
+				? [{ id: 'led_till', name: 'Till', groupId: 'g_cash', active: true }]
+				: []),
 		],
 		othersCashBoxes: options.cashElsewhere ? ['led_till'] : [],
 	};
@@ -964,6 +968,7 @@ describe('a refund of less than the note’s total', () => {
 		});
 		const { fixture, page, gateway } = setup({
 			current: due,
+			ownTill: true,
 			setOff: owes(),
 			split: {
 				walletINR: 0,

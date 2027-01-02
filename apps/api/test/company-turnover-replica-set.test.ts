@@ -31,12 +31,14 @@ describe.skipIf(!canRun())('a year’s turnover confirmed (SA-02)', { timeout: 9
 			proprietor: { name: 'Asha Pal', pan: 'AAAPS4321Q', openingCapitalINR: 0 },
 			booksStartOn: '2025-04-01',
 		});
+	// Each press has its own moment, as on a clock: a save is known by the moment it was made.
+	let pressed = 0;
 	const confirm = (financialYear: string, businessINR: number, expectedUpdatedAt: string | null) =>
 		company().confirmTurnover(
 			YearTurnoverWrite.parse({ financialYear, businessINR, expectedUpdatedAt }),
 			OWNER_ID,
 			true,
-			NOW,
+			new Date(NOW.getTime() + (pressed += 1)),
 		);
 
 	beforeAll(async () => {

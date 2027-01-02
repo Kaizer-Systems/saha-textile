@@ -128,7 +128,7 @@ describe('the refund table (pictures a1–a6)', () => {
 	it('says why cash has no box here in place of an empty list, and the banks’ own reason for the others (R4-18)', () => {
 		const said = (inputs: Record<string, unknown>) => {
 			const { el, table } = draw([cash], { cashLedgers: [], ...inputs });
-			const warning = el.querySelector('.alert-warning')?.textContent?.trim() ?? null;
+			const warning = el.querySelector('.alert-warning')?.textContent?.trim().replace(/^en\./, '') ?? null;
 			return [warning, !!el.querySelector('#rf_d_pm_cash_ledger'), table.noneFor('upi')];
 		};
 		expect(said({ noLedgers: 'none', noCash: 'none_here' })).toEqual([

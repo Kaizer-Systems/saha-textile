@@ -1,5 +1,10 @@
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
-import { getMongoose, MongoAuditLogRepository, MongoEmployeeRepository } from '@saha-textile/adapters-db-mongo';
+import {
+	getMongoose,
+	MongoAuditLogRepository,
+	MongoEmployeeRepository,
+	MongoPayrollRunRepository,
+} from '@saha-textile/adapters-db-mongo';
 import {
 	AdvanceGive,
 	BonusPay,
@@ -322,5 +327,57 @@ describe.skipIf(!canRun())('the days payroll’s money leaves on', { timeout: 90
 				[TODAY, 0],
 			].map((said) => ['accounts.voucher.post', ...said]),
 		);
+	});
+
+	it('a month that pays nobody anything: posted and marked paid once each, with no entry and no gap in the numbers', async () => {
+		vi.setSystemTime(new Date('2027-01-02T06:30:00.000Z'));
+		const attendance = service(app, AttendanceDaysService);
+		for (let n = 1; n <= 31; n += 1)
+			await attendance.markEveryone(owner, shop.storeId, `2026-12-${String(n).padStart(2, '0')}`, {
+				status: 'absent',
+				reason: 'Closed for repairs',
+			});
+		// Weekly offs count as paid days: the sheet is put right, and nobody is paid for one.
+		const { rows, version } = await attendance.lock(owner, '2026-12');
+		const unpaid = rows.map((row) => ({ ...row, paidDays: 0 }));
+		await payroll().saveAttendance('2026-12', { rows: unpaid, lock: true, version }, owner);
+		const draft = await payroll().prepare('2026-12');
+		expect(draft.rows.length).toBeGreaterThan(0);
+		expect(draft.rows.every((row) => row.netPaise === 0 && row.grossPaise === 0)).toBe(true);
+		const before = [await hdfc(), await vouchers()];
+		const run = async () => (await payroll().getRun('2026-12')) as NonNullable<typeof draft>;
+		/** Two copies of the API are asked at the same moment, then one is asked again for the step already taken. */
+		const once = async (to: 'posted' | 'paid', over: Record<string, unknown> = {}) => {
+			const { version: on } = await run();
+			const write = { to, bankLedgerId: null, paidOn: null, ...over, version: on };
+			const ended = await raceAtOnce(2, () => payroll().step('2026-12', write, owner));
+			expect(ended.filter((one) => one.ok)).toHaveLength(1);
+			await expect(payroll().step('2026-12', { ...write, version: on + 1 }, owner)).rejects.toThrow();
+		};
+		await payroll().step(
+			'2026-12',
+			{ to: 'approved', bankLedgerId: null, paidOn: null, version: draft.version },
+			owner,
+		);
+		await once('posted');
+		expect(await run()).toMatchObject({ status: 'posted', voucherId: null });
+		// The server stops after the payslips took their numbers and before the run is saved: no number is used up.
+		const pay = { bankLedgerId: shop.bankId, paidOn: '2027-01-02' };
+		const save = vi.spyOn(MongoPayrollRunRepository.prototype, 'save');
+		save.mockRejectedValueOnce(new Error('the server stopped'));
+		const { version: posted } = await run();
+		await expect(payroll().step('2026-12', { to: 'paid', ...pay, version: posted }, owner)).rejects.toThrow();
+		save.mockRestore();
+		expect((await run()).rows.map((row) => row.payslipNo ?? null)).toEqual(draft.rows.map(() => null));
+		await once('paid', pay);
+		const paid = await run();
+		expect(paid).toMatchObject({ status: 'paid', payVoucherId: null, paidOn: '2027-01-02' });
+		expect([await hdfc(), await vouchers()]).toEqual(before);
+		// The numbers follow November's one after the other.
+		const november = ((await payroll().getRun('2026-11'))?.rows ?? []).map((row) => row.payslipNo ?? '');
+		const serials = [...november, ...paid.rows.map((row) => row.payslipNo ?? '')].map((no) =>
+			Number(/(\d+)$/.exec(no)?.[1]),
+		);
+		expect(serials).toEqual(serials.map((_, at) => (serials[0] as number) + at));
 	});
 });

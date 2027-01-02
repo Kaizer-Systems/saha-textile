@@ -56,6 +56,8 @@ function gained(before: Map<string, string>, after: Map<string, string>): Record
 	const counts: Record<string, number> = {};
 	for (const id of after.keys()) {
 		const collection = id.slice(0, id.indexOf(':'));
+		// A turn is no record: one row for each name, written the first time a step takes it (a month of attendance).
+		if (collection === 'cashTurns') continue;
 		if (!before.has(id)) counts[collection] = (counts[collection] ?? 0) + 1;
 	}
 	return counts;

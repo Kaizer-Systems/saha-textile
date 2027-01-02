@@ -4,7 +4,6 @@ import {
 	CommissionSale,
 	type CommissionEntry,
 	type CommissionPaidBy,
-	type CreditNote,
 	type Employee,
 	type Order,
 	type TaxInvoice,
@@ -33,23 +32,6 @@ export function salesmanFacts(
 	employee: Pick<Employee, 'designation' | 'department' | 'joinedOn'>,
 ): Pick<CommissionSaleFacts, 'designation' | 'department' | 'joinedOn'> {
 	return { designation: employee.designation, department: employee.department, joinedOn: employee.joinedOn };
-}
-
-/**
- * Pieces that came back or were cancelled, by line, from the credit notes in force on a bill: every returned line's
- * quantity (never the delivery share line), and the pieces a price-adjustment note cancelled before they left (NA-30).
- */
-export function piecesGone(notes: readonly CreditNote[]): Map<string, number> {
-	const gone = new Map<string, number>();
-	for (const note of notes) {
-		if (note.status !== 'issued' || note.debitNoteId) continue;
-		for (const line of note.lines) {
-			if (line.delivery) continue;
-			const pieces = note.kind === 'price_adjustment' ? (line.piecesCancelled ?? 0) : line.quantity;
-			if (pieces > 0) gone.set(line.lineId, (gone.get(line.lineId) ?? 0) + pieces);
-		}
-	}
-	return gone;
 }
 
 /**

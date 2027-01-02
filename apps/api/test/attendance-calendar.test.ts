@@ -515,6 +515,44 @@ describe('marking everyone not yet marked on a day (N8)', () => {
 		expect([status(refused), code(refused)]).toEqual([403, 'forbidden']);
 	});
 
+	it('asks for the day of the one who marks everyone, unless something waits on it or the month is locked', async () => {
+		const amit = {
+			userId: 'adm_amit',
+			permissions: ['attendance.index', 'attendance.edit', 'attendance.approve'],
+		} as never;
+		const everyone = (service: ReturnType<typeof build>['service']) =>
+			service.markEveryone(amit, 'loc_gariahat', '2026-11-18', { status: 'present', reason }, now);
+		const { service, store, audit } = build();
+		// Priya and Ravi are marked; Amit asks for his own day.
+		expect(await everyone(service)).toEqual({ marked: 2 });
+		const asks = { status: 'present', leaveKey: null, inAt: null, outAt: null, reason, askedBy: 'adm_amit' };
+		expect(store.get('amit_2026-11-18')).toMatchObject({
+			status: 'absent',
+			changedBy: null,
+			pending: { ...asks, askedAt: now.toISOString() },
+		});
+		expect([0, 1].map((i) => auditOf(audit, i))).toMatchObject([
+			{
+				action: 'attendance.day.ask',
+				entityId: 'amit_2026-11-18',
+				metadata: { employeeId: 'amit', day: '2026-11-18', reason, afterLock: false, asked: 'present' },
+			},
+			{ action: 'attendance.day.everyone', metadata: { marked: 2 } },
+		]);
+		// Pressed again: his request stands as it was asked.
+		const first = store.get('amit_2026-11-18');
+		expect(await everyone(service)).toEqual({ marked: 0 });
+		expect(store.get('amit_2026-11-18')).toBe(first);
+		// A day read before, with nothing waiting: asked for over its version.
+		const read = build({ records: [record('amit', '2026-11-18', { version: 3, inAt: null, markedBy: null })] });
+		await everyone(read.service);
+		expect(read.store.get('amit_2026-11-18')).toMatchObject({ version: 4, pending: asks });
+		// A locked month takes no request.
+		const locked = build({ month: NOV_LOCKED() });
+		expect(await everyone(locked.service)).toEqual({ marked: 2 });
+		expect(locked.store.has('amit_2026-11-18')).toBe(false);
+	});
+
 	it('counts the location’s people again in a locked month', async () => {
 		const { service, monthStore } = build({ month: NOV_LOCKED() });
 		await service.markEveryone(accountant, 'loc_gariahat', '2026-11-18', { status: 'present', reason }, now);
@@ -525,6 +563,17 @@ describe('marking everyone not yet marked on a day (N8)', () => {
 describe('leave applied for someone else (N3)', () => {
 	/** Tuesday 1 and Wednesday 2 December: two days of CL. */
 	const ask = { leaveKey: 'CL', from: '2026-12-01', to: '2026-12-02', half: false, reason: 'Family wedding' };
+
+	it('asks for the leave of the one who applies it, though they may change days', async () => {
+		const { service, audit } = build();
+		const priya = { userId: 'adm_priya', permissions: ['attendance.index', 'attendance.edit'] } as never;
+		const days = await service.leaveForOther(priya, 'priya', ask, now);
+		expect(days.map((d) => [d.day, d.changedBy, d.pending?.status, d.pending?.askedBy])).toEqual([
+			['2026-12-01', null, 'leave', 'adm_priya'],
+			['2026-12-02', null, 'leave', 'adm_priya'],
+		]);
+		expect(auditOf(audit).action).toBe('attendance.leave.ask');
+	});
 
 	it('takes the leave at once for someone who may change days, logged', async () => {
 		const { service, store, audit } = build();

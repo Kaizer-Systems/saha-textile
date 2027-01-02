@@ -2083,21 +2083,26 @@ export class PayrollService {
 			}
 			const posted = await this.keyed(() =>
 				this.transactions.withTransaction(async (context) => {
-					const voucher = await this.ledger.post(
-						{
-							kind: 'journal',
-							date: entryDay,
-							narration: `Payroll for ${month}`,
-							source: { type: 'payroll', id: run.id, number: null },
-							// A month's payroll is dated by rule (`entryDay`): when that month is shut it moves to the first open day by itself.
-							late: 'automatic',
-							idempotencyKey: run.postRun ? `payroll:${month}:${run.postRun}` : `payroll:${month}`,
-							mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
-							lines,
-						},
-						context,
-						by,
-					);
+					// Nobody was paid for a day and nothing was taken: the run is posted, with no entry to make.
+					const voucher = lines.length
+						? await this.ledger.post(
+								{
+									kind: 'journal',
+									date: entryDay,
+									narration: `Payroll for ${month}`,
+									source: { type: 'payroll', id: run.id, number: null },
+									// A month's payroll is dated by rule (`entryDay`): when that month is shut it moves to the first open day by itself.
+									late: 'automatic',
+									idempotencyKey: run.postRun
+										? `payroll:${month}:${run.postRun}`
+										: `payroll:${month}`,
+									mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
+									lines,
+								},
+								context,
+								by,
+							)
+						: null;
 					for (const row of run.rows) {
 						if (!row.advancePaise) continue;
 						const e = await this.employees.get(row.employeeId, context);
@@ -2116,7 +2121,7 @@ export class PayrollService {
 						);
 					}
 					return this.save(
-						{ ...run, status: 'posted', voucherId: voucher.id, updatedAt: now.toISOString() },
+						{ ...run, status: 'posted', voucherId: voucher?.id ?? null, updatedAt: now.toISOString() },
 						run.version,
 						context,
 					);
@@ -2160,21 +2165,25 @@ export class PayrollService {
 				{ day: write.paidOn as string, pick: write.cashOverLimit, by, at: now.toISOString() },
 				context,
 			);
-			const voucher = await this.ledger.post(
-				{
-					kind: 'payment',
-					date: write.paidOn as string,
-					narration: `Salaries paid for ${month}`,
-					source: { type: 'payrollPay', id: run.id, number: null },
-					idempotencyKey: `payrollPay:${month}`,
-					stamp,
-					mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
-					...(write.bookOn ? { late: { bookOn: write.bookOn } } : {}),
-					lines,
-				},
-				context,
-				by,
-			);
+			// Everybody's net came to nothing (advances took it, or nobody worked): no money moves, and no entry is made.
+			const voucher = lines.length
+				? await this.ledger.post(
+						{
+							kind: 'payment',
+							date: write.paidOn as string,
+							narration: `Salaries paid for ${month}`,
+							source: { type: 'payrollPay', id: run.id, number: null },
+							idempotencyKey: `payrollPay:${month}`,
+							stamp,
+							mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
+							...(write.bookOn ? { late: { bookOn: write.bookOn } } : {}),
+							lines,
+						},
+						context,
+						by,
+					)
+				: null;
+			const payVoucherId = voucher?.id ?? null;
 			// PS-D2: each payslip takes its number now, in the year of the day paid; a reprint carries the same one.
 			const rows: PayrollRow[] = [];
 			for (const row of run.rows)
@@ -2193,13 +2202,13 @@ export class PayrollService {
 							context,
 						)),
 				});
-			await this.claims?.paidByRun(run, voucher.id, now.toISOString(), context);
+			await this.claims?.paidByRun(run, payVoucherId, now.toISOString(), context);
 			return this.save(
 				{
 					...run,
 					rows,
 					status: 'paid',
-					payVoucherId: voucher.id,
+					payVoucherId,
 					paidOn: write.paidOn,
 					...(inCash ? { paidInCash: true } : {}),
 					updatedAt: now.toISOString(),

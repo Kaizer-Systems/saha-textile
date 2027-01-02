@@ -108,6 +108,34 @@ describe('the business form in a pop-up', () => {
 		expect((page.nativeElement as HTMLElement).querySelector('app-page-wrapper')).not.toBeNull();
 	});
 
+	it('closes what the person may not save: zone and standing greyed with their reason, and no address asked for', () => {
+		const shown = (permissions: string[]) => {
+			setup(permissions);
+			const fixture = TestBed.createComponent(BusinessForm);
+			fixture.detectChanges();
+			const el = fixture.nativeElement as HTMLElement;
+			const box = (id: string) => {
+				const select = el.querySelector(`select#${id}`) as HTMLSelectElement;
+				return [select.disabled, select.parentElement?.querySelector('.help-text')?.textContent?.trim()];
+			};
+			return {
+				zone: box('biz_zone'),
+				standing: box('biz_standing_select'),
+				addresses: el.textContent?.includes('biz_add_delivery_address'),
+			};
+		};
+		expect(shown([])).toEqual({
+			zone: [true, 'biz_zone_needs_permission'],
+			standing: [true, 'biz_standing_needs_permission'],
+			addresses: false,
+		});
+		expect(shown(['business.assign', 'business.hold', 'business.edit'])).toEqual({
+			zone: [false, 'biz_zone_help'],
+			standing: [false, 'biz_standing_help'],
+			addresses: true,
+		});
+	});
+
 	it('says what was refused under its box and on its address’s card, until something is changed', async () => {
 		const { gateway, notifier } = setup(['business.settle']);
 		const fixture = TestBed.createComponent(BusinessForm);

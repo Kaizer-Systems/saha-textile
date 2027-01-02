@@ -244,7 +244,8 @@ function services(options: Setup = {}) {
 		{
 			provide: AuthStore,
 			useValue: {
-				permissions: () => options.permissions ?? ['business.assign', 'business.credit', 'business.settle'],
+				permissions: () =>
+					options.permissions ?? ['business.assign', 'business.credit', 'business.hold', 'business.settle'],
 			},
 		},
 		{ provide: ActivatedRoute, useValue: { snapshot: { paramMap: params }, paramMap: of(params) } },
@@ -709,6 +710,17 @@ describe('business form: saving (bz02, bz05, so01)', () => {
 		expect(router.navigate).toHaveBeenLastCalledWith(['/businesses', 'biz_9']);
 		ask.mockRestore();
 		again.mockRestore();
+	});
+
+	it('never sends the standing of somebody who may not change it', async () => {
+		const { c, gateway } = await ready({ permissions: ['business.credit'] });
+		expect(c.maySetStanding()).toBe(false);
+		// What stands on their form by now is not what they chose: no reason is asked, and it isn't sent.
+		c.form.controls.standing.setValue('blocked');
+		h.reason = 'Never asked';
+		await c.save();
+		expect(gateway.save).toHaveBeenCalledOnce();
+		expect(gateway.save.mock.lastCall?.[1]).not.toHaveProperty('standing');
 	});
 
 	it('keeps everything when the save is refused, and sends all of it again over the same copy', async () => {

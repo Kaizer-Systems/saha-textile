@@ -187,7 +187,8 @@ function services(options: Setup = {}) {
 		{
 			provide: AuthStore,
 			useValue: {
-				permissions: () => options.permissions ?? ['business.assign', 'business.credit', 'business.settle'],
+				permissions: () =>
+					options.permissions ?? ['business.assign', 'business.credit', 'business.hold', 'business.settle'],
 			},
 		},
 		{ provide: ActivatedRoute, useValue: { snapshot: { paramMap: params }, paramMap: of(params) } },

@@ -162,6 +162,7 @@ export class BusinessForm {
 	readonly mayAssignZone = computed(() => this.auth.permissions().includes('business.assign'));
 	/** As the API saves them: with `business.credit` (`business.approve` lets one order over the limit, nothing more). */
 	readonly maySetCredit = computed(() => this.auth.permissions().includes('business.credit'));
+	readonly maySetStanding = computed(() => this.auth.permissions().includes('business.hold'));
 	readonly zones = injectZoneChoicesQuery(() => this.mayAssignZone());
 	readonly zoneRows = computed(() =>
 		[...(this.zones.data() ?? [])].sort((a, b) => (a.system ? -1 : b.system ? 1 : a.name.localeCompare(b.name))),
@@ -250,6 +251,16 @@ export class BusinessForm {
 			const home = this.shop.data()?.homeStateCode;
 			const { stateCode } = this.form.controls;
 			if (home && !this.id() && !stateCode.value) stateCode.setValue(home);
+		});
+		// The zone and the standing are greyed for who may not change them, by their controls: a control opens its box
+		// again when the box is greyed in the template.
+		effect(() => {
+			const { zoneId, standing } = this.form.controls;
+			const boxes = [
+				[zoneId, this.mayAssignZone()],
+				[standing, this.maySetStanding()],
+			] as const;
+			for (const [box, may] of boxes) box[may ? 'enable' : 'disable']({ emitEvent: false });
 		});
 		const changed = () => {
 			this.serverErrors.set({});
@@ -629,7 +640,7 @@ export class BusinessForm {
 		const standing = this.form.controls.standing.value;
 		const before = this.loaded?.roles.customer?.standing ?? 'active';
 		let reason: string | null = null;
-		if (this.form.controls.buysFromUs.value && standing !== before) {
+		if (this.maySetStanding() && this.form.controls.buysFromUs.value && standing !== before) {
 			const answer = await askReason(this.modals, {
 				title: 'biz_standing_change',
 				body: 'biz_standing_change_body',

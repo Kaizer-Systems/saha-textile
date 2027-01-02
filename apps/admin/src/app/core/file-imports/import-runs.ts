@@ -112,8 +112,8 @@ export class ImportRuns {
 	/** An import as it was just answered: shown everywhere, and followed for as long as it goes on by itself. */
 	take(file: FileImportView): void {
 		const before = this.runs().get(file.id);
-		// An answer that was overtaken on its way says what no longer is.
-		if (before && file.run < before.file.run) return;
+		// An answer that was overtaken on its way says what no longer is: both only ever grow.
+		if (before && (file.run < before.file.run || file.choices < before.file.choices)) return;
 		// One is under way at a place at a time: a later one has taken the place of the one before it.
 		const beside = [...this.runs().values()].filter(
 			({ file: other }) => other.id !== file.id && other.kind === file.kind && other.placeId === file.placeId,

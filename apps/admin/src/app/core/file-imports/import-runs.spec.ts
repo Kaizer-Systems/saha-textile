@@ -422,6 +422,10 @@ describe('the files that are being brought in', () => {
 		await made.runs.lookAt('imp_1');
 		expect(made.queries.invalidateQueries.mock.calls).toEqual([[{ queryKey: FILE_IMPORT_KEYS.rows('imp_1') }]]);
 		expect(made.run()?.file).toMatchObject({ open: 1, choices: 4 });
+		// Two rows were answered at once, and the first answer comes back last: every row has its amount.
+		made.runs.take(madeImport({ ...placing, open: 0, choices: 6 }));
+		made.runs.take(madeImport({ ...placing, open: 1, choices: 5 }));
+		expect(made.run()?.file).toMatchObject({ open: 0, choices: 6 });
 	});
 
 	it('lets a later import take the place of the one before it, never the other way round', () => {
@@ -448,10 +452,11 @@ describe('the files that are being brought in', () => {
 		made.runs.take({ ...placing, open: 0, choices: 1 });
 		expect(made.row()?.note).toBe('The file is read. Look at it, then bring it in.');
 		made.tray.dismiss();
-		made.runs.take({ ...placing, open: 0, choices: 2 });
+		const answered = { ...placing, open: 0, choices: 2 };
+		made.runs.take(answered);
 		expect(made.row()).toBeUndefined();
 		const trouble = { code: 'bill_parcels_changed', number: null, details: {} };
-		made.runs.take({ ...placing, state: 'needs_you', run: 9, trouble });
+		made.runs.take({ ...answered, state: 'needs_you', run: 9, trouble });
 		expect(made.row()).toMatchObject({
 			state: 'waits',
 			error: expect.stringContaining(
@@ -459,7 +464,7 @@ describe('the files that are being brought in', () => {
 			),
 		});
 		const broken = { code: 'file_breaks_off', number: 77, details: {} };
-		made.runs.take({ ...placing, state: 'stopped', run: 10, trouble: broken });
+		made.runs.take({ ...answered, state: 'stopped', run: 10, trouble: broken });
 		expect(made.row()).toMatchObject({
 			state: 'failed',
 			error: expect.stringContaining('The file ends in the middle of row 77.'),

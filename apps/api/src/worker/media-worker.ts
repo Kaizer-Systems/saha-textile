@@ -23,6 +23,7 @@ import {
 	MongoMediaFolderRepository,
 	MongoMediaProfileRepository,
 	MongoEmailPictureRepository,
+	MongoGiftCardDesignRepository,
 	MongoMediaRoleRepository,
 	MongoShareLinkRepository,
 	MongoMessageOutboxRepository,
@@ -96,6 +97,7 @@ import {
 
 import { TRENDING_TOPIC } from '../common/change-topics';
 import { shopLink } from '../common/shop-link';
+import { sweepUnusedUploads } from '../gift-cards/unused-uploads';
 import { storedSynonyms } from '../search/stored-synonyms';
 import { type AppConfig, PDF_WAIT_MS } from '../config/app-config';
 import {
@@ -607,7 +609,12 @@ export const composeMediaWorker = async (config: AppConfig) => {
 				now(),
 			);
 			if (swept) logger.log(`Uploads: ${swept} never finished, removed after a day`);
-			return { swept };
+			const unused = await sweepUnusedUploads(
+				{ storage, designs: new MongoGiftCardDesignRepository(), record: mediaLine },
+				now(),
+			);
+			if (unused) logger.log(`Gift card pictures: ${unused} never saved, removed after a day`);
+			return { swept: swept + unused };
 		},
 		'stock-alerts': async () => {
 			const result = await deliverStockAlerts({

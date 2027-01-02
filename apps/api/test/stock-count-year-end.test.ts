@@ -68,8 +68,22 @@ const count = (over: Record<string, unknown> = {}) => ({
 	...over,
 });
 
-type Near = { year: string; yearEnd: string; days: number; within: boolean; closed: boolean } | null;
-const NEAR: Near = { year: '2026-27', yearEnd: '2027-03-31', days: 20, within: true, closed: false };
+type Near = {
+	year: string;
+	yearEnd: string;
+	newYear: string;
+	days: number;
+	within: boolean;
+	closed: boolean;
+} | null;
+const NEAR: Near = {
+	year: '2026-27',
+	yearEnd: '2027-03-31',
+	newYear: '2027-28',
+	days: 20,
+	within: true,
+	closed: false,
+};
 
 function build(parts: { found?: Record<string, unknown>; near?: Near; noYearEnd?: boolean } = {}) {
 	let current = count(parts.found);
@@ -150,6 +164,8 @@ describe('none found for the rest (V-17)', () => {
 				action: 'stock.count.none_found',
 				text: 'Name adm_2 confirmed none found for the rest of SC/27-28/000001: 1 line with nothing in the books counted as nought.',
 			}),
+			// Saved and logged in one step.
+			{ session: 'tx' },
 		);
 		// Done again with nothing left, it says so.
 		await expect(service.confirmZeroLines('sc_1', counter)).rejects.toMatchObject({
@@ -169,6 +185,7 @@ describe('none found for the rest (V-17)', () => {
 		expect(again.current().zeroLinesConfirmed).toMatchObject({ by: null, byName: 'Someone', lines: 5 });
 		expect(again.support.record).toHaveBeenCalledWith(
 			expect.objectContaining({ text: expect.stringContaining('2 lines') }),
+			{ session: 'tx' },
 		);
 		await expect(
 			build({ found: { status: 'review' } }).service.confirmZeroLines('sc_1', counter),
@@ -177,6 +194,42 @@ describe('none found for the rest (V-17)', () => {
 			response: { message: 'not_a_counter' },
 		});
 		await build().service.confirmZeroLines('sc_1', poster);
+	});
+});
+
+describe('what an open count says before Finish and Post (SB-04, SB-05)', () => {
+	it('gives the number of empty lines while counting, to a counter on a blind count too, and nothing by line', async () => {
+		const { service } = build();
+		const seen = await service.get('sc_1', counter);
+		expect(seen.emptyLines).toBe(1);
+		expect(seen.lines.map((l) => l.expected)).toEqual([null, null, null]);
+		const after = await service.confirmZeroLines('sc_1', counter);
+		expect(after.emptyLines).toBe(0);
+		expect((await build({ found: { status: 'review' } }).service.get('sc_1', poster)).emptyLines).toBeUndefined();
+	});
+
+	it('names the open year’s end it was taken near, and whether lines left uncounted need a reason', async () => {
+		const { closed: _closed, ...near } = NEAR!;
+		expect((await build().service.get('sc_1', counter)).nearYearEnd).toEqual({ ...near, reasonForUncounted: true });
+		const some = build({ found: { scope: { kind: 'skus', categoryIds: [], variantIds: [] } } });
+		expect((await some.service.get('sc_1', poster)).nearYearEnd?.reasonForUncounted).toBe(false);
+		const far = build({ near: { ...NEAR!, days: 76, within: false } });
+		expect((await far.service.get('sc_1', poster)).nearYearEnd).toMatchObject({
+			within: false,
+			reasonForUncounted: false,
+		});
+		for (const parts of [{ near: null }, { near: { ...NEAR!, closed: true } }, { noYearEnd: true }])
+			expect((await build(parts).service.get('sc_1', poster)).nearYearEnd).toBeNull();
+		for (const status of ['posted', 'cancelled'])
+			expect(await build({ found: { status } }).service.get('sc_1', poster)).not.toHaveProperty('nearYearEnd');
+	});
+
+	it('is never kept on the count', async () => {
+		const { service, current } = build();
+		await service.finish('sc_1', 'adm_1', poster, { reason: 'Top shelf sealed' });
+		await service.recount('sc_1', ['v1'], 'adm_1', poster);
+		expect(current()).not.toHaveProperty('emptyLines');
+		expect(current()).not.toHaveProperty('nearYearEnd');
 	});
 });
 
@@ -193,6 +246,13 @@ describe('blank lines at Finish and Post (V-17)', () => {
 			warning: { code: 'lines_uncounted', uncounted: 3 },
 		});
 		expect(current().uncountedReason).toBe('Top shelf sealed by the landlord');
+		// Who gave it, when, and how many lines it is about, for the review page (SB-04).
+		expect(current().uncountedGiven).toEqual({
+			by: 'adm_1',
+			byName: 'Name adm_1',
+			at: expect.any(String),
+			lines: 3,
+		});
 		const one = build({ found: { lines: [line('v1', 5, { counted: 5 }), line('v2', 3)] } });
 		await expect(one.service.finish('sc_1', 'adm_1', poster)).rejects.toMatchObject({
 			response: { issues: [{ message: expect.stringContaining('1 line is not counted') }] },
@@ -202,8 +262,8 @@ describe('blank lines at Finish and Post (V-17)', () => {
 	it('only warns on a count that is no year-end count, and says nothing once every line is counted', async () => {
 		for (const parts of [
 			{ found: { scope: { kind: 'skus', categoryIds: [], variantIds: [] } } },
-			{ near: { ...NEAR, within: false } },
-			{ near: { ...NEAR, closed: true } },
+			{ near: { ...NEAR!, within: false } },
+			{ near: { ...NEAR!, closed: true } },
 			{ near: null },
 			{ noYearEnd: true },
 		]) {
@@ -213,6 +273,7 @@ describe('blank lines at Finish and Post (V-17)', () => {
 		const counted = [line('v1', 5, { counted: 5 }), line('v2', 0, { counted: 0 }), line('v3', -1, { counted: -1 })];
 		const whole = await build({ found: { lines: counted } }).service.finish('sc_1', 'adm_1');
 		expect(whole.warning).toBeUndefined();
+		expect([whole.uncountedReason, whole.uncountedGiven]).toEqual([null, null]);
 		expect(whole.status).toBe('review');
 	});
 
@@ -226,6 +287,12 @@ describe('blank lines at Finish and Post (V-17)', () => {
 		const fresh = build({ found: { status: 'review' } });
 		await fresh.service.post('sc_1', poster, { reason: 'Top shelf sealed' });
 		expect(fresh.current().uncountedReason).toBe('Top shelf sealed');
+		expect(fresh.current().uncountedGiven).toMatchObject({ byName: 'Name adm_1', lines: 3 });
+		// The reason given at Finish stays its giver's when somebody else posts.
+		const uncountedGiven = { by: 'adm_2', byName: 'Raju', at: '2027-04-20T06:00:00.000Z', lines: 3 };
+		const theirs = build({ found: { status: 'review', uncountedReason: 'Top shelf sealed', uncountedGiven } });
+		await theirs.service.post('sc_1', poster);
+		expect(theirs.current().uncountedGiven).toEqual(uncountedGiven);
 	});
 });
 
@@ -258,9 +325,11 @@ describe('a count after a year’s end (A-27)', () => {
 		expect(current().yearEnd).toMatchObject({
 			year: '2026-27',
 			yearEnd: '2027-03-31',
+			newYear: '2027-28',
 			differencesTo: 'closing_year',
 			reason: '',
 			by: 'adm_1',
+			byName: 'Name adm_1',
 			mayPostLocked: false,
 		});
 		expect(books.number.mock.calls[0]?.[1]).toEqual(new Date('2027-03-31T06:30:00.000Z'));
@@ -294,7 +363,7 @@ describe('a count after a year’s end (A-27)', () => {
 	});
 
 	it('beyond the distance books to the new year by default, the closing year only with a reason', async () => {
-		const far = { ...NEAR, days: 76, within: false };
+		const far = { ...NEAR!, days: 76, within: false };
 		const late = build({ found: counted(), near: far });
 		await late.service.post('sc_1', poster);
 		expect(late.current().yearEnd?.differencesTo).toBe('new_year');
@@ -304,7 +373,7 @@ describe('a count after a year’s end (A-27)', () => {
 	});
 
 	it('offers no choice for a count before a year end, of a closed year, or with no year end at hand', async () => {
-		for (const near of [{ ...NEAR, days: -5 }, { ...NEAR, closed: true }, null]) {
+		for (const near of [{ ...NEAR!, days: -5 }, { ...NEAR!, closed: true }, null]) {
 			const { service, current } = build({ found: counted(), near });
 			await service.post('sc_1', poster);
 			expect(current().yearEnd).toBeNull();

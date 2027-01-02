@@ -166,6 +166,7 @@
 				<p class="small mt-2 mb-0">
 					{{ (v.split ? 'ships_from_goes_from' : 'ships_from_suggested') | transloco }}
 					<b>{{ name(at) }}</b>
+					&ngsp;
 					<span class="text-success">
 						({{ 'ships_from_here' | transloco: { count: line.free[at ?? ''] ?? 0 } }})
 					</span>

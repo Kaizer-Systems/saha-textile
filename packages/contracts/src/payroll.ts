@@ -513,6 +513,10 @@ export const DayChange = z.object({
 });
 export type DayChange = z.infer<typeof DayChange>;
 
+/** AT3: a day's change as the grid sends it, over the day it showed: null for a day not kept yet. An older one is refused. */
+export const DayChangeWrite = DayChange.extend({ version: z.number().int().nonnegative().nullable() });
+export type DayChangeWrite = z.infer<typeof DayChangeWrite>;
+
 /**
  * AT1-AT3: one person's day. Marked by the person (in and out, the server's time) or set by someone with the right
  * to; a manager's change waits as `pending` until someone with "Approve attendance changes" approves it.
@@ -742,7 +746,10 @@ export const PayslipEditsInput = z.object({
 	reasons: z.record(z.string(), z.string().trim().max(300)).default({}),
 });
 export type PayslipEditsInput = z.infer<typeof PayslipEditsInput>;
-export type PayslipEditsInputValue = z.input<typeof PayslipEditsInput>;
+/** PE2: the edits as the page sends them, over the run as it read it: an older one is refused. */
+export const PayslipEditsWrite = PayslipEditsInput.extend({ version: z.number().int().nonnegative() });
+export type PayslipEditsWrite = z.infer<typeof PayslipEditsWrite>;
+export type PayslipEditsWriteInput = z.input<typeof PayslipEditsWrite>;
 
 /** PE4: the people whose edited figures on a published run become their salary. */
 export const PayslipKeepFiguresRequest = z.object({ employeeIds: z.array(z.string().min(1)).min(1).max(500) });
@@ -1826,6 +1833,8 @@ export const StatutoryReturn = z.object({
 	status: z.enum(['ready', 'later', 'filed']),
 	filedOn: IsoDate.nullable(),
 	reference: z.string(),
+	/** TDS on salary: the return as the law names it for the period ("24Q", "138": RS-TDS-FORMS). Absent without a name. */
+	form: z.string().optional(),
 	/**
 	 * F-19 (audit, 12 Dec 2026): the payment that cleared the payable (PF, ESI, professional tax and the welfare fund;
 	 * salary TDS is paid by its challan on TDS payable): the day, the challan or TRRN, and whether it went after the due
@@ -1903,19 +1912,21 @@ export type FinancialYearQuery = z.infer<typeof FinancialYearQuery>;
 /**
  * V-20 (audit, 12 Dec 2026): every statutory payment or return falling due, in one list for the owner and the
  * accountant: GST returns per GSTIN, TDS payable per month and section, and the payroll returns (PF, ESI, professional
- * tax, the welfare fund, salary TDS's 24Q). Done ones are left out; `overdue` is past its due day, `soon` within the
+ * tax, the welfare fund, the return of salary TDS). Done ones are left out; `overdue` is past its due day, `soon` within the
  * days asked (7 unless asked), `later` the rest.
  */
 export const StatutoryDue = z.object({
 	area: z.enum(['gst', 'tds', 'payroll']),
-	/** `GSTR-1`, `GSTR-3B`… for GST; `tds_payment` for TDS payable; `pf`, `esi`, `pt`, `lwf`, `tds` (24Q) for payroll. */
+	/** `GSTR-1`, `GSTR-3B`… for GST; `tds_payment` for TDS payable; `pf`, `esi`, `pt`, `lwf`, `tds` for payroll. */
 	kind: z.string(),
-	/** A month, a quarter's first month (24Q) or a financial year (GSTR-9). */
+	/** A month, a quarter's first month (salary TDS) or a financial year (GSTR-9). */
 	period: z.string(),
 	/** The GSTIN, the TDS section, or the State of professional tax and the welfare fund. */
 	of: z.string().nullable(),
+	/** TDS on salary: its return as the law names it for the quarter, as on `StatutoryReturn`. */
+	form: z.string().optional(),
 	due: IsoDate,
-	/** Money still owed, in paise; null for a return that is only a filing (GST returns, 24Q). */
+	/** Money still owed, in paise; null for a return that is only a filing (GST returns, the return of salary TDS). */
 	owedPaise: z.number().int().nullable(),
 	status: z.enum(['overdue', 'soon', 'later']),
 });
@@ -2139,8 +2150,7 @@ export type SalaryRevisionPreview = z.infer<typeof SalaryRevisionPreview>;
 
 const IncrementPct = z.number().min(-90).max(500);
 
-/** SR3: a plan for an increment cycle, saved by name and reused: by rating band, the same %, or the same amount. */
-export const IncrementPlanWrite = z.object({
+const IncrementPlanFields = z.object({
 	name: z.string().trim().min(2).max(80),
 	kind: z.enum(['rating', 'percent', 'amount']),
 	bands: z
@@ -2151,10 +2161,16 @@ export const IncrementPlanWrite = z.object({
 	pct: IncrementPct.default(0),
 	amountMonthINR: z.number().min(-10_000_000).max(10_000_000).default(0),
 });
+
+/** SR3: a plan for an increment cycle, saved by name and reused: by rating band, the same %, or the same amount. */
+export const IncrementPlanWrite = IncrementPlanFields.extend({
+	/** The `updatedAt` of the plan of this name as the page has it, null for a new name; an older one is refused. */
+	expectedUpdatedAt: IsoDateTime.nullable(),
+});
 export type IncrementPlanWrite = z.infer<typeof IncrementPlanWrite>;
 export type IncrementPlanWriteInput = z.input<typeof IncrementPlanWrite>;
 
-export const IncrementPlan = IncrementPlanWrite.extend({ id: Id, updatedAt: IsoDateTime });
+export const IncrementPlan = IncrementPlanFields.extend({ id: Id, updatedAt: IsoDateTime });
 export type IncrementPlan = z.infer<typeof IncrementPlan>;
 
 /** SR3: the rows of a cycle, each a revision the same as SR2's, from one day and for one reason. */

@@ -17,7 +17,14 @@ import {
 	ShopEventModel,
 	SiteSettingModel,
 } from '@saha-textile/adapters-db-mongo';
-import { Product, ProductVariant, type SaleRule, ShopEvent, ShopEventUpdate } from '@saha-textile/contracts';
+import {
+	AdminCategoryWrite,
+	Product,
+	ProductVariant,
+	type SaleRule,
+	ShopEvent,
+	ShopEventUpdate,
+} from '@saha-textile/contracts';
 import type { SearchEntry, StockMovementPort, TransactionContext } from '@saha-textile/core-domain';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -25,6 +32,8 @@ import { CatalogService } from '../src/catalog/catalog.service';
 import { ProductBuilderService } from '../src/catalog/product-builder.service';
 import { ProductTagsService } from '../src/catalog/product-tags.service';
 import { SearchTermsService } from '../src/catalog/search-terms.service';
+import { StorefrontSettingsService } from '../src/catalog/storefront-settings.service';
+import { TaxonomyService } from '../src/catalog/taxonomy.service';
 import { EventClock } from '../src/events/event-clock';
 import { EventsAdminService } from '../src/events/events-admin.service';
 import { STOCK_MOVEMENT } from '../src/infra/tokens';
@@ -440,10 +449,29 @@ describe.skipIf(!canRun())('a search entry follows what it copies', { timeout: 1
 		});
 
 		it('of the shop’s order ask for every product with the setting', async () => {
-			await oneWithItsLine('storefront.settings.search', () =>
-				words().saveSearchSettings({ showFirstCategoryIds: [] }, OWNER_ID),
+			const name = { en: 'Sarees', bn: 'শাড়ি' };
+			const { id } = await service(app, TaxonomyService).saveCategory(
+				null,
+				AdminCategoryWrite.parse({
+					...{ name, slug: 'sarees', parentId: null, alsoUnder: [] },
+					...{ description: {}, seoTitle: {}, seoDescription: {} },
+				}),
+				OWNER_ID,
 			);
+			await workerPass();
+			expect(await waiting()).toEqual([]);
+			const page = service(app, StorefrontSettingsService);
+			const save = async (showFirstCategoryIds: string[]) => {
+				const { updatedAt, ...now } = await page.view();
+				const search = { showFirstCategoryIds };
+				return page.save({ ...now, search, expectedUpdatedAt: updatedAt }, OWNER_ID);
+			};
+			await oneWithItsLine('storefront.settings.search', () => save([id]));
 			expect(await waiting()).toEqual(['p_saree', 'p_shawl']);
+			// A Save that leaves the order as it is asks for none.
+			await workerPass();
+			await save([id]);
+			expect(await waiting()).toEqual([]);
 		});
 
 		it('are sent to search again as synonyms by the nightly check', async () => {

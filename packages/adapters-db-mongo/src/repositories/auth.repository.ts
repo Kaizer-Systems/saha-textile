@@ -925,6 +925,9 @@ type AdminUserAuthLean = {
 	username: string | null;
 	staffId?: string | null;
 	displayName?: string;
+	firstName?: string | null;
+	surname?: string | null;
+	updatedAt?: Date;
 	role: string;
 	status: string;
 	preferredLoginMethod: string;
@@ -1194,7 +1197,16 @@ export class MongoAdminUserAuthRepository implements AdminUserAuthRepository {
 
 	async findStanding(adminUserId: string, context?: TransactionContext): Promise<AdminUserStanding | null> {
 		const doc = await AdminUserModel.findById(adminUserId)
-			.select({ email: 1, role: 1, status: 1, staffId: 1, displayName: 1 })
+			.select({
+				email: 1,
+				role: 1,
+				status: 1,
+				staffId: 1,
+				displayName: 1,
+				firstName: 1,
+				surname: 1,
+				updatedAt: 1,
+			})
 			.session(within(context) ?? null)
 			.lean<AdminUserAuthLean>()
 			.exec();
@@ -1206,6 +1218,9 @@ export class MongoAdminUserAuthRepository implements AdminUserAuthRepository {
 			email: doc.email ?? null,
 			staffId: doc.staffId ?? null,
 			displayName: doc.displayName?.trim() || null,
+			firstName: doc.firstName ?? null,
+			surname: doc.surname ?? null,
+			updatedAt: doc.updatedAt?.toISOString() ?? null,
 		};
 	}
 
@@ -1380,11 +1395,12 @@ export class MongoAdminUserAuthRepository implements AdminUserAuthRepository {
 		return doc?.permissionsVersion ?? 0;
 	}
 
+	/** Signing in changes nothing of what others edit, so `updatedAt` stays: their open form is not an older copy by it. */
 	async recordSuccessfulLogin(adminUserId: string, at: string, by: 'password' | 'pin'): Promise<void> {
 		await AdminUserModel.updateOne(
 			{ _id: adminUserId },
 			{ $set: { lastLoginAt: new Date(at), failedLoginAttempts: 0 } },
-			{ session: sessionFrom() },
+			{ session: sessionFrom(), timestamps: false },
 		).exec();
 		if (by === 'pin') return;
 		// A successful password login is exactly the proof a post-reset PIN suspension waits for.

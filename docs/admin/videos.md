@@ -111,12 +111,12 @@ Product videos are tiled after the photos in the gallery. A video opens a wide p
 | Method | Path                         | Permission           | What it does                                                  |
 | ------ | ---------------------------- | -------------------- | ------------------------------------------------------------- |
 | `POST` | `/admin/youtube/validate`    | `product.edit`       | Checks a pasted link or id and returns the video              |
-| `GET`  | `/admin/youtube/settings`    | `theme_option.index` | The channel, the rail count and where the rail shows          |
-| `PUT`  | `/admin/youtube/settings`    | `theme_option.edit`  | Saves them                                                    |
 | `GET`  | `/admin/youtube/status`      | `theme_option.index` | When the feed was last filled, its counts and its last error  |
 | `POST` | `/admin/youtube/refresh`     | `theme_option.edit`  | Queues the refresh; answers `202`                             |
 | `GET`  | `/storefront/youtube/rail`   | Public               | The rail for `?placement=home`; empty when it is switched off |
 | `GET`  | `/storefront/youtube/videos` | Public               | The cached videos and Shorts, and the channel's address       |
+
+The channel, the rail count and where the rail shows are read and saved with the page's other tabs, through [`/admin/storefront-settings`](./theme-options-and-storefront-settings.md#routes).
 
 The shapes are `YouTubeSettings`, `YouTubeSettingsUpdate`, `YouTubeFeedCache`, `YouTubeFeedStatus`, `YouTubeVideoSummary` and `ProductVideo` in `packages/contracts/src/site-settings.ts`.
 

@@ -1,3 +1,4 @@
+import type { OutboxItem } from '@saha-textile/core-domain';
 import { type Model, Schema, model, models } from 'mongoose';
 
 import { IS_TEXT } from './is-text';
@@ -102,7 +103,7 @@ export interface MailboxOutboxDoc {
 	attempts: number;
 	sentMessageId: string | null;
 	threadId: string | null;
-	meta: { from: string; recipients: number; reply: boolean };
+	meta: OutboxItem['meta'];
 	createdAt: Date;
 	claimedAt?: Date | null;
 }

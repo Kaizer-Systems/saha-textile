@@ -1,6 +1,7 @@
 import { ConflictException, NotFoundException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import type {
+	AuditLog,
 	PayrollRulesVersion,
 	SalaryTemplate,
 	SalaryTemplateWrite,
@@ -16,6 +17,7 @@ import {
 	PayrollRulesService,
 	rulesOf,
 } from '../src/payroll/payroll-rules.service';
+import { SettingsLog } from '../src/infra/settings-log';
 import { PayrollSetupController } from '../src/payroll/payroll-setup.controller';
 import { SalaryTemplatesService } from '../src/payroll/salary-templates.service';
 import { dateRulesOver, refusedDay } from './date-rules-memory';
@@ -321,7 +323,10 @@ describe('salary structure templates (S4)', () => {
 				return { ...t, version: expectedVersion + 1 };
 			}),
 		};
-		return { service: new SalaryTemplatesService(store as never, { forMonth: vi.fn() } as never), store };
+		const append = vi.fn(async (line: AuditLog) => line);
+		const rules = { forMonth: vi.fn() } as never;
+		const log = new SettingsLog(inSteps, { append });
+		return { service: new SalaryTemplatesService(store as never, rules, null, inSteps, log), store, append };
 	};
 
 	it('previews ₹20,000 on the template: the fixed amount typed in rupees, the rest taking what is left', () => {
@@ -344,22 +349,40 @@ describe('salary structure templates (S4)', () => {
 	});
 
 	it('lists, adds and changes templates over the version read', async () => {
-		const { service, store } = templatesBuild();
+		const { service, store, append } = templatesBuild();
 		expect((await service.list()).map((t) => t.id)).toEqual(['sst_1']);
 		const { id: _id, createdAt: _c, updatedAt: _u, version: _v, ...write } = template();
-		const added = await service.create({ ...write, name: 'Office staff' }, now);
+		const added = await service.create({ ...write, name: 'Office staff' }, ca, now);
 		expect(added).toMatchObject({ name: 'Office staff', createdAt: at, updatedAt: at, version: 0 });
 		expect(added.id).toMatch(/^sst_/);
-		expect(store.insert).toHaveBeenCalledWith(added);
+		expect(store.insert).toHaveBeenCalledWith(added, STEP);
 		expect((await service.create(write)).name).toBe('Shop staff');
 		// The second answer to the save that made it.
 		expect((await service.one('sst_1')).id).toBe('sst_1');
 		await expect(service.one('sst_gone')).rejects.toMatchObject({ status: 404 });
-		expect(await service.update('sst_1', { ...write, name: 'Counter staff', version: 2 }, now)).toMatchObject({
+		expect(await service.update('sst_1', { ...write, name: 'Counter staff', version: 2 }, ca, now)).toMatchObject({
 			name: 'Counter staff',
 			updatedAt: at,
 			version: 3,
 		});
+		// Each with its line: who, what it is called, and what changed.
+		expect(append.mock.calls.map(([line]) => line)).toMatchObject([
+			{
+				action: 'payroll.structure.add',
+				actorUserId: 'adm_ca',
+				entityId: added.id,
+				metadata: { name: 'Office staff' },
+			},
+			{ action: 'payroll.structure.add', actorUserId: null, metadata: { name: 'Shop staff' } },
+			{
+				action: 'payroll.structure.change',
+				entityType: 'salaryTemplate',
+				entityId: 'sst_1',
+				metadata: { name: 'Counter staff' },
+				diffs: [{ field: 'name', before: 'Shop staff', after: 'Counter staff' }],
+			},
+		]);
+		expect(append.mock.calls[0]?.[0].diffs).toContainEqual({ field: 'name', before: null, after: 'Office staff' });
 		const stale = service.update('sst_1', { ...write, version: 1 });
 		await expect(stale).rejects.toBeInstanceOf(ConflictException);
 		await expect(stale).rejects.toMatchObject(refusal('salary_template_changed'));
@@ -414,8 +437,8 @@ describe('the payroll setup routes', () => {
 			c.schemes('2026-11'),
 			c.structures(),
 			c.preview(preview),
-			c.createStructure(structure),
-			c.updateStructure('sst_1', change),
+			c.createStructure(structure, ca),
+			c.updateStructure('sst_1', change, ca),
 			c.payslip('2026-11', 'emp_1'),
 			c.statutory(),
 			c.statutoryFile('pf', '2026-11', null),
@@ -436,8 +459,8 @@ describe('the payroll setup routes', () => {
 			['returns', 'schemes', '2026-11'],
 			['templates', 'list'],
 			['templates', 'preview', [], 20_000],
-			['templates', 'create', structure],
-			['templates', 'update', 'sst_1', change],
+			['templates', 'create', structure, ca],
+			['templates', 'update', 'sst_1', change, ca],
 			['returns', 'payslip', '2026-11', 'emp_1'],
 			['returns', 'returns'],
 			['returns', 'file', 'pf', '2026-11', null],

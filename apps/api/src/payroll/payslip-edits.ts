@@ -16,7 +16,8 @@ import {
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
 	type AuditLog,
-	PayslipEditsInput,
+	type PayslipEditsInput,
+	PayslipEditsWrite,
 	type Employee,
 	type SalaryRevisionInput,
 	type PayrollRow,
@@ -352,13 +353,14 @@ export class PayslipEditsService {
 	async edit(
 		month: string,
 		employeeId: string,
-		edits: PayslipEditsInput,
+		{ version, ...edits }: PayslipEditsWrite,
 		principal: AuthenticatedPrincipal | undefined,
 		now = new Date(),
 	): Promise<PayrollRun> {
 		const run = await this.runs.get(month);
 		if (!run) throw new NotFoundException(accountsRefusal('payroll_run_not_found'));
 		if (run.status !== 'draft') throw refuse('payroll_run_approved');
+		if (run.version !== version) throw new ConflictException(accountsRefusal('payroll_run_changed'));
 		const row = run.rows.find((r) => r.employeeId === employeeId);
 		const e = await this.employees.get(employeeId);
 		if (!row || !e) throw new NotFoundException(accountsRefusal('payroll_row_not_found'));
@@ -456,7 +458,7 @@ export class PayslipEditsController {
 	@ApiOperation({ operationId: 'payrollPayslipEdit', summary: 'Edit a payslip on a draft run (PE2)' })
 	edit(
 		@Param(new ZodValidationPipe(PayslipEditRowParams)) p: z.infer<typeof PayslipEditRowParams>,
-		@Body(new ZodValidationPipe(PayslipEditsInput)) body: PayslipEditsInput,
+		@Body(new ZodValidationPipe(PayslipEditsWrite)) body: PayslipEditsWrite,
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
 		return this.edits.edit(p.month, p.employeeId, body, principal);

@@ -182,7 +182,17 @@ describe.skipIf(!hasMongoEnv())('cash boxes, sheets, petty expenses and claims (
 			return repo.settings(context);
 		});
 		expect(inStep?.rules.suspenseDays).toBe(45);
-		await tx.withTransaction((context) => repo.saveBox(box('box_till'), context));
+		// The same for the boxes; a step that fails leaves none of them.
+		const seen: string[] = [];
+		const failed = tx.withTransaction(async (context) => {
+			await repo.saveBox(box('box_till'), context);
+			seen.push(...(await repo.boxes(context)).map(({ id }) => id));
+			throw new Error('the step failed');
+		});
+		await expect(failed).rejects.toThrow('the step failed');
+		expect(seen).toEqual(['box_till']);
+		expect(await repo.boxes()).toEqual([]);
+		await repo.saveBox(box('box_till'));
 		await repo.saveBox(box('box_petty', { name: 'Petty cash', kind: 'fixed_float' }));
 		await repo.saveBox(box('box_till', { floatPaise: 250_000 }));
 		expect((await repo.boxes()).map((b) => [b.name, b.floatPaise])).toEqual([

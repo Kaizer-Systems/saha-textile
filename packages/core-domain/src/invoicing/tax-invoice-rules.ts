@@ -212,6 +212,9 @@ export function closingInvoiceTotals(totals: InvoiceTotals, closeToINR: number |
 /**
  * The invoice's posting (accounts brief Q, posting rules): the customer's advance as far as it goes, then the debtor; sales,
  * output CGST/SGST or IGST and rounding on the other side; and cost of goods sold against stock in hand.
+ *
+ * A row of ₹0 is left out, as a voucher takes none (`line_zero`): goods a coupon or promotional gift card money paid in
+ * full sell for ₹0, and only their cost moves. Without a known cost nothing moves and there is no row: no entry is made.
  */
 export function invoicePosting(input: {
 	totals: InvoiceTotals;
@@ -225,7 +228,8 @@ export function invoicePosting(input: {
 	const rows: { role: string; debitPaise?: number; creditPaise?: number }[] = [];
 	if (advance > 0) rows.push({ role: 'customer_advances', debitPaise: advance });
 	if (total > advance) rows.push({ role: 'debtors_control', debitPaise: total - advance });
-	rows.push({ role: 'sales', creditPaise: paise(t.taxableINR) });
+	const sales = paise(t.taxableINR);
+	if (sales > 0) rows.push({ role: 'sales', creditPaise: sales });
 	const taxes = [
 		['output_cgst', t.cgstINR],
 		['output_sgst', t.sgstINR],

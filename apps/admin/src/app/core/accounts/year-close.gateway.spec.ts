@@ -18,7 +18,12 @@ describe('the year close gateway (accounts brief T3)', () => {
 		const api = `${runtimeConfig.apiUrl}/admin/accounts/year-close/`;
 		const calls: [() => unknown, string, string, unknown][] = [
 			[() => gateway.view('2025-26'), 'GET', '2025-26', null],
-			[() => gateway.confirm('2025-26', { accruals: true }), 'POST', '2025-26/confirm', { accruals: true }],
+			[
+				() => gateway.confirm('2025-26', { accruals: true, revision: 3 }),
+				'POST',
+				'2025-26/confirm',
+				{ accruals: true, revision: 3 },
+			],
 			[() => gateway.postClosing('2025-26'), 'POST', '2025-26/closing-entries', {}],
 			[() => gateway.close('2025-26'), 'POST', '2025-26/close', {}],
 		];

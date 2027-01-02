@@ -75,8 +75,9 @@ describe.skipIf(!canRun())('a cash sheet, and what happens to its box at that mo
 	/** Settings › Cash boxes › Save, with the rows changed. */
 	async function save(change: (rows: object[]) => object[]) {
 		const { settings, boxes } = await cash().settingsView();
-		const { denominations, rules } = settings;
-		return cash().saveSettings(CashSettingsWrite.parse({ boxes: change(boxes), denominations, rules }), OWNER_ID);
+		const { updatedAt: expectedUpdatedAt, ...kept } = settings;
+		const write = CashSettingsWrite.parse({ ...kept, boxes: change(boxes), expectedUpdatedAt });
+		return cash().saveSettings(write, OWNER_ID);
 	}
 	const move = () =>
 		save((rows) =>

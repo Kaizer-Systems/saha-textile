@@ -15,6 +15,7 @@ import {
 	NgbNavOutlet,
 } from '@ng-bootstrap/ng-bootstrap';
 
+import { refusalKey } from '@core/admin-users/refusals';
 import { AdminAuthGateway, type AdminSecurityState, type AdminSessionSummary } from '@core/auth/auth-gateway';
 import { AdminDatePipe } from '@core/i18n/admin-date.pipe';
 import { AuthStore } from '@core/state/auth.store';
@@ -313,6 +314,11 @@ export class Account {
 	}
 
 	private reportSecurityError(error: HttpErrorResponse): void {
+		const key = refusalKey(error);
+		if (key) {
+			this.securityError.set(this.transloco.translate(key));
+			return;
+		}
 		const issue = error.error?.error?.issues?.[0]?.message;
 		if (issue) {
 			this.securityError.set(issue);

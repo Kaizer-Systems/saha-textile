@@ -38,6 +38,7 @@ const write = (patch: Record<string, unknown> = {}) => ({
 	cashOnDelivery: null,
 	paidByBank: null,
 	paidInCash: null,
+	expectedUpdatedAt: null,
 	...patch,
 });
 
@@ -60,6 +61,7 @@ describe('where money lands', () => {
 			updatedBy: 'adm_owner',
 			updatedAt: now.toISOString(),
 		});
+		expect(saved).not.toHaveProperty('expectedUpdatedAt');
 		expect(await service.get()).toEqual(saved);
 		for (const patch of [
 			{ receivedByBank: 'led_cash' },
@@ -71,15 +73,13 @@ describe('where money lands', () => {
 	});
 
 	it('refuses a save over a newer one, and serves the setting', async () => {
-		const { service, store } = setup();
-		const raced = { ...store, get: async () => MoneyLanding.parse({ updatedAt: '2026-01-01T00:00:00.000Z' }) };
-		const stale = new MoneyLandingService(raced, { chart: async () => chart } as never);
-		await expect(stale.save(write(), null)).rejects.toThrow('money_landing_changed');
-		const routes = new MoneyLandingController(service);
-		expect(
-			(await routes.save(write({ paidInCash: 'led_cash' }), { userId: 'adm_owner' } as never)).paidInCash,
-		).toBe('led_cash');
-		expect((await routes.save(write(), undefined)).updatedBy).toBeNull();
+		const routes = new MoneyLandingController(setup().service);
+		const first = await routes.save(write({ paidInCash: 'led_cash' }), { userId: 'adm_owner' } as never);
+		expect(first.paidInCash).toBe('led_cash');
+		// A card that was filled before that save.
+		await expect(routes.save(write(), undefined)).rejects.toThrow('money_landing_changed');
+		expect(await routes.get()).toEqual(first);
+		expect((await routes.save(write({ expectedUpdatedAt: first.updatedAt }), undefined)).updatedBy).toBeNull();
 		expect((await routes.get()).paidInCash).toBeNull();
 	});
 });

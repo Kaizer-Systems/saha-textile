@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { isDisputeEvent, paypalDisputeNotice } from '../src/disputes/paypal-dispute-notice';
+import { isDisputeEvent, paypalDisputeNotice } from '../src/index';
 
 /** What PayPal's dispute and reversal notices say (30 Nov 2026). */
 const NOW = new Date('2026-11-30T10:00:00.000Z');

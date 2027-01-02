@@ -24,6 +24,15 @@ import {
 	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
+import type { AuthenticatedPrincipal } from '../auth/session.guard';
+import {
+	changedFields,
+	NO_SETTINGS_LOG,
+	type SavedSetting,
+	type SettingsLine,
+	SettingsLog,
+	type SettingsSteps,
+} from '../infra/settings-log';
 import { COMPANY_REPOSITORY, SALARY_TEMPLATE_REPOSITORY, TRANSACTION_MANAGER } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { PayrollRulesService } from './payroll-rules.service';
@@ -37,6 +46,22 @@ const paise = (inr: number) => Math.round(inr * 100);
 const inPaise = (components: readonly StructureComponentWrite[]) =>
 	components.map((c) => ({ ...c, value: c.how === 'fixed' ? paise(c.value) : c.value }));
 
+/** A save of a template, as the audit trail names it. */
+const templateLine = (action: string, principal: AuthenticatedPrincipal | undefined): SettingsLine => ({
+	action,
+	entityType: 'salaryTemplate',
+	by: principal?.userId ?? null,
+	retentionTier: 'books',
+});
+
+/** What a save changed on a template; null before is a new one. */
+const changeOf = (before: SalaryTemplate | null, after: SalaryTemplate): SavedSetting<SalaryTemplate> => ({
+	result: after,
+	entityId: after.id,
+	metadata: { name: after.name },
+	diffs: changedFields(before, after),
+});
+
 /** Salary structure templates (accounts brief S4): a % of pay, a fixed amount or the rest, per head. */
 @Injectable()
 export class SalaryTemplatesService {
@@ -49,6 +74,8 @@ export class SalaryTemplatesService {
 		private readonly company: Pick<CompanyRepository, 'getFeatures'> | null = null,
 		/** Not optional where the app wires it. */
 		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort | null = null,
+		/** The edit log; a service made by hand writes none, and the app always wires it. */
+		@Inject(SettingsLog) private readonly log: SettingsSteps = NO_SETTINGS_LOG,
 	) {}
 
 	list(): Promise<SalaryTemplate[]> {
@@ -108,7 +135,11 @@ export class SalaryTemplatesService {
 		};
 	}
 
-	async create(write: SalaryTemplateWrite, now = new Date()): Promise<SalaryTemplate> {
+	async create(
+		write: SalaryTemplateWrite,
+		principal?: AuthenticatedPrincipal,
+		now = new Date(),
+	): Promise<SalaryTemplate> {
 		const template: SalaryTemplate = {
 			...write,
 			id: `sst_${randomUUID()}`,
@@ -119,10 +150,11 @@ export class SalaryTemplatesService {
 		return addingOnce(
 			this.transactions,
 			'salaryTemplate',
-			async () => {
-				await this.store.insert(template);
-				return template;
-			},
+			() =>
+				this.log.step(templateLine('payroll.structure.add', principal), async (context) => {
+					await this.store.insert(template, context);
+					return changeOf(null, template);
+				}),
 			({ id, name }) => ({ id, number: name }),
 		);
 	}
@@ -132,16 +164,24 @@ export class SalaryTemplatesService {
 		return stillThere(await this.store.get(id));
 	}
 
-	async update(id: string, edit: SalaryTemplateEdit, now = new Date()): Promise<SalaryTemplate> {
-		const current = await this.store.get(id);
-		if (!current) throw new NotFoundException(accountsRefusal('salary_template_not_found'));
+	async update(
+		id: string,
+		edit: SalaryTemplateEdit,
+		principal?: AuthenticatedPrincipal,
+		now = new Date(),
+	): Promise<SalaryTemplate> {
 		const { version, ...write } = edit;
-		try {
-			return await this.store.save({ ...current, ...write, updatedAt: now.toISOString() }, version);
-		} catch (error) {
-			if (error instanceof Error && error.message === 'salary_template_changed')
-				throw new ConflictException(accountsRefusal('salary_template_changed'));
-			throw error;
-		}
+		return this.log
+			.step(templateLine('payroll.structure.change', principal), async (context) => {
+				const current = await this.store.get(id, context);
+				if (!current) throw new NotFoundException(accountsRefusal('salary_template_not_found'));
+				const next = { ...current, ...write, updatedAt: now.toISOString() };
+				return changeOf(current, await this.store.save(next, version, context));
+			})
+			.catch((error: unknown) => {
+				if (error instanceof Error && error.message === 'salary_template_changed')
+					throw new ConflictException(accountsRefusal('salary_template_changed'));
+				throw error;
+			});
 	}
 }

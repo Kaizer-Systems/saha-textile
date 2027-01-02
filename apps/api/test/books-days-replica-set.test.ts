@@ -157,6 +157,7 @@ describe.skipIf(!canRun())('the days of the books', { timeout: 90_000 }, () => {
 				],
 				denominations: settings.denominations,
 				rules: settings.rules,
+				expectedUpdatedAt: settings.updatedAt,
 			}),
 			OWNER_ID,
 		);

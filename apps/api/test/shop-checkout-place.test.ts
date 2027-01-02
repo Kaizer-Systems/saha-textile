@@ -76,7 +76,9 @@ function harness(options: Options = {}) {
 		{
 			refuseNotOffered: async () => undefined,
 			check: async (input: { countryCode: string }) => ({ ...input, country: input.countryCode, state: '' }),
-			add: async (_customerId: string, saved: { label: string }) => void calls.push(`save:${saved.label}`),
+			keepFromOrder: async (_customerId: string, ordered: { choice: { saveAs?: string | null } | null }[]) => {
+				for (const { choice } of ordered) if (choice?.saveAs) calls.push(`save:${choice.saveAs}`);
+			},
 		} as never,
 		{
 			tryCart: async () => ({

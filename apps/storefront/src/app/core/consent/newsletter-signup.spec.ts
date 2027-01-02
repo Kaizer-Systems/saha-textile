@@ -79,6 +79,7 @@ describe('NewsletterSignup: the newsletter box and popup', () => {
 
 	it.each([
 		['newsletter_no_email', 'ofr_newsletter_no_email'],
+		['offers_address_changed', 'something_went_wrong_please_try_again'],
 		['rate_limited', 'ofr_try_later'],
 		['validation_failed', 'invalid_email'],
 		['offers_no_address', 'something_went_wrong_please_try_again'],

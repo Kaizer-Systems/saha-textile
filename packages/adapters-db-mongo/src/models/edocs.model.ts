@@ -2,6 +2,7 @@ import { type Model, Schema, model, models } from 'mongoose';
 
 import { COLLECTION_NAMES } from '../collection-names';
 import type { AggregateDoc } from './purchasing.model';
+import { photoKey } from './photo-key';
 
 /**
  * Stored in the contract's shape. `strictQuery: false` because the connection sets strict queries on: without it a
@@ -34,6 +35,7 @@ EDocumentSchema.index({ kind: 1, documentId: 1 }, { unique: true, partialFilterE
 /** The register, for one registration and for all: its own order to its end, so no page is sorted in memory. */
 EDocumentSchema.index({ kind: 1, gstin: 1, documentDate: -1, _id: -1 });
 EDocumentSchema.index({ kind: 1, documentDate: -1, _id: -1 });
+photoKey(EDocumentSchema, 'portalPdfId');
 export const EDocumentModel: Model<AggregateDoc> =
 	(models.EDocument as Model<AggregateDoc>) ?? model<AggregateDoc>('EDocument', EDocumentSchema);
 

@@ -167,6 +167,14 @@ describe.skipIf(!hasMongoEnv())('queues and registers (integration, rs0)', () =>
 			expect(await allStored(WaitingMessageModel)).toEqual([]);
 			expect(await messages.couldNot('m1')).toBe(0);
 		});
+
+		it('names the ones asked for that still wait, held or not, and none that is off the list or too late', async () => {
+			await keep(message('held'));
+			await keep(message('due'), { ...times, holdMs: 0 });
+			await keep(message('late'), { ...times, sendWithinMs: 0 });
+			await keep(message('other'));
+			expect((await messages.stillWaiting(['held', 'due', 'late', 'sent'])).sort()).toEqual(['due', 'held']);
+		});
 	});
 
 	describe('products whose stock moved', () => {
@@ -300,6 +308,21 @@ describe.skipIf(!hasMongoEnv())('queues and registers (integration, rs0)', () =>
 			expect(await customers.changeSignInAddress('c2', {})).toBeNull();
 			const ofDeleted = { from: 'c@example.test', to: 'c2@example.test' };
 			expect(await customers.changeSignInAddress('c3', { email: ofDeleted })).toBeNull();
+		});
+
+		it('is held by a step: the row is written, the day it was changed stays, and nobody deleted is held', async () => {
+			await put(
+				CustomerModel,
+				row('h1', { email: 'h1@example.test', updatedAt: new Date('2026-12-01T00:00:00.000Z') }),
+				row('h2', { email: 'h2@example.test', status: 'deleted' }),
+			);
+			const before = (await stored(CustomerModel, 'h1')) as Doc;
+			const held = await transactions.withTransaction((context) => customers.hold('h1', context));
+			expect(held).toMatchObject({ id: 'h1', email: 'h1@example.test' });
+			const after = (await stored(CustomerModel, 'h1')) as Doc;
+			expect(after).toEqual({ ...before, __v: Number(before['__v'] ?? 0) + 1 });
+			expect(await transactions.withTransaction((context) => customers.hold('h2', context))).toBeNull();
+			expect(await transactions.withTransaction((context) => customers.hold('nobody', context))).toBeNull();
 		});
 
 		it('names the address another customer signs in with, and passes on any other refusal', async () => {

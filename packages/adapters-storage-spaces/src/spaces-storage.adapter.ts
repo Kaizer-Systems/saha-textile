@@ -464,7 +464,7 @@ export class SpacesStorageAdapter implements StoragePort {
 	}
 
 	/** Every stored file under a prefix, a thousand at a time (ListObjectsV2). */
-	async *listKeys(prefix: string): AsyncIterable<{ key: string; bytes: number }> {
+	async *listKeys(prefix: string): AsyncIterable<{ key: string; bytes: number; storedAt?: Date }> {
 		let token: string | undefined;
 		do {
 			const page = await this.client.send(
@@ -474,7 +474,8 @@ export class SpacesStorageAdapter implements StoragePort {
 					...(token ? { ContinuationToken: token } : {}),
 				}),
 			);
-			for (const item of page.Contents ?? []) if (item.Key) yield { key: item.Key, bytes: item.Size ?? 0 };
+			for (const { Key: key, Size: bytes = 0, LastModified: storedAt } of page.Contents ?? [])
+				if (key) yield { key, bytes, ...(storedAt && { storedAt }) };
 			token = page.IsTruncated ? page.NextContinuationToken : undefined;
 		} while (token);
 	}

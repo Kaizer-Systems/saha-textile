@@ -17,8 +17,12 @@ const STATUSES = ['unmatched', 'suggested', 'accepted', 'rejected'] as const;
 
 /** Bank statements in MongoDB (`bankLayouts`, `bankLines`, `bankImports`). */
 export class MongoBankStatementRepository implements BankStatementRepository {
-	async layouts(): Promise<BankLayout[]> {
-		const docs = await BankLayoutModel.find({}).sort({ name: 1 }).lean<AggregateDoc[]>().exec();
+	async layouts(context?: TransactionContext): Promise<BankLayout[]> {
+		const docs = await BankLayoutModel.find({})
+			.sort({ name: 1 })
+			.session(sessionFrom(context) ?? null)
+			.lean<AggregateDoc[]>()
+			.exec();
 		return docs.map((doc) => BankLayout.parse(withId(doc)));
 	}
 

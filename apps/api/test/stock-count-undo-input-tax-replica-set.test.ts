@@ -93,6 +93,7 @@ describe.skipIf(!canRun())('the undo of a year-end count gives its input tax bac
 				lastPeriod: null,
 				credit: NIL,
 				toReclaim: NIL,
+				expectedUpdatedAt: null,
 			}),
 			owner,
 		);

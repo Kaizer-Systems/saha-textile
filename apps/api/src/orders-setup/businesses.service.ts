@@ -22,6 +22,7 @@ import {
 	type LedgerQuery,
 	type LedgerStatement,
 	type SetOffSetting,
+	type SetOffSettingWrite,
 } from '@saha-textile/contracts';
 import {
 	GstinTakenError,
@@ -481,19 +482,23 @@ export class BusinessesService {
 		return this.gstinClash(gstin, () => refuseStale(() => this.transactions.withTransaction(write), SAVED_FIRST));
 	}
 
-	/** One part of a business changed on its own (its standing, zone or set-off), with its line, in one step. */
+	/**
+	 * One part of a business changed on its own (its standing, zone or set-off), with its line, in one step: over the
+	 * business as read here, or over the `revision` the form was filled from.
+	 */
 	private changePart(
 		current: Business,
 		part: Partial<Business>,
 		actor: string | null,
 		action: string,
 		metadata: Record<string, unknown>,
+		revision = current.revision,
 	): Promise<Business> {
 		const next = { ...current, ...part, updatedAt: new Date().toISOString() };
 		return refuseStale(
 			() =>
 				this.transactions.withTransaction(async (context) => {
-					const saved = await this.businesses.save(next, current.revision, context);
+					const saved = await this.businesses.save(next, revision, context);
 					await auditOrdersChange(
 						this.audit,
 						actor,
@@ -651,7 +656,7 @@ export class BusinessesService {
 	 */
 	async setSetOff(
 		id: string,
-		input: SetOffSetting,
+		{ revision, ...input }: SetOffSettingWrite,
 		actor: string | null,
 		principal?: AuthenticatedPrincipal,
 	): Promise<Business> {
@@ -661,7 +666,14 @@ export class BusinessesService {
 				codedRefusal('setoff_switched_off', 'Set-off is switched off. Settle each side by a payment.', 'mode'),
 			);
 		if (input.mode === 'agreement') await this.judgeAgreement(input, current.setOff, principal);
-		return this.changePart(current, { setOff: input }, actor, 'business.setoff_setting', { mode: input.mode });
+		return this.changePart(
+			current,
+			{ setOff: input },
+			actor,
+			'business.setoff_setting',
+			{ mode: input.mode },
+			revision,
+		);
 	}
 
 	/**

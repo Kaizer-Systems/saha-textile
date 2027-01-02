@@ -569,8 +569,8 @@ describe('the asset routes and module', () => {
 			['create', entry, undefined],
 			['update', 'rec_1', change, accountant],
 		]);
-		expect(await c.recurringDelete('rec_1')).toBeUndefined();
-		expect(recurring.remove).toHaveBeenCalledWith('rec_1');
+		expect(await c.recurringDelete('rec_1', accountant)).toBeUndefined();
+		expect(recurring.remove).toHaveBeenCalledWith('rec_1', accountant);
 		const routes = ['recurringList', 'recurringCreate', 'recurringUpdate', 'recurringDelete'] as const;
 		const perm = (m: (typeof routes)[number]) =>
 			new Reflector().get(PERMISSIONS_KEY, AssetsController.prototype[m]);

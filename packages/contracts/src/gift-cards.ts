@@ -76,6 +76,8 @@ export const GiftCardSettingsWrite = z
 			.max(8),
 		minINR: Rupees.refine((n) => n % 100 === 0, 'gift_card_hundreds'),
 		maxINR: Rupees.refine((n) => n % 100 === 0, 'gift_card_hundreds'),
+		/** The settings' `updatedAt` as the page was filled, null before the first Save; an older one is refused. */
+		expectedUpdatedAt: IsoDateTime.nullable(),
 	})
 	.refine((write) => write.minINR < write.maxINR, { message: 'gift_card_min_below_max', path: ['maxINR'] })
 	.refine((write) => write.amountsINR.every((n) => n >= write.minINR && n <= write.maxINR), {
@@ -187,13 +189,15 @@ export const GiftCardDesign = z.object({
 });
 export type GiftCardDesign = z.infer<typeof GiftCardDesign>;
 
-/** Add or change a design (the art goes through its own upload). */
+/** Add or change a design, with its new picture when it has one. */
 export const GiftCardDesignWrite = z.object({
 	occasionId: Id,
 	name: z.record(z.string(), z.string().trim().max(60)).default({}),
 	textTone: GiftCardTextTone,
 	wordsSide: GiftCardWordsSide.default('left'),
 	live: z.boolean().default(false),
+	/** The picture to make its new art of, put in storage before (`GiftCardArtUpload.key`). Without it the art stays. */
+	artKey: z.string().min(1).max(300).optional(),
 });
 export type GiftCardDesignWrite = z.infer<typeof GiftCardDesignWrite>;
 /** `PUT /admin/gift-card-designs/designs/:id`: the design, over the copy it was changed from. */
@@ -216,7 +220,7 @@ export const GIFT_CARD_ART_MAX_BYTES = 10 * 1024 * 1024;
 export const GiftCardArtProblem = z.enum(['not_png_or_jpg', 'too_large', 'too_small', 'wrong_shape']);
 export type GiftCardArtProblem = z.infer<typeof GiftCardArtProblem>;
 
-/** Adding a design's picture: step 1 asks where to put it, step 2 has it checked and made into the design's new art. */
+/** A design's picture goes to storage first: this asks where. The design's save then names it (`artKey`). */
 export const GiftCardArtUploadWrite = z.object({ contentType: z.enum(['image/png', 'image/jpeg']) });
 export type GiftCardArtUploadWrite = z.infer<typeof GiftCardArtUploadWrite>;
 export const GiftCardArtUpload = z.object({
@@ -225,8 +229,6 @@ export const GiftCardArtUpload = z.object({
 	headers: z.record(z.string(), z.string()),
 });
 export type GiftCardArtUpload = z.infer<typeof GiftCardArtUpload>;
-export const GiftCardArtSaveWrite = z.object({ key: z.string().min(1).max(300) });
-export type GiftCardArtSaveWrite = z.infer<typeof GiftCardArtSaveWrite>;
 
 /** The gift card product's two levels, for the admin (screens to come). */
 export const AdminGiftCardDesigns = z.object({

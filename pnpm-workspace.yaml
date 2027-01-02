@@ -5,8 +5,30 @@ packages:
 # Angular 22.2.3's compiler imports encodeRangeMappings, which exists in
 # @jridgewell/sourcemap-codec 1.6.0. The compiler's own range (^1.4.14) also
 # allows 1.5.5, which does not export it. This pin stays inside that range.
+#
+# The others close a published security hole in a package that only comes through
+# another one, whose newest release still asks for the old version. Each goes once
+# that release asks for the fixed version itself:
+# - exceljs 4.4.0 asks for unzipper ^0.10.11; before 0.12.5 a crafted archive could
+#   write outside the folder it is unpacked to. Only its streaming reader unpacks
+#   with it, and nothing here reads workbooks that way.
+# - sockjs 0.3.24 (the portal's development server) asks for websocket-driver ^0.7.4;
+#   before 0.8.3 a malformed message could stop the server or fill its memory.
+# - bullmq and Angular's build tools pin semver 7.8.5 exactly; 7.8.6 closes a slow
+#   range check.
+# - Angular's build tools pin terser 5.51.2 exactly; 5.51.3 stops a source map's
+#   contents from getting into the output.
+# - Angular's build tools pin vite (8.3.0 and 8.3.5) and http-proxy-middleware 4.2.0
+#   exactly; before vite 8.3.7 somebody on the same network could run code through a
+#   development server open to it, before http-proxy-middleware 4.2.2 stop one.
 overrides:
   '@jridgewell/sourcemap-codec': '1.6.0'
+  '@angular-devkit/build-angular>http-proxy-middleware': '4.2.2'
+  '@angular/build>vite': '8.3.8'
+  'exceljs>unzipper': '0.12.5'
+  'semver@7.8.5': '7.8.6'
+  'terser@5.51.2': '5.51.4'
+  'websocket-driver': '0.8.3'
 
 # Keep local and CI dependency layouts identical. pnpm otherwise enables the
 # experimental global virtual store only outside CI and repeatedly treats the

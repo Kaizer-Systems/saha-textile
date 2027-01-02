@@ -17,6 +17,7 @@ import type {
 	RcmChoice,
 	RuleEntryRef,
 	RuleImpact,
+	RuleImpactAnswer,
 	RuleTestDate,
 	TemplatePublished,
 	TemplateChanges,
@@ -44,6 +45,7 @@ import {
 	changedSpan,
 	entriesInForce,
 	entryInForce,
+	entryOfRef,
 	entryTestedOn,
 	installActorOf,
 	installedByOf,
@@ -87,6 +89,7 @@ import {
 	TEMPLATE_INSTALL_REPOSITORY,
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
+import { codedRefusal } from '../common/coded-refusal';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { RuleUseRegistry } from './rule-use-registry';
 
@@ -319,14 +322,20 @@ export class AccountsTemplatesService {
 
 	/**
 	 * T3: every template the kind unlocks is recorded as installed at its newest version, by the person who set up the
-	 * books; installed ones keep theirs. RI: each is logged. With the set-up's own `context` they are saved together.
+	 * books; installed ones keep theirs. RI: each is logged. With the set-up's own `context` they are saved together, for
+	 * the kind it names: the company may be saved in the same step.
 	 */
-	async installUnlocked(by: string | null, now = new Date(), context?: TransactionContext): Promise<void> {
+	async installUnlocked(
+		by: string | null,
+		now = new Date(),
+		context?: TransactionContext,
+		ofKind?: BusinessKind,
+	): Promise<void> {
 		await this.ensureLibrary();
 		// One after the other: a step's session takes one operation at a time.
 		const templates = await this.templates.list();
 		const installs = await this.installs.list(context);
-		const kind = await this.kind();
+		const kind = ofKind ?? (await this.kind());
 		const have = new Set(installs.map((install) => install.code));
 		const actor: InstallActor = by ? { by: 'person', userId: by } : { by: 'system', reason: 'set_up' };
 		for (const template of published(unlockedFor(templates, kind)).filter((t) => !have.has(t.code)))
@@ -431,10 +440,15 @@ export class AccountsTemplatesService {
 		return template;
 	}
 
-	/** The chart a company's books start from: the shared chart templates and its own kind's, newest versions (AT1). */
-	async startingChart(): Promise<{ chart: ReturnType<typeof mergeCharts>; picks: TemplatePick[] }> {
+	/**
+	 * The chart a company's books start from: the shared chart templates and its own kind's, newest versions (AT1). The
+	 * kind is the saved one, or the one named: a company that is saved together with its books.
+	 */
+	async startingChart(
+		ofKind?: BusinessKind,
+	): Promise<{ chart: ReturnType<typeof mergeCharts>; picks: TemplatePick[] }> {
 		await this.ensureLibrary();
-		const kind = await this.kind();
+		const kind = ofKind ?? (await this.kind());
 		const charts = published(unlockedFor(await this.templates.list(), kind))
 			.map((template) => ({ code: template.code, version: latestVersion(template) }))
 			.filter((pick): pick is { code: string; version: ChartVersion } => pick.version.content.kind === 'chart');
@@ -600,8 +614,32 @@ export class AccountsTemplatesService {
 	 * version the company uses: the documents of still-open periods whose figures would differ, and how many documents
 	 * of filed or locked periods keep theirs. Nothing is recomputed.
 	 */
-	async ruleImpact(code: string, version?: number): Promise<RuleImpact> {
-		return (await this.weigh(code, version)).impact;
+	async ruleImpact(code: string, version?: number): Promise<RuleImpactAnswer> {
+		const { template, entries, version: candidate } = await this.candidate(code, version);
+		const { impact } = await this.impactOf(template, entries, candidate);
+		return this.named(template, entries, impact);
+	}
+
+	/** SA-04: an impact with what each entry is called, and whether the set's documents can be listed at all. */
+	private named(template: AccountsTemplate, candidate: TaxRuleEntry[], impact: RuleImpact): RuleImpactAnswer {
+		// A rule set's versions are all rule sets (publishing refuses a draft of another type).
+		const entriesOf = (version: number) =>
+			(template.versions.find((each) => each.version === version)?.content as TaxRuleSetContent | undefined)
+				?.entries ?? [];
+		return {
+			...impact,
+			documents: impact.documents.map((row) => ({
+				...row,
+				usedName: entryOfRef(entriesOf(row.used.version), row.used)?.name ?? null,
+				wouldUseName: row.wouldUse && (candidate[row.wouldUse.entry] as TaxRuleEntry).name,
+			})),
+			listed: this.covers(template.code),
+		};
+	}
+
+	/** Whether every area that reads a rule set reports its documents (`RuleUseRegistry.covers`). */
+	private covers(code: string): boolean {
+		return this.uses?.covers(code) ?? false;
 	}
 
 	/**
@@ -609,14 +647,22 @@ export class AccountsTemplatesService {
 	 * reports its documents (`RuleUseRegistry.covers`): what the release weighs before installing a newer law version.
 	 */
 	async weigh(code: string, version?: number): Promise<RuleWeight> {
+		const { template, entries, version: candidate } = await this.candidate(code, version);
+		return { ...(await this.impactOf(template, entries, candidate)), covered: this.covers(code) };
+	}
+
+	/** The entries a question about a version is asked of: the version named, else the draft as it would publish. */
+	private async candidate(
+		code: string,
+		version?: number,
+	): Promise<{ template: AccountsTemplate; entries: TaxRuleEntry[]; version: number }> {
 		const template = await this.get(code);
 		const named = version === undefined ? null : template.versions.find((v) => v.version === version);
 		if (version !== undefined && !named) throw new NotFoundException(accountsRefusal('template_version_not_found'));
 		const content = named ? named.content : template.draft?.content;
 		if (content?.kind !== 'taxRules') throw new BadRequestException(accountsRefusal('template_not_rule_set'));
 		const candidateVersion = named?.version ?? (template.versions.length ? latestVersion(template).version + 1 : 1);
-		const weight = await this.impactOf(template, content.entries, candidateVersion);
-		return { ...weight, covered: this.uses?.covers(code) ?? false };
+		return { template, entries: content.entries, version: candidateVersion };
 	}
 
 	private async impactOf(
@@ -745,19 +791,21 @@ export class AccountsTemplatesService {
 		now = new Date(),
 	): Promise<TemplatePublished> {
 		const template = await this.get(code);
+		// Somebody else's newer draft is said first: its problems are not the ones of the draft this person has open.
+		if (template.updatedAt !== write.expectedUpdatedAt)
+			throw new ConflictException(accountsRefusal('template_changed'));
 		const problems = publishProblems(template, await this.templates.list());
 		if (problems.length)
 			throw new BadRequestException({
 				message: String(problems[0]),
-				issues: problems.map((problem) => ({ path: 'draft', code: problem, message: problem })),
+				issues: problems.flatMap((problem) => codedRefusal(problem, problem, 'draft').issues),
 			});
 		const saved = await this.saveOrConflict(publishDraft(template, by, now.toISOString()), write.expectedUpdatedAt);
 		const newest = latestVersion(saved);
-		const impact =
-			newest.content.kind === 'taxRules'
-				? (await this.impactOf(saved, newest.content.entries, newest.version)).impact
-				: null;
-		return { ...saved, impact };
+		if (newest.content.kind !== 'taxRules') return { ...saved, impact: null };
+		const { entries } = newest.content;
+		const { impact } = await this.impactOf(saved, entries, newest.version);
+		return { ...saved, impact: this.named(saved, entries, impact) };
 	}
 
 	/** AT4 "From template": each installed chart template, as "CH-COMMON v2", with the keys it holds. */

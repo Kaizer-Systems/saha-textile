@@ -126,12 +126,12 @@ A shopper asks a question on a product page. It is saved as **Waiting for an ans
 3. Write the answer in the box marked "Write the answer the customer will see". Everyone who opens the product page reads it, so write it for every shopper, not only for the person who asked.
 4. Press **Submit**.
 
-| What you do                  | What happens                                                                                                                                                                |
-| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Answer for the first time    | The question and its answer show on the product page, and the person who asked gets an email with a link to the product. "Answer published. The customer has been emailed." |
-| Change an answer later       | The new answer replaces the old one on the shop. No second email is sent. "Answer updated."                                                                                 |
-| **Reject** (asks to confirm) | The question is hidden for good. "Question rejected. It will not be shown."                                                                                                 |
-| **Delete**                   | The question is removed. "Question deleted."                                                                                                                                |
+| What you do                  | What happens                                                                                                                                                                                                                                                                                                          |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Answer for the first time    | The question and its answer show on the product page, and the person who asked gets an email with a link to the product. "Answer published. The customer has been emailed." If the email did not go, the screen says "Email: Failed"; the answer is published all the same. "Email: Waiting" means it goes by itself. |
+| Change an answer later       | The new answer replaces the old one on the shop. No second email is sent. "Answer updated."                                                                                                                                                                                                                           |
+| **Reject** (asks to confirm) | The question is hidden for good. "Question rejected. It will not be shown."                                                                                                                                                                                                                                           |
+| **Delete**                   | The question is removed. "Question deleted."                                                                                                                                                                                                                                                                          |
 
 When the product was deleted after the question was asked, the answer is saved and no email is sent.
 

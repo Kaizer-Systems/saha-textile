@@ -412,11 +412,13 @@ describe('stock counts: finish, recount, reopen', () => {
 		]);
 		expect(two.support.record).toHaveBeenCalledWith(
 			expect.objectContaining({ text: 'Rina sent 2 lines of SC/26-27/000001 back for a recount.' }),
+			{ session: 'tx' },
 		);
 		const one = build({ found: count({ status: 'review' }) });
 		await one.service.recount('sc_1', ['v1'], null);
 		expect(one.support.record).toHaveBeenCalledWith(
 			expect.objectContaining({ text: 'Rina sent 1 line of SC/26-27/000001 back for a recount.' }),
+			{ session: 'tx' },
 		);
 	});
 

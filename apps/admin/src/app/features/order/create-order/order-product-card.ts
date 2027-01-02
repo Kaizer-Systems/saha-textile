@@ -1,4 +1,15 @@
-import { Component, computed, ElementRef, HostListener, inject, input, OnDestroy, output, signal } from '@angular/core';
+import {
+	Component,
+	computed,
+	effect,
+	ElementRef,
+	HostListener,
+	inject,
+	input,
+	OnDestroy,
+	output,
+	signal,
+} from '@angular/core';
 import { RouterModule } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
@@ -43,7 +54,7 @@ export function placeWords(
 	atCounter: boolean,
 	translate: (key: string, params?: object) => string,
 ): string {
-	const qty = (n: number) => quantityText(n, card.soldBy);
+	const qty = (n: number) => quantityText(n, card.soldBy, translate);
 	const stock = card.stock ?? 0;
 	if (atCounter)
 		return [
@@ -65,8 +76,12 @@ const HIDE_MS = 220;
 const LONG_PRESS_MS = 550;
 /** A finger held still on glass trembles: a press is given up only once it has moved this many pixels (a scroll). */
 const PRESS_SLOP_PX = 10;
-/** The panel's fixed width (its styles say the same). */
+/** The panel's fixed width (its styles say the same), and the room it needs with its list at full height. */
 const TIP_WIDTH = 300;
+const TIP_ROOM = 280;
+/** The panel lies this far over its card, so the pointer gets across, and keeps this far from the window's edges. */
+const TIP_OVER = 4;
+const TIP_EDGE = 8;
 
 /** One row of the hover panel. */
 interface TipRow {
@@ -156,7 +171,8 @@ interface TipRow {
 				class="ord-stock-tip"
 				role="dialog"
 				aria-modal="false"
-				[class.on-left]="tipLeft()"
+				[style.left.px]="tipAt().x"
+				[style.top.px]="tipAt().y"
 				(mouseenter)="keepTip()"
 				(mouseleave)="hideTipSoon()"
 			>
@@ -329,12 +345,13 @@ interface TipRow {
 			position: static;
 			white-space: nowrap;
 		}
-		/* The order globe's hover panel (Insights), copied for stock: a fixed width, its list scrolling on its own. */
+		/*
+		 * The order globe's hover panel (Insights), copied for stock: a fixed width, its list scrolling on its own. Placed
+		 * in the window, as the card's menu is: the cards' own list scrolls, and would cut it off at its edge.
+		 */
 		.ord-stock-tip {
-			position: absolute;
-			z-index: 20;
-			top: 40px;
-			left: calc(100% - 4px);
+			position: fixed;
+			z-index: 1060;
 			width: 300px;
 			display: grid;
 			grid-template-rows: auto minmax(0, 1fr);
@@ -345,10 +362,6 @@ interface TipRow {
 			box-shadow: 0 12px 30px -10px rgba(0, 0, 0, 0.3);
 			font-size: 13px;
 			text-align: left;
-		}
-		.ord-stock-tip.on-left {
-			left: auto;
-			right: calc(100% - 4px);
 		}
 		.ord-stock-tip-head {
 			display: grid;
@@ -458,7 +471,8 @@ export class OrderProductCard implements OnDestroy {
 		return this.atCounter() ? outOrLow : outOrLow || card.elsewhere > 0;
 	});
 	readonly tipOpen = signal(false);
-	readonly tipLeft = signal(false);
+	/** Where the panel stands in the window. */
+	readonly tipAt = signal({ x: 0, y: 0 });
 	readonly cardStock = signal<AdminCardStock | null>(null);
 	/** co-hover: the stock check failed, so the panel says so instead of loading for ever. */
 	readonly stockFailed = signal(false);
@@ -521,7 +535,7 @@ export class OrderProductCard implements OnDestroy {
 	readonly mayOrderMore = computed(() => this.auth.permissions().includes('purchase_order.create'));
 
 	qty(n: number): string {
-		return quantityText(n, this.card().soldBy);
+		return quantityText(n, this.card().soldBy, (key, params) => this.transloco.translate(key, params));
 	}
 
 	@HostListener('mouseenter')
@@ -547,13 +561,29 @@ export class OrderProductCard implements OnDestroy {
 		this.hideTimer = setTimeout(() => this.tipOpen.set(false), HIDE_MS);
 	}
 
-	/** Beside the card, on the side with room; its stock is read once and kept. */
+	/** Beside the card; its stock is read once and kept. */
 	private showTip(): void {
-		const box = this.host.nativeElement.getBoundingClientRect();
-		this.tipLeft.set(box.right + TIP_WIDTH + 8 > window.innerWidth);
+		this.placeTip();
 		this.tipOpen.set(true);
 		void this.readStock();
 	}
+
+	/** Beside the card, on the side with room, and whole in the window also for a card at its foot. */
+	private placeTip(): void {
+		const box = this.host.nativeElement.getBoundingClientRect();
+		const onLeft = box.right + TIP_WIDTH + TIP_EDGE > window.innerWidth;
+		const x = onLeft ? box.left - TIP_WIDTH + TIP_OVER : box.right - TIP_OVER;
+		const y = Math.min(box.top + 40, window.innerHeight - TIP_ROOM - TIP_EDGE);
+		this.tipAt.set({ x: Math.max(TIP_EDGE, x), y: Math.max(TIP_EDGE, y) });
+	}
+
+	/** While it is open the panel stays beside its card when the cards' list, or the page, scrolls under the pointer. */
+	protected readonly followCard = effect((onCleanup) => {
+		if (!this.tipOpen()) return;
+		const follow = () => this.placeTip();
+		document.addEventListener('scroll', follow, true);
+		onCleanup(() => document.removeEventListener('scroll', follow, true));
+	});
 
 	private async readStock(): Promise<AdminCardStock | null> {
 		if (this.cardStock()) return this.cardStock();

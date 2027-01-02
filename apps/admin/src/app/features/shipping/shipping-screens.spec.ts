@@ -8,6 +8,7 @@ import { QueryClient } from '@tanstack/angular-query-experimental';
 import { of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { refused } from '@core/accounts/cash-short.testing';
 import { ShippingGateway } from '@core/shipping/shipping.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { CategoryService } from '@data-access/services/category.service';
@@ -532,7 +533,8 @@ describe('Shipping › Where rules apply (as01, as02)', () => {
 		expect(c.draftValid()).toBe(false);
 		const template = {};
 		Object.defineProperty(c, 'popup', { value: () => template });
-		c.edit(exception());
+		const updatedAt = '2026-12-30T06:00:00.000Z';
+		c.edit(exception({ updatedAt }));
 		expect(modals.open).toHaveBeenCalledWith(template, expect.objectContaining({ size: 'lg' }));
 		expect(c.draft()).toMatchObject({
 			categoryId: 'cat_1',
@@ -544,12 +546,16 @@ describe('Shipping › Where rules apply (as01, as02)', () => {
 		c.setZoneChoice('international', 'rs:rs_both');
 		c.patch({ note: '  Fragile  ' });
 		c.saveException();
-		expect(gateway.saveException).toHaveBeenCalledWith('ex_1', {
-			target: { kind: 'category', categoryId: 'cat_1', includeSubcategories: false },
-			domestic: { kind: 'cantShip' },
-			international: { kind: 'ruleSet', ruleSetId: 'rs_both' },
-			note: 'Fragile',
-		});
+		expect(gateway.saveException).toHaveBeenCalledWith(
+			'ex_1',
+			{
+				target: { kind: 'category', categoryId: 'cat_1', includeSubcategories: false },
+				domestic: { kind: 'cantShip' },
+				international: { kind: 'ruleSet', ruleSetId: 'rs_both' },
+				note: 'Fragile',
+			},
+			updatedAt,
+		);
 		expect(popup.close).toHaveBeenCalled();
 		expect(notifier.showSuccess).toHaveBeenCalledWith('ship_exception_saved');
 		c.productTitles.set({ p9: 'Silk saree' });
@@ -568,11 +574,17 @@ describe('Shipping › Where rules apply (as01, as02)', () => {
 		expect(gateway.saveException).toHaveBeenLastCalledWith(
 			'ex_3',
 			expect.objectContaining({ target: { kind: 'product', productId: 'p8' } }),
+			null,
 		);
-		expect(notifier.showError).toHaveBeenCalled();
+		expect(notifier.showError).toHaveBeenLastCalledWith('ship_err_general');
+		// Somebody else's went in first: said so, and the pop-up keeps what was picked.
+		gateway.saveException.mockReturnValueOnce(throwError(() => refused('stale_revision')));
+		c.saveException();
+		expect(notifier.showError).toHaveBeenLastCalledWith('ship_err_stale_revision');
+		expect(c.draft()).toMatchObject({ id: 'ex_3', product: { id: 'p8', title: 'p8' } });
 		c.saving.set(true);
 		c.saveException();
-		expect(gateway.saveException).toHaveBeenCalledTimes(2);
+		expect(gateway.saveException).toHaveBeenCalledTimes(3);
 		c.saving.set(false);
 		c.patch({ product: null });
 		expect(c.draftValid()).toBe(false);

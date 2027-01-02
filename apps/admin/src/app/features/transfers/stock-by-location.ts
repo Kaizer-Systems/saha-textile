@@ -176,8 +176,8 @@ export class StockByLocationPage {
 				const pieces = sum('piece');
 				const tenths = sum('metre');
 				const words = [
-					...(pieces || !tenths ? [quantityText(pieces, 'piece')] : []),
-					...(tenths ? [quantityText(tenths, 'metre')] : []),
+					...(pieces || !tenths ? [this.text(pieces, 'piece')] : []),
+					...(tenths ? [this.text(tenths, 'metre')] : []),
 				].join(' + ');
 				return `${store.name} ${words}`;
 			})
@@ -301,7 +301,7 @@ export class StockByLocationPage {
 	}
 
 	text(quantity: number, soldBy: 'piece' | 'metre'): string {
-		return quantityText(quantity, soldBy);
+		return quantityText(quantity, soldBy, (key, params) => this.transloco.translate(key, params));
 	}
 
 	setChip(chip: (typeof STOCK_CHIPS)[number]): void {

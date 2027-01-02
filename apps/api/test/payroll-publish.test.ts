@@ -11,6 +11,7 @@ import { BUILT_IN_PAYROLL_RULES, rulesOf } from '../src/payroll/payroll-rules.se
 import { PayslipEditsService } from '../src/payroll/payslip-edits';
 import { SalaryRevisionsService } from '../src/payroll/salary-revisions';
 import { dateRulesOver } from './date-rules-memory';
+import { editsAsRead } from './edit-as-read';
 import { HEAD, countedBooks, memoryStores, payrollDesk, person, sheetOf } from './payroll-desk';
 
 /**
@@ -53,7 +54,8 @@ async function edited() {
 		payrollDesk({ stores, books, more: [null, null, null, null, null, null, null, null, dates, null, kept] });
 	const payroll = desk();
 	await payroll.prepare(MONTH, DAY_BEFORE);
-	await edits.edit(MONTH, ASHA.id, PayslipEditsInput.parse({ heads: { basic: 1_200_000 } }), HEAD, DAY_BEFORE);
+	const edit = editsAsRead(edits, stores.runs).edit;
+	await edit(MONTH, ASHA.id, PayslipEditsInput.parse({ heads: { basic: 1_200_000 } }), HEAD, DAY_BEFORE);
 	const run = async () => (await stores.runs.get(MONTH)) as PayrollRun;
 	const send = async (write: Partial<PayrollStep> & Pick<PayrollStep, 'to'>, now: Date, who = HEAD, by = payroll) =>
 		by.step(MONTH, { bankLedgerId: null, paidOn: null, version: (await run()).version, ...write }, who, now);
@@ -65,7 +67,7 @@ async function edited() {
 		const last = e.salaryHistory?.at(-1);
 		return { basic: e.structure.basic, from: last?.from, by: last?.acceptedBy };
 	};
-	return { stores, books, payroll, desk, edits, keep, run, send, publish, salary };
+	return { stores, books, payroll, desk, edit, keep, run, send, publish, salary };
 }
 const AS_BEFORE = { basic: 10_000, from: undefined, by: undefined };
 const KEPT = { basic: 12_000, from: '2026-12-01', by: 'adm_head' };
@@ -210,11 +212,11 @@ describe('the answer about the new figures', () => {
 	});
 
 	it('can’t outlive its figures: once approved with it, no payslip is edited and no run prepared again', async () => {
-		const { payroll, edits, run, publish } = await edited();
+		const { payroll, edit, run, publish } = await edited();
 		await publish([ASHA.id], LAST_DAY);
 		const approved = await run();
 		const other = PayslipEditsInput.parse({ heads: { basic: 1_500_000 } });
-		await expect(edits.edit(MONTH, ASHA.id, other, HEAD, LAST_DAY)).rejects.toMatchObject(
+		await expect(edit(MONTH, ASHA.id, other, HEAD, LAST_DAY)).rejects.toMatchObject(
 			refusedWith('payroll_run_approved'),
 		);
 		await expect(payroll.prepare(MONTH, LAST_DAY)).rejects.toMatchObject(refusedWith('payroll_run_approved'));

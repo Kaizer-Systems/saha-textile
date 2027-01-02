@@ -11,7 +11,7 @@ import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { Select2, type Select2Data, type Select2UpdateEvent } from 'ng-select2-component';
 import { firstValueFrom, map } from 'rxjs';
 
-import { refusalWords } from '@core/accounts/books-refusal';
+import { refusalCode, refusalWords } from '@core/accounts/books-refusal';
 import { yearStartMonth } from '@core/accounts/company-year';
 import { YEAR_CLOSE_KEYS, YearCloseGateway } from '@core/accounts/year-close.gateway';
 import { COMPANY_KEYS, CompanyGateway } from '@core/company/company.gateway';
@@ -32,6 +32,7 @@ import type {
 	ProfitChoiceOption,
 	ProfitShareRow,
 	YearCloseCheck,
+	YearCloseConfirm,
 	YearCloseEvent,
 	YearCloseView,
 	YearFinalBasis,
@@ -92,6 +93,8 @@ export const FINAL_BASES: readonly YearFinalBasis[] = ['accounts_approved', 'aud
 export function eventKey(event: Pick<YearCloseEvent, 'kind' | 'alone'>): string {
 	return `year_close_event_${event.kind}${event.kind === 'reopened' && event.alone ? '_alone' : ''}`;
 }
+
+const sameChoice = (one: ProfitChoice, other: ProfitChoice) => JSON.stringify(one) === JSON.stringify(other);
 
 /** The shortest reason the server keeps for a mark on the year (an accepted count, a not-counted note, pay outside). */
 export const MARK_REASON_MIN = 10;
@@ -161,11 +164,13 @@ export class YearClosePage {
 	readonly checks = computed(() => this.view.data()?.checks ?? []);
 	/** YC1: the choice being picked, until it is saved (null: the one in force). */
 	readonly picked = signal<ProfitChoice | null>(null);
+	/** The year as it read when the picking began: the choice is saved over that one (null: over the one shown). */
+	private pickedOver: YearCloseView | null = null;
 	readonly chosen = computed(() => this.picked() ?? this.view.data()?.profitChoice ?? null);
 	readonly dirty = computed(() => {
 		const picked = this.picked();
 		const saved = this.view.data()?.profitChoice;
-		return !!picked && !!saved && JSON.stringify(picked) !== JSON.stringify(saved);
+		return !!picked && !!saved && !sameChoice(picked, saved);
 	});
 	/** YC3's rows, one per part of the sharing, with a figure for each partner. */
 	readonly shareParts = ['interestPaise', 'remunerationPaise', 'sharePaise', 'totalPaise', 'tdsPaise'] as const;
@@ -176,13 +181,27 @@ export class YearClosePage {
 
 	pickChoice(option: ProfitChoiceOption): void {
 		const now = this.chosen();
-		this.picked.set({ option, reserveBasis: now?.reserveBasis ?? 'percent', reserveValue: now?.reserveValue ?? 0 });
+		this.startPicking({
+			option,
+			reserveBasis: now?.reserveBasis ?? 'percent',
+			reserveValue: now?.reserveValue ?? 0,
+		});
+	}
+
+	private startPicking(choice: ProfitChoice): void {
+		this.pickedOver ??= this.view.data() ?? null;
+		this.picked.set(choice);
+	}
+
+	private dropPick(): void {
+		this.picked.set(null);
+		this.pickedOver = null;
 	}
 
 	setReserve(change: Partial<Pick<ProfitChoice, 'reserveBasis' | 'reserveValue'>>): void {
 		const now = this.chosen();
 		if (now)
-			this.picked.set({
+			this.startPicking({
 				...now,
 				...change,
 				reserveValue: Math.max(0, Number(change.reserveValue ?? now.reserveValue) || 0),
@@ -193,16 +212,24 @@ export class YearClosePage {
 		const profitChoice = this.chosen();
 		if (!profitChoice) return;
 		// A refused save keeps what was picked and typed, so it can be put right and saved again.
-		if (
-			await this.act(
-				() => firstValueFrom(this.gateway.confirm(this.year(), { profitChoice })),
-				'year_close_saved',
-			)
-		)
-			this.picked.set(null);
+		if (await this.confirm({ profitChoice }, this.pickedOver ?? undefined)) this.dropPick();
 	}
 
+	/** Saves a part of the year over the year as the page shows it, or as it read when the person began. */
+	private confirm(
+		write: Partial<Omit<YearCloseConfirm, 'revision'>>,
+		over: YearCloseView | undefined = this.view.data(),
+	): Promise<boolean> {
+		const revision = over?.revision ?? 0;
+		return this.act(
+			() => firstValueFrom(this.gateway.confirm(this.year(), { ...write, revision })),
+			'year_close_saved',
+		);
+	}
+
+	/** Another year: a choice picked for this one and not saved stays with it. */
 	pick(year: string): void {
+		this.dropPick();
 		void this.router.navigate([], { queryParams: { year } });
 	}
 
@@ -508,6 +535,8 @@ export class YearClosePage {
 		this.busy.set(true);
 		try {
 			const view = await call();
+			// This step moved the year on: a choice still being picked goes over it now, unless the one in force changed too.
+			if (this.pickedOver && sameChoice(this.pickedOver.profitChoice, view.profitChoice)) this.pickedOver = view;
 			await this.queries.invalidateQueries({ queryKey: YEAR_CLOSE_KEYS.one(this.year()) });
 			return { view };
 		} catch (error) {
@@ -517,6 +546,7 @@ export class YearClosePage {
 			);
 			this.notifier.showError(this.transloco.translate(key, params));
 			// Someone else moved the year on: the page reads it again, so the next press is made on what stands.
+			if (refusalCode(error) === 'year_close_changed') this.pickedOver = null;
 			await this.queries.invalidateQueries({ queryKey: YEAR_CLOSE_KEYS.one(this.year()) });
 			return null;
 		} finally {
@@ -532,17 +562,11 @@ export class YearClosePage {
 	}
 
 	confirmAccruals(): Promise<boolean> {
-		return this.act(
-			() => firstValueFrom(this.gateway.confirm(this.year(), { accruals: true })),
-			'year_close_saved',
-		);
+		return this.confirm({ accruals: true });
 	}
 
 	carrySuspense(): Promise<boolean> {
-		return this.act(
-			() => firstValueFrom(this.gateway.confirm(this.year(), { suspenseNote: this.note() })),
-			'year_close_saved',
-		);
+		return this.confirm({ suspenseNote: this.note() });
 	}
 
 	postClosing(): Promise<boolean> {

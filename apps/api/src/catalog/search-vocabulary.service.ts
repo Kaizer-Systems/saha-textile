@@ -6,6 +6,7 @@ import {
 	type SearchTermRepository,
 	type SearchVocabulary,
 	type SiteSettingsRepository,
+	type TransactionContext,
 } from '@saha-textile/core-domain';
 
 import { ChangeSignals, type SignalledCache } from '../infra/cluster';
@@ -53,8 +54,8 @@ export class SearchVocabularyService {
 		void this.signals.bump(SEARCH_VOCABULARY_TOPIC);
 	}
 
-	async showFirstSettings(): Promise<StorefrontSearchSettings> {
-		return StorefrontSearchSettings.parse((await this.settings.get('storefront.search')) ?? {});
+	async showFirstSettings(context?: TransactionContext): Promise<StorefrontSearchSettings> {
+		return StorefrontSearchSettings.parse((await this.settings.get('storefront.search', context)) ?? {});
 	}
 
 	private async load(): Promise<SearchVocabulary> {

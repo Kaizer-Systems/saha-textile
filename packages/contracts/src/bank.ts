@@ -147,5 +147,10 @@ export const BankTransferWrite = z
 export type BankTransferWrite = z.infer<typeof BankTransferWrite>;
 
 /** B7: the location form's "Bank accounts" section: the accounts used at this location. */
-export const LocationBanksWrite = z.object({ bankIds: z.array(Id).max(200) });
+export const LocationBanksWrite = z.object({
+	/** The accounts the person ticked at this location. */
+	ticked: z.array(Id).max(200),
+	/** The accounts they took the tick off. One in neither list stays as it is, whoever changed it meanwhile. */
+	unticked: z.array(Id).max(200),
+});
 export type LocationBanksWrite = z.infer<typeof LocationBanksWrite>;

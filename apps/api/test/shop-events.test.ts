@@ -242,7 +242,7 @@ function harness() {
 	);
 	/** Settings › Date rules' planning horizon, which a test may shorten. */
 	const horizon = { now: {} as { horizonMonths?: number } };
-	const messenger = { count: vi.fn(async () => 7), announce: vi.fn(async () => 7), test: vi.fn() };
+	const messenger = { count: vi.fn(async () => 7), announce: vi.fn(async () => 7), test: vi.fn(async () => true) };
 	const admin = new EventsAdminService(
 		events,
 		config,
@@ -688,6 +688,7 @@ describe('an event changed while something long runs on it', () => {
 		const send = vi.fn(async ({ destination }: { destination: string }) => {
 			sent.push(destination);
 			if (sent.length === 1) await during();
+			return { status: 'sent' };
 		});
 		const consents = {
 			recipients: async function* (channel: string) {
@@ -883,7 +884,7 @@ describe('the event message', () => {
 	});
 
 	/** The consent store's recipients by channel; the cookie box is never read for messages. */
-	function messenger(withConsents = true, withNotifications = true, sms: unknown[] = []) {
+	function messenger(withConsents = true, withNotifications = true, sms: unknown[] = [], status = 'sent') {
 		const lists: Record<string, unknown[]> = {
 			email: [
 				person('c1', 'a@example.com', 'bn'),
@@ -904,7 +905,7 @@ describe('the event message', () => {
 		const notifications = {
 			send: vi.fn(async ({ destination }: { destination: string }) => {
 				if (destination === 'c@example.com') throw new Error('provider down');
-				return undefined;
+				return { status };
 			}),
 		};
 		const sender = new EventMessenger(
@@ -967,6 +968,14 @@ describe('the event message', () => {
 		}
 	});
 
+	it('counts only the messages that went', async () => {
+		for (const status of ['failed', 'suppressed_no_consent', 'queued']) {
+			const { sender, notifications } = messenger(true, true, [], status);
+			expect(await sender.announce(event())).toBe(0);
+			expect(notifications.send).toHaveBeenCalledTimes(3);
+		}
+	});
+
 	it('sends one person’s offer SMS (when its window opens) with the event link and the person’s stop link', async () => {
 		// Publish only batches the SMS (held-offer-sms.test.ts); the job sends each through this when it is due.
 		const { sender, notifications } = messenger(true, true);
@@ -987,10 +996,8 @@ describe('the event message', () => {
 
 	it('sends the test in every language, with empty times and the home page when unset', async () => {
 		const { sender, notifications } = messenger();
-		await sender.test(
-			event({ type: 'launch', startsAt: null, endsAt: null, linkHref: null, title: {}, message: {} }),
-			'owner@sahatextile.com',
-		);
+		const bare = event({ type: 'launch', startsAt: null, endsAt: null, linkHref: null, title: {}, message: {} });
+		expect(await sender.test(bare, 'owner@sahatextile.com')).toBe(true);
 		expect(notifications.send).toHaveBeenCalledTimes(2);
 		expect(notifications.send).toHaveBeenLastCalledWith(
 			expect.objectContaining({
@@ -1006,7 +1013,12 @@ describe('the event message', () => {
 				},
 			}),
 		);
-		await messenger(true, false).sender.test(event(), 'owner@sahatextile.com');
+		expect(await messenger(true, false).sender.test(event(), 'owner@sahatextile.com')).toBe(false);
+		// One that did not go in one language is not a test that went.
+		const refused = messenger();
+		refused.notifications.send.mockResolvedValueOnce({ status: 'failed' });
+		expect(await refused.sender.test(event(), 'owner@sahatextile.com')).toBe(false);
+		expect(refused.notifications.send).toHaveBeenCalledTimes(2);
 		// Every kind of event has its message: the rows Settings › Notifications lists.
 		expect(EVENT_TEMPLATE_KEYS).toEqual({ sale: 'sale_announcement', launch: 'new_launch_announcement' });
 	});
@@ -1423,6 +1435,8 @@ describe('the admin service edges', () => {
 			expect.objectContaining({ id: created.id }),
 			'owner@sahatextile.com',
 		);
+		h.messenger.test.mockResolvedValueOnce(false);
+		expect(await h.admin.sendTest(created.id, 'owner@sahatextile.com')).toEqual({ sent: false });
 	});
 });
 

@@ -248,6 +248,10 @@ export class GstReturnsPage {
 		return shortDate(date);
 	}
 
+	month(month: string): string {
+		return monthLabel(month, this.transloco.getActiveLang());
+	}
+
 	/** GSTR-6 not started: the row waiting for its GSTR-6A file, chosen from this computer. */
 	private waiting6a: GstCalendarRow | null = null;
 

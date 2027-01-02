@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
-import { Order, type StockOutNote } from '@saha-textile/contracts';
+import { type InvoicePaid, Order, type OrderPayment, type StockOutNote } from '@saha-textile/contracts';
 import { orderMoney, StaleRevisionError } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -92,6 +92,19 @@ const note = (over: Partial<StockOutNote> = {}): StockOutNote => ({
 	...over,
 });
 
+const PAID = {
+	id: 'pay_1',
+	method: 'upi',
+	state: 'received',
+	currency: 'INR',
+	amount: 10_500,
+	reference: '425519904417',
+	gateway: null,
+	recordedAt: '2026-12-21T09:00:00.000Z',
+} as unknown as OrderPayment;
+/** Where the invoice's pieces lie, how many of each, and how the order had been paid by then. */
+type InvoicePlace = { locationId: string; quantities: Map<string, number>; paid: () => Promise<InvoicePaid> };
+
 type Setup = {
 	order?: Order | null;
 	note?: StockOutNote | null;
@@ -107,6 +120,7 @@ function setup(options: Setup = {}) {
 	const current = options.note === undefined ? note() : options.note;
 	const calls: string[] = [];
 	const holds: Array<Record<string, unknown>> = [];
+	const paid: InvoicePaid[] = [];
 	let saved: Order | null = null;
 	let savedNote: StockOutNote | null = null;
 	const update = vi.fn(async (next: Order) => ((saved = next), next));
@@ -148,18 +162,22 @@ function setup(options: Setup = {}) {
 			orderStock as never,
 		),
 		{
-			issueFromNote: vi.fn(async (_o: Order, place: { locationId: string; quantities: Map<string, number> }) => ({
-				id: 'ti_7',
-				number: 'TI/26-27/000007',
-				status: 'issued',
-				totalINR: [...place.quantities.values()].reduce((sum, n) => sum + n * 2100, 0),
-			})),
+			issueFromNote: vi.fn(async (_o: Order, place: InvoicePlace) => {
+				paid.push(await place.paid());
+				return {
+					id: 'ti_7',
+					number: 'TI/26-27/000007',
+					status: 'issued',
+					totalINR: [...place.quantities.values()].reduce((sum, n) => sum + n * 2100, 0),
+				};
+			}),
 			listForOrder: async () => options.earlier ?? [],
 		} as never,
 		{ scope: async () => options.scope ?? { all: true, ids: [] } } as never,
 		{
 			// The order money rule over the order as it will be saved, with what its balance says was paid.
 			moneyOf: async (o: Order) => ({
+				payments: [{ ...PAID, amountINR: o.balance?.paidINR ?? 0 }],
 				money: orderMoney({
 					cancelled: false,
 					lines: o.lines,
@@ -173,14 +191,14 @@ function setup(options: Setup = {}) {
 		{ letGo: async (_o: Order, why: string) => void calls.push(`let go of credit: ${why}`) } as never,
 		(options.giftCards ?? null) as never,
 	);
-	return { service, calls, holds, update, saved: () => saved, savedNote: () => savedNote };
+	return { service, calls, holds, update, paid, saved: () => saved, savedNote: () => savedNote };
 }
 const OWNER = { userId: 'adm_1', permissions: ['order.update'] } as never;
 const write = (over: Record<string, unknown> = {}) => ({ revision: 3, moneyLeft: 'hold' as const, ...over });
 
 describe('making the tax invoice from a stock-out note', () => {
 	it('sells the good pieces, holds the bad ones, invoices only the good, and packs the order with money held', async () => {
-		const { service, calls, holds, saved, savedNote } = setup();
+		const { service, calls, holds, paid, saved, savedNote } = setup();
 		const done = await service.invoice('ord_1', 'sn_1', write(), OWNER, new Date('2026-12-22T00:52:00Z'));
 		// The order lets go of what is left out first, then a swapped piece's bad twin is held from what is free.
 		expect(calls).toEqual(['release c×1', 'hold v_c 1', 'hold v_b 1', 'sell a×1,b×1,c×2']);
@@ -211,6 +229,13 @@ describe('making the tax invoice from a stock-out note', () => {
 			},
 		]);
 		expect(order.lines[1]?.swapped?.[0]).toMatchObject({ reason: 'stained', comment: 'Spot' });
+		// The invoice is told how the order was paid, and that nothing is owed.
+		expect(paid).toEqual([
+			{
+				payments: [{ paymentId: 'pay_1', method: 'upi', amountINR: 10_500, reference: '425519904417' }],
+				dueINR: 0,
+			},
+		]);
 		// Paid ₹10,500; invoiced 4 pieces at ₹2,100 = ₹8,400: ₹2,100 held for the buyer.
 		expect(order.moneyLeft).toEqual({
 			amountINR: 2100,
@@ -241,6 +266,14 @@ describe('making the tax invoice from a stock-out note', () => {
 		expect(saved()?.status).toBe('processing');
 		expect(saved()?.moneyLeft).toBeUndefined();
 		expect(saved()?.history.at(-1)).toMatchObject({ kind: 'status', from: 'placed', to: 'processing' });
+	});
+
+	it('tells the invoice what the order owes without the pieces left out of it', async () => {
+		// ₹8,000 paid of ₹10,500; with the ₹2,100 piece left out, ₹400 is still to come.
+		const part = makeOrder({ balance: { ...makeOrder().balance, paidINR: 8_000, dueINR: 2_500 } });
+		const { service, paid } = setup({ order: part });
+		await service.invoice('ord_1', 'sn_1', write(), OWNER, new Date('2026-12-22T00:52:00Z'));
+		expect(paid[0]?.dueINR).toBe(400);
 	});
 
 	it('holds no money when nothing is left, and counts invoices made by other places', async () => {

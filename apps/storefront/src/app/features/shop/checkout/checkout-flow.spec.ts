@@ -218,6 +218,8 @@ describe('Shop checkout: choices, queries and actions', () => {
 			return page.roundOff();
 		};
 		expect([rounded(-3), rounded(2)]).toEqual(['−₹3', '+₹2']);
+		// Picture 25's own amounts: a 5% coupon on ₹1,795 takes ₹89.75, and ₹0.25 more makes the total whole.
+		expect([rounded(-0.25), rounded(0.5), page.couponMoney(89.75)]).toEqual(['−₹0.25', '+₹0.50', '₹89.75']);
 		expect([rounded(0), rounded(undefined), rounded(-3, 'GBP')]).toEqual([null, null, null]);
 	});
 
@@ -250,6 +252,8 @@ describe('Shop checkout: choices, queries and actions', () => {
 		cartData.set({ lines: [{ id: 'l1', mrpINR: 2_000, unitPriceINR: 1_500 }] });
 		quoteData.set(quote({ coupons: [{ code: 'WED10', lines: [{ lineId: 'l1', amountINR: 100, reason: null }] }] }));
 		expect(page.lineSub(line)).toBe('chk_line_coupon(WED10,₹100)');
+		// Picture 25: 5% off ₹1,795, the same paise on the piece as on the coupon's own row.
+		expect(page.lineSub({ lineId: 'l1', couponAmount: 89.75 } as never)).toBe('chk_line_coupon(WED10,₹89.75)');
 
 		quoteData.set(
 			quote({ coupons: [{ code: 'WED10', lines: [{ lineId: 'l1', amountINR: 0, reason: 'onSale' }] }] }),
@@ -269,6 +273,10 @@ describe('Shop checkout: choices, queries and actions', () => {
 
 		quoteData.set(quote({ shipping: { reason: [reason({ result: 'free' })] } }));
 		expect(page.shippingWhy()).toBe('chk_ship_all_free');
+
+		// One amount for the whole order is no piece's own charge, and it is not free either.
+		quoteData.set(quote({ shipping: { charge: 79, reason: [reason({ result: 'amount', amountINR: 79 })] } }));
+		expect(page.shippingWhy()).toBe('');
 
 		quoteData.set(quote({ shipping: { reason: [reason({ result: 'productCharge', amountINR: 150 })] } }));
 		expect(page.shippingWhy()).toBe('chk_ship_discounted_one(1,₹150)');

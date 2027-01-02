@@ -1,18 +1,11 @@
-import type {
-	PayrollRun,
-	RemittanceRecord,
-	TaxRuleEntry,
-	TdsChallan,
-	TdsChoice,
-	TdsDeduction,
-	TdsQuote,
-} from '@saha-textile/contracts';
+import type { PayrollRun, TaxRuleEntry, TdsChallan, TdsChoice, TdsDeduction, TdsQuote } from '@saha-textile/contracts';
 
 import { monthPlus } from '../days/days';
 import { incomeTaxDeducted } from '../payroll/payslip-edits';
 import { roundMoney } from '../pricing/money';
 import { incomeTaxYearOf } from '../templates/law-values';
 import { entriesInForce } from '../templates/rule-lookup';
+import { PARTNERS_TDS_ROLE } from './profit-share';
 import { challanRow, sameTdsRow, tdsRowOf, tdsRowsOf, type LinedDeduction } from './tds-rows';
 
 /**
@@ -217,16 +210,19 @@ export function challanCinKey(cin: string): string {
 
 /**
  * B3: a challan pays TDS payable from the bank. Interest paid on it for paying late (F-19 / V-06, audit 12 Dec 2026) is
- * an expense on its own ledger, paid from the same bank.
+ * an expense on its own ledger, paid from the same bank. The part that pays the partners' TDS (R2-14,
+ * `partnersPartPaise`) is set against the ledger the year's closing holds it on.
  */
 export function tdsChallanPosting(
 	amountINR: number,
 	paidFrom: { id: string },
 	interest: { id: string; paise: number } | null = null,
+	partnersPaise = 0,
 ): { ledger: { role: string } | { id: string }; debitPaise?: number; creditPaise?: number }[] {
 	const paise = Math.round(amountINR * 100);
 	return [
-		{ ledger: { role: 'tds_payable' }, debitPaise: paise },
+		...(paise > partnersPaise ? [{ ledger: { role: 'tds_payable' }, debitPaise: paise - partnersPaise }] : []),
+		...(partnersPaise ? [{ ledger: { role: PARTNERS_TDS_ROLE }, debitPaise: partnersPaise }] : []),
 		...(interest ? [{ ledger: { id: interest.id }, debitPaise: interest.paise }] : []),
 		{ ledger: paidFrom, creditPaise: paise + (interest?.paise ?? 0) },
 	];
@@ -303,13 +299,4 @@ function rowTies(
 		ties.push({ deductionId: d.id, challanId: (paying[at] as { id: string }).id });
 	}
 	return ties;
-}
-
-/**
- * Audit fix F-12 (12 Dec 2026): money paid to a supplier abroad keeps its answer to the remittance rules (s.195 with
- * rule 37BB): Form 15CA's acknowledgement, the CA's 15CB certificate, or that neither was needed (an exempt purpose, a
- * card payment). Which one applies is the CA's answer to D12.8; that one is recorded is not a choice.
- */
-export function remittanceAnswered(record: RemittanceRecord | null | undefined): boolean {
-	return !!record && (record.notNeeded || !!record.form15caAck?.trim() || !!record.form15cbMediaId);
 }

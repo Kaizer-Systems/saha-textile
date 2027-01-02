@@ -435,6 +435,15 @@ describe.skipIf(!hasMongoEnv())('gift card persistence (integration, rs0)', () =
 		await designs.save({ ...design('gd_a', 0), live: false });
 		expect((await designs.get('gd_a'))?.live).toBe(false);
 		expect(await designs.get('missing')).toBeNull();
+		// The files a design names: its picture's original, master and sizes, and those of the pictures before it.
+		const picture = (version: number) => ({
+			...{ version, assetId: `original${version}`, masterKey: `master${version}`, width: 2048, height: 1292 },
+			...{ sizes: [{ width: 1024, format: 'avif' as const, key: `size${version}`, url: 'u' }], at, by: null },
+		});
+		await designs.save({ ...design('gd_a', 0), art: picture(2), history: [picture(1)] });
+		const named = ['original2', 'master2', 'size2', 'original1', 'master1', 'size1'];
+		for (const key of named) expect(await designs.namesFile(key), key).toBe(true);
+		expect(await designs.namesFile('gift-cards/uploads/left')).toBe(false);
 		expect(await designs.settings()).toBeNull();
 		const settings = {
 			sellOnWebsite: true,

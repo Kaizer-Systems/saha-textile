@@ -102,6 +102,26 @@ export const PaymentDispute = z.object({
 	gateway: z.string().min(1),
 	/** The gateway's own case number (PayPal's dispute ID, or the reversed capture's); one record per gateway and case. */
 	caseId: z.string().trim().min(3).max(64),
+	/**
+	 * Other case numbers the gateway named for the same payment while this case stood, or after it took the whole payment
+	 * (a bank chargeback comes as a dispute and as a reversed payment): one payment has one open case (audit A-44). One
+	 * of another amount is a dispute of another part: the payment's money in the wallet is held for it too, and it becomes
+	 * the payment's next draft when this case closes (core `casesWaiting`).
+	 * Copied value: kept as the gateway gave it, on purpose.
+	 */
+	otherCases: z
+		.array(
+			z.object({
+				caseId: z.string().trim().min(3).max(64),
+				kind: PaymentDisputeKind,
+				source: PaymentDisputeSource,
+				openedOn: IsoDate,
+				currency: z.string().length(3),
+				amount: z.number().positive(),
+				gatewayReason: z.string().max(120).default(''),
+			}),
+		)
+		.optional(),
 	kind: PaymentDisputeKind,
 	source: PaymentDisputeSource,
 	status: PaymentDisputeStatus,
@@ -150,6 +170,8 @@ const moneyRefine = <
 /** Stage 1 by hand: the case and PayPal's own figures. */
 export const PaymentDisputeOpenWrite = moneyRefine(
 	z.object({
+		/** NA-33: the online payment the buyer or their bank disputes; the order's PayPal payment when left out. */
+		paymentId: Id.optional(),
 		caseId: PaymentDispute.shape.caseId,
 		kind: PaymentDisputeKind.default('dispute'),
 		gatewayReason: z.string().trim().max(120).default(''),

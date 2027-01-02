@@ -41,6 +41,36 @@ describe('Account › Notifications', () => {
 		expect(await h.service.offersOf('cus_none')).toEqual({ email: false, sms: false });
 	});
 
+	it('turns a switch on for the address its row showed, and saves nothing when the account has another by now', async () => {
+		const h = consentHarness();
+		h.customers.add(customerFixture({ email: 'new@example.com' }));
+		const yes = { channel: 'email' as const, on: true, address: 'riya@example.com' };
+		expect((await h.service.setFromAccount('cus_1', yes, meta)).email).toEqual({
+			on: false,
+			address: 'new@example.com',
+			since: null,
+			source: null,
+		});
+		expect(h.store.records.size + h.store.events.size).toBe(0);
+		expect((await h.service.setFromAccount('cus_1', { ...yes, address: 'new@example.com' }, meta)).email.on).toBe(
+			true,
+		);
+		// A no is taken whatever the row showed, and is saved for the address the account has.
+		await h.service.setFromAccount('cus_1', { ...yes, on: false }, bare);
+		expect((await h.store.findByCustomer('cus_1'))?.email).toMatchObject({
+			state: 'off',
+			address: 'new@example.com',
+		});
+	});
+
+	it('saves no yes for an account that is deleted at that moment', async () => {
+		const h = consentHarness();
+		h.customers.add(customerFixture());
+		vi.spyOn(h.customers, 'hold').mockResolvedValueOnce(null);
+		await h.service.setFromAccount('cus_1', { channel: 'sms', on: true }, bare);
+		expect(h.store.records.size).toBe(0);
+	});
+
 	it('refuses words it does not know, a switch with no address, and a customer who is gone', async () => {
 		const h = consentHarness();
 		h.customers.add(customerFixture({ phone: null }));
@@ -432,6 +462,25 @@ describe('the personal links', () => {
 		expect(await code(h.service.undo(undoToken as string, bare))).toBe('offers_undo_stale');
 		h.store.records.clear();
 		expect(await code(h.service.undo(undoToken as string, bare))).toBe('offers_undo_stale');
+	});
+
+	it('turns nothing back on for an address changed at that very moment, and restores the other channel', async () => {
+		const h = await harness();
+		const moved = customerFixture({ email: 'new@example.com' });
+		const email = await h.service.stopByLink({ token: h.email, scope: 'channel' }, bare);
+		const hold = vi.spyOn(h.customers, 'hold');
+		hold.mockResolvedValueOnce(moved);
+		expect(await code(h.service.undo(email.undoToken as string, bare))).toBe('offers_undo_stale');
+		hold.mockResolvedValueOnce(moved);
+		expect(await code(h.service.resume(h.email, bare))).toBe('offers_link_invalid');
+		expect((await h.store.findByCustomer('cus_1'))?.email.state).toBe('off');
+
+		await h.service.resume(h.email, bare);
+		const all = await h.service.stopByLink({ token: h.email, scope: 'all' }, bare);
+		hold.mockResolvedValueOnce(moved);
+		expect(await h.service.undo(all.undoToken as string, bare)).toEqual({ restored: ['sms'] });
+		vi.spyOn(h.store, 'save').mockRejectedValueOnce(new Error('disk full'));
+		await expect(h.service.resume(h.email, bare)).rejects.toThrow('disk full');
 	});
 
 	it('restores nothing when the offers changed between the check and the write', async () => {

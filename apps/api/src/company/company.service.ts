@@ -26,11 +26,14 @@ import {
 	type GstRegistration,
 	type GstRegistrationWrite,
 	type ShopDetails,
+	type RegistrationChecks,
+	type RegistrationChecksQuery,
 	type TurnoverStatus,
 	type YearTurnover,
 	type YearTurnoverWrite,
 } from '@saha-textile/contracts';
 import {
+	type AdminUserRepository,
 	type AdminUserRoleAssignmentRepository,
 	type AuditLogRepository,
 	BOOKS_START_NEEDED,
@@ -51,26 +54,35 @@ import {
 	booksStartMoveProblem,
 	booksYearProblem,
 	companyDaysChanged,
+	eInvoiceDuty,
 	entryInForce,
+	financialYearOfDay,
+	gstYearsBefore,
 	istDay,
 	kindEffects,
 	kindStays,
 	companyProblems,
 	precedingFinancialYear,
 	proposeBooksStart,
+	registrationChecks,
 	registrationLimitsFrom,
 	switchRefusals,
 	termsProblems,
 	turnoverOf,
+	turnoverTotals,
+	turnoverYears,
 	withFirstMonthChoice,
 	withTurnover,
 } from '@saha-textile/core-domain';
 
 import { AccessService } from '../access/access.service';
+import { adminNames } from '../common/admin-names';
+import { refuseOlderCopy } from '../common/coded-refusal';
 import { yearStartMonthOf } from '../common/company-year';
 import { StartupTasks } from '../infra/cluster/startup-tasks';
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import {
+	ADMIN_USER_REPOSITORY,
 	ADMIN_USER_ROLE_ASSIGNMENT_REPOSITORY,
 	AUDIT_LOG_REPOSITORY,
 	CASH_REPOSITORY,
@@ -84,6 +96,7 @@ import {
 import { checkDay, type DayChecks } from '../date-rules/check-day';
 import { DateRulesService } from '../date-rules/date-rules.service';
 import { lutFacts, termsFacts } from '../date-rules/records-books';
+import { gstLaw } from '../gst/gst-law-entries';
 import { accountsRefusal, savedMeanwhile } from '../ledger/accounts-refusal';
 import { OpeningStockDays } from '../purchasing/opening-stock-days';
 import { booksStartOf } from './books-start';
@@ -95,6 +108,12 @@ const refuse = (codes: readonly string[]) =>
 	});
 
 const profileChanged = savedMeanwhile('company_profile_changed');
+
+/** A save of Settings › Company that may go through: the profile, and its write, part of the step that is running. */
+export interface CompanyToSave {
+	readonly profile: CompanyProfile;
+	readonly save: () => Promise<void>;
+}
 
 /** The kind of business as the books read it (`AccountsTemplatesService.kind`): a proprietorship until one is saved. */
 const kindOf = (profile: CompanyProfile | null): CompanyProfile['kind'] => profile?.kind ?? 'proprietorship';
@@ -113,7 +132,10 @@ export class CompanyService implements OnModuleInit {
 		@Inject(COMPANY_REPOSITORY) private readonly repository: CompanyRepository,
 		@Inject(SHOP_DETAILS_REPOSITORY) private readonly shop: ShopDetailsRepository,
 		@Inject(AccountsTemplatesService)
-		private readonly templates: Pick<AccountsTemplatesService, 'booksSetUp' | 'ruleSetEntries'>,
+		private readonly templates: Pick<
+			AccountsTemplatesService,
+			'booksSetUp' | 'ruleSetEntries' | 'installedRuleSet'
+		>,
 		@Inject(AUDIT_LOG_REPOSITORY) private readonly audit: Pick<AuditLogRepository, 'append'>,
 		/** DT-03: where the books start (the earliest posted document, the opening balances' day). */
 		@Optional()
@@ -144,6 +166,8 @@ export class CompanyService implements OnModuleInit {
 		 */
 		@Inject(CASH_REPOSITORY) private readonly turns: Pick<CashRepository, 'takeTurns'> | null = null,
 		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort | null = null,
+		/** Who confirmed a year's turnover, by name. */
+		@Inject(ADMIN_USER_REPOSITORY) private readonly admins: Pick<AdminUserRepository, 'findById'> | null = null,
 	) {}
 
 	private step(write: (context?: TransactionContext) => Promise<void>): Promise<void> {
@@ -299,7 +323,8 @@ export class CompanyService implements OnModuleInit {
 	/**
 	 * Saves a profile, and with a books start that moves also the day opening stock stands on, in the same transaction
 	 * with the change's line in the edit log. A first start moves nothing: no load is posted before there is one. Another
-	 * kind is saved in its turn, where the books are asked for once more: they may have been set up since.
+	 * kind is saved in its turn, where the books are asked for once more: they may have been set up since. Called in a
+	 * step, all of it is part of that one.
 	 */
 	private async saveWithStart(
 		action: string,
@@ -350,14 +375,46 @@ export class CompanyService implements OnModuleInit {
 		return profile ? turnoverOf(profile, financialYear) : null;
 	}
 
-	/** MC-01: the year a day's TDS duty reads (the one before the day's year) and every year confirmed so far. */
+	/**
+	 * MC-01: the year a day's TDS duty reads (the one before the day's year) and every year confirmed so far; SA-02: with
+	 * the rows Settings › Company shows, each with who confirmed it, and what the years say about e-invoices that day.
+	 */
 	async turnoverStatus(day: string): Promise<TurnoverStatus> {
 		const profile = await this.repository.getProfile();
-		const financialYear = precedingFinancialYear(day, yearStartMonthOf(profile));
+		const startMonth = yearStartMonthOf(profile);
+		const financialYear = precedingFinancialYear(day, startMonth);
+		const years = profile?.yearTurnovers ?? [];
+		const shown = turnoverYears(profile ?? { booksStartOn: null }, day, startMonth);
+		const law = await gstLaw(this.templates);
+		// The same reading the order page's e-invoices go by (`EDocsService.eInvoiceDuty`).
+		const { applies, limitINR, since, missingYears } = eInvoiceDuty({
+			day,
+			turnovers: turnoverTotals(profile),
+			limits: await this.templates.ruleSetEntries('RS-LIMITS'),
+			law,
+		});
+		const names = await adminNames(
+			this.admins,
+			years.map((record) => record.confirmedBy),
+		);
 		return {
 			financialYear,
 			record: profile ? turnoverOf(profile, financialYear) : null,
-			years: profile?.yearTurnovers ?? [],
+			years,
+			readIn: financialYearOfDay(day, startMonth).label,
+			rows: shown.map((year) => {
+				const record = turnoverOf({ yearTurnovers: years }, year);
+				return {
+					financialYear: year,
+					record,
+					confirmedByName: (record?.confirmedBy && names.get(record.confirmedBy)) || null,
+				};
+			}),
+			earlier: gstYearsBefore(law, day)
+				.filter((year) => year < (shown.at(-1) as string))
+				.reverse(),
+			eInvoice: limitINR === null || since === null ? null : { needed: applies, limitINR, since, missingYears },
+			updatedAt: profile?.updatedAt ?? null,
 		};
 	}
 
@@ -443,6 +500,18 @@ export class CompanyService implements OnModuleInit {
 		canEdit: boolean,
 		expectedUpdatedAt: string | null,
 	): Promise<CompanyProfile> {
+		const { profile, save } = await this.profileToSave(write, actorId, canEdit, expectedUpdatedAt);
+		await save();
+		return profile;
+	}
+
+	/** `saveProfile` up to its write: everything it may be refused for but another save meanwhile, which the write finds. */
+	async profileToSave(
+		write: CompanyProfileWrite,
+		actorId: string | null,
+		canEdit: boolean,
+		expectedUpdatedAt: string | null,
+	): Promise<CompanyToSave> {
 		if (!canEdit) throw new ForbiddenException(accountsRefusal('company_edit_needed'));
 		const before = await this.repository.getProfile();
 		const now = new Date();
@@ -493,12 +562,30 @@ export class CompanyService implements OnModuleInit {
 		for (const { field, value, ...how } of companyDaysChanged(before, next))
 			await checkDay(this.dates, field, value, undefined, { now, ...how });
 		// F1: the company's own record keeps an edit log, as the books do (8 years).
-		await this.saveWithStart('company.profile.save', before, next, expectedUpdatedAt, actorId);
-		return next;
+		const save = () => this.saveWithStart('company.profile.save', before, next, expectedUpdatedAt, actorId);
+		return { profile: next, save };
 	}
 
 	registrations(): Promise<GstRegistration[]> {
 		return this.repository.listRegistrations();
+	}
+
+	/**
+	 * SA-18: what a turnover sets for a GSTIN of a State on a day, by the limits the company has installed, each with its
+	 * limit: what the registration form shows and saves. The save checks it again with the same limits.
+	 */
+	async registrationChecks({ turnover, state = '', day }: RegistrationChecksQuery): Promise<RegistrationChecks> {
+		const set = await this.templates.installedRuleSet('RS-LIMITS');
+		const installed = set?.entries ?? [];
+		const { hsnDigits, ...limits } = registrationChecks(turnover, state, day, registrationLimitsFrom(installed));
+		const keys = new Set(installed.map((entry) => entry.key));
+		return {
+			day,
+			set: set && { code: set.code, version: set.version },
+			someNewer: !!set && Object.values(limits).some((check) => check.limitINR !== null && !keys.has(check.key)),
+			...limits,
+			hsnDigits,
+		};
 	}
 
 	async saveRegistration(
@@ -507,6 +594,8 @@ export class CompanyService implements OnModuleInit {
 		canEdit: boolean,
 		newId: () => string,
 		actorId: string | null = null,
+		/** The `updatedAt` of the registration the form was filled from; one that is added has none. */
+		expectedUpdatedAt: string | null = null,
 	): Promise<GstRegistration> {
 		if (!canEdit) throw new ForbiddenException(accountsRefusal('company_edit_needed'));
 		const stateCode = write.gstin.slice(0, 2);
@@ -521,6 +610,8 @@ export class CompanyService implements OnModuleInit {
 			: await this.repository.findRegistrationByGstin(write.gstin);
 		if (id && !existing) throw new NotFoundException(accountsRefusal('gst_registration_not_found'));
 		if (!id && existing) throw new BadRequestException(accountsRefusal('gstin_already_registered'));
+		// It is written only over the registration read here, so an older form is refused also when both save at once.
+		refuseOlderCopy(expectedUpdatedAt, existing?.updatedAt ?? null);
 		// The same terms sent again, with a new trade name or LUT, start nothing.
 		const same = existing?.terms.find((terms) => terms.from === write.terms.from);
 		if (!isDeepStrictEqual(same, write.terms))

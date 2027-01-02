@@ -127,6 +127,7 @@
 			"PUT /admin/company/features",
 			"PUT /admin/company/registrations/:id",
 			"PUT /admin/company/turnover",
+			"PUT /admin/company/with-books",
 			"PUT /admin/content-blocks",
 			"PUT /admin/countries-not-offered/:code",
 			"PUT /admin/coupons/:id",

@@ -279,6 +279,29 @@ describe('Settings › Company (accounts brief J, CT, G1–G2)', () => {
 		expect(late.repo.profile?.kind).toBe('proprietorship');
 	});
 
+	it('judges a profile before it writes it, and writes it with its line in one step', async () => {
+		const repo = new MemoryCompany();
+		const append = vi.fn(async (row: AuditLog, _context?: unknown) => row);
+		const step = { session: 'tx' };
+		const service = new CompanyService(
+			repo,
+			shop(null),
+			books(false),
+			{ append },
+			...([null, null, null, null, null, null, null, null, null] as const),
+			{ withTransaction: (work) => work(step) },
+		);
+		const refused = service.profileToSave({ ...prop, proprietor: null }, 'u1', true, null);
+		await expect(refused).rejects.toMatchObject({ response: { message: 'proprietor_needed' } });
+		const { profile, save } = await service.profileToSave(prop, 'u1', true, null);
+		expect([profile.kind, repo.profile, append.mock.calls]).toEqual(['proprietorship', null, []]);
+		await save();
+		expect(repo.profile).toEqual(profile);
+		expect(append.mock.calls.map(([row, context]) => [row.action, context])).toEqual([
+			['company.profile.save', step],
+		]);
+	});
+
 	it('lists registrations, refuses edits without company.edit or to an unknown id, and reads features before any save', async () => {
 		const repo = new MemoryCompany();
 		const service = new CompanyService(repo, shop(null), books(false), edits());

@@ -762,6 +762,13 @@
 			"profile.earlierDeeds[].to": "refused: deed_dates_out_of_order",
 			"profile.directors[].since": "company.directorSince"
 		},
+		"PUT /admin/company/with-books": {
+			"profile.booksStartOn": "company.booksStartOn",
+			"profile.deedFrom": "company.deedFrom",
+			"profile.earlierDeeds[].from": "refused: deed_dates_out_of_order",
+			"profile.earlierDeeds[].to": "refused: deed_dates_out_of_order",
+			"profile.directors[].since": "company.directorSince"
+		},
 		"PUT /admin/company/books-start": {
 			"booksStartOn": "company.booksStartOn"
 		},

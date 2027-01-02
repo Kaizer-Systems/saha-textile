@@ -22,7 +22,8 @@ import { API_TAGS } from '../openapi-tags';
 import { CompanyService } from './company.service';
 import { NotPlaceBound } from '../locations/place.decorator';
 
-const canEdit = (principal: AuthenticatedPrincipal | undefined): boolean =>
+/** Who may change the company's own details, registrations and features. */
+export const canEdit = (principal: AuthenticatedPrincipal | undefined): boolean =>
 	!!principal?.permissions.includes('company.edit');
 const actor = (principal: AuthenticatedPrincipal | undefined): string | null => principal?.userId ?? null;
 /** A new GSTIN's id; a save over an existing one keeps its own. */

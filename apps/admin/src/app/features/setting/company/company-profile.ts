@@ -362,13 +362,14 @@ export class CompanyProfileSettings {
 			void updatedBy;
 			// A kind without directors doesn't show them, so one still without a day can't be put right there.
 			const write = { ...rest, directors: rest.directors.filter(({ since }) => since) };
-			await firstValueFrom(this.gateway.saveProfile(write, this.query.data()?.updatedAt ?? updatedAt ?? null));
+			const copy = this.query.data()?.updatedAt ?? updatedAt ?? null;
+			// AT1: the first save sets up the books from the templates the kind unlocks, in the same step.
+			const withBooks = !this.booksSetUp() && this.auth.permissions().includes('accounts_template.edit');
+			await firstValueFrom(
+				withBooks ? this.gateway.saveWithBooks(write, copy) : this.gateway.saveProfile(write, copy),
+			);
 			await this.queryClient.invalidateQueries({ queryKey: COMPANY_KEYS.profile });
-			// AT1: the first save sets up the books from the templates the kind unlocks.
-			if (!this.booksSetUp() && this.auth.permissions().includes('accounts_template.edit')) {
-				await firstValueFrom(this.templates.setUpBooks());
-				await this.queryClient.invalidateQueries({ queryKey: ['accounts-templates'] });
-			}
+			if (withBooks) await this.queryClient.invalidateQueries({ queryKey: ['accounts-templates'] });
 			this.notifier.showSuccess(this.transloco.translate('company_saved'));
 		} catch (error) {
 			this.notifier.showError(this.refused(error));

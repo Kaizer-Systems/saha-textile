@@ -69,6 +69,7 @@ function setup(
 	options: {
 		booksSetUp?: boolean;
 		failSave?: boolean;
+		saveError?: string;
 		start?: BooksStartState;
 		confirmError?: unknown;
 		partnerPay?: TemplatesOpen['partnerPay'];
@@ -79,6 +80,11 @@ function setup(
 		booksStart: vi.fn(() => of(options.start ?? started)),
 		confirmBooksStart: vi.fn(() => (options.confirmError ? throwError(() => options.confirmError) : of(started))),
 		saveProfile: vi.fn(() => (options.failSave ? throwError(() => new Error('down')) : of(current))),
+		saveWithBooks: vi.fn(() =>
+			options.saveError
+				? throwError(() => ({ error: { issues: [{ message: options.saveError }] } }))
+				: of(current),
+		),
 	};
 	const opens = {
 		charts: [
@@ -91,7 +97,7 @@ function setup(
 		booksSetUp: options.booksSetUp ?? false,
 		partnerPay: options.partnerPay ?? null,
 	};
-	const templates = { opens: vi.fn(() => of(opens)), setUpBooks: vi.fn(() => of([])) };
+	const templates = { opens: vi.fn(() => of(opens)) };
 	const notifier = { showSuccess: vi.fn(), showError: vi.fn() };
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
@@ -165,12 +171,23 @@ describe('Settings › Company (accounts brief J1, CT1–CT6)', () => {
 		expect(fresh.page.booksSetUp()).toBe(false);
 		await settle(fresh.fixture);
 		expect(fresh.fixture.nativeElement.querySelector('#co_opens')?.textContent).toContain('Shared chart v2');
+		const read = fresh.templates.opens.mock.calls.length;
 		await fresh.page.save();
-		expect(fresh.templates.setUpBooks).toHaveBeenCalledTimes(1);
+		// One request saves the company and sets up its books; what the kind opens is then read again.
+		expect(fresh.gateway.saveWithBooks.mock.calls).toEqual([
+			[expect.objectContaining({ kind: 'proprietorship' }), '2026-11-23T10:00:00.000Z'],
+		]);
+		expect(fresh.gateway.saveProfile).not.toHaveBeenCalled();
+		await settle(fresh.fixture);
+		expect(fresh.templates.opens.mock.calls.length).toBeGreaterThan(read);
+		expect(fresh.notifier.showSuccess).toHaveBeenCalledWith('company_saved');
 		const noRight = setup(profile(owner));
 		await settle(noRight.fixture);
 		await noRight.page.save();
-		expect(noRight.templates.setUpBooks).not.toHaveBeenCalled();
+		expect([noRight.gateway.saveWithBooks.mock.calls, noRight.gateway.saveProfile.mock.calls.length]).toEqual([
+			[],
+			1,
+		]);
 		const set = setup(profile(owner), ['setting.index', 'company.edit', 'accounts_template.edit'], {
 			booksSetUp: true,
 		});
@@ -179,7 +196,16 @@ describe('Settings › Company (accounts brief J1, CT1–CT6)', () => {
 		set.page.pickKind('llp');
 		expect(set.page.form()?.kind).toBe('proprietorship');
 		await set.page.save();
-		expect(set.templates.setUpBooks).not.toHaveBeenCalled();
+		expect([set.gateway.saveWithBooks.mock.calls, set.gateway.saveProfile.mock.calls.length]).toEqual([[], 1]);
+		// Refused, nothing is saved and nothing read again: the form keeps what was typed.
+		const late = setup(profile(owner), ['setting.index', 'company.edit', 'accounts_template.edit'], {
+			saveError: 'company_profile_changed',
+		});
+		await settle(late.fixture);
+		late.page.set('tradeName', 'Typed here');
+		await late.page.save();
+		expect(late.notifier.showError).toHaveBeenCalledWith('co_problem_company_profile_changed');
+		expect([late.page.form()?.tradeName, late.gateway.profile.mock.calls.length]).toEqual(['Typed here', 1]);
 		const refused = setup(profile(owner), ['setting.index', 'company.edit'], { failSave: true });
 		await settle(refused.fixture);
 		await refused.page.save();

@@ -118,7 +118,6 @@ function setup(current: CompanyProfile | null, permissions = ['setting.index', '
 	};
 	const templates = {
 		opens: vi.fn(() => of({ charts: [], taxRules: [], reports: [], locked: 0, booksSetUp: true })),
-		setUpBooks: vi.fn(() => of([])),
 	};
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({

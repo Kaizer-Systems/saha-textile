@@ -43,6 +43,10 @@ export class CompanyGateway {
 	saveProfile(profile: CompanyProfileWrite, expectedUpdatedAt: string | null): Observable<CompanyProfile> {
 		return this.http.put<CompanyProfile>(this.api(''), { profile, expectedUpdatedAt }, QUIET);
 	}
+	/** The first save, which sets up the books from the templates the kind unlocks: both in one step, or neither. */
+	saveWithBooks(profile: CompanyProfileWrite, expectedUpdatedAt: string | null): Observable<CompanyProfile> {
+		return this.http.put<CompanyProfile>(this.api('/with-books'), { profile, expectedUpdatedAt }, QUIET);
+	}
 	/** The day the books start: as set, or the one the books themselves give, and whether a person confirmed it. */
 	booksStart(): Observable<BooksStartState> {
 		return this.http.get<BooksStartState>(this.api('/books-start'));

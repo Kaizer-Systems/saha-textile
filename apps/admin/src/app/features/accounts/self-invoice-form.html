@@ -117,44 +117,57 @@
 							<label
 								class="form-label-title"
 								for="si_supplier"
+								id="si_supplier_label"
 							>
 								{{ 'si_supplier' | transloco }}
 							</label>
-							<select
-								class="form-select"
+							<select2
+								class="custom-select keep-case"
 								id="si_supplier"
-								[ngModel]="supplierId()"
-								(ngModelChange)="chooseSupplier($event)"
+								ariaLabelledby="si_supplier_label"
+								[value]="supplierId()"
+								[minCountForSearch]="0"
+								(update)="chooseSupplier($any($event.value))"
 							>
-								<option value="">—</option>
+								<ng-option
+									value=""
+									label="—"
+								/>
 								@for (s of options.data()?.suppliers ?? []; track s.id) {
-								<option [value]="s.id">
-									{{ s.registered ? s.name : ('si_supplier_option' | transloco: { name: s.name }) }}
-								</option>
+								<ng-option
+									[value]="s.id"
+									[label]="s.registered ? s.name : ('si_supplier_option' | transloco: { name: s.name })"
+								/>
 								}
-							</select>
+							</select2>
 							<p class="help-text">{{ 'si_supplier_help' | transloco }}</p>
 						</div>
 						<div class="col-md-6">
 							<label
 								class="form-label-title"
 								for="si_what"
+								id="si_what_label"
 							>
 								{{ 'si_what' | transloco }}
 							</label>
-							<select
-								class="form-select"
+							<select2
+								class="custom-select keep-case"
 								id="si_what"
-								[ngModel]="ruleKey()"
-								(ngModelChange)="ruleKey.set($event)"
+								ariaLabelledby="si_what_label"
+								[value]="ruleKey()"
+								(update)="ruleKey.set($any($event.value))"
 							>
-								<option value="">—</option>
+								<ng-option
+									value=""
+									label="—"
+								/>
 								@for (c of choices(); track c.key) {
-								<option [value]="c.key">
-									{{ 'si_what_option' | transloco: { name: c.name, code: c.code } }}
-								</option>
+								<ng-option
+									[value]="c.key"
+									[label]="'si_what_option' | transloco: { name: c.name, code: c.code }"
+								/>
 								}
-							</select>
+							</select2>
 							<p class="help-text">{{ 'si_what_help' | transloco }}</p>
 						</div>
 						<div class="col-md-4 col-xl-6 col-xxl-4">

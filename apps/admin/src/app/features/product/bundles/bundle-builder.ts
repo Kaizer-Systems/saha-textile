@@ -7,6 +7,7 @@ import { ActivatedRoute, RouterModule } from '@angular/router';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { BUNDLE_CATEGORY_MAX } from '@saha-textile/contracts/values';
 import { indiaMoment, istDay } from '@saha-textile/core-domain/days';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { Editor, NgxEditorModule } from 'ngx-editor';
 import { firstValueFrom } from 'rxjs';
 
@@ -75,6 +76,8 @@ type BundleDetails = Omit<BundleDetailsWrite, 'tagChange'> & { tags: string[] };
 		RouterModule,
 		TagBox,
 		TranslocoModule,
+		Select2,
+		Select2OptionDirective,
 	],
 })
 export class BundleBuilder {

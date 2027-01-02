@@ -212,6 +212,12 @@ describe('the event form: loading (owner brief 2026-11-08)', () => {
 		c.ngOnDestroy();
 	});
 
+	it('offers both sides for the popup’s picture, and a form just read has nothing to save', () => {
+		const { c } = setup(undefined, shopEvent({ popupImageSide: 'left' } as never));
+		expect(c.sideOptions().map((row) => row.value)).toEqual(['right', 'left']);
+		expect([c.form.controls.popup_image_side.value, c.form.dirty]).toEqual(['left', false]);
+	});
+
 	it('starts a new launch, and keeps the link listed when a search does not find it', async () => {
 		const { c, events } = setup({ type: 'launch' });
 		await vi.advanceTimersByTimeAsync(350);

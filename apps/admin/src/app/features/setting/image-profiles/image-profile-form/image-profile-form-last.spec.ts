@@ -76,7 +76,7 @@ const setup = (
 			{ provide: NotificationService, useValue: notifier },
 			{ provide: Router, useValue: router },
 			{ provide: ActivatedRoute, useValue: { snapshot: { paramMap: new Map([['key', key]]) } } },
-			{ provide: TranslocoService, useValue: { translate: (k: string) => k } },
+			{ provide: TranslocoService, useValue: { translate: (k: string) => k, selectTranslation: () => of({}) } },
 			{ provide: NgbModal, useValue: modals },
 			{ provide: MediaUploads, useValue: uploads },
 		],

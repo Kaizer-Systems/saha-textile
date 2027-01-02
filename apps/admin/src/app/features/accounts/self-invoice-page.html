@@ -315,19 +315,24 @@
 					<label
 						class="form-label-title"
 						for="si_pay_mode"
+						id="si_pay_mode_label"
 					>
 						{{ 'payment_how' | transloco }}
 					</label>
-					<select
-						class="form-select"
+					<select2
+						class="custom-select keep-case"
 						id="si_pay_mode"
-						[ngModel]="mode()"
-						(ngModelChange)="mode.set($event)"
+						ariaLabelledby="si_pay_mode_label"
+						[value]="mode()"
+						(update)="mode.set($any($event.value))"
 					>
 						@for (m of modes; track m) {
-						<option [value]="m">{{ 'payment_mode_' + m | transloco }}</option>
+						<ng-option
+							[value]="m"
+							[label]="'payment_mode_' + m | transloco"
+						/>
 						}
-					</select>
+					</select2>
 				</div>
 				<div class="col-md-6">
 					<label
@@ -350,20 +355,28 @@
 					<label
 						class="form-label-title"
 						for="si_pay_from"
+						id="si_pay_from_label"
 					>
 						{{ 'cn_refund_from' | transloco }}
 					</label>
-					<select
-						class="form-select"
+					<select2
+						class="custom-select keep-case"
 						id="si_pay_from"
-						[ngModel]="paidFrom()"
-						(ngModelChange)="paidFrom.set($event)"
+						ariaLabelledby="si_pay_from_label"
+						[value]="paidFrom()"
+						(update)="paidFrom.set($any($event.value))"
 					>
-						<option value="">—</option>
+						<ng-option
+							value=""
+							label="—"
+						/>
 						@for (l of payFrom(); track l.id) {
-						<option [value]="l.id">{{ l.name }}</option>
+						<ng-option
+							[value]="l.id"
+							[label]="l.name"
+						/>
 						}
-					</select>
+					</select2>
 				</div>
 				}
 			</div>

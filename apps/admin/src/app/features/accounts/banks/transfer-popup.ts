@@ -3,6 +3,7 @@ import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { BanksGateway } from '@core/accounts/banks.gateway';
@@ -23,7 +24,7 @@ import type { BankAccountRow } from '@saha-textile/contracts';
 @Component({
 	selector: 'app-bank-transfer-popup',
 	templateUrl: './transfer-popup.html',
-	imports: [DateBox, NumberDirective, TranslocoModule, FormsModule],
+	imports: [DateBox, NumberDirective, TranslocoModule, FormsModule, Select2, Select2OptionDirective],
 })
 export class BankTransferPopup {
 	readonly modal = inject(NgbActiveModal);

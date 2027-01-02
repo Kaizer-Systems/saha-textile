@@ -10,6 +10,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { PayrollGateway } from '@core/accounts/payroll.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { choose, isList, optionsOf } from '@shared/ui/select/select.testing';
 
 import { PAYROLL_REFUSALS } from './payroll-refusals.testing';
 import { SALARY_HEADS, SalaryStructuresPage, freeHeads, starterComponents } from './salary-structures-page';
@@ -89,8 +90,9 @@ const el = (fixture: { nativeElement: HTMLElement }, selector: string) =>
 	fixture.nativeElement.querySelector(selector) as HTMLElement | null;
 const enter = (control: Element | null | undefined, value: string) => {
 	const box = control as HTMLInputElement;
+	if (isList(box)) return choose(box, value);
 	box.value = value;
-	box.dispatchEvent(new Event(box instanceof HTMLSelectElement ? 'change' : 'input'));
+	box.dispatchEvent(new Event(control instanceof HTMLSelectElement ? 'change' : 'input'));
 };
 const lineRows = (fixture: { nativeElement: HTMLElement }) =>
 	([...fixture.nativeElement.querySelectorAll('tbody tr')] as HTMLElement[]).filter((tr) =>
@@ -168,17 +170,17 @@ describe('the salary structures page (S4)', () => {
 		const { fixture, page, calls } = await structures();
 		const first = lineRows(fixture)[0] as HTMLElement;
 		const [head, how] = [...first.querySelectorAll('select')];
-		expect([...(head as HTMLSelectElement).options].filter((o) => o.disabled).map((o) => o.value)).toEqual([
+		expect([...(head?.options ?? [])].filter((o) => o.disabled).map((o) => o.value)).toEqual([
 			'da',
 			'hra',
 			'conveyance',
 			'special',
 		]);
 		enter(how, 'fixed');
-		enter(first.querySelector('input'), '9000');
+		enter(first.querySelector('input.form-control'), '9000');
 		expect(page.components()[0]).toEqual({ head: 'basic', how: 'fixed', value: 9_000 });
 		await settle(fixture);
-		expect(lineRows(fixture)[4]?.querySelector('input')).toBeNull();
+		expect(lineRows(fixture)[4]?.querySelector('input.form-control')).toBeNull();
 		([...fixture.nativeElement.querySelectorAll('button')] as HTMLButtonElement[])
 			.find((b) => !b.closest('table') && b.textContent?.includes('payroll_add_line'))
 			?.click();

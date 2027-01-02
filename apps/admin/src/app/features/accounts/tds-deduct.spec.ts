@@ -8,6 +8,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { TDS_KEYS, TdsGateway } from '@core/accounts/tds.gateway';
 import { runtimeConfig } from '@core/config/runtime-config';
+import { choose, optionsOf } from '@shared/ui/select/select.testing';
 
 import { TdsDeduct, amountBeside, tdsWriteOf, type TdsPicked } from './tds-deduct';
 
@@ -84,9 +85,8 @@ async function block(gateway: { choices?: () => unknown; quote?: () => unknown }
 		await settle();
 	};
 	const pick = async (key: string) => {
-		const select = find<HTMLSelectElement>('#tds_section') as HTMLSelectElement;
-		select.value = key;
-		select.dispatchEvent(new Event('change'));
+		const select = find<HTMLElement>('#tds_section') as HTMLElement;
+		choose(select, key);
 		await settle();
 	};
 	const enter = async (value: string) => {
@@ -333,9 +333,7 @@ describe('Deduct TDS (B2)', () => {
 		expect([find('#tds_section'), text('label.form-check')]).toEqual([null, 'tds_deduct']);
 		await tick();
 		expect([deduct.on(), tds.choices.mock.calls, picked]).toEqual([true, [['2026-11-28']], [null]]);
-		expect(
-			[...(find<HTMLSelectElement>('#tds_section')?.options ?? [])].map((o) => [o.value, o.textContent?.trim()]),
-		).toEqual([
+		expect(optionsOf(find('#tds_section')).map((o) => [o.value, o.textContent?.trim()])).toEqual([
 			['', '—'],
 			['contract', '194C · Contractors · 1%'],
 			['fees', '194J · Professional fees · 10%'],

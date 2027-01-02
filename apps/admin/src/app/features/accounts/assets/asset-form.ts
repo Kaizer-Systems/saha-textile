@@ -7,7 +7,7 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { dayBefore } from '@saha-textile/core-domain/days';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
-import { Select2, type Select2UpdateEvent } from 'ng-select2-component';
+import { Select2, Select2OptionDirective, type Select2UpdateEvent } from 'ng-select2-component';
 import { firstValueFrom, map } from 'rxjs';
 
 import { ASSET_KEYS, AssetsGateway } from '@core/accounts/assets.gateway';
@@ -83,6 +83,7 @@ export function monthlySlm(costINR: number, residualINR: number, lifeMonths: num
 		ReadFailed,
 		RecordMissing,
 		Select2,
+		Select2OptionDirective,
 		TranslocoModule,
 		FormsModule,
 		HasPermissionDirective,

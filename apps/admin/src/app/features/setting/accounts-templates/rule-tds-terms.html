@@ -19,40 +19,50 @@
 		<label
 			class="form-label-title"
 			for="rs_test"
+			id="rs_test_label"
 		>
 			{{ 'rs_when_deduct' | transloco }}
 		</label>
-		<select
-			class="form-select"
+		<select2
+			class="custom-select keep-case"
 			id="rs_test"
+			ariaLabelledby="rs_test_label"
+			[value]="t.test.test"
 			[disabled]="disabled()"
-			[ngModel]="t.test.test"
-			(ngModelChange)="setTest($event)"
+			(update)="setTest($any($event.value))"
 		>
 			@for (test of tests; track test) { @if (offers(test)) {
-			<option [value]="test">{{ 'rs_test_' + test | transloco }}</option>
+			<ng-option
+				[value]="test"
+				[label]="'rs_test_' + test | transloco"
+			/>
 			} }
-		</select>
+		</select2>
 	</div>
 	@if (t.test.test === 'prev_year_turnover_above') {
 	<div class="col-md-6">
 		<label
 			class="form-label-title"
 			for="rs_turnover_limits"
+			id="rs_turnover_limits_label"
 		>
 			{{ 'rs_turnover_limits' | transloco }}
 		</label>
-		<select
-			class="form-select"
+		<select2
+			class="custom-select keep-case"
 			id="rs_turnover_limits"
+			ariaLabelledby="rs_turnover_limits_label"
+			[value]="limitKeys()"
 			[disabled]="disabled()"
-			[ngModel]="limitKeys()"
-			(ngModelChange)="setLimits($event)"
+			(update)="setLimits($any($event.value))"
 		>
 			@for (choice of limitChoices(); track choice.value) {
-			<option [value]="choice.value">{{ choice.words }}</option>
+			<ng-option
+				[value]="choice.value"
+				[label]="choice.words"
+			/>
 			}
-		</select>
+		</select2>
 	</div>
 	<div
 		class="col-md-6 align-self-end"
@@ -86,20 +96,25 @@
 		<label
 			class="form-label-title"
 			for="rs_statement"
+			id="rs_statement_label"
 		>
 			{{ 'rs_statement' | transloco }}
 		</label>
-		<select
-			class="form-select"
+		<select2
+			class="custom-select keep-case"
 			id="rs_statement"
+			ariaLabelledby="rs_statement_label"
+			[value]="t.form"
 			[disabled]="disabled()"
-			[ngModel]="t.form"
-			(ngModelChange)="set({ form: $event })"
+			(update)="set({ form: $any($event.value) })"
 		>
 			@for (form of forms; track form) {
-			<option [value]="form">{{ formName(form) }}</option>
+			<ng-option
+				[value]="form"
+				[label]="formName(form)"
+			/>
 			}
-		</select>
+		</select2>
 	</div>
 	<div class="col-md-6 align-self-end">
 		<label>
@@ -117,20 +132,25 @@
 		<label
 			class="form-label-title"
 			for="rs_deduct_at"
+			id="rs_deduct_at_label"
 		>
 			{{ 'rs_deducted' | transloco }}
 		</label>
-		<select
-			class="form-select"
+		<select2
+			class="custom-select keep-case"
 			id="rs_deduct_at"
+			ariaLabelledby="rs_deduct_at_label"
+			[value]="t.deductAt"
 			[disabled]="disabled()"
-			[ngModel]="t.deductAt"
-			(ngModelChange)="set({ deductAt: $event })"
+			(update)="set({ deductAt: $any($event.value) })"
 		>
 			@for (time of times; track time) {
-			<option [value]="time">{{ 'rs_deduct_' + time | transloco }}</option>
+			<ng-option
+				[value]="time"
+				[label]="'rs_deduct_' + time | transloco"
+			/>
 			}
-		</select>
+		</select2>
 	</div>
 	<div class="col-md-3">
 		<label
@@ -168,20 +188,28 @@
 		<label
 			class="form-label-title"
 			for="rs_tested_on"
+			id="rs_tested_on_label"
 		>
 			{{ 'rs_tested_on' | transloco }}
 		</label>
-		<select
-			class="form-select"
+		<select2
+			class="custom-select keep-case"
 			id="rs_tested_on"
+			ariaLabelledby="rs_tested_on_label"
+			[value]="entry().testedOn ?? ''"
 			[disabled]="disabled()"
-			[ngModel]="entry().testedOn ?? ''"
-			(ngModelChange)="changed.emit({ testedOn: $event || undefined })"
+			(update)="changed.emit({ testedOn: $any($event.value) || undefined })"
 		>
-			<option value="">—</option>
+			<ng-option
+				value=""
+				label="—"
+			/>
 			@for (day of days; track day) {
-			<option [value]="day">{{ 'rs_tested_' + day | transloco }}</option>
+			<ng-option
+				[value]="day"
+				[label]="'rs_tested_' + day | transloco"
+			/>
 			}
-		</select>
+		</select2>
 	</div>
 </div>

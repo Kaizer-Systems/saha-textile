@@ -126,6 +126,10 @@ describe('the category form: loading', () => {
 		expect(page.category['category_image']).toMatchObject({ id: 'a1', versionId: 'v3' });
 		expect(page.category['category_icon']).toMatchObject({ id: 'a2' });
 		expect(page.form.value.returnable).toBe('no');
+		expect(page.returnableOptions()).toEqual([
+			{ value: 'yes', label: 'yes' },
+			{ value: 'no', label: 'no' },
+		]);
 		expect(page.shippingUsage()).toEqual({ products: 3, ownCharges: 0 });
 		expect(page.zoneExceptions()).toEqual([
 			{ zone: 'domestic', label: 'Heavy parcels', cantShip: false },

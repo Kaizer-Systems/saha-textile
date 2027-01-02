@@ -6,6 +6,7 @@ import { TranslocoTestingModule } from '@jsverse/transloco';
 import { QueryClient } from '@tanstack/angular-query-experimental';
 import { describe, expect, it, vi } from 'vitest';
 
+import { bellReads } from '@core/bell/bell-reads.testing';
 import { StockGateway } from '@core/purchasing/stock.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NavService } from '@data-access/services/nav.service';
@@ -50,6 +51,7 @@ function bell(count: number | undefined) {
 		],
 		providers: [
 			provideRouter([]),
+			bellReads().provider,
 			{ provide: NavService, useValue: {} },
 			{ provide: AuthStore, useValue: { permissions: signal([]) } },
 			{ provide: StockGateway, useValue: { markSeen: vi.fn() } },

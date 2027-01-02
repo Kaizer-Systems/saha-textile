@@ -3,6 +3,7 @@ import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { PAYROLL_KEYS, PayrollGateway } from '@core/accounts/payroll.gateway';
@@ -40,7 +41,15 @@ export function freeHeads(components: readonly StructureComponentWrite[]): Salar
  */
 @Component({
 	selector: 'app-salary-structures-page',
-	imports: [PageWrapper, TranslocoModule, FormsModule, HasPermissionDirective, ReadFailed],
+	imports: [
+		PageWrapper,
+		TranslocoModule,
+		FormsModule,
+		HasPermissionDirective,
+		ReadFailed,
+		Select2,
+		Select2OptionDirective,
+	],
 	templateUrl: './salary-structures-page.html',
 })
 export class SalaryStructuresPage {

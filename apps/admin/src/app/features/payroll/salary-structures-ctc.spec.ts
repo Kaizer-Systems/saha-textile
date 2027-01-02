@@ -10,6 +10,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { PayrollGateway } from '@core/accounts/payroll.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { choose, isList, optionsOf } from '@shared/ui/select/select.testing';
 
 import { SalaryStructuresPage, starterComponents } from './salary-structures-page';
 
@@ -85,8 +86,11 @@ async function structures(previewOf: () => unknown = () => preview()) {
 	const find = <T extends HTMLElement = HTMLInputElement>(selector: string) =>
 		fixture.nativeElement.querySelector(selector) as T | null;
 	const enter = async (box: Element | null, value: string) => {
-		(box as HTMLInputElement).value = value;
-		box?.dispatchEvent(new Event(box instanceof HTMLSelectElement ? 'change' : 'input'));
+		if (isList(box)) choose(box, value);
+		else {
+			(box as HTMLInputElement).value = value;
+			box?.dispatchEvent(new Event('input'));
+		}
 		await settle(fixture);
 	};
 	return { fixture, page: fixture.componentInstance, calls, find, enter, settle: () => settle(fixture) };
@@ -98,7 +102,7 @@ describe('salary structures built from the yearly CTC (SR1)', () => {
 	it('builds from the monthly gross as before, and offers the yearly CTC instead', async () => {
 		const { page, find, calls } = await structures();
 		expect([page.basis(), page.example()]).toEqual(['gross', 20_000]);
-		expect([...(find<HTMLSelectElement>('#sst_basis')?.options ?? [])].map((o) => [o.value, text(o)])).toEqual([
+		expect(optionsOf(find('#sst_basis')).map((o) => [o.value, o.textContent])).toEqual([
 			['ctc', 'payroll_basis_ctc'],
 			['gross', 'payroll_basis_gross'],
 		]);
@@ -136,8 +140,8 @@ describe('salary structures built from the yearly CTC (SR1)', () => {
 			expect.objectContaining({ payINR: 480_000, ctc: true }),
 		);
 		expect(text(find('h5 + small'))).toBe('payroll_example_ctc_line');
-		const hows = [...(find('tbody tr')?.querySelectorAll('select') ?? [])][1] as HTMLSelectElement;
-		expect(text(hows.options[0])).toBe('payroll_how_percent_ctc');
+		const hows = [...(find('tbody tr')?.querySelectorAll('select') ?? [])][1];
+		expect(text(hows?.options[0])).toBe('payroll_how_percent_ctc');
 		expect(text(find('#sst_employer'))).toBe(page.money(2_475.5));
 		expect(text(find('#sst_ctc_month'))).toBe(page.money(30_000));
 		expect(text(find('#sst_employer')?.previousElementSibling)).toBe('payroll_structure_employer');

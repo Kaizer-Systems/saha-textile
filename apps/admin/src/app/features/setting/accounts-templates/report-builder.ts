@@ -7,6 +7,7 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { todayInIndia } from '@saha-textile/core-domain/days';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom, map } from 'rxjs';
 
 import { ACCOUNTS_TEMPLATE_KEYS, AccountsTemplatesGateway } from '@core/accounts/accounts-templates.gateway';
@@ -57,7 +58,16 @@ const KINDS: readonly ReportSource['kind'][] = ['role', 'group', 'ledger', 'rest
  */
 @Component({
 	selector: 'app-report-builder',
-	imports: [DateBox, PageWrapper, TranslocoModule, FormsModule, RouterLink, NgTemplateOutlet],
+	imports: [
+		DateBox,
+		PageWrapper,
+		TranslocoModule,
+		FormsModule,
+		RouterLink,
+		NgTemplateOutlet,
+		Select2,
+		Select2OptionDirective,
+	],
 	templateUrl: './report-builder.html',
 })
 export class ReportBuilderPage {

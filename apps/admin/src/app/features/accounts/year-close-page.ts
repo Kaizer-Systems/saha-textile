@@ -8,7 +8,7 @@ import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { dayAfter } from '@saha-textile/core-domain/days';
 import { addDays, financialYearOfDay, istDay } from '@saha-textile/core-domain/purchasing';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
-import { Select2, type Select2Data, type Select2UpdateEvent } from 'ng-select2-component';
+import { Select2, type Select2Data, Select2OptionDirective, type Select2UpdateEvent } from 'ng-select2-component';
 import { firstValueFrom, map } from 'rxjs';
 
 import { refusalCode, refusalWords } from '@core/accounts/books-refusal';
@@ -126,6 +126,7 @@ export function statementBalance(typed: string, side: 'in' | 'owed'): number | n
 		NumberDirective,
 		PageWrapper,
 		Select2,
+		Select2OptionDirective,
 		TranslocoModule,
 		FormsModule,
 		RouterLink,

@@ -1,10 +1,10 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
-import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink, type Params } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { injectQuery } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom, map } from 'rxjs';
 
 import { ACCOUNTS_LIST_KEYS, AccountsListsGateway } from '@core/accounts/accounts-lists.gateway';
@@ -143,11 +143,12 @@ export const CSV_HEAD = [
 		OldDaysTab,
 		PageWrapper,
 		TranslocoModule,
-		FormsModule,
 		RouterLink,
 		PeriodPicker,
 		Table,
 		ExportMenu,
+		Select2,
+		Select2OptionDirective,
 	],
 	templateUrl: './accounts-list-page.html',
 })

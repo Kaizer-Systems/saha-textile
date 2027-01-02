@@ -49,18 +49,24 @@
 		[toolEntries]="teamEntries()"
 	>
 		<span class="ins-fbar-label">{{ 'cal_team' | transloco }}</span>
-		<select
-			class="form-select w-auto"
+		<select2
+			class="custom-select min-w-cls keep-case"
 			[id]="id() + '_team'"
-			[attr.aria-label]="'cal_team_or_role' | transloco"
-			[ngModel]="team()"
-			(ngModelChange)="teamChange.emit($event)"
+			[title]="'cal_team_or_role' | transloco"
+			[value]="team()"
+			(update)="teamChange.emit($any($event.value))"
 		>
-			<option value="">{{ 'cal_everyone' | transloco }}</option>
+			<ng-option
+				value=""
+				[label]="'cal_everyone' | transloco"
+			/>
 			@for (x of teams(); track x) {
-			<option [value]="x">{{ x }}</option>
+			<ng-option
+				[value]="x"
+				[label]="x"
+			/>
 			}
-		</select>
+		</select2>
 	</div>
 	<div
 		toolItem="person"
@@ -207,18 +213,24 @@
 		[toolEntries]="seasonEntries()"
 	>
 		<span class="ins-fbar-label">{{ 'cal_season' | transloco }}</span>
-		<select
-			class="form-select form-select-sm w-auto"
+		<select2
+			class="custom-select min-w-cls keep-case"
 			[id]="id() + '_season'"
-			[attr.aria-label]="'cal_season' | transloco"
-			[ngModel]="season()"
-			(ngModelChange)="seasonChange.emit($event)"
+			[title]="'cal_season' | transloco"
+			[value]="season()"
+			(update)="seasonChange.emit($any($event.value))"
 		>
-			<option value="">{{ 'cal_every_season' | transloco }}</option>
+			<ng-option
+				value=""
+				[label]="'cal_every_season' | transloco"
+			/>
 			@for (s of seasons(); track s.id) {
-			<option [value]="s.id">{{ s.name }}</option>
+			<ng-option
+				[value]="s.id"
+				[label]="s.name"
+			/>
 			}
-		</select>
+		</select2>
 	</div>
 </app-tool-row>
 @if (labelBelow()) {

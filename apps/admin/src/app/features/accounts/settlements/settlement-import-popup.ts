@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 import { injectQuery } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { BANK_KEYS, BanksGateway } from '@core/accounts/banks.gateway';
@@ -62,7 +63,7 @@ export const SETTLEMENT_KINDS: readonly SettlementKind[] = ['gateway', 'cod', 'c
 @Component({
 	selector: 'app-settlement-import-popup',
 	templateUrl: './settlement-import-popup.html',
-	imports: [TranslocoModule, FormsModule],
+	imports: [TranslocoModule, FormsModule, Select2, Select2OptionDirective],
 })
 export class SettlementImportPopup {
 	readonly modal = inject(NgbActiveModal);

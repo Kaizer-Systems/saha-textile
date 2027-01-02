@@ -3,6 +3,7 @@ import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { currencySymbol, money } from '@core/orders/order-format';
@@ -39,7 +40,15 @@ export function rupeesPerUnit(rateFromINR: number | null | undefined): number | 
 @Component({
 	selector: 'app-order-request-popup',
 	templateUrl: './order-request-popup.html',
-	imports: [HasPermissionDirective, NumberDirective, FormsModule, RupeesPipe, TranslocoModule],
+	imports: [
+		HasPermissionDirective,
+		NumberDirective,
+		FormsModule,
+		RupeesPipe,
+		TranslocoModule,
+		Select2,
+		Select2OptionDirective,
+	],
 })
 export class OrderRequestPopup {
 	readonly modal = inject(NgbActiveModal);

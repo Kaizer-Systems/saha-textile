@@ -3,6 +3,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 
 import { TranslocoModule } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { Subject, debounceTime, firstValueFrom, of, switchMap, catchError } from 'rxjs';
 
 import { AdminDatePipe } from '@core/i18n/admin-date.pipe';
@@ -63,7 +64,7 @@ const whole = (value: string): number | null => {
 @Component({
 	selector: 'app-product-sale-popup',
 	templateUrl: './product-sale-popup.html',
-	imports: [TranslocoModule, AdminDatePipe, PluralPipe],
+	imports: [TranslocoModule, AdminDatePipe, PluralPipe, Select2, Select2OptionDirective],
 })
 export class ProductSalePopup {
 	readonly modal = inject(NgbActiveModal);

@@ -69,17 +69,23 @@
 						[ngModel]="amount()"
 						(ngModelChange)="amount.set(+$event)"
 					/>
-					<select
-						class="form-select w-auto"
+					<select2
+						class="custom-select keep-case w-100"
 						id="rev_per"
-						[attr.aria-label]="'rev_by_amount' | transloco"
+						[title]="'rev_by_amount' | transloco"
+						[value]="per()"
 						[disabled]="kind() !== 'amount'"
-						[ngModel]="per()"
-						(ngModelChange)="per.set($event)"
+						(update)="per.set($any($event.value))"
 					>
-						<option value="month">{{ 'rev_per_month' | transloco }}</option>
-						<option value="year">{{ 'rev_per_year' | transloco }}</option>
-					</select>
+						<ng-option
+							value="month"
+							[label]="'rev_per_month' | transloco"
+						/>
+						<ng-option
+							value="year"
+							[label]="'rev_per_year' | transloco"
+						/>
+					</select2>
 				</div>
 			</div>
 			<div class="form-check mb-2">

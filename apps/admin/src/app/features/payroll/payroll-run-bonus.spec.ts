@@ -13,6 +13,7 @@ import { dayLimits } from '@core/date-rules/day-limits.testing';
 import { LocationsGateway } from '@core/locations/locations.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { choose, isList, optionsOf } from '@shared/ui/select/select.testing';
 
 import { currentMonth } from './attendance-page';
 import { yearOf } from './employees-page';
@@ -118,8 +119,9 @@ const el = <T extends HTMLElement = HTMLElement>(fixture: { nativeElement: HTMLE
 	fixture.nativeElement.querySelector(selector) as T | null;
 const enter = (control: Element | null, value: string) => {
 	const box = control as HTMLInputElement;
+	if (isList(box)) return choose(box, value);
 	box.value = value;
-	box.dispatchEvent(new Event(box instanceof HTMLSelectElement ? 'change' : 'input'));
+	box.dispatchEvent(new Event('input'));
 };
 
 describe('the year’s statutory bonus on the payroll run (BN1)', () => {
@@ -141,8 +143,8 @@ describe('the year’s statutory bonus on the payroll run (BN1)', () => {
 		expect(page.bonusShort().map((s) => s.employeeId)).toEqual(['e2']);
 		expect([...card.querySelectorAll('small.text-warning')]).toHaveLength(1);
 		expect(card.querySelector('a[href]')).toBeNull();
-		const bank = el<HTMLSelectElement>(fixture, '#run_bonus_bank') as HTMLSelectElement;
-		expect([...bank.options].map((o) => [o.value, o.textContent?.trim()])).toEqual([
+		const bank = el<HTMLElement>(fixture, '#run_bonus_bank') as HTMLElement;
+		expect(optionsOf(bank).map((o) => [o.value, o.textContent?.trim()])).toEqual([
 			['', 'payroll_paid_from'],
 			['hdfc', 'HDFC current'],
 		]);

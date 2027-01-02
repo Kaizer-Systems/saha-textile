@@ -82,37 +82,47 @@
 					<label
 						class="form-label-title"
 						for="accounts_form_parent"
+						id="accounts_form_parent_label"
 					>
 						{{ 'accounts_under_group' | transloco }}
 					</label>
-					<select
-						class="form-select mb-3"
+					<select2
+						class="custom-select keep-case d-block mb-3"
 						id="accounts_form_parent"
-						[ngModel]="form.parentId"
-						(ngModelChange)="patch({ parentId: $event })"
+						ariaLabelledby="accounts_form_parent_label"
+						[value]="form.parentId"
+						(update)="patch({ parentId: $any($event.value) })"
 					>
 						@for (g of chart.data()?.groups ?? []; track g.id) {
-						<option [value]="g.id">{{ g.name }}</option>
+						<ng-option
+							[value]="g.id"
+							[label]="g.name"
+						/>
 						}
-					</select>
+					</select2>
 					} @else {
 					<label
 						class="form-label-title"
 						for="accounts_form_group"
+						id="accounts_form_group_label"
 					>
 						{{ 'accounts_group' | transloco }}
 					</label>
-					<select
-						class="form-select mb-1"
+					<select2
+						class="custom-select keep-case d-block mb-1"
 						id="accounts_form_group"
+						ariaLabelledby="accounts_form_group_label"
+						[value]="form.groupId"
 						[disabled]="form.system"
-						[ngModel]="form.groupId"
-						(ngModelChange)="patch({ groupId: $event })"
+						(update)="patch({ groupId: $any($event.value) })"
 					>
 						@for (g of chart.data()?.groups ?? []; track g.id) {
-						<option [value]="g.id">{{ g.name }}</option>
+						<ng-option
+							[value]="g.id"
+							[label]="g.name"
+						/>
 						}
-					</select>
+					</select2>
 					@if (form.system) {
 					<small class="help-text d-block mb-3">{{ 'accounts_system_keeps_group' | transloco }}</small>
 					}

@@ -11,7 +11,6 @@ import {
 	Optional,
 } from '@nestjs/common';
 import {
-	type DetailChange,
 	type Ledger,
 	Location,
 	type LocationChip,
@@ -19,6 +18,7 @@ import {
 	type LocationPlace,
 	type LocationStockHere,
 	type LocationStockHereQuery,
+	type LocationBanksWrite,
 	type LocationUpdate,
 	type LocationWrite,
 	AdminUserLocations,
@@ -91,6 +91,7 @@ import {
 import { canSeeCost } from '../purchasing/purchasing-support';
 import { addingOnce } from '../common/once/adding-once';
 import { stillThere } from '../common/once/still-there';
+import { turnBankAccounts, turnedBankAccounts } from './location-banks';
 
 /** A location's saves, as the edit log names them. */
 const LOCATION_LINE = { entityType: 'location', retentionTier: 'books' } as const;
@@ -163,7 +164,9 @@ export class LocationsService {
 		private readonly assignments: Pick<AdminUserRoleAssignmentRepository, 'findActive' | 'listActiveForUser'>,
 		/** Brief 26 B7, B8: what is still open at a location, and the bank accounts and cash boxes at each. */
 		@Optional() @Inject(LOCATION_USE) private readonly use: LocationUsePort | null = null,
-		@Optional() @Inject(BANK_REPOSITORY) private readonly banks: Pick<BankRepository, 'list'> | null = null,
+		@Optional()
+		@Inject(BANK_REPOSITORY)
+		private readonly banks: Pick<BankRepository, 'list' | 'save'> | null = null,
 		@Optional()
 		@Inject(CASH_REPOSITORY)
 		private readonly cash: Pick<CashRepository, 'boxes' | 'takeTurns'> | null = null,
@@ -222,12 +225,22 @@ export class LocationsService {
 		};
 	}
 
-	/** Saves a new location. */
-	private add(location: Location, by: string | null): Promise<Location> {
+	/** Saves a new location, with the bank accounts ticked on its form. */
+	private add(location: Location, by: string | null, turned: LocationBanksWrite | null = null): Promise<Location> {
 		return this.log.step({ ...LOCATION_LINE, action: 'settings.location.create', by }, async (context) => {
 			await this.repo.save(location, null, {}, context);
+			await this.turnBanks(location, turned, context);
 			return this.logged(null, location);
 		});
+	}
+
+	private async turnBanks(
+		location: Location,
+		turned: LocationBanksWrite | null,
+		context: TransactionContext | undefined,
+	): Promise<void> {
+		if (turned && this.banks)
+			await turnBankAccounts({ banks: this.banks, log: this.log }, location, turned, context);
 	}
 
 	/** A location was saved: every copy works out its default stock location again. */
@@ -248,7 +261,7 @@ export class LocationsService {
 		after: Location,
 		expectedUpdatedAt: string,
 		by: string | null,
-		change?: DetailChange | null,
+		{ change, turned = null }: Pick<LocationWrite, 'change'> & { turned?: LocationBanksWrite | null } = {},
 	): Promise<Location> {
 		const recount = stockShowsOnWebsite(before) !== stockShowsOnWebsite(after);
 		const saved = await this.log
@@ -262,6 +275,7 @@ export class LocationsService {
 				// Refused when somebody saved it since `before` was read, so what changed is what is said here.
 				await this.repo.save(next, expectedUpdatedAt, { recountWebsiteStock: recount }, context);
 				if (before.name !== next.name) await this.nameBoxLedgers(next, by, context);
+				await this.turnBanks(next, turned, context);
 				return this.logged(before, next, place);
 			})
 			.catch(lostTheRace);
@@ -668,9 +682,10 @@ export class LocationsService {
 		return normal;
 	}
 
-	async create(write: LocationWrite, by: string | null): Promise<Location> {
+	/** `staff`: who saves it, for the bank accounts turned on the form (`turnedBankAccounts`). */
+	async create(write: LocationWrite, by: string | null, staff?: AuthenticatedPrincipal): Promise<Location> {
 		await this.ensureSeeded();
-		const { expectedUpdatedAt, change, ...rest } = await this.check(write, null);
+		const { expectedUpdatedAt, change, banks, ...rest } = await this.check(write, null);
 		void [expectedUpdatedAt, change];
 		const now = new Date().toISOString();
 		const location = Location.parse({
@@ -680,10 +695,11 @@ export class LocationsService {
 			updatedAt: now,
 			updatedBy: by,
 		});
+		const turned = turnedBankAccounts(banks, location.id, staff);
 		await addingOnce(
 			this.transactions,
 			'location',
-			() => this.add(location, by),
+			() => this.add(location, by, turned),
 			() => ({ id: location.id, number: location.shortCode }),
 		).catch(lostTheRace);
 		await this.saved();
@@ -695,14 +711,21 @@ export class LocationsService {
 		return stillThere(await this.repo.get(id));
 	}
 
-	async update(id: string, write: LocationUpdate, by: string | null): Promise<Location> {
+	/** `staff`: as in `create`. */
+	async update(
+		id: string,
+		write: LocationUpdate,
+		by: string | null,
+		staff?: AuthenticatedPrincipal,
+	): Promise<Location> {
 		const current = await this.repo.get(id);
 		if (!current) throw notHere();
-		const { expectedUpdatedAt: _named, change, ...rest } = await this.check(write, id);
+		const turned = turnedBankAccounts(write.banks, id, staff);
+		const { expectedUpdatedAt: _named, change, banks: _turned, ...rest } = await this.check(write, id);
 		if (current.active && !rest.active) await this.mayStop(id);
 		await this.shiftsKept(id, current, rest);
 		const next = Location.parse({ ...current, ...rest, id, updatedAt: new Date().toISOString(), updatedBy: by });
-		return this.keep(current, next, write.expectedUpdatedAt, by, change);
+		return this.keep(current, next, write.expectedUpdatedAt, by, { change, turned });
 	}
 
 	/** Never deleted once used: switched off or on (K2 rules); off only once nothing is open or held there (B8). */

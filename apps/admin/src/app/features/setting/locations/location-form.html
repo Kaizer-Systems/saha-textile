@@ -641,8 +641,11 @@
 							</select>
 						</div>
 						@if (canLinkBanks() && bankChoices().length) {
-						<!-- Brief 26 B7: the bank accounts used here; deposits and cash moves need one. -->
-						<div class="col-12">
+						<!-- Brief 26 B7: the bank accounts used here; deposits and cash moves need one. They ask for working here. -->
+						<div
+							class="col-12"
+							[appActsAt]="id() ?? 'new'"
+						>
 							<label class="form-label-title d-block">{{ 'location_banks' | transloco }}</label>
 							@for (b of bankChoices(); track b.id) {
 							<label class="form-check d-block">

@@ -18,6 +18,7 @@ import { DocumentFormatService } from '@data-access/services/document-format.ser
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { DetailChanges } from '@shared/components/detail-change/detail-changes';
+import { ActsAtDirective } from '@shared/directives/acts-at.directive';
 import { TitleCaseDirective } from '@shared/directives/title-case.directive';
 import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 import { RecordMissing } from '@shared/ui/record-missing/record-missing';
@@ -26,7 +27,7 @@ import { revealOpened } from '@shared/utils/reveal-opened';
 
 import { locationProblemText } from './location-problems';
 
-import type { Location, LocationHours, LocationWrite } from '@saha-textile/contracts';
+import type { LocationBanksWrite, LocationHours, LocationWrite } from '@saha-textile/contracts';
 
 /** Brief 26 N4: the hours a location starts from: Monday to Saturday 10:00–20:00, Sunday closed. */
 export const DEFAULT_HOURS: LocationHours[] = [0, 1, 2, 3, 4, 5, 6].map((day) => ({
@@ -70,6 +71,7 @@ const blank = (): LocationWrite => ({
 @Component({
 	selector: 'app-location-form',
 	imports: [
+		ActsAtDirective,
 		PageWrapper,
 		TranslocoModule,
 		FormsModule,
@@ -267,18 +269,24 @@ export class LocationFormPage {
 		this.form.update((f) => ({ ...f, shifts: (f.shifts ?? []).filter((_, i) => i !== index) }));
 	}
 
-	/** Save pressed again after the bank accounts failed goes on from the location as this answer has it. */
-	private async saveOver(id: string, body: LocationWrite): Promise<Location> {
-		const saved = await firstValueFrom(this.gateway.save(id, body));
-		this.set('expectedUpdatedAt', saved.updatedAt);
-		return saved;
+	/** B7: the bank accounts ticked or unticked here; null when none was, or for somebody who may not change them. */
+	private turnedBanks(): LocationBanksWrite | null {
+		const ticks = Object.entries(this.bankTicks());
+		if (!ticks.length || !this.canLinkBanks()) return null;
+		const turned = (to: boolean) => ticks.filter(([, on]) => on === to).map(([id]) => id);
+		return { ticked: turned(true), unticked: turned(false) };
 	}
 
 	async save(): Promise<void> {
 		if (!this.canEdit() || this.opened.waiting()) return;
 		this.saving.set(true);
 		try {
-			const body = { ...this.form(), pettyCashFloatINR: Math.max(0, Number(this.form().pettyCashFloatINR) || 0) };
+			const banks = this.turnedBanks();
+			const body = {
+				...this.form(),
+				pettyCashFloatINR: Math.max(0, Number(this.form().pettyCashFloatINR) || 0),
+				...(banks ? { banks } : {}),
+			};
 			const before = this.current();
 			const done = before
 				? await this.changes.save(
@@ -287,21 +295,13 @@ export class LocationFormPage {
 							was: this.partsOf(before),
 							is: this.partsOf(body),
 						},
-						(change) => this.saveOver(before.id, { ...body, ...(change ? { change } : {}) }),
+						(change) =>
+							firstValueFrom(this.gateway.save(before.id, { ...body, ...(change ? { change } : {}) })),
 					)
 				: { saved: await firstValueFrom(this.gateway.create(body)) };
 			// The window was left: the form stands as it was typed.
 			if (!done) return;
-			const { saved } = done;
-			// B7: the bank accounts ticked or unticked, once the location exists.
-			const ticks = Object.entries(this.bankTicks());
-			if (ticks.length && this.canLinkBanks()) {
-				const turned = (to: boolean) => ticks.filter(([, on]) => on === to).map(([id]) => id);
-				await firstValueFrom(
-					this.banksGateway.linkLocation(saved.id, { ticked: turned(true), unticked: turned(false) }),
-				);
-				await this.queryClient.invalidateQueries({ queryKey: BANK_KEYS.all });
-			}
+			if (banks) await this.queryClient.invalidateQueries({ queryKey: BANK_KEYS.all });
 			await this.queryClient.invalidateQueries({ queryKey: ['locations'] });
 			this.notifier.showSuccess(this.transloco.translate('location_saved'));
 			await this.router.navigate(['/setting/locations']);

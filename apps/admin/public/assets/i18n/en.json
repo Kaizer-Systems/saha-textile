@@ -7936,6 +7936,7 @@
 	"biz_zone_retail": "RETAIL",
 	"biz_zone_help": "The price level its orders use. RETAIL pays the shop’s price, sales included.",
 	"biz_zone_needs_permission": "Only staff with the zone permission can change this.",
+	"biz_standing_needs_permission": "Only staff with the standing permission can change this.",
 	"biz_standing_help": "Active · Credit on hold (orders only when paid) · Blocked (no new orders). Changing it asks for a reason.",
 	"biz_sells_to_us_help": "Turn on to use it as a supplier: the supplier fields appear here.",
 	"biz_item_codes": "Uses its own item codes",

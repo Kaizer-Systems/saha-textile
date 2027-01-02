@@ -385,7 +385,7 @@ describe('customers and businesses', () => {
 			refused('abroad.countryCode'),
 		);
 		await expect(
-			service({ id: 'biz_1', roles: { supplier: false, customer: null } }).update(
+			service({ id: 'biz_1', roles: { supplier: false, customer: null }, revision: 1 }).update(
 				'biz_1',
 				business,
 				null,
@@ -394,7 +394,8 @@ describe('customers and businesses', () => {
 			),
 		).rejects.toMatchObject(refused('abroad.countryCode'));
 		const zoned = { ...business, customer: { zoneId: 'zone_w' } } as unknown as BusinessWrite;
-		const there = { id: 'biz_1', roles: { supplier: false, customer: null }, abroad: { countryCode: 'SM' } };
+		const roles = { supplier: false, customer: null };
+		const there = { id: 'biz_1', roles, abroad: { countryCode: 'SM' }, revision: 1 };
 		await expect(service(there).update('biz_1', zoned, null, true, true)).rejects.toThrow('past the check');
 	});
 });

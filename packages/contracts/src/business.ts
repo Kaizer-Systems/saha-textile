@@ -148,7 +148,37 @@ export const Business = z.object({
 });
 export type Business = z.infer<typeof Business>;
 
-/** The business form (bz02): the supplier fields plus the customer side, contacts and addresses. */
+export const BusinessStandingWrite = z.object({
+	standing: BusinessStanding,
+	reason: z.string().trim().min(3).max(500),
+});
+export type BusinessStandingWrite = z.infer<typeof BusinessStandingWrite>;
+
+const REFERENCE_NEEDED = { message: 'setoff_reference_required' };
+const SIGNED_ON_NEEDED = { message: 'setoff_signed_on_required' };
+const COPY_NEEDED = { message: 'setoff_copy_required' };
+const SetOffNever = z.object({ mode: z.literal('never') });
+/** What a save sends: an agreement comes whole, and is refused by name for each part that is missing. */
+const SetOffAgreement = z.object({
+	mode: z.literal('agreement'),
+	reference: z.string(REFERENCE_NEEDED).trim().min(1, REFERENCE_NEEDED).max(80),
+	signedOn: z.string(SIGNED_ON_NEEDED).min(1, SIGNED_ON_NEEDED).pipe(IsoDate),
+	validUntil: IsoDate.nullable().default(null),
+	mediaId: z.string(COPY_NEEDED).min(1, COPY_NEEDED).pipe(Id),
+});
+/** The business's `revision` as it was read; the setting goes over that one, and an older one is refused. */
+const OverRevision = { revision: z.number().int().nonnegative() };
+/** The setting saved by itself. */
+export const SetOffSettingWrite = z.discriminatedUnion('mode', [
+	SetOffNever.extend(OverRevision),
+	SetOffAgreement.extend(OverRevision),
+]);
+export type SetOffSettingWrite = z.infer<typeof SetOffSettingWrite>;
+
+/**
+ * The business form (bz02): the supplier fields plus the customer side and contacts. What the form changes beside them goes
+ * in the same save, each part only when it was changed and for who may change it by itself.
+ */
 export const BusinessWrite = z
 	.object({
 		legalName: SupplierWrite.shape.legalName,
@@ -184,6 +214,10 @@ export const BusinessWrite = z
 		revision: z.number().int().nonnegative().optional(),
 		/** What kind of change a new name, GSTIN or address is; asked when papers carry the old one. */
 		change: DetailChange.nullable().optional(),
+		/** A new standing and its reason. */
+		standing: BusinessStandingWrite.optional(),
+		/** A new set-off setting. */
+		setOff: z.discriminatedUnion('mode', [SetOffNever, SetOffAgreement]).optional(),
 	})
 	.superRefine((value, ctx) => {
 		if (value.kind !== 'unregistered' && !value.gstin) {
@@ -211,6 +245,16 @@ export const BusinessWrite = z
 	});
 export type BusinessWrite = z.infer<typeof BusinessWrite>;
 
+/** A new business, with the delivery addresses typed on its form. */
+export const BusinessCreate = BusinessWrite.safeExtend({
+	/**
+	 * Saved with the business or not at all. Each is checked as one added later is, and a refusal names its place in this
+	 * list (`addresses.1.postalCode`). Of several marked as the default the last one is it; with none marked, the first.
+	 */
+	addresses: z.array(SavedAddressWrite).optional(),
+});
+export type BusinessCreate = z.infer<typeof BusinessCreate>;
+
 /** `revision`: the business as it was on the form the window was opened from. Saved by somebody since, it is refused. */
 export const BusinessAddressWrite = SavedAddressWrite.extend({
 	revision: z.number().int().nonnegative().optional(),
@@ -221,33 +265,8 @@ export type BusinessAddressWrite = z.infer<typeof BusinessAddressWrite>;
 export const BusinessAddressRemoval = z.object({ revision: z.coerce.number().int().nonnegative().optional() });
 export type BusinessAddressRemoval = z.infer<typeof BusinessAddressRemoval>;
 
-export const BusinessStandingWrite = z.object({
-	standing: BusinessStanding,
-	reason: z.string().trim().min(3).max(500),
-});
-export type BusinessStandingWrite = z.infer<typeof BusinessStandingWrite>;
-
 export const BusinessZoneWrite = z.object({ zoneId: Id });
 export type BusinessZoneWrite = z.infer<typeof BusinessZoneWrite>;
-
-const REFERENCE_NEEDED = { message: 'setoff_reference_required' };
-const SIGNED_ON_NEEDED = { message: 'setoff_signed_on_required' };
-const COPY_NEEDED = { message: 'setoff_copy_required' };
-/** The business's `revision` as it was read; the setting goes over that one, and an older one is refused. */
-const OverRevision = { revision: z.number().int().nonnegative() };
-/** What a save sends: an agreement comes whole, and is refused by name for each part that is missing. */
-export const SetOffSettingWrite = z.discriminatedUnion('mode', [
-	z.object({ mode: z.literal('never'), ...OverRevision }),
-	z.object({
-		mode: z.literal('agreement'),
-		...OverRevision,
-		reference: z.string(REFERENCE_NEEDED).trim().min(1, REFERENCE_NEEDED).max(80),
-		signedOn: z.string(SIGNED_ON_NEEDED).min(1, SIGNED_ON_NEEDED).pipe(IsoDate),
-		validUntil: IsoDate.nullable().default(null),
-		mediaId: z.string(COPY_NEEDED).min(1, COPY_NEEDED).pipe(Id),
-	}),
-]);
-export type SetOffSettingWrite = z.infer<typeof SetOffSettingWrite>;
 
 /* ---------------------------------------------------------------------------------------------- */
 /* The two accounts                                                                                */

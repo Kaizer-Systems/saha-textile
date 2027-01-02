@@ -247,6 +247,31 @@ describe('issuing the cards a paid order bought', () => {
 		await expect(stuck.service.issueForOrder('ord_1', NOW)).rejects.toThrow('order_changed');
 	});
 
+	it('sends a card once at its own moment when that was moved and its job still holds the old one', async () => {
+		const [was, moved] = [120, 240];
+		const sale = { orders: [giftOrder({ giftCards: [orderCard({ sendAt: LATER(was).toISOString() })] })] };
+		const moveTo = async (made: ReturnType<typeof giftCardHarness>, minutes: number) => {
+			const { card } = await issued(made);
+			await made.store.saveCard({ ...card, sendAt: LATER(minutes).toISOString() });
+			return card.id;
+		};
+		// Later: the old job comes too early and sends nothing, the round sends it on its new moment.
+		const later = giftCardHarness(sale);
+		const first = await moveTo(later, moved);
+		expect(await later.service.sendScheduled(first, LATER(was))).toBe(false);
+		await later.service.sweep(LATER(moved - 1));
+		expect(later.notices.sendCard).not.toHaveBeenCalled();
+		await later.service.sweep(LATER(moved));
+		expect(later.notices.sendCard).toHaveBeenCalledOnce();
+		// Earlier: the round sends it on its new moment, and the old job finds it gone.
+		const earlier = giftCardHarness(sale);
+		const second = await moveTo(earlier, 60);
+		await earlier.service.sweep(LATER(60));
+		expect(earlier.notices.sendCard).toHaveBeenCalledOnce();
+		expect(await earlier.service.sendScheduled(second, LATER(was))).toBe(false);
+		expect(earlier.notices.sendCard).toHaveBeenCalledOnce();
+	});
+
 	it('waits for a chosen moment with a delayed job; a printable card goes to the buyer at once', async () => {
 		const sendAt = LATER(120).toISOString();
 		const made = giftCardHarness({

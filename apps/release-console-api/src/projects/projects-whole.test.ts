@@ -17,7 +17,7 @@ import { readServerEnv } from '../server-mode/server-env.js';
 import { ConsoleStore } from '../store/console-store.js';
 import { type Press, rowsOf } from '../store/whole.fixture.js';
 
-import type { Repository } from '@saha-textile/release-console-contracts';
+import type { KeyRef, Repository } from '@saha-textile/release-console-contracts';
 
 /** A project's settings on the console's server: each change with its two audit lines, whole or not at all. */
 const PIN = '482913';
@@ -119,7 +119,10 @@ const PRESSES: [string, (t: Console) => () => unknown][] = [
 			t.c.slots(t.req, P, { repositoryId: P, slot: 'cloud', slotId: 'digitalocean', keyIds: ['gh'], ...pin }),
 	],
 	['a repository added', (t) => () => t.c.addRepository(t.req, P, { ...blog, ...pin })],
-	['a repository changed', (t) => () => t.c.updateRepository(t.req, P, P, { ...linked, role: 'all of it', ...pin })],
+	[
+		'a repository changed',
+		(t) => () => t.c.updateRepository(t.req, P, P, { ...linked, role: 'all of it', was: linked, ...pin }),
+	],
 	[
 		'a repository removed',
 		(t) => {
@@ -166,6 +169,60 @@ describe('a project’s settings: a console stopped in the middle', () => {
 			return { store: t.store, run: ready(t) };
 		};
 		expect(await rowsOf(press)).toBeGreaterThan(1);
+	});
+});
+
+describe('a form opened before somebody else’s save', () => {
+	const changed = /was changed by someone else since you opened it, so nothing was saved\./;
+
+	it('is refused, and what the other person saved stays', () => {
+		const t = setUp();
+		const save = (repo: object) => t.c.updateRepository(t.req, P, P, { ...linked, ...repo, was: linked, ...pin });
+		save({ role: 'theirs' });
+		const before = t.store.auditEntries(P, 99).length;
+		expect(() => save({ menus: ['overview'] })).toThrow(changed);
+		expect(t.projects.repository(P, P).repo).toMatchObject({ role: 'theirs', menus: linked.menus });
+
+		t.projects.setSshEmails(P, ['asha@example.com', 'ravi@example.com'], []);
+		t.projects.setSshEmails(P, ['asha@example.com'], ['asha@example.com', 'ravi@example.com']);
+		// Opened while Ravi was on the list: saving it would let Ravi in again.
+		expect(() =>
+			t.projects.setSshEmails(
+				P,
+				['asha@example.com', 'ravi@example.com', 'mina@example.com'],
+				['asha@example.com', 'ravi@example.com'],
+			),
+		).toThrow(changed);
+		expect(t.projects.project(P).sshEmails).toEqual(['asha@example.com']);
+		// The two saves of the list, and nothing of what was refused.
+		expect(t.store.auditEntries(P, 99)).toHaveLength(before + 2);
+	});
+
+	it('changes nothing more when the same save is sent again after a lost answer', () => {
+		const t = setUp();
+		const edited = { ...linked, role: 'all of it' };
+		const once = t.projects.updateRepository(P, P, edited, linked);
+		t.projects.setSshEmails(P, ['asha@example.com'], []);
+		const lines = t.store.auditEntries(P, 99).length;
+		expect(t.projects.updateRepository(P, P, edited, linked).repositories).toEqual(once.repositories);
+		expect(t.projects.setSshEmails(P, ['asha@example.com'], []).sshEmails).toEqual(['asha@example.com']);
+		expect(t.store.auditEntries(P, 99)).toHaveLength(lines);
+	});
+
+	it('keeps both keys when two people give one slot a key at the same moment', () => {
+		const t = setUp();
+		const held = t.projects.project(P).keys[0] as KeyRef;
+		t.store.update((f) => ({
+			...f,
+			projects: f.projects.map((p) => ({ ...p, keys: [...p.keys, { ...held, id: 'second' }] })),
+		}));
+		const give = (keyIds: string[]) =>
+			t.projects.setSlotKeys(P, { repositoryId: P, slot: 'cloud', slotId: 'digitalocean', keyIds });
+		const before = t.projects.repository(P, P).repo.cloud[0]?.keyIds ?? [];
+		give(['gh']);
+		give(['second']);
+		give(['second']);
+		expect(t.projects.repository(P, P).repo.cloud[0]?.keyIds).toEqual([...new Set([...before, 'gh', 'second'])]);
 	});
 });
 

@@ -2,6 +2,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { BadRequestException } from '@nestjs/common';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ProjectsController } from './projects.controller.js';
@@ -78,7 +79,7 @@ const calls = (c: ProjectsController, req: Req, pin?: string): (() => unknown)[]
 		() => c.removeKey(req, 'acme', 'do', empty),
 		() => c.slots(req, 'acme', at(slot)),
 		() => c.addRepository(req, 'acme', at(repo)),
-		() => c.updateRepository(req, 'acme', 'shop', at(repo)),
+		() => c.updateRepository(req, 'acme', 'shop', at({ ...repo, was: repo })),
 		() => c.removeRepository(req, 'acme', 'shop', empty),
 	];
 };
@@ -116,13 +117,13 @@ describe('project settings on the console’s server', () => {
 			'remove the project acme · on the console’s server',
 			'link the key DigitalOcean read (do) · on the console’s server',
 			'unlink the key do · on the console’s server',
-			'set shop’s cloud to do · on the console’s server',
+			'give shop’s cloud do · on the console’s server',
 			'add the repository Shop · on the console’s server',
 			'change the repository shop (its keys, environments and domains) · on the console’s server',
 			'remove the repository shop · on the console’s server',
 		]);
-		await c.slots(req, 'acme', { ...slot, keyIds: [], pin: PIN });
-		expect(store.auditEntries('acme', 1)[0]?.detail).toBe('set shop’s cloud to no key · on the console’s server');
+		// A key leaves a slot by being unlinked: a slot given no key is no request.
+		expect(() => c.slots(req, 'acme', { ...slot, keyIds: [], pin: PIN })).toThrow(BadRequestException);
 	});
 
 	it('take one passkey check for one save of several requests, within its two minutes', async () => {
@@ -135,7 +136,7 @@ describe('project settings on the console’s server', () => {
 		await c.slots(req, 'acme', { ...slot, pin: code });
 		// Each request of the save is still a confirmed change, told as one.
 		expect(told).toHaveBeenCalledTimes(3);
-		expect(told).toHaveBeenLastCalledWith(null, 'set shop’s cloud to do');
+		expect(told).toHaveBeenLastCalledWith(null, 'give shop’s cloud do');
 		// Another session cannot use it; once its time is over, it is a wrong try.
 		const other = { headers: { 'x-console-session': lock.unlock(PIN) } };
 		await expect(run(() => c.slots(other, 'acme', { ...slot, pin: code }))).rejects.toMatchObject({ status: 403 });

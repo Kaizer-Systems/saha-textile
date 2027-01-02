@@ -35,6 +35,7 @@ import {
 	type RunningFreeze,
 	branchesQuerySchema,
 	repositorySchema,
+	saveRepositorySchema,
 	slotKeysSchema,
 	linkKeySchema,
 	settingCheckSchema,
@@ -147,8 +148,7 @@ export class ProjectsController {
 	@Put('projects/:id/slots')
 	slots(@Req() req: Req, @Param('id') id: string, @Body() body: unknown): Project {
 		const input = parseBody(slotKeysSchema, body);
-		const keys = input.keyIds.join(', ') || 'no key';
-		const done = this.check(req, body, `set ${input.repositoryId}’s ${input.slot} to ${keys}`);
+		const done = this.check(req, body, `give ${input.repositoryId}’s ${input.slot} ${input.keyIds.join(', ')}`);
 		const project = this.store.step(() => {
 			done(id);
 			return this.projects.setSlotKeys(id, input);
@@ -176,11 +176,11 @@ export class ProjectsController {
 		@Param('repoId') repoId: string,
 		@Body() body: unknown,
 	): Project {
-		const input = parseBody(repositorySchema, body);
+		const { was, ...input } = parseBody(saveRepositorySchema, body);
 		const done = this.check(req, body, `change the repository ${repoId} (its keys, environments and domains)`);
 		const project = this.store.step(() => {
 			done(id);
-			return this.projects.updateRepository(id, repoId, input);
+			return this.projects.updateRepository(id, repoId, input, was);
 		});
 		this.attention.forget(id);
 		return project;

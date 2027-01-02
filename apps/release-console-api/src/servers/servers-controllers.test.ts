@@ -30,7 +30,7 @@ describe('the server routes', () => {
 			setSshEmails: vi.fn(() => ({ sshEmails: ['owner@example.com'] })),
 		} as unknown as ProjectsService;
 		const c = new SshListController(jobs, lock, projects);
-		expect(await c.set('acme', { pin: '123456', emails: ['owner@example.com'] }, req)).toEqual({
+		expect(await c.set('acme', { pin: '123456', emails: ['owner@example.com'], was: [] }, req)).toEqual({
 			emails: ['owner@example.com'],
 			hosts: ['ssh-staging.example.com'],
 		});

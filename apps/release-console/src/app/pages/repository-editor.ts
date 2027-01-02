@@ -626,6 +626,8 @@ export class RepositoryEditor {
 	protected readonly vp = inject(Viewport);
 	protected readonly grid = PICK_GRID;
 	protected readonly draft = signal<Repository | null>(null);
+	/** The repository as it was when its draft was made, sent with the save. Every draft is made by `take`, which sets it. */
+	private was!: Repository;
 	protected readonly newVendor = signal<SourceCodeVendor>('github');
 	protected readonly busy = signal(false);
 	protected readonly message = signal('');
@@ -639,7 +641,7 @@ export class RepositoryEditor {
 		effect(() => {
 			const r = this.opened();
 			if (r && this.draft()?.id !== r.id) {
-				this.draft.set(structuredClone(r));
+				this.take(r);
 				this.branchList.set(null);
 				if (r.sourceCode.vendor === 'github') void this.readBranches(r.sourceCode.repository);
 			}
@@ -714,7 +716,11 @@ export class RepositoryEditor {
 		this.message.set('');
 		void this.router.navigate([], { queryParams: { tab: 'repositories', repo: id } });
 		const r = this.project().repositories.find((x) => x.id === id);
-		if (r) this.draft.set(structuredClone(r));
+		if (r) this.take(r);
+	}
+	private take(r: Repository): void {
+		this.was = r;
+		this.draft.set(structuredClone(r));
 	}
 	protected cancel(): void {
 		this.draft.set(null);
@@ -800,7 +806,9 @@ export class RepositoryEditor {
 		});
 		if (!check) return;
 		await this.run(async () => {
-			await this.api.updateRepository(this.project().id, parsed.data, check);
+			const saved = await this.api.updateRepository(this.project().id, parsed.data, this.was, check);
+			// The next save starts from what this one left.
+			this.was = saved.repositories.find((r) => r.id === parsed.data.id) as Repository;
 			this.message.set(`${parsed.data.name} saved.`);
 		});
 	}
@@ -859,10 +867,11 @@ export class RepositoryEditor {
 		this.busy.set(true);
 		try {
 			await work();
-			await this.queries.invalidateQueries({ queryKey: ['projects'] });
 		} catch (err) {
 			this.message.set((err as Error).message);
 		} finally {
+			// Read again after a refusal too: it may be that somebody else changed the project.
+			await this.queries.invalidateQueries({ queryKey: ['projects'] });
 			this.busy.set(false);
 		}
 	}

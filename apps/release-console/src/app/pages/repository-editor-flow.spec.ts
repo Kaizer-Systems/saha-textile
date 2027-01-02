@@ -92,7 +92,10 @@ function make(open?: string) {
 		repositoryFile: vi.fn(
 			async () => ({ state: 'ok', data: { menus: ['overview', 'unknown-screen'] } }) as unknown,
 		),
-		updateRepository: vi.fn(async () => undefined),
+		updateRepository: vi.fn(async (_id: string, repo: Repository, _was: Repository) => ({
+			...PROJECT,
+			repositories: [repo],
+		})),
 		removeRepository: vi.fn(async () => undefined),
 		addRepository: vi.fn(async () => undefined),
 	};
@@ -229,7 +232,7 @@ describe('repository editor: one repository at a time', () => {
 		expect(api.addRepository).not.toHaveBeenCalled();
 		check.mockResolvedValue({ pin: '135790' });
 		await c.save();
-		expect(api.updateRepository).toHaveBeenCalledWith('proj_1', expect.objectContaining({ id: 'shop' }), {
+		expect(api.updateRepository).toHaveBeenCalledWith('proj_1', expect.objectContaining({ id: 'shop' }), SHOP, {
 			pin: '135790',
 		});
 		await c.add(box('own/new'), box(''));
@@ -248,13 +251,35 @@ describe('repository editor: one repository at a time', () => {
 		expect(c.message()).toContain(':');
 		c.patch({ name: 'shop' });
 		await c.save();
-		expect(api.updateRepository).toHaveBeenCalledWith('proj_1', expect.objectContaining({ id: 'shop' }), {});
+		expect(api.updateRepository).toHaveBeenCalledWith('proj_1', expect.objectContaining({ id: 'shop' }), SHOP, {});
 		expect(c.message()).toBe('shop saved.');
 		expect(queries.invalidateQueries).toHaveBeenCalled();
+		queries.invalidateQueries.mockClear();
 		api.updateRepository.mockRejectedValueOnce(new Error('Stale project'));
 		await c.save();
 		expect(c.message()).toBe('Stale project');
 		expect(c.busy()).toBe(false);
+		// The list is read again, so Edit opens the repository as it is now.
+		expect(queries.invalidateQueries).toHaveBeenCalledOnce();
+	});
+
+	it('sends the repository as it was opened with each save, and as it was saved with the next', async () => {
+		const { c, api, fixture } = make('shop');
+		c.patch({ role: 'first' });
+		// Changed by somebody else and read again meanwhile: the draft still stands on what it was opened with.
+		fixture.componentRef.setInput('project', { ...PROJECT, repositories: [{ ...SHOP, role: 'theirs' }, DOCS] });
+		fixture.detectChanges();
+		await c.save();
+		c.patch({ role: 'second' });
+		await c.save();
+		const sent = api.updateRepository.mock.calls.map(([, repo, was]) => [repo.role, was.role]);
+		expect(sent).toEqual([
+			['first', 'monorepo'],
+			['second', 'first'],
+		]);
+		c.edit('shop');
+		await c.save();
+		expect(api.updateRepository.mock.calls.at(-1)?.[2].role).toBe('theirs');
 	});
 
 	it('removes the open repository only after the question is answered yes', async () => {

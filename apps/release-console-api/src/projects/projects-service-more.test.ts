@@ -155,7 +155,7 @@ describe('projects: keys', () => {
 });
 
 describe('projects: slots, tags, rotations and the SSH list', () => {
-	it('sets each kind of slot’s keys, refuses unknown keys and slots, and words an empty list', async () => {
+	it('gives each kind of slot its keys, and refuses unknown keys and slots', async () => {
 		await projects.linkKey('acme', {
 			id: 'k2',
 			kind: 'do-read',
@@ -170,11 +170,13 @@ describe('projects: slots, tags, rotations and the SSH list', () => {
 		).toThrow('No key ghost in Acme.');
 		for (const slot of ['cloud', 'edge', 'secrets'] as const)
 			expect(() =>
-				projects.setSlotKeys('acme', { repositoryId: 'shop', slot, slotId: 'missing', keyIds: [] }),
+				projects.setSlotKeys('acme', { repositoryId: 'shop', slot, slotId: 'missing', keyIds: ['k2'] }),
 			).toThrow('No such');
 		const repos = (p: ReturnType<ProjectsService['project']>) => p.repositories.map((r) => r.id);
 		expect(
-			repos(projects.setSlotKeys('acme', { repositoryId: 'shop', slot: 'source-code', slotId: '', keyIds: [] })),
+			repos(
+				projects.setSlotKeys('acme', { repositoryId: 'shop', slot: 'source-code', slotId: '', keyIds: ['k2'] }),
+			),
 		).toEqual(['shop', 'blog']);
 		const withTwo = repo('two', {
 			cloud: [

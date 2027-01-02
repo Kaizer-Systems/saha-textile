@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
+import { isDeepStrictEqual, promisify } from 'node:util';
 
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import {
@@ -314,10 +314,14 @@ export class ProjectsService {
 		return next;
 	}
 
-	/** Who may sign in over SSH to the project's servers (owner, 21 Nov: a list, more added later). */
-	setSshEmails(projectId: string, emails: string[]): Project {
-		this.project(projectId);
+	/**
+	 * Who may sign in over SSH to the project's servers (owner, 21 Nov: a list, more added later); `was` is the list a form
+	 * was opened with.
+	 */
+	setSshEmails(projectId: string, emails: string[], was?: string[]): Project {
+		const project = this.project(projectId);
 		const clean = [...new Set(emails.map((e) => e.trim().toLowerCase()).filter(Boolean))];
+		if (!this.changes(project.sshEmails, clean, was, 'The SSH list')) return project;
 		this.store.step(() => {
 			this.store.update((f) => ({
 				...f,
@@ -332,6 +336,10 @@ export class ProjectsService {
 		return this.project(projectId);
 	}
 
+	/**
+	 * Gives a slot these keys beside the ones it has, so two people linking a key at once keep both; a source code has one
+	 * key, which the first replaces. A key leaves a slot only by being unlinked (`removeKey`).
+	 */
 	setSlotKeys(projectId: string, input: SlotKeys): Project {
 		const project = this.project(projectId);
 		const known = new Set(project.keys.map((k) => k.id));
@@ -344,51 +352,27 @@ export class ProjectsService {
 			throw new NotFoundException('No such edge slot.');
 		if (input.slot === 'secrets' && !repo.secrets.some((x) => x.id === input.slotId))
 			throw new NotFoundException('No such secrets manager.');
+		const more = <T extends { id: string; keyIds: string[] }>(slots: T[]): T[] =>
+			slots.map((x) =>
+				x.id === input.slotId ? { ...x, keyIds: [...new Set([...x.keyIds, ...input.keyIds])] } : x,
+			);
+		const next: Repository =
+			input.slot === 'source-code'
+				? { ...repo, sourceCode: { ...repo.sourceCode, keyId: input.keyIds[0] as string } }
+				: input.slot === 'cloud'
+					? { ...repo, cloud: more(repo.cloud) }
+					: input.slot === 'edge'
+						? { ...repo, edge: more(repo.edge) }
+						: { ...repo, secrets: more(repo.secrets) };
 		this.store.step(() => {
-			this.store.update((f) => ({
-				...f,
-				projects: f.projects.map((p) =>
-					p.id !== projectId
-						? p
-						: {
-								...p,
-								repositories: p.repositories.map((r) =>
-									r.id !== input.repositoryId
-										? r
-										: input.slot === 'source-code'
-											? { ...r, sourceCode: { ...r.sourceCode, keyId: input.keyIds[0] ?? null } }
-											: input.slot === 'cloud'
-												? {
-														...r,
-														cloud: r.cloud.map((c) =>
-															c.id === input.slotId ? { ...c, keyIds: input.keyIds } : c,
-														),
-													}
-												: input.slot === 'edge'
-													? {
-															...r,
-															edge: r.edge.map((e) =>
-																e.id === input.slotId
-																	? { ...e, keyIds: input.keyIds }
-																	: e,
-															),
-														}
-													: {
-															...r,
-															secrets: r.secrets.map((x) =>
-																x.id === input.slotId
-																	? { ...x, keyIds: input.keyIds }
-																	: x,
-															),
-														},
-								),
-							},
-				),
-			}));
+			this.replaceRepositories(
+				projectId,
+				project.repositories.map((r) => (r.id === repo.id ? next : r)),
+			);
 			this.store.audit(
 				projectId,
 				'slot-keys-changed',
-				`${input.repositoryId} ${input.slot}${input.slotId ? ` ${input.slotId}` : ''}: ${input.keyIds.join(', ') || 'none'}`,
+				`${input.repositoryId} ${input.slot}${input.slotId ? ` ${input.slotId}` : ''}: ${input.keyIds.join(', ')}`,
 			);
 		});
 		return this.project(projectId);
@@ -405,14 +389,19 @@ export class ProjectsService {
 		return this.project(projectId);
 	}
 
-	/** Replaces a repository's settings; key ids the project does not hold are dropped. */
-	updateRepository(projectId: string, repoId: string, repo: Repository): Project {
-		const { project } = this.repository(projectId, repoId);
+	/**
+	 * Replaces a repository's settings; key ids the project does not hold are dropped. `was` is the copy a form was opened
+	 * with.
+	 */
+	updateRepository(projectId: string, repoId: string, repo: Repository, was?: Repository): Project {
+		const { project, repo: now } = this.repository(projectId, repoId);
 		if (repo.id !== repoId) throw new ConflictException('A repository keeps its id.');
+		const next = this.keepKnownKeys(project, repo);
+		if (!this.changes(now, next, was, repo.name)) return project;
 		this.store.step(() => {
 			this.replaceRepositories(
 				projectId,
-				project.repositories.map((r) => (r.id === repoId ? this.keepKnownKeys(project, repo) : r)),
+				project.repositories.map((r) => (r.id === repoId ? next : r)),
 			);
 			this.store.audit(projectId, 'repository-changed', `${repo.name}: settings saved`);
 		});
@@ -431,6 +420,19 @@ export class ProjectsService {
 			this.store.audit(projectId, 'repository-removed', `${repo.name} removed; the project's keys stay`);
 		});
 		return this.project(projectId);
+	}
+
+	/**
+	 * Whether a form's save changes anything: not when it is there already (the same save sent again). One made from an
+	 * older copy is refused, so it never undoes what somebody else has saved since.
+	 */
+	private changes<T>(now: T, next: T, was: T | undefined, what: string): boolean {
+		if (isDeepStrictEqual(now, next)) return false;
+		if (was !== undefined && !isDeepStrictEqual(now, was))
+			throw new ConflictException(
+				`${what} was changed by someone else since you opened it, so nothing was saved. Open it again to see it as it is now, then make your change.`,
+			);
+		return true;
 	}
 
 	private keepKnownKeys(project: Project, repo: Repository): Repository {

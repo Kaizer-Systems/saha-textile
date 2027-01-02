@@ -201,6 +201,8 @@ this.store.step(() => {
 - A step can't wait for anything: TypeScript refuses a function that answers a promise. Ask GitHub, a vendor or a server before it, and read again in the step what the step decides on, because somebody else may have saved meanwhile.
 - Check the PIN before the step. `confirm` refuses to run in one, so that a wrong try is counted even when nothing else is saved.
 - Change what the API keeps in memory, and send a push, after the step.
+- Send a whole record or list back with the copy the form was opened with (`was`). The API refuses it when somebody else has changed the record since, and changes nothing when the same save comes again. Something that is only added, such as a key for a slot, is sent alone and added to what is there.
+- Turn the form's button off until the answer is there.
 - Make a part's own tables with `store.tables(part, make)`, which makes them once, as one step.
 - Something asked of a vendor can't be undone with a step. Write its audit line at once, and where more is to follow, save what is to follow before asking.
 

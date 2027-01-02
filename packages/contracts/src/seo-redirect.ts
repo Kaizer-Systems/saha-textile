@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { Id, IsoDateTime } from './common';
+import { filledFrom, Id, IsoDateTime } from './common';
 
 export const SeoRedirectStatus = z.union([z.literal(301), z.literal(302), z.literal(410)]);
 export type SeoRedirectStatus = z.infer<typeof SeoRedirectStatus>;
@@ -41,6 +41,7 @@ export const SeoRedirect = z
 	});
 export type SeoRedirect = z.infer<typeof SeoRedirect>;
 
+/** Its old address names a row, so the same route adds one and saves one: `expectedUpdatedAt` is null for a new one. */
 export const SeoRedirectWrite = z
 	.object({
 		sourcePath: z.string().min(1),
@@ -49,6 +50,7 @@ export const SeoRedirectWrite = z
 		reason: SeoRedirectReason,
 		entityType: z.string().min(1).optional(),
 		entityId: Id.optional(),
+		...filledFrom,
 	})
 	.superRefine((row, ctx) => {
 		if ((row.statusCode === 301 || row.statusCode === 302) && !row.targetPath) {

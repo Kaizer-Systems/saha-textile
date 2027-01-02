@@ -355,6 +355,12 @@ describe.skipIf(!hasMongoEnv())('governance, content and media repositories (int
 			await repo.save(entry('f2', { status: 'draft' }));
 		});
 
+		it('answers with the time it was saved, never with the one it was read with', async () => {
+			const saved = await repo.save(entry('f1', { updatedAt: '2020-01-01T00:00:00.000Z' }));
+			expect(saved).toEqual(await repo.findById(`${P}f1`));
+			expect(Date.now() - Date.parse(saved.updatedAt!)).toBeLessThan(60_000);
+		});
+
 		it('finds, and misses a stranger', async () => {
 			expect((await repo.findById(`${P}f1`))?.displayOrder).toBe(1);
 			expect(await repo.findById(`${P}none`)).toBeNull();
@@ -685,6 +691,15 @@ describe.skipIf(!hasMongoEnv())('governance, content and media repositories (int
 			);
 			await repo.save(block('b3', { startsAt: future }));
 			await repo.save(block('b4', { status: 'draft' }));
+		});
+
+		it('answers a save with the banner as it is kept, with the time it was saved', async () => {
+			const first = await repo.save(block('again'));
+			expect(first).toMatchObject({ id: `${P}again`, updatedAt: expect.any(String) });
+			const next = await repo.save(block('again', { ownerId: `${P}other`, heading: { en: 'Winter' } }));
+			expect(next).toMatchObject({ heading: { en: 'Winter' }, createdAt: first.createdAt });
+			expect(await repo.findByKey(`${P}again`)).toEqual(next);
+			await repo.deleteByKey(`${P}again`);
 		});
 
 		it('finds by key', async () => {

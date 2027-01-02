@@ -145,13 +145,13 @@ describe('MailboxGateway', () => {
 		);
 		await firstValueFrom(gateway.deleteFilter('m1', 'f/1'));
 		await firstValueFrom(gateway.saveVacation('m1', {} as never));
-		await firstValueFrom(gateway.saveSignature('m1', '<p>x</p>'));
+		await firstValueFrom(gateway.saveSignature('m1', { html: '<p>x</p>', asRead: '' }));
 		expect(http.get.mock.calls[0]?.[0]).toBe('https://api.test/admin/inbox/m1/settings');
 		expect(http.post.mock.calls[0]?.[0]).toBe('https://api.test/admin/inbox/m1/settings/filters');
 		expect(http.delete.mock.calls[0]?.[0]).toBe('https://api.test/admin/inbox/m1/settings/filters/f%2F1');
 		expect(http.put.mock.calls.map((call) => [call[0], call[1]])).toEqual([
 			['https://api.test/admin/inbox/m1/settings/vacation', {}],
-			['https://api.test/admin/inbox/m1/settings/signature', { html: '<p>x</p>' }],
+			['https://api.test/admin/inbox/m1/settings/signature', { html: '<p>x</p>', asRead: '' }],
 		]);
 	});
 
@@ -160,7 +160,7 @@ describe('MailboxGateway', () => {
 		const write = { title: 't', body: 'b' };
 		await firstValueFrom(gateway.savedReplies('m1'));
 		await firstValueFrom(gateway.createSavedReply('m1', { ...write, scope: 'personal' }));
-		await firstValueFrom(gateway.updateSavedReply('m1', 'r/1', write));
+		await firstValueFrom(gateway.updateSavedReply('m1', 'r/1', { ...write, expectedUpdatedAt: null }));
 		await firstValueFrom(gateway.deleteSavedReply('m1', 'r1'));
 		expect(http.get.mock.calls[0]?.[0]).toBe('https://api.test/admin/inbox/m1/saved-replies');
 		expect(http.post.mock.calls[0]?.[0]).toBe('https://api.test/admin/inbox/m1/saved-replies');

@@ -258,9 +258,9 @@ A Replace keeps every page pointing at the same photo while its picture changes.
 2. **Upload.** The new original goes to its own key beside the old one (phase `uploading`).
 3. **Queue.** Finishing the upload moves the Replace to `queued` and adds a `replace` job.
 4. **Make.** The worker takes it (`making`), checks the real bytes, and renders every version and every picture made once per photo, counting files for the progress shown on screen.
-5. **Swap.** `finishReplace` puts the new original, files, size and placeholder in place in one write. If any version cannot be made, the whole Replace stops: the new files are deleted, the photo keeps its old picture, and the phase is `failed` with the reason.
+5. **Swap.** `finishReplace` puts the new original, files, size and placeholder in place. The same step lists the email pictures it leaves for Clean up and marks the photo's swatch cuts as waiting to be cut again. If any version cannot be made, the whole Replace stops: the new files are deleted, the photo keeps its old picture, and the phase is `failed` with the reason.
 6. **Keep.** The old files and the old original are kept for 7 days (`KEEP_REPLACED_DAYS`), so a page already open keeps its pictures. A file the new set uses again, byte for byte, keeps its address and is not in the kept list.
-7. **Cuts.** Each swatch cut of the photo is cut again at its own square.
+7. **Cuts.** Each swatch cut of the photo is cut again at its own square. One that can't be made from the new photo keeps the pictures it has.
 
 A focal point, a new file name and bringing versions up to date run through the same steps with a reason (`focal`, `rename`, `refresh`) and the photo's own original, which is never deleted by them.
 
@@ -275,7 +275,7 @@ A swatch shows the fabric, not the whole product photo. An admin drags a square 
 
 ## Review photos
 
-A customer's review photo is uploaded private, made into `review_thumb` and `review_full`, and its original deleted. The API checks that the photos attached to a review were uploaded by that customer and are ready (`checkReviewPhotos`): an asset id alone gives no right to a photo. Approving the review switches each file to public and the asset to `live` (`publishReviewPhotos`); rejecting it deletes the files and the records (`discardReviewPhotos`). Until approval a moderator sees the photo through a signed address valid 10 minutes.
+A customer's review photo is uploaded private, made into `review_thumb` and `review_full`, and its original deleted. The API checks that the photos attached to a review were uploaded by that customer and are ready (`checkReviewPhotos`): an asset id alone gives no right to a photo. Approving the review first switches each file to public in storage (`openReviewPhotos`), then makes the photos public and `live` in the step that saves the decision (`showReviewPhotos`), so no page names a photo before the decision stands. Rejecting it removes the records in that step and deletes the files (`discardReviewPhotos`). Until approval a moderator sees the photo through a signed address valid 10 minutes.
 
 ## Removing files
 
@@ -291,7 +291,7 @@ Nothing the website uses is ever removed, and every removal has a waiting time.
 | The new photo of a Replace that was cancelled, or cleared after it failed | Its file goes among the kept files in the write that clears the Replace; the photo keeps its own original                                              | At once; by `kept-files-sweep` when the queue did not answer                         |
 | A .zip download                                                           | A folder download written into Spaces                                                                                                                  | 24 hours after it is ready, by `zip-sweep`                                           |
 
-Delete for good, and `trash-purge`, go a hundred photos at a time (`deleteMediaForever`, `DELETE_TOGETHER`). For each hundred a `delete-media` job is queued first, with every photo's stored keys, public addresses and email pictures; only then do the records go, with their stars and share links. A request that stops in the middle therefore leaves each photo either whole in Trash or with its job in the queue, and the worker finishes it (`finishDeletion`): it removes the records that are still there, then the objects of every photo without a record, then their addresses at Cloudflare, so the edge stops serving them. Deleting a key that is already gone is not an error, so a job may be tried again. A photo is deleted only as it lay in Trash when it was asked for: one that somebody puts back while the deletion runs keeps everything, also when it is moved to Trash again. Other removals (an unfinished upload, files kept after a Replace, one version of a photo) queue a `delete-objects` job with their keys. Without `CLOUDFLARE_ZONE_ID` and `CLOUDFLARE_PURGE_TOKEN` the purge is only logged.
+Delete for good, and `trash-purge`, go a hundred photos at a time (`deleteMediaForever`, `DELETE_TOGETHER`). For each hundred a `delete-media` job is queued first, with every photo's stored keys, public addresses and email pictures; only then do the records go, in one step with their stars, share links and the line in the edit log that names them. The folders go with the last hundred. A request that stops in the middle therefore leaves each photo either whole in Trash or with its job in the queue, and the worker finishes it (`finishDeletion`): it removes the records that are still there, with a line under the name of the person who asked, then the objects of every photo without a record, then their addresses at Cloudflare, so the edge stops serving them. Deleting a key that is already gone is not an error, so a job may be tried again. A photo is deleted only as it lay in Trash when it was asked for: one that somebody puts back while the deletion runs keeps everything, also when it is moved to Trash again. Other removals (an unfinished upload, files kept after a Replace, one version of a photo) queue a `delete-objects` job with their keys. Without `CLOUDFLARE_ZONE_ID` and `CLOUDFLARE_PURGE_TOKEN` the purge is only logged.
 
 A file's address is made of what is in it, so a picture made again alike gets the address it had, and a deletion that waits for storage can find its file in use again. `deleteFiles` therefore asks who names a file just before it goes:
 
@@ -317,9 +317,13 @@ Where stored files are named, and who asks before they are deleted:
 
 Products, categories, pages, blog posts, legal pages, reviews, orders and the other records of `MEDIA_OWNER_REGISTRY` name a photo by its id and read its address from the photo each time, so they follow a Replace by themselves, and a photo one of them names is never deleted.
 
-Five records keep a copy of a picture's whole address as it was that day: the lines of `orders`, `purchaseInvoices`, `purchaseReturns` and `stockCounts`, and `stockAdjustments`. So does a text with a picture's address typed into it. These copies keep no file: when the photo is replaced, its old files go after seven days as above, and the record then shows the stand-in picture.
+Four records keep a copy of a picture's whole address as it was that day, and nothing else of the photo: the lines of `purchaseInvoices`, `purchaseReturns` and `stockCounts`, and `stockAdjustments`. So does a text with a picture's address typed into it. These copies keep no file: when the photo is replaced, its old files go after seven days as above, and the record then shows the stand-in picture.
 
-The garbage collection writes an audit line (`media.gc.run`) on every run. It is a dry run, which changes nothing and reports what it would do, until `MEDIA_GC_LIVE` is true.
+An order's line keeps both the photo's id and that address. Wherever an order is shown, in the shop, the admin and its emails, `OrderPictures` looks the photo up by the id: the kept address is shown while it is one of the photo's files, and the photo's present address after a Replace. The kept address also stays for a line without an id and for a photo that is gone. An email that has been sent keeps the address it was sent with.
+
+What a photo's own record drops (a version taken off, a picture its new settings no longer make, the original of a photo that was refused) goes on the photo's list of kept files, due at once, in the write that drops it. Its deletion is asked for right after. When the queue is away it stays on the list, and `kept-files-sweep` asks again.
+
+The garbage collection saves twenty photos at a time (`COLLECT_TOGETHER`) in one step with their audit line (`media.gc.run`), so a run that stops has a line for all it did; one that finds nothing leaves a line too. It is a dry run, which changes nothing and reports what it would do, until `MEDIA_GC_LIVE` is true.
 
 ## Timed jobs
 

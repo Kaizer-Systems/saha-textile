@@ -133,8 +133,9 @@ describe('HttpMediaLibraryGateway', () => {
 
 	it('saves a photo’s own text where the image fields save it (A42)', () => {
 		const text = { alt: { en: 'Red Banarasi silk saree' }, caption: {} };
-		gateway.saveText('med_1', text).subscribe();
-		expectCall('PATCH', /\/admin\/media\/med_1$/, text);
+		const asRead = { alt: { en: 'Red saree' }, caption: {} };
+		gateway.saveText('med_1', text, asRead).subscribe();
+		expectCall('PATCH', /\/admin\/media\/med_1$/, { ...text, asRead });
 	});
 
 	it('reads and changes share links and storage', () => {

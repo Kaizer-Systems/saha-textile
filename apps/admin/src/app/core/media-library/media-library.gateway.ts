@@ -156,10 +156,10 @@ export abstract class MediaLibraryGateway {
 	abstract versionsStatus(fileIds: readonly string[]): Observable<MediaVersionsStatus>;
 	/** Removes a version the website does not show (A31). */
 	abstract removeVersion(id: string, versionId: string): Observable<void>;
-	/** A photo's own text (A42): the default alt text and the caption, per language. */
-	abstract saveText(id: string, text: MediaPhotoText): Observable<void>;
-	/** A photo's new web file name: every size is made again under it (a Replace, reason rename, step 3d). */
-	abstract saveWebName(id: string, slug: string): Observable<void>;
+	/** A photo's own text (A42): the default alt text and the caption, per language; `asRead` is what they were on the form. */
+	abstract saveText(id: string, text: MediaPhotoText, asRead: MediaPhotoText): Observable<void>;
+	/** A photo's new web file name, and the one it takes the place of: every size is made again under it (step 3d). */
+	abstract saveWebName(id: string, slug: string, asRead: string): Observable<void>;
 	/** Replace a photo (S7, C08): start, finish the upload, follow it, or stop it. */
 	abstract startReplace(id: string, body: MediaReplaceRequest): Observable<MediaReplaceUpload>;
 	abstract finishReplace(id: string): Observable<MediaReplaceStatus>;

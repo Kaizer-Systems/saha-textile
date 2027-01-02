@@ -28,6 +28,7 @@ import {
 	CreateLayoutRequest,
 	DraftProductFromLine,
 	FaqEntry,
+	FaqUpdate,
 	PriceZoneWrite,
 	ProductBundleWrite,
 	ProductCreate,
@@ -326,7 +327,7 @@ describe.skipIf(!canRun())('a category that something else names', { timeout: 12
 		{
 			way: 'a live question',
 			ready: async (id) => ({
-				name: () => service(app, ContentService).saveFaq(faq(id), OWNER_ID),
+				name: () => service(app, ContentService).addFaq(faq(id), OWNER_ID),
 				named: () => FaqEntryModel.exists({ categoryIds: id }),
 			}),
 			kind: 'faq',
@@ -397,7 +398,11 @@ describe.skipIf(!canRun())('a category that something else names', { timeout: 12
 					SaveLayoutDraft.parse({ sections: [linked], expectedDraftId: null }),
 				);
 				return {
-					name: () => blocks.update(OWNER_ID, block.id, request(pageRow('row-1', id))),
+					name: () =>
+						blocks.update(OWNER_ID, block.id, {
+							...request(pageRow('row-1', id)),
+							expectedUpdatedAt: block.updatedAt,
+						}),
 					named: () => SavedBlockModel.exists({ 'section.sourceIds': id }),
 				};
 			},
@@ -500,7 +505,7 @@ describe.skipIf(!canRun())('a category that something else names', { timeout: 12
 			coupon(id, { code: `OFF-${round}`, enabled: false }),
 			OWNER_ID,
 		);
-		await service(app, ContentService).saveFaq(faq(id), OWNER_ID);
+		const { id: faqId, updatedAt } = await service(app, ContentService).addFaq(faq(id), OWNER_ID);
 		expect(await said(remove(id))).toEqual([
 			{ kind: 'sale', names: `Puja ${round}`, resting: 1 },
 			{ kind: 'coupon', names: `OFF-${round}`, resting: 1 },
@@ -515,7 +520,8 @@ describe.skipIf(!canRun())('a category that something else names', { timeout: 12
 			CouponWrite.parse({ ...off, scope: { kind: 'wholeOrder' } }),
 			OWNER_ID,
 		);
-		await service(app, ContentService).saveFaq(faq(id, { status: 'draft' }), OWNER_ID);
+		const hidden = FaqUpdate.parse({ ...faq(id, { status: 'draft' }), expectedUpdatedAt: updatedAt });
+		await service(app, ContentService).saveFaq(faqId, hidden, OWNER_ID);
 		expect(await said(remove(id))).toEqual([]);
 		expect(await isThere(id)).toBe(false);
 	});

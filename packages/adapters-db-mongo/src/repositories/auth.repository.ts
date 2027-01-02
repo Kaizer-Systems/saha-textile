@@ -215,6 +215,20 @@ export class MongoAuthSessionRepository implements AuthSessionRepository {
 		return result.modifiedCount;
 	}
 
+	async revokeOthers(
+		keep: Pick<AuthSession, 'id' | 'userId' | 'audience'>,
+		reason: SessionRevokeReason,
+		at: string,
+	): Promise<number> {
+		const { userId, audience } = keep;
+		const result = await AuthSessionModel.updateMany(
+			{ _id: { $ne: keep.id }, userId, audience, revokedAt: null },
+			{ $set: { revokedAt: new Date(at), revokeReason: reason } },
+			{ session: sessionFrom() },
+		).exec();
+		return result.modifiedCount;
+	}
+
 	async touch(sessionId: string, lastSeenAt: string): Promise<void> {
 		await AuthSessionModel.updateOne({ _id: sessionId }, { $set: { lastSeenAt: new Date(lastSeenAt) } }).exec();
 	}
@@ -1017,6 +1031,7 @@ export class MongoCustomerAuthRepository implements CustomerAuthRepository {
 			email: emailNormalized,
 			status: { $in: UNIQUENESS_HOLDING_STATUSES },
 		})
+			.session(sessionFrom() ?? null)
 			.lean<CustomerAuthLean>()
 			.exec();
 		if (!doc) return null;
@@ -1088,7 +1103,7 @@ export class MongoCustomerAuthRepository implements CustomerAuthRepository {
 	}
 
 	async setStatus(customerId: string, status: CustomerStatus): Promise<void> {
-		await CustomerModel.updateOne({ _id: customerId }, { $set: { status } }).exec();
+		await CustomerModel.updateOne({ _id: customerId }, { $set: { status } }, { session: sessionFrom() }).exec();
 	}
 
 	async holdForSignIn(customerId: string, tokenVersion: number, context?: TransactionContext): Promise<boolean> {
@@ -1119,11 +1134,12 @@ export class MongoCustomerAuthRepository implements CustomerAuthRepository {
 		return doc?.tokenVersion ?? 0;
 	}
 
+	/** Signing in changes nothing of what staff edit, so `updatedAt` stays: their open form is not an older copy by it. */
 	async recordSuccessfulLogin(customerId: string, at: string): Promise<void> {
 		await CustomerModel.updateOne(
 			{ _id: customerId },
 			{ $set: { lastLoginAt: new Date(at), failedLoginAttempts: 0 } },
-			{ session: sessionFrom() },
+			{ session: sessionFrom(), timestamps: false },
 		).exec();
 	}
 }

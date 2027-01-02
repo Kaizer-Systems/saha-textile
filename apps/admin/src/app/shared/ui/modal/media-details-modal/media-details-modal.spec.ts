@@ -71,6 +71,7 @@ describe('MediaDetailsModal', () => {
 			slug: 'red-saree',
 			alt: { en: 'Red saree', bn: 'লাল শাড়ি' },
 			caption: { en: '', bn: '' },
+			asRead: { slug: 'red-saree', alt: { en: 'Red saree' }, caption: {} },
 		});
 		expect(close).toHaveBeenCalledWith('saved');
 		expect(saved).toEqual(['med_1']);
@@ -96,6 +97,19 @@ describe('MediaDetailsModal', () => {
 		await modal.save({ close: vi.fn() } as never);
 		expect(notifier.showError).toHaveBeenCalledWith('file_name_rename_waits');
 		expect(uploads.followRename).not.toHaveBeenCalled();
+	});
+
+	it('keeps what was typed, and says so, when somebody else saved the image first', async () => {
+		const issues = [{ path: ['expectedUpdatedAt'], code: 'stale_revision' }];
+		const older = new HttpErrorResponse({ status: 409, error: { error: { issues } } });
+		const { modal, notifier } = render(() => throwError(() => older) as never);
+		await modal.openModal('med_1');
+		modal.form.controls.alt.setValue('Red silk saree');
+		const close = vi.fn();
+		await modal.save({ close } as never);
+		expect(notifier.showError).toHaveBeenCalledWith('ship_err_stale_revision');
+		expect(close).not.toHaveBeenCalled();
+		expect(modal.form.controls.alt.value).toBe('Red silk saree');
 	});
 
 	it('says a picture somebody deleted meanwhile is gone', async () => {

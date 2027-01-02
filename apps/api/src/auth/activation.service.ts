@@ -46,7 +46,7 @@ export function linkProblem(
 }
 
 /** Whether the account still holds the address the link was sent to: the link proves that address and no other. */
-const holdsTheAddress = (row: PasswordResetToken, customer: Customer): boolean =>
+export const holdsTheAddress = (row: PasswordResetToken, customer: Customer): boolean =>
 	!row.sentTo || row.sentTo === (row.channel === 'sms' ? customer.phone : customer.email);
 
 /**

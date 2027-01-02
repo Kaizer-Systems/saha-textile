@@ -77,6 +77,8 @@ describe('EmailPicturesService', () => {
 		expect(store.size).toBe(0);
 		expect(audit.append).toHaveBeenCalledWith(
 			expect.objectContaining({ action: 'media.email_pictures.delete', actorUserId: 'adm_1' }),
+			// Made by hand here, without a step.
+			undefined,
 		);
 		expect(await service.remove('adm_1', ['media/email/med_live/b-300w-9.jpg'])).toEqual({ deleted: 0, bytes: 0 });
 	});

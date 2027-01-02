@@ -16,6 +16,8 @@ export interface BuilderPageDoc {
 	schedule: Array<{ revisionId: string; layoutId: string; from: Date; until: Date | null; by: string | null }>;
 	/** The page's own settings (P3), as the contract validated them; null until first saved. */
 	settings?: unknown;
+	/** When the settings were last saved; `updatedAt` also moves with the schedule. */
+	settingsUpdatedAt?: Date | null;
 	/** SG-15: on the shop's fixed code since a super admin said so. */
 	safeMode?: { by: string | null; at: Date } | null;
 	/** E5: Go Lives waiting for pictures, as the contract validated them (times as ISO text). */
@@ -92,6 +94,7 @@ const BuilderPageSchema = new Schema<BuilderPageDoc>(
 			default: [],
 		},
 		settings: { type: Schema.Types.Mixed, default: null },
+		settingsUpdatedAt: { type: Date, default: null },
 		safeMode: {
 			type: new Schema(
 				{ by: { type: String, default: null }, at: { type: Date, required: true } },

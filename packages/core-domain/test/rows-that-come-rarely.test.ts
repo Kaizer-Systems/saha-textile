@@ -229,6 +229,7 @@ describe('a photo deleted for good', () => {
 					{ storageKey: 'media/a1/saree-card-600w-0a1b2c3d.webp', width: 600, byteSize: 9 },
 					{ storageKey: email, width: 600, byteSize: 7 },
 				],
+				renditions: [],
 			} as never,
 		);
 		expect(keep).toHaveBeenCalledWith([
@@ -237,7 +238,7 @@ describe('a photo deleted for good', () => {
 		expect(enqueue).toHaveBeenCalledWith(
 			{
 				type: 'delete-objects',
-				keys: ['media/a1/saree-card-600w-0a1b2c3d.webp', 'originals/a1.tif'],
+				keys: ['originals/a1.tif', 'media/a1/saree-card-600w-0a1b2c3d.webp'],
 				urls: ['https://cdn.test/media/a1/saree-card-600w-0a1b2c3d.webp'],
 			},
 			{ delayMs: FILES_WAIT_MS },

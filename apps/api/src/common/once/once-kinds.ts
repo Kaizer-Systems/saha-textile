@@ -21,6 +21,7 @@ type OtherKind =
 	| 'documentSignature'
 	| 'expenseBillCreditNote'
 	| 'expenseBillSetOff'
+	| 'faqEntry'
 	| 'feeInvoice'
 	| 'giftCard'
 	| 'giftCardDesign'

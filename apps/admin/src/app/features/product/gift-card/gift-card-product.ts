@@ -5,7 +5,7 @@ import { FormsModule } from '@angular/forms';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient } from '@tanstack/angular-query-experimental';
-import { firstValueFrom } from 'rxjs';
+import { firstValueFrom, type Observable } from 'rxjs';
 
 import { giftCardRefusal } from '@core/gift-cards/gift-card-refusal';
 import { OCCASION_KINDS, seasonText } from '@core/gift-cards/gift-card-words';
@@ -87,45 +87,62 @@ export class GiftCardProduct {
 		this.open.set(next);
 	}
 
-	private async refresh(): Promise<void> {
-		await this.queryClient.invalidateQueries({ queryKey: GIFT_CARD_KEYS.designs });
-		this.moved.set(null);
+	private refresh(): Promise<void> {
+		return this.queryClient.invalidateQueries({ queryKey: GIFT_CARD_KEYS.designs });
 	}
 
-	private async run(work: () => Promise<unknown>): Promise<void> {
-		try {
-			await work();
-			await this.refresh();
-		} catch (error) {
-			this.notifier.showError(giftCardRefusal(error, this.transloco) ?? this.t('gh_save_failed'));
-		}
+	/** The save before the one asked for now. */
+	private before: Promise<void> = Promise.resolve();
+
+	/**
+	 * Saves and reads the list again, one save after the other: what a save was made from is what the one before it left,
+	 * however fast they are asked for.
+	 */
+	private run(work: () => Observable<unknown>): Promise<void> {
+		this.before = this.before.then(async () => {
+			try {
+				await firstValueFrom(work());
+				await this.refresh();
+			} catch (error) {
+				this.notifier.showError(giftCardRefusal(error, this.transloco) ?? this.t('gh_save_failed'));
+			}
+		});
+		return this.before;
 	}
 
 	/** Dragged: the new order is kept at once (only whole lists are ordered, so a filter drags nothing). */
-	dropOccasion(event: CdkDragDrop<GiftCardOccasion[]>): Promise<void> {
-		const ids = (this.data.data()?.occasions ?? []).map((o) => o.id);
+	async dropOccasion(event: CdkDragDrop<GiftCardOccasion[]>): Promise<void> {
+		const shown = this.moved() ?? (this.data.data()?.occasions ?? []).map((o) => o.id);
+		const ids = [...shown];
 		moveItemInArray(ids, event.previousIndex, event.currentIndex);
 		this.moved.set(ids);
-		return this.run(() => firstValueFrom(this.gateway.orderOccasions(ids)));
+		await this.run(() => this.gateway.orderOccasions(ids, shown));
+		// Saved or not, the list shows its own order again, unless another one was dragged meanwhile.
+		if (this.moved() === ids) this.moved.set(null);
 	}
 
 	dropDesign(occasion: GiftCardOccasion, event: CdkDragDrop<GiftCardDesign[]>): Promise<void> {
-		const ids = this.designsOf(occasion).map((d) => d.id);
-		moveItemInArray(ids, event.previousIndex, event.currentIndex);
-		return this.run(() => firstValueFrom(this.gateway.orderDesigns(ids)));
+		const dragged = (this.designsOf(occasion)[event.previousIndex] as GiftCardDesign).id;
+		return this.run(() => {
+			const shown = this.designsOf(occasion).map((d) => d.id);
+			const ids = shown.filter((id) => id !== dragged);
+			ids.splice(event.currentIndex, 0, dragged);
+			return this.gateway.orderDesigns(ids, shown);
+		});
 	}
 
 	setLive(occasion: GiftCardOccasion, live: boolean): Promise<void> {
-		return this.run(() =>
-			firstValueFrom(
-				this.gateway.saveOccasion(occasion.id, {
-					name: occasion.name,
-					kind: occasion.kind,
-					season: occasion.season,
-					live,
-				}),
-			),
-		);
+		return this.run(() => {
+			// As the page has read it by now.
+			const now = this.data.data()?.occasions.find(({ id }) => id === occasion.id) ?? occasion;
+			return this.gateway.saveOccasion(now.id, {
+				expectedUpdatedAt: now.updatedAt,
+				name: now.name,
+				kind: now.kind,
+				season: now.season,
+				live,
+			});
+		});
 	}
 
 	async editOccasion(occasion: GiftCardOccasion | null): Promise<void> {

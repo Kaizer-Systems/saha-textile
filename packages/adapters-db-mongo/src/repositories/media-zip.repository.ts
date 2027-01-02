@@ -50,7 +50,10 @@ export class MongoMediaZipRepository implements MediaZipRepository {
 	}
 
 	async find(id: string): Promise<MediaZipRecord | null> {
-		const doc = await MediaZipModel.findById(id).lean<MediaZipDoc>().exec();
+		const doc = await MediaZipModel.findById(id)
+			.session(sessionFrom() ?? null)
+			.lean<MediaZipDoc>()
+			.exec();
 		return doc ? toRecord(doc) : null;
 	}
 
@@ -70,7 +73,7 @@ export class MongoMediaZipRepository implements MediaZipRepository {
 	}
 
 	async setState(id: string, state: MediaZipRecord['state']): Promise<void> {
-		await MediaZipModel.updateOne({ _id: id }, { $set: { state } }).exec();
+		await MediaZipModel.updateOne({ _id: id }, { $set: { state } }, { session: sessionFrom() }).exec();
 	}
 
 	async listForUser(userId: string, since: string): Promise<MediaZipRecord[]> {

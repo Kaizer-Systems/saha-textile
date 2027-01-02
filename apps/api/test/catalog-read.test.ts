@@ -106,12 +106,14 @@ describe('catalog read model', () => {
 			statusCode: 301,
 			targetPath: '/en/product/c',
 			reason: 'slug_change',
+			expectedUpdatedAt: null,
 		});
 		const collapsed = await catalog.saveRedirect({
 			sourcePath: '/en/product/a',
 			statusCode: 301,
 			targetPath: '/en/product/b',
 			reason: 'slug_change',
+			expectedUpdatedAt: null,
 		});
 		expect(collapsed.targetPath).toBe('/en/product/c');
 		await expect(
@@ -120,6 +122,7 @@ describe('catalog read model', () => {
 				statusCode: 301,
 				targetPath: '/en/product/a',
 				reason: 'slug_change',
+				expectedUpdatedAt: null,
 			}),
 		).rejects.toMatchObject({ response: { issues: [{ code: 'redirect_would_loop' }] } });
 		expect(stored.has('/en/product/c')).toBe(false);

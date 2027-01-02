@@ -66,6 +66,7 @@ function harness(order: Order, setup: Setup = {}) {
 		{
 			get: async () => stored,
 			detail: async () => ({ order: stored }),
+			keepTold: async () => undefined,
 			tell: async () => undefined,
 			told: () => [],
 			settle: async (next: Order) => {

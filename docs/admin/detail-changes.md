@@ -124,5 +124,5 @@ Each asks for the right that saves the record (`detail_not_yours` otherwise). Th
 - The former name isn't printed on GST documents or Form 16.
 - Financial statements print the company's details of the day they are opened, for a past year as well.
 - A purchase entry that is still a draft isn't listed as open work.
-- A purchase order has its number from the day it was a draft, and a leaf of a bill book brings its own. Where one of them is the very first paper with a detail of the company, a registration or a location, and is sent or typed in while that detail is being saved, the question isn't asked. Nor is it for a first paper dated in a year before the last one, in a series that had no number in that year yet.
+- A purchase order has its number from the day it was a draft, and a leaf of a bill book brings its own. Where one of them is the very first paper with a detail of the company, a registration or a location, and is sent or typed in while that detail is being saved, the question isn't asked. Nor is it for a first paper, of whichever detail, that is dated in a year before the last one.
 - The payment vouchers of an advance, of an expense bill and of a bill from before the books take the supplier's address, and the advance the name, before their step begins. One made while that supplier is being saved can carry the old one.

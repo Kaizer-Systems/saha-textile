@@ -126,7 +126,7 @@
 									class="row g-2 mt-0"
 								>
 									@if (bank.state === 'open') {
-									<div class="col-sm-3">
+									<div class="col-sm-5">
 										<input
 											numbersOnly="2"
 											class="form-control form-control-sm"
@@ -138,7 +138,7 @@
 											(ngModelChange)="type('bank:' + bank.bankAccountId, $event)"
 										/>
 									</div>
-									<div class="col-sm-5">
+									<div class="col-sm-7">
 										<select2
 											class="custom-select keep-case"
 											[title]="'year_close_bank_side' | transloco"
@@ -155,7 +155,7 @@
 											/>
 										</select2>
 									</div>
-									<div class="col-sm-4">
+									<div class="col-12">
 										<button
 											type="button"
 											class="btn btn-sm btn-outline text-nowrap"

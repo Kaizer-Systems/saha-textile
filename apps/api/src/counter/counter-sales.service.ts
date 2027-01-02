@@ -748,11 +748,11 @@ export class CounterSalesService {
 	}
 
 	/**
-	 * The account a bill is linked to: the one that has the phone typed at the counter, found as at sign-in by the number
-	 * read from it, or, for an exchange, the first bill's own, while it is still there.
+	 * The account a bill is linked to: the one whose phone is exactly what the counter sent, or, for an exchange, the
+	 * first bill's own, while it is still there.
 	 */
 	private async accountOf(phone: string, firstBuyer: Order['buyer'] | null): Promise<Customer | null> {
-		if (!firstBuyer) return phone ? this.customers.findByPhone(this.phones.numberOf(phone) ?? phone, phone) : null;
+		if (!firstBuyer) return phone ? this.customers.findByPhone(phone) : null;
 		const account = firstBuyer.customerId ? await this.customers.findById(firstBuyer.customerId) : null;
 		return account?.status === 'deleted' ? null : account;
 	}

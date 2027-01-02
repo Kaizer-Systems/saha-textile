@@ -311,21 +311,18 @@ describe('a counter sale (P2)', () => {
 		expect(await buyerOf({ phone: '98311 2233' }, { customerId: null })).toMatchObject(kept);
 	});
 
-	it('finds the account of a phone as sign-in does: by the number read from it, and by the text', async () => {
+	it('looks for the account by the phone exactly as it was sent, and keeps the number read from it', async () => {
 		const asked: unknown[][] = [];
 		const { service } = setup();
 		const wired = service as unknown as { customers: { findByPhone: (...names: string[]) => Promise<unknown> } };
 		wired.customers.findByPhone = async (...names) => (asked.push(names), null);
-		const sellTo = (phone: string, gstin = '') =>
-			service.sell(sale({ buyer: { phone, name: 'Shreya Ghosh', address: '5 Lake Rd', gstin } }), principal, NOW);
-		await sellTo('98311 22334');
-		await sellTo('+44 07700 900123');
-		await sellTo('98311 2233', '19AAAAA0000A1Z5');
-		expect(asked).toEqual([
-			['+919831122334', '98311 22334'],
-			['+447700900123', '+44 07700 900123'],
-			['98311 2233', '98311 2233'],
-		]);
+		for (const phone of ['98311 22334', '+44 07700 900123'])
+			await service.sell(
+				sale({ buyer: { phone, name: 'Shreya Ghosh', address: '', gstin: '' } }),
+				principal,
+				NOW,
+			);
+		expect(asked).toEqual([['98311 22334'], ['+44 07700 900123']]);
 	});
 
 	it('keeps the first bill’s account on an exchange’s bill, while the account is there', async () => {

@@ -241,8 +241,10 @@ An account's phone is the number read from what somebody typed beside the countr
 | Who asks                                                      | What they do with the number                                                                                                               |
 | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
 | Sign-up, a changed phone, staff adding or changing a customer | Save it. A text that can't be read as a number is refused at its box with `phone_number_is_invalid` (`apps/api/src/auth/account-phone.ts`) |
-| Sign-in by password or code, forgotten password, the counter  | Look for the account by it and, in the same query, by the text as typed                                                                    |
+| Sign-in by password or code, forgotten password               | Look for the account by it and, in the same query, by the text as typed                                                                    |
 | Every limit and every code (`AuthService.countedName`)        | Count and keep them under it, so a second spelling gives no more tries, codes or links                                                     |
+
+The counter reads a bill's phone in the same way, but links the bill only to the account whose phone is exactly the one sent ([The buyer's phone](../accounts/counter.md#the-buyers-phone)).
 
 An account saved before numbers were read may hold the text (`+4407700900123`). It is found when its number is typed the same way, and is left as it is; the account that holds the number itself is opened first. The unique index compares texts, so it can't tell that two spellings are one phone: new saves keep them apart by saving the number alone.
 

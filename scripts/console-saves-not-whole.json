@@ -73,7 +73,7 @@
 		},
 		{
 			"in": ["LayoutsService.save"],
-			"reason": "What is to follow is kept before the pull request is opened at GitHub, and dropped when GitHub refuses. The audit line and the one follow-up that counts are saved in one step after it."
+			"reason": "What is to follow is kept before the pull request is opened at GitHub, and dropped when GitHub refuses. Once GitHub has it, an older one no longer waits; after a stop before that, each waits for the deploy of its own layout and lapses after 30 days without one. The audit line follows the Cloud Firewall's answer, which it names, and the pull request at GitHub says the rest."
 		},
 		{
 			"in": ["LayoutsService.schedule"],

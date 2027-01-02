@@ -9,7 +9,7 @@ import { firstValueFrom } from 'rxjs';
 import { REPORT_KEYS, ReportsGateway } from '@core/accounts/reports.gateway';
 import { escapeHtml, pill, shortDate } from '@core/purchasing/purchasing-format';
 import { rupees } from '@features/accounts/ledger-helpers';
-import { monthLabel } from '@features/payroll/payroll-format';
+import { monthLabel, returnName } from '@features/payroll/payroll-format';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { Table } from '@shared/ui/table/table';
 
@@ -86,7 +86,7 @@ export class StatutoryDuesPage {
 				? due.kind
 				: due.area === 'tds'
 					? t('dues_tds_payment')
-					: t(`payroll_return_${due.kind}`);
+					: returnName(due, this.transloco);
 		return due.of
 			? `${escapeHtml(name)}<small class="text-muted d-block">${escapeHtml(due.of)}</small>`
 			: escapeHtml(name);

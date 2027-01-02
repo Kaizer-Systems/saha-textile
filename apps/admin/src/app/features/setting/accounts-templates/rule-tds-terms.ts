@@ -13,6 +13,8 @@ import type { DeductorClass, RuleTestDate, TaxRuleEntry, TdsTerms } from '@saha-
 
 /** The rule set the turnover limits stand in, as the TDS duty reads them. */
 const LIMITS_SET = 'RS-LIMITS';
+/** The rule set that says what each statement is called, by the law in force. */
+const FORMS_SET = 'RS-TDS-FORMS';
 
 /**
  * The terms of the open TDS entry (SA-05): who deducts and when, the turnover limits or the sections that decide it, the
@@ -43,6 +45,10 @@ export class RuleTdsTerms {
 	private readonly limits = injectQuery(() => ({
 		queryKey: ACCOUNTS_TEMPLATE_KEYS.one(LIMITS_SET),
 		queryFn: () => firstValueFrom(this.gateway.get(LIMITS_SET)),
+	}));
+	private readonly formNames = injectQuery(() => ({
+		queryKey: ACCOUNTS_TEMPLATE_KEYS.one(FORMS_SET),
+		queryFn: () => firstValueFrom(this.gateway.get(FORMS_SET)),
 	}));
 	/** The newest version's limits that measure a turnover, each once: business, profession. */
 	private readonly turnovers = computed(() => {
@@ -77,6 +83,24 @@ export class RuleTdsTerms {
 		const { test } = this.terms();
 		return test.test === 'not_liable_under' ? test.keys : [];
 	});
+
+	/**
+	 * What the statement box calls a statement: its name by the law the entry stands under (the entry's last day, or its
+	 * first while it is open), "140 · Payments other than salary"; the id itself where the rules name none.
+	 */
+	formName(form: TdsTerms['form']): string {
+		const content = this.formNames.data()?.versions.at(-1)?.content;
+		const { from, to } = this.entry();
+		const day = to ?? from;
+		const named =
+			content?.kind === 'taxRules'
+				? content.entries.find(
+						(row) =>
+							row.key === `form_${form.toLowerCase()}` && row.from <= day && (!row.to || row.to >= day),
+					)
+				: undefined;
+		return named ? `${named.code} · ${named.name}` : form;
+	}
 
 	private limitName(key: string): string {
 		const code = this.turnovers().get(key)?.code;

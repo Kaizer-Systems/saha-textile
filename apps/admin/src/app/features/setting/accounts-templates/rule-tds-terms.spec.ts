@@ -41,8 +41,27 @@ const LIMITS = [
 	entry('einvoice_turnover', undefined, { code: '' }),
 ];
 
-async function open(own: TaxRuleEntry, others: TaxRuleEntry[] = [], limits: unknown = LIMITS, disabled = false) {
-	const content = limits && { kind: 'taxRules', list: 'limits', entries: limits };
+/** What the statements are called, as RS-TDS-FORMS keeps it: two of them, under both Acts. */
+const FORMS = [
+	entry('form_26q', undefined, {
+		code: '26Q',
+		name: 'Payments other than salary',
+		from: '2021-04-01',
+		to: '2026-03-31',
+	}),
+	entry('form_26q', undefined, { code: '140', name: 'Payments other than salary' }),
+	entry('form_26qc', undefined, { code: '141', name: 'Rent paid by an individual' }),
+];
+
+async function open(
+	own: TaxRuleEntry,
+	others: TaxRuleEntry[] = [],
+	limits: unknown = LIMITS,
+	disabled = false,
+	forms: unknown = FORMS,
+) {
+	const set = (entries: unknown) =>
+		of({ versions: entries ? [{ version: 1, content: { kind: 'taxRules', list: 'limits', entries } }] : [] });
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
 		imports: [RuleTdsTerms, TranslocoTestingModule.forRoot({ langs: { en: {}, bn: {} } })],
@@ -50,7 +69,7 @@ async function open(own: TaxRuleEntry, others: TaxRuleEntry[] = [], limits: unkn
 			provideTanStackQuery(new QueryClient()),
 			{
 				provide: AccountsTemplatesGateway,
-				useValue: { get: vi.fn(() => of({ versions: content ? [{ version: 1, content }] : [] })) },
+				useValue: { get: vi.fn((code: string) => set(code === 'RS-TDS-FORMS' ? forms : limits)) },
 			},
 		],
 	});
@@ -160,6 +179,35 @@ describe('when they deduct', () => {
 		c.setTest('not_liable_under');
 		expect(changes).toEqual([]);
 		expect([c.limitKeys(), c.named()]).toEqual(['', []]);
+	});
+});
+
+describe('the statement a section goes on', () => {
+	const offered = async (...given: Parameters<typeof open>) => (await open(...given)).options('rs_statement');
+
+	it('is called as the law the entry stands under calls it', async () => {
+		expect(await offered(entry('fees'))).toEqual([
+			'24Q',
+			'140 · Payments other than salary',
+			'26QB',
+			'141 · Rent paid by an individual',
+			'26QD',
+			'27EQ',
+		]);
+		// An entry that ended with the 1961 Act, whenever it began; one from before the names were kept.
+		const ended = await offered(entry('fees', undefined, { from: '1962-04-01', to: '2026-03-31' }));
+		expect([ended[1], ended[3]]).toEqual(['26Q · Payments other than salary', '26QC']);
+	});
+
+	it('is called by its id where the rules name none', async () => {
+		expect(await offered(entry('fees'), [], LIMITS, false, null)).toEqual([
+			'24Q',
+			'26Q',
+			'26QB',
+			'26QC',
+			'26QD',
+			'27EQ',
+		]);
 	});
 });
 

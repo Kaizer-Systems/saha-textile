@@ -114,7 +114,7 @@ A list the page does not know shows the name, the days and the source.
 
 The box of a selected TDS entry also has its terms: who deducts, when they deduct (always, only above the preceding year's
 turnover limits, or only when not liable under the sections it names), the turnover limits read from the newest
-`RS-LIMITS`, the statement, whether it needs a TAN, when it is deducted, the rate without a PAN, whether only the part
+`RS-LIMITS`, the statement as `RS-TDS-FORMS` calls it for the entry's days, whether it needs a TAN, when it is deducted, the rate without a PAN, whether only the part
 above the limit is taxed, and the day it is tested on. Every class ticked is kept as "every class" (`null`), and the last
 one stays ticked.
 
@@ -140,6 +140,7 @@ The library ships these starter templates, each marked for CA review (`packages/
 - `RS-LIMITS`: the tax audit, cash payment, LLP audit, e-invoice and GST annual return limits. Version 3 adds the 1961 Act's rows up to 31 March 2026 (s.40A(3), s.269ST, s.44AB), the preceding-year turnover limits TDS and TCS duties read, the professional tax cap, e-invoicing's earlier limits, and the QRMP, composition (with the special-category States' lower limit) and 30-day e-invoice limits that the GST registration checks read;
 - `RS-CASH-EXCEPTIONS`: the payments in cash above the day's limit for one person that income tax still counts as an expense, as staff choose them when they pay ([Cash](./cash.md#cash-paid-to-one-person));
 - `RS-TDS-CHALLANS`: the section code each TDS section is paid and returned under, and whether company payees need a challan of their own, from 1 April 2026;
+- `RS-TDS-FORMS`: what each TDS statement is called, under both Acts;
 - `RS-TDS-DUE`: when a month's TDS is paid, when a quarter's TDS return is filed and by when a TAN is applied for, for both Acts;
 - `RS-GST`: GST's law values: the s.16(4) and s.34(2) time limits, rule 37's days, the goods outside GST by heading, the GST rates a bill may carry, the B2CL and IFF limits, PMT-06's share, s.50's interest rates, rule 46's buyer-address limit, rule 138's e-way bill limit and rule 47A's self-invoice days;
 - `RS-HSN-RATES`: the GST rate by HSN chapter and price band (and by SAC for a payment gateway's fee), with the 22 September 2025 change;

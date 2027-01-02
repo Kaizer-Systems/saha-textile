@@ -34,6 +34,7 @@ import {
 	roundMoney,
 	TDS_CHALLAN_RULE_SET,
 	TDS_DUE_RULE_SET,
+	TDS_FORM_SET,
 	kindEffects,
 	precedingFinancialYear,
 	tdsEntriesOf,
@@ -58,6 +59,7 @@ import {
 	tdsChoices,
 	tdsCorrectionUntil,
 	tdsDueOn,
+	tdsFormOn,
 	tdsLineName,
 	tdsNeedsTan,
 	tdsOwedPaise,
@@ -902,12 +904,15 @@ export class TdsService {
 	/**
 	 * The return periods the TDS page offers: those of the income-tax year today falls in and of the year before it,
 	 * newest first, each named as the 26Q working takes it (`2026-Q3`) with its first and last day. The year is the law
-	 * years rule set's and the periods the TDS return rules', so the screen keeps no quarter of its own. An older quarter
+	 * years rule set's and the periods the TDS return rules', so the screen keeps no quarter of its own; what the period's
+	 * return is called is the statements' names' (RS-TDS-FORMS). An older quarter
 	 * whose return was marked filed is offered too, with the days it was filed for, while a correction of it is taken.
 	 */
 	async quarters(now = new Date()): Promise<TdsQuarter[]> {
 		const today = istDay(now);
 		const rules = await this.templates.ruleSetEntries(TDS_DUE_RULE_SET);
+		const forms = await this.templates.ruleSetEntries(TDS_FORM_SET);
+		const called = (day: string) => tdsFormOn(forms, '26Q', day)?.code ?? null;
 		const thisYear = await this.incomeTaxYear(today);
 		const out: TdsQuarter[] = [];
 		for (const year of [thisYear, await this.incomeTaxYear(addDays(thisYear.from, -1))]) {
@@ -920,6 +925,7 @@ export class TdsService {
 					from,
 					to,
 					current: from <= today && today <= to,
+					form: called(to),
 				};
 			});
 			out.push(...named.reverse());
@@ -928,7 +934,7 @@ export class TdsService {
 		const lawYears = await this.templates.ruleSetEntries(LAW_YEARS_SET);
 		for (const { quarter, from, to } of await this.store.filings())
 			if (to < oldest && (tdsCorrectionUntil(lawYears, rules, to) ?? '') >= today)
-				out.push({ quarter, from, to, current: false });
+				out.push({ quarter, from, to, current: false, form: called(to) });
 		return out;
 	}
 

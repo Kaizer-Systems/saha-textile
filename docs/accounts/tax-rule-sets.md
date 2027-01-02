@@ -4,7 +4,7 @@ description: "Legal values kept as dated rule data: what a rule set and an entry
 status: implemented
 audience: [backend, frontend, operator]
 last_verified: '2026-12-31'
-search_keywords: tax rule set rule data law values dated entries from to source CA review RS-RCM RS-TDS RS-LIMITS RS-TDS-CHALLANS RS-TDS-DUE RS-DUE RS-GST RS-HSN-RATES RS-STOCK RS-CARO RS-PARTNERS RS-YEARS RS-LABOUR RS-DOC-FIELDS RS-GSTR1-DOCS RS-GST-RETURNS RS-CASH-EXCEPTIONS RS-MSME entry in force testedOn time of supply invoice date scope kind deductor State overlap rule entry reference impact law change check law-values allowlist
+search_keywords: tax rule set rule data law values dated entries from to source CA review RS-RCM RS-TDS RS-LIMITS RS-TDS-CHALLANS RS-TDS-FORMS RS-TDS-DUE RS-DUE RS-GST RS-HSN-RATES RS-STOCK RS-CARO RS-PARTNERS RS-YEARS RS-LABOUR RS-DOC-FIELDS RS-GSTR1-DOCS RS-GST-RETURNS RS-CASH-EXCEPTIONS RS-MSME entry in force testedOn time of supply invoice date scope kind deductor State overlap rule entry reference impact law change check law-values allowlist
 source_of_truth:
     - packages/contracts/src/accounts-templates.ts
     - packages/core-domain/src/templates/rule-lookup.ts
@@ -58,15 +58,15 @@ The company uses one installed version of each rule set (`templateInstalls`). Th
 
 ### What a rule set lists
 
-| `list`           | Holds                                                           | Rule sets                                                                                                                                                                        |
-| ---------------- | --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `reverseCharge`  | Services taxed under reverse charge, with rate and expense role | `RS-RCM`                                                                                                                                                                         |
-| `tds`            | TDS and TCS entries with their terms                            | `RS-TDS`                                                                                                                                                                         |
-| `limits`         | Money limits                                                    | `RS-LIMITS`                                                                                                                                                                      |
-| `dueDates`       | Due-day rules                                                   | `RS-DUE`, `RS-TDS-DUE`                                                                                                                                                           |
-| `lawValues`      | Time limits, day counts, percentages, code lists and windows    | `RS-GST`, `RS-STOCK`, `RS-CARO`, `RS-PARTNERS`, `RS-YEARS`, `RS-LABOUR`, `RS-GSTR1-DOCS`, `RS-GST-RETURNS`, `RS-CASH-EXCEPTIONS`, `RS-ITC-BLOCKED`, `RS-TDS-CHALLANS`, `RS-MSME` |
-| `documentFields` | The lines a document prints                                     | `RS-DOC-FIELDS`                                                                                                                                                                  |
-| `hsnRates`       | The GST rate of an HSN or SAC prefix, by price band             | `RS-HSN-RATES`                                                                                                                                                                   |
+| `list`           | Holds                                                           | Rule sets                                                                                                                                                                                        |
+| ---------------- | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `reverseCharge`  | Services taxed under reverse charge, with rate and expense role | `RS-RCM`                                                                                                                                                                                         |
+| `tds`            | TDS and TCS entries with their terms                            | `RS-TDS`                                                                                                                                                                                         |
+| `limits`         | Money limits                                                    | `RS-LIMITS`                                                                                                                                                                                      |
+| `dueDates`       | Due-day rules                                                   | `RS-DUE`, `RS-TDS-DUE`                                                                                                                                                                           |
+| `lawValues`      | Time limits, day counts, percentages, code lists and windows    | `RS-GST`, `RS-STOCK`, `RS-CARO`, `RS-PARTNERS`, `RS-YEARS`, `RS-LABOUR`, `RS-GSTR1-DOCS`, `RS-GST-RETURNS`, `RS-CASH-EXCEPTIONS`, `RS-ITC-BLOCKED`, `RS-TDS-CHALLANS`, `RS-TDS-FORMS`, `RS-MSME` |
+| `documentFields` | The lines a document prints                                     | `RS-DOC-FIELDS`                                                                                                                                                                                  |
+| `hsnRates`       | The GST rate of an HSN or SAC prefix, by price band             | `RS-HSN-RATES`                                                                                                                                                                                   |
 
 ### An entry's fields
 
@@ -190,6 +190,7 @@ The library ships these rule sets as starter templates (`starterTemplates` in `p
 | `RS-LIMITS`          | Limits                                 | every kind                             | Cash paid and received, counter sales, TDS duties, GST registration checks, e-invoices, payroll               |
 | `RS-CASH-EXCEPTIONS` | Cash above the limit: exceptions       | every kind                             | Payments in cash to a supplier or a petty payee                                                               |
 | `RS-TDS-CHALLANS`    | TDS challans: section codes and payees | every kind                             | TDS payable, recording a challan, the 26Q working, statutory dues                                             |
+| `RS-TDS-FORMS`       | TDS statements: the forms’ names       | every kind                             | TDS payable, payroll's returns, statutory dues, the TDS entry's box in the rule set editor                    |
 | `RS-TDS-DUE`         | TDS and TAN due dates                  | every kind                             | TDS payable, the 26Q working, payroll's returns, Form 16, statutory dues                                      |
 | `RS-DUE`             | GST return due dates                   | every kind                             | The GST returns calendar, Accounts › Overview                                                                 |
 | `RS-GST`             | GST law values                         | every kind                             | GST returns, purchase bills, credit notes, e-way bills, self-invoices, counter sales                          |
@@ -265,6 +266,21 @@ An entry is tested on the day the cash moved.
 ### RS-TDS-CHALLANS: section codes and payees
 
 One entry for each `RS-TDS` section from 1 April 2026, under the same `key`. `code` is the section code a challan and the TDS return quote, `name` is the line in words, and `challan.companyPan` is the fourth letter of a company's PAN where company payees need a challan of their own, or null where the line has one challan for everyone. The codes are those of note 15 to [Form 140](https://traces.tdscpc.gov.in/preloginwebserverfiles/files/Traces/Content/English/Forms/Docs/form-no-140.pdf); the sections paid by an individual's PAN carry the line of [Form 141](https://traces.tdscpc.gov.in/preloginwebserverfiles/files/Traces/Content/English/Forms/Docs/form-no-141.pdf) they are declared on. A section with no entry in force on a day has no line. [TDS](./tds.md#a-row-for-each-line-and-class-of-payee) says how the rows are made.
+
+### RS-TDS-FORMS: the forms' names
+
+What each TDS or TCS statement is called, by the day the sum was paid or credited. An `RS-TDS` entry names its statement by an id that never changes (`tds.form`, the number of the 1961 Act), and `RS-TDS-FORMS` holds the name (`code`) and what the statement covers (`name`) under `form_` and that id:
+
+| `tds.form` | Covers                                                  | To 31 March 2026 | From 1 April 2026 |
+| ---------- | ------------------------------------------------------- | ---------------- | ----------------- |
+| `24Q`      | Salary                                                  | 24Q              | 138               |
+| `26Q`      | Payments other than salary                              | 26Q              | 140               |
+| `26QB`     | Buying immovable property                               | 26QB             | 141               |
+| `26QC`     | Rent paid by an individual                              | 26QC             | 141               |
+| `26QD`     | Contract work, fees or commission paid by an individual | 26QD             | 141               |
+| `27EQ`     | Tax collected at source                                 | 27EQ             | 143               |
+
+The names are those of the income-tax portal's [Form Mapping Guide](https://www.incometax.gov.in/iec/foportal/sites/default/files/2026-06/Navigator%201.pdf) and of the forms themselves. `tdsFormOn` (`tds-forms.ts`) reads a statement's entry on a day; a return period is asked by its last day. A statement with no entry in force is shown without a form.
 
 ### RS-TDS-DUE: TDS and TAN due dates
 

@@ -35,18 +35,18 @@ No section, rate, limit, due day, year or quarter is written in code. Each comes
 
 ## Terms
 
-| Term           | Meaning                                                                                                                            |
-| -------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| Section        | The provision a payment is deducted under. A section is one or more entries of `RS-TDS` with the same name and code.               |
-| Base           | What TDS is worked on: the bill before GST.                                                                                        |
-| Deduction      | One payment's TDS, kept with the payment (`tdsDeductions`).                                                                        |
-| TDS payable    | The ledger (role `tds_payable`) that holds deducted tax until a challan pays it.                                                   |
-| Challan        | The bank's receipt for tax paid to the government, known by its challan identification number (CIN).                               |
-| TAN            | The company's tax deduction account number, kept on Settings › Company.                                                            |
-| 26Q            | The quarterly return of TDS on payments other than salary. The page gives its working; the return itself is filed outside the app. |
-| TDS receivable | The ledger (role `tds_receivable`) that holds tax customers deducted, which the company claims against its own income tax.         |
-| 26AS, AIS      | The income-tax department's statements of tax deducted in the company's name.                                                      |
-| Deductor class | Who is deducting: an individual or HUF, a firm, or a company. It comes from the kind of business on Settings › Company.            |
+| Term           | Meaning                                                                                                                                                                                  |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Section        | The provision a payment is deducted under. A section is one or more entries of `RS-TDS` with the same name and code.                                                                     |
+| Base           | What TDS is worked on: the bill before GST.                                                                                                                                              |
+| Deduction      | One payment's TDS, kept with the payment (`tdsDeductions`).                                                                                                                              |
+| TDS payable    | The ledger (role `tds_payable`) that holds deducted tax until a challan pays it.                                                                                                         |
+| Challan        | The bank's receipt for tax paid to the government, known by its challan identification number (CIN).                                                                                     |
+| TAN            | The company's tax deduction account number, kept on Settings › Company.                                                                                                                  |
+| 26Q            | The quarterly return of TDS on payments other than salary: Form 140 for sums paid or credited from 1 April 2026. The page gives its working; the return itself is filed outside the app. |
+| TDS receivable | The ledger (role `tds_receivable`) that holds tax customers deducted, which the company claims against its own income tax.                                                               |
+| 26AS, AIS      | The income-tax department's statements of tax deducted in the company's name.                                                                                                            |
+| Deductor class | Who is deducting: an individual or HUF, a firm, or a company. It comes from the kind of business on Settings › Company.                                                                  |
 
 ## The rule data TDS reads
 
@@ -55,6 +55,7 @@ No section, rate, limit, due day, year or quarter is written in code. Each comes
 | `RS-TDS`          | The sections: name, code, rate, limit and what the limit counts, the deductor classes, the deductor test, and the higher rate for a payee without a PAN. Also the section salary TDS goes under, and the interest rates on TDS deducted or paid late. |
 | `RS-LIMITS`       | The preceding-year turnover limits that a deductor test names.                                                                                                                                                                                        |
 | `RS-TDS-CHALLANS` | The section code each section is paid and returned under, and whether company payees' TDS goes on a challan of its own.                                                                                                                               |
+| `RS-TDS-FORMS`    | What each TDS statement is called on a day: Form 26Q, or Form 140 from 1 April 2026.                                                                                                                                                                  |
 | `RS-TDS-DUE`      | The day a month's TDS is due, the months a TDS return period closes on, and the last day to apply for a TAN.                                                                                                                                          |
 | `RS-YEARS`        | Income tax's year (`income_tax_year_start`): the year a yearly limit counts in, its last month, and the year a return period is numbered in. Also how many years a correction of a return is taken (`tds_correction_years`).                          |
 
@@ -304,7 +305,9 @@ TDS may be deducted while the company has no TAN. The quote says so with `tanMis
 
 ## The 26Q working
 
-The second table on the page lists one quarter's deductions for the CA's 26Q: date, deductee, PAN ("No PAN" in red when the payee gave none), section with its section code (`line`), what the rate was applied to, rate, tax, the payment's number and the challan that paid it (its CIN and day; "Not paid by a challan yet" while none covers it). **Quarter** offers the return periods of this income-tax year and the one before, and an older one whose return was marked filed for as long as a correction of it is taken. It opens on the one today falls in. **Export** saves the table as `26Q-<quarter>.csv`.
+The second table on the page lists one quarter's deductions for the CA's 26Q: date, deductee, PAN ("No PAN" in red when the payee gave none), section with its section code (`line`), what the rate was applied to, rate, tax, the payment's number and the challan that paid it (its CIN and day; "Not paid by a challan yet" while none covers it). **Quarter** offers the return periods of this income-tax year and the one before, and an older one whose return was marked filed for as long as a correction of it is taken. It opens on the one today falls in. **Export** saves the table as `Form-<form>-<quarter>.csv`.
+
+The table's title names the return as the law calls it for the quarter chosen (`TdsQuarter.form`, read from `RS-TDS-FORMS` on the quarter's last day): Form 140 from April 2026, Form 26Q for the quarters before. With no name in force the title has none, and the file is `TDS-<quarter>.csv`.
 
 `2026-Q3` means the third return period of the income-tax year that starts in 2026. Neither the year nor the periods are written in code or in the browser: the year is the `income_tax_year_start` entry of `RS-YEARS`, and `tdsReturnPeriods` reads the months each `TDS-RETURN` entry of `RS-TDS-DUE` closes on and cuts the year's months into periods. `GET /admin/accounts/tds/quarters` gives the page the periods to offer, each with its name, its first and last day and whether today falls in it. A quarter the rules do not give is refused (`tds_quarter_unknown`).
 

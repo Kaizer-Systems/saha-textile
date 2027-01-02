@@ -81,7 +81,7 @@ export interface StatutoryDueSources {
 /**
  * V-20: every statutory payment and return not yet done, by due day: GST returns not filed; TDS deducted and not yet
  * paid by challan; PF, ESI, professional tax and the welfare fund neither paid nor (before payments were recorded)
- * marked filed; salary TDS's quarterly 24Q not filed once its quarter is over.
+ * marked filed; salary TDS's quarterly return not filed once its quarter is over.
  */
 export function statutoryDues(sources: StatutoryDueSources, today: string, withinDays: number): StatutoryDue[] {
 	const status = (due: string): StatutoryDue['status'] => {
@@ -137,6 +137,7 @@ export function statutoryDues(sources: StatutoryDueSources, today: string, withi
 			kind: r.kind,
 			period: r.period,
 			of: r.stateCode,
+			...(r.form ? { form: r.form } : {}),
 			due: r.due,
 			owedPaise: r.kind === 'tds' ? null : r.amountPaise - (r.paidPaise ?? 0),
 			status: status(r.due),

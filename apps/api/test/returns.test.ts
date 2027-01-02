@@ -915,6 +915,20 @@ describe('credit note drafts (B4, B10, B11)', () => {
 		await made.service.issue((await made.service.fromReturn(asked.id, null, NOW)).id, 0, null, NOW);
 		await expect(made.service.deleteDraft(made.notes[0]!.id, null)).rejects.toBeInstanceOf(ConflictException);
 	});
+
+	it('refuses a draft issued a moment before in words, and passes any other failure on', async () => {
+		const made = setup();
+		const { draft } = await checkedDraft(made);
+		const { notes } = made.service as unknown as { notes: { deleteDraft: () => Promise<void> } };
+		const failing = (message: string) => {
+			notes.deleteDraft = async () => {
+				throw new Error(message);
+			};
+			return expect(made.service.deleteDraft(draft.id, null)).rejects;
+		};
+		await failing('credit_note_not_draft').toBeInstanceOf(ConflictException);
+		await failing('db_down').toThrow('db_down');
+	});
 });
 
 describe('issuing a credit note (B4 → B5)', () => {

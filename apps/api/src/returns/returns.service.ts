@@ -765,9 +765,12 @@ export class ReturnsService {
 			);
 		if (entry.creditNoteId || !WITHDRAWABLE.includes(entry.status))
 			throw new ConflictException(accountsRefusal('return_step_refused'));
-		const next = await this.saveReturn(entry, { status: 'cancelled' }, actorId, now);
-		await this.log(actorId, 'returns.withdraw', 'orderReturn', entry.id, { number: entry.number, reason });
-		return next;
+		return this.tx.withTransaction(async (context) => {
+			const next = await this.saveReturn(entry, { status: 'cancelled' }, actorId, now, context);
+			const why = { number: entry.number, reason };
+			await this.log(actorId, 'returns.withdraw', 'orderReturn', entry.id, why, context);
+			return next;
+		});
 	}
 
 	/** B3: each piece back to stock, damaged and kept, or written off. */
@@ -783,6 +786,7 @@ export class ReturnsService {
 		return this.saveReturn(entry, { status: 'checked', lines }, actorId, now);
 	}
 
+	/** Saves a step of a return with its line in the edit log: one step of its own, or a part of the caller's. */
 	private async saveReturn(
 		entry: OrderReturn,
 		change: Partial<OrderReturn>,
@@ -790,6 +794,7 @@ export class ReturnsService {
 		now: Date,
 		context?: TransactionContext,
 	): Promise<OrderReturn> {
+		if (!context) return this.tx.withTransaction((own) => this.saveReturn(entry, change, actorId, now, own));
 		const at = now.toISOString();
 		const status = change.status ?? entry.status;
 		const next = OrderReturn.parse({
@@ -1424,7 +1429,6 @@ export class ReturnsService {
 			reason: write.reason ?? note.reason,
 		});
 		this.refuseIfProblems(next, invoice, credited);
-		const saved = await this.saveNote(next, write.version);
 		const diffs = [
 			...note.lines
 				.filter((l) => !l.delivery)
@@ -1434,8 +1438,11 @@ export class ReturnsService {
 				}),
 			...(next.reason === note.reason ? [] : [{ field: 'reason', before: note.reason, after: next.reason }]),
 		];
-		await this.log(actorId, 'creditNote.save', 'creditNote', id, { lines: lines.length }, undefined, diffs);
-		return saved;
+		return this.tx.withTransaction(async (context) => {
+			const saved = await this.saveNote(next, write.version, context);
+			await this.log(actorId, 'creditNote.save', 'creditNote', id, { lines: lines.length }, context, diffs);
+			return saved;
+		});
 	}
 
 	async deleteDraft(id: string, actorId: string | null): Promise<void> {
@@ -1444,15 +1451,19 @@ export class ReturnsService {
 		// no way back, so it is issued, never deleted.
 		if (note.status === 'draft' && note.kind === 'price_adjustment' && cancelsPieces(note))
 			throw new ConflictException(accountsRefusal('credit_note_draft_for_cancelled_pieces'));
-		await this.notes.deleteDraft(id).catch((error: Error) => {
-			throw new ConflictException(accountsRefusal(error.message));
+		await this.tx.withTransaction(async (context) => {
+			await this.notes.deleteDraft(id).catch((error: Error) => {
+				if (error.message !== 'credit_note_not_draft') throw error;
+				throw new ConflictException(accountsRefusal('credit_note_not_draft'));
+			});
+			if (note.returnId) {
+				const entry = await this.getReturn(note.returnId);
+				// B-13: only the return's own note is unlinked; a stray second draft leaves the link alone.
+				if (entry.creditNoteId === id)
+					await this.saveReturn(entry, { creditNoteId: null }, actorId, new Date(), context);
+			}
+			await this.log(actorId, 'creditNote.delete', 'creditNote', id, {}, context);
 		});
-		if (note.returnId) {
-			const entry = await this.getReturn(note.returnId);
-			// B-13: only the return's own note is unlinked; a stray second draft leaves the link alone.
-			if (entry.creditNoteId === id) await this.saveReturn(entry, { creditNoteId: null }, actorId, new Date());
-		}
-		await this.log(actorId, 'creditNote.delete', 'creditNote', id, {});
 	}
 
 	/** The variant a line holds stock on (its option, or the product's base variant). */

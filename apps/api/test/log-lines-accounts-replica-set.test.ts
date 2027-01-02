@@ -807,7 +807,7 @@ describe.skipIf(!canRun())('an accounts step and its line in the edit log', { ti
 		expect(await lines.line('bl_wrong')).toBeNull();
 	});
 
-	it('the credit note a checked return makes', async () => {
+	it('a return withdrawn, received and checked, and the credit note it makes, changes and deletes', async () => {
 		await new MongoProductRepository().save(
 			Product.parse({
 				id: 'p_1',
@@ -864,19 +864,32 @@ describe.skipIf(!canRun())('an accounts step and its line in the edit log', { ti
 			}),
 		);
 		shop.today('2026-11-22');
-		const entry = await at(ReturnsController).start(
-			order,
-			ReturnStart.parse({
-				lines: [{ lineId: `${order}_1`, quantity: 1 }],
-				reason: 'damaged_on_arrival',
-				how: 'pickup',
-				refundTo: 'original_payment',
-				note: '',
-			}),
-			owner,
-		);
+		const ask = () =>
+			at(ReturnsController).start(
+				order,
+				ReturnStart.parse({
+					lines: [{ lineId: `${order}_1`, quantity: 1 }],
+					reason: 'damaged_on_arrival',
+					how: 'pickup',
+					refundTo: 'original_payment',
+					note: '',
+				}),
+				owner,
+			);
 		const returns = at(ReturnsService);
-		await returns.step(entry.id, { to: 'received' }, OWNER_ID);
+		const first = await ask();
+		const reason = 'The customer keeps it';
+		const withdrawn = await oneWithItsLine('returns.withdraw', () =>
+			returns.step(first.id, { to: 'cancelled', reason }, OWNER_ID),
+		);
+		expect(withdrawn.done.status).toBe('cancelled');
+		expect(withdrawn.line).toMatchObject({ entityId: first.id, metadata: { number: first.number, reason } });
+
+		const entry = await ask();
+		const received = await oneWithItsLine('returns.step', () =>
+			returns.step(entry.id, { to: 'received' }, OWNER_ID),
+		);
+		expect(received.line.metadata).toEqual({ from: 'asked', to: 'received' });
 		await returns.check(
 			entry.id,
 			ReturnCheck.parse({ lines: [{ lineId: `${order}_1`, outcome: 'restock', note: '' }] }),
@@ -885,5 +898,16 @@ describe.skipIf(!canRun())('an accounts step and its line in the edit log', { ti
 		const { done, line } = await oneWithItsLine('creditNote.draft', () => returns.fromReturn(entry.id, OWNER_ID));
 		expect(done).toMatchObject({ status: 'draft', returnId: entry.id });
 		expect(line).toMatchObject({ actorUserId: OWNER_ID, entityId: done.id, metadata: { from: entry.number } });
+
+		const changed = await oneWithItsLine('creditNote.save', () =>
+			returns.saveDraft(done.id, { version: done.version, lines: [], reason: 'Torn border' }, OWNER_ID),
+		);
+		expect(changed.done.reason).toBe('Torn border');
+		expect(changed.line.diffs).toMatchObject([{ field: 'reason', after: 'Torn border' }]);
+
+		// The draft and the return's link to it go together: the return can make its next one.
+		await oneWithItsLine('creditNote.delete', () => returns.deleteDraft(done.id, OWNER_ID));
+		expect((await returns.getReturn(entry.id)).creditNoteId).toBeNull();
+		await expect(returns.creditNote(done.id)).rejects.toThrow('credit_note_not_found');
 	});
 });

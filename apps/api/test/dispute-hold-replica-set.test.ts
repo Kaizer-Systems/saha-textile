@@ -433,6 +433,80 @@ describe.skipIf(!hasMongoEnv())('an order under a chargeback, on the replica set
 			});
 		});
 
+		describe('a draft that is no dispute of ours is discarded', () => {
+			const write = { version: 0, reason: 'The bank closed the case before it took money' };
+			const later = new Date(NOW.getTime() + 60_000);
+			const discard = (id: string, over = {}) =>
+				copy().disputes.discard(id, { ...write, ...over }, 'adm_1', later);
+			const told = async (to: string) => (await stored()).history.filter((entry) => entry.to === to).length;
+			const draftOf = async () => (await copy().disputes.draft(CHARGEBACK, NOW)) as PaymentDispute;
+
+			it('pressed twice at once it is discarded once, and its order goes on', async () => {
+				const { id } = await draftOf();
+				const pressed = await raceAtOnce(2, () => discard(id));
+				expect(pressed.map((press) => press.ok)).toEqual([true, true]);
+				expect(await cases()).toEqual([['discarded', 0]]);
+				expect((await disputes.get(id))?.discards).toHaveLength(1);
+				expect([(await stored()).disputeHolds ?? [], await told('discarded')]).toEqual([[], 1]);
+				await notes.insert(NOTE);
+				const invoice = { revision: 0, moneyLeft: 'hold' as const };
+				expect(await said(copy().noteInvoice.invoice('ord_1', 'sn_1', invoice, OWNER, NOW))).toBe('done');
+			});
+
+			it('stopped between its writes, the draft still holds its order; pressed again, it goes', async () => {
+				const { id } = await draftOf();
+				const api = copy();
+				Object.assign(api.disputes, { log: { append: () => Promise.reject(new Error('stopped')) } });
+				expect(await said(api.disputes.discard(id, write, 'adm_1', later))).toContain('stopped');
+				expect(await cases()).toEqual([['draft', 0]]);
+				expect([(await stored()).disputeHolds?.length, await told('discarded')]).toEqual([1, 0]);
+				expect(await said(discard(id))).toBe('done');
+				expect(await cases()).toEqual([['discarded', 0]]);
+			});
+
+			it('somebody else confirms it at the same moment: one of the two holds, never both', async () => {
+				const { id } = await draftOf();
+				const pressed = await raceAtOnce(2, (at: number): Promise<unknown> =>
+					at ? copy().disputes.confirm(id, FIGURES, 'adm_2', later) : discard(id),
+				);
+				expect(pressed.filter((press) => press.ok)).toHaveLength(1);
+				const gone = (await disputes.get(id))?.status === 'discarded';
+				expect(await cases()).toEqual([[gone ? 'discarded' : 'open', 0]]);
+				expect((await stored()).disputeHolds?.length ?? 0).toBe(gone ? 0 : 1);
+				expect([await told('open'), await told('discarded')]).toEqual(gone ? [0, 1] : [1, 0]);
+			});
+
+			it('told again it stays away; news told by two copies at once brings it back once, on its own record', async () => {
+				const { id } = await draftOf();
+				await discard(id);
+				await raceAtOnce(2, () => copy().disputes.draft(CHARGEBACK, later));
+				expect(await cases()).toEqual([['discarded', 0]]);
+				const news = { ...CHARGEBACK, amount: 1_400 };
+				await raceAtOnce(2, () => copy().disputes.draft(news, later));
+				// A notice that failed beside the other is sent again by its gateway.
+				await copy().disputes.draft(news, later);
+				expect(await disputes.listForOrder('ord_1')).toMatchObject([
+					{ id, status: 'draft', amount: 1_400, discards: [{ amount: 2_100 }] },
+				]);
+				expect([(await stored()).disputeHolds?.length, await told('draft')]).toEqual([1, 2]);
+			});
+
+			it('a case about another part that waited has its turn in the same step', async () => {
+				const api = copy().disputes;
+				const first = await api.draft({ ...CHARGEBACK, amount: 700 }, NOW);
+				const second = await api.draft({ ...CHARGEBACK, caseId: 'CB-2', amount: 1_400 }, NOW);
+				const pressed = await raceAtOnce(2, () =>
+					discard(first?.id as string, { version: second?.version as number }),
+				);
+				expect(pressed.map((press) => press.ok)).toEqual([true, true]);
+				expect(await cases()).toEqual([
+					['discarded', 1],
+					['draft', 0],
+				]);
+				expect((await stored()).disputeHolds?.map((hold) => hold.caseId)).toEqual(['CB-2']);
+			});
+		});
+
 		it('stopped before its entry, a case leaves nothing behind, and can be recorded again', async () => {
 			const api = copy();
 			Object.assign(api.disputes, { log: { append: () => Promise.reject(new Error('stopped')) } });

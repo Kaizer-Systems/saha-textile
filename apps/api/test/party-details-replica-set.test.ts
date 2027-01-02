@@ -172,6 +172,54 @@ describe.skipIf(!canRun())('a party whose details changed', { timeout: 120_000 }
 		});
 	});
 
+	describe('a party whose first paper goes out while its form is being saved', () => {
+		const suppliers = () => service(app, SuppliersService);
+		const papers = () => app.get<DetailPapersPort>(DETAIL_PAPERS, { strict: false });
+		/** What makes their first paper: the payment voucher of a bill of theirs. */
+		const billed = async () => {
+			const { id } = await shop.bill(partyId, 1_000, '2026-11-02');
+			return () => shop.payBill(id, 500, TODAY);
+		};
+		/** The form as opened now, with a new name typed on it; what comes back presses Save. */
+		const FORMS: Record<string, () => Promise<() => Promise<unknown>>> = {
+			'the business’s form': async () => {
+				const write = await business({});
+				return () => saveBusiness(write);
+			},
+			'the supplier’s form': async () => {
+				const from = await suppliers().get(partyId);
+				const write = SupplierWrite.parse({ ...from, legalName: NEW, change: null });
+				return () => suppliers().update(partyId, write, OWNER_ID);
+			},
+		};
+		const RUNS = { before: 1, after: 2 };
+
+		for (const [form, opened] of Object.entries(FORMS)) {
+			for (const when of ['before', 'after'] as const)
+				it(`is asked about from ${form} when it goes out just ${when} the papers are looked up`, async () => {
+					const pay = await billed();
+					const press = await opened();
+					const { legalName } = await shop.businesses.get(partyId);
+					const asked = meanwhile(papers(), 'carried', when, pay);
+					expect(await refusal(press())).toBe('detail_change_needed');
+					expect(asked.calls()).toBe(RUNS[when]);
+					expect((await shop.businesses.get(partyId)).legalName).toBe(legalName);
+				});
+
+			it(`is refused from ${form} over what somebody saved since, before anything is asked`, async () => {
+				await (
+					await billed()
+				)();
+				const press = await opened();
+				const { legalName } = await shop.businesses.get(partyId);
+				const other = await business({ legalName, notes: 'Pays by cheque' });
+				meanwhile(papers(), 'carried', 'before', () => saveBusiness(other));
+				expect(await refusal(press())).toBe('stale_revision');
+				expect(await shop.businesses.get(partyId)).toMatchObject({ legalName, notes: 'Pays by cheque' });
+			});
+		}
+	});
+
 	describe('two people who have the same business open', () => {
 		const book = () => service(app, BusinessAddressesService);
 		const godown = (revision: number | undefined) => ({

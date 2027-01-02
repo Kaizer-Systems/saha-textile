@@ -53,18 +53,6 @@
 			"reason": "The balances brought in have their turn first (BROUGHT_IN_TURN)."
 		},
 		{
-			"store": "MongoBusinessRepository.findById",
-			"in": [
-				"AccountHoldService.creditInTurn",
-				"AccountHoldService.invoiced",
-				"AdminCartService.buyerZone",
-				"BusinessesService.get",
-				"InvoicesService.creditOf",
-				"OpenOrdersService.accountFor"
-			],
-			"reason": "The customer's terms (limit, days, price zone) as they stand; what the account owes is read in the step, after its turn."
-		},
-		{
 			"store": "MongoCashMoveRepository.list",
 			"in": ["CashService.takeFromBox"],
 			"reason": "The box has its turn first, so a second payment out of it waits."

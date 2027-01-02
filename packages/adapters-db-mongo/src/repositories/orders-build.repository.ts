@@ -1311,8 +1311,11 @@ export function toBusiness(doc: OrdersBuildDoc): Business {
 const BUYS_FROM_US = { deletedAt: null, active: { $ne: false }, 'roles.customer': { $type: 'object' } } as const;
 
 export class MongoBusinessRepository implements BusinessRepository {
-	async findById(id: string): Promise<Business | null> {
-		const doc = await SupplierModel.findOne({ _id: id, deletedAt: null }).lean<OrdersBuildDoc>().exec();
+	async findById(id: string, context?: TransactionContext): Promise<Business | null> {
+		const doc = await SupplierModel.findOne({ _id: id, deletedAt: null })
+			.session(sessionFrom(context) ?? null)
+			.lean<OrdersBuildDoc>()
+			.exec();
 		return doc ? toBusiness(doc) : null;
 	}
 

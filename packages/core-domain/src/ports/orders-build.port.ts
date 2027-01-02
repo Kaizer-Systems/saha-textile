@@ -385,7 +385,8 @@ export interface ShipmentRepository {
 
 /** Businesses: the supplier record of the purchases module with the customer side added. */
 export interface BusinessRepository {
-	findById(id: string): Promise<Business | null>;
+	/** Read in the step it is called from, handed in or running. */
+	findById(id: string, context?: TransactionContext): Promise<Business | null>;
 	list(query: BusinessListQuery): Promise<{ items: Business[]; total: number; counts: Record<string, number> }>;
 	/** Name, trade name, phone or GSTIN (the Create order picker). */
 	searchBuyers(q: string, limit: number): Promise<Business[]>;

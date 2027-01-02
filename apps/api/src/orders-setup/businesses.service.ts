@@ -471,23 +471,27 @@ export class BusinessesService {
 		// Copy check 9: the business's orders keep the name they were placed under (as issued) and copy it into their
 		// search words; a new legal name joins those words in the rename's own transaction.
 		const renamed = input.legalName !== current.legalName;
+		const typed = businessOnRecord(build({ ...partyGst(typedGst(input)), supplier: null }));
 		const write = async (context: TransactionContext) => {
-			// Before anything is asked about papers: what was edited is no longer what is there.
-			if ((current.revision ?? 0) !== revision) throw new StaleRevisionError('business', id);
-			const next = build(await this.gstSideOf(input, context));
+			// Papers first: the step sees the database as it stood at its first read (`DetailSave.sameCopy`).
 			const { rows, said } = await this.details.keepParty(
 				{
 					subject: { kind: 'business', id },
 					rows: current.details,
 					was: businessOnRecord(current),
-					is: businessOnRecord(next),
+					is: typed,
 					madeAt: current.updatedAt,
 					change: input.change,
 					by: actor,
 					now: new Date(),
+					sameCopy: async () => {
+						const stored = await this.businesses.findById(id, context);
+						if ((stored?.revision ?? 0) !== revision) throw new StaleRevisionError('business', id);
+					},
 				},
 				context,
 			);
+			const next = build(await this.gstSideOf(input, context));
 			const done = await this.businesses.save(rows ? { ...next, details: rows } : next, revision, context);
 			if (renamed) await this.orders?.addBuyerSearchName({ businessId: id }, next.legalName, context);
 			// Messages about orders still under way go to the contact the business has now.

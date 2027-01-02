@@ -7,6 +7,7 @@ import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { CounterGateway } from '@core/counter/counter.gateway';
+import { refusedDay } from '@core/date-rules/day-limits.testing';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
@@ -136,6 +137,22 @@ describe('what may come back for which reason', () => {
 		expect(page.reason()).toBe('changed_mind');
 		expect(page.back()).toEqual({ tant: { quantity: 1, goes: 'damaged' } });
 		expect(page.backINR()).toBe(1000);
+	});
+});
+
+describe('an exchange refused for its day', () => {
+	it('says so in the words every page has for a day, and keeps what was chosen', async () => {
+		const { page, row } = await open({
+			exchange: () => throwError(() => refusedDay('voucher.date', '2026-11-23', 'month_locked')),
+		});
+		page.setBack(row('tant'), 1);
+		await page.exchange();
+		expect(page.problem()).toEqual({
+			key: 'date_refused_said',
+			params: { why: expect.stringMatching(/^date_refused_/) },
+		});
+		expect(page.back()).toEqual({ tant: { quantity: 1, goes: 'stock' } });
+		expect(page.busy()).toBe(false);
 	});
 });
 

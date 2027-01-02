@@ -4,7 +4,7 @@ wide: true
 description: The shop's YouTube channel feed and the videos on a product, with the Storefront settings that control them, the nightly refresh, the weekly product-video check, the poster copies and what the shop shows.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 search_keywords: youtube videos shorts channel handle home rail refresh now product videos validate poster thumbnail weekly check no longer on youtube storefront settings
 source_of_truth:
     - apps/admin/src/app/features/storefront-setting
@@ -70,7 +70,7 @@ A refresh that fails leaves the previous lists in place and records the error, s
 
 ### Poster copies
 
-After each refresh the worker downloads every cached video's picture from YouTube, renders it as WebP (960 × 540 for a video, 540 × 960 for a Short) and stores it as `youtube/<video id>-<fingerprint>.webp` with a one-year cache lifetime. The fingerprint is taken from the picture, so a changed picture gets a different address and a cached old copy is never shown in its place; an unchanged picture keeps its file. Files that are not used any more, because the picture changed or the video left the list, are queued for deletion and a CDN purge. A picture that cannot be fetched keeps its previous copy, or falls back to YouTube's own address.
+After each refresh the worker downloads every cached video's picture from YouTube, renders it as WebP (960 × 540 for a video, 540 × 960 for a Short) and stores it as `youtube/<video id>-<fingerprint>.webp` with a one-year cache lifetime. The fingerprint is taken from the picture, so a changed picture gets a different address and a cached old copy is never shown in its place; an unchanged picture keeps its file. Files that are not used any more, because the picture changed or the video left the list, are deleted and cleared from the CDN at the end of the refresh; when storage doesn't answer, they stay listed and the next refresh deletes them. A picture that cannot be fetched keeps its previous copy, or falls back to YouTube's own address.
 
 The API builds each poster's address from the stored key and its own bucket, so a database copied to another environment shows that environment's files.
 

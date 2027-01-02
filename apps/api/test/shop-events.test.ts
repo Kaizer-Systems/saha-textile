@@ -39,6 +39,7 @@ import { LanguageStore } from '../src/languages/language-store';
 import { clusterHarness } from './cluster-harness';
 import { MemoryLeases, MemorySignals } from './cluster-memory-ports';
 import { dateRulesCopy } from './date-rules-copy';
+import { STEP } from './steps';
 
 const config = LanguageStore.fixed(['en', 'bn']);
 const HOUR = 3_600_000;
@@ -823,6 +824,7 @@ describe('an event changed while something long runs on it', () => {
 		]);
 		expect(log.append).toHaveBeenCalledWith(
 			expect.objectContaining({ action: 'event.sale.message', metadata: { messages: 7, finished: true } }),
+			expect.anything(),
 		);
 	});
 });
@@ -1033,6 +1035,7 @@ describe('shop reads of variants during a sale', () => {
 		const inner = {
 			...h.variantRepo,
 			findById: vi.fn(async (id: string) => h.variants.find((row) => row.id === id) ?? null),
+			listInStep: vi.fn(async (id: string) => h.variants.filter((row) => row.productId === id)),
 		};
 		const repo = new SaleAwareVariantRepository(inner as never, h.book);
 		expect((await repo.findById('v_P3-A', 'public'))?.salePriceINR).toBe(1_600);
@@ -1042,6 +1045,8 @@ describe('shop reads of variants during a sale', () => {
 		expect(await repo.findBySku('missing', 'public')).toBeNull();
 		expect(await repo.findByOptionSelectionHash('p3', 'hash')).toBeNull();
 		expect((await repo.listForProducts(['p3'], 'public'))[0]?.salePriceINR).toBe(1_600);
+		expect((await repo.listInStep('p3', STEP))[0]?.salePriceINR).toBeNull();
+		expect(inner.listInStep).toHaveBeenCalledWith('p3', STEP);
 		const page = await repo.list({ audience: 'public' } as never);
 		expect(page.items.find((row) => row.sku === 'P3-A')?.salePriceINR).toBe(1_600);
 		await repo.saveMany([]);
@@ -1383,6 +1388,30 @@ describe('the admin service edges', () => {
 		expect(saved.endsAt).toBeNull();
 		const result = await h.admin.publish(created.id, null);
 		expect(result.problems.map((row) => row.code)).toEqual(['not_ready']);
+	});
+
+	it('names every product that is not ready when a scheduled launch is saved, each on its own', async () => {
+		// One with both names, one whose Bengali name is missing and one with no name at all.
+		h.products.set('d1', { ...product('d1', [], 'draft'), title: { en: 'Red saree', bn: 'লাল শাড়ি' } } as never);
+		h.products.set('d3', { ...product('d3', [], 'draft'), title: { en: 'Blue saree' } } as never);
+		h.products.set('d4', { ...product('d4', [], 'draft'), title: {} } as never);
+		const body = launchBody(h, {
+			categoryIds: [],
+			tagIds: [],
+			productIds: ['p1', 'd1', 'd3', 'd4'],
+			heldProductIds: [],
+		});
+		const created = await h.admin.create(body, null);
+		await h.events.save({ ...created, status: 'scheduled' });
+		h.builder.gapsFor.mockResolvedValue([{ field: 'description', locale: 'bn' }]);
+		const line = (target: string, message: string) => ({ path: ['not_ready', target], message, code: 'not_ready' });
+		await expect(h.save(created.id, body)).rejects.toMatchObject({
+			response: {
+				message: 'event_refused',
+				// The names the office uses on every list: the English one, and the SKU where there is none.
+				issues: [line('d1', 'Red saree'), line('d3', 'Blue saree'), line('d4', 'D4')],
+			},
+		});
 	});
 
 	it('loses Publish and Unpublish races gracefully', async () => {

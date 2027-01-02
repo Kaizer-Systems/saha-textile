@@ -309,19 +309,24 @@
 				<label
 					class="form-label-title"
 					for="ret_reason"
+					id="ret_reason_label"
 				>
 					{{ 'ret_why' | transloco }}
 				</label>
-				<select
-					class="form-select"
+				<select2
+					class="custom-select keep-case"
 					id="ret_reason"
-					[ngModel]="reason()"
-					(ngModelChange)="setReason($event)"
+					ariaLabelledby="ret_reason_label"
+					[value]="reason()"
+					(update)="setReason($any($event.value))"
 				>
 					@for (r of reasons; track r) {
-					<option [value]="r">{{ 'ret_reason_' + r | transloco }}</option>
+					<ng-option
+						[value]="r"
+						[label]="'ret_reason_' + r | transloco"
+					/>
 					}
-				</select>
+				</select2>
 			</div>
 			<div class="col-md-6">
 				<span class="form-label-title d-block">{{ 'ret_how' | transloco }}</span>
@@ -484,19 +489,24 @@
 				<label
 					class="form-label-title"
 					for="adj_reason"
+					id="adj_reason_label"
 				>
 					{{ 'ret_why' | transloco }}
 				</label>
-				<select
-					class="form-select"
+				<select2
+					class="custom-select keep-case"
 					id="adj_reason"
-					[ngModel]="adjustmentReason()"
-					(ngModelChange)="adjustmentReason.set($event)"
+					ariaLabelledby="adj_reason_label"
+					[value]="adjustmentReason()"
+					(update)="adjustmentReason.set($any($event.value))"
 				>
 					@for (r of adjustmentReasons; track r) {
-					<option [value]="r">{{ r | transloco }}</option>
+					<ng-option
+						[value]="r"
+						[label]="r | transloco"
+					/>
 					}
-				</select>
+				</select2>
 			</div>
 			<div class="col-md-6">
 				<span class="form-label-title d-block">{{ 'ret_give_back' | transloco }}</span>

@@ -12,6 +12,7 @@ import {
 	maskedCode,
 	normalizeCode,
 	designLabel,
+	promoOfLinesINR,
 	shopOccasions,
 	soldCardExpiry,
 } from '../src/gift-cards/gift-card-basics';
@@ -77,6 +78,50 @@ describe('gift card days', () => {
 		expect(soldCardExpiry('2027-01-31', 1)).toBe('2027-02-28');
 		expect(soldCardExpiry('2027-11-30', 3)).toBe('2028-02-29');
 		expect(soldCardExpiry('2028-02-29', 12)).toBe('2029-02-28');
+	});
+});
+
+describe('what promotional money paid of the lines an order has now', () => {
+	const back = (amountINR: number, patch: Record<string, unknown> = {}) => ({
+		amountINR,
+		reason: 'pieces_cancelled',
+		document: { id: 'cn_1' } as { id: string } | null,
+		round: 0,
+		undoneAt: null as string | null,
+		...patch,
+	});
+	const used = [{ amountINR: 600.1 }, { amountINR: 399.9 }];
+
+	it('is what the lines say, where they say it', () => {
+		const lines = [{ promoINR: 333.33 }, { promoINR: 166.67 }, { promoINR: 0 }, {}];
+		expect(promoOfLinesINR({ lines, giftCardDiscounts: used, balance: { couponINR: 900 } })).toBe(500);
+		expect(promoOfLinesINR({ lines: [{ promoINR: 0 }], giftCardDiscounts: used })).toBe(0);
+	});
+
+	it('is what was used less the cancelled pieces’ shares, for an order from before its lines said so', () => {
+		const of = (promoBacks?: ReturnType<typeof back>[], couponINR?: number) =>
+			promoOfLinesINR({
+				lines: [{}],
+				giftCardDiscounts: used,
+				promoBacks,
+				balance: couponINR === undefined ? undefined : { couponINR },
+			});
+		expect(of()).toBe(1000);
+		// A whole order cancelled, and pieces credited or left out, stay on its lines.
+		for (const reason of ['order_cancelled', 'credit_note', 'pieces_left_out'])
+			expect(of([back(1000, { reason })], 1400)).toBe(1000);
+		// Two cancels, one of them without a paper.
+		expect(of([back(250), back(150, { document: null })], 900)).toBe(600);
+		// Taken back in part by a debit note: the piece has left the order all the same.
+		expect(of([back(200, { undoneAt: '2026-12-20' }), back(300)], 700)).toBe(500);
+		// Undone and given again for the same note: it left once.
+		const again = [back(500, { undoneAt: '2026-12-20' }), back(500, { round: 1 })];
+		expect(of(again, 700)).toBe(500);
+		expect(of([...again].reverse(), 700)).toBe(500);
+		// Cancelled before a cancel gave its share back: never more than what is off the lines.
+		expect(of([], 700)).toBe(700);
+		expect(of([back(1200)])).toBe(0);
+		expect(promoOfLinesINR({ lines: [] })).toBe(0);
 	});
 });
 

@@ -4,6 +4,7 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbOffcanvas } from '@ng-bootstrap/ng-bootstrap';
 import { injectQuery } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { PRICE_BANDS } from '@core/insights/insights-constants';
@@ -73,11 +74,13 @@ export function minutesAgo(refreshedAt: string | null | undefined, now: number):
  */
 @Component({
 	selector: 'app-ins-filter-field',
-	imports: [TranslocoModule],
+	imports: [Select2, Select2OptionDirective, TranslocoModule],
 	template: `
 		<label
 			class="form-label"
 			[for]="'ins_filter_' + field().key"
+			[id]="'ins_filter_' + field().key + '_label'"
+			[id]="'ins_filter_' + field().key + '_label'"
 		>
 			{{ 'ins_dim_' + field().key | transloco }}
 		</label>
@@ -89,21 +92,24 @@ export function minutesAgo(refreshedAt: string | null | undefined, now: number):
 				(change)="choose($any($event.target).value, $any($event.target).value)"
 			/>
 		} @else {
-			<select
-				class="form-select"
+			<select2
+				class="custom-select keep-case"
 				[id]="'ins_filter_' + field().key"
-				(change)="pick($any($event.target))"
+				[ariaLabelledby]="'ins_filter_' + field().key + '_label'"
+				[value]="state.filters()[field().key] ?? ''"
+				(update)="pick($any($event.value))"
 			>
-				<option value="">{{ 'ins_any' | transloco }}</option>
+				<ng-option
+					value=""
+					[label]="'ins_any' | transloco"
+				/>
 				@for (choice of choices(); track choice.value) {
-					<option
+					<ng-option
 						[value]="choice.value"
-						[selected]="state.filters()[field().key] === choice.value"
-					>
-						{{ choice.name }}
-					</option>
+						[label]="choice.name"
+					/>
 				}
-			</select>
+			</select2>
 		}
 	`,
 })
@@ -143,8 +149,8 @@ export class InsFilterField {
 			}));
 	});
 
-	pick(select: HTMLSelectElement): void {
-		this.choose(select.value, select.selectedOptions[0]?.text.trim() ?? select.value);
+	pick(value: string): void {
+		this.choose(value, this.choices().find((choice) => choice.value === value)?.name ?? value);
 	}
 
 	choose(value: string, name: string): void {

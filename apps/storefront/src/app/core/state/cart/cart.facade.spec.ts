@@ -6,7 +6,13 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { CartActions } from './cart.actions';
 import { CartFacade } from './cart.facade';
-import { selectCartItems, selectCartTotal, selectSidebarCartOpen, selectStickyCart } from './cart.selectors';
+import {
+	selectCartItems,
+	selectCartOfAccount,
+	selectCartTotal,
+	selectSidebarCartOpen,
+	selectStickyCart,
+} from './cart.selectors';
 
 const setup = () => {
 	const store = { select: vi.fn(() => of([])), dispatch: vi.fn() };
@@ -49,6 +55,7 @@ describe('cart selectors', () => {
 		ids: [1],
 		entities: { 1: { id: 1 } },
 		total: 5,
+		ofAccount: true,
 		stickyCartOpen: true,
 		sidebarCartOpen: false,
 	} as never;
@@ -56,6 +63,7 @@ describe('cart selectors', () => {
 	it('read the state', () => {
 		expect(selectCartItems.projector(state)).toEqual([{ id: 1 }]);
 		expect(selectCartTotal.projector(state)).toBe(5);
+		expect(selectCartOfAccount.projector(state)).toBe(true);
 		expect(selectStickyCart.projector(state)).toBe(true);
 		expect(selectSidebarCartOpen.projector(state)).toBe(false);
 	});

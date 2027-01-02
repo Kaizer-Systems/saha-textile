@@ -418,6 +418,11 @@ export interface PriceZoneRepository {
 	findById(id: string): Promise<PriceZone | null>;
 	/** Saves with a revision check; a change of the rules raises the version. */
 	save(zone: PriceZone, expectedRevision: number | null): Promise<PriceZone>;
+	/**
+	 * Holds the zone for the save that gives it to a business, in that save's step. Deleting it at the same moment meets
+	 * the hold, so whichever comes later runs again with what the other saved. False when the zone is gone or archived.
+	 */
+	hold(id: string): Promise<boolean>;
 	delete(id: string): Promise<void>;
 }
 

@@ -286,7 +286,7 @@ describe('create order (oc01–oc03, ck01–ck08)', () => {
 		});
 	});
 
-	it('saves a new address to the customer only when the order is placed, never on a quote', async () => {
+	it('saves a new address to the customer with the order, never on a quote, and says who added it', async () => {
 		const { svc, saved } = harness();
 		const body: AdminOrderCreate = {
 			...input({ method: 'paymentLink' }),

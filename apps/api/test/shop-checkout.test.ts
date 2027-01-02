@@ -310,7 +310,13 @@ describe('shop checkout Pay (place)', () => {
 });
 
 describe('a set at checkout (bundle builder brief E05–E08)', () => {
-	type LinesOf = { orderLines(built: unknown, at: string): import('@saha-textile/contracts').OrderLine[] };
+	type LinesOf = {
+		orderLines(
+			built: unknown,
+			at: string,
+			promo: ReadonlyMap<string, number>,
+		): import('@saha-textile/contracts').OrderLine[];
+	};
 	const svc = new ShopCheckoutService(
 		...(Array.from({ length: 15 }, () => ({}) as never) as unknown as ConstructorParameters<
 			typeof ShopCheckoutService
@@ -402,7 +408,8 @@ describe('a set at checkout (bundle builder brief E05–E08)', () => {
 	};
 
 	it('keeps the set as a line with no money, its pieces and free item beneath carrying it', () => {
-		const lines = svc.orderLines(built('components'), '2026-11-22T00:00:00.000Z');
+		// ₹400 of the ₹1,000 taken off it is promotional gift card money.
+		const lines = svc.orderLines(built('components'), '2026-11-22T00:00:00.000Z', new Map([['l1', 40_000]]));
 		expect(
 			lines.map((line) => [line.lineId, line.role, line.parentLineId, line.quantity, line.lineTotalINR]),
 		).toEqual([
@@ -414,11 +421,13 @@ describe('a set at checkout (bundle builder brief E05–E08)', () => {
 		expect(lines[0]?.set).toEqual({ heading: 'components', priceINR: 44900, separatelyINR: 48400 });
 		expect(lines.reduce((sum, line) => sum + line.lineTotalINR, 0)).toBeCloseTo(89800, 2);
 		expect(Math.round(lines.reduce((sum, line) => sum + line.couponINR, 0) * 100)).toBe(100000);
+		expect(Math.round(lines.reduce((sum, line) => sum + (line.promoINR ?? 0), 0) * 100)).toBe(40_000);
+		expect([lines[0]?.promoINR, lines[2]?.promoINR]).toEqual([0, 0]);
 		expect(lines[2]).toMatchObject({ variationId: 'v-m', attributes: { Variation: 'M' } });
 	});
 
 	it("leaves a product's coupon on its own line, with its free item beneath at ₹0", () => {
-		const lines = svc.orderLines(built(null), '2026-11-22T00:00:00.000Z');
+		const lines = svc.orderLines(built(null), '2026-11-22T00:00:00.000Z', new Map());
 		expect(lines.map((line) => [line.role, line.parentLineId, line.lineTotalINR, line.couponINR])).toEqual([
 			['product', null, 89800, 1000],
 			['free', 'l1', 0, 0],

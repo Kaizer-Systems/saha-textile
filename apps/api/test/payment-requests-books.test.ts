@@ -67,6 +67,8 @@ interface Options {
 	noNotices?: boolean;
 	noBooks?: boolean;
 	cancelFails?: boolean;
+	/** The gateway does not say what became of a request. */
+	silent?: boolean;
 	/** The order changed while the gateway was asked: its save is refused. */
 	settleFails?: Error;
 	/** The request ends while its new link is being stored (another copy cancelled it). */
@@ -80,6 +82,8 @@ interface Options {
 function setup(o: Options = {}) {
 	const requests: PaymentRequest[] = [];
 	const posted: unknown[][] = [];
+	/** What the order's history says of each time it was worked out again. */
+	const settled: unknown[] = [];
 	const told: string[] = [];
 	const noticed: unknown[] = [];
 	const order = o.order ?? orderOf();
@@ -102,17 +106,20 @@ function setup(o: Options = {}) {
 			url: `https://pay.example/${requests.length}`,
 			auditRecord: {},
 		}),
-		fetchPaymentRequestStatus: async (id: string) => ({
-			gatewayRequestId: id,
-			state: o.state ?? 'paid',
-			payments: (o.payments ?? []).map((row) => ({
-				...row,
-				currency: 'INR',
-				at: '2026-11-20T07:00:00.000Z',
-				method: 'upi',
-			})),
-			auditRecord: {},
-		}),
+		fetchPaymentRequestStatus: async (id: string) => {
+			if (o.silent) throw new Error('no answer');
+			return {
+				gatewayRequestId: id,
+				state: o.state ?? 'paid',
+				payments: (o.payments ?? []).map((row) => ({
+					...row,
+					currency: 'INR',
+					at: '2026-11-20T07:00:00.000Z',
+					method: 'upi',
+				})),
+				auditRecord: {},
+			};
+		},
 		cancelPaymentRequest: async (id: string) => {
 			gatewayCancels.push(id);
 			heldAtCancel.push(...claims.held.values());
@@ -123,8 +130,9 @@ function setup(o: Options = {}) {
 		{
 			get: async () => order,
 			tell: async () => void told.push('tell'),
-			settle: async () => {
+			settle: async (...args: unknown[]) => {
 				if (o.settleFails) throw o.settleFails;
+				settled.push(args[5]);
 				return order;
 			},
 		} as never,
@@ -203,6 +211,7 @@ function setup(o: Options = {}) {
 		svc,
 		requests,
 		posted,
+		settled,
 		told,
 		noticed,
 		claims,
@@ -319,18 +328,24 @@ describe('checking a request', () => {
 		expect(feeGstRate).toHaveBeenCalledWith(expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/));
 	});
 
-	it('skips a payment already recorded, and keeps each state the gateway reports', async () => {
-		for (const state of ['cancelled', 'expired', 'open']) {
-			const { svc, posted } = setup({
+	it('skips a payment already recorded, keeps each state the gateway reports, and works the order out again at an end', async () => {
+		for (const state of ['cancelled', 'expired', 'paid', 'open']) {
+			const { svc, posted, settled } = setup({
 				state,
 				payments: [{ gatewayReference: 'g1', amountMinor: 100 }],
 				known: [{ reference: 'g1' } as never],
 			});
 			const request = await svc.create('ord_1', { amountINR: 500, revision: 0 }, actor, NOW);
+			settled.length = 0;
 			const result = await svc.check('ord_1', request.id, actor, NOW);
 			expect(result.recorded).toBe(false);
 			expect(result.request.status).toBe(state === 'open' ? 'active' : state);
 			expect(posted).toEqual([]);
+			const over = { kind: 'paymentRequest', detail: { number: request.number, [state]: true } };
+			expect(settled).toEqual(state === 'open' ? [] : [over]);
+			// Asked again once it has ended: nothing is left to change.
+			await svc.check('ord_1', request.id, actor, NOW);
+			expect(settled).toHaveLength(state === 'open' ? 0 : 1);
 		}
 	});
 
@@ -413,6 +428,18 @@ describe('cancelling, the pay page and messages', () => {
 		options.cancelFails = false;
 		expect((await svc.cancel('ord_1', request.id, actor, NOW)).status).toBe('cancelled');
 		expect(gatewayCancels).toEqual([request.gatewayRequestId, request.gatewayRequestId]);
+	});
+
+	it('ends here what the gateway already ended for a copy that stopped in between', async () => {
+		const pressed = async (given: Options) => {
+			const { svc } = setup({ ports: ['ccavenue'], cancelFails: true, ...given });
+			const request = await svc.create('ord_1', { amountINR: 500, revision: 0 }, actor, NOW);
+			return (await svc.cancel('ord_1', request.id, actor, NOW)).status;
+		};
+		expect(await pressed({ state: 'cancelled' })).toBe('cancelled');
+		expect(await pressed({ state: 'expired' })).toBe('cancelled');
+		await expect(pressed({ state: 'open' })).rejects.toThrow('gateway down');
+		await expect(pressed({ silent: true })).rejects.toThrow('gateway down');
 	});
 
 	it('shows paid, payable or expired with the shop’s contact', async () => {

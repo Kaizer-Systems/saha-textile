@@ -236,6 +236,23 @@ describe.skipIf(!hasMongoEnv())('an order with nothing due is placed once (repli
 	}, 180_000);
 
 	const stored = async (id: string) => (await orders.findById(id)) as Order;
+	/** The customer's wallet paid all of it, in the step that made it. */
+	const fromTheWallet = (orderId: string) =>
+		payments.save(
+			OrderPayment.parse({
+				id: `pay_${orderId}`,
+				orderId,
+				method: 'wallet',
+				state: 'received',
+				amountINR: 2_500,
+				currency: 'INR',
+				amount: 2_500,
+				reference: 'wallet',
+				receivedOn: '2026-12-24',
+				recordedBy: null,
+				recordedAt: NOW.toISOString(),
+			}),
+		);
 
 	it(
 		'places an order its coupon covers whole, once, when eight presses arrive together',
@@ -277,21 +294,7 @@ describe.skipIf(!hasMongoEnv())('an order with nothing due is placed once (repli
 
 	it('places an order the wallet paid in full, once, by the same rule', { timeout: 120_000 }, async () => {
 		const made = await orders.create(order('ord_wallet', 0), null);
-		await payments.save(
-			OrderPayment.parse({
-				id: 'pay_wallet',
-				orderId: 'ord_wallet',
-				method: 'wallet',
-				state: 'received',
-				amountINR: 2_500,
-				currency: 'INR',
-				amount: 2_500,
-				reference: 'wallet',
-				receivedOn: '2026-12-24',
-				recordedBy: null,
-				recordedAt: NOW.toISOString(),
-			}),
-		);
+		await fromTheWallet('ord_wallet');
 		const results = await raceAtOnce(8, () => copy().placeWhenNothingDue(made, NOW));
 		expect(results.filter((result) => !result.ok)).toEqual([]);
 		const after = await stored('ord_wallet');
@@ -300,6 +303,39 @@ describe.skipIf(!hasMongoEnv())('an order with nothing due is placed once (repli
 		expect(seen.placings).toBe(1);
 		expect(seen.told).toEqual(['awaiting_payment→placed']);
 		expect(await PaymentAttemptModel.countDocuments({ orderId: 'ord_wallet' })).toBe(0);
+	});
+
+	it(
+		'places it at the end of its hold when the server stopped after Pay made it, its pieces still kept',
+		{ timeout: 120_000 },
+		async () => {
+			await orders.create(order('ord_stopped', 0), null);
+			await fromTheWallet('ord_stopped');
+			await orders.create(order('ord_unpaid', 0), null);
+			const rounds = await raceAtOnce(2, () => copy().sweep(new Date('2026-12-24T05:16:00.000Z')));
+			expect(rounds.filter((round) => !round.ok)).toEqual([]);
+
+			const placed = await stored('ord_stopped');
+			expect(placed).toMatchObject({ status: 'placed', paymentStatus: 'paid', holdUntil: null });
+			expect(placed.lines.map((line) => line.held)).toEqual([true]);
+			expect(seen).toMatchObject({ placings: 1, told: ['awaiting_payment→placed'] });
+			// One with something due lets its pieces go, as ever.
+			const waiting = await stored('ord_unpaid');
+			expect(waiting).toMatchObject({ status: 'awaiting_payment', holdUntil: null });
+			expect(waiting.lines.map((line) => line.held)).toEqual([false]);
+		},
+	);
+
+	it('never places an order whose pieces went back on sale', { timeout: 120_000 }, async () => {
+		const gone = order('ord_gone', 0);
+		const made = await orders.create(
+			{ ...gone, lines: gone.lines.map((line) => ({ ...line, held: false })) },
+			null,
+		);
+		await fromTheWallet('ord_gone');
+		expect((await copy().placeWhenNothingDue(made, NOW)).status).toBe('awaiting_payment');
+		expect(await stored('ord_gone')).toMatchObject({ status: 'awaiting_payment', revision: made.revision });
+		expect(seen.placings).toBe(0);
 	});
 
 	it('leaves an order with something still due exactly as it is', { timeout: 120_000 }, async () => {

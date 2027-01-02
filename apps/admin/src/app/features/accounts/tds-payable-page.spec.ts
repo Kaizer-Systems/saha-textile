@@ -18,6 +18,7 @@ import { dayRules } from '@core/date-rules/day-rules.testing';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { menu } from '@shared/data/menu';
+import { choose, isList, nameOf, optionsOf } from '@shared/ui/select/select.testing';
 
 import routes from './edocs.routes';
 import { TdsFiledPopup } from './tds-filed-popup';
@@ -338,8 +339,9 @@ async function payable(options: Options = {}) {
 		document.querySelector(`.tds-test-modal ${selector}`) as T | null;
 	const enter = async (selector: string, value: string) => {
 		const box = modal(selector) as HTMLInputElement;
+		if (isList(box)) return choose(box, value);
 		box.value = value;
-		box.dispatchEvent(new Event(box instanceof HTMLSelectElement ? 'change' : 'input'));
+		box.dispatchEvent(new Event('input'));
 		await settle();
 	};
 	return {
@@ -452,9 +454,10 @@ describe('TDS payable (B3)', () => {
 			bank: 'led_hdfc',
 		});
 		expect(modal('h5')?.textContent?.trim()).toBe('194J for 2026-11');
-		expect(
-			[...(modal<HTMLSelectElement>('#tds_challan_bank')?.options ?? [])].map((o) => o.textContent?.trim()),
-		).toEqual(['HDFC current', 'SBI current']);
+		expect(optionsOf(modal('#tds_challan_bank')).map((o) => o.textContent?.trim())).toEqual([
+			'HDFC current',
+			'SBI current',
+		]);
 		const save = () => (modal<HTMLButtonElement>('#tds_challan_save') as HTMLButtonElement).disabled;
 		expect([page.ready(), save()]).toEqual([false, true]);
 		await enter('#tds_challan_cin', '0510');
@@ -628,7 +631,7 @@ describe('TDS payable (B3)', () => {
 		const { page, el, modal, settle, modals } = await payable({ chart: { groups: [], ledgers: [] } });
 		(el.querySelector('#tds_challan_2026-10_194C') as HTMLButtonElement).click();
 		await settle();
-		expect([page.challan()?.bank, modal<HTMLSelectElement>('#tds_challan_bank')?.options.length]).toEqual(['', 0]);
+		expect([page.challan()?.bank, optionsOf(modal('#tds_challan_bank')).length]).toEqual(['', 0]);
 		modal<HTMLButtonElement>('.btn-close')?.click();
 		const cancel = [...document.querySelectorAll('.tds-test-modal .modal-footer button')].find(
 			(b) => b.textContent?.trim() === 'cancel',
@@ -715,10 +718,9 @@ describe('the TDS return’s working (B3)', () => {
 		const { el, rows, settle, gateway } = await payable({
 			deductions: (quarter: string) => of(quarter === '2026-Q3' ? DEDUCTIONS : []),
 		});
-		const pick = el.querySelector('#tds_quarter') as HTMLSelectElement;
-		expect(pick.getAttribute('aria-label')).toBe('tds_quarter');
-		pick.value = '2025-Q4';
-		pick.dispatchEvent(new Event('change'));
+		const pick = el.querySelector('#tds_quarter') as HTMLElement;
+		expect(nameOf(pick)).toBe('tds_quarter');
+		choose(pick, '2025-Q4');
 		await settle();
 		expect([gateway.quarter.mock.lastCall, rows('tds_26q')]).toEqual([['2025-Q4'], [['tds_26q_none']]]);
 		expect((el.querySelector('#tds_26q_export') as HTMLButtonElement).disabled).toBe(true);

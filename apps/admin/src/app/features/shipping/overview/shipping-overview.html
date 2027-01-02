@@ -56,13 +56,18 @@
 			[labelClass]="'form-label-title col-sm-3 mb-0'"
 			[gridClass]="'col-sm-9'"
 		>
-			<select
-				class="form-select"
+			<select2
+				class="custom-select keep-case"
 				id="ship_home_country"
+				[title]="'ship_home_country' | transloco"
+				value=""
 				disabled
 			>
-				<option>{{ 'ship_country_' + current.homeCountry | transloco }}</option>
-			</select>
+				<ng-option
+					value=""
+					[label]="'ship_country_' + current.homeCountry | transloco"
+				/>
+			</select2>
 			<p class="help-text">{{ 'ship_home_country_help' | transloco }}</p>
 		</app-form-fields>
 		<app-form-fields
@@ -71,16 +76,23 @@
 			[labelClass]="'form-label-title col-sm-3 mb-0'"
 			[gridClass]="'col-sm-9'"
 		>
-			<select
-				class="form-select"
+			<select2
+				class="custom-select keep-case"
 				id="ship_mixed_rule_sets"
+				[title]="'ship_mixed_rule_sets' | transloco"
+				[value]="current.mixedRuleSets"
 				[disabled]="!canEdit()"
-				[ngModel]="current.mixedRuleSets"
-				(ngModelChange)="setMixed($event)"
+				(update)="setMixed($any($event.value))"
 			>
-				<option value="sum">{{ 'ship_mixed_sum' | transloco }}</option>
-				<option value="highest">{{ 'ship_mixed_highest' | transloco }}</option>
-			</select>
+				<ng-option
+					value="sum"
+					[label]="'ship_mixed_sum' | transloco"
+				/>
+				<ng-option
+					value="highest"
+					[label]="'ship_mixed_highest' | transloco"
+				/>
+			</select2>
 			<p class="help-text">
 				{{ 'ship_mixed_rule_sets_help' | transloco }} {{ 'ship_mixed_rule_sets_other' | transloco: { other:
 				('ship_mixed_' + (current.mixedRuleSets === 'sum' ? 'highest' : 'sum') | transloco).toLowerCase() } }}

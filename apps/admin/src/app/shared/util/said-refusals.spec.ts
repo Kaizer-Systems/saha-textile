@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
-import { SAID_REFUSALS, refusedField, refusedParts, saidRefusalKey } from './said-refusals';
+import { SAID_NAMED, SAID_REFUSALS, refusedField, refusedParts, saidRefusal, saidRefusalKey } from './said-refusals';
 import bn from '../../../../public/assets/i18n/bn.json';
 import en from '../../../../public/assets/i18n/en.json';
 
@@ -57,9 +57,26 @@ describe('the refusals every page says the same way', () => {
 		expect(saidRefusalKey(new Error('down'))).toBeNull();
 	});
 
+	it('finds the refusals whose words stand under another key', () => {
+		expect(saidRefusalKey(refused('pin_unknown'))).toBe('ord_pin_unknown');
+		expect(saidRefusalKey(refused('size_needed'))).toBe('refused_choices_needed');
+	});
+
+	it('gives the sentence with the figures that came with the refusal, and nothing for any other failure', () => {
+		const say = vi.fn((key: string) => key);
+		const short = { code: 'password_too_short', message: 'In English', path: ['password'], params: { least: 12 } };
+		expect(saidRefusal({ error: { error: { issues: [short] } } }, { translate: say as never })).toBe(
+			'refused_password_too_short',
+		);
+		expect(say).toHaveBeenCalledWith('refused_password_too_short', { least: 12 });
+		expect(saidRefusal(new Error('down'), { translate: say as never })).toBeNull();
+	});
+
 	it('has words for each of them in both languages', () => {
 		const words: Record<string, string>[] = [en, bn];
 		for (const code of SAID_REFUSALS)
 			for (const language of words) expect(language[`refused_${code}`], code).toBeTruthy();
+		for (const key of Object.values(SAID_NAMED))
+			for (const language of words) expect(language[key], key).toBeTruthy();
 	});
 });

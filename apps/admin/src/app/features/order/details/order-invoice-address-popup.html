@@ -68,20 +68,29 @@
 			<label
 				class="form-label"
 				for="inv_state"
+				id="inv_state_label"
 			>
 				{{ 'ord_state' | transloco }}
 			</label>
-			<select
-				class="form-select"
+			<select2
+				class="custom-select keep-case"
 				id="inv_state"
-				[ngModel]="subdivisionCode()"
-				(ngModelChange)="subdivisionCode.set($event)"
+				ariaLabelledby="inv_state_label"
+				[value]="subdivisionCode()"
+				[minCountForSearch]="0"
+				(update)="subdivisionCode.set($any($event.value))"
 			>
-				<option value="">{{ 'ord_choose' | transloco }}</option>
+				<ng-option
+					value=""
+					[label]="'ord_choose' | transloco"
+				/>
 				@for (state of states(); track state.code) {
-				<option [value]="state.code">{{ state.name }}</option>
+				<ng-option
+					[value]="state.code"
+					[label]="state.name"
+				/>
 				}
-			</select>
+			</select2>
 		</div>
 		<div class="col-md-4">
 			<label
@@ -132,19 +141,24 @@
 			<label
 				class="form-label"
 				for="inv_confirmed"
+				id="inv_confirmed_label"
 			>
 				{{ 'ord_confirmed_how' | transloco }}
 			</label>
-			<select
-				class="form-select"
+			<select2
+				class="custom-select keep-case"
 				id="inv_confirmed"
-				[ngModel]="confirmedHow()"
-				(ngModelChange)="confirmedHow.set($event)"
+				ariaLabelledby="inv_confirmed_label"
+				[value]="confirmedHow()"
+				(update)="confirmedHow.set($any($event.value))"
 			>
 				@for (choice of confirmedChoices; track choice) {
-				<option [value]="choice">{{ 'ord_confirmed_' + choice | transloco }}</option>
+				<ng-option
+					[value]="choice"
+					[label]="'ord_confirmed_' + choice | transloco"
+				/>
 				}
-			</select>
+			</select2>
 		</div>
 	</div>
 	@if (error(); as problem) {

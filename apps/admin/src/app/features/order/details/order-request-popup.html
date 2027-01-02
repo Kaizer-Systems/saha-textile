@@ -116,6 +116,7 @@
 			<label
 				class="form-label"
 				for="req_days"
+				id="req_days_label"
 			>
 				{{ 'ord_valid_for' | transloco }}
 			</label>
@@ -129,18 +130,20 @@
 			/>
 			<p class="help-text mb-0">{{ 'ord_valid_foreign_help' | transloco: { hours: hours } }}</p>
 			} @else {
-			<select
-				class="form-select"
+			<select2
+				class="custom-select keep-case"
 				id="req_days"
-				[ngModel]="validDays()"
-				(ngModelChange)="validDays.set($event)"
+				ariaLabelledby="req_days_label"
+				[value]="validDays()"
+				(update)="validDays.set($any($event.value))"
 			>
 				@for (days of dayChoices(); track days) {
-				<option [ngValue]="days">
-					{{ (days === 1 ? 'ord_days_one' : 'ord_days') | transloco: { days: days } }}
-				</option>
+				<ng-option
+					[value]="days"
+					[label]="(days === 1 ? 'ord_days_one' : 'ord_days') | transloco: { days: days }"
+				/>
 				}
-			</select>
+			</select2>
 			}
 		</div>
 		<div class="col-md-6">

@@ -5,12 +5,12 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbNavModule } from '@ng-bootstrap/ng-bootstrap';
 import { todayInIndia } from '@saha-textile/core-domain/days';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { BANK_KEYS, BanksGateway } from '@core/accounts/banks.gateway';
 import { dateRefusal } from '@core/date-rules/date-refusal';
 import { FxGateway, LAUNCH_SYMBOLS, PAYMENT_ROUTING_KEY, injectPaymentRoutingQuery } from '@core/fx/fx.gateway';
-import { apiIssues } from '@core/purchasing/purchasing-format';
 import { staleSave, staleSaveText } from '@core/shipping/shipping.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -18,6 +18,7 @@ import { DateBox } from '@shared/ui/date-box/date-box';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
 import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 import { injectLocationReach } from '@shared/util/location-reach';
+import { saidRefusal } from '@shared/util/said-refusals';
 
 import type {
 	GatewayBank,
@@ -48,7 +49,16 @@ export function nextBanks(saved: readonly GatewayBank[], bankAccountId: string, 
 @Component({
 	selector: 'app-payment-routing',
 	templateUrl: './payment-routing.html',
-	imports: [DateBox, FormFields, FormsModule, NgbNavModule, ReadFailed, TranslocoModule],
+	imports: [
+		DateBox,
+		FormFields,
+		FormsModule,
+		NgbNavModule,
+		ReadFailed,
+		Select2,
+		Select2OptionDirective,
+		TranslocoModule,
+	],
 })
 export class PaymentRouting {
 	private readonly gateway = inject(FxGateway);
@@ -221,11 +231,10 @@ export class PaymentRouting {
 			this.notifier.showSuccess(this.transloco.translate('pay_saved'));
 		} catch (error) {
 			const stale = staleSave(error);
-			const paidInto = apiIssues(error)[0]?.code === 'pay_bank_paid_into';
 			this.notifier.showError(
 				stale
 					? staleSaveText(stale, 'fx_err', say)
-					: (dateRefusal(error, say) ?? say(paidInto ? 'pay_bank_paid_into' : 'pay_save_failed')),
+					: (dateRefusal(error, say) ?? saidRefusal(error, this.transloco) ?? say('pay_save_failed')),
 			);
 		} finally {
 			this.saving.set(false);

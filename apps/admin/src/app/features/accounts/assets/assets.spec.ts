@@ -25,6 +25,7 @@ import { LocationsGateway } from '@core/locations/locations.gateway';
 import { ExpenseBillsGateway } from '@core/purchasing/expense-bills.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { choose, isList, optionsOf } from '@shared/ui/select/select.testing';
 
 import { AssetFormPage, assetCostLedgers, monthlySlm, payingLedgers } from './asset-form';
 import { AssetsRegisterPage, bookValue } from './assets-register';
@@ -288,8 +289,9 @@ const all = (fixture: { nativeElement: HTMLElement }, selector: string) =>
 	[...fixture.nativeElement.querySelectorAll(selector)] as HTMLElement[];
 const enter = (control: HTMLElement | null, value: string) => {
 	const box = control as HTMLInputElement;
+	if (isList(box)) return choose(box, value);
 	box.value = value;
-	box.dispatchEvent(new Event(box instanceof HTMLSelectElement ? 'change' : 'input'));
+	box.dispatchEvent(new Event('input'));
 };
 
 /** Whatever language a case spoke, the next one reads dates in English. */
@@ -624,7 +626,7 @@ describe('adding an asset (R2)', () => {
 	it('picks the first active location, sets the residual from the cost, and takes a kind’s presets', async () => {
 		const { fixture, page } = await blank();
 		expect(page.locationId()).toBe('l1');
-		expect(all(fixture, '#asset_location option').map((o) => (o as HTMLOptionElement).value)).toEqual(['l1', 'l2']);
+		expect(optionsOf(el(fixture, '#asset_location')).map((o) => o.value)).toEqual(['l1', 'l2']);
 		enter(el(fixture, '#asset_cost'), '50000');
 		expect([page.cost(), page.residual()]).toEqual([50_000, 2_500]);
 		enter(el(fixture, '#asset_kind'), 'computers');
@@ -701,7 +703,7 @@ describe('adding an asset (R2)', () => {
 		radios[1]?.dispatchEvent(new Event('change'));
 		await settle(fixture);
 		expect(page.acquisition()).toBe('post');
-		expect(all(fixture, '#asset_paid_from option').map((o) => (o as HTMLOptionElement).value)).toEqual([
+		expect(optionsOf(el(fixture, '#asset_paid_from')).map((o) => o.value)).toEqual([
 			'',
 			'cash',
 			'hdfc',
@@ -909,6 +911,13 @@ describe('changing and disposing of an asset (R2, R4)', () => {
 		expect(refused.notifier.showSuccess).not.toHaveBeenCalled();
 		const booked = await saved();
 		expect(el(booked.fixture, '#asset_undo_purchase')).toBeNull();
+	});
+
+	it('keeps the cost ledger of an asset whose purchase was posted here when the rest is changed', async () => {
+		const { page, calls } = await saved({ one: vi.fn(() => of(asset({ acquisitionVoucherId: 'jv_7' }))) });
+		await page.save();
+		const [, edit] = calls.update.mock.lastCall as unknown as [string, Record<string, unknown>];
+		expect(edit).not.toHaveProperty('assetLedgerId');
 	});
 
 	it('sends nothing for an asset that could not be read', async () => {

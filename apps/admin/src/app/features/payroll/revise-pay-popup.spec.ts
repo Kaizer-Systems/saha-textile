@@ -10,6 +10,7 @@ import { PAYROLL_KEYS, PayrollGateway } from '@core/accounts/payroll.gateway';
 import { shippedWords } from '@core/accounts/shipped-words.testing';
 import { dayLimits, pickDay } from '@core/date-rules/day-limits.testing';
 import { NotificationService } from '@data-access/services/notification.service';
+import { choose, isList } from '@shared/ui/select/select.testing';
 
 import { ExtraDayArrearsPopup } from './extra-day-arrears-popup';
 import { PAYROLL_REFUSALS } from './payroll-refusals.testing';
@@ -89,8 +90,11 @@ function mount(gateway: Record<string, unknown> = {}) {
 	const find = <T extends HTMLElement = HTMLInputElement>(selector: string) =>
 		fixture.nativeElement.querySelector(selector) as T | null;
 	const enter = async (box: Element | null, value: string) => {
-		(box as HTMLInputElement).value = value;
-		box?.dispatchEvent(new Event(box instanceof HTMLSelectElement ? 'change' : 'input'));
+		if (isList(box)) choose(box, value);
+		else {
+			(box as HTMLInputElement).value = value;
+			box?.dispatchEvent(new Event('input'));
+		}
 		await settle(fixture);
 	};
 	const pick = async (id: string) => {

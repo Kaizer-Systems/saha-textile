@@ -3,7 +3,13 @@ import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
-import { Select2, Select2Data, Select2SearchEvent, Select2UpdateEvent } from 'ng-select2-component';
+import {
+	Select2,
+	Select2Data,
+	Select2OptionDirective,
+	Select2SearchEvent,
+	Select2UpdateEvent,
+} from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { currencyDisplayName } from '@core/fx/fx.gateway';
@@ -62,6 +68,7 @@ export function buyerLabel(buyer: DraftBuyer): string {
 		HasPermissionDirective,
 		RupeesPipe,
 		Select2,
+		Select2OptionDirective,
 		TitleCaseDirective,
 		TranslocoModule,
 	],

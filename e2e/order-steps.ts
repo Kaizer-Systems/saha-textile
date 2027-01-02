@@ -2,7 +2,7 @@ import { expect, type Locator, type Page } from '@playwright/test';
 
 import { type AdminApi, indianToday, type Json, UPI_METHOD } from './business-setup';
 import { withDatabase } from './database';
-import { ADMIN, typeInPicker } from './support';
+import { ADMIN, pickFrom, typeInPicker } from './support';
 
 /**
  * An order worked through the admin API, for the specs that look at what comes after: placed for one piece, packed from
@@ -112,7 +112,7 @@ export async function takeByUpi(on: Page | Locator, form: 'pay_ck' | 'pay' | 're
 	// Create order draws its own cards; the pop-ups share theirs.
 	const upi = on.locator(form === 'pay_ck' ? `#pay_${UPI_METHOD}` : `#${form}_method_${UPI_METHOD}`);
 	await expect(where.or(upi).first()).toBeVisible();
-	if (await where.isVisible()) await where.selectOption('online');
+	if (await where.isVisible()) await pickFrom(where, 'Not at a store');
 	await upi.check();
 }
 

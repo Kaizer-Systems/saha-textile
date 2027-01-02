@@ -47,6 +47,7 @@ export * from './auth-internal';
 export * from './signup';
 export * from './oauth';
 export * from './admin-auth';
+export * from './admin-bell';
 export * from './admin-user';
 export * from './admin-customer';
 export * from './consent';

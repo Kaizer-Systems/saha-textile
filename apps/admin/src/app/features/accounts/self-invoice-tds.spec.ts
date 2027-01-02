@@ -17,6 +17,7 @@ import { TdsGateway } from '@core/accounts/tds.gateway';
 import { dayRules } from '@core/date-rules/day-rules.testing';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { choose } from '@shared/ui/select/select.testing';
 
 import { SelfInvoicePage } from './self-invoice-page';
 
@@ -137,9 +138,8 @@ async function selfInvoice() {
 		await redraw();
 	};
 	const pick = async (key: string) => {
-		const section = modal<HTMLSelectElement>('#tds_section') as HTMLSelectElement;
-		section.value = key;
-		section.dispatchEvent(new Event('change'));
+		const section = modal<HTMLElement>('#tds_section') as HTMLElement;
+		choose(section, key);
 		await redraw();
 	};
 	return { fixture, page: fixture.componentInstance, tds, pay, modal, openPay, pick, redraw, views };

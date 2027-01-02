@@ -17,6 +17,7 @@ import {
 	SHOP,
 	buyBoxReady,
 	openDropdown,
+	pickFrom,
 	signedIn,
 	typeInPicker,
 } from './support';
@@ -260,7 +261,7 @@ test.describe('From a paid order to its tax invoice, when a piece can’t go or 
 		await expect(popup(page)).toContainText(`Give back ${rupees(held)}`);
 		await expect(popup(page).locator('#gb_go')).toBeDisabled();
 		// The table for a desktop and the cards for a phone are both in the page; the one on show is filled in.
-		await popup(page).locator('select[id$="_asked_how"]:visible').selectOption('whatsapp');
+		await pickFrom(popup(page).locator('select2[id$="_asked_how"]:visible'), 'WhatsApp message');
 		await popup(page).locator('input[id$="_asked_words"]:visible').fill('Please keep it in my wallet');
 		await popup(page).locator('#gb_go').click();
 		await expect(popup(page)).toHaveCount(0);

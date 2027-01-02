@@ -131,6 +131,11 @@ export interface SupplierRepository {
 	 * it then cannot be deleted, nor stop being a supplier.
 	 */
 	hasDocuments(id: string): Promise<boolean>;
+	/**
+	 * Whether anything names the party, on either side: a paper of `hasDocuments`, a payment to it, an opening balance or
+	 * money of its account, an order it placed. One record is the supplier and the customer, so it then can't be deleted.
+	 */
+	hasDealings(id: string, context?: TransactionContext): Promise<boolean>;
 	/** Raises `GstinTakenError` when another party holds the GSTIN (the index decides between two saves at once). */
 	/** Never writes `prepaidUses`: a form open since before a use would put the old list back (`addPrepaidUse`). */
 	save(supplier: Supplier, context?: TransactionContext): Promise<void>;

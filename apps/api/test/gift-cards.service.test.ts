@@ -754,7 +754,12 @@ describe('refunds back to the gift card balance', () => {
 			[100, '2027-04-05'],
 		]);
 		expect(back.payment.giftCardDraws?.map((d) => d.refundedINR)).toEqual([100, 1_000]);
+		// Both end on one day, and each has its line: what they add up to is what the card was given back.
 		const refunds = made.store.entries.filter((e) => e.kind === 'refund');
+		expect(refunds.map((e) => [e.amountINR, e.key])).toEqual([
+			[1_000, 'creditNote:cn_1:refund:b'],
+			[100, 'creditNote:cn_1:refund:a'],
+		]);
 		expect(refunds[0]).toMatchObject({
 			customerId: 'cus_1',
 			until: '2027-04-05',
@@ -832,9 +837,12 @@ describe('a credit note’s refund reversed: its gift card lots taken back (B7-E
 		await made.service.takeBackRefund([back.payment], back.lots, { ...input, round: 1 }, tx, AT);
 		expect(made.store.entries.filter((e) => e.kind === 'refund_undone')).toHaveLength(2);
 		expect(await made.service.refundLotsWhole(document, back.lots)).toBe(false);
-		// Refunded again in round 1: its entries key their round.
-		await made.service.refundToCards(back.payment, 100, { ...input, round: 1 }, tx, AT);
-		expect(made.store.entries.at(-1)?.key).toBe(`creditNote:cn_1:refund~1:${card.id}:2027-04-05`);
+		// Refunded again in round 1: its entries key their round, one for each lot the money was drawn from.
+		await made.service.refundToCards(changed[0] as OrderPayment, 1_100, { ...input, round: 1 }, tx, AT);
+		expect(made.store.entries.slice(-2).map((e) => [e.amountINR, e.key])).toEqual([
+			[1_000, 'creditNote:cn_1:refund~1:b'],
+			[100, 'creditNote:cn_1:refund~1:a'],
+		]);
 	});
 
 	it('refuses while any of a new lot was spent, and takes nothing from a card nobody holds but its own', async () => {
@@ -936,8 +944,8 @@ describe('B10-PROMO: promotional gift card money back on a cancel or a refund', 
 		]);
 		const refunds = made.store.entries.filter((e) => e.kind === 'refund');
 		expect(refunds.map((e) => [e.promotional, e.key])).toEqual([
-			[false, `refundVoucher:rf_1:refund:${card.id}:2027-04-05`],
-			[true, `refundVoucher:rf_1:refund:${promo.card.id}:2027-03-31:promo`],
+			[false, 'refundVoucher:rf_1:refund:a'],
+			[true, 'refundVoucher:rf_1:refund:lot_promo'],
 		]);
 		// B7-ED5: the promotional lot is undone the same way while unspent, its draw lowered, its move promotional.
 		expect(await made.service.refundLotsWhole(document, back.lots)).toBe(true);
@@ -1090,8 +1098,9 @@ describe('B10-PROMO: promotional gift card money back on a cancel or a refund', 
 		const ended = { ...(given.backs[1] as GiftCardPromoBack), lotId: null, ended: true };
 		const order2 = { ...order, giftCardDiscounts: given.draws };
 		const key = { key: 'creditNote:cn_1:promo_undone~2', by: 'adm_1' };
-		const draws = await made.service.takeBackPromo(order2, [...given.backs, ended, stray], key, tx, NOW);
-		expect(draws.map((d) => d.refundedINR)).toEqual([0, 0]);
+		const off = await made.service.takeBackPromo(order2, [...given.backs, ended, stray], key, tx, NOW);
+		expect(off.draws.map((d) => d.refundedINR)).toEqual([0, 0]);
+		expect(off.taken).toEqual([100_000, 20_000, 20_000, 20_000]);
 		expect(lots.map((l) => made.store.lots.get(l.id)?.leftINR)).toEqual([0, 0]);
 		const undone = made.store.entries.filter((e) => e.kind === 'refund_undone');
 		expect(undone.map((e) => [e.amountINR, e.promotional, e.document?.id, e.key])).toEqual([
@@ -1099,7 +1108,8 @@ describe('B10-PROMO: promotional gift card money back on a cancel or a refund', 
 			[-200, true, 'cn_1', `creditNote:cn_1:promo_undone~2:${given.backs[1]?.lotId}`],
 		]);
 		// Run again: its keys are claimed, nothing moves twice; the lots are no longer whole for another undo.
-		await made.service.takeBackPromo(order2, given.backs, key, tx, NOW);
+		const again = await made.service.takeBackPromo(order2, given.backs, key, tx, NOW);
+		expect(again.taken).toEqual(off.taken.slice(0, 2));
 		expect(made.store.entries.filter((e) => e.kind === 'refund_undone')).toHaveLength(2);
 		expect(await made.service.promoLotsWhole(given.backs)).toBe(false);
 		expect(await made.service.promoLotsWhole([{ cardId: promo.card.id, lotId: 'missing' }, ended])).toBe(false);
@@ -1127,6 +1137,46 @@ describe('B10-PROMO: promotional gift card money back on a cancel or a refund', 
 				NOW,
 			),
 		).rejects.toThrow('credit_note_refund_undo_refused:gift_card_spent');
+	});
+
+	it('takes what is still there for a note undone by a debit note, and says what was not', async () => {
+		const { made, promo } = await holding();
+		const order = { id: 'ord_buy', orderNumber: 'X', giftCardDiscounts: [promoDraw(promo.card.id)] };
+		const givenBack = async (note: string, left: number | null) => {
+			const key = { key: `creditNote:${note}:promo~0`, reason: 'credit_note' as const, by: null };
+			const given = await made.service.givePromoBack(order, 50_000, key, tx, NOW);
+			const lot = made.store.lots.get(given.backs[0]?.lotId as string) as GiftCardLot;
+			if (left === null) made.store.lots.delete(lot.id);
+			else made.store.lots.set(lot.id, { ...lot, leftINR: left });
+			const input = { key: `debitNote:${note}`, by: 'adm_1', spentStays: true };
+			const off = await made.service.takeBackPromo(
+				{ ...order, giftCardDiscounts: given.draws },
+				given.backs,
+				input,
+				tx,
+				NOW,
+			);
+			return {
+				taken: off.taken,
+				out: off.draws.map((draw) => draw.refundedINR),
+				left: made.store.lots.get(lot.id)?.leftINR,
+				said: made.store.entries.at(-1),
+			};
+		};
+		const before = order.giftCardDiscounts[0]?.refundedINR as number;
+		// ₹380 of the ₹500 spent: ₹120 comes off, and the draw still says ₹380 went back.
+		const part = await givenBack('cn_3', 120);
+		expect(part).toMatchObject({ taken: [12_000], out: [before + 380], left: 0 });
+		expect(part.said).toMatchObject({ kind: 'refund_undone', amountINR: -120, notTakenINR: 380 });
+		expect(part.said?.customerId).not.toBeNull();
+		// All of it spent: a line in the card's history, and none on its holder's statement.
+		const none = await givenBack('cn_4', 0);
+		expect(none).toMatchObject({ taken: [0], out: [before + 500], left: 0 });
+		expect(none.said).toMatchObject({ kind: 'refund_undone', amountINR: 0, notTakenINR: 500, customerId: null });
+		// None of it spent: nothing more is said.
+		expect((await givenBack('cn_5', 500)).said).not.toHaveProperty('notTakenINR');
+		// A balance that is not there any more holds nothing.
+		expect((await givenBack('cn_6', null)).taken).toEqual([0]);
 	});
 
 	it('gives promotional money back to a card nobody holds, with no account balance', async () => {
@@ -1626,6 +1676,26 @@ describe('the round: issue, send, lapse, remind, bring chips up to date', () => 
 		expect(late.lapsed).toBe(2);
 		expect(made.books.giftCardsLapsed).not.toHaveBeenCalled();
 		expect(made.store.entries.at(-1)).toMatchObject({ customerId: null, balanceINR: 0, promotional: true });
+		// Money given back to a lot that has lapsed lapses again: a line and a journal of its own.
+		const again = await holding();
+		await again.made.service.sweep(new Date('2027-01-11T00:00:00.000Z'));
+		const [past] = [...again.made.store.lots.values()].filter((row) => row.expiresOn === '2027-01-10');
+		for (const back of [300, 200]) {
+			await again.made.store.giveToLot(past?.id as string, back * 100);
+			expect((await again.made.service.sweep(new Date('2027-01-11T00:05:00.000Z'))).lapsed).toBe(1);
+			expect(again.made.books.giftCardsLapsed).toHaveBeenLastCalledWith(
+				'2027-01-10',
+				back * 100,
+				{ id: 'led_gc' },
+				tx,
+			);
+		}
+		const lines = again.made.store.entries.filter((entry) => entry.kind === 'expired');
+		expect(lines.map((entry) => [entry.key, entry.amountINR])).toEqual([
+			[`lot:${past?.id}:expired`, -2_000],
+			[`lot:${past?.id}:expired:2`, -300],
+			[`lot:${past?.id}:expired:3`, -200],
+		]);
 		// A lot another round emptied meanwhile is passed over.
 		const raced = await holding();
 		const due = await raced.made.store.lapseDue('2027-01-11');

@@ -26,6 +26,7 @@ import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { TitleCaseDirective } from '@shared/directives/title-case.directive';
 import { DateBox } from '@shared/ui/date-box/date-box';
 import { injectLocationReach } from '@shared/util/location-reach';
+import { saidRefusal } from '@shared/util/said-refusals';
 
 import { CompanyTurnover } from './company-turnover';
 
@@ -48,6 +49,19 @@ const COMPANY_REFUSALS: readonly string[] = [
 	'company_profile_needed',
 	'company_edit_needed',
 	'kind_locked_books_exist',
+	// What the page finds itself before it sends (`companyProblems`), should the API find it all the same.
+	'proprietor_needed',
+	'partners_two_or_more',
+	'partner_shares_total_100',
+	'llp_two_designated_partners',
+	'opc_one_shareholder',
+	'opc_nominee_needed',
+	'company_two_directors',
+	'company_one_director',
+	'cin_needed',
+	'llpin_needed',
+	'paid_up_over_authorised',
+	'deed_dates_out_of_order',
 	'location_out_of_scope',
 ];
 
@@ -206,7 +220,7 @@ export class CompanyProfileSettings {
 		const wrongDay = dateRefusal(error, (key, params) => this.transloco.translate(key, params ?? {}));
 		if (wrongDay) return wrongDay;
 		const code = [refusalCode(error), apiProblem(error, '')].find((said) => COMPANY_REFUSALS.includes(said));
-		if (!code) return this.transloco.translate('company_save_failed');
+		if (!code) return saidRefusal(error, this.transloco) ?? this.transloco.translate('company_save_failed');
 		const { first, from, count } = apiIssueParams(error);
 		const day = (on: unknown) => (on ? shortDate(String(on)) : '');
 		return this.transloco.translate(`co_problem_${code}`, { first: day(first), from: day(from), count });

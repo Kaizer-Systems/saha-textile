@@ -117,6 +117,16 @@ export class MongoShippingRuleRepository implements ShippingRuleRepository {
 		return result.matchedCount > 0;
 	}
 
+	async holdRuleSet(id: string): Promise<boolean> {
+		// Nothing of the rule set itself changed, so its revision and the time of its last change stay.
+		const held = await ShippingRuleSetModel.updateOne(
+			{ _id: id, activeVersion: { $ne: null } },
+			{ $inc: { claims: 1 } },
+			{ session: sessionFrom() },
+		).exec();
+		return held.matchedCount > 0;
+	}
+
 	async deleteRuleSet(id: string, expectedRevision: number): Promise<boolean> {
 		const result = await ShippingRuleSetModel.deleteOne(
 			{ _id: id, revision: expectedRevision },
@@ -190,7 +200,10 @@ export class MongoShippingRuleRepository implements ShippingRuleRepository {
 	}
 
 	async getSettings(): Promise<ShippingSettings | null> {
-		const doc = await ShippingProviderConfigModel.findById(SETTINGS_ID).lean().exec();
+		const doc = await ShippingProviderConfigModel.findById(SETTINGS_ID)
+			.session(sessionFrom() ?? null)
+			.lean()
+			.exec();
 		if (!doc) return null;
 		return ShippingSettings.parse({
 			...(doc.settings as Record<string, unknown>),

@@ -99,6 +99,8 @@ export interface ProductVariantRepository {
 	findBySku(sku: string, audience?: CatalogAudience): Promise<ProductVariant | null>;
 	findByOptionSelectionHash(productId: string, hash: string): Promise<ProductVariant | null>;
 	listForProduct(productId: string, audience?: CatalogAudience): Promise<ProductVariant[]>;
+	/** Every variant of a product as the open step leaves it; `listForProduct` reads what was saved before the step. */
+	listInStep(productId: string, context: TransactionContext): Promise<ProductVariant[]>;
 	/** One read for a whole listing. */
 	listForProducts(productIds: readonly string[], audience?: CatalogAudience): Promise<ProductVariant[]>;
 	list(filter: VariantFilter): Promise<Paginated<ProductVariant>>;
@@ -149,6 +151,11 @@ export interface BundlePriceMethodRepository {
 	findById(id: string): Promise<BundlePriceMethod | null>;
 	findByCode(code: string): Promise<BundlePriceMethod | null>;
 	save(method: BundlePriceMethod): Promise<BundlePriceMethod>;
+	/**
+	 * Holds the method for the save of a set priced by it, in that save's step. Deleting it at the same moment meets the
+	 * hold, so whichever comes later runs again with what the other saved. False when the method is gone.
+	 */
+	hold(id: string): Promise<boolean>;
 	deleteById(id: string): Promise<void>;
 }
 

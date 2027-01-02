@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 
 import { withDatabase } from './database';
-import { ADMIN } from './support';
+import { ADMIN, pickFrom } from './support';
 
 /**
  * Product bulk actions and drafts (product bulk actions brief, approved 2026-11-19), on the real
@@ -174,8 +174,8 @@ test.describe('Product list: bulk actions', () => {
 		await tick(page, b.id);
 		await page.locator('#bulk_bulk_sale').click();
 		await expect(page.locator('#product_sale_title')).toContainText('2');
-		await page.locator('#product_sale_event').selectOption('new');
-		await page.locator('#product_sale_rule').selectOption('fixed');
+		await pickFrom(page.locator('#product_sale_event'), 'New sale with these products');
+		await pickFrom(page.locator('#product_sale_rule'), 'Fixed sale price');
 		const boxes = page.locator('#product_sale_preview input[type="number"]');
 		await expect(boxes).toHaveCount(2);
 		await boxes.nth(0).fill('999');

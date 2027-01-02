@@ -13,7 +13,7 @@ import {
 import { withDatabase } from './database';
 import { dayInWords, indianDay, pickDay, tamper } from './date-box';
 import { pastTheScreen } from './phone-width';
-import { ADMIN } from './support';
+import { ADMIN, pickedIn, pickFrom } from './support';
 import { atRest } from './table-columns';
 import { wordKeysOn } from './word-keys';
 
@@ -30,6 +30,8 @@ const run = Date.now().toString(36);
 const today = indianToday();
 const month = today.slice(0, 7);
 const CONTRACTOR = 'contractor_other_payment';
+/** The words of each section's row in the list. */
+const SECTION_ROWS = { [CONTRACTOR]: 'Contractor, others', rent_building: 'Rent of land' } as const;
 let made = 0;
 /** The ledger of the spec's own bank account, which pays every supplier here. */
 let payingBank = '';
@@ -149,8 +151,13 @@ async function trialBalance(api: AdminApi): Promise<Record<string, number>> {
 }
 
 /** Picks the bank that pays, in the pop-ups that ask: an expense bill's and a self-invoice's. */
-const pickBank = (popup: Locator) =>
-	popup.locator('#eb_pay_from, #si_pay_from, #payment_paid_from').selectOption(payingBank);
+async function pickBank(popup: Locator): Promise<void> {
+	const selfInvoice = popup.locator('#si_pay_from');
+	const bill = popup.locator('#eb_pay_from, #payment_paid_from');
+	await expect(selfInvoice.or(bill)).toBeVisible();
+	if (await selfInvoice.isVisible()) await pickFrom(selfInvoice, `Supplier bank ${run}`);
+	else await bill.selectOption(payingBank);
+}
 
 /** Record payment, opened on a page. */
 async function openPopup(page: Page, path: string, button: string): Promise<Locator> {
@@ -169,9 +176,9 @@ async function openPayment(page: Page, path: string, button: string): Promise<Lo
 }
 
 /** Ticks Deduct TDS, picks the section and waits for what the server works out. */
-async function deduct(page: Page, section: string, says: RegExp): Promise<void> {
+async function deduct(page: Page, section: keyof typeof SECTION_ROWS, says: RegExp): Promise<void> {
 	await page.locator('#tds_on').check();
-	await page.locator('#tds_section').selectOption(section);
+	await pickFrom(page.locator('#tds_section'), SECTION_ROWS[section]);
 	await expect(page.locator('#tds_quote')).toHaveText(says);
 }
 
@@ -282,7 +289,7 @@ test.describe('TDS on what suppliers are paid', () => {
 		// Nothing of the bill is left without its TDS, so the box says so, and the rest is paid with it unticked.
 		const rest = await openPayment(page, `/expense-bills/${id}`, '#eb_pay_open');
 		await rest.locator('#tds_on').check();
-		await rest.locator('#tds_section').selectOption(CONTRACTOR);
+		await pickFrom(rest.locator('#tds_section'), SECTION_ROWS[CONTRACTOR]);
 		await expect(rest.locator('#tds_base')).toHaveValue('0');
 		await expect(rest.locator('#tds_wait')).toHaveText(
 			'TDS on this whole bill was deducted earlier. Untick Deduct TDS to pay the rest.',
@@ -520,9 +527,9 @@ test.describe('TDS on what suppliers are paid', () => {
 		const filedOn = indianDay(-1) > over.to ? indianDay(-1) : today;
 		const dayBefore = filedOn === today ? indianDay(-1) : indianDay(-2);
 		await page.goto(`${ADMIN}/accounts/tds`);
-		await expect(page.locator('#tds_quarter')).toHaveValue(running.quarter);
+		await expect(pickedIn(page.locator('#tds_quarter'))).toHaveText(running.quarter);
 		await expect(page.locator('#tds_mark_filed')).toHaveCount(0);
-		await page.locator('#tds_quarter').selectOption(over.quarter);
+		await pickFrom(page.locator('#tds_quarter'), over.quarter);
 		await page.locator('#tds_mark_filed').click();
 		const popup = page.locator('.modal-content');
 		await expect(popup.locator('#tds_filed_figures')).toContainText('3 deductions, ₹8,000.00.');
@@ -552,7 +559,7 @@ test.describe('TDS on what suppliers are paid', () => {
 		// A payment of the quarter entered now: taken, listed, and the return as it was.
 		await deductedThen('late', over.to, 1_000, new Date().toISOString());
 		await page.reload();
-		await page.locator('#tds_quarter').selectOption(over.quarter);
+		await pickFrom(page.locator('#tds_quarter'), over.quarter);
 		await expect(page.locator('#tds_correction')).toContainText('1 deduction, ₹1,000.00, came after');
 		await expect(page.locator('#tds_after tbody tr')).toHaveCount(1);
 		await expect(page.locator('#tds_after')).toContainText(`payment PV/${run}/late`);

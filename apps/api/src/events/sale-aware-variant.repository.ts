@@ -43,6 +43,10 @@ export class SaleAwareVariantRepository implements ProductVariantRepository {
 		return (await this.inner.listForProduct(productId, audience)).map((row) => this.shop(row, audience));
 	}
 
+	listInStep(productId: string, context: TransactionContext) {
+		return this.inner.listInStep(productId, context);
+	}
+
 	async listForProducts(productIds: readonly string[], audience?: CatalogAudience) {
 		return (await this.inner.listForProducts(productIds, audience)).map((row) => this.shop(row, audience));
 	}

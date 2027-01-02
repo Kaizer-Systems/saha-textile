@@ -1,4 +1,5 @@
 import { Component, computed, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormBuilder, FormControl, FormGroup, Validators, ReactiveFormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 
@@ -14,6 +15,7 @@ import { Breadcrumb } from '@shared/ui/breadcrumb/breadcrumb';
 import { Button } from '@shared/ui/button/button';
 import { translatedBreadcrumb } from '@shared/util/breadcrumb-i18n';
 import { phoneCodeOptions } from '@shared/util/phone-code-options';
+import { typedPhone, typedPhoneValidator } from '@shared/util/typed-phone';
 
 /** Which identifier the person is offering. */
 type Channel = 'email' | 'phone';
@@ -89,17 +91,20 @@ export class ForgotPassword {
 	 */
 	public identifier(): string {
 		if (this.channel() === 'email') return String(this.form.value.email ?? '').trim();
-		const dial = String(this.form.value.country_code ?? '91');
-		return `+${dial}${String(this.form.value.phone ?? '').trim()}`;
+		return typedPhone(this.form.value.country_code, this.form.value.phone) ?? '';
 	}
 
 	constructor() {
 		this.form = this.formBuilder.group({
 			email: new FormControl('', [Validators.required, Validators.email]),
-			phone: new FormControl('', [Validators.pattern(/^[0-9]*$/)]),
+			phone: new FormControl(''),
 			country_code: new FormControl('91'),
 		});
 		this.applyChannelValidators('email');
+		// The same digits can be right for one country and wrong for another.
+		this.form.controls['country_code'].valueChanges
+			.pipe(takeUntilDestroyed())
+			.subscribe(() => this.form.controls['phone'].updateValueAndValidity());
 	}
 
 	private get identifierControl() {
@@ -117,9 +122,15 @@ export class ForgotPassword {
 		const phone = this.form.controls['phone'];
 
 		email.setValidators(channel === 'email' ? [Validators.required, Validators.email] : []);
-		phone.setValidators(channel === 'phone' ? [Validators.required, Validators.pattern(/^[0-9]*$/)] : []);
+		phone.setValidators(channel === 'phone' ? [Validators.required, typedPhoneValidator] : []);
 		email.updateValueAndValidity();
 		phone.updateValueAndValidity();
+	}
+
+	/** What the line under the phone box says, as the key of its words; null while nothing is wrong with the number. */
+	get phoneWrong(): string | null {
+		const box = this.form.controls['phone'];
+		return (box.touched && (box.errors?.['phone'] as string | undefined)) || null;
 	}
 
 	selectChannel(channel: Channel): void {

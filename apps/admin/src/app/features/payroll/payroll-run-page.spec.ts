@@ -13,6 +13,7 @@ import { dayLimits } from '@core/date-rules/day-limits.testing';
 import { LocationsGateway } from '@core/locations/locations.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { choose, isList, optionsOf } from '@shared/ui/select/select.testing';
 
 import { currentMonth } from './attendance-page';
 import { PAYROLL_REFUSALS } from './payroll-refusals.testing';
@@ -163,8 +164,9 @@ const all = (fixture: { nativeElement: HTMLElement }, selector: string) =>
 	[...fixture.nativeElement.querySelectorAll(selector)] as HTMLElement[];
 const enter = (control: HTMLElement | null, value: string) => {
 	const box = control as HTMLInputElement;
+	if (isList(box)) return choose(box, value);
 	box.value = value;
-	box.dispatchEvent(new Event(box instanceof HTMLSelectElement ? 'change' : 'input'));
+	box.dispatchEvent(new Event('input'));
 };
 const stepIcons = (fixture: { nativeElement: HTMLElement }) =>
 	all(fixture, 'i')
@@ -270,12 +272,7 @@ describe('the payroll run page (S5)', () => {
 		const { fixture, page, calls } = await payroll({
 			run: vi.fn(() => of(run('posted', { voucherId: 'jv7' }))),
 		});
-		expect(all(fixture, '#run_bank option').map((o) => (o as HTMLOptionElement).value)).toEqual([
-			'',
-			'cash',
-			'hdfc',
-			'od',
-		]);
+		expect(optionsOf(el(fixture, '#run_bank')).map((o) => o.value)).toEqual(['', 'cash', 'hdfc', 'od']);
 		const pay = el(fixture, '#run_pay') as HTMLButtonElement;
 		expect(pay.disabled).toBe(true);
 		enter(el(fixture, '#run_bank'), 'hdfc');

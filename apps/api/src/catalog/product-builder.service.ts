@@ -325,11 +325,11 @@ export class ProductBuilderService {
 					codedRefusal('set_inside_a_set', 'A bundle may not contain a bundle', 'levels'),
 				);
 		}
-		if (this.methods && !(await this.methods.findById(body.pricing.methodId))) {
-			throw new BadRequestException(
+		const methodGone = () =>
+			new BadRequestException(
 				codedRefusal('picked_price_method_not_found', 'Choose how the set is priced', 'pricing.methodId'),
 			);
-		}
+		if (this.methods && !(await this.methods.findById(body.pricing.methodId))) throw methodGone();
 		const existing = await bundles.findByProductId(product.id, 'admin');
 		// Field rule (ROLES-A change 5): how a set is priced is a price. Without Change prices the pricing must come
 		// back as stored (a new bundle's first pricing needs the permission).
@@ -351,6 +351,7 @@ export class ProductBuilderService {
 			gallery = bundlePhotos(resolved).map((photo) => photo.assetId);
 		}
 		await this.catalog.inTransaction(async (context) => {
+			if (!(await this.holdPriceMethod(body.pricing.methodId))) throw methodGone();
 			// Every category a step is filled from is there, as every product picked for one is.
 			await this.picked.holding(
 				bundleCategories(saved),
@@ -375,6 +376,14 @@ export class ProductBuilderService {
 			);
 		});
 		return saved;
+	}
+
+	/**
+	 * Holds the price method of a set, in the step that saves the set: a method deleted at the same moment meets the hold
+	 * (`BundlePriceMethodRepository.hold`). False when it is gone.
+	 */
+	async holdPriceMethod(id: string): Promise<boolean> {
+		return this.methods ? this.methods.hold(id) : true;
 	}
 
 	/**

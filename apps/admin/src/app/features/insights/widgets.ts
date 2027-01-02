@@ -1247,6 +1247,8 @@ export const WIDGETS: readonly WidgetDef[] = [
 		kind: 'chart',
 		height: 300,
 		ready: 'ready',
+		// The Country list on the card; without a pick, the filter bar's country, else the company's own.
+		params: ({ local }) => (local['country'] ? { country: local['country'] } : {}),
 		empty: (d) => !d.rows.length,
 		// Sales but not one return or parcel back: said in words, not drawn as empty bars (brief ins-d30).
 		blank: (_ctx, d) =>

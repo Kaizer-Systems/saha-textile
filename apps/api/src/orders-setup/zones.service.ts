@@ -181,15 +181,18 @@ export class ZonesService {
 	}
 
 	async remove(id: string, actor: string | null): Promise<void> {
-		const current = await this.get(id);
-		if (current.system || id === RETAIL_ZONE_ID)
-			throw new ConflictException(codedRefusal('zone_system', 'RETAIL can never be deleted', 'id'));
-		const inUse = await this.businesses.countByZone(id);
-		if (inUse > 0)
-			throw new ConflictException(
-				codedRefusal('zone_in_use', 'Move its businesses to another zone first', 'id', { businesses: inUse }),
-			);
 		await this.transactions.withTransaction(async (context) => {
+			// Read in the step: a business given the zone at the same moment holds it, and is found when this runs again.
+			const current = await this.get(id);
+			if (current.system || id === RETAIL_ZONE_ID)
+				throw new ConflictException(codedRefusal('zone_system', 'RETAIL can never be deleted', 'id'));
+			const inUse = await this.businesses.countByZone(id);
+			if (inUse > 0)
+				throw new ConflictException(
+					codedRefusal('zone_in_use', 'Move its businesses to another zone first', 'id', {
+						businesses: inUse,
+					}),
+				);
 			await this.zones.delete(id);
 			await auditOrdersChange(this.audit, actor, 'zone.delete', 'zone', id, { code: current.code }, context);
 		});

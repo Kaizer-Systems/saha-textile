@@ -6,6 +6,7 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { PHOTO_UPLOAD_MAX_BYTES } from '@saha-textile/core-domain/media-files';
 import { QueryClient } from '@tanstack/angular-query-experimental';
+import { Select2 } from 'ng-select2-component';
 import { lastValueFrom } from 'rxjs';
 
 import { injectBrandQuery } from '@core/brand/brand.gateway';
@@ -23,6 +24,7 @@ import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { FileSizePipe, PluralPipe } from '@shared/pipes/language.pipes';
 import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 import { RecordMissing } from '@shared/ui/record-missing/record-missing';
+import { translatedOptions } from '@shared/ui/select/translated-options';
 import { MadeFrom } from '@shared/util/made-from';
 
 import { IMAGE_TYPES, MB, fillKey, isIconProfile, profileNameKey } from '../profile-words';
@@ -72,6 +74,7 @@ const onTheForm = (profile: MediaProfile) => ({
 		TranslocoModule,
 		PluralPipe,
 		FileSizePipe,
+		Select2,
 	],
 })
 export class ImageProfileForm {
@@ -87,6 +90,16 @@ export class ImageProfileForm {
 	/** What “Bring older versions up to date” would remake, shown in its confirm popup. */
 	readonly refreshing = signal<MediaProfileRefresh | null>(null);
 	private readonly brand = injectBrandQuery();
+
+	/** The smallest photo: which edge is measured, and what happens below it. */
+	readonly edgeOptions = translatedOptions(() => [
+		{ value: 'width', key: 'profile_px_wide' },
+		{ value: 'short', key: 'profile_px_short' },
+	]);
+	readonly modeOptions = translatedOptions(() => [
+		{ value: 'warn', key: 'profile_warn_only' },
+		{ value: 'refuse', key: 'profile_refuse' },
+	]);
 
 	readonly key = signal<string | null>(this.route.snapshot.paramMap.get('key'));
 	readonly query = injectMediaProfileQuery(this.key);

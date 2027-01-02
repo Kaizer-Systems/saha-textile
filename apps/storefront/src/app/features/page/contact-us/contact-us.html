@@ -88,6 +88,7 @@
 										id="fullname"
 										placeholder="{{ 'enter_full_name' | transloco }}"
 										appTitleCase
+										[attr.aria-describedby]="tooLong('name') ? 'name_too_long' : null"
 										formControlName="name"
 									/>
 									<i class="ri-user-3-fill"></i>
@@ -96,6 +97,13 @@
 									} @else if (form.controls['name'].touched &&
 									form.controls['name'].errors?.['minlength']) {
 									<div class="invalid-feedback">{{ 'contact_name_too_short' | transloco }}</div>
+									} @else if (tooLong('name'); as max) {
+									<div
+										class="invalid-feedback"
+										id="name_too_long"
+									>
+										{{ 'contact_too_long' | transloco: { max } }}
+									</div>
 									}
 								</div>
 							</div>
@@ -142,9 +150,18 @@
 										class="form-control"
 										id="phonenumner"
 										placeholder="{{ 'enter_your_phone_number' | transloco }}"
+										[attr.aria-describedby]="tooLong('phone') ? 'phone_too_long' : null"
 										formControlName="phone"
 									/>
 									<i class="ri-smartphone-line"></i>
+									@if (tooLong('phone'); as max) {
+									<div
+										class="invalid-feedback"
+										id="phone_too_long"
+									>
+										{{ 'contact_too_long' | transloco: { max } }}
+									</div>
+									}
 								</div>
 							</div>
 						</div>
@@ -162,6 +179,7 @@
 										class="form-control"
 										id="subject"
 										placeholder="{{ 'enter_subject' | transloco }}"
+										[attr.aria-describedby]="tooLong('subject') ? 'subject_too_long' : null"
 										formControlName="subject"
 									/>
 									<i class="ri-user-3-fill"></i>
@@ -171,6 +189,13 @@
 									} @else if (form.controls['subject'].touched &&
 									form.controls['subject'].errors?.['minlength']) {
 									<div class="invalid-feedback">{{ 'contact_subject_too_short' | transloco }}</div>
+									} @else if (tooLong('subject'); as max) {
+									<div
+										class="invalid-feedback"
+										id="subject_too_long"
+									>
+										{{ 'contact_too_long' | transloco: { max } }}
+									</div>
 									}
 								</div>
 							</div>
@@ -189,6 +214,7 @@
 										id="message"
 										placeholder="{{ 'enter_your_message' | transloco }}"
 										rows="6"
+										[attr.aria-describedby]="tooLong('message') ? 'message_too_long' : null"
 										formControlName="message"
 									></textarea>
 									<i class="ri-chat-2-fill"></i>
@@ -198,6 +224,13 @@
 									} @else if (form.controls['message'].touched &&
 									form.controls['message'].errors?.['minlength']) {
 									<div class="invalid-feedback">{{ 'contact_message_too_short' | transloco }}</div>
+									} @else if (tooLong('message'); as max) {
+									<div
+										class="invalid-feedback"
+										id="message_too_long"
+									>
+										{{ 'contact_too_long' | transloco: { max } }}
+									</div>
 									}
 								</div>
 							</div>

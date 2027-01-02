@@ -5,6 +5,7 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { dayAfter, monthEnd } from '@saha-textile/core-domain/days';
 import { QueryClient, injectQuery, keepPreviousData } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { PAYROLL_KEYS, PayrollGateway } from '@core/accounts/payroll.gateway';
@@ -38,7 +39,7 @@ export const nextMonthStart = (today: string): string => dayAfter(monthEnd(today
  */
 @Component({
 	selector: 'app-revise-pay-popup',
-	imports: [NumberDirective, TranslocoModule, FormsModule, DateBox],
+	imports: [NumberDirective, TranslocoModule, FormsModule, DateBox, Select2, Select2OptionDirective],
 	templateUrl: './revise-pay-popup.html',
 })
 export class RevisePayPopup {

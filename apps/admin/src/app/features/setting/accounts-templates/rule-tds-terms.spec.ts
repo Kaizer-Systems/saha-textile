@@ -8,6 +8,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { AccountsTemplatesGateway } from '@core/accounts/accounts-templates.gateway';
 import { speak } from '@core/accounts/cash-short.testing';
+import { choose, chosenIn, isOff, nameOf, optionsOf } from '@shared/ui/select/select.testing';
 
 import { PLAIN_TERMS } from './rule-columns';
 import { RuleTdsTerms } from './rule-tds-terms';
@@ -121,10 +122,9 @@ async function open(
 	};
 	await settle();
 	const at = <T extends HTMLElement>(id: string) => page.querySelector(`#${id}`) as T;
-	const options = (id: string) => [...at<HTMLSelectElement>(id).options].map((option) => option.text.trim());
+	const options = (id: string) => optionsOf(at(id)).map(({ textContent }) => textContent);
 	const pick = async (id: string, value: string) => {
-		at<HTMLSelectElement>(id).value = value;
-		at(id).dispatchEvent(new Event('change'));
+		choose(at(id), value);
 		await settle();
 	};
 	const press = async (id: string) => {
@@ -206,7 +206,7 @@ describe('when they deduct', () => {
 		await pick('rs_test', 'prev_year_turnover_above');
 		// The API refuses to save this, in words: an entry needs its limit.
 		expect(tds()?.test).toEqual(above([]));
-		expect(at<HTMLSelectElement>('rs_turnover_limits').value).toBe('');
+		expect(chosenIn(at('rs_turnover_limits'))).toBe('');
 		expect(options('rs_turnover_limits')).toEqual(['—', 'Business turnover', 'Profession turnover']);
 		await pick('rs_turnover_limits', BUSINESS);
 		expect(tds()?.test).toEqual(above([BUSINESS]));
@@ -216,7 +216,6 @@ describe('when they deduct', () => {
 	it('keeps an entry’s own choice when no section names it, last and by whole names', async () => {
 		const all = [BUSINESS, PROFESSION, BUYER, SELLER];
 		const { options, at, changes } = await open(entry('fees', { test: above(all) }), SECTIONS);
-		const box = at<HTMLSelectElement>('rs_turnover_limits');
 		expect(options('rs_turnover_limits')).toEqual([
 			DEDUCTOR,
 			ALONE[2],
@@ -224,7 +223,7 @@ describe('when they deduct', () => {
 			ALONE[1],
 			`Seller’s business turnover above · ${ALONE[2]} · ${DEDUCTOR}`,
 		]);
-		expect(box.selectedIndex).toBe(4);
+		expect(chosenIn(at('rs_turnover_limits'))).toBe(optionsOf(at('rs_turnover_limits'))[4]?.value);
 		expect(at('rs_limits_named').querySelectorAll('small')).toHaveLength(4);
 		expect(changes).toEqual([]);
 	});
@@ -352,8 +351,13 @@ describe('the rest of a TDS entry', () => {
 	it('only shows them to who may not change a rule set', async () => {
 		const test = { test: 'not_liable_under' as const, keys: ['contractor'] };
 		const { page } = await open(entry('fees', { test }), [entry('contractor'), entry('rent')], LIMITS, true);
-		const boxes = [...page.querySelectorAll<HTMLInputElement>('input, select')];
-		expect(boxes.length).toBeGreaterThan(8);
+		const boxes = [...page.querySelectorAll<HTMLInputElement>('.row input')].filter(
+			(box) => !box.closest('select2'),
+		);
+		const lists = [...page.querySelectorAll('select2')];
+		expect(boxes.length).toBeGreaterThan(5);
 		expect(boxes.every((box) => box.disabled)).toBe(true);
+		expect(lists.map(nameOf)).toEqual(['When they deduct', 'Statement', 'Deducted', 'Tested on']);
+		expect(lists.every(isOff)).toBe(true);
 	});
 });

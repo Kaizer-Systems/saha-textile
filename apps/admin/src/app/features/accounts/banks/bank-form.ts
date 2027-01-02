@@ -5,6 +5,7 @@ import { ActivatedRoute, Router } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom, map } from 'rxjs';
 
 import { BANK_KEYS, BanksGateway } from '@core/accounts/banks.gateway';
@@ -139,6 +140,8 @@ const blank = (): BankAccountWrite => ({
 		TitleCaseDirective,
 		ReadFailed,
 		RecordMissing,
+		Select2,
+		Select2OptionDirective,
 	],
 	templateUrl: './bank-form.html',
 })

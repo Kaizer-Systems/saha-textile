@@ -1,10 +1,10 @@
 import { Component, inject, signal } from '@angular/core';
-import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { financialYearOfDay } from '@saha-textile/core-domain/purchasing';
 import { injectQuery } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { BooksImportGateway } from '@core/accounts/books-import.gateway';
@@ -41,7 +41,7 @@ export function yearToDate(today: string, startMonth = yearStartMonth()): { from
  */
 @Component({
 	selector: 'app-books-export-page',
-	imports: [RangeBox, PageWrapper, TranslocoModule, FormsModule, RouterLink],
+	imports: [RangeBox, PageWrapper, TranslocoModule, RouterLink, Select2, Select2OptionDirective],
 	templateUrl: './books-export-page.html',
 })
 export class BooksExportPage {

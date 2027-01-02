@@ -568,4 +568,25 @@ describe.skipIf(!canRun())('a change and the message it tells are one step', { t
 		await rows.remove(row.id, row.request);
 		expect(await onWorklist('photo_work_stuck')).toEqual([]);
 	});
+
+	it('a customer no message told of a changed email is on the Worklist until one goes', async () => {
+		const id = 'cus_maya';
+		await CustomerModel.create({ _id: id, email: 'maya@example.test', displayName: 'Maya Sen', status: 'active' });
+		stopped = true;
+		const actor = { actorUserId: OWNER_ID, requestId: null };
+		await at(CustomerLifecycleService).changeSignInAddress(id, { email: 'maya.sen@example.test' }, actor);
+		const again = async () => {
+			await WaitingMessageModel.updateMany({}, { $set: { heldUntil: new Date(0) } });
+			await at(WaitingMessages).round(wholeRound);
+		};
+		for (let tries = 1; tries < 5; tries += 1) {
+			expect(await onWorklist('customer_not_warned')).toEqual([]);
+			await again();
+		}
+		expect(await onWorklist('customer_not_warned')).toEqual([{ name: 'Maya Sen', what: 'email', days: 14 }]);
+		[stopped, sent] = [false, []];
+		await again();
+		expect(sent.map(({ destination }) => destination)).toEqual(['maya@example.test']);
+		expect(await onWorklist('customer_not_warned')).toEqual([]);
+	});
 });

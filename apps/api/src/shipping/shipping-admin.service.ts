@@ -84,6 +84,14 @@ const TRY_LINES_SHOWN = 20;
 
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 
+/** A rule set a save puts to use, and the field that names it. */
+type NamedRuleSet = { id: string; path: string };
+
+const ruleSetNotActive = (path: string): BadRequestException =>
+	new BadRequestException({
+		issues: [{ path, message: 'Choose a rule set that is active', code: 'rule_set_not_active' }],
+	});
+
 /**
  * Shipping › Overview, Rule sets and Where rules apply (brief approved 2026-11-19). Every write
  * names the revision it started from, is refused on a clash, and is audited in the same step. Pre-made
@@ -284,18 +292,18 @@ export class ShippingAdminService {
 
 	async remove(id: string, revision: number, actor: string | null): Promise<void> {
 		const current = await this.requireOwn(id);
-		const [settings, exceptions] = await Promise.all([this.settings(), this.rules.listExceptions()]);
-		const usage = usageOf(id, settings, exceptions);
-		if (usage.zones.length > 0 || usage.exceptionIds.length > 0) {
-			throw new ConflictException(codedRefusal('rule_set_in_use', 'Change where this rule set is used first'));
-		}
-		const deleted =
-			revision === current.revision &&
-			(await this.transactions.withTransaction(async (context) => {
-				const gone = await this.rules.deleteRuleSet(id, revision);
-				if (gone) await this.record(context, actor, 'shipping_rule_set.delete', id, { name: current.name });
-				return gone;
-			}));
+		const deleted = await this.transactions.withTransaction(async (context) => {
+			// Read in the step: a save that puts it to use at the same moment holds it, and is found when this runs again.
+			const usage = usageOf(id, await this.settings(), await this.rules.listExceptions(context));
+			if (usage.zones.length > 0 || usage.exceptionIds.length > 0) {
+				throw new ConflictException(
+					codedRefusal('rule_set_in_use', 'Change where this rule set is used first'),
+				);
+			}
+			const gone = await this.rules.deleteRuleSet(id, revision);
+			if (gone) await this.record(context, actor, 'shipping_rule_set.delete', id, { name: current.name });
+			return gone;
+		});
 		if (!deleted) throw await this.clash(await this.require(id), actor);
 	}
 
@@ -459,11 +467,12 @@ export class ShippingAdminService {
 				],
 			});
 		}
+		const named: NamedRuleSet[] = [];
 		for (const [zone, method] of [
 			['domestic', input.domestic],
 			['international', input.international],
 		] as const) {
-			await this.assertMethod(zone, method);
+			named.push(...(await this.assertMethod(zone, method)));
 		}
 		const next: ShippingSettings = {
 			...input,
@@ -472,6 +481,7 @@ export class ShippingAdminService {
 			updatedBy: actor,
 		};
 		const saved = await this.transactions.withTransaction(async (context) => {
+			await this.holdRuleSets(named);
 			const kept = await this.rules.saveSettings(next, revision);
 			if (kept)
 				await this.record(context, actor, 'shipping_settings.save', 'zones', {
@@ -510,23 +520,16 @@ export class ShippingAdminService {
 				issues: [{ path: 'target.productId', message: 'Product not found', code: 'unknown_product' }],
 			});
 		}
-		for (const [path, choice] of [
+		const named: NamedRuleSet[] = [];
+		for (const [zone, choice] of [
 			['domestic', input.domestic],
 			['international', input.international],
 		] as const) {
 			if (choice.kind !== 'ruleSet') continue;
+			const path = `${zone}.ruleSetId`;
 			const ruleSet = await this.rules.findRuleSet(choice.ruleSetId);
-			if (!ruleSet || ruleSet.activeVersion === null) {
-				throw new BadRequestException({
-					issues: [
-						{
-							path: `${path}.ruleSetId`,
-							message: 'Choose a rule set that is active',
-							code: 'rule_set_not_active',
-						},
-					],
-				});
-			}
+			if (!ruleSet || ruleSet.activeVersion === null) throw ruleSetNotActive(path);
+			named.push({ id: ruleSet.id, path });
 		}
 		const exception: ShippingException = {
 			id: id ?? `se_${randomUUID()}`,
@@ -547,6 +550,7 @@ export class ShippingAdminService {
 						);
 					refuseOlderCopy(expectedUpdatedAt, before.updatedAt ?? null);
 				}
+				await this.holdRuleSets(named);
 				await this.picked.holding(
 					input.target.kind === 'category' ? [input.target.categoryId] : [],
 					unknownCategory,
@@ -595,36 +599,39 @@ export class ShippingAdminService {
 		return { status: outcome.status, amountINR: outcome.status === 'priced' ? outcome.amountINR : null };
 	}
 
-	private async assertMethod(zone: 'domestic' | 'international', method: ShippingZoneMethod): Promise<void> {
+	private async assertMethod(
+		zone: 'domestic' | 'international',
+		method: ShippingZoneMethod,
+	): Promise<NamedRuleSet[]> {
 		if (method.kind === 'courier') {
 			throw new BadRequestException({
 				issues: [{ path: zone, message: 'No courier is connected', code: 'courier_not_connected' }],
 			});
 		}
-		if (method.ruleSetId === null) return;
+		if (method.ruleSetId === null) return [];
+		const path = `${zone}.ruleSetId`;
 		const ruleSet = await this.rules.findRuleSet(method.ruleSetId);
-		if (!ruleSet || ruleSet.activeVersion === null) {
-			throw new BadRequestException({
-				issues: [
-					{
-						path: `${zone}.ruleSetId`,
-						message: 'Choose a rule set that is active',
-						code: 'rule_set_not_active',
-					},
-				],
-			});
-		}
+		if (!ruleSet || ruleSet.activeVersion === null) throw ruleSetNotActive(path);
 		if (ruleSet.use !== 'both' && ruleSet.use !== zone) {
 			throw new BadRequestException({
 				issues: [
 					{
-						path: `${zone}.ruleSetId`,
+						path,
 						message: 'That rule set is made for the other zone',
 						code: 'rule_set_wrong_zone',
 					},
 				],
 			});
 		}
+		return [{ id: ruleSet.id, path }];
+	}
+
+	/**
+	 * In the step that puts these rule sets to use: one deleted since it was picked is refused, and one deleted at the
+	 * same moment meets this hold (`ShippingRuleRepository.holdRuleSet`).
+	 */
+	private async holdRuleSets(named: readonly NamedRuleSet[]): Promise<void> {
+		for (const { id, path } of named) if (!(await this.rules.holdRuleSet(id))) throw ruleSetNotActive(path);
 	}
 
 	private async require(id: string): Promise<ShippingRuleSet> {

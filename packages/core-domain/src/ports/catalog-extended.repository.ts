@@ -151,6 +151,11 @@ export interface BundlePriceMethodRepository {
 	findById(id: string): Promise<BundlePriceMethod | null>;
 	findByCode(code: string): Promise<BundlePriceMethod | null>;
 	save(method: BundlePriceMethod): Promise<BundlePriceMethod>;
+	/**
+	 * Holds the method for the save of a set priced by it, in that save's step. Deleting it at the same moment meets the
+	 * hold, so whichever comes later runs again with what the other saved. False when the method is gone.
+	 */
+	hold(id: string): Promise<boolean>;
 	deleteById(id: string): Promise<void>;
 }
 

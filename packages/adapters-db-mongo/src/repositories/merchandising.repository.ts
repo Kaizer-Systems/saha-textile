@@ -270,7 +270,9 @@ export class MongoProductBundleRepository implements ProductBundleRepository {
 	}
 
 	async countUsingMethod(methodId: string): Promise<number> {
-		return ProductBundleModel.countDocuments({ methodId }).exec();
+		return ProductBundleModel.countDocuments({ methodId })
+			.session(sessionFrom() ?? null)
+			.exec();
 	}
 
 	/**
@@ -356,7 +358,10 @@ export class MongoBundlePriceMethodRepository implements BundlePriceMethodReposi
 	}
 
 	async findById(id: string): Promise<BundlePriceMethod | null> {
-		const doc = await BundlePriceMethodModel.findById(id).lean<BundlePriceMethodDoc>().exec();
+		const doc = await BundlePriceMethodModel.findById(id)
+			.session(sessionFrom() ?? null)
+			.lean<BundlePriceMethodDoc>()
+			.exec();
 		return doc ? toMethod(doc) : null;
 	}
 
@@ -373,6 +378,16 @@ export class MongoBundlePriceMethodRepository implements BundlePriceMethodReposi
 			{ upsert: true, setDefaultsOnInsert: true, session: sessionFrom() },
 		).exec();
 		return method;
+	}
+
+	async hold(id: string): Promise<boolean> {
+		// Nothing of the method itself changed, so the time of its last change stays.
+		const held = await BundlePriceMethodModel.updateOne(
+			{ _id: id },
+			{ $inc: { claims: 1 } },
+			{ session: sessionFrom(), timestamps: false },
+		).exec();
+		return held.matchedCount > 0;
 	}
 
 	async deleteById(id: string): Promise<void> {

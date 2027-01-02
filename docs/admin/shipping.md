@@ -36,7 +36,7 @@ The **Try any cart** card opens the cart tester. It prices a cart of real produc
 
 ## Rule sets and the rule builder
 
-The list shows every rule set, the shop's own first by name and then the pre-made ones, with where each is used and its status: Active with its version, Not used, or Draft. Pre-made rule sets open read only and offer **Make a copy**. A rule set that is used anywhere can't be deleted.
+The list shows every rule set, the shop's own first by name and then the pre-made ones, with where each is used and its status: Active with its version, Not used, or Draft. Pre-made rule sets open read only and offer **Make a copy**. A rule set that is used anywhere can't be deleted. One that is picked for a zone or an exception at the same moment as its deletion either stays, or that save is refused with `rule_set_not_active`.
 
 **New rule set** (`/shipping/rule-sets/new`, `shipping.create`) asks for a name and what it is for (domestic, international or both). It then starts blank or from a copy of a pre-made rule set.
 

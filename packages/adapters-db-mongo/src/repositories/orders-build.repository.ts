@@ -1397,7 +1397,9 @@ export class MongoBusinessRepository implements BusinessRepository {
 	}
 
 	async countByZone(zoneId: string): Promise<number> {
-		return SupplierModel.countDocuments({ deletedAt: null, 'roles.customer.zoneId': zoneId }).exec();
+		return SupplierModel.countDocuments({ deletedAt: null, 'roles.customer.zoneId': zoneId })
+			.session(joined())
+			.exec();
 	}
 }
 
@@ -1575,7 +1577,7 @@ export class MongoPriceZoneRepository implements PriceZoneRepository {
 	}
 
 	async findById(id: string): Promise<PriceZone | null> {
-		const doc = fromDoc(await PriceZoneModel.findById(id).lean<OrdersBuildDoc>().exec());
+		const doc = fromDoc(await PriceZoneModel.findById(id).session(joined()).lean<OrdersBuildDoc>().exec());
 		return doc ? PriceZone.parse(doc) : null;
 	}
 
@@ -1594,6 +1596,16 @@ export class MongoPriceZoneRepository implements PriceZoneRepository {
 		).exec();
 		if (result.matchedCount === 0) throw new StaleRevisionError('zone', parsed.id);
 		return next;
+	}
+
+	async hold(id: string): Promise<boolean> {
+		// Nothing of the zone itself changed, so its revision and the time of its last change stay.
+		const held = await PriceZoneModel.updateOne(
+			{ _id: id, status: { $ne: 'archived' } },
+			{ $inc: { claims: 1 } },
+			{ session: sessionFrom() },
+		).exec();
+		return held.matchedCount > 0;
 	}
 
 	async delete(id: string): Promise<void> {

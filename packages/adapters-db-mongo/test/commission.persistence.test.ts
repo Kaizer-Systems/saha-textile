@@ -140,6 +140,13 @@ describe.runIf(hasMongoEnv())('commission persistence (rs0)', () => {
 		expect(await repository.versionsOf([])).toEqual([]);
 		expect((await repository.versionsOf([`${P}a`])).map((v) => v.ruleSetId)).toEqual([`${P}a`]);
 		expect((await repository.listRuleSets()).some((s) => s.id === `${P}a`)).toBe(true);
+		// Held only while it is active, and nothing of it changes by that.
+		await repository.createRuleSet(ruleSet('unused'));
+		const before = await repository.findRuleSet(`${P}a`);
+		expect(await repository.holdRuleSet(`${P}a`)).toBe(true);
+		expect(await repository.findRuleSet(`${P}a`)).toEqual(before);
+		expect(await repository.holdRuleSet(`${P}unused`)).toBe(false);
+		expect(await repository.holdRuleSet(`${P}none`)).toBe(false);
 		expect(await repository.deleteRuleSet(`${P}a`, 0)).toBe(false);
 		expect(await repository.deleteRuleSet(`${P}a`, 2)).toBe(true);
 	});

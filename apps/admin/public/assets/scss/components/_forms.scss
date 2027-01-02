@@ -1021,3 +1021,21 @@ p.help-text {
 	background-repeat: no-repeat;
 	border-color: #dc3545 !important;
 }
+
+// A field that is off looks off, whatever kind it is: a text box, a browser's list and the theme dropdown wear the ground
+// the theme has for it, a tick box and a switch fade as its other tick boxes do. The rules of a form and of the theme
+// dropdown gave them the looks of an open one. Its dark twin is in themes/_dark-contrast.scss.
+.theme-form :is(.form-control, .form-select):disabled,
+.custom-select .select2.select2-container.select2-container--disabled .select2-selection {
+	background-color: $input-disabled-bg !important;
+}
+
+.custom-select .select2.select2-container.select2-container--disabled .select2-selection .select2-selection__rendered {
+	background: transparent !important;
+}
+
+.checkbox_animated:disabled,
+.switch input:disabled + .switch-state {
+	opacity: $form-check-input-disabled-opacity;
+	cursor: default;
+}

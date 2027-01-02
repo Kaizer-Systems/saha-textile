@@ -232,6 +232,8 @@ browser's own `<select>`. The same component shows a search box once its list is
 - **Its width.** The box and its open list take the width of their place. In a line (a filter bar, a sentence with a list
   in it) that is the chosen word alone, and longer options are cut: add `min-w-cls` (220 px at least), or `w-100` beside
   another field of the same line. A value longer than the box stops before the arrow and is shown whole on hover.
+- **Switched off.** `[disabled]` on a list without a form control, `control.disable()` on one bound to its form. Either
+  way it is drawn off and a screen reader hears it (`shared/ui/select/off-state.ts`).
 - **Esc shuts the open list alone.** A pop-up around it stays, with what was typed there, and hears of the next Esc
   (`shared/ui/select/own-escape.ts`).
 - **Its name for a screen reader.** `ariaLabelledby` names the label's `id`. A `<label for>` doesn't reach the

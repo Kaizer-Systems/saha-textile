@@ -100,7 +100,7 @@ describe.skipIf(!hasMongoEnv())('queues and registers (integration, rs0)', () =>
 			about: { template: 'order_confirmed', place: '2' },
 			...over,
 		});
-		const times = { sendWithinMs: 10 * MINUTE, holdMs: MINUTE };
+		const times: { sendWithinMs: number | null; holdMs: number } = { sendWithinMs: 10 * MINUTE, holdMs: MINUTE };
 		const keep = (one: WaitingMessage, held = times) =>
 			transactions.withTransaction((context) => messages.add(one, held, context));
 

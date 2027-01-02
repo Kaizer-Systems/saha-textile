@@ -101,6 +101,8 @@ type Setup = {
 	/** What is on hand at each place, by variant; nothing said: plenty at Barasat. */
 	onHand?: { variantId: string; locationId: string; onHand: number }[];
 	giftCards?: object;
+	/** What the order owes, by the money rule, as its lines stand. */
+	summary?: (order: Order) => object;
 };
 function setup(options: Setup = {}) {
 	const order = options.order === undefined ? makeOrder() : options.order;
@@ -109,6 +111,12 @@ function setup(options: Setup = {}) {
 	const holds: Array<Record<string, unknown>> = [];
 	let saved: Order | null = null;
 	let savedNote: StockOutNote | null = null;
+	const issueFromNote = vi.fn(async (_o: Order, place: { locationId: string; quantities: Map<string, number> }) => ({
+		id: 'ti_7',
+		number: 'TI/26-27/000007',
+		status: 'issued',
+		totalINR: [...place.quantities.values()].reduce((sum, n) => sum + n * 2100, 0),
+	}));
 	const update = vi.fn(async (next: Order) => ((saved = next), next));
 	// The place's stock: holds made, and (for a swap) what is free there.
 	const stock = {
@@ -148,12 +156,7 @@ function setup(options: Setup = {}) {
 			orderStock as never,
 		),
 		{
-			issueFromNote: vi.fn(async (_o: Order, place: { locationId: string; quantities: Map<string, number> }) => ({
-				id: 'ti_7',
-				number: 'TI/26-27/000007',
-				status: 'issued',
-				totalINR: [...place.quantities.values()].reduce((sum, n) => sum + n * 2100, 0),
-			})),
+			issueFromNote,
 			listForOrder: async () => options.earlier ?? [],
 		} as never,
 		{ scope: async () => options.scope ?? { all: true, ids: [] } } as never,
@@ -168,12 +171,12 @@ function setup(options: Setup = {}) {
 					payments: [{ id: 'pay_1', amountINR: o.balance?.paidINR ?? 0, state: 'received' }],
 				}),
 			}),
-			summary: async () => ({}),
+			summary: async (o: Order) => options.summary?.(o) ?? {},
 		} as never,
 		{ letGo: async (_o: Order, why: string) => void calls.push(`let go of credit: ${why}`) } as never,
 		(options.giftCards ?? null) as never,
 	);
-	return { service, calls, holds, update, saved: () => saved, savedNote: () => savedNote };
+	return { service, calls, holds, update, issueFromNote, saved: () => saved, savedNote: () => savedNote };
 }
 const OWNER = { userId: 'adm_1', permissions: ['order.update'] } as never;
 const write = (over: Record<string, unknown> = {}) => ({ revision: 3, moneyLeft: 'hold' as const, ...over });
@@ -220,6 +223,15 @@ describe('making the tax invoice from a stock-out note', () => {
 		});
 		expect(order.history.map((h) => h.kind)).toEqual(['pieceCheck', 'pieceCheck', 'invoice', 'status']);
 		expect(order.history[2]).toMatchObject({ to: 'TI/26-27/000007', detail: { totalINR: 8400, leftINR: 2100 } });
+	});
+
+	it('hands the invoice what the order owes once its left-out pieces are off', async () => {
+		const left = (o: Order) => o.lines.flatMap((l) => l.leftOut ?? []).reduce((sum, p) => sum + p.quantity, 0);
+		const { service, issueFromNote } = setup({
+			summary: (o) => ({ balance: { ...o.balance, dueINR: left(o) ? 0 : 2_100 } }),
+		});
+		await service.invoice('ord_1', 'sn_1', write(), OWNER);
+		expect(issueFromNote.mock.lastCall?.[0].balance?.dueINR).toBe(0);
 	});
 
 	it('keeps the order Processing while another place is still checking, and holds a missing or unclear piece', async () => {

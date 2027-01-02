@@ -516,10 +516,25 @@ describe('issuing a tax invoice: every fallback (D1)', () => {
 			placedWith: 'onAccount',
 		});
 		const known = setup({ businesses: { biz_1: { roles: { customer: { creditDays: 30 } } } } });
-		expect((await known.ship(onAccount))?.credit).toEqual({ days: 30, dueOn: '2026-12-23' });
-		expect((await setup({ businesses: {} }).ship(onAccount))?.credit).toEqual({ days: 0, dueOn: '2026-11-23' });
+		expect((await known.ship(onAccount))?.credit).toMatchObject({ days: 30, dueOn: '2026-12-23' });
+		expect((await setup({ businesses: {} }).ship(onAccount))?.credit).toMatchObject({
+			days: 0,
+			dueOn: '2026-11-23',
+		});
 		// An order paid as it is placed carries no credit days.
 		expect((await setup({ businesses: {} }).ship(orderOf()))?.credit).toBeUndefined();
+	});
+
+	it('keeps whether an invoice on credit was unpaid when it was made', async () => {
+		const unpaid = async (dueINR: number | null) => {
+			const order = orderOf({
+				buyer: { kind: 'business', name: 'Das Boutique', gstin: null, businessId: 'biz_1' },
+				placedWith: 'onAccount',
+			});
+			const balance = dueINR === null ? undefined : ({ ...order.balance, dueINR } as Order['balance']);
+			return (await setup({ businesses: {} }).ship({ ...order, balance }))?.credit?.unpaidOnIssue;
+		};
+		expect([await unpaid(2_100), await unpaid(0), await unpaid(null)]).toEqual([true, false, false]);
 	});
 
 	it('issues nothing before dispatch when every line is already invoiced', async () => {

@@ -168,6 +168,12 @@ export const TaxInvoice = z.object({
 			days: z.number().int().nonnegative(),
 			dueOn: IsoDate,
 			/**
+			 * Whether money was still due on its order when the invoice was made: what its print says for good ("Not paid
+			 * yet"), also once the order is paid. Copied value, kept as issued on purpose. Absent on an invoice made before
+			 * it was kept, which goes by what its order owes on the day it is printed.
+			 */
+			unpaidOnIssue: z.boolean().optional(),
+			/**
 			 * The day the reminder round found nothing left due on the invoice; from then the round reads it no more.
 			 * Copied value: it follows the order's money by a queued refresh (the round itself); nothing reads it to
 			 * decide money, and the order page works the dues out live.

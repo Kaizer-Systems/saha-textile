@@ -393,6 +393,7 @@ Publishing runs `ruleSetProblems` and lists every problem:
 | `template_entry_limit:<key>`                                                                                                     | A TDS or limits entry has no limit                                 |
 | `template_entry_rate:<key>`                                                                                                      | A limits entry carries a rate                                      |
 | `template_entry_due`, `template_entry_tds`, `template_entry_field`, `template_entry_hsn`, `template_entry_value` (each `:<key>`) | A value that belongs to another list                               |
+| `template_entry_band:<key>`                                                                                                      | An HSN rate's price band ends at or below the price it starts at   |
 | `template_entry_test:<key>`                                                                                                      | A TDS deductor test names a limit or a section that does not exist |
 | `template_role_missing:<role>:<kind>`                                                                                            | An entry's expense role has no ledger in that kind's chart         |
 | `template_list_changed`                                                                                                          | The draft's list differs from the published one                    |

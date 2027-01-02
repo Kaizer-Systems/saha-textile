@@ -488,6 +488,47 @@ describe('the table of each list', () => {
 		expect(cells.slice(7, 10)).toEqual(['—', '—', '—']);
 	});
 
+	it('gives a law value, an HSN rate and a document line fields of their own, kept with the entry', async () => {
+		const opened = async (list: string, entries: TaxRuleEntry[]) => {
+			const content = { kind: 'taxRules', list, entries };
+			const ready = await loaded({ template: { ...rcm, versions: [{ version: 1, content }] } });
+			const ids = () =>
+				[...(ready.fixture.nativeElement as HTMLElement).querySelectorAll('.box input, .box select')].map(
+					(box) => box.id,
+				);
+			return { ...ready, ids };
+		};
+		const day = { testedOn: 'year_end' as const };
+		const law = await opened('lawValues', [own({ days: 30, ...day }), own({ key: 'other', month: 4, ...day })]);
+		law.page.choose(0);
+		law.fixture.detectChanges();
+		expect(law.ids()).toContain('rs_value_number');
+		expect(law.ids()).not.toContain('rs_limit_input');
+		const days = law.fixture.nativeElement.querySelector('#rs_value_number') as HTMLInputElement;
+		days.value = '45';
+		days.dispatchEvent(new Event('change'));
+		expect([law.page.entry()?.days, law.page.dirty()]).toEqual([45, true]);
+		// A new one is tested on the day every other entry is, and an entry of its own day changes nothing for the rest.
+		law.page.addEntry();
+		expect(law.page.entry()?.testedOn).toBe('year_end');
+		law.page.patch({ testedOn: 'invoice_date' });
+		law.page.addEntry();
+		expect(law.page.entry()?.testedOn).toBeUndefined();
+
+		const line = await opened('documentFields', [
+			own({ field: { documents: 'gst', line: 'pan', print: 'locked' } }),
+		]);
+		line.page.addEntry();
+		expect(line.page.entry()).toMatchObject({ field: { documents: 'gst', line: 'legalName', print: 'ticked' } });
+		line.fixture.detectChanges();
+		expect(line.ids()).toContain('rs_field_line');
+
+		const rate = await opened('hsnRates', [own({ code: '61' })]);
+		rate.page.choose(0);
+		rate.fixture.detectChanges();
+		expect(rate.ids()).toEqual(expect.arrayContaining(['rs_band_above_input', 'rs_band_upto_input']));
+	});
+
 	it('shows who deducts TDS, with what else the section says under it', async () => {
 		const terms = {
 			effect: 'deduct',

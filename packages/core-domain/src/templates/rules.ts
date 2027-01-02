@@ -199,6 +199,9 @@ function listProblems(entry: TaxRuleEntry, list: TaxRuleSetContent['list'], limi
 	if (entry.tds && list !== 'tds') problems.push('template_entry_tds');
 	if (list === 'documentFields' ? !entry.field : !!entry.field) problems.push('template_entry_field');
 	if (list === 'hsnRates' ? !/^\d{2,8}$/.test(entry.code) : !!entry.hsnRate) problems.push('template_entry_hsn');
+	// A price band that ends where it starts, or below, holds for no price at all (RS-HSN-RATES).
+	const { aboveINR = null, upToINR = null } = entry.hsnRate ?? {};
+	if (aboveINR !== null && upToINR !== null && aboveINR >= upToINR) problems.push('template_entry_band');
 	if ((entry.days || entry.window || entry.count || entry.month || entry.tableRow) && list !== 'lawValues')
 		problems.push('template_entry_value');
 	const test = entry.tds?.test;
@@ -211,7 +214,8 @@ function listProblems(entry: TaxRuleEntry, list: TaxRuleSetContent['list'], limi
  * AT5's publishing checks for a tax rule set: entries for the same thing never overlap in their law dates (F-01), no
  * entry ends before it starts, an entry names only kinds the set applies to, every expense role an entry posts to has a
  * ledger in the chart of each kind it applies to, TDS sections and limits have their amount, a limit has no rate, each
- * list's own values sit only in it, and a TDS deductor test names limits and sections that exist.
+ * list's own values sit only in it, a price band ends above where it starts, and a TDS deductor test names limits and
+ * sections that exist.
  */
 export function ruleSetProblems(
 	template: Pick<AccountsTemplate, 'code' | 'appliesTo'>,

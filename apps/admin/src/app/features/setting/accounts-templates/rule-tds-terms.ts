@@ -7,7 +7,7 @@ import { firstValueFrom } from 'rxjs';
 
 import { ACCOUNTS_TEMPLATE_KEYS, AccountsTemplatesGateway } from '@core/accounts/accounts-templates.gateway';
 
-import { PLAIN_TERMS } from './rule-columns';
+import { PLAIN_TERMS, RULE_TEST_DAYS } from './rule-columns';
 
 import type { DeductorClass, RuleTestDate, TaxRuleEntry, TdsTerms } from '@saha-textile/contracts';
 
@@ -39,19 +39,7 @@ export class RuleTdsTerms {
 	readonly tests: readonly TdsTerms['test']['test'][] = ['always', 'prev_year_turnover_above', 'not_liable_under'];
 	readonly forms: readonly TdsTerms['form'][] = ['24Q', '26Q', '26QB', '26QC', '26QD', '27EQ'];
 	readonly times: readonly TdsTerms['deductAt'][] = ['payment_or_credit', 'year_or_tenancy_end'];
-	readonly days: readonly RuleTestDate[] = [
-		'credit_or_payment',
-		'time_of_supply',
-		'invoice_date',
-		'invoice_year',
-		'cash_moved',
-		'receipt',
-		'year_end',
-		'return_period',
-		'period_of_delay',
-		'document_date',
-	];
-
+	readonly days: readonly RuleTestDate[] = RULE_TEST_DAYS;
 	private readonly limits = injectQuery(() => ({
 		queryKey: ACCOUNTS_TEMPLATE_KEYS.one(LIMITS_SET),
 		queryFn: () => firstValueFrom(this.gateway.get(LIMITS_SET)),

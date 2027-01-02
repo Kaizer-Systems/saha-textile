@@ -116,8 +116,19 @@ The box of a selected TDS entry also has its terms: who deducts, when they deduc
 turnover limits, or only when not liable under the sections it names), the turnover limits read from the newest
 `RS-LIMITS`, the statement, whether it needs a TAN, when it is deducted, the rate without a PAN, whether only the part
 above the limit is taxed, and the day it is tested on. Every class ticked is kept as "every class" (`null`), and the last
-one stays ticked. The value of a law value, the price band of an HSN rate and the line of a document field are shown but
-not changed on the page: a new version of them comes with the app or by **Import**.
+one stays ticked.
+
+Three lists have fields of their own in the box (`rule-value-fields.ts`), in place of the limit:
+
+- **Law values**: **Kind of value** (days, months, years, working days, kilometres a day, days before the year starts,
+  return periods, the month a year starts in, days around the year's end, a row of a return's table, a day after a period
+  ends, an amount, or only the rate or the code), then the value itself, the day it is **Tested on** and the States it is
+  for. Another kind clears what the last one held. A number the value can't take is put back to the one that stands.
+- **GST rates by HSN**: **Price above** and **Price up to**, both on the price with tax, and **Tested on**. With both
+  empty the rate holds at any price.
+- **Document lines**: the documents, the line, and whether it is always printed or only ticked to start.
+
+A new entry of any set is tested on the day all the set's other entries are, when that is one day for all of them.
 
 ## Starter packs
 
@@ -176,7 +187,7 @@ A template keeps every version. Each has a `validFrom` and optional `validTo` da
 
 A tax rule set is read from the version the company has installed, and each of its entries applies by its own law dates (`from`, `to`) to a document of that date. The version's `validFrom` is only the day it was published: it never decides what applies on a day, and neither does today. So a year still open for correction keeps its own rules while a change from a later date applies from that date, and an entry may start before the day its version is published. [Tax rule sets](./tax-rule-sets.md) describes an entry field by field, the sets that ship and how a law change becomes a data change.
 
-- Entries for the same thing (same key and code, overlapping kinds, deductor classes, States, scheme, months, return, document line or price band) may repeat with different dates but never overlap: publishing refuses `template_entry_overlap:<key>`. Each list's own values stay in it (`template_entry_due`, `template_entry_tds`, `template_entry_field`, `template_entry_hsn`, `template_entry_value`), and a TDS deductor test names limits and sections that exist (`template_entry_test`).
+- Entries for the same thing (same key and code, overlapping kinds, deductor classes, States, scheme, months, return, document line or price band) may repeat with different dates but never overlap: publishing refuses `template_entry_overlap:<key>`. Each list's own values stay in it (`template_entry_due`, `template_entry_tds`, `template_entry_field`, `template_entry_hsn`, `template_entry_value`), a price band ends above the price it starts at (`template_entry_band`), and a TDS deductor test names limits and sections that exist (`template_entry_test`).
 - An entry says which day the law tests it on (`testedOn`): the time of supply for a GST rate, the supplier's invoice date for s.16(4) and rule 37, the original invoice's year for s.34(2), the day the cash moved for s.40A(3) and s.269ST, the earlier of credit and payment for TDS, the year's end for a year's test. `entryTestedOn` refuses a reader that passes another kind of day (`rule_test_date:<key>:<day>`).
 - `RuleEntryRef` (set, version, entry, key, code, first day) is the shape in which a calculated document names the entry it used. A TDS deduction keeps one (`rule`), for the `RS-TDS` entry it was worked out under; no other document does. A self-invoice keeps the code and version of the rule set it was made with.
 - `GET /admin/accounts/templates/:code/impact?version=` and every publish of a tax rule set answer `RuleImpactAnswer`: the documents of still-open periods whose figures the version would change, each with the entry it was worked out with and the one it would use (`usedName`, `wouldUseName`), and how many documents of filed or locked periods keep theirs. Nothing is recomputed. The documents come from the sources areas register with `RuleUseRegistry`: the TDS sections (`RS-TDS`) list the payment each deduction was made on, and the labour law set (`RS-LABOUR`) the payrolls. `listed` is false for any other set, whose empty list says nothing about the documents ([Tax rule sets](./tax-rule-sets.md#limitations)).

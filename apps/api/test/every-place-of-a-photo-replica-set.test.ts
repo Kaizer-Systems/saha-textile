@@ -43,6 +43,8 @@ describe.skipIf(!canRun())('a file any record names stays (rs0)', { timeout: 60_
 		{ release: async () => undefined } as never,
 		new MongoMediaProfileRepository(),
 		new MongoAdminUserRepository(),
+		// Nothing is deleted for good here, so nothing follows.
+		{} as never,
 		new MongoEmailPictureRepository(),
 		undefined,
 		undefined,

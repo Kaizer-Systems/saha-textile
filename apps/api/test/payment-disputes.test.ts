@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { DisputesModule } from '../src/disputes/disputes.module';
 import { PaymentDisputesController } from '../src/disputes/payment-disputes.controller';
 import { PaymentDisputesService } from '../src/disputes/payment-disputes.service';
+import { cashPaymentsOver, person } from './cash-box-people';
 import { refusalsInWords } from './refusals-in-words';
 
 refusalsInWords('ord_problem_', 'ret_problem_');
@@ -65,6 +66,8 @@ interface Options {
 	methodLanding?: { id: string } | null;
 	receivedByBank?: string | null;
 	noCashLedger?: boolean;
+	/** R4-18: the location whose cash box the ledger `led_till` is. */
+	box?: string;
 }
 
 function setup(options: Options = {}) {
@@ -161,11 +164,13 @@ function setup(options: Options = {}) {
 				groups: [
 					{ id: 'grp_bank', parentId: null, systemKey: 'bank_accounts' },
 					{ id: 'grp_exp', parentId: null, systemKey: 'indirect_expenses' },
+					{ id: 'grp_cash', parentId: null, systemKey: 'cash_in_hand' },
 				],
 				ledgers: [
 					{ id: 'led_hdfc', groupId: 'grp_bank', systemKey: null },
 					{ id: 'led_rent', groupId: 'grp_exp', systemKey: null },
 					{ id: 'led_clearing', groupId: 'grp_bank', systemKey: 'upi_card_clearing' },
+					...(options.box ? [{ id: 'led_till', groupId: 'grp_cash', systemKey: null }] : []),
 					...(options.noCashLedger ? [] : [{ id: 'led_cash', groupId: 'grp_bank', systemKey: 'cash' }]),
 				],
 			}),
@@ -228,6 +233,9 @@ function setup(options: Options = {}) {
 			moneyMoved: async (orderId: string) => void moneyWorkedOut.push(orderId),
 		} as never,
 		options.refundsWaiting ? { worklistRows: async () => options.refundsWaiting as never } : null,
+		undefined,
+		undefined,
+		cashPaymentsOver(async () => [{ ledgerId: 'led_till', locationId: options.box ?? '' }], 'led_till'),
 	);
 	/** The History line each step added to the order, as [stage, detail]. */
 	const history = () => orderUpdates.map((o) => [o.history.at(-1)?.to, o.history.at(-1)?.detail]);
@@ -963,6 +971,27 @@ describe('after a lost dispute: what the customer owes', () => {
 				null,
 			),
 		).rejects.toBeInstanceOf(BadRequestException);
+	});
+
+	it('cash picked from the books’ list goes into a cash box only by somebody who works there (R4-18)', async () => {
+		const back = { version: 1, amountINR: 600, on: '2026-12-21', ledgerId: 'led_till', reference: 'Till slip 9' };
+		const into = async (rights: ReturnType<typeof person>) => {
+			const { made, lost } = await lostOne({ box: 'loc_bar' });
+			const entries = made.posted.length;
+			const saved = made.service.recover(lost.id, back, rights.userId, NOW, rights);
+			return { saved, added: () => made.posted.length - entries, issued: made.issued };
+		};
+		const elsewhere = await into(person('adm_gar'));
+		await expect(elsewhere.saved).rejects.toMatchObject({
+			status: 403,
+			response: { issues: [{ code: 'location_out_of_scope', params: { cashBox: 1 } }] },
+		});
+		expect([elsewhere.added(), elsewhere.issued]).toEqual([0, []]);
+		for (const rights of [person('adm_bar'), person('adm_owner', true)]) {
+			const own = await into(rights);
+			expect((await own.saved).recoveries).toMatchObject([{ ledgerId: 'led_till', method: 'cash' }]);
+			expect(own.added()).toBe(1);
+		}
 	});
 
 	it('takes a payment back as Record payment does: the place, the method row and its instrument (W18)', async () => {
@@ -1745,7 +1774,7 @@ describe('payment dispute routes', () => {
 		expect(await controller.discard('pdp_1', {} as never, who)).toBe('discard');
 		expect(await controller.discard('pdp_1', {} as never)).toBe('discard');
 		expect(calls.splice(-2, 2).map((c) => c.at(-1))).toEqual(['adm_1', null]);
-		expect(await controller.recover('pdp_1', {} as never)).toBe('recover');
+		expect(await controller.recover('pdp_1', {} as never, who)).toBe('recover');
 		expect(await controller.writeOff('pdp_1', {} as never, who)).toBe('writeOff');
 		expect(await controller.approve('pdp_1', {} as never, who)).toBe('approveWriteOff');
 		expect([await controller.customerOwed('cus_1'), await controller.businessOwed('biz_1')]).toEqual([
@@ -1761,13 +1790,16 @@ describe('payment dispute routes', () => {
 			'adm_1',
 			null,
 			'adm_1',
-			null,
+			// R4-18: whose locations say which cash boxes are theirs.
+			who,
 			who,
 			who,
 		]);
 		await controller.record('ord_1', open);
 		await controller.close('pdp_1', {} as never);
 		expect(calls.slice(-2).map((c) => c.at(-1))).toEqual([null, null]);
+		await controller.recover('pdp_1', {} as never);
+		expect(calls.at(-1)?.slice(-3)).toEqual([null, expect.any(Date), undefined]);
 	});
 
 	it('prints a payment back’s receipt on the Receipt format, and refuses one with no receipt (wallet brief v5)', async () => {

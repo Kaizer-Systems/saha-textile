@@ -515,13 +515,16 @@ export class CreditNotePage {
 	/** B7-ED5: Reverse this refund opens its pop-up; once done the page reads the refund due again. */
 	async openReverse(note: CreditNoteView): Promise<void> {
 		const popup = this.modals.open(RefundUndoPopup, { centered: true, size: 'lg' });
+		const from = this.refundFromLedger();
 		// Round 10: "The buyer returned the money" records it into the ledger the refund was paid from unless changed.
+		// R4-18: not when that is a cash box of a location the person doesn't work at; the pop-up says who records that.
 		await (popup.componentInstance as RefundUndoPopup).start(
 			note,
 			this.refundFrom(),
-			cashAndBankLedgers(this.chart.data()),
-			this.refundFromLedger()?.id ?? null,
-			this.noLedgers(),
+			this.payFrom().payFrom,
+			from?.id ?? null,
+			this.noCash(),
+			!!from && !!this.chart.data()?.othersCashBoxes?.includes(from.id),
 		);
 		const saved = (await popup.result.catch(() => null)) as CreditNote | null;
 		if (!saved) return;

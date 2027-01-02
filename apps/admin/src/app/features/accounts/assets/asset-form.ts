@@ -29,7 +29,7 @@ import { RecordMissing } from '@shared/ui/record-missing/record-missing';
 import { AssetLeaving } from './asset-leaving';
 import { assetProblem } from './asset-problem';
 
-import type { ChartOfAccounts, FixedAsset } from '@saha-textile/contracts';
+import type { ChartOfAccounts, FixedAsset, PersonChart } from '@saha-textile/contracts';
 
 /** The ledgers in use that sit under the groups of these system keys, however deep. */
 function ledgersUnder(chart: ChartOfAccounts, systemKeys: readonly string[]): ChartOfAccounts['ledgers'] {
@@ -45,12 +45,14 @@ function ledgersUnder(chart: ChartOfAccounts, systemKeys: readonly string[]): Ch
 	return chart.ledgers.filter((l) => l.active !== false && placed(l.groupId));
 }
 
-/** The ledgers an asset can be paid from: cash, bank and suppliers. */
-export function payingLedgers(chart: ChartOfAccounts): { id: string; name: string }[] {
-	return ledgersUnder(chart, ['cash_in_hand', 'bank_accounts', 'bank_od', 'sundry_creditors']).map((l) => ({
-		id: l.id,
-		name: l.name,
-	}));
+/**
+ * The ledgers an asset can be paid from: cash, bank and suppliers, without the cash boxes of locations the person
+ * doesn't work at (R4-18).
+ */
+export function payingLedgers(chart: PersonChart): { id: string; name: string }[] {
+	return ledgersUnder(chart, ['cash_in_hand', 'bank_accounts', 'bank_od', 'sundry_creditors'])
+		.filter((l) => !chart.othersCashBoxes?.includes(l.id))
+		.map((l) => ({ id: l.id, name: l.name }));
 }
 
 /** The ledgers that can hold an asset's cost: under Fixed assets, but not the depreciation taken so far. */

@@ -160,8 +160,8 @@
 			>
 				{{ 'cn_undo_into' | transloco }}
 			</label>
-			@if (noLedgers() && !ledgers().length) {
-			<small class="help-text d-block">{{ 'rf_ledgers_' + noLedgers() | transloco }}</small>
+			@if (!ledgers().length && noLedgers(); as why) {
+			<small class="help-text d-block">{{ noLedgersWords[why] | transloco }}</small>
 			} @else {
 			<select
 				class="form-select"
@@ -190,6 +190,16 @@
 				(ngModelChange)="reference.set($event)"
 			/>
 		</div>
+		@if (fromElsewhere()) {
+		<div class="col-12">
+			<small
+				class="help-text d-block"
+				id="cn_undo_box_elsewhere"
+			>
+				{{ 'cn_undo_box_elsewhere' | transloco: { box: fromName() } }}
+			</small>
+		</div>
+		}
 	</div>
 	}
 	<label

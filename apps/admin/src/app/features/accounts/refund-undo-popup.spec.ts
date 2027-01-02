@@ -312,6 +312,32 @@ describe('Reverse this refund (B7-ED5)', () => {
 		expect(page.how()).toBe('came_back');
 	});
 
+	it('leaves the box of another location out, and says who records money that went back into it (R4-18)', async () => {
+		const gateway = { refundUndoChecks: vi.fn(() => of(checks())), undoRefund: vi.fn() };
+		const { fixture, page } = mount(gateway);
+		const shown = () => fixture.nativeElement.querySelector('#cn_undo_box_elsewhere') as HTMLElement | null;
+		await page.start(note({}), 'Till at Baranagar', [HDFC], 'led_till', null, true);
+		page.how.set('came_back');
+		fixture.detectChanges();
+		// Into is picked, never filled in with another ledger than the refund's own.
+		expect([page.into(), page.fromElsewhere()]).toEqual([null, true]);
+		expect(shown()?.textContent).toContain('cn_undo_box_elsewhere');
+		page.how.set('never_left');
+		fixture.detectChanges();
+		expect(shown()).toBeNull();
+		// No ledger left at all: the sentence for a person with no cash box of their own, or none in the books.
+		for (const [why, words] of [
+			['none_here', 'cash_problem_cash_box_none_here'],
+			['none', 'rf_ledgers_none'],
+		] as const) {
+			await page.start(note({}), 'HDFC', [], null, why);
+			page.how.set('came_back');
+			fixture.detectChanges();
+			expect(fixture.nativeElement.textContent).toContain(words);
+			expect(shown()).toBeNull();
+		}
+	});
+
 	it('says "piece" for a one-piece note with a delivery charge share line: that line is not a piece (round 10)', async () => {
 		const gateway = { refundUndoChecks: vi.fn(() => of(checks())), undoRefund: vi.fn() };
 		const { fixture, page } = mount(gateway);

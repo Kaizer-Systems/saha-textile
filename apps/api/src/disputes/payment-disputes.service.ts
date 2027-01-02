@@ -79,6 +79,7 @@ import {
 
 import { AdminOrdersService } from '../admin-orders/admin-orders.service';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
+import { CashPayments } from '../cash/cash-payments';
 import { CashReceiptLimit } from '../cash/cash-receipt-limit';
 import { addingOnce } from '../common/once/adding-once';
 import { DateRulesService } from '../date-rules/date-rules.service';
@@ -100,6 +101,7 @@ import { EditLogService } from '../ledger/edit-log';
 import { LedgerService } from '../ledger/ledger.service';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
 import { PaymentMethodsService } from '../payment-methods/payment-methods.service';
+import { refuseOthersCashBox } from '../returns/refund-cash-box';
 import { refuseWhileRefundIsSent, ReturnsService } from '../returns/returns.service';
 import { RefundReask } from './refund-reask';
 import { WalletService } from '../wallet/wallet.service';
@@ -189,6 +191,9 @@ export class PaymentDisputesService {
 		/** The date rules (Part 9): which days money may be given. The app always wires them: a missing provider stops the start. */
 		@Inject(DateRulesService)
 		private readonly dates: Pick<DateRulesService, 'check'> | null = null,
+		/** R4-18: the cash boxes a person may use. The app always wires it: a missing provider stops the start. */
+		@Inject(CashPayments)
+		private readonly cash: Pick<CashPayments, 'leaves'> | null = null,
 	) {}
 
 	listForOrder(orderId: string): Promise<PaymentDispute[]> {
@@ -722,14 +727,21 @@ export class PaymentDisputesService {
 	}
 
 	/** What the customer pays back on a lost dispute: into a bank or cash ledger, off the receivable. */
-	async recover(id: string, write: ChargebackRecoveryWrite, actorId: string | null, now = new Date()) {
+	async recover(
+		id: string,
+		write: ChargebackRecoveryWrite,
+		actorId: string | null,
+		now = new Date(),
+		/** The person at the screen, for whose cash box the money lands in (R4-18). */
+		principal?: AuthenticatedPrincipal,
+	) {
 		const record = await this.get(id);
 		if (write.amountINR > this.owing(record)) throw refuse('payment_dispute_nothing_owed');
 		const stamp = await this.checkStep('dispute.paidBackOn', write.on, record, now);
 		const { buyer } = await this.order(record.orderId);
 		const landed = write.method
 			? await this.pickedLanding(write.method, write, actorId)
-			: await this.listedLanding(write.ledgerId as string);
+			: await this.listedLanding(write.ledgerId as string, actorId, principal);
 		const recovered = async (context: TransactionContext) => {
 			// A-65: cash paid back is cash received from the buyer, for this order: judged beside their other cash of the
 			// day and the order's cash of any day, before anything of it is written.
@@ -849,12 +861,17 @@ export class PaymentDisputesService {
 	}
 
 	/** A screen with no payment methods set up: a cash or bank ledger from the books' list. */
-	private async listedLanding(ledgerId: string): Promise<RecoveryLanding> {
+	private async listedLanding(
+		ledgerId: string,
+		actorId: string | null,
+		principal: AuthenticatedPrincipal | undefined,
+	): Promise<RecoveryLanding> {
 		const chart = await this.ledger.chart();
 		const into = chart.ledgers.find((l) => l.id === ledgerId);
 		const kind = into ? ledgerClass(into, chart.groups) : 'other';
 		if (!into || kind === 'other')
 			throw new BadRequestException(accountsRefusal('payment_dispute_needs_cash_or_bank'));
+		await refuseOthersCashBox(this.cash, chart, into.id, actorId, principal);
 		// Cash is cash whichever list it was picked from: its receipt says so, and the limit on cash counts it.
 		return { ledgerId: into.id, facts: kind === 'cash' ? { method: 'cash' } : {}, used: [] };
 	}

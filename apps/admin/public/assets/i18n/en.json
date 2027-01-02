@@ -20110,6 +20110,7 @@
 	"cn_undo_came_back_help": "It went out and came back. Its entry stays; the money that came in is recorded, and the refund is due again.",
 	"cn_undo_came_on": "Date it came back",
 	"cn_undo_into": "Into",
+	"cn_undo_box_elsewhere": "This refund was paid from {{box}}. If the cash went back into that box, somebody who works there records it.",
 	"cn_undo_reference": "Reference (UTR)",
 	"cn_undo_refund_title": "Refund",
 	"cn_undo_refund": "Due again: {{amount}}. “Refund {{amount}} now” comes back on this page, to pay it again any way the refund rule allows.",

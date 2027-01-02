@@ -1431,6 +1431,8 @@ export class ReturnsService {
 		now = new Date(),
 		/** A-22: the signed-in person may post into a month closed for staff (from the session, never from the id). */
 		mayPostWhenClosed = false,
+		/** The person at the screen, for whose cash box the money came into (R4-18). */
+		principal?: AuthenticatedPrincipal,
 	): Promise<CreditNote> {
 		const note = await this.creditNote(id);
 		if (note.kind !== 'lost_in_transit' || note.status !== 'issued')
@@ -1448,6 +1450,7 @@ export class ReturnsService {
 		const cod = !!into && rolesOf(into).includes('cod_receivable');
 		if (!into || (ledgerClass(into, chart.groups) === 'other' && !cod))
 			throw new BadRequestException(accountsRefusal('credit_note_refund_needs_cash_or_bank'));
+		await refuseOthersCashBox(this.cash, chart, into.id, actorId, principal);
 		const amount = Math.round(write.amountINR * 100);
 		return this.tx.withTransaction(async (context) => {
 			const voucher = await this.ledger.post(
@@ -2351,6 +2354,8 @@ export class ReturnsService {
 		now = new Date(),
 		/** What the signed-in person's rights change about the day (from the session, never from the id; A-22). */
 		person: DatePerson | null = null,
+		/** The person at the screen, for whose cash box the money came back into (R4-18). */
+		principal?: AuthenticatedPrincipal,
 	): Promise<CreditNote> {
 		const mayPostWhenClosed = !!person?.mayPostWhenClosed;
 		const note = await this.creditNote(id);
@@ -2396,6 +2401,7 @@ export class ReturnsService {
 			const into = chart.ledgers.find((l) => l.id === write.ledgerId);
 			if (!into || ledgerClass(into, chart.groups) === 'other')
 				throw new BadRequestException(accountsRefusal('credit_note_refund_needs_cash_or_bank'));
+			await refuseOthersCashBox(this.cash, chart, into.id, actorId, principal);
 			ledgerId = into.id;
 		}
 		const made = this.refundMakeup(refund);

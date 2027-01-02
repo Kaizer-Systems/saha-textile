@@ -3245,6 +3245,25 @@ describe('a parcel the courier lost or damaged (CA D14, D14.2)', () => {
 			'credit_note_courier_claim_not_open',
 		);
 	});
+
+	it('the courier’s money goes into a cash box only by somebody who works there (R4-18)', async () => {
+		const lost = async () => {
+			const made = setup({ delivered: null, box: 'loc_bar' });
+			const write = { cause: 'lost', outcome: 'write_off', note: '' } as const;
+			const draft = await made.service.lostInTransit('ord_1', 'shp_1', write, null, NOW);
+			const note = await made.service.issue(draft.id, 0, null, NOW);
+			const entries = made.posted.length;
+			const record = (rights: ReturnType<typeof person>) =>
+				made.service.courierClaim(note.id, claim, rights.userId, NOW, false, rights);
+			return { record, added: () => made.posted.length - entries };
+		};
+		const made = await lost();
+		await expect(made.record(person('adm_gar'))).rejects.toThrow('location_out_of_scope');
+		expect(made.added()).toBe(0);
+		expect((await made.record(person('adm_bar'))).courierClaim).toMatchObject({ ledgerId: 'led_cash' });
+		expect(made.added()).toBe(1);
+		expect((await (await lost()).record(person('adm_owner', true))).courierClaim).toBeTruthy();
+	});
 });
 
 describe('input tax on written-off pieces (D9) and a business buyer’s account', () => {

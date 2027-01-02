@@ -1914,9 +1914,10 @@ describe('petty expenses and refills (O4, O13)', () => {
 		await expect(s.payments.leaves('led_hdfc', cashier)).rejects.toMatchObject({
 			response: { message: 'payment_needs_a_cash_ledger' },
 		});
+		// Marked as the box's, so the screen says to choose another box, not that the record is out of reach.
 		await expect(s.payments.leaves(till.ledgerId, far)).rejects.toMatchObject({
 			status: 403,
-			response: { message: 'location_out_of_scope' },
+			response: { message: 'location_out_of_scope', issues: [{ params: { cashBox: 1 } }] },
 		});
 		expect(await s.payments.leaves(barasat.ledgerId, far)).toEqual({ id: barasat.ledgerId });
 		// Cash in hand that is no box belongs to no location.

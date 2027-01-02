@@ -250,17 +250,16 @@ describe('Add a design', () => {
 		expect(popup.busy()).toBe(false);
 	});
 
-	it('sends a change again from the copy it saved, when only its picture failed', async () => {
+	it('sends nothing of a change while its picture can’t be stored, and both with the next press', async () => {
 		const { popup, gateway, modal, file } = render();
 		popup.prepare(occasions, 'o1', design);
 		await popup.choose(file);
-		gateway.saveDesign.mockReturnValueOnce(of({ ...design, updatedAt: '2027-01-02T04:30:00.000Z' }));
-		gateway.artSave.mockReturnValueOnce(throwError(() => new Error('down')));
+		gateway.storeArt.mockRejectedValueOnce(new Error('gift_card_art_upload_failed'));
 		await popup.save();
-		expect(popup.problem()).toBe('gd_save_failed');
+		expect([popup.problem(), gateway.saveDesign.mock.calls.length]).toEqual(['gd_save_failed', 0]);
 		await popup.save();
-		const again = expect.objectContaining({ expectedUpdatedAt: '2027-01-02T04:30:00.000Z' });
-		expect(gateway.saveDesign).toHaveBeenLastCalledWith('d1', again);
+		const both = expect.objectContaining({ artKey: 'k', expectedUpdatedAt: design.updatedAt });
+		expect(gateway.saveDesign).toHaveBeenCalledExactlyOnceWith('d1', both);
 		expect(modal.close).toHaveBeenCalledOnce();
 	});
 

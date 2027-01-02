@@ -23,7 +23,7 @@ import { oneWithItsLine } from './accuracy/line-with-step';
  *   RUN_DB_IT=1 with a MONGODB_URI, then pnpm --filter @saha-textile/api exec vitest run test/settings-forms-replica-set.test.ts
  */
 const DATABASE = 'saha_textile_settings_forms_test';
-const OLDER = { response: { issues: [{ code: 'stale_revision', path: ['expectedUpdatedAt'] }] } };
+const OLDER = { response: { issues: [{ code: 'stale_revision', path: 'expectedUpdatedAt' }] } };
 
 describe.skipIf(!canRun())('settings two people have open', { timeout: 120_000 }, () => {
 	let app: NestFastifyApplication;
@@ -117,7 +117,7 @@ describe.skipIf(!canRun())('settings two people have open', { timeout: 120_000 }
 				const saves = await raceAtOnce(2, (index) => save(opened, typed[index] as number));
 				const won = saves.filter(({ ok }) => ok);
 				expect(won).toHaveLength(1);
-				expect(saves.find(({ ok }) => !ok)?.error).toMatchObject(OLDER);
+				expect(saves.flatMap((one) => (one.ok ? [] : [one.error]))).toMatchObject([OLDER]);
 				expect([await now(), await lines()]).toEqual([value(typed[won[0]?.index ?? 0] as number), had + 1]);
 			}
 		});

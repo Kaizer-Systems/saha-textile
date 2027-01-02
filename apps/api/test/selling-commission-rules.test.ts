@@ -828,7 +828,7 @@ describe('exceptions', () => {
 		for (const older of ['2026-04-01T00:00:00.000Z', null])
 			await expect(service.saveException('cex_1', change, null, older)).rejects.toMatchObject({
 				status: 409,
-				response: { issues: [{ code: 'stale_revision', path: ['expectedUpdatedAt'] }] },
+				response: { issues: [{ code: 'stale_revision', path: 'expectedUpdatedAt' }] },
 			});
 		expect(memory.exceptions).toEqual([shown]);
 		const none = await service.saveException('cex_1', change, null, shown.updatedAt);

@@ -357,7 +357,8 @@ describe.skipIf(!canRun())('a form two people have open', { timeout: 120_000 }, 
 				const saves = await raceAtOnce(2, (index) => save(opened, typed[index] as number));
 				const won = saves.filter(({ ok }) => ok);
 				expect(won).toHaveLength(1);
-				expect([older, atOnce]).toContain(await refusal(Promise.reject(saves.find(({ ok }) => !ok)?.error)));
+				const [refused] = saves.flatMap((one) => (one.ok ? [] : [one.error]));
+				expect([older, atOnce]).toContain(await refusal(Promise.reject(refused)));
 				expect([await now(), await lines()]).toEqual([value(typed[won[0]?.index ?? 0] as number), had + added]);
 			}
 		});

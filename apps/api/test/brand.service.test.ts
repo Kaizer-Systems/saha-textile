@@ -391,7 +391,7 @@ describe('BrandService', () => {
 		for (const expectedUpdatedAt of ['2026-12-30T10:00:00.000Z', null])
 			await expect(service.save({ ...sent({ shopName: 'Old' }), expectedUpdatedAt }, null)).rejects.toMatchObject(
 				{
-					response: { issues: [{ code: 'stale_revision', path: ['expectedUpdatedAt'] }] },
+					response: { issues: [{ code: 'stale_revision', path: 'expectedUpdatedAt' }] },
 				},
 			);
 		expect(settings.set).not.toHaveBeenCalled();

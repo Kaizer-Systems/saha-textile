@@ -172,6 +172,8 @@ An order sent abroad is invoiced to its Indian invoice address: the billing addr
 - The paper prints `shippedTo` under **Shipped to**, and so does a supplementary invoice for it. An invoice from before both were kept has no such lines.
 - The e-invoice and the e-way bill are built from the same two addresses; see [The two addresses](../gst-edocs/overview.md#the-two-addresses).
 
+**The invoice keeps its order date.** `orderDate` is the day the order was made, in India, written the same way and kept as issued. The print reads it from the invoice, never from the order. An invoice from before it was kept, and a stock transfer's invoice, print without **Order date**.
+
 A business buyer is billed by its name with its GSTIN printed; a business abroad gives its own tax ID instead (`taxId`), which is printed and carries no GST input credit.
 
 When a line can't be invoiced, Shipped or Generate is refused with `invoice_problem:<problem>[:<sku>]`. The admin shows it in words:

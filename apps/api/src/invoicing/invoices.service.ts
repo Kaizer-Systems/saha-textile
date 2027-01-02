@@ -596,6 +596,8 @@ export class InvoicesService {
 			locationId: location.id,
 			orderId: order.id,
 			orderNumber: order.orderNumber,
+			// Copied value, kept as issued on purpose: the order's day as it stood when the invoice was made.
+			...(order.createdAt ? { orderDate: istDay(order.createdAt) } : {}),
 			shipmentId,
 			seller: {
 				name:

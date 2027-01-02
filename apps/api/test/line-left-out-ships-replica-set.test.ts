@@ -319,7 +319,9 @@ describe.skipIf(!canRun())('an order with a line left out whole on its stock-out
 			response: { issues: [{ code: 'not_a_verified_buyer' }] },
 		});
 		expect(await review(tant.productId)).toMatchObject({ productId: tant.productId, status: 'pending' });
-		expect((await invoices(id)).map((invoice) => invoice.totalINR)).toEqual([tant.priceINR]);
+		expect((await invoices(id)).map((invoice) => [invoice.totalINR, invoice.orderDate])).toEqual([
+			[tant.priceINR, today],
+		]);
 
 		// Its money goes back once, however often it is pressed.
 		const presses = await raceAtOnce(2, () => giveBack(id, closed.revision));

@@ -301,6 +301,39 @@ describe.skipIf(!canRun())('attendance and its line in the edit log', { timeout:
 		]);
 	});
 
+	it('a leave of several days is answered whole: stopped after its first day, none of it is answered', async () => {
+		const worklist = service(app, WorklistService);
+		const asked = ['2026-12-21', '2026-12-22'];
+		await service(app, LeaveRequestsService).askMine(
+			rina,
+			LeaveRequestWrite.parse({
+				leaveKey: 'LOP',
+				days: asked.map((day) => ({ day, part: 'full' })),
+				reason: 'A journey',
+			}),
+		);
+		const now = async () =>
+			(await days.range(ids.rina, '2026-12-21', '2026-12-22')).map((d) => [d.day, d.status, !!d.pending]);
+		const before = await now();
+		expect(before.map(([day, , waits]) => [day, waits])).toEqual(asked.map((day) => [day, true]));
+		const answer = () => worklist.answer(owner, `leave_asked:${ids.rina}_${asked[0]}`, true);
+		const { save } = MongoAttendanceDayRepository.prototype;
+		vi.spyOn(MongoAttendanceDayRepository.prototype, 'save')
+			.mockImplementationOnce(function (this: MongoAttendanceDayRepository, ...day) {
+				return save.apply(this, day);
+			})
+			.mockRejectedValueOnce(new Error('the server stopped'));
+		const lines = () => AuditLogModel.countDocuments({ action: 'attendance.day.approve' });
+		const had = await lines();
+		await expect(answer()).rejects.toThrow('the server stopped');
+		expect([await now(), await lines()]).toEqual([before, had]);
+		expect(await answer()).toEqual({ done: true });
+		expect([await now(), await lines()]).toEqual([asked.map((day) => [day, 'leave', false]), had + 2]);
+		// Pressed again, there is nothing left to answer.
+		expect(await refusal(answer())).toBe('attendance_nothing_waiting');
+		expect(await lines()).toBe(had + 2);
+	});
+
 	it('a machine’s report: its days, the columns kept on the store and the line', async () => {
 		const upload = BiometricUploadWrite.parse({
 			locationId: storeId,

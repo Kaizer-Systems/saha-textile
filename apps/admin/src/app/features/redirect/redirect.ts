@@ -70,7 +70,6 @@ export class Redirect {
 		sourcePath: ['', Validators.required],
 		statusCode: ['301', Validators.required],
 		targetPath: [''],
-		reason: ['manual', Validators.required],
 	});
 
 	/** The rows left by the search and the filter. */
@@ -117,7 +116,6 @@ export class Redirect {
 					sourcePath: row.sourcePath,
 					statusCode: String(row.statusCode),
 					targetPath: row.targetPath ?? '',
-					reason: row.reason,
 				});
 			},
 			error: () => this.found.set([]),
@@ -167,7 +165,6 @@ export class Redirect {
 				sourcePath: value.sourcePath,
 				statusCode: Number(value.statusCode) === 410 ? 410 : Number(value.statusCode) === 302 ? 302 : 301,
 				targetPath: Number(value.statusCode) === 410 ? undefined : value.targetPath,
-				reason: value.reason,
 				// Under another old address it is a new row.
 				expectedUpdatedAt: (this.made?.sourcePath === value.sourcePath && this.made.updatedAt) || null,
 			})

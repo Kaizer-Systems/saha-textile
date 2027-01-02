@@ -163,7 +163,7 @@ export function run(argv, { root = ROOT, apps = APPS, log = console.log, error =
 		);
 	for (const { file, line, box } of open)
 		error(
-			`${file}:${line}: ${box}\n    The form opens this box again: grey it by its control, control.disable(); a select2 by [value], [disabled] and (update) without its control.`,
+			`${file}:${line}: ${box}\n    The form opens this box again: grey it by its control, control.disable(). A select2 is drawn grey with it too.`,
 		);
 	for (const file of done)
 		error(`${ALLOWLIST}: ${file} is done. Take it off: node scripts/check-date-boxes.mjs --write.`);

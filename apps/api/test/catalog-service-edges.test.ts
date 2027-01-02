@@ -235,7 +235,7 @@ describe('reads', () => {
 
 describe('redirects', () => {
 	const SAVED = '2027-01-01T04:30:00.000Z';
-	const typed = { sourcePath: '/Old/', statusCode: 301, targetPath: '/en/new', reason: 'legacy_woo' } as const;
+	const typed = { sourcePath: '/Old/', statusCode: 301, targetPath: '/en/new' } as const;
 	const row = { ...typed, expectedUpdatedAt: null };
 
 	it('saves by normalised source, audits, and keeps an edit on the same row', async () => {
@@ -258,9 +258,25 @@ describe('redirects', () => {
 		expect([kept, gone].map(({ redirects }) => redirects.save.mock.calls.length)).toEqual([0, 0]);
 	});
 
+	it('keeps what a row was written for, whatever a request written by hand says; one typed by a person is manual', async () => {
+		const own = { reason: 'slug_change', entityType: 'product', entityId: 'prd_1' } as const;
+		const { service } = build({
+			redirects: [{ id: 'redir_1', sourcePath: '/old', statusCode: 410, updatedAt: SAVED, ...own }],
+		});
+		const byHand = { ...typed, reason: 'category_move', entityType: 'category', entityId: 'cat_1' };
+		expect(await service.saveRedirect({ ...byHand, expectedUpdatedAt: SAVED })).toMatchObject({
+			id: 'redir_1',
+			targetPath: '/en/new',
+			...own,
+		});
+		const added = await service.saveRedirect({ ...byHand, sourcePath: '/other', expectedUpdatedAt: null });
+		expect(added).toMatchObject({ sourcePath: '/other', reason: 'manual' });
+		expect([added.entityType, added.entityId]).toEqual([undefined, undefined]);
+	});
+
 	it('records a row with no target', async () => {
 		const { service, audit } = build();
-		const gone = { sourcePath: '/gone', statusCode: 410, reason: 'legacy_woo', expectedUpdatedAt: null } as const;
+		const gone = { sourcePath: '/gone', statusCode: 410, expectedUpdatedAt: null } as const;
 		await service.saveRedirect(gone);
 		const entry = audit.append.mock.calls[0]?.[0 as never] as unknown as {
 			metadata: { targetPath: unknown };

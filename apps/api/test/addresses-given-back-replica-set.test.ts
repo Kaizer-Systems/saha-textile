@@ -56,7 +56,7 @@ describe.skipIf(!canRun())('an address given back', { timeout: 60_000 }, () => {
 		);
 	const typed = async (sourcePath: string, targetPath: string) => {
 		const expectedUpdatedAt = (await addresses.findBySource(sourcePath))?.updatedAt ?? null;
-		const row: SeoRedirectWrite = { sourcePath, targetPath, statusCode: 301, reason: 'manual', expectedUpdatedAt };
+		const row: SeoRedirectWrite = { sourcePath, targetPath, statusCode: 301, expectedUpdatedAt };
 		return at(CatalogService).saveRedirect(row, OWNER_ID);
 	};
 	/** The edit log's lines about an old address that went. */

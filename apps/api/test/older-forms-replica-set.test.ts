@@ -416,7 +416,7 @@ describe.skipIf(!canRun())('a form filled before somebody else saved', { timeout
 			async () => {
 				const sourcePath = `/old-${(made += 1)}`;
 				const save = (words: string, expectedUpdatedAt: string | null) => {
-					const write = { sourcePath, targetPath: `/${words}`, statusCode: 301, reason: 'manual' };
+					const write = { sourcePath, targetPath: `/${words}`, statusCode: 301 };
 					const form = SeoRedirectWrite.parse({ ...write, expectedUpdatedAt });
 					return at(CatalogService).saveRedirect(form, OWNER_ID);
 				};
@@ -583,7 +583,7 @@ describe.skipIf(!canRun())('a form filled before somebody else saved', { timeout
 	it('a new add-on template or old address never takes the place of one that is there', async () => {
 		const catalog = at(CatalogService);
 		const blouse = { code: 'blouse-of-two', label: { en: 'Blouse' }, priceINR: 500, expectedUpdatedAt: null };
-		const old = { sourcePath: '/old-of-two', targetPath: '/first', statusCode: 301, reason: 'manual' };
+		const old = { sourcePath: '/old-of-two', targetPath: '/first', statusCode: 301 };
 		const adds: (() => Promise<unknown>)[] = [
 			() => catalog.saveAddonTemplate(AddonTemplateWrite.parse(blouse), OWNER_ID),
 			() => catalog.saveRedirect(SeoRedirectWrite.parse({ ...old, expectedUpdatedAt: null }), OWNER_ID),

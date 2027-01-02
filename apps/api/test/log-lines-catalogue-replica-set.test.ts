@@ -298,7 +298,6 @@ describe.skipIf(!canRun())('a catalogue step and its line in the edit log', { ti
 			sourcePath: '/product/old-tant',
 			statusCode: 301,
 			targetPath: '/product/acc-tant',
-			reason: 'manual',
 			expectedUpdatedAt: null,
 		});
 		const saved = await oneWithItsLine('catalog.redirect.save', () => catalog().saveRedirect(redirect, OWNER_ID));

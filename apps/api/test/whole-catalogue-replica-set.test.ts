@@ -426,7 +426,6 @@ describe.skipIf(!canRun())('one press in the catalogue is one step', { timeout: 
 					sourcePath: '/summer-sale',
 					statusCode: 301,
 					targetPath: '/collections/summer',
-					reason: 'manual',
 					expectedUpdatedAt: null,
 				}),
 				OWNER_ID,

@@ -52,6 +52,19 @@ describe('price zones: the remaining cases', () => {
 		expect(refused).toMatchObject({ response: { issues: [{ code: 'zone_not_found' }] } });
 	});
 
+	it('keeps the code it was made with, whatever a request written by hand says', async () => {
+		const { service, zones } = setup(zone());
+		await expect(service.update('zone_w', write({ code: 'TRADE', name: 'Trade' }), null)).rejects.toMatchObject({
+			status: 409,
+			response: { issues: [{ code: 'zone_code_fixed', path: 'code', params: { code: 'WHOLESALE' } }] },
+		});
+		expect(zones.save).not.toHaveBeenCalled();
+		expect(await service.update('zone_w', write({ name: 'Trade' }), null)).toMatchObject({
+			code: 'WHOLESALE',
+			name: 'Trade',
+		});
+	});
+
 	it('needs the revision that was edited, and keeps a live zone free of mistakes', async () => {
 		await expect(
 			setup(zone()).service.update('zone_w', write({ revision: undefined }), null),

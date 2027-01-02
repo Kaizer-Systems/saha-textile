@@ -96,7 +96,7 @@ describe.skipIf(!canRun())('a step of the shop reads what it judges by with itse
 		const turns = () => new MongoCashRepository().turnsTaken(OLD_ADDRESSES_TURN);
 		const lead = (sourcePath: string, targetPath: string) =>
 			at(CatalogService).saveRedirect(
-				{ sourcePath, targetPath, statusCode: 301, reason: 'manual', expectedUpdatedAt: null },
+				{ sourcePath, targetPath, statusCode: 301, expectedUpdatedAt: null },
 				OWNER_ID,
 			);
 		const target = async (path: string) => (await addresses.findBySource(path))?.targetPath;

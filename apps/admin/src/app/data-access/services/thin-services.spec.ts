@@ -219,7 +219,7 @@ describe('RedirectService', () => {
 		const service = TestBed.inject(RedirectService);
 		service.list();
 		expect(lastUrl(http.get)).toMatch(/\/admin\/catalog\/redirects$/);
-		service.save({ sourcePath: '/a', statusCode: 301, targetPath: '/b', reason: 'x', expectedUpdatedAt: null });
+		service.save({ sourcePath: '/a', statusCode: 301, targetPath: '/b', expectedUpdatedAt: null });
 		expect(http.post.mock.lastCall?.[1]).toMatchObject({ sourcePath: '/a' });
 		service.remove('/a');
 		expect(http.delete.mock.lastCall?.[1]).toEqual({ params: { sourcePath: '/a' } });

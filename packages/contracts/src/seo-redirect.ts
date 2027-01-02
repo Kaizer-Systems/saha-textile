@@ -41,15 +41,15 @@ export const SeoRedirect = z
 	});
 export type SeoRedirect = z.infer<typeof SeoRedirect>;
 
-/** Its old address names a row, so the same route adds one and saves one: `expectedUpdatedAt` is null for a new one. */
+/**
+ * Its old address names a row, so the same route adds one and saves one: `expectedUpdatedAt` is null for a new one.
+ * What a row was written for is never the request's to say: the API keeps it, and a row somebody typed is `manual`.
+ */
 export const SeoRedirectWrite = z
 	.object({
 		sourcePath: z.string().min(1),
 		statusCode: SeoRedirectStatus,
 		targetPath: z.string().min(1, 'redirect_target_needed').optional(),
-		reason: SeoRedirectReason,
-		entityType: z.string().min(1).optional(),
-		entityId: Id.optional(),
 		...filledFrom,
 	})
 	.superRefine((row, ctx) => {

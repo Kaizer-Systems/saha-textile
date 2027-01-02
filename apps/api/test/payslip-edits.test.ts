@@ -322,8 +322,8 @@ describe('a payslip edited on a draft (PE2)', () => {
 		]);
 		// A draft prepared before the run kept them reads the switches as they are now: none here.
 		store.set('2026-11', { ...prepared, switchedOff: undefined });
-		const now = await editor.edit('2026-11', 'emp_priya', edits({ heads: { basic: 900_000 } }), undefined);
-		expect(now.rows[0]?.pfEmployeePaise).toBe(108_000);
+		const asTheyAre = await editor.edit('2026-11', 'emp_priya', edits({ heads: { basic: 900_000 } }), undefined);
+		expect(asTheyAre.rows[0]?.pfEmployeePaise).toBe(108_000);
 		store.set('2026-11', { ...(store.get('2026-11') as PayrollRun), status: 'approved' });
 		await expect(editor.edit('2026-11', 'emp_priya', edits({}), undefined)).rejects.toSatisfy(
 			(e) => code(e) === 'payroll_run_approved',

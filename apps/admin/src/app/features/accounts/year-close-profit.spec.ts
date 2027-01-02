@@ -516,13 +516,15 @@ describe('a choice picked while the year moves on', () => {
 	});
 
 	it('goes over the person’s own steps, and over nobody else’s choice', async () => {
-		const { page, calls, move } = await moving();
+		const { fixture, page, calls, move } = await moving();
 		page.pickChoice('keep');
 		move({ revision: 4, accrualsConfirmedAt: '2026-05-10T06:00:00.000Z' });
 		await page.confirmAccruals();
 		expect(calls.confirm).toHaveBeenLastCalledWith('2025-26', { accruals: true, revision: 3 });
 		await page.saveChoice();
 		expect(calls.confirm).toHaveBeenLastCalledWith('2025-26', { profitChoice: KEPT, revision: 4 });
+		// The page shows the year as it was read after that save before anybody picks again.
+		await settle(fixture);
 		page.pickChoice('keep');
 		move({ revision: 6, profitChoice: choice('to_general_reserve', { reserveValue: 25 }) });
 		await page.postClosing();

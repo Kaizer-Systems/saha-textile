@@ -37,8 +37,8 @@ export type RecordedMediaJob =
 	| Extract<MediaJob, { type: 'process' | 'cut' | 'drop-cut' | 'replace' | 'zip' }>
 	| { type: 'reprocess'; assetId: string; reason: 'versions' };
 
-/** Of use however late it is done: a Redis that is away for a long weekend loses none. */
-const KEPT_MS = 30 * 24 * 3_600_000;
+/** A job the queue has is asked about again after this long, should its row still be there: longer than most of them take. */
+const LOOK_AGAIN_MS = 3_600_000;
 
 const logger = new Logger('WaitingMediaJobs');
 
@@ -57,12 +57,16 @@ export const askWorker = async (queue: MediaJobQueuePort, job: RecordedMediaJob)
  * Where a job waits. Asked for again before it is handed over, a photo's is still one row, and so is a page's for one
  * moment. Files and addresses get a row of their own each time: a file made public and private again has to be forgotten
  * again, and the copy that handed the first request over must not take the second one off.
+ *
+ * Each request has a name of its own (`request`), so whoever did the work for an earlier one leaves a later one's row alone.
+ * A page's is its moment: asked for twice, it is the same request.
  */
 const rowOf = (job: FollowingMediaJob): WaitingMessage => {
 	const row = (place: string, recordId: string, more: Pick<WaitingMessage, 'about' | 'files'>): WaitingMessage => ({
 		id: `media_job:${place}`,
 		kind: 'media_job',
 		recordId,
+		request: job.type === 'page-warm' ? job.at : randomUUID(),
 		...more,
 	});
 	const { type } = job;
@@ -92,13 +96,19 @@ const rowOf = (job: FollowingMediaJob): WaitingMessage => {
  * (`WaitingMessages`). One that Redis doesn't take waits, and the round hands it over within about a minute of Redis
  * being back. A job whose record says itself that it waits (an upload, a Replace, a .zip) needs no row (`askWorker`).
  *
- * A row may be handed over twice, when the copy that did it stops before taking it off. The second time does nothing:
+ * The row stays until the worker says that the work is done (`rowsGoWithTheirJobs`): Redis may lose a job it has taken, and
+ * nothing else would know of it. An hour after a job was handed over, or after the moment it waits for, the round looks at
+ * its row once more. While the queue still has the job, that changes nothing: one request is one job there. Else the job
+ * goes in again. One that failed as often as it is tried keeps its row too, which says why, and is tried again a day later.
  *
- * - the main photo's sizes: the run that makes them has marked the photo, so they aren't asked for again; while the
- *   first job still waits, the queue keeps one of them;
+ * So a job may be done twice, also when a worker of an older release did it, which knows nothing of rows. The second time
+ * does nothing:
+ *
+ * - the main photo's sizes: the worker looks at the photo's files before it makes any (`processMainPhoto`);
  * - a new web file name: a photo whose files all carry the name its record has isn't asked for again, and the worker asks
  *   the same before it makes any (`giveNewName`);
- * - a cut that goes, and files that go: they have gone;
+ * - a cut that goes, and files that go: they have gone. Just before it deletes one, the worker asks the records whether any
+ *   of them names it (`deleteFiles`), so a file whose address is used again by then stays;
  * - an address the CDN has forgotten: it forgets it once more, and the next visitor is told the file is private;
  * - a page asked for after a switch: the queue keeps one job for each page and moment, and asking changes nothing.
  */
@@ -118,7 +128,7 @@ export class WaitingMediaJobs implements FilesThatGo {
 		context: TransactionContext | undefined,
 	): Promise<readonly WaitingMessage[]> {
 		const rows = jobs.map(rowOf);
-		for (const row of rows) await this.waiting.keep(row, context ?? {}, KEPT_MS);
+		for (const row of rows) await this.waiting.keep(row, context ?? {}, null);
 		return rows;
 	}
 
@@ -138,22 +148,26 @@ export class WaitingMediaJobs implements FilesThatGo {
 	}
 
 	private async handOver(row: WaitingMessage): Promise<WaitingMessageOutcome> {
-		const job = await this.jobOf(row);
-		if (!job) return 'done';
+		const work = await this.jobOf(row);
+		if (!work) return 'done';
+		if (work === 'later') return { lookAgainMs: LOOK_AGAIN_MS };
+		const { id, request } = row;
 		const { notBefore } = row.about;
 		const until = (moment: string) => Math.max(0, Date.parse(moment) - Date.now());
-		let wait: { delayMs: number } | undefined;
-		if (job.type === 'page-warm') wait = { delayMs: until(job.at) + WARM_AFTER_MS };
-		else if (notBefore) wait = { delayMs: until(notBefore) };
-		const asked = wait ? this.queue.enqueue(job, wait) : this.queue.enqueue(job);
+		let delayMs = 0;
+		if (work.type === 'page-warm') delayMs = until(work.at) + WARM_AFTER_MS;
+		else if (notBefore) delayMs = until(notBefore);
+		// A row that an older release wrote names no request: it goes once the queue has the job, as it did there.
+		const job: MediaJob = request ? { ...work, waits: { id, request } } : work;
+		const asked = delayMs ? this.queue.enqueue(job, { delayMs }) : this.queue.enqueue(job);
 		return asked.then(
-			() => 'done',
+			() => (request ? { lookAgainMs: delayMs + LOOK_AGAIN_MS } : 'done'),
 			() => 'held',
 		);
 	}
 
-	/** What is still to do, as the record stands now. */
-	private async jobOf({ recordId, about, files }: WaitingMessage): Promise<MediaJob | null> {
+	/** What is still to do, as the record stands now; `later` while it can't be done and may be again. */
+	private async jobOf({ recordId, about, files }: WaitingMessage): Promise<MediaJob | 'later' | null> {
 		const type = about['type'] as FollowingMediaJob['type'];
 		const [keys, urls] = [[...(files?.keys ?? [])], [...(files?.urls ?? [])]];
 		switch (type) {
@@ -170,10 +184,12 @@ export class WaitingMediaJobs implements FilesThatGo {
 		}
 	}
 
-	private async runOf(assetId: string, reason: 'primary' | 'slug'): Promise<MediaJob | null> {
+	private async runOf(assetId: string, reason: 'primary' | 'slug'): Promise<MediaJob | 'later' | null> {
 		const photo = await this.assets.findById(assetId);
 		if (!photo) return null;
-		const made = reason === 'primary' ? photo.servesAsPrimary : wearsItsName(photo);
-		return made ? null : { type: 'reprocess', assetId, reason };
+		// Deleted, and its files not yet gone: no run takes it, and it may be put back.
+		if (photo.deletedAt) return 'later';
+		// Whether the main photo's sizes are there is for the worker to say: it knows which ones a photo gets.
+		return reason === 'slug' && wearsItsName(photo) ? null : { type: 'reprocess', assetId, reason };
 	}
 }

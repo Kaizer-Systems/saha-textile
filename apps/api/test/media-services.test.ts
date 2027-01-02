@@ -17,7 +17,7 @@ import {
 } from '../src/media/storefront-media.controller';
 import { YouTubeService } from '../src/media/youtube.service';
 import { LanguageStore } from '../src/languages/language-store';
-import { mediaJobsInMemory } from './waiting-messages-copy';
+import { mediaJobsInMemory, withItsRow } from './waiting-messages-copy';
 
 const derivative = (role: string, width = 100) => ({
 	role,
@@ -359,7 +359,7 @@ describe('MediaService', () => {
 		expect(queue.enqueue).not.toHaveBeenCalled();
 		await service.updateText('a1', 'med_1', renamed);
 		expect(assets.change).toHaveBeenLastCalledWith('med_1', { slug: 'new', text: {} }, ['ready']);
-		expect(queue.enqueue).toHaveBeenCalledWith({ type: 'reprocess', assetId: 'med_1', reason: 'slug' });
+		expect(queue.enqueue).toHaveBeenCalledWith(withItsRow({ type: 'reprocess', assetId: 'med_1', reason: 'slug' }));
 		expect(audit.append).toHaveBeenCalledTimes(3);
 		const busy = mediaDeps(asset({ processing: { state: 'queued', attempts: 0, error: null, processedAt: null } }));
 		await busy.service.updateText('a1', 'med_1', renamed);
@@ -378,7 +378,7 @@ describe('MediaService', () => {
 		const failed = { state: 'failed', attempts: 2, error: 'storage is away', processedAt: null };
 		const { service, queue } = mediaDeps(asset({ processing: failed, derivatives: [derivative('card')] }));
 		await service.updateText('a1', 'med_1', renamed);
-		expect(queue.enqueue).toHaveBeenCalledWith({ type: 'reprocess', assetId: 'med_1', reason: 'slug' });
+		expect(queue.enqueue).toHaveBeenCalledWith(withItsRow({ type: 'reprocess', assetId: 'med_1', reason: 'slug' }));
 	});
 
 	it('refuses a second new name when the run for the first one ended since the photo was read', async () => {
@@ -907,7 +907,7 @@ describe('ReviewsService', () => {
 		});
 		await save(made);
 		expect(made.assets.hardDelete).toHaveBeenCalledExactlyOnceWith('m2');
-		expect(made.queue.enqueue).toHaveBeenCalledExactlyOnceWith({ type: 'delete-objects', ...files });
+		expect(made.queue.enqueue).toHaveBeenCalledExactlyOnceWith(withItsRow({ type: 'delete-objects', ...files }));
 		// The queue didn't take it: it waits, and the edit is saved.
 		expect(made.follows.waiting.rows.size).toBe(1);
 	});

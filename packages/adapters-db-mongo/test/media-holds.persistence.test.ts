@@ -71,7 +71,14 @@ describe.runIf(hasMongoEnv())('media assets: files under deletion (rs0)', { time
 		expect((await assets.listKeptDue(now, 1_000)).map((one) => one.id)).toContain(id);
 
 		// The run ends without the third file, and what a Replace left before it stays as it was.
-		const derivative = { role: 'card', width: 400, height: 400, byteSize: 7, format: 'image/webp' as const };
+		const derivative = {
+			role: 'card',
+			width: 400,
+			height: 400,
+			byteSize: 7,
+			format: 'image/webp' as const,
+			roleVersion: 1,
+		};
 		const stored = await assets.settleVersions({
 			assetId: id,
 			set: { processing: { state: 'ready', attempts: 1, error: null, processedAt: now } },

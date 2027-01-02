@@ -591,13 +591,43 @@ describe.skipIf(!canRun())('a stored file is deleted only while nothing names it
 				expect(await rows()).toHaveLength(1);
 				outside.redisAway = false;
 				await round();
-				expect([await rows(), deletionsWaiting()]).toEqual([[], 1]);
+				expect([(await rows()).length, deletionsWaiting()]).toEqual([1, 1]);
 				silent();
 				await tryDeletions();
-				expect([deletionsWaiting(), left(files)]).toEqual([1, files]);
+				expect([(await rows()).length, deletionsWaiting(), left(files)]).toEqual([1, 1, files]);
 				await tryDeletions();
-				expect([deletionsWaiting(), left(gone)]).toEqual([0, []]);
+				expect([await rows(), deletionsWaiting(), left(gone)]).toEqual([[], 0, []]);
 				asked.mockRestore();
+			});
+
+			it('goes on when Redis comes back empty: the job is asked for again and its files go', async () => {
+				const id = `med_${named}_emptied`;
+				const gone = (await inTrash(id)).filter((key) => !isEmail(key));
+				await press([id]);
+				expect([deletionsWaiting(), left(gone)]).toEqual([1, gone]);
+				outside.queued.length = 0;
+				await round();
+				await tryDeletions();
+				expect([left(gone), await rows()]).toEqual([[], []]);
+				await round();
+				expect(deletionsWaiting()).toBe(0);
+			});
+
+			it('asked for again, leaves every file whose address is in use again', async () => {
+				const id = `med_${named}_again`;
+				const gone = (await inTrash(id)).filter((key) => !isEmail(key));
+				await press([id]);
+				// A worker of the release before does the job. It knows nothing of rows, so the row stays.
+				const [job] = outside.queued.splice(0) as MediaJob[];
+				await run('delete-objects', { ...job, waits: undefined });
+				expect([left(gone), (await rows()).length]).toEqual([[], 1]);
+				// The same photo comes back, and its files get the addresses they had.
+				await photo(id, id);
+				expect(await filesOf(id)).toEqual(expect.arrayContaining(gone));
+				await round();
+				expect(deletionsWaiting()).toBe(1);
+				await tryDeletions();
+				expect([await lost(id), await rows()]).toEqual([[], []]);
 			});
 
 			it('stopped in the middle and run twice, takes the rest and nothing else', async () => {

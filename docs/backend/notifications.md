@@ -256,9 +256,9 @@ The round looks at the record first and sends only what is still true:
 
 An email about a tax invoice is marked on the invoice before it goes (`claimReminder`), which is what keeps the invoice to one message a day. Its row is there for that mark: when the server stopped, the round asks the outbox what became of the email. One that went leaves the mark; any other takes it off, so the order page says again that the invoice was not sent, the button sends it, and a reminder goes with the next round of `credit-reminder-round`.
 
-A message is tried once, as before. One that a switch stops, or that MSG91 refuses, ends in the outbox with that status and its row is deleted. Only a fault on our own side (the database did not answer) is tried again, up to five times; a row is deleted after three days whatever happened, one for the image worker after 30.
+A message is tried once, as before. One that a switch stops, or that MSG91 refuses, ends in the outbox with that status and its row is deleted. Only a fault on our own side (the database did not answer) is tried again, up to five times; a row is deleted after three days whatever happened.
 
-The list also holds work for the image worker that follows a save (`media_job`, [While Redis is away](queues-and-worker.md#while-redis-is-away)). Such a row names the photo or the page and the job. Redis not answering is no fault of its own, so it waits until Redis is back.
+The list also holds work for the image worker that follows a save (`media_job`, [While Redis is away](queues-and-worker.md#while-redis-is-away)). Such a row names the photo or the page and the job. Redis not answering is no fault of its own, so it waits until Redis is back. It has no end date: the image worker takes the row off once the work is done.
 
 The link of an invitation and of a customer's activation is worked out from its id with the server's key (`AuthService.messageSecrets`) and only its hash is stored, so another copy sends the same link.
 

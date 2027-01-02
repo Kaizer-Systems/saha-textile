@@ -11,7 +11,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { LanguageStore } from '../src/languages/language-store';
 import { MediaLibraryService } from '../src/media/media-library.service';
 import { changeIn } from './media-asset-change';
-import { mediaJobsInMemory } from './waiting-messages-copy';
+import { mediaJobsInMemory, withItsRow } from './waiting-messages-copy';
 
 /** The Media page's in-memory stores, as media-library.test.ts builds them, with the stores handed back. */
 function harness() {
@@ -737,7 +737,9 @@ describe('uploads: the remaining cases', () => {
 		});
 		h.storage.abortMultipartUpload.mockRejectedValueOnce(new Error('already gone'));
 		await h.service.cancelUpload('adm_1', big.assetId, 'up_1');
-		expect(h.jobs).toEqual([{ type: 'delete-objects', keys: [`media/${big.assetId}/original.mp4`], urls: [] }]);
+		expect(h.jobs).toEqual([
+			withItsRow({ type: 'delete-objects', keys: [`media/${big.assetId}/original.mp4`], urls: [] }),
+		]);
 		expect(h.files.has(big.assetId)).toBe(false);
 	});
 

@@ -1,4 +1,11 @@
-import type { ImageDerivative, MediaAsset, MediaProfile, MediaVersion, MediaWarning } from '@saha-textile/contracts';
+import type {
+	ImageDerivative,
+	MediaAsset,
+	MediaProfile,
+	MediaRoleDefinition,
+	MediaVersion,
+	MediaWarning,
+} from '@saha-textile/contracts';
 
 import { PHOTO_FORMATS } from '../catalog/media-files';
 import type { EmailPictureRepository } from '../ports/email-picture.repository';
@@ -441,13 +448,29 @@ const makeVersions = async (
  * A product's first photo, with the sizes only such a photo needs (`primaryOnly` roles). The photo is marked here, by the
  * run that makes them, and not by the save that asks for it: one that isn't marked still lacks them. While another run
  * has the photo, this one only marks it: that run finds the mark at its end and asks for one more.
+ *
+ * The mark says that they are wanted and not that they are there, as it stands before the first of them is made. So asked
+ * again, the photo's files are looked at, and nothing is made when they are all there.
  */
 export const processMainPhoto = async (
 	deps: ProcessMediaAssetDeps,
 	input: { assetId: string },
 ): Promise<ProcessOutcome> => {
-	await deps.assets.change(input.assetId, { servesAsPrimary: true });
+	const photo = await deps.assets.change(input.assetId, { servesAsPrimary: true });
+	if (photo && hasMainSizes(photo, await deps.roles.list())) return { status: 'ready', rendered: 0, skipped: 0 };
 	return processMediaAsset(deps, { assetId: input.assetId, reprocess: true });
+};
+
+/** Whether a photo that was made has every size only a main photo gets, as far as it is large enough for them. */
+const hasMainSizes = (photo: MediaAsset, roles: readonly MediaRoleDefinition[]): boolean => {
+	if (!wasReady(photo) || photo.width === null || photo.height === null) return false;
+	const have = new Set(photo.derivatives.map((file) => `${file.role}@${file.width}`));
+	return planDerivatives({
+		asset: photo,
+		source: { width: photo.width, height: photo.height },
+		roles: roles.filter((role) => role.primaryOnly),
+		servesAsPrimary: true,
+	}).derivatives.every((file) => have.has(`${file.role}@${file.spec.width}`));
 };
 
 /**

@@ -28,6 +28,7 @@ import { TaxonomyService } from '../src/catalog/taxonomy.service';
 import { MEDIA_JOB_QUEUE } from '../src/infra/tokens';
 import { LanguageStore } from '../src/languages/language-store';
 import { bootOn, canRun, OWNER_ID, service, shutDown } from './accuracy/boot';
+import { withItsRow } from './waiting-messages-copy';
 import { oneWithItsLine } from './accuracy/line-with-step';
 import { saveAttributeAsItIs } from './attribute-as-it-is';
 
@@ -348,7 +349,7 @@ describe.skipIf(!canRun())('the products that offer an attribute', { timeout: 12
 			// One that is there is the person's choice.
 			await send(form, ([first]) => [{ ...first!, swatchAssetId: 'med_own', swatchVersionId: 'own_1' }]);
 			expect(await picture()).toEqual(['med_own', 'own_1', undefined]);
-			expect(jobs).toHaveBeenLastCalledWith({ type: 'drop-cut', assetId: 'med_second' });
+			expect(jobs).toHaveBeenLastCalledWith(withItsRow({ type: 'drop-cut', assetId: 'med_second' }));
 		});
 
 		it('with the new name of a value that is picked at the same moment', async () => {

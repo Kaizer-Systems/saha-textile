@@ -31,13 +31,19 @@ export const giveNewName = async (deps: ProcessMediaAssetDeps, input: { assetId:
 	if (!photo || photo.deletedAt || !isMeasured(photo) || wearsItsName(photo)) return { status: 'not_claimed' };
 	if (photo.versions?.length) {
 		const run = ownOriginal(photo, { reason: 'rename', slug: photo.slug }, null, deps.now());
-		if (!(await deps.assets.startReplace(photo.id, run))) throw busy(photo.id);
+		if (!(await deps.assets.startReplace(photo.id, run))) throw new PhotoBusy(photo.id);
 		await deps.queue.enqueue({ type: 'replace', assetId: photo.id });
 		return { status: 'ready', rendered: 0, skipped: 0 };
 	}
 	const outcome = await processMediaAsset(deps, { assetId: photo.id, reprocess: true });
-	if (outcome.status === 'not_claimed') throw busy(photo.id);
+	if (outcome.status === 'not_claimed') throw new PhotoBusy(photo.id);
 	return outcome;
 };
 
-const busy = (assetId: string) => new Error(`Photo ${assetId} is busy: its new web file name is given after that`);
+/** Another run has the photo. Nothing is wrong: the work is done after that run. */
+export class PhotoBusy extends Error {
+	constructor(assetId: string) {
+		super(`Photo ${assetId} is busy: its new web file name is given after that`);
+		this.name = 'PhotoBusy';
+	}
+}

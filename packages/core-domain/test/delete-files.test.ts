@@ -11,6 +11,7 @@ import {
 	filesNamed,
 	replaceMediaAsset,
 	type DeleteFilesDeps,
+	type JobRow,
 	type MediaAssetRepository,
 	type MediaJob,
 	type StoragePort,
@@ -123,7 +124,7 @@ const worker = (
 	};
 	return { deps, bucket, queued, purged, steps, findManyByIds, deleteMany };
 };
-const job = (keys: string[], more: { urls?: string[] } = {}) => ({
+const job = (keys: string[], more: { urls?: string[]; waits?: JobRow } = {}) => ({
 	type: 'delete-objects' as const,
 	keys,
 	urls: [],
@@ -185,6 +186,11 @@ describe('the worker deletes stored files nobody names', () => {
 		});
 		expect([...run.bucket]).toEqual([CARD, LEFT]);
 		expect(run.queued).toEqual([{ job: job([LEFT], { urls: ['u'] }), delayMs: FILES_WAIT_MS }]);
+		// With a row there is no second job: the row stays, and the files are asked about again with it.
+		const kept = worker([CARD, LEFT], () => [row]);
+		const waits = { id: 'media_job:delete-objects:1', request: 'one' };
+		await expect(deleteFiles(kept.deps, job([CARD, LEFT], { waits }))).resolves.toMatchObject({ waiting: 1 });
+		expect(kept.queued).toEqual([]);
 	});
 
 	it('a deleted photo’s files go; those of a record that is still there stay', async () => {

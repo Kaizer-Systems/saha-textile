@@ -108,7 +108,8 @@ export async function deleteFiles(
 	// Not when the deletion failed: storage may still carry it out, so its hold runs out by itself.
 	await deps.assets.releaseFiles(ids, hold);
 	if (job.urls.length) await deps.cdn.purgeUrls(job.urls);
-	// Last: a job tried again because storage or the CDN didn't answer hasn't queued these yet.
-	if (later.length) await deps.queue.enqueue({ ...job, keys: later }, { delayMs: FILES_WAIT_MS });
+	// Last: a job tried again because storage or the CDN didn't answer hasn't queued these yet. One with a row isn't queued
+	// again: its row stays, and the files are asked about again with it.
+	if (later.length && !job.waits) await deps.queue.enqueue({ ...job, keys: later }, { delayMs: FILES_WAIT_MS });
 	return { deleted: keys.length, kept: asked.length - free.length, waiting: later.length, unknown };
 }

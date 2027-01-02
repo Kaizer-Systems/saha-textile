@@ -129,6 +129,7 @@ import { lostDocument } from './lost-document';
 import { photosThatFit } from './room-for-photos';
 import { stockAlertRunWords } from './stock-alert-run';
 import { SAFETY_NET, SAFETY_NET_EVERY_MS } from './timed-jobs';
+import { rowIsStuck, rowsGoWithTheirJobs } from './waiting-rows';
 import { composeWebsiteStockSync } from './website-stock-sync';
 
 /** Batch size for the 15-minute stale sweep: bounded work per tick, never one giant job. */
@@ -298,7 +299,8 @@ export const composeMediaWorker = async (config: AppConfig) => {
 
 	// Page Builder (step 7): Go Lives waiting for pictures, the nightly check and History upkeep.
 	const pageBuilder = composePageBuilderJobs(languages, storage, queue);
-	const filesGo = new WaitingMediaJobs(new WaitingMessages(new MongoWaitingMessageRepository()), queue, assets);
+	const waitingRows = new MongoWaitingMessageRepository();
+	const filesGo = new WaitingMediaJobs(new WaitingMessages(waitingRows), queue, assets);
 
 	const plainHandlers: MediaJobHandlers = {
 		'page-go-live-waiting': async () => {
@@ -639,12 +641,13 @@ export const composeMediaWorker = async (config: AppConfig) => {
 	};
 
 	// Recurring jobs, each run under its own lease, so runs never overlap however many worker copies run (N-15).
-	const handlers = leaseScheduledHandlers(plainHandlers, {
+	const leased = leaseScheduledHandlers(plainHandlers, {
 		leases,
 		runs,
 		holder,
 		warn: (message) => logger.warn(message),
 	});
+	const handlers = rowsGoWithTheirJobs(leased, waitingRows, (message) => logger.warn(message));
 
 	// The Redis safety net (owner pick R3-D a): schedulers lost with Redis come back, and media work the database says
 	// is waiting but Redis no longer holds is queued again under its own key. One worker copy at a time runs it.
@@ -703,6 +706,10 @@ export const composeMediaWorker = async (config: AppConfig) => {
 		onFailed: (job, error) => {
 			logger.warn(`Job ${job?.name ?? '?'} ${job?.id ?? ''} failed: ${error.message}`);
 			const work = job?.finishedOn ? job.data : null;
+			if (work)
+				rowIsStuck(waitingRows, work, error).catch((problem: unknown) =>
+					logger.warn(`${work.type}: its row doesn't say that it failed: ${String(problem)}`),
+				);
 			if (work?.type === 'process' || work?.type === 'reprocess' || work?.type === 'cut')
 				settleFailedPhoto({ assets, waiting }, work.assetId, error.message.slice(0, 500)).catch(
 					(problem: unknown) =>

@@ -541,8 +541,8 @@
 			"reason": "The change of the address, the rest of the form, its line, the warning and the end of every session, link and code are one step. Access is ended once more after it, for what was started meanwhile, and the warning is then sent; a second time changes nothing."
 		},
 		{
-			"in": ["WaitingMessages.finish", "WaitingMessages.givenUp", "WaitingMessages.round"],
-			"reason": "One message, one save: put off, taken off the list, or its stop counted. Taken off after too many stops in a save of its own: stopped in between, the next round counts once more and takes it off. The message's own key in the message outbox stops a second sending."
+			"in": ["WaitingMessages.givenUp", "WaitingMessages.round"],
+			"reason": "One message, one save: put off, taken off the list, or its stop counted. After too many stops it is taken off, or marked as stuck, in a save of its own: stopped in between, the next round counts once more and does that. The message's own key in the message outbox stops a second sending."
 		},
 		{
 			"in": ["savedUnlessMoved"],

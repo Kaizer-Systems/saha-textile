@@ -4,7 +4,7 @@ import type { z } from 'zod';
 
 import { CatalogService } from '../src/catalog/catalog.service';
 import { changeThrough } from './change-through';
-import { mediaJobsInMemory } from './waiting-messages-copy';
+import { mediaJobsInMemory, withItsRow } from './waiting-messages-copy';
 
 type ProductRow = z.output<typeof Product>;
 
@@ -125,7 +125,7 @@ describe('main-photo sizes on product save', () => {
 				[asset('med_one', false, state), asset('med_two', false)],
 			);
 			await save();
-			expect(jobs).toEqual([{ type: 'reprocess', assetId: 'med_one', reason: 'primary' }]);
+			expect(jobs).toEqual([withItsRow({ type: 'reprocess', assetId: 'med_one', reason: 'primary' })]);
 		}
 	});
 
@@ -159,7 +159,8 @@ describe('swatch cuts left behind by a save (owner, 22 Nov 2026)', () => {
 		const waiting = await run.catalog.keepLeftBehindSwatches(before, ['med_keep'], undefined);
 		expect(run.jobs).toEqual([]);
 		await run.catalog.sendMediaJobs(waiting);
-		expect(run.jobs).toEqual([{ type: 'drop-cut', assetId: 'med_cut1' }]);
-		expect(run.waits.size).toBe(0);
+		expect(run.jobs).toEqual([withItsRow({ type: 'drop-cut', assetId: 'med_cut1' })]);
+		// Its row stays until the worker says that the cut has gone.
+		expect(run.waits.size).toBe(1);
 	});
 });

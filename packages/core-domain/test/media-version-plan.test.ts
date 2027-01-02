@@ -1,5 +1,5 @@
 import type { MediaAsset, MediaProfile, MediaRoleDefinition, MediaVersion } from '@saha-textile/contracts';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { cropKeeps } from '../src/catalog/media-files';
 
@@ -516,6 +516,25 @@ describe('processMediaAsset with versions asked for', () => {
 		expect(run.row()).toMatchObject({ servesAsPrimary: true, processing: { state: 'ready' } });
 		expect(run.row().derivatives.map((file) => file.role)).toContain('share');
 		expect(run.jobs).toEqual([]);
+	});
+
+	it('makes nothing again for a first photo that has every such size, and what is missing for one that lacks any', async () => {
+		const run = harness(photo());
+		await processMediaAsset(run.deps, { assetId: 'med_1', reprocess: false });
+		await processMainPhoto(run.deps, { assetId: 'med_1' });
+		const { derivatives } = run.row();
+		const render = vi.spyOn(run.deps.codec, 'render');
+		const nothing = { status: 'ready', rendered: 0, skipped: 0 };
+		await expect(processMainPhoto(run.deps, { assetId: 'med_1' })).resolves.toEqual(nothing);
+		expect([render.mock.calls, run.row().derivatives]).toEqual([[], derivatives]);
+		// The mark alone doesn't say that they were made: a worker may have stopped just after it.
+		run.row().derivatives = derivatives.filter((file) => file.role !== 'share');
+		await expect(processMainPhoto(run.deps, { assetId: 'med_1' })).resolves.toMatchObject({ rendered: 1 });
+		expect(run.row().derivatives.map((file) => file.role)).toContain('share');
+		// One whose measures nobody knows is looked at by the run itself.
+		run.row().width = null;
+		await expect(processMainPhoto(run.deps, { assetId: 'med_1' })).resolves.toMatchObject({ status: 'ready' });
+		expect(run.row().width).not.toBeNull();
 	});
 
 	it('only marks a first photo that another run has, which asks for one more at its end', async () => {

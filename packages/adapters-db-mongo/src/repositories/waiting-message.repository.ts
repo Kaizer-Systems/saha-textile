@@ -1,4 +1,5 @@
 import type {
+	JobRow,
 	TransactionContext,
 	WaitingMessage,
 	WaitingMessageKind,
@@ -10,12 +11,18 @@ import { sessionFrom } from '../transaction-manager';
 
 /** `ms` from now, on the database's clock: copies with clocks apart still agree on who holds a message. */
 const inMs = (ms: number) => ({ $add: ['$$NOW', ms] });
+/** For a row without an end: the last day there is. */
+const NO_END = new Date(8_640_000_000_000_000);
+const MAY_STILL_GO = { $gt: [{ $ifNull: ['$sendBy', NO_END] }, '$$NOW'] };
+
+/** The row, while it stands for this request. */
+const rowOf = (id: string, request?: string) => ({ _id: id, ...(request ? { request } : {}) });
 
 export class MongoWaitingMessageRepository implements WaitingMessageRepository {
 	/** Over a row of the same place, should there be one: the change it follows was made again. */
 	async add(
 		message: WaitingMessage,
-		times: { sendWithinMs: number; holdMs: number },
+		times: { sendWithinMs: number | null; holdMs: number },
 		context: TransactionContext,
 	): Promise<void> {
 		await WaitingMessageModel.updateOne(
@@ -27,9 +34,13 @@ export class MongoWaitingMessageRepository implements WaitingMessageRepository {
 						recordId: { $literal: message.recordId },
 						about: { $literal: message.about },
 						...(message.files ? { files: { $literal: message.files } } : {}),
-						sendBy: inMs(times.sendWithinMs),
+						...(message.request ? { request: { $literal: message.request } } : {}),
+						sendBy: times.sendWithinMs === null ? '$$REMOVE' : inMs(times.sendWithinMs),
 						heldUntil: inMs(times.holdMs),
 						stops: 0,
+						// A new request: whatever became of the one before it, nobody has this one yet.
+						seen: '$$REMOVE',
+						stuck: '$$REMOVE',
 					},
 				},
 			],
@@ -37,11 +48,17 @@ export class MongoWaitingMessageRepository implements WaitingMessageRepository {
 		).exec();
 	}
 
-	async claimNext(kinds: readonly WaitingMessageKind[], holdMs: number): Promise<WaitingMessage | null> {
+	async claimNext(
+		kinds: readonly WaitingMessageKind[],
+		holdMs: number,
+		{ seen }: { seen: boolean } = { seen: false },
+	): Promise<WaitingMessage | null> {
 		const doc = await WaitingMessageModel.findOneAndUpdate(
 			{
+				// Null: the field isn't there, as on every row nobody has handed over.
+				seen: seen || null,
 				kind: { $in: [...kinds] },
-				$expr: { $and: [{ $lte: ['$heldUntil', '$$NOW'] }, { $gt: ['$sendBy', '$$NOW'] }] },
+				$expr: { $and: [{ $lte: ['$heldUntil', '$$NOW'] }, MAY_STILL_GO] },
 			},
 			[{ $set: { heldUntil: inMs(holdMs) } }],
 			{ sort: { heldUntil: 1 }, returnDocument: 'after', updatePipeline: true },
@@ -49,33 +66,48 @@ export class MongoWaitingMessageRepository implements WaitingMessageRepository {
 			.lean<WaitingMessageDoc>()
 			.exec();
 		if (!doc) return null;
-		const { _id: id, kind, recordId, about, files } = doc;
-		return { id, kind, recordId, about, ...(files ? { files } : {}) };
+		const { _id: id, kind, recordId, about, files, request } = doc;
+		return { id, kind, recordId, about, ...(files ? { files } : {}), ...(request ? { request } : {}) };
 	}
 
-	async putOff(id: string, ms: number): Promise<void> {
-		await WaitingMessageModel.updateOne({ _id: id }, [{ $set: { heldUntil: inMs(ms) } }], {
-			updatePipeline: true,
-		}).exec();
+	async putOff(id: string, ms: number, request?: string): Promise<void> {
+		await this.set(rowOf(id, request), ms, {});
 	}
 
-	async couldNot(id: string): Promise<number> {
-		const doc = await WaitingMessageModel.findByIdAndUpdate(id, { $inc: { stops: 1 } }, { returnDocument: 'after' })
+	async couldNot(id: string, request?: string): Promise<number> {
+		const doc = await WaitingMessageModel.findOneAndUpdate(
+			rowOf(id, request),
+			{ $inc: { stops: 1 } },
+			{ returnDocument: 'after' },
+		)
 			.lean<WaitingMessageDoc>()
 			.exec();
 		return doc?.stops ?? 0;
 	}
 
-	async remove(id: string): Promise<void> {
-		await WaitingMessageModel.deleteOne({ _id: id }).exec();
+	async lookAgain({ id, request }: JobRow, ms: number): Promise<void> {
+		await this.set(rowOf(id, request), ms, { seen: true });
+	}
+
+	/** Stuck since the first time: tried again every day, it stays one story until the work is done. */
+	async stuck({ id, request }: JobRow, reason: string, ms: number): Promise<void> {
+		const at = { $ifNull: ['$stuck.at', '$$NOW'] };
+		await this.set(rowOf(id, request), ms, { seen: true, stuck: { at, reason: { $literal: reason } } });
+	}
+
+	async remove(id: string, request?: string): Promise<void> {
+		await WaitingMessageModel.deleteOne(rowOf(id, request)).exec();
+	}
+
+	private async set(row: { _id: string }, ms: number, more: Record<string, unknown>): Promise<void> {
+		await WaitingMessageModel.updateOne(row, [{ $set: { ...more, heldUntil: inMs(ms) } }], {
+			updatePipeline: true,
+		}).exec();
 	}
 
 	/** One past its time to be sent waits no more: MongoDB takes it off within a minute or so. */
 	async stillWaiting(ids: readonly string[]): Promise<string[]> {
-		const rows = await WaitingMessageModel.find(
-			{ _id: { $in: [...ids] }, $expr: { $gt: ['$sendBy', '$$NOW'] } },
-			{ _id: 1 },
-		)
+		const rows = await WaitingMessageModel.find({ _id: { $in: [...ids] }, $expr: MAY_STILL_GO }, { _id: 1 })
 			.lean<Pick<WaitingMessageDoc, '_id'>[]>()
 			.exec();
 		return rows.map(({ _id }) => _id);

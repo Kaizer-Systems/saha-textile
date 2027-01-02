@@ -2,7 +2,7 @@ import type { EmailPicture } from '@saha-textile/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
 import { EmailPicturesService } from '../src/media/email-pictures.service';
-import { mediaJobsInMemory } from './waiting-messages-copy';
+import { mediaJobsInMemory, withItsRow } from './waiting-messages-copy';
 
 /** Clean up › Email pictures (media step 3f; Media brief R6-1, A50, A51). */
 const picture = (key: string, goneBy: string | null = 'adm_1'): EmailPicture => ({
@@ -70,11 +70,11 @@ describe('EmailPicturesService', () => {
 		]);
 		expect(done).toEqual({ deleted: 1, bytes: 20_000 });
 		expect(jobs).toEqual([
-			{
+			withItsRow({
 				type: 'delete-objects',
 				keys: ['media/email/med_gone/a-300w-1.jpg'],
 				urls: ['https://cdn.test/media/email/med_gone/a-300w-1.jpg'],
-			},
+			}),
 		]);
 		expect(store.size).toBe(0);
 		expect(audit.append).toHaveBeenCalledWith(

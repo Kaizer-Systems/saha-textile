@@ -1,7 +1,7 @@
 import type { EmailPicture } from '@saha-textile/contracts';
 
 import type { TransactionContext } from './transaction-manager.port';
-import type { WaitingMessage } from './waiting-message.repository';
+import type { JobRow, WaitingMessage } from './waiting-message.repository';
 
 /**
  * One photo or file on its way out: its record's id and since when it was in Trash, its stored objects, the public
@@ -15,8 +15,13 @@ export interface DeletedMedia {
 	emailPictures: EmailPicture[];
 }
 
-/** Background media work. Each job is idempotent: running it twice leaves the same state. */
-export type MediaJob =
+/**
+ * Background media work. Each job is idempotent: running it twice leaves the same state. `waits` names the row of a job that
+ * was written down with the save it follows: the worker takes it off once the work is done.
+ */
+export type MediaJob = MediaWork & { waits?: JobRow };
+
+type MediaWork =
 	/** Decode, validate, and render every role for a freshly uploaded asset. */
 	| { type: 'process'; assetId: string }
 	/**

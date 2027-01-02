@@ -13,7 +13,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { LanguageStore } from '../src/languages/language-store';
 import { MediaLibraryService } from '../src/media/media-library.service';
 import { changeIn } from './media-asset-change';
-import { mediaJobsInMemory } from './waiting-messages-copy';
+import { mediaJobsInMemory, withItsRow } from './waiting-messages-copy';
 
 /** In-memory stand-ins for the Media page's stores: enough behaviour to test the rules end to end. */
 function harness(transactions?: TransactionManagerPort) {
@@ -978,7 +978,9 @@ describe('plain files', () => {
 		});
 		await h.service.cancelUpload('adm_1', mine.assetId);
 		expect(h.files.has(mine.assetId)).toBe(false);
-		expect(h.jobs).toEqual([{ type: 'delete-objects', keys: [`media/${mine.assetId}/original.pdf`], urls: [] }]);
+		expect(h.jobs).toEqual([
+			withItsRow({ type: 'delete-objects', keys: [`media/${mine.assetId}/original.pdf`], urls: [] }),
+		]);
 		expect(h.storageCheck.release).toHaveBeenCalledWith(`res_${mine.assetId}`);
 		// A finished file is not an upload to cancel.
 		h.file('med_done', { processing: { state: 'ready' }, uploadedBy: { type: 'admin', id: 'adm_1' } });
@@ -1098,7 +1100,7 @@ describe('plain files', () => {
 		expect(h.files.get('med_pdf')?.visibility).toBe('public');
 		expect(h.jobs).toEqual([]);
 		await h.service.setFileVisibility('adm_1', 'med_pdf', 'private');
-		expect(h.jobs).toEqual([{ type: 'purge', urls: ['https://cdn.test/media/med_pdf/original.pdf'] }]);
+		expect(h.jobs).toEqual([withItsRow({ type: 'purge', urls: ['https://cdn.test/media/med_pdf/original.pdf'] })]);
 		h.file('med_photo');
 		expect(await refusalCode(h.service.setFileVisibility('adm_1', 'med_photo', 'private'))).toBe(
 			'not_a_plain_file',

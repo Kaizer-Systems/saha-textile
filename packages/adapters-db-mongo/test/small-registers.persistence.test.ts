@@ -164,6 +164,89 @@ describe.skipIf(!hasMongoEnv())('queues and registers (integration, rs0)', () =>
 			expect(await messages.claimNext(['order', 'admin_invite'], MINUTE)).toMatchObject({ id: 'invited' });
 		});
 
+		describe('work that stays until it is done', () => {
+			const ONE = { id: 'm1', request: 'one' };
+			const work = (request: string) => message('m1', { kind: 'media_job', request });
+			const row = async () => (await stored(WaitingMessageModel, 'm1')) as Doc;
+			/** What one minute of waiting does. */
+			const due = (id = 'm1') =>
+				WaitingMessageModel.collection.updateOne({ _id: id as never }, { $set: { heldUntil: new Date(0) } });
+			const claim = (seen = false) => messages.claimNext(['media_job'], MINUTE, { seen });
+			const forGood = { sendWithinMs: null, holdMs: 0 };
+
+			it('has no end, and is looked at again behind what nobody has handed over', async () => {
+				await keep(work('one'), forGood);
+				expect(await row()).not.toHaveProperty('sendBy');
+				expect(await messages.stillWaiting(['m1'])).toEqual(['m1']);
+				expect(await claim()).toMatchObject({ id: 'm1', request: 'one' });
+				await messages.lookAgain(ONE, 60 * MINUTE);
+				const { seen, heldUntil } = await row();
+				expect(seen).toBe(true);
+				expect(Math.abs((heldUntil as Date).getTime() - Date.now() - 60 * MINUTE)).toBeLessThan(MINUTE / 2);
+				expect([await claim(), await claim(true)]).toEqual([null, null]);
+				await due();
+				expect([await claim(), (await claim(true))?.id]).toEqual([null, 'm1']);
+			});
+
+			it('says since when it is stuck and why, until it is asked for anew', async () => {
+				await keep(work('one'), forGood);
+				await messages.stuck(ONE, '$stops: the CDN is away', 24 * 60 * MINUTE);
+				const first = (await row())['stuck'] as { at: Date; reason: string };
+				expect(first.reason).toBe('$stops: the CDN is away');
+				await messages.stuck(ONE, 'still away', 24 * 60 * MINUTE);
+				expect((await row())['stuck']).toEqual({ at: first.at, reason: 'still away' });
+				await keep(work('two'), forGood);
+				const anew = await row();
+				expect(anew).toMatchObject({ request: 'two', stops: 0 });
+				expect([anew['stuck'], anew['seen']]).toEqual([undefined, undefined]);
+			});
+
+			it('leaves the row of a later request as it is', async () => {
+				await keep(work('two'), forGood);
+				const was = await row();
+				await messages.lookAgain(ONE, MINUTE);
+				await messages.stuck(ONE, 'failed', MINUTE);
+				await messages.putOff('m1', MINUTE, 'one');
+				expect(await messages.couldNot('m1', 'one')).toBe(0);
+				await messages.remove('m1', 'one');
+				expect(await row()).toEqual(was);
+				await messages.remove('m1', 'two');
+				expect(await row()).toBeNull();
+			});
+
+			it('finds the next of many thousands by the index, without reading the others', async () => {
+				const many = Array.from({ length: 3_000 }, (_one, i) => ({
+					_id: `import_${i}`,
+					kind: 'media_job',
+					recordId: 'med',
+					about: {},
+					request: `r${i}`,
+					seen: true,
+					heldUntil: new Date(Date.now() - 3_000_000 + i),
+					stops: 0,
+				}));
+				await WaitingMessageModel.collection.insertMany(many as never);
+				await keep(work('one'), forGood);
+				await WaitingMessageModel.createIndexes();
+				const explain = async (seen: true | null) => {
+					const found = await WaitingMessageModel.collection
+						.find({
+							seen,
+							kind: { $in: ['media_job'] },
+							$expr: { $lte: ['$heldUntil', '$$NOW'] },
+						} as never)
+						.sort({ heldUntil: 1 })
+						.limit(1)
+						.explain('executionStats');
+					return (found as { executionStats: { totalDocsExamined: number } }).executionStats
+						.totalDocsExamined;
+				};
+				expect([await explain(null), await explain(true)]).toEqual([1, 1]);
+				expect((await claim())?.id).toBe('m1');
+				expect((await claim(true))?.id).toBe('import_0');
+			});
+		});
+
 		it('puts one off, counts how often it could not be finished, and takes it off', async () => {
 			await keep(message('m1'), { ...times, holdMs: 0 });
 			await messages.putOff('m1', 5 * MINUTE);

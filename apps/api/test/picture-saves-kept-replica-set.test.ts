@@ -14,7 +14,7 @@ import { CatalogService } from '../src/catalog/catalog.service';
 import { LanguageStore } from '../src/languages/language-store';
 import { MediaService } from '../src/media/media.service';
 import { photoWorker } from './photo-worker';
-import { mediaJobsInMemory } from './waiting-messages-copy';
+import { mediaJobsInMemory, withItsRow } from './waiting-messages-copy';
 
 /**
  * A picture somebody works on while the image worker makes its sizes, which takes seconds, on the real database: what
@@ -185,13 +185,13 @@ describe.skipIf(!hasMongoEnv())('a picture saved while its sizes are being made,
 		// The product is saved, and another worker takes its job up at once: the picture is taken, so it is only marked.
 		await run(async () => {
 			await becomesFirstPhoto();
-			expect(jobs).toEqual([asked]);
+			expect(jobs).toEqual([withItsRow(asked)]);
 			expect(await mainPhotoRun()).toMatchObject({ status: 'not_claimed' });
 		});
 		expect((await picture()).servesAsPrimary).toBe(true);
 		expect(await files()).not.toContain('share');
 		// The run that had it asks for one more at its end.
-		expect(jobs).toEqual([asked, asked]);
+		expect(jobs).toEqual([withItsRow(asked), asked]);
 		await mainPhotoRun();
 		expect(await files()).toContain('share');
 	});

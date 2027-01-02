@@ -40,26 +40,52 @@ export interface WaitingMessage {
 	readonly about: Readonly<Record<string, string>>;
 	/** Stored files to delete, and addresses the CDN is to forget (`media_job` alone). */
 	readonly files?: WaitingFiles;
+	/**
+	 * Which request the row stands for (`media_job` alone). The same work asked for again later takes the same row with a
+	 * request of its own, and whoever did the earlier one leaves it alone.
+	 */
+	readonly request?: string;
+}
+
+/** The row of one request for work. The worker that does it is given this and takes the row off once the work is done. */
+export interface JobRow {
+	readonly id: string;
+	readonly request: string;
 }
 
 /**
  * The messages still to send. Every time is the database's own clock, and one server copy at a time holds a message.
+ * With a `request`, a row that stands for another one by now is left as it is.
  */
 export interface WaitingMessageRepository {
-	/** Written in the step of the change (`context`), held for `holdMs` by the copy that sends it right after. */
+	/**
+	 * Written in the step of the change (`context`), held for `holdMs` by the copy that sends it right after. Without an
+	 * end (`sendWithinMs` null) it stays until somebody takes it off.
+	 */
 	add(
 		message: WaitingMessage,
-		times: { sendWithinMs: number; holdMs: number },
+		times: { sendWithinMs: number | null; holdMs: number },
 		context: TransactionContext,
 	): Promise<void>;
-	/** The message of these kinds that waited longest, that no copy holds and that may still go; held for `holdMs`. */
-	claimNext(kinds: readonly WaitingMessageKind[], holdMs: number): Promise<WaitingMessage | null>;
+	/**
+	 * The message of these kinds that waited longest, that no copy holds and that may still go; held for `holdMs`. One that
+	 * is only looked at again (`lookAgain`, `stuck`) is not among them, unless these are asked for (`seen`).
+	 */
+	claimNext(
+		kinds: readonly WaitingMessageKind[],
+		holdMs: number,
+		which?: { seen: boolean },
+	): Promise<WaitingMessage | null>;
 	/** Not now: looked at again after `ms`. */
-	putOff(id: string, ms: number): Promise<void>;
+	putOff(id: string, ms: number, request?: string): Promise<void>;
 	/** This copy could not finish it. Answers how often that happened, this time included. */
-	couldNot(id: string): Promise<number>;
+	couldNot(id: string, request?: string): Promise<number>;
+	/** Somebody else has the work and takes the row off when it is done: looked at again after `ms`, behind the new ones. */
+	lookAgain(row: JobRow, ms: number): Promise<void>;
+	/** The work failed as often as it is tried. The row stays, says why, and is looked at again after `ms`. */
+	stuck(row: JobRow, reason: string, ms: number): Promise<void>;
 	/** Sent, or nothing left to send. */
-	remove(id: string): Promise<void>;
+	remove(id: string, request?: string): Promise<void>;
 	/** Which of these still wait to be sent. */
 	stillWaiting(ids: readonly string[]): Promise<string[]>;
 }

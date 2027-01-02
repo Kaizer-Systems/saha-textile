@@ -421,6 +421,52 @@ describe('BullMqMediaJobQueue keys and the safety net', () => {
 		expect(queueApi.add).toHaveBeenLastCalledWith('delete-objects', files, options);
 	});
 
+	it('keeps one job for one request that has a row, and clears a finished one when it is asked for again', async () => {
+		const queue = new BullMqMediaJobQueue(connection);
+		const files = (request: string) => ({
+			type: 'delete-objects' as const,
+			keys: ['media/a'],
+			urls: [],
+			waits: { id: 'media_job:delete-objects:1', request },
+		});
+		await queue.enqueue(files('one'));
+		await queue.enqueue(files('one'));
+		await queue.enqueue(files('two'));
+		const ids = queueApi.add.mock.calls.map((call: unknown[]) => (call[2] as { jobId: string }).jobId);
+		expect(ids[0]).toMatch(/^row-[0-9a-f]{32}$/);
+		expect([ids[1] === ids[0], ids[2] === ids[0]]).toEqual([true, false]);
+		const failed = held('failed');
+		queueApi.getJob.mockResolvedValueOnce(failed).mockResolvedValueOnce(held('active'));
+		await queue.enqueue(files('one'));
+		expect(failed.remove).toHaveBeenCalledTimes(1);
+		// The one that runs now does this request: no second job beside it.
+		await queue.enqueue(files('one'));
+		expect(queueApi.add).toHaveBeenLastCalledWith('delete-objects', files('one'), {
+			attempts: 15,
+			removeOnComplete: true,
+			jobId: ids[0],
+		});
+	});
+
+	it('keeps the key of a photo’s run, by which the safety net finds it, also for one with a row', async () => {
+		const queue = new BullMqMediaJobQueue(connection);
+		const waits = { id: 'media_job:primary:med_1', request: 'one' };
+		const sizes = { type: 'reprocess' as const, assetId: 'med_1', reason: 'primary' as const, waits };
+		await queue.enqueue(sizes);
+		expect(queueApi.add).toHaveBeenLastCalledWith('reprocess', sizes, { jobId: 'reprocess-med_1-primary' });
+		// A page's warm that ended stands in the history for a day: its row asks for it anew.
+		const done = held('completed');
+		queueApi.getJob.mockResolvedValueOnce(done);
+		const at = '2026-11-18T04:30:00.000Z';
+		await queue.enqueue({
+			type: 'page-warm',
+			pageType: 'home',
+			at,
+			waits: { id: 'media_job:page-warm', request: at },
+		});
+		expect(done.remove).toHaveBeenCalledTimes(1);
+	});
+
 	it('tells the safety net what the queue holds under a job’s key', async () => {
 		const queue = new BullMqMediaJobQueue(connection);
 		const job = { type: 'process' as const, assetId: 'a1' };

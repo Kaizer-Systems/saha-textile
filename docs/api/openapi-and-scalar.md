@@ -4,7 +4,7 @@ wide: true
 description: How the OpenAPI document is built from the API's own contracts and decorators, how Scalar renders it, where Test Request sends, and what the document leaves out.
 status: implemented
 audience: [beginner, backend, frontend, operator]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 source_of_truth:
     - apps/api/src/openapi.ts
     - apps/api/src/openapi-routes.ts
@@ -12,12 +12,14 @@ source_of_truth:
     - apps/api/src/openapi-shapes.ts
     - apps/api/src/openapi-tags.ts
     - apps/api/src/common/returns.decorator.ts
+    - apps/api/src/common/once/adds-once.decorator.ts
     - apps/api/src/bootstrap.ts
     - apps/api/src/generate-openapi.ts
     - apps/api/scripts/check-openapi.mjs
     - apps/api/src/security
     - apps/developer-portal-scalar
     - scripts/portal/build-site.mjs
+    - .github/workflows/ci.yml
     - packages/contracts/src
 ---
 
@@ -35,6 +37,7 @@ OpenAPI is the machine-readable description of the API. Scalar renders that docu
 | Request body          | The contract in the route's `@Body(new ZodValidationPipe(Contract))`. `@Body('field', pipe)` describes that one field                                                                                |
 | Query and path        | The contract in `@Query(pipe)` or `@Param(pipe)`: an object's fields become one parameter each; a named `@Query('page', pipe)` is one parameter. Path parameters the path does not name are left out |
 | Answer                | `@Returns(Contract)` from `apps/api/src/common/returns.decorator.ts`, under 200 or the status it names (`@Returns(Contract, 201)`). Documentation only: nothing checks the answer at run time        |
+| Once-only key         | `@AddsOnce` or `@AddsEachOnce` on a route that adds something: a required `idempotency-key` header, which no contract names because it is no part of the body                                        |
 | Access                | `@Public`, `@IdentityProbe`, `@Audience`, `@RequirePermissions`, `@RequireRoles` and the operations-key guard, read the way the guards read them                                                     |
 | Tags                  | `@ApiTags` on each controller, from `apps/api/src/openapi-tags.ts`                                                                                                                                   |
 
@@ -57,7 +60,7 @@ The document also sets:
 Each operation carries:
 
 - `security`: the session cookie it needs (`adminSessionCookie` for an admin route, `sessionCookie` otherwise), optional for an identity probe such as `GET /auth/storefront/me`, and none for a public route.
-- `x-badges`, which Scalar shows beside the title: `Signed in · staff` (an admin route), `Signed in · shop`, `Sign-in optional · shop`, `No sign-in` or `Operations key`, then one `Permission <code>` badge per permission, or `Role staff or admin` for a route gated by role alone.
+- `x-badges`, which Scalar shows beside the title: `Signed in · staff` (an admin route), `Signed in · shop`, `Sign-in optional · shop`, `No sign-in` or `Operations key`, then one `Permission <code>` badge per permission (`Permission <code> or <code>` where any one of several is enough), or `Role staff or admin` for a route gated by role alone.
 - `x-saha-textile-access`: `signIn` (`required`, `optional`, `none` or `opsKey`), `audience` (`admin` or `storefront`), `permissions`, `roles`, and `csrf` (the method changes state, so a request carrying a session cookie must echo the CSRF token).
 
 ## Tags and areas
@@ -96,7 +99,7 @@ flowchart LR
     Portal --> Scalar["Scalar app at /api/reference/"]
 ```
 
-To produce the file by hand, run `pnpm --filter @saha-textile/api generate:openapi`. It builds the API, writes `dist/openapi.json` (or the path given with `--output`; `--server` sets the server address) and then runs `check:openapi` on it.
+To produce the file by hand, run `pnpm --filter @saha-textile/api generate:openapi`. It builds the API, writes `apps/api/dist/openapi.json` and runs `check:openapi` on it. For another path or server address, build the API and run `node dist/generate-openapi.js --output <file> --server <address>` in `apps/api`.
 
 ## The check
 
@@ -109,7 +112,7 @@ To produce the file by hand, run `pnpm --filter @saha-textile/api generate:opena
 - a bearer security scheme, no security scheme at all, or a server that is not HTTPS;
 - a `$ref` that does not resolve.
 
-It also reports, without failing, how many operations describe their request and how many describe their answer. `node scripts/check-openapi.mjs dist/openapi.json --gaps` lists the operations without an answer shape, by tag. A route describes its answer with `@Returns`: every route of languages, the countries not offered, critical CSS and the API sandbox does, and most routes of stock, purchases, locations, transfers, shipping, salesman commission and `/ops`.
+It also reports, without failing, how many operations describe their request and how many describe their answer. `node scripts/check-openapi.mjs dist/openapi.json --gaps` lists the operations without an answer shape, by tag. A route describes its answer with `@Returns`: every route of languages, the countries not offered, critical CSS and the API sandbox does (the sandbox's own are in the document only when the API runs as the sandbox), and more than half of the routes of stock, purchases, locations, transfers, the admin's shipping rules, salesman commission and `/ops`.
 
 ## Scalar app
 
@@ -132,7 +135,7 @@ Test Request sends to the server the bar chose, and only to it:
 - **Sandbox · demo data** (the default): `/sandbox/api` on the portal's own address. See [API sandbox](./sandbox).
 - **Your computer**: `https://localhost:4000`. It must be HTTPS on `localhost` because session cookies use the `__Host-` prefix, which requires `Secure` and is bound to one host.
 
-Every request goes through Scalar's `customFetch` (`apps/developer-portal-scalar/src/sandbox-fetch.ts`). It sends the browser's cookies (`credentials: 'include'`) and drops the cookie header Scalar would write for the session scheme, since the real cookie is httpOnly and the browser sends it. For a state-changing request it adds the `x-csrf-token` header for the route's audience (from the operation's `x-saha-textile-access`, or `/admin…` and `/auth/admin…` paths when the document is not loaded), taking the token from the sign-in answer or from `GET /auth/csrf` and `GET /auth/admin/csrf`. A `403` with `reason: csrf_rejected` fetches a fresh token and retries once; a `403` without that reason is a permissions refusal and is not retried.
+Every request goes through Scalar's `customFetch` (`apps/developer-portal-scalar/src/sandbox-fetch.ts`). It sends the browser's cookies (`credentials: 'include'`) and drops the cookie header Scalar would write for the session scheme, since the real cookie is httpOnly and the browser sends it. For a state-changing request it adds the `x-csrf-token` header for the route's audience (from the operation's `x-saha-textile-access`, or `/admin…` and `/auth/admin…` paths when the document is not loaded), taking the token from the answer of the bar's demo sign-in or from `GET /auth/csrf` and `GET /auth/admin/csrf`. A `403` with `reason: csrf_rejected` fetches a fresh token and retries once; a `403` without that reason is a permissions refusal and is not retried.
 
 All normal controls apply to Test Request: CORS, authentication, CSRF, audience, ownership and rate limits. It has no privileged token and no proxy.
 
@@ -140,8 +143,10 @@ All normal controls apply to Test Request: CORS, authentication, CSRF, audience,
 
 - Most operations do not describe their answer. `check:openapi --gaps` lists them.
 - A route that validates its body inside the handler, rather than with a contract pipe, shows no body; `x-saha-textile-coverage.uncheckedBodies` counts them.
-- `ApiErrorResponse` is not published as a response schema, and error codes, rate limits, idempotency and side effects are not described per operation.
-- The document is not generated or checked in CI. The portal build generates it, and `check:openapi` runs only as the last step of `generate:openapi`.
+- `ApiErrorResponse` is not published as a response schema, and error codes, rate limits and side effects are not described per operation.
+- The once-only key is shown as required on every route that carries `@AddsOnce`, also on the few that need it only for some saves (the decorator's `when`).
+- The `Operations key` badge covers the `/ops` routes only. A route that checks a key or signature of its own, such as `POST /notifications/delivery-reports/{channel}` and PayPal's webhook, reads `No sign-in`.
+- CI never runs `check:openapi`. Its **Developer portal** job builds the whole portal, so a document that cannot be generated fails there, but one that breaks a rule of the check does not. The check runs only as the last step of `generate:openapi`.
 - The running API's copy names `http://127.0.0.1:<port>` as its server, which cannot carry the `__Host-` session cookies the document describes. Use the portal's copy for Test Request.
 
 ## Related pages

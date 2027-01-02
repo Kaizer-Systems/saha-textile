@@ -262,6 +262,30 @@ describe('what a credit note may give back', () => {
 		).toEqual(['too_many_pieces']);
 	});
 
+	it('takes pieces a discount paid in full for ₹0, and none whose price was given back', () => {
+		const free = { ...base, invoice: { totalINR: 0, lines: [line({ totalINR: 0 })] } };
+		const nothing = { ...goods(1, 0), delivery: true };
+		expect(creditNoteProblems({ ...free, lines: [goods(1, 0), nothing] })).toEqual([]);
+		for (const kind of ['undelivered', 'lost_in_transit', 'not_sent'] as const)
+			expect(creditNoteProblems({ ...free, kind, lines: [goods(1, 0)] })).toEqual([]);
+		// Their amount can't tell that they were credited before: their number does.
+		const before = { creditedPieces: new Map([['a', 3]]) };
+		expect(creditNoteProblems({ ...free, ...before, lines: [goods(1, 0)] })).toEqual(['too_many_pieces']);
+		// A price can't be agreed lower than ₹0, and the delivery alone is no goods.
+		expect(creditNoteProblems({ ...free, kind: 'price_adjustment', lines: [goods(1, 0)] })).toEqual([
+			'nothing_to_credit',
+		]);
+		expect(creditNoteProblems({ ...free, lines: [nothing] })).toEqual(['nothing_to_credit']);
+		// On the invoice it cost money, and earlier notes gave all of it back.
+		expect(creditNoteProblems({ ...base, creditedINR: 14_040, lines: [goods(1, 0)] })).toEqual([
+			'nothing_to_credit',
+		]);
+		expect(creditNoteProblems({ ...free, lines: [{ ...goods(1, 0), lineId: 'gone' }] })).toEqual([
+			'nothing_to_credit',
+			'too_many_pieces',
+		]);
+	});
+
 	it('counts money, not pieces, for a price adjustment', () => {
 		expect(
 			creditNoteProblems({

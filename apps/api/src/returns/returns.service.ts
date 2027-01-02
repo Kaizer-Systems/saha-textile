@@ -36,6 +36,7 @@ import {
 	LedgerEntry,
 	type LostParcelWrite,
 	type GiftCardPromoBack,
+	type JournalVoucher,
 	type Order,
 	type OrderDocumentRow,
 	type OrderLine,
@@ -60,6 +61,7 @@ import {
 	financialYear,
 	type AdminOrderRepository,
 	type AuditLogRepository,
+	anythingToCredit,
 	chargedToAccount,
 	creditLinesFor,
 	creditNoteCancelAllowed,
@@ -674,10 +676,10 @@ export class ReturnsService {
 		const order = await this.order(orderId);
 		refuseAccountWithoutBusiness(write.refundTo, order);
 		// A-78: pieces whose price was all given back already (a price adjustment) would come back with nothing to
-		// credit, and the return could never be finished.
+		// credit, and the return could never be finished. Pieces a discount paid in full come back on a note of ₹0.
 		const credited = await this.credited(invoice!.id, null);
 		const worth = creditLinesFor(invoice!.lines, lines, credited.pieces, credited.taken);
-		if (worth.every((line) => line.totalINR <= 0))
+		if (!anythingToCredit(worth, invoice!.lines))
 			throw new BadRequestException(accountsRefusal('return_nothing_left_to_credit'));
 		const at = now.toISOString();
 		// Owner, 7 Dec 2026: the wallet for this refund only when the buyer asked, recorded with how and their words, and
@@ -1618,6 +1620,22 @@ export class ReturnsService {
 	}
 
 	/**
+	 * A note's entry in the step that saves the note. None when it moves nothing in the books: pieces a coupon or
+	 * promotional gift card money paid in full, of a cost not known. The note then stands without one (`voucherId` null),
+	 * as their invoice does.
+	 */
+	private async enter(
+		rows: { role: string; debitPaise?: number; creditPaise?: number }[],
+		locationId: string,
+		entry: Omit<Parameters<LedgerService['post']>[0], 'lines'>,
+		actorId: string | null,
+		context: TransactionContext,
+	): Promise<JournalVoucher | null> {
+		if (!rows.length) return null;
+		return this.ledger.post({ ...entry, lines: this.posting(rows, locationId) }, context, actorId);
+	}
+
+	/**
 	 * QG: the number of a credit note or of the debit note undoing one. A commercial one counts in the company's own
 	 * series, never in the GST registration's (rule 53's papers, GSTR-1 table 13).
 	 */
@@ -1690,25 +1708,19 @@ export class ReturnsService {
 						: line,
 				);
 			const totals = noteTotals(lines, invoiceLeft(invoice, credited.notes));
-			const voucher = await this.ledger.post(
+			const voucher = await this.enter(
+				creditNotePosting({ totals, restockCostINR: restockCost(lines), commercial: kind.commercial }),
+				note.locationId,
 				{
 					date,
 					narration: kind.commercial
 						? `Commercial credit note ${number} · invoice ${note.invoiceNumber} · GST not reduced`
 						: `Credit note ${number} · invoice ${note.invoiceNumber}`,
-					lines: this.posting(
-						creditNotePosting({
-							totals,
-							restockCostINR: restockCost(lines),
-							commercial: kind.commercial,
-						}),
-						note.locationId,
-					),
 					source: { type: 'creditNote', id: note.id, number },
 					idempotencyKey: `creditNote:${note.id}`,
 				},
-				context,
 				actorId,
+				context,
 			);
 			// F-17: money is kept on the account only for a business buyer (its receivable ledger); a person has none.
 			const refundStatus = note.refundTo === 'customer_account' && order.buyer?.businessId ? 'kept' : 'due';
@@ -1723,7 +1735,7 @@ export class ReturnsService {
 					date,
 					status: 'issued',
 					lines,
-					voucherId: voucher.id,
+					voucherId: voucher?.id ?? null,
 					refund: { status: 'due' },
 					issuedAt: at,
 					issuedBy: actorId,
@@ -1749,7 +1761,12 @@ export class ReturnsService {
 			await this.commission?.takeBack(next, actorId, now, context);
 			if (note.returnId) {
 				const entry = await this.returns.get(note.returnId, context);
-				if (entry) await this.saveReturn(entry, { status: 'credit_note' }, actorId, now, context);
+				if (entry) {
+					const noted = await this.saveReturn(entry, { status: 'credit_note' }, actorId, now, context);
+					// A note of ₹0 gives no money back, so no refund will ever end its return: it ends with the note.
+					if (next.totalINR === 0)
+						await this.saveReturn(noted, { status: 'refunded' }, actorId, now, context);
+				}
 			}
 			await this.log(
 				actorId,
@@ -1838,24 +1855,22 @@ export class ReturnsService {
 				note.date,
 				context,
 			);
-			await this.ledger.post(
+			await this.enter(
+				debitNotePosting({
+					totals: note,
+					restockCostINR: restockCost(note.lines),
+					commercial: note.commercial,
+				}),
+				note.locationId,
 				{
 					date: note.date,
 					narration: `Credit note ${note.number} cancelled: ${write.reason}`,
-					lines: this.posting(
-						debitNotePosting({
-							totals: note,
-							restockCostINR: restockCost(note.lines),
-							commercial: note.commercial,
-						}),
-						note.locationId,
-					),
 					source: { type: 'creditNoteCancel', id: note.id, number: note.number },
 					idempotencyKey: `creditNoteCancel:${note.id}`,
 					mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
 				},
-				context,
 				actorId,
+				context,
 			);
 			const source = { type: 'creditNoteInputTaxCancel' as const, id: note.id, number: note.number };
 			await this.inputTax(note.lines, note.locationId, note.date, source, true, actorId, context);
@@ -2011,9 +2026,10 @@ export class ReturnsService {
 	}
 
 	/**
-	 * B10-PROMO: pieces credited again after a debit note undid their first note. The money for them went back with that
-	 * note and stands, so this one may have nothing left to refund, and no refund would give the promotional share back:
-	 * it goes back with the note itself then, in the note's transaction.
+	 * B10-PROMO: the promotional share of a note no refund will follow goes back with the note itself, in the note's
+	 * transaction. That is a note of ₹0, whose pieces a discount paid in full; and one for pieces credited again after a
+	 * debit note undid their first note, when the money that went back with that one stands and nothing is left to refund.
+	 * Pieces cancelled before they left get theirs from the cancel, which saves the order itself.
 	 */
 	private async promoBackWithNote(
 		note: CreditNote,
@@ -2021,8 +2037,12 @@ export class ReturnsService {
 		now: Date,
 		context: TransactionContext,
 	): Promise<void> {
-		if (!(await this.promoOfUndone(note, await this.order(note.orderId))).length) return;
-		if (toPaise(await this.refundableINR(note)) <= 0) await this.promoBack(note, actorId, now, context);
+		if (takesPiecesOffOrder(note)) return;
+		const noRefundFollows =
+			note.totalINR === 0 ||
+			((await this.promoOfUndone(note, await this.order(note.orderId))).length > 0 &&
+				toPaise(await this.refundableINR(note)) <= 0);
+		if (noRefundFollows) await this.promoBack(note, actorId, now, context);
 	}
 
 	/**
@@ -2396,23 +2416,21 @@ export class ReturnsService {
 			const number = await this.noteNumber('debitNote', note, debitId, now, actorId, context);
 			const order = await this.order(note.orderId);
 			await this.takeOut(note, number, `${number} undoes ${note.number}`, order, actorId, at, date, context);
-			const voucher = await this.ledger.post(
+			const voucher = await this.enter(
+				debitNotePosting({
+					totals: note,
+					restockCostINR: restockCost(note.lines),
+					commercial: note.commercial,
+				}),
+				note.locationId,
 				{
 					date,
 					narration: `${note.commercial ? 'Commercial debit note' : 'Debit note'} ${number} · undoes ${note.number}`,
-					lines: this.posting(
-						debitNotePosting({
-							totals: note,
-							restockCostINR: restockCost(note.lines),
-							commercial: note.commercial,
-						}),
-						note.locationId,
-					),
 					source: { type: 'debitNote', id: debitId, number },
 					idempotencyKey: `debitNote:${debitId}`,
 				},
-				context,
 				actorId,
+				context,
 			);
 			const debit = DebitNote.parse({
 				id: debitId,
@@ -2439,7 +2457,7 @@ export class ReturnsService {
 				igstINR: note.igstINR,
 				roundOffINR: note.roundOffINR,
 				totalINR: note.totalINR,
-				voucherId: voucher.id,
+				voucherId: voucher?.id ?? null,
 				createdAt: at,
 				createdBy: actorId,
 			});
@@ -3717,7 +3735,8 @@ export class ReturnsService {
 		at: string,
 		context: TransactionContext,
 	): Promise<void> {
-		if (!chargedToAccount(order)) return;
+		// A note of ₹0 changes nothing the business owes.
+		if (!chargedToAccount(order) || !amountINR) return;
 		await this.accountRow(order, note, kind, amountINR, actorId, at, context);
 	}
 

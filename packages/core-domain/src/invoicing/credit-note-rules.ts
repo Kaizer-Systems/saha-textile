@@ -514,8 +514,24 @@ export const noteGstINR = (
 export type NoteProblem = 'nothing_to_credit' | 'more_than_invoiced' | 'too_many_pieces';
 
 /**
+ * Whether goods lines have anything to credit: a line worth something, or pieces that stand on their tax invoice at ₹0
+ * because a coupon or promotional gift card money paid their whole price. Those come back on a credit note of ₹0: the
+ * pieces and their cost return, and no money. A line whose price earlier notes gave back comes to ₹0 too, but not on its
+ * invoice: nothing is left to credit on it.
+ */
+export function anythingToCredit(
+	goods: readonly Pick<CreditNoteLine, 'lineId' | 'totalINR'>[],
+	invoiceLines: readonly Pick<TaxInvoiceLine, 'lineId' | 'totalINR'>[],
+): boolean {
+	return goods.some(
+		(line) => line.totalINR > 0 || invoiceLines.find((invoiced) => invoiced.lineId === line.lineId)?.totalINR === 0,
+	);
+}
+
+/**
  * Before a credit note is saved or issued: something to give back, never more pieces than are left on a line, and
  * never more money than the invoice less earlier notes. The s.34 deadline refuses nothing: it decides the note's kind.
+ * A price adjustment gives money back or nothing; any other note may be for ₹0 (`anythingToCredit`).
  */
 export function creditNoteProblems(input: {
 	lines: readonly Pick<CreditNoteLine, 'lineId' | 'quantity' | 'totalINR' | 'delivery' | 'piecesKept'>[];
@@ -533,7 +549,8 @@ export function creditNoteProblems(input: {
 	const problems = new Set<NoteProblem>();
 	const goods = input.lines.filter((l) => !l.delivery);
 	const total = input.lines.reduce((s, l) => s + paise(l.totalINR), 0);
-	if (!goods.length || total <= 0) problems.add('nothing_to_credit');
+	const ofNothing = input.kind !== 'price_adjustment' && anythingToCredit(goods, input.invoice.lines);
+	if (!goods.length || (total <= 0 && !ofNothing)) problems.add('nothing_to_credit');
 	const exactly = input.creditedExactINR !== undefined && input.invoice.roundOffINR !== undefined;
 	const before = exactly ? paise(input.creditedExactINR as number) : paise(input.creditedINR);
 	const invoiced = paise(input.invoice.totalINR) - (exactly ? paise(input.invoice.roundOffINR as number) : 0);

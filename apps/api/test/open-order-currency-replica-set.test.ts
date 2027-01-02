@@ -85,7 +85,10 @@ describe.skipIf(!canRun())('an open order keeps its own currency', { timeout: 60
 		app = await bootOn(DATABASE);
 		for (const step of ['0008', '0013']) await DATA_MIGRATIONS.find((row) => row.id.startsWith(step))?.up();
 		const { storeId, bankId } = await oneStore(app, '2026-04-01');
-		await service(app, MoneyLandingService).save(MoneyLandingWrite.parse({ receivedByBank: bankId }), OWNER_ID);
+		await service(app, MoneyLandingService).save(
+			MoneyLandingWrite.parse({ receivedByBank: bankId, expectedUpdatedAt: null }),
+			OWNER_ID,
+		);
 		await CategoryModel.collection.insertOne({
 			_id: 'cat_s' as never,
 			name: { en: 'Sarees' },

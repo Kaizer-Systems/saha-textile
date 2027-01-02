@@ -304,20 +304,22 @@ describe('increments, many at once (brief 26 SR3)', () => {
 			{ rating: 'A', pct: 12 },
 			{ rating: 'B', pct: 8 },
 		],
+		expectedUpdatedAt: null,
 	};
 
 	it('saves a plan by rating band, the same % or the same amount, the others nothing', () => {
 		expect(IncrementPlanWrite.parse(plan)).toEqual({ ...plan, name: '2027 increments', pct: 0, amountMonthINR: 0 });
-		expect(IncrementPlanWrite.parse({ name: 'Flat', kind: 'percent', pct: 7 })).toEqual({
-			name: 'Flat',
+		const flat = { name: 'Flat', expectedUpdatedAt: null };
+		expect(IncrementPlanWrite.parse({ ...flat, kind: 'percent', pct: 7 })).toEqual({
+			...flat,
 			kind: 'percent',
 			bands: [],
 			pct: 7,
 			amountMonthINR: 0,
 		});
-		expect(IncrementPlanWrite.parse({ name: 'Flat', kind: 'amount', amountMonthINR: -500 }).amountMonthINR).toBe(
-			-500,
-		);
+		expect(IncrementPlanWrite.parse({ ...flat, kind: 'amount', amountMonthINR: -500 }).amountMonthINR).toBe(-500);
+		// A save that doesn't say which copy of the plan it replaces is none.
+		refused(IncrementPlanWrite.safeParse({ ...plan, expectedUpdatedAt: undefined }).success);
 		refused(IncrementPlanWrite.safeParse({ ...plan, kind: 'grade' }).success);
 	});
 
@@ -354,6 +356,7 @@ describe('increments, many at once (brief 26 SR3)', () => {
 	it('keeps a saved plan with its id and the time it was saved', () => {
 		const saved = IncrementPlan.parse({ ...plan, id: 'ipl_1', updatedAt: '2026-11-26T05:00:00.000Z' });
 		expect(saved).toMatchObject({ id: 'ipl_1', name: '2027 increments' });
+		expect(saved).not.toHaveProperty('expectedUpdatedAt');
 		refused(IncrementPlan.safeParse({ ...plan, id: '', updatedAt: '2026-11-26T05:00:00.000Z' }).success);
 	});
 

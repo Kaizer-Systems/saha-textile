@@ -211,8 +211,11 @@ export class BanksController {
 	})
 	@RequirePermissions('accounts.edit')
 	@ApiOperation({ operationId: 'bankLayoutSave', summary: 'Save a statement layout, once per bank' })
-	saveLayout(@Body(new ZodValidationPipe(BankLayoutWrite)) body: BankLayoutWrite) {
-		return this.statements.saveLayout(body);
+	saveLayout(
+		@Body(new ZodValidationPipe(BankLayoutWrite)) body: BankLayoutWrite,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.statements.saveLayout(body, principal);
 	}
 
 	@AtPlace('bankAccount', 'see')

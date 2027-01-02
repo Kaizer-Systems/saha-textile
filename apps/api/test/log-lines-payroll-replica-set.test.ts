@@ -177,10 +177,10 @@ describe.skipIf(!canRun())('a payroll step and its line in the edit log', { time
 				reason: 'Full attendance',
 			});
 		await attendance.lock(owner, '2026-12');
-		await payroll().prepare('2026-12');
+		const { version } = await payroll().prepare('2026-12');
 		const edits = PayslipEditsInput.parse({ heads: { special: rs(12_000) }, reasons: { special: 'Agreed' } });
 		const { done, line } = await oneWithItsLine('payroll.payslip.edit', () =>
-			service(app, PayslipEditsService).edit('2026-12', asha.id, edits, owner),
+			service(app, PayslipEditsService).edit('2026-12', asha.id, { ...edits, version }, owner),
 		);
 		expect(line).toMatchObject({
 			actorUserId: OWNER_ID,

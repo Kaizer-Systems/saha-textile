@@ -277,7 +277,7 @@ A payment on an order records how the money moved (gateway, UPI, bank transfer, 
 | `paidByBank`        | supplier payments by bank transfer, UPI or cheque that name no bank | bank ledgers | refused: no bank account set |
 | `paidInCash`        | supplier payments in cash                                           | cash ledgers | the `cash` role              |
 
-Saving checks that each chosen ledger is active and of the right kind (`money_landing_wrong_ledger:<field>`), and refuses a save over someone else's newer one (`money_landing_changed`).
+Saving checks that each chosen ledger is active and of the right kind (`money_landing_wrong_ledger:<field>`). The save names the setting the card was filled from (`expectedUpdatedAt`, null before the first save) and is refused when someone else has saved since (`money_landing_changed`); what was chosen stays on the card.
 
 The posting rules that read it live in `packages/core-domain/src/ledger/money-postings.ts`:
 

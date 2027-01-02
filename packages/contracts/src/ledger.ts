@@ -733,7 +733,10 @@ export const MoneyLanding = z.object({
 });
 export type MoneyLanding = z.infer<typeof MoneyLanding>;
 
-export const MoneyLandingWrite = MoneyLanding.omit({ updatedAt: true, updatedBy: true });
+export const MoneyLandingWrite = MoneyLanding.omit({ updatedAt: true, updatedBy: true }).extend({
+	/** The setting's `updatedAt` as the card was filled, null before the first save; an older one is refused. */
+	expectedUpdatedAt: IsoDateTime.nullable(),
+});
 export type MoneyLandingWrite = z.infer<typeof MoneyLandingWrite>;
 
 /** "Post them" on Accounts › Periods and locks (Postings and Convert brief AP3, AP-D3): documents saved before the books took them. */
@@ -1015,6 +1018,8 @@ export type YearEndStock = z.infer<typeof YearEndStock>;
 
 export const YearCloseView = z.object({
 	year: z.string(),
+	/** How many times the year's record was saved; a confirmation names the one it was made on. */
+	revision: z.number().int().nonnegative(),
 	from: IsoDate,
 	to: IsoDate,
 	kind: BusinessKind,
@@ -1160,5 +1165,7 @@ export const YearCloseConfirm = z.object({
 	suspenseNote: z.string().trim().max(300).nullable().default(null),
 	/** YC1: where the profit goes; takes effect when the closing entries are posted (again). */
 	profitChoice: ProfitChoice.nullable().default(null),
+	/** The year's `revision` as it was read; an older one is refused (`year_close_changed`). */
+	revision: z.number().int().nonnegative(),
 });
 export type YearCloseConfirm = z.infer<typeof YearCloseConfirm>;

@@ -158,7 +158,7 @@ export class NewsletterService {
 				this.waiting.keep(emailFor(record), context);
 			// Still waiting and joining again: other words (the popup after the box, the other language) are a row too.
 			const before = await this.records.findByGuestEmail(email);
-			const asked = before?.email.state === 'waiting' ? await this.guestWords(before, meta.locale) : null;
+			const asked = await (before?.email.state === 'waiting' ? this.guestWords(before, meta.locale) : null);
 			const result = await this.consents.writeRecord(
 				() => this.records.findByGuestEmail(email),
 				this.consents.recordFor({ guestEmail: email }),
@@ -177,7 +177,7 @@ export class NewsletterService {
 				wait,
 			);
 			if (!result) await this.waitAgain(email, wait);
-			const record = result?.record ?? ((await this.records.findByGuestEmail(email)) as MarketingConsent);
+			const record = (await (result?.record ?? this.records.findByGuestEmail(email))) as MarketingConsent;
 			if (record.email.state === 'waiting') {
 				await this.waiting.send(emailFor(record));
 				return { status: 'check_email' };
@@ -275,14 +275,14 @@ export class NewsletterService {
 		} else {
 			const guest = await this.records.findById(link.id);
 			// A guest that has since joined an account keeps its record, now the account's.
-			const joined = guest?.customerId ? await this.customers.findById(guest.customerId) : null;
+			const joined = await (guest?.customerId ? this.customers.findById(guest.customerId) : null);
 			const address = joined ? (joined.email ?? null) : (guest?.guestEmail ?? null);
 			if (!guest || !this.links.fingerprintMatches(address, link.fingerprint)) throw invalidLink();
 			// Stopped since: an old confirm link never turns offers back on, for the guest or for an account opened later.
 			if (guest.email.state === 'off') throw invalidLink();
 			email = address as string;
 			const wording = await this.guestWords(guest, meta.locale);
-			const owner = guest.customerId ? null : await this.customers.findByEmail(email);
+			const owner = await (guest.customerId ? null : this.customers.findByEmail(email));
 			if (owner) {
 				// The email has an account now: the account's record gets the yes, and the guest's record goes.
 				status = await this.transactions.withTransaction(async () => {

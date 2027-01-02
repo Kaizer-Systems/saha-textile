@@ -38,6 +38,7 @@ import type {
 } from '@saha-textile/contracts';
 import { MediaCategory } from '@saha-textile/contracts';
 import {
+	FILES_WAIT_MS,
 	SWATCH_CUT_PROFILE,
 	checkCut,
 	planCut,
@@ -64,6 +65,7 @@ import {
 	checkProfileMinSize,
 	checkVersionRequest,
 	cleanMediaName,
+	deleteKeptDue,
 	deleteMediaForever,
 	downloadName,
 	estimateVersionBytes,
@@ -250,9 +252,12 @@ export class MediaLibraryService {
 			by: actor === 'system' ? null : actor,
 			at: now.toISOString(),
 		});
-		await this.assets.create(cut);
+		await this.step(async (context) => {
+			await this.assets.create(cut);
+			await this.record(actor, 'media.cut', { photoId, region, px: check.px }, cut.id, context);
+		});
+		// A cut whose job is lost waits as `queued`, and the worker's safety net finds it.
 		await this.queue.enqueue({ type: 'cut', assetId: cut.id });
-		await this.record(actor, 'media.cut', { photoId, region, px: check.px }, cut.id);
 		return { id: cut.id, versionId, px: check.px, soft: check.soft, created: true };
 	}
 
@@ -440,30 +445,33 @@ export class MediaLibraryService {
 	}
 
 	async renameFolder(actor: string, id: string, typed: string): Promise<MediaOperationResult> {
-		const folder = await this.requireFolder(id);
-		const siblings = await this.folders.listChildren(folder.parentId, { trashed: false });
-		const name = freeName(
-			this.cleanName(typed),
-			siblings.filter((row) => row.id !== id).map((row) => row.name),
-		);
-		await this.folders.save({ ...folder, name });
-		const undoId = await this.record(
-			actor,
-			'media.rename',
-			{ renames: [{ type: 'folder', id, from: folder.name }] },
-			id,
-		);
+		const wanted = this.cleanName(typed);
+		const undoId = await this.step(async (context) => {
+			const folder = await this.requireFolder(id);
+			const siblings = await this.folders.listChildren(folder.parentId, { trashed: false });
+			const name = freeName(
+				wanted,
+				siblings.filter((row) => row.id !== id).map((row) => row.name),
+			);
+			await this.folders.save({ ...folder, name });
+			const renames = [{ type: 'folder', id, from: folder.name }];
+			return this.record(actor, 'media.rename', { renames }, id, context);
+		});
 		return { done: 1, inUse: [], undoId };
 	}
 
 	/** A file keeps its extension; its address on the website never changes (A24). */
 	async renameFile(actor: string, id: string, typed: string): Promise<MediaOperationResult> {
-		const asset = await this.requireFile(id);
-		const current = fileName(asset);
-		const wanted = renameKeepingExtension(current, this.cleanName(typed));
-		const taken = (await this.files.namesIn(asset.folderId ?? null)).filter((name) => name !== current);
-		await this.files.rename(id, freeName(wanted, taken));
-		const undoId = await this.record(actor, 'media.rename', { renames: [{ type: 'file', id, from: current }] }, id);
+		const clean = this.cleanName(typed);
+		const undoId = await this.step(async (context) => {
+			const asset = await this.requireFile(id);
+			const current = fileName(asset);
+			const wanted = renameKeepingExtension(current, clean);
+			const taken = (await this.files.namesIn(asset.folderId ?? null)).filter((name) => name !== current);
+			await this.files.rename(id, freeName(wanted, taken));
+			const renames = [{ type: 'file', id, from: current }];
+			return this.record(actor, 'media.rename', { renames }, id, context);
+		});
 		return { done: 1, inUse: [], undoId };
 	}
 
@@ -620,6 +628,7 @@ export class MediaLibraryService {
 			stars: this.stars,
 			links: this.links,
 			queue: this.queue,
+			transactions: this.transactions,
 			publicUrl: (key: string) => this.storage.getUrl(key),
 			record: (action: string, metadata: Record<string, unknown>) => this.record(actor, action, metadata),
 			...(this.emailPictures ? { emailPictures: this.emailPictures } : {}),
@@ -835,6 +844,9 @@ export class MediaLibraryService {
 	/**
 	 * An upload this admin started and will not finish (cancelled, or failed for good): the record,
 	 * anything that reached Spaces, and its storage hold go. Only an unfinished upload of one's own.
+	 *
+	 * The file's deletion is queued first and waits until the record has gone, so a stop leaves no file behind. An upload that
+	 * finishes in the same second keeps its record, and the record its file.
 	 */
 	async cancelUpload(actor: string, id: string, uploadId?: string): Promise<void> {
 		const asset = await this.requireUnfinished(actor, id);
@@ -844,8 +856,9 @@ export class MediaLibraryService {
 			// Parts already stored would otherwise stay billed until Spaces drops them.
 			await this.storage.abortMultipartUpload({ key, uploadId }).catch(() => undefined);
 		}
-		await this.storage.delete(key);
-		await this.assets.hardDelete(id);
+		await this.queue.enqueue({ type: 'delete-objects', keys: [key], urls: [] }, { delayMs: FILES_WAIT_MS });
+		if (!(await this.assets.hardDelete(id, ['awaiting_upload'])))
+			throw new NotFoundException(codedRefusal('media_upload_not_found', 'Upload not found', 'file'));
 		await this.storageCheck.release(`res_${id}`);
 	}
 
@@ -941,6 +954,8 @@ export class MediaLibraryService {
 	/**
 	 * Public gives a plain file a permanent CDN address (A35C); private takes it away and asks the
 	 * CDN to forget it within a minute. Copies people already downloaded stay with them.
+	 *
+	 * Storage and the CDN come first: after a stop the record still says what it said, so the same press does it all again.
 	 */
 	async setFileVisibility(
 		actor: string,
@@ -951,11 +966,13 @@ export class MediaLibraryService {
 		if (asset.kind !== 'file' || !asset.originalStorageKey) throw refuse('not_a_plain_file');
 		if (asset.visibility !== visibility) {
 			await this.storage.setVisibility(asset.originalStorageKey, visibility);
-			await this.assets.change(id, { visibility });
 			if (visibility === 'private') {
 				await this.queue.enqueue({ type: 'purge', urls: [this.storage.getUrl(asset.originalStorageKey)] });
 			}
-			await this.record(actor, 'media.visibility', { name: fileName(asset), visibility }, id);
+			await this.step(async (context) => {
+				await this.assets.change(id, { visibility });
+				await this.record(actor, 'media.visibility', { name: fileName(asset), visibility }, id, context);
+			});
 		}
 		return { done: 1, inUse: [], undoId: null };
 	}
@@ -1245,7 +1262,10 @@ export class MediaLibraryService {
 		const entry = recent.items.find((row) => row.id === undoId && row.actorUserId === actor);
 		if (!entry || recent.items.some((row) => row.metadata?.['undoes'] === undoId)) throw refuse('nothing_to_undo');
 		const meta = (entry.metadata ?? {}) as Record<string, unknown>;
+		// One line undoes one line: pressed twice at the same moment, the second finds it written.
+		const undone = `audit_undo_${undoId}`;
 		await this.step(async (context) => {
+			if (await this.audit.findById(undone)) throw refuse('nothing_to_undo');
 			if (entry.action === 'media.move') {
 				for (const move of (meta['moves'] as { type: string; id: string; from: string | null }[]) ?? []) {
 					if (move.type === 'file') await this.files.moveTo([move.id], move.from);
@@ -1273,7 +1293,7 @@ export class MediaLibraryService {
 					whenFolderGone: 'restore_folder',
 				});
 			} else throw refuse('nothing_to_undo');
-			await this.record(actor, 'media.undo', { undoes: undoId }, null, context);
+			await this.record(actor, 'media.undo', { undoes: undoId }, null, context, undone);
 		});
 		return { done: 1, inUse: [], undoId: null };
 	}
@@ -1544,12 +1564,19 @@ export class MediaLibraryService {
 		let photos = 0;
 		let added = 0;
 		for (const { asset, plan } of work) {
-			const made = await this.writeVersions(asset, plan, input.versions, profiles, at, input.many);
+			// A photo and its line are one step. After a stop the photos that are left have no such versions yet, and the
+			// same press makes them.
+			const made = await this.step(async (context) => {
+				const ids = await this.writeVersions(asset, plan, input.versions, profiles, at, input.many);
+				if (!ids) return null;
+				const versions = { name: fileName(asset), versions: ids };
+				await this.record(actor, 'media.versions.add', versions, asset.id, context);
+				return ids;
+			});
 			if (!made) continue;
 			photos += 1;
 			added += made.length;
 			await this.queue.enqueue({ type: 'reprocess', assetId: asset.id, reason: 'versions' });
-			await this.record(actor, 'media.versions.add', { name: fileName(asset), versions: made }, asset.id);
 		}
 		return { photos, added, skipped };
 	}
@@ -1581,8 +1608,24 @@ export class MediaLibraryService {
 	/**
 	 * Takes an unused version off a photo (A31 “Remove”) and deletes its files. A version the website shows while the
 	 * photo is used somewhere stays; so does one still being made, and a photo's last version.
+	 *
+	 * The write that takes it off puts its files among the photo's kept files, due at once: with the queue away they wait
+	 * there for the daily sweep.
 	 */
 	async removeVersion(actor: string, id: string, versionId: string): Promise<void> {
+		const now = new Date();
+		const after = await this.step((context) => this.takeVersionOff(actor, id, versionId, now, context));
+		const { assets, queue, storage } = this;
+		await deleteKeptDue({ assets, queue, storage }, after, now).catch(() => undefined);
+	}
+
+	private async takeVersionOff(
+		actor: string,
+		id: string,
+		versionId: string,
+		now: Date,
+		context?: TransactionContext,
+	): Promise<MediaAsset> {
 		const asset = await this.assets.findById(id);
 		if (!asset || asset.deletedAt)
 			throw new NotFoundException(codedRefusal('media_file_not_found', 'File not found', 'file'));
@@ -1593,27 +1636,13 @@ export class MediaLibraryService {
 		if ((asset.versions as MediaVersion[]).length <= 1) throw refuse('last_version');
 		const used = ((await this.files.whereUsed([id])).get(id) ?? []).length > 0;
 		if (used && shownVersionIds(asset).has(versionId)) throw refuse('version_in_use');
-		const before = await this.assets.removeVersion(id, versionId);
-		if (!before) throw refuse('version_making');
-		const files = before.derivatives.filter((row) => row.versionId === versionId);
-		if (files.length) {
-			const keys = files.map((row) => row.storageKey);
-			await this.queue.enqueue({
-				type: 'delete-objects',
-				keys,
-				urls: keys.map((key) => this.storage.getUrl(key)),
-			});
-		}
-		await this.record(
-			actor,
-			'media.versions.remove',
-			{
-				name: fileName(asset),
-				version: versionId,
-				bytes: files.reduce((sum, row) => sum + row.byteSize, 0),
-			},
-			id,
-		);
+		const after = await this.assets.removeVersion(id, versionId, now.toISOString());
+		if (!after) throw refuse('version_making');
+		const files = asset.derivatives.filter((row) => row.versionId === versionId);
+		const bytes = files.reduce((sum, row) => sum + row.byteSize, 0);
+		const gone = { name: fileName(asset), version: versionId, bytes };
+		await this.record(actor, 'media.versions.remove', gone, id, context);
+		return after;
 	}
 
 	/** How far versions being made have got across some photos: the tray's “230 of 612 photos” (A48). */
@@ -1646,8 +1675,8 @@ export class MediaLibraryService {
 		metadata: Record<string, unknown>,
 		entityId: string | null = null,
 		context?: TransactionContext,
+		id = `audit_${randomUUID()}`,
 	): Promise<string> {
-		const id = `audit_${randomUUID()}`;
 		const entry: AuditLog = {
 			id,
 			actorUserId: actor === 'system' ? null : actor,

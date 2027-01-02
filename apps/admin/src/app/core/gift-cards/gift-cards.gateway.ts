@@ -16,8 +16,10 @@ import type {
 	GiftCard,
 	GiftCardArtUpload,
 	GiftCardDesign,
+	GiftCardDesignUpdate,
 	GiftCardDesignWrite,
 	GiftCardOccasion,
+	GiftCardOccasionUpdate,
 	GiftCardOccasionWrite,
 	GiftCardSettings,
 	GiftCardSettingsWrite,
@@ -88,12 +90,13 @@ export class GiftCardsGateway {
 		return this.http.post<GiftCardOccasion>(this.designs('/occasions'), write);
 	}
 
-	saveOccasion(id: string, write: GiftCardOccasionWrite): Observable<GiftCardOccasion> {
+	saveOccasion(id: string, write: GiftCardOccasionUpdate): Observable<GiftCardOccasion> {
 		return this.http.put<GiftCardOccasion>(this.designs(`/occasions/${this.id(id)}`), write);
 	}
 
-	orderOccasions(ids: readonly string[]): Observable<void> {
-		return this.http.put<void>(this.designs('/occasions/order'), { ids });
+	/** `expectedIds`: the order they stood in before. */
+	orderOccasions(ids: readonly string[], expectedIds: readonly string[]): Observable<void> {
+		return this.http.put<void>(this.designs('/occasions/order'), { ids, expectedIds });
 	}
 
 	/** A step: its picture is saved after it. `file` names one of several added from their files. */
@@ -102,12 +105,12 @@ export class GiftCardsGateway {
 		return this.http.post<GiftCardDesign>(this.designs('/designs'), write, { context });
 	}
 
-	saveDesign(id: string, write: GiftCardDesignWrite): Observable<GiftCardDesign> {
+	saveDesign(id: string, write: GiftCardDesignUpdate): Observable<GiftCardDesign> {
 		return this.http.put<GiftCardDesign>(this.designs(`/designs/${this.id(id)}`), write);
 	}
 
-	orderDesigns(ids: readonly string[]): Observable<void> {
-		return this.http.put<void>(this.designs('/designs/order'), { ids });
+	orderDesigns(ids: readonly string[], expectedIds: readonly string[]): Observable<void> {
+		return this.http.put<void>(this.designs('/designs/order'), { ids, expectedIds });
 	}
 
 	artUpload(id: string, contentType: 'image/png' | 'image/jpeg'): Observable<GiftCardArtUpload> {

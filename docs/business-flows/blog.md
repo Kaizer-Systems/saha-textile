@@ -52,9 +52,9 @@ Public reads, in the language named by `?locale=`:
 - `GET /catalog/blog/posts/:slug`: one live post with its article, search title (default: the title followed by `| Saha Textile`), search description (default: the summary) and share picture (default: the cover).
 - `GET /catalog/blog/categories` and `GET /catalog/blog/tags`: live terms that hold a live post, with counts.
 
-Admin writes under `/admin/blog` use the `blog.*` permissions for posts and `category.*` and `tag.*` for blog categories and tags, the same codes the admin screens check. Every write leaves an audit record with entity type `blog`.
+Admin writes under `/admin/blog` use the `blog.*` permissions for posts and `category.*` and `tag.*` for blog categories and tags, the same codes the admin screens check. Every write leaves an audit record with entity type `blog`, saved in one transaction with the change and with what follows from it: the redirect, the cover's words, a deleted term taken off its posts. A save of a post, a category or a tag names the copy its form was filled from and is refused (`409 stale_revision`) when somebody else has changed it since, so a post taken off the shop while its form is open stays off it.
 
-Live posts join `GET /catalog/sitemap` once per language, so the sitemap pairs each English address with its Bengali one.
+Live posts join `GET /catalog/sitemap` in every language of the shop, so the sitemap pairs each English address with its Bengali one.
 
 ## Admin
 

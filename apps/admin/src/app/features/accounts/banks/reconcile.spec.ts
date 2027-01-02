@@ -461,7 +461,10 @@ describe('the matching rules page (BA10)', () => {
 		expect(fixture.nativeElement.textContent).toContain('bank_rule_anything_else');
 		(fixture.nativeElement.querySelector('#bank_rule_on_rule_upi_ref') as HTMLInputElement).click();
 		await settle(fixture);
-		expect(saveRule).toHaveBeenCalledWith(expect.objectContaining({ id: 'rule_upi_ref', on: false }));
+		const expectedUpdatedAt = (RULES[1] as { updatedAt: string }).updatedAt;
+		expect(saveRule).toHaveBeenCalledWith(
+			expect.objectContaining({ id: 'rule_upi_ref', on: false, expectedUpdatedAt }),
+		);
 		expect(notifier.showSuccess).toHaveBeenCalledWith('bank_rule_saved');
 		expect(await page.toggle(rules[0] as never)).toBe(false);
 		expect(notifier.showError).toHaveBeenCalledWith('bank_problem_match_rule_unknown');
@@ -497,6 +500,28 @@ describe('the matching rules page (BA10)', () => {
 		expect(saveRule).toHaveBeenLastCalledWith(expect.objectContaining({ id: null, gstPercent: null }));
 	});
 
+	it('goes on from a switch turned in the table while its form is open, and keeps the form when somebody else saved first', async () => {
+		const updatedAt = '2026-12-30T06:00:00.000Z';
+		const issues = [
+			{ code: 'stale_revision', path: ['expectedUpdatedAt'], message: 'Someone else saved this first' },
+		];
+		const saveRule = vi
+			.fn()
+			.mockReturnValueOnce(of({ ...(RULES[5] as object), on: false, updatedAt }))
+			.mockReturnValueOnce(throwError(() => ({ error: { error: { issues } } })));
+		const { fixture, page, notifier } = mount(MatchingRulesPage, { rules: vi.fn(() => of(RULES)), saveRule });
+		await settle(fixture);
+		page.edit(RULES[5] as never);
+		page.wordsText.set('CASH DEPOSIT');
+		await page.toggle(RULES[5] as never);
+		await page.save();
+		expect(saveRule).toHaveBeenLastCalledWith(
+			expect.objectContaining({ id: 'mr_1', on: false, words: ['CASH DEPOSIT'], expectedUpdatedAt: updatedAt }),
+		);
+		expect(notifier.showError).toHaveBeenCalledWith('ship_err_stale_revision');
+		expect([page.editing()?.id, page.wordsText()]).toEqual(['mr_1', 'CASH DEPOSIT']);
+	});
+
 	it('names no rate, and no figure in the box, while the law’s can’t be read', async () => {
 		const { fixture, page } = mount(MatchingRulesPage, { rules: vi.fn(() => of([RULES[4]])) });
 		await settle(fixture);
@@ -527,6 +552,7 @@ describe('the matching rules page (BA10)', () => {
 		expect(saveRule).toHaveBeenLastCalledWith(
 			expect.objectContaining({
 				id: null,
+				expectedUpdatedAt: null,
 				words: ['ATM FEE', 'DC CHG'],
 				then: 'bank_charge',
 				gstPercent: 18,

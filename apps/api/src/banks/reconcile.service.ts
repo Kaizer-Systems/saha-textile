@@ -26,6 +26,7 @@ import type {
 	JournalVoucher,
 	Location,
 	MatchRule,
+	MatchRuleSave,
 	MatchRuleWrite,
 	PaymentGatewayId,
 	ReconcileDraft,
@@ -67,6 +68,7 @@ import {
 } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
+import { addingOnce } from '../common/once/adding-once';
 import {
 	AUDIT_LOG_REPOSITORY,
 	BANK_REPOSITORY,
@@ -78,7 +80,7 @@ import {
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
-import { codedRefusal } from '../common/coded-refusal';
+import { codedRefusal, refuseOlderCopy } from '../common/coded-refusal';
 import { BooksViewDays } from '../date-rules/books-view-days';
 import { hsnRates, gstLaw } from '../gst/gst-law-entries';
 import { accountsRefusal } from '../ledger/accounts-refusal';
@@ -280,20 +282,50 @@ export class ReconcileService implements OnModuleInit {
 	}
 
 	/** BA10: the app's rules (as changed, where they were), then the ones people added, in order. */
-	async rules(): Promise<MatchRule[]> {
-		const saved = await this.repo.rules();
+	async rules(context?: TransactionContext): Promise<MatchRule[]> {
+		const saved = await this.repo.rules(context);
 		const builtIn = BUILT_IN_RULES.map(
 			(rule) => saved.find((s) => s.id === rule.id) ?? { ...rule, updatedAt: BUILT_IN_SINCE },
 		);
 		return [...builtIn, ...saved.filter((s) => !s.builtIn)].sort((a, b) => a.order - b.order);
 	}
 
-	/** BA10 Add rule, or a change: the app's own rules keep what they look at and do; their switch, words and rate change. */
-	async saveRule(write: MatchRuleWrite, principal: AuthenticatedPrincipal | undefined, now = new Date()) {
+	/** One rule as the page's save answers it: the second answer to a rule that was added. */
+	async rule(id: string): Promise<MatchRule> {
+		const rule = (await this.rules()).find((one) => one.id === id);
+		if (!rule) throw new NotFoundException(accountsRefusal('match_rule_unknown'));
+		return rule;
+	}
+
+	/**
+	 * BA10 Add rule, or a change: the app's own rules keep what they look at and do; their switch, words and rate change.
+	 * The rules are read in the step that saves the rule with its line in the edit log.
+	 */
+	async saveRule(
+		{ expectedUpdatedAt, ...write }: MatchRuleSave,
+		principal: AuthenticatedPrincipal | undefined,
+		now = new Date(),
+	): Promise<MatchRule> {
 		await this.refuseRateNotInForce(write.gstPercent, istDay(now));
-		const all = await this.rules();
+		return addingOnce(
+			this.tx,
+			'bankMatchRule',
+			(context) => this.keepRule(write, expectedUpdatedAt, principal?.userId ?? null, now, context),
+			({ id }) => ({ id }),
+		);
+	}
+
+	private async keepRule(
+		write: MatchRuleWrite,
+		expectedUpdatedAt: string | null,
+		by: string | null,
+		now: Date,
+		context: TransactionContext,
+	): Promise<MatchRule> {
+		const all = await this.rules(context);
 		const existing = write.id ? all.find((r) => r.id === write.id) : undefined;
 		if (write.id && !existing) throw refuse('match_rule_unknown');
+		refuseOlderCopy(expectedUpdatedAt, existing?.updatedAt ?? null);
 		const at = now.toISOString();
 		const rule: MatchRule = existing?.builtIn
 			? { ...existing, on: write.on, words: write.words, gstPercent: write.gstPercent, updatedAt: at }
@@ -306,13 +338,9 @@ export class ReconcileService implements OnModuleInit {
 				};
 		const problem = ruleProblem(rule);
 		if (problem) throw refuse(problem);
-		await this.repo.saveRule(rule);
-		await this.log(principal?.userId ?? null, 'bank.rule.save', 'bankMatchRule', rule.id, {
-			when: rule.when,
-			then: rule.then,
-			on: rule.on,
-			words: rule.words.join(', '),
-		});
+		await this.repo.saveRule(rule, context);
+		const said = { when: rule.when, then: rule.then, on: rule.on, words: rule.words.join(', ') };
+		await this.log(by, 'bank.rule.save', 'bankMatchRule', rule.id, said, context);
 		return rule;
 	}
 

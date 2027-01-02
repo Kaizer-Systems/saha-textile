@@ -8,6 +8,7 @@ import {
 	GstReturnFilingTakeBack,
 	GstReturnFilingWrite,
 	JournalVoucherWrite,
+	LedgerUpdate,
 	LedgerWrite,
 	PeriodChecksQuery,
 	PeriodLockWrite,
@@ -68,6 +69,7 @@ export class LedgerController {
 
 	@NotPlaceBound('the chart of accounts is one for the whole company')
 	@Post('chart/groups')
+	@AddsOnce<LedgerController>('accountGroup', ({ ledger }, { id }) => ledger.group(id))
 	@RequirePermissions('accounts.edit')
 	@ApiOperation({ operationId: 'addAccountGroup', summary: 'Add a group under another' })
 	addGroup(
@@ -79,6 +81,7 @@ export class LedgerController {
 
 	@NotPlaceBound('the chart of accounts is one for the whole company')
 	@Post('chart/ledgers')
+	@AddsOnce<LedgerController>('ledger', ({ ledger }, { id }) => ledger.one(id))
 	@RequirePermissions('accounts.edit')
 	@ApiOperation({ operationId: 'addLedger', summary: 'Add a ledger to a group' })
 	addLedger(
@@ -94,7 +97,7 @@ export class LedgerController {
 	@ApiOperation({ operationId: 'saveLedger', summary: 'Rename, move or switch off a ledger over the copy read' })
 	saveLedger(
 		@Param('id') id: string,
-		@Body(new ZodValidationPipe(LedgerWrite)) body: LedgerWrite,
+		@Body(new ZodValidationPipe(LedgerUpdate)) body: LedgerUpdate,
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
 		return this.ledger.saveLedger(id, body, by(principal));

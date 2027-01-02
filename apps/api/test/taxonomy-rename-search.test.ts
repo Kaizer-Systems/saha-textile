@@ -31,6 +31,7 @@ const body = (over: Record<string, unknown> = {}) =>
 		parentId: null,
 		alsoUnder: [],
 		displayOrder: 0,
+		expectedUpdatedAt: null,
 		...over,
 	}) as never;
 const placement = {
@@ -107,6 +108,7 @@ function build(options: { products?: number; outbox?: boolean } = {}) {
 		} as never,
 		{} as never,
 		products as never,
+		{} as never,
 		{} as never,
 		{ invalidate: () => steps.push('words') } as never,
 		options.outbox === false ? null : (outbox as never),

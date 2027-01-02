@@ -542,6 +542,7 @@ describe('Payroll › Attendance (AT2, AT3)', PAGE_RENDERS, () => {
 			outTime: '19:05',
 			reason: '',
 			was: 'att_status_present',
+			version: 1,
 		});
 		expect(text(inModal('.modal-title'))).toBe('Asha Das · Mon, 2 Nov 2026 · att_status_present');
 		expect([timeIn(inModal('#att_day_in')), timeIn(inModal('#att_day_out'))]).toEqual(['10:12', '19:05']);
@@ -623,6 +624,7 @@ describe('Payroll › Attendance (AT2, AT3)', PAGE_RENDERS, () => {
 			inAt: null,
 			outAt: null,
 			reason: 'Bank work',
+			version: null,
 		});
 		// Today itself was worked, or is being worked.
 		find<HTMLButtonElement>('#att_cell_emp_2_2026-11-26')?.click();
@@ -667,6 +669,7 @@ describe('Payroll › Attendance (AT2, AT3)', PAGE_RENDERS, () => {
 			inAt: '2026-11-02T04:30:00.000Z',
 			outAt: OUT_AT,
 			reason: 'Phone was off',
+			version: 1,
 		});
 		expect(notifier.showSuccess).toHaveBeenLastCalledWith('att_day_saved');
 		expect(refs.at(-1)?.close).toHaveBeenCalled();
@@ -682,6 +685,7 @@ describe('Payroll › Attendance (AT2, AT3)', PAGE_RENDERS, () => {
 			inAt: '2026-11-02T04:30:00.000Z',
 			outAt: null,
 			reason: 'Phone was off',
+			version: 1,
 		});
 		page.setForm({ status: 'leave', leaveKey: '' });
 		await page.saveDay();
@@ -691,6 +695,7 @@ describe('Payroll › Attendance (AT2, AT3)', PAGE_RENDERS, () => {
 			inAt: null,
 			outAt: null,
 			reason: 'Phone was off',
+			version: 1,
 		});
 		page.setForm({ status: 'absent', leaveKey: 'CL' });
 		await page.saveDay();
@@ -700,6 +705,7 @@ describe('Payroll › Attendance (AT2, AT3)', PAGE_RENDERS, () => {
 			inAt: null,
 			outAt: null,
 			reason: 'Phone was off',
+			version: 1,
 		});
 		expect([page.needsLeave('weekly_off'), page.worked({ status: 'holiday', day: '2026-11-02' })]).toEqual([
 			false,
@@ -726,6 +732,42 @@ describe('Payroll › Attendance (AT2, AT3)', PAGE_RENDERS, () => {
 		expect(page.busy()).toBe(false);
 	});
 
+	it('goes over the day as it was opened, one shown as not marked too, and keeps what was typed when it is older', async () => {
+		const { page, find, redraw, gateway, notifier, refs } = await attendance();
+		// Kept (a request that was turned down), though nobody marked or set it.
+		find<HTMLButtonElement>('#att_cell_emp_1_2026-11-06')?.click();
+		await redraw();
+		page.setForm({ status: 'absent', reason: 'No call, no show' });
+		gateway.change.mockReturnValueOnce(throwError(() => refusal('attendance_day_changed')));
+		await page.saveDay();
+		expect(gateway.change).toHaveBeenLastCalledWith(
+			'emp_1',
+			'2026-11-06',
+			expect.objectContaining({ status: 'absent', version: 1 }),
+		);
+		expect(notifier.showError).toHaveBeenCalledWith('Someone changed that day meanwhile. Open it again.');
+		expect([page.form()?.reason, refs.at(-1)?.close.mock.calls.length]).toEqual(['No call, no show', 0]);
+	});
+
+	it('asks for a change to the reader’s own day, though they may edit, and opens none of them once locked', async () => {
+		const people = [{ ...ASHA, own: true }, RAFIQ];
+		const { page, find, redraw, notifier } = await attendance({ grid: grid({ people }) });
+		find<HTMLButtonElement>('#att_cell_emp_1_2026-11-03')?.click();
+		await redraw();
+		expect([text(inModal('.alert-warning')), text(inModal('#att_day_save'))]).toEqual([
+			'att_ask_note',
+			'att_ask_change',
+		]);
+		page.setForm({ reason: 'Was at the bank for the shop' });
+		await page.saveDay();
+		expect(notifier.showSuccess).toHaveBeenCalledWith('att_change_asked');
+		const locked = await attendance({ grid: grid({ people, lockedAt: '2026-12-01T06:00:00.000Z' }) });
+		for (const id of ['emp_1', 'emp_2']) locked.find<HTMLButtonElement>(`#att_cell_${id}_2026-11-03`)?.click();
+		await locked.redraw();
+		expect(locked.refs.length).toBe(1);
+		expect(locked.page.form()?.person.employeeId).toBe('emp_2');
+	});
+
 	it('saves nothing with no day open, and saves a day set without its pop-up', async () => {
 		const { page, gateway, notifier } = await attendance();
 		page.setForm({ reason: 'Nothing open' });
@@ -740,6 +782,7 @@ describe('Payroll › Attendance (AT2, AT3)', PAGE_RENDERS, () => {
 			outTime: '',
 			reason: 'No call, no show',
 			was: '',
+			version: null,
 		});
 		await page.saveDay();
 		expect([gateway.change.mock.calls.length, notifier.showSuccess.mock.calls.length]).toEqual([1, 1]);

@@ -521,7 +521,12 @@ export const GstOpeningWrite = GstOpeningCredit.pick({
 	credit: true,
 	toReclaim: true,
 })
-	.extend({ gstRegistrationId: Id, month: YearMonth })
+	.extend({
+		gstRegistrationId: Id,
+		month: YearMonth,
+		/** The `at` of the record the pop-up was filled from, null while there is none; an older one is refused. */
+		expectedUpdatedAt: IsoDateTime.nullable(),
+	})
 	.refine((write) => write.basis === 'none' || (!!write.lastPeriod && write.lastPeriod < write.month), {
 		message: 'opening_last_period',
 		path: ['lastPeriod'],

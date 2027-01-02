@@ -34,14 +34,19 @@ const setup = (feed: object | null, shaFor: (bytes: Uint8Array) => string = () =
 				sha256: shaFor(bytes),
 			})),
 		},
-		storage: { upload: vi.fn(async () => ({}) as never), getUrl: (key: string) => `https://cdn.test/${key}` },
-		queue: { enqueue: vi.fn(async () => {}) },
+		storage: {
+			upload: vi.fn(async () => ({}) as never),
+			getUrl: (key: string) => `https://cdn.test/${key}`,
+			deleteMany: vi.fn(async (_keys: readonly string[]) => undefined),
+		},
+		cdn: { purgeUrls: vi.fn(async (_urls: readonly string[]) => undefined) },
 		settings: settings as never,
 	};
 	return {
 		deps,
 		settings,
-		stored: () => stored as { videos: ReturnType<typeof row>[]; shorts: ReturnType<typeof row>[] },
+		stored: () =>
+			stored as { videos: ReturnType<typeof row>[]; shorts: ReturnType<typeof row>[]; retiredPosters: unknown[] },
 	};
 };
 
@@ -73,7 +78,7 @@ describe('copyYouTubePosters', () => {
 		deps.storage.upload.mockClear();
 		expect(await copyYouTubePosters(deps as never)).toEqual({ copied: 0, kept: 2, removed: 0 });
 		expect(deps.storage.upload).not.toHaveBeenCalled();
-		expect(deps.queue.enqueue).not.toHaveBeenCalled();
+		expect(deps.storage.deleteMany).not.toHaveBeenCalled();
 	});
 
 	it('replaces a changed picture and deletes the old copy and the posters of videos that left', async () => {
@@ -87,12 +92,30 @@ describe('copyYouTubePosters', () => {
 		);
 		expect(await copyYouTubePosters(deps as never)).toEqual({ copied: 1, kept: 0, removed: 2 });
 		expect(stored().videos[0]?.posterKey).toBe('youtube/vvvvvvvvvvv-newnewne.webp');
-		expect(deps.queue.enqueue).toHaveBeenCalledWith({
-			type: 'delete-objects',
-			keys: ['youtube/vvvvvvvvvvv-oldoldol.webp', 'youtube/gone-1.webp'],
-			urls: ['https://cdn.test/youtube/vvvvvvvvvvv-oldoldol.webp', 'https://cdn.test/youtube/gone-1.webp'],
-		});
+		expect(deps.storage.deleteMany).toHaveBeenCalledWith([
+			'youtube/vvvvvvvvvvv-oldoldol.webp',
+			'youtube/gone-1.webp',
+		]);
+		expect(deps.cdn.purgeUrls).toHaveBeenCalledWith([
+			'https://cdn.test/youtube/vvvvvvvvvvv-oldoldol.webp',
+			'https://cdn.test/youtube/gone-1.webp',
+		]);
 		expect(stored()).toMatchObject({ retiredPosters: [] });
+	});
+
+	it('while storage is away the old files stay on the list, and the next refresh leaves the one shown again', async () => {
+		const back = 'youtube/vvvvvvvvvvv-aaaaaaaa.webp';
+		const gone = 'youtube/gone-1.webp';
+		const retired = [back, gone].map((key) => ({ key, url: `https://cdn.test/${key}` }));
+		const { deps, settings, stored } = setup({ videos: [], shorts: [], retiredPosters: retired });
+		deps.storage.deleteMany.mockRejectedValueOnce(new Error('storage is away'));
+		await expect(copyYouTubePosters(deps as never)).rejects.toThrow('storage is away');
+		expect(stored().retiredPosters).toEqual(retired);
+		// The video is on the channel's list again the next night.
+		await settings.set('youtube.feed', { ...stored(), videos: [row('vvvvvvvvvvv')] });
+		expect(await copyYouTubePosters(deps as never)).toEqual({ copied: 1, kept: 0, removed: 1 });
+		expect(deps.storage.deleteMany).toHaveBeenLastCalledWith([gone]);
+		expect(stored()).toMatchObject({ videos: [{ posterKey: back }], retiredPosters: [] });
 	});
 
 	it("rewrites a copied feed's addresses from this bucket, and purges this bucket's address for old files", async () => {
@@ -114,11 +137,11 @@ describe('copyYouTubePosters', () => {
 			'https://cdn.test/youtube/vvvvvvvvvvv-aaaaaaaa.webp',
 			'https://cdn.test/youtube/wwwwwwwwwww-aaaaaaaa.webp',
 		]);
-		expect(deps.queue.enqueue).toHaveBeenCalledWith({
-			type: 'delete-objects',
-			keys: ['youtube/wwwwwwwwwww-old.webp', 'youtube/gone-2.webp'],
-			urls: ['https://cdn.test/youtube/wwwwwwwwwww-old.webp', 'https://cdn.test/youtube/gone-2.webp'],
-		});
+		expect(deps.storage.deleteMany).toHaveBeenCalledWith(['youtube/wwwwwwwwwww-old.webp', 'youtube/gone-2.webp']);
+		expect(deps.cdn.purgeUrls).toHaveBeenCalledWith([
+			'https://cdn.test/youtube/wwwwwwwwwww-old.webp',
+			'https://cdn.test/youtube/gone-2.webp',
+		]);
 	});
 
 	it("keeps the old copy, or YouTube's picture, when a picture cannot be fetched or decoded", async () => {
@@ -129,7 +152,7 @@ describe('copyYouTubePosters', () => {
 		deps.codec.render.mockRejectedValueOnce(new Error('not an image'));
 		expect(await copyYouTubePosters(deps as never)).toMatchObject({ copied: 0 });
 		expect(stored().videos.map((video) => video.posterKey)).toEqual([null, 'youtube/broken-pict-keep.webp']);
-		expect(deps.queue.enqueue).not.toHaveBeenCalled();
+		expect(deps.storage.deleteMany).not.toHaveBeenCalled();
 	});
 });
 

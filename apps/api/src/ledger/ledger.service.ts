@@ -64,6 +64,7 @@ import {
 	bookPartOf,
 	booksEve,
 	booksMonthTurn,
+	ledgerRoleTurn,
 	chargedByRun,
 	type CashRepository,
 	checkEditTax,
@@ -145,6 +146,7 @@ import { hsnRates } from '../gst/gst-law-entries';
 import { GstLocations } from '../gst/gst-locations';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { payingChart } from '../cash/cash-books';
+import { adminNames } from '../common/admin-names';
 import { yearStartMonthOf } from '../common/company-year';
 import { checkDay, type DayChecks } from '../date-rules/check-day';
 import { DateRulesService } from '../date-rules/date-rules.service';
@@ -417,6 +419,11 @@ export class LedgerService {
 		await this.turns?.takeTurns(months.map(booksMonthTurn), null, context);
 	}
 
+	/** Takes the turn of each of these roles (`ledgerRoleTurn`) in the step that gives it to a ledger. */
+	async takeRoles(roles: readonly string[], context: TransactionContext): Promise<void> {
+		if (roles.length) await this.turns?.takeTurns(roles.map(ledgerRoleTurn), null, context);
+	}
+
 	/**
 	 * Saves what rests on the entries of these months, such as a year's close: `work` judges it and gives the save, which
 	 * is written only while no entry came into the months since; else `work` judges again. Null when one came in every
@@ -528,6 +535,8 @@ export class LedgerService {
 
 	/** A chart template's groups and ledgers the books lack, added with the step that installs it; returns their names. */
 	async addToChart(content: ChartTemplateContent, now: Date, context: TransactionContext): Promise<string[]> {
+		const roles = content.ledgers.flatMap(({ key, roles }) => rolesOf({ systemKey: key, roles }));
+		await this.takeRoles(roles, context);
 		return addChartItems(this.books, content, await this.chart(), now.toISOString(), context);
 	}
 
@@ -593,11 +602,23 @@ export class LedgerService {
 			createdAt: now,
 			updatedAt: now,
 		});
-		await this.tx.withTransaction(async (context) => {
-			await this.books.saveGroup(group, context);
-			const named = [{ field: 'name', after: group.name }];
-			await this.log(by, 'accounts.group.create', 'accountGroup', group.id, named, {}, context);
-		});
+		return addingOnce(
+			this.tx,
+			'accountGroup',
+			async (context) => {
+				await this.books.saveGroup(group, context);
+				const named = [{ field: 'name', after: group.name }];
+				await this.log(by, 'accounts.group.create', 'accountGroup', group.id, named, {}, context);
+				return group;
+			},
+			({ id }) => ({ id }),
+		);
+	}
+
+	/** One group as the chart holds it: the second answer to a group that is saved. */
+	async group(id: string): Promise<AccountGroup> {
+		const group = (await this.chart()).groups.find((one) => one.id === id);
+		if (!group) throw new NotFoundException(accountsRefusal('group_unknown'));
 		return group;
 	}
 
@@ -611,22 +632,37 @@ export class LedgerService {
 		roles: readonly string[] = [],
 		onceId: string | null = null,
 	): Promise<Ledger> {
-		const chart = await this.chart();
-		const group = chart.groups.find((g) => g.id === write.groupId);
+		const group = (await this.chart()).groups.find((g) => g.id === write.groupId);
 		if (!group) throw new BadRequestException(accountsRefusal('group_unknown'));
-		const now = new Date().toISOString();
-		const ledger = Ledger.parse({
-			id: onceId ?? `led_${randomUUID()}`,
-			name: write.name,
-			groupId: group.id,
-			nature: group.nature,
-			roles: [...roles],
-			active: write.active,
-			createdAt: now,
-			updatedAt: now,
-			updatedBy: by,
-		});
-		return onceId ? this.saveOnce(ledger, by) : this.saveNew(ledger, by);
+		const { name, active } = write;
+		if (onceId) return this.saveOnce(this.newLedger(onceId, roles, name, group, by, active), by);
+		return addingOnce(
+			this.tx,
+			'ledger',
+			(context) =>
+				this.keepNew(this.newLedger(`led_${randomUUID()}`, roles, name, group, by, active), by, context),
+			({ id }) => ({ id }),
+		);
+	}
+
+	/** One ledger as the chart holds it: the second answer to a ledger that is saved. */
+	async one(id: string): Promise<Ledger> {
+		const ledger = (await this.chart()).ledgers.find((one) => one.id === id);
+		if (!ledger) throw new NotFoundException(accountsRefusal('ledger_not_found'));
+		return ledger;
+	}
+
+	/**
+	 * A new ledger saved with the step of what it is made for (a bank account, a cash box), so a save that is refused
+	 * leaves no ledger behind. The chart shows it only once the step is saved (`post`'s `made`).
+	 */
+	async addLedgerIn(
+		context: TransactionContext,
+		write: { name: string; group: Pick<AccountGroup, 'id' | 'nature'>; active: boolean },
+		by: string | null,
+	): Promise<Ledger> {
+		const ledger = this.newLedger(`led_${randomUUID()}`, [], write.name, write.group, by, write.active);
+		return this.keepNew(ledger, by, context);
 	}
 
 	/**
@@ -690,18 +726,17 @@ export class LedgerService {
 
 	/**
 	 * A new ledger saved under its fixed id: two first uses at the same moment make one, and the second finds it (review
-	 * B8), by the role it plays, or by that id where it plays none. When the id belongs to a ledger someone switched off,
-	 * a new active one is made, under an id of its own.
+	 * B8), by the role it plays (`saveNew`), or by that id where it plays none. When the id belongs to a ledger someone
+	 * switched off or took the role from, a new active one is made, under an id of its own.
 	 */
 	private async saveOnce(ledger: Ledger, by: string | null): Promise<Ledger> {
-		const [role] = rolesOf(ledger);
 		try {
 			return await this.saveNew(ledger, by);
 		} catch (error) {
 			if (!(error instanceof StaleRevisionError)) throw error;
-			const standing = (await this.chart()).ledgers.find(
-				(one) => one.active !== false && (role ? rolesOf(one).includes(role) : one.id === ledger.id),
-			);
+			const standing = ledger.roles.length
+				? undefined
+				: (await this.chart()).ledgers.find((one) => one.active !== false && one.id === ledger.id);
 			return standing ?? this.saveNew({ ...ledger, id: `led_${randomUUID()}` }, by);
 		}
 	}
@@ -709,27 +744,37 @@ export class LedgerService {
 	/**
 	 * A new ledger with its line in the edit log, both or neither. They are a step of their own although another one runs:
 	 * a ledger made for a role stays when the entry it was made for is refused or begins again, and is used the next time,
-	 * so the line that says who made it has to stay with it.
+	 * so the line that says who made it has to stay with it. The role it is found by is looked for in that step: given to
+	 * another ledger since the chart was read, that ledger is the answer and none is made.
 	 */
-	private async saveNew(ledger: Ledger, by: string | null): Promise<Ledger> {
-		await this.tx.withTransaction(
-			async (context) => {
-				await this.books.addLedger(ledger, context);
-				const named = [{ field: 'name', after: ledger.name }];
-				await this.log(by, 'accounts.ledger.create', 'ledger', ledger.id, named, {}, context);
-			},
-			{ apart: true },
-		);
+	private saveNew(ledger: Ledger, by: string | null): Promise<Ledger> {
+		return this.tx.withTransaction((context) => this.keepNew(ledger, by, context), { apart: true });
+	}
+
+	/** A new ledger and its line in the edit log, in one step; or the ledger that plays its role by now, and none is made. */
+	private async keepNew(ledger: Ledger, by: string | null, context: TransactionContext): Promise<Ledger> {
+		const [role] = ledger.roles;
+		if (role) {
+			await this.takeRoles([role], context);
+			const playing = (await this.books.chart()).ledgers.find(
+				(one) => one.active !== false && rolesOf(one).includes(role),
+			);
+			if (playing) return playing;
+		}
+		await this.books.addLedger(ledger, context);
+		const named = [{ field: 'name', after: ledger.name }];
+		await this.log(by, 'accounts.ledger.create', 'ledger', ledger.id, named, {}, context);
 		return ledger;
 	}
 
-	/** A new active ledger playing its roles, if any (the first is the one it is found by), in the given group. */
+	/** A new ledger playing its roles, if any (the first is the one it is found by), in the given group. */
 	private newLedger(
 		id: string,
 		roles: readonly string[],
 		name: string,
 		group: Pick<AccountGroup, 'id' | 'nature'>,
 		by: string | null,
+		active = true,
 	): Ledger {
 		const now = new Date().toISOString();
 		return Ledger.parse({
@@ -738,7 +783,7 @@ export class LedgerService {
 			groupId: group.id,
 			nature: group.nature,
 			roles: [...roles],
-			active: true,
+			active,
 			createdAt: now,
 			updatedAt: now,
 			updatedBy: by,
@@ -747,7 +792,8 @@ export class LedgerService {
 
 	/**
 	 * Rename, move or switch off a ledger; a system ledger keeps its group, and a used one is never removed. With the step
-	 * of a bank account or a cash box (`context`), whose name its ledger carries, both are saved or neither.
+	 * of a bank account or a cash box (`context`), whose name its ledger carries, both are saved or neither. A form names
+	 * the copy it was filled from (`LedgerUpdate`); null is a step of the app's own, over the ledger as it reads it.
 	 */
 	async saveLedger(id: string, write: LedgerWrite, by: string | null, context?: TransactionContext): Promise<Ledger> {
 		const chart = await this.chart();
@@ -1197,8 +1243,23 @@ export class LedgerService {
 	}
 
 	/** Q3 Save draft: kept with no number; anyone who may post can open and finish it. */
-	drafts(): Promise<VoucherDraft[]> {
-		return this.books.listDrafts();
+	async drafts(): Promise<VoucherDraft[]> {
+		return this.madeBy(await this.books.listDrafts());
+	}
+
+	/**
+	 * Drafts with the name their maker has now. Copied value: the name kept with each is the one of its last save, and
+	 * stands only when the account is gone.
+	 */
+	private async madeBy(drafts: readonly VoucherDraft[]): Promise<VoucherDraft[]> {
+		const names = await adminNames(
+			this.admins,
+			drafts.map((draft) => draft.createdBy),
+		);
+		return drafts.map((draft) => ({
+			...draft,
+			createdByName: names.get(draft.createdBy ?? '') ?? draft.createdByName,
+		}));
 	}
 
 	async draft(id: string): Promise<VoucherDraft> {
@@ -1207,7 +1268,8 @@ export class LedgerService {
 		// B-21: a draft that was posted is no draft any more; an old link or screen is told what it became.
 		if (draft.postedVoucherId)
 			throw new ConflictException(accountsRefusal('draft_already_posted', { number: draft.postedNumber ?? '' }));
-		return draft;
+		const [shown] = await this.madeBy([draft]);
+		return shown as VoucherDraft;
 	}
 
 	/**

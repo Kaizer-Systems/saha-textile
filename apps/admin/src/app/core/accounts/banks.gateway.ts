@@ -23,8 +23,9 @@ import type {
 	DraftsConfirm,
 	IfscLookup,
 	JournalVoucher,
+	LocationBanksWrite,
 	MatchRule,
-	MatchRuleWrite,
+	MatchRuleSave,
 	ReconcilePeriod,
 	ReconcileQuery,
 	ReconcileView,
@@ -90,9 +91,9 @@ export class BanksGateway {
 		return this.http.post<JournalVoucher>(this.api('/transfer'), write, QUIET);
 	}
 
-	/** B7: exactly these bank accounts are used at the location (from its form). */
-	linkLocation(locationId: string, bankIds: readonly string[]): Observable<BankAccount[]> {
-		return this.http.put<BankAccount[]>(this.api(`/location/${encodeURIComponent(locationId)}`), { bankIds });
+	/** B7: the bank accounts ticked and unticked at the location (from its form). */
+	linkLocation(locationId: string, body: LocationBanksWrite): Observable<BankAccount[]> {
+		return this.http.put<BankAccount[]>(this.api(`/location/${encodeURIComponent(locationId)}`), body, QUIET);
 	}
 
 	layouts(): Observable<BankLayout[]> {
@@ -100,7 +101,7 @@ export class BanksGateway {
 	}
 
 	saveLayout(write: BankLayoutWrite): Observable<BankLayout> {
-		return this.http.put<BankLayout>(this.api('/layouts'), write);
+		return this.http.put<BankLayout>(this.api('/layouts'), write, QUIET);
 	}
 
 	preview(id: string, write: StatementPreviewWrite): Observable<StatementPreview> {
@@ -164,8 +165,8 @@ export class BanksGateway {
 		return this.http.get<MatchRule[]>(this.api('/matching-rules'));
 	}
 
-	saveRule(write: MatchRuleWrite): Observable<MatchRule> {
-		return this.http.put<MatchRule>(this.api('/matching-rules'), write);
+	saveRule(write: MatchRuleSave): Observable<MatchRule> {
+		return this.http.put<MatchRule>(this.api('/matching-rules'), write, QUIET);
 	}
 
 	brs(id: string, asAt: string): Observable<Brs> {

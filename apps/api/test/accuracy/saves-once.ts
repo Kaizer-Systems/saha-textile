@@ -56,6 +56,8 @@ function gained(before: Map<string, string>, after: Map<string, string>): Record
 	const counts: Record<string, number> = {};
 	for (const id of after.keys()) {
 		const collection = id.slice(0, id.indexOf(':'));
+		// A turn is no record: one row for each name, written the first time a step takes it (a month of attendance).
+		if (collection === 'cashTurns') continue;
 		if (!before.has(id)) counts[collection] = (counts[collection] ?? 0) + 1;
 	}
 	return counts;
@@ -88,10 +90,11 @@ export const formKey = (): Record<string, string> => ({ [ONCE_KEY_HEADER]: `"${r
  * second try changes not one document, and is answered as the first was.
  */
 export function savesOnce(on: () => Copies, routes: readonly OnceRoute[]): void {
-	const send = (copy: 0 | 1, save: Save, headers: Record<string, string>) =>
-		ask(on().copies[copy], on().person, { ...save, headers });
+	describe.each(routes)('$route', ({ route, make, changed: change, refused, numbered }) => {
+		const method = route.startsWith('PUT ') ? 'PUT' : 'POST';
+		const send = (copy: 0 | 1, save: Save, headers: Record<string, string>) =>
+			ask(on().copies[copy], on().person, { ...save, method, headers });
 
-	describe.each(routes)('$route', ({ make, changed: change, refused, numbered }) => {
 		it('adds one record for a form sent to two copies at the same moment, and answers both with it', async () => {
 			// What one save of this kind writes: the first of all may begin a series as well, so it is not counted.
 			expect((await send(0, await make(), formKey())).refusal).toBeNull();

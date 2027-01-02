@@ -37,6 +37,8 @@ export interface GeneralLedgerRepository {
 	changeLedger(ledger: Ledger, expectedUpdatedAt: string, context: TransactionContext): Promise<void>;
 	/** The ledgers of these groups as the step of `context` sees them: its own, and nobody else's saved since it began. */
 	ledgersIn(groupIds: readonly string[], context: TransactionContext): Promise<Ledger[]>;
+	/** These ledgers, as the step of `context` sees them. */
+	ledgersOf(ids: readonly string[], context: TransactionContext): Promise<Ledger[]>;
 	/** New ledgers in one go, saved with the step of `context`; nobody else sees them before that step is saved. */
 	addLedgers(ledgers: readonly Ledger[], context: TransactionContext): Promise<void>;
 	findVoucherByKey(idempotencyKey: string, context?: TransactionContext): Promise<JournalVoucher | null>;
@@ -91,7 +93,7 @@ export interface GeneralLedgerRepository {
 	/** Vouchers set to undo themselves on or before a day and not yet reversed (Q3 reversal date). */
 	dueReversals(day: string): Promise<JournalVoucher[]>;
 	/** Whether any posted line uses the ledger (a used ledger is switched off, never removed). */
-	ledgerInUse(ledgerId: string): Promise<boolean>;
+	ledgerInUse(ledgerId: string, context?: TransactionContext): Promise<boolean>;
 	/** Q3 drafts: not posted, no number. */
 	listDrafts(): Promise<VoucherDraft[]>;
 	getDraft(id: string): Promise<VoucherDraft | null>;

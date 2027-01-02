@@ -13,6 +13,7 @@ import {
 	estimateVersionBytes,
 	fillsForPhoto,
 	planVersion,
+	processMainPhoto,
 	processMediaAsset,
 	purposeForProfile,
 	servesProfile,
@@ -507,6 +508,29 @@ describe('processMediaAsset with versions asked for', () => {
 			expect(run.jobs).toHaveLength(1);
 		},
 	);
+
+	it('marks a product’s first photo and makes the sizes only such a photo has', async () => {
+		const run = harness(photo({ processing: { state: 'ready', attempts: 1, error: null, processedAt: null } }));
+		await expect(processMainPhoto(run.deps, { assetId: 'med_1' })).resolves.toMatchObject({ status: 'ready' });
+		expect(run.row()).toMatchObject({ servesAsPrimary: true, processing: { state: 'ready' } });
+		expect(run.row().derivatives.map((file) => file.role)).toContain('share');
+		expect(run.jobs).toEqual([]);
+	});
+
+	it('only marks a first photo that another run has, which asks for one more at its end', async () => {
+		const run = harness(photo());
+		const { probe } = run.deps.codec;
+		let meanwhile: unknown;
+		run.deps.codec.probe = async (bytes) => {
+			meanwhile ??= await processMainPhoto(run.deps, { assetId: 'med_1' });
+			return probe(bytes);
+		};
+		await processMediaAsset(run.deps, { assetId: 'med_1', reprocess: false });
+		expect(meanwhile).toEqual({ status: 'not_claimed' });
+		expect(run.jobs).toEqual([{ type: 'reprocess', assetId: 'med_1', reason: 'primary' }]);
+		await processMainPhoto(run.deps, { assetId: 'med_1' });
+		expect(run.row().derivatives.map((file) => file.role)).toContain('share');
+	});
 
 	it('refuses the whole upload past the caps, and fails versions when the original is gone', async () => {
 		const run = harness(photo());

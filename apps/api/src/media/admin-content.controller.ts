@@ -17,15 +17,13 @@ import {
 	type BrandKitView,
 	type BrandLoaderFile,
 	BrandLoaderUpload,
-	BrandSettings,
+	BrandSettingsWrite,
 	type ContentBlock,
-	ContentBlockInput,
+	ContentBlockUpdate,
 	ContentBlockListQuery,
 	type HomeHeroLayout,
 	StorefrontHomeSettings,
 	type YouTubeFeedStatus,
-	type YouTubeSettings,
-	YouTubeSettingsUpdate,
 	YouTubeValidateRequest,
 	type YouTubeValidateResponse,
 } from '@saha-textile/contracts';
@@ -44,7 +42,7 @@ import { NotPlaceBound } from '../locations/place.decorator';
 /** Who saves, for the edit log. */
 const by = (principal: AuthenticatedPrincipal | undefined): string | null => principal?.userId ?? null;
 
-/** Banners, the home hero layout, and YouTube settings (admin). */
+/** Banners, the home hero layout, the Brand Kit, and YouTube's refresh and video check (admin). */
 @ApiTags(API_TAGS.media)
 @Audience('admin')
 @NotPlaceBound('the shop’s content blocks are the same for every location')
@@ -67,9 +65,9 @@ export class AdminContentController {
 	@RequirePermissions('setting.edit')
 	@ApiOperation({ operationId: 'saveBrandKit', summary: 'Save the Brand Kit' })
 	saveBrandKit(
-		@Body(new ZodValidationPipe(BrandSettings)) body: BrandSettings,
+		@Body(new ZodValidationPipe(BrandSettingsWrite)) body: BrandSettingsWrite,
 		@Principal() principal?: AuthenticatedPrincipal,
-	): Promise<BrandSettings> {
+	): Promise<BrandKitView> {
 		return this.brand.save(body, by(principal));
 	}
 
@@ -112,7 +110,7 @@ export class AdminContentController {
 	@RequirePermissions('theme_option.edit')
 	@ApiOperation({ operationId: 'saveContentBlock', summary: 'Create or replace the banner at its position and slot' })
 	save(
-		@Body(new ZodValidationPipe(ContentBlockInput)) body: ContentBlockInput,
+		@Body(new ZodValidationPipe(ContentBlockUpdate)) body: ContentBlockUpdate,
 		@Principal() principal?: AuthenticatedPrincipal,
 	): Promise<ContentBlock> {
 		return this.blocks.upsert(body, by(principal));
@@ -157,13 +155,6 @@ export class AdminContentController {
 	}
 
 	// The YouTube tab of Store Front › Storefront settings asks what its page and the page's other two tabs ask.
-	@Get('youtube/settings')
-	@RequirePermissions('theme_option.index')
-	@ApiOperation({ operationId: 'getYouTubeSettings', summary: 'YouTube rail settings' })
-	settings(): Promise<YouTubeSettings> {
-		return this.youtube.getSettings();
-	}
-
 	@Get('youtube/status')
 	@RequirePermissions('theme_option.index')
 	@ApiOperation({
@@ -180,15 +171,5 @@ export class AdminContentController {
 	@ApiOperation({ operationId: 'refreshYouTubeNow', summary: 'Run the daily YouTube refresh now' })
 	async refresh(): Promise<void> {
 		await this.youtube.refreshNow();
-	}
-
-	@Put('youtube/settings')
-	@RequirePermissions('theme_option.edit')
-	@ApiOperation({ operationId: 'updateYouTubeSettings', summary: 'Edit the rail: handle, display count, placements' })
-	updateSettings(
-		@Body(new ZodValidationPipe(YouTubeSettingsUpdate)) body: YouTubeSettingsUpdate,
-		@Principal() principal?: AuthenticatedPrincipal,
-	): Promise<YouTubeSettings> {
-		return this.youtube.updateSettings(body, by(principal));
 	}
 }

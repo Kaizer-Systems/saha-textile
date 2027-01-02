@@ -1,6 +1,6 @@
 import { expect, type Locator, test } from '@playwright/test';
 
-import { AdminApi, ensureShopMakesTaxInvoices, giveHsnAndCost } from './business-setup';
+import { AdminApi, ensureBooksTakeLastMonth, ensureShopMakesTaxInvoices, giveHsnAndCost } from './business-setup';
 import { withDatabase } from './database';
 import {
 	calendar,
@@ -42,7 +42,10 @@ test.describe('Date rules', () => {
 	test.beforeAll(async ({ browser }) => {
 		const context = await browser.newContext({ storageState: ADMIN_STATE });
 		try {
-			await ensureShopMakesTaxInvoices(new AdminApi(context.request));
+			const api = new AdminApi(context.request);
+			await ensureShopMakesTaxInvoices(api);
+			// A parcel left yesterday, and the order is three days old: also on the first of a month.
+			await ensureBooksTakeLastMonth(api);
 		} finally {
 			await context.close();
 		}
@@ -117,6 +120,8 @@ test.describe('Date rules', () => {
 			await shipped.press('ArrowDown');
 			await expect(focused).toHaveAttribute('aria-label', new RegExp(`^${dayInWords(indianDay(from))}`));
 			await page.keyboard.press(arrow);
+			// The day beside it may be on the next page.
+			await expect(focused).toHaveAttribute('aria-label', new RegExp(`^${dayInWords(indianDay(to))}`));
 			await page.keyboard.press('Enter');
 			await expect(calendar(page)).toHaveCount(0);
 			await expect(shipped).toHaveValue(dayInWords(indianDay(to)));

@@ -165,7 +165,7 @@ Rules every plan follows (`planDerivatives`, `planVersion`):
 
 - **Nothing is enlarged.** A width the photo cannot fill is skipped and reported as `role_width_skipped`.
 - **Banners stop at twice their slot.** A banner width beyond twice the widest place it is shown (`maxDisplayWidth`) is skipped.
-- **Main photo only.** `share`, `story`, `feed_square` and `email_thumb` are made only for a photo that serves as a product's main photo (`servesAsPrimary`). Saving a product marks its first photo and queues a reprocess.
+- **Main photo only.** `share`, `story`, `feed_square` and `email_thumb` are made only for a photo that serves as a product's main photo (`servesAsPrimary`). Saving a product queues a reprocess for its first photo, before the product is written, and that job marks the photo and makes them.
 - **Before a product can go live** each of its photos needs `thumb`, `card` and `gallery` (`PUBLISH_REQUIRED_ROLES`).
 
 ### The five fits
@@ -258,9 +258,9 @@ A Replace keeps every page pointing at the same photo while its picture changes.
 2. **Upload.** The new original goes to its own key beside the old one (phase `uploading`).
 3. **Queue.** Finishing the upload moves the Replace to `queued` and adds a `replace` job.
 4. **Make.** The worker takes it (`making`), checks the real bytes, and renders every version and every picture made once per photo, counting files for the progress shown on screen.
-5. **Swap.** `finishReplace` puts the new original, files, size and placeholder in place in one write. If any version cannot be made, the whole Replace stops: the new files are deleted, the photo keeps its old picture, and the phase is `failed` with the reason.
+5. **Swap.** `finishReplace` puts the new original, files, size and placeholder in place. The same step lists the email pictures it leaves for Clean up and marks the photo's swatch cuts as waiting to be cut again. If any version cannot be made, the whole Replace stops: the new files are deleted, the photo keeps its old picture, and the phase is `failed` with the reason.
 6. **Keep.** The old files and the old original are kept for 7 days (`KEEP_REPLACED_DAYS`), so a page already open keeps its pictures. A file the new set uses again, byte for byte, keeps its address and is not in the kept list.
-7. **Cuts.** Each swatch cut of the photo is cut again at its own square.
+7. **Cuts.** Each swatch cut of the photo is cut again at its own square. One that can't be made from the new photo keeps the pictures it has.
 
 A focal point, a new file name and bringing versions up to date run through the same steps with a reason (`focal`, `rename`, `refresh`) and the photo's own original, which is never deleted by them.
 
@@ -275,24 +275,55 @@ A swatch shows the fabric, not the whole product photo. An admin drags a square 
 
 ## Review photos
 
-A customer's review photo is uploaded private, made into `review_thumb` and `review_full`, and its original deleted. The API checks that the photos attached to a review were uploaded by that customer and are ready (`checkReviewPhotos`): an asset id alone gives no right to a photo. Approving the review switches each file to public and the asset to `live` (`publishReviewPhotos`); rejecting it deletes the files and the records (`discardReviewPhotos`). Until approval a moderator sees the photo through a signed address valid 10 minutes.
+A customer's review photo is uploaded private, made into `review_thumb` and `review_full`, and its original deleted. The API checks that the photos attached to a review were uploaded by that customer and are ready (`checkReviewPhotos`): an asset id alone gives no right to a photo. Approving the review first switches each file to public in storage (`openReviewPhotos`), then makes the photos public and `live` in the step that saves the decision (`showReviewPhotos`), so no page names a photo before the decision stands. Rejecting it removes the records in that step and deletes the files (`discardReviewPhotos`). Until approval a moderator sees the photo through a signed address valid 10 minutes.
 
 ## Removing files
 
 Nothing the website uses is ever removed, and every removal has a waiting time.
 
-| Path                       | What happens                                                                                                                                           | Removed for good                                                                     |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------ |
-| Trash on the Media page    | The file or folder is marked trashed. A picture the website uses stays where it is and is named with where it is used                                  | After 30 days by `trash-purge`, or at once with Delete for good                      |
-| Library delete             | `DELETE /admin/media/:assetId` soft-deletes an image nothing uses; `409 in_use` otherwise                                                              | 30 days later by the garbage collection                                              |
-| Garbage collection         | Soft-deletes an upload that no page uses, has no name or folder on the Media page, and is more than 48 hours old. One that gained an owner is restored | 30 days after the soft delete; its email pictures stay and are recorded for Clean up |
-| An unfinished upload       | An upload still waiting for its bytes                                                                                                                  | After 24 hours by `upload-sweep`, with its storage hold                              |
-| Files kept after a Replace | The old files and original                                                                                                                             | After 7 days by `kept-files-sweep`; never a file the photo shows                     |
-| A .zip download            | A folder download written into Spaces                                                                                                                  | 24 hours after it is ready, by `zip-sweep`                                           |
+| Path                                                                      | What happens                                                                                                                                           | Removed for good                                                                     |
+| ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------ |
+| Trash on the Media page                                                   | The file or folder is marked trashed. A picture the website uses stays where it is and is named with where it is used                                  | After 30 days by `trash-purge`, or at once with Delete for good                      |
+| Library delete                                                            | `DELETE /admin/media/:assetId` soft-deletes an image nothing uses; `409 in_use` otherwise                                                              | 30 days later by the garbage collection                                              |
+| Garbage collection                                                        | Soft-deletes an upload that no page uses, has no name or folder on the Media page, and is more than 48 hours old. One that gained an owner is restored | 30 days after the soft delete; its email pictures stay and are recorded for Clean up |
+| An unfinished upload                                                      | An upload still waiting for its bytes                                                                                                                  | After 24 hours by `upload-sweep`, with its storage hold                              |
+| Files kept after a Replace                                                | The old files and original                                                                                                                             | After 7 days by `kept-files-sweep`; never a file the photo shows                     |
+| The new photo of a Replace that was cancelled, or cleared after it failed | Its file goes among the kept files in the write that clears the Replace; the photo keeps its own original                                              | At once; by `kept-files-sweep` when the queue did not answer                         |
+| A .zip download                                                           | A folder download written into Spaces                                                                                                                  | 24 hours after it is ready, by `zip-sweep`                                           |
 
-Delete for good, and `trash-purge`, go a hundred photos at a time (`deleteMediaForever`, `DELETE_TOGETHER`). For each hundred a `delete-media` job is queued first, with every photo's stored keys, public addresses and email pictures; only then do the records go, with their stars and share links. A request that stops in the middle therefore leaves each photo either whole in Trash or with its job in the queue, and the worker finishes it (`finishDeletion`): it removes the records that are still there, then the objects of every photo without a record, then their addresses at Cloudflare, so the edge stops serving them. Deleting a key that is already gone is not an error, so a job may be tried again. A photo is deleted only as it lay in Trash when it was asked for: one that somebody puts back while the deletion runs keeps everything, also when it is moved to Trash again. Other removals (an unfinished upload, files kept after a Replace, one version of a photo) queue a `delete-objects` job with their keys. Without `CLOUDFLARE_ZONE_ID` and `CLOUDFLARE_PURGE_TOKEN` the purge is only logged.
+Delete for good, and `trash-purge`, go a hundred photos at a time (`deleteMediaForever`, `DELETE_TOGETHER`). For each hundred a `delete-media` job is queued first, with every photo's stored keys, public addresses and email pictures; only then do the records go, in one step with their stars, share links and the line in the edit log that names them. The folders go with the last hundred. A request that stops in the middle therefore leaves each photo either whole in Trash or with its job in the queue, and the worker finishes it (`finishDeletion`): it removes the records that are still there, with a line under the name of the person who asked, then the objects of every photo without a record, then their addresses at Cloudflare, so the edge stops serving them. Deleting a key that is already gone is not an error, so a job may be tried again. A photo is deleted only as it lay in Trash when it was asked for: one that somebody puts back while the deletion runs keeps everything, also when it is moved to Trash again. Other removals (an unfinished upload, files kept after a Replace, one version of a photo) queue a `delete-objects` job with their keys. Without `CLOUDFLARE_ZONE_ID` and `CLOUDFLARE_PURGE_TOKEN` the purge is only logged.
 
-The garbage collection writes an audit line (`media.gc.run`) on every run. It is a dry run, which changes nothing and reports what it would do, until `MEDIA_GC_LIVE` is true.
+A file's address is made of what is in it, so a picture made again alike gets the address it had, and a deletion that waits for storage can find its file in use again. `deleteFiles` therefore asks who names a file just before it goes:
+
+- **A file the photo's record names stays:** a picture or original it has, a new photo being uploaded, a file kept after a Replace whose day has not come. So does an email picture that Clean up lists.
+- **Files of a photo whose pictures are being made wait** five minutes (`FILES_WAIT_MS`) and are asked about again, because the record does not name what is being made yet.
+- **Files of a record about to be deleted wait the same five minutes:** an unfinished upload, a cancelled one, a swatch cut nothing uses, a photo the garbage collection removes, an email picture deleted in Clean up. Their job is queued first, so a stop leaves no file behind, and a record that is still there when it runs keeps its files. An upload that finishes in the second it is cancelled or swept keeps its record: both remove only a record that still waits for its bytes.
+- **A file at an address the job can't ask about stays,** and the worker's log names it. Such a file is deleted by what owns it (see the table below).
+
+Between the question and the deletion no picture can come to need a file. The job first holds the photos it asks about (`holdFiles`, `filesHeld` on the record, by the database's clock). A run that takes one of them to make its pictures (`claimForProcessing`, or `moveReplace` to `making`) gets it only once the hold has ended, and a run that took it earlier is seen in the record. Storage has 60 seconds to answer a deletion (`DELETE_WITHIN_MS`); a hold runs out by itself after two minutes, so a worker that stops holds nothing back for longer. A deletion storage didn't answer leaves its hold to run out, because storage may still carry it out, and the queue tries it again.
+
+Where stored files are named, and who asks before they are deleted:
+
+| Named in                                                                                       | Address                                        | Deleted by                                                                                                                                                 |
+| ---------------------------------------------------------------------------------------------- | ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `mediaAssets`: the original, the new photo of a Replace, pictures, video files, kept files     | `media/<photo>/…`                              | `deleteFiles`, which reads the record; `finishDeletion`, only for a photo without a record                                                                 |
+| `emailPictures`: email pictures whose photo was replaced or deleted                            | `media/email/<photo>/…`                        | `deleteFiles`, which reads the photo's record and this list                                                                                                |
+| The `email/` folder: the first layout's email pictures, and logos placed by hand               | `email/…`                                      | Nobody: storage refuses every write and delete there                                                                                                       |
+| Site setting `youtube.feed`: the posters of the shown videos, and old ones still to be deleted | `youtube/…`                                    | `copyYouTubePosters`, inside the refresh that decides what is shown; refreshes run one at a time. What storage didn't delete stays listed for the next one |
+| Site setting `brand`: loading pictures, payment logos                                          | `brand/…`                                      | Nobody                                                                                                                                                     |
+| `giftCardDesigns`, and sold cards through their design's version                               | `gift-cards/designs/…`, `gift-cards/uploads/…` | Only an upload, once its sizes are made                                                                                                                    |
+| `documentSignatures`, by the record's id                                                       | `document-signatures/…`                        | Nobody                                                                                                                                                     |
+| `mediaZips`                                                                                    | `zips/…`                                       | `zip-sweep`, by the record                                                                                                                                 |
+
+Products, categories, pages, blog posts, legal pages, reviews, orders and the other records of `MEDIA_OWNER_REGISTRY` name a photo by its id and read its address from the photo each time, so they follow a Replace by themselves, and a photo one of them names is never deleted.
+
+Four records keep a copy of a picture's whole address as it was that day, and nothing else of the photo: the lines of `purchaseInvoices`, `purchaseReturns` and `stockCounts`, and `stockAdjustments`. So does a text with a picture's address typed into it. These copies keep no file: when the photo is replaced, its old files go after seven days as above, and the record then shows the stand-in picture.
+
+An order's line keeps both the photo's id and that address. Wherever an order is shown, in the shop, the admin and its emails, `OrderPictures` looks the photo up by the id: the kept address is shown while it is one of the photo's files, and the photo's present address after a Replace. The kept address also stays for a line without an id and for a photo that is gone. An email that has been sent keeps the address it was sent with.
+
+What a photo's own record drops (a version taken off, a picture its new settings leave out, the original of a photo that was refused) goes on the photo's list of kept files, due at once, in the write that drops it. Its deletion is asked for right after. When the queue is away it stays on the list, and `kept-files-sweep` asks again.
+
+The garbage collection saves twenty photos at a time (`COLLECT_TOGETHER`) in one step with their audit line (`media.gc.run`), so a run that stops has a line for all it did; one that finds nothing leaves a line too. It is a dry run, which changes nothing and reports what it would do, until `MEDIA_GC_LIVE` is true.
 
 ## Timed jobs
 
@@ -343,18 +374,18 @@ Without `YOUTUBE_API_KEY` the refresh and the check are skipped and say so in th
 
 ## Jobs on the media queue
 
-| Job               | Key                          | Queued by                                                      |
-| ----------------- | ---------------------------- | -------------------------------------------------------------- |
-| `process`         | `process-<asset>`            | Finalize                                                       |
-| `reprocess`       | `reprocess-<asset>-<reason>` | Reprocess, added versions, a main photo, a role edit           |
-| `replace`         | `replace-<asset>`            | Replace, focal point, new file name, bring versions up to date |
-| `cut`             | `cut-<asset>`                | Save cut, and a Replace of the cut's photo                     |
-| `drop-cut`        | none                         | A value saved without a cut it held                            |
-| `zip`             | `zip-<zip>`                  | A folder download                                              |
-| `delete-media`    | `delete-media-<its photos>`  | Delete for good and `trash-purge`, a hundred photos a job      |
-| `delete-objects`  | none                         | The other removals of stored files                             |
-| `purge`           | none                         | A CDN purge alone                                              |
-| `youtube-refresh` | none                         | **Refresh now**                                                |
+| Job               | Key                          | Queued by                                                        |
+| ----------------- | ---------------------------- | ---------------------------------------------------------------- |
+| `process`         | `process-<asset>`            | Finalize                                                         |
+| `reprocess`       | `reprocess-<asset>-<reason>` | Reprocess, added versions, a main photo, a role edit             |
+| `replace`         | `replace-<asset>`            | Replace, focal point, new file name, bring versions up to date   |
+| `cut`             | `cut-<asset>`                | Save cut, and a Replace of the cut's photo                       |
+| `drop-cut`        | none                         | A value saved without a cut it held                              |
+| `zip`             | `zip-<zip>`                  | A folder download                                                |
+| `delete-media`    | `delete-media-<its photos>`  | Delete for good and `trash-purge`, a hundred photos a job        |
+| `delete-objects`  | none                         | The other removals of stored files, as far as nothing names them |
+| `purge`           | none                         | A CDN purge alone                                                |
+| `youtube-refresh` | none                         | **Refresh now**                                                  |
 
 A keyed job folds a second request into the one waiting or running. A finished job keeps its key for a day, so a request a person can make again (`reprocess`, `replace`, `cut`, `delete-media`) clears a finished or failed job first. Jobs are tried five times with a growing wait; finished ones are kept a day and failed ones a week. The two deletions carry long lists of files, so they leave the queue as soon as they are done, and they are tried fifteen times, for nearly two days, because their records are gone by then.
 

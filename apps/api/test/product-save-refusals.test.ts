@@ -568,10 +568,12 @@ describe('categories and attributes', () => {
 			slug: 'silk',
 			parentId: null,
 			alsoUnder: [],
+			expectedUpdatedAt: null,
 			...over,
 		}) as never;
 	const attribute = (code: string) =>
 		({
+			expectedUpdatedAt: null,
 			code,
 			label: both,
 			defaultRole: 'filter_only',
@@ -615,9 +617,9 @@ describe('categories and attributes', () => {
 			{
 				list: async () => ({ items: [], total: 0 }),
 				listByMainCategory: async () => [],
-				offering: async () => [],
-				followAttribute: async () => undefined,
+				valuesOffered: async () => [],
 			} as never,
+			{ ask: async () => undefined, next: async () => null } as never,
 			{} as never,
 			null,
 			null,

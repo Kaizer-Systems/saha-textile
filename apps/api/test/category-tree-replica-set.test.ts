@@ -23,7 +23,8 @@ import type { SalePriceBook } from '../src/events/sale-price-book';
 import { SALE_PRICE_BOOK } from '../src/infra/tokens';
 import { ZonePricingService } from '../src/orders-setup/zone-pricing.service';
 import { ShippingAdminService } from '../src/shipping/shipping-admin.service';
-import { bootOn, canRun, OWNER_ID, service, shutDown } from './accuracy/boot';
+import { bootOn, canRun, service, shutDown } from './accuracy/boot';
+import { saveCategoryForm } from './category-form';
 
 /**
  * A category given another parent, as the customer meets it, on the whole API and the replica set. A saree of ₹2,000 is
@@ -35,7 +36,7 @@ import { bootOn, canRun, OWNER_ID, service, shutDown } from './accuracy/boot';
  *
  *   MONGODB_URI=... MONGODB_DB_NAME=saha_textile_category_tree_test RUN_DB_IT=1 pnpm --filter @saha-textile/api exec vitest run test/category-tree-replica-set.test.ts
  */
-const DATABASE = process.env.MONGODB_DB_NAME ?? 'saha_textile_category_tree_test';
+const DATABASE = 'saha_textile_category_tree_test';
 const DAY_MS = 86_400_000;
 
 describe.skipIf(!canRun())('a category given another parent', { timeout: 120_000 }, () => {
@@ -57,7 +58,7 @@ describe.skipIf(!canRun())('a category given another parent', { timeout: 120_000
 			...over,
 		});
 	const save = (id: string | null, body: AdminCategoryWrite) =>
-		service(app, TaxonomyService).saveCategory(id, body, OWNER_ID);
+		saveCategoryForm(service(app, TaxonomyService), id, body);
 	const added = async (...given: Parameters<typeof form>) => (await save(null, form(...given))).id;
 	const line = async (id: string) => {
 		const { ancestors, path, depth } = (await categories.findById(id))!;

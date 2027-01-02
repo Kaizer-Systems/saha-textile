@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { Id, IsoDateTime, LocaleCode } from './common';
+import { filledFrom, Id, IsoDateTime, LocaleCode } from './common';
 
 /**
  * Gmail mailboxes in the admin (owner log § stores, Contact Us and Gmail mailboxes, 2026-11-08).
@@ -520,10 +520,14 @@ export const InboxDraftWrite = InboxSendRequest.omit({
 }).extend({
 	to: z.array(z.string().email()).max(50).default([]),
 	subject: z.string().trim().max(300).default(''),
-	version: z.string().max(100).optional(),
+	version: z.string().max(100).nullable().optional(),
 	keepAttachments: z.boolean().default(false),
 });
 export type InboxDraftWrite = z.infer<typeof InboxDraftWrite>;
+
+/** `PUT …/drafts/:draftId`: always with the version, or null when the writer pressed **Keep mine** over a newer one. */
+export const InboxDraftUpdate = InboxDraftWrite.extend({ version: z.string().max(100).nullable() });
+export type InboxDraftUpdate = z.infer<typeof InboxDraftUpdate>;
 
 export const InboxDraftSaved = z.object({ draftId: z.string(), version: z.string(), savedAt: IsoDateTime });
 export type InboxDraftSaved = z.infer<typeof InboxDraftSaved>;
@@ -591,6 +595,9 @@ export type SavedReplyWrite = z.infer<typeof SavedReplyWrite>;
 export const SavedReplyCreate = SavedReplyWrite.extend({ scope: SavedReplyScope });
 export type SavedReplyCreate = z.infer<typeof SavedReplyCreate>;
 
+export const SavedReplyUpdate = SavedReplyWrite.extend(filledFrom);
+export type SavedReplyUpdate = z.infer<typeof SavedReplyUpdate>;
+
 // ── Mailbox settings (G1): filters, vacation reply, the main address's signature ──────────
 
 /** Labels a filter may add: the mailbox's own labels, a category, Starred, Important or the Bin. */
@@ -649,13 +656,21 @@ export const MailboxVacation = z.object({
 });
 export type MailboxVacation = z.infer<typeof MailboxVacation>;
 
-export const MailboxVacationWrite = MailboxVacation.refine(
-	(vacation) => !vacation.enabled || vacation.message.trim().length > 0,
-	{ message: 'message_needed', path: ['message'] },
-).refine(({ startTime, endTime }) => !startTime || !endTime || Date.parse(startTime) < Date.parse(endTime), {
-	message: 'end_before_start',
-	path: ['endTime'],
-});
+/**
+ * A save of the automatic reply. Gmail says nothing of when it was changed, so the save names the reply as its form read it
+ * (`asRead`): one that has changed since is not written over. Gmail's own may be longer than what is saved here.
+ */
+export const MailboxVacationWrite = MailboxVacation.extend({
+	asRead: MailboxVacation.extend({ subject: z.string(), message: z.string() }),
+})
+	.refine((vacation) => !vacation.enabled || vacation.message.trim().length > 0, {
+		message: 'message_needed',
+		path: ['message'],
+	})
+	.refine(({ startTime, endTime }) => !startTime || !endTime || Date.parse(startTime) < Date.parse(endTime), {
+		message: 'end_before_start',
+		path: ['endTime'],
+	});
 export type MailboxVacationWrite = z.infer<typeof MailboxVacationWrite>;
 
 /**
@@ -669,7 +684,8 @@ export const MailboxSignature = z.object({
 });
 export type MailboxSignature = z.infer<typeof MailboxSignature>;
 
-export const MailboxSignatureWrite = z.object({ html: z.string().max(10_000) });
+/** A save of the signature, which names the one its form read (`asRead`), as for the automatic reply. */
+export const MailboxSignatureWrite = z.object({ html: z.string().max(10_000), asRead: z.string() });
 export type MailboxSignatureWrite = z.infer<typeof MailboxSignatureWrite>;
 
 /** `GET /admin/inbox/:mailboxId/settings`: everything the settings screen shows, read live from Gmail. */

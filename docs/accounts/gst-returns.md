@@ -130,7 +130,7 @@ they follow. The amounts are the ones the sale was posted with; none is worked o
 
 The LUT for exports is kept on the GST registration (Settings › GST registrations: ARN and valid till, furnished once a
 financial year, so it is valid till the last day of this GST year or the next). The fields show only while export is on; a save that leaves them out keeps the LUT the registration
-has.
+has. Of two people who open one registration, the second to save is refused and keeps what was typed.
 
 **GSTR-3B** needs the month's GSTR-1 filed first. It takes outward supplies from the filed GSTR-1, reverse-charge tax
 from self-invoices, credit from the imported GSTR-2B's accepted lines, credit the books took back, rule 37 reversals
@@ -413,7 +413,8 @@ the portal knows. The first GSTR-3B worked out here starts from it, so a person 
 - the credit taken back in 4(B)(2) of earlier returns and still to be claimed again, by head.
 
 It is kept with the GST registration (`openingCredit`) as typed, with who recorded it and when, and does not follow the
-portal afterwards. Until it is recorded the return is worked out with the balances of the Input ledgers on the eve of the
+portal afterwards. A change to it names the record it was made from (`expectedUpdatedAt`, null while there is none) and is
+refused when somebody else has recorded it since (`gst_opening_changed`). Until it is recorded the return is worked out with the balances of the Input ledgers on the eve of the
 books and can't be approved (`opening_credit_unanswered`): those balances still hold the last outside month's credit when
 the opening trial balance was taken before that month's set-off, and the page shows them beside the figure to record. A
 return for a month recorded as filed elsewhere can't be approved either (`opening_filed_elsewhere`): the last month filed

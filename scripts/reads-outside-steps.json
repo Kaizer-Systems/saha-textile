@@ -4,9 +4,7 @@
 			"store": [
 				"MongoAccountsTemplateRepository.findByCode",
 				"MongoAccountsTemplateRepository.list",
-				"MongoBankRepository.list",
 				"MongoBundlePriceMethodRepository.findById",
-				"MongoCashRepository.boxes",
 				"MongoCommissionRepository.findRuleSet",
 				"MongoCompanyRepository.findRegistrationByGstin",
 				"MongoCompanyRepository.getFeatures",
@@ -45,11 +43,6 @@
 			"store": "MongoAccountsTemplateRepository.save",
 			"in": ["AccountsTemplatesService.ensureLibrary"],
 			"reason": "First use: the starting chart, template library or first location is put in once; it is right whether the step stays or not."
-		},
-		{
-			"store": "MongoAddonTemplateRepository.findByCode",
-			"in": ["CatalogPublicService.pageOf"],
-			"reason": "What the product is (its name, price, HSN, set, base variant), which the step does not save; the stock itself is guarded in the step."
 		},
 		{
 			"store": "MongoAuthIdentityRepository.findByProviderSubject",
@@ -100,18 +93,13 @@
 		},
 		{
 			"store": "MongoCompanyRepository.saveRegistration",
-			"in": ["CompanyService.saveRegistration"],
+			"in": ["CompanyService.saveRegistration", "GstOpeningService.record"],
 			"reason": "Read only after the save is refused, for the words of the refusal: who saved last, and when."
 		},
 		{
 			"store": "MongoCountryTimeZonesRepository.zonesOf",
 			"in": ["OfferSmsHoursService.setZone"],
 			"reason": "Only the \"before\" in the edit log could be a moment old; the save itself takes only a country the standard table doesn't hold."
-		},
-		{
-			"store": "MongoCustomerRepository.findByPhone",
-			"in": ["CounterSalesService.accountOf"],
-			"reason": "Whose account a bill is linked to: read as it stands when the bill is made."
 		},
 		{
 			"store": "MongoDocumentNumberingRepository.get",
@@ -384,6 +372,11 @@
 			"store": "MongoWageNoticeRepository.list",
 			"in": ["PayrollRulesService.noticesLaidIn"],
 			"reason": "The payroll rules of the month, published in dated versions that are never changed afterwards: a locked month is counted again by the ones that hold for it."
+		},
+		{
+			"store": "MongoMediaAssetRepository.moveReplace",
+			"in": ["MediaReplaceService.finish"],
+			"reason": "The wait until a deletion of the photo's files has ended is asked only when a worker starts to make the pictures, and that runs in no step."
 		}
 	],
 	"together": [

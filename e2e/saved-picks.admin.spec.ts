@@ -148,6 +148,8 @@ for (const [screen, viewport] of Object.entries(SCREENS))
 		});
 
 		test('a product keeps what it is offered with', async ({ page }) => {
+			// Three pickers, each searched, on the longest form there is: on CI's machine about a minute.
+			test.setTimeout(120_000);
 			const path = `/admin/catalog/products/${ids.form}`;
 			const lists = ['relatedProductIds', 'upsellProductIds', 'crossSellProductIds'] as const;
 			const form = await api.ok('GET', path);
@@ -177,13 +179,17 @@ for (const [screen, viewport] of Object.entries(SCREENS))
 				slug: name.toLowerCase(),
 				...more,
 			});
-			const settings = (blue: object) =>
-				api.ok('POST', '/admin/catalog/attributes', {
+			/** The attribute's page, opened now and saved: it names the copy it read. */
+			const settings = async (blue: object) => {
+				const rows = await api.ok<{ code: string; updatedAt?: string }[]>('GET', '/admin/catalog/attributes');
+				return api.ok('POST', '/admin/catalog/attributes', {
+					expectedUpdatedAt: rows.find((row) => row.code === code)?.updatedAt ?? null,
 					code,
 					label: { en: `Shade ${run}`, bn: `Shade ${run}` },
 					defaultRole: 'variation_axis',
 					terms: [value('Red'), value('Blue', blue), value('Green')],
 				});
+			};
 			const path = `/admin/catalog/products/${id}`;
 			let blue = '';
 			const now = async () => {
@@ -404,7 +410,7 @@ for (const [screen, viewport] of Object.entries(SCREENS))
 				const row = page.locator('tbody tr, #table_cards > *', { hasText: text.en });
 				await row.locator('[title="Edit"]').click();
 				await pickOneMore(page, 'productIds');
-				await save(page, '#faq_btn button, button#faq_btn', '/admin/catalog/faq');
+				await save(page, '#faq_btn button, button#faq_btn', `/admin/catalog/faq/${id}`);
 			});
 			const saved = await withDatabase((db) => db.collection('faqEntries').findOne({ _id: id as never }));
 			expect(saved?.['productIds']).toEqual([ids.kept, ids.gone, ids.more]);

@@ -247,7 +247,10 @@ describe('recording a correction', () => {
 describe('the register and one correction', () => {
 	it('lists rows with their periods and figures', async () => {
 		const { service } = setup();
-		await service.record(write() as never, owner, NOW);
+		const row = await service.record(write() as never, owner, NOW);
+		// The second answer to one that was added.
+		expect(await service.row(row.id)).toEqual(row);
+		await expect(service.row('gc_gone')).rejects.toMatchObject({ status: 404 });
 		const list = await service.list({ filter: 'under_appeal' });
 		expect(list).toMatchObject({ total: 1, counts: { under_appeal: 1 }, items: [{ belongsTo: 'FY 2023-24' }] });
 	});

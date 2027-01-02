@@ -25,7 +25,7 @@ import type {
 	BrandAppStore,
 	BrandLoader,
 	BrandLogoSet,
-	BrandSettings,
+	BrandSettingsWrite,
 	BrandSocialNetwork,
 } from '@saha-textile/contracts';
 
@@ -132,6 +132,10 @@ export class BrandKit implements OnDestroy {
 	readonly loaders = signal<BrandLoader[]>([]);
 	readonly loaderUrls = signal<Record<string, string>>({});
 
+	/** The kit's `updatedAt` as the form was filled from it: the save names it, so somebody else's newer one stays. */
+	private expectedUpdatedAt: string | null = null;
+	readonly saving = signal(false);
+
 	constructor() {
 		this.opened.read(this.gateway.settings()).subscribe((value) => {
 			this.form.patchValue(value);
@@ -147,6 +151,7 @@ export class BrandKit implements OnDestroy {
 			this.loaders.set(value.loaders ?? []);
 			this.loaderUrls.set(value.loaderUrls ?? {});
 			this.savedAdminColour = value.adminThemeColor;
+			this.expectedUpdatedAt = value.updatedAt;
 		});
 	}
 
@@ -260,19 +265,25 @@ export class BrandKit implements OnDestroy {
 	}
 
 	save() {
-		if (this.opened.waiting()) return;
+		if (this.opened.waiting() || this.saving()) return;
 		if (!this.appLinksReady()) {
 			this.notifier.showError(this.transloco.translate('app_link_check_first'));
 			return;
 		}
-		this.gateway.save({ ...this.form.getRawValue(), loaders: this.loaders() } as BrandSettings).subscribe({
-			next: () => {
+		const { expectedUpdatedAt } = this;
+		const kit = { ...this.form.getRawValue(), loaders: this.loaders(), expectedUpdatedAt } as BrandSettingsWrite;
+		this.saving.set(true);
+		this.gateway.save(kit).subscribe({
+			next: ({ updatedAt }) => {
+				this.saving.set(false);
+				this.expectedUpdatedAt = updatedAt;
 				this.savedAdminColour = this.form.controls.adminThemeColor.value;
 				void this.queryClient.invalidateQueries({ queryKey: ['brand'] });
 				this.notifier.showSuccess(this.transloco.translate('brand_saved'));
 			},
 			error: (error: unknown) => {
-				// The one notice for a failed call has said which address is wrong.
+				this.saving.set(false);
+				// The one notice for a failed call has said which address is wrong, or that somebody else saved first.
 				if (!codedRefusalKey(error)) this.notifier.showError(this.transloco.translate('brand_rejected'));
 			},
 		});

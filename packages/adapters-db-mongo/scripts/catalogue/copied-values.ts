@@ -34,16 +34,10 @@ export const COPIED_VALUES: Readonly<Record<string, CopiedValue>> = {
 	'adminUsers.permissionsVersion': sameStep('roles.permissions', `${STORE}/auth.repository.ts`),
 	'authSessions.roleAtLogin': asIssued('adminUsers.role', `${API}/auth/session.service.ts`),
 	'customers.identities': sameStep('authIdentities', `${STORE}/customer.repository.ts`),
-	'marketingConsents.email': open(
-		'customers.email',
-		`${API}/consent/marketing-consent.service.ts`,
-		'The customer’s own change is one step; a change by staff comes after it.',
-	),
-	'marketingConsents.sms': open(
-		'customers.phone',
-		`${API}/consent/marketing-consent.service.ts`,
-		'The customer’s own change is one step; a change by staff comes after it.',
-	),
+	// A yes names the address it was given for, so a new email or mobile turns that switch off (`contactChanged`), in the
+	// step of the customer's own change and of one by staff.
+	'marketingConsents.email': sameStep('customers.email', `${API}/consent/marketing-consent.service.ts`),
+	'marketingConsents.sms': sameStep('customers.phone', `${API}/consent/marketing-consent.service.ts`),
 	'marketingConsentEvents.destinations': asIssued('customers.email', `${STORE}/marketing-consent.repository.ts`),
 	'marketingConsentEvents.admin': asIssued('adminUsers.displayName', `${API}/consent/marketing-consent.service.ts`),
 	'documentLocks.holderName': asIssued('adminUsers.displayName', `${API}/ledger/ledger.service.ts`),
@@ -51,25 +45,23 @@ export const COPIED_VALUES: Readonly<Record<string, CopiedValue>> = {
 		'adminUsers.displayName',
 		`${API}/documents/document-signatures.service.ts`,
 	),
-	'insightCharts.ownerName': open('adminUsers.displayName', `${STORE}/insights.repository.ts`, 'Shows the old name.'),
-	'insightBoards.ownerName': open('adminUsers.displayName', `${STORE}/insights.repository.ts`, 'Shows the old name.'),
-	'reportDefinitions.createdByName': open(
-		'adminUsers.displayName',
-		`${API}/reports/report-builder.service.ts`,
-		'Shows the old name.',
-	),
-	'voucherDrafts.createdByName': open(
-		'adminUsers.displayName',
-		`${API}/ledger/ledger.service.ts`,
-		'Shows the old name.',
-	),
+	// The four below are never shown while the account is there: the pages read the name it has now (`adminNames`).
+	'insightCharts.ownerName': asIssued('adminUsers.displayName', `${STORE}/insights.repository.ts`),
+	'insightBoards.ownerName': asIssued('adminUsers.displayName', `${STORE}/insights.repository.ts`),
+	'reportDefinitions.createdByName': asIssued('adminUsers.displayName', `${API}/reports/report-builder.service.ts`),
+	'voucherDrafts.createdByName': asIssued('adminUsers.displayName', `${API}/ledger/ledger.service.ts`),
 	'oldDaySignOffs.byName': asIssued('adminUsers.displayName', `${API}/cash/cash.service.ts`),
 	'employees.salaryHistory.acceptedByName': asIssued('adminUsers.displayName', `${API}/payroll/salary-revisions.ts`),
 
 	// Catalogue, search, pictures
-	// The names always; a shade, picture or second line where the product still has what the attribute had. The product's
-	// own save takes the names from the attribute (`CatalogService.optionsToSave`).
-	'products.optionGroups': sameStep('attributeDefinitions.terms', `${STORE}/product.repository.ts`),
+	// The names always; a shade, picture or second line where the product still has what the attribute had. The products
+	// follow part by part (`followAttributeChanges`), each whole in its part's step; one that is saved or copied before its
+	// turn takes all of it in its own step (`CatalogService.optionsNamedNow`).
+	'products.optionGroups': queue(
+		'attributeDefinitions.terms',
+		`${API}/catalog/taxonomy.service.ts`,
+		'attributeChanges.ask(',
+	),
 	'products.ratingsSummary': sameStep('reviews.rating', `${API}/media/reviews.service.ts`),
 	'ratingAggregates.count': sameStep('reviews.rating', `${API}/media/reviews.service.ts`),
 	'products.basePriceINR': sameStep('productVariants.priceINR', `${API}/catalog/catalog.service.ts`),
@@ -124,11 +116,8 @@ export const COPIED_VALUES: Readonly<Record<string, CopiedValue>> = {
 	),
 	'orders.lines.title': asIssued('products.title', `${API}/admin-orders/admin-order-create.service.ts`),
 	'orders.lines.sku': asIssued('productVariants.sku', `${API}/admin-orders/admin-order-create.service.ts`),
-	'orders.lines.imageUrl': open(
-		'mediaAssets.derivatives',
-		`${API}/shop-checkout/shop-checkout.service.ts`,
-		'The address of a replaced photo is gone after 7 days.',
-	),
+	// An order is shown with the address its photo has today (`OrderPictures`), looked up by the line's `imageAssetId`.
+	'orders.lines.imageUrl': asIssued('mediaAssets.derivatives', `${API}/shop-checkout/shop-checkout.service.ts`),
 	'orders.lines.pricing': asIssued('priceZones.rules', `${API}/admin-orders/admin-order-create.service.ts`),
 	'orders.lines.leftOut': asIssued('stockOutNotes', `${API}/stock-out-notes/stock-out-notes.service.ts`),
 	'orders.lines.swapped': asIssued('stockOutNotes', `${API}/stock-out-notes/stock-out-notes.service.ts`),
@@ -323,11 +312,7 @@ export const COPIED_VALUES: Readonly<Record<string, CopiedValue>> = {
 		`${API}/ledger/ledger.service.ts`,
 	),
 	ledgerEntries: asIssued('orders.orderNumber, expenseBills.number', `${API}/ledger/books-posting.ts`),
-	'ledgers.name': open(
-		'bankAccounts.shortName, cashBoxes.name',
-		`${API}/cash/cash.service.ts`,
-		'A renamed location keeps its old name in the box’s ledger until Cash settings are saved.',
-	),
+	'ledgers.name': sameStep('bankAccounts.shortName, cashBoxes.name, locations.name', `${API}/cash/cash.service.ts`),
 	tdsDeductions: asIssued('suppliers.legalName', `${API}/ledger/tds.service.ts`),
 	tdsReceivables: asIssued('businesses.legalName', `${API}/ledger/tds.service.ts`),
 	'tdsFilings.returns': asIssued('adminUsers.displayName', `${API}/ledger/tds-filing.service.ts`),

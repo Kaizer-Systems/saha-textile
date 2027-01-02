@@ -67,6 +67,7 @@ export const LISTS: readonly [file: string, repository: string, method: string, 
 	['product-draft.repository', 'MongoProductDraftRepository', 'list', [PAGE]],
 	['product-tag.repository', 'MongoProductTagRepository', 'list', [{ ...PAGE, sort: 'name', direction: 'asc' }]],
 	['product.repository', 'MongoProductRepository', 'list', [{ ...PAGE, audience: 'public', categoryId: 'k1' }], true],
+	['product.repository', 'MongoProductRepository', 'listPublicSlugs', [{ skip: 20, limit: 20 }], true],
 	[
 		'product.repository, a page’s row by category',
 		'MongoProductRepository',

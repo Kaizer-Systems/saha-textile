@@ -84,6 +84,8 @@ const KEYS = {
 	clientId: 'client-1234',
 	clientSecret: 'secret',
 	publicKeyPem: '-----BEGIN PUBLIC KEY-----x-----END PUBLIC KEY-----',
+	// Every path here starts without keys.
+	expectedUpdatedAt: null,
 };
 
 interface Options {

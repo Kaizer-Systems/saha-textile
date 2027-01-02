@@ -220,11 +220,14 @@ export type BusinessZoneWrite = z.infer<typeof BusinessZoneWrite>;
 const REFERENCE_NEEDED = { message: 'setoff_reference_required' };
 const SIGNED_ON_NEEDED = { message: 'setoff_signed_on_required' };
 const COPY_NEEDED = { message: 'setoff_copy_required' };
+/** The business's `revision` as it was read; the setting goes over that one, and an older one is refused. */
+const OverRevision = { revision: z.number().int().nonnegative() };
 /** What a save sends: an agreement comes whole, and is refused by name for each part that is missing. */
 export const SetOffSettingWrite = z.discriminatedUnion('mode', [
-	z.object({ mode: z.literal('never') }),
+	z.object({ mode: z.literal('never'), ...OverRevision }),
 	z.object({
 		mode: z.literal('agreement'),
+		...OverRevision,
 		reference: z.string(REFERENCE_NEEDED).trim().min(1, REFERENCE_NEEDED).max(80),
 		signedOn: z.string(SIGNED_ON_NEEDED).min(1, SIGNED_ON_NEEDED).pipe(IsoDate),
 		validUntil: IsoDate.nullable().default(null),
@@ -303,6 +306,8 @@ export const LedgerEntry = z.object({
 	documentNumber: z.string().nullable().default(null),
 	/** A receipt: how the money came (the limit on cash from one person counts those in cash). */
 	method: z.enum(['upi', 'bankTransfer', 'cash', 'cheque', 'card']).optional(),
+	/** A receipt's own reference, as it was typed; on one saved before this was kept, only the note holds it. */
+	reference: z.string().optional(),
 	/**
 	 * A receipt marked against Settings › Payment methods: that row and the one picked inside it, which say the bank or
 	 * clearing its money landed in. Copied values, kept as recorded on purpose. Absent when it was marked against none.

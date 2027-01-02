@@ -1,8 +1,8 @@
-import type {
-	GiftCardChoice,
-	GiftCardDesign,
-	GiftCardOccasion,
-	GiftCardSeason,
+import {
+	type GiftCardChoice,
+	type GiftCardDesign,
+	type GiftCardOccasion,
+	type GiftCardSeason,
 	GiftCardSettings,
 } from '@saha-textile/contracts';
 import type { GiftCardDesignRepository } from '@saha-textile/core-domain';
@@ -41,7 +41,8 @@ class MemoryDesigns implements GiftCardDesignRepository {
 		for (const o of this.occasions) o.position = ids.indexOf(o.id);
 	}
 	async list(occasionId?: string) {
-		return this.designs.filter((d) => !occasionId || d.occasionId === occasionId);
+		const these = this.designs.filter((d) => !occasionId || d.occasionId === occasionId);
+		return these.sort((a, b) => a.position - b.position);
 	}
 	async get(id: string) {
 		return this.designs.find((d) => d.id === id) ?? null;
@@ -65,6 +66,12 @@ class MemoryDesigns implements GiftCardDesignRepository {
 		return settings;
 	}
 }
+
+/** A change as its form sends it, over the occasion or design as it stands. */
+const over = <T extends object>(store: MemoryDesigns, id: string, write: T) => ({
+	...write,
+	expectedUpdatedAt: [...store.occasions, ...store.designs].find((row) => row.id === id)?.updatedAt ?? null,
+});
 
 const art = { version: 3, assetId: 'a', masterKey: 'm', width: 2048, height: 1292, sizes: [], at: 'x', by: null };
 
@@ -154,12 +161,20 @@ describe('Settings › Gift cards', () => {
 				amountsINR: [5_000, 1_000, 5_000],
 				minINR: 500,
 				maxINR: 50_000,
+				expectedUpdatedAt: null,
 			},
 			'adm_1',
 			NOW,
 		);
 		expect(saved).toMatchObject({ amountsINR: [1_000, 5_000], updatedBy: 'adm_1', updatedAt: NOW.toISOString() });
+		expect(saved).not.toHaveProperty('expectedUpdatedAt');
 		expect((await service.settings()).sellOnWebsite).toBe(false);
+		// The page as somebody else read it before that save.
+		const older = { ...GiftCardSettings.parse({}), expectedUpdatedAt: null };
+		await expect(service.saveSettings(older, 'adm_2', NOW)).rejects.toMatchObject({
+			response: { issues: [{ code: 'stale_revision', path: 'expectedUpdatedAt' }] },
+		});
+		expect(await service.settings()).toEqual(saved);
 	});
 });
 
@@ -190,9 +205,9 @@ describe('the season of an occasion', () => {
 	});
 
 	it('that comes back every year takes any day, and is judged once it is for one year only', async () => {
-		const { service, puja } = await setup();
+		const { service, store, puja } = await setup();
 		const save = (season: GiftCardSeason | null, live?: boolean) =>
-			refusedDay(service.updateOccasion(puja.id, write(season, live), null, NOW));
+			refusedDay(service.updateOccasion(puja.id, over(store, puja.id, write(season, live)), null, NOW));
 		const far = { from: '2062-10-01', to: '2062-10-30' };
 		expect(await save({ ...far, everyYear: true })).toBe('taken');
 		expect(await save({ ...far, everyYear: false })).toMatchObject({ path: 'season.from' });
@@ -204,7 +219,7 @@ describe('the season of an occasion', () => {
 		const kept = oneYear('2062-10-01', '2062-10-30');
 		await store.saveOccasion({ ...plain, season: kept });
 		const save = (season: GiftCardSeason, live: boolean) =>
-			refusedDay(service.updateOccasion(plain.id, write(season, live), null, NOW));
+			refusedDay(service.updateOccasion(plain.id, over(store, plain.id, write(season, live)), null, NOW));
 		expect(await save(kept, false)).toBe('taken');
 		expect(await save({ ...kept, to: '2062-10-31' }, true)).toMatchObject({ path: 'season.to' });
 	});
@@ -214,17 +229,21 @@ describe('occasions and their designs', () => {
 	it('adds, changes and orders occasions and designs, and refuses ones that don’t exist', async () => {
 		const { service, store, puja, plain, dhunuchi } = await setup();
 		expect((await service.listOccasions()).map((o) => o.id)).toEqual([puja.id, plain.id]);
-		await service.reorderOccasions([plain.id, puja.id], null);
+		await service.reorderOccasions({ ids: [plain.id, puja.id], expectedIds: [puja.id, plain.id] }, null);
 		expect((await service.listOccasions()).map((o) => o.id)).toEqual([plain.id, puja.id]);
 		const changed = await service.updateOccasion(
 			puja.id,
-			{ name: { en: 'Durga Pujo' }, kind: 'festival', season: null, live: false },
+			over(store, puja.id, { name: { en: 'Durga Pujo' }, kind: 'festival', season: null, live: false }),
 			null,
 			NOW,
 		);
 		expect(changed).toMatchObject({ name: { en: 'Durga Pujo' }, live: false, season: null });
 		await expect(
-			service.updateOccasion('missing', { name: { en: 'x' }, kind: 'any_time', season: null, live: true }, null),
+			service.updateOccasion(
+				'missing',
+				over(store, 'missing', { name: { en: 'x' }, kind: 'any_time', season: null, live: true }),
+				null,
+			),
 		).rejects.toMatchObject(refusal('gift_card_occasion_not_found'));
 		const second = await service.addDesign(
 			{
@@ -237,31 +256,31 @@ describe('occasions and their designs', () => {
 			null,
 		);
 		expect(second.position).toBe(1);
-		await service.reorderDesigns([second.id, dhunuchi.id], null);
+		await service.reorderDesigns({ ids: [second.id, dhunuchi.id], expectedIds: [dhunuchi.id, second.id] }, null);
 		expect((await service.listDesigns(puja.id)).find((d) => d.id === second.id)?.position).toBe(0);
 		expect((await service.listDesigns()).length).toBe(3);
 		const moved = await service.updateDesign(
 			second.id,
-			{
+			over(store, second.id, {
 				occasionId: plain.id,
 				name: { en: 'Swirl' },
 				textTone: 'light',
 				wordsSide: 'left',
 				live: true,
-			},
+			}),
 			null,
 		);
 		expect(moved).toMatchObject({ occasionId: plain.id, name: { en: 'Swirl' } });
 		await expect(
 			service.updateDesign(
 				'missing',
-				{
+				over(store, 'missing', {
 					occasionId: plain.id,
 					name: {},
 					textTone: 'light',
 					wordsSide: 'left',
 					live: true,
-				},
+				}),
 				null,
 			),
 		).rejects.toMatchObject(refusal('gift_card_design_not_found'));
@@ -272,6 +291,35 @@ describe('occasions and their designs', () => {
 			),
 		).rejects.toMatchObject(refusal('gift_card_occasion_not_found'));
 		expect(store.designs).toHaveLength(3);
+	});
+
+	it('refuses an occasion, a design or an order changed from an older copy, and keeps what somebody else saved', async () => {
+		const { service, store, puja, plain, dhunuchi } = await setup();
+		const older = { status: 409, ...refusal('stale_revision') };
+		const mine = { name: { en: 'Mine' }, kind: 'festival' as const, season: null, live: true };
+		const first = over(store, puja.id, mine);
+		const later = new Date(NOW.getTime() + 60_000);
+		await service.updateOccasion(puja.id, first, null, later);
+		await expect(service.updateOccasion(puja.id, { ...first, name: { en: 'Theirs' } }, null)).rejects.toMatchObject(
+			older,
+		);
+		expect((await service.listOccasions())[0]?.name).toEqual({ en: 'Mine' });
+
+		const { name, textTone, wordsSide, live } = dhunuchi;
+		const design = over(store, dhunuchi.id, { occasionId: puja.id, name, textTone, wordsSide, live });
+		await service.updateDesign(dhunuchi.id, { ...design, name: { en: 'Mine' } }, null, later);
+		await expect(
+			service.updateDesign(dhunuchi.id, { ...design, name: { en: 'Theirs' } }, null),
+		).rejects.toMatchObject(older);
+		expect((await service.design(dhunuchi.id)).name).toEqual({ en: 'Mine' });
+
+		const swap = { ids: [plain.id, puja.id], expectedIds: [puja.id, plain.id] };
+		await service.reorderOccasions(swap, null);
+		await expect(service.reorderOccasions(swap, null)).rejects.toMatchObject(older);
+		const designs = (await service.listDesigns()).map(({ id }) => id);
+		const turned = { ids: [...designs].reverse(), expectedIds: designs };
+		await service.reorderDesigns(turned, null);
+		await expect(service.reorderDesigns(turned, null)).rejects.toMatchObject(older);
 	});
 });
 
@@ -398,6 +446,10 @@ describe('a gift card in the bag', () => {
 		await expect(service.price(choice({ designId: 'orphan' }), 'en', NOW)).rejects.toMatchObject(
 			refusal('gift_card_design_unavailable'),
 		);
+		const showPuja = (live: boolean) => {
+			const write = { name: puja.name, kind: 'festival', season: null, live } as const;
+			return service.updateOccasion(puja.id, over(store, puja.id, write), null);
+		};
 		store.designs.push({ ...dhunuchi, id: 'hidden', live: false });
 		await expect(service.price(choice({ designId: 'hidden' }), 'en', NOW)).rejects.toMatchObject(
 			refusal('gift_card_design_unavailable'),
@@ -406,11 +458,11 @@ describe('a gift card in the bag', () => {
 		await expect(service.price(choice({ designId: 'noart' }), 'en', NOW)).rejects.toMatchObject(
 			refusal('gift_card_design_unavailable'),
 		);
-		await service.updateOccasion(puja.id, { name: puja.name, kind: 'festival', season: null, live: false }, null);
+		await showPuja(false);
 		await expect(service.price(choice({ designId: dhunuchi.id }), 'en', NOW)).rejects.toMatchObject(
 			refusal('gift_card_design_unavailable'),
 		);
-		await service.updateOccasion(puja.id, { name: puja.name, kind: 'festival', season: null, live: true }, null);
+		await showPuja(true);
 		await expect(service.price(choice({ designId: dhunuchi.id, amount: 2_550 }), 'en', NOW)).rejects.toMatchObject({
 			response: {
 				issues: [
@@ -425,7 +477,14 @@ describe('a gift card in the bag', () => {
 			refusal('gift_card_above_max'),
 		);
 		await service.saveSettings(
-			{ sellOnWebsite: false, validityMonths: 12, amountsINR: [1_000], minINR: 500, maxINR: 50_000 },
+			{
+				sellOnWebsite: false,
+				validityMonths: 12,
+				amountsINR: [1_000],
+				minINR: 500,
+				maxINR: 50_000,
+				expectedUpdatedAt: (await service.settings()).updatedAt,
+			},
 			null,
 		);
 		await expect(service.price(choice({ designId: dhunuchi.id }), 'en', NOW)).rejects.toMatchObject(

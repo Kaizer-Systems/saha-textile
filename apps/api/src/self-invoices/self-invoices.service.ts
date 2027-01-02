@@ -62,6 +62,7 @@ import {
 } from '@saha-textile/core-domain';
 
 import { codedRefusal } from '../common/coded-refusal';
+import { addingOnce } from '../common/once/adding-once';
 import { checkDay, type DayChecks } from '../date-rules/check-day';
 import { DateRulesService } from '../date-rules/date-rules.service';
 import { suppliedMonthFacts, supplyPaidFacts } from '../date-rules/records-books';
@@ -168,14 +169,18 @@ export class SelfInvoicesService {
 		const invoice = await this.get(id);
 		if (invoice.status === 'cancelled') throw new ConflictException(accountsRefusal('self_invoice_cancelled'));
 		const actor = actorOf(principal);
-		const saved = await this.saveOrConflict(
-			{ ...invoice, attachments: write.attachments, updatedAt: new Date().toISOString(), updatedBy: actor },
-			write.version,
-		);
-		await this.log.append(actor, 'selfInvoice.attachments', 'selfInvoice', id, [], {
-			files: write.attachments.map((a) => a.name),
+		const next = {
+			...invoice,
+			attachments: write.attachments,
+			updatedAt: new Date().toISOString(),
+			updatedBy: actor,
+		};
+		const said = { files: write.attachments.map((a) => a.name) };
+		return this.tx.withTransaction(async (context) => {
+			const saved = await this.saveOrConflict(next, write.version, context);
+			await this.log.append(actor, 'selfInvoice.attachments', 'selfInvoice', id, [], said, context);
+			return saved;
 		});
-		return saved;
 	}
 
 	/** H6: its files with links to open them. */
@@ -375,12 +380,18 @@ export class SelfInvoicesService {
 
 	async create(write: SelfInvoiceWrite, principal: AuthenticatedPrincipal | undefined, now = new Date()) {
 		const draft = await this.build(write, null, principal, now);
-		await this.invoices.insert(draft);
-		await this.log.append(actorOf(principal), 'selfInvoice.create', 'selfInvoice', draft.id, [], {
-			supplier: draft.supplierName,
-			what: draft.rule.name,
-		});
-		return draft;
+		const by = actorOf(principal);
+		const said = { supplier: draft.supplierName, what: draft.rule.name };
+		return addingOnce(
+			this.tx,
+			'selfInvoice',
+			async (context) => {
+				await this.invoices.insert(draft, context);
+				await this.log.append(by, 'selfInvoice.create', 'selfInvoice', draft.id, [], said, context);
+				return draft;
+			},
+			({ id }) => ({ id }),
+		);
 	}
 
 	private async draft(id: string, version: number | null): Promise<SelfInvoice> {
@@ -394,7 +405,7 @@ export class SelfInvoicesService {
 	private async saveOrConflict(
 		invoice: SelfInvoice,
 		expected: number,
-		context?: TransactionContext,
+		context: TransactionContext,
 	): Promise<SelfInvoice> {
 		return this.invoices.save(invoice, expected, context).catch(changedMeanwhile);
 	}
@@ -402,7 +413,6 @@ export class SelfInvoicesService {
 	async save(id: string, write: SelfInvoiceWrite, principal: AuthenticatedPrincipal | undefined, now = new Date()) {
 		const before = await this.draft(id, write.version);
 		const next = await this.build(write, before, principal, now);
-		const saved = await this.saveOrConflict(next, before.version);
 		const fields: [string, (invoice: SelfInvoice) => unknown][] = [
 			['supplier', (invoice) => invoice.supplierName],
 			['what', (invoice) => invoice.rule.name],
@@ -410,23 +420,23 @@ export class SelfInvoicesService {
 			['receivedOn', (invoice) => invoice.receivedOn],
 			['taxable', (invoice) => invoice.taxableINR],
 		];
-		await this.log.append(
-			actorOf(principal),
-			'selfInvoice.save',
-			'selfInvoice',
-			id,
-			fields
-				.filter(([, read]) => read(before) !== read(saved))
-				.map(([field, read]) => ({ field, before: read(before), after: read(saved) })),
-		);
-		return saved;
+		const diffs = fields
+			.filter(([, read]) => read(before) !== read(next))
+			.map(([field, read]) => ({ field, before: read(before), after: read(next) }));
+		return this.tx.withTransaction(async (context) => {
+			const saved = await this.saveOrConflict(next, before.version, context);
+			await this.log.append(actorOf(principal), 'selfInvoice.save', 'selfInvoice', id, diffs, {}, context);
+			return saved;
+		});
 	}
 
 	async remove(id: string, principal: AuthenticatedPrincipal | undefined): Promise<void> {
 		await this.draft(id, null);
-		if (!(await this.invoices.removeDraft(id)))
-			throw new ConflictException(accountsRefusal('self_invoice_not_draft'));
-		await this.log.append(actorOf(principal), 'selfInvoice.delete', 'selfInvoice', id, []);
+		await this.tx.withTransaction(async (context) => {
+			if (!(await this.invoices.removeDraft(id, context)))
+				throw new ConflictException(accountsRefusal('self_invoice_not_draft'));
+			await this.log.append(actorOf(principal), 'selfInvoice.delete', 'selfInvoice', id, [], {}, context);
+		});
 	}
 
 	/**

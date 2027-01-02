@@ -137,10 +137,16 @@ export class MongoGeneralLedgerRepository implements GeneralLedgerRepository {
 		);
 	}
 
-	async ledgersIn(groupIds: readonly string[], context: TransactionContext): Promise<Ledger[]> {
-		const docs = await LedgerModel.find({ groupId: { $in: [...groupIds] } }, null, {
-			session: sessionFrom(context),
-		})
+	ledgersIn(groupIds: readonly string[], context: TransactionContext): Promise<Ledger[]> {
+		return this.ledgersThat({ groupId: { $in: [...groupIds] } }, context);
+	}
+
+	ledgersOf(ids: readonly string[], context: TransactionContext): Promise<Ledger[]> {
+		return this.ledgersThat({ _id: { $in: [...ids] } }, context);
+	}
+
+	private async ledgersThat(wanted: Record<string, object>, context: TransactionContext): Promise<Ledger[]> {
+		const docs = await LedgerModel.find(wanted, null, { session: sessionFrom(context) })
 			.sort({ name: 1 })
 			.lean<AggregateDoc[]>()
 			.exec();
@@ -381,8 +387,10 @@ export class MongoGeneralLedgerRepository implements GeneralLedgerRepository {
 		return docs.map(voucherOf);
 	}
 
-	async ledgerInUse(ledgerId: string): Promise<boolean> {
-		return !!(await JournalLineModel.exists({ ledgerId }).exec());
+	async ledgerInUse(ledgerId: string, context?: TransactionContext): Promise<boolean> {
+		return !!(await JournalLineModel.exists({ ledgerId })
+			.session(sessionFrom(context) ?? null)
+			.exec());
 	}
 
 	async listDrafts(): Promise<VoucherDraft[]> {

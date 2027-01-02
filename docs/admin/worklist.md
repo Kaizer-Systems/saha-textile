@@ -45,7 +45,7 @@ When nothing waits, the page reads **Nothing waits on you.**
 
 ## What puts a row on the list
 
-Each kind of row appears only for people who hold the permission that lets them act on it. Within a location, a row appears only for the locations the person works at where the kind is location-bound.
+Each kind of row appears only for people who hold the permission that lets them act on it. Within a location, a row appears only for the locations the person works at where the kind is location-bound. A request about the reader's own attendance is left out, whoever asked for it: somebody else answers it ([One's own record](../payroll/attendance-and-leave.md#who-may-do-what)). An Administrator sees theirs.
 
 | Row (`kind`)                                                   | Area       | Needs   | Shown to someone with                       | Tick and cross                                                         |
 | -------------------------------------------------------------- | ---------- | ------- | ------------------------------------------- | ---------------------------------------------------------------------- |

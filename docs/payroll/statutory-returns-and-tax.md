@@ -199,7 +199,7 @@ The date of birth gives the old regime's age band (below 60, 60 to 79, 80 and ov
 
 For each person the run projects the financial year (`taxWorkingFor`):
 
-1. **Salary for the year**: what the earlier months of the year paid (the runs here, and the [pay from before the books start](./employees-and-pay.md#pay-from-before-the-books-start)), plus everything this month pays (arrears, extra-day pay and lines added to its payslip included), plus the year's bonus paid by the month's end, plus a full month's salary for each month left to March, or to the month the person leaves; plus an earlier employer's salary.
+1. **Salary for the year**: what the earlier months of the year paid (the runs here, a draft with the figures it holds now, and the [pay from before the books start](./employees-and-pay.md#pay-from-before-the-books-start)), plus everything this month pays (arrears, extra-day pay and lines added to its payslip included), plus the year's bonus paid by the month's end, plus a full month's salary for each month left to March, or to the month the person leaves; plus an earlier employer's salary.
 2. **The year's tax** on that salary, by the regime (`taxForYear`, below).
 3. **Already deducted**: the TDS of those earlier months, plus an earlier employer's.
 4. **This month's TDS**: the year's tax less what was deducted, over the months left with this one, to the whole rupee and never below nothing.
@@ -341,20 +341,22 @@ The **Paid late** tab of Payroll › Statutory returns shows the list for this f
 
 Routes are under `/admin/payroll`, admin audience, not tied to a location, except the statutory dues list.
 
-| Method | Path                               | Permission       | What it does                                               |
-| ------ | ---------------------------------- | ---------------- | ---------------------------------------------------------- |
-| GET    | `/schemes/:month`                  | `payroll.index`  | Which schemes apply in a month                             |
-| GET    | `/employees/:id/income-tax/:month` | `payroll.index`  | A person's year of income tax worked both ways             |
-| GET    | `/bonus/:year`                     | `payroll.index`  | The year's bonus per person                                |
-| POST   | `/bonus/:year/pay`                 | `payroll.post`   | Pay the year's bonus                                       |
-| GET    | `/employees/:id/form16`            | `payroll.index`  | The years a person's Form 16 Part B can be made for        |
-| GET    | `/employees/:id/form16/:year`      | `payroll.index`  | Form 16 Part B as a PDF                                    |
-| GET    | `/statutory`                       | `payroll.index`  | Every return, due and filed, by due day                    |
-| GET    | `/statutory/:kind/:period/file`    | `payroll.index`  | The file a portal takes for a return                       |
-| POST   | `/statutory/:kind/:period/filed`   | `payroll.post`   | Mark a return filed                                        |
-| POST   | `/statutory/:kind/:period/paid`    | `payroll.post`   | Record a challan that pays a return                        |
-| GET    | `/statutory/late`                  | `payroll.index`  | Employees' PF and ESI of a year with the day each was paid |
-| GET    | `/admin/accounts/statutory-dues`   | `accounts.index` | GST, TDS and payroll payments and returns falling due      |
+| Method | Path                                 | Permission       | What it does                                               |
+| ------ | ------------------------------------ | ---------------- | ---------------------------------------------------------- |
+| GET    | `/schemes/:month`                    | `payroll.index`  | Which schemes apply in a month                             |
+| GET    | `/employees/:id/income-tax/:month`   | `payroll.index`  | A person's year of income tax worked both ways             |
+| GET    | `/bonus/:year`                       | `payroll.index`  | The year's bonus per person                                |
+| POST   | `/bonus/:year/pay`                   | `payroll.post`   | Pay the year's bonus                                       |
+| POST   | `/bonus/:year/undo`                  | `payroll.post`   | Undo one payment of the year's bonus                       |
+| GET    | `/employees/:id/form16`              | `payroll.index`  | The years a person's Form 16 Part B can be made for        |
+| GET    | `/employees/:id/form16/:year`        | `payroll.index`  | Form 16 Part B as a PDF                                    |
+| GET    | `/statutory`                         | `payroll.index`  | Every return, due and filed, by due day                    |
+| GET    | `/statutory/:kind/:period/file`      | `payroll.index`  | The file a portal takes for a return                       |
+| POST   | `/statutory/:kind/:period/filed`     | `payroll.post`   | Mark a return filed                                        |
+| POST   | `/statutory/:kind/:period/paid`      | `payroll.post`   | Record a challan that pays a return                        |
+| POST   | `/statutory/:kind/:period/paid/undo` | `payroll.post`   | Undo a payment recorded wrongly                            |
+| GET    | `/statutory/late`                    | `payroll.index`  | Employees' PF and ESI of a year with the day each was paid |
+| GET    | `/admin/accounts/statutory-dues`     | `accounts.index` | GST, TDS and payroll payments and returns falling due      |
 
 Other refusals: `statutory_return_not_found` (404, no posted run gives that return), `payroll_not_posted` (a file asked for a month whose run is not posted), `employee_not_found` (404), `books_need_a_location`.
 

@@ -313,6 +313,8 @@ describe('the matching rules (BA10)', () => {
 			['rule_bank_charges', true],
 			['rule_interest', true],
 		]);
+		// A rule of the app's own nobody has changed yet has a copy too: the day it came with.
+		const untouched = (await service.rules()).find((r) => r.id === 'rule_bank_charges');
 		const changed = await service.saveRule(
 			{
 				id: 'rule_bank_charges',
@@ -323,6 +325,7 @@ describe('the matching rules (BA10)', () => {
 				gstPercent: 18,
 				gateway: null,
 				on: false,
+				expectedUpdatedAt: untouched?.updatedAt ?? null,
 			},
 			poster,
 			new Date(at),
@@ -346,11 +349,26 @@ describe('the matching rules (BA10)', () => {
 				gstPercent: null,
 				gateway: null,
 				on: true,
+				expectedUpdatedAt: null,
 			},
 			undefined,
 		);
 		expect([added.order, added.builtIn, added.id.startsWith('mr_')]).toEqual([5, false, true]);
-		const again = await service.saveRule({ ...added, words: ['CASH DEPOSIT'] }, poster);
+		// The second answer to a rule that was added.
+		expect(await service.rule(added.id)).toEqual(added);
+		await expect(service.rule('mr_nope')).rejects.toMatchObject({ status: 404 });
+		const again = await service.saveRule(
+			{ ...added, words: ['CASH DEPOSIT'], expectedUpdatedAt: added.updatedAt },
+			poster,
+			new Date('2026-12-30T06:00:00Z'),
+		);
+		expect(again).not.toHaveProperty('expectedUpdatedAt');
+		// A form opened before that change is refused, and so is a save that names no copy of a rule there is.
+		for (const expectedUpdatedAt of [added.updatedAt, null])
+			await expect(
+				service.saveRule({ ...added, words: ['OLDER'], expectedUpdatedAt }, poster),
+			).rejects.toMatchObject({ status: 409, response: { issues: [{ code: 'stale_revision' }] } });
+		expect((await service.rule(added.id)).words).toEqual(['CASH DEPOSIT']);
 		expect([again.id, again.order]).toEqual([added.id, 5]);
 		expect((await service.rules()).map((r) => r.id).slice(-1)).toEqual([added.id]);
 		await expect(
@@ -364,6 +382,7 @@ describe('the matching rules (BA10)', () => {
 					gstPercent: null,
 					gateway: null,
 					on: true,
+					expectedUpdatedAt: null,
 				},
 				poster,
 			),
@@ -379,6 +398,7 @@ describe('the matching rules (BA10)', () => {
 					gstPercent: null,
 					gateway: null,
 					on: true,
+					expectedUpdatedAt: null,
 				},
 				poster,
 			),
@@ -448,7 +468,15 @@ describe('reconciling (BA7)', () => {
 		});
 		expect(posted).toEqual([]);
 		// A rule's rate is checked on the day it is saved; no rate, nothing to check.
-		const rule = { when: 'words', words: ['SMS'], onlyIn: false, then: 'bank_charge', gateway: null, on: true };
+		const rule = {
+			when: 'words',
+			words: ['SMS'],
+			onlyIn: false,
+			then: 'bank_charge',
+			gateway: null,
+			on: true,
+			expectedUpdatedAt: null,
+		};
 		await expect(
 			service.saveRule({ ...rule, gstPercent: 18 } as never, poster, new Date('2026-11-30T06:00:00Z')),
 		).rejects.toThrow(BadRequestException);

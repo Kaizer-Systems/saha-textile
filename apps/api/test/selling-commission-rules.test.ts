@@ -17,8 +17,10 @@ import {
 import { istDay } from '@saha-textile/core-domain';
 import { describe, expect, it } from 'vitest';
 
+import { PickedCategories } from '../src/catalog/picked-categories';
 import { CommissionRulesService, byListOrder, usageOf } from '../src/commission/commission-rules.service';
 import { BY_VALUE, CommissionMemory, ONE_PERCENT, person, place, ruleSet, version } from './selling-commission-memory';
+import { inSteps } from './steps';
 
 /**
  * Settings › Commission rules (Salesman and commission brief, pictures b1, b2, c1, c2, f1): rule sets and their
@@ -83,6 +85,8 @@ function setup(
 		cart?: AdminCartLine[];
 		scope?: { all: boolean; ids: string[] };
 		withoutRecords?: boolean;
+		/** Every category was deleted meanwhile. */
+		categoriesGone?: boolean;
 		/** The saved `accounts.returns`; none: the built-in 7 days. */
 		returns?: { windowDays: number };
 	} = {},
@@ -137,6 +141,8 @@ function setup(
 					findById: async (id: string) =>
 						({ adm_owner: { displayName: 'Shop Owner' }, adm_1: { displayName: 'Manager' } })[id] ?? null,
 				} as never),
+		null,
+		over.categoriesGone ? new PickedCategories({ hold: async () => [] }, inSteps) : undefined,
 	);
 	return { memory, service, audited, askedAt };
 }
@@ -163,6 +169,41 @@ const testSale = (over: Partial<CommissionRuleSet['testSales'][number]> = {}) =>
 	expectedINR: 10,
 	...over,
 });
+
+/** One percent on the lines of one category, nothing on the others. */
+const FOR_ZARI: CommissionRuleSet['draft'] = {
+	...ONE_PERCENT,
+	steps: [
+		{
+			id: 'step-1',
+			scope: 'eachLine',
+			node: {
+				kind: 'if',
+				id: 'zari',
+				when: {
+					kind: 'group',
+					id: 'zari-when',
+					join: 'all',
+					items: [
+						{
+							kind: 'condition',
+							id: 'zari-cat',
+							field: 'line.category',
+							op: 'isOneOf',
+							value: ['cat_zari'],
+						},
+					],
+				},
+				then: {
+					kind: 'result',
+					id: 'r-1',
+					result: { kind: 'percent', percent: 1, pay: { after: 'saleMonth' } },
+				},
+				otherwise: { kind: 'result', id: 'r-2', result: { kind: 'nothing' } },
+			},
+		},
+	],
+};
 
 describe('the rule sets (b1)', () => {
 	it('lists the business’s own by name, then the pre-made ones as designed, with where each is used and who saved it', async () => {
@@ -263,6 +304,15 @@ describe('the rule sets (b1)', () => {
 		await expect(service.create({ ...input, copyFromId: 'crs_none' }, null)).rejects.toMatchObject({
 			response: { issues: [{ code: 'rule_set_not_found' }] },
 		});
+	});
+
+	it('copies one that still names a category which is gone', async () => {
+		const { memory, service } = setup({ categoriesGone: true });
+		memory.ruleSets.set('crs_old', ruleSet({ id: 'crs_old', draft: FOR_ZARI }));
+		const input = { name: 'Zari again', description: '', use: 'counter' as const, copyFromId: 'crs_old' };
+		const copy = await service.create(input, 'adm_1');
+		expect(copy.ruleSet).toMatchObject({ copiedFromId: 'crs_old', draft: FOR_ZARI });
+		expect(memory.ruleSets.get(copy.ruleSet.id)).toMatchObject({ draft: FOR_ZARI });
 	});
 });
 
@@ -771,10 +821,19 @@ describe('exceptions', () => {
 		// The second answer to the save that made it.
 		expect(await service.exception(made.id)).toEqual(made);
 		await expect(service.exception('cex_gone')).rejects.toMatchObject({ status: 404 });
-		memory.exceptions = [exception()];
-		const none = await service.saveException('cex_1', write({ choice: { kind: 'none' } }), null);
+		const shown = exception();
+		memory.exceptions = [shown];
+		const change = write({ choice: { kind: 'none' } });
+		// Somebody else's copy, or none at all: refused, and what is there stays.
+		for (const older of ['2026-04-01T00:00:00.000Z', null])
+			await expect(service.saveException('cex_1', change, null, older)).rejects.toMatchObject({
+				status: 409,
+				response: { issues: [{ code: 'stale_revision', path: 'expectedUpdatedAt' }] },
+			});
+		expect(memory.exceptions).toEqual([shown]);
+		const none = await service.saveException('cex_1', change, null, shown.updatedAt);
 		expect(none).toMatchObject({ id: 'cex_1', choice: { kind: 'none' }, since: '2026-05-01T00:00:00.000Z' });
-		memory.exceptions = [exception({ since: undefined })];
+		memory.exceptions = [exception({ since: undefined, updatedAt: undefined })];
 		const undated = await service.saveException(
 			'cex_1',
 			write({ target: { kind: 'designation', designation: 'Sales' } }),

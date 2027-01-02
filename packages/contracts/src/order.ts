@@ -190,9 +190,12 @@ export const OrderLine = z.object({
 	soldBy: z.literal('metre').optional(),
 	attributes: z.record(z.string(), z.string()).default({}),
 	addons: z.array(OrderLineAddon).default([]),
-	/** Primary picture reference at the time of sale. */
+	/** Primary picture reference at the time of sale; the address is looked up by it whenever the order is shown. */
 	imageAssetId: Id.nullable().optional(),
-	/** The card picture's address at the time of sale, for the order page's item rows (od05). */
+	/**
+	 * The card picture's address at the time of sale (od05). Copied value, kept as issued on purpose: it is shown while
+	 * it is one of the photo's files, for a line without a photo's id, and for a photo that is gone.
+	 */
 	imageUrl: z.string().nullable().optional(),
 	unitPriceINR: PriceINR,
 	unitPricePaid: z.number().nonnegative(),

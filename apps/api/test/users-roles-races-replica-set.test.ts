@@ -65,7 +65,7 @@ import { WaitingMessages } from '../src/infra/waiting-messages';
  * - a staff ID claimed by two copies goes to one, and an account's ID is written once;
  * - forty PIN guesses sent together are checked five times, then the PIN is locked;
  * - thirty password-reset requests for one address sent together get exactly the limit;
- * - a person's places saved twice is one change;
+ * - a person's places saved twice is one change, and a card filled before somebody else's change is refused;
  * - the two release migrations run twice change nothing the second time.
  *
  *   node scripts/secrets/test-login.mjs run saha_textile_test -- pnpm --filter @saha-textile/api exec vitest run test/users-roles-races-replica-set.test.ts
@@ -198,6 +198,9 @@ describe.runIf(hasMongoEnv())('Users and Roles: a change made twice at once happ
 		return id;
 	}
 
+	/** The copy a form of this role is filled from, as the admin reads it. */
+	const copyOf = async (roleId: string): Promise<string> => (await copy().roles.get(roleId)).updatedAt;
+
 	const administrator = () => person('admin', SYSTEM_ROLE_IDS.administrator);
 	const liveRoles = (userId: string) => AdminUserRoleAssignmentModel.find({ userId, revokedAt: null }).lean().exec();
 	const audits = (action: string, filter: Record<string, unknown>) =>
@@ -325,6 +328,62 @@ describe.runIf(hasMongoEnv())('Users and Roles: a change made twice at once happ
 		expect((await copy().access.of(target))?.permissions).toEqual(['stock.approve', 'stock.index']);
 	});
 
+	describe('a role two people have open', () => {
+		const BEFORE: PermissionCode[] = ['order.index', 'order.edit', 'product.index'];
+		const standing = async (roleId: string) => (await RoleModel.findById(roleId).lean().exec())?.permissions;
+
+		it('keeps away a permission the first one took away, when the second one saves a form filled before', async () => {
+			const first = await administrator();
+			const second = await administrator();
+			const edited = await role('staff', BEFORE);
+			const holder = await person('staff', edited);
+			const expectedUpdatedAt = await copyOf(edited);
+
+			await copy().roles.update(first, edited, { expectedUpdatedAt, permissions: ['order.index'] }, null);
+			await expect(
+				copy().roles.update(
+					second,
+					edited,
+					{ expectedUpdatedAt, permissions: [...BEFORE, 'coupon.index'] },
+					null,
+				),
+			).rejects.toMatchObject({ response: { issues: [{ code: 'stale_revision' }] } });
+
+			expect(await standing(edited)).toEqual(['order.index']);
+			expect((await copy().access.of(holder))?.permissions).toEqual(['order.index']);
+			expect(await audits('admin.role.update', { entityId: edited })).toBe(1);
+			// Opened again, the second one's change goes through on what the first one left.
+			await copy().roles.update(
+				second,
+				edited,
+				{ expectedUpdatedAt: await copyOf(edited), permissions: ['order.index', 'coupon.index'] },
+				null,
+			);
+			expect(await standing(edited)).toEqual(['order.index', 'coupon.index']);
+		});
+
+		it('saves one of two forms sent at the same moment, and refuses the other', async () => {
+			const owner = await administrator();
+			for (let round = 0; round < 5; round += 1) {
+				const edited = await role('staff', BEFORE);
+				const expectedUpdatedAt = await copyOf(edited);
+				const wanted: PermissionCode[][] = [['order.index'], ['product.index']];
+
+				const results = await raceAtOnce(2, (index) =>
+					copy().roles.update(owner, edited, { expectedUpdatedAt, permissions: wanted[index] }, null),
+				);
+
+				const won = results.filter((result) => result.ok);
+				expect(won).toHaveLength(1);
+				expect(results.find((result) => !result.ok)?.error).toMatchObject({
+					response: { issues: [{ code: 'stale_revision' }] },
+				});
+				expect(await standing(edited)).toEqual(wanted[won[0]?.index ?? -1]);
+				expect(await audits('admin.role.update', { entityId: edited })).toBe(1);
+			}
+		});
+	});
+
 	describe('a role saved without a See its holders’ extras need', () => {
 		const liveExtras = async (userId: string) =>
 			(
@@ -378,10 +437,20 @@ describe.runIf(hasMongoEnv())('Users and Roles: a change made twice at once happ
 			await AdminUserExtraPermissionModel.create([extra(above, 'product.edit')]);
 
 			expect(await copy().roles.seeKept(edited, ['product.index'])).toEqual({ people: keepers.length });
-			const results = await raceAtOnce(2, () => copy().roles.update(owner, edited, withoutSee, null));
-			await copy().roles.update(owner, adminRole, withoutSee, null);
+			const saved = { ...withoutSee, expectedUpdatedAt: await copyOf(edited) };
+			const results = await raceAtOnce(2, () => copy().roles.update(owner, edited, saved, null));
+			await copy().roles.update(
+				owner,
+				adminRole,
+				{ ...withoutSee, expectedUpdatedAt: await copyOf(adminRole) },
+				null,
+			);
 
-			expect(results.filter((result) => !result.ok)).toEqual([]);
+			// The second press finds the role saved already; what it asked for stands.
+			expect(results.filter((result) => result.ok)).toHaveLength(1);
+			expect(results.find((result) => !result.ok)?.error).toMatchObject({
+				response: { issues: [{ code: 'stale_revision' }] },
+			});
 			const sees = await AdminUserExtraPermissionModel.find({
 				userId: { $in: holders },
 				code: 'product.index',
@@ -419,8 +488,9 @@ describe.runIf(hasMongoEnv())('Users and Roles: a change made twice at once happ
 					extra(stripped, 'product.index'),
 				]);
 
+				const saved = { ...withoutSee, expectedUpdatedAt: await copyOf(edited) };
 				const results = await raceAtOnce(5, async (index) => {
-					if (index === 0) await copy().roles.update(owner, edited, withoutSee, null);
+					if (index === 0) await copy().roles.update(owner, edited, saved, null);
 					else if (index === 1) await copy().users.giveExtras(owner, given, ['product.edit'], null);
 					else if (index === 2) await copy().users.setRole(owner, moved, other, null);
 					else if (index === 3) await copy().users.setRole(owner, joins, edited, null);
@@ -643,12 +713,49 @@ describe.runIf(hasMongoEnv())('Users and Roles: a change made twice at once happ
 		} as never);
 
 		const saves = await raceAtOnce(2, () =>
-			copy().places.save(owner, target, { worksAt: [locationId], looksAt: [], homeLocationId: locationId }, null),
+			copy().places.save(
+				owner,
+				target,
+				{ worksAt: [locationId], looksAt: [], homeLocationId: locationId, expectedUpdatedAt: null },
+				null,
+			),
 		);
 
 		expect(saves.every((save) => save.ok)).toBe(true);
 		expect(await audits('admin.user.places.change', { targetUserId: target })).toBe(1);
 		expect((await copy().places.of(target)).worksAt).toEqual([locationId]);
+
+		// Two people open the card. The first takes the location away; the second's card, still showing it, is refused.
+		const opened = (await copy().places.of(target)).updatedAt;
+		const card = { worksAt: [] as string[], looksAt: [] as string[], homeLocationId: null };
+		const shown = { ...card, looksAt: [locationId], expectedUpdatedAt: opened };
+		// The person moves their own pill meanwhile: that is no change of their locations.
+		await new MongoLocationRepository().setChip(target, locationId);
+		await copy().places.save(owner, target, { ...card, expectedUpdatedAt: opened }, null);
+		await expect(copy().places.save(owner, target, shown, null)).rejects.toMatchObject({
+			status: 409,
+			response: { issues: [{ code: 'stale_revision' }] },
+		});
+		const gone = await copy().places.of(target);
+		expect([gone.worksAt, gone.looksAt, gone.currentLocationId]).toEqual([[], [], null]);
+
+		// Two different cards filled from the same copy and saved at the same moment: one is saved, the other refused.
+		for (let round = 0; round < 5; round++) {
+			const expectedUpdatedAt = (await copy().places.of(target)).updatedAt;
+			const before = await audits('admin.user.places.change', { targetUserId: target });
+			const cards = [
+				{ ...card, worksAt: round % 2 ? [] : [locationId], everyPlace: 'none' as const, expectedUpdatedAt },
+				{ ...card, everyPlace: round % 2 ? ('look' as const) : ('work' as const), expectedUpdatedAt },
+			];
+			const pair = await raceAtOnce(2, (index) =>
+				copy().places.save(owner, target, cards[index] as (typeof cards)[number], null),
+			);
+			expect(pair.filter((save) => save.ok)).toHaveLength(1);
+			expect(await audits('admin.user.places.change', { targetUserId: target })).toBe(before + 1);
+			const won = cards[pair.findIndex((save) => save.ok)];
+			const held = await copy().places.of(target);
+			expect([held.worksAt, held.everyPlace]).toEqual([won?.worksAt, won?.everyPlace]);
+		}
 	});
 
 	it('changes nothing when the two release migrations run a second time', async () => {

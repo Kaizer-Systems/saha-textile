@@ -35,7 +35,10 @@ const toStore = (doc: StoreLocationDoc): StoreLocation => ({
 
 export class MongoStoreLocationRepository implements StoreLocationRepository {
 	async list(): Promise<StoreLocation[]> {
-		const docs = await StoreLocationModel.find().lean<StoreLocationDoc[]>().exec();
+		const docs = await StoreLocationModel.find()
+			.session(sessionFrom() ?? null)
+			.lean<StoreLocationDoc[]>()
+			.exec();
 		return docs.map(toStore).sort(compareStoreLocations);
 	}
 
@@ -64,7 +67,14 @@ export class MongoStoreLocationRepository implements StoreLocationRepository {
 	async setOrder(ids: readonly string[]): Promise<void> {
 		if (!ids.length) return;
 		await StoreLocationModel.bulkWrite(
-			ids.map((id, index) => ({ updateOne: { filter: { _id: id }, update: { $set: { displayOrder: index } } } })),
+			ids.map((id, index) => ({
+				updateOne: {
+					filter: { _id: id },
+					update: { $set: { displayOrder: index } },
+					// The place is not on the store's form: one that is open stays good.
+					timestamps: false,
+				},
+			})),
 			{ session: sessionFrom() },
 		);
 	}

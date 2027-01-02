@@ -45,10 +45,15 @@ import { OPEN_NOTE_KEY } from './models/stock-out-note.model';
  *   its locks, a return that covers it marked filed and the close of its year. The month of the day before the books
  *   start holds what stood before them (opening balances, opening stock): the close of their first year takes that
  *   month's turn too;
+ * - `ledger-role:<role>`: which ledger plays a role in the books: the role given to a ledger by a person or a chart
+ *   template, and its ledger made at the first use;
  * - `gst-returns:<registration>`: a GST return being closed, and the papers issued under its GSTIN;
  * - `stockCount`: a stock count being posted, and goods counted before their bill was entered;
  * - `openingStock`, `broughtInBalances`: the day the books start, and the balances brought in from before it;
+ * - `attendance:<month>`: a month of attendance being locked, and every mark, change, request or penalty of its days;
  * - `companyKind`: the kind of business, for a save that changes it and the set-up of the books for it;
+ * - `home-state`: the State of the shop's GSTIN, for the save that changes it and each supplier or business saved with a
+ *   tax type worked out from it;
  * - `payee:<day>:<person>` and a buyer's day: the limits on cash to or from one person;
  * - `old-addresses`: where the shop's old addresses lead. Each is worked out from all the others, so without it two saves
  *   at once could point two addresses at each other. Written only when an address changes.

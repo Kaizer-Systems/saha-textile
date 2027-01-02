@@ -2299,7 +2299,7 @@
 				type="button"
 				class="btn btn-md btn-theme fw-bold"
 				id="inbox_reply_save"
-				[disabled]="!edit.title.trim() || !edit.body.trim()"
+				[disabled]="replySaving() || !edit.title.trim() || !edit.body.trim()"
 				(click)="saveReply()"
 			>
 				{{ 'save' | transloco }}

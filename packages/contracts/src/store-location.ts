@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { Id, IsoDateTime, LocalizedText, toLatinDigits } from './common';
+import { filledFrom, Id, IsoDateTime, LocalizedText, toLatinDigits } from './common';
 import { ResolvedImage } from './media';
 import { normalisePhone } from './phone-text';
 
@@ -171,8 +171,16 @@ export const StoreLocationWrite = z.object({
 export type StoreLocationWrite = z.input<typeof StoreLocationWrite>;
 export type StoreLocationWriteParsed = z.output<typeof StoreLocationWrite>;
 
-/** `POST /admin/store-locations/order`: every store id, in the new order. */
-export const StoreLocationOrderWrite = z.object({ ids: z.array(Id).min(1).max(200) });
+/** `POST /admin/store-locations/:id`: the form, over the copy it was filled from. */
+export const StoreLocationUpdate = StoreLocationWrite.extend(filledFrom);
+export type StoreLocationUpdate = z.input<typeof StoreLocationUpdate>;
+export type StoreLocationUpdateParsed = z.output<typeof StoreLocationUpdate>;
+
+/** `POST /admin/store-locations/order`: the stores in their new order. `expectedIds`: the order they stood in before. */
+export const StoreLocationOrderWrite = z.object({
+	ids: z.array(Id).min(1).max(200),
+	expectedIds: z.array(Id).min(1).max(200),
+});
 export type StoreLocationOrderWrite = z.infer<typeof StoreLocationOrderWrite>;
 
 /** `POST /admin/store-locations/:id/active`: the list's switch. */

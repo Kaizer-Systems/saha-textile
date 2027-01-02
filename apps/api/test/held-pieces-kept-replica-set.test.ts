@@ -32,7 +32,7 @@ refusalsInWords('pur_problem_');
  *
  *   MONGODB_URI=... MONGODB_DB_NAME=saha_textile_held_pieces_test RUN_DB_IT=1 pnpm --filter @saha-textile/api exec vitest run test/held-pieces-kept-replica-set.test.ts
  */
-const DATABASE = process.env.MONGODB_DB_NAME ?? 'saha_textile_held_pieces_test';
+const DATABASE = 'saha_textile_held_pieces_test';
 const { variantId } = CATALOGUE.kurta;
 
 describe.skipIf(!canRun())('pieces of a hold', { timeout: 90_000 }, () => {

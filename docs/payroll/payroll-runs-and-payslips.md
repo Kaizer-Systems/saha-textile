@@ -131,7 +131,7 @@ On top, the employer pays PF ₹1,344 (₹933 of it to the pension scheme), ESI 
 
 **Edit** on a row of a draft opens `/payroll/runs/:month/payslips/:employeeId/edit` (`payroll.edit`). Every line can be changed and lines added; the page works the payslip out again as you type, with the same function the server uses (`payslipFromLines`), and shows **By the rules** beside **This payslip**.
 
-What can be changed (`PUT /admin/payroll/runs/:month/rows/:employeeId/edits`, body `PayslipEditsInput`):
+What can be changed (`PUT /admin/payroll/runs/:month/rows/:employeeId/edits`, body `PayslipEditsWrite`: the edits, and the `version` of the run the page read):
 
 - **A head typed over** (`heads`), in paise for this payslip.
 - **A deduction typed over** (`deductions`): PF, ESI, professional tax, income tax (TDS), the advance recovery.
@@ -158,6 +158,7 @@ What follows from an edit:
 - **The payslip by the rules is kept** on the row (`byRules`) the first time it is edited. Undoing every edit gives the run's figures back, and **Back to the rules** restores a line.
 - **The employer's EPF charges** are worked out again for the run.
 - Each save writes `payroll.payslip.edit` to the audit trail: who, the lines changed, the reasons, the net before and after.
+- A save over a run that somebody else has changed since the page read it is refused (`payroll_run_changed`), and what was typed stays on the page.
 
 **A tax adjustment is income tax.** A line added as **Tax adjustment** is tax taken from the person beside the TDS line (`incomeTaxDeducted` in `packages/core-domain/src/payroll/payslip-edits.ts`). It stays a line of its own on the payslip, and everywhere else it counts with the TDS: Post credits it to TDS payable, the year's working counts it as tax already deducted (so later months deduct less), and it is in the month's salary TDS on Accounts › TDS payable, in the salary TDS return and in Form 16.
 
@@ -247,7 +248,9 @@ It then approves and posts. These are two requests, so the approval carries `pub
 - A head typed for the days paid is scaled to a whole month.
 - Lines added as **Every month** (taxable or exempt earnings) are added to the Other allowance. One-off lines are never carried.
 - The result is saved as a revision by heads from the first day of the next month, with the reason "Kept from the payslip of" and the month; the old salary is kept as a dated version. Somebody who leaves before that day is refused (`revision_after_leaving`).
-- An advance recovery typed becomes the monthly recovery.
+- An advance recovery typed becomes the monthly recovery, with its line in the edit log (`payroll.employee.details`).
+
+Everything kept for one person is saved together, or none of it. The same request sent again changes nothing more ([Saves that add something once](../backend/adds-once.md)).
 
 A person refused keeps the refusal on their result and the others go on. A draft is refused with `payroll_run_not_published`.
 
@@ -319,7 +322,7 @@ The example payslip above, for a business of one employee below the gratuity and
 
 ### What Mark paid writes
 
-A payment voucher on the day paid, narration "Salaries paid for" and the month, key `payrollPay:<month>`. For each location with net pay, Salary payable is debited and the ledger paid from is credited with that location's net pay, both lines at that location. Post credited Salary payable location by location with the same amounts, so the payable of every location comes to nothing.
+A payment voucher on the day paid, narration "Salaries paid for" and the month, key `payrollPay:<month>`. For each location with net pay, Salary payable is debited and the ledger paid from is credited with that location's net pay, both lines at that location. Post credited Salary payable location by location with the same amounts, so the payable of every location comes to nothing. When nobody has net pay (advances took it, or nobody was paid for a day) no voucher is made and `payVoucherId` stays null; the run is paid and its payslips get their numbers all the same. A run without any amount is posted without a voucher in the same way.
 
 The ledger paid from must be a bank or overdraft account or cash in hand, found by the role its group plays; any other ledger is refused with `pay_from_cash_or_bank`. The day paid is one from the first of the pay month (`date_before_event`; pay can go out before the month is over) to today in India (`paid_in_future`), and somebody without the Post vouchers permission (`accounts.post`) may date it back only as many days as the date rules give staff, and the refusal (`date_past_role_limit`) names who may enter an older one. All of it is checked before anything is posted. The page offers the bank and cash ledgers.
 
@@ -354,7 +357,7 @@ The run page shows a **Sales commission** column, and **Sales commission taken b
 - Under **Sales commission**, a small line naming the sales it was earned on: each sale day, how many days after its sale each fell due, and what was taken back from the month's commission and why ("Sales of 2 Feb and 14 Mar (paid after 90 and 60 days), less ₹20.00 taken back for a return"). Up to three sale days are each named; more read as the first to the last. The line is read from the commission entries the row names; a paid entry's sale day and pay date never change, so a reprint reads the same.
 - A note of Sales commission still on hold for later months, by the month each part falls due, and how the commission counts: whether TDS is worked on it, and whether it is counted in PF wages and bonus wages. That sentence is said from the reading the run kept on the row (`commission.counts`, from the payroll rules version of the month), so a payslip of a month under other rules says what those rules said.
 
-**Print payslips** on the run page downloads every payslip of the run in one PDF, each on its own page (`GET /admin/payroll/runs/:month/payslips.pdf`); `?employeeId=` gives one person's. The PDF is drawn on the active payslip format of Settings › Document formats: the standard A4 one, or a compact A5 one without the employer's share and the tax working. Besides what the screen shows it can print the monthly rate and the year to date of each head and deduction, what the employer pays on top, the income-tax working the run used, and the signature block ([Document formats](../admin/document-formats.md)). Aadhaar is never printed; the PAN shows its first two and last two characters and the bank account its last four digits.
+**Print payslips** on the run page downloads every payslip of the run in one PDF, each on its own page (`GET /admin/payroll/runs/:month/payslips.pdf`); `?employeeId=` gives one person's. The PDF is drawn on the active payslip format of Settings › Document formats: the standard A4 one, or a compact A5 one without the employer's share and the tax working. Besides what the screen shows it can print the monthly rate and the year to date of each head and deduction (the year's earlier runs that are posted or paid, this one, and pay brought in from before the books start), what the employer pays on top, the income-tax working the run used, and the signature block ([Document formats](../admin/document-formats.md)). Aadhaar is never printed; the PAN shows its first two and last two characters and the bank account its last four digits.
 
 ## API
 

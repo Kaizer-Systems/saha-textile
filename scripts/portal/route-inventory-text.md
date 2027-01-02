@@ -43,7 +43,7 @@ The **Access** column shows who may call a route:
 - **Admin session (permission-aware)** needs an admin session; the answer depends on the permissions the caller holds.
 - **Staff or admin session** needs an operator whose role is `staff` or `admin`.
 - **Any session** needs a signed-in customer or operator; the route then checks ownership.
-- **Ops key** needs the `OPS_TOKEN` bearer key instead of a session.
+- **Ops key** needs a bearer key instead of a session: the servers' `OPS_TOKEN` opens every such route, the Release Console's `OPS_CONSOLE_TOKEN` only the console's own.
 - **Shop server key** needs the `SHOP_SERVER_TOKEN` bearer key instead of a session; only the shop's server sends it, over the private network.
 - A code such as `product.index` needs an admin session holding that [permission](/backend/security-and-identity#role-versus-permission). Several codes mean the caller needs all of them; codes joined by “or” mean any one of them is enough.
 
@@ -55,7 +55,7 @@ Unsafe methods that carry a session cookie also need the CSRF header. See [CSRF 
 file ^(health|ops|critical-css|delivery-reports)/
 -->
 
-The health probes need no session. The `/ops` routes use their own key instead of a session: send `Authorization: Bearer <OPS_TOKEN>`. They answer 404 when `OPS_TOKEN` is not set, and are limited to 60 a minute across every API copy for each server, or for each address when the caller is not one of the servers ([Operations counts](/backend/readiness-testing-and-observability#who-is-counted)). They only read, except `/ops/jobs-paused`, where the Release Console puts up the "background jobs paused" notice for 10 to 3600 seconds during a Redis move and takes it down when the queues resume. The notice ends by itself at its until time. `GET /admin/jobs-paused` is the admin's read of the same notice, for the banner on every admin page. The API also serves its OpenAPI document at `GET /openapi.json`.
+The health probes need no session. The `/ops` routes use a key of their own instead of a session, sent as `Authorization: Bearer <key>`: the servers' `OPS_TOKEN` opens all of them, and the Release Console's `OPS_CONSOLE_TOKEN` opens its reads and the jobs-paused notice. A route answers 404 while no key that opens it is set, and the routes are limited to 60 a minute across every API copy for each server, or for each address when the caller is not one of the servers ([Operations counts](/backend/readiness-testing-and-observability#who-is-counted)). The servers write their locks, the shared certificate and the watchers' reports there. The console only reads, except for `/ops/jobs-paused`, where it puts up the "background jobs paused" notice for 10 to 3600 seconds during a Redis move and takes it down when the queues resume. The notice ends by itself at its until time. `GET /admin/jobs-paused` is the admin's read of the same notice, for the banner on every admin page. The API also serves its OpenAPI document at `GET /openapi.json`.
 
 The `/internal/critical-css` routes are the shop's server only, over the private network: the edge answers 404 for `/internal/` on every public host. They use the shop's own key, `Authorization: Bearer <SHOP_SERVER_TOKEN>`, answer 404 when `SHOP_SERVER_TOKEN` is not set (each shop copy then keeps its own critical CSS), and each address is limited to 1200 requests a minute across every API copy. A shop copy reads a stored answer, offers a page the answer does not cover as a sample, and, when it holds the answer's lease, sends back the answer it worked out.
 
@@ -508,7 +508,7 @@ Checkout holds the order's pieces for 15 minutes and hands the browser to the pa
 file ^orders/
 -->
 
-These routes need a session but not a particular audience; ownership decides the answer. Order creation validates cart ownership, then saves the order and removes the cart in one transaction. Reads return 404 for an order the caller does not own, unless the caller is an admin holding `order.index`.
+The signed-in shopper's own orders. They take only a storefront session and read by that shopper's own id, so another person's order number answers 404. An order is made by the checkout (`POST /storefront/checkout/place`) or in the admin, and the admin reads and moves orders through `/admin/orders`.
 
 ## Privacy routes
 
@@ -538,11 +538,10 @@ The stop page and the newsletter. These routes are public: a personal link, sign
 - One error shape, `ApiErrorResponse`, for every failure.
 - Response compression with Brotli or gzip above 1 KB.
 
-Four global guards run in this order on every route: the cookie audience guard, the refresh-reuse guard, the CSRF guard and the session guard.
+Five global guards run in this order on every route: the cookie audience guard, the refresh-reuse guard, the CSRF guard, the session guard and the location reach guard. After them a route marked `@AddsOnce` or `@AddsEachOnce` answers a save that is done already with its record. See [Request path](/backend/request-lifecycle#request-path).
 
 ## Limitations
 
-- `POST /orders` has no idempotency key. A retried request can create a second order. The shop's checkout (`POST /storefront/checkout/place`) uses an idempotency key.
 - `POST /privacy/export` and `POST /privacy/erase` acknowledge the request with 202 and do not run an export or an erasure.
 - Health readiness answers 503 when MongoDB or Redis is down. Search is reported but not required, because the shop lists from MongoDB without it.
 - Page Builder write routes mostly show `theme_option.index` as their access because the guard asks for that code; the service then checks the page-level draft or go-live permission.

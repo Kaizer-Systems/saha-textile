@@ -712,6 +712,10 @@ export type ShippingSettingsWrite = z.infer<typeof ShippingSettingsWrite>;
 export const ShippingExceptionWrite = ShippingException.omit({ id: true, updatedAt: true, updatedBy: true });
 export type ShippingExceptionWrite = z.infer<typeof ShippingExceptionWrite>;
 
+/** `POST /admin/shipping/exceptions/:id`: with the `updatedAt` of the exception it was filled from. */
+export const ShippingExceptionUpdate = ShippingExceptionWrite.extend({ expectedUpdatedAt: IsoDateTime.nullable() });
+export type ShippingExceptionUpdate = z.infer<typeof ShippingExceptionUpdate>;
+
 /** Things the overview warns about before a shopper meets them. */
 export const ShippingOverviewCheck = z.object({
 	code: z.enum([

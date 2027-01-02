@@ -52,7 +52,7 @@ Where commission rules apply, a page of Settings › Commission rules (`/setting
 
 - **Sales commission**, the switch for the whole business. Turned off, nothing new is worked out; what was already earned stays on the statements and payroll pays it on its dates. Who turned it, and when, is kept.
 - **Each shop** has its own switch and its rule set. A shop turned on needs a rule set with an active version. Shops are the active places with a day-sheet cash box.
-- **Exceptions** give one person, or a designation, their own rule set or no commission, at every shop or one shop. A person's exception wins over a designation's, a designation's over the shop's rule set, and one for this shop over one for every shop.
+- **Exceptions** give one person, or a designation, their own rule set or no commission, at every shop or one shop. A person's exception wins over a designation's, a designation's over the shop's rule set, and one for this shop over one for every shop. A change is saved only over the exception its pop-up was filled from (`expectedUpdatedAt`); one somebody else changed meanwhile stays, and the older pop-up is refused.
 
 The version in force on the sale day is the newest active version whose dates cover that day. The two days are picked in one box: any past day, or ahead as far as the planning horizon ([Date rules](../admin/date-rules.md)), the end on or after the start; with **No end** a version runs until another takes its place, and an empty box is no start and no end. A draft may hold any days: **Save and make active** judges them, on the page and in the API. A condition on the sale date names any day, and **Try it on a sale** starts on today and takes any day.
 
@@ -112,6 +112,7 @@ Every counter bill names its salesman, so sales can be read by salesman whether 
 ## Right with any number of copies
 
 - Each entry carries a key that a unique index holds to one row (`once-per.ts`: one commission entry per sale line and step, salesman change, or credit note issued or undone and entry), so the same bill, change or credit note never writes twice.
+- A new rule set and a new exception carry a one-time key, so **Save** pressed twice, or sent again after a lost answer, adds one ([Saves that add something once](../backend/adds-once.md)). Each save of the settings, a rule set or an exception is one step with its line in the audit log.
 - Every change to an entry names the version it read. A payroll approval and a return on the same entry never both win: one is refused and nothing is half done.
 - A bill's salesman change saves the order over its revision, so two changes at once make one.
 - A credit note issued or undone on a bill with commission saves the order in the same transaction too, so it and a salesman change at the same moment never both go by the bill as it was: the change is made before it or after it, or is refused (`order_changed`) and can be made again.
@@ -119,8 +120,9 @@ Every counter bill names its salesman, so sales can be read by salesman whether 
 ## Limitations
 
 - Only counter sales earn commission.
-- A person whose leaving date is entered after their leaving month's run was approved has no later run to pay what is on hold: there is no final-settlement run. The same holds for a paper leaf of theirs entered after that approval.
-- The salesman's sales of the month, which a rule can read, count sales made while commission was on, and two bills made for one salesman at the same moment may each read the month's sales without the other.
+- A person whose leaving date is entered after their leaving month's run was approved has no later run to pay what is on hold: there is no final-settlement run. The same holds for commission that reaches them after that approval: from a paper leaf entered late, a bill whose salesman is changed to them, or a credit note undone.
+- The salesman's sales of the month, which a rule can read, are the sales as they stand when it is read (`standingSalesINR`): pieces that came back are left out from the credit note on, and a bill given to another salesman counts for the one who has it. A sale keeps the figure it was worked out with.
+- They count sales made while commission was on, and two bills made for one salesman at the same moment may each read the month's sales without the other.
 - A price-adjustment credit note does not change commission.
 - With no change of salesman, a credit note undone gives back what that note took. Where the rate depends on the bill's value and another credit note stands on the same bill, the rest is not worked out again.
 

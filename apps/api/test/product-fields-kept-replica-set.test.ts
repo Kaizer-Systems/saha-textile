@@ -19,6 +19,7 @@ import { bootOn, canRun, gstin, key, owner, OWNER_ID, service, shutDown } from '
 import { checkedBill } from './accuracy/buying';
 import { addCatalogue, CATALOGUE } from './accuracy/catalogue';
 import { oneStore, supplierOf } from './accuracy/one-store';
+import { saveAttributeAsItIs } from './attribute-as-it-is';
 
 /**
  * A step that changes one thing of a product leaves the rest as it stands at that moment, also what another person
@@ -26,7 +27,7 @@ import { oneStore, supplierOf } from './accuracy/one-store';
  *
  *   MONGODB_URI=... MONGODB_DB_NAME=saha_textile_product_fields_test RUN_DB_IT=1 pnpm --filter @saha-textile/api exec vitest run test/product-fields-kept-replica-set.test.ts
  */
-const DATABASE = process.env.MONGODB_DB_NAME ?? 'saha_textile_product_fields_test';
+const DATABASE = 'saha_textile_product_fields_test';
 const { tant, kurta, banarasi } = CATALOGUE;
 
 describe.skipIf(!canRun())('a step that changes one thing of a product', { timeout: 120_000 }, () => {
@@ -87,11 +88,12 @@ describe.skipIf(!canRun())('a step that changes one thing of a product', { timeo
 	it('leaves a product off the shop that was taken off while a value of its attribute was renamed', async () => {
 		const fabric = (label: string) =>
 			AdminAttributeWrite.parse({
+				expectedUpdatedAt: null,
 				code: 'fabric',
 				label: { en: 'Fabric' },
 				terms: [{ code: 'cotton', slug: 'cotton', label: { en: label } }],
 			});
-		await service(app, TaxonomyService).saveAttribute(fabric('Cotton'), OWNER_ID);
+		await saveAttributeAsItIs(service(app, TaxonomyService), fabric('Cotton'), OWNER_ID);
 		await ProductModel.updateMany(
 			{ _id: { $in: [tant.productId, kurta.productId] } },
 			{
@@ -108,20 +110,19 @@ describe.skipIf(!canRun())('a step that changes one thing of a product', { timeo
 				},
 			},
 		);
-		// Taken off by somebody else (outside the attribute's step) right after the step has read which products offer it.
+		// Taken off by somebody else (outside the products' step) right after that step has read what they have to follow.
 		let hasRead!: () => void;
 		const elsewhere = new Promise<void>((go) => (hasRead = go)).then(() => takenOff(kurta.productId));
-		const real = MongoProductRepository.prototype.offering;
-		vi.spyOn(MongoProductRepository.prototype, 'offering').mockImplementation(async function (
+		const real = MongoProductRepository.prototype.followAttribute;
+		vi.spyOn(MongoProductRepository.prototype, 'followAttribute').mockImplementation(async function (
 			this: MongoProductRepository,
 			...args
 		) {
-			const found = await real.apply(this, args);
 			hasRead();
 			await elsewhere;
-			return found;
+			return real.apply(this, args);
 		});
-		await service(app, TaxonomyService).saveAttribute(fabric('Handloom cotton'), OWNER_ID);
+		await saveAttributeAsItIs(service(app, TaxonomyService), fabric('Handloom cotton'), OWNER_ID);
 
 		for (const id of [tant.productId, kurta.productId])
 			expect((await product(id)).optionGroups[0]?.terms[0]?.label.en).toBe('Handloom cotton');

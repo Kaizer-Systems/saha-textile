@@ -21,7 +21,7 @@ const config: SpacesStorageConfig = {
 
 const SEVEN_DAYS = 604_800;
 
-function adapterWith(send: (command: unknown) => Promise<unknown>) {
+function adapterWith(send: (command: unknown, options?: { abortSignal?: AbortSignal }) => Promise<unknown>) {
 	const sendSpy = vi.fn(send);
 	return { adapter: new SpacesStorageAdapter(config, { send: sendSpy } as unknown as S3Client), sendSpy };
 }
@@ -145,5 +145,21 @@ describe('deleteMany boundaries', () => {
 		}));
 
 		await expect(adapter.deleteMany(keys(2))).rejects.toBeInstanceOf(SpacesStorageError);
+	});
+
+	it('gives up a deletion storage has not answered in the time it was given, and waits on without one', async () => {
+		const limits: unknown[] = [];
+		const silent = (_command: unknown, options?: { abortSignal?: AbortSignal }) => {
+			const limit = options?.abortSignal;
+			limits.push(limit);
+			return limit
+				? new Promise((_done, fail) => limit.addEventListener('abort', () => fail(limit.reason as Error)))
+				: Promise.resolve({});
+		};
+		const { adapter } = adapterWith(silent);
+
+		await expect(adapter.deleteMany(keys(1), { withinMs: 20 })).rejects.toThrow('Failed to delete 1 objects');
+		await expect(adapter.deleteMany(keys(1))).resolves.toBeUndefined();
+		expect(limits).toEqual([expect.any(AbortSignal), undefined]);
 	});
 });

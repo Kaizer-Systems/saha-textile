@@ -321,7 +321,9 @@ describe('businesses: changes', () => {
 
 	it('saves the set-off setting', async () => {
 		const { service, created } = await setup();
-		expect((await service.setSetOff(created.id, { mode: 'never' } as never, 'adm')).setOff).toEqual({
+		expect(
+			(await service.setSetOff(created.id, { mode: 'never', revision: created.revision }, 'adm')).setOff,
+		).toEqual({
 			mode: 'never',
 		});
 	});

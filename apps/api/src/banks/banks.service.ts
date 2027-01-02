@@ -9,6 +9,7 @@ import {
 	Optional,
 } from '@nestjs/common';
 import {
+	type AccountGroup,
 	BankAccountChoices,
 	type BankAccount,
 	type BankAccountList,
@@ -19,6 +20,7 @@ import {
 	type IfscLookup,
 	type JournalVoucher,
 	type Location,
+	type LocationBanksWrite,
 	type MoneyLanding,
 } from '@saha-textile/contracts';
 import {
@@ -36,6 +38,7 @@ import {
 	type GeneralLedgerRepository,
 	type LocationRepository,
 	type MoneyLandingRepository,
+	type TransactionContext,
 	type TransactionManagerPort,
 	EVERY_PLACE,
 } from '@saha-textile/core-domain';
@@ -44,6 +47,7 @@ import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { checkDay, type DayChecks } from '../date-rules/check-day';
 import { DateRulesService } from '../date-rules/date-rules.service';
 import { maturesFacts } from '../date-rules/records-books';
+import { changedFields } from '../infra/settings-log';
 import {
 	BANK_REPOSITORY,
 	BANK_STATEMENT_REPOSITORY,
@@ -54,10 +58,12 @@ import {
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
+import { EditLogService } from '../ledger/edit-log';
 import { LedgerService } from '../ledger/ledger.service';
 import { ledgerOfItsOwn } from '../ledger/ledgers-named';
 import { seenRows } from '../locations/location-reach.guard';
 import { everyPage } from '../common/every-page';
+import { addingOnce } from '../common/once/adding-once';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
 
@@ -87,12 +93,13 @@ export class BanksService {
 	constructor(
 		@Inject(BANK_REPOSITORY) private readonly repo: BankRepository,
 		@Inject(GENERAL_LEDGER_REPOSITORY)
-		private readonly books: Pick<GeneralLedgerRepository, 'balanceBefore' | 'ledgerInUse'>,
+		private readonly books: Pick<GeneralLedgerRepository, 'balanceBefore' | 'ledgersIn' | 'ledgerInUse'>,
 		@Inject(MONEY_LANDING_REPOSITORY) private readonly landing: Pick<MoneyLandingRepository, 'get'>,
 		@Inject(TRANSACTION_MANAGER) private readonly tx: TransactionManagerPort,
 		@Inject(LOCATION_REPOSITORY) private readonly locations: Pick<LocationRepository, 'list'>,
 		private readonly ledger: LedgerService,
 		@Inject(BANK_STATEMENT_REPOSITORY) private readonly statements: Pick<BankStatementRepository, 'summary'>,
+		@Inject(EditLogService) private readonly log: Pick<EditLogService, 'append'>,
 		/** Brief 26 B8: claims still to be paid from an account keep it from being switched off. */
 		@Optional()
 		@Inject(CASH_REPOSITORY)
@@ -205,12 +212,12 @@ export class BanksService {
 		return { ifsc: code.trim().toUpperCase(), bankName: ifscBank(code) };
 	}
 
-	private async groupFor(kind: BankAccount['kind']): Promise<string> {
+	private async groupFor(kind: BankAccount['kind']): Promise<AccountGroup> {
 		const chart = await this.ledger.chart();
 		const key = bankGroupFor(kind);
 		const group = chart.groups.find((g) => g.systemKey === key);
 		if (!group) throw refuse(`voucher_problem:role_not_mapped:${key}`);
-		return group.id;
+		return group;
 	}
 
 	/** A loan falls due, and a deposit matures, on or after the day it was opened; a day already saved stands. */
@@ -228,7 +235,7 @@ export class BanksService {
 			});
 	}
 
-	/** BA2 Save on a new account: its ledger, the account, and the opening balance on its day, in one go. */
+	/** BA2 Save on a new account: its ledger, the account, and the opening balance on its day, in one step. */
 	async add(
 		write: BankAccountWrite,
 		principal: AuthenticatedPrincipal | undefined,
@@ -241,16 +248,17 @@ export class BanksService {
 		if (write.openingINR) await this.ledger.refuseOpeningOnceFinal(write.openingOn);
 		write = await this.linked(write);
 		const by = principal?.userId ?? null;
-		const groupId = await this.groupFor(write.kind);
+		const group = await this.groupFor(write.kind);
 		// The opening posts at the account's location, else where the stock is kept by default.
 		const locationId = write.locationId ?? defaultStockLocation(await this.locations.list());
 		if (write.openingINR && !locationId) throw refuse('books_need_a_location');
 		const at = now.toISOString();
-		const taken = new Set((await this.repo.list()).map((account) => account.ledgerId));
-		const own = { name: write.shortName, groupId, active: write.active };
-		const ledgerId = await ledgerOfItsOwn(this.ledger, this.books, own, taken, by);
-		return this.tx.withTransaction(async (context) => {
+		const adding = async (context: TransactionContext): Promise<BankAccount> => {
 			const id = `bank_${randomUUID()}`;
+			const taken = new Set((await this.repo.list(context)).map((account) => account.ledgerId));
+			const own = { name: write.shortName, group, active: write.active };
+			const ledger = await ledgerOfItsOwn(this.ledger, this.books, own, taken, by, context);
+			const ledgerId = ledger.id;
 			let openingVoucherId: string | null = null;
 			const rows = openingPosting(write.openingINR);
 			if (rows.length) {
@@ -272,6 +280,7 @@ export class BanksService {
 					},
 					context,
 					by,
+					[ledger],
 				);
 				openingVoucherId = voucher.id;
 			}
@@ -287,7 +296,15 @@ export class BanksService {
 			};
 			await this.repo.insert(account, context);
 			return account;
-		});
+		};
+		return addingOnce(this.tx, 'bankAccount', adding, ({ id }) => ({ id }));
+	}
+
+	/** One account as it is saved: the second answer to an account that was added. */
+	async account(id: string): Promise<BankAccount> {
+		const account = await this.repo.get(id);
+		if (!account) throw new NotFoundException(accountsRefusal('bank_account_not_found'));
+		return account;
 	}
 
 	/** BA2 Save on an account: its details, and its ledger's name and group; the opening balance stays as posted. */
@@ -297,8 +314,7 @@ export class BanksService {
 		principal: AuthenticatedPrincipal | undefined,
 		now = new Date(),
 	): Promise<BankAccount> {
-		const current = await this.repo.get(id);
-		if (!current) throw new NotFoundException(accountsRefusal('bank_account_not_found'));
+		const current = await this.account(id);
 		if (write.openingINR !== current.openingINR || write.openingOn !== current.openingOn)
 			throw new ConflictException(accountsRefusal('bank_opening_is_posted'));
 		await this.maturesAfter(write, current.maturesOn, principal, now);
@@ -311,7 +327,7 @@ export class BanksService {
 				throw new ConflictException(accountsRefusal(`bank_account_in_use:${reasons.join(',')}`));
 		}
 		const by = principal?.userId ?? null;
-		const groupId = await this.groupFor(write.kind);
+		const { id: groupId } = await this.groupFor(write.kind);
 		return this.tx.withTransaction(async (context) => {
 			const { version, ...details } = write;
 			const saved = await this.repo.save(
@@ -330,39 +346,52 @@ export class BanksService {
 		});
 	}
 
-	/** B7: the location form's "Bank accounts": exactly these accounts are used at the location, the rest are not. */
+	/**
+	 * B7: the location form's "Bank accounts": the accounts ticked are used at the location, those unticked no longer.
+	 * Only the ticks the person changed are sent, and the accounts are read in the step, so an account somebody else
+	 * added to the location or took off it meanwhile stays as they left it. Each account turned has its line in the edit
+	 * log, in the same step.
+	 */
 	async linkLocation(
 		locationId: string,
-		bankIds: readonly string[],
+		{ ticked, unticked }: LocationBanksWrite,
 		principal: AuthenticatedPrincipal | undefined,
 		now = new Date(),
 	): Promise<BankAccount[]> {
 		if (!(await this.locations.list()).some((l) => l.id === locationId)) throw refuse('location_unknown');
-		const accounts = await this.repo.list();
-		const wanted = new Set(bankIds);
-		if ([...wanted].some((id) => !accounts.some((a) => a.id === id))) throw refuse('bank_account_not_found');
 		const by = principal?.userId ?? null;
 		return this.tx.withTransaction(async (context) => {
+			const accounts = await this.repo.list(context);
+			if ([...ticked, ...unticked].some((id) => !accounts.some((a) => a.id === id)))
+				throw refuse('bank_account_not_found');
 			const saved: BankAccount[] = [];
 			for (const account of accounts) {
 				const has = account.locationIds.includes(locationId);
-				if (has === wanted.has(account.id)) continue;
+				if (!(has ? unticked : ticked).includes(account.id)) continue;
 				const locationIds = has
 					? account.locationIds.filter((id) => id !== locationId)
 					: [...account.locationIds, locationId];
-				saved.push(
-					await this.repo.save(
-						{
-							...account,
-							locationIds,
-							locationId: booksLocation({ locationId: account.locationId, locationIds }),
-							updatedAt: now.toISOString(),
-							updatedBy: by,
-						},
-						account.version,
-						context,
-					),
+				const turned = await this.repo.save(
+					{
+						...account,
+						locationIds,
+						locationId: booksLocation({ locationId: account.locationId, locationIds }),
+						updatedAt: now.toISOString(),
+						updatedBy: by,
+					},
+					account.version,
+					context,
 				);
+				await this.log.append(
+					by,
+					'bank.account.locations',
+					'bankAccount',
+					account.id,
+					changedFields(account, turned),
+					{ name: account.shortName, locationId },
+					context,
+				);
+				saved.push(turned);
 			}
 			return saved;
 		});

@@ -91,6 +91,8 @@ export class FormStoreLocation {
 	readonly times = STORE_TIMES;
 	readonly weekdays = WEEKDAYS;
 	readonly locales = inject(ActiveLanguages).list();
+	/** The store this form was filled from; its save names the copy. Null for a new one. */
+	private made: AdminStoreLocationRow['store'] | null = null;
 	readonly storeId = signal<string | null>(null);
 	readonly opened = new OpenedRecord();
 	readonly photos = signal<IAttachment[]>([]);
@@ -197,7 +199,10 @@ export class FormStoreLocation {
 			),
 			active: raw.active,
 		};
-		this.gateway.save(this.storeId(), body).subscribe({
+		const save = this.made
+			? this.gateway.save(this.made.id, { ...body, expectedUpdatedAt: this.made.updatedAt ?? null })
+			: this.gateway.add(body);
+		save.subscribe({
 			next: (result) => {
 				void this.queryClient.invalidateQueries({ queryKey: STORE_LOCATIONS_KEY });
 				if (raw.active && !result.active) {
@@ -238,6 +243,7 @@ export class FormStoreLocation {
 
 	private load(row: AdminStoreLocationRow) {
 		const store = row.store;
+		this.made = store;
 		this.form.patchValue({
 			pinCode: store.pinCode,
 			mapUrl: store.mapUrl,

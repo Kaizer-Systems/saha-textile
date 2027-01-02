@@ -26,6 +26,8 @@ import {
 	type MediaJobQueuePort,
 	type MediaRoleRepository,
 	type StoragePort,
+	type TransactionContext,
+	type TransactionManagerPort,
 	checkIngest,
 	cleanMediaName,
 	freeName,
@@ -36,7 +38,7 @@ import {
 	staleRolesOf,
 } from '@saha-textile/core-domain';
 
-import { codedRefusal } from '../common/coded-refusal';
+import { codedRefusal, refuseOlderCopy, refuseOlderText } from '../common/coded-refusal';
 import { StartupTasks } from '../infra/cluster/startup-tasks';
 import { type RefusalValues, mediaRefusal, megabytes, photoTypeNames } from './media-refusal';
 import { MediaReplaceService, renameWaits } from './media-replace.service';
@@ -50,7 +52,11 @@ import {
 	MEDIA_JOB_QUEUE,
 	MEDIA_ROLE_REPOSITORY,
 	STORAGE_PORT,
+	TRANSACTION_MANAGER,
 } from '../infra/tokens';
+
+/** A photo's own words, each in every language. */
+const PHOTO_TEXTS = ['alt', 'title', 'caption'] as const;
 
 /** Who is uploading: an operator in admin, or a customer attaching review photos. */
 export type MediaUploader = { type: 'admin'; id: string } | { type: 'customer'; id: string };
@@ -105,6 +111,8 @@ export class MediaService implements OnModuleInit {
 		/** A photo with versions gets a new web file name through the Replace machinery (R5-6); absent in scripts. */
 		@Optional() private readonly renamer?: MediaReplaceService,
 		@Optional() @Inject(StartupTasks) private readonly startup: StartupTasks | null = null,
+		/** Not optional where the app wires it. */
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort | null = null,
 	) {}
 
 	/** The seeded roles are reconciled at every start in every copy: the same result twice (safeTwice keyed). */
@@ -291,6 +299,8 @@ export class MediaService implements OnModuleInit {
 	 * files under the new name, pages switch together, old files kept 7 days, the name changes with the files);
 	 * refused before anything is saved while that photo is busy. A photo without versions queues a reprocess, and is
 	 * refused the same way while the worker is making its files.
+	 *
+	 * The words, the new name or the run that gives it, and their lines are one step.
 	 */
 	async updateText(actorId: string, assetId: string, update: MediaAssetTextUpdate): Promise<MediaLibraryItem> {
 		const asset = await this.requireAsset(assetId);
@@ -298,22 +308,27 @@ export class MediaService implements OnModuleInit {
 		const renames = slugChanged && !!this.renamer?.renames(asset);
 		// Without versions the name changes here: only while the photo stands as it was read and isn't being made.
 		const renamed = slugChanged && !renames;
-		const asRead = asset.processing.state === 'processing' ? [] : [asset.processing.state];
-		const saved = await this.assets.change(
-			assetId,
-			{
-				slug: renamed ? update.slug : undefined,
-				text: { alt: update.alt, title: update.title, caption: update.caption },
-			},
-			renamed ? asRead : undefined,
-		);
-		if (renamed && !saved) throw renameWaits();
-		if (renames && update.slug && this.renamer) {
-			await this.renamer.rename(actorId, assetId, update.slug);
-		} else if (renamed && asset.processing.state === 'ready') {
+		const standing = asset.processing.state === 'processing' ? [] : [asset.processing.state];
+		const save = async (context?: TransactionContext) => {
+			// Read again in the step: of two saves at the same moment, the second reads what the first one wrote.
+			const now = await this.requireAsset(assetId);
+			if (update.slug !== undefined) refuseOlderCopy(update.asRead.slug ?? null, now.slug ?? null);
+			for (const field of PHOTO_TEXTS) if (update[field]) refuseOlderText(update.asRead[field], now.text[field]);
+			const saved = await this.assets.change(
+				assetId,
+				{
+					slug: renamed ? update.slug : undefined,
+					text: { alt: update.alt, title: update.title, caption: update.caption },
+				},
+				renamed ? standing : undefined,
+			);
+			if (renamed && !saved) throw renameWaits();
+			await this.record(actorId, 'media.asset.text.update', assetId, { slugChanged }, context);
+		};
+		if (renames && update.slug && this.renamer) await this.renamer.rename(actorId, assetId, update.slug, save);
+		else await this.step(save);
+		if (renamed && asset.processing.state === 'ready')
 			await this.queue.enqueue({ type: 'reprocess', assetId, reason: 'slug' });
-		}
-		await this.record(actorId, 'media.asset.text.update', assetId, { slugChanged });
 		return this.get(assetId);
 	}
 
@@ -343,8 +358,10 @@ export class MediaService implements OnModuleInit {
 				count: usage,
 			});
 		}
-		await this.assets.softDelete(assetId, new Date().toISOString());
-		await this.record(actorId, 'media.asset.delete', assetId, {});
+		await this.step(async (context) => {
+			await this.assets.softDelete(assetId, new Date().toISOString());
+			await this.record(actorId, 'media.asset.delete', assetId, {}, context);
+		});
 	}
 
 	listRoles(): Promise<MediaRoleDefinition[]> {
@@ -356,9 +373,19 @@ export class MediaService implements OnModuleInit {
 	 * derivative of the old version stale; the 15-minute sweep then reprocesses them in
 	 * batches, deleting and purging the old files as it goes (owner lock 4.2).
 	 */
-	async updateRole(actorId: string, key: string, update: MediaRoleUpdate): Promise<MediaRoleDefinition> {
+	updateRole(actorId: string, key: string, update: MediaRoleUpdate): Promise<MediaRoleDefinition> {
+		return this.step((context) => this.saveRole(actorId, key, update, context));
+	}
+
+	private async saveRole(
+		actorId: string,
+		key: string,
+		update: MediaRoleUpdate,
+		context?: TransactionContext,
+	): Promise<MediaRoleDefinition> {
 		const role = await this.roles.findByKey(key);
 		if (!role) throw new NotFoundException('No such media role');
+		refuseOlderCopy(update.expectedUpdatedAt, role.updatedAt ?? null);
 		const sameWidths =
 			!update.widths ||
 			[...update.widths].sort((a, b) => a - b).join() === [...role.widths].sort((a, b) => a - b).join();
@@ -370,13 +397,10 @@ export class MediaService implements OnModuleInit {
 			quality: update.quality ?? role.quality,
 			version: sameWidths && sameQuality ? role.version : role.version + 1,
 		};
-		await this.roles.save(next);
-		await this.record(actorId, 'media.role.update', key, {
-			from: role.widths,
-			to: next.widths,
-			version: next.version,
-		});
-		return next;
+		const saved = await this.roles.save(next);
+		const widths = { from: role.widths, to: next.widths, version: next.version };
+		await this.record(actorId, 'media.role.update', key, widths, context);
+		return saved;
 	}
 
 	private async libraryItem(asset: MediaAsset, versions: ReadonlyMap<string, number>): Promise<MediaLibraryItem> {
@@ -432,7 +456,18 @@ export class MediaService implements OnModuleInit {
 		return new Map((await this.roles.list()).map((role) => [role.key, role.version]));
 	}
 
-	private async record(actorId: string, action: string, entityId: string, metadata: Record<string, unknown>) {
+	/** What is saved and its line in the edit log are one step. A service made by hand has no steps; the app wires them. */
+	private step<T>(work: (context?: TransactionContext) => Promise<T>): Promise<T> {
+		return this.transactions ? this.transactions.withTransaction(work) : work();
+	}
+
+	private async record(
+		actorId: string,
+		action: string,
+		entityId: string,
+		metadata: Record<string, unknown>,
+		context?: TransactionContext,
+	) {
 		const entry: AuditLog = {
 			id: `audit_${randomUUID()}`,
 			actorUserId: actorId,
@@ -450,7 +485,7 @@ export class MediaService implements OnModuleInit {
 			userAgentHash: null,
 			createdAt: new Date().toISOString(),
 		};
-		await this.audit.append(entry);
+		await this.audit.append(entry, context);
 	}
 
 	/** Purposes an operator may upload from the admin library. */

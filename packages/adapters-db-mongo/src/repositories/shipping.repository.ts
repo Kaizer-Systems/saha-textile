@@ -1,5 +1,5 @@
 import { ShippingException, ShippingRuleSet, ShippingRuleSetVersion, ShippingSettings } from '@saha-textile/contracts';
-import type { ShippingRuleRepository } from '@saha-textile/core-domain';
+import type { ShippingRuleRepository, TransactionContext } from '@saha-textile/core-domain';
 
 import {
 	ProductModel,
@@ -219,9 +219,10 @@ export class MongoShippingRuleRepository implements ShippingRuleRepository {
 		return result.matchedCount > 0;
 	}
 
-	async listExceptions(): Promise<ShippingException[]> {
+	async listExceptions(context?: TransactionContext): Promise<ShippingException[]> {
 		const docs = await ShippingExceptionModel.find({})
 			.sort({ updatedAt: -1 })
+			.session(sessionFrom(context) ?? null)
 			.lean<ShippingExceptionDoc[]>()
 			.exec();
 		return docs.map(toException);

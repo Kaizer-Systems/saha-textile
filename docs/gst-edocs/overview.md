@@ -80,7 +80,7 @@ On an order, **Generate e-way bill** opens the by-hand popup in every path. Part
 
 ## Keys
 
-Keys are entered in Settings and sealed with AES-256-GCM under the server key `EDOC_KEYS_KEY` in the `edocKeys` collection; they are never returned, shown again or logged. Without `EDOC_KEYS_KEY` only the by-hand path is offered. Every API copy uses one sign-in per path and GSTIN, kept sealed under the same key in `edocSessions` and made by one copy at a time under a lease; a token the system refused is never used again ([Government APIs](./government-apis.md)).
+Keys are entered in Settings and sealed with AES-256-GCM under the server key `EDOC_KEYS_KEY` in the `edocKeys` collection; they are never returned, shown again or logged. The form names the keys it was opened on by the time they were saved (`savedAt`), and keys somebody else saved meanwhile are kept: the older form is refused with `stale_revision`. Without `EDOC_KEYS_KEY` only the by-hand path is offered. Every API copy uses one sign-in per path and GSTIN, kept sealed under the same key in `edocSessions` and made by one copy at a time under a lease; a token the system refused is never used again ([Government APIs](./government-apis.md)).
 
 | Path              | Needs                                                                                                                                                                                                     |
 | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

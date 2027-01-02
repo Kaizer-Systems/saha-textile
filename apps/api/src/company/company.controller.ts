@@ -7,6 +7,7 @@ import {
 	BooksStartConfirm,
 	CompanyProfileSave,
 	FeatureSwitchesSave,
+	GstRegistrationUpdate,
 	GstRegistrationWrite,
 	RegistrationChecksQuery,
 	TurnoverQuery,
@@ -174,10 +175,12 @@ export class CompanyController {
 	})
 	saveRegistration(
 		@Param('id') id: string,
-		@Body(new ZodValidationPipe(GstRegistrationWrite)) body: GstRegistrationWrite,
+		@Body(new ZodValidationPipe(GstRegistrationUpdate)) body: GstRegistrationUpdate,
 		@Principal() principal: AuthenticatedPrincipal | undefined,
 	) {
-		return this.company.saveRegistration(id, body, canEdit(principal), () => id, actor(principal));
+		const { expectedUpdatedAt, ...write } = body;
+		const by = actor(principal);
+		return this.company.saveRegistration(id, write, canEdit(principal), () => id, by, expectedUpdatedAt);
 	}
 
 	@Get('features')

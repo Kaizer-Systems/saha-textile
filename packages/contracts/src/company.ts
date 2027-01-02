@@ -451,6 +451,10 @@ export const GstRegistrationWrite = z.object({
 });
 export type GstRegistrationWrite = z.infer<typeof GstRegistrationWrite>;
 
+/** `PUT /admin/company/registrations/:id`: with the `updatedAt` of the registration the form was filled from. */
+export const GstRegistrationUpdate = GstRegistrationWrite.extend({ expectedUpdatedAt: IsoDateTime });
+export type GstRegistrationUpdate = z.infer<typeof GstRegistrationUpdate>;
+
 /** Feature switches (section J3). Off: screens, menus and report columns hide, and nothing posts. */
 export const FeatureKey = z.enum([
 	'locations',

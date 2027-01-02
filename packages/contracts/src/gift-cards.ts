@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { PhoneNumber, PhoneNumberInput } from './address-book';
-import { Id, IsoDateTime, LocalizedText } from './common';
+import { filledFrom, Id, IsoDateTime, LocalizedText } from './common';
 import { IsoDate } from './purchasing';
 
 /**
@@ -76,6 +76,8 @@ export const GiftCardSettingsWrite = z
 			.max(8),
 		minINR: Rupees.refine((n) => n % 100 === 0, 'gift_card_hundreds'),
 		maxINR: Rupees.refine((n) => n % 100 === 0, 'gift_card_hundreds'),
+		/** The settings' `updatedAt` as the page was filled, null before the first Save; an older one is refused. */
+		expectedUpdatedAt: IsoDateTime.nullable(),
 	})
 	.refine((write) => write.minINR < write.maxINR, { message: 'gift_card_min_below_max', path: ['maxINR'] })
 	.refine((write) => write.amountsINR.every((n) => n >= write.minINR && n <= write.maxINR), {
@@ -137,6 +139,9 @@ export const GiftCardOccasionWrite = z.object({
 	live: z.boolean().default(false),
 });
 export type GiftCardOccasionWrite = z.infer<typeof GiftCardOccasionWrite>;
+/** `PUT /admin/gift-card-designs/occasions/:id`: the occasion, over the copy it was changed from. */
+export const GiftCardOccasionUpdate = GiftCardOccasionWrite.extend(filledFrom);
+export type GiftCardOccasionUpdate = z.infer<typeof GiftCardOccasionUpdate>;
 
 /** One size made once by the image worker, served from the CDN. */
 export const GiftCardArtSize = z.object({
@@ -193,9 +198,15 @@ export const GiftCardDesignWrite = z.object({
 	live: z.boolean().default(false),
 });
 export type GiftCardDesignWrite = z.infer<typeof GiftCardDesignWrite>;
+/** `PUT /admin/gift-card-designs/designs/:id`: the design, over the copy it was changed from. */
+export const GiftCardDesignUpdate = GiftCardDesignWrite.extend(filledFrom);
+export type GiftCardDesignUpdate = z.infer<typeof GiftCardDesignUpdate>;
 
-/** Drag to reorder: occasions, or one occasion's designs. */
-export const GiftCardOrderWrite = z.object({ ids: z.array(Id).min(1).max(200) });
+/** Drag to reorder: occasions, or one occasion's designs. `expectedIds`: the order they stood in before. */
+export const GiftCardOrderWrite = z.object({
+	ids: z.array(Id).min(1).max(200),
+	expectedIds: z.array(Id).min(1).max(200),
+});
 export type GiftCardOrderWrite = z.infer<typeof GiftCardOrderWrite>;
 
 /** The art's size: the shape of a bank card. */

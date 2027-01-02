@@ -629,8 +629,12 @@ export class MongoCashRepository implements CashRepository {
 		).exec();
 	}
 
-	async boxes(): Promise<CashBox[]> {
-		const docs = await CashBoxModel.find({}).sort({ name: 1 }).lean<AggregateDoc[]>().exec();
+	async boxes(context?: TransactionContext): Promise<CashBox[]> {
+		const docs = await CashBoxModel.find({})
+			.sort({ name: 1 })
+			.session(session(context))
+			.lean<AggregateDoc[]>()
+			.exec();
 		return docs.map((doc) => CashBox.parse(withId(doc)));
 	}
 

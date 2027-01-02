@@ -17,6 +17,7 @@ import {
 } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
+import { PickedCategories } from '../src/catalog/picked-categories';
 import { LanguageStore } from '../src/languages/language-store';
 import {
 	DEFAULT_SHIPPING_SETTINGS,
@@ -26,6 +27,7 @@ import {
 	overviewChecks,
 	usageOf,
 } from '../src/shipping/shipping-admin.service';
+import { inSteps } from './steps';
 
 /** In-memory twin of the Mongo repository, with the same revision rules. */
 function memoryRepository(
@@ -181,7 +183,7 @@ const snapshots = {
 	},
 };
 
-const harness = (options: { audit?: boolean } = {}) => {
+const harness = (options: { audit?: boolean; categoriesGone?: boolean } = {}) => {
 	const repo = memoryRepository();
 	const audit = { append: vi.fn(async (_entry: { action: string }) => undefined) };
 	const categories = {
@@ -197,6 +199,7 @@ const harness = (options: { audit?: boolean } = {}) => {
 		LanguageStore.fixed(['en', 'bn']),
 		(options.audit === false ? null : audit) as never,
 		{ findById: async (id: string) => (id === 'admin-1' ? { displayName: 'Moulik Patra' } : null) } as never,
+		options.categoriesGone ? new PickedCategories({ hold: async () => [] }, inSteps) : undefined,
 	);
 	return { service, repo, audit };
 };
@@ -355,6 +358,21 @@ describe('rule sets: the remaining cases', () => {
 		await expect(service.detail('rs_none')).rejects.toBeInstanceOf(NotFoundException);
 	});
 
+	it('copies one that still names a category which is gone', async () => {
+		const { service, repo } = harness({ categoriesGone: true });
+		const named = structuredClone(DOMESTIC);
+		const [step] = named.steps;
+		if (step?.node?.kind !== 'if') throw new Error('The rule set starts with a condition');
+		step.node.when.items = [
+			{ kind: 'condition', id: 'c-1', field: 'line.category', op: 'isOneOf', value: ['cat_deleted'] },
+		];
+		await repo.createRuleSet(ruleSet({ id: 'rs_old', draft: named }));
+		const input = { name: 'Domestic again', description: '', use: 'domestic' as const, copyFromId: 'rs_old' };
+		const copy = await service.create(input, 'admin-1');
+		expect(copy.ruleSet).toMatchObject({ copiedFromId: 'rs_old', draft: named });
+		expect((await repo.findRuleSet(copy.ruleSet.id))?.draft).toEqual(named);
+	});
+
 	it('refuses a save that lost the race, and names who won when it can', async () => {
 		const { service, repo } = harness();
 		await repo.createRuleSet(ruleSet({ id: 'rs_x', updatedBy: 'admin-gone' }));
@@ -505,13 +523,25 @@ describe('zone settings, overview and exceptions: the remaining cases', () => {
 		).rejects.toBeInstanceOf(BadRequestException);
 		const made = await service.saveException(null, write(), 'admin-1');
 		expect(made).toMatchObject({ international: { kind: 'ruleSet', ruleSetId: PREMADE_ID }, updatedBy: 'admin-1' });
-		expect((await service.saveException(made.id, write(), null)).id).toBe(made.id);
+		const shown = made.updatedAt ?? null;
+		// A change that names an older copy, or none, writes nothing; one over the copy there is goes in.
+		for (const older of ['2026-11-01T00:00:00.000Z', null])
+			await expect(service.saveException(made.id, write({ note: 'older' }), null, older)).rejects.toMatchObject({
+				status: 409,
+				response: { issues: [{ code: 'stale_revision', path: 'expectedUpdatedAt' }] },
+			});
+		expect(await service.exception(made.id)).toEqual(made);
+		expect((await service.saveException(made.id, write(), null, shown)).id).toBe(made.id);
 		await expect(service.removeException('se_none', null)).rejects.toBeInstanceOf(NotFoundException);
 	});
 
 	it('records nothing when there is no audit store', async () => {
 		const { service, repo } = harness({ audit: false });
 		await repo.saveException(exception('e1', { kind: 'free' }));
+		// One with no day of its own is changed from a page that names none.
+		const typed = { target: { kind: 'product', productId: 'p-1' }, note: 'typed' } as const;
+		const free = { domestic: { kind: 'free' }, international: { kind: 'free' } } as const;
+		expect((await service.saveException('e1', { ...typed, ...free }, null)).note).toBe('typed');
 		await service.removeException('e1', null);
 		expect(await repo.listExceptions()).toEqual([]);
 	});

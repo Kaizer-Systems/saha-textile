@@ -1,4 +1,4 @@
-import type { Location, LocationWrite, AdminUserLocations } from '@saha-textile/contracts';
+import type { Location, LocationUpdate, LocationWrite, AdminUserLocations } from '@saha-textile/contracts';
 import type { LocationRepository } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -575,8 +575,8 @@ describe('locations: the header switch and the website’s stock (§2–3)', () 
 		findRegistrationByGstin: async () => null,
 	} as never;
 	const shop = { get: async () => null } as never;
-	const writeOf = (l: Location, over: Partial<LocationWrite> = {}): LocationWrite =>
-		({ ...l, expectedUpdatedAt: null, ...over }) as LocationWrite;
+	const writeOf = (l: Location, over: Partial<LocationWrite> = {}): LocationUpdate =>
+		({ ...l, expectedUpdatedAt: l.updatedAt, ...over }) as LocationUpdate;
 
 	function setup(o: { split?: boolean } = {}) {
 		const repo = new MemoryLocations();
@@ -620,10 +620,10 @@ describe('locations: the header switch and the website’s stock (§2–3)', () 
 
 	it('works the website’s stock out again when a location starts or stops counting there', async () => {
 		const on = setup();
-		await on.service.update('loc_aga', writeOf(AGARTALA, { shipsOnline: true }), 'adm_1');
+		const shipping = await on.service.update('loc_aga', writeOf(AGARTALA, { shipsOnline: true }), 'adm_1');
 		expect(on.recount).toHaveBeenCalledWith(['loc_closed']);
 		// A change that keeps it the same way (a phone number) works nothing out.
-		await on.service.update('loc_aga', writeOf(AGARTALA, { shipsOnline: true, phone: '0381 222' }), null);
+		await on.service.update('loc_aga', writeOf(shipping, { phone: '0381 222' }), null);
 		expect(on.recount).toHaveBeenCalledOnce();
 		// Switching the main warehouse off takes its stock off the website.
 		await on.service.setActive('loc_main', false, null);

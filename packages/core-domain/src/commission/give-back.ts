@@ -19,10 +19,10 @@ export function salesmanChangedAt(order: Pick<Order, 'history'>): string | null 
  * The entries of a bill's present salesman: their own, made since they were last put on the bill. Someone put back on
  * a bill starts again: what they earned the first time was taken back when the bill left them.
  */
-export function entriesOfPresentSalesman(
+export function entriesOfPresentSalesman<T extends Pick<CommissionEntry, 'employeeId' | 'createdAt'>>(
 	order: Pick<Order, 'history' | 'salesman'>,
-	entries: readonly CommissionEntry[],
-): CommissionEntry[] {
+	entries: readonly T[],
+): T[] {
 	const since = salesmanChangedAt(order);
 	return entries.filter(
 		(entry) => entry.employeeId === order.salesman?.employeeId && (since === null || entry.createdAt >= since),

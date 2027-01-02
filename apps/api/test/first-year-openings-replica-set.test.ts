@@ -133,7 +133,11 @@ describe.skipIf(!canRun())('the first year closed while what stood before it is 
 			}),
 			owner,
 		);
-		await years().confirm(YEAR, { profitChoice: null, accruals: true, suspenseNote: 'Looked into' }, owner);
+		await years().confirm(
+			YEAR,
+			{ profitChoice: null, accruals: true, suspenseNote: 'Looked into', revision: 0 },
+			owner,
+		);
 		await years().stockNotCounted(YEAR, { locationId: null, reason: 'Counted at the start only' }, owner);
 	}, 240_000);
 
@@ -368,16 +372,17 @@ describe.skipIf(!canRun())('the first year closed while what stood before it is 
 		onceNumbered(tea);
 		const first = await add('50200011220005', 5_000, '2027-04-05', 'HDFC Tea');
 		expect((await ledgersOf('HDFC Tea')).map((ledger) => ledger.id)).toEqual([first.ledgerId]);
-		// Refused at its end, pressed again: the ledger made the first time is the account's.
+		// Refused at its end, nothing of it is left; pressed again, it gets its one ledger.
 		vi.spyOn(MongoBankRepository.prototype, 'insert').mockRejectedValueOnce(new Error('the server stopped'));
 		await expect(add('50200011220006', 0, null, 'HDFC Till')).rejects.toThrow('the server stopped');
-		const [left] = await ledgersOf('HDFC Till');
+		expect(await ledgersOf('HDFC Till')).toEqual([]);
 		const again = await add('50200011220006', 0, null, 'HDFC Till');
-		expect([again.ledgerId, (await ledgersOf('HDFC Till')).length]).toEqual([left?.id, 1]);
+		expect((await ledgersOf('HDFC Till')).map((ledger) => ledger.id)).toEqual([again.ledgerId]);
 		// A second account of the same name has a ledger of its own.
 		const second = await add('50200011220007', 0, null, 'HDFC Till');
 		const both = (await ledgersOf('HDFC Till')).map((ledger) => ledger.id);
-		expect([left?.id !== second.ledgerId, both.sort()]).toEqual([true, [left?.id, second.ledgerId].sort()]);
+		expect(second.ledgerId).not.toBe(again.ledgerId);
+		expect(both.sort()).toEqual([again.ledgerId, second.ledgerId].sort());
 	});
 
 	it('leaves the ledger of a bank account as it is when somebody changed the account meanwhile', async () => {

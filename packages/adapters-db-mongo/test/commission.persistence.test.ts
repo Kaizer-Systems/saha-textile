@@ -5,7 +5,11 @@ import type {
 	CommissionRuleSetBody,
 	CommissionSettings,
 } from '@saha-textile/contracts';
-import { PREMADE_COMMISSION_RULE_SETS, premadeCommissionRuleSetId } from '@saha-textile/core-domain';
+import {
+	PREMADE_COMMISSION_RULE_SETS,
+	premadeCommissionRuleSetId,
+	type TransactionContext,
+} from '@saha-textile/core-domain';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { connectMongo, disconnectMongo } from '../src/connection';
@@ -17,10 +21,13 @@ import {
 	CommissionRuleSetModel,
 	CommissionRuleSetVersionModel,
 	CommissionSettingsModel,
+	CreditNoteModel,
 	DocumentFormatModel,
+	OrderModel,
+	TaxInvoiceModel,
 } from '../src/models/index';
 import { MongoCommissionRepository } from '../src/repositories/commission.repository';
-import { MongoTransactionManager } from '../src/transaction-manager';
+import { MongoTransactionManager, sessionFrom } from '../src/transaction-manager';
 import { hasMongoEnv, runPrefix } from './mongo-test-env';
 
 /**
@@ -105,6 +112,9 @@ describe.runIf(hasMongoEnv())('commission persistence (rs0)', () => {
 		await CommissionRuleSetVersionModel.deleteMany(mine).exec();
 		await CommissionExceptionModel.deleteMany(mine).exec();
 		await CommissionEntryModel.deleteMany(mine).exec();
+		await CreditNoteModel.deleteMany(mine).exec();
+		await OrderModel.deleteMany(mine).exec();
+		await TaxInvoiceModel.deleteMany(mine).exec();
 		await DocumentFormatModel.deleteMany(mine).exec();
 		await disconnectMongo();
 	});
@@ -203,13 +213,67 @@ describe.runIf(hasMongoEnv())('commission persistence (rs0)', () => {
 		expect(await repository.saveEntry({ ...(first as CommissionEntry), paidMonth: '2026-12' }, 0)).toBe(true);
 		expect(await repository.saveEntry({ ...(first as CommissionEntry), paidMonth: '2027-01' }, 0)).toBe(false);
 		expect((await repository.entriesFor(null)).some((e) => e.id === `${P}l1` && e.version === 1)).toBe(true);
-		// A second step of the same line counts its taxable value once; a cancelled line not at all.
+		// A second step of the same line counts its taxable value once; a line that earns nothing any more is still sold.
 		await repository.insertEntries([
 			entry('l1-b', { lineId: 'l1', key: `${P}earn:sale:l1:b`, stepId: 'b' }),
-			entry('gone', { status: 'cancelled', taxableINR: 999 }),
+			entry('cut', { status: 'cancelled', taxableINR: 999 }),
 		]);
-		expect(await repository.salesBetween(`${P}emp`, '2026-12-01', '2026-12-31')).toBe(2000);
+		expect(await repository.salesBetween(`${P}emp`, '2026-12-01', '2026-12-31')).toBe(2999);
 		expect(await repository.salesBetween(`${P}nobody`, '2026-12-01', '2026-12-31')).toBe(0);
+	});
+
+	it('adds up a salesman’s month without the pieces that came back and the bills given to somebody else', async () => {
+		const seller = `${P}seller`;
+		const bill = (id: string, over: Partial<CommissionEntry> = {}) =>
+			entry(id, {
+				employeeId: seller,
+				orderId: `${P}ord_${id}`,
+				invoiceId: `${P}ti_${id}`,
+				lineId: 'silk',
+				...over,
+			});
+		await repository.insertEntries([
+			bill('kept'),
+			bill('back', { taxableINR: 3000 }),
+			bill('given'),
+			bill('other', { saleDate: '2026-11-30' }),
+			bill('minus', { kind: 'takeBack', taxableINR: -1000 }),
+		]);
+		const plain = { lineId: 'silk', quantity: 3 };
+		await TaxInvoiceModel.collection.insertOne({ _id: `${P}ti_back`, lines: [plain] } as never);
+		await CreditNoteModel.collection.insertOne({
+			_id: `${P}cn`,
+			invoiceId: `${P}ti_back`,
+			status: 'issued',
+			kind: 'sales_return',
+			lines: [{ ...plain, quantity: 1 }],
+		} as never);
+		await OrderModel.collection.insertOne({
+			_id: `${P}ord_given`,
+			orderNumber: `${P}given`,
+			salesman: { employeeId: `${P}another` },
+			history: [{ kind: 'salesman', at }],
+		} as never);
+		// Its salesman was never changed, so it isn't read: what it says of them plays no part.
+		await OrderModel.collection.insertOne({
+			_id: `${P}ord_kept`,
+			orderNumber: `${P}kept`,
+			salesman: null,
+			history: [{ kind: 'placed', at }],
+		} as never);
+		const month = (context?: TransactionContext) =>
+			repository.salesBetween(seller, '2026-12-01', '2026-12-31', context);
+		// The one kept, and two of the three pieces.
+		expect(await month()).toBe(3000);
+		// A credit note of the same step is counted too.
+		await new MongoTransactionManager().withTransaction(async (context) => {
+			await CreditNoteModel.updateOne(
+				{ _id: `${P}cn` },
+				{ $set: { status: 'cancelled' } },
+				{ session: sessionFrom(context) },
+			).exec();
+			expect(await month(context)).toBe(4000);
+		});
 	});
 
 	it('ticks the Salesman line on our tax invoice formats after Order date, once', async () => {

@@ -993,7 +993,7 @@ describe('Inbox Gmail drafts and Undo Send (C2, C4)', () => {
 		expect(page.saveState()).toBe('conflict');
 		page.keepMine();
 		await vi.waitFor(() => expect(page.saveState()).toBe('saved'));
-		expect(gateway.saveDraft.mock.calls.at(-1)?.[2]).not.toHaveProperty('version');
+		expect(gateway.saveDraft.mock.calls.at(-1)?.[2]).toMatchObject({ version: null });
 		gateway.saveDraft.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 412 })));
 		await page.saveNow();
 		gateway.draft.mockReturnValueOnce(of(gmailDraft({ text: 'Theirs', version: 'v9', inReplyTo: '<m1@x>' })));
@@ -1151,7 +1151,10 @@ describe('Inbox saved replies (C3)', () => {
 		page.manageReplies();
 		expect(modals.open).toHaveBeenCalled();
 		page.openReplyEditor(null);
-		expect(page.replyEdit()).toEqual({ id: null, scope: 'personal', title: '', body: '' });
+		expect(page.replyEdit()).toEqual({
+			...{ id: null, scope: 'personal', title: '', body: '' },
+			expectedUpdatedAt: null,
+		});
 		await page.saveReply();
 		expect(gateway.createSavedReply).not.toHaveBeenCalled();
 		page.editReply('title', 'Delivery');
@@ -1170,13 +1173,36 @@ describe('Inbox saved replies (C3)', () => {
 		page.openReplyEditor(reply('r1') as never);
 		page.editReply('title', 'Renamed');
 		await page.saveReply();
-		expect(gateway.updateSavedReply).toHaveBeenCalledWith('mbx-care', 'r1', { title: 'Renamed', body: 'Text r1' });
+		expect(gateway.updateSavedReply).toHaveBeenCalledWith('mbx-care', 'r1', {
+			...{ title: 'Renamed', body: 'Text r1' },
+			expectedUpdatedAt: '2026-11-19T10:00:00.000Z',
+		});
 
 		page.replyToDelete.set(reply('r1') as never);
 		await page.deleteReply(reply('r1') as never);
 		expect(gateway.deleteSavedReply).toHaveBeenCalledWith('mbx-care', 'r1');
 		expect(page.replyToDelete()).toBeNull();
 		expect(page.announcement()).toBe('inbox_reply_deleted');
+	});
+
+	it('saves a reply once however often it is pressed, and keeps what was typed when somebody else saved it first', async () => {
+		const { page, gateway, query } = composing();
+		const answer = new Subject<never>();
+		gateway.updateSavedReply.mockReturnValueOnce(answer);
+		page.openReplyEditor(reply('r1') as never);
+		page.editReply('title', 'Mine');
+		const first = page.saveReply();
+		expect(page.replySaving()).toBe(true);
+		await page.saveReply();
+		expect(gateway.updateSavedReply).toHaveBeenCalledTimes(1);
+		speak();
+		refused(409, 'stale_revision').subscribe(answer);
+		await first;
+		expect(page.replySaving()).toBe(false);
+		expect(page.replyProblem()).toEqual({ key: 'ship_err_stale_revision', params: {} });
+		expect(page.replyEdit()?.title).toBe('Mine');
+		// The list behind it shows theirs, so opening the reply again starts from it.
+		expect(query.refetch).toHaveBeenCalledTimes(1);
 	});
 
 	it('says when a reply could not be saved or deleted, and keeps what was typed', async () => {

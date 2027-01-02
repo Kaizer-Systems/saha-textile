@@ -125,7 +125,10 @@ const archive: ZipArchivePort = {
 	},
 };
 
-function harness(state: MediaZipRecord['state'] = 'adding', options: { failOn?: string; cancelAfter?: number } = {}) {
+function harness(
+	state: MediaZipRecord['state'] = 'adding',
+	options: { failOn?: string; cancelAfter?: number; madeElsewhereAfter?: number } = {},
+) {
 	let clock = Date.parse('2026-11-16T10:00:00.000Z');
 	const record: MediaZipRecord = {
 		id: 'zip_1',
@@ -164,6 +167,7 @@ function harness(state: MediaZipRecord['state'] = 'adding', options: { failOn?: 
 				async *readStream(key: string) {
 					reads += 1;
 					if (options.cancelAfter && reads > options.cancelAfter) record.state = 'cancelled';
+					if (options.madeElsewhereAfter && reads > options.madeElsewhereAfter) record.state = 'ready';
 					if (key === options.failOn) throw new Error('Spaces did not answer');
 					yield new TextEncoder().encode(key);
 				},
@@ -205,6 +209,16 @@ describe('buildZip — the worker writes the .zip into Spaces (A30, A48)', () =>
 		expect(run.deleted).toContain('zips/zip_1.zip');
 		expect(run.record.state).toBe('cancelled');
 	});
+
+	it.each([undefined, 'media/med_4/original'])(
+		'leaves the file another run of the same .zip has finished meanwhile (failing on %s)',
+		async (failOn) => {
+			const run = harness('adding', { madeElsewhereAfter: 1, ...(failOn ? { failOn } : {}) });
+			await buildZip(run.deps, { zipId: 'zip_1' });
+			expect(run.record.state).toBe('ready');
+			expect(run.deleted).toEqual([]);
+		},
+	);
 
 	it('a failure is recorded with its reason and leaves nothing stored; a .zip not being made is left alone', async () => {
 		const run = harness('adding', { failOn: 'media/med_2/original' });

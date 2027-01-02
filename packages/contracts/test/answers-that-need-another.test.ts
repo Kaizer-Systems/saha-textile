@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+	AdminUserLocationsUpdate,
 	AdminUserLocationsWrite,
 	bankInvoiceOf,
 	bankOfFeeInvoice,
@@ -70,6 +71,13 @@ describe('extra permissions and places of work', () => {
 		expect(
 			problemsOf(AdminUserLocationsWrite.safeParse({ worksAt: ['loc_1', 'loc_2'], looksAt: ['loc_2'] })),
 		).toEqual([['place_marked_twice', '']]);
+		// A person's own card names the copy it was filled from too, and keeps the rule above.
+		const card = { worksAt: ['loc_1'], expectedUpdatedAt: null };
+		expect(AdminUserLocationsUpdate.parse(card).expectedUpdatedAt).toBeNull();
+		expect(problemsOf(AdminUserLocationsUpdate.safeParse({ ...card, looksAt: ['loc_1'] }))).toEqual([
+			['place_marked_twice', ''],
+		]);
+		expect(AdminUserLocationsUpdate.safeParse({ worksAt: ['loc_1'] }).success).toBe(false);
 	});
 });
 
@@ -114,10 +122,13 @@ describe('GST writes', () => {
 		lastPeriod: '2026-03',
 		credit: { igst: 5_000, cgst: 0, sgst: 0 },
 		toReclaim: none,
+		expectedUpdatedAt: null,
 	};
 
 	it('starts a GSTIN’s credit from the last return filed elsewhere, a month before this one', () => {
 		expect(GstOpeningWrite.safeParse(opening).success).toBe(true);
+		// It says which record it changes, or that there was none.
+		expect(GstOpeningWrite.safeParse({ ...opening, expectedUpdatedAt: undefined }).success).toBe(false);
 		for (const lastPeriod of [null, '2026-04', '2026-05'])
 			expect(problemsOf(GstOpeningWrite.safeParse({ ...opening, lastPeriod }))).toEqual([
 				['opening_last_period', 'lastPeriod'],

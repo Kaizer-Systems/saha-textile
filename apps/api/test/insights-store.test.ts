@@ -201,10 +201,17 @@ describe('charts', () => {
 
 	it('lists the charts the viewer may see', async () => {
 		const { service } = store(
-			fakeRepo({ charts: vi.fn(async () => [chart, { ...chart, id: 'c2', ownerId: 'u-other' }]) }),
+			fakeRepo({
+				charts: vi.fn(async () => [
+					{ ...chart, ownerName: 'Before' },
+					{ ...chart, id: 'c2', ownerId: 'u-other', ownerName: 'Gone since' },
+				]),
+			}),
 		);
 		expect((await service.charts(MANAGER)).items.map((item) => [item.id, item.mine])).toEqual([['c1', true]]);
-		expect((await service.charts(OWNER)).items).toHaveLength(2);
+		// Each maker by the name they have now; the one kept stands when the account is gone.
+		const names = (await service.charts(OWNER)).items.map((item) => item.ownerName);
+		expect(names).toEqual(['Manager', 'Gone since']);
 	});
 
 	it('answers a second save of a chart with it as it is now', async () => {
@@ -339,11 +346,21 @@ describe('boards', () => {
 
 	it('lists boards with whether each is mine and my home', async () => {
 		const { service } = store(
-			fakeRepo({ boards: vi.fn(async () => [board, { ...board, id: 'b2', openTo: 'me', ownerId: 'u-y' }]) }),
+			fakeRepo({
+				boards: vi.fn(async () => [
+					{ ...board, ownerName: 'Before' },
+					{ ...board, id: 'b2', openTo: 'me', ownerId: 'u-y' },
+				]),
+			}),
 		);
 		expect(
-			(await service.boards(principal([], 'u-x'))).items.map((item) => [item.id, item.mine, item.home]),
-		).toEqual([['b1', false, true]]);
+			(await service.boards(principal([], 'u-x'))).items.map((item) => [
+				item.id,
+				item.mine,
+				item.home,
+				item.ownerName,
+			]),
+		).toEqual([['b1', false, true, 'Manager']]);
 	});
 
 	it('makes a board, home or not', async () => {

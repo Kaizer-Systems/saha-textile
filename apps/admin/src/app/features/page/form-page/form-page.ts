@@ -153,6 +153,7 @@ export class FormPage {
 		try {
 			const saved = await lastValueFrom(
 				this.gateway.save(row.page.slug, {
+					expectedUpdatedAt: row.page.updatedAt,
 					title: this.fields.text('title'),
 					content: this.fields.text('content'),
 					metaTitle: this.fields.text('meta_title'),

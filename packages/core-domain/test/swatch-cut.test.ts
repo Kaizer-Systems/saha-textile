@@ -245,6 +245,28 @@ describe('cutSwatch: the worker’s cut job', () => {
 		expect(shown.updated).toEqual([]);
 	});
 
+	it('a cut that waited to be cut again and can’t be is ready again with the pictures it has', async () => {
+		const waiting = {
+			derivatives: [{ storageKey: 'a' }],
+			versions: [
+				{ id: 'swatch_1x1.as_is', state: 'making' },
+				{ id: 'old.as_is', state: 'failed' },
+			],
+		};
+		for (const over of [{ length: 101 * 1024 * 1024 }, { photo: null }]) {
+			const run = setup({ cut: waiting, ...over });
+			expect(await cutSwatch(run.deps, { assetId: 'med_2' })).not.toMatchObject({ status: 'made' });
+			expect(run.updated).toEqual([
+				{
+					versions: [
+						{ id: 'swatch_1x1.as_is', state: 'ready' },
+						{ id: 'old.as_is', state: 'failed' },
+					],
+				},
+			]);
+		}
+	});
+
 	it('stops when the cut or its photo is gone, and passes on a failed run', async () => {
 		expect(await cutSwatch(setup({ cut: null }).deps, { assetId: 'med_2' })).toEqual({ status: 'gone' });
 		expect(
@@ -295,7 +317,7 @@ describe('replaced cuts are deleted once nothing uses them (owner, 22 Nov 2026)'
 				assets: {
 					findById: vi.fn(async () => row as never),
 					countReferences: vi.fn(async () => references),
-					hardDelete: vi.fn(async () => undefined),
+					hardDelete: vi.fn(async () => true),
 				},
 				storage: { getUrl: (key: string) => `https://cdn.test/${key}` },
 				queue: { enqueue: vi.fn(async (job: unknown) => void jobs.push(job)) },

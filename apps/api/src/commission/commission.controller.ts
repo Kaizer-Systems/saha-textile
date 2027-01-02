@@ -18,6 +18,7 @@ import {
 	AdminCommissionRuleSetDetail,
 	AdminCommissionWhere,
 	CommissionException,
+	CommissionExceptionUpdate,
 	CommissionExceptionWrite,
 	CommissionMonthQuery,
 	CommissionMonthView,
@@ -243,10 +244,11 @@ export class AdminCommissionController {
 	@ApiOperation({ operationId: 'saveCommissionException', summary: 'Change a commission exception' })
 	saveException(
 		@Param('id') id: string,
-		@Body(new ZodValidationPipe(CommissionExceptionWrite)) body: CommissionExceptionWrite,
+		@Body(new ZodValidationPipe(CommissionExceptionUpdate))
+		{ expectedUpdatedAt, ...body }: CommissionExceptionUpdate,
 		@Principal() principal: AuthenticatedPrincipal | undefined,
 	) {
-		return this.rules.saveException(id, body, actor(principal));
+		return this.rules.saveException(id, body, actor(principal), expectedUpdatedAt);
 	}
 
 	@Delete('exceptions/:id')

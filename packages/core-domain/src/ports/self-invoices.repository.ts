@@ -24,7 +24,7 @@ export interface SelfInvoiceRepository {
 	/** Refused with `self_invoice_changed` when someone saved it since `expectedVersion`; the stored version goes up by one. */
 	save(invoice: SelfInvoice, expectedVersion: number, context?: TransactionContext): Promise<SelfInvoice>;
 	/** Drafts only. */
-	removeDraft(id: string): Promise<boolean>;
+	removeDraft(id: string, context?: TransactionContext): Promise<boolean>;
 	/** With a transaction, as that transaction sees them: who judges by them issues in it. */
 	forSupplier(supplierId: string, context?: TransactionContext): Promise<SelfInvoice[]>;
 	/** Issued self-invoices with anything left on them; those made for an expense bill are left out (the bill is owed). */

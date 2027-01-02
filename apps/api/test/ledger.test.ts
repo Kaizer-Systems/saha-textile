@@ -573,6 +573,31 @@ describe('general ledger (accounts brief Q, T, D10)', () => {
 		await expect(service.takeOverDocument('voucher', 'jv_1', manager)).rejects.toBeInstanceOf(ForbiddenException);
 	});
 
+	it('names who made a draft as they are called now, and by the name kept when the account is gone', async () => {
+		const admins = { findById: async (id: string) => (id === 'adm_gone' ? null : { displayName: 'Asha Roy' }) };
+		const { service, books } = setup({ admins });
+		const write = {
+			kind: 'journal' as const,
+			date: '2026-11-05',
+			narration: 'x',
+			lines: [],
+			reverseOn: null,
+			attachments: [],
+			expectedUpdatedAt: null,
+		};
+		const made = await service.saveDraft(null, write, owner);
+		for (const [id, createdBy] of [
+			['vd_mine', 'adm_owner'],
+			['vd_gone', 'adm_gone'],
+			['vd_none', null],
+		] as const)
+			books.drafts.set(id, { ...made, id, createdBy, createdByName: 'Asha Sen' });
+		books.drafts.delete(made.id);
+		const names = (await service.drafts()).map((draft) => draft.createdByName);
+		expect(names).toEqual(['Asha Roy', 'Asha Sen', 'Asha Sen']);
+		expect((await service.draft('vd_mine')).createdByName).toBe('Asha Roy');
+	});
+
 	it('saves a half-filled draft, then posts it with its attachment and uses the draft up', async () => {
 		const { service, books } = setup();
 		const draft = await service.saveDraft(
@@ -700,6 +725,10 @@ describe('general ledger (accounts brief Q, T, D10)', () => {
 		).rejects.toThrow('group_unknown');
 		const ledger = await service.addLedger({ name: 'Electricity', groupId: group.id, active: true } as never, null);
 		expect(ledger.roles).toEqual([]);
+		// The second answer to a group or a ledger that was added, and none for one that isn't there.
+		expect([await service.group(group.id), await service.one(ledger.id)]).toEqual([group, ledger]);
+		await expect(service.group('grp_x')).rejects.toMatchObject({ status: 404 });
+		await expect(service.one('led_x')).rejects.toMatchObject({ status: 404 });
 		// The system adds a ledger with the roles it plays (payroll's expense heads, owner 29 Nov 2026).
 		const bonus = { name: 'Bonus', groupId: group.id, active: true } as never;
 		expect((await service.addLedger(bonus, null, ['bonus_expense'])).roles).toEqual(['bonus_expense']);

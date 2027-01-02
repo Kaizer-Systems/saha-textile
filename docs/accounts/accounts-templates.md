@@ -3,7 +3,7 @@ title: Accounts templates
 description: Charts of accounts, tax rule sets and report layouts kept as templates with a reference code and dated versions, unlocked by the kind of company; the company's books are installed from them.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 search_keywords: accounts templates chart of accounts template reference code version shared exclusive locked kind of business proprietorship partnership LLP private limited one person company install starter CH-COMMON CH-PROP roles rule dates law dates RS-TDS RS-LIMITS RS-GST RS-HSN-RATES RS-STOCK RS-CARO RS-YEARS RS-DOC-FIELDS RS-CASH-EXCEPTIONS deductor turnover books start release step law updates waiting not now always ask installed by
 source_of_truth:
     - packages/contracts/src/accounts-templates.ts
@@ -174,7 +174,7 @@ Two checks keep a statement from silently falling short:
 
 ## Roles
 
-Settings › Accounts templates › **Roles** (`/setting/accounts-templates/roles`) lists every role the engine posts to, by name in words (a role a template adds without words reads from its key), the ledger or group playing it in this company's books, the installed chart template that set it (`CH-COMMON v2`), and a problem when none or two play it. A super admin may point a ledger role at another ledger: the chosen ledger plays it and the others stop, in one step, so that at every moment a ledger plays it (a ledger left with no role is stored with `roles: ['none']`, since an empty list falls back to its system key). Each change is in the edit log (`accounts.role.point`).
+Settings › Accounts templates › **Roles** (`/setting/accounts-templates/roles`) lists every role the engine posts to, by name in words (a role a template adds without words reads from its key), the ledger or group playing it in this company's books, the installed chart template that set it (`CH-COMMON v2`), and a problem when none or two play it. A super admin may point a ledger role at another ledger: the chosen ledger plays it and the others stop, in one step, so that at every moment a ledger plays it (a ledger left with no role is stored with `roles: ['none']`, since an empty list falls back to its system key). Given to two ledgers by two people at the same moment, the role ends with the one pressed last. Each change is in the edit log (`accounts.role.point`).
 
 ## Versions
 

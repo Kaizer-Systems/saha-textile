@@ -3,12 +3,15 @@ import { randomUUID } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import type { AuditLog, EmailPictureList, EmailPictureQuery } from '@saha-textile/contracts';
 import {
+	FILES_WAIT_MS,
 	isFirstHomeEmailPictureKey,
 	type AdminUserRepository,
 	type AuditLogRepository,
 	type EmailPictureRepository,
 	type MediaJobQueuePort,
 	type StoragePort,
+	type TransactionContext,
+	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
 import {
@@ -17,6 +20,7 @@ import {
 	EMAIL_PICTURE_REPOSITORY,
 	MEDIA_JOB_QUEUE,
 	STORAGE_PORT,
+	TRANSACTION_MANAGER,
 } from '../infra/tokens';
 
 /** Rows a page of Clean up › Email pictures holds. */
@@ -35,6 +39,8 @@ export class EmailPicturesService {
 		@Inject(MEDIA_JOB_QUEUE) private readonly queue: MediaJobQueuePort,
 		@Inject(AUDIT_LOG_REPOSITORY) private readonly audit: AuditLogRepository,
 		@Inject(ADMIN_USER_REPOSITORY) private readonly admins: Pick<AdminUserRepository, 'findById'>,
+		/** Not optional where the app wires it. */
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort | null = null,
 	) {}
 
 	async list(query: EmailPictureQuery, now = new Date()): Promise<EmailPictureList> {
@@ -71,12 +77,11 @@ export class EmailPicturesService {
 		const found = (await this.pictures.findByKeys(keys)).filter((row) => !isFirstHomeEmailPictureKey(row.key));
 		if (!found.length) return { deleted: 0, bytes: 0 };
 		const gone = found.map((row) => row.key);
-		await this.queue.enqueue({
-			type: 'delete-objects',
-			keys: gone,
-			urls: gone.map((key) => this.storage.getUrl(key)),
-		});
-		await this.pictures.remove(gone);
+		// Asked for first, so that a stop leaves no file behind; the files go once their rows have gone.
+		await this.queue.enqueue(
+			{ type: 'delete-objects', keys: gone, urls: gone.map((key) => this.storage.getUrl(key)) },
+			{ delayMs: FILES_WAIT_MS },
+		);
 		const bytes = found.reduce((sum, row) => sum + row.bytes, 0);
 		const entry: AuditLog = {
 			id: `audit_${randomUUID()}`,
@@ -95,7 +100,11 @@ export class EmailPicturesService {
 			userAgentHash: null,
 			createdAt: new Date().toISOString(),
 		};
-		await this.audit.append(entry);
+		const save = async (context?: TransactionContext) => {
+			await this.pictures.remove(gone);
+			await this.audit.append(entry, context);
+		};
+		await (this.transactions ? this.transactions.withTransaction(save) : save());
 		return { deleted: gone.length, bytes };
 	}
 }

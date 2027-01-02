@@ -17,6 +17,7 @@ import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
 	InboxAllQuery,
 	InboxBulkRequest,
+	InboxDraftUpdate,
 	InboxDraftWrite,
 	InboxLabelId,
 	InboxLabelWrite,
@@ -28,7 +29,7 @@ import {
 	MailboxSignatureWrite,
 	MailboxVacationWrite,
 	SavedReplyCreate,
-	SavedReplyWrite,
+	SavedReplyUpdate,
 } from '@saha-textile/contracts';
 import type { FastifyReply } from 'fastify';
 
@@ -112,7 +113,7 @@ export class AdminInboxController {
 		@Body(new ZodValidationPipe(MailboxSignatureWrite)) body: MailboxSignatureWrite,
 		@Principal() principal: AuthenticatedPrincipal | undefined,
 	) {
-		return this.settings.saveSignature(me(principal), mailboxId, body.html);
+		return this.settings.saveSignature(me(principal), mailboxId, body);
 	}
 
 	@Get()
@@ -262,7 +263,7 @@ export class AdminInboxController {
 	updateSavedReply(
 		@Param('mailboxId') mailboxId: string,
 		@Param('replyId') replyId: string,
-		@Body(new ZodValidationPipe(SavedReplyWrite)) body: SavedReplyWrite,
+		@Body(new ZodValidationPipe(SavedReplyUpdate)) body: SavedReplyUpdate,
 		@Principal() principal: AuthenticatedPrincipal | undefined,
 	) {
 		return this.savedReplies.update(me(principal), mailboxId, replyId, body);
@@ -322,7 +323,7 @@ export class AdminInboxController {
 	saveDraft(
 		@Param('mailboxId') mailboxId: string,
 		@Param('draftId') draftId: string,
-		@Body(new ZodValidationPipe(InboxDraftWrite)) body: InboxDraftWrite,
+		@Body(new ZodValidationPipe(InboxDraftUpdate)) body: InboxDraftUpdate,
 		@Principal() principal: AuthenticatedPrincipal | undefined,
 	) {
 		return this.inbox.saveDraft(me(principal), mailboxId, draftId, body);

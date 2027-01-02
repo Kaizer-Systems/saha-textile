@@ -53,6 +53,7 @@ export interface NotificationTemplate {
 	/** The MSG91 email template ID (`saha_textile_email_<key>`); null until registered. */
 	emailTemplateId: string | null;
 	status: 'draft' | 'pending_approval' | 'approved' | 'disabled';
+	updatedAt?: string;
 }
 
 /** The edit form of Settings › Notifications: one message, its SMS box, its Email box and the WhatsApp field. */
@@ -70,6 +71,8 @@ export interface NotificationTemplateUpsertInput {
 	/** Left out = the stored MSG91 email template ID stays. */
 	emailTemplateId?: string | null;
 	status?: 'draft' | 'pending_approval' | 'approved' | 'disabled';
+	/** `updatedAt` of the row as it was read; null for a new one. */
+	expectedUpdatedAt: string | null;
 }
 
 /**

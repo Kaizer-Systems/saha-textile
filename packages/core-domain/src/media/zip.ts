@@ -207,6 +207,11 @@ export async function buildZip(deps: ZipBuildDeps, input: { zipId: string }): Pr
 		}
 	}
 
+	/** Nothing is kept of a .zip not made, unless another run of it has: its file has this same name. */
+	const leave = async () => {
+		if ((await deps.zips.find(zip.id))?.state === 'ready') return;
+		await deps.storage.delete(zip.storageKey).catch(() => undefined);
+	};
 	try {
 		const stored = await deps.storage.uploadStream({
 			key: zip.storageKey,
@@ -215,7 +220,7 @@ export async function buildZip(deps: ZipBuildDeps, input: { zipId: string }): Pr
 			signal: stop,
 		});
 		if (stop.aborted) {
-			await deps.storage.delete(zip.storageKey).catch(() => undefined);
+			await leave();
 			return 'cancelled';
 		}
 		const readyAt = deps.now();
@@ -227,13 +232,13 @@ export async function buildZip(deps: ZipBuildDeps, input: { zipId: string }): Pr
 			expiresAt: new Date(readyAt.getTime() + ZIP_KEEP_HOURS * 3_600_000).toISOString(),
 		});
 		if (!done) {
-			// Cancelled at the very end: nothing is kept.
-			await deps.storage.delete(zip.storageKey).catch(() => undefined);
+			// Cancelled at the very end.
+			await leave();
 			return 'cancelled';
 		}
 		return 'ready';
 	} catch (error) {
-		await deps.storage.delete(zip.storageKey).catch(() => undefined);
+		await leave();
 		if (stop.aborted) return 'cancelled';
 		await deps.zips.update(zip.id, {
 			state: 'failed',
@@ -251,15 +256,23 @@ export interface ZipSweepDeps {
 	now: () => Date;
 }
 
-/** The hourly sweep: .zip files past their 24 hours, cancelled or failed ones, are deleted and stop counting. */
+/**
+ * The hourly sweep: .zip files past their 24 hours, cancelled or failed ones, are deleted and stop counting. The file goes
+ * first and the record is done last, so one that a stop or a silent storage leaves is found again the next hour.
+ */
 export async function sweepZips(deps: ZipSweepDeps): Promise<number> {
-	const due = await deps.zips.listToSweep(deps.now().toISOString(), ZIP_SWEEP_BATCH);
-	for (const zip of due) {
-		await deps.storage.delete(zip.storageKey).catch(() => undefined);
+	let swept = 0;
+	for (const zip of await deps.zips.listToSweep(deps.now().toISOString(), ZIP_SWEEP_BATCH)) {
+		const deleted = await deps.storage.delete(zip.storageKey).then(
+			() => true,
+			() => false,
+		);
+		if (!deleted) continue;
 		await deps.releaseHold(zip.id);
 		await deps.zips.finishSweep(zip.id, zip.state === 'ready' ? 'expired' : zip.state);
+		swept += 1;
 	}
-	return due.length;
+	return swept;
 }
 
 /** What the API shows of a record: everything but who asked, the picks and the storage key. */

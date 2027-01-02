@@ -5,6 +5,7 @@ import { dateRefusal } from '@core/date-rules/date-refusal';
 import { apiIssueParams, rupees } from '@core/purchasing/purchasing-format';
 import { monthName } from '@features/accounts/accounts-overview';
 import { BookOnDeclined } from '@features/accounts/book-on';
+import { saidRefusalKey } from '@shared/util/said-refusals';
 
 import type { TranslocoService } from '@jsverse/transloco';
 import type { StatutoryReturn } from '@saha-textile/contracts';
@@ -76,7 +77,7 @@ export function payrollRefusal(
 	return (
 		(books && say(books.key, books.params)) ??
 		say(`payroll_problem_${code}`, Object.fromEntries(params)) ??
-		transloco.translate('payroll_problem_failed')
+		transloco.translate(saidRefusalKey(error) ?? 'payroll_problem_failed')
 	);
 }
 

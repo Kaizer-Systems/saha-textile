@@ -553,6 +553,28 @@ describe('saved reports: who may open them (V2, U1)', () => {
 		expect(await ids(undefined)).toEqual([]);
 	});
 
+	it('names each maker as they are called now, and by the name kept when the account is gone', async () => {
+		const { service, store } = build({
+			definitions: [
+				definition('rpt_mine', { createdByName: 'Rina Sen' }),
+				definition('rpt_all', { createdBy: 'adm_b', createdByName: 'Gone since', openTo: 'all' }),
+				definition('rpt_old', { createdBy: null, createdByName: 'Nobody', openTo: 'all' }),
+			],
+		});
+		const names = (await service.list(person('adm_a') as never)).map((row) => row.createdByName);
+		expect(names).toEqual(['Rina Das', 'Gone since', 'Nobody']);
+		expect((await service.get('rpt_mine', person('adm_a'))).createdByName).toBe('Rina Das');
+		const {
+			id: _id,
+			createdBy: _by,
+			createdByName: _name,
+			createdAt: _at,
+			updatedAt: _now,
+			...write
+		} = store.get('rpt_mine') as ReportDefinition;
+		expect((await service.update('rpt_mine', write, person('adm_a'))).createdByName).toBe('Rina Das');
+	});
+
 	it('opens a report the person may open, and refuses one that doesn’t exist or isn’t theirs', async () => {
 		const { service } = build({ definitions: saved });
 		expect((await service.get('rpt_roles', person('adm_c'))).id).toBe('rpt_roles');
@@ -581,7 +603,7 @@ describe('saving, changing and deleting a report (V2)', () => {
 	it('saves a report named after its maker: display name, email, username, else their id', async () => {
 		const { service, definitions } = build();
 		const created = await service.create(write(), person('adm_a'), now);
-		expect(definitions.insert).toHaveBeenCalledWith(created);
+		expect(definitions.insert).toHaveBeenCalledWith(created, {});
 		expect(created).toMatchObject({
 			name: 'Margin by buyer',
 			createdBy: 'adm_a',

@@ -56,7 +56,7 @@ function setup({ wired = true } = {}) {
 			'adm_1',
 			rows.get(id)?.updatedAt ?? null,
 		);
-	return { save, nameHome, follow };
+	return { save, rows, nameHome, follow };
 }
 
 describe('the home registration', () => {
@@ -97,5 +97,19 @@ describe('the home registration', () => {
 		await save('gst_a', '19');
 		expect(nameHome).toHaveBeenCalledExactlyOnceWith('gst_a', undefined);
 		expect(follow).not.toHaveBeenCalled();
+	});
+
+	it('keeps the names it had before when its terms are saved', async () => {
+		const { save, rows } = setup({ wired: false });
+		await save('gst_a', '19');
+		const names = [
+			{
+				...{ id: 'first', kind: 'first' as const, from: null, legalName: 'K.R. Traders', tradeName: '' },
+				...{ recordedAt: '2026-04-02T05:00:00.000Z', recordedBy: null, reason: null },
+			},
+		];
+		rows.set('gst_a', { ...(rows.get('gst_a') as GstRegistration), names });
+		await save('gst_a', '19', false);
+		expect(rows.get('gst_a')).toMatchObject({ active: false, names });
 	});
 });

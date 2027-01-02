@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { ConflictException, ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import {
 	type FileImport,
-	type FileImportAnswered,
+	type FileImportAnswer,
 	type FileImportParts,
 	type FileImportRows,
 	FILE_IMPORT_PAGE,
@@ -123,10 +123,10 @@ export class FileImportsService {
 	answer(
 		id: string,
 		row: number,
-		says: FileImportAnswered['says'],
+		given: FileImportAnswer,
 		principal: AuthenticatedPrincipal,
 	): Promise<FileImportView> {
-		return this.pressed(id, principal, () => this.desk.answer(id, row, says, principal.userId));
+		return this.pressed(id, principal, () => this.desk.answer(id, row, given, principal.userId));
 	}
 
 	bringIn(id: string, choices: number, principal: AuthenticatedPrincipal): Promise<FileImportView> {

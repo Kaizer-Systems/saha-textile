@@ -1,6 +1,6 @@
 import type {
 	FileImport,
-	FileImportAnswered,
+	FileImportAnswer,
 	FileImportKind,
 	FileImportState,
 	FileImportTrouble,
@@ -18,7 +18,7 @@ import {
 import { enterState } from './import-engine';
 import { afterEvent, type FileImportEvent } from './import-table';
 import { nextTryMs } from './import-pace';
-import { sumsBetween, sumsWith } from './import-sums';
+import { inOneOrder, sumsBetween, sumsWith } from './import-sums';
 import type { ImportCounting, ImportKind } from './import-work';
 
 /** Why something a person asked for isn't done, as a code; its words are the API's. */
@@ -53,9 +53,13 @@ const PART_SECONDS = 3_600;
 /** An upload nobody goes on with is given up after this. */
 const NOTHING_ARRIVED_MS = 24 * 3_600_000;
 
+/** Now, and in any case later than the answer before it: two answers to one row are never taken for the same one. */
+const after = (before: string | undefined, now: Date): string =>
+	new Date(Math.max(now.getTime(), before ? Date.parse(before) + 1 : 0)).toISOString();
+
 export interface ImportDeskParts {
 	readonly imports: FileImportRepository;
-	readonly rows: Pick<FileImportRowRepository, 'answer'>;
+	readonly rows: Pick<FileImportRowRepository, 'asked' | 'answer'>;
 	readonly files: Pick<
 		StoragePort,
 		| 'startMultipartUpload'
@@ -291,10 +295,16 @@ export class FileImportDesk {
 	}
 
 	/**
-	 * What a person says to a marked row, whether it needs an answer or not. Everybody's other answers stay. What comes in is
-	 * counted on by what this row comes in with now, less what it came in with before.
+	 * What a person says to a marked row, whether it needs an answer or not. Everybody's other answers stay, and one that
+	 * somebody gave to this row after the person looked is never written over. What comes in is counted on by what the row
+	 * comes in with now, less what it came in with before.
 	 */
-	async answer(id: string, row: number, says: FileImportAnswered['says'], by: string | null): Promise<FileImport> {
+	async answer(
+		id: string,
+		row: number,
+		{ says, expectedUpdatedAt }: FileImportAnswer,
+		by: string | null,
+	): Promise<FileImport> {
 		return this.parts.transactions.withTransaction(async (context) => {
 			const file = await this.parts.imports.find(id, context);
 			if (!file) throw new ImportRefusedError('import_not_found');
@@ -302,10 +312,15 @@ export class FileImportDesk {
 				throw new ImportRefusedError('import_not_now', file);
 			const kind = this.kindOf(file);
 			if (!kind.answerFits(says)) throw new ImportRefusedError('import_answer_unfit', file);
-			const at = this.parts.now().toISOString();
-			const answer = { says, by, at };
-			const before = await this.parts.rows.answer(id, row, answer, context);
+			const before = await this.parts.rows.asked(id, row, context);
 			if (!before) throw new ImportRefusedError('import_row_not_asked', file);
+			const stands = before.answer;
+			// Pressed again after its answer got lost, or two people say the same: it stands there already.
+			if (stands && inOneOrder(stands.says) === inOneOrder(says)) return file;
+			if ((stands?.at ?? null) !== expectedUpdatedAt) throw new ImportRefusedError('import_changed', file);
+			const at = after(stands?.at, this.parts.now());
+			const answer = { says, by, at };
+			await this.parts.rows.answer(id, row, answer, context);
 			const from = { state: file.state, run: file.run, choices: file.choices };
 			const more = sumsBetween(kind.comesIn(before), kind.comesIn({ ...before, answer }));
 			const to = {

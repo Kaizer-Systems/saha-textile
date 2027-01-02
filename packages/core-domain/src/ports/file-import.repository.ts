@@ -76,16 +76,15 @@ export interface FileImportRowRepository {
 		rows: readonly Pick<FileImportRow, 'row' | 'marks' | 'match' | 'found' | 'needs'>[],
 		context: TransactionContext,
 	): Promise<void>;
-	/**
-	 * Answers a row a person is shown (`isListed`), in the place of an earlier answer, and gives the row as it stood before;
-	 * null when there is no such row, or nothing is marked in it.
-	 */
+	/** A row a person is shown (`isListed`), as this step finds it; null when there is none, or nothing is marked in it. */
+	asked(importId: string, row: number, context: TransactionContext): Promise<FileImportRow | null>;
+	/** What a person says to it, in the place of an earlier answer. */
 	answer(
 		importId: string,
 		row: number,
 		answer: NonNullable<FileImportRow['answer']>,
 		context: TransactionContext,
-	): Promise<FileImportRow | null>;
+	): Promise<void>;
 	/**
 	 * The rows a person is shown (`isListed`), those that need an answer first; the record says how many there are. They come
 	 * from where they wait, and from where they stay (`keep`) once the import counts and no row waits any more.

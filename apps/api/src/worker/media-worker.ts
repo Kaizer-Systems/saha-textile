@@ -699,7 +699,7 @@ export const composeMediaWorker = async (config: AppConfig) => {
 			imports: new MongoFileImportRepository(),
 			rows: new MongoFileImportRowRepository(),
 			files: storage,
-			transactions: new MongoTransactionManager(),
+			transactions,
 			database: new MongoDatabaseRoom(),
 			// Each kind of file brings how its rows are read, matched and written.
 			works: [],

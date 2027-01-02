@@ -53,6 +53,8 @@ function made(over: { asksForColumns?: boolean; most?: number | null; mostBytes?
 	type Worker = ReturnType<typeof worker>;
 
 	const find = (id: string) => database.imports().find((file) => file.id === id) as FileImport;
+	/** When the answer that stands on a row was given: what somebody who looks at it now has seen. */
+	const saidAt = (id: string, row: number) => database.rowsOf(id).find((one) => one.row === row)?.answer?.at ?? null;
 	const later = (ms: number) => {
 		database.now = new Date(database.now.getTime() + ms);
 	};
@@ -83,7 +85,12 @@ function made(over: { asksForColumns?: boolean; most?: number | null; mostBytes?
 			else if (file.state === 'placing' && file.open) {
 				const row = database.rowsOf(id).find(({ needs, answer }) => needs && !answer);
 				const unreadable = row?.values.amount === null;
-				await desk.answer(id, row?.row ?? 0, unreadable ? { leaveOut: true } : { name: 'Gopal' }, null);
+				await desk.answer(
+					id,
+					row?.row ?? 0,
+					asFirst(unreadable ? { leaveOut: true } : { name: 'Gopal' }),
+					null,
+				);
 			} else if (file.state === 'placing') await desk.bringIn(id, file.choices, null);
 			else if (file.state === 'last_step') {
 				for (const one of await hands.imports.atLastStep(database.now.toISOString())) await desk.lastStep(one);
@@ -91,8 +98,11 @@ function made(over: { asksForColumns?: boolean; most?: number | null; mostBytes?
 		}
 		throw new Error(`It never ended: ${find(id).state}`);
 	};
-	return { storage, database, faults, worker, find, later, brought, goOn };
+	return { storage, database, faults, worker, find, saidAt, later, brought, goOn };
 }
+
+/** An answer by somebody who saw none on that row. */
+const asFirst = (says: Record<string, unknown>) => ({ says, expectedUpdatedAt: null });
 
 /** What the readers are to see of a file once it counts: told by whoever made it, with the answers `goOn` gives. */
 const shown = (file: MadeFile) =>
@@ -956,13 +966,13 @@ describe('what people do with an import', () => {
 		expect(await code(one.desk.bringIn(id, world.find(id).choices, null))).toBe('import_rows_open');
 		expect(needing.length).toBeGreaterThan(1);
 		const [row] = needing;
-		// The same row answered twice at once is answered once more, and counted once.
-		await Promise.all([
-			one.desk.answer(id, row?.row ?? 0, { leaveOut: true }, null),
-			other.desk.answer(id, row?.row ?? 0, { leaveOut: true }, null),
-		]);
-		expect(world.find(id)).toMatchObject({ open: needing.length - 1, choices: 2 });
-		for (const more of needing.slice(1)) await one.desk.answer(id, more.row, { leaveOut: true }, null);
+		// The same said twice at once, and once more after its answer got lost, is one answer.
+		const out = asFirst({ leaveOut: true });
+		const said = [one, other].map(({ desk }) => desk.answer(id, row?.row ?? 0, out, null));
+		expect((await Promise.all(said)).map(({ choices }) => choices)).toEqual([1, 1]);
+		expect(await one.desk.answer(id, row?.row ?? 0, out, null)).toEqual(world.find(id));
+		expect(world.find(id)).toMatchObject({ open: needing.length - 1, choices: 1 });
+		for (const more of needing.slice(1)) await one.desk.answer(id, more.row, out, null);
 		const { choices } = world.find(id);
 		expect(await code(one.desk.bringIn(id, choices - 1, null))).toBe('import_changed');
 		const brought = await Promise.all([
@@ -1065,7 +1075,8 @@ describe('what people do with an import', () => {
 		const marked = world.database.rowsOf(id).find(({ needs, found }) => !needs && found.length);
 		const row = marked?.row ?? 0;
 		// It needed none, so as many as before still do; but what "Bring in" is pressed for has changed.
-		expect(await desk.answer(id, row, { name: 'Rani' }, 'adm_1')).toMatchObject({ open, choices: choices + 1 });
+		const rani = await desk.answer(id, row, asFirst({ name: 'Rani' }), 'adm_1');
+		expect(rani).toMatchObject({ open, choices: choices + 1 });
 		expect(await world.goOn(id, worker)).toMatchObject({ state: 'brought_in' });
 		expect(seen(world.database).filter(({ name }) => name === 'Rani')).toHaveLength(1);
 		expect(world.database.broken).toEqual([]);
@@ -1101,7 +1112,8 @@ describe('what people do with an import', () => {
 			open: 2,
 		});
 		const comesIn = async (row: number, says: Record<string, unknown>) => {
-			const { answered, sums, open } = await worker.desk.answer(id, row, says, 'adm_1');
+			const given = { says, expectedUpdatedAt: world.saidAt(id, row) };
+			const { answered, sums, open } = await worker.desk.answer(id, row, given, 'adm_1');
 			return [Number(answered.amount), Number(sums.amount) + Number(answered.amount), open];
 		};
 		expect(await comesIn(4, { amount: '9950' })).toEqual([9_950, 51_000, 1]);
@@ -1119,6 +1131,35 @@ describe('what people do with an import', () => {
 		expect(world.database.broken).toEqual([]);
 	});
 
+	it('never writes an answer over one that somebody gave after the person looked', async () => {
+		const world = made();
+		const [rani, mita] = [world.worker().desk, world.worker().desk];
+		const worker = world.worker();
+		const id = await world.brought(good(94, 40), worker);
+		await world.goOn(id, worker, 'placing');
+		const row = world.database.rowsOf(id).find(({ needs }) => needs)?.row ?? 0;
+		const stands = () => world.database.rowsOf(id).find((one) => one.row === row)?.answer;
+		// Both looked before anybody had answered.
+		await rani.answer(id, row, asFirst({ amount: '9950' }), 'adm_rani');
+		const ranis = stands();
+		const file = world.find(id);
+		expect(await code(mita.answer(id, row, asFirst({ amount: '100' }), 'adm_mita'))).toBe('import_changed');
+		expect([stands(), world.find(id)]).toEqual([ranis, file]);
+		// Whoever says the same is right, and it stays the answer of whoever said it first.
+		expect(await mita.answer(id, row, asFirst({ amount: '9950' }), 'adm_mita')).toEqual(file);
+		expect(stands()).toEqual(ranis);
+		// Mita looks again, and may change it. The clock stands still here, and yet no two answers look alike.
+		await mita.answer(id, row, { says: { amount: '100' }, expectedUpdatedAt: ranis?.at ?? null }, 'adm_mita');
+		expect(stands()).toMatchObject({ says: { amount: '100' }, by: 'adm_mita' });
+		const again = { says: { amount: '9950' }, expectedUpdatedAt: ranis?.at ?? null };
+		const late = { says: { leaveOut: true }, expectedUpdatedAt: ranis?.at ?? null };
+		for (const given of [again, late, asFirst({ leaveOut: true })])
+			expect(await code(rani.answer(id, row, given, 'adm_rani'))).toBe('import_changed');
+		expect(stands()).toMatchObject({ says: { amount: '100' }, by: 'adm_mita' });
+		expect(world.find(id).choices).toBe(file.choices + 1);
+		expect(world.database.broken).toEqual([]);
+	});
+
 	it('brings in the very sum it showed, over many files and answers in any order, also of two people at once', async () => {
 		for (let start = 200; start < 260; start += 1) {
 			const world = made();
@@ -1129,12 +1170,25 @@ describe('what people do with an import', () => {
 			const below = chance(start);
 			const says = () =>
 				[{ leaveOut: true }, { name: 'Rani' }, { amount: String(below(90_000) - 30_000) }][below(3)] ?? {};
+			/** Every moment at which somebody may have looked at a row, the newest last. */
+			const looks = new Map(marked.map((row) => [row, [null] as (string | null)[]]));
 			for (let turn = 0; turn < 3 * marked.length; turn += 1) {
 				const row = marked[below(marked.length)] ?? 0;
-				// Of two at one moment one may be told that somebody else was first; what stands is counted once.
-				const both = [one, other].slice(below(2)).map(({ desk }) => desk.answer(id, row, says(), null));
+				const seenAt = looks.get(row) ?? [];
+				// Of two at one moment one is told that somebody else was first, unless both say the same.
+				const both = [one, other].slice(below(2)).map(({ desk }) => {
+					const given = { says: says(), expectedUpdatedAt: world.saidAt(id, row) };
+					return desk.answer(id, row, given, null);
+				});
 				const ends = await Promise.allSettled(both);
 				expect(ends.some(({ status }) => status === 'fulfilled')).toBe(true);
+				if (world.saidAt(id, row) !== seenAt.at(-1)) seenAt.push(world.saidAt(id, row));
+				// Whoever looked before that writes over nothing, and is told so.
+				const [stood, old] = [world.find(id), seenAt[below(seenAt.length)] ?? null];
+				const late = { says: { name: `Late ${turn}` }, expectedUpdatedAt: old };
+				if (old === seenAt.at(-1)) continue;
+				expect(await code(other.desk.answer(id, row, late, null))).toBe('import_changed');
+				expect(world.find(id)).toEqual(stood);
 			}
 			// Whoever answers the rest: the sum is the one shown when "Bring in" is pressed.
 			const ready = await world.goOn(id, one, 'bringing');
@@ -1156,22 +1210,23 @@ describe('what people do with an import', () => {
 		for (const press of [
 			desk.giveUp('imp_none'),
 			desk.undo('imp_none', null),
-			desk.answer('imp_none', 1, {}, null),
+			desk.answer('imp_none', 1, asFirst({}), null),
 			desk.uploadParts('imp_none', [1]),
 		])
 			expect(await code(press)).toBe('import_not_found');
 		const id = await world.brought(good(92, 12), worker);
 		expect(await code(desk.undo(id, null))).toBe('import_not_now');
 		expect(await code(desk.bringIn(id, 0, null))).toBe('import_not_now');
-		expect(await code(desk.answer(id, 1, {}, null))).toBe('import_not_now');
+		expect(await code(desk.answer(id, 1, asFirst({}), null))).toBe('import_not_now');
 		expect(await code(desk.uploadParts(id, [1]))).toBe('import_not_now');
 		await world.goOn(id, worker, 'placing');
 		const fine = world.database
 			.rowsOf(id)
 			.find(({ needs, marks, found }) => !needs && !marks.length && !found.length);
-		expect(await code(desk.answer(id, fine?.row ?? 0, {}, null))).toBe('import_answer_unfit');
-		expect(await code(desk.answer(id, fine?.row ?? 0, { leaveOut: true }, null))).toBe('import_row_not_asked');
-		expect(await code(desk.answer(id, 999, { leaveOut: true }, null))).toBe('import_row_not_asked');
+		expect(await code(desk.answer(id, fine?.row ?? 0, asFirst({}), null))).toBe('import_answer_unfit');
+		const out = asFirst({ leaveOut: true });
+		expect(await code(desk.answer(id, fine?.row ?? 0, out, null))).toBe('import_row_not_asked');
+		expect(await code(desk.answer(id, 999, out, null))).toBe('import_row_not_asked');
 	});
 
 	it('goes on with the same file, and refuses another one until the first has ended', async () => {

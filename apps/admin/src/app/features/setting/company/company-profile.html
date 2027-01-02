@@ -31,7 +31,7 @@
 					>
 						<div class="d-flex align-items-center mb-1 gap-2">
 							<input
-								class="form-check-input"
+								class="form-check-input flex-shrink-0"
 								type="radio"
 								name="co_kind"
 								[checked]="f.kind === kind"
@@ -49,7 +49,7 @@
 					<label class="d-block h-100 rounded border p-3 opacity-50">
 						<div class="d-flex align-items-center mb-1 gap-2">
 							<input
-								class="form-check-input"
+								class="form-check-input flex-shrink-0"
 								type="radio"
 								disabled
 							/>
@@ -72,7 +72,7 @@
 					{{ 'co_opens_charts' | transloco }}: @for (c of o.charts; track c.code) { {{ c.name }} v{{ c.version
 					}}@if (!$last) { + } } · {{ 'co_opens_reports' | transloco: { count: o.reports.length } }} · {{
 					'co_opens_tax_rules' | transloco }}: @for (r of o.taxRules; track r.code) { {{ 'co_opens_rule' |
-					transloco: { name: r.name, count: r.entries } }}@if (!$last) { , } }
+					transloco: { name: r.name, count: r.entries } }}{{ $last ? '' : ',' }} }
 				</small>
 				<small class="text-muted d-block mt-1">{{ 'co_opens_locked' | transloco: { count: o.locked } }}</small>
 				@if (kindStays()) {

@@ -11,10 +11,9 @@ import { CartFacade } from '@core/state/cart/cart.facade';
 import { SettingStore } from '@core/state/setting.store';
 import { ProductService } from '@data-access/services/product.service';
 
+import { ProductDetailModal } from './product-detail-modal';
 import bn from '../../../../../../public/assets/i18n/bn.json';
 import en from '../../../../../../public/assets/i18n/en.json';
-
-import { ProductDetailModal } from './product-detail-modal';
 
 /** The lines of the pop-up's facts, in the shop's own words of that language. */
 const facts = (lang: 'en' | 'bn', stock_status: string): string[] => {

@@ -3,10 +3,9 @@ import { TestBed } from '@angular/core/testing';
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { describe, expect, it } from 'vitest';
 
+import { ProductInformation } from './product-information';
 import bn from '../../../../../../../public/assets/i18n/bn.json';
 import en from '../../../../../../../public/assets/i18n/en.json';
-
-import { ProductInformation } from './product-information';
 
 /** The box as the page shows it, one line of text for each fact, in the shop's own words of that language. */
 const facts = (lang: 'en' | 'bn', product: unknown, variation: unknown = null): string[] => {

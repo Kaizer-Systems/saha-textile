@@ -12,10 +12,9 @@ import { CompareStore } from '@core/state/compare/compare.store';
 import { SettingStore } from '@core/state/setting.store';
 import { WishlistStore } from '@core/state/wishlist/wishlist.store';
 
+import { ProductBoxHorizontal } from './product-box-horizontal';
 import bn from '../../../../../../public/assets/i18n/bn.json';
 import en from '../../../../../../public/assets/i18n/en.json';
-
-import { ProductBoxHorizontal } from './product-box-horizontal';
 
 /** The word beside the stars of a card, in the shop's own words of that language; null when the card says none. */
 const stockWord = (lang: 'en' | 'bn', stock_status: string): string | null => {

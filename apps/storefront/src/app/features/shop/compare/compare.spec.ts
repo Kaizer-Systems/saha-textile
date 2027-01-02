@@ -10,10 +10,9 @@ import { CompareStore } from '@core/state/compare/compare.store';
 import { SettingStore } from '@core/state/setting.store';
 import { Breadcrumb } from '@shared/ui/breadcrumb/breadcrumb';
 
+import { Compare } from './compare';
 import bn from '../../../../../public/assets/i18n/bn.json';
 import en from '../../../../../public/assets/i18n/en.json';
-
-import { Compare } from './compare';
 
 const items = [
 	{ slug: 'silk', name: 'Silk', stock_status: 'in_stock', saree_length_m: 5.5, blouse_piece_m: 0.8 },

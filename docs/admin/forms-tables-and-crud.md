@@ -229,6 +229,9 @@ browser's own `<select>`. The same component shows a search box once its list is
   so a theme dropdown's list is cut off under the last rows. A list in such a table is a
   `<select class="form-select">`, unless the rows below always leave room for it (a penalty rule's steps, the rent
   city in an employee's tax details).
+- **Its width.** The box and its open list take the width of their place. In a line (a filter bar, a sentence with a list
+  in it) that is the chosen word alone, and longer options are cut: add `min-w-cls` (220 px at least), or `w-100` beside
+  another field of the same line. A value longer than the box stops before the arrow and is shown whole on hover.
 - **Esc shuts the open list alone.** A pop-up around it stays, with what was typed there, and hears of the next Esc
   (`shared/ui/select/own-escape.ts`).
 - **Its name for a screen reader.** `ariaLabelledby` names the label's `id`. A `<label for>` doesn't reach the

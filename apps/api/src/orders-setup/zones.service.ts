@@ -108,6 +108,13 @@ export class ZonesService {
 			throw new BadRequestException(
 				codedRefusal('revision_required', 'Send the revision you edited', 'revision'),
 			);
+		// Orders keep the code of their day, so a zone keeps the one it was made with; its name can change.
+		if (input.code !== current.code)
+			throw new ConflictException(
+				codedRefusal('zone_code_fixed', 'A zone keeps the code it was made with', 'code', {
+					code: current.code,
+				}),
+			);
 		const rules = await this.withDays(input.rules, current.rules);
 		const rulesChanged = JSON.stringify(current.rules) !== JSON.stringify(rules);
 		if (rulesChanged) ZonesService.refuseCostRules(rules, maySeeCost);
@@ -115,7 +122,6 @@ export class ZonesService {
 		if (current.status === 'live' && problems.length) throw this.problemsRefusal(problems);
 		const next = PriceZone.parse({
 			...current,
-			code: input.code,
 			name: input.name,
 			description: input.description,
 			rules,
@@ -126,7 +132,7 @@ export class ZonesService {
 		const revision = input.revision;
 		const line = { version: next.version, rulesChanged };
 		return refuseStale(
-			() => this.uniqueCode(() => this.saveHolding(next, current, revision, 'zone.update', line), next.code),
+			() => this.saveHolding(next, current, revision, 'zone.update', line),
 			'Someone else saved this zone first',
 		);
 	}

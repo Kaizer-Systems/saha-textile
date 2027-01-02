@@ -242,7 +242,7 @@ describe('the catalogue’s forms', () => {
 		const names = { name: { en: 'Silk' }, description: {}, seoTitle: {}, seoDescription: {} };
 		const category = { ...names, slug: 'silk', parentId: null, alsoUnder: [] };
 		const blouse = { code: 'blouse', label: { en: 'Blouse' }, priceINR: 500 };
-		const old = { sourcePath: '/old', targetPath: '/new', statusCode: 301, reason: 'manual' };
+		const old = { sourcePath: '/old', targetPath: '/new', statusCode: 301 };
 		for (const [schema, form] of [
 			[FaqUpdate, faq],
 			[AdminCategoryUpdate, category],

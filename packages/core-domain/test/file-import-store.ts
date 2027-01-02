@@ -353,7 +353,15 @@ export class Hands implements TransactionManagerPort {
 			this.alive();
 			return this.oldest((file) => file.state === 'arriving' && file.movedAt < before);
 		},
+		// The bell is the API's and the database's: nothing in core asks for it.
+		toTell: async () => [],
 	};
+
+	/** The rows a person is shown: where they wait, or where they stay. */
+	private shown(id: string): FileImportRow[] {
+		const waiting = this.database.rowsOf(id).filter(isShown);
+		return waiting.length ? waiting : this.database.keptOf(id);
+	}
 
 	private oldest(which: (file: FileImport) => boolean): FileImport[] {
 		return this.database
@@ -403,12 +411,16 @@ export class Hands implements TransactionManagerPort {
 				const stands = this.database.read<FileImportRow>(key, this.stepOf(context));
 				this.database.put(key, { ...stands, answer }, this.stepOf(context));
 			}),
-		listed: async (id, { page, pageSize }) => {
-			const waiting = this.database.rowsOf(id).filter(isShown);
-			const all = waiting.length ? waiting : this.database.keptOf(id);
-			const sorted = [...all.filter(({ needs }) => needs), ...all.filter(({ needs }) => !needs)];
-			return sorted.slice((page - 1) * pageSize, page * pageSize);
+		listed: async (id, { page, pageSize, show = 'all' }) => {
+			const all = this.shown(id);
+			const needed = all.filter(({ needs }) => needs);
+			const open = needed.filter(({ answer }) => answer === null);
+			const answered = needed.filter(({ answer }) => answer !== null);
+			const marked = all.filter(({ needs }) => !needs);
+			const asked = { all: [...needed, ...marked], open, answered, marked }[show];
+			return asked.slice((page - 1) * pageSize, page * pageSize);
 		},
+		needed: async (id) => this.shown(id).filter(({ needs }) => needs).length,
 		ends: async (id) => {
 			this.alive();
 			const rows = this.database.rowsOf(id);

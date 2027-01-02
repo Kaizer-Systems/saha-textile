@@ -1,4 +1,4 @@
-import { BillParcels, type ExpenseBill, type PettyExpense } from '@saha-textile/contracts';
+import type { ExpenseBill, PettyExpense } from '@saha-textile/contracts';
 import {
 	BLOCKED_CREDIT_SET,
 	istDay,
@@ -8,26 +8,40 @@ import {
 } from '@saha-textile/core-domain';
 
 import { BillParcelsModel } from '../models/bill-parcels.model';
-import type { AggregateDoc } from '../models/purchasing.model';
 import { MongoCashRepository } from '../repositories/cash.repository';
 import { MongoExpenseBillRepository } from '../repositories/expense-bill.repository';
 import { MongoGeneralLedgerRepository } from '../repositories/ledger.repository';
+import { LinkWithRows } from './parcel-rows-of-their-own';
 import { newestRules, rulesReader } from './reverse-charge-bills-to-check';
 
 const PETTY_PAGE = 200;
 
-/** Parcels two rows of standing courier bills charge for with no reason given (A-53), by the card's own rule. */
+/**
+ * Parcels two rows of standing courier bills charge for with no reason given (A-53), by the card's own rule. It reads the rows
+ * inside each link, where they stood when this step was written: a later one (0152) makes them records of their own.
+ */
 async function parcelsChargedTwice(posted: ReadonlyMap<string, ExpenseBill>): Promise<string[]> {
-	const docs = await BillParcelsModel.find({ expenseBillId: { $in: [...posted.keys()] } })
-		.lean<AggregateDoc[]>()
+	const docs = await BillParcelsModel.find({ expenseBillId: { $in: [...posted.keys()] }, mode: 'itemised' })
+		.lean()
 		.exec();
-	const links = docs.map(({ _id, ...rest }) => BillParcels.parse({ ...rest, id: _id }));
+	const links = docs.map((doc) => {
+		const { expenseBillId, rows } = LinkWithRows.parse(doc);
+		const plain = rows.flatMap(({ shipmentId, reason, trackingNumber }) =>
+			shipmentId && !reason ? [{ id: trackingNumber, shipmentId }] : [],
+		);
+		return { expenseBillId, plain };
+	});
+	const charges = links.flatMap(({ expenseBillId, plain }) =>
+		plain.map(({ shipmentId }) => ({
+			shipmentId,
+			expenseBillId,
+			plain: plain.filter((row) => row.shipmentId === shipmentId).length,
+		})),
+	);
 	const nameOf = (id: string) => posted.get(id)?.number ?? id;
-	return links.flatMap((link) => {
-		// A repeated row is named by its place among the link's own rows.
-		const repeated = new Set(repeatedRows(link, links).map(({ row }) => row));
-		const rows = link.rows.filter((_, at) => repeated.has(at)).map((row) => row.trackingNumber);
-		return rows.length ? [`${nameOf(link.expenseBillId)} (${[...new Set(rows)].join(', ')})`] : [];
+	return links.flatMap(({ expenseBillId, plain }) => {
+		const rows = repeatedRows(plain, charges, expenseBillId).map(({ row }) => row);
+		return rows.length ? [`${nameOf(expenseBillId)} (${[...new Set(rows)].join(', ')})`] : [];
 	});
 }
 

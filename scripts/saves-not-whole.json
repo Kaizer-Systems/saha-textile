@@ -270,7 +270,15 @@
 		},
 		{
 			"in": ["ContactMessagesService.deliver"],
-			"reason": "The message is claimed, Gmail is asked, and its answer is saved in one step. After a stop the hold runs out, and the next try looks for the message in the mailbox first."
+			"reason": "The message is claimed, Gmail is asked, and its answer is saved in one step. After a stop the hold runs out, and the next try looks for the message in a connected mailbox first. Where nobody can look, the same mail is placed again, with the same Message-ID."
+		},
+		{
+			"in": ["ContactMessagesService.sweep"],
+			"reason": "Each message is delivered by itself, under its own hold. After a stop the next round takes the rest."
+		},
+		{
+			"in": ["ContactMessagesService.onModuleInit"],
+			"reason": "The round delivers, then the log names the messages that are deleted soon, and they are marked as named. Neither needs the other. After a stop the next round does the rest; a message named but not marked is named once more."
 		},
 		{
 			"in": ["InboxService.dispatchDue"],
@@ -826,10 +834,6 @@
 			"reason": "Each waiting Go Live leaves the list in a step of its own, with what becomes of it. After a stop the next minute takes the rest."
 		},
 		{
-			"in": ["ContactMessagesService.sweep"],
-			"reason": "Each message is delivered by itself, under its own hold. After a stop the next round takes the rest."
-		},
-		{
 			"in": ["InboxService.summary"],
 			"reason": "Each mailbox keeps by itself when its mail was last counted. After a stop the next count writes it."
 		},
@@ -1003,15 +1007,13 @@
 		{
 			"in": ["FileImportRounds.lastSteps", "FileImportRounds.forgotten"],
 			"reason": "Each import is a matter of its own, in one step. After a stop the next round finds the ones that are left."
+		},
+		{
+			"in": ["giveParcelRowsRecords"],
+			"reason": "The rows of one bill and the mark that they were moved are one step. After a stop the release step runs again and finds the bills that are left; until then a bill's rows stand in its link, where they were."
 		}
 	],
 	"toDo": {
-		"api/delivery-bills": {
-			"several": {
-				"DeliveryBillsService.upload": 2
-			},
-			"each": []
-		},
 		"api/gift-cards": {
 			"several": {
 				"GiftCardsService.issueClaimed": 4,

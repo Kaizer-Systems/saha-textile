@@ -289,6 +289,7 @@ const KNOWN_PROBLEMS = new Set([
 	'premade_locked',
 	'courier_not_connected',
 	'abroad_policy_not_built',
+	'home_country_fixed',
 	'rule_set_not_active',
 	'rule_set_wrong_zone',
 	'unknown_product',

@@ -1059,7 +1059,7 @@ The owner approved the Bengali plan (revision 3) as recommended. This replaces t
 - **The admin home Total Stores tile counts active stores**; the vendor Top Stores panel is removed.
 - **Email:** MSG91 email is for OTPs and the newsletter only. Contact-form messages and staff email go through Gmail (the sahatextile.com Google Workspace).
 - **Contact form:** built-in spam checks only (hidden trap, time on form, stored rate limits, link limit, repeat check). Messages are placed straight into the chosen Gmail mailbox with Gmail import, Reply-To the customer.
-- **Gmail mailboxes in the admin:** the super admin connects each sahatextile.com mailbox once by signing in to it on Google's page (Internal OAuth app, per-mailbox tokens, no domain-wide delegation), then gives admin users Read or Read-and-send per mailbox; they never sign in to Google. Aliases (Gmail send-as) can be used by anyone who may send from the mailbox. Email is read live from Gmail and never copied into our database. Both build steps at once; testing with real mailboxes is an open item for staging. Adds `mailbox.manage` and `mailbox.use` when built.
+- **Gmail mailboxes in the admin:** the super admin connects each sahatextile.com mailbox once by signing in to it on Google's page (Internal OAuth app, per-mailbox tokens, no domain-wide delegation except the add-only right of Contact Us, 2027-01-02), then gives admin users Read or Read-and-send per mailbox; they never sign in to Google. Aliases (Gmail send-as) can be used by anyone who may send from the mailbox. Email is read live from Gmail and never copied into our database. Both build steps at once; testing with real mailboxes is an open item for staging. Adds `mailbox.manage` and `mailbox.use` when built.
 - **Briefs:** Contact Us and Stores, Admin Stores Screen, Admin Gmail Mailboxes and Saha Textile Store Details, 8 November 2026 (artifacts).
 
 ## Owner decision round (2026-11-08) — product page
@@ -1124,7 +1124,8 @@ The owner approved the Bengali plan (revision 3) as recommended. This replaces t
   after an explicit confirmation. The requested extensions still need implementation and
   permission/confirmation proof; credential preparation does not establish feature completion.
 - **Automatic-forwarding administration stays in Gmail/Workspace.** Keep individual mailbox
-  authorization and the no-domain-wide-delegation design. This does not exclude the normal
+  authorization and the no-domain-wide-delegation design (one exception since 2027-01-02: the add-only
+  right of Contact Us messages). This does not exclude the normal
   Forward button for a selected message. The owner approved this recommendation after the
   difference between message forwarding and mailbox-wide automatic forwarding was explained.
 
@@ -4131,3 +4132,28 @@ way of maintaining consistency and avoiding such error scenarios." And on which 
 - **Not part of it:** a second piece put into the cart, which is meant as a second piece, and an email sent again.
 
 How it is built: [Saves that add something once](../backend/adds-once.md).
+
+## Developer decision (2027-01-02) — a Contact Us message always reaches the Gmail Inbox
+
+- **Developer:** "the email should always land in gmail right? our gmail mailbox connection in admin is a way to fetch from gmail"; "regardless
+  of gmail connection being active or not, the email should always land in gmail". Never through MSG91.
+- **The way.** A Google Workspace service account, one per environment, places each message with Gmail's own import call. It may use one
+  right only, `https://www.googleapis.com/auth/gmail.insert`: it can add mail, and can't read, send, label or delete any.
+- **What this changes.** The decision of 19 November ("no domain-wide delegation") no longer covers this one right. It stays for everything
+  else: a mailbox is connected through Google's own sign-in, one by one, and staff work in it with that mailbox's own grant.
+- **Where it goes.** To the mailbox chosen in Settings › Mailboxes, connected or not; to `CONTACT_MAIL_ADDRESS` while none is chosen.
+- **No last day.** Every message that has not arrived is tried in turn until it does, so one that Google refuses never holds up the others.
+  The deletion after twelve months stays, as the privacy rule it is. A message that would be deleted while it still waits is named in the log a
+  week before, and the round's line on Timed jobs counts it until then.
+- **The connected mailbox's own sign-in** carries a message only on a server without the key, and when Google refuses the key. It never follows
+  an unclear answer of the import.
+- **The sender.** An address on the shop's own mail domain, typed by a visitor as the address or inside the name, never stands in From. The mail's
+  text says what was typed.
+- **One address everywhere, marked.** Developer: "no need for separate mailbox but yes dev and staging can have it marked in subject line like
+  you said while the prod version can drop that so as to seem like a normal email." Staging, development and local start the subject with
+  `[Staging]`, `[Dev]` or `[Local]`; production has no mark.
+- **The reach of a key is accepted.** Google can't limit it to one mailbox: it could add mail to any mailbox of the domain. Developer: "Fine. Go on to
+  create them." There are three, for development, staging and production, so that one can be withdrawn without the others. The developer presses the
+  button for each and puts it into Infisical.
+
+How it works: [Inbox and mailboxes](../admin/inbox-and-mailboxes.md#contact-us).

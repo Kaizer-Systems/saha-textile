@@ -267,10 +267,23 @@ export type FileImportAnswer = z.infer<typeof FileImportAnswer>;
 export const FileImportBringIn = FileImport.pick({ choices: true });
 export type FileImportBringIn = z.infer<typeof FileImportBringIn>;
 
-export const FILE_IMPORT_PAGE = 50;
-export const FileImportRowsQuery = z.object({ page: z.coerce.number().int().positive().default(1) });
+/** Which of them: all, those that wait for an answer, those that needed one and have it, or those that are only marked. */
+export const FileImportRowsShown = z.enum(['all', 'open', 'answered', 'marked']);
+export type FileImportRowsShown = z.infer<typeof FileImportRowsShown>;
+export const FileImportRowsQuery = z.object({
+	page: z.coerce.number().int().positive().default(1),
+	show: FileImportRowsShown.default('all'),
+});
 export type FileImportRowsQuery = z.infer<typeof FileImportRowsQuery>;
 
-/** The rows with a mark or a need, those to be answered first, 50 a page; `total` is the import's own count of them. */
-export const FileImportRows = z.object({ rows: z.array(FileImportRow), total: z.number().int().nonnegative() });
+/** The rows with a mark or a need, those to be answered first, 50 a page. */
+export const FileImportRows = z.object({
+	rows: z.array(FileImportRow),
+	/** How many there are of those asked for, of all, and of those that needed an answer. */
+	total: z.number().int().nonnegative(),
+	listed: z.number().int().nonnegative(),
+	needed: z.number().int().nonnegative(),
+	/** The names of those who answered a row of this page, by their id. */
+	names: z.record(Id, z.string()),
+});
 export type FileImportRows = z.infer<typeof FileImportRows>;

@@ -205,17 +205,21 @@ Without its settings a gateway is off: the API starts, and a payment call answer
 
 ### Mailboxes in the admin
 
-| Name                         | Purpose                                                                                       | Default           | Deploy without it? |
-| ---------------------------- | --------------------------------------------------------------------------------------------- | ----------------- | ------------------ |
-| `GOOGLE_MAIL_CLIENT_ID`      | The Google client that connects Gmail mailboxes                                               | Unset             | Yes                |
-| `GOOGLE_MAIL_CLIENT_SECRET`  | That client's secret                                                                          | Unset             | Yes                |
-| `GOOGLE_MAIL_REDIRECT_URI`   | The API's mailbox callback address, as registered on the client                               | Unset             | Yes                |
-| `MAILBOX_TOKEN_KEY`          | Seals the stored mailbox tokens (32 bytes, base64)                                            | Unset             | Yes                |
-| `MAILBOX_TOKEN_KEY_PREVIOUS` | The key before a planned change. A token sealed with it is moved to the current key when read | Unset             | Yes                |
-| `ADMIN_APP_URL`              | Where the browser returns after Google's sign-in. Must equal `ADMIN_URL`                      | Unset             | Yes                |
-| `MAILBOX_DOMAIN`             | The mail domain of the mailboxes                                                              | `sahatextile.com` | Yes                |
+| Name                         | Purpose                                                                                                                       | Default           | Deploy without it? |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | ----------------- | ------------------ |
+| `GOOGLE_MAIL_CLIENT_ID`      | The Google client that connects Gmail mailboxes                                                                               | Unset             | Yes                |
+| `GOOGLE_MAIL_CLIENT_SECRET`  | That client's secret                                                                                                          | Unset             | Yes                |
+| `GOOGLE_MAIL_REDIRECT_URI`   | The API's mailbox callback address, as registered on the client                                                               | Unset             | Yes                |
+| `MAILBOX_TOKEN_KEY`          | Seals the stored mailbox tokens (32 bytes, base64)                                                                            | Unset             | Yes                |
+| `MAILBOX_TOKEN_KEY_PREVIOUS` | The key before a planned change. A token sealed with it is moved to the current key when read                                 | Unset             | Yes                |
+| `ADMIN_APP_URL`              | Where the browser returns after Google's sign-in. Must equal `ADMIN_URL`                                                      | Unset             | Yes                |
+| `MAILBOX_DOMAIN`             | The mail domain of the mailboxes                                                                                              | `sahatextile.com` | Yes                |
+| `GOOGLE_CONTACT_MAIL_KEY`    | The key that places Contact Us messages in Gmail: the service account's JSON key file as one base64 line (`base64 -i <file>`) | Unset             | Yes                |
+| `CONTACT_MAIL_ADDRESS`       | Where those messages go while no mailbox is chosen in Settings › Mailboxes. On `MAILBOX_DOMAIN`                               | Unset             | Yes                |
 
-Without the five mailbox settings the mailbox screens answer that mailboxes are not set up, and Contact Us messages wait in the database.
+Without the five settings of the Google client the mailbox screens answer that mailboxes are not set up. Without the last two, Contact Us messages reach only a connected mailbox and wait in the database until there is one. The service account's client id is allowed for `https://www.googleapis.com/auth/gmail.insert` alone in the Google Workspace admin console, under domain-wide delegation. Development, staging and production each have an account and a key of their own, and share the address: every environment but production marks the subject.
+
+Fill both names of an environment together, in `/api` of its project: the API refuses to start with only one. A release refuses a filled name that its `docker/infisical/variable-names.json` does not list, so an environment that holds the two takes only releases whose code knows them.
 
 ### Sealing keys
 
@@ -257,7 +261,7 @@ Each server also receives `OPS_TOKEN` in `secrets/ops-lock.env` for the environm
 | `SANDBOX_MODE`          | `true` makes this process the sandbox copy of the API, on demo data, with every outside service replaced | Yes                |
 | `SANDBOX_SNAPSHOT_FILE` | The saved demo copy that a reset puts back                                                               | Yes                |
 
-Both stay blank in every project's `/api`. The sandbox has its own settings; see [API sandbox](../api/sandbox.md). In sandbox mode the API refuses to start unless the database's name ends in `_sandbox`, on a production server, without the snapshot file, with `MSG91_AUTH_KEY`, `GOOGLE_MAIL_CLIENT_SECRET`, `CLOUDFLARE_PURGE_TOKEN` or `RESEND_API_KEY` set, with `PAYPAL_ENV=live`, or with a CCAvenue host that is not a test host.
+Both stay blank in every project's `/api`. The sandbox has its own settings; see [API sandbox](../api/sandbox.md). In sandbox mode the API refuses to start unless the database's name ends in `_sandbox`, on a production server, without the snapshot file, with `MSG91_AUTH_KEY`, `GOOGLE_MAIL_CLIENT_SECRET`, `GOOGLE_CONTACT_MAIL_KEY`, `CLOUDFLARE_PURGE_TOKEN` or `RESEND_API_KEY` set, with `PAYPAL_ENV=live`, or with a CCAvenue host that is not a test host.
 
 ### Developer machine only
 
@@ -292,6 +296,7 @@ A group set by half stops the start, with a message that names what is missing.
 | `SPACES_KEY`, `SPACES_SECRET`, `SPACES_BUCKET`                                                                         | All three or none         |
 | `CCAVENUE_MERCHANT_ID`, `CCAVENUE_ACCESS_CODE`, `CCAVENUE_WORKING_KEY`, `CCAVENUE_RETURN_URL`                          | All four or none          |
 | `GOOGLE_MAIL_CLIENT_ID`, `GOOGLE_MAIL_CLIENT_SECRET`, `GOOGLE_MAIL_REDIRECT_URI`, `MAILBOX_TOKEN_KEY`, `ADMIN_APP_URL` | All five or none          |
+| `GOOGLE_CONTACT_MAIL_KEY`, `CONTACT_MAIL_ADDRESS`                                                                      | Both or neither           |
 | `CLOUDFLARE_ZONE_ID`, `CLOUDFLARE_PURGE_TOKEN`                                                                         | Both or neither           |
 | `REDIS_SENTINELS`, `REDIS_MASTER_NAME`                                                                                 | Both or neither           |
 | `MONGODB_USERNAME`, `MONGODB_PASSWORD`                                                                                 | Both or neither           |

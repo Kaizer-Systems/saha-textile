@@ -15,6 +15,8 @@ import { NEEDS_SIMULATOR, SIMULATOR, run, simulator, simulatorState } from './se
 
 /** The stand-in Gmail signs in whichever mailbox its code names, on the test domain (`mailSettingsFor`). */
 const ADDRESS = `contact-${run}@saha-textile.test`;
+/** Where messages go while no mailbox is chosen (`CONTACT_MAIL_ADDRESS` of the same settings). */
+const OWN_ADDRESS = 'wecare@saha-textile.test';
 /** Longer than two rounds of both copies, so each finds the message while the first attempt still holds it. */
 const SLOW_IMPORT_MS = 12_000;
 
@@ -120,5 +122,20 @@ test.describe('Contact Us messages across two API copies', () => {
 		expect(message?.attempts).toBe(2);
 		const placed = (await simulatorState()).mail.find((mail) => mail.messageId.includes(message?._id ?? ''));
 		expect(message?.gmailMessageId).toBe(placed?.id);
+	});
+
+	test('a message reaches the shop although no mailbox is chosen, once, by the add-only key', async () => {
+		test.skip(!SIMULATOR, NEEDS_SIMULATOR);
+		test.setTimeout(120_000);
+		await (copies[0] as CopyApi).ok('PUT', '/admin/mailboxes/contact-target', { mailboxId: null });
+		const subject = `No mailbox ${run}`;
+		await send(COPIES[0] as string, subject);
+		await expect
+			.poll(async () => (await stored(subject))?.status, { timeout: 60_000, intervals: [500] })
+			.toBe('delivered');
+		const id = (await stored(subject))?._id ?? '';
+		await new Promise((done) => setTimeout(done, 12_000));
+		const placed = (await simulatorState()).mail.filter((mail) => mail.messageId.includes(id));
+		expect(placed.map(({ mailbox }) => mailbox)).toEqual([OWN_ADDRESS]);
 	});
 });

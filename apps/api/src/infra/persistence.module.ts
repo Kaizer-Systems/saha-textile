@@ -122,6 +122,7 @@ import {
 	MongoDebitNoteRepository,
 	MongoRefundVoucherRepository,
 	MongoPaymentDisputeRepository,
+	MongoBillParcelRowRepository,
 	MongoBillParcelsRepository,
 	MongoPaypalRefundRepository,
 	MongoWalletRepository,
@@ -218,7 +219,7 @@ import { LogOnlyCdnPurgeAdapter } from './log-only-cdn-purge.adapter';
 import { buildInrPaymentGateway, payPalConfigOf } from './payment-gateway-factory';
 import { PAYPAL_SIGN_IN, ProviderSignIns } from './provider-sign-ins';
 import { WaitingMessages } from './waiting-messages';
-import { buildMailboxPort, buildMailboxTokenStore } from './mail-adapters-factory';
+import { buildMailboxPort, buildMailboxTokenStore, buildMailDrop } from './mail-adapters-factory';
 import { UnavailableYouTubeAdapter } from './unavailable-youtube.adapter';
 import { UnconfiguredStorageAdapter } from './unconfigured-storage.adapter';
 import { buildNotificationPort } from './notification-factory';
@@ -253,6 +254,7 @@ import {
 	REFUND_VOUCHER_REPOSITORY,
 	PAYMENT_DISPUTE_REPOSITORY,
 	BILL_PARCELS_REPOSITORY,
+	BILL_PARCEL_ROW_REPOSITORY,
 	PAYPAL_REFUND_REPOSITORY,
 	WALLET_REPOSITORY,
 	GIFT_CARD_REPOSITORY,
@@ -414,6 +416,7 @@ import {
 	SHARE_LINK_REPOSITORY,
 	STORAGE_LEDGER_REPOSITORY,
 	MEDIA_ZIP_REPOSITORY,
+	MAIL_DROP,
 	MAILBOX_PORT,
 	MAILBOX_REPOSITORY,
 	MAILBOX_ACCESS_REPOSITORY,
@@ -715,6 +718,7 @@ import { LanguageStore } from '../languages/language-store';
 			useFactory: buildMailboxPort,
 			inject: [APP_CONFIG, { token: SharedLimit, optional: true }],
 		},
+		{ provide: MAIL_DROP, useFactory: buildMailDrop, inject: [APP_CONFIG] },
 		{ provide: WISHLIST_REPOSITORY, useClass: MongoWishlistRepository },
 		// Purchases and stock (brief revision 2, accepted 2026-11-15).
 		// A stored party that is not a complete supplier is refused in words wherever a supplier is read.
@@ -765,6 +769,7 @@ import { LanguageStore } from '../languages/language-store';
 		{ provide: PAYPAL_REFUND_REPOSITORY, useClass: MongoPaypalRefundRepository },
 		{ provide: PAYMENT_DISPUTE_REPOSITORY, useClass: MongoPaymentDisputeRepository },
 		{ provide: BILL_PARCELS_REPOSITORY, useClass: MongoBillParcelsRepository },
+		{ provide: BILL_PARCEL_ROW_REPOSITORY, useClass: MongoBillParcelRowRepository },
 		{ provide: ACCOUNTS_TEMPLATE_REPOSITORY, useClass: MongoAccountsTemplateRepository },
 		{ provide: ACCOUNTS_LISTS_READER, useClass: MongoAccountsListsReader },
 		{ provide: TEMPLATE_INSTALL_REPOSITORY, useClass: MongoTemplateInstallRepository },
@@ -1014,6 +1019,7 @@ import { LanguageStore } from '../languages/language-store';
 		MEDIA_ZIP_REPOSITORY,
 		MEDIA_BROWSE_REPOSITORY,
 		MEDIA_CUT_REPOSITORY,
+		MAIL_DROP,
 		MAILBOX_PORT,
 		MAILBOX_REPOSITORY,
 		MAILBOX_ACCESS_REPOSITORY,
@@ -1064,6 +1070,7 @@ import { LanguageStore } from '../languages/language-store';
 		REFUND_VOUCHER_REPOSITORY,
 		PAYMENT_DISPUTE_REPOSITORY,
 		BILL_PARCELS_REPOSITORY,
+		BILL_PARCEL_ROW_REPOSITORY,
 		PAYPAL_REFUND_REPOSITORY,
 		WALLET_REPOSITORY,
 		GIFT_CARD_REPOSITORY,

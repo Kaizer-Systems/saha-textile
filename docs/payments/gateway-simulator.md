@@ -190,7 +190,8 @@ The SDK on its own keeps a refused sign-in and fails every later call without as
 
 For the race between two API copies' Contact Us rounds (`e2e/two-copies/contact-message-rounds.race.spec.ts`), `src/gmail.ts` answers the few Google calls that round makes: the token and revoke endpoints, the mailbox's profile and aliases, `messages.import`, and the search by Message-ID. Any other Gmail call is answered 404.
 
-- `mailSettingsFor(apiOrigin, adminOrigin)` gives the API's `GOOGLE_MAIL_*`, `MAILBOX_TOKEN_KEY`, `MAILBOX_DOMAIN` (`saha-textile.test`) and `ADMIN_APP_URL`: local test values that open nothing at Google.
+- `mailSettingsFor(apiOrigin, adminOrigin)` gives the API's `GOOGLE_MAIL_*`, `MAILBOX_TOKEN_KEY`, `MAILBOX_DOMAIN` (`saha-textile.test`), `ADMIN_APP_URL`, and the Contact Us key with its address `wecare@saha-textile.test`: local test values that open nothing at Google. The key is made anew at each call.
+- The Contact Us key's sign-in is believed by what it asks for (the right `gmail.insert` and a mailbox), not by its signature. Its token places mail and is refused everything else, as at Google.
 - A mailbox is connected through the API's own routes: `POST /admin/mailboxes/connect`, then `GET /admin/mailboxes/oauth/callback` with the mailbox's address as the `code`.
 - It places a message every time it is asked, as Gmail does, so `mail` in `GET /simulator/state` holds one row for each import.
 - Faults take the gateway `gmail` and the operations `token`, `revoke`, `profile`, `sendAs`, `importMessage` and `findMessage`.

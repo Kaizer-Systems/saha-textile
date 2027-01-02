@@ -58,6 +58,12 @@ const switchedOn =
 	(settings: Pick<PaymentRoutingWrite, 'activeInrGateway' | 'paypalTakesNewPayments'>) => (id: PaymentGatewayId) =>
 		id === 'paypal' ? settings.paypalTakesNewPayments : settings.activeInrGateway === id;
 
+/** Whether the page shows a gateway as taking new payments: switched on, with a bank to pay into (revision 8, E2). */
+const takesPayments =
+	(settings: Pick<PaymentRoutingWrite, 'activeInrGateway' | 'paypalTakesNewPayments' | 'paysInto'>) =>
+	(id: PaymentGatewayId) =>
+		switchedOn(settings)(id) && settings.paysInto[id].length > 0;
+
 /** What checkout needs to route a payment by currency (core `routePaymentGateway`). */
 export function gatewayRoutingOf(settings: PaymentRoutingSettings, homeCurrency = 'INR'): GatewayRouting {
 	return {
@@ -119,14 +125,13 @@ export class PaymentRoutingService {
 
 	async view(): Promise<AdminPaymentRouting> {
 		const settings = await this.current();
-		// Revision 8 (E2): a gateway with no bank to pay into shows as not taking new payments.
-		const banked = (id: PaymentGatewayId) => settings.paysInto[id].length > 0;
+		const takes = takesPayments(settings);
 		return {
 			settings: {
 				...settings,
 				activeInrGateway:
-					settings.activeInrGateway && banked(settings.activeInrGateway) ? settings.activeInrGateway : null,
-				paypalTakesNewPayments: settings.paypalTakesNewPayments && banked('paypal'),
+					settings.activeInrGateway && takes(settings.activeInrGateway) ? settings.activeInrGateway : null,
+				paypalTakesNewPayments: takes('paypal'),
 			},
 			keysOnServer: this.keys(),
 			built: { ...BUILT },
@@ -177,10 +182,19 @@ export class PaymentRoutingService {
 					{ path: 'activeInrGateway', message: 'That gateway is not built yet', code: 'gateway_not_built' },
 				],
 			});
-		// Revision 8 (E1): a gateway can be switched on only once it has a bank, and every bank must be one of ours.
+		// Revision 8 (E1): a gateway can be switched on only once its keys are set and it has a bank, and every bank must be
+		// one of ours. One that is on already and loses its keys keeps its saved state.
 		const on = switchedOn(input);
+		const wasOn = takesPayments(current);
+		const keys = this.keys();
 		const issues: { path: string; message: string; code: string }[] = [];
 		for (const id of GATEWAYS) {
+			if (on(id) && !wasOn(id) && !keys[id])
+				issues.push({
+					path: id === 'paypal' ? 'paypalTakesNewPayments' : 'activeInrGateway',
+					message: 'Its keys are not set on the server yet',
+					code: 'pay_keys_needed',
+				});
 			if (on(id) && !input.paysInto[id].length)
 				issues.push({
 					path: `paysInto.${id}`,

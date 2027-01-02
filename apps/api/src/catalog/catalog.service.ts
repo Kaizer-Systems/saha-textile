@@ -127,6 +127,9 @@ const replacementNotLive = (): BadRequestException =>
 		codedRefusal('replacement_not_live', 'The replacement must be a live product or collection', 'replacementPath'),
 	);
 
+/** What a row somebody typed was written for. */
+const TYPED: Pick<SeoRedirect, 'reason' | 'entityType' | 'entityId'> = { reason: 'manual' };
+
 const RELATION_TYPES = ['related', 'upsell', 'cross_sell'] as const;
 
 /** Every swatch picture a product's values hold. */
@@ -448,7 +451,8 @@ export class CatalogService {
 	/**
 	 * Saves by source path, so editing a row updates it: over the copy its form was filled from, an older one is refused,
 	 * and so is a new row for an address that has one. Rows that pointed at this source are repointed, which keeps every
-	 * old address one hop from its page.
+	 * old address one hop from its page. A row keeps what it was written for, also one the shop wrote itself (a renamed
+	 * product's); a new one was typed by a person.
 	 */
 	async saveRedirect(
 		{ expectedUpdatedAt, ...input }: SeoRedirectWrite,
@@ -460,7 +464,9 @@ export class CatalogService {
 			await this.inTransaction(async (context) => {
 				const stored = await this.redirects.findBySource(sourcePath, context);
 				refuseOlderCopy(expectedUpdatedAt, stored?.updatedAt ?? null);
-				const row = await saveOldAddress(this.redirects, { ...input, sourcePath }, context);
+				const { reason, entityType, entityId } = stored ?? TYPED;
+				const about = { reason, entityType, entityId };
+				const row = await saveOldAddress(this.redirects, { ...input, ...about, sourcePath }, context);
 				await this.record(
 					actorUserId,
 					'catalog.redirect.save',

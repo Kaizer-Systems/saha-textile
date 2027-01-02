@@ -37,13 +37,12 @@ import {
 	toThreadSummary,
 } from './gmail-message.js';
 import { cleanComposedHtml, htmlToText } from './clean-html.js';
-import { buildImport, buildOutgoing, toRaw } from './mime.js';
+import { API, CONTACT_CALL_MS, EARLY_MS, IMPORT_PATH, SIGN_IN_TIMEOUT_MS, TOKEN, tooFast } from './google.js';
+import { buildOutgoing, importBody, toRaw } from './mime.js';
 import { indiaSearchDays } from './search-days.js';
 
 const AUTH = 'https://accounts.google.com/o/oauth2/v2/auth';
-const TOKEN = 'https://oauth2.googleapis.com/token';
 const REVOKE = 'https://oauth2.googleapis.com/revoke';
-const API = 'https://gmail.googleapis.com/gmail/v1/users/me';
 /** Read, send, label and trash. */
 const MODIFY = 'https://www.googleapis.com/auth/gmail.modify';
 /** Filters, vacation reply and the main address's signature. */
@@ -62,10 +61,6 @@ const FEATURE_SCOPE: Readonly<Record<MailboxFeature, string>> = { delete_forever
  * 250 units per mailbox per second, so 20 keeps a page inside one second's allowance.
  */
 const PAGE_SIZE = 20;
-/** Refresh an access token this long before Google says it expires. */
-const EARLY_MS = 60_000;
-/** A sign-in Google has not answered by then has failed; the mailbox's next call signs in again. */
-const SIGN_IN_TIMEOUT_MS = 15_000;
 /** Gmail reads in flight at once in this process, across all mailboxes; more queue. */
 const MAX_PARALLEL = 8;
 /**
@@ -595,7 +590,9 @@ export class GmailMailbox implements MailboxPort {
 			maxResults: '1',
 			includeSpamTrash: 'true',
 		});
-		const list = MessageList.parse(await this.authorised(credentials, 'GET', `/messages?${params.toString()}`));
+		const list = MessageList.parse(
+			await this.authorised(credentials, 'GET', `/messages?${params.toString()}`, { timeoutMs: CONTACT_CALL_MS }),
+		);
 		return list.messages?.[0] ?? null;
 	}
 
@@ -683,9 +680,9 @@ export class GmailMailbox implements MailboxPort {
 	}
 
 	async importMessage(credentials: MailboxCredentials, mail: ImportedMail): Promise<{ id: string }> {
-		const raw = toRaw(buildImport(mail, new Date(this.now())));
-		const body = await this.authorised(credentials, 'POST', '/messages/import?neverMarkSpam=true', {
-			json: { raw, labelIds: ['INBOX', 'UNREAD'] },
+		const body = await this.authorised(credentials, 'POST', IMPORT_PATH, {
+			json: importBody(mail),
+			timeoutMs: CONTACT_CALL_MS,
 		});
 		return { id: z.object({ id: z.string() }).parse(body).id };
 	}
@@ -790,7 +787,7 @@ export class GmailMailbox implements MailboxPort {
 		credentials: MailboxCredentials,
 		method: Method,
 		path: string,
-		options: { json?: unknown; missing?: boolean } = {},
+		options: CallOptions = {},
 	): Promise<unknown> {
 		const token = await this.accessToken(credentials);
 		const first = await this.call(token, method, path, options, credentials.address);
@@ -825,7 +822,7 @@ export class GmailMailbox implements MailboxPort {
 		accessToken: string,
 		method: Method,
 		path: string,
-		options: { json?: unknown; missing?: boolean } = {},
+		options: CallOptions = {},
 		mailbox: string | null = null,
 	): Promise<unknown> {
 		let response: Response;
@@ -839,6 +836,7 @@ export class GmailMailbox implements MailboxPort {
 						...(options.json === undefined ? {} : { 'Content-Type': 'application/json' }),
 					},
 					...(options.json === undefined ? {} : { body: JSON.stringify(options.json) }),
+					...(options.timeoutMs === undefined ? {} : { signal: AbortSignal.timeout(options.timeoutMs) }),
 				}),
 			);
 			const wait = RETRY_WAITS_MS[attempt];
@@ -882,6 +880,13 @@ export class GmailMailbox implements MailboxPort {
 const UNAUTHORISED = Symbol('unauthorised');
 
 type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+interface CallOptions {
+	json?: unknown;
+	/** A 404 answers null instead of failing. */
+	missing?: boolean;
+	/** Each try of the call ends after this long. */
+	timeoutMs?: number;
+}
 
 const DraftBody = z.object({
 	id: z.string(),
@@ -920,12 +925,4 @@ function toInboxLabel(label: z.infer<typeof Label>): InboxLabel {
 		threadsUnread: label.threadsUnread,
 		threadsTotal: label.threadsTotal,
 	};
-}
-
-/** Gmail's "slow down": 429, or 403 whose reason is a rate limit (not a refused permission). */
-async function tooFast(response: Response): Promise<boolean> {
-	if (response.status === 429) return true;
-	if (response.status !== 403) return false;
-	const body = await response.clone().text();
-	return /rateLimitExceeded|userRateLimitExceeded/.test(body);
 }

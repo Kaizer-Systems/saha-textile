@@ -13,6 +13,7 @@ source_of_truth:
     - apps/admin/src/app/shared/ui/image-upload
     - apps/admin/src/app/shared/ui/record-missing
     - apps/admin/src/app/shared/ui/read-failed
+    - apps/admin/src/app/core/disabled/disabled-stays.ts
     - apps/admin/src/app/core/state/opened-record.ts
     - apps/admin/src/app/core/media/saved-pictures.ts
     - apps/admin/src/app/shared/ui/tool-row
@@ -232,6 +233,8 @@ browser's own `<select>`. The same component shows a search box once its list is
 - **Its width.** The box and its open list take the width of their place. In a line (a filter bar, a sentence with a list
   in it) that is the chosen word alone, and longer options are cut: add `min-w-cls` (220 px at least), or `w-100` beside
   another field of the same line. A value longer than the box stops before the arrow and is shown whole on hover.
+- **Disabled.** `[disabled]` on a list without a form control, `control.disable()` on one bound to its form. Either way
+  it is drawn grey, a screen reader hears it, and nothing can be picked in it (`shared/ui/select/disabled-state.ts`).
 - **Esc shuts the open list alone.** A pop-up around it stays, with what was typed there, and hears of the next Esc
   (`shared/ui/select/own-escape.ts`).
 - **Its name for a screen reader.** `ariaLabelledby` names the label's `id`. A `<label for>` doesn't reach the
@@ -271,6 +274,27 @@ browser's own `<select>`. The same component shows a search box once its list is
 | Persistence adapter | Storage mapping and database constraints                  |
 
 Client validation improves the experience. It never replaces API validation.
+
+### A disabled field
+
+A disabled field is grey, takes no typing and doesn't open by mouse, key or touch. It also stays disabled when somebody
+opens the browser's developer tools and takes `disabled` out of the page's HTML:
+
+- `provideDisabledStays()` (`core/disabled/disabled-stays.ts`, one line in `app.config.ts`) notes what the admin itself
+  disables and opens, for every box, list, row of a list, tick, button and group of fields, also in pop-ups and in rows
+  drawn later. What anything else opens is disabled again before it can be used, and a value that a script sends in the
+  same moment never reaches the form. A box that is only to read (`[readonly]`) is held in the same way and can still be
+  clicked, as a date box is to open its calendar.
+- The theme dropdown keeps its state in its code and not in the page. While it is disabled it takes no click on a row of
+  its hidden list, no key and no clear (`shared/ui/select/disabled-state.ts`).
+
+No form does anything for it: `[disabled]` or `control.disable()` is enough, and a field the admin opens works at once.
+
+**This is a convenience, not a protection.** Anybody can send a request without the page. So for every field that can be
+disabled the API decides by itself: it refuses a changed value in plain words (the State that a GSTIN doesn't have), or
+works the value out again and ignores the one that was sent (the PAN from a GSTIN), or keeps the saved one (a credit
+limit without the permission for it). A new disabled field comes with an API test that sends the
+changed value, as `apps/api/test/disabled-fields-replica-set.test.ts` does.
 
 ## CRUD state model
 

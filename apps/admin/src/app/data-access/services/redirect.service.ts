@@ -15,8 +15,13 @@ export interface RedirectRow {
 	updatedAt?: string;
 }
 
-/** What the form sends: `expectedUpdatedAt` is the save time of the row it was filled from, null for a new one. */
-export type RedirectSave = Omit<RedirectRow, 'id' | 'updatedAt'> & { expectedUpdatedAt: string | null };
+/**
+ * What the form sends: `expectedUpdatedAt` is the save time of the row it was filled from, null for a new one. What a row
+ * was written for is the API's to keep.
+ */
+export type RedirectSave = Pick<RedirectRow, 'sourcePath' | 'statusCode' | 'targetPath'> & {
+	expectedUpdatedAt: string | null;
+};
 
 @Injectable({ providedIn: 'root' })
 export class RedirectService {

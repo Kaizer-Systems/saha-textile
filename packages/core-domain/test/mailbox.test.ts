@@ -1,14 +1,16 @@
 import { describe, expect, it } from 'vitest';
 
-import { MailboxAccessRevoked } from '../src/ports/mailbox.port';
+import { MailboxAccessRevoked, MailDropRefused } from '../src/ports/mailbox.port';
 import {
 	ACTION_RIGHT,
 	contactMailId,
+	contactSender,
 	FOLDER_LABELS,
 	isContactMailId,
 	labelChange,
 	legacyMailboxRights,
 	mailboxRights,
+	namesShopAddress,
 	onDomain,
 	replySubject,
 	withNeededRights,
@@ -56,6 +58,14 @@ describe('mailbox rules', () => {
 		expect(new MailboxAccessRevoked('wecare@shop.test')).toMatchObject({ name: 'MailboxAccessRevoked' });
 	});
 
+	it("names a refused key by the service's own word for it", () => {
+		expect(new MailDropRefused('unauthorized_client')).toMatchObject({
+			name: 'MailDropRefused',
+			reason: 'unauthorized_client',
+			message: 'The mail service refused the add-only key: unauthorized_client',
+		});
+	});
+
 	it('gives each Contact Us message one fixed Message-ID, and knows both forms of it', () => {
 		expect(contactMailId('contact_4b1d')).toBe('<contact_4b1d@sahatextile.com>');
 		expect(isContactMailId(contactMailId('contact_4b1d'))).toBe(true);
@@ -63,5 +73,47 @@ describe('mailbox rules', () => {
 		expect(isContactMailId('<contact-0b6e@saha-textile.local>')).toBe(true);
 		expect(isContactMailId('<contact_4b1d@example.test>')).toBe(false);
 		expect(isContactMailId('<order-1@sahatextile.com>')).toBe(false);
+	});
+
+	it("knows an address of the shop's own domain however it is typed", () => {
+		for (const own of [
+			'wecare@sahatextile.com',
+			'WeCare@SahaTextile.COM',
+			'someone@mail.sahatextile.com',
+			'Accounts <accounts@sahatextile.com>',
+			'Accounts accounts @ sahatextile . com',
+			'accounts＠ｓａｈａｔｅｘｔｉｌｅ.com',
+			'accounts@\u200bsahatextile\u00ad.com',
+			'rina@x.test wecare@sahatextile.com',
+		])
+			expect(namesShopAddress(own, 'SahaTextile.com'), own).toBe(true);
+		for (const other of [
+			'rina@gmail.com',
+			'sahatextile.com',
+			'Rina of sahatextile.com',
+			'rina@notsahatextile.com',
+			'sahatextile.com@gmail.com',
+			'',
+		])
+			expect(namesShopAddress(other, 'sahatextile.com'), other).toBe(false);
+	});
+
+	it("never names one of the shop's own addresses as the sender of a Contact Us mail, and says what was typed", () => {
+		const from = (name: string, email: string) => contactSender({ name, email }, 'sahatextile.com');
+		expect(from('Rina Das', 'rina@x.test')).toEqual({
+			fromName: 'Rina Das',
+			fromAddress: 'rina@x.test',
+			note: null,
+		});
+		expect(from('Accounts', 'accounts@Mail.SahaTextile.com')).toEqual({
+			fromName: 'Contact Us form',
+			fromAddress: 'contact-us-form@sahatextile.com',
+			note: "Careful: the visitor typed an address of our own domain (accounts@Mail.SahaTextile.com). The form can't prove who wrote this.",
+		});
+		expect(from('wecare@sahatextile.com', 'rina@x.test')).toEqual({
+			fromName: '',
+			fromAddress: 'rina@x.test',
+			note: "Careful: the visitor typed an address of our own domain (wecare@sahatextile.com). The form can't prove who wrote this.",
+		});
 	});
 });

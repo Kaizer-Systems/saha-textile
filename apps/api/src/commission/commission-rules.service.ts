@@ -100,6 +100,9 @@ const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.str
 const issue = (path: string, message: string, code: string) =>
 	new BadRequestException({ issues: [{ path, message, code }] });
 
+/** The person or the designation an exception was made for. */
+const madeFor = (target: CommissionException['target']): string =>
+	target.kind === 'employee' ? `employee ${target.employeeId}` : `designation ${target.designation}`;
 const ruleSetNotActive = (path: string) => issue(path, 'Choose a rule set that is active', 'rule_set_not_active');
 
 /** A rule set a save puts to use, and the field that names it. */
@@ -577,6 +580,10 @@ export class CommissionRulesService {
 							codedRefusal('exception_not_found', 'Exception not found', 'exception'),
 						);
 					refuseOlderCopy(expectedUpdatedAt, before.updatedAt ?? null);
+					if (madeFor(before.target) !== madeFor(input.target))
+						throw new ConflictException(
+							codedRefusal('exception_target_fixed', 'An exception keeps whom it was made for', 'target'),
+						);
 					exception = { id, ...made, since: before.since ?? now };
 				}
 				await this.holdRuleSets(named);

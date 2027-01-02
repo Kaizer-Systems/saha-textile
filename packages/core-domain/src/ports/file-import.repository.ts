@@ -1,4 +1,11 @@
-import type { ExactSum, FileImport, FileImportKind, FileImportRow, FileImportState } from '@saha-textile/contracts';
+import type {
+	ExactSum,
+	FileImport,
+	FileImportKind,
+	FileImportRow,
+	FileImportRowsShown,
+	FileImportState,
+} from '@saha-textile/contracts';
 
 import type { TransactionContext } from './transaction-manager.port';
 
@@ -43,6 +50,17 @@ export interface FileImportRepository {
 	atLastStep(now: string): Promise<FileImport[]>;
 	/** Uploads nobody has gone on with since then. */
 	quietUploads(before: string): Promise<FileImport[]>;
+	/**
+	 * What the bell tells somebody: the imports they began that wait for them or have stopped, and those that came in, or
+	 * were given up because nothing arrived, since then; with `room` also everybody's that wait for room on the database's
+	 * disk. The one that moved last comes first.
+	 */
+	toTell(asked: {
+		readonly by: string;
+		readonly since: string;
+		readonly room: boolean;
+		readonly most: number;
+	}): Promise<FileImport[]>;
 }
 
 /** What the database itself adds up over some of the waiting rows of an import. */
@@ -89,7 +107,12 @@ export interface FileImportRowRepository {
 	 * The rows a person is shown (`isListed`), those that need an answer first; the record says how many there are. They come
 	 * from where they wait, and from where they stay (`keep`) once the import counts and no row waits any more.
 	 */
-	listed(importId: string, query: { page: number; pageSize: number }): Promise<FileImportRow[]>;
+	listed(
+		importId: string,
+		query: { page: number; pageSize: number; show?: FileImportRowsShown },
+	): Promise<FileImportRow[]>;
+	/** How many of those needed an answer, given or not. */
+	needed(importId: string): Promise<number>;
 	/** Over the rows from one number to another, both included. */
 	totals(importId: string, sums: readonly string[], from: number, to: number): Promise<ImportRowTotals>;
 	/** The first and the last of them. */

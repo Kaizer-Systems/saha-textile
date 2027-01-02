@@ -11,7 +11,7 @@
 		}
 	</div>
 	@if (worklist() || notifications().length || languageReminders().length || storageAlert() || missingPictures() ||
-	stock().length || pageReviews().length || pageChecks().length) {
+	stock().length || imports().length || pageReviews().length || pageChecks().length) {
 	<ul
 		class="notification-dropdown onhover-show-div"
 		[class.active]="active"
@@ -84,6 +84,19 @@
 				<p [class.fw-bold]="isUnread(lineOf.stock(line))">
 					<i class="ri-record-circle-line txt-primary me-2"></i>
 					{{ stockText(line) }}
+				</p>
+			</a>
+		</li>
+		} @for (file of imports(); track file.id) {
+		<li>
+			<a
+				href="javascript:void(0)"
+				[id]="'import_bell_' + file.id"
+				(click)="openImport(file)"
+			>
+				<p [class.fw-bold]="isUnread(lineOf.import(file))">
+					<i class="ri-record-circle-line txt-primary me-2"></i>
+					{{ importText(file) }}
 				</p>
 			</a>
 		</li>

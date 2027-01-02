@@ -100,7 +100,14 @@ describe.skipIf(!hasMongoEnv())('a file brought in through two copies (integrati
 
 	/** One copy of the API, with its own last step's job. */
 	function copy(steps: TransactionManagerPort = transactions) {
-		const service = new FileImportsService(imports, parts.rows, files as never, steps);
+		const service = new FileImportsService(
+			imports,
+			parts.rows,
+			{ namesOf: async () => new Map() },
+			{ isAdministrator: async () => false },
+			files as never,
+			steps,
+		);
 		const kind = madeKind({ written });
 		service.onLastStep({ ...kind, permission: 'expense_bill.create' });
 		return { service, rounds: new FileImportRounds(imports, service, { register: () => undefined } as never) };
@@ -157,7 +164,7 @@ describe.skipIf(!hasMongoEnv())('a file brought in through two copies (integrati
 		expect(faults).toEqual([]);
 		const standing = (await imports.find(id)) as FileImport;
 		expect(standing).toMatchObject({ state: 'placing', rows: shown(file).length });
-		const { rows } = await one.service.listed(id, 1, MAY);
+		const { rows } = await one.service.listed(id, { page: 1, show: 'all' }, MAY);
 		for (const row of rows.filter(({ needs }) => needs)) {
 			const says = row.values.amount === null ? { leaveOut: true } : { name: 'Gopal' };
 			// Pressed four times at one moment it is one answer, and every press is told so.
@@ -220,14 +227,14 @@ describe.skipIf(!hasMongoEnv())('a file brought in through two copies (integrati
 		const { comesIn } = madeKind({ written });
 		/** What the answers change, added up anew from every row somebody may answer. */
 		const rightNow = async () => {
-			const { rows, total } = await one.service.listed(id, 1, MAY);
+			const { rows, total } = await one.service.listed(id, { page: 1, show: 'all' }, MAY);
 			expect(rows).toHaveLength(total);
 			const changed = rows.map((row) => (comesIn(row).amount ?? 0n) - BigInt(row.sums.amount ?? 0));
 			const file = (await imports.find(id)) as FileImport;
 			expect(BigInt(file.answered.amount ?? 0)).toBe(changed.reduce((sum, paise) => sum + paise, 0n));
 			return file;
 		};
-		const { rows } = await one.service.listed(id, 1, MAY);
+		const { rows } = await one.service.listed(id, { page: 1, show: 'all' }, MAY);
 		expect(rows.length).toBeGreaterThan(3);
 		const press = (at: number, row: number, amount: number, expectedUpdatedAt: string | null) =>
 			(at % 2 ? one : other).service.answer(
@@ -257,7 +264,7 @@ describe.skipIf(!hasMongoEnv())('a file brought in through two copies (integrati
 					throw new Error('the server went away');
 				}, options),
 		});
-		const [now] = (await one.service.listed(id, 1, MAY)).rows;
+		const [now] = (await one.service.listed(id, { page: 1, show: 'all' }, MAY)).rows;
 		const given = { says: { amount: '77' }, expectedUpdatedAt: now?.answer?.at ?? null };
 		await expect(ending.service.answer(id, now?.row ?? 0, given, MAY)).rejects.toThrow('went away');
 		expect(await rightNow()).toEqual(before);

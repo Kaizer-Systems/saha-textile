@@ -9,8 +9,9 @@ import type {
 	BillParcelsMode,
 	BillParcelsPick,
 	BillParcelsReason,
-	BillParcelsUpload,
 	BillParcelsView,
+	FileImportStart,
+	FileImportView,
 	ShippingMonthView,
 } from '@saha-textile/contracts';
 import type { Observable } from 'rxjs';
@@ -31,14 +32,16 @@ export class DeliveryBillsGateway {
 	private readonly bill = (id: string, rest = '') =>
 		`${runtimeConfig.apiUrl}/admin/expense-bills/${encodeURIComponent(id)}/parcels${rest}`;
 
-	parcels(billId: string): Observable<BillParcelsView> {
-		return this.http.get<BillParcelsView>(this.bill(billId));
+	/** The card, with 50 of its parcels. */
+	parcels(billId: string, page = 1): Observable<BillParcelsView> {
+		return this.http.get<BillParcelsView>(this.bill(billId), { params: { page } });
 	}
 	candidates(billId: string): Observable<BillParcelCandidate[]> {
 		return this.http.get<BillParcelCandidate[]>(this.bill(billId, '/candidates'));
 	}
-	upload(billId: string, write: BillParcelsUpload): Observable<BillParcelsView> {
-		return this.http.post<BillParcelsView>(this.bill(billId, '/upload'), write, QUIET);
+	/** The partner's list, a file of any length: `ImportRuns` sends it from here on. */
+	import(billId: string, start: FileImportStart): Observable<FileImportView> {
+		return this.http.post<FileImportView>(this.bill(billId, '/import'), start, QUIET);
 	}
 	pick(billId: string, write: BillParcelsPick): Observable<BillParcelsView> {
 		return this.http.post<BillParcelsView>(this.bill(billId, '/pick'), write, QUIET);

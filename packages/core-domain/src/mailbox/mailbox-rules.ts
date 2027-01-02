@@ -141,6 +141,46 @@ export function replySubject(subject: string): string {
 /** The domain part of the Message-ID every imported Contact Us message carries. */
 const CONTACT_MAIL_DOMAIN = 'sahatextile.com';
 
+/** Capitals, look-alike wide letters and characters nobody sees must not hide an address. */
+const plainText = (text: string): string =>
+	text
+		.normalize('NFKC')
+		.replace(/\p{Cf}/gu, '')
+		.replace(/\s+/g, '')
+		.toLowerCase();
+
+/** Whether a text somebody typed names an address on the shop's own mail domain, or on a domain under it. */
+export function namesShopAddress(typed: string, domain: string): boolean {
+	const own = `.${domain.toLowerCase()}`;
+	const [, ...hosts] = plainText(typed).split('@');
+	return hosts.some((host) => `.${host}`.includes(own));
+}
+
+/** The name and address in From when a visitor typed one of the shop's own. No mailbox or alias has this address. */
+const CONTACT_FORM_NAME = 'Contact Us form';
+const CONTACT_FORM_ADDRESS = 'contact-us-form';
+
+/**
+ * Who a Contact Us mail is from: the customer, so staff see who wrote. The form proves no address, and a mail that is
+ * placed in the mailbox is not checked as an arriving one is. An address of the shop's own domain, typed as the address or
+ * inside the name, therefore never stands in From: the mail would read as if a colleague had written it. `note` then says
+ * what was typed.
+ */
+export function contactSender(
+	typed: { name: string; email: string },
+	domain: string,
+): { fromName: string; fromAddress: string; note: string | null } {
+	const ownAddress = namesShopAddress(typed.email, domain);
+	const ownName = namesShopAddress(typed.name, domain);
+	if (!ownAddress && !ownName) return { fromName: typed.name, fromAddress: typed.email, note: null };
+	return {
+		...(ownAddress
+			? { fromName: CONTACT_FORM_NAME, fromAddress: `${CONTACT_FORM_ADDRESS}@${domain}` }
+			: { fromName: '', fromAddress: typed.email }),
+		note: `Careful: the visitor typed an address of our own domain (${ownAddress ? typed.email : typed.name}). The form can't prove who wrote this.`,
+	};
+}
+
 /**
  * The Message-ID a stored Contact Us message is imported with: its own id (`contact_<uuid>`) at the
  * shop's domain. Fixed per message, so a repeated attempt finds the first import in the mailbox

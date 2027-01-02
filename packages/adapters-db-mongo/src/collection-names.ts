@@ -224,6 +224,8 @@ export const COLLECTION_NAMES = {
 	PaymentDispute: 'paymentDisputes',
 	/** Delivery partners' bills linked to parcels, and their list headings (split-charge brief DB1–DB2, 30 Nov 2026). */
 	BillParcels: 'billParcels',
+	/** One row of a partner's list, or a parcel picked by hand, each a record of its own (2 Jan 2027). */
+	BillParcelRow: 'billParcelRows',
 	DeliveryListColumns: 'deliveryListColumns',
 	AccountsTemplate: 'accountsTemplates',
 	TemplateInstall: 'templateInstalls',

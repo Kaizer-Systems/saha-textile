@@ -8,6 +8,7 @@ import { of } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { bellReads } from '@core/bell/bell-reads.testing';
+import { ImportRuns } from '@core/file-imports/import-runs';
 import { StockGateway } from '@core/purchasing/stock.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NavService } from '@data-access/services/nav.service';
@@ -30,6 +31,10 @@ const answers = vi.hoisted(() => ({
 	pages: undefined as unknown,
 	languages: undefined as unknown,
 	notes: undefined as unknown,
+}));
+vi.mock('@core/file-imports/file-imports.gateway', async (original) => ({
+	...(await original<object>()),
+	injectImportsToTellQuery: () => ({ data: () => undefined }),
 }));
 vi.mock('@core/worklist/worklist.gateway', () => ({
 	injectWorklistCountQuery: () => ({ data: () => answers.worklist }),
@@ -103,6 +108,7 @@ function bell(read: BellLine[] = [], ready = true) {
 			provideRouter([{ path: '**', children: [] }]),
 			provider,
 			{ provide: NavService, useValue: {} },
+			{ provide: ImportRuns, useValue: {} },
 			{ provide: AuthStore, useValue: { permissions: signal([]) } },
 			{ provide: StockGateway, useValue: { markSeen: vi.fn(() => of(undefined)) } },
 			{ provide: QueryClient, useValue: { invalidateQueries: vi.fn(() => Promise.resolve()) } },

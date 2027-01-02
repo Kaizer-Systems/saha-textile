@@ -1443,6 +1443,7 @@ describe('what people do with an import', () => {
 		world.later(day);
 		expect(await desk.giveUpForgotten(world.find(begun.id))).toBe(true);
 		expect(await desk.giveUpForgotten(begun)).toBe(false);
+		expect(world.find(begun.id).trouble).toEqual({ code: 'nothing_arrived', number: null, details: {} });
 		const worker = world.worker();
 		expect(await world.goOn(begun.id, worker)).toMatchObject({ state: 'given_up', tidied: true });
 		expect(world.storage.uploads.size).toBe(0);

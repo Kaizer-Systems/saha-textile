@@ -1,8 +1,15 @@
-import { ExactSum, FileImport, FileImportRow, type FileImportMark } from '@saha-textile/contracts';
+import {
+	ExactSum,
+	FileImport,
+	FileImportRow,
+	type FileImportMark,
+	type FileImportRowsShown,
+} from '@saha-textile/contracts';
 import {
 	ImportUnderWayError,
 	isListed,
 	isUnderWay,
+	NOTHING_ARRIVED,
 	TO_TIDY,
 	WORKER_STATES,
 	type DatabaseRoomPort,
@@ -108,6 +115,32 @@ export class MongoFileImportRepository implements FileImportRepository {
 		return this.oldest({ tidied: false, state: 'arriving', movedAt: { $lt: before } });
 	}
 
+	async toTell({
+		by,
+		since,
+		room,
+		most,
+	}: {
+		by: string;
+		since: string;
+		room: boolean;
+		most: number;
+	}): Promise<FileImport[]> {
+		const own = [
+			{ state: { $in: ['placing', 'needs_you', 'stopped'] } },
+			{ state: 'columns', head: { $ne: null } },
+			{ state: 'brought_in', endedAt: { $gte: since } },
+			{ 'trouble.code': NOTHING_ARRIVED, movedAt: { $gte: since } },
+		];
+		const which = [{ startedBy: by, $or: own }, ...(room ? [{ tidied: false, 'waiting.for': 'room' }] : [])];
+		const docs = await FileImportModel.find({ $or: which })
+			.sort({ movedAt: -1, _id: -1 })
+			.limit(most)
+			.lean<AggregateDoc[]>()
+			.exec();
+		return docs.map(fromDoc);
+	}
+
 	private async oldest(which: Record<string, unknown>): Promise<FileImport[]> {
 		const docs = await FileImportModel.find(which).sort(OLDEST_FIRST).lean<AggregateDoc[]>().exec();
 		return docs.map(fromDoc);
@@ -120,6 +153,12 @@ export class MongoFileImportRepository implements FileImportRepository {
  */
 type RowDoc = Omit<FileImportRow, 'row' | 'key'> & { _id: number; key?: string; list?: 0 | 1 };
 const LIST = { needs: 0, marked: 1 } as const;
+const SHOWN = {
+	all: { list: { $exists: true } },
+	open: { list: LIST.needs, answer: null },
+	answered: { list: LIST.needs, answer: { $ne: null } },
+	marked: { list: LIST.marked },
+} as const satisfies Record<FileImportRowsShown, unknown>;
 const toRow = ({ _id, list: _list, ...rest }: RowDoc): FileImportRow =>
 	FileImportRow.parse({ key: null, ...rest, row: _id });
 const toKeptRow = ({ _id, importId: _importId, list: _list, ...row }: AggregateDoc): FileImportRow =>
@@ -217,21 +256,31 @@ export class MongoFileImportRowRepository implements FileImportRowRepository {
 		await this.of(importId).updateOne({ _id: row }, { $set: { answer } }, { session: sessionFrom(context) });
 	}
 
-	async listed(importId: string, { page, pageSize }: { page: number; pageSize: number }): Promise<FileImportRow[]> {
+	async listed(
+		importId: string,
+		{ page, pageSize, show = 'all' }: { page: number; pageSize: number; show?: FileImportRowsShown },
+	): Promise<FileImportRow[]> {
+		const which = SHOWN[show];
 		const docs = await this.of(importId)
-			.find({ list: { $exists: true } })
+			.find(which)
 			.sort({ list: 1, _id: 1 })
 			.skip((page - 1) * pageSize)
 			.limit(pageSize)
 			.toArray();
 		if (docs.length) return docs.map(toRow);
-		const kept = await FileImportRowModel.find({ importId })
+		const kept = await FileImportRowModel.find({ importId, ...which })
 			.sort({ list: 1, row: 1 })
 			.skip((page - 1) * pageSize)
 			.limit(pageSize)
 			.lean<AggregateDoc[]>()
 			.exec();
 		return kept.map(toKeptRow);
+	}
+
+	async needed(importId: string): Promise<number> {
+		const list = LIST.needs;
+		const waiting = await this.of(importId).countDocuments({ list });
+		return waiting || FileImportRowModel.countDocuments({ importId, list }).exec();
 	}
 
 	async keep(

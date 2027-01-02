@@ -133,6 +133,8 @@ export const MEDIA_CUT_REPOSITORY = Symbol('MediaCutRepository');
 export const LANGUAGE_COVERAGE_REPOSITORY = Symbol('LanguageCoverageRepository');
 /** Gmail mailboxes in the admin and Contact Us delivery (owner log § stores, Contact Us and Gmail mailboxes). */
 export const MAILBOX_PORT = Symbol('MailboxPort');
+/** The add-only way into Gmail for Contact Us messages; null on a server without its key. */
+export const MAIL_DROP = Symbol('MailDropPort');
 export const MAILBOX_REPOSITORY = Symbol('MailboxRepository');
 export const MAILBOX_ACCESS_REPOSITORY = Symbol('MailboxAccessRepository');
 export const MAILBOX_TOKEN_STORE = Symbol('MailboxTokenStore');
@@ -187,6 +189,7 @@ export const PAYPAL_REFUND_REPOSITORY = Symbol('PaypalRefundRepository');
 export const PAYMENT_DISPUTE_REPOSITORY = Symbol('PaymentDisputeRepository');
 /** Delivery partners' bills linked to parcels (split-charge brief DB1–DB2). */
 export const BILL_PARCELS_REPOSITORY = Symbol('BillParcelsRepository');
+export const BILL_PARCEL_ROW_REPOSITORY = Symbol('BillParcelRowRepository');
 /** Accounts templates and what the books were installed from (accounts templates T2). */
 export const ACCOUNTS_TEMPLATE_REPOSITORY = Symbol('AccountsTemplateRepository');
 export const TEMPLATE_INSTALL_REPOSITORY = Symbol('TemplateInstallRepository');

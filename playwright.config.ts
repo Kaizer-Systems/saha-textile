@@ -18,7 +18,7 @@ const TAX_INVOICES =
  * shop and the admin follows: they run in their own project (`admin-money-screens`), after those that sell.
  */
 const MONEY_SCREENS =
-	/[\\/](books-dates|business-set-off|date-settings|detail-changes|eway-times|money-screens|opening-stock|party-money|tds-payments)\.admin\.spec\.ts$/;
+	/[\\/](books-dates|business-set-off|date-settings|detail-changes|eway-times|money-screens|opening-stock|partner-list|party-money|tds-payments)\.admin\.spec\.ts$/;
 
 /**
  * Adds more products than the product list shows on its first page, newest first, and deletes them again: it runs in its

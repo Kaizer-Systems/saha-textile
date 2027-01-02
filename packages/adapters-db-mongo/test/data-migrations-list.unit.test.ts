@@ -311,6 +311,9 @@ vi.mock('../src/migrations/counter-sales-say-paid', () => ({
 vi.mock('../src/migrations/shop-details-from-their-places', () => ({
 	nameShopDetailsPlaces: step('nameShopDetailsPlaces'),
 }));
+vi.mock('../src/migrations/parcel-rows-of-their-own', () => ({
+	giveParcelRowsRecords: step('giveParcelRowsRecords'),
+}));
 vi.mock('../src/migrations/photos-of-product-drafts', () => ({
 	listPhotosOfDrafts: step('listPhotosOfDrafts'),
 }));
@@ -430,6 +433,9 @@ describe('the release data migrations list', () => {
 			'putCategoryPlacesRight',
 			'closedDayToMonthLocks',
 			'counterSalesSayPaid',
+			// Before the change-over, and once more after it.
+			'giveParcelRowsRecords',
+			'giveParcelRowsRecords',
 			'keepOneOpenDisputePerPayment',
 			'nameShopDetailsPlaces',
 			'listPhotosOfDrafts',

@@ -23,6 +23,7 @@ const FileImportSchema = new Schema<AggregateDoc>(
 		underWay: { type: Boolean, required: true },
 		state: { type: String, required: true },
 		tidied: { type: Boolean, required: true },
+		startedBy: { type: String, default: null },
 		movedAt: { type: String, required: true },
 	},
 	{
@@ -40,6 +41,8 @@ FileImportSchema.index(IMPORT_UNDER_WAY_KEY.key, {
 });
 // What the worker does next: only what isn't tidied can have work, and the one that moved longest ago comes first.
 FileImportSchema.index({ tidied: 1, movedAt: 1 });
+// What the bell tells the one who began it.
+FileImportSchema.index({ startedBy: 1, movedAt: -1 });
 
 export const FileImportModel: Model<AggregateDoc> =
 	(models.FileImport as Model<AggregateDoc>) ?? model<AggregateDoc>('FileImport', FileImportSchema);

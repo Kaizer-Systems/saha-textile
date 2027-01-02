@@ -202,6 +202,23 @@ describe('the upload queue (B08, B20)', () => {
 		uploads.add([], 'res_9');
 		expect(gateway['releaseHold']).toHaveBeenCalledWith('res_9');
 	});
+
+	it('keeps a row of a file that is brought in where it stood before, and last when it is new', () => {
+		const row = {
+			label: 'nov.csv',
+			icon: 'ri-file-list-line',
+			total: 100,
+			state: 'running' as const,
+			error: null,
+		};
+		uploads.putOperation({ ...row, id: 'import_1', done: 0 });
+		uploads.putOperation({ ...row, id: 'import_2', done: 0 });
+		uploads.putOperation({ ...row, id: 'import_1', done: 40 });
+		expect(uploads.operations().map(({ id, done }) => [id, done])).toEqual([
+			['import_1', 40],
+			['import_2', 0],
+		]);
+	});
 });
 
 describe('big uploads in parts (S11, B15, B16)', () => {

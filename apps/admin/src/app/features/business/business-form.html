@@ -277,10 +277,10 @@
 			<div formArrayName="contacts">
 				@for (contact of contacts.controls; track contact; let i = $index) {
 				<div
-					class="row g-2 align-items-center mb-2"
+					class="row g-2 align-items-center mb-3"
 					[formGroupName]="i"
 				>
-					<div class="col-md-3">
+					<div class="col-md-6">
 						<input
 							class="form-control"
 							type="text"
@@ -291,7 +291,7 @@
 							[attr.aria-label]="'biz_contact_name' | transloco"
 						/>
 					</div>
-					<div class="col-md-4">
+					<div class="col-md-6">
 						<input
 							class="form-control"
 							type="email"
@@ -300,12 +300,13 @@
 							[attr.aria-label]="'ord_email' | transloco"
 						/>
 					</div>
-					<div class="col-md-3">
+					<div class="col-md-7">
 						<div class="input-group">
 							<span class="input-group-text">+</span>
 							<input
-								class="form-control w-25 flex-grow-0"
+								class="form-control w-auto flex-shrink-0 flex-grow-0"
 								inputmode="numeric"
+								size="4"
 								maxlength="4"
 								formControlName="callingCode"
 								[attr.aria-label]="'addr_calling_code' | transloco"
@@ -319,7 +320,7 @@
 							/>
 						</div>
 					</div>
-					<div class="col-md-2 d-flex align-items-center gap-2">
+					<div class="col-md-5 d-flex align-items-center gap-2">
 						@if (contact.value.isAccounts) {
 						<span class="badge badge-theme">{{ 'biz_accounts' | transloco }}</span>
 						} @else {

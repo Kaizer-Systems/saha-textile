@@ -27,6 +27,11 @@ export function rupees(value: number | null | undefined): string {
 	return value === null || value === undefined ? '—' : formatRupees(value);
 }
 
+/** An amount that can be below nil, with a true minus sign before it: −₹96.50. */
+export function signedRupees(value: number): string {
+	return value < 0 ? `−${rupees(-value)}` : rupees(value);
+}
+
 /** 7, or 42.5 m for fabric sold by the metre (stored as tenths, P11). */
 export function quantity(units: number | null | undefined, soldBy: SoldBy = 'piece'): string {
 	return units === null || units === undefined ? '—' : formatQuantity(units, soldBy);

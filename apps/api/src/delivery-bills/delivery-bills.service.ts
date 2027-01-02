@@ -1,15 +1,12 @@
-import { randomUUID } from 'node:crypto';
-
-import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable } from '@nestjs/common';
 import {
-	AuditLog,
-	BillParcels,
+	BILL_PARCELS_PAGE,
+	FileImportView,
 	type BillParcelCandidate,
-	type BillParcelRepeat,
+	type BillParcels,
 	type BillParcelsMode,
 	type BillParcelsPick,
 	type BillParcelsReason,
-	type BillParcelsUpload,
 	type BillParcelsView,
 	type ExpenseBill,
 	type ParcelRowReason,
@@ -20,33 +17,33 @@ import {
 	type TaxInvoice,
 } from '@saha-textile/contracts';
 import {
-	addPicked,
 	financialYearOfDay,
 	billNet,
-	billParcelTotals,
-	giveReason,
 	invoiceShipping,
-	matchUpload,
 	monthRange,
 	noteDelivery,
-	repeatedRows,
+	parcelFact,
+	pickedRows,
 	rolesOf,
 	sameCourier,
+	shownParcelRow,
 	EVERY_PLACE,
 	monthEnd,
 	monthPlus,
 	type AuditLogRepository,
+	type BillParcelRowRepository,
 	type BillParcelsRepository,
 	type CompanyRepository,
 	type CreditNoteRepository,
 	type DebitNoteRepository,
 	type ExpenseBillRepository,
+	type FileImportRepository,
 	type GeneralLedgerRepository,
 	type ParcelFact,
-	type RepeatedRow,
 	type ShipmentRepository,
 	type SupplierRepository,
 	type TaxInvoiceRepository,
+	type TransactionContext,
 	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
@@ -54,44 +51,59 @@ import { accountsRefusal } from '../ledger/accounts-refusal';
 import { yearStartMonthOf } from '../common/company-year';
 import {
 	AUDIT_LOG_REPOSITORY,
+	BILL_PARCEL_ROW_REPOSITORY,
 	BILL_PARCELS_REPOSITORY,
 	COMPANY_REPOSITORY,
 	CREDIT_NOTE_REPOSITORY,
 	DEBIT_NOTE_REPOSITORY,
 	EXPENSE_BILL_REPOSITORY,
+	FILE_IMPORT_REPOSITORY,
 	GENERAL_LEDGER_REPOSITORY,
 	SHIPMENT_REPOSITORY,
 	SUPPLIER_REPOSITORY,
 	TAX_INVOICE_REPOSITORY,
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
+import { CourierBills, PARCELS_AT_ONCE } from './courier-bills';
+import { linkAfter, linkLine, refuse, type LineDetails } from './parcel-link';
+import { ParcelListsService } from './parcel-lists.service';
 
 const paise = (rupees: number) => Math.round(rupees * 100);
 const rupees = (amount: number) => amount / 100;
-const refuse = (code: string) => new ConflictException(accountsRefusal(code));
 /** How many invoices one page of the month's read takes. */
 const INVOICE_PAGE = 500;
+/** What a change leaves a bill's link as, and what its line in the log says of it: only what was changed, never a count of all rows. */
+interface ParcelsChanged {
+	to: Pick<BillParcels, 'mode' | 'listId' | 'source'>;
+	said: LineDetails;
+}
 /** What was charged for delivery counts every note, the commercial ones too, which no GST return reads (QG). */
 const EVERY_NOTE = { commercial: true } as const;
 
 /**
  * Split-charge brief DB1–DB3 and MS1 (approved 30 Nov): a delivery partner's posted bill linked to our parcels (by
  * the partner's list, by hand, or kept as one sum), and the month's shipping charged on our invoices against what
- * partners billed. Linking only links and the month page only reads: neither posts anything.
+ * partners billed. Linking only links and the month page only reads: neither posts anything. The list itself is brought
+ * in by `ParcelListsService`.
  */
 @Injectable()
 export class DeliveryBillsService {
 	constructor(
 		@Inject(BILL_PARCELS_REPOSITORY) private readonly links: BillParcelsRepository,
-		@Inject(EXPENSE_BILL_REPOSITORY) private readonly bills: Pick<ExpenseBillRepository, 'get' | 'list'>,
+		@Inject(BILL_PARCEL_ROW_REPOSITORY)
+		private readonly rows: Pick<
+			BillParcelRowRepository,
+			'page' | 'sums' | 'find' | 'firstOf' | 'replace' | 'add' | 'giveReason' | 'dropPicked'
+		>,
+		@Inject(FILE_IMPORT_REPOSITORY) private readonly imports: Pick<FileImportRepository, 'underWay'>,
+		private readonly courierBills: CourierBills,
+		private readonly lists: ParcelListsService,
+		@Inject(EXPENSE_BILL_REPOSITORY) private readonly bills: Pick<ExpenseBillRepository, 'list'>,
 		@Inject(SUPPLIER_REPOSITORY) private readonly suppliers: Pick<SupplierRepository, 'findById'>,
 		@Inject(SHIPMENT_REPOSITORY)
-		private readonly shipments: Pick<
-			ShipmentRepository,
-			'findByTrackingNumbers' | 'listShippedBetween' | 'findByIds'
-		>,
+		private readonly shipments: Pick<ShipmentRepository, 'listShippedBetween' | 'findByIds'>,
 		@Inject(TAX_INVOICE_REPOSITORY)
-		private readonly invoices: Pick<TaxInvoiceRepository, 'findByShipment' | 'list'>,
+		private readonly invoices: Pick<TaxInvoiceRepository, 'findByShipments' | 'list'>,
 		@Inject(DEBIT_NOTE_REPOSITORY) private readonly debitNotes: Pick<DebitNoteRepository, 'listForGstin'>,
 		@Inject(COMPANY_REPOSITORY)
 		private readonly company: Pick<CompanyRepository, 'listRegistrations' | 'getProfile'>,
@@ -102,55 +114,18 @@ export class DeliveryBillsService {
 		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
 	) {}
 
-	/** DB3: the bill's supplier delivers our parcels. */
-	private delivers(supplier: Supplier | null): boolean {
-		return supplier?.deliversParcels === true;
-	}
-
-	private async bill(id: string): Promise<{ bill: ExpenseBill; supplier: Supplier | null }> {
-		const bill = await this.bills.get(id);
-		if (!bill) throw new NotFoundException(accountsRefusal('expense_bill_not_found'));
-		return { bill, supplier: await this.suppliers.findById(bill.supplierId) };
-	}
-
-	/** The links that list any of these parcels, of the bills that stand: a cancelled bill charges for nothing. */
-	private async standingLinks(shipmentIds: readonly string[]): Promise<{ link: BillParcels; bill: ExpenseBill }[]> {
-		const links = await this.links.listCovering([...new Set(shipmentIds)]);
-		const bills = await Promise.all(links.map((link) => this.bills.get(link.expenseBillId)));
-		return links.flatMap((link, at) => {
-			const bill = bills[at];
-			return bill?.status === 'posted' ? [{ link, bill }] : [];
-		});
-	}
-
-	/** Audit A-53: the rows of a link whose parcel is charged for again, here or on another bill, with no reason given. */
-	private async repeatsOf(link: BillParcels | null): Promise<{ rows: RepeatedRow[]; repeats: BillParcelRepeat[] }> {
-		if (link?.mode !== 'itemised') return { rows: [], repeats: [] };
-		const standing = await this.standingLinks(link.rows.flatMap((row) => row.shipmentId ?? []));
-		const rows = repeatedRows(
-			link,
-			standing.map((each) => each.link),
+	/** The card (DB1–DB2): the bill, its link, a page of its parcels, those charged for again, and whether all add up to the bill. */
+	async view(id: string, page = 1): Promise<BillParcelsView> {
+		const { bill, supplier } = await this.courierBills.find(id);
+		const { match, rows, totals } = await this.courierBills.steady(bill.id, async (link) => ({
+			match: link,
+			rows: link?.mode === 'itemised' ? await this.rows.page(link, { page, pageSize: BILL_PARCELS_PAGE }) : [],
+			totals: await this.courierBills.totals(link, bill),
+		}));
+		const plain = rows.flatMap(({ id: row, shipmentId, reason }) =>
+			shipmentId && !reason ? [{ id: row, shipmentId }] : [],
 		);
-		const billOf = new Map(standing.map((each) => [each.bill.id, each.bill]));
-		return {
-			rows,
-			repeats: rows.map(({ row, expenseBillId }) => {
-				const other = expenseBillId ? billOf.get(expenseBillId) : undefined;
-				return {
-					row,
-					expenseBillId,
-					number: other?.number ?? null,
-					billNumber: other?.billNumber ?? null,
-				};
-			}),
-		};
-	}
-
-	/** The card (DB1–DB2): the bill, its link, its parcels charged for again, and whether the rows add up to its taxable value. */
-	async view(id: string): Promise<BillParcelsView> {
-		const { bill, supplier } = await this.bill(id);
-		const match = await this.links.forBill(bill.id);
-		const { rows, repeats } = await this.repeatsOf(match);
+		const importing = await this.imports.underWay('parcels', bill.id);
 		return {
 			bill: {
 				id: bill.id,
@@ -163,177 +138,118 @@ export class DeliveryBillsService {
 				gstINR: rupees(paise(bill.cgstINR) + paise(bill.sgstINR) + paise(bill.igstINR)),
 				igstINR: bill.igstINR,
 				totalINR: bill.totalINR,
-				deliversParcels: this.delivers(supplier),
+				deliversParcels: this.courierBills.delivers(supplier),
 			},
 			match,
-			totals: billParcelTotals(match, bill.taxableINR, rows),
-			repeats,
+			rows: rows.map(shownParcelRow),
+			totals,
+			repeats: await this.courierBills.repeats(plain, bill.id),
 			columns: await this.links.columnsFor(bill.supplierId),
+			importing: importing && FileImportView.parse(importing),
 		};
 	}
 
 	/** Linking needs a posted bill from a partner that delivers our parcels. */
 	private async linkable(id: string): Promise<ExpenseBill> {
-		const { bill, supplier } = await this.bill(id);
-		if (bill.status !== 'posted') throw refuse('bill_parcels_bill_not_posted');
-		if (!this.delivers(supplier)) throw refuse('bill_parcels_not_delivery_partner');
-		return bill;
+		const found = await this.courierBills.find(id);
+		const why = this.courierBills.whyNot(found);
+		if (why) throw refuse(why);
+		return found.bill;
 	}
 
-	/** A parcel with the delivery charge our invoice put on it, before GST; null where no issued invoice carries one. */
-	private async fact(parcel: Shipment): Promise<ParcelFact> {
-		const invoice = await this.invoices.findByShipment(parcel.id);
-		return {
-			shipmentId: parcel.id,
-			orderId: parcel.orderId,
-			parcelNumber: parcel.number,
-			trackingNumber: parcel.trackingNumber,
-			sentOn: parcel.shippedOn,
-			chargedINR: invoice?.status === 'issued' ? invoiceShipping(invoice).taxableINR : null,
-		};
+	/** Parcels, each with the delivery charge our issued invoice put on it, before GST. */
+	private async facts(parcels: readonly Shipment[]): Promise<{ parcel: Shipment; fact: ParcelFact }[]> {
+		const facts: { parcel: Shipment; fact: ParcelFact }[] = [];
+		for (let at = 0; at < parcels.length; at += PARCELS_AT_ONCE) {
+			const some = parcels.slice(at, at + PARCELS_AT_ONCE);
+			const invoices = await this.invoices.findByShipments(some.map((parcel) => parcel.id));
+			facts.push(...some.map((parcel) => ({ parcel, fact: parcelFact(parcel, invoices) })));
+		}
+		return facts;
 	}
 
-	private async store(
-		bill: ExpenseBill,
-		current: BillParcels | null,
-		version: number | null,
-		change: Pick<BillParcels, 'mode' | 'rows'> & { source?: BillParcels['source'] },
-		action: string,
-		actorId: string | null,
-		now: Date,
+	/**
+	 * One change of a bill's link or of its rows, its version and its line in the log: one step, over the version the person
+	 * looked at. `work` changes the rows, and says what the link is to be.
+	 */
+	private async change(
+		id: string,
+		{ version, action, by, now }: { version: number | null; action: string; by: string | null; now: Date },
+		work: (link: BillParcels | null, bill: ExpenseBill, context: TransactionContext) => Promise<ParcelsChanged>,
 	): Promise<BillParcelsView> {
-		if ((current?.version ?? null) !== version) throw refuse('bill_parcels_changed');
-		const next = BillParcels.parse({
-			id: current?.id ?? `bpl_${randomUUID()}`,
-			expenseBillId: bill.id,
-			supplierId: bill.supplierId,
-			month: bill.billDate.slice(0, 7),
-			mode: change.mode,
-			source: change.source === undefined ? (current?.source ?? null) : change.source,
-			rows: change.rows,
-			version: (current?.version ?? -1) + 1,
-			updatedAt: now.toISOString(),
-			updatedBy: actorId,
-		});
-		const totals = billParcelTotals(next, bill.taxableINR, (await this.repeatsOf(next)).rows);
-		// Every admin change is in the audit log (owner lock 2026-07-23), with the bill's own document log: the links and
-		// their line are saved in one step.
-		const said = AuditLog.parse({
-			id: `aud_${randomUUID()}`,
-			actorUserId: actorId,
-			audience: 'admin',
-			action,
-			entityType: 'expenseBill',
-			entityId: bill.id,
-			retentionTier: 'books',
-			metadata: {
-				mode: next.mode,
-				rows: totals.rows,
-				matched: totals.matched,
-				withReason: totals.withReason,
-				repeated: totals.repeated,
-			},
-			createdAt: next.updatedAt,
-		});
+		const bill = await this.linkable(id);
 		await this.transactions.withTransaction(async (context) => {
-			await this.links.save(next, version, context).catch((error: unknown) => {
-				throw (error as Error).message === 'bill_parcels_changed' ? refuse('bill_parcels_changed') : error;
+			const before = await this.links.forBill(bill.id, context);
+			if ((before?.version ?? null) !== version) throw refuse('bill_parcels_changed');
+			const { to, said } = await work(before, bill, context);
+			const link = linkAfter(bill, before, to, by, now);
+			await this.links.save(link, version, context).catch((error: unknown) => {
+				// The release before saved it meanwhile: a release step moves its rows first.
+				throw error instanceof Error && error.message === 'bill_parcels_changed'
+					? refuse(error.message)
+					: error;
 			});
-			await this.audit.append(said, context);
+			await this.audit.append(linkLine(action, link, said), context);
 		});
 		return this.view(bill.id);
 	}
 
-	/** DB1: the partner's list, matched to our parcels by tracking number; its headings are remembered for next time. */
-	async upload(id: string, write: BillParcelsUpload, actorId: string | null, now = new Date()) {
-		const bill = await this.linkable(id);
-		const current = await this.links.forBill(bill.id);
-		const found = await this.shipments.findByTrackingNumbers(write.rows.map((row) => row.trackingNumber));
-		const facts = await Promise.all(found.map((parcel) => this.fact(parcel)));
-		const rows = matchUpload(write.rows, facts, current?.mode === 'itemised' ? current.rows : []);
-		await this.links.saveColumns({
-			supplierId: bill.supplierId,
-			tracking: write.columns.tracking,
-			amount: write.columns.amount,
-			updatedAt: now.toISOString(),
-		});
-		return this.store(
-			bill,
-			current,
-			write.version,
-			{ mode: 'itemised', rows, source: { fileName: write.fileName, rowCount: write.rows.length } },
-			'expenseBill.parcels.upload',
-			actorId,
-			now,
-		);
-	}
-
 	/** DB1: parcels picked by hand, each with what the bill charged for it. */
 	async pick(id: string, write: BillParcelsPick, actorId: string | null, now = new Date()) {
-		const bill = await this.linkable(id);
-		const current = await this.links.forBill(bill.id);
 		const found = await this.shipments.findByIds(write.parcels.map((parcel) => parcel.shipmentId));
-		const byId = new Map(found.map((parcel) => [parcel.id, parcel]));
-		const picked = await Promise.all(
-			write.parcels.map(async ({ shipmentId, amountINR }) => {
-				const parcel = byId.get(shipmentId);
-				if (!parcel) throw new BadRequestException(accountsRefusal('bill_parcels_parcel_unknown'));
-				return { parcel: await this.fact(parcel), amountINR };
-			}),
-		);
-		const rows = addPicked(current?.mode === 'itemised' ? current.rows : [], picked);
-		return this.store(
-			bill,
-			current,
-			write.version,
-			{ mode: 'itemised', rows },
-			'expenseBill.parcels.pick',
-			actorId,
-			now,
-		);
+		const factOf = new Map((await this.facts(found)).map(({ fact }) => [fact.shipmentId, fact]));
+		const picked = write.parcels.map(({ shipmentId, amountINR }) => {
+			const parcel = factOf.get(shipmentId);
+			if (!parcel) throw new BadRequestException(accountsRefusal('bill_parcels_parcel_unknown'));
+			return { parcel, amountINR };
+		});
+		const change = { version: write.version, action: 'expenseBill.parcels.pick', by: actorId, now };
+		return this.change(id, change, async (link, bill, context) => {
+			const of = { expenseBillId: bill.id, listId: link?.listId ?? null };
+			const standing = await this.rows.firstOf(of, [...factOf.keys()], context);
+			const { changed, added } = pickedRows(bill.id, standing, picked, now);
+			await this.rows.replace(changed, context);
+			await this.rows.add(added, context);
+			const charged = [...changed, ...added].reduce((sum, { amountPaise }) => sum + Number(amountPaise), 0);
+			return {
+				to: { mode: 'itemised', listId: of.listId, source: link?.source ?? null },
+				said: { parcels: changed.length + added.length, amountINR: rupees(charged) },
+			};
+		});
 	}
 
 	/**
-	 * Q4 A: why a row of the list matches no parcel, or what a second charge for a parcel is for (other with a note), or
-	 * no reason again. A parcel's only charge takes none: it is matched.
+	 * Q4 A: why a row of the list matches no parcel, with the other rows of its number that match none, or what a second
+	 * charge for a parcel is for (other with a note), or no reason again. A parcel's only charge takes none: it is matched.
 	 */
 	async reason(id: string, write: BillParcelsReason, actorId: string | null, now = new Date()) {
-		const bill = await this.linkable(id);
-		const current = await this.links.forBill(bill.id);
-		const place = write.row;
-		if (place !== undefined && current?.rows[place]?.shipmentId && !current.rows[place].reason) {
-			const { rows: repeated } = await this.repeatsOf(current);
-			if (!repeated.some((each) => each.row === place)) throw refuse('bill_parcels_row_unknown');
-		}
-		const rows =
-			current?.mode === 'itemised'
-				? giveReason(current.rows, write.trackingNumber, write.reason, write.note, place)
-				: null;
-		if (!rows) throw refuse('bill_parcels_row_unknown');
-		return this.store(
-			bill,
-			current,
-			write.version,
-			{ mode: 'itemised', rows },
-			'expenseBill.parcels.reason',
-			actorId,
-			now,
-		);
+		const given = { reason: write.reason, note: write.reason === 'other' ? write.note : null };
+		const change = { version: write.version, action: 'expenseBill.parcels.reason', by: actorId, now };
+		return this.change(id, change, async (link, bill, context) => {
+			const row = link?.mode === 'itemised' ? await this.rows.find(link, write.row, context) : null;
+			if (!link || !row) throw refuse('bill_parcels_row_unknown');
+			const { shipmentId, key } = row;
+			if (shipmentId && !row.reason) {
+				const again = await this.courierBills.repeats([{ id: row.id, shipmentId }], bill.id, context);
+				if (!again.length) throw refuse('bill_parcels_row_unknown');
+			}
+			const which = shipmentId || key === null ? { id: row.id } : { key };
+			const rows = await this.rows.giveReason(link, which, given, context);
+			const { trackingNumber, reason: reasonBefore } = row;
+			return { to: link, said: { trackingNumber, rows, reasonBefore, ...given } };
+		});
 	}
 
 	/** DB2: kept as one sum (its rows are dropped), or back to matching parcels. */
 	async mode(id: string, write: BillParcelsMode, actorId: string | null, now = new Date()) {
-		const bill = await this.linkable(id);
-		const current = await this.links.forBill(bill.id);
-		return this.store(
-			bill,
-			current,
-			write.version,
-			{ mode: write.mode, rows: [], source: null },
-			write.mode === 'one_sum' ? 'expenseBill.parcels.oneSum' : 'expenseBill.parcels.itemise',
-			actorId,
-			now,
-		);
+		const action = write.mode === 'one_sum' ? 'expenseBill.parcels.oneSum' : 'expenseBill.parcels.itemise';
+		const change = { version: write.version, action, by: actorId, now };
+		return this.change(id, change, async (link, bill, context) => {
+			await this.rows.dropPicked(bill.id, null, context);
+			await this.lists.takeAway(link, now, context);
+			const said = { listBefore: link?.source?.fileName ?? null };
+			return { to: { mode: write.mode, listId: null, source: null }, said };
+		});
 	}
 
 	/** "Pick parcels by hand": parcels sent in the bill's month and the one before that no bill lists yet. */
@@ -341,16 +257,10 @@ export class DeliveryBillsService {
 		const bill = await this.linkable(id);
 		const month = bill.billDate.slice(0, 7);
 		const sent = await this.shipments.listShippedBetween(`${monthPlus(month, -1)}-01`, monthEnd(month));
-		const covered = new Set(
-			(await this.standingLinks(sent.map((parcel) => parcel.id))).flatMap(({ link }) =>
-				link.rows.map((row) => row.shipmentId),
-			),
-		);
-		return Promise.all(
-			sent
-				.filter((parcel) => !covered.has(parcel.id))
-				.map(async (parcel) => ({ ...(await this.fact(parcel)), courierName: parcel.courierName })),
-		);
+		const charges = await this.courierBills.charged(sent.map((parcel) => parcel.id));
+		const covered = new Set(charges.map(({ shipmentId }) => shipmentId));
+		const open = sent.filter((parcel) => !covered.has(parcel.id));
+		return (await this.facts(open)).map(({ parcel, fact }) => ({ ...fact, courierName: parcel.courierName }));
 	}
 
 	/** Every issued invoice dated in the month, page by page. */
@@ -445,12 +355,8 @@ export class DeliveryBillsService {
 		};
 		const posted = await this.bills.list({ status: 'posted', from, to });
 		const partnerBills: ExpenseBill[] = [];
-		for (const bill of posted) if (this.delivers(await supplier(bill.supplierId))) partnerBills.push(bill);
-		const linkOf = new Map((await this.links.listForMonths([month])).map((link) => [link.expenseBillId, link]));
-		const monthLinks = partnerBills.flatMap((bill) => linkOf.get(bill.id) ?? []);
-		const alsoListing = (
-			await this.standingLinks(monthLinks.flatMap((link) => link.rows.flatMap((row) => row.shipmentId ?? [])))
-		).map((each) => each.link);
+		for (const bill of posted)
+			if (this.courierBills.delivers(await supplier(bill.supplierId))) partnerBills.push(bill);
 		let paidTaxable = 0;
 		let paidGst = 0;
 		const byReason = new Map<ParcelRowReason, { rows: number; amount: number }>();
@@ -463,7 +369,8 @@ export class DeliveryBillsService {
 			taken.add(voucherId);
 			return moves.get(voucherId) ?? 0;
 		};
-		const bills = partnerBills.map((bill) => {
+		const bills: ShippingMonthView['bills'] = [];
+		for (const bill of partnerBills) {
 			// H4: less the partner's credit notes on it by the month's end; its debit notes are bills of their own.
 			const net = billNet(bill, to);
 			const booked = bill.voucherId
@@ -474,27 +381,30 @@ export class DeliveryBillsService {
 				: net.taxablePaise;
 			paidTaxable += booked;
 			paidGst += net.gstPaise;
-			const link = linkOf.get(bill.id) ?? null;
-			for (const row of link?.mode === 'itemised' ? link.rows : [])
-				if (row.reason) {
-					const sum = byReason.get(row.reason) ?? { rows: 0, amount: 0 };
-					byReason.set(row.reason, { rows: sum.rows + 1, amount: sum.amount + paise(row.amountINR) });
-				}
-			const totals = billParcelTotals(link, bill.taxableINR, link ? repeatedRows(link, alsoListing) : []);
-			return {
+			const { mode, reasons, totals } = await this.courierBills.steady(bill.id, async (link) => ({
+				mode: link?.mode ?? ('not_matched' as const),
+				reasons: link?.mode === 'itemised' ? (await this.rows.sums(link)).reasons : [],
+				totals: await this.courierBills.totals(link, bill),
+			}));
+			for (const given of reasons) {
+				const sum = byReason.get(given.reason) ?? { rows: 0, amount: 0 };
+				const amount = sum.amount + Number(given.paise);
+				byReason.set(given.reason, { rows: sum.rows + given.rows, amount });
+			}
+			bills.push({
 				expenseBillId: bill.id,
 				supplierId: bill.supplierId,
 				supplierName: bill.supplierName,
 				billNumber: bill.billNumber,
 				taxableINR: rupees(booked),
 				gstINR: rupees(net.gstPaise),
-				mode: link?.mode ?? ('not_matched' as const),
+				mode,
 				rows: totals.rows,
 				matched: totals.matched,
 				withReason: totals.withReason,
 				repeated: totals.repeated,
-			};
-		});
+			});
+		}
 
 		// Courier charges in the books on no partner's bill this month: kept back from cash-on-delivery payouts, petty cash,
 		// a prepaid partner's "used this month", a credit note on an earlier month's bill, a bill cancelled after its
@@ -506,20 +416,16 @@ export class DeliveryBillsService {
 		// Parcels sent in the month: what the customer was charged and what a bill says.
 		const sent = await this.shipments.listShippedBetween(from, to);
 		const onBill = new Map<string, { amountINR: number; partner: string }>();
-		const covering = await this.standingLinks(sent.map((parcel) => parcel.id));
-		for (const { link } of covering) {
+		for (const charge of await this.courierBills.charged(sent.map((parcel) => parcel.id))) {
 			// The partner's short name, as its bills show it; its legal name when it has none.
-			const found = await supplier(link.supplierId);
+			const found = await supplier(charge.supplierId);
 			const partner = found?.shortName || found?.legalName || '';
 			// A parcel charged for twice cost us both charges: they are added, under the partner that charged first.
-			for (const row of link.rows)
-				if (row.shipmentId) {
-					const before = onBill.get(row.shipmentId);
-					onBill.set(row.shipmentId, {
-						amountINR: rupees(paise(before?.amountINR ?? 0) + paise(row.amountINR)),
-						partner: before?.partner ?? partner,
-					});
-				}
+			const before = onBill.get(charge.shipmentId);
+			onBill.set(charge.shipmentId, {
+				amountINR: rupees(paise(before?.amountINR ?? 0) + charge.paise),
+				partner: before?.partner ?? partner,
+			});
 		}
 		const oneSum = bills.filter((bill) => bill.mode === 'one_sum');
 		const parcels: ShippingMonthParcel[] = [];

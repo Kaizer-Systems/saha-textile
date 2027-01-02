@@ -29,6 +29,7 @@ import { provideAdminSessionBootstrap } from '@core/auth/session-bootstrap';
 import { provideRuntimeConfig } from '@core/config/runtime-config';
 import { CountriesNotOfferedGateway } from '@core/countries-not-offered/countries-not-offered.gateway';
 import { HttpCountriesNotOfferedGateway } from '@core/countries-not-offered/http-countries-not-offered.gateway';
+import { provideDisabledStays } from '@core/disabled/disabled-stays';
 import { provideActiveLanguages, savedLanguages } from '@core/i18n/active-languages';
 import { AuthInterceptor } from '@core/interceptors/auth.interceptor';
 import { CashSheetReasonInterceptor } from '@core/interceptors/cash-sheet-reason.interceptor';
@@ -145,6 +146,8 @@ export const appConfig: ApplicationConfig = {
 		}),
 		provideZoneChangeDetection({ eventCoalescing: true }),
 		provideAnimations(),
+		// A field the admin disabled stays so when somebody takes `disabled` out of the page in the browser's tools.
+		provideDisabledStays(),
 		provideStore({ cart: cartReducer }),
 		provideEffects(CartEffects),
 		provideTanStackQuery(new QueryClient()),

@@ -5,6 +5,7 @@ import {
 	hasWork,
 	ImportUnderWayError,
 	isUnderWay,
+	NOTHING_ARRIVED,
 	type TransactionContext,
 	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
@@ -521,6 +522,63 @@ describe.skipIf(!hasMongoEnv())('files brought in (integration, rs0)', { timeout
 			await FileImportModel.updateMany({ tidied: false }, { tidied: true });
 			expect(await imports.nextForWork(at(2))).toBeNull();
 		});
+
+		it('tells a person of their own that wait, stopped or ended, and of every one that waits for room', async () => {
+			const by = `adm_bell_${Date.now()}`;
+			const since = '2027-01-01T10:00:00.000Z';
+			const before = '2027-01-01T09:59:59.999Z';
+			const head = {
+				letters: 'utf-8' as const,
+				separator: ',' as const,
+				heading: ['a'],
+				sorts: [['words' as const]],
+				filled: [0],
+				byte: 2,
+				line: 2,
+				number: 2,
+			};
+			const room = { for: 'room' as const, since, missingBytes: 6, again: since, times: 1 };
+			const left = { code: NOTHING_ARRIVED, number: null, details: {} };
+			/** What it is, whether its starter is told of it, and whether an Administrator is when another began it. */
+			const cases: [string, Partial<FileImport>, boolean, boolean][] = [
+				['placing', { state: 'placing' }, true, false],
+				['needs_you', { state: 'needs_you' }, true, false],
+				['stopped', { state: 'stopped' }, true, false],
+				['columns to pick', { state: 'columns', head }, true, false],
+				['columns to read', { state: 'columns', head: null }, false, false],
+				['arriving', { state: 'arriving' }, false, false],
+				['bringing', { state: 'bringing' }, false, false],
+				['room', { state: 'bringing', waiting: room }, false, true],
+				['storage', { state: 'bringing', waiting: { ...room, for: 'storage' } }, false, false],
+				['in today', { state: 'brought_in', endedAt: since }, true, false],
+				['in before', { state: 'brought_in', endedAt: before }, false, false],
+				['left', { state: 'given_up', endedAt: since, trouble: left }, true, false],
+				['left before', { state: 'given_up', endedAt: before, movedAt: before, trouble: left }, false, false],
+				['given up', { state: 'given_up', endedAt: since }, false, false],
+				['undone', { state: 'undone', endedAt: since }, false, false],
+			];
+			const ids = new Map<string, string>();
+			for (const [at, [what, over]] of cases.entries()) {
+				const file = await record();
+				const movedAt = new Date(Date.parse(since) + at * 1000).toISOString();
+				await imports.change(file.id, file, { startedBy: by, movedAt, ...over });
+				ids.set(what, file.id);
+			}
+			const named = (files: FileImport[]) => {
+				const names = new Map([...ids].map(([what, id]) => [id, what]));
+				return files.flatMap(({ id }) => names.get(id) ?? []);
+			};
+			const ask = (over: Partial<{ by: string; room: boolean; most: number }> = {}) =>
+				imports.toTell({ by, since, room: false, most: 100, ...over });
+			const own = cases.filter(([, , told]) => told).map(([what]) => what);
+			// The one that moved last comes first.
+			expect(named(await ask())).toEqual(own.toReversed());
+			expect(named(await ask({ most: 2 }))).toEqual(own.toReversed().slice(0, 2));
+			expect(await ask({ by: `${by}_other` })).toEqual([]);
+			const waiting = cases.filter(([, , , told]) => told).map(([what]) => what);
+			expect(named(await ask({ by: `${by}_other`, room: true }))).toEqual(waiting);
+			expect(new Set(named(await ask({ room: true })))).toEqual(new Set([...own, ...waiting]));
+		});
 	});
 
 	describe('the waiting rows', () => {
@@ -596,6 +654,15 @@ describe.skipIf(!hasMongoEnv())('files brought in (integration, rs0)', { timeout
 			expect((await rows.listed(id, { page: 1, pageSize: 1 })).map((one) => one.row)).toEqual([2]);
 			expect((await rows.listed(id, { page: 2, pageSize: 1 })).map((one) => one.row)).toEqual([1]);
 			expect(await rows.listed(id, { page: 3, pageSize: 1 })).toEqual([]);
+			const rowsOf = async (show: 'open' | 'answered' | 'marked') =>
+				(await rows.listed(id, { page: 1, pageSize: 9, show })).map((one) => one.row);
+			const byKind = async () => ({
+				open: await rowsOf('open'),
+				answered: await rowsOf('answered'),
+				marked: await rowsOf('marked'),
+				count: await rows.needed(id),
+			});
+			expect(await byKind()).toEqual({ open: [2], answered: [], marked: [1], count: 1 });
 			expect((await rows.totals(id, [], 1, 5)).found).toEqual({ new: 1 });
 			const given = { says: { leaveOut: true }, by: null, at: '2027-01-02T04:00:00.000Z' };
 			const asked = (number: number) => step((context) => rows.asked(id, number, context));
@@ -610,6 +677,8 @@ describe.skipIf(!hasMongoEnv())('files brought in (integration, rs0)', { timeout
 				expect((await rows.range(id, 2, 2))[0]?.answer).toBeNull();
 			});
 			expect(await asked(2)).toMatchObject({ row: 2, needs: true, answer: given });
+			const answered = { open: [], answered: [2], marked: [1], count: 1 };
+			expect(await byKind()).toEqual(answered);
 			expect(await rows.totals(id, [], 2, 2)).toMatchObject({ open: 0 });
 			expect(await rows.roomBytes(id)).toBeGreaterThan(500);
 
@@ -632,6 +701,7 @@ describe.skipIf(!hasMongoEnv())('files brought in (integration, rs0)', { timeout
 			await rows.drop(id);
 			expect(await rows.listed(id, { page: 1, pageSize: 9 })).toEqual(shown);
 			expect(await rows.listed(id, { page: 2, pageSize: 1 })).toEqual(shown.slice(1));
+			expect(await byKind()).toEqual(answered);
 			const forget = (atMost: number) => step((context) => rows.forget(id, atMost, context));
 			expect([await forget(1), await forget(5), await forget(5)]).toEqual([1, 1, 0]);
 			expect(await rows.listed(id, { page: 1, pageSize: 9 })).toEqual([]);

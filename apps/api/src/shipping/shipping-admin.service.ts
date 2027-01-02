@@ -87,6 +87,10 @@ const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.str
 /** A rule set a save puts to use, and the field that names it. */
 type NamedRuleSet = { id: string; path: string };
 
+/** The category or product an exception was made for. Whether its subcategories follow is not part of it. */
+const madeFor = (target: ShippingException['target']): string =>
+	target.kind === 'category' ? `category ${target.categoryId}` : `product ${target.productId}`;
+
 const ruleSetNotActive = (path: string): BadRequestException =>
 	new BadRequestException({
 		issues: [{ path, message: 'Choose a rule set that is active', code: 'rule_set_not_active' }],
@@ -456,6 +460,11 @@ export class ShippingAdminService {
 		const stored = await this.rules.getSettings();
 		const revision = stored?.revision ?? 0;
 		if (input.revision !== revision) throw await this.settingsClash(actor);
+		// The form shows the shop's own country and never changes it: orders, tax and "not offered in" are read against it.
+		if (input.homeCountry !== (stored ?? DEFAULT_SHIPPING_SETTINGS).homeCountry)
+			throw new ConflictException(
+				codedRefusal('home_country_fixed', 'The home country can not be changed here', 'homeCountry'),
+			);
 		if (!(BUILT_ABROAD_ORDER_POLICIES as readonly string[]).includes(input.abroadPolicy)) {
 			throw new BadRequestException({
 				issues: [
@@ -549,6 +558,10 @@ export class ShippingAdminService {
 							codedRefusal('exception_not_found', 'Exception not found', 'exception'),
 						);
 					refuseOlderCopy(expectedUpdatedAt, before.updatedAt ?? null);
+					if (madeFor(before.target) !== madeFor(input.target))
+						throw new ConflictException(
+							codedRefusal('exception_target_fixed', 'An exception keeps what it was made for', 'target'),
+						);
 				}
 				await this.holdRuleSets(named);
 				await this.picked.holding(

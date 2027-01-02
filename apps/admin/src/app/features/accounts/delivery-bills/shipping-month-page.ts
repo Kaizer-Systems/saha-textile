@@ -7,7 +7,7 @@ import { injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
 import { DELIVERY_BILL_KEYS, DeliveryBillsGateway } from '@core/accounts/delivery-bills.gateway';
-import { rupees } from '@core/purchasing/purchasing-format';
+import { rupees, signedRupees } from '@core/purchasing/purchasing-format';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { ExportMenu, type ExportSource } from '@shared/ui/export-menu/export-menu';
 import { PeriodPicker, type PeriodChoice, type PeriodPreset } from '@shared/ui/period-picker/period-picker';
@@ -37,6 +37,8 @@ export class ShippingMonthPage {
 	readonly months: readonly PeriodPreset[] = ['this_month', 'last_month'];
 	readonly hint = accountsHint;
 	readonly money = rupees;
+	/** What can be below nil: a credit note on an earlier bill can leave it so. */
+	readonly signed = signedRupees;
 	readonly day = dayMonth;
 	readonly counted = counted;
 	readonly month = signal(accountsRange({ period: 'this_month' }).from.slice(0, 7));
@@ -103,18 +105,13 @@ export class ShippingMonthPage {
 
 	onBill(parcel: ShippingMonthParcel): string {
 		if (parcel.oneSum) return this.t('ms_one_sum_cell');
-		return parcel.onBillINR === null ? '—' : rupees(parcel.onBillINR);
+		return parcel.onBillINR === null ? '—' : this.signed(parcel.onBillINR);
 	}
 
 	/** Charged less what the bill says; only when both are known. */
 	difference(parcel: ShippingMonthParcel): string {
 		if (parcel.chargedINR === null || parcel.onBillINR === null) return '—';
 		return this.signed(Math.round((parcel.chargedINR - parcel.onBillINR) * 100) / 100);
-	}
-
-	/** An amount that can be below zero, with a true minus sign: a credit note on an earlier bill can leave one. */
-	signed(amountINR: number): string {
-		return amountINR < 0 ? `−${rupees(-amountINR)}` : rupees(amountINR);
 	}
 
 	/** Sent in the month and on no bill, not even one kept as one sum. */

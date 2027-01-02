@@ -509,6 +509,21 @@ describe('zone settings, overview and exceptions: the remaining cases', () => {
 		});
 	});
 
+	it('keeps the home country, whatever a request written by hand says, before and after the first save', async () => {
+		const { service, repo } = harness();
+		const save = (homeCountry: string, revision: number) =>
+			service.saveSettings({ ...DEFAULT_SHIPPING_SETTINGS, homeCountry, revision }, null);
+		const fixed = { status: 409, response: { issues: [{ code: 'home_country_fixed', path: 'homeCountry' }] } };
+		await expect(save('GB', 0)).rejects.toMatchObject(fixed);
+		expect(await repo.getSettings()).toBeNull();
+		await save(DEFAULT_SHIPPING_SETTINGS.homeCountry, 0);
+		await expect(save('GB', 1)).rejects.toMatchObject(fixed);
+		expect(await repo.getSettings()).toMatchObject({
+			homeCountry: DEFAULT_SHIPPING_SETTINGS.homeCountry,
+			revision: 1,
+		});
+	});
+
 	it('refuses a rule set that went after it was picked, for a zone and for an exception, and keeps nothing', async () => {
 		const { service, repo } = harness();
 		repo.holdRuleSet = async () => false;
@@ -547,12 +562,24 @@ describe('zone settings, overview and exceptions: the remaining cases', () => {
 			});
 		expect(await service.exception(made.id)).toEqual(made);
 		expect((await service.saveException(made.id, write(), null, shown)).id).toBe(made.id);
+		// The form keeps what an exception was made for, and so does a request written by hand.
+		const fixed = { status: 409, response: { issues: [{ code: 'exception_target_fixed', path: 'target' }] } };
+		const now = (await service.exception(made.id)).updatedAt ?? null;
+		for (const target of [
+			{ kind: 'product', productId: 'p-2' },
+			{ kind: 'category', categoryId: 'bridal', includeSubcategories: true },
+		])
+			await expect(service.saveException(made.id, write({ target }), null, now)).rejects.toMatchObject(fixed);
+		expect((await service.exception(made.id)).target).toEqual({ kind: 'product', productId: 'p-1' });
 		await expect(service.removeException('se_none', null)).rejects.toBeInstanceOf(NotFoundException);
 	});
 
 	it('records nothing when there is no audit store', async () => {
 		const { service, repo } = harness({ audit: false });
-		await repo.saveException(exception('e1', { kind: 'free' }));
+		await repo.saveException({
+			...exception('e1', { kind: 'free' }),
+			target: { kind: 'product', productId: 'p-1' },
+		});
 		// One with no day of its own is changed from a page that names none.
 		const typed = { target: { kind: 'product', productId: 'p-1' }, note: 'typed' } as const;
 		const free = { domestic: { kind: 'free' }, international: { kind: 'free' } } as const;

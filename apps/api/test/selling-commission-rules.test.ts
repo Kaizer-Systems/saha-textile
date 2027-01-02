@@ -855,11 +855,7 @@ describe('exceptions', () => {
 		const none = await service.saveException('cex_1', change, null, shown.updatedAt);
 		expect(none).toMatchObject({ id: 'cex_1', choice: { kind: 'none' }, since: '2026-05-01T00:00:00.000Z' });
 		memory.exceptions = [exception({ since: undefined, updatedAt: undefined })];
-		const undated = await service.saveException(
-			'cex_1',
-			write({ target: { kind: 'designation', designation: 'Sales' } }),
-			null,
-		);
+		const undated = await service.saveException('cex_1', write(), null);
 		expect(undated.since).toBe(undated.updatedAt);
 		await service.removeException('cex_1', 'adm_1');
 		expect(memory.exceptions).toEqual([]);
@@ -869,6 +865,27 @@ describe('exceptions', () => {
 			'commission_exception.update',
 			'commission_exception.delete',
 		]);
+	});
+
+	it('keeps whom it was made for, whatever a request written by hand says', async () => {
+		const sales = { kind: 'designation', designation: 'Sales' } as const;
+		const sohini = { kind: 'employee', employeeId: 'emp_sohini' } as const;
+		const shown = [exception(), exception({ id: 'cex_2', target: sales })];
+		const { memory, service, audited } = setup();
+		memory.exceptions = shown;
+		const change = (id: string, target: CommissionException['target']) =>
+			service.saveException(id, write({ target, choice: { kind: 'none' } }), null, shown[0]?.updatedAt);
+		for (const [id, target] of [
+			['cex_1', sales],
+			['cex_2', sohini],
+			['cex_2', { ...sales, designation: 'Packing' }],
+		] as const)
+			await expect(change(id, target)).rejects.toMatchObject({
+				status: 409,
+				response: { issues: [{ code: 'exception_target_fixed', path: 'target' }] },
+			});
+		expect([memory.exceptions, audited]).toEqual([shown, []]);
+		expect((await change('cex_2', sales)).choice).toEqual({ kind: 'none' });
 	});
 
 	it('refuses one that is gone, and a person, place or rule set that is not there', async () => {

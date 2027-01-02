@@ -8,6 +8,7 @@ import { Subject, of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { bellReads } from '@core/bell/bell-reads.testing';
+import { ImportRuns } from '@core/file-imports/import-runs';
 import { StockGateway } from '@core/purchasing/stock.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { LoaderStore } from '@core/state/loader.store';
@@ -87,6 +88,12 @@ vi.mock('@core/purchasing/stock.gateway', async (original) => ({
 	},
 }));
 
+// 2 Jan 2027: files that are brought in have tests of their own (`import-bell.spec.ts`); nothing is told of any here.
+vi.mock('@core/file-imports/file-imports.gateway', async (original) => ({
+	...(await original<object>()),
+	injectImportsToTellQuery: () => ({ data: () => undefined }),
+}));
+
 const keyedLate = signal<{ count: number } | undefined>(undefined);
 const keyedLateAsked = vi.hoisted(() => ({ enabled: (() => false) as () => boolean }));
 vi.mock('@core/accounts/keyed-late.gateway', () => ({
@@ -109,6 +116,7 @@ const bare = <T>(type: new () => T, providers: unknown[] = []) => {
 				},
 			},
 			{ provide: QueryClient, useValue: { invalidateQueries: () => Promise.resolve() } },
+			{ provide: ImportRuns, useValue: {} },
 			{
 				provide: StockGateway,
 				useValue: {

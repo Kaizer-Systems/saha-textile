@@ -52,6 +52,8 @@ export const importPartBytes = (bytes: number): number => Math.max(PART_BYTES, M
 const PART_SECONDS = 3_600;
 /** An upload nobody goes on with is given up after this. */
 const NOTHING_ARRIVED_MS = 24 * 3_600_000;
+/** What its record says then, so that the person who began it is told. */
+export const NOTHING_ARRIVED = 'nothing_arrived';
 
 /** Now, and in any case later than the answer before it: two answers to one row are never taken for the same one. */
 const after = (before: string | undefined, now: Date): string =>
@@ -437,7 +439,10 @@ export class FileImportDesk {
 			if (quietMs < 2 * NOTHING_ARRIVED_MS) throw error;
 			arrived = parts;
 		}
-		if (arrived === parts) return !!(await this.move(file, 'removing', {}));
+		if (arrived === parts) {
+			const trouble = { code: NOTHING_ARRIVED, number: null, details: {} };
+			return !!(await this.move(file, 'removing', { trouble }));
+		}
 		const movedAt = this.parts.now().toISOString();
 		const from = { state: file.state, run: file.run };
 		await this.parts.imports.change(file.id, from, { file: { ...file.file, parts: arrived }, movedAt });

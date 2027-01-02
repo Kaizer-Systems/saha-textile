@@ -220,7 +220,7 @@ A page's test gives its boxes the real rule of each field with `dayRules(today)`
 
 The apps share the rules, never a screen: `pnpm check:date-boxes` keeps `<input type="date">` and its kin out, and refuses an import of one app's code from another.
 
-A form's box is greyed by its control, `control.disable()`, and never by `[disabled]` or `[attr.disabled]` in the template: the control opens it again, so it would be closed only in the code. The same check refuses it. The theme's dropdown (`select2`) bound to its control is closed with it but not drawn grey, so one that can be greyed isn't bound: it shows the form's value with `[value]`, `[disabled]` and `(update)`, as the zone on the business form does.
+A form's box is greyed by its control, `control.disable()`, and never by `[disabled]` or `[attr.disabled]` in the template: the control opens it again, so it would be closed only in the code. The same check refuses it. The theme's dropdown (`select2`) is no exception: bound to its control, it is closed and drawn grey with it.
 
 ## Names
 
@@ -250,6 +250,7 @@ Feature and screen state lives in `@ngrx/signals` stores. Classic `@ngrx/store` 
 - **Authorization on the object.** Every order, cart, address and account route checks that the caller owns the record or holds the permission and works at its location. A route that authorizes by role alone is refused by `pnpm check:route-authorization` unless it is self-service on the caller's own credentials.
 - **Sessions in cookies the script cannot read.** The API sets `httpOnly`, `Secure`, `SameSite` cookies with double-submit CSRF protection, short-lived access tokens and rotating refresh tokens. The browser holds no credential, stores none and forwards none; `pnpm check:browser-auth` holds this.
 - **Credentials.** Passwords are hashed with argon2id. One-time codes are short-lived, limited in attempts and never reveal whether an account exists. The admin PIN locks out after failed attempts.
+- **A disabled field is no protection.** The admin keeps one disabled even when somebody opens it with the browser's developer tools, which is a convenience: a request can be sent without any page. The API refuses the changed value, or works it out again ([A disabled field](../admin/forms-tables-and-crud.md#a-disabled-field)).
 - **Limits and edges.** Sign-in, one-time codes, checkout and search are rate-limited. CORS is an allowlist. The Nginx reverse proxy behind Cloudflare sets the content security policy and the security headers.
 - **Card data never reaches the servers.** Payment pages are the gateway's own, and the providers' SDKs stay inside `packages/adapters-payments`.
 - **Fail closed.** An error answer carries no stack trace, connection detail or provider response. A security control is never weakened to make something pass.

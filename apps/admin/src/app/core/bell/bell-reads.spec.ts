@@ -82,6 +82,16 @@ describe('what was read in the bell', () => {
 		expect(review('2026-12-22T00:00:00.000Z')).not.toBe(review('2026-12-23T00:00:00.000Z'));
 		expect(bellLine.check({ layoutId: 'lay_2', problems: 6 })).toEqual({ line: 'page-check-lay_2', count: 6 });
 		expect(bellLine.note({ id: '7' })).toEqual({ line: 'note-7', count: 1 });
+		// A file that is brought in: each state it comes to is news, and fewer rows to answer are not.
+		const file = (over: Partial<Parameters<typeof bellLine.import>[0]> = {}) =>
+			bellLine.import({ id: 'imp_1', run: 5, open: 3, waiting: null, ...over });
+		expect(file()).toEqual({ line: 'import-imp_1-5-open', count: 1 });
+		expect(file({ open: 1 })).toEqual(file());
+		expect(file({ open: 0 })).toEqual({ line: 'import-imp_1-5', count: 1 });
+		expect(file({ open: 0, run: 6 })).toEqual({ line: 'import-imp_1-6', count: 1 });
+		const waiting = { since: '', missingBytes: 900, again: '', times: 1 };
+		expect(file({ open: 0, waiting: { ...waiting, for: 'room' } }).line).toBe('import-imp_1-5-room');
+		expect(file({ open: 0, waiting: { ...waiting, for: 'again' } }).line).toBe('import-imp_1-5');
 		// A deleted language's reminder is news again after every 30 days.
 		const ago = (days: number) => new Date(Date.parse(`${todayInIndia()}T06:00:00.000Z`) - days * 86_400_000);
 		const count = (days: number) =>

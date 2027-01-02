@@ -170,7 +170,9 @@ describe('MailboxGateway', () => {
 
 	it('reads the overview and the unread counts through their queries, the counts every minute', async () => {
 		const { gateway } = setup();
-		vi.spyOn(gateway, 'overview').mockReturnValue(of({ configured: true, domain: 'shop.test', rows: [] }));
+		vi.spyOn(gateway, 'overview').mockReturnValue(
+			of({ configured: true, domain: 'shop.test', contactAddress: null, rows: [] }),
+		);
 		vi.spyOn(gateway, 'summary').mockReturnValue(of([]));
 		captured.options = [];
 		TestBed.runInInjectionContext(() => {

@@ -24,7 +24,7 @@ Shipping is set up under five pages in the Shipping menu. How the engine prices 
 
 Shows how each zone is priced: domestic (delivery inside the home country) and international. It also holds the shop-wide settings:
 
-- the home country, shown read only, which also decides whether a parcel counts as delivered abroad for a return, and the place of supply for GST;
+- the home country, shown read only (the API refuses another one, `home_country_fixed`), which also decides whether a parcel counts as delivered abroad for a return, and the place of supply for GST;
 - what happens when one cart's lines fall under different rule sets (add their charges up, or take only the highest);
 - the shop-wide default charges, used when neither a product nor any of its categories sets one.
 
@@ -56,7 +56,7 @@ The decision blocks, the condition groups, the walk through them and their check
 
 ## Where rules apply
 
-Chooses the rule set each zone uses site-wide. It also lists **exceptions**: a category (with or without its sub-categories) or a product, with a choice for each zone. The choices are the site-wide rule set, another active rule set, free, or can't ship to that zone. A change is saved only over the exception its pop-up was filled from (`expectedUpdatedAt`): if somebody else changed it meanwhile, theirs stays and the save is refused.
+Chooses the rule set each zone uses site-wide. It also lists **exceptions**: a category (with or without its sub-categories) or a product, with a choice for each zone. The choices are the site-wide rule set, another active rule set, free, or can't ship to that zone. A change is saved only over the exception its pop-up was filled from (`expectedUpdatedAt`): if somebody else changed it meanwhile, theirs stays and the save is refused. An exception keeps the category or product it was made for; a request that names another one is refused (`exception_target_fixed`), and only **Include sub-categories** can change.
 
 ## Couriers
 
@@ -78,4 +78,4 @@ The product form's **Shipping & Tax** tab shows each charge with a "use the cate
 
 ## Refusals
 
-A refused save names its reason in the page's own words. The reason travels as `issues[0].code` (the envelope's `code` is only the transport outcome), built with `codedRefusal` in `apps/api/src/common/coded-refusal.ts`: `stale_revision` (409, someone else saved first; nothing is overwritten. `staleSaveRefusal` adds `params.changedBy` (the admin's name), `params.changedAt` and `params.changedByYou`, and the toast says "Manager saved this first, at 01:02" or "You saved this in another tab at 01:02"; the filter passes only short strings and numbers in `params`), `rule_set_in_use` (409), `premade_locked` (403), `unknown_category`, `rule_set_not_found` and `exception_not_found` (404), and the 400 codes such as `unknown_product`, `unknown_variant` and `courier_not_connected`. The admin reads them with `refusalCodes` and `shippingProblemKey` (`ship_err_<code>`); these saves are marked `QUIET_ERRORS`, so the global error toast doesn't add a second notice. A refused CSRF token (another tab signed in again) is recovered once by the auth interceptor and is never toasted; only the replay's own failure is (`CSRF_REPLAY`).
+A refused save names its reason in the page's own words. The reason travels as `issues[0].code` (the envelope's `code` is only the transport outcome), built with `codedRefusal` in `apps/api/src/common/coded-refusal.ts`: `stale_revision` (409, someone else saved first; nothing is overwritten. `staleSaveRefusal` adds `params.changedBy` (the admin's name), `params.changedAt` and `params.changedByYou`, and the toast says "Manager saved this first, at 01:02" or "You saved this in another tab at 01:02"; the filter passes only short strings and numbers in `params`), `rule_set_in_use`, `home_country_fixed` and `exception_target_fixed` (409), `premade_locked` (403), `unknown_category`, `rule_set_not_found` and `exception_not_found` (404), and the 400 codes such as `unknown_product`, `unknown_variant` and `courier_not_connected`. The admin reads them with `refusalCodes` and `shippingProblemKey` (`ship_err_<code>`); these saves are marked `QUIET_ERRORS`, so the global error toast doesn't add a second notice. A refused CSRF token (another tab signed in again) is recovered once by the auth interceptor and is never toasted; only the replay's own failure is (`CSRF_REPLAY`).

@@ -11,7 +11,7 @@ import {
 import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
-import { AtPlace } from '../locations/place.decorator';
+import { AtPlace, NotPlaceBound } from '../locations/place.decorator';
 import { API_TAGS } from '../openapi-tags';
 import { FileImportsService } from './file-imports.service';
 
@@ -25,6 +25,17 @@ import { FileImportsService } from './file-imports.service';
 @Controller('admin/file-imports')
 export class FileImportsController {
 	constructor(private readonly files: FileImportsService) {}
+
+	@NotPlaceBound('What the bell tells somebody about the files they began themselves, wherever their records belong')
+	@Get()
+	@Header('Cache-Control', 'no-store')
+	@ApiOperation({
+		operationId: 'listFileImportsToTell',
+		summary: 'Your files that wait for you, have stopped or ended within the last day',
+	})
+	toTell(@Principal() principal: AuthenticatedPrincipal) {
+		return this.files.toTell(principal);
+	}
 
 	@AtPlace('fileImport', 'see')
 	@Get(':id')
@@ -43,10 +54,10 @@ export class FileImportsController {
 	})
 	rows(
 		@Param('id') id: string,
-		@Query(new ZodValidationPipe(FileImportRowsQuery)) { page }: FileImportRowsQuery,
+		@Query(new ZodValidationPipe(FileImportRowsQuery)) query: FileImportRowsQuery,
 		@Principal() principal: AuthenticatedPrincipal,
 	) {
-		return this.files.listed(id, page, principal);
+		return this.files.listed(id, query, principal);
 	}
 
 	@AtPlace('fileImport', 'act')

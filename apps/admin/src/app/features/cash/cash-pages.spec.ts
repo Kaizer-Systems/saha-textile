@@ -562,7 +562,11 @@ describe('Settings › Cash boxes (O1)', () => {
 		const arrives = async (view: ReturnType<typeof read>) => {
 			api.settings.mockReturnValueOnce(of(view));
 			await page.settings.refetch();
-			fixture.detectChanges();
+			// The reading's end is told a moment later.
+			await vi.waitFor(() => {
+				fixture.detectChanges();
+				expect(page.settings.data()?.settings.updatedAt).toBe(view.settings.updatedAt);
+			});
 		};
 		const named = async () => {
 			await page.save();

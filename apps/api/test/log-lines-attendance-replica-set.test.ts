@@ -15,7 +15,7 @@ import {
 import {
 	BiometricUploadWrite,
 	type CalendarDayWrite,
-	DayChange,
+	DayChangeWrite,
 	EmployeeWrite,
 	LeaveAsk,
 	LeaveRequestWrite,
@@ -63,8 +63,9 @@ const PENALTIES = {
 		},
 	],
 };
-const said = (status: 'present' | 'absent', reason: string) =>
-	DayChange.parse({ status, leaveKey: null, inAt: null, outAt: null, reason });
+/** Said of a day that was marked once, or of one not kept yet (null). */
+const said = (status: 'present' | 'absent', reason: string, version: number | null = 0) =>
+	DayChangeWrite.parse({ status, leaveKey: null, inAt: null, outAt: null, reason, version });
 
 describe.skipIf(!canRun())('attendance and its line in the edit log', { timeout: 120_000 }, () => {
 	let app: NestFastifyApplication;
@@ -301,6 +302,39 @@ describe.skipIf(!canRun())('attendance and its line in the edit log', { timeout:
 		]);
 	});
 
+	it('a leave of several days is answered whole: stopped after its first day, none of it is answered', async () => {
+		const worklist = service(app, WorklistService);
+		const asked = ['2026-12-21', '2026-12-22'];
+		await service(app, LeaveRequestsService).askMine(
+			rina,
+			LeaveRequestWrite.parse({
+				leaveKey: 'LOP',
+				days: asked.map((day) => ({ day, part: 'full' })),
+				reason: 'A journey',
+			}),
+		);
+		const now = async () =>
+			(await days.range(ids.rina, '2026-12-21', '2026-12-22')).map((d) => [d.day, d.status, !!d.pending]);
+		const before = await now();
+		expect(before.map(([day, , waits]) => [day, waits])).toEqual(asked.map((day) => [day, true]));
+		const answer = () => worklist.answer(owner, `leave_asked:${ids.rina}_${asked[0]}`, true);
+		const { save } = MongoAttendanceDayRepository.prototype;
+		vi.spyOn(MongoAttendanceDayRepository.prototype, 'save')
+			.mockImplementationOnce(function (this: MongoAttendanceDayRepository, ...day) {
+				return save.apply(this, day);
+			})
+			.mockRejectedValueOnce(new Error('the server stopped'));
+		const lines = () => AuditLogModel.countDocuments({ action: 'attendance.day.approve' });
+		const had = await lines();
+		await expect(answer()).rejects.toThrow('the server stopped');
+		expect([await now(), await lines()]).toEqual([before, had]);
+		expect(await answer()).toEqual({ done: true });
+		expect([await now(), await lines()]).toEqual([asked.map((day) => [day, 'leave', false]), had + 2]);
+		// Pressed again, there is nothing left to answer.
+		expect(await refusal(answer())).toBe('attendance_nothing_waiting');
+		expect(await lines()).toBe(had + 2);
+	});
+
 	it('a machine’s report: its days, the columns kept on the store and the line', async () => {
 		const upload = BiometricUploadWrite.parse({
 			locationId: storeId,
@@ -365,14 +399,14 @@ describe.skipIf(!canRun())('attendance and its line in the edit log', { timeout:
 		// Asked for twice at the same moment: one request and one line.
 		const day = '2026-12-01';
 		const lines = () => AuditLogModel.countDocuments({ action: 'attendance.day.ask', entityId: `${mina}_${day}` });
-		const ask = (status: 'present' | 'absent') =>
-			attendance().change(editor, mina, day, said(status, 'Forgot to mark'));
-		const twice = await Promise.allSettled([ask('present'), ask('present')]);
+		const ask = (status: 'present' | 'absent', version: number | null) =>
+			attendance().change(editor, mina, day, said(status, 'Forgot to mark', version));
+		const twice = await Promise.allSettled([ask('present', null), ask('present', null)]);
 		expect(twice.map((one) => one.status).sort()).toEqual(['fulfilled', 'rejected']);
 		expect([await lines(), (await days.get(mina, day))?.version]).toEqual([1, 0]);
 
 		// Answered while it is asked for anew: whichever is saved first stands, and the other is refused.
-		const beside = await Promise.allSettled([attendance().decide(owner, mina, day, true), ask('absent')]);
+		const beside = await Promise.allSettled([attendance().decide(owner, mina, day, true), ask('absent', 0)]);
 		expect(beside.map((one) => one.status).sort()).toEqual(['fulfilled', 'rejected']);
 		const answered = beside[0].status === 'fulfilled';
 		expect(await days.get(mina, day)).toMatchObject(
@@ -392,9 +426,15 @@ describe.skipIf(!canRun())('attendance and its line in the edit log', { timeout:
 		const reading = new Promise<void>((resolve) => (begun = resolve));
 		const asks = principal('adm_asks', ['attendance.index', 'accounts.post']);
 		await addStaff(app, 'adm_asks', 'Asha Dey', ['attendance.index', 'accounts.post'], [storeId]);
+		const leave = LeaveRequestWrite.parse({
+			leaveKey: 'CL',
+			days: [{ day: '2026-10-14', part: 'full' }],
+			reason: 'A wedding',
+		});
 		const beside = [
 			reading.then(() => attendance().change(owner, ids.amit, '2026-10-12', said('absent', 'Did not come'))),
 			reading.then(() => attendance().change(asks, ids.rina, '2026-10-13', said('absent', 'Did not come'))),
+			reading.then(() => service(app, LeaveRequestsService).askFor(asks, ids.rina, leave)),
 		];
 		const read = MongoAttendanceDayRepository.prototype.month;
 		vi.spyOn(MongoAttendanceDayRepository.prototype, 'month').mockImplementationOnce(async function (
@@ -406,10 +446,11 @@ describe.skipIf(!canRun())('attendance and its line in the edit log', { timeout:
 			await new Promise((resolve) => setTimeout(resolve, 300));
 			return found;
 		});
-		const [locked, changed, askedFor] = await Promise.allSettled([attendance().lock(owner, '2026-10'), ...beside]);
+		const [locked, changed, ...asked] = await Promise.allSettled([attendance().lock(owner, '2026-10'), ...beside]);
 		expect([locked.status, changed?.status]).toEqual(['fulfilled', 'fulfilled']);
-		expect(askedFor).toMatchObject({ status: 'rejected', reason: { response: { message: 'attendance_locked' } } });
-		expect((await days.get(ids.rina, '2026-10-13'))?.pending).toBeNull();
+		const refused = { status: 'rejected', reason: { response: { message: 'attendance_locked' } } };
+		expect(asked).toMatchObject([refused, refused]);
+		for (const day of ['2026-10-13', '2026-10-14']) expect((await days.get(ids.rina, day))?.pending).toBeNull();
 		const row = async (employeeId: string) =>
 			(await new MongoAttendanceRepository().get('2026-10'))?.rows.find((r) => r.employeeId === employeeId);
 		// Amit: the day he was absent, and the day's pay it costs him.

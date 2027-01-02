@@ -293,6 +293,8 @@ describe('payment requests and our pay link (pl01–pl05, oo07, K1)', () => {
 				channel: 'sms',
 				templateKey: 'order_payment_link',
 				destination: '+91 9830012345',
+				// The key the order's history finds it by.
+				idempotencyKey: `order:ord_1:order_payment_link:sms:${request.id}:1`,
 				// Readable for the email: what the link asks, and its end in India time.
 				variables: { total: '₹30,000', valid_until: '27 Nov 2026, 11:30 India time' },
 			},

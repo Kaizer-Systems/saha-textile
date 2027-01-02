@@ -514,14 +514,52 @@ describe('the stock-out note', () => {
 		expect(changeStatus).toHaveBeenCalledTimes(1);
 		await service.print('ord_1', id, undefined);
 		expect(notes[0]?.revision).toBe(1);
-		const raced = setup({ notes: [{ ...(notes[0] as StockOutNote), printedAt: null, revision: 1 }] });
-		raced.save.mockRejectedValueOnce(new Error('stock_out_note_changed'));
-		await raced.service.print('ord_1', id, undefined);
-		raced.save.mockRejectedValueOnce(new Error('disk full'));
-		await expect(raced.service.print('ord_1', id, undefined)).rejects.toThrow('disk full');
+		expect(notes[0]).toMatchObject({ printedAt: '2026-12-22T00:40:00.000Z', printedBy: 'adm_1' });
+		const unprinted = () => setup({ notes: [{ ...(notes[0] as StockOutNote), printedAt: null, printedBy: null }] });
+		const broken = unprinted();
+		broken.save.mockRejectedValueOnce(new Error('disk full'));
+		await expect(broken.service.print('ord_1', id, undefined)).rejects.toThrow('disk full');
 		await expect(service.print('ord_1', 'none', undefined)).rejects.toBeInstanceOf(NotFoundException);
 		const gone = setup({ notes: [{ ...(notes[0] as StockOutNote), locationId: 'loc_gone' }] });
 		await gone.service.print('ord_1', id, undefined);
+	});
+
+	it('keeps the first print when a piece is marked while the paper is made, and the other’s when two print at once', async () => {
+		const printed = setup({ order: makeOrder({ status: 'processing' }) });
+		await printed.service.sync('ord_1', null);
+		const id = printed.notes[0]?.id as string;
+		const marked = (checkedBy: string) => {
+			const note = printed.notes[0] as StockOutNote;
+			const rows = note.rows.map((row, at) => (at ? row : { ...row, check: 'good' as const, checkedBy }));
+			printed.notes[0] = { ...note, rows, revision: note.revision + 1 };
+		};
+		// Marked while the paper is made, and once more between the note being read and the print being kept.
+		printed.renderActive.mockImplementationOnce(async () => {
+			marked('adm_2');
+			return new Uint8Array([37]);
+		});
+		printed.save.mockImplementationOnce(async () => {
+			marked('adm_3');
+			throw new Error('stock_out_note_changed');
+		});
+		await printed.service.print('ord_1', id, OWNER, new Date('2026-12-22T00:40:00Z'));
+		expect(printed.notes[0]).toMatchObject({ printedAt: '2026-12-22T00:40:00.000Z', printedBy: 'adm_1' });
+		expect(printed.notes[0]?.rows[0]).toMatchObject({ check: 'good', checkedBy: 'adm_3' });
+		// Somebody else's print was kept first, or the note became its invoice meanwhile: it stays as it is.
+		for (const meanwhile of [
+			{ printedAt: '2026-12-22T00:39:00.000Z', printedBy: 'adm_2' },
+			{ status: 'invoiced' as const, printedAt: null },
+		]) {
+			const late = setup({ order: makeOrder({ status: 'processing' }) });
+			await late.service.sync('ord_1', null);
+			late.renderActive.mockImplementationOnce(async () => {
+				late.notes[0] = { ...(late.notes[0] as StockOutNote), ...meanwhile };
+				return new Uint8Array([37]);
+			});
+			await late.service.print('ord_1', late.notes[0]?.id as string, OWNER);
+			expect(late.notes[0]).toMatchObject(meanwhile);
+			expect(late.save).not.toHaveBeenCalled();
+		}
 	});
 });
 

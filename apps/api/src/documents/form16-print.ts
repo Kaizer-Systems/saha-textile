@@ -6,8 +6,8 @@ import type { DocumentData } from './document-data';
 /**
  * Revision 6, C6 (approved 2026-11-29): Form 16 Part B, the working of a person's salary TDS for a year, from the
  * payroll: the salary, what is exempt and deducted, the taxable income, the tax and cess, and the TDS by quarter with
- * the balance. Part A comes from the TRACES portal once the 24Q is filed; the two go to the employee together. Its
- * form number under the Income-tax Rules 2026 is confirmed with the CA before release (round 2, F11).
+ * the balance. Part A comes from the TRACES portal once the quarter's TDS return is filed; the two go to the employee
+ * together. Its form number under the Income-tax Rules 2026 is confirmed with the CA before release (round 2, F11).
  */
 export interface Form16Input {
 	seller: DocumentData['seller'];
@@ -100,7 +100,7 @@ export function form16Data(input: Form16Input): DocumentData {
 			employerPan: input.employer.pan ?? '',
 			employerTan: input.employer.tan ?? '',
 			partANote:
-				'Part A, with the tax deposited against the PAN, comes from the TRACES portal once the quarterly TDS return (24Q) is filed.',
+				'Part A, with the tax deposited against the PAN, comes from the TRACES portal once the quarterly TDS return is filed.',
 		},
 		parties: {},
 		payTables: { taxWorking: { rows } },

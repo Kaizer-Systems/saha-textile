@@ -3,8 +3,6 @@ import {
 	LocationModel,
 	MongoProductBundleRepository,
 	MongoProductRepository,
-	MongoProductVariantRepository,
-	MongoStockReadRepository,
 	ProductBundleModel,
 	ProductModel,
 } from '@saha-textile/adapters-db-mongo';
@@ -15,10 +13,12 @@ import { CatalogService } from '../src/catalog/catalog.service';
 import { ProductBuilderService } from '../src/catalog/product-builder.service';
 import { TaxonomyService } from '../src/catalog/taxonomy.service';
 import { PurchaseEntriesService } from '../src/purchasing/purchase-entries.service';
+import { PurchasingSupport } from '../src/purchasing/purchasing-support';
 import { bootOn, canRun, gstin, key, owner, OWNER_ID, service, shutDown } from './accuracy/boot';
 import { checkedBill } from './accuracy/buying';
 import { addCatalogue, CATALOGUE } from './accuracy/catalogue';
 import { oneStore, supplierOf } from './accuracy/one-store';
+import { saveAttributeAsItIs } from './attribute-as-it-is';
 
 /**
  * A step that changes one thing of a product leaves the rest as it stands at that moment, also what another person
@@ -87,11 +87,12 @@ describe.skipIf(!canRun())('a step that changes one thing of a product', { timeo
 	it('leaves a product off the shop that was taken off while a value of its attribute was renamed', async () => {
 		const fabric = (label: string) =>
 			AdminAttributeWrite.parse({
+				expectedUpdatedAt: null,
 				code: 'fabric',
 				label: { en: 'Fabric' },
 				terms: [{ code: 'cotton', slug: 'cotton', label: { en: label } }],
 			});
-		await service(app, TaxonomyService).saveAttribute(fabric('Cotton'), OWNER_ID);
+		await saveAttributeAsItIs(service(app, TaxonomyService), fabric('Cotton'), OWNER_ID);
 		await ProductModel.updateMany(
 			{ _id: { $in: [tant.productId, kurta.productId] } },
 			{
@@ -120,7 +121,7 @@ describe.skipIf(!canRun())('a step that changes one thing of a product', { timeo
 			await elsewhere;
 			return real.apply(this, args);
 		});
-		await service(app, TaxonomyService).saveAttribute(fabric('Handloom cotton'), OWNER_ID);
+		await saveAttributeAsItIs(service(app, TaxonomyService), fabric('Handloom cotton'), OWNER_ID);
 
 		for (const id of [tant.productId, kurta.productId])
 			expect((await product(id)).optionGroups[0]?.terms[0]?.label.en).toBe('Handloom cotton');
@@ -131,37 +132,31 @@ describe.skipIf(!canRun())('a step that changes one thing of a product', { timeo
 		});
 	});
 
-	/** The follow-up of a posted entry reads the product's stock a second time: the first reading is before it posts. */
-	const whileFollowedUp = (change: () => Promise<unknown>) => () => {
-		const meanwhile = after(2, change);
-		const ofStock = MongoStockReadRepository.prototype.variantsOfProduct;
-		vi.spyOn(MongoStockReadRepository.prototype, 'variantsOfProduct').mockImplementation(function (
-			this: MongoStockReadRepository,
-			id,
-		) {
-			return meanwhile(() => ofStock.call(this, id));
-		});
-		const ofShop = MongoProductVariantRepository.prototype.listForProduct;
-		vi.spyOn(MongoProductVariantRepository.prototype, 'listForProduct').mockImplementation(function (
-			this: MongoProductVariantRepository,
-			id,
-			audience,
-		) {
-			return meanwhile(() => ofShop.call(this, id, audience));
+	/** Somebody else's `change`, saved when an entry has read all it needs and its step is about to begin. */
+	const beforeTheStep = (change: () => Promise<unknown>) => () => {
+		const support = service(app, PurchasingSupport);
+		const begin = support.inTransaction.bind(support);
+		vi.spyOn(support, 'inTransaction').mockImplementationOnce(async (work) => {
+			await change();
+			return begin(work);
 		});
 	};
+	const websiteSells = (shipsOnline: boolean) => LocationModel.updateOne({ _id: storeId }, { $set: { shipsOnline } });
 
 	it('leaves a product off the shop that was taken off while its goods came in', async () => {
+		await websiteSells(true);
 		await bought(
 			tant,
 			'PF-1',
 			5,
-			whileFollowedUp(() => takenOff(tant.productId)),
+			beforeTheStep(() => takenOff(tant.productId)),
 		);
+		await websiteSells(false);
 		expect(await product(tant.productId)).toMatchObject({
 			status: 'disabled',
 			lifecycle: { disabledAt: expect.any(String) },
 			lifetimeUnitsReceived: 3 + 5,
+			backInStockAt: expect.any(String),
 		});
 	});
 
@@ -170,7 +165,7 @@ describe.skipIf(!canRun())('a step that changes one thing of a product', { timeo
 			banarasi,
 			'PF-2',
 			6,
-			whileFollowedUp(() => bought(banarasi, 'PF-3', 4)),
+			beforeTheStep(() => bought(banarasi, 'PF-3', 4)),
 		);
 		expect((await product(banarasi.productId)).lifetimeUnitsReceived).toBe(3 + 6 + 4);
 	});
@@ -178,7 +173,7 @@ describe.skipIf(!canRun())('a step that changes one thing of a product', { timeo
 	it('starts Back in stock for goods the website can sell, and not for goods at a place off it', async () => {
 		await bought(kurta, 'PF-4', 4);
 		expect(await product(kurta.productId)).toMatchObject({ lifetimeUnitsReceived: 3 + 4, backInStockAt: null });
-		await LocationModel.updateOne({ _id: storeId }, { $set: { shipsOnline: true } });
+		await websiteSells(true);
 		await bought(kurta, 'PF-5', 2);
 		expect(await product(kurta.productId)).toMatchObject({
 			lifetimeUnitsReceived: 3 + 4 + 2,

@@ -5,6 +5,7 @@ import {
 	EmployeeWrite,
 	JournalVoucherWrite,
 	PayslipEditsInput,
+	SalaryTemplateWrite,
 	StatutoryPaymentUndo,
 	StatutoryPaymentWrite,
 	type Employee,
@@ -15,6 +16,7 @@ import { LedgerService } from '../src/ledger/ledger.service';
 import { AttendanceDaysService } from '../src/payroll/attendance-days';
 import { PayrollService } from '../src/payroll/payroll.service';
 import { PayslipEditsService } from '../src/payroll/payslip-edits';
+import { SalaryTemplatesService } from '../src/payroll/salary-templates.service';
 import { StatutoryPaymentsService } from '../src/payroll/statutory-payments';
 import { addStaff, bootOn, canRun, key, OWNER_ID, owner, rs, service, shutDown } from './accuracy/boot';
 import { oneWithItsLine } from './accuracy/line-with-step';
@@ -23,7 +25,7 @@ import { TwoAccounts } from './accuracy/two-accounts';
 /**
  * Payroll's steps and their lines in the edit log are saved together, on the whole API and the replica set
  * (`oneWithItsLine`): a State's tax paid and that payment undone, an employee's pay from before the books, the login
- * linked to them, and a payslip edited.
+ * linked to them, a salary structure, and a payslip edited.
  *
  *   MONGODB_URI=... MONGODB_DB_NAME=saha_textile_log_lines_payroll_test RUN_DB_IT=1 pnpm --filter @saha-textile/api exec vitest run test/log-lines-payroll-replica-set.test.ts
  */
@@ -166,6 +168,31 @@ describe.skipIf(!canRun())('a payroll step and its line in the edit log', { time
 		});
 	});
 
+	it('a salary structure added and changed', async () => {
+		const templates = service(app, SalaryTemplatesService);
+		const write = SalaryTemplateWrite.parse({
+			name: 'Counter staff',
+			components: [
+				{ head: 'basic', how: 'percent', value: 50 },
+				{ head: 'special', how: 'rest', value: 0 },
+			],
+			examplePayINR: 20_000,
+		});
+		const { done: made, line } = await oneWithItsLine('payroll.structure.add', () =>
+			templates.create(write, owner),
+		);
+		expect(line).toMatchObject({
+			actorUserId: OWNER_ID,
+			entityType: 'salaryTemplate',
+			entityId: made.id,
+			metadata: { name: 'Counter staff' },
+		});
+		const changed = await oneWithItsLine('payroll.structure.change', () =>
+			templates.update(made.id, { ...write, name: 'Shop staff', version: made.version }, owner),
+		);
+		expect(changed.line.diffs).toEqual([{ field: 'name', before: 'Counter staff', after: 'Shop staff' }]);
+	});
+
 	it('a payslip edited on a draft', async () => {
 		const asha = await payroll().createEmployee(person({ name: 'Asha Sen' }));
 		// November is posted by now: the draft is December's, made once that month is over.
@@ -177,10 +204,10 @@ describe.skipIf(!canRun())('a payroll step and its line in the edit log', { time
 				reason: 'Full attendance',
 			});
 		await attendance.lock(owner, '2026-12');
-		await payroll().prepare('2026-12');
+		const { version } = await payroll().prepare('2026-12');
 		const edits = PayslipEditsInput.parse({ heads: { special: rs(12_000) }, reasons: { special: 'Agreed' } });
 		const { done, line } = await oneWithItsLine('payroll.payslip.edit', () =>
-			service(app, PayslipEditsService).edit('2026-12', asha.id, edits, owner),
+			service(app, PayslipEditsService).edit('2026-12', asha.id, { ...edits, version }, owner),
 		);
 		expect(line).toMatchObject({
 			actorUserId: OWNER_ID,

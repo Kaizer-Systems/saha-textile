@@ -3,7 +3,7 @@ import { EVERY_PLACE, type PlaceReach } from '@saha-textile/core-domain';
 import { defer, firstValueFrom, from, lastValueFrom, type Observable } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { addingOnce, type RequestWithSave } from '../src/common/once/adding-once';
+import { addingOnce, forgetOnce, type RequestWithSave } from '../src/common/once/adding-once';
 import {
 	ADDS_ONCE_KEY,
 	AddsEachOnce,
@@ -329,6 +329,35 @@ describe('a save that is refused or fails', () => {
 		);
 		await expect(sent).rejects.toThrow('the message was not sent');
 		expect(await send()).toEqual({ id: 'sup_1', read: 'as it is now' });
+	});
+
+	it('is saved anew with the same key once what it added was taken back', async () => {
+		const database = new OnceKeysInMemory();
+		const { send, work, before } = copy(database);
+		// The save, and what undoes it in the same request: the mailbox refused the mail it speaks of.
+		before.mockImplementationOnce(async () => {
+			await addingOnce(database, 'supplier', work, (made) => made);
+			await forgetOnce('supplier', {});
+			throw new ForbiddenException('mail_refused');
+		});
+		await expect(send()).rejects.toThrow('mail_refused');
+		expect(await send()).toEqual({ id: 'sup_1', number: 'SUP-1' });
+		expect(work).toHaveBeenCalledTimes(2);
+	});
+
+	it('keeps its key when something else is taken back, or nothing was saved', async () => {
+		const database = new OnceKeysInMemory();
+		const { send, work, before } = copy(database);
+		before.mockImplementationOnce(async () => {
+			await forgetOnce('supplier', {});
+			await addingOnce(database, 'supplier', work, (made) => made);
+			await forgetOnce('purchaseOrderMail', {});
+			throw new Error('something else');
+		});
+		await expect(send()).rejects.toThrow('something else');
+		expect(await send()).toEqual({ id: 'sup_1', read: 'as it is now' });
+		// Outside a request there is no key at all.
+		await expect(forgetOnce('supplier', {})).resolves.toBeUndefined();
 	});
 
 	it('writes no line in the log for an answer that says nothing was added', async () => {

@@ -30,12 +30,18 @@ const asset = (id: string, purpose = 'brand') => ({
 	],
 });
 
+/** When the stored kit was last saved. */
+const SAVED_AT = '2026-12-31T10:00:00.000Z';
+/** The kit as its form sends it, from the copy that is stored. */
+const sent = (value: Partial<BrandSettings> = {}) => ({ ...kit(value), expectedUpdatedAt: SAVED_AT });
+
 /** A full Brand Kit value: the phone logo makes the icons unless a test says otherwise. */
 const kit = (value: Partial<BrandSettings> = {}): BrandSettings => ({ ...BrandSettings.parse({}), ...value });
 
 const build = (stored: unknown, assets: Record<string, unknown> = {}, youtube: unknown = null) => {
 	const settings = {
 		get: vi.fn(async (key: string) => (key === 'youtube' ? youtube : stored)),
+		stored: vi.fn(async () => ({ value: stored, updatedAt: SAVED_AT })),
 		set: vi.fn(async () => {}),
 	};
 	const repository = { findById: vi.fn(async (id: string) => assets[id] ?? null) };
@@ -61,9 +67,9 @@ describe('BrandService', () => {
 			{ shopName: 'Shop', logoAssetId: 'old', sealAssetId: null },
 			{ old: asset('old'), new: asset('new') },
 		);
-		await service.save(kit({ shopName: 'Renamed', logoAssetId: 'old', sealAssetId: null }), null);
+		await service.save(sent({ shopName: 'Renamed', logoAssetId: 'old', sealAssetId: null }), null);
 		expect(roles.save).not.toHaveBeenCalled();
-		await service.save(kit({ shopName: 'Shop', logoAssetId: 'new', sealAssetId: null }), null);
+		await service.save(sent({ shopName: 'Shop', logoAssetId: 'new', sealAssetId: null }), null);
 		expect(roles.save).toHaveBeenCalledExactlyOnceWith({ key: 'share', brandStrip: true, version: 4 });
 	});
 
@@ -240,12 +246,16 @@ describe('BrandService', () => {
 			vi.setSystemTime(Date.now() + BRAND_MAX_AGE_MS);
 			await service.storefront();
 			expect(reads()).toBe(2);
-			expect(await service.save(value, null)).toEqual(value);
+			expect(await service.save(sent({ shopName: 'Shop' }), null)).toEqual({
+				...value,
+				loaderUrls: {},
+				updatedAt: SAVED_AT,
+			});
 			expect(settings.set).toHaveBeenCalledWith('brand', value, undefined);
-			// The save reads the old logo once; the next page read is fresh, not cached.
-			expect(reads()).toBe(3);
+			// The next page read is fresh, not cached.
+			expect(reads()).toBe(2);
 			await service.storefront();
-			expect(reads()).toBe(4);
+			expect(reads()).toBe(3);
 		} finally {
 			vi.useRealTimers();
 		}
@@ -272,7 +282,7 @@ describe('BrandService', () => {
 			parts.settings.get.mockImplementation(async (key: string) =>
 				key === 'youtube' ? null : kit({ shopName: 'Saha Textile' }),
 			);
-			await here.save(kit({ shopName: 'Saha Textile' }), null);
+			await here.save(sent({ shopName: 'Saha Textile' }), null);
 			expect(a.records.versionsOf.get(BRAND_TOPIC)).toBe(1);
 			await vi.waitFor(async () => expect((await there.storefront()).shopName).toBe('Saha Textile'));
 		} finally {
@@ -376,25 +386,36 @@ describe('BrandService', () => {
 		expect(withApp.apps).toEqual({ android, ios: '' });
 	});
 
+	it('is saved only from the kit its form was filled from', async () => {
+		const { service, settings } = build(kit({ shopName: 'Saha Textile' }));
+		for (const expectedUpdatedAt of ['2026-12-30T10:00:00.000Z', null])
+			await expect(service.save({ ...sent({ shopName: 'Old' }), expectedUpdatedAt }, null)).rejects.toMatchObject(
+				{
+					response: { issues: [{ code: 'stale_revision', path: 'expectedUpdatedAt' }] },
+				},
+			);
+		expect(settings.set).not.toHaveBeenCalled();
+	});
+
 	it('refuses an image uploaded for something else', async () => {
 		const { service, settings } = build(null, { p: asset('p', 'product'), b: asset('b') });
-		await expect(service.save(kit({ shopName: '', logoAssetId: 'p', sealAssetId: null }), null)).rejects.toThrow();
+		await expect(service.save(sent({ shopName: '', logoAssetId: 'p', sealAssetId: null }), null)).rejects.toThrow();
 		await expect(
-			service.save(kit({ shopName: '', logoAssetId: 'gone', sealAssetId: null }), null),
+			service.save(sent({ shopName: '', logoAssetId: 'gone', sealAssetId: null }), null),
 		).rejects.toThrow();
 		expect(settings.set).not.toHaveBeenCalled();
-		await expect(service.save(kit({ faviconAssetId: 'p' }), null)).rejects.toThrow();
-		await expect(service.save(kit({ admin: { ...kit().admin, logoDarkAssetId: 'p' } }), null)).rejects.toThrow();
-		await expect(service.save(kit({ shareImageAssetId: 'p' }), null)).rejects.toThrow();
+		await expect(service.save(sent({ faviconAssetId: 'p' }), null)).rejects.toThrow();
+		await expect(service.save(sent({ admin: { ...kit().admin, logoDarkAssetId: 'p' } }), null)).rejects.toThrow();
+		await expect(service.save(sent({ shareImageAssetId: 'p' }), null)).rejects.toThrow();
 		expect(settings.set).not.toHaveBeenCalled();
-		await service.save(kit({ shopName: '', logoAssetId: 'b', sealAssetId: 'b', faviconAssetId: 'b' }), null);
+		await service.save(sent({ shopName: '', logoAssetId: 'b', sealAssetId: 'b', faviconAssetId: 'b' }), null);
 		expect(settings.set).toHaveBeenCalled();
 	});
 
 	it('keeps the version each picture was chosen with, for the pictures the kit uses only (R4-1, step 4d)', async () => {
 		const { service, settings } = build(null, { b: asset('b') });
 		await service.save(
-			kit({
+			sent({
 				shopName: '',
 				logoAssetId: 'b',
 				sealAssetId: null,
@@ -421,8 +442,8 @@ describe('BrandService', () => {
 		const reused = { ...asset('r', 'product'), versions: [ready('product_3x4'), ready('logo_keep_shape')] };
 		const plain = { ...asset('p', 'product'), versions: [ready('product_3x4')] };
 		const { service, settings } = build(null, { r: reused, p: plain });
-		await expect(service.save(kit({ shopName: '', logoAssetId: 'p', sealAssetId: null }), null)).rejects.toThrow();
-		await service.save(kit({ shopName: '', logoAssetId: 'r', sealAssetId: null }), null);
+		await expect(service.save(sent({ shopName: '', logoAssetId: 'p', sealAssetId: null }), null)).rejects.toThrow();
+		await service.save(sent({ shopName: '', logoAssetId: 'r', sealAssetId: null }), null);
 		expect(settings.set).toHaveBeenCalled();
 	});
 });

@@ -56,6 +56,16 @@ const round2 = (amount: number): number => roundMoney(amount);
 /** A name in the page's language, else English. */
 const named = (name: Record<string, string>, locale: string): string => name[locale] || name['en'] || '';
 
+/** A picture made ready for a design. Its version is given in the step that saves it. */
+export type MadeArt = Omit<GiftCardArt, 'version'>;
+export const newDesignId = (): string => `gcd_${randomUUID()}`;
+
+/** A design given a new picture: the next version, with the one before it in its history. */
+function withArt({ art, history }: Pick<GiftCardDesign, 'art' | 'history'>, made: MadeArt) {
+	const before = art ? [art, ...history] : history;
+	return { art: { ...made, version: Math.max(0, ...before.map(({ version }) => version)) + 1 }, history: before };
+}
+
 /** The saves of an occasion and of a design, as the edit log names them. */
 const OCCASION_LINE = { entityType: 'gift_card_occasion', retentionTier: 'catalog_admin' } as const;
 const DESIGN_LINE = { entityType: 'gift_card_design', retentionTier: 'catalog_admin' } as const;
@@ -116,10 +126,12 @@ export class GiftCardCatalogueService {
 		return (await this.store.settings(context)) ?? GiftCardSettings.parse({});
 	}
 
+	/** Saved only from the settings the page was filled from. */
 	saveSettings(write: GiftCardSettingsWrite, by: string | null, now = new Date()): Promise<GiftCardSettings> {
 		const line = { entityType: 'gift_card_settings', retentionTier: 'financial_security' } as const;
 		return this.log.step({ ...line, action: 'settings.gift_card.update', by }, async (context) => {
 			const stored = await this.settings(context);
+			refuseOlderCopy(write.expectedUpdatedAt, stored.updatedAt);
 			const saved = await this.store.saveSettings(
 				GiftCardSettings.parse({
 					...write,
@@ -209,7 +221,13 @@ export class GiftCardCatalogueService {
 		return this.store.list(occasionId);
 	}
 
-	async addDesign(write: GiftCardDesignWrite, by: string | null, now = new Date()): Promise<GiftCardDesign> {
+	/** `made`: the id its picture was made under, and the picture. */
+	async addDesign(
+		write: Omit<GiftCardDesignWrite, 'artKey'>,
+		by: string | null,
+		now = new Date(),
+		made?: { id: string; art: MadeArt },
+	): Promise<GiftCardDesign> {
 		await this.occasion(write.occasionId);
 		const at = now.toISOString();
 		const line = { ...DESIGN_LINE, action: 'settings.gift_card_design.create', by };
@@ -219,51 +237,31 @@ export class GiftCardCatalogueService {
 			() =>
 				this.log.step(line, async (context) => {
 					const position = (await this.store.list(write.occasionId, context)).length;
-					const id = `gcd_${randomUUID()}`;
-					const made = await this.store.insert(
-						{ id, ...write, position, art: null, history: [], createdAt: at, updatedAt: at },
-						context,
-					);
-					return logged(null, made);
+					const { id, art } = made ?? { id: newDesignId(), art: null };
+					const none = { art: null, history: [] };
+					const pictures = art ? withArt(none, art) : none;
+					const design = { id, ...write, position, ...pictures, createdAt: at, updatedAt: at };
+					return logged(null, await this.store.insert(design, context));
 				}),
 			// A design may have no name of its own.
 			({ id }) => ({ id }),
 		);
 	}
 
-	/** Changes a design, over the copy its form was filled from: an older one is refused. */
+	/** Changes a design, over the copy its form was filled from: an older one is refused. `art` is its new picture. */
 	async updateDesign(
 		id: string,
-		{ expectedUpdatedAt, ...write }: GiftCardDesignUpdate,
+		{ expectedUpdatedAt, ...write }: Omit<GiftCardDesignUpdate, 'artKey'>,
 		by: string | null,
 		now = new Date(),
+		art?: MadeArt,
 	): Promise<GiftCardDesign> {
 		await this.occasion(write.occasionId);
-		return this.changeDesign(id, 'settings.gift_card_design.update', by, now, (stored) => {
-			refuseOlderCopy(expectedUpdatedAt, stored.updatedAt);
-			return write;
-		});
-	}
-
-	/** A design's new picture; the one before it goes to its history. */
-	saveArt(id: string, art: GiftCardArt, by: string | null, now = new Date()): Promise<GiftCardDesign> {
-		return this.changeDesign(id, 'settings.gift_card_design.picture', by, now, (stored) => ({
-			art,
-			history: stored.art ? [stored.art, ...stored.history] : stored.history,
-		}));
-	}
-
-	/** Changes a design as it is stored now: a picture takes long to make, and its name may be changed meanwhile. */
-	private changeDesign(
-		id: string,
-		action: string,
-		by: string | null,
-		now: Date,
-		change: (stored: GiftCardDesign) => Partial<GiftCardDesign>,
-	): Promise<GiftCardDesign> {
-		return this.log.step({ ...DESIGN_LINE, action, by }, async (context) => {
+		const line = { ...DESIGN_LINE, action: 'settings.gift_card_design.update', by };
+		return this.log.step(line, async (context) => {
 			const stored = await this.design(id, context);
-			const next = { ...stored, ...change(stored), updatedAt: now.toISOString() };
+			refuseOlderCopy(expectedUpdatedAt, stored.updatedAt);
+			const next = { ...stored, ...write, ...(art && withArt(stored, art)), updatedAt: now.toISOString() };
 			return logged(stored, await this.store.save(next, context));
 		});
 	}

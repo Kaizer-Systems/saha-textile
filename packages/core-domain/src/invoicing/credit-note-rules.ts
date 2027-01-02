@@ -30,9 +30,10 @@ export const NOTE_DELIVERY_SAC = '996812';
 export const PIECES_CANCELLED_REASON = 'Pieces cancelled before they left';
 
 /**
- * B10-PROMO (owner, 22 Dec 2026): whether a credit note's refund gives back the promotional gift card share of its pieces:
- * pieces that came back, never reached the buyer, or were cancelled before they left; a price agreed lower on pieces the
- * buyer keeps gives none.
+ * B10-PROMO (owner, 22 Dec 2026): whether the promotional gift card share of a credit note's pieces goes back to its
+ * cards: pieces that came back, never reached the buyer, or were cancelled before they left; a price agreed lower on
+ * pieces the buyer keeps gives none. Cancelled pieces get theirs from the cancel (`takesPiecesOffOrder`), any other with
+ * the note's refund.
  */
 export function notePromoBack(note: {
 	kind: CreditNoteKind;
@@ -172,6 +173,20 @@ export function piecesGoneBefore(
 export function creditNoteStands(note: { status: string; debitNoteId?: string | null }): boolean {
 	return note.status !== 'cancelled' && !note.debitNoteId;
 }
+
+/**
+ * Whether two credit notes are for the same pieces: both of one return, both of one parcel, or, where one of them was made
+ * without either, for a line they share. Two returns never hold the same pieces.
+ */
+export function samePieces(one: NotePieces, other: NotePieces): boolean {
+	if (one.returnId && other.returnId) return one.returnId === other.returnId;
+	if (one.shipmentId && other.shipmentId) return one.shipmentId === other.shipmentId;
+	const lines = new Set(one.lines.filter((line) => !line.delivery).map((line) => line.lineId));
+	return other.lines.some((line) => !line.delivery && lines.has(line.lineId));
+}
+type NotePieces = Pick<CreditNote, 'returnId' | 'shipmentId'> & {
+	lines: readonly Pick<CreditNoteLine, 'lineId' | 'delivery'>[];
+};
 
 /** D4: a return can be started until N days after delivery (inclusive). No delivery yet: no window. */
 export function returnWindow(
@@ -499,8 +514,24 @@ export const noteGstINR = (
 export type NoteProblem = 'nothing_to_credit' | 'more_than_invoiced' | 'too_many_pieces';
 
 /**
+ * Whether goods lines have anything to credit: a line worth something, or pieces that stand on their tax invoice at ₹0
+ * because a coupon or promotional gift card money paid their whole price. Those come back on a credit note of ₹0: the
+ * pieces and their cost return, and no money. A line whose price earlier notes gave back comes to ₹0 too, but not on its
+ * invoice: nothing is left to credit on it.
+ */
+export function anythingToCredit(
+	goods: readonly Pick<CreditNoteLine, 'lineId' | 'totalINR'>[],
+	invoiceLines: readonly Pick<TaxInvoiceLine, 'lineId' | 'totalINR'>[],
+): boolean {
+	return goods.some(
+		(line) => line.totalINR > 0 || invoiceLines.find((invoiced) => invoiced.lineId === line.lineId)?.totalINR === 0,
+	);
+}
+
+/**
  * Before a credit note is saved or issued: something to give back, never more pieces than are left on a line, and
  * never more money than the invoice less earlier notes. The s.34 deadline refuses nothing: it decides the note's kind.
+ * A price adjustment gives money back or nothing; any other note may be for ₹0 (`anythingToCredit`).
  */
 export function creditNoteProblems(input: {
 	lines: readonly Pick<CreditNoteLine, 'lineId' | 'quantity' | 'totalINR' | 'delivery' | 'piecesKept'>[];
@@ -518,7 +549,8 @@ export function creditNoteProblems(input: {
 	const problems = new Set<NoteProblem>();
 	const goods = input.lines.filter((l) => !l.delivery);
 	const total = input.lines.reduce((s, l) => s + paise(l.totalINR), 0);
-	if (!goods.length || total <= 0) problems.add('nothing_to_credit');
+	const ofNothing = input.kind !== 'price_adjustment' && anythingToCredit(goods, input.invoice.lines);
+	if (!goods.length || (total <= 0 && !ofNothing)) problems.add('nothing_to_credit');
 	const exactly = input.creditedExactINR !== undefined && input.invoice.roundOffINR !== undefined;
 	const before = exactly ? paise(input.creditedExactINR as number) : paise(input.creditedINR);
 	const invoiced = paise(input.invoice.totalINR) - (exactly ? paise(input.invoice.roundOffINR as number) : 0);
@@ -550,7 +582,8 @@ export const CREDIT_NOTE_GST_BORNE = {
 /**
  * A credit note's posting (posting rules, "Credit note for a return"): sales returns and the output tax back on the
  * debit side, the customer credited; pieces back in stock (to sell, or held as damaged) leave cost of goods sold.
- * `commercial`: the output tax stays as it was charged, and the same amount is the shop's cost instead.
+ * `commercial`: the output tax stays as it was charged, and the same amount is the shop's cost instead. A row of ₹0 is
+ * left out, as in the tax invoice's posting (`invoicePosting`).
  */
 export function creditNotePosting(input: {
 	totals: NoteTotals;
@@ -558,7 +591,9 @@ export function creditNotePosting(input: {
 	commercial: boolean;
 }): PostingRow[] {
 	const t = input.totals;
-	const rows: PostingRow[] = [{ role: 'sales_returns', debitPaise: paise(t.taxableINR) }];
+	const rows: PostingRow[] = [];
+	const returned = paise(t.taxableINR);
+	if (returned > 0) rows.push({ role: 'sales_returns', debitPaise: returned });
 	const taxes = [
 		['output_cgst', paise(t.cgstINR)],
 		['output_sgst', paise(t.sgstINR)],
@@ -567,7 +602,8 @@ export function creditNotePosting(input: {
 	const borne = taxes.reduce((sum, [, amount]) => sum + amount, 0);
 	for (const [role, amount] of input.commercial ? ([[CREDIT_NOTE_GST_BORNE.role, borne]] as const) : taxes)
 		if (amount) rows.push({ role, debitPaise: amount });
-	rows.push({ role: 'debtors_control', creditPaise: paise(t.totalINR) });
+	const credited = paise(t.totalINR);
+	if (credited > 0) rows.push({ role: 'debtors_control', creditPaise: credited });
 	const round = paise(t.roundOffINR);
 	if (round > 0) rows.push({ role: 'rounding_off', debitPaise: round });
 	if (round < 0) rows.push({ role: 'rounding_off', creditPaise: -round });

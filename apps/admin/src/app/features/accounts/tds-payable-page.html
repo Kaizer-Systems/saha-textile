@@ -1,4 +1,4 @@
-<!-- Brief 26 B3: TDS payable by month and section, the challans that paid it, and the quarter's 26Q working. -->
+<!-- Brief 26 B3: TDS payable by month and section, the challans that paid it, and the working of the quarter's TDS return. -->
 <app-page-wrapper
 	[gridClass]="'col-sm-12'"
 	[title]="'accounts_tds_payable'"
@@ -97,7 +97,11 @@
 	<small class="help-text d-block mb-4">{{ 'tds_payable_help' | transloco }}</small>
 
 	<div class="d-flex align-items-center justify-content-between mb-2 flex-wrap gap-2">
-		<h5 class="mb-0">{{ 'tds_26q_title' | transloco }}</h5>
+		<h5 class="mb-0">
+			{{ 'tds_26q_title' | transloco }} @if (form()) {
+			<span id="tds_form">· {{ 'tds_form' | transloco: { form: form() } }}</span>
+			}
+		</h5>
 		<div class="d-flex flex-wrap gap-2">
 			<select
 				class="form-select w-auto"

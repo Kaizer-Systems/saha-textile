@@ -7,7 +7,9 @@ import {
 	BooksStartConfirm,
 	CompanyProfileSave,
 	FeatureSwitchesSave,
+	GstRegistrationUpdate,
 	GstRegistrationWrite,
+	RegistrationChecksQuery,
 	TurnoverQuery,
 	YearTurnoverWrite,
 } from '@saha-textile/contracts';
@@ -21,7 +23,8 @@ import { API_TAGS } from '../openapi-tags';
 import { CompanyService } from './company.service';
 import { NotPlaceBound } from '../locations/place.decorator';
 
-const canEdit = (principal: AuthenticatedPrincipal | undefined): boolean =>
+/** Who may change the company's own details, registrations and features. */
+export const canEdit = (principal: AuthenticatedPrincipal | undefined): boolean =>
 	!!principal?.permissions.includes('company.edit');
 const actor = (principal: AuthenticatedPrincipal | undefined): string | null => principal?.userId ?? null;
 /** A new GSTIN's id; a save over an existing one keeps its own. */
@@ -144,6 +147,17 @@ export class CompanyController {
 		return this.company.registrations();
 	}
 
+	@Get('registration-checks')
+	@Header('Cache-Control', 'no-store')
+	@RequirePermissions('setting.index')
+	@ApiOperation({
+		operationId: 'getRegistrationChecks',
+		summary: 'What a turnover sets for a GST registration on a day, by the installed limits',
+	})
+	registrationChecks(@Query(new ZodValidationPipe(RegistrationChecksQuery)) query: RegistrationChecksQuery) {
+		return this.company.registrationChecks(query);
+	}
+
 	@Post('registrations')
 	@RequirePermissions('setting.index')
 	@ApiOperation({ operationId: 'addGstRegistration', summary: 'Add a GSTIN' })
@@ -162,10 +176,12 @@ export class CompanyController {
 	})
 	saveRegistration(
 		@Param('id') id: string,
-		@Body(new ZodValidationPipe(GstRegistrationWrite)) body: GstRegistrationWrite,
+		@Body(new ZodValidationPipe(GstRegistrationUpdate)) body: GstRegistrationUpdate,
 		@Principal() principal: AuthenticatedPrincipal | undefined,
 	) {
-		return this.company.saveRegistration(id, body, canEdit(principal), () => id, actor(principal));
+		const { expectedUpdatedAt, ...write } = body;
+		const by = actor(principal);
+		return this.company.saveRegistration(id, write, canEdit(principal), () => id, by, expectedUpdatedAt);
 	}
 
 	@Get('features')

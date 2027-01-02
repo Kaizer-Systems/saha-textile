@@ -255,7 +255,10 @@ describe('Settings › Payment method (brief pay01)', () => {
 			paypalTakesNewPayments: false,
 			revision: 1,
 		});
-		expect(audit.append).toHaveBeenCalledWith(expect.objectContaining({ action: 'payments.routing.update' }));
+		expect(audit.append).toHaveBeenCalledWith(
+			expect.objectContaining({ action: 'payments.routing.update' }),
+			expect.anything(),
+		);
 		const stale = service.save(write, 'admin-1');
 		await expect(stale).rejects.toBeInstanceOf(ConflictException);
 		await stale.catch((error: ConflictException) =>

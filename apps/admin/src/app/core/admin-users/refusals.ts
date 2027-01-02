@@ -3,7 +3,8 @@ import { apiIssues } from '@core/purchasing/purchasing-format';
 /**
  * The refusals of the Users and Roles routes that travel as a stable code in `issues[].code` (the grant rules, the
  * last Administrator, a role still held, an invitation that no longer stands, the staff ID, the locations, an email
- * that already has an account or an invitation, one's own account, a role name already used, the header pill). Each
+ * that already has an account or an invitation, one's own account, a role name already used, the header pill, a PIN
+ * that is too easy to guess). Each
  * has its own words, `ur_refused_<code>`, in English and Bengali. Every one is found by its code, never by its
  * sentence.
  */
@@ -32,6 +33,11 @@ export const USER_ROLE_REFUSALS = [
 	'own_account',
 	'role_key_taken',
 	'location_switch_refused',
+	// A PIN chosen in Account › Security or on an invitation.
+	'pin_shape',
+	'pin_repeated',
+	'pin_sequential',
+	'pin_denylisted',
 ] as const;
 
 /**

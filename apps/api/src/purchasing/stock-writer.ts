@@ -9,8 +9,9 @@ import {
 	type StockHoldRecord,
 	type StockHoldRepository,
 	type StockItemFacts,
+	type StockLayerRow,
 	type StockMovementPort,
-	type StockMovementRefusedError,
+	StockMovementRefusedError,
 	type StockPlaceFilter,
 	type StockReadRepository,
 	type TransactionContext,
@@ -47,6 +48,8 @@ export interface StockChange {
 	source: 'manual_adjustment' | 'stock_count';
 	/** Pieces added back by a reversal come in at the cost they left at, not the latest known cost (D5). */
 	unitCostINR?: number | null;
+	/** The number of the adjustment that added the pieces a removal takes out again: they leave the layer it made. */
+	madeBy?: string | null;
 	/** The rate the input tax on pieces added was taken at, 0 when none was; left out, their HSN's rate on their day. */
 	inputTaxRatePct?: number;
 	/**
@@ -131,11 +134,20 @@ export class StockWriter {
 
 	/**
 	 * The value of `quantity` units at cost and the sentence for it ("1 at ₹8,600 + 1 at ₹9,295.61"), drawn oldest first
-	 * from the layers at the change's location (§1: never another location's pieces).
+	 * from the layers at the change's location (§1: never another location's pieces). With `madeBy`, only from the layer
+	 * that adjustment made; one that no longer holds them all refuses, as pieces that have left the stock do.
 	 */
-	async valueOf(fact: StockItemFacts, quantity: number, locationId: string | null = null) {
-		const open = await this.layersAt(await this.stock.openLayers([fact.variantId]), locationId);
+	async valueOf(
+		fact: StockItemFacts,
+		quantity: number,
+		locationId: string | null = null,
+		madeBy: string | null = null,
+	) {
+		const here = await this.layersAt(await this.stock.openLayers([fact.variantId]), locationId);
+		const own = (layer: StockLayerRow) => layer.sourceType === 'manual_adjustment' && layer.sourceNumber === madeBy;
+		const open = madeBy ? here.filter(own) : here;
 		const draw = fifoDraw(open, quantity, fact.soldBy);
+		if (madeBy && draw.uncosted) throw new StockMovementRefusedError(fact.variantId);
 		const sources = new Map(open.map((layer) => [layer.id, layer.sourceNumber]));
 		// Every part is drawn from one of these open layers.
 		const layers = draw.parts.map((part) => ({
@@ -263,7 +275,7 @@ export class StockWriter {
 			quantityDelta = -change.quantity;
 			// A held piece written off leaves held and on-hand together.
 			if (change.holdId) heldDelta = -change.quantity;
-			const draw = await this.valueOf(fact, change.quantity, here);
+			const draw = await this.valueOf(fact, change.quantity, here, change.madeBy);
 			for (const part of draw.parts)
 				await this.movement.consumeLayer(part.layerId, part.quantity, context, change.on);
 			valueINR = draw.valueINR;

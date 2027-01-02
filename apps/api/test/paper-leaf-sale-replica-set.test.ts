@@ -154,6 +154,7 @@ describe.skipIf(!canRun())('a sale entered from a paper leaf', { timeout: 120_00
 				],
 				denominations: view.settings.denominations,
 				rules: view.settings.rules,
+				expectedUpdatedAt: view.settings.updatedAt,
 			}),
 			OWNER_ID,
 		);

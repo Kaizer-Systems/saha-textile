@@ -80,10 +80,10 @@ describe.skipIf(!canRun())('a ledger that carries its record’s name', () => {
 	});
 
 	it('keeps every cash box’s ledger when a Save of several stops at the second, and changes them together', async () => {
-		const { settings } = await cash().settingsView();
-		const { denominations, rules } = settings;
-		const save = (boxes: unknown[]) =>
-			cash().saveSettings(CashSettingsWrite.parse({ boxes, denominations, rules }), OWNER_ID);
+		const save = async (boxes: unknown[]) => {
+			const { updatedAt: expectedUpdatedAt, ...kept } = (await cash().settingsView()).settings;
+			return cash().saveSettings(CashSettingsWrite.parse({ ...kept, boxes, expectedUpdatedAt }), OWNER_ID);
+		};
 		const box = (name: string) => ({
 			name,
 			locationId: storeId,

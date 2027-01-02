@@ -225,8 +225,10 @@ test.describe('What a supplier is owed and a customer owes', () => {
 		await addOpening(page, 'payable', { kind: 'bill', number: `BW/${run}`, date: before, amount: '9800' });
 		await account(page, party.id, 'customer');
 		await addOpening(page, 'receivable', { kind: 'bill', number: `ST/${run}`, date: before, amount: '10000' });
+		const { revision } = await api.ok<{ revision: number }>('GET', `/admin/businesses/${party.id}`);
 		await api.ok('POST', `/admin/businesses/${party.id}/set-off-setting`, {
 			mode: 'agreement',
+			revision,
 			reference: 'Letter of 1 Dec',
 			signedOn: today,
 			validUntil: null,

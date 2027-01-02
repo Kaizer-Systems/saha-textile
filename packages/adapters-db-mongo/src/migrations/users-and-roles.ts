@@ -20,6 +20,7 @@ import {
 } from '../models/index';
 import { MongoStaffIdReservationRepository } from '../repositories/admin-user.repository';
 import { STARTING_ROLES, type StartingRole } from '../seed/starting-roles';
+import { MongoTransactionManager, sessionFrom } from '../transaction-manager';
 
 const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
 
@@ -287,9 +288,9 @@ export async function giveStaffIdsToAccounts(): Promise<string> {
 
 /**
  * Invitations sent before the build carry a level and no role, so accepting one would make an account that can do
- * nothing. Each one still waiting is withdrawn, with an audit row, and its address is listed so the owner can send it
- * again from Add user. One conditional write per invitation (still waiting, no role), and the audit row only when that
- * write withdrew it, so a second run writes nothing.
+ * nothing. Each one still waiting is withdrawn with its audit row, in one transaction, and its address is listed so the
+ * owner can send it again from Add user. The write is conditional (still waiting, no role) and the audit row comes only
+ * with it, so a second run writes nothing.
  */
 export async function withdrawInvitesWithoutRole(): Promise<string> {
 	const waiting = await AdminInviteModel.find(
@@ -298,42 +299,51 @@ export async function withdrawInvitesWithoutRole(): Promise<string> {
 	)
 		.lean<{ _id: string; emailNormalized: string; role: string }[]>()
 		.exec();
+	const transactions = new MongoTransactionManager();
 	const withdrawn: string[] = [];
 	for (const invite of waiting) {
 		const now = new Date();
-		const result = await AdminInviteModel.updateOne(
-			{
-				_id: invite._id,
-				acceptedAt: null,
-				revokedAt: null,
-				$or: [{ roleId: null }, { roleId: { $exists: false } }],
-			},
-			{ $set: { revokedAt: now } },
-		).exec();
-		if (!result.modifiedCount) continue;
-		await AuditLogModel.create([
-			{
-				_id: `audit_${randomUUID()}`,
-				actorUserId: null,
-				targetUserId: null,
-				audience: 'admin',
-				action: 'admin.invite.revoke',
-				entityType: 'adminInvite',
-				entityId: invite._id,
-				severity: 'warn',
-				retentionTier: 'financial_security',
-				diffs: [
-					{ field: 'emailNormalized', before: invite.emailNormalized },
-					{ field: 'role', before: invite.role },
+		const done = await transactions.withTransaction(async (step) => {
+			const session = sessionFrom(step);
+			const result = await AdminInviteModel.updateOne(
+				{
+					_id: invite._id,
+					acceptedAt: null,
+					revokedAt: null,
+					$or: [{ roleId: null }, { roleId: { $exists: false } }],
+				},
+				{ $set: { revokedAt: now } },
+				{ session },
+			).exec();
+			if (!result.modifiedCount) return false;
+			await AuditLogModel.create(
+				[
+					{
+						_id: `audit_${randomUUID()}`,
+						actorUserId: null,
+						targetUserId: null,
+						audience: 'admin',
+						action: 'admin.invite.revoke',
+						entityType: 'adminInvite',
+						entityId: invite._id,
+						severity: 'warn',
+						retentionTier: 'financial_security',
+						diffs: [
+							{ field: 'emailNormalized', before: invite.emailNormalized },
+							{ field: 'role', before: invite.role },
+						],
+						metadata: { reason: 'sent_before_roles_build', by: 'release' },
+						requestId: null,
+						ipHash: null,
+						userAgentHash: null,
+						createdAt: now,
+					},
 				],
-				metadata: { reason: 'sent_before_roles_build', by: 'release' },
-				requestId: null,
-				ipHash: null,
-				userAgentHash: null,
-				createdAt: now,
-			},
-		]);
-		withdrawn.push(invite.emailNormalized);
+				{ session },
+			);
+			return true;
+		});
+		if (done) withdrawn.push(invite.emailNormalized);
 	}
 	return withdrawn.length
 		? `${plural(withdrawn.length, 'invitation')} sent before the roles build withdrawn, to send again from Add user: ${withdrawn.join(', ')}`

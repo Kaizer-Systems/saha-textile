@@ -1,9 +1,10 @@
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { getMongoose } from '@saha-textile/adapters-db-mongo';
-import type { StoragePort } from '@saha-textile/core-domain';
+import type { DocumentSignatureRepository, StoragePort } from '@saha-textile/core-domain';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
-import { STORAGE_PORT } from '../src/infra/tokens';
+import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
+import { DOCUMENT_SIGNATURE_REPOSITORY, STORAGE_PORT } from '../src/infra/tokens';
 import { canRun, OWNER_ID, shutDown } from './accuracy/boot';
 import { ask, copiesOn, signIn, type SignedIn } from './accuracy/over-http';
 import { formKey, savesOnce } from './accuracy/saves-once';
@@ -166,6 +167,32 @@ describe.skipIf(!canRun())(
 				},
 			],
 		);
+
+		it('leaves one file when a signature is saved twice at the same moment, and none without its record', async () => {
+			const save = {
+				url: '/admin/document-formats/signatures',
+				body: { png: picture(900, 300, next()), name: 'Asha Roy', title: 'Proprietor' },
+				headers: formKey(),
+			};
+			const before = new Set(files);
+			const answers = await raceAtOnce(2, (at) => ask(copies[at as 0 | 1], person, save));
+			const ids = answers.map((run) => (run.ok ? (run.value.body as { id: string }).id : run.error));
+			expect(new Set(ids).size).toBe(1);
+			expect([...files].filter((key) => !before.has(key))).toEqual([`document-signatures/${ids[0]}.png`]);
+			// Its step fails the first time: the next try writes the same file again.
+			const again = { ...save, headers: formKey(), body: { ...save.body, png: picture(900, 300, next()) } };
+			const earlier = new Set(files);
+			const create = vi
+				.spyOn(
+					copies[0].get<DocumentSignatureRepository>(DOCUMENT_SIGNATURE_REPOSITORY, { strict: false }),
+					'create',
+				)
+				.mockRejectedValueOnce(new Error('the server stopped'));
+			expect((await ask(copies[0], person, again)).status).toBe(500);
+			expect(create).toHaveBeenCalledOnce();
+			const { id } = (await ask(copies[1], person, again)).body as { id: string };
+			expect([...files].filter((key) => !earlier.has(key))).toEqual([`document-signatures/${id}.png`]);
+		});
 
 		it('answers a signature saved before with its own file', async () => {
 			const save = {

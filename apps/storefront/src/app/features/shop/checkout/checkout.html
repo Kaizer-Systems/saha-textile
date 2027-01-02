@@ -27,8 +27,8 @@
 							<li>
 								<p class="text-content">
 									<span class="text-title">{{ 'chk_address' | transloco }}:</span>
-									{{ row.street }}, {{ row.city }}@if (row.state.name) {, {{ row.state.name }} }, {{
-									row.country.name }}
+									{{ row.street }}, {{ row.city }}{{ row.state.name ? ', ' + row.state.name : '' }},
+									{{ row.country.name }}
 								</p>
 							</li>
 							<li>

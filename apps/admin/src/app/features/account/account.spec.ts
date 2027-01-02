@@ -292,6 +292,11 @@ describe('Account PIN', () => {
 
 	it('shows a refused PIN', () => {
 		const { page, gateway } = ready();
+		// The API's sentence is English: the reason is said in the reader's language, by its code.
+		const issues = [{ path: 'pin', message: 'Choose a PIN that is not a run.', code: 'pin_sequential' }];
+		gateway.setPin.mockReturnValue(refused({ error: { issues } }));
+		page.savePin();
+		expect(page.securityError()).toBe('ur_refused_pin_sequential');
 		gateway.setPin.mockReturnValue(refused({}, 403));
 		page.savePin();
 		expect(page.securityError()).toBe('current_password_is_incorrect');

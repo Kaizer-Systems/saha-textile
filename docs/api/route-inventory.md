@@ -89,7 +89,7 @@ source_of_truth:
 
 # API route inventory
 
-This page lists every route the API exposes: 1397 routes in 57 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
+This page lists every route the API exposes: 1394 routes in 57 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
 
 The tables are generated from the controllers in `apps/api/src`: each route's method and path come from its `@Controller` and method decorators, its access from `@Public()`, `@Audience()`, `@RequirePermissions()`, `@RequireRoles()` and `@ResolvePermissions()`, and its purpose from the `@ApiOperation` summary. Every route comes from a controller; none is registered another way.
 
@@ -270,30 +270,29 @@ The command generates a password, prints it once, stores only its Argon2 hash an
 
 Every route needs an admin session and the named permission. Effective permissions combine the account's embedded grants with active role assignments, capped by the account's role tier.
 
-| Method   | Route                                | Access                            | Purpose                                                                                       |
-| -------- | ------------------------------------ | --------------------------------- | --------------------------------------------------------------------------------------------- |
-| `GET`    | `/admin/users`                       | `admin_user.index`                | Paginated operator directory                                                                  |
-| `GET`    | `/admin/users/givable`               | `admin_user_role.assign`          | The roles and extra permissions the signed-in person may give, by the grant rules             |
-| `GET`    | `/admin/users/roles-above-tier`      | `admin_user.index`                | Roles held above the person’s own tier, which grant nothing (read-only)                       |
-| `GET`    | `/admin/users/without-staff-id`      | `admin_user.index`                | Accounts still waiting for a first name and surname, so for their staff ID                    |
-| `GET`    | `/admin/users/:userId/authority`     | `admin_user.index`                | The role, extras, places and the resolved permission set of one person                        |
-| `PUT`    | `/admin/users/:userId/role`          | `admin_user_role.assign`          | Give a person their one role; the level follows it, in one step (audited)                     |
-| `POST`   | `/admin/users/:userId/roles`         | `admin_user_role.assign`          | Give a role, replacing the one held; refused above the actor’s own authority (audited)        |
-| `DELETE` | `/admin/users/:userId/roles/:roleId` | `admin_user_role.revoke`          | Take a role away; refused for the last Administrator (audited)                                |
-| `POST`   | `/admin/users/:userId/extras`        | `admin_user_role.assign`          | Give extra permissions; only ones the giver holds and that are in use (audited)               |
-| `DELETE` | `/admin/users/:userId/extras/:code`  | `admin_user_role.revoke`          | Take one extra permission away (audited)                                                      |
-| `PATCH`  | `/admin/users/:userId/name`          | `admin_user.update`               | Set a person’s first name and surname; an account with no staff ID gets one (audited)         |
-| `PATCH`  | `/admin/users/:userId/status`        | `admin_user.update`               | Enable or disable an account; disabling revokes every session (audited)                       |
-| `GET`    | `/admin/audit-logs`                  | `audit.index`                     | Read the admin audit trail (newest first, filterable, bounded page size)                      |
-| `GET`    | `/admin/audit-logs/people`           | `audit.index`                     | Everyone who can appear in the trail, by name                                                 |
-| `GET`    | `/admin/audit-logs/records`          | `audit.index`                     | The employees and locations records are about, by name, so the trail shows names              |
-| `GET`    | `/admin/permissions`                 | `permission.index`                | The full permission registry                                                                  |
-| `GET`    | `/admin/roles`                       | `role.index`                      | List every role definition                                                                    |
-| `GET`    | `/admin/roles/:id`                   | `role.index`                      | Get one role definition                                                                       |
-| `GET`    | `/admin/roles/:id/see-kept`          | `role.update`, `admin_user.index` | How many people keep a See an edit takes out of the role, because an extra of theirs needs it |
-| `POST`   | `/admin/roles`                       | `role.create`                     | Create a role (audited)                                                                       |
-| `PATCH`  | `/admin/roles/:id`                   | `role.update`                     | Edit a role; live holders are re-authorized (audited)                                         |
-| `DELETE` | `/admin/roles/:id`                   | `role.destroy`                    | Delete a role; live holders are re-authorized (audited)                                       |
+| Method   | Route                                | Access                                                             | Purpose                                                                                                                                              |
+| -------- | ------------------------------------ | ------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET`    | `/admin/users`                       | `admin_user.index`                                                 | Paginated operator directory                                                                                                                         |
+| `GET`    | `/admin/users/givable`               | `admin_user_role.assign`                                           | The roles and extra permissions the signed-in person may give, by the grant rules                                                                    |
+| `GET`    | `/admin/users/roles-above-tier`      | `admin_user.index`                                                 | Roles held above the person’s own tier, which grant nothing (read-only)                                                                              |
+| `GET`    | `/admin/users/without-staff-id`      | `admin_user.index`                                                 | Accounts still waiting for a first name and surname, so for their staff ID                                                                           |
+| `GET`    | `/admin/users/:userId/authority`     | `admin_user.index`                                                 | The role, extras, places and the resolved permission set of one person                                                                               |
+| `PUT`    | `/admin/users/:userId`               | `admin_user.update` or `admin_user_role.assign` or `location.edit` | Save what was changed of a person’s names, role, locations and on or off, in one step; each part by its own permission and the grant rules (audited) |
+| `POST`   | `/admin/users/:userId/roles`         | `admin_user_role.assign`                                           | Give a role, replacing the one held; refused above the actor’s own authority (audited)                                                               |
+| `DELETE` | `/admin/users/:userId/roles/:roleId` | `admin_user_role.revoke`                                           | Take a role away; refused for the last Administrator (audited)                                                                                       |
+| `POST`   | `/admin/users/:userId/extras`        | `admin_user_role.assign`                                           | Give extra permissions; only ones the giver holds and that are in use (audited)                                                                      |
+| `DELETE` | `/admin/users/:userId/extras/:code`  | `admin_user_role.revoke`                                           | Take one extra permission away (audited)                                                                                                             |
+| `PATCH`  | `/admin/users/:userId/status`        | `admin_user.update`                                                | Enable or disable an account; disabling revokes every session (audited)                                                                              |
+| `GET`    | `/admin/audit-logs`                  | `audit.index`                                                      | Read the admin audit trail (newest first, filterable, bounded page size)                                                                             |
+| `GET`    | `/admin/audit-logs/people`           | `audit.index`                                                      | Everyone who can appear in the trail, by name                                                                                                        |
+| `GET`    | `/admin/audit-logs/records`          | `audit.index`                                                      | The employees and locations records are about, by name, so the trail shows names                                                                     |
+| `GET`    | `/admin/permissions`                 | `permission.index`                                                 | The full permission registry                                                                                                                         |
+| `GET`    | `/admin/roles`                       | `role.index`                                                       | List every role definition                                                                                                                           |
+| `GET`    | `/admin/roles/:id`                   | `role.index`                                                       | Get one role definition                                                                                                                              |
+| `GET`    | `/admin/roles/:id/see-kept`          | `role.update`, `admin_user.index`                                  | How many people keep a See an edit takes out of the role, because an extra of theirs needs it                                                        |
+| `POST`   | `/admin/roles`                       | `role.create`                                                      | Create a role (audited)                                                                                                                              |
+| `PATCH`  | `/admin/roles/:id`                   | `role.update`                                                      | Edit a role; live holders are re-authorized (audited)                                                                                                |
+| `DELETE` | `/admin/roles/:id`                   | `role.destroy`                                                     | Delete a role; live holders are re-authorized (audited)                                                                                              |
 
 ## Admin dashboard routes
 
@@ -399,7 +398,7 @@ A restore returns the customer to the previous status. It does not re-attach pro
 | `PUT`    | `/admin/customers/:customerId/address-book/:addressId` | `customer.update`               | Replace a customer’s saved address, checked                                                           |
 | `GET`    | `/admin/customers`                                     | `customer.index`                | Paginated live customer directory (optional search/status; never deleted customers)                   |
 | `GET`    | `/admin/customers/deleted`                             | `customer.restore`              | Paginated soft-deleted customers (recycle bin)                                                        |
-| `POST`   | `/admin/customers`                                     | `customer.create`               | Create a customer without password; mint activation on selected channels                              |
+| `POST`   | `/admin/customers`                                     | `customer.create`               | Create a customer without password, with any addresses typed; mint activation on selected channels    |
 | `GET`    | `/admin/customers/:customerId`                         | `customer.index`                | Customer detail                                                                                       |
 | `GET`    | `/admin/customers/:customerId/orders`                  | `customer.index`                | List orders for a specific customer                                                                   |
 | `PATCH`  | `/admin/customers/:customerId`                         | `customer.update`               | Patch customer profile fields; a changed sign-in email or mobile is its own audited step              |
@@ -457,10 +456,8 @@ Products, bundles, taxonomy, add-on templates, redirects, search terms, FAQ and 
 | `POST`   | `/admin/search-terms`                              | `search_term.create`                                              | Add a search word                                                                                       |
 | `POST`   | `/admin/search-terms/:id`                          | `search_term.edit`                                                | Save a search word                                                                                      |
 | `DELETE` | `/admin/search-terms/:id`                          | `search_term.destroy`                                             | Delete a search word                                                                                    |
-| `GET`    | `/admin/storefront-settings/search`                | `theme_option.index`                                              | Which categories show first in search                                                                   |
-| `PUT`    | `/admin/storefront-settings/search`                | `theme_option.edit`                                               | Save Search; the shop is re-indexed in the background                                                   |
-| `GET`    | `/admin/storefront-settings/share`                 | `theme_option.index`                                              | The share menu's shop-wide choices                                                                      |
-| `PUT`    | `/admin/storefront-settings/share`                 | `theme_option.edit`                                               | Save Sharing                                                                                            |
+| `GET`    | `/admin/storefront-settings`                       | `theme_option.index`                                              | The Search, YouTube and Sharing tabs                                                                    |
+| `PUT`    | `/admin/storefront-settings`                       | `theme_option.edit`                                               | Save the three tabs in one; a new Show first list re-indexes the shop in the background                 |
 | `GET`    | `/admin/catalog/categories`                        | `category.index` or `product.index`                               | Every category with its address and product count                                                       |
 | `POST`   | `/admin/catalog/categories`                        | `category.create`                                                 | Add a category                                                                                          |
 | `GET`    | `/admin/catalog/categories/:id/hsn-impact`         | `category.edit`                                                   | Products that follow the category HSN, and those with their own                                         |
@@ -503,10 +500,8 @@ Banners, Brand Kit, home hero, YouTube rail, the image size ladder and profiles,
 | `GET`    | `/admin/settings/home-hero`           | `theme_option.index` | The selected home hero layout                                                             |
 | `PUT`    | `/admin/settings/home-hero`           | `theme_option.edit`  | Select the home hero layout                                                               |
 | `POST`   | `/admin/youtube/validate`             | `product.edit`       | Normalise a pasted YouTube link and confirm the video                                     |
-| `GET`    | `/admin/youtube/settings`             | `theme_option.index` | YouTube rail settings                                                                     |
 | `GET`    | `/admin/youtube/status`               | `theme_option.index` | When the YouTube cache was last refreshed, and its last error                             |
 | `POST`   | `/admin/youtube/refresh`              | `theme_option.edit`  | Run the daily YouTube refresh now                                                         |
-| `PUT`    | `/admin/youtube/settings`             | `theme_option.edit`  | Edit the rail: handle, display count, placements                                          |
 | `GET`    | `/admin/media/profiles`               | `attachment.index`   | Image profiles, built-in first, each with how many photos hold a version of it            |
 | `GET`    | `/admin/media/profiles/:key`          | `attachment.index`   | One image profile with its photo count                                                    |
 | `POST`   | `/admin/media/profiles`               | `setting.edit`       | Add an image profile; its key is made from the name                                       |
@@ -1119,31 +1114,30 @@ The wallet balance and its entries, for the customer, a business account and an 
 
 Gift cards. `GET /storefront/gift-cards/page` and `GET /storefront/gift-cards/link/:link` are public: the gift card page's amounts, occasions and designs, and a card as its own link shows it, never its code. The signed-in shopper reads their balance, lots and statement (also as a PDF or Excel file) and adds a card by its code or its link; adding pauses for 15 minutes after 5 wrong codes in an hour. `GET /gift-cards/card/:file` serves a sent card's picture (PNG) or printable A5 PDF behind the card's own signed link, never cached. The admin's Customers › Gift cards list and a card's page need `customer.index`; Resend, Block and Refund to buyer need `customer.update`; Issue a promotional card needs `gift_card.promo`; Settings › Gift cards needs `setting.index` to read and `setting.edit` to save. The gift card product's occasions and designs (`/admin/gift-card-designs`) need `product.index` to read and `product.edit` to change; a design's picture goes in two steps, a private upload and then the check that makes its sizes.
 
-| Method | Route                                             | Access             | Purpose                                                                                     |
-| ------ | ------------------------------------------------- | ------------------ | ------------------------------------------------------------------------------------------- |
-| `GET`  | `/admin/gift-cards`                               | `customer.index`   | Gift cards: the tiles, counts per filter and a page of cards                                |
-| `GET`  | `/admin/gift-cards/settings`                      | `setting.index`    | Settings › Gift cards                                                                       |
-| `PUT`  | `/admin/gift-cards/settings`                      | `setting.edit`     | Save Settings › Gift cards                                                                  |
-| `POST` | `/admin/gift-cards/promotional`                   | `gift_card.promo`  | Issue a promotional gift card, with its reason                                              |
-| `GET`  | `/admin/gift-cards/:id`                           | `customer.index`   | One gift card: its lots, statement and what may be done                                     |
-| `POST` | `/admin/gift-cards/:id/resend`                    | `customer.update`  | Send the card again to its recipient or its holder                                          |
-| `POST` | `/admin/gift-cards/:id/block`                     | `customer.update`  | Block a lost or misused card at once                                                        |
-| `GET`  | `/admin/gift-card-designs`                        | `product.index`    | The gift card occasions and their designs                                                   |
-| `POST` | `/admin/gift-card-designs/occasions`              | `product.edit`     | Add an occasion                                                                             |
-| `PUT`  | `/admin/gift-card-designs/occasions/order`        | `product.edit`     | Put the occasions in this order                                                             |
-| `PUT`  | `/admin/gift-card-designs/occasions/:id`          | `product.edit`     | Change an occasion                                                                          |
-| `POST` | `/admin/gift-card-designs/designs`                | `product.edit`     | Add a design under an occasion                                                              |
-| `PUT`  | `/admin/gift-card-designs/designs/order`          | `product.edit`     | Put an occasion’s designs in this order                                                     |
-| `PUT`  | `/admin/gift-card-designs/designs/:id`            | `product.edit`     | Change a design                                                                             |
-| `POST` | `/admin/gift-card-designs/designs/:id/art/upload` | `product.edit`     | Where to put a design’s new picture (private, 10 minutes)                                   |
-| `POST` | `/admin/gift-card-designs/designs/:id/art`        | `product.edit`     | Check the uploaded picture and make it the design’s new art (its sizes made, a new version) |
-| `GET`  | `/storefront/gift-cards/page`                     | Public             | The gift card page: amounts, occasions and designs                                          |
-| `GET`  | `/storefront/gift-cards/link/:link`               | Public             | A card as its own link shows it, without its code                                           |
-| `GET`  | `/storefront/gift-cards`                          | Storefront session | Your gift card balance, its lots and your wallet balance                                    |
-| `POST` | `/storefront/gift-cards/add`                      | Storefront session | Add a gift card to your account by its code or its link                                     |
-| `GET`  | `/storefront/gift-cards/statement`                | Storefront session | Your gift card statement, newest first                                                      |
-| `GET`  | `/storefront/gift-cards/statement/:format`        | Storefront session | Your gift card statement as a PDF or Excel file                                             |
-| `GET`  | `/gift-cards/card/:file`                          | Public             | A sent card as a PNG picture or an A5 PDF                                                   |
+| Method | Route                                      | Access             | Purpose                                                                  |
+| ------ | ------------------------------------------ | ------------------ | ------------------------------------------------------------------------ |
+| `GET`  | `/admin/gift-cards`                        | `customer.index`   | Gift cards: the tiles, counts per filter and a page of cards             |
+| `GET`  | `/admin/gift-cards/settings`               | `setting.index`    | Settings › Gift cards                                                    |
+| `PUT`  | `/admin/gift-cards/settings`               | `setting.edit`     | Save Settings › Gift cards                                               |
+| `POST` | `/admin/gift-cards/promotional`            | `gift_card.promo`  | Issue a promotional gift card, with its reason                           |
+| `GET`  | `/admin/gift-cards/:id`                    | `customer.index`   | One gift card: its lots, statement and what may be done                  |
+| `POST` | `/admin/gift-cards/:id/resend`             | `customer.update`  | Send the card again to its recipient or its holder                       |
+| `POST` | `/admin/gift-cards/:id/block`              | `customer.update`  | Block a lost or misused card at once                                     |
+| `GET`  | `/admin/gift-card-designs`                 | `product.index`    | The gift card occasions and their designs                                |
+| `POST` | `/admin/gift-card-designs/occasions`       | `product.edit`     | Add an occasion                                                          |
+| `PUT`  | `/admin/gift-card-designs/occasions/order` | `product.edit`     | Put the occasions in this order                                          |
+| `PUT`  | `/admin/gift-card-designs/occasions/:id`   | `product.edit`     | Change an occasion                                                       |
+| `POST` | `/admin/gift-card-designs/designs`         | `product.edit`     | Add a design under an occasion, with its picture                         |
+| `PUT`  | `/admin/gift-card-designs/designs/order`   | `product.edit`     | Put an occasion’s designs in this order                                  |
+| `PUT`  | `/admin/gift-card-designs/designs/:id`     | `product.edit`     | Change a design, with its new picture when it has one                    |
+| `POST` | `/admin/gift-card-designs/art/upload`      | `product.edit`     | Where to put a design’s picture before it is saved (private, 10 minutes) |
+| `GET`  | `/storefront/gift-cards/page`              | Public             | The gift card page: amounts, occasions and designs                       |
+| `GET`  | `/storefront/gift-cards/link/:link`        | Public             | A card as its own link shows it, without its code                        |
+| `GET`  | `/storefront/gift-cards`                   | Storefront session | Your gift card balance, its lots and your wallet balance                 |
+| `POST` | `/storefront/gift-cards/add`               | Storefront session | Add a gift card to your account by its code or its link                  |
+| `GET`  | `/storefront/gift-cards/statement`         | Storefront session | Your gift card statement, newest first                                   |
+| `GET`  | `/storefront/gift-cards/statement/:format` | Storefront session | Your gift card statement as a PDF or Excel file                          |
+| `GET`  | `/gift-cards/card/:file`                   | Public             | A sent card as a PNG picture or an A5 PDF                                |
 
 ## Admin document format routes
 
@@ -1221,6 +1215,7 @@ The books: accounts, journals, periods, imports, year close, account templates a
 | `PUT`    | `/admin/company/turnover`                                       | `setting.index`                                                                                          | Confirm a year's turnover for the whole PAN, business and profession                               |
 | `PUT`    | `/admin/company/asset-first-month`                              | `setting.index` or `accounts.index`                                                                      | How an asset's first month of use is depreciated, from a day on                                    |
 | `GET`    | `/admin/company/registrations`                                  | `setting.index` or `accounts.index`                                                                      | Every GSTIN with its dated terms                                                                   |
+| `GET`    | `/admin/company/registration-checks`                            | `setting.index`                                                                                          | What a turnover sets for a GST registration on a day, by the installed limits                      |
 | `POST`   | `/admin/company/registrations`                                  | `setting.index`                                                                                          | Add a GSTIN                                                                                        |
 | `PUT`    | `/admin/company/registrations/:id`                              | `setting.index`                                                                                          | Add dated terms or change names; earlier terms stay                                                |
 | `GET`    | `/admin/company/features`                                       | `setting.index`                                                                                          | Each feature switch with what uses it                                                              |
@@ -1235,6 +1230,7 @@ The books: accounts, journals, periods, imports, year close, account templates a
 | `POST`   | `/admin/accounts/import/check`                                  | `accounts.post`                                                                                          | Read a file and match its ledgers; nothing saved                                                   |
 | `POST`   | `/admin/accounts/import`                                        | `accounts.post`                                                                                          | Bring the books in as one opening journal                                                          |
 | `POST`   | `/admin/accounts/import/:id/undo`                               | `accounts.lock`                                                                                          | Undo an import while nothing new is posted                                                         |
+| `PUT`    | `/admin/company/with-books`                                     | `setting.index`, `accounts_template.edit`                                                                | Save the company profile over the copy read and set up its books, in one step                      |
 | `GET`    | `/admin/accounts/keyed-late`                                    | `accounts.index`                                                                                         | Entries keyed later than the levels in Settings › Date rules                                       |
 | `GET`    | `/admin/accounts/keyed-late/waiting`                            | `accounts.index`                                                                                         | How many late entries are still to look at                                                         |
 | `POST`   | `/admin/accounts/keyed-late/seen`                               | `accounts.post`                                                                                          | Mark late entries as seen                                                                          |
@@ -1435,6 +1431,7 @@ The books: accounts, journals, periods, imports, year close, account templates a
 | `GET`    | `/admin/accounts/self-invoices`                      | `accounts.index`                                                | Self-invoices by the day received, with every chip counted                                      |
 | `GET`    | `/admin/accounts/self-invoices/form`                 | `accounts.index`                                                | Suppliers without a GSTIN and the reverse-charge list                                           |
 | `POST`   | `/admin/accounts/self-invoices`                      | `accounts.post`                                                 | Save a reverse-charge supply as a draft                                                         |
+| `POST`   | `/admin/accounts/self-invoices/issue`                | `accounts.post`                                                 | Make a self-invoice and issue it in one step (SI number and posting)                            |
 | `GET`    | `/admin/accounts/self-invoices/:id`                  | `accounts.index`                                                | One self-invoice                                                                                |
 | `PUT`    | `/admin/accounts/self-invoices/:id`                  | `accounts.post`                                                 | Save a draft self-invoice                                                                       |
 | `DELETE` | `/admin/accounts/self-invoices/:id`                  | `accounts.post`                                                 | Delete a draft self-invoice                                                                     |

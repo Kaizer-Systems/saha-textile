@@ -16,6 +16,8 @@ import {
 	type AdminInviteView,
 	type AdminUser,
 	type AuditLog,
+	type MessageOutboxStatus,
+	type MessageWent,
 	PermissionCode,
 	PERMISSION_CODES,
 	PERMISSIONS_NOT_IN_USE,
@@ -59,7 +61,7 @@ import {
 	ROLE_REPOSITORY,
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
-import { WaitingMessages, type WaitingMessageOutcome } from '../infra/waiting-messages';
+import { sendAndTell, WaitingMessages } from '../infra/waiting-messages';
 import { AuthService } from './auth.service';
 import { domainRefusal } from './domain-refusal';
 import { assertPasswordAcceptable } from './password-policy';
@@ -87,6 +89,9 @@ const emailOf = ({ id }: AdminInvite): WaitingMessage => ({
 	recordId: id,
 	about: {},
 });
+
+/** An invitation just sent, and what became of its email. The invitation waits either way, and can be sent again. */
+export type SentInvite = AdminInvite & { emailStatus: MessageWent };
 
 /** The places an invitation carries, in the one shape the grant rule and the save read. */
 const placesOf = (write: NonNullable<AdminInviteRequest['places']>): PlacesWrite => ({
@@ -129,7 +134,7 @@ export class AdminInviteService {
 		private readonly staffIds: StaffIdService,
 		private readonly waiting: WaitingMessages,
 	) {
-		waiting.onSend('admin_invite', (message) => this.email(message));
+		waiting.onSend('admin_invite', async (message) => ((await this.email(message)) === 'queued' ? 'held' : 'done'));
 	}
 
 	/**
@@ -147,7 +152,7 @@ export class AdminInviteService {
 		request: AdminInviteRequest;
 		invitedByUserId: string;
 		requestId?: string | null;
-	}): Promise<AdminInvite> {
+	}): Promise<SentInvite> {
 		const emailNormalized = this.auth.normalizeEmail(input.request.email);
 
 		// An existing operator account is not re-invited: changing an established user's role
@@ -218,8 +223,7 @@ export class AdminInviteService {
 			return invite;
 		});
 
-		await this.waiting.send(emailOf(invite));
-		return invite;
+		return { ...invite, emailStatus: await this.sendNow(invite) };
 	}
 
 	/**
@@ -228,7 +232,7 @@ export class AdminInviteService {
 	 * pressing the button, who becomes its inviter. Pressing twice sends one email: the second press finds the old
 	 * invitation already withdrawn and does nothing.
 	 */
-	async resend(inviteId: string, actorUserId: string, requestId?: string | null): Promise<AdminInvite | null> {
+	async resend(inviteId: string, actorUserId: string, requestId?: string | null): Promise<SentInvite | null> {
 		const sent = await this.transactions.withTransaction(async (context) => {
 			const old = await this.invites.findById(inviteId, context);
 			if (!old || !old.roleId) return null;
@@ -276,8 +280,12 @@ export class AdminInviteService {
 			await this.waiting.keep(emailOf(invite), context);
 			return invite;
 		});
-		if (sent) await this.waiting.send(emailOf(sent));
-		return sent;
+		return sent && { ...sent, emailStatus: await this.sendNow(sent) };
+	}
+
+	private sendNow(invite: AdminInvite): Promise<MessageWent> {
+		const message = emailOf(invite);
+		return sendAndTell(this.waiting, message, () => this.email(message));
 	}
 
 	/** The invitation's transaction, with "an invitation already waits for that address" answered in words. */
@@ -299,12 +307,12 @@ export class AdminInviteService {
 
 	/**
 	 * The invitation's email, right after its step or by the round of another copy. Nothing goes once the invitation was
-	 * accepted, withdrawn or ran out, or its role is gone: its link would open nothing.
+	 * accepted, withdrawn or ran out, or its role is gone: its link would open nothing. Answers what the sender made of
+	 * it, or null when none was to go.
 	 */
-	private async email({ id, recordId }: WaitingMessage): Promise<WaitingMessageOutcome> {
+	private async email({ id, recordId }: WaitingMessage): Promise<MessageOutboxStatus | null> {
 		const invite = await this.invites.findById(recordId);
-		if (!invite || invite.acceptedAt || invite.revokedAt || Date.parse(invite.expiresAt) <= Date.now())
-			return 'done';
+		if (!invite || invite.acceptedAt || invite.revokedAt || Date.parse(invite.expiresAt) <= Date.now()) return null;
 		const role = await this.roles.findById(invite.roleId as string);
 		// Made again as it was made then: with the key before today's when the key was changed in between.
 		const token = this.auth
@@ -312,7 +320,7 @@ export class AdminInviteService {
 			.find((secret) => this.auth.hashMatches(secret, invite.tokenHash));
 		if (!role || !token) {
 			this.logger.warn(`Invitation ${invite.id} was not sent: its ${role ? 'link' : 'role'} is gone`);
-			return 'done';
+			return null;
 		}
 		const { status } = await this.notifications.send({
 			channel: 'email',
@@ -331,7 +339,7 @@ export class AdminInviteService {
 			},
 			idempotencyKey: id,
 		});
-		return status === 'queued' ? 'held' : 'done';
+		return status;
 	}
 
 	/**

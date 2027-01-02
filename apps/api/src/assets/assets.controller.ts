@@ -94,8 +94,8 @@ export class AssetsController {
 	@HttpCode(204)
 	@RequirePermissions('accounts.edit')
 	@ApiOperation({ operationId: 'recurringDelete', summary: 'Remove a recurring entry' })
-	async recurringDelete(@Param('id') id: string) {
-		await this.recurring.remove(id);
+	async recurringDelete(@Param('id') id: string, @Principal() principal?: AuthenticatedPrincipal) {
+		await this.recurring.remove(id, principal);
 	}
 
 	@WithinReach('see')

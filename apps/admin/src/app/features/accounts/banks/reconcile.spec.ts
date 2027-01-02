@@ -295,30 +295,24 @@ describe('the reconcile page (BA7)', () => {
 		expect(notifier.showSuccess).not.toHaveBeenCalled();
 	});
 
-	it('links a line elsewhere: a suggestion is turned down first, and a line with none opens the search at once', async () => {
-		const g = gateway({
-			reject: vi
-				.fn()
-				.mockReturnValueOnce(of({}))
-				.mockReturnValueOnce(throwError(() => new Error('x'))),
-		});
+	it('opens the search to link a line elsewhere, and turns nothing down itself: closed, nothing has changed', async () => {
+		const g = gateway({ reject: vi.fn(() => of({})) });
 		const harness = mount(ReconcilePage, g);
 		await settle(harness.fixture);
 		await harness.page.relink(ROWS[1] as never);
 		expect(harness.opened[0]?.componentInstance.start).toHaveBeenCalledWith({
 			bankAccountId: 'bank_1',
 			line: ROWS[1],
-			removed: 'RC/26-27/000016 · Payment received',
+			suggested: { match: 'RC/26-27/000016 · Payment received', period: harness.page.range() },
 		});
 		const closed = Promise.reject(new Error('closed'));
 		void closed.catch(() => undefined);
 		harness.closeWith(closed);
 		await harness.page.relink(ROWS[4] as never);
 		expect(harness.opened[1]?.componentInstance.start).toHaveBeenCalledWith(
-			expect.objectContaining({ removed: null }),
+			expect.objectContaining({ suggested: null }),
 		);
-		await harness.page.relink(ROWS[1] as never);
-		expect(harness.opened).toHaveLength(2);
+		expect(g.reject).not.toHaveBeenCalled();
 	});
 
 	it('works with no account read yet', async () => {
@@ -331,6 +325,7 @@ describe('the reconcile page (BA7)', () => {
 });
 
 describe('the link popup (BA8)', () => {
+	const PERIOD = { from: '2026-11-01', to: '2026-11-30' };
 	const entries = [
 		{
 			voucherId: 'jv_a',
@@ -362,7 +357,7 @@ describe('the link popup (BA8)', () => {
 		page.start({
 			bankAccountId: 'bank_1',
 			line: { id: 'l_w', date: '2026-11-27', description: 'IMPS CR WEAVE ST', inPaise: 600_000, outPaise: 0 },
-			removed: 'Weave Studio · TI/26-27/000140',
+			suggested: { match: 'Weave Studio · TI/26-27/000140', period: PERIOD },
 		});
 		await settle(fixture);
 		expect(fixture.nativeElement.textContent).toContain('bank_link_removed');
@@ -384,7 +379,9 @@ describe('the link popup (BA8)', () => {
 			params: { amount: '₹4,000.00' },
 		});
 		await page.link();
-		expect(link).toHaveBeenLastCalledWith('bank_1', 'l_w', ['jv_a', 'jv_b'], null);
+		// The suggestion is turned down in the save that links the line, and sent the same when the first was refused.
+		const write = { voucherIds: ['jv_a', 'jv_b'], topUp: null, instead: PERIOD };
+		expect(link.mock.calls).toEqual(Array(2).fill(['bank_1', 'l_w', write]));
 		expect(TestBed.inject(NgbActiveModal).close).toHaveBeenCalledWith(true);
 		expect(page.day('2026-11-27')).toBe('27 Nov 2026');
 	});
@@ -395,7 +392,7 @@ describe('the link popup (BA8)', () => {
 		page.start({
 			bankAccountId: 'bank_1',
 			line: { id: 'l', date: '2026-11-27', description: 'X', inPaise: 0, outPaise: 100 },
-			removed: null,
+			suggested: null,
 		});
 		await settle(fixture);
 		expect(fixture.nativeElement.textContent).toContain('bank_link_none');
@@ -461,7 +458,10 @@ describe('the matching rules page (BA10)', () => {
 		expect(fixture.nativeElement.textContent).toContain('bank_rule_anything_else');
 		(fixture.nativeElement.querySelector('#bank_rule_on_rule_upi_ref') as HTMLInputElement).click();
 		await settle(fixture);
-		expect(saveRule).toHaveBeenCalledWith(expect.objectContaining({ id: 'rule_upi_ref', on: false }));
+		const expectedUpdatedAt = (RULES[1] as { updatedAt: string }).updatedAt;
+		expect(saveRule).toHaveBeenCalledWith(
+			expect.objectContaining({ id: 'rule_upi_ref', on: false, expectedUpdatedAt }),
+		);
 		expect(notifier.showSuccess).toHaveBeenCalledWith('bank_rule_saved');
 		expect(await page.toggle(rules[0] as never)).toBe(false);
 		expect(notifier.showError).toHaveBeenCalledWith('bank_problem_match_rule_unknown');
@@ -497,6 +497,28 @@ describe('the matching rules page (BA10)', () => {
 		expect(saveRule).toHaveBeenLastCalledWith(expect.objectContaining({ id: null, gstPercent: null }));
 	});
 
+	it('goes on from a switch turned in the table while its form is open, and keeps the form when somebody else saved first', async () => {
+		const updatedAt = '2026-12-30T06:00:00.000Z';
+		const issues = [
+			{ code: 'stale_revision', path: ['expectedUpdatedAt'], message: 'Someone else saved this first' },
+		];
+		const saveRule = vi
+			.fn()
+			.mockReturnValueOnce(of({ ...(RULES[5] as object), on: false, updatedAt }))
+			.mockReturnValueOnce(throwError(() => ({ error: { error: { issues } } })));
+		const { fixture, page, notifier } = mount(MatchingRulesPage, { rules: vi.fn(() => of(RULES)), saveRule });
+		await settle(fixture);
+		page.edit(RULES[5] as never);
+		page.wordsText.set('CASH DEPOSIT');
+		await page.toggle(RULES[5] as never);
+		await page.save();
+		expect(saveRule).toHaveBeenLastCalledWith(
+			expect.objectContaining({ id: 'mr_1', on: false, words: ['CASH DEPOSIT'], expectedUpdatedAt: updatedAt }),
+		);
+		expect(notifier.showError).toHaveBeenCalledWith('ship_err_stale_revision');
+		expect([page.editing()?.id, page.wordsText()]).toEqual(['mr_1', 'CASH DEPOSIT']);
+	});
+
 	it('names no rate, and no figure in the box, while the law’s can’t be read', async () => {
 		const { fixture, page } = mount(MatchingRulesPage, { rules: vi.fn(() => of([RULES[4]])) });
 		await settle(fixture);
@@ -527,6 +549,7 @@ describe('the matching rules page (BA10)', () => {
 		expect(saveRule).toHaveBeenLastCalledWith(
 			expect.objectContaining({
 				id: null,
+				expectedUpdatedAt: null,
 				words: ['ATM FEE', 'DC CHG'],
 				then: 'bank_charge',
 				gstPercent: 18,
@@ -599,13 +622,13 @@ describe('naming the gateway money is paid to (brief 26 revision 8, E5)', () => 
 				inPaise: 0,
 				outPaise: 105_000,
 			},
-			removed: null,
+			suggested: null,
 		});
 		expect([page.outgoing(), page.ready()]).toEqual([true, false]);
 		page.topUp.set('paypal');
 		expect(page.ready()).toBe(true);
 		await page.link();
-		expect(link).toHaveBeenLastCalledWith('bank_1', 'l_pp', [], 'paypal');
+		expect(link).toHaveBeenLastCalledWith('bank_1', 'l_pp', { voucherIds: [], topUp: 'paypal' });
 		expect([page.gateways, page.names['paypal']]).toEqual([['ccavenue', 'paypal'], 'PayPal']);
 	});
 });

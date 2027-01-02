@@ -117,7 +117,10 @@ describe.skipIf(!hasMongoEnv())('payment reminders claimed once (integration, rs
 
 	it('a claim given back frees its key and its day, for one copy', async () => {
 		expect(await copy().claimReminder(id('two'), reminder('first'))).toBe(true);
-		await copy().releaseReminder(id('two'), 'first');
+		// Given back for another day, this day's claim stays.
+		await copy().releaseReminder(id('two'), { key: 'first', sentOn: '2026-01-01' });
+		expect(await kept('two')).toHaveLength(1);
+		await copy().releaseReminder(id('two'), { key: 'first', sentOn: '2027-01-21' });
 		expect(await kept('two')).toEqual([]);
 		const runs = await raceAtOnce(4, () => copy().claimReminder(id('two'), reminder('first')));
 		expect(runs.filter((run) => run.ok && run.value === true)).toHaveLength(1);

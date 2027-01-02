@@ -73,7 +73,9 @@ type Options = {
 	locks?: PeriodLock[];
 	bankLines?: BankLine[] | null;
 	bankAccounts?: Record<string, string>;
-	cash?: { boxes: { id: string; ledgerId: string }[]; sheet: { status: string } | null } | null;
+	cash?: { boxes: { id: string; ledgerId: string; locationId?: string }[]; sheet: { status: string } | null } | null;
+	/** Where everybody but the owner works, read each time (Baranagar when left out). */
+	worksAt?: string[];
 	log?: Record<string, EditLogEntry[]> | null;
 	/** GST returns marked filed (B7-ED5's day check reads them). */
 	filings?: unknown[];
@@ -124,7 +126,7 @@ const setup = (options: Options = {}) => {
 			scope: async (principal?: { userId: string }) =>
 				principal?.userId === 'adm_owner'
 					? { all: true, ids: ['loc_bar', 'loc_aga'], current: null }
-					: { all: false, ids: ['loc_bar'], current: 'loc_bar' },
+					: { all: false, ids: options.worksAt ?? ['loc_bar'], current: 'loc_bar' },
 		} as never,
 		templates.service,
 		(options.cash
@@ -858,6 +860,79 @@ describe('editing a posted entry makes its next version (E1, E1b, E2, E8)', () =
 		const noSheet = setup({ cash: { boxes, sheet: null } });
 		const n1 = await noSheet.service.postByHand(rentPaid(), owner);
 		expect((await noSheet.service.edit(n1.id, moreCash, owner)).version).toBe(2);
+	});
+});
+
+describe('cash a voucher typed by hand takes out of a box (R4-18)', () => {
+	const PAID = 1_500_000;
+	/** `led_cash` is the cash box of this location; the manager works at Baranagar, where every line is. */
+	const boxAt = (locationId: string, worksAt?: string[]) =>
+		setup({ cash: { boxes: [{ id: 'box_1', ledgerId: 'led_cash', locationId }], sheet: null }, worksAt });
+	const line = (ledgerId: string, debitPaise: number, creditPaise: number) => ({
+		ledgerId,
+		locationId: 'loc_bar',
+		debitPaise,
+		creditPaise,
+		narration: '',
+	});
+	const typed = (kind: string, lines: ReturnType<typeof line>[]) =>
+		rentPaid({ kind, lines, idempotencyKey: `cash-${kind}-0001` }) as never;
+	const takesCash: [string, ReturnType<typeof line>[]][] = [
+		['payment', [line('led_rent', PAID, 0), line('led_cash', 0, PAID)]],
+		['journal', [line('led_rent', PAID, 0), line('led_cash', 0, PAID)]],
+		['contra', [line('led_petty_cash', PAID, 0), line('led_cash', 0, PAID)]],
+	];
+
+	it.each(takesCash)(
+		'a %s: only by somebody of the box’s own location, or of every location',
+		async (kind, lines) => {
+			const elsewhere = boxAt('loc_aga');
+			await expect(elsewhere.service.postByHand(typed(kind, lines), manager)).rejects.toThrow(
+				'location_out_of_scope',
+			);
+			expect([elsewhere.books.vouchers, elsewhere.audit]).toEqual([[], []]);
+			expect((await elsewhere.service.postByHand(typed(kind, lines), owner)).kind).toBe(kind);
+			expect((await boxAt('loc_bar').service.postByHand(typed(kind, lines), manager)).kind).toBe(kind);
+		},
+	);
+
+	it('leaves cash that comes in, and a cash ledger that is no box, as they were', async () => {
+		const { service } = boxAt('loc_aga');
+		const intoBox = [line('led_cash', PAID, 0), line('led_rent', 0, PAID)];
+		expect((await service.postByHand(typed('receipt', intoBox), manager)).kind).toBe('receipt');
+		const plain = [line('led_rent', PAID, 0), line('led_petty_cash', 0, PAID)];
+		expect((await service.postByHand(typed('payment', plain), manager)).kind).toBe('payment');
+	});
+
+	it('an edit may not take more out of the box than the version before, and may put its words right', async () => {
+		const { service } = boxAt('loc_aga');
+		const cashOf = (paise: number, version: number) =>
+			toRepairs({
+				idempotencyKey: `rent-nov-v${version}-${paise}`,
+				expectedVersion: version - 1,
+				lines: [line('led_small_repairs', paise, 0), line('led_cash', 0, paise)],
+			});
+		const first = await service.postByHand(rentPaid(), owner);
+		await expect(service.edit(first.id, cashOf(PAID + 100, 2), manager)).rejects.toThrow('location_out_of_scope');
+		const second = await service.edit(first.id, cashOf(PAID, 2), manager);
+		const third = await service.edit(second.id, cashOf(PAID - 100, 3), manager);
+		await expect(service.edit(third.id, cashOf(PAID, 4), manager)).rejects.toThrow('location_out_of_scope');
+		expect((await service.edit(third.id, cashOf(PAID + 100, 4), owner)).version).toBe(4);
+	});
+
+	it('goes by where the person works when they save, not when their page was opened', async () => {
+		const worksAt = ['loc_bar', 'loc_aga'];
+		const { service, books } = boxAt('loc_aga', worksAt);
+		expect(await service.othersCashBoxes(manager)).toEqual([]);
+		worksAt.pop();
+		expect(await service.othersCashBoxes(manager)).toEqual(['led_cash']);
+		expect(await service.othersCashBoxes(owner)).toEqual([]);
+		await expect(service.postByHand(rentPaid(), manager)).rejects.toThrow('location_out_of_scope');
+		expect(books.vouchers).toEqual([]);
+	});
+
+	it('without the cash boxes (a service built by hand) there is no box to name', async () => {
+		expect(await setup().service.othersCashBoxes(manager)).toEqual([]);
 	});
 });
 

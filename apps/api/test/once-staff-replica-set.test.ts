@@ -4,6 +4,7 @@ import { AdvanceGive, EmployeeWrite, PayrollRulesWrite, PayslipEditsInput } from
 import { addDays, leaveStartFor } from '@saha-textile/core-domain';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
+import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
 import { AttendanceDaysService } from '../src/payroll/attendance-days';
 import { PayrollAdvancesService } from '../src/payroll/payroll-advances.service';
 import { PayrollRulesService } from '../src/payroll/payroll-rules.service';
@@ -75,7 +76,10 @@ describe.skipIf(!canRun())('saves of the attendance, payroll and commission page
 		await attendance.lock(owner, PAID);
 		await payroll().prepare(PAID);
 		const edits = PayslipEditsInput.parse({ heads: { basic: 16_000_00 }, reasons: { basic: 'Agreed' } });
-		for (const id of edited) await service(copies[0], PayslipEditsService).edit(PAID, id, edits, owner);
+		for (const id of edited) {
+			const { version } = (await payroll().getRun(PAID)) as { version: number };
+			await service(copies[0], PayslipEditsService).edit(PAID, id, { ...edits, version }, owner);
+		}
 		for (const to of ['approved', 'posted'] as const) {
 			const run = (await payroll().getRun(PAID)) as { version: number };
 			await payroll().step(PAID, { to, bankLedgerId: null, paidOn: null, version: run.version }, owner);
@@ -321,6 +325,26 @@ describe.skipIf(!canRun())('saves of the attendance, payroll and commission page
 		stopped.mockRestore();
 		expect((await ask(copies[0], person, { url, body: request, headers: key })).refusal).toBeNull();
 		expect(await store.range(id, first, last)).toHaveLength(3);
+	});
+
+	it('gives no more leave than is left to two requests at the same moment', async () => {
+		const id = await employee();
+		const casual = { leaveKey: 'CL', reason: 'A wedding' };
+		// Ten days of casual leave in a year: six and six are too many, and either alone would do.
+		const week = [0, 1, 2, 3, 4, 5].map((n) => addDays('2026-11-23', n));
+		const forms = [
+			{ url: `/admin/attendance/leave/${id}`, body: { ...casual, from: '2026-11-30', to: '2026-12-05' } },
+			{
+				url: `/admin/attendance/leave/${id}/requests`,
+				body: { ...casual, days: week.map((on) => ({ day: on, part: 'full' })) },
+			},
+		];
+		const answers = await raceAtOnce(2, (at) =>
+			ask(copies[at as 0 | 1], person, { ...(forms[at] as Save), headers: formKey() }),
+		);
+		const said = answers.map((run) => (run.ok ? (run.value.refusal?.code ?? null) : run.error));
+		expect(said.toSorted()).toEqual(['leave_not_enough', null]);
+		expect(await new MongoAttendanceDayRepository().range(id, '2026-11-23', '2026-12-05')).toHaveLength(6);
 	});
 
 	it('accepts the rows of a cycle that failed the first time, and says of a changed one that it was saved', async () => {

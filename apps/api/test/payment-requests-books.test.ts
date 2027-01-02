@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { PAYMENT_REQUEST_CANCEL_CLAIM_MS, PaymentRequestsService } from '../src/admin-orders/payment-requests.service';
 import { cancelClaims } from './payment-request-claims';
 import { refusalsInWords } from './refusals-in-words';
+import { waitingMessagesInMemory, wholeRound } from './waiting-messages-copy';
 
 refusalsInWords('ord_problem_', 'ord_request_problem_', 'ord_close_problem_', 'ord_rupees_problem_', 'undo_problem_');
 
@@ -66,15 +67,23 @@ interface Options {
 	noNotices?: boolean;
 	noBooks?: boolean;
 	cancelFails?: boolean;
+	/** The gateway does not say what became of a request. */
+	silent?: boolean;
 	/** The order changed while the gateway was asked: its save is refused. */
 	settleFails?: Error;
 	/** The request ends while its new link is being stored (another copy cancelled it). */
 	endsOnRekey?: boolean;
+	/** What the message sender answers, or throws; "sent" unless told otherwise. */
+	sends?: () => Promise<{ status: string }>;
+	/** What happens while the page's checks are made, before the step that saves the message. */
+	meanwhile?: (requests: PaymentRequest[]) => void;
 }
 
 function setup(o: Options = {}) {
 	const requests: PaymentRequest[] = [];
 	const posted: unknown[][] = [];
+	/** What the order's history says of each time it was worked out again. */
+	const settled: unknown[] = [];
 	const told: string[] = [];
 	const noticed: unknown[] = [];
 	const order = o.order ?? orderOf();
@@ -82,6 +91,8 @@ function setup(o: Options = {}) {
 	const gatewayCancels: string[] = [];
 	const heldAtCancel: Array<{ holder: string; until: number }> = [];
 	const time = { ms: NOW.getTime() };
+	const waiting = waitingMessagesInMemory();
+	const messages: { channel: string; idempotencyKey: string }[] = [];
 	const claims = cancelClaims(
 		() => requests,
 		() => time.ms,
@@ -95,17 +106,20 @@ function setup(o: Options = {}) {
 			url: `https://pay.example/${requests.length}`,
 			auditRecord: {},
 		}),
-		fetchPaymentRequestStatus: async (id: string) => ({
-			gatewayRequestId: id,
-			state: o.state ?? 'paid',
-			payments: (o.payments ?? []).map((row) => ({
-				...row,
-				currency: 'INR',
-				at: '2026-11-20T07:00:00.000Z',
-				method: 'upi',
-			})),
-			auditRecord: {},
-		}),
+		fetchPaymentRequestStatus: async (id: string) => {
+			if (o.silent) throw new Error('no answer');
+			return {
+				gatewayRequestId: id,
+				state: o.state ?? 'paid',
+				payments: (o.payments ?? []).map((row) => ({
+					...row,
+					currency: 'INR',
+					at: '2026-11-20T07:00:00.000Z',
+					method: 'upi',
+				})),
+				auditRecord: {},
+			};
+		},
 		cancelPaymentRequest: async (id: string) => {
 			gatewayCancels.push(id);
 			heldAtCancel.push(...claims.held.values());
@@ -116,8 +130,9 @@ function setup(o: Options = {}) {
 		{
 			get: async () => order,
 			tell: async () => void told.push('tell'),
-			settle: async () => {
+			settle: async (...args: unknown[]) => {
 				if (o.settleFails) throw o.settleFails;
+				settled.push(args[5]);
 				return order;
 			},
 		} as never,
@@ -169,8 +184,14 @@ function setup(o: Options = {}) {
 			jwt: { refreshSecret: 'unit-test-refresh-key' },
 		} as never,
 		{
-			isChannelEnabled: async () => !o.channelOff,
-			send: async () => ({ status: 'sent', providerMessageId: 'm', outboxEntryId: 'x' }),
+			isChannelEnabled: async () => {
+				o.meanwhile?.(requests);
+				return !o.channelOff;
+			},
+			send: async (message: { channel: string; idempotencyKey: string }) => {
+				messages.push(message);
+				return { status: 'sent', providerMessageId: 'm', outboxEntryId: 'x', ...(await o.sends?.()) };
+			},
 		} as never,
 		o.noNotices
 			? null
@@ -180,8 +201,26 @@ function setup(o: Options = {}) {
 					send: async (...args: unknown[]) => void noticed.push(args),
 				} as never),
 		o.noBooks ? null : ({ paymentReceived: async (...args: unknown[]) => void posted.push(args) } as never),
+		undefined,
+		undefined,
+		undefined,
+		undefined,
+		waiting.service,
 	);
-	return { svc, requests, posted, told, noticed, claims, time, gatewayCancels, heldAtCancel };
+	return {
+		svc,
+		requests,
+		posted,
+		settled,
+		told,
+		noticed,
+		claims,
+		time,
+		gatewayCancels,
+		heldAtCancel,
+		waiting,
+		messages,
+	};
 }
 
 const refusal = async (work: Promise<unknown>) =>
@@ -289,18 +328,24 @@ describe('checking a request', () => {
 		expect(feeGstRate).toHaveBeenCalledWith(expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/));
 	});
 
-	it('skips a payment already recorded, and keeps each state the gateway reports', async () => {
-		for (const state of ['cancelled', 'expired', 'open']) {
-			const { svc, posted } = setup({
+	it('skips a payment already recorded, keeps each state the gateway reports, and works the order out again at an end', async () => {
+		for (const state of ['cancelled', 'expired', 'paid', 'open']) {
+			const { svc, posted, settled } = setup({
 				state,
 				payments: [{ gatewayReference: 'g1', amountMinor: 100 }],
 				known: [{ reference: 'g1' } as never],
 			});
 			const request = await svc.create('ord_1', { amountINR: 500, revision: 0 }, actor, NOW);
+			settled.length = 0;
 			const result = await svc.check('ord_1', request.id, actor, NOW);
 			expect(result.recorded).toBe(false);
 			expect(result.request.status).toBe(state === 'open' ? 'active' : state);
 			expect(posted).toEqual([]);
+			const over = { kind: 'paymentRequest', detail: { number: request.number, [state]: true } };
+			expect(settled).toEqual(state === 'open' ? [] : [over]);
+			// Asked again once it has ended: nothing is left to change.
+			await svc.check('ord_1', request.id, actor, NOW);
+			expect(settled).toHaveLength(state === 'open' ? 0 : 1);
 		}
 	});
 
@@ -383,6 +428,18 @@ describe('cancelling, the pay page and messages', () => {
 		options.cancelFails = false;
 		expect((await svc.cancel('ord_1', request.id, actor, NOW)).status).toBe('cancelled');
 		expect(gatewayCancels).toEqual([request.gatewayRequestId, request.gatewayRequestId]);
+	});
+
+	it('ends here what the gateway already ended for a copy that stopped in between', async () => {
+		const pressed = async (given: Options) => {
+			const { svc } = setup({ ports: ['ccavenue'], cancelFails: true, ...given });
+			const request = await svc.create('ord_1', { amountINR: 500, revision: 0 }, actor, NOW);
+			return (await svc.cancel('ord_1', request.id, actor, NOW)).status;
+		};
+		expect(await pressed({ state: 'cancelled' })).toBe('cancelled');
+		expect(await pressed({ state: 'expired' })).toBe('cancelled');
+		await expect(pressed({ state: 'open' })).rejects.toThrow('gateway down');
+		await expect(pressed({ silent: true })).rejects.toThrow('gateway down');
 	});
 
 	it('shows paid, payable or expired with the shop’s contact', async () => {
@@ -475,6 +532,92 @@ describe('cancelling, the pay page and messages', () => {
 		expect((await user.svc.sendMessage('ord_1', r3.id, 'sms', actor, NOW)).status).toBe('sent');
 		user.requests[0] = { ...r3, sentTo: { email: 'a@example.test', mobile: null } };
 		expect((await user.svc.sendMessage('ord_1', r3.id, 'email', actor, NOW)).status).toBe('sent');
+	});
+});
+
+describe('our own message about a request, sent once', () => {
+	const asked = async (options: Options = {}) => {
+		const made = setup(options);
+		const request = await made.svc.create('ord_1', { amountINR: 500, revision: 0 }, actor, new Date());
+		const press = () => made.svc.sendMessage('ord_1', request.id, 'email', actor);
+		/** A minute passes, and the round of another copy looks for what was left. */
+		const round = () => {
+			for (const row of made.waiting.rows.values()) row.heldUntil = 0;
+			return made.waiting.service.round(wholeRound);
+		};
+		return { ...made, id: request.id, press, round };
+	};
+	const place = (id: string, nth: number) => `${id}:${nth}`;
+	const key = (id: string, nth: number) => `order:ord_1:order_payment_link:email:${place(id, nth)}`;
+
+	it('goes under the key of its press, and the same press again under that same key', async () => {
+		const made = await asked();
+		expect((await made.press()).request.sends).toHaveLength(1);
+		await made.svc.messageSent('ord_1', made.id, 'email', place(made.id, 1));
+		expect((await made.press()).request.sends).toHaveLength(2);
+		expect(made.messages.map(({ idempotencyKey }) => idempotencyKey)).toEqual([
+			key(made.id, 1),
+			key(made.id, 1),
+			key(made.id, 2),
+		]);
+		expect(made.waiting.rows.size).toBe(0);
+	});
+
+	it('is one message when somebody else sent it while this press was being checked', async () => {
+		const theirs = { channel: 'email' as const, to: 'a@example.test', at: NOW.toISOString(), by: 'adm_2' };
+		const meanwhile = (requests: PaymentRequest[]) =>
+			requests.splice(0, 1, ...requests.slice(0, 1).map((row) => ({ ...row, sends: [...row.sends, theirs] })));
+		const made = await asked({ meanwhile });
+		expect((await made.press()).request.sends).toEqual([theirs]);
+		expect(made.messages.map(({ idempotencyKey }) => idempotencyKey)).toEqual([key(made.id, 1)]);
+	});
+
+	it('is the other person’s email still, when an SMS went after it', async () => {
+		const sends = (['email', 'sms'] as const).map((channel) => ({
+			channel,
+			to: channel === 'email' ? 'a@example.test' : '+91 9830012345',
+			at: NOW.toISOString(),
+			by: 'adm_2',
+		}));
+		const meanwhile = (requests: PaymentRequest[]) =>
+			requests.splice(0, 1, ...requests.slice(0, 1).map((row) => ({ ...row, sends })));
+		const made = await asked({ meanwhile });
+		expect((await made.press()).request.sends).toEqual(sends);
+		// The email's own place, the first, not the SMS's: under the SMS's the email would go a second time.
+		expect(made.messages.map(({ idempotencyKey }) => idempotencyKey)).toEqual([key(made.id, 1)]);
+	});
+
+	it('waits for the round when it could not be sent, and goes then', async () => {
+		const answers = [() => Promise.reject(new Error('the database is away')), async () => ({ status: 'queued' })];
+		const made = await asked({ sends: async () => (await answers.shift()?.()) ?? { status: 'sent' } });
+		expect(await made.press()).toMatchObject({ status: 'queued', request: { sends: [{ channel: 'email' }] } });
+		expect([...made.waiting.rows.values()]).toMatchObject([
+			{
+				// The id by which the order's history finds it and says "waiting".
+				id: `order:ord_1:order_payment_link:${place(made.id, 1)}`,
+				kind: 'payment_request',
+				recordId: made.id,
+				about: { channel: 'email', place: place(made.id, 1) },
+			},
+		]);
+		// Another copy is sending it at this moment; the round after that finds it sent.
+		await made.round();
+		expect(made.waiting.rows.size).toBe(1);
+		await made.round();
+		expect([made.messages.length, made.waiting.rows.size]).toEqual([3, 0]);
+	});
+
+	it('is not sent late for a request that has ended or is gone', async () => {
+		for (const end of [
+			(requests: PaymentRequest[]) => Object.assign(requests[0]!, { status: 'cancelled' }),
+			(requests: PaymentRequest[]) => requests.splice(0),
+		]) {
+			const made = await asked({ sends: () => Promise.reject(new Error('the database is away')) });
+			await made.press();
+			end(made.requests);
+			await made.round();
+			expect([made.messages.length, made.waiting.rows.size]).toEqual([1, 0]);
+		}
 	});
 });
 

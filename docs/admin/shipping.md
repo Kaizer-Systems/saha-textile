@@ -36,7 +36,7 @@ The **Try any cart** card opens the cart tester. It prices a cart of real produc
 
 ## Rule sets and the rule builder
 
-The list shows every rule set, the shop's own first by name and then the pre-made ones, with where each is used and its status: Active with its version, Not used, or Draft. Pre-made rule sets open read only and offer **Make a copy**. A rule set that is used anywhere can't be deleted.
+The list shows every rule set, the shop's own first by name and then the pre-made ones, with where each is used and its status: Active with its version, Not used, or Draft. Pre-made rule sets open read only and offer **Make a copy**. A rule set that is used anywhere can't be deleted. One that is picked for a zone or an exception at the same moment as its deletion either stays, or that save is refused with `rule_set_not_active`.
 
 **New rule set** (`/shipping/rule-sets/new`, `shipping.create`) asks for a name and what it is for (domestic, international or both). It then starts blank or from a copy of a pre-made rule set.
 
@@ -56,7 +56,7 @@ The decision blocks, the condition groups, the walk through them and their check
 
 ## Where rules apply
 
-Chooses the rule set each zone uses site-wide. It also lists **exceptions**: a category (with or without its sub-categories) or a product, with a choice for each zone. The choices are the site-wide rule set, another active rule set, free, or can't ship to that zone.
+Chooses the rule set each zone uses site-wide. It also lists **exceptions**: a category (with or without its sub-categories) or a product, with a choice for each zone. The choices are the site-wide rule set, another active rule set, free, or can't ship to that zone. A change is saved only over the exception its pop-up was filled from (`expectedUpdatedAt`): if somebody else changed it meanwhile, theirs stays and the save is refused.
 
 ## Couriers
 

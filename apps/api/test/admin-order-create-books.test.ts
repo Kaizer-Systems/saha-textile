@@ -202,7 +202,7 @@ function harness(options: Options = {}) {
 	const created: Order[] = [];
 	const ledger: LedgerEntry[] = [];
 	const payments: OrderPayment[] = [];
-	const saved: Array<[string, unknown]> = [];
+	const saved: unknown[] = [];
 	const uses: string[] = [];
 	const tried: unknown[] = [];
 	const fails = [...(options.createFails ?? [])];
@@ -233,7 +233,7 @@ function harness(options: Options = {}) {
 		{
 			refuseNotOffered: async () => undefined,
 			check: async (address: Record<string, unknown>) => checkedOf(address),
-			add: async (id: string, address: unknown) => void saved.push([id, address]),
+			keepFromOrder: async (...kept: unknown[]) => void saved.push(kept),
 		} as never,
 		{
 			tryCart: async (request: unknown) => {
@@ -781,7 +781,19 @@ describe('placing the order', () => {
 		expect(order.shipping?.deliveryCountry).toBe('IN');
 		expect(order.lines[0]?.couponINR).toBe(4_000);
 		expect(uses).toEqual(['cpn_ten']);
-		expect(saved).toEqual([['cus_1', expect.objectContaining({ label: 'Office' })]]);
+		expect(saved).toEqual([
+			[
+				'cus_1',
+				[
+					{ choice: { kind: 'saved', savedAddressId: 'adr_old' }, address: order.addresses?.delivery },
+					{
+						choice: expect.objectContaining({ kind: 'new', saveAs: 'Office' }) as unknown,
+						address: order.addresses?.billing,
+					},
+				],
+				actor.id,
+			],
+		]);
 		expect(created).toHaveLength(1);
 		await expect(
 			svc.quote(input(link, { buyer: toPerson, delivery: { kind: 'saved', savedAddressId: 'adr_x' } }), rights),

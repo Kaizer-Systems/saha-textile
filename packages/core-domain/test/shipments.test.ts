@@ -214,6 +214,12 @@ describe('cancelling pieces still waiting (OD11 Q2)', () => {
 		});
 	});
 
+	it('shrinks what promotional gift card money paid of the line with it, and adds no such figure to a line without', () => {
+		expect(shrinkLine({ ...line, promoINR: 200 }, 1)).toMatchObject({ couponINR: 100, promoINR: 66.67 });
+		expect(shrinkLine({ ...line, promoINR: 0 }, 2)).toMatchObject({ couponINR: 200, promoINR: 0 });
+		expect(shrinkLine(line, 1)).not.toHaveProperty('promoINR');
+	});
+
 	it('rounds a shrunk share that lands on half a paisa up (owner money rule, 19 Dec 2026)', () => {
 		// One of two pieces of ₹20,000.01 taxable is ₹10,000.005: ₹10,000.01 (the old rounding gave ₹10,000.00).
 		const two = {

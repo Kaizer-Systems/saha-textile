@@ -105,8 +105,21 @@ describe.skipIf(!hasMongoEnv())('general ledger persistence (integration, rs0)',
 			],
 			ledgers: [ledger('cash', 'cash'), ledger('rent', null)],
 		};
-		expect(await repo.seedChart(chart)).toBe(true);
+		// A server that stops between the groups and their ledgers leaves neither: the next start seeds both.
+		vi.spyOn(LedgerModel, 'insertMany').mockRejectedValueOnce(new Error('the server stopped') as never);
+		await expect(repo.seedChart(chart)).rejects.toThrow('the server stopped');
+		expect(await repo.chart()).toEqual({ groups: [], ledgers: [] });
+		// Two servers that start together write it once.
+		const wrote = await Promise.all([repo.seedChart(chart), repo.seedChart(chart)]);
+		expect(wrote.sort()).toEqual([false, true]);
 		expect(await repo.seedChart(chart)).toBe(false);
+		// Asked for in a step that is undone, it stays: the service asks once.
+		await Promise.all([AccountGroupModel.deleteMany({}), LedgerModel.deleteMany({})]);
+		const undone = inStep(async () => {
+			expect(await repo.seedChart(chart)).toBe(true);
+			throw new Error('refused');
+		});
+		await expect(undone).rejects.toThrow('refused');
 		expect((await repo.chart()).ledgers.map((l) => l.id).sort()).toEqual(['cash', 'rent']);
 		// Roles (accounts templates T1) are kept with the books.
 		expect((await repo.chart()).groups[0]?.roles).toEqual(['cash_in_hand']);
@@ -130,6 +143,7 @@ describe.skipIf(!hasMongoEnv())('general ledger persistence (integration, rs0)',
 				const inStep = await repo.ledgersIn(['g_cash'], context);
 				expect(inStep).toEqual(expect.arrayContaining(many));
 				expect(await repo.ledgersIn(['g_other'], context)).toEqual([]);
+				expect(await repo.ledgersOf(['van', 'tea', 'none'], context)).toEqual([many[0], many[2]]);
 				throw new Error('journal_refused');
 			}),
 		).rejects.toThrow('journal_refused');
@@ -166,6 +180,11 @@ describe.skipIf(!hasMongoEnv())('general ledger persistence (integration, rs0)',
 				// The step reads what it changed; read as saved, nothing is changed yet.
 				expect((await repo.ledgersIn(['g_cash'], context)).map((one) => one.name)).toContain('Front till');
 				expect(await names()).toEqual([['till'], ['g_cash']]);
+				const { groups, ledgers } = await repo.chartIn(context);
+				expect([groups.map((one) => one.id).sort(), ledgers.map((one) => one.name)]).toEqual([
+					['g_cash', 'g_tills'],
+					expect.arrayContaining(['Front till']),
+				]);
 				work();
 			});
 		await expect(
@@ -403,6 +422,19 @@ describe.skipIf(!hasMongoEnv())('general ledger persistence (integration, rs0)',
 		await gst.insert(filing);
 		await expect(gst.insert(filing)).rejects.toThrow('duplicate_gst_filing');
 		expect(await gst.list()).toMatchObject([{ arn: 'AA1911261234567', month: '2026-10' }]);
+	});
+
+	it('reads every return when one is kept with an ARN the portal never gives, that one too (SA-28)', async () => {
+		const gst = new MongoGstReturnRepository();
+		const [good] = await gst.list();
+		// Put there by hand, past the form's own check.
+		const odd = { ...good!, month: '2026-09', arn: 'seen on paper' };
+		await GstReturnModel.create([{ _id: 'reg_wb:GSTR-3B:2026-09', ...odd }]);
+		expect((await gst.list()).map(({ month, arn }) => [month, arn])).toEqual([
+			['2026-10', 'AA1911261234567'],
+			['2026-09', 'seen on paper'],
+		]);
+		expect(await gst.remove(odd)).toBe(true);
 	});
 
 	it('takes back only the filing named, and the second of two presses finds nothing', async () => {

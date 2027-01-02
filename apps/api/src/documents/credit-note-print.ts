@@ -198,10 +198,18 @@ export function creditNoteData(note: CreditNote, seller: { name: string; lines: 
 	};
 }
 
-/** A debit note undoing a credit note (B5, B9): the same lines, quoting the invoice and the note it undoes. */
-export function debitNoteData(note: DebitNote, seller: { name: string; lines: string[] }): DocumentData {
+/**
+ * A debit note undoing a credit note (B5, B9): the same lines, quoting the invoice and the note it undoes. `payment` is a
+ * supplementary invoice's Payment line (`supplementaryPaymentLine`), null while its charge isn't paid; no other debit
+ * note has one.
+ */
+export function debitNoteData(
+	note: DebitNote,
+	seller: { name: string; lines: string[] },
+	payment: string | null = null,
+): DocumentData {
 	const format = debitNoteFormat(note);
-	if (format === 'supplementaryInvoice') return supplementaryInvoiceData(note, seller);
+	if (format === 'supplementaryInvoice') return supplementaryInvoiceData(note, seller, payment);
 	const reason = `${note.reason} (undoes ${note.commercial ? 'commercial ' : ''}credit note ${note.creditNoteNumber})`;
 	if (format === 'commercialNote')
 		return commercialNoteData(note, seller, {
@@ -245,10 +253,14 @@ export const debitNoteFormat = (
  * it (picture 24): its DN number and date as the invoice's, the order, the tax invoice it adds to with that invoice's
  * date (CGST rule 53(1A)), billed and shipped to the invoice's own addresses, its one line read as the charge it is ("Extra
  * delivery for parcel ST-…/P2"), the HSN summary with that line's SAC, the totals (a round off only when there is one)
- * and the amount in words. Everything is read from the note, which keeps the invoice's buyer, place of supply, number
- * and date as issued on purpose.
+ * and the amount in words. Everything but the Payment line is read from the note, which keeps the invoice's buyer, place
+ * of supply, number and date as issued on purpose.
  */
-function supplementaryInvoiceData(note: DebitNote, seller: { name: string; lines: string[] }): DocumentData {
+function supplementaryInvoiceData(
+	note: DebitNote,
+	seller: { name: string; lines: string[] },
+	payment: string | null,
+): DocumentData {
 	const tax = (line: CreditNoteLine) => line.cgstINR + line.sgstINR + line.igstINR;
 	const taxRows = note.interState
 		? [{ label: 'IGST', value: money(note.igstINR) }]
@@ -272,6 +284,7 @@ function supplementaryInvoiceData(note: DebitNote, seller: { name: string; lines
 				: note.invoiceNumber,
 			placeOfSupply: gstPlaceName(note.placeOfSupply),
 			reverseCharge: 'No',
+			...(payment ? { payment } : {}),
 			amountInWords: rupeesInWords(note.totalINR),
 		},
 		parties: {

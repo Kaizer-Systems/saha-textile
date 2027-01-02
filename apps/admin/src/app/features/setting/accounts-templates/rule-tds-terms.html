@@ -1,0 +1,187 @@
+@let t = terms();
+<div class="row g-2 border-top mt-3 pt-3">
+	<div class="col-md-6">
+		<span class="form-label-title d-block">{{ 'rs_who' | transloco }}</span>
+		@for (each of classes; track each) {
+		<label class="me-3">
+			<input
+				type="checkbox"
+				[id]="'rs_class_' + each"
+				[disabled]="disabled() || last(each)"
+				[checked]="deducts(each)"
+				(change)="toggleClass(each, $any($event.target).checked)"
+			/>
+			{{ 'rs_class_' + each | transloco }}
+		</label>
+		}
+	</div>
+	<div class="col-md-6">
+		<label
+			class="form-label-title"
+			for="rs_test"
+		>
+			{{ 'rs_when_deduct' | transloco }}
+		</label>
+		<select
+			class="form-select"
+			id="rs_test"
+			[disabled]="disabled()"
+			[ngModel]="t.test.test"
+			(ngModelChange)="setTest($event)"
+		>
+			@for (test of tests; track test) { @if (offers(test)) {
+			<option [value]="test">{{ 'rs_test_' + test | transloco }}</option>
+			} }
+		</select>
+	</div>
+	@if (t.test.test === 'prev_year_turnover_above') {
+	<div class="col-md-6">
+		<label
+			class="form-label-title"
+			for="rs_turnover_limits"
+		>
+			{{ 'rs_turnover_limits' | transloco }}
+		</label>
+		<select
+			class="form-select"
+			id="rs_turnover_limits"
+			[disabled]="disabled()"
+			[ngModel]="limitKeys()"
+			(ngModelChange)="setLimits($event)"
+		>
+			@for (choice of limitChoices(); track choice.value) {
+			<option [value]="choice.value">{{ choice.words }}</option>
+			}
+		</select>
+	</div>
+	<div
+		class="col-md-6 align-self-end"
+		id="rs_limits_named"
+	>
+		@for (name of limitNames(); track $index) {
+		<small class="text-muted d-block">{{ name }}</small>
+		}
+	</div>
+	} @if (t.test.test === 'not_liable_under') {
+	<div
+		class="col-12"
+		id="rs_sections_named"
+	>
+		<span class="form-label-title d-block">{{ 'rs_sections_named' | transloco }}</span>
+		@for (row of sections(); track row.key) { @let on = named().includes(row.key);
+		<label class="me-3">
+			<input
+				type="checkbox"
+				[id]="'rs_section_' + row.key"
+				[disabled]="disabled() || (on && named().length === 1)"
+				[checked]="on"
+				(change)="toggleSection(row.key, $any($event.target).checked)"
+			/>
+			{{ row.name }} · {{ row.code }}
+		</label>
+		}
+	</div>
+	}
+	<div class="col-md-6">
+		<label
+			class="form-label-title"
+			for="rs_statement"
+		>
+			{{ 'rs_statement' | transloco }}
+		</label>
+		<select
+			class="form-select"
+			id="rs_statement"
+			[disabled]="disabled()"
+			[ngModel]="t.form"
+			(ngModelChange)="set({ form: $event })"
+		>
+			@for (form of forms; track form) {
+			<option [value]="form">{{ formName(form) }}</option>
+			}
+		</select>
+	</div>
+	<div class="col-md-6 align-self-end">
+		<label>
+			<input
+				type="checkbox"
+				id="rs_tan"
+				[disabled]="disabled()"
+				[checked]="t.tanNeeded"
+				(change)="set({ tanNeeded: $any($event.target).checked })"
+			/>
+			{{ 'rs_tan' | transloco }}
+		</label>
+	</div>
+	<div class="col-md-6">
+		<label
+			class="form-label-title"
+			for="rs_deduct_at"
+		>
+			{{ 'rs_deducted' | transloco }}
+		</label>
+		<select
+			class="form-select"
+			id="rs_deduct_at"
+			[disabled]="disabled()"
+			[ngModel]="t.deductAt"
+			(ngModelChange)="set({ deductAt: $event })"
+		>
+			@for (time of times; track time) {
+			<option [value]="time">{{ 'rs_deduct_' + time | transloco }}</option>
+			}
+		</select>
+	</div>
+	<div class="col-md-3">
+		<label
+			class="form-label-title"
+			for="rs_no_pan"
+		>
+			{{ 'rs_no_pan' | transloco }}
+		</label>
+		<input
+			type="number"
+			class="form-control"
+			id="rs_no_pan"
+			min="0"
+			max="100"
+			step="0.01"
+			[placeholder]="'rs_no_pan_general' | transloco"
+			[disabled]="disabled()"
+			[ngModel]="t.noPanRatePercent"
+			(ngModelChange)="setNoPan($event)"
+		/>
+	</div>
+	<div class="col-md-3 align-self-end">
+		<label>
+			<input
+				type="checkbox"
+				id="rs_on_excess"
+				[disabled]="disabled()"
+				[checked]="t.onExcess"
+				(change)="set({ onExcess: $any($event.target).checked })"
+			/>
+			{{ 'rs_on_excess' | transloco }}
+		</label>
+	</div>
+	<div class="col-md-6">
+		<label
+			class="form-label-title"
+			for="rs_tested_on"
+		>
+			{{ 'rs_tested_on' | transloco }}
+		</label>
+		<select
+			class="form-select"
+			id="rs_tested_on"
+			[disabled]="disabled()"
+			[ngModel]="entry().testedOn ?? ''"
+			(ngModelChange)="changed.emit({ testedOn: $event || undefined })"
+		>
+			<option value="">—</option>
+			@for (day of days; track day) {
+			<option [value]="day">{{ 'rs_tested_' + day | transloco }}</option>
+			}
+		</select>
+	</div>
+</div>

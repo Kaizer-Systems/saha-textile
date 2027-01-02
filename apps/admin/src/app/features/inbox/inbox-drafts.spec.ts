@@ -471,7 +471,9 @@ describe('Gmail drafts in the compose box (C2)', () => {
 		expect(body).toMatchObject({ version: 'v3', keepAttachments: true, to: ['ananya@example.com'] });
 		expect(body).not.toHaveProperty('sendAnyway');
 		expect(body).not.toHaveProperty('draftId');
-		expect(await draftWrite(draft, [], true)).not.toHaveProperty('version');
+		expect((await draftWrite(draft, [], true)).version).toBeNull();
+		// One with no version known names none: saved over a draft in Gmail it is refused, never taken as the newest.
+		expect((await draftWrite({ ...draft, version: undefined }, [])).version).toBeUndefined();
 		expect((await sendRequest(draft, [])).draftId).toBe('d1');
 	});
 

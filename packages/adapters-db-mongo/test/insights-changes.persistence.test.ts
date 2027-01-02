@@ -4,6 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { connectMongo, disconnectMongo } from '../src/connection';
 import {
 	AnalyticsDailyAggregateModel,
+	CategoryModel,
 	CreditNoteModel,
 	InsightOrderChangeModel,
 	InsightSettingModel,
@@ -184,7 +185,8 @@ describe.skipIf(!hasMongoEnv())('the list of changed orders (integration)', () =
 			ProductVariantModel.collection.deleteMany(mine),
 			AnalyticsDailyAggregateModel.collection.deleteMany(raw({ 'dims.orderId': { $regex: `^${P}` } })),
 			InsightOrderChangeModel.collection.deleteMany({}),
-			InsightSettingModel.collection.deleteMany(raw({ _id: 'refresh' })),
+			InsightSettingModel.collection.deleteMany(raw({ _id: { $in: ['refresh', 'settings'] } })),
+			CategoryModel.collection.deleteMany(mine),
 		]);
 	}
 
@@ -514,6 +516,39 @@ describe.skipIf(!hasMongoEnv())('the list of changed orders (integration)', () =
 		await refresh('all');
 		expect(await rowsOf('sales', 'o1')).toHaveLength(1);
 		expect(await rowsOf('sales', 'o2')).toHaveLength(0);
+	});
+
+	it('settings every row is written with ask for every order in their own step, and the next refresh follows them', async () => {
+		const kinds = async () =>
+			AnalyticsDailyAggregateModel.distinct('dims.kindId', { 'dims.orderId': { $regex: `^${P}` } }).exec();
+		await insertRaw(CategoryModel, {
+			...{ _id: `${P}katan`, slug: `${P}katan`, name: { en: 'Katan' } },
+			path: [`${P}silk`, `${P}katan`],
+		});
+		for (const id of ['o1', 'o2']) await seedOrder(id);
+		await OrderModel.collection.updateMany(mine, {
+			$set: { 'lines.0.categoryIds': [`${P}katan`], 'lines.0.mainCategoryId': `${P}katan` },
+		});
+		await refresh('all');
+		expect(await kinds()).toEqual([`${P}silk`]);
+
+		const { updatedAt: _at, updatedBy: _by, ...input } = settings;
+		const second = { ...input, kindLevel: 2 };
+		const stopped = tx.withTransaction(async (context) => {
+			await repo.saveSettings(second, 'Owner', NOW, context);
+			throw new Error('the server stopped');
+		});
+		await expect(stopped).rejects.toThrow('the server stopped');
+		expect(await refresh()).toEqual({ orders: 0, rows: 0 });
+
+		// The save alone: the server stopped before the refresh that follows it. This one still holds the settings before.
+		await repo.saveSettings(second, 'Owner', NOW);
+		expect(await refresh()).toMatchObject({ orders: 2 });
+		expect(await kinds()).toEqual([`${P}katan`]);
+		expect(await refresh()).toEqual({ orders: 0, rows: 0 });
+		// Packing isn't written into a row: nothing is asked for.
+		await repo.saveSettings({ ...second, revision: 1, packingPerOrder: 20 }, 'Owner', NOW);
+		expect(await refresh()).toEqual({ orders: 0, rows: 0 });
 	});
 
 	it('the nightly refresh rewrites an order saved in the look-back days that nothing listed', async () => {

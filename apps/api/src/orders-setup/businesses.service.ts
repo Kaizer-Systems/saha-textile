@@ -22,6 +22,7 @@ import {
 	type LedgerQuery,
 	type LedgerStatement,
 	type SetOffSetting,
+	type SetOffSettingWrite,
 } from '@saha-textile/contracts';
 import {
 	GstinTakenError,
@@ -120,6 +121,9 @@ export function tdsDeductedEntry(
 const typedGst = ({ kind, gstin, pan, stateCode }: BusinessWrite) => ({ kind, gstin, pan, stateCode });
 
 const SAVED_FIRST = 'Someone else saved this business first';
+
+const zoneUnknown = () =>
+	new BadRequestException(codedRefusal('zone_unknown', 'That zone does not exist', 'customer.zoneId'));
 
 @Injectable()
 export class BusinessesService {
@@ -367,6 +371,7 @@ export class BusinessesService {
 				this.transactions,
 				'business',
 				async (context) => {
+					await this.holdZone(zoneId);
 					const saved = await this.businesses.save(
 						build(await this.gstSideOf(input, context)),
 						null,
@@ -462,6 +467,7 @@ export class BusinessesService {
 		// search words; a new legal name joins those words in the rename's own transaction.
 		const orders = input.legalName !== current.legalName ? this.orders : null;
 		const write = async (context: TransactionContext) => {
+			if (zoneId && zoneId !== was?.zoneId) await this.holdZone(zoneId);
 			const next = build(await this.gstSideOf(input, context));
 			const done = await this.businesses.save(next, revision, context);
 			if (orders) await orders.addBuyerSearchName({ businessId: id }, next.legalName, context);
@@ -481,19 +487,23 @@ export class BusinessesService {
 		return this.gstinClash(gstin, () => refuseStale(() => this.transactions.withTransaction(write), SAVED_FIRST));
 	}
 
-	/** One part of a business changed on its own (its standing, zone or set-off), with its line, in one step. */
+	/**
+	 * One part of a business changed on its own (its standing, zone or set-off), with its line, in one step: over the
+	 * business as read here, or over the `revision` the form was filled from.
+	 */
 	private changePart(
 		current: Business,
 		part: Partial<Business>,
 		actor: string | null,
 		action: string,
 		metadata: Record<string, unknown>,
+		revision = current.revision,
 	): Promise<Business> {
 		const next = { ...current, ...part, updatedAt: new Date().toISOString() };
 		return refuseStale(
 			() =>
 				this.transactions.withTransaction(async (context) => {
-					const saved = await this.businesses.save(next, current.revision, context);
+					const saved = await this.businesses.save(next, revision, context);
 					await auditOrdersChange(
 						this.audit,
 						actor,
@@ -531,7 +541,10 @@ export class BusinessesService {
 			throw new ConflictException(codedRefusal('not_a_customer', 'This business does not buy from us', 'zoneId'));
 		await this.zoneFor(zoneId, true);
 		const roles = { ...current.roles, customer: { ...customer, zoneId } };
-		return this.changePart(current, { roles }, actor, 'business.zone', { from: customer.zoneId, to: zoneId });
+		return this.transactions.withTransaction(async () => {
+			await this.holdZone(zoneId);
+			return this.changePart(current, { roles }, actor, 'business.zone', { from: customer.zoneId, to: zoneId });
+		});
 	}
 
 	async statement(id: string, query: LedgerQuery): Promise<LedgerStatement> {
@@ -651,7 +664,7 @@ export class BusinessesService {
 	 */
 	async setSetOff(
 		id: string,
-		input: SetOffSetting,
+		{ revision, ...input }: SetOffSettingWrite,
 		actor: string | null,
 		principal?: AuthenticatedPrincipal,
 	): Promise<Business> {
@@ -661,7 +674,14 @@ export class BusinessesService {
 				codedRefusal('setoff_switched_off', 'Set-off is switched off. Settle each side by a payment.', 'mode'),
 			);
 		if (input.mode === 'agreement') await this.judgeAgreement(input, current.setOff, principal);
-		return this.changePart(current, { setOff: input }, actor, 'business.setoff_setting', { mode: input.mode });
+		return this.changePart(
+			current,
+			{ setOff: input },
+			actor,
+			'business.setoff_setting',
+			{ mode: input.mode },
+			revision,
+		);
 	}
 
 	/**
@@ -696,8 +716,15 @@ export class BusinessesService {
 			);
 		}
 		const zone = await this.zones.findById(zoneId);
-		if (!zone || zone.status === 'archived')
-			throw new BadRequestException(codedRefusal('zone_unknown', 'That zone does not exist', 'customer.zoneId'));
+		if (!zone || zone.status === 'archived') throw zoneUnknown();
 		return zone.id;
+	}
+
+	/**
+	 * In the step that gives a business this zone: a zone deleted or archived since it was picked is refused, and one
+	 * deleted at the same moment meets this hold (`PriceZoneRepository.hold`). RETAIL can never go, so nothing holds it.
+	 */
+	private async holdZone(zoneId: string): Promise<void> {
+		if (zoneId !== RETAIL_ZONE_ID && !(await this.zones.hold(zoneId))) throw zoneUnknown();
 	}
 }

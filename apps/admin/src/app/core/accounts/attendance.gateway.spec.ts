@@ -71,6 +71,7 @@ describe('the attendance gateway', () => {
 			inAt: '2026-11-25T04:35:00.000Z',
 			outAt: null,
 			reason: 'Forgot to mark in',
+			version: 2,
 		};
 		gateway.change('emp/1', '2026-11-25', change).subscribe();
 		const put = http.expectOne(

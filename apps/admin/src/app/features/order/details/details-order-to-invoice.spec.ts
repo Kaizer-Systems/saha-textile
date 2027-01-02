@@ -279,7 +279,7 @@ describe('the order’s History', () => {
 		data.set(
 			detail({
 				lines: [{ lineId: 'l1', title: { en: 'Silk saree' } }],
-				history: [{ at: '2026-12-20T10:00:00.000Z', by: null, kind, detail: more }],
+				history: [{ at: '2026-12-20T10:00:00.000Z', by: null, kind, messages: [], detail: more }],
 			}),
 		);
 		return page.historyRows()[0];

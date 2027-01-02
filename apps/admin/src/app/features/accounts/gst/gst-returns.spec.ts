@@ -397,6 +397,18 @@ describe('the GST returns calendar (G3)', () => {
 		expect(el(fixture, 'button[title="gst_prepare"]')).toBeNull();
 	});
 
+	it('names a return kept with a wrong ARN above the others, and shows them all (SA-28)', async () => {
+		const wrongArns = [{ returnType: 'GSTR-3B', month: '2026-09', arn: 'on paper' }];
+		const { fixture, page } = mount(GstReturnsPage, {
+			gst: { calendar: vi.fn(() => of({ ...CALENDAR, wrongArns })) },
+			company,
+		});
+		await settle(fixture);
+		expect(el(fixture, '.alert-warning')?.textContent).toContain('gst_wrong_arn');
+		expect(page.month('2026-09')).toBe('September 2026');
+		expect(fixture.nativeElement.querySelectorAll('tbody tr')).toHaveLength(3);
+	});
+
 	it('says why the calendar cannot show, and never that there is nothing due', async () => {
 		const missing = mount(GstReturnsPage, {
 			gst: { calendar: vi.fn(() => throwError(() => refusal('gst_due_dates_not_installed'))) },

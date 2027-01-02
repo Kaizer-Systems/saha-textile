@@ -23,7 +23,14 @@ describe('the payroll gateway’s increments', () => {
 		const api = `${runtimeConfig.apiUrl}/admin/payroll`;
 		gateway.incrementPlans().subscribe();
 		http.expectOne((req) => req.method === 'GET' && req.urlWithParams === `${api}/increment-plans`).flush([]);
-		const plan = { name: 'FY27 shop', kind: 'percent' as const, bands: [], pct: 6, amountMonthINR: 0 };
+		const plan = {
+			name: 'FY27 shop',
+			kind: 'percent' as const,
+			bands: [],
+			pct: 6,
+			amountMonthINR: 0,
+			expectedUpdatedAt: null,
+		};
 		gateway.saveIncrementPlan(plan).subscribe();
 		const save = http.expectOne((req) => req.method === 'PUT' && req.urlWithParams === `${api}/increment-plans`);
 		expect(save.request.body).toEqual(plan);

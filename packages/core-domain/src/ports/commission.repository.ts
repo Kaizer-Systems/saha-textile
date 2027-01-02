@@ -24,6 +24,12 @@ export interface CommissionRepository {
 	createRuleSet(ruleSet: CommissionRuleSet): Promise<boolean>;
 	/** Writes the rule set when its stored revision is `expectedRevision`; false otherwise. */
 	saveRuleSet(ruleSet: CommissionRuleSet, expectedRevision: number): Promise<boolean>;
+	/**
+	 * Holds the rule set for the save that puts it to use (a shop, an exception), in that save's step. Deleting it at the
+	 * same moment meets the hold, so whichever comes later runs again with what the other saved. False when it is gone or
+	 * has no active version.
+	 */
+	holdRuleSet(id: string): Promise<boolean>;
 	/** Deletes a rule set; false when the revision moved. */
 	deleteRuleSet(id: string, expectedRevision: number): Promise<boolean>;
 	/** Stores a new version and the rule set pointing at it, in one transaction; false on a revision clash. */

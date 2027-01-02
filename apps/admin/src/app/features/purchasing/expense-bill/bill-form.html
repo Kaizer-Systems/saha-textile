@@ -1014,6 +1014,8 @@
 				(exchange() >= 0 ? 'eb_pay_exchange_gain' : 'eb_pay_exchange_loss') | transloco: { amount:
 				inr(exchange() >= 0 ? exchange() : -exchange()) } }}
 			</p>
+			} @if (payAbroad()) {
+			<!-- F-12: asked of every supplier abroad, in whatever currency it bills; Confirm waits for one of the three. -->
 			<div class="row g-2 mb-2">
 				<div class="col-md-6">
 					<label
@@ -1059,6 +1061,14 @@
 							{{ 'eb_pay_form_15_not_needed' | transloco }}
 						</label>
 					</div>
+				</div>
+				<div class="col-12">
+					<p
+						class="help-text"
+						id="eb_pay_15_rule"
+					>
+						{{ 'eb_problem_expense_bill_remittance_needed' | transloco }}
+					</p>
 				</div>
 			</div>
 			} @else {

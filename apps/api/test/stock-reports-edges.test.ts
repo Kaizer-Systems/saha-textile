@@ -21,6 +21,7 @@ const fact = (over: Record<string, unknown>) => ({
 	soldBy: 'piece',
 	onHand: 0,
 	held: 0,
+	reserved: 0,
 	lowStockLevel: null,
 	madeToOrder: false,
 	productStatus: 'published',
@@ -93,6 +94,8 @@ describe('stock reports: reorder list (i07)', () => {
 						fact({ variantId: 'v5', onHand: 1, lowStockLevel: 5, productStatus: 'discontinued' }),
 						fact({ variantId: 'v6', onHand: 1, lowStockLevel: 5, tracked: false }),
 						fact({ variantId: 'v7', onHand: 50 }),
+						// 5 on hand, 3 of them in orders: 2 are free, at its low level.
+						fact({ variantId: 'v8', onHand: 5, reserved: 3, lowStockLevel: 2 }),
 					],
 				}),
 				soldSince: async () => new Map([['v2', 60]]),
@@ -108,9 +111,11 @@ describe('stock reports: reorder list (i07)', () => {
 		expect(items.map((row) => [row.variantId, row.daysLeft])).toEqual([
 			['v3', null],
 			['v1', null],
+			['v8', null],
 			['v2', 3],
 		]);
-		const [, v1, v2] = items;
+		const [, v1, v8, v2] = items;
+		expect(v8?.freeToSell).toBe(2);
 		expect(v1).toMatchObject({
 			title: 'Baluchari saree',
 			imageUrl: 'https://cdn.test/img_1.webp',

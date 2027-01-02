@@ -40,6 +40,8 @@ export interface CardDelivery {
 	mobile: string | null;
 	/** "Give it yourself": the printable card to the buyer. */
 	self: boolean;
+	/** The press of Resend it goes out for, which sends it once. The card's own first message has none. */
+	again?: string | undefined;
 }
 
 /**
@@ -90,6 +92,8 @@ export class GiftCardNotices {
 			message: card.message,
 		};
 		if (!to.email) return false;
+		const once = (channel: 'email' | 'sms'): string =>
+			to.again ? `${to.again}:${channel}` : `giftCard:${card.id}:${channel}:first`;
 		const sent = await this.deliver(
 			[
 				{
@@ -98,7 +102,7 @@ export class GiftCardNotices {
 					templateKey: to.self ? 'gift_card_to_give' : 'gift_card_received',
 					destination: to.email,
 					variables: common,
-					idempotencyKey: `giftCard:${card.id}:email:${card.sentAt ?? 'first'}`,
+					idempotencyKey: once('email'),
 				},
 			],
 			card.last4,
@@ -123,7 +127,7 @@ export class GiftCardNotices {
 							amount: String(Math.round(card.amountINR)),
 							link: common.add_url,
 						},
-						idempotencyKey: `giftCard:${card.id}:sms:${card.sentAt ?? 'first'}`,
+						idempotencyKey: once('sms'),
 					},
 				],
 				card.last4,

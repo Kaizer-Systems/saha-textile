@@ -270,6 +270,10 @@ function withinReach(
  * Outside a transaction this is null and the read is an ordinary one.
  */
 const joined = () => sessionFrom() ?? null;
+/** Every stored status of an order that has neither reached its buyer, come back, nor been cancelled. */
+const UNFINISHED_ORDER_STATUSES = STANDING_ORDER_STATUSES.filter(
+	(status) => status !== 'delivered' && status !== 'not_delivered',
+);
 
 export class MongoAdminOrderRepository implements AdminOrderRepository {
 	/**
@@ -340,6 +344,25 @@ export class MongoAdminOrderRepository implements AdminOrderRepository {
 			'lines.held': true,
 		})
 			.sort({ createdAt: -1 })
+			.lean<OrderDoc[]>()
+			.exec();
+		return docs.map(toOrder);
+	}
+
+	async listUnsettledOfCustomer(customerId: string): Promise<Order[]> {
+		const docs = await OrderModel.find({
+			'buyer.customerId': customerId,
+			// A business's order and its money are the business account's, whoever placed it.
+			'buyer.kind': { $ne: 'business' },
+			$or: [
+				{ status: { $in: UNFINISHED_ORDER_STATUSES } },
+				{ 'balance.onItsWayINR': { $gt: 0 } },
+				{ 'balance.paidAheadINR': { $gt: 0 } },
+				{ 'balance.heldINR': { $gt: 0 } },
+			],
+		})
+			.sort({ createdAt: 1, _id: 1 })
+			.session(joined())
 			.lean<OrderDoc[]>()
 			.exec();
 		return docs.map(toOrder);
@@ -1397,7 +1420,9 @@ export class MongoBusinessRepository implements BusinessRepository {
 	}
 
 	async countByZone(zoneId: string): Promise<number> {
-		return SupplierModel.countDocuments({ deletedAt: null, 'roles.customer.zoneId': zoneId }).exec();
+		return SupplierModel.countDocuments({ deletedAt: null, 'roles.customer.zoneId': zoneId })
+			.session(joined())
+			.exec();
 	}
 }
 
@@ -1575,7 +1600,7 @@ export class MongoPriceZoneRepository implements PriceZoneRepository {
 	}
 
 	async findById(id: string): Promise<PriceZone | null> {
-		const doc = fromDoc(await PriceZoneModel.findById(id).lean<OrdersBuildDoc>().exec());
+		const doc = fromDoc(await PriceZoneModel.findById(id).session(joined()).lean<OrdersBuildDoc>().exec());
 		return doc ? PriceZone.parse(doc) : null;
 	}
 
@@ -1594,6 +1619,16 @@ export class MongoPriceZoneRepository implements PriceZoneRepository {
 		).exec();
 		if (result.matchedCount === 0) throw new StaleRevisionError('zone', parsed.id);
 		return next;
+	}
+
+	async hold(id: string): Promise<boolean> {
+		// Nothing of the zone itself changed, so its revision and the time of its last change stay.
+		const held = await PriceZoneModel.updateOne(
+			{ _id: id, status: { $ne: 'archived' } },
+			{ $inc: { claims: 1 } },
+			{ session: sessionFrom() },
+		).exec();
+		return held.matchedCount > 0;
 	}
 
 	async delete(id: string): Promise<void> {

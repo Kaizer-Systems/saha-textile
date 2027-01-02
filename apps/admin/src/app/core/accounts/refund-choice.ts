@@ -118,12 +118,16 @@ export const ownChoice = (own: OwnWay): RefundRowChoice => ({
 export const paidByHand = (how: RefundWayHow): how is 'upi' | 'bank_transfer' | 'cash' =>
 	how === 'upi' || how === 'bank_transfer' || how === 'cash';
 
-/** The ledger a way pays from: the one picked, else the first of its kind (cash for cash, a bank for the others). */
+/**
+ * The ledger a way pays from: the one picked, else the first of its kind (cash for cash, a bank for the others). One that
+ * is not among those the person may pay from (another's cash box, on a refund somebody else started) counts as not picked.
+ */
 export function ledgerOf(
 	choice: Pick<RefundRowChoice, 'how' | 'ledgerId'>,
 	ledgers: { cash: readonly { id: string }[]; bank: readonly { id: string }[] },
 ): string {
-	return choice.ledgerId || (choice.how === 'cash' ? ledgers.cash : ledgers.bank)[0]?.id || '';
+	const from = choice.how === 'cash' ? ledgers.cash : ledgers.bank;
+	return (from.find(({ id }) => id === choice.ledgerId) ?? from[0])?.id ?? '';
 }
 
 /**

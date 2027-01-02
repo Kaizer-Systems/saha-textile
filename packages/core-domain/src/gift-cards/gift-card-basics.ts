@@ -144,6 +144,46 @@ export function shopOccasions<O extends ShopOccasionLike & { id: string }, D ext
 		.sort((a, b) => Number(b.inSeason) - Number(a.inSeason) || a.occasion.position - b.occasion.position);
 }
 
+/** Whether an order's lines say what promotional money paid of each (`promoINR`); those placed before that don't. */
+export function linesCarryPromo(lines: readonly { promoINR?: number | undefined }[]): boolean {
+	return lines.some((line) => line.promoINR !== undefined);
+}
+
+/** What of an order says how much promotional money paid of the lines it has now (`promoOfLinesINR`). */
+export interface PromoOnLines {
+	lines: readonly { promoINR?: number | undefined }[];
+	giftCardDiscounts?: readonly { amountINR: number }[] | undefined;
+	promoBacks?:
+		| readonly {
+				amountINR: number;
+				reason: string;
+				document: { id: string } | null;
+				round: number;
+				undoneAt: string | null;
+		  }[]
+		| undefined;
+	balance?: { couponINR: number } | undefined;
+}
+
+/**
+ * What promotional money paid of the lines an order has now, in rupees: what each line says (`promoINR`). Of an order
+ * placed before its lines said so, it is what was used less the shares measured for its cancelled pieces, which left the
+ * lines with them, and never more than all that is off the lines. The share of cancelled pieces is theirs also when a
+ * debit note took it back; given again for the same note, it counts once.
+ */
+export function promoOfLinesINR(order: PromoOnLines): number {
+	const sum = (parts: readonly number[]) => parts.reduce((all, amountINR) => all + Math.round(amountINR * 100), 0);
+	if (linesCarryPromo(order.lines)) return sum(order.lines.map((line) => line.promoINR ?? 0)) / 100;
+	const cancelled = (order.promoBacks ?? []).filter((back) => back.reason === 'pieces_cancelled');
+	const lastRound = new Map<string | undefined, number>();
+	for (const { document, round } of cancelled)
+		lastRound.set(document?.id, Math.max(round, lastRound.get(document?.id) ?? 0));
+	const gone = cancelled.filter((back) => !back.undoneAt || back.round === lastRound.get(back.document?.id));
+	const left =
+		sum((order.giftCardDiscounts ?? []).map((draw) => draw.amountINR)) - sum(gone.map((back) => back.amountINR));
+	return Math.max(0, Math.min(left, order.balance ? sum([order.balance.couponINR]) : left)) / 100;
+}
+
 /** A design's name as the shop and the card print it: the occasion's, then the design's own when it has one. */
 export function designLabel(occasionName: string, ownName: string | null | undefined): string {
 	const own = (ownName ?? '').trim();

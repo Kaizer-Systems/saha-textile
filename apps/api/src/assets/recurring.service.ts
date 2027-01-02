@@ -32,6 +32,14 @@ import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { checkDay, type DayChecks } from '../date-rules/check-day';
 import { DateRulesService } from '../date-rules/date-rules.service';
 import { defineJob, ScheduledJobs } from '../infra/cluster';
+import {
+	changedFields,
+	NO_SETTINGS_LOG,
+	type SavedSetting,
+	type SettingsLine,
+	SettingsLog,
+	type SettingsSteps,
+} from '../infra/settings-log';
 import { RECURRING_ENTRY_REPOSITORY, TRANSACTION_MANAGER } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { LedgerService } from '../ledger/ledger.service';
@@ -41,6 +49,33 @@ import { addingOnce } from '../common/once/adding-once';
 export const RECURRING_SWEEP_MS = 60 * 60_000;
 /** The job's lease: one copy runs it at a time; a copy that stops lets it lapse after this. */
 export const RECURRING_LEASE_MS = 10 * 60_000;
+
+/** The later of two days; the one there is, when there is only one. */
+const laterOf = (one: string | null, other: string): string => (one && one > other ? one : other);
+
+/** A save of an entry, as the audit trail names it. */
+const entryLine = (action: string, principal: AuthenticatedPrincipal | undefined): SettingsLine => ({
+	action,
+	entityType: 'recurringEntry',
+	by: principal?.userId ?? null,
+	retentionTier: 'books',
+});
+
+/** What a save changed on an entry: null before is a new one, null after one that was taken out. */
+const changeOf = <T>(result: T, before: RecurringEntry | null, after: RecurringEntry | null): SavedSetting<T> => ({
+	result,
+	entityId: (after ?? before)?.id,
+	metadata: { what: (after ?? before)?.what },
+	diffs: changedFields(before, after),
+});
+
+/** A save the store refused, in the words the page has for it: the entry was changed, or the day answered, meanwhile. */
+const sayRefused = (error: unknown): never => {
+	const reason = error instanceof Error ? error.message : '';
+	if (reason === 'duplicate_draft_key') throw new ConflictException(accountsRefusal('recurring_day_answered'));
+	if (reason === 'recurring_entry_changed') throw new ConflictException(accountsRefusal(reason));
+	throw error;
+};
 
 /**
  * Rent and recurring entries (accounts brief R5): each makes a voucher draft on its day (a day of the month, or month
@@ -68,6 +103,8 @@ export class RecurringService implements OnModuleInit {
 		private readonly jobs: ScheduledJobs,
 		/** The date rules: when an entry starts and ends. */
 		@Inject(DateRulesService) private readonly dates: DayChecks | null = null,
+		/** The edit log; a service made by hand writes none, and the app always wires it. */
+		@Inject(SettingsLog) private readonly log: SettingsSteps = NO_SETTINGS_LOG,
 	) {}
 
 	onModuleInit(): void {
@@ -128,28 +165,19 @@ export class RecurringService implements OnModuleInit {
 		return addingOnce(
 			this.tx,
 			'recurringEntry',
-			async (context) => {
-				await this.entries.insert(entry, context);
-				return entry;
-			},
+			() =>
+				this.log.step(entryLine('accounts.recurring.add', principal), async (context) => {
+					await this.entries.insert(entry, context);
+					return changeOf(entry, null, entry);
+				}),
 			({ id, what }) => ({ id, number: what }),
 		);
 	}
 
-	async get(id: string): Promise<RecurringEntry> {
-		const entry = await this.entries.get(id);
+	async get(id: string, context?: TransactionContext): Promise<RecurringEntry> {
+		const entry = await this.entries.get(id, context);
 		if (!entry) throw new NotFoundException(accountsRefusal('recurring_entry_not_found'));
 		return entry;
-	}
-
-	private async save(entry: RecurringEntry, version: number) {
-		try {
-			return await this.entries.save(entry, version);
-		} catch (error) {
-			if (error instanceof Error && error.message === 'recurring_entry_changed')
-				throw new ConflictException(accountsRefusal('recurring_entry_changed'));
-			throw error;
-		}
 	}
 
 	/**
@@ -162,25 +190,35 @@ export class RecurringService implements OnModuleInit {
 		principal: AuthenticatedPrincipal | undefined,
 		now = new Date(),
 	): Promise<RecurringEntry> {
-		const current = await this.get(id);
 		const { version, ...write } = edit;
-		await this.check(write, current, principal, now);
+		await this.check(write, await this.get(id), principal, now);
 		const today = istDay(now);
-		return this.save(
-			{
-				...current,
-				...write,
-				nextOn: nextDayToMake({ ...write, lastMadeOn: current.lastMadeOn }, today),
-				missedOn: withDaysMissed(current, daysMissed(current, today)),
-				updatedAt: now.toISOString(),
-			},
-			version,
-		);
+		return this.log
+			.step(entryLine('accounts.recurring.change', principal), async (context) => {
+				const current = await this.get(id, context);
+				const saved = await this.entries.save(
+					{
+						...current,
+						...write,
+						nextOn: nextDayToMake({ ...write, lastMadeOn: current.lastMadeOn }, today),
+						missedOn: withDaysMissed(current, daysMissed(current, today)),
+						updatedAt: now.toISOString(),
+					},
+					version,
+					context,
+				);
+				return changeOf(saved, current, saved);
+			})
+			.catch(sayRefused);
 	}
 
-	async remove(id: string): Promise<void> {
-		await this.get(id);
-		await this.entries.remove(id);
+	/** Takes an entry out of the list; the drafts it made stay. */
+	remove(id: string, principal?: AuthenticatedPrincipal): Promise<void> {
+		return this.log.step(entryLine('accounts.recurring.delete', principal), async (context) => {
+			const entry = await this.get(id, context);
+			await this.entries.remove(id, context);
+			return changeOf(undefined, entry, null);
+		});
 	}
 
 	/** One day's draft and the entry saved with it, in one transaction; the draft's key makes it once. */
@@ -220,29 +258,23 @@ export class RecurringService implements OnModuleInit {
 		principal: AuthenticatedPrincipal | undefined,
 		now = new Date(),
 	): Promise<RecurringEntry> {
-		const entry = await this.get(id);
-		if (!entry.missedOn.includes(day)) throw new ConflictException(accountsRefusal('recurring_day_answered'));
-		const next: RecurringEntry = {
-			...entry,
-			missedOn: entry.missedOn.filter((missed) => missed !== day),
-			updatedAt: now.toISOString(),
-		};
-		if (!make) return this.save(next, version);
-		try {
-			return await this.draftOf(
-				entry,
-				day,
-				{ ...next, lastMadeOn: entry.lastMadeOn && entry.lastMadeOn > day ? entry.lastMadeOn : day },
-				version,
-				principal,
-			);
-		} catch (error) {
-			const reason = error instanceof Error ? error.message : '';
-			if (reason === 'duplicate_draft_key')
-				throw new ConflictException(accountsRefusal('recurring_day_answered'));
-			if (reason === 'recurring_entry_changed') throw new ConflictException(accountsRefusal(reason));
-			throw error;
-		}
+		return this.log
+			.step(entryLine('accounts.recurring.missed', principal), async (context) => {
+				const entry = await this.get(id, context);
+				if (!entry.missedOn.includes(day))
+					throw new ConflictException(accountsRefusal('recurring_day_answered'));
+				const next: RecurringEntry = {
+					...entry,
+					missedOn: entry.missedOn.filter((missed) => missed !== day),
+					updatedAt: now.toISOString(),
+				};
+				const made = { ...next, lastMadeOn: laterOf(entry.lastMadeOn, day) };
+				const saved = make
+					? await this.draftOf(entry, day, made, version, principal)
+					: await this.entries.save(next, version, context);
+				return changeOf(saved, entry, saved);
+			})
+			.catch(sayRefused);
 	}
 
 	/**
@@ -255,7 +287,7 @@ export class RecurringService implements OnModuleInit {
 		await this.entries.save(
 			{
 				...entry,
-				lastMadeOn: entry.lastMadeOn && entry.lastMadeOn > day ? entry.lastMadeOn : day,
+				lastMadeOn: laterOf(entry.lastMadeOn, day),
 				nextOn: nextAfter(entry.every, entry.day, day),
 				updatedAt: now.toISOString(),
 			},

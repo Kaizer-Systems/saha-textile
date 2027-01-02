@@ -153,3 +153,16 @@ export const incomeTaxYearOf = (entries: readonly TaxRuleEntry[], day: string) =
 /** GST's financial year a day falls in: s.16(4), s.34(2), GSTR-9, turnover checks, rule 46(b), GST number series. */
 export const gstYearOf = (entries: readonly TaxRuleEntry[], day: string) =>
 	lawYearOf(entries, 'gst_financial_year_start', day);
+
+/**
+ * GST's financial years over before a day's own, oldest first: back to the first one the law's data has a year for
+ * (2017-18, the year GST began in), so the first year is never written in code.
+ */
+export function gstYearsBefore(entries: readonly TaxRuleEntry[], day: string): string[] {
+	const years: string[] = [];
+	for (let year = gstYearOf(entries, day); year;) {
+		year = gstYearOf(entries, dayBefore(year.from));
+		if (year) years.unshift(year.label);
+	}
+	return years;
+}

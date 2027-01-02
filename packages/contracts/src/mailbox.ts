@@ -520,10 +520,14 @@ export const InboxDraftWrite = InboxSendRequest.omit({
 }).extend({
 	to: z.array(z.string().email()).max(50).default([]),
 	subject: z.string().trim().max(300).default(''),
-	version: z.string().max(100).optional(),
+	version: z.string().max(100).nullable().optional(),
 	keepAttachments: z.boolean().default(false),
 });
 export type InboxDraftWrite = z.infer<typeof InboxDraftWrite>;
+
+/** `PUT …/drafts/:draftId`: always with the version, or null when the writer pressed **Keep mine** over a newer one. */
+export const InboxDraftUpdate = InboxDraftWrite.extend({ version: z.string().max(100).nullable() });
+export type InboxDraftUpdate = z.infer<typeof InboxDraftUpdate>;
 
 export const InboxDraftSaved = z.object({ draftId: z.string(), version: z.string(), savedAt: IsoDateTime });
 export type InboxDraftSaved = z.infer<typeof InboxDraftSaved>;

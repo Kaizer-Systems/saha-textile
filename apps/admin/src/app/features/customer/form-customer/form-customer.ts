@@ -1,4 +1,5 @@
 import { AsyncPipe, isPlatformBrowser } from '@angular/common';
+import { HttpContext } from '@angular/common/http';
 import {
 	Component,
 	Injector,
@@ -13,7 +14,7 @@ import {
 	untracked,
 	viewChild,
 } from '@angular/core';
-import { toObservable } from '@angular/core/rxjs-interop';
+import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import {
 	AbstractControl,
 	FormArray,
@@ -35,13 +36,12 @@ import { Observable, lastValueFrom } from 'rxjs';
 
 import {
 	AdminCustomersGateway,
-	type CreateCustomerAddressInput,
+	type CreateCustomerInput,
 	type CustomerAddress,
 	type NotificationChannel,
 } from '@core/admin-customers/admin-customers.gateway';
-import { CustomerAddressBookGateway } from '@core/admin-customers/customer-address-book.gateway';
 import { injectCountryList } from '@core/geo/geo.gateway';
-import { eachOnce, onceStep } from '@core/interceptors/once-saves';
+import { QUIET_ERRORS } from '@core/interceptors/request-flags';
 import { ORDER_STATUS_PILL, orderMoment } from '@core/orders/order-format';
 import { escapeHtml, pill, rupees } from '@core/purchasing/purchasing-format';
 import { tablePage } from '@core/purchasing/purchasing.gateway';
@@ -51,7 +51,9 @@ import { ITableClickedAction, ITableConfig } from '@data-access/interfaces/table
 import { injectAdminCustomerOrdersQuery, injectAdminCustomerQuery } from '@data-access/queries/admin-customers.queries';
 import { injectCountriesQuery } from '@data-access/queries/country.queries';
 import { injectStatesQuery } from '@data-access/queries/state.queries';
+import { ErrorService } from '@data-access/services/error.service';
 import { NotificationService } from '@data-access/services/notification.service';
+import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { TitleCaseDirective } from '@shared/directives/title-case.directive';
 import { Button } from '@shared/ui/button/button';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
@@ -60,6 +62,7 @@ import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 import { RecordMissing } from '@shared/ui/record-missing/record-missing';
 import { translatedOptions } from '@shared/ui/select/translated-options';
 import { Table } from '@shared/ui/table/table';
+import { addressProblem, type RefusedBox } from '@shared/util/address-refusal';
 import { MadeFrom } from '@shared/util/made-from';
 import { numberedCountries } from '@shared/util/numbered-countries';
 import { phoneCodeOptions } from '@shared/util/phone-code-options';
@@ -72,6 +75,7 @@ import {
 	postalLabelKeyOf,
 } from './customer-address-popup';
 import { CustomerOffers } from './customer-offers';
+import { type NewCustomerRefusal, newCustomerRefusal } from './new-customer-refusal';
 
 import type { OrderStatus, SavedAddressWrite } from '@saha-textile/contracts';
 
@@ -110,6 +114,7 @@ function channelsMatchContact(group: AbstractControl): ValidationErrors | null {
 	templateUrl: './form-customer.html',
 	styleUrls: ['./form-customer.scss'],
 	imports: [
+		HasPermissionDirective,
 		ReactiveFormsModule,
 		FormFields,
 		ReadFailed,
@@ -133,6 +138,7 @@ export class FormCustomer {
 	private readonly modalService = inject(NgbModal);
 	private readonly notificationService = inject(NotificationService);
 	private readonly transloco = inject(TranslocoService);
+	private readonly errors = inject(ErrorService);
 	private readonly countriesQuery = injectCountriesQuery();
 	private readonly statesQuery = injectStatesQuery();
 	private readonly injector = inject(Injector);
@@ -200,13 +206,19 @@ export class FormCustomer {
 			total: data?.meta.total ?? 0,
 		};
 	});
-	private readonly addressBook = inject(CustomerAddressBookGateway);
 	/**
-	 * Addresses added through the address popup before the customer is saved: kept as typed, and saved
-	 * through the checked address-book route once the customer exists (brief ad04–ad05).
+	 * Addresses added through the address popup before the customer is saved: kept as typed, and sent with
+	 * the customer in the one save (brief ad04–ad05).
 	 */
 	private readonly draftWrites = new Map<string, SavedAddressWrite>();
 	private syncSignature = '';
+	/** Why a new customer was refused, and the addresses as they were then. */
+	private readonly refusal = signal<(NewCustomerRefusal & { rows: CustomerAddress[] }) | null>(null);
+	/** What is said at each box and address it names, until something on the page is changed. */
+	readonly refused = computed<Pick<NewCustomerRefusal, 'at' | 'addresses'>>(() => {
+		const refusal = this.refusal();
+		return refusal?.rows === this.draftAddresses() ? refusal : { at: {}, addresses: {} };
+	});
 
 	readonly customer = computed(() => this.customerQuery.data() ?? null);
 	/** Details is filled again only while nothing was typed there: an address saved in its tab reads the customer anew. */
@@ -231,41 +243,14 @@ export class FormCustomer {
 	modalStates$: Observable<Select2Data> = toObservable(computed(() => this.filterStates(this.modalCountryId())));
 
 	private readonly createMutation = injectMutation(() => ({
-		mutationFn: async (vars: {
-			displayName: string;
-			email: string;
-			phone: string;
-			status: 'pending' | 'active' | 'disabled' | 'locked';
-			activationChannels: NotificationChannel[];
-			draftAddresses: Array<{
-				id: string;
-				typed: CreateCustomerAddressInput;
-				checked: SavedAddressWrite | null;
-			}>;
-		}) => {
-			const customer = await lastValueFrom(
-				this.gateway.create(
-					{
-						displayName: vars.displayName,
-						email: vars.email,
-						phone: vars.phone,
-						status: vars.status,
-						activationChannels: vars.activationChannels,
-					},
-					// Pressed again after an address failed, the customer and the addresses that went are found, not added.
-					onceStep(),
-				),
-			);
-			const additions = eachOnce<(typeof vars.draftAddresses)[number], Observable<unknown>>(
-				vars.draftAddresses,
-				(address) => address.id,
-				({ typed, checked }, context) =>
-					checked
-						? this.addressBook.save(customer.id, null, checked, onceStep(context))
-						: this.gateway.addAddress(customer.id, typed, onceStep(context)),
-			);
-			for (const addition of additions) await lastValueFrom(addition);
-			return customer;
+		// The page says a refusal itself, at the box or the address it names.
+		mutationFn: ({ input }: { input: CreateCustomerInput; rows: CustomerAddress[] }) =>
+			lastValueFrom(this.gateway.create(input, new HttpContext().set(QUIET_ERRORS, true))),
+		onError: (error, { rows }) => {
+			const said = this.errors.getClientErrorMessage(error);
+			const refusal = newCustomerRefusal(error, rows, this.transloco, said);
+			this.refusal.set({ ...refusal, rows });
+			this.notificationService.showError(refusal.notice);
 		},
 		onSuccess: (customer) => {
 			this.draftAddresses.set([]);
@@ -393,6 +378,7 @@ export class FormCustomer {
 			{ validators: [atLeastOneChannel] },
 		);
 
+		this.form.valueChanges.pipe(takeUntilDestroyed()).subscribe(() => this.refusal.set(null));
 		this.addressForm = this.buildAddressGroup();
 
 		effect(
@@ -585,28 +571,12 @@ export class FormCustomer {
 		const status = this.form.get('status')?.value as 'pending' | 'active' | 'disabled' | 'locked';
 
 		if (this.type() === 'create') {
+			const rows = this.draftAddresses();
+			const addresses = rows.map((row) => this.addressToSend(row));
+			const activationChannels = this.selectedChannels(this.form);
 			this.createMutation.mutate({
-				displayName,
-				email,
-				phone,
-				status,
-				activationChannels: this.selectedChannels(this.form),
-				draftAddresses: this.draftAddresses().map((address) => ({
-					id: address.id,
-					typed: {
-						label: address.label,
-						fullName: address.fullName,
-						line1: address.line1,
-						line2: address.line2,
-						city: address.city,
-						state: address.state,
-						postalCode: address.postalCode,
-						country: address.country,
-						phone: address.phone,
-						isDefault: address.isDefault,
-					},
-					checked: this.draftWrites.get(address.id) ?? null,
-				})),
+				input: { displayName, email, phone, status, activationChannels, addresses },
+				rows,
 			});
 			return;
 		}
@@ -621,6 +591,18 @@ export class FormCustomer {
 			status,
 			shown: this.details(),
 		});
+	}
+
+	/**
+	 * An address of a new customer as the server takes one: what the popup gave back, or what the theme's own fields hold.
+	 * Which one is the default is read from the cards, where it can change after the popup has closed.
+	 */
+	private addressToSend(row: CustomerAddress): SavedAddressWrite {
+		const { label = '', fullName, line1, line2, city, state, postalCode, country: countryCode, isDefault } = row;
+		const { countryCode: countryCallingCode, localPhone: number } = this.splitPhone(row.phone ?? '');
+		const mobile = { countryCallingCode, number };
+		const typed = { label, fullName, line1, line2, city, state, postalCode, countryCode, mobile };
+		return { ...(this.draftWrites.get(row.id) ?? typed), isDefault };
 	}
 
 	resendActivation() {
@@ -661,6 +643,7 @@ export class FormCustomer {
 			customerUpdatedAt: this.customer()?.updatedAt,
 			...(row ? { row } : {}),
 			firstAddress: this.addresses().length === 0,
+			refused: this.refusedBoxesOf(row),
 		});
 		ref.result.then(
 			(body: SavedAddressWrite) => this.addressPopupSaved(body, row),
@@ -834,6 +817,19 @@ export class FormCustomer {
 	/** What the country calls its postal code: PIN code in India, Postcode in the UK, ZIP code in the US. */
 	postalLabelKey(row: CustomerAddressRow): string {
 		return postalLabelKeyOf(row);
+	}
+
+	private refusedBoxesOf(row?: CustomerAddressRow): readonly RefusedBox[] {
+		return this.refused().addresses[row?.id ?? ''] ?? [];
+	}
+
+	/** Why an address's card was refused, at the line of the card that shows the box: its postal code, its phone, or the address. */
+	refusedOn(row: CustomerAddressRow, line: 'address' | 'postalCode' | 'phone'): string[] {
+		const lineOf = ({ box }: RefusedBox) =>
+			box === 'postalCode' ? box : box === 'mobile' || box === 'altMobile' ? 'phone' : 'address';
+		return this.refusedBoxesOf(row)
+			.filter((refused) => lineOf(refused) === line)
+			.map((refused) => addressProblem(refused, row, this.transloco));
 	}
 
 	phoneText(row: CustomerAddressRow): string {

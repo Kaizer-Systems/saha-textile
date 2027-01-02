@@ -107,8 +107,12 @@ export const CashBoxWrite = z.object({
 });
 export type CashBoxWrite = z.infer<typeof CashBoxWrite>;
 
-/** O1 Save: the boxes, the notes and coins, and the rules, in one go. */
+/**
+ * O1 Save: the boxes, the notes and coins, and the rules, in one go. `expectedUpdatedAt` is the `settings.updatedAt` of
+ * the page this was made from, null while nobody has saved it: refused when somebody saved it since.
+ */
 export const CashSettingsWrite = z.object({
+	expectedUpdatedAt: IsoDateTime.nullable(),
 	boxes: z.array(CashBoxWrite).max(200),
 	denominations: z.array(Denomination).min(1).max(30),
 	rules: CashRules,

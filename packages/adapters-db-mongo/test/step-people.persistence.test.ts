@@ -324,6 +324,21 @@ describe.skipIf(!hasMongoEnv())('users and roles', () => {
 			expect(await allStored(AuditLogModel)).toHaveLength(2);
 		});
 
+		it('withdraws no invitation without its record', async () => {
+			await put(AdminInviteModel, {
+				_id: 'inv_1',
+				emailNormalized: 'inv_1@example.test',
+				role: 'staff',
+				acceptedAt: null,
+				revokedAt: null,
+			});
+			refuseNext(AuditLogModel, 'create', 13);
+			await expect(withdrawInvitesWithoutRole()).rejects.toThrow('refused by the server');
+			expect((await stored(AdminInviteModel, 'inv_1'))?.['revokedAt']).toBeNull();
+			expect(await withdrawInvitesWithoutRole()).toMatch(/^1 invitation /);
+			expect(await allStored(AuditLogModel)).toHaveLength(1);
+		});
+
 		it('leaves an invitation accepted while it ran, with no record of a withdrawal', async () => {
 			await put(AdminInviteModel, {
 				_id: 'inv_1',
@@ -451,15 +466,29 @@ describe.skipIf(!hasMongoEnv())('users and roles', () => {
 			);
 		});
 
-		it('records nothing when somebody gave the See at the same moment, and stops on any other refusal', async () => {
+		it('records nothing when somebody gave the See at the same moment', async () => {
+			// The unique index is what makes the later of the two read again.
+			await AdminUserExtraPermissionModel.createIndexes();
 			await put(AdminUserModel, person('usr_1'));
 			await put(AdminUserExtraPermissionModel, extra('usr_1', 'order.edit'));
-			refuseNext(AdminUserExtraPermissionModel, 'updateOne', 11000);
+			meanwhile(AdminUserExtraPermissionModel, 'updateOne', {
+				before: () => put(AdminUserExtraPermissionModel, extra('usr_1', 'order.index')),
+			});
 			expect(await giveSeeWithExtras()).toBe(DONE);
+			expect(await liveExtras('usr_1')).toEqual(['order.edit', 'order.index']);
 			expect((await stored(AdminUserModel, 'usr_1'))?.['permissionsVersion']).toBe(3);
 			expect(await allStored(AuditLogModel)).toEqual([]);
-			refuseNext(AdminUserExtraPermissionModel, 'updateOne', 13);
+		});
+
+		it('gives no See without its record', async () => {
+			await put(AdminUserModel, person('usr_1'));
+			await put(AdminUserExtraPermissionModel, extra('usr_1', 'order.edit'));
+			refuseNext(AuditLogModel, 'create', 13);
 			await expect(giveSeeWithExtras()).rejects.toThrow('refused by the server');
+			expect(await liveExtras('usr_1')).toEqual(['order.edit']);
+			expect((await stored(AdminUserModel, 'usr_1'))?.['permissionsVersion']).toBe(3);
+			expect(await giveSeeWithExtras()).toMatch(/^1 person given the See /);
+			expect(await allStored(AuditLogModel)).toHaveLength(1);
 		});
 	});
 });

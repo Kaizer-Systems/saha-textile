@@ -104,9 +104,7 @@
 									@if (product()?.sku) {
 									<li>{{ 'sku' | transloco }}: {{ product()?.sku }}</li>
 									} @if (product()?.stock_status) {
-									<li>
-										{{ 'stock_status' | transloco }}: {{ product()?.stock_status! | titleCase }}
-									</li>
+									<li>{{ 'stock_status' | transloco }}: {{ product()!.stock_status | transloco }}</li>
 									} @if (product()!.quantity > 0) {
 									<li>
 										{{ 'quantity' | transloco }}: {{ product()?.quantity }} {{ 'items_left' |

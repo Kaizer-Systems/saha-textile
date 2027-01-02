@@ -1,12 +1,13 @@
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
-import type {
-	AccountGroup,
-	ChartOfAccounts,
-	DocumentLock,
-	JournalVoucher,
-	Ledger,
-	PeriodLock,
-	VoucherDraft,
+import {
+	GstReturnFilingWrite,
+	type AccountGroup,
+	type ChartOfAccounts,
+	type DocumentLock,
+	type JournalVoucher,
+	type Ledger,
+	type PeriodLock,
+	type VoucherDraft,
 } from '@saha-textile/contracts';
 import { StaleRevisionError, starterTemplates, type StatementLine } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
@@ -24,6 +25,10 @@ class MemoryBooks {
 	vouchers: JournalVoucher[] = [];
 	async chart(): Promise<ChartOfAccounts> {
 		return { groups: this.groups, ledgers: this.ledgers };
+	}
+	/** As the step read it then: what it adds after that doesn't show in it. */
+	async chartIn(): Promise<ChartOfAccounts> {
+		return { groups: [...this.groups], ledgers: [...this.ledgers] };
 	}
 	async seedChart(chart: ChartOfAccounts) {
 		if (this.groups.length) return false;
@@ -152,7 +157,7 @@ const setup = (
 		noProfile?: boolean;
 		admins?: { findById: (id: string) => Promise<unknown> };
 		counts?: Record<string, number>;
-		cash?: { unfinishedIn: (month: string) => Promise<unknown[]> };
+		cash?: { unfinishedIn: (month: string) => Promise<unknown[]>; boxes: () => Promise<unknown[]> };
 		transfers?: { inTransitFrom: (month: string) => Promise<unknown[]> };
 	} = {},
 ) => {
@@ -328,6 +333,7 @@ describe('general ledger (accounts brief Q, T, D10)', () => {
 				'RS-TDS',
 				'RS-TDS-CHALLANS',
 				'RS-TDS-DUE',
+				'RS-TDS-FORMS',
 				'RS-YEARS',
 				'CH-PVT',
 				'RP-SCH3-BS',
@@ -354,6 +360,14 @@ describe('general ledger (accounts brief Q, T, D10)', () => {
 			groupId: 'grp_capital_account',
 		});
 		expect(books.ledgers.some((l) => l.systemKey === 'drawings')).toBe(true);
+		// Set up before anything read the chart: the kind's own chart is there whole, and nothing of another kind's.
+		const unread = setup({ kind: 'private_limited' });
+		await unread.service.setUpBooks('adm_owner');
+		const named = ({ groups, ledgers }: ChartOfAccounts) => [
+			groups.map((one) => [one.id, one.parentId, one.order]),
+			ledgers.map((one) => [one.id, one.groupId, one.roles]),
+		];
+		expect(named(await unread.books.chart())).toEqual(named(chart));
 		// The ledger module brings the templates library with it.
 		expect(new LedgerModule()).toBeInstanceOf(LedgerModule);
 	});
@@ -573,6 +587,31 @@ describe('general ledger (accounts brief Q, T, D10)', () => {
 		await expect(service.takeOverDocument('voucher', 'jv_1', manager)).rejects.toBeInstanceOf(ForbiddenException);
 	});
 
+	it('names who made a draft as they are called now, and by the name kept when the account is gone', async () => {
+		const admins = { findById: async (id: string) => (id === 'adm_gone' ? null : { displayName: 'Asha Roy' }) };
+		const { service, books } = setup({ admins });
+		const write = {
+			kind: 'journal' as const,
+			date: '2026-11-05',
+			narration: 'x',
+			lines: [],
+			reverseOn: null,
+			attachments: [],
+			expectedUpdatedAt: null,
+		};
+		const made = await service.saveDraft(null, write, owner);
+		for (const [id, createdBy] of [
+			['vd_mine', 'adm_owner'],
+			['vd_gone', 'adm_gone'],
+			['vd_none', null],
+		] as const)
+			books.drafts.set(id, { ...made, id, createdBy, createdByName: 'Asha Sen' });
+		books.drafts.delete(made.id);
+		const names = (await service.drafts()).map((draft) => draft.createdByName);
+		expect(names).toEqual(['Asha Roy', 'Asha Sen', 'Asha Sen']);
+		expect((await service.draft('vd_mine')).createdByName).toBe('Asha Roy');
+	});
+
 	it('saves a half-filled draft, then posts it with its attachment and uses the draft up', async () => {
 		const { service, books } = setup();
 		const draft = await service.saveDraft(
@@ -630,7 +669,10 @@ describe('general ledger (accounts brief Q, T, D10)', () => {
 
 	it('counts the month’s cash sheets still open or waiting for a manager, and tells listeners of every voucher', async () => {
 		const { service } = setup({
-			cash: { unfinishedIn: async (month: string) => (month === '2026-11' ? [{}, {}] : []) },
+			cash: {
+				unfinishedIn: async (month: string) => (month === '2026-11' ? [{}, {}] : []),
+				boxes: async () => [],
+			},
 		});
 		const check = async (month: string) => (await service.periodChecks(month)).find((c) => c.key === 'cash_sheets');
 		expect(await check('2026-11')).toEqual({ key: 'cash_sheets', state: 'attention', count: 2 });
@@ -650,15 +692,16 @@ describe('general ledger (accounts brief Q, T, D10)', () => {
 
 	it('marks GSTR-3B filed with its ARN, once, and then refuses cash and purchase entries of that month for that GSTIN', async () => {
 		const { service } = setup();
+		// As the route hands it on: an ARN typed in small letters is kept in capitals.
 		const filed = await service.markFiled(
-			{
+			GstReturnFilingWrite.parse({
 				gstRegistrationId: 'reg_wb',
 				returnType: 'GSTR-3B',
 				month: '2026-10',
 				arn: 'aa1911261234567',
 				filedOn: '2026-11-20',
 				acknowledgement: null,
-			},
+			}),
 			owner,
 		);
 		expect(filed).toMatchObject({ gstin: '19DBYPS6736R1ZZ', arn: 'AA1911261234567' });
@@ -915,7 +958,7 @@ describe('general ledger (accounts brief Q, T, D10)', () => {
 	});
 
 	it('handles nobody signed in, missing records, refused writes, take-overs and filings', async () => {
-		const { service, books } = setup({ noProfile: true, counts: {} });
+		const { service, books, audit } = setup({ noProfile: true, counts: {} });
 		expect(await service.isSuperAdmin(undefined)).toBe(false);
 		expect((await service.chart()).groups.some((g) => g.systemKey === 'capital_account')).toBe(true);
 		await expect(
@@ -966,14 +1009,29 @@ describe('general ledger (accounts brief Q, T, D10)', () => {
 		saving.mockRestore();
 		const second = await service.saveDraft(draft.id, onSave(draft), owner);
 		const third = await service.saveDraft(draft.id, onSave(second), owner);
+		// Each save that changed something has its line: who, which draft, and what changed.
+		const lines = () => audit.filter(({ action }) => action.startsWith('accounts.draft.'));
+		expect(lines()).toMatchObject([
+			{ action: 'accounts.draft.add', actorUserId: null, entityType: 'voucherDraft', entityId: draft.id },
+			{ action: 'accounts.draft.add', entityId: keyed.id, metadata: { kind: 'journal', narration: 'x' } },
+		]);
+		const fourth = await service.saveDraft(draft.id, { ...onSave(third), narration: 'Rent' }, owner);
+		expect(lines().slice(2)).toMatchObject([
+			{
+				action: 'accounts.draft.change',
+				actorUserId: 'adm_owner',
+				entityId: draft.id,
+				diffs: [{ field: 'narration', before: 'x', after: 'Rent' }],
+			},
+		]);
 		books.saveDraft = async () => {
 			throw new StaleRevisionError('voucherDraft', draft.id);
 		};
-		await expect(service.saveDraft(draft.id, onSave(third), owner)).rejects.toBeInstanceOf(ConflictException);
+		await expect(service.saveDraft(draft.id, onSave(fourth), owner)).rejects.toBeInstanceOf(ConflictException);
 		books.saveDraft = async () => {
 			throw new Error('disk_full');
 		};
-		await expect(service.saveDraft(draft.id, onSave(third), owner)).rejects.toThrow('disk_full');
+		await expect(service.saveDraft(draft.id, onSave(fourth), owner)).rejects.toThrow('disk_full');
 		await service.deleteDraft(draft.id, undefined);
 		await service.lockPeriods(
 			{ months: ['2026-09'], parts: ['sales'], state: 'closed_for_staff', reason: 'September done' },

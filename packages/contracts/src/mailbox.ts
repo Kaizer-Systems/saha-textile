@@ -768,6 +768,11 @@ export const ContactMessage = z.object({
 	gmailMessageId: z.string().nullable().default(null),
 	attempts: z.number().int().nonnegative().default(0),
 	lastError: z.string().nullable().default(null),
+	/**
+	 * Since when Gmail itself refuses it, at every try: only then is there a last day. Null while it waits for a connected
+	 * mailbox, however long that takes, and on messages kept before this was written down.
+	 */
+	refusedSince: IsoDateTime.nullable().default(null),
 	/** The API copy holding the message while `sending`; null otherwise. */
 	claimedBy: z.string().nullable().default(null),
 	/** When that hold runs out (database time); another copy may then take the message over. */

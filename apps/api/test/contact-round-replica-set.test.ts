@@ -24,7 +24,8 @@ import { clusterHarness } from './cluster-harness';
 
 /**
  * The round that brings waiting Contact Us messages to the chosen mailbox: the shipping services and the stores' own rows
- * on the replica set, with Gmail answering from here. Messages past their time lie before the newer ones in the store.
+ * on the replica set, with Gmail answering from here. Messages Gmail refused too long lie before the newer ones in the
+ * store; one that only waits for a mailbox has no last day.
  *
  *   MONGODB_URI=... MONGODB_DB_NAME=saha_textile_contact_round_test RUN_DB_IT=1 pnpm --filter @saha-textile/api exec vitest run test/contact-round-replica-set.test.ts
  */
@@ -102,10 +103,12 @@ describe.skipIf(!canRun())('the round of waiting Contact Us messages', { timeout
 		);
 		return contactMailId(`contact_${id}`);
 	};
+	/** Refused by Gmail itself since this long ago, as they came. */
+	const refused = (id: string, forMs: number) =>
+		waiting(id, forMs, { status: 'failed', attempts: 3, refusedSince: new Date(Date.now() - forMs).toISOString() });
 	/** More than one round reads, all past their time. */
 	const twentyOld = async () => {
-		for (let n = 0; n < 20; n += 1)
-			await waiting(`old_${n}`, CONTACT_RETRY_FOR_MS + (n + 1) * MINUTE, { status: n % 2 ? 'failed' : 'queued' });
+		for (let n = 0; n < 20; n += 1) await refused(`old_${n}`, CONTACT_RETRY_FOR_MS + (n + 1) * MINUTE);
 	};
 	const notArrived = async () => (await messages.listPending('2000-01-01T00:00:00.000Z', 100)).map(({ id }) => id);
 
@@ -144,10 +147,10 @@ describe.skipIf(!canRun())('the round of waiting Contact Us messages', { timeout
 		expect(placed).toHaveLength(1);
 	});
 
-	it('tries a message until its last moment, the oldest one first', async () => {
-		const last = await waiting('last', CONTACT_RETRY_FOR_MS - MINUTE);
+	it('tries a message Gmail refuses until its last moment, the oldest one first', async () => {
+		const last = await refused('last', CONTACT_RETRY_FOR_MS - MINUTE);
 		const first = await waiting('first', MINUTE);
-		await waiting('over', CONTACT_RETRY_FOR_MS + MINUTE);
+		await refused('over', CONTACT_RETRY_FOR_MS + MINUTE);
 
 		expect(await copy('copy-1').sweep()).toBe(2);
 		expect(placed).toEqual([last, first]);
@@ -169,7 +172,8 @@ describe.skipIf(!canRun())('the round of waiting Contact Us messages', { timeout
 	it('brings what waited while the mailbox was disconnected, once it is connected again', async () => {
 		await twentyOld();
 		await admin.disconnect(CARE, ACTOR);
-		const waited = await waiting('waited', 2 * MINUTE);
+		// Ten times as long as Gmail may refuse one.
+		const waited = await waiting('waited', 10 * CONTACT_RETRY_FOR_MS);
 		const contact = copy('copy-1');
 		await contact.submit(
 			{

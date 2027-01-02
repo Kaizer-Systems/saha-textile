@@ -275,6 +275,7 @@ const toContactMessage = (doc: ContactMessageDoc): ContactMessage =>
 		gmailMessageId: doc.gmailMessageId,
 		attempts: doc.attempts,
 		lastError: doc.lastError,
+		refusedSince: iso(doc.refusedSince),
 		claimedBy: doc.claimedBy ?? null,
 		claimUntil: iso(doc.claimUntil),
 		createdAt: iso(doc.createdAt),
@@ -287,7 +288,7 @@ const CONTACT_DUE = {
 };
 
 const contactFields = (message: ContactMessage) => {
-	const { id, createdAt, deliveredAt, claimUntil, ...rest } = ContactMessage.parse(message);
+	const { id, createdAt, deliveredAt, claimUntil, refusedSince, ...rest } = ContactMessage.parse(message);
 	return {
 		id,
 		fields: {
@@ -295,6 +296,7 @@ const contactFields = (message: ContactMessage) => {
 			createdAt: new Date(createdAt),
 			deliveredAt: date(deliveredAt),
 			claimUntil: date(claimUntil),
+			refusedSince: date(refusedSince),
 		},
 	};
 };
@@ -351,8 +353,9 @@ export class MongoContactMessageRepository implements ContactMessageRepository {
 		return doc ? toContactMessage(doc) : null;
 	}
 
-	async listPending(arrivedSince: string, limit: number): Promise<ContactMessage[]> {
-		const docs = await ContactMessageModel.find({ ...CONTACT_DUE, createdAt: { $gte: new Date(arrivedSince) } })
+	async listPending(refusedSince: string, limit: number): Promise<ContactMessage[]> {
+		const stillTried = { $or: [{ refusedSince: null }, { refusedSince: { $gte: new Date(refusedSince) } }] };
+		const docs = await ContactMessageModel.find({ $and: [CONTACT_DUE, stillTried] })
 			.sort({ createdAt: 1 })
 			.limit(limit)
 			.lean<ContactMessageDoc[]>()

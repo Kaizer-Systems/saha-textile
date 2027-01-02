@@ -259,10 +259,11 @@ export interface ContactMessageRepository {
 	/** A message with the same content hash since `since`, to skip a repeat. */
 	findRecentByHash(contentHash: string, since: string): Promise<ContactMessage | null>;
 	/**
-	 * Queued or failed messages, and held ones whose time ran out, due another attempt, oldest first. Only those that
-	 * arrived at `arrivedSince` or later: one that is no longer tried never takes the place of one that is.
+	 * Queued or failed messages, and held ones whose time ran out, due another attempt, oldest first: those that only
+	 * wait for a mailbox, and those Gmail refuses since `refusedSince` or later. One that is no longer tried never takes
+	 * the place of one that is.
 	 */
-	listPending(arrivedSince: string, limit: number): Promise<ContactMessage[]>;
+	listPending(refusedSince: string, limit: number): Promise<ContactMessage[]>;
 	/**
 	 * Takes the message for one delivery attempt, `queued`/`failed` (or `sending` past its
 	 * `claimUntil`) → `sending`, held by `holder` for `forMs` of database time. One conditional

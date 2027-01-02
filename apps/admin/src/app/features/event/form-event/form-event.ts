@@ -6,6 +6,7 @@ import { ActivatedRoute, Router } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal, NgbNavModule } from '@ng-bootstrap/ng-bootstrap';
+import { languageName } from '@saha-textile/core-domain/languages';
 import { QueryClient } from '@tanstack/angular-query-experimental';
 import { Select2, Select2Data, Select2SearchEvent, Select2UpdateEvent } from 'ng-select2-component';
 import { Editor, NgxEditorModule } from 'ngx-editor';
@@ -800,7 +801,7 @@ export class FormEvent {
 			case 'missing_text':
 				return t('event_problem_missing_text', {
 					field: t(field === 'title' ? 'event_shop_title' : 'event_message'),
-					language: t(`language_${locale ?? 'en'}`),
+					language: languageName(locale ?? 'en'),
 				});
 			case 'not_ready':
 				// A refused save names the product only; its own page lists what it lacks.

@@ -509,10 +509,10 @@ describe('the event form: languages, saving and publishing', () => {
 				...problem,
 			} as ShopEventProblem);
 		expect(words({ code: 'missing_text', target: 'title:bn' })).toBe(
-			'event_problem_missing_text(event_shop_title|language_bn)',
+			'event_problem_missing_text(event_shop_title|বাংলা)',
 		);
 		expect(words({ code: 'missing_text', target: 'message' })).toBe(
-			'event_problem_missing_text(event_message|language_en)',
+			'event_problem_missing_text(event_message|English)',
 		);
 		expect(words({ code: 'not_ready', detail: 'Silk', gaps: [] })).toBe('event_problem_not_ready(Silk)');
 		expect(words({ code: 'overlap', detail: 'Puja sale' })).toBe('event_problem_overlap(Puja sale)');

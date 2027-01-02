@@ -17,9 +17,12 @@ import { CompanyGateway } from '@core/company/company.gateway';
 import { CounterGateway } from '@core/counter/counter.gateway';
 import { dayRules } from '@core/date-rules/day-rules.testing';
 import { EDocsGateway } from '@core/edocs/edocs.gateway';
+import { FileImportsGateway } from '@core/file-imports/file-imports.gateway';
+import { madeHead, madeImport } from '@core/file-imports/made-import.testing';
 import { FxGateway } from '@core/fx/fx.gateway';
 import { InsightsGateway } from '@core/insights/insights.gateway';
 import { YouTubeGateway } from '@core/media/content-blocks.gateway';
+import { MediaLibraryGateway } from '@core/media-library/media-library.gateway';
 import { PageBuilderGateway } from '@core/page-builder/page-builder.gateway';
 import { apiProblem } from '@core/purchasing/purchasing-format';
 import { PurchasingGateway } from '@core/purchasing/purchasing.gateway';
@@ -53,6 +56,9 @@ import { LOST_SENTENCES, changedSince, noAnswer } from './lost-answer.testing';
 
 import type { RefusalWords } from '@core/accounts/books-refusal';
 import type { ProductVideo, RegistrationChecksQuery } from '@saha-textile/contracts';
+
+/** jsdom can't read a file's bytes; `file-mark.spec.ts` covers the mark itself. */
+vi.mock('@core/file-imports/file-mark', () => ({ fileMark: async (file: File) => `mark of ${file.name}` }));
 
 /**
  * The pages and pop-ups with a reader of their own, each with something typed and its button pressed while no answer comes:
@@ -143,15 +149,15 @@ const PAGES: Record<string, Press> = {
 	'the parcels of a delivery bill': async (lang, failure) => {
 		const { page, notices } = refusedScreen(BillParcels, lang, failure, {
 			gateways: gatewayOf([DeliveryBillsGateway, { parcels: () => of(PARCELS) }]),
-			permissions: ['accounts.edit'],
+			permissions: ['expense_bill.create'],
 			inputs: { billId: 'bill_1' },
 		});
 		await readFirst(() => page.view());
-		const row = { shipmentId: null, trackingNumber: 'DL1', note: null } as never;
-		page.setNote(row, 0, 'Weighed twice');
-		await page.giveReason(row, 0, 'other' as never);
-		await page.saveNote(row, 0);
-		return { said: notices[0], kept: page.noteOf(row, 0) === 'Weighed twice', waits: page.busy() };
+		const row = { id: 'row_1', shipmentId: null, trackingNumber: 'DL1', note: null } as never;
+		page.setNote(row, 'Weighed twice');
+		await page.giveReason(row, 'other' as never);
+		await page.saveNote(row);
+		return { said: notices[0], kept: page.noteOf(row) === 'Weighed twice', waits: page.busy() };
 	},
 	'parcels picked for a bill': async (lang, failure) => {
 		const { page } = refusedScreen(BillParcelsPickPopup, lang, failure, {
@@ -162,15 +168,29 @@ const PAGES: Record<string, Press> = {
 		await page.save();
 		return { said: page.error(), kept: page.picked()['shp_1'] === '82', waits: page.busy() };
 	},
-	'a parcel list read from a file': async (lang, failure) => {
+	'a parcel list sent from a file': async (lang, failure) => {
 		const { page } = refusedScreen(BillParcelsUploadPopup, lang, failure, {
-			gateways: gatewayOf([DeliveryBillsGateway]),
+			gateways: gatewayOf([DeliveryBillsGateway], [FileImportsGateway], [MediaLibraryGateway]),
 		});
 		page.start(PARCELS as never);
-		await page.readFile({ name: 'list.csv', text: async () => 'AWB,Amount\nDL1,82\n' } as never);
-		page.columns.set({ tracking: 0, amount: 1 });
-		await page.save();
-		return { said: page.error(), kept: page.fileName() === 'list.csv', waits: page.busy() };
+		const list = new File(['AWB,Amount\nDL1,82\n'], 'list.csv');
+		page.chosen.set(list);
+		await page.send();
+		return { said: page.error(), kept: page.chosen() === list, waits: page.busy() };
+	},
+	'a parcel list that is matched': async (lang, failure) => {
+		const importing = madeImport({ state: 'placing', placeId: 'bill_1', head: madeHead, choices: 2 });
+		const { page } = refusedScreen(BillParcelsUploadPopup, lang, failure, {
+			gateways: gatewayOf(
+				[DeliveryBillsGateway],
+				[FileImportsGateway, { view: () => of(importing) }],
+				[MediaLibraryGateway],
+			),
+		});
+		page.start({ ...PARCELS, importing } as never);
+		await page.match();
+		// The list stays where it stood, with its answers, for the next press.
+		return { said: page.error(), kept: page.file()?.choices === 2, waits: page.busy() };
 	},
 	'a cheque that bounced': async (lang, failure) => {
 		const { page } = refusedScreen(ReceiptBouncedPopup, lang, failure, {

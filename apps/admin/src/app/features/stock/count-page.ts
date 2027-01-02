@@ -215,8 +215,9 @@ export class CountPage {
 		);
 	}
 
-	private async act(run: () => Promise<StockCount>, done: string): Promise<void> {
-		if (this.busy()) return;
+	/** One step of the count. True when the API has said so; a refusal or a lost answer is shown and is no yes. */
+	private async act(run: () => Promise<StockCount>, done: string): Promise<boolean> {
+		if (this.busy()) return false;
 		this.busy.set(true);
 		try {
 			this.set(await run());
@@ -224,24 +225,27 @@ export class CountPage {
 			void this.queryClient.invalidateQueries({ queryKey: STOCK_KEYS.stock });
 			void this.queryClient.invalidateQueries({ queryKey: STOCK_KEYS.approvals });
 			this.notifier.showSuccess(this.transloco.translate(done));
+			return true;
 		} catch (error) {
 			this.notifier.showError(purchaseRefusal(error, this.transloco));
+			return false;
 		} finally {
 			this.busy.set(false);
 		}
 	}
 
-	saveCounts(): Promise<void> {
+	/** True when nothing typed is left unsaved. */
+	async saveCounts(): Promise<boolean> {
 		const count = this.count();
 		const lines = this.pending();
-		if (!count || !lines.length) return Promise.resolve();
+		if (!count || !lines.length) return true;
 		return this.act(() => firstValueFrom(this.gateway.enterCounts(count.id, { lines })), 'counts_saved');
 	}
 
+	/** The counts typed are saved first. Refused, or with no answer, the count stays open with them in its boxes. */
 	async finish(): Promise<void> {
 		const count = this.count();
-		if (!count) return;
-		if (this.pending().length) await this.saveCounts();
+		if (!count || !(await this.saveCounts())) return;
 		await this.act(() => firstValueFrom(this.gateway.finishCount(count.id)), 'count_sent_to_review');
 	}
 
@@ -261,11 +265,11 @@ export class CountPage {
 		});
 	}
 
-	sendBack(): Promise<void> {
+	async sendBack(): Promise<void> {
 		const count = this.count();
 		const ids = this.recount().size ? [...this.recount()] : this.differing().map((line) => line.variantId);
-		if (!count || !ids.length) return Promise.resolve();
-		return this.act(() => firstValueFrom(this.gateway.recount(count.id, ids)), 'count_sent_back');
+		if (!count || !ids.length) return;
+		await this.act(() => firstValueFrom(this.gateway.recount(count.id, ids)), 'count_sent_back');
 	}
 
 	/** Turns every difference the count posted round, with the reason; the count stays, marked reversed. */
@@ -293,10 +297,10 @@ export class CountPage {
 		this.notifier.showSuccess(this.transloco.translate('sa_reversed_done'));
 	}
 
-	post(): Promise<void> {
+	async post(): Promise<void> {
 		const count = this.count();
-		if (!count) return Promise.resolve();
-		return this.act(
+		if (!count) return;
+		await this.act(
 			() => firstValueFrom(this.gateway.postCount(count.id)),
 			this.canApprove() ? 'count_posted' : 'count_waiting_approval',
 		);

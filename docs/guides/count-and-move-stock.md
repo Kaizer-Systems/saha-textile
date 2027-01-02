@@ -64,7 +64,8 @@ The shop keeps selling during a count. The count remembers the stock at its star
 2. Print the count sheet with the printer icon if you count on paper first.
 3. For each item, press **Scan a label**, or find it by SKU or name, and type **How many on the shelf?** Fabric is typed in metres. Add a note where something needs explaining. An item may carry two lines under its SKU: "1 being checked for an order: count them too" (the piece is off its shelf at the checking table, and still ours) and "2 sold and waiting to ship: leave them out" (the pieces are packed for a buyer and belong to the buyer).
 4. Press **Save … counts** as you go. Items you have not reached are listed under **Not counted yet**.
-5. When every item is counted, press **Done counting**. The count moves to **To review**.
+5. When every item is counted, press **Done counting**. The count moves to **To review**. Figures you have typed
+   but not saved are saved first. If they can't be saved, the page says why, and the count stays open with your figures.
 
 ### Review and post
 

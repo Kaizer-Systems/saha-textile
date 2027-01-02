@@ -60,7 +60,7 @@ Both rules live in `packages/core-domain/src/catalog/title-case.ts`, a browser-s
 
 ## Saved addresses
 
-`AddressBookService` (`apps/api/src/addresses`) holds the checks. Every write runs the same rules, and a failed check answers 400 with one issue per field (`path` is the field, under the address's place in the list where several are sent, as in `addresses.1.postalCode`; `code` is the problem, for example `pin_state_mismatch` or `mobile_india_ten_digits`; the full list is `AddressProblem` in `packages/contracts/src/address-book.ts`). The State's name and GST code come from the country data, never from the form.
+`AddressBookService` (`apps/api/src/addresses`) holds the checks. Every write runs the same rules, and a failed check answers 400 with one issue per field (`path` is the field, under the address's place in the list where several are sent, as in `addresses.1.postalCode`; `code` is the problem, for example `pin_state_mismatch` or `mobile_india_ten_digits`; the full list is `AddressProblem` in `packages/contracts/src/address-book.ts`). The admin has a sentence for each of them in both languages (`apps/admin/src/app/shared/util/address-refusal.ts`): under the box in the address form, and with the box's name where the form isn't on the page. The State's name and GST code come from the country data, never from the form.
 
 | Route                                                      | Who                                                | What                                                                                    |
 | ---------------------------------------------------------- | -------------------------------------------------- | --------------------------------------------------------------------------------------- |

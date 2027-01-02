@@ -135,12 +135,12 @@ export interface RefusedPart {
 /** Every part a refusal names, in its order. A request check of `packages/contracts` sends its code as the message. */
 export function refusedParts(error: unknown): RefusedPart[] {
 	interface Issue extends Partial<Omit<RefusedPart, 'path'>> {
-		path?: readonly unknown[];
+		path?: unknown;
 		message?: string;
 	}
 	const body = (error as { error?: { error?: { issues?: Issue[] } } } | null)?.error?.error;
-	return (body?.issues ?? []).map(({ path = [], code, message = '', params = {} }) => ({
-		path: path.map(String),
+	return (body?.issues ?? []).map(({ path, code, message = '', params = {} }) => ({
+		path: Array.isArray(path) ? path.map(String) : [],
 		code: code ?? message,
 		params,
 	}));

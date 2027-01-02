@@ -40,11 +40,13 @@ describe('the refusals every page says the same way', () => {
 		const issues = [
 			{ path: ['addresses', 1, 'countryCode'], code: 'country_not_offered', message: 'In English', params },
 			{ path: ['addresses', 0, 'line1'], message: 'english_letters_only' },
+			{ path: 'request', code: 'body_invalid' },
 			{},
 		];
 		expect(refusedParts({ error: { error: { issues } } })).toEqual([
 			{ path: ['addresses', '1', 'countryCode'], code: 'country_not_offered', params },
 			{ path: ['addresses', '0', 'line1'], code: 'english_letters_only', params: {} },
+			{ path: [], code: 'body_invalid', params: {} },
 			{ path: [], code: '', params: {} },
 		]);
 		expect([null, new Error('down')].map(refusedParts)).toEqual([[], []]);

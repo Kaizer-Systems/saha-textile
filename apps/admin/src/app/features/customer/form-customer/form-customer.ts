@@ -53,6 +53,7 @@ import { injectCountriesQuery } from '@data-access/queries/country.queries';
 import { injectStatesQuery } from '@data-access/queries/state.queries';
 import { ErrorService } from '@data-access/services/error.service';
 import { NotificationService } from '@data-access/services/notification.service';
+import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { TitleCaseDirective } from '@shared/directives/title-case.directive';
 import { Button } from '@shared/ui/button/button';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
@@ -61,6 +62,7 @@ import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 import { RecordMissing } from '@shared/ui/record-missing/record-missing';
 import { translatedOptions } from '@shared/ui/select/translated-options';
 import { Table } from '@shared/ui/table/table';
+import { addressProblem, type RefusedBox } from '@shared/util/address-refusal';
 import { MadeFrom } from '@shared/util/made-from';
 import { numberedCountries } from '@shared/util/numbered-countries';
 import { phoneCodeOptions } from '@shared/util/phone-code-options';
@@ -112,6 +114,7 @@ function channelsMatchContact(group: AbstractControl): ValidationErrors | null {
 	templateUrl: './form-customer.html',
 	styleUrls: ['./form-customer.scss'],
 	imports: [
+		HasPermissionDirective,
 		ReactiveFormsModule,
 		FormFields,
 		ReadFailed,
@@ -210,11 +213,11 @@ export class FormCustomer {
 	private readonly draftWrites = new Map<string, SavedAddressWrite>();
 	private syncSignature = '';
 	/** Why a new customer was refused, and the addresses as they were then. */
-	private readonly refusal = signal<{ at: NewCustomerRefusal['at']; rows: CustomerAddress[] } | null>(null);
-	/** The words at each box or address it names, until something on the page is changed. */
-	readonly refusedAt = computed<NewCustomerRefusal['at']>(() => {
+	private readonly refusal = signal<(NewCustomerRefusal & { rows: CustomerAddress[] }) | null>(null);
+	/** What is said at each box and address it names, until something on the page is changed. */
+	readonly refused = computed<Pick<NewCustomerRefusal, 'at' | 'addresses'>>(() => {
 		const refusal = this.refusal();
-		return refusal?.rows === this.draftAddresses() ? refusal.at : {};
+		return refusal?.rows === this.draftAddresses() ? refusal : { at: {}, addresses: {} };
 	});
 
 	readonly customer = computed(() => this.customerQuery.data() ?? null);
@@ -245,9 +248,9 @@ export class FormCustomer {
 			lastValueFrom(this.gateway.create(input, new HttpContext().set(QUIET_ERRORS, true))),
 		onError: (error, { rows }) => {
 			const said = this.errors.getClientErrorMessage(error);
-			const { notice, at } = newCustomerRefusal(error, rows, this.transloco, said);
-			this.refusal.set({ at, rows });
-			this.notificationService.showError(notice);
+			const refusal = newCustomerRefusal(error, rows, this.transloco, said);
+			this.refusal.set({ ...refusal, rows });
+			this.notificationService.showError(refusal.notice);
 		},
 		onSuccess: (customer) => {
 			this.draftAddresses.set([]);
@@ -640,6 +643,7 @@ export class FormCustomer {
 			customerUpdatedAt: this.customer()?.updatedAt,
 			...(row ? { row } : {}),
 			firstAddress: this.addresses().length === 0,
+			refused: this.refusedBoxesOf(row),
 		});
 		ref.result.then(
 			(body: SavedAddressWrite) => this.addressPopupSaved(body, row),
@@ -813,6 +817,19 @@ export class FormCustomer {
 	/** What the country calls its postal code: PIN code in India, Postcode in the UK, ZIP code in the US. */
 	postalLabelKey(row: CustomerAddressRow): string {
 		return postalLabelKeyOf(row);
+	}
+
+	private refusedBoxesOf(row?: CustomerAddressRow): readonly RefusedBox[] {
+		return this.refused().addresses[row?.id ?? ''] ?? [];
+	}
+
+	/** Why an address's card was refused, at the line of the card that shows the box: its postal code, its phone, or the address. */
+	refusedOn(row: CustomerAddressRow, line: 'address' | 'postalCode' | 'phone'): string[] {
+		const lineOf = ({ box }: RefusedBox) =>
+			box === 'postalCode' ? box : box === 'mobile' || box === 'altMobile' ? 'phone' : 'address';
+		return this.refusedBoxesOf(row)
+			.filter((refused) => lineOf(refused) === line)
+			.map((refused) => addressProblem(refused, row, this.transloco));
 	}
 
 	phoneText(row: CustomerAddressRow): string {

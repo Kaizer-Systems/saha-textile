@@ -7,6 +7,7 @@ import { firstValueFrom } from 'rxjs';
 import { CustomerAddressBookGateway } from '@core/admin-customers/customer-address-book.gateway';
 import { ErrorService } from '@data-access/services/error.service';
 import { PostalAddressForm, type PostalAddressDraft } from '@shared/ui/postal-address-form/postal-address-form';
+import { postalLabelKeyFor, refusedAddress, type RefusedBox } from '@shared/util/address-refusal';
 
 import type { Address, PostalAddressInput, SavedAddressWrite } from '@saha-textile/contracts';
 
@@ -68,14 +69,7 @@ export function addressCardLine(row: CustomerAddressRow, lang: string): string {
 
 /** What the country calls its postal code: PIN code in India, Postcode in the UK, ZIP code in the US. */
 export function postalLabelKeyOf(row: Pick<CustomerAddressRow, 'country' | 'countryCode'>): string {
-	const code = row.countryCode ?? row.country;
-	return code === 'IN' || code === 'India'
-		? 'addr_postal_pin'
-		: code === 'GB'
-			? 'addr_postal_postcode'
-			: code === 'US'
-				? 'addr_postal_zip'
-				: 'addr_postal_postal';
+	return postalLabelKeyFor(row.countryCode ?? row.country);
 }
 
 export function phoneTextOf(row: Pick<CustomerAddressRow, 'mobile' | 'phone'>): string {
@@ -116,6 +110,7 @@ export function toSavedAddress(address: PostalAddressInput, label: string, isDef
 			<app-postal-address-form
 				[idPrefix]="'cust_address'"
 				[initial]="initial()"
+				[refused]="refused()"
 				(changed)="address.set($event)"
 			>
 				<div
@@ -206,16 +201,23 @@ export class CustomerAddressPopup {
 	readonly address = signal<PostalAddressInput | null>(null);
 	readonly busy = signal(false);
 	readonly error = signal<string | null>(null);
+	/** The boxes the address was refused for: the form says why under each. */
+	readonly refused = signal<readonly RefusedBox[]>([]);
 	readonly ready = computed(() => !!this.address() && !!this.label().trim());
 
-	/** `customerId` null: the customer isn't saved yet, so the popup only hands the address back. */
+	/**
+	 * `customerId` null: the customer isn't saved yet, so the popup only hands the address back. `refused`: what its save
+	 * with the customer was refused for.
+	 */
 	start(options: {
 		customerId: string | null;
 		customerName: string;
 		customerUpdatedAt?: string;
 		row?: CustomerAddressRow;
 		firstAddress?: boolean;
+		refused?: readonly RefusedBox[];
 	}): void {
+		this.refused.set(options.refused ?? []);
 		this.customerId.set(options.customerId);
 		this.customerName.set(options.customerName);
 		this.expectedUpdatedAt = options.customerUpdatedAt ?? null;
@@ -237,13 +239,20 @@ export class CustomerAddressPopup {
 		}
 		this.busy.set(true);
 		this.error.set(null);
+		this.refused.set([]);
 		try {
 			const addressId = this.addressId();
 			const saved = addressId ? { id: addressId, expectedUpdatedAt: this.expectedUpdatedAt } : null;
 			await firstValueFrom(this.gateway.save(customerId, saved, body));
 			this.modal.close(body);
 		} catch (error) {
-			this.error.set(this.errors.getClientErrorMessage(error, 'cust_address_not_saved'));
+			const boxes = refusedAddress(error);
+			this.refused.set(boxes);
+			this.error.set(
+				boxes.length
+					? this.transloco.translate('cust_address_not_saved')
+					: this.errors.getClientErrorMessage(error, 'cust_address_not_saved'),
+			);
 		} finally {
 			this.busy.set(false);
 		}

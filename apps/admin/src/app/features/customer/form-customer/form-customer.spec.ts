@@ -347,6 +347,10 @@ describe('FormCustomer.submit', () => {
 			page.addressForm.patchValue({ ...addressValue, label });
 			page.submitAddress();
 		}
+		// One without a phone goes as it is: the API names the box, and its card says so.
+		page['draftAddresses'].update((rows) =>
+			rows.map((row) => (row.label === 'Shop' ? { ...row, phone: undefined } : row)),
+		);
 		page.submit();
 		await settle();
 		const address = {
@@ -362,7 +366,7 @@ describe('FormCustomer.submit', () => {
 			activationChannels: ['email', 'sms', 'whatsapp'],
 			addresses: [
 				{ ...address, label: 'Home', isDefault: true },
-				{ ...address, label: 'Shop', isDefault: false },
+				{ ...address, label: 'Shop', isDefault: false, mobile: { countryCallingCode: '91', number: '' } },
 			],
 		});
 		// One save needs no name of its own among others, and the page says a refusal itself.

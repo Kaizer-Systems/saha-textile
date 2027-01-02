@@ -394,8 +394,18 @@ describe.skipIf(!canRun())('whole sales that come back', { timeout: 120_000 }, (
 		const moved = Object.entries(after)
 			.map(([name, paise]) => [name, paise - (before.books[name] ?? 0)] as const)
 			.filter(([, paise]) => paise !== 0);
-		if (!deliveryINR) expect(moved).toEqual([]);
-		else expect(Object.fromEntries(moved)).toEqual({});
+		if (!deliveryINR) {
+			expect(moved).toEqual([]);
+			return;
+		}
+		// The wallet paid it; its value and its GST are the shop's to keep, as the invoice has them beside its lines.
+		const ofDelivery = (['taxableINR', 'cgstINR', 'sgstINR'] as const).map(
+			(column) =>
+				Math.round(sum(goods.map((line) => line[column])) * 100) - Math.round((invoice?.[column] ?? 0) * 100),
+		);
+		expect(moved.map(([, paise]) => paise).sort((a, b) => a - b)).toEqual(
+			[deliveryINR * 100, ...ofDelivery].sort((a, b) => a - b),
+		);
 	});
 
 	it('the month’s GSTR-1 is its invoices less their notes: the delivery charge alone', async () => {
@@ -409,7 +419,9 @@ describe.skipIf(!canRun())('whole sales that come back', { timeout: 120_000 }, (
 		);
 		expect(draft.problems).toEqual([]);
 		const rows = (draft.portal as { b2cs?: Record<string, number | string>[] }).b2cs ?? [];
-		const withMoney = rows.filter((row) => ['txval', 'iamt', 'camt', 'samt'].some((column) => !!row[column]));
-		expect(withMoney).toEqual([]);
+		const money = (row: Record<string, number | string>) =>
+			sum(['txval', 'iamt', 'camt', 'samt'].map((column) => Number(row[column] ?? 0)));
+		const kept = SALES.reduce((total, sale) => total + (sale.deliveryINR ?? 0), 0);
+		expect(rows.map(money).filter((amount) => amount !== 0)).toEqual([kept]);
 	});
 });

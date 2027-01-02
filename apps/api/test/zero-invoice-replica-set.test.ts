@@ -27,6 +27,7 @@ import {
 	ProductVariant,
 	PromotionalGiftCardWrite,
 	ShippingSettings,
+	ShipsFromWrite,
 	StatusChangeWrite,
 	StockOutRowWrite,
 	type TaxInvoice,
@@ -45,6 +46,7 @@ import { YearCloseService } from '../src/ledger/year-close';
 import { CouponsService } from '../src/orders-setup/coupons.service';
 import { OpeningStockService } from '../src/purchasing/opening-stock.service';
 import { CustomerMoneyService } from '../src/reports/customer-money.service';
+import { OrderShipsFromService } from '../src/routing/order-ships-from.service';
 import { ShopCheckoutService } from '../src/shop-checkout/shop-checkout.service';
 import { NoteInvoiceService } from '../src/stock-out-notes/note-invoice.service';
 import { StockOutNotesService } from '../src/stock-out-notes/stock-out-notes.service';
@@ -304,6 +306,13 @@ describe.skipIf(!canRun())('goods a discount pays in full', { timeout: 120_000 }
 
 	it('leaves without an entry when the cost of its goods is not known', async () => {
 		const order = await bought(['p_blouse'], { couponCodes: ['ALLOFIT'] });
+		// No stock says where a made-to-order piece goes from, so staff give its order a place.
+		expect(order.shipsFromLocationId ?? null).toBeNull();
+		await at(OrderShipsFromService).assign(
+			order.id,
+			ShipsFromWrite.parse({ locationId: store, revision: order.revision }),
+			owner,
+		);
 		noEntry = only(await leaves(order));
 		expect(noEntry).toMatchObject({ totalINR: 0, voucherId: null });
 		expect(noEntry.number).toMatch(/\d+$/);

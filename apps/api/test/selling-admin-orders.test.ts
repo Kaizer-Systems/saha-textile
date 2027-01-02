@@ -472,6 +472,26 @@ describe('a parcel leaving', () => {
 		expect(free.shipments).toHaveLength(1);
 	});
 
+	it('leaves without a line its note left out whole, which is on no tax invoice and never goes', async () => {
+		const note = {
+			status: 'invoiced',
+			rows: ['a', 'b'].map((lineId) => ({ rowId: `${lineId}~1`, lineId, quantity: 1 })),
+		};
+		const sell = vi.fn(async (_order: Order, _lines: OrderLine[]) => new Map());
+		const made = harness({
+			order: packed({ lines: makeOrder({}, [line('a'), line('b', 1, { leftOut: LEFT_OUT })]).lines }),
+			with: {
+				taxInvoices: { listForOrder: async () => [issuedInvoice(['a'])] },
+				stockOutNotes: { forOrder: async () => [note] },
+				stock: { sell },
+			},
+		});
+		expect((await ship(made)).order.status).toBe('shipped');
+		expect(made.shipments.map((each) => each.pieces)).toEqual([[{ lineId: 'a', quantity: 1 }]]);
+		// Nothing is sold as it leaves: the good piece was sold on its invoice, and the other one stays here.
+		expect(sell.mock.calls.map(([, lines]) => lines)).toEqual([[]]);
+	});
+
 	it('of a whole-rupee order asks an extra delivery charge in whole rupees', async () => {
 		const pieces = [{ lineId: 'a', quantity: 2 }];
 		const paise = harness({ order: packed({ wholeRupees: true }) });

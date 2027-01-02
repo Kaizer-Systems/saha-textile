@@ -2382,8 +2382,11 @@ export class AdminOrdersService implements OnModuleInit {
 		// Every piece left in one parcel: the whole order goes, as it always did; a split sells only its own pieces, by
 		// quantity (1 of 2 sarees now, the other later).
 		const whole = [...left].every(([lineId, count]) => count === taking.get(lineId) || count === 0);
-		const going = (line: Order['lines'][number]): number =>
-			line.lineId && left.has(line.lineId) ? (taking.get(line.lineId) ?? 0) : whole ? line.quantity : 0;
+		// A line no parcel counts goes with the whole order (a set's own line), but never one its note left out whole.
+		const going = (line: Order['lines'][number]): number => {
+			if (line.lineId && left.has(line.lineId)) return taking.get(line.lineId) ?? 0;
+			return whole && leftOutOf(line) < line.quantity ? line.quantity : 0;
+		};
 		// OS-10: a parcel takes pieces only from locations the person works at (each line goes from one location).
 		refuseOutside(
 			actor,

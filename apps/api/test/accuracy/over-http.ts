@@ -46,7 +46,7 @@ export async function copiesOn(database: string, count: number): Promise<NestFas
 }
 
 /** The tests' day is another than the database server's: no row is taken for one whose time has passed. */
-async function keepRows(): Promise<void> {
+export async function keepRows(): Promise<void> {
 	for (const collection of (await getMongoose().connection.db?.collections()) ?? [])
 		for (const { name, expireAfterSeconds } of await collection.indexes())
 			if (name && expireAfterSeconds !== undefined) await collection.dropIndex(name);

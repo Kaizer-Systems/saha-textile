@@ -62,6 +62,7 @@ import { bootOn, canRun, owner, OWNER_ID, service, shutDown } from './accuracy/b
 import { addCatalogue, CATALOGUE } from './accuracy/catalogue';
 import { nothingOfItStays } from './accuracy/line-with-step';
 import { oneStore } from './accuracy/one-store';
+import { keepRows } from './accuracy/over-http';
 import { wholeRound } from './waiting-messages-copy';
 
 /**
@@ -87,6 +88,7 @@ describe.skipIf(!canRun())('a change and the message it tells are one step', { t
 
 	beforeAll(async () => {
 		app = await bootOn(DATABASE);
+		await keepRows();
 		vi.useFakeTimers({ toFake: ['Date'] });
 		vi.setSystemTime(NOW);
 		at(LateOrderNotices).onModuleInit();

@@ -291,12 +291,13 @@ test.describe('the admin Inbox', () => {
 			endTime: null,
 		};
 		const signature = { address: 'wecare@shop.test', html: '', editable: true };
-		const sent: (typeof reply)[] = [];
+		const sent: (typeof reply & { asRead?: typeof reply })[] = [];
 		await page.route(/\/admin\/inbox\/mbx-wecare\/settings/, (route) => {
 			if (route.request().method() !== 'PUT')
 				return route.fulfill({ json: { filters: [], vacation: reply, signature } });
-			sent.push(route.request().postDataJSON() as typeof reply);
-			return route.fulfill({ json: sent.at(-1) });
+			const { asRead, ...saved } = route.request().postDataJSON() as (typeof sent)[number];
+			sent.push({ ...saved, asRead });
+			return route.fulfill({ json: saved });
 		});
 		await page.goto(`${ADMIN}/inbox/wecare/settings`);
 		await page.locator('#inbox_settings_tab_vacation').click();
@@ -307,12 +308,14 @@ test.describe('the admin Inbox', () => {
 		await tamperRange(page, box, null, shownRange(indianDay(700), indianDay(900)));
 		await page.locator('#inbox_vacation_save').click();
 		await expect.poll(() => sent.length).toBe(1);
-		// From the first moment of the one in India to the last of the other.
+		// From the first moment of the one in India to the last of the other, with the reply as the page read it: the API
+		// refuses a save over what somebody else changed since.
 		expect(sent[0]).toEqual({
 			...reply,
 			enabled: true,
 			startTime: `${indianDay(1)}T18:30:00.000Z`,
 			endTime: `${indianDay(9)}T18:30:00.000Z`,
+			asRead: reply,
 		});
 	});
 

@@ -25,6 +25,8 @@ type Repository = Record<string, (...asked: readonly unknown[]) => Promise<unkno
 const ALONE = new Set([
 	'GovCorrection.number',
 	'Coupon.code',
+	// A row's place in its file, and the file is chosen.
+	'FileImportRow.row',
 	// One row for a variant at a location, and the location is chosen.
 	'LocationStock.variantId',
 	'Product.slug',
@@ -112,6 +114,27 @@ describe('every list that is read page by page', () => {
 			for (const sort of ordersIn(pipeline)) sent.push({ model: 'TaxInvoice', filter: {}, sort });
 			return { toArray: async () => [] };
 		}) as never);
+		// The rows of a file that is coming in stand in a collection of its own, which no model has; it is gone once they count.
+		vi.spyOn(Object.getPrototypeOf(models.FileImportModel.collection), 'find').mockImplementation(function (
+			this: { name: string },
+			filter: Record<string, unknown>,
+		) {
+			const stands = this.name.endsWith('coming_in');
+			const asked: Sent = { model: this.name, filter, sort: {} };
+			const rows: Record<string, (order: Order) => unknown> = {
+				sort: (order) => {
+					asked.sort = order;
+					return rows;
+				},
+				skip: () => {
+					if (stands) sent.push(asked);
+					return rows;
+				},
+				limit: () => rows,
+				toArray: async () => (stands ? [{}] : []),
+			};
+			return rows;
+		} as never);
 	});
 	afterAll(() => vi.restoreAllMocks());
 

@@ -11,6 +11,7 @@ import { escapeHtml, ShortDatePipe, StockQuantityPipe } from '@core/purchasing/p
 import { STOCK_KEYS, StockGateway } from '@core/purchasing/stock.gateway';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
+import { WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
 import { Pagination } from '@shared/ui/pagination/pagination';
 import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 
@@ -71,6 +72,7 @@ export function rowFromHold(hold: StockHold): StockListRow {
 		ShortDatePipe,
 		StockQuantityPipe,
 		TranslocoModule,
+		WholeNumbersPipe,
 	],
 })
 export class Held {

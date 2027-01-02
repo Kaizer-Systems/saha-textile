@@ -62,8 +62,7 @@ export function runningTotalPaise(exactPaise: number, before: PapersBefore): num
 const CLOSING_REACH_PAISE = 100;
 
 /**
- * The total of a paper that closes something to the rupee (a credit note that takes all its invoice has left):
- * `targetPaise` when that is within one rupee of the paper's own rounding, else its own rounding. The reach keeps a
+ * The total of a paper that closes something to the rupee (`closingInvoiceTotals`): `targetPaise` when that is within one rupee of the paper's own rounding, else its own rounding. The reach keeps a
  * paper from ever being moved by more than a rupee, whatever else is wrong with the figures it is given. A tax
  * invoice's round off is under ₹1 (`runningTotalPaise`), so its own total is always within reach.
  */

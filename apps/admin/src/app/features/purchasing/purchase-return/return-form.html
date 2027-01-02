@@ -207,7 +207,7 @@
 							(blur)="checkCap(i)"
 						/>
 					</td>
-					<td class="text-end text-nowrap">{{ valueOf(row) | rupees }}</td>
+					<td class="text-end text-nowrap">{{ totals()?.lines?.[i]?.taxableINR | rupees }}</td>
 				</tr>
 				}
 			</tbody>
@@ -254,26 +254,26 @@
 				<ul>
 					<li>
 						{{ 'taxable_value' | transloco }}
-						<span>{{ totals().taxableINR | rupees }}</span>
+						<span>{{ totals()?.taxableINR | rupees }}</span>
 					</li>
 					@if (entry()?.taxType === 'intra_state') {
 					<li>
 						CGST
-						<span>{{ totals().cgstINR | rupees }}</span>
+						<span>{{ totals()?.cgstINR | rupees }}</span>
 					</li>
 					<li>
 						SGST
-						<span>{{ totals().sgstINR | rupees }}</span>
+						<span>{{ totals()?.sgstINR | rupees }}</span>
 					</li>
 					} @else if (entry()?.taxType === 'inter_state') {
 					<li>
 						IGST
-						<span>{{ totals().igstINR | rupees }}</span>
+						<span>{{ totals()?.igstINR | rupees }}</span>
 					</li>
 					}
 					<li>
 						{{ 'purchase_return_note_total' | transloco }}
-						<span>{{ totals().totalINR | rupees }}</span>
+						<span>{{ totals()?.totalINR | rupees }}</span>
 					</li>
 				</ul>
 			</div>

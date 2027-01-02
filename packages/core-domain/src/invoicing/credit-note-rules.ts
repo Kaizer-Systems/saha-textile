@@ -9,9 +9,10 @@ import type {
 	TaxInvoiceLine,
 } from '@saha-textile/contracts';
 
-import { closingTotalPaise, wholeRupeePaise } from '../orders/whole-rupees';
+import { type PapersBefore, runningTotalPaise, wholeRupeePaise } from '../orders/whole-rupees';
 import { addDays } from '../purchasing/fiscal-year';
 import { toPaise } from '../purchasing/money';
+import { type LineMoney, lineLeft, partOfLineLeft } from './line-part';
 import { splitTax } from './tax-invoice-rules';
 
 /**
@@ -144,6 +145,12 @@ export function deliveryBackLine(
 	};
 }
 
+/** The pieces a note's line takes off its invoice line: cancelled or kept ones on a price adjustment, else its own. */
+const piecesTaken = (
+	kind: CreditNoteKind,
+	line: Pick<CreditNoteLine, 'quantity' | 'piecesCancelled' | 'piecesKept'>,
+): number => (kind === 'price_adjustment' ? (line.piecesCancelled ?? 0) + (line.piecesKept ?? 0) : line.quantity);
+
 /**
  * NA-30: the pieces of each invoice line already gone through the notes in force: pieces that came back, never arrived
  * or were lost (every note that is not a price adjustment), and pieces a price-adjustment note cancelled before they
@@ -159,8 +166,7 @@ export function piecesGoneBefore(
 	const pieces = new Map<string, number>();
 	for (const note of notes)
 		for (const line of note.lines.filter((row) => !row.delivery)) {
-			const gone =
-				note.kind === 'price_adjustment' ? (line.piecesCancelled ?? 0) + (line.piecesKept ?? 0) : line.quantity;
+			const gone = piecesTaken(note.kind, line);
 			if (gone > 0) pieces.set(line.lineId, (pieces.get(line.lineId) ?? 0) + gone);
 		}
 	return pieces;
@@ -226,10 +232,13 @@ export interface NotePick {
 	note?: string;
 }
 
-/** Money a note gives back on one invoice line, tax head by tax head. */
-export type LineMoney = Pick<CreditNoteLine, 'taxableINR' | 'cgstINR' | 'sgstINR' | 'igstINR' | 'totalINR'>;
-
 const MONEY_FIELDS = ['taxableINR', 'cgstINR', 'sgstINR', 'igstINR', 'totalINR'] as const;
+
+/** Two amounts of one invoice line together, column by column. */
+const moneyAdded = (sum: LineMoney | undefined, more: LineMoney): LineMoney =>
+	Object.fromEntries(
+		MONEY_FIELDS.map((field) => [field, rupees(paise(sum?.[field] ?? 0) + paise(more[field]))]),
+	) as LineMoney;
 
 /**
  * What the notes in force already gave back on each invoice line (goods lines and price adjustments alike; the
@@ -239,15 +248,8 @@ export function moneyTakenBefore(
 	notes: readonly { lines: readonly (LineMoney & Pick<CreditNoteLine, 'lineId' | 'delivery'>)[] }[],
 ): Map<string, LineMoney> {
 	const taken = new Map<string, LineMoney>();
-	for (const line of notes.flatMap((n) => n.lines).filter((l) => !l.delivery)) {
-		const sum = taken.get(line.lineId) ?? { taxableINR: 0, cgstINR: 0, sgstINR: 0, igstINR: 0, totalINR: 0 };
-		taken.set(
-			line.lineId,
-			Object.fromEntries(
-				MONEY_FIELDS.map((field) => [field, rupees(paise(sum[field]) + paise(line[field]))]),
-			) as LineMoney,
-		);
-	}
+	for (const line of notes.flatMap((n) => n.lines).filter((l) => !l.delivery))
+		taken.set(line.lineId, moneyAdded(taken.get(line.lineId), line));
 	return taken;
 }
 
@@ -282,82 +284,154 @@ export function partOfInvoice(
 	);
 }
 
+/** A note's line before anything happened to its pieces: what it gives back of the invoice's line. */
+const ofInvoiceLine = (line: TaxInvoiceLine, quantity: number, money: LineMoney): CreditNoteLine => ({
+	...line,
+	...money,
+	quantity,
+	outcome: null,
+	unitCostINR: null,
+	layerId: null,
+	holdId: null,
+	delivery: false,
+	note: '',
+});
+
+/**
+ * What an invoice's lines have left while a note's own lines are worked out: each line of the note follows the one before
+ * it, as a note follows the notes before it, so two lines of one invoice line never take the same money.
+ */
+function runningLines(
+	invoiceLines: readonly TaxInvoiceLine[],
+	goneBefore: ReadonlyMap<string, number>,
+	takenBefore: ReadonlyMap<string, LineMoney>,
+) {
+	const gone = new Map(goneBefore);
+	const taken = new Map(takenBefore);
+	const take = (line: TaxInvoiceLine, askedPaise: number): LineMoney => {
+		const money = partOfLineLeft(line, taken.get(line.lineId), rupees(askedPaise));
+		taken.set(line.lineId, moneyAdded(taken.get(line.lineId), money));
+		return money;
+	};
+	const leftOf = (line: TaxInvoiceLine) => paise(lineLeft(line, taken.get(line.lineId)).totalINR);
+	return {
+		line: (lineId: string) => invoiceLines.find((line) => line.lineId === lineId),
+		/** Some pieces: an equal share of what is left for each piece still out, the last ones all of it. */
+		pieces(line: TaxInvoiceLine, quantity: number): LineMoney {
+			const before = gone.get(line.lineId) ?? 0;
+			const out = line.quantity - before;
+			gone.set(line.lineId, before + quantity);
+			return take(line, quantity >= out ? leftOf(line) : Math.round((leftOf(line) * quantity) / out));
+		},
+		/** An amount agreed: a part of the line as any other. Null when the line has less left. */
+		amount: (line: TaxInvoiceLine, askedINR: number): LineMoney | null =>
+			paise(askedINR) > leftOf(line) ? null : take(line, paise(askedINR)),
+	};
+}
+
 /**
  * A credit note's goods lines: each picked line's share of its invoice line, in paise. The whole line gives back
  * exactly what was invoiced; a part gives back that many pieces' share, the last pieces taking what is left over.
  *
- * V-21 (audit, 12 Dec 2026): with `takenBefore` (the money earlier notes gave back on each line, price adjustments
- * included) a return gives back only what is still invoiced: what is left of the line spread over the pieces left,
- * the last pieces taking the rest. So a return after a price adjustment credits the line less the adjustment
- * (s.34: the notes never add up to more than the invoice) instead of being refused.
+ * V-21 (audit, 12 Dec 2026): `goneBefore` and `takenBefore` are the pieces and the money the notes in force gave back on
+ * each line, price adjustments included, so a return gives back only what is still invoiced: what is left of the line
+ * spread over the pieces left. So a return after a price adjustment credits the line less the adjustment (s.34: the
+ * notes never add up to more than the invoice) instead of being refused. Lines of the same invoice line follow each
+ * other, as notes do.
  */
 export function creditLinesFor(
 	invoiceLines: readonly TaxInvoiceLine[],
 	picks: readonly NotePick[],
-	creditedBefore: ReadonlyMap<string, number> = new Map(),
-	takenBefore?: ReadonlyMap<string, LineMoney>,
+	goneBefore: ReadonlyMap<string, number> = new Map(),
+	takenBefore: ReadonlyMap<string, LineMoney> = new Map(),
 ): CreditNoteLine[] {
-	const out: CreditNoteLine[] = [];
-	for (const pick of picks) {
-		const line = invoiceLines.find((l) => l.lineId === pick.lineId);
-		if (!line || pick.quantity <= 0) continue;
-		const before = creditedBefore.get(line.lineId) ?? 0;
-		const last = before + pick.quantity >= line.quantity;
-		const taken = takenBefore?.get(line.lineId);
-		const share = (field: (typeof MONEY_FIELDS)[number]) => {
-			const whole = paise(line[field]);
-			if (taken) {
-				const left = Math.max(0, whole - paise(taken[field]));
-				if (last) return rupees(left);
-				return rupees(Math.round((left * pick.quantity) / (line.quantity - before)));
-			}
-			if (!last) return rupees(Math.round((whole * pick.quantity) / line.quantity));
-			// The last pieces take what the earlier notes left, so the notes add up to the invoice line exactly.
-			return rupees(whole - Math.round((whole * before) / line.quantity));
-		};
-		out.push({
-			...line,
-			quantity: pick.quantity,
-			taxableINR: share('taxableINR'),
-			cgstINR: share('cgstINR'),
-			sgstINR: share('sgstINR'),
-			igstINR: share('igstINR'),
-			totalINR: share('totalINR'),
-			outcome: pick.outcome ?? null,
-			unitCostINR: pick.unitCostINR ?? null,
-			layerId: null,
-			holdId: null,
-			delivery: false,
-			note: pick.note ?? '',
-		});
-	}
-	return out;
+	const left = runningLines(invoiceLines, goneBefore, takenBefore);
+	return picks.flatMap((pick) => {
+		const line = left.line(pick.lineId);
+		if (!line || pick.quantity <= 0) return [];
+		return [
+			{
+				...ofInvoiceLine(line, pick.quantity, left.pieces(line, pick.quantity)),
+				outcome: pick.outcome ?? null,
+				unitCostINR: pick.unitCostINR ?? null,
+				note: pick.note ?? '',
+			},
+		];
+	});
 }
 
-/** B10: lines lowered in price, the tax taken out of the amount at each line's own rate. No goods move. */
+/** How much a price adjustment lowers each piece of its line. */
+const loweredBy = (money: LineMoney, quantity: number): number => rupees(Math.round(paise(money.totalINR) / quantity));
+
+/**
+ * B10: lines lowered in price, the tax taken out of the amount as the line carries it. No goods move. `piecesCancelled`:
+ * pieces invoiced and cancelled before they left, credited as pieces are, at their share of what is left on the line. An
+ * amount above what its line has left is given as typed, for `linesOverTheirInvoice` to refuse.
+ */
 export function priceAdjustmentLines(
 	invoiceLines: readonly TaxInvoiceLine[],
 	picks: readonly { lineId: string; lowerByINR: number; piecesCancelled?: number }[],
-	interState: boolean,
+	goneBefore: ReadonlyMap<string, number> = new Map(),
+	takenBefore: ReadonlyMap<string, LineMoney> = new Map(),
 ): CreditNoteLine[] {
-	const out: CreditNoteLine[] = [];
-	for (const pick of picks) {
-		const line = invoiceLines.find((l) => l.lineId === pick.lineId);
-		if (!line || pick.lowerByINR <= 0) continue;
-		out.push({
+	const left = runningLines(invoiceLines, goneBefore, takenBefore);
+	return picks.flatMap((pick) => {
+		const line = left.line(pick.lineId);
+		if (!line || pick.lowerByINR <= 0) return [];
+		const pieces = pick.piecesCancelled;
+		const money = pieces
+			? left.pieces(line, pieces)
+			: (left.amount(line, pick.lowerByINR) ??
+				splitTax(pick.lowerByINR, line.ratePercent, paise(line.igstINR) > 0));
+		return [
+			{
+				...ofInvoiceLine(line, line.quantity, money),
+				unitPriceINR: loweredBy(money, line.quantity),
+				...(pieces ? { piecesCancelled: pieces } : {}),
+			},
+		];
+	});
+}
+
+/**
+ * A draft's lines by what its invoice has left now. A draft is worked out when it is made; another note of the invoice
+ * issued, cancelled or undone since changes what is left for it. So its money is worked out again when one of those
+ * happens and once more when it is issued: pieces at their share of what is left, a price cut at the amount agreed, as it
+ * is when its line has less left (`linesOverTheirInvoice` refuses it then). What happened to the pieces, their cost and
+ * the delivery line stay as the draft has them.
+ */
+export function linesByWhatIsLeft(
+	invoiceLines: readonly TaxInvoiceLine[],
+	draft: Pick<CreditNote, 'kind'> & { lines: readonly CreditNoteLine[] },
+	goneBefore: ReadonlyMap<string, number>,
+	takenBefore: ReadonlyMap<string, LineMoney>,
+): CreditNoteLine[] {
+	const left = runningLines(invoiceLines, goneBefore, takenBefore);
+	return draft.lines.map((line) => {
+		const invoiced = line.delivery ? undefined : left.line(line.lineId);
+		if (!invoiced) return line;
+		const pieces = piecesTaken(draft.kind, line);
+		const money = pieces ? left.pieces(invoiced, pieces) : left.amount(invoiced, line.totalINR);
+		if (!money) return line;
+		return {
 			...line,
-			unitPriceINR: rupees(Math.round(paise(pick.lowerByINR) / line.quantity)),
-			...splitTax(pick.lowerByINR, line.ratePercent, interState),
-			outcome: null,
-			unitCostINR: null,
-			layerId: null,
-			holdId: null,
-			delivery: false,
-			note: '',
-			...(pick.piecesCancelled ? { piecesCancelled: pick.piecesCancelled } : {}),
-		});
-	}
-	return out;
+			...money,
+			...(line.piecesCancelled ? { unitPriceINR: loweredBy(money, line.quantity) } : {}),
+		};
+	});
+}
+
+/** The invoice lines a note gives back more of than they have left, each with what is left of it. */
+export function linesOverTheirInvoice(
+	lines: readonly Pick<CreditNoteLine, 'lineId' | 'totalINR' | 'delivery'>[],
+	invoiceLines: readonly TaxInvoiceLine[],
+	takenBefore: ReadonlyMap<string, LineMoney>,
+): { sku: string; leftINR: number }[] {
+	return invoiceLines.flatMap((invoiced) => {
+		const own = lines.filter((line) => !line.delivery && line.lineId === invoiced.lineId);
+		const leftINR = lineLeft(invoiced, takenBefore.get(invoiced.lineId)).totalINR;
+		return paise(creditedByLines([{ lines: own }])) > paise(leftINR) ? [{ sku: invoiced.sku, leftINR }] : [];
+	});
 }
 
 /**
@@ -452,10 +526,12 @@ export interface NoteTotals {
 /**
  * What a tax invoice still has to give back: as its papers state it (its total less the totals of the credit notes
  * in force on it) and exactly (the same before any round off). The two differ by the paise the round offs moved.
+ * `before`: what those notes come to together, exactly and as their papers state it.
  */
 export interface InvoiceLeft {
 	leftINR: number;
 	leftExactINR: number;
+	before: PapersBefore;
 }
 
 export function invoiceLeft(
@@ -467,14 +543,30 @@ export function invoiceLeft(
 	return {
 		leftINR: rupees(paise(invoice.totalINR) - stated),
 		leftExactINR: rupees(paise(invoice.totalINR) - paise(invoice.roundOffINR) - exact),
+		before: { exactPaise: exact, totalPaise: stated },
 	};
 }
 
 /**
- * A note's totals from its lines, rounded to the rupee as its invoice was. OS-15 (audit verdict, 23 Dec 2026), with
- * `left` (what its invoice still has to give back): a note whose lines take everything the invoice has left takes
- * exactly what its papers have left, the note's Round off row taking the difference, so an invoice and its credit
- * notes always end at nothing; any other note rounds its own total, and never states more than is left.
+ * The whole rupees of a note on an invoice that has `left` to give back: nothing for pieces of ₹0, and nothing when the
+ * papers before it gave it all back. A draft for more than is left, by a rupee or more, is rounded alone: it is refused
+ * when it is issued, and says till then what was asked.
+ */
+function noteTotalPaise(exact: number, left: InvoiceLeft): number {
+	if (exact <= 0) return 0;
+	const stated = Math.max(0, paise(left.leftINR));
+	const over = exact - paise(left.leftExactINR);
+	if (over < 0) return Math.min(stated, runningTotalPaise(exact, left.before));
+	return over < 100 ? stated : wholeRupeePaise(exact);
+}
+
+/**
+ * A note's totals from its lines, rounded to the rupee as its invoice was. With `left` (what its invoice still has to
+ * give back), the running total of the invoice's notes is rounded, never each note alone, as for the tax invoices of one
+ * order (`runningTotalPaise`): ten pieces of ₹499.60 come back as ₹4,996 in ten notes, not as ₹5,000. Each note before it
+ * counts at the amount its paper says, so a note made after papers that were rounded alone puts the sum right in its own
+ * Round off row. A note whose lines take everything the invoice has left takes exactly what its papers have left (OS-15,
+ * audit verdict, 23 Dec 2026), so an invoice and its credit notes always end at nothing; no note states more than that.
  */
 export function noteTotals(
 	lines: readonly Pick<CreditNoteLine, 'taxableINR' | 'cgstINR' | 'sgstINR' | 'igstINR'>[],
@@ -486,11 +578,7 @@ export function noteTotals(
 	const sgst = sum((l) => l.sgstINR);
 	const igst = sum((l) => l.igstINR);
 	const exact = taxable + cgst + sgst + igst;
-	const own = wholeRupeePaise(exact);
-	const stated = left ? paise(left.leftINR) : null;
-	const takesAll = left !== null && exact > 0 && exact >= paise(left.leftExactINR);
-	const rounded =
-		stated === null || stated <= 0 ? own : takesAll ? closingTotalPaise(exact, stated) : Math.min(own, stated);
+	const rounded = left ? noteTotalPaise(exact, left) : wholeRupeePaise(exact);
 	return {
 		taxableINR: rupees(taxable),
 		cgstINR: rupees(cgst),

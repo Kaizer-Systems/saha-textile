@@ -103,6 +103,8 @@ export class ReturnForm {
 		this.checked() ? RETURN_REASONS.filter((reason) => kindFor(reason) === this.existing()?.kind) : RETURN_REASONS,
 	);
 	readonly entry = signal<PurchaseEntry | null>(null);
+	/** The entry's returns so far: what they took is off the bill before this one is worked out. */
+	private readonly returned = signal<readonly PurchaseReturn[]>([]);
 	readonly holdId = signal<string | null>(this.route.snapshot.queryParamMap.get('hold'));
 	/** Where the held pieces are, from Held pieces: they can only leave from there. */
 	private readonly heldAt = this.route.snapshot.queryParamMap.get('location');
@@ -129,17 +131,12 @@ export class ReturnForm {
 	);
 
 	readonly kind = computed(() => kindFor(this.reason()));
+	/** The return as the API works it out from the bill: null until its entry is read. */
 	readonly totals = computed(() => {
 		const entry = this.entry();
-		const rows = this.rows();
-		return computeReturnTotals(
-			entry?.taxType ?? 'none',
-			rows.map((row) => ({
-				quantity: unitsOf(row),
-				unitCostPerStockUnitINR: row.line.unitCostINR,
-				gstRatePct: row.line.gstRatePct,
-			})),
-		);
+		if (!entry) return null;
+		const picks = this.rows().map((row) => ({ entryLineId: row.line.entryLineId, quantity: unitsOf(row) }));
+		return computeReturnTotals(entry, picks, this.returned(), this.existing()?.id ?? null);
 	});
 	readonly picked = computed(() =>
 		this.rows()
@@ -253,9 +250,13 @@ export class ReturnForm {
 		const kept = this.entry()?.id === entryId ? this.locationId() : '';
 		const from = kept || doc?.locationId || this.heldAt || entry.locationId || '';
 		const locationId = this.places.pick(from) || from;
-		const lines = await firstValueFrom(
-			this.gateway.returnable(entryId, this.kind(), this.holdId(), doc?.id ?? null, locationId || null),
-		);
+		const [lines, returned] = await Promise.all([
+			firstValueFrom(
+				this.gateway.returnable(entryId, this.kind(), this.holdId(), doc?.id ?? null, locationId || null),
+			),
+			firstValueFrom(this.gateway.returnsForEntry(entryId)),
+		]);
+		this.returned.set(returned);
 		this.entry.set(entry);
 		this.locationId.set(locationId);
 		const typed = new Map((doc?.lines ?? []).map((line) => [line.entryLineId, line.quantity]));
@@ -387,9 +388,5 @@ export class ReturnForm {
 		const sent = (await popup.result.catch(() => null)) as PurchaseReturn | null;
 		void this.router.navigate(['/purchase-returns', saved.id]);
 		if (sent) this.notifier.showSuccess(this.transloco.translate('pr_sent', { number: sent.number ?? '' }));
-	}
-
-	valueOf(row: ReturnRow): number {
-		return Math.round(unitsOf(row) * row.line.unitCostINR * 100) / 100;
 	}
 }

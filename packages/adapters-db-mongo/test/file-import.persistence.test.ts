@@ -9,7 +9,7 @@ import {
 	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 import mongoose from 'mongoose';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { madeFile, readLetters, type MadeFile } from '../../core-domain/test/file-import-made-files';
 import { brokenRules, type Standing } from '../../core-domain/test/file-import-rules';
@@ -638,6 +638,32 @@ describe.skipIf(!hasMongoEnv())('files brought in (integration, rs0)', { timeout
 			await rows.drop(id);
 			await rows.drop(id);
 			expect(await rows.roomBytes(id)).toBe(0);
+		});
+
+		it('reads a page of those from their index, never the whole file', async () => {
+			const id = `imp_${run}page`;
+			await rows.open(id);
+			// Of every three rows one needs an answer, one is only marked and one is plain.
+			const all = Array.from({ length: 900 }, (_, at) =>
+				row(at + 1, at % 3 ? { marks: [mark('odd')], needs: at % 3 === 1 } : {}),
+			);
+			await step((context) => rows.insert(id, all, context));
+			const find = vi.spyOn(Object.getPrototypeOf(rowsPlace(id)), 'find');
+			const page = await rows.listed(id, { page: 2, pageSize: 20 });
+			const asked = find.mock.results.map(({ value }) => value as { clone(): { explain(): Promise<unknown> } });
+			find.mockRestore();
+			expect(page.map((one) => one.row)).toEqual(Array.from({ length: 20 }, (_, at) => 62 + at * 3));
+			expect(asked).toHaveLength(1);
+			const plan = (await asked[0]!.clone().explain()) as {
+				queryPlanner: { winningPlan: unknown };
+				executionStats: { totalKeysExamined: number; totalDocsExamined: number };
+			};
+			expect(JSON.stringify(plan.queryPlanner.winningPlan)).toContain('"IXSCAN"');
+			expect(JSON.stringify(plan.queryPlanner.winningPlan)).not.toContain('"SORT"');
+			// The two pages up to here, and at most one more on the way.
+			expect(plan.executionStats.totalKeysExamined).toBeLessThanOrEqual(41);
+			expect(plan.executionStats.totalDocsExamined).toBeLessThanOrEqual(41);
+			await rows.drop(id);
 		});
 
 		it('takes no other fault of the database for a place that is there already or not yet', async () => {

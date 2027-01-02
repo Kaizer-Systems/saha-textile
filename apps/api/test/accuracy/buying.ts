@@ -28,6 +28,9 @@ export interface TypedBill {
 	date: string;
 	/** The day the goods came, when it isn't the bill's own. */
 	goodsReceivedOn?: string;
+	/** The freight on the bill, with its own rate. */
+	freightINR?: number;
+	freightGstRatePct?: number;
 	lines: Bought[];
 }
 
@@ -44,6 +47,7 @@ export async function checkedBill(
 		billDate: bill.date,
 		goodsReceivedOn: bill.goodsReceivedOn ?? bill.date,
 		locationId: bill.locationId,
+		...(bill.freightINR ? { freightINR: bill.freightINR, freightGstRatePct: bill.freightGstRatePct } : {}),
 		lines: bill.lines.map(({ good: _good, missing: _missing, ...line }) => ({ gstRatePct: 5, ...line })),
 	};
 	const typed = await entries.create(PurchaseEntryWrite.parse(write), who);

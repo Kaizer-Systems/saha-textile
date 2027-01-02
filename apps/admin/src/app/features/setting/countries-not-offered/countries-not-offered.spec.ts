@@ -341,6 +341,7 @@ describe('Settings › Countries we don’t offer: Add, Edit and Remove', () => 
 				'Somebody took this country off the list. Close this and open the page again.',
 			],
 			[refusal(500, 'other'), 'The change was not saved. Please try again.'],
+			[refusal(0), 'The change was not saved. Please try again.'],
 		];
 		for (const [error, words] of cases) {
 			gateway.add.mockReturnValueOnce(throwError(() => error) as never);

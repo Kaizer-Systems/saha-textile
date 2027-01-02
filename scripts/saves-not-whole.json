@@ -442,7 +442,7 @@
 			"reason": "A migration is claimed before it begins and marked done after it. A release that finds one left running stops and says what to check, and a failed one runs again at the next release."
 		},
 		{
-			"in": ["seedDatabase", "seedFirstRun", "writeCatalogue"],
+			"in": ["seedDatabase", "seedFirstRun", "writeCatalogue", "upsertChanged"],
 			"reason": "The rows a new database begins with, each written only where it is missing or different, so running it again writes what a stop left out."
 		},
 		{
@@ -684,6 +684,14 @@
 		{
 			"in": ["ShopCheckoutService.takingOver"],
 			"reason": "Runs one step again with what was short. In between are saved only the bag's own repair and gateways' answers about the shopper's earlier orders, each whole by itself."
+		},
+		{
+			"in": ["StockCountsService.post"],
+			"reason": "What is saved first is the answer to which year a count's differences belong to, on a count that is still under review. It moves no stock, and pressing Post again asks for the answer and saves it anew."
+		},
+		{
+			"in": ["renameAdminUserPermissions"],
+			"reason": "A command run by hand that gives retired permission codes their new name, one record at a time: it only takes those that still hold an old code, so running it again does what a stop left out."
 		}
 	],
 	"each": [
@@ -976,7 +984,7 @@
 		"api/purchasing": {
 			"several": {
 				"PurchaseOrdersService.remove": 2,
-				"PurchaseOrdersService.send": 2
+				"PurchaseOrdersService.send": 3
 			},
 			"each": []
 		},

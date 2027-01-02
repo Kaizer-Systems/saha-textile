@@ -18,6 +18,7 @@ import {
 } from '@saha-textile/adapters-db-mongo';
 import {
 	AdminOrderCreate,
+	CouponWrite,
 	ManualPaymentWrite,
 	MoneyLandingWrite,
 	MoneyLeftRefundWrite,
@@ -30,6 +31,7 @@ import {
 	StatusChangeWrite,
 	type StockOutNote,
 	StockOutRowWrite,
+	type TaxInvoice,
 } from '@saha-textile/contracts';
 import { istDay, type NotificationMessage, type NotificationPort } from '@saha-textile/core-domain';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -39,9 +41,10 @@ import { AdminOrderCreateService } from '../src/admin-orders/admin-order-create.
 import { AdminOrdersService } from '../src/admin-orders/admin-orders.service';
 import { ReceiptUndoService } from '../src/admin-orders/receipt-undo.service';
 import { CompanyService } from '../src/company/company.service';
-import { invoicePaymentLine, notePaymentLine } from '../src/documents/payment-line';
+import { invoicePaymentLine } from '../src/documents/payment-line';
 import { NOTIFICATION_PORT } from '../src/infra/tokens';
 import { MoneyLandingService } from '../src/ledger/money-landing';
+import { CouponsService } from '../src/orders-setup/coupons.service';
 import { ReviewsService } from '../src/media/reviews.service';
 import { OpeningStockService } from '../src/purchasing/opening-stock.service';
 import { RefundVouchersService } from '../src/returns/refund-vouchers.service';
@@ -337,7 +340,7 @@ describe.skipIf(!canRun())('an order with a line left out whole on its stock-out
 		]);
 		expect((await stored(id)).moneyLeft?.settledAt).toBeTruthy();
 		// The one payment was for more than this invoice: it is named without an amount, and stays named as it was.
-		const [{ reference }] = (await new MongoOrderPaymentRepository().listByOrder(id)) as [{ reference: string }];
+		const reference = (await new MongoOrderPaymentRepository().listByOrder(id))[0]?.reference;
 		expect((await invoices(id)).map((invoice) => invoicePaymentLine(invoice, 0))).toEqual([
 			`Paid · Bank transfer · ref ${reference}`,
 		]);
@@ -415,11 +418,13 @@ describe.skipIf(!canRun())('an order with a line left out whole on its stock-out
 	});
 
 	it('says on each paper how it was paid, and nothing that comes later changes what it says', async () => {
-		const stores = { orders: new MongoAdminOrderRepository(), payments: new MongoOrderPaymentRepository() };
+		const payments = new MongoOrderPaymentRepository();
 		const lines = async (id: string) => ({
 			invoices: (await invoices(id)).map((invoice) => invoicePaymentLine(invoice, 0)),
 			notes: await Promise.all(
-				(await new MongoDebitNoteRepository().listForOrder(id)).map((note) => notePaymentLine(note, stores)),
+				(await new MongoDebitNoteRepository().listForOrder(id)).map((note) =>
+					service(app, ReturnsService).paymentLineOf(note),
+				),
 			),
 		});
 		const pay = async (id: string, amountINR: number, reference: string) =>
@@ -437,7 +442,7 @@ describe.skipIf(!canRun())('an order with a line left out whole on its stock-out
 		/** Two sarees in two parcels, the second at an extra ₹80 delivery: a supplementary invoice bills it. */
 		const inTwoParcels = async (between: (id: string) => Promise<unknown>) => {
 			const id = await paidOrder([tant, kurta]);
-			const [{ reference }] = (await stores.payments.listByOrder(id)) as [{ reference: string }];
+			const reference = (await payments.listByOrder(id))[0]?.reference;
 			await invoicedWithout(id, null);
 			const lineOf = (order: Order, item: Item) => order.lines.find((line) => line.sku === item.sku)?.lineId;
 			const order = await stored(id);
@@ -463,7 +468,7 @@ describe.skipIf(!canRun())('an order with a line left out whole on its stock-out
 		const covered = ['Paid · UPI ₹30.00 (ref UPI1), UPI ₹50.00 (ref UPI2)'];
 		expect(await lines(later.id)).toEqual({ invoices: [later.paid], notes: covered });
 		// One of them bounces afterwards, by the order page's own action, and the order owes its money again.
-		const upi = (await stores.payments.listByOrder(later.id)).find((payment) => payment.reference === 'UPI2');
+		const upi = (await payments.listByOrder(later.id)).find((payment) => payment.reference === 'UPI2');
 		await service(app, ReceiptUndoService).paymentBounced(
 			later.id,
 			upi?.id ?? '',
@@ -483,5 +488,42 @@ describe.skipIf(!canRun())('an order with a line left out whole on its stock-out
 			owedBeforeINR: 0,
 		});
 		expect(await lines(ahead.id)).toEqual({ invoices: [ahead.paid], notes: ['Paid · UPI · ref UPI3'] });
+	});
+
+	it('invoices an order a coupon pays for entirely, and says that there is nothing to pay', async () => {
+		await service(app, CouponsService).create(
+			CouponWrite.parse({
+				code: 'WHOLE-100',
+				title: 'The whole order',
+				kind: 'percentOff',
+				value: 100,
+				scope: { kind: 'wholeOrder' },
+			}),
+			OWNER_ID,
+		);
+		const { id } = await service(app, AdminOrderCreateService).create(
+			AdminOrderCreate.parse({
+				cart: {
+					buyer: { kind: 'person', customerId: 'cus_1' },
+					currency: 'INR',
+					lines: [{ productId: tant.productId, variationId: tant.variantId, quantity: 1 }],
+				},
+				delivery: { kind: 'new', address },
+				billing: null,
+				couponCodes: ['WHOLE-100'],
+				payment: { method: 'paymentLink' },
+				idempotencyKey: key(),
+			}),
+			ACTOR,
+			RIGHTS,
+		);
+		expect(await stored(id)).toMatchObject({ status: 'placed', paymentStatus: 'paid', totalINR: 0 });
+		await invoicedWithout(id, null);
+		const [invoice] = await invoices(id);
+		expect(invoice).toMatchObject({ totalINR: 0, paid: { payments: [], dueINR: 0 } });
+		expect(invoicePaymentLine(invoice as TaxInvoice, 0)).toBe(
+			'Nothing to pay: the discounts cover the whole order',
+		);
+		expect((await stored(id)).status).toBe('packed');
 	});
 });

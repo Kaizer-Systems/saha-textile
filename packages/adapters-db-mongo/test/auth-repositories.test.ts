@@ -784,8 +784,12 @@ describe.skipIf(!hasMongoEnv())('auth repositories (integration, rs0)', () => {
 			await repo.lockPinUntil(id, future);
 			await repo.recordSuccessfulLogin(id, at, 'pin');
 			expect((await repo.findAuthStateById(id))?.pinLockedUntil).toBe(future);
+			const changed = (await repo.findStanding(id))?.updatedAt;
 			await repo.recordSuccessfulLogin(id, at, 'password');
 			expect((await repo.findAuthStateById(id))?.pinLockedUntil).toBeNull();
+			// Signing in is no change of the account: an Edit user form somebody has open is not an older copy by it.
+			const row = await AdminUserModel.findById(id).lean().exec();
+			expect([row?.lastLoginAt, row?.updatedAt?.toISOString()]).toEqual([new Date(at), changed]);
 		});
 
 		it('removes a PIN', async () => {

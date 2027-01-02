@@ -1,4 +1,5 @@
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
+import { AuditLogModel, MongoAuditLogRepository } from '@saha-textile/adapters-db-mongo';
 import {
 	AuditLogListQuery,
 	type BusinessKind,
@@ -18,6 +19,7 @@ import type {
 } from '@saha-textile/core-domain';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
 import { AccountsTemplatesService } from '../src/accounts-templates/accounts-templates.service';
 import { AuditLogsService } from '../src/admin/audit-logs.service';
 import { CompanyService } from '../src/company/company.service';
@@ -28,15 +30,18 @@ import {
 	TRANSACTION_MANAGER,
 } from '../src/infra/tokens';
 import { BooksImportService } from '../src/ledger/books-import';
+import { CompanyWithBooksService } from '../src/ledger/company-with-books';
 import { LedgerService } from '../src/ledger/ledger.service';
 import { LocationsService } from '../src/locations/locations.service';
 import { bootOn, Books, canRun, key, OWNER_ID, owner, refusal, rs, service, shutDown } from './accuracy/boot';
+import { nothingOfItStays } from './accuracy/line-with-step';
 import { meanwhile } from './accuracy/meanwhile';
 
 /**
  * The type of a company never changes once its books exist (developer, 31 Dec 2026: "no company conversion in the
  * middle should be allowed"), whichever way it is tried, on the whole API and the replica set: a company of another type
- * starts in a new system. Until then it may be chosen, and a slip put right.
+ * starts in a new system. Until then it may be chosen, and a slip put right. The first save of the page sets the books up
+ * with the company, in one step.
  *
  *   MONGODB_URI=... MONGODB_DB_NAME=saha_textile_company_type_test RUN_DB_IT=1 pnpm --filter @saha-textile/api exec vitest run test/company-type-kept-replica-set.test.ts
  */
@@ -92,22 +97,31 @@ describe.skipIf(!canRun())('the type of a company once its books exist', { timeo
 		},
 		private_limited: { directors, cin },
 	};
+	const typed = (kind: BusinessKind, booksStartOn = START) =>
+		CompanyProfileWrite.parse({
+			kind,
+			legalName: 'Saha Textile (type)',
+			tradeName: 'Saha Textile',
+			pan: PAN,
+			booksStartOn,
+			...owners[kind],
+		});
 	const saveAs = async (kind: BusinessKind) => {
 		const saved = await company().profile();
-		return company().saveProfile(
-			CompanyProfileWrite.parse({
-				kind,
-				legalName: 'Saha Textile (type)',
-				tradeName: 'Saha Textile',
-				pan: PAN,
-				booksStartOn: START,
-				...owners[kind],
-			}),
-			OWNER_ID,
-			true,
-			saved.updatedAt,
-		);
+		return company().saveProfile(typed(kind), OWNER_ID, true, saved.updatedAt);
 	};
+	/** "Save and set up the books", over the copy the page was filled from. */
+	const saveWithBooks = (profile: CompanyProfileWrite, expectedUpdatedAt: string | null = null) =>
+		service(app, CompanyWithBooksService).save({ profile, expectedUpdatedAt }, owner);
+	/** What is put in once, on its first use, and stays: the templates the page shows, and the rule set a save reads. */
+	const pageRead = async () => {
+		await service(app, AccountsTemplatesService).library();
+		await service(app, AccountsTemplatesService).ruleSetEntries('RS-YEARS');
+	};
+	/** How many lines of the edit log tell of each of these actions. */
+	const lines = (...actions: string[]) =>
+		Promise.all(actions.map((action) => AuditLogModel.countDocuments({ action })));
+	const SAVED = ['company.profile.save', 'accounts.ledger.create', 'accounts.template.install'] as const;
 	const kind = async () => (await company().profile()).kind;
 	/** The owners' accounts and partners' ledgers the books hold, by name. */
 	const ledgers = async () => (await ledger().chart()).ledgers.map(({ name }) => name);
@@ -159,6 +173,64 @@ describe.skipIf(!canRun())('the type of a company once its books exist', { timeo
 		expect(await refusal(ledger().setUpBooks(OWNER_ID))).toBe('books_already_set_up');
 	});
 
+	it('is saved with its books in one step, and refused in its last part it leaves nothing of either', async () => {
+		await pageRead();
+		const had = await lines(...SAVED);
+		const first = () => saveWithBooks(typed('partnership'));
+		// The last part is the lines of the partners' own ledgers.
+		await nothingOfItStays([MongoAuditLogRepository.prototype, 'appendAll'], first);
+		expect([(await company().profile()).updatedAt, await lines(...SAVED)]).toEqual([null, had]);
+		expect(await service(app, AccountsTemplatesService).booksSetUp()).toBe(false);
+		// The same form sent again is saved: a partnership's books whole, with nothing of another type's.
+		expect(await first()).toMatchObject({ kind: 'partnership', booksStartOn: START });
+		const held = await ledgers();
+		expect(['Rina Das capital', 'Amit Sen capital'].map((name) => held.filter((one) => one === name))).toEqual([
+			['Rina Das capital'],
+			['Amit Sen capital'],
+		]);
+		expect([held.includes('Rent'), held.includes('Drawings')]).toEqual([true, false]);
+		expect(await service(app, AccountsTemplatesService).booksSetUp()).toBe(true);
+		expect(await refusal(saveAs('proprietorship'))).toBe(LOCKED);
+	});
+
+	it('is saved with its books once when the button is pressed twice at the same moment', async () => {
+		await pageRead();
+		const presses = await raceAtOnce(2, () => saveWithBooks(typed('partnership')));
+		expect(presses.filter(({ ok }) => ok)).toHaveLength(1);
+		const [lost] = presses.flatMap((one) => (one.ok ? [] : [one.error]));
+		expect(await refusal(Promise.reject(lost))).toBe('company_profile_changed');
+		const held = await ledgers();
+		expect(held.filter((name) => name === 'Rina Das capital')).toHaveLength(1);
+		const [saves, , installs] = await lines(...SAVED);
+		const installed = await AuditLogModel.distinct('entityId', { action: 'accounts.template.install' });
+		expect([saves, installs]).toEqual([1, installed.length]);
+		// Pressed once more after its answer got lost: the page is asked to read again, and nothing changes.
+		expect(await refusal(saveWithBooks(typed('partnership')))).toBe('company_profile_changed');
+		expect(await lines(...SAVED)).toEqual([saves, expect.any(Number), installs]);
+	});
+
+	it('gets its books with a save that also moves the day they start, or keeps the day it had', async () => {
+		const { updatedAt } = await saveAs('partnership');
+		await pageRead();
+		const later = () => saveWithBooks(typed('partnership', '2026-05-01'), updatedAt);
+		await nothingOfItStays([MongoAuditLogRepository.prototype, 'appendAll'], later);
+		expect((await company().profile()).booksStartOn).toBe(START);
+		expect((await later()).booksStartOn).toBe('2026-05-01');
+		expect(await service(app, AccountsTemplatesService).booksSetUp()).toBe(true);
+	});
+
+	it('is saved by itself when its books were set up meanwhile, and never as another type', async () => {
+		// The books are set up whole by somebody else just after this save has read which charts to start from.
+		const read = meanwhile(AccountsTemplatesService.prototype, 'startingChart', 'after', () =>
+			ledger().setUpBooks(OWNER_ID),
+		);
+		expect(await refusal(saveWithBooks(typed('partnership')))).toBe(LOCKED);
+		expect(read.calls()).toBeGreaterThan(1);
+		const [, , installs] = await lines(...SAVED);
+		expect((await saveWithBooks(typed('proprietorship'))).kind).toBe('proprietorship');
+		expect(await lines(...SAVED)).toEqual([1, 0, installs]);
+	});
+
 	it('has no exception for a one person company that becomes a private limited one', async () => {
 		await saveAs('private_limited_opc');
 		await ledger().setUpBooks(OWNER_ID);
@@ -185,12 +257,10 @@ describe.skipIf(!canRun())('the type of a company once its books exist', { timeo
 		);
 		await ledger().setUpBooks(OWNER_ID);
 		expect(read.calls()).toBeGreaterThan(1);
+		// The partnership's own, and nothing of the chart that was read first: that ledger is a proprietor's.
 		const held = await ledgers();
-		expect([await kind(), held.includes('Interest on capital'), held.includes('Rina Das capital')]).toEqual([
-			'partnership',
-			true,
-			true,
-		]);
+		const ofEach = ["Interest on partners' capital", 'Rina Das capital', 'Interest on capital'];
+		expect([await kind(), ofEach.map((name) => held.includes(name))]).toEqual(['partnership', [true, true, false]]);
 		expect(await refusal(saveAs('proprietorship'))).toBe(LOCKED);
 	});
 

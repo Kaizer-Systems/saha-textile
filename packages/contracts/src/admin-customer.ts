@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { SavedAddressWrite } from './address-book';
 import { EnglishName, Id, IsoDateTime, MAX_PAGE_SIZE, paginated } from './common';
 import { AddressInput, Customer, CustomerStatus } from './customer';
 import { NotificationChannel } from './notification';
@@ -87,6 +88,11 @@ export const CreateCustomerRequest = z.object({
 	phone: z.string().min(1).max(32),
 	status: CustomerStatus.exclude(['deleted']).optional(),
 	activationChannels: z.array(NotificationChannel).min(1),
+	/**
+	 * The addresses typed on the form, saved with the customer or not at all. Each is checked as one added later is, and a
+	 * refusal names its place in this list (`addresses.1.postalCode`). Of several marked as the default the last one is it.
+	 */
+	addresses: z.array(SavedAddressWrite).optional(),
 });
 export type CreateCustomerRequest = z.infer<typeof CreateCustomerRequest>;
 

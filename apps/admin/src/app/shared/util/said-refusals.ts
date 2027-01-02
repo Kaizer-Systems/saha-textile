@@ -32,8 +32,10 @@ export const SAID_REFUSALS: ReadonlySet<string> = new Set([
 	'customer_contact_change_unavailable',
 	'customer_identifier_taken',
 	'customer_not_found',
+	'customer_orders_open',
 	'customer_restore_email_taken',
 	'customer_restore_phone_taken',
+	'customer_wallet_has_money',
 	'deleted_customer_not_found',
 	'document_too_large',
 	'document_too_slow',
@@ -125,14 +127,35 @@ export const SAID_REFUSALS: ReadonlySet<string> = new Set([
 	'web_address_taken',
 ]);
 
+/** One part of a form a refusal names: the steps of its path (`addresses`, `1`, `postalCode`), why, and what the words need. */
+export interface RefusedPart {
+	path: readonly string[];
+	code: string;
+	params: Readonly<Record<string, string | number>>;
+}
+
+/** Every part a refusal names, in its order. A request check of `packages/contracts` sends its code as the message. */
+export function refusedParts(error: unknown): RefusedPart[] {
+	interface Issue extends Partial<Omit<RefusedPart, 'path'>> {
+		path?: unknown;
+		message?: string;
+	}
+	const body = (error as { error?: { error?: { issues?: Issue[] } } } | null)?.error?.error;
+	return (body?.issues ?? []).map(({ path, code, message = '', params = {} }) => ({
+		path: Array.isArray(path) ? path.map(String) : [],
+		code: code ?? message,
+		params,
+	}));
+}
+
+/** The field or part of the form a refusal names: the first step of its first issue's path; empty when it names none. */
+export const refusedField = (error: unknown): string => refusedParts(error)[0]?.path[0] ?? '';
+
 /**
  * A form made from an older copy of its record (API `refuseOlderCopy`), which names the field the copy travels in. The
  * pages that send a `revision` number have words of their own for it: an event, for one, also changes when it starts.
  */
-function namesItsCopy(error: unknown): boolean {
-	const body = (error as { error?: { error?: { issues?: { path?: unknown[] }[] } } }).error?.error;
-	return body?.issues?.[0]?.path?.[0] === 'expectedUpdatedAt';
-}
+const namesItsCopy = (error: unknown): boolean => refusedField(error) === 'expectedUpdatedAt';
 
 /** The word key of a refusal every page says the same way, by the code of its first issue; null for any other failure. */
 export function saidRefusalKey(error: unknown): string | null {

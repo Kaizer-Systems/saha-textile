@@ -16,6 +16,8 @@ import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 
+import { RuleImpactList } from './rule-impact';
+
 import type {
 	BusinessKind,
 	KeptChange,
@@ -26,9 +28,14 @@ import type {
 } from '@saha-textile/contracts';
 
 /** A template's words: a code the builder refuses with, else the failure. */
-export function templateWords(code: string, translate: (key: string) => string): string {
+export function templateWords(
+	code: string,
+	translate: (key: string, params?: { name: string }) => string,
+	nameOf = (key: string) => key,
+): string {
+	const [problem, key = ''] = code.split(':');
 	return /^(template_|duplicate_template_code|law_updates_changed|books_not_set_up)/.test(code)
-		? translate(`at_problem_${code.split(':')[0]}`)
+		? translate(`at_problem_${problem}`, { name: nameOf(key) })
 		: translate('at_action_failed');
 }
 
@@ -38,12 +45,12 @@ const dayWords = (error: unknown, words: Words): string | null =>
 	dateRefusal(error, (key, params) => words.translate(key, params));
 
 /** Everything a template's save or publishing was refused for, a sentence each; a day's own sentence says it all. */
-export function templateRefusals(error: unknown, words: Words): string[] {
+export function templateRefusals(error: unknown, words: Words, nameOf?: (key: string) => string): string[] {
 	const day = dayWords(error, words);
 	if (day) return [day];
 	const codes = apiIssues(error).map((issue) => issue.message);
-	const say = (key: string) => words.translate(key);
-	return codes.length ? codes.map((code) => templateWords(code, say)) : [say('at_action_failed')];
+	const say = (key: string, params?: { name: string }) => words.translate<string>(key, params);
+	return codes.length ? codes.map((code) => templateWords(code, say, nameOf)) : [say('at_action_failed')];
 }
 
 const blank = (): TemplateNew => ({
@@ -64,7 +71,7 @@ const blank = (): TemplateNew => ({
  */
 @Component({
 	selector: 'app-accounts-templates-page',
-	imports: [PageWrapper, TranslocoModule, FormsModule, RouterLink],
+	imports: [PageWrapper, TranslocoModule, FormsModule, RouterLink, RuleImpactList],
 	templateUrl: './accounts-templates-page.html',
 })
 export class AccountsTemplatesPage {
@@ -150,7 +157,7 @@ export class AccountsTemplatesPage {
 	private words(error: unknown): string {
 		return (
 			dayWords(error, this.transloco) ??
-			templateWords(apiProblem(error, ''), (key) => this.transloco.translate(key))
+			templateWords(apiProblem(error, ''), (key, params) => this.transloco.translate(key, params))
 		);
 	}
 

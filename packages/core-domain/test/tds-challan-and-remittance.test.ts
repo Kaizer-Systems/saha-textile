@@ -31,6 +31,18 @@ describe('a TDS challan (C-12, F-19)', () => {
 		]);
 	});
 
+	it('pays the partners’ part from the ledger the year’s closing holds their TDS on (R2-14)', () => {
+		expect(tdsChallanPosting(12_000, { id: 'led_hdfc' }, null, 1_200_000)).toEqual([
+			{ ledger: { role: 'tds_payable_partners' }, debitPaise: 1_200_000 },
+			{ ledger: { id: 'led_hdfc' }, creditPaise: 1_200_000 },
+		]);
+		expect(tdsChallanPosting(12_500, { id: 'led_hdfc' }, null, 1_200_000)).toEqual([
+			{ ledger: { role: 'tds_payable' }, debitPaise: 50_000 },
+			{ ledger: { role: 'tds_payable_partners' }, debitPaise: 1_200_000 },
+			{ ledger: { id: 'led_hdfc' }, creditPaise: 1_250_000 },
+		]);
+	});
+
 	it('pays its month’s deductions of the section oldest first, as far as the month’s challans reach', () => {
 		const d = (id: string, date: string, amountINR: number, over: Record<string, unknown> = {}) => ({
 			id,

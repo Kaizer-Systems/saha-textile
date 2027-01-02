@@ -218,6 +218,25 @@ export interface AuditInput {
 	diffs?: AuditFieldDiff[];
 }
 
+/** One audit row, in the retention tier the books need: purchases and stock are financial records. */
+export const purchasingRecord = (input: AuditInput): AuditLog => ({
+	id: `audit_${randomUUID()}`,
+	actorUserId: input.actor,
+	targetUserId: null,
+	audience: 'admin',
+	action: input.action,
+	entityType: input.entityType,
+	entityId: input.entityId,
+	severity: 'info',
+	retentionTier: 'financial_security',
+	diffs: input.diffs ?? [],
+	metadata: { text: input.text, ...(input.facts ?? {}) },
+	requestId: null,
+	ipHash: null,
+	userAgentHash: null,
+	createdAt: new Date().toISOString(),
+});
+
 export { STAFF_NAMES_TOPIC } from '../common/change-topics';
 /** The longest a copy shows an old name, even if every change signal were lost. */
 export const STAFF_NAMES_MAX_AGE_MS = 5 * 60_000;
@@ -363,6 +382,17 @@ export class PurchasingSupport {
 		return this.transactions.withTransaction(work);
 	}
 
+	/** A document saved over the version that was read, and its line in the edit log: one step, so neither is there alone. */
+	savedWithLine(save: (context: TransactionContext) => Promise<number>, line: AuditInput): Promise<number> {
+		return this.guardStale(() =>
+			this.inTransaction(async (context) => {
+				const version = await save(context);
+				await this.record(line, context);
+				return version;
+			}),
+		);
+	}
+
 	/** The step that adds a record, once for one opening of the form it came from (`addingOnce`). */
 	adding<T>(
 		kind: OnceKind,
@@ -436,29 +466,11 @@ export class PurchasingSupport {
 	}
 
 	/**
-	 * One audit row, in the retention tier the books need (purchases and stock are financial
-	 * records). Written inside the caller's transaction when it has one, so a rolled-back post
-	 * leaves no sentence claiming it happened.
+	 * Adds one audit row. Written inside the caller's transaction when it has one, so a rolled-back post leaves no
+	 * sentence claiming it happened.
 	 */
 	async record(input: AuditInput, context?: TransactionContext): Promise<void> {
-		const entry: AuditLog = {
-			id: `audit_${randomUUID()}`,
-			actorUserId: input.actor,
-			targetUserId: null,
-			audience: 'admin',
-			action: input.action,
-			entityType: input.entityType,
-			entityId: input.entityId,
-			severity: 'info',
-			retentionTier: 'financial_security',
-			diffs: input.diffs ?? [],
-			metadata: { text: input.text, ...(input.facts ?? {}) },
-			requestId: null,
-			ipHash: null,
-			userAgentHash: null,
-			createdAt: new Date().toISOString(),
-		};
-		await this.auditLog.append(entry, context);
+		await this.auditLog.append(purchasingRecord(input), context);
 	}
 
 	/** A document's Activity tab: its audit sentences, oldest first, with who wrote them. */

@@ -42,11 +42,13 @@ const keys = (path: Keys['path'], over: Partial<Keys> = {}): Keys => ({
 	testedAt: null,
 	testOk: null,
 	testMessage: null,
+	savedAt: null,
 	...over,
 });
 const view = (patch: Partial<EDocSettings> = {}, over: Partial<EDocSettingsView> = {}): EDocSettingsView => ({
 	gstin: '19DBYPS6736R1ZZ',
 	keysAvailable: true,
+	eInvoiceLimit: { limitINR: 50_000_000, since: '2017-18' },
 	settings: {
 		gstin: '19DBYPS6736R1ZZ',
 		eInvoicePath: 'manual',
@@ -238,6 +240,7 @@ describe('a path’s keys (EI2, AE2, AE3)', () => {
 			clientId: 'client-1',
 			clientSecret: 'secret',
 			publicKeyPem: '-----BEGIN PUBLIC KEY-----',
+			expectedUpdatedAt: null,
 		});
 		expect(notifier.showSuccess).toHaveBeenCalledWith('edoc_keys_saved');
 		expect([page.password(), page.clientSecret(), page.clientId()]).toEqual(['', '', ' client-1 ']);
@@ -263,6 +266,28 @@ describe('a path’s keys (EI2, AE2, AE3)', () => {
 		await page.saveKeys();
 		expect(notifier.showError).toHaveBeenLastCalledWith('edoc_save_failed');
 		expect([page.password(), page.saving()]).toEqual(['pw', false]);
+	});
+
+	it('names the keys it was filled from, goes on from its own save, and keeps what was typed when they are older', async () => {
+		const at = (hour: number) => `2026-12-30T0${hour}:00:00.000Z`;
+		const mine = view({ keys: [keys('irpProvider', { savedAt: at(2) }), keys('irpDirect')] });
+		const stale = { code: 'stale_revision', path: ['expectedUpdatedAt'], message: 'Someone else saved this first' };
+		const saveKeys = vi
+			.fn()
+			.mockReturnValueOnce(of(mine))
+			.mockReturnValueOnce(throwError(() => ({ error: { error: { issues: [stale] } } })));
+		const { page, notifier } = await opened(view({ keys: [keys('irpProvider', { savedAt: at(1) })] }), {
+			saveKeys,
+		});
+		const named = () => (saveKeys.mock.lastCall?.[0] as { expectedUpdatedAt: string }).expectedUpdatedAt;
+		page.openKeys('irpProvider');
+		await page.saveKeys();
+		expect(named()).toBe(at(1));
+		page.userName.set('typed');
+		await page.saveKeys();
+		expect(named()).toBe(at(2));
+		expect(notifier.showError).toHaveBeenLastCalledWith('ship_err_stale_revision');
+		expect([page.userName(), page.keysPath()]).toEqual(['typed', 'irpProvider']);
 	});
 
 	it('tests a path’s keys, and removes them, closing their form when it is that path’s', async () => {
@@ -294,6 +319,7 @@ describe('a path’s keys (EI2, AE2, AE3)', () => {
 			environment: 'sandbox',
 			baseUrl: 'https://clientbasic.mastersindia.co',
 			userName: 'api',
+			expectedUpdatedAt: null,
 		});
 		const reader = await opened(view({ keys: [keys('irpDirect')] }), {}, ['setting.index']);
 		reader.page.openKeys('irpDirect');

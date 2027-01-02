@@ -6,6 +6,7 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
+import { limitSaid } from '@core/company/limit-said';
 import { dateRefusal } from '@core/date-rules/date-refusal';
 import { EDOC_KEYS, EDocsGateway, type EDocSettingsView } from '@core/edocs/edocs.gateway';
 import { apiProblem } from '@core/purchasing/purchasing-format';
@@ -13,12 +14,14 @@ import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { DateBox } from '@shared/ui/date-box/date-box';
+import { saidRefusalKey } from '@shared/util/said-refusals';
 import { revealOpened } from '@shared/utils/reveal-opened';
 
 import type {
 	AutomaticEDocPath,
 	EDocEnvironment,
 	EDocProvider,
+	EDocSettings,
 	EInvoicePath,
 	EWayBillPath,
 } from '@saha-textile/contracts';
@@ -52,6 +55,9 @@ const SANDBOX_URL: Partial<Record<EDocProvider, string>> = {
 	nicIrp: 'https://einv-apisandbox.nic.in',
 	mastersIndia: 'https://clientbasic.mastersindia.co',
 };
+
+const keysIn = (settings: EDocSettings | null, path: AutomaticEDocPath) =>
+	settings?.keys.find((k) => k.path === path) ?? null;
 
 /**
  * Settings › E-invoice and e-way bill (accounts brief addendum 2, EI1 and EI2; owner-approved 2026-11-23, AE1–AE9).
@@ -98,6 +104,8 @@ export class EDocSettingsPage {
 	readonly clientId = signal('');
 	readonly clientSecret = signal('');
 	readonly publicKeyPem = signal('');
+	/** When the keys on the form were saved, by path: a save names that copy. */
+	private readonly keysSavedAt = new Map<AutomaticEDocPath, string | null>();
 
 	constructor() {
 		effect(() => {
@@ -113,8 +121,16 @@ export class EDocSettingsPage {
 		});
 	}
 
+	/** The turnover above which e-invoices are asked for today, in words, and the first year that counts. */
+	turnoverLimit(): { limit: string; since: string } | null {
+		const inForce = this.query.data()?.eInvoiceLimit;
+		if (!inForce) return null;
+		const limit = limitSaid(inForce.limitINR, (key, params) => this.transloco.translate(key, params));
+		return { limit, since: inForce.since };
+	}
+
 	keysOf(path: AutomaticEDocPath) {
-		return this.settings()?.keys.find((k) => k.path === path) ?? null;
+		return keysIn(this.settings(), path);
 	}
 
 	/** The status pill of a path row (EI2). */
@@ -147,6 +163,7 @@ export class EDocSettingsPage {
 		const keys = this.keysOf(path);
 		const provider = keys?.provider ?? PATH_PROVIDERS[path][0]!;
 		this.keysPath.set(path);
+		this.keysSavedAt.set(path, keys?.savedAt ?? null);
 		this.provider.set(provider);
 		this.environment.set(keys?.environment ?? 'sandbox');
 		this.baseUrl.set(keys?.baseUrl ?? SANDBOX_URL[provider] ?? '');
@@ -176,7 +193,7 @@ export class EDocSettingsPage {
 			return true;
 		} catch (error) {
 			const code = apiProblem(error, '');
-			const key = code.startsWith('edoc_') ? code.split(':')[0]! : 'edoc_save_failed';
+			const key = code.startsWith('edoc_') ? code.split(':')[0]! : (saidRefusalKey(error) ?? 'edoc_save_failed');
 			const day = dateRefusal(error, (word, params) => this.transloco.translate(word, params));
 			this.notifier.showError(day ?? this.transloco.translate(key));
 			return false;
@@ -208,23 +225,25 @@ export class EDocSettingsPage {
 	async saveKeys(): Promise<void> {
 		const path = this.keysPath();
 		if (!path || !this.canEdit()) return;
-		const ok = await this.run(
-			() =>
-				firstValueFrom(
-					this.gateway.saveKeys({
-						path,
-						provider: this.provider(),
-						environment: this.environment(),
-						baseUrl: this.baseUrl().trim(),
-						userName: this.userName().trim(),
-						...(this.password() ? { password: this.password() } : {}),
-						...(this.clientId() ? { clientId: this.clientId().trim() } : {}),
-						...(this.clientSecret() ? { clientSecret: this.clientSecret() } : {}),
-						...(this.publicKeyPem() ? { publicKeyPem: this.publicKeyPem().trim() } : {}),
-					}),
-				),
-			'edoc_keys_saved',
-		);
+		const ok = await this.run(async () => {
+			const view = await firstValueFrom(
+				this.gateway.saveKeys({
+					path,
+					provider: this.provider(),
+					environment: this.environment(),
+					baseUrl: this.baseUrl().trim(),
+					userName: this.userName().trim(),
+					...(this.password() ? { password: this.password() } : {}),
+					...(this.clientId() ? { clientId: this.clientId().trim() } : {}),
+					...(this.clientSecret() ? { clientSecret: this.clientSecret() } : {}),
+					...(this.publicKeyPem() ? { publicKeyPem: this.publicKeyPem().trim() } : {}),
+					expectedUpdatedAt: this.keysSavedAt.get(path) ?? null,
+				}),
+			);
+			// The form stays open: its next save goes on from these.
+			this.keysSavedAt.set(path, keysIn(view.settings, path)?.savedAt ?? null);
+			return view;
+		}, 'edoc_keys_saved');
 		if (ok) {
 			this.password.set('');
 			this.clientSecret.set('');

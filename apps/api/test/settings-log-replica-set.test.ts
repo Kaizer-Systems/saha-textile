@@ -13,6 +13,7 @@ import {
 	GiftCardOccasionWrite,
 	GiftCardSettingsWrite,
 	HomeHeroLayout,
+	LocationUpdate,
 	LocationWrite,
 	OrderRoutingSettingsWrite,
 } from '@saha-textile/contracts';
@@ -127,9 +128,9 @@ describe.skipIf(!canRun())('the edit log of the settings', { timeout: 60_000 }, 
 			field: 'socials.instagram',
 			value: (n) => `https://instagram.com/shop${n}`,
 			save: async (n) => {
-				const kit = await brand().settingsValue();
+				const { loaderUrls: _urls, updatedAt, ...kit } = await brand().adminView();
 				const socials = { ...kit.socials, instagram: `https://instagram.com/shop${n}` };
-				return brand().save({ ...kit, socials }, OWNER_ID);
+				return brand().save({ ...kit, socials, expectedUpdatedAt: updatedAt }, OWNER_ID);
 			},
 			now: async () => (await brand().settingsValue()).socials.instagram,
 		},
@@ -152,7 +153,7 @@ describe.skipIf(!canRun())('the edit log of the settings', { timeout: 60_000 }, 
 			value: (n) => `Shop ${n}`,
 			save: async (n) => {
 				const { updatedAt, ...now } = (await store()) as { name: string; updatedAt?: string };
-				const write = LocationWrite.parse({ ...now, name: `Shop ${n}`, expectedUpdatedAt: updatedAt });
+				const write = LocationUpdate.parse({ ...now, name: `Shop ${n}`, expectedUpdatedAt: updatedAt });
 				return places().update(storeId, write, OWNER_ID);
 			},
 			now: async () => (await store()).name,
@@ -192,7 +193,11 @@ describe.skipIf(!canRun())('the edit log of the settings', { timeout: 60_000 }, 
 			save: async (n) => {
 				const now = await gifts().settings();
 				return gifts().saveSettings(
-					GiftCardSettingsWrite.parse({ ...now, maxINR: 60_000 + 100 * n }),
+					GiftCardSettingsWrite.parse({
+						...now,
+						maxINR: 60_000 + 100 * n,
+						expectedUpdatedAt: now.updatedAt,
+					}),
 					OWNER_ID,
 				);
 			},
@@ -294,8 +299,10 @@ describe.skipIf(!canRun())('the edit log of the settings', { timeout: 60_000 }, 
 	const keysRow = async () => getMongoose().connection.collection('edocKeys').findOne({});
 
 	it('names the portals’ keys and never shows one', async () => {
-		const save = (over: Partial<typeof KEYS>) =>
-			edocs().saveKeys(EDocKeysWrite.parse({ ...KEYS, ...over }), OWNER_ID);
+		const save = async (over: Partial<typeof KEYS>) => {
+			const expectedUpdatedAt = (await edocs().view()).settings?.keys[0]?.savedAt ?? null;
+			return edocs().saveKeys(EDocKeysWrite.parse({ ...KEYS, ...over, expectedUpdatedAt }), OWNER_ID);
+		};
 		const [first] = await added('edoc_keys', () => save({}));
 		expect(first).toMatchObject({
 			action: 'settings.edocs.keys_save',
@@ -440,7 +447,7 @@ describe.skipIf(!canRun())('the edit log of the settings', { timeout: 60_000 }, 
 			GiftCardDesignWrite.parse({ occasionId: puja.id, name: { en: name }, textTone: 'light', live: true });
 		const red = await gifts().addDesign(designOf('Red'), OWNER_ID);
 		const gold = await gifts().addDesign(designOf('Gold'), OWNER_ID);
-		const art = GiftCardArt.parse({
+		const { version: _given, ...art } = GiftCardArt.parse({
 			version: 1,
 			assetId: 'med_art',
 			masterKey: 'gift-cards/art/1',
@@ -448,21 +455,29 @@ describe.skipIf(!canRun())('the edit log of the settings', { timeout: 60_000 }, 
 			height: 1292,
 			at: '2026-12-31T00:00:00.000Z',
 		});
-		// Its name is changed while its picture is being made: both stay.
-		const [change] = await added('gift_card_design', () =>
-			gifts().updateDesign(red.id, { ...designOf('Crimson'), expectedUpdatedAt: red.updatedAt }, OWNER_ID),
+		/** The design's form, filled from what is stored now, with a new picture. */
+		const change = async (name: string) => {
+			const { updatedAt } = await gifts().design(red.id);
+			const write = { ...designOf(name), expectedUpdatedAt: updatedAt };
+			return gifts().updateDesign(red.id, write, OWNER_ID, new Date(), art);
+		};
+		const [line, ...more] = await added('gift_card_design', () => change('Crimson'));
+		expect(more).toEqual([]);
+		expect(line).toMatchObject({ action: 'settings.gift_card_design.update', metadata: { name: 'Crimson' } });
+		expect(line?.diffs).toHaveLength(2);
+		expect(line?.diffs).toEqual(
+			expect.arrayContaining([
+				{ field: 'name.en', before: 'Red', after: 'Crimson' },
+				{ field: 'art', before: null, after: 1 },
+			]),
 		);
-		expect(change?.diffs).toEqual([{ field: 'name.en', before: 'Red', after: 'Crimson' }]);
-		const [picture] = await added('gift_card_design', () => gifts().saveArt(red.id, art, OWNER_ID));
-		expect(picture).toMatchObject({
-			action: 'settings.gift_card_design.picture',
-			metadata: { name: 'Crimson' },
-			diffs: [{ field: 'art', before: null, after: 1 }],
-		});
-		expect(await gifts().design(red.id)).toMatchObject({ name: { en: 'Crimson' }, art: { version: 1 } });
 		trailAway();
-		await expect(gifts().saveArt(red.id, { ...art, version: 2 }, OWNER_ID)).rejects.toThrow('the server stopped');
-		expect(await gifts().design(red.id)).toMatchObject({ art: { version: 1 }, history: [] });
+		await expect(change('Scarlet')).rejects.toThrow('the server stopped');
+		expect(await gifts().design(red.id)).toMatchObject({
+			name: { en: 'Crimson' },
+			art: { version: 1 },
+			history: [],
+		});
 		const swapped = { ids: [gold.id, red.id], expectedIds: [red.id, gold.id] };
 		const [placed] = await added('gift_card_design', () => gifts().reorderDesigns(swapped, OWNER_ID));
 		expect(placed?.diffs).toEqual([{ field: 'order', before: ['Crimson', 'Gold'], after: ['Gold', 'Crimson'] }]);

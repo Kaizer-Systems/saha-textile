@@ -45,18 +45,11 @@ export const COPIED_VALUES: Readonly<Record<string, CopiedValue>> = {
 		'adminUsers.displayName',
 		`${API}/documents/document-signatures.service.ts`,
 	),
-	'insightCharts.ownerName': open('adminUsers.displayName', `${STORE}/insights.repository.ts`, 'Shows the old name.'),
-	'insightBoards.ownerName': open('adminUsers.displayName', `${STORE}/insights.repository.ts`, 'Shows the old name.'),
-	'reportDefinitions.createdByName': open(
-		'adminUsers.displayName',
-		`${API}/reports/report-builder.service.ts`,
-		'Shows the old name.',
-	),
-	'voucherDrafts.createdByName': open(
-		'adminUsers.displayName',
-		`${API}/ledger/ledger.service.ts`,
-		'Shows the old name.',
-	),
+	// The four below are never shown while the account is there: the pages read the name it has now (`adminNames`).
+	'insightCharts.ownerName': asIssued('adminUsers.displayName', `${STORE}/insights.repository.ts`),
+	'insightBoards.ownerName': asIssued('adminUsers.displayName', `${STORE}/insights.repository.ts`),
+	'reportDefinitions.createdByName': asIssued('adminUsers.displayName', `${API}/reports/report-builder.service.ts`),
+	'voucherDrafts.createdByName': asIssued('adminUsers.displayName', `${API}/ledger/ledger.service.ts`),
 	'oldDaySignOffs.byName': asIssued('adminUsers.displayName', `${API}/cash/cash.service.ts`),
 	'employees.salaryHistory.acceptedByName': asIssued('adminUsers.displayName', `${API}/payroll/salary-revisions.ts`),
 
@@ -74,6 +67,7 @@ export const COPIED_VALUES: Readonly<Record<string, CopiedValue>> = {
 	'products.basePriceINR': sameStep('productVariants.priceINR', `${API}/catalog/catalog.service.ts`),
 	'products.onSale': sameStep('productVariants.salePriceINR', `${API}/catalog/catalog.service.ts`),
 	// Visitors follow the row for the old address (`seoRedirects`), which is pointed at the replacement's new address.
+	'productDrafts.assetIds': sameStep('productDrafts.form', `${STORE}/product-draft.repository.ts`),
 	'products.replacementTarget.path': asIssued('products.slug', `${API}/catalog/catalog.service.ts`),
 	'categories.path': sameStep('categories.name', `${API}/catalog/taxonomy.service.ts`),
 	'categories.ancestors': sameStep('categories.parentId', `${API}/catalog/taxonomy.service.ts`),
@@ -185,7 +179,11 @@ export const COPIED_VALUES: Readonly<Record<string, CopiedValue>> = {
 	orderReturns: asIssued('orders, taxInvoices', `${API}/returns/returns.service.ts`),
 	creditNotes: asIssued('taxInvoices, orders', `${API}/returns/returns.service.ts`),
 	'creditNotes.refund': asIssued('giftCardLots.paidINR', `${API}/returns/returns.service.ts`),
+	// What the order held for the extra charge when its note was made, for the supplementary invoice's Payment line.
+	'debitNotes.paidAhead': asIssued('payments, orders', `${API}/invoicing/books-documents.service.ts`),
 	debitNotes: asIssued('taxInvoices, orders', `${API}/invoicing/books-documents.service.ts`),
+	// How the order had been paid when its invoice was made, for the invoice's Payment line.
+	'taxInvoices.paid': asIssued('payments, orders', `${API}/invoicing/invoices.service.ts`),
 	'taxInvoices.credit.settledOn': queue(
 		'orders.balance',
 		`${STORE}/ledger.repository.ts`,
@@ -258,6 +256,8 @@ export const COPIED_VALUES: Readonly<Record<string, CopiedValue>> = {
 	),
 	'stockCounts.posting': sameStep('stockAdjustments.number', `${API}/purchasing/stock-counts.service.ts`),
 	'stockCounts.reversal': sameStep('stockAdjustments.number', `${API}/purchasing/stock-count-undo.service.ts`),
+	'stockCounts.uncountedGiven': asIssued('adminUsers.displayName', `${API}/purchasing/stock-counts.service.ts`),
+	'stockCounts.yearEnd': asIssued('adminUsers.displayName', `${API}/purchasing/stock-counts.service.ts`),
 	'stockCounts.zeroLinesConfirmed': asIssued('adminUsers.displayName', `${API}/purchasing/stock-counts.service.ts`),
 	stockHolds: asIssued('products.title, productVariants.sku', `${API}/admin-orders/piece-holds.ts`),
 	stockTransfers: asIssued('locations, products, orders', `${API}/transfers/transfers.service.ts`),
@@ -322,11 +322,7 @@ export const COPIED_VALUES: Readonly<Record<string, CopiedValue>> = {
 		`${API}/ledger/ledger.service.ts`,
 	),
 	ledgerEntries: asIssued('orders.orderNumber, expenseBills.number', `${API}/ledger/books-posting.ts`),
-	'ledgers.name': open(
-		'bankAccounts.shortName, cashBoxes.name',
-		`${API}/cash/cash.service.ts`,
-		'A renamed location keeps its old name in the box’s ledger until Cash settings are saved.',
-	),
+	'ledgers.name': sameStep('bankAccounts.shortName, cashBoxes.name, locations.name', `${API}/cash/cash.service.ts`),
 	tdsDeductions: asIssued('suppliers.legalName', `${API}/ledger/tds.service.ts`),
 	tdsReceivables: asIssued('businesses.legalName', `${API}/ledger/tds.service.ts`),
 	'tdsFilings.returns': asIssued('adminUsers.displayName', `${API}/ledger/tds-filing.service.ts`),

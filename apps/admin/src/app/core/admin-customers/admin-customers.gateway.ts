@@ -2,6 +2,8 @@ import type { HttpContext } from '@angular/common/http';
 
 import { Observable } from 'rxjs';
 
+import type { SavedAddressWrite } from '@saha-textile/contracts';
+
 export type CustomerStatus = 'active' | 'pending' | 'disabled' | 'locked' | 'deleted';
 
 export type NotificationChannel = 'email' | 'sms' | 'whatsapp';
@@ -59,6 +61,8 @@ export interface CreateCustomerInput {
 	phone: string;
 	status?: Exclude<CustomerStatus, 'deleted'>;
 	activationChannels: NotificationChannel[];
+	/** The addresses typed with a new customer: saved with them in one step, or not at all. */
+	addresses?: SavedAddressWrite[];
 }
 
 export interface UpdateCustomerInput {

@@ -297,6 +297,20 @@ describe('the newsletter for guests (consent brief, 23 Dec 2026)', () => {
 		expect(await code(h.newsletter.confirm(stop, meta))).toBe('newsletter_link_invalid');
 	});
 
+	it('says yes for no other email than the one asked: an account’s email changed at that very moment is refused', async () => {
+		const h = await harness();
+		h.customers.add(customerFixture());
+		const moved = customerFixture({ email: 'new@example.com' });
+		const hold = vi.spyOn(h.customers, 'hold');
+		hold.mockResolvedValueOnce(moved);
+		expect(await code(h.newsletter.subscribe({}, 'cus_1', meta))).toBe('offers_address_changed');
+		// Typed by somebody signed out: the account's owner confirms by the link.
+		await h.newsletter.subscribe({ email: 'riya@example.com' }, null, meta);
+		hold.mockResolvedValueOnce(moved);
+		expect(await code(h.newsletter.confirm(h.confirmToken(), meta))).toBe('newsletter_link_invalid');
+		expect(h.rows()).toEqual([]);
+	});
+
 	it('turns email offers on at once when signed in: no email, no coupon', async () => {
 		const h = await harness();
 		h.customers.add(customerFixture());

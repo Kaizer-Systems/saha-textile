@@ -247,6 +247,7 @@ export class CounterExchangeService {
 				{ how: 'by_hand', method: 'cash', ledgerId: till, reference: `CASH ${note.number}` },
 				actorId,
 				now,
+				principal,
 			);
 			const done = {
 				creditNoteId: note.id,

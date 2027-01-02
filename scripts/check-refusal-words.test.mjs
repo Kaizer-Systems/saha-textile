@@ -7,6 +7,7 @@ import { after, describe, test } from 'node:test';
 import {
 	checkSentences,
 	codesGivenBy,
+	ELSEWHERE,
 	judge,
 	notAllowed,
 	plainCodes,
@@ -39,6 +40,13 @@ const FILES = {
 		}
 		export function read(text: string) {
 			if (!text) throw new Error('file_unreadable');
+		}
+		export function lineProblems(gone: string[], empty: boolean): string[] {
+			const own = !empty ? [] : gone.length ? ['lines_mixed'] : ['lines_empty'];
+			return [...gone.map((key) => \`line_gone:\${key}\`), ...own];
+		}
+		export function unknownProblems(rows: { code: string }[]) {
+			return rows.map(({ code }) => code);
 		}`,
 	'apps/api/src/ledger/accounts-refusal.ts': `
 		export class ConflictException { constructor(readonly body: unknown) {} }
@@ -192,6 +200,11 @@ describe('what the guard reads', () => {
 	test('a code another file decides: returned, collected in a list, or thrown', () => {
 		assert.deepEqual(codesGivenBy(RULE.from[0], root), ['rule_needs_words', 'rule_too_long']);
 		assert.deepEqual(codesGivenBy('packages/core-domain/src/bank/rules.ts#read', root), ['file_unreadable']);
+		assert.deepEqual(codesGivenBy('packages/core-domain/src/bank/rules.ts#lineProblems', root), [
+			'line_gone:{}',
+			'lines_mixed',
+			'lines_empty',
+		]);
 	});
 
 	test('a code thrown as plain text or as a bare { code } never reaches a screen', () => {
@@ -458,6 +471,12 @@ describe('what the guard says', () => {
 	test('a code that can not be read, and a file no screen shows, are named', () => {
 		const { listed: _listed, ...screen } = SCREEN;
 		assert.deepEqual(problems(judged({ screens: [screen], elsewhere: {} })), [['typed', 'unreadable']]);
+		// Nor can one decided by a function that is gone, or whose codes the check doesn't find.
+		for (const name of ['gone', 'unknownProblems']) {
+			const from = [...RULE.from, `packages/core-domain/src/bank/rules.ts#${name}`];
+			const elsewhere = { 'banks/banks.service.ts#rule': { from } };
+			assert.deepEqual(problems(judged({ screens: [screen], elsewhere })), [['typed', 'unreadable']]);
+		}
 		assert.deepEqual(new Set(judged({ screens: [] }).map((one) => one.problem)), new Set(['no-screen']));
 	});
 
@@ -510,6 +529,20 @@ describe('what the guard says', () => {
 			],
 		);
 		assert.equal(keyOf('return_changed', ['ord_return_changed']), 'ord_return_changed');
+	});
+
+	test('every function named as the one that decides a code is there, and gives at least one', () => {
+		const silent = Object.values(ELSEWHERE)
+			.flatMap(({ from = [] }) => from)
+			.filter((place) => !codesGivenBy(place).length);
+		assert.deepEqual(silent, []);
+	});
+
+	test("a template's publishing checks are read one by one, an entry's own among them", () => {
+		const { from } = ELSEWHERE['accounts-templates/accounts-templates.service.ts#publish'];
+		const codes = from.flatMap((place) => codesGivenBy(place));
+		for (const own of ['due', 'tds', 'field', 'hsn', 'band', 'value', 'test'])
+			assert.ok(codes.includes(`template_entry_${own}:{}`), own);
 	});
 
 	test("the books' own refusals have their words on every screen", () => {

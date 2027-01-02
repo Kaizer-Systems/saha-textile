@@ -1,4 +1,4 @@
-import type { Attendance, AttendanceDay, Employee } from '@saha-textile/contracts';
+import type { Attendance, AttendanceDay, DayChange, Employee } from '@saha-textile/contracts';
 import { WEST_BENGAL_LEAVE, daysOfMonth, monthFromDays, type LeaveType } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -158,7 +158,16 @@ function build(
 				]
 			: []),
 	);
-	return { service, days, store, months, monthStore, audit };
+	const over = service.change.bind(service);
+	/** A day changed from a grid that has just been read: the change names the version the day has now. */
+	const change = async (
+		who: Parameters<typeof over>[0],
+		id: string,
+		day: string,
+		sent: DayChange & { version?: number | null },
+		now?: Date,
+	) => over(who, id, day, { version: (await days.get(id, day))?.version ?? null, ...sent }, now);
+	return { service: Object.assign(service, { change }), days, store, months, monthStore, audit };
 }
 const staff = (id: string) => ({ userId: `adm_${id}`, permissions: ['attendance.use'] }) as never;
 const manager = { userId: 'adm_manager', permissions: ['attendance.index'] } as never;
@@ -416,6 +425,20 @@ describe('a user with no stores, and a day changed twice', () => {
 });
 
 describe('saving over another’s change', () => {
+	it('refuses a change made from the grid as it was read before, and keeps the day', async () => {
+		const { service, days, store } = build();
+		const change = { status: 'present' as const, leaveKey: null, inAt: null, outAt: null, reason: 'First check' };
+		const stale = (version: number | null) =>
+			service.change(accountant, 'amit', '2026-11-12', { ...change, status: 'absent', version });
+		const refused = (e: unknown) => status(e) === 409 && code(e) === 'attendance_day_changed';
+		await expect(stale(0)).rejects.toSatisfy(refused);
+		await service.change(accountant, 'amit', '2026-11-12', change);
+		const kept = [...store.values()];
+		await expect(stale(null)).rejects.toSatisfy(refused);
+		expect([[...store.values()], days.save.mock.calls.length]).toEqual([kept, 1]);
+		expect(kept[0]).not.toHaveProperty('pending.version');
+	});
+
 	it('answers 409 for a day changed meanwhile, and passes any other failure on', async () => {
 		const conflict = build({ saveFails: new Error('attendance_day_changed') }).service;
 		await expect(conflict.markIn(staff('priya'))).rejects.toSatisfy((e) => status(e) === 409);
@@ -610,10 +633,10 @@ describe('locking the month from the days (AT2)', () => {
 });
 
 describe('a month locked between the reading and the saving', () => {
-	/** Open when it is first read, locked by somebody else once the step that saves reads it again. */
-	const lockedMeanwhile = () => {
-		const made = build({ access: { maySeeAll: true } });
-		made.monthStore.get.mockResolvedValueOnce(null).mockResolvedValue(NOV());
+	/** Open until the step that saves has the month's turn: whoever had it before has locked the month. */
+	const locksMeanwhile = (made: ReturnType<typeof build>) => {
+		const takeTurns = async () => void made.monthStore.get.mockResolvedValue(NOV());
+		Reflect.set(made.service, 'turns', { takeTurns });
 		return made;
 	};
 	const leave = { leaveKey: 'CL', from: '2026-11-26', to: '2026-11-26', half: false, reason: '' };
@@ -624,16 +647,17 @@ describe('a month locked between the reading and the saving', () => {
 		['a second lock', (service) => service.lock(accountant, '2026-11', new Date('2026-12-01T05:00:00Z'))],
 	];
 	it.each(saves)('refuses %s', async (_what, save) => {
-		const { service, days, monthStore } = lockedMeanwhile();
+		const { service, days, monthStore } = locksMeanwhile(build({ access: { maySeeAll: true } }));
 		await expect(save(service)).rejects.toSatisfy((e) => code(e) === 'attendance_locked');
 		expect(days.save).not.toHaveBeenCalled();
 		expect(monthStore.save).not.toHaveBeenCalled();
 	});
 
 	it('refuses a mark out', async () => {
-		const { service, days, monthStore } = build();
+		const made = build();
+		const { service, days } = made;
 		await service.markIn(staff('priya'), at('10:00'));
-		monthStore.get.mockResolvedValueOnce(null).mockResolvedValue(NOV());
+		locksMeanwhile(made);
 		await expect(service.markOut(staff('priya'), at('19:00'))).rejects.toSatisfy(
 			(e) => code(e) === 'attendance_locked',
 		);

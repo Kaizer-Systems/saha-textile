@@ -110,6 +110,7 @@ describe('the declared indexes', () => {
 			'taxInvoices',
 			'shipments',
 			'paymentRequests',
+			'paymentDisputes',
 			'tdsChallans',
 			'employees',
 			'orders',

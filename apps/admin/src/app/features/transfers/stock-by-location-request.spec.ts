@@ -10,6 +10,7 @@ import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-exper
 import { of } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { shippedWords } from '@core/accounts/shipped-words.testing';
 import { runtimeConfig } from '@core/config/runtime-config';
 import { AuthStore } from '@core/state/auth.store';
 import { TransfersGateway, transferProblemKey } from '@core/transfers/transfers.gateway';
@@ -59,7 +60,7 @@ function mount<T>(
 		imports: [
 			component,
 			TranslocoTestingModule.forRoot({
-				langs: { en: {} },
+				langs: { en: shippedWords('en', /^unit_metres$/) },
 				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
 				preloadLangs: true,
 			}),
@@ -373,7 +374,7 @@ describe('the request review (§8b)', () => {
 		const t = (key: string, params?: object) => `${key}${params ? JSON.stringify(params) : ''}`;
 		expect(piecesWords([], t)).toBe('tr_multi_pieces{"count":0}');
 		expect(piecesWords([{ soldBy: 'piece', quantity: 1 }], t)).toBe('tr_multi_piece_one{"count":1}');
-		expect(piecesWords([{ soldBy: 'metre', quantity: 25 }], t)).toBe('2.5 m');
+		expect(piecesWords([{ soldBy: 'metre', quantity: 25 }], t)).toBe('unit_metres{"value":"2.5"}');
 		expect(
 			piecesWords(
 				[
@@ -382,7 +383,7 @@ describe('the request review (§8b)', () => {
 				],
 				t,
 			),
-		).toBe('tr_multi_pieces{"count":3} + 1 m');
+		).toBe('tr_multi_pieces{"count":3} + unit_metres{"value":"1"}');
 	});
 
 	it('groups the items by store, and sends one request per store with the day it is needed by', async () => {

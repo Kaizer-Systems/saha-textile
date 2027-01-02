@@ -61,7 +61,7 @@ flowchart LR
 - **Rebuild the figures** in Settings › Insights lists every order and writes its rows again. Figures stay on screen while it runs. Use it after changing which category level is a kind, or which attributes are fabric, colour and occasion, because those are written into the rows.
 - A piece a stock-out note leaves out of an order is not sold: a line's row holds only the pieces that go, with their share of the money, the coupon and the cost, and a line left out whole has no row.
 - When a customer's first order is cancelled, or an earlier one is paid, the refresh marks their other orders again, so exactly one order is a new customer's.
-- Stock figures (restock, ageing, cover, sell-through, stock-outs) read the stock ledger and cost layers directly; they are bounded by a range or the variants in question. Money in stock counts what is not on sale in the shop as well; what can run out or be ordered again is only what is on sale. A saree's daily balance starts at its first stock movement, so the days before it came in are never sold-out days.
+- Stock figures (restock, ageing, cover, sell-through, stock-outs) read the stock ledger and cost layers directly; they are bounded by a range or the variants in question. Money in stock counts what is not on sale in the shop as well; what can run out or be ordered again is only what is on sale, and **Running out soon** counts what is free to sell (on hand less held and kept for orders), since a piece kept for an order is counted as sold already. The daily balance, the ageing and the cover count what is on hand. A saree's daily balance starts at its first stock movement, so the days before it came in are never sold-out days.
 - A return counts once its goods are received, on the day it was asked for; a supplier's return on the day the goods have gone back, and a running cost on its own day. A purchase order still a draft is not on order.
 - How an order was paid (`dims.payment`) is its largest received payment, with an online payment named by its gateway. A set-off payment (a refund set against a business account's unpaid invoice) is never counted, because no money came in: an order with no other payment reads On account when it was placed on account, otherwise Not paid.
 
@@ -227,7 +227,7 @@ The report builder in Accounts › Reports reads the Insights summaries as well 
 
 A saved report that names none of the three reads as a plain grouped list: `aggregates` defaults to sums, `buckets` to no date groups and `pivot` to no Columns field. `report-shape.ts` holds the pure helpers (`bucketOf`, `summarise`, `pivotValues`).
 
-Saved charts, boards and notes live in `insightCharts`, `insightBoards` and `insightNotes`; settings in `insightSettings`. Each save carries a revision, and a save over someone else's newer change is refused with "Someone else saved this first". Every refusal of these pages is said in the reader's language, on the page that asked (`pageProblem` with `INSIGHTS_PAGES`).
+Saved charts, boards and notes live in `insightCharts`, `insightBoards` and `insightNotes`; settings in `insightSettings`. The lists name who made a chart or a board as that person is called now; the name kept with it shows only once the account is gone. Each save carries a revision, and a save over someone else's newer change is refused with "Someone else saved this first". Every refusal of these pages is said in the reader's language, on the page that asked (`pageProblem` with `INSIGHTS_PAGES`).
 
 ## Settings › Insights
 

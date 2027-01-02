@@ -7,6 +7,7 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { firstValueFrom } from 'rxjs';
 
+import { refusalKey } from '@core/admin-users/refusals';
 import { AdminAuthGateway } from '@core/auth/auth-gateway';
 import { NotificationService } from '@data-access/services/notification.service';
 import { Alert } from '@shared/ui/alert/alert';
@@ -131,11 +132,10 @@ export class AcceptInvite {
 	 */
 	private refusalMessage(error: unknown): string {
 		if (error instanceof HttpErrorResponse) {
-			// The role, an extra or a location on the invitation can no longer be given, or the address has an account by
-			// now: said in the reader's words.
-			const code = error.error?.error?.issues?.[0]?.code;
-			if (code === 'invitation_void' || code === 'account_exists')
-				return this.transloco.translate(`ur_refused_${code}`);
+			// The role, an extra or a location on the invitation can no longer be given, the address has an account by
+			// now, or the PIN is too easy to guess: said in the reader's words.
+			const key = refusalKey(error);
+			if (key) return this.transloco.translate(key);
 			const issue = error.error?.error?.issues?.[0]?.message;
 			if (typeof issue === 'string') return issue;
 			if (error.status === 400 && typeof error.error?.error?.message === 'string') {

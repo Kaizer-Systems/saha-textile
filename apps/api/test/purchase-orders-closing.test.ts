@@ -115,6 +115,11 @@ function build(
 			guardStale: async <T>(work: () => Promise<T>) => work(),
 			inTransaction: async <T>(work: (context: unknown) => Promise<T>) => work({ session: 'tx' }),
 			adding: async <T>(_kind: string, work: (context: unknown) => Promise<T>) => work({ session: 'tx' }),
+			savedWithLine: async (step: (context: unknown) => Promise<number>, entry: never) => {
+				const version = await step({ session: 'tx' });
+				await record(entry);
+				return version;
+			},
 			shopDetails: async () => ({ legalName: 'Saha Textile', gstin: null, address: 'Barasat' }),
 		} as never,
 		purchasePlaces(),
@@ -143,7 +148,7 @@ describe('an order closed with what is short', () => {
 			updatedBy: 'adm_1',
 			version: 4,
 		});
-		expect(save).toHaveBeenCalledWith(expect.objectContaining({ status: 'closed_short' }), 3);
+		expect(save).toHaveBeenCalledWith(expect.objectContaining({ status: 'closed_short' }), 3, { session: 'tx' });
 		expect(record).toHaveBeenCalledWith(
 			expect.objectContaining({
 				action: 'purchase.order.close_short',

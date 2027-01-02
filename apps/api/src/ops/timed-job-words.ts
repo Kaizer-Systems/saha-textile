@@ -91,6 +91,10 @@ export const TIMED_JOB_WORDS: Readonly<Record<string, TimedJobWords>> = {
 		title: 'Planned reversals',
 		about: 'Posts the opposite entry of each voucher with a “Reverse on” day once that day has come',
 	},
+	'payout-row-match': {
+		title: 'Payout rows without a payment',
+		about: 'Looks again for the payment of each payout row waiting in Suspense, and clears it once it is found',
+	},
 	'cash-suspense': {
 		title: 'Cash in suspense',
 		about: 'Moves extra cash nobody claimed to other income once its days are over',

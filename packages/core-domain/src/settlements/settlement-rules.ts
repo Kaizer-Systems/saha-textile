@@ -102,6 +102,41 @@ export function payoutProblem(
 	return payout.netPaise < 0 ? 'settlement_net_negative' : null;
 }
 
+/**
+ * A-11: where a gateway's or courier's money waits while nobody knows which payment it is, made at first use under
+ * Suspense. The year's check on suspense counts it.
+ */
+export const PAYOUTS_NOT_MATCHED = {
+	role: 'payouts_not_matched',
+	name: 'Payouts not matched',
+	group: 'suspense_account',
+} as const;
+
+/**
+ * A-11: what a row matched to no payment puts in Suspense: what it paid, less what the gateway kept back. Nothing for a
+ * row that is matched, a refund row, or a card machine's batch, which names no payment and is held back whole instead.
+ */
+export function waitingPaise(
+	kind: SettlementKind,
+	row: Pick<SettlementRow, 'grossPaise' | 'keptBackPaise' | 'refundPaise' | 'paymentId'>,
+): number {
+	if (kind === 'card_machine' || row.paymentId || row.refundPaise) return 0;
+	return Math.max(0, row.grossPaise - row.keptBackPaise);
+}
+
+/** What of a payout still waits in Suspense: its rows not cleared yet. */
+export function stillWaitingPaise(rows: readonly Pick<SettlementRow, 'waiting'>[]): number {
+	return rows.reduce((sum, { waiting }) => sum + (waiting && !waiting.cleared ? waiting.paise : 0), 0);
+}
+
+/** A-11: a waiting row's payment was found: out of Suspense, and off the clearing that payment waited in. */
+export function waitingClearedPosting(paise: number, clearing: LedgerRef): MoneyRow[] {
+	return [
+		{ ledger: { role: PAYOUTS_NOT_MATCHED.role }, debitPaise: paise },
+		{ ledger: clearing, creditPaise: paise },
+	];
+}
+
 /** Revision 6, C2: the card sales a card machine's batch pays: its own day, else the day before the payout. */
 export function cardSalesDay(row: Pick<SettlementRowWrite, 'date' | 'salesDate'>): string {
 	return row.salesDate ?? dayBefore(row.date);

@@ -66,7 +66,11 @@ function build(asked: Asked = {}) {
 }
 const rows = async (asked: Asked, now = NOW) =>
 	(await build(asked).rows(now)).map((row) => [row.params['check'], row.open.path.join('/')]);
-const STARTED = { booksStartOn: '2026-11-01', booksStartConfirmedAt: '2026-11-01T06:00:00.000Z' };
+const STARTED = {
+	booksStartOn: '2026-11-01',
+	booksStartConfirmedAt: '2026-11-01T06:00:00.000Z',
+	yearTurnovers: [{ financialYear: '2026-27' }, { financialYear: '2025-26' }],
+};
 
 describe('the go-live question on opening numbers', () => {
 	it('is asked until it is answered, and opens Document numbering', async () => {
@@ -94,6 +98,21 @@ describe('the day the books start', () => {
 		const waiting = { ...STARTED, booksStartConfirmedAt: null };
 		expect(await rows({ profile: waiting })).toEqual([['books_start_not_confirmed', '/setting/company']]);
 		expect(await rows({ profile: STARTED })).toEqual([]);
+	});
+});
+
+describe('last year’s turnover (SA-02, MC-01)', () => {
+	it('is asked from 1 April, for the year just ended, until somebody confirms it, and opens its card', async () => {
+		const [march, april] = [new Date('2027-03-31T18:00:00.000Z'), new Date('2027-03-31T18:31:00.000Z')];
+		const profile = { ...STARTED, yearTurnovers: [{ financialYear: '2025-26' }] };
+		expect(await rows({ profile }, march)).toEqual([]);
+		const [row] = await build({ profile }).rows(april);
+		expect(row).toMatchObject({
+			id: 'setup:turnover_not_confirmed:2026-27',
+			params: { check: 'turnover_not_confirmed', year: '2026-27' },
+			open: { path: ['/setting/company'], query: { open: 'turnover' } },
+		});
+		expect(await rows({ profile: STARTED }, april)).toEqual([]);
 	});
 });
 
@@ -156,7 +175,7 @@ describe('the people a new PF wage ceiling brings in', () => {
 	});
 	/** Books kept since April, with a day someone confirmed: no pay from before them is asked for. */
 	const asking = (people: unknown[], more: Partial<Asked> = {}): Asked => ({
-		profile: { booksStartOn: '2026-04-01', booksStartConfirmedAt: '2026-04-01T06:00:00.000Z' },
+		profile: { ...STARTED, booksStartOn: '2026-04-01', booksStartConfirmedAt: '2026-04-01T06:00:00.000Z' },
 		features: { on: { pf: true } },
 		pf: { versions: VERSIONS, age: 58 },
 		people,

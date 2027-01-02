@@ -13,6 +13,7 @@ import { seedDocumentFormatsStep } from '../migrations/document-formats';
 import { listEmailPicturesAtFirstHome } from '../migrations/email-pictures-first-home';
 import { approveEmailsMsg91Approved } from '../migrations/emails-approved-at-msg91';
 import { keepOneLoginPerEmployee } from '../migrations/employee-login-key';
+import { keepOneOpenDisputePerPayment } from '../migrations/open-dispute-key';
 import { giveSeeWithExtras } from '../migrations/extras-with-see';
 import { fillEmailTemplateIds } from '../migrations/email-template-ids';
 import { startNewDatabaseWithFeaturesOn } from '../migrations/features-at-start';
@@ -97,6 +98,7 @@ import { stampLinesWithTheirRegistration } from '../migrations/line-registration
 import { keepOnlyWaitingStockAlerts } from '../migrations/stock-alerts-waiting-only';
 import { readCounterPhonesAsNumbers } from '../migrations/counter-phones-as-numbers';
 import { counterSalesSayPaid } from '../migrations/counter-sales-say-paid';
+import { listPhotosOfDrafts } from '../migrations/photos-of-product-drafts';
 import { putCategoryPlacesRight } from '../migrations/category-places';
 import { reportChallansInNoReturn } from '../migrations/challans-in-no-return';
 import { listAdvancesOffTheirEntries } from '../migrations/staff-advances-off-their-entries';
@@ -920,5 +922,19 @@ export const DATA_MIGRATIONS: readonly DataMigration[] = [
 			'Couriers’ bills (2 Jan 2027): step 0152 once more, when the release before has stopped. A bill matched with that release after step 0152 has its rows inside its link again; they become records and take the place of those the first step wrote for it. Until then the new release shows such a bill as it was and refuses a change of it, so nothing is lost. No bill, voucher, parcel, order or amount changes. Safe to run twice: a link whose rows are records already is left alone',
 		half: 'contract',
 		up: () => giveParcelRowsRecords(),
+	},
+	{
+		id: '0156-open-dispute-key',
+		description:
+			'Payment disputes (audit A-44): one payment could have two cases open at once, and each took the whole payment out of the books. Reads the draft and open cases: a payment with more than one is named with its order and its cases for a person, and the unique key waits; with none, the key is built. No dispute, entry or order changes. Safe to run twice: a key in place is left alone',
+		half: 'expand',
+		up: () => keepOneOpenDisputePerPayment(),
+	},
+	{
+		id: '0159-photos-of-product-drafts',
+		description:
+			'Product drafts (2 Jan 2027): a draft keeps the form as it is, with the pictures of its variants in places no lookup could name, so Media said that such a photo is used nowhere, and it could go to the Trash and be deleted for good. A draft lists the photos it holds beside its form now, in the same save. This step writes the list for the drafts saved before. Nothing else of a draft changes, not even the day it was saved, and no photo is touched: one that lies in the Trash already stays there and is no longer deleted for good while a draft names it. Safe to run twice: a list that is right is left alone',
+		half: 'expand',
+		up: () => listPhotosOfDrafts(),
 	},
 ];

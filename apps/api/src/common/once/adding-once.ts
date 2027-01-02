@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { setTimeout as pause } from 'node:timers/promises';
 
 import {
@@ -76,6 +77,28 @@ export async function addingOnce<T>(
 	const save = pendingSave(kind);
 	const steps = transactions ?? WITHOUT_STEPS;
 	return !save || save.open ? steps.withTransaction(work) : keptOnce(steps, save, work, added);
+}
+
+/**
+ * For what has to be taken back in the request that saved it (the mailbox refused the mail an order says was sent): its
+ * key goes in the same step, so the same form can be sent again. Anywhere else there is no key to take off.
+ */
+export async function forgetOnce(kind: OnceKind, context: TransactionContext): Promise<void> {
+	const save = pendingSave(kind);
+	if (save?.done) await save.keys.forget(save.of, context);
+}
+
+/**
+ * The last part of a new record's id, for a record whose file is kept outside the database before its step and is named
+ * after it. The same save gets the same one each time it is tried, so a form sent twice at the same moment, or again
+ * after the server stopped halfway, writes the same file again instead of leaving one that no record knows. It can't be
+ * guessed: the form's key is in it. Outside a request that carries a key each is new.
+ */
+export function onceId(kind: OnceKind): string {
+	const save = pendingSave(kind);
+	return save
+		? hashOf(JSON.stringify([save.of.person, save.of.route, save.of.key, save.contents])).slice(0, 32)
+		: randomUUID();
 }
 
 /** One of the several records of a route marked `@AddsEachOnce`, by its own name in what the page sent. */

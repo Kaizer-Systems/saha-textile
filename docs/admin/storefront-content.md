@@ -30,7 +30,7 @@ Four sidebar pages shape what shoppers read on the storefront: **Reviews**, **FA
 
 ## Reviews
 
-**Reviews** (`/review`, `review.index`) is the moderation queue for customer reviews. A review comes from a signed-in customer with a verified purchase; it carries a star rating, text and optional photos, and stays hidden until a moderator decides.
+**Reviews** (`/review`, `review.index`) is the moderation queue for customer reviews. A review comes from a signed-in customer with a verified purchase: an order that was delivered and brought them the product. A product that the stock-out note left out of the order whole was never delivered, so that order does not count; one left out in part does. A review carries a star rating, text and optional photos, and stays hidden until a moderator decides.
 
 The table shows **Consumer Name**, **Product Name**, **Review** (title and text), **Rating**, **Status** (`pending`, `approved` or `rejected`), **Photos** (a count), the first photo and **Created At**. Row actions:
 
@@ -52,7 +52,7 @@ Reviews live in `reviews`, the aggregate in `ratingAggregates`.
 
 Row actions:
 
-- **Answer** (`question_and_answer.edit`) opens a box headed by **Write the answer the customer will see**. Saving publishes the question with its answer. The first answer also emails the asker (**Answer published. The customer has been emailed.**); correcting an answer later stays quiet (**Answer updated.**). The email names the product and the question and links to the product page in English; when the product has been deleted since the question was asked, no email goes.
+- **Answer** (`question_and_answer.edit`) opens a box headed by **Write the answer the customer will see**. Saving publishes the question with its answer. The first answer also emails the asker (**Answer published. The customer has been emailed.**); correcting an answer later stays quiet (**Answer updated.**). When the email did not go, the screen says **Answered** and, below it, **Email: Failed** (MSG91 refused it) or **Email: Waiting** (it goes by itself); one that a switch holds back shows **Answered** alone. The email names the product and the question and links to the product page in English; when the product has been deleted since the question was asked, no email goes.
 - **Reject** (`question_and_answer.edit`, with a confirmation) hides the question for good.
 - **Delete** (`question_and_answer.destroy`).
 

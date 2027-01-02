@@ -4,7 +4,7 @@ description: "Legal values kept as dated rule data: what a rule set and an entry
 status: implemented
 audience: [backend, frontend, operator]
 last_verified: '2026-12-31'
-search_keywords: tax rule set rule data law values dated entries from to source CA review RS-RCM RS-TDS RS-LIMITS RS-TDS-CHALLANS RS-TDS-DUE RS-DUE RS-GST RS-HSN-RATES RS-STOCK RS-CARO RS-PARTNERS RS-YEARS RS-LABOUR RS-DOC-FIELDS RS-GSTR1-DOCS RS-GST-RETURNS RS-CASH-EXCEPTIONS RS-MSME entry in force testedOn time of supply invoice date scope kind deductor State overlap rule entry reference impact law change check law-values allowlist
+search_keywords: tax rule set rule data law values dated entries from to source CA review RS-RCM RS-TDS RS-LIMITS RS-TDS-CHALLANS RS-TDS-FORMS RS-TDS-DUE RS-DUE RS-GST RS-HSN-RATES RS-STOCK RS-CARO RS-PARTNERS RS-YEARS RS-LABOUR RS-DOC-FIELDS RS-GSTR1-DOCS RS-GST-RETURNS RS-CASH-EXCEPTIONS RS-MSME entry in force testedOn time of supply invoice date scope kind deductor State overlap rule entry reference impact law change check law-values allowlist
 source_of_truth:
     - packages/contracts/src/accounts-templates.ts
     - packages/core-domain/src/templates/rule-lookup.ts
@@ -58,15 +58,15 @@ The company uses one installed version of each rule set (`templateInstalls`). Th
 
 ### What a rule set lists
 
-| `list`           | Holds                                                           | Rule sets                                                                                                                                                                        |
-| ---------------- | --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `reverseCharge`  | Services taxed under reverse charge, with rate and expense role | `RS-RCM`                                                                                                                                                                         |
-| `tds`            | TDS and TCS entries with their terms                            | `RS-TDS`                                                                                                                                                                         |
-| `limits`         | Money limits                                                    | `RS-LIMITS`                                                                                                                                                                      |
-| `dueDates`       | Due-day rules                                                   | `RS-DUE`, `RS-TDS-DUE`                                                                                                                                                           |
-| `lawValues`      | Time limits, day counts, percentages, code lists and windows    | `RS-GST`, `RS-STOCK`, `RS-CARO`, `RS-PARTNERS`, `RS-YEARS`, `RS-LABOUR`, `RS-GSTR1-DOCS`, `RS-GST-RETURNS`, `RS-CASH-EXCEPTIONS`, `RS-ITC-BLOCKED`, `RS-TDS-CHALLANS`, `RS-MSME` |
-| `documentFields` | The lines a document prints                                     | `RS-DOC-FIELDS`                                                                                                                                                                  |
-| `hsnRates`       | The GST rate of an HSN or SAC prefix, by price band             | `RS-HSN-RATES`                                                                                                                                                                   |
+| `list`           | Holds                                                           | Rule sets                                                                                                                                                                                        |
+| ---------------- | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `reverseCharge`  | Services taxed under reverse charge, with rate and expense role | `RS-RCM`                                                                                                                                                                                         |
+| `tds`            | TDS and TCS entries with their terms                            | `RS-TDS`                                                                                                                                                                                         |
+| `limits`         | Money limits                                                    | `RS-LIMITS`                                                                                                                                                                                      |
+| `dueDates`       | Due-day rules                                                   | `RS-DUE`, `RS-TDS-DUE`                                                                                                                                                                           |
+| `lawValues`      | Time limits, day counts, percentages, code lists and windows    | `RS-GST`, `RS-STOCK`, `RS-CARO`, `RS-PARTNERS`, `RS-YEARS`, `RS-LABOUR`, `RS-GSTR1-DOCS`, `RS-GST-RETURNS`, `RS-CASH-EXCEPTIONS`, `RS-ITC-BLOCKED`, `RS-TDS-CHALLANS`, `RS-TDS-FORMS`, `RS-MSME` |
+| `documentFields` | The lines a document prints                                     | `RS-DOC-FIELDS`                                                                                                                                                                                  |
+| `hsnRates`       | The GST rate of an HSN or SAC prefix, by price band             | `RS-HSN-RATES`                                                                                                                                                                                   |
 
 ### An entry's fields
 
@@ -190,6 +190,7 @@ The library ships these rule sets as starter templates (`starterTemplates` in `p
 | `RS-LIMITS`          | Limits                                 | every kind                             | Cash paid and received, counter sales, TDS duties, GST registration checks, e-invoices, payroll               |
 | `RS-CASH-EXCEPTIONS` | Cash above the limit: exceptions       | every kind                             | Payments in cash to a supplier or a petty payee                                                               |
 | `RS-TDS-CHALLANS`    | TDS challans: section codes and payees | every kind                             | TDS payable, recording a challan, the 26Q working, statutory dues                                             |
+| `RS-TDS-FORMS`       | TDS statements: the forms’ names       | every kind                             | TDS payable, payroll's returns, statutory dues, the TDS entry's box in the rule set editor                    |
 | `RS-TDS-DUE`         | TDS and TAN due dates                  | every kind                             | TDS payable, the 26Q working, payroll's returns, Form 16, statutory dues                                      |
 | `RS-DUE`             | GST return due dates                   | every kind                             | The GST returns calendar, Accounts › Overview                                                                 |
 | `RS-GST`             | GST law values                         | every kind                             | GST returns, purchase bills, credit notes, e-way bills, self-invoices, counter sales                          |
@@ -265,6 +266,21 @@ An entry is tested on the day the cash moved.
 ### RS-TDS-CHALLANS: section codes and payees
 
 One entry for each `RS-TDS` section from 1 April 2026, under the same `key`. `code` is the section code a challan and the TDS return quote, `name` is the line in words, and `challan.companyPan` is the fourth letter of a company's PAN where company payees need a challan of their own, or null where the line has one challan for everyone. The codes are those of note 15 to [Form 140](https://traces.tdscpc.gov.in/preloginwebserverfiles/files/Traces/Content/English/Forms/Docs/form-no-140.pdf); the sections paid by an individual's PAN carry the line of [Form 141](https://traces.tdscpc.gov.in/preloginwebserverfiles/files/Traces/Content/English/Forms/Docs/form-no-141.pdf) they are declared on. A section with no entry in force on a day has no line. [TDS](./tds.md#a-row-for-each-line-and-class-of-payee) says how the rows are made.
+
+### RS-TDS-FORMS: the forms' names
+
+What each TDS or TCS statement is called, by the day the sum was paid or credited. An `RS-TDS` entry names its statement by an id that never changes (`tds.form`, the number of the 1961 Act), and `RS-TDS-FORMS` holds the name (`code`) and what the statement covers (`name`) under `form_` and that id:
+
+| `tds.form` | Covers                                                  | To 31 March 2026 | From 1 April 2026 |
+| ---------- | ------------------------------------------------------- | ---------------- | ----------------- |
+| `24Q`      | Salary                                                  | 24Q              | 138               |
+| `26Q`      | Payments other than salary                              | 26Q              | 140               |
+| `26QB`     | Buying immovable property                               | 26QB             | 141               |
+| `26QC`     | Rent paid by an individual                              | 26QC             | 141               |
+| `26QD`     | Contract work, fees or commission paid by an individual | 26QD             | 141               |
+| `27EQ`     | Tax collected at source                                 | 27EQ             | 143               |
+
+The names are those of the income-tax portal's [Form Mapping Guide](https://www.incometax.gov.in/iec/foportal/sites/default/files/2026-06/Navigator%201.pdf) and of the forms themselves. `tdsFormOn` (`tds-forms.ts`) reads a statement's entry on a day; a return period is asked by its last day. A statement with no entry in force is shown without a form.
 
 ### RS-TDS-DUE: TDS and TAN due dates
 
@@ -393,15 +409,18 @@ Publishing runs `ruleSetProblems` and lists every problem:
 | `template_entry_limit:<key>`                                                                                                     | A TDS or limits entry has no limit                                 |
 | `template_entry_rate:<key>`                                                                                                      | A limits entry carries a rate                                      |
 | `template_entry_due`, `template_entry_tds`, `template_entry_field`, `template_entry_hsn`, `template_entry_value` (each `:<key>`) | A value that belongs to another list                               |
+| `template_entry_band:<key>`                                                                                                      | An HSN rate's price band ends at or below the price it starts at   |
 | `template_entry_test:<key>`                                                                                                      | A TDS deductor test names a limit or a section that does not exist |
 | `template_role_missing:<role>:<kind>`                                                                                            | An entry's expense role has no ledger in that kind's chart         |
 | `template_list_changed`                                                                                                          | The draft's list differs from the published one                    |
+
+For `_due`, `_tds`, `_field`, `_value` and `_test` the page says the entry's name and what to do about it.
 
 A published version does nothing until it is installed. A release installs a newer law version by itself only when it changes no recorded document; otherwise a person installs it after reading what it would change. The rules, the setting and the screens are in [How rule sets and templates install](./accounts-templates.md#how-rule-sets-and-templates-install).
 
 ### What a newer version would change
 
-`GET /admin/accounts/templates/:code/impact?version=` and every publish of a rule set answer a `RuleImpact`: the documents of still-open periods whose figures would differ under the version, and how many documents in filed or locked periods keep theirs. Nothing is recomputed. `ruleImpact` works it out from:
+`GET /admin/accounts/templates/:code/impact?version=` and every publish of a rule set answer a `RuleImpactAnswer` (a `RuleImpact` with each entry's name, and `listed`: whether every reader of the set reports its documents). It gives the documents of still-open periods whose figures would differ under the version, and how many documents in filed or locked periods keep theirs. Nothing is recomputed. `ruleImpact` works it out from:
 
 - `changedSpan`: the span of law dates in which the version adds, removes or changes an entry's figures;
 - the documents that read the set in that span, reported by each area through `RuleUseRegistry`;
@@ -409,10 +428,10 @@ A published version does nothing until it is installed. A release installs a new
 
 An area reports its documents by registering a `RuleUseSource` and keeping a `RuleEntryRef` on each document: the set's code, the version, the entry's position in that version, and its key, code and first day (`ruleRef`).
 
-| Rule set    | Reported by                                                                                                                                                 | Documents                                                                                                                                                                                                                                                           |
-| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `RS-TDS`    | `tdsRuleUseSource` (`apps/api/src/ledger/tds-rule-uses.ts`), registered by the TDS service in the API and by `releaseRuleUseSources()` for the release step | Every TDS deduction that stands, with the entry it kept (`rule`). A deduction that kept none is read against the installed version's entry for its key, code and day in the company's deductor class; one a challan has paid counts as kept                         |
-| `RS-LABOUR` | `labourRuleUseSource` (`apps/api/src/payroll/pension-law.ts`), registered by the payroll rules service and by `releaseRuleUseSources()`                     | Every payroll that has left draft, by its month's last day, with each value of the pension scheme in the installed version: both ages and how the month of the birthday is worked. Its shares are kept as issued; a draft is worked out again before it is approved |
+| Rule set    | Reported by                                                                                                                                                 | Documents                                                                                                                                                                                                                                                                  |
+| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `RS-TDS`    | `tdsRuleUseSource` (`apps/api/src/ledger/tds-rule-uses.ts`), registered by the TDS service in the API and by `releaseRuleUseSources()` for the release step | Every TDS deduction that stands, as the payment it was made on, with the entry it kept (`rule`). A deduction that kept none is read against the installed version's entry for its key, code and day in the company's deductor class; one a challan has paid counts as kept |
+| `RS-LABOUR` | `labourRuleUseSource` (`apps/api/src/payroll/pension-law.ts`), registered by the payroll rules service and by `releaseRuleUseSources()`                     | Every payroll that has left draft, by its month's last day, with each value of the pension scheme in the installed version: both ages and how the month of the birthday is worked. Its shares are kept as issued; a draft is worked out again before it is approved        |
 
 A source names the sets it reports in full (`sets`). A release installs a newer version that changes days already past only for a set a source names, so a set is named only when every area that records a figure from it reports through a source.
 
@@ -424,7 +443,7 @@ A source names the sets it reports in full (`sets`). A release installs a newer 
     - for a value that was always wrong, correct the entry.
 3. Fill each new entry's source.
 4. Press **Compare with vN** and read the entries the draft adds, removes and changes.
-5. Press **Publish vN** and read the impact: the documents of open periods the version would change.
+5. Press **Publish vN** and read **Documents this would change**: the documents of open periods the version would change.
 6. Install the version, or let the next release weigh it.
 7. When the CA confirms an entry, tick **Confirmed by the CA** in a later version.
 
@@ -466,7 +485,7 @@ A line that only looks like a law value (an id, a rule set's entry key, a sample
 
 ## Limitations
 
-- Only `RS-TDS` and `RS-LABOUR` have a `RuleUseSource`. For every other set an impact lists no documents, and a release leaves a newer law version that changes days already past waiting for a person, with the cause `unlisted`. A self-invoice keeps the rule it was made with as the template's code and version.
+- Only `RS-TDS` and `RS-LABOUR` have a `RuleUseSource`. For every other set an impact lists no documents (`listed: false`, and the screens say the documents can't be listed yet), and a release leaves a newer law version that changes days already past waiting for a person, with the cause `unlisted`. A self-invoice keeps the rule it was made with as the template's code and version.
 - `RS-TDS`'s interest entries are read by no screen or posting: the interest a challan paid is typed from the challan.
 - Every starter entry is `pending` CA review.
 - `RS-LABOUR`'s days and months for wages, a leaver's dues and the bonus, `RS-TDS`'s non-filer and collection entries and `RS-CARO`'s working-capital limit are kept as data; no screen or posting reads them.

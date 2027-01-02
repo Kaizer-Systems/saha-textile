@@ -4,6 +4,7 @@ import {
 	AttendanceDay,
 	AttendanceMonthGrid,
 	DayChange,
+	DayChangeWrite,
 	DayStatus,
 	Holiday,
 	LeaveAsk,
@@ -59,6 +60,13 @@ describe('a day’s status and a change to it', () => {
 		refused(DayChange.safeParse({ status: 'leave', reason: 'Fine', leaveKey: 'EARNED1' }).success);
 		refused(DayChange.safeParse({ status: 'late', reason: 'Fine' }).success);
 		refused(DayChange.safeParse({ status: 'present' }).success);
+	});
+
+	it('is changed over the day the grid showed, null for one not kept yet, and says which', () => {
+		const change = { status: 'absent', reason: 'Did not come' };
+		for (const version of [null, 0, 3]) expect(DayChangeWrite.parse({ ...change, version }).version).toBe(version);
+		refused(DayChangeWrite.safeParse(change).success);
+		refused(DayChangeWrite.safeParse({ ...change, version: -1 }).success);
 	});
 });
 

@@ -193,6 +193,7 @@ interface Options {
 	/** Where the quarter's return stands. */
 	filing?: (quarter: string) => unknown;
 	today?: string;
+	quarters?: TdsQuarter[];
 }
 
 /** A running quarter: nothing to mark filed yet. */
@@ -233,7 +234,7 @@ async function payable(options: Options = {}) {
 	};
 	const gateway = {
 		payable: vi.fn(options.list ?? (() => of(options.rows ?? ROWS))),
-		quarters: vi.fn(() => of(QUARTERS)),
+		quarters: vi.fn(() => of(options.quarters ?? QUARTERS)),
 		quarter: vi.fn(options.deductions ?? ((_quarter: string) => of(DEDUCTIONS))),
 		filing: vi.fn(options.filing ?? ((_quarter: string) => of(RUNNING))),
 		challan: vi.fn(options.challan ?? (() => of({ id: 'ch_1' }))),
@@ -360,14 +361,14 @@ async function payable(options: Options = {}) {
 
 /** The return periods as the API offers them on 28 November 2026: this income-tax year's and last year's, newest first. */
 const QUARTERS: TdsQuarter[] = [
-	{ quarter: '2026-Q4', from: '2027-01-01', to: '2027-03-31', current: false },
-	{ quarter: '2026-Q3', from: '2026-10-01', to: '2026-12-31', current: true },
-	{ quarter: '2026-Q2', from: '2026-07-01', to: '2026-09-30', current: false },
-	{ quarter: '2026-Q1', from: '2026-04-01', to: '2026-06-30', current: false },
-	{ quarter: '2025-Q4', from: '2026-01-01', to: '2026-03-31', current: false },
-	{ quarter: '2025-Q3', from: '2025-10-01', to: '2025-12-31', current: false },
-	{ quarter: '2025-Q2', from: '2025-07-01', to: '2025-09-30', current: false },
-	{ quarter: '2025-Q1', from: '2025-04-01', to: '2025-06-30', current: false },
+	{ quarter: '2026-Q4', from: '2027-01-01', to: '2027-03-31', current: false, form: '140' },
+	{ quarter: '2026-Q3', from: '2026-10-01', to: '2026-12-31', current: true, form: '140' },
+	{ quarter: '2026-Q2', from: '2026-07-01', to: '2026-09-30', current: false, form: '140' },
+	{ quarter: '2026-Q1', from: '2026-04-01', to: '2026-06-30', current: false, form: '140' },
+	{ quarter: '2025-Q4', from: '2026-01-01', to: '2026-03-31', current: false, form: '26Q' },
+	{ quarter: '2025-Q3', from: '2025-10-01', to: '2025-12-31', current: false, form: '26Q' },
+	{ quarter: '2025-Q2', from: '2025-07-01', to: '2025-09-30', current: false, form: '26Q' },
+	{ quarter: '2025-Q1', from: '2025-04-01', to: '2025-06-30', current: false, form: '26Q' },
 ];
 
 describe('the quarter the page opens on (B3)', () => {
@@ -637,7 +638,32 @@ describe('TDS payable (B3)', () => {
 	});
 });
 
-describe('the 26Q working (B3)', () => {
+describe('the TDS return’s working (B3)', () => {
+	it('is named as the law calls the return for the quarter’s days, and has no name where the rules give none', async () => {
+		const names: string[] = [];
+		URL.createObjectURL = vi.fn(() => 'blob:tds');
+		URL.revokeObjectURL = vi.fn();
+		vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+			names.push(this.download);
+		});
+		const { page, el, settle } = await payable({
+			quarters: QUARTERS.map((each) => (each.quarter === '2026-Q1' ? { ...each, form: null } : each)),
+		});
+		const shown = [];
+		for (const quarter of ['2026-Q3', '2025-Q4', '2026-Q1']) {
+			page.quarter.set(quarter);
+			await settle();
+			shown.push([page.form(), !!el.querySelector('#tds_form')]);
+			page.exportQuarter();
+		}
+		expect(shown).toEqual([
+			['140', true],
+			['26Q', true],
+			['', false],
+		]);
+		expect(names).toEqual(['Form-140-2026-Q3.csv', 'Form-26Q-2025-Q4.csv', 'TDS-2026-Q1.csv']);
+	});
+
 	it('shows this quarter’s deductions, a missing PAN in red, and offers this year’s and last year’s quarters', async () => {
 		const { page, el, rows, gateway } = await payable();
 		expect([page.quarter(), gateway.quarter.mock.calls]).toEqual(['2026-Q3', [['2026-Q3']]]);
@@ -733,7 +759,7 @@ describe('the 26Q working (B3)', () => {
 			names.push(this.download);
 		});
 		(el.querySelector('#tds_26q_export') as HTMLButtonElement).click();
-		expect(names).toEqual(['26Q-2026-Q3.csv']);
+		expect(names).toEqual(['Form-140-2026-Q3.csv']);
 		expect((await (files[0] as Blob).text()).replace(/^﻿/, '').split('\r\n')).toEqual([
 			'date,tds_deductee,PAN,tds_section,tds_base,tds_rate,tds_deducted,tds_payment,tds_26q_challan,tds_paid',
 			'2026-10-12,Nila Tailors,AAAPN1234K,194C · Contractors,50000,1,500,PV/26-27/014,0510308 06112026 00021,2026-11-06',

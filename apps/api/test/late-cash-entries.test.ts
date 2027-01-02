@@ -93,6 +93,7 @@ function world(options: { holders?: string[]; late?: boolean } = {}) {
 			balanceBefore: async (id: string) => ledger.balance(id),
 			ledgersIn: (groupIds: readonly string[]) => ledger.ledgersIn(groupIds),
 			ledgerInUse: async () => false,
+			ledgersOf: async () => [],
 		},
 		ledger as never,
 		{ scope: async () => ({ all: true, ids: [] }) } as never,

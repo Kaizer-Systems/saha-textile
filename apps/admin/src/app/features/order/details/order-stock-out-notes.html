@@ -48,15 +48,11 @@
 			</button>
 			}
 		</div>
+		<!-- No space stands before the full stop, whether or not pieces are named before it. -->
+		<!-- prettier-ignore -->
 		<p class="mb-0">
-			@if (note.lastCheck; as last) { {{ 'sn_checked_by' | transloco: { name: last.byName ?? '—', date: (last.at |
-			date: 'd MMM y'), time: (last.at | date: 'h:mm a') } }} }
-			<b>
-				@if (note.status === 'closed') { {{ 'sn_closed' | transloco }} } @else { {{ (note.counts.cantGo ?
-				'sn_summary_counts' : 'sn_summary_good') | transloco: { good: note.counts.good, cantGo:
-				note.counts.cantGo } }} }
-			</b>
-			@if (leftWords(note); as words) { ({{ words }}) }.
+			@if (note.lastCheck; as last) { {{ 'sn_checked_by' | transloco: { name: last.byName ?? '—', date: (last.at | date: 'd MMM y'), time: (last.at | date: 'h:mm a' | lowercase) } }} }
+			<b>{{ note.status === 'closed' ? ('sn_closed' | transloco) : ((note.counts.cantGo ? 'sn_summary_counts' : 'sn_summary_good') | transloco: { good: note.counts.good, cantGo: note.counts.cantGo }) }}</b>@if (leftWords(note); as words) {&ngsp;({{ words }})}.
 		</p>
 	</div>
 </div>
@@ -85,7 +81,7 @@
 				<button
 					type="button"
 					class="btn btn-theme btn-sm"
-					[disabled]="saving() || busy() === 'close:' + note.id"
+					[disabled]="saving() || !!busy()"
 					(click)="close(note)"
 				>
 					{{ 'sn_close_note' | transloco }}
@@ -94,7 +90,7 @@
 				<button
 					type="button"
 					class="btn btn-theme btn-sm"
-					[disabled]="!note.ready || saving() || invoicesOff()"
+					[disabled]="!note.ready || saving() || !!busy() || invoicesOff()"
 					(click)="makeInvoice.emit(note)"
 				>
 					{{ 'sn_make_invoice' | transloco }}
@@ -157,8 +153,14 @@
 						<th class="holds-text">{{ 'sn_col_checked' | transloco }}</th>
 						<th class="holds-name">{{ 'sn_col_piece' | transloco }}</th>
 						<th class="holds-count text-end">{{ 'ord_col_qty' | transloco }}</th>
-						<th class="holds-text">{{ 'sn_col_wrong' | transloco }}</th>
-						<th class="holds-pill">{{ 'sn_col_happens' | transloco }}</th>
+						<!-- Wide enough for its dropdown to show the whole of "Damaged or torn". -->
+						<th
+							class="holds-choice"
+							style="min-width: 190px"
+						>
+							{{ 'sn_col_wrong' | transloco }}
+						</th>
+						<th class="holds-choice">{{ 'sn_col_happens' | transloco }}</th>
 					</tr>
 				</thead>
 				<tbody>

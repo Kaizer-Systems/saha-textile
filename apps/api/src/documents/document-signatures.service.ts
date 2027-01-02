@@ -47,7 +47,7 @@ import {
 	STORAGE_PORT,
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
-import { addingOnce } from '../common/once/adding-once';
+import { addingOnce, onceId } from '../common/once/adding-once';
 import { stillThere } from '../common/once/still-there';
 
 /** So many signatures' pictures stay in memory, the ones read last: the shop has a handful. Another is read again when a print needs it. */
@@ -115,7 +115,8 @@ export class DocumentSignaturesService {
 		const bytes = Uint8Array.from(Buffer.from(body.png, 'base64'));
 		const refusal = signatureRefusal(bytes);
 		if (refusal) throw new BadRequestException(accountsRefusal(`document_signature_${refusal}`));
-		const id = `dsg_${randomUUID()}`;
+		// The same save has the same id each time it is tried, so its file is written again and never a second one.
+		const id = `dsg_${onceId('documentSignature')}`;
 		await this.storage.upload({
 			key: signatureKey(id),
 			body: bytes,

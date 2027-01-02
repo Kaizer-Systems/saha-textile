@@ -14,6 +14,7 @@ import {
 	MoneyLandingWrite,
 	OpenOrderClose,
 	Order,
+	type SetOffSetting,
 	SetOffWrite,
 } from '@saha-textile/contracts';
 import { rolesOf } from '@saha-textile/core-domain';
@@ -70,7 +71,11 @@ export class TwoAccounts {
 		this.bankId = made.bankId;
 		await this.switches({ tax_invoices: true, business_accounts: true });
 		await service(this.app, MoneyLandingService).save(
-			MoneyLandingWrite.parse({ receivedByBank: made.bankId, paidByBank: made.bankId }),
+			MoneyLandingWrite.parse({
+				receivedByBank: made.bankId,
+				paidByBank: made.bankId,
+				expectedUpdatedAt: null,
+			}),
 			OWNER_ID,
 		);
 		// Delivery is not under test: every parcel goes free.
@@ -135,6 +140,7 @@ export class TwoAccounts {
 				made.id,
 				{
 					mode: 'agreement',
+					revision: made.revision,
 					reference: 'Letter 1',
 					validUntil: null,
 					mediaId: 'med_1',
@@ -144,6 +150,12 @@ export class TwoAccounts {
 				OWNER_ID,
 			);
 		return made.id;
+	}
+
+	/** The business's set-off setting, over the business as it stands. */
+	async setOffWith(id: string, setting: SetOffSetting) {
+		const { revision } = await this.businesses.get(id);
+		return this.businesses.setSetOff(id, { ...setting, revision }, OWNER_ID);
 	}
 
 	/** Their expense bill: `taxable` before GST of 18%, posted on its day. */
@@ -251,9 +263,14 @@ export class TwoAccounts {
 		if (invoiced) await this.invoice(id);
 	}
 
-	async invoice(id: string) {
+	/** Packed, as the packing bench leaves it. */
+	async packed(id: string) {
 		this.minute();
 		await OrderModel.updateOne({ _id: id }, { $set: { status: 'packed' } });
+	}
+
+	async invoice(id: string) {
+		await this.packed(id);
 		await service(this.app, InvoicesService).issueBeforeDispatch(await this.orderNow(id), OWNER_ID);
 	}
 

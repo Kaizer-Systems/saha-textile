@@ -91,30 +91,40 @@ export async function ensurePounds(): Promise<void> {
 }
 
 /**
+ * The warehouse online orders ship from, whose stock the website sells: the one that stands there, or the specs' own,
+ * made in this State when a fresh database has none. Its id.
+ */
+export async function ensureWarehouse(api: AdminApi, stateCode: string): Promise<string> {
+	const shipping = async () =>
+		listOf(await api.ok<Json[] | { items: Json[] }>('GET', '/admin/locations')).find(
+			(row) => row['warehouse'] && row['shipsOnline'],
+		);
+	const before = await shipping();
+	if (before) return String(before.id);
+	// The gift card spec makes the same warehouse on another worker: whichever saves first, one is there after.
+	await api.try('POST', '/admin/locations', {
+		name: 'Warehouse e2e',
+		shortCode: 'WHE2E',
+		warehouse: true,
+		shipsOnline: true,
+		address: '29 KB Basu Road, Barasat',
+		city: 'Kolkata',
+		pin: '700124',
+		stateCode,
+	});
+	const made = await shipping();
+	expect(made, 'a warehouse online orders ship from').toBeTruthy();
+	return String(made?.id);
+}
+
+/**
  * Purchases wait for the shop's GSTIN (audit MC-05: no home State is assumed), and a fresh database has none. In this
  * order, so the place Shop details would make on its own never becomes the default stock location: a warehouse that
  * ships online first (when there is none), then Shop details with a West Bengal test GSTIN (when none is saved).
  * `shop-details.admin.spec.ts` empties that record, so it runs in its own project after the admin specs.
  */
 export async function ensureShopDetails(api: AdminApi, gstin: string): Promise<void> {
-	const shipping = async () => {
-		const places = await api.ok<Json[] | { items: Json[] }>('GET', '/admin/locations');
-		return (Array.isArray(places) ? places : places.items).some((row) => row['warehouse'] && row['shipsOnline']);
-	};
-	if (!(await shipping())) {
-		// The gift card spec makes the same warehouse on another worker: whichever saves first, one is there after.
-		await api.try('POST', '/admin/locations', {
-			name: 'Warehouse e2e',
-			shortCode: 'WHE2E',
-			warehouse: true,
-			shipsOnline: true,
-			address: '29 KB Basu Road, Barasat',
-			city: 'Kolkata',
-			pin: '700124',
-			stateCode: gstin.slice(0, 2),
-		});
-		expect(await shipping()).toBe(true);
-	}
+	await ensureWarehouse(api, gstin.slice(0, 2));
 	const shop = await api.ok<{ homeStateCode: string | null; updatedAt: string | null }>(
 		'GET',
 		'/admin/settings/shop-details',
@@ -298,7 +308,11 @@ export const ensureBooksTakeLastMonth = (api: AdminApi): Promise<void> =>
 
 /** The bank account the shop's money comes to and is paid from, where nobody has set one: the first of its accounts. */
 export async function ensureMoneyLands(api: AdminApi): Promise<void> {
-	const { updatedAt: _at, updatedBy: _by, ...landing } = await api.ok<Json>('GET', '/admin/accounts/money-landing');
+	const {
+		updatedAt: expectedUpdatedAt,
+		updatedBy: _by,
+		...landing
+	} = await api.ok<Json>('GET', '/admin/accounts/money-landing');
 	if (landing['receivedByBank'] && landing['paidByBank']) return;
 	const { items } = await api.ok<{ items: Json[] }>('GET', '/admin/accounts/banks');
 	const bank = items[0]?.['ledgerId'] ?? items[0]?.id;
@@ -307,6 +321,7 @@ export async function ensureMoneyLands(api: AdminApi): Promise<void> {
 		...landing,
 		receivedByBank: landing['receivedByBank'] ?? bank,
 		paidByBank: landing['paidByBank'] ?? bank,
+		expectedUpdatedAt,
 	});
 }
 

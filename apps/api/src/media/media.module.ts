@@ -56,7 +56,8 @@ import { ShareController } from './share.controller';
 		ReviewsService,
 		BrandService,
 	],
-	// Business documents print the Brand Kit logo (purchase orders, po05).
-	exports: [BrandService],
+	// Business documents print the Brand Kit logo (purchase orders, po05); Storefront settings saves the X account and the
+	// YouTube tab.
+	exports: [BrandService, YouTubeService],
 })
 export class MediaModule {}

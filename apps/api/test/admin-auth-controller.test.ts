@@ -76,13 +76,20 @@ const harness = () => {
 			role: 'staff',
 			expiresAt: 'x',
 			tokenHash: 'secret',
+			emailStatus: 'failed',
 		})),
 		// The service's own view, which never carries the token (admin-invite.test.ts).
 		listPending: vi.fn(async () => [{ id: 'i', emailNormalized: 'a@example.test', role: 'staff', expiresAt: 'x' }]),
 		revoke: vi.fn(async () => {}),
 		resend: vi.fn(
 			async () =>
-				({ id: 'i2', emailNormalized: 'a@example.test', expiresAt: 'y', tokenHash: 'secret' }) as unknown,
+				({
+					id: 'i2',
+					emailNormalized: 'a@example.test',
+					expiresAt: 'y',
+					tokenHash: 'secret',
+					emailStatus: 'waiting',
+				}) as unknown,
 		),
 		accept: vi.fn(async () => ({ id: 'adm_2', role: 'staff' })),
 	};
@@ -467,6 +474,7 @@ describe('invites', () => {
 	it('creates one without returning the token', async () => {
 		const created = await h.controller.createInvite({} as never, principal, request());
 		expect(created).not.toHaveProperty('tokenHash');
+		expect(created).toMatchObject({ id: 'i', emailStatus: 'failed' });
 		expect(h.invites.create).toHaveBeenLastCalledWith(expect.objectContaining({ requestId: 'req-1' }));
 		await h.controller.createInvite({} as never, principal, request(5));
 		expect(h.invites.create).toHaveBeenLastCalledWith(expect.objectContaining({ requestId: null }));
@@ -481,11 +489,16 @@ describe('invites', () => {
 	it('sends one again without the token, and says when there was nothing to send', async () => {
 		expect(await h.controller.resendInvite('i', principal, request())).toEqual({
 			sent: true,
+			emailStatus: 'waiting',
 			invite: { id: 'i2', emailNormalized: 'a@example.test', expiresAt: 'y' },
 		});
 		expect(h.invites.resend).toHaveBeenLastCalledWith('i', 'adm_1', 'req-1');
 		h.invites.resend.mockResolvedValueOnce(null);
-		expect(await h.controller.resendInvite('i', principal, request(5))).toEqual({ sent: false, invite: null });
+		expect(await h.controller.resendInvite('i', principal, request(5))).toEqual({
+			sent: false,
+			emailStatus: 'not_sent',
+			invite: null,
+		});
 		expect(h.invites.resend).toHaveBeenLastCalledWith('i', 'adm_1', null);
 	});
 

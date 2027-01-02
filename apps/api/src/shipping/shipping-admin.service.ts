@@ -57,7 +57,7 @@ import {
 
 import { HOLDING_NOTHING, newlyNamed, PickedCategories, pickedCategoryGone } from '../catalog/picked-categories';
 import { adminNames } from '../common/admin-names';
-import { codedRefusal, staleSaveRefusal } from '../common/coded-refusal';
+import { codedRefusal, refuseOlderCopy, staleSaveRefusal } from '../common/coded-refusal';
 import { STEPS_BY_HAND } from '../infra/steps-by-hand';
 import {
 	ADMIN_USER_REPOSITORY,
@@ -492,13 +492,13 @@ export class ShippingAdminService {
 		return this.rules.listExceptions();
 	}
 
+	/** An exception added (`id` null) or changed, a change only over the copy it was filled from. */
 	async saveException(
 		id: string | null,
 		input: ShippingExceptionWrite,
 		actor: string | null,
+		expectedUpdatedAt: string | null = null,
 	): Promise<ShippingException> {
-		if (id !== null && !(await this.rules.listExceptions()).some((e) => e.id === id))
-			throw new NotFoundException(codedRefusal('exception_not_found', 'Exception not found', 'exception'));
 		const unknownCategory = () =>
 			new BadRequestException({
 				issues: [{ path: 'target.categoryId', message: 'Category not found', code: 'unknown_category' }],
@@ -539,6 +539,14 @@ export class ShippingAdminService {
 			this.transactions,
 			'shippingException',
 			async (context) => {
+				if (id !== null) {
+					const before = (await this.rules.listExceptions(context)).find((e) => e.id === id);
+					if (!before)
+						throw new NotFoundException(
+							codedRefusal('exception_not_found', 'Exception not found', 'exception'),
+						);
+					refuseOlderCopy(expectedUpdatedAt, before.updatedAt ?? null);
+				}
 				await this.picked.holding(
 					input.target.kind === 'category' ? [input.target.categoryId] : [],
 					unknownCategory,

@@ -117,6 +117,7 @@ export function ledgerBench(options: BenchOptions = {}) {
 	const books = {
 		seedChart: async () => false,
 		chart: async () => ({ groups: BOOK_GROUPS, ledgers }),
+		chartIn: async () => ({ groups: BOOK_GROUPS, ledgers }),
 		addLedger: vi.fn(async (made: Record<string, unknown>) => void ledgers.push(made)),
 		ledgersIn: vi.fn(async (groupIds: string[], _context: unknown) =>
 			ledgers.filter((l) => groupIds.includes(l['groupId'] as string)),

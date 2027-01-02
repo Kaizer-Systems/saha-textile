@@ -1,4 +1,4 @@
-import type { ChartTemplateLedger } from '@saha-textile/contracts';
+import type { ChartTemplateLedger, OrderPayment, PaymentDispute } from '@saha-textile/contracts';
 
 /**
  * Payment disputes and chargebacks (orders chat's three stages, 30 Nov 2026; ledgers agreed with the accounts chat). Pure:
@@ -14,6 +14,46 @@ import type { ChartTemplateLedger } from '@saha-textile/contracts';
 
 const paise = (rupees: number): number => Math.round(rupees * 100);
 const rupees = (p: number): number => p / 100;
+
+type CaseOfPayment = Pick<PaymentDispute, 'paymentId' | 'status'>;
+
+/** The case of a payment still to be decided, a draft or an open one: one at a time for each payment (audit A-44). */
+export function standingDispute<T extends CaseOfPayment>(disputes: readonly T[], paymentId: string): T | undefined {
+	return disputes.find((one) => one.paymentId === paymentId && (one.status === 'draft' || one.status === 'open'));
+}
+
+/**
+ * What a new case can still be about, in the payment's own currency: the payment less what lost cases took of it for
+ * good (a won one gave its part back).
+ */
+export function disputableLeft(
+	payment: Pick<OrderPayment, 'id' | 'amount'>,
+	disputes: readonly (CaseOfPayment & Pick<PaymentDispute, 'amount'>)[],
+): number {
+	const lost = disputes.filter((one) => one.paymentId === payment.id && one.status === 'lost');
+	return Math.max(0, rupees(lost.reduce((left, one) => left - paise(one.amount), paise(payment.amount))));
+}
+
+/**
+ * The cases kept on a payment's case that are about another part of the payment: they wait for it to close. One
+ * chargeback told twice, as a dispute and as a reversed payment, names one amount both times, so it waits once, and not
+ * at all when that is the amount of the case itself.
+ */
+export function casesWaiting({
+	amount,
+	otherCases = [],
+}: Pick<PaymentDispute, 'amount' | 'otherCases'>): NonNullable<PaymentDispute['otherCases']> {
+	return otherCases.filter(
+		(other, index) =>
+			paise(other.amount) !== paise(amount) &&
+			otherCases.findIndex((one) => paise(one.amount) === paise(other.amount)) === index,
+	);
+}
+
+/** What a payment is disputed for in all while a case stands: the case's own amount, and of those that wait for it. */
+export function disputedWithWaiting(dispute: Pick<PaymentDispute, 'amount' | 'otherCases'>): number {
+	return rupees(casesWaiting(dispute).reduce((sum, one) => sum + paise(one.amount), paise(dispute.amount)));
+}
 
 type Ref = { role: string } | { id: string };
 export interface DisputeRow {

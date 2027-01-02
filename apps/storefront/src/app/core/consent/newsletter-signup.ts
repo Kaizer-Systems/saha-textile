@@ -22,6 +22,8 @@ export interface NewsletterNotice {
 /** The words for a refusal of the newsletter box. */
 const REFUSAL_WORDS: Readonly<Record<string, string>> = {
 	newsletter_no_email: 'ofr_newsletter_no_email',
+	// The account's email was changed at that very moment: the next press says yes for the new one.
+	offers_address_changed: 'something_went_wrong_please_try_again',
 	rate_limited: 'ofr_try_later',
 	validation_failed: 'invalid_email',
 };

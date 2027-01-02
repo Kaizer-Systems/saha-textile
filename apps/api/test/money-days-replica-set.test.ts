@@ -855,12 +855,12 @@ describe.skipIf(!canRun())('the day of a payment, a refund and a dispute', { tim
 	});
 
 	it('is checked again when a dispute PayPal reported is confirmed with its figures', async () => {
-		const id = await paidInPaypal();
-		const reported = (openedOn: string, caseId: string) =>
+		// Each of a payment of its own: a payment has one case to decide at a time.
+		const reported = async (openedOn: string, caseId: string) =>
 			at(PaymentDisputesService).draft({
 				gateway: 'paypal',
 				caseId,
-				paymentReference: `CAP${id}`,
+				paymentReference: `CAP${await paidInPaypal()}`,
 				amount: 20,
 				currency: 'GBP',
 				reason: 'Not received',
@@ -1209,14 +1209,15 @@ describe.skipIf(!canRun())('the day of a payment, a refund and a dispute', { tim
 				CashSettingsWrite.parse({
 					...settings,
 					boxes: [{ ...counter, countedBy: 'cashier', reviewedBy: 'location_manager' }],
+					expectedUpdatedAt: settings.updatedAt,
 				}),
 				OWNER_ID,
 			);
 			const box = (await cash.settingsView()).boxes[0] as CashBox;
 			till = box.ledgerId;
 			const landing = at(MoneyLandingService);
-			const { updatedAt: _at, updatedBy: _by, ...lands } = await landing.get();
-			await landing.save({ ...lands, cashOnDelivery: till }, OWNER_ID);
+			const { updatedAt: expectedUpdatedAt, updatedBy: _by, ...lands } = await landing.get();
+			await landing.save({ ...lands, cashOnDelivery: till, expectedUpdatedAt }, OWNER_ID);
 			const selling = new MongoOrderSettingsRepository();
 			const now = await selling.get();
 			await selling.save(

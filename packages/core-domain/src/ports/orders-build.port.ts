@@ -139,6 +139,12 @@ export interface AdminOrderRepository {
 	listOpenOnAccount(
 		businessId: string,
 	): Promise<Array<{ orderId: string; orderNumber: string; dueINR: number; placedAt: string; dueOn: string | null }>>;
+	/**
+	 * A customer's orders that are not settled, oldest first (audit A-36): still on their way from the order to the
+	 * buyer, or finished while money of the buyer's is still held on them or still to go back. A business account's
+	 * orders are not the person's.
+	 */
+	listUnsettledOfCustomer(customerId: string): Promise<Order[]>;
 	/** How many orders a customer has placed (first-order coupons). */
 	countPlacedByCustomer(customerId: string): Promise<number>;
 	/** Shop orders still waiting for payment whose 15-minute hold has run out (OD1), oldest first. */

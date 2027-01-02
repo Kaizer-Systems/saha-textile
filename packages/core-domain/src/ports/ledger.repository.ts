@@ -25,6 +25,8 @@ import type { PlaceSet } from '../locations/location-rules';
  */
 export interface GeneralLedgerRepository {
 	chart(): Promise<ChartOfAccounts>;
+	/** The chart as the step of `context` sees it: what the step itself added to it included. */
+	chartIn(context: TransactionContext): Promise<ChartOfAccounts>;
 	/** First run only: writes the starting chart when there is none (a second call changes nothing). */
 	seedChart(chart: ChartOfAccounts): Promise<boolean>;
 	saveGroup(group: AccountGroup, context?: TransactionContext): Promise<void>;
@@ -37,6 +39,8 @@ export interface GeneralLedgerRepository {
 	changeLedger(ledger: Ledger, expectedUpdatedAt: string, context: TransactionContext): Promise<void>;
 	/** The ledgers of these groups as the step of `context` sees them: its own, and nobody else's saved since it began. */
 	ledgersIn(groupIds: readonly string[], context: TransactionContext): Promise<Ledger[]>;
+	/** These ledgers, as the step of `context` sees them. */
+	ledgersOf(ids: readonly string[], context: TransactionContext): Promise<Ledger[]>;
 	/** New ledgers in one go, saved with the step of `context`; nobody else sees them before that step is saved. */
 	addLedgers(ledgers: readonly Ledger[], context: TransactionContext): Promise<void>;
 	findVoucherByKey(idempotencyKey: string, context?: TransactionContext): Promise<JournalVoucher | null>;

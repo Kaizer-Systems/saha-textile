@@ -31,6 +31,7 @@ import { EDocsGateway } from '@core/edocs/edocs.gateway';
 import { LOCATION_KEYS } from '@core/locations/locations.gateway';
 import { NumberingGateway, numberingProblem } from '@core/orders/numbering.gateway';
 import { PaperBooksGateway } from '@core/orders/paper-books.gateway';
+import { ShippingGateway } from '@core/shipping/shipping.gateway';
 import { TransfersGateway, transferProblemKey } from '@core/transfers/transfers.gateway';
 import { ProductTagService } from '@data-access/services/product-tag.service';
 
@@ -49,6 +50,9 @@ const table = <T>(gateway: Type<T>, ...calls: [string, (g: T) => Observable<unkn
 	[gateway, calls as unknown as Call[]] as const;
 
 const write = { reason: 'typed twice', version: 2 } as never;
+/** The copy a form was filled from, and a change saved over it. */
+const SEEN = '2026-12-30T06:00:00.000Z';
+const OVER_IT = { reason: 'typed twice', version: 2, expectedUpdatedAt: SEEN };
 
 const TABLES = [
 	table(
@@ -105,6 +109,13 @@ const TABLES = [
 		],
 		['the form', (g) => g.form('2026-11-02'), 'GET', '/form?receivedOn=2026-11-02'],
 		['issued', (g) => g.issue('si_1', 2), 'POST', '/si_1/issue', { version: 2 }],
+		[
+			'a new one made and issued',
+			(g) => g.createIssued({ taxableINR: 9 } as never),
+			'POST',
+			'/issue',
+			{ taxableINR: 9 },
+		],
 		[
 			'a second one of the month issued',
 			(g) => g.issue('si_1', 2, 'a second shop'),
@@ -193,6 +204,11 @@ const TABLES = [
 		['a leaf cancelled', (g) => g.cancel(ID, 42, write), 'POST', '/a%2F1/leaves/42/cancel', write],
 	),
 	table(
+		ShippingGateway,
+		['an exception made', (g) => g.saveException(null, write, null), 'POST', '/shipping/exceptions', write],
+		['an exception changed', (g) => g.saveException(ID, write, SEEN), 'POST', '/exceptions/a%2F1', OVER_IT],
+	),
+	table(
 		CommissionGateway,
 		['the rule sets', (g) => g.ruleSets(), 'GET', '/admin/commission/rule-sets'],
 		['one', (g) => g.ruleSet(ID), 'GET', '/rule-sets/a%2F1'],
@@ -204,8 +220,8 @@ const TABLES = [
 		['where it applies', (g) => g.where(), 'GET', '/admin/commission/where'],
 		['switched', (g) => g.setSwitch(write), 'PUT', '/admin/commission/switch', write],
 		['the shops', (g) => g.saveShops(write), 'PUT', '/admin/commission/shops', write],
-		['an exception made', (g) => g.saveException(null, write), 'POST', '/admin/commission/exceptions', write],
-		['an exception changed', (g) => g.saveException(ID, write), 'PUT', '/exceptions/a%2F1', write],
+		['an exception made', (g) => g.saveException(null, write, null), 'POST', '/commission/exceptions', write],
+		['an exception changed', (g) => g.saveException(ID, write, SEEN), 'PUT', '/exceptions/a%2F1', OVER_IT],
 		['an exception removed', (g) => g.removeException(ID), 'DELETE', '/exceptions/a%2F1'],
 		['a month', (g) => g.month('2026-11'), 'GET', '/admin/payroll/commission?month=2026-11'],
 		['a statement', (g) => g.statement(ID, '2026-11'), 'GET', '/commission/a%2F1?month=2026-11'],
@@ -233,16 +249,15 @@ const TABLES = [
 			'/admin/users?q=ra&page=2',
 		],
 		['a person', (g) => g.person('u1'), 'GET', '/admin/users/u1/authority'],
-		['a role given', (g) => g.setRole('u1', 'r1'), 'PUT', '/admin/users/u1/role', { roleId: 'r1' }],
+		[
+			'a person saved',
+			(g) => g.savePerson('u1', { expectedUpdatedAt: null, roleId: 'r1' }),
+			'PUT',
+			'/admin/users/u1',
+			{ expectedUpdatedAt: null, roleId: 'r1' },
+		],
 		['extras given', (g) => g.giveExtras('u1', ['a.b']), 'POST', '/admin/users/u1/extras', { codes: ['a.b'] }],
 		['an extra taken away', (g) => g.takeExtraAway('u1', 'a.b/c'), 'DELETE', '/admin/users/u1/extras/a.b%2Fc'],
-		[
-			'a name',
-			(g) => g.setName('u1', { firstName: 'Test', surname: 'Person' }),
-			'PATCH',
-			'/admin/users/u1/name',
-			{ firstName: 'Test', surname: 'Person' },
-		],
 		['switched off', (g) => g.switchPerson('u1', 'disabled'), 'PATCH', '/users/u1/status', { status: 'disabled' }],
 		['what may be given', (g) => g.givable(), 'GET', '/admin/users/givable'],
 		['invited', (g) => g.invite(write), 'POST', '/admin/invites', write],

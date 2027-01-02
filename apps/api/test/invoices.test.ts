@@ -1,5 +1,5 @@
 import type { Order } from '@saha-textile/contracts';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { InvoicesService } from '../src/invoicing/invoices.service';
 import { hsnRateTemplates } from './hsn-rates-memory';
@@ -327,6 +327,8 @@ describe('the tax invoice made from a stock-out note (Order to Invoice brief, ap
 		// ₹5,400 less ₹100.01 coupon, two of three: ₹3,533.33 (each share to the paisa).
 		expect(invoice.lines[0]?.totalINR).toBe(3533.33);
 		expect(inserted).toHaveLength(1);
+		// Nobody said how the order was paid: the invoice keeps nothing of it, and prints no Payment line.
+		expect(invoice).not.toHaveProperty('paid');
 		await expect(
 			setup(false).service.issueFromNote(
 				three(),
@@ -336,6 +338,24 @@ describe('the tax invoice made from a stock-out note (Order to Invoice brief, ap
 				{} as never,
 			),
 		).rejects.toMatchObject({ response: { issues: [{ code: 'tax_invoices_off' }] } });
+	});
+
+	it('keeps how the order had been paid, read in the step that makes the invoice, for each way of making one', async () => {
+		const kept = { payments: [{ method: 'upi' as const, amountINR: 7_500, reference: 'A' }], dueINR: 0 };
+		const paid = vi.fn(async () => kept);
+		const at = '2026-12-22T00:52:00.000Z';
+		const place = { locationId: 'loc_bar', quantities: new Map([['a', 2]]), paid };
+		const ways = [
+			setup(true).service.issueFromNote(three(), place, null, at, {} as never),
+			setup(true).service.issueBeforeDispatch(three(), null, at, paid),
+			setup(true).service.issueAtCounter(three(), null, at, {} as never, null, paid),
+			setup(true).service.issueAtDispatch(
+				{ order: three(), shipmentId: 'shp_1', lineIds: ['a'], actorId: null, at, paid },
+				{} as never,
+			),
+		];
+		for (const invoice of await Promise.all(ways)) expect(invoice?.paid).toEqual(kept);
+		expect(paid).toHaveBeenCalledTimes(4);
 	});
 
 	it('previews the number a place’s next invoice would get', async () => {

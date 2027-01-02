@@ -184,11 +184,11 @@ describe('the bank accounts used at a location (B7)', () => {
 		const { fixture, page, tick, locations, banks, invalidate, notifier, navigate } = await locationForm();
 		tick('b2')?.click();
 		await settle(fixture);
-		expect(page.bankTicks()).toEqual(['b1', 'b2']);
+		expect([page.bankTicks(), page.ticked()]).toEqual([{ b2: true }, ['b1', 'b2']]);
 		tick('b1')?.click();
 		await settle(fixture);
 		expect([page.bankTicks(), page.ticked(), tick('b1')?.checked, tick('b2')?.checked]).toEqual([
-			['b2'],
+			{ b2: true, b1: false },
 			['b2'],
 			false,
 			true,
@@ -196,7 +196,8 @@ describe('the bank accounts used at a location (B7)', () => {
 		(fixture.nativeElement.querySelector('#location_save') as HTMLButtonElement).click();
 		await settle(fixture);
 		expect(locations.save.mock.calls[0]?.[0]).toBe('loc_b');
-		expect(banks.linkLocation.mock.calls).toEqual([['loc_b', ['b2']]]);
+		// Only what was turned here is sent: b3, switched off and used here, stays as it is.
+		expect(banks.linkLocation.mock.calls).toEqual([['loc_b', { ticked: ['b2'], unticked: ['b1'] }]]);
 		expect(invalidate.mock.calls.map(([filters]) => filters?.queryKey)).toEqual([BANK_KEYS.all, ['locations']]);
 		expect([notifier.showSuccess.mock.calls, navigate.mock.calls]).toEqual([
 			[['location_saved']],
@@ -209,7 +210,25 @@ describe('the bank accounts used at a location (B7)', () => {
 		page.form.update((f) => ({ ...f, name: 'Lake Mall', shortCode: 'LKM' }));
 		page.tickBank('b2', true);
 		await page.save();
-		expect([locations.create.mock.calls.length, banks.linkLocation.mock.calls]).toEqual([1, [['loc_new', ['b2']]]]);
+		expect([locations.create.mock.calls.length, banks.linkLocation.mock.calls]).toEqual([
+			1,
+			[['loc_new', { ticked: ['b2'], unticked: [] }]],
+		]);
+	});
+
+	it('goes on from its own save when the accounts failed after the location was saved', async () => {
+		const save = vi.fn((_id: string, _body: unknown) => of({ id: 'loc_b', updatedAt: '2026-12-30T06:00:00.000Z' }));
+		const { page, banks, navigate } = await locationForm({ gateway: { save } });
+		banks.linkLocation.mockReturnValueOnce(throwError(() => new Error('down')) as never);
+		page.tickBank('b2', true);
+		await page.save();
+		expect([page.ticked(), navigate.mock.calls.length]).toEqual([['b1', 'b2'], 0]);
+		await page.save();
+		expect(save.mock.calls.map(([, body]) => (body as { expectedUpdatedAt: string }).expectedUpdatedAt)).toEqual([
+			'2026-11-20T00:00:00.000Z',
+			'2026-12-30T06:00:00.000Z',
+		]);
+		expect([banks.linkLocation.mock.calls.length, navigate.mock.calls.length]).toEqual([2, 1]);
 	});
 
 	it('links nothing when no tick changed, or for someone who may not change the accounts', async () => {
@@ -219,7 +238,7 @@ describe('the bank accounts used at a location (B7)', () => {
 		const other = await locationForm({ permissions: ['setting.index', 'location.edit'] });
 		other.page.tickBank('b1', true);
 		await other.page.save();
-		expect([other.page.bankTicks(), other.banks.linkLocation.mock.calls]).toEqual([['b1'], []]);
+		expect([other.page.bankTicks(), other.banks.linkLocation.mock.calls]).toEqual([{ b1: true }, []]);
 	});
 });
 

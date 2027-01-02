@@ -20,7 +20,7 @@ source_of_truth:
     - apps/api/src/disputes/payment-disputes.controller.ts
     - apps/api/src/disputes/payment-disputes.service.ts
     - apps/api/src/disputes/dispute-check.ts
-    - apps/api/src/disputes/paypal-dispute-notice.ts
+    - packages/adapters-payments/src/paypal/paypal-dispute-notice.ts
     - packages/core-domain/src/disputes/dispute-rules.ts
     - packages/core-domain/src/disputes/dispute-hold.ts
     - packages/core-domain/src/disputes/wallet-hold.ts
@@ -94,7 +94,7 @@ The mark-up given back is the order's percent applied to the PayPal share of the
 
 ## Refunds recorded from PayPal
 
-Staff record a refund they made inside PayPal itself with `POST /admin/orders/:id/paypal-refunds` (`accounts.post`), which takes the PayPal transaction id, the date PayPal gives (from the day of the payment to today in India, also when it is before the credit note's own day: the books take each on its own day), the amount in the payment's currency, the rupees PayPal debited, its fee and the GST on it, whether the money came from PayPal's balance or the bank, a reason and the credit note, refund voucher or order it settles. The rupees debited less what the customer was owed go to Exchange gain or loss. If the refund would also have gone to the wallet, the wallet gives up the same credit (`paid_in_paypal`). `GET /admin/orders/:id/paypal-refunds` lists them. A repeated PayPal transaction id is refused (`paypal_refund_recorded`). A record for a cancelled order takes what is still held of its PayPal payment from the payment's refund cap (`claimRefund`, `settleRefund`) in the step that records it, as a refund voucher does: when another refund took from the payment meanwhile, nothing is recorded and the answer is `paypal_refund_not_open`.
+Staff record a refund they made inside PayPal itself with `POST /admin/orders/:id/paypal-refunds` (`accounts.post`), which takes the PayPal transaction id, the date PayPal gives (from the day of the payment to today in India, also when it is before the credit note's own day: the books take each on its own day), the amount in the payment's currency, the rupees PayPal debited, its fee and the GST on it, whether the money came from PayPal's balance or the bank, a reason and the credit note, refund voucher or order it settles. The rupees debited less what the customer was owed go to Exchange gain or loss. If the refund would also have gone to the wallet, the wallet gives up the same credit (`paid_in_paypal`), and the credit note says in the same step that its money went out in PayPal (`refund.paidInPaypal`): its page and **Reverse this refund** name that PayPal refund, and the wallet's part isn't taken back a second time. `GET /admin/orders/:id/paypal-refunds` lists them. A repeated PayPal transaction id is refused (`paypal_refund_recorded`). A record for a cancelled order takes what is still held of its PayPal payment from the payment's refund cap (`claimRefund`, `settleRefund`) in the step that records it, as a refund voucher does: when another refund took from the payment meanwhile, nothing is recorded and the answer is `paypal_refund_not_open`.
 
 ## Set-off against a business customer's unpaid invoices
 
@@ -111,13 +111,15 @@ This is separate from the set-off between a business's customer and supplier acc
 
 A buyer can dispute a payment with PayPal, or their bank can reverse it. The gateway takes the money from its balance at once, often before any investigation. The record, `PaymentDispute` in the `paymentDisputes` collection, has one document per gateway and case (unique on `gateway + caseId`; indexes `orderId + createdAt` and `status + createdAt`). The gateway is neutral in the model; PayPal is the one connected.
 
+**One case to decide for each payment.** A payment has one draft or open case at a time, because each case opened takes its money out of the gateway's in the books (the unique key `open_dispute_per_payment`, built by [release step](/deployment/release-steps) `0156-open-dispute-key`). Another one recorded by hand is refused with the number of the first (`payment_dispute_payment_open`). Once a case is decided, a later one can be about what lost cases have left of the payment, never more (`payment_dispute_over_payment`). One bank chargeback reaches the shop as a dispute and as a reversed payment, each with its own number: the second number is kept on the first case (`otherCases`) and makes no second draft. A case of another amount is about another part of the payment: it waits there too, the payment's money in the wallet is held for both, and when the first case closes it becomes the payment's next draft, for no more than the payment has left.
+
 **How a record starts.** Three sources set `source`:
 
-| Source      | How                                                                                                                                                                      |
-| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `staff`     | `POST /admin/orders/:id/disputes` with the case id, PayPal's rupee figure and its fee. The dispute opens at once.                                                        |
-| `webhook`   | PayPal's `CUSTOMER.DISPUTE.*` notices and `PAYMENT.CAPTURE.REVERSED` reach the shop's PayPal webhook and make a draft; the payment itself is never changed there.        |
-| `scheduled` | `DisputeCheck` asks PayPal for the last seven days of disputes every hour and drafts any case a notice missed. If PayPal refuses the list, it logs once and tries again. |
+| Source      | How                                                                                                                                                                                                                             |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `staff`     | `POST /admin/orders/:id/disputes` with the case id, the gateway's rupee figure and its fee. The dispute opens at once. `paymentId` names the online payment, whichever gateway took it; without it, the order's PayPal payment. |
+| `webhook`   | PayPal's `CUSTOMER.DISPUTE.*` notices and `PAYMENT.CAPTURE.REVERSED` reach the shop's PayPal webhook and make a draft; the payment itself is never changed there.                                                               |
+| `scheduled` | `DisputeCheck` asks PayPal for the last seven days of disputes every hour and drafts any case a notice missed. If PayPal refuses the list, it logs once and tries again.                                                        |
 
 A draft belongs to the order whose payment the case names. A later notice of the same case changes nothing on it, also when it names another amount. A draft appears in the worklist under Accounts for whoever holds `accounts.post`: the 100 oldest drafts, oldest first, however many disputes are already open. `POST /admin/disputes/:id/confirm` takes PayPal's rupee figure, fee and the money's source and opens it.
 
@@ -140,7 +142,7 @@ From the draft until the case closes, a case holds the money of the disputed pay
 **Closing** (`POST /admin/disputes/:id/close`, `accounts.post`):
 
 - **Won** takes `backINR` and any fee refunded out of the hold; the gap is Exchange gain or loss, and the wallet hold is released. Another open case of the same payment holds that money from then on.
-- **Lost** turns the hold into the customer's refund, and settles what the customer was owed in this order: the wallet money the case holds, with the refunds made while it was open (recorded as `taken_back_dispute`), the payment still held as an advance when nothing is invoiced, an issued credit note that is still due (chosen with `creditNoteId`), and the rest as **Chargebacks due from customers** (`lostSplit`). `GET /admin/disputes/:id/lost-preview` shows the split before saving.
+- **Lost** turns the hold into the customer's refund, and settles what the customer was owed in this order: the wallet money the case holds, with the refunds made while it was open (recorded as `taken_back_dispute`), the payment still held as an advance when nothing is invoiced, an issued credit note that is still due (chosen with `creditNoteId`), and the rest as **Chargebacks due from customers** (`lostSplit`). The credit note's part counts as a refund of that payment. When the note can still give back more, its refund stays due for the rest, and its return reads Refunded once that is paid. `GET /admin/disputes/:id/lost-preview` shows the split before saving.
 
 **The order is held.** While a dispute is a draft or open, nothing of its order is checked on a stock-out note, turned into a tax invoice, packed or sent (`disputeHoldReason`). Each step of the dispute writes the hold on the order (`order.disputeHolds`) in its own transaction, over the order's revision, so a parcel sent from a copy read before it is refused, on any copy of the API. The hold is the same for every gateway. A parcel already on its way ends as it does. The order can be cancelled and its pieces refunded: what goes back to the wallet for the disputed payment is held there until the case closes, and what goes back another way (to a bank account, a card, a UPI ID or a gift card) leaves the shop at once.
 

@@ -31,7 +31,18 @@ import { provideSearchThreshold } from '@shared/ui/select/search-threshold';
 import { provideDisabledStays } from './disabled-stays';
 
 /** What each field gives its page when somebody changes it. */
-const TAKEN = { typed: '', model: '', tick: '', way: '', list: '', note: '', file: '', grouped: '', attribute: '' };
+const TAKEN = {
+	typed: '',
+	model: '',
+	tick: '',
+	way: '',
+	list: '',
+	note: '',
+	file: '',
+	grouped: '',
+	attribute: '',
+	read: '',
+};
 
 @Component({
 	selector: 'app-every-kind',
@@ -139,6 +150,17 @@ const TAKEN = { typed: '', model: '', tick: '', way: '', list: '', note: '', fil
 			[data]="[{ value: 'a', label: 'A' }]"
 			(update)="picked = true"
 		/>
+		<input
+			id="read"
+			[readonly]="off()"
+			(click)="pressed = pressed + 1"
+			(input)="taken.read = 'changed'"
+		/>
+		<textarea
+			id="shown"
+			readonly
+			(change)="later = 'shown'"
+		></textarea>
 		<app-date-box
 			field="order.shippedOn"
 			boxId="day"
@@ -196,11 +218,16 @@ const KINDS = [
 	['file', 'change'],
 	['attribute', 'input'],
 	['grouped', 'input'],
+	['read', 'input'],
 ] as const;
 
 const field = <T extends HTMLElement = HTMLInputElement>(id: string) => document.getElementById(id) as T;
-/** As in the browser's tools: `disabled` is taken out of the page's HTML. */
-const takeOut = (id: string) => field(id).removeAttribute('disabled');
+/** As in the browser's tools: what closes a field is taken out of the page's HTML. */
+const takeOut = (id: string) => {
+	for (const closed of ['disabled', 'readonly']) field(id).removeAttribute(closed);
+};
+/** Whether a field takes nothing: disabled, itself or with its group, or only to read. */
+const closed = (id: string) => field(id).matches(':disabled') || field(id).readOnly === true;
 /** What hears of a change in the page is told before anything else happens. */
 const heard = () => Promise.resolve();
 /** Changes the value as a person does, or a script in the browser's console. */
@@ -241,17 +268,16 @@ describe('a field the admin disabled, opened with the browser’s tools', () => 
 		TestBed.resetTestingModule();
 	});
 
-	it.each([...KINDS.map(([id]) => id), 'option', 'press', 'group', 'always'])(
+	it.each([...KINDS.map(([id]) => id), 'option', 'press', 'group', 'always', 'shown'])(
 		'is disabled again before anybody can use it: %s',
 		async (id) => {
 			await show(EveryKind);
 			// A field in a disabled group has no `disabled` of its own: the group is opened.
 			const opened = id === 'grouped' ? 'group' : id;
 			takeOut(opened);
-			expect(field(opened).matches(':disabled')).toBe(false);
+			expect(closed(opened)).toBe(false);
 			await heard();
-			expect(field(opened).matches(':disabled')).toBe(true);
-			expect(field(opened).hasAttribute('disabled')).toBe(true);
+			expect(closed(opened)).toBe(true);
 		},
 	);
 
@@ -341,7 +367,7 @@ describe('a field the admin disabled, opened with the browser’s tools', () => 
 		change(id, event);
 		expect({ ...page.taken, ...page.form.getRawValue() }[id]).toBe('changed');
 		await heard();
-		expect(field(id).matches(':disabled')).toBe(false);
+		expect(closed(id)).toBe(false);
 	});
 
 	it('is pressed once the admin opened it, and disabled again when the admin closes it', async () => {
@@ -355,6 +381,15 @@ describe('a field the admin disabled, opened with the browser’s tools', () => 
 		takeOut('press');
 		await heard();
 		expect(field<HTMLButtonElement>('press').disabled).toBe(true);
+	});
+
+	it('is clicked while it is only to read, as a date is to open its calendar, and takes no value', async () => {
+		const page = await show(EveryKind);
+		field('read').click();
+		expect(page.pressed).toBe(1);
+		takeOut('shown');
+		change('shown', 'change');
+		expect(page.later).toBe('');
 	});
 
 	it('leaves alone a link that only looks disabled, and what is no field in a disabled group', async () => {

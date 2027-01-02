@@ -283,7 +283,8 @@ opens the browser's developer tools and takes `disabled` out of the page's HTML:
 - `provideDisabledStays()` (`core/disabled/disabled-stays.ts`, one line in `app.config.ts`) notes what the admin itself
   disables and opens, for every box, list, row of a list, tick, button and group of fields, also in pop-ups and in rows
   drawn later. What anything else opens is disabled again before it can be used, and a value that a script sends in the
-  same moment never reaches the form.
+  same moment never reaches the form. A box that is only to read (`[readonly]`) is held in the same way and can still be
+  clicked, as a date box is to open its calendar.
 - The theme dropdown keeps its state in its code and not in the page. While it is disabled it takes no click on a row of
   its hidden list, no key and no clear (`shared/ui/select/disabled-state.ts`).
 

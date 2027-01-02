@@ -989,7 +989,7 @@ export class AdminOrdersService implements OnModuleInit {
 			// Each request with our link built again for the page's copy box; the stored request holds none.
 			requests: requests.map((request) => payLinks?.withLink(request) ?? request),
 			shipments,
-			parcels,
+			parcels: { ...parcels, ...(await this.parcelPlaces(order, shipments)) },
 			payouts: await this.payoutsOf(payments),
 			// Each step with the permission its route asks, so the pop-up greys a step the person may not make.
 			allowedNext: allowedNextStatuses(machine, rules).map((step) => ({
@@ -1044,6 +1044,27 @@ export class AdminOrdersService implements OnModuleInit {
 				: {}),
 			...(moneyUsed.length ? { moneyUsed } : {}),
 		};
+	}
+
+	/**
+	 * Picture 9: where each parcel left from, for an order whose parcels left from more than one place. Only the places'
+	 * names, which whoever may open the order may read, also for a place they don't work at.
+	 */
+	private async parcelPlaces(
+		order: Order,
+		shipments: readonly Shipment[],
+	): Promise<Pick<ParcelProgress, 'fromByShipment'>> {
+		const from = shipments.map((shipment) => {
+			const inside = new Set(piecesOf(order.lines, shipment).map((piece) => piece.lineId));
+			const lines = order.lines.filter((line) => line.lineId && inside.has(line.lineId));
+			return { id: shipment.id, places: new Set(lines.flatMap((line) => lineFrom(order, line) ?? [])) };
+		});
+		if (!this.locations || new Set(from.flatMap((parcel) => [...parcel.places])).size < 2) return {};
+		const names = new Map((await this.locations.list()).map((place) => [place.id, place.name]));
+		const named = from.map(
+			({ id, places }) => [id, [...places].flatMap((place) => names.get(place) ?? [])] as const,
+		);
+		return { fromByShipment: Object.fromEntries(named.filter(([, places]) => places.length)) };
 	}
 
 	/**

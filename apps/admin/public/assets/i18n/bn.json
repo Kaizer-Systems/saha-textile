@@ -6994,6 +6994,7 @@
 	"ord_col_challan": "ডেলিভারি চালান",
 	"ord_parcel_share": "এর ভাগ {{amount}}",
 	"ord_parcel_share_line": "এর ভাগ: {{amount}}",
+	"ord_parcel_from": "<b>{{place}}</b> থেকে",
 	"ord_parcel_card_line": "{{courier}} {{tracking}}, {{date}}-এ পাঠানো হয়েছে",
 	"ord_parcel_card_delivered": "{{date}}-এ ডেলিভারি হয়েছে",
 	"ord_col_proof": "প্রমাণ",

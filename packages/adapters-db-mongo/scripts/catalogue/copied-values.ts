@@ -429,7 +429,8 @@ export const OWN_VALUES: Readonly<Record<string, readonly string[]>> = {
 	billParcels: ['rows.trackingNumber', 'source'],
 	blogPosts: ['seoTitle', 'title'],
 	booksImports: ['fileName'],
-	fileImports: ['file.name'],
+	// The numbers are rows of the file itself: how far it is read, its heading, and the row that stopped it.
+	fileImports: ['at.number', 'file.name', 'head.number', 'trouble.number'],
 	builderPages: ['settings'],
 	bundlePriceMethods: ['rules'],
 	carts: ['lines.giftCard'],

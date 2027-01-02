@@ -5,7 +5,7 @@ import { ActivatedRoute, Router } from '@angular/router';
 
 import { TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
-import { firstValueFrom, of, throwError } from 'rxjs';
+import { firstValueFrom, type Observable, of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { AdminCustomersGateway } from '@core/admin-customers/admin-customers.gateway';
@@ -17,6 +17,8 @@ import { FormCustomer } from './form-customer';
 
 const client = vi.hoisted(() => ({ invalidateQueries: vi.fn() }));
 const customer = signal<unknown>(undefined);
+/** What the customer's page finds when it reads them again. */
+let readAgain: (() => void) | null = null;
 const customerOrders = signal<unknown>(undefined);
 const ordersAsked: Array<{ id: unknown; params: unknown }> = [];
 const countries = signal<unknown>([
@@ -69,7 +71,7 @@ vi.mock('@data-access/queries/state.queries', () => ({ injectStatesQuery: () => 
 vi.mock('@data-access/queries/admin-customers.queries', () => ({
 	injectAdminCustomerQuery: (id: () => unknown) => {
 		id();
-		return { data: customer, error: () => null };
+		return { data: customer, error: () => null, refetch: async () => readAgain?.() };
 	},
 	injectAdminCustomerOrdersQuery: (id: () => unknown, params: () => unknown) => {
 		ordersAsked.push({ id: id(), params: params() });
@@ -81,7 +83,7 @@ const setup = (type = 'create', id: string | null = null, template = '') => {
 	const gateway = {
 		create: vi.fn(() => of({ id: 'c9' })),
 		update: vi.fn(() => of({})),
-		resendActivation: vi.fn(() => of({})),
+		resendActivation: vi.fn((): Observable<unknown> => of(saved({ status: 'pending' }))),
 		addAddress: vi.fn(() => of({})),
 		updateAddress: vi.fn(() => of({})),
 		deleteAddress: vi.fn(() => of({})),
@@ -99,7 +101,7 @@ const setup = (type = 'create', id: string | null = null, template = '') => {
 			{
 				provide: TranslocoService,
 				useValue: {
-					translate: (key: string) => key,
+					translate: (key: string, params?: { name?: string }) => (params ? `${key} ${params.name}` : key),
 					getActiveLang: () => 'en',
 					selectTranslation: () => of({}),
 				},
@@ -153,6 +155,7 @@ const saved = (overrides: Record<string, unknown> = {}) => ({
 
 afterEach(() => {
 	customer.set(undefined);
+	readAgain = null;
 	lists.set(LISTS);
 	client.invalidateQueries.mockClear();
 });
@@ -224,15 +227,19 @@ describe('FormCustomer reading', () => {
 		expect(page.form.value.phone).toBe('0001');
 	});
 
-	it('offers a resend for pending, disabled or locked customers only', () => {
+	it('offers a new link only for a customer who never finished signing up', () => {
 		const { page } = setup('edit', 'c1');
 		expect(page.canResendActivation()).toBe(false);
 		for (const status of ['pending', 'disabled', 'locked']) {
 			customer.set(saved({ status }));
 			expect(page.canResendActivation()).toBe(true);
+			customer.set(saved({ status, activatedAt: '2027-01-02T05:00:00.000Z' }));
+			expect(page.canResendActivation()).toBe(false);
 		}
-		customer.set(saved());
-		expect(page.canResendActivation()).toBe(false);
+		for (const status of ['active', 'deleted']) {
+			customer.set(saved({ status }));
+			expect(page.canResendActivation()).toBe(false);
+		}
 	});
 
 	it('does not rebuild the forms for the same rows', () => {
@@ -362,7 +369,6 @@ describe('FormCustomer.submit', () => {
 			displayName: 'Asha',
 			email: 'a@b.co',
 			phone: '+919000000000',
-			status: 'active',
 			activationChannels: ['email', 'sms', 'whatsapp'],
 			addresses: [
 				{ ...address, label: 'Home', isDefault: true },
@@ -497,6 +503,119 @@ describe('FormCustomer.resendActivation', () => {
 		page.resendActivation();
 		await settle();
 		expect(gateway.resendActivation).toHaveBeenCalledWith('c1', { activationChannels: ['email'] });
+	});
+});
+
+describe('Active for a customer who never finished signing up', () => {
+	const FIRST = '2027-01-02T05:00:00.000Z';
+	const SECOND = '2027-01-02T05:10:00.000Z';
+	const waits = (over: Record<string, unknown> = {}) => saved({ status: 'disabled', updatedAt: FIRST, ...over });
+	const ready = (row: unknown = waits()) => {
+		const parts = setup('edit', 'c1');
+		customer.set(row);
+		TestBed.tick();
+		const status = () => parts.page.form.value.status;
+		/** As the Status box does it: it holds the choice first, then says so. */
+		const choose = (value: string) => {
+			parts.page.form.patchValue({ status: value });
+			return parts.page.chooseStatus({ value } as never);
+		};
+		const start = vi.fn();
+		const answers = (result: Promise<unknown>) =>
+			parts.modal.open.mockReturnValue({ componentInstance: { start }, result });
+		answers(Promise.reject(new Error('closed')));
+		return { ...parts, status, choose, start, answers };
+	};
+
+	it('goes back to what the box held, and asks whether to send a new link to the saved email or phone', async () => {
+		const { page, status, choose, start, gateway, modal } = ready();
+		page.form.patchValue({ email: 'typed@b.co' });
+		await choose('locked');
+		expect([status(), modal.open.mock.calls.length]).toEqual(['locked', 0]);
+		await choose('active');
+		expect(status()).toBe('locked');
+		expect(start).toHaveBeenCalledExactlyOnceWith({
+			icon: 'ri-mail-send-line',
+			title: 'cust_unfinished_title',
+			body: 'cust_unfinished_body',
+			params: { name: 'Asha' },
+			yes: 'cust_send_new_link',
+			choices: {
+				of: [
+					{ key: 'email', label: 'email: a@b.co' },
+					{ key: 'sms', label: 'sms: +919000000000' },
+				],
+				on: ['email'],
+				none: 'at_least_one_channel_required',
+			},
+		});
+		expect(gateway.resendActivation).not.toHaveBeenCalled();
+
+		// Without a name the email stands for them; what they don't have is not offered.
+		const plain = ready(waits({ displayName: undefined, phone: null }));
+		await plain.choose('active');
+		expect(plain.start.mock.lastCall?.[0]).toMatchObject({
+			params: { name: 'a@b.co' },
+			choices: { of: [{ key: 'email' }], on: ['email'] },
+		});
+		const bare = ready(waits({ displayName: undefined, email: null }));
+		await bare.choose('active');
+		expect(bare.start.mock.lastCall?.[0]).toMatchObject({
+			params: { name: '' },
+			choices: { of: [{ key: 'sms' }], on: ['sms'] },
+		});
+	});
+
+	it('is taken for one who finished, also when they did so while the page was open', async () => {
+		const finished = ready(waits({ activatedAt: FIRST }));
+		await finished.choose('active');
+		expect([finished.status(), finished.modal.open.mock.calls.length]).toEqual(['active', 0]);
+
+		const { choose, status, modal } = ready(waits({ status: 'pending' }));
+		readAgain = () => customer.set(saved({ activatedAt: SECOND, updatedAt: SECOND }));
+		await choose('active');
+		expect([status(), modal.open.mock.calls.length]).toEqual(['active', 0]);
+
+		const unread = ready(undefined);
+		await unread.choose('active');
+		expect(unread.modal.open).not.toHaveBeenCalled();
+	});
+
+	it('sends the link once, says so, and keeps what was typed beside the status the account has now', async () => {
+		const { page, choose, answers, gateway, notification, status } = ready();
+		page.form.patchValue({ displayName: 'Asha Roy' });
+		gateway.resendActivation.mockReturnValue(of(waits({ status: 'pending', updatedAt: SECOND })));
+		answers(Promise.resolve(['sms']));
+		await choose('active');
+		await settle();
+		expect(gateway.resendActivation).toHaveBeenCalledExactlyOnceWith('c1', { activationChannels: ['sms'] });
+		expect(notification.showSuccess).toHaveBeenCalledExactlyOnceWith('cust_new_link_sent Asha');
+		expect(client.invalidateQueries.mock.calls.map(([asked]) => asked.queryKey)).toEqual([
+			['admin-customers'],
+			['admin-customer', 'c1'],
+		]);
+		expect([status(), page.form.value.displayName]).toEqual(['pending', 'Asha Roy']);
+		// The next save is made from the account as the link left it.
+		page.submit();
+		await settle();
+		expect(gateway.update).toHaveBeenCalledWith(
+			'c1',
+			expect.objectContaining({ expectedUpdatedAt: SECOND, displayName: 'Asha Roy', status: 'pending' }),
+		);
+	});
+
+	it('leaves the next save refused when somebody else changed the customer meanwhile', async () => {
+		const { page, choose, answers, gateway } = ready();
+		page.form.patchValue({ displayName: 'Asha Roy' });
+		gateway.resendActivation.mockReturnValue(
+			of(waits({ status: 'pending', displayName: 'Asha Sen', updatedAt: SECOND })),
+		);
+		answers(Promise.resolve(['email']));
+		await choose('active');
+		await settle();
+		page.submit();
+		await settle();
+		expect(gateway.update).toHaveBeenCalledWith('c1', expect.objectContaining({ expectedUpdatedAt: FIRST }));
 	});
 });
 

@@ -121,6 +121,7 @@
 		<div class="invalid-feedback d-block">{{ words }}</div>
 		}
 	</app-form-fields>
+	@if (type() !== 'create') {
 	<app-form-fields
 		[label]="'status'"
 		[for]="'status'"
@@ -133,11 +134,11 @@
 			[placeholder]="'status' | transloco"
 			formControlName="status"
 			noResultMessage="{{ 'no_data_found' | transloco }}"
+			(update)="chooseStatus($event)"
 		/>
 		}
 	</app-form-fields>
-
-	@if (type() === 'create') {
+	} @else {
 	<app-form-fields
 		[label]="'activation'"
 		[for]="'activation_channels'"

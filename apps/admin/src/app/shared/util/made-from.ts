@@ -46,4 +46,13 @@ export class MadeFrom<Values, Copy extends string | number = string> {
 	saved(record: { id: string; updatedAt?: Copy | null }, sent: Values): void {
 		this.copy = { id: record.id, updatedAt: record.updatedAt ?? null, values: sent };
 	}
+
+	/**
+	 * A button of the page saved a `part` of the record itself, while the form may hold something typed. `record` is the
+	 * answer and `values` what the form would show for it. The next save names this copy when nothing else of the record
+	 * had changed. Otherwise somebody else saved too: it names the old one, and is refused.
+	 */
+	savedPart(record: { id: string; updatedAt?: Copy | null }, values: Values, part: Partial<Values>): void {
+		if (same({ ...this.copy?.values, ...part }, values)) this.saved(record, values);
+	}
 }

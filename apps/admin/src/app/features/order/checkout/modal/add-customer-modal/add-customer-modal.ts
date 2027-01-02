@@ -69,7 +69,6 @@ export class AddCustomerModal {
 			displayName: string;
 			email: string;
 			phone: string;
-			status: 'pending' | 'active';
 			activationChannels: NotificationChannel[];
 		}) => lastValueFrom(this.gateway.create(vars)),
 		onSuccess: () => {
@@ -81,7 +80,6 @@ export class AddCustomerModal {
 				email: '',
 				country_code: '91',
 				phone: '',
-				status: 'pending',
 				channelEmail: true,
 				channelSms: false,
 				channelWhatsapp: false,
@@ -96,7 +94,6 @@ export class AddCustomerModal {
 				email: new FormControl('', [Validators.required, Validators.email]),
 				country_code: new FormControl('91', [Validators.required]),
 				phone: new FormControl('', [Validators.required, Validators.pattern(/^[0-9]*$/)]),
-				status: new FormControl('pending', [Validators.required]),
 				channelEmail: new FormControl(true),
 				channelSms: new FormControl(false),
 				channelWhatsapp: new FormControl(false),
@@ -161,7 +158,6 @@ export class AddCustomerModal {
 			displayName: String(this.form.get('name')?.value ?? '').trim(),
 			email: String(this.form.get('email')?.value ?? '').trim(),
 			phone,
-			status: (this.form.get('status')?.value as 'pending' | 'active') || 'pending',
 			activationChannels: this.selectedChannels(),
 		});
 	}

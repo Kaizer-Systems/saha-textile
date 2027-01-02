@@ -20,6 +20,8 @@ export interface ConfirmAsk {
 	cancel?: string;
 	/** An optional comment box under the question (orders brief oo06); yes then closes with `{ comment }`. */
 	comment?: { label: string; placeholder?: string };
+	/** Ticks under the question, in the reader's words; yes closes with the keys of those left on, and needs one (`none`). */
+	choices?: { of: readonly { key: string; label: string }[]; on: readonly string[]; none: string };
 	/** A red yes button, for removing something (oo06). */
 	danger?: boolean;
 }
@@ -73,6 +75,30 @@ export interface ConfirmAsk {
 						/>
 					</div>
 				}
+				@if (current.choices; as choices) {
+					<div class="theme-form mb-3 text-start">
+						@for (choice of choices.of; track choice.key) {
+							<div class="form-check form-switch">
+								<input
+									class="checkbox_animated form-check-input"
+									type="checkbox"
+									[id]="'confirm_popup_' + choice.key"
+									[checked]="chosen().includes(choice.key)"
+									(change)="choose(choice.key)"
+								/>
+								<label
+									class="form-check-label form-label m-0"
+									[for]="'confirm_popup_' + choice.key"
+								>
+									{{ choice.label }}
+								</label>
+							</div>
+						}
+						@if (!chosen().length) {
+							<div class="invalid-feedback d-block">{{ choices.none | transloco }}</div>
+						}
+					</div>
+				}
 				<div class="button-box flex-wrap">
 					<button
 						type="button"
@@ -96,6 +122,7 @@ export interface ConfirmAsk {
 						class="btn-md fw-bold btn"
 						[class.btn-theme]="!current.danger"
 						[class.btn-danger]="current.danger"
+						[disabled]="current.choices && !chosen().length"
 						id="confirm_popup_yes"
 						(click)="yes()"
 					>
@@ -111,12 +138,20 @@ export class ConfirmPopup {
 	readonly modal = inject(NgbActiveModal);
 	readonly ask = signal<ConfirmAsk | null>(null);
 	readonly comment = signal('');
+	readonly chosen = signal<readonly string[]>([]);
 
 	start(ask: ConfirmAsk): void {
 		this.ask.set(ask);
+		this.chosen.set(ask.choices?.on ?? []);
+	}
+
+	choose(key: string): void {
+		this.chosen.update((on) => (on.includes(key) ? on.filter((other) => other !== key) : [...on, key]));
 	}
 
 	yes(): void {
-		this.modal.close(this.ask()?.comment ? { comment: this.comment().trim() } : true);
+		const ask = this.ask();
+		if (ask?.choices) this.modal.close(this.chosen());
+		else this.modal.close(ask?.comment ? { comment: this.comment().trim() } : true);
 	}
 }

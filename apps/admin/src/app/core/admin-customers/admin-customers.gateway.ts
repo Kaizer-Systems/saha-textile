@@ -30,6 +30,8 @@ export interface AdminCustomer {
 	phoneVerified: boolean;
 	displayName?: string;
 	status: CustomerStatus;
+	/** When the customer finished signing up themselves; without it staff can't make the account active. */
+	activatedAt?: string | null;
 	addresses: CustomerAddress[];
 	createdAt?: string;
 	updatedAt?: string;
@@ -59,7 +61,6 @@ export interface CreateCustomerInput {
 	displayName: string;
 	email: string;
 	phone: string;
-	status?: Exclude<CustomerStatus, 'deleted'>;
 	activationChannels: NotificationChannel[];
 	/** The addresses typed with a new customer: saved with them in one step, or not at all. */
 	addresses?: SavedAddressWrite[];

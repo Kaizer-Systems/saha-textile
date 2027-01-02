@@ -39,6 +39,7 @@ export const SAID_REFUSALS: ReadonlySet<string> = new Set([
 	'customer_orders_open',
 	'customer_restore_email_taken',
 	'customer_restore_phone_taken',
+	'customer_signed_up_before',
 	'customer_wallet_has_money',
 	'deleted_customer_not_found',
 	'document_too_large',

@@ -29,6 +29,7 @@ import { ActivatedRoute, Router } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { finishedSigningUp } from '@saha-textile/core-domain/access';
 import { phoneCodesFor, splitPhone as readPhone } from '@saha-textile/core-domain/countries';
 import { injectMutation, injectQueryClient } from '@tanstack/angular-query-experimental';
 import { Select2Data, Select2, Select2UpdateEvent } from 'ng-select2-component';
@@ -36,6 +37,7 @@ import { Observable, lastValueFrom } from 'rxjs';
 
 import {
 	AdminCustomersGateway,
+	type AdminCustomer,
 	type CreateCustomerInput,
 	type CustomerAddress,
 	type NotificationChannel,
@@ -53,6 +55,7 @@ import { injectCountriesQuery } from '@data-access/queries/country.queries';
 import { injectStatesQuery } from '@data-access/queries/state.queries';
 import { ErrorService } from '@data-access/services/error.service';
 import { NotificationService } from '@data-access/services/notification.service';
+import { askChoices } from '@features/purchasing/shared/popups';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { TitleCaseDirective } from '@shared/directives/title-case.directive';
 import { Button } from '@shared/ui/button/button';
@@ -227,10 +230,13 @@ export class FormCustomer {
 		if (this.type() === 'create') return this.draftAddresses();
 		return this.customer()?.addresses ?? [];
 	});
+	/** A new link only for a customer who never finished signing up: nobody else's would open anything. */
 	readonly canResendActivation = computed(() => {
-		const status = this.customer()?.status;
-		return status === 'pending' || status === 'disabled' || status === 'locked';
+		const customer = this.customer();
+		return !!customer && customer.status !== 'deleted' && !finishedSigningUp(customer);
 	});
+	/** What the Status box held before Active was chosen in it. */
+	private heldStatus = '';
 
 	countries$: Observable<Select2Data> = toObservable(
 		computed(() =>
@@ -289,8 +295,16 @@ export class FormCustomer {
 			lastValueFrom(
 				this.gateway.resendActivation(vars.customerId, { activationChannels: vars.activationChannels }),
 			),
-		onSuccess: () => {
-			void this.queryClient.invalidateQueries({ queryKey: ['admin-customer', this.customerId()] });
+		onSuccess: (customer) => {
+			// The account waits for its customer now, also one that was disabled or locked; what was typed in Details stays.
+			const values = this.detailsOf(customer);
+			this.madeFrom.savedPart(customer, values, { status: values.status });
+			this.holdStatus(values.status);
+			this.notificationService.showSuccess(
+				this.transloco.translate('cust_new_link_sent', { name: this.nameOf(customer) }),
+			);
+			void this.queryClient.invalidateQueries({ queryKey: ['admin-customers'] });
+			void this.queryClient.invalidateQueries({ queryKey: ['admin-customer', customer.id] });
 		},
 	}));
 
@@ -394,19 +408,13 @@ export class FormCustomer {
 			const customer = this.customer();
 			if (!customer) return;
 
-			const parsed = this.splitPhone(customer.phone ?? '');
-			this.savedCode.set(parsed.countryCode);
-			const details = {
-				displayName: customer.displayName ?? '',
-				email: customer.email ?? '',
-				country_code: parsed.countryCode,
-				phone: parsed.localPhone,
-				status: customer.status === 'deleted' ? 'disabled' : customer.status,
-			};
+			const details = this.detailsOf(customer);
+			this.savedCode.set(details.country_code);
 			if (!this.madeFrom.fillsWith(customer, details, this.details())) return;
 			this.form.patchValue(details);
+			this.heldStatus = details.status;
 			// A dropdown empties a value its list doesn't hold: the code goes in again once its list is drawn with it.
-			afterNextRender(() => this.form.get('country_code')?.setValue(parsed.countryCode), {
+			afterNextRender(() => this.form.get('country_code')?.setValue(details.country_code), {
 				injector: this.injector,
 			});
 			this.form.get('channelEmail')?.clearValidators();
@@ -550,6 +558,64 @@ export class FormCustomer {
 		};
 	}
 
+	/** What Details shows for a customer as they are saved. */
+	private detailsOf(customer: AdminCustomer) {
+		const { countryCode, localPhone } = this.splitPhone(customer.phone ?? '');
+		return {
+			displayName: customer.displayName ?? '',
+			email: customer.email ?? '',
+			country_code: countryCode,
+			phone: localPhone,
+			status: customer.status === 'deleted' ? 'disabled' : customer.status,
+		};
+	}
+
+	private nameOf(customer: AdminCustomer): string {
+		return customer.displayName || (customer.email ?? '');
+	}
+
+	private holdStatus(status: string): void {
+		this.heldStatus = status;
+		this.form.get('status')?.setValue(status);
+	}
+
+	/**
+	 * Active is for a customer who finished signing up themselves. For anybody else the box goes back to what it was, and a
+	 * new link is offered instead. The customer is read again first: they may have opened their link since the page did.
+	 */
+	async chooseStatus({ value }: Select2UpdateEvent): Promise<void> {
+		if (value === 'active') {
+			await this.customerQuery.refetch();
+			const customer = this.customer();
+			if (customer && !finishedSigningUp(customer)) {
+				this.holdStatus(this.heldStatus);
+				return this.offerNewLink(customer);
+			}
+		}
+		this.heldStatus = String(value);
+	}
+
+	/** To the saved email and phone, whatever is typed in the boxes and not saved yet. */
+	private async offerNewLink(customer: AdminCustomer): Promise<void> {
+		const to = [
+			{ key: 'email' as const, address: customer.email },
+			{ key: 'sms' as const, address: customer.phone },
+		].filter(({ address }) => address);
+		const activationChannels = await askChoices<NotificationChannel>(this.modalService, {
+			icon: 'ri-mail-send-line',
+			title: 'cust_unfinished_title',
+			body: 'cust_unfinished_body',
+			params: { name: this.nameOf(customer) },
+			yes: 'cust_send_new_link',
+			choices: {
+				of: to.map(({ key, address }) => ({ key, label: `${this.transloco.translate(key)}: ${address}` })),
+				on: to.slice(0, 1).map(({ key }) => key),
+				none: 'at_least_one_channel_required',
+			},
+		});
+		if (activationChannels) this.resendMutation.mutate({ customerId: customer.id, activationChannels });
+	}
+
 	/** What Details shows now, in the order it is filled in. */
 	private details(): Record<string, unknown> {
 		const { displayName, email, country_code, phone, status } = this.form.getRawValue();
@@ -568,14 +634,13 @@ export class FormCustomer {
 			String(this.form.get('phone')?.value ?? ''),
 		);
 		if (!phone) return;
-		const status = this.form.get('status')?.value as 'pending' | 'active' | 'disabled' | 'locked';
 
 		if (this.type() === 'create') {
 			const rows = this.draftAddresses();
 			const addresses = rows.map((row) => this.addressToSend(row));
 			const activationChannels = this.selectedChannels(this.form);
 			this.createMutation.mutate({
-				input: { displayName, email, phone, status, activationChannels, addresses },
+				input: { displayName, email, phone, activationChannels, addresses },
 				rows,
 			});
 			return;
@@ -588,7 +653,7 @@ export class FormCustomer {
 			displayName,
 			email,
 			phone,
-			status,
+			status: this.form.get('status')?.value,
 			shown: this.details(),
 		});
 	}

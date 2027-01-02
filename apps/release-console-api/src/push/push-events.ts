@@ -160,6 +160,8 @@ export class PushEvents implements OnModuleInit, OnModuleDestroy {
 	http: EventsHttp = live;
 	private timer: ReturnType<typeof setInterval> | null = null;
 	private running = false;
+	/** The round of pushes being sent now, and those that wait behind it. */
+	private sending: Promise<void> = Promise.resolve();
 	private certsAt = 0;
 	/** Each environment's API address, read now and then: `owner/repo target` → host, and when. */
 	private readonly hosts = new Map<string, { host: string | null; at: number }>();
@@ -539,8 +541,17 @@ export class PushEvents implements OnModuleInit, OnModuleDestroy {
 		);
 	}
 
-	/** Sends every kept event not sent yet: critical at once, the rest once quiet hours end, nothing older than 12 h. */
-	async flush(now = Date.now()): Promise<void> {
+	/**
+	 * Sends every kept event not sent yet: critical at once, the rest once quiet hours end, nothing older than 12 h. One
+	 * round at a time, each reading the events anew, so none is sent by two of them.
+	 */
+	flush(now = Date.now()): Promise<void> {
+		const round = this.sending.then(() => this.send(now));
+		this.sending = round.catch(() => undefined);
+		return round;
+	}
+
+	private async send(now: number): Promise<void> {
 		const rows = this.db()
 			.prepare('SELECT id, kind, title, body, named, url, at FROM push_events WHERE sent = 0 ORDER BY at')
 			.all() as unknown as {

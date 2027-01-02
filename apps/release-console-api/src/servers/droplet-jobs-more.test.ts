@@ -77,7 +77,11 @@ function setup(w = world(), over: Partial<JobDeps> = {}) {
 		setSshEmails: () => w.project,
 		setEnvTag: vi.fn(),
 	} as unknown as ProjectsService;
-	const jobs = new DropletJobs(projects, { audit } as unknown as ConsoleStore, {} as RunnerClient);
+	const jobs = new DropletJobs(
+		projects,
+		{ audit, step: (work: () => unknown) => work() } as unknown as ConsoleStore,
+		{} as RunnerClient,
+	);
 	const helperCalls: string[] = [];
 	jobs.deps = {
 		catalog: async () => catalog,

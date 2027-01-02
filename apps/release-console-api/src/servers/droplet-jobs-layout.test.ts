@@ -61,7 +61,11 @@ function setup(
 		valueOf: async (ref: { id: string }) => `example-${ref.id}-key`,
 		setSshEmails: () => project,
 	} as unknown as ProjectsService;
-	const jobs = new DropletJobs(projects, { audit } as unknown as ConsoleStore, {} as RunnerClient);
+	const jobs = new DropletJobs(
+		projects,
+		{ audit, step: (work: () => unknown) => work() } as unknown as ConsoleStore,
+		{} as RunnerClient,
+	);
 	const calls = {
 		helper: [] as Array<[string, Record<string, unknown>]>,
 		layout: [] as unknown[][],

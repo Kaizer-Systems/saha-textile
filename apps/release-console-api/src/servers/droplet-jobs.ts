@@ -333,16 +333,18 @@ export class DropletJobs {
 		}
 		const size = (await this.deps.catalog(keys.doKey)).sizes.find((s) => s.slug === d.size);
 		const cost = dropletCost(d, size);
-		this.projects.setSshEmails(projectId, input.sshEmails);
 		// One name, checked above.
-		const job = this.newJob(projectId, repoId, 'create', d.environment, d.names[0] as string, CREATE_STEPS);
+		const name = d.names[0] as string;
+		const going = this.going(projectId, 'create', name);
+		if (going) return going;
+		this.startedWith(
+			projectId,
+			input.sshEmails,
+			`${name}: ${d.size} in ${d.region} (${d.image}), $${cost.total.toFixed(2)} a month, started with the PIN`,
+		);
+		const job = this.newJob(projectId, repoId, 'create', d.environment, name, CREATE_STEPS);
 		job.monthly = cost.total;
 		job.hourly = cost.hourly;
-		this.store.audit(
-			projectId,
-			'droplet-create',
-			`${job.name}: ${d.size} in ${d.region} (${d.image}), $${cost.total.toFixed(2)} a month, started with the PIN`,
-		);
 		const source = secretsSourceOf(repo, env.name);
 		void this.runCreate(job, {
 			d,
@@ -375,10 +377,12 @@ export class DropletJobs {
 		if (/prod/i.test(envName) || /prod/i.test(target.name))
 			throw new BadRequestException('Production is never destroyed from the console.');
 		const env = repo.environments.find((e) => e.name === envName);
+		const going = this.going(projectId, 'destroy', target.name);
+		if (going) return going;
+		this.store.audit(projectId, 'droplet-destroy', `${target.name} (${target.id}): destroy started with the PIN`);
 		const job = this.newJob(projectId, repoId, 'destroy', envName || target.name, target.name, DESTROY_STEPS);
 		job.dropletId = target.id;
 		job.ipv4 = target.ipv4;
-		this.store.audit(projectId, 'droplet-destroy', `${target.name} (${target.id}): destroy started with the PIN`);
 		void this.runDestroy(job, target, envName, env?.domains ?? [], keys, projectId, repoId);
 		return this.view(job);
 	}
@@ -457,15 +461,16 @@ export class DropletJobs {
 		const found = (await this.deps.do.volumesNamed(keys.doKey, TOOLS_VOLUME)).some((v) => v.region === d.region);
 		const size = (await this.deps.catalog(keys.doKey)).sizes.find((s) => s.slug === d.size);
 		const cost = dropletCost(d, size, found);
-		this.projects.setSshEmails(projectId, input.sshEmails);
+		const going = this.going(projectId, 'create', name);
+		if (going) return going;
+		this.startedWith(
+			projectId,
+			input.sshEmails,
+			`${name}: the console's own server, ${d.size} in ${d.region} (${d.image}), $${cost.total.toFixed(2)} a month, started with the PIN`,
+		);
 		const job = this.newJob(projectId, repoId, 'create', d.environment, name, TOOLS_STEPS);
 		job.monthly = cost.total;
 		job.hourly = cost.hourly;
-		this.store.audit(
-			projectId,
-			'droplet-create',
-			`${name}: the console's own server, ${d.size} in ${d.region} (${d.image}), $${cost.total.toFixed(2)} a month, started with the PIN`,
-		);
 		// The tools deploy identity reads /tools in the console's own project, saha-textile-tools (deploy-tools.yml).
 		void this.runTools(job, {
 			d,
@@ -723,16 +728,17 @@ export class DropletJobs {
 			throw new BadRequestException(`A droplet named ${name} exists already; the console makes no second one.`);
 		const size = (await this.deps.catalog(keys.doKey)).sizes.find((s) => s.slug === d.size);
 		const cost = dropletCost(d, size);
-		this.projects.setSshEmails(projectId, input.sshEmails);
+		const going = this.going(projectId, 'create', name);
+		if (going) return going;
+		this.startedWith(
+			projectId,
+			input.sshEmails,
+			`${name}: ${server} of the ${layout.target} layout, ${d.size} in ${d.region} (${d.image}), $${cost.total.toFixed(2)} a month, started with the PIN`,
+		);
 		const job = this.newJob(projectId, repoId, 'create', d.environment, name, LAYOUT_STEPS);
 		job.layoutServer = server;
 		job.monthly = cost.total;
 		job.hourly = cost.hourly;
-		this.store.audit(
-			projectId,
-			'droplet-create',
-			`${name}: ${server} of the ${layout.target} layout, ${d.size} in ${d.region} (${d.image}), $${cost.total.toFixed(2)} a month, started with the PIN`,
-		);
 		void this.runLayout(job, {
 			d,
 			keys,
@@ -1698,6 +1704,13 @@ export class DropletJobs {
 		const name = `${projectId}-${env.name}`;
 		const server = (await this.deps.do.dropletsTagged(keys.doKey, projectId)).find((d) => d.name === name);
 		if (!server) throw new BadRequestException(`No server named ${name}: create it first.`);
+		const going = this.going(projectId, input.kind, name);
+		if (going) return going;
+		this.store.audit(
+			projectId,
+			`server-${input.kind}`,
+			`${name}: ${input.kind === 'finish' ? 'finish setup' : 'renew token'} started with the PIN`,
+		);
 		const job = this.newJob(
 			projectId,
 			repoId,
@@ -1708,11 +1721,6 @@ export class DropletJobs {
 		);
 		job.dropletId = server.id;
 		job.ipv4 = server.ipv4;
-		this.store.audit(
-			projectId,
-			`server-${input.kind}`,
-			`${name}: ${input.kind === 'finish' ? 'finish setup' : 'renew token'} started with the PIN`,
-		);
 		const source = secretsSourceOf(repo, env.name);
 		void this.runFix(job, {
 			kind: input.kind,
@@ -1890,6 +1898,25 @@ export class DropletJobs {
 	}
 
 	// ---------------------------------------------------------------- steps
+
+	/**
+	 * The same job still at work on this server, if any: asked for again, it is the one that runs. Two at once would
+	 * make two servers, or leave GitHub with the token the other one has just replaced.
+	 */
+	private going(projectId: string, kind: DropletJob['kind'], name: string): DropletJob | null {
+		for (const job of this.jobs.values())
+			if (job.projectId === projectId && job.kind === kind && job.name === name && job.state === 'running')
+				return this.view(job);
+		return null;
+	}
+
+	/** What making a server saves before it starts: who may sign in over SSH, and its audit line. */
+	private startedWith(projectId: string, sshEmails: string[], words: string): void {
+		this.store.step(() => {
+			this.projects.setSshEmails(projectId, sshEmails);
+			this.store.audit(projectId, 'droplet-create', words);
+		});
+	}
 
 	private newJob(
 		projectId: string,

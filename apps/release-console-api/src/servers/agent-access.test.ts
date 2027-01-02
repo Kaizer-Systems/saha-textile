@@ -39,7 +39,7 @@ describe('the create job’s own agent pieces', () => {
 		const runner = { call: vi.fn(async () => ({ results: [{ saved: true }] })) };
 		const jobs = new DropletJobs(
 			{} as ProjectsService,
-			{ audit: vi.fn() } as unknown as ConsoleStore,
+			{ audit: vi.fn(), step: (work: () => unknown) => work() } as unknown as ConsoleStore,
 			runner as unknown as RunnerClient,
 			undefined,
 			undefined,
@@ -241,7 +241,11 @@ describe('Create’s agent-access step', () => {
 		} = {},
 	) {
 		const audit = vi.fn();
-		const jobs = new DropletJobs({} as ProjectsService, { audit } as unknown as ConsoleStore, {} as RunnerClient);
+		const jobs = new DropletJobs(
+			{} as ProjectsService,
+			{ audit, step: (work: () => unknown) => work() } as unknown as ConsoleStore,
+			{} as RunnerClient,
+		);
 		const cf = cloudflare({ tokens: over.tokens, apps: over.apps });
 		const names = vi.fn(async (_environment: string, _server: string, _names: Record<string, string>) => undefined);
 		const saveAud = vi.fn(async () => over.saved ?? true);

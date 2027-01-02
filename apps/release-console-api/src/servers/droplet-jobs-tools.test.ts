@@ -373,4 +373,12 @@ describe('Create droplet › the console’s own server (tools brief)', () => {
 			'A droplet named saha-textile-tools exists already; the console makes no second one.',
 		);
 	});
+
+	it('makes one server when Create is pressed twice', async () => {
+		const { jobs, calls } = setup();
+		const [first, second] = await Promise.all([go(jobs), go(jobs)]);
+		expect(second.id).toBe(first.id);
+		await done(jobs, first.id);
+		expect(calls.created).toHaveLength(1);
+	});
 });

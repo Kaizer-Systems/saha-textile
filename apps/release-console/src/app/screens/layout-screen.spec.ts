@@ -502,9 +502,15 @@ describe('Run › Layout', () => {
 	it('starts one plan when Plan only is pressed twice, and its button is off until GitHub answers', async () => {
 		const { page, api, render } = await make();
 		const plan = () => (page.actions() as TitleButton[])[0] as TitleButton;
+		let answer = (): void => undefined;
+		api.planOnlyLayout.mockImplementationOnce(
+			() => new Promise((done) => (answer = () => done({ message: 'Planned', url: null }))),
+		);
 		plan().run();
-		plan().run();
+		await render();
 		expect(plan().disabled).toBe(true);
+		plan().run();
+		answer();
 		await render();
 		expect(api.planOnlyLayout).toHaveBeenCalledOnce();
 		expect(plan().disabled).toBe(false);

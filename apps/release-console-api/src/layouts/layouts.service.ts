@@ -392,18 +392,16 @@ export class LayoutsService implements OnModuleInit, OnModuleDestroy {
 			follow.drop();
 			throw err;
 		});
+		follow.only();
 		this.gathered.delete(`${p}/${r}/${envName}`);
 		const edges = await this.addEdges(c, g, answer);
 		const servers = Object.keys(answer.layout.servers).length;
 		const accepted = acceptedWords(answer.layout.accepted);
-		this.store.step(() => {
-			follow.only();
-			this.store.audit(
-				c.project.id,
-				'layout-saved',
-				`${c.label} · ${servers} servers · ${done.message}${saved.length ? ` · /servers names saved for ${list(saved)}` : ''} · ${edges}${accepted}`,
-			);
-		});
+		this.store.audit(
+			c.project.id,
+			'layout-saved',
+			`${c.label} · ${servers} servers · ${done.message}${saved.length ? ` · /servers names saved for ${list(saved)}` : ''} · ${edges}${accepted}`,
+		);
 		return {
 			message: `${done.message}${saved.length ? `; the private address of ${list(saved)} saved in Infisical` : ''}; ${edges}.`,
 			url: done.url,

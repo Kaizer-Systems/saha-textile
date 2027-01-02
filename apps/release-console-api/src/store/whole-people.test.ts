@@ -3,7 +3,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { ForbiddenException, UnauthorizedException } from '@nestjs/common';
+import { ForbiddenException, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { ConsoleStore } from './console-store.js';
@@ -59,7 +59,9 @@ function setUp() {
 	// Every part's own tables are there from the start, so a press is measured by its rows alone.
 	push.forget('nobody');
 	alerts.firing();
-	void events.flush(NOON);
+	expect(() => events.act('nobody', 'acknowledge', { id: 'nobody', name: 'nobody' }, NOON)).toThrow(
+		NotFoundException,
+	);
 	return { store, accounts, codes, lock, devices, alerts, push, service, joins, people, events, pushes };
 }
 type Console = ReturnType<typeof setUp>;
@@ -408,7 +410,12 @@ describe('a device added with the PIN', () => {
 		const ask = (name = 'PC') =>
 			t.service.add(session, { name, proof: 'PIN', platform: 'windows', pin: PIN, passkey: null });
 		const first = ask();
-		expect(ask()).toEqual(first);
+		// The same device, used once more.
+		expect(ask()).toEqual({
+			...first,
+			lastUsedAt: expect.any(String) as string,
+			lastWhat: 'add a device',
+		});
 		expect(t.devices.all().map((d) => d.name)).toEqual(['MacBook Pro', 'PC']);
 		expect(t.store.auditEntries(null, 9, 'device-added')).toHaveLength(2);
 		// Under another name it is another device.

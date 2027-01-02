@@ -65,7 +65,7 @@ const BARE = {
 	secrets: [],
 	environments: [{ name: 'local', label: 'Local', cloudId: null, secretsId: null, domains: [], secretsPath: '' }],
 };
-const PROJECT = { id: 'proj_1', name: 'Saha Textile', repositories: [REPO] };
+const PROJECT = { id: 'proj_1', name: 'Saha Textile', keys: [], repositories: [REPO] };
 
 function make(
 	inputs: Record<string, unknown>,

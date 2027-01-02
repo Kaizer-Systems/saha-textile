@@ -211,6 +211,17 @@ describe('the move watch (round-7 brief part C)', () => {
 		// Readings older than 3 hours are let go.
 		addJobs(store.db(), STAGING, { ts: SWITCHED + 4 * 3_600_000, queues: [] });
 		expect(jobsSince(store.db(), STAGING, 0).map((j) => j.ts)).toEqual([SWITCHED + 4 * 3_600_000]);
+		// A first reading whose step is taken back takes its tables along; the next one makes them again.
+		const fresh = setup({ runs: [] }).store;
+		const first = { ts: SWITCHED, queues: [] };
+		expect(() =>
+			fresh.step(() => {
+				addJobs(fresh.db(), STAGING, first);
+				throw new Error('taken back');
+			}),
+		).toThrow('taken back');
+		addJobs(fresh.db(), STAGING, first);
+		expect(jobsSince(fresh.db(), STAGING, 0)).toEqual([first]);
 		for (const j of [{ status: 503 }, { status: 200, body: { nope: 1 } }]) {
 			const other = setup({ runs: [], jobs: j });
 			await other.watch.tick(SWITCHED);
@@ -635,6 +646,15 @@ describe('the move watch after review R6', () => {
 			},
 			SWITCHED + 14 * MIN,
 		);
+		expect(failed.events.flush).toHaveBeenCalledOnce();
+		// Noted before: nothing new is sent.
+		const told = setup({
+			runs: [runWith(16, 'redis', WATCHING, ['completed', 'failure', at(13)], 'completed')],
+		});
+		told.events.note.mockReturnValue(false);
+		await told.watch.tick(SWITCHED + 14 * MIN);
+		expect(told.events.note).toHaveBeenCalledOnce();
+		expect(told.events.flush).not.toHaveBeenCalled();
 		// A day later it is history, never news.
 		const old = setup({
 			runs: [runWith(14, 'redis', WATCHING, ['completed', 'failure', at(13)], 'completed')],

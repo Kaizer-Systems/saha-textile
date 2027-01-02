@@ -362,6 +362,14 @@ describe('Create droplet › one of a layout’s servers', () => {
 		expect(away.calls.volumes).toEqual([]);
 	});
 
+	it('makes one server when Create is pressed twice', async () => {
+		const { jobs, calls } = setup();
+		const [first, second] = await Promise.all([go(jobs), go(jobs)]);
+		expect(second.id).toBe(first.id);
+		await done(jobs, first.id);
+		expect(calls.created).toHaveLength(1);
+	});
+
 	it('refuses before anything is made', async () => {
 		const { jobs } = setup();
 		await expect(go(jobs, input({ environment: 'local' }, 'local'))).rejects.toThrow(

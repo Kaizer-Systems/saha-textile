@@ -126,8 +126,11 @@
 						let-data="data"
 						let-label="label"
 					>
-						{{ label }}
-						<small class="opacity-75">· {{ data.note }}</small>
+						<!-- One run of words: the row is a flex box, which would set name and note beside each other. -->
+						<span>
+							{{ label }}
+							<small class="text-nowrap opacity-75">· {{ data.note }}</small>
+						</span>
 					</ng-template>
 					<ng-template
 						#countryShown

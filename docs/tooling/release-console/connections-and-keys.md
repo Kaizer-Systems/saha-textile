@@ -62,19 +62,21 @@ Project settings › **Connections** lists every key by category and repository:
 2. Run `pnpm console:env` on the Mac (or **Deploy tools** with `start` for the console on its server).
 3. Open Project settings › **Connections** › **Link a key** and pick the kind.
 4. For a key that ends, pick its last day under **Expires**. The key counts as good to the end of that day in India.
-5. Leave **Use it for** ticked for the slots that should use it, and link. The key joins the ones a slot has; a source-code slot holds one key, which the new one replaces. A key leaves a slot only by **Unlink**.
+5. Leave **Use it for** ticked for the slots that should use it, and press **Link and check**.
 
-The key is checked as soon as it is linked.
+The key is checked as soon as it is linked. The vendor's answer is kept only while the key's kind, names and target are still the ones that were checked, and a key unlinked in the meantime stays unlinked.
+
+Linking adds the key to each ticked slot beside the keys it already has. Source code is the exception: it uses one key, which the new one replaces. A key leaves a slot only by **Unlink**.
 
 ### Key states
 
-| State     | Meaning                    |
-| --------- | -------------------------- |
-| Verified  | The last check passed      |
-| Expiring  | It ends in 14 days or less |
-| Expired   | Its end date has passed    |
-| Failed    | The vendor refused it      |
-| Unchecked | It has not been checked    |
+| On screen             | Meaning                                                                         |
+| --------------------- | ------------------------------------------------------------------------------- |
+| connected             | The last check passed                                                           |
+| expires, with its day | It ends within 14 days                                                          |
+| expired               | Its end date has passed                                                         |
+| check failed          | The vendor refused it                                                           |
+| unchecked             | It has not been checked, or it is a service key, which the console cannot check |
 
 Expiring, expired and failed keys, and vendor slots with no key, show in Attention.
 
@@ -87,6 +89,7 @@ Expiring, expired and failed keys, and vendor slots with no key, show in Attenti
 | `CONSOLE_DO_READ_TOKEN`, `CONSOLE_DO_WRITE_TOKEN`        | DigitalOcean API · read / change    | DigitalOcean › API › Tokens, with an expiry; the change token is optional                                                                                                                        | `/v2/account`; DigitalOcean does not report a token's expiry, so the date typed when linking is used               |
 | `CONSOLE_SPACES_ACCESS_KEY`, `CONSOLE_SPACES_SECRET_KEY` | DigitalOcean Spaces key             | DigitalOcean › Spaces Object Storage › Access Keys: Limited Access, the shop bucket, Read; linked with its bucket as `region/bucket` (for example `sgp1/saha-textile-media`)                     | Lists one object of the bucket, signed with AWS Signature Version 4                                                |
 | `CONSOLE_CF_READ_TOKEN`, `CONSOLE_CF_WRITE_TOKEN`        | Cloudflare API · read / change      | The Cloudflare account that holds `sahatextile.com` › Manage account › Account API tokens; the read token uses **Read all resources**; the change token is optional                              | `/user/tokens/verify`; an account token is verified at `/accounts/{id}/tokens/verify`, which also gives its expiry |
+| A name you choose                                        | Service key                         | The service's own dashboard, with the narrowest rights it offers; it belongs to no slot                                                                                                          | Not checked                                                                                                        |
 
 DigitalOcean and Cloudflare screens read with the read key when the slot has one, and with the change key otherwise.
 
@@ -120,15 +123,15 @@ On the console's own server, **Link a key** marks the GitHub CLI sign-in on this
 
 ## Routes
 
-| Method | Path                                  | What it does                                                      |
-| ------ | ------------------------------------- | ----------------------------------------------------------------- |
-| GET    | `/api/key-source`                     | The key file's names present, missing and optional; never a value |
-| POST   | `/api/projects/:id/keys`              | Links a key by its Infisical names and checks it                  |
-| POST   | `/api/projects/:id/keys/:keyId/check` | Checks a key again                                                |
-| DELETE | `/api/projects/:id/keys/:keyId`       | Unlinks a key                                                     |
-| PUT    | `/api/projects/:id/slots`             | Gives a repository's slot keys, beside the ones it has            |
+| Method | Path                                  | What it does                                                                                                                    |
+| ------ | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| GET    | `/api/key-source`                     | The key file's names present, missing and optional; never a value                                                               |
+| POST   | `/api/projects/:id/keys`              | Links a key by its Infisical names and checks it                                                                                |
+| POST   | `/api/projects/:id/keys/:keyId/check` | Checks a key again                                                                                                              |
+| DELETE | `/api/projects/:id/keys/:keyId`       | Unlinks a key                                                                                                                   |
+| PUT    | `/api/projects/:id/slots`             | Gives a repository's slot these keys beside the ones it has (at least one). Source code has one key, which the new one replaces |
 
-On the console's own server, linking or unlinking a key and choosing a slot's keys take the device check and are audited.
+On the console's own server, linking or unlinking a key and giving a slot its keys take the device check and are audited.
 
 ## Related pages
 

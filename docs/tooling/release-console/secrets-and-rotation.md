@@ -74,6 +74,8 @@ When the repository is the one the Mac helper's checkout belongs to and its envi
 | Staging     | `saha-textile-staging/staging` |
 | Production  | `saha-textile-production/prod` |
 
+**Use these** saves against the copy of the repository the screen was showing. When somebody else changed the repository since, nothing is saved and the project is read again.
+
 ## Saving values into Infisical
 
 Values can be written from the same screen, for a place in the name list only.

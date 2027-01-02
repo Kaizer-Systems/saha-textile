@@ -104,9 +104,11 @@ Rules for dragging:
 
 It never deploys and never closes anything. Its audit line records every accepted warning: the check, its words, who, when and why.
 
-Once that layout's deploy has finished on every server, the console sets each layout firewall to exactly the layout's rules and points any moved public name at its server, editing the record in place so the name always has one. A layout that is not deployed within 30 days is let go. It then pushes the result: the old allowances removed (info), or the change that failed (warning).
+Once that layout's deploy has finished on every server, the console sets each layout firewall to exactly the layout's rules and points any moved public name at its server, editing the record in place so the name always has one. It then pushes the result once: the old allowances removed (info), or the change that failed (warning).
 
-**Plan only** runs the Deploy workflow's plan and stops.
+This last part is written down before the pull request opens, so a console that stops in between still does it. It is dropped when GitHub refuses the pull request. A newer save of the same environment's layout takes the place of an older one still waiting, once GitHub has the new pull request. A layout not deployed within 30 days is let go, and the allowances Save added stay.
+
+**Plan only** runs the Deploy workflow's plan and stops. Its button is off while the plan is being asked for.
 
 ### A server the layout adds
 
@@ -122,7 +124,8 @@ A server the layout names without a droplet is created from **Create this server
 
 The database, Redis and search move with **Move a part…**, which starts the Deploy workflow's `move` action at once or at Redis's quietest hour of the past week, named in India's time.
 
-- One move runs at a time, whatever its part. A Redis move waiting for its quiet hour does not start while another runs. One move waits per environment: asked for again with another hour or server, the new one takes its place.
+- One move runs at a time, whatever its part. A Redis move waiting for its quiet hour does not start while another runs.
+- One Redis move waits per environment. Asking for the same one again changes nothing; another hour or server takes its place. At its hour it is started once, even when the console restarts around that time. A console that is off for more than an hour past it records the move as missed.
 - **Move a part…** greys a server that already runs the part on another version ("runs X, this branch Y").
 
 ### The steps

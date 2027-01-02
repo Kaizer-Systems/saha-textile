@@ -79,12 +79,12 @@ On Environments each environment picks the branch its deploys run from, in a sea
 
 The first choice is suggested and shown for checking:
 
-| Environment               | Suggested branch                        |
-| ------------------------- | --------------------------------------- |
-| One that runs here        | The branch checked out on this computer |
-| Staging                   | `staging`                               |
-| Production                | The default branch                      |
-| A development environment | `dev`                                   |
+| Environment               | Suggested branch                                                                   |
+| ------------------------- | ---------------------------------------------------------------------------------- |
+| One that runs here        | The branch checked out on this computer                                            |
+| Staging                   | The branch with the environment's own name, else `staging` or `stage`              |
+| Production                | The default branch                                                                 |
+| A development environment | The branch with the environment's own name, else `dev`, `develop` or `development` |
 
 Branches change afterwards only here or in Project settings › Repositories.
 
@@ -126,16 +126,18 @@ Project settings › **Repositories** (also reached from a repository's **Reposi
 - **+ Add repository**: a vendor and `owner/name`. The repository starts with the first repository's environments, clouds and edges, keys included, and with the own menus of its `.release-console.json` when GitHub has one;
 - **Remove repository**: the project keeps at least one repository, and its keys stay.
 
-| When                                         | What happens                                                                              |
-| -------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| A slot stays                                 | It keeps its keys                                                                         |
-| A cloud, edge or secrets manager is added    | It starts without a key                                                                   |
-| A cloud is removed                           | The environments that ran on it move back to this computer                                |
-| A secrets manager is removed                 | The environments that read it move back to no manager                                     |
-| A repository is saved                        | Key ids the project does not hold are dropped                                             |
-| Somebody else changed it since you opened it | The save is refused and nothing is kept. Open the repository again, then make your change |
+| When                                         | What happens                                                                               |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| A slot stays                                 | It keeps its keys                                                                          |
+| A cloud, edge or secrets manager is added    | It starts without a key                                                                    |
+| A cloud is removed                           | The environments that ran on it move back to this computer                                 |
+| A secrets manager is removed                 | The environments that read it move back to no manager                                      |
+| A repository is saved                        | Key ids the project does not hold are dropped                                              |
+| Somebody else changed it since you opened it | The save is refused and nothing is saved. Open the repository again, then make your change |
 
 An environment can only run on a cloud, and read a secrets manager, that its repository has.
+
+The form sends the copy of the repository it was opened with, which is how the console notices somebody else's change (409). After a refusal the page reads the project again. Saving what is already saved changes nothing and writes no audit line.
 
 On the console's own server, adding or removing a project and adding, changing or removing a repository take the device check and are written to the audit ([Devices, passkeys and the device check](./devices-and-passkeys.md#what-takes-the-device-check)).
 

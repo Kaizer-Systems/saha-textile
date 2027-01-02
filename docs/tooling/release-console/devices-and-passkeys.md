@@ -46,7 +46,7 @@ WebAuthn signatures (ES256, EdDSA and RS256) are verified with `node:crypto`; th
 3. Confirm with the PIN.
 4. The device makes its own passkey with Face ID, Touch ID, Windows Hello, a fingerprint or the screen lock.
 
-A device that offers websites nothing better is listed as a PIN device.
+A device that offers websites nothing better is listed as a PIN device. Pressing **+ Add this device** a second time does not list it again.
 
 ### Add another device
 
@@ -93,7 +93,7 @@ A wrong code counts toward the same five-try lock-out of your account as a wrong
 | Where                                  | What                                                                                                                                                                                                 |
 | -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | On the Mac and on the console's server | Every change that reaches beyond the console; linking, re-keying and revoking a server's agent (**Show it once** included); a device's push choice; quiet hours; **Show server and container names** |
-| On the console's server only           | Project settings: adding or removing a project, linking or unlinking a key, choosing a slot's keys, and adding, changing or removing a repository. Each writes a `setting-changed` line to the audit |
+| On the console's server only           | Project settings: adding or removing a project, linking or unlinking a key, giving a slot its keys, and adding, changing or removing a repository. Each writes a `setting-changed` line to the audit |
 | Never                                  | Reading; **Acknowledge** and **Snooze 1 h** on an alert; the sitemap check; the GitHub CLI sign-in, which is approved on GitHub's own page                                                           |
 
 A project setting takes the check on the server because it decides where a later confirmed change lands. One passkey check covers a whole settings save: its code is taken again for 2 minutes, in the same session. On the Mac these settings ask nothing.

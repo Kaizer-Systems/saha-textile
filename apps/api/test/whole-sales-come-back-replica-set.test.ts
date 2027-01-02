@@ -40,7 +40,7 @@ const GOODS = {
 	p_499_60: { priceINR: 499.6, stands },
 	p_49_50: { priceINR: 49.5, stands: { in: 'store', costINR: 20 } },
 	p_43_54: { priceINR: 43.54, stands: { in: 'store', costINR: 20 } },
-	p_dress: { priceINR: 3_333, hsnCode: '6204', stands },
+	p_dress: { priceINR: 3_333, hsnCode: '620442', stands },
 } as const;
 type Product = keyof typeof GOODS;
 type Pieces = Partial<Record<Product, number>>;

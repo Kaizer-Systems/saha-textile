@@ -87,9 +87,8 @@ case "$PART:$STEP" in
 	release="$(api_release)"
 	ca='--cacert /certs/origin-ca.pem'
 	[[ "$(release_value "$release" EDGE_TLS)" != public ]] || ca=''
-	ops "$release" sh -c 'curl -fsS $1 --max-time 10 "$2/health/ready" |
-		jq -e "[.dependencies[] | select(.name != \"search\") | .status] | all(. == \"up\")" >/dev/null' \
-		sh "$ca" "$(release_value "$release" API_URL)"
+	ops "$release" sh -c 'curl -fsS $1 --max-time 10 "$2/health/ready" | jq -e "$3" >/dev/null' \
+		sh "$ca" "$(release_value "$release" API_URL)" "$READY_ENOUGH"
 	say 'healthy'
 	;;
 *:ready)

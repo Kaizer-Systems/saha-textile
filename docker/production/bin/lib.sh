@@ -332,6 +332,10 @@ edge_port() {
 TRAFFIC_STATUS="$SAHA_TEXTILE_ROOT/status/traffic.json"
 # Each service's ready address inside its copy (the scaler checks the same over the private network).
 READY_ROUTES='storefront:4200/health/ready api:4000/health/ready admin:8080/ worker:4001/health/ready'
+# What the API's /health/ready must say for a release to go on, as a jq test. The API itself knows which parts it needs: a
+# needed one that fails reads "down" (with 503), and one it works without reads "degraded" (search, and a provider that
+# refused our last sign-in, such as PayPal).
+READY_ENOUGH='[.dependencies[].status] | length > 0 and all(. == "up" or . == "degraded")'
 
 # The names of <service>'s running copies, in number order.
 running_copies() {

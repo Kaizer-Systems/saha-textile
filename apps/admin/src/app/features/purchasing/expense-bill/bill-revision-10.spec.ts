@@ -164,6 +164,7 @@ function mount(
 				provide: ActivatedRoute,
 				useValue: {
 					paramMap: of(convertToParamMap(options.id === '' ? {} : { id: options.id ?? 'eb_1' })),
+					queryParamMap: of(convertToParamMap(options.against ? { against: options.against } : {})),
 					snapshot: { queryParamMap: convertToParamMap(options.against ? { against: options.against } : {}) },
 				},
 			},

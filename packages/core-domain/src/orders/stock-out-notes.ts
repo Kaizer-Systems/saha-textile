@@ -158,7 +158,7 @@ export function noteReady(rows: readonly Pick<StockOutRow, 'check' | 'reason' | 
 	);
 }
 
-/** What the stock does with a piece that can't go: held (as damaged, or for a check), or taken off as missing. */
+/** What the stock does with a piece that can't go: held as damaged, held for a check, or held as missing. */
 export function cantGoStock(reason: StockOutReason): 'hold_damaged' | 'hold_check' | 'remove_missing' {
 	if (reason === 'missing' || reason === 'wrong_item') return 'remove_missing';
 	if (reason === 'other') return 'hold_check';
@@ -167,8 +167,8 @@ export function cantGoStock(reason: StockOutReason): 'hold_damaged' | 'hold_chec
 
 /**
  * The pieces of a note that can't go, by what happens to their stock (`cantGoStock`): held as damaged, held to be
- * checked, or taken off stock as missing. A piece replaced by another of the same counts too: the bad one is still
- * held or taken off. "Make the tax invoice" says it in its Stock line.
+ * checked, or held as missing. A piece replaced by another of the same counts too: the bad one is still held. "Make
+ * the tax invoice" says it in its Stock line.
  */
 export function noteHeldAs(rows: readonly Pick<StockOutRow, 'check' | 'reason' | 'quantity'>[]): {
 	damaged: number;

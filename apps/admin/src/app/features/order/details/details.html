@@ -1499,6 +1499,7 @@
 							$index) {
 							<span
 								class="fm-chip ms-1"
+								[class.warn]="message.neverWent"
 								[attr.title]="messageTitle(message)"
 							>
 								{{ messageWords(message) }}

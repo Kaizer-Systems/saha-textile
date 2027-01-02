@@ -91,10 +91,24 @@ describe('PayPage: reading the link', () => {
 		['a fault on our side', answered(500, 'internal'), 4],
 		['too many tries from this network', answered(429, 'rate_limited'), 1],
 		['a page of another server', new HttpErrorResponse({ status: 404, error: '<html></html>' }), 1],
-	])('never says so of a link it could not read: %s', async (_what, failure, tries) => {
-		const { payPage, settled, words } = open([failure]);
+	])(
+		'says to try again, and blames nothing on the link, when it could not be read: %s',
+		async (_what, failure, tries) => {
+			const { payPage, settled, words } = open([failure]);
+			await settled();
+			expect(words()).toBe('Something went wrong. Please try again.');
+			expect(payPage).toHaveBeenCalledTimes(tries);
+		},
+	);
+
+	it('says it in Bengali too', async () => {
+		const { settled, words } = open([answered(429, 'rate_limited')], 'bn');
 		await settled();
+		expect(words()).toBe('কিছু একটা সমস্যা হয়েছে। অনুগ্রহ করে আবার চেষ্টা করুন।');
+	});
+
+	it('says nothing while the link is still being tried', () => {
+		const { words } = open([LOST]);
 		expect(words()).toBe('');
-		expect(payPage).toHaveBeenCalledTimes(tries);
 	});
 });

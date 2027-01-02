@@ -323,6 +323,10 @@ export interface PayRateChange extends RateChange {
 					}
 				} @else if (notFound()) {
 					<p class="text-content mb-0 text-center">{{ 'pay_not_found' | transloco }}</p>
+				} @else if (unread()) {
+					<p class="text-content mb-0 text-center">
+						{{ 'something_went_wrong_please_try_again' | transloco }}
+					</p>
 				}
 			</div>
 		</section>
@@ -408,6 +412,8 @@ export class PayPage {
 	 * side says nothing about the link, and is tried again as every read of the shop is (`QUERY_CLIENT`).
 	 */
 	readonly notFound = computed(() => refusalCode(this.view.error()) === 'not_found');
+	/** The link could not be read, tries included: the page says so and blames nothing on the link. */
+	readonly unread = computed(() => this.view.isError() && !this.notFound());
 
 	/* Delivery charges brief Q7: the customer's wallet, with the checkout's step (wallet brief W1–W5, W23), ticked. */
 	readonly walletQuery = injectQuery(() => ({

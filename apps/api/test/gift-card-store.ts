@@ -208,6 +208,8 @@ export class MemoryGiftCards implements GiftCardRepository {
 		return this.entries.find((entry) => entry.key === key) ?? null;
 	}
 	async insertEntry(entry: GiftCardEntry): Promise<GiftCardEntry> {
+		// The database's unique key.
+		if (this.entries.some((row) => row.key === entry.key)) throw new Error('duplicate_gift_card_entry');
 		this.entries.push(entry);
 		return entry;
 	}

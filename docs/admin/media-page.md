@@ -234,17 +234,19 @@ Image fields open the Media manager as a picker (`FmPicker`): the page's sidebar
 
 Every other image field opens the same picker through the shared image field (`ImageUpload`): its **+** asks for the profile the place needs and how many pictures it holds.
 
-| Image field                                     | Profile asked for                                        |
-| ----------------------------------------------- | -------------------------------------------------------- |
-| Category image                                  | Category 3:4                                             |
-| Category icon                                   | Square 1:1                                               |
-| Blog cover and share picture                    | Blog cover 2:1                                           |
-| Store photos                                    | Store photo 4:3 (up to 8)                                |
-| Event popup pictures                            | Phone banner 4:5 (up to 5)                               |
-| Home banners                                    | Banner (keep shape)                                      |
-| Brand Kit logos, seals and link preview picture | Logo (keep shape)                                        |
-| Brand Kit icon                                  | Browser icon 1:1, chosen by version, never by pixel size |
-| Swatches and the legal pages' share picture     | Any photo                                                |
+| Image field                                                                           | Profile asked for                                        |
+| ------------------------------------------------------------------------------------- | -------------------------------------------------------- |
+| Category image                                                                        | Category 3:4                                             |
+| Category icon                                                                         | Square 1:1                                               |
+| Blog cover and share picture                                                          | Blog cover 2:1                                           |
+| Store photos                                                                          | Store photo 4:3 (up to 8)                                |
+| Event popup pictures                                                                  | Phone banner 4:5 (up to 5)                               |
+| Home banners                                                                          | Banner (keep shape)                                      |
+| Brand Kit logos, seals and link preview picture                                       | Logo (keep shape)                                        |
+| Brand Kit icon                                                                        | Browser icon 1:1, chosen by version, never by pixel size |
+| Page Builder pictures                                                                 | Banner (keep shape) (up to 10 a piece)                   |
+| A Page Builder page's share picture                                                   | Link preview 1.91:1                                      |
+| Swatches, a bundle's styled photo, and the share pictures of products and legal pages | Any photo                                                |
 
 A tile names its version when it isn't As is, and a many-picture field shows how many are left.
 
@@ -253,7 +255,7 @@ The version each picture shows is stored with the record that shows it, and the 
 - **Records with pictures** store the version by photo id (`imageVersions` on the Brand Kit, home banners, blog posts, stores and events; `media.versions` on categories, as on products), pruned to the record's own pictures.
 - **A swatch** keeps its version beside its photo (`swatchVersionId` next to `swatchAssetId`, on an attribute's values and on a product's option values). A product swatch made from one of the product's own photos stores no version of its own: the shop draws the version the product's gallery stores.
 - **A legal page** keeps its version beside its share picture (`metaImageVersionId`, cleared with the picture).
-- **A product's Meta image** (Blog cover 2:1 in the field, any photo) is its share picture with its version (`media.shareImage {assetId, versionId}`): link previews use that version's JPEG size nearest 1200 wide and state its own size, and without one they use the main photo's 1200×630 card.
+- **A product's Meta image** (any photo) is its share picture with its version (`media.shareImage {assetId, versionId}`): link previews use that version's JPEG size nearest 1200 wide and state its own size, and without one they use the main photo's 1200×630 card.
 - **A variant's Variation image** is its own picture with its version (`media.primaryAssetId` + `primaryVersionId` on the variant): when the variant is chosen the shop's gallery starts at it, and a picture that isn't in the product's gallery, or is at another version, is added after it. A compound product's variant leads with its own photo group instead. A picture with no chosen version stores `primaryVersionId: null` and shows the picture's own default; release step `0027-variant-picture-version` adds the key as `null` to variants stored without it.
 
 A save that leaves the Meta image or the Variation image out keeps what is stored; an empty field clears it.

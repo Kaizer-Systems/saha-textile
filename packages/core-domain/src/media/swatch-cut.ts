@@ -264,8 +264,8 @@ export async function dropUnusedCut(deps: DropCutDeps, input: { assetId: string 
 	const urls = cut.visibility === 'public' ? sizes.map((key) => deps.storage.getUrl(key)) : [];
 	// Asked for first, so that a stop leaves no file behind; the files go once their record has gone.
 	if (keys.length) await deps.queue.enqueue({ type: 'delete-objects', keys, urls }, { delayMs: FILES_WAIT_MS });
-	await deps.assets.hardDelete(cut.id);
-	return 'dropped';
+	// Asked for twice at the same moment, one of the two deletes it.
+	return (await deps.assets.hardDelete(cut.id)) ? 'dropped' : 'gone';
 }
 
 /** A cut made in the pop-up but never saved on a value is swept after this long. */

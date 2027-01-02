@@ -363,6 +363,13 @@ describe('replaced cuts are deleted once nothing uses them (owner, 22 Nov 2026)'
 		expect(hidden.jobs[0]).toMatchObject({ urls: [] });
 	});
 
+	it('says it of one only when two delete the same cut at the same moment', async () => {
+		const run = deps(cutRow());
+		run.deps.assets.hardDelete.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+		const both = [1, 2].map(() => dropUnusedCut(run.deps, { assetId: 'med_cut' }));
+		expect(await Promise.all(both)).toEqual(['dropped', 'gone']);
+	});
+
 	it('sweeps cuts made over a day ago that nothing uses', async () => {
 		const run = deps(cutRow());
 		const findCutsMadeBefore = vi.fn(async () => [{ id: 'a' }, { id: 'b' }] as never);

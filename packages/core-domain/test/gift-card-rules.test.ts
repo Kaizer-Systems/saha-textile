@@ -412,7 +412,7 @@ describe('B10-PROMO: an order’s promotional money back on a cancel', () => {
 		// A coupon paid the saree, promotional money the shawl: nothing was left to pay, and only the shawl gives some back.
 		const saree = { lineId: 'saree', quantity: 1, lineTotalINR: 2_000, couponINR: 2_000, promoINR: 0 };
 		const shawl = { lineId: 'shawl', quantity: 1, lineTotalINR: 1_500, couponINR: 1_500, promoINR: 1_500 };
-		const lines = [saree, shawl, { quantity: 1, lineTotalINR: 0, couponINR: 0 }];
+		const lines = [saree, shawl, { quantity: 1, lineTotalINR: 0, couponINR: 0, promoINR: undefined }];
 		expect(linesCarryPromo(lines)).toBe(true);
 		const shareOf = (order: { lines: unknown; promoBacks?: unknown }, lineId: string, leftPaise: number) =>
 			promoShareOf({
@@ -425,7 +425,7 @@ describe('B10-PROMO: an order’s promotional money back on a cancel', () => {
 		expect(shareOf({ lines, promoBacks }, 'saree', 0)).toBe(0);
 
 		// An order placed before its lines said so is measured as it always was.
-		const before = lines.map((line) => ({ ...line, promoINR: undefined })) as never;
+		const before = lines.map((line) => ({ ...line, promoINR: undefined }));
 		expect(linesCarryPromo(before)).toBe(false);
 		expect(shareOf({ lines: before }, 'saree', 150_000)).toBe(85_714);
 	});

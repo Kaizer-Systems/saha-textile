@@ -241,7 +241,7 @@ describe.skipIf(!canRun())('the credit note of goods a discount paid in full', {
 		expect(await stands()).toEqual(before.map((pieces) => pieces + 1));
 		// Money is due on it, so its return waits for the refund.
 		expect(await statusOf(returnId)).toBe('credit_note');
-		await returns().refund(note.id, { how: 'gateway' }, OWNER_ID);
+		await returns().refund(note.id, { how: 'wallet', buyerAsked: null }, OWNER_ID);
 		expect(await statusOf(returnId)).toBe('refunded');
 	});
 

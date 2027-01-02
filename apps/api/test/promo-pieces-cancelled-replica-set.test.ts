@@ -4,6 +4,7 @@ import {
 	MongoCreditNoteRepository,
 	MongoGiftCardRepository,
 	OrderModel,
+	StockOutNoteModel,
 } from '@saha-textile/adapters-db-mongo';
 import { CouponWrite, type CreditNote, type Order } from '@saha-textile/contracts';
 import { addDays, financialYearOfDay, istDay } from '@saha-textile/core-domain';
@@ -29,7 +30,8 @@ const GOODS = {
 	p_shawl: { priceINR: 2_500, stands: { in: 'barasat', costINR: 900 } },
 } as const;
 const USED = 1_700;
-const BY_GATEWAY = { how: 'gateway' } as const;
+/** These orders are paid from the wallet, so their refunds go back there. */
+const TO_WALLET = { how: 'wallet', buyerAsked: null } as const;
 
 describe.skipIf(!canRun())('the promotional share of cancelled pieces', { timeout: 120_000 }, () => {
 	let app: NestFastifyApplication;
@@ -52,7 +54,9 @@ describe.skipIf(!canRun())('the promotional share of cancelled pieces', { timeou
 
 	/**
 	 * An order paid with ₹1,700 of a promotional card and the rest from the wallet. The store's pieces are on their tax
-	 * invoice, and one of its sarees has left: `line` is theirs. A coupon takes `offINR` off the goods first.
+	 * invoice, and one of its sarees has left: `line` is theirs. A coupon takes `offINR` off the goods first. An order with
+	 * a shawl is one packed before places listed their pieces on stock-out notes: only such an order leaves with a line on
+	 * no tax invoice, every other waits until each of its lines is on one or left out.
 	 */
 	const oneLeft = async (
 		pieces: Record<string, number>,
@@ -69,6 +73,11 @@ describe.skipIf(!canRun())('the promotional share of cancelled pieces', { timeou
 		});
 		const line = (product: string) => lines.find((row) => row.productId === product)?.lineId as string;
 		await shop.invoiced(id, [shop.store]);
+		if (pieces.p_shawl) {
+			const { deletedCount } = await StockOutNoteModel.deleteOne({ orderId: id, locationId: shop.barasat });
+			expect(deletedCount).toBe(1);
+			await OrderModel.updateOne({ _id: id }, { $set: { status: 'packed' } });
+		}
 		await shop.sent(id, { pieces: [{ lineId: line('p_saree'), quantity: 1 }] });
 		return { id, line };
 	};
@@ -93,7 +102,7 @@ describe.skipIf(!canRun())('the promotional share of cancelled pieces', { timeou
 			expect(lots.find((lot) => lot.id === back.lotId)?.amountINR).toBe(back.amountINR);
 		return standing.map(({ amountINR, reason, document }) => [amountINR, reason, document?.type]);
 	};
-	const refunded = (note: Pick<CreditNote, 'id'>) => returns().refund(note.id, BY_GATEWAY, OWNER_ID);
+	const refunded = (note: Pick<CreditNote, 'id'>) => returns().refund(note.id, TO_WALLET, OWNER_ID);
 	const undone = (note: Pick<CreditNote, 'id'>) =>
 		returns().undoRefund(
 			note.id,

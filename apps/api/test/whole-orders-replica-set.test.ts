@@ -7,6 +7,7 @@ import {
 	EDocumentModel,
 	getMongoose,
 	InsightOrderChangeModel,
+	LocationModel,
 	MongoAdminOrderRepository,
 	MongoCartRepository,
 	MongoCustomerRepository,
@@ -93,6 +94,8 @@ describe.skipIf(!canRun())('what one press changes on an order is one step', { t
 		vi.useFakeTimers({ toFake: ['Date'] });
 		vi.setSystemTime(NOW);
 		({ storeId: store } = await oneStore(app, '2026-04-01'));
+		// The store sends what is ordered online, so its pieces can be ordered.
+		await LocationModel.updateOne({ _id: store }, { $set: { shipsOnline: true } });
 		shop = await addPlace(app, 'Gariahat shop', 'GRH');
 		await addCatalogue();
 		await CustomerModel.create({

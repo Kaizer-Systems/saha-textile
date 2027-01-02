@@ -3,7 +3,7 @@ title: Live CA questionnaire
 description: How the portal's live questionnaire works, where its questions and answers come from, how people sign in, and how to run it on the Mac.
 status: implemented
 audience: [operator, frontend, backend]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 source_of_truth:
     - apps/portal-service
     - apps/developer-portal/src/components/CaQuestionnaire

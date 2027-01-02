@@ -136,6 +136,13 @@ export class MongoProductVariantRepository implements ProductVariantRepository {
 		return docs.map(toVariant);
 	}
 
+	async listInStep(productId: string, context: TransactionContext): Promise<ProductVariant[]> {
+		const docs = await ProductVariantModel.find({ productId }, null, { session: sessionFrom(context) })
+			.lean<ProductVariantDoc[]>()
+			.exec();
+		return docs.map(toVariant);
+	}
+
 	async listForProducts(
 		productIds: readonly string[],
 		audience: CatalogAudience = 'public',

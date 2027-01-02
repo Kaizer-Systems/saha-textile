@@ -39,6 +39,7 @@ import { LanguageStore } from '../src/languages/language-store';
 import { clusterHarness } from './cluster-harness';
 import { MemoryLeases, MemorySignals } from './cluster-memory-ports';
 import { dateRulesCopy } from './date-rules-copy';
+import { STEP } from './steps';
 
 const config = LanguageStore.fixed(['en', 'bn']);
 const HOUR = 3_600_000;
@@ -1022,6 +1023,7 @@ describe('shop reads of variants during a sale', () => {
 		const inner = {
 			...h.variantRepo,
 			findById: vi.fn(async (id: string) => h.variants.find((row) => row.id === id) ?? null),
+			listInStep: vi.fn(async (id: string) => h.variants.filter((row) => row.productId === id)),
 		};
 		const repo = new SaleAwareVariantRepository(inner as never, h.book);
 		expect((await repo.findById('v_P3-A', 'public'))?.salePriceINR).toBe(1_600);
@@ -1031,6 +1033,8 @@ describe('shop reads of variants during a sale', () => {
 		expect(await repo.findBySku('missing', 'public')).toBeNull();
 		expect(await repo.findByOptionSelectionHash('p3', 'hash')).toBeNull();
 		expect((await repo.listForProducts(['p3'], 'public'))[0]?.salePriceINR).toBe(1_600);
+		expect((await repo.listInStep('p3', STEP))[0]?.salePriceINR).toBeNull();
+		expect(inner.listInStep).toHaveBeenCalledWith('p3', STEP);
 		const page = await repo.list({ audience: 'public' } as never);
 		expect(page.items.find((row) => row.sku === 'P3-A')?.salePriceINR).toBe(1_600);
 		await repo.saveMany([]);

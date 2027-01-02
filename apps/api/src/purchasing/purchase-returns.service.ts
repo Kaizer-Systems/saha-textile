@@ -144,8 +144,8 @@ export class PurchaseReturnsService {
 		return this.supplierStore;
 	}
 
-	private async load(id: string): Promise<PurchaseReturn> {
-		const doc = await this.returns.findById(id);
+	private async load(id: string, context?: TransactionContext): Promise<PurchaseReturn> {
+		const doc = await this.returns.findById(id, context);
 		if (!doc) throw missing('Purchase return');
 		return doc;
 	}
@@ -490,21 +490,28 @@ export class PurchaseReturnsService {
 		};
 	}
 
+	/** A draft and its line in the edit log go in one step; one sent or deleted meanwhile is refused. */
 	async remove(id: string, actor: string | null): Promise<void> {
-		const doc = await this.load(id);
-		if (doc.status !== 'draft') throw refuse('return_sent_stays', 'A sent return stays for the books.');
-		if (keptOutAtCheck(doc))
-			throw refuse(
-				'goods_check_return_stays',
-				'The goods check made this return for pieces kept out of stock, so it can’t be deleted. Send it, or say that the supplier will not take them back.',
+		const name = await this.support.nameOf(actor);
+		await this.support.inTransaction(async (context) => {
+			const doc = await this.load(id, context);
+			if (doc.status !== 'draft') throw refuse('return_sent_stays', 'A sent return stays for the books.');
+			if (keptOutAtCheck(doc))
+				throw refuse(
+					'goods_check_return_stays',
+					'The goods check made this return for pieces kept out of stock, so it can’t be deleted. Send it, or say that the supplier will not take them back.',
+				);
+			await this.returns.remove(id, context);
+			await this.support.record(
+				{
+					actor,
+					action: 'purchase.return.delete',
+					entityType: 'purchase_return',
+					entityId: id,
+					text: `${name} deleted a return draft for ${doc.supplierName} (${formatRupees(doc.totalINR)}).`,
+				},
+				context,
 			);
-		await this.returns.remove(id);
-		await this.support.record({
-			actor,
-			action: 'purchase.return.delete',
-			entityType: 'purchase_return',
-			entityId: id,
-			text: `${await this.support.nameOf(actor)} deleted a return draft for ${doc.supplierName} (${formatRupees(doc.totalINR)}).`,
 		});
 	}
 
@@ -566,7 +573,7 @@ export class PurchaseReturnsService {
 		// Both are numbered on the day the return is sent.
 		const holder = { kind: 'purchaseReturn', id: doc.id };
 
-		const sent = await this.support
+		return this.support
 			.guardStale(() =>
 				this.support.inTransaction(async (context) => {
 					if ((await this.returns.claimSendKey(body.requestKey, doc.id, context)) === 'seen') {
@@ -670,6 +677,11 @@ export class PurchaseReturnsService {
 						},
 						context,
 					);
+					if (movesStock(doc))
+						await this.searchOutbox?.request(
+							[...new Set(doc.lines.map((line) => line.productId))],
+							new Date(),
+						);
 					return { ...next, version };
 				}),
 			)
@@ -681,12 +693,6 @@ export class PurchaseReturnsService {
 				}
 				throw error;
 			});
-		if (movesStock(doc)) {
-			await this.searchOutbox
-				?.request([...new Set(doc.lines.map((line) => line.productId))], new Date())
-				.catch(() => undefined);
-		}
-		return sent;
 	}
 
 	/**

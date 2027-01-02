@@ -186,8 +186,11 @@ function setupEntries(o: Options = {}) {
 		const row = rowsOfProducts.get(id);
 		return row === undefined ? { id, lifetimeUnitsReceived: 0, backInStockAt: null } : row;
 	};
+	const variantsOf = (productId: string) => {
+		const stock = o.variants?.[productId];
+		return stock ? [{ id: `v_${productId}`, status: 'live', stock }] : [];
+	};
 	const outbox: unknown[] = [];
-	const readBefore = new Set<string>();
 	const settings = {
 		stepRules: { checkByDifferentPerson: false, postByDifferentPerson: false, paymentByDifferentPerson: false },
 		numberFormats: { purchaseEntry: 'PE/{fy}/{seq6}' },
@@ -337,14 +340,8 @@ function setupEntries(o: Options = {}) {
 		supplierStore: { findById: async () => SUPPLIER },
 		dates: dayChecks({ now: `${TODAY}T06:00:00.000Z` }),
 		variants: {
-			listForProduct: async (productId: string) => {
-				const stock = o.variants?.[productId];
-				if (!stock || (o.emptyBefore && !readBefore.has(productId))) {
-					readBefore.add(productId);
-					return [];
-				}
-				return [{ id: `v_${productId}`, status: 'live', stock }];
-			},
+			listForProduct: async (productId: string) => (o.emptyBefore ? [] : variantsOf(productId)),
+			listInStep: async (productId: string) => variantsOf(productId),
 		},
 	});
 	return {
@@ -1010,17 +1007,19 @@ describe('posting', () => {
 			entries: [none],
 			built: () => none,
 			products: { p1: null },
-			outbox: 'fails',
 		});
 		await noTax.service.post('pe_1', post(), owner);
 		expect(noTax.audit[0]?.text).toMatch(/no GST \(no input credit\)\.$/);
 		expect(noTax.productSaves).toEqual([]);
+		// Asked in the posting's own step: a search request that can't be saved leaves the entry as it was.
+		const unasked = setupEntries({ entries: [none], built: () => none, outbox: 'fails' });
+		expect(await refusal(unasked.service.post('pe_1', post(), owner))).toEqual(['queue down']);
 	});
 
-	it('starts no back-in-stock day the stock move itself would not start, and leaves one it has started', async () => {
+	it('starts a back-in-stock day at the moment of its own stock move, and none that move would not start', async () => {
 		const entry = checked({ lines: [lineOf({ accepted: 9, missing: 1 })] });
 		const daysAfter = async (product: Row, stock: { quantity: number; offWebsite?: number }) => {
-			const { service, productSaves } = setupEntries({
+			const { service, productSaves, moves } = setupEntries({
 				entries: [entry],
 				built: () => entry,
 				variants: { p1: stock },
@@ -1028,7 +1027,10 @@ describe('posting', () => {
 				emptyBefore: true,
 			});
 			await service.post('pe_1', post(), owner);
-			return productSaves.map((row) => row['backInStockAt']);
+			const days = productSaves.map((row) => row['backInStockAt']);
+			// The move may have started the day already: both write the same moment.
+			expect(days.every((day) => day === moves[0]?.['at'])).toBe(true);
+			return days;
 		};
 		// One from an earlier time it came back is written anew.
 		const earlier = '2026-01-05T06:00:00.000Z';
@@ -1039,8 +1041,6 @@ describe('posting', () => {
 		expect(await daysAfter({}, { quantity: 9, offWebsite: 9 })).toEqual([]);
 		expect(await daysAfter({ madeToOrder: true }, { quantity: 9 })).toEqual([]);
 		expect(await daysAfter({ lifetimeUnitsReceived: 0 }, { quantity: 9 })).toEqual([]);
-		// Started by the entry's own stock move, a moment before.
-		expect(await daysAfter({ backInStockAt: '2999-01-01T00:00:00.000Z' }, { quantity: 9 })).toEqual([]);
 	});
 
 	it('turns a race into words: claimed already, stock moved, or the post key taken; other failures pass on', async () => {
@@ -1294,10 +1294,11 @@ describe('voiding', () => {
 			entries: [posted({ purchaseOrderId: 'po_1' })],
 			orders: [{ id: 'po_1', status: 'sent', version: 1, linkedEntryIds: [], lines: [] }],
 			layers: [layer()],
-			outbox: 'fails',
 		});
 		await open.service.void('pe_1', reason, null);
 		expect(open.orderSaves[0]?.['status']).toBe('sent');
+		const unasked = setupEntries({ entries: [posted()], layers: [layer()], outbox: 'fails' });
+		expect(await refusal(unasked.service.void('pe_1', reason, null))).toEqual(['queue down']);
 	});
 
 	it('voids an entry that came with no purchase order', async () => {

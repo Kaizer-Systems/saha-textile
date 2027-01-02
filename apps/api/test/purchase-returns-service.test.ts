@@ -756,15 +756,15 @@ describe('sending a debit note', () => {
 		expect(kept.moves).toEqual([]);
 	});
 
-	it('sends goods with no hold, crediting the bill from all its returns, even when the search queue fails', async () => {
+	it('sends goods with no hold, crediting the bill from all its returns, and asks the search in the same step', async () => {
 		const { service, holdSaves, entrySaves, moves } = setup({
 			returns: [returnOf(), returnOf({ id: 'pr_2', status: 'sent', totalINR: 100 })],
-			outbox: 'fails',
 		});
 		await service.send('pr_1', send(), null);
 		expect(holdSaves).toEqual([]);
 		expect(moves[1]).toMatchObject({ heldDelta: 0 });
 		expect(entrySaves[0]).toMatchObject({ creditedINR: 310 });
+		expect(await refusal(setup({ outbox: 'fails' }).service.send('pr_1', send(), null))).toEqual(['queue down']);
 		const gone = setup({ layersGoneLater: true });
 		expect(await refusal(gone.service.send('pr_1', send(), null))).toEqual(['return_pieces_moved']);
 	});

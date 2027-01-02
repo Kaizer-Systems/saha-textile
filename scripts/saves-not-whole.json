@@ -114,10 +114,6 @@
 			"reason": "Both are handed to `SessionService.establish` as `alongside`, which runs them inside the step that saves the session."
 		},
 		{
-			"in": ["MongoProductRepository.change"],
-			"reason": "The second save is made only when the main category changed, and every such save hands its step on. Without one it is called for a set's photos and for a product back in stock, which change no category."
-		},
-		{
 			"in": ["BundleStockService.refreshBundle"],
 			"reason": "One try, and another only when the first saved nothing because the set or a piece moved meanwhile. A stop leaves the set's request in the queue."
 		},
@@ -832,16 +828,8 @@
 		},
 		"api/purchasing": {
 			"several": {
-				"PurchaseEntriesService.afterStockIn": 2,
-				"PurchaseEntriesService.post": 2,
-				"PurchaseEntriesService.void": 2,
-				"PurchaseItemsService.createDraftProduct": 2,
 				"PurchaseOrdersService.remove": 2,
-				"PurchaseOrdersService.send": 2,
-				"PurchaseReturnUndoService.undo": 2,
-				"PurchaseReturnsService.remove": 2,
-				"PurchaseReturnsService.send": 2,
-				"StockService.adjust": 2
+				"PurchaseOrdersService.send": 2
 			},
 			"each": []
 		},

@@ -396,6 +396,7 @@ export class AttendanceCalendarsService {
 			pending: { ...this.attendance.typed(day, change, now), askedBy: userId, askedAt: now.toISOString() },
 		};
 		return this.attendance.inStep(async (step) => {
+			await this.attendance.stillOpen([monthOf(day)], step);
 			const done = await this.attendance.saveOrConflict(next, saved ? saved.version : null, step);
 			await this.attendance.log(
 				userId,

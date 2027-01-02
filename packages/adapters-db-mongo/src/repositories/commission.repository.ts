@@ -4,8 +4,16 @@ import {
 	CommissionRuleSet,
 	CommissionRuleSetVersion,
 	CommissionSettings,
+	type CreditNote,
+	type Order,
+	type TaxInvoice,
 } from '@saha-textile/contracts';
-import type { CommissionRepository, TransactionContext } from '@saha-textile/core-domain';
+import {
+	standingSalesINR,
+	type CommissionRepository,
+	type SoldEntry,
+	type TransactionContext,
+} from '@saha-textile/core-domain';
 
 import {
 	CommissionEntryModel,
@@ -14,7 +22,10 @@ import {
 	CommissionRuleSetVersionModel,
 	CommissionSettingsModel,
 } from '../models/commission.model';
+import { TaxInvoiceModel } from '../models/ledger.model';
+import { OrderModel } from '../models/order.model';
 import type { AggregateDoc } from '../models/purchasing.model';
+import { CreditNoteModel } from '../models/returns.model';
 import { MongoTransactionManager, sessionFrom } from '../transaction-manager';
 
 const SETTINGS_ID = 'settings';
@@ -216,21 +227,43 @@ export class MongoCommissionRepository implements CommissionRepository {
 	}
 
 	async salesBetween(employeeId: string, from: string, to: string, context?: TransactionContext): Promise<number> {
-		const [row] = await CommissionEntryModel.aggregate<{ total: number }>([
-			{
-				$match: {
-					employeeId,
-					kind: 'earned',
-					status: { $ne: 'cancelled' },
-					saleDate: { $gte: from, $lte: to },
-				},
-			},
-			// A line with several steps has an entry per step: its taxable value counts once.
-			{ $group: { _id: { orderId: '$orderId', lineId: '$lineId' }, taxable: { $max: '$taxableINR' } } },
-			{ $group: { _id: null, total: { $sum: '$taxable' } } },
-		])
-			.session(sessionFrom(context) ?? null)
+		const session = sessionFrom(context) ?? null;
+		const sold = await CommissionEntryModel.find({
+			employeeId,
+			kind: 'earned',
+			saleDate: { $gte: from, $lte: to },
+		})
+			.select({ employeeId: 1, orderId: 1, invoiceId: 1, lineId: 1, taxableINR: 1, createdAt: 1 })
+			.session(session)
+			.lean<SoldEntry[]>()
 			.exec();
-		return Math.round((row?.total ?? 0) * 100) / 100;
+		const changed = await OrderModel.find({
+			_id: { $in: [...new Set(sold.map((entry) => entry.orderId))] },
+			'history.kind': 'salesman',
+		})
+			// The history is kept as the contract shapes it, so the schema names none of the fields inside it.
+			.setOptions({ strictQuery: false })
+			.select({ salesman: 1, history: 1 })
+			.session(session)
+			.lean<(Pick<Order, 'salesman' | 'history'> & { _id: string })[]>()
+			.exec();
+		const notes = await CreditNoteModel.find({
+			invoiceId: { $in: [...new Set(sold.flatMap((entry) => entry.invoiceId ?? []))] },
+		})
+			.select({ invoiceId: 1, status: 1, debitNoteId: 1, kind: 1, lines: 1 })
+			.session(session)
+			.lean<CreditNote[]>()
+			.exec();
+		const invoices = await TaxInvoiceModel.find({ _id: { $in: [...new Set(notes.map((note) => note.invoiceId))] } })
+			.select({ 'lines.lineId': 1, 'lines.quantity': 1 })
+			.session(session)
+			.lean<(Pick<TaxInvoice, 'lines'> & { _id: string })[]>()
+			.exec();
+		return standingSalesINR({
+			sold,
+			changed: changed.map(({ _id, ...order }) => ({ ...order, id: _id })),
+			notes,
+			invoices: invoices.map(({ _id, lines }) => ({ id: _id, lines })),
+		});
 	}
 }

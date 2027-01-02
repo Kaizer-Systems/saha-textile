@@ -18,7 +18,7 @@ describe('cash routes', () => {
 			(name: string) =>
 			async (...args: unknown[]) => {
 				calls.push([name, args]);
-				return name === 'releaseSuspense' ? 2 : name;
+				return name;
 			};
 		const service = (names: string[]) => Object.fromEntries(names.map((n) => [n, record(n)]));
 		const controller = new CashController(
@@ -54,7 +54,7 @@ describe('cash routes', () => {
 		await controller.submitDifference('sh_1', body, principal);
 		await controller.move('sh_1', body, principal);
 		await controller.settle('sh_1', body, principal);
-		expect(await controller.releaseSuspense()).toEqual({ released: 2 });
+		expect(await controller.releaseSuspense()).toBe('releaseSuspense');
 		await controller.checkPetty({ boxId: 'box_1', paidTo: 'x', amountPaise: 5 }, principal);
 		await controller.listPetty(body, principal);
 		await controller.overLimit(body);

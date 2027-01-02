@@ -4,7 +4,7 @@ wide: true
 description: How the Worklist gathers everything that waits on the signed-in person from across the admin, which permission puts each kind of row there, and how a tick or a cross answers it.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2027-01-02'
+last_verified: '2026-12-31'
 source_of_truth:
     - apps/admin/src/app/features/worklist
     - apps/admin/src/app/core/worklist/worklist.gateway.ts
@@ -45,7 +45,7 @@ When nothing waits, the page reads **Nothing waits on you.**
 
 ## What puts a row on the list
 
-Each kind of row appears only for people who hold the permission that lets them act on it. Within a location, a row appears only for the locations the person works at where the kind is location-bound.
+Each kind of row appears only for people who hold the permission that lets them act on it. Within a location, a row appears only for the locations the person works at where the kind is location-bound. A request about the reader's own attendance is left out, whoever asked for it: somebody else answers it ([One's own record](../payroll/attendance-and-leave.md#who-may-do-what)). An Administrator sees theirs.
 
 | Row (`kind`)                                                   | Area       | Needs   | Shown to someone with                       | Tick and cross                                                         |
 | -------------------------------------------------------------- | ---------- | ------- | ------------------------------------------- | ---------------------------------------------------------------------- |

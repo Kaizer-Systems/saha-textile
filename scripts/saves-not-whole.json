@@ -327,7 +327,7 @@
 		},
 		{
 			"in": ["CashService.releaseSuspense"],
-			"reason": "Each cash sheet moves its excess to income in one save of its own, under a key of its own. After a stop the next run finds the sheets that are left."
+			"reason": "Each cash sheet moves its excess to other income in a step of its own, under a key of its own, so that one that can't go holds up no other. After a stop the next run finds the sheets that are left."
 		},
 		{
 			"in": ["LedgerService.runDueReversals"],

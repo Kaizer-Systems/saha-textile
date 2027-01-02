@@ -2,6 +2,8 @@ import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import {
 	AuditLogModel,
 	getMongoose,
+	InventoryCostLayerModel,
+	InventoryLedgerModel,
 	LocationModel,
 	MongoPurchaseReturnRepository,
 	MongoSearchOutboxRepository,
@@ -20,6 +22,7 @@ import {
 	purchaseWarningKey,
 	StockAdjustmentWrite,
 } from '@saha-textile/contracts';
+import { istDay } from '@saha-textile/core-domain';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
@@ -27,8 +30,21 @@ import { PurchaseEntriesService } from '../src/purchasing/purchase-entries.servi
 import { PurchaseItemsService } from '../src/purchasing/purchase-items.service';
 import { PurchaseReturnUndoService } from '../src/purchasing/purchase-return-undo.service';
 import { PurchaseReturnsService } from '../src/purchasing/purchase-returns.service';
+import { StockAdjustmentPages } from '../src/purchasing/stock-adjustment-pages';
 import { StockService } from '../src/purchasing/stock.service';
-import { addStaff, bootOn, canRun, gstin, key, OWNER_ID, owner, refusal, service, shutDown } from './accuracy/boot';
+import {
+	addStaff,
+	type Books,
+	bootOn,
+	canRun,
+	gstin,
+	key,
+	OWNER_ID,
+	owner,
+	refusal,
+	service,
+	shutDown,
+} from './accuracy/boot';
 import { type Bought, buy, checkedBill } from './accuracy/buying';
 import { addCatalogue, CATALOGUE } from './accuracy/catalogue';
 import { nothingOfItStays, oneWithItsLine } from './accuracy/line-with-step';
@@ -49,6 +65,7 @@ const AT_THE_SEARCH: [MongoSearchOutboxRepository, 'request'] = [MongoSearchOutb
 
 describe.skipIf(!canRun())('what a purchase changes is one step', { timeout: 120_000 }, () => {
 	let app: NestFastifyApplication;
+	let books: Books;
 	let locationId = '';
 	let supplierId = '';
 	let bills = 0;
@@ -82,7 +99,7 @@ describe.skipIf(!canRun())('what a purchase changes is one step', { timeout: 120
 
 	beforeAll(async () => {
 		app = await bootOn(DATABASE);
-		({ storeId: locationId } = await oneStore(app, '2026-04-01'));
+		({ books, storeId: locationId } = await oneStore(app, '2026-04-01'));
 		// The website sells what the store holds: goods at a place off it bring no product back in stock.
 		await LocationModel.updateOne({ _id: locationId }, { $set: { shipsOnline: true } });
 		await addCatalogue();
@@ -208,6 +225,62 @@ describe.skipIf(!canRun())('what a purchase changes is one step', { timeout: 120
 			service(app, StockService).adjust(write, clerk),
 		);
 		expect([done.outcome, line.entityId]).toEqual(['requested', done.request?.id]);
+	});
+
+	it('pieces added by hand and taken out again: the very pieces, at the value the books have them at', async () => {
+		const { variantId } = kurta;
+		for (const unitPriceINR of [300, 700]) await buy(app, bill([{ variantId, quantity: 2, unitPriceINR }]));
+		const today = istDay(new Date());
+		const stands = async () => ({
+			onHand: (await ProductVariantModel.findById(variantId).lean())?.stock?.quantity,
+			layers: (
+				await InventoryCostLayerModel.find({ variantId, quantityRemaining: { $gt: 0 } })
+					.sort({ _id: 1 })
+					.lean()
+			).map((layer) => [String(layer._id), layer.quantityRemaining, layer.unitCostINR]),
+			books: await books.trial(today),
+		});
+		const adjust = (action: 'add' | 'remove', quantity: number) =>
+			service(app, StockService).adjust(
+				StockAdjustmentWrite.parse({
+					variantId,
+					locationId,
+					action,
+					quantity,
+					reasonCode: 'manual_recount_correction',
+					note: 'Found behind the rack',
+					requestKey: `adjust-${key()}`,
+				}),
+				owner,
+			);
+		const reverse = (id: string | undefined) =>
+			service(app, StockAdjustmentPages).reverse(String(id), { reason: 'They were counted twice' }, owner);
+
+		const before = await stands();
+		const { request } = await adjust('add', 2);
+		const with2 = await stands();
+		expect(with2.onHand).toBe((before.onHand as number) + 2);
+		expect(with2.books).not.toEqual(before.books);
+		const back = await oneWithItsLine('stock.adjustment.reverse', () => reverse(request?.id));
+		expect(await stands()).toEqual(before);
+		// Both rows of the stock ledger carry the number of their own paper.
+		const rows = await InventoryLedgerModel.find({ variantId, referenceType: 'stock_adjustment' })
+			.sort({ _id: 1 })
+			.lean();
+		expect(new Map(rows.map((row) => [row.quantityDelta, row.referenceNumber]))).toEqual(
+			new Map([
+				[2, request?.number],
+				[-2, back.done.number],
+			]),
+		);
+
+		// One of the two added next is sold or written off since: nothing is reversed, and it says why.
+		const again = await adjust('add', 2);
+		await adjust('remove', (before.onHand as number) + 1);
+		const left = await stands();
+		expect(left.onHand).toBe(1);
+		expect(await refusal(reverse(again.request?.id))).toBe('stock_moved_meanwhile');
+		expect(await stands()).toEqual(left);
 	});
 
 	it('a new design from a bill: the draft product, and the search', async () => {

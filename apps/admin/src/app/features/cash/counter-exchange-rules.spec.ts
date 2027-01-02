@@ -59,7 +59,10 @@ async function open(options: { bill?: object; exchange?: ((press: number) => unk
 			{ provide: CounterGateway, useValue: gateway },
 			{ provide: AuthStore, useValue: { permissions: () => ['order.return', 'refund.action'] } },
 			{ provide: NotificationService, useValue: { showSuccess: vi.fn(), showError: vi.fn() } },
-			{ provide: TranslocoService, useValue: { translate: (key: string) => key } },
+			{
+				provide: TranslocoService,
+				useValue: { translate: (key: string) => (key === 'pbk_problem_leaf_used' ? 'words' : key) },
+			},
 			{ provide: Router, useValue: { navigate: vi.fn(async () => true) } },
 			{ provide: ActivatedRoute, useValue: { paramMap: of(convertToParamMap({ orderId: 'ord_c' })) } },
 		],
@@ -150,6 +153,19 @@ describe('an exchange pressed again', () => {
 		expect(keys[0]).toBe(keys[1]);
 		// Made: the next one is another exchange.
 		expect(keys[2]).not.toBe(keys[1]);
+	});
+
+	it('says why it was refused in the words of the page that knows the reason', async () => {
+		const used = {
+			issues: [{ path: '', code: 'leaf_used', message: 'x', params: { number: 'HB/0041', order: 'ST-9' } }],
+		};
+		const { page, row } = await open({ exchange: () => throwError(() => ({ error: used })) });
+		page.setBack(row('tant'), 1);
+		await page.exchange();
+		expect(page.problem()).toEqual({
+			key: 'pbk_problem_leaf_used',
+			params: { number: 'HB/0041', order: 'ST-9' },
+		});
 	});
 
 	it('starts another, from the bill as it stands now, when told an earlier press went through', async () => {

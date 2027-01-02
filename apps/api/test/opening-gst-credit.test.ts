@@ -168,6 +168,7 @@ describe('recording it', () => {
 			{ findById: options.person ?? (async () => ({ displayName: 'Asha' })) } as never,
 			{ append } as never,
 			{ list: async () => [{ gstRegistrationId: 'reg_wb', returnType: 'GSTR-3B', month: '2025-04' }] } as never,
+			{ withTransaction: (work) => work({ session: null }) },
 			dayChecks(),
 		);
 		return { service, append, kept: () => kept };

@@ -144,8 +144,7 @@ export class StockCountsService {
 			},
 			updatedBy: actor,
 		};
-		const version = await this.support.guardStale(() => this.counts.save(next, count.version));
-		await this.support.record({
+		const version = await this.support.savedWithLine((context) => this.counts.save(next, count.version, context), {
 			actor,
 			action: 'stock.count.none_found',
 			entityType: 'stock_count',
@@ -425,16 +424,21 @@ export class StockCountsService {
 		// V-17: blank lines are said out loud, and a year-end count needs the reason.
 		const blank = await this.uncounted(count, body.reason);
 		const uncountedReason = blank ? (body.reason ?? null) : null;
-		const version = await this.support.guardStale(() =>
-			this.counts.save({ ...count, status: 'review', uncountedReason, updatedBy: actor }, count.version),
+		const version = await this.support.savedWithLine(
+			(context) =>
+				this.counts.save(
+					{ ...count, status: 'review', uncountedReason, updatedBy: actor },
+					count.version,
+					context,
+				),
+			{
+				actor,
+				action: 'stock.count.review',
+				entityType: 'stock_count',
+				entityId: id,
+				text: `${await this.support.nameOf(actor)} finished counting ${count.number}: ${count.lines.length - blank} of ${count.lines.length} SKUs counted.${uncountedReason ? ` Not counted because: ${uncountedReason}` : ''}`,
+			},
 		);
-		await this.support.record({
-			actor,
-			action: 'stock.count.review',
-			entityType: 'stock_count',
-			entityId: id,
-			text: `${await this.support.nameOf(actor)} finished counting ${count.number}: ${count.lines.length - blank} of ${count.lines.length} SKUs counted.${uncountedReason ? ` Not counted because: ${uncountedReason}` : ''}`,
-		});
 		const done = principal ? await this.get(id, principal) : { ...count, status: 'review' as const, version };
 		return blank ? { ...done, uncountedReason, warning: { code: 'lines_uncounted', uncounted: blank } } : done;
 	}
@@ -455,8 +459,7 @@ export class StockCountsService {
 			),
 			updatedBy: actor,
 		};
-		const version = await this.support.guardStale(() => this.counts.save(next, count.version));
-		await this.support.record({
+		const version = await this.support.savedWithLine((context) => this.counts.save(next, count.version, context), {
 			actor,
 			action: 'stock.count.recount',
 			entityType: 'stock_count',

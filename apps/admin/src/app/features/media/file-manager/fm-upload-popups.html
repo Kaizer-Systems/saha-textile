@@ -786,6 +786,7 @@
 	<div class="fm-profiles">
 		<div
 			ngbDropdown
+			#profileList="ngbDropdown"
 			container="body"
 			autoClose="outside"
 			(openChange)="profilesOpened($event, profileFind)"
@@ -794,6 +795,7 @@
 			<button
 				type="button"
 				class="fm-pick btn flex-wrap border-0 p-0 text-start"
+				[class.bg-transparent]="profileList.isOpen()"
 				ngbDropdownToggle
 				[attr.aria-label]="'fm_choose_profiles' | transloco"
 				[title]="'fm_choose_profiles' | transloco"

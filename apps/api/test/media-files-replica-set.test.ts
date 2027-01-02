@@ -18,10 +18,6 @@ import {
 	MongoSiteSettingsRepository,
 	MongoTransactionManager,
 	MongoWaitingMessageRepository,
-	OrderModel,
-	PageLayoutRevisionModel,
-	ProductModel,
-	ProductVariantModel,
 	WaitingMessageModel,
 } from '@saha-textile/adapters-db-mongo';
 import { BullMqMediaJobQueue } from '@saha-textile/adapters-queue-bullmq';
@@ -37,6 +33,7 @@ import { EmailPicturesService } from '../src/media/email-pictures.service';
 import { MediaLibraryService } from '../src/media/media-library.service';
 import { composeMediaWorker } from '../src/worker/media-worker';
 import { canRun } from './accuracy/boot';
+import { forgetNames, nameAt, PHOTO_PLACES } from './photo-places';
 import { wholeRound } from './waiting-messages-copy';
 
 /**
@@ -485,27 +482,8 @@ describe.skipIf(!canRun())('a stored file is deleted only while nothing names it
 			await WaitingMessageModel.updateMany({}, { $set: { heldUntil: new Date(0) } });
 			await new WaitingMessages(new MongoWaitingMessageRepository()).round(wholeRound);
 		};
-		const bare = (model: { collection: { insertOne(row: never): Promise<unknown> } }, row: object) =>
-			model.collection.insertOne(row as never);
-		const owners: [what: string, name: (id: string) => Promise<unknown>][] = [
-			[
-				'a product',
-				(id) => bare(ProductModel, { _id: 'prd_1', sku: 'P1', slug: 'p1', media: { gallery: [id] } }),
-			],
-			[
-				'a variant',
-				(id) => bare(ProductVariantModel, { _id: 'var_1', sku: 'V1', media: { primaryAssetId: id } }),
-			],
-			['a page', (id) => bare(PageLayoutRevisionModel, { _id: 'rev_1', assetIds: [id] })],
-			[
-				'an order',
-				(id) => bare(OrderModel, { _id: 'ord_1', orderNumber: 'ST-1', lines: [{ imageAssetId: id }] }),
-			],
-		];
-
 		beforeEach(async () => {
-			for (const model of [ProductModel, ProductVariantModel, PageLayoutRevisionModel, OrderModel])
-				await model.collection.deleteMany({});
+			await forgetNames();
 			await WaitingMessageModel.deleteMany({});
 			await MediaAssetModel.collection.deleteMany({ trashedAt: { $ne: null } } as never);
 		});
@@ -535,28 +513,47 @@ describe.skipIf(!canRun())('a stored file is deleted only while nothing names it
 				);
 			});
 
-			it.each(owners)('leaves a photo that %s names, in Trash with all its files', async (_what, name) => {
-				const id = `med_${named}_named`;
-				const files = await inTrash(id);
-				await name(id);
-				const answer = await press([id]);
-				if (way === 'an admin') expect(answer).toMatchObject({ done: 0, inUse: [{ id }] });
+			it('leaves in Trash, with all its files, each photo a record names, whatever the kind of record', async () => {
+				const nobodys = `med_${named}_nobodys`;
+				await inTrash(nobodys);
+				const files: Record<string, string[]> = {};
+				for (const [at, { entry, place }] of PHOTO_PLACES.entries()) {
+					const id = `med_${named}_${at}`;
+					files[place] = await inTrash(id);
+					await nameAt(entry, at, id);
+				}
+				const ids = PHOTO_PLACES.map((_, at) => `med_${named}_${at}`);
+				const answer = await press([nobodys, ...ids]);
+				if (way === 'an admin') {
+					expect(answer).toMatchObject({ done: 1 });
+					expect((answer as { inUse: { id: string }[] }).inUse.map((row) => row.id).sort()).toEqual(
+						[...ids].sort(),
+					);
+				}
 				await tryDeletions();
-				expect((await record(id)).trashedAt).toBeTruthy();
-				expect([left(files), await rows()]).toEqual([files, []]);
+				expect(await assets.findById(nobodys)).toBeNull();
+				const stay = new Set(
+					(await assets.findManyByIds(ids)).filter((one) => one.trashedAt).map((one) => one.id),
+				);
+				expect(PHOTO_PLACES.filter((_, at) => !stay.has(ids[at] as string)).map(({ place }) => place)).toEqual(
+					[],
+				);
+				for (const { place } of PHOTO_PLACES)
+					expect(left(files[place] as string[]), place).toEqual(files[place]);
 			});
 
-			it.each(owners)(
-				'leaves the files when %s names the photo before the worker’s turn',
-				async (_what, name) => {
-					const id = `med_${named}_late`;
-					const files = await inTrash(id);
-					await press([id]);
-					await name(id);
-					await tryDeletions();
-					expect([left(files), deletionsWaiting()]).toEqual([files, 0]);
-				},
-			);
+			it('leaves the files of each when its record comes between the step and the worker’s turn', async () => {
+				const files: Record<string, string[]> = {};
+				const ids = PHOTO_PLACES.map((_, at) => `med_${named}_late_${at}`);
+				for (const [at, { place }] of PHOTO_PLACES.entries()) files[place] = await inTrash(ids[at] as string);
+				await press(ids);
+				expect(await assets.findManyByIds(ids)).toEqual([]);
+				for (const [at, { entry }] of PHOTO_PLACES.entries()) await nameAt(entry, at, ids[at] as string);
+				await tryDeletions();
+				for (const { place } of PHOTO_PLACES)
+					expect(left(files[place] as string[]), place).toEqual(files[place]);
+				expect(deletionsWaiting()).toBe(0);
+			});
 
 			it('leaves a file at another photo’s address, also when that photo comes to name it only after the step', async () => {
 				const other = await photo(`med_${named}_other`, 'other');

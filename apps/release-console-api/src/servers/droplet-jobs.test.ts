@@ -80,6 +80,7 @@ function setup(over: Partial<JobDeps> = {}) {
 				ipv6: null,
 				privateIp: '10.0.0.2',
 			}),
+			dropletsNamed: async () => [],
 			dropletsTagged: async () => [
 				{
 					id: 42,
@@ -284,6 +285,24 @@ describe('creating and destroying a server', () => {
 		for (const action of ['droplet-create', 'server-renew', 'droplet-destroy'])
 			expect(audit.mock.calls.filter((c) => c[1] === action && /started/.test(String(c[2])))).toHaveLength(1);
 		expect(jobs.list('saha-textile', 'saha-textile')).toHaveLength(3);
+	});
+
+	it('makes no second server of a name that exists, and leaves the first one’s access alone', async () => {
+		const { jobs, created, audit, helperCalls } = setup();
+		const named = vi.fn(async () => [{ id: 42 }] as never);
+		jobs.deps.do = { ...jobs.deps.do, dropletsNamed: named };
+		await expect(
+			jobs.startCreate('saha-textile', 'saha-textile', 'do1', {
+				pin: '000000',
+				confirm: 'staging',
+				draft: draft(),
+				adminPassword: 'example only words',
+				sshEmails: ['owner@example.com'],
+			}),
+		).rejects.toThrow('A droplet named saha-textile-staging exists already; the console makes no second one.');
+		expect(named).toHaveBeenCalledWith(expect.any(String), 'saha-textile-staging');
+		expect([created, helperCalls, audit.mock.calls]).toEqual([[], [], []]);
+		expect(jobs.list('saha-textile', 'saha-textile')).toEqual([]);
 	});
 
 	it('starts nothing when what goes with it cannot be saved', async () => {

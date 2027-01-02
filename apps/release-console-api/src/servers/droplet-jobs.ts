@@ -321,6 +321,12 @@ export class DropletJobs {
 				`${env.label} is neither development, staging nor production, so deploy.yml has no place for it.`,
 			);
 		const keys = await this.keys(project, repo, slotId);
+		// One name, checked above.
+		const name = d.names[0] as string;
+		// Asked again after it was made (the first job has ended, or the console has restarted since): a second droplet of
+		// that name would cost as much again, and making it would end the first one's deploy token.
+		if (!this.going(projectId, 'create', name) && (await this.deps.do.dropletsNamed(keys.doKey, name)).length)
+			throw new BadRequestException(`A droplet named ${name} exists already; the console makes no second one.`);
 		if (d.firstBoot) {
 			// Checked before anything is made: SSH goes through Cloudflare Access (plan §5).
 			const zoneName = zoneFor(env.domains[0] ?? '', keys.zones) ?? keys.zones[0];
@@ -333,8 +339,6 @@ export class DropletJobs {
 		}
 		const size = (await this.deps.catalog(keys.doKey)).sizes.find((s) => s.slug === d.size);
 		const cost = dropletCost(d, size);
-		// One name, checked above.
-		const name = d.names[0] as string;
 		const going = this.going(projectId, 'create', name);
 		if (going) return going;
 		this.startedWith(

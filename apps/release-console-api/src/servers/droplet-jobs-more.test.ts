@@ -97,6 +97,7 @@ function setup(w = world(), over: Partial<JobDeps> = {}) {
 				ipv6: '2001:db8::9',
 				privateIp: '10.0.0.2',
 			}),
+			dropletsNamed: async () => [],
 			dropletsTagged: async () => [
 				{ id: 42, name: 'acme-staging', status: 'active', ipv4: '203.0.113.9', ipv6: null, privateIp: null },
 				{ id: 44, name: 'acme-qa', status: 'active', ipv4: null, ipv6: null, privateIp: null },

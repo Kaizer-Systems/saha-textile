@@ -8,6 +8,7 @@ import {
 	type BuilderPageDoc,
 	type LayoutRevisionDoc,
 } from '../models/index';
+import { MongoTransactionManager, sessionFrom } from '../transaction-manager';
 import {
 	LOCALIZED_TEXT_REGISTRY,
 	eraseUpdate,
@@ -57,6 +58,8 @@ function stripPath(value: unknown, steps: readonly string[], code: string): bool
  * the things the shop shows, which items hold a language's text, and erase.
  */
 export class MongoLanguageCoverageRepository implements LanguageCoverageRepository {
+	private readonly transactions = new MongoTransactionManager();
+
 	/** Photos the shop shows somewhere, by id. */
 	private async shownPhotoIds(): Promise<string[]> {
 		const found = new Set<string>();
@@ -147,16 +150,17 @@ export class MongoLanguageCoverageRepository implements LanguageCoverageReposito
 	}
 
 	/** Products whose per-photo alt text overrides hold `code`. */
-	private async productsWithAltOverrides(code: string): Promise<{ _id: string; media: Document }[]> {
+	private async productsWithAltOverrides(code: string): Promise<{ _id: string; photos: string[] }[]> {
 		const rows = await ProductModel.find({ 'media.altOverrides': { $exists: true, $ne: {} } }, { media: 1 })
 			.lean<{ _id: string; media: Document }[]>()
 			.exec();
 		// The query found only products whose alt overrides are there and not empty.
-		return rows.filter((row) =>
-			Object.values(row.media.altOverrides as Record<string, Document>).some(
-				(alt) => alt && typeof alt === 'object' && code in alt,
-			),
-		);
+		return rows.flatMap(({ _id, media }) => {
+			const photos = Object.entries(media.altOverrides as Record<string, Document>).flatMap(([photo, alt]) =>
+				alt && typeof alt === 'object' && code in alt ? [photo] : [],
+			);
+			return photos.length ? [{ _id, photos }] : [];
+		});
 	}
 
 	async erase(code: string): Promise<number> {
@@ -172,26 +176,30 @@ export class MongoLanguageCoverageRepository implements LanguageCoverageReposito
 			const arrays = entry.fields.filter((field) => field.path.includes('.$[].'));
 			if (!arrays.length) continue;
 			const roots = [...new Set(arrays.map((field) => field.path.split('.$[].')[0] as string))];
-			const cursor = entry.model.collection.find(held, {
-				projection: Object.fromEntries(roots.map((root) => [root, 1])),
-			});
-			// Each array that held the language is written back without it. (Never-run check removed: the plain fields
-			// were erased above, so every document found here still holds the language in at least one array.)
-			for await (const doc of cursor) {
-				for (const root of roots) {
-					const steps = arrays
-						.filter((field) => field.path.startsWith(`${root}.$[].`))
-						.map((field) => field.path.split('.$[].').slice(1).join('.').split('.'));
-					const value = doc[root];
-					if (steps.map((path) => stripPath(value, path, code)).some(Boolean))
-						await entry.model.collection.updateOne({ _id: doc._id }, { $set: { [root]: value } });
-				}
-			}
+			const projection = Object.fromEntries(roots.map((root) => [root, 1]));
+			for await (const { _id } of entry.model.collection.find(held, { projection: { _id: 1 } }))
+				// Each array that held the language is written back without it, read in the step that writes it: what somebody
+				// saves in the same document meanwhile stays.
+				await this.transactions.withTransaction(async () => {
+					const session = sessionFrom();
+					for await (const doc of entry.model.collection.find({ _id }, { projection, session }))
+						for (const root of roots) {
+							const steps = arrays
+								.filter((field) => field.path.startsWith(`${root}.$[].`))
+								.map((field) => field.path.split('.$[].').slice(1).join('.').split('.'));
+							const value = doc[root];
+							if (steps.map((path) => stripPath(value, path, code)).some(Boolean))
+								await entry.model.collection.updateOne(
+									{ _id },
+									{ $set: { [root]: value } },
+									{ session },
+								);
+						}
+				});
 		}
-		for (const product of await this.productsWithAltOverrides(code)) {
-			const overrides = { ...(product.media.altOverrides as Record<string, Document>) };
-			for (const alt of Object.values(overrides)) if (alt && typeof alt === 'object') delete alt[code];
-			await ProductModel.updateOne({ _id: product._id }, { $set: { 'media.altOverrides': overrides } }).exec();
+		for (const { _id, photos } of await this.productsWithAltOverrides(code)) {
+			const words = Object.fromEntries(photos.map((photo) => [`media.altOverrides.${photo}.${code}`, '']));
+			await ProductModel.updateOne({ _id }, { $unset: words }).exec();
 			changed += 1;
 		}
 		return changed;

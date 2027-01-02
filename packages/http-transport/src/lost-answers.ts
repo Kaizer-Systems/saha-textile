@@ -28,7 +28,7 @@ export type LostCode =
 export interface CallRoutes {
 	/** Marked `@AddsOnce`: the form's key adds it once. */
 	readonly once: readonly string[];
-	/** They keep nothing that was typed: a question, a sign-in, an upload, "ask for it again". */
+	/** They keep nothing that was typed: a question, a sign-in, an upload, a box that saves by itself and goes back. */
 	readonly again: readonly string[];
 	/** Pressed again they send a second message. */
 	readonly sends: readonly string[];
@@ -89,13 +89,16 @@ export function gotNoAnswer({ status, error }: Pick<FailedCall, 'status' | 'erro
 	return status === 0 || (isGateway(status) && ourPayload(error) === null);
 }
 
-/** Whether what was sent holds something a person typed or chose. */
+/** Nothing, or only on or off. */
+const isSwitch = (value: unknown): boolean => value === undefined || value === null || typeof value === 'boolean';
+
+/** Whether what was sent holds something a person typed or picked. A switch by itself goes back, and is pressed again. */
 function holdsTyped(body: unknown): boolean {
 	if (typeof body !== 'object' || body === null) return body !== undefined && body !== null && body !== '';
 	const fields = Object.entries(body);
 	// A file, or a form with one, shows no fields of its own.
 	if (!fields.length) return Object.getPrototypeOf(body) !== Object.prototype && !Array.isArray(body);
-	return fields.some(([name, value]) => !COPY.test(name) && !OWN.test(name) && value !== undefined && value !== null);
+	return fields.some(([name, value]) => !COPY.test(name) && !OWN.test(name) && !isSwitch(value));
 }
 
 /** Whether what was sent names the copy it was made from. Only such a save is refused for an older copy. */

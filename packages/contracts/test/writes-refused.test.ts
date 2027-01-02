@@ -15,7 +15,7 @@ const said = (result: Parsed) =>
 	result.success ? 'ok' : result.error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`);
 
 describe('a delivery partner bill row that matches no parcel (Q4 A)', () => {
-	const row = { trackingNumber: 'SR12345678', version: 3 };
+	const row = { row: 'row_1', version: 3 };
 
 	it('needs a note when its reason is "other"', () => {
 		expect([

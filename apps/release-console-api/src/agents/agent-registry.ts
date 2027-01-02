@@ -90,6 +90,8 @@ interface Live {
 }
 
 const keyOf = (environment: string, server: string) => `${environment}/${server}`;
+/** The start of the 30 seconds a time falls in. */
+const bucketOf = (at: number) => Math.floor(at / 30_000) * 30_000;
 /** The edge's figures in the history (fleet-rules.ts), in this order: requests, 5xx and 4xx a second, then each latency bucket. */
 const REQUEST_NAMES = [
 	'req_rate',
@@ -170,13 +172,15 @@ export class AgentRegistry implements OnModuleInit, OnModuleDestroy {
 
 	/** Forgets a server's agent: its key stops working and its open alerts end. Its history stays until it ages out. */
 	revoke(environment: string, server: string, now = Date.now()): void {
-		const gone = this.store
-			.db()
-			.prepare('DELETE FROM agents WHERE environment = ? AND server = ?')
-			.run(environment, server);
-		if (!gone.changes) throw new NotFoundException('No agent for that server.');
+		this.store.step(() => {
+			const gone = this.store
+				.db()
+				.prepare('DELETE FROM agents WHERE environment = ? AND server = ?')
+				.run(environment, server);
+			if (!gone.changes) throw new NotFoundException('No agent for that server.');
+			this.apply([], AGENT_RULES, keyOf(environment, server), now);
+		});
 		this.live.delete(keyOf(environment, server));
-		this.apply([], AGENT_RULES, keyOf(environment, server), now);
 	}
 
 	/**
@@ -251,7 +255,8 @@ export class AgentRegistry implements OnModuleInit, OnModuleDestroy {
 
 	/**
 	 * One signed frame from an agent: checked, kept and judged. The answer is its number (the agent's
-	 * acknowledgement) and how often to send now.
+	 * acknowledgement) and how often to send now. What the database gets of it is one step, and memory follows after it:
+	 * a frame that could not be saved is not acknowledged, and is taken as new when the agent sends it again.
 	 */
 	accept(envelope: AgentEnvelope, now = Date.now()): AgentPace & { seq: number } {
 		if (this.holdReason !== null) throw new ServiceUnavailableException(this.holdReason);
@@ -275,24 +280,30 @@ export class AgentRegistry implements OnModuleInit, OnModuleDestroy {
 			throw new ForbiddenException('Refused: the frame’s clock is off.');
 		if (row.last_at !== null && at <= Date.parse(row.last_at))
 			throw new ForbiddenException('Refused: not newer than the last frame.');
-		this.store
-			.db()
-			.prepare('UPDATE agents SET last_at = ?, last_seq = ? WHERE environment = ? AND server = ?')
-			.run(frame.at, frame.seq, frame.environment, frame.server);
 		const key = keyOf(frame.environment, frame.server);
 		const live = this.liveOf(key);
-		this.keep(key, live, frameRows(frame, live.last), at, !backlog || at >= now - LIVE_MS);
-		live.last = frame;
 		// A frame kept through an outage is judged at its own time, so the rules remember what it saw (a restart
 		// days ago is no alert now)…
-		const findings = frameFindings(frame, live.memory, at);
-		// …but a backlog frame only fills the history: what it saw is long over, so it raises no alert.
+		const memory = structuredClone(live.memory);
+		const findings = frameFindings(frame, memory, at);
+		this.store.step(() => {
+			this.store
+				.db()
+				.prepare('UPDATE agents SET last_at = ?, last_seq = ? WHERE environment = ? AND server = ?')
+				.run(frame.at, frame.seq, frame.environment, frame.server);
+			this.savePoints(key, live, at);
+			// …but a backlog frame only fills the history: what it saw is long over, so it raises no alert.
+			if (backlog) return;
+			this.apply(findings, AGENT_RULES, key, now);
+			// The watchers' alerts are the environment's, whichever server's frame carries the matrix.
+			const watched = watchFindings(frame);
+			if (watched) this.apply(watched, WATCH_RULES, frame.environment, now);
+		});
+		live.memory = memory;
+		this.keep(live, frameRows(frame, live.last), at, !backlog || at >= now - LIVE_MS);
+		live.last = frame;
 		if (backlog) return { seq: frame.seq, everyMs: this.pace(now) };
 		live.frame = frame;
-		this.apply(findings, AGENT_RULES, key, now);
-		// The watchers' alerts are the environment's, whichever server's frame carries the matrix.
-		const watched = watchFindings(frame);
-		if (watched) this.apply(watched, WATCH_RULES, frame.environment, now);
 		for (const listener of this.frameListeners) listener(frame.environment);
 		return { seq: frame.seq, everyMs: this.pace(now) };
 	}
@@ -548,16 +559,18 @@ export class AgentRegistry implements OnModuleInit, OnModuleDestroy {
 			.db()
 			.prepare('SELECT * FROM agents WHERE last_at IS NOT NULL')
 			.all() as unknown as AgentRow[];
-		for (const r of rows) {
-			const lastAt = r.last_at as string;
-			const quiet = now - Date.parse(lastAt) > SILENT_MS;
-			this.apply(
-				quiet ? [silentFinding(r.environment, r.server, lastAt)] : [],
-				['agent-silent'],
-				keyOf(r.environment, r.server),
-				now,
-			);
-		}
+		this.store.step(() => {
+			for (const r of rows) {
+				const lastAt = r.last_at as string;
+				const quiet = now - Date.parse(lastAt) > SILENT_MS;
+				this.apply(
+					quiet ? [silentFinding(r.environment, r.server, lastAt)] : [],
+					['agent-silent'],
+					keyOf(r.environment, r.server),
+					now,
+				);
+			}
+		});
 	}
 
 	private agent(environment: string, server: string): AgentRow | undefined {
@@ -577,25 +590,31 @@ export class AgentRegistry implements OnModuleInit, OnModuleDestroy {
 	}
 
 	/**
-	 * Keeps one frame's figures: live for 10 minutes (`recent`: not a backlog frame older than that), and averaged
-	 * into its 30-second point. When a frame starts a new 30 seconds, the last point is written; a new 5 minutes or
-	 * hour also writes those points from the tier below, and the oldest points of every tier are let go.
+	 * When a frame of this time starts a new 30 seconds, the last 30-second point is written; a new 5 minutes or hour
+	 * also writes those points from the tier below, and the oldest points of every tier are let go.
 	 */
-	private keep(key: string, live: Live, rows: Row[], at: number, recent: boolean): void {
+	private savePoints(key: string, live: Live, at: number): void {
+		const bucket = bucketOf(at);
+		if (!live.bucket || bucket <= live.bucket) return;
+		this.flush(key, live);
+		for (const [below, above] of [
+			[30, 300],
+			[300, 3600],
+		] as const) {
+			const len = above * 1000;
+			const from = Math.floor(live.bucket / len) * len;
+			if (Math.floor(bucket / len) * len > from) this.rollUp(key, below, above, from, from + len, at);
+		}
+	}
+
+	/**
+	 * Keeps one frame's figures in memory: live for 10 minutes (`recent`: not a backlog frame older than that), and
+	 * averaged into its 30-second point.
+	 */
+	private keep(live: Live, rows: Row[], at: number, recent: boolean): void {
 		if (recent) live.recent.push({ ts: at, rows });
 		while (live.recent.length > 0 && (live.recent[0] as { ts: number }).ts < at - LIVE_MS) live.recent.shift();
-		const bucket = Math.floor(at / 30_000) * 30_000;
-		if (live.bucket && bucket > live.bucket) {
-			this.flush(key, live);
-			for (const [below, above] of [
-				[30, 300],
-				[300, 3600],
-			] as const) {
-				const len = above * 1000;
-				const from = Math.floor(live.bucket / len) * len;
-				if (Math.floor(bucket / len) * len > from) this.rollUp(key, below, above, from, from + len, at);
-			}
-		}
+		const bucket = bucketOf(at);
 		if (bucket !== live.bucket) {
 			live.bucket = bucket;
 			live.sums = new Map();
@@ -610,13 +629,10 @@ export class AgentRegistry implements OnModuleInit, OnModuleDestroy {
 	}
 
 	private flush(key: string, live: Live): void {
-		const db = this.store.db();
-		const insert = db.prepare(
-			'INSERT INTO fleet_samples (tier, ts, agent, source, name, value) VALUES (30, ?, ?, ?, ?, ?)',
-		);
-		db.exec('BEGIN');
+		const insert = this.store
+			.db()
+			.prepare('INSERT INTO fleet_samples (tier, ts, agent, source, name, value) VALUES (30, ?, ?, ?, ?, ?)');
 		for (const s of live.sums.values()) insert.run(live.bucket, key, s.source, s.name, s.sum / s.n);
-		db.exec('COMMIT');
 	}
 
 	private rollUp(key: string, below: number, above: number, from: number, to: number, now: number): void {

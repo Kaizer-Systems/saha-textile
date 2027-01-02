@@ -16,6 +16,7 @@ import {
 	summarise,
 } from './request-log.js';
 import { ConsoleStore } from '../store/console-store.js';
+import { rowsOf } from '../store/whole.fixture.js';
 
 import type { DockerSnapshot } from '@saha-textile/release-console-contracts';
 
@@ -157,6 +158,31 @@ describe('request log', () => {
 		expect(log.recent(5, now)).toEqual({ total: 2, serverErrors: 1 });
 		expect(JSON.stringify(view)).not.toContain('example.com');
 		store.onModuleDestroy();
+	});
+
+	it('counts a minute once, also when the console was restarted after it, and whole or not at all', async () => {
+		const now = Date.parse('2026-11-20T11:01:10Z');
+		const edge = { name: 'saha-textile-stack-edge-1', state: 'running', status: 'Up', image: 'nginx', ports: '' };
+		const docker = { containers: [edge] } as unknown as DockerSnapshot;
+		const missing = line({ host: 'local.saha-textile.localhost', uri: '/collections/silk-old', status: 404 });
+		const call = vi.fn(async () => ({ container: edge.name, lines: [line(), missing] }));
+		const newStore = () => {
+			process.env['CONSOLE_DATA_DIR'] = mkdtempSync(join(tmpdir(), 'release-console-requests-'));
+			return new ConsoleStore();
+		};
+		const store = newStore();
+		for (const at of [now, now + 30_000, now + 60_000])
+			await new RequestLog({ call } as never, store).tick(docker, at);
+		expect(call).toHaveBeenCalledTimes(3);
+		const counted = (table: string) =>
+			store.db().prepare(`SELECT SUM(count) AS n FROM ${table}`).get() as { n: number };
+		expect([counted('requests').n, counted('not_found').n]).toEqual([2, 1]);
+		store.onModuleDestroy();
+		const rows = await rowsOf(() => {
+			const fresh = newStore();
+			return { store: fresh, run: () => new RequestLog({ call } as never, fresh).tick(docker, now) };
+		});
+		expect(rows).toBeGreaterThan(2);
 	});
 
 	it('keeps only the host a visitor came from, and counts the shop’s missing pages (Search engines)', () => {

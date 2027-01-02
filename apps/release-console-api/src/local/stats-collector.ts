@@ -149,22 +149,20 @@ export class StatsCollector implements OnModuleInit, OnModuleDestroy {
 	save(rows: [string, string, number][], now: number): void {
 		const db = this.store.db();
 		const insert = db.prepare('INSERT INTO samples (ts, source, name, value) VALUES (?, ?, ?, ?)');
-		db.exec('BEGIN');
-		for (const [source, name, value] of rows) insert.run(now, source, name, value);
-		db.exec('COMMIT');
 		const minute = Math.floor(now / 60_000) * 60_000;
-		if (minute > this.lastMinute) {
-			if (this.lastMinute) {
+		this.store.step(() => {
+			for (const [source, name, value] of rows) insert.run(now, source, name, value);
+			if (minute <= this.lastMinute) return;
+			if (this.lastMinute)
 				db.prepare(
 					`INSERT INTO samples (ts, source, name, value)
 					 SELECT ?, 'm:' || source, name, AVG(value) FROM samples
 					 WHERE ts >= ? AND ts < ? AND source NOT LIKE 'm:%' GROUP BY source, name`,
 				).run(this.lastMinute, this.lastMinute, minute);
-			}
 			db.prepare(`DELETE FROM samples WHERE source NOT LIKE 'm:%' AND ts < ?`).run(now - RAW_KEEP_MS);
 			db.prepare(`DELETE FROM samples WHERE source LIKE 'm:%' AND ts < ?`).run(now - MINUTE_KEEP_MS);
-			this.lastMinute = minute;
-		}
+		});
+		this.lastMinute = Math.max(this.lastMinute, minute);
 	}
 
 	/** One source's figures over the last `minutes`: 5-second points up to 2 hours, minute averages beyond. */

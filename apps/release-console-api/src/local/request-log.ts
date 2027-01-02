@@ -289,8 +289,15 @@ export class RequestLog {
 		);
 		const requests = logs.lines.map(parseEdgeLine).filter((r): r is EdgeRequest => r !== null);
 		if (requests.length) this.source = 'edge';
-		const first = this.lastMinute ? this.lastMinute + MINUTE : current - 3 * MINUTE;
+		this.store.step(() => this.keep(requests, current, now));
+		this.lastMinute = current - MINUTE;
+		this.readAt = new Date(now).toISOString();
+	}
+
+	/** The minutes that ended since the last one kept, which a console that was restarted reads from the database. */
+	private keep(requests: EdgeRequest[], current: number, now: number): void {
 		const db = this.store.db();
+		const { kept } = db.prepare('SELECT MAX(minute) AS kept FROM requests').get() as { kept: number | null };
 		const insert = db.prepare(
 			'INSERT INTO requests (minute, service, method, route, count, e5, e4, buckets) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
 		);
@@ -298,7 +305,7 @@ export class RequestLog {
 		const builds = db.prepare(
 			'INSERT INTO client_builds (minute, service, build, installed, count) VALUES (?, ?, ?, ?, ?)',
 		);
-		for (let m = Math.max(first, current - 3 * MINUTE); m < current; m += MINUTE) {
+		for (let m = Math.max((kept ?? 0) + MINUTE, current - 3 * MINUTE); m < current; m += MINUTE) {
 			for (const r of summarise(requests, m))
 				insert.run(m, r.service, r.method, r.route, r.count, r.e5, r.e4, JSON.stringify(r.buckets));
 			for (const r of notFoundOf(requests, m)) missing.run(m, r.route, r.referrer, r.count);
@@ -308,8 +315,6 @@ export class RequestLog {
 		db.prepare('DELETE FROM client_builds WHERE minute < ?').run(now - KEEP_MS);
 		db.prepare('DELETE FROM requests WHERE minute < ?').run(now - KEEP_MS);
 		db.prepare('DELETE FROM not_found WHERE minute < ?').run(now - KEEP_MS);
-		this.lastMinute = current - MINUTE;
-		this.readAt = new Date(now).toISOString();
 	}
 
 	private rows(since: number): Row[] {

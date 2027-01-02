@@ -257,13 +257,13 @@
 			</tbody>
 		</table>
 	</div>
-	} @if (failed()) {
+	} @if (failed(); as why) {
 	<div
 		class="alert alert-warning d-flex align-items-start mt-3 mb-0 gap-2"
 		role="alert"
 	>
 		<i class="ri-error-warning-line mt-1"></i>
-		<div>{{ 'bulk_failed' | transloco }}</div>
+		<div>{{ why | transloco }}</div>
 	</div>
 	}
 </div>

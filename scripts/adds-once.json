@@ -637,7 +637,12 @@
 		"about": "What a page says when a route's answer never came (packages/http-transport/src/lost-answers.ts). A marked route: nothing is added twice. The routes of these reasons, and the ones named here, keep nothing a person typed: try again. Those that send: it may have gone. Every other one: what was typed is still there. `node scripts/check-adds-once.mjs --write` writes the two apps' lists from this.",
 		"again": ["asks", "signIn", "upload", "message"],
 		"againToo": [
+			"POST /admin/catalog/products/bulk/delete",
+			"POST /admin/catalog/products/bulk/discontinue",
+			"POST /admin/catalog/products/bulk/go-live",
+			"POST /admin/catalog/products/bulk/take-off",
 			"POST /admin/fx/settings",
+			"PUT /admin/me/location",
 			"PUT /admin/orders/:id/ship-on-or-after",
 			"POST /cart/current/lines",
 			"PATCH /cart/current/lines/:lineId",

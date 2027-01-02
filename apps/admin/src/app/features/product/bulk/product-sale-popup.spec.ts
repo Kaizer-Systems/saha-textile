@@ -174,7 +174,7 @@ describe('ProductSalePopup', () => {
 		const broken = make(() => throwError(() => new Error('down')));
 		broken.popup.start(picks);
 		await flush();
-		expect(broken.popup.failed()).toBe(true);
+		expect(broken.popup.failed()).toBe('bulk_failed');
 		popup.rows.update((rows) =>
 			rows.map((row) => ({ ...row, result: { ...(row.result ?? {}), outcome: 'done' } as never })),
 		);

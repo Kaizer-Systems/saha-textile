@@ -8,6 +8,7 @@ import {
 	NgbDropdownMenu,
 	NgbDropdownToggle,
 } from '@ng-bootstrap/ng-bootstrap';
+import { lostCodeOf } from '@saha-textile/http-transport';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
@@ -99,8 +100,8 @@ export class LocationChipComponent {
 		try {
 			chip = await firstValueFrom(this.gateway.switchTo(locationId));
 		} catch (error) {
-			// The move was refused (the location is no longer one of theirs): say so, and read the pill again.
-			const key = refusalKey(error);
+			// No answer came, or the location is no longer one of theirs: say so, and read the pill again.
+			const key = lostCodeOf(error) ?? refusalKey(error);
 			this.notifier.showError(this.transloco.translate(key ?? 'ur_refused_location_switch_refused'));
 			await this.queryClient.invalidateQueries({ queryKey: LOCATION_KEYS.chip });
 			return;

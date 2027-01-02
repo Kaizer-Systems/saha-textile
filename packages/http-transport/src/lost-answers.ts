@@ -104,6 +104,9 @@ function holdsTyped(body: unknown): boolean {
 /** Whether what was sent names the copy it was made from. Only such a save is refused for an older copy. */
 const namesItsCopy = (body: unknown): boolean => Object.keys(Object(body)).some((name) => COPY.test(name));
 
+/** A trial run: it says what a save would do, and changes nothing. */
+const isTrial = (body: unknown): boolean => (body as { dryRun?: unknown } | null | undefined)?.dryRun === true;
+
 /** `/admin/orders/ord_1` against `/admin/orders/:id`. */
 function fits(pattern: readonly string[], path: readonly string[]): boolean {
 	return pattern.length === path.length && pattern.every((part, at) => part.startsWith(':') || part === path[at]);
@@ -171,7 +174,7 @@ export class LostAnswers {
 
 	private codeFor(call: MadeCall): LostCode {
 		const path = this.pathOf(call);
-		if (path === null || call.method === 'GET') return 'no_answer_again';
+		if (path === null || call.method === 'GET' || isTrial(call.body)) return 'no_answer_again';
 		const made = `${call.method} ${path}`.split('/');
 		const is = (kind: keyof CallRoutes) => this.routes[kind].some((route) => fits(route, made));
 		if (is('sends')) return 'no_answer_sent';

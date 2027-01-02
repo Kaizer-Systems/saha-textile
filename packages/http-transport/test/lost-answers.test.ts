@@ -63,6 +63,8 @@ describe('what the page says of it', () => {
 	it.each<[string, string, string, unknown, LostCode]>([
 		['a form with a key', 'POST', '/admin/suppliers', { legalName: 'Shantipur Looms' }, 'no_answer_once'],
 		['a button with a key', 'POST', '/admin/orders/ord_1/comments', null, 'no_answer_once'],
+		['a trial run of it', 'POST', '/admin/suppliers', { legalName: 'x', dryRun: true }, 'no_answer_again'],
+		['the save after it', 'POST', '/admin/suppliers', { legalName: 'x', dryRun: false }, 'no_answer_once'],
 		['a changed record', 'PUT', '/admin/suppliers/sup_1', { legalName: 'Looms', revision: 3 }, 'no_answer_save'],
 		[
 			'a record taken off with its reason',

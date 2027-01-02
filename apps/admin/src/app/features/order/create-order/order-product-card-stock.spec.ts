@@ -180,6 +180,8 @@ describe('the order card (§8)', () => {
 		expect(page.mayRequest()).toBe(true);
 		expect(page.step()).toBe(1);
 		expect(page.qty(3)).toBe('3');
+		fixture.componentRef.setInput('card', card({ soldBy: 'metre' }));
+		expect(page.qty(25)).toBe('unit_metres(2.5)');
 
 		fixture.componentRef.setInput('card', card({ isBundle: true, setsPossible: 4 }));
 		expect(page.stock()).toBe('ord_card_sets_possible(4)');

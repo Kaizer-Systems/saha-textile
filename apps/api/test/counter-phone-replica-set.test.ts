@@ -243,9 +243,10 @@ describe.skipIf(!canRun())('the phone number on a counter bill', { timeout: 120_
 		expect(await found('24661234')).toEqual(['Rang Mahal']);
 	});
 
-	it('links a bill to an account by the phone exactly as sent, as before', async () => {
-		expect((await sell({ name: 'Ritu', phone: '+919830055555' })).buyer?.customerId).toBe('cus_ritu');
-		expect((await sell({ name: 'Ritu', phone: '98300 55555' })).buyer?.customerId).toBeNull();
+	it('links a bill to the account that has the phone, however it is typed', async () => {
+		for (const phone of ['+919830055555', '98300 55555', '098300-55555'])
+			expect((await sell({ name: 'Ritu', phone })).buyer?.customerId, phone).toBe('cus_ritu');
+		expect((await sell({ name: 'Ritu', phone: '98300 55556' })).buyer?.customerId).toBeNull();
 	});
 
 	it('answers a second press with the bill it made, whether that bill holds a number or a text', async () => {
@@ -293,10 +294,16 @@ describe.skipIf(!canRun())('the phone number on a counter bill', { timeout: 120_
 
 	it('keeps the first bill’s phone and account on the bill of an exchange', async () => {
 		const mobile = { countryCallingCode: '91', number: '9830055555' };
-		const linked = await sell({ name: 'Ritu Agarwal', phone: '+919830055555' });
+		const linked = await sell({ name: 'Ritu Agarwal', phone: '98300 55555' });
 		expect(await exchange(linked.id)).toMatchObject({ customerId: 'cus_ritu', name: 'Ritu Agarwal', mobile });
-		const plain = await sell({ name: 'Ritu Agarwal', phone: '98300 55555' });
-		expect(await exchange(plain.id)).toMatchObject({ customerId: null, mobile });
+		const plain = await sell({ name: 'Mala Sen', phone: '98300 55557' });
+		expect(await exchange(plain.id)).toMatchObject({
+			customerId: null,
+			mobile: { countryCallingCode: '91', number: '9830055557' },
+		});
+		// A bill that had no account gets none by its exchange, though its phone is an account's.
+		const older = await oldBill({ name: 'Ritu Agarwal', phone: '98300 55555' });
+		expect(await exchange(older)).toMatchObject({ customerId: null, mobile });
 		// A bill of before whose phone can't be read is exchanged all the same.
 		const odd = await oldBill({ name: 'Bithi Roy', phone: '98311 2233' });
 		expect(await exchange(odd)).toMatchObject({ customerId: null, mobile: null, mobileAsTyped: '98311 2233' });

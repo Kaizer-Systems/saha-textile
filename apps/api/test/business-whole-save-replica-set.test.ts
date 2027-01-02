@@ -1,7 +1,7 @@
 import { resolve } from 'node:path';
 
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
-import { AuditLogModel, getMongoose, MongoBusinessRepository } from '@saha-textile/adapters-db-mongo';
+import { AuditLogModel, getMongoose, MongoBusinessRepository, SupplierModel } from '@saha-textile/adapters-db-mongo';
 import { type Business, Order } from '@saha-textile/contracts';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -104,9 +104,9 @@ describe.skipIf(!canRun())('a business saved whole from its form', { timeout: 90
 		(await AuditLogModel.find({ entityId: id }).sort({ createdAt: 1, _id: 1 }).lean().exec())
 			.map(({ action }) => action)
 			.sort();
-	/** How many businesses carry the name, and how many lines the edit log has of any business. */
+	/** How many businesses carry the name (kept with the suppliers), and how many lines the edit log has of any business. */
 	const standing = async (legalName: string) => [
-		await getMongoose().connection.collection('businesses').countDocuments({ legalName }),
+		await SupplierModel.countDocuments({ legalName }),
 		await AuditLogModel.countDocuments({ action: /^business\./ }),
 	];
 
@@ -149,6 +149,7 @@ describe.skipIf(!canRun())('a business saved whole from its form', { timeout: 90
 	it('leaves nothing of a new business behind, wherever it stops or is refused', async () => {
 		const [body, sent] = [form(WHOLE), formKey()];
 		const before = await standing(body.legalName);
+		expect(before[0]).toBe(0);
 		const write = MongoBusinessRepository.prototype.save;
 		// The server stops at the business, at its standing, and at its set-off setting.
 		for (const done of [0, 1, 2]) {
@@ -244,7 +245,9 @@ describe.skipIf(!canRun())('a business saved whole from its form', { timeout: 90
 		});
 
 		it('refuses an older copy first, then asks what happens to open papers, then saves all of it', async () => {
-			const { id, body } = await opened();
+			const { id, body: older } = await opened();
+			const { revision } = saved(await update(0, id, { ...older, tradeName: 'Nandini' }));
+			const body = { ...older, tradeName: 'Nandini', revision };
 			const address = {
 				...{ fullName: body.legalName, line1: '10 Sample Street', city: 'Kolkata', state: 'West Bengal' },
 				...{ gstStateCode: '19', postalCode: '700016', country: 'India', countryCode: 'IN' },
@@ -260,12 +263,12 @@ describe.skipIf(!canRun())('a business saved whole from its form', { timeout: 90
 				}),
 				null,
 			);
-			const before = await now(id);
+			const [before, had] = [await now(id), await lines(id)];
 			const next = { ...body, legalName: `${body.legalName} LLP`, standing: BLOCKED, setOff: AGREEMENT };
-			const wrong = { ...next, revision: body.revision - 1, setOff: { ...AGREEMENT, signedOn: '2026-11-21' } };
+			const wrong = { ...next, revision: older.revision, setOff: { ...AGREEMENT, signedOn: '2026-11-21' } };
 			expect(told(await update(0, id, wrong))).toEqual([409, 'stale_revision']);
 			expect(told(await update(0, id, next))).toEqual([409, 'detail_change_needed']);
-			expect([await now(id), await lines(id)]).toEqual([before, ['business.create']]);
+			expect([await now(id), await lines(id)]).toEqual([before, had]);
 			const change = {
 				kind: 'day',
 				on: TODAY,

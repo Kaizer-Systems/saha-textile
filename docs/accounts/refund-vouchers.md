@@ -230,7 +230,7 @@ The shop refunds a payment by itself in two cases: the pieces sold out before th
 - status from the gateway's answer: Refunded (and posted, as above), Waiting for the gateway, or Failed;
 - one per payment: asking again returns the voucher already made.
 
-A voucher that can't be made (no location to keep it at, or the books refuse the posting) never undoes the refund: the payment is flagged for staff (`refundVoucherNotMade`) on the order. A waiting or failed voucher offers the same actions as any other.
+When the voucher can't be made (no location to keep it at, or the books refuse the posting), no refund is asked for and the payment stays on the order, which is flagged for staff (`refundVoucherNotMade`). The payment round tries again, and the flag comes off when the money has gone back. A waiting or failed voucher offers the same actions as any other.
 
 ## Set-off against unpaid invoices
 

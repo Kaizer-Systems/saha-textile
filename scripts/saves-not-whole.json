@@ -136,6 +136,10 @@
 		{
 			"in": ["PayrollService.step", "PayrollService.keepAnswered"],
 			"reason": "The month is posted, or paid, in one save. The pay that Publish was told to keep follows person by person, and only then are their names taken off the run. After a stop the names still stand on it, and Mark paid keeps what is left."
+		},
+		{
+			"in": ["AdminUsersService.save"],
+			"reason": "All that Edit User saves is the one step. What is claimed before it is only a free number for a staff ID, for an account that has none: after a stop or a refusal it is given to nobody, and the next press claims another."
 		}
 	],
 	"each": [
@@ -206,8 +210,6 @@
 			"several": {
 				"AdminCustomersService.create": 2,
 				"AdminCustomersService.mintAndSendActivation": 3,
-				"AdminUsersService.giveStaffId": 2,
-				"AdminUsersService.setName": 2,
 				"CustomerLifecycleService.changeSignInAddress": 3,
 				"CustomerLifecycleService.revokeAccess": 5
 			},

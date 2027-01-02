@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { SAID_REFUSALS, saidRefusalKey } from './said-refusals';
+import { SAID_REFUSALS, refusedField, saidRefusalKey } from './said-refusals';
 import bn from '../../../../public/assets/i18n/bn.json';
 import en from '../../../../public/assets/i18n/en.json';
 
@@ -23,6 +23,16 @@ describe('the refusals every page says the same way', () => {
 		expect(saidRefusalKey({ error: { error: { issues: [{ ...older, path: ['revision'] }] } } })).toBeNull();
 		expect(saidRefusalKey({ error: { issues: [older] } })).toBeNull();
 		expect([en, bn].every((words) => words.ship_err_stale_revision.length > 0)).toBe(true);
+	});
+
+	it('names the field or the part of a form that was refused, and none for any other failure', () => {
+		const at = (...path: unknown[]) => ({ error: { error: { issues: [{ code: 'person_above_you', path }] } } });
+		expect([at('role'), at('places', 0), at(), new Error('down')].map(refusedField)).toEqual([
+			'role',
+			'places',
+			'',
+			'',
+		]);
 	});
 
 	it('leaves any other failure to its own words', () => {

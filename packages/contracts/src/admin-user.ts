@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { AdminUser } from './admin-auth';
 import { AdminRole, AdminUserId, AdminUserStatus } from './admin-role';
 import { Id, IsoDateTime, MAX_PAGE_SIZE, paginated } from './common';
-import { EveryPlace } from './locations';
+import { AdminUserLocationsUpdate, EveryPlace } from './locations';
 import { PermissionCode, PermissionGrant } from './permission';
 import { Role } from './role';
 
@@ -65,6 +65,10 @@ export const AdminUserPlacesSummary = z.object({
 });
 export type AdminUserPlacesSummary = z.infer<typeof AdminUserPlacesSummary>;
 
+/** One person's places with the copy they are: what Edit user's Save names, null before anybody has saved them. */
+export const AdminUserPlacesCopy = AdminUserPlacesSummary.extend({ updatedAt: IsoDateTime.nullable().default(null) });
+export type AdminUserPlacesCopy = z.infer<typeof AdminUserPlacesCopy>;
+
 /**
  * An operator's authority, as one answer.
  *
@@ -91,7 +95,9 @@ export const AdminUserAuthorityResponse = z.object({
 	/** The extra permissions in force, each with who gave it and when. */
 	extras: z.array(AdminUserExtraSummary).default([]),
 	/** Where the person works and where they can only look. */
-	places: AdminUserPlacesSummary.nullable().default(null),
+	places: AdminUserPlacesCopy.nullable().default(null),
+	/** The account's last change, which Edit user's Save names. Signing in is no change. */
+	updatedAt: IsoDateTime.nullable().default(null),
 });
 export type AdminUserAuthorityResponse = z.infer<typeof AdminUserAuthorityResponse>;
 
@@ -139,14 +145,6 @@ export type AdminUserDirectoryRow = z.infer<typeof AdminUserDirectoryRow>;
 export const AdminUserListResponse = paginated(AdminUserDirectoryRow);
 export type AdminUserListResponse = z.infer<typeof AdminUserListResponse>;
 
-/**
- * Give a person their role (`PUT /admin/users/:userId/role`; Users and Roles Q1 and Q4). One step on the server:
- * the role they held ends, this one starts, the account's level becomes the role's, and the audit row is written,
- * together or not at all.
- */
-export const SetAdminUserRoleRequest = z.object({ roleId: Id });
-export type SetAdminUserRoleRequest = z.infer<typeof SetAdminUserRoleRequest>;
-
 /** Give a person extra permissions (`POST /admin/users/:userId/extras`). Only codes the giver holds, and in use. */
 export const GiveExtraPermissionsRequest = z.object({
 	codes: PermissionGrant.refine((codes) => codes.length > 0, { message: 'at least one permission' }),
@@ -157,15 +155,32 @@ export type GiveExtraPermissionsRequest = z.infer<typeof GiveExtraPermissionsReq
 export const PersonName = z.string().trim().min(1).max(60);
 
 /**
- * Set a person's first name and surname (`PATCH /admin/users/:userId/name`; audit B-22). The staff ID is made from
- * them the first time and never changes after.
+ * A person's first name and surname (audit B-22). The staff ID is made from them the first time and never changes after.
+ * The surname may be empty: a person with a one-word name has none, and their staff ID is made from the one name.
  */
-/** The surname may be empty: a person with a one-word name has none, and their staff ID is made from the one name. */
-export const AdminUserNameRequest = z.object({
+export const AdminUserName = z.object({
 	firstName: PersonName,
 	surname: z.string().trim().max(60).default(''),
 });
-export type AdminUserNameRequest = z.infer<typeof AdminUserNameRequest>;
+export type AdminUserName = z.infer<typeof AdminUserName>;
+
+/**
+ * Edit user's Save (`PUT /admin/users/:userId`): what was changed of a person's names, role, locations and on or off, as
+ * one step on the server. All of it is saved with its own lines in the audit trail, or none of it. A part that isn't sent
+ * stays as it is.
+ *
+ * `expectedUpdatedAt` is the account's `updatedAt` of the copy the form was filled from. The locations are a record of
+ * their own and name their own copy.
+ */
+export const AdminUserUpdate = z.object({
+	expectedUpdatedAt: IsoDateTime.nullable(),
+	name: AdminUserName.optional(),
+	/** One role (Users and Roles Q1 and Q4): the one held ends, this one starts, and the account's level follows it. */
+	roleId: Id.optional(),
+	places: AdminUserLocationsUpdate.optional(),
+	status: AdminUserStatus.extract(['active', 'disabled']).optional(),
+});
+export type AdminUserUpdate = z.infer<typeof AdminUserUpdate>;
 
 /**
  * What the signed-in person may give to someone else (`GET /admin/users/givable`; Users and Roles: you can give only

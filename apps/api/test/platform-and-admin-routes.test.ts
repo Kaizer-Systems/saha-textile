@@ -85,7 +85,7 @@ describe('admin user and role routes', () => {
 			revokeRole: vi.fn(async () => 'revoked'),
 			giveExtras: vi.fn(async () => 'extras'),
 			takeExtraAway: vi.fn(async () => 'taken'),
-			setName: vi.fn(async () => 'named'),
+			save: vi.fn(async () => 'saved'),
 			setStatus: vi.fn(async () => 'status'),
 			rolesAboveTier: vi.fn(async () => 'above'),
 			withoutStaffId: vi.fn(async () => ['waiting']),
@@ -97,9 +97,10 @@ describe('admin user and role routes', () => {
 		expect(await controller.rolesAboveTier()).toBe('above');
 		expect(await controller.withoutStaffId()).toEqual(['waiting']);
 		expect(await controller.authority('u')).toBe('authority');
-		// One role per person: giving one is setting it, on both of its addresses.
-		await controller.setRole('u', { roleId: 'r' } as never, principal, request());
-		expect(users.setRole).toHaveBeenLastCalledWith('adm_1', 'u', 'r', 'req-1');
+		const change = { expectedUpdatedAt: null, roleId: 'r' };
+		expect(await controller.save('u', change, principal, request())).toBe('saved');
+		expect(users.save).toHaveBeenCalledWith('adm_1', 'u', change, 'req-1');
+		// One role per person: giving one is setting it.
 		await controller.assign('u', { roleId: 'r2' } as never, principal, request());
 		expect(users.setRole).toHaveBeenLastCalledWith('adm_1', 'u', 'r2', 'req-1');
 		await controller.revoke('u', 'r', principal, request(7));
@@ -108,19 +109,16 @@ describe('admin user and role routes', () => {
 		expect(users.giveExtras).toHaveBeenCalledWith('adm_1', 'u', ['order.index'], 'req-1');
 		await controller.takeExtraAway('u', 'order.index' as never, principal, request());
 		expect(users.takeExtraAway).toHaveBeenCalledWith('adm_1', 'u', 'order.index', 'req-1');
-		await controller.setName('u', { firstName: 'Test', surname: 'Person' } as never, principal, request());
-		expect(users.setName).toHaveBeenCalledWith('adm_1', 'u', { firstName: 'Test', surname: 'Person' }, 'req-1');
 		await controller.setStatus('u', { status: 'active', reason: 'why' } as never, principal, request());
 		expect(users.setStatus).toHaveBeenLastCalledWith('adm_1', 'u', 'active', 'why', 'req-1');
 		await controller.setStatus('u', { status: 'active' } as never, principal, request());
 		expect(users.setStatus).toHaveBeenLastCalledWith('adm_1', 'u', 'active', null, 'req-1');
 		for (const work of [
-			() => controller.setRole('u', {} as never, undefined, request()),
+			() => controller.save('u', {} as never, undefined, request()),
 			() => controller.assign('u', {} as never, undefined, request()),
 			() => controller.revoke('u', 'r', undefined, request()),
 			() => controller.giveExtras('u', {} as never, undefined, request()),
 			() => controller.takeExtraAway('u', 'order.index' as never, undefined, request()),
-			() => controller.setName('u', {} as never, undefined, request()),
 			() => controller.setStatus('u', {} as never, undefined, request()),
 		])
 			expect(work).toThrow(UnauthorizedException);

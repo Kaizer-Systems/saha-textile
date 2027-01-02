@@ -2,7 +2,7 @@ import { TestBed } from '@angular/core/testing';
 
 import { TranslocoService } from '@jsverse/transloco';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
-import { of, throwError } from 'rxjs';
+import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { LocationsGateway } from '@core/locations/locations.gateway';
@@ -51,13 +51,11 @@ async function open(
 		saved?: object;
 		giver?: SignedInGiver;
 		permissions?: string[];
-		save?: () => unknown;
 	} = {},
 ) {
 	const gateway = {
 		list: vi.fn(() => of(LOCATIONS)),
 		adminUserLocations: vi.fn((_id: string) => of(options.saved ?? saved())),
-		saveAdminUserLocations: vi.fn((_id: string, _write: unknown) => (options.save ?? (() => of({})))() as never),
 	};
 	const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 	const refreshed = vi.spyOn(client, 'invalidateQueries');
@@ -139,7 +137,7 @@ describe('the locations of someone already here', () => {
 		const looker = await open({ userId: 'u1', saved: saved({ worksAt: [] }) });
 		expect([looker.c.homeLocationId(), looker.c.dirty()]).toEqual([null, false]);
 		const nowhere = await open({ userId: 'u1', saved: saved({ worksAt: [], looksAt: [] }) });
-		expect([nowhere.c.dirty(), await nowhere.c.save()]).toEqual([false, false]);
+		expect([nowhere.c.dirty(), nowhere.c.toSave()]).toEqual([false, null]);
 	});
 
 	it('moves home to the first they still work at, and to none when there is no other', async () => {
@@ -153,35 +151,34 @@ describe('the locations of someone already here', () => {
 		expect(c.homeLocationId()).toBeNull();
 	});
 
-	it('saves the marks alone and reads the locations again; with nothing changed it asks nothing', async () => {
-		const { c, gateway, refreshed } = await open({ userId: 'u1' });
-		expect(await c.save()).toBe(false);
+	it('hands the page the marks alone with the copy they came from, and nothing when nothing was changed', async () => {
+		const { c, refreshed } = await open({ userId: 'u1' });
+		expect(c.toSave()).toBeNull();
 		c.mark('god', 'work');
-		expect(await c.save()).toBe(true);
-		expect(gateway.saveAdminUserLocations).toHaveBeenCalledExactlyOnceWith('u1', {
+		const sending = c.toSave();
+		expect(sending?.change).toEqual({
 			worksAt: ['bar', 'god'],
 			looksAt: ['mad'],
 			homeLocationId: 'bar',
 			everyPlace: 'none',
 			expectedUpdatedAt: '2026-12-30T06:00:00.000Z',
 		});
-		expect(refreshed).toHaveBeenCalledWith({ queryKey: ['locations'] });
+		// Read again only once the page says they were saved: a refused save asks for nothing.
+		expect(refreshed).not.toHaveBeenCalled();
+		await sending?.saved('2026-12-30T07:00:01.000Z');
+		expect(refreshed).toHaveBeenCalledExactlyOnceWith({ queryKey: ['locations'] });
 	});
 
-	it('names the copy its marks came from: its own save goes on from the answer, somebody else’s change is not hidden', async () => {
+	it('names the copy its marks came from: the page’s save goes on from the answer, somebody else’s change is not hidden', async () => {
 		const later = (at: number) => `2026-12-30T07:00:0${at}.000Z`;
-		const { c, gateway, settle } = await open({
-			userId: 'u1',
-			save: () => of(saved({ worksAt: ['bar', 'god'], updatedAt: later(1) })),
-		});
-		const named = () =>
-			(gateway.saveAdminUserLocations.mock.lastCall?.[1] as { expectedUpdatedAt: string }).expectedUpdatedAt;
+		const { c, gateway, settle } = await open({ userId: 'u1' });
+		const named = () => c.toSave()?.change.expectedUpdatedAt;
 		c.mark('god', 'work');
 		gateway.adminUserLocations.mockReturnValue(of(saved({ worksAt: ['bar', 'god'], updatedAt: later(1) })));
-		await c.save();
+		await c.toSave()?.saved(later(1));
 		await settle();
+		expect(c.toSave()).toBeNull();
 		c.mark('mad', 'none');
-		await c.save();
 		expect(named()).toBe(later(1));
 
 		// Somebody else took a location away while a mark here waits to be saved: the mark stays, the old copy is named.
@@ -189,9 +186,20 @@ describe('the locations of someone already here', () => {
 		gateway.adminUserLocations.mockReturnValue(of(saved({ worksAt: [], looksAt: [], updatedAt: later(2) })));
 		await c.saved.refetch();
 		await settle();
-		expect(c.markOf('mad')).toBe('work');
-		await c.save();
-		expect(named()).toBe(later(1));
+		expect([c.markOf('mad'), named()]).toEqual(['work', later(1)]);
+	});
+
+	it('goes on from its own save with a look-only mark that "looks at every location" covers', async () => {
+		const { c, gateway, settle } = await open({ userId: 'u1' });
+		c.answer('look');
+		const sending = c.toSave();
+		expect(sending?.change).toMatchObject({ looksAt: [], everyPlace: 'look' });
+		const at = '2026-12-30T07:00:01.000Z';
+		gateway.adminUserLocations.mockReturnValue(of(saved({ looksAt: [], everyPlace: 'look', updatedAt: at })));
+		await sending?.saved(at);
+		await settle();
+		c.mark('god', 'work');
+		expect(c.toSave()?.change.expectedUpdatedAt).toBe(at);
 	});
 
 	it('follows the locations as they are read again while nothing is marked', async () => {
@@ -204,14 +212,6 @@ describe('the locations of someone already here', () => {
 		expect([c.markOf('bar'), c.markOf('god'), c.dirty()]).toEqual(['none', 'work', false]);
 	});
 
-	it('hands a refusal to the page, which words it', async () => {
-		const refusal = new Error('places_beyond_own');
-		const { c, refreshed } = await open({ userId: 'u1', save: () => throwError(() => refusal) });
-		c.mark('god', 'work');
-		await expect(c.save()).rejects.toBe(refusal);
-		expect(refreshed).not.toHaveBeenCalled();
-	});
-
 	it('changes nothing for a reader who may not set locations, and reads none without See Settings', async () => {
 		const reader = await open({ userId: 'u1', permissions: ['setting.index'] });
 		reader.c.mark('god', 'work');
@@ -220,8 +220,7 @@ describe('the locations of someone already here', () => {
 		reader.c.worksAt.set(['god']);
 		expect(reader.c.everyPlace()).toBe('none');
 		expect(reader.c.markOf('mad')).toBe('look');
-		expect(await reader.c.save()).toBe(false);
-		expect(reader.gateway.saveAdminUserLocations).not.toHaveBeenCalled();
+		expect(reader.c.toSave()).toBeNull();
 		const outside = await open({ userId: 'u1', permissions: ['location.edit'] });
 		expect(outside.c.canEdit()).toBe(false);
 		expect(outside.gateway.list).not.toHaveBeenCalled();
@@ -239,7 +238,7 @@ describe('the locations of an invitation', () => {
 		expect(c.write()).toEqual({ worksAt: ['mad'], looksAt: ['bar'], homeLocationId: 'mad', everyPlace: 'none' });
 		expect(told.at(-1)).toEqual(c.draft());
 		// Nobody to save it on yet: it travels with the invitation.
-		expect(await c.save()).toBe(false);
+		expect(c.toSave()).toBeNull();
 	});
 
 	it('keeps no look-only marks beside "looks at every location"', async () => {

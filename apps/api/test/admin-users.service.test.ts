@@ -1,7 +1,17 @@
 import { ExtraAlreadyGivenError } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
-import { office, roleOf } from './office-memory';
+import { AT, office, roleOf } from './office-memory';
+
+/** What the store manager of the office holds. */
+const KEEPS = [
+	'admin_user.index',
+	'admin_user.update',
+	'order.index',
+	'product.index',
+	'product.edit',
+	'location.edit',
+] as const;
 
 /**
  * Who may change what a person holds (Users and Roles, 23 Dec 2026): one role per person whose level is the role's,
@@ -309,9 +319,17 @@ describe('AdminUsersService', () => {
 	});
 
 	describe('names and staff IDs (B-22, R3)', () => {
+		const named = (o: ReturnType<typeof office>, firstName: string, surname: string, by = 'boss') =>
+			o.users.save(
+				by,
+				'packer',
+				{ expectedUpdatedAt: o.people.get('packer')?.updatedAt as string, name: { firstName, surname } },
+				null,
+			);
+
 		it('sets the name once with its audit row, gives a first staff ID, and tells every copy', async () => {
 			const o = office();
-			const after = await o.users.setName('boss', 'packer', { firstName: 'Test', surname: 'Person' }, 'req_1');
+			const after = await named(o, 'Test', 'Person');
 			expect([after.displayName, after.staffId]).toEqual(['Test Person', expect.stringMatching(/^pete\d{4}$/)]);
 			expect(o.rows).toMatchObject([
 				{ action: 'admin.user.name.change', diffs: [{ before: 'packer', after: 'Test Person' }] },
@@ -321,24 +339,204 @@ describe('AdminUsersService', () => {
 				},
 			]);
 			expect(o.signals.bump).toHaveBeenCalledTimes(1);
-			// The same name again writes no row, and an ID never changes with the name.
-			await o.users.setName('boss', 'packer', { firstName: 'Test', surname: 'Person' }, null);
+			// The same name again writes nothing, and an ID never changes with the name.
+			expect((await named(o, 'Test', 'Person')).updatedAt).toBe(after.updatedAt);
 			expect(o.rows).toHaveLength(2);
-			expect((await o.users.setName('boss', 'packer', { firstName: 'Other', surname: '' }, null)).staffId).toBe(
-				after.staffId,
-			);
+			expect((await named(o, 'Other', '')).staffId).toBe(after.staffId);
 			expect(o.people.get('packer')?.displayName).toBe('Other');
+			expect((await named(o, 'Other', '')).surname).toBe('');
+			expect([o.rows.length, o.reservations.reserve.mock.calls.length]).toEqual([3, 1]);
 		});
 
-		it('writes no row for an ID another request gave first, and refuses a person gone meanwhile', async () => {
+		it('gives an account that has names and no ID its ID, without a row for a name that stayed', async () => {
+			const o = office();
+			Object.assign(o.people.get('packer') as object, {
+				firstName: 'Test',
+				surname: 'Person',
+				displayName: 'Test Person',
+			});
+			expect((await named(o, 'Test', 'Person')).staffId).toMatch(/^pete\d{4}$/);
+			expect(o.actions()).toEqual(['admin.user.staff_id.give']);
+		});
+
+		it('writes no row for an ID another request gave first, and none for names in no English letter', async () => {
 			const o = office();
 			o.adminUsersRepo.setStaffId.mockResolvedValueOnce(false);
-			await o.users.setName('boss', 'packer', { firstName: 'Test', surname: 'Person' }, null);
+			await named(o, 'Test', 'Person');
 			expect(o.actions()).toEqual(['admin.user.name.change']);
-			o.adminUsersRepo.setName.mockResolvedValueOnce(false);
-			expect(await o.refused(o.users.setName('boss', 'packer', { firstName: 'A', surname: 'B' }, null))).toBe(
+			expect(await o.refused(named(o, 'পরীক্ষা', ''))).toBe('staff_id_needs_english_name');
+			expect([o.rows.length, o.people.get('packer')?.displayName]).toEqual([1, 'Test Person']);
+		});
+
+		it('claims no ID for somebody who may not change the person, or for nobody', async () => {
+			const o = office();
+			o.hire('above', 'r_store');
+			o.extra('above', 'order.edit');
+			o.hire('looks', 'r_packer');
+			const name = { firstName: 'Test', surname: 'Person' };
+			const by = (actor: string, target: string) =>
+				o.refused(o.users.save(actor, target, { expectedUpdatedAt: AT, name }, null));
+			expect([
+				await by('keeper', 'above'),
+				await by('looks', 'packer'),
+				await by('nobody', 'packer'),
+				await by('boss', 'nobody'),
+			]).toEqual([
+				'person_above_you',
+				'Insufficient permissions',
+				'Your account is not active',
 				'user_not_found',
+			]);
+			expect([o.reservations.reserve.mock.calls.length, o.rows.length]).toEqual([0, 0]);
+		});
+	});
+
+	describe('Edit user saved in one press', () => {
+		/** Where a refusal points and its code, as the page reads them. */
+		const at = async (work: Promise<unknown>): Promise<string> => {
+			const error = await work.then(
+				() => null,
+				(reason: unknown) => reason,
 			);
+			const [issue] =
+				(error as { getResponse?: () => { issues?: { path: string; code: string }[] } } | null)?.getResponse?.()
+					.issues ?? [];
+			return issue ? `${issue.path}: ${issue.code}` : String(error);
+		};
+		const places = (over: object = {}) => ({
+			worksAt: ['loc_a'],
+			looksAt: [],
+			homeLocationId: 'loc_a',
+			everyPlace: 'none' as const,
+			expectedUpdatedAt: null,
+			...over,
+		});
+
+		it('writes every part in one step, each with the audit row it has by itself', async () => {
+			const o = office();
+			const steps = vi.spyOn(o.transactions, 'withTransaction');
+			const after = await o.users.save(
+				'boss',
+				'packer',
+				{
+					expectedUpdatedAt: AT,
+					name: { firstName: 'Test', surname: 'Person' },
+					roleId: 'r_store',
+					places: places(),
+					status: 'disabled',
+				},
+				'req_1',
+			);
+			expect(steps).toHaveBeenCalledTimes(1);
+			expect(o.actions()).toEqual([
+				'admin.user.name.change',
+				'admin.user.staff_id.give',
+				'admin.user.role.assign',
+				'admin.user.places.change',
+				'admin.user.status.change',
+			]);
+			expect(new Set(o.rows.map((row) => `${row.actorUserId} ${row.targetUserId} ${row.requestId}`))).toEqual(
+				new Set(['boss packer req_1']),
+			);
+			expect(after).toMatchObject({
+				displayName: 'Test Person',
+				status: 'disabled',
+				roles: [{ roleId: 'r_store' }],
+				places: { worksAt: ['loc_a'], updatedAt: o.places.get('packer')?.updatedAt },
+				updatedAt: o.people.get('packer')?.updatedAt,
+			});
+			expect(after.updatedAt).not.toBe(AT);
+			expect(o.sessions.revokeAllForUser).toHaveBeenCalledTimes(1);
+		});
+
+		it('asks for each part’s own permission, and writes nothing when one is missing', async () => {
+			const o = office();
+			o.roles.set('r_gives', roleOf({ id: 'r_gives', permissions: ['admin_user_role.assign', 'order.index'] }));
+			o.hire('gives', 'r_gives');
+			const by = (actor: string, change: object) =>
+				o.refused(o.users.save(actor, 'packer', { expectedUpdatedAt: AT, ...change }, null));
+			const no = 'Insufficient permissions';
+			expect([
+				// The store manager changes names and places, and gives no role.
+				await by('keeper', { name: { firstName: 'Test', surname: '' }, roleId: 'r_packer' }),
+				await by('gives', { status: 'disabled' }),
+				await by('gives', { name: { firstName: 'Test', surname: '' } }),
+				await by('gives', { roleId: 'r_packer', places: places() }),
+			]).toEqual([no, no, no, no]);
+			expect([o.rows, o.people.get('packer')?.displayName]).toEqual([[], 'packer']);
+			expect(await by('gives', { roleId: 'r_packer' })).toBe('not refused');
+		});
+
+		it('says at which part it was refused', async () => {
+			const o = office();
+			o.hire('above', 'r_store');
+			o.extra('above', 'order.edit');
+			o.roles.set('r_gives', roleOf({ id: 'r_gives', permissions: [...KEEPS, 'admin_user_role.assign'] }));
+			o.hire('gives', 'r_gives');
+			const change = (actor: string, target: string, over: object) =>
+				at(o.users.save(actor, target, { expectedUpdatedAt: AT, ...over }, null));
+			expect([
+				await change('gives', 'above', { name: { firstName: 'Test', surname: '' } }),
+				await change('gives', 'above', { roleId: 'r_packer' }),
+				await change('gives', 'packer', { roleId: 'r_admin' }),
+				await change('boss', 'boss', { roleId: 'r_packer' }),
+				await change('gives', 'above', { places: places() }),
+				await change('gives', 'packer', { places: places() }),
+				await change('gives', 'above', { status: 'disabled' }),
+				await change('boss', 'boss', { status: 'disabled' }),
+			]).toEqual([
+				'name: person_above_you',
+				'role: person_above_you',
+				'role: administrator_role_by_administrator_only',
+				'role: last_administrator',
+				'places: person_above_you',
+				'places: places_beyond_own',
+				'status: person_above_you',
+				'status: own_account',
+			]);
+			expect(o.rows).toEqual([]);
+			// Switching off the only Administrator left, by somebody who stopped being one a moment ago.
+			o.hire('second', 'r_admin');
+			o.usersRepo.activeAmong.mockResolvedValueOnce(['second']);
+			expect(await change('boss', 'second', { status: 'disabled' })).toBe('status: last_administrator');
+		});
+
+		it('judges every part by what the actor held when they pressed Save', async () => {
+			const o = office();
+			o.hire('second', 'r_admin');
+			// An Administrator steps down and keeps working everywhere: only an Administrator gives that.
+			const after = await o.users.save(
+				'second',
+				'second',
+				{
+					expectedUpdatedAt: AT,
+					roleId: 'r_packer',
+					places: places({ worksAt: [], homeLocationId: null, everyPlace: 'work' }),
+				},
+				null,
+			);
+			expect([after.administrator, after.places?.everyPlace]).toEqual([false, 'work']);
+			expect(o.actions()).toEqual(['admin.user.role.assign', 'admin.user.places.change']);
+		});
+
+		it('refuses a form of an older copy, and never the same press sent again', async () => {
+			const o = office();
+			const first = { expectedUpdatedAt: AT, roleId: 'r_store', status: 'disabled' as const };
+			const saved = await o.users.save('boss', 'packer', first, null);
+			expect(await o.users.save('boss', 'packer', first, null)).toEqual(saved);
+			expect(o.rows).toHaveLength(2);
+			const older = (over: object) =>
+				at(o.users.save('boss', 'packer', { expectedUpdatedAt: AT, ...over }, null));
+			expect([
+				await older({ roleId: 'r_packer' }),
+				await older({ status: 'active' }),
+				await older({ name: { firstName: 'Test', surname: 'Person' } }),
+			]).toEqual(Array(3).fill('expectedUpdatedAt: stale_revision'));
+			expect(o.rows).toHaveLength(2);
+			// Nothing sent is nothing changed; the newest copy is accepted.
+			expect(await o.users.save('boss', 'packer', { expectedUpdatedAt: null }, null)).toEqual(saved);
+			const now = { expectedUpdatedAt: saved.updatedAt, status: 'active' as const };
+			expect((await o.users.save('boss', 'packer', now, null)).status).toBe('active');
 		});
 	});
 

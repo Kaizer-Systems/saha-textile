@@ -125,14 +125,17 @@ export const SAID_REFUSALS: ReadonlySet<string> = new Set([
 	'web_address_taken',
 ]);
 
+/** The field or part of the form a refusal names: the first step of its first issue's path; empty when it names none. */
+export function refusedField(error: unknown): string {
+	const body = (error as { error?: { error?: { issues?: { path?: unknown[] }[] } } }).error?.error;
+	return String(body?.issues?.[0]?.path?.[0] ?? '');
+}
+
 /**
  * A form made from an older copy of its record (API `refuseOlderCopy`), which names the field the copy travels in. The
  * pages that send a `revision` number have words of their own for it: an event, for one, also changes when it starts.
  */
-function namesItsCopy(error: unknown): boolean {
-	const body = (error as { error?: { error?: { issues?: { path?: unknown[] }[] } } }).error?.error;
-	return body?.issues?.[0]?.path?.[0] === 'expectedUpdatedAt';
-}
+const namesItsCopy = (error: unknown): boolean => refusedField(error) === 'expectedUpdatedAt';
 
 /** The word key of a refusal every page says the same way, by the code of its first issue; null for any other failure. */
 export function saidRefusalKey(error: unknown): string | null {

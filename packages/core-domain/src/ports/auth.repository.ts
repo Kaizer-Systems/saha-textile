@@ -16,7 +16,7 @@ import type {
 
 import type { TransactionContext } from './transaction-manager.port';
 
-/** An operator's level and status, with the names a grant's audit row and checks need. */
+/** An operator's level and status, with the names a grant's audit row and checks need, and when it last changed. */
 export interface AdminUserStanding {
 	id: string;
 	role: AdminUserAuthState['role'];
@@ -24,6 +24,10 @@ export interface AdminUserStanding {
 	email: string | null;
 	staffId: string | null;
 	displayName: string | null;
+	firstName: string | null;
+	surname: string | null;
+	/** The account's last change; signing in is none. Null on an account nobody has changed since it was brought in. */
+	updatedAt: string | null;
 }
 
 /**

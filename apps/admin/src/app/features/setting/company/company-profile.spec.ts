@@ -240,6 +240,16 @@ describe('Settings › Company (accounts brief J1, CT1–CT6)', () => {
 		expect(fixture.nativeElement.querySelector('#co_save')).toBeNull();
 	});
 
+	it('names each tax rule the kind opens, with a comma straight after all but the last', async () => {
+		const { fixture } = setup(profile(), undefined, {
+			opensRead: (opens) =>
+				of({ ...opens, taxRules: [...opens.taxRules, { ...opens.taxRules[0], code: 'RS-LIMITS' }] }),
+		});
+		await settle(fixture);
+		const line = fixture.nativeElement.querySelector('#co_opens')?.textContent.replace(/\s+/g, ' ');
+		expect(line).toContain('co_opens_tax_rules: co_opens_rule, co_opens_rule co_opens_locked');
+	});
+
 	it('says what the kind opens, sets up the books with the first save, then keeps the kind (AT1)', async () => {
 		const owner = { proprietor: { name: 'Owner', pan: 'ABCPS1234D', openingCapitalINR: 0 } };
 		const fresh = setup(profile(owner), ['setting.index', 'company.edit', 'accounts_template.edit']);

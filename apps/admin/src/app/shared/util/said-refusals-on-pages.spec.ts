@@ -40,7 +40,7 @@ vi.mock('@features/purchasing/shared/popups', () => ({ askConfirm: async () => t
 
 const CHOICES = [
 	'A product here needs choices, which Try it can’t make. Use another product.',
-	'এখানে একটি প্রোডাক্টে কিছু বেছে নিতে হয়, যা পরখ করার সময় করা যায় না। অন্য প্রোডাক্ট নিন।',
+	'এখানে একটি পণ্যে কিছু বেছে নিতে হয়, যা পরখ করার সময় করা যায় না। অন্য পণ্য নিন।',
 ] as const;
 const TRY_IT: [code: string, en: string, bn: string][] = [
 	['bundle_incomplete', ...CHOICES],
@@ -51,7 +51,7 @@ const TRY_IT: [code: string, en: string, bn: string][] = [
 	[
 		'no_price',
 		'A product here has no price. Give it one, or use another product.',
-		'এখানে একটি প্রোডাক্টের দাম নেই। দাম দিন, বা অন্য প্রোডাক্ট নিন।',
+		'এখানে একটি পণ্যের দাম নেই। দাম দিন, বা অন্য পণ্য নিন।',
 	],
 ];
 const PAYMENTS: [code: string, en: string, bn: string][] = [

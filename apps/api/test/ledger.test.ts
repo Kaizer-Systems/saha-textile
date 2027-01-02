@@ -1,12 +1,13 @@
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
-import type {
-	AccountGroup,
-	ChartOfAccounts,
-	DocumentLock,
-	JournalVoucher,
-	Ledger,
-	PeriodLock,
-	VoucherDraft,
+import {
+	GstReturnFilingWrite,
+	type AccountGroup,
+	type ChartOfAccounts,
+	type DocumentLock,
+	type JournalVoucher,
+	type Ledger,
+	type PeriodLock,
+	type VoucherDraft,
 } from '@saha-textile/contracts';
 import { StaleRevisionError, starterTemplates, type StatementLine } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
@@ -24,6 +25,10 @@ class MemoryBooks {
 	vouchers: JournalVoucher[] = [];
 	async chart(): Promise<ChartOfAccounts> {
 		return { groups: this.groups, ledgers: this.ledgers };
+	}
+	/** As the step read it then: what it adds after that doesn't show in it. */
+	async chartIn(): Promise<ChartOfAccounts> {
+		return { groups: [...this.groups], ledgers: [...this.ledgers] };
 	}
 	async seedChart(chart: ChartOfAccounts) {
 		if (this.groups.length) return false;
@@ -354,6 +359,14 @@ describe('general ledger (accounts brief Q, T, D10)', () => {
 			groupId: 'grp_capital_account',
 		});
 		expect(books.ledgers.some((l) => l.systemKey === 'drawings')).toBe(true);
+		// Set up before anything read the chart: the kind's own chart is there whole, and nothing of another kind's.
+		const unread = setup({ kind: 'private_limited' });
+		await unread.service.setUpBooks('adm_owner');
+		const named = ({ groups, ledgers }: ChartOfAccounts) => [
+			groups.map((one) => [one.id, one.parentId, one.order]),
+			ledgers.map((one) => [one.id, one.groupId, one.roles]),
+		];
+		expect(named(await unread.books.chart())).toEqual(named(chart));
 		// The ledger module brings the templates library with it.
 		expect(new LedgerModule()).toBeInstanceOf(LedgerModule);
 	});
@@ -675,15 +688,16 @@ describe('general ledger (accounts brief Q, T, D10)', () => {
 
 	it('marks GSTR-3B filed with its ARN, once, and then refuses cash and purchase entries of that month for that GSTIN', async () => {
 		const { service } = setup();
+		// As the route hands it on: an ARN typed in small letters is kept in capitals.
 		const filed = await service.markFiled(
-			{
+			GstReturnFilingWrite.parse({
 				gstRegistrationId: 'reg_wb',
 				returnType: 'GSTR-3B',
 				month: '2026-10',
 				arn: 'aa1911261234567',
 				filedOn: '2026-11-20',
 				acknowledgement: null,
-			},
+			}),
 			owner,
 		);
 		expect(filed).toMatchObject({ gstin: '19DBYPS6736R1ZZ', arn: 'AA1911261234567' });

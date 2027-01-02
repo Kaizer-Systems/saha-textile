@@ -172,6 +172,8 @@ An order sent abroad is invoiced to its Indian invoice address: the billing addr
 - The paper prints `shippedTo` under **Shipped to**, and so does a supplementary invoice for it. An invoice from before both were kept has no such lines.
 - The e-invoice and the e-way bill are built from the same two addresses; see [The two addresses](../gst-edocs/overview.md#the-two-addresses).
 
+**The invoice keeps its order date.** `orderDate` is the day the order was made, in India, written the same way and kept as issued. The print reads it from the invoice, never from the order. An invoice from before it was kept, and a stock transfer's invoice, print without **Order date**.
+
 A business buyer is billed by its name with its GSTIN printed; a business abroad gives its own tax ID instead (`taxId`), which is printed and carries no GST input credit.
 
 When a line can't be invoiced, Shipped or Generate is refused with `invoice_problem:<problem>[:<sku>]`. The admin shows it in words:
@@ -193,6 +195,8 @@ The invoice posts one voucher in the same transaction (`invoicePosting`, idempot
 | Cost of goods sold (the pieces' cost, oldest layers first) | Output CGST and SGST, or Output IGST                                                   |
 |                                                            | Rounding off (when the total is rounded up; on the debit side when it is rounded down) |
 |                                                            | Stock in hand (the same cost)                                                          |
+
+**Goods that sell for ₹0**, because a coupon or promotional gift card money paid their whole price: a row of ₹0 is left out, so the entry holds the goods' cost, and the delivery's rows when it is paid for. When the cost isn't known either (a made-to-order piece), nothing moves in the books and the invoice has no entry (`voucherId` is empty). It keeps its number and its place in the GST returns, its page says "Not posted to the books.", and its check **Period open (Sales)** passes. A voucher typed by hand with a row of ₹0 is refused (`line_zero`).
 
 **What the advance still holds** is added up from the order's own entries (`orderAdvanceKeys`, `advanceStanding` in core-domain; `BooksPostingService.advanceHeldINR`): its receipts, less what its invoices, debit notes, refund vouchers, lost disputes and gift cards took. An entry counts while it stands. Once it is reversed (`reversedById` on the voucher) it counts nothing, whichever action reversed it, so after **Cheque bounced** or **Receipt entered wrongly** the next invoice goes to Customers. A tax invoice, an extra charge's debit note and a later receipt all read this one figure. Release step `0105-advances-read-wrongly` names the stored entries that counted a receipt already taken back.
 

@@ -261,9 +261,12 @@ export class InvoicesService {
 				return !!ledger && rolesOf(ledger).includes('cost_of_goods_sold');
 			})
 			.reduce((sum, line) => sum + line.debitPaise, 0);
+		// An invoice of ₹0 for goods of a cost not known moved nothing, so it has no entry and nothing is missing
+		// (`invoicePosting`).
+		const nothingToPost = !invoice.voucherId && invoice.totalINR === 0;
 		const state = (code: string) => (code === OUTSIDE_INDIA_STATE ? 'Outside India' : (gstStateName(code) ?? code));
 		const checks: InvoiceCheck[] = [
-			{ key: 'period_open', ok: !!voucher, params: { month: invoice.date.slice(0, 7) } },
+			{ key: 'period_open', ok: !!voucher || nothingToPost, params: { month: invoice.date.slice(0, 7) } },
 			{ key: 'number_in_series', ok: earlier !== false, params: earlier ? { previous: earlier } : {} },
 			{
 				key: 'place_of_supply',
@@ -565,28 +568,33 @@ export class InvoicesService {
 				context,
 			));
 		const costINR = shipped.reduce((sum, line) => sum + (line.unitCostINR ?? 0) * line.quantity, 0);
-		const voucher = await this.ledger.post(
-			{
-				date,
-				narration: `Tax invoice ${number}${paper ? ' from a paper book' : ''} · order ${order.orderNumber}`,
-				lines: invoicePosting({
-					totals,
-					advanceINR: await this.books.advanceHeldINR(order.id),
-					costINR,
-				}).map((row) => ({ ledger: { role: row.role }, locationId: location.id, ...row })),
-				source: { type: 'taxInvoice', id, number },
-				idempotencyKey: `taxInvoice:${id}`,
-				...(paper
-					? {
-							late: { bookOn: paper.booksOn },
-							alongside: paper.alongside,
-							mayPostWhenClosed: paper.mayPostWhenClosed,
-						}
-					: {}),
-			},
-			context,
-			actorId,
-		);
+		const rows = invoicePosting({
+			totals,
+			advanceINR: await this.books.advanceHeldINR(order.id),
+			costINR,
+		});
+		// Goods a coupon or promotional gift card money paid in full, of a cost not known, move nothing in the books: the
+		// invoice stands without an entry (`voucherId` null).
+		const voucher = rows.length
+			? await this.ledger.post(
+					{
+						date,
+						narration: `Tax invoice ${number}${paper ? ' from a paper book' : ''} · order ${order.orderNumber}`,
+						lines: rows.map((row) => ({ ledger: { role: row.role }, locationId: location.id, ...row })),
+						source: { type: 'taxInvoice', id, number },
+						idempotencyKey: `taxInvoice:${id}`,
+						...(paper
+							? {
+									late: { bookOn: paper.booksOn },
+									alongside: paper.alongside,
+									mayPostWhenClosed: paper.mayPostWhenClosed,
+								}
+							: {}),
+					},
+					context,
+					actorId,
+				)
+			: null;
 		const invoice = TaxInvoice.parse({
 			id,
 			number,
@@ -596,6 +604,8 @@ export class InvoicesService {
 			locationId: location.id,
 			orderId: order.id,
 			orderNumber: order.orderNumber,
+			// Copied value, kept as issued on purpose: the order's day as it stood when the invoice was made.
+			...(order.createdAt ? { orderDate: istDay(order.createdAt) } : {}),
 			shipmentId,
 			seller: {
 				name:
@@ -632,7 +642,7 @@ export class InvoicesService {
 			...(credit ? { credit } : {}),
 			// Copied values, kept as issued on purpose: a filing taken back afterwards never moves the invoice.
 			...paper?.months,
-			voucherId: voucher.id,
+			voucherId: voucher?.id ?? null,
 			createdBy: actorId,
 			createdAt: at,
 		});

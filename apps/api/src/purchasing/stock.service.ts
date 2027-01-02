@@ -270,7 +270,7 @@ export class StockService {
 		const split = at ? await this.writer.splitAt(soldFacts, at) : null;
 		const soldOut = soldFacts.filter((fact) => {
 			const here = split?.get(fact.variantId) ?? fact;
-			return fact.tracked && !fact.madeToOrder && here.onHand - here.held <= 0;
+			return fact.tracked && !fact.madeToOrder && here.onHand - here.held - here.reserved <= 0;
 		}).length;
 		return {
 			items: await this.rows(page.items, seeCost, at, off),
@@ -410,7 +410,7 @@ export class StockService {
 		return {
 			onHandAfter,
 			heldAfter,
-			freeAfter: onHandAfter - heldAfter,
+			freeAfter: onHandAfter - heldAfter - here.reserved,
 			valueAtCostINR: canSeeCost(principal) && draw ? draw.valueINR : null,
 			costBreakdown: canSeeCost(principal) && draw ? draw.breakdown || null : null,
 			needsApproval: adjustmentNeedsApproval(write.action, holds(principal, 'stock.approve')),
@@ -600,8 +600,9 @@ export class StockService {
 					applied: { onHandBefore: done.onHandBefore, onHandAfter: done.onHandAfter, layers: done.layers },
 				};
 				await this.requests.save(record, write.requestKey, context);
-				const freeBefore = done.onHandBefore - done.heldBefore;
-				const freeAfter = done.onHandAfter - done.heldAfter;
+				// An adjustment never moves the pieces kept for orders, so they are the same before and after it.
+				const freeBefore = done.onHandBefore - done.heldBefore - fact.reserved;
+				const freeAfter = done.onHandAfter - done.heldAfter - fact.reserved;
 				const text =
 					write.action === 'hold'
 						? `${name} moved ${formatQuantity(write.quantity, fact.soldBy)} × ${fact.sku} to held (${HOLD_WORDS[write.holdReason ?? 'quality_check']}): "${write.note}" Free to sell ${formatQuantity(freeBefore, fact.soldBy)} → ${formatQuantity(freeAfter, fact.soldBy)}.`

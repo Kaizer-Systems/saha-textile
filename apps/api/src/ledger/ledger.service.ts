@@ -20,6 +20,7 @@ import {
 	type CashBox,
 	type ChartOfAccounts,
 	type ChartTemplateContent,
+	type CompanyProfile,
 	type DateStamp,
 	type DocumentLock,
 	GST_FIGURES_NEEDED,
@@ -141,7 +142,7 @@ import { addChartItems } from './chart-additions';
 import { EditLogService } from './edit-log';
 import { nameInGroup, roleLedgerId } from './ledgers-named';
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
-import { CompanyService } from '../company/company.service';
+import { CompanyService, type CompanyToSave } from '../company/company.service';
 import { hsnRates } from '../gst/gst-law-entries';
 import { GstLocations } from '../gst/gst-locations';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
@@ -524,56 +525,106 @@ export class LedgerService {
 	async setUpBooks(by: string | null) {
 		const done = await this.savedUnlessTaken([COMPANY_KIND_TURN], async () => {
 			if (await this.templates.booksSetUp()) throw new ConflictException(accountsRefusal('books_already_set_up'));
-			await this.ensureChart();
-			const { chart } = await this.templates.startingChart();
+			return this.booksOf(await this.company.getProfile(), by);
+		});
+		if (!done) throw new ConflictException(accountsRefusal('company_profile_changed'));
+		return this.templates.library();
+	}
+
+	/**
+	 * The first save of Settings › Company and the books it sets up, in one step and in the same turn: the company, its
+	 * chart, what was installed and the partners' ledgers, or none of them. Books that are set up by then stay as they
+	 * are, and the company is saved by itself, by its own rules (its kind stays).
+	 */
+	async saveWithBooks(company: () => Promise<CompanyToSave>, by: string | null): Promise<CompanyProfile> {
+		const done = await this.savedUnlessTaken([COMPANY_KIND_TURN], async () => {
+			const { profile, save } = await company();
+			const setUp = (await this.templates.booksSetUp()) ? null : await this.booksOf(profile, by);
 			return async (context) => {
-				// A chart read before the kind was chosen was seeded from another kind's templates: add what this kind's lack.
-				await this.addToChart({ kind: 'chart', ...chart }, new Date(), context);
-				await this.templates.installUnlocked(by, new Date(), context);
+				await save();
+				await setUp?.(context);
+				return profile;
 			};
 		});
 		if (!done) throw new ConflictException(accountsRefusal('company_profile_changed'));
-		await this.partnerLedgers(by);
-		return this.templates.library();
+		return done.saved;
+	}
+
+	/** The books of a company with this profile, put together for the step that writes them. */
+	private async booksOf(
+		profile: CompanyProfile | null,
+		by: string | null,
+	): Promise<(context: TransactionContext) => Promise<void>> {
+		const kind = profile?.kind ?? 'proprietorship';
+		const { chart } = await this.templates.startingChart(kind);
+		return async (context) => {
+			const now = new Date();
+			// Nothing read the chart yet: all of it is added. One read before the kind was chosen was seeded from another
+			// kind's templates: what this kind's lack is added.
+			await this.addToChart({ kind: 'chart', ...chart }, now, context);
+			await this.templates.installUnlocked(by, now, context, kind);
+			if (profile) await this.partnerLedgers(profile, by, context);
+		};
 	}
 
 	/** A chart template's groups and ledgers the books lack, added with the step that installs it; returns their names. */
 	async addToChart(content: ChartTemplateContent, now: Date, context: TransactionContext): Promise<string[]> {
 		const roles = content.ledgers.flatMap(({ key, roles }) => rolesOf({ systemKey: key, roles }));
 		await this.takeRoles(roles, context);
-		return addChartItems(this.books, content, await this.chart(), now.toISOString(), context);
+		return addChartItems(this.books, content, await this.books.chartIn(context), now.toISOString(), context);
 	}
 
 	/**
 	 * AT3: a firm's or LLP's partners each get their own ledgers from Settings › Company: capital (an LLP's
 	 * contribution) and, with fixed capital, a current account for their share of profit, interest and remuneration.
-	 * Each plays its own role, so a later setup finds it again instead of making another.
+	 * Each plays its own role, so a role that a ledger of the books plays already gets no other. Added with the step that
+	 * sets the books up, each with its line in the edit log.
 	 */
-	private async partnerLedgers(by: string | null): Promise<void> {
-		const profile = await this.company.getProfile();
-		if (!profile || (profile.kind !== 'partnership' && profile.kind !== 'llp')) return;
+	private async partnerLedgers(
+		profile: CompanyProfile,
+		by: string | null,
+		context: TransactionContext,
+	): Promise<void> {
+		if (profile.kind !== 'partnership' && profile.kind !== 'llp') return;
+		const chart = await this.books.chartIn(context);
+		const groups = new Map(chart.groups.map((group) => [group.systemKey, group]));
 		// YC3: the share of profit Year close posts, beside interest and remuneration in the appropriation group.
-		const chart = await this.books.chart();
-		if (chart.groups.some((g) => g.systemKey === 'appropriation')) {
-			const share = PROFIT_LEDGERS.partners_profit_share as { name: string; groupKey: string };
-			await this.ensureRoleLedger('partners_profit_share', share.name, share.groupKey, by);
-		}
-		for (const partner of profile.partners) {
-			const capital = profile.kind === 'llp' ? 'contribution' : 'capital';
-			await this.ensureRoleLedger(
-				partnerRole('capital', partner.id),
-				`${partner.name} ${capital}`,
-				'capital_account',
-				by,
-			);
-			if (profile.partnersCapital === 'fixed_with_current')
-				await this.ensureRoleLedger(
-					partnerRole('current', partner.id),
-					`${partner.name} current account`,
-					'partners_current',
-					by,
-				);
-		}
+		const share = PROFIT_LEDGERS.partners_profit_share as { name: string; groupKey: string };
+		const capital = profile.kind === 'llp' ? 'contribution' : 'capital';
+		const fixed = profile.partnersCapital === 'fixed_with_current';
+		const wanted = [
+			...(groups.has('appropriation')
+				? [{ role: 'partners_profit_share', name: share.name, groupKey: share.groupKey }]
+				: []),
+			...profile.partners.flatMap(({ id, name }) => [
+				{ role: partnerRole('capital', id), name: `${name} ${capital}`, groupKey: 'capital_account' },
+				...(fixed
+					? [
+							{
+								role: partnerRole('current', id),
+								name: `${name} current account`,
+								groupKey: 'partners_current',
+							},
+						]
+					: []),
+			]),
+		];
+		const played = new Set(chart.ledgers.filter((ledger) => ledger.active !== false).flatMap(rolesOf));
+		const ids = new Set(chart.ledgers.map(({ id }) => id));
+		const made = wanted
+			.filter(({ role }) => !played.has(role))
+			.map(({ role, name, groupKey }) => {
+				const group = groups.get(groupKey);
+				if (!group) throw new BadRequestException(accountsRefusal('books_not_set_up'));
+				// The role's own id may be that of a ledger somebody switched off.
+				const id = ids.has(roleLedgerId(role)) ? `led_${randomUUID()}` : roleLedgerId(role);
+				return this.newLedger(id, [role], name, group, by);
+			});
+		await this.takeRoles(
+			made.flatMap(({ roles }) => roles),
+			context,
+		);
+		await this.addAll(made, by, context);
 	}
 
 	async chart(): Promise<ChartOfAccounts> {
@@ -696,7 +747,13 @@ export class LedgerService {
 			idOf.set(key, ledger.id);
 			return ledger.id;
 		});
-		if (!made.length) return { ids, made };
+		await this.addAll(made, by, context);
+		return { ids, made };
+	}
+
+	/** New ledgers in one go, each with its line in the edit log, in the step of `context`. */
+	private async addAll(made: readonly Ledger[], by: string | null, context: TransactionContext): Promise<void> {
+		if (!made.length) return;
 		await this.books.addLedgers(made, context);
 		await this.audit.appendAll(
 			made.map((ledger) =>
@@ -704,7 +761,6 @@ export class LedgerService {
 			),
 			context,
 		);
-		return { ids, made };
 	}
 
 	/**

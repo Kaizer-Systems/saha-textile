@@ -527,9 +527,106 @@ describe('Reverse this refund on a credit note (B7-ED5)', () => {
 		// A wallet share is never "money back": it is taken back from the wallet or not at all.
 		const wallet = noteOf({ refund: paid({ method: 'wallet', amount: 2_500 }) });
 		await refused({ note: wallet, available: 3_000 }, 'came_back', 'not_money');
+		// R1-17: the wallet's money was refunded in PayPal afterwards: it is not taken out of the wallet a second time.
+		const paidInPaypal = {
+			recordId: 'ppr_1',
+			transactionId: '8AB12345CD678901E',
+			voucherId: 'jv_81',
+			amountINR: 2_500,
+			on: '2026-12-20',
+		};
+		const there = noteOf({ refund: paid({ method: 'wallet', amount: 2_500, paidInPaypal }) });
+		await refused({ note: there, available: 9_000 }, 'never_left', 'went_out');
+		// Its mark-up is still in the wallet, so the money coming back is not the whole of it.
+		const withMarkup = noteOf({ refund: paid({ method: 'wallet', amount: 2_500, markupINR: 150, paidInPaypal }) });
+		await refused({ note: withMarkup, available: 9_000 }, 'came_back', 'not_money');
 		// Matched to a bank line: it did leave, so only the money coming back is recorded.
 		const matched = setup({ held: { bankMatched: true } });
 		expect((await matched.service.refundUndoChecks('cn_2', TODAY)).offered).toEqual(['came_back']);
+	});
+
+	it('a wallet refund paid out in PayPal and sent back by the buyer is due again, and the wallet keeps its money', async () => {
+		const paidInPaypal = {
+			recordId: 'ppr_1',
+			transactionId: '8AB12345CD678901E',
+			voucherId: 'jv_81',
+			amountINR: 2_500,
+			on: '2026-12-20',
+		};
+		// A share of it was paid by hand as well: it stands beside the PayPal one, and the wallet's own share is not named.
+		const parts = [
+			{
+				paymentId: 'pay_1',
+				how: 'bank_transfer' as const,
+				amountINR: 500,
+				currency: 'INR',
+				amount: 500,
+				reference: 'U-1',
+				ledgerId: 'led_bank',
+				voucherId: 'jv_62',
+			},
+			{
+				paymentId: 'pay_2',
+				how: 'wallet' as const,
+				amountINR: 2_500,
+				currency: 'INR',
+				amount: 2_500,
+				reference: 'W-1',
+				ledgerId: null,
+				voucherId: 'jv_70',
+			},
+		];
+		const two = setup({ note: noteOf({ refund: paid({ method: 'wallet', amount: 2_500, parts, paidInPaypal }) }) });
+		expect(await two.service.refundUndoChecks('cn_2', TODAY)).toMatchObject({
+			ways: ['bank_transfer', 'paypal'],
+			walletShortINR: 0,
+		});
+		const s = setup({ note: noteOf({ refund: paid({ method: 'wallet', amount: 2_500, paidInPaypal }) }) });
+		expect(await s.service.refundUndoChecks('cn_2', TODAY)).toMatchObject({
+			ways: ['paypal'],
+			offered: ['came_back'],
+			walletShortINR: 0,
+			amountINR: 2_500,
+		});
+		const next = await s.service.undoRefund(
+			'cn_2',
+			write({ how: 'came_back', on: TODAY, ledgerId: 'led_hdfc', reference: 'UTR-9' }),
+			'adm_owner',
+			NOW,
+		);
+		expect(s.walletMoves).toEqual([]);
+		expect(next.refund).toMatchObject({
+			status: 'due',
+			undone: [{ how: 'came_back', method: 'paypal', reference: '8AB12345CD678901E', amountINR: 2_500 }],
+		});
+		expect(next.refund?.paidInPaypal).toBeUndefined();
+	});
+
+	it('says on the note that its wallet money went out in PayPal, and counts it there', async () => {
+		const inPaypal = {
+			recordId: 'ppr_1',
+			transactionId: '8AB12345CD678901E',
+			voucherId: 'jv_81',
+			amountINR: 2_000,
+			on: '2026-12-20',
+		};
+		const gaveBack = [
+			{ way: 'wallet' as const, amountINR: 2_000 },
+			{ way: 'gift_card' as const, amountINR: 500 },
+		];
+		const s = setup({ note: noteOf({ refund: paid({ method: 'wallet', amount: 2_000, gaveBack }) }) });
+		const note = s.notes.get('cn_2') as CreditNote;
+		const next = await s.service.walletPaidInPaypal(note, inPaypal, {} as never);
+		expect(next.refund).toMatchObject({ status: 'paid', method: 'wallet', paidInPaypal: inPaypal });
+		expect(next.refund?.gaveBack).toEqual([
+			{ way: 'gift_card', amountINR: 500 },
+			{ way: 'paypal', amountINR: 2_000 },
+		]);
+		// A refund saved before its amount was kept says nothing of it still.
+		const old = setup({ note: noteOf({ refund: paid({ method: 'wallet', amount: null }) }) });
+		const marked = await old.service.walletPaidInPaypal(old.notes.get('cn_2') as CreditNote, inPaypal, {} as never);
+		expect(marked.refund?.paidInPaypal).toEqual(inPaypal);
+		expect(marked.refund?.gaveBack).toBeUndefined();
 	});
 
 	it('takes a gift card share back off its cards while its new lots are whole, in the undo (the approved B1 rule)', async () => {

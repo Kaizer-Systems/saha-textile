@@ -84,6 +84,8 @@ const SettlementSchema = new Schema<AggregateDoc>(
 		methodRowId: String,
 		bankAccountId: String,
 		holds: { type: [String], default: undefined },
+		/** A-11: what still waits in Suspense for its payments, the sum of its rows', written in the step that changes them. */
+		waitingPaise: Number,
 		/** C-13: the mark of an import taken back; every read of what payouts paid leaves such a payout out. */
 		undone: { type: Schema.Types.Mixed },
 	},
@@ -100,6 +102,7 @@ SettlementSchema.index(PAYOUT_HOLD_KEY.key, {
 });
 SettlementSchema.index({ kind: 1, date: -1, _id: -1 });
 SettlementSchema.index({ 'rows.paymentId': 1 });
+SettlementSchema.index({ waitingPaise: 1 }, { partialFilterExpression: { waitingPaise: { $gt: 0 } } });
 export const SettlementModel = reuse('Settlement', SettlementSchema);
 
 /** Brief 26 revision 10, H8: a provider's monthly fee invoice, one per provider and month. */

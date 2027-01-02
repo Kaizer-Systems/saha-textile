@@ -67,7 +67,8 @@ export function taxInvoiceData(
 		kind: 'line',
 		depth: 0,
 		cells: {
-			item: `${index + 1}. ${line.title}`,
+			index: String(index + 1),
+			item: line.title,
 			hsn: line.hsn,
 			qty: documentQuantityText(line),
 			rate: money(documentUnitPrice(line)),
@@ -115,6 +116,8 @@ export function taxInvoiceData(
 			invoiceNo: invoice.number,
 			invoiceDate: longDate(invoice.date),
 			orderNo: invoice.orderNumber,
+			// As the invoice keeps it, never read from the order: one issued without it prints without it again.
+			...(invoice.orderDate ? { orderDate: longDate(invoice.orderDate) } : {}),
 			...(salesman ? { salesman } : {}),
 			placeOfSupply: gstPlaceName(invoice.placeOfSupply),
 			reverseCharge: 'No',

@@ -65,7 +65,13 @@ describe.skipIf(!hasMongoEnv())('purchases and stock persistence (integration, r
 
 	const seedVariant = async (
 		quantity: number,
-		options: { held?: number; tracked?: boolean; product?: string; low?: number | null } = {},
+		options: {
+			held?: number;
+			reserved?: number;
+			tracked?: boolean;
+			product?: string;
+			low?: number | null;
+		} = {},
 	): Promise<string> => {
 		const id = `${P}var_${randomUUID()}`;
 		await ProductVariantModel.collection.insertOne({
@@ -83,6 +89,7 @@ describe.skipIf(!hasMongoEnv())('purchases and stock persistence (integration, r
 				tracked: options.tracked ?? true,
 				quantity,
 				held: options.held ?? 0,
+				reserved: options.reserved ?? 0,
 				lowStockThreshold: options.low ?? null,
 				allowBackorder: false,
 			},
@@ -597,6 +604,22 @@ describe.skipIf(!hasMongoEnv())('purchases and stock persistence (integration, r
 			const out = await read.list({ q: `ITPUR-${RUN}`, filter: 'out', page: 1, pageSize: 100, olderThan: at() });
 			expect(out.items.every((item) => item.tracked && item.onHand - item.held <= 0)).toBe(true);
 			expect(out.items.some((item) => !item.tracked)).toBe(false);
+		});
+
+		it('counts low and out by what is free to sell, without the pieces kept for orders', async () => {
+			const list = (filter: 'low' | 'out') =>
+				read.list({ q: `ITPUR-${RUN}`, filter, page: 1, pageSize: 100, olderThan: at() });
+			const before = { totals: await read.totals(), counts: (await list('low')).counts };
+			// 3 on hand with 1 in an order: 2 are free, so it is low, as its row says. 2 with both in orders: none is.
+			const low = await seedVariant(3, { reserved: 1, low: 2 });
+			const out = await seedVariant(2, { reserved: 2, low: 2 });
+			const after = await read.totals();
+			expect([after.low - before.totals.low, after.out - before.totals.out]).toEqual([1, 1]);
+			const [lows, outs] = [await list('low'), await list('out')];
+			expect([lows.counts.low - before.counts.low, lows.counts.out - before.counts.out]).toEqual([1, 1]);
+			expect(lows.items.map((item) => item.variantId)).toContain(low);
+			expect(lows.items.map((item) => item.variantId)).not.toContain(out);
+			expect(outs.items.map((item) => item.variantId)).toContain(out);
 		});
 
 		it('finds a metre item by title words and reports it as metres', async () => {

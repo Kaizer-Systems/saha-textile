@@ -110,6 +110,13 @@ const TABLES = [
 		['the form', (g) => g.form('2026-11-02'), 'GET', '/form?receivedOn=2026-11-02'],
 		['issued', (g) => g.issue('si_1', 2), 'POST', '/si_1/issue', { version: 2 }],
 		[
+			'a new one made and issued',
+			(g) => g.createIssued({ taxableINR: 9 } as never),
+			'POST',
+			'/issue',
+			{ taxableINR: 9 },
+		],
+		[
 			'a second one of the month issued',
 			(g) => g.issue('si_1', 2, 'a second shop'),
 			'POST',

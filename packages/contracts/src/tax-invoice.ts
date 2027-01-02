@@ -120,6 +120,12 @@ export const TaxInvoice = z.object({
 	locationId: Id,
 	orderId: Id,
 	orderNumber: z.string(),
+	/**
+	 * The day its order was made (India), printed as "Order date". Copied value, kept as issued on purpose: written with
+	 * the invoice in its own transaction, and a later change to the order never reaches it. Absent on an invoice made
+	 * before it was kept, which prints without it as it was issued, and on a stock transfer's invoice, which has no order.
+	 */
+	orderDate: IsoDate.optional(),
 	shipmentId: Id.nullable().default(null),
 	seller: TaxInvoiceParty,
 	buyer: TaxInvoiceParty,

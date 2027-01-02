@@ -93,7 +93,7 @@ export class StockReportsService {
 			.map((fact) => ({
 				fact,
 				verdict: reorderSuggestion({
-					free: fact.onHand - fact.held,
+					free: fact.onHand - fact.held - fact.reserved,
 					lowLevel: fact.lowStockLevel,
 					soldLast60: sold.get(fact.variantId) ?? 0,
 					soldBy: fact.soldBy,
@@ -117,7 +117,7 @@ export class StockReportsService {
 					optionsLabel: fact.optionsLabel,
 					imageUrl: fact.galleryAssetId ? (images.get(fact.galleryAssetId) ?? null) : null,
 					soldBy: fact.soldBy,
-					freeToSell: fact.onHand - fact.held,
+					freeToSell: fact.onHand - fact.held - fact.reserved,
 					soldLast60Days: sold.get(fact.variantId) ?? 0,
 					daysLeft: verdict.daysLeft,
 					lastSupplierId: bought?.supplierId ?? null,

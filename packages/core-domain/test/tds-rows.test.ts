@@ -5,6 +5,7 @@ import {
 	challanRow,
 	challanTies,
 	onTdsLines,
+	partnersPartPaise,
 	tdsLineName,
 	tdsOwedPaise,
 	tdsPayableRows,
@@ -273,6 +274,37 @@ describe('rows of TDS payable and their challans', () => {
 			['2026-12', '393', '1024'],
 			['2026-11', '393', '1009'],
 		]);
+	});
+});
+
+describe('the part of a challan that pays the partners’ TDS (R2-14)', () => {
+	const row = { month: '2026-12', code: '393', line: null, payee: null };
+	const of = (id: string, amountINR: number, type: 'partnerShare' | 'supplierPayment', reversed = false) => ({
+		id,
+		date: '2026-12-31',
+		code: '393',
+		line: null,
+		payee: null,
+		amountINR,
+		reversed,
+		source: { type, id, number: id },
+	});
+	const partner = of('partner', 12_000, 'partnerShare');
+	const fees = of('fees', 500, 'supplierPayment');
+
+	it('is the whole of it where only partners were deducted from, and nothing where none was', () => {
+		expect(partnersPartPaise([partner], [], row, 1_200_000)).toBe(1_200_000);
+		expect(partnersPartPaise([fees, of('gone', 12_000, 'partnerShare', true)], [], row, 50_000)).toBe(0);
+		expect(partnersPartPaise([partner], [], { ...row, line: '1024' }, 1_200_000)).toBe(0);
+	});
+
+	it('comes after the other deductions of the row, less what earlier challans paid of them', () => {
+		expect(partnersPartPaise([partner, fees], [], row, 1_250_000)).toBe(1_200_000);
+		expect(partnersPartPaise([partner, fees], [], row, 30_000)).toBe(0);
+		expect(partnersPartPaise([partner, fees], [challan('A', 300)], row, 100_000)).toBe(80_000);
+		expect(partnersPartPaise([partner, fees], [challan('A', 900)], row, 100_000)).toBe(100_000);
+		// An undone challan paid nothing.
+		expect(partnersPartPaise([partner, fees], [{ ...challan('A', 900), undone }], row, 100_000)).toBe(50_000);
 	});
 });
 

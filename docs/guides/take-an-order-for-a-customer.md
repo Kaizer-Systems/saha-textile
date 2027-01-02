@@ -122,7 +122,7 @@ Open the order from **Orders › All Orders**. Its **Payments** card lists every
 
 ### An online payment request
 
-After **Place order and request payment**, the Payments card shows the request with its status, **Requested** and **Valid until** times, and two links: the shop's own link, for chats and for the shop's own SMS and email, and the gateway's own link.
+After **Place order and request ₹…**, which names the amount the request asks for, the Payments card shows the request with its status, **Requested** and **Valid until** times, and two links: the shop's own link, for chats and for the shop's own SMS and email, and the gateway's own link.
 
 | Button                   | What it does                                                                                                             |
 | ------------------------ | ------------------------------------------------------------------------------------------------------------------------ |

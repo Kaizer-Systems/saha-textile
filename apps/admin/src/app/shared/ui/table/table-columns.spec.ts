@@ -88,7 +88,8 @@ describe('every list table names what each column holds', () => {
 				headings.some((heading) => heading.includes('holds-number')),
 		);
 		expect(numbered.map(({ file, headings }) => [file, headings.length])).toEqual([
-			['features/order/details/details.html', 7],
+			// "From" among them, which shows once the parcels left from more than one place.
+			['features/order/details/details.html', 8],
 		]);
 	});
 });

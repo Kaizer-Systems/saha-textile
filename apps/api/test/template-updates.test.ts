@@ -122,6 +122,7 @@ function setup(template: AccountsTemplate, row: Row, options: { booksSetUp?: boo
 		books: {
 			seedChart: async () => false,
 			chart: async () => books,
+			chartIn: async () => books,
 			saveGroup: async (g: unknown, context: unknown) => void (saved.groups.push(g), saved.contexts.add(context)),
 			addLedgers: async (l: unknown[], context: unknown) =>
 				void (saved.ledgers.push(...l), saved.contexts.add(context)),

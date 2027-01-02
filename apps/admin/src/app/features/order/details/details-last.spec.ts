@@ -1632,6 +1632,28 @@ describe('the order page: split shipments (OD11, brief approved 28 Nov)', () => 
 		expect([page.canCancelWaiting(), page.waitingPieces()]).toEqual([false, null]);
 	});
 
+	it('says where each parcel left from, once they left from more than one place (picture 9)', () => {
+		const from = (fromByShipment?: Record<string, string[]>) => {
+			data.set(detail({}, { shipments: [ship('p1'), ship('p2')], parcels: { fromByShipment } }));
+			const { page } = render();
+			return [page.fromColumn(), page.parcelFrom(ship('p1') as never), page.parcelFrom(ship('p2') as never)];
+		};
+		expect(from()).toEqual([false, null, null]);
+		expect(from({ p1: ['Barasat warehouse'], p2: ['Madhyamgram shop'] })).toEqual([
+			true,
+			'Barasat warehouse',
+			'Madhyamgram shop',
+		]);
+		// A parcel with a piece of each place names both; one whose place isn't known has no name.
+		expect(from({ p1: ['Barasat warehouse', 'Madhyamgram shop'] })).toEqual([
+			true,
+			'Barasat warehouse, Madhyamgram shop',
+			null,
+		]);
+		data.set(detail());
+		expect(render().page.fromColumn()).toBe(false);
+	});
+
 	it('hands Start a return the received rupee payments and whether a wallet can take them (owner, 7 Dec 2026)', () => {
 		const pay = (patch: Record<string, unknown>) => ({
 			method: 'upi',

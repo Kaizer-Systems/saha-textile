@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { keepChallansAndImportsOnce } from '../src/migrations/accounts-once-keys';
 import { keepOneOrderPerCheckout } from '../src/migrations/checkout-order-key';
 import { keepOneLoginPerEmployee } from '../src/migrations/employee-login-key';
+import { keepOneOpenDisputePerPayment } from '../src/migrations/open-dispute-key';
 import { keepOrderChildNumbersOnce } from '../src/migrations/order-child-number-keys';
 import { BooksImportModel, EmployeeModel } from '../src/models/bank.model';
 import { TdsChallanModel } from '../src/models/cash.model';
@@ -10,6 +11,7 @@ import {
 	CHECKOUT_ORDER_KEY,
 	EMPLOYEE_LOGIN_KEY,
 	INVOICED_LINE_KEY,
+	OPEN_DISPUTE_KEY,
 	ORDER_PARCEL_NUMBER_KEY,
 	ORDER_REQUEST_NUMBER_KEY,
 	TDS_CHALLAN_KEY,
@@ -17,13 +19,14 @@ import {
 import { AuditLogModel, OrderModel } from '../src/models/index';
 import { TaxInvoiceModel } from '../src/models/ledger.model';
 import { PaymentRequestModel, ShipmentModel } from '../src/models/orders-build.model';
+import { PaymentDisputeModel } from '../src/models/payment-dispute.model';
 import { describeInvoicedTwice, invoicedLineKeyStep, linesInvoicedTwice } from '../src/release/invoiced-line-key';
 
 import { hasMongoEnv } from './mongo-test-env';
 import { allStored, type Doc, dropOwnDatabase, everything, ownDatabase, put, stored } from './own-database';
 
 /**
- * Release steps 0054, 0056, 0069 and 0076, and the release's "One tax invoice per order line": each builds a unique key
+ * Release steps 0054, 0056, 0069, 0076 and 0156, and the release's "One tax invoice per order line": each builds a unique key
  * by name, or, where rows already break it, names them for a person and lets the key wait. Each is run on a new
  * database, twice, on rows that break the key, beside a copy that saves a repeat while the key is built, and against a
  * server that refuses.
@@ -271,6 +274,61 @@ describe.skipIf(!hasMongoEnv())('keys that keep a record once (integration, rs0)
 			await expect(keepOneLoginPerEmployee()).rejects.toThrow('not authorized');
 			refuses(EmployeeModel, 'indexes');
 			await expect(keepOneLoginPerEmployee()).rejects.toThrow('not authorized');
+		});
+	});
+
+	describe('step 0156: one dispute to decide per payment (audit A-44)', () => {
+		const dispute = (id: string, paymentId: string, status: string) =>
+			put(PaymentDisputeModel, {
+				_id: id,
+				orderId: `ord_${paymentId}`,
+				orderNumber: `ST-${paymentId}`,
+				gateway: 'paypal',
+				caseId: `PP-${id}`,
+				paymentId,
+				status,
+				createdAt: `2026-12-01T00:00:00.${id.padStart(3, '0').slice(-3)}Z`,
+			});
+
+		it('builds the key beside cases already decided, and leaves it alone the second time', async () => {
+			expect(await keepOneOpenDisputePerPayment()).toBe('payment disputes: the key was built');
+			await PaymentDisputeModel.collection.dropIndex(OPEN_DISPUTE_KEY.name);
+			await dispute('1', 'p1', 'lost');
+			await dispute('2', 'p1', 'won');
+			await dispute('3', 'p1', 'open');
+			expect(await keepOneOpenDisputePerPayment()).toBe('payment disputes: the key was built');
+			expect(await names(PaymentDisputeModel)).toContain(OPEN_DISPUTE_KEY.name);
+			expect(await keepOneOpenDisputePerPayment()).toBe('payment disputes: the key is in place');
+		});
+
+		it('names the cases of a payment with two to decide, ten payments at most, and changes nothing', async () => {
+			await dispute('1', 'p1', 'draft');
+			await dispute('2', 'p1', 'open');
+			const before = await everything();
+			expect(await keepOneOpenDisputePerPayment()).toBe(
+				'FOR A PERSON: payment disputes: 1 payment has more than one case still to be decided, so the key waits. On the order, confirm or close each case until only one is left (ST-p1: PP-1 draft, PP-2 open), then run this step again. Nothing was changed',
+			);
+			expect(await everything()).toEqual(before);
+			for (let n = 20; n < 31; n += 1)
+				for (const copy of ['0', '1']) await dispute(`${n}${copy}`, `p${n}`, 'draft');
+			const said = await keepOneOpenDisputePerPayment();
+			expect(said).toContain('12 payments have more than one case still to be decided');
+			expect(said).toContain(
+				'ST-p28: PP-280 draft, PP-281 draft; and 2 more), then run this step again. Nothing was changed',
+			);
+		});
+
+		it('waits when a second case is drafted while the key is built, and stops when the server refuses', async () => {
+			await dispute('1', 'p1', 'open');
+			repeatWhileBuilding(PaymentDisputeModel, () => dispute('2', 'p1', 'draft'));
+			expect(await keepOneOpenDisputePerPayment()).toBe(
+				'FOR A PERSON: payment disputes: a payment got a second open case while the key was being built, so the key waits; run the step again',
+			);
+			await PaymentDisputeModel.collection.deleteOne({ _id: '2' } as never);
+			refuses(PaymentDisputeModel, 'createIndex');
+			await expect(keepOneOpenDisputePerPayment()).rejects.toThrow('not authorized');
+			refuses(PaymentDisputeModel, 'indexes');
+			await expect(keepOneOpenDisputePerPayment()).rejects.toThrow('not authorized');
 		});
 	});
 

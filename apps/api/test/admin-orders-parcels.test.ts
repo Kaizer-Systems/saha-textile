@@ -95,6 +95,8 @@ function build(
 		}[];
 		/** Order to Invoice brief, picture 17: the parcel challans service. */
 		challans?: { issue: (...args: unknown[]) => Promise<unknown[]> };
+		/** Picture 9: the company's locations, the order's main place, and a line's own place by its id. */
+		places?: { all: { id: string; name: string }[]; main: string | null; lines: Record<string, string> };
 		/** What the debit note service answers with (its id, and number). */
 		debitNote?: { id: string; number?: string };
 	} = {},
@@ -124,6 +126,13 @@ function build(
 	if (options.withSet)
 		stored = { ...stored, lines: [...stored.lines, { ...stored.lines[0]!, lineId: 'set', role: 'bundle' }] };
 	if (options.noBalance) stored = { ...stored, balance: undefined };
+	const { places } = options;
+	if (places)
+		stored = {
+			...stored,
+			shipsFromLocationId: places.main,
+			lines: stored.lines.map((line) => ({ ...line, fromLocationId: places.lines[line.lineId ?? ''] ?? null })),
+		};
 	const shipments: Shipment[] = [];
 	const sold: string[][] = [];
 	/** Audit V-11: the day each sale's stock move is dated by. */
@@ -200,7 +209,7 @@ function build(
 		null,
 		null,
 		null,
-		null,
+		(places ? { list: async () => places.all } : null) as never,
 		null,
 		null,
 		(options.challans ?? null) as never,
@@ -744,6 +753,54 @@ describe('more parcels and each parcel’s status', () => {
 				NOW,
 			),
 		).rejects.toMatchObject(refusal('delivered_on_needed'));
+	});
+});
+
+describe('where each parcel left from (Order to Invoice brief, picture 9)', () => {
+	const all = [
+		{ id: 'loc_bar', name: 'Barasat warehouse' },
+		{ id: 'loc_mad', name: 'Madhyamgram shop' },
+	];
+	const parcel = (id: string, ...lineIds: string[]) =>
+		({ id, lineIds, status: 'shipped', deliveredOn: null, extraDeliveryINR: 0 }) as unknown as Shipment;
+	const from = async (
+		places: { main: string | null; lines: Record<string, string> } | null,
+		parcels: Shipment[],
+		names = all,
+	) => {
+		const made = build({ status: 'shipped', ...(places ? { places: { ...places, all: names } } : {}) });
+		made.shipments.push(...parcels);
+		return (await made.service.detail('ord_1', NOW)).parcels?.fromByShipment;
+	};
+
+	it('says nothing while every parcel left from one place, or none is known', async () => {
+		expect(await from({ main: 'loc_bar', lines: {} }, [parcel('p1', 'a'), parcel('p2', 'b', 'c')])).toBeUndefined();
+		expect(
+			await from({ main: null, lines: { b: 'loc_mad' } }, [parcel('p1', 'a'), parcel('p2', 'b')]),
+		).toBeUndefined();
+		// The order goes from two places, and only one of them has sent its parcel.
+		expect(await from({ main: 'loc_bar', lines: { b: 'loc_mad' } }, [parcel('p1', 'a')])).toBeUndefined();
+	});
+
+	it('names the place of each parcel once they left from two, today’s name of it', async () => {
+		const two = { main: 'loc_bar', lines: { b: 'loc_mad' } };
+		const sent = [parcel('p1', 'a'), parcel('p2', 'b')];
+		expect(await from(two, sent)).toEqual({ p1: ['Barasat warehouse'], p2: ['Madhyamgram shop'] });
+		const renamed = [all[0]!, { id: 'loc_mad', name: 'Madhyamgram store' }];
+		expect(await from(two, sent, renamed)).toMatchObject({ p2: ['Madhyamgram store'] });
+		// One parcel with a piece of each place names both.
+		expect(await from(two, [parcel('p1', 'a', 'b')])).toEqual({ p1: ['Barasat warehouse', 'Madhyamgram shop'] });
+	});
+
+	it('leaves out a parcel whose place isn’t known', async () => {
+		const two = { main: null, lines: { b: 'loc_mad', c: 'loc_bar' } };
+		const sent = [parcel('old', 'a'), parcel('p1', 'c'), parcel('p2', 'b')];
+		expect(await from(two, sent)).toEqual({ p1: ['Barasat warehouse'], p2: ['Madhyamgram shop'] });
+		const made = build({ status: 'shipped', places: { ...two, all: [all[0]!] } });
+		made.shipments.push(...sent);
+		expect((await made.service.detail('ord_1', NOW)).parcels?.fromByShipment).toEqual({
+			p1: ['Barasat warehouse'],
+		});
 	});
 });
 

@@ -16,6 +16,7 @@ import { LEDGER_KEYS, LedgerGateway } from '@core/accounts/ledger.gateway';
 import { choiceFromPlan, choiceFromWay, type OwnWay, type RefundRowChoice } from '@core/accounts/refund-choice';
 import { creditNoteTableOf, tableWays } from '@core/accounts/refund-table';
 import { RefundVouchersGateway } from '@core/accounts/refund-vouchers.gateway';
+import { refundWent } from '@core/accounts/refund-went';
 import { RETURN_KEYS, ReturnsGateway } from '@core/accounts/returns.gateway';
 import { invoicesAfter, planSetOff, type SetOffPlan } from '@core/accounts/set-off';
 import { giftCardOnly } from '@core/gift-cards/refund-split-rows';
@@ -166,7 +167,7 @@ export class CreditNotePage {
 	/** The refund's own entry, for its number and the cash or bank ledger it was paid from. */
 	private readonly refundVoucherId = computed(() => {
 		const refund = this.note.data()?.refund;
-		return (refund?.status === 'paid' && refund.voucherId) || '';
+		return (refund?.status === 'paid' && refundWent(refund).voucherId) || '';
 	});
 	readonly refundVoucher = injectQuery(() => ({
 		queryKey: LEDGER_KEYS.voucher(this.refundVoucherId()),
@@ -193,15 +194,16 @@ export class CreditNotePage {
 		const last = refund?.undone?.at(-1);
 		if (refund?.status === 'paid') {
 			const voucher = this.refundVoucher.data();
+			const went = refundWent(refund);
 			return {
 				due: false,
 				amountINR: this.refundINR(),
 				key: this.refundFrom() ? 'cn_refund_paid_from' : 'cn_refund_paid',
 				params: {
-					day: this.dayOf(refund.paidAt),
-					way: this.transloco.translate(`cn_way_${refund.method ?? 'bank_transfer'}`),
+					day: this.dayOf(went.day),
+					way: this.transloco.translate(`cn_way_${went.way}`),
 					from: this.refundFrom(),
-					reference: refund.reference ?? '—',
+					reference: went.reference,
 				},
 				entry: voucher ? { id: voucher.id, number: voucher.number } : null,
 				tail: null,

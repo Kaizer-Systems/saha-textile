@@ -79,6 +79,8 @@ interface ApiOptionTerm {
 	subLabel?: string | null;
 	isBase: boolean;
 	hex: string | null;
+	/** The other colours of a value of several, in order; left out when it has one. */
+	moreHex?: string[];
 	image: ApiImage | null;
 	priceDeltaINR: number | null;
 	requiresMeasurements: boolean;

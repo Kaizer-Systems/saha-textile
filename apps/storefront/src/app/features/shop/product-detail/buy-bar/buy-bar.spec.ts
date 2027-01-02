@@ -142,7 +142,7 @@ describe('BuyBar', () => {
 			expect(bare).toEqual(['Colour', 'Blouse Size']);
 		});
 
-		it('draws every colour of a value of several in the list’s circle', () => {
+		it('draws every colour of a value of several in the list’s circle', async () => {
 			const two = { ...lav, more_hex_colors: ['#2e7d32'] };
 			const colour = { ...product.attributes[0]!, attribute_values: [two, rose] };
 			const stub = host({
@@ -151,6 +151,11 @@ describe('BuyBar', () => {
 			});
 			const { el } = draw(stub);
 			el.querySelector<HTMLButtonElement>('.st-bar-chip')?.click();
+			// The list is a view of its own, drawn with the app's next pass.
+			await vi.waitFor(() => {
+				TestBed.tick();
+				expect(document.querySelectorAll('.st-bar-list .st-look-dot')).toHaveLength(2);
+			});
 			const dots = [...document.querySelectorAll<HTMLElement>('.st-bar-list .st-look-dot')];
 			expect(dots.map((dot) => dot.style.backgroundImage)).toEqual([
 				new SwatchFillPipe().transform('#b57edc', ['#2e7d32']),

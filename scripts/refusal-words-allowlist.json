@@ -315,8 +315,12 @@
 		},
 		{
 			"file": "attribute.ts",
-			"texts": ["must be a 6-digit hex colour"],
-			"reason": "A colour comes from the colour box."
+			"texts": [
+				"must be a 6-digit hex colour",
+				"the first colour belongs in `hex`",
+				"a value names each colour once"
+			],
+			"reason": "A colour comes from the colour box. The form fills the first one before it adds another, and puts back one the value has already, in words of its own (colour_twice)."
 		},
 		{
 			"file": "auth.ts",
@@ -556,7 +560,6 @@
 		{
 			"file": "product-options.ts",
 			"texts": [
-				"must be a 6-digit hex colour",
 				"term codes must be unique within an option group",
 				"`defaultTermCode` must reference a term of this group",
 				"a product may not declare the same attribute twice"

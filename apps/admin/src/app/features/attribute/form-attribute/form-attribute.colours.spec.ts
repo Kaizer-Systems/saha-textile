@@ -168,6 +168,22 @@ describe('the name a new value gets from its colours', () => {
 		expect(row()).toMatchObject({ label: { en: 'Chalk and slate', bn: 'কালো ও সবুজ' }, slug: 'monochrome' });
 	});
 
+	it('leaves a name that was typed before the colours were picked', () => {
+		const { page, row, plus, pick } = open();
+		page.setName(0, row(), 'Panda');
+		pick(0, '#010101');
+		plus();
+		expect(row()).toMatchObject({ label: { en: 'Panda', bn: 'কালো ও সাদা' }, slug: 'panda', moreHex: [WHITE] });
+	});
+
+	it('waits for the attribute’s own word: a colour whose value has no English name proposes none in English', () => {
+		const chalk = saved('chalk', { bn: 'খড়ি' }, { hex: WHITE });
+		const { row, plus } = open([saved('', {}, { hex: BLACK }), chalk]);
+		plus();
+		expect(row()).toMatchObject({ label: { bn: 'কালো ও খড়ি' }, slug: '', moreHex: [WHITE] });
+		expect(row().label).not.toHaveProperty('en');
+	});
+
 	it('uses what the attribute itself calls a colour', () => {
 		const kajal = saved('kajal', { en: 'Kajal', bn: 'কাজল' }, { hex: '#0a0a0a' });
 		const { page, row, plus, pick, service } = open([kajal]);

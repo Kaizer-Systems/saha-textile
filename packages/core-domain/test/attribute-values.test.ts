@@ -190,7 +190,7 @@ describe('the option groups a save of the product form writes', () => {
 		const red = { code: 'red', hex: '#b00020', swatchAssetId: 'med_1', swatchVersionId: 'cut_1' };
 		const ruby = { code: 'red', hex: '#9b111e', swatchAssetId: 'med_2', subLabel: { en: 'Deep', bn: 'গাঢ়' } };
 		const garnet = { ...ruby, hex: '#733635', subLabel: { bn: 'গাঢ়' } };
-		const of = (code: string, ...steps: { code: string }[]) =>
+		const of = (code: string, ...steps: Parameters<typeof valueCorrections>[0]) =>
 			steps
 				.slice(1)
 				.flatMap((step, at) =>

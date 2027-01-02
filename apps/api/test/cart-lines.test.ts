@@ -101,6 +101,7 @@ describe('CartLinesService', () => {
 		it('answers an empty cart for a stranger, without storing one', async () => {
 			expect(await h.service.current({})).toEqual({
 				id: null,
+				ofAccount: false,
 				currency: 'INR',
 				lines: [],
 				subtotalINR: 0,

@@ -13,7 +13,8 @@ import { SignupError } from '../src/auth/signup.service';
 import { StorefrontAuthController } from '../src/auth/storefront-auth.controller';
 import { LanguageStore } from '../src/languages/language-store';
 
-const principal = { userId: 'cus_1', sessionId: 's1' } as never;
+const SESSION = 's1';
+const principal = { userId: 'cus_1', sessionId: SESSION } as never;
 const config = {
 	cookies: {
 		accessName: 'st_access',
@@ -357,7 +358,7 @@ describe('guest cart adoption', () => {
 		const [[name, value, options]] = (await signIn({ [names.guest]: 'token' })) as [[string, string, object]];
 		expect([name, value, 'maxAge' in options]).toEqual([names.guest, 'token', false]);
 		const expiresAt = new Date(Date.now() + 90_500).toISOString();
-		h.sessions.establish.mockResolvedValueOnce({ session: { ...session, persistent: true, expiresAt } });
+		h.sessions.establish.mockResolvedValueOnce({ session: { ...session, persistent: true, expiresAt } } as never);
 		expect(await signIn({ [names.guest]: 'token' })).toEqual([
 			[names.guest, 'token', expect.objectContaining({ maxAge: 90 })],
 		]);
@@ -911,7 +912,7 @@ describe('account links: activation and "verify your email" (consent brief, 23 D
 			h.signup as never,
 			h.oauth as never,
 			h.transactions as never,
-			{ cookies: {}, nodeEnv: 'test', sessions: {} } as never,
+			config as never,
 			LanguageStore.fixed(['en', 'bn']),
 			null,
 			activation as never,
@@ -983,11 +984,11 @@ describe('who is signed in', () => {
 		expect(h.sessions.clearCookies).not.toHaveBeenCalled();
 		expect([h.carts.mergeGuestCartForUser.mock.calls, response.setCookie.mock.calls]).toEqual([[], []]);
 		h.sessions.revokeOwnSession.mockResolvedValue({ wasCurrent: true });
-		await h.controller.revokeSession(principal.sessionId, principal, request(), response as never);
+		await h.controller.revokeSession(SESSION, principal, request(), response as never);
 		expect(h.sessions.clearCookies).toHaveBeenCalledTimes(1);
 		expect(response.setCookie).not.toHaveBeenCalled();
 		// This device's own session, with a bag that still waits to join: it joins before the session ends.
-		await h.controller.revokeSession(principal.sessionId, principal, waiting, response as never);
+		await h.controller.revokeSession(SESSION, principal, waiting, response as never);
 		expect(h.carts.mergeGuestCartForUser.mock.calls).toEqual([['cus_1', 'token']]);
 		expect(response.setCookie.mock.calls).toEqual([[names.guest, '', expect.anything()]]);
 		expect(await h.controller.revokeOtherSessions(principal)).toEqual({ revoked: 2 });

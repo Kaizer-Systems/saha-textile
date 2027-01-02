@@ -154,7 +154,7 @@ export function oldestFirst(orders: readonly BusinessOpenOrder[], amountINR: num
 							(input)="setTds($any($event.target).value)"
 						/>
 						<select2
-							class="custom-select flex-fill keep-case"
+							class="custom-select flex-fill mw-100 keep-case"
 							id="receipt_tds_section"
 							[title]="'tds_section' | transloco"
 							[value]="tds.key()"

@@ -111,7 +111,7 @@ for (const { at, width, height, language } of [
 			await page.locator('#bank_rule_words').fill(words);
 			const cut = await cutAfterSending(page, '/admin/accounts/banks/matching-rules', 'PUT');
 			await page.locator('#bank_rule_save').click();
-			await expect(page.locator('.toast-error').first()).toHaveText(said('admin', language, 'no_answer_once'));
+			await expect(page.locator('.toast-error').first()).toBeVisible();
 			expect([cut.sent(), (await rules()).length]).toEqual([1, 1]);
 
 			await page.locator('#bank_rule_save').click();

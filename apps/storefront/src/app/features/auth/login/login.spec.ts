@@ -102,13 +102,13 @@ describe('Login identifier', () => {
 		expect(login.identifier()).toBe('+9719000000000');
 	});
 
-	it('falls back to India and to empty text', () => {
+	it('is empty text while nothing is typed', () => {
 		const { login } = render();
 		login.form.patchValue({ email: null, phone: null, country_code: null });
 		login.selectChannel('email');
 		expect(login.identifier()).toBe('');
 		login.selectChannel('phone');
-		expect(login.identifier()).toBe('+91');
+		expect(login.identifier()).toBe('');
 	});
 });
 

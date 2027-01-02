@@ -1390,6 +1390,30 @@ describe('the admin service edges', () => {
 		expect(result.problems.map((row) => row.code)).toEqual(['not_ready']);
 	});
 
+	it('names every product that is not ready when a scheduled launch is saved, each on its own', async () => {
+		// One with both names, one whose Bengali name is missing and one with no name at all.
+		h.products.set('d1', { ...product('d1', [], 'draft'), title: { en: 'Red saree', bn: 'লাল শাড়ি' } } as never);
+		h.products.set('d3', { ...product('d3', [], 'draft'), title: { en: 'Blue saree' } } as never);
+		h.products.set('d4', { ...product('d4', [], 'draft'), title: {} } as never);
+		const body = launchBody(h, {
+			categoryIds: [],
+			tagIds: [],
+			productIds: ['p1', 'd1', 'd3', 'd4'],
+			heldProductIds: [],
+		});
+		const created = await h.admin.create(body, null);
+		await h.events.save({ ...created, status: 'scheduled' });
+		h.builder.gapsFor.mockResolvedValue([{ field: 'description', locale: 'bn' }]);
+		const line = (target: string, message: string) => ({ path: ['not_ready', target], message, code: 'not_ready' });
+		await expect(h.save(created.id, body)).rejects.toMatchObject({
+			response: {
+				message: 'event_refused',
+				// The names the office uses on every list: the English one, and the SKU where there is none.
+				issues: [line('d1', 'Red saree'), line('d3', 'Blue saree'), line('d4', 'D4')],
+			},
+		});
+	});
+
 	it('loses Publish and Unpublish races gracefully', async () => {
 		const created = await h.admin.create(saleBody(h.now + HOUR, h.now + 2 * HOUR), null);
 		// Two people press Publish at once: one publishes, the other is told it is published.

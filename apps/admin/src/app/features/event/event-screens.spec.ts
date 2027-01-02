@@ -464,6 +464,19 @@ describe('the event form: languages, saving and publishing', () => {
 			['bad_rule', ''],
 		]);
 		expect(c.active).toBe('review');
+		// The product, the other sale or the day a line names comes with the refusal; a code alone names nothing.
+		const issues = [
+			{ code: 'not_ready', path: ['not_ready', 'p1'], message: 'Silk' },
+			{ code: 'not_ready', path: ['not_ready', 'p2'], message: 'Cotton' },
+			{ code: 'missing_end', path: ['missing_end', 'endsAt'], message: 'missing_end' },
+		];
+		events.save.mockReturnValueOnce(throwError(() => ({ error: { error: { issues } } })));
+		c.submit();
+		expect(c.problems().map((p) => c.problemText(p))).toEqual([
+			'event_problem_not_ready(Silk)',
+			'event_problem_not_ready(Cotton)',
+			'event_problem_missing_end',
+		]);
 		events.save.mockReturnValueOnce(throwError(() => new Error('down')));
 		c.active = 'general';
 		c.submit();
@@ -501,7 +514,7 @@ describe('the event form: languages, saving and publishing', () => {
 		expect(words({ code: 'missing_text', target: 'message' })).toBe(
 			'event_problem_missing_text(event_message|language_en)',
 		);
-		expect(words({ code: 'not_ready', detail: 'Silk', gaps: [] })).toBe('Silk: ');
+		expect(words({ code: 'not_ready', detail: 'Silk', gaps: [] })).toBe('event_problem_not_ready(Silk)');
 		expect(words({ code: 'overlap', detail: 'Puja sale' })).toBe('event_problem_overlap(Puja sale)');
 		expect(words({ code: 'bad_rule', target: 'cat_1' })).toBe('event_problem_bad_rule(Sarees)');
 		expect(words({ code: 'unknown_item', target: 'p1' })).toBe('event_problem_unknown_item(Silk · S-1)');

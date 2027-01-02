@@ -279,7 +279,7 @@ describe('CartLinesService', () => {
 			const refused = await h.service.add(falseChoice, {}).catch((error: unknown) => error);
 			expect(refused).toBeInstanceOf(BadRequestException);
 			expect((refused as BadRequestException).getResponse()).toMatchObject({
-				issues: [{ code: 'unknown_option' }],
+				issues: [{ code: 'unknown_option', path: 'addons', params: { name: 'Silk' } }],
 			});
 		});
 
@@ -532,7 +532,10 @@ describe('fabric by the metre in the cart (M02–M04, M08–M10)', () => {
 		carts.findByUserId.mockResolvedValue(owned([]));
 		await expect(
 			service.add({ productId: 'p1', quantity: 5, addons: [] }, { principal: shopper }),
-		).rejects.toBeInstanceOf(BadRequestException);
+		).rejects.toMatchObject({
+			status: 400,
+			response: { issues: [{ code: 'below_shortest_cut', path: 'quantity', params: { cutTenths: 10 } }] },
+		});
 		await expect(
 			service.add({ productId: 'p1', quantity: 46, addons: [] }, { principal: shopper }),
 		).rejects.toBeInstanceOf(ConflictException);
@@ -553,11 +556,14 @@ describe('fabric by the metre in the cart (M02–M04, M08–M10)', () => {
 		expect(view.subtotalINR).toBe(0);
 	});
 
-	it('keeps a piece line to 99', async () => {
+	it('keeps a piece line to 99, and says so with the refusal', async () => {
 		const { service, carts } = harness();
 		carts.findByUserId.mockResolvedValue(owned([]));
 		await expect(
 			service.add({ productId: 'p1', quantity: 100, addons: [] }, { principal: shopper }),
-		).rejects.toBeInstanceOf(BadRequestException);
+		).rejects.toMatchObject({
+			status: 400,
+			response: { issues: [{ code: 'too_many_pieces', path: 'quantity', params: { most: 99 } }] },
+		});
 	});
 });

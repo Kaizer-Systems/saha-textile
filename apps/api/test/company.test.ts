@@ -145,7 +145,12 @@ describe('Settings › Company (accounts brief J, CT, G1–G2)', () => {
 				true,
 				() => added.id,
 			),
-		).rejects.toMatchObject({ response: { message: 'qrmp_over_limit' } });
+		).rejects.toMatchObject({
+			response: {
+				message: 'qrmp_over_limit',
+				issues: [{ code: 'qrmp_over_limit', params: { limitINR: 50_000_000 } }],
+			},
+		});
 	});
 
 	it('starts no terms inside a month whose return the GSTIN filed, and keeps the same terms sent again', async () => {
@@ -178,7 +183,7 @@ describe('Settings › Company (accounts brief J, CT, G1–G2)', () => {
 		const repo = new MemoryCompany();
 		const service = new CompanyService(repo, shop(null), books(false), edits());
 		await expect(service.saveFeatures({ stores: true }, 'u1', true, null)).rejects.toMatchObject({
-			response: { message: 'feature_needs:stores' },
+			response: { message: 'feature_needs:stores:locations' },
 		});
 		await service.saveFeatures({ stores: true, locations: true }, 'u1', true, null);
 		expect((await service.features()).rows.find((row) => row.key === 'stores')).toMatchObject({
@@ -188,6 +193,11 @@ describe('Settings › Company (accounts brief J, CT, G1–G2)', () => {
 		await expect(
 			service.saveFeatures({ locations: false }, 'u1', true, null, { locations: 3 }),
 		).rejects.toMatchObject({ response: { message: 'feature_in_use:locations' } });
+		// The page opened again is given the same count the refusal went by.
+		expect((await service.features({ locations: 3 })).rows.find((row) => row.key === 'locations')).toMatchObject({
+			on: true,
+			inUse: 3,
+		});
 	});
 
 	it('logs who turned a switch from what to what, and logs nothing when nothing changed (W24)', async () => {

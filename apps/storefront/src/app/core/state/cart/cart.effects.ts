@@ -11,6 +11,7 @@ import { catchError } from 'rxjs/operators';
 import { AuthStore } from '@core/state/auth.store';
 import { CartService } from '@data-access/services/cart.service';
 import { NotificationService } from '@data-access/services/notification.service';
+import { saidRefusal } from '@shared/util/said-refusals';
 
 import { ApiCartView, cartItem, lineChoice } from './cart-view';
 import { CartActions } from './cart.actions';
@@ -49,8 +50,9 @@ export class CartEffects {
 
 	/** Says why, then leaves the cart as the server last described it. */
 	private refused = (error: HttpErrorResponse): Observable<never> => {
-		const key = error.status === 409 ? 'cart_stock_limit' : 'cart_update_failed';
-		this.notificationService.showError(this.transloco.translate(key));
+		const general = error.status === 409 ? 'cart_stock_limit' : 'cart_update_failed';
+		const said = saidRefusal(error, this.transloco) ?? { key: general, params: {} };
+		this.notificationService.showError(this.transloco.translate(said.key, said.params));
 		return EMPTY;
 	};
 

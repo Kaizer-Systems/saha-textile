@@ -152,6 +152,8 @@ describe('reading the bell', () => {
 		expect(head().querySelector('.badge')?.textContent?.trim()).toBe('9');
 		// `.onhover-show-div li:first-child span` is 50 px, in the corner and nearly unseen.
 		expect(head().querySelector('span')).toBeNull();
+		// The theme's `btn` is 27 px wide at each side whatever else it wears, and fell under the word.
+		expect(markAll()?.classList.contains('btn')).toBe(false);
 		markAll()?.click();
 		fixture.detectChanges();
 		expect(head().querySelector('.badge')).toBeNull();

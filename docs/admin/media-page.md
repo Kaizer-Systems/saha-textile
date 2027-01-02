@@ -97,7 +97,7 @@ Moves, Trash, Empty Trash and Undo of a big change run in parts of 50, folders f
 
 A step the API refuses is said in the admin's language, with the limit it breaks (`media_refused_<code>` in both language files, found by the call's address through `MEDIA_PAGES` in `core/accounts/page-refusals.ts`). The limits come with the refusal from the ingest policy or the image profile, so no sentence holds a figure of its own.
 
-A move, a rename or a Trash shows the theme's toast with **Undo** for 8 seconds. ⌘/Ctrl+Z undoes the same change until the next one. The server undoes a change once, and only for the admin who made it. The toast is `FmUndoToast`, ngx-toastr's own toast with one link; its words are plain text.
+A move, a rename or a Trash shows the theme's toast with **Undo** for 8 seconds. ⌘/Ctrl+Z undoes the same change until the next one. The server undoes a change once, and only for the admin who made it. A file that got another name on the way (“photo (1).jpg”) gets its own back with its folder. What somebody else has moved, renamed or put in Trash since stays as they left it; when nothing is left to put back, the page says that it can’t be undone any more. The toast is `FmUndoToast`, ngx-toastr's own toast with one link; its words are plain text.
 
 ## Dragging onto a folder
 

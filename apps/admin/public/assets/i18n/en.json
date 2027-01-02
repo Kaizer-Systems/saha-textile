@@ -6662,6 +6662,7 @@
 	"ord_problem_status_step_not_allowed": "You don’t have the permission for this step.",
 	"ord_problem_gift_card_kept_on_cancel": "Someone has added or spent this gift card, so it stays with its holder and is not refunded.",
 	"ord_problem_stale_revision": "Someone else changed the order just now, so nothing was saved. Reload the page and try again.",
+	"ord_problem_revision_required": "This page is older than the last update of the admin. Reload it and save again.",
 	"ord_problem_order_missing": "This order can’t be found. Open it again from Orders.",
 	"ord_problem_order_cancelled": "This order is cancelled, so a payment can’t be recorded on it.",
 	"ord_problem_status_blocked": "This step can’t be taken now. {{why}}.",

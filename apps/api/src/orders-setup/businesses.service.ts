@@ -479,7 +479,7 @@ export class BusinessesService {
 		const revision = input.revision;
 		// Before anything is judged, or asked about papers: what was edited is no longer what is there.
 		await refuseStale(async () => {
-			if ((current.revision ?? 0) !== revision) throw new StaleRevisionError('business', id);
+			if (current.revision !== revision) throw new StaleRevisionError('business', id);
 		}, SAVED_FIRST);
 		await this.countries?.refuseCountry(
 			input.abroad?.countryCode,

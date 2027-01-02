@@ -267,7 +267,7 @@ describe.skipIf(!canRun())('a business saved whole from its form', { timeout: 90
 			const next = { ...body, legalName: `${body.legalName} LLP`, standing: BLOCKED, setOff: AGREEMENT };
 			const wrong = { ...next, revision: older.revision, setOff: { ...AGREEMENT, signedOn: '2026-11-21' } };
 			expect(told(await update(0, id, wrong))).toEqual([409, 'stale_revision']);
-			expect(told(await update(0, id, next))).toEqual([409, 'detail_change_needed']);
+			expect(told(await update(0, id, next))).toEqual([400, 'detail_change_needed']);
 			expect([await now(id), await lines(id)]).toEqual([before, had]);
 			const change = {
 				kind: 'day',

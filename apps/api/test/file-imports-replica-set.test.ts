@@ -7,10 +7,10 @@ import {
 	MongoFileImportRepository,
 	MongoFileImportRowRepository,
 	MongoTransactionManager,
+	sessionFrom,
 } from '@saha-textile/adapters-db-mongo';
 import type { FileImport } from '@saha-textile/contracts';
-import type { TransactionContext, TransactionManagerPort } from '@saha-textile/core-domain';
-import type { ClientSession } from 'mongoose';
+import type { TransactionManagerPort } from '@saha-textile/core-domain';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { madeFile, type MadeFile } from '../../../packages/core-domain/test/file-import-made-files';
@@ -51,26 +51,25 @@ const MAY = { userId: 'adm_1', permissions: ['expense_bill.create'] } as unknown
 describe.skipIf(!hasMongoEnv())('a file brought in through two copies (integration, rs0)', { timeout: 180_000 }, () => {
 	const things = () => getMongoose().connection.collection<WrittenThing & { _id: string }>('thingsBroughtIn');
 	const counting = () => getMongoose().connection.collection<{ _id: string }>('thingsCounting');
-	const sessionOf = (context?: TransactionContext) => context as unknown as ClientSession | undefined;
 
 	/** Where the made kind writes, with a fault before the step is saved for the one that asks for it. */
 	const written: WrittenThings = {
 		put: async (made, context) => {
 			const docs = made.map((thing) => ({ _id: `${thing.importId}|${thing.row}`, ...thing }));
-			await things().insertMany(docs, { session: sessionOf(context) });
+			await things().insertMany(docs, { session: sessionFrom(context) });
 		},
 		of: async (id, context) => {
 			const all = await things()
-				.find({ importId: id }, { session: sessionOf(context) })
+				.find({ importId: id }, { session: sessionFrom(context) })
 				.sort({ row: 1 })
 				.toArray();
 			return all.map(({ _id, ...thing }) => [_id, thing]);
 		},
 		takeAway: async (keys, context) => {
-			await things().deleteMany({ _id: { $in: [...keys] } }, { session: sessionOf(context) });
+			await things().deleteMany({ _id: { $in: [...keys] } }, { session: sessionFrom(context) });
 		},
 		count: async (id, counts, context) => {
-			const session = sessionOf(context);
+			const session = sessionFrom(context);
 			if (counts) await counting().insertOne({ _id: id }, { session });
 			else await counting().deleteOne({ _id: id }, { session });
 		},

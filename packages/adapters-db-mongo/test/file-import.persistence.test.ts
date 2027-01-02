@@ -696,6 +696,17 @@ describe.skipIf(!hasMongoEnv())('files brought in (integration, rs0)', { timeout
 			expect(await rows.roomBytes(id)).toBe(0);
 		});
 
+		it('takes no other fault of the database for a place that is there already or not yet', async () => {
+			await expect(rows.open('no $uch name')).rejects.toThrow();
+			// A view has no size of its own.
+			const id = `imp_${run}view`;
+			const viewOn = things().collectionName;
+			await mongoose.connection.db?.createCollection(rowsPlace(id).collectionName, { viewOn, pipeline: [] });
+			await expect(rows.roomBytes(id)).rejects.toThrow();
+			await rows.drop(id);
+			expect(await placesOf(id)).toEqual([]);
+		});
+
 		it('finds the last row before another with the same key, and looks at one row of each', async () => {
 			const id = `imp_${run}keys`;
 			await rows.open(id);

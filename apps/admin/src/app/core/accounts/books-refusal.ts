@@ -1,3 +1,5 @@
+import { lostCodeOf } from '@saha-textile/http-transport';
+
 import { dateSaid } from '@core/date-rules/date-refusal';
 import {
 	apiIssueParams,
@@ -133,6 +135,12 @@ export interface RefusalWords {
 	params: Record<string, string>;
 }
 
+/** That no answer came, and what to do, for a page that keeps what it says as a word key; null when there was an answer. */
+export function lostWords(error: unknown): RefusalWords | null {
+	const key = lostCodeOf(error);
+	return key && { key, params: {} };
+}
+
 /** A code as the services write them (`bank_account_off`, `voucher_problem:period_locked`), never a sentence. */
 const CODE = /^[a-z0-9]+(_[a-z0-9]+)+(:|$)/;
 
@@ -157,10 +165,10 @@ export function apiSentence(error: unknown, failed: string): string {
 }
 
 /**
- * A refused step in the reader's words: a day that may not be used, with the days that work; else the screen's own
- * (`<prefix><code>`, or the key `named` gives the code), else the books' (a locked month, no ledger for a role, cash
- * that is not there), else a record that isn't there or is at a location the reader doesn't have, else `failed` (left
- * empty by a caller that has other words to try). The values a refusal carries are written as the screens write theirs
+ * A failed step in the reader's words: that no answer came, and what to do; a day that may not be used, with the days that
+ * work; else the screen's own (`<prefix><code>`, or the key `named` gives the code), else the books' (a locked month, no
+ * ledger for a role, cash that is not there), else a record that isn't there or is at a location the reader doesn't have,
+ * else `failed` (left empty by a caller that has other words to try). The values a refusal carries are written as the screens write theirs
  * (`refusalValues`). A code is never shown: `pnpm check:refusal-words` keeps the words of every code the accounts
  * services can send.
  */
@@ -170,8 +178,8 @@ export function refusalWords(
 	translate: (key: string, params?: Record<string, string>) => string,
 	{ named = {}, failed = `${prefix}failed` }: { named?: Readonly<Record<string, string>>; failed?: string } = {},
 ): RefusalWords {
-	const day = dateSaid(error, translate);
-	if (day) return day;
+	const first = lostWords(error) ?? dateSaid(error, translate);
+	if (first) return first;
 	const full = refusalCode(error);
 	if (full === 'failed') return { key: failed, params: {} };
 	const values = apiIssueParams(error);

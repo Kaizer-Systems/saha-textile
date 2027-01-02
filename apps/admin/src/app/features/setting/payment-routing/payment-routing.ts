@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbNavModule } from '@ng-bootstrap/ng-bootstrap';
 import { todayInIndia } from '@saha-textile/core-domain/days';
+import { lostCodeOf } from '@saha-textile/http-transport';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
@@ -230,7 +231,7 @@ export class PaymentRouting {
 			this.bankFrom.set({});
 			this.notifier.showSuccess(this.transloco.translate('pay_saved'));
 		} catch (error) {
-			const stale = staleSave(error);
+			const stale = lostCodeOf(error) ? null : staleSave(error);
 			this.notifier.showError(
 				stale
 					? staleSaveText(stale, 'fx_err', say)

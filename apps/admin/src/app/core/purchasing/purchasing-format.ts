@@ -3,6 +3,7 @@ import { Pipe, inject, type PipeTransform } from '@angular/core';
 import { TranslocoService } from '@jsverse/transloco';
 import { isRealDay } from '@saha-textile/core-domain/days';
 import { formatQuantity, formatRupees, type SoldBy } from '@saha-textile/core-domain/purchasing';
+import { gotNoAnswer } from '@saha-textile/http-transport';
 
 import { dateWords } from '@core/i18n/date-language';
 
@@ -204,12 +205,13 @@ function issueParams(value: unknown): Record<string, string | number> | null {
 }
 
 /**
- * Every refusal in an API error, in order. Plain network failures give an empty list. The API's
- * exception filter wraps every refusal as `{ error: { code, message, issues } }`; a bare
- * `{ issues }` body is read too.
+ * Every refusal in an API error, in order. A call that got no answer gives an empty list: what the browser or a proxy says
+ * of it is no refusal, and our words for it stand beside the error (`lostCodeOf`). The API's exception filter wraps every
+ * refusal as `{ error: { code, message, issues } }`; a bare `{ issues }` body is read too.
  */
 export function apiIssues(error: unknown): ApiIssue[] {
-	const outer = (error as { error?: unknown } | null)?.error;
+	const { error: outer, status = 400 } = (error ?? {}) as { error?: unknown; status?: number };
+	if (outer instanceof Error || gotNoAnswer({ status, error: outer })) return [];
 	const wrapped = outer && typeof outer === 'object' ? (outer as { error?: unknown }).error : undefined;
 	const body = wrapped && typeof wrapped === 'object' ? wrapped : outer;
 	if (!body || typeof body !== 'object') return [];

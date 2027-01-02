@@ -3,6 +3,7 @@ import { inject, Injectable } from '@angular/core';
 
 import { firstValueFrom } from 'rxjs';
 
+import { lostWords } from '@core/accounts/books-refusal';
 import { cashProblemKey } from '@core/cash/cash-refusal';
 import { runtimeConfig } from '@core/config/runtime-config';
 import { dateSaid } from '@core/date-rules/date-refusal';
@@ -242,9 +243,9 @@ export function transferProblem(
 	error: unknown,
 	transloco: Pick<TranslocoService, 'translate'>,
 ): { key: string; params: Record<string, string> } {
-	// A refused day says which days work, in the calendar's own words.
-	const day = dateSaid(error, (key, values) => transloco.translate(key, values));
-	if (day) return day;
+	// That no answer came; a refused day says which days work, in the calendar's own words.
+	const first = lostWords(error) ?? dateSaid(error, (key, values) => transloco.translate(key, values));
+	if (first) return first;
 	const box = cashBoxRefusalKey(error);
 	if (box) return { key: box, params: {} };
 	const message = apiProblem(error, 'cash_failed');

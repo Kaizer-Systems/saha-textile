@@ -8,6 +8,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { LOCATION_KEYS, LocationsGateway } from '@core/locations/locations.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
+import { LOST_SENTENCES, noAnswer } from '@shared/util/lost-answer.testing';
 
 import { LocationChipComponent } from './location-chip';
 
@@ -35,7 +36,12 @@ function pill(switchTo: LocationsGateway['switchTo']) {
 		imports: [
 			LocationChipComponent,
 			TranslocoTestingModule.forRoot({
-				langs: { en: { ur_refused_location_switch_refused: 'That location is not one of yours.' } },
+				langs: {
+					en: {
+						ur_refused_location_switch_refused: 'That location is not one of yours.',
+						no_answer_again: LOST_SENTENCES.no_answer_again.en,
+					},
+				},
 				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
 			}),
 		],
@@ -75,6 +81,14 @@ describe('picking a location on the header chip', () => {
 		await firstValueFrom(TestBed.inject(TranslocoService).load('en'));
 		await chip.pick('b');
 		expect(notifier.showError).toHaveBeenCalledExactlyOnceWith('That location is not one of yours.');
+		expect(refreshed).toHaveBeenCalledExactlyOnceWith({ queryKey: LOCATION_KEYS.chip });
+	});
+
+	it('says that no answer came, never that the location is not theirs, and reads the pill again', async () => {
+		const { chip, notifier, refreshed } = pill(() => throwError(() => noAnswer('no_answer_again')));
+		await firstValueFrom(TestBed.inject(TranslocoService).load('en'));
+		await chip.pick('b');
+		expect(notifier.showError).toHaveBeenCalledExactlyOnceWith(LOST_SENTENCES.no_answer_again.en);
 		expect(refreshed).toHaveBeenCalledExactlyOnceWith({ queryKey: LOCATION_KEYS.chip });
 	});
 });

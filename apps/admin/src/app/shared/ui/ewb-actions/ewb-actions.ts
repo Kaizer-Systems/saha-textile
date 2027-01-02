@@ -5,6 +5,7 @@ import { FormsModule } from '@angular/forms';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
 import { GST_STATES } from '@saha-textile/core-domain/company';
+import { lostCodeOf } from '@saha-textile/http-transport';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom, type Observable } from 'rxjs';
@@ -260,7 +261,10 @@ export class EWayBillActionsView {
 		return { reason: form.cancelReason, remark: form.remark.trim(), byHand: this.byHand() };
 	}
 
-	/** Sends the pop-up; a refusal stays in it in words, an outage turns it into the by-hand pop-up. */
+	/**
+	 * Sends the pop-up; a refusal stays in it in words, an outage of the portal turns it into the by-hand pop-up. Our own
+	 * API not answering is no outage of the portal: the step may have gone through.
+	 */
 	async submit(action: Action, documentId: string): Promise<void> {
 		this.busy.set(true);
 		this.problem.set(null);
@@ -277,6 +281,11 @@ export class EWayBillActionsView {
 			this.ref?.close();
 			this.notifier.showSuccess(this.transloco.translate(`ewb_saved_${action}`));
 		} catch (error) {
+			const lost = lostCodeOf(error);
+			if (lost) {
+				this.problem.set(this.transloco.translate(lost));
+				return;
+			}
 			const code = apiIssues(error)[0]?.message ?? 'edoc_unavailable';
 			if (code === 'edoc_unavailable') this.byHand.set(true);
 			this.problem.set(

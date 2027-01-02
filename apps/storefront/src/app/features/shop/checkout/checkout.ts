@@ -17,6 +17,7 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { gstinProblem, gstStateName } from '@saha-textile/core-domain/company';
 import { addressCaseWords, titleCaseWords } from '@saha-textile/core-domain/title-case';
+import { lostCodeOf } from '@saha-textile/http-transport';
 import { injectQuery, keepPreviousData } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
@@ -421,7 +422,8 @@ export class Checkout {
 	 */
 	readonly quoteProblem = computed<SaidRefusal>(() => {
 		const error = this.quote.error();
-		const said = saidRefusal(error, this.transloco);
+		// No answer came: the line below says what couldn't be worked out, and to try again.
+		const said = lostCodeOf(error) ? null : saidRefusal(error, this.transloco);
 		if (said) return said;
 		const typed = this.delivery() === 'new' || (!this.billingSame() && this.billing() === 'new');
 		return { key: typed && isRefused(error) ? 'chk_address_refused' : 'chk_quote_failed', params: {} };

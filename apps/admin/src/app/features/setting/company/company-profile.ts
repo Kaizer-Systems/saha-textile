@@ -12,6 +12,7 @@ import {
 	partnerRemunerationLimitINR,
 } from '@saha-textile/core-domain/company';
 import { dayBefore } from '@saha-textile/core-domain/days';
+import { lostCodeOf } from '@saha-textile/http-transport';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
@@ -250,8 +251,12 @@ export class CompanyProfileSettings {
 		return shortDate(date);
 	}
 
-	/** The refusal's own words, with the day that stops it; the page's general line for anything else. */
+	/**
+	 * The refusal's own words, with the day that stops it, or that no answer came; the page's general line for anything else.
+	 */
 	private refused(error: unknown): string {
+		const lost = lostCodeOf(error);
+		if (lost) return this.transloco.translate(lost);
 		const wrongDay = dateRefusal(error, (key, params) => this.transloco.translate(key, params ?? {}));
 		if (wrongDay) return wrongDay;
 		const code = [refusalCode(error), apiProblem(error, '')].find((said) => COMPANY_REFUSALS.includes(said));

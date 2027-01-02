@@ -11,6 +11,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AuthStore } from '@core/state/auth.store';
 import { CartService } from '@data-access/services/cart.service';
 import { NotificationService } from '@data-access/services/notification.service';
+import { noAnswer } from '@shared/util/lost-calls.testing';
 import { refusedCall, spoken } from '@shared/util/shop-refusals.testing';
 
 import { ApiCartView } from './cart-view';
@@ -124,9 +125,14 @@ describe('CartEffects', () => {
 		expect(stock.toasts.showError).toHaveBeenCalledWith('cart_stock_limit');
 
 		const down = setup();
-		down.service.add.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 0 })));
+		down.service.add.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 500 })));
 		await run(down.effects.serverCart$, down.actions$, add);
 		expect(down.toasts.showError).toHaveBeenCalledWith('cart_update_failed');
+
+		const cut = setup();
+		cut.service.add.mockReturnValue(throwError(() => noAnswer()));
+		expect(await run(cut.effects.serverCart$, cut.actions$, add)).toEqual([]);
+		expect(cut.toasts.showError).toHaveBeenCalledWith('no_answer_again');
 	});
 
 	const name = 'Jamdani';

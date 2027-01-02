@@ -3,6 +3,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 
 import { TranslocoModule } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
+import { lostCodeOf } from '@saha-textile/http-transport';
 import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { Subject, debounceTime, firstValueFrom, of, switchMap, catchError } from 'rxjs';
 
@@ -86,7 +87,8 @@ export class ProductSalePopup {
 	readonly loading = signal(true);
 	readonly checking = signal(false);
 	readonly busy = signal(false);
-	readonly failed = signal(false);
+	/** Why it stays open. Only an answer says that nothing changed: without one the change may have been made. */
+	readonly failed = signal<string | null>(null);
 
 	private readonly changes = new Subject<void>();
 
@@ -150,8 +152,8 @@ export class ProductSalePopup {
 				this.products.addToSale({ eventId: this.saleId(), lines, dryRun: true }),
 			);
 			this.apply(result, true);
-		} catch {
-			this.failed.set(true);
+		} catch (error) {
+			this.failed.set(lostCodeOf(error) ?? 'bulk_failed');
 		} finally {
 			this.loading.set(false);
 			this.changed();
@@ -335,14 +337,14 @@ export class ProductSalePopup {
 	async confirm(): Promise<void> {
 		if (!this.canConfirm()) return;
 		this.busy.set(true);
-		this.failed.set(false);
+		this.failed.set(null);
 		try {
 			const result = await firstValueFrom(
 				this.products.addToSale({ eventId: this.saleId(), lines: this.lines(), dryRun: false }),
 			);
 			this.modal.close({ result, created: this.saleId() === null } satisfies SaleClosed);
-		} catch {
-			this.failed.set(true);
+		} catch (error) {
+			this.failed.set(lostCodeOf(error) ?? 'bulk_failed');
 		} finally {
 			this.busy.set(false);
 		}

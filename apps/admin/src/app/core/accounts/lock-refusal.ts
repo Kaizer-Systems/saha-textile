@@ -1,3 +1,5 @@
+import { lostCodeOf } from '@saha-textile/http-transport';
+
 import { wordsOfDay } from '@core/i18n/date-language';
 import { apiIssueParams, apiProblem } from '@core/purchasing/purchasing-format';
 
@@ -16,8 +18,13 @@ export const LOCK_REFUSALS: Readonly<Record<string, string>> = {
 	location_out_of_scope: 'accounts_period_out_of_scope',
 };
 
-/** Why a lock was not changed, with the month, the part and the year it names; null when the answer is none of these. */
+/**
+ * Why a lock was not changed, with the month, the part and the year it names, or that no answer came; null when the answer
+ * is none of these.
+ */
 export function lockRefusal(error: unknown, transloco: Pick<TranslocoService, 'translate'>): string | null {
+	const lost = lostCodeOf(error);
+	if (lost) return transloco.translate(lost);
 	const key = LOCK_REFUSALS[apiProblem(error, '')];
 	if (!key) return null;
 	const { month, part, ...params } = apiIssueParams(error);

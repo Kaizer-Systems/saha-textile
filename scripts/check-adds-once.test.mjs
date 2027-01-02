@@ -1,15 +1,17 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import {
+	callLists,
 	kindsAdded,
 	main,
 	namedByHand,
+	noAnswerProblems,
 	problemsIn,
 	REGISTER,
 	routesSavedTwice,
@@ -77,6 +79,9 @@ const REASONS = {
 	own: { 'POST /admin/suppliers/import': 'One supplier per row of the file.' },
 };
 
+const ADMIN_LIST = 'apps/admin/src/app/core/interceptors/call-routes.ts';
+const SHOP_LIST = 'apps/storefront/src/app/core/interceptors/call-routes.ts';
+
 /** A small repo: its controller, service, tests, pages and register, each replaced or added to by `files`. */
 function repo(files = {}) {
 	const root = mkdtempSync(join(tmpdir(), 'adds-once-'));
@@ -94,10 +99,13 @@ function repo(files = {}) {
 		[REGISTER]: JSON.stringify(REASONS),
 		...files,
 	};
-	for (const [path, text] of Object.entries(all)) {
+	const write = (path, text) => {
 		mkdirSync(dirname(join(root, path)), { recursive: true });
 		writeFileSync(join(root, path), text);
-	}
+	};
+	for (const [path, text] of Object.entries(all)) write(path, text);
+	for (const { path, text } of callLists(JSON.parse(all[REGISTER]), writingRoutes(root).writing))
+		if (!(path in files)) write(path, text);
 	return root;
 }
 
@@ -189,6 +197,78 @@ describe('what is wrong', () => {
 		assert.deepEqual(problemsIn({ own: { 'POST /b': ' ' } }, writing, kinds, tested), [
 			"POST /b: its reason isn't written out",
 		]);
+	});
+});
+
+describe('what a page says when no answer came', () => {
+	const writing = new Map([
+		['POST /admin/suppliers', 'supplier'],
+		['PUT /admin/suppliers/:id', null],
+		['POST /auth/admin/login', null],
+		['POST /admin/events/:id/test-message', null],
+		['POST /admin/b', null],
+		['PUT /admin/b', null],
+		['POST /newsletter/subscribe', null],
+		['POST /storefront/wishlist', null],
+		['POST /storefront/reviews', 'review'],
+		['PUT /ops/jobs-paused', null],
+	]);
+	const register = {
+		routes: {
+			over: ['PUT /admin/suppliers/:id', 'POST /newsletter/subscribe', 'POST /storefront/wishlist'],
+			signIn: ['POST /auth/admin/login', 'PUT /ops/jobs-paused'],
+			asks: ['PUT /admin/b', 'POST /admin/b'],
+			message: ['POST /admin/events/:id/test-message'],
+		},
+		noAnswer: {
+			again: ['signIn', 'asks', 'message'],
+			againToo: ['POST /storefront/wishlist'],
+			sends: ['POST /admin/events/:id/test-message'],
+		},
+	};
+	/** An app's list, read back. */
+	const listOf = (text, name) =>
+		[...(text.split(`\t${name}: [`)[1] ?? '').split(']')[0].matchAll(/'([^']+)'/g)].map(([, route]) => route);
+
+	test('each app has the routes it calls, by what pressing again does', () => {
+		const [admin, shop] = callLists(register, writing);
+		assert.deepEqual([admin.path, shop.path], [ADMIN_LIST, SHOP_LIST]);
+		assert.deepEqual(listOf(admin.text, 'once'), ['POST /admin/suppliers']);
+		assert.deepEqual(listOf(admin.text, 'again'), ['POST /admin/b', 'PUT /admin/b', 'POST /auth/admin/login']);
+		assert.deepEqual(listOf(admin.text, 'sends'), ['POST /admin/events/:id/test-message']);
+		assert.deepEqual(listOf(shop.text, 'once'), ['POST /storefront/reviews']);
+		assert.deepEqual(listOf(shop.text, 'again'), ['POST /storefront/wishlist']);
+		assert.match(shop.text, /\n\tsends: \[\],\n/);
+	});
+
+	test('a long list has a line for each route', () => {
+		const many = new Map(['a', 'b', 'c', 'd'].map((one) => [`POST /admin/${one.repeat(30)}`, 'thing']));
+		assert.match(callLists({}, many)[0].text, /\tonce: \[\n\t\t'POST \/admin\/a+',\n\t\t'POST \/admin\/b+',\n/);
+		// A reason that isn't there is the check's to say; the list does without it.
+		assert.deepEqual(callLists({ noAnswer: { again: ['gone'] } }, many), callLists({}, many));
+	});
+
+	test('a reason, or a route, that is not there, and one that its mark already speaks for', () => {
+		assert.deepEqual(noAnswerProblems(register, writing), []);
+		assert.deepEqual(noAnswerProblems({}, writing), []);
+		const wrong = { again: ['gone'], againToo: ['POST /gone'], sends: ['POST /admin/suppliers'] };
+		assert.deepEqual(noAnswerProblems({ noAnswer: wrong }, writing), [
+			`"noAnswer": there is no reason "gone" in ${REGISTER}`,
+			'POST /gone: the API has no such route now. Take it out of "noAnswer"',
+			'POST /admin/suppliers: it is marked, which says enough. Take it out of "noAnswer"',
+		]);
+	});
+
+	test('the check fails on a list that is missing or says something else, and writes it when asked to', () => {
+		const old = repo({ [ADMIN_LIST]: 'export const CALL_ROUTES = {};' });
+		rmSync(join(old, SHOP_LIST));
+		const { code, text } = said(old);
+		assert.equal(code, 1);
+		assert.match(text, /^check-adds-once: 2 problem\(s\)\n {2}apps\/admin\/.*call-routes\.ts: the API's marks say/);
+		assert.match(text, /\n {2}apps\/storefront\/.*call-routes\.ts: the API's marks say/);
+		assert.equal(said(old, ['--write']).code, 0);
+		assert.match(readFileSync(join(old, ADMIN_LIST), 'utf8'), /once: \['POST \/admin\/suppliers', /);
+		assert.equal(said(old).code, 0);
 	});
 });
 

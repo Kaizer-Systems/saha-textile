@@ -14,6 +14,7 @@ import {
 } from '@saha-textile/contracts';
 import { gstStateName, gstinProblem, termsOn, termsProblemsBy } from '@saha-textile/core-domain/company';
 import { todayInIndia } from '@saha-textile/core-domain/days';
+import { lostCodeOf } from '@saha-textile/http-transport';
 import { injectQuery, keepPreviousData, QueryClient } from '@tanstack/angular-query-experimental';
 import { debounceTime, firstValueFrom } from 'rxjs';
 
@@ -372,8 +373,10 @@ export class GstRegistrationsSettings {
 			const say = (key: string, params = {}) => this.transloco.translate(key, params);
 			const code = apiProblem(error, '');
 			const { limitINR } = apiIssueParams(error);
+			const lost = lostCodeOf(error);
 			this.notifier.showError(
-				dateRefusal(error, say) ??
+				(lost && say(lost)) ??
+					dateRefusal(error, say) ??
 					(TERMS_REFUSALS.includes(code)
 						? say(`gst_problem_${code}`, { limit: limitINR ? limitSaid(Number(limitINR), say) : '' })
 						: null) ??

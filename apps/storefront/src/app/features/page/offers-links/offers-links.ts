@@ -4,12 +4,14 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { istDay } from '@saha-textile/core-domain/days';
+import { lostCodeOf } from '@saha-textile/http-transport';
 import { firstValueFrom } from 'rxjs';
 
 import { refusalCode } from '@core/auth/refusal-code';
 import { consentLocale, newRequestKey, welcomeCouponLines } from '@core/consent/consent-words';
 import { OffersGateway } from '@core/consent/offers.gateway';
 import { shortDay, wholeMoney } from '@core/gift-cards/gift-card-words';
+import { NotificationService } from '@data-access/services/notification.service';
 import { Newsletter } from '@features/themes/widgets/newsletter/newsletter';
 import { Breadcrumb } from '@shared/ui/breadcrumb/breadcrumb';
 import { translatedBreadcrumb } from '@shared/util/breadcrumb-i18n';
@@ -27,7 +29,7 @@ export type OffersView =
 	| { kind: 'restored'; restored: OfferChannel[] }
 	/** A guest's newsletter link, confirmed (or opened again). */
 	| { kind: 'confirmed'; result: NewsletterConfirmResult }
-	/** A link that did nothing: why, and whether to offer the newsletter box to try again. */
+	/** A link that did nothing, or wasn't read: why, and whether to offer the newsletter box to try again. */
 	| { kind: 'problem'; words: string; newsletter: boolean };
 
 /** The words for a refusal on this page. */
@@ -60,6 +62,7 @@ export class OffersLinks {
 	private readonly gateway = inject(OffersGateway);
 	private readonly route = inject(ActivatedRoute);
 	private readonly transloco = inject(TranslocoService);
+	private readonly notifications = inject(NotificationService);
 
 	readonly breadcrumb = translatedBreadcrumb('ofr_title');
 	readonly view = signal<OffersView>({ kind: 'loading' });
@@ -83,7 +86,7 @@ export class OffersLinks {
 		try {
 			this.view.set({ kind: 'stop', link: await firstValueFrom(this.gateway.readLink(this.stopToken)) });
 		} catch (error) {
-			this.problem(refusalCode(error));
+			this.failed(error);
 		}
 	}
 
@@ -92,7 +95,7 @@ export class OffersLinks {
 			const result = await firstValueFrom(this.gateway.confirmNewsletter(this.confirmToken));
 			this.view.set({ kind: 'confirmed', result });
 		} catch (error) {
-			this.problem(refusalCode(error), true);
+			this.failed(error, true);
 		}
 	}
 
@@ -113,7 +116,7 @@ export class OffersLinks {
 			this.keys.restore = newRequestKey();
 			this.view.set({ kind: 'done', stopped: result.stopped, undoToken: result.undoToken });
 		} catch (error) {
-			this.problem(refusalCode(error));
+			this.failed(error);
 		} finally {
 			this.busy.set(false);
 		}
@@ -134,7 +137,7 @@ export class OffersLinks {
 			this.keys.stop = newRequestKey();
 			this.view.set({ kind: 'restored', restored: result.restored });
 		} catch (error) {
-			this.problem(refusalCode(error));
+			this.failed(error);
 		} finally {
 			this.busy.set(false);
 		}
@@ -173,6 +176,17 @@ export class OffersLinks {
 
 	private locale() {
 		return consentLocale(this.transloco.getActiveLang());
+	}
+
+	/**
+	 * Says why a call failed. When no answer came, nothing is known about the link: a card with its button stays as it is,
+	 * its choice and its key too, so the next press does the same thing once; a link not read yet says so in its card.
+	 */
+	private failed(error: unknown, newsletter = false): void {
+		const lost = lostCodeOf(error);
+		if (!lost) this.problem(refusalCode(error), newsletter);
+		else if (this.view().kind === 'loading') this.view.set({ kind: 'problem', words: lost, newsletter: false });
+		else this.notifications.showError(this.transloco.translate(lost));
 	}
 
 	/** A link that did nothing. A newsletter link offers the box to try again. */

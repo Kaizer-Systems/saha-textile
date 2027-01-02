@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ErrorService } from '@data-access/services/error.service';
 import { LoggingService } from '@data-access/services/logging.service';
 import { NotificationService } from '@data-access/services/notification.service';
+import { noAnswer } from '@shared/util/lost-calls.testing';
 
 import { backgroundRequest } from './background-request';
 import { GlobalErrorHandlerInterceptor } from './global-error-handler.interceptor';
@@ -15,6 +16,7 @@ import { environment } from '../../../../public/environments/environment';
 const api = `${environment.apiUrl}/catalog/home`;
 const answering = (result: Observable<HttpEvent<unknown>>): HttpHandler => ({ handle: () => result });
 const failing = (status: number) => answering(throwError(() => new HttpErrorResponse({ status })));
+const unanswered = answering(throwError(() => noAnswer()));
 const succeeding = answering(of(new HttpResponse({ status: 200 })));
 
 describe('the global error handler', () => {
@@ -56,34 +58,40 @@ describe('the global error handler', () => {
 	});
 
 	it('says one thing per outage, however many reads fail', () => {
-		send(new HttpRequest('GET', api), failing(0));
+		send(new HttpRequest('GET', api), unanswered);
 		send(new HttpRequest('GET', api), failing(503));
-		send(new HttpRequest('GET', api), failing(0));
+		send(new HttpRequest('GET', api), unanswered);
 
 		expect(showError).toHaveBeenCalledOnce();
 	});
 
 	it('speaks again after the API has answered', () => {
-		send(new HttpRequest('GET', api), failing(0));
+		send(new HttpRequest('GET', api), unanswered);
 		send(new HttpRequest('GET', api), succeeding);
-		send(new HttpRequest('GET', api), failing(0));
+		send(new HttpRequest('GET', api), unanswered);
 
 		expect(showError).toHaveBeenCalledTimes(2);
 	});
 
 	it('does not treat a static file as the API coming back', () => {
-		send(new HttpRequest('GET', api), failing(0));
+		send(new HttpRequest('GET', api), unanswered);
 		send(new HttpRequest('GET', '/assets/data/setting.json'), succeeding);
-		send(new HttpRequest('GET', api), failing(0));
+		send(new HttpRequest('GET', api), unanswered);
 
 		expect(showError).toHaveBeenCalledOnce();
 	});
 
 	it("always answers a shopper's own action during an outage", () => {
-		send(new HttpRequest('GET', api), failing(0));
+		send(new HttpRequest('GET', api), unanswered);
 		send(new HttpRequest('POST', `${environment.apiUrl}/cart`, {}), failing(503));
 
 		expect(showError).toHaveBeenCalledTimes(2);
+	});
+
+	it('says nothing of a call the page ended, or that ended because the shopper left', () => {
+		send(new HttpRequest('POST', `${environment.apiUrl}/cart`, {}), failing(0));
+
+		expect(showError).not.toHaveBeenCalled();
 	});
 
 	it('stays quiet about a marked background read', () => {

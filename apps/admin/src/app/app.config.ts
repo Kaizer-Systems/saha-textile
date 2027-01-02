@@ -36,6 +36,7 @@ import { CashSheetReasonInterceptor } from '@core/interceptors/cash-sheet-reason
 import { ClientBuildInterceptor } from '@core/interceptors/client-build.interceptor';
 import { GlobalErrorHandlerInterceptor } from '@core/interceptors/global-error-handler.interceptor';
 import { LoaderInterceptor } from '@core/interceptors/loader.interceptor';
+import { LostAnswerInterceptor } from '@core/interceptors/lost-answer.interceptor';
 import { OnceKeyInterceptor } from '@core/interceptors/once-key.interceptor';
 import { RefusalBodyInterceptor } from '@core/interceptors/refusal-body.interceptor';
 import { HttpMediaLibraryGateway } from '@core/media-library/http-media-library.gateway';
@@ -114,6 +115,12 @@ export const appConfig: ApplicationConfig = {
 		{
 			provide: HTTP_INTERCEPTORS,
 			useClass: LoaderInterceptor,
+			multi: true,
+		},
+		// Above the next one, which reads the reason of a refused download: only what it leaves without one got no answer.
+		{
+			provide: HTTP_INTERCEPTORS,
+			useClass: LostAnswerInterceptor,
 			multi: true,
 		},
 		// Last, so nearest the API: a refused download's reason is read before anyone above looks for it.

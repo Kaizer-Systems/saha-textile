@@ -8,7 +8,7 @@ import {
 } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 
-import { isDomainRefusal } from '@saha-textile/http-transport';
+import { isDomainRefusal, lostCodeOf } from '@saha-textile/http-transport';
 import { Observable, catchError, tap, throwError } from 'rxjs';
 
 import { ErrorService } from '@data-access/services/error.service';
@@ -54,6 +54,9 @@ export class GlobalErrorHandlerInterceptor implements HttpInterceptor {
 				// the API's English fallback on top of that — two messages, one of them contradicting
 				// the other and neither in the reader's language twice.
 				if (isDomainRefusal(error)) return throwError(() => error);
+
+				// Ended by the page itself, or because the person is leaving it: nobody waits for its answer.
+				if (error.status === 0 && !lostCodeOf(error)) return throwError(() => error);
 
 				// Background catalogue and banner reads have their own empty state. Toasting
 				// every one of them put a repeating box on each navigation. A shopper action

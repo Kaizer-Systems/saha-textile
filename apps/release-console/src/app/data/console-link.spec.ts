@@ -4,16 +4,8 @@ import { TestBed } from '@angular/core/testing';
 import { QueryClient, onlineManager, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { CONSOLE_API } from './console-api';
-import {
-	ConsoleLink,
-	LINK_EVERY_MS,
-	backoff,
-	consoleSilent,
-	injectConsoleLink,
-	seenAt,
-	signedOut,
-} from './console-link';
+import { CONSOLE_API, consoleSilent } from './console-api';
+import { ConsoleLink, LINK_EVERY_MS, backoff, injectConsoleLink, seenAt, signedOut } from './console-link';
 
 /** The console's live state (round-7 brief part D): LIVE, or RECONNECTING with the time it was last seen. */
 function setUp(document: object | null = null) {

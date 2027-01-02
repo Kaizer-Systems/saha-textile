@@ -5,6 +5,7 @@ import { TestBed } from '@angular/core/testing';
 import { TranslocoService } from '@jsverse/transloco';
 import { describe, expect, it, vi } from 'vitest';
 
+import { LOST_SENTENCES, noAnswer } from '@shared/util/lost-calls.testing';
 import { spoken } from '@shared/util/shop-refusals.testing';
 
 import { ErrorService } from './error.service';
@@ -163,7 +164,21 @@ describe('ErrorService, in the reader’s language', () => {
 		vi.unstubAllGlobals();
 	});
 
+	it.each(['en', 'bn'] as const)('says what to do when no answer came, in %s', (lang) => {
+		const errors = inBengali(spoken(lang).translate);
+		for (const [code, sentence] of Object.entries(LOST_SENTENCES))
+			expect(errors.getClientErrorMessage(noAnswer(code as keyof typeof LOST_SENTENCES))).toBe(sentence[lang]);
+		// Offline, a form still says what became of what was typed; a list says the connection is gone.
+		vi.stubGlobal('navigator', { onLine: false });
+		expect(errors.getClientErrorMessage(noAnswer('no_answer_once'))).toBe(LOST_SENTENCES.no_answer_once[lang]);
+		expect(errors.getClientErrorMessage(noAnswer())).toBe(spoken(lang).translate('no_internet_connection'));
+		vi.unstubAllGlobals();
+	});
+
 	it('keeps the English sentence until the language file has come', () => {
+		expect(inBengali((key) => key).getClientErrorMessage(noAnswer('no_answer_save'))).toBe(
+			'No answer came. Try again.',
+		);
 		expect(inBengali((key) => key).getClientErrorMessage(gone)).toBe('Address not found');
 	});
 });

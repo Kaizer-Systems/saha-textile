@@ -1,10 +1,13 @@
 import { HttpClient } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 
+import { lostCodeOf } from '@saha-textile/http-transport';
+
 import { runtimeConfig } from '@core/config/runtime-config';
 import { dateRefusal } from '@core/date-rules/date-refusal';
 import { apiProblem } from '@core/purchasing/purchasing-format';
 
+import type { TranslocoService } from '@jsverse/transloco';
 import type {
 	GovCorrectionDecisionWrite,
 	GovCorrectionList,
@@ -14,7 +17,6 @@ import type {
 	GovCorrectionView,
 	GovCorrectionWrite,
 } from '@saha-textile/contracts';
-import type { TranslocoService } from '@jsverse/transloco';
 import type { Observable } from 'rxjs';
 
 export const GOV_CORRECTION_KEYS = {
@@ -33,9 +35,11 @@ export function govCorrectionProblemKey(message: string): string | null {
 	return null;
 }
 
-/** A failed save in the reader's words: a day that may not be used says which days work. */
+/** A failed save in the reader's words: that no answer came; a day that may not be used says which days work. */
 export function govCorrectionRefusal(error: unknown, transloco: Pick<TranslocoService, 'translate'>): string {
 	const say = (key: string, params?: Record<string, string>) => transloco.translate(key, params);
+	const lost = lostCodeOf(error);
+	if (lost) return say(lost);
 	const day = dateRefusal(error, say);
 	if (day) return day;
 	const message = apiProblem(error, say('ord_action_failed'));

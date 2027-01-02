@@ -12,7 +12,7 @@ import { firstValueFrom, type Observable } from 'rxjs';
 
 import { DELIVERY_BILL_KEYS, DeliveryBillsGateway } from '@core/accounts/delivery-bills.gateway';
 import { OPEN_IMPORT } from '@core/file-imports/import-kinds';
-import { apiProblem, rupees, signedRupees } from '@core/purchasing/purchasing-format';
+import { rupees, signedRupees } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { Pagination } from '@shared/ui/pagination/pagination';
@@ -20,7 +20,7 @@ import { Pagination } from '@shared/ui/pagination/pagination';
 import { BillParcelsPickPopup } from './bill-parcels-pick';
 import { BillParcelsUploadPopup } from './bill-parcels-upload';
 import { monthName } from '../accounts-overview';
-import { addsUp, counted, dayMonth, deliveryProblemKey } from './delivery-words';
+import { addsUp, counted, dayMonth, deliveryProblem } from './delivery-words';
 
 import type { BillParcelRepeat, BillParcelRow, BillParcelsView, ParcelRowReason } from '@saha-textile/contracts';
 
@@ -203,9 +203,7 @@ export class BillParcels {
 			await firstValueFrom(work(view));
 			await this.read(anew);
 		} catch (error) {
-			const message = apiProblem(error, this.t('ord_action_failed'));
-			const key = deliveryProblemKey(message);
-			this.notifier.showError(key ? this.t(key) : message);
+			this.notifier.showError(deliveryProblem(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}

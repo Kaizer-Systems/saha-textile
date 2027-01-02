@@ -3,7 +3,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Injectable, PLATFORM_ID, inject } from '@angular/core';
 
 import { TranslocoService } from '@jsverse/transloco';
-import { type ApiErrorCode, readApiErrorCode, readApiErrorMessage } from '@saha-textile/http-transport';
+import { type ApiErrorCode, lostCodeOf, readApiErrorCode, readApiErrorMessage } from '@saha-textile/http-transport';
 
 import { saidRefusal, type SaidRefusal } from '@shared/util/shop-refusals';
 
@@ -40,10 +40,14 @@ export class ErrorService {
 
 	/** The reason of a failed call in the reader's language; `failed` names the words of one that gave no reason at all. */
 	getClientErrorMessage(error: unknown, failed = 'something_went_wrong_please_try_again'): string {
+		const lost = lostCodeOf(error);
+		// A form says what to do with what was typed; to a page that only reads, the lost connection is the whole story.
+		const ofForm = (lost ?? 'no_answer_again') !== 'no_answer_again';
 		// `navigator` does not exist during SSR, so it is reached only in a browser.
-		if (isPlatformBrowser(this.platformId) && navigator.onLine === false) {
+		if (isPlatformBrowser(this.platformId) && navigator.onLine === false && !ofForm) {
 			return this.words('no_internet_connection', 'No internet connection.');
 		}
+		if (lost) return this.words(lost, 'No answer came. Try again.');
 
 		const message = readApiErrorMessage(error);
 		if (message === null) return this.words(failed, 'Something went wrong. Please try again.');

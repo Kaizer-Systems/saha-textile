@@ -9,7 +9,7 @@ import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom, map } from 'rxjs';
 
 import { BANK_KEYS, BanksGateway } from '@core/accounts/banks.gateway';
-import { refusalCode, type RefusalWords } from '@core/accounts/books-refusal';
+import { lostWords, refusalCode, type RefusalWords } from '@core/accounts/books-refusal';
 import { dateSaid } from '@core/date-rules/date-refusal';
 import { shortDate } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -187,7 +187,7 @@ export class StatementImportPage {
 			await this.queries.invalidateQueries({ queryKey: BANK_KEYS.layouts });
 			await this.review();
 		} catch (error) {
-			this.problem.set(statementProblem(refusalCode(error)));
+			this.problem.set(lostWords(error) ?? statementProblem(refusalCode(error)));
 		} finally {
 			this.busy.set(false);
 		}
@@ -208,7 +208,7 @@ export class StatementImportPage {
 			this.editing.set(null);
 			this.step.set('review');
 		} catch (error) {
-			this.problem.set(statementProblem(refusalCode(error)));
+			this.problem.set(lostWords(error) ?? statementProblem(refusalCode(error)));
 		}
 	}
 
@@ -272,8 +272,8 @@ export class StatementImportPage {
 			await this.queries.invalidateQueries({ queryKey: BANK_KEYS.all });
 			void this.router.navigate(['/accounts/banks', this.id()]);
 		} catch (error) {
-			const day = dateSaid(error, (key, params) => this.transloco.translate(key, params));
-			this.problem.set(day ?? statementProblem(refusalCode(error)));
+			const first = lostWords(error) ?? dateSaid(error, (key, params) => this.transloco.translate(key, params));
+			this.problem.set(first ?? statementProblem(refusalCode(error)));
 		} finally {
 			this.busy.set(false);
 		}

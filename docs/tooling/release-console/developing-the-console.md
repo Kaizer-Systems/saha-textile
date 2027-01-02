@@ -73,6 +73,8 @@ The package exports three entry points: the whole package, `./push-message` and 
 | `accounts`                               | Profile, the Accounts card and its dialogs, the page a joining code opens, the audit list                                 |
 | `devices`, `push`, `pwa`, `console-move` | Devices and passkeys, push handling, installing, moving the console                                                       |
 
+`data/console-api.ts` makes every call of the screens. When no answer comes it says so ("The console API did not answer.") and what to do next, never the browser's own words: a read and a sign-in are tried again, a change is looked up first, because it may have gone through.
+
 `src/service-worker` holds the service worker and its push handlers. The app loads one stylesheet, `src/kit.css`, which brings in `fonts.css` and `loaders.css`.
 
 ### The API

@@ -17,6 +17,7 @@ import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { lostCodeOf } from '@saha-textile/http-transport';
 import { QueryClient } from '@tanstack/angular-query-experimental';
 import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import {
@@ -513,7 +514,7 @@ export class BusinessForm {
 	}
 
 	private addressProblem(error: unknown): string {
-		return staleSave(error)
+		return staleSave(error) && !lostCodeOf(error)
 			? this.transloco.translate('ship_err_stale_revision')
 			: orderProblem(error, this.transloco);
 	}

@@ -3,6 +3,7 @@ import { Router } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { GST_STATES } from '@saha-textile/core-domain/company';
+import { lostCodeOf } from '@saha-textile/http-transport';
 import { injectQuery } from '@tanstack/angular-query-experimental';
 import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
@@ -156,6 +157,8 @@ export function gstProblemWords(
 ): string {
 	// A day offered for the entry of a payment in a shut month, and declined.
 	if (error instanceof BookOnDeclined) return transloco.translate(error.message);
+	const lost = lostCodeOf(error);
+	if (lost) return transloco.translate(lost);
 	const day = dateRefusal(error, (key, params) => transloco.translate(key, params));
 	if (day) return day;
 	const { used, paid, number, supplier } = apiIssueParams(error);

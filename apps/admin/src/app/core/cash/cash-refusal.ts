@@ -1,4 +1,4 @@
-import { booksRefusalKey, refusalCode } from '@core/accounts/books-refusal';
+import { booksRefusalKey, lostWords, refusalCode } from '@core/accounts/books-refusal';
 import { dateSaid } from '@core/date-rules/date-refusal';
 import { billSeenKey } from '@core/purchasing/bill-seen';
 import { apiIssueParams, apiProblem, rupees } from '@core/purchasing/purchasing-format';
@@ -132,13 +132,13 @@ export function cashProblemKey(message: string, values: Readonly<Record<string, 
 }
 
 /**
- * The words for a refused cash request as it came back: a day that may not be used says which days work. Any other
+ * The words for a failed cash request as it came back: that no answer came; a day that may not be used says which days work. Any other
  * refusal says its code in its message; one whose message is a sentence (a GST rate not in force) is found by the code
  * beside it. What every page says the same way is said so here too: somebody else saved the page first.
  */
 export function cashProblem(error: unknown, transloco: Pick<TranslocoService, 'translate'>): CashWords {
-	const day = dateSaid(error, (key, params) => transloco.translate(key, params));
-	if (day) return day;
+	const first = lostWords(error) ?? dateSaid(error, (key, params) => transloco.translate(key, params));
+	if (first) return first;
 	const code = refusalCode(error);
 	const said = CASH_CODES.has(code) ? null : saidRefusalKey(error);
 	if (said) return { key: said, params: {} };

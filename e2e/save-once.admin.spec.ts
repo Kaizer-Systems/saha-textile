@@ -1,12 +1,10 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-
 import { expect, test, type Page } from '@playwright/test';
 
 import { AdminApi, ensureShopDetails } from './business-setup';
 import { withDatabase } from './database';
+import { cutAfterSending, said } from './lost-answer';
 import { copyProduct } from './product-copy';
-import { ADMIN, API_URL } from './support';
+import { ADMIN } from './support';
 
 /**
  * A form that adds something adds it once, on a laptop and on a phone: the API saves it, the network goes before the
@@ -18,32 +16,6 @@ test.skip(!process.env['E2E_ADMIN_EMAIL'], 'needs `pnpm e2e:stack`');
 
 /** Letters only, as a name takes them. */
 const run = [...String(Date.now())].map((digit) => 'abcdefghij'[Number(digit)]).join('');
-const said = (language: 'en' | 'bn', key: string, values: Record<string, string>): string => {
-	const file = resolve(__dirname, `../apps/admin/public/assets/i18n/${language}.json`);
-	const words = JSON.parse(readFileSync(file, 'utf8')) as Record<string, string>;
-	return Object.entries(values).reduce(
-		(text, [name, value]) => text.replaceAll(`{{${name}}}`, value),
-		words[key] as string,
-	);
-};
-
-/** The API does the next save sent to this address, and the network goes before its answer is in. */
-async function cutAfterSending(
-	page: Page,
-	path: string,
-	method: 'POST' | 'PUT' = 'POST',
-): Promise<{ sent: () => number }> {
-	let sent = 0;
-	await page.route(`${API_URL}${path}`, async (route) => {
-		if (route.request().method() !== method || sent) return route.fallback();
-		sent += 1;
-		const answer = await route.fetch();
-		expect(answer.status(), await answer.text()).toBeLessThan(300);
-		await route.abort('connectionreset');
-	});
-	return { sent: () => sent };
-}
-
 const saved = (collection: string, filter: Record<string, unknown>) =>
 	withDatabase((db) => db.collection(collection).find(filter).toArray());
 
@@ -79,7 +51,7 @@ for (const { at, width, height, language } of [
 			await fillSupplier(page, legalName);
 			const cut = await cutAfterSending(page, '/admin/suppliers');
 			await page.locator('#supplier_save').click();
-			await expect(page.locator('.toast-error').first()).toBeVisible();
+			await expect(page.locator('.toast-error').first()).toHaveText(said('admin', language, 'no_answer_once'));
 			const [first] = await saved('suppliers', { legalName: new RegExp(`^${legalName}$`, 'i') });
 			expect([cut.sent(), Boolean(first)]).toEqual([1, true]);
 
@@ -118,13 +90,13 @@ for (const { at, width, height, language } of [
 			await page.locator('#po_note').fill('In bales of two');
 			await cutAfterSending(page, '/admin/purchase-orders');
 			await page.locator('#po_save').click();
-			await expect(page.locator('.toast-error').first()).toBeVisible();
+			await expect(page.locator('.toast-error').first()).toHaveText(said('admin', language, 'no_answer_once'));
 			const [first] = await orders();
 			expect(first).toBeTruthy();
 
 			await line.locator('input').nth(0).fill('6');
 			await page.locator('#po_save').click();
-			const words = said(language, 'refused_once_saved_already', { number: String(first?.['number']) });
+			const words = said('admin', language, 'refused_once_saved_already', { number: String(first?.['number']) });
 			await expect(page.locator('.toast-error', { hasText: words })).toBeVisible();
 			expect(await orders()).toEqual([first]);
 		});

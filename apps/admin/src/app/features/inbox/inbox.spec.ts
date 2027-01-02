@@ -15,6 +15,7 @@ import { refusedStep, said } from '@core/accounts/refused-screen.testing';
 import { MailboxGateway } from '@core/mailboxes/mailbox.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { noAnswer } from '@shared/util/lost-answer.testing';
 
 import { Inbox, senderName } from './inbox';
 import { draftKey, keepDraft, keptDraft, newDraft } from './inbox-drafts';
@@ -999,7 +1000,7 @@ describe('Inbox Gmail drafts and Undo Send (C2, C4)', () => {
 		gateway.draft.mockReturnValueOnce(of(gmailDraft({ text: 'Theirs', version: 'v9', inReplyTo: '<m1@x>' })));
 		await page.useTheirs();
 		expect(page.draft()).toMatchObject({ body: 'Theirs', version: 'v9', knownIds: ['m1'] });
-		gateway.saveDraft.mockReturnValueOnce(throwError(() => new HttpErrorResponse({ status: 0 })));
+		gateway.saveDraft.mockReturnValueOnce(throwError(() => noAnswer()));
 		await page.saveNow();
 		expect(page.saveState()).toBe('offline');
 		expect(page.draft()?.body).toBe('Theirs');

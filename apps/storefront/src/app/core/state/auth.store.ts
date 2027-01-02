@@ -2,6 +2,7 @@ import { computed, inject } from '@angular/core';
 import { Router } from '@angular/router';
 
 import { patchState, signalStore, withComputed, withMethods, withState } from '@ngrx/signals';
+import { lostCodeOf } from '@saha-textile/http-transport';
 import { firstValueFrom } from 'rxjs';
 
 import { type AuthUser, StorefrontAuthGateway } from '@core/auth/auth-gateway';
@@ -73,9 +74,12 @@ const ERROR_KEYS = {
 	link: 'link_invalid',
 } as const;
 
+/** That no answer came, which says nothing about what was typed or about the link; else the screen's own words. */
+const failedKey = (error: unknown, own: string): string => lostCodeOf(error) ?? own;
+
 /** The words for a code or an email that cannot go now, when that is the reason the API gave; else the general ones. */
 const notSentKey = (error: unknown, reason: 'otp_not_sent' | 'email_not_sent'): string =>
-	refusalCode(error) === reason ? reason : ERROR_KEYS.generic;
+	failedKey(error, refusalCode(error) === reason ? reason : ERROR_KEYS.generic);
 
 /** What a "verify your email" link did: signed in or not, or the reason it did nothing (`link_used`, …). */
 export type EmailLinkOutcome = { signedIn: boolean } | { refusal: string };
@@ -148,8 +152,8 @@ export const AuthStore = signalStore(
 						accountStore.loadUser();
 						await firstValueFrom(gateway.ensureCsrfToken());
 						return true;
-					} catch {
-						applyAnonymous(ERROR_KEYS.credentials);
+					} catch (error) {
+						applyAnonymous(failedKey(error, ERROR_KEYS.credentials));
 						return false;
 					}
 				},
@@ -241,8 +245,8 @@ export const AuthStore = signalStore(
 						accountStore.loadUser();
 						await firstValueFrom(gateway.ensureCsrfToken());
 						return true;
-					} catch {
-						applyAnonymous(ERROR_KEYS.otpCode);
+					} catch (error) {
+						applyAnonymous(failedKey(error, ERROR_KEYS.otpCode));
 						return false;
 					}
 				},
@@ -268,8 +272,8 @@ export const AuthStore = signalStore(
 						// browser held, so the local state must follow rather than linger.
 						applyGone();
 						return true;
-					} catch {
-						patchState(store, { pending: false, error: ERROR_KEYS.resetToken });
+					} catch (error) {
+						patchState(store, { pending: false, error: failedKey(error, ERROR_KEYS.resetToken) });
 						return false;
 					}
 				},

@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { ActivatedRoute } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { lostCodeOf } from '@saha-textile/http-transport';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
@@ -187,6 +188,8 @@ export class CompanyTurnover {
 	}
 
 	private refused(error: unknown): string {
+		const lost = lostCodeOf(error);
+		if (lost) return this.transloco.translate(lost);
 		const wrongYear = dateRefusal(error, (key, params) => this.transloco.translate(key, params ?? {}));
 		if (wrongYear) return wrongYear;
 		const code = apiProblem(error, '');

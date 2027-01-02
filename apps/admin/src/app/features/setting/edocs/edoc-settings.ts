@@ -3,6 +3,7 @@ import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { lostCodeOf } from '@saha-textile/http-transport';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
@@ -194,7 +195,8 @@ export class EDocSettingsPage {
 			return true;
 		} catch (error) {
 			const code = apiProblem(error, '');
-			const key = code.startsWith('edoc_') ? code.split(':')[0]! : (saidRefusalKey(error) ?? 'edoc_save_failed');
+			const own = code.startsWith('edoc_') ? code.split(':')[0] : null;
+			const key = lostCodeOf(error) ?? own ?? saidRefusalKey(error) ?? 'edoc_save_failed';
 			const day = dateRefusal(error, (word, params) => this.transloco.translate(word, params));
 			this.notifier.showError(day ?? this.transloco.translate(key));
 			return false;

@@ -7,6 +7,7 @@ last_verified: '2027-01-02'
 source_of_truth:
     - packages/contracts/src/once.ts
     - packages/http-transport/src/once-keys.ts
+    - packages/http-transport/src/lost-answers.ts
     - packages/core-domain/src/ports/once-key.repository.ts
     - packages/adapters-db-mongo/src/models/once-key.model.ts
     - packages/adapters-db-mongo/src/repositories/once-key.repository.ts
@@ -17,7 +18,9 @@ source_of_truth:
     - apps/api/src/common/once/still-there.ts
     - apps/admin/src/app/core/interceptors/once-key.interceptor.ts
     - apps/admin/src/app/core/interceptors/once-saves.ts
+    - apps/admin/src/app/core/interceptors/lost-answer.interceptor.ts
     - apps/storefront/src/app/core/interceptors/once-key.interceptor.ts
+    - apps/storefront/src/app/core/interceptors/lost-answer.interceptor.ts
     - apps/api/test/accuracy/saves-once.ts
     - scripts/check-adds-once.mjs
     - scripts/adds-once.json
@@ -144,6 +147,31 @@ A form that sends one save says nothing. `core/interceptors/once-saves.ts` has t
 - **A trial run at the same address needs a name of its own** (`onceFor('look')`). Its answer "done" would otherwise end the
   key of a save whose answer got lost.
 
+## When no answer comes
+
+The browser's own words for it ("Failed to fetch") help nobody. `LostAnswerInterceptor`, close to the API in both apps, puts
+a code beside the error, and the page says that code's sentence. What was typed stays, and the button comes back.
+
+| The call                                                                        | Code                      | The admin says                                                                                                        |
+| ------------------------------------------------------------------------------- | ------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| Its route is marked `@AddsOnce`                                                 | `no_answer_once`          | "No answer came. Press Save again: nothing is added twice."                                                           |
+| It writes over a record                                                         | `no_answer_save`          | "No answer came. What you typed is still here. Press Save again."                                                     |
+| It reads, or nothing was typed: a list, a question, a switch that goes back     | `no_answer_again`         | "No answer came. Try again."                                                                                          |
+| Pressed again it sends a second message                                         | `no_answer_sent`          | "No answer came, so it may have been sent. Look in your mail before you send it again."                               |
+| It got no answer, was pressed again, and is refused because the record is newer | `changed_after_no_answer` | "This has changed since you opened it, perhaps by your own save that got no answer. Reload to see what is saved now." |
+
+The shop's buttons have names of their own, so its sentences end in "Try again" instead of "Press Save again".
+
+- **No answer** is status 0, a time-out, and a 502, 503, 504 or 520 to 530 without our own envelope: the page of a proxy. A
+  call that the page ended, or that ended because the person left the site, gets no code and nothing is said.
+- **The error stays as it came**, with its status. Code that waits for the connection or asks again still sees 0. A page
+  reads the code with `lostCodeOf(error)`; the shared readers (`apiIssues`, `saidRefusal`, `ErrorService`) already do.
+- **Only saves that name their copy are remembered**, by method and address, never by what was typed. The memory belongs to
+  one tab and ends with the next answer from that address, or when another page opens.
+- **`CALL_ROUTES`** in each app lists the routes by what pressing again does. It is written from the API's marks and from
+  `noAnswer` in `scripts/adds-once.json`: the reasons and routes that keep nothing typed, and the buttons that send again.
+  A new route that belongs there is named there, then `--write` writes both lists.
+
 ## A route that needs no key
 
 `pnpm check:adds-once` (in `pnpm lint`) reads every POST, PUT and PATCH route. Each is marked, or stands in
@@ -156,11 +184,13 @@ the route's name. The check fails on:
 - a line for a route that is gone;
 - a mark whose kind no service adds, and a kind added that no route is marked with;
 - a marked route that no test saves twice;
+- an app's `CALL_ROUTES` that says something else than the marks and the register;
 - a page that names a save without `once-saves.ts`.
 
 ```sh
 pnpm check:adds-once                       # exits 1 on any of these
 node scripts/check-adds-once.mjs --list    # every route that writes, with its mark or its reason
+node scripts/check-adds-once.mjs --write   # writes both apps' lists of what pressing again does
 ```
 
 A script, seed or test that posts to a marked route sends a key too. The header passes CORS for both apps and is never

@@ -1,4 +1,4 @@
-import { type RefusalWords, refusalCode, refusalWords } from '@core/accounts/books-refusal';
+import { type RefusalWords, lostWords, refusalCode, refusalWords } from '@core/accounts/books-refusal';
 import { PAPER_BOOKS_NAMED } from '@core/accounts/page-refusals';
 import { cashProblemKey } from '@core/cash/cash-refusal';
 import { dateSaid } from '@core/date-rules/date-refusal';
@@ -90,15 +90,19 @@ export const leafProblem = (error: unknown, say: Say): RefusalWords | null =>
 		: null;
 
 /**
- * The till's words for a refusal as it came back: a leaf of a paper book in its page's words, a day that may not be used
- * with the days that work, and any other by its code.
+ * The till's words for a refusal as it came back: that no answer came, a leaf of a paper book in its page's words, a day
+ * that may not be used with the days that work, and any other by its code.
  */
 export const counterProblem = (error: unknown, say: Say): RefusalWords =>
+	lostWords(error) ??
 	leafProblem(error, say) ??
 	dateSaid(error, say) ??
 	counterProblemKey(apiProblem(error, 'cash_failed'), apiIssueParams(error));
 
-/** Why a bill has no price, in the till's words; null when the API gave no reason (no network, a server fault). */
+/**
+ * Why a bill has no price, in the till's words; null when the API gave no reason (no answer, a server fault): the page then
+ * offers to ask again.
+ */
 export const unpricedReason = (error: unknown, transloco: Pick<TranslocoService, 'translate'>): RefusalWords | null =>
 	apiIssues(error).length ? counterProblem(error, (key, params) => transloco.translate(key, params)) : null;
 

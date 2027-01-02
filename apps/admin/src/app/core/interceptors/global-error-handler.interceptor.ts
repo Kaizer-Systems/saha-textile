@@ -1,7 +1,7 @@
 import { HttpErrorResponse, HttpEvent, HttpHandler, HttpInterceptor, HttpRequest } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 
-import { readRefusalReason } from '@saha-textile/http-transport';
+import { lostCodeOf, readRefusalReason } from '@saha-textile/http-transport';
 import { Observable, catchError, throwError } from 'rxjs';
 
 import { ErrorService } from '@data-access/services/error.service';
@@ -34,6 +34,9 @@ export class GlobalErrorHandlerInterceptor implements HttpInterceptor {
 				// An unrecoverable 401 is not silent: the auth interceptor clears the session
 				// and the app returns the user to login.
 				if (error.status === 401 || request.context.get(QUIET_ERRORS)) return throwError(() => error);
+
+				// Ended by the page itself, or because the person is leaving it: nobody waits for its answer.
+				if (error.status === 0 && !lostCodeOf(error)) return throwError(() => error);
 
 				// Too many calls just now, and the caller waits and calls again by itself (`callInTurn`): "Please
 				// wait and try again" beside that would send the person off. The last refusal is shown.

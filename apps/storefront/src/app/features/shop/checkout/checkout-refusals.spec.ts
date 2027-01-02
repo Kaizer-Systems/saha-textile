@@ -12,6 +12,7 @@ import { CheckoutGateway } from '@core/checkout/checkout.gateway';
 import { AccountStore } from '@core/state/account.store';
 import { CartFacade } from '@core/state/cart/cart.facade';
 import { SettingStore } from '@core/state/setting.store';
+import { noAnswer } from '@shared/util/lost-calls.testing';
 import { ADDRESS_SENTENCES, refusedCall, spoken } from '@shared/util/shop-refusals.testing';
 
 import { Checkout } from './checkout';
@@ -315,7 +316,7 @@ describe('Pay refused: the page reads the bag and the price again and says why',
 		page.pickBilling('new');
 		expect(page.quoteProblem().key).toBe('chk_address_refused');
 		// The connection, not the address.
-		quoteError.set(new HttpErrorResponse({ status: 0 }));
+		quoteError.set(noAnswer());
 		expect(page.quoteProblem().key).toBe('chk_quote_failed');
 	});
 
@@ -356,8 +357,8 @@ describe('Pay refused: the page reads the bag and the price again and says why',
 	});
 
 	it.each([
-		['the connection', new HttpErrorResponse({ status: 0 })],
-		['the server', new HttpErrorResponse({ status: 502 })],
+		['the connection', noAnswer()],
+		['the server', noAnswer('no_answer_again', 502)],
 	])('says no answer came, not that nothing happened, when %s fails', async (_what, error) => {
 		const { page, seen } = render(error);
 		await page.pay();
@@ -389,7 +390,7 @@ describe('Pay refused: the page reads the bag and the price again and says why',
 
 	it('says the total couldn’t be worked out when the page can’t read it again, and leaves Pay on', async () => {
 		const { page, seen } = render(failed(409, 'checkout_amount_changed'));
-		next = { error: new HttpErrorResponse({ status: 0 }) };
+		next = { error: noAnswer() };
 		await page.pay();
 		expect(seen()).toEqual({ pay: PAY, on: true, above: 'chk_quote_failed', marks: [] });
 		expect(page.rateChange()).toBeNull();

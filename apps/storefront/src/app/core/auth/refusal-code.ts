@@ -1,3 +1,5 @@
+import { lostCodeOf } from '@saha-textile/http-transport';
+
 /** The parts of the API error payload this reader cares about. */
 interface ApiErrorPayload {
 	code?: unknown;
@@ -42,11 +44,12 @@ function payloadOf(error: unknown): ApiErrorPayload | null {
  *
  * Reading the envelope code therefore yields `bad_request` for every domain refusal, which is
  * how a screen ends up saying "Something went wrong" at the one moment the reason mattered.
- * Issues first, envelope second, generic last.
+ * Issues first, envelope second, generic last. A call that got no answer has no reason to read: its code says that, and
+ * is a word key like the fallback.
  */
 export function refusalCode(error: unknown, fallback = 'something_went_wrong_please_try_again'): string {
 	const payload = payloadOf(error);
-	if (!payload) return fallback;
+	if (!payload) return lostCodeOf(error) ?? fallback;
 
 	const fromIssue = payload.issues?.find((issue) => typeof issue.code === 'string')?.code;
 	if (typeof fromIssue === 'string') return fromIssue;

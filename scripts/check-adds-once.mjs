@@ -11,17 +11,22 @@
  *
  * There is no third list: a route that adds and doesn't take the key can't wait there for later. It is refused.
  *
+ * What pressing again does is also what a page has to say when a route's answer never came. The browser doesn't know the
+ * marks, so each app keeps a list written from them and from "noAnswer" in the register (`CALL_ROUTES`).
+ *
  *   pnpm check:adds-once                       in `pnpm lint`: fails on a route with neither a mark nor a reason, or with
  *                                              both; on a route set aside under "toDo"; on a line for a route that is
  *                                              gone; on a mark whose kind no service adds, and a kind added that no
- *                                              route is marked with; on a marked route that no test saves twice
+ *                                              route is marked with; on a marked route that no test saves twice; on
+ *                                              an app's list that says something else
+ *   node scripts/check-adds-once.mjs --write   writes both apps' lists
  *   node scripts/check-adds-once.mjs --list    every route that writes, with its mark or its reason
  *
  * It reads that the mark and the step are there, not that they work: `savesOnce` (apps/api/test/accuracy/saves-once.ts)
  * sends each marked route twice, to two copies of the API at the same moment. The reason of a route comes from reading
  * its code, never from its name.
  */
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -35,6 +40,17 @@ const PAGES = ['apps/admin/src', 'apps/storefront/src'];
 /** The one file that names a save apart from its form's others: `eachOnce`, `onceFor` and `onceStep` are what a page says. */
 const NAMING = /\/core\/interceptors\/(?:once-saves|request-flags|once-key\.interceptor)\.ts$/;
 const WRITES = new Set(['POST', 'PUT', 'PATCH']);
+/** Each app's list of what pressing again does, and which routes it calls. */
+const LISTS = [
+	{
+		path: 'apps/admin/src/app/core/interceptors/call-routes.ts',
+		calls: (address) => /^\/(?:admin|auth\/admin)\//.test(address),
+	},
+	{
+		path: 'apps/storefront/src/app/core/interceptors/call-routes.ts',
+		calls: (address) => !/^\/(?:admin|auth\/admin|internal|ops|payments|notifications)\//.test(address),
+	},
+];
 
 /** The files of a folder, tests included, each with its text. */
 function* codeIn(folder) {
@@ -128,6 +144,61 @@ export function problemsIn(register, writing, added, tested) {
 	return found;
 }
 
+/** What a page says when a route's answer never came, by the lists of `CallRoutes`; null when what was typed is kept. */
+function whenNoAnswer({ routes = {}, noAnswer = {} }, writing) {
+	const { again = [], againToo = [], sends = [] } = noAnswer;
+	const plain = new Set([...again.flatMap((reason) => routes[reason] ?? []), ...againToo]);
+	return [...writing].flatMap(([route, kind]) => {
+		const list = kind ? 'once' : sends.includes(route) ? 'sends' : plain.has(route) ? 'again' : null;
+		return list ? [{ route, list }] : [];
+	});
+}
+
+/** One app's list, as the repository's Prettier leaves it. */
+function listText(said, calls) {
+	const rows = (name) => {
+		const own = said
+			.filter(({ route, list }) => list === name && calls(route.split(' ')[1]))
+			.map(({ route }) => route);
+		const byAddress = (route) => route.split(' ').reverse().join(' ');
+		const sorted = own.sort((a, b) => (byAddress(a) < byAddress(b) ? -1 : 1));
+		const line = `\t${name}: [${sorted.map((route) => `'${route}'`).join(', ')}],`;
+		if (line.length < 117) return line;
+		return `\t${name}: [\n${sorted.map((route) => `\t\t'${route}',\n`).join('')}\t],`;
+	};
+	return `import type { CallRoutes } from '@saha-textile/http-transport';
+
+/**
+ * What pressing again does, for the routes of our API this app saves to: what a page says when no answer came. Written by
+ * \`node scripts/check-adds-once.mjs --write\` from the API's own marks and \`scripts/adds-once.json\`; never by hand.
+ */
+export const CALL_ROUTES: CallRoutes = {
+${rows('once')}
+${rows('again')}
+${rows('sends')}
+};
+`;
+}
+
+/** What is wrong in the words for no answer: a route named there that is gone, or that its mark already speaks for. */
+export function noAnswerProblems({ routes = {}, noAnswer = {} }, writing) {
+	const { again = [], againToo = [], sends = [] } = noAnswer;
+	const found = again
+		.filter((reason) => !routes[reason])
+		.map((reason) => `"noAnswer": there is no reason "${reason}" in ${REGISTER}`);
+	for (const route of [...againToo, ...sends]) {
+		if (!writing.has(route)) found.push(`${route}: the API has no such route now. Take it out of "noAnswer"`);
+		else if (writing.get(route)) found.push(`${route}: it is marked, which says enough. Take it out of "noAnswer"`);
+	}
+	return found;
+}
+
+/** Both apps' lists as they should be: the path of each, with its text. */
+export function callLists(register, writing) {
+	const said = whenNoAnswer(register, writing);
+	return LISTS.map(({ path, calls }) => ({ path, text: listText(said, calls) }));
+}
+
 /** Every route that writes, with the kind it is marked with, or null. */
 export function writingRoutes(root) {
 	const { routes, problems } = readRoutes(root);
@@ -150,7 +221,13 @@ export function main(argv, { root = ROOT, log = console.log, error = console.err
 			log(`${route}\n    ${kind ? `adds once: ${kind}` : (reasons.get(route) ?? 'NOTHING')}`);
 		return 0;
 	}
+	const lists = callLists(register, writing);
+	if (argv.includes('--write')) for (const { path, text } of lists) writeFileSync(join(root, path), text);
 	problems.push(...problemsIn(register, writing, kindsAdded(root), routesSavedTwice(root)));
+	problems.push(...noAnswerProblems(register, writing));
+	for (const { path, text } of lists)
+		if (!existsSync(join(root, path)) || readFileSync(join(root, path), 'utf8') !== text)
+			problems.push(`${path}: the API's marks say something else. Run node scripts/check-adds-once.mjs --write`);
 	for (const path of namedByHand(root))
 		problems.push(
 			`${path}: it names a save by itself. Say it with eachOnce, onceFor or onceStep (core/interceptors/once-saves.ts)`,

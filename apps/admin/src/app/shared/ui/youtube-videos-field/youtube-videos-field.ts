@@ -4,6 +4,7 @@ import { FormControl } from '@angular/forms';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { firstValueFrom } from 'rxjs';
 
+import { MEDIA_PAGES, pageProblem } from '@core/accounts/page-refusals';
 import { YouTubeGateway } from '@core/media/content-blocks.gateway';
 import { revealOpened } from '@shared/utils/reveal-opened';
 
@@ -88,12 +89,7 @@ export class YouTubeVideosField {
 			this.text.set('');
 			this.adding.set(false);
 		} catch (failure) {
-			const body = (failure as { error?: { message?: unknown } }).error;
-			this.error.set(
-				typeof body?.message === 'string'
-					? body.message
-					: this.transloco.translate('product_video_check_failed'),
-			);
+			this.error.set(pageProblem(failure, this.transloco, MEDIA_PAGES, 'product_video_check_failed'));
 		} finally {
 			this.checking.set(false);
 		}

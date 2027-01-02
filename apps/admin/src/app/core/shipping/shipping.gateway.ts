@@ -1,6 +1,7 @@
 import { HttpClient, HttpContext } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 
+import { lostCodeOf } from '@saha-textile/http-transport';
 import { injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, Observable } from 'rxjs';
 
@@ -261,18 +262,23 @@ export function staleSaveText(stale: StaleSave, prefix: 'ship_err' | 'fx_err', t
 	return translate(`${prefix}_stale_revision_by`, { name, when });
 }
 
-/** The words for a failed shipping call: who and when on a stale save, else `shippingProblemKey`. */
+/**
+ * The words for a failed shipping call: who and when on a stale save (the person's own may have got no answer, which
+ * `shippingProblemKey` says), else `shippingProblemKey`.
+ */
 export function shippingProblemText(error: unknown, transloco: { translate: Translate }): string {
-	const stale = staleSave(error);
+	const stale = lostCodeOf(error) ? null : staleSave(error);
 	const translate: Translate = (key, params) => transloco.translate(key, params);
 	return stale ? staleSaveText(stale, 'ship_err', translate) : translate(shippingProblemKey(error));
 }
 
 /**
- * The translation key for a failed shipping call: the server's code (`stale_revision`,
+ * The translation key for a failed shipping call: that no answer came, the server's code (`stale_revision`,
  * `rule_set_in_use`, `courier_not_connected`, …) as `ship_err_<code>`, or a general line.
  */
 export function shippingProblemKey(error: unknown): string {
+	const lost = lostCodeOf(error);
+	if (lost) return lost;
 	const code = refusalCodes(error).find((candidate) => KNOWN_PROBLEMS.has(candidate));
 	return code ? `ship_err_${code}` : (saidRefusalKey(error) ?? 'ship_err_general');
 }

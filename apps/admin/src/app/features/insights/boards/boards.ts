@@ -15,6 +15,7 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { lostCodeOf } from '@saha-textile/http-transport';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { Select2, type Select2Data, type Select2UpdateValue } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
@@ -191,7 +192,7 @@ export class InsBoards {
 			const stale = error instanceof HttpErrorResponse && error.status === 409;
 			this.notifier.showError(
 				stale
-					? this.transloco.translate('ins_board_changed')
+					? this.transloco.translate(lostCodeOf(error) ?? 'ins_board_changed')
 					: pageProblem(error, this.transloco, INSIGHTS_PAGES),
 			);
 			if (stale) void this.client.invalidateQueries({ queryKey: INSIGHT_KEYS.boards });

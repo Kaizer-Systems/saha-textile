@@ -27,6 +27,8 @@
 			"POST /admin/languages/:code/keep",
 			"PUT /admin/accounts/roles/:key",
 			"POST /admin/locations/:id/active",
+			"POST /admin/document-locks/ask-release",
+			"POST /admin/page-builder/layouts/:id/review-request",
 			"PUT /admin/me/location",
 			"PUT /admin/mailboxes/contact-target",
 			"PATCH /admin/inbox/:mailboxId/labels/:labelId",

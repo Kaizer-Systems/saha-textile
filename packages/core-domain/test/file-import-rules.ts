@@ -142,6 +142,16 @@ export function brokenRules(
 	} else if (state !== 'undone') rule('R15 none kept', !database.keptOf(file.id).length);
 	if (WRITES.includes(state)) rule('R15 none open', file.open === 0);
 
+	// C24: what the answers change is what each answered row comes in with, less what the file says, whoever answered it and
+	// however often; so the file's own sum and this one make up what comes in.
+	if (!dropped && rows.length) {
+		const changed = rows.map(({ row, answer }) => {
+			const inFile = kept[row - 1]?.cells?.paise ?? 0n;
+			return answer ? amountSaid(answer.says, inFile) - inFile : 0n;
+		});
+		rule('C24', (file.answered.amount ?? '0') === sum(changed), `${file.answered.amount} for ${sum(changed)}`);
+	}
+
 	// R4: written is what was placed, each row once, with what was answered. After an undo it goes, batch by batch.
 	if (WRITES.includes(state) && state !== 'undone' && !dropped) {
 		const due = state === 'bringing' ? rows.slice(0, at.row - 1) : rows;
@@ -156,7 +166,7 @@ export function brokenRules(
 					return (
 						thing?.row === row &&
 						thing.name === name &&
-						thing.amount === String((out ? 0n : cells?.paise) ?? 0n)
+						thing.amount === String(amountSaid(answer?.says ?? {}, cells?.paise ?? 0n))
 					);
 				}),
 			written.length,
@@ -193,6 +203,12 @@ export function brokenRules(
 		rule('R14', ahead <= storage.pieceBytes + longest, ahead);
 	}
 	return file.tidied ? [...broken, ...leftOver(database, storage, file)] : broken;
+}
+
+/** What a row comes in with after an answer: nothing when it is left out, else the amount that was typed, else the file's. */
+function amountSaid({ leaveOut, amount }: Readonly<Record<string, unknown>>, inFile: bigint): bigint {
+	if (leaveOut === true) return 0n;
+	return typeof amount === 'string' ? BigInt(amount) : inFile;
 }
 
 /** R10: once it is over, its record is all that is left of a file that was given up. */

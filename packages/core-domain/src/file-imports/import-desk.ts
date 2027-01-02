@@ -18,6 +18,7 @@ import {
 import { enterState } from './import-engine';
 import { afterEvent, type FileImportEvent } from './import-table';
 import { nextTryMs } from './import-pace';
+import { sumsBetween, sumsWith } from './import-sums';
 import type { ImportCounting, ImportKind } from './import-work';
 
 /** Why something a person asked for isn't done, as a code; its words are the API's. */
@@ -145,6 +146,7 @@ export class FileImportDesk {
 			at: { byte: 0, line: 1, number: 1, row: 1 },
 			rows: null,
 			sums: {},
+			answered: {},
 			marks: {},
 			found: {},
 			open: 0,
@@ -288,20 +290,27 @@ export class FileImportDesk {
 		});
 	}
 
-	/** What a person says to a marked row, whether it needs an answer or not. Everybody's other answers stay. */
+	/**
+	 * What a person says to a marked row, whether it needs an answer or not. Everybody's other answers stay. What comes in is
+	 * counted on by what this row comes in with now, less what it came in with before.
+	 */
 	async answer(id: string, row: number, says: FileImportAnswered['says'], by: string | null): Promise<FileImport> {
 		return this.parts.transactions.withTransaction(async (context) => {
 			const file = await this.parts.imports.find(id, context);
 			if (!file) throw new ImportRefusedError('import_not_found');
 			if (afterEvent(file.state, 'row_answered') !== 'stays')
 				throw new ImportRefusedError('import_not_now', file);
-			if (!this.kindOf(file).answerFits(says)) throw new ImportRefusedError('import_answer_unfit', file);
+			const kind = this.kindOf(file);
+			if (!kind.answerFits(says)) throw new ImportRefusedError('import_answer_unfit', file);
 			const at = this.parts.now().toISOString();
-			const answered = await this.parts.rows.answer(id, row, { says, by, at }, context);
-			if (!answered) throw new ImportRefusedError('import_row_not_asked', file);
+			const answer = { says, by, at };
+			const before = await this.parts.rows.answer(id, row, answer, context);
+			if (!before) throw new ImportRefusedError('import_row_not_asked', file);
 			const from = { state: file.state, run: file.run, choices: file.choices };
+			const more = sumsBetween(kind.comesIn(before), kind.comesIn({ ...before, answer }));
 			const to = {
-				open: file.open - (answered.first ? 1 : 0),
+				open: file.open - (before.needs && before.answer === null ? 1 : 0),
+				answered: sumsWith(file.answered, more),
 				choices: file.choices + 1,
 				movedAt: at,
 			};

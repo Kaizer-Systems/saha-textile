@@ -2,7 +2,7 @@ import type { FileImport } from '@saha-textile/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
 import { FileImportDesk, FileImportEngine, hasWork, importPartBytes, type ImportRefusedError } from '../src/index';
-import { madeFile, readLetters, type MadeFile } from './file-import-made-files';
+import { chance, inBytes, madeFile, readLetters, type MadeFile } from './file-import-made-files';
 import { EndedHere, Hands, MadeDatabase, madeKind, MadeStorage } from './file-import-store';
 
 type Moment = ConstructorParameters<typeof Hands>[1];
@@ -855,6 +855,35 @@ describe('the check before anything counts', () => {
 		expect(await what(tampered(record(({ head }) => ({ head: { ...head, line: 5 } }))))).toBe('lines');
 	});
 
+	it('finds rows that would come in with another sum than the one shown before "Bring in"', async () => {
+		const end = async (change: (world: ReturnType<typeof made>, id: string) => void) => {
+			const world = made();
+			const worker = world.worker();
+			const id = await world.brought(good(81, 16), worker);
+			// Everything is answered and "Bring in" is pressed; nothing is written yet.
+			await world.goOn(id, worker, 'bringing');
+			change(world, id);
+			const { state, trouble } = await world.goOn(id, worker);
+			expect(seen(world.database)).toEqual([]);
+			return [state, trouble?.code, trouble?.details.what, trouble?.number];
+		};
+		// Only the record says another sum: what is written agrees with its rows in every batch.
+		const differs = ['stopped', 'check_differs', 'sums', null];
+		expect(
+			await end((world, id) =>
+				world.database.tamper(`import|${id}`, { ...world.find(id), answered: { amount: '1' } }),
+			),
+		).toEqual(differs);
+		// Only a row has another answer: it is written as it says, and each batch agrees again.
+		expect(
+			await end((world, id) => {
+				const row = world.database.rowsOf(id).find(({ values }) => values.amount !== null);
+				const answer = { says: { amount: '12345' }, by: null, at: '2027-01-02T04:00:00.000Z' };
+				world.database.tamper(key('row', id, row?.row ?? 0), { ...row, answer });
+			}),
+		).toEqual(differs);
+	});
+
 	it('finds written rows that the database adds up to something else, though each reads as it should', async () => {
 		const world = made();
 		const worker = world.worker();
@@ -1040,6 +1069,84 @@ describe('what people do with an import', () => {
 		expect(await world.goOn(id, worker)).toMatchObject({ state: 'brought_in' });
 		expect(seen(world.database).filter(({ name }) => name === 'Rani')).toHaveLength(1);
 		expect(world.database.broken).toEqual([]);
+	});
+
+	it('says what comes in, whatever is answered, changed and typed again as the file has it', async () => {
+		const world = made();
+		const worker = world.worker();
+		const heading = 'Name,Amount\n';
+		const cells = [
+			{ name: 'Rina', paise: 25_000n, said: '250.00' },
+			{ name: 'New Lata', paise: 12_050n, said: '120.50' },
+			{ name: 'Ask Mita', paise: 4_000n, said: '40.00' },
+			{ name: 'Gopal', paise: null, said: 'x' },
+		];
+		const lines = cells.map(({ name, said }) => `${name},${said}\n`);
+		const file: MadeFile = {
+			bytes: inBytes(heading + lines.join(''), 'utf-8'),
+			heading: heading.length,
+			rows: cells.map(({ name, paise }, at) => ({
+				line: at + 2,
+				lines: 1,
+				to: heading.length + lines.slice(0, at + 1).join('').length,
+				cells: { name, paise },
+			})),
+			open: false,
+		};
+		const id = await world.brought(file, worker);
+		// 250 + 120.50 + 40, and nothing for the amount that can't be read.
+		expect(await world.goOn(id, worker, 'placing')).toMatchObject({
+			sums: { amount: '41050' },
+			answered: {},
+			open: 2,
+		});
+		const comesIn = async (row: number, says: Record<string, unknown>) => {
+			const { answered, sums, open } = await worker.desk.answer(id, row, says, 'adm_1');
+			return [Number(answered.amount), Number(sums.amount) + Number(answered.amount), open];
+		};
+		expect(await comesIn(4, { amount: '9950' })).toEqual([9_950, 51_000, 1]);
+		expect(await comesIn(4, { amount: '10000' })).toEqual([10_000, 51_050, 1]);
+		expect(await comesIn(4, { amount: '-500' })).toEqual([-500, 40_550, 1]);
+		// What is typed again as the file has it changes nothing any more.
+		expect(await comesIn(4, { amount: '0' })).toEqual([0, 41_050, 1]);
+		expect(await comesIn(2, { amount: '12000' })).toEqual([-50, 41_000, 1]);
+		expect(await comesIn(2, { leaveOut: true })).toEqual([-12_050, 29_000, 1]);
+		expect(await comesIn(2, { amount: '12050' })).toEqual([0, 41_050, 1]);
+		expect(await comesIn(3, { leaveOut: true })).toEqual([-4_000, 37_050, 0]);
+		expect(await comesIn(4, { amount: '8950' })).toEqual([4_950, 46_000, 0]);
+		expect((await world.goOn(id, worker)).state).toBe('brought_in');
+		expect(seen(world.database).map(({ amount }) => amount)).toEqual(['25000', '12050', '0', '8950']);
+		expect(world.database.broken).toEqual([]);
+	});
+
+	it('brings in the very sum it showed, over many files and answers in any order, also of two people at once', async () => {
+		for (let start = 200; start < 260; start += 1) {
+			const world = made();
+			const [one, other] = [world.worker(), world.worker()];
+			const id = await world.brought(good(start, 6 + (start % 17)), one);
+			await world.goOn(id, one, 'placing');
+			const marked = (await one.hands.rows.listed(id, { page: 1, pageSize: 100 })).map(({ row }) => row);
+			const below = chance(start);
+			const says = () =>
+				[{ leaveOut: true }, { name: 'Rani' }, { amount: String(below(90_000) - 30_000) }][below(3)] ?? {};
+			for (let turn = 0; turn < 3 * marked.length; turn += 1) {
+				const row = marked[below(marked.length)] ?? 0;
+				// Of two at one moment one may be told that somebody else was first; what stands is counted once.
+				const both = [one, other].slice(below(2)).map(({ desk }) => desk.answer(id, row, says(), null));
+				const ends = await Promise.allSettled(both);
+				expect(ends.some(({ status }) => status === 'fulfilled')).toBe(true);
+			}
+			// Whoever answers the rest: the sum is the one shown when "Bring in" is pressed.
+			const ready = await world.goOn(id, one, 'bringing');
+			const shownThen = BigInt(ready.sums.amount ?? 0) + BigInt(ready.answered.amount ?? 0);
+			const comesIn = world.database
+				.rowsOf(id)
+				.reduce((sum, row) => sum + (one.kind.comesIn(row).amount ?? 0n), 0n);
+			expect(shownThen).toBe(comesIn);
+			expect((await world.goOn(id, one)).state).toBe('brought_in');
+			expect(seen(world.database).reduce((sum, { amount }) => sum + BigInt(amount), 0n)).toBe(shownThen);
+			expect(world.database.broken).toEqual([]);
+		}
 	});
 
 	it('refuses what can’t be done now, and a row or an import there isn’t', async () => {

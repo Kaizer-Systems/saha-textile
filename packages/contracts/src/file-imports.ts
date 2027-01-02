@@ -185,6 +185,11 @@ export const FileImport = z.object({
 	rows: z.number().int().nonnegative().nullable(),
 	/** Sums over the rows read: their lines, the blank ones, and the kind's own, in paise. */
 	sums: z.record(z.string(), ExactSum),
+	/**
+	 * What people's answers change in those sums: what each answered row comes in with, less what was read from it. Added to
+	 * `sums` it is what comes in. It is worked out from the rows and follows them in the same step as each answer.
+	 */
+	answered: z.record(z.string(), ExactSum),
 	/** How often each mark came up in the file, and when its rows were looked up. */
 	marks: z.record(z.string(), z.number().int().positive()),
 	found: z.record(z.string(), z.number().int().positive()),

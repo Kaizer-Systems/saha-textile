@@ -211,13 +211,13 @@ export class MongoFileImportRowRepository implements FileImportRowRepository {
 		row: number,
 		answer: NonNullable<FileImportRow['answer']>,
 		context: TransactionContext,
-	): Promise<{ first: boolean } | null> {
+	): Promise<FileImportRow | null> {
 		const before = await this.of(importId).findOneAndUpdate(
 			{ _id: row, list: { $exists: true } },
 			{ $set: { answer } },
 			{ returnDocument: 'before', session: sessionFrom(context) },
 		);
-		return before ? { first: before.needs && before.answer === null } : null;
+		return before ? toRow(before) : null;
 	}
 
 	async listed(importId: string, { page, pageSize }: { page: number; pageSize: number }): Promise<FileImportRow[]> {

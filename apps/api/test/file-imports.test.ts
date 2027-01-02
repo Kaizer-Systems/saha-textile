@@ -25,6 +25,7 @@ const FILE: FileImport = {
 	at: { byte: 90, line: 4, number: 4, row: 4 },
 	rows: 3,
 	sums: {},
+	answered: {},
 	marks: {},
 	found: {},
 	open: 0,

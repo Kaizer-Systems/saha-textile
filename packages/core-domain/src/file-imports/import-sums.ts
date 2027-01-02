@@ -14,6 +14,14 @@ export function sumsWith(one: ExactSums, other: Readonly<Record<string, bigint |
 	return sums;
 }
 
+/** What has to be added to one lot of sums to get another. */
+export function sumsBetween(
+	one: Readonly<Record<string, bigint>>,
+	other: Readonly<Record<string, bigint>>,
+): Record<string, ExactSum> {
+	return sumsWith(sumsWith({}, other), Object.fromEntries(Object.entries(one).map(([key, sum]) => [key, -sum])));
+}
+
 /** Whether two lots of sums say the same; a sum that isn't there is nil. */
 export function sameSums(one: ExactSums, other: ExactSums): boolean {
 	return [...new Set([...Object.keys(one), ...Object.keys(other)])].every(

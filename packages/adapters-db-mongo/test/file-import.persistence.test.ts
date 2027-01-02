@@ -547,9 +547,10 @@ describe.skipIf(!hasMongoEnv())('files brought in (integration, rs0)', { timeout
 			const answer = (number: number) => step((context) => rows.answer(id, number, given, context));
 			// Nothing is marked in the third, there is no ninth, and the first is only marked.
 			expect([await answer(3), await answer(9)]).toEqual([null, null]);
-			expect(await answer(1)).toEqual({ first: false });
-			expect(await answer(2)).toEqual({ first: true });
-			expect(await answer(2)).toEqual({ first: false });
+			// Each time the row as it stood before, so that whoever counts knows what this answer changes.
+			expect(await answer(1)).toMatchObject({ row: 1, needs: false, answer: null });
+			expect(await answer(2)).toMatchObject({ row: 2, values: { name: 'Row 2' }, needs: true, answer: null });
+			expect(await answer(2)).toMatchObject({ row: 2, needs: true, answer: given });
 			expect(await rows.totals(id, [], 2, 2)).toMatchObject({ open: 0 });
 			expect(await rows.roomBytes(id)).toBeGreaterThan(500);
 

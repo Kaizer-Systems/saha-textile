@@ -77,15 +77,15 @@ export interface FileImportRowRepository {
 		context: TransactionContext,
 	): Promise<void>;
 	/**
-	 * Answers a row a person is shown (`isListed`), and says whether that was the first answer to one that needs it; null when
-	 * there is no such row, or nothing is marked in it.
+	 * Answers a row a person is shown (`isListed`), in the place of an earlier answer, and gives the row as it stood before;
+	 * null when there is no such row, or nothing is marked in it.
 	 */
 	answer(
 		importId: string,
 		row: number,
 		answer: NonNullable<FileImportRow['answer']>,
 		context: TransactionContext,
-	): Promise<{ first: boolean } | null>;
+	): Promise<FileImportRow | null>;
 	/**
 	 * The rows a person is shown (`isListed`), those that need an answer first; the record says how many there are. They come
 	 * from where they wait, and from where they stay (`keep`) once the import counts and no row waits any more.

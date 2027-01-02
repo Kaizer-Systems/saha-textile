@@ -43,6 +43,11 @@ export interface ImportKind {
 	columnsFit(columns: Readonly<Record<string, number>>, heading: readonly string[]): boolean;
 	/** Whether this is an answer to a marked row. */
 	answerFits(says: FileImportAnswered['says']): boolean;
+	/**
+	 * What a row comes in with, its share of the sums its kind keeps: as a person answered it, or else as it was read (then the
+	 * very sums `read` gave). What it was matched to has no part in it.
+	 */
+	comesIn(row: Pick<FileImportRow, 'values' | 'answer'>): Readonly<Record<string, bigint>>;
 }
 
 /**
@@ -64,8 +69,8 @@ export interface ImportWork extends ImportKind {
 	): Promise<readonly Pick<FileImportRow, 'match' | 'found' | 'needs'>[]>;
 	/** Writes a batch where it will count, each row with the import's id, inside the batch's own step. Nobody sees it yet. */
 	write(rows: readonly FileImportRow[], file: FileImport, context: TransactionContext): Promise<void>;
-	/** What `write` is to have written for a row, with the answer a person gave it, and its share of the sums written. */
-	expected(row: FileImportRow, file: FileImport): { text: string; sums: Readonly<Record<string, bigint>> };
+	/** What `write` is to have written for a row, as text, with the answer a person gave it. */
+	expected(row: FileImportRow, file: FileImport): string;
 	/** What stands there for the rows from one number to another, both included. */
 	written(file: FileImport, from: number, to: number): Promise<readonly WrittenRow[]>;
 	/** How many those are, and their sums, as the database itself adds them up. */

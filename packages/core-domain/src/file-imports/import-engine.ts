@@ -140,10 +140,11 @@ function oddities({ cells, fault, doubt, said, cutOff }: RawRow, { columns }: Fi
 		...(cutOff ? [mark('last_row_open', last ?? said, last)] : []),
 	];
 }
-/** How often each mark came up stands among the second reading's sums, under these. */
+/** How often each mark came up stands among the second reading's sums, and what its rows come in with, under these. */
 const MARK = 'mark:';
 const FOUND = 'found:';
-const prefixed = (prefix: string, counts: Readonly<Record<string, number>>): Record<string, ExactSum> =>
+const COMES_IN = 'comes in:';
+const prefixed = (prefix: string, counts: Readonly<Record<string, number | ExactSum>>): Record<string, ExactSum> =>
 	Object.fromEntries(Object.entries(counts).map(([code, count]) => [`${prefix}${code}`, String(count)]));
 type Differs = Omit<FileImportTrouble, 'code'>;
 /** A row as the file says it now, and as it waited: what was found in it, and where it stands in the file. */
@@ -561,33 +562,38 @@ class Round {
 		let due: ExactSums = {};
 		for (const [place, row] of rows.entries()) {
 			const waited = waiting[place];
-			const expected = waited && work.expected(waited, file);
 			const stand = written.filter((one) => one.row === row.row);
-			if (!expected || !sameRow(row, waited) || stand.length !== 1 || stand[0]?.text !== expected.text)
+			const isThere = waited && sameRow(row, waited) && stand.length === 1;
+			if (!isThere || stand[0]?.text !== work.expected(waited, file))
 				return { number: row.number, details: { what: 'row' } };
-			due = sumsWith(due, expected.sums);
+			due = sumsWith(due, work.comesIn(waited));
 		}
 		const { [BLANK]: _blank, ...ofRows } = sums;
 		const kept = await this.parts.rows.totals(file.id, Object.keys(ofRows), from, to);
 		if (kept.rows !== rows.length || kept.open || !sameSums(kept.sums, ofRows))
 			return { number, details: { what: 'kept' } };
-		const stands = await work.writtenTotals(file, from, to);
-		if (stands.rows !== rows.length || !sameSums(stands.sums, due)) return { number, details: { what: 'written' } };
+		const added = await work.writtenTotals(file, from, to);
+		if (added.rows !== rows.length || !sameSums(added.sums, due)) return { number, details: { what: 'written' } };
 		const counts = [
 			...Object.entries(kept.marks).map(([code, count]) => [`${MARK}${code}`, BigInt(count)] as const),
 			...Object.entries(kept.found).map(([code, count]) => [`${FOUND}${code}`, BigInt(count)] as const),
 		];
-		Object.assign(check, sumsWith(check, Object.fromEntries(counts)));
+		Object.assign(check, sumsWith(sumsWith(check, Object.fromEntries(counts)), prefixed(COMES_IN, due)));
 		return null;
 	}
 
-	/** What doesn't agree over the whole file, once all of it was read again. */
+	/**
+	 * What doesn't agree over the whole file, once all of it was read again. What the rows come in with is what whoever pressed
+	 * "Bring in" was shown: the file's own sums, and what the answers changed in them.
+	 */
 	private async differsInAll(file: FileImport, work: ImportWork): Promise<Differs | null> {
-		const { rows, sums, check, at, marks, found } = file;
+		const { rows, sums, answered, check, at, marks, found } = file;
 		const differs = (what: string): Differs => ({ number: null, details: { what } });
 		if (at.row - 1 !== rows || at.byte !== file.file.bytes) return differs('rows');
+		const { [LINES]: _lines, [BLANK]: _blank, [PRINT]: _print, ...own } = sums;
 		const counted = { ...prefixed(MARK, marks), ...prefixed(FOUND, found) };
-		if (!sameSums(check, { ...sums, ...counted })) return differs('sums');
+		if (!sameSums(check, { ...sums, ...counted, ...prefixed(COMES_IN, sumsWith(own, answered)) }))
+			return differs('sums');
 		// Every line of the file is a heading's, a blank one or a row's.
 		const above = BigInt(firstPlace(file).line - 1);
 		const lines = [LINES, BLANK].reduce((sum, key) => sum + BigInt(sums[key] ?? 0), above);

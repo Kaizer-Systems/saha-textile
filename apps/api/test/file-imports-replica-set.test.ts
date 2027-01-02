@@ -212,6 +212,45 @@ describe.skipIf(!hasMongoEnv())('a file brought in through two copies (integrati
 		expect(await seen(id)).toEqual(shown(file));
 	});
 
+	it('knows what comes in, however many answer one row at one moment, and when a server stops in between', async () => {
+		const { id } = await placed(madeFile(44, 40), 'eb_4');
+		const { comesIn } = madeKind({ written });
+		/** What the answers change, added up anew from every row somebody may answer. */
+		const rightNow = async () => {
+			const { rows, total } = await one.service.listed(id, 1, MAY);
+			expect(rows).toHaveLength(total);
+			const changed = rows.map((row) => (comesIn(row).amount ?? 0n) - BigInt(row.sums.amount ?? 0));
+			const file = (await imports.find(id)) as FileImport;
+			expect(BigInt(file.answered.amount ?? 0)).toBe(changed.reduce((sum, paise) => sum + paise, 0n));
+			return file;
+		};
+		const { rows } = await one.service.listed(id, 1, MAY);
+		expect(rows.length).toBeGreaterThan(3);
+		for (const [place, { row }] of rows.entries()) {
+			const ends = await raceAtOnce(4, (at) =>
+				(at % 2 ? one : other).service.answer(id, row, { amount: String(place * 1_000 + at) }, MAY),
+			);
+			expect(done(ends).length).toBeGreaterThan(0);
+			await rightNow();
+		}
+		const before = await rightNow();
+		const ending = copy({
+			withTransaction: (work, options) =>
+				transactions.withTransaction(async (context) => {
+					await work(context);
+					throw new Error('the server went away');
+				}, options),
+		});
+		await expect(ending.service.answer(id, rows[0]?.row ?? 0, { amount: '77' }, MAY)).rejects.toThrow('went away');
+		expect(await rightNow()).toEqual(before);
+
+		await one.service.bringIn(id, before.choices, MAY);
+		await worker()(going);
+		expect(await one.rounds.lastSteps(new Date())).toBe(1);
+		const sum = (await seen(id)).reduce((all, { amount }) => all + BigInt(amount), 0n);
+		expect(sum).toBe(BigInt(before.sums.amount ?? 0) + BigInt(before.answered.amount ?? 0));
+	});
+
 	it('leaves nothing of a file given up while it is being brought in', async () => {
 		const { id, choices } = await placed(madeFile(43, 200), 'eb_3');
 		await one.service.bringIn(id, choices, MAY);

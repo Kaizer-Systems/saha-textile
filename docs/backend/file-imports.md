@@ -53,10 +53,15 @@ What may follow from what stands in one table, `IMPORT_TABLE` (`import-table.ts`
 
 - the rows and the bytes of the file, and its lines: the heading's, the blank ones and the rows';
 - every sum the kind keeps, as whole paise of any length;
+- what the rows come in with, and what the person was shown before **Bring in**;
 - how often each mark came up;
 - the first and the last row of what waited and of what was written.
 
 Any difference stops the import, and nothing of it counts. There is no way round the check.
+
+## What the file says and what comes in
+
+The record holds two sums. `sums` is the file's own, as it was read; a row that has to be answered, or has no amount, is nil in it. `answered` is what people's answers change: for each answered row what it comes in with (`comesIn`), less what was read from it. Both together are what comes in. `answered` is written in the same step as the answer, from the row as it stood before, so an answer that is changed or typed again as the file has it is never counted twice. Show both to the person before **Bring in**.
 
 ## Nobody else waits for it
 
@@ -84,7 +89,7 @@ A database whose disk is full ends itself ([When the disk is full](../deployment
 A kind has two parts. Both name the same `kind`.
 
 1. **Its work**, in the worker (`ImportWork`): how a row is read, what it is matched to, where it is written, what should stand there, how the database adds it up, and how it is taken away. `read` must give the same for the same row each time, since the file is read twice. Put it into `works` in `media-worker.ts`.
-2. **Its last step**, in the API (`ImportKindHere`): `count` and `uncount` with their lines in the edit log, which columns and answers fit, and the right a person needs. Call `FileImportsService.onLastStep` from the module's `onModuleInit`.
+2. **Its last step**, in the API (`ImportKindHere`): `count` and `uncount` with their lines in the edit log, which columns and answers fit, what a row comes in with, and the right a person needs. Call `FileImportsService.onLastStep` from the module's `onModuleInit`.
 
 The kind's own route begins an import with `FileImportsService.start`, after it has looked at the record the file is for. Name that record's place kind in `IMPORT_PLACE` (`place-resolvers.ts`), so a file belongs to the location its record does. From then on the routes under [`/admin/file-imports`](/api/route-inventory) serve every kind.
 

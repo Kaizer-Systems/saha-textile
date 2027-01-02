@@ -390,7 +390,7 @@ export class Hands implements TransactionManagerPort {
 			const stands = this.database.read<FileImportRow>(key, this.stepOf(context));
 			if (!stands || !isShown(stands)) return null;
 			await this.write(() => this.database.put(key, { ...stands, answer }, this.stepOf(context)));
-			return { first: stands.needs && stands.answer === null };
+			return stands;
 		},
 		listed: async (id, { page, pageSize }) => {
 			const waiting = this.database.rowsOf(id).filter(isShown);
@@ -506,7 +506,8 @@ export type MadeKind = ImportWork & ImportCounting & { refuse: FileImportTrouble
 /**
  * The made kind: a name and an amount in each row. An amount that isn't one has to be answered, and so has a name that
  * begins with "Ask"; a name that begins with "New" comes up when the rows are looked up, and of a name that comes more than
- * once each row knows which time it is. `{ leaveOut: true }` leaves a row out: it is written with nothing in it.
+ * once each row knows which time it is. `{ leaveOut: true }` leaves a row out: it is written with nothing in it; `name` and
+ * `amount` (in paise) stand in the place of what was read.
  */
 export function madeKind(
 	hands: { readonly written: WrittenThings },
@@ -516,7 +517,11 @@ export function madeKind(
 	const thingOf = ({ row, values, answer }: FileImportRow, importId: string): WrittenThing => {
 		const out = answer?.says.leaveOut === true;
 		const name = typeof answer?.says.name === 'string' ? answer.says.name : String(values.name);
-		return { importId, row, name: out ? '' : name, amount: out ? '0' : String(values.amount ?? 0) };
+		return { importId, row, name: out ? '' : name, amount: String(amountOf({ values, answer })) };
+	};
+	const amountOf = ({ values, answer }: Pick<FileImportRow, 'values' | 'answer'>): bigint => {
+		if (answer?.says.leaveOut === true) return 0n;
+		return BigInt(String(answer?.says.amount ?? values.amount ?? 0));
 	};
 	const textOf = ({ name, amount }: WrittenThing) => `${name} ${amount}`;
 	const kind: MadeKind = {
@@ -527,7 +532,9 @@ export function madeKind(
 		columnsFit: (columns, heading) =>
 			Object.keys(columns).sort().join() === 'amount,name' &&
 			Object.values(columns).every((column) => column >= 0 && column < heading.length),
-		answerFits: ({ name, leaveOut }) => leaveOut === true || typeof name === 'string',
+		answerFits: ({ name, amount, leaveOut }) =>
+			leaveOut === true || typeof name === 'string' || typeof amount === 'string',
+		comesIn: (row) => ({ amount: amountOf(row) }),
 		read(raw: RawRow, file): ReadRow {
 			failsAt([file.at.row], 'read');
 			const { name = 0, amount = 1 } = file.columns ?? {};
@@ -575,8 +582,7 @@ export function madeKind(
 			);
 		},
 		expected(row, file) {
-			const thing = thingOf(row, file.id);
-			return { text: textOf(thing), sums: { amount: BigInt(thing.amount) } };
+			return textOf(thingOf(row, file.id));
 		},
 		async written(file, from, to) {
 			const things = (await hands.written.of(file.id)).map(([, thing]) => thing);

@@ -203,6 +203,8 @@ test.describe('Media page (step 1)', () => {
 		await shot(page, 'a30-zip-box');
 		await page.locator('#fm_zip_box_cancel').click();
 		await expect(box).toHaveCount(0, { timeout: 10_000 });
+		// A status read may still be on its way; the page closing under it failed a case that had passed (CI, 2 Jan).
+		await page.unrouteAll({ behavior: 'ignoreErrors' });
 	});
 
 	test('photo types the browser cannot draw: a PSD with no type and an SVG are photos, measured from their header (step 5)', async ({

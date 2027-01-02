@@ -34,8 +34,12 @@ import { AuthStore } from '@core/state/auth.store';
 import { ErrorService } from '@data-access/services/error.service';
 import { NotificationService } from '@data-access/services/notification.service';
 import { TitleCaseDirective } from '@shared/directives/title-case.directive';
+import { MadeFrom } from '@shared/util/made-from';
+import { refusedField } from '@shared/util/said-refusals';
 
 import { PersonPlaces, type PlacesDraft } from '../person-places/person-places';
+
+import type { AdminUserUpdate } from '@saha-textile/contracts';
 
 /** One tick of the extra-permissions popup, with why it can or cannot be ticked. */
 interface ExtraTick {
@@ -52,6 +56,14 @@ interface ExtraTick {
 	notYours: boolean;
 }
 
+/** What Edit user's own boxes hold; the locations are their card's. */
+interface PersonBoxes {
+	firstName: string;
+	surname: string;
+	roleId: string | null;
+	active: boolean;
+}
+
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /**
@@ -66,9 +78,10 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
  * - **Extras only add.** They are picked module by module in a popup. What the role gives is ticked and greyed;
  *   a permission not in use yet, or one the giver does not hold, cannot be ticked.
  * - **Add user** sends one invitation carrying everything; nothing exists until the person accepts.
- * - **Edit user** saves each part as its own step on the server (names, role, locations, on or off), in that
- *   order, and stops at the first refusal with the server's reason in words: the last active Administrator can
- *   never be switched off or lose the role. Extras are given and taken away at once.
+ * - **Edit user** saves what was changed (names, role, locations, on or off) in one request and one step on the
+ *   server: all of it, or none of it. A refusal is shown at the part it is about, in words, and what was typed
+ *   stays: the last active Administrator can never be switched off or lose the role. Extras are given and taken
+ *   away at once.
  */
 @Component({
 	selector: 'app-person-page',
@@ -146,6 +159,23 @@ export class PersonPage {
 	readonly placesDraft = signal<PlacesDraft | null>(null);
 	readonly touched = signal(false);
 	readonly busy = signal(false);
+
+	private readonly boxes = computed<PersonBoxes>(() => ({
+		firstName: this.firstName(),
+		surname: this.surname(),
+		roleId: this.roleId(),
+		active: this.active(),
+	}));
+	/** The person's account the boxes were filled from: the save names that copy. */
+	private readonly madeFrom = new MadeFrom<PersonBoxes>();
+	/** Everything the Save would send, as it stands. */
+	private readonly form = computed(() => JSON.stringify([this.boxes(), this.placesDraft()]));
+	private readonly refusal = signal<{ part: string; words: string; form: string } | null>(null);
+	/** Why the last save was refused, by the part it is about, until something on the page is changed. */
+	readonly refusedAt = computed<Record<string, string>>(() => {
+		const refusal = this.refusal();
+		return refusal?.form === this.form() ? { [refusal.part]: refusal.words } : {};
+	});
 
 	// ---- the popup's own state ----
 	readonly find = signal('');
@@ -256,20 +286,27 @@ export class PersonPage {
 	});
 
 	constructor() {
-		// Edit user: the boxes follow what the server holds, once it answers and again after each save.
+		// Edit user: the boxes follow what the server holds, until something is typed.
 		effect(() => {
 			const person = this.person();
 			if (person) untracked(() => this.fill(person));
 		});
 	}
 
-	/** Puts what the server holds into the boxes. */
+	/** Puts what the server holds into the boxes, unless something typed there waits to be saved. */
 	private fill(person: PersonAuthority): void {
+		const values: PersonBoxes = {
+			firstName: person.firstName ?? '',
+			surname: person.surname ?? '',
+			roleId: person.roles[0]?.roleId ?? null,
+			active: person.status === 'active',
+		};
 		this.email.set(person.email ?? '');
-		this.firstName.set(person.firstName ?? '');
-		this.surname.set(person.surname ?? '');
-		this.roleId.set(person.roles[0]?.roleId ?? null);
-		this.active.set(person.status === 'active');
+		if (!this.madeFrom.fillsWith({ id: person.userId, updatedAt: person.updatedAt }, values, this.boxes())) return;
+		this.firstName.set(values.firstName);
+		this.surname.set(values.surname);
+		this.roleId.set(values.roleId);
+		this.active.set(values.active);
 	}
 
 	pickRole(event: Select2UpdateEvent): void {
@@ -407,49 +444,50 @@ export class PersonPage {
 	}
 
 	/**
-	 * Edit user. Each part is its own step on the server, with its own audit row; they run in one order and stop at
-	 * the first refusal, so what was saved before it stays saved and the screen shows the server's state.
+	 * Edit user. What was changed goes in one request, and the server saves it in one step with a row in its audit trail
+	 * for each part, or refuses it whole. What was typed stays after a refusal, and after a save nobody answered: the same
+	 * press again then finds it saved.
 	 */
 	async save(): Promise<void> {
 		const person = this.person();
 		if (!person || this.busy()) return;
 		this.touched.set(true);
-		const first = this.firstName().trim();
-		const last = this.surname().trim();
-		const nameChanged = first !== (person.firstName ?? '') || last !== (person.surname ?? '');
+		const sent = this.boxes();
+		const name = { firstName: sent.firstName.trim(), surname: sent.surname.trim() };
+		const nameChanged = name.firstName !== (person.firstName ?? '') || name.surname !== (person.surname ?? '');
 		// A one-word name is a name: the surname may be empty (the staff ID is then made from the one name).
-		if (nameChanged && !first) return;
-		// What was asked for, read before the first step: each answer from the server refills the boxes.
-		const roleId = this.roleId();
-		const status = this.active() ? 'active' : 'disabled';
+		if (nameChanged && !name.firstName) return;
+		const status = sent.active ? 'active' : 'disabled';
+		const joined = person.status === 'active' || person.status === 'disabled';
+		const places = this.places()?.toSave();
+		const parts: Omit<AdminUserUpdate, 'expectedUpdatedAt'> = {
+			...(nameChanged && this.canName() ? { name } : {}),
+			...(sent.roleId && sent.roleId !== this.heldRoleId() && this.canGive() ? { roleId: sent.roleId } : {}),
+			...(places ? { places: places.change } : {}),
+			...(joined && status !== person.status && this.canName() ? { status } : {}),
+		};
+		if (!Object.keys(parts).length) {
+			this.notifier.showSuccess(this.transloco.translate('ur_nothing_to_save'));
+			return;
+		}
+		const form = this.form();
 		this.busy.set(true);
-		let saved = false;
 		try {
-			if (nameChanged && this.canName()) {
-				this.took(
-					await firstValueFrom(this.gateway.setName(person.userId, { firstName: first, surname: last })),
-				);
-				saved = true;
+			const now = await firstValueFrom(
+				this.gateway.savePerson(person.userId, {
+					...parts,
+					expectedUpdatedAt: this.madeFrom.expectedUpdatedAt,
+				}),
+			);
+			// Told before the boxes are filled again, so that the next save names the copy this one made.
+			if (this.userId() === now.userId) {
+				this.madeFrom.saved({ id: now.userId, updatedAt: now.updatedAt }, sent);
+				await places?.saved(now.places?.updatedAt ?? null);
 			}
-			if (roleId && roleId !== this.heldRoleId() && this.canGive()) {
-				this.took(await firstValueFrom(this.gateway.setRole(person.userId, roleId)));
-				saved = true;
-			}
-			if (await this.places()?.save()) saved = true;
-			if (
-				status !== person.status &&
-				(person.status === 'active' || person.status === 'disabled') &&
-				this.canName()
-			) {
-				this.took(await firstValueFrom(this.gateway.switchPerson(person.userId, status)));
-				saved = true;
-			}
-			this.notifier.showSuccess(this.transloco.translate(saved ? 'ur_saved' : 'ur_nothing_to_save'));
+			this.took(now);
+			this.notifier.showSuccess(this.transloco.translate('ur_saved'));
 		} catch (error) {
-			this.refused(error);
-			// What the server holds now, so a refused part reads as it is and not as it was typed.
-			const now = (await this.personQuery.refetch()).data;
-			if (now) this.fill(now);
+			this.refusal.set({ part: refusedField(error), words: this.refused(error), form });
 		} finally {
 			await this.queryClient.invalidateQueries({ queryKey: ['admin-users'] });
 			this.busy.set(false);
@@ -457,12 +495,14 @@ export class PersonPage {
 	}
 
 	private took(person: PersonAuthority): void {
-		this.queryClient.setQueryData(['admin-user-authority', this.userId()], person);
+		this.queryClient.setQueryData(['admin-user-authority', person.userId], person);
 	}
 
-	/** A refusal in the reader's language where it has words of its own; otherwise as the server said it. */
-	private refused(error: unknown): void {
+	/** Says a refusal in the reader's language where it has words of its own, otherwise as the server said it. */
+	private refused(error: unknown): string {
 		const key = refusalKey(error);
-		this.notifier.showError(key ? this.transloco.translate(key) : this.errors.getClientErrorMessage(error));
+		const words = key ? this.transloco.translate(key) : this.errors.getClientErrorMessage(error);
+		this.notifier.showError(words);
+		return words;
 	}
 }

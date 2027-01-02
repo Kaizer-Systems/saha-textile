@@ -64,6 +64,7 @@ export class MongoLanguageCoverageRepository implements LanguageCoverageReposito
 	private async shownPhotoIds(): Promise<string[]> {
 		const found = new Set<string>();
 		for (const owner of MEDIA_OWNER_REGISTRY) {
+			if (!owner.words) continue;
 			const filter = (SHOWN_OWNERS[owner.model.modelName] ?? {}) as TextFilter;
 			for (const id of ids(await owner.model.collection.distinct(owner.path, filter))) found.add(id);
 		}

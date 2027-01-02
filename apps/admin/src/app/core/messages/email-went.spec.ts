@@ -1,7 +1,8 @@
-import type { MessageWent } from '@saha-textile/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
 import { emailWords, sayInvited } from './email-went';
+
+import type { MessageWent } from '@saha-textile/contracts';
 
 const transloco = { translate: ((key: string) => key) as never };
 

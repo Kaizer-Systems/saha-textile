@@ -50,6 +50,8 @@ be closed once they are posted and up to date.
 - **GST**: each active GSTIN's returns for the months it was registered; a quarterly return is due for its quarter,
   named by the quarter's last month, as the GST module's periods give it.
 - **Stock count**: every active warehouse's year-end stock settled (see [The year-end stock](#the-year-end-stock)).
+- **Suspense and clearing**: every ledger under Suspense, and every clearing ledger: each payment gateway's own, a
+  payment method's own, Payment gateway clearing, UPI and card clearing, and Cash on delivery with couriers.
 
 ### What is settled on the page itself
 
@@ -282,7 +284,12 @@ a deed authorises, from its date).
 What it posts, at the head office (the first location made): interest, remuneration and the share each debited to
 their appropriation ledgers (`interest_on_partners_capital`, `partners_remuneration`, `partners_profit_share`),
 each partner's current account credited (capital account when capital is fluctuating), and the TDS taken from it
-to `tds_payable_partners`. The firm's chart version 3 adds the last two ledgers; the appropriation account's
+to `tds_payable_partners`. In the same transaction each partner's TDS is kept as a deduction (source `partnerShare`,
+under the year, the run and the partner), dated the year's last day, with the partner's PAN from Settings › Company.
+It is then due, paid by a challan and listed in the 26Q working as a supplier's is ([TDS](./tds.md)). When the closing
+entries are posted again, a deduction whose figures are the same is left as it stands, with its challan; any other is
+marked undone and a new one kept. A partner who left is held in an earlier deed only, which has no PAN: their line in
+the working has none, and it is filled in when the return is filed. The firm's chart version 3 adds the last two ledgers; the appropriation account's
 version 2 shows the share of profit and the balance carried as lines of their own.
 
 ### A proprietor's and a company's profit

@@ -548,6 +548,14 @@ export class AdminOrdersController {
 
 	@AtPlace('order', 'act')
 	@Post(':id/requests/:requestId/send')
+	@AddsOnce<AdminOrdersController>('paymentRequestMessage', ({ paymentRequests }, { id, params, body }) =>
+		paymentRequests.messageSent(
+			String(params.id),
+			String(params.requestId),
+			(body as PaymentRequestSendWrite).channel,
+			id,
+		),
+	)
 	@HttpCode(200)
 	@RequirePermissions('order.send')
 	@ApiOperation({

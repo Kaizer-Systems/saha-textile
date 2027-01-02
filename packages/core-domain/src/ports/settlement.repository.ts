@@ -25,7 +25,14 @@ export interface SettlementRepository {
 	 * `PayoutHeldError` when a payout already holds one, so two imports of one file at once make one payout.
 	 */
 	insert(settlement: Settlement, context?: TransactionContext): Promise<void>;
-	get(id: string): Promise<Settlement | null>;
+	get(id: string, context?: TransactionContext): Promise<Settlement | null>;
+	/** A-11: standing payouts with money still waiting in Suspense for its payments, oldest first. */
+	waiting(): Promise<Settlement[]>;
+	/**
+	 * A-11: saves a payout whose waiting row was cleared, only while it stands with as much waiting as was read
+	 * (`waitingPaise`). False when somebody cleared a row or undid it first: nothing is changed then.
+	 */
+	saveCleared(settlement: Settlement, waitingPaise: number, context: TransactionContext): Promise<boolean>;
 	/**
 	 * A page of one kind's payouts in the period (only those that differ, for `show: 'differences'`), and the counts.
 	 * Revision 11 (K8): with `query.locationId`, only that store's payouts and those matched to `machineIds`.

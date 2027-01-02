@@ -141,6 +141,16 @@ from the first print. Release step `0079-suppliers-kept-on-purchase-papers` give
 from the supplier record as it stands when it runs (`copied: 'atMigration'`), and lists the papers whose supplier
 changed after they were issued.
 
+### Purchase orders sent by email
+
+**Send** emails the order's PDF through a connected mailbox, or downloads it and marks the order sent.
+
+1. The email is finished first: a missing recipient, a mailbox the person may not send from or a file over the size is said before anything is saved.
+2. One database step saves the order as sent, its line in the history and the message's row in the mailbox outbox ([Drafts and Undo Send](./inbox-and-mailboxes.md#drafts-and-undo-send)).
+3. The message goes right after that step. **Send** pressed twice, or again after a lost answer, sends one message.
+
+When the mailbox refuses the message, the page shows the reason and the order says again what it said before: one sent for the first time is a draft, and one sent before keeps its earlier sending. The same happens when the message is given up later, for example after Gmail was too busy three times. The order's history then says that the email could not be sent. An order that changed in between (cancelled, goods received) stays as it is.
+
 ### Purchase orders that wait for goods
 
 An order cannot be cancelled or closed short while a draft or checked purchase entry names it
@@ -413,9 +423,11 @@ Stock › All stock (`GET /admin/stock`, `StockService.list`) shows one row per 
 | In orders     | Pieces kept for orders that are not invoiced yet                                                                                                                                                                                      |
 | Free to sell  | On hand less held and kept for orders                                                                                                                                                                                                 |
 | Sold, to ship | Pieces sold on a tax invoice that no parcel has taken (`soldToShip`). They left On hand on the invoice's day, so they are in none of the other columns, although the pieces are still in the building until the courier collects them |
-| Status        | In stock, Low stock, Out of stock or Made to order                                                                                                                                                                                    |
+| Status        | In stock, Low stock, Out of stock or Made to order, by Free to sell. The Low and Out tiles, buttons and the reorder list count the same way                                                                                           |
 | Value at cost | On hand at the cost of its layers, for a reader who may see cost                                                                                                                                                                      |
 | Last received | The day of the newest cost layer with its age under it, and the oldest piece's age when an older piece is still there (red past 180 days)                                                                                             |
+
+**Free to sell** means the same everywhere in the admin: this list with its tiles and buttons, Stock by location, the reorder list, the Adjust window and its line in the log, Product Stock Report on the home Dashboard, and Running out soon in Insights. The shop's own figure, which its badges and its Back in stock date follow, also leaves out the free pieces at locations whose stock stays off the website (`websiteFreeToSell`).
 
 **Being checked** (`beingChecked`) is the pieces on a started stock-out note (printed, or with a piece marked) that is still open; a piece left out is not counted. They are inside On hand and In orders. **Sold, to ship** is worked out by core's `soldToShip` each time the list is read: for every order that is Placed, Processing, Packed, Shipped or Out for delivery and has a stock-out note that became a tax invoice, the pieces that note sold, less the pieces of the same line already in a parcel. Nothing is stored for either figure, so they cannot differ from the notes and parcels. The **Sold, to ship** button keeps the list to items with such pieces and shows how many pieces there are (a cut of fabric counts as one). The export carries both figures and the oldest piece's age.
 

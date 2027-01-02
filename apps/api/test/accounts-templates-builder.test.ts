@@ -143,6 +143,12 @@ describe('Save draft, changes and Publish (AT3)', () => {
 				await service.publish('CH-FIRM', { expectedUpdatedAt: saved.updatedAt }, null).catch((e: unknown) => e),
 			),
 		).toEqual(['template_dates_overlap', 'template_unknown_group:stray']);
+		// From the copy opened before that save: what stands in the newer draft is not this person's to hear about.
+		expect(
+			refusal(
+				await service.publish('CH-FIRM', { expectedUpdatedAt: firm.updatedAt }, null).catch((e: unknown) => e),
+			),
+		).toEqual(['template_changed']);
 		const rcm = (await service.get('RS-RCM')) as AccountsTemplate;
 		await routes.saveDraft(
 			'RS-RCM',

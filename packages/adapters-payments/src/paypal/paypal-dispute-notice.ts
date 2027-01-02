@@ -1,6 +1,18 @@
 import { istDay } from '@saha-textile/core-domain';
 
-import type { DisputeNotice } from './payment-disputes.service';
+/** A dispute as the order's draft takes it: what the API reads of a PayPal event, none of PayPal's own shapes in it. */
+export interface PayPalDisputeNotice {
+	gateway: 'paypal';
+	caseId: string;
+	/** The capture the dispute is about. */
+	paymentReference: string;
+	amount: number;
+	currency: string;
+	reason: string;
+	kind: 'dispute' | 'chargeback';
+	source: 'webhook';
+	openedOn: string;
+}
 
 /** The parts of a PayPal webhook event a dispute notice reads. */
 export interface PayPalDisputeEvent {
@@ -27,7 +39,7 @@ export function isDisputeEvent(type: string): boolean {
  * What a PayPal dispute event or a capture reversal says, for a draft staff confirm (30 Nov 2026). A dispute names the
  * capture it is about; a reversal (a bank chargeback) links up to it. Null when the event lacks what a draft needs.
  */
-export function paypalDisputeNotice(event: PayPalDisputeEvent, now: Date): DisputeNotice | null {
+export function paypalDisputeNotice(event: PayPalDisputeEvent, now: Date): PayPalDisputeNotice | null {
 	const resource = event.resource ?? {};
 	const reversal = event.event_type === 'PAYMENT.CAPTURE.REVERSED';
 	const caseId = reversal ? resource.id : resource.dispute_id;

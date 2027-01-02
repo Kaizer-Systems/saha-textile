@@ -3,13 +3,14 @@ import { FormControl, Validators, ReactiveFormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { ModalDismissReasons, NgbModal } from '@ng-bootstrap/ng-bootstrap';
-import type { MessageWent } from '@saha-textile/contracts';
 
 import { emailWords } from '@core/messages/email-went';
 import { IAdminQuestionRow } from '@data-access/interfaces/questions-answers.interface';
 import { NotificationService } from '@data-access/services/notification.service';
 import { QuestionsAnswersService } from '@data-access/services/questions-answers.service';
 import { Button } from '@shared/ui/button/button';
+
+import type { MessageWent } from '@saha-textile/contracts';
 
 @Component({
 	selector: 'app-answers-modal',

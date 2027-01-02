@@ -528,7 +528,11 @@ describe('a sale entered from a paper book', () => {
 			NOW.toISOString(),
 			expect.anything(),
 			{ number: 'HB/0041' },
+			expect.any(Function),
 		);
+		// The payments are saved after the bill, in the same step: it is told them, and that nothing is due.
+		const paid = issueAtCounter.mock.lastCall?.at(-1) as unknown as () => Promise<unknown>;
+		expect(await paid()).toEqual({ payments: [{ method: 'cash', amountINR: 1900 }], dueINR: 0 });
 		expect(saved).toMatchObject([
 			{ receivedOn: '2026-11-20', receiptNumber: null, ledgerId: 'led_till_leaf', amountINR: 1900 },
 		]);

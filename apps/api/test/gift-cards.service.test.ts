@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { refusedDay } from './date-rules-memory';
 import { giftCardHarness, giftOrder, orderCard } from './gift-card-store';
+import { wholeRound } from './waiting-messages-copy';
 
 /** Gift cards (brief "Gift cards", approved 7 Dec 2026): issuing, adding, checkout, refunds, lapses, reminders. */
 
@@ -313,6 +314,18 @@ describe('issuing the cards a paid order bought', () => {
 		expect(await broken.service.sendScheduled(unsent.id, NOW)).toBe(false);
 		(broken.store.cards.get(unsent.id) as { secret: { codeSealed: string | null } }).secret.codeSealed = null;
 		expect(await broken.service.sendScheduled(unsent.id, NOW)).toBe(false);
+	});
+
+	it('sends a card that names no order, and then has no order to deliver', async () => {
+		const made = giftCardHarness();
+		made.notices.sendCard.mockResolvedValueOnce(false);
+		const { card } = await issued(made);
+		const row = made.store.cards.get(card.id) as { card: GiftCard };
+		row.card = { ...row.card, orderId: null };
+		const before = structuredClone(made.orders.get('ord_1'));
+		expect(await made.service.sendScheduled(card.id, LATER(1))).toBe(true);
+		expect((await made.store.getCard(card.id))?.sentAt).toBe(LATER(1).toISOString());
+		expect(made.orders.get('ord_1')).toEqual(before);
 	});
 });
 
@@ -1398,23 +1411,61 @@ describe('the admin', () => {
 			expect.anything(),
 			expect.objectContaining({ email: 'priya@example.com', mobile: null, self: false }),
 		);
-		expect(made.log.append).toHaveBeenCalledWith('adm_1', 'giftCard.resend', 'giftCard', card.id, [], {
-			last4: card.last4,
-		});
+		const line = ['adm_1', 'giftCard.resend', 'giftCard', card.id, [], { last4: card.last4 }, { session: 'tx' }];
+		expect(made.log.append).toHaveBeenCalledWith(...line);
 		made.notices.sendCard.mockResolvedValueOnce(false);
 		await expect(made.service.resend(card.id, { id: null, name: null }, NOW)).rejects.toMatchObject(
 			refusal('gift_card_not_sent'),
 		);
-		// A holder the shop no longer knows: no address, nothing sent.
+		// A holder the shop no longer knows: no address, nothing sent, and nothing said of it in the edit log.
 		made.customers.delete('cus_1');
-		made.notices.sendCard.mockResolvedValueOnce(false);
+		const [sends, lines] = [made.notices.sendCard.mock.calls.length, made.log.append.mock.calls.length];
 		await expect(made.service.resend(card.id, { id: null, name: null }, NOW)).rejects.toMatchObject(
 			refusal('gift_card_not_sent'),
 		);
+		expect(made.notices.sendCard).toHaveBeenCalledTimes(sends);
+		expect(made.log.append).toHaveBeenCalledTimes(lines);
 		await made.service.block(card.id, 'Lost', { id: 'adm_1', name: null }, NOW);
 		await expect(made.service.resend(card.id, { id: null, name: null }, NOW)).rejects.toMatchObject(
 			refusal('gift_card_cannot_resend'),
 		);
+	});
+
+	it('sends a card again once for each press, and from another copy when the server stopped after saving it', async () => {
+		const made = giftCardHarness();
+		const { card } = await issued(made);
+		const staff = { id: 'adm_1', name: null };
+		const keys = () =>
+			(made.notices.sendCard.mock.calls as unknown as [GiftCard, { again?: string }][]).map(([, to]) => to.again);
+		await made.service.resend(card.id, staff, NOW);
+		await made.service.resend(card.id, staff, NOW);
+		const [first, one, two] = keys();
+		expect([first, one === two, made.waiting.rows.size]).toEqual([undefined, false, 0]);
+		// The same press again finds the key of the first.
+		await made.service.resent(card.id, String(one), NOW);
+		expect(keys().at(-1)).toBe(one);
+
+		const round = async () => {
+			for (const row of made.waiting.rows.values()) row.heldUntil = 0;
+			await made.waiting.service.round(wholeRound);
+		};
+		const stopped = async () => {
+			made.notices.sendCard.mockRejectedValueOnce(new Error('the server stopped'));
+			await expect(made.service.resend(card.id, staff, NOW)).rejects.toThrow('the server stopped');
+		};
+		await stopped();
+		const [row] = [...made.waiting.rows.values()];
+		expect(row).toMatchObject({ kind: 'gift_card', recordId: card.id, about: { last4: card.last4 } });
+		await round();
+		expect([keys().at(-1), made.waiting.rows.size]).toEqual([row?.id, 0]);
+		// A card stopped meanwhile, or gone, isn't sent late.
+		await stopped();
+		await made.service.block(card.id, 'Lost', staff, NOW);
+		const sends = keys().length;
+		await round();
+		await made.waiting.service.keep({ id: 'late', kind: 'gift_card', recordId: 'gc_gone', about: {} }, {});
+		await round();
+		expect([keys().length, made.waiting.rows.size]).toEqual([sends, 0]);
 	});
 
 	it('blocks a card at once, holder or not, once', async () => {

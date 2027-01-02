@@ -117,6 +117,7 @@ function harness(options: Options = {}) {
 		{
 			refuseNotOffered: async () => undefined,
 			check: async (input: { countryCode: string }) => ({ ...input, country: input.countryCode, state: '' }),
+			keepFromOrder: async () => undefined,
 		} as never,
 		{
 			tryCart: vi.fn(async () => ({

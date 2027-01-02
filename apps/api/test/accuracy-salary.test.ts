@@ -337,7 +337,7 @@ describe.skipIf(!canRun())('income tax and TDS on salary through a year, with a 
 		});
 	}, 300_000);
 
-	it('shows the TDS on the payslip and in the quarter’s 24Q', async () => {
+	it('shows the TDS on the payslip and in the quarter’s TDS return', async () => {
 		const returns = service(app, PayrollReturnsService);
 		const slip = await returns.payslip('2026-10', ids.bina);
 		expect(slip.grossPaise).toBe(rs(224_601));
@@ -350,7 +350,7 @@ describe.skipIf(!canRun())('income tax and TDS on salary through a year, with a 
 			]),
 		);
 		const file = await returns.file('tds', '2026-10');
-		expect(file.fileName).toBe('24Q-2026-10-to-2026-12.csv');
+		expect(file.fileName).toBe('Form-138-2026-10-to-2026-12.csv');
 		const lines = file.text.trim().split(/\r?\n/);
 		expect(lines).toEqual(
 			expect.arrayContaining([

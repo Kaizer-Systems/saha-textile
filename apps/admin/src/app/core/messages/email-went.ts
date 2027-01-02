@@ -1,7 +1,6 @@
+import type { NotificationService } from '@data-access/services/notification.service';
 import type { TranslocoService } from '@jsverse/transloco';
 import type { MessageWent } from '@saha-textile/contracts';
-
-import type { NotificationService } from '@data-access/services/notification.service';
 
 /** The admin's words for a message that is on its way, and for one the provider refused. */
 export const WENT_WORDS = { waiting: 'cofr_state_waiting', failed: 'ord_request_failed' } as const;

@@ -113,6 +113,17 @@ export const SettlementRow = SettlementRowWrite.omit({ payoutReference: true, da
 	 * `paymentId` stays null, so the refunded payment is never read as paid by this payout.
 	 */
 	refundDocument: SettlementRefundDocument.nullable().optional(),
+	/**
+	 * A-11: a gateway's or courier's row that matched no payment when its payout was booked: its money waits in Suspense
+	 * ("Payouts not matched"). `cleared`: its payment was found since, and the entry that took the money out of Suspense
+	 * (null: the payout itself was saved before the books were set up). Left out: nothing of this row ever waited.
+	 */
+	waiting: z
+		.object({
+			paise: z.number().int().positive(),
+			cleared: z.object({ on: IsoDate, at: IsoDateTime, voucherId: Id.nullable() }).nullable().default(null),
+		})
+		.optional(),
 });
 export type SettlementRow = z.infer<typeof SettlementRow>;
 
@@ -146,6 +157,8 @@ export const Settlement = z.object({
 	differingRows: z.number().int().nonnegative().default(0),
 	/** Rows matched to an order payment (a card machine's: to card sales on their day). */
 	matched: z.number().int().nonnegative(),
+	/** A-11: what of it still waits in Suspense for its payments, the sum of its rows' (left out: nothing ever waited). */
+	waitingPaise: z.number().int().nonnegative().optional(),
 	/** A card machine's store. */
 	locationId: Id.nullable().default(null),
 	/** Revision 9 (F5): the gateway's, provider's or courier's row in Payment methods. */

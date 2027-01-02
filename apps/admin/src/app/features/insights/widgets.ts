@@ -423,7 +423,7 @@ export const WIDGETS: readonly WidgetDef[] = [
 		table: ({ w, lang }, d) => ({
 			columns: [
 				col(w, 'ins_saree'),
-				col(w, 'ins_in_stock', 'number'),
+				col(w, 'free_to_sell', 'number'),
 				col(w, 'ins_sells_a_week', 'number'),
 				col(w, 'ins_lasts_days', 'number'),
 				col(w, 'ins_supplier_takes', 'number'),

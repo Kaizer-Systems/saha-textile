@@ -258,7 +258,9 @@ export function noticeItems(
 	});
 }
 
-const waitingId = (orderId: string, template: string, place: string): string => `order:${orderId}:${template}:${place}`;
+/** The id a message of an order waits under until it is sent, by which the order's history finds it. */
+export const noticeWaitingId = (orderId: string, template: string, place: string): string =>
+	`order:${orderId}:${template}:${place}`;
 
 type HistoryMessage = Order['history'][number]['messages'][number];
 const isPlaced = (message: HistoryMessage): message is HistoryMessage & PlacedOrderNotice =>
@@ -326,13 +328,13 @@ export class OrderNoticesService {
 		// The waiting ones are read first: a message leaves that list only once the outbox has it, so one sent between
 		// the two reads is found in the outbox.
 		const waiting = await this.waiting.stillWaiting(
-			placed.map(({ template, place }) => waitingId(id, template, place)),
+			placed.map(({ template, place }) => noticeWaitingId(id, template, place)),
 		);
 		const statuses = await this.outcomes.statusesOf(placed.map((message) => orderNoticeKey(id, message)));
 		const wentOf = (message: PlacedOrderNotice): MessageWent => {
 			const status = statuses[orderNoticeKey(id, message)];
 			if (status) return messageWent(status);
-			return waiting.includes(waitingId(id, message.template, message.place)) ? 'waiting' : 'not_sent';
+			return waiting.includes(noticeWaitingId(id, message.template, message.place)) ? 'waiting' : 'not_sent';
 		};
 		return history.map((entry) => ({
 			...entry,
@@ -372,7 +374,7 @@ export class OrderNoticesService {
 			const at = place ?? statusNoticePlace(order, template);
 			await this.waiting.keep(
 				{
-					id: waitingId(order.id, template, at),
+					id: noticeWaitingId(order.id, template, at),
 					kind: 'order',
 					recordId: order.id,
 					about: { ...names, template, place: at },
@@ -395,7 +397,7 @@ export class OrderNoticesService {
 		for (const template of templates) {
 			const at = place ?? statusNoticePlace(order, template);
 			if ((await this.deliver(order, template, facts, at)) === 'done')
-				await this.waiting.done(waitingId(order.id, template, at));
+				await this.waiting.done(noticeWaitingId(order.id, template, at));
 		}
 	}
 

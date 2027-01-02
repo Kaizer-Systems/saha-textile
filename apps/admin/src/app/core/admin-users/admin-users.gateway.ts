@@ -8,6 +8,7 @@ import type {
 	AdminUserListQuery,
 	AdminUserListResponse as PeopleListResponse,
 	AdminUserLocationsWrite,
+	AdminUserUpdate,
 	MessageWent,
 	Role,
 } from '@saha-textile/contracts';
@@ -24,8 +25,16 @@ export type InviteToSend = Pick<AdminInviteRequest, 'email' | 'firstName' | 'sur
 	places?: AdminUserLocationsWrite;
 };
 export type PendingInvite = AdminInviteView;
-export type InviteSent = { id: string; staffId: string | null; expiresAt: string; emailStatus: MessageWent };
-export type InviteSentAgain = { sent: boolean; emailStatus: MessageWent };
+export interface InviteSent {
+	id: string;
+	staffId: string | null;
+	expiresAt: string;
+	emailStatus: MessageWent;
+}
+export interface InviteSentAgain {
+	sent: boolean;
+	emailStatus: MessageWent;
+}
 export type RoleWithPermissions = Role;
 /** The roles and extra permissions the signed-in person may give, as the server's own grant rules work them out. */
 export type Givable = AdminGivableResponse;
@@ -118,15 +127,15 @@ export abstract class AdminUsersGateway {
 	/** One person: role, extras, locations and what it all comes to. */
 	abstract person(userId: string): Observable<PersonAuthority>;
 
-	/** Gives a person their one role; the role held ends and the level follows, in one step on the server. */
-	abstract setRole(userId: string, roleId: string): Observable<PersonAuthority>;
+	/**
+	 * Edit user's Save: what was changed of the names, the role, the locations and on or off, as one step on the server.
+	 * A refusal names the part it is about, and nothing of the others is saved then.
+	 */
+	abstract savePerson(userId: string, change: AdminUserUpdate): Observable<PersonAuthority>;
 
 	abstract giveExtras(userId: string, codes: string[]): Observable<PersonAuthority>;
 
 	abstract takeExtraAway(userId: string, code: string): Observable<PersonAuthority>;
-
-	/** First name and surname; an account without a staff ID gets one from them. */
-	abstract setName(userId: string, name: { firstName: string; surname: string }): Observable<PersonAuthority>;
 
 	/** Switches a person on or off. Refused for the last active Administrator and for one's own account. */
 	abstract switchPerson(userId: string, status: 'active' | 'disabled'): Observable<PersonAuthority>;

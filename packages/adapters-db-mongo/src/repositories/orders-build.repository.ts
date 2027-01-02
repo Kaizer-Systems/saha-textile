@@ -270,6 +270,10 @@ function withinReach(
  * Outside a transaction this is null and the read is an ordinary one.
  */
 const joined = () => sessionFrom() ?? null;
+/** Every stored status of an order that has neither reached its buyer, come back, nor been cancelled. */
+const UNFINISHED_ORDER_STATUSES = STANDING_ORDER_STATUSES.filter(
+	(status) => status !== 'delivered' && status !== 'not_delivered',
+);
 
 export class MongoAdminOrderRepository implements AdminOrderRepository {
 	/**
@@ -340,6 +344,25 @@ export class MongoAdminOrderRepository implements AdminOrderRepository {
 			'lines.held': true,
 		})
 			.sort({ createdAt: -1 })
+			.lean<OrderDoc[]>()
+			.exec();
+		return docs.map(toOrder);
+	}
+
+	async listUnsettledOfCustomer(customerId: string): Promise<Order[]> {
+		const docs = await OrderModel.find({
+			'buyer.customerId': customerId,
+			// A business's order and its money are the business account's, whoever placed it.
+			'buyer.kind': { $ne: 'business' },
+			$or: [
+				{ status: { $in: UNFINISHED_ORDER_STATUSES } },
+				{ 'balance.onItsWayINR': { $gt: 0 } },
+				{ 'balance.paidAheadINR': { $gt: 0 } },
+				{ 'balance.heldINR': { $gt: 0 } },
+			],
+		})
+			.sort({ createdAt: 1, _id: 1 })
+			.session(joined())
 			.lean<OrderDoc[]>()
 			.exec();
 		return docs.map(toOrder);

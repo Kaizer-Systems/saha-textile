@@ -231,6 +231,46 @@ describe.skipIf(!hasMongoEnv())('settlements (integration, rs0)', () => {
 		expect(await payments.findById('stl_claim')).toMatchObject({ amountINR: 1, state: 'received' });
 	});
 
+	it('lists the standing payouts with money waiting in Suspense, and saves a cleared row only over the copy it was read from (A-11)', async () => {
+		const [matched] = settlement('w0').rows;
+		const row = { ...(matched as Settlement['rows'][number]), orderId: null, orderNumber: null, paymentId: null };
+		const waits = (id: string, date: string, over: Partial<Settlement> = {}) =>
+			settlement(id, {
+				date,
+				matched: 0,
+				waitingPaise: 100,
+				rows: [{ ...row, waiting: { paise: 100, cleared: null } }],
+				...over,
+			});
+		await repo.insert(waits('w2', '2026-12-05'));
+		await repo.insert(waits('w1', '2026-12-04'));
+		await repo.insert(waits('w3', '2026-12-03', { waitingPaise: 0 }));
+		await repo.insert(waits('w4', '2026-12-02'));
+		const mark = { on: '2026-12-06', reason: 'the wrong file', at, by: null, voucherId: null };
+		await tx.withTransaction((context) => repo.markUndone('w4', mark, context));
+		expect((await repo.waiting()).map((payout) => payout.id)).toEqual(['w1', 'w2']);
+
+		const read = (await repo.get('w1')) as Settlement;
+		const cleared = { on: '2026-12-06', at, voucherId: 'jv_9' };
+		const next: Settlement = {
+			...read,
+			rows: [{ ...(matched as Settlement['rows'][number]), waiting: { paise: 100, cleared } }],
+			matched: 1,
+			expectedPaise: 98,
+			waitingPaise: 0,
+			// Nothing else of the payout is written here.
+			fileName: 'another.csv',
+		};
+		const save = (payout: Settlement) => tx.withTransaction((context) => repo.saveCleared(payout, 100, context));
+		expect([await save(next), await save(next)]).toEqual([true, false]);
+		expect(await repo.get('w1')).toEqual({ ...next, fileName: 'payouts.csv' });
+		expect((await repo.waiting()).map((payout) => payout.id)).toEqual(['w2']);
+		expect((await repo.paidOutOf(['pay_1'])).some((paid) => paid.payoutReference === 'UTR_w1')).toBe(true);
+		// A payout undone meanwhile keeps its rows as they were.
+		expect(await save({ ...next, id: 'w4' })).toBe(false);
+		expect((await repo.get('w4'))?.rows[0]?.waiting?.cleared).toBeNull();
+	});
+
 	it('says which refunds a payout’s refund rows took already, and keeps each refund row’s refund (F1)', async () => {
 		const base = settlement('r1', { payoutReference: 'UTR_r1', refundPaise: 48_000 });
 		const refundRow = {

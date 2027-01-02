@@ -1,5 +1,7 @@
 import type { Address, Customer, CustomerListQuery, Paginated, CustomerStatus } from '@saha-textile/contracts';
 
+import type { TransactionContext } from './transaction-manager.port';
+
 /** A customer identifier that the database enforces as unique. */
 export type UniqueCustomerIdentifier = 'email' | 'phone';
 
@@ -61,6 +63,12 @@ export type SignInAddressChange = {
  */
 export interface CustomerRepository {
 	findById(id: string): Promise<Customer | null>;
+	/**
+	 * The customer as they are in this step, for a step that saves something about their email or mobile beside them. It
+	 * also writes the customer's own row, so an address changed in the same moment meets this step: one of the two runs
+	 * again and sees the other. Null when there is no such customer, or they are deleted.
+	 */
+	hold(id: string, context: TransactionContext): Promise<Customer | null>;
 	/** Those of these ids that are not deleted, whatever else their status is. */
 	findManyByIds(ids: readonly string[]): Promise<Customer[]>;
 	findByEmail(email: string): Promise<Customer | null>;

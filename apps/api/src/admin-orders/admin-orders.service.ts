@@ -145,6 +145,7 @@ import {
 } from '@saha-textile/core-domain';
 
 import { EDocsService, type EWayBillChange } from '../edocs/edocs.service';
+import { type PaidNow, paidNow } from '../documents/payment-line';
 import { BooksDocumentsService } from '../invoicing/books-documents.service';
 import { PaymentMethodsService } from '../payment-methods/payment-methods.service';
 import { AccountHoldService } from '../invoicing/account-hold.service';
@@ -244,6 +245,13 @@ const STILL_HERE: readonly Order['status'][] = ['open', 'awaiting_payment', 'pla
 const stillToSend = (order: Order, parcels: Pick<ParcelProgress, 'canAddParcel'>): boolean =>
 	STILL_HERE.includes(order.status) || parcels.canAddParcel;
 
+/** What the pieces a stock-out note left out come to among the order's goods: they never travel, so need no e-way bill. */
+const goodsLeftOut = (lines: Order['lines']): number =>
+	lines.reduce(
+		(sum, line) => sum + line.lineTotalINR - (shrinkLine(line, line.quantity - leftOutOf(line))?.lineTotalINR ?? 0),
+		0,
+	);
+
 /** The status machine's view of an order. */
 export function machineOrder(
 	order: Order,
@@ -270,7 +278,7 @@ export function machineOrder(
 		placeable: isPlaceable(order.paymentStatus),
 		hasEInvoice: facts.irnMissing === undefined ? !!order.eInvoice : !facts.irnMissing,
 		hasEWayBill: !!order.eWayBill,
-		goodsINR: order.balance?.goodsINR ?? order.subtotalINR,
+		goodsINR: round2((order.balance?.goodsINR ?? order.subtotalINR) - goodsLeftOut(order.lines)),
 		packListIncomplete: packListIncomplete(order),
 		// OD11: pieces in no parcel yet. An order shipped before parcels were recorded has none, and is never held.
 		unshippedItems: shipments.length ? progress.orderItems - progress.shippedItems : 0,
@@ -971,19 +979,21 @@ export class AdminOrdersService implements OnModuleInit {
 		const held = disputeHoldReason({ ...order, ...live });
 		const invoicedINR = await this.invoicedTotal(id);
 		const payLinks = this.payLinkConfig ? new PayLinks(this.payLinkConfig) : null;
+		const rows = await this.historyWithPrints(order);
+		const history = (await this.notices?.withOutcomes({ id, history: rows })) ?? rows;
 		return {
 			// "On the invoice" is what the issued tax invoices state, added here so no screen adds invoices up itself.
 			order: {
 				...((await this.pictures?.today(order)) ?? order),
 				...live,
+				history,
 				balance: live.balance && invoicedINR !== null ? { ...live.balance, invoicedINR } : live.balance,
-				history: (await this.notices?.withOutcomes(order)) ?? order.history,
 			},
 			payments,
 			// Each request with our link built again for the page's copy box; the stored request holds none.
 			requests: requests.map((request) => payLinks?.withLink(request) ?? request),
 			shipments,
-			parcels,
+			parcels: { ...parcels, ...(await this.parcelPlaces(order, shipments)) },
 			payouts: await this.payoutsOf(payments),
 			// Each step with the permission its route asks, so the pop-up greys a step the person may not make.
 			allowedNext: allowedNextStatuses(machine, rules).map((step) => ({
@@ -1012,7 +1022,7 @@ export class AdminOrdersService implements OnModuleInit {
 			courierNames,
 			staff: await this.staffNames([
 				order.createdBy,
-				...order.history.map((entry) => entry.by),
+				...history.map((entry) => entry.by),
 				...payments.map((payment) => payment.recordedBy),
 				...requests.map((request) => request.createdBy),
 				...moneyStaff,
@@ -1038,6 +1048,44 @@ export class AdminOrdersService implements OnModuleInit {
 				: {}),
 			...(moneyUsed.length ? { moneyUsed } : {}),
 		};
+	}
+
+	/**
+	 * Picture 5: the order's history with each stock-out note's first print in its place by time, by whom and when. It
+	 * is read from the note at each request and never copied to the order. A note keeps its first print only, so one
+	 * printed or opened again adds no second row.
+	 */
+	private async historyWithPrints(order: Order): Promise<OrderHistoryEntry[]> {
+		const history = [...order.history];
+		for (const { number, printedAt, printedBy } of (await this.stockOutNotes?.forOrder(order.id)) ?? []) {
+			if (!printedAt) continue;
+			const row = historyEntry({ id: printedBy, name: null }, printedAt, 'notePrinted', {
+				detail: { note: number },
+			});
+			history.splice(history.findLastIndex((entry) => entry.at <= printedAt) + 1, 0, row);
+		}
+		return history;
+	}
+
+	/**
+	 * Picture 9: where each parcel left from, for an order whose parcels left from more than one place. Only the places'
+	 * names, which whoever may open the order may read, also for a place they don't work at.
+	 */
+	private async parcelPlaces(
+		order: Order,
+		shipments: readonly Shipment[],
+	): Promise<Pick<ParcelProgress, 'fromByShipment'>> {
+		const from = shipments.map((shipment) => {
+			const inside = new Set(piecesOf(order.lines, shipment).map((piece) => piece.lineId));
+			const lines = order.lines.filter((line) => line.lineId && inside.has(line.lineId));
+			return { id: shipment.id, places: new Set(lines.flatMap((line) => lineFrom(order, line) ?? [])) };
+		});
+		if (!this.locations || new Set(from.flatMap((parcel) => [...parcel.places])).size < 2) return {};
+		const names = new Map((await this.locations.list()).map((place) => [place.id, place.name]));
+		const named = from.map(
+			({ id, places }) => [id, [...places].flatMap((place) => names.get(place) ?? [])] as const,
+		);
+		return { fromByShipment: Object.fromEntries(named.filter(([, places]) => places.length)) };
 	}
 
 	/**
@@ -1139,6 +1187,11 @@ export class AdminOrdersService implements OnModuleInit {
 			heldUsedINR: round2((order.moneyLeft?.usedOn ?? []).reduce((sum, used) => sum + used.amountINR, 0)),
 		});
 		return { money, payments, vouchers };
+	}
+
+	/** How an order has been paid, for the Payment line of a paper made in this step: read when the paper asks for it. */
+	private paid(order: Order): PaidNow {
+		return async () => paidNow(order, await this.moneyOf(order));
 	}
 
 	/**
@@ -1809,7 +1862,7 @@ export class AdminOrdersService implements OnModuleInit {
 		if (disputeHoldReason(order) && !(await this.issuedInvoice(id)))
 			throw new ConflictException(accountsRefusal('order_held_by_dispute'));
 		// The portal needs the tax invoice's number: on a packed order it is issued now (D1, EI5B).
-		await this.invoicesSvc?.issueBeforeDispatch(order, actor.id ?? null, now.toISOString());
+		await this.invoicesSvc?.issueBeforeDispatch(order, actor.id ?? null, now.toISOString(), this.paid(order));
 		const port = kind === 'eInvoice' ? this.eInvoice : this.eWayBill;
 		// OS-11: the invoice named when the details are typed by hand next, also after a refusal.
 		const waiting =
@@ -2383,8 +2436,11 @@ export class AdminOrdersService implements OnModuleInit {
 		// Every piece left in one parcel: the whole order goes, as it always did; a split sells only its own pieces, by
 		// quantity (1 of 2 sarees now, the other later).
 		const whole = [...left].every(([lineId, count]) => count === taking.get(lineId) || count === 0);
-		const going = (line: Order['lines'][number]): number =>
-			line.lineId && left.has(line.lineId) ? (taking.get(line.lineId) ?? 0) : whole ? line.quantity : 0;
+		// A line no parcel counts goes with the whole order (a set's own line), but never one its note left out whole.
+		const going = (line: Order['lines'][number]): number => {
+			if (line.lineId && left.has(line.lineId)) return taking.get(line.lineId) ?? 0;
+			return whole && leftOutOf(line) < line.quantity ? line.quantity : 0;
+		};
 		// OS-10: a parcel takes pieces only from locations the person works at (each line goes from one location).
 		refuseOutside(
 			actor,
@@ -2478,6 +2534,7 @@ export class AdminOrdersService implements OnModuleInit {
 				at,
 				extraDeliveryINR: unbilled.reduce((sum, parcel) => sum + parcel.extraDeliveryINR, 0),
 				sellNow: leaving.flatMap((line) => (line.lineId ? [line.lineId] : [])),
+				paid: this.paid(order),
 			},
 			context,
 		);
@@ -2556,6 +2613,7 @@ export class AdminOrdersService implements OnModuleInit {
 			context,
 			// OS-16: a supplementary invoice is dated the day it is made, never the shipped day typed.
 			new Date(at),
+			this.paid(order),
 		);
 		// Picture 17: "Billed on supplementary invoice DN/…, for tax invoice TI/…" (numbers kept as issued on purpose).
 		return { kind: 'debitNote', id: note.id, number: note.number, invoiceNumber: holding.number };

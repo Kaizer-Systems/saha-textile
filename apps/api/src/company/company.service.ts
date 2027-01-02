@@ -54,8 +54,10 @@ import {
 	booksStartMoveProblem,
 	booksYearProblem,
 	companyDaysChanged,
+	eInvoiceDuty,
 	entryInForce,
 	financialYearOfDay,
+	gstYearsBefore,
 	istDay,
 	kindEffects,
 	kindStays,
@@ -67,6 +69,7 @@ import {
 	switchRefusals,
 	termsProblems,
 	turnoverOf,
+	turnoverTotals,
 	turnoverYears,
 	withFirstMonthChoice,
 	withTurnover,
@@ -93,6 +96,7 @@ import {
 import { checkDay, type DayChecks } from '../date-rules/check-day';
 import { DateRulesService } from '../date-rules/date-rules.service';
 import { lutFacts, termsFacts } from '../date-rules/records-books';
+import { gstLaw } from '../gst/gst-law-entries';
 import { accountsRefusal, savedMeanwhile } from '../ledger/accounts-refusal';
 import { OpeningStockDays } from '../purchasing/opening-stock-days';
 import { booksStartOf } from './books-start';
@@ -104,6 +108,12 @@ const refuse = (codes: readonly string[]) =>
 	});
 
 const profileChanged = savedMeanwhile('company_profile_changed');
+
+/** A save of Settings › Company that may go through: the profile, and its write, part of the step that is running. */
+export interface CompanyToSave {
+	readonly profile: CompanyProfile;
+	readonly save: () => Promise<void>;
+}
 
 /** The kind of business as the books read it (`AccountsTemplatesService.kind`): a proprietorship until one is saved. */
 const kindOf = (profile: CompanyProfile | null): CompanyProfile['kind'] => profile?.kind ?? 'proprietorship';
@@ -313,7 +323,8 @@ export class CompanyService implements OnModuleInit {
 	/**
 	 * Saves a profile, and with a books start that moves also the day opening stock stands on, in the same transaction
 	 * with the change's line in the edit log. A first start moves nothing: no load is posted before there is one. Another
-	 * kind is saved in its turn, where the books are asked for once more: they may have been set up since.
+	 * kind is saved in its turn, where the books are asked for once more: they may have been set up since. Called in a
+	 * step, all of it is part of that one.
 	 */
 	private async saveWithStart(
 		action: string,
@@ -366,13 +377,22 @@ export class CompanyService implements OnModuleInit {
 
 	/**
 	 * MC-01: the year a day's TDS duty reads (the one before the day's year) and every year confirmed so far; SA-02: with
-	 * the rows Settings › Company shows, each with who confirmed it.
+	 * the rows Settings › Company shows, each with who confirmed it, and what the years say about e-invoices that day.
 	 */
 	async turnoverStatus(day: string): Promise<TurnoverStatus> {
 		const profile = await this.repository.getProfile();
 		const startMonth = yearStartMonthOf(profile);
 		const financialYear = precedingFinancialYear(day, startMonth);
 		const years = profile?.yearTurnovers ?? [];
+		const shown = turnoverYears(profile ?? { booksStartOn: null }, day, startMonth);
+		const law = await gstLaw(this.templates);
+		// The same reading the order page's e-invoices go by (`EDocsService.eInvoiceDuty`).
+		const { applies, limitINR, since, missingYears } = eInvoiceDuty({
+			day,
+			turnovers: turnoverTotals(profile),
+			limits: await this.templates.ruleSetEntries('RS-LIMITS'),
+			law,
+		});
 		const names = await adminNames(
 			this.admins,
 			years.map((record) => record.confirmedBy),
@@ -382,7 +402,7 @@ export class CompanyService implements OnModuleInit {
 			record: profile ? turnoverOf(profile, financialYear) : null,
 			years,
 			readIn: financialYearOfDay(day, startMonth).label,
-			rows: turnoverYears(profile ?? { booksStartOn: null }, day, startMonth).map((year) => {
+			rows: shown.map((year) => {
 				const record = turnoverOf({ yearTurnovers: years }, year);
 				return {
 					financialYear: year,
@@ -390,6 +410,10 @@ export class CompanyService implements OnModuleInit {
 					confirmedByName: (record?.confirmedBy && names.get(record.confirmedBy)) || null,
 				};
 			}),
+			earlier: gstYearsBefore(law, day)
+				.filter((year) => year < (shown.at(-1) as string))
+				.reverse(),
+			eInvoice: limitINR === null || since === null ? null : { needed: applies, limitINR, since, missingYears },
 			updatedAt: profile?.updatedAt ?? null,
 		};
 	}
@@ -476,6 +500,18 @@ export class CompanyService implements OnModuleInit {
 		canEdit: boolean,
 		expectedUpdatedAt: string | null,
 	): Promise<CompanyProfile> {
+		const { profile, save } = await this.profileToSave(write, actorId, canEdit, expectedUpdatedAt);
+		await save();
+		return profile;
+	}
+
+	/** `saveProfile` up to its write: everything it may be refused for but another save meanwhile, which the write finds. */
+	async profileToSave(
+		write: CompanyProfileWrite,
+		actorId: string | null,
+		canEdit: boolean,
+		expectedUpdatedAt: string | null,
+	): Promise<CompanyToSave> {
 		if (!canEdit) throw new ForbiddenException(accountsRefusal('company_edit_needed'));
 		const before = await this.repository.getProfile();
 		const now = new Date();
@@ -526,8 +562,8 @@ export class CompanyService implements OnModuleInit {
 		for (const { field, value, ...how } of companyDaysChanged(before, next))
 			await checkDay(this.dates, field, value, undefined, { now, ...how });
 		// F1: the company's own record keeps an edit log, as the books do (8 years).
-		await this.saveWithStart('company.profile.save', before, next, expectedUpdatedAt, actorId);
-		return next;
+		const save = () => this.saveWithStart('company.profile.save', before, next, expectedUpdatedAt, actorId);
+		return { profile: next, save };
 	}
 
 	registrations(): Promise<GstRegistration[]> {

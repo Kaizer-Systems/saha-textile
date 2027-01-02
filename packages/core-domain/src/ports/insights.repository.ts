@@ -58,12 +58,15 @@ export interface InsightStockItem {
 	variantId: string;
 	title: I18nString;
 	sku: string;
-	/** Sold by the piece or by the metre: `inStock` and `onOrder` are pieces, or metres. */
+	/** Sold by the piece or by the metre: `inStock`, `freeToSell` and `onOrder` are pieces, or metres. */
 	soldBy: 'piece' | 'metre';
 	/** False for a draft, switched-off or discontinued saree: its stock is still the shop's, but it is not selling. */
 	onSale: boolean;
 	categoryPath: string[];
+	/** On hand: what is on the shelf, held pieces and those kept for orders included. */
 	inStock: number;
+	/** On hand, less held, less kept for orders and transfers: what buyers can still have. */
+	freeToSell: number;
 	onOrder: number;
 	/** Days from purchase order to goods received, over this variant's past orders. */
 	leadDays: number | null;

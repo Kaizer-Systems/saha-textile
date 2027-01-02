@@ -15,9 +15,12 @@ export const EINVOICE_LAW = {
 					: [],
 };
 
-/** A company whose 2025-26 PAN turnover is this many rupees (₹8 crore by default: above the ₹5 crore e-invoice limit). */
-export const companyWithTurnover = (turnoverINR = 80_000_000) => ({
+/** Every GST year from the first to 2025-26: what has to be confirmed before "no e-invoices" is known. */
+export const EVERY_GST_YEAR = Array.from({ length: 9 }, (_, at) => `${2017 + at}-${18 + at}`);
+
+/** A company whose PAN turnover of these years (2025-26) is this many rupees (₹8 crore: above the ₹5 crore limit). */
+export const companyWithTurnover = (turnoverINR = 80_000_000, years = ['2025-26']) => ({
 	getProfile: async () => ({
-		yearTurnovers: [{ financialYear: '2025-26', businessINR: turnoverINR, professionINR: 0 }],
+		yearTurnovers: years.map((financialYear) => ({ financialYear, businessINR: turnoverINR, professionINR: 0 })),
 	}),
 });

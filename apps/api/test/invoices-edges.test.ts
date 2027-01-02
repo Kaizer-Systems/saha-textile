@@ -154,6 +154,15 @@ function setup(options: Options = {}) {
 }
 
 describe('issuing a tax invoice: every fallback (D1)', () => {
+	it('keeps the day its order was made, in India, on a parcel’s invoice and on a counter bill', async () => {
+		// 20:00 UTC on 21 Nov is already 22 Nov in India.
+		const made = orderOf({ createdAt: '2026-11-21T20:00:00.000Z' });
+		expect(await setup().ship(made)).toMatchObject({ date: '2026-11-23', orderDate: '2026-11-22' });
+		const bill = await setup().service.issueAtCounter(made, null, '2026-11-23T10:00:00.000Z', {} as never);
+		expect(bill.orderDate).toBe('2026-11-22');
+		expect(await setup().ship(orderOf())).not.toHaveProperty('orderDate');
+	});
+
 	it('takes the default location, the shop GSTIN’s registration, the legal name, and the delivery name', async () => {
 		const { ship } = setup({
 			locations: [{ ...BARASAT, gstRegistrationId: null }],

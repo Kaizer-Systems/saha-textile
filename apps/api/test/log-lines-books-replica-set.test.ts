@@ -22,6 +22,7 @@ import {
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
+import { RecurringService } from '../src/assets/recurring.service';
 import { DocumentLockAsksController } from '../src/ledger/edit-log';
 import { LedgerService } from '../src/ledger/ledger.service';
 import { OldDaysService } from '../src/ledger/old-days';
@@ -51,6 +52,7 @@ const ROLE = 'rounding_off';
 describe.skipIf(!canRun())('a change in the books and its line in the edit log', { timeout: 60_000 }, () => {
 	let app: NestFastifyApplication;
 	let bankId = '';
+	let storeId = '';
 	let gstRegistrationId = '';
 	let group: AccountGroup;
 
@@ -62,7 +64,7 @@ describe.skipIf(!canRun())('a change in the books and its line in the edit log',
 
 	beforeAll(async () => {
 		app = await bootOn(DATABASE);
-		({ bankId, registrationId: gstRegistrationId } = await oneStore(app, '2025-04-01'));
+		({ bankId, storeId, registrationId: gstRegistrationId } = await oneStore(app, '2025-04-01'));
 		group = (await books.chart()).groups.find((one) => one.systemKey === 'indirect_expenses') as AccountGroup;
 		// A second person who may lock months, so that a closed year waits for their answer.
 		await new MongoAdminUserRepository().save(
@@ -148,22 +150,71 @@ describe.skipIf(!canRun())('a change in the books and its line in the edit log',
 		expect(await holder()).toBe(bankId);
 	});
 
-	it('a voucher draft thrown away', async () => {
-		const draft = await ledger().saveDraft(
-			null,
-			{
-				kind: 'journal',
-				date: '2027-05-31',
-				narration: 'Rent',
-				lines: [],
-				reverseOn: null,
-				attachments: [],
-				expectedUpdatedAt: null,
-			},
-			owner,
+	it('a voucher draft kept, changed and thrown away', async () => {
+		const write = {
+			kind: 'journal' as const,
+			date: '2027-05-31',
+			narration: 'Rent',
+			lines: [],
+			reverseOn: null,
+			attachments: [],
+			expectedUpdatedAt: null,
+		};
+		const { done: draft, line } = await oneWithItsLine('accounts.draft.add', () =>
+			ledger().saveDraft(null, write, owner),
 		);
+		expect(line).toMatchObject({ actorUserId: OWNER_ID, entityType: 'voucherDraft', entityId: draft.id });
+		const changed = await oneWithItsLine('accounts.draft.change', () =>
+			ledger().saveDraft(
+				draft.id,
+				{ ...write, narration: 'Rent for May', expectedUpdatedAt: draft.updatedAt },
+				owner,
+			),
+		);
+		expect(changed.line.diffs).toEqual([{ field: 'narration', before: 'Rent', after: 'Rent for May' }]);
 		await oneWithItsLine('accounts.draft.delete', () => ledger().deleteDraft(draft.id, owner));
 		expect(await books.getDraft(draft.id)).toBeNull();
+	});
+
+	it('a recurring entry added, changed, a missed day of it answered, and removed', async () => {
+		const recurring = () => service(app, RecurringService);
+		const write = {
+			what: 'Shop rent',
+			party: 'Bose Properties',
+			kind: 'journal' as const,
+			every: 'monthDay' as const,
+			day: 5,
+			lines: [{ ledgerId: bankId, locationId: storeId, debitPaise: 0, creditPaise: 0, narration: '' }],
+			reverseNextDay: false,
+			startOn: '2027-06-01',
+			endOn: null,
+			active: true,
+		};
+		const { done: entry, line } = await oneWithItsLine('accounts.recurring.add', () =>
+			recurring().create(write, owner, NOW),
+		);
+		expect(line).toMatchObject({ actorUserId: OWNER_ID, entityId: entry.id, metadata: { what: 'Shop rent' } });
+		// Changed after two of its days went by without a draft: it says which.
+		const later = new Date('2027-07-06T05:00:00.000Z');
+		const changed = await oneWithItsLine('accounts.recurring.change', () =>
+			recurring().update(entry.id, { ...write, version: entry.version }, owner, later),
+		);
+		expect(changed.done.missedOn).toEqual(['2027-06-05', '2027-07-05']);
+		expect(changed.line.diffs).toContainEqual({
+			field: 'missedOn',
+			before: [],
+			after: ['2027-06-05', '2027-07-05'],
+		});
+		const made = await oneWithItsLine('accounts.recurring.missed', () =>
+			recurring().answerMissed(entry.id, { day: '2027-06-05', make: true, version: 1 }, owner, later),
+		);
+		expect(await books.getDraft(made.done.lastDraftId ?? '')).toMatchObject({ date: '2027-06-05' });
+		const letGo = await oneWithItsLine('accounts.recurring.missed', () =>
+			recurring().answerMissed(entry.id, { day: '2027-07-05', make: false, version: 2 }, owner, later),
+		);
+		expect(letGo.done).toMatchObject({ missedOn: [], lastDraftId: made.done.lastDraftId });
+		await oneWithItsLine('accounts.recurring.delete', () => recurring().remove(entry.id, owner));
+		await expect(recurring().remove(entry.id, owner)).rejects.toThrow('recurring_entry_not_found');
 	});
 
 	it('a document somebody is asked to let go, and one taken over from them', async () => {

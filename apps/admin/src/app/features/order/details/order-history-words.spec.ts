@@ -29,10 +29,11 @@ describe('what became of an entry’s email', () => {
 			});
 		const cancelled = (entry: OrderHistoryEntry) => entry.to === 'cancelled';
 		const history = [told('cancelled', 'failed'), told('cancelled', 'sent'), told('placed', 'waiting')];
-		expect(emailWent(history, cancelled)).toBe('sent');
-		expect(emailWent([told('cancelled')], cancelled)).toBeNull();
-		expect(emailWent([row('status', { to: 'cancelled' })], cancelled)).toBeNull();
-		expect(emailWent([], cancelled)).toBeNull();
+		expect(emailWent({ history }, cancelled)).toBe('sent');
+		expect(emailWent({ history: [told('cancelled')] }, cancelled)).toBeNull();
+		expect(emailWent({ history: [row('status', { to: 'cancelled' })] }, cancelled)).toBeNull();
+		expect(emailWent({ history: [] }, cancelled)).toBeNull();
+		expect(emailWent(null, cancelled)).toBeNull();
 	});
 });
 
@@ -74,6 +75,14 @@ describe('the words of the order’s steps in History', () => {
 			text: 'ord_hist_note_nothing(SN/26-27/000001) · ord_hist_nothing_to_send · ord_hist_left_held(₹2100)',
 		});
 		expect(words('pieceCheck', { detail: { closed: true } })?.text).toBe('ord_hist_note_nothing()');
+	});
+
+	it('says which stock-out note was printed, as the approved picture words it', () => {
+		expect(words('notePrinted', { detail: { note: 'SN/26-27/000006' } })).toEqual({
+			lead: null,
+			text: 'ord_hist_note_printed(SN/26-27/000006)',
+		});
+		expect(words('notePrinted')?.text).toBe(HISTORY_WORDS.notePrinted);
 	});
 
 	it('says the tax invoice’s number, the note it came from, its total and what is held', () => {

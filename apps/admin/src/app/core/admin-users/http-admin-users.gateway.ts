@@ -26,6 +26,8 @@ import {
 	type RoleListResponse,
 } from './admin-users.gateway';
 
+import type { AdminUserUpdate } from '@saha-textile/contracts';
+
 const ROUTES = {
 	list: '/admin/users',
 	authority: (userId: string) => `/admin/users/${userId}/authority`,
@@ -34,10 +36,9 @@ const ROUTES = {
 	revokeRole: (userId: string, roleId: string) => `/admin/users/${userId}/roles/${roleId}`,
 	roles: '/admin/roles',
 	givable: '/admin/users/givable',
-	role: (userId: string) => `/admin/users/${userId}/role`,
+	person: (userId: string) => `/admin/users/${userId}`,
 	extras: (userId: string) => `/admin/users/${userId}/extras`,
 	extra: (userId: string, code: string) => `/admin/users/${userId}/extras/${encodeURIComponent(code)}`,
-	name: (userId: string) => `/admin/users/${userId}/name`,
 } as const;
 
 /** The screens of the Users and Roles build word each refusal themselves, so the shared toast stays out of it. */
@@ -120,8 +121,8 @@ export class HttpAdminUsersGateway extends AdminUsersGateway {
 		return this.http.get<PersonAuthority>(this.url(ROUTES.authority(userId)), QUIET);
 	}
 
-	override setRole(userId: string, roleId: string): Observable<PersonAuthority> {
-		return this.http.put<PersonAuthority>(this.url(ROUTES.role(userId)), { roleId }, QUIET);
+	override savePerson(userId: string, change: AdminUserUpdate): Observable<PersonAuthority> {
+		return this.http.put<PersonAuthority>(this.url(ROUTES.person(userId)), change, QUIET);
 	}
 
 	override giveExtras(userId: string, codes: string[]): Observable<PersonAuthority> {
@@ -130,10 +131,6 @@ export class HttpAdminUsersGateway extends AdminUsersGateway {
 
 	override takeExtraAway(userId: string, code: string): Observable<PersonAuthority> {
 		return this.http.delete<PersonAuthority>(this.url(ROUTES.extra(userId, code)), QUIET);
-	}
-
-	override setName(userId: string, name: { firstName: string; surname: string }): Observable<PersonAuthority> {
-		return this.http.patch<PersonAuthority>(this.url(ROUTES.name(userId)), name, QUIET);
 	}
 
 	override switchPerson(userId: string, status: 'active' | 'disabled'): Observable<PersonAuthority> {

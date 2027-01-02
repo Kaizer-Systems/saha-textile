@@ -87,8 +87,8 @@ export interface StoragePort {
 	}): Promise<{ partNumber: number; etag: string; size: number }[]>;
 	completeMultipartUpload(input: { key: string; uploadId: string }): Promise<void>;
 	abortMultipartUpload(input: { key: string; uploadId: string }): Promise<void>;
-	/** Every stored file under a prefix, page by page (the nightly Spaces check, media step 5). */
-	listKeys(prefix: string): AsyncIterable<{ key: string; bytes: number }>;
+	/** Every stored file under a prefix, page by page (the nightly Spaces check, media step 5). `storedAt`: when storage received it, where storage says. */
+	listKeys(prefix: string): AsyncIterable<{ key: string; bytes: number; storedAt?: Date }>;
 	/** An object's bytes as they arrive, for files too big to hold whole (the .zip job, media step 5). */
 	readStream(key: string): AsyncIterable<Uint8Array>;
 	/**

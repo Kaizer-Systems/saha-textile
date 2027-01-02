@@ -11,7 +11,7 @@ const RACES = /\.race\.spec\.ts$/;
  * shop: they run in their own project (`admin-tax-invoices`).
  */
 const TAX_INVOICES =
-	/[\\/](order-days|orders|parcel-ends|split-shipments|stock|tax-invoice-email|tax-invoices-off)\.admin\.spec\.ts$/;
+	/[\\/](order-days|order-to-invoice|orders|parcel-ends|split-shipments|stock|tax-invoice-email|tax-invoices-off)\.admin\.spec\.ts$/;
 
 /**
  * The specs that date the books, and the one that changes the numbers of Settings › Date rules, which every page of the

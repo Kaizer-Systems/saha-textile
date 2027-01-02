@@ -310,6 +310,21 @@ describe.skipIf(!hasMongoEnv())('queues and registers (integration, rs0)', () =>
 			expect(await customers.changeSignInAddress('c3', { email: ofDeleted })).toBeNull();
 		});
 
+		it('is held by a step: the row is written, the day it was changed stays, and nobody deleted is held', async () => {
+			await put(
+				CustomerModel,
+				row('h1', { email: 'h1@example.test', updatedAt: new Date('2026-12-01T00:00:00.000Z') }),
+				row('h2', { email: 'h2@example.test', status: 'deleted' }),
+			);
+			const before = (await stored(CustomerModel, 'h1')) as Doc;
+			const held = await transactions.withTransaction((context) => customers.hold('h1', context));
+			expect(held).toMatchObject({ id: 'h1', email: 'h1@example.test' });
+			const after = (await stored(CustomerModel, 'h1')) as Doc;
+			expect(after).toEqual({ ...before, __v: Number(before['__v'] ?? 0) + 1 });
+			expect(await transactions.withTransaction((context) => customers.hold('h2', context))).toBeNull();
+			expect(await transactions.withTransaction((context) => customers.hold('nobody', context))).toBeNull();
+		});
+
 		it('names the address another customer signs in with, and passes on any other refusal', async () => {
 			await put(CustomerModel, row('c1', { phone: '+919800000001' }), row('c2', { email: 'b@example.test' }));
 			const phone = { from: null, to: '+919800000001' };

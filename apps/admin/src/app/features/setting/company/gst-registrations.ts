@@ -17,8 +17,9 @@ import { injectQuery, keepPreviousData, QueryClient } from '@tanstack/angular-qu
 import { debounceTime, firstValueFrom } from 'rxjs';
 
 import { COMPANY_KEYS, CompanyGateway } from '@core/company/company.gateway';
+import { limitSaid } from '@core/company/limit-said';
 import { dateRefusal } from '@core/date-rules/date-refusal';
-import { apiProblem, rupees, shortDate } from '@core/purchasing/purchasing-format';
+import { apiProblem, shortDate } from '@core/purchasing/purchasing-format';
 import { SHIPPING_KEY, ShippingGateway } from '@core/shipping/shipping.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -37,18 +38,6 @@ const REGISTRATION_REFUSALS: readonly string[] = [
 	'gstin_already_registered',
 	'company_edit_needed',
 ];
-
-/** ₹1 crore and ₹1 lakh, the units a limit is said in. */
-const UNITS = [
-	['inr_crore', 1e7],
-	['inr_lakh', 1e5],
-] as const;
-
-/** A limit as people say it, "₹5 crore" or "₹75 lakh"; one with more than two decimals of a lakh is written in full. */
-export function limitSaid(inr: number, say: (key: string, params: { n: number }) => string): string {
-	const unit = UNITS.find(([, size]) => inr >= size && Number.isInteger((inr / size) * 100));
-	return unit ? say(unit[0], { n: inr / unit[1] }) : rupees(inr);
-}
 
 /** What the turnover allows; until the API has answered, nothing is held against the terms. */
 const allowedBy = (checks: RegistrationChecks | null) => ({

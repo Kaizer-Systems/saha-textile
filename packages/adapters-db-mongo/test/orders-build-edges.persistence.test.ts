@@ -262,6 +262,39 @@ describe.runIf(hasMongoEnv())('orders, businesses and settings: the remaining ca
 		expect(mine(await orders.listWaitingForPlace(10_000))).toEqual([`${P}wp_placed`]);
 	});
 
+	it('lists a customer’s orders still to be settled: unfinished, or with money of theirs held or to go back (A-36)', async () => {
+		const buyer = { kind: 'person', name: `Leaver ${TAG}`, customerId: `${P}leaver` };
+		const owes = (over: Record<string, unknown>) => ({
+			goodsINR: 0,
+			couponINR: 0,
+			shippingINR: 0,
+			totalINR: 0,
+			paidINR: 0,
+			dueINR: 0,
+			paidAheadINR: 0,
+			...over,
+		});
+		const rows: [string, Record<string, unknown>][] = [
+			['lv_wait', { status: 'awaiting_payment' }],
+			['lv_sent', { status: 'shipped' }],
+			['lv_done', { status: 'delivered' }],
+			['lv_back', { status: 'not_delivered', balance: owes({}) }],
+			['lv_gone', { status: 'cancelled' }],
+			['lv_held', { status: 'delivered', balance: owes({ heldINR: 2_100 }) }],
+			['lv_ahead', { status: 'delivered', balance: owes({ paidAheadINR: 10 }) }],
+			['lv_coming', { status: 'cancelled', balance: owes({ onItsWayINR: 500 }) }],
+			['lv_shop', { status: 'shipped', buyer: { ...buyer, kind: 'business', businessId: `${P}biz` } }],
+			['lv_other', { status: 'shipped', buyer: { ...buyer, customerId: `${P}stays` } }],
+		];
+		for (const [at, [key, over]] of rows.entries())
+			await orders.create(
+				order(key, { buyer, createdAt: new Date(Date.parse(now) + at * 1_000).toISOString(), ...over }),
+				null,
+			);
+		const open = (await orders.listUnsettledOfCustomer(`${P}leaver`)).map((one) => one.id.slice(P.length));
+		expect(open).toEqual(['lv_wait', 'lv_sent', 'lv_held', 'lv_ahead', 'lv_coming']);
+	});
+
 	it('finds nothing for unknown ids, numbers and keys', async () => {
 		expect(await orders.findById(`${P}none`)).toBeNull();
 		expect(await orders.findByNumber(`${TAG}-none`)).toBeNull();

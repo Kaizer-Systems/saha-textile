@@ -30,7 +30,7 @@ Four sidebar pages shape what shoppers read on the storefront: **Reviews**, **FA
 
 ## Reviews
 
-**Reviews** (`/review`, `review.index`) is the moderation queue for customer reviews. A review comes from a signed-in customer with a verified purchase; it carries a star rating, text and optional photos, and stays hidden until a moderator decides.
+**Reviews** (`/review`, `review.index`) is the moderation queue for customer reviews. A review comes from a signed-in customer with a verified purchase: an order that was delivered and brought them the product. A product that the stock-out note left out of the order whole was never delivered, so that order does not count; one left out in part does. A review carries a star rating, text and optional photos, and stays hidden until a moderator decides.
 
 The table shows **Consumer Name**, **Product Name**, **Review** (title and text), **Rating**, **Status** (`pending`, `approved` or `rejected`), **Photos** (a count), the first photo and **Created At**. Row actions:
 

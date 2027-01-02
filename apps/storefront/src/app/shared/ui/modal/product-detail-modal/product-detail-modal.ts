@@ -13,7 +13,6 @@ import { IProduct, IVariation } from '@data-access/interfaces/product.interface'
 import { ProductService } from '@data-access/services/product.service';
 import * as data from '@shared/data/owl-carousel';
 import { CurrencySymbolPipe } from '@shared/pipes/currency-symbol.pipe';
-import { TitleCasePipe } from '@shared/pipes/title-case.pipe';
 
 import { Button } from '../../button/button';
 import { VariantAttributes } from '../../variant-attributes/variant-attributes';
@@ -23,7 +22,7 @@ import { VariantAttributes } from '../../variant-attributes/variant-attributes';
 	templateUrl: './product-detail-modal.html',
 	styleUrls: ['./product-detail-modal.scss'],
 	providers: [CurrencySymbolPipe],
-	imports: [Button, CarouselModule, NgbRating, VariantAttributes, TranslocoModule, TitleCasePipe, CurrencySymbolPipe],
+	imports: [Button, CarouselModule, NgbRating, VariantAttributes, TranslocoModule, CurrencySymbolPipe],
 })
 export class ProductDetailModal {
 	private modalService = inject(NgbModal);

@@ -1,12 +1,13 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 
-import type { MessageWent } from '@saha-textile/contracts';
 import { Observable } from 'rxjs';
 
 import { IAdminQuestionListParams, IAdminQuestionPage } from '@data-access/interfaces/questions-answers.interface';
 
 import { environment } from '../../../../public/environments/environment';
+
+import type { MessageWent } from '@saha-textile/contracts';
 
 /** Product questions for moderation: list, answer, reject, delete. */
 @Injectable({

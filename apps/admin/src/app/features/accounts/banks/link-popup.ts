@@ -15,19 +15,20 @@ import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 import { GATEWAY_NAMES, TOP_UP_GATEWAYS, type TopUpGateway } from './gateway-names';
 import { statementProblem } from './statement-import';
 
-import type { BankLine, BookEntry } from '@saha-textile/contracts';
+import type { BankLine, BankLineLink, BookEntry, ReconcilePeriod } from '@saha-textile/contracts';
 
 /** What the reconcile page hands the popup. */
 export interface LinkStart {
 	bankAccountId: string;
 	line: Pick<BankLine, 'id' | 'date' | 'description' | 'inPaise' | 'outPaise'>;
-	/** The suggestion just turned down to free the line, in words; null when there was none. */
-	removed: string | null;
+	/** The line's suggestion, in words, and the period it is shown for: linking turns it down; null when it has none. */
+	suggested: { match: string; period: ReconcilePeriod } | null;
 }
 
 /**
  * Link a statement line elsewhere (accounts brief BA8): find what it pays among the account's entries not matched yet,
- * pick one or several that come to the line's amount, and link. Every link is in the edit log.
+ * pick one or several that come to the line's amount, and link. A suggestion the line has is turned down in the same save,
+ * so closing this, or a link that is refused, leaves it as it was. Every link is in the edit log.
  */
 @Component({
 	selector: 'app-link-popup',
@@ -98,8 +99,12 @@ export class LinkPopup {
 		this.problem.set(null);
 		try {
 			const topUp = this.topUp() || null;
-			const voucherIds = topUp ? [] : [...this.picked()];
-			await firstValueFrom(this.gateway.link(start.bankAccountId, start.line.id, voucherIds, topUp));
+			const write: BankLineLink = {
+				voucherIds: topUp ? [] : [...this.picked()],
+				topUp,
+				...(start.suggested ? { instead: start.suggested.period } : {}),
+			};
+			await firstValueFrom(this.gateway.link(start.bankAccountId, start.line.id, write));
 			this.modal.close(true);
 		} catch (error) {
 			this.problem.set(statementProblem(refusalCode(error)));

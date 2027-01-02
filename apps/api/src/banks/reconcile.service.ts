@@ -139,6 +139,10 @@ function withChargeRate<T extends Suggestion | null | undefined>(
 		: suggestion;
 }
 
+/** What a suggestion turned down is kept as: its entry, or the rule that made it. */
+const keyOf = (suggestion: Suggestion): string =>
+	suggestion.kind === 'entries' ? (suggestion.voucherIds[0] as string) : suggestion.ruleId;
+
 function matchOf(found: Found, by: string | null, at: string | null): NonNullable<BankLine['match']> {
 	return found.kind === 'entries'
 		? {
@@ -571,7 +575,11 @@ export class ReconcileService implements OnModuleInit {
 		if (line.status === 'accepted') throw refuse('bank_line_already_matched');
 		const suggestion = (await this.suggestions(account, write)).found.get(lineId);
 		if (suggestion?.kind !== 'new') throw refuse('bank_line_no_draft');
-		return this.post(account, line, suggestion, principal, { lines: write.lines, narration: write.narration });
+		return this.post(account, line, suggestion, principal, {
+			lines: write.lines,
+			narration: write.narration,
+			instead: null,
+		});
 	}
 
 	/** D2: drafts ticked in the list, each confirmed as drafted; a line no longer carrying a draft is left as it is. */
@@ -584,7 +592,7 @@ export class ReconcileService implements OnModuleInit {
 			const suggestion = found.get(lineId);
 			if (!line || suggestion?.kind !== 'new') continue;
 			const done = await this.unlessMovedOn(() =>
-				this.post(account, line, suggestion, principal, { lines: null, narration: null }),
+				this.post(account, line, suggestion, principal, { lines: null, narration: null, instead: null }),
 			);
 			if (done) confirmed += 1;
 		}
@@ -613,34 +621,49 @@ export class ReconcileService implements OnModuleInit {
 		const line = await this.lineOf(id, lineId);
 		const suggestion = (await this.suggestions(account, period)).found.get(lineId);
 		if (!suggestion) throw refuse('bank_line_nothing_to_reject');
-		const key = suggestion.kind === 'entries' ? (suggestion.voucherIds[0] as string) : suggestion.ruleId;
 		const by = principal?.userId ?? null;
 		return this.tx.withTransaction(async (context) => {
-			const stored = await this.stillFree(line, [], context);
-			const next: BankLine = {
-				...stored,
-				status: 'unmatched',
-				match: null,
-				rejectedKeys: [...new Set([...stored.rejectedKeys, key])],
-			};
+			const free = await this.stillFree(line, [], context);
+			const stored = await this.without(suggestion, free, by, context);
+			const next: BankLine = { ...stored, status: 'unmatched', match: null };
 			await this.repo.saveLine(next, context);
-			await this.log(
-				by,
-				'bank.line.reject',
-				'bankLine',
-				line.id,
-				{ turnedDown: key, why: suggestion.why },
-				context,
-			);
 			return next;
 		});
 	}
 
-	/** BA8: a line linked by hand to one entry or several that come to its amount. */
+	/** The line with a suggestion turned down, for the step that saves it, and the decision's line in the edit log. */
+	private async without(
+		suggestion: Suggestion | null,
+		line: BankLine,
+		by: string | null,
+		context: TransactionContext,
+	): Promise<BankLine> {
+		if (!suggestion) return line;
+		const key = keyOf(suggestion);
+		const said = { turnedDown: key, why: suggestion.why };
+		await this.log(by, 'bank.line.reject', 'bankLine', line.id, said, context);
+		return { ...line, rejectedKeys: [...new Set([...line.rejectedKeys, key])] };
+	}
+
+	/**
+	 * The suggestion a line linked by hand turns down: the one shown for the period (`instead`), unless it is the very
+	 * entry the line is linked to, or there is none any more.
+	 */
+	private async turnedDownBy(account: BankAccount, lineId: string, write: BankLineLink): Promise<Suggestion | null> {
+		if (!write.instead) return null;
+		const shown = (await this.suggestions(account, write.instead)).found.get(lineId);
+		return shown && !write.voucherIds.includes(keyOf(shown)) ? shown : null;
+	}
+
+	/**
+	 * BA8: a line linked by hand to one entry or several that come to its amount. Its suggestion is turned down in the same
+	 * step, so a link that is refused leaves the suggestion as it was.
+	 */
 	async link(id: string, lineId: string, write: BankLineLink, principal: AuthenticatedPrincipal | undefined) {
 		const account = await this.account(id);
 		const line = await this.lineOf(id, lineId);
 		if (line.status === 'accepted') throw refuse('bank_line_already_matched');
+		const instead = await this.turnedDownBy(account, lineId, write);
 		// Brief 26 revision 8 (E5): money going out to a gateway, for the line's whole amount.
 		if (write.topUp) {
 			if (line.inPaise > 0) throw refuse('bank_topup_money_out_only');
@@ -652,7 +675,8 @@ export class ReconcileService implements OnModuleInit {
 				ruleId: 'linked_topup',
 				gateway: write.topUp,
 			};
-			return this.post(account, line, found, principal, { lines: null, narration: null, history: false });
+			const options = { lines: null, narration: null, history: false, instead };
+			return this.post(account, line, found, principal, options);
 		}
 		const voucherIds = [...new Set(write.voucherIds)];
 		const held = await this.repo.heldVoucherIds(id, ['accepted']);
@@ -661,7 +685,8 @@ export class ReconcileService implements OnModuleInit {
 		if (entries.some((e) => !e)) throw refuse('bank_link_entry_not_on_account');
 		const net = (entries as BookEntry[]).reduce((sum, e) => sum + e.inPaise - e.outPaise, 0);
 		if (net !== line.inPaise - line.outPaise) throw refuse(`bank_link_amount_differs:${net}`);
-		return this.apply(line, { kind: 'entries', voucherIds, why: 'linked', sure: true, ruleId: null }, principal);
+		const found = { kind: 'entries', voucherIds, why: 'linked', sure: true, ruleId: null } as const;
+		return this.apply(line, found, principal, instead);
 	}
 
 	/** BA8 "Break a match": an accepted line is free again; an entry a rule made stays in the books until reversed. */
@@ -789,16 +814,18 @@ export class ReconcileService implements OnModuleInit {
 		};
 	}
 
-	/** A line matched to entries of the books (a suggestion accepted, or a link by hand). */
+	/** A line matched to entries of the books (a suggestion accepted, or a link by hand `instead` of one). */
 	private async apply(
 		line: BankLine,
 		found: Extract<Found, { kind: 'entries' }>,
 		principal: AuthenticatedPrincipal | undefined,
+		instead: Suggestion | null = null,
 	): Promise<BankLine> {
 		const by = principal?.userId ?? null;
 		const match = matchOf(found, by, new Date().toISOString());
 		return this.tx.withTransaction(async (context) => {
-			const stored = await this.stillFree(line, match.voucherIds, context);
+			const free = await this.stillFree(line, match.voucherIds, context);
+			const stored = await this.without(instead, free, by, context);
 			const next: BankLine = { ...stored, status: 'accepted', match, note: null };
 			await this.repo.saveLine(next, context);
 			await this.log(
@@ -930,7 +957,12 @@ export class ReconcileService implements OnModuleInit {
 		line: BankLine,
 		found: Draft,
 		principal: AuthenticatedPrincipal | undefined,
-		options: { lines: readonly DraftLineWrite[] | null; narration: string | null; history?: boolean },
+		options: {
+			lines: readonly DraftLineWrite[] | null;
+			narration: string | null;
+			history?: boolean;
+			instead: Suggestion | null;
+		},
 	): Promise<BankLine> {
 		const by = principal?.userId ?? null;
 		await this.refuseRateNotInForce(found.gstPercent, line.date);
@@ -947,7 +979,8 @@ export class ReconcileService implements OnModuleInit {
 		const beside = [...(found.alsoPays ?? []), ...(found.settles ? [found.settles] : [])];
 		return this.tx.withTransaction(async (context) => {
 			// First, so nothing is posted for a line somebody else matched.
-			const stored = await this.stillFree(line, beside, context);
+			const free = await this.stillFree(line, beside, context);
+			const stored = await this.without(options.instead, free, by, context);
 			const voucher = await this.ledger.post(
 				{
 					kind: plan.draft.kind,

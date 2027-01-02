@@ -212,6 +212,15 @@ export class BooksPostingService {
 		}
 	}
 
+	/**
+	 * Where a gateway's money waits, for what it takes back out (a refund it makes): its own clearing, else where Where
+	 * money lands puts gateway money, as its payments land (audit A-10). A payment that names no gateway: there too.
+	 */
+	async gatewayMoney(gateway: PaymentGatewayId | undefined, by: string | null): Promise<LedgerRef> {
+		const own = gateway ? await this.gatewayClearing(gateway, by) : null;
+		return own ?? (receiptLanding('gateway', await this.landing.get()) as LedgerRef);
+	}
+
 	/** A rule reading "Where money lands"; a missing bank account refuses the step in words. */
 	private async lands<T>(pick: (landing: MoneyLanding) => T): Promise<T> {
 		const landing = await this.landing.get();

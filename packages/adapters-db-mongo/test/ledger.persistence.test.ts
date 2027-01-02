@@ -180,6 +180,11 @@ describe.skipIf(!hasMongoEnv())('general ledger persistence (integration, rs0)',
 				// The step reads what it changed; read as saved, nothing is changed yet.
 				expect((await repo.ledgersIn(['g_cash'], context)).map((one) => one.name)).toContain('Front till');
 				expect(await names()).toEqual([['till'], ['g_cash']]);
+				const { groups, ledgers } = await repo.chartIn(context);
+				expect([groups.map((one) => one.id).sort(), ledgers.map((one) => one.name)]).toEqual([
+					['g_cash', 'g_tills'],
+					expect.arrayContaining(['Front till']),
+				]);
 				work();
 			});
 		await expect(

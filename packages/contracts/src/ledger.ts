@@ -85,6 +85,14 @@ export type LedgerUpdate = z.infer<typeof LedgerUpdate>;
 export const ChartOfAccounts = z.object({ groups: z.array(AccountGroup), ledgers: z.array(Ledger) });
 export type ChartOfAccounts = z.infer<typeof ChartOfAccounts>;
 
+/**
+ * The chart as one person reads it: with the ledgers of the cash boxes they may not pay out of, those at a location they
+ * don't work at (audit R4-18). The pop-ups that give money back leave these out of what it is paid from; the server
+ * refuses them on save whatever a pop-up shows. Left out by a server of before.
+ */
+export const PersonChart = ChartOfAccounts.extend({ othersCashBoxes: z.array(Id).optional() });
+export type PersonChart = z.infer<typeof PersonChart>;
+
 export const Paise = z.number().int().nonnegative().max(BOOKS_PAISE_MAX);
 
 /**

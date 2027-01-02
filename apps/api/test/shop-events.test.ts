@@ -689,6 +689,7 @@ describe('an event changed while something long runs on it', () => {
 		const send = vi.fn(async ({ destination }: { destination: string }) => {
 			sent.push(destination);
 			if (sent.length === 1) await during();
+			return { status: 'sent' };
 		});
 		const consents = {
 			recipients: async function* (channel: string) {

@@ -533,8 +533,8 @@ export class MongoPurchaseOrderRepository implements PurchaseOrderRepository {
 		return versionedSave(PurchaseOrderModel, 'purchase_order', order, {}, expectedVersion, context);
 	}
 
-	async remove(id: string): Promise<void> {
-		await PurchaseOrderModel.deleteOne({ _id: id, status: 'draft' }).exec();
+	async remove(id: string, context?: TransactionContext): Promise<void> {
+		await PurchaseOrderModel.deleteOne({ _id: id, status: 'draft' }, { session: sessionFrom(context) }).exec();
 	}
 
 	async openForSupplier(supplierId: string): Promise<PurchaseOrder[]> {
@@ -2113,6 +2113,13 @@ const stockFields: PipelineStage = {
 	$addFields: {
 		onHand: { $ifNull: ['$stock.quantity', 0] },
 		heldUnits: { $ifNull: ['$stock.held', 0] },
+		// Free to sell, as every row says it: on hand, less held, less kept for orders and transfers.
+		free: {
+			$subtract: [
+				{ $ifNull: ['$stock.quantity', 0] },
+				{ $add: [{ $ifNull: ['$stock.held', 0] }, { $ifNull: ['$stock.reserved', 0] }] },
+			],
+		},
 		lowLevel: {
 			$ifNull: ['$stock.lowStockThreshold', { $ifNull: ['$p.lowStockThreshold', SHOP_LOW_STOCK_THRESHOLD] }],
 		},
@@ -2348,7 +2355,6 @@ export class MongoStockReadRepository implements StockReadRepository {
 				},
 			},
 			stockFields,
-			{ $addFields: { free: { $subtract: ['$onHand', '$heldUnits'] } } },
 		];
 		const conditions: Record<typeof filter.filter, FilterQuery<AggregateDoc>> = {
 			all: {},
@@ -2419,7 +2425,7 @@ export class MongoStockReadRepository implements StockReadRepository {
 			...productLookup,
 			{ $match: { 'p.type': { $ne: 'bundle' }, 'stock.tracked': { $ne: false } } },
 			stockFields,
-			{ $addFields: { free: { $subtract: ['$onHand', '$heldUnits'] }, metre: { $eq: ['$p.soldBy', 'metre'] } } },
+			{ $addFields: { metre: { $eq: ['$p.soldBy', 'metre'] } } },
 			{
 				$group: {
 					_id: null,

@@ -886,6 +886,16 @@ export class AdminOrderCreateService {
 							party: saved.buyer?.name,
 						});
 					}
+					// "Save to the customer's addresses" (ad07): with the order, never while the checkout is only being priced.
+					if (built.buyer.kind === 'person')
+						await this.addressBook.keepFromOrder(
+							built.buyer.customer.id,
+							[
+								{ choice: input.delivery, address: built.delivery },
+								{ choice: input.billing, address: built.billing },
+							],
+							actor.id,
+						);
 					await takeCouponUses(this.couponRepo, saved, context);
 					// Who keyed it and when, beside the day it was given: the row is this moment's own.
 					if (orderedStamp)
@@ -911,7 +921,6 @@ export class AdminOrderCreateService {
 							context,
 						);
 					else await this.accountHold?.moneyFollows(saved, actor.id, at, context);
-					await this.saveNewAddresses(input, built.buyer, actor.id);
 					if (saved.status === 'placed') await this.notices?.wait(saved, ['order_confirmed'], {}, context);
 					return saved;
 				});
@@ -1525,7 +1534,7 @@ export class AdminOrderCreateService {
 		return { kind: 'business', business };
 	}
 
-	/** A saved address (checked again) or a new one, saved to the customer's addresses when asked. */
+	/** A saved address of the buyer's, or a new one, checked as the address book checks it. */
 	private async address(
 		choice: AdminOrderAddressChoice,
 		buyer: Built['buyer'],
@@ -1546,23 +1555,6 @@ export class AdminOrderCreateService {
 		}
 		const checked = await this.addressBook.check(choice.address);
 		return { ...checked, savedAddressId: null };
-	}
-
-	/**
-	 * "Save to the customer's addresses" (ad07) saves in the step that makes the order, never while the
-	 * checkout is only being priced (a quote runs on every change). The order keeps its own copy as issued on purpose:
-	 * the customer's saved address may change afterwards.
-	 */
-	private async saveNewAddresses(input: AdminOrderCreate, buyer: Built['buyer'], staff: string): Promise<void> {
-		if (buyer.kind !== 'person') return;
-		for (const choice of [input.delivery, input.billing]) {
-			if (choice?.kind !== 'new' || !choice.saveAs) continue;
-			await this.addressBook.add(
-				buyer.customer.id,
-				{ ...choice.address, label: choice.saveAs, isDefault: false },
-				staff,
-			);
-		}
 	}
 }
 

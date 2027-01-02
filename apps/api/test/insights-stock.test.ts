@@ -26,6 +26,7 @@ const item = (variantId: string, over: Record<string, unknown> = {}) => ({
 	onSale: true,
 	categoryPath: ['kind-a', 'type-a'],
 	inStock: 10,
+	freeToSell: 10,
 	onOrder: 0,
 	leadDays: 10,
 	supplier: null,
@@ -65,9 +66,9 @@ describe('restock and stock-outs', () => {
 	it('lists sarees running out first, assuming two weeks when no order has arrived yet', async () => {
 		const repo = fakeRepo({
 			stock: vi.fn(async () => [
-				item('v1', { inStock: 1 }),
+				item('v1', { inStock: 9, freeToSell: 1 }),
 				item('v4'),
-				item('v2', { leadDays: null, inStock: 100 }),
+				item('v2', { leadDays: null, inStock: 100, freeToSell: 100 }),
 				item('v3'),
 				item('v5'),
 			]),
@@ -88,18 +89,20 @@ describe('restock and stock-outs', () => {
 			['v4', 'ok'],
 			['v5', 'ok'],
 		]);
+		// 9 on hand, 8 of them held or kept for orders: 1 is left to sell, at 4 in 28 days.
+		expect(out.rows[0]).toMatchObject({ inStock: 1, daysLeft: 7 });
 		expect(out.rows[1]?.leadDays).toBe(DEFAULT_LEAD_DAYS);
 		expect(out.rows[2]?.daysLeft).toBeNull();
 	});
 
 	it('counts fabric in metres on both sides: 100 m left at 10 m a day lasts 10 days (R4-08)', async () => {
 		// 28 days × 10 m a day. The supplier takes 14 days, so it sells out first: order again at 10 × 14 = 140 m,
-		// and 6 weeks (420 m) + 140 m − 100 m in stock = 460 m to order.
+		// and 6 weeks (420 m) + 140 m − 100 m free to sell = 460 m to order.
 		const every = Array.from({ length: 28 }, (_, back) =>
 			daily('f1', `2026-11-${String(29 - back).padStart(2, '0')}`, 10),
 		);
 		const repo = fakeRepo({
-			stock: vi.fn(async () => [item('f1', { soldBy: 'metre', inStock: 100, leadDays: 14 })]),
+			stock: vi.fn(async () => [item('f1', { soldBy: 'metre', inStock: 130, freeToSell: 100, leadDays: 14 })]),
 			variantDaily: vi.fn(async () => every),
 		});
 		const { rows } = await service(repo).stock.restock(OWNER);

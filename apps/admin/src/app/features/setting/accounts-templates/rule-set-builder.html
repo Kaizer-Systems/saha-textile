@@ -209,6 +209,14 @@
 							(ngModelChange)="patch({ ratePercent: +$event })"
 						/>
 					</div>
+					} @if (ownValues()) {
+					<app-rule-value-fields
+						class="col-12"
+						[entry]="e"
+						[list]="list()"
+						[disabled]="!canEdit()"
+						(changed)="patch($event)"
+					/>
 					} @if (e.due; as d) {
 					<div class="col-md-4">
 						<label
@@ -331,7 +339,7 @@
 							(change)="role($any($event.target).value)"
 						/>
 					</div>
-					} @else {
+					} @else if (!ownValues()) {
 					<div class="col-md-3">
 						<label
 							class="form-label-title"

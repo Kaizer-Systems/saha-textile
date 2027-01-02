@@ -32,6 +32,9 @@ export type WaitingMessageOutcome = 'done' | 'later' | 'held';
 
 type Sender = (message: WaitingMessage) => Promise<WaitingMessageOutcome>;
 
+/** What a service that sends a message after its step uses of the list. */
+export type WaitingList = Pick<WaitingMessages, 'onSend' | 'keep' | 'send' | 'done'>;
+
 /**
  * Messages that follow a change: an order placed, somebody invited, a sign-in address changed. Each is written down in
  * the change's own transaction (`keep`), sent right after it by the same copy, and then taken off (`done`). When that
@@ -160,6 +163,17 @@ export async function sendAndTell(
 		new Logger('WaitingMessages').warn(`${id} could not be sent right after its step: ${reasonOf(error)}`);
 		return waiting ? 'waiting' : 'failed';
 	}
+}
+
+/** For a service made by hand (a unit test, a script): nothing waits, a message goes at once. The app always wires the list. */
+export function withoutWaiting(): WaitingList {
+	const senders = new Map<WaitingMessageKind, Sender>();
+	return {
+		onSend: (kind, send) => void senders.set(kind, send),
+		keep: async () => {},
+		send: async (message) => void (await senders.get(message.kind)?.(message)),
+		done: async () => {},
+	};
 }
 
 const reasonOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));

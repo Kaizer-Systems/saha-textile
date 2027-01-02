@@ -152,7 +152,8 @@ Do not wrap external network calls inside a database transaction. Use durable st
   API and fails where one saves twice outside a transaction, or once for each row of a list, unless
   `scripts/saves-not-whole.json` names the function and says why a stop loses nothing there. The places older than
   the check stand there under `toDo` until they are repaired, and nothing new is added to them. A setting and its line are
-  saved by `SettingsLog.step` (`apps/api/src/infra/settings-log.ts`).
+  saved by `SettingsLog.step` (`apps/api/src/infra/settings-log.ts`). The Release Console's API keeps its own database and
+  is read the same way; see [A save](/tooling/release-console/developing-the-console#a-save).
 - What another system does (a mail, a payment, a file, a search index) can't be undone with a transaction. Write a queued
   job in the transaction, or claim the item first and send its key with the request, so that a second try does nothing
   twice.

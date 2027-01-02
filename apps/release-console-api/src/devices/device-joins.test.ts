@@ -163,7 +163,7 @@ describe('adding another device by QR code (devices brief 2 · A)', () => {
 		expect(t.devices.all()).toHaveLength(1);
 		expect(t.joins.visit(token)).toMatchObject({ state: 'refused', session: null });
 		expect(() => t.joins.approve(t.session, started.id, PIN)).toThrow(/not made its passkey/);
-		expect(t.store.auditEntries(null)[0]).toMatchObject({ action: 'device-refused' });
+		expect(t.store.auditEntries(null, 2).map((e) => e.action)).toEqual(['lock', 'device-refused']);
 		// One refused before anything was made; one approved cannot be refused.
 		const other = t.joins.start(t.session, null);
 		expect(t.joins.refuse(t.session, other.id).device).toBeNull();

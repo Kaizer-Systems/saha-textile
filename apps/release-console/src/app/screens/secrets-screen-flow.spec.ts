@@ -149,7 +149,7 @@ function make(
 				{ folder: 'shop', names: ['D'], saved: false, error: 'Login expired.' },
 			],
 		})),
-		updateRepository: vi.fn(async (_projectId: string, _repo: unknown) => undefined),
+		updateRepository: vi.fn(async (_projectId: string, _repo: unknown, _was: unknown) => undefined),
 	};
 	const refetch = vi.fn(async () => undefined);
 	const router = { navigate: vi.fn(async () => true) };
@@ -345,10 +345,11 @@ describe('Run › Secrets: environments without a readable place', () => {
 			secretsId: 'inf',
 			secretsPath: 'saha-textile-production · prod',
 		});
-		expect(refetch).toHaveBeenCalled();
+		expect(refetch).toHaveBeenCalledOnce();
 		api.updateRepository.mockRejectedValueOnce(new Error('Stale project'));
 		await c.useFill();
 		expect(c.fillError()).toBe('Stale project');
+		expect(refetch).toHaveBeenCalledTimes(2);
 	});
 
 	it('on the console’s server, fills in the places only with the device check (owner msg 66)', async () => {
@@ -364,7 +365,9 @@ describe('Run › Secrets: environments without a readable place', () => {
 		expect(api.updateRepository).not.toHaveBeenCalled();
 		check.mockResolvedValueOnce({ pin: '135790' });
 		await c.useFill();
-		expect(api.updateRepository).toHaveBeenCalledWith(expect.any(String), expect.anything(), { pin: '135790' });
+		expect(api.updateRepository).toHaveBeenCalledWith(expect.any(String), expect.anything(), noInfisical, {
+			pin: '135790',
+		});
 	});
 
 	it('adds an Infisical slot with a free id when the repository has none', async () => {

@@ -20,6 +20,7 @@ source_of_truth:
     - apps/release-console-api/src/app.module.ts
     - apps/release-console-api/src/products/registry.ts
     - apps/release-console-api/src/products/kit.ts
+    - apps/release-console-api/src/store/console-store.ts
     - apps/release-console-api/src/vendors
     - apps/release-console-api/src/push/push-kinds.ts
     - apps/release-console-api/src/local/local-alerts.ts
@@ -186,6 +187,27 @@ Add the route to a controller, parse its body with a contracts schema, and decid
 - a change beyond the console: take `pin` in the body and call the lock's `confirm` with the session, so the PIN of the person asking is checked and counted;
 - a change to servers, DNS, Cloudflare or a secret: also mark it `@CloudChange()`, so the console on its own server previews it and waits 5 seconds;
 - a route that answers before unlocking: mark it `@Open()`.
+
+### A save
+
+Everything one press or one timed round saves is one step, its audit line included. The API has one database, one SQLite file, and its helper is the store's `step` (`store/console-store.ts`):
+
+```ts
+this.store.step(() => {
+	this.devices.setPush(device.id, subscription, mode);
+	this.store.audit(null, 'push-on', `Push turned on for ${device.name}`);
+});
+```
+
+- A step can't wait for anything: TypeScript refuses a function that answers a promise. Ask GitHub, a vendor or a server before it, and read again in the step what the step decides on, because somebody else may have saved meanwhile.
+- Check the PIN before the step. `confirm` refuses to run in one, so that a wrong try is counted even when nothing else is saved.
+- Change what the API keeps in memory, and send a push, after the step.
+- Send a whole record or list back with the copy the form was opened with (`was`). The API refuses it when somebody else has changed the record since, and changes nothing when the same save comes again. Something that is only added, such as a key for a slot, is sent alone and added to what is there.
+- Turn the form's button off until the answer is there.
+- Make a part's own tables with `store.tables(part, make)`, which makes them once, as one step.
+- Something asked of a vendor can't be undone with a step. Write its audit line at once, and where more is to follow, save what is to follow before asking.
+
+`pnpm check:saves-whole` follows every way through the API and fails where one saves twice outside a step. A place where a stop loses nothing stands in `scripts/console-saves-not-whole.json` with its reason; see [What is saved in one step](/maintenance/overview#what-is-saved-in-one-step). In a test, `rowsOf` (`store/whole.fixture.ts`) stops a press before each row it saves and checks that nothing of it stays.
 
 ### A job for the Mac helper
 

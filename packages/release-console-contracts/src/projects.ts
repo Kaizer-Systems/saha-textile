@@ -291,6 +291,9 @@ export const repositorySchema = z.object({
 });
 export type Repository = z.infer<typeof repositorySchema>;
 
+/** A repository's settings as edited, with the copy they were edited from: one changed since then is refused. */
+export const saveRepositorySchema = repositorySchema.extend({ was: repositorySchema });
+
 /** Project names keep to plain characters; they appear in audit lines and file names. */
 export const projectNameSchema = z
 	.string()
@@ -345,11 +348,12 @@ export const linkKeySchema = z.object({
 export type LinkKey = z.infer<typeof linkKeySchema>;
 
 /** Which keys a repository's slot uses. */
+/** The keys a slot is given beside the ones it has; a source code has one key, which the first here replaces. */
 export const slotKeysSchema = z.object({
 	repositoryId: slug,
 	slot: z.enum(['source-code', 'cloud', 'edge', 'secrets']),
 	slotId: z.string().default(''),
-	keyIds: z.array(slug),
+	keyIds: z.array(slug).min(1),
 });
 export type SlotKeys = z.infer<typeof slotKeysSchema>;
 

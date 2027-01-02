@@ -30,6 +30,7 @@ import {
 import { z } from 'zod';
 
 import {
+	type BroughtIn,
 	agentsOf,
 	checkCopy,
 	gunzipTo,
@@ -110,10 +111,13 @@ export class ConsoleMove implements OnModuleInit {
 		private readonly publicAddress: PublicAddress,
 	) {}
 
-	/** Brings the move record up (its id made once), clears half-done uploads, and keeps a moved-out console held. */
+	/** Brings the move record up (its id made once), clears what was half done, and keeps a moved-out console held. */
 	onModuleInit(): void {
 		const row = this.row();
-		for (const name of this.files()) if (name.startsWith('in-')) rmSync(join(this.dir(), name), { force: true });
+		const own = `${row.copy === null ? '' : moveCopySchema.parse(JSON.parse(row.copy)).id}.db.gz`;
+		for (const name of this.files())
+			if (name.startsWith('in-') || (name.startsWith('copy-') && name !== own))
+				rmSync(join(this.dir(), name), { force: true });
 		if (row.state === 'moved-out') this.agents.hold(movedOutReason(row.since as string));
 	}
 
@@ -153,17 +157,19 @@ export class ConsoleMove implements OnModuleInit {
 		const at = now.toISOString();
 		const row = this.row();
 		const since = row.state === 'moved-out' ? (row.since as string) : at;
-		// No frame may be taken after the copy is made, or it would be in neither console.
-		this.agents.hold(movedOutReason(since));
-		this.save({ state: 'moved-out', since });
 		const id = `copy-${stamp(at)}-${randomBytes(3).toString('hex')}`;
 		const raw = join(this.dir(), `${id}.db`);
 		// Written before the copy is made, so the copy carries it too.
-		this.store.audit(
-			null,
-			'console-moved-out',
-			`Copy ${id} made; the agents keep their frames until another console brings it in.`,
-		);
+		this.store.step(() => {
+			this.save({ state: 'moved-out', since });
+			this.store.audit(
+				null,
+				'console-moved-out',
+				`Copy ${id} made; the agents keep their frames until another console brings it in.`,
+			);
+		});
+		// No frame may be taken after the copy is made, or it would be in neither console.
+		this.agents.hold(movedOutReason(since));
 		try {
 			snapshot(this.store.db(), raw);
 			const held = prepareCopy(raw, row.console_id, at, this.settings.mode);
@@ -183,8 +189,10 @@ export class ConsoleMove implements OnModuleInit {
 			return copy;
 		} catch (err) {
 			// Nothing new was handed over: this console is as it was (taking the agents again, if it did).
-			this.store.audit(null, 'console-move-failed', `Copy ${id} could not be made.`);
-			this.save({ state: row.state, since: row.since, copy: row.copy });
+			this.store.step(() => {
+				this.store.audit(null, 'console-move-failed', `Copy ${id} could not be made.`);
+				this.save({ state: row.state, since: row.since, copy: row.copy });
+			});
 			this.agents.hold(row.state === 'moved-out' ? movedOutReason(row.since as string) : null);
 			throw err;
 		} finally {
@@ -206,10 +214,12 @@ export class ConsoleMove implements OnModuleInit {
 		this.lock.confirm(session, pin, 'take the console back');
 		const row = this.row();
 		if (row.state !== 'moved-out') throw new ConflictException('This console takes the agents’ frames already.');
+		this.store.step(() => {
+			this.save({ state: 'active', since: now.toISOString(), copy: null });
+			this.store.audit(null, 'console-taken-back', 'This console takes the agents’ frames again.');
+		});
 		this.removeCopy(row);
-		this.save({ state: 'active', since: now.toISOString(), copy: null });
 		this.agents.hold(null);
-		this.store.audit(null, 'console-taken-back', 'This console takes the agents’ frames again.');
 		return this.brief();
 	}
 
@@ -313,14 +323,10 @@ export class ConsoleMove implements OnModuleInit {
 				throw new ConflictException(
 					`This console holds newer figures than the copy for ${newer.join(', ')}. Bring in a newer copy, or replace them anyway.`,
 				);
-			const done = this.replace(raw, facts.from, now, facts.runsOn);
-			this.store.audit(
-				null,
+			return this.replace(raw, facts.from, now, facts.runsOn, session, (before) => [
 				'console-moved-in',
-				`Copy from console ${facts.from} brought in; own data saved to ${done.before}.`,
-				this.lock.whoIs(session) ?? undefined,
-			);
-			return done;
+				`Copy from console ${facts.from} brought in; own data saved to ${before}.`,
+			]);
 		} finally {
 			rmSync(raw, { force: true });
 			rmSync(upload.path, { force: true });
@@ -331,50 +337,66 @@ export class ConsoleMove implements OnModuleInit {
 	/** Puts back this console's data as it was before the last copy came in. */
 	undo(session: string | undefined, pin: string, now = new Date()): MoveInDone {
 		this.lock.confirm(session, pin, 'undo bringing the copy in');
-		const before = this.files()
+		const source = this.files()
 			.filter((name) => name.startsWith('before-'))
 			.at(-1);
-		if (!before) throw new NotFoundException('No data was saved before a copy came in.');
-		const done = this.replace(join(this.dir(), before), null, now);
-		this.store.audit(
-			null,
+		if (!source) throw new NotFoundException('No data was saved before a copy came in.');
+		return this.replace(join(this.dir(), source), null, now, null, session, (before) => [
 			'console-move-undone',
-			`Data from ${before} put back; what it replaced is in ${done.before}.`,
-			this.lock.whoIs(session) ?? undefined,
-		);
-		return done;
+			`Data from ${source} put back; what it replaced is in ${before}.`,
+		]);
 	}
 
-	/** Saves this console's own data, then replaces it with the database at `path`; its people keep their PINs. */
+	/**
+	 * Saves this console's own data, then replaces it with the database at `path`; its people keep their PINs. The rows,
+	 * the move's record and its audit line (`line`) are one step.
+	 */
 	private replace(
 		path: string,
 		from: string | null,
 		now: Date,
-		fromRunsOn: ConsoleModeName | null = null,
+		fromRunsOn: ConsoleModeName | null,
+		session: string | undefined,
+		line: (before: string) => [action: string, words: string],
 	): MoveInDone {
 		const at = now.toISOString();
 		const db = this.store.db();
 		const before = `before-${stamp(at)}-${randomBytes(3).toString('hex')}.db`;
-		snapshot(db, join(this.dir(), before));
-		const { tables, people } = replaceFrom(db, path, (json) => {
-			if (json !== null) this.store.write(consoleFileSchema.parse(JSON.parse(json)));
-		});
-		this.lock.accountsMoved(people);
+		const row = this.row();
+		const saved = join(this.dir(), before);
+		snapshot(db, saved);
+		let done: BroughtIn;
+		try {
+			done = replaceFrom(
+				db,
+				path,
+				(json) => {
+					if (json !== null) this.store.write(consoleFileSchema.parse(JSON.parse(json)));
+				},
+				({ tables, people }) => {
+					this.save({
+						state: 'active',
+						since: row.state === 'active' ? row.since : at,
+						copy: null,
+						last_in: from === null ? row.last_in : JSON.stringify({ at, from, fromRunsOn, before, tables }),
+					});
+					this.store.audit(null, ...line(before), this.lock.whoIs(session, people) ?? undefined);
+				},
+			);
+		} catch (err) {
+			// Nothing came in, so Undo still means the copy before this one.
+			rmSync(saved, { force: true });
+			throw err;
+		}
+		this.lock.accountsMoved(done.people);
 		// The agents' rows changed under the live view; give them 10 minutes before any is called silent.
 		this.agents.forgetLive(now.getTime());
-		const row = this.row();
-		this.save({
-			state: 'active',
-			since: row.state === 'active' ? row.since : at,
-			copy: null,
-			last_in: from === null ? row.last_in : JSON.stringify({ at, from, fromRunsOn, before, tables }),
-		});
 		this.removeCopy(row);
 		// One saved state is kept: this one (an undo's source goes too, its data being live again).
 		for (const name of this.files())
 			if (name.startsWith('before-') && name !== before) rmSync(join(this.dir(), name), { force: true });
 		this.agents.hold(null);
-		return { from, tables, before };
+		return { from, tables: done.tables, before };
 	}
 
 	/**
@@ -426,15 +448,16 @@ export class ConsoleMove implements OnModuleInit {
 
 	/** The move record, made on first use with this console's own id. */
 	private row(): MoveRow {
-		const db = this.store.db();
-		db.exec(
-			`CREATE TABLE IF NOT EXISTS console_move (id INTEGER PRIMARY KEY CHECK (id = 1), console_id TEXT NOT NULL,
-			 state TEXT NOT NULL, since TEXT, copy TEXT, last_in TEXT)`,
-		);
-		db.prepare(`INSERT OR IGNORE INTO console_move (id, console_id, state) VALUES (1, ?, 'active')`).run(
-			randomUUID(),
-		);
-		return db
+		return this.store
+			.tables('console-move', (db) => {
+				db.exec(
+					`CREATE TABLE IF NOT EXISTS console_move (id INTEGER PRIMARY KEY CHECK (id = 1), console_id TEXT NOT NULL,
+					 state TEXT NOT NULL, since TEXT, copy TEXT, last_in TEXT)`,
+				);
+				db.prepare(`INSERT OR IGNORE INTO console_move (id, console_id, state) VALUES (1, ?, 'active')`).run(
+					randomUUID(),
+				);
+			})
 			.prepare('SELECT console_id, state, since, copy, last_in FROM console_move WHERE id = 1')
 			.get() as unknown as MoveRow;
 	}

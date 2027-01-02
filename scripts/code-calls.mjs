@@ -1,7 +1,7 @@
 /**
  * The API, the core and the store read together, as the checks of `scripts/` that follow calls need them: every call
- * written here with the functions it can run, a port's method leading to the store that implements it. It reads the code
- * only, nothing runs.
+ * written here with the functions it can run, a port's method leading to the store that implements it. The Release
+ * Console's own API is a code of its own, read the same way. It reads the code only, nothing runs.
  */
 import { existsSync, readdirSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -23,6 +23,72 @@ export const WRITES = new Set(
 	findOneAndReplace findOneAndDelete findByIdAndDelete deleteOne deleteMany`.split(/\s+/),
 );
 
+/** What the Release Console's database is told to change; a table that is made is no save. */
+const CHANGES = /(^|;)\s*(INSERT|UPDATE|DELETE|REPLACE)\b/i;
+/** What a name stands for: what it was given where it was written. */
+const givenTo = (node, symbolAt) => {
+	const named = ts.isPropertyAccessExpression(node) ? node.name : node;
+	return ts.isIdentifier(named) ? (symbolAt(named)?.declarations ?? []).map((one) => one.initializer) : [];
+};
+/** An SQL text, written there or kept under a name, a part of it put in by its name too. */
+const sqlOf = (node, symbolAt) => {
+	if (!node) return '';
+	if (ts.isStringLiteralLike(node)) return node.text;
+	if (ts.isTemplateExpression(node))
+		return node.templateSpans.reduce(
+			(text, { expression, literal }) => text + sqlOf(expression, symbolAt) + literal.text,
+			node.head.text,
+		);
+	return givenTo(node, symbolAt)
+		.map((one) => sqlOf(one, symbolAt))
+		.join(';');
+};
+/** The SQL of a prepared statement, prepared there or kept under a name. */
+const preparedSql = (node, symbolAt) => {
+	if (!node) return '';
+	if (ts.isCallExpression(node))
+		return ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === 'prepare'
+			? sqlOf(node.arguments[0], symbolAt)
+			: '';
+	return givenTo(node, symbolAt)
+		.map((one) => preparedSql(one, symbolAt))
+		.join(';');
+};
+
+/** Whether a name stands for a model or a collection of the database: by what it is called, or by its type. */
+const isOfTheDatabase = (name, checker) =>
+	/(model|collection)\b/i.test(name.getText()) ||
+	['Model', 'Collection'].includes(checker.getTypeAtLocation(name).symbol?.name);
+
+/**
+ * A code read together: its folders, whose compiler settings it has, which of its calls is a query of its database
+ * (`reads` or `writes`, null for any other call), and which puts all that is saved in it into one step.
+ */
+export const SHOP = {
+	folders: [API, CORE, STORE],
+	settings: 'apps/api/tsconfig.json',
+	queryOf(call, { fileOf, checker }) {
+		if (!fileOf(call).startsWith(`${STORE}/`) || !ts.isPropertyAccessExpression(call.expression)) return null;
+		const method = call.expression.name.text;
+		const kind = WRITES.has(method) ? 'writes' : READS.has(method) ? 'reads' : null;
+		return kind && isOfTheDatabase(call.expression.expression, checker) ? kind : null;
+	},
+	isStep: (call) => ts.isPropertyAccessExpression(call.expression) && call.expression.name.text === 'withTransaction',
+};
+export const CONSOLE = {
+	folders: ['apps/release-console-api/src'],
+	settings: 'apps/release-console-api/tsconfig.json',
+	queryOf(call, { symbolAt }) {
+		if (!ts.isPropertyAccessExpression(call.expression)) return null;
+		const { name, expression: on } = call.expression;
+		if (name.text === 'exec') return CHANGES.test(sqlOf(call.arguments[0], symbolAt)) ? 'writes' : null;
+		if (!['run', 'get', 'all'].includes(name.text)) return null;
+		return CHANGES.test(preparedSql(on, symbolAt)) ? 'writes' : null;
+	},
+	isStep: (_call, found) =>
+		found.some((fn) => !ts.isParameter(fn) && ['oneStep', 'ConsoleStore.step'].includes(placeOf(fn))),
+};
+
 export const isFunction = (node) => ts.isFunctionLike(node) && Boolean(node.body);
 export const each = (node, visit) => {
 	visit(node);
@@ -37,14 +103,14 @@ export function filesBelow(root, dir) {
 		.flatMap((name) => {
 			const path = `${dir}/${name}`;
 			if (statSync(join(root, path)).isDirectory()) return filesBelow(root, path);
-			return name.endsWith('.ts') && !/\.(test|spec|d)\.ts$/.test(name) ? [path] : [];
+			return name.endsWith('.ts') && !/\.(test|spec|fixture|d)\.ts$/.test(name) ? [path] : [];
 		});
 }
 
-/** The API, the core and the store read together, with the API's own settings and every package read from its source. */
-function programFor(root) {
+/** The folders of a code read together, with its own settings and every package read from its source. */
+function programFor(root, { folders, settings }) {
 	const config = ts.getParsedCommandLineOfConfigFile(
-		join(root, 'apps/api/tsconfig.json'),
+		join(root, settings),
 		{},
 		{ ...ts.sys, onUnRecoverableConfigFileDiagnostic: () => undefined },
 	);
@@ -55,7 +121,7 @@ function programFor(root) {
 	}
 	const { rootDir: _rootDir, ...options } = config?.options ?? {};
 	return ts.createProgram(
-		[API, CORE, STORE].flatMap((dir) => filesBelow(root, dir)).map((file) => join(root, file)),
+		folders.flatMap((dir) => filesBelow(root, dir)).map((file) => join(root, file)),
 		{ ...options, noEmit: true, skipLibCheck: true, composite: false, incremental: false, paths },
 	);
 }
@@ -76,8 +142,8 @@ export function placeOf(node) {
 }
 
 /** What the code calls: see the top of this file. */
-export function readCode(root = ROOT) {
-	const program = programFor(root);
+export function readCode(root = ROOT, code = SHOP) {
+	const program = programFor(root, code);
 	const checker = program.getTypeChecker();
 	const fileOf = (node) => relative(root, node.getSourceFile().fileName);
 	const lineOf = (node) => node.getSourceFile().getLineAndCharacterOfPosition(node.getStart()).line + 1;
@@ -154,16 +220,19 @@ export function readCode(root = ROOT) {
 		return (symbol?.declarations ?? []).flatMap((d) => (ts.isParameter(d) ? [d] : [functionIn(d)].filter(Boolean)));
 	};
 
-	/** Whether a name stands for a model or a collection of the database: by what it is called, or by its type. */
-	const isOfTheDatabase = (name) =>
-		/(model|collection)\b/i.test(name.getText()) ||
-		['Model', 'Collection'].includes(checker.getTypeAtLocation(name).symbol?.name);
-	/** The store's own query a call makes, `reads` or `writes`; null for any other call. */
-	const queryOf = (call) => {
-		if (!fileOf(call).startsWith(`${STORE}/`) || !ts.isPropertyAccessExpression(call.expression)) return null;
-		const method = call.expression.name.text;
-		const kind = WRITES.has(method) ? 'writes' : READS.has(method) ? 'reads' : null;
-		return kind && isOfTheDatabase(call.expression.expression) ? kind : null;
+	return {
+		program,
+		checker,
+		ours,
+		fileOf,
+		lineOf,
+		symbolAt,
+		calls,
+		targets,
+		callers,
+		functionIn,
+		handedIn,
+		queryOf: (call) => code.queryOf(call, { fileOf, symbolAt, checker }),
+		isStep: (call) => code.isStep(call, targets.get(call)),
 	};
-	return { program, checker, ours, fileOf, lineOf, symbolAt, calls, targets, callers, functionIn, handedIn, queryOf };
 }

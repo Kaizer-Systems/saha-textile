@@ -54,7 +54,11 @@ function setup(over: Partial<JobDeps> = {}) {
 		setSshEmails: () => project,
 		setEnvTag,
 	} as unknown as ProjectsService;
-	const jobs = new DropletJobs(projects, { audit } as unknown as ConsoleStore, {} as RunnerClient);
+	const jobs = new DropletJobs(
+		projects,
+		{ audit, step: (work: () => unknown) => work() } as unknown as ConsoleStore,
+		{} as RunnerClient,
+	);
 	const created: Record<string, unknown>[] = [];
 	const records: string[] = [];
 	const helperCalls: string[] = [];
@@ -76,6 +80,7 @@ function setup(over: Partial<JobDeps> = {}) {
 				ipv6: null,
 				privateIp: '10.0.0.2',
 			}),
+			dropletsNamed: async () => [],
 			dropletsTagged: async () => [
 				{
 					id: 42,
@@ -248,6 +253,73 @@ describe('creating and destroying a server', () => {
 		expect(job.monthly).toBe(24);
 		// The audit log names what happened, never the password or the token.
 		expect(JSON.stringify(audit.mock.calls)).not.toMatch(/example only words|example-tunnel-token|example-secret/);
+	});
+
+	it('does each job once, however often it is asked for while it runs', async () => {
+		const { jobs, created, audit } = setup();
+		const ask = () =>
+			jobs.startCreate('saha-textile', 'saha-textile', 'do1', {
+				pin: '000000',
+				confirm: 'staging',
+				draft: draft(),
+				adminPassword: 'example only words',
+				sshEmails: ['owner@example.com'],
+			});
+		const [first, second] = await Promise.all([ask(), ask()]);
+		expect(second.id).toBe(first.id);
+		await done(jobs, first.id);
+		expect(created).toHaveLength(1);
+		const fix = () =>
+			jobs.startFix('saha-textile', 'saha-textile', 'do1', { environment: 'staging', kind: 'renew' });
+		const [renew, again] = await Promise.all([fix(), fix()]);
+		expect(again.id).toBe(renew.id);
+		await done(jobs, renew.id);
+		const end = () =>
+			jobs.startDestroy('saha-textile', 'saha-textile', 'do1', {
+				confirm: 'saha-textile-staging',
+				dropletId: 42,
+			});
+		const [gone, twice] = await Promise.all([end(), end()]);
+		expect(twice.id).toBe(gone.id);
+		await done(jobs, gone.id);
+		for (const action of ['droplet-create', 'server-renew', 'droplet-destroy'])
+			expect(audit.mock.calls.filter((c) => c[1] === action && /started/.test(String(c[2])))).toHaveLength(1);
+		expect(jobs.list('saha-textile', 'saha-textile')).toHaveLength(3);
+	});
+
+	it('makes no second server of a name that exists, and leaves the first one’s access alone', async () => {
+		const { jobs, created, audit, helperCalls } = setup();
+		const named = vi.fn(async () => [{ id: 42 }] as never);
+		jobs.deps.do = { ...jobs.deps.do, dropletsNamed: named };
+		await expect(
+			jobs.startCreate('saha-textile', 'saha-textile', 'do1', {
+				pin: '000000',
+				confirm: 'staging',
+				draft: draft(),
+				adminPassword: 'example only words',
+				sshEmails: ['owner@example.com'],
+			}),
+		).rejects.toThrow('A droplet named saha-textile-staging exists already; the console makes no second one.');
+		expect(named).toHaveBeenCalledWith(expect.any(String), 'saha-textile-staging');
+		expect([created, helperCalls, audit.mock.calls]).toEqual([[], [], []]);
+		expect(jobs.list('saha-textile', 'saha-textile')).toEqual([]);
+	});
+
+	it('starts nothing when what goes with it cannot be saved', async () => {
+		const { jobs, audit, created } = setup();
+		audit.mockImplementation(() => {
+			throw new Error('the disk is full');
+		});
+		const start = jobs.startCreate('saha-textile', 'saha-textile', 'do1', {
+			pin: '000000',
+			confirm: 'staging',
+			draft: draft(),
+			adminPassword: 'example only words',
+			sshEmails: ['owner@example.com'],
+		});
+		await expect(start).rejects.toThrow('the disk is full');
+		expect(jobs.list('saha-textile', 'saha-textile')).toEqual([]);
+		expect(created).toEqual([]);
 	});
 
 	it('stops at a DNS record that points elsewhere and never overwrites it', async () => {

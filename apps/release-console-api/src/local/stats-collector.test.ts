@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { StatsCollector, rate, samplesOf, thinned } from './stats-collector.js';
 import { servicesFromSnapshot } from '../local-stack/local-stack.service.js';
 import { ConsoleStore } from '../store/console-store.js';
+import { rowsOf } from '../store/whole.fixture.js';
 
 import type { DockerSnapshot, MacSnapshot } from '@saha-textile/release-console-contracts';
 
@@ -83,6 +84,22 @@ describe('stats', () => {
 		expect(c.history('mac', ['cpu'], 60, t0 + 61_000)[0]?.points.map(([, v]) => v)).toEqual([10, 30, 50]);
 		expect(c.history('mac', ['cpu'], 600, t0 + 61_000)[0]?.points).toEqual([[t0, 20]]);
 		store.onModuleDestroy();
+	});
+
+	it('keeps a reading and the minute it ends whole, or nothing of them', async () => {
+		const t0 = Date.UTC(2026, 10, 20, 10, 0, 0);
+		const rows = await rowsOf(() => {
+			process.env['CONSOLE_DATA_DIR'] = mkdtempSync(join(tmpdir(), 'release-console-stats-'));
+			const store = new ConsoleStore();
+			const c = new StatsCollector({} as never, store, {} as never, {} as never, {} as never);
+			c.save([['mac', 'cpu', 10]], t0);
+			const next: [string, string, number][] = [
+				['mac', 'cpu', 30],
+				['mac', 'load', 1],
+			];
+			return { store, run: () => c.save(next, t0 + 60_000) };
+		});
+		expect(rows).toBe(3);
 	});
 
 	it('answers every container’s lines at once, thinned for drawing (Fleet’s Server page)', () => {

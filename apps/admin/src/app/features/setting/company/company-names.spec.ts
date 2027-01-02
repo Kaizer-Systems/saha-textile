@@ -46,6 +46,12 @@ async function opened(
 		profile: vi.fn(() => of(saved)),
 		names: vi.fn(() => of(listed)),
 		booksStart: () => of({ booksStartOn: '2026-04-01', confirmedAt: null, proposed: null, basis: 'set' }),
+		// The page's last part is read again with it: without an answer it tries for seconds, and "Saved" waits for it.
+		turnover: () =>
+			of({
+				...{ financialYear: '2025-26', readIn: '2026-27', record: null, years: [], rows: [], earlier: [] },
+				...{ eInvoice: null, updatedAt: null },
+			}),
 		saveProfile: vi.fn(() => of(saved)),
 		undoNames: vi.fn(() => {
 			if (refused) return throwError(() => refused);

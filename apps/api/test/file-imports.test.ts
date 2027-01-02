@@ -1,6 +1,6 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 
-import { type FileImport, FileImportView } from '@saha-textile/contracts';
+import { type FileImport, type FileImportRowsShown, FileImportView } from '@saha-textile/contracts';
 import { ImportRefusedError, type ImportAsked } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -52,11 +52,27 @@ const answers = (over: Partial<FileImport> = {}) =>
 	vi.fn(async (..._given: unknown[]): Promise<FileImport> => ({ ...FILE, ...over }));
 
 function bench(found: FileImport | null = FILE) {
-	const imports = { find: vi.fn(async () => found) };
-	const rows = { listed: vi.fn(async () => []) };
-	const service = new FileImportsService(imports as never, rows as never, {} as never, {} as never);
+	const toTell = vi.fn(async (_asked: unknown): Promise<FileImport[]> => []);
+	const imports = { find: vi.fn(async () => found), toTell };
+	const rows = { listed: vi.fn(async (): Promise<{ answer: unknown }[]> => []), needed: vi.fn(async () => 2) };
+	const names = new Map([
+		['adm_1', 'Accounts Office'],
+		['adm_2', 'Head Office'],
+	]);
+	const people = {
+		namesOf: vi.fn(async (ids: string[]) => new Map([...names].filter(([id]) => ids.includes(id)))),
+	};
+	const access = { isAdministrator: vi.fn(async () => false) };
+	const service = new FileImportsService(
+		imports as never,
+		rows as never,
+		people as never,
+		access,
+		{} as never,
+		{} as never,
+	);
 	service.onLastStep({ kind: 'parcels', permission: 'expense_bill.create' } as unknown as ImportKindHere);
-	return { service, rows, controller: new FileImportsController(service) };
+	return { service, imports, rows, people, access, controller: new FileImportsController(service) };
 }
 const refusal = (error: unknown) => {
 	const { status, response } = error as {
@@ -68,12 +84,41 @@ const refusal = (error: unknown) => {
 
 describe('the routes of a file that is brought in', () => {
 	it('shows it without where its file lies, and its marked rows 50 a page', async () => {
-		const { controller, rows } = bench();
+		const waits = { ...FILE, open: 1 };
+		const { controller, rows, people } = bench(waits);
 		const view = await controller.view('imp_1', MAY);
-		expect(view).toEqual(FileImportView.parse(FILE));
+		expect(view).toEqual(FileImportView.parse(waits));
 		expect(JSON.stringify(view)).not.toMatch(/imports\/|etag|basis/);
-		expect(await controller.rows('imp_1', { page: 3 }, MAY)).toEqual({ rows: [], total: 7 });
-		expect(rows.listed).toHaveBeenCalledWith('imp_1', { page: 3, pageSize: 50 });
+		const counts = { listed: 7, needed: 2 };
+		const asked = (show: FileImportRowsShown, page = 1) => controller.rows('imp_1', { page, show }, MAY);
+		expect(await asked('all', 3)).toEqual({ rows: [], total: 7, ...counts, names: {} });
+		expect(rows.listed).toHaveBeenCalledWith('imp_1', { page: 3, pageSize: 50, show: 'all' });
+		expect(await asked('open')).toMatchObject({ total: 1, ...counts });
+		expect(await asked('answered')).toMatchObject({ total: 1, ...counts });
+		expect(await asked('marked')).toMatchObject({ total: 5, ...counts });
+		// Who answered them, each asked for once.
+		const answer = (by: string | null) => ({ answer: { says: {}, by, at: NOW.toISOString() } });
+		const answered = [answer('adm_2'), { answer: null }, answer('adm_2'), answer(null)];
+		rows.listed.mockResolvedValueOnce(answered);
+		expect(await asked('all')).toMatchObject({ rows: answered, names: { adm_2: 'Head Office' } });
+		expect(people.namesOf).toHaveBeenLastCalledWith(['adm_2']);
+	});
+
+	it('tells the bell of a person’s own files of the last day, and an Administrator of those that wait for room', async () => {
+		const { service, controller, imports, access } = bench();
+		const strange = { ...FILE, id: 'imp_2', kind: 'others' as never };
+		imports.toTell.mockResolvedValue([FILE, strange]);
+		// A kind nobody knows here stays out of it; so does where the file lies.
+		const told = await service.toTell(MAY, new Date('2027-01-02T10:00:00.000Z'));
+		expect(told).toEqual([FileImportView.parse(FILE)]);
+		const since = '2027-01-01T10:00:00.000Z';
+		expect(imports.toTell).toHaveBeenLastCalledWith({ by: 'adm_1', since, room: false, most: 20 });
+		access.isAdministrator.mockResolvedValueOnce(true);
+		expect(await controller.toTell(MAY)).toHaveLength(1);
+		expect(access.isAdministrator).toHaveBeenLastCalledWith('adm_1');
+		expect(imports.toTell).toHaveBeenLastCalledWith(expect.objectContaining({ room: true }));
+		// Whoever may no longer bring in files of a kind isn't told of them either.
+		expect(await controller.toTell(MAY_NOT)).toEqual([]);
 	});
 
 	it('hands each press on, for whoever may bring in files of its kind', async () => {
@@ -116,7 +161,7 @@ describe('the routes of a file that is brought in', () => {
 		const pressed = vi.spyOn(service.desk, 'giveUp');
 		for (const press of [
 			controller.view('imp_1', MAY_NOT),
-			controller.rows('imp_1', { page: 1 }, MAY_NOT),
+			controller.rows('imp_1', { page: 1, show: 'all' }, MAY_NOT),
 			controller.parts('imp_1', { numbers: [] }, MAY_NOT),
 			controller.giveUp('imp_1', MAY_NOT),
 		])
@@ -185,7 +230,14 @@ describe('the routes of a file that is brought in', () => {
 		};
 		const transactions = { withTransaction: async (work: (context: unknown) => unknown) => work({}) };
 		const files = { startMultipartUpload: start };
-		const service = new FileImportsService(imports as never, {} as never, files as never, transactions as never);
+		const service = new FileImportsService(
+			imports as never,
+			{} as never,
+			{} as never,
+			{} as never,
+			files as never,
+			transactions as never,
+		);
 		service.onLastStep({ kind: 'parcels', permission: 'expense_bill.create' } as unknown as ImportKindHere);
 		const asked = { kind: 'parcels' as const, placeId: 'eb_1', name: 'a.csv', bytes: 9, sameness: 's', by: null };
 		await service.start(asked);

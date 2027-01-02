@@ -55,10 +55,10 @@ Add Product and Add Order open from a round "+" that floats at the bottom right 
 
 #### The bell
 
-The bell in the header (`layout/header/widgets/notification`) lists what needs the signed-in person: the worklist's count, storage nearly full, missing pictures, stock lines, Page Builder drafts to review and layouts with problems, a deleted language's stored text, and notifications. An unread line is bold, and the badge counts the unread ones.
+The bell in the header (`layout/header/widgets/notification`) lists what needs the signed-in person: the worklist's count, storage nearly full, missing pictures, stock lines, files that are brought in, Page Builder drafts to review and layouts with problems, a deleted language's stored text, and notifications. An unread line is bold, and the badge counts the unread ones.
 
 - Opening a line reads it. **Mark all as read** in the panel's header reads every line at once: the badge goes, the bold goes, and the lines stay and still open where they point. The button shows only while something is unread.
-- What is read is kept per person on the server, with the number the line said then. A line is unread again when its number rises (15 rows waiting, then 16). When the number falls, the lower one is kept, so the next rise counts again. A draft sent for review again, and a language reminder after another 30 days, are new lines.
+- What is read is kept per person on the server, with the number the line said then. A line is unread again when its number rises (15 rows waiting, then 16). When the number falls, the lower one is kept, so the next rise counts again. A draft sent for review again, and a language reminder after another 30 days, are new lines. So is a file that is brought in, each time it says something else: rows that wait for an answer, ready to go on, no room, come in.
 - `BellReads` (`core/bell/bell-reads.ts`) holds what was read and names each line (`bellLine`). The badge waits for the first answer, so no count shows that the answer takes away again. `features/notification` uses the same reads.
 
 | Method and path         | Purpose                                                                                     |

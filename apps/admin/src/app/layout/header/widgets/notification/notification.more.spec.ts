@@ -8,6 +8,7 @@ import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { bellReads } from '@core/bell/bell-reads.testing';
+import { ImportRuns } from '@core/file-imports/import-runs';
 import { StockGateway } from '@core/purchasing/stock.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NavService } from '@data-access/services/nav.service';
@@ -34,6 +35,10 @@ vi.mock('@data-access/queries/media-library.queries', () => ({
 	injectNightlyCheckQuery: capture,
 }));
 vi.mock('@data-access/queries/page-builder.queries', () => ({ injectPageBuilderAlertsQuery: capture }));
+vi.mock('@core/file-imports/file-imports.gateway', async (original) => ({
+	...(await original<object>()),
+	injectImportsToTellQuery: capture,
+}));
 vi.mock('@core/purchasing/stock.gateway', async (original) => ({
 	...(await original<object>()),
 	injectStockAlertsQuery: (enabled: () => boolean) => {
@@ -70,6 +75,7 @@ function widget(permissions: string[]) {
 			{ provide: AuthStore, useValue: { permissions: signal(permissions) } },
 			{ provide: Router, useValue: router },
 			{ provide: StockGateway, useValue: stock },
+			{ provide: ImportRuns, useValue: {} },
 			{ provide: QueryClient, useValue: { invalidateQueries: vi.fn(() => Promise.resolve()) } },
 			{
 				provide: TranslocoService,
@@ -86,11 +92,13 @@ function widget(permissions: string[]) {
 }
 
 describe('the bell: who is asked what, and the stock lines', () => {
-	it('asks about Media and Page Builder only for people who use them', () => {
+	it('asks about Media, Page Builder and files that are brought in only for people who use them', () => {
 		widget(['attachment.index', 'theme_option.index']);
-		expect(asked.enabled.map((enabled) => enabled())).toEqual([false, true, true, false, true]);
+		expect(asked.enabled.map((enabled) => enabled())).toEqual([false, true, true, false, false, true]);
+		widget(['expense_bill.create']);
+		expect(asked.enabled.map((enabled) => enabled())).toEqual([false, false, false, false, true, false]);
 		widget([]);
-		expect(asked.enabled.map((enabled) => enabled())).toEqual([false, false, false, false, false]);
+		expect(asked.enabled.map((enabled) => enabled())).toEqual([false, false, false, false, false, false]);
 	});
 
 	it('words a refused count with nobody named, and opens Stock when the line has nothing of its own', () => {

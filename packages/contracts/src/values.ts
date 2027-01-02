@@ -49,6 +49,10 @@ export const REQUEST_LIMIT_HEADERS = {
 /** The largest file a books import takes; `books-import.ts` says what follows from it. */
 export const IMPORT_FILE_MAX_BYTES = 5 * 1024 * 1024;
 
+/** How many marked rows of a file that is brought in, and how many parcels of a delivery partner's bill, stand on a page. */
+export const FILE_IMPORT_PAGE = 50;
+export const BILL_PARCELS_PAGE = 50;
+
 /** How long one season of the insights settings can be: a year, with the day a leap year has more. */
 export const INSIGHT_SEASON_MAX_DAYS = 366;
 

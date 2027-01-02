@@ -1003,15 +1003,13 @@
 		{
 			"in": ["FileImportRounds.lastSteps", "FileImportRounds.forgotten"],
 			"reason": "Each import is a matter of its own, in one step. After a stop the next round finds the ones that are left."
+		},
+		{
+			"in": ["giveParcelRowsRecords"],
+			"reason": "The rows of one bill and the mark that they were moved are one step. After a stop the release step runs again and finds the bills that are left; until then a bill's rows stand in its link, where they were."
 		}
 	],
 	"toDo": {
-		"api/delivery-bills": {
-			"several": {
-				"DeliveryBillsService.upload": 2
-			},
-			"each": []
-		},
 		"api/gift-cards": {
 			"several": {
 				"GiftCardsService.issueClaimed": 4,

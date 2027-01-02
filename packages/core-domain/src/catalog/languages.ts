@@ -91,9 +91,9 @@ export function pluralCategory(count: number, locale: string): Intl.LDMLPluralRu
 	}
 }
 
-/** A count written with the language's digits rule (English digits in Bengali too, BN-3). */
+/** A count as it is written here, 1,24,031 in English as well, and with English digits in Bengali too (BN-3). */
 export function formatCount(count: number, locale: string): string {
-	return new Intl.NumberFormat(intlLocale(locale)).format(count);
+	return new Intl.NumberFormat(locale === PRIMARY_LOCALE ? 'en-IN' : intlLocale(locale)).format(count);
 }
 
 const BYTE_UNITS = ['byte', 'kilobyte', 'megabyte', 'gigabyte', 'terabyte'] as const;

@@ -195,6 +195,10 @@ vi.mock('@saha-textile/adapters-db-mongo', () => {
 		MongoTransactionManager: plain,
 		MongoDatabaseRoom: plain,
 		MongoFileImportRowRepository: plain,
+		MongoBillParcelsRepository: plain,
+		MongoBillParcelRowRepository: plain,
+		MongoShipmentRepository: plain,
+		MongoTaxInvoiceRepository: plain,
 		// A file to go on with, as often as the worker asks; none by itself.
 		MongoFileImportRepository: class {
 			nextForWork = hoisted.nextFile;

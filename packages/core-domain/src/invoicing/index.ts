@@ -9,5 +9,6 @@ export * from './refund-voucher-rules';
 export * from './self-invoice-rules';
 export * from './stock-adjustment-rules';
 export * from './delivery-bill-rules';
+export * from './parcel-list-import';
 export * from './export-invoice';
 export * from './invoice-addresses';

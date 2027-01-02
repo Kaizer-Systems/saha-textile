@@ -94,11 +94,8 @@ export class BillParcelsPickPopup {
 		this.busy.set(true);
 		this.error.set(null);
 		try {
-			this.modal.close(
-				await firstValueFrom(
-					this.gateway.pick(view.bill.id, { parcels, version: view.match?.version ?? null }),
-				),
-			);
+			await firstValueFrom(this.gateway.pick(view.bill.id, { parcels, version: view.match?.version ?? null }));
+			this.modal.close(true);
 		} catch (error) {
 			this.fail(error);
 		} finally {

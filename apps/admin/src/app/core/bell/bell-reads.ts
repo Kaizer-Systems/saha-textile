@@ -7,7 +7,7 @@ import { firstValueFrom } from 'rxjs';
 
 import { runtimeConfig } from '@core/config/runtime-config';
 
-import type { BellLine, BellRead } from '@saha-textile/contracts';
+import type { BellLine, BellRead, FileImportView } from '@saha-textile/contracts';
 
 export const BELL_KEYS = { read: ['bell', 'read'] as const };
 
@@ -20,6 +20,11 @@ export const bellLine = {
 		line: `stock-${line.id}`,
 		count: line.count ?? 1,
 	}),
+	/** A file that is brought in says something new with each state, once its rows are answered, and when room runs out. */
+	import: ({ id, run, open, waiting }: Pick<FileImportView, 'id' | 'run' | 'open' | 'waiting'>): BellLine => {
+		const waits = waiting?.for === 'room' ? '-room' : open ? '-open' : '';
+		return { line: `import-${id}-${run}${waits}`, count: 1 };
+	},
 	/** A draft sent for review again is a new line. */
 	review: (review: { layoutId: string; at: string }): BellLine => ({
 		line: `page-review-${review.layoutId}-${Date.parse(review.at)}`,

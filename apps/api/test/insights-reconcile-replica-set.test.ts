@@ -2,6 +2,7 @@ import {
 	AccountGroupModel,
 	AnalyticsDailyAggregateModel,
 	AttributeDefinitionModel,
+	BillParcelRowModel,
 	BillParcelsModel,
 	buildMongoConfig,
 	CategoryModel,
@@ -562,19 +563,24 @@ async function seedBooks(): Promise<void> {
 		{ _id: 'EB2', number: 'EB2', status: 'draft' },
 	]);
 	await put(BillParcelsModel, [
-		{
-			_id: 'BP1',
-			expenseBillId: 'EB1',
-			month: '2026-11',
-			rows: [
-				{ orderId: 'O1', amountINR: 120 },
-				{ orderId: 'O3', amountINR: 1100 },
-				{ orderId: 'O4', amountINR: 130 },
-				{ orderId: 'O8', amountINR: 150 },
-			],
-		},
+		{ _id: 'BP1', expenseBillId: 'EB1', mode: 'itemised', listId: 'list_1', month: '2026-11' },
+		{ _id: 'BP2', expenseBillId: 'EB2', mode: 'itemised', listId: 'list_2', month: '2026-11' },
+	]);
+	const billed = (expenseBillId: string, listId: string, place: number, orderId: string, rupees: number) => ({
+		_id: `${listId}:${place}`,
+		expenseBillId,
+		listId,
+		place,
+		orderId,
+		amountPaise: rupees * 100,
+	});
+	await put(BillParcelRowModel, [
+		billed('EB1', 'list_1', 1, 'O1', 120),
+		billed('EB1', 'list_1', 2, 'O3', 1100),
+		billed('EB1', 'list_1', 3, 'O4', 130),
+		billed('EB1', 'list_1', 4, 'O8', 150),
 		// A bill that is not posted has charged nothing yet.
-		{ _id: 'BP2', expenseBillId: 'EB2', month: '2026-11', rows: [{ orderId: 'O2', amountINR: 999 }] },
+		billed('EB2', 'list_2', 1, 'O2', 999),
 	]);
 }
 

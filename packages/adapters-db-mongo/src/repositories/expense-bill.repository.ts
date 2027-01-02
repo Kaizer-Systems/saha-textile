@@ -41,8 +41,11 @@ export class MongoExpenseBillRepository implements ExpenseBillRepository {
 		return docs.map(({ _id, ...rest }) => ExpenseBill.parse({ ...rest, id: _id }));
 	}
 
-	async get(id: string): Promise<ExpenseBill | null> {
-		const doc = await ExpenseBillModel.findById(id).lean<AggregateDoc>().exec();
+	async get(id: string, context?: TransactionContext): Promise<ExpenseBill | null> {
+		const doc = await ExpenseBillModel.findById(id)
+			.session(sessionFrom(context) ?? null)
+			.lean<AggregateDoc>()
+			.exec();
 		if (!doc) return null;
 		const { _id, ...rest } = doc;
 		return ExpenseBill.parse({ ...rest, id: _id });

@@ -80,11 +80,6 @@
 			"reason": "Only the lock of a number format is written, and a second write of it changes nothing. A format changed in the very moment of the first number prints the old format on that one paper."
 		},
 		{
-			"store": "MongoExpenseBillRepository.get",
-			"in": ["SelfInvoicesService.unpayExpenseBill", "SetOffBills.change"],
-			"reason": "The paper is saved over the version just read, so a change meanwhile stops the save or runs the step again."
-		},
-		{
 			"store": "MongoExpenseBillRepository.list",
 			"in": ["ExpenseBillsService.prepaidStaysCovered", "SupplierAdvances.of"],
 			"reason": "Read after the step has claimed the supplier's record (claimPrepayments), which everything that uses an advance writes too."

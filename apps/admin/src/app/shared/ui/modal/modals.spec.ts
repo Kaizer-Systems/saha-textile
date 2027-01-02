@@ -118,6 +118,15 @@ describe('ConfirmationModal.confirm', () => {
 	});
 });
 
+describe('ConfirmationModal.message', () => {
+	it('asks the general question unless the screen has one of its own', () => {
+		const { fixture, modal } = render(ConfirmationModal);
+		expect(modal.message()).toBe('confirmation_massage');
+		fixture.componentRef.setInput('message', 'import_give_up_ask');
+		expect(modal.message()).toBe('import_give_up_ask');
+	});
+});
+
 describe('ImportCsvModal files', () => {
 	const file = new File(['x'], 'a.csv');
 

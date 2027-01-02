@@ -3,7 +3,7 @@ import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { ToastrService } from '@damjantonkli/ngx-toastr';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 
-import { MediaUploads, type UploadJob } from '@core/media-library/media-uploads';
+import { MediaUploads, type MediaOperation, type UploadJob } from '@core/media-library/media-uploads';
 import { FileSizePipe, PluralPipe, translateCount } from '@shared/pipes/language.pipes';
 
 import { fileKind } from './file-kinds';
@@ -41,16 +41,28 @@ export class FmTray {
 	});
 	readonly busy = computed(() => !!this.uploads.active().length || !!this.uploads.runningOperations().length);
 
+	private readonly rowsThat = (state: MediaOperation['state']) =>
+		this.uploads.operations().filter((op) => op.state === state).length;
+	/** Files and changes that went wrong, and those that wait for the person. */
+	private readonly failed = computed(() => this.uploads.failedCount() + this.rowsThat('failed'));
+	private readonly waits = computed(() => this.rowsThat('waits') > 0);
+	readonly headIcon = computed(() => {
+		if (this.busy()) return 'ri-loader-4-line';
+		return this.failed() || this.waits() ? 'ri-error-warning-line' : 'ri-checkbox-circle-line';
+	});
+
 	/** “Working on 1 · Uploading 2 · 3 done · 1 failed”, or “Uploaded 5 files” once all are done. */
 	readonly head = computed(() => {
 		const working = this.uploads.runningOperations().length;
 		const active = this.uploads.active().length;
 		const done = this.uploads.doneCount();
-		const failed = this.uploads.failedCount();
+		const failed = this.failed();
+		const waits = this.waits();
 		const parts: string[] = [];
 		if (working) parts.push(translateCount(this.transloco, 'fm_tray_working', working));
 		if (active) parts.push(translateCount(this.transloco, 'fm_tray_uploading', active));
-		else if (!failed && !working && done) return translateCount(this.transloco, 'fm_tray_uploaded', done);
+		else if (!failed && !working && !waits && done) return translateCount(this.transloco, 'fm_tray_uploaded', done);
+		if (waits) parts.push(this.transloco.translate('import_state_you'));
 		if (!parts.length && !failed && !done) return this.transloco.translate('fm_op_all_done');
 		if (failed) parts.push(translateCount(this.transloco, 'fm_tray_failed', failed));
 		if (done) parts.push(translateCount(this.transloco, 'fm_tray_done', done));

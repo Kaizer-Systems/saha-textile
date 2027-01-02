@@ -17,6 +17,7 @@ import {
 	quantity,
 	shortDate,
 	shortDateTime,
+	signedRupees,
 	toUnits,
 } from './purchasing-format';
 
@@ -34,6 +35,10 @@ describe('purchasing words and numbers', () => {
 			'—',
 			'—',
 		]);
+	});
+
+	it('writes an amount below nil with its minus sign before the rupee sign', () => {
+		expect([-96.5, -2_40_318, 0, 168].map(signedRupees)).toEqual(['−₹96.50', '−₹2,40,318', '₹0', '₹168']);
 	});
 
 	it('turns typed metres into tenths and back, and leaves pieces whole', () => {

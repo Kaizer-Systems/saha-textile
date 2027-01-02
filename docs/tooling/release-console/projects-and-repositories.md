@@ -3,7 +3,7 @@ title: Projects and repositories
 description: How the console models a project, its repositories, environments and vendor slots; the Add a project wizard, the GitHub Connect terminal, Project settings › Repositories, and the repository file `.release-console.json`.
 status: implemented
 audience: [operator, backend, frontend]
-last_verified: '2026-12-26'
+last_verified: '2027-01-02'
 search_keywords: release console project repository workspace environment vendor slot cloud edge secrets manager add a project wizard connect github cli gh sign in branch repository file release-console.json menus parts console.db
 source_of_truth:
     - apps/release-console/src/app/pages/add-project.ts
@@ -79,12 +79,12 @@ On Environments each environment picks the branch its deploys run from, in a sea
 
 The first choice is suggested and shown for checking:
 
-| Environment               | Suggested branch                        |
-| ------------------------- | --------------------------------------- |
-| One that runs here        | The branch checked out on this computer |
-| Staging                   | `staging`                               |
-| Production                | The default branch                      |
-| A development environment | `dev`                                   |
+| Environment               | Suggested branch                                                                   |
+| ------------------------- | ---------------------------------------------------------------------------------- |
+| One that runs here        | The branch checked out on this computer                                            |
+| Staging                   | The branch with the environment's own name, else `staging` or `stage`              |
+| Production                | The default branch                                                                 |
+| A development environment | The branch with the environment's own name, else `dev`, `develop` or `development` |
 
 Branches change afterwards only here or in Project settings › Repositories.
 
@@ -135,6 +135,8 @@ Project settings › **Repositories** (also reached from a repository's **Reposi
 | A repository is saved                     | Key ids the project does not hold are dropped              |
 
 An environment can only run on a cloud, and read a secrets manager, that its repository has.
+
+A save carries the copy of the repository the form was opened with. When somebody else changed the repository since, nothing is saved (409): "… was changed by someone else since you opened it, so nothing was saved. Open it again to see it as it is now, then make your change." The page then reads the project again. Saving what is already saved changes nothing and writes no audit line.
 
 On the console's own server, adding or removing a project and adding, changing or removing a repository take the device check and are written to the audit ([Devices, passkeys and the device check](./devices-and-passkeys.md#what-takes-the-device-check)).
 

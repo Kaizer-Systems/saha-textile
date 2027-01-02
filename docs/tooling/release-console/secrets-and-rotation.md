@@ -3,7 +3,7 @@ title: Secrets and rotation
 description: The Run › Controls › Secrets screen; reading an environment's secret names without a value, saving drafts into Infisical, writing a GitHub environment secret, Actions variables, and rotating passwords and keys with or without a grace period.
 status: implemented
 audience: [operator, backend]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 search_keywords: release console secrets infisical names never values all set missing stale drafts save write a secret github environment actions variables rotate grace previous leak schedule deploy and rotate remove the old keys secrets:rotate
 source_of_truth:
     - apps/release-console/src/app/screens/secrets-screen.ts
@@ -73,6 +73,8 @@ When the repository is the one the Mac helper's checkout belongs to and its envi
 | Local       | `saha-textile-local/dev`       |
 | Staging     | `saha-textile-staging/staging` |
 | Production  | `saha-textile-production/prod` |
+
+**Use these** saves against the copy of the repository the screen was showing. When somebody else changed the repository since, nothing is saved and the project is read again.
 
 ## Saving values into Infisical
 

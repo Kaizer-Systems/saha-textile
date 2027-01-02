@@ -3,7 +3,7 @@ title: Run the Release Console and sign in
 description: Start and stop the Release Console on the Mac, sign in with an email or login ID and a PIN, manage accounts and profiles, give a forgotten PIN again, and understand sessions, the device check, the reload banner and the installed app.
 status: implemented
 audience: [operator, frontend, backend]
-last_verified: '2026-12-26'
+last_verified: '2027-01-02'
 search_keywords: release console start stop console:up console:down console:logs console:env email login id account profile picture photo pin password forgotten pin console:reset-pin joining code lock screen session x-console-session lock-out device check reload banner installed app pwa service worker manifest mac helper runner
 source_of_truth:
     - scripts/release-console/up.mjs

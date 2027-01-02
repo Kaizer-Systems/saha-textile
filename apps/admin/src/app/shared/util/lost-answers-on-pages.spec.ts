@@ -74,6 +74,9 @@ interface Pressed {
 }
 type Press = (lang: 'en' | 'bn', failure: unknown) => Promise<Pressed>;
 
+/** What a page works out from its data, set for the case: whether its button is on, or a sum. */
+const answers = (page: object, name: string, value: unknown) =>
+	vi.spyOn(page as Record<string, () => unknown>, name).mockReturnValue(value);
 const gatewayOf = (...all: [gateway: unknown, answers?: Record<string, unknown>][]) => all as [never, never][];
 const PARCELS = {
 	bill: { id: 'bill_1', deliversParcels: true, billDate: '2026-11-20', supplierName: 'Delhivery' },
@@ -231,8 +234,8 @@ const PAGES: Record<string, Press> = {
 		});
 		await readFirst(() => page.bill.data());
 		page.back.set({ l1: { quantity: 1, goes: 'stock' } });
-		vi.spyOn(page, 'backINR' as never).mockReturnValue(500 as never);
-		vi.spyOn(page, 'canExchange' as never).mockReturnValue(true as never);
+		answers(page, 'backINR', 500);
+		answers(page, 'canExchange', true);
 		await page.exchange();
 		return { said: inWords(lang, page.problem()), kept: page.back()['l1']?.quantity === 1, waits: page.busy() };
 	},
@@ -327,8 +330,8 @@ const PAGES: Record<string, Press> = {
 		});
 		const draft = { paysInto: {} } as never;
 		page.draft.set(draft);
-		vi.spyOn(page, 'changed' as never).mockReturnValue(true as never);
-		vi.spyOn(page, 'dayWaits' as never).mockReturnValue(false as never);
+		answers(page, 'changed', true);
+		answers(page, 'dayWaits', false);
 		await page.save();
 		return { said: notices[0], kept: page.draft() === draft, waits: page.saving() };
 	},
@@ -412,7 +415,7 @@ describe.each(['en', 'bn'] as const)('Go Live, in %s', (lang) => {
 	const goLive = async (failure: unknown) => {
 		const { page } = refusedScreen(PbGoLive, lang, failure, { gateways: gatewayOf([PageBuilderGateway]) });
 		page.start('lay_1', view as never, [], {});
-		vi.spyOn(page, 'canGo' as never).mockReturnValue(true as never);
+		answers(page, 'canGo', true);
 		await page.go();
 		return { said: page.error(), waits: page.busy() };
 	};

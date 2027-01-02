@@ -475,6 +475,65 @@ test.describe('From a paid order to its tax invoice, when a piece can’t go or 
 		}
 	});
 
+	test('the panel that says where a piece is stands whole beside its card, in every place a card can have', async ({
+		page,
+	}) => {
+		test.setTimeout(180_000);
+		// Five cards: at each size a row that is full and a last row that starts again.
+		const copies: Product[] = [];
+		for (const nth of [1, 2, 3, 4, 5]) copies.push(await product(`o2ipanel${nth}`, 0));
+		const shop = await api.ok<Json>('POST', '/admin/locations', {
+			name: `Counter only shop ${run}`,
+			shortCode: `C${run.slice(-5).toUpperCase()}`,
+			store: true,
+			shipsOnline: false,
+			address: '14 Park Street',
+			city: 'Kolkata',
+			pin: '700016',
+			stateCode: '19',
+		});
+		for (const copy of copies) await stockAt(api, copy.variantId, String(shop.id), 1);
+		const words = { en: ['Where it is', 'Request it for'], bn: ['কোথায় আছে', 'জন্য চান'] } as const;
+		for (const language of ['en', 'bn'] as const) {
+			await page.addInitScript((code) => localStorage.setItem('language', JSON.stringify({ code })), language);
+			for (const { width, height } of [
+				{ width: 1440, height: 1000 },
+				{ width: 1440, height: 720 },
+				{ width: 820, height: 1180 },
+			]) {
+				await page.setViewportSize({ width, height });
+				await page.goto(`${ADMIN}/order/create`, { waitUntil: 'networkidle' });
+				await page.locator('#order_search').fill('o2ipanel');
+				const cards = page.locator('app-order-product-card');
+				await expect(cards).toHaveCount(copies.length);
+				for (let nth = 0; nth < copies.length; nth += 1) {
+					const at = `card ${nth + 1}, ${width} × ${height}, ${language}`;
+					const panel = cards.nth(nth).locator('.ord-stock-tip');
+					await cards.nth(nth).locator('.name').hover();
+					await expect(panel, at).toContainText(words[language][0]);
+					await expect(panel.locator('a', { hasText: words[language][1] }), at).toBeVisible();
+					// Whole: each corner and the end of its link are the panel's own, not cut off and not under anything.
+					expect(
+						await panel.evaluate((element) => {
+							const box = element.getBoundingClientRect();
+							const link = element.querySelector('a.txt-primary')?.getBoundingClientRect();
+							return [
+								[box.left + 12, box.top + 12],
+								[box.right - 12, box.top + 12],
+								[box.left + 12, box.bottom - 12],
+								[box.right - 12, box.bottom - 12],
+								[(link?.right ?? -1) - 3, (link?.bottom ?? -1) - 6],
+							].map(([x, y]) => element.contains(document.elementFromPoint(Number(x), Number(y))));
+						}),
+						at,
+					).toEqual([true, true, true, true, true]);
+					await page.keyboard.press('Escape');
+					await expect(panel, at).toHaveCount(0);
+				}
+			}
+		}
+	});
+
 	test('one invoice in two parcels: a delivery challan with each, and the extra charge on a supplementary invoice', async ({
 		page,
 	}) => {

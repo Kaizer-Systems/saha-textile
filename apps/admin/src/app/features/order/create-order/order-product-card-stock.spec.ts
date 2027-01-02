@@ -288,10 +288,57 @@ describe('the order card (§8)', () => {
 		Object.defineProperty(window, 'innerWidth', { value: 100, configurable: true });
 		page.enter();
 		vi.advanceTimersByTime(110);
-		expect(page.tipLeft()).toBe(true);
+		expect(page.tipOpen()).toBe(true);
 		Object.defineProperty(window, 'innerWidth', { value: width, configurable: true });
 		await vi.runAllTimersAsync();
 		expect(orders.cardStock).toHaveBeenCalledTimes(1);
+	});
+
+	it('stands whole in the window beside its card, also at the end of a row and in the last row, and follows it', () => {
+		vi.useFakeTimers();
+		const { page, fixture } = mountCard();
+		const box = vi.spyOn(fixture.nativeElement as HTMLElement, 'getBoundingClientRect');
+		const at = (left: number, top: number) =>
+			box.mockReturnValue({ left, top, right: left + 150, bottom: top + 400 } as DOMRect);
+		const size = { innerWidth: window.innerWidth, innerHeight: window.innerHeight };
+		const sized = (to: typeof size) =>
+			Object.entries(to).forEach(([name, value]) =>
+				Object.defineProperty(window, name, { value, configurable: true }),
+			);
+		const opened = () => {
+			page.enter();
+			vi.advanceTimersByTime(110);
+			fixture.detectChanges();
+			return page.tipAt();
+		};
+		const closed = () => {
+			page.leave();
+			vi.advanceTimersByTime(220);
+			fixture.detectChanges();
+		};
+		sized({ innerWidth: 1440, innerHeight: 1000 });
+
+		// A list of cards that ends right behind the card doesn't count: only the window's edge does.
+		at(680, 640);
+		expect(opened()).toEqual({ x: 826, y: 680 });
+		// The list scrolls: the panel stays beside its card. Closed, it listens no more.
+		at(680, 540);
+		document.dispatchEvent(new Event('scroll'));
+		expect(page.tipAt()).toEqual({ x: 826, y: 580 });
+		closed();
+		at(680, 440);
+		document.dispatchEvent(new Event('scroll'));
+		expect(page.tipAt()).toEqual({ x: 826, y: 580 });
+
+		// No room to the right: on the card's left. The last row: as low as the whole panel still fits.
+		at(1200, 900);
+		expect(opened()).toEqual({ x: 904, y: 712 });
+		closed();
+		// Room on neither side, and a card partly above the window: kept inside it.
+		sized({ innerWidth: 390, innerHeight: 844 });
+		at(200, -100);
+		expect(opened()).toEqual({ x: 8, y: 8 });
+		sized(size);
 	});
 
 	it('says when no store has a piece, what is still to come from suppliers, and where to order more (co-hover)', () => {

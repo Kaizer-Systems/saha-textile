@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 
 import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import type {
@@ -21,6 +22,7 @@ import {
 } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
+import { refuseOlderCopy } from '../common/coded-refusal';
 import { addingOnce } from '../common/once/adding-once';
 import { checkDay, type DayChecks } from '../date-rules/check-day';
 import { DateRulesService } from '../date-rules/date-rules.service';
@@ -55,7 +57,11 @@ export class StatementsService {
 		return layout;
 	}
 
-	async saveLayout(write: BankLayoutWrite, now = new Date()): Promise<BankLayout> {
+	/**
+	 * BA5: a layout saved for the next file, over the one it was filled from. Next on the page saves it every time, so a
+	 * layout sent as it stands is answered as it is, and nobody else's page is out of date for it.
+	 */
+	async saveLayout({ expectedUpdatedAt, ...write }: BankLayoutWrite, now = new Date()): Promise<BankLayout> {
 		const columns = write.columns;
 		const money =
 			write.money === 'split'
@@ -67,6 +73,10 @@ export class StatementsService {
 			this.tx,
 			'bankLayout',
 			async (context) => {
+				const stored = (await this.repo.layouts(context)).find((one) => one.id === layout.id);
+				if (write.id && !stored) throw refuse('bank_layout_unknown');
+				if (stored && isDeepStrictEqual({ ...stored, updatedAt: layout.updatedAt }, layout)) return stored;
+				refuseOlderCopy(expectedUpdatedAt, stored?.updatedAt ?? null);
 				await this.repo.saveLayout(layout, context);
 				return layout;
 			},

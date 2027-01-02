@@ -4,6 +4,7 @@ import {
 	PurchaseReturnListQuery,
 	PurchaseReturnSend,
 	PurchaseReturnSettle,
+	PurchaseReturnUpdate,
 	PurchaseReturnWrite,
 	ReturnableQuery,
 	PurchaseReturnListResponse,
@@ -122,7 +123,7 @@ export class PurchaseReturnsController {
 	@ApiOperation({ operationId: 'updatePurchaseReturn', summary: 'Change a draft return' })
 	update(
 		@Param('id') id: string,
-		@Body(new ZodValidationPipe(PurchaseReturnWrite)) body: PurchaseReturnWrite,
+		@Body(new ZodValidationPipe(PurchaseReturnUpdate)) body: PurchaseReturnUpdate,
 		@Principal() principal: AuthenticatedPrincipal | undefined,
 	) {
 		return this.returns.update(id, body, actorOf(principal), principal ?? null);

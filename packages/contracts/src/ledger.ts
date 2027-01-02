@@ -78,6 +78,10 @@ export const LedgerWrite = z.object({
 });
 export type LedgerWrite = z.infer<typeof LedgerWrite>;
 
+/** `PUT .../chart/ledgers/:id`: with the `updatedAt` of the ledger it was filled from. */
+export const LedgerUpdate = LedgerWrite.extend({ expectedUpdatedAt: IsoDateTime });
+export type LedgerUpdate = z.infer<typeof LedgerUpdate>;
+
 export const ChartOfAccounts = z.object({ groups: z.array(AccountGroup), ledgers: z.array(Ledger) });
 export type ChartOfAccounts = z.infer<typeof ChartOfAccounts>;
 

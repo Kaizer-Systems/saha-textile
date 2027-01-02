@@ -1209,6 +1209,7 @@ describe.skipIf(!canRun())('the day of a payment, a refund and a dispute', { tim
 				CashSettingsWrite.parse({
 					...settings,
 					boxes: [{ ...counter, countedBy: 'cashier', reviewedBy: 'location_manager' }],
+					expectedUpdatedAt: settings.updatedAt,
 				}),
 				OWNER_ID,
 			);

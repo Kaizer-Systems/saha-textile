@@ -76,6 +76,8 @@ export const GiftCardSettingsWrite = z
 			.max(8),
 		minINR: Rupees.refine((n) => n % 100 === 0, 'gift_card_hundreds'),
 		maxINR: Rupees.refine((n) => n % 100 === 0, 'gift_card_hundreds'),
+		/** The settings' `updatedAt` as the page was filled, null before the first Save; an older one is refused. */
+		expectedUpdatedAt: IsoDateTime.nullable(),
 	})
 	.refine((write) => write.minINR < write.maxINR, { message: 'gift_card_min_below_max', path: ['maxINR'] })
 	.refine((write) => write.amountsINR.every((n) => n >= write.minINR && n <= write.maxINR), {

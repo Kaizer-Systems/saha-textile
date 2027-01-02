@@ -1,6 +1,13 @@
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { getMongoose } from '@saha-textile/adapters-db-mongo';
-import { BankLineLink, DayChange, EmployeeWrite, JournalVoucherWrite, LocationWrite } from '@saha-textile/contracts';
+import {
+	BankLineLink,
+	DayChange,
+	EmployeeWrite,
+	JournalVoucherWrite,
+	LocationUpdate,
+	LocationWrite,
+} from '@saha-textile/contracts';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
@@ -102,7 +109,11 @@ describe.skipIf(!canRun())('the days salaries are booked and paid on', { timeout
 			ALL_WEEK.map((day) => ({ day, open: !closed.includes(day), from: '10:00', to: '19:00' }));
 		const locations = service(app, LocationsService);
 		const first = (await locations.list(owner)).find(({ id }) => id === made.storeId);
-		await locations.update(made.storeId, LocationWrite.parse({ ...first, hours: hours([0]) }), OWNER_ID);
+		await locations.update(
+			made.storeId,
+			LocationUpdate.parse({ ...first, hours: hours([0]), expectedUpdatedAt: first?.updatedAt }),
+			OWNER_ID,
+		);
 		const second = await locations.create(
 			LocationWrite.parse({
 				name: 'Second store',

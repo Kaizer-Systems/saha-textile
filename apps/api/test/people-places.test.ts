@@ -5,7 +5,17 @@ import { office } from './office-memory';
 
 /** Where a person works and may only look (Users and Roles round 3), and the staff ID made from their name (R2). */
 
-const write = (over: object = {}) => ({ worksAt: [] as string[], homeLocationId: null, ...over }) as never;
+const write = (over: object = {}) =>
+	({ worksAt: [] as string[], homeLocationId: null, expectedUpdatedAt: null, ...over }) as never;
+
+/** A card opened now and saved by the owner: it names the copy it was filled from. */
+const saveNow = async (o: ReturnType<typeof office>, person: string, card: object) =>
+	o.peoplePlaces.save(
+		'boss',
+		person,
+		{ ...card, expectedUpdatedAt: (await o.peoplePlaces.of(person)).updatedAt } as never,
+		null,
+	);
 
 describe('the places of a person', () => {
 	it('are nowhere until given, then saved with an audit row, and not written twice', async () => {
@@ -38,22 +48,36 @@ describe('the places of a person', () => {
 		expect(o.rows).toHaveLength(1);
 	});
 
+	it('are not saved from a card filled before somebody else changed them, and a pill moved meanwhile is no change', async () => {
+		const o = office();
+		await saveNow(o, 'packer', write({ worksAt: ['loc_a', 'loc_b'] }));
+		const first = (await o.peoplePlaces.of('packer')).updatedAt;
+		await new Promise((done) => setTimeout(done, 2));
+		await saveNow(o, 'packer', write({ worksAt: ['loc_a'] }));
+		for (const expectedUpdatedAt of [first, null]) {
+			const back = write({ worksAt: ['loc_a', 'loc_b'], expectedUpdatedAt });
+			expect(await o.refused(o.peoplePlaces.save('boss', 'packer', back, null))).toBe('stale_revision');
+		}
+		expect((await o.peoplePlaces.of('packer')).worksAt).toEqual(['loc_a']);
+		expect(o.rows).toHaveLength(2);
+	});
+
 	it('keep what a card from before round 3 does not send, less a location now worked at', async () => {
 		const o = office();
-		await o.peoplePlaces.save('boss', 'packer', write({ worksAt: ['loc_a'], looksAt: ['loc_b'] }), null);
+		await saveNow(o, 'packer', write({ worksAt: ['loc_a'], looksAt: ['loc_b'] }));
 		const card = write({ worksAt: ['loc_a', 'loc_b'], maySwitch: false });
-		expect(await o.peoplePlaces.save('boss', 'packer', card, null)).toMatchObject({
+		expect(await saveNow(o, 'packer', card)).toMatchObject({
 			worksAt: ['loc_a', 'loc_b'],
 			looksAt: [],
 			everyPlace: 'none',
 			maySwitch: false,
 		});
 		// Its "may see all" reads as "works at every location", and unticking it takes that away.
-		const all = await o.peoplePlaces.save('boss', 'packer', write({ worksAt: ['loc_a'], maySeeAll: true }), null);
+		const all = await saveNow(o, 'packer', write({ worksAt: ['loc_a'], maySeeAll: true }));
 		expect([all.everyPlace, all.maySeeAll]).toEqual(['work', true]);
-		const none = await o.peoplePlaces.save('boss', 'packer', write({ worksAt: ['loc_a'], maySeeAll: false }), null);
+		const none = await saveNow(o, 'packer', write({ worksAt: ['loc_a'], maySeeAll: false }));
 		expect([none.everyPlace, none.maySeeAll]).toEqual(['none', false]);
-		expect((await o.peoplePlaces.save('boss', 'keeper', write({ worksAt: ['loc_a'] }), null)).looksAt).toEqual([]);
+		expect((await saveNow(o, 'keeper', write({ worksAt: ['loc_a'] }))).looksAt).toEqual([]);
 	});
 
 	it('move the pill only when the location it was on is gone from them', async () => {

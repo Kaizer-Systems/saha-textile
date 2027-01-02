@@ -12,6 +12,7 @@ import {
 } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
+	ShippingExceptionUpdate,
 	ShippingExceptionWrite,
 	ShippingRuleSetActivate,
 	ShippingRuleSetCreate,
@@ -232,10 +233,10 @@ export class AdminShippingController {
 	@ApiOperation({ operationId: 'updateShippingException', summary: 'Change an exception' })
 	updateException(
 		@Param('id') id: string,
-		@Body(new ZodValidationPipe(ShippingExceptionWrite)) body: ShippingExceptionWrite,
+		@Body(new ZodValidationPipe(ShippingExceptionUpdate)) { expectedUpdatedAt, ...body }: ShippingExceptionUpdate,
 		@Principal() principal: AuthenticatedPrincipal | undefined,
 	) {
-		return this.shipping.saveException(id, body, actor(principal));
+		return this.shipping.saveException(id, body, actor(principal), expectedUpdatedAt);
 	}
 
 	@Delete('exceptions/:id')

@@ -251,21 +251,29 @@ describe('the accounts a location uses, from its form (B7)', () => {
 				account('bank_axis', { locationIds: ['loc_salt'], locationId: 'loc_salt' }),
 			],
 		});
-		const saved = await s.service.linkLocation('loc_shop', ['bank_sbi'], manager, NOW);
+		const turned = { ticked: ['bank_sbi'], unticked: ['bank_hdfc'] };
+		const saved = await s.service.linkLocation('loc_shop', turned, manager, NOW);
 		expect(saved.map((a) => [a.id, a.locationIds, a.locationId, a.updatedBy])).toEqual([
 			['bank_hdfc', ['loc_bar'], 'loc_bar', 'adm_owner'],
 			['bank_sbi', ['loc_shop'], 'loc_shop', 'adm_owner'],
 		]);
 		expect(s.saved.map((x) => x.version)).toEqual([2, 2]);
+		// The same ticks sent again find the accounts so, and one that is named in neither list stays as it is.
+		expect(await s.service.linkLocation('loc_shop', turned, manager, NOW)).toEqual([]);
+		expect(await s.service.linkLocation('loc_salt', { ticked: [], unticked: [] }, manager, NOW)).toEqual([]);
 	});
 
 	it('refuses an unknown location or account, and saves as no one when no one is signed in', async () => {
 		const s = setup({ accounts: [account('bank_hdfc')] });
 		const refused = (locationId: string, ids: string[]) =>
-			s.service.linkLocation(locationId, ids, manager, NOW).catch((e: unknown) => code(e));
+			s.service
+				.linkLocation(locationId, { ticked: ids, unticked: [] }, manager, NOW)
+				.catch((e: unknown) => code(e));
 		expect(await refused('loc_gone', [])).toBe('location_unknown');
 		expect(await refused('loc_bar', ['bank_gone'])).toBe('bank_account_not_found');
-		const [saved] = await s.service.linkLocation('loc_bar', ['bank_hdfc'], undefined);
+		const gone = s.service.linkLocation('loc_bar', { ticked: [], unticked: ['bank_gone'] }, manager, NOW);
+		expect(await gone.catch((e: unknown) => code(e))).toBe('bank_account_not_found');
+		const [saved] = await s.service.linkLocation('loc_bar', { ticked: ['bank_hdfc'], unticked: [] }, undefined);
 		expect(saved?.updatedBy).toBeNull();
 	});
 });
@@ -401,8 +409,9 @@ describe('the bank routes (B6, B7)', () => {
 		};
 		expect(c.transfer(body, manager)).toBe('moved');
 		expect(banks.transfer).toHaveBeenCalledWith(body, manager);
-		expect(c.linkLocation('loc_shop', { bankIds: ['bank_sbi'] }, manager)).toBe('linked');
-		expect(banks.linkLocation).toHaveBeenCalledWith('loc_shop', ['bank_sbi'], manager);
+		const turned = { ticked: ['bank_sbi'], unticked: [] };
+		expect(c.linkLocation('loc_shop', turned, manager)).toBe('linked');
+		expect(banks.linkLocation).toHaveBeenCalledWith('loc_shop', turned, manager);
 		for (const m of ['transfer', 'linkLocation'] as const)
 			expect(new Reflector().get(PERMISSIONS_KEY, BanksController.prototype[m])).toEqual(['accounts.edit']);
 		expect(Reflect.getMetadata('path', BanksController.prototype.transfer)).toBe('transfer');

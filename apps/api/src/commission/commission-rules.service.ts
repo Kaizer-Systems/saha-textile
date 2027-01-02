@@ -65,7 +65,7 @@ import { HOLDING_NOTHING, newlyNamed, PickedCategories, pickedCategoryGone } fro
 import { AdminCartService } from '../admin-orders/admin-cart.service';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { adminNames } from '../common/admin-names';
-import { codedRefusal, staleSaveRefusal } from '../common/coded-refusal';
+import { codedRefusal, refuseOlderCopy, staleSaveRefusal } from '../common/coded-refusal';
 import { counterLines } from '../counter/counter-sales.service';
 import { DateRulesService } from '../date-rules/date-rules.service';
 import { STEPS_BY_HAND } from '../infra/steps-by-hand';
@@ -532,31 +532,34 @@ export class CommissionRulesService {
 
 	/* ------------------------------------------------------------------ exceptions */
 
+	/** An exception added (`id` null) or changed, a change only over the copy it was filled from. */
 	async saveException(
 		id: string | null,
 		input: CommissionExceptionWrite,
 		actor: string | null,
+		expectedUpdatedAt: string | null = null,
 	): Promise<CommissionException> {
-		const before = id === null ? null : ((await this.rules.listExceptions()).find((e) => e.id === id) ?? null);
-		if (id !== null && !before)
-			throw new NotFoundException(codedRefusal('exception_not_found', 'Exception not found', 'exception'));
 		if (input.target.kind === 'employee' && !(await this.employees.get(input.target.employeeId)))
 			throw issue('target.employeeId', 'Employee not found', 'employee_not_found');
 		if (input.locationId !== null && !(await this.locations.list()).some((l) => l.id === input.locationId))
 			throw issue('locationId', 'Location not found', 'location_unknown');
 		if (input.choice.kind === 'ruleSet') await this.assertActive(input.choice.ruleSetId, 'choice.ruleSetId');
 		const now = new Date().toISOString();
-		const exception: CommissionException = {
-			id: id ?? `cex_${randomUUID()}`,
-			...input,
-			since: before?.since ?? now,
-			updatedAt: now,
-			updatedBy: actor,
-		};
-		await addingOnce(
+		const made = { ...input, updatedAt: now, updatedBy: actor };
+		return addingOnce(
 			this.transactions,
 			'commissionException',
 			async (context) => {
+				let exception: CommissionException = { id: `cex_${randomUUID()}`, ...made, since: now };
+				if (id !== null) {
+					const before = (await this.rules.listExceptions(context)).find((e) => e.id === id);
+					if (!before)
+						throw new NotFoundException(
+							codedRefusal('exception_not_found', 'Exception not found', 'exception'),
+						);
+					refuseOlderCopy(expectedUpdatedAt, before.updatedAt ?? null);
+					exception = { id, ...made, since: before.since ?? now };
+				}
 				await this.rules.saveException(exception);
 				await this.record(
 					context,
@@ -566,10 +569,10 @@ export class CommissionRulesService {
 					{ target: input.target, locationId: input.locationId, choice: input.choice },
 					'financial_security',
 				);
+				return exception;
 			},
-			() => ({ id: exception.id }),
+			({ id: added }) => ({ id: added }),
 		);
-		return exception;
 	}
 
 	/** One exception as it is now: the second answer to the save that made it. */

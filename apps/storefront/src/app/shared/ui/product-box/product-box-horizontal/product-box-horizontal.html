@@ -178,7 +178,7 @@
 				[rate]="product()!.rating_count"
 			/>
 			@if (product()?.stock_status === 'in_stock') {
-			<div class="h6 theme-color">{{ product()?.stock_status | titleCase }}</div>
+			<div class="h6 theme-color">{{ 'in_stock' | transloco }}</div>
 			}
 		</div>
 		<div class="add-to-cart-box">

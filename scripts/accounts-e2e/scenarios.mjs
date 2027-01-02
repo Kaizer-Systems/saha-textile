@@ -1678,6 +1678,7 @@ export const scenarios = [
 				],
 				denominations: settings.settings.denominations,
 				rules: settings.settings.rules,
+				expectedUpdatedAt: settings.settings.updatedAt,
 			});
 			const today = await admin.ok('GET', '/admin/cash/today');
 			const rows = today.denominations

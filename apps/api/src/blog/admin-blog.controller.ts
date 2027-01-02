@@ -2,9 +2,12 @@ import { Body, Controller, Delete, Get, Header, HttpCode, Param, Post, Query } f
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
 	AdminBlogListQuery,
+	BlogCategoryUpdate,
 	BlogCategoryWrite,
+	BlogPostUpdate,
 	BlogPostWrite,
 	BlogStatusWrite,
+	BlogTagUpdate,
 	BlogTagWrite,
 } from '@saha-textile/contracts';
 
@@ -86,7 +89,7 @@ export class AdminBlogController {
 	@ApiOperation({ operationId: 'updateBlogPost', summary: 'Save the post form' })
 	update(
 		@Param('id') id: string,
-		@Body(new ZodValidationPipe(BlogPostWrite)) body: BlogPostWrite,
+		@Body(new ZodValidationPipe(BlogPostUpdate)) body: BlogPostUpdate,
 		@Principal() principal: AuthenticatedPrincipal | undefined,
 	) {
 		return this.blog.update(id, body, actor(principal));
@@ -125,7 +128,7 @@ export class AdminBlogController {
 	@ApiOperation({ operationId: 'updateBlogCategory', summary: 'Save a blog category' })
 	updateCategory(
 		@Param('id') id: string,
-		@Body(new ZodValidationPipe(BlogCategoryWrite)) body: BlogCategoryWrite,
+		@Body(new ZodValidationPipe(BlogCategoryUpdate)) body: BlogCategoryUpdate,
 		@Principal() principal: AuthenticatedPrincipal | undefined,
 	) {
 		return this.blog.saveTerm('category', id, body, actor(principal));
@@ -164,7 +167,7 @@ export class AdminBlogController {
 	@ApiOperation({ operationId: 'updateBlogTag', summary: 'Save a blog tag' })
 	updateTag(
 		@Param('id') id: string,
-		@Body(new ZodValidationPipe(BlogTagWrite)) body: BlogTagWrite,
+		@Body(new ZodValidationPipe(BlogTagUpdate)) body: BlogTagUpdate,
 		@Principal() principal: AuthenticatedPrincipal | undefined,
 	) {
 		return this.blog.saveTerm('tag', id, body, actor(principal));

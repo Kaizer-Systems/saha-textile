@@ -25,13 +25,13 @@ const toWaiting = (row: WaitingAssetRow): WaitingMediaAsset => ({
 
 /**
  * The records the Redis safety net reads (owner pick R3-D a): media work MongoDB says is waiting. Reads use the
- * partial indexes on `processing.state` and `replacing.phase` (and the .zip sweep's index); every reset is one
+ * partial indexes on `processing.state`, `versions.state` and `replacing.phase` (and the .zip sweep's index); every reset is one
  * conditional update that matches the record only while its state and `updatedAt` are still what was read.
  */
 export class MongoMediaWaitingWorkRepository implements MediaWaitingWorkPort {
-	private async assetsIn(state: 'queued' | 'processing', before: string, limit: number) {
+	private async assetsIn(waits: Record<string, string>, before: string, limit: number) {
 		const rows = await MediaAssetModel.find(
-			{ 'processing.state': state, updatedAt: { $lt: new Date(before) }, deletedAt: null },
+			{ ...waits, updatedAt: { $lt: new Date(before) }, deletedAt: null },
 			{ cutFrom: 1, 'processing.attempts': 1, updatedAt: 1 },
 		)
 			.sort({ updatedAt: 1 })
@@ -42,11 +42,15 @@ export class MongoMediaWaitingWorkRepository implements MediaWaitingWorkPort {
 	}
 
 	queuedAssets(before: string, limit: number): Promise<WaitingMediaAsset[]> {
-		return this.assetsIn('queued', before, limit);
+		return this.assetsIn({ 'processing.state': 'queued' }, before, limit);
 	}
 
 	processingAssets(before: string, limit: number): Promise<WaitingMediaAsset[]> {
-		return this.assetsIn('processing', before, limit);
+		return this.assetsIn({ 'processing.state': 'processing' }, before, limit);
+	}
+
+	versionsWaiting(before: string, limit: number): Promise<WaitingMediaAsset[]> {
+		return this.assetsIn({ 'versions.state': 'making', 'processing.state': 'ready' }, before, limit);
 	}
 
 	private async move(

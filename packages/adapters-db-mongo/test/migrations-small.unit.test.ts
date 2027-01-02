@@ -49,6 +49,11 @@ vi.mock('../src/models/index', () => ({
 	MediaProfileModel: {},
 	PageLayoutModel: { exists: () => exec(() => world.layoutExists) },
 }));
+vi.mock('../src/transaction-manager', () => ({
+	MongoTransactionManager: class {
+		withTransaction = (work: (context: object) => Promise<unknown>) => work({});
+	},
+}));
 vi.mock('../src/migrations/document-line-rules', () => ({
 	documentLineRules: async () => ({ entries: [], day: '2026-12-12' }),
 }));

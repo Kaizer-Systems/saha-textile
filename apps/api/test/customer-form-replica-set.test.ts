@@ -68,18 +68,8 @@ function copy(sent: NotificationMessage[] = []) {
 			return { status: 'sent' as const, providerMessageId: 'test', outboxEntryId: 'test' };
 		},
 	};
-	const directory = new AdminCustomersService(
-		{} as never,
-		customers,
-		new MongoPasswordResetTokenRepository(),
-		notifications as never,
-		{} as never,
-		transactions,
-		null,
-		null,
-		null,
-		log,
-	);
+	const none = {} as never;
+	const directory = new AdminCustomersService(customers, none, none, transactions, null, null, null, log);
 	const lifecycle = new CustomerLifecycleService(
 		transactions,
 		customers,
@@ -181,7 +171,8 @@ describe.runIf(hasMongoEnv())('a customer two members of staff have open (rs0)',
 
 		expect(await stored(opened.id)).toEqual(['Ananya Das', opened.email, corrected, 'active']);
 		expect(await lines(opened.id)).toEqual(['customer.contact.change']);
-		expect(sent).toHaveLength(1);
+		// The warning of the one change that was saved, to the email and the mobile of before.
+		expect(sent.map(({ channel }) => channel).sort()).toEqual(['email', 'sms']);
 		// Opened again, the second one's name goes in beside the first one's mobile.
 		await copy().save(opened.id, form(await copy().open(opened.id), { displayName: 'Ananya Dutta' }));
 		expect(await stored(opened.id)).toEqual(['Ananya Dutta', opened.email, corrected, 'active']);

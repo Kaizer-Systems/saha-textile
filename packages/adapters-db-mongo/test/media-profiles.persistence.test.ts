@@ -357,13 +357,30 @@ describe.runIf(hasMongoEnv())('media profiles and versions persistence (rs0)', (
 		// Retrying one that is no longer failed changes nothing.
 		expect(await assets.addVersions({ assetId: 'med_add', add: [], retry: [again] })).toBeNull();
 		// Removing takes the version and only its files; one still being made stays.
-		const before = await assets.removeVersion('med_add', 'product_3x4.blur');
-		expect(before?.derivatives).toHaveLength(2);
-		const after = await assets.findById('med_add');
+		const now = '2026-11-20T10:00:00.000Z';
+		const files = (await assets.findById('med_add'))?.derivatives.filter(
+			(row) => row.versionId === 'product_3x4.blur',
+		);
+		expect(files?.length).toBeGreaterThan(0);
+		const after = await assets.removeVersion('med_add', 'product_3x4.blur', now);
+		expect(after).toEqual(await assets.findById('med_add'));
+		// What goes is on the photo's list of files to delete, in the same write.
+		expect(after?.keptFiles).toEqual([
+			{
+				keys: files?.map((row) => row.storageKey),
+				bytes: files?.reduce((sum, row) => sum + row.byteSize, 0),
+				deleteAfter: now,
+				reason: 'removed',
+			},
+		]);
 		expect(after?.versions?.map((row) => row.id)).not.toContain('product_3x4.blur');
 		expect(after?.derivatives.map((row) => row.versionId)).toEqual(['product_3x4.white']);
-		expect(await assets.removeVersion('med_add', 'product_3x4.crop')).toBeNull();
-		expect(await assets.removeVersion('med_add', 'square_1x1.white')).toBeNull();
+		expect(await assets.removeVersion('med_add', 'product_3x4.crop', now)).toBeNull();
+		expect(await assets.removeVersion('med_add', 'square_1x1.white', now)).toBeNull();
+		// A version without files of its own adds nothing to the list.
+		const failed = { ...version('hero_21x9.white'), state: 'failed' as const };
+		await MediaAssetModel.updateOne({ _id: 'med_add' }, { $push: { versions: failed } }).exec();
+		expect((await assets.removeVersion('med_add', 'hero_21x9.white', now))?.keptFiles).toHaveLength(1);
 		// Out of the way of the per-profile photo count below.
 		await MediaAssetModel.deleteOne({ _id: 'med_add' }).exec();
 	});

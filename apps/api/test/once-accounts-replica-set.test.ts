@@ -212,8 +212,9 @@ describe.skipIf(!canRun())('saves of the accounts', { timeout: 90_000 }, () => {
 						countedBy: 'cashier',
 						reviewedBy: 'location_manager',
 					};
-					const { denominations, rules } = settings;
-					return { url: '/admin/cash/settings', body: { boxes: [...boxes, box], denominations, rules } };
+					const { denominations, rules, updatedAt: expectedUpdatedAt } = settings;
+					const form = { denominations, rules, expectedUpdatedAt };
+					return { url: '/admin/cash/settings', body: { boxes: [...boxes, box], ...form } };
 				},
 				changed: (save) => typed({ rules: { ...(body(save)['rules'] as object), suspenseDays: 45 } })(save),
 				refused: (save) =>

@@ -8,9 +8,12 @@ import {
 	type GiftCardArt,
 	type GiftCardChoice,
 	type GiftCardDesign,
+	type GiftCardDesignUpdate,
 	type GiftCardDesignWrite,
 	type GiftCardOccasion,
+	type GiftCardOccasionUpdate,
 	type GiftCardOccasionWrite,
+	type GiftCardOrderWrite,
 	type GiftCardSeason,
 	GiftCardSettings,
 	type GiftCardSettingsWrite,
@@ -33,7 +36,7 @@ import {
 	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
-import { codedRefusal, refuseOlderCopy } from '../common/coded-refusal';
+import { codedRefusal, refuseOlderCopy, refuseOlderOrder } from '../common/coded-refusal';
 import { CountryOffer } from '../countries/country-offer';
 import { CurrencyService } from '../currency/currency.service';
 import { DateRulesService } from '../date-rules/date-rules.service';
@@ -74,6 +77,10 @@ const orderOf = (before: readonly { name: Record<string, string> }[], after: typ
 	const names = (rows: typeof before) => ({ order: rows.map(({ name }) => named(name, 'en')) });
 	return changedFields(names(before), names(after));
 };
+
+/** How the rows that an order names stand now. */
+const placesOf = (rows: readonly { id: string }[], ids: readonly string[]): string[] =>
+	rows.map(({ id }) => id).filter((id) => ids.includes(id));
 
 /** A gift card on the bag line, priced: what the shop shows and the rupees the card will hold. */
 export interface PricedGiftCard {
@@ -154,9 +161,10 @@ export class GiftCardCatalogueService {
 		);
 	}
 
+	/** Changes an occasion, over the copy the form or the Live switch was filled from: an older one is refused. */
 	async updateOccasion(
 		id: string,
-		write: GiftCardOccasionWrite,
+		{ expectedUpdatedAt, ...write }: GiftCardOccasionUpdate,
 		by: string | null,
 		now = new Date(),
 	): Promise<GiftCardOccasion> {
@@ -165,6 +173,7 @@ export class GiftCardCatalogueService {
 			{ ...OCCASION_LINE, action: 'settings.gift_card_occasion.update', by },
 			async (context) => {
 				const stored = await this.occasion(id, context);
+				refuseOlderCopy(expectedUpdatedAt, stored.updatedAt);
 				const next = { ...stored, ...write, updatedAt: now.toISOString() };
 				return logged(stored, await this.store.saveOccasion(next, context));
 			},
@@ -189,9 +198,10 @@ export class GiftCardCatalogueService {
 		);
 	}
 
-	reorderOccasions(ids: readonly string[], by: string | null): Promise<void> {
+	reorderOccasions({ ids, expectedIds }: GiftCardOrderWrite, by: string | null): Promise<void> {
 		return this.log.step({ ...OCCASION_LINE, action: 'settings.gift_card_occasion.order', by }, async (context) => {
 			const before = await this.store.listOccasions(context);
+			refuseOlderOrder(expectedIds, placesOf(before, ids));
 			await this.store.reorderOccasions(ids, context);
 			return { result: undefined, diffs: orderOf(before, await this.store.listOccasions(context)) };
 		});
@@ -223,14 +233,18 @@ export class GiftCardCatalogueService {
 		);
 	}
 
+	/** Changes a design, over the copy its form was filled from: an older one is refused. */
 	async updateDesign(
 		id: string,
-		write: GiftCardDesignWrite,
+		{ expectedUpdatedAt, ...write }: GiftCardDesignUpdate,
 		by: string | null,
 		now = new Date(),
 	): Promise<GiftCardDesign> {
 		await this.occasion(write.occasionId);
-		return this.changeDesign(id, 'settings.gift_card_design.update', by, now, () => write);
+		return this.changeDesign(id, 'settings.gift_card_design.update', by, now, (stored) => {
+			refuseOlderCopy(expectedUpdatedAt, stored.updatedAt);
+			return write;
+		});
 	}
 
 	/** A design's new picture; the one before it goes to its history. */
@@ -256,10 +270,11 @@ export class GiftCardCatalogueService {
 		});
 	}
 
-	reorderDesigns(ids: readonly string[], by: string | null): Promise<void> {
+	reorderDesigns({ ids, expectedIds }: GiftCardOrderWrite, by: string | null): Promise<void> {
 		return this.log.step({ ...DESIGN_LINE, action: 'settings.gift_card_design.order', by }, async (context) => {
 			const these = async () => (await this.store.list(undefined, context)).filter(({ id }) => ids.includes(id));
 			const before = await these();
+			refuseOlderOrder(expectedIds, placesOf(before, ids));
 			await this.store.reorder(ids, context);
 			return { result: undefined, diffs: orderOf(before, await these()) };
 		});

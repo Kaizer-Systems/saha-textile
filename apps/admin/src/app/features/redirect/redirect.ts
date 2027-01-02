@@ -63,6 +63,8 @@ export class Redirect {
 	readonly reasons = translatedOptions(() => [{ value: '', key: 'all' }, ...REDIRECT_REASONS]);
 	readonly reasonFilter = signal('');
 	private search = '';
+	/** The row the form was filled from, as it read then. */
+	private made: RedirectRow | null = null;
 
 	readonly form = this.fb.nonNullable.group({
 		sourcePath: ['', Validators.required],
@@ -108,6 +110,7 @@ export class Redirect {
 				if (!encoded) return;
 				const row = rows.find((item) => item.sourcePath === decodeURIComponent(encoded));
 				if (!row) return;
+				this.made = row;
 				// A row the system wrote keeps its path; only where it leads can change.
 				if (AUTOMATIC_REASONS.has(row.reason)) this.form.controls.sourcePath.disable();
 				this.form.patchValue({
@@ -165,6 +168,8 @@ export class Redirect {
 				statusCode: Number(value.statusCode) === 410 ? 410 : Number(value.statusCode) === 302 ? 302 : 301,
 				targetPath: Number(value.statusCode) === 410 ? undefined : value.targetPath,
 				reason: value.reason,
+				// Under another old address it is a new row.
+				expectedUpdatedAt: (this.made?.sourcePath === value.sourcePath && this.made.updatedAt) || null,
 			})
 			.subscribe({
 				next: () => {

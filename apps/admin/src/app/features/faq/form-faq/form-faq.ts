@@ -171,6 +171,7 @@ export class FormFaq {
 				categoryIds: idList(raw.categoryIds),
 				productIds: idList(raw.productIds),
 				id: this.faq?.id,
+				updatedAt: this.faq?.updatedAt,
 			})
 			.pipe(takeUntil(this.destroy$))
 			.subscribe(() => void this.router.navigateByUrl('/faq'));

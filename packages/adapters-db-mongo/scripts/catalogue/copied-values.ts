@@ -123,11 +123,8 @@ export const COPIED_VALUES: Readonly<Record<string, CopiedValue>> = {
 	),
 	'orders.lines.title': asIssued('products.title', `${API}/admin-orders/admin-order-create.service.ts`),
 	'orders.lines.sku': asIssued('productVariants.sku', `${API}/admin-orders/admin-order-create.service.ts`),
-	'orders.lines.imageUrl': open(
-		'mediaAssets.derivatives',
-		`${API}/shop-checkout/shop-checkout.service.ts`,
-		'The address of a replaced photo is gone after 7 days.',
-	),
+	// An order is shown with the address its photo has today (`OrderPictures`), looked up by the line's `imageAssetId`.
+	'orders.lines.imageUrl': asIssued('mediaAssets.derivatives', `${API}/shop-checkout/shop-checkout.service.ts`),
 	'orders.lines.pricing': asIssued('priceZones.rules', `${API}/admin-orders/admin-order-create.service.ts`),
 	'orders.lines.leftOut': asIssued('stockOutNotes', `${API}/stock-out-notes/stock-out-notes.service.ts`),
 	'orders.lines.swapped': asIssued('stockOutNotes', `${API}/stock-out-notes/stock-out-notes.service.ts`),
@@ -320,11 +317,7 @@ export const COPIED_VALUES: Readonly<Record<string, CopiedValue>> = {
 		`${API}/ledger/ledger.service.ts`,
 	),
 	ledgerEntries: asIssued('orders.orderNumber, expenseBills.number', `${API}/ledger/books-posting.ts`),
-	'ledgers.name': open(
-		'bankAccounts.shortName, cashBoxes.name',
-		`${API}/cash/cash.service.ts`,
-		'A renamed location keeps its old name in the box’s ledger until Cash settings are saved.',
-	),
+	'ledgers.name': sameStep('bankAccounts.shortName, cashBoxes.name, locations.name', `${API}/cash/cash.service.ts`),
 	tdsDeductions: asIssued('suppliers.legalName', `${API}/ledger/tds.service.ts`),
 	tdsReceivables: asIssued('businesses.legalName', `${API}/ledger/tds.service.ts`),
 	'tdsFilings.returns': asIssued('adminUsers.displayName', `${API}/ledger/tds-filing.service.ts`),

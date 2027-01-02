@@ -34,7 +34,7 @@ describe('HttpAdminNotificationsGateway', () => {
 		expect(http.patch).toHaveBeenCalledOnce();
 		gateway.listTemplates();
 		expect(url(http.get)).toMatch(/\/templates$/);
-		gateway.upsertTemplate({ key: 'k', channel: 'sms', category: 'marketing', name: 'n' });
+		gateway.upsertTemplate({ key: 'k', channel: 'sms', category: 'marketing', name: 'n', expectedUpdatedAt: null });
 		expect(http.put).toHaveBeenCalledOnce();
 		expect(url(http.put)).toMatch(/\/admin\/notifications\/templates$/);
 		const message = {
@@ -44,6 +44,7 @@ describe('HttpAdminNotificationsGateway', () => {
 			sms: null,
 			email: { status: 'approved' as const, emailTemplateId: 'saha_textile_email_order_shipped' },
 			whatsappTemplateId: null,
+			expectedUpdatedAt: null,
 		};
 		gateway.upsertMessage(message);
 		expect(url(http.put)).toMatch(/\/admin\/notifications\/messages$/);

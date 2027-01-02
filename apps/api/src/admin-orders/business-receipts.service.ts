@@ -28,7 +28,7 @@ import { BusinessesService } from '../orders-setup/businesses.service';
 import { OpeningBills } from '../party-openings/opening-bills';
 import { AccountMoneyService } from '../party-openings/account-money.service';
 import { AdminOrdersService, type Actor } from './admin-orders.service';
-import { OrderNoticesService } from './order-notices.service';
+import { BusinessReceiptEmail } from './business-receipt-email';
 
 /**
  * Recording a receipt on a business's customer account (brief bz06): it settles the oldest open
@@ -45,7 +45,9 @@ export class BusinessReceiptsService {
 		/** The papers a receipt settles, opening bills among them. */
 		private readonly account: AccountMoneyService,
 		private readonly openings: OpeningBills,
-		@Optional() @Inject(OrderNoticesService) private readonly notices: OrderNoticesService | null = null,
+		/** Its email, written down with it. The app always wires it: a missing provider stops the start. */
+		@Inject(BusinessReceiptEmail)
+		private readonly emails: Pick<BusinessReceiptEmail, 'keep' | 'send'> | null = null,
 		/** Brief 26 revision 9 (F4): the method and instrument picked on the receipt. */
 		@Optional()
 		@Inject(PaymentMethodsService)
@@ -208,26 +210,15 @@ export class BusinessReceiptsService {
 					context,
 				);
 			}
-			return { entry, open, allocations };
+			await this.emails?.keep(entry, context);
+			return entry;
 		};
-		const { entry, open, allocations } = await addingOnce(
-			this.transactions,
-			'businessReceipt',
-			step,
-			({ entry: { id, documentNumber } }) => ({ id, number: documentNumber }),
-		);
+		const entry = await addingOnce(this.transactions, 'businessReceipt', step, ({ id, documentNumber }) => ({
+			id,
+			number: documentNumber,
+		}));
 		// The receipt email goes once the receipt is saved, never for one that was rolled back.
-		if (this.notices) {
-			const numbers = new Map(open.map((row) => [row.orderId, row.orderNumber]));
-			await this.notices.sendBusinessReceipt(
-				business,
-				entry,
-				input,
-				// checkReceiptSplit took only open orders, so each share has its order's number.
-				allocations.map((share) => String(numbers.get(share.orderId))),
-				await this.businesses.receivableINR(businessId),
-			);
-		}
+		await this.emails?.send(entry);
 		return entry;
 	}
 }

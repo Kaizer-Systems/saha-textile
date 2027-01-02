@@ -341,7 +341,7 @@ describe.skipIf(!canRun())('a stored file is deleted only while nothing names it
 			file.versionId === VERSION ? [file.storageKey] : [],
 		);
 		expect(keys.length).toBeGreaterThan(1);
-		expect(await assets.removeVersion(id, VERSION)).not.toBeNull();
+		expect(await assets.removeVersion(id, VERSION, new Date().toISOString())).not.toBeNull();
 		outside.queued.push({ type: 'delete-objects', keys, urls: [] });
 		outside.away = true;
 		await tryDeletions();
@@ -416,7 +416,7 @@ describe.skipIf(!canRun())('a stored file is deleted only while nothing names it
 		const keys = (await record(id)).derivatives.flatMap((file) =>
 			file.versionId === VERSION ? [file.storageKey] : [],
 		);
-		await assets.removeVersion(id, VERSION);
+		await assets.removeVersion(id, VERSION, new Date().toISOString());
 		outside.queued.push({ type: 'delete-objects', keys, urls: [] });
 		const going = gate();
 		outside.onDelete = going.stand;

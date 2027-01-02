@@ -367,9 +367,11 @@ describe('a store’s place on the map', () => {
 		const geo = { lat: 22.72, lng: 88.48 };
 		const { id } = await service.create(write({ geo }), 'adm_1');
 		expect(stored.get(id)).toMatchObject({ geo });
-		await service.update(id, write(), 'adm_1');
+		// The store here keeps no save time, so there is none to name.
+		const change = (over: object = {}) => ({ ...write(over), expectedUpdatedAt: null });
+		await service.update(id, change(), 'adm_1');
 		expect(stored.get(id)).toMatchObject({ geo });
-		await service.update(id, write({ geo: null }), 'adm_1');
+		await service.update(id, change({ geo: null }), 'adm_1');
 		expect(stored.get(id)).toMatchObject({ geo: null });
 	});
 });

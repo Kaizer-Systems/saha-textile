@@ -19,6 +19,7 @@ vi.mock('@saha-textile/adapters-db-mongo', async () => {
 		MongoRoleRepository: bare,
 		MongoSavedBlockRepository: bare,
 		MongoSiteSettingsRepository: bare,
+		MongoTransactionManager: bare,
 	};
 });
 vi.mock('../src/page-builder/page-go-live.service', () => ({

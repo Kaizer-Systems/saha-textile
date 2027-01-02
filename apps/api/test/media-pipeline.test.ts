@@ -204,6 +204,7 @@ describe('ContentBlocksService', () => {
 		startsAt: null,
 		endsAt: null,
 	};
+	const sent = { ...input, expectedUpdatedAt: null };
 
 	it('refuses an image that is not a processed banner upload', async () => {
 		const service = new ContentBlocksService(
@@ -213,7 +214,7 @@ describe('ContentBlocksService', () => {
 			storage,
 			languages,
 		);
-		await expect(service.upsert(input, null)).rejects.toMatchObject({ status: 422 });
+		await expect(service.upsert(sent, null)).rejects.toMatchObject({ status: 422 });
 	});
 
 	it('requires alt in every active locale before going live', async () => {
@@ -224,10 +225,10 @@ describe('ContentBlocksService', () => {
 			storage,
 			languages,
 		);
-		await expect(service.upsert({ ...input, status: 'active' }, null)).rejects.toMatchObject({ status: 422 });
+		await expect(service.upsert({ ...sent, status: 'active' }, null)).rejects.toMatchObject({ status: 422 });
 		const saved = await service.upsert(
 			{
-				...input,
+				...sent,
 				status: 'active',
 				alt: { en: 'Festive sarees', bn: 'উৎসবের শাড়ি' },
 			},

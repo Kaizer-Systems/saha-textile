@@ -7,7 +7,9 @@ import {
 	type AuditLog,
 	type MediaAsset,
 	StoreLocation,
+	type StoreLocationOrderWrite,
 	type StoreLocationSaveResult,
+	type StoreLocationUpdateParsed,
 	type StoreLocationWriteParsed,
 } from '@saha-textile/contracts';
 import {
@@ -21,7 +23,7 @@ import {
 	storeLocationGaps,
 } from '@saha-textile/core-domain';
 
-import { codedRefusal } from '../common/coded-refusal';
+import { codedRefusal, refuseOlderCopy, refuseOlderOrder } from '../common/coded-refusal';
 import { LanguageStore } from '../languages/language-store';
 import { STEPS_BY_HAND } from '../infra/steps-by-hand';
 import {
@@ -70,10 +72,8 @@ export class StoreLocationsAdminService {
 		return this.row(store, await this.assetMap(store.photoAssetIds));
 	}
 
-	async create(body: StoreLocationWriteParsed, actor: string | null): Promise<StoreLocationSaveResult> {
-		const existing = await this.stores.list();
-		const order = existing.reduce((max, store) => Math.max(max, store.displayOrder + 1), 0);
-		return this.write(`store_${randomUUID()}`, body, order, null, actor);
+	create(body: StoreLocationWriteParsed, actor: string | null): Promise<StoreLocationSaveResult> {
+		return this.write(`store_${randomUUID()}`, body, actor, async () => null);
 	}
 
 	/** A store just added, as its save answered: the second answer to it. `asked`: it was to go active at once. */
@@ -82,57 +82,64 @@ export class StoreLocationsAdminService {
 		return { id, active: store.active, gaps: asked ? storeLocationGaps(store, this.languages.shop()) : [] };
 	}
 
-	async update(id: string, body: StoreLocationWriteParsed, actor: string | null): Promise<StoreLocationSaveResult> {
-		const current = await this.require(id);
-		return this.write(id, body, current.displayOrder, current, actor);
+	/** Saves the form, over the copy it was filled from: an older one is refused. */
+	update(id: string, body: StoreLocationUpdateParsed, actor: string | null): Promise<StoreLocationSaveResult> {
+		return this.write(id, body, actor, async () => {
+			const current = await this.require(id);
+			refuseOlderCopy(body.expectedUpdatedAt, current.updatedAt ?? null);
+			return current;
+		});
 	}
 
 	/** The list's switch. Switching on is refused, with the gaps, while anything is missing. */
-	async setActive(id: string, active: boolean, actor: string | null): Promise<StoreLocationSaveResult> {
-		const store = await this.require(id);
-		const gaps = active ? storeLocationGaps(store, this.languages.shop()) : [];
-		if (gaps.length) return { id, active: store.active, gaps };
-		if (store.active !== active) {
-			const action = active ? 'store_location.activate' : 'store_location.deactivate';
-			await this.transactions.withTransaction(async (context) => {
+	setActive(id: string, active: boolean, actor: string | null): Promise<StoreLocationSaveResult> {
+		return this.transactions.withTransaction(async (context) => {
+			const store = await this.require(id);
+			const gaps = active ? storeLocationGaps(store, this.languages.shop()) : [];
+			if (gaps.length) return { id, active: store.active, gaps };
+			if (store.active !== active) {
 				await this.stores.save({ ...store, active });
+				const action = active ? 'store_location.activate' : 'store_location.deactivate';
 				await this.record(context, actor, action, id, {});
-			});
-		}
-		return { id, active, gaps: [] };
+			}
+			return { id, active, gaps: [] };
+		});
 	}
 
-	/** Every store id in the new order, as the drag-and-drop list sends it. */
-	async reorder(ids: readonly string[], actor: string | null): Promise<void> {
-		const stored = await this.stores.list();
-		const known = new Set(stored.map((store) => store.id));
+	/** The stores in the new order, as the drag-and-drop list sends it, over the order they stood in there. */
+	async reorder({ ids, expectedIds }: StoreLocationOrderWrite, actor: string | null): Promise<void> {
 		if (new Set(ids).size !== ids.length) throw new BadRequestException('Each store may appear once');
-		const unknown = ids.filter((id) => !known.has(id));
-		if (unknown.length)
-			throw new BadRequestException(codedRefusal('store_list_changed', 'Unknown store in the new order', 'ids'));
-		// Stores the request left out keep their relative order after the ones it names.
-		const rest = stored.map((store) => store.id).filter((id) => !ids.includes(id));
-		const order = [...ids, ...rest];
 		await this.transactions.withTransaction(async (context) => {
+			const stored = (await this.stores.list()).map((store) => store.id);
+			if (ids.some((id) => !stored.includes(id)))
+				throw new BadRequestException(
+					codedRefusal('store_list_changed', 'Unknown store in the new order', 'ids'),
+				);
+			refuseOlderOrder(
+				expectedIds,
+				stored.filter((id) => ids.includes(id)),
+			);
+			// Stores the request left out keep their relative order after the ones it names.
+			const order = [...ids, ...stored.filter((id) => !ids.includes(id))];
 			await this.stores.setOrder(order);
 			await this.record(context, actor, 'store_location.reorder', null, { ids: order });
 		});
 	}
 
 	async remove(id: string, actor: string | null): Promise<void> {
-		await this.require(id);
 		await this.transactions.withTransaction(async (context) => {
+			await this.require(id);
 			await this.stores.remove(id);
 			await this.record(context, actor, 'store_location.delete', id, {});
 		});
 	}
 
+	/** `over` reads the store that is written over, in the save's own step; null for a new one, which goes last. */
 	private async write(
 		id: string,
 		body: StoreLocationWriteParsed,
-		displayOrder: number,
-		current: StoreLocation | null,
 		actor: string | null,
+		over: () => Promise<StoreLocation | null>,
 	): Promise<StoreLocationSaveResult> {
 		const name = clean(body.name);
 		const address = clean(body.address);
@@ -150,8 +157,6 @@ export class StoreLocationsAdminService {
 			landmark: clean(body.landmark),
 			pinCode: body.pinCode,
 			mapUrl: body.mapUrl,
-			// A save that does not name the map position keeps the stored one.
-			geo: body.geo === undefined ? (current?.geo ?? null) : body.geo,
 			phone: body.phone,
 			hours: body.hours,
 			photoAssetIds: [...new Set(body.photoAssetIds)],
@@ -159,7 +164,6 @@ export class StoreLocationsAdminService {
 			imageVersions: Object.fromEntries(
 				Object.entries(body.imageVersions).filter(([assetId]) => body.photoAssetIds.includes(assetId)),
 			),
-			displayOrder,
 			active: false,
 		});
 		const gaps = storeLocationGaps(draft, this.languages.shop());
@@ -169,13 +173,25 @@ export class StoreLocationsAdminService {
 			this.transactions,
 			'storeLocation',
 			async (context) => {
-				await this.stores.save({ ...draft, active });
+				const current = await over();
+				await this.stores.save({
+					...draft,
+					// A save that does not name the map position keeps the stored one.
+					geo: body.geo === undefined ? (current?.geo ?? null) : body.geo,
+					displayOrder: current ? current.displayOrder : await this.lastPlace(),
+					active,
+				});
 				const action = current ? 'store_location.update' : 'store_location.create';
 				await this.record(context, actor, action, id, { active });
 			},
 			() => ({ id }),
 		);
 		return { id, active, gaps: body.active ? gaps : [] };
+	}
+
+	/** The place after every store there is. */
+	private async lastPlace(): Promise<number> {
+		return (await this.stores.list()).reduce((place, store) => Math.max(place, store.displayOrder + 1), 0);
 	}
 
 	private async assertPhotos(ids: readonly string[]): Promise<void> {

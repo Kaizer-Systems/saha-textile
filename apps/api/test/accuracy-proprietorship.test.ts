@@ -600,6 +600,7 @@ describe.skipIf(!canRun())('K.R. Marketing (proprietorship): a year of books', (
 				],
 				denominations: view.settings.denominations,
 				rules: view.settings.rules,
+				expectedUpdatedAt: view.settings.updatedAt,
 			}),
 			OWNER_ID,
 		);

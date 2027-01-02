@@ -37,6 +37,8 @@ export interface GeneralLedgerRepository {
 	changeLedger(ledger: Ledger, expectedUpdatedAt: string, context: TransactionContext): Promise<void>;
 	/** The ledgers of these groups as the step of `context` sees them: its own, and nobody else's saved since it began. */
 	ledgersIn(groupIds: readonly string[], context: TransactionContext): Promise<Ledger[]>;
+	/** These ledgers, as the step of `context` sees them. */
+	ledgersOf(ids: readonly string[], context: TransactionContext): Promise<Ledger[]>;
 	/** New ledgers in one go, saved with the step of `context`; nobody else sees them before that step is saved. */
 	addLedgers(ledgers: readonly Ledger[], context: TransactionContext): Promise<void>;
 	findVoucherByKey(idempotencyKey: string, context?: TransactionContext): Promise<JournalVoucher | null>;

@@ -133,11 +133,14 @@ describe('Replace a photo: the remaining cases', () => {
 
 	it('refuses a new web name for a file, a photo of no known size, or one that started meanwhile', async () => {
 		const file = setup({ files: [photo('med_file', { kind: 'file', originalFormat: 'application/pdf' })] });
-		expect(await refusalCode(file.service.rename('adm_1', 'med_file', 'new-name'))).toBe('not_a_photo');
+		const words = async () => undefined;
+		expect(await refusalCode(file.service.rename('adm_1', 'med_file', 'new-name', words))).toBe('not_a_photo');
 		const unsized = setup({ files: [photo('med_unsized', { width: null })] });
-		expect(await refusalCode(unsized.service.rename('adm_1', 'med_unsized', 'new-name'))).toBe('not_a_photo');
+		expect(await refusalCode(unsized.service.rename('adm_1', 'med_unsized', 'new-name', words))).toBe(
+			'not_a_photo',
+		);
 		const raced = setup({ files: [photo('med_raced')], started: false });
-		expect(await refusalCode(raced.service.rename('adm_1', 'med_raced', 'new-name'))).toBe('rename_waits');
+		expect(await refusalCode(raced.service.rename('adm_1', 'med_raced', 'new-name', words))).toBe('rename_waits');
 	});
 
 	it('brings a profile up to date page by page, skipping photos with nothing older or no original, as the system', async () => {

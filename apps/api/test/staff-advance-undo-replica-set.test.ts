@@ -124,6 +124,7 @@ describe.skipIf(!canRun())('a staff advance undone', { timeout: 90_000 }, () => 
 				],
 				denominations: view.settings.denominations,
 				rules: view.settings.rules,
+				expectedUpdatedAt: view.settings.updatedAt,
 			}),
 			OWNER_ID,
 		);

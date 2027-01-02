@@ -237,6 +237,7 @@ describe('the order list', () => {
 	it('tells nothing and lists no notices without the notices service', async () => {
 		const svc = listService([], {});
 		await expect(svc.tell(order(), order())).resolves.toBeUndefined();
+		await expect(svc.keepTold(order(), order(), {})).resolves.toBeUndefined();
 		expect(svc.told(order(), ['order_confirmed'])).toEqual([]);
 	});
 

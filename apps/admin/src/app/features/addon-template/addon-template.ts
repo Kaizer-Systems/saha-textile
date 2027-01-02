@@ -86,6 +86,8 @@ export class AddonTemplate {
 	readonly opened = new OpenedRecord();
 	/** Its code, which a saved template keeps: under another code a save would add a second one. */
 	readonly code = signal<string | null>(null);
+	/** `updatedAt` of the template the form was filled from, which its save names. */
+	private copy: string | null = null;
 	readonly rows = signal<AddonTemplateRow[]>([]);
 	readonly measures = signal<Measure[]>([]);
 	readonly sizeGuide = signal<AddonTemplateRow['sizeGuide']>([]);
@@ -164,6 +166,7 @@ export class AddonTemplate {
 		this.opened
 			.read(this.api.list().pipe(map((rows) => rows.find((item) => item.code === code))))
 			.subscribe((row) => {
+				this.copy = row.updatedAt ?? null;
 				this.form.patchValue({ code: row.code, priceINR: row.priceINR });
 				this.text.load({ label: row.label });
 				this.measures.set(row.fields);
@@ -292,7 +295,7 @@ export class AddonTemplate {
 				values: Object.fromEntries(Object.entries(values).filter(([key]) => kept.has(key))),
 			}));
 		this.api
-			.save({ code, label, priceINR: Number(priceINR), fields, sizeGuide })
+			.save({ code, label, priceINR: Number(priceINR), fields, sizeGuide, expectedUpdatedAt: this.copy })
 			.subscribe({ next: () => void this.router.navigate([this.section]) });
 	}
 

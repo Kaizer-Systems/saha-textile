@@ -34,9 +34,10 @@ import {
 	type TransactionManagerPort,
 	checkReviewPhotos,
 	discardReviewPhotos,
-	publishReviewPhotos,
+	openReviewPhotos,
 	publicReviewerName,
 	reviewPhotoSlug,
+	showReviewPhotos,
 } from '@saha-textile/core-domain';
 
 import { codedRefusal } from '../common/coded-refusal';
@@ -175,27 +176,26 @@ export class ReviewsService {
 	 * review was approved, the public rating is recomputed in the same step.
 	 */
 	async update(customerId: string, reviewId: string, request: ReviewUpdateRequest): Promise<Review> {
-		const current = await this.reviews.findById(reviewId);
-		if (!current || current.userId !== customerId)
-			throw new NotFoundException(codedRefusal('review_not_found', 'No such review', 'review'));
-		const kept = new Set(current.imageAssetIds);
-		const added = request.imageAssetIds.filter((id) => !kept.has(id));
-		if (added.length) {
-			const photos = await checkReviewPhotos({ assets: this.assets }, { customerId, assetIds: added });
-			if (photos.refusal) {
-				throw mediaRefusal(
-					HttpStatus.UNPROCESSABLE_ENTITY,
-					`photos_${photos.refusal}`,
-					'One of the photos cannot be attached.',
-				);
-			}
-		}
-		const next = [...new Set(request.imageAssetIds)];
-		const dropped = current.imageAssetIds.filter((id) => !next.includes(id));
-		if (dropped.length) {
-			await discardReviewPhotos({ assets: this.assets, storage: this.storage, queue: this.queue }, dropped);
-		}
 		const save = async () => {
+			// Read here: a photo a moderator took off the review meanwhile is checked like a new one.
+			const current = await this.reviews.findById(reviewId);
+			if (!current || current.userId !== customerId)
+				throw new NotFoundException(codedRefusal('review_not_found', 'No such review', 'review'));
+			const kept = new Set(current.imageAssetIds);
+			const added = request.imageAssetIds.filter((id) => !kept.has(id));
+			if (added.length) {
+				const photos = await checkReviewPhotos({ assets: this.assets }, { customerId, assetIds: added });
+				if (photos.refusal) {
+					throw mediaRefusal(
+						HttpStatus.UNPROCESSABLE_ENTITY,
+						`photos_${photos.refusal}`,
+						'One of the photos cannot be attached.',
+					);
+				}
+			}
+			const next = [...new Set(request.imageAssetIds)];
+			const dropped = current.imageAssetIds.filter((id) => !next.includes(id));
+			if (dropped.length) await discardReviewPhotos(this.photoDeps(), dropped);
 			const saved = await this.reviews.updateByAuthor({
 				reviewId,
 				userId: customerId,
@@ -304,24 +304,30 @@ export class ReviewsService {
 		return { items, total: page.total, page: page.page, pageSize: page.pageSize };
 	}
 
+	private photoDeps() {
+		return { assets: this.assets, storage: this.storage, queue: this.queue, transactions: this.transactions };
+	}
+
 	async moderate(actorId: string, reviewId: string, request: ReviewModerationRequest): Promise<Review> {
 		const review = await this.reviews.findById(reviewId);
 		if (!review) throw new NotFoundException(codedRefusal('review_not_found', 'No such review', 'review'));
-		const deps = { assets: this.assets, storage: this.storage, queue: this.queue };
-		if (request.decision === 'approve') await publishReviewPhotos(deps, review.imageAssetIds);
-		else await discardReviewPhotos(deps, review.imageAssetIds);
+		const approved = request.decision === 'approve';
+		// Storage can't be in a step: the files open first, and no page names them before the decision is saved.
+		const opened = approved ? await openReviewPhotos(this.photoDeps(), review.imageAssetIds) : [];
 
-		// The decision, the rating it changes and its line in the edit log commit together, so the public rating never
-		// disagrees with the approved reviews behind it, and nobody shows or hides a review without a line.
+		// The decision, its photos, the rating it changes and its line in the edit log commit together, so the public rating
+		// never disagrees with the approved reviews behind it, and nobody shows or hides a review without a line.
 		const decide = async (context?: TransactionContext) => {
 			const before = await this.reviews.findById(reviewId);
+			await showReviewPhotos(this.photoDeps(), opened);
+			if (!approved) await discardReviewPhotos(this.photoDeps(), before?.imageAssetIds ?? []);
 			const moderated = await this.reviews.moderate({
 				reviewId,
-				status: request.decision === 'approve' ? 'approved' : 'rejected',
+				status: approved ? 'approved' : 'rejected',
 				moderatedByUserId: actorId,
 				moderatedAt: new Date().toISOString(),
 				note: request.note ?? undefined,
-				...(request.decision === 'reject' ? { imageAssetIds: [] } : {}),
+				...(approved ? {} : { imageAssetIds: [] }),
 			});
 			if (!before || !moderated)
 				throw new NotFoundException(codedRefusal('review_not_found', 'No such review', 'review'));

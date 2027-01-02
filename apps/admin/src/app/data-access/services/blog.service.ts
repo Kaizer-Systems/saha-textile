@@ -12,11 +12,11 @@ import type {
 	AdminBlogListResponse,
 	AdminBlogPostRow,
 	BlogCategory,
-	BlogCategoryWrite,
-	BlogPostWrite,
+	BlogCategoryUpdate,
+	BlogPostUpdate,
 	BlogStatus,
 	BlogTag,
-	BlogTagWrite,
+	BlogTagUpdate,
 	GoLiveResult,
 } from '@saha-textile/contracts';
 
@@ -62,7 +62,8 @@ export class BlogService {
 		return this.http.get<AdminBlogPostRow>(this.base(`/posts/${encodeURIComponent(id)}`));
 	}
 
-	savePost(id: string | null, body: BlogPostWrite): Observable<AdminBlogPostRow> {
+	/** Adds a post (no id, and no copy it was made from) or saves one. */
+	savePost(id: string | null, body: BlogPostUpdate): Observable<AdminBlogPostRow> {
 		const path = id ? `/posts/${encodeURIComponent(id)}` : '/posts';
 		return this.http.post<AdminBlogPostRow>(this.base(path), body);
 	}
@@ -85,10 +86,11 @@ export class BlogService {
 		return this.http.get<BlogCategory[] | BlogTag[]>(this.base(`/${kind}`));
 	}
 
+	/** Adds a category or a tag (no id, and no copy it was made from) or saves one. */
 	saveTerm(
 		kind: BlogTermKind,
 		id: string | null,
-		body: BlogCategoryWrite | BlogTagWrite,
+		body: BlogCategoryUpdate | BlogTagUpdate,
 	): Observable<{ id: string }> {
 		const path = id ? `/${kind}/${encodeURIComponent(id)}` : `/${kind}`;
 		return this.http.post<{ id: string }>(this.base(path), body);

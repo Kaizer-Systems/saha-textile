@@ -587,20 +587,27 @@ export class PaymentRequestsService {
 				})),
 				context,
 			);
-			const ended = report.state === 'paid' || report.state === 'cancelled' || report.state === 'expired';
+			const { state } = report;
+			const end = state === 'paid' || state === 'cancelled' || state === 'expired' ? state : null;
 			await this.requests.change(
 				request.id,
 				null,
 				// Over at the gateway: there is nothing left to ask it about.
-				{ lastCheckedAt: at, ...(ended ? { askAgainAt: null } : {}) },
+				{ lastCheckedAt: at, ...(end ? { askAgainAt: null } : {}) },
 				context,
 			);
-			if (report.state === 'paid' || report.state === 'cancelled' || report.state === 'expired')
-				await this.requests.change(request.id, ['making', 'active'], { status: report.state }, context);
+			const ended =
+				end && (await this.requests.change(request.id, ['making', 'active'], { status: end }, context));
 			const last = recorded.at(-1);
-			if (!last) return { recorded, changed: null, refunds: [] };
+			if (!last && !ended) return { recorded, changed: null, refunds: [] };
 
 			const order = await this.orders.get(orderId);
+			if (!last) {
+				// Over with no money of its own: the order stops waiting for it, as at a link's own end (`expire`).
+				const detail = { number: request.number, [report.state]: true };
+				await this.orders.settle(order, order.revision, actor, at, context, { kind: 'paymentRequest', detail });
+				return { recorded, changed: null, refunds: [] };
+			}
 			const late = order.status === 'cancelled';
 			const cameINR = roundMoney(recorded.reduce((sum, payment) => sum + payment.amountINR, 0));
 			// More than the order still owed: paid ahead, for staff to give back or keep, as the website flags it.
@@ -953,7 +960,7 @@ export class PaymentRequestsService {
 		if (!request) throw notActive();
 		try {
 			const port = this.ports.get(request.gateway);
-			if (request.gatewayRequestId) await port?.cancelPaymentRequest(request.gatewayRequestId);
+			if (port && request.gatewayRequestId) await this.overThere(port, request.gatewayRequestId);
 			const stops = port?.stopsRequests ?? true;
 			await this.transactions.withTransaction(async (context) => {
 				const ended = await this.requests.change(
@@ -973,6 +980,16 @@ export class PaymentRequestsService {
 			await this.requests.releaseCancel(request.id, holder);
 		}
 		return this.links.withLink(await this.requestOf(orderId, requestId));
+	}
+
+	/** Cancels a request at its gateway. One that refuses, but holds it as over already, was asked before: it is over. */
+	private async overThere(port: PaymentRequestPort, gatewayRequestId: string): Promise<void> {
+		try {
+			await port.cancelPaymentRequest(gatewayRequestId);
+		} catch (error) {
+			const found = await port.fetchPaymentRequestStatus(gatewayRequestId).catch(() => null);
+			if (found?.state !== 'cancelled' && found?.state !== 'expired') throw error;
+		}
 	}
 
 	/**

@@ -114,7 +114,8 @@ function secondReading(text: string, separator: string, width: number | null, na
 	return rows;
 }
 
-describe('the rows of a file as it arrives', () => {
+// Thousands of files made from a number: a slow machine that also counts lines needs more than the usual five seconds.
+describe('the rows of a file as it arrives', { timeout: 120_000 }, () => {
 	it('takes cells apart as spreadsheets write them', () => {
 		expect(cellsOf('Name,Amount\nSaree,100\r\nDupatta,"1,234.50"\rBlouse,')).toEqual([
 			['Name', 'Amount'],

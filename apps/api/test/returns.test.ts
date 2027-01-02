@@ -1311,6 +1311,17 @@ describe('undoing an issued credit note (B8, B9)', () => {
 		);
 	});
 
+	it('takes a damaged piece that was let go since out of free stock, and leaves its hold as it was closed', async () => {
+		const made = setup();
+		const { draft } = await checkedDraft(made, 'damaged');
+		const issued = await made.service.issue(draft.id, 0, null, NOW);
+		const letGo = { ...made.holds.get(issued.lines[0]!.holdId!)!, status: 'released', closedBy: 'adm_9' };
+		made.holds.set(letGo.id, letGo);
+		await made.service.cancel(issued.id, { reason: 'Made against the wrong invoice' }, superAdmin, NOW);
+		expect(made.moves.at(-1)).toMatchObject({ quantityDelta: -1, heldDelta: 0, reasonCode: 'undone' });
+		expect(made.holds.get(letGo.id)).toEqual(letGo);
+	});
+
 	it('undoes a note with a debit note this month, pieces out again, once', async () => {
 		const made = setup();
 		const { draft } = await checkedDraft(made);

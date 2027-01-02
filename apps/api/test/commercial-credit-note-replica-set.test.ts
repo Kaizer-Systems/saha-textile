@@ -8,6 +8,8 @@ import {
 	MongoProductVariantRepository,
 	MongoShipmentRepository,
 	OrderModel,
+	ProductVariantModel,
+	StockHoldModel,
 } from '@saha-textile/adapters-db-mongo';
 import {
 	BusinessReceiptWrite,
@@ -21,15 +23,17 @@ import {
 	ReturnCheck,
 	ReturnStart,
 	Shipment,
+	StockAdjustmentWrite,
 } from '@saha-textile/contracts';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { AdminBusinessReceiptsController } from '../src/admin-orders/admin-orders.controller';
 import { GstReturnsService } from '../src/gst/gst-returns.service';
 import { LedgerService } from '../src/ledger/ledger.service';
+import { StockService } from '../src/purchasing/stock.service';
 import { ReturnsService } from '../src/returns/returns.service';
 import { CreditNotesController, ReturnsController } from '../src/returns/returns.controller';
-import { bootOn, canRun, OWNER_ID, owner, refusal, service, shutDown } from './accuracy/boot';
+import { bootOn, canRun, key, OWNER_ID, owner, refusal, service, shutDown } from './accuracy/boot';
 import { TwoAccounts } from './accuracy/two-accounts';
 
 /**
@@ -150,7 +154,7 @@ describe.skipIf(!canRun())('a credit note after the last day to lower GST', { ti
 		return businessId;
 	};
 	/** …asked back within the week, received and checked on a day: its credit note, a draft. */
-	const cameBack = async (id: string, day: string) => {
+	const cameBack = async (id: string, day: string, outcome: 'restock' | 'damaged' = 'restock') => {
 		on(ASKED);
 		const entry = await returns().start(
 			id,
@@ -168,7 +172,7 @@ describe.skipIf(!canRun())('a credit note after the last day to lower GST', { ti
 		await service_.step(entry.id, { to: 'received' }, OWNER_ID);
 		await service_.check(
 			entry.id,
-			ReturnCheck.parse({ lines: [{ lineId: `${id}_1`, outcome: 'restock', note: '' }] }),
+			ReturnCheck.parse({ lines: [{ lineId: `${id}_1`, outcome, note: '' }] }),
 			OWNER_ID,
 		);
 		return service_.fromReturn(entry.id, OWNER_ID);
@@ -289,6 +293,57 @@ describe.skipIf(!canRun())('a credit note after the last day to lower GST', { ti
 			debtors_control: -525,
 		});
 		expect(await shop.agree(buyers, LATE)).toMatchObject({ [businessId]: { owesUs: 4_725 } });
+	});
+
+	it('a damaged piece’s note undone: its hold ends with it, and one let go before leaves as a free piece', async () => {
+		const change = async (write: Record<string, unknown>) =>
+			(
+				await service(app, StockService).adjust(
+					StockAdjustmentWrite.parse({
+						variantId: 'v_1',
+						locationId: shop.storeId,
+						note: '',
+						requestKey: `hold-${key()}`,
+						...write,
+					}),
+					owner,
+				)
+			).request?.holdId as string;
+		/** What is there, what the item and its place say they hold, and what its open holds add up to. */
+		const stands = async () => {
+			const stock = (await ProductVariantModel.findById('v_1').lean())?.stock;
+			const place = await LocationStockModel.findById(`v_1:${shop.storeId}`).lean();
+			const open = await StockHoldModel.find({ variantId: 'v_1', status: 'open' }).lean();
+			return {
+				pieces: [stock?.quantity, place?.onHand],
+				held: [stock?.held, place?.held, open.reduce((sum, hold) => sum + hold.quantity, 0)],
+			};
+		};
+		const holdOf = (note: CreditNote) => StockHoldModel.findById(note.lines[0]?.holdId).lean();
+		const undone = (note: CreditNote) => routes().debitNote(note.id, { reason: 'The buyer kept the piece' }, owner);
+
+		for (const id of ['cc_held', 'cc_let_go']) await sold(id);
+		const [first, second] = [
+			await cameBack('cc_held', LATE, 'damaged'),
+			await cameBack('cc_let_go', LATE, 'damaged'),
+		];
+		const before = await stands();
+		const pieces = before.pieces[0] as number;
+		const held = await issue(first);
+		const letGo = await issue(second);
+		// A third piece is on a hold of its own: the item's figure would cover a mistake in the other two.
+		await change({ action: 'hold', quantity: 1, holdReason: 'photoshoot' });
+		expect(await stands()).toEqual({ pieces: [pieces + 2, pieces + 2], held: [3, 3, 3] });
+		await change({ action: 'release', quantity: 1, holdId: letGo.lines[0]?.holdId });
+		const released = await holdOf(letGo);
+
+		await undone(letGo);
+		expect(await stands()).toEqual({ pieces: [pieces + 1, pieces + 1], held: [2, 2, 2] });
+		// Who let it go, and when, stays as it was.
+		expect(await holdOf(letGo)).toEqual(released);
+		await undone(held);
+		expect(await stands()).toEqual({ pieces: [pieces, pieces], held: [1, 1, 1] });
+		expect(await holdOf(held)).toMatchObject({ status: 'released' });
 	});
 
 	it('is in no GST return: December’s GSTR-1 and GSTR-3B are without all of them', async () => {

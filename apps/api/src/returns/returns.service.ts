@@ -1574,15 +1574,18 @@ export class ReturnsService {
 			const orderLine = order.lines.find((l) => l.lineId === line.lineId);
 			if (!orderLine)
 				throw new ConflictException(accountsRefusal(`order_line_missing:${line.sku}`, { sku: line.sku }));
-			const damaged = line.outcome === 'damaged';
 			const variantId = await this.variantIdOf(orderLine);
+			// A hold still open ends here, with what it still holds. Pieces let go from it since are free ones and leave as
+			// those, so what the item says it holds stays what its open holds add up to.
+			const hold = line.holdId ? await this.holds.findById(line.holdId, context) : null;
+			const open = hold?.status === 'open' ? hold : null;
 			try {
 				await this.stock.move(
 					{
 						variantId,
 						productId: orderLine.productId,
 						quantityDelta: -line.quantity,
-						heldDelta: damaged ? -line.quantity : 0,
+						heldDelta: open ? -open.quantity : 0,
 						source: 'return_restocked',
 						reasonCode: 'undone',
 						note: why,
@@ -1604,8 +1607,7 @@ export class ReturnsService {
 				if (!(error instanceof StockMovementRefusedError)) throw error;
 				throw new ConflictException(accountsRefusal(`credit_note_pieces_gone:${line.sku}`));
 			}
-			const hold = line.holdId ? await this.holds.findById(line.holdId, context) : null;
-			if (hold) await this.holds.save({ ...hold, status: 'released', closedAt: at, closedBy: actorId }, context);
+			if (open) await this.holds.save({ ...open, status: 'released', closedAt: at, closedBy: actorId }, context);
 		}
 	}
 

@@ -149,15 +149,15 @@ describe('order status machine (st01–st05, K4)', () => {
 		});
 	});
 
-	it('blocks Shipped until the IRN (business orders) and the e-way bill (₹50,000 or more) are in (DEC-EDOCS-GATE)', () => {
+	it('blocks Shipped until the IRN (business orders) and the e-way bill (above ₹50,000) are in (DEC-EDOCS-GATE)', () => {
 		const business = order({ status: 'packed', buyerKind: 'business' });
 		expect(canMoveTo(business, 'shipped', settings)).toEqual({ allowed: false, reason: 'eDocumentsMissing' });
 		expect(canMoveTo({ ...business, hasEInvoice: true }, 'shipped', settings)).toEqual({ allowed: true });
 		expect(canMoveTo(business, 'shipped', { ...settings, eInvoiceRequired: false })).toEqual({ allowed: true });
-		const bigShopOrder = order({ status: 'packed', goodsINR: 50_000 });
+		const bigShopOrder = order({ status: 'packed', goodsINR: 50_000.01 });
 		expect(canMoveTo(bigShopOrder, 'shipped', settings)).toEqual({ allowed: false, reason: 'eDocumentsMissing' });
 		expect(canMoveTo({ ...bigShopOrder, hasEWayBill: true }, 'shipped', settings)).toEqual({ allowed: true });
-		expect(canMoveTo(order({ status: 'packed', goodsINR: 49_999 }), 'shipped', settings)).toEqual({
+		expect(canMoveTo(order({ status: 'packed', goodsINR: 50_000 }), 'shipped', settings)).toEqual({
 			allowed: true,
 		});
 		const menu = allowedNextStatuses(business, settings).find((row) => row.to === 'shipped');

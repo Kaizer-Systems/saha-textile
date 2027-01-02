@@ -2,8 +2,15 @@ import type { TaxRuleEntry, TdsTerms } from '@saha-textile/contracts';
 import { describe, expect, it } from 'vitest';
 
 import { kindEffects } from '../src/company/company-rules';
-import { LIMITS_V3, TDS_SECTIONS_V2 } from '../src/templates/law-packs';
-import { type DeductorFacts, forDeductor, tdsDuty, tdsEntriesOf, tdsSectionsFor } from '../src/templates/tds-duty';
+import { LIMITS_V3, TDS_SECTIONS_V2, TDS_SECTIONS_V4, TDS_SECTIONS_V5 } from '../src/templates/law-packs';
+import {
+	type DeductorFacts,
+	forDeductor,
+	tdsDuty,
+	tdsEntriesOf,
+	tdsSectionsFor,
+	tdsSectionsFromUs,
+} from '../src/templates/tds-duty';
 
 /**
  * MC-01 (owner: "for both situations … less than and greater than 1Cr cases and any other slabs … for any type of
@@ -152,6 +159,57 @@ describe('rules that ended on 31 March 2025', () => {
 	});
 });
 
+describe('what a customer deducts from us (H7, 2 Jan 2027)', () => {
+	const fromUs = (day: string) => tdsSectionsFromUs(TDS_SECTIONS_V5.entries, day).map((s) => [s.code, s.key]);
+	const SECTIONS = [
+		['194Q', 'purchase_of_goods'],
+		['194C', 'contractor_individual_payment'],
+		['194C', 'contractor_other_payment'],
+		['194J', 'professional_fees'],
+		['194J', 'technical_fees'],
+		['194H', 'commission'],
+		['194-O', 'ecommerce_operator_sales'],
+	];
+
+	it('offers the sections of the day the money came, each once: the 1961 Act’s to 31 March 2026, then 393', () => {
+		expect(fromUs('2026-03-31')).toEqual(SECTIONS);
+		expect(fromUs('2026-04-01')).toEqual(SECTIONS.map(([, key]) => ['393', key]));
+		// Goods were under no section before 1 July 2021.
+		expect(fromUs('2021-06-30')).toEqual(SECTIONS.slice(1));
+		expect(tdsSectionsFromUs(TDS_SECTIONS_V5.entries, '2026-04-01')[2]).toEqual({
+			key: 'contractor_other_payment',
+			name: 'Contractor, others',
+			code: '393',
+		});
+		// A rule set from before the operator's section was in it still offers the rest.
+		expect(tdsSectionsFromUs(TDS_SECTIONS_V4.entries, '2026-03-31')).toHaveLength(6);
+	});
+
+	it('keeps what an operator deducts from us off every payment of our own, in any class', () => {
+		const added = TDS_SECTIONS_V5.entries.slice(TDS_SECTIONS_V4.entries.length);
+		expect(TDS_SECTIONS_V5.entries.slice(0, TDS_SECTIONS_V4.entries.length)).toEqual(TDS_SECTIONS_V4.entries);
+		expect(added.map((e) => [e.key, e.code, e.from, e.to, e.ratePercent, e.limitINR, e.tds?.deductedFrom])).toEqual(
+			[
+				['ecommerce_operator_sales', '194-O', '2021-04-01', '2024-09-30', 1, 0, 'us'],
+				['ecommerce_operator_sales', '194-O', '2024-10-01', '2026-03-31', 0.1, 0, 'us'],
+				['ecommerce_operator_sales', '393', '2026-04-01', null, 0.1, 0, 'us'],
+			],
+		);
+		expect(added.every((e) => e.caReview === 'pending' && e.source.length > 20)).toBe(true);
+		for (const kind of ['proprietorship', 'partnership', 'private_limited'] as const)
+			for (const day of ['2024-09-30', '2026-03-31', '2026-04-01']) {
+				const scope = { kind, deductor: kindEffects(kind).tdsDeductorClass };
+				const facts: DeductorFacts = { deductor: scope.deductor, turnover: null, limits };
+				expect(tdsSectionsFor(TDS_SECTIONS_V5.entries, facts, day, scope)).toEqual(
+					tdsSectionsFor(TDS_SECTIONS_V4.entries, facts, day, scope),
+				);
+				expect(tdsEntriesOf(TDS_SECTIONS_V5.entries, 'deduct', day, scope)).toEqual(
+					tdsEntriesOf(TDS_SECTIONS_V4.entries, 'deduct', day, scope),
+				);
+			}
+	});
+});
+
 describe('the test reads only what is in force, and older entries without terms', () => {
 	const terms = (over: Partial<TdsTerms>): TdsTerms => ({
 		effect: 'deduct',
@@ -188,6 +246,7 @@ describe('the test reads only what is in force, and older entries without terms'
 		expect(tdsSectionsFor([e('old', null)], facts, '2025-01-01', { kind: 'llp' })).toHaveLength(1);
 		expect(tdsEntriesOf([e('old', null)], 'deduct', '2025-01-01', { kind: 'llp' })).toHaveLength(1);
 		expect(tdsEntriesOf([e('old', null)], 'higher_rate', '2025-01-01', { kind: 'llp' })).toEqual([]);
+		expect(tdsSectionsFromUs([e('commission', null)], '2025-01-01')).toHaveLength(1);
 	});
 
 	it('a named limit not in force, or without an amount, is not crossed', () => {

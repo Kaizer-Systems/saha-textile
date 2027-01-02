@@ -501,6 +501,35 @@ describe('a parcel leaving', () => {
 		expect(order.balance?.goodsINR).toBe(5_000);
 		expect(machineOrder(order).goodsINR).toBe(3_000);
 		expect(machineOrder({ ...order, balance: undefined }).goodsINR).toBe(3_000);
+		// Whether our delivery charge and the price after a coupon count is open with the CA (round 4, Q1.17): neither does yet.
+		const balance = { ...order.balance!, shippingINR: 200, couponINR: 500 };
+		expect(machineOrder({ ...order, balance }).goodsINR).toBe(3_000);
+	});
+
+	it('waits for the e-way bill above the limit, never at it', async () => {
+		const sent = (limit: number) =>
+			ship(
+				harness({
+					order: packed(),
+					with: {
+						edocs: {
+							eInvoiceEnabled: async () => false,
+							eWayBillLimit: async () => limit,
+							invoicesWithoutIrn: async () => [],
+						},
+					},
+				}),
+			);
+		const value = machineOrder(packed()).goodsINR;
+		expect((await sent(value)).order.status).toBe('shipped');
+		const error = (await sent(value - 0.01).then(
+			() => null,
+			(raised: unknown) => raised,
+		)) as { getResponse: () => { issues: object[] } } | null;
+		expect(error?.getResponse().issues[0]).toMatchObject({
+			code: 'status_blocked',
+			params: { reason: 'eDocumentsMissing' },
+		});
 	});
 
 	it('of a whole-rupee order asks an extra delivery charge in whole rupees', async () => {

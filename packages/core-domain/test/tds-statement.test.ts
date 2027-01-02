@@ -316,6 +316,14 @@ describe('matching a statement to what customers deducted', () => {
 		expect(result.ticked.map((t) => t.receivableId)).toEqual(['tr_1', 'tr_2', 'tr_3']);
 	});
 
+	it('matches a receipt booked as 393 to any name a statement gives its section, and one booked before to 393', () => {
+		const ours = ['194Q', '393(1)', '1031', 'TDS-1031', ''].map((section) => row({ section }));
+		const booked = ours.map((_, at) => receivable(`tr_${at}`, { section: '393', key: 'purchase_of_goods' }));
+		expect(matchTdsStatement(booked, ours, periodOf).ticked).toHaveLength(5);
+		const before = ours.slice(0, 4).map((_, at) => receivable(`tr_${at}`, { section: '194Q' }));
+		expect(matchTdsStatement(before, ours.slice(0, 4), periodOf).ticked).toHaveLength(4);
+	});
+
 	it('takes a 2025 Act payment code (1001–1099) as section 393 too, bare or as the AIS writes it, and nothing else of four digits', () => {
 		const ours = ['tr_1', 'tr_2', 'tr_3', 'tr_4'].map((id) => receivable(id, { section: '194J' }));
 		const result = matchTdsStatement(

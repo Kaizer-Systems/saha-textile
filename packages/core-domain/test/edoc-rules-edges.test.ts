@@ -353,7 +353,8 @@ describe('what the IRP and the e-way bill system would refuse', () => {
 	it('knows when each document is needed at all', () => {
 		expect(eWayBillNeeded(sale({ lines: [line({ isService: true })] }), 1)).toBe(false);
 		expect(eWayBillNeeded(sale(), 100000)).toBe(false);
-		expect(eWayBillNeeded(sale(), 50000)).toBe(true);
+		expect(eWayBillNeeded(sale(), 52_500)).toBe(false);
+		expect(eWayBillNeeded(sale(), 52_499.99)).toBe(true);
 		expect(eInvoiceNeeded(sale(), null)).toBe(false);
 		expect(eInvoiceNeeded(sale(), '2027-01-01')).toBe(false);
 		expect(eInvoiceNeeded(sale({ documentType: 'deliveryChallan' }), '2025-04-01')).toBe(false);

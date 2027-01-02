@@ -46,6 +46,7 @@ import {
 	TDS_SECTIONS_V2,
 	TDS_SECTIONS_V3,
 	TDS_SECTIONS_V4,
+	TDS_SECTIONS_V5,
 } from './law-packs';
 import { PARTNER_PAY, PARTNER_PAY_SET } from './partner-rules';
 import { BLOCKED_CREDIT, BLOCKED_CREDIT_SET } from './blocked-credit';
@@ -655,6 +656,12 @@ export function starterTemplates(now: string): AccountsTemplate[] {
 				TDS_SECTIONS_V4,
 				'Names the line of section 393 and section 397(2)(b) of the Income-tax Act 2025 each entry from 1 April 2026 was read on; no rate or limit changes; to be confirmed by the CA.',
 				'2026-12-25',
+			),
+			version(
+				5,
+				TDS_SECTIONS_V5,
+				'Adds the section an e-commerce operator deducts under from what it pays the company (1961 s.194-O and its line of section 393), offered only on a customer’s receipt or set-off; nothing else changes; to be confirmed by the CA.',
+				'2027-01-02',
 			),
 		]),
 		template('RS-LIMITS', 'taxRules', 'Limits', { all: true, kinds: [] }, [

@@ -246,7 +246,7 @@ The delivered day is never before the parcel's own shipped day and never after t
 Shipped waits (`eDocumentsMissing`) for:
 
 - the e-invoice IRN on a business order, while the order setting `eInvoiceRequired` is on and the GST registration is enabled for e-invoices;
-- the e-way bill number when the goods reach Rule 138's limit, read from the rule set `RS-GST` for the day and the States of the movement. Left-out pieces do not count towards it: they never travel. This applies to shop orders too.
+- the e-way bill number when the goods are worth more than Rule 138's limit, read from the rule set `RS-GST` for the day and the States of the movement. Goods of exactly the limit need none ([what the limit is compared with](../gst-edocs/overview.md#where-each-applies)). Left-out pieces do not count towards it: they never travel. This applies to shop orders too.
 
 **Generate e-invoice** and **Generate e-way bill** on the order page use the path chosen in Settings › E-invoice and e-way bill, or open a pop-up to type the result by hand. Both need `edocs.generate`. See [E-invoices and e-way bills](../gst-edocs/overview.md).
 

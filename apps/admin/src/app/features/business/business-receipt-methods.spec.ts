@@ -7,7 +7,8 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { BusinessesGateway } from '@core/business/businesses.gateway';
 
-import { BusinessReceiptPopup, CUSTOMER_TDS_SECTIONS, receiptMethodOf } from './business-receipt-popup';
+import { BusinessReceiptPopup, receiptMethodOf } from './business-receipt-popup';
+import { customerTdsSections } from './customer-tds.testing';
 
 import type { Business, PaymentMethodChoice } from '@saha-textile/contracts';
 
@@ -59,6 +60,7 @@ function popup() {
 			{ provide: BusinessesGateway, useValue: gateway },
 			{ provide: NgbActiveModal, useValue: modal },
 			{ provide: TranslocoService, useValue: { translate: (key: string) => key, getActiveLang: () => 'en' } },
+			customerTdsSections(),
 		],
 	});
 	TestBed.overrideComponent(BusinessReceiptPopup, { set: { imports: [], template: '' } });
@@ -158,17 +160,25 @@ describe('TDS the customer deducted (brief 26 revision 10, H7)', () => {
 		await page.start(business);
 		page.choices.set(null);
 		page.setAmount('980');
-		expect(page.tdsSections[0]).toBe(CUSTOMER_TDS_SECTIONS[0]);
+		page.reference.set('UTR 3');
 		page.setTds('20');
+		// Nothing is saved with TDS before the day's sections are read.
+		expect(page.canSave()).toBe(false);
+		await vi.waitFor(() => {
+			TestBed.tick();
+			expect(page.tds.sections().map(({ code }) => code)).toEqual(['393', '393', '393']);
+		});
 		expect([page.tdsValue(), page.settlesValue()]).toEqual([20, 1_000]);
 		expect(page.allocations().map((row) => row.value)).toEqual([900, 100]);
-		page.tdsSection.set('194J');
-		page.reference.set('UTR 3');
+		page.tds.pick('professional_fees');
 		expect(page.canSave()).toBe(true);
 		await page.save();
 		expect(gateway.recordReceipt).toHaveBeenCalledWith(
 			'biz_1',
-			expect.objectContaining({ amountINR: 980, tdsDeducted: { amountINR: 20, section: '194J' } }),
+			expect.objectContaining({
+				amountINR: 980,
+				tdsDeducted: { amountINR: 20, section: '393', key: 'professional_fees' },
+			}),
 		);
 		page.setTds('abc');
 		expect([page.tdsValue(), page.canSave()]).toEqual([0, false]);

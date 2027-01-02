@@ -289,15 +289,15 @@ const reason = (over: Partial<StatusMachineOrder>, to: StatusMachineOrder['statu
 };
 
 describe('the e-way bill gate (Rule 138 from RS-GST, owner lock)', () => {
-	it('asks for an e-way bill from the limit in force, and none while no limit is in force', () => {
+	it('asks for an e-way bill above the limit in force, and none while no limit is in force', () => {
 		const shipping = { status: 'packed' as const, buyerKind: 'person' as const };
 		expect(reason({ ...shipping, goodsINR: 60_000 }, 'shipped', { ...settings, eInvoiceRequired: false })).toBe(
 			'eDocumentsMissing',
 		);
 		const none = { ...settings, eInvoiceRequired: false, eWayBillThresholdINR: null };
 		expect(reason({ ...shipping, goodsINR: 6_00_000 }, 'shipped', none)).not.toBe('eDocumentsMissing');
-		expect(eWayBillGateReached({ goodsINR: 50_000 }, settings)).toBe(true);
-		expect(eWayBillGateReached({ goodsINR: 49_999 }, settings)).toBe(false);
+		expect(eWayBillGateReached({ goodsINR: 50_000 }, settings)).toBe(false);
+		expect(eWayBillGateReached({ goodsINR: 50_000.01 }, settings)).toBe(true);
 		expect(eDocumentsRequired(order({ goodsINR: 6_00_000 }), none)).toBe(false);
 	});
 });

@@ -75,6 +75,7 @@ const transfer = (over: object) => ({
 	timeline: [{ status: 'requested', at: '2026-11-09T05:00:00.000Z', by: 'u', byName: null }],
 	version: 3,
 	ewayBillFromINR: 50_000,
+	ewayBillNeeded: true,
 	asOf,
 	...over,
 });

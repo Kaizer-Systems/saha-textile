@@ -44,6 +44,19 @@ export class TdsController {
 		return this.tds.choices(query.day);
 	}
 
+	@NotPlaceBound('the TDS sections are rule data of the whole company')
+	@Get('from-us')
+	@Header('Cache-Control', 'no-store')
+	// A receipt and a set-off read it: recording either is enough.
+	@RequirePermissions(['accounts.index', 'order.payment', 'business.settle'])
+	@ApiOperation({
+		operationId: 'tdsSectionsFromUs',
+		summary: 'The TDS sections a customer can have deducted under from what it paid us on a day',
+	})
+	fromUs(@Query(new ZodValidationPipe(TdsDayQuery)) query: TdsDayQuery) {
+		return this.tds.sectionsFromUs(query.day);
+	}
+
 	@NotPlaceBound('works out the TDS on an amount from the rule data; nothing of a location is read')
 	@Get('quote')
 	@Header('Cache-Control', 'no-store')

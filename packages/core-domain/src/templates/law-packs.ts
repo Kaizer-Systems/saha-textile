@@ -474,6 +474,53 @@ export const TDS_SECTIONS_V4: TaxRuleSetContent = {
 };
 
 /* ---------------------------------------------------------------------------------------------- */
+/* RS-TDS v5: what an e-commerce operator deducts from the company                                   */
+/* ---------------------------------------------------------------------------------------------- */
+
+/** Sales through an e-commerce operator's platform: the operator deducts from what it pays the seller, never the seller. */
+const operatorSales = (period: Pick<Period, 'code' | 'from' | 'to' | 'ratePercent' | 'source'>): TaxRuleEntry =>
+	tdsEntry(
+		'ecommerce_operator_sales',
+		'Sales through an e-commerce operator',
+		// The Act sets no limit for a company or a firm: a TDS entry states its limit, here none.
+		{ ...period, limitINR: 0, limitPer: null },
+		terms({ deductedFrom: 'us' }),
+	);
+
+/**
+ * RS-TDS v5: v4's entries, and the section an e-commerce operator deducts under from what it pays the company for sales
+ * through its platform, in both Acts. Only a customer's receipt or set-off offers it, to name what was held back: no rate
+ * is worked out from it, and no payment of the company's own can deduct under it.
+ */
+export const TDS_SECTIONS_V5: TaxRuleSetContent = {
+	...TDS_SECTIONS_V4,
+	entries: [
+		...TDS_SECTIONS_V4.entries,
+		operatorSales({
+			code: '194-O',
+			from: FROM,
+			to: RATES_CUT,
+			ratePercent: 1,
+			source: `Income-tax Act 1961 s.194-O(1), in force since 1 October 2020 (CBDT Circular 17/2020), at the "one per cent." it said until the Finance (No. 2) Act 2024 (Act 15 of 2024), s.61; ${CA}`,
+		}),
+		operatorSales({
+			code: '194-O',
+			from: '2024-10-01',
+			to: ACT_1961_END,
+			ratePercent: 0.1,
+			source: `Income-tax Act 1961 s.194-O(1) as changed from 1 October 2024 by the Finance (No. 2) Act 2024 (Act 15 of 2024), s.61; ${CA}`,
+		}),
+		operatorSales({
+			code: '393',
+			from: ACT_2025_FROM,
+			to: null,
+			ratePercent: 0.1,
+			source: `Income-tax Act 2025 s.393(1) Table Sl. No. 8(v) (wm.incometaxindia.gov.in/w/section-393-6, read 2 Jan 2027); s.393(4) Table Sl. No. 11 has an exception for a seller who is an individual or HUF; ${CA}`,
+		}),
+	],
+};
+
+/* ---------------------------------------------------------------------------------------------- */
 /* RS-LIMITS v3 (F-01): the 1961 Act's rows for FY 2025-26 and earlier, and the TDS turnover tests   */
 /* ---------------------------------------------------------------------------------------------- */
 

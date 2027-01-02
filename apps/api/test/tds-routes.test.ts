@@ -33,6 +33,7 @@ function setup() {
 		undoChallan: vi.fn(async () => 'undone'),
 		interestRates: vi.fn(async () => 'rates'),
 		quarters: vi.fn(async () => 'quarters'),
+		sectionsFromUs: vi.fn(async () => 'sections'),
 	};
 	const filing = { state: vi.fn(async () => 'state'), mark: vi.fn(async () => 'marked') };
 	return {
@@ -59,6 +60,13 @@ describe('the TDS routes', () => {
 		service.quote.mockResolvedValueOnce({ ...QUOTE, duty: undefined });
 		expect(await controller.quote(query, payer)).toEqual({ ...QUOTE, duty: undefined });
 		expect(asks('quote')).toEqual([['accounts.index', 'purchase.payment']]);
+	});
+
+	it('gives the sections a customer can have deducted under on a day to whoever may record what they paid', async () => {
+		const { controller, service } = setup();
+		expect(await controller.fromUs({ day: '2026-03-31' })).toBe('sections');
+		expect(service.sectionsFromUs).toHaveBeenCalledWith('2026-03-31');
+		expect(asks('fromUs')).toEqual([['accounts.index', 'order.payment', 'business.settle']]);
 	});
 
 	it('undoes a challan for someone who may enter in the books', async () => {

@@ -33,6 +33,7 @@ import type {
 	TransferView,
 } from '@saha-textile/contracts';
 import {
+	aboveEWayBillLimit,
 	arrivedCostINR,
 	boughtOnLine,
 	branchInvoice,
@@ -41,6 +42,7 @@ import {
 	dispatchBlockers,
 	drawnValueINR,
 	StockMovementRefusedError,
+	entriesInForce,
 	eWayBillCancelOpenUntil,
 	fifoDraw,
 	gstinsInOneState,
@@ -49,10 +51,12 @@ import {
 	istDay,
 	oneRate,
 	splitArrived,
+	transferConsignmentINR,
 	transferDispatchPosting,
 	transferEWayBillProblem,
 	transferLeftAt,
 	transferLeftOn,
+	transferOutlookINR,
 	transferReceivePosting,
 	transferRegistrationProblem,
 	transitLossInputTax,
@@ -212,7 +216,7 @@ export class TransfersService implements OnModuleInit {
 	}
 
 	/**
-	 * Rule 138 (owner lock, 12 Dec 2026): the value from which a transfer's goods need an e-way bill on a day, between
+	 * Rule 138 (owner lock, 12 Dec 2026): the value above which a transfer's goods need an e-way bill on a day, between
 	 * its two locations' States, from RS-GST through the e-document service; null without it or with no limit in force.
 	 */
 	private async eWayBillLimitFor(
@@ -724,6 +728,7 @@ export class TransfersService implements OnModuleInit {
 			this.sentBackAlready(transfer),
 			this.defaultLocation(),
 		]);
+		const hsnNow = await this.hsnNow(transfer);
 		const lines: NonNullable<TransferView['back']>['lines'] = [];
 		for (const line of transfer.lines) {
 			const received = line.arrived ?? 0;
@@ -736,12 +741,14 @@ export class TransfersService implements OnModuleInit {
 				quantity: part.quantity,
 				unitCostINR: part.unitCostINR,
 			}));
-			lines.push({ lineId: line.lineId, received, free, most, layers });
+			lines.push({ lineId: line.lineId, hsn: hsnNow(line), received, free, most, layers });
 		}
 		const invoice = transfer.branchInvoice;
+		const rates = invoice ? entriesInForce(await hsnRates(this.templates), istDay(now)) : [];
 		return {
 			route: !invoice ? 'challan' : gstinsInOneState(invoice.fromGstin, invoice.toGstin) ? 'cgst_sgst' : 'igst',
 			nextNumber: await this.numbers.preview('stockTransfer', { date: now }),
+			rates: rates.filter((rate) => lines.some((line) => line.hsn?.startsWith(rate.code))),
 			lines,
 		};
 	}
@@ -963,38 +970,36 @@ export class TransfersService implements OnModuleInit {
 	}
 
 	/**
-	 * What Dispatch will make, and the value its e-way bill is judged on as Dispatch judges it: a branch invoice when each
-	 * end is registered under two GSTINs, judged with its tax; otherwise a challan, at cost. A line Dispatch would refuse
-	 * (no HSN or rate) leaves the cost.
+	 * What Dispatch will make if it leaves now, and the value its e-way bill is judged on: a branch invoice when each end
+	 * is registered under two GSTINs, judged with its tax; otherwise a challan, at cost (core `transferOutlookINR`).
+	 * Dispatch asks in its own step, whose session takes one read at a time.
 	 */
 	private async dispatchOutlook(
 		transfer: StockTransfer,
 		all: readonly Location[],
+		now: Date,
+		context?: TransactionContext,
 	): Promise<{ crossGstin: boolean; ewayValueINR: number }> {
 		const byId = new Map(all.map((l) => [l.id, l]));
-		const [sender, receiver] = await Promise.all([
-			this.registrationOf(byId.get(transfer.fromLocationId)),
-			this.registrationOf(byId.get(transfer.toLocationId)),
-		]);
-		const estimated = await this.estimate(transfer);
-		if (!sender || !receiver || sender.gstin === receiver.gstin)
-			return { crossGstin: false, ewayValueINR: estimated };
+		const sender = await this.registrationOf(byId.get(transfer.fromLocationId));
+		const receiver = await this.registrationOf(byId.get(transfer.toLocationId));
+		const crossGstin = !!sender && !!receiver && sender.gstin !== receiver.gstin;
 		const fallback = await this.defaultLocation();
 		const hsnNow = await this.hsnNow(transfer);
 		const lines = [];
 		for (const line of transfer.lines) {
-			const open = await this.layersAt(line.variantId, transfer.fromLocationId, fallback);
+			const open = await this.layersAt(line.variantId, transfer.fromLocationId, fallback, context);
 			const valueINR = fifoDraw(open, line.quantity, line.soldBy).valueINR;
 			lines.push({ sku: line.sku, hsn: hsnNow(line), quantity: line.quantity, valueINR });
 		}
-		// Judged as if it left today: the day it leaves is not known yet.
-		const built = branchInvoice(
-			lines,
-			gstinsInOneState(sender.gstin, receiver.gstin),
-			istDay(new Date()),
-			await hsnRates(this.templates),
-		);
-		return { crossGstin: true, ewayValueINR: built.problems.length ? estimated : built.totalINR };
+		const tax = crossGstin
+			? {
+					intraState: gstinsInOneState(sender.gstin, receiver.gstin),
+					on: istDay(now),
+					rates: await hsnRates(this.templates),
+				}
+			: null;
+		return { crossGstin, ewayValueINR: transferOutlookINR(lines, tax) };
 	}
 
 	/**
@@ -1041,18 +1046,18 @@ export class TransfersService implements OnModuleInit {
 	): Promise<StockTransfer> {
 		const at = now.toISOString();
 		const threshold = await this.eWayBillLimitFor(transfer, istDay(now));
-		const estimated = await this.estimate(transfer, context);
+		const all = await this.locations.list();
+		const outlook = await this.dispatchOutlook(transfer, all, now, context);
 		const blockers = dispatchBlockers({
 			lines: transfer.lines,
 			sealNumber: transfer.sealNumber,
-			ewayBillNeeded: threshold !== null && estimated >= threshold,
+			ewayBillNeeded: aboveEWayBillLimit(outlook.ewayValueINR, threshold),
 			ewayBillNumber: transfer.ewayBillNumber,
 			ewayBillMadeAt: transfer.ewayBillMadeAt,
 			ewayBillValidUntil: transfer.ewayBillValidUntil,
 			now: at,
 		});
 		if (blockers.length) throw refuse(`transfer_cannot_dispatch:${blockers.join(',')}`);
-		const all = await this.locations.list();
 		const fallback = await this.defaultLocation();
 		const hsnNow = await this.hsnNow(transfer);
 		const lines: TransferLine[] = [];
@@ -1111,8 +1116,9 @@ export class TransfersService implements OnModuleInit {
 			);
 			const problem = built.problems[0];
 			if (problem) throw refuse(`transfer_${problem.problem}:${problem.sku}`);
-			// The e-way bill is due on the consignment's value with its tax, which only the invoice knows.
-			if (threshold !== null && built.totalINR >= threshold && !transfer.ewayBillNumber)
+			// Judged once more on the invoice itself: two lines of one item draw on the same cost layers, which the outlook
+			// reads for each line as if it left alone.
+			if (aboveEWayBillLimit(transferConsignmentINR({ valueINR }, built), threshold) && !transfer.ewayBillNumber)
 				throw refuse('transfer_cannot_dispatch:eway_bill_missing');
 			invoice = {
 				number: await this.numbers.issue(
@@ -1393,12 +1399,15 @@ export class TransfersService implements OnModuleInit {
 		const back = manage && receiver && (transfer.status === 'received' || transfer.status === 'received_short');
 		const all = await this.locations.list();
 		const row = this.rowOf(transfer, all);
+		const now = new Date();
+		const ewayBillFromINR = await this.eWayBillLimitFor(transfer, istDay(now));
+		const outlook = open ? await this.dispatchOutlook(transfer, all, now) : null;
 		return {
 			...row,
 			// Before Dispatch the document isn't made yet: say which it will be, as the send pop-up does, and the value its
 			// e-way bill is judged on (browser check, 1 Dec).
-			...(open ? await this.dispatchOutlook(transfer, all) : {}),
-			...(back ? { back: await this.backOffer(transfer, new Date()) } : {}),
+			...outlook,
+			...(back ? { back: await this.backOffer(transfer, now) } : {}),
 			...(transfer.undo ? { entries: await this.undoEntries(transfer) } : {}),
 			may: {
 				decide: manage && sender && transfer.status === 'requested',
@@ -1410,8 +1419,12 @@ export class TransfersService implements OnModuleInit {
 				back,
 				claim: !!row.carrierClaim?.amountINR && receiver && !!principal?.permissions.includes('accounts.post'),
 			},
-			ewayBillFromINR: await this.eWayBillLimitFor(transfer, istDay(new Date())),
-			asOf: new Date().toISOString(),
+			ewayBillFromINR,
+			ewayBillNeeded: aboveEWayBillLimit(
+				outlook?.ewayValueINR ?? transferConsignmentINR(transfer, transfer.branchInvoice),
+				ewayBillFromINR,
+			),
+			asOf: now.toISOString(),
 			estimatedValueINR: open ? await this.estimate(transfer) : transfer.valueINR,
 		};
 	}

@@ -271,6 +271,8 @@ describe('when they deduct', () => {
 			entry('contractor', undefined, { from: '2025-04-01', name: 'Contract work' }),
 			entry('commission'),
 			entry('no_pan', { effect: 'higher_rate' }),
+			// Only ever deducted from the company: it can't be liable under it.
+			entry('operator_sales', { deductedFrom: 'us' }),
 		];
 		const { pick, press, tds, at, page } = await open(entry('fees'), others);
 		await pick('rs_test', 'not_liable_under');

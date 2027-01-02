@@ -94,10 +94,11 @@ export class RuleTdsTerms {
 	});
 	/** The chosen limits by their own names, whole: the box cuts a long one off on a narrow screen. */
 	readonly limitNames = computed(() => limitsOf(this.terms()).map((key) => this.turnoverOf().get(key)?.name ?? key));
-	/** The other sections of the set, each key once, for "not liable under". */
+	/** The other sections of the set the company deducts under, each key once, for "not liable under". */
 	readonly sections = computed(() => {
 		const others = this.entries().filter(
-			({ key, tds }) => key !== this.entry().key && (tds?.effect ?? 'deduct') === 'deduct',
+			({ key, tds }) =>
+				key !== this.entry().key && (tds?.effect ?? 'deduct') === 'deduct' && tds?.deductedFrom !== 'us',
 		);
 		return [...new Map(others.map((row) => [row.key, row])).values()];
 	});

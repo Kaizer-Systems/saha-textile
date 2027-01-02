@@ -9,6 +9,7 @@ import { BusinessesGateway } from '@core/business/businesses.gateway';
 
 import { toBusinessRow } from './business-list';
 import { BusinessReceiptPopup } from './business-receipt-popup';
+import { customerTdsSections } from './customer-tds.testing';
 
 import type { Business, BusinessListRow } from '@saha-textile/contracts';
 
@@ -63,6 +64,7 @@ describe('a receipt on account the books refuse', () => {
 					},
 				},
 				{ provide: TranslocoService, useValue: { translate, getActiveLang: () => 'en' } },
+				customerTdsSections(),
 			],
 		});
 		TestBed.overrideComponent(BusinessReceiptPopup, { set: { imports: [], template: '' } });

@@ -13,8 +13,8 @@ import { parseRupees } from '@features/purchasing/shared/payment-popup';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { DateBox } from '@shared/ui/date-box/date-box';
 
-import { CUSTOMER_TDS_SECTIONS } from './business-receipt-popup';
 import { setOffProblem } from './business-setoff-words';
+import { customerTds } from './customer-tds';
 
 import type { Business, SetOffBillKind, SetOffChoices, SetOffWrite } from '@saha-textile/contracts';
 import type { DateThing } from '@saha-textile/core-domain/date-rules';
@@ -197,14 +197,14 @@ export function oldestFirst(rows: readonly SetOffShareRow[], totalINR: number): 
 							class="form-select"
 							id="setoff_their_tds_section"
 							[attr.aria-label]="'tds_section' | transloco"
-							(change)="theirSection.set($any($event.target).value)"
+							(change)="theirTdsUnder.pick($any($event.target).value)"
 						>
-							@for (code of theirSections; track code) {
+							@for (section of theirTdsUnder.sections(); track section.key) {
 								<option
-									[value]="code"
-									[selected]="theirSection() === code"
+									[value]="section.key"
+									[selected]="theirTdsUnder.key() === section.key"
 								>
-									{{ code }}
+									{{ section.code }} · {{ section.name }}
 								</option>
 							}
 						</select>
@@ -454,10 +454,9 @@ export class BusinessSetOffPopup {
 	readonly signedCopy = signal<{ assetId: string; name: string } | null>(null);
 	readonly tds = signal<TdsPicked | null>(null);
 	readonly tdsAsking = signal<TdsWait | null>(null);
-	/** TDS they deducted from what they owe us, and the section their certificate will name. */
-	readonly theirSections = CUSTOMER_TDS_SECTIONS;
+	/** TDS they deducted from what they owe us, and the section their certificate will name, of those of its day. */
 	readonly theirTds = signal('');
-	readonly theirSection = signal<string>(CUSTOMER_TDS_SECTIONS[0]);
+	readonly theirTdsUnder = customerTds(this.on);
 	readonly theirTdsValue = computed(() => parseRupees(this.theirTds()) ?? 0);
 	readonly shares = signal<Record<SetOffSideKey, SetOffShareRow[]>>({ bills: [], orders: [] });
 	/** The sides whose split was changed by hand: a new amount no longer refills those. */
@@ -639,6 +638,7 @@ export class BusinessSetOffPopup {
 		if (this.busy() || this.tdsAsking() || !this.loaded() || value === null || value <= 0 || value > this.limit())
 			return false;
 		if (this.theirTds().trim() && parseRupees(this.theirTds()) === null) return false;
+		if (this.theirTdsValue() && !this.theirTdsUnder.saved()) return false;
 		if (this.note().trim().length < 3 || this.splitProblem()) return false;
 		if (this.dayBoxes().some((box) => box.invalid())) return false;
 		return !!this.agreement() || (!!this.signedCopy() && !!this.letter().trim() && !!this.signedOn());
@@ -667,6 +667,7 @@ export class BusinessSetOffPopup {
 		const value = this.amountValue();
 		if (!business || value === null || !this.canSave()) return;
 		const copy = this.signedCopy();
+		const theirs = this.theirTdsUnder.saved();
 		const basis: SetOffWrite['basis'] = this.agreement()
 			? { kind: 'standingAgreement' }
 			: // canSave() holds: without an agreement, a one-off has its signed copy.
@@ -700,9 +701,7 @@ export class BusinessSetOffPopup {
 					})),
 					orders: picked('orders').map(({ row, amountINR }) => ({ orderId: row.id, amountINR })),
 					tds: tdsWriteOf(this.tds()),
-					tdsDeducted: this.theirTdsValue()
-						? { amountINR: this.theirTdsValue(), section: this.theirSection() }
-						: null,
+					tdsDeducted: this.theirTdsValue() && theirs ? { amountINR: this.theirTdsValue(), ...theirs } : null,
 				}),
 			);
 			this.modal.close(true);

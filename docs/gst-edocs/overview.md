@@ -36,12 +36,21 @@ This section is for developers who work on the e-document adapters and for the p
 
 ## Where each applies
 
-| Document   | Applies to                                                                                                                                                                                           | Never                    |
-| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ |
-| E-invoice  | Buyers with a GSTIN (B2B), exports and SEZ, from a GSTIN that the portal shows as enabled (aggregate turnover above the limit in force, in any year since GST's first)                               | Shoppers without a GSTIN |
-| E-way bill | Goods of Rule 138's limit or more on the move (₹50,000; inter-State, and in West Bengal intra-State as well): shop parcels, business sales, stock transfers, goods sent to a tailor or an exhibition | Services-only documents  |
+| Document   | Applies to                                                                                                                                                                                      | Never                    |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ |
+| E-invoice  | Buyers with a GSTIN (B2B), exports and SEZ, from a GSTIN that the portal shows as enabled (aggregate turnover above the limit in force, in any year since GST's first)                          | Shoppers without a GSTIN |
+| E-way bill | Goods above Rule 138's limit on the move (₹50,000; inter-State, and in West Bengal intra-State as well): shop parcels, business sales, stock transfers, goods sent to a tailor or an exhibition | Services-only documents  |
 
-**Rule 138's limit** is law data, never a setting: RS-GST's `ewaybill_value_limit` in force on the movement's day (₹50,000 from 1 April 2018), or, for goods moving within one State, that State's own `ewaybill_value_limit_state` entry when the CA has entered one (read first). Core `eWayBillLimitOn` works it out and `EDocsService.eWayBillLimit(day, fromState, toState)` reads it for the order page (the ships-from location's State to the delivery State; Shipped waits for the number at the limit or more), Dispatch on a transfer and the Send stock pop-up. With no limit in force nothing waits for an e-way bill. Settings › E-invoice and e-way bill shows today's general limit; a figure typed there is kept but decides nothing, and nothing reads Order settings' `eWayBillThresholdINR`.
+**Rule 138's limit** is law data, never a setting: RS-GST's `ewaybill_value_limit` in force on the movement's day (₹50,000 from 1 April 2018), or, for goods moving within one State, that State's own `ewaybill_value_limit_state` entry when the CA has entered one (read first). Core `eWayBillLimitOn` works it out and `EDocsService.eWayBillLimit(day, fromState, toState)` reads it for the order page (the ships-from location's State to the delivery State; Shipped waits for the number above the limit), Dispatch on a transfer and the Send stock pop-up. With no limit in force nothing waits for an e-way bill. Settings › E-invoice and e-way bill shows today's general limit; a figure typed there is kept but decides nothing, and nothing reads Order settings' `eWayBillThresholdINR`.
+
+**Above the limit, never at it.** Rule 138(1) asks for an e-way bill for a consignment "of consignment value exceeding" the limit, so goods worth exactly ₹50,000 need none and goods worth ₹50,000.01 do. One function in core makes that comparison, `aboveEWayBillLimit`. The API answers with it for orders and transfers (`ewayBillNeeded`), and the admin loads the same function (`@saha-textile/core-domain/eway-limit`) for a transfer back that is not made yet.
+
+**What the limit is compared with:**
+
+- An order counts its goods at their prices with GST, before any coupon and without the delivery charge. It is judged whole, also when it goes in two parcels, less the pieces its stock-out notes left out.
+- A stock transfer counts its cost on a delivery challan, and what its branch invoice comes to with its tax when it goes to another GSTIN (`transferConsignmentINR`).
+
+Whether our own delivery charge counts, and whether the price after a coupon does, is open with the CA (round 4, Q1.17). Until it is answered neither changes the value.
 
 **How old a document may be** is law data too: RS-GST's `ewaybill_generate_days` (version 2) in force on the document's own day: 180 days for documents from 1 January 2025. The day after the document's is the first day counted, so a document of 1 January can still get its e-way bill on 30 June and not on 1 July. Core `eWayBillProblems` refuses an older one `ewb_too_late`; with no entry in force it refuses none for its age.
 

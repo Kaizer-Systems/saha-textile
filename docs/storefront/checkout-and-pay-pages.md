@@ -215,6 +215,7 @@ The page (`features/shop/pay/pay-page.ts`) reads `GET /storefront/pay/:token` an
 | `expired` | **This payment link has expired**: "Nothing was taken from your card or bank. Ask us for a new link and we'll send it straight away.", with **Call us** and **Email us** from the store's contact settings |
 | Not found | "This payment link doesn't exist. Please check the link, or ask us for a new one."                                                                                                                         |
 
+- **Not found is the API's answer only.** The page says that the link doesn't exist when the API answers `404 not_found`. A lost connection, a time-out or a fault on the server says nothing about the link: the page reads it again by itself up to three times, a little later each time, as every read of the shop does (`QUERY_CLIENT`), and the wallet step with it. When those fail too, the page says nothing about the link; the shop's notice of a failed request has come up with the first one.
 - **The price holds until the link ends.** A link in a currency other than rupees keeps the rate it was sent at and names the hours its price holds: "this link works for … hours, until … India time, and the price stays as shown until then." A rupee link names its end only.
 - **The link ends with its order.** When the order is cancelled, or owes less than the amount, the page shows the expired or the paid state from that moment, also for a link the gateway itself cannot stop. Money that still comes through the gateway's own email is given back or kept for staff to check ([Orders list and order page](../admin/orders-list-and-order-page.md#a-payment-request)).
 - **Pay goes to the gateway only when pressed.** Opening the page starts nothing; **Pay** forwards to the gateway's own request (`payUrl`).
@@ -255,4 +256,3 @@ Every route goes through `CheckoutGateway` (`core/checkout/checkout.gateway.ts`)
 - The business details typed at **Buying as** are not remembered for the next order.
 - The checkout shows no tax lines: GST is included in every price.
 - The pay page pays one request in the currency it was sent in; it offers no coupon box and no gift card step.
-- The pay page has one sentence for every failed read: when the API does not answer, it too says that the link doesn't exist.

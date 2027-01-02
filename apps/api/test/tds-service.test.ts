@@ -7,7 +7,7 @@ import {
 	TDS_DUE_DATES_V2,
 	TDS_DUE_RULE_SET,
 	TDS_SECTIONS_V3,
-	TDS_SECTIONS_V4,
+	TDS_SECTIONS_V5,
 	entriesOn,
 } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
@@ -257,6 +257,21 @@ describe('the TDS sections of a day (B2)', () => {
 			['contractor_payment', '194C', ['payment', 'year']],
 			['rent_by_individual', '194-IB', ['month']],
 		]);
+	});
+});
+
+describe('the sections a customer deducted under (H7, 2 Jan 2027)', () => {
+	it('are the rule set’s own on the day the money came, under the number of that day', async () => {
+		const { service, templates } = build();
+		templates.ruleSetEntries.mockResolvedValue(TDS_SECTIONS_V5.entries as never);
+		const on = async (day: string) => (await service.sectionsFromUs(day)).map(({ code, key }) => [code, key]);
+		const before = await on('2026-03-31');
+		expect(templates.ruleSetEntries).toHaveBeenCalledWith('RS-TDS');
+		expect([before[0], before.at(-1)]).toEqual([
+			['194Q', 'purchase_of_goods'],
+			['194-O', 'ecommerce_operator_sales'],
+		]);
+		expect(await on('2026-04-01')).toEqual(before.map(([, key]) => ['393', key]));
 	});
 });
 
@@ -844,7 +859,7 @@ describe('TDS payable and its challans (B3)', () => {
 				({
 					[TDS_DUE_RULE_SET]: TDS_DUE_DATES_V2.entries,
 					'RS-TDS-CHALLANS': TDS_CHALLAN_LINES.entries,
-				})[code] ?? TDS_SECTIONS_V4.entries,
+				})[code] ?? TDS_SECTIONS_V5.entries,
 		);
 		const rows = (await service.payable()).filter((r) => r.deductedINR > 0);
 		expect(rows.map((r) => [r.month, r.line?.code ?? r.code, r.deductedINR, r.dueOn])).toEqual([

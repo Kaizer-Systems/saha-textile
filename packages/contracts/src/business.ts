@@ -369,7 +369,10 @@ export const LedgerEntry = z.object({
 			on: IsoDate,
 			tdsINR: z.number().nonnegative().default(0),
 			/** TDS the customer deducted from what it owes us: it settled their orders beside the set-off. */
-			tdsDeducted: z.object({ amountINR: z.number().positive(), section: z.string() }).nullable().default(null),
+			tdsDeducted: z
+				.object({ amountINR: z.number().positive(), section: z.string(), key: z.string().optional() })
+				.nullable()
+				.default(null),
 			bills: z.array(
 				z.object({ kind: SetOffBillKind, id: Id, number: z.string(), amountINR: z.number().positive() }),
 			),
@@ -420,6 +423,8 @@ export type LedgerStatement = z.infer<typeof LedgerStatement>;
 const TdsDeductedByCustomer = z.object({
 	amountINR: EnteredINR.positive().max(100_000_000),
 	section: z.string().trim().min(2).max(20),
+	/** The entry of the TDS sections rule set the section was picked as: it tells two rows of section 393 apart. */
+	key: z.string().trim().min(1).max(60).optional(),
 });
 
 /** A receipt on account (bz06): it settles the oldest open orders first unless split by hand. */

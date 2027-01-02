@@ -134,7 +134,7 @@ Only a TDS that applies is sent with the payment.
 
 1. are in force on the day;
 2. are for the company's kind and its deductor class (`kindEffects(kind).tdsDeductorClass`: a proprietorship is `individual_huf`, a partnership or LLP is `firm`, a private limited or one person company is `company`);
-3. deduct tax (`tds.effect` is `deduct`). Entries that raise a rate (`higher_rate`), collect tax on a sale (`collect`), name the section of salary TDS (`salary`) or give an interest rate (`interest`) are never offered as a section.
+3. deduct tax (`tds.effect` is `deduct`). Entries that raise a rate (`higher_rate`), collect tax on a sale (`collect`), name the section of salary TDS (`salary`) or give an interest rate (`interest`) are never offered as a section. Nor is an entry marked `deductedFrom: us`, which only others deduct from the company ([On the receipt](#on-the-receipt)).
 
 Entries with the same name and code are one choice (`tdsChoices`). A section with a limit per payment and a limit per year is two entries offered as one choice that counts against both.
 
@@ -346,7 +346,9 @@ The note above the list names the last day a correction is taken: `tds_correctio
 
 ### On the receipt
 
-A business customer may pay less than it owes and deduct the rest as TDS. On a business account's **Record a receipt** pop-up, the optional **Customer deducted TDS** box takes the amount and the section the customer deducted under, as their certificate names it. The pop-up offers 194Q, 194C, 194J, 194H and 194-O.
+A business customer may pay less than it owes and deduct the rest as TDS. On a business account's **Record a receipt** pop-up, the optional **Customer deducted TDS** box takes the amount and the section the customer deducted under, as their certificate names it. The pop-up offers what a customer pays a shop for: goods, work on a contract, fees, commission, and sales through an e-commerce operator.
+
+The sections are those of `RS-TDS` in force on the day the money was received, each with its name and its number: 194Q, 194C, 194J, 194H and 194-O for a day up to 31 March 2026, and section 393 for a later day. `GET /admin/accounts/tds/from-us?day=` gives them (`tdsSectionsFromUs`), whatever class the customer deducts in. A section picked before the day is changed stays picked, under its number of the new day. While a day's sections are still being read, a receipt with TDS can't be saved.
 
 The receipt then settles the customer's orders by the money received and the TDS together. Its voucher adds two lines to the receipt's own:
 
@@ -355,11 +357,11 @@ The receipt then settles the customer's orders by the money received and the TDS
 | TDS receivable | TDS   |        |
 | Customers      |       | TDS    |
 
-TDS receivable (role `tds_receivable`, under Loans and advances) is made at first use. The deduction is saved in `tdsReceivables` in the receipt's transaction, with the customer, the section, the amount and the receipt.
+TDS receivable (role `tds_receivable`, under Loans and advances) is made at first use. The deduction is saved in `tdsReceivables` in the receipt's transaction, with the customer, the section, the amount and the receipt. It also keeps the key of the `RS-TDS` entry the section was picked as (`key`), since every section is 393 from 1 April 2026: the key tells goods from contract work. A receipt keeps the section it was booked with, and one booked before the key was kept has none.
 
 ### In a set-off
 
-**Record a set-off** has the same box. The customer's orders are settled by the set-off and the TDS together, in the set-off's one journal voucher. For ₹50,000 set off with ₹900 kept back:
+**Record a set-off** has the same box, with the sections of the set-off's day. The customer's orders are settled by the set-off and the TDS together, in the set-off's one journal voucher. For ₹50,000 set off with ₹900 kept back:
 
 | Ledger         | Debit   | Credit  |
 | -------------- | ------- | ------- |
@@ -422,23 +424,24 @@ An import writes one edit log entry (`tds.receivable.import`) with the format an
 
 All routes are under `/admin/accounts/tds`.
 
-| Method | Path                    | Permission                             | Does                                                                                |
-| ------ | ----------------------- | -------------------------------------- | ----------------------------------------------------------------------------------- |
-| GET    | `/choices?day=`         | `accounts.index` or `purchase.payment` | The sections a payment on a day can deduct under, each with the company's duty      |
-| GET    | `/quote`                | `accounts.index` or `purchase.payment` | Whether TDS applies to a payment, the rate and the amount                           |
-| GET    | `/payable`              | `accounts.index`                       | Each month, section, line and class of payee: deducted, due day, challans           |
-| POST   | `/challans`             | `accounts.edit`                        | Record a challan and post it, once                                                  |
-| POST   | `/challans/:id/undo`    | `accounts.edit`                        | Undo a challan recorded wrongly                                                     |
-| GET    | `/quarters`             | `accounts.index`                       | The return periods of this income-tax year and the one before, with their days      |
-| GET    | `/interest-rates?day=`  | `accounts.index`                       | The interest rates on TDS deducted or paid late in force on a day                   |
-| GET    | `/26q?quarter=`         | `accounts.index`                       | A return period's deductions                                                        |
-| GET    | `/filings?quarter=&on=` | `accounts.index`                       | Where a quarter's return stands: what one filed on a day holds, and what came after |
-| POST   | `/filings`              | `accounts.edit`                        | Mark a quarter's return, or its next correction, as filed                           |
-| GET    | `/receivable?from=&to=` | `accounts.index`                       | TDS customers deducted in a period                                                  |
-| POST   | `/receivable/import`    | `accounts.edit`                        | Tick **In 26AS** from a 26AS or AIS file                                            |
-| POST   | `/receivable/:id/26as`  | `accounts.edit`                        | Tick or untick one deduction                                                        |
+| Method | Path                    | Permission                                             | Does                                                                                |
+| ------ | ----------------------- | ------------------------------------------------------ | ----------------------------------------------------------------------------------- |
+| GET    | `/choices?day=`         | `accounts.index` or `purchase.payment`                 | The sections a payment on a day can deduct under, each with the company's duty      |
+| GET    | `/from-us?day=`         | `accounts.index`, `order.payment` or `business.settle` | The sections a customer can have deducted under from what it paid on a day          |
+| GET    | `/quote`                | `accounts.index` or `purchase.payment`                 | Whether TDS applies to a payment, the rate and the amount                           |
+| GET    | `/payable`              | `accounts.index`                                       | Each month, section, line and class of payee: deducted, due day, challans           |
+| POST   | `/challans`             | `accounts.edit`                                        | Record a challan and post it, once                                                  |
+| POST   | `/challans/:id/undo`    | `accounts.edit`                                        | Undo a challan recorded wrongly                                                     |
+| GET    | `/quarters`             | `accounts.index`                                       | The return periods of this income-tax year and the one before, with their days      |
+| GET    | `/interest-rates?day=`  | `accounts.index`                                       | The interest rates on TDS deducted or paid late in force on a day                   |
+| GET    | `/26q?quarter=`         | `accounts.index`                                       | A return period's deductions                                                        |
+| GET    | `/filings?quarter=&on=` | `accounts.index`                                       | Where a quarter's return stands: what one filed on a day holds, and what came after |
+| POST   | `/filings`              | `accounts.edit`                                        | Mark a quarter's return, or its next correction, as filed                           |
+| GET    | `/receivable?from=&to=` | `accounts.index`                                       | TDS customers deducted in a period                                                  |
+| POST   | `/receivable/import`    | `accounts.edit`                                        | Tick **In 26AS** from a 26AS or AIS file                                            |
+| POST   | `/receivable/:id/26as`  | `accounts.edit`                                        | Tick or untick one deduction                                                        |
 
-`/choices`, `/quote`, `/quarters` and `/interest-rates` read only rule data and open with the permission alone. Every other route covers the whole company and needs every location; anyone else gets `403 location_out_of_scope` ([the place guard](../backend/security-and-identity.md)).
+`/choices`, `/from-us`, `/quote`, `/quarters` and `/interest-rates` read only rule data and open with the permission alone. Every other route covers the whole company and needs every location; anyone else gets `403 location_out_of_scope` ([the place guard](../backend/security-and-identity.md)).
 
 ### The quote
 

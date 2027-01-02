@@ -35,6 +35,13 @@ export const TdsChoice = z.object({
 });
 export type TdsChoice = z.infer<typeof TdsChoice>;
 
+/**
+ * A section a customer can have deducted under from what it paid us, on the day it paid (revision 10, H7): the entry of
+ * the TDS sections rule set, its words and the section its certificate names.
+ */
+export const TdsSectionFromUs = TdsChoice.pick({ key: true, name: true, code: true });
+export type TdsSectionFromUs = z.infer<typeof TdsSectionFromUs>;
+
 export const TdsQuoteQuery = z.object({
 	key: z.string().trim().min(1).max(60),
 	baseINR: z.coerce.number().nonnegative(),
@@ -383,6 +390,11 @@ export const TdsReceivable = z.object({
 	partyName: z.string(),
 	/** The section they deducted under, as their certificate names it ("194Q", "194C"). */
 	section: z.string(),
+	/**
+	 * The entry of the TDS sections rule set it was picked as: from 1 April 2026 every section is 393, and this is what
+	 * tells goods from contract work. Kept as issued; a row from before it was kept has none.
+	 */
+	key: z.string().optional(),
 	amountINR: PriceINR,
 	/** What it was deducted from: the receipt, or the set-off between the business's two accounts, and its number. */
 	receiptId: Id,

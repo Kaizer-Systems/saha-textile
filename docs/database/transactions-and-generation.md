@@ -4,7 +4,7 @@ wide: true
 description: How atomic writes work, and how the database catalogue is generated.
 status: implemented
 audience: [beginner, backend, operator]
-last_verified: '2027-01-02'
+last_verified: '2026-12-31'
 source_of_truth:
     - packages/adapters-db-mongo/src
     - packages/adapters-db-mongo/scripts/generate-catalogue.ts
@@ -17,7 +17,6 @@ source_of_truth:
     - packages/adapters-db-mongo/test/order-cart-transaction.test.ts
     - packages/core-domain/src/ports/transaction-manager.port.ts
     - apps/api/src/infra/persistence.module.ts
-    - apps/api/src/orders/orders.service.ts
     - docker/mongo/docker-compose.yml
     - scripts/mongo-up.sh
     - apps/api/src/orders-setup/document-numbers.service.ts
@@ -115,6 +114,7 @@ Each workflow below opens one unit of work, and every record named commits or ro
 | The books set up from the templates                               | The chart's groups and ledgers, the installed templates, the turn of the company's kind                                                |
 | A ledger or a group added, changed or switched off                | The record, audit record                                                                                                               |
 | Shutting a month, or marking a return filed                       | The locks or the filing, the turn of each month they shut, audit record                                                                |
+| Locking a month's attendance                                      | Every person's row of the month, the penalties counted, the turn of the month, audit record                                            |
 | Stock transfers                                                   | Document number, the transfer, its log entry and the stock and voucher steps of each stage                                             |
 
 Admin orders, payments and payment requests, the wallet, PayPal refunds, cash, banks, TDS, GST set-off, year close, self-invoices, expense bills, fixed assets, counter sales, payroll and purchases follow the same shape. Each opens one unit of work around the document, the counters it uses and, where it posts to the books, its voucher.

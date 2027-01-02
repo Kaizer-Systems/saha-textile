@@ -102,6 +102,24 @@ describe('a run with nobody on it', () => {
 	});
 });
 
+describe('a run that pays nobody anything', () => {
+	it('is posted, undone, posted again and marked paid without an entry, each payslip with its number', async () => {
+		const { payroll, stores, books } = desk();
+		await stores.attendance.save(sheetOf(MONTH, [ASHA, BINA], { emp_asha: 0, emp_bina: 0 }), 0);
+		expect((await payroll.prepare(MONTH, NOW)).rows.map((r) => r.netPaise)).toEqual([0, 0]);
+		await step(payroll, MONTH, 'approved');
+		const posted = await step(payroll, MONTH, 'posted');
+		expect(posted).toMatchObject({ status: 'posted', voucherId: null });
+		const undo = { reason: 'They worked', on: null, version: posted.version } as never;
+		expect((await payroll.undoPosting(MONTH, undo, HEAD, NOW)).status).toBe('approved');
+		await step(payroll, MONTH, 'posted');
+		const paid = await step(payroll, MONTH, 'paid');
+		expect(paid).toMatchObject({ status: 'paid', payVoucherId: null, paidOn: '2027-04-02' });
+		expect(paid.rows.map((r) => r.payslipNo)).toEqual(paid.rows.map((r) => `PS/${paid.id}:${r.employeeId}`));
+		expect(books.entries.size).toBe(0);
+	});
+});
+
 describe('Sales commission in a month’s run', () => {
 	const plan = (over: Partial<CommissionRunPlan> = {}): CommissionRunPlan => ({
 		duePaise: 0,

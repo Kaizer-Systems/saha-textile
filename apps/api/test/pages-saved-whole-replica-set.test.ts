@@ -573,6 +573,7 @@ describe.skipIf(!canRun())('a save of the shop’s pages and blog is whole, and 
 		it('put one layout back, and the one it took over from does not return', async () => {
 			const { everyday } = await twoLive();
 			const offered = { revisionId: everyday.draft };
+			// Two clocks a little apart: whichever is saved first, the other one finds it done.
 			await both((index) => goLive.putBack(ACTOR, 'home', offered, at(3 + index)));
 			const { schedule } = await home();
 			expect(schedule).toHaveLength(3);

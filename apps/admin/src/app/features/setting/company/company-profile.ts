@@ -19,7 +19,6 @@ import { ACCOUNTS_TEMPLATE_KEYS, AccountsTemplatesGateway } from '@core/accounts
 import { refusalCode } from '@core/admin-users/refusals';
 import { COMPANY_KEYS, CompanyGateway } from '@core/company/company.gateway';
 import { dateRefusal } from '@core/date-rules/date-refusal';
-import { LOCATION_KEYS } from '@core/locations/locations.gateway';
 import { apiIssueParams, apiProblem, shortDate } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -37,7 +36,7 @@ import type {
 	Shareholder,
 } from '@saha-textile/contracts';
 
-/** The refusals of a books start day, each with words of its own; any other failure keeps the page's general line. */
+/** The refusals with words of their own on this page; any other failure keeps its general line. */
 const COMPANY_REFUSALS: readonly string[] = [
 	'books_start_needed',
 	'books_start_after_first_entry',
@@ -47,6 +46,7 @@ const COMPANY_REFUSALS: readonly string[] = [
 	'company_profile_needed',
 	'company_edit_needed',
 	'kind_locked_books_exist',
+	'location_out_of_scope',
 ];
 
 /** The book profit of the note's example ("on ₹10 lakh of book profit"), as its words write it. */
@@ -90,15 +90,20 @@ export class CompanyProfileSettings {
 		queryFn: () => firstValueFrom(this.templates.opens(this.form()?.kind ?? 'proprietorship')),
 	}));
 	readonly booksSetUp = computed(() => this.opens.data()?.booksSetUp ?? false);
+	/** The API would not set the books up for this person: where they work changed since the page read it. */
+	private readonly booksRefused = signal(false);
 	/**
-	 * AT1: whether Save sets up the books as well. They belong to the whole company, so the API lets only a person who works
-	 * at every open location set them up. Anyone else who may change the company saves it by itself.
+	 * AT1: whether Save sets up the books as well. They belong to the whole company, so the API lets only an Administrator,
+	 * or a person who works at every open location, set them up. Anyone else who may change the company saves it by itself,
+	 * and so does a person whose locations are not read: the button offers only what is known to be allowed.
 	 */
 	readonly setsUpBooks = computed(
 		() =>
 			!this.booksSetUp() &&
+			!this.booksRefused() &&
 			this.auth.permissions().includes('accounts_template.edit') &&
-			this.reach.everyOpen().every((id) => !this.reach.lookOnly(id)),
+			(this.auth.administrator() ||
+				(this.reach.ready() && this.reach.everyOpen().every((id) => !this.reach.lookOnly(id)))),
 	);
 	readonly saving = signal(false);
 	readonly effects = computed(() => (this.form() ? kindEffects(this.form()!.kind) : null));
@@ -186,8 +191,8 @@ export class CompanyProfileSettings {
 	private refused(error: unknown): string {
 		const wrongDay = dateRefusal(error, (key, params) => this.transloco.translate(key, params ?? {}));
 		if (wrongDay) return wrongDay;
-		const code = apiProblem(error, '');
-		if (!COMPANY_REFUSALS.includes(code)) return this.transloco.translate('company_save_failed');
+		const code = [refusalCode(error), apiProblem(error, '')].find((said) => COMPANY_REFUSALS.includes(said));
+		if (!code) return this.transloco.translate('company_save_failed');
 		const { first, from, count } = apiIssueParams(error);
 		const day = (on: unknown) => (on ? shortDate(String(on)) : '');
 		return this.transloco.translate(`co_problem_${code}`, { first: day(first), from: day(from), count });
@@ -387,9 +392,8 @@ export class CompanyProfileSettings {
 			this.notifier.showSuccess(this.transloco.translate('company_saved'));
 		} catch (error) {
 			this.notifier.showError(this.refused(error));
-			// Their locations changed since the page read them: read again, so the next press saves the company by itself.
-			if (refusalCode(error) === 'location_out_of_scope')
-				await this.queryClient.invalidateQueries({ queryKey: LOCATION_KEYS.chip });
+			// From now on the button saves the company by itself, as the refusal says.
+			if (refusalCode(error) === 'location_out_of_scope') this.booksRefused.set(true);
 		} finally {
 			this.saving.set(false);
 		}

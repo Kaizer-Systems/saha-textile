@@ -1,43 +1,34 @@
 import { Component, inject } from '@angular/core';
 import { provideRouter } from '@angular/router';
-import { ToastrService, provideToastr } from '@damjantonkli/ngx-toastr';
 import { applicationConfig, type Meta, type StoryObj } from '@storybook/angular';
 
-import { ShopToast } from '../../../storefront/src/app/shared/ui/toast/shop-toast';
+import { NotificationService } from '../../../storefront/src/app/data-access/services/notification.service';
+import { provideShopToasts } from '../../../storefront/src/app/shared/ui/toast/shop-toast';
 
-const WORDS = {
-	success: 'Added to compare',
-	warning: 'You can compare up to 4 products. Remove one to add this.',
-	error: 'Your wishlist is full. Remove something to save this.',
-	info: 'A new version of the shop is ready.',
-} as const;
-type Kind = keyof typeof WORDS;
-
-/** One button for each kind of toast. */
+/** A button for a step that worked, and one for a step that didn't. */
 @Component({
 	selector: 'app-toast-kinds',
 	template: `
 		<div class="d-flex flex-wrap gap-2">
-			@for (kind of kinds; track kind) {
-				<button
-					type="button"
-					class="btn theme-bg-color text-white"
-					[attr.data-kind]="kind"
-					(click)="show(kind)"
-				>
-					{{ kind }}
-				</button>
-			}
+			<button
+				type="button"
+				class="btn theme-bg-color text-white"
+				(click)="notifier.showSuccess('Added to compare')"
+			>
+				It worked
+			</button>
+			<button
+				type="button"
+				class="btn theme-bg-color text-white"
+				(click)="notifier.showError('Your wishlist is full. Remove something to save this.')"
+			>
+				It didn't
+			</button>
 		</div>
 	`,
 })
 class ToastKinds {
-	private readonly toastr = inject(ToastrService);
-	readonly kinds = Object.keys(WORDS) as Kind[];
-
-	show(kind: Kind): void {
-		this.toastr[kind](WORDS[kind]);
-	}
+	readonly notifier = inject(NotificationService);
 }
 
 /**
@@ -49,32 +40,19 @@ const meta = {
 	component: ToastKinds,
 	tags: ['autodocs'],
 	parameters: { application: 'storefront' },
-	decorators: [
-		applicationConfig({
-			providers: [
-				provideRouter([]),
-				provideToastr({
-					positionClass: 'toast-top-center',
-					toastComponent: ShopToast,
-					timeOut: 5000,
-					preventDuplicates: true,
-					resetTimeoutOnDuplicate: true,
-				}),
-			],
-		}),
-	],
+	decorators: [applicationConfig({ providers: [provideRouter([]), provideShopToasts()] })],
 	render: () => ({ template: `<section class="storybookComponentStage"><app-toast-kinds /></section>` }),
 } satisfies Meta<ToastKinds>;
 
 export default meta;
 type Story = StoryObj<ToastKinds>;
 
-/** Press a button to see its kind. */
+/** Press a button to see its toast. */
 export const Kinds: Story = {};
 
-/** All four at once; each goes after 5 seconds. */
-export const AllFour: Story = {
+/** Both at once; each goes after 5 seconds. */
+export const Both: Story = {
 	play: ({ canvasElement }) => {
-		for (const button of canvasElement.querySelectorAll<HTMLButtonElement>('[data-kind]')) button.click();
+		for (const button of canvasElement.querySelectorAll('button')) button.click();
 	},
 };

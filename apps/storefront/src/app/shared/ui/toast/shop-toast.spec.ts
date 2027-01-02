@@ -2,11 +2,11 @@ import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 
-import { ToastrService, provideToastr } from '@damjantonkli/ngx-toastr';
+import { ToastrService } from '@damjantonkli/ngx-toastr';
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { SAME_STEP_MS, ShopToast, pathOf } from './shop-toast';
+import { SAME_STEP_MS, ShopToast, pathOf, provideShopToasts } from './shop-toast';
 
 @Component({ template: '' })
 class Blank {}
@@ -26,13 +26,7 @@ function setup() {
 				{ path: 'one', component: Blank },
 				{ path: 'two', component: Blank },
 			]),
-			provideToastr({
-				positionClass: 'toast-top-center',
-				toastComponent: ShopToast,
-				timeOut: 5000,
-				preventDuplicates: true,
-				resetTimeoutOnDuplicate: true,
-			}),
+			provideShopToasts(),
 		],
 	});
 	return { toastr: TestBed.inject(ToastrService), router: TestBed.inject(Router) };

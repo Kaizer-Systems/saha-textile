@@ -1,7 +1,7 @@
-import { Component, OnDestroy, inject } from '@angular/core';
+import { Component, type EnvironmentProviders, OnDestroy, inject } from '@angular/core';
 import { NavigationEnd, NavigationStart, Router } from '@angular/router';
 
-import { Toast } from '@damjantonkli/ngx-toastr';
+import { Toast, provideToastr } from '@damjantonkli/ngx-toastr';
 import { TranslocoPipe } from '@jsverse/transloco';
 import { Subscription } from 'rxjs';
 
@@ -109,3 +109,16 @@ export class ShopToast extends Toast implements OnDestroy {
 		super.ngOnDestroy();
 	}
 }
+
+/**
+ * The shop's toasts, set once (app.config.ts). Words already on screen are not shown a second time: their clock starts
+ * again.
+ */
+export const provideShopToasts = (): EnvironmentProviders =>
+	provideToastr({
+		positionClass: 'toast-top-center',
+		toastComponent: ShopToast,
+		timeOut: 5000,
+		preventDuplicates: true,
+		resetTimeoutOnDuplicate: true,
+	});

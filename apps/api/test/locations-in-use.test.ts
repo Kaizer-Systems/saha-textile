@@ -293,7 +293,7 @@ describe('a location that is renamed', () => {
 			null,
 			(given.books ?? null) as never,
 		);
-		await service.update('loc_1', write({ name: 'Gariahat Market', expectedUpdatedAt: at }), 'usr_owner');
+		await service.update('loc_1', over({ name: 'Gariahat Market' }), 'usr_owner');
 		return repo.rows.get('loc_1')?.name;
 	};
 	const stores = () => {

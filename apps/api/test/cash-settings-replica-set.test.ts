@@ -107,7 +107,7 @@ describe.skipIf(!canRun())('cash boxes saved together', () => {
 	});
 
 	describe('with the page open to two people', () => {
-		const OLDER = { response: { issues: [{ code: 'stale_revision', path: ['expectedUpdatedAt'] }] } };
+		const OLDER = { response: { issues: [{ code: 'stale_revision', path: 'expectedUpdatedAt' }] } };
 		const floats = ({ boxes }: CashSettingsView) => boxes.map(({ name, floatPaise }) => [name, floatPaise]);
 
 		it('keeps the float the first one set, when the second one saves the page opened before', async () => {

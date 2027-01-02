@@ -4,7 +4,7 @@ import {
 	MongoGeneralLedgerRepository,
 	MongoLocationRepository,
 } from '@saha-textile/adapters-db-mongo';
-import { type CashBoxWrite, CashSettingsWrite, LocationWrite } from '@saha-textile/contracts';
+import { type CashBoxWrite, CashSettingsWrite, LocationUpdate, LocationWrite } from '@saha-textile/contracts';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -70,7 +70,11 @@ describe.skipIf(!canRun())('a location is renamed', () => {
 	const opened = async (over: object = {}) => {
 		const { updatedAt } = await places().added(placeId);
 		return (name: string) =>
-			places().update(placeId, form(name, { expectedUpdatedAt: updatedAt, ...over }), OWNER_ID);
+			places().update(
+				placeId,
+				LocationUpdate.parse(form(name, { expectedUpdatedAt: updatedAt, ...over })),
+				OWNER_ID,
+			);
 	};
 	const rename = async (name: string, over: object = {}) => (await opened(over))(name);
 	const placeName = async () => (await places().added(placeId)).name;

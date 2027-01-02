@@ -140,9 +140,9 @@ function setup(
 	const tx = {
 		withTransaction: async <T>(work: (context: never) => Promise<T>) => {
 			for (let run = 1; run < (options.runs ?? 1); run += 1) {
-				const [boxes, ledgers] = [new Map(repo.boxMap), [...ledger.chartNow.ledgers]];
+				const [boxes, ledgers, settings] = [new Map(repo.boxMap), [...ledger.chartNow.ledgers], repo.stored];
 				await work({} as never);
-				[repo.boxMap, ledger.chartNow.ledgers] = [boxes, ledgers];
+				[repo.boxMap, ledger.chartNow.ledgers, repo.stored] = [boxes, ledgers, settings];
 			}
 			return work({} as never);
 		},
@@ -411,7 +411,7 @@ describe('Settings › Cash boxes (O1)', () => {
 		const write = { boxes: [boxWrite({ name: 'Weekend till' })], denominations: DENOMS, rules };
 		for (const expectedUpdatedAt of [null, '2026-01-01T00:00:00.000Z'])
 			await expect(s.cash.saveSettings({ ...write, expectedUpdatedAt }, null, DAY)).rejects.toMatchObject({
-				response: { issues: [{ code: 'stale_revision', path: ['expectedUpdatedAt'] }] },
+				response: { issues: [{ code: 'stale_revision', path: 'expectedUpdatedAt' }] },
 			});
 		expect([(await s.repo.boxes()).length, s.ledger.chartNow.ledgers.length]).toEqual([3, ledgers]);
 	});

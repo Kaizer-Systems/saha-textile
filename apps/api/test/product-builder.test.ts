@@ -820,7 +820,7 @@ describe('TaxonomyService', () => {
 		attributes.findByCode.mockResolvedValue({ id: 'attr_color', updatedAt: AT });
 		for (const expectedUpdatedAt of ['2026-12-31T09:55:00.000Z', null])
 			await expect(service.saveAttribute(attribute({ expectedUpdatedAt }), null)).rejects.toMatchObject({
-				response: { issues: [{ code: 'stale_revision', path: ['expectedUpdatedAt'] }] },
+				response: { issues: [{ code: 'stale_revision', path: 'expectedUpdatedAt' }] },
 			});
 		expect([attributes.save, changes.ask, catalog.record].map((call) => call.mock.calls)).toEqual([[], [], []]);
 		await service.saveAttribute(attribute({ expectedUpdatedAt: AT }), null);

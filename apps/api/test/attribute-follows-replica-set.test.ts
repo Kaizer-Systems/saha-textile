@@ -154,7 +154,7 @@ describe.skipIf(!canRun())('the products that offer an attribute', { timeout: 12
 	});
 
 	describe('when two people have the attribute open', () => {
-		const OLDER = { response: { issues: [{ code: 'stale_revision', path: ['expectedUpdatedAt'] }] } };
+		const OLDER = { response: { issues: [{ code: 'stale_revision', path: 'expectedUpdatedAt' }] } };
 		const now = async () => (await taxonomy().listAttributes()).find((row) => row.code === 'colour');
 		/** What the page saves: every field as it was read, with what was typed. */
 		const from = async (typed: (terms: AttributeDefinitionTerm[]) => object[]) => {

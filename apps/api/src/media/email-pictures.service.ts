@@ -7,17 +7,19 @@ import {
 	type AdminUserRepository,
 	type AuditLogRepository,
 	type EmailPictureRepository,
-	type MediaJobQueuePort,
 	type StoragePort,
+	type TransactionContext,
+	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
 import {
 	ADMIN_USER_REPOSITORY,
 	AUDIT_LOG_REPOSITORY,
 	EMAIL_PICTURE_REPOSITORY,
-	MEDIA_JOB_QUEUE,
 	STORAGE_PORT,
+	TRANSACTION_MANAGER,
 } from '../infra/tokens';
+import { WaitingMediaJobs } from '../infra/waiting-media-jobs';
 
 /** Rows a page of Clean up › Email pictures holds. */
 const PAGE = 100;
@@ -32,9 +34,11 @@ export class EmailPicturesService {
 	constructor(
 		@Inject(EMAIL_PICTURE_REPOSITORY) private readonly pictures: EmailPictureRepository,
 		@Inject(STORAGE_PORT) private readonly storage: Pick<StoragePort, 'getUrl'>,
-		@Inject(MEDIA_JOB_QUEUE) private readonly queue: MediaJobQueuePort,
+		@Inject(WaitingMediaJobs) private readonly follows: WaitingMediaJobs,
 		@Inject(AUDIT_LOG_REPOSITORY) private readonly audit: AuditLogRepository,
 		@Inject(ADMIN_USER_REPOSITORY) private readonly admins: Pick<AdminUserRepository, 'findById'>,
+		/** Not optional where the app wires it. */
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort | null = null,
 	) {}
 
 	async list(query: EmailPictureQuery, now = new Date()): Promise<EmailPictureList> {
@@ -68,34 +72,37 @@ export class EmailPicturesService {
 	 * the others from being deleted.
 	 */
 	async remove(actor: string, keys: readonly string[]): Promise<{ deleted: number; bytes: number }> {
-		const found = (await this.pictures.findByKeys(keys)).filter((row) => !isFirstHomeEmailPictureKey(row.key));
-		if (!found.length) return { deleted: 0, bytes: 0 };
-		const gone = found.map((row) => row.key);
-		await this.queue.enqueue({
-			type: 'delete-objects',
-			keys: gone,
-			urls: gone.map((key) => this.storage.getUrl(key)),
-		});
-		await this.pictures.remove(gone);
-		const bytes = found.reduce((sum, row) => sum + row.bytes, 0);
-		const entry: AuditLog = {
-			id: `audit_${randomUUID()}`,
-			actorUserId: actor,
-			targetUserId: null,
-			audience: 'admin',
-			action: 'media.email_pictures.delete',
-			entityType: 'media',
-			entityId: null,
-			severity: 'warn',
-			retentionTier: 'catalog_admin',
-			diffs: [],
-			metadata: { count: gone.length, bytes },
-			requestId: null,
-			ipHash: null,
-			userAgentHash: null,
-			createdAt: new Date().toISOString(),
+		const save = async (context?: TransactionContext) => {
+			const found = (await this.pictures.findByKeys(keys)).filter((row) => !isFirstHomeEmailPictureKey(row.key));
+			if (!found.length) return { deleted: 0, bytes: 0, rows: [] };
+			const gone = found.map((row) => row.key);
+			const bytes = found.reduce((sum, row) => sum + row.bytes, 0);
+			const entry: AuditLog = {
+				id: `audit_${randomUUID()}`,
+				actorUserId: actor,
+				targetUserId: null,
+				audience: 'admin',
+				action: 'media.email_pictures.delete',
+				entityType: 'media',
+				entityId: null,
+				severity: 'warn',
+				retentionTier: 'catalog_admin',
+				diffs: [],
+				metadata: { count: gone.length, bytes },
+				requestId: null,
+				ipHash: null,
+				userAgentHash: null,
+				createdAt: new Date().toISOString(),
+			};
+			await this.pictures.remove(gone);
+			await this.audit.append(entry, context);
+			// Written down with their rows' removal, so that a stop leaves no file behind.
+			const urls = gone.map((key) => this.storage.getUrl(key));
+			const rows = await this.follows.keep([{ type: 'delete-objects', keys: gone, urls }], context);
+			return { deleted: gone.length, bytes, rows };
 		};
-		await this.audit.append(entry);
-		return { deleted: gone.length, bytes };
+		const { rows, ...done } = await (this.transactions ? this.transactions.withTransaction(save) : save());
+		await this.follows.send(rows);
+		return done;
 	}
 }

@@ -76,7 +76,9 @@ function harness(options: Options = {}) {
 		{
 			refuseNotOffered: async () => undefined,
 			check: async (input: { countryCode: string }) => ({ ...input, country: input.countryCode, state: '' }),
-			add: async (_customerId: string, saved: { label: string }) => void calls.push(`save:${saved.label}`),
+			keepFromOrder: async (_customerId: string, ordered: { choice: { saveAs?: string | null } | null }[]) => {
+				for (const { choice } of ordered) if (choice?.saveAs) calls.push(`save:${choice.saveAs}`);
+			},
 		} as never,
 		{
 			tryCart: async () => ({
@@ -767,6 +769,29 @@ describe('shop checkout Pay: another order in the way, and what a line or an add
 		expect(paid.orderNumber).toBe('ST-2611-000001');
 		expect(recordUse).toHaveBeenCalledTimes(2);
 		expect(h.calls.filter((call) => call.startsWith('earlier:'))).toEqual([]);
+	});
+
+	// The piece in the bag, ₹20,000, is filed in Silk, which stands under Sarees.
+	it.each([
+		['filed in it', 'cat_silk', false, 2_000],
+		['filed under it, its sub-categories included', 'cat_saree', true, 2_000],
+		['filed under it, its sub-categories left out', 'cat_saree', false, null],
+	])('takes the coupon of a category for a piece %s', async (_name, categoryId, includeSubcategories, amountINR) => {
+		const h = harness({});
+		const coupon = Coupon.parse({
+			id: 'cpn_ten',
+			code: 'TEN',
+			title: 'TEN',
+			kind: 'percentOff',
+			value: 10,
+			scope: { kind: 'categories', categoryIds: [categoryId], includeSubcategories },
+		});
+		Object.assign(h.svc, {
+			coupons: { findByCode: async () => coupon, usesBy: async () => 0, heldUses: async () => [] },
+		});
+		const shown = await h.svc.quote({ ...place(), couponCodes: ['TEN'] }, principal, NOW);
+		expect(shown.coupons.map((row) => row.amountINR)).toEqual(amountINR === null ? [] : [amountINR]);
+		expect(shown.couponRefusals).toEqual(amountINR === null ? [{ code: 'TEN', refusal: 'nothingEligible' }] : []);
 	});
 
 	it('keeps on the order that a piece is made to order, and rounds the total to a whole rupee', async () => {

@@ -111,7 +111,6 @@ function build(parts: Parts = {}) {
 		{ items: async () => parts.facts ?? new Map([['v1', fact()]]) } as never,
 		{
 			settings: async () => ({
-				booksClosedUpTo: null,
 				priceChangeWarnPct: 10,
 				marginFloorPct: 0,
 				...parts.settings,
@@ -305,21 +304,20 @@ const minimalEntry = () =>
 	}) as never as Parameters<typeof PurchaseEntryBuilder.writeOf>[0];
 
 describe('purchase entry builder: refusals', () => {
-	it('refuses a missing or inactive supplier, closed books and goods received tomorrow', async () => {
+	it('refuses a missing or inactive supplier', async () => {
 		await expect(build({ supplier: null }).builder.build(write() as never, null, null)).rejects.toThrow(
 			'Supplier not found',
 		);
 		await expect(
 			build({ supplier: supplier({ active: false }) }).builder.build(write() as never, null, null),
 		).rejects.toMatchObject({ response: { message: 'supplier_inactive' } });
-		await expect(
-			build({ settings: { booksClosedUpTo: '2026-11-21' } }).builder.build(write() as never, null, null),
-		).rejects.toMatchObject({
-			response: { message: 'books_closed', issues: [{ path: ['books_closed', 'billDate'] }] },
-		});
-		await expect(
-			build().builder.build(write({ goodsReceivedOn: '2026-11-25' }) as never, null, null),
-		).rejects.toMatchObject({ response: { message: 'received_in_future' } });
+	});
+
+	it('keeps the days a draft is given, an old one and one to come: posting judges them', async () => {
+		for (const day of ['2026-04-02', '2026-11-25'])
+			await expect(
+				build().builder.build(write({ billDate: day, goodsReceivedOn: day }) as never, null, null),
+			).resolves.toBeTruthy();
 	});
 
 	it('keeps an existing bill of a supplier made inactive since', async () => {

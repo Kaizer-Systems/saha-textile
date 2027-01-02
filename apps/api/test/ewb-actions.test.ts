@@ -5,7 +5,7 @@ import {
 	ServiceUnavailableException,
 } from '@nestjs/common';
 import { EDocument, EWayBillCancelWrite, EWayBillExtendWrite, EWayBillPartBWrite } from '@saha-textile/contracts';
-import { EDocRefusedError, EDocUnavailableError } from '@saha-textile/core-domain';
+import { EDocRefusedError, EDocUnavailableError, type EDocumentChange } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { EDocsService, type EWayBillChange } from '../src/edocs/edocs.service';
@@ -48,14 +48,25 @@ const bill = (patch: Partial<EDocument> = {}): EDocument =>
 const DEC_1 = new Date('2026-12-01T05:00:00.000Z');
 const DEC_3_6PM = new Date('2026-12-03T12:30:00.000Z');
 
+const steps = { withTransaction: async (work: (context: object) => Promise<unknown>) => work({}) } as never;
+
 function setup(doc: EDocument | null = bill(), connected: 'eWayBill' | 'eInvoice' | null = null) {
 	const store = { doc };
 	const repo = {
 		findActive: vi.fn(async () => store.doc),
 		findActiveByOrder: vi.fn(async () => store.doc),
 		findById: vi.fn(async (id: string) => (store.doc && store.doc.id === id ? store.doc : null)),
-		replace: vi.fn(async (next: EDocument) => {
-			store.doc = next;
+		// As the database does it: only the fields named, and only on a bill still active.
+		change: vi.fn(async (_id: string, { partB: part, ...fields }: EDocumentChange) => {
+			const stored = store.doc as EDocument;
+			if (stored.status !== 'active') return null;
+			const named = Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined));
+			store.doc = EDocument.parse({
+				...stored,
+				...named,
+				partB: part ? { distanceKm: 0, ...stored.partB, ...part } : stored.partB,
+			});
+			return store.doc;
 		}),
 	};
 	const gateway = {
@@ -73,7 +84,7 @@ function setup(doc: EDocument | null = bill(), connected: 'eWayBill' | 'eInvoice
 			changes.push(change);
 		}),
 	};
-	const service = new EWayBillActionsService(repo as never, edocs as never, dateRulesOver());
+	const service = new EWayBillActionsService(repo as never, edocs as never, dateRulesOver(), steps);
 	return { service, repo, gateway, edocs, changes, store };
 }
 const owner = { userId: 'usr_owner', permissions: ['order.index', 'edocs.generate', 'edocs.cancel'] } as never;
@@ -225,7 +236,7 @@ describe('Update vehicle (EW2)', () => {
 				code: 'date_before_event',
 				params: { boundary: '2026-12-03T18:30:00.000Z', event: 'ewb_over' },
 			});
-		expect([repo.replace.mock.calls.length, changes, gateway.extend.mock.calls.length]).toEqual([0, [], 0]);
+		expect([repo.change.mock.calls.length, changes, gateway.extend.mock.calls.length]).toEqual([0, [], 0]);
 		// The end it has, sent with a new vehicle, changes nothing and is taken.
 		await vehicle('2026-12-03T18:29:59.000Z');
 		await longer('2026-12-03T18:30:00.000Z');
@@ -252,7 +263,7 @@ describe('Update vehicle (EW2)', () => {
 			expect((refused as BadRequestException).getResponse()).toMatchObject({
 				issues: [{ code: 'date_after_today', params: { sent: ahead, boundary: today } }],
 			});
-			expect([repo.replace.mock.calls.length, changes]).toEqual([0, []]);
+			expect([repo.change.mock.calls.length, changes]).toEqual([0, []]);
 		}
 		await ways.partB('2026-11-20');
 		expect(store.doc?.partB?.transportDocDate).toBe('2026-11-20');
@@ -422,6 +433,51 @@ describe('Cancel (EW4)', () => {
 	});
 });
 
+describe('two actions on one bill at one moment', () => {
+	const cancelIt = EWayBillCancelWrite.parse({ reason: 'orderCancelled', byHand: true });
+
+	it('keeps an extension saved while a new vehicle was being sent, and the vehicle too', async () => {
+		const { service, gateway, store, changes } = setup(bill(), 'eWayBill');
+		gateway.updatePartB.mockImplementationOnce(async () => {
+			await service.extend('edoc_1', extend({ portalPdfId: 'med_longer' }), owner, DEC_3_6PM);
+			return { updatedAt: 'x', validUntil: null };
+		});
+		await service.partB('edoc_1', partB({ vehicleNo: 'WB11B2222' }), owner, DEC_3_6PM);
+		expect(store.doc).toMatchObject({
+			validUntil: '2026-12-05T18:29:59.000Z',
+			portalPdfId: 'med_longer',
+			partB: { vehicleNo: 'WB11B2222', distanceKm: 205, transporterName: 'Delhivery' },
+		});
+		// The order's copy hears the bill as it stands, both changes in it.
+		expect(changes.at(-1)).toMatchObject({
+			action: 'partB',
+			validUntil: '2026-12-05T18:29:59.000Z',
+			vehicleOrDocumentNo: 'WB11B2222',
+		});
+	});
+
+	it('leaves a bill cancelled meanwhile cancelled, by whoever was first, and tells no one of the other', async () => {
+		const { service, gateway, store, changes, edocs } = setup(bill(), 'eWayBill');
+		gateway.updatePartB.mockImplementationOnce(async () => {
+			await service.cancel('edoc_1', cancelIt, owner, DEC_1);
+			return { updatedAt: 'x', validUntil: null };
+		});
+		const late = await service.partB('edoc_1', partB(), owner, DEC_1).catch((e: unknown) => e);
+		expect(refusal(late)).toBe('ewb_partB_closed:cancelled');
+		expect(store.doc).toMatchObject({ status: 'cancelled', partB: { vehicleNo: null } });
+		expect(changes.map((change) => change.action)).toEqual(['cancel']);
+		// What the system answered is in the activity log all the same.
+		expect(edocs.log).toHaveBeenCalledWith(expect.objectContaining({ action: 'partB', ok: true }));
+	});
+
+	it('stores nothing the bill could not be read back with', async () => {
+		const { service, gateway, repo } = setup(bill(), 'eWayBill');
+		gateway.extend.mockResolvedValueOnce({ validUntil: 'five days on' });
+		await expect(service.extend('edoc_1', extend(), owner, DEC_3_6PM)).rejects.toThrow();
+		expect(repo.change).not.toHaveBeenCalled();
+	});
+});
+
 describe('the change listeners and the routes', () => {
 	it('tells each listener of a change, one after another', async () => {
 		const edocs = new EDocsService({} as never, {} as never, {} as never, {} as never, {} as never);
@@ -464,6 +520,7 @@ describe('Print e-way bill (EW1)', () => {
 			repo as never,
 			edocs as never,
 			dateRulesOver(),
+			steps,
 			media as never,
 			storage as never,
 		);
@@ -479,6 +536,7 @@ describe('Print e-way bill (EW1)', () => {
 			repo as never,
 			edocs as never,
 			dateRulesOver(),
+			steps,
 			media as never,
 			null,
 		);
@@ -517,6 +575,7 @@ describe('the E-way bills list’s warning (EW5)', () => {
 			{ ...repo, eWayBillsEnding: ending } as never,
 			edocs as never,
 			dateRulesOver(),
+			steps,
 			null,
 			null,
 			orders as never,
@@ -533,6 +592,7 @@ describe('the E-way bills list’s warning (EW5)', () => {
 			{ ...repo, eWayBillsEnding: ending } as never,
 			edocs as never,
 			dateRulesOver(),
+			steps,
 		);
 		expect(await bare.ending(DEC_3_6PM)).toEqual([]);
 		expect(await bare.ending()).toEqual([]);

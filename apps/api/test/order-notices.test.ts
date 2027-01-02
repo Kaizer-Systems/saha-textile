@@ -1,13 +1,19 @@
-import { Business, Order, type OrderPayment } from '@saha-textile/contracts';
+import {
+	Business,
+	type MessageOutboxStatus,
+	Order,
+	OrderHistoryEntry,
+	type OrderPayment,
+} from '@saha-textile/contracts';
 import type { NotificationMessage } from '@saha-textile/core-domain';
 import { describe, expect, it } from 'vitest';
 
 import { AdminOrderCreateService } from '../src/admin-orders/admin-order-create.service';
 import { AdminOrdersService } from '../src/admin-orders/admin-orders.service';
-import { BusinessReceiptsService } from '../src/admin-orders/business-receipts.service';
 import { noticeMoney, OrderNoticesService, shippingNote } from '../src/admin-orders/order-notices.service';
 import { PaymentRequestsService } from '../src/admin-orders/payment-requests.service';
 import { ShopPaymentsService } from '../src/shop-checkout/shop-payments.service';
+import { waitingMessagesInMemory } from './waiting-messages-copy';
 
 const address = {
 	fullName: 'Rina Das',
@@ -86,9 +92,53 @@ function harness(fail = false) {
 			isChannelEnabled: async () => true,
 		},
 		{ media: { shopOrigin: 'https://shop.example/' } } as never,
+		waitingMessagesInMemory().service,
 	);
 	return { svc, sent };
 }
+
+describe('what became of the messages the history lists', () => {
+	const history = (...messages: unknown[]) => [
+		OrderHistoryEntry.parse({ at: '2026-11-18T06:00:00.000Z', by: null, kind: 'status', messages }),
+	];
+	const waiting = waitingMessagesInMemory();
+	const notices = (statuses: Record<string, MessageOutboxStatus> | null) =>
+		new OrderNoticesService(
+			{} as never,
+			{} as never,
+			waiting.service,
+			null,
+			statuses && { statusesOf: async () => statuses },
+		);
+
+	it('reads each by its own key, and leaves an entry from before the places were kept as it is', async () => {
+		const sms = { channel: 'sms', template: 'order_shipped', place: '4' };
+		const email = { ...sms, channel: 'email' };
+		const old = { channel: 'email', template: 'order_confirmed' };
+		const svc = notices({ 'order:ord_1:order_shipped:email:4': 'suppressed_channel_disabled' });
+		const [entry] = await svc.withOutcomes({ id: 'ord_1', history: history(old, email, sms) });
+		// The email was held back on purpose; the SMS is in neither list, so it never went.
+		const never = { went: 'not_sent', neverWent: true };
+		expect(entry?.messages).toEqual([old, { ...email, went: 'not_sent' }, { ...sms, ...never }]);
+		await waiting.repository.add(
+			{ id: 'order:ord_1:order_shipped:4', kind: 'order', recordId: 'ord_1', about: {} },
+			{ sendWithinMs: 1_000, holdMs: 0 },
+			{} as never,
+		);
+		const [later] = await svc.withOutcomes({ id: 'ord_1', history: history(email, sms) });
+		expect(later?.messages).toEqual([
+			{ ...email, went: 'not_sent' },
+			{ ...sms, went: 'waiting' },
+		]);
+	});
+
+	it('answers the history itself when it lists none, or nothing keeps what became of them', async () => {
+		const plain = history();
+		expect(await notices({}).withOutcomes({ id: 'ord_1', history: plain })).toBe(plain);
+		const placed = history({ channel: 'email', template: 'order_shipped', place: '4' });
+		expect(await notices(null).withOutcomes({ id: 'ord_1', history: placed })).toBe(placed);
+	});
+});
 
 describe('order messages: what the customer gets (orders brief, emails section)', () => {
 	it('fills order_confirmed’s business line for an order bought as a business, and leaves it empty otherwise (OD7 B5)', async () => {
@@ -344,8 +394,14 @@ describe('order messages: what the customer gets (orders brief, emails section)'
 		});
 		await svc.sendBusinessReceipt(
 			business,
-			{ id: 'led_1', documentNumber: 'RC/26-27/000457' },
-			{ method: 'bankTransfer', amountINR: 18_400, reference: 'SBIN52026112000981', receivedOn: '2026-11-20' },
+			{
+				id: 'led_1',
+				method: 'bankTransfer',
+				// Its row takes the money off the account, at the end of the day it came in.
+				amountINR: -18_400,
+				reference: 'SBIN52026112000981',
+				at: '2026-11-20T18:29:59.999Z',
+			},
 			['ST-2611-210940'],
 			0,
 		);
@@ -367,13 +423,7 @@ describe('order messages: what the customer gets (orders brief, emails section)'
 		});
 		await svc.sendBusinessReceipt(
 			{ ...business, contacts: [] },
-			{ id: 'led_2', documentNumber: null },
-			{
-				method: 'cash',
-				amountINR: 1,
-				reference: 'x',
-				receivedOn: '2026-11-20',
-			},
+			{ id: 'led_2', method: 'cash', amountINR: -1, reference: 'x', at: '2026-11-20T18:29:59.999Z' },
 			[],
 			0,
 		);
@@ -400,7 +450,6 @@ describe('order messages: what the customer gets (orders brief, emails section)'
 			AdminOrdersService,
 			AdminOrderCreateService,
 			PaymentRequestsService,
-			BusinessReceiptsService,
 			ShopPaymentsService,
 		]) {
 			const named = (Reflect.getMetadata('self:paramtypes', service) ?? []) as Array<{ param: unknown }>;

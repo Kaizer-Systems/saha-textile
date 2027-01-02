@@ -3,7 +3,7 @@ title: GST returns
 description: How each GSTIN's returns are prepared from the books, approved, filed and locked, for monthly, quarterly (QRMP), composition and input service distributor registrations.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-26'
+last_verified: '2027-01-02'
 search_keywords: gst returns gstr-1 gstr-3b gstr-2b gstr-9 iff pmt-06 qrmp quarterly composition cmp-08 gstr-4 bill of supply isd input service distributor gstr-6 gstr-6a due dates set-off challan cash ledger lock arn rule 37 rule 37a tds table 4b 4d reclaim amendment b2ba cdnra ims give back opening credit first gstr-3b table 5 exempt nil non-gst negative liability branch invoice location gstin
 source_of_truth:
     - packages/contracts/src/gst-returns.ts
@@ -24,7 +24,7 @@ The software makes the portal's JSON file; filing itself happens on the portal.
 One registration covers every place of business in its State. A location linked to a registration (Settings ›
 Locations) is that registration's. A location with no link falls under the home registration when it is in that
 registration's State, and under none otherwise. The home registration is the principal place of business: the
-registration whose GSTIN is on Settings › Shop details, the one invoices and printed documents name for a
+registration Settings › Shop details names, the one invoices and printed documents name for a
 location with no registration of its own. The rule is `registrationOfLocation` in `location-gstin.ts`; in the API,
 `GstLocations` holds it: `under(registrationId)` gives a GSTIN's locations to every return, and
 `registrationOf(locationId)` is the one resolver for which registration a location's business falls under. A store
@@ -39,7 +39,8 @@ refused.
 ## Which returns a GSTIN files
 
 What a GSTIN files follows its registration terms on Settings › Registrations, which are dated: a change applies from
-its date and earlier periods keep theirs. `returnsFor(kind, scheme)` in `gst-schemes.ts` gives the list.
+its date and earlier periods keep theirs. That date can't lie in a month a return is already filed for, and no return is
+marked filed for a time before the GSTIN was registered (`gst_period_before_registration`). `returnsFor(kind, scheme)` in `gst-schemes.ts` gives the list.
 
 | Kind and scheme           | Each month                                                  | Each quarter    | Each year            |
 | ------------------------- | ----------------------------------------------------------- | --------------- | -------------------- |
@@ -48,10 +49,21 @@ its date and earlier periods keep theirs. `returnsFor(kind, scheme)` in `gst-sch
 | Composition               | —                                                           | CMP-08          | GSTR-4               |
 | Input service distributor | GSTR-6                                                      | —               | —                    |
 
+The registration's form shows what last year's turnover sets: e-invoices, GSTR-9 and GSTR-9C, whether quarterly returns
+and composition are allowed, and the HSN digits. `GET /admin/company/registration-checks?turnover=&state=&day=` works each
+out with the limits set (`RS-LIMITS`) the company has installed, as in force on the terms' first day, and answers the
+limit it used; a State with a lower composition limit has that one. The form names the set's version and the day, and
+says when that version lacks some of the limits: those are read from the newest version the app came with. Save asks
+again for the figures as they stand, so the terms keep what the installed limits give, and the API refuses quarterly
+returns or composition above their limits.
+
 Due dates come from the installed due-date rule set `RS-DUE` (version 2 adds IFF on the 13th, PMT-06 on the 25th,
-CMP-08 on the 18th, GSTR-4 on 30 April and GSTR-6 on the 13th). A State-specific rule beats the general one, and a
-one-off extension for a period beats both. The calendar (Accounts › GST › Returns) lists each period's returns,
-their due dates and where each stands.
+CMP-08 on the 18th, GSTR-6 on the 13th and GSTR-4 on 30 April; in version 3 GSTR-4 is due on 30 June from the year
+2024-25). A State-specific rule beats the general one, and a one-off extension for a period beats both. The calendar
+(Accounts › GST › Returns) lists each period's returns, their due dates and where each stands. An ARN's shape is checked
+where it is typed. A filed return kept with one the portal never gives (an import, a change by hand) is read like the
+others and still shuts its months; the page names it above the list (`wrongArns`), to be taken back on Accounts ›
+Periods and locks and marked filed again with the right ARN.
 
 A quarterly return is keyed by the quarter's last month (`2026-09` is July–September); GSTR-4 by March.
 
@@ -62,14 +74,17 @@ B2CS, notes, HSN summary, documents issued). Exports carrying IGST are reported 
 `EXPWP`); exports under a LUT without IGST as `WOPAY`. An export invoice made while export is on carries its port
 code, shipping bill number and date in table 6A (`sbpcode`, `sbnum`, `sbdt`), read from the parcel it went with; an
 export without them is reported without them. A credit note cancelled outright is left out of every table but table
-13, where it counts as cancelled.
+13, where it counts as cancelled. A [commercial credit note](./returns-and-credit-notes.md#a-credit-note-after-the-gst-deadline),
+issued after the last day it could lower GST, is in none of them, and neither is the debit note undoing one.
 
 **Table 13 (documents issued)** is read from the register of issued numbers (`issuedNumbers`), not from each
 document's own collection. For the GSTIN and the period it lists, per row of the table and per series and year, the
 first and last number, how many were issued, how many of those papers were cancelled since, and the net. A number
 that was refused or never issued has no line in the register, so it is never counted; a cancelled paper keeps its line
 and counts as cancelled. A paper of last year dated in this period is a series of its own, and a series that carried
-on from another system (an opening number) starts at the first number issued here.
+on from another system (an opening number) starts at the first number issued here. A paper invoice book is a series of
+its own too (`IssuedPaper.book`), with a line for each book. A paper entered after its own month's GSTR-1 was closed is
+listed by the return that reports it ([A sale entered late](#a-sale-entered-late)).
 
 A number staff typed (the invoice or credit note of a fixed asset's sale) belongs to no series counted here, so it stands
 on a line of its own, from and to the same number. When the app numbers such a paper, the register holds it under the
@@ -90,7 +105,8 @@ paper's document type in `code`, the row in `tableRow`), read by the paper's own
 | 8   | Refund vouchers                                        | Refund voucher (`RF`)                                                               |
 | 12  | Delivery challans, other than by way of supply         | Delivery challan of a parcel, a stock transfer or a purchase return (`DC`)          |
 
-Money receipts (`MR`), supplier payments (`SP`) and purchase return notes (`PR`) are not GST papers and have no row.
+Money receipts (`MR`), supplier payments (`SP`), purchase return notes (`PR`) and commercial credit and debit notes
+(`CC`, `CD`) are not GST papers and have no row.
 A change of row is a new entry in the rule set. A voucher whose number sits in the register under the company, with
 no registration, is listed under the registration kept on its own record, else under the home registration.
 
@@ -113,16 +129,15 @@ they follow. The amounts are the ones the sale was posted with; none is worked o
   for). The asset's page refuses them when typed; the return checks again for sales entered before that check.
 
 The LUT for exports is kept on the GST registration (Settings › GST registrations: ARN and valid till, furnished once a
-financial year). The fields show only while export is on; a save that leaves them out keeps the LUT the registration
-has.
+financial year, so it is valid till the last day of this GST year or the next). The fields show only while export is on; a save that leaves them out keeps the LUT the registration
+has. Of two people who open one registration, the second to save is refused and keeps what was typed.
 
 **GSTR-3B** needs the month's GSTR-1 filed first. It takes outward supplies from the filed GSTR-1, reverse-charge tax
 from self-invoices, credit from the imported GSTR-2B's accepted lines, credit the books took back, rule 37 reversals
 (in the month after the one day 180 falls in) and reclaims, and credit an ISD distributed. A self-invoice's whole tax is
-claimed in 4(A)(2) (an import of services) or 4(A)(3); the part its expense bill blocks under section 17(5), which the
-books keep in the expense's cost, is taken back in 4(B)(1), and the year's reversals for
-GSTR-9 table 7 count it too. The set-off follows
-section 49 and rule 88A, using first the credit the last approved or filed GSTR-3B before the month carried forward ([the first one](#the-first-gstr-3b) starts from the portal's own figure); Post the set-off posts the journal and the challan's payment. **Paid on** is from the first day of the return's month (for a quarterly return, the quarter's last month) to today.
+claimed in 4(A)(2) (an import of services) or 4(A)(3), and the part its expense bill blocks under section 17(5) is taken
+back in 4(B)(1), as on [every other bill](#tax-that-is-never-credit). The set-off follows
+section 49 and rule 88A, using first the credit the last approved or filed GSTR-3B before the month carried forward ([the first one](#the-first-gstr-3b) starts from the portal's own figure); Post the set-off posts the journal and the challan's payment, and marks the return posted in the same step. **Paid on** is from the first day of the return's month (for a quarterly return, the quarter's last month) to today. When that day's month is shut in the books, the first open day is [offered for the entries](./periods-and-locks.md#who-accepts-the-first-open-day); the return's challan keeps the day it was paid.
 
 - **Rule 37** looks at purchase entries and expense bills at the GSTIN's locations. A bill counts as paid by what
   reached the supplier and the TDS deducted from it, by an advance set against it, by a
@@ -173,7 +188,8 @@ section 49 and rule 88A, using first the credit the last approved or filed GSTR-
   never below nil). The interest goes into the portal file (`intr_ltfee.intr_details`) and the
   set-off (`interest`), is paid in cash with the challan and posts to the "Interest on GST" ledger (role
   `gst_interest`, indirect expenses, made the first time it is needed); table 6 counts it. With reversals but no due date or no rate for
-  some days, the return says so (`interest_due_date_missing`, `interest_rate_missing`).
+  some days, the return says so (`interest_due_date_missing`, `interest_rate_missing`). The row also holds the interest
+  on tax paid with a later return than its own ([A sale entered late](#a-sale-entered-late)).
 
 **GSTR-2B** (Accounts › Input credit check) matches the imported file to the GSTIN's bills: purchase entries received
 at its locations, expense bills billed to them, and branch invoices another GSTIN of the company issued to it. A branch
@@ -184,6 +200,11 @@ November after the bill's financial year, under the entry in force), or the day 
 earlier; the last return that can claim it is the last period over before that day — October for a monthly filer,
 the July–September quarter under QRMP. How far back bills are read comes from the same rule. Bills are matched by
 supplier, number and GST financial year, since a supplier's numbers need only be unique within a year.
+
+The file's amounts are read as numbers, also when they are written as text (`"1250.00"`), and a tax head the file leaves
+out is nil. One amount that says no number refuses the whole file with the document's number and supplier
+(`gst_paper_amount_unreadable`), so no credit is worked out from a figure nobody read. The GSTR-6A file is read the same
+way (`packages/core-domain/src/gst/portal-amounts.ts`).
 
 A bill counts from the month its credit opens
 ([below](#when-a-bills-credit-opens)).
@@ -255,16 +276,16 @@ a bill an approved return claimed stays claimed there.
 
 ### What books input tax
 
-One list feeds the 2B match, 4(A)(5), GSTR-9's table 6 and the lost-credit list (`InputTaxDocuments`). The books take each
+One list feeds the 2B match, 4(A)(5), GSTR-9's tables 6 and 7 and the lost-credit list (`InputTaxDocuments`). The books take each
 document's credit on one day, which table 6 counts it on; a return claims it from
 [the month its credit opens](#when-a-bills-credit-opens):
 
 | Document                                                      | In the books on           | Notes                                                                                                                                                                                               |
 | ------------------------------------------------------------- | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Purchase entry                                                | The day its goods came    | Where its goods were received                                                                                                                                                                       |
-| Expense bill                                                  | The bill's date           | Its claimable tax; credit notes on their own dates                                                                                                                                                  |
+| Expense bill                                                  | The bill's date           | Its tax, the [blocked part](#tax-that-is-never-credit) kept apart; credit notes on their own dates                                                                                                  |
 | Fee invoice of a gateway, a card machine, a courier or a bank | The invoice's date        | Once it is matched ([Settlements](./settlements.md#fee-invoices)), under the provider's GSTIN and number. The expense bill it makes for charges still to be paid is part of it, never a second bill |
-| Bill paid from petty cash, with our GSTIN                     | The day it was paid       | Under the supplier's GSTIN and number, while its entry stands ([Cash](./cash.md#petty-expenses-and-refills))                                                                                        |
+| Bill paid from petty cash, with our GSTIN                     | The day it was paid       | Under the supplier's GSTIN and number, while its entry stands ([Cash](./cash.md#petty-expenses-and-refills)). One whose tax stayed in the expense has only a blocked part                           |
 | Branch invoice                                                | The day the goods arrived | From another GSTIN of the company                                                                                                                                                                   |
 
 **Charges booked before their invoice.** A payout, a bank line, money from abroad, and a fee on a dispute or a PayPal
@@ -277,6 +298,32 @@ invoice is matched.
 claimed: a new kind fails the type check until it is placed there, and `input-tax-sources.test.ts` fails when a new file
 posts to the Input ledgers.
 
+### Tax that is never credit
+
+Section 17(5) gives no credit on some purchases, such as food for the staff. The books keep that tax in the expense's
+cost, but the supplier reports the whole tax of the bill, and GSTR-2B gives it as one figure. Circular 170/02/2022-GST
+(paragraph 4.3) says where it goes: 4(A) takes all of it, 4(B)(1) takes the blocked part out again, and 4(C) is what is
+left. It is not shown in 4(D)(1).
+
+A hotel's bill in the same State has a hall for ₹1,000 and the staff's dinner for ₹500, both at 18%:
+
+| Table            | CGST | SGST | What it is                 |
+| ---------------- | ---- | ---- | -------------------------- |
+| 4(A)(5)          | 135  | 135  | The bill's line in GSTR-2B |
+| 4(B)(1), `s17_5` | 45   | 45   | The dinner                 |
+| 4(C), net credit | 90   | 90   | What the books debited     |
+
+- The bill keeps the part apart (`BooksBill.blocked`), so its 2B line is compared with the whole tax and matches by
+  itself. Where the supplier reported less, the claimable part comes first.
+- The row it goes in is the ground `s17_5` of the GST return rules, read by the return's own period.
+- A supplier's credit note on such a bill takes back only the credit that was claimed; its blocked part lowers both rows.
+  Neither goes below nil: a note in a month with nothing in 4(B)(1) changes only the credit.
+- A bill entered after its month's return was approved is claimed in a later return, and its blocked part goes there with
+  the claim. A bill with nothing to claim is not shown later, as it moves no credit.
+- An approved return stays as it is. One approved before the part was shown is not corrected and not repeated in a later
+  return, because its net credit was right. A draft is worked out again when it is prepared.
+- GSTR-9 counts the part in table 6 and table 7.
+
 ### What a return claimed on each bill
 
 Every GSTR-3B keeps its own list of what it did to the credit of each supplier's document (`GstReturnDraft.credit`),
@@ -284,13 +331,15 @@ worked out when it is prepared and kept as approved. The list is a copy on purpo
 later. The next 2B match, the next return, rule 37 and the lost-credit list start from the lists of the approved and
 filed returns (`CreditReturns`), never from what is posted.
 
-| `why`     | What the return did                                                                                   | Table            |
-| --------- | ----------------------------------------------------------------------------------------------------- | ---------------- |
-| `claimed` | Claimed a bill that a 2B shows, or the difference an amendment makes                                  | 4(A)(5)          |
-| `note`    | Took back (or added) a supplier's credit or debit note                                                | 4(A)(5)          |
-| `changed` | Gave back credit because the bill was cancelled, or entered again with less tax, after it was claimed | 4(B)(2)          |
-| `unpaid`  | Took back the credit on the unpaid part of a bill (rule 37)                                           | 4(B)(2)          |
-| `paid`    | Claimed it again once the bill was paid                                                               | 4(A)(5), 4(D)(1) |
+| `why`          | What the return did                                                                                   | Table            |
+| -------------- | ----------------------------------------------------------------------------------------------------- | ---------------- |
+| `claimed`      | Claimed a bill that a 2B shows, or the difference an amendment makes                                  | 4(A)(5)          |
+| `note`         | Took back (or added) a supplier's credit or debit note                                                | 4(A)(5)          |
+| `changed`      | Gave back credit because the bill was cancelled, or entered again with less tax, after it was claimed | 4(B)(2)          |
+| `unpaid`       | Took back the credit on the unpaid part of a bill (rule 37)                                           | 4(B)(2)          |
+| `paid`         | Claimed it again once the bill was paid                                                               | 4(A)(5), 4(D)(1) |
+| `blocked`      | Showed the part of a bill's tax that is [never credit](#tax-that-is-never-credit), in and out again   | 4(A)(5), 4(B)(1) |
+| `note_blocked` | The same part of a supplier's credit or debit note                                                    | 4(A)(5), 4(B)(1) |
 
 - **A bill cancelled after it was claimed** gives its credit back once, in the next return worked out, less what a
   supplier's credit note on it took back. The cancel (and
@@ -302,7 +351,8 @@ filed returns (`CreditReturns`), never from what is posted.
   location left.
 - **A return filed outside the app** gets its list from the books and the period's 2B, so that 2B is imported first
   (`gst_filed_2b_first`). Where the credit filed differs, the return keeps the difference in `waiting` as
-  `credit_not_as_filed`.
+  `credit_not_as_filed`. Tax that is never credit may have been left out of that return, or claimed and taken back in
+  4(B)(1): neither is a difference.
 - **A return approved before returns kept a list** gets it from the release step
   `0103-gst-returns-say-what-they-claimed` ([Release steps](../deployment/release-steps.md)).
 
@@ -326,7 +376,30 @@ and claims nothing: the tax is paid in 3.1(d) and claimed in 4(A)(3) through its
 
 **GSTR-9** sets the year's filed returns beside the books. Table 6's books side is the input credit the books took:
 every document [that books input tax](#what-books-input-tax), an expense bill's credit notes taken off, and reverse
-charge, each at the GSTIN's locations.
+charge, each at the GSTIN's locations. It counts the [tax that is never credit](#tax-that-is-never-credit) too, as the
+GSTR-3Bs' 4(A) does, and table 7 takes it out again beside what the books reversed. The filed side of tables 4 and 5 is
+the year's GSTR-1s and, for a quarterly filer, what the filed IFFs reported beyond them. **Books to returns, month by
+month** has a line for each return period: a quarterly filer's quarter stands on one line, named by its last month,
+beside the books of its three months.
+
+A note on a table (`POST /admin/accounts/gst/annual/notes`) is saved for a year that has begun and that the GSTIN and the
+books both know: `gst_period_not_begun`, `gst_period_before_registration` and `gst_period_before_books` refuse the rest.
+
+### GSTR-9 marked filed
+
+**Mark filed** on the GSTR-9 page (`accounts.lock`) records the return once it is filed on the portal. It opens the pop-up
+the monthly returns use, for the ARN, the day and the acknowledgement, and says what filing this return changes:
+
+- Its day ends the claim of the year's purchase credit, when it comes before the day section 16(4) gives.
+- No month locks. The year's sales and purchases are locked by its monthly returns.
+
+The filing is kept under the year's last month for the GSTIN, once. The page offers the button from the day after the
+year ends, for a GSTIN that was a regular one in some month of it: one that was composition all year files GSTR-4. Once
+marked, the page shows the ARN and the day, and the list of returns shows the row as **Filed**.
+
+An Administrator takes back a filing marked by mistake with **Take back the filing** on the same page. It comes before
+the year's GSTR-1s and GSTR-3Bs: they can't be taken back while the GSTR-9 worked out from them is marked filed.
+`GET /admin/accounts/gst/annual` answers all of it in `filing` (`month`, `arn`, `filedOn`, `canMark`, `canTakeBack`).
 
 ## The first GSTR-3B
 
@@ -340,7 +413,8 @@ the portal knows. The first GSTR-3B worked out here starts from it, so a person 
 - the credit taken back in 4(B)(2) of earlier returns and still to be claimed again, by head.
 
 It is kept with the GST registration (`openingCredit`) as typed, with who recorded it and when, and does not follow the
-portal afterwards. Until it is recorded the return is worked out with the balances of the Input ledgers on the eve of the
+portal afterwards. A change to it names the record it was made from (`expectedUpdatedAt`, null while there is none) and is
+refused when somebody else has recorded it since (`gst_opening_changed`). Until it is recorded the return is worked out with the balances of the Input ledgers on the eve of the
 books and can't be approved (`opening_credit_unanswered`): those balances still hold the last outside month's credit when
 the opening trial balance was taken before that month's set-off, and the page shows them beside the figure to record. A
 return for a month recorded as filed elsewhere can't be approved either (`opening_filed_elsewhere`): the last month filed
@@ -355,16 +429,17 @@ Recording it posts nothing: the opening balances in the books stay as they were 
 Every GST law value the returns use is an entry of the RS-GST rule set (Settings › Accounts templates), read by the
 date the law tests; a change in law is a new dated entry, never a code change:
 
-| Entry                     | Read by                     | Used for                                                        |
-| ------------------------- | --------------------------- | --------------------------------------------------------------- |
-| `itc_claim_deadline`      | the supplier's invoice date | section 16(4): the bills 2B looks for, the look-back            |
-| `credit_note_deadline`    | the original invoice's date | section 34(2): a credit note's `deadline`                       |
-| `itc_unpaid_days`         | the bill's date             | rule 37's reversal month                                        |
-| `non_gst_goods`           | the bill's date             | table 5's non-GST column (untaxed lines only)                   |
-| `gst_rate`                | the bill's date             | `GET /admin/accounts/gst/rates?on=`: the rates a line can carry |
-| `b2cl_invoice_limit`      | the invoice's date          | GSTR-1 table 5 (B2CL)                                           |
-| `iff_month_limit`         | the month                   | IFF's `iff_over_limit`                                          |
-| `pmt06_fixed_sum_percent` | the month                   | PMT-06 by fixed sum                                             |
+| Entry                                                     | Read by                     | Used for                                                                                     |
+| --------------------------------------------------------- | --------------------------- | -------------------------------------------------------------------------------------------- |
+| `itc_claim_deadline`                                      | the supplier's invoice date | section 16(4): the bills 2B looks for, the look-back                                         |
+| `credit_note_deadline`                                    | the original invoice's date | section 34(2): a credit note's `deadline`                                                    |
+| `sales_correction_deadline`, `return_correction_deadline` | the sale's date             | sections 37(3) and 39(9): until when a sale left out of a filed return goes into a later one |
+| `itc_unpaid_days`                                         | the bill's date             | rule 37's reversal month                                                                     |
+| `non_gst_goods`                                           | the bill's date             | table 5's non-GST column (untaxed lines only)                                                |
+| `gst_rate`                                                | the bill's date             | `GET /admin/accounts/gst/rates?on=`: the rates a line can carry                              |
+| `b2cl_invoice_limit`                                      | the invoice's date          | GSTR-1 table 5 (B2CL)                                                                        |
+| `iff_month_limit`                                         | the month                   | IFF's `iff_over_limit`                                                                       |
+| `pmt06_fixed_sum_percent`                                 | the month                   | PMT-06 by fixed sum                                                                          |
 
 What the returns read of the form itself and of the portal (table 4(B)'s rows, supplier notes, the day that puts
 reverse-charge tax in a return) is a rule set of its own, `RS-GST-RETURNS`, read by the return's period.
@@ -374,8 +449,8 @@ saved line already holds; saving a purchase line with a rate not in force that d
 (`gst_rate_not_in_force`, naming the rates that would work; core `rateNotInForce`).
 
 With no entry in force the return says so instead of guessing (`b2cl_limit_missing`, `iff_limit_missing`,
-`pmt06_share_missing`), and a time limit with no entry is not applied. The annual GSTR-9 can be marked filed (under its
-year's last month); its filing day ends the year's credit when it comes before 30 November.
+`pmt06_share_missing`), and a time limit with no entry is not applied. The annual GSTR-9 can be marked filed ([on its
+page](#gstr-9-marked-filed)); its filing day ends the year's credit when it comes before the time limit's day.
 
 The GST financial year (April to March under the entry in force) is the RS-YEARS rule set's
 `gst_financial_year_start`: s.16(4) and s.34(2) count from its end, GSTR-9 and GSTR-4 are prepared for its last month,
@@ -387,10 +462,49 @@ A bill dated in a month whose GSTR-3B is filed posts on its true day with its in
 
 - **GSTR-3B.** Until a 2B shows the bill, the return lists it under the credit it does not claim (`waiting`): `late_bill_not_in_2b` when no 2B has it, `late_bill_not_accepted` when its line is marked not available, differs or was not accepted. The list stops nothing. `LateInputClaims` (`apps/api/src/gst/late-input-claims.ts`) reads the standing claim vouchers for it from the waiting ledger's own lines.
 - **2B.** The bill claims through its own 2B line, once.
-- **GSTR-9.** The year's credit by month, a figure of the books, counts the bill on its claim voucher's day.
+- **GSTR-9.** The year's credit by month, a figure of the books, counts the bill on its claim voucher's day, or on the day its own voucher went to when its month was shut.
+- **Said before it is posted.** A purchase entry's form and page name the return the credit goes to and why a month was passed over; the line of a bill in 2B whose goods came in a later month names that month's return ([Purchases and stock](../admin/purchases-and-stock.md)).
 - **Credit lost.** The bill reads as claimed in the month of the return whose list holds it, and as not claimed while none does.
 
 A filed month is not worked out again, so the credit never lands there. A claim turned round by its bill's cancel does not count.
+
+## A sale entered late
+
+A sale has a paper before the app knows of it when a leaf of the paper invoice book is written in a power cut and entered days
+later. The paper keeps its true day. The returns that take it are decided once, in the transaction that enters it, and kept
+on it (`PaperReturnMonths` on the tax invoice):
+
+| Field        | Return                                                              | Empty means                       |
+| ------------ | ------------------------------------------------------------------- | --------------------------------- |
+| `reportedIn` | GSTR-1 and its table 13 (also on the number's line in the register) | the GSTR-1 of the paper's own day |
+| `taxIn`      | GSTR-3B, or the CMP-08 of a composition GSTIN                       | the return of the paper's own day |
+
+Each names the GSTIN's first return of that kind that was still open, a quarterly filer's by the quarter's last month. A return is
+closed once it is approved here, or marked filed. The two are decided apart, because GSTR-1 is filed some days before
+GSTR-3B: with a leaf of 28 November entered on 14 December, after November's GSTR-1 was filed and before its GSTR-3B,
+December's GSTR-1 lists the sale and November's GSTR-3B pays its tax, on time. `none` stands in a field when the last day of
+section 37(3) or 39(9) has passed (30 November after the sale's GST year, or the annual return's filing if earlier), or when no
+return that could still be filed by then is open.
+
+- **GSTR-3B** starts from its period's GSTR-1. It adds the supplies another GSTR-1 lists whose tax it pays (`outwardToo`), and
+  leaves out those whose tax another return pays (`outwardElsewhere`).
+- **Interest.** Tax paid with a later GSTR-3B than its own gets a suggestion in table 5.1 at RS-GST's `interest_late_payment`
+  rate, from the day after its own return's due day to the due day of the return that pays it (section 50(1)). It is on the whole
+  tax: rule 88B counts only the part paid in cash for a return of the supply's own period filed late, not for a supply declared
+  in a later one. 250.00 of tax due on 20 December and paid with the return due on 20 January: 31 days, 3.82.
+- **GSTR-9** sets the year's books beside the year's returns by the sale's own day.
+- **Turns.** Entering a late paper and closing a return of the same GSTIN take turns (`GstReturnTurns`, one small row a GSTIN). A
+  paper entered while a return is being approved is either in its figures, which then differ from the draft's and stop the
+  approval (`gst_return_figures_changed`), or told that the return is closed to it.
+
+A **delivery challan** of a parcel keyed late goes the way of a paper bill entered late: it keeps its day, and the first
+GSTR-1 still open takes it. That is a decision of 26 December 2026, not a law text. A challan carries no tax, so only table 13
+is concerned, and only `reportedIn` is set, on its number's line. No return is rewritten: one approved or filed keeps its
+figures, and a draft that isn't approved says that its figures changed and is prepared again. Release step
+`0148-challans-in-no-return` gave the challans issued before that rule theirs, in the same way.
+
+`PaperMonths.monthsFor` gives the two months inside the transaction that enters the paper. `PaperMonths.preview` gives the same
+answer to a screen before anything is saved, with the day the month's own GSTR-1 was filed.
 
 ## Undoing a return's postings
 
@@ -419,8 +533,11 @@ in the same transaction, so its credit leaves the input ledgers once.
 
 A GSTIN's GSTR-1, GSTR-3B, CMP-08 and GSTR-6 are approved in period order: a period is refused
 (`gst_earlier_period_unapproved:<month>`) while an earlier period of the same return is neither approved nor marked
-filed, counted from the month the books start; drafts can always be prepared and checked. Mark filed follows the same
-order (`gst_earlier_period_unfiled:<month>`).
+filed, counted from the month the books start. Mark filed follows the same order
+(`gst_earlier_period_unfiled:<month>`). A draft waits for no earlier period: it can be prepared and checked from its own
+period's first month on, a quarterly one while its quarter runs. One for a month or a quarter still to come is refused
+(`gst_period_not_begun:<month>`), and so is one that ended before the GSTIN was registered
+(`gst_period_before_registration:<month>`).
 
 A return is approved and marked filed only once its period is over (`gst_period_not_over:<month>`): an approved return
 keeps its figures, so one approved while its month runs would miss the rest of it. A filing marked by mistake is taken
@@ -484,18 +601,24 @@ are greyed until the return is prepared again.
   the month's limit (`iff_month_limit`); above that the problem `iff_over_limit` asks for them to go in the quarter's
   GSTR-1.
 - **GSTR-1 for the quarter** leaves out of 4A and 9B whatever a filed IFF reported; its HSN summary and table 13 still
-  cover the whole quarter.
+  cover the whole quarter. An IFF that is only prepared has reported nothing.
 - **PMT-06** is worked out by self-assessment (the month's own tax less its credit, its GSTR-3B worked out but not
   filed) or by fixed sum (the rule's share of the last quarter's cash, 35% under the entry in force, or all of the last month's when that
   quarter was filed monthly), rounded up to a rupee per head. Post the payment puts the deposit in the GST electronic cash ledger
   (a ledger playing `gst_cash_ledger`, made the first time it is needed).
-- **GSTR-3B for the quarter** adds the three months' books (with the blocked reverse-charge tax taken back in 4(B)(1)
+- **GSTR-3B for the quarter** pays the tax of all three months: 3.1(a) and 3.2 take the quarter's GSTR-1 with the documents
+  its filed IFFs reported put back (`quarterSupplies`), each document once. It adds the three months' books (with the tax that is never credit taken back in 4(B)(1)
   and table 5's inward supplies) and pays each head's cash from the quarter's deposits first; the challan pays the
   rest. Like a monthly 3B it uses first the credit the last approved or filed 3B carried forward and lowers each head
   by the output tax that 3B carried below nil; with no earlier 3B, it starts as [the first GSTR-3B](#the-first-gstr-3b)
   does.
 
 Filing a quarterly GSTR-1 or GSTR-3B locks all three months.
+
+An IFF marked filed after the quarter's GSTR-1 was prepared changes that draft: it says so and has to be prepared again.
+When the GSTR-1 is filed with those documents in it, GSTR-3B and GSTR-9 count each document once (`iffBeyond`). An
+approved GSTR-3B keeps its figures. One that is short of its IFFs' tax shows on GSTR-9's line for the quarter; what a person
+does then is in [the step-by-step guide](../guides/gst-returns-step-by-step.md#a-quarter-whose-gstr-3b-is-short-of-its-iffs).
 
 ## Composition
 
@@ -533,10 +656,13 @@ ISD's credited at its own. Recipients' GSTR-3B take the credit in 4A(4).
 | GSTR-6          | purchases           |
 | PMT-06, GSTR-4  | nothing             |
 
-A filing stores the months it covers (`months`), so a quarterly return locks all three.
+A filing stores the months it covers (`months`), so a quarterly return locks all three. An entry posted in one of them at
+the same moment is in it before the return is marked filed, or finds it filed
+([Periods and locks](./periods-and-locks.md#an-entry-and-the-shutting-of-its-month-at-the-same-moment)).
 
 ## Limitations
 
+- A CMP-08 that takes a sale entered late counts its turnover; the interest on that tax is not worked out.
 - Table 5.1's interest is a suggestion on the whole of rule 37's reversals; how much of the credit was used (rule
   88B) is not worked out. A late claim found in the lost-credit list is not reversed in a GSTR-3B by itself.
 - Credit taken back in 4(B) for unpaid bills or by a typed line, and its claim again, is in the return and not posted in

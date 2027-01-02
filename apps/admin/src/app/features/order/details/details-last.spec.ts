@@ -4,6 +4,7 @@ import { ActivatedRoute, Router, convertToParamMap } from '@angular/router';
 
 import { TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { DisputeHoldReleaseWrite, PaymentDisputeDiscardWrite } from '@saha-textile/contracts';
 import { BehaviorSubject, of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -13,6 +14,7 @@ import { ORDER_REFUSALS, saysRefusals } from '@core/orders/order-refusals.testin
 import { OrdersGateway } from '@core/orders/orders.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { MIN_REASON } from '@features/purchasing/shared/reason-popup';
 
 import { Details } from './details';
 
@@ -26,7 +28,15 @@ const h = vi.hoisted(() => ({
 	/** The day the person picks in a reason window that asks one, and what the window was given for it. */
 	day: '',
 	dayAsked: null as unknown,
+	/** The last reason window's words. */
+	asked: null as AskedWords | null,
 }));
+/** What a reason window says, and the fewest letters it takes. */
+interface AskedWords {
+	body?: string;
+	params?: Record<string, unknown>;
+	least?: number;
+}
 const data = signal<AdminOrderDetail | undefined>(undefined);
 const moneyRows = signal<
 	| {
@@ -55,8 +65,10 @@ vi.mock('@core/accounts/invoices.gateway', async (original) => ({
 vi.mock('@features/purchasing/shared/popups', () => ({
 	askReason: async (
 		_modals: unknown,
-		{ act, day }: { act: (reason: string) => Promise<unknown>; day?: { value: { set(day: string): void } } },
+		ask: AskedWords & { act: (reason: string) => Promise<unknown>; day?: { value: { set(day: string): void } } },
 	) => {
+		const { act, day } = ask;
+		h.asked = ask;
 		h.dayAsked = day;
 		day?.value.set(h.day);
 		return typeof h.reason === 'string' ? act(h.reason) : h.reason;
@@ -151,6 +163,7 @@ function render(options: { lang?: string; popups?: unknown[]; permissions?: stri
 	const gateway = {
 		approveDisputeWriteOff: vi.fn(() => of({})),
 		letDisputeHoldGo: vi.fn(() => of({})),
+		discardDispute: vi.fn(() => of({})),
 		comment: vi.fn(() => of({})),
 		checkRequest: vi.fn(() => of({ recorded: false })),
 		packTick: vi.fn(() => of({})),
@@ -908,6 +921,60 @@ describe('the order page: more words', () => {
 		expect(page.couponsOnly()).toBe(0);
 	});
 
+	it('of two pieces on a coupon and promotional money, one cancelled leaves each row at what the other piece had', () => {
+		// Two sarees of ₹2,000 on a ₹400 coupon and ₹1,000 promotional: each has ₹200 and ₹500 off.
+		const saree = (lineId: string) => line({ lineId, lineTotalINR: 2000, couponINR: 700, promoINR: 500 });
+		const used = { lotId: 'gcl_1', cardId: 'gc_1', last4: 'PHMQ', lotKind: 'promotional', amountINR: 1000 };
+		const order = (lines: OrderLine[], couponINR: number, over: Record<string, unknown> = {}) =>
+			detail({ lines, balance: { couponINR }, giftCardDiscounts: [used], ...over });
+		data.set(order([saree('l1'), saree('l2')], 1400));
+		const { page } = render();
+		expect([page.promoDiscount(), page.couponsOnly()]).toEqual([{ amountINR: 1000, cards: 'PHMQ' }, 400]);
+		const back = { drawLotId: 'gcl_1', cardId: 'gc_1', last4: 'PHMQ', until: '2027-03-31', ended: false };
+		const promoBacks = [{ ...back, amountINR: 500, undoneAt: null }];
+		data.set(order([saree('l1')], 700, { promoBacks }));
+		expect([page.promoDiscount(), page.couponsOnly(), page.promoGivenBack()]).toEqual([
+			{ amountINR: 500, cards: 'PHMQ' },
+			200,
+			500,
+		]);
+		// The same order from before its lines said what the money paid of them: the cancel's share says it.
+		const before = { ...saree('l1'), promoINR: undefined };
+		const share = { ...promoBacks[0], reason: 'pieces_cancelled', document: null, round: 0 };
+		data.set(order([before], 700, { promoBacks: [share] }));
+		expect([page.promoDiscount()?.amountINR, page.couponsOnly(), page.promoGivenBack()]).toEqual([500, 200, 500]);
+		// The last piece it paid for gone, too: no row, as for a coupon.
+		data.set(order([line({ lineId: 'l3', promoINR: 0 })], 0));
+		expect([page.promoDiscount(), page.couponsOnly()]).toEqual([null, 0]);
+		data.set(undefined);
+		expect(page.promoDiscount()).toBeNull();
+	});
+
+	it('a whole order cancelled shows all the promotional money used, and all of it given back, as pictured', () => {
+		// The approved picture: ₹2,500 less ₹1,000 promotional is ₹1,500, refunded; the lines stay on the order.
+		const used = { lotId: 'gcl_1', cardId: 'gc_1', last4: 'PHMQ', lotKind: 'promotional', amountINR: 1000 };
+		const back = { ...used, until: '2027-03-31', ended: false, undoneAt: null, round: 0, document: null };
+		const cancelled = (promoINR?: number) =>
+			detail({
+				status: 'cancelled',
+				lines: [line({ lineTotalINR: 2500, couponINR: 1000, promoINR })],
+				subtotalPaid: 2500,
+				totalINR: 1500,
+				balance: { couponINR: 1000, paidINR: 1500, refundedINR: 1500 },
+				giftCardDiscounts: [used],
+				promoBacks: [{ ...back, reason: 'order_cancelled' }],
+			});
+		const { page } = render();
+		for (const order of [cancelled(1000), cancelled()]) {
+			data.set(order);
+			expect([page.promoDiscount(), page.couponsOnly(), page.promoGivenBack()]).toEqual([
+				{ amountINR: 1000, cards: 'PHMQ' },
+				0,
+				1000,
+			]);
+		}
+	});
+
 	it('a free item whose piece has no set, and a piece of a set with no name', () => {
 		const piece = line({ lineId: 'p', parentLineId: 'gone', role: 'piece' });
 		const free = line({ lineId: 'f', parentLineId: 'p', role: 'free' });
@@ -1072,6 +1139,8 @@ describe('the order page: actions', () => {
 		await page.onDisputeAction({ kind: 'letGo', dispute: draft as never });
 		expect(gateway.letDisputeHoldGo).toHaveBeenCalledWith('d1', { reason: 'The buyer is closing the case' });
 		expect(notifier.showSuccess).toHaveBeenLastCalledWith('dsp_let_go_done');
+		// The button opens at the length the API takes, and not before.
+		expect(h.asked?.least).toBe(DisputeHoldReleaseWrite.shape.reason.minLength);
 		// Pressed again by someone else meanwhile: said in the page's language, inside the reason pop-up.
 		gateway.letDisputeHoldGo.mockReturnValueOnce(
 			throwError(() => ({ status: 409, error: { issues: [{ code: 'payment_dispute_no_hold', message: '' }] } })),
@@ -1092,6 +1161,42 @@ describe('the order page: actions', () => {
 		h.reason = 'Called the buyer';
 	});
 
+	it('discards a draft dispute with a reason, naming the other number of the same chargeback', async () => {
+		const draft = { id: 'd1', status: 'draft', kind: 'dispute', caseId: 'PP-D-1', amount: 60, version: 2 };
+		data.set(detail());
+		const { page, notifier, gateway } = render();
+		h.reason = 'PayPal closed the case';
+		const discard = (over: Record<string, unknown> = {}) =>
+			page.onDisputeAction({ kind: 'discard', dispute: { ...draft, ...over } as never });
+		await discard();
+		expect(gateway.discardDispute).toHaveBeenCalledWith('d1', { version: 2, reason: 'PayPal closed the case' });
+		expect(notifier.showSuccess).toHaveBeenLastCalledWith('dsp_discarded');
+		expect(h.asked?.body).toBe('dsp_discard_text');
+		expect(h.asked?.least ?? MIN_REASON).toBe(PaymentDisputeDiscardWrite.shape.reason.minLength);
+		const otherCases = [
+			{ caseId: '8AB-REV', amount: 60 },
+			{ caseId: 'PP-D-2', amount: 40 },
+		];
+		await discard({ otherCases });
+		expect([h.asked?.body, h.asked?.params?.['others']]).toEqual(['dsp_discard_text_others', '8AB-REV']);
+		// A draft for less than PayPal named, as lost cases left no more: its other number is known by what PayPal named.
+		await discard({ amount: 25, reportedAmount: 60, otherCases });
+		expect(h.asked?.params?.['others']).toBe('8AB-REV');
+		// Confirmed by someone else meanwhile: said in the page's language, inside the reason pop-up.
+		const code = 'payment_dispute_discard_not_draft';
+		gateway.discardDispute.mockReturnValueOnce(
+			throwError(() => ({ status: 409, error: { issues: [{ code, message: '' }] } })),
+		);
+		await expect(discard()).rejects.toThrow(ORDER_REFUSALS.en[`ret_problem_${code}`]);
+		// Closed without a word: nothing is sent, and the page reads the order again.
+		const sent = gateway.discardDispute.mock.calls.length;
+		h.reason = null;
+		await discard();
+		expect(gateway.discardDispute).toHaveBeenCalledTimes(sent);
+		expect(h.invalidate).toHaveBeenCalled();
+		h.reason = 'Called the buyer';
+	});
+
 	it('words each dispute stage in History (W15, W17)', () => {
 		data.set(detail());
 		const { page } = render();
@@ -1109,6 +1214,8 @@ describe('the order page: actions', () => {
 			line('open', { heldINR: 10_291, caseId: 'PP-D-1' }).text,
 		]).toEqual(['ord_hist_dispute_open', 'ord_hist_dispute_held(₹10,291|PP-D-1)']);
 		expect(line('draft', { caseId: 'PP-D-1' }).text).toBe('ord_hist_dispute_case(PP-D-1)');
+		const gone = line('discarded', { caseId: 'PP-D-1' });
+		expect([gone.lead, gone.text]).toEqual(['ord_hist_dispute_discarded', 'ord_hist_dispute_case(PP-D-1)']);
 		expect(line('won', { backINR: 10_228 }).text).toBe('ord_hist_dispute_back(₹10,228)');
 		expect(line('lost', { owedINR: 5_500, walletINR: 4_680 }).text).toBe(
 			'ord_hist_dispute_owed(₹5,500) · ord_hist_dispute_wallet(₹4,680)',
@@ -1259,9 +1366,18 @@ describe('the order page: actions', () => {
 	});
 
 	it('ship on or after: saved as it is picked or cleared, and back to the order’s own day when refused', async () => {
-		const set = { kind: 'shipOnOrAfter', at: '2026-05-08T05:00:00.000Z', by: 'adm_1', to: '2026-05-12' };
+		const set = {
+			kind: 'shipOnOrAfter',
+			at: '2026-05-08T05:00:00.000Z',
+			by: 'adm_1',
+			to: '2026-05-12',
+			messages: [],
+		};
 		const planned = detail(
-			{ shipOnOrAfter: '2026-05-12', history: [set, { kind: 'comment', at: '2026-05-08T05:01:00.000Z' }] },
+			{
+				shipOnOrAfter: '2026-05-12',
+				history: [set, { kind: 'comment', at: '2026-05-08T05:01:00.000Z', messages: [] }],
+			},
 			{ shipAfter: { day: '2026-05-12', ahead: true }, staff: { adm_1: 'Moulik Patra' } },
 		);
 		const { page, gateway, notifier } = render({ permissions: ['order.edit'] });
@@ -1298,7 +1414,7 @@ describe('the order page: actions', () => {
 		data.set(detail());
 		const { page } = render();
 		const line = (to: string | null) =>
-			page.historyLine({ kind: 'shipOnOrAfter', at: '2026-05-08T05:00:00.000Z', to } as never);
+			page.historyLine({ kind: 'shipOnOrAfter', at: '2026-05-08T05:00:00.000Z', to, messages: [] } as never);
 		expect(line('2026-05-12')).toMatchObject({ lead: 'ord_ship_after', text: '12 May 2026' });
 		expect(line(null)).toMatchObject({ lead: 'ord_ship_after', text: 'ord_hist_ship_after_cleared' });
 	});
@@ -1426,9 +1542,34 @@ describe('the order page: actions', () => {
 			of({ recorded: true, payment: { amountINR: 900, reference: null } }) as never,
 		);
 		await page.checkRequest(request());
+		// No email went with it, so the toast does not say that the customer was emailed.
+		expect(notifier.showSuccess).toHaveBeenLastCalledWith('ord_request_paid_toast');
+		const placed = (went: string) =>
+			detail({
+				history: [
+					{ kind: 'payment', to: null, messages: [] },
+					{
+						kind: 'status',
+						to: 'placed',
+						messages: [{ channel: 'email', template: 'order_confirmed', went }],
+					},
+				],
+			});
+		const paid = async (went: string) => {
+			data.set(placed(went));
+			gateway.checkRequest.mockReturnValueOnce(
+				of({ recorded: true, payment: { amountINR: 900, reference: null } }) as never,
+			);
+			await page.checkRequest(request());
+		};
+		await paid('sent');
 		expect(notifier.showSuccess).toHaveBeenLastCalledWith(
 			'ord_request_paid_detail_toast(₹900|ord_req_gateway_ccavenue|—)',
 		);
+		await paid('waiting');
+		expect(notifier.showSuccess).toHaveBeenLastCalledWith('ord_request_paid_toast · email: cofr_state_waiting');
+		await paid('failed');
+		expect(notifier.showWarning).toHaveBeenLastCalledWith('ord_request_paid_toast · email: ord_request_failed');
 		gateway.checkRequest.mockReturnValueOnce(of({ recorded: true, payment: null }) as never);
 		await page.checkRequest(request());
 		expect(notifier.showSuccess).toHaveBeenLastCalledWith('ord_request_paid_toast');
@@ -1630,6 +1771,28 @@ describe('the order page: split shipments (OD11, brief approved 28 Nov)', () => 
 		expect(page.canCancelWaiting()).toBe(false);
 		data.set(undefined);
 		expect([page.canCancelWaiting(), page.waitingPieces()]).toEqual([false, null]);
+	});
+
+	it('says where each parcel left from, once they left from more than one place (picture 9)', () => {
+		const from = (fromByShipment?: Record<string, string[]>) => {
+			data.set(detail({}, { shipments: [ship('p1'), ship('p2')], parcels: { fromByShipment } }));
+			const { page } = render();
+			return [page.fromColumn(), page.parcelFrom(ship('p1') as never), page.parcelFrom(ship('p2') as never)];
+		};
+		expect(from()).toEqual([false, null, null]);
+		expect(from({ p1: ['Barasat warehouse'], p2: ['Madhyamgram shop'] })).toEqual([
+			true,
+			'Barasat warehouse',
+			'Madhyamgram shop',
+		]);
+		// A parcel with a piece of each place names both; one whose place isn't known has no name.
+		expect(from({ p1: ['Barasat warehouse', 'Madhyamgram shop'] })).toEqual([
+			true,
+			'Barasat warehouse, Madhyamgram shop',
+			null,
+		]);
+		data.set(detail());
+		expect(render().page.fromColumn()).toBe(false);
 	});
 
 	it('hands Start a return the received rupee payments and whether a wallet can take them (owner, 7 Dec 2026)', () => {

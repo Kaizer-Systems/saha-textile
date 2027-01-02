@@ -1,3 +1,8 @@
+@if (opened.missing()) {
+<app-record-missing />
+} @else if (opened.failed()) {
+<app-read-failed (again)="opened.again()" />
+} @else {
 <form
 	class="theme-form theme-form-2 mega-form"
 	[formGroup]="form"
@@ -69,6 +74,36 @@
 									<p class="help-text">{{ 'english_guide' | transloco: { text: guide } }}</p>
 									}
 								</app-form-fields>
+								@if (type() === 'sale') {
+								<app-form-fields
+									[labelClass]="'form-label-title col-sm-3 mb-0'"
+									[gridClass]="'col-sm-9'"
+									[label]="'ins_dates'"
+									[required]="true"
+								>
+									<app-range-box
+										boxId="event_days"
+										fromField="saleEvent.startsAt"
+										toField="saleEvent.endsAt"
+										[label]="'ins_dates' | transloco"
+										[labelled]="false"
+										[record]="event()?.id"
+										[from]="form.controls.starts_at.value"
+										[to]="form.controls.ends_at.value"
+										[savedFrom]="keptTimes().start"
+										[savedTo]="keptTimes().end"
+										[fixedStart]="runningSale()"
+										[disabled]="readOnly()"
+										[required]="status() !== 'draft'"
+										(changed)="setDays($event)"
+									/>
+									<p class="help-text">
+										{{ 'event_ist_help' | transloco }} {{ istText(form.controls.starts_at.value) }}
+										@if (form.controls.ends_at.value) { – {{ istText(form.controls.ends_at.value) }}
+										}
+									</p>
+								</app-form-fields>
+								} @else {
 								<app-form-fields
 									[labelClass]="'form-label-title col-sm-3 mb-0'"
 									[gridClass]="'col-sm-9'"
@@ -82,32 +117,10 @@
 										formControlName="starts_at"
 										[record]="event()?.id"
 										[saved]="keptTimes().start"
-										[end]="type() === 'sale' ? form.controls.ends_at.value : null"
 										[required]="status() !== 'draft'"
 									/>
 									<p class="help-text">
 										{{ 'event_ist_help' | transloco }} {{ istText(form.controls.starts_at.value) }}
-									</p>
-								</app-form-fields>
-								@if (type() === 'sale') {
-								<app-form-fields
-									[labelClass]="'form-label-title col-sm-3 mb-0'"
-									[gridClass]="'col-sm-9'"
-									[label]="'event_ends_at'"
-									[for]="'ends_at'"
-									[required]="true"
-								>
-									<app-date-box
-										boxId="ends_at"
-										field="saleEvent.endsAt"
-										formControlName="ends_at"
-										[record]="event()?.id"
-										[saved]="keptTimes().end"
-										[start]="form.controls.starts_at.value"
-										[required]="status() !== 'draft'"
-									/>
-									<p class="help-text">
-										{{ 'event_ist_help' | transloco }} {{ istText(form.controls.ends_at.value) }}
 									</p>
 								</app-form-fields>
 								}
@@ -264,14 +277,13 @@
 									[for]="'popup_image_side'"
 									[required]="false"
 								>
-									<select
-										class="form-select"
+									<select2
+										class="custom-select keep-case"
 										id="popup_image_side"
+										[title]="'event_picture_side' | transloco"
+										[data]="sideOptions()"
 										formControlName="popup_image_side"
-									>
-										<option value="right">{{ 'event_picture_right' | transloco }}</option>
-										<option value="left">{{ 'event_picture_left' | transloco }}</option>
-									</select>
+									/>
 									<p class="help-text">{{ 'event_picture_side_help' | transloco }}</p>
 								</app-form-fields>
 								@if (event()) {
@@ -358,20 +370,12 @@
 									[for]="'launch_products'"
 									[required]="false"
 								>
-									@if (isBrowser) {
-									<select2
-										class="custom-select"
-										id="launch_products"
-										[data]="productOptions()"
-										[value]="launchProductIds()"
-										[placeholder]="'select_product' | transloco"
-										noResultMessage="{{ 'no_data_found' | transloco }}"
-										[customSearchEnabled]="true"
-										[multiple]="true"
-										(search)="searchProduct($event)"
-										(update)="pickLaunchProducts($event)"
+									<app-pick-box
+										[boxId]="'launch_products'"
+										[chosen]="launchProductIds()"
+										[offers]="notLive"
+										(chosenChange)="pickLaunchProducts($event)"
 									/>
-									}
 									<p class="help-text">{{ 'event_launch_products_help' | transloco }}</p>
 								</app-form-fields>
 								@if (review(); as data) {
@@ -494,20 +498,11 @@
 									[for]="'sale_products'"
 									[required]="false"
 								>
-									@if (isBrowser) {
-									<select2
-										class="custom-select"
-										id="sale_products"
-										[data]="productOptions()"
-										[value]="saleProductIds()"
-										[placeholder]="'select_product' | transloco"
-										noResultMessage="{{ 'no_data_found' | transloco }}"
-										[customSearchEnabled]="true"
-										[multiple]="true"
-										(search)="searchProduct($event)"
-										(update)="pickSaleProducts($event)"
+									<app-pick-box
+										[boxId]="'sale_products'"
+										[chosen]="saleProductIds()"
+										(chosenChange)="pickSaleProducts($event)"
 									/>
-									}
 									<p class="help-text">{{ 'event_sale_products_help' | transloco }}</p>
 								</app-form-fields>
 								<app-form-fields
@@ -745,10 +740,12 @@
 										id="message"
 									>
 										@if (isBrowser && editor) {
-										<ngx-editor-menu [editor]="editor" />
-										<ngx-editor
+										<ngx-editor-menu
 											[editor]="editor"
 											[disabled]="readOnly()"
+										/>
+										<ngx-editor
+											[editor]="editor"
 											formControlName="message"
 										/>
 										}
@@ -992,10 +989,16 @@
 			</div>
 		</div>
 		@if (!readOnly()) {
-		<app-button [id]="'event_btn'">{{ 'event_save' | transloco }}</app-button>
+		<app-button
+			[id]="'event_btn'"
+			[disabled]="opened.waiting()"
+		>
+			{{ 'event_save' | transloco }}
+		</app-button>
 		}
 	</div>
 </form>
+}
 <app-confirmation-modal (confirmed)="confirmed($event)" />
 
 <ng-template

@@ -1,7 +1,8 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpContext } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 
 import { runtimeConfig } from '@core/config/runtime-config';
+import { QUIET_ERRORS } from '@core/interceptors/request-flags';
 import { PAGE_EXPLAINS_ERRORS } from '@core/shipping/shipping.gateway';
 
 import type {
@@ -18,6 +19,7 @@ import type {
 	LayoutHistoryResponse,
 	PageBuilderAlerts,
 	RevisionRow,
+	RowNote,
 	AdminBuilderPage,
 	AdminBuilderPageRow,
 	AdminLayoutRow,
@@ -29,13 +31,18 @@ import type {
 	CreateLayoutRequest,
 	PageSection,
 	PageSettings,
+	PageSettingsUpdate,
 	RenameLayoutRequest,
 	SaveBlockRequest,
+	UpdateBlockRequest,
 	SaveLayoutDraft,
 	WordsMap,
 	WordsMapBand,
 } from '@saha-textile/contracts';
 import type { Observable } from 'rxjs';
+
+/** A save its page names, with its refusal said there. */
+const saidByPage = (context = new HttpContext()) => ({ context: context.set(QUIET_ERRORS, true) });
 
 export type {
 	WordsMap,
@@ -53,6 +60,7 @@ export type {
 	LayoutHistoryResponse,
 	PageBuilderAlerts,
 	RevisionRow,
+	RowNote,
 	AdminBuilderPage,
 	AdminBuilderPageRow,
 	AdminLayoutRow,
@@ -64,8 +72,10 @@ export type {
 	CreateLayoutRequest,
 	PageSection,
 	PageSettings,
+	PageSettingsUpdate,
 	RenameLayoutRequest,
 	SaveBlockRequest,
+	UpdateBlockRequest,
 	SaveLayoutDraft,
 };
 
@@ -92,7 +102,7 @@ export class PageBuilderGateway {
 	}
 
 	/** P3: refused (400, issues `page_settings_incomplete` [field, locale]) until every shop language is filled. */
-	saveSettings(type: string, body: PageSettings): Observable<AdminBuilderPage> {
+	saveSettings(type: string, body: PageSettingsUpdate): Observable<AdminBuilderPage> {
 		return this.http.put<AdminBuilderPage>(
 			this.url(`/pages/${encodeURIComponent(type)}/settings`),
 			body,
@@ -105,11 +115,12 @@ export class PageBuilderGateway {
 		return this.http.get<ComingUpResponse>(this.url('/coming-up'));
 	}
 
-	createLayout(type: string, body: CreateLayoutRequest): Observable<AdminLayoutView> {
+	/** `context` names the save on a page that stays open over more than one of them (`onceFor`). */
+	createLayout(type: string, body: CreateLayoutRequest, context?: HttpContext): Observable<AdminLayoutView> {
 		return this.http.post<AdminLayoutView>(
 			this.url(`/pages/${encodeURIComponent(type)}/layouts`),
 			body,
-			PAGE_EXPLAINS_ERRORS,
+			saidByPage(context),
 		);
 	}
 
@@ -165,11 +176,9 @@ export class PageBuilderGateway {
 		);
 	}
 
+	/** Why it failed is said by the toast; the popup itself only offers to read it again. */
 	history(id: string): Observable<LayoutHistoryResponse> {
-		return this.http.get<LayoutHistoryResponse>(
-			this.url(`/layouts/${encodeURIComponent(id)}/history`),
-			PAGE_EXPLAINS_ERRORS,
-		);
+		return this.http.get<LayoutHistoryResponse>(this.url(`/layouts/${encodeURIComponent(id)}/history`));
 	}
 
 	bringBack(id: string, body: BringBackRequest): Observable<AdminLayoutView> {
@@ -207,11 +216,11 @@ export class PageBuilderGateway {
 		);
 	}
 
-	/** SG-15: bring back the layout that showed before the one showing now. */
-	putBack(type: string): Observable<AdminBuilderPage> {
+	/** SG-15: bring back the layout that showed before the one showing now, named as the page offered it. */
+	putBack(type: string, revisionId: string): Observable<AdminBuilderPage> {
 		return this.http.post<AdminBuilderPage>(
 			this.url(`/pages/${encodeURIComponent(type)}/put-back`),
-			{},
+			{ revisionId },
 			PAGE_EXPLAINS_ERRORS,
 		);
 	}
@@ -231,11 +240,11 @@ export class PageBuilderGateway {
 	}
 
 	/** SG-22: a layout file from another environment becomes a new layout of this page. */
-	importLayout(type: string, file: LayoutExport): Observable<AdminLayoutView> {
+	importLayout(type: string, file: LayoutExport, context: HttpContext): Observable<AdminLayoutView> {
 		return this.http.post<AdminLayoutView>(
 			this.url(`/pages/${encodeURIComponent(type)}/import`),
 			file,
-			PAGE_EXPLAINS_ERRORS,
+			saidByPage(context),
 		);
 	}
 
@@ -257,11 +266,11 @@ export class PageBuilderGateway {
 		return this.http.get<AdminSavedBlockRow[]>(this.url('/blocks'));
 	}
 
-	createBlock(body: SaveBlockRequest): Observable<AdminSavedBlockRow> {
-		return this.http.post<AdminSavedBlockRow>(this.url('/blocks'), body, PAGE_EXPLAINS_ERRORS);
+	createBlock(body: SaveBlockRequest, context: HttpContext): Observable<AdminSavedBlockRow> {
+		return this.http.post<AdminSavedBlockRow>(this.url('/blocks'), body, saidByPage(context));
 	}
 
-	updateBlock(id: string, body: SaveBlockRequest): Observable<AdminSavedBlockRow> {
+	updateBlock(id: string, body: UpdateBlockRequest): Observable<AdminSavedBlockRow> {
 		return this.http.put<AdminSavedBlockRow>(this.url(`/blocks/${encodeURIComponent(id)}`), body);
 	}
 

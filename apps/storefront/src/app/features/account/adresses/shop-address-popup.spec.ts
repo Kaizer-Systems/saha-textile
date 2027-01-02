@@ -12,11 +12,13 @@ import { AccountStore } from '@core/state/account.store';
 import { toAccountUser } from '@data-access/adapters/customer-to-account-user';
 import { ICustomer, ICustomerAddress } from '@data-access/interfaces/customer.interface';
 import { TitleCasePipe } from '@shared/pipes/title-case.pipe';
+import { ADDRESS_SENTENCES, refusedCall, spoken } from '@shared/util/shop-refusals.testing';
 
 import { Adresses } from './adresses';
 import { draftOfSaved, ShopAddressPopup } from './shop-address-popup';
 
 import type { PostalAddressInput } from '@saha-textile/contracts';
+import type { SaidRefusal } from '@shared/util/shop-refusals';
 
 // The server's list only names a country in a browser that can't.
 vi.mock('@core/geo/geo.gateway', async (original) => ({
@@ -168,8 +170,27 @@ describe('ShopAddressPopup', () => {
 		popup.address.set(ADDRESS);
 		popup.label.set('Home');
 		await popup.save();
-		expect(popup.refusal()).toEqual({ key: 'adr_not_saved' });
+		expect(popup.refusal()).toEqual({ key: 'adr_not_saved', params: {} });
 		expect(popup.busy()).toBe(false);
+		expect(close).not.toHaveBeenCalled();
+	});
+
+	it('says that the address was saved the first time when it was changed after the answer got lost', async () => {
+		const issues = [{ path: ['request'], code: 'once_saved_already_unnumbered', message: 'm' }];
+		const { popup } = renderPopup(vi.fn(() => throwError(() => ({ error: { error: { issues } } }))));
+		popup.address.set(ADDRESS);
+		popup.label.set('Home');
+		await popup.save();
+		expect(popup.refusal()).toEqual({ key: 'refused_once_saved_already_unnumbered', params: {} });
+	});
+
+	it.each(ADDRESS_SENTENCES)('says what to correct in the address (%s), in both languages', async (code, en, bn) => {
+		const { popup, close } = renderPopup(vi.fn(() => throwError(() => refusedCall(code))));
+		popup.address.set(ADDRESS);
+		popup.label.set('Home');
+		await popup.save();
+		const { key, params } = popup.refusal() as SaidRefusal;
+		expect([spoken('en').translate(key, params), spoken('bn').translate(key, params)]).toEqual([en, bn]);
 		expect(close).not.toHaveBeenCalled();
 	});
 
@@ -177,14 +198,14 @@ describe('ShopAddressPopup', () => {
 		['en', 'San Marino'],
 		['bn', 'সান মারিনো'],
 	])('names the country we don’t offer, in the page’s language (%s), until the next save', async (lang, country) => {
-		const issue = { path: 'countryCode', params: { country: 'San Marino', countryCode: 'SM' } };
+		const params = { country: 'San Marino', countryCode: 'SM' };
 		const saveAddress = vi.fn(() => of({}));
-		saveAddress.mockReturnValueOnce(throwError(() => ({ error: { error: { issues: [issue] } } })));
+		saveAddress.mockReturnValueOnce(throwError(() => refusedCall('country_not_offered', params)));
 		const { popup, close } = renderPopup(saveAddress, lang);
 		popup.address.set(ADDRESS);
 		popup.label.set('Home');
 		await popup.save();
-		expect(popup.refusal()).toEqual({ key: 'country_not_offered', country });
+		expect(popup.refusal()).toEqual({ key: 'country_not_offered', params: { country } });
 		expect(close).not.toHaveBeenCalled();
 		await popup.save();
 		expect(popup.refusal()).toBeNull();

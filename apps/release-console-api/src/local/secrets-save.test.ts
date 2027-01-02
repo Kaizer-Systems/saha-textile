@@ -54,7 +54,7 @@ function controller(pinOk = true) {
 			if (!pinOk) throw new ForbiddenException('Wrong PIN or password.');
 		}),
 	};
-	const store = { audit: vi.fn() };
+	const store = { audit: vi.fn(), step: (work: () => unknown) => work() };
 	const projects = { repository: vi.fn(() => ({ project: {}, repo })) };
 	const c = new LocalController(
 		runner as never,

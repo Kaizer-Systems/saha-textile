@@ -1,6 +1,7 @@
 import type { GiftCardSendQueuePort } from '@saha-textile/core-domain';
 import { type Job, Queue, Worker } from 'bullmq';
 
+import { AnswerLimit, type AnswerLimits } from './answer-limit.js';
 import { type RedisConnectionConfig, redisConnectionOptions } from './redis-connection.js';
 import { queueTelemetry } from './telemetry';
 
@@ -21,8 +22,14 @@ export const giftCardJobId = (cardId: string): string => `send-${cardId}`;
  */
 export class BullMqGiftCardSendQueue implements GiftCardSendQueuePort {
 	private queue: Queue<SendJobData> | null = null;
+	private readonly limit: AnswerLimit;
 
-	constructor(private readonly config: RedisConnectionConfig) {}
+	constructor(
+		private readonly config: RedisConnectionConfig,
+		limits: AnswerLimits = {},
+	) {
+		this.limit = new AnswerLimit(limits, () => this.connect().count());
+	}
 
 	private connect(): Queue<SendJobData> {
 		this.queue ??= new Queue<SendJobData>(GIFT_CARD_QUEUE_NAME, {
@@ -38,7 +45,11 @@ export class BullMqGiftCardSendQueue implements GiftCardSendQueuePort {
 		return this.queue;
 	}
 
-	async schedule(cardId: string, at: Date): Promise<void> {
+	schedule(cardId: string, at: Date): Promise<void> {
+		return this.limit.keep(() => this.set(cardId, at));
+	}
+
+	private async set(cardId: string, at: Date): Promise<void> {
 		const queue = this.connect();
 		const jobId = giftCardJobId(cardId);
 		const delay = Math.max(0, at.getTime() - Date.now());
@@ -53,10 +64,6 @@ export class BullMqGiftCardSendQueue implements GiftCardSendQueuePort {
 		// (the job's work re-reads the card's own moment), so clearing it first loses no schedule and frees the id.
 		if (current) await queue.remove(jobId);
 		await queue.add('send', { cardId }, { jobId, delay });
-	}
-
-	async cancel(cardId: string): Promise<void> {
-		await this.connect().remove(giftCardJobId(cardId));
 	}
 
 	async close(): Promise<void> {

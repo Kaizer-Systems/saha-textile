@@ -7,6 +7,8 @@ import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { OffersGateway } from '@core/consent/offers.gateway';
+import { NotificationService } from '@data-access/services/notification.service';
+import { noAnswer } from '@shared/util/lost-calls.testing';
 
 import { OffersLinks } from './offers-links';
 
@@ -46,10 +48,12 @@ async function render(options: Options = {}) {
 	// The calls a test replaces are plain functions; the others keep their mock records.
 	Object.assign(gateway, options.gateway);
 	const query = options.query ?? { stop: 'stop-link' };
+	const notifications = { showError: vi.fn() };
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
 		providers: [
 			{ provide: OffersGateway, useValue: gateway },
+			{ provide: NotificationService, useValue: notifications },
 			{ provide: PLATFORM_ID, useValue: options.platform ?? 'browser' },
 			{
 				provide: ActivatedRoute,
@@ -69,7 +73,7 @@ async function render(options: Options = {}) {
 	TestBed.overrideComponent(OffersLinks, { set: { imports: [], template: '' } });
 	const page = TestBed.createComponent(OffersLinks).componentInstance;
 	await new Promise((resolve) => setTimeout(resolve, 0));
-	return { page, gateway };
+	return { page, gateway, notifications };
 }
 
 describe('the offers page, opening', () => {
@@ -94,6 +98,38 @@ describe('the offers page, opening', () => {
 		const bare = await render({ query: {} });
 		expect(bare.page.view()).toEqual({ kind: 'problem', words: 'ofr_link_no_longer_works', newsletter: false });
 		expect(bare.gateway.readLink).not.toHaveBeenCalled();
+	});
+});
+
+describe('when no answer comes', () => {
+	const cut = () => throwError(() => noAnswer());
+
+	it('a link that couldn’t be read isn’t called one that no longer works', async () => {
+		const asked = { kind: 'problem', words: 'no_answer_again', newsletter: false };
+		expect((await render({ gateway: { readLink: cut } })).page.view()).toEqual(asked);
+		const confirming = await render({ query: { confirm: 'list' }, gateway: { confirmNewsletter: cut } });
+		expect(confirming.page.view()).toEqual(asked);
+	});
+
+	it('Confirm keeps the card, the choice and the key, so the next press stops the same once', async () => {
+		const answers = [cut(), of({ stopped: ['email', 'sms'], undoToken: 'undo-1' })];
+		const stop = vi.fn((_body: unknown) => answers.shift());
+		const { page, notifications } = await render({ gateway: { stop } });
+		page.scope.set('all');
+		await page.confirmStop();
+		expect(notifications.showError).toHaveBeenCalledExactlyOnceWith('no_answer_again');
+		expect([page.view().kind, page.scope(), page.busy()]).toEqual(['stop', 'all', false]);
+		await page.confirmStop();
+		expect(page.view().kind).toBe('done');
+		expect(stop.mock.calls[1]).toEqual(stop.mock.calls[0]);
+	});
+
+	it('Undo keeps its card too', async () => {
+		const { page, notifications } = await render({ gateway: { undo: cut } });
+		await page.confirmStop();
+		await page.restore();
+		expect(notifications.showError).toHaveBeenCalledExactlyOnceWith('no_answer_again');
+		expect([page.view().kind, page.busy()]).toEqual(['done', false]);
 	});
 });
 
@@ -133,6 +169,11 @@ describe('the stop page', () => {
 		await page.confirmStop();
 		expect(page.view()).toEqual({ kind: 'problem', words: 'ofr_link_no_longer_works', newsletter: false });
 		expect(page.busy()).toBe(false);
+	});
+
+	it('says that the link did nothing when it is refused for a reason the page has no words for', async () => {
+		const { page } = await render({ gateway: { readLink: () => refused('some_newer_reason') } });
+		expect(page.view()).toEqual({ kind: 'problem', words: 'ofr_link_no_longer_works', newsletter: false });
 	});
 
 	it('Undo turns back on exactly what the stop turned off', async () => {

@@ -4,7 +4,7 @@ wide: true
 description: Suppliers, purchase orders, purchase entries, purchase returns, stock with held pieces and approvals, counts, opening stock, reports, the settings pages (purchases and shop details), the product and category form rules, and fabric sold by the metre in the admin, the API and the shop.
 status: implemented
 audience: [beginner, frontend, backend]
-last_verified: '2026-12-26'
+last_verified: '2027-01-02'
 source_of_truth:
     - packages/contracts/src/purchasing.ts
     - packages/contracts/src/shop-details.ts
@@ -62,9 +62,9 @@ The Stock menu group and its Approvals item show how many requests wait. The bel
 
 ## Numbers
 
-Internal numbers come from `numberCounters`, one counter per series and financial year, allocated inside the posting transaction: `PE/26-27/000014` (purchase entry, on posting), `PO/…` (purchase order, on creation), `OS/…` (opening stock, on posting), `SC/…` (stock count, on start) and `SA/…` (a stock adjustment, when it is applied, never while it waits). The financial year follows the India date and resets on 1 April. Formats live in `InventorySettings.numberFormats`; the defaults for every document series are in `packages/contracts/src/document-numbering.ts`.
+Internal numbers come from Settings › Document numbering through `DocumentNumbersService`, one counter per series and year in the `sequences` collection, taken inside the transaction that saves the document: `PE/26-27/000014` (purchase entry, on posting), `PO/…` (purchase order, on creation), `OS/…` (opening stock, on posting), `SC/…` (stock count, on start) and `SA/…` (a stock adjustment, when it is applied, never while it waits). These series count for the company in its books year (Settings › Company), by India's day. The formats to start with are in `packages/contracts/src/document-numbering.ts` ([Document numbering](./document-numbering.md)).
 
-A purchase return is sent on its own paper, the **Purchase return note**, and takes its number (`PR/…`) when it is sent; one sent with goods takes a delivery challan number (`DC/…`) too. Both come from Settings › Document numbering through the one allocator, dated the day the return is sent. The **Purchase return note** series (`DocumentNumbersService.issue('purchaseReturnNote', …)`) is counted for the company in its books year, like purchase orders and purchase entries. The note is the company's own commercial paper to the supplier, not a GST debit note (the GST paper is the supplier's credit note), so it takes no number of the Debit note series that GSTR-1 lists. The **Delivery challan** series (`issue('deliveryChallan', …)`, counter `DC@<gstRegistrationId>`) is counted for the registration the Sent from location falls under (its own, else the home registration; none recorded: the default stock location's), the counter order parcels and stock transfers take, so no `DC/…` number repeats under one GSTIN in a financial year. The return keeps the paper its number was issued on (`paper`) and the registration its challan was counted under (`challanRegistrationId`). A return whose number was issued in the Debit note series (`paper: 'debitNote'`, written by release step 0048) keeps its `DN/…` number and prints as the Debit note it was issued as. The Purchase return note's format (Settings › Document formats) carries the supplier's bill and its date and each line's HSN, taxable value, GST rate and tax, which the supplier needs to raise the credit note. `InventorySettings.numberFormats.debitNote` and `.deliveryChallan` are not read: every number comes from Settings › Document numbering. The two fields stay in the contract so saved settings still parse.
+A purchase return is sent on its own paper, the **Purchase return note**, and takes its number (`PR/…`) when it is sent; one sent with goods takes a delivery challan number (`DC/…`) too. Both come from Settings › Document numbering through the one allocator, dated the day the return is sent. The **Purchase return note** series (`DocumentNumbersService.issue('purchaseReturnNote', …)`) is counted for the company in its books year, like purchase orders and purchase entries. The note is the company's own commercial paper to the supplier, not a GST debit note (the GST paper is the supplier's credit note), so it takes no number of the Debit note series that GSTR-1 lists. The **Delivery challan** series (`issue('deliveryChallan', …)`, counter `DC@<gstRegistrationId>`) is counted for the registration the Sent from location falls under (its own, else the home registration; none recorded: the default stock location's), the counter order parcels and stock transfers take, so no `DC/…` number repeats under one GSTIN in a financial year. The return keeps the paper its number was issued on (`paper`) and the registration its challan was counted under (`challanRegistrationId`). A return whose number was issued in the Debit note series (`paper: 'debitNote'`, written by release step 0048) keeps its `DN/…` number and prints as the Debit note it was issued as. The Purchase return note's format (Settings › Document formats) carries the supplier's bill and its date and each line's HSN, taxable value, GST rate and tax, which the supplier needs to raise the credit note. No number is made from `InventorySettings.numberFormats`. It stays in the contract so saved settings still parse, and the release steps that set up the numbering read it.
 
 ## Supplier bill numbers
 
@@ -136,10 +136,23 @@ A purchase entry keeps the supplier as it was posted, a purchase return as it wa
 first sent: legal name, GSTIN and State, address, phone and email (`supplierOnPaper`, written from the supplier record
 read in that transaction, kept as issued on purpose and never refreshed). The goods receipt, purchase return note,
 debit note, delivery challan and purchase order print it; a paper not issued yet prints the supplier record as it is.
+A supplier whose name, GSTIN, PAN, State or address changes is asked about the papers not sent yet: one that was not
+ticked keeps the supplier from before (`copied: 'beforeChange'`), and an order already sent can be sent again with the new
+details ([When a detail changes](./detail-changes.md)).
 Our side prints as it was on the day the entry was posted or the return or order sent (`issuedAt` to `sellerOf`), kept
 from the first print. Release step `0079-suppliers-kept-on-purchase-papers` gives papers issued before the block one,
 from the supplier record as it stands when it runs (`copied: 'atMigration'`), and lists the papers whose supplier
 changed after they were issued.
+
+### Purchase orders sent by email
+
+**Send** emails the order's PDF through a connected mailbox, or downloads it and marks the order sent.
+
+1. The email is finished first: a missing recipient, a mailbox the person may not send from or a file over the size is said before anything is saved.
+2. One database step saves the order as sent, its line in the history and the message's row in the mailbox outbox ([Drafts and Undo Send](./inbox-and-mailboxes.md#drafts-and-undo-send)).
+3. The message goes right after that step. **Send** pressed twice, or again after a lost answer, sends one message.
+
+When the mailbox refuses the message, the page shows the reason and the order says again what it said before: one sent for the first time is a draft, and one sent before keeps its earlier sending. The same happens when the message is given up later, for example after Gmail was too busy three times. The order's history then says that the email could not be sent. An order that changed in between (cancelled, goods received) stays as it is.
 
 ### Purchase orders that wait for goods
 
@@ -177,7 +190,7 @@ One sum, the balance of the supplier's ledger, is behind every screen that says 
 - **Paid beyond what is owed.** A bill lowered by a debit note after it was paid counts as a minus: the supplier owes that much back.
 - **Set-offs recorded only on the business's account**, before set-offs settled bills, are taken off too, and are rows of the statement.
 - **Where it is read.** The suppliers list (**We owe**, and the **Owed money** filter), the supplier's page and its statement's last balance, the business list and page, a set-off, and the tiles of Purchase entries. **We owe suppliers** there adds what each supplier is owed; one who owes the company back is not netted against the others. For a person who works at some locations it counts the bills of those locations.
-- **Bills from before the books started** count at what was unpaid on that day ([Opening balances](./businesses-and-zones.md#opening-balances)). They are on the statement as **Opening bill**, age from their due day, and are paid from **Record payment**.
+- **Bills from before the books started** count at what was unpaid on that day ([Opening balances](./businesses-and-zones.md#opening-balances)). They are on the statement as **Opening balance**, age from their due day, and are paid from **Record payment**.
 - **Unpaid bills** (Stock › Reports) lists every bill with something left on it, self-invoices and opening bills included. Each opens its own page; an opening bill opens the supplier's.
 
 ## Paying small suppliers in time
@@ -236,29 +249,29 @@ A March bill posted in April is therefore in the 31 March value, as it is in the
 - **Units.** A product is sold by the piece or by the metre (`Product.soldBy`). Every stored quantity is a whole number of its unit: pieces, or tenths of a metre. `2.55 m` is refused; `42.5 m` is stored as `425`.
 - **Buckets.** On hand, held (on hand but not for sale), in orders (`reserved`: kept for orders and transfers) and free to sell (on hand − held − in orders). The shop reads only free to sell.
 - **Cost.** Before GST for a regular supplier, the full price for composition or unregistered suppliers; freight on a bill is shared across lines by value. Cost and stock value are sent only to holders of `stock.cost`.
-- **Sizes the books hold.** One voucher line holds at most `BOOKS_PAISE_MAX` paise (₹1,000 crore, `packages/contracts/src/common.ts`), a technical ceiling shared with the ledger. A purchase entry or order line takes at most `LINE_UNITS_MAX` stock units and `UNIT_PRICE_INR_MAX` a unit, a return line the same units, and a bill's freight and printed total at most the ceiling, so quantity × price stays exact. A purchase entry, a purchase order (with its estimated GST) or an expense bill whose total is more than the ceiling is refused at Save (`amount_too_large`, `expense_bill_too_large`).
+- **Sizes the books hold.** One voucher line holds at most `BOOKS_PAISE_MAX` paise (₹1,000 crore, `packages/contracts/src/common.ts`), a technical ceiling shared with the ledger. A purchase entry or order line takes at most `LINE_UNITS_MAX` stock units and `UNIT_PRICE_INR_MAX` a unit, a return line the same units, and a bill's freight and printed total at most the ceiling, so quantity × price stays exact. A purchase entry, a purchase order (with its estimated GST) or an expense bill whose total is more than the ceiling is refused at Save (`bill_too_large`, `order_too_large`, `expense_bill_too_large`).
 
 ## Settings › Purchases and stock
 
 `GET` and `POST /admin/settings/inventory`. A save carries the `updatedAt` it was read with (`expectedUpdatedAt`) and is refused `stale_version`, naming who saved first and when, once someone else has saved. Every change is a sentence in the audit log. The page holds:
 
-| Setting                | Who may change it | Notes                                                                                                                                            |
-| ---------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Who may do each step   | Super admin only  | Make the draft, check goods, post, record payment: anyone with the step's permission, or one role holding it                                     |
-| Second person per step | Super admin only  | Check, post and payment can each need a person other than the one before                                                                         |
-| Books closed up to     | Super admin only  | Nothing may be dated on or before it; moving it earlier asks first. Opening stock is dated its own posting day                                   |
-| Price-change warning   | `setting.edit`    | % above the last bill                                                                                                                            |
-| Margin floor           | `setting.edit`    | % after GST; lines under it warn                                                                                                                 |
-| Held stock reminder    | `setting.edit`    | Days before a held row turns yellow and reaches the bell                                                                                         |
-| Unpaid bill alert      | `setting.edit`    | Days after the bill date                                                                                                                         |
-| Default payment terms  | `setting.edit`    | For a new supplier                                                                                                                               |
-| Default delivery place | `setting.edit`    | The location a new purchase order delivers to, and where reorder-list orders go (`defaultDeliverToLocationId`; none: the default stock location) |
+| Setting                                                               | Who may change it | Notes                                                                                                                                                                                                                                           |
+| --------------------------------------------------------------------- | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Purchase entry steps: Who may do it                                   | Super admin only  | Make the draft, check goods, post, record payment: anyone with the step's permission, or one role holding it                                                                                                                                    |
+| Purchase entry steps: Must be a different person from the step before | Super admin only  | Check, post and payment can each need a person other than the one before                                                                                                                                                                        |
+| Books closed up to                                                    | Super admin only  | Reads and sets the month locks of purchases and stock ([Periods and locks](../accounts/periods-and-locks.md#books-closed-up-to)): a month's last day, from the books' first month to the last that is over. An earlier day, or none, asks first |
+| Price change warning                                                  | `setting.edit`    | % above the last bill                                                                                                                                                                                                                           |
+| Margin floor                                                          | `setting.edit`    | % after GST; lines under it warn                                                                                                                                                                                                                |
+| Held stock reminder                                                   | `setting.edit`    | Days before a held row turns yellow and reaches the bell                                                                                                                                                                                        |
+| Unpaid bill alert                                                     | `setting.edit`    | Days after the bill date                                                                                                                                                                                                                        |
+| Default payment terms                                                 | `setting.edit`    | For a new supplier                                                                                                                                                                                                                              |
+| Default delivery place for orders                                     | `setting.edit`    | The location a new purchase order delivers to, and where reorder-list orders go (`defaultDeliverToLocationId`; none: the default stock location)                                                                                                |
 
-"Super admin" is the `admin` operator tier. A change to the step rules or the books-closed date from anyone else is refused (403) and written to the audit log. A step role must hold the step's permission. A step whose role was deleted is closed until the super admin chooses again, so a deleted role never opens a step to everyone.
+"Super admin" is the Administrator role. A change to the step rules or the books-closed date from anyone else is refused (403) and written to the audit log. A step role must hold the step's permission. A step whose role was deleted is closed until the super admin chooses again, so a deleted role never opens a step to everyone. The closed day is not kept with these settings: the page also sends the day it showed (`booksClosedSeen`), and when a lock has moved that day meanwhile, or a page of an older version doesn't send it, a change of it is refused `period_lock_changed` and nothing on the page is saved.
 
 ## Purchases at a location
 
-Every purchase names one of the business's locations: a purchase order's **Deliver to** (`deliverToLocationId`), a purchase entry's **Received at** (`locationId`) and a purchase return's **Sent from** (`locationId`). The choices are the reader's active locations that hold stock, from `GET /admin/purchases/places` (any purchase permission or `setting.index`; no stock value). With one location, the choice is filled in and fixed.
+Every purchase names one of the business's locations: a purchase order's **Deliver to** (`deliverToLocationId`), a purchase entry's **Received at** (`locationId`) and a purchase return's **Sent from** (`locationId`). The choices are the reader's active locations that hold stock, from `GET /admin/purchases/places` (`index` or `create` of `purchase`, `purchase_order` or `purchase_return`, or `setting.index`; no stock value). With one location, the choice is filled in and fixed.
 
 | Document        | Where it starts                                                                                                  | What follows from it                                                                                                                                                   |
 | --------------- | ---------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -266,12 +279,16 @@ Every purchase names one of the business's locations: a purchase order's **Deliv
 | Purchase entry  | The order's Deliver to (`receive-draft` fills `locationId`), else the header's location, else the reader's first | On posting, the stock moves, the FIFO cost layers and the journal lines go there. Can change until the entry is posted.                                                |
 | Purchase return | The entry's Received at                                                                                          | Only the entry's pieces at that location can go back, whether the entry or a transfer brought them there; sending takes them out there and books the debit note there. |
 
-- **Tax.** A bill's GST follows the GSTIN that receives the goods, the registration the Received at location falls under by the books' one rule (`GstLocations.registrationOf`): its own GST registration when it has one (a store in Tripura gets IGST from a West Bengal supplier), else the home registration whose GSTIN is on Shop details, for a location in that registration's State. A location in another State with no registration of its own follows the home registration too. Composition is read on the same GSTIN. Where the company's GSTIN decides and no shop GSTIN is saved, the entry is refused `shop_gstin_needed` ("Save the shop's GSTIN in Settings › Shop details before entering purchases."); no State is assumed.
-- **Checks.** The API refuses a location that is inactive or holds no stock (`location_unknown`) and one outside the person's reach (`location_out_of_scope`); an entry with no Received at and no order to take it from is refused `location_required`. `GET /admin/purchase-returns/returnable?locationId=` counts on hand, held, in orders and what is left of the entry's pieces at that location, and names pieces that are at another location in its cap reason.
+- **Tax.** A bill's GST follows the GSTIN that receives the goods, the registration the Received at location falls under by the books' one rule (`GstLocations.registrationOf`): its own GST registration when it has one (a store in Tripura gets IGST from a West Bengal supplier), else the home registration, for a location in that registration's State. A location in another State with no registration of its own follows the home registration too. Composition is read on the same GSTIN. Where the company's GSTIN decides and no shop GSTIN is saved, the entry is refused `shop_gstin_needed` ("Save the shop's GSTIN in Settings › Shop details before entering purchases."); no State is assumed.
+- **Checks.** The API refuses a location that is inactive or holds no stock (`location_unknown`) and one outside the person's reach (`location_out_of_scope`); an entry with no Received at and no order to take it from is refused `received_at_required`. `GET /admin/purchase-returns/returnable?locationId=` counts on hand, held, in orders and what is left of the entry's pieces at that location, and names pieces that are at another location in its cap reason.
 - **Reorder list.** Orders made from the reorder list deliver to the default delivery place, else the default stock location.
 - **Records without a location.** Release migration `0022-purchases-at-a-location` gives every order, entry and return that names no location the default stock location, where its stock is counted, and sets the default delivery place to it when none is set.
 - **Supplier payments** post at the default stock location, on a day from the books' start to today; the bill's own day is never after today when the entry is posted ([The days a person gives the books](../accounts/general-ledger.md#the-days-a-person-gives-the-books)). A payment dated in a month shut for its part of the books follows the late-document rule: the refusal offers the first open day, the pay pop-up asks "Book it on _day_?" with the reason, and the payment is sent again with `bookOn`; the payment keeps its own day. Holders of Close and lock months post into a month closed for staff. A payment by transfer, UPI or cheque names the bank it leaves when the books have more than one (**Paid from**), and is booked to that bank; its bank shows on the entry's Payments tab, on its voucher and on the print. A supplier's refund on a return names the bank it arrived in the same way (**Received into**). A payment in cash names the cash it leaves where there are several, and above the day's limit for one person asks for an exception or "paid anyway" first ([Cash paid to one person](../accounts/cash.md#cash-paid-to-one-person)).
 - **A late entry's page.** A posted entry whose entry in the books is dated another day than the goods were received, or whose input tax waited for the first unfiled return, says so under its title (`PurchaseEntryRead.booked`, read from its vouchers each time the entry is read).
+- **A draft keeps the days it is given**, also a day to come or one in a locked month, so staff can write down goods that came ten days ago. Posting judges both days: goods received after today are refused (`received_in_future`), and a shut month offers the first open day.
+- **Where a bill goes, in two lines.** Under **Goods received on**, and under a posted entry's title, `PurchaseTwoPlaces` is said in words: **Books**, the day the goods came, with that month's accounts open; **GST credit**, the month whose GSTR-3B claims it, with the reason when an earlier month's return is already filed. The form asks `GET /admin/purchases/entries/two-places` again at each day, supplier and location picked; nothing is stored. A draft's calendar holds every day from the books' start to today, whoever writes it, and the lines are said for all of them; how far back a person may date an entry is judged at **Post to stock** ([Date rules](./date-rules.md#how-a-day-is-judged)).
+    - The books' line is left out when the day's month is shut to the person (posting offers the first open day) or before the books are set up. Once that month is shut, the line under a posted entry doesn't call it open.
+    - The credit's line is left out when there is none: a supplier who isn't registered as regular, a buying GSTIN under composition, or a bill whose last day to claim is over. A quarterly GSTIN's return is named by its quarter's last month. A bill a return has claimed names that return.
 
 ## Pieces moved between locations
 
@@ -292,6 +309,21 @@ the place they arrive. Those layers keep the entry and the line the pieces were 
 - **Transfers received before the link was kept** get it from release step `0112-transferred-pieces-entry`, worked out
   from the transfer itself. Two layers of one transfer line with the same age, cost, GST rate and pieces that came from
   different entries can't be told apart: they stay without the link and the step names them.
+
+## What a purchase return gives back
+
+A return gives back what the supplier's bill charged for its pieces, in the bill's own figures (core `computeReturnTotals`):
+
+- **Value:** the line's value before GST with its share of the freight.
+- **GST:** what the bill charged on both, each at its own rate. It is the same for a buyer who can't claim the GST, such
+  as a company under composition: the supplier credits the GST it charged, and the books take it out of the cost the
+  goods went in at.
+- **In parts:** each part takes its share of what the returns in force left of the line, in every column, and the last
+  pieces take all of it. So a line that goes back piece by piece gives back exactly what the bill charged for it.
+- **When it is worked out:** on the form, and once more in the transaction that sends the return or writes it off
+  (`returnByItsBill`). Returns that were sent, settled or written off count; drafts and cancelled ones do not.
+
+The bill's own round off is not part of any return.
 
 ## One supplier credit note for several returns
 
@@ -363,12 +395,12 @@ A sent purchase return can be cancelled while nothing is settled on it. **Cancel
 Its pop-up's checks come from `GET /admin/purchase-returns/:id/undo?on=<day>` (`PurchaseReturnUndoService.checks`):
 
 - **Settled with the supplier?** Any settlement refuses it: their credit note, a refund, a later bill or a write-off (`purchase_return_undo_settled`).
-- **Books for the day.** The purchases part of that month must be open, with no GSTR-3B or CMP-08 filed for the registration the debit note posted under (`LedgerService.dayOpenFor`), and the stock books not closed up to the day (`booksClosedUpTo`). Refused with `purchase_return_undo_books_locked`.
+- **Books for the day.** The purchases part of that month must be open, with no GSTR-3B or CMP-08 filed for the registration the debit note posted under (`LedgerService.dayOpenFor`). Refused with `purchase_return_undo_books_locked`.
 - **The cost layer they left from** must still be there for goods that never left (`purchase_return_undo_layer_gone`).
 
 `POST /admin/purchase-returns/:id/undo` makes the same refusals, and refuses a return that isn't sent (`purchase_return_undo_not_sent`).
 
-- **The goods never left** (today): each line goes back onto the cost layers it left from (`releaseFifo`; the return's line keeps them in `drawn`) at the place it left, held again when it came from a hold (the hold reopened, or its quantity restored).
+- **The goods never left** (today): each line goes back onto the cost layers it left from (`releaseFifo`; the return's line keeps them in `drawn`) at the place it left, held again when it came from a hold: an open hold has this return's pieces added, and one that closed since (returned, released or written off) opens again with only these.
 - **Goods sent back by the supplier** (the day they arrived, from the day sent to today, on the admin's date picker; Arrived at, one of the reader's stock locations; courier and docket): an inward move and a `return_restock` layer at the same cost, dated the day they arrived, which keeps the entry and line they were bought on, so they can be returned again. A claim for goods that never came, or the goods check's own pieces, moves no stock, so this answer is greyed for them.
 
 Either way, in one transaction:
@@ -409,9 +441,11 @@ Stock › All stock (`GET /admin/stock`, `StockService.list`) shows one row per 
 | In orders     | Pieces kept for orders that are not invoiced yet                                                                                                                                                                                      |
 | Free to sell  | On hand less held and kept for orders                                                                                                                                                                                                 |
 | Sold, to ship | Pieces sold on a tax invoice that no parcel has taken (`soldToShip`). They left On hand on the invoice's day, so they are in none of the other columns, although the pieces are still in the building until the courier collects them |
-| Status        | In stock, Low stock, Out of stock or Made to order                                                                                                                                                                                    |
+| Status        | In stock, Low stock, Out of stock or Made to order, by Free to sell. The Low and Out tiles, buttons and the reorder list count the same way                                                                                           |
 | Value at cost | On hand at the cost of its layers, for a reader who may see cost                                                                                                                                                                      |
 | Last received | The day of the newest cost layer with its age under it, and the oldest piece's age when an older piece is still there (red past 180 days)                                                                                             |
+
+**Free to sell** means the same everywhere in the admin: this list with its tiles and buttons, Stock by location, the reorder list, the Adjust window and its line in the log, Product Stock Report on the home Dashboard, and Running out soon in Insights. The shop's own figure, which its badges and its Back in stock date follow, also leaves out the free pieces at locations whose stock stays off the website (`websiteFreeToSell`).
 
 **Being checked** (`beingChecked`) is the pieces on a started stock-out note (printed, or with a piece marked) that is still open; a piece left out is not counted. They are inside On hand and In orders. **Sold, to ship** is worked out by core's `soldToShip` each time the list is read: for every order that is Placed, Processing, Packed, Shipped or Out for delivery and has a stock-out note that became a tax invoice, the pieces that note sold, less the pieces of the same line already in a parcel. Nothing is stored for either figure, so they cannot differ from the notes and parcels. The **Sold, to ship** button keeps the list to items with such pieces and shows how many pieces there are (a cut of fabric counts as one). The export carries both figures and the oldest piece's age.
 
@@ -439,6 +473,7 @@ With a location, `GET /admin/stock?locationId=` answers that location's figures:
 - **Judged where it happens.** The API refuses or allows a write-off, addition, hold or release on its location's own on hand, held and kept for orders; an item never split by location counts as the default stock location's. A request is judged again as it is approved, on the stock of the place it was asked for: 10 pieces at the warehouse never cover 2 that have left the store.
 - **The place's own row has the last word.** Whatever takes pieces out of a place (a write-off, a hold, a count's shortage, a return to a supplier, the void of an entry, a transfer keeping or sending them) moves them with `guardLocation`: in the transaction, the place's `locationStock` row covers the move or refuses it. Two approvals at one moment for the same last pieces: one goes through. The refusal (`stock_short_here`) says how many are there now: "Gariahat store has 0 of ST-TNT-01 free now: 0 on hand, 0 held and 0 kept for orders. Nothing was changed."
 - **Holds have a place.** A hold keeps its location (`StockHold.locationId`): an adjustment's, a transfer that arrives damaged at the receiver, a customer return where it came back. A release or a write-off of held pieces happens where its hold is (a hold with no location: the default stock location), and `GET /admin/stock/items/:variantId/holds?locationId=` lists the holds at one location.
+- **A hold's pieces leave it once.** The step that takes pieces from a hold (a release, a write-off of held pieces, a return to the supplier) reads the hold inside its transaction and judges it there. Of two at the same moment, the second is refused when the hold is closed (`adjust_hold_closed`, `hold_closed`) or holds fewer pieces than it takes (`adjust_over_hold`, `return_pieces_moved`), and nothing moves. What an item says it holds is always what its open holds add up to.
 - **One item's page.** Someone who doesn't work at every location sees the cost layers at their own locations only, and no company value or cost breakdown.
 - **Held stock by location.** Stock › Held stock has the same **Location** choice first in its row, starting on the header's location and changed on the page only. `GET /admin/stock/held?locationId=` lists the holds kept there (the default stock location also lists holds with no location), with the counts per reason, and answers `scope` (`locationId`, `inReach`). At a location the reader doesn't work at, the page shows the same view-only note and no Release, Return to supplier or Write off.
 - **A link to a location's stock.** `/stock?location=<id>` opens All Stock on that location (the stock panel on an order card links its store names this way).
@@ -466,7 +501,15 @@ The shop sells only free stock at the active locations that hold stock and ship 
 
 ## Settings › Shop details
 
-`GET`, `PUT /admin/settings/shop-details` and `GET /admin/settings/shop-details/impact?gstin=`. One record (`shopDetails`, `_id: 'shop'`) holds how the shop names itself on business documents: legal name, trade name, GSTIN, address, city, PIN code, phone and email. Purchase orders, goods receipts and debit notes print it; tax invoices and delivery challans use the same details. Names and addresses print as saved, never translated. When a field is left, the names start each word with a capital and the address and city do too, keeping linking words such as near, opposite and the small ([Capitals in names and addresses](../business-flows/addresses-and-geo-data.md#capitals-in-names-and-addresses)); a supplier's names, address and city get the same.
+`GET`, `PUT /admin/settings/shop-details` and `GET /admin/settings/shop-details/impact?gstin=`. The page shows how the shop names itself on business documents. The **phone** and the **email** are typed here; the rest is typed on one page each and shown here as text with the way there ([When a detail changes](./detail-changes.md#each-detail-is-typed-in-one-place)):
+
+| Shown                                     | Changed in                       |
+| ----------------------------------------- | -------------------------------- |
+| Legal name, trade name, PAN               | **Settings › Company**           |
+| GSTIN and its State                       | **Settings › GST registrations** |
+| Address (the principal place of business) | **Settings › Locations**         |
+
+One record (`shopDetails`, `_id: 'shop'`) holds the phone, the email, the home registration (`registrationId`) and the principal place (`locationId`). Every read of the shop's details goes through its repository, which adds the names, the GSTIN and the address from where they are typed (`shopDetailsNow`), so a purchase order, a goods receipt and a debit note print what those pages say. Names and addresses print as saved, never translated.
 
 | Who                                                   | What they get                                                                                                                        |
 | ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
@@ -474,13 +517,14 @@ The shop sells only free stock at the active locations that hold stock and ship 
 | `setting.index` without it                            | The same page read only, with a note naming the permission. A `PUT` from them is refused (403) and written to the audit log          |
 | One person who needs it without the rest of a role    | A small role holding only `shop_details.edit`, added on the user's page (the Roles block explains this); the same works for any code |
 
-- **Checks.** GSTIN format, State code and check digit (the wrong last character is named), a 6-digit PIN code that does not start with 0, a phone of 8 to 15 digits, and an email that reads as one. The page checks as it is typed; the API checks again.
-- **Home State.** The GSTIN's State is the home State for purchase tax: suppliers in the same State charge CGST + SGST, the rest IGST. Until a GSTIN is saved there is no home State: `homeStateCode` and `homeStateName` are null, the State box is blank, saving a supplier or a purchase entry whose tax depends on it is refused `shop_gstin_needed`, the supplier form's GSTIN line names the State without a tax (`taxType` null from the GSTIN check), and the purchase register's place of supply is blank. When a save sets or moves the State, every registered supplier whose tax type changes is worked out again at once, draft entries take it on their next save, and posted entries never change.
-- **Confirmation.** A new GSTIN or legal name asks first, showing old → new, the State ("none" before the first GSTIN), which suppliers move between CGST + SGST and IGST (from the impact call), and that documents already sent keep their details. A first GSTIN saves without asking when there was no home State yet or it is in the home State. Address, phone and email never ask.
+- **Checks.** A phone of 8 to 15 digits, and an email that reads as one. The page checks as it is typed; the API checks again.
+- **Home State.** The GSTIN's State is the home State for purchase tax: suppliers in the same State charge CGST + SGST, the rest IGST. Until a GSTIN is saved there is no home State: `homeStateCode` and `homeStateName` are null, the State box is blank, saving a supplier or a purchase entry whose tax depends on it is refused `shop_gstin_needed`, the supplier form's GSTIN line names the State without a tax (`taxType` null from the GSTIN check), and the purchase register's place of supply is blank. When the home registration takes a GSTIN of another State, every registered supplier whose tax type changes is worked out again at once, draft entries take it on their next save, and posted entries never change.
+- **Another GSTIN.** The home registration's form on **Settings › GST registrations** asks before it takes another GSTIN, showing old → new, the State ("none" before the first one), which suppliers move between CGST + SGST and IGST (from the impact call), and that documents already sent keep their details. Once papers carry the GSTIN it stays, and the new one is added as another registration. Phone and email never ask.
 - **Forms that start from it.** A new business, supplier or location starts its State at the home State read here (`GET /admin/settings/shop-details`, for readers with Settings access); it starts empty while there is none, and an edit keeps its own State.
 - **Saving over a newer copy.** Each save carries the `updatedAt` it was read with; a save over a newer copy is refused (409) naming who saved and when.
-- **Documents keep what they printed.** A purchase order stores the shop lines it was sent with (`shopSnapshot`); its PDF always prints that copy, and a re-send keeps the first one. Drafts print the details as they are at the time. Until shop details are first saved, documents print the Brand Kit's shop name and whatever the purchases settings held.
-- **Audit.** Each save writes one sentence with every field's old and new value and whether the State changed; a State change adds a sentence naming how many suppliers moved.
+- **Documents keep what they printed.** A purchase order stores the shop lines it was sent with (`shopSnapshot`); its PDF always prints that copy, and a re-send keeps the first one. Drafts print the details as they are at the time. Until the company is set up, documents print the Brand Kit's shop name.
+- **A supplier saved in the same moment.** A supplier's tax type is worked out from the home State inside the supplier's own save, which takes a turn with a change of the home State: whichever is saved second sees the first, so no supplier keeps the tax type of the old State.
+- **Edit log.** Each save writes one sentence with the old and the new phone and email. A home State that moves is a line of its own, naming how many suppliers moved.
 
 ## Stock adjustments
 
@@ -492,7 +536,7 @@ Adjust stock takes pieces out, adds them, or holds and releases them. A write-of
 - **When it applies.** In one transaction: the `SA/…` number is taken first (the stock ledger row and an added cost layer carry it), the stock moves, and one journal voucher posts: stock loss against stock in hand at cost for a write-off (the reverse for an addition), plus the input tax taken back for damage, loss, free samples, recounts and other write-offs (s.17(5)(h)). The tax is the cost at the oldest layers times the item's GST rate for its HSN; an HSN with no rate reverses nothing. Before the books are set up the number is taken and nothing posts. The adjustment keeps its number, outcome, input tax reversed, journal voucher and what it changed (on hand before and after, and the cost layers drawn or made with their source documents).
 - **Its page.** `/stock/adjustments/:id` shows Details, the edit log (asked, approved or made, the voucher posted, reversed) and What it changed: stock ledger, cost layers, stock reports and input credit. Cost, value and input tax show only with `stock.cost`. Print uses Settings › Document formats › Stock adjustment. Stock history and the Approvals list link to it.
 - **One decision at a time.** Approve, Reject and Reverse first take the request inside their transaction (`AdjustmentRequestRepository.claim`: only while it is still pending, or applied and not reversed). Two people (or a double click) at the same moment get one result; the other is refused `already_decided` or `adjustment_already_reversed`, and the stock moves once.
-- **Reverse.** A super admin reverses a posted adjustment with a reason: an opposite adjustment with its own `SA/…` number, a voucher reversing the original's, and the original marked reversed (it stays as it was). Written-off pieces come back at the cost they left at. A reversal isn't reversed again, and reversing an addition whose pieces have since left is refused (`stock_moved_meanwhile`).
+- **Reverse.** A super admin reverses a posted adjustment with a reason: an opposite adjustment with its own `SA/…` number, a voucher reversing the original's, and the original marked reversed (it stays as it was). Written-off pieces come back at the cost they left at, and added ones leave the cost layer the adjustment made, so stock value and the books change by the same amount. A reversal isn't reversed again, and reversing an addition whose pieces have since left is refused (`stock_moved_meanwhile`).
 
 | Route                                       | Permission                      | Does                                   |
 | ------------------------------------------- | ------------------------------- | -------------------------------------- |
@@ -504,6 +548,8 @@ Adjust stock takes pieces out, adds them, or holds and releases them. A write-of
 
 A count's Missing, Found and Net boxes (`StockCount.totals`), the counts in Approvals and the count's approval request (`countSummary`) keep pieces and fabric apart, since a piece and a tenth of a metre never add up: `missingPieces` and `missingTenths`, `foundPieces` and `foundTenths`, `netPieces` and `netTenths` (in the request, `missing` and `found` are pieces, beside `missingTenths` and `foundTenths`). The screens word them by what differs: pieces only ("4"), in metres when only fabric does ("1.5 m"), and side by side when both do ("4 pieces and 1.5 m"). Money is the one total across both. A count's page works its totals out again from its lines, so a count whose stored totals do not split pieces from fabric reads correctly; its posting in the books goes line by line as an `SA/…` stock adjustment (see Stock adjustments).
 
+The line above the review calls a match only an item that was counted and did not differ. With items left uncounted it says how many were counted, how many were not, how many match and how many differ.
+
 ## Stock counts by location
 
 A count names where it is taken (`StockCount.locationId`): its expected quantities are that location's
@@ -511,9 +557,13 @@ stock, and only that location's movements while counting change them. "Every loc
 stock together. Count where offers the reader's own locations from `GET /admin/stock/places`, starting on the one
 All Stock came from, else (for someone who works at only some) the header's or their first; "Every location" only
 for someone who works at every one. The API refuses a location outside the starter's reach
-(`location_out_of_scope`) and every location from anyone else (`location_required`). Accounts › Reports › CARO 3(ii)(a) filters and exports by location
+(`location_out_of_scope`) and every location from anyone else (`count_place_required`). Accounts › Reports › CARO 3(ii)(a) filters and exports by location
 (`?locationId=`). How a year's stock is settled at its close is described in
 [Year close](../accounts/year-close.md#the-year-end-stock).
+
+**A list of SKUs** takes any item that holds stock, found by its SKU, its name or a scan. A discontinued item is taken
+too, because its pieces may still be on the shelf; purchase entries and purchase orders refuse one. A product with colours
+or sizes is picked by the SKU of the piece, a line for each. A bundle has no stock of its own and can't be counted.
 
 Sales during the count are added back to the expected figure, but for a line already counted only what moved before
 it was counted (its `countedAt`): a piece sold after the counter saw the shelf left with the sale, so it is no surplus.
@@ -557,16 +607,30 @@ A count's own entries are turned round only by the count, never one by one on th
 - **None found for the rest**: `POST /admin/stock-counts/:id/zero-lines` counts every line not counted that the
   books expect nothing on as nought, in one logged step, by the person doing it (`zeroLinesConfirmed`: who, when, how
   many). Lines with stock in the books, below nought too, still need counting; with nothing left to confirm it is
-  refused `no_empty_lines`. A count of a large catalogue therefore needs no nought typed on each empty line.
+  refused `no_empty_lines`. A count of a large catalogue therefore needs no nought typed on each empty line. The open
+  count answers how many such lines are left (`emptyLines`, a number only, so a blind count gives nothing away by item).
+  The count page shows the button **None found for the rest** while there are any, asks first with that number, and then
+  says under the progress bar how many were counted so, by whom and when.
 - **Lines not counted**: Finish and Post answer `warning` (`lines_uncounted` with the number). On a count of
   everything near an open year's end (within the distance, see [Year close](../accounts/year-close.md#the-year-end-stock))
   they need a reason (`reason`, refused `count_uncounted_reason` without one), kept as `uncountedReason`; a reason
   given at Finish serves at Post. A count with stocked lines not counted never settles a warehouse at the year end.
+  **Done counting** with items left uncounted says how many, and that their stock stays as the books have it, then asks
+  why: needed on such a year-end count, optional on any other. The review shows the reason with who gave it and when
+  (`uncountedGiven`).
+- **What the page asks by**: until it is posted, a count answers `nearYearEnd`, the end of the open year it was taken
+  near: the year, its last day, the year after it, how many days between, whether that is within the distance, and
+  whether uncounted lines need a reason. It is worked out on each read and never kept.
 - **A count after a year's end**: when the count was taken after the end of a year that is still open, Post
   chooses where its differences go (`differencesTo`): the closing year, dated its last day (the default within the
   distance), or the new year. A reason (`yearEndReason`) is needed for the new year within the distance and for the
   closing year beyond it; a choice for any other count is refused `count_not_after_year_end`. The count keeps the choice
-  (`yearEnd`: the year, its last day, the choice, the reason, who and when).
+  (`yearEnd`: the year, its last day, the year after it, the choice, the reason, who and when). **Approve and post** asks
+  it in a pop-up when the count has differences, with the usual choice picked and a reason box for the other one. The
+  posted count says where they went.
+- **One step each**: "None found for the rest", Done counting and Count again each read the count, save it and write
+  their log line in one transaction. Pressed twice they are done once, and a figure somebody saves at the same moment is
+  kept or refused, never lost (`stock-count-steps-replica-set.test.ts`).
 - **Booked to the closing year**: the stock moves when the count posts, and the books are dated the year's last day:
   the `SA/…` number from that year's series and each item's stock voucher as a year-end adjustment, which may go into a
   month locked or closed for ordinary entries when the person posting holds `accounts.lock` (`yearEnd.mayPostLocked`).
@@ -574,9 +638,41 @@ A count's own entries are turned round only by the count, never one by one on th
   (`purchaseItcReversal`) in the first GST month from the year's end whose return for the location's GSTIN is not
   filed and whose purchases are open: dated the year's last day in its own month, that month's last day, or the count's
   own day. It names the count, and a filed month refuses it, so it never lands in a filed return.
-- **A late goods receipt**: `StockCountsService.countedSurplus(variantIds, receivedOn, locationId)`
-  lists the surplus posted counts found on the items from the receipt's day at its location (or every location): the
-  pieces a receipt dated on or before a count but entered after it would add a second time.
+
+## A bill entered after a stock count
+
+Goods can reach the shelf before their bill is entered. A count posted in between finds them **over**: pieces the books
+don't know. When the bill is posted, `LateReceipts` compares its good pieces, item by item, with the posted counts of its
+location and of every location, from the day the goods came (core `receiptAgainstCounts`). The day compared is the day the
+item's line was counted.
+
+| The count                                              | The bill's pieces                                                                                                                  |
+| ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
+| Found some of them over                                | Take the place of those pieces: stock stays as counted, at the bill's cost, and the count's gain on them is turned back            |
+| Didn't see them, or not all of them                    | Come into stock. The item goes on **Items to count again** on Stock counts. Nothing is written off unless a person approves a loss |
+| Was on the very day the goods came and found some over | Posting asks **Were these … counted?** The day alone can't say which was first. Without an answer it is refused `say_if_counted`   |
+
+- **Before posting.** `GET /admin/purchases/entries/:id/post-preview` gives `counts`: each count the goods meet, what it
+  found over, what the bill takes of it, what it didn't see and the gain turned back. `?counted=true` or `false` is the
+  answer for goods of the count's own day; `PurchasePost.counted` carries it to the posting.
+- **Stock.** The count's cost layer gives the pieces up on the count's own day, and the bill's layer holds them from the
+  day the goods came. Pieces sold in between went out at the count's cost: the bill's layer stands in for them from the
+  day of posting. A move of the same units with the reason count correction keeps the item's stock ledger true.
+- **What found pieces are valued at.** The item's newest known cost (core `latestKnownCostINR`), in the count's review and
+  in its posting. Pieces found before any cost was known stand at nothing, and give no cost to pieces found later.
+- **Books.** The count's gain is turned back on the count's day (a closing year's last day, while that year is open and
+  the person may post there), else on the first open day after it. The sold pieces' difference in cost goes to **Cost of
+  goods sold** on the day of posting. Both are entries of the purchase entry, one pair for each count.
+- **Kept on both papers.** The entry's `againstCounts` and the count line's `cameWith` name each other and say how many
+  pieces and what gain. The count's own figures stay as counted.
+- **Voiding the entry** gives the count its pieces and its gain back, dated the day of the void. **Reversing the count**
+  takes out only the pieces no bill has taken; a count whose pieces all came with bills is refused
+  `count_taken_by_bills`.
+- **Items to count again** (`GET /admin/stock-counts/again`) lists each item with the bill and the count that missed it.
+  **Count them** opens a count of just those items at that location. A count posted at the location, or of every location,
+  that has the item takes it off the list; reversing that count puts it back.
+- **One at a time.** Posting a bill that met a count and posting a count take turns, so neither goes by figures the other
+  is changing.
 
 ## Back in stock
 
@@ -602,13 +698,23 @@ It also never starts for a product's first stock (no units received before) or f
 
 ## Opening stock
 
-`/opening-stock` reads a CSV with the headings SKU, Quantity (pieces, or metres for fabric), Cost each, Received on (`2026-03-14` or `14/03/2026`; empty means today) and Note. `POST /admin/opening-stock/check` sorts every row into Ready, Cost missing, Unknown SKU, Already has stock, Wrong quantity, Date after today or SKU twice in the sheet, and returns the number the load would get. A missing cost can be typed in the row. Posting (`POST /admin/opening-stock`, with a request key) is allowed only when every row is ready, once per SKU.
+`/opening-stock` reads a CSV with the headings SKU, Quantity (pieces, or metres for fabric), Cost each, Received on (`2026-03-14` or `14/03/2026`, up to the day before the books start; empty means that day) and Note, kept in full. `POST /admin/opening-stock/check` sorts every row into Ready, Cost missing, Unknown SKU, Already has stock, Wrong quantity, Date wrong or SKU twice in the sheet, and returns the load's day and the number it would get. A missing cost can be typed in the row. Posting (`POST /admin/opening-stock`, with a request key) is allowed only when every row is ready, once per SKU.
 
-The received date only places pieces in the ageing bands; the load's number and stock moves are dated the posting day, so a received date may lie before the books-closed date. Posting moves stock only: it makes no voucher. The load is placed at the default stock location, on its cost layers and its moves alike. Layers and moves saved with no location are placed at the default stock location by migration 0023 and again by the first stock move after every API start (`LocationStockMovement`, `placeUnlocatedStock`), so none stays unplaced.
+**Its day.** Opening stock is what the shop held when the books started, so a load stands on the day before the books start (`booksStartOn`, Settings › Company), whenever it is keyed: its stock moves, its cost layers and the year its number counts in. The load's list keeps who posted it and when. With no start day set, checking and posting are refused with a sentence that names Settings › Company.
+
+- **Received on** is the day the goods came, by the [date rule](./date-rules.md) `openingStock.receivedOn`: any day up to that day, with no first day. It places the pieces in the ageing bands and in the order they are sold, oldest first. A later day shows as Date wrong: those goods belong on a purchase entry.
+- **A branch opened later** gets its goods by a stock transfer or a purchase entry, on their real day. An item that has ever had stock or a movement, at any location, is refused here.
+- **When the start moves later or earlier**, every load's day, moves, layers and the rows left blank move with it in the same transaction (`OpeningStockDays`). Numbers already given stay. A start on or before a received day typed on a load is refused, with the number of such rows.
+- **A closed or signed-off first year** takes no more opening stock. Month locks don't stop a load. A load posted while the year is being closed is counted in what the close checked, or is refused.
+- **Loads keyed before loads had a day of their own** stand on their keying day until a person runs the [opening stock release step](../deployment/release-steps.md#opening-stocks-day).
+
+**Its paper** names each item as it was when the load was posted: the title, the options and the unit are kept on the load's rows (`rows.item`), so a product renamed or sold by another unit later changes no posted paper. A load from before they were kept prints what its items are called today.
+
+Posting moves stock only: it makes no voucher. The load is placed at the default stock location, on its cost layers and its moves alike. Layers and moves saved with no location are placed at the default stock location by migration 0023 and again by the first stock move after every API start (`LocationStockMovement`, `placeUnlocatedStock`), so none stays unplaced.
 
 **Opening stock in the books.** The load's pieces and cost layers come from this page; their value reaches the books only through the opening balances (Accounts › Bring your books in), keyed apart. `GET /admin/opening-stock/books` (`stock.opening` and `stock.cost`) ties the two: every posted load at cost against Stock in hand (every ledger under the Stock-in-hand group) at the end of the day before the books start (`booksStartOn`), with the difference and whether they agree to the paisa. Without a start day nothing is compared.
 
-Each load counts as stock received for its products: posting adds its units (pieces, or tenths of a metre) to the product's `lifetimeUnitsReceived`. The shop's badges read that figure. A product that has only ever held one unit shows no "Only N left", and Back in stock starts only for a product that has received units before. A load never sets the back-in-stock date, because the shop always had those pieces.
+Each load counts as stock received for its products: posting adds its units (pieces, or tenths of a metre) to the product's `lifetimeUnitsReceived`, in the same transaction, as posting a purchase entry does. Voiding an entry takes its units off again. Two that post at once both count. The shop's badges read that figure. A product that has only ever held one unit shows no "Only N left", and Back in stock starts only for a product that has received units before. A load never sets the back-in-stock date, because the shop always had those pieces.
 
 On a local database, `pnpm --filter @saha-textile/api seed:local-opening-stock -- --i-am-local` moves the demo catalogue's typed stock into opening-stock loads with a demo cost (55% of the selling price unless `--cost-pct` says otherwise). A second run changes nothing.
 
@@ -631,4 +737,3 @@ On a local database, `pnpm --filter @saha-textile/api seed:local-opening-stock -
 
 - No rule covers a cut that would leave a scrap shorter than the shortest cut.
 - A self-invoice has no supplier bill number, and a petty cash payment with no GST bill names no supplier: neither is in the register beyond the bill photo. Each asks why when it looks like one already made ([Self-invoices](../accounts/self-invoices.md#self-invoice), [Petty expenses](../accounts/cash.md#petty-expenses-and-refills)).
-- A purchase entry does not read `countedSurplus`: a receipt dated on or before a posted count and entered after it adds its pieces in full.

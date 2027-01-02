@@ -16,6 +16,7 @@
 	</div>
 	<app-table
 		[tableConfig]="tableConfig()"
+		[reading]="query"
 		[searchPlaceholder]="'biz_search_placeholder'"
 		(tableChanged)="onTableChange($event)"
 		(rowClicked)="view($event)"

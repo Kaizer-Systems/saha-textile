@@ -15,6 +15,7 @@ import { payingCash } from './cash-memory';
 import { NO_OPENINGS } from './no-openings';
 import { refusalsInWords } from './refusals-in-words';
 import { dayChecks } from './day-checks';
+import { changeThrough } from './change-through';
 
 refusalsInWords('pur_problem_');
 
@@ -141,8 +142,9 @@ interface Options {
 	vouchers?: Row[];
 	orders?: Row[];
 	products?: Record<string, Row | null>;
-	variants?: Record<string, Row[]>;
-	/** Products had nothing free before posting (the first read of each). */
+	/** What the shop has of each product's one variant. */
+	variants?: Record<string, { quantity: number; held?: number; offWebsite?: number }>;
+	/** The shop had nothing of them before posting (the first read of each). */
 	emptyBefore?: boolean;
 	moveFails?: unknown;
 	payables?: Row[];
@@ -172,18 +174,26 @@ function setupEntries(o: Options = {}) {
 	const saved: Row[] = [];
 	const orderSaves: Row[] = [];
 	const returnSaves: Row[] = [];
-	const removedReturns: string[] = [];
+	const removedReturns: unknown[] = [];
 	const moves: Row[] = [];
 	const layers: Row[] = [];
 	const remembered: unknown[] = [];
 	const paymentSaves: Row[] = [];
 	const productSaves: Row[] = [];
+	const received: unknown[] = [];
+	const rowsOfProducts = new Map<string, Row | null>(Object.entries(o.products ?? {}));
+	const productOf = (id: string) => {
+		const row = rowsOfProducts.get(id);
+		return row === undefined ? { id, lifetimeUnitsReceived: 0, backInStockAt: null } : row;
+	};
+	const variantsOf = (productId: string) => {
+		const stock = o.variants?.[productId];
+		return stock ? [{ id: `v_${productId}`, status: 'live', stock }] : [];
+	};
 	const outbox: unknown[] = [];
-	const readBefore = new Set<string>();
 	const settings = {
 		stepRules: { checkByDifferentPerson: false, postByDifferentPerson: false, paymentByDifferentPerson: false },
 		numberFormats: { purchaseEntry: 'PE/{fy}/{seq6}' },
-		booksClosedUpTo: null,
 		...o.settings,
 	};
 	const books = {
@@ -232,7 +242,7 @@ function setupEntries(o: Options = {}) {
 			{
 				forEntry: async () => o.returns ?? [],
 				save: async (doc: Row) => void returnSaves.push(doc),
-				remove: async (id: string) => void removedReturns.push(id),
+				remove: async (id: string, context: object) => void removedReturns.push([id, context]),
 			} as never,
 			{
 				forEntry: async () => payments,
@@ -241,13 +251,6 @@ function setupEntries(o: Options = {}) {
 			} as never,
 			{ remember: async (...args: unknown[]) => void remembered.push(args) } as never,
 			{
-				variantsOfProduct: async (productId: string) => {
-					if (o.emptyBefore && !readBefore.has(productId)) {
-						readBefore.add(productId);
-						return [];
-					}
-					return (o.variants ?? {})[productId] ?? [];
-				},
 				layersForEntry: async () => o.layers ?? [],
 			} as never,
 			{
@@ -265,11 +268,17 @@ function setupEntries(o: Options = {}) {
 			// The number allocator's answers: the entry's own number, and the one the next entry would get.
 			{ issue: async () => 'PE/26-27/000007', preview: async () => 'PE/26-27/000008' } as never,
 			{
-				findById: async (id: string) =>
-					o.products && id in o.products
-						? o.products[id]
-						: { id, lifetimeUnitsReceived: 0, backInStockAt: null },
-				save: async (product: Row) => void productSaves.push(product),
+				findById: async (id: string) => productOf(id),
+				addReceived: async (id: string, units: number, context: object) => {
+					received.push([id, units, context]);
+					const row = productOf(id);
+					if (row)
+						rowsOfProducts.set(id, {
+							...row,
+							lifetimeUnitsReceived: Number(row['lifetimeUnitsReceived']) + units,
+						});
+				},
+				change: changeThrough((product: Row) => productSaves.push(product)),
 			} as never,
 			{
 				build: async (write: unknown, existing: Row | null) => {
@@ -300,6 +309,7 @@ function setupEntries(o: Options = {}) {
 					}
 				},
 				inTransaction: <T>(work: (context: object) => Promise<T>) => work({}),
+				adding: <T>(_kind: string, work: (context: object) => Promise<T>) => work({}),
 				today: () => TODAY,
 				activity: async (type: string, ids: string[]) => [{ type, ids }],
 			} as never,
@@ -329,6 +339,10 @@ function setupEntries(o: Options = {}) {
 		// The supplier as posting reads it, to keep on the goods receipt.
 		supplierStore: { findById: async () => SUPPLIER },
 		dates: dayChecks({ now: `${TODAY}T06:00:00.000Z` }),
+		variants: {
+			listForProduct: async (productId: string) => (o.emptyBefore ? [] : variantsOf(productId)),
+			listInStep: async (productId: string) => variantsOf(productId),
+		},
 	});
 	return {
 		service,
@@ -344,6 +358,7 @@ function setupEntries(o: Options = {}) {
 		remembered,
 		paymentSaves,
 		productSaves,
+		received,
 		outbox,
 		books,
 	};
@@ -389,6 +404,8 @@ describe('drafts', () => {
 		const { service } = setupEntries();
 		expect(await service.get('pe_1', viewer)).toMatchObject({ id: 'pe_1' });
 		expect(await refusal(service.get('pe_x', owner))).toEqual(['purchase_entry_not_found']);
+		// Without the reader of the two places, the form says nothing of them.
+		expect(await service.twoPlaces({ billDate: '2026-11-20' } as never, owner)).toBeNull();
 	});
 
 	it('makes a draft, empty or with lines, and refuses a step not theirs or a bill entered before', async () => {
@@ -776,19 +793,31 @@ describe('posting', () => {
 				{ code: 'no_hsn', detail: 'No HSN', values: {}, lineId: null },
 			],
 		});
-		const { service, books, audit, layers, moves, orderSaves, returnSaves, remembered, productSaves, outbox } =
-			setupEntries({
-				entries: [entry],
-				built: () => ({ ...entry, __order: order }),
-				// Posting reads the order again, as it stands now.
-				orders: [order],
-				variants: { p1: [{ onHand: 0, held: 0 }], p2: [{ onHand: 3, held: 1 }] },
-				products: {
-					p1: { id: 'p1', lifetimeUnitsReceived: 4, backInStockAt: null },
-					p2: { id: 'p2', lifetimeUnitsReceived: 0, backInStockAt: null },
-				},
-			});
+		const {
+			service,
+			books,
+			audit,
+			layers,
+			moves,
+			orderSaves,
+			returnSaves,
+			remembered,
+			productSaves,
+			received,
+			outbox,
+		} = setupEntries({
+			entries: [entry],
+			built: () => ({ ...entry, __order: order }),
+			// Posting reads the order again, as it stands now.
+			orders: [order],
+			variants: { p1: { quantity: 0 }, p2: { quantity: 3, held: 1 } },
+			products: {
+				p1: { id: 'p1', lifetimeUnitsReceived: 4, backInStockAt: null },
+				p2: { id: 'p2', lifetimeUnitsReceived: 0, backInStockAt: null },
+			},
+		});
 		const keys = ['price_jump:l3', 'price_jump:gone', 'no_hsn:'];
+		const pressed = Date.now();
 		const posted = (await service.post(
 			'pe_1',
 			{ requestKey: 'post-key-0001', acceptWarningCodes: keys } as never,
@@ -801,7 +830,9 @@ describe('posting', () => {
 			supplierOnPaper: { ...SUPPLIER, copied: 'atIssue' },
 		});
 		expect(layers).toHaveLength(3);
-		expect(layers[0]).toMatchObject({ unitCostINR: 100, receivedAt: expect.stringContaining('2026') });
+		expect(layers[0]).toMatchObject({ unitCostINR: 100 });
+		// Goods that came in today count from the moment the entry is posted.
+		expect(Date.parse(String(layers[0]?.['receivedAt']))).toBeGreaterThanOrEqual(pressed);
 		expect(moves).toHaveLength(3);
 		expect(remembered).toEqual([['sup_1', 'BS-11', 'v1', {}]]);
 		expect(posted.lines[1]?.['costLayerId']).toBeNull();
@@ -820,13 +851,19 @@ describe('posting', () => {
 			{},
 			'adm_b',
 			// Nobody who may post into a month closed for staff, and no later day asked for.
-			{ mayPostWhenClosed: false, bookOn: undefined },
+			{
+				mayPostWhenClosed: false,
+				bookOn: undefined,
+				// The goods came today.
+				stamp: { date: TODAY, keyedLate: 0, kind: 'supplierBills' },
+			},
 		);
 		expect(audit[0]?.text).toContain('across 3 SKUs, cost ₹0, IGST ₹50.');
 		expect(audit[0]?.text).toContain('Accepted 3 warnings: SAR-1 Up 30%;  Up 9%; No HSN');
 		expect(audit[0]?.text).toContain('Made 4 return drafts for the supplier.');
-		expect(productSaves[0]).toMatchObject({ lifetimeUnitsReceived: 4 + 7 + 4 + 5 });
-		expect(productSaves[1]).toMatchObject({ backInStockAt: null });
+		// Added in the posting's own step. Neither starts its badge: p1 has nothing to sell yet, p2 had pieces before.
+		expect(received).toContainEqual(['p1', 7 + 4 + 5, {}]);
+		expect(productSaves).toEqual([]);
 		expect(outbox).toEqual([['p1', 'p2']]);
 	});
 
@@ -845,6 +882,103 @@ describe('posting', () => {
 		]);
 	});
 
+	it('says once for which day the goods were keyed: in the line of its entry, or in its own while the books take none', async () => {
+		const entry = checked({ lines: [lineOf({ accepted: 10 })], warnings: [] });
+		const press = { requestKey: 'post-key-0011', acceptWarningCodes: [] } as never;
+		const unbooked = setupEntries({ entries: [entry], built: () => entry });
+		await unbooked.service.post('pe_1', press, owner);
+		const facts = { number: 'PE/26-27/000007', units: '10 pieces', skus: 1 };
+		const day = { date: '2026-11-20', keyedLate: 4, lateKind: 'supplierBills' };
+		expect(unbooked.audit[0]).toMatchObject({ facts: { ...facts, ...day } });
+		const booked = setupEntries({ entries: [entry], built: () => entry });
+		booked.books.purchaseEntryPosted.mockResolvedValue({ id: 'jv_1' } as never);
+		await booked.service.post('pe_1', press, owner);
+		expect((booked.audit[0] as unknown as Row)['facts']).toEqual(facts);
+	});
+
+	it('hands a late bill’s good units to the stock counts, item by item, and keeps and tells what they gave up', async () => {
+		const entry = checked({
+			locationId: 'loc_aga',
+			lines: [
+				lineOf({ accepted: 6, missing: 4 }),
+				lineOf({ lineId: 'l2', accepted: 4, missing: 6 }),
+				lineOf({ lineId: 'l3', variantId: 'v3', sku: 'SAR-3', accepted: 0, missing: 10 }),
+			],
+			warnings: [],
+		});
+		const took = {
+			countId: 'sc_1',
+			number: 'SC-1',
+			day: '2026-11-22',
+			variantId: 'v1',
+			units: 3,
+			gainINR: 270,
+			countLayerId: 'lay_c',
+			swapped: [],
+		};
+		const again = {
+			variantId: 'v1',
+			units: 7,
+			countId: 'sc_1',
+			countNumber: 'SC-1',
+			countDay: '2026-11-22',
+			countedIn: null,
+		};
+		const taken = [{ row: took, costINR: 0, on: '2026-11-22', yearEnd: false, place: 'loc_aga' }];
+		const late = {
+			met: vi.fn(async (..._asked: unknown[]) => [{ sku: 'SAR-1' }]),
+			take: vi.fn(async (..._asked: unknown[]) => ({ taken, again: [again], said: ' Counted once.' })),
+			post: vi.fn(async (..._asked: unknown[]) => undefined),
+		};
+		const { service, layers, audit, books } = setupEntries({ entries: [entry], built: () => entry });
+		Object.assign(service, { late });
+
+		const item = { variantId: 'v1', productId: 'p1', sku: 'SAR-1', soldBy: 'piece', units: 10 };
+		const goods = { receivedOn: '2026-11-20', locationId: 'loc_aga' };
+		expect((await service.postPreview('pe_1', viewer)).counts).toEqual([{ sku: 'SAR-1' }]);
+		await service.postPreview('pe_1', owner, true);
+		expect(late.met.mock.calls).toEqual([
+			[{ ...goods, items: [{ ...item, layers: [] }] }, null, false],
+			[{ ...goods, items: [{ ...item, layers: [] }] }, true, true],
+		]);
+
+		const posted = await service.post(
+			'pe_1',
+			{ requestKey: 'post-key-0010', acceptWarningCodes: [], counted: false } as never,
+			{ userId: 'adm_b', permissions: ['stock.cost', 'accounts.lock'] } as never,
+		);
+		const acting = { actor: 'adm_b', at: expect.any(String), mayPostWhenClosed: true };
+		const bill = { id: 'pe_1', number: 'PE/26-27/000007' };
+		expect(late.take.mock.calls).toEqual([
+			[
+				{
+					...goods,
+					items: [
+						{
+							...item,
+							layers: [
+								{ layerId: layers[0]?.['id'], units: 6, unitCostINR: 100 },
+								{ layerId: layers[1]?.['id'], units: 4, unitCostINR: 0 },
+							],
+						},
+					],
+				},
+				bill,
+				false,
+				acting,
+				{},
+			],
+		]);
+		// The gain is turned back once the bill itself is in the books.
+		expect(late.post.mock.calls).toEqual([[taken, bill, acting, {}]]);
+		expect(late.post.mock.invocationCallOrder[0]).toBeGreaterThan(
+			books.purchaseEntryPosted.mock.invocationCallOrder[0] as number,
+		);
+		expect(posted).toMatchObject({ againstCounts: [took], countAgain: [again] });
+		expect(audit[0]?.text).toMatch(/Counted once\.$/);
+		expect(entryView(posted, false).againstCounts).toEqual([{ ...took, gainINR: null }]);
+	});
+
 	it('posts a plain bill in the State or without GST, one SKU, one warning, one draft, no order', async () => {
 		const entry = checked({
 			goodsReceivedOn: '2026-11-21',
@@ -854,7 +988,7 @@ describe('posting', () => {
 		const { service, audit, productSaves, layers, moves } = setupEntries({
 			entries: [entry],
 			built: () => entry,
-			variants: { p1: [{ onHand: 9, held: 0 }] },
+			variants: { p1: { quantity: 9 } },
 			products: { p1: { id: 'p1', lifetimeUnitsReceived: 3, backInStockAt: null } },
 			emptyBefore: true,
 			outbox: 'none',
@@ -873,11 +1007,40 @@ describe('posting', () => {
 			entries: [none],
 			built: () => none,
 			products: { p1: null },
-			outbox: 'fails',
 		});
 		await noTax.service.post('pe_1', post(), owner);
 		expect(noTax.audit[0]?.text).toMatch(/no GST \(no input credit\)\.$/);
 		expect(noTax.productSaves).toEqual([]);
+		// Asked in the posting's own step: a search request that can't be saved leaves the entry as it was.
+		const unasked = setupEntries({ entries: [none], built: () => none, outbox: 'fails' });
+		expect(await refusal(unasked.service.post('pe_1', post(), owner))).toEqual(['queue down']);
+	});
+
+	it('starts a back-in-stock day at the moment of its own stock move, and none that move would not start', async () => {
+		const entry = checked({ lines: [lineOf({ accepted: 9, missing: 1 })] });
+		const daysAfter = async (product: Row, stock: { quantity: number; offWebsite?: number }) => {
+			const { service, productSaves, moves } = setupEntries({
+				entries: [entry],
+				built: () => entry,
+				variants: { p1: stock },
+				products: { p1: { id: 'p1', lifetimeUnitsReceived: 3, backInStockAt: null, ...product } },
+				emptyBefore: true,
+			});
+			await service.post('pe_1', post(), owner);
+			const days = productSaves.map((row) => row['backInStockAt']);
+			// The move may have started the day already: both write the same moment.
+			expect(days.every((day) => day === moves[0]?.['at'])).toBe(true);
+			return days;
+		};
+		// One from an earlier time it came back is written anew.
+		const earlier = '2026-01-05T06:00:00.000Z';
+		const anew = await daysAfter({ backInStockAt: earlier }, { quantity: 9 });
+		expect(anew).toHaveLength(1);
+		expect(anew).not.toContain(earlier);
+		// Goods at a place whose stock stays off the website, a made-to-order product, a product's first stock.
+		expect(await daysAfter({}, { quantity: 9, offWebsite: 9 })).toEqual([]);
+		expect(await daysAfter({ madeToOrder: true }, { quantity: 9 })).toEqual([]);
+		expect(await daysAfter({ lifetimeUnitsReceived: 0 }, { quantity: 9 })).toEqual([]);
 	});
 
 	it('turns a race into words: claimed already, stock moved, or the post key taken; other failures pass on', async () => {
@@ -960,6 +1123,8 @@ describe('an entry booked late (A-21)', () => {
 		});
 		expect(await booked({ [own]: { date: '2026-11-20' }, [claim]: { ...later, reversedById: 'jv_9' } })).toBeNull();
 		expect(await booked({ [own]: later }, { status: 'draft' })).toBeNull();
+		// Posted before the books were set up: it stands nowhere in them.
+		expect(await booked({})).toBeNull();
 	});
 });
 
@@ -983,17 +1148,8 @@ describe('voiding', () => {
 	});
 	const reason = { reason: 'Wrong supplier' } as never;
 
-	it('refuses an entry not posted, in closed books, or with stock, returns or payments moved', async () => {
+	it('refuses an entry not posted, or with stock, returns or payments moved', async () => {
 		expect(await refusal(setupEntries().service.void('pe_1', reason, null))).toEqual(['void_posted_only']);
-		expect(
-			await refusal(
-				setupEntries({ entries: [posted()], settings: { booksClosedUpTo: '2026-11-30' } }).service.void(
-					'pe_1',
-					reason,
-					null,
-				),
-			),
-		).toEqual(['void_books_closed']);
 		const sold = await setupEntries({
 			entries: [posted()],
 			layers: [
@@ -1058,7 +1214,7 @@ describe('voiding', () => {
 			},
 		];
 		const entry = posted({ purchaseOrderId: 'po_1' });
-		const { service, moves, orderSaves, removedReturns, books, audit, outbox } = setupEntries({
+		const { service, moves, orderSaves, removedReturns, books, audit, outbox, received } = setupEntries({
 			entries: [entry],
 			orders,
 			layers: [
@@ -1100,7 +1256,9 @@ describe('voiding', () => {
 			receivedOn: [{ entryId: 'pe_0' }],
 		});
 		expect((orderSaves[0]?.['lines'] as Row[])[1]).toMatchObject({ receivedQuantity: 0, receivedOn: [] });
-		expect(removedReturns).toEqual(['pr_d']);
+		// In the void's own step.
+		expect(removedReturns).toEqual([['pr_d', {}]]);
+		expect(received).toEqual([['p1', -10, {}]]);
 		expect(books.purchaseEntryVoided).toHaveBeenCalledWith(
 			expect.objectContaining({ status: 'void' }),
 			{},
@@ -1137,10 +1295,11 @@ describe('voiding', () => {
 			entries: [posted({ purchaseOrderId: 'po_1' })],
 			orders: [{ id: 'po_1', status: 'sent', version: 1, linkedEntryIds: [], lines: [] }],
 			layers: [layer()],
-			outbox: 'fails',
 		});
 		await open.service.void('pe_1', reason, null);
 		expect(open.orderSaves[0]?.['status']).toBe('sent');
+		const unasked = setupEntries({ entries: [posted()], layers: [layer()], outbox: 'fails' });
+		expect(await refusal(unasked.service.void('pe_1', reason, null))).toEqual(['queue down']);
 	});
 
 	it('voids an entry that came with no purchase order', async () => {
@@ -1218,15 +1377,6 @@ describe('paying a bill', () => {
 		).toEqual(['paid_in_future']);
 		expect(
 			await refusal(
-				setupEntries({ entries: e, settings: { booksClosedUpTo: '2026-11-30' } }).service.recordPayment(
-					'pe_1',
-					write(),
-					null,
-				),
-			),
-		).toEqual(['books_closed']);
-		expect(
-			await refusal(
 				setupEntries({ entries: e, stepProblem: 'payment' }).service.recordPayment('pe_1', write(), null),
 			),
 		).toEqual(['step_role_payment']);
@@ -1259,10 +1409,27 @@ describe('paying a bill', () => {
 				expect.objectContaining({ id: 'pe_1' }),
 				{},
 				'adm_b',
-				{ bookOn: null, mayPostWhenClosed: false },
+				{
+					bookOn: null,
+					mayPostWhenClosed: false,
+					stamp: { date: '2026-11-24', keyedLate: 0, kind: 'money' },
+				},
 			);
 			expect(audit[0]?.text).toContain(`by ${words}${mode === 'cash' ? '.' : ', ref R1.'}`);
 		}
+	});
+
+	it('says once for which day the payment was keyed: in the line of its entry, or in its own while the books take none', async () => {
+		const said = async (voucher: object | null) => {
+			const { service, books, audit, paymentSaves } = setupEntries({ entries: [posted()] });
+			books.supplierPaid.mockResolvedValue(voucher as never);
+			await service.recordPayment('pe_1', write(), 'adm_b');
+			const { paymentId, ...facts } = (audit[0] as unknown as Row)['facts'] as Row;
+			expect(paymentId).toBe(paymentSaves[0]?.['id']);
+			return facts;
+		};
+		expect(await said(null)).toEqual({ date: '2026-11-24', keyedLate: 0, lateKind: 'money' });
+		expect(await said({ id: 'jv_1' })).toEqual({});
 	});
 
 	it('keeps the bank a payment left from, the box for cash, and saves nothing when the bank is refused', async () => {
@@ -1383,15 +1550,6 @@ describe('paying a bill', () => {
 				),
 			),
 		).toEqual(['already_reversed']);
-		expect(
-			await refusal(
-				setupEntries({
-					entries: e,
-					payments: [pay],
-					settings: { booksClosedUpTo: '2026-11-22' },
-				}).service.reversePayment('pe_1', 'pay_1', 'x', null),
-			),
-		).toEqual(['books_closed']);
 		const { service, books, paymentSaves, audit } = setupEntries({ entries: e, payments: [pay] });
 		expect(await service.reversePayment('pe_1', 'pay_1', 'Paid twice', 'adm_b')).toMatchObject({
 			paidINR: 0,

@@ -1,7 +1,9 @@
 import { z } from 'zod';
 
+import { HexColour, MoreHexColours } from './attribute';
 import { I18nString, Id, IsoDateTime } from './common';
 import { OrderChannel } from './order';
+import { INSIGHT_SEASON_MAX_DAYS } from './values';
 
 /**
  * Business Insights (Admin › Insights): the shapes of the summaries, charts, boards, notes and settings
@@ -553,10 +555,9 @@ export const InsightBreakdownRow = z.object({
 	value: z.number(),
 	compareValue: z.number().nullable(),
 	/** A colour row's own swatch, so the bar is painted in that colour (E13). */
-	swatch: z
-		.string()
-		.regex(/^#[0-9a-fA-F]{6}$/)
-		.optional(),
+	swatch: HexColour.optional(),
+	/** The other colours of a value of several: the bar is painted in all of them. */
+	moreSwatches: MoreHexColours.optional(),
 	/** The group's kind of saree, when asked for (`withKind`). */
 	kindKey: z.string().nullable().optional(),
 	kindLabel: InsightLabel.nullable().optional(),
@@ -585,6 +586,7 @@ export const InsightRestockRow = z.object({
 	sku: z.string(),
 	/** `inStock`, `perWeek`, `reorderPoint` and `suggestQty` are pieces, or metres of fabric sold by the metre. */
 	soldBy: z.enum(['piece', 'metre']),
+	/** What is free to sell: on hand, less held, less kept for orders, which are counted as sold already. */
 	inStock: z.number(),
 	perWeek: z.number(),
 	daysLeft: z.number().nullable(),
@@ -954,6 +956,11 @@ export const InsightDeliveryResponse = InsightFrame.extend({
 export type InsightDeliveryResponse = z.infer<typeof InsightDeliveryResponse>;
 
 export const InsightReturnsByStateResponse = InsightFrame.extend({
+	/** The country whose States the rows are: the one asked for, else the company's own (Settings › Shipping). */
+	country: z.string(),
+	homeCountry: z.string(),
+	/** The company's own country first, then every other country with orders in these dates, most orders first. */
+	countries: z.array(z.object({ country: z.string(), orders: z.number() })),
 	/** Orders and pieces sold per State; returned pieces; orders that came back undelivered. */
 	rows: z.array(
 		z.object({
@@ -996,9 +1003,6 @@ export const InsightSearchMissesResponse = InsightFrame.extend({
 export type InsightSearchMissesResponse = z.infer<typeof InsightSearchMissesResponse>;
 
 /* ---------------------------------------------------------------- settings ---- */
-
-/** How long one season can be: a year, with the day a leap year has more. */
-export const INSIGHT_SEASON_MAX_DAYS = 366;
 
 export const InsightSeason = z.object({ id: Id, name: I18nString, from: InsightDay, to: InsightDay });
 export type InsightSeason = z.infer<typeof InsightSeason>;

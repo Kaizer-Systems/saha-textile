@@ -18,6 +18,7 @@ import {
 	type AdminOrderCreate,
 	type AppliedCoupon,
 	type Business,
+	type BuyerName,
 	type CouponOption,
 	type CouponTryRequest,
 	type CouponTryResult,
@@ -239,14 +240,30 @@ export class AdminOrderCreateService {
 		return this.orderMoney ? (await this.orderMoney.moneyOf(order)).money.heldINR : left.amountINR;
 	}
 
+	private customerName(customer: Customer): string {
+		return customer.displayName?.trim() || customer.email || customer.phone || customer.id;
+	}
+
+	private canOrder(customer: Customer): boolean {
+		return customer.status === 'active' || customer.status === 'pending';
+	}
+
+	/** What the customers a form has saved are called now: the ones the search offers, and nothing but the name. */
+	async customerNames(ids: readonly string[]): Promise<BuyerName[]> {
+		const found = await this.customers.findManyByIds(ids);
+		return found
+			.filter((customer) => this.canOrder(customer))
+			.map((customer) => ({ id: customer.id, name: this.customerName(customer) }));
+	}
+
 	/** The shop-customer picker on Create order: name, phone or email, active customers only. */
 	async searchCustomers(q: string, limit: number): Promise<CustomerBuyerOption[]> {
 		const page = await this.customers.list({ q, page: 1, pageSize: limit });
 		return page.items
-			.filter((customer) => customer.status === 'active' || customer.status === 'pending')
+			.filter((customer) => this.canOrder(customer))
 			.map((customer) => ({
 				id: customer.id,
-				name: customer.displayName?.trim() || customer.email || customer.phone || customer.id,
+				name: this.customerName(customer),
 				email: customer.email,
 				phone: customer.phone,
 				addressCount: customer.addresses.length,
@@ -314,7 +331,7 @@ export class AdminOrderCreateService {
 			return {
 				lineId: line.lineId,
 				productId: line.productId,
-				categoryIds: [...new Set(fact.facts.categoryPaths.flat())],
+				categoryPaths: fact.facts.categoryPaths,
 				tagIds: fact.product.tags,
 				amountINR: line.lineTotalINR,
 				onSale: line.setOnSale || !!line.sale,
@@ -502,13 +519,14 @@ export class AdminOrderCreateService {
 		const createdAt = orderedOn ? firstMomentOf(orderedOn) : at;
 		const orderDay = orderedOn ?? istDay(now);
 		// One still on its way has no day yet: "Mark received" gives it one.
-		if (typed?.received)
-			await this.dates?.check('payment.receivedOn', typed.receivedOn, {
-				person: actor.dates ?? null,
-				record: paymentFacts({ createdAt }),
-				now,
-				path: 'payment.payment.receivedOn',
-			});
+		const moneyStamp = typed?.received
+			? await this.dates?.check('payment.receivedOn', typed.receivedOn, {
+					person: actor.dates ?? null,
+					record: paymentFacts({ createdAt }),
+					now,
+					path: 'payment.payment.receivedOn',
+				})
+			: null;
 		// Wallet brief Q7: the figures the screen showed must still hold.
 		const walletTakes = quote.wallet?.takes ?? 0;
 		const heldTakes = quote.held?.takesINR ?? 0;
@@ -837,7 +855,8 @@ export class AdminOrderCreateService {
 							status === 'placed'
 								? order.history.map((entry) => ({
 										...entry,
-										messages: this.notices?.plan(order, ['order_confirmed']) ?? [],
+										// Placed is the first status of its life, hence the place.
+										messages: this.notices?.plan(order, ['order_confirmed'], false, '1') ?? [],
 									}))
 								: order.history,
 						lines: order.lines.map((line) => ({ ...line, held: keepsStock(line) })),
@@ -856,13 +875,27 @@ export class AdminOrderCreateService {
 						await this.payments.save(payment, context);
 						if (payment.method === 'wallet') await this.spend(saved, payment, actor.id, now, context);
 						// In a month shut for receipts the books offer their first open day, taken once the person sends it back
-						// (`bookOn`). It is the typed payment's alone: the wallet's share and held money are of today.
+						// (`bookOn`). It is the typed payment's alone, and so is its day: the wallet's share and held money are of
+						// today.
+						const own = payment.method === typed?.method;
 						await this.books?.paymentReceived(payment, saved, context, actor.id, {
 							keepCustomerPayment: true,
 							mayPostWhenClosed: actor.mayPostWhenClosed,
-							bookOn: payment.method === typed?.method ? typed.bookOn : null,
+							bookOn: own ? typed.bookOn : null,
+							stamp: own ? moneyStamp : null,
+							party: saved.buyer?.name,
 						});
 					}
+					// "Save to the customer's addresses" (ad07): with the order, never while the checkout is only being priced.
+					if (built.buyer.kind === 'person')
+						await this.addressBook.keepFromOrder(
+							built.buyer.customer.id,
+							[
+								{ choice: input.delivery, address: built.delivery },
+								{ choice: input.billing, address: built.billing },
+							],
+							actor.id,
+						);
 					await takeCouponUses(this.couponRepo, saved, context);
 					// Who keyed it and when, beside the day it was given: the row is this moment's own.
 					if (orderedStamp)
@@ -873,6 +906,7 @@ export class AdminOrderCreateService {
 							'order',
 							saved.id,
 							stamped({ orderNumber: saved.orderNumber }, orderedStamp),
+							context,
 						);
 					if (built.held && heldPayment)
 						await this.useHeld(built.held.order, saved, heldPayment, actor, at, context);
@@ -887,9 +921,9 @@ export class AdminOrderCreateService {
 							context,
 						);
 					else await this.accountHold?.moneyFollows(saved, actor.id, at, context);
+					if (saved.status === 'placed') await this.notices?.wait(saved, ['order_confirmed'], {}, context);
 					return saved;
 				});
-				await this.saveNewAddresses(input, built.buyer);
 				if (placed.status === 'placed') await this.notices?.send(placed, ['order_confirmed']);
 				return placed;
 			} catch (error) {
@@ -1168,7 +1202,7 @@ export class AdminOrderCreateService {
 			return {
 				lineId: line.lineId,
 				productId: line.productId,
-				categoryIds: [...new Set(fact.facts.categoryPaths.flat())],
+				categoryPaths: fact.facts.categoryPaths,
 				tagIds: fact.product.tags,
 				amountINR: line.lineTotalINR,
 				// On sale when a sale set the line's price, never by reading the sales a second time.
@@ -1406,7 +1440,7 @@ export class AdminOrderCreateService {
 				sku: line.sku,
 				quantity: line.quantity,
 				...adminLineConfig(line),
-				imageAssetId: null,
+				imageAssetId: line.imageAssetId ?? null,
 				imageUrl: line.imageUrl,
 				unitPriceINR: line.unitPriceINR,
 				unitPricePaid: line.unitPrice,
@@ -1500,7 +1534,7 @@ export class AdminOrderCreateService {
 		return { kind: 'business', business };
 	}
 
-	/** A saved address (checked again) or a new one, saved to the customer's addresses when asked. */
+	/** A saved address of the buyer's, or a new one, checked as the address book checks it. */
 	private async address(
 		choice: AdminOrderAddressChoice,
 		buyer: Built['buyer'],
@@ -1521,22 +1555,6 @@ export class AdminOrderCreateService {
 		}
 		const checked = await this.addressBook.check(choice.address);
 		return { ...checked, savedAddressId: null };
-	}
-
-	/**
-	 * "Save to the customer's addresses" (ad07) saves once the order is placed, never while the
-	 * checkout is only being priced (a quote runs on every change).
-	 */
-	private async saveNewAddresses(input: AdminOrderCreate, buyer: Built['buyer']): Promise<void> {
-		if (buyer.kind !== 'person') return;
-		for (const choice of [input.delivery, input.billing]) {
-			if (choice?.kind !== 'new' || !choice.saveAs) continue;
-			await this.addressBook.add(buyer.customer.id, {
-				...choice.address,
-				label: choice.saveAs,
-				isDefault: false,
-			});
-		}
 	}
 }
 

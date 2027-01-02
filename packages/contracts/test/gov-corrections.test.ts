@@ -40,6 +40,13 @@ describe('government corrections contracts', () => {
 		expect(GovCorrectionPeriod.safeParse({ kind: 'quarter', year: '2026-27', quarter: 5 }).success).toBe(false);
 		expect(GovCorrectionPeriod.safeParse({ kind: 'year', year: 'FY26' }).success).toBe(false);
 		expect(GovCorrectionPeriod.parse({ kind: 'year', year: '2026' })).toEqual({ kind: 'year', year: '2026' });
+		// Two years that don't follow each other name no year. One saved so before is still read.
+		const about = (period: object) => GovCorrectionWrite.safeParse({ ...write, period }).success;
+		expect(about({ kind: 'year', year: '2026-99' })).toBe(false);
+		expect(about({ kind: 'quarter', year: '2026-28', quarter: 1 })).toBe(false);
+		expect(about({ kind: 'quarter', year: '1999-00', quarter: 1 })).toBe(true);
+		expect(about({ kind: 'year', year: '2026' })).toBe(true);
+		expect(GovCorrectionPeriod.safeParse({ kind: 'year', year: '2026-99' }).success).toBe(true);
 		expect(GovCorrectionWrite.safeParse({ ...write, status: 'paid' }).success).toBe(false);
 		expect(GovCorrectionWrite.safeParse({ ...write, demand: { taxPaise: -1 } }).success).toBe(false);
 		expect(GovCorrectionWrite.safeParse({ ...write, whatWasWrong: ' ' }).success).toBe(false);

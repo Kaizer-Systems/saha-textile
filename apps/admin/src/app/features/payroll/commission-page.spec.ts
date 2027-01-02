@@ -176,7 +176,9 @@ describe('Sales commission', () => {
 			statement: { error: { error: { message: 'attendance_no_employee' } } },
 		});
 		expect(known.c.problemKey()).toBe('payroll_problem_attendance_no_employee');
-		expect((await open({ mine: true, statement: new Error('down') })).c.problemKey()).toBe('ship_err_general');
+		expect((await open({ mine: true, statement: new Error('down') })).c.problemKey()).toBe(
+			'something_went_wrong_please_try_again',
+		);
 	});
 
 	it('changes the month in the address, and does nothing for none or the same one', async () => {
@@ -286,6 +288,11 @@ describe('printing', () => {
 		gateway.statementsPdf.mockReturnValueOnce(throwError(() => new Error('down')) as never);
 		await c.print();
 		expect(notifier.showError).toHaveBeenCalledWith('payroll_problem_failed');
+		// Nobody in reach has earned a commission: said in words, not as a failed file.
+		const issues = [{ code: 'commission_statement_none', message: 'commission_statement_none' }];
+		gateway.statementsPdf.mockReturnValueOnce(throwError(() => ({ error: { error: { issues } } })) as never);
+		await c.print();
+		expect(notifier.showError).toHaveBeenLastCalledWith('scm_err_commission_statement_none');
 		expect([h.saved.mock.calls.length, c.printing()]).toEqual([0, false]);
 	});
 });

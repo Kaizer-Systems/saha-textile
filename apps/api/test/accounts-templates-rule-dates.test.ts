@@ -101,7 +101,7 @@ describe('the installed rule set, entries by their own law dates (F-01)', () => 
 		const { service } = serviceFor();
 		const hits = await service.rulesOn('RS-GST', '2025-06-01');
 		const rate = hits.find((hit) => hit.entry.key === 'gst_rate' && hit.entry.code === '18');
-		expect(rate?.ref).toMatchObject({ setCode: 'RS-GST', version: 2, key: 'gst_rate', code: '18' });
+		expect(rate?.ref).toMatchObject({ setCode: 'RS-GST', version: 3, key: 'gst_rate', code: '18' });
 		const special = await service.ruleOn('RS-LIMITS', 'composition_turnover_lower', '2025-06-01', { state: '16' });
 		expect(special?.entry.limitINR).toBe(7_500_000);
 		expect(
@@ -154,7 +154,9 @@ describe('TDS duty per section for the company (MC-01)', () => {
 		expect(firm.get('commission')).toEqual({ liable: true, basis: 'always' });
 		expect(firm.has('partner_payments')).toBe(true);
 		const sections = await serviceFor({ profile: profile({ kind: 'llp' }) }).service.tdsSectionsOn('2025-06-10');
-		expect(sections[0]?.ref).toMatchObject({ setCode: 'RS-TDS', version: 4 });
+		expect(sections[0]?.ref).toMatchObject({ setCode: 'RS-TDS', version: 5 });
+		// What only an e-commerce operator deducts, from the company, is no section of a payment it makes.
+		expect(sections.map(({ entry }) => entry.key)).not.toContain('ecommerce_operator_sales');
 	});
 });
 
@@ -220,6 +222,11 @@ describe('what a newer rule set version would change (F-01)', () => {
 		expect(preview.version).toBe(2);
 		expect(preview.documents.map((d) => [d.documentId, d.wouldUse?.from])).toEqual([['fy25', '2025-04-01']]);
 		expect(preview.keptLocked).toBe(2);
+		// SA-04: each entry under the name its version gives it, and the registered source reports every set.
+		const name = (await service.ruleSetEntries('RS-STOCK')).find((e) => e.key === 'count_roll_days')?.name;
+		expect(name).toBeTruthy();
+		expect(preview.documents.map((d) => [d.usedName, d.wouldUseName])).toEqual([[name, name]]);
+		expect(preview.listed).toBe(true);
 		const draft = await service.get('RS-STOCK');
 		const published = await service.publish(
 			'RS-STOCK',
@@ -228,15 +235,30 @@ describe('what a newer rule set version would change (F-01)', () => {
 			new Date(at),
 		);
 		expect(published.versions.at(-1)?.validFrom).toBe('2026-12-12');
-		expect(published.impact?.documents.map((d) => d.documentId)).toEqual(['fy25']);
+		expect(published.impact).toMatchObject({
+			documents: [{ documentId: 'fy25', usedName: name, wouldUseName: name }],
+			listed: true,
+		});
 		expect((await service.ruleImpact('RS-STOCK', 2)).documents).toHaveLength(1);
 		expect((await service.ruleImpact('RS-STOCK', 1)).documents).toEqual([]);
+	});
+
+	it('names nothing for an entry neither version has', async () => {
+		const gone = { ...use('gone', '2026-03-31'), ref: { ...ref(99, '2000-04-01'), key: 'gone' } };
+		const unknown = { ...use('unknown', '2026-03-31'), ref: { ...ref(1, '2000-04-01'), version: 7, key: 'gone' } };
+		const { service } = serviceFor({ installs: [{ code: 'RS-STOCK', version: 1 }], uses: [gone, unknown] });
+		await withDraft(service);
+		expect((await service.ruleImpact('RS-STOCK')).documents).toEqual([
+			expect.objectContaining({ documentId: 'gone', usedName: null, wouldUse: null, wouldUseName: null }),
+			expect.objectContaining({ documentId: 'unknown', usedName: null, wouldUse: null, wouldUseName: null }),
+		]);
 	});
 
 	it('finds no documents without a registry or an install, and refuses a missing version or a non-rule-set', async () => {
 		const bare = serviceFor({ registry: false }).service;
 		await withDraft(bare);
-		expect((await bare.ruleImpact('RS-STOCK')).documents).toEqual([]);
+		// Nobody reports its documents: an empty list, said to say nothing.
+		expect(await bare.ruleImpact('RS-STOCK')).toMatchObject({ documents: [], listed: false });
 		const noLocks = new AccountsTemplatesService(
 			memoryTemplateStores().templates,
 			memoryTemplateStores().installs,

@@ -38,12 +38,14 @@ import {
 	firstMomentAfter,
 	firstMomentOf,
 	type AdminOrderRepository,
+	type BuyerContact,
 	type BusinessRepository,
 	type CouponRepository,
 	type DocumentNumberingRepository,
 	type LedgerRepository,
 	type OrderPaymentRepository,
 	type OrderSettingsRepository,
+	type PaymentAttemptAnswer,
 	type PaymentAttemptRepository,
 	type PaymentRequestEnd,
 	type PaymentRequestChange,
@@ -128,6 +130,9 @@ export function orderSearchKeys(order: Order, extra: readonly string[] = []): st
 		for (const word of buyerPhoneKeys(buyer)) add(word);
 		add(buyer.gstin);
 	}
+	// The name and GSTIN it was placed under still find it.
+	for (const { name, gstin } of order.buyerBefore ?? [])
+		for (const word of [name, ...name.split(/\s+/), gstin]) add(word);
 	for (const text of extra) add(text);
 	return [...keys];
 }
@@ -269,6 +274,15 @@ function withinReach(
  * Outside a transaction this is null and the read is an ordinary one.
  */
 const joined = () => sessionFrom() ?? null;
+/** Every stored status of an order that has neither reached its buyer, come back, nor been cancelled. */
+const UNFINISHED_ORDER_STATUSES = STANDING_ORDER_STATUSES.filter(
+	(status) => status !== 'delivered' && status !== 'not_delivered',
+);
+
+/** An order no more messages are sent about. */
+const FINISHED_ORDERS = ['delivered', 'cancelled'];
+const samePhone = (a: BuyerContact['mobile'], b: BuyerContact['mobile']): boolean =>
+	a?.countryCallingCode === b?.countryCallingCode && a?.number === b?.number;
 
 export class MongoAdminOrderRepository implements AdminOrderRepository {
 	/**
@@ -294,6 +308,58 @@ export class MongoAdminOrderRepository implements AdminOrderRepository {
 			},
 			{ session: sessionFrom(context) },
 		).exec();
+	}
+
+	async moveBuyerContact(
+		businessId: string,
+		was: BuyerContact,
+		is: BuyerContact,
+		context?: TransactionContext,
+	): Promise<void> {
+		const session = sessionFrom(context);
+		const unfinished = { 'buyer.businessId': businessId, status: { $nin: FINISHED_ORDERS } };
+		// The new ones join the search words, as a new name does.
+		const words = [is.email, is.email?.split('@')[0]].filter((word) => word !== undefined && word !== null);
+		const found = [
+			...new Set([...words.map((word) => normalizeForSearch(word)), ...buyerPhoneKeys({ mobile: is.mobile })]),
+		].filter((word) => word.length >= 2);
+		const moved = {
+			$inc: { revision: 1 },
+			$addToSet: { searchExtras: { $each: found }, searchKeys: { $each: found } },
+		};
+		if (was.email !== is.email)
+			await OrderModel.updateMany(
+				{ ...unfinished, 'buyer.email': was.email },
+				{ $set: { 'buyer.email': is.email }, ...moved },
+				{ session },
+			).exec();
+		if (samePhone(was.mobile, is.mobile)) return;
+		const toPhone = { $set: { 'buyer.mobile': is.mobile }, ...moved };
+		if (!was.mobile) {
+			await OrderModel.updateMany({ ...unfinished, 'buyer.mobile': null }, toPhone, { session }).exec();
+			return;
+		}
+		const { countryCallingCode, number } = was.mobile;
+		await OrderModel.updateMany(
+			{
+				...unfinished,
+				'buyer.mobile.countryCallingCode': countryCallingCode,
+				'buyer.mobile.number': number,
+			},
+			toPhone,
+			{ session },
+		).exec();
+		// The billing address's own phone goes first for a message: it moves only where it was the same one.
+		if (is.mobile)
+			await OrderModel.updateMany(
+				{
+					...unfinished,
+					'addresses.billing.mobile.countryCallingCode': countryCallingCode,
+					'addresses.billing.mobile.number': number,
+				},
+				{ $set: { 'addresses.billing.mobile': is.mobile }, ...moved },
+				{ session },
+			).exec();
 	}
 
 	async findById(id: string): Promise<Order | null> {
@@ -339,6 +405,25 @@ export class MongoAdminOrderRepository implements AdminOrderRepository {
 			'lines.held': true,
 		})
 			.sort({ createdAt: -1 })
+			.lean<OrderDoc[]>()
+			.exec();
+		return docs.map(toOrder);
+	}
+
+	async listUnsettledOfCustomer(customerId: string): Promise<Order[]> {
+		const docs = await OrderModel.find({
+			'buyer.customerId': customerId,
+			// A business's order and its money are the business account's, whoever placed it.
+			'buyer.kind': { $ne: 'business' },
+			$or: [
+				{ status: { $in: UNFINISHED_ORDER_STATUSES } },
+				{ 'balance.onItsWayINR': { $gt: 0 } },
+				{ 'balance.paidAheadINR': { $gt: 0 } },
+				{ 'balance.heldINR': { $gt: 0 } },
+			],
+		})
+			.sort({ createdAt: 1, _id: 1 })
+			.session(joined())
 			.lean<OrderDoc[]>()
 			.exec();
 		return docs.map(toOrder);
@@ -908,6 +993,36 @@ export class MongoPaymentAttemptRepository implements PaymentAttemptRepository {
 		return parsed;
 	}
 
+	async answered(
+		id: string,
+		from: readonly PaymentAttempt['state'][],
+		answer: PaymentAttemptAnswer,
+		context?: TransactionContext,
+	): Promise<PaymentAttempt | null> {
+		const doc = await PaymentAttemptModel.findOneAndUpdate(
+			{ _id: id, state: { $in: [...from] } },
+			{ $set: answer, $inc: { checks: 1 } },
+			{ returnDocument: 'after', session: sessionFrom(context) },
+		)
+			.lean<OrdersBuildDoc>()
+			.exec();
+		return doc ? PaymentAttempt.parse(fromDoc(doc)) : null;
+	}
+
+	async refundAnswered(
+		id: string,
+		outcome: NonNullable<PaymentAttempt['refund']>['outcome'],
+	): Promise<PaymentAttempt> {
+		const doc = await PaymentAttemptModel.findOneAndUpdate(
+			{ _id: id },
+			{ $set: { 'refund.outcome': outcome } },
+			{ returnDocument: 'after', session: joined() },
+		)
+			.lean<OrdersBuildDoc>()
+			.exec();
+		return PaymentAttempt.parse(fromDoc(doc));
+	}
+
 	async listDue(now: Date, limit: number): Promise<PaymentAttempt[]> {
 		const docs = await PaymentAttemptModel.find({
 			state: 'pending',
@@ -1208,15 +1323,22 @@ export function toBusiness(doc: OrdersBuildDoc): Business {
 		setOff: row.setOff ?? { mode: 'never' },
 		active: row.active ?? true,
 		notes: row.notes ?? null,
+		...(row.details ? { details: row.details } : {}),
 		revision: row.businessRevision ?? 0,
 		createdAt: row.createdAt ?? new Date(0).toISOString(),
 		updatedAt: row.updatedAt ?? new Date(0).toISOString(),
 	});
 }
 
+/** A business Create order offers: there, switched on, and a buyer. */
+const BUYS_FROM_US = { deletedAt: null, active: { $ne: false }, 'roles.customer': { $type: 'object' } } as const;
+
 export class MongoBusinessRepository implements BusinessRepository {
-	async findById(id: string): Promise<Business | null> {
-		const doc = await SupplierModel.findOne({ _id: id, deletedAt: null }).lean<OrdersBuildDoc>().exec();
+	async findById(id: string, context?: TransactionContext): Promise<Business | null> {
+		const doc = await SupplierModel.findOne({ _id: id, deletedAt: null })
+			.session(sessionFrom(context) ?? null)
+			.lean<OrdersBuildDoc>()
+			.exec();
 		return doc ? toBusiness(doc) : null;
 	}
 
@@ -1287,14 +1409,16 @@ export class MongoBusinessRepository implements BusinessRepository {
 				{ 'contacts.mobile.number': new RegExp(escapeRegex(digits)) },
 			);
 		}
-		const docs = await SupplierModel.find({
-			deletedAt: null,
-			active: { $ne: false },
-			'roles.customer': { $type: 'object' },
-			$or: or,
-		})
+		const docs = await SupplierModel.find({ ...BUYS_FROM_US, $or: or })
 			.sort({ legalName: 1 })
 			.limit(limit)
+			.lean<OrdersBuildDoc[]>()
+			.exec();
+		return docs.map(toBusiness);
+	}
+
+	async buyersByIds(ids: readonly string[]): Promise<Business[]> {
+		const docs = await SupplierModel.find({ ...BUYS_FROM_US, _id: { $in: [...ids] } })
 			.lean<OrdersBuildDoc[]>()
 			.exec();
 		return docs.map(toBusiness);
@@ -1330,6 +1454,7 @@ export class MongoBusinessRepository implements BusinessRepository {
 			setOff: parsed.setOff,
 			active: parsed.active,
 			notes: parsed.notes,
+			...(parsed.details ? { details: parsed.details } : {}),
 			businessRevision: (expectedRevision ?? -1) + 1,
 			updatedAt: parsed.updatedAt,
 			deletedAt: null,
@@ -1361,7 +1486,9 @@ export class MongoBusinessRepository implements BusinessRepository {
 	}
 
 	async countByZone(zoneId: string): Promise<number> {
-		return SupplierModel.countDocuments({ deletedAt: null, 'roles.customer.zoneId': zoneId }).exec();
+		return SupplierModel.countDocuments({ deletedAt: null, 'roles.customer.zoneId': zoneId })
+			.session(joined())
+			.exec();
 	}
 }
 
@@ -1539,7 +1666,7 @@ export class MongoPriceZoneRepository implements PriceZoneRepository {
 	}
 
 	async findById(id: string): Promise<PriceZone | null> {
-		const doc = fromDoc(await PriceZoneModel.findById(id).lean<OrdersBuildDoc>().exec());
+		const doc = fromDoc(await PriceZoneModel.findById(id).session(joined()).lean<OrdersBuildDoc>().exec());
 		return doc ? PriceZone.parse(doc) : null;
 	}
 
@@ -1548,16 +1675,30 @@ export class MongoPriceZoneRepository implements PriceZoneRepository {
 		const next = { ...parsed, revision: (expectedRevision ?? -1) + 1 };
 		const { _id, ...rest } = toDoc(next);
 		if (expectedRevision === null) {
-			await PriceZoneModel.create([{ _id, ...rest }]);
+			await PriceZoneModel.create([{ _id, ...rest }], { session: sessionFrom() });
 			return next;
 		}
-		const result = await PriceZoneModel.updateOne({ _id, revision: expectedRevision }, { $set: rest }).exec();
+		const result = await PriceZoneModel.updateOne(
+			{ _id, revision: expectedRevision },
+			{ $set: rest },
+			{ session: sessionFrom() },
+		).exec();
 		if (result.matchedCount === 0) throw new StaleRevisionError('zone', parsed.id);
 		return next;
 	}
 
+	async hold(id: string): Promise<boolean> {
+		// Nothing of the zone itself changed, so its revision and the time of its last change stay.
+		const held = await PriceZoneModel.updateOne(
+			{ _id: id, status: { $ne: 'archived' } },
+			{ $inc: { claims: 1 } },
+			{ session: sessionFrom() },
+		).exec();
+		return held.matchedCount > 0;
+	}
+
 	async delete(id: string): Promise<void> {
-		await PriceZoneModel.deleteOne({ _id: id, system: { $ne: true } }).exec();
+		await PriceZoneModel.deleteOne({ _id: id, system: { $ne: true } }, { session: sessionFrom() }).exec();
 	}
 }
 
@@ -1715,6 +1856,7 @@ export class MongoCouponRepository implements CouponRepository {
 
 	async setEnabled(ids: readonly string[], enabled: boolean, by: string): Promise<string[]> {
 		const docs = await CouponModel.find({ _id: { $in: [...ids] }, deletedAt: null }, { _id: 1 })
+			.session(sessionFrom() ?? null)
 			.lean<OrdersBuildDoc[]>()
 			.exec();
 		const found = docs.map((doc) => doc._id);
@@ -1722,6 +1864,7 @@ export class MongoCouponRepository implements CouponRepository {
 			await CouponModel.updateMany(
 				{ _id: { $in: found } },
 				{ $set: { enabled, updatedBy: by, updatedAt: new Date().toISOString() }, $inc: { revision: 1 } },
+				{ session: sessionFrom() },
 			).exec();
 		}
 		return found;
@@ -1729,6 +1872,7 @@ export class MongoCouponRepository implements CouponRepository {
 
 	async delete(ids: readonly string[]): Promise<string[]> {
 		const docs = await CouponModel.find({ _id: { $in: [...ids] }, deletedAt: null }, { _id: 1 })
+			.session(sessionFrom() ?? null)
 			.lean<OrdersBuildDoc[]>()
 			.exec();
 		const found = docs.map((doc) => doc._id);
@@ -1736,6 +1880,7 @@ export class MongoCouponRepository implements CouponRepository {
 			await CouponModel.updateMany(
 				{ _id: { $in: found } },
 				{ $set: { deletedAt: new Date().toISOString(), enabled: false } },
+				{ session: sessionFrom() },
 			).exec();
 		}
 		return found;

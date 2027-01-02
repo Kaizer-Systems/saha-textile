@@ -6,6 +6,7 @@ import { provideRouter, withInMemoryScrolling } from '@angular/router';
 
 import { provideToastr } from '@damjantonkli/ngx-toastr';
 import { provideTransloco } from '@jsverse/transloco';
+import { NgbCalendar } from '@ng-bootstrap/ng-bootstrap';
 import { provideEffects } from '@ngrx/effects';
 import { provideStore } from '@ngrx/store';
 import { provideTanStackQuery, QueryClient } from '@tanstack/angular-query-experimental';
@@ -28,11 +29,15 @@ import { provideAdminSessionBootstrap } from '@core/auth/session-bootstrap';
 import { provideRuntimeConfig } from '@core/config/runtime-config';
 import { CountriesNotOfferedGateway } from '@core/countries-not-offered/countries-not-offered.gateway';
 import { HttpCountriesNotOfferedGateway } from '@core/countries-not-offered/http-countries-not-offered.gateway';
+import { provideDisabledStays } from '@core/disabled/disabled-stays';
 import { provideActiveLanguages, savedLanguages } from '@core/i18n/active-languages';
 import { AuthInterceptor } from '@core/interceptors/auth.interceptor';
+import { CashSheetReasonInterceptor } from '@core/interceptors/cash-sheet-reason.interceptor';
 import { ClientBuildInterceptor } from '@core/interceptors/client-build.interceptor';
 import { GlobalErrorHandlerInterceptor } from '@core/interceptors/global-error-handler.interceptor';
 import { LoaderInterceptor } from '@core/interceptors/loader.interceptor';
+import { LostAnswerInterceptor } from '@core/interceptors/lost-answer.interceptor';
+import { OnceKeyInterceptor } from '@core/interceptors/once-key.interceptor';
 import { RefusalBodyInterceptor } from '@core/interceptors/refusal-body.interceptor';
 import { HttpMediaLibraryGateway } from '@core/media-library/http-media-library.gateway';
 import { MediaLibraryGateway } from '@core/media-library/media-library.gateway';
@@ -40,6 +45,7 @@ import { HttpMediaProfilesGateway } from '@core/media-profiles/http-media-profil
 import { MediaProfilesGateway } from '@core/media-profiles/media-profiles.gateway';
 import { CartEffects } from '@core/state/cart/cart.effects';
 import { cartReducer } from '@core/state/cart/cart.reducer';
+import { IndiaCalendar } from '@shared/ui/date-box/india-calendar';
 import { provideSearchThreshold } from '@shared/ui/select/search-threshold';
 import { AdminToast } from '@shared/ui/toast/admin-toast';
 
@@ -80,6 +86,12 @@ export const appConfig: ApplicationConfig = {
 				scrollPositionRestoration: 'enabled',
 			}),
 		),
+		// First, so whatever an interceptor below sends again (a renewed session, a reason given) carries the same key.
+		{
+			provide: HTTP_INTERCEPTORS,
+			useClass: OnceKeyInterceptor,
+			multi: true,
+		},
 		{
 			provide: HTTP_INTERCEPTORS,
 			useClass: AuthInterceptor,
@@ -97,7 +109,18 @@ export const appConfig: ApplicationConfig = {
 		},
 		{
 			provide: HTTP_INTERCEPTORS,
+			useClass: CashSheetReasonInterceptor,
+			multi: true,
+		},
+		{
+			provide: HTTP_INTERCEPTORS,
 			useClass: LoaderInterceptor,
+			multi: true,
+		},
+		// Above the next one, which reads the reason of a refused download: only what it leaves without one got no answer.
+		{
+			provide: HTTP_INTERCEPTORS,
+			useClass: LostAnswerInterceptor,
 			multi: true,
 		},
 		// Last, so nearest the API: a refused download's reason is read before anyone above looks for it.
@@ -123,10 +146,14 @@ export const appConfig: ApplicationConfig = {
 		}),
 		provideZoneChangeDetection({ eventCoalescing: true }),
 		provideAnimations(),
+		// A field the admin disabled stays so when somebody takes `disabled` out of the page in the browser's tools.
+		provideDisabledStays(),
 		provideStore({ cart: cartReducer }),
 		provideEffects(CartEffects),
 		provideTanStackQuery(new QueryClient()),
 		provideHttpClient(withInterceptorsFromDi(), withFetch()),
+		// Every calendar's own today is India's, whatever day this computer's zone is on.
+		{ provide: NgbCalendar, useClass: IndiaCalendar },
 		// Every theme dropdown shows its search box from 10 options; a field may set its own [minCountForSearch].
 		provideSearchThreshold(),
 		// The admin's one toast (brief "Dropdowns, alerts and screen polish", N4–N6): a × on every toast, 5 seconds

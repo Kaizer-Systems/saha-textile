@@ -1,4 +1,4 @@
-import type { InsightGlobeLevel, InsightGlobePath, Order } from '@saha-textile/contracts';
+import type { InsightGlobeLevel, InsightGlobePath, LocationPlace, Order } from '@saha-textile/contracts';
 import {
 	cityKey,
 	type InsightGlobeOrderRow,
@@ -12,6 +12,7 @@ import {
 	type PostalPlaceRepository,
 	postalKey,
 	shipToOf,
+	withDetailsOf,
 } from '@saha-textile/core-domain';
 
 import { AnalyticsDailyAggregateModel, LocationModel, OrderModel, PostalPlaceModel } from '../models/index';
@@ -215,15 +216,18 @@ export async function globeContext(
 		),
 	];
 	const locations = locationIds.length
-		? await LocationModel.find({ _id: { $in: locationIds } }, { pin: 1, city: 1 })
-				.lean<Array<{ _id: string; pin?: string; city?: string }>>()
+		? await LocationModel.find({ _id: { $in: locationIds } }, { pin: 1, city: 1, places: 1 })
+				.lean<Array<{ _id: string; pin?: string; city?: string; places?: LocationPlace[] }>>()
 				.exec()
 		: [];
 	const stores = new Map<string, InsightShipTo>(
-		locations.map((location) => [
-			location._id,
-			{ country: 'IN', postalCode: location.pin || null, city: location.city || null, subdivisionCode: null },
-		]),
+		locations.map((location) => {
+			const { pin, city } = withDetailsOf(location, location.places, new Date());
+			return [
+				location._id,
+				{ country: 'IN', postalCode: pin || null, city: city || null, subdivisionCode: null },
+			];
+		}),
 	);
 	const storeAddress = (id: string | null) => (id ? (stores.get(id) ?? null) : null);
 

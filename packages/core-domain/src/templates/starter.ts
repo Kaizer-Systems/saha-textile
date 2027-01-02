@@ -12,6 +12,7 @@ import {
 	COMMON_EXPENSE_LEDGERS,
 	DUE_DATES,
 	DUE_DATES_V2,
+	DUE_DATES_V3,
 	FIRM_SHARE_LEDGERS,
 	FIRM_SHARE_SOURCE,
 	KIND_PACKS,
@@ -26,14 +27,18 @@ import {
 import {
 	CARO_LIMITS,
 	DOCUMENT_FIELDS,
+	DOCUMENT_FIELDS_V2,
 	GST_LAW,
 	GST_LAW_V2,
+	GST_LAW_V3,
 	GST_RETURN_RULES,
 	GSTR1_DOCUMENT_ROWS,
 	HSN_RATES,
 	LABOUR_LAW,
+	LABOUR_LAW_V2,
 	LAW_YEARS,
 	LAW_YEARS_V2,
+	LAW_YEARS_V3,
 	LIMITS_V3,
 	STOCK_COUNT_DEFAULTS,
 	TDS_CHALLAN_LINES,
@@ -41,11 +46,13 @@ import {
 	TDS_SECTIONS_V2,
 	TDS_SECTIONS_V3,
 	TDS_SECTIONS_V4,
+	TDS_SECTIONS_V5,
 } from './law-packs';
 import { PARTNER_PAY, PARTNER_PAY_SET } from './partner-rules';
 import { BLOCKED_CREDIT, BLOCKED_CREDIT_SET } from './blocked-credit';
 import { CASH_EXCEPTIONS, CASH_EXCEPTIONS_SET } from './cash-exceptions';
 import { SMALL_SUPPLIER_RULES, SMALL_SUPPLIER_SET } from './small-supplier-rules';
+import { TDS_FORM_SET, TDS_FORMS } from './tds-forms';
 import { CASH_LEDGERS, PETTY_GROUP } from '../cash/cash-rules';
 import { BANK_LEDGERS } from '../bank/bank-rules';
 import { DISPUTE_LEDGERS } from '../disputes/dispute-rules';
@@ -54,6 +61,7 @@ import { GIFT_CARD_LEDGERS } from '../gift-cards/gift-card-rules';
 import { TRANSFER_LEDGERS } from '../locations/transfer-rules';
 import { MONEY_ON_ITS_WAY_GROUP } from '../payments/payment-methods';
 import { GOV_CORRECTION_CHART_LEDGERS, PRIOR_PERIOD_GROUP } from '../gov-corrections/gov-correction-rules';
+import { CREDIT_NOTE_GST_BORNE } from '../invoicing/credit-note-rules';
 import { dayBefore } from '../days/days';
 
 /** The five kinds in Settings › Company, with each one's own chart template code. */
@@ -132,6 +140,11 @@ export const SUPPLIER_ADVANCE_LEDGERS = [
  * fault or the courier's (₹600 on a £106, ₹10,000 order), our cost.
  */
 export const MARKUP_REFUND_LEDGERS = [added('paypal_markup_refunded', 'PayPal mark-up refunded', 'indirect_expenses')];
+
+/** CH-COMMON v15: the GST in a commercial credit note, which the shop gives back and still pays: its own cost. */
+const GST_BORNE_LEDGERS = [
+	added(CREDIT_NOTE_GST_BORNE.role, CREDIT_NOTE_GST_BORNE.name, CREDIT_NOTE_GST_BORNE.groupKey),
+];
 
 /** CH-PVT and CH-OPC v2: a company pays its directors (the reverse-charge list's director's services). */
 const COMPANY_LEDGERS = [added('directors_remuneration', "Directors' remuneration", 'indirect_expenses')];
@@ -247,6 +260,27 @@ const RCM_ENTRIES_V3: TaxRuleEntry[] = [
 	)
 	.map((entry) => (entry.key === 'goods_transport' ? { ...entry, alsoRoles: ['courier_charges'] } : entry));
 
+/** The day a company's own sponsorship service went back under its own GST (Notification 07/2025-CT(Rate)). */
+const SPONSOR_NOT_A_COMPANY = '2025-01-16';
+
+/**
+ * RS-RCM v4 (26 Dec 2026): v3's entries, with sponsorship split on 16 January 2025: from anyone until then, and since
+ * then only from a supplier that is not a body corporate. A body corporate charges the GST on its own bill.
+ */
+const RCM_ENTRIES_V4: TaxRuleEntry[] = RCM_ENTRIES_V3.flatMap((entry) =>
+	entry.key === 'sponsorship'
+		? [
+				{ ...entry, to: dayBefore(SPONSOR_NOT_A_COMPANY) },
+				{
+					...entry,
+					name: 'Sponsorship by a non-company',
+					from: SPONSOR_NOT_A_COMPANY,
+					source: `${RCM_SOURCE}; entry 4, a supplier that is a body corporate left out by Notification 07/2025-Central Tax (Rate)`,
+				},
+			]
+		: [entry],
+);
+
 /**
  * The starter templates (accounts templates T2, D4): the starting chart of every kind of business, split into what all
  * kinds share (CH-COMMON) and what is each kind's own, and the reverse-charge list (RS-RCM). Every version is marked for
@@ -302,6 +336,8 @@ export function starterTemplates(now: string): AccountsTemplate[] {
 		'Adds Gift cards outstanding under current liabilities (money owed on gift cards sold, with no GST until a card is used) and Gift cards lapsed under indirect incomes (an unused lot on its last day), brief "Gift cards", 7 Dec 2026; to be confirmed by the CA (round 2 B4.1–B4.2, A1.8, A2.1–A2.2).';
 	const commonExpenses =
 		'Adds Electricity, Telephone and internet, Repairs and maintenance, Audit fees and Interest on loans under indirect expenses (24 Dec 2026); to be confirmed by the CA.';
+	const gstBorne =
+		'Adds GST borne on late credit notes under indirect expenses: the GST in a credit note made after its last day, given back to the buyer and still paid by the shop (26 Dec 2026); to be confirmed by the CA.';
 	const loanInterest =
 		"Adds the ledger for interest on loans from the owners' own people, beside those loans and apart from interest on capital (24 Dec 2026); to be confirmed by the CA.";
 	const withLedgers = (body: ChartTemplateContent, more: ChartTemplateContent['ledgers']): ChartTemplateContent => ({
@@ -522,6 +558,28 @@ export function starterTemplates(now: string): AccountsTemplate[] {
 				commonExpenses,
 				'2026-12-24',
 			),
+			version(
+				15,
+				{
+					...withLedgers(common, [
+						...RCM_EXPENSE_LEDGERS,
+						...CASH_LEDGERS,
+						...TRANSFER_LEDGERS,
+						...BANK_LEDGERS,
+						...CUSTOMER_WALLET_LEDGERS,
+						...DISPUTE_LEDGERS,
+						...SUPPLIER_ADVANCE_LEDGERS,
+						...MARKUP_REFUND_LEDGERS,
+						...GIFT_CARD_LEDGERS,
+						...GOV_CORRECTION_CHART_LEDGERS,
+						...COMMON_EXPENSE_LEDGERS,
+						...GST_BORNE_LEDGERS,
+					]),
+					groups: [...common.groups, PETTY_GROUP, MONEY_ON_ITS_WAY_GROUP, PRIOR_PERIOD_GROUP],
+				},
+				gstBorne,
+				'2026-12-26',
+			),
 		]),
 		...charts.map(({ kind, chart }) => {
 			const own = content(
@@ -572,6 +630,12 @@ export function starterTemplates(now: string): AccountsTemplate[] {
 				'Adds the rent of a house or flat for the business and services from a supplier outside India, asks about a transporter’s bill on Courier charges too, and says a registered supplier’s supply takes a self-invoice too. Waits for the CA: which services, from whom, at what rate (round 4, Z1.7 and Z1.9) and which papers (round 2, D6.4).',
 				'2026-12-24',
 			),
+			version(
+				4,
+				{ kind: 'taxRules', list: 'reverseCharge', entries: RCM_ENTRIES_V4 },
+				'Sponsorship from 16 January 2025 only by a supplier that is not a body corporate (Notification 07/2025-Central Tax (Rate)); nothing else changes. To be confirmed by the CA.',
+				'2026-12-26',
+			),
 		]),
 		template('RS-TDS', 'taxRules', 'TDS sections', { all: true, kinds: [] }, [
 			version(1, TDS_SECTIONS, 'Income-tax Act 1961 and 2025; to be confirmed by the CA.', '2025-04-01'),
@@ -592,6 +656,12 @@ export function starterTemplates(now: string): AccountsTemplate[] {
 				TDS_SECTIONS_V4,
 				'Names the line of section 393 and section 397(2)(b) of the Income-tax Act 2025 each entry from 1 April 2026 was read on; no rate or limit changes; to be confirmed by the CA.',
 				'2026-12-25',
+			),
+			version(
+				5,
+				TDS_SECTIONS_V5,
+				'Adds the section an e-commerce operator deducts under from what it pays the company (1961 s.194-O and its line of section 393), offered only on a customer’s receipt or set-off; nothing else changes; to be confirmed by the CA.',
+				'2027-01-02',
 			),
 		]),
 		template('RS-LIMITS', 'taxRules', 'Limits', { all: true, kinds: [] }, [
@@ -642,6 +712,12 @@ export function starterTemplates(now: string): AccountsTemplate[] {
 				'Adds IFF, PMT-06, CMP-08, GSTR-4 and GSTR-6; to be confirmed by the CA.',
 				'2026-11-25',
 			),
+			version(
+				3,
+				DUE_DATES_V3,
+				'GSTR-4 for 2024-25 and later years is due on 30 June, not 30 April (rule 62(1) proviso, Notification 12/2024-Central Tax); to be confirmed by the CA.',
+				'2026-12-26',
+			),
 		]),
 		// Owner lock 12 Dec 2026 (no law value in code): GST's law values, rates by HSN, stock-count defaults, CARO's
 		// limits and the lines GST documents print, each entry dated and sourced.
@@ -656,6 +732,12 @@ export function starterTemplates(now: string): AccountsTemplate[] {
 				2,
 				GST_LAW_V2,
 				'Adds how old a document may be when its e-way bill is made: 180 days, from 1 January 2025 (GSTN advisory of 17 December 2024); to be confirmed by the CA.',
+				'2026-12-26',
+			),
+			version(
+				3,
+				GST_LAW_V3,
+				'Adds until when a sale left out of a filed return can still be reported, and its tax paid, in a later one: 30 November after its year, or the annual return if filed earlier (s.37(3), s.39(9)); to be confirmed by the CA.',
 				'2026-12-26',
 			),
 		]),
@@ -739,6 +821,12 @@ export function starterTemplates(now: string): AccountsTemplate[] {
 				'Adds the days a request to reopen a closed year waits before it lapses (the company’s own rule; owner, 24 December 2026; audit C-10).',
 				'2026-12-24',
 			),
+			version(
+				3,
+				LAW_YEARS_V3,
+				'Adds how long a correction of a TDS return is taken: two years after the tax year in which the return was due (Income-tax Act 2025 s.397(3)(f)); to be confirmed by the CA.',
+				'2026-12-26',
+			),
 		]),
 		template('RS-LABOUR', 'taxRules', 'Labour law values', { all: true, kinds: [] }, [
 			version(
@@ -747,9 +835,21 @@ export function starterTemplates(now: string): AccountsTemplate[] {
 				'Code on Wages 2019, Payment of Bonus Act 1965, Child and Adolescent Labour Act 1986; to be confirmed by the CA.',
 				PUBLISHED_ON,
 			),
+			version(
+				2,
+				LABOUR_LAW_V2,
+				'Adds the age the pension scheme ends at (Code on Social Security 2020 s.2(82), Employees’ Pension Scheme 2026 para 7) and how long somebody who puts the pension off may pay on (para 12(9)); to be confirmed by the CA.',
+				'2026-12-26',
+			),
 		]),
 		template('RS-DOC-FIELDS', 'taxRules', 'Document lines', { all: true, kinds: [] }, [
 			version(1, DOCUMENT_FIELDS, 'CGST Rules 2017 rule 46; to be confirmed by the CA.', PUBLISHED_ON),
+			version(
+				2,
+				DOCUMENT_FIELDS_V2,
+				'Adds the former name a company prints beside its new one for two years on letters, bills and notices (Companies Act 2013 s.12(3)); to be confirmed by the CA.',
+				'2027-01-02',
+			),
 		]),
 		// Numbering review, 23 Dec 2026 (N5): which numbered paper GSTR-1 table 13 lists in which row.
 		template(
@@ -782,6 +882,15 @@ export function starterTemplates(now: string): AccountsTemplate[] {
 				TDS_CHALLAN_LINES,
 				'Income-tax Act 2025 s.393, Forms 140 and 141, ITNS 281N; to be confirmed by the CA.',
 				'2026-12-25',
+			),
+		]),
+		// What each TDS statement is called, by the day the sum was paid or credited: Form 26Q, or Form 140 from the 2025 Act.
+		template(TDS_FORM_SET, 'taxRules', 'TDS statements: the forms’ names', { all: true, kinds: [] }, [
+			version(
+				1,
+				TDS_FORMS,
+				'Income-tax Rules 1962 and 2026, and the income-tax portal’s Form Mapping Guide; to be confirmed by the CA.',
+				'2027-01-02',
 			),
 		]),
 		...STARTER_REPORTS.map((starter) =>

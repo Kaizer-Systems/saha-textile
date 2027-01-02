@@ -11,6 +11,7 @@
 			type="button"
 			class="btn btn-outline"
 			id="cash_box_add"
+			[disabled]="!settings.data()"
 			(click)="editBox(boxModal, null)"
 		>
 			<i class="ri-add-line"></i>
@@ -20,7 +21,7 @@
 			type="button"
 			class="btn btn-theme"
 			id="cash_settings_save"
-			[disabled]="busy()"
+			[disabled]="busy() || !settings.data()"
 			(click)="save()"
 		>
 			{{ 'save' | transloco }}
@@ -33,6 +34,9 @@
 			<div class="title-header">
 				<h5>{{ 'cash_boxes' | transloco }}</h5>
 			</div>
+			@if (settings.isLoadingError()) {
+			<app-read-failed (again)="settings.refetch()" />
+			} @else {
 			<div class="table-responsive datatable-wrapper border-table">
 				<table
 					class="all-package theme-table no-footer table"
@@ -80,14 +84,15 @@
 							</td>
 							}
 						</tr>
-						} @empty {
+						} @empty { @if (settings.data()) {
 						<tr>
 							<td colspan="7">{{ 'cash_no_boxes' | transloco }}</td>
 						</tr>
-						}
+						} }
 					</tbody>
 				</table>
 			</div>
+			}
 		</div>
 	</div>
 	<div class="card">
@@ -218,36 +223,49 @@
 					<label
 						class="form-label-title"
 						for="box_location"
+						id="box_location_label"
 					>
 						{{ 'location' | transloco }}
 					</label>
-					<select
-						class="form-select"
+					<select2
+						class="custom-select keep-case"
 						id="box_location"
-						[ngModel]="editing().locationId"
-						(ngModelChange)="setEditing({ locationId: $event })"
+						ariaLabelledby="box_location_label"
+						[value]="editing().locationId"
+						(update)="setEditing({ locationId: $any($event.value) })"
 					>
 						@for (l of locations.data() ?? []; track l.id) {
-						<option [value]="l.id">{{ l.name }}</option>
+						<ng-option
+							[value]="l.id"
+							[label]="l.name"
+						/>
 						}
-					</select>
+					</select2>
 				</div>
 				<div class="col-md-6">
 					<label
 						class="form-label-title"
 						for="box_kind"
+						id="box_kind_label"
 					>
 						{{ 'cash_kind' | transloco }}
 					</label>
-					<select
-						class="form-select"
+					<select2
+						class="custom-select keep-case"
 						id="box_kind"
-						[ngModel]="editing().kind"
-						(ngModelChange)="setEditing({ kind: $event })"
+						ariaLabelledby="box_kind_label"
+						[value]="editing().kind"
+						(update)="setEditing({ kind: $any($event.value) })"
 					>
-						<option value="day_sheet">{{ 'cash_kind_day_sheet' | transloco }}</option>
-						<option value="fixed_float">{{ 'cash_kind_fixed_float' | transloco }}</option>
-					</select>
+						<ng-option
+							value="day_sheet"
+							[label]="'cash_kind_day_sheet' | transloco"
+						/>
+						<ng-option
+							value="fixed_float"
+							[label]="'cash_kind_fixed_float' | transloco"
+						/>
+					</select2>
 				</div>
 				<div class="col-md-6">
 					<label
@@ -271,35 +289,51 @@
 					<label
 						class="form-label-title"
 						for="box_counted"
+						id="box_counted_label"
 					>
 						{{ 'cash_counted_by' | transloco }}
 					</label>
-					<select
-						class="form-select"
+					<select2
+						class="custom-select keep-case"
 						id="box_counted"
-						[ngModel]="editing().countedBy"
-						(ngModelChange)="setEditing({ countedBy: $event })"
+						ariaLabelledby="box_counted_label"
+						[value]="editing().countedBy"
+						(update)="setEditing({ countedBy: $any($event.value) })"
 					>
-						<option value="cashier">{{ 'cash_who_cashier' | transloco }}</option>
-						<option value="location_manager">{{ 'cash_who_location_manager' | transloco }}</option>
-					</select>
+						<ng-option
+							value="cashier"
+							[label]="'cash_who_cashier' | transloco"
+						/>
+						<ng-option
+							value="location_manager"
+							[label]="'cash_who_location_manager' | transloco"
+						/>
+					</select2>
 				</div>
 				<div class="col-md-6">
 					<label
 						class="form-label-title"
 						for="box_reviewed"
+						id="box_reviewed_label"
 					>
 						{{ 'cash_reviewed_by' | transloco }}
 					</label>
-					<select
-						class="form-select"
+					<select2
+						class="custom-select keep-case"
 						id="box_reviewed"
-						[ngModel]="editing().reviewedBy"
-						(ngModelChange)="setEditing({ reviewedBy: $event })"
+						ariaLabelledby="box_reviewed_label"
+						[value]="editing().reviewedBy"
+						(update)="setEditing({ reviewedBy: $any($event.value) })"
 					>
-						<option value="location_manager">{{ 'cash_who_location_manager' | transloco }}</option>
-						<option value="owner">{{ 'cash_who_owner' | transloco }}</option>
-					</select>
+						<ng-option
+							value="location_manager"
+							[label]="'cash_who_location_manager' | transloco"
+						/>
+						<ng-option
+							value="owner"
+							[label]="'cash_who_owner' | transloco"
+						/>
+					</select2>
 				</div>
 				<div class="d-flex align-items-center col-12 gap-2">
 					<label class="switch mb-0">

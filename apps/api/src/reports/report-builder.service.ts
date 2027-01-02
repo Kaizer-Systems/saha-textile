@@ -12,6 +12,7 @@ import {
 import {
 	VoucherKind,
 	type AuditLogEntry,
+	type CreditNote,
 	type ReportCatalogue,
 	type ReportDataset,
 	type ReportDefinition,
@@ -29,6 +30,7 @@ import {
 	INSIGHT_REPORT_DATASETS,
 	istDay,
 	monthEnd,
+	noteGstINR,
 	REPORT_DATASETS,
 	resolveRole,
 	runReport,
@@ -45,10 +47,13 @@ import {
 	type ReportDefinitionRepository,
 	type ReportRow,
 	type TaxInvoiceRepository,
+	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
+import { adminNames } from '../common/admin-names';
 import { yearStartMonthOf } from '../common/company-year';
+import { addingOnce } from '../common/once/adding-once';
 import {
 	ADMIN_USER_REPOSITORY,
 	ADMIN_USER_ROLE_ASSIGNMENT_REPOSITORY,
@@ -59,6 +64,7 @@ import {
 	ORDER_PAYMENT_REPOSITORY,
 	REPORT_DEFINITION_REPOSITORY,
 	TAX_INVOICE_REPOSITORY,
+	TRANSACTION_MANAGER,
 } from '../infra/tokens';
 import { InsightsReportSources } from '../insights/insights-report-sources';
 import { accountsRefusal } from '../ledger/accounts-refusal';
@@ -145,6 +151,21 @@ export function auditTemplates(now: Date): ReportDefinition[] {
 	}));
 }
 
+/** A credit note in a report: a commercial one is a kind of its own, so it can be told apart and left out. */
+const noteKind = (note: Pick<CreditNote, 'commercial'>): string =>
+	note.commercial ? 'commercialCreditNote' : 'creditNote';
+
+/** The GST a document or its line adds (or takes off, `sign` -1): none on a commercial credit note. */
+const taxOf = (money: Pick<CreditNote, 'cgstINR' | 'sgstINR' | 'igstINR'>, sign: number, commercial: boolean) => {
+	const gst = noteGstINR({ ...money, commercial });
+	return {
+		cgst: sign * paise(gst.cgstINR),
+		sgst: sign * paise(gst.sgstINR),
+		igst: sign * paise(gst.igstINR),
+		tax: sign * paise(gst.taxINR),
+	};
+};
+
 /**
  * The custom report builder (accounts brief V1, V2). Rows of the chosen data are read for the period, only at the
  * locations the person may see, and worked into the table by core `runReport`. Saved reports keep the choices; who may
@@ -175,6 +196,7 @@ export class ReportBuilderService {
 		@Optional()
 		@Inject(ORDER_PAYMENT_REPOSITORY)
 		private readonly payments: Pick<OrderPaymentRepository, 'listMarkedReceived'> | null = null,
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort | null = null,
 	) {}
 
 	/** V1 "Report on" and "Columns": each kind of data and its fields. */
@@ -233,13 +255,16 @@ export class ReportBuilderService {
 		return rows;
 	}
 
-	/** Issued tax invoices (not cancelled) and issued credit notes of every GSTIN in the period, at visible locations. */
+	/**
+	 * Issued tax invoices (not cancelled) and issued credit notes of every GSTIN in the period, at visible locations. The
+	 * commercial notes are among them, as their own kind of document, with no GST taken off (date rules, QG).
+	 */
 	private async documents(from: string, to: string, places: Map<string, string>) {
 		const registrations = await this.company.listRegistrations();
 		const lists = await Promise.all(
 			registrations.map(async (r) => ({
 				invoices: await this.invoices.listForGstin(r.gstin, from, to),
-				notes: await this.creditNotes.listForGstin(r.gstin, from, to),
+				notes: await this.creditNotes.listForGstin(r.gstin, from, to, { commercial: true }),
 			})),
 		);
 		return {
@@ -253,10 +278,16 @@ export class ReportBuilderService {
 	private async invoiceLines(from: string, to: string, places: Map<string, string>): Promise<ReportRow[]> {
 		const { invoices, notes } = await this.documents(from, to, places);
 		const docs = [
-			...invoices.map((doc) => ({ doc, kind: 'invoice', number: doc.number, sign: 1 })),
-			...notes.map((doc) => ({ doc, kind: 'creditNote', number: doc.number ?? '', sign: -1 })),
+			...invoices.map((doc) => ({ doc, kind: 'invoice', number: doc.number, sign: 1, commercial: false })),
+			...notes.map((doc) => ({
+				doc,
+				kind: noteKind(doc),
+				number: doc.number ?? '',
+				sign: -1,
+				commercial: doc.commercial,
+			})),
 		];
-		return docs.flatMap(({ doc, kind, number, sign }) =>
+		return docs.flatMap(({ doc, kind, number, sign, commercial }) =>
 			doc.lines.map((line) => ({
 				date: doc.date,
 				month: doc.date.slice(0, 7),
@@ -274,10 +305,7 @@ export class ReportBuilderService {
 				quantity: sign * line.quantity,
 				ratePercent: line.ratePercent,
 				taxable: sign * paise(line.taxableINR),
-				cgst: sign * paise(line.cgstINR),
-				sgst: sign * paise(line.sgstINR),
-				igst: sign * paise(line.igstINR),
-				tax: sign * paise(line.cgstINR + line.sgstINR + line.igstINR),
+				...taxOf(line, sign, commercial),
 				total: sign * paise(line.totalINR),
 			})),
 		);
@@ -301,11 +329,25 @@ export class ReportBuilderService {
 				.reduce((sum, l) => sum + l.debitPaise - l.creditPaise, 0);
 		};
 		const docs = [
-			...invoices.map((doc) => ({ doc, kind: 'invoice', number: doc.number, sign: 1, order: doc.orderNumber })),
-			...notes.map((doc) => ({ doc, kind: 'creditNote', number: doc.number ?? '', sign: -1, order: '' })),
+			...invoices.map((doc) => ({
+				doc,
+				kind: 'invoice',
+				number: doc.number,
+				sign: 1,
+				order: doc.orderNumber,
+				commercial: false,
+			})),
+			...notes.map((doc) => ({
+				doc,
+				kind: noteKind(doc),
+				number: doc.number ?? '',
+				sign: -1,
+				order: '',
+				commercial: doc.commercial,
+			})),
 		];
 		return Promise.all(
-			docs.map(async ({ doc, kind, number, sign, order }) => {
+			docs.map(async ({ doc, kind, number, sign, order, commercial }) => {
 				const taxable = sign * paise(doc.taxableINR);
 				const cost = await costOf(doc.voucherId);
 				return {
@@ -320,7 +362,7 @@ export class ReportBuilderService {
 					state: doc.buyer.stateCode,
 					order,
 					taxable,
-					tax: sign * paise(doc.cgstINR + doc.sgstINR + doc.igstINR),
+					tax: taxOf(doc, sign, commercial).tax,
 					total: sign * paise(doc.totalINR),
 					cost,
 					margin: taxable - cost,
@@ -494,7 +536,8 @@ export class ReportBuilderService {
 	async list(principal: AuthenticatedPrincipal | undefined, now = new Date()): Promise<ReportDefinition[]> {
 		const all = await this.definitions.list();
 		const open = await Promise.all(all.map((d) => this.mayOpen(d, principal)));
-		return [...(mayAudit(principal) ? auditTemplates(now) : []), ...all.filter((_, i) => open[i])];
+		const mine = all.filter((_, i) => open[i]);
+		return [...(mayAudit(principal) ? auditTemplates(now) : []), ...(await this.named(mine))];
 	}
 
 	async get(id: string, principal: AuthenticatedPrincipal | undefined, now = new Date()): Promise<ReportDefinition> {
@@ -508,7 +551,23 @@ export class ReportBuilderService {
 		if (!definition) throw new NotFoundException(accountsRefusal('report_definition_not_found'));
 		if (!(await this.mayOpen(definition, principal)))
 			throw new ForbiddenException(accountsRefusal('report_definition_not_yours'));
-		return definition;
+		const [shown] = await this.named([definition]);
+		return shown as ReportDefinition;
+	}
+
+	/**
+	 * Saved reports with the name their maker has now. Copied value: the name kept with each is the one of the day it was
+	 * made, and stands only when the account is gone.
+	 */
+	private async named(definitions: readonly ReportDefinition[]): Promise<ReportDefinition[]> {
+		const names = await adminNames(
+			this.admins,
+			definitions.map((row) => row.createdBy),
+		);
+		return definitions.map((row) => ({
+			...row,
+			createdByName: names.get(row.createdBy ?? '') ?? row.createdByName,
+		}));
 	}
 
 	private checkSpec(write: ReportDefinitionWrite) {
@@ -534,8 +593,15 @@ export class ReportBuilderService {
 			updatedAt: now.toISOString(),
 			version: 0,
 		};
-		await this.definitions.insert(definition);
-		return definition;
+		return addingOnce(
+			this.transactions,
+			'savedReport',
+			async (context) => {
+				await this.definitions.insert(definition, context);
+				return definition;
+			},
+			({ id }) => ({ id }),
+		);
 	}
 
 	/** Only its maker changes or deletes a saved report. */
@@ -557,8 +623,10 @@ export class ReportBuilderService {
 		const current = await this.own(id, principal);
 		const { version, ...fields } = write;
 		this.checkSpec(fields);
+		const next = { ...current, ...fields, updatedAt: now.toISOString() };
 		try {
-			return await this.definitions.save({ ...current, ...fields, updatedAt: now.toISOString() }, version);
+			const [saved] = await this.named([await this.definitions.save(next, version)]);
+			return saved as ReportDefinition;
 		} catch (error) {
 			if (error instanceof Error && error.message === 'report_definition_changed')
 				throw new ConflictException(accountsRefusal('report_definition_changed'));

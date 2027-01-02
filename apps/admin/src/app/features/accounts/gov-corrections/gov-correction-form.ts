@@ -3,13 +3,14 @@ import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
+import { dateProblem } from '@saha-textile/core-domain/date-rules';
 import { dayAfter, monthEnd, monthPlus } from '@saha-textile/core-domain/days';
-import { firstValueFrom } from 'rxjs';
+import { catchError, EMPTY, firstValueFrom } from 'rxjs';
 
 import { yearStartMonth } from '@core/accounts/company-year';
-import { GovCorrectionsGateway, govCorrectionProblemKey } from '@core/accounts/gov-corrections.gateway';
+import { GovCorrectionsGateway, govCorrectionRefusal } from '@core/accounts/gov-corrections.gateway';
+import { DateRulesGateway } from '@core/date-rules/date-rules.gateway';
 import { LocationsGateway, worksAtRows, type LocationRow } from '@core/locations/locations.gateway';
-import { apiProblem } from '@core/purchasing/purchasing-format';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { DateBox } from '@shared/ui/date-box/date-box';
 
@@ -17,6 +18,8 @@ import { toPaise } from '../ledger-helpers';
 import { FORMS_BY_TAX, ORDER_FORMS } from './gov-correction-words';
 
 import type {
+	DateBounds,
+	DateFieldId,
 	GovCorrection,
 	GovCorrectionForm as FormKind,
 	GovCorrectionPeriod,
@@ -29,7 +32,10 @@ import type { DateThing } from '@saha-textile/core-domain/date-rules';
 
 type Status = NonNullable<GovCorrectionWrite['status']>;
 const rupeesOf = (paise: number) => (paise ? String(paise / 100) : '');
-const two = (month: number) => String(month).padStart(2, '0');
+/** A financial year's first month, by the company's own year. */
+const firstMonthOf = (year: string) => `${year.slice(0, 4)}-${String(yearStartMonth()).padStart(2, '0')}`;
+/** The month a quarter of it ends with. */
+const quarterEnd = (year: string, quarter: number) => monthPlus(firstMonthOf(year), 3 * quarter - 1);
 
 /**
  * Add a correction, or change one (E7): the tax and the form or order, who found it, the period it belongs to and the
@@ -45,6 +51,7 @@ export class GovCorrectionFormPopup {
 	readonly modal = inject(NgbActiveModal);
 	private readonly gateway = inject(GovCorrectionsGateway);
 	private readonly locationsGateway = inject(LocationsGateway);
+	private readonly dateRules = inject(DateRulesGateway);
 	private readonly transloco = inject(TranslocoService);
 
 	readonly taxes: readonly GovCorrectionTax[] = ['gst', 'income_tax', 'tds'];
@@ -88,8 +95,8 @@ export class GovCorrectionFormPopup {
 	readonly period = computed((): GovCorrectionPeriod => {
 		const kind = this.periodKind();
 		if (kind === 'month') return { kind, month: this.month() };
-		if (kind === 'quarter') return { kind, year: this.year().trim(), quarter: this.quarter() };
-		return { kind, year: this.year().trim() };
+		if (kind === 'quarter') return { kind, year: this.year(), quarter: this.quarter() };
+		return { kind, year: this.year() };
 	});
 	readonly demandPaise = computed(
 		() => toPaise(this.taxAmount()) + toPaise(this.interest()) + toPaise(this.lateFee()) + toPaise(this.penalty()),
@@ -99,11 +106,28 @@ export class GovCorrectionFormPopup {
 		const period = this.editing()?.period;
 		return period?.kind === 'month' ? period.month : null;
 	});
+	/** A year of its own is over; the one a quarter lies in may still run. */
+	readonly yearField = computed((): DateFieldId =>
+		this.periodKind() === 'quarter' ? 'govCorrection.quarterYear' : 'govCorrection.year',
+	);
+	readonly savedYear = computed(() => {
+		const period = this.editing()?.period;
+		return period && period.kind !== 'month' && period.kind === this.periodKind() ? period.year : null;
+	});
+	/** Which quarters are over, as the API says: null until then, and when it can't be read (the API judges the save). */
+	private readonly quarters = signal<DateBounds | null>(null);
+	/** Whether a quarter of the chosen year still runs, by its last month; the saved one stays. */
+	readonly quarterShut = computed(() => {
+		const [limits, year, period] = [this.quarters(), this.year(), this.editing()?.period];
+		const saved = period?.kind === 'quarter' ? quarterEnd(period.year, period.quarter) : null;
+		return (quarter: number): boolean =>
+			!!limits && !!year && !!dateProblem(quarterEnd(year, quarter), limits, saved);
+	});
 	/** An order comes after the period it is about, the year's boundaries by the company's own year. */
 	readonly periodOver = computed((): DateThing[] => {
 		const period = this.period();
 		if (!this.periodOk()) return [{ event: 'period_over', on: null }];
-		const first = period.kind === 'month' ? period.month : `${period.year.slice(0, 4)}-${two(yearStartMonth())}`;
+		const first = period.kind === 'month' ? period.month : firstMonthOf(period.year);
 		const months = period.kind === 'year' ? 12 : period.kind === 'quarter' ? 3 * period.quarter : 1;
 		return [{ event: 'period_over', on: dayAfter(monthEnd(monthPlus(first, months - 1))) }];
 	});
@@ -129,6 +153,10 @@ export class GovCorrectionFormPopup {
 	/** Opens empty (Add a correction) or with a correction to change; the locations the person may see are read here. */
 	async start(correction: GovCorrection | null = null): Promise<void> {
 		this.editing.set(correction);
+		this.dateRules
+			.bounds({ field: 'govCorrection.quarter' })
+			.pipe(catchError(() => EMPTY))
+			.subscribe((limits) => this.quarters.set(limits));
 		// A correction is made at a location the person works at.
 		const locations = worksAtRows(await firstValueFrom(this.locationsGateway.list()));
 		this.locations.set(locations);
@@ -196,9 +224,7 @@ export class GovCorrectionFormPopup {
 			);
 			this.modal.close(saved);
 		} catch (error) {
-			const message = apiProblem(error, this.transloco.translate('ord_action_failed'));
-			const key = govCorrectionProblemKey(message);
-			this.error.set(key ? this.transloco.translate(key) : message);
+			this.error.set(govCorrectionRefusal(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}

@@ -10,6 +10,7 @@ import {
 import { firstValueFrom } from 'rxjs';
 
 import { runtimeConfig, runtimeConfigReady } from '@core/config/runtime-config';
+import { lostAnswerOnPage } from '@core/interceptors/background-request';
 
 /** At most five photos per review (owner log § Media → Review photos). */
 export const MAX_REVIEW_PHOTOS = 5;
@@ -17,6 +18,8 @@ const WARN_BELOW_LONG_EDGE = 500;
 const MAX_BYTES = 25 * 1024 * 1024;
 const POLL_MS = 1500;
 const POLL_LIMIT = 60;
+/** The review box says itself, under the photos, when no answer came. */
+const ON_PAGE = { context: lostAnswerOnPage() };
 
 export interface ReviewPhotoResult {
 	assetId: string;
@@ -91,27 +94,33 @@ export class ReviewPhotoUploadService {
 		await runtimeConfigReady;
 		const base = `${runtimeConfig.apiUrl}/storefront/reviews/photos`;
 		const presigned = await firstValueFrom(
-			this.http.post<PresignResponse>(`${base}/presign`, {
-				contentType,
-				byteSize: photo.size,
-				fileName: file.name.replace(/\.(heic|heif)$/i, '.jpg'),
-				width,
-				height,
-				productId,
-			}),
+			this.http.post<PresignResponse>(
+				`${base}/presign`,
+				{
+					contentType,
+					byteSize: photo.size,
+					fileName: file.name.replace(/\.(heic|heif)$/i, '.jpg'),
+					width,
+					height,
+					productId,
+				},
+				ON_PAGE,
+			),
 		);
 		// `fetch`, not HttpClient: the bucket must never receive the session cookie or CSRF header.
 		const put = await fetch(presigned.uploadUrl, { method: 'PUT', headers: presigned.headers, body: photo });
 		if (!put.ok) throw new ReviewPhotoRefusal('processing_failed');
 
-		let status = await firstValueFrom(this.http.post<UploadStatus>(`${base}/${presigned.assetId}/finalize`, {}));
+		let status = await firstValueFrom(
+			this.http.post<UploadStatus>(`${base}/${presigned.assetId}/finalize`, {}, ON_PAGE),
+		);
 		for (
 			let attempt = 0;
 			attempt < POLL_LIMIT && (status.state === 'queued' || status.state === 'processing');
 			attempt += 1
 		) {
 			await new Promise((settle) => setTimeout(settle, POLL_MS));
-			status = await firstValueFrom(this.http.get<UploadStatus>(`${base}/${presigned.assetId}/status`));
+			status = await firstValueFrom(this.http.get<UploadStatus>(`${base}/${presigned.assetId}/status`, ON_PAGE));
 		}
 		if (status.state !== 'ready') throw new ReviewPhotoRefusal('processing_failed');
 		return {
@@ -129,6 +138,6 @@ export class ReviewPhotoUploadService {
 		body: string;
 		imageAssetIds: string[];
 	}): Promise<unknown> {
-		return firstValueFrom(this.http.post(`${runtimeConfig.apiUrl}/storefront/reviews`, body));
+		return firstValueFrom(this.http.post(`${runtimeConfig.apiUrl}/storefront/reviews`, body, ON_PAGE));
 	}
 }

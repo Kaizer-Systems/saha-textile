@@ -15,10 +15,12 @@ import {
 	reviewPhotoSlug,
 	runMediaGarbageCollection,
 	type ImageCodecPort,
+	type MediaAssetChange,
 	type MediaAssetRepository,
 	type MediaJob,
 	type StoragePort,
 } from '../src/index';
+import { withChange } from './media-asset-change';
 
 const asset = (overrides: Partial<MediaAsset> = {}): MediaAsset => ({
 	id: 'med_1',
@@ -251,6 +253,8 @@ class FakeAssets implements MediaAssetRepository {
 		return [];
 	}
 	async dropKept() {}
+	/** What it is for: `second-name.test.ts`. */
+	async aboutToWrite() {}
 	async findById(id: string) {
 		return this.rows.get(id) ?? null;
 	}
@@ -260,13 +264,19 @@ class FakeAssets implements MediaAssetRepository {
 	async list() {
 		return { items: [...this.rows.values()], total: this.rows.size, page: 1, pageSize: 24 };
 	}
+	async listAfter() {
+		return [];
+	}
 	async create(row: MediaAsset) {
 		this.rows.set(row.id, row);
 		return row;
 	}
-	async update(row: MediaAsset) {
-		this.rows.set(row.id, row);
-		return row;
+	async change(id: string, change: MediaAssetChange) {
+		const row = this.rows.get(id);
+		if (!row) return null;
+		const next = withChange(row, change);
+		this.rows.set(id, next);
+		return next;
 	}
 	async countReferences(id: string) {
 		return this.references.get(id) ?? 0;
@@ -321,9 +331,15 @@ class FakeAssets implements MediaAssetRepository {
 		const row = this.rows.get(id);
 		if (row) this.rows.set(id, { ...row, deletedAt: null });
 	}
+	async hardDeleteTrashed() {}
 	async hardDelete(id: string) {
-		this.rows.delete(id);
+		return this.rows.delete(id);
 	}
+	/** Deletions are held off in the store (`media-holds.persistence.test.ts`). */
+	async holdFiles() {
+		return 'hold_1';
+	}
+	async releaseFiles() {}
 }
 
 const storage = (bytes = new Uint8Array([1, 2, 3])) => {
@@ -331,6 +347,10 @@ const storage = (bytes = new Uint8Array([1, 2, 3])) => {
 	const port: StoragePort = {
 		listKeys: async function* () {},
 		readStream: async function* () {
+			yield bytes;
+		},
+		look: async () => ({ bytes: bytes.byteLength, etag: 'etag_1' }),
+		readFrom: async function* () {
 			yield bytes;
 		},
 		uploadStream: async () => ({ bytes: 0 }),
@@ -350,6 +370,7 @@ const storage = (bytes = new Uint8Array([1, 2, 3])) => {
 		listUploadedParts: async () => [],
 		completeMultipartUpload: async () => undefined,
 		abortMultipartUpload: async () => undefined,
+		stopUploads: async () => undefined,
 	};
 	return { port, uploads };
 };
@@ -412,6 +433,31 @@ describe('processMediaAsset', () => {
 			saved?.derivatives.some((derivative) => derivative.role === 'gallery' && derivative.width === 1600),
 		).toBe(true);
 		expect(store.uploads.every((upload) => upload.cacheControl?.includes('immutable'))).toBe(true);
+		expect(jobs.jobs).toEqual([]);
+	});
+
+	it('asks for nothing more when the photo was deleted for good while its files were being made', async () => {
+		const assets = new FakeAssets([asset()]);
+		const jobs = queue();
+		const outcome = await processMediaAsset(
+			{
+				assets,
+				roles,
+				storage: storage().port,
+				codec: {
+					...codec({ width: 3000, height: 4000, format: 'jpeg', hasAlpha: false }),
+					placeholder: async () => {
+						await assets.hardDelete('med_1');
+						return { thumbHash: 'AAAA', dominantColor: '#aa3322' };
+					},
+				},
+				queue: jobs.port,
+				now,
+			},
+			{ assetId: 'med_1', reprocess: false },
+		);
+		expect(outcome).toMatchObject({ status: 'ready' });
+		expect(assets.rows.size).toBe(0);
 		expect(jobs.jobs).toEqual([]);
 	});
 

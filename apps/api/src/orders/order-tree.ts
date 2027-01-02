@@ -68,6 +68,7 @@ export function setLine(own: OrderLine, line: TreeLine): OrderLine[] {
 			lineTotalINR: 0,
 			lineTotalPaid: 0,
 			couponINR: 0,
+			...(own.promoINR === undefined ? {} : { promoINR: 0 }),
 			pricing: undefined,
 			set: {
 				heading: line.setHeading,
@@ -79,21 +80,30 @@ export function setLine(own: OrderLine, line: TreeLine): OrderLine[] {
 	];
 }
 
-/** The children under a line: a set's pieces, their free items and its extras, or a product's own free items. */
+/**
+ * The children under a line: a set's pieces, their free items and its extras, or a product's own free items. A set's
+ * coupon share, and the part of it promotional money paid on an order that used any (`promoINR`), are spread over them.
+ */
 export function childLines(
 	line: TreeLine,
 	parent: OrderLine,
 	convert: (amountINR: number) => number,
 	couponINR: number,
 	at: string,
+	promoINR?: number,
 ): OrderLine[] {
 	if (!line.children?.length) return [];
 	const idOf = (key: string) => `${line.id}~${key}`;
-	const money = orderChildMoney(
-		line.children.map(({ role, key, quantity, soldBy, priceINR }) => ({ role, key, quantity, soldBy, priceINR })),
-		line.quantity,
-		line.setHeading ? couponINR : 0,
-	);
+	const sold = line.children.map(({ role, key, quantity, soldBy, priceINR }) => ({
+		role,
+		key,
+		quantity,
+		soldBy,
+		priceINR,
+	}));
+	const money = orderChildMoney(sold, line.quantity, line.setHeading ? couponINR : 0);
+	// Its promotional part is spread as the share it belongs to.
+	const promo = promoINR === undefined ? null : orderChildMoney(sold, line.quantity, line.setHeading ? promoINR : 0);
 	// In the currency paid they add up to the set converted whole, as the buyer was shown it.
 	const paid = childrenPaid(
 		money.map((row) => row.lineTotalINR),
@@ -134,6 +144,7 @@ export function childLines(
 				addOnsZonePriced: false,
 			},
 			couponINR: row.couponINR,
+			...(promo ? { promoINR: (promo[at2] as OrderChildMoney).couponINR } : {}),
 			categoryIds: [],
 			held: false,
 			addedAt: at,

@@ -1,8 +1,8 @@
 import { Component, input, output } from '@angular/core';
-import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule } from '@jsverse/transloco';
 import { BUNDLE_FACT_TYPES, BUNDLE_OPERATORS_BY_TYPE } from '@saha-textile/core-domain/bundle';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 
 import type {
 	BundleMethodInput,
@@ -32,7 +32,7 @@ export const BUNDLE_ACTIONS: BundleRuleAction['kind'][] = [
 @Component({
 	selector: 'app-bundle-rule-rows',
 	templateUrl: './bundle-rule-rows.html',
-	imports: [FormsModule, TranslocoModule],
+	imports: [Select2, Select2OptionDirective, TranslocoModule],
 })
 export class BundleRuleRows {
 	readonly rules = input.required<BundlePriceRule[]>();

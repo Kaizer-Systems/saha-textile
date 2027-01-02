@@ -33,6 +33,7 @@ const IssuedNumberSchema = new Schema<IssuedNumberDoc>(
 		number: { type: String, required: true },
 		day: { type: String, default: null },
 		holder: { type: new Schema({ kind: String, id: String }, { _id: false }), default: null },
+		reportedIn: { type: String },
 		issuedBy: { type: String, default: null },
 		issuedAt: { type: String, required: true },
 		source: { type: String, required: true },

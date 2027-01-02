@@ -1,11 +1,12 @@
 import { z } from 'zod';
 
 import { Id, IsoDateTime } from './common';
+import { PageTypeKey } from './page-builder';
 
 /**
  * Tags on products (owner, 2026-12-25): names staff give to groups that are no category, such as "Puja 2027" or
  * "Slow movers". For staff only: no public route, page, search index or feed carries one. A product may hold any
- * number of tags, and a sale, a launch or a coupon may choose its items by tag. Whatever holds a tag holds its id,
+ * number of tags, and a sale, a launch, a coupon or a page's product row may choose its items by tag. Whatever holds a tag holds its id,
  * never its name, so a new name shows everywhere at once.
  */
 
@@ -38,13 +39,16 @@ export type ProductTagWrite = z.infer<typeof ProductTagWrite>;
 
 /**
  * Something that chooses its items by a tag and has not ended: a sale (draft, scheduled or running), a launch that has
- * not started, or a coupon still inside its dates. A tag with one of these cannot be deleted.
+ * not started, a coupon still inside its dates, or a page's layout with a product row by it (in its draft, on the shop
+ * or scheduled). A tag with one of these cannot be deleted.
  */
 export const ProductTagUse = z.object({
-	kind: z.enum(['sale', 'launch', 'coupon']),
+	kind: z.enum(['sale', 'launch', 'coupon', 'page']),
 	id: Id,
-	/** The event's name, or the coupon's code. */
+	/** The event's name, the coupon's code, or the layout's name. */
 	name: z.string(),
+	/** The page a layout arranges; for `page` alone. */
+	pageType: PageTypeKey.optional(),
 });
 export type ProductTagUse = z.infer<typeof ProductTagUse>;
 

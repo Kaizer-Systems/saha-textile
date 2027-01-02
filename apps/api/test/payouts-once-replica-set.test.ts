@@ -1,12 +1,12 @@
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { BankAccountWrite, type OrderPayment, SettlementImportWrite } from '@saha-textile/contracts';
-import type { OrderPaymentRepository } from '@saha-textile/core-domain';
+import type { AuditLogRepository, OrderPaymentRepository } from '@saha-textile/core-domain';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
 import { BanksService } from '../src/banks/banks.service';
 import { SettlementsService } from '../src/banks/settlements.service';
-import { ORDER_PAYMENT_REPOSITORY } from '../src/infra/tokens';
+import { AUDIT_LOG_REPOSITORY, ORDER_PAYMENT_REPOSITORY } from '../src/infra/tokens';
 import { BooksPostingService } from '../src/ledger/books-posting';
 import { LedgerService } from '../src/ledger/ledger.service';
 import { bootOn, type Books, canRun, owner, refusal, rs, service, shutDown } from './accuracy/boot';
@@ -15,7 +15,8 @@ import { oneStore } from './accuracy/one-store';
 /**
  * Payout files on the real books, imported by two people at the same moment: one payout, one voucher, the bank
  * debited once, whatever name each of them gave the provider (review R2-11). Two payouts that pay one order payment, and
- * the undo of a payout, at the same moment (audit C-13, NB-04).
+ * the undo of a payout, at the same moment (audit C-13, NB-04). A row that matches no payment waits in Suspense, and is
+ * cleared once when its payment is recorded (audit A-11).
  *
  *   node scripts/secrets/test-login.mjs run saha_textile_payouts_once_test -- pnpm --filter @saha-textile/api exec vitest run test/payouts-once-replica-set.test.ts
  */
@@ -199,5 +200,61 @@ describe.skipIf(!canRun())('a payout file imported twice', () => {
 		const again = await settlements.import(paying('UTR3001', 'pay_wrong'), owner);
 		expect([again.saved.length, again.skipped, again.paidBefore]).toEqual([1, [], []]);
 		expect((await inBank()) - before).toBe(rs(976.4));
+	});
+
+	/** A-11: what waits in Suspense, and what the gateway's money waits in. */
+	const day = '2026-05-31';
+	const waitingNow = async () => -((await books.trial(day))['Payouts not matched'] ?? 0);
+	const all = async () => books.trial('2027-03-31');
+	const NOW = new Date(`${DAY}T10:00:00.000Z`);
+
+	it('clears a row out of Suspense once when its payment is recorded, whoever looks at the same moment (A-11)', async () => {
+		const settlements = service(app, SettlementsService);
+		const [waitedBefore, before] = [await waitingNow(), await all()];
+		const { saved } = await settlements.import(paying('UTR4001', 'pay_late'), owner);
+		const id = saved[0]?.id as string;
+		expect([saved[0]?.waitingPaise, (await waitingNow()) - waitedBefore]).toEqual([rs(1_000), rs(1_000)]);
+		// Nobody has recorded the payment yet: the row goes on waiting.
+		expect((await settlements.matchWaiting(NOW)).cleared).toBe(0);
+		await paid('pay_late');
+
+		// Stopped between its writes: neither the entry nor the row is kept.
+		const log = app.get<AuditLogRepository>(AUDIT_LOG_REPOSITORY, { strict: false });
+		const append = vi.spyOn(log, 'append').mockRejectedValue(new Error('stopped'));
+		try {
+			const stopped = await settlements.matchWaiting(NOW);
+			expect([stopped.cleared, stopped.refused.some((row) => row.why === 'stopped')]).toEqual([0, true]);
+		} finally {
+			append.mockRestore();
+		}
+		expect([(await waitingNow()) - waitedBefore, (await settlements.get(id)).waitingPaise]).toEqual([
+			rs(1_000),
+			rs(1_000),
+		]);
+
+		const runs = await raceAtOnce(3, () => settlements.matchWaiting(NOW));
+		expect(runs.reduce((sum, run) => sum + (run.ok ? run.value.cleared : 0), 0)).toBe(1);
+		const payout = await settlements.get(id);
+		expect([payout.matched, payout.waitingPaise, payout.rows[0]?.paymentId]).toEqual([1, 0, 'pay_late']);
+		expect((await waitingNow()) - waitedBefore).toBe(0);
+		// Undone later, both entries go back: every ledger stands as before the file came in.
+		await settlements.undo(id, { on: '2026-05-25', reason: 'the wrong file' }, owner);
+		expect(await all()).toEqual(before);
+	});
+
+	it('leaves nothing behind when a payout is undone while its row is cleared (A-11)', async () => {
+		const settlements = service(app, SettlementsService);
+		for (const round of [1, 2, 3]) {
+			const before = await all();
+			const { saved } = await settlements.import(paying(`UTR41${round}`, `pay_beside_${round}`), owner);
+			await paid(`pay_beside_${round}`);
+			const runs = await raceAtOnce(2, (index: number): Promise<unknown> =>
+				index
+					? settlements.matchWaiting(NOW)
+					: settlements.undo(saved[0]?.id as string, { on: '2026-05-25', reason: 'the wrong file' }, owner),
+			);
+			expect(runs[0]?.ok).toBe(true);
+			expect(await all()).toEqual(before);
+		}
 	});
 });

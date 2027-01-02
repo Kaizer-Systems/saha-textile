@@ -49,6 +49,7 @@ describe('the error notice for a books refusal', () => {
 							counter_problem_line_out_of_stock: '{{sku}} is out of stock here.',
 							counter_problem_cash_handed_short: 'Less cash than the bill.',
 							bill_seen_meanwhile: 'Someone saved this bill just now.',
+							pbk_problem_leaf_used: '{{number}} is on order {{order}}.',
 						},
 					},
 					translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
@@ -65,12 +66,14 @@ describe('the error notice for a books refusal', () => {
 			said('counter_line_problem:out_of_stock:TNT'),
 			said('cash_handed_short'),
 			said('bill_seen_meanwhile'),
+			said('leaf_used', { number: 'HB/0041', order: 'ST-9' }),
 		]).toEqual([
 			'There is no cash box here.',
 			'The box holds ₹1,200, and ₹1,500 was asked.',
 			'TNT is out of stock here.',
 			'Less cash than the bill.',
 			'Someone saved this bill just now.',
+			'HB/0041 is on order ST-9.',
 		]);
 	});
 
@@ -81,6 +84,41 @@ describe('the error notice for a books refusal', () => {
 		expect(
 			TestBed.inject(ErrorService).getClientErrorMessage(dayRefused('purchasePayment.paidOn', 'paid_in_future')),
 		).toBe(`${words['date_field_purchasePayment_paidOn']} ${DAY_REFUSED_SAID[lang]}`);
+	});
+
+	it.each(['en', 'bn'] as const)('says what keeps a category from being deleted, in %s', (lang) => {
+		TestBed.resetTestingModule();
+		TestBed.configureTestingModule({ imports: [TranslocoTestingModule.forRoot({ langs: { en: {} } })] });
+		const words = speak(lang);
+		const said = (code: string, params = {}) =>
+			TestBed.inject(ErrorService).getClientErrorMessage({
+				error: { error: { issues: [{ code, message: 'In English', params }] } },
+			});
+		const names = 'Silk, Cotton';
+		const refused = said('category_is_second_parent', { names });
+		expect(refused).toBe(words['prod_problem_category_is_second_parent']!.replace('{{names}}', names));
+		// It names the field as its form does.
+		expect(refused).toContain(`“${words['also_appears_under']}”`);
+		for (const code of ['category_has_children', 'category_has_products', 'product_category_missing'])
+			expect(said(code)).toBe(words[`prod_problem_${code}`]);
+		const named = said('category_in_use', { kind: 'coupon', names: 'SILK10', resting: 1 });
+		const resting = words['category_use_resting']!.replace('{{use}}', `${words['tag_use_coupon']}: SILK10`);
+		expect(named).toBe(words['prod_problem_category_in_use']!.replace('{{uses}}', resting));
+	});
+
+	it.each(['en', 'bn'] as const)('says what became of a form that was saved already, in %s', (lang) => {
+		TestBed.resetTestingModule();
+		TestBed.configureTestingModule({ imports: [TranslocoTestingModule.forRoot({ langs: { en: {} } })] });
+		const words = speak(lang);
+		const said = (code: string, params = {}) =>
+			TestBed.inject(ErrorService).getClientErrorMessage({
+				error: { error: { issues: [{ code, message: 'In English', params }] } },
+			});
+		const saved = said('once_saved_already', { number: 'PO-0012' });
+		expect(saved).toBe(words['refused_once_saved_already']!.replaceAll('{{number}}', 'PO-0012'));
+		expect(saved).toContain('PO-0012');
+		for (const code of ['key_missing', 'saved_already_unnumbered', 'saved_removed', 'still_saving'])
+			expect(said(`once_${code}`)).toBe(words[`refused_once_${code}`]);
 	});
 
 	it('names a country we don’t offer in the page’s language', () => {
@@ -137,5 +175,6 @@ describe('the error notice for a books refusal', () => {
 		expect(service.getClientErrorMessage({ error: { code: 'x', message: 'books_need_a_location' } })).toBe(
 			'books_need_a_location',
 		);
+		expect(service.getClientErrorMessage(null)).toBe('Something went wrong. Please try again.');
 	});
 });

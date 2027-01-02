@@ -21,6 +21,7 @@ import {
 	ActivateCustomerRequest,
 	ActivationReadRequest,
 	type ActivationReadResponse,
+	type AuthSession,
 	type AuthSessionResponse,
 	type CustomerAuthState,
 	type EmailVerificationResult,
@@ -86,7 +87,7 @@ import { SignupError, SignupService } from './signup.service';
 import { tooManyRequests } from './rate-limit-response';
 import { RotatesSession } from './refresh-reuse.guard';
 import { type AuthenticatedPrincipal, Audience, IdentityProbe, Public } from './session.guard';
-import { SessionService } from './session.service';
+import { SessionService, sessionCookieSeconds } from './session.service';
 
 /**
  * The one response every enumeration-sensitive endpoint returns.
@@ -121,12 +122,12 @@ export class StorefrontAuthController {
 	) {}
 
 	/**
-	 * Normalises whatever the person typed into the value the server looks up.
+	 * What the person typed to say who they are.
 	 *
 	 * Email and phone are both login credentials now, and both are verified before an account
-	 * exists — so either identifies its owner as well as the other. Emails are lowercased;
-	 * phone numbers are left as typed beyond trimming, because their normalisation belongs to
-	 * the E.164 rules the signup flow already applied when the number was proven.
+	 * exists — so either identifies its owner as well as the other. Emails are lowercased. A
+	 * phone goes on as it was typed: `AuthService` reads the number from it wherever it counts,
+	 * sends or looks for one, and needs the text as well, for an account saved with it.
 	 *
 	 * `email` is still accepted so an older client keeps working, and `identifier` wins when
 	 * both arrive — a caller must not be able to steer the lookup by claiming a value is one
@@ -181,7 +182,12 @@ export class StorefrontAuthController {
 	}
 
 	/**
-	 * Merge a proven guest cart into the new session, then drop `st_guest`.
+	 * Merge a proven guest cart into the account's, then drop `st_guest`.
+	 *
+	 * The cookie is the only way to the guest's cart, so it goes only once the store has answered: after a merge that
+	 * failed the browser keeps it, and the next read of the bag or renewal of the session tries again. It lives no longer
+	 * than the session's own cookies then, so a bag that waits for this person never outlives their session in this
+	 * browser. A token that opens no cart any more (unknown, or merged before) is an answer too, and loses its cookie.
 	 *
 	 * Never fatal. Every call site reaches this AFTER the session has been established and its
 	 * cookies written, so a failing merge would answer 500 to somebody who is, in fact, signed
@@ -191,17 +197,51 @@ export class StorefrontAuthController {
 	 * Handled here rather than at each call site so a future one inherits it, and logged rather
 	 * than swallowed so a systematic failure is still visible.
 	 */
-	private async adoptGuestCart(userId: string, request: FastifyRequest, reply: FastifyReply): Promise<void> {
-		const names = cookieNames(this.config);
-		const guestToken = request.cookies?.[names.guest] ?? null;
+	private async adoptGuestCart(session: AuthSession, request: FastifyRequest, reply: FastifyReply): Promise<void> {
+		const name = cookieNames(this.config).guest;
+		const guestToken = request.cookies?.[name] ?? null;
 		try {
-			await this.carts.mergeGuestCartForUser(userId, guestToken);
+			await this.carts.mergeGuestCartForUser(session.userId, guestToken);
 		} catch (error) {
-			this.logger.warn(`Guest cart merge failed for ${userId}: ${(error as Error).message}`);
+			this.logger.warn(`Guest cart merge failed for ${session.userId}: ${(error as Error).message}`);
+			if (guestToken)
+				void reply.setCookie(
+					name,
+					guestToken,
+					sessionCookieOptions(this.config, sessionCookieSeconds(session)),
+				);
+			return;
 		}
-		if (guestToken) {
-			void reply.setCookie(names.guest, '', sessionCookieOptions(this.config, 0));
+		if (guestToken) this.dropGuestCart(reply);
+	}
+
+	/**
+	 * The same at a sign-in, where the browser may still hold the cookies of an earlier session that ended without its
+	 * renewal: a bag left beside them belongs to that session's person. It joins when the same person signs in again, and
+	 * goes out of reach for anybody else.
+	 */
+	private async adoptGuestCartAtSignIn(
+		session: AuthSession,
+		request: FastifyRequest,
+		reply: FastifyReply,
+	): Promise<void> {
+		const names = cookieNames(this.config);
+		if (request.cookies?.[names.guest] && request.cookies[names.refresh]) {
+			const before = await this.sessions.findByRefreshCookie(request).catch(() => null);
+			if (before?.userId !== session.userId) return this.dropGuestCart(reply);
 		}
+		return this.adoptGuestCart(session, request, reply);
+	}
+
+	private dropGuestCart(reply: FastifyReply): void {
+		void reply.setCookie(cookieNames(this.config).guest, '', sessionCookieOptions(this.config, 0));
+	}
+
+	/** The guest cart of a browser that is signed in. A guest who was never signed in keeps theirs, so it answers none. */
+	private leftGuestCart(request: FastifyRequest): string | undefined {
+		const names = cookieNames(this.config);
+		const signedIn = request.cookies?.[names.refresh] ?? request.cookies?.[names.access];
+		return signedIn ? request.cookies?.[names.guest] : undefined;
 	}
 
 	/**
@@ -266,7 +306,7 @@ export class StorefrontAuthController {
 		@Res({ passthrough: true }) reply: FastifyReply,
 	): Promise<void> {
 		await this.signup.discard(this.signupKey(request));
-		void reply.setCookie(cookieNames(this.config).signup, '', sessionCookieOptions(this.config, 0));
+		this.signupIsOver(reply);
 	}
 
 	@Post('signup/start')
@@ -385,9 +425,10 @@ export class StorefrontAuthController {
 	 * session once, and NOTHING else from the abandoned signup reaches the account — not the other
 	 * field's value, not a provider identity. Connecting a provider stays behind step-up.
 	 *
-	 * The account opened is the one that holds the value of the record that was SPENT, looked up
-	 * after spending it. The lookup before it only answers a person who has no account to open
-	 * without costing them their proof.
+	 * The proof is spent in the step that saves the session: after a stop the person is signed in, or
+	 * presses again with the same proof. The account opened is the one that holds the value of the
+	 * record that was SPENT, looked up after spending it; should the address have moved to another
+	 * account since the first lookup, neither is opened and the proof stays.
 	 */
 	@Post('signup/sign-in-existing')
 	@Public()
@@ -403,11 +444,7 @@ export class StorefrontAuthController {
 	): Promise<AuthSessionResponse> {
 		try {
 			const record = await this.signup.require(this.signupKey(request));
-			await this.accountOpenedBy(record, body.field);
-
-			const spent = await this.signup.consumeField(record, body.field);
-			const user = await this.accountOpenedBy(spent, body.field);
-			void reply.setCookie(cookieNames(this.config).signup, '', sessionCookieOptions(this.config, 0));
+			const user = await this.accountOpenedBy(record, body.field);
 
 			const { session } = await this.sessions.establish({
 				user: { id: user.id, role: null, tokenVersion: user.tokenVersion, permissionsVersion: 0 },
@@ -417,8 +454,14 @@ export class StorefrontAuthController {
 				// Signup carries no "remember me", and finalisation keeps the long session; a person
 				// who just proved an address on this browser plainly intends to keep using it.
 				persistent: true,
+				alongside: async () => {
+					const spent = await this.signup.consumeField(record, body.field);
+					const owner = await this.accountOpenedBy(spent, body.field);
+					if (owner.id !== user.id) throw new SignupError('account_not_accessible');
+				},
 			});
-			await this.adoptGuestCart(user.id, request, reply);
+			this.signupIsOver(reply);
+			await this.adoptGuestCartAtSignIn(session, request, reply);
 
 			return {
 				user: await this.auth.publicCustomer(user.id),
@@ -431,6 +474,11 @@ export class StorefrontAuthController {
 		} catch (error) {
 			return this.refuse(error);
 		}
+	}
+
+	/** The sign-up's cookie goes once its record has gone. */
+	private signupIsOver(reply: FastifyReply): void {
+		void reply.setCookie(cookieNames(this.config).signup, '', sessionCookieOptions(this.config, 0));
 	}
 
 	/** The account a proven sign-up value opens. The same rule as a one-time-code login: only an active one. */
@@ -491,24 +539,24 @@ export class StorefrontAuthController {
 				consent.service.wording('offers_box', consent.meta.locale, body.offersWording?.date);
 			}
 
-			// Only now is the one-shot proof spent, and only now is the cookie cleared with it.
-			const consumed = await this.signup.consume(record);
-			void reply.setCookie(cookieNames(this.config).signup, '', sessionCookieOptions(this.config, 0));
+			// Worked out before the step: it takes a third of a second, and a step that runs again keeps it.
+			const passwordHash = body.password ? await this.auth.hashPassword(body.password) : null;
 
 			/**
-			 * The account and every way into it, in ONE commit.
+			 * The one-shot proof, the account it makes and every way into it, in ONE commit.
 			 *
-			 * These were three sequential writes, and each gap was a way to end up with an account
-			 * that half existed: a row with no credential, or a password with no provider link. The
-			 * address was taken by then, so signing up again was refused, and the person was left
-			 * with a one-time code as their only route in — recoverable, but not something anybody
-			 * would guess.
+			 * These were sequential writes, and each gap was a way to end up with a proof spent for
+			 * nothing, or an account that half existed: a row with no credential, or a password with no
+			 * provider link. The address was taken by then, so signing up again was refused, and the
+			 * person was left with a one-time code as their only route in — recoverable, but not
+			 * something anybody would guess. After a stop now, Sign Up is pressed again.
 			 *
 			 * Every identifier comes from the CONSUMED record. The request carried none, which is why
 			 * a caller cannot name an address at the moment an account is minted. Both are written as
 			 * verified because the record is spent only while both are.
 			 */
 			const customer = await this.transactions.withTransaction(async () => {
+				const consumed = await this.signup.consume(record);
 				const created = await this.auth.customerRepository.save({
 					id: `cus_${randomUUID()}`,
 					email: consumed.email.value,
@@ -517,6 +565,8 @@ export class StorefrontAuthController {
 					phoneVerified: consumed.phone.verified,
 					displayName,
 					status: 'active',
+					// With a password, Google or Facebook, on its own page or from checkout: everyone who registers ends here.
+					activatedAt: new Date().toISOString(),
 					// Ignored by `save` — identity links are written below, through the repository
 					// that owns them.
 					identities: [],
@@ -547,12 +597,7 @@ export class StorefrontAuthController {
 					});
 				}
 
-				if (body.password) {
-					await this.auth.customerAuthRepository.setPasswordHash(
-						created.id,
-						await this.auth.hashPassword(body.password),
-					);
-				}
+				if (passwordHash) await this.auth.customerAuthRepository.setPasswordHash(created.id, passwordHash);
 
 				// The terms row, a confirmed newsletter guest with this email joining the account, and the offers box: in
 				// the same commit as the account, so neither exists without the other.
@@ -569,6 +614,7 @@ export class StorefrontAuthController {
 
 				return created;
 			});
+			this.signupIsOver(reply);
 
 			const state = await this.auth.customerAuthRepository.findAuthStateById(customer.id);
 			const { session } = await this.sessions.establish({
@@ -581,7 +627,7 @@ export class StorefrontAuthController {
 				// than defaulted, so adding the control later is a deliberate edit here.
 				persistent: true,
 			});
-			await this.adoptGuestCart(customer.id, request, reply);
+			await this.adoptGuestCartAtSignIn(session, request, reply);
 
 			return {
 				user: await this.auth.publicCustomer(customer.id),
@@ -680,7 +726,7 @@ export class StorefrontAuthController {
 					// quietly shortening them as a side effect of adding the control elsewhere.
 					persistent: true,
 				});
-				await this.adoptGuestCart(customerId, request, reply);
+				await this.adoptGuestCartAtSignIn(session, request, reply);
 				return {
 					outcome: 'signed_in',
 					customer: await this.auth.publicCustomer(customerId),
@@ -937,11 +983,12 @@ export class StorefrontAuthController {
 
 		const user = await this.auth.findCustomerByIdentifier(identifier);
 		// Counted per ACCOUNT, not per name typed: an account has one budget whether its email or its mobile number is
-		// used. An address no account answers to is counted under what was typed. The attempt is reserved before the
+		// used. An address no account answers to is counted under its one name, a phone as the number read from it,
+		// so writing it in another way gives no more tries. The attempt is reserved before the
 		// password is looked at, in one atomic step, so guesses sent together get the limit between them on any number
 		// of API copies; a correct password gives the whole budget back below. A spent budget answers as a wrong
 		// password does, so the response never says when it resets.
-		const counted = user?.id ?? identifier.toLowerCase();
+		const counted = user?.id ?? this.auth.countedName(identifier);
 		const reserved = await this.auth.reserveRateLimitAttempt('storefront_login', counted);
 		// Spent or not, one password hash is computed, so the answer takes as long either way.
 		const valid = (await this.auth.verifyPassword(user, body.password)) && reserved;
@@ -961,7 +1008,6 @@ export class StorefrontAuthController {
 		await this.auth.clearRateLimitIdentifier('storefront_login', counted);
 
 		// A storefront password login must never mint an admin session.
-		await this.auth.customerAuthRepository.recordSuccessfulLogin(user.id, new Date().toISOString());
 		const { session } = await this.sessions.establish({
 			user: {
 				id: user.id,
@@ -974,8 +1020,9 @@ export class StorefrontAuthController {
 			reply,
 			// The one place the person actually answered the question.
 			persistent: body.rememberMe === true,
+			alongside: () => this.auth.customerAuthRepository.recordSuccessfulLogin(user.id, new Date().toISOString()),
 		});
-		await this.adoptGuestCart(user.id, request, reply);
+		await this.adoptGuestCartAtSignIn(session, request, reply);
 
 		return {
 			user: await this.auth.publicCustomer(user.id),
@@ -1050,7 +1097,7 @@ export class StorefrontAuthController {
 			// The login screen shows one checkbox for both proofs, so a code login honours it too.
 			persistent: body.rememberMe === true,
 		});
-		await this.adoptGuestCart(user.id, request, reply);
+		await this.adoptGuestCartAtSignIn(session, request, reply);
 
 		return {
 			user: await this.auth.publicCustomer(user.id),
@@ -1078,7 +1125,7 @@ export class StorefrontAuthController {
 		// A guest bag this browser still carries joins the account's bag as it does at sign-in: whatever was added
 		// while the browser was not known as the person is never left in a bag they cannot see. The join is claimed
 		// in the store, so two tabs or two API copies rotating together add its lines once.
-		await this.adoptGuestCart(session.userId, request, reply);
+		await this.adoptGuestCart(session, request, reply);
 		return {
 			user: await this.auth.publicCustomer(session.userId),
 			session: {
@@ -1094,7 +1141,25 @@ export class StorefrontAuthController {
 	@HttpCode(HttpStatus.NO_CONTENT)
 	@ApiOperation({ operationId: 'logoutCustomer', summary: 'Revoke the current session and clear cookies' })
 	async logout(@Req() request: FastifyRequest, @Res({ passthrough: true }) reply: FastifyReply): Promise<void> {
+		const guestToken = this.leftGuestCart(request);
+		if (guestToken) await this.joinBeforeLeaving(request, guestToken);
 		await this.sessions.revoke(request, reply, 'logout');
+		if (guestToken) this.dropGuestCart(reply);
+	}
+
+	/**
+	 * A guest cart this browser still holds, because it could not join at the sign-in, joins the account before its
+	 * session ends, so that the next person here never finds it, or a gift card's recipient in it. Leaving is never held
+	 * up by that: a cart that cannot join now goes out of reach with its cookie. A session ended from elsewhere joins
+	 * nothing: its renewal, or the next sign-in here, drops the cookie (`SessionService`, `adoptGuestCartAtSignIn`).
+	 */
+	private async joinBeforeLeaving(request: FastifyRequest, guestToken: string): Promise<void> {
+		try {
+			const session = await this.sessions.resolveLiveSessionFromRequest(request);
+			if (session) await this.carts.mergeGuestCartForUser(session.userId, guestToken);
+		} catch (error) {
+			this.logger.warn(`Guest cart merge failed at the end of a session: ${(error as Error).message}`);
+		}
 	}
 
 	@Post('password/forgot')
@@ -1114,7 +1179,10 @@ export class StorefrontAuthController {
 			throw domainRefusal('email_not_sent', 'The email could not be sent');
 		// Refused or not, the answer is identical: this endpoint must never confirm that an
 		// address is known, and a rate-limit response would do exactly that.
-		const limit = await this.auth.consumeRateLimit('password_reset', { identifier, ip: request.ip });
+		const limit = await this.auth.consumeRateLimit('password_reset', {
+			identifier: this.auth.countedName(identifier),
+			ip: request.ip,
+		});
 		// The account is looked up, and the email sent, after this request is answered (audit N-1): the request does
 		// the same work for a known address and an unknown one, so its timing says nothing either.
 		if (limit.allowed) await this.auth.queuePasswordReset(identifier);
@@ -1130,14 +1198,18 @@ export class StorefrontAuthController {
 	})
 	async resetPassword(
 		@Body(new ZodValidationPipe(PasswordResetRequest)) body: PasswordResetRequest,
+		@Req() request: FastifyRequest,
 		@Res({ passthrough: true }) reply: FastifyReply,
 	): Promise<void> {
+		const guestToken = this.leftGuestCart(request);
+		if (guestToken) await this.joinBeforeLeaving(request, guestToken);
 		const result = await this.auth.completePasswordReset(body.token, body.newPassword, 'storefront');
 		if (!result) throw new UnauthorizedException('Invalid or expired reset token');
 
-		// A reset answers a suspected compromise: every other signed-in device is signed out.
-		await this.sessions.revokeAllForUser(result.userId, 'password_changed');
+		// Every signed-in device was signed out with it; this browser keeps no cookies of a session that is gone. A guest
+		// who was not signed in here keeps their bag for the sign-in that follows.
 		this.sessions.clearCookies(reply);
+		if (guestToken) this.dropGuestCart(reply);
 	}
 
 	/**
@@ -1171,20 +1243,20 @@ export class StorefrontAuthController {
 			 */
 			assertPasswordAcceptable(body.newPassword);
 
-			await this.auth.customerAuthRepository.setPasswordHash(
-				principal.userId,
-				await this.auth.hashPassword(body.newPassword),
-			);
+			const passwordHash = await this.auth.hashPassword(body.newPassword);
 
 			/**
-			 * Other devices are signed out; THIS one is deliberately kept.
+			 * Other devices are signed out in the step that sets the password; THIS one is deliberately kept.
 			 *
 			 * A full revoke would log the person out of the screen they just used, which reads as a
 			 * failure. Unlike `password/reset` — which answers a suspected compromise and cannot
 			 * trust any session including the caller's — this request arrived on a session that
 			 * just proved itself.
 			 */
-			await this.sessions.revokeOtherSessions(principal);
+			await this.transactions.withTransaction(async () => {
+				await this.auth.customerAuthRepository.setPasswordHash(principal.userId, passwordHash);
+				await this.sessions.revokeOtherSessions(principal);
+			});
 			return this.loginMethods(principal);
 		} catch (error) {
 			return this.refuse(error);
@@ -1207,6 +1279,7 @@ export class StorefrontAuthController {
 			reply,
 			persistent: true,
 		});
+		await this.adoptGuestCartAtSignIn(session, request, reply);
 		return {
 			user: await this.auth.publicCustomer(userId),
 			session: {
@@ -1303,12 +1376,16 @@ export class StorefrontAuthController {
 	async revokeSession(
 		@Param('id') id: string,
 		@Principal() principal: AuthenticatedPrincipal | undefined,
+		@Req() request: FastifyRequest,
 		@Res({ passthrough: true }) reply: FastifyReply,
 	): Promise<void> {
 		if (!principal) throw new UnauthorizedException('Authentication required');
 
+		const guestToken = id === principal.sessionId ? this.leftGuestCart(request) : undefined;
+		if (guestToken) await this.joinBeforeLeaving(request, guestToken);
 		const { wasCurrent } = await this.sessions.revokeOwnSession(principal, id);
 		if (wasCurrent) this.sessions.clearCookies(reply);
+		if (guestToken) this.dropGuestCart(reply);
 	}
 
 	/**

@@ -2,6 +2,7 @@ import { Component, computed, inject, signal } from '@angular/core';
 
 import { TranslocoModule } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
+import { lostCodeOf } from '@saha-textile/http-transport';
 import { QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
@@ -51,15 +52,19 @@ export class ProductTagsPopup {
 	private readonly onThem = signal<string[]>([]);
 	readonly toTakeOff = computed(() => this.onThem().filter((id) => !this.putOn().includes(id)));
 	readonly busy = signal(false);
-	readonly failed = signal(false);
+	/** Why it stays open. Only an answer says that nothing changed: without one the change may have been made. */
+	readonly failed = signal<string | null>(null);
 
 	async start(picks: readonly TagPick[]): Promise<void> {
 		this.picks.set(picks);
-		const plan = await firstValueFrom(
-			this.products.changeTags({ ids: this.ids(), dryRun: true, putOn: [], takeOff: [] }),
-		).catch(() => null);
-		if (plan) this.onThem.set(plan.tagsOnThem);
-		else this.failed.set(true);
+		try {
+			const plan = await firstValueFrom(
+				this.products.changeTags({ ids: this.ids(), dryRun: true, putOn: [], takeOff: [] }),
+			);
+			this.onThem.set(plan.tagsOnThem);
+		} catch (error) {
+			this.failed.set(lostCodeOf(error) ?? 'bulk_failed');
+		}
 	}
 
 	/** A tag is put on or taken off, never both: one put on leaves the other box. */
@@ -75,7 +80,7 @@ export class ProductTagsPopup {
 	async confirm(): Promise<void> {
 		if (!this.canConfirm()) return;
 		this.busy.set(true);
-		this.failed.set(false);
+		this.failed.set(null);
 		try {
 			const result = await firstValueFrom(
 				this.products.changeTags({
@@ -87,8 +92,8 @@ export class ProductTagsPopup {
 			);
 			void this.queryClient.invalidateQueries({ queryKey: [...PRODUCT_TAGS_KEY] });
 			this.modal.close(result);
-		} catch {
-			this.failed.set(true);
+		} catch (error) {
+			this.failed.set(lostCodeOf(error) ?? 'bulk_failed');
 		} finally {
 			this.busy.set(false);
 		}

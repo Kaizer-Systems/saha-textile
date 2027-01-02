@@ -3,7 +3,7 @@ title: Monorepo map
 description: Workspace package ownership and responsibilities.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-26'
+last_verified: '2027-01-02'
 source_of_truth:
     - pnpm-workspace.yaml
     - turbo.json
@@ -85,7 +85,7 @@ The repository is a pnpm and Turborepo workspace. This table lists each top-leve
 
 ## Tests
 
-Unit tests sit beside their source files. `e2e/` holds the Playwright suite. `apps/api/e2e/` holds API end-to-end scripts.
+The Angular apps keep unit tests beside their source files (`*.spec.ts`); the API and the packages keep them in `test/`. `e2e/` holds the Playwright suite. `apps/api/e2e/` holds API end-to-end scripts.
 
 ## Documentation
 

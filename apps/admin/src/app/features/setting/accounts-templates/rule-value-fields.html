@@ -1,0 +1,288 @@
+@let e = entry();
+<div class="row g-2">
+	@if (list() === 'lawValues') {
+	<div class="col-md-3">
+		<label
+			class="form-label-title"
+			for="rs_value_kind"
+		>
+			{{ 'rs_value_kind' | transloco }}
+		</label>
+		<select
+			class="form-select"
+			id="rs_value_kind"
+			[disabled]="disabled()"
+			[ngModel]="kind()"
+			(ngModelChange)="setKind($event)"
+		>
+			@for (each of kinds; track each) {
+			<option [value]="each">{{ 'rs_kind_' + each | transloco }}</option>
+			}
+		</select>
+	</div>
+	@if (number(); as n) {
+	<div class="col-md-3">
+		<label
+			class="form-label-title"
+			for="rs_value_number"
+		>
+			{{ 'rs_value' | transloco }}
+		</label>
+		<input
+			#box
+			type="number"
+			class="form-control"
+			id="rs_value_number"
+			step="1"
+			[min]="n.bounds[0]"
+			[max]="n.bounds[1]"
+			[disabled]="disabled()"
+			[value]="n.value"
+			(change)="setNumber(box)"
+		/>
+	</div>
+	} @if (kind() === 'month') {
+	<div class="col-md-3">
+		<label
+			class="form-label-title"
+			for="rs_value_month"
+		>
+			{{ 'rs_value' | transloco }}
+		</label>
+		<select
+			class="form-select"
+			id="rs_value_month"
+			[disabled]="disabled()"
+			[ngModel]="e.month"
+			(ngModelChange)="changed.emit({ month: +$event })"
+		>
+			@for (month of months; track month) {
+			<option [value]="month">{{ monthName(month) }}</option>
+			}
+		</select>
+	</div>
+	} @if (e.window && kind() === 'window') {
+	<div class="col-md-3">
+		<label
+			class="form-label-title"
+			for="rs_value_from_day"
+		>
+			{{ 'rs_value_from_day' | transloco }}
+		</label>
+		<input
+			#fromDay
+			type="number"
+			class="form-control"
+			id="rs_value_from_day"
+			step="1"
+			[min]="bounds.fromDay[0]"
+			[max]="bounds.fromDay[1]"
+			[disabled]="disabled()"
+			[value]="e.window.fromDayOfLastMonth"
+			(change)="setWindow(fromDay, 'fromDayOfLastMonth')"
+		/>
+	</div>
+	<div class="col-md-3">
+		<label
+			class="form-label-title"
+			for="rs_value_days_after"
+		>
+			{{ 'rs_value_days_after' | transloco }}
+		</label>
+		<input
+			#daysAfter
+			type="number"
+			class="form-control"
+			id="rs_value_days_after"
+			step="1"
+			[min]="bounds.daysAfter[0]"
+			[max]="bounds.daysAfter[1]"
+			[disabled]="disabled()"
+			[value]="e.window.daysAfterYearEnd"
+			(change)="setWindow(daysAfter, 'daysAfterYearEnd')"
+		/>
+	</div>
+	} @if (kind() === 'amount') {
+	<div class="col-md-3">
+		<label
+			class="form-label-title"
+			for="rs_value_amount"
+		>
+			{{ 'rs_value_amount' | transloco }}
+		</label>
+		<input
+			#amount
+			type="number"
+			class="form-control"
+			id="rs_value_amount"
+			min="0"
+			step="1"
+			[disabled]="disabled()"
+			[value]="e.limitINR"
+			(change)="setAmount(amount)"
+		/>
+	</div>
+	} @if (counts()) {
+	<div class="col-md-3">
+		<label
+			class="form-label-title"
+			for="rs_value_per"
+			id="rs_value_per_label"
+		>
+			{{ 'rs_counts' | transloco }}
+		</label>
+		<select2
+			class="custom-select keep-case"
+			id="rs_value_per"
+			ariaLabelledby="rs_value_per_label"
+			[value]="e.limitPer ?? ''"
+			[disabled]="disabled()"
+			(update)="changed.emit({ limitPer: $any($event.value) || null })"
+		>
+			<ng-option
+				value=""
+				[label]="'rs_per_none' | transloco"
+			/>
+			@for (per of pers; track per) {
+			<ng-option
+				[value]="per"
+				[label]="'rs_per_' + per | transloco"
+			/>
+			}
+		</select2>
+	</div>
+	} } @if (list() === 'hsnRates') {
+	<div class="col-md-3">
+		<label
+			class="form-label-title"
+			for="rs_band_above_input"
+		>
+			{{ 'rs_band_above_input' | transloco }}
+		</label>
+		<input
+			type="number"
+			class="form-control"
+			id="rs_band_above_input"
+			min="0"
+			step="1"
+			[disabled]="disabled()"
+			[ngModel]="e.hsnRate?.aboveINR ?? null"
+			(ngModelChange)="setBand('aboveINR', $event)"
+		/>
+	</div>
+	<div class="col-md-3">
+		<label
+			class="form-label-title"
+			for="rs_band_upto_input"
+		>
+			{{ 'rs_band_upto_input' | transloco }}
+		</label>
+		<input
+			type="number"
+			class="form-control"
+			id="rs_band_upto_input"
+			min="0"
+			step="1"
+			[disabled]="disabled()"
+			[ngModel]="e.hsnRate?.upToINR ?? null"
+			(ngModelChange)="setBand('upToINR', $event)"
+		/>
+	</div>
+	} @if (list() === 'documentFields') {
+	<div class="col-md-4">
+		<label
+			class="form-label-title"
+			for="rs_field_documents"
+		>
+			{{ 'rs_documents' | transloco }}
+		</label>
+		<select
+			class="form-select"
+			id="rs_field_documents"
+			[disabled]="disabled()"
+			[ngModel]="e.field?.documents"
+			(ngModelChange)="setField({ documents: $event })"
+		>
+			@for (each of documents; track each) {
+			<option [value]="each">{{ 'rs_documents_' + each | transloco }}</option>
+			}
+		</select>
+	</div>
+	<div class="col-md-4">
+		<label
+			class="form-label-title"
+			for="rs_field_line"
+		>
+			{{ 'rs_line' | transloco }}
+		</label>
+		<select
+			class="form-select"
+			id="rs_field_line"
+			[disabled]="disabled()"
+			[ngModel]="e.field?.line"
+			(ngModelChange)="setField({ line: $event })"
+		>
+			@for (line of lines; track line) {
+			<option [value]="line">{{ 'docf_field_brand_' + line | transloco }}</option>
+			}
+		</select>
+	</div>
+	<div class="col-md-4">
+		<label
+			class="form-label-title"
+			for="rs_field_print"
+		>
+			{{ 'rs_printed' | transloco }}
+		</label>
+		<select
+			class="form-select"
+			id="rs_field_print"
+			[disabled]="disabled()"
+			[ngModel]="e.field?.print"
+			(ngModelChange)="setField({ print: $event })"
+		>
+			@for (print of prints; track print) {
+			<option [value]="print">{{ 'rs_print_' + print | transloco }}</option>
+			}
+		</select>
+	</div>
+	} @else {
+	<div class="col-md-3">
+		<label
+			class="form-label-title"
+			for="rs_value_tested_on"
+		>
+			{{ 'rs_tested_on' | transloco }}
+		</label>
+		<select
+			class="form-select"
+			id="rs_value_tested_on"
+			[disabled]="disabled()"
+			[ngModel]="e.testedOn ?? ''"
+			(ngModelChange)="changed.emit({ testedOn: $event || undefined })"
+		>
+			<option value="">—</option>
+			@for (day of testDays; track day) {
+			<option [value]="day">{{ 'rs_tested_' + day | transloco }}</option>
+			}
+		</select>
+	</div>
+	} @if (list() === 'lawValues' && kind() !== 'due') {
+	<div class="col-md-6">
+		<label
+			class="form-label-title"
+			for="rs_value_states"
+		>
+			{{ 'rs_due_states' | transloco }}
+		</label>
+		<input
+			#states
+			class="form-control"
+			id="rs_value_states"
+			[disabled]="disabled()"
+			[value]="(e.states ?? []).join(', ')"
+			(change)="setStates(states)"
+		/>
+	</div>
+	}
+</div>

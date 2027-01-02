@@ -3,6 +3,7 @@ import { Component, computed, inject, signal, viewChild } from '@angular/core';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 import { languageName } from '@saha-textile/core-domain/languages';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { lastValueFrom } from 'rxjs';
 
 import { PAGE_BUILDER_PAGES, pageProblem, pageWords } from '@core/accounts/page-refusals';
@@ -43,7 +44,7 @@ const PICTURES = new Set(['picture_missing', 'picture_not_ready', 'shape']);
 @Component({
 	selector: 'app-pb-go-live',
 	templateUrl: './pb-go-live.html',
-	imports: [AdminDatePipe, DateBox, PluralPipe, TranslocoModule],
+	imports: [AdminDatePipe, DateBox, PluralPipe, Select2, Select2OptionDirective, TranslocoModule],
 })
 export class PbGoLive {
 	readonly modal = inject(NgbActiveModal);

@@ -22,6 +22,7 @@ import {
 	type WageHead,
 } from '@saha-textile/core-domain/payroll-rules';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { refusalCode } from '@core/accounts/books-refusal';
@@ -724,7 +725,16 @@ export function ruleRows(
  */
 @Component({
 	selector: 'app-payroll-rules-page',
-	imports: [PageWrapper, TranslocoModule, FormsModule, HasPermissionDirective, DateBox, TimeBox],
+	imports: [
+		PageWrapper,
+		TranslocoModule,
+		FormsModule,
+		HasPermissionDirective,
+		DateBox,
+		TimeBox,
+		Select2,
+		Select2OptionDirective,
+	],
 	templateUrl: './payroll-rules-page.html',
 })
 export class PayrollRulesPage {
@@ -791,6 +801,13 @@ export class PayrollRulesPage {
 		);
 		this.stateAt.set(0);
 		this.modal = this.modals.open(template, { centered: true, size: 'xl', scrollable: true });
+	}
+
+	/** A State's minimum-wage notice: unlike a version, it may start in a month already paid. */
+	async addWageNotice(): Promise<void> {
+		const { WageNoticePopup } = await import('./wage-notice-popup');
+		const popup = this.modals.open(WageNoticePopup, { centered: true, size: 'xl', scrollable: true });
+		(popup.componentInstance as InstanceType<typeof WageNoticePopup>).start(this.versions.data() ?? []);
 	}
 
 	patch(fields: Partial<RulesForm>): void {

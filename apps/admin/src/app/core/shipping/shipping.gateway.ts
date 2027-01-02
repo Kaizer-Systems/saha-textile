@@ -1,12 +1,15 @@
 import { HttpClient, HttpContext } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 
+import { lostCodeOf } from '@saha-textile/http-transport';
 import { injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, Observable } from 'rxjs';
 
 import { runtimeConfig } from '@core/config/runtime-config';
 import { dateWords } from '@core/i18n/date-language';
+import { onceFor } from '@core/interceptors/once-saves';
 import { QUIET_ERRORS } from '@core/interceptors/request-flags';
+import { saidRefusalKey } from '@shared/util/said-refusals';
 
 import type {
 	AdminProductList,
@@ -14,6 +17,7 @@ import type {
 	AdminShippingRuleSetDetail,
 	AdminShippingRuleSetRow,
 	ShippingException,
+	ShippingExceptionUpdate,
 	ShippingExceptionWrite,
 	ShippingRuleSetActivate,
 	ShippingRuleSetActivateResult,
@@ -64,8 +68,12 @@ export class ShippingGateway {
 		return this.http.get<AdminShippingRuleSetDetail>(this.base(`/rule-sets/${this.id(id)}`));
 	}
 
-	create(body: ShippingRuleSetCreate): Observable<AdminShippingRuleSetDetail> {
-		return this.http.post<AdminShippingRuleSetDetail>(this.base('/rule-sets'), body, PAGE_EXPLAINS_ERRORS);
+	/** `copyOf` names the rule set a page copies when it lists several: each copy is a save of its own. */
+	create(body: ShippingRuleSetCreate, copyOf?: string): Observable<AdminShippingRuleSetDetail> {
+		const quiet = new HttpContext().set(QUIET_ERRORS, true);
+		return this.http.post<AdminShippingRuleSetDetail>(this.base('/rule-sets'), body, {
+			context: copyOf ? onceFor(copyOf, quiet) : quiet,
+		});
 	}
 
 	save(id: string, body: ShippingRuleSetSave): Observable<AdminShippingRuleSetDetail> {
@@ -111,10 +119,16 @@ export class ShippingGateway {
 		return this.http.get<ShippingException[]>(this.base('/exceptions'));
 	}
 
-	saveException(id: string | null, body: ShippingExceptionWrite): Observable<ShippingException> {
+	/** `updatedAt`: of the exception the pop-up was filled from, which the change is saved over. */
+	saveException(
+		id: string | null,
+		body: ShippingExceptionWrite,
+		updatedAt: string | null,
+	): Observable<ShippingException> {
+		const changed: ShippingExceptionUpdate = { ...body, expectedUpdatedAt: updatedAt };
 		return this.http.post<ShippingException>(
 			this.base(id ? `/exceptions/${this.id(id)}` : '/exceptions'),
-			body,
+			id ? changed : body,
 			PAGE_EXPLAINS_ERRORS,
 		);
 	}
@@ -248,20 +262,25 @@ export function staleSaveText(stale: StaleSave, prefix: 'ship_err' | 'fx_err', t
 	return translate(`${prefix}_stale_revision_by`, { name, when });
 }
 
-/** The words for a failed shipping call: who and when on a stale save, else `shippingProblemKey`. */
+/**
+ * The words for a failed shipping call: who and when on a stale save (the person's own may have got no answer, which
+ * `shippingProblemKey` says), else `shippingProblemKey`.
+ */
 export function shippingProblemText(error: unknown, transloco: { translate: Translate }): string {
-	const stale = staleSave(error);
+	const stale = lostCodeOf(error) ? null : staleSave(error);
 	const translate: Translate = (key, params) => transloco.translate(key, params);
 	return stale ? staleSaveText(stale, 'ship_err', translate) : translate(shippingProblemKey(error));
 }
 
 /**
- * The translation key for a failed shipping call: the server's code (`stale_revision`,
+ * The translation key for a failed shipping call: that no answer came, the server's code (`stale_revision`,
  * `rule_set_in_use`, `courier_not_connected`, …) as `ship_err_<code>`, or a general line.
  */
 export function shippingProblemKey(error: unknown): string {
+	const lost = lostCodeOf(error);
+	if (lost) return lost;
 	const code = refusalCodes(error).find((candidate) => KNOWN_PROBLEMS.has(candidate));
-	return code ? `ship_err_${code}` : 'ship_err_general';
+	return code ? `ship_err_${code}` : (saidRefusalKey(error) ?? 'ship_err_general');
 }
 
 const KNOWN_PROBLEMS = new Set([
@@ -270,6 +289,7 @@ const KNOWN_PROBLEMS = new Set([
 	'premade_locked',
 	'courier_not_connected',
 	'abroad_policy_not_built',
+	'home_country_fixed',
 	'rule_set_not_active',
 	'rule_set_wrong_zone',
 	'unknown_product',

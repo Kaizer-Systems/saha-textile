@@ -2,6 +2,7 @@ import { type Model, Schema, model, models } from 'mongoose';
 
 import { COLLECTION_NAMES } from '../collection-names';
 import type { AggregateDoc } from './purchasing.model';
+import { photoKey } from './photo-key';
 
 const loose = { strict: false, strictQuery: false, versionKey: false, timestamps: false } as const;
 const reuse = (name: string, schema: Schema<AggregateDoc>): Model<AggregateDoc> =>
@@ -54,6 +55,7 @@ const PettyExpenseSchema = new Schema<AggregateDoc>(
 PettyExpenseSchema.index({ number: 1 }, { unique: true });
 PettyExpenseSchema.index({ boxId: 1, refillId: 1 });
 PettyExpenseSchema.index({ date: 1, paidToKey: 1 });
+photoKey(PettyExpenseSchema, 'billMediaId');
 export const PettyExpenseModel = reuse('PettyExpense', PettyExpenseSchema);
 
 /** Staff expense claims: EC numbers unique. */
@@ -75,9 +77,13 @@ const ExpenseClaimSchema = new Schema<AggregateDoc>(
 ExpenseClaimSchema.index({ number: 1 }, { unique: true });
 ExpenseClaimSchema.index({ status: 1, spentOn: -1 });
 ExpenseClaimSchema.index({ status: 1, paidAt: 1 });
+photoKey(ExpenseClaimSchema, 'billMediaId');
 export const ExpenseClaimModel = reuse('ExpenseClaim', ExpenseClaimSchema);
 
-/** One turn on a cash box, a payee's day or a buyer's day (`cashTurns`), as `MongoCashRepository.takeTurns` writes it. */
+/**
+ * One turn (`cashTurns`): on a cash box, a payee's day or a buyer's day, and on whatever else steps have to take one
+ * after the other (`gstReturnTurn`, `OLD_ADDRESSES_TURN`), as `MongoCashRepository.takeTurns` writes it.
+ */
 export interface CashTurnDoc {
 	_id: string;
 	turns: number;
@@ -144,3 +150,11 @@ const TdsChallanSchema = new Schema<AggregateDoc>(
 );
 TdsChallanSchema.index({ month: -1, code: 1 });
 export const TdsChallanModel = reuse('TdsChallan', TdsChallanSchema);
+
+/** A quarter's TDS return as filed, then its corrections; the quarter is the `_id`, so it is marked filed once. */
+const TdsFilingSchema = new Schema<AggregateDoc>(
+	{ _id: { type: String, required: true } },
+	{ ...loose, collection: COLLECTION_NAMES.TdsFiling },
+);
+photoKey(TdsFilingSchema, 'returns.acknowledgement.assetId');
+export const TdsFilingModel = reuse('TdsFiling', TdsFilingSchema);

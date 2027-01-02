@@ -6,6 +6,7 @@ import type {
 	PurchaseOrderListQuery,
 	PurchaseOrderListResponse,
 	PurchaseOrderSend,
+	PurchaseOrderUpdate,
 	PurchaseOrderWrite,
 	PurchaseReceiveDraft,
 	Supplier,
@@ -27,11 +28,14 @@ import {
 	addDays,
 	daysBetween,
 	type DocumentRendererPort,
+	type MailedOrder,
+	type OutboxItem,
 	type PurchaseEntryRepository,
 	type PurchaseOrderRepository,
 	type StockReadRepository,
 	type SupplierItemCodeRepository,
 	type SupplierRepository,
+	type TransactionContext,
 } from '@saha-textile/core-domain';
 
 import {
@@ -227,6 +231,15 @@ export class PurchaseOrdersService {
 		actor: string | null,
 		principal: AuthenticatedPrincipal | null = null,
 	): Promise<PurchaseOrder> {
+		return this.support.adding('purchaseOrder', await this.checked(write, actor, principal), (order) => order);
+	}
+
+	/** A new draft order, checked and worked out: what its step saves. */
+	private async checked(
+		write: PurchaseOrderWrite,
+		actor: string | null,
+		principal: AuthenticatedPrincipal | null,
+	): Promise<(context: TransactionContext) => Promise<PurchaseOrder>> {
 		const supplier = await this.suppliers.findById(write.supplierId);
 		if (!supplier) throw missing('Supplier');
 		if (!supplier.active)
@@ -241,9 +254,10 @@ export class PurchaseOrdersService {
 		const lines = await this.lines(supplier.id, write, null);
 		const now = new Date().toISOString();
 		const id = `po_${randomUUID()}`;
+		const by = await this.support.nameOf(actor);
 		// P7: an order gets its number when it is made, so it can be quoted from the first call. The number is taken in
 		// the same transaction as the order's save (numbering review, 23 Dec 2026): an order that fails to save uses none.
-		const order = await this.support.inTransaction(async (context) => {
+		return async (context) => {
 			const number = await this.numbers.issue(
 				'purchaseOrder',
 				{ date: today, holder: { kind: 'purchaseOrder', id }, by: actor },
@@ -251,17 +265,18 @@ export class PurchaseOrdersService {
 			);
 			const made = this.newOrder(id, number, write, supplier, place, lines, actor, now);
 			await this.orders.save(made, null, context);
+			await this.support.record(
+				{
+					actor,
+					action: 'purchase.order.create',
+					entityType: 'purchase_order',
+					entityId: id,
+					text: `${by} made purchase order ${number} for ${supplier.legalName}: ${describeUnits(lines.map((line) => ({ units: line.quantity, soldBy: line.soldBy })))}, ${formatRupees(made.orderedValueINR)} before GST, needed by ${write.expectedBy}.`,
+				},
+				context,
+			);
 			return made;
-		});
-		const { number } = order;
-		await this.support.record({
-			actor,
-			action: 'purchase.order.create',
-			entityType: 'purchase_order',
-			entityId: order.id,
-			text: `${await this.support.nameOf(actor)} made purchase order ${number} for ${supplier.legalName}: ${describeUnits(lines.map((line) => ({ units: line.quantity, soldBy: line.soldBy })))}, ${formatRupees(order.orderedValueINR)} before GST, needed by ${write.expectedBy}.`,
-		});
-		return order;
+		};
 	}
 
 	/** A new draft order as it is first saved. */
@@ -305,7 +320,7 @@ export class PurchaseOrdersService {
 
 	async update(
 		id: string,
-		write: PurchaseOrderWrite,
+		write: PurchaseOrderUpdate,
 		actor: string | null,
 		principal: AuthenticatedPrincipal | null = null,
 	): Promise<PurchaseOrder> {
@@ -339,20 +354,20 @@ export class PurchaseOrdersService {
 			updatedAt: new Date().toISOString(),
 			updatedBy: actor,
 		};
-		const version = await this.support.guardStale(() => this.orders.save(next, write.version ?? order.version));
+		const version = await this.support.guardStale(() => this.orders.save(next, write.version));
 		return { ...next, version };
 	}
 
 	async remove(id: string, actor: string | null): Promise<void> {
 		const order = await this.load(id);
 		if (order.status !== 'draft') throw refuse('order_delete_draft_only', 'Only a draft order can be deleted.');
-		await this.orders.remove(id);
-		await this.support.record({
-			actor,
-			action: 'purchase.order.delete',
-			entityType: 'purchase_order',
-			entityId: id,
-			text: `${await this.support.nameOf(actor)} deleted draft order ${order.number} for ${order.supplierName}.`,
+		const text = `${await this.support.nameOf(actor)} deleted draft order ${order.number} for ${order.supplierName}.`;
+		await this.support.inTransaction(async (context) => {
+			await this.orders.remove(id, context);
+			await this.support.record(
+				{ actor, action: 'purchase.order.delete', entityType: 'purchase_order', entityId: id, text },
+				context,
+			);
 		});
 	}
 
@@ -442,8 +457,7 @@ export class PurchaseOrdersService {
 			updatedAt: now,
 			updatedBy: actor,
 		};
-		const version = await this.support.guardStale(() => this.orders.save(next, order.version));
-		await this.support.record({
+		const version = await this.support.savedWithLine((context) => this.orders.save(next, order.version, context), {
 			actor,
 			action: 'purchase.order.close_short',
 			entityType: 'purchase_order',
@@ -475,8 +489,7 @@ export class PurchaseOrdersService {
 			updatedAt: now,
 			updatedBy: actor,
 		};
-		const version = await this.support.guardStale(() => this.orders.save(next, order.version));
-		await this.support.record({
+		const version = await this.support.savedWithLine((context) => this.orders.save(next, order.version, context), {
 			actor,
 			action: 'purchase.order.cancel',
 			entityType: 'purchase_order',
@@ -491,8 +504,13 @@ export class PurchaseOrdersService {
 	 * vendor invoice template stays only for a server without document formats.
 	 */
 	async pdf(id: string): Promise<{ fileName: string; data: Uint8Array }> {
-		if (!this.renderer) throw refuse('pdf_unavailable', 'PDFs cannot be made on this server yet.');
 		const order = await this.load(id);
+		// Ticked to go out again when the supplier's details changed: the file shows what the next sending says.
+		return this.file(order.sendNewDetails ? { ...order, supplierOnPaper: null } : order);
+	}
+
+	private async file(order: PurchaseOrder): Promise<{ fileName: string; data: Uint8Array }> {
+		if (!this.renderer) throw refuse('pdf_unavailable', 'PDFs cannot be made on this server yet.');
 		const supplier = await this.suppliers.findById(order.supplierId);
 		const fileName = `${order.number.replace(/\//g, '-')}.pdf`;
 		if (this.formats) {
@@ -526,7 +544,8 @@ export class PurchaseOrdersService {
 
 	/**
 	 * po03: email with the PDF through a connected mailbox (replies land in Inbox), or only mark
-	 * it sent when staff download the PDF and send it another way. Either way it is Sent.
+	 * it sent when staff download the PDF and send it another way. Either way it is Sent. The mail is made ready first,
+	 * kept in the step that saves the order, and goes only after it: once for one press.
 	 */
 	async send(id: string, body: PurchaseOrderSend, actor: string | null): Promise<PurchaseOrder> {
 		const order = await this.load(id);
@@ -550,36 +569,17 @@ export class PurchaseOrdersService {
 			order.shopSnapshot = shopOnDocument(await this.support.shopDetails(), brand.shopName);
 		}
 		// C-04: the supplier as the order goes to them, kept the same way: a re-send and every later print show it.
-		// Copied value: kept as issued on purpose (never refreshed from the supplier record).
-		if (!order.supplierOnPaper) {
+		// Copied value: kept as issued on purpose (never refreshed from the supplier record). Ticked to go out again when
+		// their details changed, it takes the ones of today; a draft left out then already keeps the ones from before.
+		if (!order.supplierOnPaper || order.sendNewDetails) {
 			const supplier = await this.suppliers.findById(order.supplierId);
-			if (supplier) order.supplierOnPaper = supplierOnPaper(supplier, 'atIssue');
+			if (supplier) {
+				order.supplierOnPaper = supplierOnPaper(supplier, 'atIssue');
+				if (order.sendNewDetails) order.supplierName = supplier.legalName;
+			}
+			if (order.sendNewDetails) order.sendNewDetails = false;
 		}
-		if (body.via === 'email') {
-			if (!this.inbox) throw refuse('mailbox_unavailable', 'Mailboxes are not set up on this server.');
-			if (!body.mailboxId || !body.from)
-				throw refuse('mailbox_required', 'Pick the mailbox to send from.', 'mailboxId');
-			if (body.to.length === 0) throw refuse('recipient_required', "Add the supplier's email address.", 'to');
-			if (!actor) throw refuse('mail_needs_sign_in', 'Sign in again to send mail.');
-			const file = await this.pdf(id);
-			await this.inbox.send(actor, body.mailboxId, {
-				from: body.from,
-				to: body.to,
-				cc: [],
-				bcc: [],
-				sendAnyway: false,
-				keepDraftAttachments: false,
-				subject: body.subject || `Purchase order ${order.number}`,
-				body: body.message,
-				attachments: [
-					{
-						filename: file.fileName,
-						mimeType: 'application/pdf',
-						data: Buffer.from(file.data).toString('base64'),
-					},
-				],
-			});
-		}
+		const mail = body.via === 'email' ? await this.readyMail(order, body, actor) : null;
 		const now = new Date().toISOString();
 		const next: PurchaseOrder = {
 			...order,
@@ -593,18 +593,64 @@ export class PurchaseOrdersService {
 			updatedAt: now,
 			updatedBy: actor,
 		};
-		const version = await this.support.guardStale(() => this.orders.save(next, order.version));
-		await this.support.record({
-			actor,
-			action: 'purchase.order.send',
-			entityType: 'purchase_order',
-			entityId: id,
-			text:
-				body.via === 'email'
-					? `${await this.support.nameOf(actor)} emailed ${order.number} to ${order.supplierName} (${body.to.join(', ')}) from ${body.from} with the PDF.`
-					: `${await this.support.nameOf(actor)} marked ${order.number} sent to ${order.supplierName} (PDF downloaded to send another way).`,
+		const text = mail
+			? `${await this.support.nameOf(actor)} emailed ${order.number} to ${order.supplierName} (${body.to.join(', ')}) from ${body.from} with the PDF.`
+			: `${await this.support.nameOf(actor)} marked ${order.number} sent to ${order.supplierName} (PDF downloaded to send another way).`;
+		const { sentAt, sentVia, sentBy } = order;
+		const before = order.status === 'draft' ? null : { sentAt, sentVia, sentBy };
+		const saving = this.support.guardStale(() =>
+			this.support.adding(
+				'purchaseOrderMail',
+				async (context) => {
+					const version = await this.orders.save(next, order.version, context);
+					await this.support.record(
+						{ actor, action: 'purchase.order.send', entityType: 'purchase_order', entityId: id, text },
+						context,
+					);
+					return { version, kept: mail && (await mail.keep({ id, version, before }, context)) };
+				},
+				({ kept }) => ({ id: kept?.id ?? id }),
+			),
+		);
+		const { version, kept } = await saving.catch(async (error: unknown) => {
+			await mail?.drop();
+			throw error;
 		});
+		if (kept) await mail?.send(kept);
 		return { ...next, version };
+	}
+
+	/** The order's email, finished and waiting in the mailbox: what can be wrong with it is said before the order is saved. */
+	private async readyMail(order: PurchaseOrder, body: PurchaseOrderSend, actor: string | null) {
+		const { inbox } = this;
+		if (!inbox) throw refuse('mailbox_unavailable', 'Mailboxes are not set up on this server.');
+		if (!body.mailboxId || !body.from)
+			throw refuse('mailbox_required', 'Pick the mailbox to send from.', 'mailboxId');
+		if (body.to.length === 0) throw refuse('recipient_required', "Add the supplier's email address.", 'to');
+		if (!actor) throw refuse('mail_needs_sign_in', 'Sign in again to send mail.');
+		const file = await this.file(order);
+		const { item, drop } = await inbox.readyMail(actor, body.mailboxId, {
+			from: body.from,
+			to: body.to,
+			cc: [],
+			bcc: [],
+			sendAnyway: false,
+			keepDraftAttachments: false,
+			subject: body.subject || `Purchase order ${order.number}`,
+			body: body.message,
+			attachments: [
+				{
+					filename: file.fileName,
+					mimeType: 'application/pdf',
+					data: Buffer.from(file.data).toString('base64'),
+				},
+			],
+		});
+		return {
+			drop,
+			keep: (sent: MailedOrder, context: TransactionContext) => inbox.keepMail(item, sent, context),
+			send: (kept: OutboxItem) => inbox.sendKept(kept, drop),
+		};
 	}
 
 	async activity(id: string) {
@@ -627,10 +673,10 @@ export class PurchaseOrdersService {
 		const settings = await this.support.settings();
 		const today = this.support.today();
 		const expected = addDays(today, 14);
-		const made: PurchaseOrder[] = [];
+		const drafts: Array<(context: TransactionContext) => Promise<PurchaseOrder>> = [];
 		for (const group of groups) {
-			made.push(
-				await this.create(
+			drafts.push(
+				await this.checked(
 					{
 						supplierId: group.supplierId,
 						expectedBy: expected,
@@ -641,9 +687,19 @@ export class PurchaseOrdersService {
 						lines: group.lines,
 					},
 					actor,
+					null,
 				),
 			);
 		}
-		return made;
+		// All of them or none: a list of which one order could not be made is sent again as it is.
+		return this.support.adding(
+			'purchaseOrder',
+			async (context) => {
+				const made: PurchaseOrder[] = [];
+				for (const save of drafts) made.push(await save(context));
+				return made;
+			},
+			(orders) => orders,
+		);
 	}
 }

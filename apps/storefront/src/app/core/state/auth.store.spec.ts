@@ -5,6 +5,7 @@ import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { StorefrontAuthGateway } from '@core/auth/auth-gateway';
+import { noAnswer } from '@shared/util/lost-calls.testing';
 
 import { AccountStore } from './account.store';
 import { AuthStore } from './auth.store';
@@ -49,7 +50,15 @@ describe('AuthStore.bootstrap', () => {
 		expect(store.email()).toBe('');
 		await store.bootstrap();
 		expect(store.status()).toBe('anonymous');
+		expect(store.sessionGone()).toBe(true);
 		expect(account.loadUser).not.toHaveBeenCalled();
+	});
+
+	it('shows nobody as signed in when the API does not answer, and does not call the session over', async () => {
+		const { store, gateway } = setup();
+		gateway.currentUser.mockReturnValue(failure);
+		await store.bootstrap();
+		expect([store.status(), store.sessionGone()]).toEqual(['anonymous', false]);
 	});
 
 	it('adopts the session the cookie proves and loads the account', async () => {
@@ -57,6 +66,7 @@ describe('AuthStore.bootstrap', () => {
 		gateway.currentUser.mockReturnValue(of(user));
 		await store.bootstrap();
 		expect(store.isAuthenticated()).toBe(true);
+		expect(store.sessionGone()).toBe(false);
 		expect(store.email()).toBe('a@b.co');
 		expect(account.loadUser).toHaveBeenCalledOnce();
 	});
@@ -97,6 +107,30 @@ describe('AuthStore sign-in methods', () => {
 		await expect(store.verifyLoginOtp({ identifier: 'a', code: '1' })).resolves.toBe(false);
 		expect(store.error()).toBe('invalid_or_expired_code');
 		expect(store.status()).toBe('anonymous');
+	});
+
+	it('says that no answer came, never that the password, the code or the link is wrong', async () => {
+		const { store, gateway } = setup();
+		const cut = () => throwError(() => noAnswer()) as never;
+		const presses = [
+			['loginWithPassword', { identifier: 'a@b.co', password: 'x' }],
+			['verifyLoginOtp', { identifier: 'a@b.co', code: '123456' }],
+			['requestLoginOtp', 'a@b.co'],
+			['requestPasswordReset', 'a@b.co'],
+			['resetPassword', { token: 't', newPassword: 'p' }],
+			['finaliseSignup', { termsAccepted: true, offers: false }],
+			['signInFromSignup', 'email'],
+			['activateAccount', { token: 't', termsAccepted: true, offers: false }],
+		] as const;
+		for (const [method, input] of presses) {
+			gateway[method].mockReturnValue(cut());
+			const press = store[method] as (value: unknown) => Promise<boolean>;
+			await expect(press(input), method).resolves.toBe(false);
+			expect([store.error(), store.pending()], method).toEqual(['no_answer_again', false]);
+			store.clearError();
+		}
+		gateway.verifyEmail.mockReturnValue(cut());
+		await expect(store.verifyEmail('t')).resolves.toEqual({ refusal: 'no_answer_again' });
 	});
 
 	it('keeps the stable refusal code from signup, or the generic key', async () => {
@@ -168,6 +202,7 @@ describe('AuthStore requests', () => {
 		await store.bootstrap();
 		await expect(store.resetPassword({ token: 't', newPassword: 'p' })).resolves.toBe(true);
 		expect(store.status()).toBe('anonymous');
+		expect(store.sessionGone()).toBe(true);
 	});
 
 	it('resetPassword reports an expired link', async () => {
@@ -227,6 +262,7 @@ describe('AuthStore leaving', () => {
 		gateway.logout.mockReturnValue(failure as never);
 		await expect(store.logout()).resolves.toBeUndefined();
 		expect(store.status()).toBe('anonymous');
+		expect(store.sessionGone()).toBe(true);
 		expect(account.clear).toHaveBeenCalledOnce();
 		expect(router.navigate).toHaveBeenCalledWith(['/auth/login']);
 	});
@@ -241,9 +277,24 @@ describe('AuthStore leaving', () => {
 		const { store, gateway, account, router } = setup();
 		gateway.currentUser.mockReturnValue(of(user));
 		await store.bootstrap();
-		store.authClear();
+		store.authClear(true);
 		expect(store.user()).toBeNull();
+		expect(store.sessionGone()).toBe(true);
 		expect(account.clear).toHaveBeenCalledOnce();
 		expect(router.navigate).not.toHaveBeenCalled();
+	});
+
+	it('leaves it open whether the session is over when the API gave no answer, and a sign-in settles it', async () => {
+		const { store, gateway } = setup();
+		gateway.currentUser.mockReturnValue(of(user));
+		await store.bootstrap();
+		store.authClear(false);
+		expect([store.status(), store.sessionGone()]).toEqual(['anonymous', false]);
+		// Once it is known to be over, an answer that says less does not take it back; the next sign-in does.
+		store.authClear(true);
+		store.authClear(false);
+		expect(store.sessionGone()).toBe(true);
+		await store.loginWithPassword({ identifier: 'a@b.co', password: 'x' });
+		expect(store.sessionGone()).toBe(false);
 	});
 });

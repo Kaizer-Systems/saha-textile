@@ -14,6 +14,7 @@ import { LOCATION_KEYS, LocationsGateway } from '@core/locations/locations.gatew
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { AdminUserLocationsCard } from '@features/user/user-locations/user-locations';
+import { DetailChanges } from '@shared/components/detail-change/detail-changes';
 
 import { LocationFormPage } from './locations/location-form';
 import { LocationsListPage } from './locations/locations-list';
@@ -220,6 +221,52 @@ describe('Settings › Locations', () => {
 		h.bump();
 	});
 
+	it('asks what kind of change a moved location is, in its State’s name and its registration’s GSTIN', async () => {
+		const place = location({ address: '12 College Street', city: 'Kolkata', pin: '700073' });
+		put(LOCATION_KEYS.list, [place]);
+		put(COMPANY_KEYS.registrations, [
+			{ id: 'reg_1', gstin: '19AAPFU0939F1Z', stateCode: '19' },
+			{ id: 'reg_2', gstin: '18AAPFU0939F1Z', stateCode: '18' },
+		]);
+		const ask = vi.spyOn(DetailChanges.prototype, 'save').mockResolvedValueOnce(null);
+		const { c } = make(LocationFormPage, { id: 'loc_1' });
+		TestBed.tick();
+		const done = notifier.showSuccess.mock.calls.length;
+		c.form.update((form) => ({
+			...form,
+			address: '4 GS Road',
+			city: 'Guwahati',
+			pin: '781001',
+			stateCode: '18',
+			gstRegistrationId: null,
+		}));
+		await c.save();
+		expect([notifier.showSuccess.mock.calls.length, c.form().city, c.saving()]).toEqual([done, 'Guwahati', false]);
+		const change = { kind: 'day', on: '2026-12-26' } as never;
+		ask.mockImplementationOnce(async (_question, save) => ({ saved: await save(change), change }));
+		await c.save();
+		expect(ask.mock.lastCall?.[0]).toEqual({
+			subject: { kind: 'location', id: 'loc_1' },
+			was: {
+				name: 'College Street shop',
+				address: '12 College Street, Kolkata 700073',
+				state: 'West Bengal',
+				registration: '19AAPFU0939F1Z',
+			},
+			is: {
+				name: 'College Street shop',
+				address: '4 GS Road, Guwahati 781001',
+				state: 'Assam',
+				registration: null,
+			},
+		});
+		expect(gateway.save).toHaveBeenLastCalledWith('loc_1', expect.objectContaining({ change, city: 'Guwahati' }));
+		ask.mockRestore();
+		gateway.save.mockClear();
+		h.data.clear();
+		h.bump();
+	});
+
 	it('edits a saved location, switches it off, and words a refusal', async () => {
 		put(LOCATION_KEYS.list, [location(), location({ id: 'loc_2', active: false })]);
 		const { c, fixture } = make(LocationFormPage, { id: 'loc_1' });
@@ -286,9 +333,20 @@ describe('An admin user’s locations (L1)', () => {
 		c.toggle('loc_3', false);
 	});
 
-	it('saves where the person works, and says when it could not', async () => {
+	it('saves where the person works once that is read, and says when it could not', async () => {
+		const unread = make(AdminUserLocationsCard, { id: 'adm_2' });
+		expect(unread.c.active()).toEqual([]);
+		await unread.c.save();
+		expect(gateway.saveAdminUserLocations).not.toHaveBeenCalled();
+		const updatedAt = '2026-11-23T00:00:00.000Z';
+		put(LOCATION_KEYS.user('adm_2'), {
+			worksAt: [],
+			homeLocationId: null,
+			maySwitch: false,
+			maySeeAll: false,
+			updatedAt,
+		});
 		const { c } = make(AdminUserLocationsCard, { id: 'adm_2' });
-		expect(c.active()).toEqual([]);
 		c.toggle('loc_1', true);
 		await c.save();
 		expect(gateway.saveAdminUserLocations).toHaveBeenCalledWith('adm_2', {
@@ -296,6 +354,7 @@ describe('An admin user’s locations (L1)', () => {
 			homeLocationId: 'loc_1',
 			maySwitch: false,
 			maySeeAll: false,
+			expectedUpdatedAt: updatedAt,
 		});
 		expect(notifier.showSuccess).toHaveBeenCalledWith('user_loc_saved');
 		gateway.saveAdminUserLocations.mockReturnValueOnce(throwError(() => new Error('down')));

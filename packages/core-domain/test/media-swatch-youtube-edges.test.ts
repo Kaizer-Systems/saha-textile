@@ -4,7 +4,10 @@ import { cutSwatch } from '../src/media/swatch-cut';
 import { copyYouTubePosters } from '../src/media/youtube-posters';
 
 describe('cutting a swatch: the remaining cases', () => {
-	it('cuts a square for a swatch that has no versions yet', async () => {
+	it.each([
+		['cuts a square for a swatch', 4],
+		['cuts none from a photo that is too long, and says so,', 200 * 1024 * 1024],
+	])('%s that has no versions yet', async (_what, length) => {
 		const cut = {
 			id: 'med_cut',
 			cutFrom: { assetId: 'med_photo', region: { x: 0, y: 0, size: 100 } },
@@ -14,20 +17,28 @@ describe('cutting a swatch: the remaining cases', () => {
 			processing: { state: 'ready' },
 		};
 		const photo = { id: 'med_photo', originalStorageKey: 'media/med_photo/original.jpg' };
-		const update = vi.fn();
+		const change = vi.fn();
 		const outcome = await cutSwatch(
 			{
-				assets: { findById: async (id: string) => (id === 'med_cut' ? cut : photo), update },
-				storage: { download: async () => new Uint8Array(4), upload: vi.fn() },
+				assets: { findById: async (id: string) => (id === 'med_cut' ? cut : photo), change },
+				storage: {
+					listKeys: async function* (key: string) {
+						yield { key, bytes: length };
+					},
+					download: async () => new Uint8Array(4),
+					upload: vi.fn(),
+				},
 				cutter: { cut: async () => ({ bytes: new Uint8Array(4), width: 600, height: 600 }) },
 				now: () => new Date('2026-11-20T00:00:00Z'),
 				process: async () => ({ status: 'ready', rendered: 1, skipped: 0 }),
 			} as never,
 			{ assetId: 'med_cut' },
 		);
-		expect(outcome).toEqual({ status: 'made', px: 600 });
-		expect(update).toHaveBeenCalledWith(expect.objectContaining({ versions: [] }));
-		expect(update.mock.calls[0]?.[0]).not.toHaveProperty('keptFiles');
+		expect(outcome).toEqual(
+			length === 4 ? { status: 'made', px: 600 } : { status: 'rejected', reason: 'too_large' },
+		);
+		expect(change).toHaveBeenCalledWith('med_cut', expect.objectContaining({ versions: [] }));
+		expect(change.mock.calls[0]?.[1]).not.toHaveProperty('keptFiles');
 	});
 });
 

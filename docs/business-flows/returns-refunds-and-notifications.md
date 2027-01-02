@@ -4,7 +4,7 @@ wide: true
 description: Item return, financial reversal, shipment consequences, and multi-channel communication boundaries.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-26'
+last_verified: '2027-01-02'
 source_of_truth:
     - apps/storefront/src/app/shared/ui/modal/refund-modal
     - apps/admin/src/app/features/refund
@@ -105,7 +105,7 @@ A credit note quotes one tax invoice and takes its lines and tax from that invoi
 | `lost_in_transit`  | `POST /admin/orders/:id/parcels/:shipmentId/lost` (`order.ship`): a parcel the courier lost or damaged, marked `lost` unless it was delivered      |
 | `not_sent`         | A cancel of pieces already on a tax invoice that no parcel has taken: drafted and issued inside the cancel's own transaction, one note per invoice |
 
-Statuses are `draft`, `issued` and `cancelled`. Issuing (`POST /admin/accounts/credit-notes/:id/issue`, `accounts.post`, with the version last read) takes the number, puts the pieces back, posts to the books and moves the return, in one transaction. A credit note must go in a GST return by the last day CGST Act s.34(2) allows for its invoice; that day comes from the dated GST rule data, read by the original invoice's date (`creditNoteDeadline`), never from a date in code. Cancelling one (`POST …/cancel`, with a reason) is checked first (`GET …/cancel-checks`): whether the month is filed, the books are closed, money has gone back on the note, a refund of it is still being sent, and the person is a super admin. A cancelled note is undone by a debit note (`undoes_credit_note`); a debit note can also bill an extra charge on an earlier invoice (`extra_charge`). A courier's payment for a parcel it lost or damaged is recorded on the note (`POST …/courier-claim`, income outside GST) and never changes what the buyer gets back.
+Statuses are `draft`, `issued` and `cancelled`. Issuing (`POST /admin/accounts/credit-notes/:id/issue`, `accounts.post`, with the version last read) takes the number, puts the pieces back, posts to the books and moves the return, in one transaction. A credit note lowers GST only until the last day CGST Act s.34(2) allows for its invoice; that day comes from the dated GST rule data, read by the original invoice's date (`creditNoteDeadline`), never from a date in code. One issued later is a commercial credit note (`commercial`): the same money and goods, its own number and paper, no GST reduced and in no GST return ([the rule](../accounts/returns-and-credit-notes.md#a-credit-note-after-the-gst-deadline)). Cancelling one (`POST …/cancel`, with a reason) is checked first (`GET …/cancel-checks`): whether the month is filed, the books are closed, money has gone back on the note, a refund of it is still being sent, and the person is a super admin. A cancelled note is undone by a debit note (`undoes_credit_note`); a debit note can also bill an extra charge on an earlier invoice (`extra_charge`). A courier's payment for a parcel it lost or damaged is recorded on the note (`POST …/courier-claim`, income outside GST) and never changes what the buyer gets back.
 
 ## Refund vouchers
 
@@ -113,7 +113,7 @@ A refund before anything was invoiced is a refund voucher (`RF/26-27/000003`, nu
 
 A voucher's `how` is `gateway`, `bank_transfer`, `wallet`, `set_off`, `gift_card`, `card_machine`, `upi` or `cash`. Its status starts as `to_send`: the refund's intent is saved with the order's change and the payment's refund cap before any gateway is asked or anything is posted. From there it becomes `refunded`, `kept` (set off against the buyer's unpaid invoices), `failed` (the gateway answered that it made no refund) or `waiting_for_gateway` (the gateway gave no answer). A voucher that stopped short of `refunded` is resumed from its own row, so a second voucher is never made for the same refund: it is sent or tried again (`POST /admin/accounts/refund-vouchers/:id/retry`) or paid by hand (`…/by-hand`, with the ledger and the bank reference). A payment is never refunded for more than it took, less what went back before. See [Refund vouchers](../accounts/refund-vouchers.md).
 
-The timed job `refund-reask-round` (`apps/api/src/disputes/refund-reask.ts`, one API copy at a time under a lease, every five minutes) takes each gateway refund that is waiting, or was saved and never sent, once `refundReaskAfterMinutes` (an order setting, default 60) have passed since it was last asked. A round reads every such refund, however many wait, and begins with the one left alone the longest. It resumes the voucher through the same step as **retry**: the gateway's refund list is read for the voucher's reference, a refund the gateway made or refused is saved on that voucher, and the refund is asked for again, with the same reference, only when the gateway holds none. A refund with no answer after `refundWaitingWorklistAfterDays` (default 3) shows on the Worklist under Accounts for those who may refund.
+The timed job `refund-reask-round` (`apps/api/src/disputes/refund-reask.ts`, one API copy at a time under a lease, every five minutes) takes each refund whose gateway owes an answer, and each one saved `to_send` whose server stopped before it was sent, whichever way its money goes but out of a cash box, once `refundReaskAfterMinutes` (an order setting, default 60) have passed since it was last asked or saved. A round reads every such refund, however many wait, and begins with the one left alone the longest. It resumes the voucher through the same step as **retry**. A refund that needs no gateway (to the wallet or a gift card, set off, or paid by hand) moves its money and posts. One out of a cash box waits for a person of the box's location, who alone knows that the cash was handed over. For a gateway refund, the gateway's refund list is read for the voucher's reference, a refund the gateway made or refused is saved on that voucher, and the refund is asked for again, with the same reference, only when the gateway holds none. A refund with no answer after `refundWaitingWorklistAfterDays` (default 3) shows on the Worklist under Accounts for those who may refund.
 
 ## Refund now
 
@@ -125,15 +125,19 @@ Every part of a request is checked before anything changes: each payment's way, 
 
 Money goes back in the currency and amount the buyer paid, through the gateway that took it. A payment taken through PayPal is the exception: its refund goes to the customer's wallet, in rupees ([What goes to the wallet](/business-flows/wallet-and-disputes)). Through a gateway:
 
-| Refund path                                                          | Amount sent to the gateway                                                                                                                           |
-| -------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Shop automatic refund (sold out before payment, paid after a cancel) | The payment attempt's own currency and amount.                                                                                                       |
-| Cancel and refund (refund voucher)                                   | The whole payment, in its own currency.                                                                                                              |
-| Credit note Refund now                                               | The same share of the payment as the note's rupees are of the payment's rupees (`refundInPaymentCurrency`); a whole refund is exactly what was paid. |
+| Refund path                                                                      | Amount sent to the gateway                                                                                                                                                     |
+| -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Shop automatic refund (sold out before payment, paid after a cancel)             | The payment attempt's own currency and amount.                                                                                                                                 |
+| Cancel and refund (refund voucher)                                               | What is left of the payment, in its own currency: the whole of it when nothing went back before.                                                                               |
+| A part of a payment (a voucher for cancelled pieces, a credit note's Refund now) | The same share of the payment as the part's rupees are of the payment's rupees; the part that takes its last rupees takes all that is left of its own currency (`refundPart`). |
 
-A credit note refund records the payment, the currency and the amount it sent. It is refused with
-`credit_note_refund_more_than_payment` when it is more than is left on that payment after earlier refunds; the rest is
-paid by hand. A refund through the gateway in a foreign currency is not posted with an exchange difference.
+So the parts of one payment together give back exactly what was paid, to the cent, whether refund vouchers or credit
+notes gave them back. A credit note refund records the payment, the currency and the amount it sent. The amount is
+worked out in the step that claims the payment and is kept with the claim (`claims[].amountMinor`), so a refund asked
+again asks for the same amount, and two parts refunded at the same moment are never both counted as the first. What one
+payment has no room left for goes to the order's other payments (`creditNoteRefundShares`). A part that is still more than
+is left on its payment after earlier refunds is refused with `credit_note_refund_more_than_payment`, and is paid by hand.
+A refund through the gateway in a foreign currency is not posted with an exchange difference.
 
 ## Notifications
 

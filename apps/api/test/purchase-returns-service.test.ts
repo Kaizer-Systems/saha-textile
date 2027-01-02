@@ -27,22 +27,36 @@ type Row = Record<string, unknown>;
 const at = '2026-11-20T05:00:00.000Z';
 const TODAY = '2026-11-24';
 
-const entryLine = (o: Row = {}): Row => ({
-	lineId: 'l1',
-	productId: 'p1',
-	variantId: 'v1',
-	sku: 'SAR-1',
-	title: 'Saree',
-	optionsLabel: 'Red',
-	soldBy: 'piece',
-	imageUrl: null,
-	gstRatePct: 5,
-	quantity: 10,
-	accepted: 10,
-	missing: 0,
-	unitCostINR: 100,
-	...o,
-});
+/** A line of the bill, charged at its cost for each unit (a metre is ten of them) and 5% GST. */
+const entryLine = (o: Row = {}): Row => {
+	const line = {
+		lineId: 'l1',
+		productId: 'p1',
+		variantId: 'v1',
+		sku: 'SAR-1',
+		title: 'Saree',
+		optionsLabel: 'Red',
+		soldBy: 'piece',
+		imageUrl: null,
+		gstRatePct: 5,
+		quantity: 10,
+		accepted: 10,
+		missing: 0,
+		unitCostINR: 100 as number | null,
+		...o,
+	};
+	const taxableINR = ((line.unitCostINR ?? 0) * line.quantity) / (line.soldBy === 'metre' ? 10 : 1);
+	return { taxableINR, taxINR: taxableINR / 20, freightShareINR: 0, ...line };
+};
+const LINES = [
+	entryLine(),
+	entryLine({ lineId: 'l2', variantId: 'v2', sku: 'MTR-1', soldBy: 'metre', unitCostINR: 400 }),
+];
+/** The bill's GST, in its two halves. */
+const gstOf = (lines: Row[]) => {
+	const half = lines.reduce((sum, line) => sum + (line['taxINR'] as number), 0) / 2;
+	return { cgstINR: half, sgstINR: half, igstINR: 0 };
+};
 const entryOf = (o: Row = {}): Row => ({
 	id: 'pe_1',
 	number: 'PE/26-27/000007',
@@ -51,8 +65,8 @@ const entryOf = (o: Row = {}): Row => ({
 	supplierName: 'Bose Textiles',
 	taxType: 'intra_state',
 	itcClaimable: true,
-	lines: [entryLine(), entryLine({ lineId: 'l2', variantId: 'v2', sku: 'MTR-1', soldBy: 'metre', unitCostINR: 400 })],
-	totals: { totalINR: 5_000 },
+	lines: LINES,
+	totals: { totalINR: 5_000, ...gstOf((o['lines'] as Row[] | undefined) ?? LINES) },
 	paidINR: 0,
 	creditedINR: 0,
 	paymentStatus: 'unpaid',
@@ -82,6 +96,9 @@ const returnOf = (o: Row = {}): Row => ({
 			sku: 'SAR-1',
 			soldBy: 'piece',
 			quantity: 2,
+			taxableINR: 200,
+			taxINR: 10,
+			totalINR: 210,
 		},
 	],
 	taxableINR: 200,
@@ -127,10 +144,11 @@ interface Options {
 	layersGoneLater?: boolean;
 	facts?: Record<string, Row>;
 	holds?: Row[];
+	/** The hold as the sending step finds it, when it changed since the check. */
+	holdInStep?: Row | null;
 	claim?: 'new' | 'seen';
 	moveFails?: unknown;
 	saveFails?: unknown;
-	settings?: Row;
 	outbox?: 'none' | 'fails';
 	/** Each variant's stock split by location (§1); none: not split yet. */
 	split?: Row[];
@@ -186,11 +204,6 @@ function setup(o: Options = {}) {
 		{ registrationIdAt: async () => null, home: async () => null },
 		{ listForOrder: async () => [] },
 	);
-	const settings = {
-		numberFormats: { debitNote: 'DN/{fy}/{seq6}', deliveryChallan: 'DC/{fy}/{seq6}' },
-		booksClosedUpTo: null,
-		...o.settings,
-	};
 	const service = new PurchaseReturnsService(
 		{
 			findById: async (id: string) => returns.get(id) ?? null,
@@ -217,7 +230,10 @@ function setup(o: Options = {}) {
 			items: async () => new Map(Object.entries(o.facts ?? { v1: { onHand: 10, held: 0, reserved: 0 } })),
 		} as never,
 		{
-			findById: async (id: string) => (o.holds ?? []).find((row) => row['id'] === id) ?? null,
+			findById: async (id: string, context?: object) =>
+				context && o.holdInStep !== undefined
+					? o.holdInStep
+					: ((o.holds ?? []).find((row) => row['id'] === id) ?? null),
 			save: async (hold: Row) => void holdSaves.push(hold),
 		} as never,
 		{
@@ -229,7 +245,6 @@ function setup(o: Options = {}) {
 			locationStock: async () => o.split ?? [],
 		} as never,
 		{
-			settings: async () => settings,
 			today: () => TODAY,
 			guardStale: async <T>(work: () => Promise<T>) => {
 				try {
@@ -240,6 +255,7 @@ function setup(o: Options = {}) {
 				}
 			},
 			inTransaction: <T>(work: (context: object) => Promise<T>) => work({}),
+			adding: <T>(_kind: string, work: (context: object) => Promise<T>) => work({}),
 			record: async (input: { action: string; text: string }) => void audit.push(input),
 			nameOf: async () => 'Asha',
 			activity: async (type: string, ids: string[]) => [{ type, ids }],
@@ -281,6 +297,7 @@ const write = (o: Row = {}) =>
 		photoAssetIds: [],
 		lines: [{ entryLineId: 'l1', quantity: 2 }],
 		holdId: null,
+		version: 2,
 		...o,
 	}) as never;
 
@@ -341,6 +358,7 @@ describe('Sent from (§1, 7 Dec 2026)', () => {
 			reason: 'damaged_on_arrival',
 			lines: [{ entryLineId: 'l1', quantity: 2 }],
 			holdId: null,
+			version: 2,
 		};
 		expect(((await service.create(draft as never, 'adm_a')) as unknown as Row)['locationId']).toBe('loc_aga');
 		const manager = { userId: 'adm_main', permissions: [] } as never;
@@ -550,6 +568,7 @@ describe('return drafts', () => {
 							sku: 'MTR-1',
 							soldBy: 'metre',
 							unitCostINR: 400,
+							quantity: 30,
 							accepted: 30,
 						}),
 					],
@@ -670,10 +689,7 @@ describe('sending a debit note', () => {
 		).toEqual(['return_already_sent']);
 	});
 
-	it('refuses closed books and a send already under way', async () => {
-		expect(
-			await refusal(setup({ settings: { booksClosedUpTo: TODAY } }).service.send('pr_1', send(), null)),
-		).toEqual(['books_closed']);
+	it('refuses a send already under way', async () => {
 		expect(await refusal(setup({ claim: 'seen' }).service.send('pr_1', send(), null))).toEqual([
 			'send_in_progress',
 		]);
@@ -725,6 +741,24 @@ describe('sending a debit note', () => {
 		expect(other.moves.filter((m) => 'heldDelta' in m).map((m) => m['heldDelta'])).toEqual([]);
 	});
 
+	it('judges the hold again in its own step: closed, gone or short of the pieces since the check, nothing is sent', async () => {
+		const meanwhile = async (now: Row | null) => {
+			const s = setup({
+				returns: [returnOf({ holdId: 'hold_1' })],
+				holds: [{ id: 'hold_1', status: 'open', variantId: 'v1', quantity: 2 }],
+				holdInStep: now,
+			});
+			return { code: await refusal(s.service.send('pr_1', send(), null)), saves: s.holdSaves };
+		};
+		const hold = { id: 'hold_1', variantId: 'v1', quantity: 2 };
+		expect(await meanwhile({ ...hold, status: 'released' })).toEqual({ code: ['hold_closed'], saves: [] });
+		expect(await meanwhile(null)).toEqual({ code: ['hold_closed'], saves: [] });
+		expect(await meanwhile({ ...hold, status: 'open', quantity: 1 })).toEqual({
+			code: ['return_pieces_moved'],
+			saves: [],
+		});
+	});
+
 	it('sends a short-supply claim or goods-check pieces without moving stock, and no challan for a claim', async () => {
 		const claim = setup({
 			returns: [returnOf({ kind: 'short_supply', reason: 'short_supplied' })],
@@ -742,17 +776,38 @@ describe('sending a debit note', () => {
 		expect(kept.moves).toEqual([]);
 	});
 
-	it('sends goods with no hold, crediting the bill from all its returns, even when the search queue fails', async () => {
+	it('sends goods with no hold, crediting the bill from all its returns, and asks the search in the same step', async () => {
 		const { service, holdSaves, entrySaves, moves } = setup({
 			returns: [returnOf(), returnOf({ id: 'pr_2', status: 'sent', totalINR: 100 })],
-			outbox: 'fails',
 		});
 		await service.send('pr_1', send(), null);
 		expect(holdSaves).toEqual([]);
-		expect(moves[1]).toMatchObject({ heldDelta: -0 });
+		expect(moves[1]).toMatchObject({ heldDelta: 0 });
 		expect(entrySaves[0]).toMatchObject({ creditedINR: 310 });
+		expect(await refusal(setup({ outbox: 'fails' }).service.send('pr_1', send(), null))).toEqual(['queue down']);
 		const gone = setup({ layersGoneLater: true });
 		expect(await refusal(gone.service.send('pr_1', send(), null))).toEqual(['return_pieces_moved']);
+	});
+
+	it('gives back what the returns sent before it left of the bill, whatever its draft said', async () => {
+		// Three pieces for ₹100 and ₹5 GST, each on a draft of its own at ₹33.33; the last one sent takes the rest.
+		const third = entryLine({ quantity: 3, accepted: 3, unitCostINR: 33.3333, taxableINR: 100, taxINR: 5 });
+		const draft = (id: string) => {
+			const [line] = returnOf()['lines'] as Row[];
+			const lines = [{ ...line, quantity: 1, taxableINR: 33.33, taxINR: 1.67, totalINR: 35 }];
+			return returnOf({ id, lines, taxableINR: 33.33, cgstINR: 0.84, sgstINR: 0.83, totalINR: 35 });
+		};
+		const { service, returns, entrySaves } = setup({
+			entries: [entryOf({ lines: [third] })],
+			returns: [draft('pr_1'), draft('pr_2'), draft('pr_3')],
+		});
+		for (const id of ['pr_1', 'pr_2', 'pr_3']) await service.send(id, send(`send-key-${id}`), null);
+		const sent = [...returns.values()];
+		expect(sent.map((doc) => doc['taxableINR'])).toEqual([33.33, 33.34, 33.33]);
+		const all = (column: string) =>
+			sent.reduce((sum, doc) => sum + Math.round((doc[column] as number) * 100), 0) / 100;
+		expect([all('taxableINR'), all('cgstINR'), all('sgstINR'), all('totalINR')]).toEqual([100, 2.5, 2.5, 105]);
+		expect(entrySaves.at(-1)).toMatchObject({ creditedINR: 105 });
 	});
 
 	it('turns stock gone meanwhile into words, and passes other failures on', async () => {
@@ -768,6 +823,8 @@ describe('sending a debit note', () => {
 
 describe('settling a debit note', () => {
 	const sent = (o: Row = {}) => returnOf({ status: 'sent', number: 'DN/26-27/000003', sentAt: at, ...o });
+	/** Settled on the 23rd, keyed on the 24th. */
+	const KEYED = { date: '2026-11-23', keyedLate: 1, kind: 'supplierBills' };
 	const settle = (o: Row = {}) =>
 		({
 			how: 'refund',
@@ -794,15 +851,6 @@ describe('settling a debit note', () => {
 		expect((await words(sent(), settle({ date: '2026-11-19' })))?.code).toBe('settled_before_sent');
 		const theirs = settle({ how: 'credit_note', reference: 'CN-7', noteDate: '2026-12-02' });
 		expect((await words(sent(), theirs))?.code).toBe('note_date_in_future');
-		expect(
-			await refusal(
-				setup({ returns: [sent()], settings: { booksClosedUpTo: '2026-11-23' } }).service.settle(
-					'pr_1',
-					settle(),
-					null,
-				),
-			),
-		).toEqual(['books_closed']);
 	});
 
 	it('keeps the bank a refund arrived in, and asks for none on a credit note', async () => {
@@ -814,12 +862,38 @@ describe('settling a debit note', () => {
 			expect.objectContaining({ receivedInLedgerId: 'led_sbi' }),
 			{},
 			'adm_b',
+			KEYED,
 		);
 		books.supplierBank.mockClear();
 		const other = setup({ returns: [sent()] });
 		const written = await other.service.settle('pr_1', settle({ how: 'written_off', reference: null }), null);
 		expect(other.books.supplierBank).not.toHaveBeenCalled();
 		expect(written.settlements[0]).not.toHaveProperty('receivedInLedgerId');
+	});
+
+	it('says once for which day it was keyed: in the line of the refund’s entry, or in its own, with whom and how much', async () => {
+		const said = async (voucher: object | null) => {
+			const { service, books, audit } = setup({ returns: [sent()] });
+			books.purchaseReturnSettled.mockResolvedValue(voucher as never);
+			await service.settle('pr_1', settle(), 'adm_b');
+			return (audit[0] as unknown as Row)['facts'];
+		};
+		expect(await said({ id: 'jv_1' })).toEqual({});
+		expect(await said(null)).toEqual({
+			date: '2026-11-23',
+			keyedLate: 1,
+			lateKind: 'supplierBills',
+			late: {
+				what: 'purchaseReturn',
+				documentId: 'pr_1',
+				number: 'DN/26-27/000003',
+				party: sent()['supplierName'],
+				amountPaise: 100_00,
+				locationId: sent()['locationId'],
+				voucherId: null,
+				reason: null,
+			},
+		});
 	});
 
 	it('settles part with a refund into the books, then the rest by credit note', async () => {
@@ -831,6 +905,7 @@ describe('settling a debit note', () => {
 			expect.objectContaining({ how: 'refund', amountINR: 100 }),
 			{},
 			'adm_b',
+			KEYED,
 		);
 		expect(audit[0]?.text).toBe('Asha settled ₹100 of DN/26-27/000003 with a refund NEFT 1. ₹110 stays open.');
 		expect(entrySaves).toHaveLength(1);
@@ -954,6 +1029,22 @@ describe('the supplier and the reason a return keeps', () => {
 		expect(without.saves).toEqual([]);
 		const gone = setup({ returns: [returnOf({ supplierId: 'sup_gone' })] });
 		expect(await gone.service.send('pr_1', send, 'adm_b')).toMatchObject({ status: 'sent', supplierOnPaper: null });
+	});
+
+	it('goes out with the details from before when it was left out of their change', async () => {
+		const before = { legalName: 'Bose Textiles', copied: 'beforeChange' };
+		const { service } = setup({ returns: [returnOf({ supplierOnPaper: before })] });
+		// Saving the draft again keeps them on it.
+		expect(await service.update('pr_1', write(), 'adm_b')).toMatchObject({ supplierOnPaper: before });
+		expect(await service.send('pr_1', send, 'adm_b')).toMatchObject({ supplierOnPaper: before });
+	});
+
+	it('goes out under the new name where it took their change', async () => {
+		const { service } = setup({ returns: [returnOf({ supplierName: 'Bose Textiles Pvt Ltd' })] });
+		expect(await service.send('pr_1', send, 'adm_b')).toMatchObject({
+			supplierName: 'Bose Textiles Pvt Ltd',
+			supplierOnPaper: { legalName: 'Bose Textiles Pvt Ltd', copied: 'atIssue' },
+		});
 	});
 
 	it('stays short supplied on a draft the goods check made for pieces that never came', async () => {

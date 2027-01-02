@@ -70,6 +70,7 @@ describe('the approved S5 picture', () => {
 		expect(monthPay(input(halves(16_000)))).toEqual({
 			grossPaise: rs(32_000),
 			pfWagesPaise: rs(16_000),
+			pfBasePaise: rs(15_000),
 			pfEmployeePaise: rs(1_800),
 			pfEmployerPaise: rs(1_800),
 			epsPaise: rs(1_250),
@@ -96,6 +97,7 @@ describe('the approved S5 picture', () => {
 		expect(monthPay(input(halves(9_000), { paidDays: 29, advanceDuePaise: rs(1_000) }))).toEqual({
 			grossPaise: rs(17_400),
 			pfWagesPaise: rs(8_700),
+			pfBasePaise: rs(8_700),
 			pfEmployeePaise: rs(1_044),
 			pfEmployerPaise: rs(1_044),
 			epsPaise: rs(725),
@@ -168,6 +170,7 @@ describe('a month’s pay: the other cases', () => {
 		).toEqual({
 			grossPaise: 0,
 			pfWagesPaise: 0,
+			pfBasePaise: 0,
 			pfEmployeePaise: 0,
 			pfEmployerPaise: 0,
 			epsPaise: 0,

@@ -209,7 +209,8 @@ export class AssetUndoService implements OnModuleInit {
 	private async followed(reversal: JournalVoucher, context: TransactionContext): Promise<void> {
 		const type = reversal.source?.type;
 		if (!reversal.reversalOfId || (type !== 'depreciation' && type !== 'fixedAsset')) return;
-		const [original, terms] = await Promise.all([this.books.getVoucher(reversal.reversalOfId), this.terms()]);
+		const original = await this.books.getVoucher(reversal.reversalOfId);
+		const terms = await this.terms();
 		if (!original || !terms.booksStartOn || original.date >= terms.booksStartOn) return;
 		const save = async (asset: FixedAsset) => {
 			try {

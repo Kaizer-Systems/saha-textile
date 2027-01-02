@@ -1,6 +1,8 @@
 import { BadRequestException } from '@nestjs/common';
 import { evaluateAdminPin } from '@saha-textile/core-domain';
 
+import { codedRefusal } from '../common/coded-refusal';
+
 /**
  * The single place a domain PIN verdict becomes an HTTP refusal.
  *
@@ -25,15 +27,12 @@ import { evaluateAdminPin } from '@saha-textile/core-domain';
  * pre-authentication refusal stays generic, a caller who has proven who they are gets told
  * what is wrong.
  *
- * The `code` is stable and machine-readable so a client can localize the message rather than
- * display the server's English. The PIN itself never appears in either.
+ * The `code` is stable: both screens say it in the reader's language (`ur_refused_<code>`), never
+ * the server's English. The PIN itself never appears in either.
  */
 export function assertPinAcceptable(pin: string): void {
 	const decision = evaluateAdminPin(pin);
 	if (decision.acceptable) return;
 
-	throw new BadRequestException({
-		message: 'Validation failed',
-		issues: [{ path: 'pin', message: decision.message, code: `pin_${decision.refusal}` }],
-	});
+	throw new BadRequestException(codedRefusal(`pin_${decision.refusal}`, decision.message, 'pin'));
 }

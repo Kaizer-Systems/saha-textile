@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { WorklistService } from '../src/payroll/worklist';
+import { inSteps } from './steps';
 
 /**
  * RI (owner-approved 12 Dec 2026) on the worklist: law updates waiting for a person, newer chart or report versions to
@@ -24,6 +25,7 @@ const build = (withTemplates = true) => {
 		{} as never,
 		{ list: async () => ({ items: [] }) } as never,
 		{} as never,
+		inSteps,
 		null,
 		null,
 		null,

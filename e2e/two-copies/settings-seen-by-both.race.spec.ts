@@ -64,6 +64,9 @@ test.describe('settings seen by both API copies', () => {
 			// Copy 2 reads the order with e-invoices by hand, and keeps that answer.
 			if ((await settingsOf())?.['eInvoicePath'] !== 'manual') await save('manual');
 			await expect.poll(connected, { timeout: SIGNAL_MS }).toBe(false);
+			const kept = ((await settingsOf())?.['keys'] as Json[] | undefined)?.find(
+				(row) => row['path'] === 'irpProvider',
+			);
 			await one.ok('PUT', '/admin/edocs/keys', {
 				path: 'irpProvider',
 				provider: 'mastersIndia',
@@ -73,6 +76,7 @@ test.describe('settings seen by both API copies', () => {
 				password: `race-password-${run}`,
 				clientId: `race-client-${run}`,
 				clientSecret: `race-secret-${run}`,
+				expectedUpdatedAt: kept?.['savedAt'] ?? null,
 			});
 			// Test asks the real provider, which a test stack never reaches: the keys are marked tested here instead.
 			await withDatabase((db) =>

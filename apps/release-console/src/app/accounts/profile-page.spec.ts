@@ -235,4 +235,32 @@ describe('Profile', () => {
 			await t.until('Wrong PIN or password.');
 		}
 	});
+
+	it('sends a change once however often its button is pressed, with every button off until it is answered', async () => {
+		for (const phone of [false, true]) {
+			const t = await make({ passwordSet: true }, {}, phone);
+			await t.until('Change PIN');
+			const off = () =>
+				[...t.el.querySelectorAll('button')].filter((b) => b.disabled).map((b) => b.textContent?.trim());
+			let answer = (): void => undefined;
+			t.api.changePin.mockImplementationOnce(() => new Promise((done) => (answer = () => done(undefined))));
+			t.type('rc-pin-current', '123456');
+			t.type('rc-pin-new', '654321');
+			t.send('rc-pin-new');
+			// A second one would be told "Wrong PIN", since the first has changed it, and count as a wrong try.
+			t.send('rc-pin-new');
+			expect(off()).toEqual([
+				'Save',
+				'Change PIN',
+				'Change password',
+				'Open with the PIN',
+				'Open with the password',
+				'Remove password',
+			]);
+			answer();
+			await t.until('PIN changed.');
+			expect(t.api.changePin).toHaveBeenCalledOnce();
+			expect(off()).toEqual([]);
+		}
+	});
 });

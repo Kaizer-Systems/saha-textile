@@ -74,7 +74,8 @@ export const InventoryLedgerEntry = z
 		source: InventoryMovementSource,
 		/** Required when `source` is `manual_adjustment`. */
 		reasonCode: InventoryReasonCode.nullable().default(null),
-		note: z.string().max(1000).nullable().default(null),
+		/** As written: an opening stock sheet's note is kept whole. */
+		note: z.string().nullable().default(null),
 		/** Order / purchase-invoice / return id that caused a system movement. */
 		referenceType: z.string().min(1).nullable().default(null),
 		referenceId: Id.nullable().default(null),
@@ -674,6 +675,24 @@ export const StockCountLine = z.object({
 	 * read while it waits for review or approval; null to a counter on a blind count, left out otherwise.
 	 */
 	movedAfter: z.number().int().nullable().optional(),
+	/**
+	 * The bills entered after this count whose goods were among the pieces it found over (developer, 26 Dec 2026): they
+	 * took those pieces' place, so the count's gain on them is turned back. The count's own figures stay as counted.
+	 * Copied values: the bill's number and days are kept as issued on purpose; a voided bill takes its row off in its own
+	 * transaction. `gainINR` is null for anyone without `stock.cost`.
+	 */
+	cameWith: z
+		.array(
+			z.object({
+				entryId: Id,
+				number: z.string(),
+				units: z.number().int().positive(),
+				goodsOn: IsoDay,
+				enteredOn: IsoDay,
+				gainINR: z.number().nonnegative().nullable(),
+			}),
+		)
+		.optional(),
 });
 export type StockCountLine = z.infer<typeof StockCountLine>;
 
@@ -759,6 +778,14 @@ export const StockCount = z.object({
 	/** V-17: why a year-end count was finished or posted with lines not counted. */
 	uncountedReason: z.string().nullable().default(null),
 	/**
+	 * SB-04: who gave that reason, when, and how many lines were not counted then, for the review page. The name is kept
+	 * as on that day on purpose. Null with no reason, and on counts finished before it was kept.
+	 */
+	uncountedGiven: z
+		.object({ by: Id.nullable(), byName: z.string(), at: IsoDateTime, lines: z.number().int().positive() })
+		.nullable()
+		.default(null),
+	/**
 	 * A-27: a count taken after a year's end, within the company's distance, while that year is open: where its
 	 * differences go (the closing year as at its last day, the default; or the new year), with the poster's reason.
 	 */
@@ -766,9 +793,13 @@ export const StockCount = z.object({
 		.object({
 			year: z.string().regex(/^\d{4}-\d{2}$/),
 			yearEnd: IsoDay,
+			/** The year after it, where the differences go when they are not booked to the closing one. */
+			newYear: z.string().default(''),
 			differencesTo: z.enum(['closing_year', 'new_year']),
 			reason: z.string(),
 			by: Id.nullable(),
+			/** The poster's name, kept as on that day on purpose. */
+			byName: z.string().default(''),
 			at: IsoDateTime,
 			/** Booked as a year-end adjustment into a month locked for ordinary entries (the poster held accounts.lock). */
 			mayPostLocked: z.boolean().default(false),
@@ -777,6 +808,28 @@ export const StockCount = z.object({
 		.default(null),
 	/** V-17: Finish and Post say how many lines are not counted (left out when every line is). */
 	warning: z.object({ code: z.literal('lines_uncounted'), uncounted: z.number().int().positive() }).optional(),
+	/**
+	 * SB-04: while it is being counted, how many lines not counted yet have nothing in the books ("None found for the
+	 * rest" counts them as nought). Worked out when the count is opened, never kept; only the number, so a blind count
+	 * still says nothing about any one line.
+	 */
+	emptyLines: z.number().int().nonnegative().optional(),
+	/**
+	 * V-17, A-27: until it is posted, the end of an open year this count was taken near, as Finish and Post ask by it:
+	 * days after it (below nought before it), whether that lies within the company's distance, and whether lines left
+	 * uncounted need a reason. Worked out when the count is opened, never kept; null near no open year's end.
+	 */
+	nearYearEnd: z
+		.object({
+			year: z.string(),
+			newYear: z.string(),
+			yearEnd: IsoDay,
+			days: z.number().int(),
+			within: z.boolean(),
+			reasonForUncounted: z.boolean(),
+		})
+		.nullable()
+		.optional(),
 	version: z.number().int(),
 });
 export type StockCount = z.infer<typeof StockCount>;
@@ -840,8 +893,10 @@ export const OpeningStockRow = z.object({
 	sku: z.string().trim().max(80),
 	quantity: z.number(),
 	unitCostINR: z.number().nullable(),
+	/** The day the goods came, up to the day before the books start; null (left blank) means that day. */
 	receivedOn: IsoDay.nullable().default(null),
-	note: z.string().trim().max(200).default(''),
+	/** As the sheet has it, however long: it goes on the stock movement and into the load. */
+	note: z.string().trim().default(''),
 });
 export type OpeningStockRow = z.infer<typeof OpeningStockRow>;
 
@@ -873,10 +928,12 @@ export const OpeningStockCheckResult = z.object({
 		costMissing: z.number().int(),
 		unknownSku: z.number().int(),
 		alreadyHasStock: z.number().int(),
-		/** Quantity off the step or below 1, a received date after today, or the SKU twice. */
+		/** Quantity off the step or below 1, goods received once the books had started, or the SKU twice. */
 		invalid: z.number().int(),
 	}),
-	/** The number the load will get if posted now (OS/26-27/000001); a later post may take it first. */
+	/** The load's own day, the day before the books start: a row left blank was received by then. */
+	on: IsoDay,
+	/** The number the load will get if posted now (OS/25-26/000001), of the year of its own day; a later post may take it first. */
 	nextNumber: z.string(),
 });
 export type OpeningStockCheckResult = z.infer<typeof OpeningStockCheckResult>;

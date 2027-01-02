@@ -1,4 +1,4 @@
-import { Component, computed, effect, inject, signal } from '@angular/core';
+import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
@@ -11,19 +11,25 @@ import {
 	NO_EDITS,
 	payslipChecks,
 	payslipFromLines,
+	pfCeilingParts,
+	pfMonthOf,
 	ptPersonOf,
 	rupeesInWords,
 	statePt,
 	type StateRules,
 } from '@saha-textile/core-domain/payroll-rules';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom, map } from 'rxjs';
 
 import { PAYROLL_KEYS, PayrollGateway } from '@core/accounts/payroll.gateway';
+import { unreadOf } from '@core/state/opened-record';
 import { NotificationService } from '@data-access/services/notification.service';
 import { rupees } from '@features/accounts/ledger-helpers';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
+import { MadeFrom } from '@shared/util/made-from';
 
 import { rangeWords, weekdayDate } from './attendance-words';
 import { monthLabel, payrollRefusal } from './payroll-format';
@@ -47,8 +53,9 @@ export const DEDUCTION_KINDS = ['after_tax', 'before_tax', 'tax_adjustment'] as 
 const EMPTY: PayslipEditsInput = { heads: {}, added: [], deductions: {}, reasons: {} };
 
 /**
- * The payslip as the rules made it: kept on an edited row, else the row itself, with its PF wages, its pension and the
- * year its tax was worked on, as the API keeps it at the first edit. Without the year, an edit left the tax as it was.
+ * The payslip as the rules made it: kept on an edited row, else the row itself, with its PF wages, the wages its PF was
+ * worked on, its pension and the year its tax was worked on, as the API keeps it at the first edit. Without the year, an
+ * edit left the tax as it was.
  */
 export function rulesOf(row: PayrollRow): PayslipByRules {
 	return (
@@ -65,6 +72,8 @@ export function rulesOf(row: PayrollRow): PayslipByRules {
 			netPaise: row.netPaise,
 			pfWagesPaise: row.pfWagesPaise,
 			epsPaise: row.epsPaise,
+			...(row.pfBasePaise === undefined ? {} : { pfBasePaise: row.pfBasePaise }),
+			...(row.epsWagesPaise === undefined ? {} : { epsWagesPaise: row.epsWagesPaise }),
 			...(row.tax ? { tax: row.tax } : {}),
 		}
 	);
@@ -158,7 +167,16 @@ export function keptEarnings(row: PayrollRow, history: readonly Pick<SalaryVersi
  */
 @Component({
 	selector: 'app-payslip-edit-page',
-	imports: [NumberDirective, PageWrapper, TranslocoModule, FormsModule, RouterLink],
+	imports: [
+		NumberDirective,
+		PageWrapper,
+		TranslocoModule,
+		FormsModule,
+		RouterLink,
+		ReadFailed,
+		Select2,
+		Select2OptionDirective,
+	],
 	templateUrl: './payslip-edit-page.html',
 })
 export class PayslipEditPage {
@@ -196,9 +214,13 @@ export class PayslipEditPage {
 		queryFn: () => firstValueFrom(this.gateway.rules()),
 	}));
 
+	/** What couldn't be read: without any of the three the payslip can't be worked out, nor its checks. */
+	readonly unread = computed(() => unreadOf(this.run, this.employees, this.versions));
+
 	readonly row = computed(() => this.run.data()?.rows.find((r) => r.employeeId === this.employeeId()) ?? null);
 	readonly employee = computed(() => this.employees.data()?.find((e) => e.id === this.employeeId()) ?? null);
-	readonly version = computed(() => inForce(this.versions.data() ?? [], monthEnd(this.month())));
+	private readonly versionsRead = computed(() => this.versions.data() ?? []);
+	readonly version = computed(() => inForce(this.versionsRead(), monthEnd(this.month())));
 	readonly stateRules = computed(
 		() =>
 			(this.version()?.states?.find((s) => s.stateCode === this.row()?.stateCode) as unknown as StateRules) ??
@@ -208,16 +230,16 @@ export class PayslipEditPage {
 
 	/** What is typed: the row's saved edits until changed here. */
 	readonly edits = signal<PayslipEditsInput>(EMPTY);
-	private loaded = '';
+	/** The run they were filled from, by its version: the save names it, and keeps what is typed when it is refused. */
+	private readonly made = new MadeFrom<PayslipEditsInput, number>();
 
 	constructor() {
 		effect(() => {
-			const row = this.row();
-			const key = `${this.month()}/${row?.employeeId ?? ''}`;
-			if (row && this.loaded !== key) {
-				this.loaded = key;
-				this.edits.set(structuredClone(row.edits ?? EMPTY));
-			}
+			const [run, row] = [this.run.data(), this.row()];
+			if (!run || !row) return;
+			const saved = row.edits ?? EMPTY;
+			const copy = { id: `${run.month}/${row.employeeId}`, updatedAt: run.version };
+			if (this.made.fillsWith(copy, saved, untracked(this.edits))) this.edits.set(structuredClone(saved));
 		});
 	}
 
@@ -287,6 +309,8 @@ export class PayslipEditPage {
 			esiOn: e.esiOn && !this.switchedOff().has('esi'),
 			// The admin's compiler reads the contract's nested fields as optional; the version parsed by the API has them.
 			rules: v as unknown as Parameters<typeof payslipFromLines>[0]['rules'],
+			// A month a new PF ceiling starts inside is worked in parts, as the run works it.
+			...pfMonthOf(pfCeilingParts(this.month(), this.versionsRead()), row.employed, row.pensionTo),
 			ptFor: this.ptFor,
 			tdsPaise: base.tdsPaise,
 			// The year's tax worked again on the pay as edited, by the rules in force.
@@ -427,9 +451,13 @@ export class PayslipEditPage {
 	readonly unnamed = computed(() => this.edits().added.some((l) => !l.name.trim()));
 
 	async save(): Promise<void> {
+		const version = this.made.expectedUpdatedAt;
+		if (version === null) return;
 		this.busy.set(true);
 		try {
-			await firstValueFrom(this.gateway.editPayslip(this.month(), this.employeeId(), this.edits()));
+			await firstValueFrom(
+				this.gateway.editPayslip(this.month(), this.employeeId(), { ...this.edits(), version }),
+			);
 			this.notifier.showSuccess(this.transloco.translate('pe_saved'));
 			await this.queries.invalidateQueries({ queryKey: PAYROLL_KEYS.all });
 			await this.router.navigate(['/payroll/runs'], { queryParams: { month: this.month() } });

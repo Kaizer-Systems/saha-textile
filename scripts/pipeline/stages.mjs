@@ -19,6 +19,10 @@ export const CHECKS = [
 	{ name: 'Production builds', run: 'pnpm build:product-apps' },
 	{ name: 'Browser tests on production builds', run: 'pnpm e2e:stack' },
 	{ name: 'The admin and the shop on their development servers', run: 'node e2e/stack/dev-servers.mjs' },
+	{
+		name: 'The words of every PDF',
+		run: 'RUN_PDF_IT=1 PDF_CHROMIUM_CHANNEL=chrome pnpm --filter @saha-textile/adapters-pdf-chromium --filter @saha-textile/api exec vitest run chromium-document-renderer.test prints-say-their-words',
+	},
 	{ name: 'Business flows with two of every part', run: 'pnpm e2e:stack -- --two-copies' },
 	{
 		name: 'Two search copies kept in step',

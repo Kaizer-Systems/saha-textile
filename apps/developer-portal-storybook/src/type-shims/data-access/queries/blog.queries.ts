@@ -1,4 +1,4 @@
-import { signal } from '@angular/core';
+import { computed, signal } from '@angular/core';
 
 import type {
 	ApiBlogTerm,
@@ -22,6 +22,17 @@ export function injectBlogsQuery() {
 	return {
 		...idleQuery,
 		data: signal<IBlogModel | undefined>(blogPage),
+	};
+}
+
+/** The posts of a row, by the shop's own rule: the chosen ones, or all when none is chosen. */
+export function injectBlogRow(chosen: () => readonly string[] | null | undefined) {
+	return {
+		loading: idleQuery.isPending,
+		posts: computed(() => {
+			const ids = chosen() ?? [];
+			return ids.length ? blogs.filter((post) => ids.includes(post.id)) : blogs;
+		}),
 	};
 }
 

@@ -59,6 +59,8 @@ interface MacMeta {
 
 /** How many runs stay read at once (a run is about 25 MB of reports, about 130 MB once parsed). */
 const KEEP = 3;
+/** A run nobody has looked at for this long is let go, and read again at the next look. */
+export const QUIET_MS = 10 * 60_000;
 /** Below this heap a run is read alone and kept alone (the $6 server's 384 MB heap; brief Q5). */
 export const SMALL_HEAP_BYTES = 640 * 1024 ** 2;
 /**
@@ -85,10 +87,11 @@ export class CoverageService {
 	/** GitHub and the Mac helper; tests put stand-ins here. */
 	http: CoverageHttp = coverageHttp;
 	helper: Pick<RunnerClient, 'call'> = new RunnerClient();
-	private readonly runs = new Map<string, Promise<LoadedRun>>();
+	/** The runs that stay read, each with the timer that lets it go once nobody looks at it any more. */
+	private readonly runs = new Map<string, { loading: Promise<LoadedRun>; quiet: NodeJS.Timeout }>();
 	/** How many runs stay read; on a small heap one, read one at a time. Tests set it. */
 	keep = keepFor(getHeapStatistics().heap_size_limit);
-	/** The last read started, which the next waits for on a small heap. */
+	/** When the last read started is over, which the next waits for on a small heap: never the run itself, so it isn't held. */
 	private reading: Promise<unknown> = Promise.resolve();
 
 	// Injected by token with narrow types: only what Coverage uses.
@@ -224,17 +227,26 @@ export class CoverageService {
 	private load(p: string, r: string, source: CoverageSource, run: string): Promise<LoadedRun> {
 		const key = `${p}/${r}/${source}/${run}`;
 		const hit = this.runs.get(key);
-		if (hit) return hit;
+		if (hit) {
+			hit.quiet.refresh();
+			return hit.loading;
+		}
 		const start = () => (source === 'ci' ? this.loadCi(p, r, run) : this.loadMac());
 		// On a small heap a read waits for the one before it, so two runs are never parsed at once.
 		const loading = (this.keep === 1 ? this.reading.then(start) : start()).catch((err: unknown) => {
-			this.runs.delete(key);
+			this.letGo(key);
 			throw err;
 		});
-		this.reading = loading.catch(() => undefined);
-		this.runs.set(key, loading);
-		while (this.runs.size > this.keep) this.runs.delete(this.runs.keys().next().value as string);
+		const over = () => undefined;
+		this.reading = loading.then(over, over);
+		this.runs.set(key, { loading, quiet: setTimeout(() => this.letGo(key), QUIET_MS).unref() });
+		while (this.runs.size > this.keep) this.letGo(this.runs.keys().next().value as string);
 		return loading;
+	}
+
+	private letGo(key: string): void {
+		clearTimeout(this.runs.get(key)?.quiet);
+		this.runs.delete(key);
 	}
 
 	private async loadCi(p: string, r: string, run: string): Promise<LoadedRun> {

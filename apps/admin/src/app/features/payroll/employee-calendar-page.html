@@ -4,7 +4,8 @@
 	[title]="'payroll_employees'"
 >
 	@if (person(); as p) {
-	<div class="d-flex align-items-center mb-3 gap-3">
+	<!-- On a phone the two buttons stand under the name: beside it "Ask for a change" ran off the screen. -->
+	<div class="d-flex align-items-center flex-md-nowrap mb-3 flex-wrap gap-3">
 		<div class="profile-media">
 			<div class="profile-img">
 				<div class="user-round">
@@ -94,6 +95,7 @@
 		[person]="p.id"
 		[view]="view()"
 		[label]="label()"
+		[labelBelow]="view() !== 'month'"
 		[seasons]="seasons()"
 		[season]="season()"
 		(pickedChange)="places.set($event)"
@@ -115,7 +117,7 @@
 		class="no-data-added"
 		id="cal_person_none"
 	>
-		<h4>{{ 'att_no_access' | transloco }}</h4>
+		<h4>{{ problemKey() | transloco }}</h4>
 	</div>
 	}
 </app-page-wrapper>

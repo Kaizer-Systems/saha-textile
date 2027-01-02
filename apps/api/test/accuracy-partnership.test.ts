@@ -12,7 +12,6 @@ import {
 	MoneyLandingWrite,
 	PurchaseEntryWrite,
 	PurchaseGoodsCheck,
-	ShopDetailsWrite,
 	SupplierPaymentWrite,
 	SupplierWrite,
 } from '@saha-textile/contracts';
@@ -38,7 +37,6 @@ import { OpeningStockService } from '../src/purchasing/opening-stock.service';
 import { PurchaseEntriesService } from '../src/purchasing/purchase-entries.service';
 import { PurchaseLocations } from '../src/purchasing/purchase-locations';
 import { warningKey } from '../src/purchasing/purchase-entry-builder';
-import { ShopDetailsService } from '../src/purchasing/shop-details.service';
 import { StockCountsService } from '../src/purchasing/stock-counts.service';
 import { SuppliersService } from '../src/purchasing/suppliers.service';
 import { StatementsService } from '../src/reports/statements.service';
@@ -301,19 +299,6 @@ describe.skipIf(!canRun())('the offline partnership: a year of books', () => {
 				OWNER_ID,
 			)
 		).id;
-		// Settings › Shop details: its GSTIN is the State purchase tax is worked out from, never assumed (MC-05);
-		// saved after the store, so no first location is made from it.
-		await service(app, ShopDetailsService).update(
-			ShopDetailsWrite.parse({
-				legalName: 'Saha Textile (offline)',
-				gstin: GSTIN,
-				address: '2 Hatibagan Road',
-				city: 'Kolkata',
-				pin: '700004',
-			}),
-			OWNER_ID,
-			{ canEdit: true },
-		);
 		await service(app, LedgerService).setUpBooks(OWNER_ID);
 		ids.hdfc = (
 			await service(app, BanksService).add(
@@ -341,6 +326,7 @@ describe.skipIf(!canRun())('the offline partnership: a year of books', () => {
 				receivedByBank: books.ledgerId('HDFC current account'),
 				paidByBank: books.ledgerId('HDFC current account'),
 				paidInCash: books.ledgerId('Cash'),
+				expectedUpdatedAt: null,
 			}),
 			OWNER_ID,
 		);
@@ -387,6 +373,7 @@ describe.skipIf(!canRun())('the offline partnership: a year of books', () => {
 					name: 'Rina Das',
 					locationId: ids.store,
 					joinedOn: '2025-04-01',
+					dateOfBirth: '1990-05-01',
 					ptState: '19',
 					pan: 'ABCPD1234E',
 					structure: { basic: 10_000, hra: 3_000, special: 3_000 },
@@ -554,6 +541,7 @@ describe.skipIf(!canRun())('the offline partnership: a year of books', () => {
 				lastPeriod: null,
 				credit: none,
 				toReclaim: none,
+				expectedUpdatedAt: null,
 			}),
 			owner,
 		);
@@ -659,7 +647,13 @@ describe.skipIf(!canRun())('the offline partnership: a year of books', () => {
 		clock(YEAR_END);
 		const years = service(app, YearCloseService);
 		const after = new Date('2027-04-20T06:00:00Z');
-		await years.confirm('2026-27', { profitChoice: null, accruals: true, suspenseNote: null }, owner, after);
+		const { revision } = await years.view('2026-27');
+		await years.confirm(
+			'2026-27',
+			{ profitChoice: null, accruals: true, suspenseNote: null, revision },
+			owner,
+			after,
+		);
 		const view = await years.view('2026-27');
 		expect(view.checks.filter((check) => check.state === 'attention').map((check) => check.key)).toEqual([
 			'closing',

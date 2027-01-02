@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { ActiveLanguages } from '@core/i18n/active-languages';
 
 import { newSection, pictureFor } from './builder-state';
-import { PbSectionForm, fromLocalInput, toLocalInput } from './pb-section-form';
+import { PbSectionForm, toLocalInput } from './pb-section-form';
 
 import type { PageSection } from '@core/page-builder/page-builder.gateway';
 
@@ -68,19 +68,16 @@ describe('a section’s Content and Look (B2, SG-4, SG-20, SG-21)', () => {
 		const { c, last } = form(newSection('product_row', []));
 		c.set('cards', '99');
 		expect(last()['cards']).toBe(12);
-		c.set('source', 'tag');
-		expect(last()['source']).toBe('tag');
+		c.set('leaveOutSoldOut', false);
+		expect(last()['leaveOutSoldOut']).toBe(false);
 		c.look('background', 'soft');
 		expect((last()['look'] as Record<string, string>)['background']).toBe('soft');
 		c.screen('phone', false);
 		expect((last()['screens'] as Record<string, boolean>)['phone']).toBe(false);
 		expect(c.when('from')).toBe('');
-		c.setWhen('from', '2026-12-01T10:00');
-		expect(last()['from']).toBe('2026-12-01T04:30:00.000Z');
-		c.setWhen('until', '');
-		expect(last()['until']).toBeNull();
+		c.setDays({ from: '2026-12-01T10:00', to: '' });
+		expect(last()).toMatchObject({ from: '2026-12-01T04:30:00.000Z', until: null });
 		expect(toLocalInput('2026-12-01T04:30:00.000Z')).toBe('2026-12-01T10:00');
-		expect(fromLocalInput('2026-12-01T10:00')).toBe('2026-12-01T04:30:00.000Z');
 		const dated = form({ ...newSection('product_row', []), from: '2026-12-01T04:30:00.000Z' } as PageSection);
 		expect(dated.c.when('from')).toBe('2026-12-01T10:00');
 		expect(c.tab()).toBe('content');
@@ -104,6 +101,14 @@ describe('a section’s Content and Look (B2, SG-4, SG-20, SG-21)', () => {
 		expect(out).toHaveLength(1);
 	});
 
+	it('takes what the API said of the row, and none until it has answered', () => {
+		const { c, fixture } = form(newSection('product_row', []));
+		expect(c.note()).toBeNull();
+		const note = { sectionId: 'product_row', notDrawn: null, missing: [] };
+		fixture.componentRef.setInput('note', note);
+		expect(c.note()).toBe(note);
+	});
+
 	it('reads and writes picked product ids, capped at the card limit', () => {
 		const { c, last } = form({ ...newSection('product_row', []), sourceIds: ['p1', 'p2'] } as PageSection);
 		expect(c.idsText()).toBe('p1, p2');
@@ -113,9 +118,20 @@ describe('a section’s Content and Look (B2, SG-4, SG-20, SG-21)', () => {
 		expect(form(newSection('newsletter', [])).c.idsText()).toBe('');
 	});
 
+	it('starts another source with no ids: those of the old kind mean nothing there', () => {
+		const { c, last } = form({
+			...newSection('product_row', []),
+			source: 'category',
+			sourceIds: ['cat_silk'],
+		} as PageSection);
+		c.setSource('picked');
+		expect(last()).toMatchObject({ source: 'picked', sourceIds: [] });
+	});
+
 	it('changes nothing while read-only', () => {
 		const { c, out } = form(newSection('product_row', []), { readOnly: true });
-		c.set('source', 'tag');
+		c.set('cards', '4');
+		c.setSource('tag');
 		expect(out).toEqual([]);
 	});
 });

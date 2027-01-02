@@ -56,6 +56,10 @@ describe('the list columns', () => {
 
 	it('words each cell: numbers, methods, modes, kinds, reasons, money, stock and who', () => {
 		expect(listCell(row(), 'number', t)).toBe('<h6 class="mb-0">RC/26-27/000014</h6>');
+		// Date rules, QG: a credit note that lowers no GST says so under its number.
+		expect(listCell(row({ tab: 'creditNotes', extra: { commercial: 'yes' } }), 'number', t)).toBe(
+			'<h6 class="mb-0">RC/26-27/000014</h6><small class="d-block text-muted">al_commercial</small>',
+		);
 		expect(listCell(row({ number: null, status: 'draft' }), 'number', t)).toContain('al_draft');
 		expect(listCell(row({ number: null, status: 'pending' }), 'number', t)).toContain('al_no_number');
 		expect(listCell(row(), 'party', t)).toBe('Meera &lt;Sharma&gt;');
@@ -330,6 +334,8 @@ describe('the accounts list page', () => {
 		fixture.detectChanges();
 		expect(page.chips()[0]).toBe('all');
 		expect(page.tableConfig().data?.[0]?.['number']).toContain('RC/26-27/000014');
+		// `listCell` builds every cell as markup, so every column says so.
+		expect(page.tableConfig().columns?.every((column) => column.html)).toBe(true);
 		expect(page.tableConfig().pickView?.(page.tableConfig().data?.[0] as never)).toEqual({
 			title: 'RC/26-27/000014',
 			detail: 'Meera <Sharma> · ₹9,560',
@@ -340,7 +346,7 @@ describe('the accounts list page', () => {
 		expect((fixture.nativeElement as HTMLElement).querySelector('#al_totals')?.textContent).toContain(
 			'al_totals_credit_notes',
 		);
-		expect(page.inr(undefined)).toBe('₹0');
+		expect([page.figure('taxableINR'), page.figure('taxINR')]).toEqual(['₹12,180', '₹608.86']);
 		page.setChip('issued');
 		page.setReason('damage');
 		page.setReason('');

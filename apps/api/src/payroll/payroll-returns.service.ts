@@ -7,7 +7,6 @@ import {
 	Optional,
 } from '@nestjs/common';
 import type {
-	Employee,
 	Payslip,
 	PayrollRow,
 	PayrollRun,
@@ -31,6 +30,7 @@ import {
 	incomeTaxDeducted,
 	ifscBank,
 	payslipHeads,
+	pfBaseOf,
 	rupeesInWords,
 	schemeLines,
 	stateDue,
@@ -38,7 +38,9 @@ import {
 	statutoryDue,
 	structureTotal,
 	TDS_DUE_RULE_SET,
+	TDS_FORM_SET,
 	tdsDueOn,
+	tdsFormOn,
 	tdsReturnPeriod,
 	daysInMonth,
 	istDay,
@@ -47,7 +49,6 @@ import {
 	type EmployeeRepository,
 	type LocationRepository,
 	type PayrollRunRepository,
-	type ShopDetailsRepository,
 	type StatutoryFilingRepository,
 	type StatutoryPaymentRecord,
 } from '@saha-textile/core-domain';
@@ -59,14 +60,15 @@ import {
 	EMPLOYEE_REPOSITORY,
 	LOCATION_REPOSITORY,
 	PAYROLL_RUN_REPOSITORY,
-	SHOP_DETAILS_REPOSITORY,
 	STATUTORY_FILING_REPOSITORY,
 } from '../infra/tokens';
+import { changedFields, NO_SETTINGS_LOG, SettingsLog, type SettingsSteps } from '../infra/settings-log';
 import { CommissionPayrollService } from '../commission/commission-payroll.service';
 import { datePersonOf } from '../date-rules/date-person';
 import { DateRulesService } from '../date-rules/date-rules.service';
 import { statutoryFiledFacts } from '../date-rules/records-payroll';
 import { DocumentFormatsService } from '../documents/document-formats.service';
+import { factsOnPayslip, salaryOfMonth, salaryPaise } from '../documents/payslip-facts';
 import { payslipData, pfChargesShare } from '../documents/payslip-print';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { PayrollAdvancesService } from './payroll-advances.service';
@@ -74,17 +76,17 @@ import { PayrollRulesService } from './payroll-rules.service';
 import { switchedOffSchemes } from './switched-off';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
-const paise = (inr: number) => Math.round(inr * 100);
 const whole = (p: number) => Math.round(p / 100);
 const istMonth = (now: Date) => istDay(now).slice(0, 7);
 const sum = <T>(rows: readonly T[], pick: (r: T) => number) => rows.reduce((s, r) => s + pick(r), 0);
-const structurePaise = (e: Employee) => ({
-	basic: paise(e.structure.basic),
-	da: paise(e.structure.da),
-	hra: paise(e.structure.hra),
-	special: paise(e.structure.special),
-	conveyance: paise(e.structure.conveyance),
-	other: paise(e.structure.other),
+/** The payslip whose details are asked for, at the place the run paid the person at. */
+const payslipRef = (run: PayrollRun, row: PayrollRow) => ({
+	doc: 'payslip' as const,
+	id: `${run.month}:${row.employeeId}`,
+	// Locations brief §9b: a payslip prints the person's work location, the one of the month it pays.
+	locationId: row.locationId,
+	// A month still being prepared has no payslips yet: what is printed before its approval is a draft.
+	issuedAt: run.status === 'draft' ? null : (run.approvedAt ?? run.createdAt),
 });
 
 /** What each monthly return collects from a run's rows (paise). */
@@ -95,6 +97,9 @@ const MONTHLY: Record<Exclude<StatutoryKind, 'tds'>, (rows: readonly PayrollRow[
 	pt: (rows) => sum(rows, (r) => r.ptPaise),
 	lwf: (rows) => sum(rows, (r) => (r.lwfEmployeePaise ?? 0) + (r.lwfEmployerPaise ?? 0)),
 };
+/** What the return of TDS on salary is called for a period, by its last month; undefined where the rules name none. */
+const salaryForm = (forms: readonly TaxRuleEntry[], lastMonth: string) =>
+	tdsFormOn(forms, '24Q', monthEnd(lastMonth))?.code;
 const perState = (kind: StatutoryKind) => kind === 'pt' || kind === 'lwf';
 /**
  * A filing's key: professional tax and the welfare fund are filed per State. A filing kept before States were kept
@@ -114,16 +119,18 @@ export class PayrollReturnsService {
 		@Inject(EMPLOYEE_REPOSITORY) private readonly employees: Pick<EmployeeRepository, 'list'>,
 		@Inject(STATUTORY_FILING_REPOSITORY) private readonly filings: StatutoryFilingRepository,
 		@Inject(LOCATION_REPOSITORY) private readonly locations: Pick<LocationRepository, 'get'>,
-		@Inject(SHOP_DETAILS_REPOSITORY) private readonly shop: Pick<ShopDetailsRepository, 'get'>,
-		@Inject(PayrollRulesService) private readonly rules: Pick<PayrollRulesService, 'forMonth'>,
+		@Inject(PayrollRulesService) private readonly rules: Pick<PayrollRulesService, 'forMonth' | 'usedBy'>,
 		@Inject(PayrollAdvancesService) private readonly advances: Pick<PayrollAdvancesService, 'schedule'>,
 		@Inject(DocumentFormatsService)
-		private readonly formats: Pick<DocumentFormatsService, 'seller' | 'sellerOf' | 'renderActiveCopies'>,
+		private readonly formats: Pick<
+			DocumentFormatsService,
+			'seller' | 'sellerOf' | 'shownOf' | 'renderActiveCopies'
+		>,
 		// Owner, 2 Dec 2026: a scheme switched off in Settings › Features reads "Switched off" in the schemes table.
 		@Optional()
 		@Inject(COMPANY_REPOSITORY)
 		private readonly company: Pick<CompanyRepository, 'getFeatures'> | null = null,
-		/** Owner lock (12 Dec 2026): the 24Q's due day is the TDS due-date rules' (RS-TDS-DUE), never a date in code. */
+		/** Owner lock (12 Dec 2026): the salary TDS return's due day is the TDS due-date rules' (RS-TDS-DUE), never a date in code. */
 		@Optional()
 		@Inject(AccountsTemplatesService)
 		private readonly templates: Pick<AccountsTemplatesService, 'ruleSetEntries'> | null = null,
@@ -135,17 +142,28 @@ export class PayrollReturnsService {
 		private readonly commission: Pick<CommissionPayrollService, 'salesBehind'> | null = null,
 		/** The date rules: the day a return was filed. The app always wires it. */
 		@Inject(DateRulesService) private readonly dates: Pick<DateRulesService, 'check'> | null = null,
+		/** The edit log; a service made by hand writes none, and the app always wires it. */
+		@Inject(SettingsLog) private readonly log: SettingsSteps = NO_SETTINGS_LOG,
 	) {}
 
 	/**
 	 * Owner lock (12 Dec 2026): every installed TDS due-date rule (RS-TDS-DUE); each applies by its own dates to the
 	 * period it is for.
 	 */
-	private async tdsRules(): Promise<TaxRuleEntry[]> {
-		return (await this.templates?.ruleSetEntries(TDS_DUE_RULE_SET)) ?? [];
+	private tdsRules(): Promise<TaxRuleEntry[]> {
+		return this.ruleSet(TDS_DUE_RULE_SET);
 	}
 
-	/** The 24Q period (a quarter under today's rules) a month belongs to, by the TDS return rules; never coded quarters. */
+	/** What the TDS statements are called, each name by its own dates (RS-TDS-FORMS). */
+	private tdsForms(): Promise<TaxRuleEntry[]> {
+		return this.ruleSet(TDS_FORM_SET);
+	}
+
+	private async ruleSet(code: string): Promise<TaxRuleEntry[]> {
+		return (await this.templates?.ruleSetEntries(code)) ?? [];
+	}
+
+	/** The period a month's salary TDS is returned for (a quarter under today's rules), by the TDS return rules. */
 	private async returnPeriod(month: string, rules?: readonly TaxRuleEntry[]): Promise<{ from: string; to: string }> {
 		const period = tdsReturnPeriod(rules ?? (await this.tdsRules()), month);
 		if (!period) throw refuse('tds_due_dates_not_installed');
@@ -165,7 +183,8 @@ export class PayrollReturnsService {
 
 	/**
 	 * PS4: one person's payslip, or every payslip of the run each on its own page, in the active payslip format. The
-	 * year to date adds their earlier runs of the financial year.
+	 * year to date adds their earlier runs of the financial year that are posted or paid: a run still being worked on or
+	 * waiting to be posted is no pay yet.
 	 */
 	async payslipsPdf(month: string, employeeId: string | null): Promise<{ fileName: string; data: Uint8Array }> {
 		const run = await this.postedRun(month);
@@ -174,7 +193,7 @@ export class PayrollReturnsService {
 		if (!first) throw new NotFoundException(accountsRefusal('payslip_not_found'));
 		const year = financialYearOf(month);
 		const fyStart = `${year.slice(0, 4)}-04`;
-		const runs = await this.runs.list();
+		const runs = (await this.runs.list()).filter((r) => r.status === 'posted' || r.status === 'paid');
 		const earlier = runs.filter((r) => r.month >= fyStart && r.month < month);
 		const people = new Map((await this.employees.list()).map((e) => [e.id, e]));
 		// Owner lock (12 Dec 2026): the State its run saved, else its location's; never a fixed State.
@@ -189,12 +208,7 @@ export class PayrollReturnsService {
 		};
 		const page = async (row: PayrollRow) => {
 			const state = stateOfRow(row);
-			// Locations brief §9b: a payslip prints the person's work location.
-			const seller = await this.formats.sellerOf({
-				doc: 'payslip',
-				id: `${month}:${row.employeeId}`,
-				locationId: people.get(row.employeeId)?.locationId ?? null,
-			});
+			const seller = await this.formats.sellerOf(payslipRef(run, row));
 			return payslipData({
 				seller,
 				month,
@@ -231,7 +245,7 @@ export class PayrollReturnsService {
 		const onRoll = (await this.employees.list()).filter(
 			(e) => e.joinedOn <= end && (!e.leftOn || e.leftOn >= start),
 		);
-		const esiEligible = onRoll.filter((e) => structureTotal(structurePaise(e)) <= pay.esiGrossLimitPaise);
+		const esiEligible = onRoll.filter((e) => structureTotal(salaryPaise(e.structure)) <= pay.esiGrossLimitPaise);
 		return schemeLines(
 			{
 				headcount: onRoll.length,
@@ -256,13 +270,16 @@ export class PayrollReturnsService {
 		const row = run.rows.find((r) => r.employeeId === employeeId);
 		if (!row) throw new NotFoundException(accountsRefusal('payslip_not_found'));
 		const employee = (await this.employees.list()).find((e) => e.id === employeeId);
-		const { pay } = await this.rules.forMonth(month);
+		// As the run was worked out, whatever the rules of the month say since.
+		const { pay } = await this.rules.usedBy(run);
 		const days = daysInMonth(month);
+		const location = await this.locations.get(row.locationId);
+		const facts = factsOnPayslip(row, employee ?? null, month, location?.name ?? '');
 		const heads =
 			row.headsPaise ??
-			(employee ? payslipHeads(structurePaise(employee), days, row.paidDays, row.grossPaise) : {});
-		const shop = await this.shop.get();
-		const location = await this.locations.get(row.locationId);
+			(employee ? payslipHeads(salaryOfMonth(employee, month), days, row.paidDays, row.grossPaise) : {});
+		// The same names as its PDF; looking at it on the screen keeps no copy of them.
+		const { legalName, tradeName } = await this.formats.shownOf(payslipRef(run, row));
 		const schedule = row.advancePaise ? await this.advances.schedule(employeeId) : null;
 		const recoveries = schedule?.rows.filter((r) => r.recoveredPaise > 0) ?? [];
 		const n = recoveries.findIndex((r) => r.month === month) + 1;
@@ -270,7 +287,7 @@ export class PayrollReturnsService {
 			{
 				key: 'pf' as const,
 				paise: row.pfEmployeePaise,
-				wagesPaise: Math.min(row.pfWagesPaise, pay.pfWageCapPaise),
+				wagesPaise: pfBaseOf(row, pay),
 				ratePct: pay.pfRatePct,
 				recovery: null,
 			},
@@ -312,14 +329,13 @@ export class PayrollReturnsService {
 		];
 		const otherDeductions = addedOf(['after_tax', 'before_tax', 'tax_adjustment']);
 		const total = deductions.reduce((s, d) => s + d.paise, 0) + otherDeductions.reduce((s, d) => s + d.paise, 0);
-		const last4 = employee?.bankAccount.slice(-4) ?? '';
 		return {
 			month,
-			company: shop?.legalName || shop?.tradeName || '',
+			company: legalName || tradeName,
 			employeeId,
 			name: row.name,
 			code: employee?.code ?? '',
-			location: location?.name ?? '',
+			location: facts.workplace,
 			uan: employee?.uan ?? '',
 			daysInMonth: days,
 			paidDays: row.paidDays,
@@ -339,7 +355,10 @@ export class PayrollReturnsService {
 			totalDeductionsPaise: total,
 			netPaise: row.netPaise,
 			netWords: rupeesInWords(row.netPaise / 100),
-			paidTo: last4 && employee ? { bank: ifscBank(employee.ifsc) ?? employee.ifsc, last4 } : null,
+			paidTo: facts.paidTo && {
+				bank: ifscBank(facts.paidTo.ifsc) ?? facts.paidTo.ifsc,
+				last4: facts.paidTo.account.slice(-4),
+			},
 			paidOn: run.paidOn ?? null,
 			rulesFrom: run.rulesFrom,
 			schemesFrom: run.schemesFrom ?? null,
@@ -379,6 +398,7 @@ export class PayrollReturnsService {
 			over: boolean,
 			stateCode: string | null = null,
 			alone = true,
+			form?: string,
 		) => {
 			// A filing or payment kept with no State stands for the month's only State.
 			const kept = <T>(found: Map<string, T>) =>
@@ -400,6 +420,7 @@ export class PayrollReturnsService {
 				status: filing ? 'filed' : over ? 'ready' : 'later',
 				filedOn: filing?.filedOn ?? null,
 				reference: filing?.reference ?? '',
+				...(form ? { form } : {}),
 				// Salary TDS is paid by its challan on TDS payable, not here.
 				...(kind === 'tds'
 					? {}
@@ -444,6 +465,7 @@ export class PayrollReturnsService {
 			quarters.set(q.from, { q, runs: [...(quarters.get(q.from)?.runs ?? []), run] });
 		}
 		const current = istMonth(now);
+		const forms = quarters.size ? await this.tdsForms() : [];
 		for (const { q, runs: inQuarter } of quarters.values()) {
 			// The return's day by the rule in force for the quarter's last month (the period it is for).
 			const due = tdsDueOn(dueRules, 'TDS-RETURN', q.to);
@@ -459,6 +481,9 @@ export class PayrollReturnsService {
 					incomeTaxDeducted,
 				),
 				q.to < current,
+				null,
+				true,
+				salaryForm(forms, q.to),
 			);
 		}
 		// By due day, kind, then State: one key per return (due days are fixed-width, and no kind starts another).
@@ -491,15 +516,16 @@ export class PayrollReturnsService {
 							whole(incomeTaxDeducted(r)),
 						]),
 				);
+			const form = salaryForm(await this.tdsForms(), q.to);
 			return {
-				fileName: `24Q-${q.from}-to-${q.to}.csv`,
+				fileName: `${form ? `Form-${form}` : 'Salary-TDS'}-${q.from}-to-${q.to}.csv`,
 				text: csvText(['PAN', 'Employee', 'Month', 'Paid on', 'Salary paid', 'TDS deducted'], lines),
 			};
 		}
 		const run = await this.postedRun(period);
 		if (run.status !== 'posted' && run.status !== 'paid') throw refuse('payroll_not_posted');
 		if (kind === 'pf') {
-			const { pay } = await this.rules.forMonth(period);
+			const { pay } = await this.rules.usedBy(run);
 			const days = daysInMonth(period);
 			return {
 				fileName: `ECR-${period}.txt`,
@@ -507,13 +533,14 @@ export class PayrollReturnsService {
 					run.rows
 						.filter((r) => r.pfEmployeePaise > 0)
 						.map((r) => {
-							const wages = Math.min(r.pfWagesPaise, pay.pfWageCapPaise);
+							const wages = pfBaseOf(r, pay);
 							return {
 								uan: who(r)?.uan ?? '',
 								name: r.name,
 								grossPaise: r.grossPaise,
 								epfWagesPaise: wages,
-								epsWagesPaise: r.epsPaise ? wages : 0,
+								// In the month the scheme ends for somebody, the wages of their days in it.
+								epsWagesPaise: r.epsWagesPaise ?? (r.epsPaise ? wages : 0),
 								edliWagesPaise: wages,
 								employeePaise: r.pfEmployeePaise,
 								epsPaise: r.epsPaise,
@@ -596,21 +623,29 @@ export class PayrollReturnsService {
 			now,
 			path: 'filedOn',
 		});
-		try {
-			await this.filings.insert({
-				kind,
-				period,
-				stateCode: state,
-				filedOn: write.filedOn,
-				reference: write.reference,
-				filedBy: principal?.userId ?? null,
-				filedAt: now.toISOString(),
+		const by = principal?.userId ?? null;
+		const { filedOn, reference } = write;
+		return this.log
+			.step<StatutoryReturn>(
+				{ action: 'payroll.statutory.filed', entityType: 'statutoryReturn', by, retentionTier: 'books' },
+				async (context) => {
+					await this.filings.insert(
+						{ kind, period, stateCode: state, filedOn, reference, filedBy: by, filedAt: now.toISOString() },
+						context,
+					);
+					return {
+						result: { ...found, status: 'filed', filedOn, reference },
+						entityId: filingKey(kind, period, state),
+						// The trail names the return by its kind and the last month it is for.
+						metadata: { kind, period, stateCode: state, month: found.periodTo.slice(0, 7) },
+						diffs: changedFields(null, { filedOn, reference }),
+					};
+				},
+			)
+			.catch((error: unknown) => {
+				if (error instanceof Error && error.message === 'statutory_already_filed')
+					throw new ConflictException(accountsRefusal('statutory_already_filed'));
+				throw error;
 			});
-		} catch (error) {
-			if (error instanceof Error && error.message === 'statutory_already_filed')
-				throw new ConflictException(accountsRefusal('statutory_already_filed'));
-			throw error;
-		}
-		return { ...found, status: 'filed', filedOn: write.filedOn, reference: write.reference };
 	}
 }

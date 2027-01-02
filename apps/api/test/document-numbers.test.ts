@@ -62,6 +62,17 @@ describe('document numbers', () => {
 		expect(facts[1]).toMatchObject({ day: '2026-03-31', holder: { kind: 'expenseBill', id: 'eb_1' }, by: 'adm_1' });
 	});
 
+	it('tells the register which GSTR-1 lists a paper entered after its own month’s was closed', async () => {
+		const { svc, facts } = service();
+		const on = { date: '2026-11-28', gstRegistrationId: 'gst_wb' };
+		await svc.issue('taxInvoice', { ...on, reportedIn: '2026-12' }, CONTEXT);
+		await svc.issue('taxInvoice', on, CONTEXT);
+		expect(facts).toMatchObject([
+			{ day: '2026-11-28', reportedIn: '2026-12' },
+			{ day: '2026-11-28', reportedIn: undefined },
+		]);
+	});
+
 	it('dates a receipt on the day it is issued, whatever day its money came (N7)', async () => {
 		vi.useFakeTimers({ now: new Date('2026-04-02T06:00:00.000Z'), toFake: ['Date'] });
 		try {

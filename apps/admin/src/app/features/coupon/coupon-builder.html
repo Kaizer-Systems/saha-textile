@@ -1,5 +1,10 @@
 @let d = draft();
 <div class="container-fluid">
+	@if (opened.missing()) {
+	<app-record-missing words="setup_problem_coupon_not_found" />
+	} @else if (opened.failed()) {
+	<app-read-failed (again)="load()" />
+	} @else {
 	<div class="row g-2">
 		<div class="col-xxl-8">
 			<div class="card">
@@ -7,8 +12,8 @@
 					<div class="title-header">
 						<div class="d-flex align-items-center">
 							<h5>
-								@if (d.code) { {{ d.code }}@if (d.title) { · {{ d.title }} } } @else { {{ 'cpn_new' |
-								transloco }} }
+								@if (d.code) { {{ d.code }}@if (d.title) { · {{ d.title }} } } @else { {{ (id() ?
+								'edit_coupon' : 'cpn_new') | transloco }} }
 							</h5>
 						</div>
 						<div class="d-flex flex-wrap gap-2">
@@ -250,29 +255,21 @@
 													(changed)="setScopeTags($event)"
 												/>
 												} @else if (d.scope.kind === 'products') {
-												<select2
-													class="custom-select mb-3"
-													[data]="productOptions()"
-													[value]="scopeIds()"
-													[multiple]="true"
-													[customSearchEnabled]="true"
-													[placeholder]="'zone_pick_products' | transloco"
-													[noResultMessage]="'no_data_found' | transloco"
-													(search)="searchProducts($event)"
-													(update)="setScopeIds($event)"
+												<app-pick-box
+													class="mb-3"
+													[boxId]="'cpn_products'"
+													[chosen]="scopeIds()"
+													[placeholder]="'zone_pick_products'"
+													(chosenChange)="setScopeProducts($event)"
 												/>
 												}
 												<label class="form-label">{{ 'cpn_left_out' | transloco }}</label>
-												<select2
-													class="custom-select mb-3"
-													[data]="productOptions()"
-													[value]="d.excludedProductIds"
-													[multiple]="true"
-													[customSearchEnabled]="true"
-													[placeholder]="'zone_pick_products' | transloco"
-													[noResultMessage]="'no_data_found' | transloco"
-													(search)="searchProducts($event)"
-													(update)="patch({ excludedProductIds: ids($event) })"
+												<app-pick-box
+													class="mb-3"
+													[boxId]="'cpn_left_out'"
+													[chosen]="d.excludedProductIds"
+													[placeholder]="'zone_pick_products'"
+													(chosenChange)="patch({ excludedProductIds: [...$event] })"
 												/>
 												<p class="help-text mt-n2 mb-3">
 													{{ 'cpn_left_out_help' | transloco }}
@@ -356,16 +353,15 @@
 												</div>
 												@if (d.audience.kind === 'customers' || d.audience.kind ===
 												'businesses') {
-												<select2
-													class="custom-select mb-3"
-													[data]="buyerOptions()"
-													[value]="audienceIds()"
-													[multiple]="true"
-													[customSearchEnabled]="true"
-													[placeholder]="(d.audience.kind === 'customers' ? 'ord_find_customer' : 'ord_find_business') | transloco"
-													[noResultMessage]="'ord_no_buyer_found' | transloco"
-													(search)="searchBuyers($event)"
-													(update)="setAudienceIds($event)"
+												<!-- Customers by name, phone or email; businesses by name, phone or GSTIN (the Create order searches). -->
+												<app-pick-box
+													class="mb-3"
+													[boxId]="'cpn_buyers'"
+													[kind]="d.audience.kind === 'customers' ? 'customer' : 'business'"
+													[chosen]="audienceIds()"
+													[placeholder]="d.audience.kind === 'customers' ? 'ord_find_customer' : 'ord_find_business'"
+													[nothing]="'ord_no_buyer_found'"
+													(chosenChange)="setAudienceIds($event)"
 												/>
 												}
 												<!-- Consent brief: a business has no offer switches, so the choice is hidden for it. -->
@@ -451,37 +447,23 @@
 											</a>
 											<ng-template ngbNavContent>
 												<div class="row g-3">
-													<div class="col-md-6">
-														<label
-															class="form-label"
-															for="cpn_from"
-														>
-															{{ 'zone_valid_from' | transloco }}
-														</label>
-														<app-date-box
-															boxId="cpn_from"
-															field="coupon.validFrom"
-															[value]="toLocal(d.validFrom)"
-															[saved]="toLocal(saved()?.validFrom ?? null)"
-															[end]="toLocal(d.validUntil)"
-															(valueChange)="patch({ validFrom: fromLocal($event) })"
+													<div class="col-12">
+														<app-range-box
+															boxId="cpn_window"
+															fromField="coupon.validFrom"
+															toField="coupon.validUntil"
+															labelClass="form-label"
+															[label]="'cpn_window' | transloco"
+															[noEnd]="true"
+															[from]="toLocal(d.validFrom)"
+															[to]="toLocal(d.validUntil)"
+															[savedFrom]="toLocal(saved()?.validFrom ?? null)"
+															[savedTo]="toLocal(saved()?.validUntil ?? null)"
+															(changed)="setWindow($event)"
 														/>
-													</div>
-													<div class="col-md-6">
-														<label
-															class="form-label"
-															for="cpn_until"
-														>
-															{{ 'zone_valid_until' | transloco }}
-														</label>
-														<app-date-box
-															boxId="cpn_until"
-															field="coupon.validUntil"
-															[value]="toLocal(d.validUntil)"
-															[saved]="toLocal(saved()?.validUntil ?? null)"
-															[start]="toLocal(d.validFrom)"
-															(valueChange)="patch({ validUntil: fromLocal($event) })"
-														/>
+														<p class="help-text mt-2 mb-0 pt-1">
+															{{ 'cpn_window_help' | transloco }}
+														</p>
 													</div>
 													<div class="col-md-6">
 														<label
@@ -552,16 +534,22 @@
 												<label
 													class="form-label"
 													for="cpn_order_of_use"
+													id="cpn_order_of_use_label"
 												>
 													{{ 'cpn_order_of_use' | transloco }}
 												</label>
-												<select
-													class="form-select"
+												<select2
+													class="custom-select keep-case"
 													id="cpn_order_of_use"
+													ariaLabelledby="cpn_order_of_use_label"
+													value=""
 													disabled
 												>
-													<option>{{ 'cpn_order_of_use_value' | transloco }}</option>
-												</select>
+													<ng-option
+														value=""
+														[label]="'cpn_order_of_use_value' | transloco"
+													/>
+												</select2>
 												<p class="help-text">{{ 'cpn_combines_help' | transloco }}</p>
 												<label class="form-label">
 													{{ 'cpn_automatic_offers' | transloco }}
@@ -618,7 +606,7 @@
 					</div>
 					<h6 class="mb-2">{{ 'zone_in_plain_words' | transloco }}</h6>
 					<ul class="small mb-3 ps-3">
-						@for (line of words(); track $index) {
+						@for (line of opened.waiting() ? [] : words(); track $index) {
 						<li class="mb-1">{{ line }}</li>
 						}
 					</ul>
@@ -710,4 +698,5 @@
 			</div>
 		</div>
 	</div>
+	}
 </div>

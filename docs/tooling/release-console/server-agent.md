@@ -3,7 +3,7 @@ title: The server agent
 description: The small read-only agent each server runs for the Release Console; what it reads and sends, how frames are signed and accepted, what it keeps while no console answers, how an agent is linked, re-keyed and revoked, its Access token, its settings and how deploys start it.
 status: implemented
 audience: [operator, backend]
-last_verified: '2026-12-26'
+last_verified: '2027-01-02'
 search_keywords: release console server agent frames ed25519 websocket backlog link agent re-key revoke pin this agent's key fingerprint access service token AGENT_KEY slow queries clock scaler request figures edge log processes fleet_samples
 source_of_truth:
     - apps/release-console-agent/src
@@ -43,7 +43,7 @@ The system and Docker's version change only with an upgrade, so they are read at
 
 ### Request figures
 
-The agent reads the edge's (Nginx) JSON request log: the edge's standard output only, from where its last read ended, at most a few thousand lines a read. It keeps each request's service (shop, admin or API, from the host asked for), status and time, and sends request counts, p95 and the server-error share per frame, in all and per service. No address, path or visitor leaves the server.
+The agent reads the edge's (Nginx) JSON request log: the edge's standard output only, from where its last read ended, at most 20,000 lines a read. It keeps each request's service (shop, admin or API, from the host asked for), status and time, and sends request counts, p95 and the server-error share per frame, in all and per service. No address, path or visitor leaves the server.
 
 When the edge's lines cannot be read as requests, the frame carries no figures and Fleet shows "—" with "no requests read yet", never a false zero.
 
@@ -114,6 +114,8 @@ The frame is signed with the server's own Ed25519 key and sent over one WebSocke
 ### What the console takes
 
 A frame signed by that server's pinned key, newer than the last frame it took from that server, and no more than 2 minutes ahead of the console's clock or 15 minutes behind it. Anything else is refused.
+
+Everything the database keeps of a frame is saved in one step. A frame that could not be saved is not acknowledged, and is taken as new when the agent sends it again.
 
 Saved frames (`backlog: true`, inside what is signed) are taken up to 7 days and 1 hour late. They only fill the history: no live view and no fresh alert. The rules still read them, so a restart days ago is not reported as having happened today.
 

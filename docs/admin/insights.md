@@ -4,7 +4,7 @@ wide: true
 description: How Admin › Insights summarises sales into daily rows, how every chart reads them, who may see which figures, and how the chart frame, boards, builder and pivot are put together.
 status: implemented
 audience: [frontend, backend, operator]
-last_verified: '2026-12-26'
+last_verified: '2027-01-02'
 source_of_truth:
     - packages/contracts/src/insights.ts
     - packages/contracts/src/insights-customer-map.ts
@@ -53,15 +53,15 @@ flowchart LR
 ```
 
 - `buildSalesRows(order, ctx)` in core is pure: the same order always gives the same rows, so a rewrite is safe. `buildCreditRows(notes, sales)` is pure in the same way. A changed order's rows are written in place by their ids, and rows of lines that have left it are removed by `dims.orderId`.
-- Each summary row is a copy that follows its sources by a queued refresh. Whatever saves an order, a payment, a return, a credit note, a debit note, a refund voucher or a payment dispute adds the order to the list of changed orders, `insightOrderChanges`, in the same transaction (`withOrderListed` in `packages/adapters-db-mongo/src/repositories/insight-order-changes.ts`). The order itself is not touched, so its revision stands. A change to an order of any age is seen, and a change that is saved late is listed late: no clock is compared.
-- A refresh works the list off in batches. For each batch it reads the list rows of the orders, reads the orders and what they are worked out from, and then, in one transaction, deletes exactly those list rows and writes the summary rows. A list row can be deleted once only, so two refreshes at once never write one order twice, and a slow refresh never writes an older reading over a newer one: it gives its rows up and reads the list again.
+- Each summary row is a copy that follows its sources by a queued refresh. Whatever saves an order, a payment, a return, a credit note, a debit note, a refund voucher or a payment dispute adds the order to the list of changed orders, `insightOrderChanges`, in the same transaction (`withOrderListed` in `packages/adapters-db-mongo/src/repositories/insight-order-changes.ts`). A category given another parent lists the orders that sold from it and from the categories under it (`categoriesMoved`), so what sold before the move is counted where the category stands now. A product filed under another main category lists the orders with a line of it that has no category of its own, such as a piece of a set (`productRefiled`); a line that kept the category of its sale day stays counted there. The order itself is not touched, so its revision stands. A change to an order of any age is seen, and a change that is saved late is listed late: no clock is compared.
+- A refresh works the list off in batches. For each batch it reads the list rows of the orders, reads the orders and what they are worked out from, the category tree included, and then, in one transaction, deletes exactly those list rows and writes the summary rows. A list row can be deleted once only, so two refreshes at once never write one order twice, and a slow refresh never writes an older reading over a newer one: it gives its rows up and reads the list again.
 - The worker's `insights-refresh` job runs every two minutes. The API refreshes on read when the summaries are more than two minutes old, one refresh at a time, so today's figures stay close to live.
 - `insights-nightly` first lists every order placed or saved in the last 35 days and every paid order that has no rows at all (written by something other than the app's own stores, such as an import or a back-dated order), then works the list off. It also removes the rows of orders that have been deleted. Both are found with one `$lookup` each, through the `{ grain, dims.orderId }` index.
 - A delivery address that names its State only in words takes the State code its PIN or city gives in the postal-places reference, so "West Bengal" and "WB" count as one State; the words are kept only when nothing else is known. Rows that hold a State in words where its code is known are corrected by **Rebuild the figures**.
-- **Rebuild the figures** in Settings › Insights lists every order and writes its rows again. Figures stay on screen while it runs. Use it after changing which category level is a kind, or which attributes are fabric, colour and occasion, because those are written into the rows.
+- **Rebuild the figures** in Settings › Insights lists every order and writes its rows again. Figures stay on screen while it runs. A change of which category level is a kind, or of which attributes are fabric, colour and occasion, asks for the same by itself, because those are written into the rows: the request is saved in one transaction with the settings (`everyOrderFor` on the `refresh` document), and the next refresh of any kind lists every order.
 - A piece a stock-out note leaves out of an order is not sold: a line's row holds only the pieces that go, with their share of the money, the coupon and the cost, and a line left out whole has no row.
 - When a customer's first order is cancelled, or an earlier one is paid, the refresh marks their other orders again, so exactly one order is a new customer's.
-- Stock figures (restock, ageing, cover, sell-through, stock-outs) read the stock ledger and cost layers directly; they are bounded by a range or the variants in question. Money in stock counts what is not on sale in the shop as well; what can run out or be ordered again is only what is on sale. A saree's daily balance starts at its first stock movement, so the days before it came in are never sold-out days.
+- Stock figures (restock, ageing, cover, sell-through, stock-outs) read the stock ledger and cost layers directly; they are bounded by a range or the variants in question. Money in stock counts what is not on sale in the shop as well; what can run out or be ordered again is only what is on sale, and **Running out soon** counts what is free to sell (on hand less held and kept for orders), since a piece kept for an order is counted as sold already. The daily balance, the ageing and the cover count what is on hand. A saree's daily balance starts at its first stock movement, so the days before it came in are never sold-out days.
 - A return counts once its goods are received, on the day it was asked for; a supplier's return on the day the goods have gone back, and a running cost on its own day. A purchase order still a draft is not on order.
 - How an order was paid (`dims.payment`) is its largest received payment, with an online payment named by its gateway. A set-off payment (a refund set against a business account's unpaid invoice) is never counted, because no money came in: an order with no other payment reads On account when it was placed on account, otherwise Not paid.
 
@@ -89,18 +89,22 @@ The repository hands stock, stock on order, goods received and supplier figures 
 
 ### Profit, step by step
 
-"Did we make money?" on the Money tab walks from what customers paid to profit (`insightProfit` in `core-domain/src/insights/credit-rows.ts`), and the steps add up to the profit exactly. Price cuts and Parcels not delivered are drawn only in dates that had some.
+"Did we make money?" on the Money tab walks from what customers paid to profit (`insightProfit` in `core-domain/src/insights/credit-rows.ts`), and the steps add up to the profit exactly. Price cuts, Parcels not delivered and Delivery paid are drawn only in dates that had some.
 
 | Step                  | Meaning                                                                                                              |
 | --------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| Paid                  | Sales of the dates                                                                                                   |
+| Customers paid        | Sales of the dates                                                                                                   |
 | Returns               | Money given back for goods that came back                                                                            |
 | Price cuts            | Money given back where a lower price was agreed after the sale                                                       |
 | Parcels not delivered | Money given back for parcels that came back undelivered or were lost, less what couriers paid for the ones they lost |
 | GST                   | GST on the sales, less the GST inside everything given back                                                          |
-| Cost                  | Cost of the pieces sold, less the cost of pieces that came back to stock or are held as damaged                      |
+| Cost of sarees        | Cost of the pieces sold, less the cost of pieces that came back to stock or are held as damaged                      |
 | Delivery paid         | Delivery charged to customers, less its GST and what was given back of it                                            |
-| The running of it     | Couriers, payment fees, packing, and the running costs in the books                                                  |
+| Couriers              | What the couriers charged for the dates                                                                              |
+| Payment charges       | Gateway and PayPal fees                                                                                              |
+| Packing               | The packing cost per order from Settings › Insights                                                                  |
+| Running costs         | Salaries, rent and other expenses in the books                                                                       |
+| Profit                | What is left                                                                                                         |
 
 - Every issued credit note counts once, on its own date. Its lines are filtered and grouped by the sale they give back on. A courier's payment counts on the day it was received.
 - A cancelled credit note, and one a debit note undid, counts for nothing.
@@ -157,8 +161,8 @@ Cost, margin and profit also need `stock.cost`; running costs and profit also ne
 - **Notes on Sales over time**: after **Add a note** the button reads "Pinning a note: click a day" and a hint bar says what to do and who will see the note, with Cancel. A click inside the plot picks the day (the frame converts the click's x position on the time axis; a click outside the plot, on the legend or the zoom bar, picks nothing) and the words box takes the cursor. The API takes a note from the books' first day to today in India (`insightNote.day`, [Date rules](./date-rules.md)).
 - **Menu and addresses**: each of the eight tabs has its own address (`/insights/overview`, `/insights/sales`, …; `/insights` opens the Overview) and its own entry under Insights in the side menu. The menu keeps the group holding the page open by matching the whole path (the longest entry path the address starts with, `menuTrail` in `layout/sidebar/sidebar.ts`) and marks the entry with the query and fragment ignored, so Insights' dates in the address do not unmark it. Accounts, Cash and Payroll groups stay open the same way.
 - **Delivery days** (D29): from the day a parcel left to the day it was delivered, by zone. A parcel kept as delivered before it left counts with its days below zero, so a day written wrong is seen and put right.
-- **Returns and undelivered parcels by State** (D30): the States of one country, the one the filter bar names, else the company's own country from Settings › Shipping (never a fixed country). With sales but no return and no parcel back in the dates it says "No returns or undelivered parcels in these dates." instead of drawing empty bars.
-- **Dropdowns**: the board's Dates, "Did the sale pay off?"'s sale event, the chart builder's Split by colour and Second number, and the ＋ Filter conditions (Keep rows that match, field, test) are the theme dropdown (select2); its search box follows the admin-wide rule.
+- **Returns and undelivered parcels by State** (D30): the States of one country. The **Country** list on the card lists the company's own country from Settings › Shipping first (never a fixed country), then every other country with orders in the dates chosen, most orders first, each with its number of orders. The card starts at the country the filter bar names, else the company's own; a country picked on the card holds for that card until the filter bar's country changes. With sales but no return and no parcel back in the dates it says "No returns or undelivered parcels in these dates." instead of drawing empty bars.
+- **Dropdowns**: the board's Dates, "Did the sale pay off?"'s sale event, the Country of Returns and undelivered parcels, the chart builder's Split by colour and Second number, and the ＋ Filter conditions (Keep rows that match, field, test) are the theme dropdown (select2); its search box follows the admin-wide rule.
 - **Plain-words strip** (`say.ts`): one good thing, one thing to watch and one thing to do today, written from the numbers with fixed sentences in English and বাংলা.
 
 ## The customer map
@@ -227,11 +231,11 @@ The report builder in Accounts › Reports reads the Insights summaries as well 
 
 A saved report that names none of the three reads as a plain grouped list: `aggregates` defaults to sums, `buckets` to no date groups and `pivot` to no Columns field. `report-shape.ts` holds the pure helpers (`bucketOf`, `summarise`, `pivotValues`).
 
-Saved charts, boards and notes live in `insightCharts`, `insightBoards` and `insightNotes`; settings in `insightSettings`. Each save carries a revision, and a save over someone else's newer change is refused with "Someone else saved this first". Every refusal of these pages is said in the reader's language, on the page that asked (`pageProblem` with `INSIGHTS_PAGES`).
+Saved charts, boards and notes live in `insightCharts`, `insightBoards` and `insightNotes`; settings in `insightSettings`. The lists name who made a chart or a board as that person is called now; the name kept with it shows only once the account is gone. Each save carries a revision, and a save over someone else's newer change is refused with "Someone else saved this first". Every refusal of these pages is said in the reader's language, on the page that asked (`pageProblem` with `INSIGHTS_PAGES`).
 
 ## Settings › Insights
 
-- **Festival seasons**: names in every language, from and to. They are the date chips, the shaded bands on time charts and the festival-lift chart. Both days are picked: any past year, or ahead as far as the planning horizon ([Date rules](./date-rules.md)), the end on or after the start and a year after it at the most. The API judges the seasons a save adds or changes by the same limits.
+- **Festival seasons**: names in every language, from and to. They are the date chips, the shaded bands on time charts and the festival-lift chart. Both days are picked in one box: any past year, or ahead as far as the planning horizon ([Date rules](./date-rules.md)), the end on or after the start and a year after it at the most. The API judges the seasons a save adds or changes by the same limits.
 - **Fabric, colour and occasion**: which product attributes play each part. Nothing changes on the products.
 - **Which level of the categories is a kind**, packing cost per order, and the demand-score weights.
 - **Who sees which tab**, per role.

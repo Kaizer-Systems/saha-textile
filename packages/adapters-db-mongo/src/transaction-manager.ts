@@ -37,18 +37,18 @@ export function sessionFrom(context?: TransactionContext): ClientSession | undef
 export class MongoTransactionManager implements TransactionManagerPort {
 	async withTransaction<T>(
 		work: (context: TransactionContext) => Promise<T>,
-		_options: TransactionOptions = {},
+		options: TransactionOptions = {},
 	): Promise<T> {
-		// Already inside a transaction → join it instead of nesting a second one.
+		// Already inside a transaction → join it instead of nesting a second one, unless the work is to stand by itself.
 		const existing = activeSession.getStore();
-		if (existing) return work({ session: existing });
+		if (existing && !options.apart) return work({ session: existing });
 
 		const session = await mongoose.startSession();
 		try {
 			let result: T;
 			let ran = false;
 
-			// `_options.maxRetries` is not forwarded: the driver's own
+			// `options.maxRetries` is not forwarded: the driver's own
 			// `TransientTransactionError` / `UnknownTransactionCommitResult` retry loop
 			// governs here. The port keeps the field for adapters that need to express it;
 			// this one deliberately defers to the driver rather than fighting it.

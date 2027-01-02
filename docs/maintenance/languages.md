@@ -3,7 +3,7 @@ title: Languages and Bengali text
 description: How the shop and the admin get one list of languages from the API, how languages are named, listed and counted, and the rules for Bengali text, names and numbers.
 status: implemented
 audience: [frontend, backend, operator]
-last_verified: '2026-12-26'
+last_verified: '2027-01-02'
 source_of_truth:
     - packages/core-domain/src/catalog/languages.ts
     - packages/core-domain/src/catalog/language-rules.ts
@@ -68,7 +68,7 @@ No sentence writes a language list or a plural by hand.
 
 ## Adding interface text
 
-Add every key to `en.json` and `bn.json` in the same change, in both the admin (`apps/admin/public/assets/i18n`) and the storefront (`apps/storefront/public/assets/i18n`). `pnpm check:i18n-parity` runs in `pnpm lint` and fails when a key is missing or differs in structure, when a Bengali value has no Bengali letters, when a value holds text left from another language, or when the brand is shortened instead of written as সাহা টেক্সটাইল. Values that read the same in both languages, such as brand names, go on its shared-words list.
+Add every key to `en.json` and `bn.json` in the same change, in both the admin (`apps/admin/public/assets/i18n`) and the storefront (`apps/storefront/public/assets/i18n`). `pnpm check:i18n-parity` runs in `pnpm lint` and fails when a key is missing or differs in structure, when a Bengali value has no Bengali letters, when a value holds text left from another language, or when the brand is shortened instead of written as সাহা টেক্সটাইল. Values that read the same in both languages, such as brand names and file types, go on its shared-words list.
 
 ## How the Bengali is written
 

@@ -35,6 +35,7 @@ interface Harness {
 	failStep?: string;
 	/** The release lease: held by another runner when `heldBy` is set; raised topics and the migration claimant seen. */
 	release: { heldBy?: string; bumped: string[]; claimant?: () => { holder: string; token: string } };
+	openingStockMoves: boolean[];
 	files: { read: Mock; write: Mock; mkdir: Mock };
 	sharp: { metadata: Mock };
 	queue: { close: Mock };
@@ -72,6 +73,7 @@ const h = vi.hoisted(
 			boot: { failed: [] },
 			invite: { deliver: true },
 			release: { bumped: [] },
+			openingStockMoves: [],
 		}) as unknown as Harness,
 );
 
@@ -96,9 +98,10 @@ vi.mock('@saha-textile/adapters-db-mongo', () => {
 		MongoProductVariantRepository: repository(() => h.variants),
 		MongoAttributeDefinitionRepository: repository(() => ({ listAll: async () => [] })),
 		MongoCategoryRepository: repository(() => ({
-			tree: async () => [{ id: 'cat_1', name: { en: 'Sarees', bn: 'শাড়ি' }, ancestors: [] }],
+			tree: async () => [{ id: 'cat_1', path: ['cat_1'], name: { en: 'Sarees', bn: 'শাড়ি' }, ancestors: [] }],
 		})),
 		MongoSearchTermRepository: repository(() => ({ listLive: async () => [] })),
+		MongoShopEventRepository: repository(() => ({ listPublished: async () => [] })),
 		// Settings › Languages: a release reads the stored list (here: none yet, so it is seeded).
 		MongoLanguageRepository: repository(() => ({ seedIfEmpty: async () => true, list: async () => [] })),
 		MongoSiteSettingsRepository: repository(() => ({ get: async () => null })),
@@ -138,20 +141,25 @@ vi.mock('@saha-textile/adapters-db-mongo', () => {
 		MongoAdminUserRepository: blank,
 		MongoAuditLogRepository: blank,
 		MongoAuthRateLimitRepository: blank,
+		MongoAuthSessionRepository: blank,
 		MongoEmailVerificationTokenRepository: blank,
 		MongoOtpChallengeRepository: blank,
 		MongoPasswordResetTokenRepository: blank,
 		MongoTransactionManager: blank,
+		MongoWaitingMessageRepository: blank,
 		AdminUserModel: {},
 		ADMINISTRATOR_ROLE_KEY: 'administrator',
 		ensureSystemRoles: async () => undefined,
+		sessionFrom: () => undefined,
 		MongoSearchOutboxRepository: repository(() => ({
 			changedSince: async () => h.search.changes?.splice(0) ?? [],
 			due: async () => h.search.changes?.splice(0) ?? [],
 			markDone: async () => undefined,
 			markFailed: async () => undefined,
 			recordCheck: async () => undefined,
+			lastCheck: async () => null,
 			request: async () => undefined,
+			writeLists: async () => 0,
 		})),
 		lastBuiltSearchVersion: async () => h.search.built ?? null,
 		recordSearchVersionBuilt: async (version: number) => {
@@ -192,6 +200,10 @@ vi.mock('@saha-textile/adapters-db-mongo', () => {
 		refundMoneyCheckStep: () => fakeStep('refund-money-check', false),
 		invoicedLineKeyStep: () => fakeStep('invoiced-line-key', false),
 		orderToInvoiceCheckStep: () => fakeStep('order-to-invoice-check', false),
+		openingStockDayStep: ({ move }: { move: boolean }) => {
+			h.openingStockMoves.push(move);
+			return fakeStep('opening-stock-day', false);
+		},
 	};
 });
 /** A release step that does nothing, or fails when `h.failStep` names it. */
@@ -276,14 +288,19 @@ vi.mock('../src/search/meilisearch-search', () => ({
 			h.search.settings?.();
 			return this.copyNames;
 		};
-		rebuildCopies = async (entries: unknown[], copies: string[]) => {
+		rebuildCopies = async (pages: AsyncIterable<unknown[]>, copies: string[]) => {
+			const entries: unknown[] = [];
+			for await (const page of pages) entries.push(...page);
 			await h.search.rebuild(entries);
 			return copies;
 		};
 		buildRecord = async () => h.search.record ?? null;
 		recordCatchUp = async (at: Date) => h.search.caughtUp?.(at);
 		applyChanges = async () => undefined;
-		indexedIds = async () => ['p1', 'zombie'];
+		async *indexedIds() {
+			yield ['p1', 'zombie'];
+		}
+		indexedAmong = async (ids: string[]) => ids.filter((id) => id === 'p1');
 	},
 }));
 vi.mock('../src/openapi', () => ({ createOpenApiDocument: (...args: unknown[]) => h.openapi(...args) }));
@@ -535,16 +552,16 @@ describe('rebuild-search-index', () => {
 
 	it('as a release step, skips the build when this search version is already built', async () => {
 		h.search.state = 'ready';
-		h.products.list = vi.fn();
+		h.products.listAfter = vi.fn();
 		const result = await run('rebuild', ['--release']);
 		expect(result.out).toContain('products_v1 is already built');
 		expect(h.search.settings).toHaveBeenCalledOnce();
-		expect(h.products.list).not.toHaveBeenCalled();
+		expect(h.products.listAfter).not.toHaveBeenCalled();
 		expect(h.search.rebuild).not.toHaveBeenCalled();
 	});
 
 	it('as a release step, builds a search version that is missing', async () => {
-		h.products.list = vi.fn().mockResolvedValue({ items: [], total: 0 });
+		h.products.listAfter = vi.fn(async () => []);
 		const result = await run('rebuild', ['--release']);
 		expect(result.out).toContain('into products_v1;');
 		expect(h.search.built).toBe(1);
@@ -554,43 +571,41 @@ describe('rebuild-search-index', () => {
 
 	it('rebuilds by hand even when the version is built', async () => {
 		h.search.state = 'ready';
-		h.products.list = vi.fn().mockResolvedValue({ items: [], total: 0 });
+		h.products.listAfter = vi.fn(async () => []);
 		await run('rebuild');
 		expect(h.search.rebuild).toHaveBeenCalledOnce();
 	});
 
-	it('reads every page and stops at the total', async () => {
-		h.products.list = vi
+	it('reads the products page after page, each from the last id of the one before, until none is left', async () => {
+		h.products.listAfter = vi
 			.fn()
-			.mockResolvedValueOnce({
-				items: [{ id: 'p1', status: 'live', categoryIds: ['cat_1', 'gone'], optionGroups: [] }],
-				total: 2,
-			})
-			.mockResolvedValueOnce({
-				items: [{ id: 'p2', status: 'live', categoryIds: [], optionGroups: [] }],
-				total: 2,
-			});
+			.mockResolvedValueOnce([{ id: 'p1', status: 'live', categoryIds: ['cat_1', 'gone'], optionGroups: [] }])
+			.mockResolvedValueOnce([
+				{ id: 'p2', status: 'live', categoryIds: [], optionGroups: [] },
+				{ id: 'p3', status: 'draft', categoryIds: [], optionGroups: [] },
+			])
+			.mockResolvedValueOnce([{ id: 'p4', status: 'live', showOnShop: false, categoryIds: [], optionGroups: [] }])
+			.mockResolvedValueOnce([]);
 		const result = await run('rebuild');
-		expect(h.products.list).toHaveBeenCalledTimes(2);
+		expect(h.products.listAfter?.mock.calls).toEqual([
+			['', 200],
+			['p1', 200],
+			['p3', 200],
+			['p4', 200],
+		]);
 		expect(result.out).toContain(
-			'Indexed 2 live products of 2 into products_v1; replayed 0 changes saved meanwhile.',
+			'Indexed 2 live products of 4 into products_v1; replayed 0 changes saved meanwhile.',
 		);
 		expect(h.search.rebuild.mock.calls[0]?.[0]).toMatchObject([{ categoryNames: ['Sarees', 'শাড়ি'] }, {}]);
 		await expect(h.search.categories?.()).resolves.toEqual([]);
 		expect(h.mongo.disconnect).toHaveBeenCalledOnce();
 	});
 
-	it('stops at an empty page', async () => {
-		h.products.list = vi.fn().mockResolvedValue({ items: [], total: 5 });
-		const result = await run('rebuild');
-		expect(result.out).toContain('of 0 into');
-	});
-
 	it.each([
 		[new Error('down'), 'down'],
 		['text', 'text'],
 	])('reports a failure', async (failure, text) => {
-		h.products.list = vi.fn().mockRejectedValue(failure);
+		h.products.listAfter = vi.fn().mockRejectedValue(failure);
 		const result = await run('rebuild');
 		expect(result.err).toBe(`${text}\n`);
 		expect(result.code).toBe(1);
@@ -626,7 +641,7 @@ describe('release-steps', () => {
 		expect(result.out).toContain('– gift-card-line-key: test; fine');
 		expect(result.out).toContain('– coupon-counts: test; fine');
 		expect(result.out).toContain('– accounts-templates: release local-test; fine');
-		expect(result.out).toContain('Release steps done: 2 ran, 8 had nothing to do.');
+		expect(result.out).toContain('Release steps done: 2 ran, 9 had nothing to do.');
 		expect(h.mongo.disconnect).toHaveBeenCalledOnce();
 	});
 
@@ -639,7 +654,14 @@ describe('release-steps', () => {
 		expect((await run('releaseSteps')).out).not.toContain('postal-places');
 		const result = await run('releaseSteps', ['--postal-places']);
 		expect(result.out).toContain('– postal-places: test; fine');
-		expect(result.out).toContain('Release steps done: 2 ran, 9 had nothing to do.');
+		expect(result.out).toContain('Release steps done: 2 ran, 10 had nothing to do.');
+	});
+
+	it('moves saved opening stock to its day only when a person asks for it', async () => {
+		h.openingStockMoves = [];
+		expect((await run('releaseSteps')).out).toContain('– opening-stock-day: test; fine');
+		await run('releaseSteps', ['--opening-stock-day']);
+		expect(h.openingStockMoves).toEqual([false, true]);
 	});
 
 	it('prints JSON events for the console, and can leave search out', async () => {
@@ -710,7 +732,7 @@ describe('release-steps', () => {
 		h.search.record = { startedAt: '2026-11-10T00:00:00.000Z', caughtUpAt: null };
 		h.search.changes = [{ productId: 'p1', changedAt: new Date() }];
 		h.search.caughtUp = vi.fn();
-		h.products.list = vi.fn().mockResolvedValue({ items: [], total: 0 });
+		h.products.listAfter = vi.fn(async () => []);
 		h.products.findById = vi.fn(async () => null);
 		const result = await run('rebuild', ['--release']);
 		expect(result.out).toContain('replayed 1 changes saved meanwhile');
@@ -719,7 +741,7 @@ describe('release-steps', () => {
 
 	it('builds a new search version and fails when it is not recorded', async () => {
 		h.search.state = 'missing';
-		h.products.list = vi.fn().mockResolvedValue({ items: [], total: 0 });
+		h.products.listAfter = vi.fn(async () => []);
 		const result = await run('releaseSteps');
 		expect(result.out).toContain('search version 1 is new: full build of products_v1');
 		expect(result.err).toContain('products_v1 was not recorded as built: no build record');
@@ -746,13 +768,10 @@ describe('search queue pass and nightly check', () => {
 			failed: 0,
 			rebuilt: [],
 		});
-		h.products.list = vi.fn().mockResolvedValue({
-			items: [
-				{ id: 'p1', status: 'live' },
-				{ id: 'p2', status: 'live' },
-			],
-			total: 2,
-		});
+		const live = ['p1', 'p2'].map((id) => ({ id, status: 'live' }));
+		h.products.listStandings = vi.fn(async (which: { ids?: string[]; after?: string }) =>
+			live.filter((row) => which.ids?.includes(row.id) ?? row.id > (which.after ?? '')),
+		);
 		await expect(release.nightlySearchCheck(search)).resolves.toMatchObject({
 			live: 2,
 			indexed: 2,

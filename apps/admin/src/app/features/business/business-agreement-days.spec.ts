@@ -18,7 +18,7 @@ import { NotificationService } from '@data-access/services/notification.service'
 import { BusinessForm } from './business-form';
 import en from '../../../../public/assets/i18n/en.json';
 
-import type { Business, DateBoundsQuery } from '@saha-textile/contracts';
+import type { Business, BusinessWrite, DateBoundsQuery } from '@saha-textile/contracts';
 
 /**
  * The two days of the agreement a business's set-offs stand on (date rules, Part 9): picked in the calendar only, the end
@@ -68,8 +68,7 @@ const ROY = {
 async function mount(business = ROY) {
 	const gateway = {
 		get: vi.fn(() => of(business)),
-		save: vi.fn(() => of(ROY)),
-		setSetOff: vi.fn((..._sent) => of(ROY)),
+		save: vi.fn((_id: string, _body: BusinessWrite) => of(ROY)),
 	};
 	const notifier = { showSuccess: vi.fn(), showError: vi.fn() };
 	const upToToday = dayLimits(TODAY).provider.useValue;
@@ -118,7 +117,7 @@ async function mount(business = ROY) {
 	};
 	const save = async () => {
 		await fixture.componentInstance.save();
-		return gateway.setSetOff.mock.calls.at(-1)?.[1] as Record<string, unknown> | undefined;
+		return gateway.save.mock.lastCall?.[1].setOff;
 	};
 	const why = (id: string) => page.querySelector(`#setoff_${id}_note`)?.textContent?.trim();
 	return { gateway, notifier, page, form: fixture.componentInstance, box, pick, save, why, shown };
@@ -188,7 +187,7 @@ describe('the days of a set-off agreement', () => {
 		await save();
 		await shown();
 		expect(said()).toEqual([copy]);
-		expect([gateway.save.mock.calls.length, gateway.setSetOff.mock.calls.length]).toEqual([0, 0]);
+		expect(gateway.save).not.toHaveBeenCalled();
 		form.setOffCopy.set({ assetId: 'med_2', name: 'agreement.pdf' });
 		expect(await save()).toEqual({
 			mode: 'agreement',
@@ -207,8 +206,8 @@ describe('the days of a set-off agreement', () => {
 		expect(gateway.save).toHaveBeenCalledTimes(1);
 	});
 
-	it('says the API’s refusal in the same words', async () => {
-		const { pick, save, gateway, notifier } = await mount();
+	it('says the API’s refusal in the same words, at its box until another day is picked', async () => {
+		const { page, pick, save, shown, gateway, notifier } = await mount();
 		await pick('signed_on', '2025-05-01');
 		const params = {
 			field: 'businessAgreement.signedOn',
@@ -217,18 +216,28 @@ describe('the days of a set-off agreement', () => {
 			last: '2025-04-30',
 			today: '2025-04-30',
 		};
-		gateway.setSetOff.mockReturnValueOnce(
+		gateway.save.mockReturnValueOnce(
 			throwError(
 				() =>
 					new HttpErrorResponse({
 						status: 400,
-						error: { issues: [{ path: 'signedOn', code: 'date_after_today', message: 'x', params }] },
+						error: {
+							error: {
+								issues: [
+									{ path: ['setOff', 'signedOn'], code: 'date_after_today', message: 'x', params },
+								],
+							},
+						},
 					}),
 			),
 		);
 		await save();
-		expect(notifier.showError).toHaveBeenCalledWith(
-			expect.stringContaining('Signed on 1 May 2025 is after today.'),
-		);
+		const why = 'Signed on 1 May 2025 is after today.';
+		expect(notifier.showError).toHaveBeenCalledWith(expect.stringContaining(why));
+		await shown();
+		const said = () => [...page.querySelectorAll('.invalid-feedback')].map((at) => at.textContent?.trim());
+		expect(said()).toEqual([expect.stringContaining(why)]);
+		await pick('signed_on', '2025-04-15');
+		expect(said()).toEqual([]);
 	});
 });

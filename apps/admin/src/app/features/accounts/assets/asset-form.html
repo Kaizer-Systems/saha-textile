@@ -2,10 +2,17 @@
 	[gridClass]="'col-sm-12'"
 	[title]="'assets_title'"
 >
+	@if (opened.missing()) {
+	<app-record-missing />
+	} @else if (opened.failed()) {
+	<app-read-failed (again)="asset.refetch()" />
+	} @else {
 	<div class="d-flex align-items-start justify-content-between mb-3 flex-wrap gap-2">
 		<div>
-			<h5 class="mb-1">{{ id() ? (asset.data()?.tag ?? '') + ' · ' + name() : ('assets_add' | transloco) }}</h5>
-			@if (asset.data(); as a) {
+			@if (!id()) {
+			<h5 class="mb-1">{{ 'assets_add' | transloco }}</h5>
+			} @if (asset.data(); as a) {
+			<h5 class="mb-1">{{ a.tag }} · {{ name() }}</h5>
 			<small class="text-muted">
 				{{ 'assets_taken_so_far' | transloco: { amount: money(a.accumulatedPaise), month: a.depreciatedThrough
 				?? '—' } }}
@@ -50,40 +57,50 @@
 							<label
 								class="form-label-title"
 								for="asset_location"
+								id="asset_location_label"
 							>
 								{{ 'statement_location' | transloco }}
 							</label>
-							<select
-								class="form-select"
+							<select2
+								class="custom-select keep-case"
 								id="asset_location"
-								[ngModel]="locationId()"
-								(ngModelChange)="locationId.set($event)"
+								ariaLabelledby="asset_location_label"
+								[value]="locationId()"
+								(update)="locationId.set($any($event.value))"
 							>
 								@for (l of locations.data() ?? []; track l.id) { @if (l.active && !l.lookOnly) {
-								<option [value]="l.id">{{ l.name }}</option>
+								<ng-option
+									[value]="l.id"
+									[label]="l.name"
+								/>
 								} }
-							</select>
+							</select2>
 						</div>
-						<div class="col-md-6">
+						<div class="col-md-4 col-xl-12 col-xxl-4">
 							<label
 								class="form-label-title"
 								for="asset_kind"
+								id="asset_kind_label"
 							>
 								{{ 'assets_col_kind' | transloco }}
 							</label>
-							<select
-								class="form-select"
+							<select2
+								class="custom-select keep-case"
 								id="asset_kind"
-								[ngModel]="categoryKey()"
-								(ngModelChange)="pickCategory($event)"
+								ariaLabelledby="asset_kind_label"
+								[value]="categoryKey()"
+								(update)="pickCategory($any($event.value))"
 							>
 								@for (c of categories.data()?.categories ?? []; track c.key) {
-								<option [value]="c.key">{{ 'asset_kind_' + c.key | transloco }}</option>
+								<ng-option
+									[value]="c.key"
+									[label]="'asset_kind_' + c.key | transloco"
+								/>
 								}
-							</select>
+							</select2>
 							<small class="text-muted">{{ 'assets_kind_help' | transloco }}</small>
 						</div>
-						<div class="col-md-3">
+						<div class="col-md-4 col-xl-6 col-xxl-4">
 							<label
 								class="form-label-title"
 								for="asset_cost"
@@ -101,7 +118,7 @@
 								(ngModelChange)="setCost(+$event)"
 							/>
 						</div>
-						<div class="col-md-3">
+						<div class="col-md-4 col-xl-6 col-xxl-4">
 							<label
 								class="form-label-title"
 								for="asset_in_use"
@@ -146,18 +163,26 @@
 							<label
 								class="form-label-title"
 								for="asset_method"
+								id="asset_method_label"
 							>
 								{{ 'assets_books_method' | transloco }}
 							</label>
-							<select
-								class="form-select"
+							<select2
+								class="custom-select keep-case"
 								id="asset_method"
-								[ngModel]="method()"
-								(ngModelChange)="method.set($event)"
+								ariaLabelledby="asset_method_label"
+								[value]="method()"
+								(update)="method.set($any($event.value))"
 							>
-								<option value="slm">{{ 'assets_slm' | transloco }}</option>
-								<option value="wdv">{{ 'assets_wdv' | transloco }}</option>
-							</select>
+								<ng-option
+									value="slm"
+									[label]="'assets_slm' | transloco"
+								/>
+								<ng-option
+									value="wdv"
+									[label]="'assets_wdv' | transloco"
+								/>
+							</select2>
 						</div>
 						<div class="col-md-2">
 							<label
@@ -205,18 +230,26 @@
 							<label
 								class="form-label-title"
 								for="asset_run"
+								id="asset_run_label"
 							>
 								{{ 'assets_run' | transloco }}
 							</label>
-							<select
-								class="form-select"
+							<select2
+								class="custom-select keep-case"
 								id="asset_run"
-								[ngModel]="run()"
-								(ngModelChange)="run.set($event)"
+								ariaLabelledby="asset_run_label"
+								[value]="run()"
+								(update)="run.set($any($event.value))"
 							>
-								<option value="monthly">{{ 'assets_run_monthly' | transloco }}</option>
-								<option value="yearly">{{ 'assets_run_yearly' | transloco }}</option>
-							</select>
+								<ng-option
+									value="monthly"
+									[label]="'assets_run_monthly' | transloco"
+								/>
+								<ng-option
+									value="yearly"
+									[label]="'assets_run_yearly' | transloco"
+								/>
+							</select2>
 						</div>
 						<div class="col-md-4">
 							<label
@@ -240,18 +273,26 @@
 							<label
 								class="form-label-title"
 								for="asset_gst"
+								id="asset_gst_label"
 							>
 								{{ 'assets_input_gst' | transloco }}
 							</label>
-							<select
-								class="form-select"
+							<select2
+								class="custom-select keep-case"
 								id="asset_gst"
-								[ngModel]="inputGst()"
-								(ngModelChange)="inputGst.set($event)"
+								ariaLabelledby="asset_gst_label"
+								[value]="inputGst()"
+								(update)="inputGst.set($any($event.value))"
 							>
-								<option value="claimed">{{ 'assets_gst_claimed' | transloco }}</option>
-								<option value="blocked">{{ 'assets_gst_blocked' | transloco }}</option>
-							</select>
+								<ng-option
+									value="claimed"
+									[label]="'assets_gst_claimed' | transloco"
+								/>
+								<ng-option
+									value="blocked"
+									[label]="'assets_gst_blocked' | transloco"
+								/>
+							</select2>
 						</div>
 					</div>
 				</div>
@@ -283,18 +324,24 @@
 						</label>
 					</div>
 					} @if (acquisition() === 'post') {
-					<select
-						class="form-select mt-2"
+					<select2
+						class="custom-select keep-case d-block mt-2"
 						id="asset_paid_from"
-						[attr.aria-label]="'assets_paid_from' | transloco"
-						[ngModel]="ledgerId()"
-						(ngModelChange)="ledgerId.set($event)"
+						[title]="'assets_paid_from' | transloco"
+						[value]="ledgerId()"
+						(update)="ledgerId.set($any($event.value))"
 					>
-						<option value="">{{ 'assets_paid_from' | transloco }}</option>
+						<ng-option
+							value=""
+							[label]="'assets_paid_from' | transloco"
+						/>
 						@for (l of paying(); track l.id) {
-						<option [value]="l.id">{{ l.name }}</option>
+						<ng-option
+							[value]="l.id"
+							[label]="l.name"
+						/>
 						}
-					</select>
+					</select2>
 					} } @if (asksCostLedger()) {
 					<label
 						class="form-label-title mt-3"
@@ -360,4 +407,5 @@
 			}
 		</div>
 	</div>
+	}
 </app-page-wrapper>

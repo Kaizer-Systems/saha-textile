@@ -6,6 +6,7 @@ import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { bankOfFeeInvoice } from '@saha-textile/contracts/values';
 import { istDay } from '@saha-textile/core-domain/purchasing';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { refusalWords } from '@core/accounts/books-refusal';
@@ -22,6 +23,7 @@ import { HasPermissionDirective } from '@shared/directives/has-permission.direct
 import { DateBox } from '@shared/ui/date-box/date-box';
 import { Pagination } from '@shared/ui/pagination/pagination';
 import { ACCOUNTS_PRESETS, PeriodPicker, type PeriodChoice } from '@shared/ui/period-picker/period-picker';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 
 import { FeeInvoicePopup } from './fee-invoice-popup';
 import { SettlementImportPopup } from './settlement-import-popup';
@@ -38,7 +40,18 @@ export const SETTLEMENT_TABS: readonly SettlementKind[] = ['gateway', 'cod', 'ca
  */
 @Component({
 	selector: 'app-settlements-page',
-	imports: [DateBox, PageWrapper, TranslocoModule, HasPermissionDirective, PeriodPicker, Pagination, RouterLink],
+	imports: [
+		DateBox,
+		PageWrapper,
+		TranslocoModule,
+		HasPermissionDirective,
+		PeriodPicker,
+		Pagination,
+		RouterLink,
+		ReadFailed,
+		Select2,
+		Select2OptionDirective,
+	],
 	templateUrl: './settlements-page.html',
 })
 export class SettlementsPage {

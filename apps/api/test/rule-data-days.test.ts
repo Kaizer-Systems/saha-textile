@@ -57,12 +57,12 @@ describe('the days inside an accounts template (Part 9)', () => {
 			[
 				['ruleData.validFrom', '2026-05-01', 'versions.0.validFrom'],
 				['ruleData.from', '2017-07-01', 'versions.0.content.entries.0.from'],
-				['ruleData.to', '2026-03-31', 'versions.0.content.entries.0.to'],
+				['ruleData.to', '2026-03-31', 'versions.0.content.entries.0.to', '2017-07-01'],
 				['ruleData.duePeriod', '2026-02', 'versions.0.content.entries.0.due.period'],
 				['ruleData.from', '2026-04-01', 'versions.0.content.entries.1.from'],
-				['ruleData.to', '2026-06-30', 'versions.0.validTo'],
+				['ruleData.to', '2026-06-30', 'versions.0.validTo', '2026-05-01'],
 				['ruleData.validFrom', '2027-04-01', 'draft.validFrom'],
-			].map(([id, on, path]) => [id, on, { person: null, path }]),
+			].map(([id, on, path, start]) => [id, on, { person: null, path, ...(start ? { record: { start } } : {}) }]),
 		);
 	});
 
@@ -83,6 +83,30 @@ describe('the days inside an accounts template (Part 9)', () => {
 				issues: [expect.objectContaining({ code: 'date_not_a_day', path: 'content.entries.0.from' })],
 			},
 		});
+	});
+
+	it('takes no version or entry that ends before its own first day; a draft is judged when it is published', async () => {
+		const days = new RuleDataDays(dayChecks());
+		const file = template();
+		const [version] = file.versions;
+		if (version?.content.kind !== 'taxRules') throw new Error('a rule set');
+		const ending = (validTo: string | null) => days.ofTemplate({ ...file, versions: [{ ...version, validTo }] });
+		await expect(ending('2026-04-30')).rejects.toMatchObject({
+			response: { issues: [expect.objectContaining({ code: 'date_before_start', path: 'versions.0.validTo' })] },
+		});
+		// On its first day, any day after it, or none.
+		for (const last of ['2026-05-01', '2062-03-31', null]) await expect(ending(last)).resolves.toBeUndefined();
+
+		const [first] = version.content.entries;
+		const content = { ...version.content, entries: [{ ...first!, to: '2017-06-30' }] };
+		await expect(days.ofTemplate({ ...file, versions: [{ ...version, content }] })).rejects.toMatchObject({
+			response: {
+				issues: [
+					expect.objectContaining({ code: 'date_before_start', path: 'versions.0.content.entries.0.to' }),
+				],
+			},
+		});
+		await expect(days.ofDraft({ validFrom: '2027-04-01', content })).resolves.toBeUndefined();
 	});
 
 	it('is asked by Save draft and Import before anything is saved', async () => {

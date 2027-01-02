@@ -2,6 +2,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 
 import {
 	AdminApi,
+	billedAt,
 	ensureMoneyLands,
 	ensureShopMakesTaxInvoices,
 	giveHsn,
@@ -10,8 +11,9 @@ import {
 	type Json,
 } from './business-setup';
 import { withDatabase } from './database';
+import { dayInWords, indianDay, pickDay, tamper } from './date-box';
 import { pastTheScreen } from './phone-width';
-import { ADMIN } from './support';
+import { ADMIN, pickedIn, pickFrom } from './support';
 import { atRest } from './table-columns';
 import { wordKeysOn } from './word-keys';
 
@@ -28,6 +30,8 @@ const run = Date.now().toString(36);
 const today = indianToday();
 const month = today.slice(0, 7);
 const CONTRACTOR = 'contractor_other_payment';
+/** The words of each section's row in the list. */
+const SECTION_ROWS = { [CONTRACTOR]: 'Contractor, others', rent_building: 'Rent of land' } as const;
 let made = 0;
 /** The ledger of the spec's own bank account, which pays every supplier here. */
 let payingBank = '';
@@ -110,7 +114,7 @@ interface Bill extends Json {
 /** A posted expense bill of today, 18% GST on the amount given. */
 async function bill(api: AdminApi, supplierId: string, taxableINR: number): Promise<Bill> {
 	made += 1;
-	const form = await api.ok<{ locations: { id: string }[]; ledgers: { id: string }[] }>(
+	const form = await api.ok<{ locations: { id: string; gstin: string | null }[]; ledgers: { id: string }[] }>(
 		'GET',
 		'/admin/expense-bills/form',
 	);
@@ -118,7 +122,7 @@ async function bill(api: AdminApi, supplierId: string, taxableINR: number): Prom
 		supplierId,
 		billNumber: `T/${run}/${made}`,
 		billDate: today,
-		locationId: form.locations[0]?.id,
+		locationId: billedAt(form),
 		lines: [{ expenseLedgerId: form.ledgers[0]?.id, what: 'Loom repairs', sac: '', taxableINR, gstRatePct: 18 }],
 		note: '',
 	});
@@ -147,8 +151,13 @@ async function trialBalance(api: AdminApi): Promise<Record<string, number>> {
 }
 
 /** Picks the bank that pays, in the pop-ups that ask: an expense bill's and a self-invoice's. */
-const pickBank = (popup: Locator) =>
-	popup.locator('#eb_pay_from, #si_pay_from, #payment_paid_from').selectOption(payingBank);
+async function pickBank(popup: Locator): Promise<void> {
+	const selfInvoice = popup.locator('#si_pay_from');
+	const bill = popup.locator('#eb_pay_from, #payment_paid_from');
+	await expect(selfInvoice.or(bill)).toBeVisible();
+	if (await selfInvoice.isVisible()) await pickFrom(selfInvoice, `Supplier bank ${run}`);
+	else await bill.selectOption(payingBank);
+}
 
 /** Record payment, opened on a page. */
 async function openPopup(page: Page, path: string, button: string): Promise<Locator> {
@@ -167,9 +176,9 @@ async function openPayment(page: Page, path: string, button: string): Promise<Lo
 }
 
 /** Ticks Deduct TDS, picks the section and waits for what the server works out. */
-async function deduct(page: Page, section: string, says: RegExp): Promise<void> {
+async function deduct(page: Page, section: keyof typeof SECTION_ROWS, says: RegExp): Promise<void> {
 	await page.locator('#tds_on').check();
-	await page.locator('#tds_section').selectOption(section);
+	await pickFrom(page.locator('#tds_section'), SECTION_ROWS[section]);
 	await expect(page.locator('#tds_quote')).toHaveText(says);
 }
 
@@ -177,6 +186,33 @@ async function save(page: Page, button: string): Promise<void> {
 	await page.locator(button).click();
 	await expect(page.locator('.modal-content')).toHaveCount(0);
 }
+
+/**
+ * A deduction kept with a payment of a quarter that is over, as the payment itself keeps it. The books of this stack
+ * start this month, so no payment of that quarter can be recorded on the page.
+ */
+const deductedThen = (name: string, date: string, amountINR: number, createdAt: string) =>
+	withDatabase((db) =>
+		db.collection<{ _id: string }>('tdsDeductions').insertOne({
+			_id: `tds_e2e_${run}_${name}`,
+			date,
+			supplierId: `sup_e2e_${run}`,
+			partyName: `Quarter ${name} ${run}`,
+			partyPan: 'ABCPK1234F',
+			key: CONTRACTOR,
+			code: '393',
+			name: 'Contractor, others',
+			baseINR: amountINR * 50,
+			ratePercent: 2,
+			amountINR,
+			noPan: false,
+			source: { type: 'expenseBillPayment', id: `pv_e2e_${run}_${name}`, number: `PV/${run}/${name}` },
+			challanId: null,
+			reversed: false,
+			createdAt,
+			createdBy: null,
+		} as never),
+	);
 
 /** What runs past its own cell in the page's tables: the cells' first words. */
 const pastTheirCells = (page: Page) =>
@@ -253,7 +289,7 @@ test.describe('TDS on what suppliers are paid', () => {
 		// Nothing of the bill is left without its TDS, so the box says so, and the rest is paid with it unticked.
 		const rest = await openPayment(page, `/expense-bills/${id}`, '#eb_pay_open');
 		await rest.locator('#tds_on').check();
-		await rest.locator('#tds_section').selectOption(CONTRACTOR);
+		await pickFrom(rest.locator('#tds_section'), SECTION_ROWS[CONTRACTOR]);
 		await expect(rest.locator('#tds_base')).toHaveValue('0');
 		await expect(rest.locator('#tds_wait')).toHaveText(
 			'TDS on this whole bill was deducted earlier. Untick Deduct TDS to pay the rest.',
@@ -372,7 +408,10 @@ test.describe('TDS on what suppliers are paid', () => {
 
 	test('shop rent on its self-invoice, and a supplier abroad refused in words', async ({ page }) => {
 		const landlord = await supplier(api, 'Shop landlord', 'P');
-		const place = listOf(await api.ok<Json[] | { items: Json[] }>('GET', '/admin/locations'))[0];
+		// We pay the GST of this rent ourselves, so the shop's place is one under a registration.
+		const place = listOf(await api.ok<Json[] | { items: Json[] }>('GET', '/admin/locations')).find(
+			(row) => row['gstRegistrationId'],
+		);
 		const draft = await api.ok<Json & { id: string }>('POST', '/admin/accounts/self-invoices', {
 			supplierId: landlord,
 			ruleKey: 'shop_rent',
@@ -463,5 +502,111 @@ test.describe('TDS on what suppliers are paid', () => {
 			[[40_000, 800, forRepairs]],
 		]);
 		await trialBalance(api);
+	});
+
+	test('a quarter that is over: its return is marked filed, a payment that comes later is listed, and its correction clears it', async ({
+		page,
+	}) => {
+		type Quarter = { quarter: string; from: string; to: string; current: boolean };
+		const offered = await api.ok<Quarter[]>('GET', '/admin/accounts/tds/quarters');
+		const now = offered.findIndex((quarter) => quarter.current);
+		const [running, over] = [offered[now], offered[now + 1]] as [Quarter, Quarter];
+		// A run before this one on the same database left its own.
+		await withDatabase(async (db) => {
+			await db
+				.collection<{ _id: string }>('tdsFilings')
+				.deleteMany({ _id: { $in: offered.map((q) => q.quarter) } });
+			await db.collection('tdsDeductions').deleteMany({ _id: { $regex: /^tds_e2e_/ } as never });
+		});
+		const then = `${over.to}T06:00:00.000Z`;
+		await deductedThen('one', over.from, 3_000, then);
+		await deductedThen('two', over.from, 4_000, then);
+		await deductedThen('three', over.to, 1_000, then);
+
+		// Filed yesterday; on a quarter's first day, when yesterday was still the old one, today.
+		const filedOn = indianDay(-1) > over.to ? indianDay(-1) : today;
+		const dayBefore = filedOn === today ? indianDay(-1) : indianDay(-2);
+		await page.goto(`${ADMIN}/accounts/tds`);
+		await expect(pickedIn(page.locator('#tds_quarter'))).toHaveText(running.quarter);
+		await expect(page.locator('#tds_mark_filed')).toHaveCount(0);
+		await pickFrom(page.locator('#tds_quarter'), over.quarter);
+		await page.locator('#tds_mark_filed').click();
+		const popup = page.locator('.modal-content');
+		await expect(popup.locator('#tds_filed_figures')).toContainText('3 deductions, ₹8,000.00.');
+		await expect.poll(() => wordKeysOn(page), 'keys where the words should be').toEqual([]);
+		await page.setViewportSize({ width: 390, height: 844 });
+		await expect.poll(() => pastTheScreen(page), 'what is out of reach at 390 wide').toEqual([]);
+		await page.setViewportSize({ width: 1280, height: 720 });
+		const day = popup.locator('#tds_filed_on');
+		await expect(day).toHaveValue(dayInWords(today));
+		await expect(popup.locator('#tds_filed_save')).toBeDisabled();
+		await popup.locator('#tds_receipt_number').fill('123456789012345');
+		await pickDay(page, day, filedOn);
+		// The page's HTML changed by hand sends nothing: the day picked goes.
+		await tamper(page, '#tds_filed_on', indianDay(40));
+		await popup.locator('#tds_filed_save').click();
+		await expect(popup).toHaveCount(0);
+		await expect(page.locator('#tds_filed')).toContainText('receipt 123456789012345 · 3 deductions, ₹8,000.00');
+		await expect(page.locator('#tds_mark_filed')).toHaveCount(0);
+		await expect(page.locator('#tds_correction')).toHaveCount(0);
+		const state = () =>
+			api.ok<{ count: number; amountINR: number; filing: { filedOn: string; count: number; amountINR: number } }>(
+				'GET',
+				`/admin/accounts/tds/filings?quarter=${over.quarter}`,
+			);
+		expect((await state()).filing).toMatchObject({ filedOn, count: 3, amountINR: 8_000 });
+
+		// A payment of the quarter entered now: taken, listed, and the return as it was.
+		await deductedThen('late', over.to, 1_000, new Date().toISOString());
+		await page.reload();
+		await pickFrom(page.locator('#tds_quarter'), over.quarter);
+		await expect(page.locator('#tds_correction')).toContainText('1 deduction, ₹1,000.00, came after');
+		await expect(page.locator('#tds_after tbody tr')).toHaveCount(1);
+		await expect(page.locator('#tds_after')).toContainText(`payment PV/${run}/late`);
+		await expect(page.locator('#tds_26q tbody tr', { hasText: `Quarter late ${run}` })).toContainText(
+			'After the filing',
+		);
+		await expect(page.locator('#tds_filed')).toContainText('3 deductions, ₹8,000.00');
+		await expect.poll(() => wordKeysOn(page), 'keys where the words should be').toEqual([]);
+		for (const width of [1440, 820, 390]) {
+			await page.setViewportSize({ width, height: 1000 });
+			await atRest(page);
+			await expect.poll(() => pastTheScreen(page), `what is out of reach at ${width} wide`).toEqual([]);
+		}
+		await page.setViewportSize({ width: 1280, height: 720 });
+
+		// A script that skips the page is refused by the same rule: not before the last filing, nor after today.
+		const script = (sent: string) =>
+			api.try('POST', '/admin/accounts/tds/filings', {
+				quarter: over.quarter,
+				filed: 1,
+				receipt: '543210987654321',
+				filedOn: sent,
+				acknowledgement: null,
+				count: 4,
+				amountINR: 9_000,
+			});
+		for (const [wrong, code] of [
+			[indianDay(1), 'date_after_today'],
+			[dayBefore, 'date_before_event'],
+		] as const) {
+			const refused = await script(wrong);
+			expect([refused.status, JSON.stringify(refused.body)]).toEqual([400, expect.stringContaining(code)]);
+		}
+
+		await page.locator('#tds_mark_corrected').click();
+		await expect(popup.locator('#tds_filed_figures')).toContainText('4 deductions, ₹9,000.00.');
+		await popup.locator('#tds_receipt_number').fill('543210987654321');
+		await popup.locator('#tds_filed_save').click();
+		await expect(popup).toHaveCount(0);
+		await expect(page.locator('#tds_correction')).toHaveCount(0);
+		await expect(page.locator('#tds_filed')).toContainText('receipt 543210987654321 · 4 deductions, ₹9,000.00');
+		expect((await state()).filing).toMatchObject({ filedOn: today, count: 4, amountINR: 9_000 });
+		// Sent once more, it answers with what stands and adds nothing.
+		expect((await script(today)).status).toBeLessThan(300);
+		const kept = await withDatabase((db) =>
+			db.collection<{ _id: string; returns: Json[] }>('tdsFilings').findOne({ _id: over.quarter }),
+		);
+		expect(kept?.returns.map((one) => one['receipt'])).toEqual(['123456789012345', '543210987654321']);
 	});
 });

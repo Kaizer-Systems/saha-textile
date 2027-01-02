@@ -3,6 +3,7 @@ import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
@@ -11,7 +12,7 @@ import { money } from '@core/orders/order-format';
 import { orderProblem } from '@core/orders/order-refusal';
 import { OrdersGateway } from '@core/orders/orders.gateway';
 import { rupees, shortDate } from '@core/purchasing/purchasing-format';
-import { cashAndBankLedgers } from '@features/accounts/cash-bank-ledgers';
+import { ledgersToPayFrom } from '@features/accounts/cash-bank-ledgers';
 import { parseRupees } from '@features/purchasing/shared/payment-popup';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { DateBox } from '@shared/ui/date-box/date-box';
@@ -50,6 +51,8 @@ export const RECOVERY_KINDS: readonly ChargebackRecoveryMethod[] = ['upi', 'card
 		PaymentMethodPickerComponent,
 		PaymentPlaceComponent,
 		TranslocoModule,
+		Select2,
+		Select2OptionDirective,
 	],
 })
 export class OrderDisputePopup {
@@ -62,7 +65,10 @@ export class OrderDisputePopup {
 	readonly mode = signal<DisputePopupMode>('confirm');
 	readonly detail = signal<AdminOrderDetail | null>(null);
 	readonly dispute = signal<PaymentDispute | null>(null);
+	/** The books' cash and bank ledgers, without the cash boxes of locations the person doesn't work at (R4-18). */
 	readonly ledgersOf = signal<Ledger[]>([]);
+	/** There is none, because every cash box is at such a location. */
+	readonly noBoxHere = signal(false);
 	readonly notes = signal<OrderDocumentRow[]>([]);
 	readonly preview = signal<DisputeLostPreview | null>(null);
 	/** The open step's date box, where it has one: a day that can't be used keeps the step from being sent. */
@@ -343,8 +349,10 @@ export class OrderDisputePopup {
 	}
 
 	private async loadLedgers(): Promise<void> {
-		if (!this.ledgersOf().length)
-			this.ledgersOf.set(cashAndBankLedgers(await firstValueFrom(this.ledgers.chart())));
+		if (this.ledgersOf().length) return;
+		const { payFrom, cashElsewhere } = ledgersToPayFrom(await firstValueFrom(this.ledgers.chart()));
+		this.ledgersOf.set(payFrom);
+		this.noBoxHere.set(cashElsewhere && !payFrom.length);
 	}
 
 	inr(value: number): string {

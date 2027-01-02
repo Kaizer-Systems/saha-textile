@@ -27,6 +27,7 @@ import { AssetsService } from './assets.service';
 import { RecurringService } from './recurring.service';
 import { seenRows } from '../locations/location-reach.guard';
 import { AtPlace, EveryPlaceOnly, NotPlaceBound, PlaceNamed, WithinReach } from '../locations/place.decorator';
+import { AddsOnce } from '../common/once/adds-once.decorator';
 
 /** Fixed assets and their monthly depreciation (accounts brief R1–R4). */
 @ApiTags(API_TAGS.accounts)
@@ -35,7 +36,7 @@ import { AtPlace, EveryPlaceOnly, NotPlaceBound, PlaceNamed, WithinReach } from 
 export class AssetsController {
 	constructor(
 		private readonly assets: AssetsService,
-		private readonly recurring: RecurringService,
+		readonly recurring: RecurringService,
 		private readonly undo: AssetUndoService,
 	) {}
 
@@ -50,6 +51,7 @@ export class AssetsController {
 
 	@EveryPlaceOnly('act')
 	@Post('recurring')
+	@AddsOnce<AssetsController>('recurringEntry', ({ recurring }, { id }) => recurring.get(id))
 	@RequirePermissions('accounts.edit')
 	@ApiOperation({ operationId: 'recurringCreate', summary: 'Add a recurring entry' })
 	recurringCreate(
@@ -92,8 +94,8 @@ export class AssetsController {
 	@HttpCode(204)
 	@RequirePermissions('accounts.edit')
 	@ApiOperation({ operationId: 'recurringDelete', summary: 'Remove a recurring entry' })
-	async recurringDelete(@Param('id') id: string) {
-		await this.recurring.remove(id);
+	async recurringDelete(@Param('id') id: string, @Principal() principal?: AuthenticatedPrincipal) {
+		await this.recurring.remove(id, principal);
 	}
 
 	@WithinReach('see')

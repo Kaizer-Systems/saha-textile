@@ -17,8 +17,8 @@ export function signalledRedirects(
 ): SeoRedirectRepository {
 	if (!signals) return inner;
 	return {
-		list: () => inner.list(),
-		findBySource: (sourcePath) => inner.findBySource(sourcePath),
+		list: (context) => inner.list(context),
+		findBySource: (sourcePath, context) => inner.findBySource(sourcePath, context),
 		save: async (row, context) => {
 			const saved = await inner.save(row, context);
 			await signals.bump(LEGACY_REDIRECTS_TOPIC);

@@ -9,6 +9,7 @@ import {
 	type Json,
 } from '../business-setup';
 import { withDatabase } from '../database';
+import { formKey } from '../form-key';
 import { signInCodeStored } from '../support';
 import { COPIES, type CopyApi } from './copies';
 
@@ -36,10 +37,11 @@ const listOf = (rows: Json[] | { items: Json[] }): Json[] => (Array.isArray(rows
 /**
  * The shop able to sell and take money, each step checked first so any spec may run it: Shop details with a West Bengal
  * GSTIN and a warehouse that ships online, Saha Textile's shipping, the books, a bank the gateways pay into, and CCAvenue
- * (₹) and PayPal (other currencies) taking payments into it.
+ * (₹) and PayPal (other currencies) taking payments into it. A gateway goes on only with its keys, which the copies hold
+ * on the simulator's settings: before that round the shop sells without one.
  */
 export async function ensureSelling(api: AdminApi): Promise<void> {
-	await ensureShopDetails(api, gstinFor('19', 'AAPFS'));
+	await ensureShopDetails(api);
 	await ensureSahaTextileShipping(api, run);
 	const chart = await api.ok<{ groups: unknown[] }>('GET', '/admin/accounts/chart');
 	if (!chart.groups.length) {
@@ -57,6 +59,7 @@ export async function ensureSelling(api: AdminApi): Promise<void> {
 			number: '50200012345678',
 			shortName: 'Gateway bank e2e',
 		}));
+	if (!SIMULATOR) return;
 	const routing = await api.ok<{ settings: Json & { paysInto: Record<string, unknown[]> } }>(
 		'GET',
 		'/admin/payments/routing',
@@ -262,7 +265,7 @@ export class Shopper {
 	): Promise<{ status: number; body: unknown }> {
 		const answer = await this.context.fetch(`${COPIES[copy]}${path}`, {
 			method,
-			headers: method === 'GET' ? {} : { 'x-csrf-token': this.token },
+			headers: method === 'GET' ? {} : { 'x-csrf-token': this.token, ...formKey() },
 			data,
 		});
 		const text = await answer.text();

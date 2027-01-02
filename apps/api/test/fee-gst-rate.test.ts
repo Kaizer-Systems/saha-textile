@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { PaymentRoutingService } from '../src/fx/payment-routing.service';
 import { PAYMENT_FEE_SAC, paymentFeeGstRate } from '../src/payment-methods/fee-gst-rate';
 import { PaymentMethodsService } from '../src/payment-methods/payment-methods.service';
+import { inSteps } from './steps';
 
 /** Owner lock (12 Dec 2026): the GST on a payment fee with no agreed rate comes from RS-HSN-RATES, by the day. */
 
@@ -37,6 +38,7 @@ describe('the GST rate on a payment fee', () => {
 			{} as never,
 			{} as never,
 			{} as never,
+			inSteps,
 			null,
 			null,
 			null,

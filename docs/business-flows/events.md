@@ -3,7 +3,7 @@ title: Launch and sale events
 description: How launches and sales are set up in the admin, armed by Publish, started and ended by the API clock, priced as an overlay and shown on the shop.
 status: implemented
 audience: [frontend, backend, operator]
-last_verified: '2026-12-26'
+last_verified: '2027-01-02'
 source_of_truth:
     - packages/contracts/src/shop-event.ts
     - packages/core-domain/src/events
@@ -55,20 +55,20 @@ An event is written whole once, when it is made. Every later change is one condi
 - **Save** names the `revision` the form was opened at. When someone else saved the event since, or the clock started or ended it, the save is refused (`stale_revision`) and the form says to open the event again. **Publish** checks an event again when it was edited while it was being checked.
 - **Cancel** stops the event whether it is scheduled or already running at that moment.
 - The clock starts and ends only the event it read, so a start or an end moved in the meantime is kept.
-- What takes a while leaves only its own note behind: `messageSentAt` when the message has gone to everyone, `launchReport` when a launch's items are done. A sale cancelled or corrected while its emails go out stays cancelled or corrected.
+- What takes a while leaves only its own note behind: `messageSentAt` when the message has gone to everyone, `launchReport` when a launch has gone through its items. A sale cancelled or corrected while its emails go out stays cancelled or corrected.
 
 ## Data
 
 Events live in the `shopEvents` collection. Each document holds:
 
 - `name` (admin only), and the `title` and `message` per language. The message is rich-editor markup, cut down on every save by the blog's `sanitizeArticleHtml` allowlist.
-- `startsAt` and `endsAt` in UTC. The admin enters India time; a launch's `endsAt` is always null.
+- `startsAt` and `endsAt` in UTC. The admin enters India time; a launch's `endsAt` is always null. An end of 11:59 pm counts to midnight: the price, the countdown and the event's end are worked out with `endMoment`.
 - `linkHref`: a shop path the top bar line, the popup button and the message lead to.
 - `showCountdown`, `showPopup`, `nowLiveDays` (how long a launch keeps its "Now live" line, 0 to 60 days).
 - `popupAssetIds`: up to five media library pictures (`MAX_POPUP_PICTURES`), in slide order, and `popupImageSide` (`right` or `left`). Pictures are optional.
 - `launch`: `categoryIds`, `tagIds`, `productIds`, and `heldProductIds` (draft products inside a picked category or tag that stay draft).
 - `sale`: category lines, tag lines and product lines, each with a rule (below).
-- The lifecycle stamps (`publishedAt`, `startedAt`, `endedAt`, `cancelledAt`), when the message was asked for and had gone to everyone (`messageQueuedAt`, `messageSentAt`), the `launchReport` and the `saleRecord`.
+- The lifecycle stamps (`publishedAt`, `startedAt`, `endedAt`, `cancelledAt`), when the message was asked for and had gone to everyone (`messageQueuedAt`, `messageSentAt`), a launch's items as they were at its start (`launchList`), the `launchReport` and the `saleRecord`.
 - `revision`: goes up by one with every change (see [Changes made at the same time](#changes-made-at-the-same-time)).
 - `previewTokenHash` and its expiry for the admin's preview link. Only the hash is kept.
 
@@ -105,7 +105,7 @@ Sale prices never touch a product. `SalePriceBook` holds every published sale's 
 
 An entry applies from the sale's start to its end by the clock, whatever the stored status says, so the price changes on the second even before the clock writes `live`. `SaleAwareVariantRepository` wraps the variant repository: reads with the `public` audience get `salePriceINR` laid over them, while admin reads and every write go straight through. A sale price therefore cannot be saved onto a product, and nothing needs putting back when a sale ends.
 
-The cart and checkout are priced by the server, so a cart re-prices on its next read when a sale starts or ends. Search, price filters and sorting are re-indexed for the touched products at each start and end. The product page reads `saleEndsAt` from the catalogue to show its "Hurry up! Sale ends in" timer for the soonest-ending sale on that product.
+The cart and checkout are priced by the server, so a cart re-prices on its next read when a sale starts or ends. Search, price filters and sorting follow by the [search change queue](../backend/search-index.md#change-queue): a sale's start, end, cancel or change while it runs asks for its products in the same transaction, those it had and those it has now, and they are sent right after it. Every search entry the worker writes meanwhile, for example after a piece is sold, holds the running sale's price. The product page reads `saleEndsAt` from the catalogue to show its "Hurry up! Sale ends in" timer for the soonest-ending sale on that product.
 
 ### What an order keeps of the sale
 
@@ -128,18 +128,18 @@ Commission's sale event condition and its "leave out pieces on a sale event", th
 
 `shopEventPublishProblems` in core-domain and the API's catalogue checks list everything that stops Publish, one problem per line:
 
-| Code                              | Stops Publish when                                                                                              |
-| --------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| `missing_text`                    | A title or message is empty in any active language. An editor holding only an empty paragraph counts as empty   |
-| `missing_start`, `start_passed`   | No start time, or a start that has passed                                                                       |
-| `missing_end`, `end_before_start` | A sale without an end, or an end at or before the start                                                         |
-| `end_passed`                      | The end has passed                                                                                              |
-| `too_far_ahead`                   | A start or an end past the planning horizon of [Date rules](../admin/date-rules.md); the row names its last day |
-| `no_items`                        | No category, tag or product picked                                                                              |
-| `not_ready`                       | A launch product fails Go Live; the row carries its Go Live gaps                                                |
-| `overlap`                         | A product is in another published sale over the same time; the row names that sale                              |
-| `bad_rule`, `unknown_item`        | A rule that can never apply, or a category, tag or product deleted since it was picked                          |
-| `not_draft`                       | The event is already published                                                                                  |
+| Code                              | Stops Publish when                                                                                                                                                         |
+| --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `missing_text`                    | A title or message is empty in any active language. An editor holding only an empty paragraph counts as empty                                                              |
+| `missing_start`, `start_passed`   | No start time, or a start that has passed                                                                                                                                  |
+| `missing_end`, `end_before_start` | A sale without an end, or an end at or before the start                                                                                                                    |
+| `end_passed`                      | The end has passed                                                                                                                                                         |
+| `too_far_ahead`                   | A start or an end past the planning horizon of [Date rules](../admin/date-rules.md); the row names its last day                                                            |
+| `no_items`                        | No category, tag or product picked                                                                                                                                         |
+| `not_ready`                       | A launch product fails Go Live; the row carries its Go Live gaps                                                                                                           |
+| `overlap`                         | A product is in another published sale over the same time; the row names that sale                                                                                         |
+| `bad_rule`, `unknown_item`        | A rule that can never apply, or an item that isn't there any more, such as a product deleted since it was picked. A category or a tag that an event names can't be deleted |
+| `not_draft`                       | The event is already published                                                                                                                                             |
 
 The times are judged by the [date rules](../admin/date-rules.md) when the event is published, not while it is a draft: a draft may hold any time. A start may be up to an hour old, so a sale can start at once. After Publish a changed time is judged on every save, and an unchanged one stays as it is, also after its start has passed or the horizon was shortened. **End now** needs no such check.
 
@@ -151,18 +151,18 @@ The problems travel as field issues, which the API's error filter passes to the 
 
 Each start and end is one conditional write (`scheduled → live`, `live → ended`). When two passes meet at the same moment (two API copies, or the clock and an admin change in another copy), only the one whose write succeeds runs the step.
 
-- **Launch start.** The launch's draft categories go live in their canonical place on the shop menu. Every draft product in them or with one of the launch's tags, except the held ones, and every product picked alone is checked against Go Live again. The list is worked out once, at the start: a product that gets the tag later is not put live by it. A product edited since Publish so that it fails Go Live stays draft. A product someone put live by hand is left alone. `launchReport` lists what went live, what was skipped and what failed, with gaps.
+- **Launch start.** The launch's draft categories go live in their canonical place on the shop menu. Every draft product in them or with one of the launch's tags, except the held ones, and every product picked alone is checked against Go Live again. The list is worked out once and saved with the start (`launchList`), together with the categories and the line in the edit log: a product that gets the tag later is not put live by it. The products then go live one after another. When the API copy stops part-way, the clock goes on with the rest on its next run, in whichever copy that is: each product is noted on the launch in the step that puts it live, so it goes live once. One put live or taken off the shop by hand since the start is left as it is. Once the launch is cancelled, nothing more goes live; what was live stays. A product edited since Publish so that it fails Go Live stays draft. A product someone put live by hand is left alone. `launchReport` lists what went live, what was skipped and what failed, with gaps; it is noted once.
 - **Sale end.** `saleRecord` keeps each SKU's normal price, sale price, units sold, revenue and discount, with totals and the product's English title, from the paid order lines that name the sale (`saleRecordOf` in core-domain). Revenue is what those lines cost before coupons, and the discount is their price before the sale less their price in it. A cut of cloth is one unit; its prices are per metre. A set the sale lowered is one unit too, with its pieces' money. Pieces a stock-out note left out of the invoice were never sold, so they count for nothing, as in Insights: a line left out whole brings no money and no order, a cut that went shorter is still one unit, and as many sets are sold as had a piece that went. The record is worked out once, when the sale ends: pieces left out after that stay in it as recorded. A SKU of the sale that sold nothing has its row at 0, and one sold in the sale and taken out of it since has a row. The record holds the prices themselves, so it does not depend on the sale's rules. `listPaidLinesInSale` finds the orders through a partial index on `lines.pricing.saleEventId`, so it reads only orders with a line sold in the sale.
 
-Every clock step and every admin write leaves an audit record.
+Every clock step and every admin write is saved in one transaction with its line in the edit log.
 
 ## Customer message
 
-Publish asks for the event's message once, on the first Publish (`messageQueuedAt`), and the timed job `event-message` (`event-message.job.ts`) sends it. The job runs every minute in one API copy at a time under a lease and goes through the people one after another. It reads the event again before every email, so cancelling or unpublishing the event, or its end, stops the emails not sent yet. A run that is stopped leaves the event waiting and the next one finishes the list; an audit record says how many messages went. Unpublishing and publishing again does not send the message a second time: it only finishes one that had not reached everyone. `EventMessenger` sends it as the message of the event's kind (`sale_announcement` for a sale, `new_launch_announcement` for a launch; both emails use the MSG91 email template `saha_textile_email_shop_event_announcement`), by email and by SMS, to the people whose own switch for offers on that channel is on. The switches are read from the consent records at the moment of sending ([Marketing consent](./marketing-consent.md)); the cookie box is never read. Each person gets it in their own language. Every email carries that person's Unsubscribe link and every SMS their stop link, and each send carries a key made of the event and the person, so a repeat sends nothing. `NotificationPort` applies the marketing kill-switch.
+Publish asks for the event's message once, on the first Publish (`messageQueuedAt`), and the timed job `event-message` (`event-message.job.ts`) sends it. The job runs every minute in one API copy at a time under a lease and goes through the people one after another. It reads the event again before every email, so cancelling or unpublishing the event, or its end, stops the emails not sent yet. A run that is stopped leaves the event waiting and the next one finishes the list; an audit record says how many messages went: the SMS batched for their window and the emails MSG91 took. Unpublishing and publishing again does not send the message a second time: it only finishes one that had not reached everyone. `EventMessenger` sends it as the message of the event's kind (`sale_announcement` for a sale, `new_launch_announcement` for a launch; both emails use the MSG91 email template `saha_textile_email_shop_event_announcement`), by email and by SMS, to the people whose own switch for offers on that channel is on. The switches are read from the consent records at the moment of sending ([Marketing consent](./marketing-consent.md)); the cookie box is never read. Each person gets it in their own language. Every email carries that person's Unsubscribe link and every SMS their stop link, and each send carries a key made of the event and the person, so a repeat sends nothing. `NotificationPort` applies the marketing kill-switch.
 
 The SMS carries the event's link and the stop link. It goes to a mobile of any country, only inside the sending window of that number's country (dated rule data in `promotionalSmsHours`, all of a country's zones; see [Offer SMS by each country's hours](marketing-consent.md#offer-sms-by-each-countrys-hours)), and only when the message's SMS template is approved at MSG91; without one the sender suppresses it. Before the emails each person's SMS is batched as a row due at their window's opening (at once when it is open). The timed job `held-offer-sms` (`held-offer-sms.job.ts`) runs every minute in one API copy at a time under a lease. It takes each due row in one conditional write and reads everything again: the event must still be published and running or to come, the person's SMS switch still on for their proven mobile, and the number's window open; otherwise the row is dropped with its reason, or waits for its next opening. There is no WhatsApp message.
 
-The reach shown in Review and in the Publish confirmation counts each person once, whether the message reaches them by email, SMS or both. **Send me a test** sends the email in every language to the signed-in admin.
+The reach shown in Review and in the Publish confirmation counts each person once, whether the message reaches them by email, SMS or both. **Send me a test** sends the email in every language to the signed-in admin, and says **Test message sent to your email** only when each of them went.
 
 ## API
 
@@ -196,7 +196,7 @@ The admin menu's **Events** group holds **All events** (`/event`), **New launch*
 
 The form's tabs:
 
-- **General:** name, shop title per language through the shared Language switch, start and end picked in the calendar in India time (`app-date-box`), the link picker, the countdown and popup switches, popup pictures and their side, and **Preview** at computer or phone width.
+- **General:** name, shop title per language through the shared Language switch, a sale's start and end picked in one box with their times (`app-range-box`) and a launch's start in the calendar (`app-date-box`), all in India time, the link picker, the countdown and popup switches, popup pictures and their side, and **Preview** at computer or phone width.
 - **Items** (launch): categories, tags, products picked alone and held products, each with its Go Live gaps.
 - **Discounts** (sale): category and tag lines with their exceptions window, and product lines.
 - **Message:** the customer message per language in the rich editor, and **Send me a test**.

@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { SharpGiftCardArt } from '@saha-textile/adapters-image-sharp';
 import { BullMqGiftCardSendQueue } from '@saha-textile/adapters-queue-bullmq';
 
+import { REDIS_ANSWER } from '../infra/redis-answer';
 import { APP_CONFIG, type AppConfig } from '../config/app-config';
 import { CurrencyModule } from '../currency/currency.module';
 import { DateRulesModule } from '../date-rules/date-rules.module';
@@ -62,7 +63,7 @@ import { GiftCardsService } from './gift-cards.service';
 		{
 			provide: GIFT_CARD_SEND_QUEUE,
 			inject: [APP_CONFIG],
-			useFactory: (config: AppConfig) => new BullMqGiftCardSendQueue(config.redis),
+			useFactory: (config: AppConfig) => new BullMqGiftCardSendQueue(config.redis, REDIS_ANSWER),
 		},
 	],
 	exports: [GiftCardsService, GiftCardCatalogueService],

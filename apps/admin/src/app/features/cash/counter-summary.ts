@@ -1,14 +1,15 @@
 import { Component, computed, inject, signal } from '@angular/core';
-import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule } from '@jsverse/transloco';
 import { injectQuery } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { COUNTER_KEYS, CounterGateway } from '@core/counter/counter.gateway';
 import { money } from '@core/orders/order-format';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { DateBox } from '@shared/ui/date-box/date-box';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 
 import { istTime } from './cash-format';
 
@@ -21,7 +22,7 @@ import type { CounterSummaryQuery } from '@saha-textile/contracts';
 @Component({
 	selector: 'app-counter-summary',
 	templateUrl: './counter-summary.html',
-	imports: [DateBox, TranslocoModule, FormsModule, PageWrapper],
+	imports: [DateBox, TranslocoModule, PageWrapper, ReadFailed, Select2, Select2OptionDirective],
 })
 export class CounterSummaryPage {
 	private readonly gateway = inject(CounterGateway);

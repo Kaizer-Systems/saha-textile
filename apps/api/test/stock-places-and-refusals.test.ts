@@ -301,6 +301,7 @@ describe('a change that no longer fits when it is decided', () => {
 			} as never,
 			{
 				inTransaction: async <T>(work: (context: unknown) => Promise<T>) => work({}),
+				adding: async <T>(_kind: string, work: (context: unknown) => Promise<T>) => work({}),
 				thumbnails: async () => new Map(),
 				names: async () => new Map(),
 			} as never,
@@ -359,7 +360,7 @@ describe('small refusals and numbers', () => {
 			{ lastPurchases: async () => new Map(), findLookalike: async () => null } as never,
 			{ items: async () => new Map([['v1', item]]) } as never,
 			{
-				settings: async () => ({ booksClosedUpTo: null, priceChangeWarnPct: 10, marginFloorPct: 0 }),
+				settings: async () => ({ priceChangeWarnPct: 10, marginFloorPct: 0 }),
 				today: () => '2026-11-24',
 				thumbnails: async () => new Map(),
 				attachment: async () => null,

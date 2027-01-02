@@ -43,6 +43,8 @@ interface Books {
 	vouchers?: Rows;
 	employees?: Rows;
 	settlements?: Rows;
+	paperBooks?: Rows;
+	fileImports?: Rows;
 	locations?: { id: string; active: boolean }[];
 }
 
@@ -78,6 +80,8 @@ const resolvers = (books: Books = {}) => {
 		get(books.employees),
 		get(books.settlements),
 		{ list: vi.fn(async () => books.locations ?? []) } as never,
+		get(books.paperBooks),
+		{ find: read(books.fileImports) } as never,
 	);
 };
 const placesOf = (books: Books, kind: PlaceKind, id = 'one', params: Record<string, unknown> = {}) =>
@@ -105,11 +109,23 @@ describe('a record at one location', () => {
 		['cashClaim', at('claims')],
 		['employee', at('employees')],
 		['settlement', at('settlements')],
+		['paperBook', at('paperBooks')],
 	];
 
 	it.each(kinds)('%s: its own location, and none yet for one not placed', async (kind, books) => {
 		expect(await placesOf(books, kind)).toEqual([MAD]);
 		expect(await placesOf(books, kind, 'unplaced')).toEqual([null]);
+	});
+});
+
+describe('a file that is brought in', () => {
+	it('belongs where the record it is for does, and nowhere when that one is gone', async () => {
+		const expenseBills = { bill: { locationId: MAD } };
+		const fileImports = { one: { kind: 'parcels', placeId: 'bill' }, lost: { kind: 'parcels', placeId: 'gone' } };
+		const books = { expenseBills, fileImports };
+		expect(await placesOf(books, 'fileImport')).toEqual([MAD]);
+		expect(await placesOf(books, 'fileImport', 'lost')).toBeUndefined();
+		expect(await placesOf(books, 'fileImport', 'none')).toBeUndefined();
 	});
 });
 
@@ -178,6 +194,8 @@ describe('a record that belongs where another one does', () => {
 				one: { invoiceId: 'inv_1', orderId: 'ord_1' },
 				older: { invoiceId: 'inv_gone', orderId: 'ord_1' },
 				alone: { invoiceId: 'inv_gone', orderId: 'ord_gone' },
+				// A-73: handed in at another store, whose people check its pieces.
+				handedIn: { invoiceId: 'inv_1', orderId: 'ord_1', receivedAtLocationId: MAD },
 			},
 			invoices: { inv_1: { locationId: BAR } },
 			orders: { ord_1: { shipsFromLocationId: MAD, lines: [] } },
@@ -185,6 +203,7 @@ describe('a record that belongs where another one does', () => {
 		expect(await placesOf(books, 'orderReturn')).toEqual([BAR]);
 		expect(await placesOf(books, 'orderReturn', 'older')).toEqual([MAD]);
 		expect(await placesOf(books, 'orderReturn', 'alone')).toEqual([]);
+		expect(await placesOf(books, 'orderReturn', 'handedIn')).toEqual([BAR, MAD]);
 	});
 
 	it('an e-invoice or e-way bill follows its document, then its order, and is nowhere once both are gone', async () => {

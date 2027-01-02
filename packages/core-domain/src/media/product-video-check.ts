@@ -8,10 +8,10 @@ const BATCH = 50;
  * The weekly product-video check (video page brief, 2026-11-10). Asks YouTube about every
  * video on every product, 50 at a time. One it no longer plays gets `unavailableSince`, so the
  * product page hides it and admin shows it as gone; one that plays again is cleared. Only
- * products whose marks changed are saved.
+ * the marks are written: whatever is saved to a product while YouTube answers stays.
  */
 export const checkProductVideos = async (deps: {
-	products: Pick<ProductRepository, 'listWithVideos' | 'save'>;
+	products: Pick<ProductRepository, 'listWithVideos' | 'markVideos'>;
 	youtube: Pick<YouTubePort, 'describeVideos'>;
 	now: () => Date;
 }): Promise<{ checked: number; gone: number; back: number; products: number }> => {
@@ -22,30 +22,20 @@ export const checkProductVideos = async (deps: {
 		const found = await deps.youtube.describeVideos(ids.slice(at, at + BATCH));
 		for (const video of found) playable.add(video.videoId);
 	}
-	const today = deps.now().toISOString();
-	let gone = 0;
-	let back = 0;
-	let saved = 0;
-	for (const product of products) {
-		let changed = false;
-		const videos = product.videos.map((video) => {
-			const plays = playable.has(video.videoId);
-			if (!plays && !video.unavailableSince) {
-				gone += 1;
-				changed = true;
-				return { ...video, unavailableSince: today };
-			}
-			if (plays && video.unavailableSince) {
-				back += 1;
-				changed = true;
-				return { ...video, unavailableSince: null };
-			}
-			return video;
-		});
-		if (changed) {
-			await deps.products.save({ ...product, videos });
-			saved += 1;
-		}
-	}
-	return { checked: ids.length, gone, back, products: saved };
+	const marks = products.flatMap((product) =>
+		product.videos
+			.filter((video) => playable.has(video.videoId) === Boolean(video.unavailableSince))
+			.map(({ videoId }) => ({ productId: product.id, videoId, plays: playable.has(videoId) })),
+	);
+	const gone = marks.filter((mark) => !mark.plays);
+	const back = marks.filter((mark) => mark.plays);
+	const theirIds = (rows: typeof marks) => [...new Set(rows.map((mark) => mark.videoId))];
+	if (gone.length > 0) await deps.products.markVideos(theirIds(gone), deps.now().toISOString());
+	if (back.length > 0) await deps.products.markVideos(theirIds(back), null);
+	return {
+		checked: ids.length,
+		gone: gone.length,
+		back: back.length,
+		products: new Set(marks.map((mark) => mark.productId)).size,
+	};
 };

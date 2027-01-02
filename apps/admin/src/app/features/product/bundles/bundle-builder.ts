@@ -1,15 +1,5 @@
 import { NgTemplateOutlet, isPlatformBrowser } from '@angular/common';
-import {
-	Component,
-	DestroyRef,
-	ElementRef,
-	PLATFORM_ID,
-	computed,
-	inject,
-	signal,
-	viewChild,
-	viewChildren,
-} from '@angular/core';
+import { Component, DestroyRef, ElementRef, PLATFORM_ID, computed, inject, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { DomSanitizer, type SafeResourceUrl } from '@angular/platform-browser';
 import { ActivatedRoute, RouterModule } from '@angular/router';
@@ -17,6 +7,7 @@ import { ActivatedRoute, RouterModule } from '@angular/router';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { BUNDLE_CATEGORY_MAX } from '@saha-textile/contracts/values';
 import { indiaMoment, istDay } from '@saha-textile/core-domain/days';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { Editor, NgxEditorModule } from 'ngx-editor';
 import { firstValueFrom } from 'rxjs';
 
@@ -25,15 +16,16 @@ import { runtimeConfig } from '@core/config/runtime-config';
 import { dateRefusal } from '@core/date-rules/date-refusal';
 import { injectCategoriesQuery } from '@data-access/queries/category.queries';
 import { BundleService } from '@data-access/services/bundle.service';
+import { codedRefusalKey } from '@data-access/services/error.service';
 import { NotificationService } from '@data-access/services/notification.service';
 import { ProductService } from '@data-access/services/product.service';
 import { TagBox } from '@features/tag/tag-box/tag-box';
 import { tagChange } from '@features/tag/tag-change';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { AdvancedDropdown } from '@shared/ui/advanced-dropdown/advanced-dropdown';
-import { DateBox } from '@shared/ui/date-box/date-box';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
 import { ImageUpload, type PickedAttachment, ImageUploadValue, onePicture } from '@shared/ui/image-upload/image-upload';
+import { RangeBox, type RangeDays } from '@shared/ui/range-box/range-box';
 import { revealOpened } from '@shared/utils/reveal-opened';
 
 import { BundleRuleRows } from './bundle-rule-rows';
@@ -73,7 +65,7 @@ type BundleDetails = Omit<BundleDetailsWrite, 'tagChange'> & { tags: string[] };
 	imports: [
 		AdvancedDropdown,
 		BundleRuleRows,
-		DateBox,
+		RangeBox,
 		FormFields,
 		FormsModule,
 		HasPermissionDirective,
@@ -84,6 +76,8 @@ type BundleDetails = Omit<BundleDetailsWrite, 'tagChange'> & { tags: string[] };
 		RouterModule,
 		TagBox,
 		TranslocoModule,
+		Select2,
+		Select2OptionDirective,
 	],
 })
 export class BundleBuilder {
@@ -107,8 +101,8 @@ export class BundleBuilder {
 	private savedTags: string[] = [];
 	/** The days it was sold on when it was read or last saved: they may stay, however long gone. */
 	private readonly savedWindow = signal<ProductBundleWrite['saleWindow']>(null);
-	private readonly dateBoxes = viewChildren(DateBox);
-	readonly dayRefused = computed(() => this.dateBoxes().some((box) => box.invalid()));
+	private readonly window = viewChild(RangeBox);
+	readonly dayRefused = computed(() => !!this.window()?.invalid());
 	readonly items = signal<ReadonlyMap<string, BundleBuilderItem>>(new Map());
 	readonly checks = signal<BundleCheckView[]>([]);
 	readonly saving = signal(false);
@@ -534,7 +528,7 @@ export class BundleBuilder {
 		return this.item(key)?.title ?? key;
 	}
 
-	/** The sale window's dates as the date boxes hold them (yyyy-mm-dd). */
+	/** The sale window's dates as its box holds them (yyyy-mm-dd). */
 	windowDay(which: 'from' | 'to', window = this.draft()?.saleWindow): string {
 		const at = window?.[which];
 		return at ? istDay(at) : '';
@@ -544,11 +538,15 @@ export class BundleBuilder {
 		return this.windowDay(which, this.savedWindow());
 	}
 
-	setWindow(which: 'from' | 'to', day: string): void {
+	setWindow(days: RangeDays): void {
 		this.change((draft) => {
-			const window = { from: draft.saleWindow?.from ?? null, to: draft.saleWindow?.to ?? null };
-			// The last day's end is kept as 11:59 pm, which counts to midnight (`endMoment`).
-			window[which] = day ? indiaMoment(day, which === 'from' ? '00:00' : '23:59') : null;
+			// The last day's end is kept as 11:59 pm, which counts to midnight (`endMoment`); an end nobody changed stays.
+			const at = (end: keyof RangeDays, time: string): string | null => {
+				const held = draft.saleWindow?.[end];
+				if (held && istDay(held) === days[end]) return held;
+				return days[end] ? indiaMoment(days[end], time) : null;
+			};
+			const window = { from: at('from', '00:00'), to: at('to', '23:59') };
 			return { ...draft, saleWindow: window.from || window.to ? window : null };
 		});
 	}
@@ -583,6 +581,8 @@ export class BundleBuilder {
 			this.notifier.showSuccess(this.transloco.translate('bundle_saved'));
 			return true;
 		} catch (error) {
+			// The notice of the failed call says a reason that has words.
+			if (codedRefusalKey(error)) return false;
 			this.notifier.showError(
 				dateRefusal(error, (key, params) => this.transloco.translate(key, params)) ??
 					this.transloco.translate('bundle_not_saved'),

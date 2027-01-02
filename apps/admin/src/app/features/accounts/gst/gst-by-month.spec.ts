@@ -1,3 +1,5 @@
+// The calendar's own words are marked for $localize, which the app loads in main.ts.
+import '@angular/localize/init';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
@@ -5,18 +7,20 @@ import { provideRouter } from '@angular/router';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
-import { of } from 'rxjs';
+import { NEVER, type Observable, of } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { GST_KEYS, GstReturnsGateway } from '@core/accounts/gst-returns.gateway';
 import { CompanyGateway } from '@core/company/company.gateway';
 import { runtimeConfig } from '@core/config/runtime-config';
+import { dayLimits, pickDay } from '@core/date-rules/day-limits.testing';
+import { choose, optionsOf } from '@shared/ui/select/select.testing';
 
 import routes from '../edocs.routes';
 import { GstByMonthPage, financialYearMonths } from './gst-by-month-page';
 import { GST_REPORTS } from './gst-reports-page';
 
-import type { GstMonthQuery, GstMonthRow, GstYear } from '@saha-textile/contracts';
+import type { GstMonthQuery, GstMonthRow, GstYear, GstYears } from '@saha-textile/contracts';
 
 /**
  * Accounts › GST › Input and output tax by month (brief 26 B11): for one GSTIN and a range of months, each month's
@@ -50,21 +54,30 @@ const REGISTRATIONS = [
 ];
 
 afterEach(() => {
-	vi.useRealTimers();
 	vi.restoreAllMocks();
 });
 
 async function byMonth(
-	options: { registrations?: unknown[]; rows?: GstMonthRow[]; now?: string; year?: GstYear } = {},
+	options: {
+		registrations?: unknown[];
+		rows?: GstMonthRow[];
+		first?: string;
+		last?: string;
+		year?: GstYear;
+		unread?: true;
+	} = {},
 ) {
-	vi.useFakeTimers({ toFake: ['Date'] });
-	vi.setSystemTime(new Date(options.now ?? '2026-11-28T06:00:00.000Z'));
 	TestBed.resetTestingModule();
 	const gateway = {
 		byMonth: vi.fn((_query: GstMonthQuery) => of(options.rows ?? ROWS)),
 		// GST's financial year today falls in, as the API reads it from the rule data (28 November 2026 unless given).
-		years: vi.fn(() =>
-			of({ current: options.year ?? { label: '2026-27', from: '2026-04-01', to: '2027-03-31' }, past: [] }),
+		years: vi.fn((): Observable<GstYears> =>
+			options.unread
+				? NEVER
+				: of({
+						current: options.year ?? { label: '2026-27', from: '2026-04-01', to: '2027-03-31' },
+						past: [],
+					}),
 		),
 	};
 	TestBed.configureTestingModule({
@@ -78,6 +91,10 @@ async function byMonth(
 		],
 		providers: [
 			provideRouter([]),
+			dayLimits('2026-11-28', {
+				first: options.first ? { on: options.first, why: 'before_books' } : null,
+				last: { on: options.last ?? '2026-11', why: 'after_today' },
+			}).provider,
 			provideTanStackQuery(new QueryClient({ defaultOptions: { queries: { retry: false } } })),
 			{ provide: GstReturnsGateway, useValue: gateway },
 			{ provide: CompanyGateway, useValue: { registrations: () => of(options.registrations ?? REGISTRATIONS) } },
@@ -100,12 +117,15 @@ async function byMonth(
 			[...tr.querySelectorAll('td')].map((td) => text(td)),
 		);
 	const enter = async (id: string, value: string) => {
-		const box = el.querySelector(`#${id}`) as HTMLInputElement;
-		box.value = value;
-		box.dispatchEvent(new Event(box instanceof HTMLSelectElement ? 'change' : 'input'));
+		const box = el.querySelector(`#${id}`) as HTMLElement;
+		choose(box, value);
 		await settle();
 	};
-	return { fixture, page: fixture.componentInstance, gateway, el, text, cells, enter, settle };
+	const pick = async (id: string, month: string) => {
+		pickDay(el.querySelector(`#${id}`), month);
+		await settle();
+	};
+	return { fixture, page: fixture.componentInstance, gateway, el, text, cells, enter, pick, settle };
 }
 
 describe('the financial year’s months (B11)', () => {
@@ -122,11 +142,17 @@ describe('the financial year’s months (B11)', () => {
 });
 
 describe('Input and output tax by month (B11)', () => {
-	it('opens on this financial year in India and the first GSTIN in use, and reads its months', async () => {
+	it('names no month and reads nothing before the API has said which financial year runs', async () => {
+		const { page, gateway } = await byMonth({ unread: true });
+		expect([page.from(), page.to(), page.registrationId()]).toEqual(['', '', 'reg_wb']);
+		expect(gateway.byMonth).not.toHaveBeenCalled();
+	});
+
+	it('opens on this financial year’s months so far and the first GSTIN in use, and reads them', async () => {
 		const { page, gateway, el } = await byMonth();
-		expect([page.from(), page.to(), page.registrationId()]).toEqual(['2026-04', '2027-03', 'reg_wb']);
-		expect(gateway.byMonth.mock.calls).toEqual([[{ gstRegistrationId: 'reg_wb', from: '2026-04', to: '2027-03' }]]);
-		const options = [...(el.querySelector('#gst_month_registration') as HTMLSelectElement).options];
+		expect([page.from(), page.to(), page.registrationId()]).toEqual(['2026-04', '2026-11', 'reg_wb']);
+		expect(gateway.byMonth.mock.calls).toEqual([[{ gstRegistrationId: 'reg_wb', from: '2026-04', to: '2026-11' }]]);
+		const options = optionsOf(el.querySelector('#gst_month_registration'));
 		expect(options.map((o) => [o.value, o.textContent?.trim()])).toEqual([
 			['reg_wb', 'GSTIN: 19DBYPS6736R1ZZ'],
 			['reg_od', 'GSTIN: 21DBYPS6736R1ZQ'],
@@ -134,23 +160,25 @@ describe('Input and output tax by month (B11)', () => {
 		// The year is the API's answer for today, never worked out on the page: half past midnight on 1 April in India
 		// the API names the next year, and the page opens on its months.
 		const april = await byMonth({
-			now: '2027-03-31T19:00:00.000Z',
+			last: '2027-04',
 			year: { label: '2027-28', from: '2027-04-01', to: '2028-03-31' },
 		});
-		expect([april.page.from(), april.page.to()]).toEqual(['2027-04', '2028-03']);
+		expect([april.page.from(), april.page.to()]).toEqual(['2027-04', '2027-04']);
+		// Books that began in July are read from the month of their eve.
+		const july = await byMonth({ first: '2026-06' });
+		expect([july.page.from(), july.page.to()]).toEqual(['2026-06', '2026-11']);
 	});
 
-	it('reads again for the months and GSTIN picked, and not while the months run backwards or are missing', async () => {
-		const { gateway, enter } = await byMonth();
+	it('reads again for the months and GSTIN picked, and not while the months run backwards', async () => {
+		const { gateway, enter, pick } = await byMonth();
 		await enter('gst_month_registration', 'reg_od');
-		await enter('gst_month_from', '2026-09');
-		await enter('gst_month_to', '2026-10');
+		await pick('gst_month_from', '2026-09');
+		await pick('gst_month_to', '2026-10');
 		expect(gateway.byMonth.mock.lastCall).toEqual([
 			{ gstRegistrationId: 'reg_od', from: '2026-09', to: '2026-10' },
 		]);
 		const asked = gateway.byMonth.mock.calls.length;
-		await enter('gst_month_from', '2026-11');
-		await enter('gst_month_to', '');
+		await pick('gst_month_from', '2026-11');
 		expect(gateway.byMonth.mock.calls).toHaveLength(asked);
 	});
 
@@ -226,7 +254,7 @@ describe('Input and output tax by month (B11)', () => {
 			names.push(this.download);
 		});
 		(el.querySelector('#gst_month_export') as HTMLButtonElement).click();
-		expect(names).toEqual(['gst-by-month-19DBYPS6736R1ZZ-2026-04-2027-03.csv']);
+		expect(names).toEqual(['gst-by-month-19DBYPS6736R1ZZ-2026-04-2026-11.csv']);
 		expect((await (files[0] as Blob).text()).replace(/^﻿/, '').split('\r\n')).toEqual([
 			'gst_month,gst_output CGST,gst_output SGST,gst_output IGST,gst_input CGST,gst_input SGST,gst_input IGST,gst_in_2b,gst_reversed,gst_paid_cash,gst_carried',
 			'2026-04,900,900,180,450,450,0,900,20,1000,100',
@@ -236,7 +264,7 @@ describe('Input and output tax by month (B11)', () => {
 		// A GSTIN no longer in use leaves the name without one.
 		page.registrationId.set('reg_gone');
 		page.exportRows();
-		expect(names.at(-1)).toBe('gst-by-month--2026-04-2027-03.csv');
+		expect(names.at(-1)).toBe('gst-by-month--2026-04-2026-11.csv');
 	});
 
 	it('exports only the headings before the months are read', async () => {

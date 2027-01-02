@@ -50,6 +50,7 @@ describe.skipIf(!canRun())('a supplier’s payment reversed with its voucher', (
 				receivedByBank: company.bankId,
 				paidByBank: company.bankId,
 				paidInCash: books.ledgerId('Cash'),
+				expectedUpdatedAt: null,
 			}),
 			OWNER_ID,
 		);

@@ -57,7 +57,7 @@ build_images() {
 	echo 'Building images'
 	docker run -d --name saha-textile-proof-registry -p "127.0.0.1:$REGISTRY_PORT:5000" registry:3 >/dev/null
 	for target in api storefront admin ops; do
-		docker build --quiet -f "$ROOT_DIR/docker/images/Dockerfile" --target "$target" \
+		node "$ROOT_DIR/scripts/docker-room.mjs" docker build --quiet -f "$ROOT_DIR/docker/images/Dockerfile" --target "$target" \
 			-t "$REGISTRY/saha-textile-$target:proof" "$ROOT_DIR" >/dev/null
 		docker push --quiet "$REGISTRY/saha-textile-$target:proof" >/dev/null
 	done
@@ -386,6 +386,22 @@ load_stop
 no_visible_gap 'one copy of each crashing stopped nothing'
 in_release "$FIRST" up --detach --no-deps --wait --wait-timeout 120 api storefront >/dev/null 2>&1
 expect 'the crashed copies are back' "$(in_release "$FIRST" ps --quiet api storefront | wc -l | tr -d ' ')" 4
+
+echo 'A worker that stands still'
+WORKER="$(in_release "$FIRST" ps --quiet worker)"
+worker_checks() { for _ in $(seq "$1"); do docker exec "$WORKER" worker-health >/dev/null 2>&1 || true; done; }
+worker_restarts() { docker inspect --format '{{.RestartCount}}' "$WORKER"; }
+worker_checks 12
+expect 'a worker that answers is left alone' "$(worker_restarts)" 0
+# Halted, it answers nothing and hears nothing, as when the container's memory runs short. The checks are asked for here, so
+# that the proof needn't wait minutes for the container's own.
+docker exec "$WORKER" pkill -STOP -P 1
+worker_checks 11
+sleep 5
+expect 'a worker that stands still is ended and started again' "$(worker_restarts)" 1
+[[ "$(docker logs "$WORKER" 2>&1)" == *'No answer from the worker for 8 checks in a row'* ]] && pass 'its log says why' || fail 'its log does not say why it was ended'
+in_release "$FIRST" up --detach --no-deps --wait --wait-timeout 120 worker >/dev/null 2>&1
+expect 'the worker takes jobs again' "$(docker inspect --format '{{.State.Health.Status}}' "$WORKER")" healthy
 
 echo 'First administrator'
 docker exec "$(in_release "$FIRST" ps --quiet api | head -n 1)" node dist/create-first-admin.js --email owner@example.test >/dev/null && pass 'the first administrator can be created'

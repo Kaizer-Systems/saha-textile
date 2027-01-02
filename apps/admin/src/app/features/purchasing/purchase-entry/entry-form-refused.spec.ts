@@ -141,7 +141,8 @@ describe.each<Lang>(['en', 'bn'])('a refused save of a purchase entry, in %s', (
 		expect(words('.invalid-feedback')).toEqual([]);
 	});
 
-	it('says beside the bill’s date that the books were closed meanwhile, and marks the box', async () => {
+	// During a release a copy of the API from before still refuses a day inside closed books.
+	it('says beside the bill’s date what is wrong with that day, and marks the box', async () => {
 		const { fixture, page, host, words } = form(lang);
 		const refused = refusedPurchase('books_closed', { closedOn: '2026-11-30', dayOn: '2026-11-20' }, 'billDate');
 		saveEntry.mockReturnValueOnce(throwError(() => refused));

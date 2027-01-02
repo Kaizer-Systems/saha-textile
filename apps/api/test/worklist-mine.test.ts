@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { WorklistController, WorklistService } from '../src/payroll/worklist';
+import { inSteps } from './steps';
 
 /**
  * The worklist's tabs and "Asked by me" (brief 26 N1, N2): transfers to approve and expense claims to decide on the
@@ -144,6 +145,7 @@ function worklist(options: { services?: boolean } = {}) {
 		{ forMonth: async () => ({ states: [] }) } as never,
 		stock as never,
 		{ append: vi.fn() } as never,
+		inSteps,
 		...services,
 	);
 	return { service, attendance, stock, transfers, claims };

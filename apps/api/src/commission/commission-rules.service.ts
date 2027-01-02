@@ -56,14 +56,19 @@ import {
 	type LocationRepository,
 	type ProductRepository,
 	type SiteSettingsRepository,
+	type TransactionContext,
+	type TransactionManagerPort,
+	ruleSetCategories,
 } from '@saha-textile/core-domain';
 
+import { HOLDING_NOTHING, newlyNamed, PickedCategories, pickedCategoryGone } from '../catalog/picked-categories';
 import { AdminCartService } from '../admin-orders/admin-cart.service';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { adminNames } from '../common/admin-names';
-import { codedRefusal, staleSaveRefusal } from '../common/coded-refusal';
+import { codedRefusal, refuseOlderCopy, staleSaveRefusal } from '../common/coded-refusal';
 import { counterLines } from '../counter/counter-sales.service';
 import { DateRulesService } from '../date-rules/date-rules.service';
+import { STEPS_BY_HAND } from '../infra/steps-by-hand';
 import {
 	ADMIN_USER_REPOSITORY,
 	AUDIT_LOG_REPOSITORY,
@@ -73,11 +78,14 @@ import {
 	LOCATION_REPOSITORY,
 	PRODUCT_REPOSITORY,
 	SITE_SETTINGS_REPOSITORY,
+	TRANSACTION_MANAGER,
 } from '../infra/tokens';
 import { InvoicesService } from '../invoicing/invoices.service';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { LocationsService } from '../locations/locations.service';
 import { commissionSaleOf, type SoldLine } from './commission-sale';
+import { addingOnce } from '../common/once/adding-once';
+import { stillThere } from '../common/once/still-there';
 
 /** What a business starts from before Where commission rules apply is first saved: Sales commission off. */
 export const DEFAULT_COMMISSION_SETTINGS: CommissionSettings = CommissionSettings.parse({});
@@ -92,6 +100,14 @@ const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.str
 const issue = (path: string, message: string, code: string) =>
 	new BadRequestException({ issues: [{ path, message, code }] });
 
+/** The person or the designation an exception was made for. */
+const madeFor = (target: CommissionException['target']): string =>
+	target.kind === 'employee' ? `employee ${target.employeeId}` : `designation ${target.designation}`;
+const ruleSetNotActive = (path: string) => issue(path, 'Choose a rule set that is active', 'rule_set_not_active');
+
+/** A rule set a save puts to use, and the field that names it. */
+type NamedRuleSet = { id: string; path: string };
+
 /** Who has not left by a day. */
 const onRoll = (employee: Pick<Employee, 'leftOn'>, day: string): boolean => !employee.leftOn || employee.leftOn >= day;
 
@@ -99,8 +115,8 @@ const onRoll = (employee: Pick<Employee, 'leftOn'>, day: string): boolean => !em
  * Settings › Commission rules (Salesman and commission brief, pictures b1, b2, c1, c2, f1): the rule sets with their
  * versions and test sales, Where commission rules apply (the Sales commission switch for the whole business, each
  * shop's own switch and rule set, exceptions), and what the counter's Sold by card reads. Every write names the
- * revision it started from, is refused on a clash, and is written to the audit log. Pre-made rule sets are locked: they
- * can be viewed, tried and copied, never changed or deleted.
+ * revision it started from, is refused on a clash, and is written to the audit log in the same step. Pre-made rule sets
+ * are locked: they can be viewed, tried and copied, never changed or deleted.
  */
 @Injectable()
 export class CommissionRulesService {
@@ -121,6 +137,10 @@ export class CommissionRulesService {
 		@Inject(ADMIN_USER_REPOSITORY)
 		private readonly admins: Pick<AdminUserRepository, 'findById'> | null = null,
 		@Inject(DateRulesService) private readonly dates: Pick<DateRulesService, 'checkRange'> | null = null,
+		/** Not optional where the app wires it. */
+		@Inject(PickedCategories) private readonly picked: Pick<PickedCategories, 'holding'> = HOLDING_NOTHING,
+		/** Not optional where the app wires it. */
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort = STEPS_BY_HAND,
 	) {}
 
 	/* ------------------------------------------------------------------ rule sets */
@@ -192,8 +212,22 @@ export class CommissionRulesService {
 			updatedAt: now,
 			updatedBy: actor,
 		};
-		await this.rules.createRuleSet(ruleSet);
-		await this.record(actor, 'commission_rule_set.create', ruleSet.id, { copiedFromId: ruleSet.copiedFromId });
+		// A copy starts with whatever its original names, also a category that is gone from there.
+		await addingOnce(
+			this.transactions,
+			'commissionRuleSet',
+			async (context) => {
+				await this.picked.holding(
+					ruleSetCategories(ruleSet.draft),
+					() => null,
+					() => this.rules.createRuleSet(ruleSet),
+				);
+				await this.record(context, actor, 'commission_rule_set.create', ruleSet.id, {
+					copiedFromId: ruleSet.copiedFromId,
+				});
+			},
+			() => ({ id: ruleSet.id, number: ruleSet.name }),
+		);
 		return this.detail(ruleSet.id);
 	}
 
@@ -217,16 +251,23 @@ export class CommissionRulesService {
 			updatedAt: new Date().toISOString(),
 			updatedBy: actor,
 		};
-		if (!(await this.rules.saveRuleSet(next, current.revision)))
-			throw await this.clash(await this.require(id), actor);
-		await this.record(actor, 'commission_rule_set.save', id, { revision: next.revision });
+		const saved = await this.transactions.withTransaction(async (context) => {
+			const kept = await this.picked.holding(
+				newlyNamed(ruleSetCategories(current.draft), ruleSetCategories(next.draft)),
+				() => pickedCategoryGone('draft'),
+				() => this.rules.saveRuleSet(next, current.revision),
+			);
+			if (kept) await this.record(context, actor, 'commission_rule_set.save', id, { revision: next.revision });
+			return kept;
+		});
+		if (!saved) throw await this.clash(await this.require(id), actor);
 		return this.detail(id);
 	}
 
 	/**
 	 * Makes the saved working copy the next active version, after the checks and every saved test sale. A test sale
-	 * whose amount changes must be accepted by name. The repository writes the version and the rule set pointing at it in
-	 * one transaction, guarded by the revision, so two people pressing at once make one version.
+	 * whose amount changes must be accepted by name. The version, the rule set pointing at it and the line in the edit log
+	 * are one transaction, guarded by the revision, so two people pressing at once make one version.
 	 */
 	async activate(
 		id: string,
@@ -274,30 +315,42 @@ export class CommissionRulesService {
 			updatedAt: now,
 			updatedBy: actor,
 		};
-		const saved = await this.rules.activate(
-			next,
-			{ ruleSetId: id, version, body: current.draft, activatedAt: now, activatedBy: actor, acceptedChanges },
-			current.revision,
-		);
+		const saved = await this.transactions.withTransaction(async (context) => {
+			const live = await this.rules.activate(
+				next,
+				{ ruleSetId: id, version, body: current.draft, activatedAt: now, activatedBy: actor, acceptedChanges },
+				current.revision,
+			);
+			if (live)
+				await this.record(
+					context,
+					actor,
+					'commission_rule_set.activate',
+					id,
+					{ version, acceptedChanges },
+					'financial_security',
+				);
+			return live;
+		});
 		if (!saved) throw await this.clash(await this.require(id), actor);
-		await this.record(
-			actor,
-			'commission_rule_set.activate',
-			id,
-			{ version, acceptedChanges },
-			'financial_security',
-		);
 		return { outcome: 'activated', version, detail: await this.detail(id) };
 	}
 
 	async remove(id: string, revision: number, actor: string | null): Promise<void> {
 		const current = await this.requireOwn(id);
-		const usage = usageOf(id, await this.settings(), await this.rules.listExceptions());
-		if (usage.locationIds.length > 0 || usage.exceptionIds.length > 0)
-			throw new ConflictException(codedRefusal('rule_set_in_use', 'Change where this rule set is used first'));
-		if (revision !== current.revision || !(await this.rules.deleteRuleSet(id, revision)))
-			throw await this.clash(await this.require(id), actor);
-		await this.record(actor, 'commission_rule_set.delete', id, { name: current.name });
+		const deleted = await this.transactions.withTransaction(async (context) => {
+			// Read in the step: a save that puts it to use at the same moment holds it, and is found when this runs again.
+			const settings = (await this.rules.getSettings(context)) ?? DEFAULT_COMMISSION_SETTINGS;
+			const usage = usageOf(id, settings, await this.rules.listExceptions(context));
+			if (usage.locationIds.length > 0 || usage.exceptionIds.length > 0)
+				throw new ConflictException(
+					codedRefusal('rule_set_in_use', 'Change where this rule set is used first'),
+				);
+			const gone = await this.rules.deleteRuleSet(id, revision);
+			if (gone) await this.record(context, actor, 'commission_rule_set.delete', id, { name: current.name });
+			return gone;
+		});
+		if (!deleted) throw await this.clash(await this.require(id), actor);
 	}
 
 	/** Works a body out on real products without saving anything (the builder's Try it on a sale). */
@@ -422,14 +475,10 @@ export class CommissionRulesService {
 			updatedAt: now,
 			updatedBy: actor,
 		};
-		if (!(await this.rules.saveSettings(next, revision))) throw await this.settingsClash(actor);
-		await this.record(
-			actor,
-			'commission_settings.switch',
-			'settings',
-			{ enabled: input.enabled, was: current.enabled },
-			'financial_security',
-		);
+		await this.keepSettings(next, revision, actor, 'commission_settings.switch', {
+			enabled: input.enabled,
+			was: current.enabled,
+		});
 		return this.where();
 	}
 
@@ -442,12 +491,14 @@ export class CommissionRulesService {
 		const counters = new Set((await this.shops()).map((shop) => shop.id));
 		const now = new Date().toISOString();
 		const shops: CommissionSettings['shops'] = [];
+		const named: NamedRuleSet[] = [];
 		for (const [index, shop] of input.shops.entries()) {
 			if (!counters.has(shop.locationId))
 				throw issue(`shops.${index}.locationId`, 'That place has no counter', 'commission_shop_unknown');
 			if (shops.some((s) => s.locationId === shop.locationId))
 				throw issue(`shops.${index}.locationId`, 'A shop is listed twice', 'commission_shop_twice');
-			if (shop.ruleSetId !== null) await this.assertActive(shop.ruleSetId, `shops.${index}.ruleSetId`);
+			if (shop.ruleSetId !== null)
+				named.push(await this.assertActive(shop.ruleSetId, `shops.${index}.ruleSetId`));
 			else if (shop.enabled)
 				throw issue(`shops.${index}.ruleSetId`, 'Choose a rule set that is active', 'rule_set_not_active');
 			const before = current.shops.find((s) => s.locationId === shop.locationId);
@@ -469,53 +520,99 @@ export class CommissionRulesService {
 			updatedAt: now,
 			updatedBy: actor,
 		};
-		if (!(await this.rules.saveSettings(next, revision))) throw await this.settingsClash(actor);
-		await this.record(
+		await this.keepSettings(
+			next,
+			revision,
 			actor,
 			'commission_settings.shops',
-			'settings',
 			{ shops: shops.map(({ locationId, enabled, ruleSetId }) => ({ locationId, enabled, ruleSetId })) },
-			'financial_security',
+			named,
 		);
 		return this.where();
 	}
 
+	/** Where commission rules apply, saved over the revision it was read at, with its line. */
+	private async keepSettings(
+		next: CommissionSettings,
+		revision: number,
+		actor: string | null,
+		action: string,
+		metadata: Record<string, unknown>,
+		named: readonly NamedRuleSet[] = [],
+	): Promise<void> {
+		const saved = await this.transactions.withTransaction(async (context) => {
+			await this.holdRuleSets(named);
+			const kept = await this.rules.saveSettings(next, revision);
+			if (kept) await this.record(context, actor, action, 'settings', metadata, 'financial_security');
+			return kept;
+		});
+		if (!saved) throw await this.settingsClash(actor);
+	}
+
 	/* ------------------------------------------------------------------ exceptions */
 
+	/** An exception added (`id` null) or changed, a change only over the copy it was filled from. */
 	async saveException(
 		id: string | null,
 		input: CommissionExceptionWrite,
 		actor: string | null,
+		expectedUpdatedAt: string | null = null,
 	): Promise<CommissionException> {
-		const before = id === null ? null : ((await this.rules.listExceptions()).find((e) => e.id === id) ?? null);
-		if (id !== null && !before) throw new NotFoundException('Exception not found');
 		if (input.target.kind === 'employee' && !(await this.employees.get(input.target.employeeId)))
 			throw issue('target.employeeId', 'Employee not found', 'employee_not_found');
 		if (input.locationId !== null && !(await this.locations.list()).some((l) => l.id === input.locationId))
 			throw issue('locationId', 'Location not found', 'location_unknown');
-		if (input.choice.kind === 'ruleSet') await this.assertActive(input.choice.ruleSetId, 'choice.ruleSetId');
+		const named =
+			input.choice.kind === 'ruleSet'
+				? [await this.assertActive(input.choice.ruleSetId, 'choice.ruleSetId')]
+				: [];
 		const now = new Date().toISOString();
-		const exception: CommissionException = {
-			id: id ?? `cex_${randomUUID()}`,
-			...input,
-			since: before?.since ?? now,
-			updatedAt: now,
-			updatedBy: actor,
-		};
-		await this.rules.saveException(exception);
-		await this.record(
-			actor,
-			id ? 'commission_exception.update' : 'commission_exception.create',
-			exception.id,
-			{ target: input.target, locationId: input.locationId, choice: input.choice },
-			'financial_security',
+		const made = { ...input, updatedAt: now, updatedBy: actor };
+		return addingOnce(
+			this.transactions,
+			'commissionException',
+			async (context) => {
+				let exception: CommissionException = { id: `cex_${randomUUID()}`, ...made, since: now };
+				if (id !== null) {
+					const before = (await this.rules.listExceptions(context)).find((e) => e.id === id);
+					if (!before)
+						throw new NotFoundException(
+							codedRefusal('exception_not_found', 'Exception not found', 'exception'),
+						);
+					refuseOlderCopy(expectedUpdatedAt, before.updatedAt ?? null);
+					if (madeFor(before.target) !== madeFor(input.target))
+						throw new ConflictException(
+							codedRefusal('exception_target_fixed', 'An exception keeps whom it was made for', 'target'),
+						);
+					exception = { id, ...made, since: before.since ?? now };
+				}
+				await this.holdRuleSets(named);
+				await this.rules.saveException(exception);
+				await this.record(
+					context,
+					actor,
+					id ? 'commission_exception.update' : 'commission_exception.create',
+					exception.id,
+					{ target: input.target, locationId: input.locationId, choice: input.choice },
+					'financial_security',
+				);
+				return exception;
+			},
+			({ id: added }) => ({ id: added }),
 		);
-		return exception;
+	}
+
+	/** One exception as it is now: the second answer to the save that made it. */
+	async exception(id: string): Promise<CommissionException> {
+		return stillThere((await this.rules.listExceptions()).find((exception) => exception.id === id));
 	}
 
 	async removeException(id: string, actor: string | null): Promise<void> {
-		if (!(await this.rules.deleteException(id))) throw new NotFoundException('Exception not found');
-		await this.record(actor, 'commission_exception.delete', id, {}, 'financial_security');
+		await this.transactions.withTransaction(async (context) => {
+			if (!(await this.rules.deleteException(id)))
+				throw new NotFoundException(codedRefusal('exception_not_found', 'Exception not found', 'exception'));
+			await this.record(context, actor, 'commission_exception.delete', id, {}, 'financial_security');
+		});
 	}
 
 	/* ------------------------------------------------------------------ the counter's Sold by card */
@@ -572,10 +669,18 @@ export class CommissionRulesService {
 		return locations.filter((l) => l.active && withTill.has(l.id));
 	}
 
-	private async assertActive(ruleSetId: string, path: string): Promise<void> {
+	private async assertActive(ruleSetId: string, path: string): Promise<NamedRuleSet> {
 		const ruleSet = await this.rules.findRuleSet(ruleSetId);
-		if (!ruleSet || ruleSet.activeVersion === null)
-			throw issue(path, 'Choose a rule set that is active', 'rule_set_not_active');
+		if (!ruleSet || ruleSet.activeVersion === null) throw ruleSetNotActive(path);
+		return { id: ruleSetId, path };
+	}
+
+	/**
+	 * In the step that puts these rule sets to use: one deleted since it was picked is refused, and one deleted at the
+	 * same moment meets this hold (`CommissionRepository.holdRuleSet`).
+	 */
+	private async holdRuleSets(named: readonly NamedRuleSet[]): Promise<void> {
+		for (const { id, path } of named) if (!(await this.rules.holdRuleSet(id))) throw ruleSetNotActive(path);
 	}
 
 	/**
@@ -671,7 +776,7 @@ export class CommissionRulesService {
 
 	private async require(id: string): Promise<CommissionRuleSet> {
 		const ruleSet = await this.rules.findRuleSet(id);
-		if (!ruleSet) throw new NotFoundException('Rule set not found');
+		if (!ruleSet) throw new NotFoundException(codedRefusal('rule_set_not_found', 'Rule set not found', 'ruleSet'));
 		return ruleSet;
 	}
 
@@ -709,7 +814,9 @@ export class CommissionRulesService {
 		);
 	}
 
+	/** The save's line in the edit log, in the save's own step. */
 	private async record(
+		context: TransactionContext,
 		actorUserId: string | null,
 		action: string,
 		entityId: string | null,
@@ -717,23 +824,26 @@ export class CommissionRulesService {
 		retentionTier: AuditLog['retentionTier'] = 'catalog_admin',
 	): Promise<void> {
 		if (!this.audit) return;
-		await this.audit.append({
-			id: `audit_${randomUUID()}`,
-			actorUserId,
-			targetUserId: null,
-			audience: 'admin',
-			action,
-			entityType: 'commission',
-			entityId,
-			severity: 'info',
-			retentionTier,
-			diffs: [],
-			metadata,
-			requestId: null,
-			ipHash: null,
-			userAgentHash: null,
-			createdAt: new Date().toISOString(),
-		});
+		await this.audit.append(
+			{
+				id: `audit_${randomUUID()}`,
+				actorUserId,
+				targetUserId: null,
+				audience: 'admin',
+				action,
+				entityType: 'commission',
+				entityId,
+				severity: 'info',
+				retentionTier,
+				diffs: [],
+				metadata,
+				requestId: null,
+				ipHash: null,
+				userAgentHash: null,
+				createdAt: new Date().toISOString(),
+			},
+			context,
+		);
 	}
 }
 

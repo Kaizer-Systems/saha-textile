@@ -265,7 +265,12 @@ export class SetOffBills {
 		if (kind === 'expenseBill') {
 			const bill = await this.expenses.get(id);
 			if (!bill) throw gone();
-			const saved = await this.expenses.save({ ...to(bill), updatedAt: who.at }, bill.version, context);
+			const saved = await this.expenses
+				.save({ ...to(bill), updatedAt: who.at }, bill.version, context)
+				.catch((error: Error) => {
+					// Somebody saved the bill since it was read above.
+					throw error.message === 'expense_bill_changed' ? gone() : error;
+				});
 			// Reverse charge: the tax on it falls due by the day it is paid, and a set-off pays it.
 			await this.taxDays.follow(saved, {}, who, context);
 			return;

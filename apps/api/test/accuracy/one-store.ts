@@ -4,7 +4,6 @@ import {
 	CompanyProfileWrite,
 	GstRegistrationWrite,
 	LocationWrite,
-	ShopDetailsWrite,
 	SupplierWrite,
 } from '@saha-textile/contracts';
 
@@ -12,7 +11,6 @@ import { BanksService } from '../../src/banks/banks.service';
 import { CompanyService } from '../../src/company/company.service';
 import { LedgerService } from '../../src/ledger/ledger.service';
 import { LocationsService } from '../../src/locations/locations.service';
-import { ShopDetailsService } from '../../src/purchasing/shop-details.service';
 import { SuppliersService } from '../../src/purchasing/suppliers.service';
 import { Books, gstin, OWNER_ID, owner, service } from './boot';
 
@@ -23,11 +21,13 @@ export const ONE_STORE_GSTIN = gstin('19', ONE_STORE_PAN);
 /**
  * A company with one store and one bank account, its books set up and started on a day: what a money test needs before
  * its own documents. `kind`: a partnership deducts TDS whatever its turnover, a proprietorship only past a limit.
+ * `registeredFrom`: the GST registration's first day, when the books began before it.
  */
 export async function oneStore(
 	app: NestFastifyApplication,
 	startsOn: string,
 	kind: 'proprietorship' | 'partnership' = 'proprietorship',
+	registeredFrom = startsOn,
 ): Promise<{ books: Books; storeId: string; bankId: string; registrationId: string }> {
 	const owners =
 		kind === 'partnership'
@@ -64,7 +64,7 @@ export async function oneStore(
 		GstRegistrationWrite.parse({
 			gstin: ONE_STORE_GSTIN,
 			legalName: name,
-			terms: { from: startsOn, kind: 'regular', scheme: 'monthly' },
+			terms: { from: registeredFrom, kind: 'regular', scheme: 'monthly' },
 		}),
 		true,
 		() => 'gst_one',
@@ -82,17 +82,6 @@ export async function oneStore(
 			gstRegistrationId: registration.id,
 		}),
 		OWNER_ID,
-	);
-	await service(app, ShopDetailsService).update(
-		ShopDetailsWrite.parse({
-			legalName: name,
-			gstin: ONE_STORE_GSTIN,
-			address: '2 Hatibagan Road',
-			city: 'Kolkata',
-			pin: '700004',
-		}),
-		OWNER_ID,
-		{ canEdit: true },
 	);
 	await service(app, LedgerService).setUpBooks(OWNER_ID);
 	await service(app, BanksService).add(

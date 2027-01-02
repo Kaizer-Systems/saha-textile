@@ -28,8 +28,24 @@ export class MongoExpenseBillRepository implements ExpenseBillRepository {
 		return docs.map(({ _id, ...rest }) => ExpenseBill.parse({ ...rest, id: _id }));
 	}
 
-	async get(id: string): Promise<ExpenseBill | null> {
-		const doc = await ExpenseBillModel.findById(id).lean<AggregateDoc>().exec();
+	async postedDays(): Promise<string[]> {
+		return (await ExpenseBillModel.distinct('billDate', { status: 'posted' }).exec()).map(String);
+	}
+
+	async postedOn(days: readonly string[]): Promise<ExpenseBill[]> {
+		if (!days.length) return [];
+		const docs = await ExpenseBillModel.find({ status: 'posted', billDate: { $in: [...days] } })
+			.sort({ billDate: -1, createdAt: -1 })
+			.lean<AggregateDoc[]>()
+			.exec();
+		return docs.map(({ _id, ...rest }) => ExpenseBill.parse({ ...rest, id: _id }));
+	}
+
+	async get(id: string, context?: TransactionContext): Promise<ExpenseBill | null> {
+		const doc = await ExpenseBillModel.findById(id)
+			.session(sessionFrom(context) ?? null)
+			.lean<AggregateDoc>()
+			.exec();
 		if (!doc) return null;
 		const { _id, ...rest } = doc;
 		return ExpenseBill.parse({ ...rest, id: _id });

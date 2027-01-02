@@ -13,6 +13,7 @@ import { DateRulesGateway } from '@core/date-rules/date-rules.gateway';
 import { EDocsGateway, type EDocSettingsView } from '@core/edocs/edocs.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { choose, isList, optionsOf } from '@shared/ui/select/select.testing';
 
 import { EDOC_PATH_ROWS, EDocSettingsPage } from './edoc-settings';
 
@@ -42,11 +43,13 @@ const keys = (path: Keys['path'], over: Partial<Keys> = {}): Keys => ({
 	testedAt: null,
 	testOk: null,
 	testMessage: null,
+	savedAt: null,
 	...over,
 });
 const view = (patch: Partial<EDocSettings> = {}, over: Partial<EDocSettingsView> = {}): EDocSettingsView => ({
 	gstin: '19DBYPS6736R1ZZ',
 	keysAvailable: true,
+	eInvoiceLimit: { limitINR: 50_000_000, since: '2017-18' },
 	settings: {
 		gstin: '19DBYPS6736R1ZZ',
 		eInvoicePath: 'manual',
@@ -77,7 +80,16 @@ const ANY_DAY: DateBoundsView = {
 	staffBackDays: 7,
 	opensOn: '2026-12-18',
 };
-const refusal = (message: string) => ({ error: { error: { message } } });
+/** As the API's error filter sends a refusal: the code in its issue, and a message of its own that says nothing. */
+const refusal = (code: string) => ({
+	error: {
+		error: {
+			code: 'validation_failed',
+			message: 'The request could not be processed.',
+			issues: [{ path: ['request'], message: code, code }],
+		},
+	},
+});
 const row = (id: string) => EDOC_PATH_ROWS.find((r) => r.id === id) as (typeof EDOC_PATH_ROWS)[number];
 
 function mount(
@@ -132,8 +144,11 @@ const enter = async (
 	box: Element | null,
 	value: string,
 ) => {
-	(box as HTMLInputElement).value = value;
-	box?.dispatchEvent(new Event(box instanceof HTMLSelectElement ? 'change' : 'input'));
+	if (isList(box)) choose(box, value);
+	else {
+		(box as HTMLInputElement).value = value;
+		box?.dispatchEvent(new Event('input'));
+	}
 	await settle(fixture);
 };
 
@@ -193,9 +208,7 @@ describe('a path’s keys (EI2, AE2, AE3)', () => {
 			'https://api.example.test',
 			'k-r-marketing',
 		]);
-		expect([...(el<HTMLSelectElement>(fixture, '#edoc_provider')?.options ?? [])].map((o) => o.value)).toEqual([
-			'mastersIndia',
-		]);
+		expect(optionsOf(el(fixture, '#edoc_provider')).map((o) => o.value)).toEqual(['mastersIndia']);
 		expect(el(fixture, '#edoc_public_key')).toBeNull();
 		page.openKeys('ewbDirect');
 		await settle(fixture);
@@ -229,6 +242,7 @@ describe('a path’s keys (EI2, AE2, AE3)', () => {
 			clientId: 'client-1',
 			clientSecret: 'secret',
 			publicKeyPem: '-----BEGIN PUBLIC KEY-----',
+			expectedUpdatedAt: null,
 		});
 		expect(notifier.showSuccess).toHaveBeenCalledWith('edoc_keys_saved');
 		expect([page.password(), page.clientSecret(), page.clientId()]).toEqual(['', '', ' client-1 ']);
@@ -237,7 +251,8 @@ describe('a path’s keys (EI2, AE2, AE3)', () => {
 	it('names a refusal by its code, says it simply failed otherwise, and keeps what was typed', async () => {
 		const saveKeys = vi
 			.fn()
-			.mockReturnValueOnce(throwError(() => refusal('edoc_keys_rejected: the portal said no')))
+			.mockReturnValueOnce(throwError(() => refusal('edoc_path_needs_tested_keys:irpDirect')))
+			.mockReturnValueOnce(throwError(() => refusal('edoc_settings_changed')))
 			.mockReturnValueOnce(throwError(() => refusal('quota')))
 			.mockReturnValueOnce(throwError(() => new Error('down')));
 		const { page, notifier } = await opened(view(), { saveKeys });
@@ -245,12 +260,36 @@ describe('a path’s keys (EI2, AE2, AE3)', () => {
 		page.userName.set('api');
 		page.password.set('pw');
 		await page.saveKeys();
-		expect(notifier.showError).toHaveBeenLastCalledWith('edoc_keys_rejected');
+		expect(notifier.showError).toHaveBeenLastCalledWith('edoc_path_needs_tested_keys');
+		await page.saveKeys();
+		expect(notifier.showError).toHaveBeenLastCalledWith('edoc_settings_changed');
 		await page.saveKeys();
 		expect(notifier.showError).toHaveBeenLastCalledWith('edoc_save_failed');
 		await page.saveKeys();
 		expect(notifier.showError).toHaveBeenLastCalledWith('edoc_save_failed');
 		expect([page.password(), page.saving()]).toEqual(['pw', false]);
+	});
+
+	it('names the keys it was filled from, goes on from its own save, and keeps what was typed when they are older', async () => {
+		const at = (hour: number) => `2026-12-30T0${hour}:00:00.000Z`;
+		const mine = view({ keys: [keys('irpProvider', { savedAt: at(2) }), keys('irpDirect')] });
+		const stale = { code: 'stale_revision', path: ['expectedUpdatedAt'], message: 'Someone else saved this first' };
+		const saveKeys = vi
+			.fn()
+			.mockReturnValueOnce(of(mine))
+			.mockReturnValueOnce(throwError(() => ({ error: { error: { issues: [stale] } } })));
+		const { page, notifier } = await opened(view({ keys: [keys('irpProvider', { savedAt: at(1) })] }), {
+			saveKeys,
+		});
+		const named = () => (saveKeys.mock.lastCall?.[0] as { expectedUpdatedAt: string }).expectedUpdatedAt;
+		page.openKeys('irpProvider');
+		await page.saveKeys();
+		expect(named()).toBe(at(1));
+		page.userName.set('typed');
+		await page.saveKeys();
+		expect(named()).toBe(at(2));
+		expect(notifier.showError).toHaveBeenLastCalledWith('ship_err_stale_revision');
+		expect([page.userName(), page.keysPath()]).toEqual(['typed', 'irpProvider']);
 	});
 
 	it('tests a path’s keys, and removes them, closing their form when it is that path’s', async () => {
@@ -282,6 +321,7 @@ describe('a path’s keys (EI2, AE2, AE3)', () => {
 			environment: 'sandbox',
 			baseUrl: 'https://clientbasic.mastersindia.co',
 			userName: 'api',
+			expectedUpdatedAt: null,
 		});
 		const reader = await opened(view({ keys: [keys('irpDirect')] }), {}, ['setting.index']);
 		reader.page.openKeys('irpDirect');

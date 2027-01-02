@@ -1,21 +1,24 @@
-import { BadRequestException } from '@nestjs/common';
-import { OrderSettings, TaxInvoice, type EDocCall, type EDocSettings, type EDocument } from '@saha-textile/contracts';
+import { BadRequestException, ConflictException } from '@nestjs/common';
+import { EDocument, Order, OrderSettings, TaxInvoice, type EDocCall, type EDocSettings } from '@saha-textile/contracts';
 import {
 	EDocUnavailableError,
 	type EDocKeyStore,
 	type EDocListFilter,
 	type EDocRepository,
 	type EDocSecrets,
+	type EDocumentChange,
 	EDocRefusedError,
 	type EInvoiceGateway,
 	type EInvoiceResult,
 	type OrderSettingsRepository,
 	type ShopDetailsRepository,
+	StaleVersionError,
 } from '@saha-textile/core-domain';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
+import { AdminOrdersService } from '../src/admin-orders/admin-orders.service';
 import type { AnyEDocGateway, EDocGatewayFactory } from '../src/edocs/edoc-gateways';
-import { EDocsOrderBridge } from '../src/edocs/edocs-order-bridge';
+import { EDocsOrderBridge, eInvoicePortFrom } from '../src/edocs/edocs-order-bridge';
 import { EDocsService } from '../src/edocs/edocs.service';
 import { dateRulesOver, refusedDay } from './date-rules-memory';
 import { EINVOICE_LAW, companyWithTurnover } from './einvoice-law-stubs';
@@ -28,6 +31,7 @@ const BARASAT = {
 	city: 'Barasat',
 	pin: '700124',
 	phone: '',
+	email: '',
 };
 const IRN_RESULT: EInvoiceResult = {
 	irn: 'a'.repeat(64),
@@ -102,8 +106,9 @@ class MemoryEDocs implements EDocRepository {
 	async insert(d: EDocument) {
 		this.docs.push(d);
 	}
-	async replace(d: EDocument) {
-		this.docs = this.docs.map((x) => (x.id === d.id ? d : x));
+	async change(id: string, change: EDocumentChange) {
+		this.docs = this.docs.map((x) => (x.id === id ? EDocument.parse({ ...x, ...change }) : x));
+		return this.findById(id);
 	}
 	async list(f: EDocListFilter) {
 		const rows = this.docs.filter((d) => d.kind === f.kind);
@@ -148,7 +153,11 @@ function setup(
 		read: async () => ({ settings: orderSettings, unreadable: [], reason: '' }),
 		save: async (s) => (orderSettings = { ...s, revision: s.revision + 1 }),
 	};
-	const shop: ShopDetailsRepository = { get: async () => ({ gstin: GSTIN }) as never, save: async () => undefined };
+	const shop: ShopDetailsRepository = {
+		get: async () => ({ gstin: GSTIN }) as never,
+		save: async () => undefined,
+		nameHome: async () => undefined,
+	};
 	const gateway: EInvoiceGateway = {
 		test: async () => {
 			if (options.testFails) throw new EDocUnavailableError('edoc_network');
@@ -182,8 +191,17 @@ function setup(
 	const bridge = new EDocsOrderBridge(
 		service,
 		{ listForOrder: async () => options.invoices ?? [] },
-		{ list: async () => [BARASAT] as never },
-		shop,
+		{
+			detailsOf: async () => ({
+				whole: true,
+				issuer: {
+					...BARASAT,
+					legalName: 'Ananya Sen',
+					tradeName: 'K.R. Marketing',
+					addressLines: [BARASAT.address],
+				} as never,
+			}),
+		},
 	);
 	return { service, repo, keys, bridge, sent, orderSettings: () => orderSettings };
 }
@@ -198,6 +216,7 @@ const irisKeys = {
 	clientId: 'client-1234',
 	clientSecret: 'secret',
 	publicKeyPem: '-----BEGIN PUBLIC KEY-----x-----END PUBLIC KEY-----',
+	expectedUpdatedAt: null,
 };
 
 describe('e-invoice and e-way bill settings (addendum 2)', () => {
@@ -208,7 +227,20 @@ describe('e-invoice and e-way bill settings (addendum 2)', () => {
 			gstin: GSTIN,
 			keysAvailable: true,
 			settings: { eInvoicePath: 'manual', eWayBillPath: 'manual', eWayBillThresholdINR: 50_000 },
+			eInvoiceLimit: { limitINR: 50_000_000, since: '2017-18' },
 		});
+	});
+
+	it('names no turnover limit where no rule gives one', async () => {
+		const shop = { get: async () => null };
+		const bare = new EDocsService(
+			{} as never,
+			{ available: true } as never,
+			shop as never,
+			{} as never,
+			{} as never,
+		);
+		expect(await bare.view()).toEqual({ gstin: null, settings: null, eInvoiceLimit: null, keysAvailable: true });
 	});
 
 	it('refuses an automatic path until its keys pass Test (AE1), then switches it on', async () => {
@@ -238,9 +270,20 @@ describe('e-invoice and e-way bill settings (addendum 2)', () => {
 
 	it('keeps stored secrets when blanks are sent, and needs the public key for a direct path', async () => {
 		const { service, keys } = setup();
-		await service.saveKeys(irisKeys, 'usr_1');
-		await service.saveKeys({ ...irisKeys, password: '', clientSecret: undefined }, 'usr_1');
+		const first = (await service.saveKeys(irisKeys, 'usr_1')).settings?.keys[0]?.savedAt as string;
+		await service.saveKeys(
+			{ ...irisKeys, password: '', clientSecret: undefined, expectedUpdatedAt: first },
+			'usr_1',
+		);
 		expect(await keys.get(GSTIN, 'irpDirect')).toMatchObject({ password: 'pw', clientSecret: 'secret' });
+		// Keys typed on a form opened before they were first saved are refused, and the refusal names none of them.
+		const older = await service
+			.saveKeys({ ...irisKeys, password: 'older-pass' }, 'usr_1')
+			.catch((error: unknown) => error);
+		expect(older).toMatchObject({ status: 409, response: { issues: [{ code: 'stale_revision' }] } });
+		for (const value of ['older-pass', 'client-1234', 'secret', 'api-user', 'PUBLIC KEY'])
+			expect(JSON.stringify((older as ConflictException).getResponse())).not.toContain(value);
+		expect(await keys.get(GSTIN, 'irpDirect')).toMatchObject({ password: 'pw' });
 		const { service: fresh } = setup();
 		await expect(fresh.saveKeys({ ...irisKeys, publicKeyPem: undefined }, 'usr_1')).rejects.toBeInstanceOf(
 			BadRequestException,
@@ -251,6 +294,64 @@ describe('e-invoice and e-way bill settings (addendum 2)', () => {
 		const { service } = setup({ keysAvailable: false });
 		expect((await service.view()).keysAvailable).toBe(false);
 		await expect(service.saveKeys(irisKeys, 'usr_1')).rejects.toThrow('edoc_keys_key_missing');
+	});
+
+	it('is a conflict in words when somebody saved since the page was read, whatever was pressed', async () => {
+		const { service, repo } = setup();
+		const savedAt = (await service.saveKeys(irisKeys, 'usr_1')).settings?.keys[0]?.savedAt as string;
+		const newer = new StaleVersionError('edoc_settings', GSTIN, {
+			version: 2,
+			updatedAt: '2026-12-26T04:30:00.000Z',
+			updatedBy: 'usr_2',
+		});
+		const store = vi.spyOn(repo, 'saveSettings').mockRejectedValue(newer);
+		const write = {
+			eInvoicePath: 'manual' as const,
+			eWayBillPath: 'manual' as const,
+			eWayBillWithEInvoice: true,
+			eInvoiceEnabledFrom: null,
+			eWayBillThresholdINR: 50_000,
+		};
+		const presses = [
+			() => service.saveSettings(write, '2026-12-01T04:30:00.000Z', 'usr_1'),
+			() => service.saveKeys({ ...irisKeys, expectedUpdatedAt: savedAt }, 'usr_1'),
+			() => service.test('irpDirect', 'usr_1'),
+			() => service.removeKeys('irpDirect', 'usr_1'),
+		];
+		for (const press of presses) {
+			const refused = await press().catch((error: unknown) => error);
+			expect(refused).toBeInstanceOf(ConflictException);
+			expect(refused).toMatchObject({ response: { issues: [{ code: 'edoc_settings_changed' }] } });
+		}
+		// Any other failure of the store stays itself.
+		const down = new Error('the store is down');
+		store.mockRejectedValue(down);
+		for (const press of presses.slice(0, 2)) await expect(press()).rejects.toBe(down);
+	});
+
+	it('names every refusal by its code in the answer, so that the page can say it', async () => {
+		const { service } = setup();
+		const code = async (press: Promise<unknown>) => {
+			const refused = (await press.catch((error: unknown) => error)) as { getResponse: () => unknown };
+			return (refused.getResponse() as { issues: { code: string }[] }).issues[0]?.code;
+		};
+		const automatic = {
+			eInvoicePath: 'irpDirect' as const,
+			eWayBillPath: 'manual' as const,
+			eWayBillWithEInvoice: true,
+			eInvoiceEnabledFrom: null,
+			eWayBillThresholdINR: 50_000,
+		};
+		expect(await code(service.saveSettings(automatic, null, 'usr_1'))).toBe(
+			'edoc_path_needs_tested_keys:irpDirect',
+		);
+		expect(await code(service.saveKeys({ ...irisKeys, publicKeyPem: undefined }, 'usr_1'))).toBe(
+			'edoc_keys_incomplete',
+		);
+		expect(await code(service.test('irpDirect', 'usr_1'))).toBe('edoc_keys_needed');
+		expect(await code(setup({ keysAvailable: false }).service.saveKeys(irisKeys, 'usr_1'))).toBe(
+			'edoc_keys_key_missing',
+		);
 	});
 
 	it('records a failed Test with its reason and keeps the path by hand', async () => {
@@ -358,10 +459,24 @@ describe('e-invoice and e-way bill settings (addendum 2)', () => {
 		// Above it, the law alone decides while no portal date is recorded.
 		const { service } = setup();
 		expect(await service.eInvoiceEnabled('2026-11-23')).toBe(true);
-		expect(await service.eInvoiceDuty('2026-11-23')).toEqual({ applies: true, reportWithinDays: null });
+		expect(await service.eInvoiceDuty('2026-11-23')).toEqual({
+			applies: true,
+			reportWithinDays: null,
+			turnoverConfirmed: true,
+			limitINR: 50_000_000,
+			since: '2017-18',
+			missingYears: [],
+		});
 		// No rule data or company to read, or no profile saved yet: the law can't be read as applying.
 		const unread = new EDocsService({} as never, {} as never, {} as never, {} as never, {} as never);
-		expect(await unread.eInvoiceDuty('2026-11-23')).toEqual({ applies: false, reportWithinDays: null });
+		expect(await unread.eInvoiceDuty('2026-11-23')).toEqual({
+			applies: false,
+			reportWithinDays: null,
+			turnoverConfirmed: false,
+			limitINR: null,
+			since: null,
+			missingYears: [],
+		});
 		const noProfile = new EDocsService(
 			{} as never,
 			{} as never,
@@ -432,6 +547,7 @@ describe('e-invoice and e-way bill settings (addendum 2)', () => {
 				signedQr: IRN_RESULT.signedQr,
 				source: 'api',
 			},
+			invoice: INVOICE,
 		});
 		expect(sent[0]).toMatchObject({ DocDtls: { No: 'TI/26-27/000001', Dt: '23/11/2026' } });
 		// The e-way bill's path is by hand here: no connection, so no reason beside it.
@@ -478,5 +594,64 @@ describe('e-invoice and e-way bill settings (addendum 2)', () => {
 		const active = repo.docs.filter((d) => d.status === 'active');
 		expect(active).toHaveLength(1);
 		expect(active[0]).toMatchObject({ documentId: 'ti_1', documentNumber: 'TI/26-27/000001', valueINR: 21_000 });
+	});
+
+	it('records an IRN against the invoice it was made for, when another person’s is recorded at that moment', async () => {
+		const second = { ...INVOICE, id: 'ti_2', number: 'TI/26-27/000002' };
+		const invoices = [INVOICE, second];
+		const { service, repo, bridge, sent } = setup({ invoices, generate: async () => IRN_RESULT });
+		await connectIris(service);
+		const line = { lineId: 'a', productId: 'p1', title: { en: 'Saree' }, sku: 'S1', quantity: 2 };
+		const mumbai = {
+			...{ fullName: 'Rang Mahal', line1: 'Linking Road', city: 'Mumbai', state: 'Maharashtra' },
+			...{ postalCode: '400050', country: 'IN', gstStateCode: '27' },
+		};
+		const paid = { unitPriceINR: 21_000, unitPricePaid: 21_000, lineTotalINR: 42_000, lineTotalPaid: 42_000 };
+		const stored = Order.parse({
+			...(order as object),
+			currency: 'INR',
+			lines: [{ ...line, ...paid }],
+			subtotalINR: 42_000,
+			subtotalPaid: 42_000,
+			totalINR: 42_000,
+			totalPaid: 42_000,
+			status: 'packed',
+			paymentStatus: 'paid',
+			addresses: { billing: mumbai, delivery: mumbai },
+		});
+		const theirs = { ...IRN_RESULT, irn: 'b'.repeat(64), source: 'manual', by: 'adm_2', at: IRN_RESULT.ackDate };
+		const without = service.invoicesWithoutIrn.bind(service);
+		vi.spyOn(service, 'invoicesWithoutIrn').mockImplementationOnce(async (issued) => {
+			const waiting = await without(issued);
+			await service.recordForOrder(
+				{ ...stored, eInvoice: theirs } as Order,
+				'eInvoice',
+				'manual',
+				'adm_2',
+				INVOICE,
+			);
+			return waiting;
+		});
+		const none = undefined as never;
+		const orders = new AdminOrdersService(
+			{ findById: async () => stored, update: async (next: Order) => next } as never,
+			...([none, none, none, none, none, none] as const),
+			eInvoicePortFrom({ connected: () => true, raise: bridge.raise.bind(bridge) } as never),
+			...([none, none, none] as const),
+			{ withTransaction: (work: (context: object) => unknown) => work({}) } as never,
+			...([none, null, null] as const),
+			service,
+			{ issueBeforeDispatch: async () => undefined, currentFor: async () => second } as never,
+			...([undefined, undefined, undefined, undefined, undefined, undefined] as const),
+			{ listForOrder: async () => invoices } as never,
+		);
+		const answer = await orders.raise('ord_1', 'eInvoice', { id: 'adm_1', name: 'Staff' });
+		expect(answer.outcome).toBe('raised');
+		expect(sent).toMatchObject([{ DocDtls: { No: second.number } }]);
+		const kept = repo.docs.filter((one) => one.status === 'active');
+		expect(kept.map((one) => [one.documentNumber, one.irn])).toEqual([
+			[INVOICE.number, theirs.irn],
+			[second.number, IRN_RESULT.irn],
+		]);
 	});
 });

@@ -16,6 +16,7 @@ import { API_TAGS } from '../openapi-tags';
 import { DocumentFormatsService } from './document-formats.service';
 import { DocumentSignaturesService } from './document-signatures.service';
 import { NotPlaceBound } from '../locations/place.decorator';
+import { AddsOnce } from '../common/once/adds-once.decorator';
 
 /** Settings › Document formats and the format builder (bundle builder brief F01–F05, approved 2026-11-22). */
 @ApiTags(API_TAGS.settings)
@@ -24,8 +25,8 @@ import { NotPlaceBound } from '../locations/place.decorator';
 @Controller('admin/document-formats')
 export class DocumentFormatsController {
 	constructor(
-		private readonly formats: DocumentFormatsService,
-		private readonly signatures: DocumentSignaturesService,
+		readonly formats: DocumentFormatsService,
+		readonly signatures: DocumentSignaturesService,
 	) {}
 
 	@Get('signatures')
@@ -40,6 +41,9 @@ export class DocumentFormatsController {
 	}
 
 	@Post('signatures')
+	@AddsOnce<DocumentFormatsController>('documentSignature', ({ signatures }, { id, principal }) =>
+		signatures.saved(id, principal),
+	)
 	@HttpCode(200)
 	@RequirePermissions('setting.edit')
 	@ApiOperation({
@@ -87,6 +91,7 @@ export class DocumentFormatsController {
 	}
 
 	@Post()
+	@AddsOnce<DocumentFormatsController>('documentFormat', ({ formats }, { id }) => formats.one(id))
 	@HttpCode(200)
 	@RequirePermissions('setting.edit')
 	@ApiOperation({ operationId: 'createDocumentFormat', summary: 'Make new layout: from our format or blank' })
@@ -109,6 +114,7 @@ export class DocumentFormatsController {
 	}
 
 	@Post(':id/duplicate')
+	@AddsOnce<DocumentFormatsController>('documentFormat', ({ formats }, { id }) => formats.one(id))
 	@HttpCode(200)
 	@RequirePermissions('setting.edit')
 	@ApiOperation({ operationId: 'duplicateDocumentFormat', summary: 'Copy a format, switched off' })
@@ -144,8 +150,8 @@ export class DocumentFormatsController {
 		operationId: 'deleteDocumentFormat',
 		summary: 'Delete a format not in use, when the document keeps another',
 	})
-	remove(@Param('id') id: string) {
-		return this.formats.remove(id);
+	remove(@Param('id') id: string, @Principal() principal: AuthenticatedPrincipal | undefined) {
+		return this.formats.remove(id, principal?.userId ?? 'admin');
 	}
 
 	@Post(':id/preview')

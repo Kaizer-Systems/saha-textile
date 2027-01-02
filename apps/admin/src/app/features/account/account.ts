@@ -15,6 +15,7 @@ import {
 	NgbNavOutlet,
 } from '@ng-bootstrap/ng-bootstrap';
 
+import { refusalKey } from '@core/admin-users/refusals';
 import { AdminAuthGateway, type AdminSecurityState, type AdminSessionSummary } from '@core/auth/auth-gateway';
 import { AdminDatePipe } from '@core/i18n/admin-date.pipe';
 import { AuthStore } from '@core/state/auth.store';
@@ -27,6 +28,7 @@ import { FormFields } from '@shared/ui/form-fields/form-fields';
 import { ImageUpload } from '@shared/ui/image-upload/image-upload';
 import { ConfirmationModal } from '@shared/ui/modal/confirmation-modal/confirmation-modal';
 import { PinPad } from '@shared/ui/pin-pad/pin-pad';
+import { saidRefusal } from '@shared/util/said-refusals';
 import { CustomValidators } from '@shared/validators/password-match';
 
 /** Owner lock 2026-06-29 / UX lock 2026-07-23. Mirrors the login screen rather than redefining. */
@@ -37,6 +39,8 @@ type SecurityView = 'credential_status' | 'pin' | 'password';
 
 /** Owner lock 2026-06-29. The server is the authority; this only spares a round-trip. */
 const PASSWORD_MIN_LENGTH = 12;
+/** The longest password the API takes, a new one and the one in use alike. */
+const PASSWORD_MAX_LENGTH = 256;
 
 @Component({
 	selector: 'app-account',
@@ -76,6 +80,7 @@ export class Account {
 	public securityForm: FormGroup;
 	public securityPasswordForm: FormGroup;
 	public isBrowser: boolean;
+	public readonly passwordMaxLength = PASSWORD_MAX_LENGTH;
 
 	constructor() {
 		const platformId = inject(PLATFORM_ID);
@@ -96,7 +101,11 @@ export class Account {
 		this.securityPasswordForm = this.formBuilder.group(
 			{
 				current_password: new FormControl('', [Validators.required]),
-				password: new FormControl('', [Validators.required, Validators.minLength(PASSWORD_MIN_LENGTH)]),
+				password: new FormControl('', [
+					Validators.required,
+					Validators.minLength(PASSWORD_MIN_LENGTH),
+					Validators.maxLength(PASSWORD_MAX_LENGTH),
+				]),
 				password_confirmation: new FormControl('', [Validators.required]),
 			},
 			{ validator: CustomValidators.MatchValidator('password', 'password_confirmation') },
@@ -231,6 +240,7 @@ export class Account {
 	savePin(): void {
 		this.securityForm.markAllAsTouched();
 		if (!this.securityForm.valid || !this.pinReady() || this.securityBusy()) return;
+		if (this.currentPasswordWrong(this.securityForm)) return;
 
 		this.securityError.set(null);
 		this.securityBusy.set(true);
@@ -258,6 +268,7 @@ export class Account {
 			this.securityForm.markAllAsTouched();
 			return;
 		}
+		if (this.currentPasswordWrong(this.securityForm)) return;
 
 		this.securityError.set(null);
 		this.securityBusy.set(true);
@@ -277,6 +288,7 @@ export class Account {
 	changeAdminPassword(): void {
 		this.securityPasswordForm.markAllAsTouched();
 		if (!this.securityPasswordForm.valid || this.securityBusy()) return;
+		if (this.currentPasswordWrong(this.securityPasswordForm)) return;
 
 		this.securityError.set(null);
 		this.securityBusy.set(true);
@@ -298,6 +310,25 @@ export class Account {
 			});
 	}
 
+	/** The form itself stops a short password, so the line under its box says why. */
+	get newPasswordTooShort(): boolean {
+		const box = this.securityPasswordForm.controls['password'];
+		return box.touched && !!box.errors?.['minlength'];
+	}
+
+	/** And a password longer than the API takes: said, never cut short. */
+	get newPasswordTooLong(): boolean {
+		const box = this.securityPasswordForm.controls['password'];
+		return box.touched && !!box.errors?.['maxlength'];
+	}
+
+	/** No password is longer than the API takes, so a longer current one is simply wrong: said here and never sent. */
+	private currentPasswordWrong(form: FormGroup): boolean {
+		if (form.controls['current_password'].value.length <= PASSWORD_MAX_LENGTH) return false;
+		this.securityError.set(this.transloco.translate('current_password_is_incorrect'));
+		return true;
+	}
+
 	get securityPasswordMatchError() {
 		return (
 			this.securityPasswordForm?.getError('mismatch') &&
@@ -313,6 +344,12 @@ export class Account {
 	}
 
 	private reportSecurityError(error: HttpErrorResponse): void {
+		const key = refusalKey(error);
+		const words = key ? this.transloco.translate(key) : saidRefusal(error, this.transloco);
+		if (words) {
+			this.securityError.set(words);
+			return;
+		}
 		const issue = error.error?.error?.issues?.[0]?.message;
 		if (issue) {
 			this.securityError.set(issue);

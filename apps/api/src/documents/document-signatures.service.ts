@@ -28,12 +28,15 @@ import {
 	type DocumentSignatureRepository,
 	type RoleRepository,
 	type StoragePort,
+	type TransactionContext,
+	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 import { randomUUID } from 'node:crypto';
 
 import { AccessService } from '../access/access.service';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { accountsRefusal } from '../ledger/accounts-refusal';
+import { STEPS_BY_HAND } from '../infra/steps-by-hand';
 import {
 	ADMIN_USER_REPOSITORY,
 	ADMIN_USER_ROLE_ASSIGNMENT_REPOSITORY,
@@ -42,7 +45,13 @@ import {
 	DOCUMENT_SIGNATURE_REPOSITORY,
 	ROLE_REPOSITORY,
 	STORAGE_PORT,
+	TRANSACTION_MANAGER,
 } from '../infra/tokens';
+import { addingOnce, onceId } from '../common/once/adding-once';
+import { stillThere } from '../common/once/still-there';
+
+/** So many signatures' pictures stay in memory, the ones read last: the shop has a handful. Another is read again when a print needs it. */
+const MOST_IMAGES = 20;
 
 /** Where a saved signature's file lives: private storage, never a public address like product photos. */
 export const signatureKey = (id: string) => `document-signatures/${id}.png`;
@@ -56,7 +65,7 @@ const signed = (block: DocumentBlock) => block.fields.some((field) => SIGNATORY_
  */
 @Injectable()
 export class DocumentSignaturesService {
-	/** Saved files never change, so a print reads each once. */
+	/** Saved files never change, so a print reads each once, as long as it is among the last ones. */
 	private readonly images = new Map<string, string>();
 
 	constructor(
@@ -75,6 +84,8 @@ export class DocumentSignaturesService {
 		@Optional()
 		@Inject(AccessService)
 		private readonly access: Pick<AccessService, 'isAdministrator'> | null = null,
+		/** Not optional where the app wires it. */
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort = STEPS_BY_HAND,
 	) {}
 
 	/** A super admin holds the active Administrator role (never the coarse session role). */
@@ -104,7 +115,8 @@ export class DocumentSignaturesService {
 		const bytes = Uint8Array.from(Buffer.from(body.png, 'base64'));
 		const refusal = signatureRefusal(bytes);
 		if (refusal) throw new BadRequestException(accountsRefusal(`document_signature_${refusal}`));
-		const id = `dsg_${randomUUID()}`;
+		// The same save has the same id each time it is tried, so its file is written again and never a second one.
+		const id = `dsg_${onceId('documentSignature')}`;
 		await this.storage.upload({
 			key: signatureKey(id),
 			body: bytes,
@@ -113,18 +125,33 @@ export class DocumentSignaturesService {
 			cacheControl: 'private, max-age=31536000, immutable',
 		});
 		const user = await this.admins.findById(by).catch(() => null);
-		const saved = await this.signatures.create(
-			DocumentSignature.parse({
-				id,
-				name: body.name,
-				title: body.title,
-				savedAt: new Date().toISOString(),
-				savedBy: by,
-				savedByName: user?.displayName || user?.email || '',
-			}),
+		const signature = DocumentSignature.parse({
+			id,
+			name: body.name,
+			title: body.title,
+			savedAt: new Date().toISOString(),
+			savedBy: by,
+			savedByName: user?.displayName || user?.email || '',
+		});
+		// The file is there before its record, so no signature ever points at a file that isn't.
+		const { name, title } = body;
+		await addingOnce(
+			this.transactions,
+			'documentSignature',
+			async (context) => {
+				await this.signatures.create(signature);
+				await this.log(context, by, 'document_format.signature.save', id, { name, title });
+			},
+			() => ({ id }),
 		);
-		await this.log(by, 'document_format.signature.save', id, { name: body.name, title: body.title });
-		return this.view(saved, []);
+		return this.view(signature, []);
+	}
+
+	/** A signature that was saved, as it is now, for a super admin: the second answer to the save that added it. */
+	async saved(id: string, principal: AuthenticatedPrincipal | undefined): Promise<DocumentSignatureView> {
+		await this.superAdmin(principal);
+		const [row, formats] = await Promise.all([this.signatures.findById(id), this.formats.list()]);
+		return this.view(stillThere(row), formats);
 	}
 
 	/** Stamps a saved signature on a format's signature block, or takes it off; the block keeps when each began. */
@@ -152,20 +179,18 @@ export class DocumentSignaturesService {
 					}
 				: item,
 		);
-		const saved = await this.formats.update({ ...format, blocks, updatedBy: by }, format.version);
-		if (!saved) throw new ConflictException(accountsRefusal('document_format_changed'));
-		await this.log(
-			by,
-			body.signatureId ? 'document_format.signature.use' : 'document_format.signature.remove',
-			format.id,
-			{
+		const action = body.signatureId ? 'document_format.signature.use' : 'document_format.signature.remove';
+		return this.transactions.withTransaction(async (context) => {
+			const saved = await this.formats.update({ ...format, blocks, updatedBy: by }, format.version, context);
+			if (!saved) throw new ConflictException(accountsRefusal('document_format_changed'));
+			await this.log(context, by, action, format.id, {
 				doc: format.doc,
 				format: format.name,
 				blockId: body.blockId,
 				signatureId: body.signatureId,
-			},
-		);
-		return saved;
+			});
+			return saved;
+		});
 	}
 
 	/**
@@ -186,6 +211,7 @@ export class DocumentSignaturesService {
 		try {
 			const src = `data:image/png;base64,${Buffer.from(await this.storage.download(signatureKey(id))).toString('base64')}`;
 			this.images.set(id, src);
+			if (this.images.size > MOST_IMAGES) this.images.delete(this.images.keys().next().value as string);
 			return src;
 		} catch {
 			return null;
@@ -209,22 +235,32 @@ export class DocumentSignaturesService {
 		return principal.userId;
 	}
 
-	private async log(by: string, action: string, entityId: string, metadata: Record<string, unknown>): Promise<void> {
-		await this.audit.append({
-			id: `aud_${randomUUID()}`,
-			actorUserId: by,
-			targetUserId: null,
-			audience: 'admin',
-			action,
-			entityType: 'document_format',
-			entityId,
-			severity: 'info',
-			retentionTier: 'books',
-			diffs: [],
-			metadata,
-			requestId: null,
-			ipHash: null,
-			createdAt: new Date().toISOString(),
-		} as never);
+	/** The save's line in the edit log, in the save's own step. */
+	private async log(
+		context: TransactionContext,
+		by: string,
+		action: string,
+		entityId: string,
+		metadata: Record<string, unknown>,
+	): Promise<void> {
+		await this.audit.append(
+			{
+				id: `aud_${randomUUID()}`,
+				actorUserId: by,
+				targetUserId: null,
+				audience: 'admin',
+				action,
+				entityType: 'document_format',
+				entityId,
+				severity: 'info',
+				retentionTier: 'books',
+				diffs: [],
+				metadata,
+				requestId: null,
+				ipHash: null,
+				createdAt: new Date().toISOString(),
+			} as never,
+			context,
+		);
 	}
 }

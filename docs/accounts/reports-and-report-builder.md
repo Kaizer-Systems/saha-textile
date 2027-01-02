@@ -3,7 +3,7 @@ title: Reports and the report builder
 description: The reports library on Accounts › Reports, the report builder with its sources, fields, conditions, groups, totals and pivot, saved reports and who may open them, and the reports for outstanding, the audit trail, stock verification, cash flow, ratios and the trial balance.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-26'
+last_verified: '2027-01-02'
 search_keywords: reports library report builder custom report dataset source ledger lines invoice lines invoices credit notes margin payments audit trail columns filters conditions all any none group by totals sort sum count average distinct date groups pivot columns shelf save as template saved report folder share roles moving period preview export trial balance cash flow ratios outstanding ageing debtors creditors audit report chips stock verification CARO customer money we hold cash paid above the limit not deductible 40A(3)
 source_of_truth:
     - packages/contracts/src/reports.ts
@@ -94,7 +94,7 @@ Under the groups, the library shows one card per folder of saved reports this pe
 
 The order lines and orders sources have a **Salesman** column, the name a counter bill keeps for its salesman (empty on other orders). **Sales by salesman** is a report on `orders` grouped by Salesman, with Sales, Pieces and the order count as its figures; add Month under Columns to spread it by month, or a condition on the sales channel to keep counter bills only. It is saved, shared and exported like any other report ([Sales commission](./sales-commission.md#reports)).
 
-A credit note's quantities and amounts are negative, so a report of invoices and credit notes nets them. The last seven sources are read from the Insights summaries; how they are kept is in [Insights](../admin/insights.md#the-accounts-report-builder-as-a-pivot). "Insights › Reports" means the person holds `insights.index` and their role sees the Insights **Reports** tab.
+A credit note's quantities and amounts are negative, so a report of invoices and credit notes nets them. A commercial credit note (`commercialCreditNote`, one issued after the last day to lower GST) takes off its value and no tax. The last seven sources are read from the Insights summaries; how they are kept is in [Insights](../admin/insights.md#the-accounts-report-builder-as-a-pivot). "Insights › Reports" means the person holds `insights.index` and their role sees the Insights **Reports** tab.
 
 ### 2 · Columns
 
@@ -208,7 +208,7 @@ A starting report cannot be changed or deleted (`report_definition_built_in`). S
 
 ## Trial balance
 
-Accounts › Reports › **Trial balance** shows each ledger's balance as at a day up to today ([which days](./general-ledger.md#the-days-a-person-gives-the-books)), debit or credit, at **Group level** or for **Every ledger**, for the whole business or one location. Zero balances are left out, and total debits equal total credits.
+Accounts › Reports › **Trial balance** shows each ledger's balance as at a day up to today ([which days](./general-ledger.md#the-days-a-person-gives-the-books)), debit or credit, at **Group level** or for **Every ledger**, for the whole business or one location. Zero balances are left out, and total debits equal total credits. When the accounts or their balances can't be read, **Try again** stands in place of the table.
 
 The figures are the year's: income and expense ledgers show the year so far, and earlier years' profit sits in the profit and loss account. The year is the company's books year, counted from the first day that Settings › Company's **Financial year starts in** gives for the day asked. On a financial year's last day the trial balance shows the books before closing: the voucher that moves the year's profit is left out, as the closing entries are, and the answer says so (`beforeClosing`). The page then shows a line above the table: the figures are the books before closing, and the balances on Accounts › Ledgers include that voucher.
 
@@ -259,17 +259,19 @@ Accounts › Reports › **Audit report** lists every change across the books in
 
 The chips narrow the list, each with its count:
 
-| Chip        | A change falls under it when                                                        |
-| ----------- | ----------------------------------------------------------------------------------- |
-| All         | Always                                                                              |
-| Edits       | Its action ends in update, edit or save                                             |
-| Backdated   | It is dated before the day it was made                                              |
-| Cancelled   | Its action cancels, voids or reverses                                               |
-| Unlocks     | It makes a month's lock looser, unlocks a document, or takes a return's filing back |
-| Take-overs  | Someone took a document over from another person                                    |
-| Super admin | A person who holds the Administrator role made it                                   |
+| Chip        | A change falls under it when                                                                                                                                                      |
+| ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| All         | Always                                                                                                                                                                            |
+| Edits       | Its action ends in update, edit or save                                                                                                                                           |
+| Backdated   | It was keyed later than its kind's level in Settings › Date rules, or its parcel left before its invoice; a change whose day has no level: it is dated before the day it was made |
+| Cancelled   | Its action cancels, voids or reverses                                                                                                                                             |
+| Unlocks     | It makes a month's lock looser, unlocks a document, or takes a return's filing back                                                                                               |
+| Take-overs  | Someone took a document over from another person                                                                                                                                  |
+| Super admin | A person who holds the Administrator role made it                                                                                                                                 |
 
 A parcel's row reads the parcel, the day it left or came, and, where it left before its tax invoice was made, that invoice with its day and the GST of the parcel's pieces ([The day a parcel left](../business-flows/order-fulfilment.md#the-day-a-parcel-left)).
+
+Under **Backdated** a line says so and opens the levels. The entries themselves, for the accountant to look at once, are on [Accounts › Keyed late](./keyed-late.md).
 
 The search box matches the person, the action, the record and the change. **Export** saves every matching row. One report reads at most 10,000 audit records; narrow the period beyond that.
 
@@ -279,7 +281,7 @@ The audit report and the report builder's audit trail source differ in reach: th
 
 Accounts › Reports › **Stock verification (CARO 3(ii)(a))** lists each stock count posted in a period by class of stock: pieces, and fabric by the metre. Each class shows the book quantity, the counted quantity, the difference, its share of the book quantity and its value at cost. A class whose difference reaches the line in force is marked for the auditor's report.
 
-Whether the order applies to the company's year, and the line itself, are read from `RS-CARO` on the year's last day ([Tax rule sets](./tax-rule-sets.md#rs-stock-rs-caro-rs-years-rs-labour)). Where it does not apply, the page says why and lists no counts. The report filters and exports by location. See [Year close](./year-close.md#reports-for-the-auditor).
+Whether the order applies to the company's year, and the line itself, are read from `RS-CARO` on the year's last day ([Tax rule sets](./tax-rule-sets.md#rs-stock-rs-caro-rs-years-rs-labour)). Where it does not apply, the page says why and lists no counts. The report filters and exports by location. Its two days are picked, from the eve of the books to today, and it opens on the books year so far. See [Year close](./year-close.md#reports-for-the-auditor).
 
 ## Customer money we hold
 
@@ -392,7 +394,7 @@ The answer is a `ReportTable`: `columns` (key and type), `rows`, `totals`, `coun
 
 ## Collections
 
-Saved reports are kept in `reportDefinitions`, one document per report with its `spec`, folder, sharing and a `version` that guards against two people saving at once. Nothing else on this page is stored: every report is worked out from the books when it is asked for.
+Saved reports are kept in `reportDefinitions`, one document per report with its `spec`, folder, sharing and a `version` that guards against two people saving at once. Its maker is named as they are called now; the name kept with it shows only once the account is gone. Nothing else on this page is stored: every report is worked out from the books when it is asked for.
 
 ## Extending
 

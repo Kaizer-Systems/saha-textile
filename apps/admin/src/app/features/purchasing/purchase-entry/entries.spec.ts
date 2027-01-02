@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import { shippedWords } from '@core/accounts/shipped-words.testing';
+
 import { freightRate } from './entry-form';
 import { dateNotes, entryWrite, lineFromItem, lineProblem, lineWrite, previewEntry, warningText } from './entry-lines';
 import { toEntryRow } from './entry-list';
@@ -172,23 +174,14 @@ describe('bill lines (p06)', () => {
 		expect(write.printedTotalINR).toBe(184150);
 	});
 
-	it('refuses a date inside closed books and warns on odd dates', () => {
-		expect(
-			dateNotes({
-				billDate: '2026-10-30',
-				goodsReceivedOn: '2026-11-02',
-				today: '2026-11-17',
-				booksClosedUpTo: '2026-10-31',
-			}).refusal?.key,
-		).toBe('books_closed_up_to');
-		expect(
-			dateNotes({
-				billDate: '2026-12-30',
-				goodsReceivedOn: '2026-11-02',
-				today: '2026-11-17',
-				booksClosedUpTo: null,
-			}).warnings,
-		).toEqual(['bill_dated_in_future', 'goods_long_before_bill']);
+	it('warns on odd dates', () => {
+		const today = '2026-11-17';
+		expect(dateNotes({ billDate: '2026-12-30', goodsReceivedOn: '2026-11-02', today })).toEqual([
+			'bill_dated_in_future',
+			'goods_long_before_bill',
+		]);
+		expect(dateNotes({ billDate: '2026-10-30', goodsReceivedOn: '2026-11-02', today })).toEqual([]);
+		expect(dateNotes({ billDate: '2026-10-30', goodsReceivedOn: '', today })).toEqual([]);
 	});
 
 	it('words each warning from its code and values', () => {
@@ -197,6 +190,16 @@ describe('bill lines (p06)', () => {
 			warningText({ code: 'price_jump', values: { risePct: 14, lastPriceINR: 10000 } }, t, money, 'PE/9'),
 		).toBe('warn_price_jump_entry:{"pct":14,"price":"₹10000","entry":"PE/9"}');
 		expect(warningText({ code: 'not_ordered', values: {} }, t, money)).toBe('warn_not_ordered');
+	});
+
+	it('words an odd date before posting as the form does, in both languages', () => {
+		for (const lang of ['en', 'bn'] as const) {
+			const words = shippedWords(lang, /^(warn_|bill_dated_in_future$|goods_long_before_bill$)/);
+			const said = (code: 'bill_in_future' | 'date_order') =>
+				warningText({ code, values: {} }, (key) => words[key] ?? `no words: ${key}`, String);
+			expect(said('bill_in_future')).toBe(words['bill_dated_in_future']);
+			expect(said('date_order')).toBe(words['goods_long_before_bill']);
+		}
 	});
 });
 

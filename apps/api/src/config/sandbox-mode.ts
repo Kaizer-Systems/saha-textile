@@ -12,6 +12,7 @@ const CCAVENUE_TEST_HOSTS = new Set(['test.ccavenue.com', 'apitest.ccavenue.com'
 const LIVE_ONLY_KEYS = [
 	{ name: 'MSG91_AUTH_KEY', why: 'messages go to the outbox, never to MSG91' },
 	{ name: 'GOOGLE_MAIL_CLIENT_SECRET', why: 'no Gmail mailbox is ever connected in the sandbox' },
+	{ name: 'GOOGLE_CONTACT_MAIL_KEY', why: 'no Contact Us message leaves the sandbox' },
 	{ name: 'CLOUDFLARE_PURGE_TOKEN', why: 'the sandbox never purges the shop’s CDN' },
 	{ name: 'RESEND_API_KEY', why: 'mail goes to the outbox' },
 ] as const;

@@ -37,6 +37,7 @@ import {
 	type ChartOfAccounts,
 	type ExpenseBill,
 	type ExpenseBillForm,
+	type FixedAsset,
 	ExpenseBillEditRequest,
 	ExpenseBillCancelRequest,
 	ExpenseBillListQuery,
@@ -65,7 +66,6 @@ import {
 	expenseBillPosting,
 	addDays,
 	expenseBillTotals,
-	foreignPaymentPosting,
 	IMPORT_OF_SERVICES,
 	importChoiceOf,
 	importRateLines,
@@ -81,7 +81,6 @@ import {
 	toPaise,
 	VOUCHER_TITLES,
 	supplierCreditNotePosting,
-	supplierPaymentPosting,
 	termsOn,
 	type CompanyRepository,
 	type CurrencyRepository,
@@ -104,11 +103,12 @@ import { AccountsTemplatesService } from '../accounts-templates/accounts-templat
 import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, meets, type AuthenticatedPrincipal } from '../auth/session.guard';
 import { codedRefusal } from '../common/coded-refusal';
+import { addingOnce } from '../common/once/adding-once';
+import { AddsOnce } from '../common/once/adds-once.decorator';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { checkDay, type DayChecks } from '../date-rules/check-day';
 import { DateRulesModule } from '../date-rules/date-rules.module';
 import { DateRulesService } from '../date-rules/date-rules.service';
-import { stamped } from '../date-rules/date-stamp';
 import { billPaidFacts } from '../date-rules/records-books';
 import { gstLaw } from '../gst/gst-law-entries';
 import { GstLocations } from '../gst/gst-locations';
@@ -127,6 +127,7 @@ import { accountsRefusal } from '../ledger/accounts-refusal';
 import { EditLogService } from '../ledger/edit-log';
 import { LedgerModule } from '../ledger/ledger.module';
 import { LedgerService } from '../ledger/ledger.service';
+import { billPaymentLines } from '../ledger/paid-before-bill';
 import { TdsService } from '../ledger/tds.service';
 import { API_TAGS } from '../openapi-tags';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
@@ -187,7 +188,15 @@ export class ExpenseBillsService {
 		@Inject(LedgerService)
 		private readonly ledger: Pick<
 			LedgerService,
-			'post' | 'voucherByKey' | 'chart' | 'attachmentLinks' | 'reverseByKey' | 'undoHold' | 'undoByKeys'
+			| 'post'
+			| 'voucherByKey'
+			| 'chart'
+			| 'attachmentLinks'
+			| 'reverseByKey'
+			| 'undoHold'
+			| 'undoByKeys'
+			| 'ensureRoleLedger'
+			| 'ledgerName'
 		>,
 		@Inject(DocumentNumbersService)
 		private readonly numbers: Pick<DocumentNumbersService, 'issue' | 'issueMoney' | 'registrationAt'>,
@@ -208,7 +217,10 @@ export class ExpenseBillsService {
 		/** H5: equipment on a bill goes to Accounts › Fixed assets. */
 		@Optional()
 		@Inject(AssetsService)
-		private readonly assets: Pick<AssetsService, 'assetLedgerFor' | 'fromBill' | 'cancelWithBill'> | null = null,
+		private readonly assets: Pick<
+			AssetsService,
+			'assetLedgerFor' | 'forBill' | 'addForBill' | 'cancelWithBill'
+		> | null = null,
 		/**
 		 * Owner lock 12 Dec 2026: the GST rates a line can carry are RS-GST rule data, by the supplier's bill date. Not
 		 * optional to the API: a missing provider stops the start, so a wiring mistake can never switch the rate check
@@ -480,9 +492,14 @@ export class ExpenseBillsService {
 	/**
 	 * A draft, saved with its keys in the bill register in one transaction: the same supplier bill cannot also stand
 	 * as another expense bill, a purchase entry or a petty cash bill (A-28, A-68). A key another document holds is
-	 * refused in words before the write, and by the unique index when two saves race.
+	 * refused in words before the write, and by the unique index when two saves race. `alongside` is what the one who makes the
+	 * bill saves of it, in the same step: the fee invoice it is the bill of.
 	 */
-	async create(write: ExpenseBillWrite, now = new Date()): Promise<ExpenseBill> {
+	async create(
+		write: ExpenseBillWrite,
+		now = new Date(),
+		alongside: (bill: ExpenseBill, context: TransactionContext) => Promise<void> = async () => {},
+	): Promise<ExpenseBill> {
 		const figures = await this.worked(write);
 		const at = now.toISOString();
 		const draft: ExpenseBill = {
@@ -504,13 +521,18 @@ export class ExpenseBillsService {
 		};
 		const keys = await this.paperKeys(draft);
 		await this.register.refuseIfSeen(keys, null);
-		return this.transactions
-			.withTransaction(async (context) => {
+		const adding = addingOnce(
+			this.transactions,
+			'expenseBill',
+			async (context) => {
 				const saved = await this.bills.save(draft, null, context);
 				await this.register.hold(this.holderOf(saved), keys, context, now);
+				await alongside(saved, context);
 				return saved;
-			})
-			.catch(this.register.rethrow(null));
+			},
+			({ id, billNumber }) => ({ id, number: billNumber }),
+		);
+		return adding.catch(this.register.rethrow(null));
 	}
 
 	private async saved(bill: ExpenseBill, version: number, context?: Parameters<ExpenseBillRepository['save']>[2]) {
@@ -556,31 +578,40 @@ export class ExpenseBillsService {
 	}
 
 	/**
-	 * H5: once posted, each asset line joins the register at its cost (the taxable value, with the tax when its credit is
-	 * blocked), its purchase already in the books through the bill.
+	 * H5: each asset line of a bill as the register will take it: at its cost (the taxable value, with the tax when its
+	 * credit is blocked), its purchase coming into the books through the bill. Judged before the bill is posted, so a
+	 * line the register refuses leaves the bill a draft.
 	 */
-	private async registerAssets(bill: ExpenseBill, principal: AuthenticatedPrincipal | undefined, now: Date) {
-		const made: NonNullable<ExpenseBill['assets']> = [];
-		for (const [index, line] of bill.lines.entries()) {
-			if (!line.asset || !this.assets) continue;
-			const blocked = line.credit === 'blocked' ? Math.round(line.taxableINR * line.gstRatePct) / 100 : 0;
-			const asset = await this.assets.fromBill(
+	private async equipmentOf(bill: ExpenseBill, principal: AuthenticatedPrincipal | undefined, now: Date) {
+		const equipment: {
+			line: number;
+			save: (number: string, context: TransactionContext) => Promise<FixedAsset>;
+		}[] = [];
+		const register = this.assets;
+		if (!register) return equipment;
+		for (const [line, { asset, ...bought }] of bill.lines.entries()) {
+			if (!asset) continue;
+			if (bought.taxableINR <= 0) throw refuse('expense_bill_asset_no_cost');
+			const blocked = bought.credit === 'blocked' ? Math.round(bought.taxableINR * bought.gstRatePct) / 100 : 0;
+			const judged = await register.forBill(
 				{
-					name: line.what,
-					categoryKey: line.asset.categoryKey,
-					locationId: line.asset.locationId ?? bill.locationId,
-					costINR: roundMoney(line.taxableINR + blocked),
-					putToUseOn: line.asset.putToUseOn,
-					inputGst: line.credit === 'blocked' ? 'blocked' : 'claimed',
-					// A posted bill has its number.
-					reference: [bill.number, bill.supplierName].filter(Boolean).join(' · '),
+					name: bought.what,
+					categoryKey: asset.categoryKey,
+					locationId: asset.locationId ?? bill.locationId,
+					costINR: roundMoney(bought.taxableINR + blocked),
+					putToUseOn: asset.putToUseOn,
+					inputGst: bought.credit === 'blocked' ? 'blocked' : 'claimed',
 				},
 				principal,
 				now,
 			);
-			made.push({ id: asset.id, tag: asset.tag, line: index });
+			equipment.push({
+				line,
+				save: (number, context) =>
+					register.addForBill(judged, [number, bill.supplierName].filter(Boolean).join(' · '), now, context),
+			});
 		}
-		return made;
+		return equipment;
 	}
 
 	/**
@@ -593,11 +624,12 @@ export class ExpenseBillsService {
 		id: string,
 		principal: AuthenticatedPrincipal | undefined,
 		now = new Date(),
-		choice: LateDocumentChoice = { bookOn: null },
+		/** `dayListed`: its day was typed, and is listed when late, with the fee invoice the bill was made from. */
+		choice: LateDocumentChoice & { dayListed?: boolean } = { bookOn: null },
 	): Promise<ExpenseBill> {
 		const bill = await this.get(id);
 		if (bill.status !== 'draft') throw refuse('expense_bill_not_draft');
-		await checkDay(this.dates, 'expenseBill.billDate', bill.billDate, principal, { now });
+		const stamp = await checkDay(this.dates, 'expenseBill.billDate', bill.billDate, principal, { now });
 		for (const [i, line] of bill.lines.entries())
 			if (line.asset)
 				await checkDay(this.dates, 'expenseBill.assetPutToUseOn', line.asset.putToUseOn, principal, {
@@ -612,6 +644,7 @@ export class ExpenseBillsService {
 		const billKeys = await this.paperKeys(bill);
 		const own = { kind: 'expenseBill' as const, id: bill.id };
 		await this.register.refuseIfSeen(billKeys, own);
+		const equipment = await this.equipmentOf(bill, principal, now);
 		const posting = this.transactions.withTransaction(async (context) => {
 			const number = await this.numbers.issue(
 				'expenseBill',
@@ -625,6 +658,8 @@ export class ExpenseBillsService {
 					narration: `Expense bill ${number} (${bill.billNumber})`,
 					source: { type: 'expenseBill', id: bill.id, number },
 					idempotencyKey: `expenseBill:${bill.id}`,
+					stamp: choice.dayListed ? null : stamp,
+					about: { party: bill.supplierName },
 					lines: expenseBillPosting({ ...bill, taxOnSelfInvoice: !!bill.reverseChargeRule }),
 					// A-22: a lock holder posts a bill into a month closed for staff.
 					mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
@@ -641,12 +676,20 @@ export class ExpenseBillsService {
 					: null;
 			// The register names the bill by its EB number from now (same transaction as the number).
 			await this.register.hold(this.holderOf({ ...bill, number }), billKeys, context, now);
+			// H5: its equipment joins the asset register with it, or the bill is not posted. One after the other: each tag
+			// counts the asset before it.
+			const assets: NonNullable<ExpenseBill['assets']> = [];
+			for (const { line, save } of equipment) {
+				const asset = await save(number, context);
+				assets.push({ id: asset.id, tag: asset.tag, line });
+			}
 			return this.saved(
 				{
 					...bill,
 					number,
 					status: 'posted',
 					voucherId: voucher.id,
+					...(bill.lines.some((line) => line.asset) ? { assets } : {}),
 					...(selfInvoice ? { selfInvoiceId: selfInvoice.id, selfInvoiceNumber: selfInvoice.number } : {}),
 					postedAt: now.toISOString(),
 					postedBy: by,
@@ -656,11 +699,7 @@ export class ExpenseBillsService {
 				context,
 			);
 		});
-		const posted = await posting.catch(this.register.rethrow(own));
-		// H5: the register gets its asset lines once the bill is in the books.
-		if (!posted.lines.some((line) => line.asset)) return posted;
-		const assets = await this.registerAssets(posted, principal, now);
-		return this.saved({ ...posted, assets, updatedAt: now.toISOString() }, posted.version);
+		return posting.catch(this.register.rethrow(own));
 	}
 
 	/**
@@ -681,10 +720,8 @@ export class ExpenseBillsService {
 			: 0;
 		if (before - after < 0.005) return;
 		await this.suppliers.claimPrepayments(bill.supplierId, context);
-		const [supplier, posted] = await Promise.all([
-			this.suppliers.findById(bill.supplierId),
-			this.bills.list({ supplierId: bill.supplierId, status: 'posted' }),
-		]);
+		const supplier = await this.suppliers.findById(bill.supplierId);
+		const posted = await this.bills.list({ supplierId: bill.supplierId, status: 'posted' });
 		const used = (supplier?.prepaidUses ?? []).reduce((sum, use) => sum + use.amountINR, 0);
 		if (prepaidPut(posted, prepaid.id) - (before - after) - used < -0.005)
 			throw refuse('expense_bill_prepaid_used');
@@ -816,10 +853,8 @@ export class ExpenseBillsService {
 		now: Date,
 		context: NonNullable<Parameters<ExpenseBillRepository['save']>[2]>,
 	): Promise<SelfInvoice> {
-		const [supplier, location] = await Promise.all([
-			this.suppliers.findById(bill.supplierId),
-			this.locations.list().then((rows) => rows.find((l) => l.id === bill.locationId)),
-		]);
+		const supplier = await this.suppliers.findById(bill.supplierId);
+		const location = (await this.locations.list()).find((l) => l.id === bill.locationId);
 		const invoiceId = `si_${randomUUID()}`;
 		// A-02, N4: the self-invoice is made under the GST registration the bill's location falls under by the one
 		// location rule (its own, else the home registration), and numbered in that registration's Self-invoice series.
@@ -1031,22 +1066,24 @@ export class ExpenseBillsService {
 			throw new BadRequestException(
 				accountsRefusal('expense_bill_tds_abroad_waits', { currency: foreign.currency }),
 			);
-		const supplier = await this.suppliers.findById(bill.supplierId);
 		// F-12 (audit, 12 Dec 2026): every payment to a supplier abroad (whatever currency it is billed in) says how the
 		// remittance rules (s.195, rule 37BB) were met: Form 15CA, Form 15CB, or that neither was needed.
-		if (supplier?.abroad && !remittanceAnswered(write.remittance)) throw refuse('expense_bill_remittance_needed');
+		const abroad = (await this.suppliers.findById(bill.supplierId))?.abroad;
+		if (abroad && !remittanceAnswered(write.remittance)) throw refuse('expense_bill_remittance_needed');
 		const settledINR = foreign ? roundMoney(foreign.amount * Number(bill.rateINR)) : write.amountINR;
 		const tds = await this.tdsFor(write, bill.supplierId);
 		const tdsINR = tds?.amountINR ?? 0;
 		if (settledINR + tdsINR > billLeft(bill) + 0.005) throw refuse('overpayment', { leftINR: billLeft(bill) });
-		const stamp = await checkDay(this.dates, 'expenseBillPayment.paidOn', write.paidOn, principal, {
-			record: billPaidFacts(bill),
-			now,
-		});
+		// Before the bill's own day it is an advance, set against the bill on that day (`billPaymentLines`).
+		const stamp = await checkDay(this.dates, 'expenseBillPayment.paidOn', write.paidOn, principal, { now });
 		const from = await this.paidFrom(write, principal);
 		const by = principal?.userId ?? null;
 		const at = now.toISOString();
-		const result = await this.transactions.withTransaction(async (context) => {
+		return this.transactions.withTransaction(async (context) => {
+			// The voucher is a paper of its own, with their name and address of the moment it is made, whatever the bill was
+			// entered with: read in this step, which a save of them meets.
+			const supplier = await this.suppliers.findById(bill.supplierId, context);
+			const payee = supplier?.legalName ?? bill.supplierName;
 			// A-70: cash above the day's limit for one person goes on only with an exception, or as paid anyway.
 			const cashOverLimit =
 				write.mode === 'cash'
@@ -1055,7 +1092,7 @@ export class ExpenseBillsService {
 								day: write.paidOn,
 								to: {
 									supplierId: bill.supplierId,
-									name: bill.supplierName,
+									name: payee,
 									gstin: bill.supplierGstin ?? null,
 								},
 								cashINR: write.amountINR,
@@ -1085,16 +1122,29 @@ export class ExpenseBillsService {
 			const posted = await this.ledger.post(
 				{
 					date: write.paidOn,
-					narration: `${VOUCHER_TITLES[issued.paper]} ${number} · ${bill.supplierName} · ${bill.number ?? bill.billNumber}`,
-					lines: (foreign
-						? foreignPaymentPosting(settledINR, write.amountINR, from)
-						: supplierPaymentPosting(write.amountINR, from, tdsINR)
-					).map((line) => ({
-						...line,
-						locationId: bill.locationId,
-					})),
+					narration: `${VOUCHER_TITLES[issued.paper]} ${number} · ${payee} · ${bill.number ?? bill.billNumber}`,
+					...(await billPaymentLines(
+						this.ledger,
+						{
+							key: `expenseBill:${bill.id}`,
+							day: bill.billDate,
+							called: `${bill.number ?? bill.billNumber} · ${bill.supplierName}`,
+						},
+						{
+							paidOn: write.paidOn,
+							amountINR: write.amountINR,
+							tdsINR,
+							settledINR: foreign ? settledINR : null,
+							from,
+						},
+						bill.locationId,
+						context,
+						by,
+					)),
 					source: { type: 'paymentVoucher', id: voucherId, number },
 					idempotencyKey: `paymentVoucher:${voucherId}`,
+					stamp,
+					about: { party: payee },
 					mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
 					// The late-document rule: the voucher keeps the day the money left; a shut month's entry is booked
 					// on the first open day the person accepted.
@@ -1111,7 +1161,8 @@ export class ExpenseBillsService {
 				gstRegistrationId: issued.gstRegistrationId,
 				date: write.paidOn,
 				supplierId: bill.supplierId,
-				payeeName: bill.supplierName,
+				// Copied values: who was paid and where they are, kept as issued on purpose.
+				payeeName: payee,
 				payeeAddress: supplier
 					? [supplier.address.line, [supplier.address.city, supplier.address.pin].filter(Boolean).join(' ')]
 							.filter(Boolean)
@@ -1127,6 +1178,8 @@ export class ExpenseBillsService {
 				mode: write.mode,
 				reference: write.reference,
 				paidFromLedgerId: 'id' in from ? from.id : null,
+				// Copied value: the ledger's name, kept as issued on purpose.
+				paidFromName: 'id' in from ? await this.ledger.ledgerName(from.id, context) : null,
 				// Copied value: what we pay the Government on the bill, kept as issued on purpose.
 				reverseChargeTaxINR: bill.reverseCharge
 					? roundMoney(bill.cgstINR + bill.sgstINR + bill.igstINR + bill.blockedTaxINR)
@@ -1162,13 +1215,21 @@ export class ExpenseBillsService {
 				context,
 			);
 			if (saved.selfInvoiceId) await this.taxDays.follow(saved, { paidOn: write.paidOn }, { at, by }, context);
+			await this.log.append(
+				by,
+				'paymentVoucher.issue',
+				'paymentVoucher',
+				voucher.id,
+				[],
+				{
+					number: voucher.number,
+					against: saved.number ?? saved.billNumber,
+					...overLimitFacts(voucher.cashOverLimit),
+				},
+				context,
+			);
 			return { bill: saved, voucher };
 		});
-		await this.log.append(by, 'paymentVoucher.issue', 'paymentVoucher', result.voucher.id, [], {
-			...stamped({ number: result.voucher.number, against: result.bill.number ?? result.bill.billNumber }, stamp),
-			...overLimitFacts(result.voucher.cashOverLimit),
-		});
-		return result;
 	}
 
 	/**
@@ -1213,7 +1274,7 @@ export class ExpenseBillsService {
 			date: write.date,
 		});
 		await this.register.refuseIfSeen(noteKeys, null);
-		const noting = this.transactions.withTransaction(async (context) => {
+		const keepNote = async (context: TransactionContext): Promise<ExpenseBill> => {
 			// H3: a note on a recharge line takes it back out of Prepaid expenses, never from under what was used.
 			await this.prepaidStaysCovered(bill, write.lines, context);
 			await this.register.hold(noteHolder, noteKeys, context, now);
@@ -1229,12 +1290,14 @@ export class ExpenseBillsService {
 					}).map(({ narration: _n, ...line }) => line),
 					source: { type: 'expenseBillCreditNote', id: noteId, number: write.number },
 					idempotencyKey: `expenseBillCreditNote:${noteId}`,
+					stamp,
+					about: { party: bill.supplierName },
 					mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
 				},
 				context,
 				by,
 			);
-			return this.saved(
+			const noted = await this.saved(
 				{
 					...bill,
 					creditNotes: [
@@ -1254,23 +1317,34 @@ export class ExpenseBillsService {
 				bill.version,
 				context,
 			);
-		});
-		const saved = await noting.catch(this.register.rethrow(null));
-		await this.log.append(by, 'expenseBill.creditNote', 'expenseBill', bill.id, [], {
-			...stamped({ number: write.number }, stamp),
-			totalINR: totals.totalINR,
-		});
-		return saved;
+			await this.log.append(
+				by,
+				'expenseBill.creditNote',
+				'expenseBill',
+				bill.id,
+				[],
+				{ number: write.number, totalINR: totals.totalINR },
+				context,
+			);
+			return noted;
+		};
+		const noting = addingOnce(this.transactions, 'expenseBillCreditNote', keepNote, () => ({
+			id: noteId,
+			number: write.number,
+		}));
+		return noting.catch(this.register.rethrow(null));
 	}
 
 	/**
 	 * A-21: a bill as its page reads it. A posted bill booked late says where it sits in the books: the day its entry
 	 * is dated when that is not the bill's own date, and the day its input tax was claimed when the tax waited for the
-	 * first unfiled return. Read from the vouchers each time, never kept on the bill.
+	 * first unfiled return. Read from the vouchers each time, never kept on the bill. Whether the supplier is abroad is
+	 * read from its record too, as `pay` reads it, so the page asks for what the payment will be refused without (F-12).
 	 */
 	async read(id: string): Promise<ExpenseBillRead> {
 		const bill = await this.get(id);
-		if (bill.status !== 'posted') return { ...bill, booked: null };
+		const supplierAbroad = !!(await this.suppliers.findById(bill.supplierId))?.abroad;
+		if (bill.status !== 'posted') return { ...bill, booked: null, supplierAbroad };
 		const key = `expenseBill:${bill.id}`;
 		const voucher = await this.ledger.voucherByKey(key);
 		const claim = await this.ledger.voucherByKey(`${key}:claim`);
@@ -1279,6 +1353,7 @@ export class ExpenseBillsService {
 		return {
 			...bill,
 			booked: voucher && (moved || claimed) ? { on: voucher.date, inputTaxClaimedOn: claimed } : null,
+			supplierAbroad,
 		};
 	}
 
@@ -1312,7 +1387,7 @@ export class ExpenseBillsService {
 		const hold = await this.ledger.undoHold([key], on, istDay(now));
 		if (hold) throw refuse(hold);
 		const by = principal?.userId ?? null;
-		const saved = await this.transactions.withTransaction(async (context) => {
+		return this.transactions.withTransaction(async (context) => {
 			const reversal = await this.ledger.undoByKeys(
 				[key],
 				{ on, reason: `Credit note ${note.number} undone: ${write.reason}` },
@@ -1322,7 +1397,7 @@ export class ExpenseBillsService {
 			);
 			// The undone note frees its number in the register, in the undo's own transaction.
 			await this.register.release({ kind: 'expenseBillCreditNote', id: noteId }, context);
-			return this.saved(
+			const undone = await this.saved(
 				{
 					...bill,
 					creditNotes: notes.filter((n) => n.id !== noteId),
@@ -1345,13 +1420,17 @@ export class ExpenseBillsService {
 				bill.version,
 				context,
 			);
+			await this.log.append(
+				by,
+				'expenseBill.creditNote.undo',
+				'expenseBill',
+				bill.id,
+				[],
+				{ number: note.number, totalINR: note.totalINR, reason: write.reason },
+				context,
+			);
+			return undone;
 		});
-		await this.log.append(by, 'expenseBill.creditNote.undo', 'expenseBill', bill.id, [], {
-			number: note.number,
-			totalINR: note.totalINR,
-			reason: write.reason,
-		});
-		return saved;
 	}
 
 	/** Revision 10, H6: the files kept with a bill, replaced whole; any bill but a cancelled one. */
@@ -1359,14 +1438,21 @@ export class ExpenseBillsService {
 		const bill = await this.get(id);
 		if (bill.status === 'cancelled') throw refuse('expense_bill_cancelled');
 		if (write.version !== bill.version) throw new ConflictException(accountsRefusal('expense_bill_changed'));
-		const saved = await this.saved(
-			{ ...bill, attachments: write.attachments, updatedAt: new Date().toISOString() },
-			bill.version,
-		);
-		await this.log.append(principal?.userId ?? null, 'expenseBill.attachments', 'expenseBill', id, [], {
-			files: write.attachments.map((a) => a.name),
+		const next = { ...bill, attachments: write.attachments, updatedAt: new Date().toISOString() };
+		const files = write.attachments.map((a) => a.name);
+		return this.transactions.withTransaction(async (context) => {
+			const saved = await this.saved(next, bill.version, context);
+			await this.log.append(
+				principal?.userId ?? null,
+				'expenseBill.attachments',
+				'expenseBill',
+				id,
+				[],
+				{ files },
+				context,
+			);
+			return saved;
 		});
-		return saved;
 	}
 
 	/** H6: the bill's files with links to open them. */
@@ -1440,6 +1526,7 @@ export class ExpenseBillsController {
 
 	@PlaceNamed('act', 'body', 'locationId')
 	@Post()
+	@AddsOnce<ExpenseBillsController>('expenseBill', ({ bills }, { id }) => bills.get(id))
 	// Users and Roles round 2: Enter expense bills. Posting stays Post vouchers.
 	@RequirePermissions('expense_bill.create')
 	@ApiOperation({ operationId: 'expenseBillCreate', summary: 'Save a new expense bill as a draft' })
@@ -1528,6 +1615,9 @@ export class ExpenseBillsController {
 
 	@AtPlace('expenseBill', 'act')
 	@Post(':id/credit-notes')
+	@AddsOnce<ExpenseBillsController>('expenseBillCreditNote', ({ bills }, { params }) =>
+		bills.get(String(params['id'])),
+	)
 	@RequirePermissions('accounts.edit')
 	@ApiOperation({ operationId: 'expenseBillCreditNote', summary: "Record the supplier's credit note on a bill (H4)" })
 	creditNote(
@@ -1556,6 +1646,7 @@ export class ExpenseBillsController {
 
 	@AtPlace('expenseBill', 'act')
 	@Post(':id/set-off')
+	@AddsOnce<ExpenseBillsController>('expenseBillSetOff', ({ bills }, { params }) => bills.get(String(params['id'])))
 	@RequirePermissions('accounts.edit')
 	@ApiOperation({ operationId: 'expenseBillSetOff', summary: "Set a bill against the supplier's advance (H3)" })
 	setOff(

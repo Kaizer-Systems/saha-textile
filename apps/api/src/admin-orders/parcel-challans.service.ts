@@ -11,6 +11,7 @@ import {
 	type TransactionContext,
 } from '@saha-textile/core-domain';
 
+import { PaperMonths } from '../gst/paper-months';
 import { TAX_INVOICE_REPOSITORY } from '../infra/tokens';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
 
@@ -25,6 +26,7 @@ export class ParcelChallansService {
 	constructor(
 		@Inject(TAX_INVOICE_REPOSITORY) private readonly invoices: Pick<TaxInvoiceRepository, 'listForOrder'>,
 		@Inject(DocumentNumbersService) private readonly numbers: Pick<DocumentNumbersService, 'issue'>,
+		@Inject(PaperMonths) private readonly months: Pick<PaperMonths, 'monthsFor'>,
 	) {}
 
 	/**
@@ -64,6 +66,9 @@ export class ParcelChallansService {
 			// first parcel), so a shipped day typed earlier than the invoice cannot back-date the challan or its number.
 			const left = istDay(input.at);
 			const day = left < invoice.date ? invoice.date : left;
+			// A parcel keyed after its month's GSTR-1 was closed: table 13 of the next one that isn't lists the challan. A
+			// challan carries no tax, so its month in GSTR-3B is not asked.
+			const { reportedIn } = await this.months.monthsFor(invoice.gstRegistrationId, day, context);
 			challans.push(
 				ParcelChallan.parse({
 					id: challanId,
@@ -74,6 +79,7 @@ export class ParcelChallansService {
 							gstRegistrationId: invoice.gstRegistrationId,
 							holder: { kind: 'parcelChallan', id: challanId },
 							by: input.by ?? null,
+							reportedIn,
 						},
 						context,
 					),

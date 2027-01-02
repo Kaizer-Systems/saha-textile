@@ -13,6 +13,8 @@ import { dayLimits, pickDay } from '@core/date-rules/day-limits.testing';
 import { LocationsGateway } from '@core/locations/locations.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { DetailChanges } from '@shared/components/detail-change/detail-changes';
+import { choose, isList } from '@shared/ui/select/select.testing';
 
 import { EmployeesPage, STRUCTURE_HEADS, employeeWrite, structureCheck } from './employees-page';
 import { PAYROLL_REFUSALS } from './payroll-refusals.testing';
@@ -53,7 +55,7 @@ const employee = (id: string, over: Record<string, unknown> = {}) => ({
 	esiNumber: '',
 	ptState: '19',
 	taxRegime: 'new',
-	dateOfBirth: null,
+	dateOfBirth: '1990-05-01',
 	taxDeclarations: [],
 	bankAccount: 'XXXXXX7788',
 	ifsc: 'HDFC0001234',
@@ -157,8 +159,9 @@ const all = (fixture: { nativeElement: HTMLElement }, selector: string) =>
 const modal = (selector: string) => document.querySelector(`.emp-test-modal ${selector}`) as HTMLElement | null;
 const enter = (control: Element | null | undefined, value: string) => {
 	const box = control as HTMLInputElement;
+	if (isList(box)) return choose(box, value);
 	box.value = value;
-	box.dispatchEvent(new Event(box instanceof HTMLSelectElement ? 'change' : 'input'));
+	box.dispatchEvent(new Event('input'));
 };
 
 describe('the half-the-pay wage rule (S4)', () => {
@@ -339,6 +342,35 @@ describe('adding and changing an employee', () => {
 		expect(calls.createEmployee).not.toHaveBeenCalled();
 	});
 
+	it('asks what kind of change a new name is, in the form’s own place', async () => {
+		const { fixture, page, opened, calls, notifier } = await employees();
+		const ask = vi.spyOn(DetailChanges.prototype, 'save').mockResolvedValueOnce(null);
+		(all(fixture, 'button[title="edit"]')[0] as HTMLButtonElement).click();
+		page.patch({ name: 'Asha Roy' });
+		await page.save();
+		expect([opened[0]?.close.mock.calls.length, notifier.showSuccess.mock.calls.length, page.busy()]).toEqual([
+			0,
+			0,
+			false,
+		]);
+		const change = { kind: 'day', on: '2026-12-01' } as never;
+		ask.mockImplementationOnce(async (_question, save) => ({ saved: await save(change), change }));
+		await page.save();
+		const [question, , instead] = ask.mock.lastCall ?? [];
+		expect(question).toEqual({
+			subject: { kind: 'employee', id: 'e1' },
+			was: { name: 'Asha Das' },
+			is: { name: 'Asha Roy' },
+		});
+		expect((instead as unknown as Opened).close).toBe(opened[0]?.close);
+		expect(calls.updateEmployee).toHaveBeenLastCalledWith(
+			'e1',
+			expect.objectContaining({ name: 'Asha Roy', version: 3, change }),
+		);
+		expect(opened[0]?.close).toHaveBeenCalled();
+		ask.mockRestore();
+	});
+
 	it('names a refusal, says when it simply failed, and keeps the form open', async () => {
 		const createEmployee = vi
 			.fn()
@@ -346,6 +378,7 @@ describe('adding and changing an employee', () => {
 			.mockReturnValueOnce(throwError(() => new Error('down')));
 		const { fixture, page, opened, notifier } = await employees({ createEmployee });
 		(el(fixture, '#emp_add') as HTMLButtonElement).click();
+		page.patch({ pfOn: false });
 		await page.save();
 		expect(notifier.showError).toHaveBeenLastCalledWith('This login is already linked to another employee.');
 		await page.save();
@@ -356,6 +389,7 @@ describe('adding and changing an employee', () => {
 
 	it('saves with no form open', async () => {
 		const { page, notifier } = await employees();
+		page.patch({ pfOn: false });
 		await page.save();
 		expect(notifier.showSuccess).toHaveBeenCalledWith('payroll_employee_saved');
 	});
@@ -403,7 +437,8 @@ describe('a person’s days beside one another (date rules, Q19)', () => {
 	});
 
 	it('refuses a leaving before the joining, and leaves an untouched record alone', async () => {
-		const { fixture, page, opened } = await employees({}, { ages });
+		const people = [{ ...(EMPLOYEES[0] as object), dateOfBirth: null }];
+		const { fixture, page, opened } = await employees({ employees: vi.fn(() => of(people)) }, { ages });
 		(all(fixture, 'button[title="edit"]')[0] as HTMLButtonElement).click();
 		const redraw = async () => {
 			await settle(fixture);

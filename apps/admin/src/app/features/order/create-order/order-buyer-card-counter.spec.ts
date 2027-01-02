@@ -11,10 +11,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PaymentMethodsGateway } from '@core/accounts/payment-methods.gateway';
 import { AdminCustomersGateway } from '@core/admin-customers/admin-customers.gateway';
 import { CounterGateway } from '@core/counter/counter.gateway';
+import { GeoGateway } from '@core/geo/geo.gateway';
 import { OrderDraftStore } from '@core/orders/order-draft.store';
 import { OrdersGateway } from '@core/orders/orders.gateway';
+import { paperBooks } from '@core/orders/paper-books.testing';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { isOff } from '@shared/ui/select/select.testing';
 
 import { CounterCustomerPopup } from './counter-customer-popup';
 import { CounterDesk } from './counter-desk';
@@ -115,7 +118,13 @@ function setup(options: { counter?: boolean; render?: boolean; total?: number; a
 			{ provide: PaymentMethodsGateway, useValue: {} },
 			// The Add customer pop-up (not opened here) is part of the card.
 			{ provide: AdminCustomersGateway, useValue: {} },
+			// The Add customer pop-up reads the countries we offer as soon as the card is drawn.
+			{
+				provide: GeoGateway,
+				useValue: { countries: () => of({ version: 'v1', countries: [], notOffered: [] }) },
+			},
 			{ provide: OrdersGateway, useValue: orders },
+			paperBooks().provider,
 			{ provide: NgbModal, useValue: modals },
 			{ provide: NotificationService, useValue: { showError: vi.fn(), showSuccess: vi.fn() } },
 			{
@@ -236,7 +245,7 @@ describe('the buyer card at the counter, as drawn (picture 12)', () => {
 		expect(text).toContain('counter_business_help');
 		expect(text).toContain('counter_customer_help');
 		expect(text).toContain('counter_rupees_help');
-		expect((el.querySelector('#order_currency') as HTMLSelectElement).disabled).toBe(true);
+		expect(isOff(el.querySelector('#order_currency'))).toBe(true);
 		expect(el.querySelector('#counter_address')).toBeNull();
 		desk.setKind('business');
 		await settle(fixture);

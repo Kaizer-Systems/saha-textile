@@ -19,6 +19,48 @@ import { CreditNoteRefundWrite } from '../src/returns';
 /** Counter mode (accounts brief P): what a counter sale, an exchange and the day's summary take. */
 
 describe('counter contracts', () => {
+	it('takes the price written on the leaf for a sale from a paper book, and a price for no other sale', () => {
+		const line = { productId: 'p1', quantity: 1 };
+		const paper = { bookId: 'pb_1', leaf: '0041', day: '2026-11-28', booksOn: '2026-12-01' };
+		const read = (over: object) =>
+			CounterSaleWrite.safeParse({
+				locationId: 'loc_hati',
+				lines: [line],
+				buyer: {},
+				payments: [{ method: 'cash', amountINR: 5250 }],
+				expectedTotalINR: 5250,
+				salesmanEmployeeId: 'emp_sohini',
+				requestKey: 'counter-9b1c',
+				...over,
+			});
+		const problems = (over: object) =>
+			read(over).error?.issues.map(({ path, message }) => [path.join('.'), message]);
+		expect(read({ paper, lines: [{ ...line, priceINR: 5250 }] }).success).toBe(true);
+		// A free piece is a price too: nought, written down.
+		expect(read({ paper, lines: [{ ...line, priceINR: 0 }] }).success).toBe(true);
+		expect(problems({ paper, lines: [{ ...line, priceINR: 5250 }, line] })).toEqual([
+			['lines.1.priceINR', 'leaf_price_needed'],
+		]);
+		expect(problems({ lines: [{ ...line, priceINR: 1 }] })).toEqual([['lines.0.priceINR', 'price_only_on_a_leaf']]);
+		expect(problems({ paper: { ...paper, leaf: 'HB/0041' }, lines: [{ ...line, priceINR: 1 }] })?.[0]?.[0]).toBe(
+			'paper.leaf',
+		);
+		expect(problems({ paper: { ...paper, day: '28-11-2026' }, lines: [{ ...line, priceINR: 1 }] })?.[0]?.[0]).toBe(
+			'paper.day',
+		);
+		// An exchange sells at today's price: one sent with its lines is dropped.
+		expect(
+			CounterExchangeWrite.parse({
+				back: [{ lineId: 'l1', quantity: 1, goes: 'stock' }],
+				out: [{ ...line, priceINR: 1 }],
+				settle: 'cash',
+				expectedBackINR: 0,
+				expectedOutINR: 0,
+				requestKey: 'counter-exchange-7f3a',
+			}).out[0],
+		).not.toHaveProperty('priceINR');
+	});
+
 	it('takes a sale with an optional address and GSTIN, printed on the roll unless A4 is asked for', () => {
 		const sale = CounterSaleWrite.parse({
 			locationId: 'loc_gar',

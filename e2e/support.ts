@@ -162,13 +162,28 @@ export async function openDropdown(field: Locator): Promise<void> {
 	await expect(field.locator('.select2-container--open').first()).toBeAttached();
 }
 
+/** Picks a row of a theme dropdown: the one holding these words, the one a pattern finds, or the nth (the first is 0). */
+export async function pickFrom(field: Locator, row: string | RegExp | number): Promise<void> {
+	await openDropdown(field);
+	const rows = field.locator('.select2-results__option');
+	await (typeof row === 'number' ? rows.nth(row) : rows.filter({ hasText: row })).click();
+	await expect(field.locator('.select2-container--open')).toHaveCount(0);
+}
+
+/** What a theme dropdown shows as picked. */
+export const pickedIn = (field: Locator): Locator => field.locator('.select2-selection__rendered');
+
 /**
  * Types into a select2 search box one key at a time, letting a frame pass after each key. The box
  * takes its text on key-up and Angular refreshes it on the next frame; Playwright's own typing puts
- * the next key-down in that same frame, so the box would write the older text back over it.
+ * the next key-down in that same frame, so the box would write the older text back over it. A page with several
+ * pickers of many has a search box in each: name the one that is meant.
  */
-export async function typeInPicker(page: Page, text: string): Promise<void> {
-	const field = page.locator('.select2-search__field');
+export async function typeInPicker(
+	page: Page,
+	text: string,
+	field = page.locator('.select2-search__field'),
+): Promise<void> {
 	for (const key of text) {
 		await field.press(key);
 		await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => setTimeout(done, 0))));
@@ -184,6 +199,16 @@ export async function buyBoxReady(page: Page) {
 	// The server-rendered controls are visible before Angular claims the component.
 	await expect(buyBox).not.toHaveAttribute('ngh', /.*/);
 	return buyBox;
+}
+
+/** Leaves a button and comes back to it with the Tab key, as a person without a mouse does. */
+export async function reachWithTab(button: Locator): Promise<void> {
+	const { keyboard } = button.page();
+	await button.focus();
+	await keyboard.press('Shift+Tab');
+	await expect(button).not.toBeFocused();
+	await keyboard.press('Tab');
+	await expect(button).toBeFocused();
 }
 
 export async function openFilter(page: Page, title: string): Promise<void> {

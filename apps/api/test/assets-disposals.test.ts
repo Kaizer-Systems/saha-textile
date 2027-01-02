@@ -16,6 +16,7 @@ import {
 	SALE,
 	sold,
 } from './api-books-assets';
+import { person } from './cash-box-people';
 import { dayRefusal } from './day-checks';
 
 /** Assets leaving the register: sold or scrapped, taken back, corrected, or gone with the bill that brought them. */
@@ -73,6 +74,25 @@ describe('what stops a disposal before anything is posted', () => {
 		await expect(
 			told({ assets: [asset('a1')] }, going({ proceedsINR: 5_000, receivedInLedgerId: 'led_repairs' })),
 		).rejects.toMatchObject(refused('asset_sale_ledger_not_money'));
+	});
+
+	it('goes into a cash box only by somebody who works there, already refused in the figures (R4-18)', async () => {
+		const sold = going({ proceedsINR: 5_000, receivedInLedgerId: 'led_till' });
+		const elsewhere = assetWorld({ assets: [asset('a1')] });
+		for (const step of ['disposalPreview', 'dispose'] as const)
+			await expect(elsewhere.service[step]('a1', sold, person('adm_gar'), NOW)).rejects.toMatchObject({
+				status: 403,
+				response: { issues: [{ code: 'location_out_of_scope', params: { cashBox: 1 } }] },
+			});
+		expect(elsewhere.ledger.post).not.toHaveBeenCalled();
+		// What the system works out by itself has no person, so nobody's location is asked.
+		expect(await elsewhere.service.disposalPreview('a1', sold, undefined, NOW)).toMatchObject({
+			pricePaise: 500_000,
+		});
+		for (const by of [person('adm_bar'), person('adm_owner', true)])
+			expect(await assetWorld({ assets: [asset('a1')] }).service.dispose('a1', sold, by, NOW)).toMatchObject({
+				disposal: { receivedInLedgerId: 'led_till' },
+			});
 	});
 
 	it('charges GST only where the place has a GSTIN that charges it, at a rate and digits of the day', async () => {
@@ -438,10 +458,16 @@ describe('the register’s own checks', () => {
 			costINR: 12_000,
 			putToUseOn: '2026-08-05',
 			inputGst: 'claimed',
-			reference: 'EB/26-27/000004',
 		} as const;
 		for (const principal of [owner, undefined])
-			expect(await world.service.fromBill(line, principal, NOW)).toMatchObject({
+			expect(
+				await world.service.addForBill(
+					await world.service.forBill(line, principal, NOW),
+					'EB/26-27/000004',
+					NOW,
+					{},
+				),
+			).toMatchObject({
 				depreciationBeforeBooksINR: 0,
 				depreciatedThrough: '2026-09',
 				accumulatedPaise: 0,

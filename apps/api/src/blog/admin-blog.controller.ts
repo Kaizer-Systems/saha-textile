@@ -2,14 +2,18 @@ import { Body, Controller, Delete, Get, Header, HttpCode, Param, Post, Query } f
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
 	AdminBlogListQuery,
+	BlogCategoryUpdate,
 	BlogCategoryWrite,
+	BlogPostUpdate,
 	BlogPostWrite,
 	BlogStatusWrite,
+	BlogTagUpdate,
 	BlogTagWrite,
 } from '@saha-textile/contracts';
 
 import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
+import { AddsOnce } from '../common/once/adds-once.decorator';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { BlogAdminService } from './blog-admin.service';
@@ -45,6 +49,7 @@ export class AdminBlogController {
 	}
 
 	@Post('posts')
+	@AddsOnce<AdminBlogController>('blogPost', (blog, { id }) => blog.detail(id))
 	@HttpCode(200)
 	@RequirePermissions('blog.create')
 	@ApiOperation({ operationId: 'createBlogPost', summary: 'Add a post; it starts as a draft' })
@@ -84,7 +89,7 @@ export class AdminBlogController {
 	@ApiOperation({ operationId: 'updateBlogPost', summary: 'Save the post form' })
 	update(
 		@Param('id') id: string,
-		@Body(new ZodValidationPipe(BlogPostWrite)) body: BlogPostWrite,
+		@Body(new ZodValidationPipe(BlogPostUpdate)) body: BlogPostUpdate,
 		@Principal() principal: AuthenticatedPrincipal | undefined,
 	) {
 		return this.blog.update(id, body, actor(principal));
@@ -123,7 +128,7 @@ export class AdminBlogController {
 	@ApiOperation({ operationId: 'updateBlogCategory', summary: 'Save a blog category' })
 	updateCategory(
 		@Param('id') id: string,
-		@Body(new ZodValidationPipe(BlogCategoryWrite)) body: BlogCategoryWrite,
+		@Body(new ZodValidationPipe(BlogCategoryUpdate)) body: BlogCategoryUpdate,
 		@Principal() principal: AuthenticatedPrincipal | undefined,
 	) {
 		return this.blog.saveTerm('category', id, body, actor(principal));
@@ -162,7 +167,7 @@ export class AdminBlogController {
 	@ApiOperation({ operationId: 'updateBlogTag', summary: 'Save a blog tag' })
 	updateTag(
 		@Param('id') id: string,
-		@Body(new ZodValidationPipe(BlogTagWrite)) body: BlogTagWrite,
+		@Body(new ZodValidationPipe(BlogTagUpdate)) body: BlogTagUpdate,
 		@Principal() principal: AuthenticatedPrincipal | undefined,
 	) {
 		return this.blog.saveTerm('tag', id, body, actor(principal));

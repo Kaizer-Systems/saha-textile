@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import type { Employee, PayrollRow, PayrollRun } from '@saha-textile/contracts';
-import { TDS_DUE_DATES } from '@saha-textile/core-domain';
+import { TDS_DUE_DATES, TDS_FORM_SET, TDS_FORMS } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { BUILT_IN_PAYROLL_RULES, rulesOf } from '../src/payroll/payroll-rules.service';
@@ -139,9 +139,10 @@ function build(
 		runs?: PayrollRun[];
 		filings?: unknown[];
 		payments?: unknown[];
-		shop?: unknown;
+		issuer?: { legalName?: string; tradeName?: string };
 		insertFails?: unknown;
 		dueRules?: unknown[];
+		forms?: unknown[];
 		noRules?: boolean;
 		rules?: ReturnType<typeof rulesOf>;
 	} = {},
@@ -166,6 +167,7 @@ function build(
 	};
 	const formats = {
 		seller: vi.fn(async (fallback: unknown) => fallback),
+		shownOf: vi.fn(async (_ref: unknown) => ({ tradeName: 'Saha Textile', legalName: '', ...options.issuer })),
 		renderActiveCopies: vi.fn(async (_doc: string, pages: unknown[]) => new Uint8Array([pages.length])),
 	};
 	const service = new PayrollReturnsService(
@@ -175,14 +177,20 @@ function build(
 		// Barasat is in West Bengal: a row saved before States were kept takes its location's State (owner lock 12 Dec).
 		{ get: async (id: string) => (id === 'loc_bar' ? { id, name: 'Barasat', stateCode: '19' } : null) } as never,
 		{
-			get: async () =>
-				options.shop === undefined ? { legalName: 'K.R. Marketing', tradeName: 'Saha Textile' } : options.shop,
+			forMonth: async () => options.rules ?? rulesOf(BUILT_IN_PAYROLL_RULES),
+			usedBy: async () => options.rules ?? rulesOf(BUILT_IN_PAYROLL_RULES),
 		} as never,
-		{ forMonth: async () => options.rules ?? rulesOf(BUILT_IN_PAYROLL_RULES) } as never,
 		advances as never,
 		formats as never,
 		null,
-		options.noRules ? null : ({ ruleSetEntries: async () => options.dueRules ?? TDS_DUE_DATES.entries } as never),
+		options.noRules
+			? null
+			: ({
+					ruleSetEntries: async (set: string) =>
+						set === TDS_FORM_SET
+							? (options.forms ?? TDS_FORMS.entries)
+							: (options.dueRules ?? TDS_DUE_DATES.entries),
+				} as never),
 		null,
 		dateRulesOver(),
 	);
@@ -208,7 +216,7 @@ describe('payslips (S6)', () => {
 		const slip = await build().service.payslip('2026-11', 'emp_meera');
 		expect(slip).toMatchObject({
 			month: '2026-11',
-			company: 'K.R. Marketing',
+			company: 'Saha Textile',
 			name: 'Meera',
 			code: 'E01',
 			location: 'Barasat',
@@ -243,10 +251,7 @@ describe('payslips (S6)', () => {
 	});
 
 	it('works the heads out for an older row, and counts which recovery of her advance this month is', async () => {
-		const slip = await build({ shop: { legalName: '', tradeName: 'Saha Textile' } }).service.payslip(
-			'2026-11',
-			'emp_priya',
-		);
+		const slip = await build().service.payslip('2026-11', 'emp_priya');
 		expect(slip.company).toBe('Saha Textile');
 		expect(slip.earnings).toEqual([
 			{ head: 'basic', paise: 870_000 },
@@ -264,7 +269,7 @@ describe('payslips (S6)', () => {
 	});
 
 	it('shows no recovery count in a month not yet recovered, and the welfare fund when deducted', async () => {
-		const slip = await build({ shop: null }).service.payslip('2026-12', 'emp_priya');
+		const slip = await build({ issuer: { tradeName: '' } }).service.payslip('2026-12', 'emp_priya');
 		expect(slip).toMatchObject({ company: '', paidOn: null, schemesFrom: null, status: 'posted' });
 		expect(slip.deductions).toEqual([
 			{ key: 'lwf', paise: 300, wagesPaise: null, recovery: null },
@@ -280,6 +285,33 @@ describe('payslips (S6)', () => {
 		expect(shop).toMatchObject({ location: '', paidTo: { bank: 'ZZZZ0000001', last4: '1234' } });
 		// A run not yet paid has given no payslip numbers.
 		expect(shop.payslipNo).toBeNull();
+	});
+
+	it('takes the business’s names from the payslip’s own details, at the place it was paid at, as its PDF does', async () => {
+		const { service, formats } = build({ issuer: { legalName: 'K.R. Marketing' } });
+		expect((await service.payslip('2026-11', 'emp_meera')).company).toBe('K.R. Marketing');
+		const { createdAt } = RUNS.find(({ month }) => month === '2026-11') as PayrollRun;
+		expect(formats.shownOf.mock.calls).toEqual([
+			[{ doc: 'payslip', id: '2026-11:emp_meera', locationId: 'loc_bar', issuedAt: createdAt }],
+		]);
+	});
+
+	it('says what was paid: the account the run kept, and the heads of an older row from the salary of its month', async () => {
+		const meera = row('emp_meera', 'Meera', {
+			paidDays: 31,
+			grossPaise: 3_200_000,
+			onPayslip: {
+				ratesPaise: {},
+				designation: '',
+				department: '',
+				workplace: 'The old shop',
+				paidTo: { account: 'XXXX4821', ifsc: 'SBIN0000001' },
+			},
+		});
+		const slip = await build({ runs: [run('2026-10', 'paid', [meera])] }).service.payslip('2026-10', 'emp_meera');
+		expect(slip.paidTo).toEqual({ bank: 'State Bank of India', last4: '4821' });
+		expect(slip.location).toBe('The old shop');
+		expect(slip.earnings.map(({ paise }) => paise)).toEqual([1_600_000, 1_600_000]);
 	});
 
 	it('carries the payslip number its paid run gave it (PS4)', async () => {
@@ -435,7 +467,7 @@ describe('the statutory returns (S7)', () => {
 		expect(pick('tds', '2026-07')).not.toHaveProperty('paidOn');
 	});
 
-	it('refuses the 24Q rows without the TDS due-date rules, or when a quarter’s last month has no return day (owner lock)', async () => {
+	it('refuses the salary TDS rows without the TDS due-date rules, or when a quarter’s last month has no return day (owner lock)', async () => {
 		const at = new Date('2027-01-15T06:00:00.000Z');
 		const message = (e: unknown) => (e as { response: { message: string } }).response.message;
 		// An older composition with no rule sets at all.
@@ -451,7 +483,7 @@ describe('the statutory returns (S7)', () => {
 		);
 	});
 
-	it('lists no 24Q and reads no rules while no payroll is posted', async () => {
+	it('lists no salary TDS return and reads no rules while no payroll is posted', async () => {
 		expect(await build({ runs: [], noRules: true }).service.returns(new Date('2027-01-15T06:00:00.000Z'))).toEqual(
 			[],
 		);
@@ -463,6 +495,13 @@ describe('the statutory returns (S7)', () => {
 		expect(returns.find((r) => r.kind === 'tds' && r.period === '2026-10')?.status).toBe('ready');
 		const before = await build().service.returns(new Date('2026-12-31T06:00:00.000Z'));
 		expect(before.find((r) => r.kind === 'tds' && r.period === '2026-10')?.status).toBe('later');
+		// It carries the name its rules give it for the quarter, and none where they give none.
+		expect(before.filter((r) => r.form).map((r) => [r.kind, r.period, r.form])).toEqual([
+			['tds', '2026-07', '138'],
+			['tds', '2026-10', '138'],
+		]);
+		const unnamed = await build({ forms: [] }).service.returns(new Date('2026-12-31T06:00:00.000Z'));
+		expect(unnamed.find((r) => r.kind === 'tds')).not.toHaveProperty('form');
 		expect((await build().service.returns()).length).toBeGreaterThan(0);
 	});
 });
@@ -470,7 +509,11 @@ describe('the statutory returns (S7)', () => {
 describe('the portal files (S7)', () => {
 	it('writes the quarter’s TDS statement from the posted months, in month order', async () => {
 		const file = await build().service.file('tds', '2026-11');
-		expect(file.fileName).toBe('24Q-2026-10-to-2026-12.csv');
+		expect(file.fileName).toBe('Form-138-2026-10-to-2026-12.csv');
+		// No name in the rules: the file says what it is.
+		expect((await build({ forms: [] }).service.file('tds', '2026-11')).fileName).toBe(
+			'Salary-TDS-2026-10-to-2026-12.csv',
+		);
 		expect(file.text.split('\n')).toEqual([
 			'PAN,Employee,Month,Paid on,Salary paid,TDS deducted',
 			',Priya,2026-11,2026-12-01,17400,50',
@@ -552,18 +595,21 @@ describe('marking a return filed (S7)', () => {
 			filedOn: '2026-12-14',
 			reference: 'TRRN-12',
 		});
-		expect(filings.insert).toHaveBeenCalledWith({
-			kind: 'pf',
-			period: '2026-11',
-			stateCode: null,
-			filedOn: '2026-12-14',
-			reference: 'TRRN-12',
-			filedBy: 'adm_ca',
-			filedAt: after.toISOString(),
-		});
+		expect(filings.insert).toHaveBeenCalledWith(
+			{
+				kind: 'pf',
+				period: '2026-11',
+				stateCode: null,
+				filedOn: '2026-12-14',
+				reference: 'TRRN-12',
+				filedBy: 'adm_ca',
+				filedAt: after.toISOString(),
+			},
+			undefined,
+		);
 		const nobody = build();
 		await nobody.service.markFiled('pt', '2026-11', filing, undefined, new Date('2026-12-16T06:00:00.000Z'));
-		expect(nobody.filings.insert).toHaveBeenCalledWith(expect.objectContaining({ filedBy: null }));
+		expect(nobody.filings.insert).toHaveBeenCalledWith(expect.objectContaining({ filedBy: null }), undefined);
 	});
 
 	it('refuses a return that isn’t there, one filed already, and one not due yet', async () => {

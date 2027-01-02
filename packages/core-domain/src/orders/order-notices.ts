@@ -1,5 +1,6 @@
-import type { OrderStatus } from '@saha-textile/contracts';
+import type { Order, OrderPayment, OrderStatus, RefundVoucher, ShipmentStatus } from '@saha-textile/contracts';
 
+import { parcelOnTheWay } from './shipments';
 import { STATUS_MESSAGES } from './status-machine';
 
 /**
@@ -15,6 +16,15 @@ export interface OrderNotice {
 	channel: OrderNoticeChannel;
 	template: string;
 }
+
+/** A message in the order's history: `place` is the last part of its key, by which the page finds what became of it. */
+export interface PlacedOrderNotice extends OrderNotice {
+	place: string;
+}
+
+/** The key an order's message is sent under, the same from every server copy. */
+export const orderNoticeKey = (orderId: string, { template, channel, place }: PlacedOrderNotice): string =>
+	`order:${orderId}:${template}:${channel}:${place}`;
 
 /** The customer's contact for order messages: the billing contact, never the India invoice address. */
 export interface OrderNoticeContact {
@@ -89,4 +99,63 @@ export function plannedNotices(
 			return smsDestination(contact.mobile) ? [{ channel, template }] : [];
 		}),
 	);
+}
+
+/**
+ * Where a status message stands in the order's life: the place of the status that tells it, counted from 1. It is the
+ * last part of the message's key, so every server copy names one message alike however far the order has moved since.
+ */
+export function statusNoticePlace(order: Pick<Order, 'statusTimeline'>, template: string): string {
+	return String(order.statusTimeline.findLastIndex(({ status }) => STATUS_MESSAGES[status].includes(template)) + 1);
+}
+
+/** The place (`statusNoticePlace`) of the messages of the status this order is about to take. */
+export const nextStatusPlace = (order: Pick<Order, 'statusTimeline'>): string =>
+	String(order.statusTimeline.length + 1);
+
+/** What a message about an order is judged by when it is sent late: the order now, and what the message names. */
+export interface LateNoticeFacts {
+	status: OrderStatus;
+	/** The parcel it names, null once it is gone; left out when it speaks for the whole order. */
+	parcel?: ShipmentStatus | null;
+	payment?: OrderPayment['state'] | null;
+	refund?: Pick<RefundVoucher, 'status' | 'how'> | null;
+	/** The shopper has started another payment since the one that failed. */
+	paidAgain?: boolean;
+}
+
+/**
+ * Whether a message a stopped server left behind still tells the truth: `send` it, look again `later`, or `drop` it.
+ *
+ * - Order confirmed: not once the order is cancelled, or back to waiting for its money.
+ * - Shipped: while the parcel is on its way. Delivered: while it stands as delivered (a wrong mark may be set back).
+ * - Cancelled: while the order is.
+ * - Payment received: while the payment stands (a cheque may bounce).
+ * - Refund: once the gateway or the wallet has given the money back. One without an answer waits for it; one that was
+ *   refused, or paid by hand instead, is told in another way.
+ * - Payment not completed: while the order still waits for its money and nobody is paying it again.
+ */
+export function lateNotice(template: string, facts: LateNoticeFacts): 'send' | 'later' | 'drop' {
+	const { status, parcel, payment, refund, paidAgain } = facts;
+	const when = (holds: boolean) => (holds ? 'send' : 'drop');
+	switch (template) {
+		case 'order_confirmed':
+			return when(status !== 'open' && status !== 'awaiting_payment' && status !== 'cancelled');
+		case 'order_shipped':
+			return when(!!parcel && parcelOnTheWay(parcel));
+		case 'order_delivered':
+			return when((parcel === undefined ? status : parcel) === 'delivered');
+		case 'order_cancelled':
+			return when(status === 'cancelled');
+		case 'payment_receipt':
+			return when(payment === 'received');
+		case 'order_refunded_sold_out':
+		case 'refund_processed':
+			if (refund?.status === 'to_send' || refund?.status === 'waiting_for_gateway') return 'later';
+			return when(refund?.status === 'refunded' && refund.how !== 'bank_transfer');
+		case 'payment_not_completed':
+			return when(status === 'awaiting_payment' && !paidAgain);
+		default:
+			return 'drop';
+	}
 }

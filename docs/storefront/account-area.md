@@ -4,7 +4,7 @@ wide: true
 description: The shop's sign-up, sign-in and recovery pages, the pages under My account, the wishlist and the compare list, with their routes, labels, data and limits.
 status: scaffolded
 audience: [beginner, frontend, backend]
-last_verified: '2026-12-26'
+last_verified: '2027-01-02'
 search_keywords: sign up register verify code otp sign in log in password forgot reset activate account verify email google facebook social sign-in methods step-up dashboard profile edit email phone saved address wallet gift cards offers notifications points bank details refund wishlist compare logout guard session
 source_of_truth:
     - apps/storefront/src/app/pages/auth
@@ -58,7 +58,7 @@ Every route is served under the page language (`/en/…`, `/bn/…`) and is neve
 | `/gift-cards`, `/gift-cards/add/<link>` | Buy a gift card, add a received one       | None; adding asks for sign-in               |
 | `/offers?stop=…`, `/offers?confirm=…`   | Stop offers, confirm a newsletter sign-up | None: the link is the key                   |
 
-`AuthGuard` sends a signed-out shopper to `/auth/login` and remembers the route asked for (the router's own internal address, never an absolute one), so sign-in returns there. `guestOnlyGuard` sends a signed-in shopper to `/account/dashboard`. Both guards decide what to draw, not what may be read: the API authorizes every request against the session.
+`AuthGuard` sends a signed-out shopper to `/auth/login` and remembers the route asked for (the router's own internal address, never an absolute one), so a sign-in with a password or a one-time code returns there. `guestOnlyGuard` sends a signed-in shopper to `/account/dashboard`. Both guards decide what to draw, not what may be read: the API authorizes every request against the session.
 
 The shop's server never receives the session cookie, so it cannot say who is asking for a guarded address such as `/checkout` or `/account/dashboard`. It draws a loader there (`Login.asking`), never the sign-in form, and the browser then shows the page asked for, or the form to a guest. `/auth/login` asked for by its own address is drawn whole.
 
@@ -66,14 +66,14 @@ The shop's server never receives the session cookie, so it cannot say who is ask
 
 The browser holds no token. The API sets the session in httpOnly cookies, and the storefront keeps only a sanitised copy of who is signed in.
 
-| Piece                     | File                             | What it holds or does                                                                                                                                     |
-| ------------------------- | -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `StorefrontAuthGateway`   | `core/auth/auth-gateway.ts`      | The one boundary for sign-in calls. Screens, guards and stores depend on it, never on `HttpClient`. `HttpStorefrontAuthGateway` is its only adapter.      |
-| `AuthStore`               | `core/state/auth.store.ts`       | `status` (`unknown`, `anonymous`, `authenticated`), the signed-in `user`, the last `error` as a translation key, and `pending` while a request runs.      |
-| `AccountStore`            | `core/state/account.store.ts`    | The customer as the account pages draw it (name, email, phone, saved addresses), read from `GET /auth/storefront/me` and replaced by each write's answer. |
-| `provideSessionBootstrap` | `core/auth/session-bootstrap.ts` | In the browser, resolves the session before the router runs, so a guard never bounces a signed-in shopper while the page wakes.                           |
-| `refusalCode`             | `core/auth/refusal-code.ts`      | Reads the stable refusal code from an API error (`issues[].code` first), which the screen shows as a translated sentence.                                 |
-| `ResendCountdown`         | `core/auth/resend-countdown.ts`  | The "Send a new code" wait: the server's own time where it gives one, else the schedule 30 seconds, 2 minutes, 10 minutes, 1 hour.                        |
+| Piece                     | File                             | What it holds or does                                                                                                                                                                                                                                                                                                      |
+| ------------------------- | -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `StorefrontAuthGateway`   | `core/auth/auth-gateway.ts`      | The one boundary for sign-in calls. Screens, guards and stores depend on it, never on `HttpClient`. `HttpStorefrontAuthGateway` is its only adapter.                                                                                                                                                                       |
+| `AuthStore`               | `core/state/auth.store.ts`       | `status` (`unknown`, `anonymous`, `authenticated`), the signed-in `user`, the last `error` as a translation key, `pending` while a request runs, and `sessionGone` once the API has said that the session is over: this browser's copy of the customer's bag then goes with it. An answer that never came decides nothing. |
+| `AccountStore`            | `core/state/account.store.ts`    | The customer as the account pages draw it (name, email, phone, saved addresses), read from `GET /auth/storefront/me` and replaced by each write's answer.                                                                                                                                                                  |
+| `provideSessionBootstrap` | `core/auth/session-bootstrap.ts` | In the browser, resolves the session before the router runs, so a guard never bounces a signed-in shopper while the page wakes.                                                                                                                                                                                            |
+| `refusalCode`             | `core/auth/refusal-code.ts`      | Reads the stable refusal code from an API error (`issues[].code` first), which the screen shows as a translated sentence.                                                                                                                                                                                                  |
+| `ResendCountdown`         | `core/auth/resend-countdown.ts`  | The "Send a new code" wait: the server's own time where it gives one, else the schedule 30 seconds, 2 minutes, 10 minutes, 1 hour.                                                                                                                                                                                         |
 
 The server draws every page as a guest: it has no cookie jar, and a personal page is never drawn or cached on the server. After a successful sign-in, sign-up or activation the store adopts the returned user, loads the account, and asks for the CSRF token again, so the API binds it to the new session.
 
@@ -81,13 +81,13 @@ Signing in also triggers three follow-ups elsewhere in the app:
 
 - The wishlist merges the guest list into the account (see [Wishlist](#wishlist)).
 - The cookie box sends this browser's cookie decision to the account, or takes the account's decision on a browser that has none (see [Cookie consent](./cookie-consent.md#the-record-on-the-server)).
-- A **Notify me** pressed while signed out is replayed: the sign-in page reads the saved product and variant from `sessionStorage` and posts the stock alert.
+- A **Notify me** pressed while signed out is sent after any way of signing in, on the next page, and kept until the API has answered ([Notify me across sign-in](../business-flows/cart-and-intent.md#notify-me-across-sign-in)).
 
 ## Sign-up
 
 `/auth/register` creates no account until the email address and the mobile number are both proven. The form renders the server's view of the sign-up and never claims a verified state of its own.
 
-1. The shopper types **Full Name**, **Email Address** and **Phone Number** (a country code picker and digits; the API receives one number in E.164 form). The picker leaves out the [countries we don't offer](../admin/countries-not-offered.md). Names take English letters only.
+1. The shopper types **Full Name**, **Email Address** and **Phone Number** (a country code picker and a number, typed or pasted with spaces, a + or Bengali digits; the API reads the number of its country from it, and the box then shows that number). The picker leaves out the [countries we don't offer](../admin/countries-not-offered.md). Names take English letters only.
 2. **Verify** beside a field starts the sign-up on the server (`POST /auth/storefront/signup/start`, or `…/signup/field` when one is in progress) and sends a six-digit code to that field (`…/signup/otp/request`). The other field goes along only when it is filled in, so either one can be verified first. A number of a country the shop doesn't offer is refused before a code goes: "We don't offer San Marino."
 3. The code box appears once the server says a code went out: "Enter the code we sent to …". **Submit** checks it (`…/signup/otp/verify`). A proven field reads **Verified** with a **Change** link. Change reopens the field without sending anything; the proof stands until the shopper presses Verify with a different value.
 4. Each field has five sends, with a growing wait before the next. The button shows the seconds left; when none remain the page says "No codes left for this. Try again later or use a different address." The server also limits codes for each address, each network and the whole shop, and answers with the same line. When Verify is pressed twice, one code goes out and the second press reads "A code was just sent. Please wait a moment before asking for another." When the message could not be sent, the page says so and the send is not counted.
@@ -110,7 +110,7 @@ Signing in also triggers three follow-ups elsewhere in the app:
 
 The provider buttons (`shared/ui/social-sign-in`) show only on an empty sign-up page and on the sign-in page. Their scripts load on those pages alone.
 
-- A provider account the shop knows signs the shopper in. When that account is blocked, the page shows the support message (`account_not_accessible`) instead.
+- A provider account the shop knows signs the shopper in and opens Home. When that account is blocked, the page shows the support message (`account_not_accessible`) instead.
 - An unknown one starts a sign-up on the server and opens `/auth/register`, which reads it back: the name and email are filled in, a Google address is locked and already verified, the password fields and the provider buttons are hidden, and a banner says what is left ("Continuing with Google. Your email is already verified — confirm your phone number to finish."). A Facebook address arrives unproven and takes a code like any other.
 - A Google address that already has an account starts nothing. The sign-in page opens in its one-time-code mode with the address filled in and the line "This email already has an account. Send yourself a code to sign in, then connect Google from Sign-in methods." The address travels in the navigation state, never in the URL.
 - Leaving a Google sign-up unfinished also hands Google's consent for this site back, so Google's button does not greet a returning customer who has no account here.
@@ -130,7 +130,7 @@ A link that did nothing lands on Home with the reason: "This link has already be
 
 `/auth/login` has two choices that combine freely:
 
-- **Email** or **Phone**: which identifier the shopper signs in with. Only the chosen one is sent, so typing a number never reveals whether an address exists. The country code picker here and on `/auth/forgot-password` lists every code, a country we don't offer included: a code left out would lock that customer out.
+- **Email** or **Phone**: which identifier the shopper signs in with. Only the chosen one is sent, so typing a number never reveals whether an address exists. The country code picker here and on `/auth/forgot-password` lists every code, a country we don't offer included: a code left out would lock that customer out. Both pages take the number as people type it (`shared/util/typed-phone.ts`, by the rules the other forms use): spaces, dashes and Bengali digits are fine, an Indian number may start with 0, 91 or +91, and one typed with its own + keeps its own code. What is no number of that country after this, they say under the box.
 - **Password** or **Use a one-time code**: which proof they offer. **Use my password** switches back.
 
 **Remember me** applies to both proofs. The API turns it into a dated cookie with the long idle time, or a session cookie with a short one.
@@ -142,9 +142,9 @@ A link that did nothing lands on Home with the reason: "This link has already be
 
 Every failed password sign-in gets the same sentence, whatever the cause, and a code request answers the same for a known and an unknown identifier. While no sign-in code can go to anybody on that channel (it is switched off, or its template has no MSG91 ID), the request is refused for every identifier alike (`otp_not_sent`) and the page says so instead of opening the code box. The resend wait on this page follows the fixed schedule, because a wait computed from a real challenge would exist only for accounts that exist.
 
-After a sign-in the shopper returns to the route a guard interrupted, else to `/account/dashboard`. When a leaked key has made the shop sign everyone out, the page says so above the form to each browser whose session was one of them, for 30 days: "For your security, we signed everyone out on …. Please log in again." (`GET /auth/storefront/session-notice`).
+After a sign-in with a password or a one-time code the shopper returns to the route a guard interrupted, else to `/account/dashboard`. Google and Facebook open Home. When a leaked key has made the shop sign everyone out, the page says so above the form to each browser whose session was one of them, for 30 days: "For your security, we signed everyone out on …. Please log in again." (`GET /auth/storefront/session-notice`).
 
-`/auth/otp` is a second, smaller door to the same one-time-code sign-in by email: the address on the first step, the code on the second.
+`/auth/otp` is a second, smaller door to the same one-time-code sign-in by email: the address on the first step, the code on the second. On both pages a code with digits missing isn't sent: the line under the box says how many it has.
 
 ## Password recovery
 
@@ -196,7 +196,7 @@ Every action opens **Confirm it is you** first. The API decides the proof (`step
 
 ### Notifications
 
-**Offers by email and SMS** shows one row per channel, **Offers by email** and **Offers by SMS**: where it goes, since when it is on or off and where that was last set ("To … · on since 3 Dec 2026, at sign-up"), and a switch. A switch saves at once and says "Saved. You'll get offers by email." or its opposite; a refused change puts the switch back. A channel with no address on the account is disabled. The rules behind the switches are in [Marketing consent](../business-flows/marketing-consent.md).
+**Offers by email and SMS** shows one row per channel, **Offers by email** and **Offers by SMS**: where it goes, since when it is on or off and where that was last set ("To … · on since 3 Dec 2026, at sign-up"), and a switch. A switch saves at once and says "Saved. You'll get offers by email." or its opposite; a refused change puts the switch back. A yes counts only for the address the row shows: when the account's address changed meanwhile, the switch stays off and the row shows the new one. A channel with no address on the account is disabled. The rules behind the switches are in [Marketing consent](../business-flows/marketing-consent.md).
 
 ### My Wallet
 
@@ -224,7 +224,7 @@ Buying a card (`/gift-cards`) and adding one from its emailed link (`/gift-cards
 
 ### Saved Address
 
-Each saved address is a card with **Edit** and **Remove**. A card shows only the parts its address has: no State where the country has none, and no Pin Code or Phone line when there is nothing to show in it. The country is written by its name in the page's language, never its code, also for a country the shop doesn't offer (`savedAddressLine`, `shared/util/saved-address.ts`; the Dashboard's address line uses it too). The address's own label ("Home") stands at the right of the name, or on the line above the name when it is too long to fit beside it. **Add Address** and Edit open one popup (`ShopAddressPopup`): **Name this address** ("For example Home, Office, Mum's place."), the shop's address form with the country's own rules (the country sets the State list, the phone code and what the postal code is called), and **Make this my default address**, ticked for a first address. Edit opens filled from the saved address (`IUserAddress.saved`, the row as the server answered it), so only what is wrong needs typing: a second street line joins the street, the line under an Indian PIN code says which place that PIN is, and a State is filled from the PIN only where the address has none. **Save address** writes through the checked address-book routes. An address saved in a country the shop doesn't offer opens with that country; it saves once an offered country and phone code are picked, and until then the popup says "We don't offer San Marino." The country rules are in [Addresses and country data](../business-flows/addresses-and-geo-data.md#saved-addresses). The checkout offers the same addresses and can save a new one from its own form.
+Each saved address is a card with **Edit** and **Remove**. A card shows only the parts its address has: no State where the country has none, and no Pin Code or Phone line when there is nothing to show in it. The country is written by its name in the page's language, never its code, also for a country the shop doesn't offer (`savedAddressLine`, `shared/util/saved-address.ts`; the Dashboard's address line uses it too). The address's own label ("Home") stands at the right of the name, or on the line above the name when it is too long to fit beside it. **Add Address** and Edit open one popup (`ShopAddressPopup`): **Name this address** ("For example Home, Office, Mum's place."), the shop's address form with the country's own rules (the country sets the State list, the phone code and what the postal code is called), and **Make this my default address**, ticked for a first address. Edit opens filled from the saved address (`IUserAddress.saved`, the row as the server answered it), so only what is wrong needs typing: a second street line joins the street, the line under an Indian PIN code says which place that PIN is, and a State is filled from the PIN only where the address has none. **Save address** writes through the checked address-book routes, and adds one address when it is pressed twice ([Saves that add something once](../backend/adds-once.md)). An address saved in a country the shop doesn't offer opens with that country; it saves once an offered country and phone code are picked, and until then the popup says "We don't offer San Marino." Any other refusal says what to do in the same place, such as "This PIN code is in another State. Change the PIN code or the State." The country rules are in [Addresses and country data](../business-flows/addresses-and-geo-data.md#saved-addresses). The checkout offers the same addresses and can save a new one from its own form.
 
 ### My Orders
 
@@ -239,7 +239,7 @@ A heart on a card or a product page toggles the product in the wishlist (`Wishli
 | Guest     | The `st_wishlist` cookie: product ids only, gone when the browser closes                   | 50 products  |
 | Signed in | The account (`GET`, `POST /storefront/wishlist`, `DELETE /storefront/wishlist/:productId`) | 200 products |
 
-- The heart changes at once; a refused write puts it back with "Your wishlist could not be updated. Please try again."
+- The heart changes at once; a refused write puts it back with "Your wishlist could not be updated. Please try again.", or, when the list is full, "Your wishlist is full. Remove something to save this."
 - At sign-in the guest list is merged into the account (`POST /storefront/wishlist/merge`) and the cookie is cleared. At sign-out the hearts show the guest list again.
 - The server draws every heart outlined, because pages are shared; hearts fill in once the browser knows the list.
 - `/wishlist` shows the list as product cards, newest first. A guest's cards come from `GET /catalog/cards` by id, so a product that left the shop drops out.

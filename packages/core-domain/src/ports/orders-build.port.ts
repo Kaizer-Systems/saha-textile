@@ -13,6 +13,7 @@ import type {
 	LedgerEntry,
 	LedgerSide,
 	Order,
+	OrderBuyer,
 	OrderListQuery,
 	OrderPayment,
 	OrderSettings,
@@ -23,6 +24,7 @@ import type {
 	PriceZone,
 	Shipment,
 	ShipmentStatus,
+	TaxInvoice,
 } from '@saha-textile/contracts';
 
 import type { TransactionContext } from './transaction-manager.port';
@@ -32,6 +34,9 @@ import type { TransactionContext } from './transaction-manager.port';
  * the records; the e-invoice and e-way bill ports have no adapter yet, so the admin falls back to
  * typing the details by hand; `InvoiceDocumentPolicy` is a seam with no implementation chosen (D8.6).
  */
+
+/** Where the messages about an order go. */
+export type BuyerContact = Pick<OrderBuyer, 'email' | 'mobile'>;
 
 /** Refused because another save changed the record first (revision check). */
 export class StaleRevisionError extends Error {
@@ -138,6 +143,12 @@ export interface AdminOrderRepository {
 	listOpenOnAccount(
 		businessId: string,
 	): Promise<Array<{ orderId: string; orderNumber: string; dueINR: number; placedAt: string; dueOn: string | null }>>;
+	/**
+	 * A customer's orders that are not settled, oldest first (audit A-36): still on their way from the order to the
+	 * buyer, or finished while money of the buyer's is still held on them or still to go back. A business account's
+	 * orders are not the person's.
+	 */
+	listUnsettledOfCustomer(customerId: string): Promise<Order[]>;
 	/** How many orders a customer has placed (first-order coupons). */
 	countPlacedByCustomer(customerId: string): Promise<number>;
 	/** Shop orders still waiting for payment whose 15-minute hold has run out (OD1), oldest first. */
@@ -195,7 +206,21 @@ export interface AdminOrderRepository {
 		name: string,
 		context?: TransactionContext,
 	): Promise<void>;
+	/**
+	 * A business's new email and phone on its orders that aren't finished, where the order still had the old ones: the
+	 * messages about them go there from now on. Joins the step that saves the business.
+	 */
+	moveBuyerContact(
+		businessId: string,
+		was: BuyerContact,
+		is: BuyerContact,
+		context?: TransactionContext,
+	): Promise<void>;
 }
+
+/** What a gateway's answer writes on the attempt it was asked about; a field left out stays as it is stored. */
+export type PaymentAttemptAnswer = Pick<PaymentAttempt, 'nextCheckAt' | 'lastCheckedAt' | 'updatedAt'> &
+	Partial<Pick<PaymentAttempt, 'state' | 'gatewayReference' | 'failureReason' | 'reviewReason' | 'refund'>>;
 
 /** The shop's payment attempts (one per press of Pay); see `PaymentAttempt`. */
 export interface PaymentAttemptRepository {
@@ -206,7 +231,20 @@ export interface PaymentAttemptRepository {
 	 * moment one writes it: false for the other, and nothing changes.
 	 */
 	claim(attempt: PaymentAttempt): Promise<boolean>;
+	/** The whole attempt, by the press that started it. What a gateway says of it later goes through `answered`. */
 	save(attempt: PaymentAttempt, context?: TransactionContext): Promise<PaymentAttempt>;
+	/**
+	 * Writes what a gateway's answer changes, and nothing else, while the attempt stands in one of the states `from`, and
+	 * counts the check. Null when a newer answer has moved it on meanwhile: then nothing is written.
+	 */
+	answered(
+		id: string,
+		from: readonly PaymentAttempt['state'][],
+		answer: PaymentAttemptAnswer,
+		context?: TransactionContext,
+	): Promise<PaymentAttempt | null>;
+	/** Writes how the refund this attempt asked for ended, and nothing else. */
+	refundAnswered(id: string, outcome: NonNullable<PaymentAttempt['refund']>['outcome']): Promise<PaymentAttempt>;
 	/** Pending attempts whose next status enquiry is due, oldest first. */
 	listDue(now: Date, limit: number): Promise<PaymentAttempt[]>;
 }
@@ -353,10 +391,13 @@ export interface ShipmentRepository {
 
 /** Businesses: the supplier record of the purchases module with the customer side added. */
 export interface BusinessRepository {
-	findById(id: string): Promise<Business | null>;
+	/** Read in the step it is called from, handed in or running. */
+	findById(id: string, context?: TransactionContext): Promise<Business | null>;
 	list(query: BusinessListQuery): Promise<{ items: Business[]; total: number; counts: Record<string, number> }>;
 	/** Name, trade name, phone or GSTIN (the Create order picker). */
 	searchBuyers(q: string, limit: number): Promise<Business[]>;
+	/** Those of these ids the picker would offer. */
+	buyersByIds(ids: readonly string[]): Promise<Business[]>;
 	save(business: Business, expectedRevision: number | null, context?: TransactionContext): Promise<Business>;
 	countByZone(zoneId: string): Promise<number>;
 }
@@ -392,6 +433,11 @@ export interface PriceZoneRepository {
 	findById(id: string): Promise<PriceZone | null>;
 	/** Saves with a revision check; a change of the rules raises the version. */
 	save(zone: PriceZone, expectedRevision: number | null): Promise<PriceZone>;
+	/**
+	 * Holds the zone for the save that gives it to a business, in that save's step. Deleting it at the same moment meets
+	 * the hold, so whichever comes later runs again with what the other saved. False when the zone is gone or archived.
+	 */
+	hold(id: string): Promise<boolean>;
 	delete(id: string): Promise<void>;
 }
 
@@ -494,10 +540,13 @@ export interface GeoDataPort {
 /* E-invoice and e-way bill (no adapter yet: the admin types the details)                          */
 /* ---------------------------------------------------------------------------------------------- */
 
-/** `notConnected` with a `why`: there is a connection, and it could not be used this time (AE7). */
+/**
+ * `notConnected` with a `why`: there is a connection, and it could not be used this time (AE7). `raised` names the tax
+ * invoice the portal was sent, the one the record is kept against.
+ */
 export type EDocumentOutcome<T> =
 	| { kind: 'notConnected'; why?: EDocumentByHandReason }
-	| { kind: 'raised'; record: T }
+	| { kind: 'raised'; record: T; invoice: Pick<TaxInvoice, 'id' | 'number' | 'date' | 'totalINR'> }
 	| { kind: 'refused'; message: string };
 
 export interface EInvoicePort {

@@ -4,7 +4,7 @@ wide: true
 description: Settings › Offer SMS hours, the dated rows that decide when promotional SMS may reach each country, how a change is made, public holidays, the daily limit a number, and the box that says when offer SMS go to a country on a day.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-26'
+last_verified: '2026-12-31'
 search_keywords: offer sms promotional hours country time zone daylight saving public holidays ramadan kosovo daily limit trai dlt sending window
 source_of_truth:
     - apps/admin/src/app/features/setting/offer-sms-hours
@@ -46,8 +46,8 @@ An alert names each country that skips public holidays and has no holiday list f
 Hours are never edited in place. **Add hours for a country**, and the pencil on a row, both add a new dated row:
 
 - The row before it ends the day before the new one starts, and stays in the history.
-- The days are picked in the calendar. A country that already has hours changes from today or later. A first row may start on the day the rule took effect.
-- With an **Until** date the hours are a season, for those dates only; the usual hours go on after them. Seasons of one country cannot overlap, and the default has no end.
+- The days are picked in one box, **In force**. A country that already has hours changes from today or later. A first row may start on the day the rule took effect.
+- With a last day the hours are a season, and with **No end** they are the usual ones. A season is for those dates only; the usual hours go on after them. Seasons of one country cannot overlap, and the default has no end.
 - A row that has not started yet is replaced by a change made from it.
 - The country list leaves out the [countries we don't offer](./countries-not-offered.md): no SMS goes there.
 - The dialog shows what would be sent while the hours are typed, and says why they cannot be saved. Hours are typed by weekday; the plus icon adds a break.

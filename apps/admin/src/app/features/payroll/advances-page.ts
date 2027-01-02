@@ -23,6 +23,7 @@ import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { DateBox } from '@shared/ui/date-box/date-box';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 
 import { monthLabel, payrollRefusal } from './payroll-format';
 import { payingFrom } from './payroll-run-page';
@@ -63,6 +64,7 @@ export function advanceState(a: Pick<AdvanceSchedule, 'leftPaise'>): 'recovering
 		RouterLink,
 		HasPermissionDirective,
 		Select2,
+		ReadFailed,
 	],
 	templateUrl: './advances-page.html',
 })

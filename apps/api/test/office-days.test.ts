@@ -22,7 +22,12 @@ afterEach(() => {
 describe('the day a blog post carries', () => {
 	const setup = () => {
 		const posts = new Map<string, BlogPost>();
-		const nothing = { findManyByIds: async () => [], findById: async () => null, findBySource: async () => null };
+		const nothing = {
+			findManyByIds: async () => [],
+			hold: async () => [],
+			findById: async () => null,
+			findBySource: async () => null,
+		};
 		const repo = {
 			findById: async (id: string) => posts.get(id) ?? null,
 			findBySlug: async () => null,
@@ -56,6 +61,7 @@ describe('the day a blog post carries', () => {
 			author: {},
 			seoTitle: {},
 			seoDescription: {},
+			expectedUpdatedAt: null,
 			...(publishedAt === undefined ? {} : { publishedAt }),
 		}) as never;
 	const NEW_YEAR = '2026-12-31T18:30:00.000Z';
@@ -186,19 +192,21 @@ describe('the days of a mailbox’s automatic reply', () => {
 		const box = { id: 'care', address: 'care@shop.test', status: 'connected', grantedScopes: [], sendAs: [] };
 		const service = new MailboxSettingsService(
 			gmail as never,
-			{ findById: async () => box, save: async (row: unknown) => row } as never,
+			{ findById: async () => box } as never,
 			{
 				listForAdminUser: async () => [{ mailboxId: 'care', adminUserId: 'boss', rights: ['settings'] }],
 			} as never,
 			{ get: async () => 'refresh-token' } as never,
 			new MailboxBookkeeping(
-				{ save: async (row: unknown) => row } as never,
+				{} as never,
 				{ append: async () => undefined } as never,
 				{ findById: async () => null } as never,
 			),
 			dateRulesOver(),
 		);
-		return { gmail, save: (write: MailboxVacation) => refusedDay(service.saveVacation('boss', 'care', write)) };
+		const save = (write: MailboxVacation) =>
+			refusedDay(service.saveVacation('boss', 'care', { ...write, asRead: current }));
+		return { gmail, save };
 	};
 	/** Whole days in India: from the first moment of one, to the moment the other is over. */
 	const days = (from: string | null, until: string | null) => ({
@@ -239,9 +247,9 @@ describe('the days of a mailbox’s automatic reply', () => {
 		});
 	});
 
-	it('one that is off holds any days, and Gmail isn’t asked for the reply before it', async () => {
+	it('one that is off holds any days', async () => {
 		const { gmail, save } = setup(reply());
 		expect(await save(reply({ enabled: false, ...days('2026-12-01', '2026-12-20') }))).toBe('taken');
-		expect(gmail.getVacation).not.toHaveBeenCalled();
+		expect(gmail.updateVacation).toHaveBeenCalledOnce();
 	});
 });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { earlierUnfiledPeriod, markFiledProblem } from '../src/ledger/gst-filing-order';
+import { earlierUnfiledPeriod, gstPeriodProblem, markFiledProblem } from '../src/ledger/gst-filing-order';
 
 /** Audit 2 C-18: a GST return's periods are marked filed in order, from the month the books start. */
 
@@ -67,6 +67,43 @@ describe('marking GST returns filed in period order (C-18)', () => {
 	});
 });
 
+describe('why nothing can be worked out for a period', () => {
+	const ask = (from: string, to = from, over: Partial<Parameters<typeof gstPeriodProblem>[0]> = {}) =>
+		gstPeriodProblem({
+			from,
+			to,
+			today: '2026-12-26',
+			terms: [{ from: '2027-04-01' }, { from: '2025-10-15' }],
+			booksStartMonth: null,
+			...over,
+		});
+
+	it('takes the running month, a quarter or a year already begun, and any time since the GSTIN’s own month', () => {
+		for (const [from, to] of [
+			['2026-12', '2026-12'],
+			['2026-10', '2026-12'],
+			['2026-04', '2027-03'],
+			// Registered on the 15th of October, inside that month and that year.
+			['2025-10', '2025-10'],
+			['2025-04', '2026-03'],
+		] as const)
+			expect(ask(from, to), from).toBeNull();
+		expect(ask('2020-01', '2020-01', { terms: [] })).toBeNull();
+	});
+
+	it('refuses one still to come, or one that ended before the GSTIN or the books', () => {
+		expect(ask('2027-01')).toBe('gst_period_not_begun:2027-01');
+		expect(ask('2027-04', '2028-03')).toBe('gst_period_not_begun:2027-04');
+		expect(ask('2025-09')).toBe('gst_period_before_registration:2025-10');
+		expect(ask('2024-04', '2025-03')).toBe('gst_period_before_registration:2025-10');
+		const books = { booksStartMonth: '2026-04' };
+		expect(ask('2025-04', '2026-03', books)).toBe('gst_period_before_books:2026-04');
+		expect(ask('2026-04', '2027-03', books)).toBeNull();
+		// India's 1 January.
+		expect(ask('2027-01', '2027-01', { today: '2027-01-01' })).toBeNull();
+	});
+});
+
 describe('why a period can’t be marked filed; the day it is marked with is a date rule’s', () => {
 	const ask = (over: Partial<Parameters<typeof markFiledProblem>[0]> = {}) =>
 		markFiledProblem({
@@ -74,6 +111,7 @@ describe('why a period can’t be marked filed; the day it is marked with is a d
 			month: '2026-11',
 			today: '2026-12-01',
 			booksStartMonth: '2026-11',
+			terms: [{ from: '2026-10-15' }],
 			termsOn: monthly,
 			filings: [],
 			...over,
@@ -91,7 +129,17 @@ describe('why a period can’t be marked filed; the day it is marked with is a d
 		const qrmp = () => ({ kind: 'regular' as const, scheme: 'qrmp' as const });
 		expect(ask({ termsOn: qrmp })).toBe('gst_filing_quarter_month:2026-12');
 		// A year's return is on no month's list, and a month the GSTIN has no terms for is read month by month.
-		expect(ask({ returnType: 'GSTR-9', month: '2026-03' })).toBeNull();
-		expect(ask({ termsOn: () => null })).toBeNull();
+		expect(ask({ returnType: 'GSTR-9', month: '2026-03', terms: [{ from: '2025-07-01' }] })).toBeNull();
+		expect(ask({ termsOn: () => null, terms: [] })).toBeNull();
+	});
+
+	it('never for a month, a quarter or a year that ended before the GSTIN was registered', () => {
+		const changed = [{ from: '2027-04-01' }, { from: '2026-10-15' }];
+		const since = 'gst_period_before_registration:2026-10';
+		expect(ask({ month: '2026-09', terms: changed })).toBe(since);
+		expect(ask({ returnType: 'PMT-06', month: '2026-08', terms: changed })).toBe(since);
+		expect(ask({ returnType: 'GSTR-9', month: '2026-03', terms: changed })).toBe(since);
+		// Registered on the 15th, it files for that whole month.
+		expect(ask({ month: '2026-10', booksStartMonth: null, terms: changed })).toBeNull();
 	});
 });

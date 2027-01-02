@@ -97,9 +97,38 @@ describe('MailboxesSettings', () => {
 			{ value: '', label: 'mailbox_contact_none' },
 			{ value: 'care', label: 'care@shop.test' },
 		]);
+		expect(page.contactAddress()).toBe('');
 		expect(page.statusClass(row('a', 'connected') as never)).toBe('badge bg-success');
 		expect(page.statusClass(row('a', 'needs_reconnect') as never)).toBe('badge bg-warning text-dark');
 		expect(page.statusClass(row('a', 'disconnected') as never)).toBe('badge bg-secondary');
+	});
+
+	it("names the shop's own address as the first choice when messages reach Gmail by themselves", () => {
+		const { page } = setup({
+			configured: true,
+			domain: 'shop.test',
+			contactAddress: 'wecare@shop.test',
+			rows: [row('care')],
+		});
+		expect(page.contactAddress()).toBe('wecare@shop.test');
+		expect(page.contactChoices()).toEqual([
+			{ value: '', label: 'mailbox_contact_own_address:{"address":"wecare@shop.test"}' },
+			{ value: 'care', label: 'care@shop.test' },
+		]);
+	});
+
+	it('keeps the chosen mailbox in the list, with its state, when it is no longer connected', () => {
+		const { page } = setup({
+			configured: true,
+			domain: 'shop.test',
+			contactAddress: null,
+			rows: [row('care'), row('orders', 'needs_reconnect', true), row('old', 'disconnected')],
+		});
+		expect(page.contactTarget()).toBe('orders');
+		expect(page.contactChoices().slice(1)).toEqual([
+			{ value: 'care', label: 'care@shop.test' },
+			{ value: 'orders', label: 'orders@shop.test (mailbox_status_needs_reconnect)' },
+		]);
 	});
 
 	it('reads as set up and empty while loading', () => {

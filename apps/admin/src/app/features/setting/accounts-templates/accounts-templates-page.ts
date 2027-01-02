@@ -5,15 +5,20 @@ import { Router, RouterLink } from '@angular/router';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
 import { BUSINESS_KIND_LIST } from '@saha-textile/core-domain/company';
+import { lostCodeOf } from '@saha-textile/http-transport';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { ACCOUNTS_TEMPLATE_KEYS, AccountsTemplatesGateway } from '@core/accounts/accounts-templates.gateway';
 import { COMPANY_KEYS, CompanyGateway } from '@core/company/company.gateway';
-import { apiProblem, shortDate } from '@core/purchasing/purchasing-format';
+import { dateRefusal } from '@core/date-rules/date-refusal';
+import { apiIssues, apiProblem, shortDate } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+
+import { RuleImpactList } from './rule-impact';
 
 import type {
 	BusinessKind,
@@ -25,10 +30,32 @@ import type {
 } from '@saha-textile/contracts';
 
 /** A template's words: a code the builder refuses with, else the failure. */
-export function templateWords(code: string, translate: (key: string) => string): string {
+export function templateWords(
+	code: string,
+	translate: (key: string, params?: { name: string }) => string,
+	nameOf = (key: string) => key,
+): string {
+	const [problem, key = ''] = code.split(':');
 	return /^(template_|duplicate_template_code|law_updates_changed|books_not_set_up)/.test(code)
-		? translate(`at_problem_${code.split(':')[0]}`)
+		? translate(`at_problem_${problem}`, { name: nameOf(key) })
 		: translate('at_action_failed');
+}
+
+type Words = Pick<TranslocoService, 'translate'>;
+
+/** What says it all by itself: that no answer came, or a day that may not be used. */
+function firstWords(error: unknown, words: Words): string | null {
+	const lost = lostCodeOf(error);
+	return lost ? words.translate(lost) : dateRefusal(error, (key, params) => words.translate(key, params));
+}
+
+/** Everything a template's save or publishing was refused for, a sentence each. */
+export function templateRefusals(error: unknown, words: Words, nameOf?: (key: string) => string): string[] {
+	const first = firstWords(error, words);
+	if (first) return [first];
+	const codes = apiIssues(error).map((issue) => issue.message);
+	const say = (key: string, params?: { name: string }) => words.translate<string>(key, params);
+	return codes.length ? codes.map((code) => templateWords(code, say, nameOf)) : [say('at_action_failed')];
 }
 
 const blank = (): TemplateNew => ({
@@ -49,7 +76,7 @@ const blank = (): TemplateNew => ({
  */
 @Component({
 	selector: 'app-accounts-templates-page',
-	imports: [PageWrapper, TranslocoModule, FormsModule, RouterLink],
+	imports: [PageWrapper, TranslocoModule, FormsModule, RouterLink, RuleImpactList, Select2, Select2OptionDirective],
 	templateUrl: './accounts-templates-page.html',
 })
 export class AccountsTemplatesPage {
@@ -133,7 +160,10 @@ export class AccountsTemplatesPage {
 	}
 
 	private words(error: unknown): string {
-		return templateWords(apiProblem(error, ''), (key) => this.transloco.translate(key));
+		return (
+			firstWords(error, this.transloco) ??
+			templateWords(apiProblem(error, ''), (key, params) => this.transloco.translate(key, params))
+		);
 	}
 
 	async create(): Promise<void> {

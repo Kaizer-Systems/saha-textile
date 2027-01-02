@@ -91,12 +91,6 @@ export default [
 		loadComponent: () => import('./company/company-profile').then((m) => m.CompanyProfileSettings),
 	},
 	{
-		// Postings and Convert brief AC2 (owner-approved 2026-11-24).
-		path: 'company/convert',
-		data: asks('accounts_template.edit'),
-		loadComponent: () => import('./company/convert-page').then((m) => m.ConvertPage),
-	},
-	{
 		// Accounts brief J2, G1, G2 (owner-approved 2026-11-23).
 		path: 'gst-registrations',
 		loadComponent: () => import('./company/gst-registrations').then((m) => m.GstRegistrationsSettings),
@@ -106,6 +100,13 @@ export default [
 		// See Settings pages; the Administrator role changes it (the page and the server both ask).
 		path: 'document-numbering',
 		loadComponent: () => import('./document-numbering/document-numbering').then((m) => m.DocumentNumberingSettings),
+	},
+	{
+		// Date rules, version 2 (approved 2026-12-26): one paper invoice book's leaves, for whoever reads the settings or
+		// the accounts, or sells at the counter.
+		path: 'document-numbering/paper-book/:id',
+		data: asks(['setting.index', 'accounts.index', 'cash.count']),
+		loadComponent: () => import('./document-numbering/paper-book-leaves').then((m) => m.PaperBookLeaves),
 	},
 	{
 		// Cash boxes, notes and coins, and rules (accounts brief O1, owner-approved 2026-11-23).

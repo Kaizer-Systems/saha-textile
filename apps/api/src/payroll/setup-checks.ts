@@ -1,14 +1,21 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
-import { COMMUNICATION_USES, PaymentRoutingSettings, type WorklistRow } from '@saha-textile/contracts';
+import { COMMUNICATION_USES, type Employee, PaymentRoutingSettings, type WorklistRow } from '@saha-textile/contracts';
 import {
 	NumberingSettingsUnreadableError,
+	codeWages,
 	financialYearOf,
 	locationsNeedingBank,
 	messagesNotReady,
 	monthsBeforeBooks,
 	openingPayMissing,
+	pfCeilingSince,
+	pfHeadsOf,
+	pfToJoin,
+	precedingFinancialYear,
 	rowsNeedingBank,
 	setupItems,
+	structureOn,
+	turnoverOf,
 	type BankRepository,
 	type CashRepository,
 	type CommunicationSwitchRepository,
@@ -20,11 +27,13 @@ import {
 	type NotificationTemplateRepository,
 	type OrderSettingsRepository,
 	type PayrollRunRepository,
+	type SetupFacts,
 	type SetupItem,
 	type SiteSettingsRepository,
 	istDay,
 } from '@saha-textile/core-domain';
 
+import { yearStartMonthOf } from '../common/company-year';
 import { APP_CONFIG, type AppConfig } from '../config/app-config';
 import { gatewayKeysOf, INR_GATEWAY_NAME } from '../infra/payment-gateway-factory';
 import {
@@ -42,6 +51,8 @@ import {
 } from '../infra/tokens';
 import { PaymentMethodsService } from '../payment-methods/payment-methods.service';
 import { PayrollRulesService } from './payroll-rules.service';
+import { paiseOf } from './salary-revisions';
+import { switchedOffSchemes } from './switched-off';
 
 /** Where each kind of setup row opens. */
 const OPENS: Record<SetupItem['check'], (item: SetupItem) => string[]> = {
@@ -56,9 +67,12 @@ const OPENS: Record<SetupItem['check'], (item: SetupItem) => string[]> = {
 	message_templates_missing: () => ['/setting/notifications'],
 	pf_numbers_missing: () => ['/payroll/employees'],
 	esi_numbers_missing: () => ['/payroll/employees'],
+	pf_must_join: () => ['/payroll/employees'],
+	pf_pension_must_join: () => ['/payroll/employees'],
 	opening_numbers_not_confirmed: () => ['/setting/document-numbering'],
 	books_start_not_set: () => ['/setting/company'],
 	books_start_not_confirmed: () => ['/setting/company'],
+	turnover_not_confirmed: () => ['/setting/company'],
 	opening_pay_missing: () => ['/payroll/employees'],
 	tax_invoices_off: () => ['/setting/features'],
 	order_settings_unreadable: () => ['/setting'],
@@ -75,6 +89,8 @@ const QUERIES: Partial<Record<SetupItem['check'], (item: SetupItem) => Record<st
 	gateway_bank_missing: PAYMENT_TAB,
 	// Revision 9 (F6): Settings › Payment methods with that row's card open.
 	payment_method_bank_missing: (item) => ({ open: item.recordId as string }),
+	// SA-02: Settings › Company at its Turnover by year card.
+	turnover_not_confirmed: () => ({ open: 'turnover' }),
 };
 
 /**
@@ -83,7 +99,8 @@ const QUERIES: Partial<Record<SetupItem['check'], (item: SetupItem) => Record<st
  * staff in a State with no payroll rules, payment keys and message sending not set, PF and ESI numbers missing, the
  * go-live question on document numbers (opening numbers confirmed, or every series starts at 1) not yet answered, the
  * day the books start not set or not confirmed by a person, the pay of this year's months before the books start not
- * brought in for someone, Tax invoices still switched off in a shop that has an
+ * brought in for someone, last year's turnover not confirmed, the people a new PF wage ceiling puts in PF or its pension scheme whose tick is off, Tax invoices
+ * still switched off in a shop that has an
  * active GST registration (owner, 23 Dec 2026), the messages with no approved template or MSG91 id, by channel, and
  * saved order settings that cannot be read.
  */
@@ -93,7 +110,8 @@ export class SetupChecksService {
 		@Inject(LOCATION_REPOSITORY) private readonly locations: Pick<LocationRepository, 'list'>,
 		@Inject(EMPLOYEE_REPOSITORY) private readonly employees: Pick<EmployeeRepository, 'list'>,
 		@Inject(PAYROLL_RUN_REPOSITORY) private readonly runs: Pick<PayrollRunRepository, 'list'>,
-		@Inject(PayrollRulesService) private readonly rules: Pick<PayrollRulesService, 'forMonth'>,
+		@Inject(PayrollRulesService)
+		private readonly rules: Pick<PayrollRulesService, 'forMonth' | 'list'>,
 		@Inject(APP_CONFIG) private readonly config: AppConfig,
 		@Optional() @Inject(BANK_REPOSITORY) private readonly banks: Pick<BankRepository, 'list'> | null = null,
 		@Optional() @Inject(CASH_REPOSITORY) private readonly cash: Pick<CashRepository, 'boxes'> | null = null,
@@ -150,11 +168,56 @@ export class SetupChecksService {
 		};
 	}
 
+	/**
+	 * The PF wage ceiling in force and the people it brings in whose tick is off; undefined where it is not asked: without
+	 * the company's records, with PF switched off, or while the law doesn't put the company in PF (fewer people than the
+	 * rules say and nobody in it).
+	 */
+	private async pfCeiling(
+		people: Employee[],
+		{ schemes, pension }: Pick<Awaited<ReturnType<PayrollRulesService['forMonth']>>, 'schemes' | 'pension'>,
+		today: string,
+	): Promise<SetupFacts['pfCeiling']> {
+		if (!this.company || (await switchedOffSchemes(this.company)).has('pf')) return undefined;
+		if (people.length < schemes.pfHeadcount && !people.some((e) => e.pfOn)) return undefined;
+		const ceiling = pfCeilingSince(await this.rules.list(), today);
+		if (!ceiling) return undefined;
+		const heads = pfHeadsOf((await this.rules.forMonth(ceiling.from.slice(0, 7))).pay);
+		const wagesOn = (e: Employee) =>
+			codeWages(
+				structureOn(
+					paiseOf(e.structure),
+					e.salaryHistory?.map((v) => ({ from: v.from, structure: paiseOf(v.structure) })),
+					ceiling.from,
+				),
+				heads,
+			);
+		return {
+			...ceiling,
+			...pfToJoin(
+				people.map((e) => ({ ...e, pfWagesPaise: wagesOn(e) })),
+				ceiling,
+				{ pensionAge: pension.age, today },
+			),
+		};
+	}
+
 	/** The books start day and whether a person set or confirmed it; undefined where it is not asked. */
 	private async booksStart(): Promise<{ on: string | null; confirmed: boolean } | undefined> {
 		if (!this.company) return undefined;
 		const profile = await this.company.getProfile();
 		return { on: profile?.booksStartOn ?? null, confirmed: !!profile?.booksStartConfirmedAt };
+	}
+
+	/**
+	 * The financial year just ended, while its turnover is not confirmed: the year today's TDS duty reads. Undefined once
+	 * it is, where it is not asked, and for a company not set up yet, which can't confirm one (its own row says so).
+	 */
+	private async turnoverToConfirm(today: string): Promise<string | undefined> {
+		const profile = await this.company?.getProfile();
+		if (!profile) return undefined;
+		const year = precedingFinancialYear(today, yearStartMonthOf(profile));
+		return turnoverOf(profile, year) ? undefined : year;
 	}
 
 	/**
@@ -194,6 +257,8 @@ export class SetupChecksService {
 		const openingNumbersConfirmed = await this.openingNumbersConfirmed();
 		const taxInvoices = await this.taxInvoices();
 		const booksStart = await this.booksStart();
+		const turnoverToConfirm = await this.turnoverToConfirm(today);
+		const pfCeiling = await this.pfCeiling(onBooks, rules, today);
 		const notReady = await this.messagesNotReady();
 		const unreadable = (await this.orderSettings?.read())?.unreadable;
 		// GL-1: asked while the financial year the books start in runs; those months are part of its tax and Form 16.
@@ -218,10 +283,12 @@ export class SetupChecksService {
 			...(notReady === undefined ? {} : { messagesNotReady: notReady }),
 			pfMissing: rows.filter((r) => r.pfEmployeePaise > 0 && !person.get(r.employeeId)?.uan).length,
 			esiMissing: rows.filter((r) => r.esiEmployeePaise > 0 && !person.get(r.employeeId)?.esiNumber).length,
+			...(pfCeiling === undefined ? {} : { pfCeiling }),
 			...(openingNumbersConfirmed === undefined ? {} : { openingNumbersConfirmed }),
 			...(taxInvoices === undefined ? {} : { taxInvoices }),
 			...(unreadable === undefined ? {} : { orderSettingsUnreadable: unreadable }),
 			...(booksStart === undefined ? {} : { booksStart }),
+			...(turnoverToConfirm === undefined ? {} : { turnoverToConfirm }),
 			...(askPay ? { openingPayMissing: { count: payMissing, year: before.year as string } } : {}),
 		});
 	}

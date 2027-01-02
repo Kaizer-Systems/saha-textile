@@ -16,6 +16,8 @@ import {
 	type AdminInviteView,
 	type AdminUser,
 	type AuditLog,
+	type MessageOutboxStatus,
+	type MessageWent,
 	PermissionCode,
 	PERMISSION_CODES,
 	PERMISSIONS_NOT_IN_USE,
@@ -41,6 +43,7 @@ import {
 	type RoleRepository,
 	type TransactionContext,
 	type TransactionManagerPort,
+	type WaitingMessage,
 } from '@saha-textile/core-domain';
 
 import { codedRefusal } from '../common/coded-refusal';
@@ -58,6 +61,7 @@ import {
 	ROLE_REPOSITORY,
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
+import { sendAndTell, WaitingMessages } from '../infra/waiting-messages';
 import { AuthService } from './auth.service';
 import { domainRefusal } from './domain-refusal';
 import { assertPasswordAcceptable } from './password-policy';
@@ -77,6 +81,17 @@ class InvitationVoid extends Error {
 		super(VOID_INVITATION);
 	}
 }
+
+/** The email of an invitation, as it waits to be sent: the id alone. */
+const emailOf = ({ id }: AdminInvite): WaitingMessage => ({
+	id: `admin_invite:${id}`,
+	kind: 'admin_invite',
+	recordId: id,
+	about: {},
+});
+
+/** An invitation just sent, and what became of its email. The invitation waits either way, and can be sent again. */
+export type SentInvite = AdminInvite & { emailStatus: MessageWent };
 
 /** The places an invitation carries, in the one shape the grant rule and the save read. */
 const placesOf = (write: NonNullable<AdminInviteRequest['places']>): PlacesWrite => ({
@@ -117,13 +132,17 @@ export class AdminInviteService {
 		@Inject(LOCATION_REPOSITORY) private readonly locations: LocationRepository,
 		private readonly access: AccessService,
 		private readonly staffIds: StaffIdService,
-	) {}
+		private readonly waiting: WaitingMessages,
+	) {
+		waiting.onSend('admin_invite', async (message) => ((await this.email(message)) === 'queued' ? 'held' : 'done'));
+	}
 
 	/**
 	 * Sends an invitation.
 	 *
-	 * The plaintext token leaves exactly once, in the invitation email; only its HMAC is persisted, so a database
-	 * read cannot yield a usable invite. The staff ID is claimed first, through the reservation invitations and
+	 * The plaintext token leaves in the invitation email alone; only its HMAC is persisted, so a database read cannot
+	 * yield a usable invite. It is made from the invitation's id with a key only the server holds, so the copy that
+	 * sends the email for a stopped one makes the same link. The staff ID is claimed first, through the reservation invitations and
 	 * accounts share, so the email can show it and the account takes exactly that ID on acceptance.
 	 *
 	 * One invitation waits per address. A live one is refused in words, so pressing Send twice sends one email (sending
@@ -133,7 +152,7 @@ export class AdminInviteService {
 		request: AdminInviteRequest;
 		invitedByUserId: string;
 		requestId?: string | null;
-	}): Promise<AdminInvite> {
+	}): Promise<SentInvite> {
 		const emailNormalized = this.auth.normalizeEmail(input.request.email);
 
 		// An existing operator account is not re-invited: changing an established user's role
@@ -152,11 +171,10 @@ export class AdminInviteService {
 			reservedFor: 'invite',
 			refId: inviteId,
 		});
-		const token = `${randomUUID()}${randomUUID()}`.replace(/-/g, '');
 		const nowMs = Date.now();
 		const at = new Date(nowMs).toISOString();
 
-		const { invite, role } = await this.write(emailNormalized, async (context) => {
+		const invite = await this.write(emailNormalized, async (context) => {
 			const granted = await this.checkGrant(input.invitedByUserId, input.request, context);
 			const invite: AdminInvite = {
 				id: inviteId,
@@ -172,7 +190,7 @@ export class AdminInviteService {
 				surname: input.request.surname,
 				staffId,
 				invitedByUserId: input.invitedByUserId,
-				tokenHash: this.auth.hash(token),
+				tokenHash: this.tokenHash(inviteId),
 				createdAt: at,
 				expiresAt: new Date(nowMs + INVITE_TTL_HOURS * 3600_000).toISOString(),
 				acceptedAt: null,
@@ -201,11 +219,11 @@ export class AdminInviteService {
 				}),
 				context,
 			);
-			return { invite, role: granted.role };
+			await this.waiting.keep(emailOf(invite), context);
+			return invite;
 		});
 
-		await this.send(invite, role, token);
-		return invite;
+		return { ...invite, emailStatus: await this.sendNow(invite) };
 	}
 
 	/**
@@ -214,8 +232,7 @@ export class AdminInviteService {
 	 * pressing the button, who becomes its inviter. Pressing twice sends one email: the second press finds the old
 	 * invitation already withdrawn and does nothing.
 	 */
-	async resend(inviteId: string, actorUserId: string, requestId?: string | null): Promise<AdminInvite | null> {
-		const token = `${randomUUID()}${randomUUID()}`.replace(/-/g, '');
+	async resend(inviteId: string, actorUserId: string, requestId?: string | null): Promise<SentInvite | null> {
 		const sent = await this.transactions.withTransaction(async (context) => {
 			const old = await this.invites.findById(inviteId, context);
 			if (!old || !old.roleId) return null;
@@ -238,14 +255,15 @@ export class AdminInviteService {
 				}),
 				context,
 			);
+			const newId = `inv_${randomUUID()}`;
 			const invite: AdminInvite = {
 				...old,
-				id: `inv_${randomUUID()}`,
+				id: newId,
 				role: granted.role.baseRole,
 				extras: granted.extras,
 				places: granted.places,
 				invitedByUserId: actorUserId,
-				tokenHash: this.auth.hash(token),
+				tokenHash: this.tokenHash(newId),
 				createdAt: at,
 				expiresAt: new Date(nowMs + INVITE_TTL_HOURS * 3600_000).toISOString(),
 				acceptedAt: null,
@@ -259,11 +277,15 @@ export class AdminInviteService {
 				}),
 				context,
 			);
-			return { invite, role: granted.role };
+			await this.waiting.keep(emailOf(invite), context);
+			return invite;
 		});
-		if (!sent) return null;
-		await this.send(sent.invite, sent.role, token);
-		return sent.invite;
+		return sent && { ...sent, emailStatus: await this.sendNow(sent) };
+	}
+
+	private sendNow(invite: AdminInvite): Promise<MessageWent> {
+		const message = emailOf(invite);
+		return sendAndTell(this.waiting, message, () => this.email(message));
 	}
 
 	/** The invitation's transaction, with "an invitation already waits for that address" answered in words. */
@@ -279,8 +301,28 @@ export class AdminInviteService {
 		}
 	}
 
-	private async send(invite: AdminInvite, role: Role, token: string): Promise<void> {
-		await this.notifications.send({
+	private tokenHash(inviteId: string): string {
+		return this.auth.hash(this.auth.messageSecrets(inviteId)[0]);
+	}
+
+	/**
+	 * The invitation's email, right after its step or by the round of another copy. Nothing goes once the invitation was
+	 * accepted, withdrawn or ran out, or its role is gone: its link would open nothing. Answers what the sender made of
+	 * it, or null when none was to go.
+	 */
+	private async email({ id, recordId }: WaitingMessage): Promise<MessageOutboxStatus | null> {
+		const invite = await this.invites.findById(recordId);
+		if (!invite || invite.acceptedAt || invite.revokedAt || Date.parse(invite.expiresAt) <= Date.now()) return null;
+		const role = await this.roles.findById(invite.roleId as string);
+		// Made again as it was made then: with the key before today's when the key was changed in between.
+		const token = this.auth
+			.messageSecrets(invite.id)
+			.find((secret) => this.auth.hashMatches(secret, invite.tokenHash));
+		if (!role || !token) {
+			this.logger.warn(`Invitation ${invite.id} was not sent: its ${role ? 'link' : 'role'} is gone`);
+			return null;
+		}
+		const { status } = await this.notifications.send({
 			channel: 'email',
 			category: 'transactional',
 			templateKey: 'admin_invite',
@@ -295,7 +337,9 @@ export class AdminInviteService {
 				role: role.label,
 				...(invite.staffId ? { staff_id: invite.staffId } : {}),
 			},
+			idempotencyKey: id,
 		});
+		return status;
 	}
 
 	/**

@@ -44,6 +44,35 @@ beforeEach(() => {
 	page = TestBed.createComponent(WorklistPage).componentInstance;
 });
 
+describe('work on a photo that is tried again every day', () => {
+	const words = (params: Record<string, unknown>) => page.what(row('photo_work_stuck', params));
+
+	it('names the photo, or that it is a deleted one', () => {
+		expect(words({ what: 'name', name: 'Red silk saree' })).toMatch(/^Red silk saree: .*Tried again every day$/);
+		expect(words({ what: 'private', name: '' })).toMatch(
+			/^A deleted photo is private now, .*Tried again every day$/,
+		);
+		expect(words({ what: 'files', count: 1 })).toMatch(/^The files of a deleted picture .*Tried again every day$/);
+	});
+
+	it('gives the number when it is more than a few, for every sort of work', () => {
+		for (const what of ['sharing', 'name', 'swatch', 'private', 'files']) {
+			expect(words({ what, name: 'X' })).not.toContain('wl_');
+			expect(words({ what, count: 120 })).toMatch(/120 .*Tried again every day$/);
+		}
+	});
+});
+
+describe('a customer nobody told of a changed email or phone', () => {
+	it('says what was changed, and that it is tried every day', () => {
+		const words = (what: string) => page.what(row('customer_not_warned', { name: 'Maya Sen', what }));
+		expect(words('phone')).toContain('Maya Sen could not be told that their phone number was changed');
+		expect(words('email')).toContain('their email was changed');
+		expect(words('both')).toContain('their email and phone number were changed');
+		for (const what of ['phone', 'email', 'both']) expect(words(what)).toMatch(/Tried again every day$/);
+	});
+});
+
 describe('a row from the orders', () => {
 	it('names an invoice on credit nobody has sent, with the day its money is due', () => {
 		const words = page.what(
@@ -76,6 +105,25 @@ describe('a row from the books', () => {
 		expect(bank(0)).toContain('Test Bank has been below zero in the books since 3 Dec 2026, now by ₹1,250.50');
 		expect(bank(200_000)).toContain('Test Bank has been past its ₹2,00,000 limit');
 		expect(bank(200_000)).toContain('since 3 Dec 2026, now by ₹1,250.50');
+	});
+
+	it('names a paper book’s one missing leaf, or how many and the first', () => {
+		const leaves = (count: number) =>
+			page.what(
+				row('paper_leaf_missing', {
+					first: 'HB/0001',
+					last: 'HB/0100',
+					shop: 'Hatibagan store',
+					number: 'HB/0042',
+					count,
+				}),
+			);
+		expect(leaves(1)).toBe(
+			'HB/0001 to HB/0100, Hatibagan store: 1 leaf missing, HB/0042. Enter it or mark it cancelled',
+		);
+		expect(leaves(3)).toBe(
+			'HB/0001 to HB/0100, Hatibagan store: 3 leaves missing, the first HB/0042. Enter them or mark them cancelled',
+		);
 	});
 
 	it('says why a voucher’s planned reversal has not happened', () => {
@@ -115,5 +163,21 @@ describe('a row from the go-live check', () => {
 			'1 Apr 2026 was worked out for you',
 		);
 		expect(page.what(row('setup', { check: 'messages_not_set_up' }))).toBe(en['wl_setup_messages_not_set_up']);
+	});
+
+	it('names the year whose turnover nobody has confirmed', () => {
+		expect(page.what(row('setup', { check: 'turnover_not_confirmed', year: '2025-26' }))).toBe(
+			'Turnover: confirm 2025-26’s turnover for your PAN. It decides whether you must deduct TDS this year, and counts towards whether e-invoices are needed.',
+		);
+	});
+
+	it('names who a new PF wage ceiling brings in, its day and amount in words', () => {
+		const joins = { day: '2026-09-17', cap: 25_000, count: 2, names: 'Asha Das, Rafiq Ali' };
+		expect(page.what(row('setup', { check: 'pf_must_join', ...joins }))).toBe(
+			'PF: must be members from 17 Sept 2026, because their PF wages are within ₹25,000 (2): Asha Das, Rafiq Ali. Tick PF for each one in Payroll › Employees',
+		);
+		expect(page.what(row('setup', { check: 'pf_pension_must_join', ...joins }))).toContain(
+			'were within ₹25,000 on that day (2): Asha Das, Rafiq Ali. Tick In the pension scheme',
+		);
 	});
 });

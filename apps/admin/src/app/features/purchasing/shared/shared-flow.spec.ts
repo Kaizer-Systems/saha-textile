@@ -17,10 +17,11 @@ import { VariantGrid } from './variant-grid';
 
 import type { PurchaseItemOption, SupplierSummary } from '@saha-textile/contracts';
 
-const csv = vi.hoisted(() => ({ files: [] as Array<{ name: string; rows: unknown[][] }> }));
+const csv = vi.hoisted(() => ({ files: [] as Array<{ name: string; rows: unknown[][]; cut?: unknown }> }));
 vi.mock('@core/purchasing/purchasing-format', async (original) => ({
 	...(await original<typeof import('@core/purchasing/purchasing-format')>()),
-	downloadCsv: (name: string, _header: string[], rows: unknown[][]) => void csv.files.push({ name, rows }),
+	downloadCsv: (name: string, _header: string[], rows: unknown[][], cut?: unknown) =>
+		void csv.files.push({ name, rows, cut }),
 }));
 
 const transloco = { translate: (key: string) => key, getActiveLang: () => 'en', getTranslation: () => ({}) };
@@ -177,6 +178,28 @@ describe('ReasonPopup', () => {
 		expect(page.error()).toBe('purchasing_action_failed');
 	});
 
+	it('may go without a reason where the caller says so, never with one too short', async () => {
+		const { page } = render(ReasonPopup);
+		const act = vi.fn(async () => undefined);
+		page.start({ title: 't', label: 'l', confirm: 'c', optional: true, act });
+		page.reason.set(' ab ');
+		expect(page.canConfirm()).toBe(false);
+		page.reason.set('  ');
+		await page.confirm();
+		expect(act).toHaveBeenCalledExactlyOnceWith('');
+	});
+
+	it('opens its button at the length the caller names, where the API asks for a longer reason', () => {
+		const { page } = render(ReasonPopup);
+		page.reason.set(' Nine chars ');
+		expect(page.canConfirm(), 'nothing is asked yet').toBe(false);
+		page.start({ title: 't', label: 'l', confirm: 'c', least: 10, act: vi.fn() });
+		page.reason.set(' Nine char ');
+		expect(page.canConfirm()).toBe(false);
+		page.reason.set(' Nine chars ');
+		expect(page.canConfirm()).toBe(true);
+	});
+
 	it('asks the day too where the caller wants one, and waits until it is picked', () => {
 		const { page } = render(ReasonPopup);
 		const value = signal('2026-12-25');
@@ -310,6 +333,10 @@ describe('supplier actions', () => {
 			['1 Nov 2026', 'PE/1', 'Bill', 1000, null, 1000],
 			['5 Nov 2026', 'PAY/1', 'Paid', null, 400, 600],
 		]);
+		expect(csv.files.at(-1)?.cut).toEqual({
+			days: ['2026-11-01', '2026-11-05'],
+			balance: { column: 5, words: 2 },
+		});
 	});
 
 	it('records a payment against the oldest unpaid bills, or says there is nothing to pay', async () => {

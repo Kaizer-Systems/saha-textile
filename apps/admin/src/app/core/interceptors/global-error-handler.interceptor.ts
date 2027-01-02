@@ -1,14 +1,14 @@
 import { HttpErrorResponse, HttpEvent, HttpHandler, HttpInterceptor, HttpRequest } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 
-import { readRefusalReason } from '@saha-textile/http-transport';
+import { lostCodeOf, readRefusalReason } from '@saha-textile/http-transport';
 import { Observable, catchError, throwError } from 'rxjs';
 
 import { ErrorService } from '@data-access/services/error.service';
 import { LoggingService } from '@data-access/services/logging.service';
 import { NotificationService } from '@data-access/services/notification.service';
 
-import { CSRF_REPLAY, QUIET_ERRORS } from './request-flags';
+import { CSRF_REPLAY, QUIET_ERRORS, isCalledInTurn } from './request-flags';
 
 @Injectable()
 export class GlobalErrorHandlerInterceptor implements HttpInterceptor {
@@ -17,6 +17,8 @@ export class GlobalErrorHandlerInterceptor implements HttpInterceptor {
 	private notifier = inject(NotificationService);
 
 	intercept<T>(request: HttpRequest<T>, next: HttpHandler): Observable<HttpEvent<T>> {
+		// Asked now, while the call is being made; its answer comes later.
+		const inTurn = isCalledInTurn();
 		return next.handle(request).pipe(
 			catchError((error: HttpErrorResponse) => {
 				// A 401 is an authentication OUTCOME, not a user-facing error, and it belongs
@@ -32,6 +34,13 @@ export class GlobalErrorHandlerInterceptor implements HttpInterceptor {
 				// An unrecoverable 401 is not silent: the auth interceptor clears the session
 				// and the app returns the user to login.
 				if (error.status === 401 || request.context.get(QUIET_ERRORS)) return throwError(() => error);
+
+				// Ended by the page itself, or because the person is leaving it: nobody waits for its answer.
+				if (error.status === 0 && !lostCodeOf(error)) return throwError(() => error);
+
+				// Too many calls just now, and the caller waits and calls again by itself (`callInTurn`): "Please
+				// wait and try again" beside that would send the person off. The last refusal is shown.
+				if (inTurn && error.status === 429) return throwError(() => error);
 
 				// A refused CSRF token is the same kind of outcome: another tab signed in or rotated
 				// it, and `AuthInterceptor` fetches a fresh one and sends the request once more. Shown

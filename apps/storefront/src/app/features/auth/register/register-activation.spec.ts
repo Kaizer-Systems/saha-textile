@@ -10,6 +10,7 @@ import { StorefrontAuthGateway } from '@core/auth/auth-gateway';
 import { ProviderSdkLoader } from '@core/auth/provider-sdk.loader';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { noAnswer } from '@shared/util/lost-calls.testing';
 
 import { Register } from './register';
 
@@ -131,6 +132,14 @@ describe('reading the activation link', () => {
 		expect(both.screen.activationVerified('phone')).toBe(true);
 		const emailBefore = await render({ read: () => of({ ...VIEW, proves: 'sms', emailVerified: true }) });
 		expect(emailBefore.screen.activationVerified('email')).toBe(true);
+	});
+
+	it('stays and says that no answer came: nothing is known about the link then', async () => {
+		const { screen, router, notifications } = await render({ read: () => throwError(() => noAnswer()) });
+		expect(screen.refusal()).toBe('no_answer_again');
+		expect(screen.activationView()).toBeNull();
+		expect(router.navigateByUrl).not.toHaveBeenCalled();
+		expect(notifications.showError).not.toHaveBeenCalled();
 	});
 
 	it('leaves the fields empty that the account has no value for', async () => {

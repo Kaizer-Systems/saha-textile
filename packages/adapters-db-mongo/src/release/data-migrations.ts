@@ -5,6 +5,7 @@ import { takeBackChargesOfOrdersNotOnAccount } from '../migrations/account-hold-
 import { keepChallansAndImportsOnce } from '../migrations/accounts-once-keys';
 import { listBillsToCheck } from '../migrations/bills-to-check';
 import { keepBonusesPaidInOneEntry } from '../migrations/bonus-paid-in-one-entry';
+import { closedDayToMonthLocks } from '../migrations/closed-day-to-month-locks';
 import { listCountriesNotOnMsg91 } from '../migrations/countries-not-offered';
 import { compareBooksStartWithImport } from '../migrations/books-start-with-import';
 import { convertBundlesToLevels, seedBundlePriceMethods, showProductsOnShop } from '../migrations/bundles-v2';
@@ -12,6 +13,7 @@ import { seedDocumentFormatsStep } from '../migrations/document-formats';
 import { listEmailPicturesAtFirstHome } from '../migrations/email-pictures-first-home';
 import { approveEmailsMsg91Approved } from '../migrations/emails-approved-at-msg91';
 import { keepOneLoginPerEmployee } from '../migrations/employee-login-key';
+import { keepOneOpenDisputePerPayment } from '../migrations/open-dispute-key';
 import { giveSeeWithExtras } from '../migrations/extras-with-see';
 import { fillEmailTemplateIds } from '../migrations/email-template-ids';
 import { startNewDatabaseWithFeaturesOn } from '../migrations/features-at-start';
@@ -38,6 +40,7 @@ import { addPaymentVoucherTdsFields } from '../migrations/payment-voucher-tds-fi
 import { takePayPalShareOutOfPolicies } from '../migrations/paypal-refund-words';
 import { cancelVouchersOfReversedPayments } from '../migrations/payment-vouchers-of-reversed-payments';
 import { givePayrollExpenseRoles } from '../migrations/payroll-expense-roles';
+import { bringPfCeilingToPayrollRules } from '../migrations/pf-ceiling-sept-2026';
 import {
 	listPenaltyMonthsOnNamedShifts,
 	listSalaryPaymentsBookedAtOneLocation,
@@ -52,6 +55,7 @@ import {
 	seedProfilesAndNameVersions,
 	widenProfileTypes,
 } from '../migrations/media-versions';
+import { giveParcelRowsRecords } from '../migrations/parcel-rows-of-their-own';
 import { keyPurchaseBillsByYear } from '../migrations/purchase-bill-years';
 import { fillSupplierBillRegister } from '../migrations/supplier-bill-keys';
 import { listSuppliersToComplete } from '../migrations/suppliers-to-complete';
@@ -93,6 +97,12 @@ import { moveStatementsIntoFormats } from '../migrations/statement-formats';
 import { stampLinesWithTheirRegistration } from '../migrations/line-registration-stamps';
 import { keepOnlyWaitingStockAlerts } from '../migrations/stock-alerts-waiting-only';
 import { readCounterPhonesAsNumbers } from '../migrations/counter-phones-as-numbers';
+import { counterSalesSayPaid } from '../migrations/counter-sales-say-paid';
+import { listPhotosOfDrafts } from '../migrations/photos-of-product-drafts';
+import { markCustomersWhoFinished } from '../migrations/customers-who-finished';
+import { putCategoryPlacesRight } from '../migrations/category-places';
+import { reportChallansInNoReturn } from '../migrations/challans-in-no-return';
+import { nameShopDetailsPlaces } from '../migrations/shop-details-from-their-places';
 import { listAdvancesOffTheirEntries } from '../migrations/staff-advances-off-their-entries';
 import { tieChallansToTheirLines } from '../migrations/tds-challans-by-line';
 import { tieTdsDeductions } from '../migrations/tds-deductions-tied';
@@ -865,5 +875,82 @@ export const DATA_MIGRATIONS: readonly DataMigration[] = [
 			'Refund & Returns and Shipping Policy (26 Dec 2026): their lines about orders paid through PayPal say what a customer gets back, and no longer name the 6% in PayPal prices. A cancel by choice still gives back the order’s price in rupees, and a cancel by the shop, or a fault of the shop or the courier, everything paid: no refund changes. Only a line that still reads as step 0019 wrote it is replaced, in English and in Bengali, so a page staff have edited keeps their words, and one that still names a 6% is named here for a person to read. The version replaced is kept. Safe to run twice: a line already replaced is not there to replace',
 		half: 'expand',
 		up: () => takePayPalShareOutOfPolicies(),
+	},
+	{
+		id: '0147-pf-ceiling-in-payroll-rules',
+		description:
+			'Payroll rules (26 Dec 2026): the Provident Fund’s wage ceiling is ₹25,000 a month from 17 September 2026 (S.O. 5109(E)), and at most ₹2,083 of the employer’s share goes to the pension scheme. The built-in rules have it, but the company’s own versions are copies made before it. This step adds a version from 17 September, a copy of the one in force that day with only the ceiling, the pension share’s most and the note changed, when that one still holds ₹15,000 and ₹1,250. A later version still on those figures is put right when no approved payroll has used it; one that was used, or that holds a lower ceiling somebody typed, is named for a person and never changed. Each change has its row in Governance › Audit. No payroll, payslip, voucher, return or month changes: a payroll already approved keeps the wages its PF was worked on, and a draft is prepared again before it is approved. Safe to run twice: a version already right is left alone',
+		half: 'expand',
+		up: () => bringPfCeilingToPayrollRules(),
+	},
+	{
+		id: '0148-challans-in-no-return',
+		description:
+			'Delivery challans of parcels (26 Dec 2026): a challan is dated the day its parcel left, so one whose parcel was keyed after that month’s GSTR-1 was closed stood in a table 13 already filed and in no later one. A challan is told its return as it is issued now. This step tells the ones issued before: each goes into the first GSTR-1 of its GSTIN that is still open, and is named with that month. One goes into none when the last day for a paper entered late has passed, and is named for the accountant. No challan, number, parcel, order, voucher or return changes: a draft that gets one says that its figures changed and is prepared again. Safe to run twice: a challan told its return is left alone',
+		half: 'expand',
+		up: () => reportChallansInNoReturn(),
+	},
+	{
+		id: '0149-categories-under-moved-parents',
+		description:
+			'Categories under a moved one (27 Dec 2026): a category given another parent took its new place, but those under it kept the line of the old one, so their products went on taking the delivery charges, zone prices and sales of the parent the branch had left. A category’s save takes those under it along now. This step works out the line of every category from its parent alone and writes only the ones that say something else. Prices change with it: each corrected category is named with its old and its new line, and with how many of its live products have another delivery charge, zone price or sale price. The search entries of its products and the Insights rows of the orders that sold from it are asked for in the same transaction. Named for a person and never changed: categories standing under one another in a circle, one whose parent is not there, and a place in the menu that is not where its category says. No product, charge, zone, sale, order or menu place is written. Safe to run twice: a line already right is left alone',
+		half: 'expand',
+		up: () => putCategoryPlacesRight(),
+	},
+	{
+		id: '0150-closed-day-to-month-locks',
+		description:
+			'Books closed up to (26 Dec 2026): the day in Settings › Purchases and stock was a lock of its own beside Accounts › Periods and locks, and refused what the month locks let onto the first open day. The box now sets and reads the ordinary month locks of purchases and stock. This step turns the day already saved into those locks: every month from the start of the books up to it, that isn’t locked yet, with a row in Governance › Audit. A day inside a month closes the months before it, and the days left open are named here. The saved day stays for a rollback; no entry, bill, stock or amount changes. Safe to run twice: a lock that stands is left alone',
+		half: 'expand',
+		up: () => closedDayToMonthLocks(),
+	},
+	{
+		id: '0151-counter-sales-say-paid',
+		description:
+			'Counter sales (31 Dec 2026): the order of a sale at the till said "paid 0" and its whole total as due, beside its status "Paid", because its summary was worked out without its payments. The till works it out with them now. This step puts the orders already stored right: paid is the total and nothing is due, wherever the payments that came in come to the total. A sale with a return or a refund had its summary worked out again from the payments and is left alone. One whose payments don’t come to its total is named for a person. No payment, invoice, voucher, stock or day changes. Safe to run twice: an order that says it is paid is left alone',
+		half: 'expand',
+		up: () => counterSalesSayPaid(),
+	},
+	{
+		id: '0152-parcel-rows-of-their-own',
+		description:
+			'Couriers’ bills (2 Jan 2027): the rows of a delivery partner’s list stood inside the bill’s link, 5,000 at most. Each is a record of its own now, so a bill takes a list of any length. This step writes the rows of every bill already matched as records, in their order and with their parcel, amount, reason and note, and names on the link the list that counts. The rows inside the link stay for a rollback; nothing reads them. No bill, voucher, parcel, order or amount changes. Safe to run twice: a link whose rows are records already is left alone',
+		half: 'expand',
+		up: () => giveParcelRowsRecords(),
+	},
+	{
+		id: '0153-parcel-rows-saved-meanwhile',
+		description:
+			'Couriers’ bills (2 Jan 2027): step 0152 once more, when the release before has stopped. A bill matched with that release after step 0152 has its rows inside its link again; they become records and take the place of those the first step wrote for it. Until then the new release shows such a bill as it was and refuses a change of it, so nothing is lost. No bill, voucher, parcel, order or amount changes. Safe to run twice: a link whose rows are records already is left alone',
+		half: 'contract',
+		up: () => giveParcelRowsRecords(),
+	},
+	{
+		id: '0156-open-dispute-key',
+		description:
+			'Payment disputes (audit A-44): one payment could have two cases open at once, and each took the whole payment out of the books. Reads the draft and open cases: a payment with more than one is named with its order and its cases for a person, and the unique key waits; with none, the key is built. No dispute, entry or order changes. Safe to run twice: a key in place is left alone',
+		half: 'expand',
+		up: () => keepOneOpenDisputePerPayment(),
+	},
+	{
+		id: '0158-shop-details-from-their-places',
+		description:
+			'Shop details (2 Jan 2027): the names, the GSTIN and the address on Settings › Shop details were typed a second time there, beside Settings › Company, the GST registrations and the locations, and papers could print the older of the two. Only the phone and the email are typed there now; the rest is read where it is typed. This step writes down by their ids the home registration and the location that is the principal place of business, found as before by the GSTIN and the PIN code typed there, so they stay the same when either changes. What was typed there stays on the record for a rollback; a detail that reads otherwise in its own place is named here for a person, since papers made from now on carry that one. No paper, registration, location, supplier or tax type changes. Safe to run twice: a record that names both is left alone',
+		half: 'expand',
+		up: () => nameShopDetailsPlaces(),
+	},
+	{
+		id: '0159-photos-of-product-drafts',
+		description:
+			'Product drafts (2 Jan 2027): a draft keeps the form as it is, with the pictures of its variants in places no lookup could name, so Media said that such a photo is used nowhere, and it could go to the Trash and be deleted for good. A draft lists the photos it holds beside its form now, in the same save. This step writes the list for the drafts saved before. Nothing else of a draft changes, not even the day it was saved, and no photo is touched: one that lies in the Trash already stays there and is no longer deleted for good while a draft names it. Safe to run twice: a list that is right is left alone',
+		half: 'expand',
+		up: () => listPhotosOfDrafts(),
+	},
+	{
+		id: '0160-customers-who-finished',
+		description:
+			'Customers who finished signing up (2 Jan 2027): staff could set an account to Disabled and then to Active although its customer never opened the activation link, and so never accepted the terms. An account keeps the moment its customer finished now, and staff make only such an account active. This step writes the moment for the accounts from before: the day of their answer to the terms, or else of the password they set, the Google or Facebook account they came with, or a sign-in. An account that is active with none of them counts as finished on the day it was made, so nobody who can sign in is locked out. It says how many there are of each kind, and how many never finished; they get a new link before they can be active. Nothing else of an account changes, not its status either. Safe to run twice: an account with a moment is left alone',
+		half: 'expand',
+		up: () => markCustomersWhoFinished(),
 	},
 ];

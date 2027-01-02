@@ -7,6 +7,7 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
 import { documentUnitPrice, partOfInvoiceLine, returnTaken } from '@saha-textile/core-domain/order-rules';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import {
@@ -77,6 +78,8 @@ export const ADJUSTMENT_REASONS = [
 		StockQuantityPipe,
 		BuyerAskedFields,
 		RefundWaysTable,
+		Select2,
+		Select2OptionDirective,
 	],
 	templateUrl: './order-returns.html',
 })

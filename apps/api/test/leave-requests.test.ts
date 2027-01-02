@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { PERMISSIONS_KEY } from '../src/auth/session.guard';
 import { AttendanceDaysService } from '../src/payroll/attendance-days';
 import { LeaveRequestsController, LeaveRequestsService, givenOf, requestsOf } from '../src/payroll/leave-requests';
+import { inSteps } from './steps';
 
 /**
  * The leave forms (Portal Animation Brief section 15, L A): the form's reads for yourself and for someone, a request
@@ -105,6 +106,8 @@ interface Options {
 	/** People who hold Approve attendance as an extra permission, with no role that gives it. */
 	byExtra?: string[];
 	locked?: string[];
+	/** What was saved for the person between this request's sending and its turn. */
+	meanwhile?: AttendanceDay[];
 }
 
 function build(options: Options = {}) {
@@ -138,6 +141,7 @@ function build(options: Options = {}) {
 			{ userId: 'adm_nowhere', worksAt: [], maySeeAll: true },
 			{ userId: 'adm_extra', worksAt: ['loc_gariahat'], maySeeAll: false },
 			{ userId: 'adm_all', worksAt: ['loc_siliguri'], everyPlace: 'work' },
+			{ userId: 'adm_rina', worksAt: ['loc_gariahat'], maySeeAll: false },
 		],
 		list: async () => LOCATIONS,
 	};
@@ -164,6 +168,11 @@ function build(options: Options = {}) {
 					]
 				: [],
 	};
+	const turns = {
+		takeTurns: vi.fn(async (..._turn: unknown[]) => {
+			for (const day of options.meanwhile ?? []) store.set(day.id, day);
+		}),
+	};
 	const attendance = new AttendanceDaysService(
 		days as never,
 		employees as never,
@@ -171,9 +180,13 @@ function build(options: Options = {}) {
 		rules as never,
 		months as never,
 		{ get: async () => null } as never,
+		inSteps,
 		audit as never,
 		null,
 		calendarStore as never,
+		undefined,
+		undefined,
+		turns,
 	);
 	const roles = {
 		listAll: async () => [
@@ -221,6 +234,7 @@ function build(options: Options = {}) {
 		adm_deputy: { status: 'active', displayName: 'Ananya Chatterjee' },
 		adm_extra: { status: 'active', displayName: 'Ishita Pal' },
 		adm_all: { status: 'active', displayName: 'Koushik Sen' },
+		adm_rina: { status: 'active', displayName: 'Rina Das' },
 	};
 	const users = { findById: async (id: string) => USERS[id] ?? null };
 	const off = options.approvers === false;
@@ -228,14 +242,13 @@ function build(options: Options = {}) {
 		attendance,
 		employees as never,
 		days as never,
-		months as never,
 		locations as never,
 		off ? null : (roles as never),
 		off ? null : (assignments as never),
 		off ? null : (users as never),
 		options.approvers === false ? null : ({ holdersOf } as never),
 	);
-	return { service, store, audit, attendance, holdersOf };
+	return { service, store, audit, attendance, holdersOf, turns };
 }
 const rina = { userId: 'adm_rina', permissions: ['attendance.use'] } as never;
 const manager = { userId: 'adm_manager', permissions: ['attendance.index'] } as never;
@@ -338,6 +351,19 @@ describe('the leave form (L A)', () => {
 		});
 	});
 
+	it('for oneself by way of someone’s form: it waits all the same, and the person never answers their own leave', async () => {
+		const editor = { userId: 'adm_rina', permissions: ['attendance.index', 'attendance.edit'] } as never;
+		const { service } = build({ scope: { worksAt: [], maySeeAll: true }, byExtra: ['adm_rina'] });
+		const names = (form: { approvers: { name: string }[] }) => form.approvers.map((a) => a.name);
+		const own = await service.form(editor, 'rina', NOW);
+		expect([own.outcome, names(own)]).toEqual(['self', ['Ananya Chatterjee', 'Subhajit Mondal']]);
+		// Asked for by the manager: Rina may approve attendance, but not this.
+		expect(names(await service.form(manager, 'rina', NOW))).toEqual(['Ananya Chatterjee']);
+		expect(names(await service.form(manager, 'moumita', NOW))).toEqual(['Ananya Chatterjee', 'Rina Das']);
+		const [asked] = await service.askFor(editor, 'rina', write('CL', [['2026-12-14', 'full']]), NOW);
+		expect(asked).toMatchObject({ changedBy: null, pending: { status: 'leave', askedBy: 'adm_rina' } });
+	});
+
 	it('names someone who may answer by an extra permission alone, and one who works everywhere where nobody is local', async () => {
 		const { service, holdersOf } = build({
 			scope: { worksAt: [], maySeeAll: true },
@@ -411,6 +437,7 @@ describe('a leave request (L A)', () => {
 		};
 		const { service, audit } = build({ records: [set], scope: { worksAt: [], maySeeAll: true } });
 		const done = await service.askFor(owner, 'moumita', write('CL', [['2026-12-14', 'second']], 'Bank work'), NOW);
+		expect(await service.requested(done)).toEqual(done);
 		expect(done[0]).toMatchObject({
 			status: 'half',
 			halfOf: 'second',
@@ -448,6 +475,29 @@ describe('a leave request (L A)', () => {
 			['07', '08', '09', '10', '11', '12', '14', '15'].map((d) => [`2026-12-${d}`, 'full'] as [string, 'full']),
 		);
 		await expect(service.askMine(rina, many, NOW)).rejects.toSatisfy(refused('leave_not_enough'));
+	});
+
+	it('counts what another request took before its turn came: the balance, a day asked for twice', async () => {
+		const first = ['2026-12-14', '2026-12-15', '2026-12-16', '2026-12-17'].map((day) => waiting('rina', day));
+		const asks = (from: number) =>
+			write(
+				'CL',
+				[0, 1, 2, 3].map((n) => [`2026-12-${String(from + n).padStart(2, '0')}`, 'full'] as [string, 'full']),
+			);
+		// Seven days are left: four and four are one too many, and either alone would do.
+		expect(await build().service.askMine(rina, asks(7), NOW)).toHaveLength(4);
+		const { service, store, turns, attendance } = build({ meanwhile: first });
+		await expect(service.askMine(rina, asks(7), NOW)).rejects.toSatisfy(refused('leave_not_enough'));
+		await expect(service.askMine(rina, asks(14), NOW)).rejects.toSatisfy(refused('leave_overlap'));
+		const fromTo = { leaveKey: 'CL', from: '2026-12-07', to: '2026-12-10', half: false, reason: '' };
+		await expect(attendance.askLeave(rina, fromTo, NOW)).rejects.toSatisfy(refused('leave_not_enough'));
+		expect([...store.keys()]).toEqual(first.map(({ id }) => id));
+		// Each waits for the person's other requests and for the month, whose lock counts these days too.
+		expect(turns.takeTurns.mock.calls.map(([names]) => names)).toEqual(
+			Array(3)
+				.fill([['leave:rina'], ['attendance:2026-12']])
+				.flat(),
+		);
 	});
 
 	it('asks for leave on request, and leave without pay, with no balance to stop them', async () => {

@@ -38,6 +38,7 @@ import type {
 } from '@saha-textile/contracts';
 import { MediaCategory } from '@saha-textile/contracts';
 import {
+	FILES_WAIT_MS,
 	SWATCH_CUT_PROFILE,
 	checkCut,
 	planCut,
@@ -64,6 +65,7 @@ import {
 	checkProfileMinSize,
 	checkVersionRequest,
 	cleanMediaName,
+	deleteKeptDue,
 	deleteMediaForever,
 	downloadName,
 	estimateVersionBytes,
@@ -86,9 +88,12 @@ import {
 	waitsForImageProfiles,
 	foldersNamedBy,
 	searchWords,
+	type TransactionContext,
+	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
 import { domainRefusal } from '../auth/domain-refusal';
+import { codedRefusal } from '../common/coded-refusal';
 import {
 	ADMIN_USER_REPOSITORY,
 	AUDIT_LOG_REPOSITORY,
@@ -103,12 +108,22 @@ import {
 	LANGUAGE_COVERAGE_REPOSITORY,
 	SHARE_LINK_REPOSITORY,
 	STORAGE_PORT,
+	TRANSACTION_MANAGER,
 } from '../infra/tokens';
+import { WaitingMediaJobs, askWorker } from '../infra/waiting-media-jobs';
 import { LanguageStore } from '../languages/language-store';
 import { missingFilter } from '../languages/missing-filter';
 import { everyPage } from '../common/every-page';
-import { PHOTO_LIMIT_WORDS, mediaRefusal } from './media-refusal';
+import {
+	LIMIT_VALUES,
+	PHOTO_LIMIT_WORDS,
+	type RefusalValues,
+	mediaRefusal,
+	profileLimits,
+	tooManyPixels,
+} from './media-refusal';
 import { MediaStorageService } from './media-storage.service';
+import { addingOnce } from '../common/once/adding-once';
 
 /** Clean up (A44): a list's page size, the days a file must sit unused, the largest files shown, groups read. */
 const CLEAN_UP_PAGE = 50;
@@ -132,7 +147,6 @@ const REFUSALS = {
 	photo_type_waits: `This picture type cannot be made into versions; these can: ${PHOTO_LIMIT_WORDS.processedTypes}`,
 	type_not_accepted: `Only these photo types are processed: ${PHOTO_LIMIT_WORDS.processedTypes}`,
 	too_large: `The photo is over ${PHOTO_LIMIT_WORDS.megabytes} MB`,
-	too_many_pixels: `The photo is larger than ${PHOTO_LIMIT_WORDS.pixels}`,
 	profile_unknown: 'That image profile does not exist',
 	profile_off: 'That image profile is switched off',
 	profile_not_chosen: 'That image profile is made by itself and cannot be chosen',
@@ -149,7 +163,8 @@ const REFUSALS = {
 type RefusalCode = keyof typeof REFUSALS;
 
 /** Every refusal the page can meet has its own words, so the code is one of the list's keys. */
-const refuse = (code: RefusalCode) => domainRefusal(code, REFUSALS[code]);
+const refuse = (code: RefusalCode, values: RefusalValues | undefined = LIMIT_VALUES[code]) =>
+	domainRefusal(code, REFUSALS[code], values);
 /** How long a Preview or Download address from the Media page works. */
 export const FILE_ADDRESS_SECONDS = 300;
 
@@ -159,6 +174,22 @@ const storedBytes = (asset: MediaAsset): number =>
 
 /** The name a file shows: its Media name, else its web file name. */
 export const fileName = (asset: MediaAsset): string => asset.displayName ?? asset.slug;
+
+/** One thing a move moved: where it was, and the name it got there when its own was taken. Undo reads it. */
+interface MediaMoved {
+	type: 'file' | 'folder';
+	id: string;
+	from: string | null;
+	named?: { before: string; now: string };
+}
+
+/** One name changed. */
+interface MediaRenamed {
+	type: 'file' | 'folder';
+	id: string;
+	from: string;
+	to: string;
+}
 
 /**
  * The Media page as a file manager (media build step 1, brief revision 6): folders, moves, Trash,
@@ -189,6 +220,8 @@ export class MediaLibraryService {
 		private readonly storageCheck: MediaStorageService,
 		@Inject(MEDIA_PROFILE_REPOSITORY) private readonly profiles: Pick<MediaProfileRepository, 'findByKey'>,
 		@Inject(ADMIN_USER_REPOSITORY) private readonly admins: Pick<AdminUserRepository, 'findById'>,
+		/** The image worker's jobs that follow a save: the files of what was deleted, an address to forget. */
+		@Inject(WaitingMediaJobs) private readonly follows: WaitingMediaJobs,
 		/** Email pictures of photos deleted for good are recorded for Clean up, never deleted (media step 3f). */
 		@Optional() @Inject(EMAIL_PICTURE_REPOSITORY) private readonly emailPictures?: EmailPictureRepository,
 		/** The shop's languages, for a photo's missing alt text (D14). */
@@ -197,6 +230,8 @@ export class MediaLibraryService {
 		@Optional() @Inject(LANGUAGE_COVERAGE_REPOSITORY) private readonly coverage?: LanguageCoverageRepository,
 		/** A photo's swatch cuts (brief P11), so the same square is cut once. */
 		@Optional() @Inject(MEDIA_CUT_REPOSITORY) private readonly cuts?: MediaCutRepository,
+		/** Not optional where the app wires it. */
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort | null = null,
 	) {}
 
 	/**
@@ -213,13 +248,15 @@ export class MediaLibraryService {
 	): Promise<MediaCutResult> {
 		const made = await this.makeCut(actor, photoId, region, now);
 		// The cut the value held before goes once nothing uses it: a saved one stays until its form is saved.
-		if (replaces && replaces !== made.id) await this.queue.enqueue({ type: 'drop-cut', assetId: replaces });
+		// Asked for and lost, it is found by the nightly sweep of the cuts nothing uses.
+		if (replaces && replaces !== made.id) await askWorker(this.queue, { type: 'drop-cut', assetId: replaces });
 		return made;
 	}
 
 	private async makeCut(actor: string, photoId: string, region: MediaCutRegion, now: Date): Promise<MediaCutResult> {
 		const photo = await this.assets.findById(photoId);
-		if (!photo || photo.deletedAt) throw new NotFoundException();
+		if (!photo || photo.deletedAt)
+			throw new NotFoundException(codedRefusal('media_file_not_found', 'File not found', 'file'));
 		const check = checkCut(photo, region);
 		if (!check.ok) throw mediaRefusal(HttpStatus.BAD_REQUEST, `cut_${check.reason}`, CUT_REFUSALS[check.reason]);
 		const versionId = `${SWATCH_CUT_PROFILE}.as_is`;
@@ -235,9 +272,12 @@ export class MediaLibraryService {
 			by: actor === 'system' ? null : actor,
 			at: now.toISOString(),
 		});
-		await this.assets.create(cut);
-		await this.queue.enqueue({ type: 'cut', assetId: cut.id });
-		await this.record(actor, 'media.cut', { photoId, region, px: check.px }, cut.id);
+		await this.step(async (context) => {
+			await this.assets.create(cut);
+			await this.record(actor, 'media.cut', { photoId, region, px: check.px }, cut.id, context);
+		});
+		// A cut whose job is lost waits as `queued`, and the worker's safety net finds it.
+		await askWorker(this.queue, { type: 'cut', assetId: cut.id });
 		return { id: cut.id, versionId, px: check.px, soft: check.soft, created: true };
 	}
 
@@ -392,7 +432,7 @@ export class MediaLibraryService {
 		const parent = body.parentId ? await this.requireFolder(body.parentId) : null;
 		if (parent?.trashedAt) throw refuse('target_in_trash');
 		const siblings = await this.folders.listChildren(parent?.id ?? null, { trashed: false });
-		const folder = await this.folders.save({
+		const added: MediaFolder = {
 			id: `fld_${randomUUID()}`,
 			parentId: parent?.id ?? null,
 			name: freeName(
@@ -405,68 +445,98 @@ export class MediaLibraryService {
 			trashedAt: null,
 			trashedFrom: null,
 			createdBy: actor,
-		});
-		await this.record(actor, 'media.folder.create', { folders: [folder.id] }, folder.id);
+		};
+		const folder = await addingOnce(
+			this.transactions,
+			'mediaFolder',
+			async (context) => {
+				const saved = await this.folders.save(added);
+				await this.record(actor, 'media.folder.create', { folders: [saved.id] }, saved.id, context);
+				return saved;
+			},
+			({ id }) => ({ id }),
+		);
 		return this.folderRow(folder, new Set(), '', new Date());
 	}
 
+	/** A folder just added: the second answer to a save of it. */
+	async folderAdded(id: string): Promise<MediaFolderRow> {
+		return this.folderRow(await this.requireFolder(id), new Set(), '', new Date());
+	}
+
 	async renameFolder(actor: string, id: string, typed: string): Promise<MediaOperationResult> {
-		const folder = await this.requireFolder(id);
-		const siblings = await this.folders.listChildren(folder.parentId, { trashed: false });
-		const name = freeName(
-			this.cleanName(typed),
-			siblings.filter((row) => row.id !== id).map((row) => row.name),
-		);
-		await this.folders.save({ ...folder, name });
-		const undoId = await this.record(
-			actor,
-			'media.rename',
-			{ renames: [{ type: 'folder', id, from: folder.name }] },
-			id,
-		);
+		const wanted = this.cleanName(typed);
+		const undoId = await this.step(async (context) => {
+			const folder = await this.requireFolder(id);
+			const siblings = await this.folders.listChildren(folder.parentId, { trashed: false });
+			const name = freeName(
+				wanted,
+				siblings.filter((row) => row.id !== id).map((row) => row.name),
+			);
+			await this.folders.save({ ...folder, name });
+			const renames = [{ type: 'folder', id, from: folder.name, to: name }];
+			return this.record(actor, 'media.rename', { renames }, id, context);
+		});
 		return { done: 1, inUse: [], undoId };
 	}
 
 	/** A file keeps its extension; its address on the website never changes (A24). */
 	async renameFile(actor: string, id: string, typed: string): Promise<MediaOperationResult> {
-		const asset = await this.requireFile(id);
-		const current = fileName(asset);
-		const wanted = renameKeepingExtension(current, this.cleanName(typed));
-		const taken = (await this.files.namesIn(asset.folderId ?? null)).filter((name) => name !== current);
-		await this.files.rename(id, freeName(wanted, taken));
-		const undoId = await this.record(actor, 'media.rename', { renames: [{ type: 'file', id, from: current }] }, id);
+		const clean = this.cleanName(typed);
+		const undoId = await this.step(async (context) => {
+			const asset = await this.requireFile(id);
+			const current = fileName(asset);
+			const wanted = renameKeepingExtension(current, clean);
+			const taken = (await this.files.namesIn(asset.folderId ?? null)).filter((name) => name !== current);
+			const name = freeName(wanted, taken);
+			await this.files.rename(id, name);
+			const renames = [{ type: 'file', id, from: current, to: name }];
+			return this.record(actor, 'media.rename', { renames }, id, context);
+		});
 		return { done: 1, inUse: [], undoId };
 	}
 
 	async move(actor: string, request: MediaMoveRequest): Promise<MediaOperationResult> {
-		const target = request.toFolderId ? await this.requireFolder(request.toFolderId) : null;
-		const moves: { type: 'file' | 'folder'; id: string; from: string | null }[] = [];
-		for (const id of request.folderIds) {
-			const folder = await this.requireFolder(id);
-			const refusal = folderMoveRefusal(folder, target);
-			if (refusal) throw refuse(refusal);
-			if (folder.parentId === (target?.id ?? null)) continue;
-			await this.folders.move(id, target?.id ?? null, ancestorsUnder(target));
-			moves.push({ type: 'folder', id, from: folder.parentId });
-		}
-		if (target?.trashedAt) throw refuse('target_in_trash');
-		const files = await this.assets.findManyByIds(request.fileIds);
-		const moving = files.filter((asset) => (asset.folderId ?? null) !== (target?.id ?? null) && !asset.trashedAt);
-		// Names stay unique in the folder they arrive in: "(1)", "(2)".
-		const taken = await this.files.namesIn(target?.id ?? null);
-		for (const asset of moving) {
-			const name = freeName(fileName(asset), taken);
-			if (name !== fileName(asset)) await this.files.rename(asset.id, name);
-			taken.push(name);
-			moves.push({ type: 'file', id: asset.id, from: asset.folderId ?? null });
-		}
-		await this.files.moveTo(
-			moving.map((asset) => asset.id),
-			target?.id ?? null,
-		);
-		await this.recount([target?.id ?? null, ...moves.map((move) => move.from)]);
-		const undoId = moves.length ? await this.record(actor, 'media.move', { moves, to: target?.id ?? null }) : null;
-		return { done: moves.length, inUse: [], undoId };
+		return this.step(async (context) => {
+			const target = request.toFolderId ? await this.requireFolder(request.toFolderId) : null;
+			if (target?.trashedAt) throw refuse('target_in_trash');
+			const moves: MediaMoved[] = [];
+			for (const id of request.folderIds) {
+				const folder = await this.requireFolder(id);
+				const refusal = folderMoveRefusal(folder, target);
+				if (refusal) throw refuse(refusal);
+				if (folder.parentId === (target?.id ?? null)) continue;
+				await this.folders.move(id, target?.id ?? null, ancestorsUnder(target));
+				moves.push({ type: 'folder', id, from: folder.parentId });
+			}
+			const files = await this.assets.findManyByIds(request.fileIds);
+			const moving = files.filter(
+				(asset) => (asset.folderId ?? null) !== (target?.id ?? null) && !asset.trashedAt,
+			);
+			// Names stay unique in the folder they arrive in: "(1)", "(2)".
+			const taken = await this.files.namesIn(target?.id ?? null);
+			for (const asset of moving) {
+				const before = fileName(asset);
+				const name = freeName(before, taken);
+				if (name !== before) await this.files.rename(asset.id, name);
+				taken.push(name);
+				moves.push({
+					type: 'file',
+					id: asset.id,
+					from: asset.folderId ?? null,
+					...(name === before ? {} : { named: { before, now: name } }),
+				});
+			}
+			await this.files.moveTo(
+				moving.map((asset) => asset.id),
+				target?.id ?? null,
+			);
+			await this.recount([target?.id ?? null, ...moves.map((move) => move.from)]);
+			const undoId = moves.length
+				? await this.record(actor, 'media.move', { moves, to: target?.id ?? null }, null, context)
+				: null;
+			return { done: moves.length, inUse: [], undoId };
+		});
 	}
 
 	// --- Trash --------------------------------------------------------------------------------------
@@ -478,74 +548,99 @@ export class MediaLibraryService {
 	async trash(actor: string, selection: MediaSelection, now = new Date()): Promise<MediaOperationResult> {
 		const at = now.toISOString();
 		const { inUse, trashFolders, trashFiles, insideTrashed } = await this.trashPlan(selection);
-		await this.folders.setTrashed(
-			trashFolders.map((folder) => folder.id),
-			at,
-			new Map(trashFolders.map((folder) => [folder.id, folder.parentId])),
-		);
 		const fileIds = [...new Set([...trashFiles, ...insideTrashed].map((asset) => asset.id))];
 		const from = new Map([...trashFiles, ...insideTrashed].map((asset) => [asset.id, asset.folderId ?? null]));
-		await this.files.setTrashed(fileIds, at, from);
-		await this.links.stopForAssets(fileIds, at);
-		await this.recount([...from.values(), ...trashFolders.map((folder) => folder.parentId)]);
 		const done = trashFolders.length + trashFiles.length;
-		const undoId = done
-			? await this.record(actor, 'media.trash', {
-					files: trashFiles.map((asset) => asset.id),
-					folders: trashFolders.map((folder) => folder.id),
-					inside: insideTrashed.map((asset) => asset.id),
-				})
-			: null;
+		const undoId = await this.step(async (context) => {
+			await this.folders.setTrashed(
+				trashFolders.map((folder) => folder.id),
+				at,
+				new Map(trashFolders.map((folder) => [folder.id, folder.parentId])),
+			);
+			await this.files.setTrashed(fileIds, at, from);
+			await this.links.stopForAssets(fileIds, at);
+			await this.recount([...from.values(), ...trashFolders.map((folder) => folder.parentId)]);
+			if (!done) return null;
+			const taken = {
+				files: trashFiles.map((asset) => asset.id),
+				folders: trashFolders.map((folder) => folder.id),
+				inside: insideTrashed.map((asset) => asset.id),
+			};
+			return this.record(actor, 'media.trash', taken, null, context);
+		});
 		return { done, inUse, undoId };
 	}
 
 	async restore(actor: string, request: MediaRestoreRequest): Promise<MediaOperationResult> {
-		let done = 0;
-		const restoredFolders = new Set<string>();
-		const bringBack = async (folder: MediaFolder) => {
-			// A folder comes back with its own old parent, or to My files when that is gone too.
-			const parent = folder.trashedFrom ? await this.folders.findById(folder.trashedFrom) : null;
-			const target = restoreTarget(folder.trashedFrom, parent, request.whenFolderGone);
-			if (target.restoreFolder && parent) await bringBack(parent);
-			if (target.folderId !== folder.parentId)
-				await this.folders.move(folder.id, target.folderId, ancestorsUnder(target.folderId ? parent : null));
-			await this.folders.setTrashed([folder.id], null, new Map());
-			const inside = await this.files.listInFolders([folder.id]);
-			await this.files.setTrashed(
-				inside.filter((asset) => asset.trashedAt).map((asset) => asset.id),
-				null,
-				new Map(),
-			);
-			restoredFolders.add(folder.id);
-		};
-		for (const folder of await this.folders.findManyByIds(request.folderIds)) {
-			if (!folder.trashedAt) continue;
-			await bringBack(folder);
-			done += 1;
-		}
-		const files = await this.assets.findManyByIds(request.fileIds);
-		const restoreTo = new Map<string, string | null>();
-		for (const asset of files.filter((row) => row.trashedAt)) {
-			const folder = asset.trashedFrom ? await this.folders.findById(asset.trashedFrom) : null;
-			const target = restoreTarget(asset.trashedFrom ?? null, folder, request.whenFolderGone);
-			if (target.restoreFolder && folder && !restoredFolders.has(folder.id)) await bringBack(folder);
-			restoreTo.set(asset.id, target.folderId);
-		}
-		await this.files.setTrashed([...restoreTo.keys()], null, new Map(), restoreTo);
-		done += restoreTo.size;
-		await this.recount([...restoreTo.values(), ...restoredFolders]);
-		await this.record(actor, 'media.restore', { files: [...restoreTo.keys()], folders: [...restoredFolders] });
-		return { done, inUse: [], undoId: null };
+		return this.step(async (context) => {
+			let done = 0;
+			const restoredFolders = new Set<string>();
+			/** The files that came back with a folder. */
+			const inside = new Set<string>();
+			/** The folders whose figures are counted again: a restored one and every folder in it. */
+			const counted = new Set<string>();
+			const bringBack = async (folder: MediaFolder) => {
+				// A folder comes back with its own old parent, or to My files when that is gone too.
+				const { folder: parent, held } = await this.placeOf(folder.trashedFrom);
+				const target = restoreTarget(folder.trashedFrom, parent, request.whenFolderGone, held);
+				if (target.restoreFolder && held) await bringBack(held);
+				if (target.folderId !== folder.parentId)
+					await this.folders.move(
+						folder.id,
+						target.folderId,
+						ancestorsUnder(target.folderId ? parent : null),
+					);
+				// With it comes everything that went to Trash in the same action, each to its place in the folder. One
+				// action gives all of it one moment; what was in Trash on its own before has another, and stays.
+				const together = (rows: readonly { id: string; trashedAt: string | null }[]) =>
+					rows.filter((row) => row.trashedAt === folder.trashedAt).map((row) => row.id);
+				const subtree = await this.folders.listSubtree(folder.id);
+				const ids = subtree.map((row) => row.id);
+				const foldersBack = together(subtree);
+				const filesBack = together(await this.files.trashedIn(ids));
+				await this.folders.setTrashed(foldersBack, null, new Map());
+				await this.files.setTrashed(filesBack, null, new Map());
+				// A sub-folder whose own folder is gone for good comes back at the top, as it does when restored alone.
+				const there = new Set<string | null>(ids);
+				for (const row of subtree)
+					if (row.id !== folder.id && !there.has(row.parentId)) await this.folders.move(row.id, null, []);
+				for (const id of foldersBack) restoredFolders.add(id);
+				for (const id of filesBack) inside.add(id);
+				for (const id of ids) counted.add(id);
+			};
+			for (const folder of await this.folders.findManyByIds(request.folderIds)) {
+				if (!folder.trashedAt) continue;
+				await bringBack(folder);
+				done += 1;
+			}
+			const files = await this.assets.findManyByIds(request.fileIds);
+			const restoreTo = new Map<string, string | null>();
+			for (const asset of files.filter((row) => row.trashedAt)) {
+				const from = asset.trashedFrom ?? null;
+				const { folder, held } = await this.placeOf(from);
+				const target = restoreTarget(from, folder, request.whenFolderGone, held);
+				if (target.restoreFolder && held) await bringBack(held);
+				restoreTo.set(asset.id, target.folderId);
+			}
+			await this.files.setTrashed([...restoreTo.keys()], null, new Map(), restoreTo);
+			done += restoreTo.size;
+			await this.recount([...restoreTo.values(), ...counted]);
+			const back = { files: [...restoreTo.keys()], folders: [...restoredFolders], inside: [...inside] };
+			await this.record(actor, 'media.restore', back, null, context);
+			return { done, inUse: [], undoId: null };
+		});
 	}
 
 	/**
 	 * Deletes for good what is in Trash (A20): the records at once, the stored files through a
-	 * queued job that also clears the CDN. Cannot be undone. The nightly purge shares this code.
+	 * queued job that also clears the CDN. Cannot be undone. The nightly purge shares this code. A photo that
+	 * something uses by now stays in Trash and is named.
 	 */
 	async deleteForever(actor: string, selection: MediaSelection): Promise<MediaOperationResult> {
 		const result = await deleteMediaForever(this.deleteDeps(actor), selection);
 		if (!result.ok) throw refuse(result.reason);
-		return { done: result.done, inUse: [], undoId: null };
+		const inUse = result.inUse.map(({ asset, usedOn }) => this.usedRow(asset, usedOn));
+		return { done: result.done, inUse, undoId: null };
 	}
 
 	/** Items trashed 30 days ago are removed for good (the worker runs the same use case nightly). */
@@ -561,7 +656,8 @@ export class MediaLibraryService {
 			assets: this.assets,
 			stars: this.stars,
 			links: this.links,
-			queue: this.queue,
+			filesGo: this.follows,
+			transactions: this.transactions,
 			publicUrl: (key: string) => this.storage.getUrl(key),
 			record: (action: string, metadata: Record<string, unknown>) => this.record(actor, action, metadata),
 			...(this.emailPictures ? { emailPictures: this.emailPictures } : {}),
@@ -684,7 +780,7 @@ export class MediaLibraryService {
 		const { width, height, versions: asked } = request;
 		if (!asked?.length || !width || !height) throw refuse('photo_needs_profiles');
 		const caps = checkCaps({ contentType: request.contentType, byteSize: request.byteSize, width, height });
-		if (caps) throw refuse(caps.code);
+		if (caps) throw caps.code === 'too_many_pixels' ? tooManyPixels(request.contentType) : refuse(caps.code);
 		const ids = asked.map((row) => versionIdOf(row.profileKey, row.fill));
 		if (new Set(ids).size !== ids.length) throw refuse('version_twice');
 		const at = now.toISOString();
@@ -699,7 +795,7 @@ export class MediaLibraryService {
 				byteSize: request.byteSize,
 				contentType: request.contentType,
 			});
-			if (refusal) throw refuse(refusal);
+			if (refusal) throw refuse(refusal, profile ? profileLimits(profile) : undefined);
 			// checkVersionRequest refuses a missing profile (profile_unknown), so there is one here.
 			const known = profile as NonNullable<typeof profile>;
 			if (checkProfileMinSize(known, { width, height }).result === 'warn' && !warnings.length) {
@@ -777,6 +873,9 @@ export class MediaLibraryService {
 	/**
 	 * An upload this admin started and will not finish (cancelled, or failed for good): the record,
 	 * anything that reached Spaces, and its storage hold go. Only an unfinished upload of one's own.
+	 *
+	 * The record goes in one step with the name of its file, so a stop leaves no file behind. The browser may still be sending
+	 * it, so it goes a little later. An upload that finishes in the same second keeps its record, and the record its file.
 	 */
 	async cancelUpload(actor: string, id: string, uploadId?: string): Promise<void> {
 		const asset = await this.requireUnfinished(actor, id);
@@ -786,8 +885,13 @@ export class MediaLibraryService {
 			// Parts already stored would otherwise stay billed until Spaces drops them.
 			await this.storage.abortMultipartUpload({ key, uploadId }).catch(() => undefined);
 		}
-		await this.storage.delete(key);
-		await this.assets.hardDelete(id);
+		const rows = await this.step(async (context) => {
+			if (!(await this.assets.hardDelete(id, ['awaiting_upload'])))
+				throw new NotFoundException(codedRefusal('media_upload_not_found', 'Upload not found', 'file'));
+			const notBefore = new Date(Date.now() + FILES_WAIT_MS).toISOString();
+			return this.follows.keep([{ type: 'delete-objects', keys: [key], urls: [], notBefore }], context);
+		});
+		await this.follows.send(rows);
 		await this.storageCheck.release(`res_${id}`);
 	}
 
@@ -837,16 +941,19 @@ export class MediaLibraryService {
 		if (asset.kind !== 'file') throw refuse('not_a_plain_file');
 		if (asset.processing.state === 'awaiting_upload') {
 			if (uploadId && asset.originalStorageKey) {
-				if (asset.uploadedBy?.id !== actor) throw new NotFoundException('Upload not found');
+				if (asset.uploadedBy?.id !== actor)
+					throw new NotFoundException(codedRefusal('media_upload_not_found', 'Upload not found', 'file'));
 				await this.storage.completeMultipartUpload({ key: asset.originalStorageKey, uploadId });
 			}
-			await this.assets.update({
-				...asset,
-				processing: { ...asset.processing, state: 'ready', processedAt: now.toISOString() },
+			const ready = { processing: { state: 'ready' as const, processedAt: now.toISOString() } };
+			await this.step(async (context) => {
+				// A second call at the same moment finds it ready.
+				if (!(await this.assets.change(id, ready, ['awaiting_upload']))) return;
+				await this.recount([asset.folderId]);
+				const file = { name: fileName(asset), bytes: asset.originalByteSize };
+				await this.record(actor, 'media.upload', file, id, context);
 			});
 			await this.storageCheck.release(`res_${id}`);
-			await this.recount([asset.folderId]);
-			await this.record(actor, 'media.upload', { name: fileName(asset), bytes: asset.originalByteSize }, id);
 		}
 		return { assetId: id, state: 'ready' };
 	}
@@ -854,21 +961,24 @@ export class MediaLibraryService {
 	/** A photo's upload finished: its versions go in line for the image worker; the storage hold ends. */
 	private async finalizePhoto(actor: string, asset: MediaAsset): Promise<{ assetId: string; state: 'ready' }> {
 		if (asset.processing.state === 'awaiting_upload') {
-			if (asset.uploadedBy?.id !== actor) throw new NotFoundException('Upload not found');
-			await this.assets.update({ ...asset, processing: { ...asset.processing, state: 'queued' } });
-			await this.queue.enqueue({ type: 'process', assetId: asset.id });
-			await this.storageCheck.release(`res_${asset.id}`);
-			await this.recount([asset.folderId ?? null]);
-			await this.record(
-				actor,
-				'media.upload',
-				{
+			if (asset.uploadedBy?.id !== actor)
+				throw new NotFoundException(codedRefusal('media_upload_not_found', 'Upload not found', 'file'));
+			// A second call at the same moment finds it in line already, or its versions made.
+			const inLine = { processing: { state: 'queued' as const } };
+			const taken = await this.step(async (context) => {
+				if (!(await this.assets.change(asset.id, inLine, ['awaiting_upload']))) return false;
+				await this.recount([asset.folderId]);
+				const photo = {
 					name: fileName(asset),
 					bytes: asset.originalByteSize,
 					versions: asset.versions?.map((row) => row.id),
-				},
-				asset.id,
-			);
+				};
+				await this.record(actor, 'media.upload', photo, asset.id, context);
+				return true;
+			});
+			if (!taken) return { assetId: asset.id, state: 'ready' };
+			await askWorker(this.queue, { type: 'process', assetId: asset.id });
+			await this.storageCheck.release(`res_${asset.id}`);
 		}
 		// The upload is done; the versions are being made (the Media page shows each one's state).
 		return { assetId: asset.id, state: 'ready' };
@@ -877,6 +987,9 @@ export class MediaLibraryService {
 	/**
 	 * Public gives a plain file a permanent CDN address (A35C); private takes it away and asks the
 	 * CDN to forget it within a minute. Copies people already downloaded stay with them.
+	 *
+	 * Storage comes first: after a stop the record still says what it said, so the same press does it all again. What the
+	 * CDN is to forget is kept with the change, as nothing else would remember that it still has the file.
 	 */
 	async setFileVisibility(
 		actor: string,
@@ -887,11 +1000,14 @@ export class MediaLibraryService {
 		if (asset.kind !== 'file' || !asset.originalStorageKey) throw refuse('not_a_plain_file');
 		if (asset.visibility !== visibility) {
 			await this.storage.setVisibility(asset.originalStorageKey, visibility);
-			await this.assets.update({ ...asset, visibility });
-			if (visibility === 'private') {
-				await this.queue.enqueue({ type: 'purge', urls: [this.storage.getUrl(asset.originalStorageKey)] });
-			}
-			await this.record(actor, 'media.visibility', { name: fileName(asset), visibility }, id);
+			const urls = [this.storage.getUrl(asset.originalStorageKey)];
+			const waiting = await this.step(async (context) => {
+				await this.assets.change(id, { visibility });
+				await this.record(actor, 'media.visibility', { name: fileName(asset), visibility }, id, context);
+				if (visibility === 'public') return [];
+				return this.follows.keep([{ type: 'purge', assetId: id, urls }], context);
+			});
+			await this.follows.send(waiting);
 		}
 		return { done: 1, inUse: [], undoId: null };
 	}
@@ -1049,7 +1165,8 @@ export class MediaLibraryService {
 	 */
 	async cutSource(id: string): Promise<MediaCutSource> {
 		const chosen = await this.assets.findById(id);
-		if (!chosen || chosen.deletedAt) throw new NotFoundException();
+		if (!chosen || chosen.deletedAt)
+			throw new NotFoundException(codedRefusal('media_file_not_found', 'File not found', 'file'));
 		const photo = chosen.cutFrom ? await this.assets.findById(chosen.cutFrom.assetId) : chosen;
 		if (!photo || photo.deletedAt || photo.kind !== 'image' || !photo.width || !photo.height) {
 			throw mediaRefusal(HttpStatus.BAD_REQUEST, 'cut_no_photo', 'This picture has no photo to cut from.');
@@ -1174,40 +1291,79 @@ export class MediaLibraryService {
 		};
 	}
 
+	/**
+	 * Puts back what a move moved, each to the folder and under the name it had; how many. What somebody moved again, put
+	 * in Trash or renamed since stays as they left it.
+	 */
+	private async undoMove(moves: readonly MediaMoved[], to: string | null): Promise<number> {
+		let back = 0;
+		for (const { type, id, from, named } of moves) {
+			if (type === 'folder') {
+				const folder = await this.folders.findById(id);
+				if (!folder || folder.trashedAt || folder.parentId !== to) continue;
+				const parent = from ? await this.folders.findById(from) : null;
+				await this.folders.move(id, from, ancestorsUnder(parent));
+			} else {
+				const [asset] = await this.assets.findManyByIds([id]);
+				if (!asset || asset.trashedAt || (asset.folderId ?? null) !== to) continue;
+				const now = fileName(asset);
+				const name = freeName(named?.now === now ? named.before : now, await this.files.namesIn(from));
+				if (name !== now) await this.files.rename(id, name);
+				await this.files.moveTo([id], from);
+			}
+			back += 1;
+		}
+		await this.recount([to, ...moves.map((move) => move.from)]);
+		return back;
+	}
+
+	/** Gives back the names a rename changed, unless somebody has renamed them again since; how many. */
+	private async undoRename(renames: readonly MediaRenamed[]): Promise<number> {
+		let back = 0;
+		for (const { type, id, from, to } of renames) {
+			if (type === 'folder') {
+				const folder = await this.folders.findById(id);
+				if (folder?.name !== to) continue;
+				await this.folders.save({ ...folder, name: from });
+			} else {
+				const [asset] = await this.assets.findManyByIds([id]);
+				if (!asset || fileName(asset) !== to) continue;
+				await this.files.rename(id, from);
+			}
+			back += 1;
+		}
+		return back;
+	}
+
 	/** S1: reverses a move, a rename or a Trash, once, by the person who did it. */
 	async undo(actor: string, undoId: string): Promise<MediaOperationResult> {
 		const recent = await this.audit.list({ entityType: 'media', page: 1, pageSize: 50 } as never);
 		const entry = recent.items.find((row) => row.id === undoId && row.actorUserId === actor);
 		if (!entry || recent.items.some((row) => row.metadata?.['undoes'] === undoId)) throw refuse('nothing_to_undo');
-		const meta = (entry.metadata ?? {}) as Record<string, unknown>;
-		if (entry.action === 'media.move') {
-			for (const move of (meta['moves'] as { type: string; id: string; from: string | null }[]) ?? []) {
-				if (move.type === 'file') await this.files.moveTo([move.id], move.from);
-				else {
-					const parent = move.from ? await this.folders.findById(move.from) : null;
-					await this.folders.move(move.id, move.from, ancestorsUnder(parent));
-				}
+		const meta = (entry.metadata ?? {}) as {
+			moves?: MediaMoved[];
+			to?: string | null;
+			renames?: MediaRenamed[];
+			files?: string[];
+			inside?: string[];
+			folders?: string[];
+		};
+		// One line undoes one line: pressed twice at the same moment, the second finds it written.
+		const undone = `audit_undo_${undoId}`;
+		await this.step(async (context) => {
+			if (await this.audit.findById(undone)) throw refuse('nothing_to_undo');
+			let back = 0;
+			if (entry.action === 'media.move') back = await this.undoMove(meta.moves ?? [], meta.to ?? null);
+			else if (entry.action === 'media.rename') back = await this.undoRename(meta.renames ?? []);
+			else if (entry.action === 'media.trash') {
+				const { files = [], inside = [], folders = [] } = meta;
+				const restored = { fileIds: [...files, ...inside], folderIds: folders };
+				back = (await this.restore(actor, { ...restored, whenFolderGone: 'restore_folder' })).done;
 			}
-			await this.recount([
-				(meta['to'] as string | null) ?? null,
-				...((meta['moves'] as { from: string | null }[]) ?? []).map((move) => move.from),
-			]);
-		} else if (entry.action === 'media.rename') {
-			for (const rename of (meta['renames'] as { type: string; id: string; from: string }[]) ?? []) {
-				if (rename.type === 'file') await this.files.rename(rename.id, rename.from);
-				else {
-					const folder = await this.requireFolder(rename.id);
-					await this.folders.save({ ...folder, name: rename.from });
-				}
-			}
-		} else if (entry.action === 'media.trash') {
-			await this.restore(actor, {
-				fileIds: [...((meta['files'] as string[]) ?? []), ...((meta['inside'] as string[]) ?? [])],
-				folderIds: (meta['folders'] as string[]) ?? [],
-				whenFolderGone: 'restore_folder',
-			});
-		} else throw refuse('nothing_to_undo');
-		await this.record(actor, 'media.undo', { undoes: undoId });
+			// Nothing is as that line left it, so nothing was put back: never "Undone".
+			if (!back) throw refuse('nothing_to_undo');
+			await this.record(actor, 'media.undo', { undoes: undoId }, null, context, undone);
+		});
 		return { done: 1, inUse: [], undoId: null };
 	}
 
@@ -1229,7 +1385,7 @@ export class MediaLibraryService {
 	async fileAddress(id: string, as: 'view' | 'save'): Promise<MediaFileAddress> {
 		const asset = await this.requireFile(id);
 		if (!asset.originalStorageKey || asset.processing.state === 'awaiting_upload')
-			throw new NotFoundException('File not found');
+			throw new NotFoundException(codedRefusal('media_file_not_found', 'File not found', 'file'));
 		const url = await this.storage.createSignedDownloadUrl({
 			key: asset.originalStorageKey,
 			expiresInSeconds: FILE_ADDRESS_SECONDS,
@@ -1255,17 +1411,7 @@ export class MediaLibraryService {
 		const used = await this.files.whereUsed(candidates.map((asset) => asset.id));
 		const inUse = candidates.flatMap((asset) => {
 			const usedOn = used.get(asset.id) ?? [];
-			return usedOn.length
-				? [
-						{
-							id: asset.id,
-							name: fileName(asset),
-							usedOn,
-							bytes: storedBytes(asset),
-							thumbnailUrl: this.thumbnailOf(asset),
-						},
-					]
-				: [];
+			return usedOn.length ? [this.usedRow(asset, usedOn)] : [];
 		});
 		// A folder holding an image the website uses stays put, with everything in it.
 		const blockedFolders = new Set<string>();
@@ -1275,7 +1421,14 @@ export class MediaLibraryService {
 			const folder = (await this.folders.findById(owner.folderId)) as MediaFolder;
 			for (const id of [folder.id, ...folder.ancestors]) blockedFolders.add(id);
 		}
-		const trashFolders = folders.filter((folder) => !blockedFolders.has(folder.id) && !folder.trashedAt);
+		// A folder that went to Trash with one above it is there already. Marked again it would have a moment of its own,
+		// and would stay in Trash when that one comes back with everything that went with it.
+		const above = await this.folders.findManyByIds([...new Set(folders.flatMap((folder) => folder.ancestors))]);
+		const inTrash = new Set(above.filter((folder) => folder.trashedAt).map((folder) => folder.id));
+		const trashFolders = folders.filter(
+			(folder) =>
+				!blockedFolders.has(folder.id) && !folder.trashedAt && !folder.ancestors.some((id) => inTrash.has(id)),
+		);
 		const blockedIds = new Set(inUse.map((row) => row.id));
 		const trashFiles = chosen.filter((asset) => !blockedIds.has(asset.id) && !asset.trashedAt);
 		// Files found by their folders always sit in one.
@@ -1285,15 +1438,38 @@ export class MediaLibraryService {
 		return { folders, candidates, inUse, trashFolders, trashFiles, insideTrashed };
 	}
 
+	/** A photo that stays because something uses it, as the Media page names it. */
+	private usedRow(asset: MediaAsset, usedOn: string[]): MediaOperationResult['inUse'][number] {
+		return {
+			id: asset.id,
+			name: fileName(asset),
+			usedOn,
+			bytes: storedBytes(asset),
+			thumbnailUrl: this.thumbnailOf(asset),
+		};
+	}
+
 	private cleanName(typed: string): string {
 		const cleaned = cleanMediaName(typed);
 		if (!cleaned.ok) throw refuse(cleaned.reason);
 		return cleaned.name;
 	}
 
+	/**
+	 * The folder something was in, and what holds it in Trash: that folder itself, or the nearest one above it. A folder
+	 * goes to Trash with everything in it, and only the one that was picked is marked.
+	 */
+	private async placeOf(id: string | null): Promise<{ folder: MediaFolder | null; held: MediaFolder | null }> {
+		const folder = id ? await this.folders.findById(id) : null;
+		if (!folder) return { folder: null, held: null };
+		const above = await this.folders.findManyByIds(folder.ancestors);
+		const upwards = [folder, ...folder.ancestors.map((up) => above.find((row) => row.id === up)).reverse()];
+		return { folder, held: upwards.find((row) => row?.trashedAt) ?? null };
+	}
+
 	private async requireFolder(id: string): Promise<MediaFolder> {
 		const folder = await this.folders.findById(id);
-		if (!folder) throw new NotFoundException('Folder not found');
+		if (!folder) throw new NotFoundException(codedRefusal('media_folder_not_found', 'Folder not found', 'folder'));
 		return folder;
 	}
 
@@ -1306,13 +1482,14 @@ export class MediaLibraryService {
 			asset.uploadedBy?.id !== actor ||
 			!asset.originalStorageKey
 		)
-			throw new NotFoundException('Upload not found');
+			throw new NotFoundException(codedRefusal('media_upload_not_found', 'Upload not found', 'file'));
 		return asset;
 	}
 
 	private async requireFile(id: string): Promise<MediaAsset> {
 		const asset = await this.assets.findById(id);
-		if (!asset || asset.deletedAt) throw new NotFoundException('File not found');
+		if (!asset || asset.deletedAt)
+			throw new NotFoundException(codedRefusal('media_file_not_found', 'File not found', 'file'));
 		return asset;
 	}
 
@@ -1331,6 +1508,14 @@ export class MediaLibraryService {
 		const folder = folders.get(folderId);
 		if (!folder) return '';
 		return [...folder.ancestors.map((id) => folders.get(id)?.name ?? ''), folder.name].filter(Boolean).join(' › ');
+	}
+
+	/**
+	 * One step: what is moved, the figures of the folders it leaves and reaches (`mediaFolders.files`, `.bytes`) and its
+	 * line in the edit log are saved together or not at all. A service made by hand has no steps; the app wires them.
+	 */
+	private step<T>(work: (context?: TransactionContext) => Promise<T>): Promise<T> {
+		return this.transactions ? this.transactions.withTransaction(work) : work();
 	}
 
 	private async recount(ids: readonly (string | null | undefined)[]): Promise<void> {
@@ -1424,7 +1609,8 @@ export class MediaLibraryService {
 		for (const id of new Set(input.fileIds)) {
 			const asset = await this.assets.findById(id);
 			if (!asset || asset.trashedAt || asset.deletedAt) {
-				if (!input.many) throw new NotFoundException();
+				if (!input.many)
+					throw new NotFoundException(codedRefusal('media_file_not_found', 'File not found', 'file'));
 				continue;
 			}
 			// A photo being replaced gets its versions remade by the Replace; new ones wait until it is done (3b).
@@ -1448,12 +1634,20 @@ export class MediaLibraryService {
 		let photos = 0;
 		let added = 0;
 		for (const { asset, plan } of work) {
-			const made = await this.writeVersions(asset, plan, input.versions, profiles, at, input.many);
+			// A photo and its line are one step. After a stop the photos that are left have no such versions yet, and the
+			// same press makes them.
+			const made = await this.step(async (context) => {
+				const ids = await this.writeVersions(asset, plan, input.versions, profiles, at, input.many);
+				if (!ids) return null;
+				const versions = { name: fileName(asset), versions: ids };
+				await this.record(actor, 'media.versions.add', versions, asset.id, context);
+				return ids;
+			});
 			if (!made) continue;
 			photos += 1;
 			added += made.length;
-			await this.queue.enqueue({ type: 'reprocess', assetId: asset.id, reason: 'versions' });
-			await this.record(actor, 'media.versions.add', { name: fileName(asset), versions: made }, asset.id);
+			// One Redis doesn't take is found by the worker's safety net, as its versions are still to be made.
+			await askWorker(this.queue, { type: 'reprocess', assetId: asset.id, reason: 'versions' });
 		}
 		return { photos, added, skipped };
 	}
@@ -1485,10 +1679,27 @@ export class MediaLibraryService {
 	/**
 	 * Takes an unused version off a photo (A31 “Remove”) and deletes its files. A version the website shows while the
 	 * photo is used somewhere stays; so does one still being made, and a photo's last version.
+	 *
+	 * The write that takes it off puts its files among the photo's kept files, due at once: with the queue away they wait
+	 * there for the daily sweep.
 	 */
 	async removeVersion(actor: string, id: string, versionId: string): Promise<void> {
+		const now = new Date();
+		const after = await this.step((context) => this.takeVersionOff(actor, id, versionId, now, context));
+		const { assets, queue, storage } = this;
+		await deleteKeptDue({ assets, queue, storage }, after, now).catch(() => undefined);
+	}
+
+	private async takeVersionOff(
+		actor: string,
+		id: string,
+		versionId: string,
+		now: Date,
+		context?: TransactionContext,
+	): Promise<MediaAsset> {
 		const asset = await this.assets.findById(id);
-		if (!asset || asset.deletedAt) throw new NotFoundException();
+		if (!asset || asset.deletedAt)
+			throw new NotFoundException(codedRefusal('media_file_not_found', 'File not found', 'file'));
 		const version = asset.versions?.find((row) => row.id === versionId);
 		if (!version) throw refuse('version_unknown');
 		if (version.state === 'making') throw refuse('version_making');
@@ -1496,27 +1707,13 @@ export class MediaLibraryService {
 		if ((asset.versions as MediaVersion[]).length <= 1) throw refuse('last_version');
 		const used = ((await this.files.whereUsed([id])).get(id) ?? []).length > 0;
 		if (used && shownVersionIds(asset).has(versionId)) throw refuse('version_in_use');
-		const before = await this.assets.removeVersion(id, versionId);
-		if (!before) throw refuse('version_making');
-		const files = before.derivatives.filter((row) => row.versionId === versionId);
-		if (files.length) {
-			const keys = files.map((row) => row.storageKey);
-			await this.queue.enqueue({
-				type: 'delete-objects',
-				keys,
-				urls: keys.map((key) => this.storage.getUrl(key)),
-			});
-		}
-		await this.record(
-			actor,
-			'media.versions.remove',
-			{
-				name: fileName(asset),
-				version: versionId,
-				bytes: files.reduce((sum, row) => sum + row.byteSize, 0),
-			},
-			id,
-		);
+		const after = await this.assets.removeVersion(id, versionId, now.toISOString());
+		if (!after) throw refuse('version_making');
+		const files = asset.derivatives.filter((row) => row.versionId === versionId);
+		const bytes = files.reduce((sum, row) => sum + row.byteSize, 0);
+		const gone = { name: fileName(asset), version: versionId, bytes };
+		await this.record(actor, 'media.versions.remove', gone, id, context);
+		return after;
 	}
 
 	/** How far versions being made have got across some photos: the tray's “230 of 612 photos” (A48). */
@@ -1548,8 +1745,9 @@ export class MediaLibraryService {
 		action: string,
 		metadata: Record<string, unknown>,
 		entityId: string | null = null,
+		context?: TransactionContext,
+		id = `audit_${randomUUID()}`,
 	): Promise<string> {
-		const id = `audit_${randomUUID()}`;
 		const entry: AuditLog = {
 			id,
 			actorUserId: actor === 'system' ? null : actor,
@@ -1567,7 +1765,7 @@ export class MediaLibraryService {
 			userAgentHash: null,
 			createdAt: new Date().toISOString(),
 		};
-		await this.audit.append(entry);
+		await this.audit.append(entry, context);
 		return id;
 	}
 }

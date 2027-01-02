@@ -77,7 +77,7 @@ describe('gift card words', () => {
 	});
 
 	it('says what happened on each statement row', () => {
-		type Entry = Pick<GiftCardEntry, 'kind' | 'orderNumber' | 'party' | 'document' | 'note'>;
+		type Entry = Pick<GiftCardEntry, 'kind' | 'orderNumber' | 'party' | 'document' | 'note' | 'notTakenINR'>;
 		const entry = (kind: GiftCardEntry['kind'], more: Partial<Entry> = {}): Entry =>
 			({ kind, orderNumber: null, party: null, document: null, note: '', ...more }) as Entry;
 		const held = { heldBy: { customerId: 'c', name: 'Priya Sharma' } };
@@ -121,6 +121,10 @@ describe('gift card words', () => {
 			),
 		).toBe('gc_entry_refund_undone {"number":"CN/1"}');
 		expect(entryText(entry('refund_undone'), held, t)).toBe('gc_entry_refund_undone {"number":""}');
+		// A debit note took back what was still on the card, and says how much was no longer there.
+		expect(entryText(entry('refund_undone', { notTakenINR: 1_200 }), held, t)).toBe(
+			'gc_entry_refund_undone_part {"number":"","amount":"1,200.00"}',
+		);
 	});
 
 	it('writes table amounts with two places, the Indian way', () => {

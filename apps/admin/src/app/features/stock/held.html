@@ -45,7 +45,9 @@
 		<i class="ri-information-line"></i>
 		<div [innerHTML]="viewOnlyNote()"></div>
 	</div>
-	}
+	} @if (query.isLoadingError()) {
+	<app-read-failed (again)="query.refetch()" />
+	} @else {
 	<div class="table-responsive datatable-wrapper border-table">
 		<table class="all-package theme-table no-footer table">
 			<thead>
@@ -100,7 +102,8 @@
 						</span>
 					</td>
 					<td>
-						{{ hold.note }}@if (hold.overdue) {
+						<div [innerHTML]="hold.note | wholeNumbers"></div>
+						@if (hold.overdue) {
 						<div class="small text-warning">
 							{{ 'held_past_reminder' | transloco: { days: query.data()?.reminderDays } }}
 						</div>
@@ -139,7 +142,7 @@
 						}
 					</td>
 				</tr>
-				} @empty {
+				} @empty { @if (query.data()) {
 				<tr>
 					<td colspan="7">
 						<div class="no-data-added">
@@ -147,11 +150,11 @@
 						</div>
 					</td>
 				</tr>
-				}
+				} }
 			</tbody>
 		</table>
 	</div>
-	@if ((query.data()?.total ?? 0) > pageSize) {
+	} @if ((query.data()?.total ?? 0) > pageSize) {
 	<nav class="custom-pagination">
 		<app-pagination
 			[total]="query.data()?.total ?? 0"

@@ -19,15 +19,21 @@ import {
 	type LanguageChange,
 	type LanguageCoverageRepository,
 	type LanguageRepository,
+	type TransactionManagerPort,
 	decideLanguageChange,
 	languageReminderDue,
 	languageTodo,
 } from '@saha-textile/core-domain';
 
 import { domainRefusal } from '../auth/domain-refusal';
-import { BlogPublicService } from '../blog/blog-public.service';
-import { CatalogPublicService } from '../catalog/catalog-public.service';
-import { AUDIT_LOG_REPOSITORY, LANGUAGE_COVERAGE_REPOSITORY, LANGUAGE_REPOSITORY } from '../infra/tokens';
+import { ShopAddresses } from '../catalog/shop-addresses.service';
+import { STEPS_BY_HAND } from '../infra/steps-by-hand';
+import {
+	AUDIT_LOG_REPOSITORY,
+	LANGUAGE_COVERAGE_REPOSITORY,
+	LANGUAGE_REPOSITORY,
+	TRANSACTION_MANAGER,
+} from '../infra/tokens';
 import { LanguageStore } from './language-store';
 import {
 	type LanguageManifest,
@@ -76,8 +82,9 @@ export class LanguagesService {
 		@Inject(AUDIT_LOG_REPOSITORY) private readonly audit: AuditLogRepository,
 		private readonly store: LanguageStore,
 		// Named outright: a `| null` type is recorded as Object, which Nest cannot resolve.
-		@Optional() @Inject(CatalogPublicService) private readonly catalog: CatalogPublicService | null = null,
-		@Optional() @Inject(BlogPublicService) private readonly blog: BlogPublicService | null = null,
+		@Optional() @Inject(ShopAddresses) private readonly addresses: ShopAddresses | null = null,
+		/** Not optional where the app wires it. */
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort = STEPS_BY_HAND,
 	) {}
 
 	/** Tests hand in a release's files instead of reading this checkout's. */
@@ -136,7 +143,7 @@ export class LanguagesService {
 		await this.store.refresh();
 		const manifest = this.shipped();
 		const shipped = shippedFrom(manifest);
-		const sitemap = await this.sitemapPaths();
+		const addresses = await this.addresses?.counts();
 		const rows: LanguageSettingsRow[] = [];
 		for (const record of this.ordered(this.store.records())) {
 			const english = record.code === PRIMARY_LOCALE;
@@ -147,8 +154,7 @@ export class LanguagesService {
 				itemsWithText: english || erased ? 0 : await this.coverage.itemsWithText(record.code),
 				adminFileComplete: shipped.find((row) => row.code === record.code)?.adminComplete ?? false,
 				reminderDue: languageReminderDue(record, now),
-				addresses: sitemap.filter((path) => path === `/${record.code}` || path.startsWith(`/${record.code}/`))
-					.length,
+				addresses: addresses?.get(record.code) ?? 0,
 			});
 		}
 		return { default: PRIMARY_LOCALE, rows, shipped };
@@ -174,25 +180,30 @@ export class LanguagesService {
 		requestId: string | null,
 	): Promise<LanguageSettingsResponse> {
 		await this.store.refresh();
-		const current = await this.languages.find(change.code);
 		const shipped = shippedFrom(this.shipped()).find((row) => row.code === change.code) ?? null;
 		// The to-do total is asked for only when it can decide something.
 		const todo = change.kind === 'shop' && change.on ? (await this.todo(change.code)).total : 0;
 		const now = new Date().toISOString();
-		const decision = decideLanguageChange(current, change, { shipped, todo }, actorUserId, now);
-		if (!decision.ok) {
+		const decide = async () => {
+			const before = await this.languages.find(change.code);
+			const decision = decideLanguageChange(before, change, { shipped, todo }, actorUserId, now);
+			if (decision.ok) return { before, next: decision.changed ? decision.next : null };
 			if (decision.reason === 'unknown_language') throw new NotFoundException(REFUSALS.unknown_language);
 			throw domainRefusal(decision.reason, REFUSALS[decision.reason]);
-		}
-		let erasedItems = 0;
-		if (decision.changed) {
-			// Erase removes the text before the row says so: a failure part-way leaves it erasable again.
-			if (change.kind === 'erase') erasedItems = await this.coverage.erase(change.code);
-			await this.languages.save(decision.next);
-			await this.audit.append(this.entry(actorUserId, change, current, decision.next, erasedItems, requestId));
-			// Every other copy reads the list again too.
-			await this.store.changed();
-		}
+		};
+		// Erase removes the text before the row says so: a failure part-way leaves it erasable again.
+		const erases = change.kind === 'erase' && (await decide()).next !== null;
+		const erasedItems = erases ? await this.coverage.erase(change.code) : 0;
+		// Decided on the language as it stands in the step that saves it, so a change somebody else just made stays.
+		const changed = await this.transactions.withTransaction(async (context) => {
+			const { before, next } = await decide();
+			if (!next) return false;
+			await this.languages.save(next);
+			await this.audit.append(this.entry(actorUserId, change, before, next, erasedItems, requestId), context);
+			return true;
+		});
+		// Every other copy reads the list again too.
+		if (changed) await this.store.changed();
 		return this.settings();
 	}
 
@@ -205,14 +216,6 @@ export class LanguagesService {
 				(a.addedAt ?? '').localeCompare(b.addedAt ?? '') ||
 				a.code.localeCompare(b.code),
 		);
-	}
-
-	private async sitemapPaths(): Promise<string[]> {
-		const [catalog, posts] = await Promise.all([
-			this.catalog?.sitemapPaths() ?? Promise.resolve([]),
-			this.blog?.sitemapPaths() ?? Promise.resolve([]),
-		]);
-		return [...catalog, ...posts];
 	}
 
 	private entry(

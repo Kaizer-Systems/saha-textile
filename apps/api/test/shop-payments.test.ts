@@ -58,6 +58,21 @@ describe('shop payments (OD1 hold, shop04/shop05 popups, decidePaymentResult)', 
 		const outcome = await h.service.outcomeFor(attempt.id, h.shopper);
 		expect(outcome).toMatchObject({ result: 'failed', popup: 'switchToRegionCurrency', firstCurrency: 'EUR' });
 		expect(h.calls.told).toEqual(['payment_not_completed']);
+		// Written down in the step that saved the refusal.
+		expect(h.calls.waiting).toEqual([
+			{ template: 'payment_not_completed', place: `failed:${attempt.id}`, attemptId: attempt.id },
+		]);
+	});
+
+	it('failed: tells nothing once the order was cancelled meanwhile', async () => {
+		const h = harness({ status: { state: 'failed', failureReason: 'refused by the bank' } });
+		const order = h.orders.get('ord_1') as Order;
+		const attempt = await h.service.start(order, 'en', NOW);
+		h.orders.set('ord_1', { ...(h.orders.get('ord_1') as Order), status: 'cancelled' });
+		await h.service.ccavenueReturn({ attemptId: attempt.id }, NOW);
+		expect(h.attempts.get(attempt.id)?.state).toBe('failed');
+		expect(h.calls.told).toEqual([]);
+		expect(h.calls.waiting).toEqual([]);
 	});
 
 	it('failed: the same refusal while the shop sells rupees alone (PayPal off) gets no popup (6 Dec)', async () => {

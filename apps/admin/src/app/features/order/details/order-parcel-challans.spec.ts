@@ -54,7 +54,7 @@ describe('a parcel’s delivery challans (Order to Invoice brief, picture 17)', 
 	});
 
 	it('reads as two lines of the parcel’s card on a phone, and nothing when there is none', () => {
-		expect(setup([challan], 'card').text()).toBe('ord_col_challan DC/26-27/000001Its share: ₹2,500.00');
+		expect(setup([challan], 'card').text()).toBe('ord_col_challan DC/26-27/000001 Its share: ₹2,500.00');
 		expect(setup([], 'card').text()).toBe('');
 	});
 

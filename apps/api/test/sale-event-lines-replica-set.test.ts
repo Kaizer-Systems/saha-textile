@@ -144,7 +144,7 @@ describe.skipIf(!canRun())('the sale event on a sold line', { timeout: 120_000 }
 		// It ships what the website sells, so the shop's bag finds its stock.
 		await LocationModel.updateOne({ _id: storeId }, { $set: { shipsOnline: true } });
 		await service(app, MoneyLandingService).save(
-			MoneyLandingWrite.parse({ receivedByBank: shop.bankId }),
+			MoneyLandingWrite.parse({ receivedByBank: shop.bankId, expectedUpdatedAt: null }),
 			OWNER_ID,
 		);
 		await service(app, CompanyService).saveFeatures({ tax_invoices: true }, OWNER_ID, true, null);
@@ -240,6 +240,7 @@ describe.skipIf(!canRun())('the sale event on a sold line', { timeout: 120_000 }
 					name: 'Sohini Pal',
 					locationId: storeId,
 					joinedOn: '2026-04-01',
+					dateOfBirth: '1990-05-01',
 					ptState: '19',
 					structure: { basic: 9_000, special: 9_000 },
 				}),
@@ -261,6 +262,7 @@ describe.skipIf(!canRun())('the sale event on a sold line', { timeout: 120_000 }
 				],
 				denominations: settings.denominations,
 				rules: settings.rules,
+				expectedUpdatedAt: settings.updatedAt,
 			}),
 			OWNER_ID,
 		);

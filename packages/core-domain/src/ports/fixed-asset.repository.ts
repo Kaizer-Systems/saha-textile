@@ -16,7 +16,7 @@ export interface FixedAssetRepository {
 	 */
 	soldUnder(gstRegistrationId: string): Promise<FixedAsset[]>;
 	/** How many assets were ever added (the next tag is one more). */
-	count(): Promise<number>;
+	count(context?: TransactionContext): Promise<number>;
 	/** Refused with `fixed_asset_tag_taken` when another asset has the tag. */
 	insert(asset: FixedAsset, context?: TransactionContext): Promise<void>;
 	/** Refused with `fixed_asset_changed` when someone saved since `expectedVersion`; stored one higher. */
@@ -26,9 +26,9 @@ export interface FixedAssetRepository {
 /** Rent and recurring entries (accounts brief R5). */
 export interface RecurringEntryRepository {
 	list(): Promise<RecurringEntry[]>;
-	get(id: string): Promise<RecurringEntry | null>;
-	insert(entry: RecurringEntry): Promise<void>;
+	get(id: string, context?: TransactionContext): Promise<RecurringEntry | null>;
+	insert(entry: RecurringEntry, context?: TransactionContext): Promise<void>;
 	/** Refused with `recurring_entry_changed` when someone saved since `expectedVersion`; stored one higher. */
 	save(entry: RecurringEntry, expectedVersion: number, context?: TransactionContext): Promise<RecurringEntry>;
-	remove(id: string): Promise<boolean>;
+	remove(id: string, context?: TransactionContext): Promise<boolean>;
 }

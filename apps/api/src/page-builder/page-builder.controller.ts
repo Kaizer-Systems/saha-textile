@@ -15,6 +15,7 @@ import {
 	LayoutExport,
 	BringBackRequest,
 	CancelSwitchRequest,
+	PutBackRequest,
 	GoLiveRequest,
 	ReviewRequest,
 	SafeModeRequest,
@@ -24,8 +25,9 @@ import {
 	PreviewExchangeRequest,
 	PreviewLayoutQuery,
 	SaveBlockRequest,
+	UpdateBlockRequest,
 	CreateLayoutRequest,
-	PageSettings,
+	PageSettingsUpdate,
 	RenameLayoutRequest,
 	SaveLayoutDraft,
 	type StorefrontPageLayout,
@@ -44,6 +46,7 @@ import { PageGoLiveService } from './page-go-live.service';
 import { PagePreviewService } from './page-preview.service';
 import { PageBuilderService } from './page-builder.service';
 import { NotPlaceBound } from '../locations/place.decorator';
+import { AddsOnce } from '../common/once/adds-once.decorator';
 
 /**
  * Store Front › Page Builder (brief PG-1, PG-2, B). Read with Store Front access (`theme_option.index`); drafts are
@@ -87,7 +90,7 @@ export class AdminPageBuilderController {
 	})
 	async saveSettings(
 		@Param('type') type: string,
-		@Body(new ZodValidationPipe(PageSettings)) body: PageSettings,
+		@Body(new ZodValidationPipe(PageSettingsUpdate)) body: PageSettingsUpdate,
 		@Principal() principal: AuthenticatedPrincipal | undefined,
 	): Promise<AdminBuilderPage> {
 		await this.builder.assertMayDraft(principal?.permissions ?? [], { pageType: type });
@@ -106,6 +109,9 @@ export class AdminPageBuilderController {
 	}
 
 	@Post('pages/:type/layouts')
+	@AddsOnce<AdminPageBuilderController>('pageLayout', ({ builder }, { id, principal, params }) =>
+		builder.addedLayout(principal?.permissions ?? [], String(params.type), id),
+	)
 	@RequirePermissions('theme_option.index')
 	@ApiOperation({ operationId: 'createBuilderLayout', summary: 'New layout: blank or a copy of another' })
 	async create(
@@ -307,10 +313,11 @@ export class AdminPageGoLiveController {
 	@ApiOperation({ operationId: 'builderPutBack', summary: 'Bring back the layout that showed before' })
 	async putBack(
 		@Param('type') type: string,
+		@Body(new ZodValidationPipe(PutBackRequest)) body: PutBackRequest,
 		@Principal() principal: AuthenticatedPrincipal | undefined,
 	): Promise<AdminBuilderPage> {
 		await this.goLive.assertMayGoLive(principal?.permissions ?? [], type);
-		return this.goLive.putBack(principal?.userId ?? null, type);
+		return this.goLive.putBack(principal?.userId ?? null, type, body);
 	}
 
 	@Put('pages/:type/safe-mode')
@@ -346,6 +353,9 @@ export class AdminPageGoLiveController {
 	}
 
 	@Post('pages/:type/import')
+	@AddsOnce<AdminPageGoLiveController>('pageLayout', ({ builder }, { id, principal, params }) =>
+		builder.addedLayout(principal?.permissions ?? [], String(params.type), id, principal?.userId),
+	)
 	@RequirePermissions('theme_option.index')
 	@ApiOperation({
 		operationId: 'builderImport',
@@ -397,6 +407,7 @@ export class AdminPageBlocksController {
 	}
 
 	@Post()
+	@AddsOnce<AdminPageBlocksController>('pageBlock', ({ blocks }, { id }) => blocks.one(id))
 	@RequirePermissions('theme_option.edit')
 	@ApiOperation({ operationId: 'createBuilderBlock', summary: 'Save a section as a block' })
 	create(
@@ -414,7 +425,7 @@ export class AdminPageBlocksController {
 	})
 	update(
 		@Param('id') id: string,
-		@Body(new ZodValidationPipe(SaveBlockRequest)) body: SaveBlockRequest,
+		@Body(new ZodValidationPipe(UpdateBlockRequest)) body: UpdateBlockRequest,
 		@Principal() principal: AuthenticatedPrincipal | undefined,
 	): Promise<AdminSavedBlockRow> {
 		return this.blocks.update(principal?.userId ?? null, id, body);

@@ -3,6 +3,7 @@ import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { PAYROLL_KEYS, PayrollGateway } from '@core/accounts/payroll.gateway';
@@ -10,6 +11,7 @@ import { NotificationService } from '@data-access/services/notification.service'
 import { rupees } from '@features/accounts/ledger-helpers';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 
 import { payrollRefusal } from './payroll-format';
 
@@ -39,7 +41,15 @@ export function freeHeads(components: readonly StructureComponentWrite[]): Salar
  */
 @Component({
 	selector: 'app-salary-structures-page',
-	imports: [PageWrapper, TranslocoModule, FormsModule, HasPermissionDirective],
+	imports: [
+		PageWrapper,
+		TranslocoModule,
+		FormsModule,
+		HasPermissionDirective,
+		ReadFailed,
+		Select2,
+		Select2OptionDirective,
+	],
 	templateUrl: './salary-structures-page.html',
 })
 export class SalaryStructuresPage {
@@ -49,6 +59,11 @@ export class SalaryStructuresPage {
 	private readonly queries = inject(QueryClient);
 
 	readonly money = (inr: number) => rupees(Math.round(inr * 100));
+	/** A head's part of the example pay; a dash until the example is worked out. */
+	readonly part = (head: SalaryHead) => {
+		const parts = this.preview.data()?.structure;
+		return parts ? this.money(parts[head] ?? 0) : '—';
+	};
 	readonly heads = SALARY_HEADS;
 	readonly templates = injectQuery(() => ({
 		queryKey: PAYROLL_KEYS.structures,
@@ -79,7 +94,11 @@ export class SalaryStructuresPage {
 	/** The example the preview splits: a month's gross, or a year's CTC. */
 	readonly example = computed(() => (this.basis() === 'ctc' ? this.exampleCtcYearINR() : this.examplePayINR()));
 
+	/** The form was opened for the nth time: a new structure sent again after a lost answer is the same opening's. */
+	private openings = 0;
+
 	pick(template: SalaryTemplate | null): void {
+		this.openings += 1;
 		this.editing.set(template);
 		this.name.set(template?.name ?? '');
 		this.examplePayINR.set(template?.examplePayINR ?? 20_000);
@@ -114,7 +133,7 @@ export class SalaryStructuresPage {
 		try {
 			const saved = editing
 				? await firstValueFrom(this.gateway.updateStructure(editing.id, { ...write, version: editing.version }))
-				: await firstValueFrom(this.gateway.createStructure(write));
+				: await firstValueFrom(this.gateway.createStructure(write, `structure ${this.openings}`));
 			this.editing.set(saved);
 			this.notifier.showSuccess(this.transloco.translate('payroll_structure_saved'));
 			await this.queries.invalidateQueries({ queryKey: PAYROLL_KEYS.structures });

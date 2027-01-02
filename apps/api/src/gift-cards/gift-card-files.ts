@@ -1,5 +1,5 @@
 import type { GiftCard, GiftCardEntry } from '@saha-textile/contracts';
-import { formatCode, istDay } from '@saha-textile/core-domain';
+import { cutBetweenRows, formatCode, istDay } from '@saha-textile/core-domain';
 import ExcelJS from 'exceljs';
 
 import { noticeMoney } from '../admin-orders/order-notices.service';
@@ -193,16 +193,19 @@ const signed = (amount: number): string => `${amount < 0 ? '−' : '+'}${noticeM
 
 /** The statement as a PDF page: the shopper's name, then every row, newest first. */
 export function statementHtml(name: string, entries: readonly GiftCardEntry[], fontFaces: string): string {
-	const rows = entries
-		.map(
-			(entry) =>
-				`<tr><td>${cardDay(istDay(entry.at))}</td><td>${escapeXml(entryWords(entry))}${entry.until ? ` (until ${cardDay(entry.until)})` : ''}</td><td>${entry.last4}</td><td class="n">${signed(statementAmount(entry))}</td><td class="n">${escapeXml(noticeMoney(entry.balanceINR, 'INR'))}</td></tr>`,
-		)
-		.join('');
+	const rows = entries.map(
+		(entry) =>
+			`<tr><td>${cardDay(istDay(entry.at))}</td><td>${escapeXml(entryWords(entry))}${entry.until ? ` (until ${cardDay(entry.until)})` : ''}</td><td>${entry.last4}</td><td class="n">${signed(statementAmount(entry))}</td><td class="n">${escapeXml(noticeMoney(entry.balanceINR, 'INR'))}</td></tr>`,
+	);
+	const table = cutBetweenRows(
+		'<table><thead><tr><th>Date</th><th>What happened</th><th>Card</th><th class="n">Amount</th><th class="n">Balance</th></tr></thead><tbody>',
+		rows,
+		'</tbody></table>',
+	);
 	return `<!doctype html><html><head><meta charset="utf-8"><style>${fontFaces}
 body{font-family:${DOCUMENT_FONT};color:#1f2933;font-size:10pt}h1{font-size:15pt;margin:0 0 2mm}
 table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:2.2mm 2mm;border-bottom:1px solid #d9e2ec}.n{text-align:right;white-space:nowrap}</style></head>
-<body><h1>Gift card statement</h1><p>${escapeXml(name)}</p><table><thead><tr><th>Date</th><th>What happened</th><th>Card</th><th class="n">Amount</th><th class="n">Balance</th></tr></thead><tbody>${rows}</tbody></table></body></html>`;
+<body><h1>Gift card statement</h1><p>${escapeXml(name)}</p>${table}</body></html>`;
 }
 
 /** The statement as an Excel workbook: a heading row with filters, then every row. */

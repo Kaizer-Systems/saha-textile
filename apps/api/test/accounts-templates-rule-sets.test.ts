@@ -1,5 +1,5 @@
 import type { AccountsTemplate } from '@saha-textile/contracts';
-import { DUE_DATES, DUE_DATES_V2 } from '@saha-textile/core-domain';
+import { DUE_DATES, DUE_DATES_V3 } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { AccountsTemplatesService } from '../src/accounts-templates/accounts-templates.service';
@@ -76,12 +76,13 @@ describe('a template saved or read as something else', () => {
 describe('a tax rule set’s entries on a day', () => {
 	it('reads the starter due-date rules from the version installed, installing the newest the first time', async () => {
 		const { service, stores } = serviceFor();
-		// The newest version (v2, published 25 Nov 2026) adds the other taxpayers' returns.
-		expect(await service.ruleSetEntries('RS-DUE')).toEqual(DUE_DATES_V2.entries);
-		expect(stores.installs.rows.map((i) => [i.code, i.version])).toEqual([['RS-DUE', 2]]);
+		// The newest version (v3, published 26 Dec 2026): the other taxpayers' returns, GSTR-4 in two spans of years.
+		const inForce = DUE_DATES_V3.entries.filter((e) => e.to === null);
+		expect(await service.ruleSetEntries('RS-DUE')).toEqual(DUE_DATES_V3.entries);
+		expect(stores.installs.rows.map((i) => [i.code, i.version])).toEqual([['RS-DUE', 3]]);
 		// F-01: a day before the version's publish day still reads the installed version, entry by entry: v1's rules and
 		// the added returns whose own law dates have begun (IFF and PMT-06 from 2021, CMP-08 from 2019…).
-		expect(await service.ruleSetEntries('RS-DUE', '2026-11-24')).toEqual(DUE_DATES_V2.entries);
+		expect(await service.ruleSetEntries('RS-DUE', '2026-11-24')).toEqual(inForce);
 		expect((await service.ruleSetEntries('RS-DUE', '2019-06-01')).map((e) => e.key)).toEqual(
 			DUE_DATES.entries
 				.filter((e) => e.from <= '2019-06-01')

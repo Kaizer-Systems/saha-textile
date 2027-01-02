@@ -4,6 +4,7 @@ import {
 	IssuedNumberModel,
 	MongoAdminOrderRepository,
 	MongoCustomerRepository,
+	MongoTransactionManager,
 	OrderModel,
 	SequenceModel,
 	buildMongoConfig,
@@ -19,11 +20,13 @@ import {
 	SavedAddressWrite,
 	type Address,
 } from '@saha-textile/contracts';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
 import { AddressBookService } from '../src/addresses/address-book.service';
 import { AdminCustomersController } from '../src/admin/admin-customers.controller';
 import { StorefrontAddressesController } from '../src/storefront/storefront-addresses.controller';
+import { nothingOfItStays } from './accuracy/line-with-step';
 import { HOLDS, NOW, checkoutCopy, request, shopper, type World } from './checkout-copy';
 
 /**
@@ -35,7 +38,8 @@ import { HOLDS, NOW, checkoutCopy, request, shopper, type World } from './checko
  * - the store's own writes, given an address whose parts are `undefined`: add, change, replace, and a whole customer
  *   saved (sample data, sign-ups). None stores a null;
  * - a row already stored with nulls, as those writes left it: read without them, and it pays;
- * - release step 0074 names an address the checkout refuses, and not one that only had an empty part.
+ * - release step 0074 names an address the checkout refuses, and not one that only had an empty part;
+ * - an address typed at Pay and saved with the order: both or neither, once, whatever happens in between.
  *
  *   node scripts/secrets/test-login.mjs run saha_textile_test -- pnpm --filter @saha-textile/api exec vitest run test/saved-address-checkout-replica-set.test.ts
  */
@@ -97,7 +101,12 @@ describe.skipIf(!hasMongoEnv())('a saved address without a second line pays (rep
 		pin: async () => null,
 		mobileLengths: async () => [10],
 	};
-	const book = new AddressBookService(geo as never, customers, { refuseAddress: async () => undefined });
+	const book = new AddressBookService(
+		geo as never,
+		customers,
+		{ refuseAddress: async () => undefined },
+		new MongoTransactionManager(),
+	);
 	const shop = new StorefrontAddressesController(customers, book);
 	const staff = new AdminCustomersController(
 		{ get: async (id: string) => customers.findById(id) } as never,
@@ -106,6 +115,8 @@ describe.skipIf(!hasMongoEnv())('a saved address without a second line pays (rep
 		book,
 	);
 	const me = shopper(CUSTOMER);
+	const clerk = { ...me, userId: 'adm_clerk', audience: 'admin' as const };
+	const asked = { id: 'req_1' } as never;
 
 	const saved = async () => (await customers.findById(CUSTOMER))?.addresses ?? [];
 	/** The rows as MongoDB holds them, before any mapper. */
@@ -118,29 +129,30 @@ describe.skipIf(!hasMongoEnv())('a saved address without a second line pays (rep
 		rows.flatMap((one) =>
 			Object.entries(one).flatMap(([part, value]) => (value === null && part !== 'altMobile' ? [part] : [])),
 		);
-	/** Pays with one saved address: the quote takes it, and Pay makes the order with it. */
-	const payWith = async (addressId: string) => {
+	/** A checkout priced for one address, and its Pay: the quote takes the address, and Pay makes the order with it. */
+	const checkoutTo = async (delivery: object, key: string) => {
 		const checkout = checkoutCopy(() => world, { onStart: () => undefined, addressBook: book, customers });
-		const asked = request({ delivery: { kind: 'saved', savedAddressId: addressId } });
+		const asked = request({ delivery });
 		const shown = await checkout.quote(asked, me, NOW);
-		const made = await checkout.place(
-			CheckoutPlace.parse({
-				...asked,
-				expected: { total: shown.totals.total, walletTakes: 0 },
-				seen: shown.seen,
-				idempotencyKey: `shop-${addressId}-0123456789abcdef`,
-			}),
-			me,
-			'en',
-			NOW,
-		);
-		return new MongoAdminOrderRepository().findById(made.orderId);
+		const pressed = CheckoutPlace.parse({
+			...asked,
+			expected: { total: shown.totals.total, walletTakes: 0 },
+			seen: shown.seen,
+			idempotencyKey: `shop-${key}-0123456789abcdef`,
+		});
+		return async () => (await checkout.place(pressed, me, 'en', NOW)).orderId;
+	};
+	const payWith = async (addressId: string) => {
+		const pay = await checkoutTo({ kind: 'saved', savedAddressId: addressId }, addressId);
+		return new MongoAdminOrderRepository().findById(await pay());
 	};
 
 	beforeAll(async () => {
 		await connectMongo({ autoIndex: false });
 		await getMongoose().connection.db?.dropDatabase();
 		await Promise.all([OrderModel.syncIndexes(), IssuedNumberModel.syncIndexes()]);
+		// One order per checkout is a guarded key: its release step builds it, as a release does.
+		await DATA_MIGRATIONS.find((step) => step.id.startsWith('0076-'))?.up();
 		await getMongoose().connection.createCollection(HOLDS);
 		await SequenceModel.createCollection();
 	}, 180_000);
@@ -161,7 +173,7 @@ describe.skipIf(!hasMongoEnv())('a saved address without a second line pays (rep
 	const ways: ReadonlyArray<readonly [string, () => Promise<unknown>]> = [
 		['added in the shop', () => shop.add(add(false), me)],
 		['added in the shop as the default', () => shop.add(add(true), me)],
-		['added by staff', () => staff.addAddress(CUSTOMER, add(false))],
+		['added by staff', () => staff.addAddress(CUSTOMER, add(false), clerk, asked)],
 		[
 			'changed in the shop',
 			async () => {
@@ -173,7 +185,7 @@ describe.skipIf(!hasMongoEnv())('a saved address without a second line pays (rep
 			'changed by staff',
 			async () => {
 				await customers.addAddress(CUSTOMER, row('adr_1'));
-				await staff.updateAddress(CUSTOMER, 'adr_1', change);
+				await staff.updateAddress(CUSTOMER, 'adr_1', change, clerk, asked);
 			},
 		],
 		['added by the store', () => customers.addAddress(CUSTOMER, row('adr_1'))],
@@ -245,6 +257,17 @@ describe.skipIf(!hasMongoEnv())('a saved address without a second line pays (rep
 		expect((await payWith('adr_old'))?.addresses?.delivery.line1).toBe('12 Lake Road');
 	});
 
+	it('"Save to my addresses" is saved with the order Pay makes, once', { timeout: 60_000 }, async () => {
+		const pay = await checkoutTo({ kind: 'new', address: typed, saveAs: 'Lake Road' }, 'lake-road');
+		await nothingOfItStays([MongoCustomerRepository.prototype, 'addAddress'], pay);
+
+		const two = await raceAtOnce(2, pay);
+
+		expect(two.map((press) => press.ok)).toEqual([true, true]);
+		expect(await OrderModel.countDocuments({})).toBe(1);
+		expect(await saved()).toMatchObject([{ label: 'Lake Road', line1: '12 Lake Road', isDefault: false }]);
+	});
+
 	it('every sample customer’s address pays', { timeout: 60_000 }, async () => {
 		for (const customer of seedCustomers)
 			for (const address of customer.addresses) {
@@ -265,5 +288,107 @@ describe.skipIf(!hasMongoEnv())('a saved address without a second line pays (rep
 
 		expect(said).toContain('cus_no_country');
 		expect(said).not.toContain('cus_only_nulls');
+	});
+
+	describe('an address typed at Pay with "Save to my addresses" ticked', () => {
+		const ticked = request({ delivery: { kind: 'new', address: typed, saveAs: 'Home' } });
+		type Stock = Parameters<typeof checkoutCopy>[1]['stock'];
+		/** One copy of the shop's checkout over the one database; `stock` may do something of its own while it keeps the pieces. */
+		const copy = (stock?: Stock) =>
+			checkoutCopy(() => world, { onStart: () => undefined, addressBook: book, customers, stock });
+		/** Pay from the price on screen, each press with a key of its own unless it is given one. */
+		const pressPay = async (key: string, checkout = copy()) => {
+			const shown = await checkout.quote(ticked, me, NOW);
+			const body = CheckoutPlace.parse({
+				...ticked,
+				expected: { total: shown.totals.total, walletTakes: 0 },
+				seen: shown.seen,
+				idempotencyKey: `shop-${key}-0123456789abcdef`,
+			});
+			return (await checkout.place(body, me, 'en', NOW)).orderId;
+		};
+		const standing = async () => ({
+			orders: await OrderModel.countDocuments({}),
+			addresses: (await saved()).map(({ label }) => label),
+		});
+		const once = { orders: 1, addresses: ['Home'] };
+		const answers = async (presses: (index: number) => Promise<string>) =>
+			Promise.all(
+				(await raceAtOnce(2, presses)).map((run) => (run.ok ? run.value : Promise.reject(run.error as Error))),
+			);
+		afterEach(() => {
+			vi.restoreAllMocks();
+		});
+
+		it.each([
+			['from two tabs', (index: number) => `tab-${index}`],
+			['as the same press', () => 'same'],
+		])(
+			'saves the order and the address once when Pay comes twice at the same moment, %s',
+			async (_name, key) => {
+				for (let round = 0; round < 5; round += 1) {
+					await Promise.all([CustomerModel.updateMany({}, { addresses: [] }), OrderModel.deleteMany({})]);
+					expect(new Set(await answers((index) => pressPay(`${round}-${key(index)}`))).size).toBe(1);
+					expect(await standing()).toEqual(once);
+				}
+			},
+			90_000,
+		);
+
+		it('saves neither when it stops between the two, and both when Pay is pressed again', async () => {
+			const add = customers.addAddress.bind(customers);
+			const stops: ReadonlyArray<typeof add> = [
+				// After the order, before its address; and right after the address.
+				() => Promise.reject(new Error('the server stopped')),
+				async (...row) => {
+					await add(...row);
+					throw new Error('the server stopped');
+				},
+			];
+			for (const stop of stops) {
+				vi.spyOn(customers, 'addAddress').mockImplementationOnce(stop);
+				await expect(pressPay('stopped')).rejects.toThrow('the server stopped');
+				expect(await standing()).toEqual({ orders: 0, addresses: [] });
+			}
+			await pressPay('stopped');
+			expect(await standing()).toEqual(once);
+		}, 60_000);
+
+		it('saves nothing more when Pay is pressed again after its answer got lost', async () => {
+			const order = await pressPay('lost');
+			expect(await pressPay('lost')).toBe(order);
+			expect(await pressPay('later')).toBe(order);
+			expect(await standing()).toEqual(once);
+		}, 60_000);
+
+		it('keeps the order as its address was accepted, and the book the same', async () => {
+			const order = await new MongoAdminOrderRepository().findById(await pressPay('same-words'));
+			const [address] = await saved();
+			expect(address).toMatchObject({
+				label: 'Home',
+				state: 'West Bengal',
+				gstStateCode: '19',
+				isDefault: false,
+			});
+			const { savedAddressId, ...delivery } = { ...order?.addresses?.delivery };
+			expect(savedAddressId).toBeNull();
+			expect(address).toMatchObject(delivery);
+			expect(nullsIn(await storedRows())).toEqual([]);
+		}, 60_000);
+
+		it('makes the order without the address when the customer is deleted at that moment', async () => {
+			let gone = false;
+			const checkout = copy({
+				route: async (order) => ({ ...order, shipsFromLocationId: 'loc_main' }),
+				reserve: async () => {
+					// Elsewhere, while this order is being made.
+					if (!gone) await CustomerModel.updateOne({ _id: CUSTOMER }, { status: 'deleted' });
+					gone = true;
+				},
+				keepAgain: async (order) => order,
+			} as Stock);
+			await pressPay('gone', checkout);
+			expect(await standing()).toEqual({ orders: 1, addresses: [] });
+		}, 60_000);
 	});
 });

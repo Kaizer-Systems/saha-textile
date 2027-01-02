@@ -93,12 +93,14 @@ describe('a supplier’s advance set against a bill', () => {
 			view: vi.fn(async () => ({ uses: [] as unknown[] })),
 			locations: vi.fn(async () => [] as unknown[]),
 			append: vi.fn(async () => undefined),
+			opening: vi.fn(async () => null as PartyOpening | null),
+			settle: vi.fn(async () => undefined),
 			...over,
 		};
 		const service = new AdvanceUsesService(
 			{ findById: kept.find, save: kept.save } as never,
-			{ get: async () => null } as never,
-			{} as never,
+			{ get: kept.opening } as never,
+			{ settle: kept.settle } as never,
 			{ of: async () => ({ heldINR: 900 }) } as never,
 			{ view: kept.view } as never,
 			{
@@ -127,6 +129,27 @@ describe('a supplier’s advance set against a bill', () => {
 		// Nobody signed in: the entry is posted by no one, and never into a closed month.
 		expect(kept.post).toHaveBeenCalledWith(expect.objectContaining({ mayPostWhenClosed: false }), CONTEXT, null);
 		expect(kept.save).toHaveBeenCalledWith(expect.objectContaining({ updatedBy: null }), 2, CONTEXT);
+	});
+
+	it('is set against a bill of the opening balances too, its entry saying with whom and how late it was keyed', async () => {
+		const { service, kept } = made({ opening: vi.fn(async () => opening()) });
+		await service.use('biz_1', { ...write, kind: 'openingBill', id: 'open_1' }, undefined, NOW);
+		expect(kept.post).toHaveBeenCalledWith(
+			expect.objectContaining({
+				narration: 'Set against the advance · NT/118',
+				stamp: expect.objectContaining({ date: '2026-11-12' }),
+				about: { party: 'Nila Traders' },
+			}),
+			CONTEXT,
+			null,
+		);
+		expect(kept.settle).toHaveBeenCalledWith(
+			'open_1',
+			expect.objectContaining({ setOffId: 'adv_k1', number: 'JV/1', amountINR: 100, from: 'advance' }),
+			NOW.toISOString(),
+			CONTEXT,
+		);
+		expect(kept.save).not.toHaveBeenCalled();
 	});
 
 	it('is booked where stock is kept when the entry names no place, and refused with no place at all', async () => {
@@ -271,6 +294,7 @@ describe('entering, undoing and paying an opening balance', () => {
 			locations: [
 				{ id: 'loc_1', active: true, warehouse: true, shipsOnline: true, createdAt: '2026-04-01' },
 			] as unknown[],
+			years: vi.fn(async (_context?: unknown) => [] as unknown[]),
 			append: vi.fn(async (row: unknown) => row),
 			record: vi.fn(async () => undefined),
 			post: vi.fn(async () => ({ id: 'jv_1', number: 'JV/1' })),
@@ -304,6 +328,7 @@ describe('entering, undoing and paying an opening balance', () => {
 				post: kept.post,
 				undoByKeys: async () => null,
 				chart: async () => ({ ledgers: [] }),
+				ledgerName: async (id: string | null) => (id ? `${id} by name` : null),
 			} as never,
 			{ supplierBank: async () => kept.bank } as never,
 			{
@@ -321,7 +346,7 @@ describe('entering, undoing and paying an opening balance', () => {
 			{ insert: kept.vouchers } as never,
 			{ claimPrepayments: async () => undefined } as never,
 			{ getProfile: async () => kept.profile } as never,
-			{ list: async () => [] } as never,
+			{ list: kept.years } as never,
 			{ list: async () => [] } as never,
 			{ list: async () => kept.locations } as never,
 			{ takeTurns: async () => undefined } as never,
@@ -359,6 +384,23 @@ describe('entering, undoing and paying an opening balance', () => {
 				closed: 'opening_needs_books_start',
 			});
 			expect(await code(service.add('biz_1', write, undefined, NOW))).toBe('opening_needs_books_start');
+		}
+	});
+
+	it('asks again in the step that saves it whether the first year is still open', async () => {
+		const reason = { reason: 'Typed on the wrong party' };
+		for (const work of ['add', 'undo'] as const) {
+			const years = vi.fn(async (context?: unknown) =>
+				context === CONTEXT ? [{ year: '2026-27', closedAt: '2027-04-20T06:00:00.000Z' }] : [],
+			);
+			const get = vi.fn(async () => (work === 'add' ? null : opening({ side: 'receivable' })));
+			const { service, kept } = made({ years, get });
+			const answer =
+				work === 'add'
+					? service.add('biz_1', write, undefined, NOW)
+					: service.undo('biz_1', 'open_1', reason, undefined, NOW);
+			expect(await code(answer)).toBe('opening_year_closed');
+			for (const saved of [kept.insert, kept.save, kept.post, kept.append]) expect(saved).not.toHaveBeenCalled();
 		}
 	});
 

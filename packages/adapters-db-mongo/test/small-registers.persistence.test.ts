@@ -1,5 +1,10 @@
 import type { Customer, FixedAsset, GiftCard, SearchTerm, TdsChallan } from '@saha-textile/contracts';
-import { BillSeenBeforeError, DuplicateIdentifierError, type BillKeyHolder } from '@saha-textile/core-domain';
+import {
+	BillSeenBeforeError,
+	DuplicateIdentifierError,
+	type BillKeyHolder,
+	type WaitingMessage,
+} from '@saha-textile/core-domain';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { PendingAccountMessageModel } from '../src/models/pending-account-message.model';
@@ -9,6 +14,7 @@ import { GiftCardModel } from '../src/models/gift-card.model';
 import { CustomerModel, SearchTermModel } from '../src/models/index';
 import { SupplierBillKeyModel } from '../src/models/purchasing.model';
 import { SearchOutboxModel } from '../src/models/search-outbox.model';
+import { WaitingMessageModel } from '../src/models/waiting-message.model';
 import { MongoCustomerRepository } from '../src/repositories/customer.repository';
 import { MongoFixedAssetRepository } from '../src/repositories/fixed-asset.repository';
 import { MongoGiftCardRepository } from '../src/repositories/gift-card.repository';
@@ -17,6 +23,7 @@ import { MongoSearchOutboxRepository } from '../src/repositories/search-outbox.r
 import { MongoSearchTermRepository } from '../src/repositories/search-term.repository';
 import { MongoSupplierBillRegister } from '../src/repositories/supplier-bill-register.repository';
 import { MongoTdsRepository } from '../src/repositories/tds.repository';
+import { MongoWaitingMessageRepository } from '../src/repositories/waiting-message.repository';
 import { MongoYearCloseRepository } from '../src/repositories/year-close.repository';
 import { MongoTransactionManager } from '../src/transaction-manager';
 
@@ -83,6 +90,273 @@ describe.skipIf(!hasMongoEnv())('queues and registers (integration, rs0)', () =>
 		});
 	});
 
+	describe('messages that follow a change', () => {
+		const messages = new MongoWaitingMessageRepository();
+		const MINUTE = 60_000;
+		const message = (id: string, over: Partial<WaitingMessage> = {}): WaitingMessage => ({
+			id,
+			kind: 'order',
+			recordId: `ord_${id}`,
+			about: { template: 'order_confirmed', place: '2' },
+			...over,
+		});
+		const times: { sendWithinMs: number | null; holdMs: number } = { sendWithinMs: 10 * MINUTE, holdMs: MINUTE };
+		const keep = (one: WaitingMessage, held = times) =>
+			transactions.withTransaction((context) => messages.add(one, held, context));
+
+		it('keeps one with its change, held for the copy that made it, and none when the change is undone', async () => {
+			const stopped = transactions.withTransaction(async (context) => {
+				await messages.add(message('m1'), times, context);
+				throw new Error('stopped');
+			});
+			await expect(stopped).rejects.toThrow('stopped');
+			expect(await stored(WaitingMessageModel, 'm1')).toBeNull();
+			await keep(message('m1'));
+			const stands = (await stored(WaitingMessageModel, 'm1')) as Doc;
+			expect(stands).toMatchObject({ kind: 'order', recordId: 'ord_m1', stops: 0 });
+			expect(stands['about']).toEqual({ template: 'order_confirmed', place: '2' });
+			const [held, by] = [stands['heldUntil'] as Date, stands['sendBy'] as Date];
+			expect(by.getTime() - held.getTime()).toBe(9 * MINUTE);
+			expect(Math.abs(held.getTime() - Date.now() - MINUTE)).toBeLessThan(MINUTE / 2);
+			expect(await messages.claimNext(['order'], MINUTE)).toBeNull();
+		});
+
+		it('takes a name with a dollar sign as it is written', async () => {
+			await keep(message('m1', { recordId: '$heldUntil', about: { template: '$stops' } }));
+			expect(await stored(WaitingMessageModel, 'm1')).toMatchObject({
+				recordId: '$heldUntil',
+				about: { template: '$stops' },
+			});
+		});
+
+		it('gives the names of the files that go as they were written down', async () => {
+			const files = { keys: ['media/med_1/$a.webp'], urls: ['https://cdn.example.test/media/med_1/a.webp'] };
+			await keep(message('m1', { kind: 'media_job', files }), { ...times, holdMs: 0 });
+			expect(await messages.claimNext(['media_job'], MINUTE)).toMatchObject({ id: 'm1', files });
+		});
+
+		it('gives the one that waited longest to one asker, of the kinds asked for and still in time', async () => {
+			const row = (id: string, held: number, by: number, kind = 'order'): Doc => ({
+				_id: id,
+				kind,
+				recordId: `ord_${id}`,
+				about: {},
+				sendBy: new Date(Date.now() + by * MINUTE),
+				heldUntil: new Date(Date.now() + held * MINUTE),
+				stops: 0,
+			});
+			await put(
+				WaitingMessageModel,
+				row('late', -9, -1),
+				row('second', -1, 5),
+				row('first', -3, 5),
+				row('held', 4, 5),
+				row('invited', -5, 5, 'admin_invite'),
+			);
+			expect(await messages.claimNext(['order'], MINUTE)).toEqual({
+				id: 'first',
+				kind: 'order',
+				recordId: 'ord_first',
+				about: {},
+			});
+			expect(await messages.claimNext(['order'], MINUTE)).toMatchObject({ id: 'second' });
+			expect(await messages.claimNext(['order'], MINUTE)).toBeNull();
+			expect(await messages.claimNext(['order', 'admin_invite'], MINUTE)).toMatchObject({ id: 'invited' });
+		});
+
+		describe('work that stays until it is done', () => {
+			const ONE = { id: 'm1', request: 'one' };
+			const work = (request: string) => message('m1', { kind: 'media_job', request });
+			const row = async () => (await stored(WaitingMessageModel, 'm1')) as Doc;
+			/** What one minute of waiting does. */
+			const due = (id = 'm1') =>
+				WaitingMessageModel.collection.updateOne({ _id: id as never }, { $set: { heldUntil: new Date(0) } });
+			const claim = (seen = false) => messages.claimNext(['media_job'], MINUTE, { seen });
+			const forGood = { sendWithinMs: null, holdMs: 0 };
+
+			it('has no end, and is looked at again behind what nobody has handed over', async () => {
+				await keep(work('one'), forGood);
+				expect(await row()).not.toHaveProperty('sendBy');
+				expect(await messages.stillWaiting(['m1'])).toEqual(['m1']);
+				expect(await claim()).toMatchObject({ id: 'm1', request: 'one' });
+				await messages.lookAgain(ONE, 60 * MINUTE);
+				const { seen, heldUntil } = await row();
+				expect(seen).toBe(true);
+				expect(Math.abs((heldUntil as Date).getTime() - Date.now() - 60 * MINUTE)).toBeLessThan(MINUTE / 2);
+				expect([await claim(), await claim(true)]).toEqual([null, null]);
+				await due();
+				expect([await claim(), (await claim(true))?.id]).toEqual([null, 'm1']);
+			});
+
+			it('says since when it is stuck and why, until it is asked for anew', async () => {
+				await keep(work('one'), forGood);
+				await messages.stuck(ONE, '$stops: the CDN is away', 24 * 60 * MINUTE);
+				const first = (await row())['stuck'] as { at: Date; reason: string };
+				expect(first.reason).toBe('$stops: the CDN is away');
+				await messages.stuck(ONE, 'still away', 24 * 60 * MINUTE);
+				expect((await row())['stuck']).toEqual({ at: first.at, reason: 'still away' });
+				await keep(work('two'), forGood);
+				const anew = await row();
+				expect(anew).toMatchObject({ request: 'two', stops: 0 });
+				expect([anew['stuck'], anew['seen']]).toEqual([undefined, undefined]);
+			});
+
+			it('tells what is stuck: each sort once, each record once, the one stuck longest first', async () => {
+				const stuck = (id: string, recordId: string, day: number, about: Record<string, string>): Doc => ({
+					_id: id,
+					kind: 'media_job',
+					recordId,
+					about,
+					heldUntil: new Date(),
+					stops: 0,
+					seen: true,
+					stuck: { at: new Date(Date.UTC(2027, 0, day)), reason: 'away' },
+				});
+				const primary = { type: 'reprocess', reason: 'primary' };
+				await keep(work('waits'), forGood);
+				await put(
+					WaitingMessageModel,
+					stuck('p3', 'med_3', 5, primary),
+					stuck('p1', 'med_1', 3, primary),
+					stuck('p2', 'med_2', 4, primary),
+					stuck('g2', 'med_9', 6, { type: 'purge' }),
+					stuck('g1', 'med_9', 2, { type: 'purge' }),
+					{ ...stuck('o1', 'ord_1', 1, { template: 'x' }), kind: 'order' },
+				);
+				const day = (number: number) => new Date(Date.UTC(2027, 0, number)).toISOString();
+				expect(await messages.stuckWork('media_job', 2)).toEqual([
+					{
+						type: 'purge',
+						reason: null,
+						records: 1,
+						since: day(2),
+						first: [{ recordId: 'med_9', since: day(2) }],
+					},
+					{
+						type: 'reprocess',
+						reason: 'primary',
+						records: 3,
+						since: day(3),
+						first: [
+							{ recordId: 'med_1', since: day(3) },
+							{ recordId: 'med_2', since: day(4) },
+						],
+					},
+				]);
+			});
+
+			it('reads what is stuck by its index, however many rows wait', async () => {
+				await WaitingMessageModel.syncIndexes();
+				await put(
+					WaitingMessageModel,
+					...Array.from({ length: 300 }, (_, n) => ({
+						_id: `import_${n}`,
+						kind: 'media_job',
+						recordId: `med_${n}`,
+						about: { type: 'reprocess', reason: 'primary' },
+						heldUntil: new Date(),
+						stops: 0,
+						...(n < 2 ? { stuck: { at: new Date(), reason: 'away' } } : {}),
+					})),
+				);
+				const { executionStats } = (await WaitingMessageModel.find({ 'stuck.at': { $exists: true } }).explain(
+					'executionStats',
+				)) as unknown as { executionStats: { totalDocsExamined: number } };
+				expect(executionStats.totalDocsExamined).toBe(2);
+				expect((await messages.stuckWork('media_job', 5)).map(({ records }) => records)).toEqual([2]);
+			});
+
+			it('leaves the row of a later request as it is', async () => {
+				await keep(work('two'), forGood);
+				const was = await row();
+				await messages.lookAgain(ONE, MINUTE);
+				await messages.stuck(ONE, 'failed', MINUTE);
+				expect(await messages.couldNot('m1', 'one')).toBe(0);
+				await messages.remove('m1', 'one');
+				expect(await row()).toEqual(was);
+				await messages.remove('m1', 'two');
+				expect(await row()).toBeNull();
+			});
+
+			it('finds the next of many thousands by the index, without reading the others', async () => {
+				const many = Array.from({ length: 3_000 }, (_one, i) => ({
+					_id: `import_${i}`,
+					kind: 'media_job',
+					recordId: 'med',
+					about: {},
+					request: `r${i}`,
+					seen: true,
+					heldUntil: new Date(Date.now() - 3_000_000 + i),
+					stops: 0,
+				}));
+				await WaitingMessageModel.collection.insertMany(many as never);
+				await keep(work('one'), forGood);
+				await WaitingMessageModel.createIndexes();
+				const explain = async (seen: true | null) => {
+					const found = await WaitingMessageModel.collection
+						.find({
+							seen,
+							kind: { $in: ['media_job'] },
+							$expr: { $lte: ['$heldUntil', '$$NOW'] },
+						} as never)
+						.sort({ heldUntil: 1 })
+						.limit(1)
+						.explain('executionStats');
+					return (found as { executionStats: { totalDocsExamined: number } }).executionStats
+						.totalDocsExamined;
+				};
+				expect([await explain(null), await explain(true)]).toEqual([1, 1]);
+				expect((await claim())?.id).toBe('m1');
+				expect((await claim(true))?.id).toBe('import_0');
+			});
+		});
+
+		it('gives one that waits for an answer its time to be sent anew, and never less than it had', async () => {
+			const endOf = async () => ((await stored(WaitingMessageModel, 'm1')) as { sendBy: Date }).sendBy.getTime();
+			await keep(message('m1'), { sendWithinMs: MINUTE, holdMs: 0 });
+			await messages.putOff('m1', 5 * MINUTE, 60 * MINUTE);
+			const moved = await endOf();
+			expect(Math.abs(moved - Date.now() - 60 * MINUTE)).toBeLessThan(MINUTE / 2);
+			await messages.putOff('m1', 5 * MINUTE, MINUTE);
+			expect([await endOf(), await messages.stillWaiting(['m1'])]).toEqual([moved, ['m1']]);
+		});
+
+		it('marks a message that has to arrive as stuck, and gives it again with what else is looked at later', async () => {
+			await keep(message('m1'), { ...times, holdMs: 0 });
+			await messages.stuck({ id: 'm1' }, 'refused', 0);
+			expect(await messages.claimNext(['order'], MINUTE)).toBeNull();
+			expect(await messages.claimNext(['order'], MINUTE, { seen: true })).toMatchObject({ id: 'm1' });
+			await keep(message('m2'), times);
+			await keep(message('m3'), times);
+			await messages.stuck({ id: 'm3' }, 'refused', 0);
+			expect((await messages.stuckMessages('order', 5)).map((one) => one.message)).toEqual([
+				message('m1'),
+				message('m3'),
+			]);
+			const [first] = await messages.stuckMessages('order', 1);
+			expect(Date.now() - Date.parse(first?.since ?? '')).toBeLessThan(MINUTE / 2);
+			expect(await messages.stuckMessages('contact_change', 5)).toEqual([]);
+		});
+
+		it('puts one off, counts how often it could not be finished, and takes it off', async () => {
+			await keep(message('m1'), { ...times, holdMs: 0 });
+			await messages.putOff('m1', 5 * MINUTE, 5 * MINUTE);
+			expect(await messages.claimNext(['order'], MINUTE)).toBeNull();
+			expect([await messages.couldNot('m1'), await messages.couldNot('m1')]).toEqual([1, 2]);
+			await messages.remove('m1');
+			expect(await allStored(WaitingMessageModel)).toEqual([]);
+			expect(await messages.couldNot('m1')).toBe(0);
+		});
+
+		it('names the ones asked for that still wait, held or not, and none that is off the list or too late', async () => {
+			await keep(message('held'));
+			await keep(message('due'), { ...times, holdMs: 0 });
+			await keep(message('late'), { ...times, sendWithinMs: 0 });
+			await keep(message('other'));
+			expect((await messages.stillWaiting(['held', 'due', 'late', 'sent'])).sort()).toEqual(['due', 'held']);
+		});
+	});
+
 	describe('products whose stock moved', () => {
 		const queue = new MongoSearchOutboxRepository();
 		const at = new Date(NOW);
@@ -102,6 +376,22 @@ describe.skipIf(!hasMongoEnv())('queues and registers (integration, rs0)', () =>
 			// Ending a move leaves the search copies' own work as it was.
 			expect(await stored(SearchOutboxModel, 'p2')).toMatchObject({ stockMovedMark: null, doneAt: null });
 			expect((await queue.due(at, 9)).map((one) => one.productId).sort()).toEqual(['p1', 'p2', 'p3', 'p4']);
+		});
+
+		it('keeps the categories a product left until the move that names them all is ended', async () => {
+			const waiting = async () => (await queue.stockMoved(9)).find((one) => one.productId === 'p5');
+			await queue.requestStockMoved(['p5'], at);
+			expect(await waiting()).toMatchObject({ leftCategoryIds: [] });
+			await queue.requestStockMoved(['p5'], at, undefined, ['c1']);
+			const first = await waiting();
+			expect(first).toMatchObject({ leftCategoryIds: ['c1'] });
+			// It left another before the first was worked: the later move names both.
+			await queue.requestStockMoved(['p5'], at, undefined, ['c2', 'c1']);
+			await queue.endStockMoved(first as NonNullable<typeof first>);
+			const both = await waiting();
+			expect(both).toMatchObject({ leftCategoryIds: ['c1', 'c2'] });
+			await queue.endStockMoved(both as NonNullable<typeof both>);
+			expect(await stored(SearchOutboxModel, 'p5')).not.toHaveProperty('leftCategoryIds');
 		});
 	});
 
@@ -198,6 +488,21 @@ describe.skipIf(!hasMongoEnv())('queues and registers (integration, rs0)', () =>
 			expect(await customers.changeSignInAddress('c2', {})).toBeNull();
 			const ofDeleted = { from: 'c@example.test', to: 'c2@example.test' };
 			expect(await customers.changeSignInAddress('c3', { email: ofDeleted })).toBeNull();
+		});
+
+		it('is held by a step: the row is written, the day it was changed stays, and nobody deleted is held', async () => {
+			await put(
+				CustomerModel,
+				row('h1', { email: 'h1@example.test', updatedAt: new Date('2026-12-01T00:00:00.000Z') }),
+				row('h2', { email: 'h2@example.test', status: 'deleted' }),
+			);
+			const before = (await stored(CustomerModel, 'h1')) as Doc;
+			const held = await transactions.withTransaction((context) => customers.hold('h1', context));
+			expect(held).toMatchObject({ id: 'h1', email: 'h1@example.test' });
+			const after = (await stored(CustomerModel, 'h1')) as Doc;
+			expect(after).toEqual({ ...before, __v: Number(before['__v'] ?? 0) + 1 });
+			expect(await transactions.withTransaction((context) => customers.hold('h2', context))).toBeNull();
+			expect(await transactions.withTransaction((context) => customers.hold('nobody', context))).toBeNull();
 		});
 
 		it('names the address another customer signs in with, and passes on any other refusal', async () => {

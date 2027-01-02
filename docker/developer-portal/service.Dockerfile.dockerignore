@@ -1,7 +1,8 @@
 # The portal service image's own ignore file (BuildKit uses it instead of the root .dockerignore, which leaves docs/
 # out). Only what service.Dockerfile reads is sent: the workspace files pnpm installs from, the program, the
-# questionnaire scripts, and the two round pages its questions file is written from. Never installed modules, build
-# output, local data or anything that holds keys (the owner's answers in .claude never leave the Mac).
+# questionnaire scripts, the two round pages its questions file is written from, and those pages' pictures for Word.
+# Never installed modules, build output, local data or anything that holds keys (the owner's answers in .claude never
+# leave the Mac).
 *
 
 !package.json
@@ -12,6 +13,7 @@
 !scripts/ca-questionnaire/
 !docs/engineering-live-context/tax-compliance-questionnaire-round-2.mdx
 !docs/engineering-live-context/tax-compliance-questionnaire-round-4.mdx
+!apps/developer-portal/static/img/ca-questions/**/*-word.png
 
 **/node_modules
 **/dist

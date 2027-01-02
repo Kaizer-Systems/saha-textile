@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { PostalAddressInput } from './address-book';
+import { BuyerSearchQuery } from './business';
 import { CartAddonValue, CartViewChild } from './cart';
 import { FreePick } from './free-with';
 import { BundleChoice } from './product-bundle';
@@ -229,6 +230,8 @@ export const AdminCartLine = z.object({
 	quantity: z.number().int().positive(),
 	/** Fabric by the metre counts its quantity in tenths of a metre (P11). */
 	soldBy: z.enum(['piece', 'metre']).default('piece'),
+	/** The photo `imageUrl` shows; the order's line keeps its id, so its picture follows a replaced photo. */
+	imageAssetId: Id.nullable().optional(),
 	imageUrl: z.string().nullable(),
 	unitPriceINR: PriceINR,
 	/**
@@ -441,11 +444,8 @@ export const AdminOrderBuyerQuery = z.object({
 });
 export type AdminOrderBuyerQuery = z.infer<typeof AdminOrderBuyerQuery>;
 
-/** The shop-customer picker on Create order: found by name, phone or email (owner, 2026-11-20). */
-export const CustomerBuyerQuery = z.object({
-	q: z.string().trim().min(1).max(100),
-	limit: z.coerce.number().int().min(1).max(25).default(10),
-});
+/** The shop-customer picker on Create order: found by name, phone or email (owner, 2026-11-20), or named by `ids`. */
+export const CustomerBuyerQuery = BuyerSearchQuery;
 export type CustomerBuyerQuery = z.infer<typeof CustomerBuyerQuery>;
 
 /** How the admin checkout takes the money (ck01–ck08). */
@@ -722,7 +722,7 @@ export type RupeeOrderWrite = z.infer<typeof RupeeOrderWrite>;
 /** OD11: one more parcel for pieces still at the shop, once the order has shipped. */
 export const ParcelWrite = z.object({
 	shipped: ShippedWrite.refine((shipped) => !!shipped.lineIds?.length || !!shipped.pieces?.length, {
-		message: 'Pick the pieces in this parcel',
+		message: 'parcel_pieces_needed',
 		path: ['pieces'],
 	}),
 	comment: z.string().trim().max(1000).nullable().default(null),
@@ -755,7 +755,7 @@ export const ParcelStatusWrite = z
 		revision: z.number().int().nonnegative(),
 	})
 	.refine((write) => write.to !== null || write.courier !== null, {
-		message: 'Change the status or the courier details',
+		message: 'parcel_change_needed',
 		path: ['to'],
 	});
 export type ParcelStatusWrite = z.infer<typeof ParcelStatusWrite>;
@@ -785,6 +785,12 @@ export const ParcelProgress = z.object({
 	itemsByShipment: z.record(z.string(), z.number().int().nonnegative()),
 	/** Each parcel's pieces, by shipment id (parcels saved before OD11 read as their lines whole). */
 	piecesByShipment: z.record(z.string(), z.array(ParcelPiece)).default({}),
+	/**
+	 * Order to Invoice brief, picture 9: the name of the place each parcel left from, by shipment id (two when its pieces
+	 * are of two places). Read when the order is opened and never stored, so a renamed place shows today's name. Absent
+	 * while the parcels left from one place; a parcel whose place isn't known is not in it.
+	 */
+	fromByShipment: z.record(z.string(), z.array(z.string())).optional(),
 	/** Another parcel can leave now (the order has shipped and pieces are left). */
 	canAddParcel: z.boolean(),
 });

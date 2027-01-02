@@ -3,7 +3,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
 	BullMqGiftCardSendQueue,
 	GIFT_CARD_QUEUE_NAME,
-	giftCardJobId,
 	startGiftCardSendWorker,
 } from '../src/bullmq-gift-card-queue.js';
 
@@ -12,6 +11,7 @@ const queue = vi.hoisted(() => ({
 	add: vi.fn(async (..._args: unknown[]): Promise<unknown> => undefined),
 	remove: vi.fn(async (_jobId: string) => 1),
 	getJob: vi.fn(async (_jobId: string): Promise<unknown> => undefined),
+	count: vi.fn(async () => 0),
 	close: vi.fn(async () => undefined),
 	worker: vi.fn(),
 }));
@@ -21,6 +21,7 @@ vi.mock('bullmq', () => ({
 		add = queue.add;
 		remove = queue.remove;
 		getJob = queue.getJob;
+		count = queue.count;
 		close = queue.close;
 		constructor(...args: unknown[]) {
 			queue.opened(...args);
@@ -71,8 +72,6 @@ describe('BullMqGiftCardSendQueue', () => {
 		// The second moment has passed: the waiting job moves to now, in place.
 		expect(waiting.changeDelay).toHaveBeenCalledExactlyOnceWith(0);
 		expect(queue.remove).not.toHaveBeenCalled();
-		await sends.cancel('gc_1');
-		expect(queue.remove).toHaveBeenLastCalledWith(giftCardJobId('gc_1'));
 		await sends.close();
 		expect(queue.close).toHaveBeenCalledTimes(1);
 	});
@@ -129,6 +128,19 @@ describe('BullMqGiftCardSendQueue', () => {
 			new BullMqGiftCardSendQueue(redis).schedule('gc_6', new Date(Date.now() + 60_000)),
 		).rejects.toThrow('Redis went away');
 		expect(queue.remove).not.toHaveBeenCalled();
+	});
+
+	it('keeps nobody waiting for a Redis that is away', async () => {
+		vi.useFakeTimers();
+		queue.getJob.mockImplementationOnce(() => new Promise(() => undefined));
+		const sends = new BullMqGiftCardSendQueue(redis, { answerWithinMs: 2_000 });
+		const asked = expect(sends.schedule('gc_7', new Date(0))).rejects.toThrow('Redis did not answer');
+		await vi.advanceTimersByTimeAsync(2_000);
+		await asked;
+		expect(queue.count).toHaveBeenCalledTimes(1);
+		await sends.schedule('gc_8', new Date(0));
+		vi.useRealTimers();
+		expect(queue.add).toHaveBeenCalledExactlyOnceWith('send', { cardId: 'gc_8' }, { jobId: 'send-gc_8', delay: 0 });
 	});
 
 	it('runs each due job through the handler', async () => {

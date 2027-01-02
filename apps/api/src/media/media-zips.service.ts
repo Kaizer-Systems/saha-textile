@@ -24,8 +24,11 @@ import {
 	type MediaZipRepository,
 	type StorageLedgerRepository,
 	type StoragePort,
+	type TransactionContext,
+	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
+import { codedRefusal } from '../common/coded-refusal';
 import {
 	AUDIT_LOG_REPOSITORY,
 	MEDIA_ASSET_REPOSITORY,
@@ -35,9 +38,12 @@ import {
 	MEDIA_ZIP_REPOSITORY,
 	STORAGE_LEDGER_REPOSITORY,
 	STORAGE_PORT,
+	TRANSACTION_MANAGER,
 } from '../infra/tokens';
+import { askWorker } from '../infra/waiting-media-jobs';
 import { mediaRefusal } from './media-refusal';
 import { MediaStorageService } from './media-storage.service';
+import { addingOnce } from '../common/once/adding-once';
 
 /** How long a download link works once asked for: the five-minute hand-over Media uses everywhere. */
 const LINK_SECONDS = 300;
@@ -63,6 +69,8 @@ export class MediaZipsService {
 		@Inject(MEDIA_JOB_QUEUE) private readonly queue: MediaJobQueuePort,
 		@Inject(AUDIT_LOG_REPOSITORY) private readonly audit: AuditLogRepository,
 		private readonly storageCheck: MediaStorageService,
+		/** Not optional where the app wires it. */
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort | null = null,
 	) {}
 
 	/** What a .zip of these would hold: its name, files and bytes, for the storage check. */
@@ -80,8 +88,6 @@ export class MediaZipsService {
 		await this.storageCheck.admit(userId, plan.bytes, request.reservationId, id, now);
 		// The .zip is stored for its 24 hours: it keeps a hold of its own until the sweep deletes it.
 		const until = new Date(now.getTime() + (ZIP_KEEP_HOURS + 1) * 3_600_000).toISOString();
-		await this.ledger.reserve({ id, userId, bytes: plan.bytes, expiresAt: until });
-		if (request.reservationId) await this.ledger.release(request.reservationId);
 		const record: MediaZipRecord = {
 			id,
 			name: plan.name,
@@ -97,10 +103,35 @@ export class MediaZipsService {
 			folderIds: [...request.folderIds],
 			storageKey: zipStorageKey(id),
 		};
-		await this.zips.create(record);
-		await this.queue.enqueue({ type: 'zip', zipId: id });
-		await this.record(userId, 'media.zip.create', id, { name: plan.name, files: plan.files, bytes: plan.bytes });
+		const { name, files, bytes } = plan;
+		await addingOnce(
+			this.transactions,
+			'mediaZip',
+			async (context) => {
+				await this.ledger.reserve({ id, userId, bytes, expiresAt: until });
+				if (request.reservationId) await this.ledger.release(request.reservationId);
+				await this.zips.create(record);
+				await this.record(userId, 'media.zip.create', id, { name, files, bytes }, context);
+			},
+			() => ({ id }),
+		).catch(async (error: unknown) => {
+			// The storage check may have held room under this .zip's own id, which nobody will use now.
+			await this.ledger.release(id);
+			throw error;
+		});
+		await askWorker(this.queue, { type: 'zip', zipId: id });
 		return publicZip(record);
+	}
+
+	/**
+	 * A .zip already started: the second answer to its start. One whose job never reached the queue is put there now, and
+	 * the room held for a second one is given back.
+	 */
+	async startedZip(userId: string, id: string, { reservationId }: MediaZipRequest): Promise<MediaZip> {
+		const zip = await this.own(userId, id);
+		if (reservationId) await this.ledger.release(reservationId);
+		if (zip.state === 'adding') await askWorker(this.queue, { type: 'zip', zipId: id });
+		return publicZip(zip);
 	}
 
 	async list(userId: string, now = new Date()): Promise<MediaZipList> {
@@ -114,11 +145,18 @@ export class MediaZipsService {
 
 	/** Stops a .zip being made: the worker stops at the next file and keeps nothing. */
 	async cancel(userId: string, id: string): Promise<MediaZip> {
-		const zip = await this.own(userId, id);
-		if (zip.state !== 'adding') return publicZip(zip);
-		await this.zips.setState(id, 'cancelled');
-		await this.record(userId, 'media.zip.cancel', id, { name: zip.name });
-		return publicZip({ ...zip, state: 'cancelled' });
+		return this.step(async (context) => {
+			const zip = await this.own(userId, id);
+			if (zip.state !== 'adding') return publicZip(zip);
+			await this.zips.setState(id, 'cancelled');
+			await this.record(userId, 'media.zip.cancel', id, { name: zip.name }, context);
+			return publicZip({ ...zip, state: 'cancelled' });
+		});
+	}
+
+	/** What is saved and its line in the edit log are one step. A service made by hand has no steps; the app wires them. */
+	private step<T>(work: (context?: TransactionContext) => Promise<T>): Promise<T> {
+		return this.transactions ? this.transactions.withTransaction(work) : work();
 	}
 
 	/** A five-minute link that saves the .zip under its name, while it is kept. */
@@ -139,7 +177,8 @@ export class MediaZipsService {
 	/** A person's own .zip; someone else's answers as not found, so its id tells nothing. */
 	private async own(userId: string, id: string): Promise<MediaZipRecord> {
 		const zip = await this.zips.find(id);
-		if (!zip || zip.userId !== userId) throw new NotFoundException('No such .zip');
+		if (!zip || zip.userId !== userId)
+			throw new NotFoundException(codedRefusal('media_zip_not_found', 'No such .zip', 'zip'));
 		return zip;
 	}
 
@@ -147,7 +186,13 @@ export class MediaZipsService {
 		return { folders: this.folders, browse: this.browse, assets: this.assets };
 	}
 
-	private async record(actor: string, action: string, entityId: string, metadata: Record<string, unknown>) {
+	private async record(
+		actor: string,
+		action: string,
+		entityId: string,
+		metadata: Record<string, unknown>,
+		context?: TransactionContext,
+	) {
 		const entry: AuditLog = {
 			id: `audit_${randomUUID()}`,
 			actorUserId: actor,
@@ -165,6 +210,6 @@ export class MediaZipsService {
 			userAgentHash: null,
 			createdAt: new Date().toISOString(),
 		};
-		await this.audit.append(entry);
+		await this.audit.append(entry, context);
 	}
 }

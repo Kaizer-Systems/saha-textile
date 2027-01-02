@@ -5,7 +5,8 @@ import { TranslocoService } from '@jsverse/transloco';
 import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
-import { FmPhone } from './fm-phone';
+import { NarrowScreen } from '@shared/util/narrow-screen';
+
 import { FmUploadFlow } from './fm-upload-flow';
 import { FmUploadPopups } from './fm-upload-popups';
 
@@ -26,6 +27,8 @@ const profile = (key: string, extra: Record<string, unknown> = {}) => ({
 	...extra,
 });
 
+const narrow = signal(false);
+
 function make(template: string) {
 	const flow = {
 		review: signal<{ place: string } | null>(null),
@@ -40,7 +43,7 @@ function make(template: string) {
 	TestBed.configureTestingModule({
 		providers: [
 			{ provide: FmUploadFlow, useValue: flow },
-			{ provide: FmPhone, useValue: { is: signal(false) } },
+			{ provide: NarrowScreen, useValue: { is: narrow } },
 			{
 				provide: TranslocoService,
 				useValue: {
@@ -74,6 +77,14 @@ describe('the upload popups host', () => {
 		expect(flow.start).toHaveBeenCalledTimes(1);
 		const all = make(templates([...TEMPLATES, 'fmUploadAnyway', 'fmReplaceInUse']));
 		expect(Object.keys(all.popups.popups() ?? {})).toEqual(expect.arrayContaining(['anyway', 'replaceInUse']));
+	});
+
+	it('lists the files as cards on a tablet and a phone, and in a table on a desktop', () => {
+		const { popups } = make('');
+		expect(popups.narrow()).toBe(false);
+		narrow.set(true);
+		expect(popups.narrow()).toBe(true);
+		narrow.set(false);
 	});
 
 	it('words rows, profiles, picks, fill choices, notes and shapes', () => {

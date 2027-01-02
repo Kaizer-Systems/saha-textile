@@ -58,6 +58,7 @@ import {
 import { InvoicesService, partOf } from '../invoicing/invoices.service';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { LocationsService } from '../locations/locations.service';
+import { OrderPictures } from '../orders/order-pictures';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
 import { stockOutNoteData } from './stock-out-note-print';
 
@@ -97,6 +98,8 @@ export class StockOutNotesService {
 		@Optional()
 		@Inject(ADMIN_USER_REPOSITORY)
 		private readonly adminUsers: Pick<AdminUserRepository, 'findById'> | null = null,
+		/** The pictures of the rows by their photos; the app always wires it: a missing provider stops the start. */
+		@Inject(OrderPictures) private readonly pictures: Pick<OrderPictures, 'today'> | null = null,
 	) {}
 
 	/** A staff member's name as the order page shows it; an unknown or removed account has none. */
@@ -296,6 +299,7 @@ export class StockOutNotesService {
 				latest ? { byName: await this.nameOf(latest.checkedBy), at: latest.checkedAt as string } : null,
 			);
 		}
+		const shown = (await this.pictures?.today(order)) ?? order;
 		return notes.map((note) => ({
 			...note,
 			// Users and Roles round 3: whether the reader works at this note's location (else they can only look).
@@ -305,7 +309,7 @@ export class StockOutNotesService {
 			lastCheck: lastChecks.get(note.id) ?? null,
 			locationName: all.find((l) => l.id === note.locationId)?.name ?? note.locationId,
 			rows: note.rows.map((row) => {
-				const line = order.lines.find((l) => l.lineId === row.lineId);
+				const line = shown.lines.find((l) => l.lineId === row.lineId);
 				const madeToOrder = line?.madeToOrder ?? false;
 				return {
 					...row,
@@ -459,28 +463,35 @@ export class StockOutNotesService {
 		const note = await this.noteAt(orderId, noteId, principal);
 		const order = await this.order(orderId);
 		const all = await this.locationRepo.list();
-		const seller = await this.formats.sellerOf({ doc: 'stockOutNote', id: note.id, locationId: note.locationId });
+		const seller = await this.formats.sellerOf({
+			doc: 'stockOutNote',
+			id: note.id,
+			locationId: note.locationId,
+			issuedAt: note.createdAt,
+		});
 		const pdf = await this.formats.renderActive(
 			'stockOutNote',
 			stockOutNoteData(order, note, all.find((l) => l.id === note.locationId)?.name ?? '', seller),
 		);
 		if (note.status === 'open' && !note.printedAt) {
 			await this.started(note, principal, now);
-			await this.repo
-				.save(
-					{
-						...note,
-						printedAt: now.toISOString(),
-						printedBy: principal?.userId ?? null,
-						updatedAt: now.toISOString(),
-					},
-					note.revision,
-				)
-				// Printed twice at once: the first print's time stands.
-				.catch((error: unknown) => {
-					if ((error as Error).message !== 'stock_out_note_changed') throw error;
-				});
+			await this.keepFirstPrint(note.id, principal?.userId ?? null, now.toISOString());
 		}
 		return { number: note.number, pdf };
+	}
+
+	/**
+	 * Who printed an open note first, and when. The note is read here, after its paper is made: a piece marked in the
+	 * meantime stays marked and the print is still kept. Printed twice at once, the first print stands.
+	 */
+	private async keepFirstPrint(noteId: string, by: string | null, at: string): Promise<void> {
+		const note = await this.repo.get(noteId);
+		if (note?.status !== 'open' || note.printedAt) return;
+		try {
+			await this.repo.save({ ...note, printedAt: at, printedBy: by, updatedAt: at }, note.revision);
+		} catch (error) {
+			if ((error as Error).message !== 'stock_out_note_changed') throw error;
+			await this.keepFirstPrint(noteId, by, at);
+		}
 	}
 }

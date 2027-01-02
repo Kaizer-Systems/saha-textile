@@ -1,19 +1,22 @@
 import { Component, inject, signal } from '@angular/core';
-import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
-import { financialYearOfDay, istDay } from '@saha-textile/core-domain/purchasing';
+import { financialYearOfDay } from '@saha-textile/core-domain/purchasing';
 import { injectQuery } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { BooksImportGateway } from '@core/accounts/books-import.gateway';
 import { yearStartMonth } from '@core/accounts/company-year';
 import { REPORTS_PAGES, pageProblem } from '@core/accounts/page-refusals';
+import { dateRefusal } from '@core/date-rules/date-refusal';
+import { injectOpeningRange } from '@core/date-rules/opening-range';
 import { LOCATION_KEYS, LocationsGateway } from '@core/locations/locations.gateway';
 import { saveBlob } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { RangeBox } from '@shared/ui/range-box/range-box';
 
 import type { BooksExportFormat } from '@saha-textile/contracts';
 
@@ -25,12 +28,11 @@ export const EXPORT_FORMATS: readonly BooksExportFormat[] = [
 ];
 
 /**
- * This books year so far: its first day to today (India). The year starts in the company's own month (Settings ›
- * Company, as `/me` sent it); no month is written here.
+ * The books year a day falls in, up to that day. The year starts in the company's own month (Settings › Company, as
+ * `/me` sent it); no month is written here.
  */
-export function yearToDate(now = new Date(), startMonth = yearStartMonth()): { from: string; to: string } {
-	const to = istDay(now);
-	return { from: financialYearOfDay(to, startMonth).from, to };
+export function yearToDate(today: string, startMonth = yearStartMonth()): { from: string; to: string } {
+	return { from: financialYearOfDay(today, startMonth).from, to: today };
 }
 
 /**
@@ -39,7 +41,7 @@ export function yearToDate(now = new Date(), startMonth = yearStartMonth()): { f
  */
 @Component({
 	selector: 'app-books-export-page',
-	imports: [PageWrapper, TranslocoModule, FormsModule, RouterLink],
+	imports: [RangeBox, PageWrapper, TranslocoModule, RouterLink, Select2, Select2OptionDirective],
 	templateUrl: './books-export-page.html',
 })
 export class BooksExportPage {
@@ -50,8 +52,9 @@ export class BooksExportPage {
 
 	readonly formats = EXPORT_FORMATS;
 	readonly format = signal<BooksExportFormat>('tally_xml');
-	readonly from = signal(yearToDate().from);
-	readonly to = signal(yearToDate().to);
+	private readonly opening = injectOpeningRange('booksView.asAt', yearToDate);
+	readonly from = this.opening.from;
+	readonly to = this.opening.to;
 	readonly locationId = signal('');
 	readonly busy = signal(false);
 	readonly locations = injectQuery(() => ({
@@ -74,7 +77,10 @@ export class BooksExportPage {
 			saveBlob(file.fileName, new Blob([file.text], { type: `${type};charset=utf-8` }));
 			this.notifier.showSuccess(this.transloco.translate('export_made'));
 		} catch (error) {
-			this.notifier.showError(pageProblem(error, this.transloco, REPORTS_PAGES, 'import_problem_failed'));
+			this.notifier.showError(
+				dateRefusal(error, (key, params) => this.transloco.translate(key, params)) ??
+					pageProblem(error, this.transloco, REPORTS_PAGES, 'import_problem_failed'),
+			);
 		} finally {
 			this.busy.set(false);
 		}

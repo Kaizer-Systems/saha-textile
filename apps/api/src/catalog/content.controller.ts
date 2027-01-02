@@ -1,8 +1,15 @@
 import { randomUUID } from 'node:crypto';
 
-import { Body, Controller, Delete, Get, Header, Param, Post, Query, Req } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Header, HttpCode, Param, Post, Query, Req } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
-import { AdminQuestionListQuery, AnswerWrite, FaqEntry, FaqWrite, QuestionWrite } from '@saha-textile/contracts';
+import {
+	AdminQuestionListQuery,
+	AnswerWrite,
+	FaqEntry,
+	FaqUpdate,
+	FaqWrite,
+	QuestionWrite,
+} from '@saha-textile/contracts';
 import type { FastifyRequest } from 'fastify';
 
 import { Principal } from '../auth/ownership';
@@ -13,6 +20,7 @@ import {
 	RequirePermissions,
 	type AuthenticatedPrincipal,
 } from '../auth/session.guard';
+import { AddsOnce } from '../common/once/adds-once.decorator';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { CatalogRateLimit } from './catalog-rate-limit';
@@ -57,20 +65,30 @@ export class AdminFaqController {
 	}
 
 	@Post()
+	@AddsOnce('faqEntry', (_, { id }) => ({ id }))
 	@Header('Cache-Control', 'no-store')
-	// One route adds and changes: either permission opens it, and the save asks for the one its entry needs (Add FAQs
-	// for an entry that is not there yet, Edit FAQs for one that is).
-	@RequirePermissions(['faq.create', 'faq.edit'])
-	@ApiOperation({ operationId: 'adminSaveFaq', summary: 'Create or update one FAQ entry' })
-	save(
+	@RequirePermissions('faq.create')
+	@ApiOperation({ operationId: 'adminAddFaq', summary: 'Add an FAQ entry' })
+	async add(
 		@Body(new ZodValidationPipe(FaqWrite)) body: FaqWrite,
 		@Principal() principal: AuthenticatedPrincipal | undefined,
 	) {
-		return this.content.saveFaq(
-			FaqEntry.parse({ ...body, id: body.id ?? `faq_${randomUUID()}` }),
-			principal?.userId ?? null,
-			principal?.permissions ?? [],
-		);
+		const entry = FaqEntry.parse({ ...body, id: `faq_${randomUUID()}` });
+		const { id } = await this.content.addFaq(entry, principal?.userId ?? null);
+		return { id };
+	}
+
+	@Post(':id')
+	@HttpCode(200)
+	@Header('Cache-Control', 'no-store')
+	@RequirePermissions('faq.edit')
+	@ApiOperation({ operationId: 'adminSaveFaq', summary: 'Save one FAQ entry' })
+	save(
+		@Param('id') id: string,
+		@Body(new ZodValidationPipe(FaqUpdate)) body: FaqUpdate,
+		@Principal() principal: AuthenticatedPrincipal | undefined,
+	) {
+		return this.content.saveFaq(id, body, principal?.userId ?? null);
 	}
 }
 
@@ -93,6 +111,8 @@ export class QuestionsController {
 	@Public()
 	@BindsToPerson()
 	@Post()
+	// A visitor's second answer says that the question waits, and not which one it is.
+	@AddsOnce('productQuestion', (_, { id, principal }) => ({ ...(principal ? { id } : {}), status: 'pending' }))
 	@Header('Cache-Control', 'no-store')
 	@ApiOperation({ operationId: 'askProductQuestion', summary: 'Ask a product question' })
 	async ask(

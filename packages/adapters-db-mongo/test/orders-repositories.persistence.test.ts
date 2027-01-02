@@ -292,6 +292,53 @@ describe.runIf(hasMongoEnv())('orders repositories: the remaining reads and writ
 		expect((await attempts.listDue(new Date(), 500)).map((row) => row.id)).toContain(`${TAG}-1`);
 	});
 
+	it('writes a gateway’s answer on an attempt field by field, and only while it may still make that move', async () => {
+		const attempts = new MongoPaymentAttemptRepository();
+		const id = `${TAG}-2`;
+		const attempt = PaymentAttempt.parse({
+			id,
+			orderId: `${P}placed`,
+			gateway: 'ccavenue',
+			currency: 'INR',
+			amountMinor: 10000,
+			amountINR: 100,
+			state: 'pending',
+			handoff: { kind: 'redirect', url: 'https://gateway.test/pay' },
+			nextCheckAt: '2001-01-01T00:00:00.000Z',
+			createdAt: now,
+			updatedAt: now,
+		});
+		await attempts.save(attempt);
+		const at = '2026-11-20T06:30:00.000Z';
+		const asked = { lastCheckedAt: at, updatedAt: at, nextCheckAt: null };
+		const refund = { reference: 'R1', outcome: 'unknown', soldOutLineIds: ['l1'], at } as const;
+		const paid = await attempts.answered(id, ['pending', 'failed'], {
+			...asked,
+			state: 'captured',
+			gatewayReference: '313012345678',
+			refund: { ...refund, soldOutLineIds: ['l1'] },
+		});
+		expect(paid).toEqual({
+			...attempt,
+			...asked,
+			state: 'captured',
+			gatewayReference: '313012345678',
+			refund,
+			checks: 1,
+		});
+		// An older answer: the attempt is paid by now, so nothing is written.
+		expect(await attempts.answered(id, ['pending'], { ...asked, state: 'failed' })).toBeNull();
+		expect(await attempts.findById(id)).toEqual(paid);
+		expect(await attempts.answered(`${TAG}-none`, ['pending'], asked)).toBeNull();
+		// The refund's end is a write of its own: what was counted meanwhile stays.
+		await attempts.answered(id, ['captured'], asked);
+		expect(await attempts.refundAnswered(id, 'accepted')).toEqual({
+			...paid,
+			refund: { ...refund, outcome: 'accepted' },
+			checks: 2,
+		});
+	});
+
 	it('finds payment requests by order, id and the gateway’s own request id', async () => {
 		const requests = new MongoPaymentRequestRepository();
 		await requests.save(

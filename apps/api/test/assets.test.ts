@@ -12,6 +12,7 @@ import { AssetsModule } from '../src/assets/assets.module';
 import { AssetsService } from '../src/assets/assets.service';
 import { RecurringService } from '../src/assets/recurring.service';
 import { PERMISSIONS_KEY } from '../src/auth/session.guard';
+import { CashModule } from '../src/cash/cash.module';
 import { DateRulesModule } from '../src/date-rules/date-rules.module';
 import { GstModule } from '../src/gst/gst.module';
 import { LedgerModule } from '../src/ledger/ledger.module';
@@ -19,6 +20,7 @@ import { refusalsInWords } from './refusals-in-words';
 
 refusalsInWords('assets_problem_', 'undo_problem_', 'eb_problem_');
 
+import { cashPaymentsOver, person } from './cash-box-people';
 import { dayChecks, dayRefusal } from './day-checks';
 
 /** Fixed assets and their monthly depreciation (accounts brief R1–R4). */
@@ -101,7 +103,7 @@ function build(
 	const repo = {
 		list: async () => [...store.values()],
 		get: async (id: string) => store.get(id) ?? null,
-		count: async () => store.size,
+		count: vi.fn(async (_context?: unknown) => store.size),
 		insert: vi.fn(async (next: FixedAsset, _context?: unknown) => {
 			if (options.insertFails !== undefined) throw options.insertFails;
 			store.set(next.id, next);
@@ -139,6 +141,8 @@ function build(
 		undefined,
 		undefined,
 		dayChecks(),
+		undefined,
+		cashPaymentsOver(async () => [{ ledgerId: 'led_cash', locationId: 'loc_bar' }]),
 	);
 	return { service, repo, ledger, store };
 }
@@ -189,6 +193,29 @@ describe('adding a fixed asset (R2)', () => {
 			'adm_acc',
 		);
 		expect(repo.insert).toHaveBeenCalledWith(added, { session: 'tx' });
+	});
+
+	it('is bought out of a cash box only by somebody who works there (R4-18)', async () => {
+		const chart = {
+			groups: [...CHART.groups, { id: 'g_cash', systemKey: 'cash_in_hand', parentId: null }],
+			ledgers: [...CHART.ledgers, { id: 'led_cash', groupId: 'g_cash', name: 'Till at Baranagar', roles: [] }],
+		};
+		const bought = write({ acquisition: { kind: 'post', ledgerId: 'led_cash' } });
+		const elsewhere = build({ chart });
+		await expect(elsewhere.service.create(bought, person('adm_gar'), now)).rejects.toMatchObject({
+			status: 403,
+			response: { issues: [{ code: 'location_out_of_scope', params: { cashBox: 1 } }] },
+		});
+		expect(elsewhere.ledger.post).not.toHaveBeenCalled();
+		expect(elsewhere.store.size).toBe(0);
+		for (const by of [person('adm_bar'), person('adm_owner', true)]) {
+			const own = build({ chart });
+			expect(await own.service.create(bought, by, now)).toMatchObject({ acquisitionVoucherId: 'jv_1' });
+		}
+		// One already in the books names the ledger that holds its cost: no money moves, so no box is asked about.
+		expect(
+			await build({ chart }).service.create(write({ acquisition: { kind: 'books' } }), person('adm_gar'), now),
+		).toMatchObject({ acquisitionVoucherId: null });
 	});
 
 	it('makes the kind’s ledger when the chart hasn’t got it, and posts nothing for a purchase already in the books', async () => {
@@ -521,7 +548,8 @@ describe('the asset routes and module', () => {
 			['disposalPreview', 'a1', disposal, accountant],
 			['dispose', 'a1', disposal, accountant],
 		]);
-		const perm = (m: keyof AssetsController) => new Reflector().get(PERMISSIONS_KEY, AssetsController.prototype[m]);
+		const perm = (m: Exclude<keyof AssetsController, 'recurring'>) =>
+			new Reflector().get(PERMISSIONS_KEY, AssetsController.prototype[m]);
 		expect((['list', 'preview', 'post', 'get', 'create', 'update', 'dispose'] as const).map(perm)).toEqual([
 			['accounts.index'],
 			['accounts.index'],
@@ -538,6 +566,7 @@ describe('the asset routes and module', () => {
 			GstModule,
 			AccountsTemplatesModule,
 			DateRulesModule,
+			CashModule,
 		]);
 		expect(Reflect.getMetadata('providers', AssetsModule)).toEqual([
 			AssetsService,
@@ -568,8 +597,8 @@ describe('the asset routes and module', () => {
 			['create', entry, undefined],
 			['update', 'rec_1', change, accountant],
 		]);
-		expect(await c.recurringDelete('rec_1')).toBeUndefined();
-		expect(recurring.remove).toHaveBeenCalledWith('rec_1');
+		expect(await c.recurringDelete('rec_1', accountant)).toBeUndefined();
+		expect(recurring.remove).toHaveBeenCalledWith('rec_1', accountant);
 		const routes = ['recurringList', 'recurringCreate', 'recurringUpdate', 'recurringDelete'] as const;
 		const perm = (m: (typeof routes)[number]) =>
 			new Reflector().get(PERMISSIONS_KEY, AssetsController.prototype[m]);
@@ -608,22 +637,27 @@ describe('equipment from an expense bill (brief 26 revision 10, H5)', () => {
 		await expect(service.assetLedgerFor('spaceships', null)).rejects.toThrow('asset_category_unknown');
 	});
 
+	const laptop = {
+		name: 'Laptop for the accounts desk',
+		categoryKey: 'computers',
+		locationId: 'loc_gar',
+		costINR: 62_000,
+		putToUseOn: '2026-11-04',
+		inputGst: 'claimed' as const,
+	};
+	const step = { session: 'the bill’s' };
+
 	it('adds the line to the register, its purchase already in the books, with its kind’s life, rate and residual', async () => {
-		const { service, ledger } = build();
-		const added = await service.fromBill(
-			{
-				name: 'Laptop for the accounts desk',
-				categoryKey: 'computers',
-				locationId: 'loc_gar',
-				costINR: 62_000,
-				putToUseOn: '2026-11-04',
-				inputGst: 'claimed',
-				reference: 'EB/26-27/000042 · Dell',
-			},
-			accountant,
-		);
+		const { service, ledger, repo } = build();
+		// Judged before the bill is posted, saved in the step that posts it, under the bill's number.
+		const judged = await service.forBill(laptop, accountant);
+		expect(repo.insert).not.toHaveBeenCalled();
+		const added = await service.addForBill(judged, 'EB/26-27/000042 · Dell', now, step);
+		expect(repo.count).toHaveBeenCalledExactlyOnceWith(step);
+		expect(repo.insert).toHaveBeenCalledExactlyOnceWith(added, step);
 		expect(added).toMatchObject({
 			name: 'Laptop for the accounts desk',
+			reference: 'EB/26-27/000042 · Dell',
 			categoryKey: 'computers',
 			costINR: 62_000,
 			method: 'slm',
@@ -634,19 +668,20 @@ describe('equipment from an expense bill (brief 26 revision 10, H5)', () => {
 			acquisitionVoucherId: null,
 		});
 		expect(ledger.post).not.toHaveBeenCalled();
-		await expect(
-			service.fromBill(
-				{
-					name: 'x',
-					categoryKey: 'spaceships',
-					locationId: 'loc',
-					costINR: 1,
-					putToUseOn: '2026-11-04',
-					inputGst: 'claimed',
-					reference: '',
-				},
-				accountant,
-			),
-		).rejects.toThrow('asset_category_unknown');
+		await expect(service.forBill({ ...laptop, categoryKey: 'spaceships' }, accountant)).rejects.toThrow(
+			'asset_category_unknown',
+		);
+	});
+
+	it('undoes the bill’s step when the tag was just taken, and passes on any other failure', async () => {
+		const adding = async (insertFails: unknown) => {
+			const { service } = build({ insertFails });
+			return service.addForBill(await service.forBill(laptop, accountant), 'EB/26-27/000042', now, step);
+		};
+		const taken = adding(new Error('fixed_asset_tag_taken'));
+		await expect(taken).rejects.toBeInstanceOf(ConflictException);
+		await expect(taken).rejects.toMatchObject(refusal('fixed_asset_changed'));
+		const down = new Error('disk full');
+		await expect(adding(down)).rejects.toBe(down);
 	});
 });

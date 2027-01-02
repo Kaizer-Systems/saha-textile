@@ -7,17 +7,18 @@ export interface IFaqModel extends IPaginateModel {
 }
 
 export interface IFaq {
-	id: number;
+	id: string;
 	title: string;
 	description: string;
 	titleBn?: string;
 	descriptionBn?: string;
-	faqId?: string;
 	created_by_id: boolean;
 	status: boolean;
 	scope?: FaqScope;
 	categoryIds?: string[];
 	productIds?: string[];
+	/** When it was last saved: a save of it names this copy. */
+	updatedAt?: string;
 	created_at?: string;
 	updated_at?: string;
 	deleted_at?: string;

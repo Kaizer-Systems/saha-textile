@@ -3,7 +3,7 @@ title: Blog
 description: How blog posts, categories and tags are written in the admin, checked for every language, published and read by the shop.
 status: implemented
 audience: [frontend, backend, operator]
-last_verified: '2026-12-26'
+last_verified: '2027-01-02'
 source_of_truth:
     - packages/contracts/src/blog.ts
     - packages/core-domain/src/blog
@@ -25,7 +25,7 @@ The shop's blog holds posts, blog categories and blog tags. Every text is stored
 | `blogCategories` | Name and description per language, address, display order, `draft` or `live`                                                                                                   |
 | `blogTags`       | Name and description per language, address, `draft` or `live`                                                                                                                  |
 
-A post's address is made from its English title and is the same in both languages. Changing it leaves a permanent redirect from the old address in `seoRedirects`, and earlier addresses jump straight to the new one. Deleting a post that was ever published leaves its address answering 410.
+A post's address is made from its English title and is the same in both languages. Changing it leaves a permanent redirect from the old address in `seoRedirects`, and earlier addresses jump straight to the new one. The post and the redirect are saved in one transaction. A redirect from the address a post takes goes when the post is live there, and stays while it is a draft ([Redirects](../admin/catalogue-setup.md#redirects)). Deleting a post that was ever published leaves its address answering 410.
 
 The cover and share picture are media library assets picked with the Media picker (2:1 is the blog's shape). `imageVersions` holds, by photo id, which version of each picture the post shows; when empty the shop's own pick is used. Both are registered in the media owner registry through `blogPosts.assetIds`, so garbage collection never removes a picture a post uses. The cover's alt text, title and caption are written to the picture itself, so every place it shows reads the same words.
 
@@ -52,9 +52,9 @@ Public reads, in the language named by `?locale=`:
 - `GET /catalog/blog/posts/:slug`: one live post with its article, search title (default: the title followed by `| Saha Textile`), search description (default: the summary) and share picture (default: the cover).
 - `GET /catalog/blog/categories` and `GET /catalog/blog/tags`: live terms that hold a live post, with counts.
 
-Admin writes under `/admin/blog` use the `blog.*` permissions for posts and `category.*` and `tag.*` for blog categories and tags, the same codes the admin screens check. Every write leaves an audit record with entity type `blog`.
+Admin writes under `/admin/blog` use the `blog.*` permissions for posts and `category.*` and `tag.*` for blog categories and tags, the same codes the admin screens check. Every write leaves an audit record with entity type `blog`, saved in one transaction with the change and with what follows from it: the redirect, the cover's words, a deleted term taken off its posts. A save of a post, a category or a tag names the copy its form was filled from and is refused (`409 stale_revision`) when somebody else has changed it since, so a post taken off the shop while its form is open stays off it.
 
-Live posts join `GET /catalog/sitemap` once per language, so the sitemap pairs each English address with its Bengali one.
+Live posts join `GET /catalog/sitemap` in every language of the shop, so the sitemap pairs each English address with its Bengali one.
 
 ## Admin
 

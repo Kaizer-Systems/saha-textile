@@ -16,6 +16,7 @@ const METHODS = [
 	'listIncomplete',
 	'registrations',
 	'hasDocuments',
+	'hasDealings',
 	'save',
 	'claimPrepayments',
 	'addPrepaidUse',
@@ -56,11 +57,11 @@ describe('suppliers as the API reads them', () => {
 		expect(await answer(down)).toBe(down);
 	});
 
-	it('hands every other call to the store as it came, its transaction with it', async () => {
+	it('hands every other call to the store as it came, its transaction and the copy it was made from with it', async () => {
 		const { store, wrapped } = build();
 		for (const name of METHODS) {
 			const call = wrapped[name] as (...args: unknown[]) => Promise<unknown>;
-			const args = ['one', 'two', 'three', 'four'].slice(0, call.length);
+			const args = ['one', 'two', 'three', 'four'].slice(0, name === 'findById' ? 2 : 4);
 			expect(await call(...args)).toBe(name);
 			expect(store[name]).toHaveBeenCalledWith(...args);
 		}

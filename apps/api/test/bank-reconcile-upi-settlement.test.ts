@@ -118,6 +118,7 @@ function build(options: Options = {}) {
 			if (id === COUNTER.id && options.atAccept !== undefined && ++counterReads > 1) return options.atAccept;
 			return vouchers.get(id) ?? null;
 		}),
+		claimForBankLine: vi.fn(async (_ids: string[], _context: unknown) => true),
 		balanceBefore: async () => 0,
 	};
 	const payments = {
@@ -141,6 +142,7 @@ function build(options: Options = {}) {
 						.filter((l) => l.status === 'accepted')
 						.flatMap((l) => l.match?.voucherIds ?? []),
 				),
+			heldByAnother: async () => false,
 			line: async (id: string) => lines.get(id) ?? null,
 			saveLine: vi.fn(async (next: BankLine) => void lines.set(next.id, next)),
 		} as never,
@@ -170,7 +172,7 @@ describe('a counter UPI payment waiting in UPI and card clearing (B13)', () => {
 	});
 
 	it('posts the money from the clearing, where the counter took it, to the bank on Confirm, holding both', async () => {
-		const { service, lines, ledger } = build();
+		const { service, lines, ledger, books } = build();
 		// Refunds brief D1: the entry is a draft, posted by Confirm only.
 		expect(await service.accept('bank_1', 'l_upi', period, owner).catch(code)).toBe(
 			'bank_line_draft_needs_confirm',
@@ -202,6 +204,8 @@ describe('a counter UPI payment waiting in UPI and card clearing (B13)', () => {
 			match: { voucherIds: ['rv_settle', 'rv_counter'], entry: 'upi_settlement', by: 'adm_acc' },
 		});
 		expect(lines.get('l_upi')?.status).toBe('accepted');
+		// The counter payment it clears is taken for this line in the same step, so no second line clears it too.
+		expect(books.claimForBankLine.mock.calls).toEqual([[['rv_counter'], { session: 'tx' }]]);
 	});
 
 	it('is never offered to another line once settled', async () => {

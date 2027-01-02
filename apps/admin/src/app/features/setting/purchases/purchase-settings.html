@@ -168,19 +168,15 @@
 			[labelClass]="'form-label-title col-sm-3 mb-0'"
 			[gridClass]="'col-sm-9'"
 		>
-			<input
-				class="form-control"
-				id="set_books_closed"
-				type="date"
-				[max]="today"
-				[class.is-invalid]="booksInFuture()"
+			<app-date-box
+				boxId="set_books_closed"
+				field="inventory.booksClosedUpTo"
 				[disabled]="!canChangeSteps()"
-				[ngModel]="current.booksClosedUpTo ?? ''"
-				(ngModelChange)="setBooks($event)"
+				[saved]="query.data()?.booksClosedUpTo"
+				[value]="current.booksClosedUpTo ?? ''"
+				(valueChange)="setBooks($event)"
+				#closedDay
 			/>
-			@if (booksInFuture()) {
-			<div class="invalid-feedback d-block">{{ 'books_closed_future' | transloco }}</div>
-			}
 			<p class="help-text">
 				{{ (canChangeSteps() ? 'books_closed_help' : 'books_closed_help_locked') | transloco }}
 			</p>
@@ -239,17 +235,21 @@
 			[labelClass]="'form-label-title col-sm-3 mb-0'"
 			[gridClass]="'col-sm-9'"
 		>
-			<select
-				class="form-select"
+			<select2
+				class="custom-select keep-case"
 				id="set_deliver_to"
+				[title]="'default_deliver_to' | transloco"
+				[value]="deliverToId()"
 				[disabled]="!canEdit()"
-				[ngModel]="deliverToId()"
-				(ngModelChange)="setDeliverTo($event)"
+				(update)="setDeliverTo($any($event.value))"
 			>
 				@for (place of places.list(); track place.id) {
-				<option [value]="place.id">{{ place.name }}</option>
+				<ng-option
+					[value]="place.id"
+					[label]="place.name"
+				/>
 				}
-			</select>
+			</select2>
 			<p class="help-text">{{ 'default_deliver_to_help' | transloco }}</p>
 		</app-form-fields>
 	</div>
@@ -271,8 +271,8 @@
 			type="button"
 			class="btn btn-theme"
 			id="purchase_settings_save"
-			[disabled]="busy() || invalid().length > 0 || booksInFuture()"
-			(click)="save()"
+			[disabled]="busy() || invalid().length > 0 || closedDay.invalid()"
+			(click)="closedDay.invalid() || save()"
 		>
 			{{ 'save' | transloco }}
 		</button>

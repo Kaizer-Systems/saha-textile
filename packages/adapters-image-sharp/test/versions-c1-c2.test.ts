@@ -92,6 +92,7 @@ const run = async (original: Uint8Array, versions: MediaVersion[], contentType =
 	const files = new Map<string, Uint8Array>();
 	const jobs: MediaJob[] = [];
 	const assets = {
+		aboutToWrite: async () => undefined,
 		claimForProcessing: async () => (row = { ...row, processing: { ...row.processing, state: 'processing' } }),
 		settleVersions: async (input: Parameters<MediaAssetRepository['settleVersions']>[0]) => {
 			const byId = new Map(input.versions.map((version) => [version.id, version]));
@@ -103,9 +104,11 @@ const run = async (original: Uint8Array, versions: MediaVersion[], contentType =
 			};
 			return row;
 		},
-		update: async (next: MediaAsset) => (row = next),
 	} as unknown as MediaAssetRepository;
 	const storage = {
+		listKeys: async function* (key: string) {
+			yield { key, bytes: original.byteLength };
+		},
 		download: async () => original,
 		upload: async (input: { key: string; body: Uint8Array }) => {
 			files.set(input.key, input.body);

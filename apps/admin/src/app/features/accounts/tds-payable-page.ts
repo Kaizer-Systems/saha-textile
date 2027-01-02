@@ -6,6 +6,7 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
 import { todayInIndia } from '@saha-textile/core-domain/days';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { refusalCode, refusalWords, type RefusalWords } from '@core/accounts/books-refusal';
@@ -13,14 +14,18 @@ import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { TDS_KEYS, TdsGateway } from '@core/accounts/tds.gateway';
 import { downloadCsv, shortDate } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
+import { BookOnDeclined, sendOrBookOn } from '@features/accounts/book-on';
 import { bankLedgers } from '@features/accounts/cash-bank-ledgers';
 import { askUndo } from '@features/accounts/document-undo';
 import { rupees } from '@features/accounts/ledger-helpers';
-import { monthLabel } from '@features/payroll/payroll-format';
+import { savedMonth } from '@features/payroll/payroll-format';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { DateBox } from '@shared/ui/date-box/date-box';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
+
+import { TdsFiledPopup } from './tds-filed-popup';
 
 import type { TdsPayableRow, TdsQuarter, TdsStatementImportResult } from '@saha-textile/contracts';
 import type { DateThing } from '@saha-textile/core-domain/date-rules';
@@ -48,11 +53,23 @@ export function quarterDays(quarter: string, quarters: readonly TdsQuarter[]): [
 
 /**
  * Accounts › TDS payable (brief 26 B3): each month and section's TDS, a row for each line of the section with company
- * payees apart, with its due date, paid by a challan of its own from the bank, and a quarter's deductions as the 26Q working for the CA. Salary TDS (24Q) stays on Payroll.
+ * payees apart, with its due date, paid by a challan of its own from the bank, and a quarter's deductions as the
+ * working of its TDS return for the CA. The return of salary TDS stays on Payroll.
  */
 @Component({
 	selector: 'app-tds-payable-page',
-	imports: [DateBox, NumberDirective, PageWrapper, TranslocoModule, FormsModule, HasPermissionDirective, RouterLink],
+	imports: [
+		DateBox,
+		NumberDirective,
+		PageWrapper,
+		TranslocoModule,
+		FormsModule,
+		HasPermissionDirective,
+		RouterLink,
+		ReadFailed,
+		Select2,
+		Select2OptionDirective,
+	],
 	templateUrl: './tds-payable-page.html',
 })
 export class TdsPayablePage {
@@ -66,7 +83,7 @@ export class TdsPayablePage {
 
 	readonly inr = (value: number) => rupees(Math.round(value * 100));
 	/** "June 2026" and "7 Jul 2026", as the brief's picture names them. */
-	readonly month = (month: string) => monthLabel(month, this.transloco.getActiveLang());
+	readonly month = (month: string) => savedMonth(month, this.transloco);
 	readonly day = shortDate;
 	/** A row's section as the challan quotes it: "393 · 1009", or the section alone where it has no lines. */
 	readonly sectionOf = (row: TdsPayableRow) => (row.line ? `${row.code} · ${row.line.code}` : row.code);
@@ -99,9 +116,10 @@ export class TdsPayablePage {
 
 	/**
 	 * A refusal in words, with its own figure (what the row still owes); the books' refusals (the challan's
-	 * month is locked, no ledger plays a role) keep theirs.
+	 * month is locked, no ledger plays a role) keep theirs, as does the first open day offered and declined.
 	 */
 	private words(error: unknown): RefusalWords {
+		if (error instanceof BookOnDeclined) return { key: error.message, params: {} };
 		return refusalWords(error, 'tds_problem_', (key, params) => this.transloco.translate(key, params));
 	}
 
@@ -115,20 +133,61 @@ export class TdsPayablePage {
 		queryKey: TDS_KEYS.quarters,
 		queryFn: () => firstValueFrom(this.gateway.quarters()),
 	}));
-	/** The 26Q working: a quarter's deductions. The quarter opens on the one today falls in, once they are known. */
+	/** The TDS return's working: a quarter's deductions. The quarter opens on the one today falls in, once they are known. */
 	readonly quarter = signal('');
 	private readonly openOnToday = effect(() => {
 		const offered = this.periods.data();
 		if (offered?.length && !this.quarter()) this.quarter.set(quarterOf(offered));
 	});
+	/** What the quarter's return is called ("140"), by the rules for its days; empty until they are known, or without one. */
+	readonly form = computed(() => this.periods.data()?.find(({ quarter }) => quarter === this.quarter())?.form ?? '');
+	/** The quarter's first and last days, once the periods are known. */
+	private readonly days = computed(() => quarterDays(this.quarter(), this.periods.data() ?? []));
 	readonly deductions = injectQuery(() => ({
 		queryKey: TDS_KEYS.quarter(this.quarter()),
 		queryFn: () => firstValueFrom(this.gateway.quarter(this.quarter())),
 		enabled: !!this.quarter(),
 	}));
+	/** The quarter's return: whether it can be marked filed, and once it is, what changed in the quarter afterwards. */
+	readonly filing = injectQuery(() => ({
+		queryKey: TDS_KEYS.filing(this.quarter()),
+		queryFn: () => firstValueFrom(this.gateway.filing(this.quarter())),
+		enabled: !!this.quarter(),
+	}));
+	private readonly after = computed(() => this.filing.data()?.filing?.after ?? []);
+	/** The deductions entered after the return was filed: their rows in the quarter's table say so. */
+	readonly afterFiling = computed(() => new Set(this.after().map((row) => row.id)));
+	/** What came after, in one sentence: how many deductions and how much, or how many changes when some were undone. */
+	readonly afterNote = computed(() => {
+		const after = this.after();
+		const one = after.length === 1;
+		const key = after.every((row) => row.kind === 'deduction')
+			? one
+				? 'tds_after_note_one'
+				: 'tds_after_note'
+			: one
+				? 'tds_after_note_changes_one'
+				: 'tds_after_note_changes';
+		return { key, count: after.length, amount: this.inr(after.reduce((sum, row) => sum + row.amountINR, 0)) };
+	});
+
+	/** Marks the quarter's return as filed, or a correction of it once it is: the same window. */
+	openFiled(): void {
+		const state = this.filing.data();
+		const days = this.days();
+		if (!state || !days) return;
+		const popup = this.modals.open(TdsFiledPopup, { centered: true });
+		(popup.componentInstance as TdsFiledPopup).start({
+			quarter: this.quarter(),
+			to: days[1],
+			filed: state.filed,
+			lastFiledOn: state.filing?.filedOn ?? null,
+		});
+	}
+
 	/** Revision 10, H7: what customers deducted from us in the quarter, and whether our 26AS shows it. */
 	readonly receivables = injectQuery(() => {
-		const days = quarterDays(this.quarter(), this.periods.data() ?? []);
+		const days = this.days();
 		return {
 			queryKey: TDS_KEYS.receivable(this.quarter()),
 			queryFn: () => firstValueFrom(this.gateway.receivables(...(days as [string, string]))),
@@ -237,18 +296,21 @@ export class TdsPayablePage {
 		if (!c || !this.ready()) return;
 		this.busy.set(true);
 		try {
-			await firstValueFrom(
-				this.gateway.challan({
-					month: c.row.month,
-					code: c.row.code,
-					line: c.row.line?.code ?? null,
-					payee: c.row.payee,
-					amountINR: Number(c.amount),
-					paidOn: c.paidOn,
-					cin: c.cin.trim(),
-					paidFromLedgerId: c.bank,
-					...(Number(c.interest) > 0 ? { interestINR: Number(c.interest) } : {}),
-				}),
+			await sendOrBookOn(this.modals, (bookOn) =>
+				firstValueFrom(
+					this.gateway.challan({
+						month: c.row.month,
+						code: c.row.code,
+						line: c.row.line?.code ?? null,
+						payee: c.row.payee,
+						amountINR: Number(c.amount),
+						paidOn: c.paidOn,
+						cin: c.cin.trim(),
+						paidFromLedgerId: c.bank,
+						...(Number(c.interest) > 0 ? { interestINR: Number(c.interest) } : {}),
+						...(bookOn ? { bookOn } : {}),
+					}),
+				),
 			);
 			this.modal?.close();
 			this.notifier.showSuccess(this.transloco.translate('tds_challan_recorded'));
@@ -260,11 +322,11 @@ export class TdsPayablePage {
 		}
 	}
 
-	/** The quarter's 26Q working as a spreadsheet, for the CA. */
+	/** The quarter's deductions as a spreadsheet, for the CA. */
 	exportQuarter(): void {
 		const t = (key: string) => this.transloco.translate(key);
 		downloadCsv(
-			`26Q-${this.quarter()}.csv`,
+			`${this.form() ? `Form-${this.form()}` : 'TDS'}-${this.quarter()}.csv`,
 			[
 				t('date'),
 				t('tds_deductee'),

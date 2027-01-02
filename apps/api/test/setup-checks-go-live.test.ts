@@ -24,7 +24,9 @@ interface Asked {
 	openingConfirmed?: () => Promise<unknown>;
 	profile?: { booksStartOn: string | null; booksStartConfirmedAt: string | null } | null;
 	registrations?: { active: boolean }[];
-	features?: { on: { tax_invoices?: boolean } } | null;
+	features?: { on: { tax_invoices?: boolean; pf?: boolean } } | null;
+	/** The PF ceilings in force by day, and the pension scheme's age; the rules of 2026 without them. */
+	pf?: { versions: { from: string; pfWageCapPaise: number }[]; age: number | null };
 	templates?: unknown[] | null;
 	switches?: unknown[] | null;
 }
@@ -40,7 +42,15 @@ function build(asked: Asked = {}) {
 		{ list: async () => [] } as never,
 		{ list: async () => asked.people ?? [] } as never,
 		{ list: async () => [] } as never,
-		{ forMonth: async () => ({ states: [{ stateCode: '19' }] }) } as never,
+		{
+			forMonth: async () => ({
+				states: [{ stateCode: '19' }],
+				schemes: { pfHeadcount: 3 },
+				pension: { age: asked.pf?.age ?? null },
+				pay: {},
+			}),
+			list: async () => asked.pf?.versions ?? [],
+		} as never,
 		CONFIG as never,
 		null,
 		null,
@@ -56,7 +66,11 @@ function build(asked: Asked = {}) {
 }
 const rows = async (asked: Asked, now = NOW) =>
 	(await build(asked).rows(now)).map((row) => [row.params['check'], row.open.path.join('/')]);
-const STARTED = { booksStartOn: '2026-11-01', booksStartConfirmedAt: '2026-11-01T06:00:00.000Z' };
+const STARTED = {
+	booksStartOn: '2026-11-01',
+	booksStartConfirmedAt: '2026-11-01T06:00:00.000Z',
+	yearTurnovers: [{ financialYear: '2026-27' }, { financialYear: '2025-26' }],
+};
 
 describe('the go-live question on opening numbers', () => {
 	it('is asked until it is answered, and opens Document numbering', async () => {
@@ -84,6 +98,21 @@ describe('the day the books start', () => {
 		const waiting = { ...STARTED, booksStartConfirmedAt: null };
 		expect(await rows({ profile: waiting })).toEqual([['books_start_not_confirmed', '/setting/company']]);
 		expect(await rows({ profile: STARTED })).toEqual([]);
+	});
+});
+
+describe('last year’s turnover (SA-02, MC-01)', () => {
+	it('is asked from 1 April, for the year just ended, until somebody confirms it, and opens its card', async () => {
+		const [march, april] = [new Date('2027-03-31T18:00:00.000Z'), new Date('2027-03-31T18:31:00.000Z')];
+		const profile = { ...STARTED, yearTurnovers: [{ financialYear: '2025-26' }] };
+		expect(await rows({ profile }, march)).toEqual([]);
+		const [row] = await build({ profile }).rows(april);
+		expect(row).toMatchObject({
+			id: 'setup:turnover_not_confirmed:2026-27',
+			params: { check: 'turnover_not_confirmed', year: '2026-27' },
+			open: { path: ['/setting/company'], query: { open: 'turnover' } },
+		});
+		expect(await rows({ profile: STARTED }, april)).toEqual([]);
 	});
 });
 
@@ -123,6 +152,79 @@ describe('the Tax invoices switch', () => {
 		expect(await at([{ active: true }], null)).toEqual(asks);
 		expect(await at([{ active: true }], { on: { tax_invoices: true } })).toEqual([]);
 		expect(await at([{ active: false }], { on: {} })).toEqual([]);
+	});
+});
+
+describe('the people a new PF wage ceiling brings in', () => {
+	const VERSIONS = [
+		{ from: '2026-04-01', pfWageCapPaise: 15_000_00 },
+		{ from: '2026-09-17', pfWageCapPaise: 25_000_00 },
+	];
+	const pay = (basic: number) => ({ basic, da: 0, hra: 0, special: 0, conveyance: 0, other: 0 });
+	const staff = (name: string, basic: number, over: Record<string, unknown> = {}) => ({
+		id: `emp_${name}`,
+		name,
+		locationId: 'loc_none',
+		ptState: '19',
+		joinedOn: '2026-01-05',
+		leftOn: null,
+		pfOn: false,
+		dateOfBirth: null,
+		structure: pay(basic),
+		...over,
+	});
+	/** Books kept since April, with a day someone confirmed: no pay from before them is asked for. */
+	const asking = (people: unknown[], more: Partial<Asked> = {}): Asked => ({
+		profile: { ...STARTED, booksStartOn: '2026-04-01', booksStartConfirmedAt: '2026-04-01T06:00:00.000Z' },
+		features: { on: { pf: true } },
+		pf: { versions: VERSIONS, age: 58 },
+		people,
+		...more,
+	});
+	const at = (people: unknown[], more: Partial<Asked> = {}) => build(asking(people, more)).items(NOW);
+
+	it('are named in two rows that open the employees, by their wages on the day it came', async () => {
+		const people = [
+			staff('Rafiq', 20_000),
+			// ₹20,000 that day; ₹26,000 since November.
+			staff('Asha', 26_000, {
+				salaryHistory: [
+					{ from: '2026-01-05', structure: pay(20_000) },
+					{ from: '2026-11-01', structure: pay(26_000) },
+				],
+			}),
+			staff('Dipa', 24_000, { pfOn: true, inPensionScheme: false }),
+			// Had to be in PF before the ceiling came, and has reached the scheme's age.
+			staff('Binu', 14_000),
+			staff('Mina', 24_000, { pfOn: true, inPensionScheme: false, dateOfBirth: '1968-01-02' }),
+		];
+		expect(await at(people)).toEqual([
+			{
+				check: 'pf_must_join',
+				key: '2026-09-17',
+				params: { day: '2026-09-17', cap: 25_000, count: 2, names: 'Asha, Rafiq' },
+				recordId: null,
+			},
+			{
+				check: 'pf_pension_must_join',
+				key: '2026-09-17',
+				params: { day: '2026-09-17', cap: 25_000, count: 1, names: 'Dipa' },
+				recordId: null,
+			},
+		]);
+		expect(await rows(asking(people))).toEqual([
+			['pf_must_join', '/payroll/employees'],
+			['pf_pension_must_join', '/payroll/employees'],
+		]);
+	});
+
+	it('are asked for only while PF is on and the law or somebody in it brings the company in', async () => {
+		const two = [staff('Asha', 20_000), staff('Rafiq', 20_000)];
+		expect(await at(two)).toEqual([]);
+		expect(await at([...two, staff('Dipa', 40_000)])).toHaveLength(1);
+		expect(await at([staff('Asha', 20_000), staff('Dipa', 40_000, { pfOn: true })])).toHaveLength(1);
+		expect(await at([...two, staff('Dipa', 40_000)], { features: { on: { pf: false } } })).toEqual([]);
+		expect(await at([...two, staff('Dipa', 40_000)], { pf: { versions: [], age: 58 } })).toEqual([]);
 	});
 });
 

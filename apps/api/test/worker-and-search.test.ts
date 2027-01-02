@@ -15,6 +15,8 @@ import { WORKER_DRAIN_MS, composeMediaWorker } from '../src/worker/media-worker'
 import { SAFETY_NET_EVERY_MS } from '../src/worker/timed-jobs';
 
 const hoisted = vi.hoisted(() => ({
+	nextFile: vi.fn(async (): Promise<unknown> => null),
+	changeFile: vi.fn(async (_id: string, _from: unknown, _to: object): Promise<unknown> => null),
 	bump: vi.fn(async (_topic: string) => 1),
 	started: [] as Array<{
 		handlers: Record<string, (job: never) => Promise<unknown>>;
@@ -28,6 +30,8 @@ const hoisted = vi.hoisted(() => ({
 	workerClose: vi.fn(async () => {}),
 	documentWorkerClose: vi.fn(async () => {}),
 	documentWorkerOn: vi.fn(),
+	longDocumentWorkerClose: vi.fn(async () => {}),
+	clearOldDocuments: vi.fn(async () => ({ events: 0, jobs: 0 })),
 	rendererClose: vi.fn(async () => {}),
 	rendererConfigs: [] as unknown[],
 	storage: { deleteMany: vi.fn(async () => {}) },
@@ -39,11 +43,24 @@ const hoisted = vi.hoisted(() => ({
 	posters: vi.fn(async () => ({ copied: 1, kept: 0, removed: 0 })),
 	videoCheck: vi.fn(async () => ({ checked: 2, gone: 1, back: 0, products: 1 })),
 	weekly: vi.fn(async () => ({ insightSetId: 'w', relations: 2 })),
+	stuck: vi.fn(async () => undefined),
+	removeRow: vi.fn(async () => undefined),
 	alerts: vi.fn(async () => ({ sent: 1, held: 0, waiting: 0 })),
 	roles: vi.fn(async () => [{ key: 'card', version: 2 }]),
+	photos: vi.fn(async (_ids: readonly string[]): Promise<unknown[]> => []),
+	emailPictures: vi.fn(async (_keys: readonly string[]): Promise<unknown[]> => []),
 	stale: vi.fn(async () => [
-		{ id: 'm1', originalStorageKey: 'k' },
+		{ id: 'm1', originalStorageKey: 'k', originalFormat: 'image/jpeg', originalByteSize: 1, width: 10, height: 10 },
 		{ id: 'm2', originalStorageKey: null },
+		// Over the limit of its kind, which came after it: it keeps the sizes it has.
+		{
+			id: 'm3',
+			originalStorageKey: 'k',
+			originalFormat: 'image/jxl',
+			originalByteSize: 1,
+			width: 4000,
+			height: 2001,
+		},
 	]),
 	CloudflareCalls: [] as unknown[],
 	YouTubeCalls: [] as unknown[],
@@ -59,6 +76,7 @@ const hoisted = vi.hoisted(() => ({
 	})),
 	catchUp: vi.fn(async () => 0),
 	reconcileJobs: vi.fn(async () => ({ remade: 0, requeued: 0, failed: 0 })),
+	settle: vi.fn(async (_deps: unknown, _assetId: string, _reason: string) => true),
 	recordRun: vi.fn(async () => undefined),
 }));
 
@@ -79,9 +97,12 @@ vi.mock('@saha-textile/adapters-queue-bullmq', async (original) => ({
 		hoisted.started.push(input);
 		return { close: hoisted.workerClose };
 	},
+	clearOldDocuments: hoisted.clearOldDocuments,
 	startDocumentWorker: () => ({ close: hoisted.documentWorkerClose, on: hoisted.documentWorkerOn }),
+	startLongDocumentWorker: () => ({ close: hoisted.longDocumentWorkerClose, on: hoisted.documentWorkerOn }),
 }));
 vi.mock('@saha-textile/adapters-pdf-chromium', () => ({
+	containerMemory: () => null,
 	ChromiumDocumentRenderer: class {
 		close = hoisted.rendererClose;
 		constructor(config: unknown) {
@@ -152,6 +173,8 @@ vi.mock('@saha-textile/adapters-db-mongo', () => {
 			}
 		},
 		MongoAuditLogRepository: plain,
+		MongoAttributeChangeRepository: plain,
+		MongoAttributeDefinitionRepository: plain,
 		MongoMarketingConsentRepository: plain,
 		MongoCommunicationSwitchRepository: plain,
 		// The offer SMS window the worker's sender reads (owner, 24 Dec 2026).
@@ -172,6 +195,21 @@ vi.mock('@saha-textile/adapters-db-mongo', () => {
 		},
 		MongoStockMovement: plain,
 		MongoTransactionManager: plain,
+		MongoWaitingMessageRepository: class {
+			stuck = hoisted.stuck;
+			remove = hoisted.removeRow;
+		},
+		MongoDatabaseRoom: plain,
+		MongoFileImportRowRepository: plain,
+		MongoBillParcelsRepository: plain,
+		MongoBillParcelRowRepository: plain,
+		MongoShipmentRepository: plain,
+		MongoTaxInvoiceRepository: plain,
+		// A file to go on with, as often as the worker asks; none by itself.
+		MongoFileImportRepository: class {
+			nextForWork = hoisted.nextFile;
+			change = hoisted.changeFile;
+		},
 		MongoShopEventRepository: plain,
 		MongoCategoryRepository: plain,
 		MongoProductBundleRepository: plain,
@@ -199,13 +237,19 @@ vi.mock('@saha-textile/adapters-db-mongo', () => {
 		MongoRoleRepository: plain,
 		MongoSavedBlockRepository: plain,
 		MongoMediaAssetRepository: class {
+			whereUsed = async () => new Map();
 			listStaleForRole = hoisted.stale;
+			findManyByIds = hoisted.photos;
+			holdFiles = async () => 'hold_1';
+			releaseFiles = async () => undefined;
 		},
 		MongoMediaRoleRepository: class {
 			list = hoisted.roles;
 		},
 		MongoMediaProfileRepository: plain,
-		MongoEmailPictureRepository: plain,
+		MongoEmailPictureRepository: class {
+			findByKeys = hoisted.emailPictures;
+		},
 		// Folder downloads as .zip (media step 5): made when the worker starts.
 		MongoMediaZipRepository: plain,
 		MongoStorageLedgerRepository: plain,
@@ -223,6 +267,7 @@ vi.mock('@saha-textile/core-domain', async (original) => ({
 	runWeeklyInsight: hoisted.weekly,
 	deliverStockAlerts: hoisted.alerts,
 	reconcileMediaJobs: hoisted.reconcileJobs,
+	settleFailedPhoto: hoisted.settle,
 }));
 
 const config = (overrides: Record<string, unknown> = {}) =>
@@ -273,8 +318,9 @@ describe('composeMediaWorker', () => {
 		await worker.close();
 		expect(hoisted.workerClose).toHaveBeenCalledTimes(1);
 		expect(hoisted.queue.close).toHaveBeenCalledTimes(1);
-		// Business documents: the PDF worker and its browser close with the rest.
+		// Business documents: the PDF workers and their browser close with the rest.
 		expect(hoisted.documentWorkerClose).toHaveBeenCalledTimes(1);
+		expect(hoisted.longDocumentWorkerClose).toHaveBeenCalledTimes(1);
 		expect(hoisted.rendererClose).toHaveBeenCalledTimes(1);
 		expect(hoisted.rendererConfigs.at(-1)).toMatchObject({
 			executablePath: '/usr/local/bin/document-chromium',
@@ -286,6 +332,50 @@ describe('composeMediaWorker', () => {
 		const { entry } = await started();
 		expect(() => entry.onFailed({ name: 'process', id: '1' }, new Error('boom'))).not.toThrow();
 		expect(() => entry.onFailed(undefined, new Error('boom'))).not.toThrow();
+		expect(hoisted.settle).not.toHaveBeenCalled();
+	});
+
+	it('settles a photo whose job failed for good, and says so when it can’t', async () => {
+		const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+		const { entry } = await started();
+		const over = { id: '1', finishedOn: 1 };
+		for (const type of ['process', 'reprocess', 'cut'])
+			entry.onFailed({ ...over, name: type, data: { type, assetId: type } }, new Error('x'.repeat(600)));
+		// Other jobs have no photo to settle, and one that will be tried again isn't over.
+		entry.onFailed({ ...over, name: 'replace', data: { type: 'replace', assetId: 'm1' } }, new Error('boom'));
+		entry.onFailed({ id: '1', name: 'process', data: { type: 'process', assetId: 'm1' } }, new Error('boom'));
+		expect(hoisted.settle.mock.calls.map(([, assetId, reason]) => [assetId, reason.length])).toEqual([
+			['process', 500],
+			['reprocess', 500],
+			['cut', 500],
+		]);
+		hoisted.settle.mockRejectedValueOnce(new Error('database away'));
+		entry.onFailed({ ...over, name: 'cut', data: { type: 'cut', assetId: 'm1' } }, new Error('boom'));
+		await vi.waitFor(() =>
+			expect(warn).toHaveBeenLastCalledWith('Photo m1 not settled after its job failed: Error: database away'),
+		);
+		// A job that was written down says so in its row, and the log says when that fails.
+		const waits = { id: 'media_job:m1', request: 'r1' };
+		entry.onFailed({ ...over, name: 'replace', data: { type: 'replace', waits } }, new Error('boom'));
+		expect(hoisted.stuck).toHaveBeenCalledExactlyOnceWith(waits, 'boom', expect.any(Number));
+		hoisted.stuck.mockRejectedValueOnce(new Error('database away'));
+		entry.onFailed({ ...over, name: 'replace', data: { type: 'replace', waits } }, new Error('boom'));
+		await vi.waitFor(() =>
+			expect(warn).toHaveBeenLastCalledWith("replace: its row doesn't say that it failed: Error: database away"),
+		);
+		warn.mockRestore();
+	});
+
+	it('takes the row of a job off once it is done, and logs one that can’t be taken off', async () => {
+		const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+		const { entry } = await started();
+		const job = { assetId: 'm1', waits: { id: 'media_job:m1', request: 'r1' } } as never;
+		await entry.handlers['process']?.(job);
+		expect(hoisted.removeRow).toHaveBeenCalledExactlyOnceWith('media_job:m1', 'r1');
+		hoisted.removeRow.mockRejectedValueOnce(new Error('database away'));
+		await entry.handlers['process']?.(job);
+		expect(warn).toHaveBeenLastCalledWith('media_job:m1 is looked at again: Error: database away');
+		warn.mockRestore();
 	});
 
 	it('processes and reprocesses', async () => {
@@ -294,6 +384,12 @@ describe('composeMediaWorker', () => {
 		expect(hoisted.process).toHaveBeenLastCalledWith(expect.anything(), { assetId: 'm1', reprocess: false });
 		await entry.handlers['reprocess']?.({ assetId: 'm1' } as never);
 		expect(hoisted.process).toHaveBeenLastCalledWith(expect.anything(), { assetId: 'm1', reprocess: true });
+		// What a photo's making says goes to the worker's log.
+		const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+		const [deps] = hoisted.process.mock.lastCall as unknown as [{ warn: (message: string) => void }];
+		deps.warn('Photo m1: version square.crop not made');
+		expect(warn).toHaveBeenLastCalledWith('Photo m1: version square.crop not made');
+		warn.mockRestore();
 	});
 
 	it('uses Cloudflare when it is configured, and only logs a purge when it is not', async () => {
@@ -301,16 +397,51 @@ describe('composeMediaWorker', () => {
 			config({ media: { workerConcurrency: 1, cloudflareZoneId: 'z', cloudflarePurgeToken: 't' } }),
 		);
 		expect(hoisted.CloudflareCalls).toEqual([{ zoneId: 'z', apiToken: 't' }]);
-		await purging.entry.handlers['delete-objects']?.({ keys: ['k'], urls: ['u'] } as never);
-		expect(hoisted.storage.deleteMany).toHaveBeenCalledWith(['k']);
+		const key = 'media/med_gone/original.jpg';
+		await purging.entry.handlers['delete-objects']?.({ keys: [key], urls: ['u'] } as never);
+		expect(hoisted.storage.deleteMany).toHaveBeenCalledWith([key], { withinMs: 60_000 });
 		expect(hoisted.purge).toHaveBeenCalledWith(['u']);
-		await purging.entry.handlers['delete-objects']?.({ keys: ['k'], urls: [] } as never);
+		await purging.entry.handlers['delete-objects']?.({ keys: [key], urls: [] } as never);
 		expect(hoisted.purge).toHaveBeenCalledTimes(1);
 		await purging.entry.handlers['purge']?.({ urls: ['v'] } as never);
 		expect(hoisted.purge).toHaveBeenLastCalledWith(['v']);
 		hoisted.started.length = 0;
 		const logging = await started(config({ media: { workerConcurrency: 1, cloudflareZoneId: 'z' } }));
 		await expect(logging.entry.handlers['purge']?.({ urls: ['v'] } as never)).resolves.toBeUndefined();
+	});
+
+	it('keeps a stored file that a photo shows or Clean up lists, and one of no photo, and says so', async () => {
+		const { entry } = await started();
+		const log = vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+		const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+		const email = 'media/email/med_1/red-300w-cccccccc.jpg';
+		const loader = 'brand/loaders/a.webp';
+		hoisted.emailPictures.mockResolvedValueOnce([{ key: email }]);
+		const shown = 'media/med_1/product_3x4-as-is/red-card-400w-aaaaaaaa.webp';
+		const left = 'media/med_1/product_3x4-as-is/red-card-400w-bbbbbbbb.webp';
+		hoisted.photos.mockResolvedValueOnce([
+			{
+				id: 'med_1',
+				originalStorageKey: 'media/med_1/original.jpg',
+				derivatives: [{ storageKey: shown }],
+				renditions: [],
+				processing: { state: 'ready' },
+			},
+		]);
+		await expect(
+			entry.handlers['delete-objects']?.({
+				type: 'delete-objects',
+				keys: [shown, left, email, loader],
+				urls: [],
+			} as never),
+		).resolves.toEqual({ deleted: 1, kept: 2, waiting: 0, unknown: [loader] });
+		expect(hoisted.photos).toHaveBeenCalledWith(['med_1']);
+		expect(hoisted.emailPictures).toHaveBeenCalledWith([email]);
+		expect(hoisted.storage.deleteMany).toHaveBeenLastCalledWith([left], { withinMs: 60_000 });
+		expect(log).toHaveBeenCalledWith('Files: 2 not deleted, something still names them');
+		expect(warn).toHaveBeenCalledWith(`Files not deleted, they belong to no photo: ${loader}`);
+		log.mockRestore();
+		warn.mockRestore();
 	});
 
 	it('runs garbage collection as a dry run unless it is live', async () => {
@@ -371,6 +502,16 @@ describe('composeMediaWorker', () => {
 		hoisted.drain.mockResolvedValueOnce({ indexed: 2, removed: 1, failed: 1 });
 		await expect(entry.handlers['search-outbox']?.({} as never)).resolves.toMatchObject({ indexed: 2 });
 		await expect(entry.handlers['search-check']?.({} as never)).resolves.toMatchObject({ missing: 1 });
+	});
+
+	it('lets go of the PDFs an older release left in Redis before it asks Redis for anything else, and says how many', async () => {
+		const log = vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+		hoisted.clearOldDocuments.mockResolvedValueOnce({ events: 113, jobs: 2 });
+		await started();
+		expect(hoisted.clearOldDocuments).toHaveBeenCalledExactlyOnceWith({ host: 'h', port: 1, db: 0 });
+		expect(hoisted.clearOldDocuments).toHaveBeenCalledBefore(hoisted.queue.registerSchedules);
+		expect(log).toHaveBeenCalledWith('old-documents: 113 events and 2 finished jobs let go');
+		log.mockRestore();
 	});
 
 	it('catches search up once the queues are served, saying how much, and survives a failed catch-up', async () => {
@@ -614,7 +755,7 @@ describe('MeilisearchSearch', () => {
 		fetcher.mockImplementation(async (url: string) =>
 			url.includes('/search')
 				? reply(200, body)
-				: reply(200, url.includes('/tasks/') ? { status: 'succeeded' } : { taskUid: 7 }),
+				: reply(200, url.includes('/tasks/') ? { status: 'succeeded' } : { taskUid: 7, total: 0 }),
 		);
 	const searchBody = () =>
 		JSON.parse(
@@ -728,6 +869,37 @@ describe('the worker with many copies', () => {
 		expect(deps?.now()).toBeInstanceOf(Date);
 		hoisted.reconcileJobs.mockResolvedValueOnce({ remade: 2, requeued: 1, failed: 0 });
 		expect(await net?.run(jobContext)).toBe('Safety net: 2 jobs queued again, 1 put back, 0 ended as failed');
+	});
+
+	it('goes on with files that are brought in every two seconds, and says which one fails', async () => {
+		const registered: JobDefinition[] = [];
+		const register = vi.spyOn(ScheduledJobs.prototype, 'register').mockImplementation((job) => {
+			registered.push(job);
+		});
+		const { Logger } = await import('@nestjs/common');
+		const warn = vi.spyOn(Logger.prototype, 'warn');
+		await started();
+		register.mockRestore();
+		const files = registered.find(({ name }) => name === 'worker-file-imports');
+		expect(files).toMatchObject({ every: 2_000, leaseMs: 30_000, record: 'work-only' });
+		const at = { byte: 0, line: 1, number: 1, row: 4 };
+		const file = {
+			id: 'imp_1',
+			kind: 'unknown',
+			state: 'removing',
+			run: 3,
+			begun: 0,
+			singlyTo: 0,
+			at,
+			waiting: null,
+		};
+		hoisted.nextFile.mockResolvedValueOnce(file);
+		hoisted.changeFile.mockImplementation(async (_id, _from, to) => ({ ...file, ...to }));
+		expect(await files?.run(jobContext)).toBeUndefined();
+		expect(warn).toHaveBeenCalledWith('File imp_1, at row 4: Error: No import of the kind unknown is known here');
+		// It is tried again in a while.
+		expect(hoisted.changeFile.mock.lastCall?.[2]).toMatchObject({ waiting: { for: 'again', times: 1 } });
+		warn.mockRestore();
 	});
 
 	it('runs a recurring job under its lease and warns when its run cannot be recorded', async () => {

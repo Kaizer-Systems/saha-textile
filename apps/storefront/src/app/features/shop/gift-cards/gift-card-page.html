@@ -415,34 +415,36 @@
 							id="gc_when_fields"
 						>
 							<div class="col-sm-7">
-								<div class="form-floating theme-form-floating">
-									<input
-										class="form-control"
-										id="gc_day"
-										type="date"
-										[min]="today"
-										[max]="lastDay()"
-										[value]="day()"
-										(input)="day.set($any($event.target).value)"
-									/>
-									<label for="gc_day">{{ 'gc_day' | transloco }}</label>
-								</div>
+								<label
+									class="form-label w-100 text-start"
+									for="gc_day"
+								>
+									{{ 'gc_day' | transloco }}
+								</label>
+								<app-day-box
+									boxId="gc_day"
+									[first]="firstDay()"
+									[last]="lastDay()"
+									[ahead]="page()?.sendWithinDays ?? null"
+									[(value)]="day"
+								/>
 							</div>
 							<div class="col-sm-5">
-								<div class="form-floating theme-form-floating">
-									<input
-										class="form-control"
-										id="gc_time"
-										type="time"
-										step="900"
-										[value]="time()"
-										(input)="time.set($any($event.target).value)"
-									/>
-									<label for="gc_time">{{ 'gc_time' | transloco }}</label>
-								</div>
+								<label
+									class="form-label w-100 text-start"
+									id="gc_time_label"
+								>
+									{{ 'gc_time' | transloco }}
+								</label>
+								<app-time-box
+									id="gc_time"
+									labelId="gc_time_label"
+									[first]="firstTime()"
+									[(value)]="time"
+								/>
 							</div>
 							<p class="small text-content mt-1 mb-0">{{ 'gc_when_ist' | transloco }}</p>
-							@if (shownProblems()['when']; as problem) {
+							@if (problems()['when']; as problem) {
 							<p
 								class="small text-danger mb-0"
 								role="alert"

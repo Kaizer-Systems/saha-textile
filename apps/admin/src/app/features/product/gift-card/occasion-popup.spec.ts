@@ -50,6 +50,7 @@ const durga = {
 	kind: 'festival',
 	season: { from: '2026-09-15', to: '2026-10-25', everyYear: true },
 	live: true,
+	updatedAt: '2027-01-01T04:30:00.000Z',
 } as unknown as GiftCardOccasion;
 
 describe('Add an occasion', () => {
@@ -99,7 +100,13 @@ describe('Add an occasion', () => {
 		expect(popup.kind()).toBe('life_event');
 		expect(popup.kindData().map((o) => o.value)).toEqual([...popup.kinds]);
 		await popup.save();
-		expect(gateway.saveOccasion).toHaveBeenCalledWith('o1', expect.objectContaining({ season: durga.season }));
+		expect(gateway.saveOccasion).toHaveBeenCalledWith(
+			'o1',
+			expect.objectContaining({
+				season: durga.season,
+				expectedUpdatedAt: durga.updatedAt,
+			}),
+		);
 		expect(modal.close).toHaveBeenCalledWith({ id: 'o1' });
 		gateway.saveOccasion.mockReturnValueOnce(throwError(() => new Error('taken')));
 		await popup.save();
@@ -108,6 +115,10 @@ describe('Add an occasion', () => {
 		gateway.saveOccasion.mockReturnValueOnce(throwError(() => refusedGiftCard('gift_card_season_order')));
 		await popup.save();
 		expect(popup.problem()).toBe('The last day comes before the first. Pick the dates again.');
+		gateway.saveOccasion.mockReturnValueOnce(throwError(() => refusedGiftCard('stale_revision')));
+		await popup.save();
+		expect(popup.problem()).toBe('Someone else saved this first. Reload to see their changes.');
+		expect(popup.name()).toBe('Durga Puja');
 		const far = refusedDay('occasionSeason.to', '2062-10-30', 'beyond_horizon', { last: '2027-12-26' });
 		gateway.saveOccasion.mockReturnValueOnce(throwError(() => far));
 		await popup.save();

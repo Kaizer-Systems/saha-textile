@@ -1,16 +1,20 @@
 import { Component, computed, effect, inject, signal } from '@angular/core';
-import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { injectQuery } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { GST_KEYS, GstReturnsGateway } from '@core/accounts/gst-returns.gateway';
 import { COMPANY_KEYS, CompanyGateway } from '@core/company/company.gateway';
+import { injectOpeningRange } from '@core/date-rules/opening-range';
 import { downloadCsv } from '@core/purchasing/purchasing-format';
+import { unreadOf } from '@core/state/opened-record';
 import { rupees } from '@features/accounts/ledger-helpers';
 import { monthLabel } from '@features/payroll/payroll-format';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { DateBox } from '@shared/ui/date-box/date-box';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 
 import type { GstMonthRow, GstYear } from '@saha-textile/contracts';
 
@@ -26,7 +30,7 @@ export function financialYearMonths(year: Pick<GstYear, 'from' | 'to'>): { from:
  */
 @Component({
 	selector: 'app-gst-by-month-page',
-	imports: [PageWrapper, TranslocoModule, FormsModule],
+	imports: [DateBox, PageWrapper, TranslocoModule, ReadFailed, Select2, Select2OptionDirective],
 	templateUrl: './gst-by-month-page.html',
 })
 export class GstByMonthPage {
@@ -38,13 +42,17 @@ export class GstByMonthPage {
 
 	readonly inr = (paise: number) => rupees(paise);
 	readonly registrationId = signal('');
-	/** GST's financial year today falls in, read from rule data by the API; the page opens on its months. */
+	/** GST's financial year today falls in, read from rule data by the API; the page opens on its months so far. */
 	readonly gstYears = injectQuery(() => ({
 		queryKey: GST_KEYS.years,
 		queryFn: () => firstValueFrom(this.gateway.years()),
 	}));
-	readonly from = signal('');
-	readonly to = signal('');
+	private readonly opening = injectOpeningRange('booksView.month', () => {
+		const year = this.gstYears.data()?.current;
+		return year ? financialYearMonths(year) : null;
+	});
+	readonly from = this.opening.from;
+	readonly to = this.opening.to;
 	readonly registrations = injectQuery(() => ({
 		queryKey: COMPANY_KEYS.registrations,
 		queryFn: () => firstValueFrom(this.company.registrations()),
@@ -58,18 +66,15 @@ export class GstByMonthPage {
 			enabled: !!query.gstRegistrationId && !!query.from && !!query.to && query.from <= query.to,
 		};
 	});
+	/** What failed: the months are read for a GSTIN and a year. */
+	readonly unread = computed(() => unreadOf(this.registrations, this.gstYears, this.rows));
+	/** Whether it is known what the months hold: they have come, or the company has no GSTIN to read them for. */
+	readonly answered = computed(() => !!this.rows.data() || (!!this.registrations.data() && !this.active().length));
 
 	constructor() {
 		effect(() => {
 			const [first] = this.active();
 			if (first && !this.registrationId()) this.registrationId.set(first.id);
-		});
-		effect(() => {
-			const year = this.gstYears.data()?.current;
-			if (!year || this.from() || this.to()) return;
-			const months = financialYearMonths(year);
-			this.from.set(months.from);
-			this.to.set(months.to);
 		});
 	}
 

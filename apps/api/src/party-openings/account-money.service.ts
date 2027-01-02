@@ -135,10 +135,10 @@ export class AccountMoneyService {
 	async use(businessId: string, write: AccountMoneyWrite, actor: Actor, now = new Date()): Promise<LedgerEntry> {
 		const documentId = `use_${write.requestKey}`;
 		const on = istDay(now);
-		const { row, made } = await this.transactions.withTransaction(async (context) => {
+		return this.transactions.withTransaction(async (context) => {
 			await this.takeTurn(businessId, context);
 			const [earlier] = await this.accounts.forDocument(documentId, context);
-			if (earlier) return { row: earlier, made: false };
+			if (earlier) return earlier;
 			const { unspentINR, papers } = await this.of(businessId);
 			if (write.amountINR > unspentINR) throw refuse('account_money_short', { leftINR: unspentINR });
 			const allocations = write.allocations.length
@@ -193,14 +193,17 @@ export class AccountMoneyService {
 				}),
 				context,
 			);
-			return { row: kept, made: true };
+			await auditOrdersChange(
+				this.audit,
+				actor.id,
+				'business.account_money',
+				'business',
+				businessId,
+				{ amountINR: write.amountINR, papers: kept.note },
+				context,
+			);
+			return kept;
 		});
-		if (made)
-			await auditOrdersChange(this.audit, actor.id, 'business.account_money', 'business', businessId, {
-				amountINR: write.amountINR,
-				papers: row.note,
-			});
-		return row;
 	}
 
 	/** Takes it off those papers again: each is owed as before, and the money lies on the account. */
@@ -212,7 +215,7 @@ export class AccountMoneyService {
 		now = new Date(),
 	): Promise<LedgerEntry> {
 		const on = istDay(now);
-		const row = await this.transactions.withTransaction(async (context) => {
+		return this.transactions.withTransaction(async (context) => {
 			await this.takeTurn(businessId, context);
 			const found = (await this.accounts.forDocument(documentId, context)).find(
 				(each) => each.businessId === businessId && each.kind === 'accountMoneyUsed',
@@ -224,7 +227,7 @@ export class AccountMoneyService {
 			await this.takeBack(orders, { on, reason }, actor, context, now);
 			const undone = { on, reason, at: now.toISOString(), by: actor.id, number: null };
 			for (const { id } of openings) await this.openings.unsettle(id, documentId, undone, undone.at, context);
-			return this.accounts.append(
+			const row = await this.accounts.append(
 				LedgerEntry.parse({
 					id: `${found.id}_undone`,
 					businessId,
@@ -240,12 +243,17 @@ export class AccountMoneyService {
 				}),
 				context,
 			);
+			await auditOrdersChange(
+				this.audit,
+				actor.id,
+				'business.account_money_undone',
+				'business',
+				businessId,
+				{ documentId, reason },
+				context,
+			);
+			return row;
 		});
-		await auditOrdersChange(this.audit, actor.id, 'business.account_money_undone', 'business', businessId, {
-			documentId,
-			reason,
-		});
-		return row;
 	}
 
 	private async takeBack(

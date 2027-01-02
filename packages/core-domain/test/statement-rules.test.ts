@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
 	lineKey,
-	lineKeys,
+	newLineKeys,
 	statementAmount,
 	statementDate,
 	statementLines,
@@ -140,12 +140,19 @@ describe('statement lines', () => {
 		expect(lineKey(line)).toBe('2026-11-25|0|100|UPI 409912345678 SHREYA');
 		expect(lineKey({ ...line, reference: 'ccav98240' })).toBe('2026-11-25|0|100|CCAV98240');
 		// B-08: repeats within one file are numbered, so both are kept and found again on a re-import.
-		expect(lineKeys([line, { ...line, reference: 'other' }, line, line])).toEqual([
+		const file = [line, { ...line, reference: 'other' }, line, line];
+		const keys = [
 			'2026-11-25|0|100|UPI 409912345678 SHREYA',
 			'2026-11-25|0|100|OTHER',
 			'2026-11-25|0|100|UPI 409912345678 SHREYA|#2',
 			'2026-11-25|0|100|UPI 409912345678 SHREYA|#3',
-		]);
+		];
+		expect(newLineKeys(file, [])).toEqual(keys);
+		const saved = file.map((said, at) => ({ ...said, key: keys[at] as string }));
+		expect(newLineKeys(file, saved)).toEqual([null, null, null, null]);
+		// The first repeat taken out since: one line of the file is new, under a number no saved line has.
+		expect(newLineKeys(file, saved.slice(1))).toEqual([null, null, null, keys[0]]);
+		expect(newLineKeys(file, saved.slice(0, 3))).toEqual([null, null, null, keys[3]]);
 		expect(
 			statementTotals(
 				1_000,
@@ -157,5 +164,18 @@ describe('statement lines', () => {
 			),
 		).toEqual({ computedPaise: 1_500, matches: true });
 		expect(statementTotals(0, [], 1).matches).toBe(false);
+	});
+
+	it('tells two lines apart that differ only after their first 60 letters, also from one saved under a cut key', () => {
+		const long = 'NEFT CR HDFC0000001 BHARAT WEAVES PRIVATE LIMITED BARASAT BILL ';
+		const line = (bill: string) => ({
+			date: '2026-11-25',
+			outPaise: 0,
+			inPaise: 100,
+			reference: '',
+			description: long + bill,
+		});
+		const cut = { ...line('118'), key: `2026-11-25|0|100|${long.slice(0, 60)}` };
+		expect(newLineKeys([line('118'), line('119')], [cut])).toEqual([null, `2026-11-25|0|100|${long}119`]);
 	});
 });

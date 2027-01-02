@@ -3,7 +3,7 @@ title: Inbox and mailboxes
 description: How staff read and answer the shop's Gmail mailboxes in the admin, how mailboxes are connected and shared, and how Contact Us messages reach them.
 status: implemented
 audience: [frontend, backend, operator]
-last_verified: '2026-12-26'
+last_verified: '2027-01-02'
 source_of_truth:
     - packages/contracts/src/mailbox.ts
     - packages/core-domain/src/mailbox
@@ -24,7 +24,8 @@ This page is for developers changing the Inbox, the Mailboxes settings page, the
 ## Before you begin
 
 - Read [Core domain and ports](../backend/core-domain-and-ports) for `MailboxPort` and the mailbox repositories.
-- The Gmail adapter needs a Google OAuth client and its redirect address. Without them the API binds `UnavailableMailboxAdapter`, the Inbox lists no mailboxes and Contact Us messages wait in the database.
+- The Gmail adapter needs a Google OAuth client and its redirect address. Without them the API binds `UnavailableMailboxAdapter` and the Inbox lists no mailboxes.
+- Contact Us messages reach Gmail with a key of their own, `GOOGLE_CONTACT_MAIL_KEY`. See [Settings for mailboxes](../operations/environment-variables.md#mailboxes-in-the-admin).
 - Two permissions control the area: `mailbox.manage` for Settings › Mailboxes and `mailbox.use` for the Inbox.
 - Real-mailbox testing needs a Workspace mailbox on `MAILBOX_DOMAIN`. Local work and the browser tests answer Gmail calls themselves.
 
@@ -39,8 +40,10 @@ flowchart LR
     Access -->|read or send| Port["MailboxPort"]
     Manage --> Port
     Contact --> Store[("contactMessages")]
-    Store --> Port
+    Store --> Drop["MailDropPort"]
+    Store -.->|no key, or Google refuses it| Port
     Port --> Gmail["Gmail REST API (gmail.modify)"]
+    Drop --> Inbox["Gmail REST API (gmail.insert)"]
 ```
 
 ### Connecting a mailbox
@@ -52,8 +55,9 @@ A super admin connects a mailbox once through Google's own sign-in. Every Settin
 - **Allowed addresses.** Only addresses on `MAILBOX_DOMAIN` are accepted.
 - **Tokens.** The refresh token is encrypted before it is stored. See [Mailbox tokens](../backend/security-and-identity#mailbox-tokens). Access tokens live in memory only: calls at the same moment share one refresh, a refresh that fails or gets no answer in 15 seconds is not kept, and when Gmail refuses a token, a new one is fetched and the call is made once more.
 - **Aliases.** The mailbox's Gmail send-as addresses, with their display names and signatures, are read at connection. **Refresh aliases** reads them again; it is separate from the Inbox's Refresh. An alias that Gmail refuses during a send is dropped from the stored list.
-- **Disconnecting.** **Disconnect** stops the mailbox at once, then asks Google to withdraw the grant. When Google confirms, the token is forgotten (`revocation: done`). When it does not, the encrypted token is kept only so **Try again** (`withdraw-again`) can ask once more (`revocation: failed`); the mailbox cannot be used either way.
+- **Disconnecting.** **Disconnect** stops the mailbox at once, then asks Google to withdraw the grant. When Google confirms, the token is forgotten (`revocation: done`). When it does not, the encrypted token is kept only so **Try again** (`withdraw-again`) can ask once more (`revocation: failed`); the mailbox cannot be used either way. Until Google has answered, the withdrawal reads `failed`, so a stop in between leaves it ready for **Try again**. Pressed twice, it disconnects once.
 - **Withdrawn grants.** When Google withdraws a grant, the mailbox is marked as needing reconnection and its calls answer 409.
+- **While Google is asked.** What a call learns of a mailbox (its aliases, when it was last checked, a withdrawn grant) is saved only while the mailbox is still connected by the same sign-in (`MailboxRepository.change`). A mailbox that was disconnected or connected again meanwhile stays as it is.
 
 ### Access
 
@@ -74,7 +78,7 @@ Each mailbox has its own access list. A person's rights in one mailbox come from
 - **Unknown mailboxes.** A mailbox the operator has no right in answers 404, so its existence is not revealed. A missing right answers 403.
 - **Super admin.** The super admin manages mailboxes but reads one only when its access list names them.
 - **Editing the list.** The Access popup lists the people the server names, then adds people found by `GET /admin/mailboxes/people`, which searches every page of the admin directory. Save sends the list with the version it was read at; a newer version answers 409 and nothing is written. Save stays off until the current list has loaded.
-- **Access changes.** Every access change is written to the audit trail with counts, and kept as long as security records.
+- **Access changes.** Every access change is written to the audit trail with counts, and kept as long as security records. The new list and its audit record are saved in one transaction, as are connecting and disconnecting a mailbox: neither is kept without the other.
 
 ### Reading
 
@@ -154,13 +158,14 @@ Mail HTML passes two barriers before anyone sees it.
 - **Saved to Gmail.** The compose box saves to a Gmail draft three seconds after typing stops (`AUTOSAVE_MS`). A reply opened and left untouched makes no draft. The line beside **Send** says **Saved to Gmail** with the time only after the API has answered, and says when a save failed or the browser is offline.
 - **What a draft holds.** A draft holds the typed text, the addresses and the uploaded files. The signature, the quote and a forward's original files are added when it is sent. Two headers, `X-Saha-Textile-Quote` and `X-Saha-Textile-Forward`, record the quote and forward choices so a draft reopens as it was left; a sent message carries neither.
 - **Files.** A file is uploaded with the first save after it is picked. Later saves ask the API to keep the files already in the draft (`keepAttachments`), and the API copies them from Gmail into the new version.
-- **Two writers.** Each save names the draft version it last saw. When someone saved the draft since, the API answers `412 draft_changed` and the compose box offers **Use theirs** or **Keep mine**.
+- **Two writers.** Each save of a draft in Gmail names the version it last saw; one that names none is refused. When someone saved the draft since, the API answers `412 draft_changed` and the compose box offers **Use theirs** or **Keep mine**. **Keep mine** saves over theirs: that save sends `version: null`.
 - **Drafts folder.** People with the Send right see the mailbox's Gmail drafts, including ones written in Gmail itself, and reopen them in the compose box. A reply being written is left out of its conversation, so it never counts as someone else's reply.
 - **Discard.** **Discard** deletes the Gmail draft, after asking when there is text to lose. When Gmail refuses, the text stays.
-- **Undo Send.** **Send** saves the finished message, with its signature and quote, as a Gmail draft and answers at once. The message goes ten seconds later (`UNDO_SEND_SECONDS`); a toast offers **Undo** until then. **Undo** leaves the message in Drafts and reopens it. Closing the tab does not stop the send.
-- **The outbox.** Each waiting message is a row in `mailboxOutbox` (ids and counts only, removed after seven days). `UndoSendDispatcher` in the API sends what is due every two seconds, so a restart loses nothing. Each row is claimed in one atomic step, so several API instances never send it twice, and the writer's Send right is checked again at that moment.
+- **Undo Send.** **Send** saves the finished message, with its signature and quote, as a Gmail draft and answers at once. The message goes ten seconds later (`UNDO_SEND_SECONDS`); a toast offers **Undo** until then. **Undo** leaves the message in Drafts and reopens it. Closing the tab does not stop the send. **Send** pressed twice, or again after the API's answer got lost, queues one message: each opening of the compose box carries one once-only key ([Saves that add something once](../backend/adds-once.md)). When the text was changed in between, the page says that the message was sent the first time.
+- **The outbox.** Each waiting message is a row in `mailboxOutbox` (ids and counts only, removed after seven days). `UndoSendDispatcher` in the API sends what is due every two seconds, so a restart loses nothing. Each row is claimed in one atomic step, so several API instances never send it twice, and the writer's Send right is checked again at that moment. **Undo**, and the mark that Gmail has sent the message, are each saved in one transaction with their audit record. An answer that arrives late never changes a row that another copy has settled.
 - **Lost answers.** A message gets its own `Message-ID`. When Gmail's answer to a send is lost, the API looks for that id in Sent, then for the draft, before anything is tried again: found in Sent means sent, a draft still there means try again (three tries in all), neither for a minute means gone. A message is never sent twice on a guess. The admin reports the outcome once: sent, not sent (still in Drafts), gone, or unconfirmed.
-- **Purchase orders.** Purchase orders are emailed at once through `InboxService.send()`, without the wait.
+- **Refused by Gmail.** When Gmail answers that it will not send a message, the message is not tried again and stays in Drafts. A busy Gmail is asked three times in all.
+- **Purchase orders.** An order's email uses the same outbox without the ten seconds. The finished message is saved as a Gmail draft first; the step that saves the order as sent keeps the outbox row (`keepMail`), and the message goes right after it (`sendKept`). When the API stops in between, the dispatcher finds the row and sends the message. A message that can't go (refused by Gmail, the Send right gone, its draft deleted) takes back in one step what the order says of it: see [Purchases and stock](./purchases-and-stock.md#purchase-orders-sent-by-email).
 
 ### Saved replies
 
@@ -169,7 +174,8 @@ Saved replies are short answers written once, such as delivery times or return s
 - **Shared** replies belong to one mailbox. Everyone with the Send right there can use them; only people with that mailbox's Settings right can add, change or delete them.
 - **Personal** replies belong to one admin user, who can use them in any mailbox they may send from. Nobody else sees them.
 - The Send right in the mailbox named is needed for every call. Another person's reply, or another mailbox's shared reply, answers 404.
-- Each mailbox and each person can keep up to 100 (`MAX_SAVED_REPLIES`). They are plain text, in the `savedReplies` collection. Every change writes a `mailbox.saved_reply_changed` audit record with the reply's id and scope, never its text.
+- Each mailbox and each person can keep up to 100 (`MAX_SAVED_REPLIES`). They are plain text, in the `savedReplies` collection. Every change writes a `mailbox.saved_reply_changed` audit record with the reply's id and scope, never its text, in one transaction with the change.
+- A reply somebody else has changed since the form was opened is not written over: the save answers 409 `stale_revision`, and what was typed stays on the form.
 
 ### Mailbox settings
 
@@ -177,8 +183,9 @@ People with a mailbox's Settings right see **Mailbox settings** in the Inbox sid
 
 - **Filters.** Filters are listed, added and deleted. They match on From, To, Subject, Gmail search words and attachments, and can skip the Inbox, mark read, star, mark important or never important, never send to spam, move to the Bin, or apply one of the mailbox's labels. Gmail has no way to edit a filter, so **Change** adds the new filter and then deletes the old one; when Gmail refuses the new one, the old one keeps working.
 - **Forwarding filters.** Filters that forward mail are shown with where they forward to, and are never made, changed or deleted here. Automatic forwarding stays in Gmail and Workspace.
-- **Vacation reply.** The automatic reply's subject, message, first and last day (India time), and whether it answers only contacts or only the mailbox's own domain. The two days are picked. While the reply is switched on, neither may have passed, the last can't come before the first, and both lie within the planning horizon; the days a reply is already on with may stay. A reply that is off keeps any days, so it can always be switched off.
+- **Vacation reply.** The automatic reply's subject, message, first and last day (India time), and whether it answers only contacts or only the mailbox's own domain. The two days are picked in one box. While the reply is switched on, neither may have passed, the last can't come before the first, and both lie within the planning horizon; the days a reply is already on with may stay. A reply that is off keeps any days, so it can always be switched off.
 - **Signature.** Only the main address's signature can be changed by an app; alias signatures are changed in Gmail. The signature is edited with the compose box's editor and cleaned like composed mail. A signature with pictures is shown as it is and changed in Gmail, because the cleaning would drop the pictures.
+- **Changed by somebody else meanwhile.** The vacation reply and the signature can also be changed in Gmail, which doesn't say when. So a save names the text its form read, and the API compares it with Gmail's own before it changes anything: when they differ, it answers 409 `stale_revision`, Gmail stays as it is and so does what was typed. Gmail takes no condition with a change, so of two saves in the same second the later one stands.
 - Every change writes a `mailbox.settings_changed` audit record naming what changed, never its text.
 
 Every send writes a `mailbox.message_sent` audit record with Gmail's message and thread ids. Gmail records only that the mailbox sent a message; the Inbox reads these records to show which operator sent each reply from the admin.
@@ -215,12 +222,18 @@ The API checks for new mail by reading on request. It uses no push notifications
 
 ### Contact Us
 
-The storefront's Contact Us form posts to `/storefront/contact-messages`. `ContactMessagesService` stores the message first, so none is lost while Gmail is unreachable or no mailbox is chosen. It then places the message in the mailbox chosen in Settings › Mailboxes with Gmail import. The message arrives in that Inbox unread, from the customer, with Reply-To set to the customer, and states the language to reply in.
+The storefront's Contact Us form posts to `/storefront/contact-messages`. `ContactMessagesService` stores the message first, so none is lost while Gmail is unreachable, then places it in the shop's Gmail mailbox with Gmail's import call. The message arrives in that Inbox unread, with Reply-To set to the customer, and states the language to reply in. It reaches Gmail whether or not the mailbox is connected in the admin: the connection is how staff read mail here, not how this mail gets there.
 
-- **Spam checks.** The form has built-in checks only: a hidden field, a minimum of three seconds on the form, stored rate limits, at most three links (`MAX_CONTACT_LINKS`) and a 24-hour repeat check. A bot or a repeat gets the same answer as a real message.
-- **Retries.** Waiting messages are retried every 5 minutes for 72 hours, then stay `failed`. The retry round is the timed job `contact-messages`: one API copy runs it at a time under a lease, and it stops between messages when its copy starts draining. A draining copy claims no new message, so a message sent to it waits for another copy's round.
-- **Once per message, with any number of API copies.** Each attempt first claims the message: one conditional write moves it from `queued` or `failed` to `sending`, names the copy in `claimedBy` and sets `claimUntil` two minutes ahead on the database's clock (`CONTACT_CLAIM_MS`). A second copy asking at the same moment gets nothing. The attempt's outcome is saved only while the copy still holds the claim. A copy that stops mid-attempt lets the claim run out, and the next round takes the message over.
-- **Fixed Message-ID.** The import carries `<contact_<uuid>@sahatextile.com>`, the stored message's id at the shop's domain (`contactMailId` in `packages/core-domain/src/mailbox/mailbox-rules.ts`). An attempt that takes over a claim that ran out, or follows a failed attempt, first searches the mailbox for `rfc822msgid:<that id>` and records the message found instead of importing it again. The Inbox marks a conversation as Contact Us by this Message-ID, and also recognises the `<contact-<uuid>@saha-textile.local>` form.
+- **The key that may only add mail.** `GmailMailDrop` (`MailDropPort`) signs in as a Google Workspace service account (`GOOGLE_CONTACT_MAIL_KEY`) for the one mailbox it writes to, with the right `gmail.insert` alone. It can place mail; it can't read, search, send, label or delete any. Access tokens live in memory only. A failed call keeps Google's short error code or the HTTP status, never the key, a token or the mail.
+- **Which mailbox.** The one chosen in Settings › Mailboxes, whatever its state. While none is chosen, `CONTACT_MAIL_ADDRESS`.
+- **The mailbox's own sign-in.** It places the message on a server without the key, and when Google refuses the key for certain: the sign-in, the token twice, or the right (a 403 that is not a rate limit). After any other failure the mail may already be there, so only the same way is tried again. With no key and no connected mailbox, messages wait in the database as they came.
+- **Who it is from.** The customer, so staff see who wrote. Nobody checks a placed mail's sender, so an address on `MAILBOX_DOMAIN` or a domain under it never stands in From (`contactSender`, which reads past capitals, wide letters, spaces and invisible characters). Typed as the address, From is `contact-us-form@<domain>`; typed inside the name, the name is left out. The text then starts with what was typed.
+- **Spam checks.** The form has built-in checks only: a hidden field, a minimum of three seconds on the form, stored rate limits, at most three links (`MAX_CONTACT_LINKS`) and a 24-hour repeat check. A bot or a repeat gets the same answer as a real message. The form sent twice at the same moment is stored once, by its once-only key.
+- **No last day.** Messages that have not arrived are tried every 5 minutes, in turn: never tried first, then the one tried longest ago (`triedAt`). One that Google refuses every time therefore never holds up the others. A round goes on while messages arrive and ends with a batch of which none did. The retry round is the timed job `contact-messages`: one API copy runs it at a time under a lease, and it stops between messages when its copy starts draining. A draining copy claims no new message, so a message sent to it waits for another copy's round.
+- **Seen until it arrives.** The round's line on Timed jobs says how many messages still wait and why the newest try failed. Every message is deleted twelve months after it came, a waiting one too; the log names such a message a week before, once, by its id and day and without its content.
+- **Other environments.** Staging marks the subject `[Staging]`; a development server and a developer machine mark it `[Dev]` (`environmentMark`). A server without `DEPLOY_ENV` counts as production. Automated tests and the sandbox never hold the key, so nothing they send reaches the Inbox.
+- **Once per message, with any number of API copies.** Each attempt first claims the message: one conditional write moves it from `queued` or `failed` to `sending`, names the copy in `claimedBy` and sets `claimUntil` ten minutes ahead on the database's clock (`CONTACT_CLAIM_MS`), longer than all of an attempt's calls may take. A second copy asking at the same moment gets nothing. The attempt's outcome is saved only while the copy still holds the claim. A copy that stops mid-attempt lets the claim run out, and the next round takes the message over.
+- **Fixed Message-ID.** The import carries `<contact_<uuid>@sahatextile.com>`, the stored message's id at the shop's domain (`contactMailId` in `packages/core-domain/src/mailbox/mailbox-rules.ts`). An attempt that takes over a claim that ran out, or follows a failed attempt, first searches a connected mailbox for `rfc822msgid:<that id>` and records the message found instead of importing it again. The key can't search, so in a mailbox that isn't connected a lost answer is followed by the same mail once more: same Message-ID, same Date (when the customer wrote it), same text. The Inbox marks a conversation as Contact Us by this Message-ID, and also recognises the `<contact-<uuid>@saha-textile.local>` form.
 - **One stored message per Gmail message.** `contactMessages.gmailMessageId` has a unique index over the rows that have one.
 - **Separate from MSG91.** Contact Us messages never use `NotificationPort`. MSG91 email carries only one-time codes and the newsletter.
 
@@ -231,6 +244,7 @@ The storefront's Contact Us form posts to `/storefront/contact-messages`. `Conta
 | Request and response shapes, limits  | `packages/contracts/src/mailbox.ts`                                                     |
 | Rights, folder labels, reply subject | `packages/core-domain/src/mailbox/mailbox-rules.ts`                                     |
 | Gmail adapter                        | `packages/adapters-mail-gmail/src/gmail-mailbox.ts`                                     |
+| The key that may only add mail       | `packages/adapters-mail-gmail/src/gmail-mail-drop.ts`                                   |
 | HTML cleaning and quote split        | `packages/adapters-mail-gmail/src/clean-html.ts`                                        |
 | Inbox and send rules                 | `apps/api/src/mailboxes/inbox.service.ts`                                               |
 | Sign-in state, audit, error mapping  | `apps/api/src/mailboxes/mailbox-support.ts`                                             |
@@ -267,7 +281,7 @@ The storefront's Contact Us form posts to `/storefront/contact-messages`. `Conta
 - A sent message cannot be recalled after the ten seconds.
 - Saved replies are plain text; formatting in them is not kept.
 - Alias signatures, forwarding filters and signatures with pictures are changed in Gmail.
-- Whether Gmail's own filters run on mail placed by import (Contact Us) is not verified against a real mailbox.
+- For mail placed by import (Contact Us), three things are not verified against a real mailbox: whether Gmail's own filters run on it, whether it shows a warning beside the sender, and whether the same Message-ID twice gives one mail or two.
 
 ## Related pages
 

@@ -4,7 +4,7 @@ wide: true
 description: How businesses that buy from or sell to Saha Textile are kept (details, credit, standing, receipts, set-offs, addresses) and how price zones set what each business pays.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-26'
+last_verified: '2027-01-02'
 source_of_truth:
     - apps/admin/src/app/features/business
     - apps/admin/src/app/features/zone
@@ -49,6 +49,8 @@ The search box takes a name, GSTIN or phone. Filter buttons: **All**, **Buy from
 - **Wallet**: the business account's wallet, a statement for the financial year so far, read only. Its rules are in [Customer wallet, refund rules and payment disputes](/business-flows/wallet-and-disputes).
 - **As supplier**: the supplier statement from Purchases › Suppliers, shown unchanged, with a link to open it. A **Supplier account** card carries the same actions as that page.
 - **Activity**: a list of entries on both accounts (**Date**, **Account**, **Document**, **Amount**) and **Where things stand**: what the business owes the shop and what the shop owes it, side by side for information.
+
+What of the account couldn't be read is said once, at the top of **As customer**, **As supplier** or **Activity**, and its **Try again** asks for all of it once more, the balances too; the figures in **Where things stand** are dashes until then, and a statement that isn't there can't be exported.
 
 A **Customer account** card beside the tabs holds **Record a receipt** (`order.payment`), **Record a set-off** (`business.settle`, for a business that also sells to us) and **Change standing** (`business.hold`). A business's delivery addresses (**Add a delivery address**) and its set-off setting are edited on the business form.
 
@@ -125,7 +127,7 @@ One form sends one key with every press, so a bill sent twice is entered once. T
 
 A set-off settles what a business owes the shop against what the shop owes it: one entry in the books, no money moved. **The company's switch comes first:** **Set-off with a business that also sells to us** (`business_set_off`, Settings › Features), off on a new database. While it is off, the business page has no **Record a set-off** button and says to settle each side by a payment, the form offers no agreement, and the API refuses both (`setoff_switched_off`). Set-offs already recorded stay as they are, can be read, and can be undone with the switch off. `GET /admin/businesses/set-off-switch` answers the form; `GET /admin/businesses/:id/balances` answers the page with `setOffOpen`.
 
-**The agreement.** On the business form, **Set-off between its accounts** (`business.settle`, shown while both roles are on) sets a business to either **Off** (a one-off set-off needs its own signed copy) or **Allowed under a written agreement**, with an **Agreement reference**, **Signed on**, **Valid until** and the signed copy chosen from Media. Both days are picked from a calendar and checked again by the API: **Signed on** is any day up to today, **Valid until** the day it was signed or later (an agreement that has ended can still be recorded), and it may stay empty. An agreement is saved whole: without its reference, its signing day or its signed copy nothing is saved, the form says what is missing under each box, and the API refuses it (`setoff_reference_required`, `setoff_signed_on_required`, `setoff_copy_required`). The agreement must cover the set-off's own day.
+**The agreement.** On the business form, **Set-off between its accounts** (`business.settle`, shown while both roles are on) sets a business to either **Off** (a one-off set-off needs its own signed copy) or **Allowed under a written agreement**, with an **Agreement reference**, **Signed on**, **Valid until** and the signed copy chosen from Media. Both days are picked from a calendar and checked again by the API: **Signed on** is any day up to today, **Valid until** the day it was signed or later (an agreement that has ended can still be recorded), and it may stay empty. An agreement is saved whole: without its reference, its signing day or its signed copy nothing is saved, the form says what is missing under each box, and the API refuses it (`setoff_reference_required`, `setoff_signed_on_required`, `setoff_copy_required`). The form saves it with the business; `POST …/set-off-setting` saves it alone, over the business as it was read (`revision`). When somebody else has saved the business since, either is refused (`stale_revision`). The agreement must cover the set-off's own day.
 
 **What can be set off.** `GET /admin/businesses/:id/set-off-choices?on=<day>` reads both sides as they stand for the day picked:
 
@@ -171,11 +173,21 @@ A set-off recorded before set-offs entered the books has two rows and no voucher
 | **Sells to us**                   | Shows the supplier fields (payment terms in days, and whether it **Uses its own item codes**). A business with purchase documents keeps this on (`supplier_has_documents`).                                                                    |
 | **Note**                          | Up to 1,000 characters.                                                                                                                                                                                                                        |
 
-A business holds at least one of the two roles; a save with neither is refused (**A business must buy from us, sell to us, or both.**). The credit limit and days are saved only with `business.credit`: a business created by someone without it starts at 0 and 0, and an edit by them keeps the saved ones. The zone is read only without `business.assign`. A save names the revision it was edited from and is refused when someone else saved first.
+A business holds at least one of the two roles; a save with neither is refused (**A business must buy from us, sell to us, or both.**). The credit limit and days are saved only with `business.credit`: a business created by someone without it starts at 0 and 0, and an edit by them keeps the saved ones. Without `business.assign` the zone is greyed, and without `business.hold` the standing; each says why under it. A greyed standing is never sent, and a greyed zone goes back as it was read. **Add a delivery address** on a new business needs `business.edit`. A save names the revision it was edited from and is refused when someone else saved first: the sentence stands above the form, and what was typed stays. A business and its supplier side are one record with one revision, so the two forms can't save over each other.
+
+A new legal name, GSTIN, PAN, State or billing address asks which kind of change it is, once papers carry the old one or the business has open orders, and lists the orders without an invoice to tick ([When a detail changes](./detail-changes.md)). A receipt on the account prints the business as it was on the receipt's day.
+
+**One press is one save.** The form sends everything it holds in one request, and the API writes it in one step: the business, its standing with the reason (`standing`), its set-off setting (`setOff`) and, for a new business, the delivery addresses typed (`addresses`). One refused part takes the others back, and nothing is saved. An older copy is refused first, then the form asks what kind of change a new name, GSTIN or address is, then everything is saved. Each part needs the permission its own route asks for and leaves the line of the edit log that route leaves; a changed standing or setting raises the revision once more. A refusal names its box (`setOff.signedOn`, `addresses.1.postalCode`): the form says it under the box or on the address's card until something is changed.
+
+On a saved business, a delivery address is saved by its own window. It names the revision too (`DELETE` takes it as `?revision=`), is refused over a newer one with the window left open, and writes a line of the edit log with the address before and after.
+
+**Deleting a supplier** (Purchases › Suppliers) hides the whole business, since one record is the supplier and the customer. It is refused while anything names the business: a purchase paper, a payment, an opening balance, money of its account or an order it placed (`supplier_has_documents`). Such a business is marked inactive instead.
 
 The country list of a delivery address leaves out the [countries we don't offer](./countries-not-offered.md), and the API refuses an address in one, a new one or an edited one. The country of a business abroad is picked on the supplier form and only kept by this one: a business there is saved as before, and a new one in a listed country is refused.
 
 ### API
+
+`GET /admin/businesses/buyers` finds buyers by what is typed (`q`), or answers the `id` and name of up to 50 a form has saved (`ids`): only businesses that are active and buy from the shop.
 
 | Method and path                                                                    | Permission                         |
 | ---------------------------------------------------------------------------------- | ---------------------------------- |
@@ -216,7 +228,7 @@ A rule sets:
 - who it is **For**, and optional **Only when…** conditions;
 - how it prices: **% less than**, **₹ less than**, **A flat price**, **% above purchase cost**, **A price per metre**, **Quantity steps**, **Order value steps**, **The lower of**, **The higher of** or **No price in this zone**;
 - a **Rounding** choice (**No rounding**, **Round up to ₹10**, **Round up to end in 9**), **Never below** and **Never above**;
-- limits: **At least pieces per line**, **From** and **Until**. The two dates are picked in the calendar: from now on, the end after the start. A saved date may stay. A copied rule keeps the dates of the rule it was made from; one that has gone by is refused under its box until another is picked or it is cleared.
+- limits: **At least pieces per line** and **Valid**: the first and the last day in one box, with their times beside it. From now on, the end after the start; **No end** lets the rule run on. A saved date may stay. A copied rule keeps the dates of the rule it was made from; a start that has gone by is refused under the box until other days are picked or it is emptied.
 
 **In plain words** writes the rules out as sentences. **Try it** prices real products with the rules as they are on screen, saved or not, line by line, with the rule that decided each price and a flag **below the purchase cost**. **Save** keeps a draft, **Save and go live** puts the zone in use and **Back to draft** takes it out.
 
@@ -248,4 +260,4 @@ An order keeps the zone, its version, the rule that priced each line and whether
 | `POST /admin/zones/try`        | `price_zone.index`   | Price products with unsaved rules.                                              |
 | `DELETE /admin/zones/:id`      | `price_zone.destroy` | Delete.                                                                         |
 
-The API refuses to delete or change RETAIL (`zone_system`), to delete a zone while a business uses it (`zone_in_use`, with the count), and to write or try rules that read the purchase cost without `stock.cost` (`cost_permission_needed`). A save made on an older revision is refused ("Someone else saved this zone first"). Zones live in `priceZones`; the contract is `packages/contracts/src/price-zone.ts`.
+The API refuses to delete or change RETAIL (`zone_system`), to change a zone's code once the zone is there (`zone_code_fixed`: orders keep the code of their day), to delete a zone while a business uses it (`zone_in_use`, with the count; a zone given to a business at the same moment as its deletion either stays, or the business's save is refused with `zone_unknown`), and to write or try rules that read the purchase cost without `stock.cost` (`cost_permission_needed`). A save made on an older revision is refused ("Someone else saved this zone first"). Zones live in `priceZones`; the contract is `packages/contracts/src/price-zone.ts`.

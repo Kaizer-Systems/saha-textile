@@ -110,8 +110,10 @@ test.describe('when the API is down', () => {
 		const toast = page.locator('.ngx-toastr');
 		await expect(toast.first()).toBeVisible();
 		await expect(toast).toHaveCount(1);
-		const colour = await page.locator('.toast-message').evaluate((element) => getComputedStyle(element).color);
-		expect(colour).toBe('rgb(114, 28, 36)');
+		// White words on the error's red, as in the admin.
+		const words = await page.locator('.toast-message').evaluate((element) => getComputedStyle(element).color);
+		const fill = await toast.evaluate((element) => getComputedStyle(element).backgroundColor);
+		expect([words, fill]).toEqual(['rgb(255, 255, 255)', 'rgb(185, 35, 35)']);
 	});
 });
 

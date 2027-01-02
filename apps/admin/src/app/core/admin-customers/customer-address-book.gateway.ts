@@ -1,12 +1,13 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpContext } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 
 import { Observable } from 'rxjs';
 
 import { runtimeConfig } from '@core/config/runtime-config';
+import { QUIET_ERRORS } from '@core/interceptors/request-flags';
 import { PAGE_EXPLAINS_ERRORS } from '@core/shipping/shipping.gateway';
 
-import type { Customer, SavedAddressWrite } from '@saha-textile/contracts';
+import type { Customer, CustomerAddressReplace, SavedAddressWrite } from '@saha-textile/contracts';
 
 /**
  * A customer's named addresses, checked against the country rules (brief ad04–ad05; DEC-ADDRESS): the
@@ -21,9 +22,19 @@ export class CustomerAddressBookGateway {
 			addressId ? `/${encodeURIComponent(addressId)}` : ''
 		}`;
 
-	save(customerId: string, addressId: string | null, body: SavedAddressWrite): Observable<Customer> {
-		return addressId
-			? this.http.put<Customer>(this.api(customerId, addressId), body, PAGE_EXPLAINS_ERRORS)
-			: this.http.post<Customer>(this.api(customerId), body, PAGE_EXPLAINS_ERRORS);
+	/**
+	 * `saved`: the address this replaces, with the copy of the customer it was opened from; null adds one.
+	 * `context`: what the form says of this save when it sends more than one (`once-saves.ts`).
+	 */
+	save(
+		customerId: string,
+		saved: { id: string; expectedUpdatedAt: string | null } | null,
+		body: SavedAddressWrite,
+		context = new HttpContext(),
+	): Observable<Customer> {
+		if (!saved)
+			return this.http.post<Customer>(this.api(customerId), body, { context: context.set(QUIET_ERRORS, true) });
+		const write: CustomerAddressReplace = { ...body, expectedUpdatedAt: saved.expectedUpdatedAt };
+		return this.http.put<Customer>(this.api(customerId, saved.id), write, PAGE_EXPLAINS_ERRORS);
 	}
 }

@@ -552,12 +552,28 @@
 															placeholder="{{ 'enter_new_password' | transloco }}"
 															name="password"
 															formControlName="password"
+															[attr.aria-describedby]="newPasswordTooShort ? 'new_password_short' : newPasswordTooLong ? 'new_password_long' : null"
 														/>
 														@if (securityPasswordForm.controls['password'].touched &&
 														securityPasswordForm.controls['password'].errors?.['required'])
 														{
 														<div class="invalid-feedback">
 															{{ 'new_password_is_required' | transloco }}
+														</div>
+														} @if (newPasswordTooShort) {
+														<div
+															class="invalid-feedback d-block"
+															id="new_password_short"
+														>
+															{{ 'password_must_be_at_least_12_characters' | transloco }}
+														</div>
+														} @if (newPasswordTooLong) {
+														<div
+															class="invalid-feedback d-block"
+															id="new_password_long"
+														>
+															{{ 'refused_password_too_long' | transloco: { most:
+															passwordMaxLength } }}
 														</div>
 														}
 													</app-form-fields>

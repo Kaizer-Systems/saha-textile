@@ -14,6 +14,7 @@ import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { promoOfLinesINR } from '@saha-textile/core-domain/gift-cards';
 import { smsDestination } from '@saha-textile/core-domain/order-rules';
 import { istDay } from '@saha-textile/core-domain/purchasing';
 import { injectQueryClient } from '@tanstack/angular-query-experimental';
@@ -24,6 +25,7 @@ import { giftCardBound, paidFromOf, rupeeChosen } from '@core/accounts/refund-ch
 import { refundToast } from '@core/accounts/refund-result';
 import { DateRulesGateway } from '@core/date-rules/date-rules.gateway';
 import { edocRefusal } from '@core/edocs/edoc-refusal';
+import { emailWords, WENT_WORDS } from '@core/messages/email-went';
 import { ORDER_STATUS_PILL, money, orderMoment, shippingReason } from '@core/orders/order-format';
 import { inOrderWords, orderProblem, orderRefusal, refusedAs } from '@core/orders/order-refusal';
 import { ORDERS_KEY, OrdersGateway, injectAdminOrderQuery, injectOrderMoneyQuery } from '@core/orders/orders.gateway';
@@ -31,6 +33,7 @@ import { paidViaKey } from '@core/orders/paid-via';
 import { roundOffWords } from '@core/orders/round-off';
 import { RupeesPipe, rupees, shortDate, shortDateTime } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
+import { nobodyHasIt } from '@core/state/opened-record';
 import { NotificationService } from '@data-access/services/notification.service';
 import { GATEWAY_NAMES } from '@features/accounts/banks/gateway-names';
 import { sendOrBookOnInWords } from '@features/accounts/book-on';
@@ -42,14 +45,15 @@ import { HasPermissionDirective } from '@shared/directives/has-permission.direct
 import { WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
 import { DateBox } from '@shared/ui/date-box/date-box';
 import { EWayBillActionsView } from '@shared/ui/ewb-actions/ewb-actions';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 import { orderLocations } from '@shared/util/location-reach';
 
 import { OrderClosePopup, type CloseOutcome } from './order-close-popup';
 import { OrderCreditReminders } from './order-credit-reminders';
 import { OrderDisputePopup, type DisputePopupMode } from './order-dispute-popup';
-import { OrderDisputes, type DisputeAction } from './order-disputes';
+import { LET_GO_LEAST, OrderDisputes, type DisputeAction } from './order-disputes';
 import { OrderEDocPopup } from './order-edoc-popup';
-import { HISTORY_WORDS, flowHistoryLine } from './order-history-words';
+import { HISTORY_WORDS, emailWent, flowHistoryLine } from './order-history-words';
 import { INVOICE_CONFIRMED_HOW, OrderInvoiceAddressPopup } from './order-invoice-address-popup';
 import { OrderInvoicesCard } from './order-invoices';
 import { itemRows, leftOutWhy, swappedWords } from './order-line-trail';
@@ -71,6 +75,7 @@ import { OrderStockOutNotes } from './order-stock-out-notes';
 import type {
 	AdminOrderDetail,
 	DateFieldId,
+	MessageWent,
 	Order,
 	OrderAddress,
 	OrderHistoryEntry,
@@ -149,9 +154,11 @@ function firstName(name: string): string {
 		OrderInvoicesCard,
 		OrderReturnsCard,
 		OrderDisputes,
+		ReadFailed,
 	],
 })
 export class Details {
+	readonly nobodyHasIt = nobodyHasIt;
 	private readonly route = inject(ActivatedRoute);
 	private readonly router = inject(Router);
 	private readonly gateway = inject(OrdersGateway);
@@ -292,14 +299,15 @@ export class Details {
 	readonly paypalRefunds = computed(() => this.moneyRows.data()?.paypalRefunds ?? []);
 	/**
 	 * B10-PROMO screens (proposal, 23 Dec 2026): the promotional gift card money checkout took off the order (its discount,
-	 * never a payment) and the cards it was on; null when none.
+	 * never a payment) and the cards it was on; null when none. It is what the money paid of the pieces still on the
+	 * order, as the Subtotal above it counts them: the share of a piece cancelled before its invoice left with the piece,
+	 * and stands beneath as given back. Of a whole order cancelled every line stays, and so does all that was used.
 	 */
 	readonly promoDiscount = computed(() => {
-		const draws = this.order()?.giftCardDiscounts ?? [];
-		const paise = draws.reduce((sum, draw) => sum + Math.round(draw.amountINR * 100), 0);
-		return paise > 0
-			? { amountINR: paise / 100, cards: [...new Set(draws.map((draw) => draw.last4))].join(', ') }
-			: null;
+		const order = this.order();
+		const amountINR = order ? promoOfLinesINR(order) : 0;
+		const cards = new Set((order?.giftCardDiscounts ?? []).map((draw) => draw.last4));
+		return amountINR > 0 ? { amountINR, cards: [...cards].join(', ') } : null;
 	});
 	/** The coupons alone: the balance's coupon figure holds the promotional money too. */
 	readonly couponsOnly = computed(
@@ -441,6 +449,8 @@ export class Details {
 	});
 	/** Picture 17: the Shipments card shows its Delivery challan column once a parcel has one. */
 	readonly challanColumn = computed(() => !!this.detail()?.shipments.some((shipment) => shipment.challans.length));
+	/** Picture 9: the Shipments card says where each parcel left from, once they left from more than one place. */
+	readonly fromColumn = computed(() => !!this.detail()?.parcels?.fromByShipment);
 	/** The Summary's total with the extra delivery added: in rupees, or beside a foreign total in rupees. */
 	readonly summaryTotal = computed(() => {
 		const order = this.order();
@@ -658,7 +668,9 @@ export class Details {
 				entry.to === 'open'
 					? t('ord_hist_dispute_held', { amount: amount('heldINR'), caseId: str('caseId') })
 					: '',
-				entry.to === 'draft' ? t('ord_hist_dispute_case', { caseId: str('caseId') }) : '',
+				entry.to === 'draft' || entry.to === 'discarded'
+					? t('ord_hist_dispute_case', { caseId: str('caseId') })
+					: '',
 				entry.to === 'won' ? t('ord_hist_dispute_back', { amount: amount('backINR') }) : '',
 				entry.to === 'lost' && num('owedINR') ? t('ord_hist_dispute_owed', { amount: amount('owedINR') }) : '',
 				entry.to === 'lost' && num('walletINR')
@@ -736,7 +748,23 @@ export class Details {
 		const by =
 			(entry.by ? this.staffNames().get(entry.by) : undefined) ??
 			(entry.byName ? firstName(entry.byName) : t(order?.channel === 'shop' ? 'ord_by_shop' : 'ord_by_system'));
-		return { at: entry.at, lead, text, comment, by, messages: entry.messages };
+		// One held back on purpose (switched off, no consent) told the customer nothing, so it is not listed. One that
+		// never went is: the customer should have been told.
+		const messages = entry.messages.filter((message) => message.went !== 'not_sent' || message.neverWent);
+		return { at: entry.at, lead, text, comment, by, messages };
+	}
+
+	/** "Email"; "Email: Waiting" while it is still to go; "Email: Failed" once the provider refused it; "Email: Not sent". */
+	messageWords({ channel, went, neverWent }: OrderHistoryEntry['messages'][number]): string {
+		const name = this.t(`ord_channel_msg_${channel}`);
+		if (neverWent) return `${name}: ${this.t('ord_msg_never_went')}`;
+		return went === 'waiting' || went === 'failed' ? `${name}: ${this.t(WENT_WORDS[went])}` : name;
+	}
+
+	/** The chip's hover name: the customer was told, or why a message never went. */
+	messageTitle({ went, neverWent }: OrderHistoryEntry['messages'][number]): string | null {
+		if (neverWent) return this.t('ord_msg_never_went_why');
+		return went === 'waiting' || went === 'failed' ? null : this.t('ord_col_customer_told');
 	}
 
 	/** The order's lines named by their ids (a comma list kept in the history), in the order's own order. */
@@ -1068,6 +1096,11 @@ export class Details {
 		return chips;
 	}
 
+	/** Picture 9: the place a parcel left from, by its name; null while they all left from one, or its own isn't known. */
+	parcelFrom(shipment: Shipment): string | null {
+		return this.detail()?.parcels?.fromByShipment?.[shipment.id]?.join(', ') ?? null;
+	}
+
 	/** OD11 A8: a parcel's pieces, "2 items: 1 × Red Banarasi Katan Silk Saree, 1 × …". */
 	parcelPieces(shipment: Shipment): string {
 		const detail = this.detail();
@@ -1274,6 +1307,7 @@ export class Details {
 	async onDisputeAction(action: DisputeAction): Promise<void> {
 		if (action.kind === 'printReceipt') return this.printDisputeReceipt(action.dispute.id, action.index ?? 0);
 		if (action.kind === 'letGo') return this.letDisputeHoldGo(action.dispute);
+		if (action.kind === 'discard') return this.discardDispute(action.dispute);
 		if (action.kind !== 'approve') return this.disputePopup(action.kind, action.dispute);
 		this.busy.set('approve');
 		try {
@@ -1299,6 +1333,7 @@ export class Details {
 			body: 'dsp_let_go_text',
 			params: { what: this.t(`dsp_what_${dispute.kind}`), caseId: dispute.caseId },
 			label: 'dsp_let_go_why',
+			least: LET_GO_LEAST,
 			confirm: 'dsp_let_go_button',
 			act: (reason) =>
 				inOrderWords(this.transloco, () =>
@@ -1306,6 +1341,31 @@ export class Details {
 				),
 		});
 		if (done) await this.refresh('dsp_let_go_done');
+		else await this.queryClient.invalidateQueries({ queryKey: [...ORDERS_KEY] });
+	}
+
+	/** A draft that is no dispute of ours, discarded with why: the order and the wallet money it held are let go. */
+	private async discardDispute(dispute: PaymentDispute): Promise<void> {
+		// The same chargeback told under another number ends with it, so the pop-up names it.
+		const { amount, reportedAmount = amount, otherCases = [] } = dispute;
+		const others = otherCases.filter((other) => other.amount === reportedAmount).map(({ caseId }) => caseId);
+		const done = await askReason(this.modals, {
+			title: 'dsp_discard_title',
+			body: others.length ? 'dsp_discard_text_others' : 'dsp_discard_text',
+			params: {
+				what: this.t(`dsp_what_${dispute.kind}`),
+				caseId: dispute.caseId,
+				others: others.join(', '),
+			},
+			label: 'dsp_discard_why',
+			confirm: 'dsp_discard_button',
+			confirmClass: 'btn-danger',
+			act: (reason) =>
+				inOrderWords(this.transloco, () =>
+					firstValueFrom(this.gateway.discardDispute(dispute.id, { version: dispute.version, reason })),
+				),
+		});
+		if (done) await this.refresh('dsp_discarded');
 		else await this.queryClient.invalidateQueries({ queryKey: [...ORDERS_KEY] });
 	}
 
@@ -1679,17 +1739,29 @@ export class Details {
 			if (result.recorded && result.payment) {
 				// pl02: "Payment received: ₹15,800 through the INR gateway, reference 313012345678. …"
 				await this.queryClient.invalidateQueries({ queryKey: [...ORDERS_KEY] });
-				this.notifier.showSuccess(
-					this.t('ord_request_paid_detail_toast', {
-						amount: rupees(result.payment.amountINR),
-						gateway: this.requestGateway(request),
-						reference: result.payment.reference ?? '—',
-					}),
-				);
+				// "… the customer was emailed" only when the email went, as the order read again says.
+				const went = emailWent(this.order(), ({ kind, to }) => kind === 'payment' || to === 'placed');
+				if (went === 'sent')
+					this.notifier.showSuccess(
+						this.t('ord_request_paid_detail_toast', {
+							amount: rupees(result.payment.amountINR),
+							gateway: this.requestGateway(request),
+							reference: result.payment.reference ?? '—',
+						}),
+					);
+				else this.sayPaid(went);
 				return;
 			}
 			await this.refresh(result.recorded ? 'ord_request_paid_toast' : 'ord_request_not_paid');
 		});
+	}
+
+	/** The payment is recorded; of its email only what is known: waiting, refused, or nothing when none was to go. */
+	private sayPaid(went: Exclude<MessageWent, 'sent'> | null): void {
+		const paid = this.t('ord_request_paid_toast');
+		if (went === 'failed') this.notifier.showWarning(`${paid} · ${emailWords(this.transloco, went)}`);
+		else if (went === 'waiting') this.notifier.showSuccess(`${paid} · ${emailWords(this.transloco, went)}`);
+		else this.notifier.showSuccess(paid);
 	}
 
 	/** Send as SMS / Send as email (pr01, pr02): the exact message first, sent only when pressed. */

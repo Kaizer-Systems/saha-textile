@@ -6,6 +6,8 @@ import process from 'node:process';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
+import { indiaDay } from './india-time.mjs';
+
 const scriptDirectory = path.dirname(fileURLToPath(import.meta.url));
 const repositoryRoot = path.resolve(scriptDirectory, '..');
 const portalRoot = path.join(repositoryRoot, 'apps', 'developer-portal');
@@ -47,12 +49,8 @@ const wordingExemptPrefixes = [
 	'docs/payments/ccavenue/audit-and-go-live.md',
 ];
 const scannedExtensions = new Set(['.css', '.js', '.jsx', '.json', '.md', '.mdx', '.ts', '.tsx']);
-const currentDate = new Date();
-const today = [
-	currentDate.getFullYear(),
-	String(currentDate.getMonth() + 1).padStart(2, '0'),
-	String(currentDate.getDate()).padStart(2, '0'),
-].join('-');
+// A page's date and its evidence's are days in India, on a runner in UTC as on a laptop here.
+const today = indiaDay();
 
 function gitOutput(arguments_) {
 	try {
@@ -89,7 +87,7 @@ function latestEvidenceDate(source) {
 	const parsedCommittedTimestamp = committedTimestamp ? new Date(committedTimestamp) : null;
 	const committedDate =
 		parsedCommittedTimestamp && !Number.isNaN(parsedCommittedTimestamp.getTime())
-			? parsedCommittedTimestamp.toISOString().slice(0, 10)
+			? indiaDay(parsedCommittedTimestamp)
 			: '';
 	const latest = hasWorkingChange ? today : committedDate || null;
 	evidenceDateCache.set(source, latest);
@@ -287,6 +285,12 @@ for (const page of pages) {
 		const target = resolveDocumentationLink(page.route, link);
 		const [targetRoute, targetAnchor] = target.split('#');
 		const targetPage = routeToPage.get(targetRoute);
+		// A picture's link to its full size (the CA rounds) goes to a file the portal serves as it is, not to a page.
+		if (
+			path.extname(targetRoute) &&
+			existsSync(path.join(repositoryRoot, 'apps/developer-portal/static', targetRoute))
+		)
+			continue;
 		if (!targetPage) {
 			failures.push(`${page.repositoryPath} links to missing route ${targetRoute}.`);
 			continue;

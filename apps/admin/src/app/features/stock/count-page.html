@@ -35,6 +35,14 @@
 			aria-valuemax="100"
 		></div>
 	</div>
+	@if (current.zeroLinesConfirmed; as none) {
+	<p
+		class="small text-muted mb-2"
+		id="count_none_found_note"
+	>
+		{{ 'count_none_found_note' | plural: none.lines }} · {{ none.byName }} · {{ none.at | shortDateTime }}
+	</p>
+	}
 	<div class="d-flex mb-3 flex-wrap gap-2">
 		<button
 			type="button"
@@ -54,6 +62,20 @@
 			[ngModel]="search()"
 			(ngModelChange)="search.set($event)"
 		/>
+		@if (current.emptyLines) {
+		<button
+			type="button"
+			class="btn btn-outline"
+			id="count_none_found"
+			[disabled]="busy()"
+			[appActsAt]="countedAt()"
+			actsAtNeed="actEvery"
+			(click)="noneFound()"
+		>
+			<i class="ri-checkbox-multiple-line me-1"></i>
+			{{ 'count_none_found' | transloco }}
+		</button>
+		}
 	</div>
 	@for (line of shown(); track line.variantId) {
 	<div
@@ -168,10 +190,39 @@
 		</button>
 	</div>
 	} @else {
-	<p class="text-muted">
-		{{ 'count_review_line' | transloco: { skus: current.totals.skus, match: current.totals.skus -
-		current.totals.differences, differences: current.totals.differences } }}
+	<!-- SB-30: a match is a line counted without a difference; one nobody counted is said as not counted. -->
+	<p
+		class="text-muted"
+		id="count_review_line"
+	>
+		{{ (current.totals.counted < current.totals.skus ? 'count_review_line_part' : 'count_review_line') | transloco:
+		{ skus: current.totals.skus, counted: current.totals.counted, left: current.totals.skus -
+		current.totals.counted, match: current.totals.counted - current.totals.differences, differences:
+		current.totals.differences } }}
 	</p>
+	@if (current.uncountedReason; as why) {
+	<div
+		class="alert alert-warning d-flex align-items-start gap-2"
+		id="count_uncounted_note"
+	>
+		<i class="ri-error-warning-line mt-1"></i>
+		<div>
+			{{ 'count_finished_uncounted' | plural: (current.uncountedGiven?.lines ?? current.totals.skus -
+			current.totals.counted) }} “{{ why }}” @if (current.uncountedGiven; as given) { · {{ given.byName }} · {{
+			given.at | shortDateTime }} }
+		</div>
+	</div>
+	} @if (current.status === 'posted' && current.totals.differences > 0 && current.yearEnd; as went) {
+	<p
+		class="small text-muted"
+		id="count_year_note"
+	>
+		<i class="ri-calendar-line"></i>
+		{{ 'count_year_went_' + went.differencesTo | transloco: { year: went.differencesTo === 'new_year' ? went.newYear
+		|| ('count_the_new_year' | transloco) : went.year, yearEnd: (went.yearEnd | shortDate) } }} @if (went.reason) {
+		“{{ went.reason }}” } @if (went.byName) { · {{ went.byName }} } · {{ went.at | shortDateTime }}
+	</p>
+	}
 	<div class="table-responsive datatable-wrapper border-table">
 		<table class="all-package theme-table no-footer table">
 			<thead>
@@ -229,10 +280,26 @@
 							{{ 'count_sold_to_ship_note' | transloco: { qty: (line.soldToShip | stockQty: line.soldBy) }
 							}}
 						</small>
+						} @for (bill of line.cameWith ?? []; track bill.entryId) {
+						<small class="d-block text-muted count-came-with text-wrap">
+							{{ (bill.gainINR ? 'count_came_with' : 'count_came_with_plain') | transloco: { qty:
+							(bill.units | stockQty: line.soldBy), goods: (bill.goodsOn | shortDate), on: (bill.enteredOn
+							| shortDate), gain: (bill.gainINR | rupees) } }}
+							<a
+								class="theme-color"
+								[routerLink]="['/purchase-entries', bill.entryId]"
+							>
+								{{ bill.number }}
+							</a>
+						</small>
 						}
-						<!-- Moved after the line was counted: not part of its difference, so the reviewer sees why. -->
+						<!-- Moved after the line was counted: not part of its difference, so the reviewer sees why. On a card
+						(a tablet or a phone) the line wraps; in the table it keeps to one line, as the column's figures do. -->
 						@if (line.movedAfter; as moved) {
-						<small class="d-block text-muted">
+						<small
+							class="d-block text-muted"
+							[class.text-wrap]="narrow.is()"
+						>
 							{{ (moved < 0 ? 'count_moved_out_after' : 'count_moved_in_after') | transloco: { qty:
 							(size(moved) | stockQty: line.soldBy) } }}
 						</small>

@@ -306,6 +306,45 @@ test.describe('Categories and attributes', () => {
 		const saved = await withDatabase((db) => db.collection('attributeDefinitions').findOne({ 'label.en': name }));
 		expect(saved).toMatchObject({ label: { bn: 'Attribut' }, terms: [{ label: { en: 'Red', bn: 'লাল' } }] });
 	});
+
+	test('a value of several colours is picked, named after them in both languages and saved', async ({ page }) => {
+		const name = `E2E Colours ${Date.now()}`;
+		const value = page.locator('app-form-fields', { has: page.locator('#value_0') });
+		const circle = value.locator('app-look-preview .lp-dot');
+		await open(page, '/attribute/create');
+		await page.locator('#name').fill(name);
+		await page.locator('#style .select2-selection').click();
+		await page.locator('.select2-results__option', { hasText: 'color_swatch' }).click();
+		await page.locator('#colour_0_0').fill('#1b1b1b');
+		await expect(page.locator('#value_0')).toHaveValue('Black');
+		await expect(circle).toHaveCount(0);
+		await page.locator('#add_colour_0').click();
+		await page.locator('#colour_0_1').fill('#2e7d32');
+		await expect(page.locator('#value_0')).toHaveValue('Black and green');
+		await expect(circle).toHaveCSS('background-image', /^url\("data:image\/svg/);
+		// Two more fill the circle; one comes off again.
+		await page.locator('#add_colour_0').click();
+		await page.locator('#add_colour_0').click();
+		await expect(page.locator('#add_colour_0')).toHaveCount(0);
+		await value.getByTitle('Take this colour off').last().click();
+		await value.getByTitle('Take this colour off').last().click();
+		await expect(page.locator('#value_0')).toHaveValue('Black and green');
+		await page.locator('app-language-switch button', { hasText: 'বাংলা' }).click();
+		await expect(page.locator('#value_0')).toHaveValue('কালো ও সবুজ');
+		await page.locator('#name').fill('রং');
+		await page.locator('#attribute_btn button, button#attribute_btn').first().click();
+		await expect(page).toHaveURL(/\/attribute$/);
+		const saved = await withDatabase((db) => db.collection('attributeDefinitions').findOne({ 'label.en': name }));
+		expect(saved?.['terms']).toMatchObject([
+			{
+				code: 'black-green',
+				slug: 'black-green',
+				label: { en: 'Black and green', bn: 'কালো ও সবুজ' },
+				hex: '#1b1b1b',
+				moreHex: ['#2e7d32'],
+			},
+		]);
+	});
 });
 
 test.describe('What admin makes reaches the shop', () => {

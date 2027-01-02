@@ -72,18 +72,20 @@
 		</li>
 		}
 		<li app-before-books-tab></li>
+		<li app-old-days-tab></li>
 	</ul>
 	} @if (kind() === 'creditNotes') {
 	<p
 		class="small mb-2"
 		id="al_totals"
 	>
-		{{ 'al_totals_credit_notes' | transloco: { taxable: inr(totals()['taxableINR']), tax: inr(totals()['taxINR']),
-		count: totals()['count'] ?? 0 } }}
+		{{ 'al_totals_credit_notes' | transloco: { taxable: figure('taxableINR'), tax: figure('taxINR'), count: totals()
+		? (totals()?.['count'] ?? 0) : '—' } }}
 	</p>
 	}
 	<app-table
 		[tableConfig]="tableConfig()"
+		[reading]="list"
 		[hasCheckbox]="kind() !== 'dayBook'"
 		[selectionKey]="'accounts-' + kind()"
 		[searchPlaceholder]="'al_search_' + kind()"
@@ -109,31 +111,43 @@
 				}
 			</button>
 			} @if (kind() === 'taxInvoices') {
-			<select
-				class="form-select form-select-sm w-auto"
+			<select2
+				class="custom-select min-w-cls keep-case"
 				id="al_location"
-				[attr.aria-label]="'al_every_location' | transloco"
-				[ngModel]="location() ?? ''"
-				(ngModelChange)="setLocation($event)"
+				[title]="'al_every_location' | transloco"
+				[value]="location() ?? ''"
+				(update)="setLocation($any($event.value))"
 			>
-				<option value="">{{ 'al_every_location' | transloco }}</option>
+				<ng-option
+					value=""
+					[label]="'al_every_location' | transloco"
+				/>
 				@for (place of locations.data() ?? []; track place.id) {
-				<option [value]="place.id">{{ place.name }}</option>
+				<ng-option
+					[value]="place.id"
+					[label]="place.name"
+				/>
 				}
-			</select>
+			</select2>
 			} @if (kind() === 'stockAdjustments') {
-			<select
-				class="form-select form-select-sm w-auto"
+			<select2
+				class="custom-select min-w-cls keep-case"
 				id="al_reason"
-				[attr.aria-label]="'al_every_reason' | transloco"
-				[ngModel]="reason() ?? ''"
-				(ngModelChange)="setReason($event)"
+				[title]="'al_every_reason' | transloco"
+				[value]="reason() ?? ''"
+				(update)="setReason($any($event.value))"
 			>
-				<option value="">{{ 'al_every_reason' | transloco }}</option>
+				<ng-option
+					value=""
+					[label]="'al_every_reason' | transloco"
+				/>
 				@for (code of reasons; track code) {
-				<option [value]="code">{{ 'reason_code_' + code | transloco }}</option>
+				<ng-option
+					[value]="code"
+					[label]="'reason_code_' + code | transloco"
+				/>
 				}
-			</select>
+			</select2>
 			}
 			<app-period-picker
 				[choices]="presets"

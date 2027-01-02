@@ -10,6 +10,7 @@ import { GstByMonthController } from './gst-by-month.controller';
 import { GstByMonthService } from './gst-by-month.service';
 import { GstLocations } from './gst-locations';
 import { GstHsnRatesController, GstRatesController } from './gst-rates.controller';
+import { GstReturnTurns } from './gst-return-turns';
 import { GstReturnsController } from './gst-returns.controller';
 import { GstReturnsService } from './gst-returns.service';
 import { GstSchemesService } from './gst-schemes.service';
@@ -20,6 +21,7 @@ import { InputTaxDocuments } from './input-tax-documents';
 import { LateInputClaims } from './late-input-claims';
 import { IssuedPapers } from './issued-papers';
 import { OpeningGstCredit } from './opening-gst-credit';
+import { PaperMonths } from './paper-months';
 
 /** GST returns from the books and GSTR-2B against our purchases (accounts brief G). */
 @Module({
@@ -33,6 +35,7 @@ import { OpeningGstCredit } from './opening-gst-credit';
 		GstHsnRatesController,
 	],
 	providers: [
+		GstReturnTurns,
 		GstReturnsService,
 		GstSchemesService,
 		CreditReturns,
@@ -45,6 +48,7 @@ import { OpeningGstCredit } from './opening-gst-credit';
 		GstLocations,
 		IssuedPapers,
 		AssetSales,
+		PaperMonths,
 	],
 	exports: [
 		AssetSales,
@@ -55,6 +59,7 @@ import { OpeningGstCredit } from './opening-gst-credit';
 		InputTaxDocuments,
 		LateInputClaims,
 		OpeningGstCredit,
+		PaperMonths,
 	],
 })
 export class GstModule {}

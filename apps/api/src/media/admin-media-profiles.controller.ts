@@ -11,6 +11,7 @@ import {
 
 import { Principal } from '../auth/ownership';
 import { type AuthenticatedPrincipal, Audience, RequirePermissions } from '../auth/session.guard';
+import { AddsOnce } from '../common/once/adds-once.decorator';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { MediaProfilesService } from './media-profiles.service';
@@ -46,6 +47,10 @@ export class AdminMediaProfilesController {
 	}
 
 	@Post()
+	@AddsOnce<AdminMediaProfilesController>(
+		'imageProfile',
+		async ({ profiles }, { id }) => (await profiles.get(id)).profile,
+	)
 	@RequirePermissions('setting.edit')
 	@ApiOperation({ operationId: 'createMediaProfile', summary: 'Add an image profile; its key is made from the name' })
 	create(

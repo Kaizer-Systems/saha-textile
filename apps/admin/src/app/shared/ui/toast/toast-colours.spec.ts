@@ -22,7 +22,14 @@ import {
  */
 
 const appRoot = resolve(__dirname, '../../../../..');
-const scss = (path: string) => readFileSync(resolve(appRoot, 'public/assets/scss', path), 'utf8');
+/** A stylesheet as it is written, with each value it takes from a list of its own (`#{map-get($list, 'name')}`) filled in. */
+const scss = (path: string) => {
+	const text = readFileSync(resolve(appRoot, 'public/assets/scss', path), 'utf8');
+	return text.replace(/#\{map-get\((\$[\w-]+), '([\w-]+)'\)\}/g, (taken: string, list: string, name: string) => {
+		const [, entries = ''] = text.split(`\n${list}: (`);
+		return new RegExp(`'${name}':\\s*([^,]+),`).exec(entries.split(');')[0] ?? '')?.[1] ?? taken;
+	});
+};
 
 /** The inside of the first `{ … }` after `head` in `text`, its braces matched. */
 function block(text: string, head: RegExp): string {

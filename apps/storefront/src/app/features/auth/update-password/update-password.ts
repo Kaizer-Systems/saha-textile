@@ -13,6 +13,8 @@ import { CustomValidators } from '@shared/validators/password-match';
 
 /** Owner lock: minimum 12 characters whenever a password is set or changed. */
 const PASSWORD_MIN_LENGTH = 12;
+/** The longest password the API takes. */
+const PASSWORD_MAX_LENGTH = 256;
 
 /**
  * Redeems an emailed password-reset token.
@@ -53,11 +55,27 @@ export class UpdatePassword {
 	constructor() {
 		this.form = this.formBuilder.group(
 			{
-				newPassword: new FormControl('', [Validators.required, Validators.minLength(PASSWORD_MIN_LENGTH)]),
+				newPassword: new FormControl('', [
+					Validators.required,
+					Validators.minLength(PASSWORD_MIN_LENGTH),
+					Validators.maxLength(PASSWORD_MAX_LENGTH),
+				]),
 				confirmPassword: new FormControl('', [Validators.required]),
 			},
 			{ validator: CustomValidators.MatchValidator('newPassword', 'confirmPassword') },
 		);
+	}
+
+	/** The form itself stops a short password, so the line under its box says why. */
+	get passwordTooShort(): boolean {
+		const box = this.form.controls['newPassword'];
+		return box.touched && !!box.errors?.['minlength'];
+	}
+
+	/** And a password longer than the API takes: said, never cut short. */
+	get passwordTooLong(): boolean {
+		const box = this.form.controls['newPassword'];
+		return box.touched && !!box.errors?.['maxlength'];
 	}
 
 	get passwordMatchError() {

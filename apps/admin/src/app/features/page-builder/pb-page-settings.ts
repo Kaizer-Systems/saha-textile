@@ -162,12 +162,14 @@ export class PbPageSettings {
 	}
 
 	async submit(): Promise<void> {
-		if (!this.page() || this.saving()) return;
+		const page = this.page();
+		if (!page || this.saving()) return;
 		this.saving.set(true);
 		this.refused.set([]);
 		try {
 			const saved = await lastValueFrom(
 				this.gateway.saveSettings(this.pageType, {
+					expectedUpdatedAt: page.settingsUpdatedAt,
 					title: this.fields.text('title'),
 					description: this.fields.text('description'),
 					heading: this.fields.text('heading'),

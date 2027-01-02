@@ -66,6 +66,10 @@ describe('naming, listing and counting', () => {
 	it('writes counts with English digits in Bengali too (BN-3)', () => {
 		expect(formatCount(1234, 'en')).toBe('1,234');
 		expect(formatCount(1234, 'bn')).toBe('1,234');
+		// From one lakh on they are grouped as amounts are, in both.
+		expect(formatCount(1_24_031, 'en')).toBe('1,24,031');
+		expect(formatCount(1_24_031, 'bn')).toBe('1,24,031');
+		expect(formatCount(1_24_031, 'hi')).toBe('1,24,031');
 		expect(intlLocale('bn')).toBe('bn-IN-u-nu-latn');
 		expect(intlLocale('hi')).toBe('hi');
 	});

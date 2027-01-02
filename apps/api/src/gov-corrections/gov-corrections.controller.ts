@@ -9,6 +9,7 @@ import {
 
 import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
+import { AddsOnce } from '../common/once/adds-once.decorator';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { GovCorrectionsService } from './gov-corrections.service';
@@ -40,6 +41,7 @@ export class GovCorrectionsController {
 
 	@PlaceNamed('act', 'body', 'locationId')
 	@Post()
+	@AddsOnce<GovCorrectionsController>('govCorrection', ({ corrections }, { id }) => corrections.row(id))
 	@RequirePermissions('accounts.post')
 	@ApiOperation({
 		operationId: 'recordGovCorrection',
@@ -75,6 +77,9 @@ export class GovCorrectionsController {
 
 	@AtPlace('govCorrection', 'act')
 	@Post(':id/payments')
+	@AddsOnce<GovCorrectionsController>('govCorrectionPayment', ({ corrections }, { params }) =>
+		corrections.row(String(params['id'])),
+	)
 	@HttpCode(200)
 	@RequirePermissions('accounts.post')
 	@ApiOperation({ operationId: 'payGovCorrection', summary: 'Add a payment, a payment under protest or a refund' })

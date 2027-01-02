@@ -174,7 +174,7 @@
 	</div>
 	} @case ('value') {
 	<div class="row g-2 align-items-end mb-3">
-		<div class="col-md-3">
+		<div class="col-md-4 col-xl-3">
 			<label
 				class="form-label-title"
 				for="value_as_on"
@@ -188,7 +188,7 @@
 				[(value)]="asOn"
 			/>
 		</div>
-		<div class="col-md-3">
+		<div class="col-md-4 col-xl-3">
 			<label
 				class="form-label-title"
 				for="value_group"
@@ -206,7 +206,7 @@
 				<option value="product">{{ 'group_product' | transloco }}</option>
 			</select>
 		</div>
-		<div class="col-md-6 text-end">
+		<div class="col-md-4 col-xl-6 text-end">
 			<app-export-menu
 				*hasPermission="'stock_report.export'"
 				id="stock_valuation_export"
@@ -253,34 +253,15 @@
 	<p class="small text-muted mt-3 mb-0">{{ 'value_on_date_note' | transloco }}</p>
 	} @case ('movements') {
 	<div class="row g-2 align-items-end mb-3">
-		<div class="col-md-3">
-			<label
-				class="form-label-title"
-				for="moves_from"
-			>
-				{{ 'from_date' | transloco }}
-			</label>
-			<input
-				class="form-control"
-				id="moves_from"
-				type="date"
-				[ngModel]="movementFrom()"
-				(ngModelChange)="movementFrom.set($event); movementPage.set(1)"
-			/>
-		</div>
-		<div class="col-md-3">
-			<label
-				class="form-label-title"
-				for="moves_to"
-			>
-				{{ 'to_date' | transloco }}
-			</label>
-			<input
-				class="form-control"
-				id="moves_to"
-				type="date"
-				[ngModel]="movementTo()"
-				(ngModelChange)="movementTo.set($event); movementPage.set(1)"
+		<div class="col-md-6 col-xl-4">
+			<app-range-box
+				boxId="moves_days"
+				fromField="stockReport.asOn"
+				toField="stockReport.asOn"
+				[label]="'export_period' | transloco"
+				[from]="movementFrom()"
+				[to]="movementTo()"
+				(changed)="movementFrom.set($event.from); movementTo.set($event.to); movementPage.set(1)"
 			/>
 		</div>
 		<div class="col-md-6">
@@ -358,7 +339,7 @@
 	</nav>
 	} } @case ('register') {
 	<div class="row g-2 align-items-end mb-3">
-		<div class="col-md-3">
+		<div class="col-md-4 col-xl-3">
 			<label
 				class="form-label-title"
 				for="register_month"
@@ -372,10 +353,11 @@
 				[(value)]="month"
 			/>
 		</div>
-		<div class="col-md-9 text-end">
+		<div class="col-md-8 col-xl-9 text-end">
 			<app-export-menu
 				*hasPermission="'stock_report.export'"
 				id="stock_register_export"
+				[disabled]="!register.data()"
 				[source]="exportRegisterSource()"
 			/>
 		</div>
@@ -424,7 +406,9 @@
 		</table>
 	</div>
 	<p class="small text-muted mt-3 mb-0">{{ 'register_note' | transloco }}</p>
-	} @case ('unpaid') {
+	} @case ('unpaid') { @if (unpaid.isLoadingError()) {
+	<app-read-failed (again)="unpaid.refetch()" />
+	} @else {
 	<div class="table-responsive datatable-wrapper border-table">
 		<table class="all-package theme-table no-footer table">
 			<thead>
@@ -458,7 +442,7 @@
 					<td class="text-end text-nowrap">{{ row.leftINR | rupees }}</td>
 					<td class="text-end text-nowrap">{{ row.days }}</td>
 				</tr>
-				} @empty {
+				} @empty { @if (unpaid.data()) {
 				<tr>
 					<td colspan="7">
 						<div class="no-data-added">
@@ -466,10 +450,11 @@
 						</div>
 					</td>
 				</tr>
-				}
+				} }
 			</tbody>
 		</table>
 	</div>
+	}
 	<div class="d-flex justify-content-between mt-3 flex-wrap gap-2">
 		<p class="small text-muted mb-0">{{ 'unpaid_note' | transloco: { days: unpaid.data()?.alertDays ?? 150 } }}</p>
 		<app-export-menu

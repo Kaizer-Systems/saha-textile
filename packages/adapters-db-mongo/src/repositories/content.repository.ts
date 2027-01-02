@@ -1,5 +1,5 @@
-import type { FaqEntry, ProductQuestion, RatingAggregate, Review } from '@saha-textile/contracts';
-import { dedupeById } from '@saha-textile/core-domain';
+import type { FaqEntry, Order, ProductQuestion, RatingAggregate, Review } from '@saha-textile/contracts';
+import { dedupeById, orderBrought } from '@saha-textile/core-domain';
 import type {
 	FaqFilter,
 	FaqRepository,
@@ -45,7 +45,10 @@ const toFaq = (doc: FaqEntryDoc): FaqEntry =>
 
 export class MongoFaqRepository implements FaqRepository {
 	async findById(faqId: string): Promise<FaqEntry | null> {
-		const doc = await FaqEntryModel.findById(faqId).lean<FaqEntryDoc>().exec();
+		const doc = await FaqEntryModel.findById(faqId)
+			.session(sessionFrom() ?? null)
+			.lean<FaqEntryDoc>()
+			.exec();
 		return doc ? toFaq(doc) : null;
 	}
 
@@ -100,6 +103,7 @@ export class MongoFaqRepository implements FaqRepository {
 	async listForProduct(productId: string): Promise<FaqEntry[]> {
 		const docs = await FaqEntryModel.find({ scope: 'product', productIds: productId })
 			.sort({ displayOrder: 1, _id: 1 })
+			.session(sessionFrom() ?? null)
 			.lean<FaqEntryDoc[]>()
 			.exec();
 		return docs.map(toFaq);
@@ -107,12 +111,18 @@ export class MongoFaqRepository implements FaqRepository {
 
 	async save(entry: FaqEntry): Promise<FaqEntry> {
 		const { id, createdAt: _createdAt, updatedAt: _updatedAt, ...rest } = entry;
-		await FaqEntryModel.findByIdAndUpdate(id, { $set: rest }, { upsert: true, setDefaultsOnInsert: true }).exec();
-		return entry;
+		const doc = await FaqEntryModel.findByIdAndUpdate(
+			id,
+			{ $set: rest },
+			{ upsert: true, returnDocument: 'after', setDefaultsOnInsert: true, session: sessionFrom() },
+		)
+			.lean<FaqEntryDoc>()
+			.exec();
+		return toFaq(doc as FaqEntryDoc);
 	}
 
 	async deleteById(faqId: string): Promise<void> {
-		await FaqEntryModel.deleteOne({ _id: faqId }).exec();
+		await FaqEntryModel.deleteOne({ _id: faqId }, { session: sessionFrom() }).exec();
 	}
 }
 
@@ -137,6 +147,7 @@ export class MongoProductQuestionRepository implements ProductQuestionRepository
 	async findById(questionId: string): Promise<ProductQuestion | null> {
 		const doc = await ProductQuestionModel.findById(questionId)
 			.select('+askerEmail')
+			.session(sessionFrom() ?? null)
 			.lean<ProductQuestionDoc>()
 			.exec();
 		return doc ? toQuestion(doc) : null;
@@ -201,6 +212,7 @@ export class MongoProductQuestionRepository implements ProductQuestionRepository
 	}): Promise<ProductQuestion | null> {
 		const doc = await ProductQuestionModel.findOne({ ...input, status: 'pending' })
 			.select('+askerEmail')
+			.session(sessionFrom() ?? null)
 			.lean<ProductQuestionDoc>()
 			.exec();
 		return doc ? toQuestion(doc) : null;
@@ -208,14 +220,17 @@ export class MongoProductQuestionRepository implements ProductQuestionRepository
 
 	async create(question: ProductQuestion): Promise<ProductQuestion> {
 		const { id, answeredAt, createdAt, ...rest } = question;
-		await ProductQuestionModel.create([
-			{
-				_id: id,
-				...rest,
-				answeredAt: answeredAt ? new Date(answeredAt) : null,
-				createdAt: createdAt ? new Date(createdAt) : new Date(),
-			},
-		]);
+		await ProductQuestionModel.create(
+			[
+				{
+					_id: id,
+					...rest,
+					answeredAt: answeredAt ? new Date(answeredAt) : null,
+					createdAt: createdAt ? new Date(createdAt) : new Date(),
+				},
+			],
+			{ session: sessionFrom() },
+		);
 		return question;
 	}
 
@@ -236,7 +251,7 @@ export class MongoProductQuestionRepository implements ProductQuestionRepository
 					status: 'answered',
 				},
 			},
-			{ returnDocument: 'after' },
+			{ returnDocument: 'after', session: sessionFrom() },
 		)
 			.select('+askerEmail')
 			.lean<ProductQuestionDoc>()
@@ -245,11 +260,15 @@ export class MongoProductQuestionRepository implements ProductQuestionRepository
 	}
 
 	async updateStatus(questionId: string, status: ProductQuestion['status']): Promise<void> {
-		await ProductQuestionModel.updateOne({ _id: questionId }, { $set: { status } }).exec();
+		await ProductQuestionModel.updateOne(
+			{ _id: questionId },
+			{ $set: { status } },
+			{ session: sessionFrom() },
+		).exec();
 	}
 
 	async deleteById(questionId: string): Promise<void> {
-		await ProductQuestionModel.deleteOne({ _id: questionId }).exec();
+		await ProductQuestionModel.deleteOne({ _id: questionId }, { session: sessionFrom() }).exec();
 	}
 }
 
@@ -272,7 +291,10 @@ export const toReview = (doc: ReviewDoc): Review =>
 
 export class MongoReviewRepository implements ReviewRepository {
 	async findById(reviewId: string): Promise<Review | null> {
-		const doc = await ReviewModel.findById(reviewId).lean<ReviewDoc>().exec();
+		const doc = await ReviewModel.findById(reviewId)
+			.session(sessionFrom() ?? null)
+			.lean<ReviewDoc>()
+			.exec();
 		return doc ? toReview(doc) : null;
 	}
 
@@ -324,30 +346,27 @@ export class MongoReviewRepository implements ReviewRepository {
 	 * which is what makes "verified purchase" mean something.
 	 */
 	async hasVerifiedPurchase(input: { userId: string; productId: string }): Promise<boolean> {
-		const count = await OrderModel.countDocuments({
-			userId: input.userId,
-			'lines.productId': input.productId,
-			status: 'delivered',
-		}).exec();
-		return count > 0;
+		return (await this.findReviewableOrderId(input)) !== null;
 	}
 
 	async findReviewableOrderId(input: { userId: string; productId: string }): Promise<string | null> {
-		const order = await OrderModel.findOne({
+		const orders = await OrderModel.find({
 			userId: input.userId,
 			'lines.productId': input.productId,
 			status: 'delivered',
 		})
 			.sort({ createdAt: -1 })
-			.select('_id')
-			.lean<{ _id: string }>()
+			.select({ lines: 1 })
+			.lean<{ _id: string; lines: Order['lines'] }[]>()
 			.exec();
+		const order = orders.find(({ lines }) => orderBrought(lines, input.productId));
 		return order ? String(order._id) : null;
 	}
 
 	async findByUserAndProduct(input: { userId: string; productId: string }): Promise<Review | null> {
 		const doc = await ReviewModel.findOne({ userId: input.userId, productId: input.productId })
 			.sort({ createdAt: -1 })
+			.session(sessionFrom() ?? null)
 			.lean<ReviewDoc>()
 			.exec();
 		return doc ? toReview(doc) : null;
@@ -387,14 +406,17 @@ export class MongoReviewRepository implements ReviewRepository {
 
 	async create(review: Review): Promise<Review> {
 		const { id, moderatedAt, createdAt, ...rest } = review;
-		await ReviewModel.create([
-			{
-				_id: id,
-				...rest,
-				moderatedAt: moderatedAt ? new Date(moderatedAt) : null,
-				createdAt: createdAt ? new Date(createdAt) : new Date(),
-			},
-		]);
+		await ReviewModel.create(
+			[
+				{
+					_id: id,
+					...rest,
+					moderatedAt: moderatedAt ? new Date(moderatedAt) : null,
+					createdAt: createdAt ? new Date(createdAt) : new Date(),
+				},
+			],
+			{ session: sessionFrom() },
+		);
 		return review;
 	}
 

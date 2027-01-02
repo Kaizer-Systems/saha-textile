@@ -123,6 +123,18 @@ export function bankHolder<T extends Pick<Node, 'id' | 'parentId' | 'paysInto'>>
 	return chainOf(rows, id).find((row) => row.paysInto.length > 0) ?? null;
 }
 
+/** A row and the rows below it that take something from it: every one down to a row with its `own`. */
+export function rowsTaking<T extends Pick<Node, 'id' | 'parentId'>>(
+	rows: readonly T[],
+	id: string,
+	own: (row: T) => boolean,
+): string[] {
+	return [
+		id,
+		...rows.filter((row) => row.parentId === id && !own(row)).flatMap((row) => rowsTaking(rows, row.id, own)),
+	];
+}
+
 /** The bank account a row pays into on a day (the holder's last bank from that day or before). */
 export function bankOn(
 	rows: readonly Pick<Node, 'id' | 'parentId' | 'paysInto'>[],
@@ -267,9 +279,9 @@ export function payoutProviders<T extends Node & { merchantId: string | null; te
  * The providers whose payout file is a gateway's: every online gateway's row (one switched off, or with no bank yet,
  * still pays out what it took), then the UPI providers.
  */
-export function gatewayPayers<
-	T extends Node & { merchantId: string | null; terminalId: string | null },
->(rows: readonly T[]): { row: T; path: string[]; machines: T[] }[] {
+export function gatewayPayers<T extends Node & { merchantId: string | null; terminalId: string | null }>(
+	rows: readonly T[],
+): { row: T; path: string[]; machines: T[] }[] {
 	return [
 		...rows
 			.filter((row) => row.gateway)
@@ -372,12 +384,19 @@ function bankInstruments(banks: readonly BankChoice[], locationId: string | unde
 		.map((bank) => ({ id: bank.id, path: [bank.shortName], places: [], bankAccount: true, off: null }));
 }
 
+/** The reasons a pick is refused for; a method or an instrument that is off says why. */
+export type PickRefusal =
+	| 'payment_method_not_here'
+	| 'payment_instrument_needed'
+	| 'payment_instrument_unknown'
+	| `payment_method_${NonNullable<PaymentMethodChoice['off']>}`;
+
 /** Why a pick can't be recorded: the method isn't offered there, or the instrument isn't one of its usable ones. */
 export function pickRefusal(
 	choices: readonly PaymentMethodChoice[],
 	methodId: string,
 	instrumentId: string | null,
-): string | null {
+): PickRefusal | null {
 	const method = choices.find((choice) => choice.id === methodId);
 	if (!method) return 'payment_method_not_here';
 	if (!method.instruments.length)
@@ -401,7 +420,8 @@ export const PAYMENT_METHOD_MAX_DEPTH = 6;
 
 /**
  * F2's checks on Add and Save, in words: a row inside a method has its method's kind; a method's name is printed,
- * so it needs বাংলা too; the kind is fixed once a payment used the row; a row moves only under one of the same kind,
+ * so it needs বাংলা too; the kind is fixed once a payment used the row, and always on a method the shop came with; a row
+ * moves only under one of the same kind,
  * never under itself; only UPI, card machine and courier methods hold rows; switching on needs a bank (F6).
  */
 export function methodWriteRefusal(
@@ -427,7 +447,10 @@ export function methodWriteRefusal(
 		const place = placeRefusal(rows, write);
 		if (place) return place;
 	}
-	if (editing?.used && editing.kind !== write.kind) return 'payment_method_kind_fixed';
+	if (editing && editing.kind !== write.kind) {
+		if (editing.systemKey) return 'payment_method_kind_built_in';
+		if (editing.used) return 'payment_method_kind_fixed';
+	}
 	if (editing && !editing.parentId && write.parentId) return 'payment_method_stays_a_method';
 	if (write.on && kindNeedsBank(write.kind)) {
 		const own = editing?.paysInto.length || (!editing && write.firstBank) ? true : null;

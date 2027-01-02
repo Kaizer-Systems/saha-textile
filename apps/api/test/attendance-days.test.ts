@@ -1,10 +1,11 @@
-import type { Attendance, AttendanceDay, Employee } from '@saha-textile/contracts';
+import type { Attendance, AttendanceDay, DayChange, Employee } from '@saha-textile/contracts';
 import { WEST_BENGAL_LEAVE, daysOfMonth, monthFromDays, type LeaveType } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { PERMISSIONS_KEY } from '../src/auth/session.guard';
 import { AttendanceDaysController, AttendanceDaysService } from '../src/payroll/attendance-days';
 import { penaltyDay } from '../src/payroll/penalties';
+import { inSteps } from './steps';
 
 /**
  * Brief 26 AT1-AT3: marking one's own day at the server's time, asking for leave, a store's month for those in charge
@@ -145,6 +146,7 @@ function build(
 		rules as never,
 		monthStore as never,
 		{ get: async () => options.run ?? null } as never,
+		inSteps,
 		...(options.audited ? [audit as never] : []),
 		...(options.closed
 			? [
@@ -156,7 +158,16 @@ function build(
 				]
 			: []),
 	);
-	return { service, days, store, months, monthStore, audit };
+	const over = service.change.bind(service);
+	/** A day changed from a grid that has just been read: the change names the version the day has now. */
+	const change = async (
+		who: Parameters<typeof over>[0],
+		id: string,
+		day: string,
+		sent: DayChange & { version?: number | null },
+		now?: Date,
+	) => over(who, id, day, { version: (await days.get(id, day))?.version ?? null, ...sent }, now);
+	return { service: Object.assign(service, { change }), days, store, months, monthStore, audit };
 }
 const staff = (id: string) => ({ userId: `adm_${id}`, permissions: ['attendance.use'] }) as never;
 const manager = { userId: 'adm_manager', permissions: ['attendance.index'] } as never;
@@ -223,6 +234,13 @@ describe('marking one’s own day (AT1)', () => {
 			reason: 'Doctor',
 		});
 		expect(half[0]).toMatchObject({ version: 1, pending: { status: 'half', leaveKey: 'SL', reason: 'Doctor' } });
+		// The second answer: the request's days as they are now.
+		const days = await service.requested(asked);
+		expect(days.map((d) => [d.day, d.pending?.leaveKey])).toEqual([
+			['2026-12-03', 'SL'],
+			['2026-12-04', 'CL'],
+		]);
+		await expect(service.requested([{ id: 'priya_2026-12-30' }])).rejects.toMatchObject({ status: 404 });
 	});
 });
 
@@ -331,6 +349,67 @@ describe('a store’s month and changes to it (AT2, AT3)', () => {
 	});
 });
 
+describe('one’s own days, for somebody who may change other people’s', () => {
+	const rights = ['attendance.index', 'attendance.edit', 'attendance.approve'];
+	const priya = { userId: 'adm_priya', permissions: rights } as never;
+	const administrator = { userId: 'adm_priya', permissions: rights, administrator: true } as never;
+	const change = { status: 'present' as const, leaveKey: null, inAt: null, outAt: null, reason: 'Forgot to mark' };
+	const day = '2026-11-09';
+
+	it('a change is asked for and answered by somebody else, whoever asked for it', async () => {
+		const { service } = build();
+		expect(await service.change(priya, 'priya', day, change)).toMatchObject({
+			status: 'absent',
+			changedBy: null,
+			pending: { status: 'present', askedBy: 'adm_priya' },
+		});
+		await expect(service.decide(priya, 'priya', day, true)).rejects.toSatisfy(
+			(e) => status(e) === 403 && code(e) === 'attendance_own_request',
+		);
+		// Asked for by the manager: still not the person's own to answer, yes or no.
+		await service.change(manager, 'priya', day, change);
+		for (const yes of [true, false])
+			await expect(service.decide(priya, 'priya', day, yes)).rejects.toSatisfy(
+				(e) => status(e) === 403 && code(e) === 'attendance_own_record',
+			);
+		expect(await service.decide(accountant, 'priya', day, true)).toMatchObject({
+			status: 'present',
+			pending: null,
+		});
+		// Everyone else's day changes at once, as before.
+		expect(await service.change(priya, 'amit', day, change)).toMatchObject({ status: 'present', pending: null });
+	});
+
+	it('takes no change to them once the month is locked', async () => {
+		const month = { month: '2026-11', daysInMonth: 30, rows: [], lockedAt: '2026-12-01T06:00:00.000Z' };
+		const { service, days } = build({ month: month as unknown as Attendance, run: { status: 'draft' } });
+		await expect(service.change(priya, 'priya', day, change)).rejects.toSatisfy(
+			(e) => status(e) === 400 && code(e) === 'attendance_locked',
+		);
+		expect(days.save).not.toHaveBeenCalled();
+		expect(await service.change(priya, 'amit', day, change)).toMatchObject({ status: 'present' });
+	});
+
+	it('an Administrator’s own change applies at once, and the month marks whose row is the reader’s', async () => {
+		const { service } = build();
+		expect(await service.change(administrator, 'priya', day, change)).toMatchObject({
+			status: 'present',
+			changedBy: 'adm_priya',
+			pending: null,
+		});
+		const own = async (who: never) =>
+			(await service.grid(who, '2026-11', 'loc_gariahat', at('12:00'))).people.map((p) => [p.employeeId, p.own]);
+		expect(await own(priya)).toEqual([
+			['priya', true],
+			['amit', false],
+		]);
+		expect(await own(administrator)).toEqual([
+			['priya', false],
+			['amit', false],
+		]);
+	});
+});
+
 describe('a user with no stores, and a day changed twice', () => {
 	it('refuses a store month to a login with no stores set, and changes an existing day over its version', async () => {
 		const none = build({ access: null }).service;
@@ -346,6 +425,20 @@ describe('a user with no stores, and a day changed twice', () => {
 });
 
 describe('saving over another’s change', () => {
+	it('refuses a change made from the grid as it was read before, and keeps the day', async () => {
+		const { service, days, store } = build();
+		const change = { status: 'present' as const, leaveKey: null, inAt: null, outAt: null, reason: 'First check' };
+		const stale = (version: number | null) =>
+			service.change(accountant, 'amit', '2026-11-12', { ...change, status: 'absent', version });
+		const refused = (e: unknown) => status(e) === 409 && code(e) === 'attendance_day_changed';
+		await expect(stale(0)).rejects.toSatisfy(refused);
+		await service.change(accountant, 'amit', '2026-11-12', change);
+		const kept = [...store.values()];
+		await expect(stale(null)).rejects.toSatisfy(refused);
+		expect([[...store.values()], days.save.mock.calls.length]).toEqual([kept, 1]);
+		expect(kept[0]).not.toHaveProperty('pending.version');
+	});
+
 	it('answers 409 for a day changed meanwhile, and passes any other failure on', async () => {
 		const conflict = build({ saveFails: new Error('attendance_day_changed') }).service;
 		await expect(conflict.markIn(staff('priya'))).rejects.toSatisfy((e) => status(e) === 409);
@@ -536,6 +629,39 @@ describe('locking the month from the days (AT2)', () => {
 		const broken = build({ monthSaveFails: new Error('disk full'), access: { maySeeAll: true } }).service;
 		await answerRest(broken);
 		await expect(broken.lock(accountant, '2026-11')).rejects.toThrow('disk full');
+	});
+});
+
+describe('a month locked between the reading and the saving', () => {
+	/** Open until the step that saves has the month's turn: whoever had it before has locked the month. */
+	const locksMeanwhile = (made: ReturnType<typeof build>) => {
+		const takeTurns = async () => void made.monthStore.get.mockResolvedValue(NOV());
+		Reflect.set(made.service, 'turns', { takeTurns });
+		return made;
+	};
+	const leave = { leaveKey: 'CL', from: '2026-11-26', to: '2026-11-26', half: false, reason: '' };
+	const saves: [string, (service: AttendanceDaysService) => Promise<unknown>][] = [
+		['a mark in', (service) => service.markIn(staff('priya'), at('10:00'))],
+		['leave asked for', (service) => service.askLeave(staff('priya'), leave, at('09:00'))],
+		['leave given for somebody', (service) => service.leaveForOther(accountant, 'amit', leave, at('09:00'))],
+		['a second lock', (service) => service.lock(accountant, '2026-11', new Date('2026-12-01T05:00:00Z'))],
+	];
+	it.each(saves)('refuses %s', async (_what, save) => {
+		const { service, days, monthStore } = locksMeanwhile(build({ access: { maySeeAll: true } }));
+		await expect(save(service)).rejects.toSatisfy((e) => code(e) === 'attendance_locked');
+		expect(days.save).not.toHaveBeenCalled();
+		expect(monthStore.save).not.toHaveBeenCalled();
+	});
+
+	it('refuses a mark out', async () => {
+		const made = build();
+		const { service, days } = made;
+		await service.markIn(staff('priya'), at('10:00'));
+		locksMeanwhile(made);
+		await expect(service.markOut(staff('priya'), at('19:00'))).rejects.toSatisfy(
+			(e) => code(e) === 'attendance_locked',
+		);
+		expect(days.save).toHaveBeenCalledOnce();
 	});
 });
 

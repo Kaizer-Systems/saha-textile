@@ -71,7 +71,10 @@ async function prepared(extraDays?: typeof EXTRA_DAYS): Promise<PayrollRow> {
 		{} as never,
 		{} as never,
 		{ append: async () => undefined } as never,
-		{ forMonth: async () => rulesOf(BUILT_IN_PAYROLL_RULES) } as never,
+		{
+			forMonth: async () => rulesOf(BUILT_IN_PAYROLL_RULES),
+			usedBy: async () => rulesOf(BUILT_IN_PAYROLL_RULES),
+		} as never,
 		{ list: async () => [{ id: 'loc_bar', stateCode: '19' }] } as never,
 		{ issue: async () => 'PS/26-27/000001' } as never,
 	);

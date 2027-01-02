@@ -4,7 +4,7 @@
 >
 	<div class="d-flex justify-content-between align-items-start mb-3 flex-wrap gap-2">
 		<p class="text-muted mb-0">{{ 'co_intro' | transloco }}</p>
-		@if (canEdit()) {
+		@if (canEdit() && form()) {
 		<button
 			type="button"
 			class="btn btn-theme"
@@ -12,7 +12,7 @@
 			[disabled]="saving() || problems().length > 0 || dayRefused()"
 			(click)="save()"
 		>
-			{{ (booksSetUp() ? 'save' : 'co_save_set_up') | transloco }}
+			{{ (setsUpBooks() ? 'co_save_set_up' : 'save') | transloco }}
 		</button>
 		}
 	</div>
@@ -31,11 +31,11 @@
 					>
 						<div class="d-flex align-items-center mb-1 gap-2">
 							<input
-								class="form-check-input"
+								class="form-check-input flex-shrink-0"
 								type="radio"
 								name="co_kind"
 								[checked]="f.kind === kind"
-								[disabled]="!canEdit() || booksSetUp()"
+								[disabled]="!canEdit() || kindStays()"
 								(change)="pickKind(kind)"
 							/>
 							<b>{{ 'co_kind_' + kind | transloco }}</b>
@@ -49,7 +49,7 @@
 					<label class="d-block h-100 rounded border p-3 opacity-50">
 						<div class="d-flex align-items-center mb-1 gap-2">
 							<input
-								class="form-check-input"
+								class="form-check-input flex-shrink-0"
 								type="radio"
 								disabled
 							/>
@@ -72,18 +72,11 @@
 					{{ 'co_opens_charts' | transloco }}: @for (c of o.charts; track c.code) { {{ c.name }} v{{ c.version
 					}}@if (!$last) { + } } · {{ 'co_opens_reports' | transloco: { count: o.reports.length } }} · {{
 					'co_opens_tax_rules' | transloco }}: @for (r of o.taxRules; track r.code) { {{ 'co_opens_rule' |
-					transloco: { name: r.name, count: r.entries } }}@if (!$last) { , } }
+					transloco: { name: r.name, count: r.entries } }}{{ $last ? '' : ',' }} }
 				</small>
 				<small class="text-muted d-block mt-1">{{ 'co_opens_locked' | transloco: { count: o.locked } }}</small>
-				@if (o.booksSetUp) {
+				@if (kindStays()) {
 				<small class="text-muted d-block mt-1">{{ 'co_kind_locked' | transloco }}</small>
-				<a
-					class="btn btn-outline btn-sm mt-2"
-					id="co_convert"
-					routerLink="/setting/company/convert"
-				>
-					{{ 'co_convert' | transloco }}
-				</a>
 				}
 			</div>
 			}
@@ -97,6 +90,7 @@
 					<div class="title-header option-title">
 						<h5>{{ 'co_business' | transloco }}</h5>
 					</div>
+					<p class="help-text mb-3">{{ 'one_typed_here' | transloco }}</p>
 					<div class="row g-3">
 						<div class="col-md-6">
 							<label
@@ -113,6 +107,11 @@
 								[ngModel]="f.legalName"
 								(ngModelChange)="set('legalName', $event)"
 							/>
+							@if (names.data()?.since; as since) {
+							<small class="help-text d-block">
+								{{ 'names_since' | transloco: { day: (since | shortDate) } }}
+							</small>
+							}
 						</div>
 						<div class="col-md-6">
 							<label
@@ -130,6 +129,69 @@
 								(ngModelChange)="set('tradeName', $event)"
 							/>
 						</div>
+						@if (names.data()?.rows; as rows) { @if (rows.length) {
+						<!-- What papers of an earlier day carry, and a name that takes over by itself on its day. -->
+						<div
+							class="col-12"
+							id="co_names"
+						>
+							<h6 class="mb-2">{{ 'names_earlier' | transloco }}</h6>
+							<div class="table-responsive datatable-wrapper border-table">
+								<table class="all-package theme-table no-footer table">
+									<thead>
+										<tr>
+											<th class="holds-name text-start">{{ 'names_name' | transloco }}</th>
+											<th class="holds-date text-start">{{ 'gst_from' | transloco }}</th>
+											<th class="holds-date text-start">{{ 'location_to' | transloco }}</th>
+											<th class="holds-label text-start">{{ 'names_who' | transloco }}</th>
+											<th class="holds-actions"></th>
+										</tr>
+									</thead>
+									<tbody>
+										@for (row of rows; track row.id) {
+										<tr>
+											<td class="text-start">
+												@if (row.next) {
+												<b>{{ row.names.join(' · ') }}</b>
+												<small class="text-muted d-block">{{ 'names_next' | transloco }}</small>
+												} @else { {{ row.names.join(' · ') }} }
+											</td>
+											<td class="text-start text-nowrap">
+												@if (row.from; as day) { {{ day | shortDate }} }
+											</td>
+											<td class="text-start text-nowrap">
+												@if (row.to; as day) { {{ day | shortDate }} }
+											</td>
+											<td class="text-start">
+												{{ row.by }}
+												<small class="text-muted d-block">{{ row.at | shortDateTime }}</small>
+											</td>
+											<td>
+												@if (row.next && canEdit()) {
+												<ul>
+													<li>
+														<a
+															href="javascript:void(0)"
+															role="button"
+															[title]="'ship_undo' | transloco"
+															(click)="undoNames(row.id)"
+														>
+															<i
+																class="ri-arrow-go-back-line"
+																aria-hidden="true"
+															></i>
+														</a>
+													</li>
+												</ul>
+												}
+											</td>
+										</tr>
+										}
+									</tbody>
+								</table>
+							</div>
+						</div>
+						} }
 						<div class="col-md-3">
 							<label
 								class="form-label-title"
@@ -209,7 +271,7 @@
 								(ngModelChange)="set('udyam', text($event))"
 							/>
 						</div>
-						<div class="col-md-4">
+						<div class="col-md-4 col-xl-6 col-xxl-4">
 							<label
 								class="form-label-title"
 								for="co_fy"
@@ -228,7 +290,7 @@
 								}
 							</select>
 						</div>
-						<div class="col-md-4">
+						<div class="col-md-4 col-xl-6 col-xxl-4">
 							<label
 								class="form-label-title"
 								for="co_books_start"
@@ -678,7 +740,7 @@
 					<h6>{{ 'co_directors' | transloco }}</h6>
 					@for (d of f.directors; track d.id) {
 					<div class="row g-2 align-items-end mb-2">
-						<div class="col-md-4">
+						<div class="col-md-6">
 							<input
 								class="form-control"
 								[attr.aria-label]="'co_director' | transloco"
@@ -688,7 +750,7 @@
 								(ngModelChange)="patchDirector(d.id, { name: $event })"
 							/>
 						</div>
-						<div class="col-md-2">
+						<div class="col-md-6">
 							<input
 								class="form-control"
 								placeholder="DIN"
@@ -697,7 +759,7 @@
 								(ngModelChange)="patchDirector(d.id, { din: $event.trim() })"
 							/>
 						</div>
-						<div class="col-md-3">
+						<div class="col-md-5">
 							<app-date-box
 								field="company.directorSince"
 								[boxId]="'co_since_' + d.id"
@@ -710,7 +772,7 @@
 								[disabled]="!canEdit()"
 							/>
 						</div>
-						<div class="col-md-2">
+						<div class="col-md-5">
 							<select
 								class="form-select"
 								[attr.aria-label]="'co_paid_as' | transloco"
@@ -723,7 +785,7 @@
 								<option value="sitting_fees">{{ 'co_paid_sitting' | transloco }}</option>
 							</select>
 						</div>
-						<div class="col-md-1">
+						<div class="col-md-2">
 							@if (canEdit()) {
 							<button
 								type="button"
@@ -883,6 +945,7 @@
 					}
 				</div>
 			</div>
+			<app-company-turnover [locked]="edited()" />
 		</div>
 		<div class="col-xl-4">
 			@if (effects(); as fx) {

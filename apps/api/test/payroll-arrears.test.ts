@@ -105,7 +105,7 @@ function payroll(month: string, earlier: PayrollRun[], rules = RULES) {
 		{} as never,
 		{} as never,
 		{ append: async () => undefined } as never,
-		{ forMonth: async () => rules } as never,
+		{ forMonth: async () => rules, usedBy: async () => rules } as never,
 		{ list: async () => [{ id: 'loc_kolkata', stateCode: '19' }] } as never,
 		{ issue: async () => 'PS/26-27/000001' } as never,
 	);
@@ -235,6 +235,7 @@ describe('arrears on the payslip (SR4)', () => {
 		);
 		const none = JSON.stringify(
 			payslipData({
+				month: '2026-11',
 				row: { ...row, arrearsPaise: undefined, arrearsFor: undefined },
 				earlier: [],
 				employee: PEOPLE[0],

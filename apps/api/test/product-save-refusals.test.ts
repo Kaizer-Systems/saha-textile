@@ -1,5 +1,11 @@
 import { ForbiddenException, type HttpException } from '@nestjs/common';
-import { type Category, Product, ProductMerchandisingWrite, ProductVariant } from '@saha-textile/contracts';
+import {
+	type Category,
+	Product,
+	ProductMerchandisingWrite,
+	ProductOptionGroup,
+	ProductVariant,
+} from '@saha-textile/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
 import { CatalogService } from '../src/catalog/catalog.service';
@@ -7,6 +13,7 @@ import { ProductBuilderService } from '../src/catalog/product-builder.service';
 import type { ProductRights } from '../src/catalog/product-rights';
 import { TaxonomyService } from '../src/catalog/taxonomy.service';
 import { LanguageStore } from '../src/languages/language-store';
+import { changeThrough } from './change-through';
 
 /**
  * What a save of the catalogue refuses, and what else moves with it: prices and the live state for someone without the
@@ -96,16 +103,22 @@ interface Shelf {
 	templates?: string[];
 	tags?: boolean;
 	category?: Partial<Category> | null;
+	/** The categories that are still there; every one by default. */
+	categories?: string[];
+	/** The values the colour attribute still has; without them no attributes are kept. */
+	colours?: string[];
 }
 
 function shop(shelf: Shelf = {}) {
 	let stored = shelf.product ?? product();
 	const templates = new Set(shelf.templates ?? []);
+	const save = vi.fn(async (saved: Product) => (stored = saved));
 	const products = {
 		findById: vi.fn(async (id: string) => (id === stored.id ? stored : null)),
 		findBySlug: vi.fn(async (slug: string) => (slug === stored.slug ? stored : null)),
 		list: vi.fn(async (_query: Record<string, unknown>) => ({ items: [], total: 0, page: 1, pageSize: 20 })),
-		save: vi.fn(async (saved: Product) => (stored = saved)),
+		save,
+		change: changeThrough(save),
 	};
 	const variants = {
 		listForProduct: vi.fn(async () => shelf.variants ?? [variant('var_a')]),
@@ -121,13 +134,29 @@ function shop(shelf: Shelf = {}) {
 		idsNamed: vi.fn(async (_text: string) => ['ptag_puja']),
 		changeOnProduct: vi.fn(async () => true),
 	};
+	const categories = {
+		findById: async () => shelf.category ?? null,
+		tree: async () => [],
+		hold: vi.fn(async (ids: readonly string[]) => ids.filter((id) => shelf.categories?.includes(id) ?? true)),
+	};
+	const attributes = {
+		hold: vi.fn(async (_codes: readonly string[]) => undefined),
+		listAll: async () => [],
+		listByCodes: vi.fn(async () => [
+			{
+				code: 'colour',
+				label: { en: 'Shade' },
+				terms: (shelf.colours ?? []).map((code) => ({ code, label: { en: `${code} now` } })),
+			},
+		]),
+	};
 	const hsnRates = { refuseUnratedSave: vi.fn(async (_before: object, _after: object) => undefined) };
 	const sales = { changed: vi.fn(async () => undefined) };
 	const search = { indexProducts: vi.fn(), removeProduct: vi.fn(async (_id: string) => undefined) };
 	const none = null as never;
 	const service = new CatalogService(
 		products as never,
-		{ findById: async () => shelf.category ?? null, tree: async () => [] } as never,
+		categories as never,
 		variants as never,
 		{} as never,
 		(shelf.templates ? addons : null) as never,
@@ -139,7 +168,7 @@ function shop(shelf: Shelf = {}) {
 		none,
 		search as never,
 		none,
-		none,
+		(shelf.colours ? attributes : null) as never,
 		none,
 		none,
 		none,
@@ -154,7 +183,7 @@ function shop(shelf: Shelf = {}) {
 		(shelf.tags === false ? null : tags) as never,
 		sales as never,
 	);
-	return { service, products, variants, addons, tags, hsnRates, sales, search };
+	return { service, products, variants, addons, tags, categories, attributes, hsnRates, sales, search };
 }
 const refusal = (work: Promise<unknown>) =>
 	work.then(
@@ -287,6 +316,81 @@ describe('what a save checks and holds', () => {
 		expect(products.save.mock.lastCall?.[0]).toMatchObject({ categoryIds: ['cat_cotton'] });
 	});
 
+	it('holds the categories it is newly filed in, each once, and refuses one that is gone', async () => {
+		const into = (...categoryIds: string[]) => form({ content: content({ categoryIds }) });
+		const { service, products, categories } = shop({ categories: ['cat_silk', 'cat_cotton'] });
+		await service.updateMerchandising('prd_1', into('cat_silk'), 'adm_1');
+		expect(categories.hold).not.toHaveBeenCalled();
+		await service.updateMerchandising('prd_1', into('cat_silk', 'cat_cotton', 'cat_cotton'), 'adm_1');
+		expect(categories.hold.mock.calls.map(([ids]) => ids)).toEqual([['cat_cotton']]);
+		products.save.mockClear();
+		await expect(service.updateMerchandising('prd_1', into('cat_silk', 'cat_gone'), 'adm_1')).rejects.toMatchObject(
+			{ response: { issues: [{ path: 'categoryIds', code: 'product_category_missing' }] } },
+		);
+		expect(products.save).not.toHaveBeenCalled();
+	});
+
+	describe('with options', () => {
+		const colours = (...codes: string[]): ProductOptionGroup[] => [
+			ProductOptionGroup.parse({
+				attributeCode: 'colour',
+				label: { en: 'Colour' },
+				semanticRole: 'filter_only',
+				displayStyle: 'rectangle',
+				terms: codes.map((code) => ({ code, label: { en: code } })),
+			}),
+		];
+		const saved = (groups: ProductOptionGroup[]) => form({ content: content({ optionGroups: groups }) });
+		const names = (row: Product | undefined) =>
+			row?.optionGroups.map((group) => [group.label.en, ...group.terms.map((term) => term.label.en)]);
+
+		it('asks nothing of the attributes when the form left the options alone', async () => {
+			const { service, products, attributes } = shop({
+				product: product({ optionGroups: colours('red') }),
+				colours: ['red'],
+			});
+			await service.updateMerchandising('prd_1', saved(colours('red')), 'adm_1');
+			expect(attributes.listByCodes).not.toHaveBeenCalled();
+			expect(names(products.save.mock.lastCall?.[0])).toEqual([['Colour', 'red']]);
+		});
+
+		it('takes the names the attribute has now, and holds it only when the product offers something new of it', async () => {
+			const { service, products, attributes } = shop({
+				product: product({ optionGroups: colours('red', 'blue') }),
+				colours: ['red', 'blue', 'green'],
+			});
+			await service.updateMerchandising('prd_1', saved(colours('blue')), 'adm_1');
+			expect(names(products.save.mock.lastCall?.[0])).toEqual([['Shade', 'blue now']]);
+			await service.updateMerchandising('prd_1', saved(colours('blue', 'green')), 'adm_1');
+			expect(names(products.save.mock.lastCall?.[0])).toEqual([['Shade', 'blue now', 'green now']]);
+			expect(attributes.hold.mock.calls.map(([codes]) => codes)).toEqual([[], ['colour']]);
+		});
+
+		it('refuses a value its attribute no longer has, by name, and saves nothing', async () => {
+			const { service, products } = shop({ colours: ['red'] });
+			expect(
+				await refusal(service.updateMerchandising('prd_1', saved(colours('red', 'green')), 'adm_1')),
+			).toEqual({
+				status: 400,
+				code: 'product_value_missing',
+				field: 'optionGroups',
+				params: { attribute: 'Shade', value: 'green' },
+			});
+			expect(products.save).not.toHaveBeenCalled();
+		});
+
+		it('gives a copy the names of now, each attribute held, and leaves out no value that is gone', async () => {
+			const row = product({ optionGroups: colours('red', 'green') });
+			const { service, attributes } = shop({ product: row, colours: ['red'] });
+			expect(names({ ...row, optionGroups: await service.optionsToCopy(row) })).toEqual([
+				['Shade', 'red now', 'green'],
+			]);
+			expect(attributes.hold.mock.calls.map(([codes]) => codes)).toEqual([['colour']]);
+			// With no attributes kept, the copy has what the product has.
+			expect(await shop().service.optionsToCopy(row)).toEqual(row.optionGroups);
+		});
+	});
+
 	it('knows whether a template is still there; with no template store nothing is missing', async () => {
 		const { service } = shop({ templates: ['blouse'] });
 		expect(await service.hasAddonTemplate('blouse')).toBe(true);
@@ -303,11 +407,12 @@ describe('tags and prices beside a save', () => {
 	});
 
 	it('reads the sale prices again before the moved products go to search', async () => {
-		const { service, sales, search } = shop();
+		const { service, sales, search, products } = shop();
+		products.list.mockResolvedValue({ items: [product()] as never[], total: 1, page: 1, pageSize: 1 });
 		const order: string[] = [];
 		sales.changed.mockImplementation(async () => void order.push('sale prices'));
 		search.indexProducts.mockImplementation(async () => void order.push('search'));
-		await service.pricesMoved([product()]);
+		await service.pricesMoved(['prd_1']);
 		expect(order).toEqual(['sale prices', 'search']);
 	});
 
@@ -358,16 +463,19 @@ describe('a set in the builder', () => {
 		const catalog = {
 			getProduct: async () => set,
 			record: vi.fn(async () => undefined),
-			syncSearch: vi.fn(async () => undefined),
+			syncSaved: vi.fn(async () => undefined),
 			inTransaction: async (write: () => Promise<void>) => write(),
 			askForSets: vi.fn(async () => undefined),
+			followAddresses: vi.fn(async () => undefined),
 			mainCategoryOf: async () => ({ hsnCode: '5007' }),
 			hasAddonTemplate: vi.fn(async (_code: string) => false),
 		};
-		const products = { save: vi.fn(async (saved: unknown) => saved) };
+		const save = vi.fn(async (saved: unknown) => saved);
+		const products = { save, change: changeThrough(save) };
 		const bundles = {
 			findByProductId: async () => bundle,
 			save: vi.fn(async (saved: unknown) => saved),
+			putLive: vi.fn(async () => undefined),
 		};
 		const image = { derivatives: ['thumb', 'card', 'gallery'].map((role) => ({ role })), text: { alt: both } };
 		const service = new ProductBuilderService(
@@ -384,7 +492,7 @@ describe('a set in the builder', () => {
 	it('goes on the shop beside a product that is live already, which is not written or recorded again', async () => {
 		const { service, catalog, products, bundles } = builder(kit(), { id: 'bnd_1', status: 'draft' });
 		expect(await service.goLive('bridal-set', 'adm_1')).toEqual({ live: true, gaps: [] });
-		expect(bundles.save).toHaveBeenCalledWith({ id: 'bnd_1', status: 'live' });
+		expect(bundles.putLive).toHaveBeenCalledWith('bnd_1', undefined);
 		expect(catalog.askForSets).toHaveBeenCalledWith('prd_set');
 		expect(products.save).not.toHaveBeenCalled();
 		expect(catalog.record).not.toHaveBeenCalled();
@@ -460,10 +568,12 @@ describe('categories and attributes', () => {
 			slug: 'silk',
 			parentId: null,
 			alsoUnder: [],
+			expectedUpdatedAt: null,
 			...over,
 		}) as never;
 	const attribute = (code: string) =>
 		({
+			expectedUpdatedAt: null,
 			code,
 			label: both,
 			defaultRole: 'filter_only',
@@ -480,13 +590,21 @@ describe('categories and attributes', () => {
 		const hsnRates = { categoryNote: vi.fn(async (_category: object) => note) };
 		const service = new TaxonomyService(
 			{
-				inTransaction: async (work: () => Promise<void>) => work(),
+				inTransaction: async (work: () => Promise<unknown>) => work(),
 				record: async () => undefined,
-				dropLeftBehindSwatches: async () => undefined,
+				askForSearch: async () => undefined,
+				searchNow: async () => undefined,
+				pricesMoved: async () => undefined,
+				keepLeftBehindSwatches: async () => [],
+				sendMediaJobs: async () => undefined,
+				followAddresses: async () => undefined,
 			} as never,
 			{
 				findById: async () => category,
 				findBySlug: async () => category,
+				tree: async () => [category],
+				hold: async () => undefined,
+				savePlaces: async () => undefined,
 				save: async (saved: unknown) => saved,
 			} as never,
 			{
@@ -497,7 +615,12 @@ describe('categories and attributes', () => {
 				save: async (saved: unknown) => saved,
 			} as never,
 			attributes as never,
-			{ list: async () => ({ items: [], total: 0 }), listByMainCategory: async () => [] } as never,
+			{
+				list: async () => ({ items: [], total: 0 }),
+				listByMainCategory: async () => [],
+				valuesOffered: async () => [],
+			} as never,
+			{ ask: async () => undefined, next: async () => null } as never,
 			{} as never,
 			null,
 			null,

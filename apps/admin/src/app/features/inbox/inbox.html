@@ -160,25 +160,22 @@
 				<div class="inbox-field">
 					<span>{{ 'inbox_search_size' | transloco }}</span>
 					<div class="d-flex gap-2">
-						<select
-							class="form-select"
+						<select2
+							class="custom-select keep-case w-100"
 							id="inbox_search_size_op"
-							[attr.aria-label]="'inbox_search_size' | transloco"
-							(change)="setSearchField('sizeOp', $any($event.target).value)"
+							[title]="'inbox_search_size' | transloco"
+							[value]="f.sizeOp"
+							(update)="setSearchField('sizeOp', $any($event.value))"
 						>
-							<option
+							<ng-option
 								value="larger"
-								[selected]="f.sizeOp === 'larger'"
-							>
-								{{ 'inbox_search_larger' | transloco }}
-							</option>
-							<option
+								[label]="'inbox_search_larger' | transloco"
+							/>
+							<ng-option
 								value="smaller"
-								[selected]="f.sizeOp === 'smaller'"
-							>
-								{{ 'inbox_search_smaller' | transloco }}
-							</option>
-						</select>
+								[label]="'inbox_search_smaller' | transloco"
+							/>
+						</select2>
 						<input
 							class="form-control inbox-size"
 							type="number"
@@ -188,81 +185,79 @@
 							[value]="f.size"
 							(input)="setSearchField('size', $any($event.target).value)"
 						/>
-						<select
-							class="form-select inbox-unit"
+						<select2
+							class="custom-select keep-case inbox-unit w-100"
 							id="inbox_search_size_unit"
-							[attr.aria-label]="'inbox_search_size' | transloco"
-							(change)="setSearchField('sizeUnit', $any($event.target).value)"
+							[title]="'inbox_search_size' | transloco"
+							[value]="f.sizeUnit"
+							(update)="setSearchField('sizeUnit', $any($event.value))"
 						>
-							<option
+							<ng-option
 								value="MB"
-								[selected]="f.sizeUnit === 'MB'"
-							>
-								MB
-							</option>
-							<option
+								label="MB"
+							/>
+							<ng-option
 								value="KB"
-								[selected]="f.sizeUnit === 'KB'"
-							>
-								KB
-							</option>
-						</select>
+								label="KB"
+							/>
+						</select2>
 					</div>
 				</div>
 				<div class="inbox-field">
 					<span>{{ 'inbox_search_within' | transloco }}</span>
-					<div class="d-flex gap-2">
-						<select
-							class="form-select"
-							id="inbox_search_within"
-							[attr.aria-label]="'inbox_search_within' | transloco"
-							(change)="setSearchField('within', $any($event.target).value)"
-						>
-							@for (option of withinOptions; track option) {
-							<option
-								[value]="option"
-								[selected]="f.within === option"
+					<div class="row g-2">
+						<div class="col-sm-5 col-lg-12 col-xxl-5">
+							<select2
+								class="custom-select keep-case h-100"
+								id="inbox_search_within"
+								[title]="'inbox_search_within' | transloco"
+								[value]="f.within"
+								(update)="setSearchField('within', $any($event.value))"
 							>
-								{{ 'inbox_within_' + option | transloco }}
-							</option>
-							}
-						</select>
-						<app-date-box
-							class="flex-grow-1"
-							boxId="inbox_search_date"
-							field="inboxSearch.date"
-							[label]="'inbox_search_date' | transloco"
-							[value]="f.date"
-							(valueChange)="setSearchField('date', $event)"
-						/>
+								@for (option of withinOptions; track option) {
+								<ng-option
+									[value]="option"
+									[label]="'inbox_within_' + option | transloco"
+								/>
+								}
+							</select2>
+						</div>
+						<div class="col-sm-7 col-lg-12 col-xxl-7">
+							<app-date-box
+								boxId="inbox_search_date"
+								field="inboxSearch.date"
+								[label]="'inbox_search_date' | transloco"
+								[value]="f.date"
+								(valueChange)="setSearchField('date', $event)"
+							/>
+						</div>
 					</div>
 				</div>
 				<label
 					class="inbox-field"
 					for="inbox_search_in"
+					id="inbox_search_in_label"
 				>
 					<span>{{ 'inbox_search_in' | transloco }}</span>
-					<select
-						class="form-select"
+					<select2
+						class="custom-select keep-case"
 						id="inbox_search_in"
-						(change)="setSearchField('searchIn', $any($event.target).value)"
+						ariaLabelledby="inbox_search_in_label"
+						[value]="f.searchIn"
+						(update)="setSearchField('searchIn', $any($event.value))"
 					>
 						@for (place of searchPlaces; track place) {
-						<option
+						<ng-option
 							[value]="place"
-							[selected]="f.searchIn === place"
-						>
-							{{ 'inbox_search_in_' + place | transloco }}
-						</option>
+							[label]="'inbox_search_in_' + place | transloco"
+						/>
 						} @for (label of labelLists().labels; track label.id) {
-						<option
+						<ng-option
 							[value]="'label:' + label.name"
-							[selected]="f.searchIn === 'label:' + label.name"
-						>
-							{{ label.name }}
-						</option>
+							[label]="label.name"
+						/>
 						}
-					</select>
+					</select2>
 				</label>
 				<div class="inbox-field">
 					<span></span>
@@ -2241,20 +2236,26 @@
 		<label
 			class="form-label-title"
 			for="inbox_reply_scope"
+			id="inbox_reply_scope_label"
 		>
 			{{ 'inbox_reply_scope' | transloco }}
 		</label>
-		<select
-			class="form-select mb-3"
+		<select2
+			class="custom-select keep-case d-block mb-3"
 			id="inbox_reply_scope"
+			ariaLabelledby="inbox_reply_scope_label"
 			[value]="edit.scope"
-			(change)="editReply('scope', $any($event.target).value)"
+			(update)="editReply('scope', $any($event.value))"
 		>
-			<option value="personal">{{ 'inbox_reply_scope_personal' | transloco }}</option>
-			<option value="shared">
-				{{ 'inbox_reply_scope_shared' | transloco: { address: mailbox()?.address } }}
-			</option>
-		</select>
+			<ng-option
+				value="personal"
+				[label]="'inbox_reply_scope_personal' | transloco"
+			/>
+			<ng-option
+				value="shared"
+				[label]="'inbox_reply_scope_shared' | transloco: { address: mailbox()?.address }"
+			/>
+		</select2>
 		}
 		<label
 			class="form-label-title"
@@ -2296,7 +2297,7 @@
 				type="button"
 				class="btn btn-md btn-theme fw-bold"
 				id="inbox_reply_save"
-				[disabled]="!edit.title.trim() || !edit.body.trim()"
+				[disabled]="replySaving() || !edit.title.trim() || !edit.body.trim()"
 				(click)="saveReply()"
 			>
 				{{ 'save' | transloco }}

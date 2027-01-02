@@ -24,7 +24,6 @@ import {
 	billRateFor,
 	EITHER_RATE_NOTE,
 	eitherRateArguable,
-	booksClosedProblem,
 	computePurchaseEntry,
 	entryDateWarnings,
 	entryDueOn,
@@ -46,7 +45,7 @@ import {
 import { hsnRates } from '../gst/gst-law-entries';
 import { blockedReason } from './purchase-items.service';
 import { PurchaseLocations } from './purchase-locations';
-import { PurchasingSupport, missing, refuse, refuseProblem } from './purchasing-support';
+import { PurchasingSupport, missing, refuse } from './purchasing-support';
 import { SupplierBills } from './supplier-bills';
 
 export interface BuiltEntry {
@@ -102,12 +101,8 @@ export class PurchaseEntryBuilder {
 				{ supplier: supplier.legalName },
 			);
 		}
+		// A draft keeps the days it is given (ruling 26): posting judges them, by the date rules and the month locks.
 		const today = this.support.today();
-		const closed = booksClosedProblem([write.billDate, write.goodsReceivedOn], settings.booksClosedUpTo);
-		if (closed) throw refuseProblem(closed, 'billDate');
-		if (write.goodsReceivedOn > today) {
-			throw refuse('received_in_future', 'Goods cannot be received on a day still to come.', 'goodsReceivedOn');
-		}
 
 		const order = write.purchaseOrderId ? await this.orders.findById(write.purchaseOrderId) : null;
 		if (write.purchaseOrderId && !order) throw missing('Purchase order');

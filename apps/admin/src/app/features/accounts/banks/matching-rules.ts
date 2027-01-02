@@ -3,6 +3,7 @@ import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { BANK_KEYS, BanksGateway } from '@core/accounts/banks.gateway';
@@ -14,12 +15,13 @@ import { HasPermissionDirective } from '@shared/directives/has-permission.direct
 import { GATEWAY_NAMES, TOP_UP_GATEWAYS } from './gateway-names';
 import { statementProblem } from './statement-import';
 
-import type { MatchRule, MatchRuleWrite, MatchThen, PaymentGatewayId } from '@saha-textile/contracts';
+import type { MatchRule, MatchRuleSave, MatchRuleWrite, MatchThen, PaymentGatewayId } from '@saha-textile/contracts';
 
 /** What a rule of words can do (BA10 Add rule). */
 export const WORD_THENS: readonly MatchThen[] = ['bank_charge', 'interest', 'leave'];
 
-const writeOf = (rule: MatchRule): MatchRuleWrite => ({
+/** What a save of this rule sends: it names the copy the page shows. */
+const writeOf = (rule: MatchRule): MatchRuleSave => ({
 	id: rule.id,
 	when: rule.when,
 	words: rule.words,
@@ -28,6 +30,7 @@ const writeOf = (rule: MatchRule): MatchRuleWrite => ({
 	gstPercent: rule.gstPercent,
 	gateway: rule.gateway,
 	on: rule.on,
+	expectedUpdatedAt: rule.updatedAt,
 });
 
 /**
@@ -43,7 +46,7 @@ export const THEN_CHOICES: readonly string[] = [...WORD_THENS, ...TOP_UP_GATEWAY
  */
 @Component({
 	selector: 'app-matching-rules',
-	imports: [PageWrapper, TranslocoModule, FormsModule, HasPermissionDirective],
+	imports: [PageWrapper, TranslocoModule, FormsModule, HasPermissionDirective, Select2, Select2OptionDirective],
 	templateUrl: './matching-rules.html',
 })
 export class MatchingRulesPage {
@@ -62,7 +65,7 @@ export class MatchingRulesPage {
 		() => this.rules.data()?.find((rule) => rule.then === 'bank_charge')?.lawGstPercent ?? null,
 	);
 	/** The rule in the form above the table, when one is being added or changed. */
-	readonly editing = signal<MatchRuleWrite | null>(null);
+	readonly editing = signal<MatchRuleSave | null>(null);
 	readonly wordsText = signal('');
 	readonly busy = signal(false);
 
@@ -126,6 +129,7 @@ export class MatchingRulesPage {
 			gstPercent: null,
 			gateway: null,
 			on: true,
+			expectedUpdatedAt: null,
 		});
 		this.wordsText.set('');
 	}
@@ -158,10 +162,14 @@ export class MatchingRulesPage {
 		return this.saveRule({ ...writeOf(rule), on: !rule.on });
 	}
 
-	private async saveRule(write: MatchRuleWrite): Promise<boolean> {
+	private async saveRule(write: MatchRuleSave): Promise<boolean> {
 		this.busy.set(true);
 		try {
-			await firstValueFrom(this.gateway.saveRule(write));
+			const saved = await firstValueFrom(this.gateway.saveRule(write));
+			// A rule switched on or off in the table while its form is open: the form goes on from it.
+			this.editing.update((rule) =>
+				rule && rule.id === saved.id ? { ...rule, on: saved.on, expectedUpdatedAt: saved.updatedAt } : rule,
+			);
 			this.notifier.showSuccess(this.transloco.translate('bank_rule_saved'));
 			await this.queries.invalidateQueries({ queryKey: BANK_KEYS.rules });
 			return true;

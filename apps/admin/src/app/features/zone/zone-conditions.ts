@@ -1,6 +1,7 @@
 import { Component, computed, input, output } from '@angular/core';
 
 import { TranslocoModule } from '@jsverse/transloco';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 
 import { ZONE_FIELDS, ZONE_FIELD_TYPES, ZONE_OPERATORS, newZoneCondition, newZoneGroup } from '@core/zones/zone-blocks';
 
@@ -53,57 +54,55 @@ export function startValue(field: ZoneField, op: ZoneOperator): ZoneConditionVal
 					<span class="srb-kw">
 						{{ (i === 0 ? 'zone_if' : g.join === 'all' ? 'zone_and' : 'zone_or') | transloco }}
 					</span>
-					<select
-						class="form-select"
-						[attr.aria-label]="'zone_fact' | transloco"
+					<select2
+						class="custom-select keep-case"
+						style="width: 220px"
+						[title]="'zone_fact' | transloco"
+						[value]="item.field"
 						[disabled]="readOnly()"
-						(change)="setField(i, $any($event.target).value)"
+						(update)="setField(i, $any($event.value))"
 					>
 						@for (field of fields; track field) {
-							<option
+							<ng-option
 								[value]="field"
-								[selected]="field === item.field"
-							>
-								{{ 'zone_field_' + field.replace('.', '_') | transloco }}
-							</option>
+								[label]="'zone_field_' + field.replace('.', '_') | transloco"
+							/>
 						}
-					</select>
-					<select
-						class="form-select"
-						[attr.aria-label]="'zone_operator' | transloco"
+					</select2>
+					<select2
+						class="custom-select keep-case"
+						style="width: 170px"
+						[title]="'zone_operator' | transloco"
+						[value]="item.op"
 						[disabled]="readOnly()"
-						(change)="setOp(i, $any($event.target).value)"
+						(update)="setOp(i, $any($event.value))"
 					>
 						@for (op of operators(item.field); track op) {
-							<option
+							<ng-option
 								[value]="op"
-								[selected]="op === item.op"
-							>
-								{{ 'zone_op_' + op | transloco }}
-							</option>
+								[label]="'zone_op_' + op | transloco"
+							/>
 						}
-					</select>
+					</select2>
 					@switch (box(item)) {
 						@case ('yesNo') {
-							<select
-								class="form-select"
-								[attr.aria-label]="'zone_value' | transloco"
+							<select2
+								class="custom-select keep-case"
+								style="width: 110px"
+								[title]="'zone_value' | transloco"
+								[value]="item.value === false ? 'no' : 'yes'"
 								[disabled]="readOnly()"
-								(change)="setValue(i, $any($event.target).value === 'yes')"
+								(update)="setValue(i, $any($event.value) === 'yes')"
 							>
-								<option
+								<ng-option
 									value="yes"
-									[selected]="item.value !== false"
-								>
-									{{ 'zone_yes' | transloco }}
-								</option>
-								<option
+									[label]="'zone_yes' | transloco"
+								/>
+								<ng-option
 									value="no"
-									[selected]="item.value === false"
-								>
-									{{ 'zone_no' | transloco }}
-								</option>
-							</select>
+									[label]="'zone_no' | transloco"
+								/>
+							</select2>
 						}
 						@case ('single') {
 							<input
@@ -135,23 +134,18 @@ export function startValue(field: ZoneField, op: ZoneOperator): ZoneConditionVal
 							/>
 						}
 						@case ('categories') {
-							<select
-								class="form-select"
-								multiple
-								size="3"
-								[attr.aria-label]="'zone_categories' | transloco"
+							<select2
+								class="custom-select keep-case"
+								style="width: 280px"
+								[title]="'zone_categories' | transloco"
+								[data]="categoryOptions()"
+								[multiple]="true"
+								[value]="categories().length ? $any(item.value) : null"
+								[placeholder]="'zone_categories' | transloco"
+								[noResultMessage]="'no_data_found' | transloco"
 								[disabled]="readOnly()"
-								(change)="setValue(i, selected($any($event.target)))"
-							>
-								@for (category of categories(); track category.id) {
-									<option
-										[value]="category.id"
-										[selected]="$any(item.value)?.includes(category.id)"
-									>
-										{{ category.label }}
-									</option>
-								}
-							</select>
+								(update)="setValue(i, $any($event.value))"
+							/>
 						}
 						@case ('products') {
 							<input
@@ -197,33 +191,33 @@ export function startValue(field: ZoneField, op: ZoneOperator): ZoneConditionVal
 					{{ 'zone_add_group' | transloco }}
 				</button>
 				@if (g.items.length > 1) {
-					<select
-						class="form-select"
-						[attr.aria-label]="'zone_join' | transloco"
-						(change)="setJoin($any($event.target).value)"
+					<select2
+						class="custom-select keep-case"
+						style="width: 230px"
+						[title]="'zone_join' | transloco"
+						[value]="g.join"
+						(update)="setJoin($any($event.value))"
 					>
-						<option
+						<ng-option
 							value="all"
-							[selected]="g.join === 'all'"
-						>
-							{{ 'zone_join_all' | transloco }}
-						</option>
-						<option
+							[label]="'zone_join_all' | transloco"
+						/>
+						<ng-option
 							value="any"
-							[selected]="g.join === 'any'"
-						>
-							{{ 'zone_join_any' | transloco }}
-						</option>
-					</select>
+							[label]="'zone_join_any' | transloco"
+						/>
+					</select2>
 				}
 			</div>
 		}
 	`,
-	imports: [TranslocoModule],
+	imports: [Select2, Select2OptionDirective, TranslocoModule],
 })
 export class ZoneConditions {
 	readonly group = input.required<ZoneConditionGroup>();
 	readonly categories = input<readonly ZoneCategoryOption[]>([]);
+	/** The same for the list several are picked from; it is given its picks once these are read (an early pick finds no row). */
+	readonly categoryOptions = computed(() => this.categories().map((c) => ({ value: c.id, label: c.label })));
 	readonly readOnly = input(false);
 	readonly groupChange = output<ZoneConditionGroup>();
 	readonly removed = output<void>();
@@ -242,10 +236,6 @@ export class ZoneConditions {
 			.split(/[,\s]+/)
 			.map((row) => row.trim())
 			.filter(Boolean);
-	}
-
-	selected(select: HTMLSelectElement): string[] {
-		return Array.from(select.selectedOptions).map((option) => option.value);
 	}
 
 	operators(field: ZoneField): readonly ZoneOperator[] {

@@ -198,6 +198,7 @@ function mount(
 				provide: ActivatedRoute,
 				useValue: {
 					paramMap: of(convertToParamMap(options.id ? { id: options.id } : {})),
+					queryParamMap: of(convertToParamMap({})),
 					snapshot: { queryParamMap: convertToParamMap({}) },
 				},
 			},

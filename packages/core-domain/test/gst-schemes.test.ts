@@ -8,6 +8,7 @@ import {
 	coveredMonths,
 	gstr4,
 	gstr6,
+	iffBeyond,
 	iffReturn,
 	isQuarterEnd,
 	isdDistribution,
@@ -17,9 +18,11 @@ import {
 	previousQuarterEnd,
 	quarterOf,
 	quarterBooks,
+	quarterSupplies,
 	reportedInIff,
 	returnsFor,
 } from '../src/gst/gst-schemes';
+import { outwardFromGstr1 } from '../src/gst/gstr3b-rules';
 
 /**
  * The other kinds of GST taxpayer, checked against the law: QRMP (IFF up to the month's limit, rule 59(2); PMT-06 at
@@ -130,6 +133,61 @@ describe('IFF in a QRMP quarter’s first two months', () => {
 	});
 });
 
+describe('a quarter’s supplies: its GSTR-1 with what its IFFs reported', () => {
+	const invoice = (inum: string, txval: number) => ({
+		inum,
+		itms: [{ num: 1, itm_det: { txval, camt: txval * 0.025, samt: txval * 0.025 } }],
+	});
+	const credit = (nt_num: string, txval: number) => ({ ...invoice('', txval), nt_num, ntty: 'C' });
+	const iff = {
+		b2b: [{ ctin: 'A', inv: [invoice('TI/1', 1000), invoice('TI/2', 2000)] }],
+		cdnr: [{ ctin: 'A', nt: [credit('CN/1', 200)] }],
+	};
+
+	it('puts the IFFs’ documents back beside the GSTR-1’s own, which stay as they are', () => {
+		const gstr1 = {
+			b2b: [{ ctin: 'B', inv: [invoice('TI/3', 4000)] }],
+			b2cs: [{ txval: 400, camt: 10, samt: 10 }],
+		};
+		const quarter = quarterSupplies(gstr1, [iff, { b2b: [{ ctin: 'C', inv: [invoice('TI/4', 100)] }] }]);
+		expect(quarter).toEqual({
+			b2b: [...gstr1.b2b, ...iff.b2b, { ctin: 'C', inv: [invoice('TI/4', 100)] }],
+			b2cs: gstr1.b2cs,
+			cdnr: iff.cdnr,
+		});
+		// 4,000 + 400 + 1,000 + 2,000 - 200 + 100, at 2.5% on each head.
+		expect(outwardFromGstr1(quarter).taxable).toEqual({
+			taxable: 730_000,
+			igst: 0,
+			cgst: 18_250,
+			sgst: 18_250,
+			records: 6,
+		});
+		expect(outwardFromGstr1(quarterSupplies(gstr1, []))).toEqual(outwardFromGstr1(gstr1));
+	});
+
+	it('leaves out of an IFF what the GSTR-1 lists too, and reads past odd parties and documents', () => {
+		const listed = { b2b: [{ ctin: 'A', inv: [invoice('TI/1', 1000)] }], cdnr: iff.cdnr };
+		expect(iffBeyond({ b2b: ['x', ...iff.b2b, { ctin: 'D', inv: ['y'] }], cdnr: iff.cdnr }, listed)).toEqual({
+			summary: [
+				{ table: '4A', records: 1, taxable: 2000, tax: 100 },
+				{ table: '9B', records: 0, taxable: 0, tax: 0 },
+			],
+			portal: {
+				b2b: [
+					{ ctin: 'A', inv: [invoice('TI/2', 2000)] },
+					{ ctin: 'D', inv: [] },
+				],
+				cdnr: [{ ctin: 'A', nt: [] }],
+			},
+		});
+		expect(iffBeyond(iff, {}).summary).toEqual([
+			{ table: '4A', records: 2, taxable: 3000, tax: 150 },
+			{ table: '9B', records: 1, taxable: -200, tax: -10 },
+		]);
+	});
+});
+
 describe('the quarter’s GSTR-3B and PMT-06', () => {
 	const month = (over: Partial<ThreeBBooks> = {}): ThreeBBooks => ({
 		selfInvoices: [],
@@ -153,6 +211,7 @@ describe('the quarter’s GSTR-3B and PMT-06', () => {
 			reclaimed: heads(2),
 			isdCredit: heads(300, 40, 40),
 			blockedReverseCharge: heads(0, 45, 45),
+			blockedOnBills: heads(0, 27, 27),
 			inward: { gst: { inter: 1_000, intra: 2_000 }, nonGst: { inter: 0, intra: 500 } },
 		});
 		const november = month({ itc2b: heads(500, 100, 100), twoBImported: false });
@@ -162,6 +221,8 @@ describe('the quarter’s GSTR-3B and PMT-06', () => {
 			selfInvoices: [{ taxable: 5_000, igst: 900, cgst: 0, sgst: 0 }],
 			isdCredit: heads(0, 10, 10),
 			blockedReverseCharge: heads(90),
+			// A supplier's note on such a bill came off it.
+			blockedOnBills: heads(18, -9, -9),
 			inward: { gst: { inter: 0, intra: 3_000 }, nonGst: { inter: 700, intra: 0 } },
 		});
 		expect(quarterBooks([october, november, december])).toEqual({
@@ -177,8 +238,9 @@ describe('the quarter’s GSTR-3B and PMT-06', () => {
 			rule37: heads(5),
 			reclaimed: heads(2),
 			isdCredit: heads(300, 50, 50),
-			// A month's blocked reverse-charge tax and its table 5 inward supplies count in the quarter's 3B too.
+			// A month's tax that is never credit and its table 5 inward supplies count in the quarter's 3B too.
 			blockedReverseCharge: heads(90, 45, 45),
+			blockedOnBills: heads(18, 18, 18),
 			inward: { gst: { inter: 1_000, intra: 5_000 }, nonGst: { inter: 700, intra: 500 } },
 			rule37Reversals: [],
 			changed: ZERO,
@@ -189,6 +251,7 @@ describe('the quarter’s GSTR-3B and PMT-06', () => {
 			...month(),
 			isdCredit: ZERO,
 			blockedReverseCharge: ZERO,
+			blockedOnBills: ZERO,
 			inward: { gst: { inter: 0, intra: 0 }, nonGst: { inter: 0, intra: 0 } },
 			rule37Reversals: [],
 			changed: ZERO,
@@ -457,6 +520,30 @@ describe('the input service distributor', () => {
 		expect(parseGstr6a({ gstin: '19AAACS1234K1ZD', fp: '112026' }).lines).toEqual([]);
 		const bare = { gstin: '19AAACS1234K1ZD', fp: '112026', b2b: [{ inv: [{ inum: '1', idt: '29-02-2028' }] }] };
 		expect(parseGstr6a(bare).lines[0]).toMatchObject({ supplierGstin: '', date: '2028-02-29' });
+	});
+
+	it('reads amounts written as text, and refuses a paper with one that says no number by its number', () => {
+		const one = (detail: object) => ({
+			gstin: '19AAACS1234K1ZD',
+			fp: '112026',
+			b2b: [{ ctin: '19AAACL5678M1Z2', inv: [{ inum: 'L-1', idt: '05-11-2026', itms: [{ itm_det: detail }] }] }],
+		});
+		expect(parseGstr6a(one({ txval: '10,000.00', iamt: '1800' })).lines[0]).toMatchObject({
+			taxable: 1_000_000,
+			igst: 180_000,
+			cgst: 0,
+			sgst: 0,
+		});
+		let refused: unknown;
+		try {
+			parseGstr6a(one({ txval: 10_000, iamt: '18%' }));
+		} catch (error) {
+			refused = error;
+		}
+		expect(refused).toMatchObject({
+			message: 'gst_paper_amount_unreadable',
+			paper: { number: 'L-1', supplier: '19AAACL5678M1Z2' },
+		});
 	});
 
 	it('refuses a file without a GSTIN and month, and a party or document it can’t read', () => {

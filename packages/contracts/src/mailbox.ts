@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
-import { Id, IsoDateTime, LocaleCode } from './common';
+import { filledFrom, Id, IsoDateTime, LocaleCode } from './common';
+import { CONTACT_MAX } from './values';
 
 /**
  * Gmail mailboxes in the admin (owner log § stores, Contact Us and Gmail mailboxes, 2026-11-08).
@@ -140,7 +141,7 @@ export const MailboxAccessWrite = z.object({
 });
 export type MailboxAccessWrite = z.infer<typeof MailboxAccessWrite>;
 
-/** `PUT /admin/mailboxes/contact-target`: where Contact Us messages go. Null stops delivery. */
+/** `PUT /admin/mailboxes/contact-target`: where Contact Us messages go. Null: to the add-only key's own address, or nowhere without it. */
 export const ContactMailboxWrite = z.object({ mailboxId: Id.nullable() });
 export type ContactMailboxWrite = z.infer<typeof ContactMailboxWrite>;
 
@@ -520,10 +521,14 @@ export const InboxDraftWrite = InboxSendRequest.omit({
 }).extend({
 	to: z.array(z.string().email()).max(50).default([]),
 	subject: z.string().trim().max(300).default(''),
-	version: z.string().max(100).optional(),
+	version: z.string().max(100).nullable().optional(),
 	keepAttachments: z.boolean().default(false),
 });
 export type InboxDraftWrite = z.infer<typeof InboxDraftWrite>;
+
+/** `PUT …/drafts/:draftId`: always with the version, or null when the writer pressed **Keep mine** over a newer one. */
+export const InboxDraftUpdate = InboxDraftWrite.extend({ version: z.string().max(100).nullable() });
+export type InboxDraftUpdate = z.infer<typeof InboxDraftUpdate>;
 
 export const InboxDraftSaved = z.object({ draftId: z.string(), version: z.string(), savedAt: IsoDateTime });
 export type InboxDraftSaved = z.infer<typeof InboxDraftSaved>;
@@ -591,6 +596,9 @@ export type SavedReplyWrite = z.infer<typeof SavedReplyWrite>;
 export const SavedReplyCreate = SavedReplyWrite.extend({ scope: SavedReplyScope });
 export type SavedReplyCreate = z.infer<typeof SavedReplyCreate>;
 
+export const SavedReplyUpdate = SavedReplyWrite.extend(filledFrom);
+export type SavedReplyUpdate = z.infer<typeof SavedReplyUpdate>;
+
 // ── Mailbox settings (G1): filters, vacation reply, the main address's signature ──────────
 
 /** Labels a filter may add: the mailbox's own labels, a category, Starred, Important or the Bin. */
@@ -649,13 +657,21 @@ export const MailboxVacation = z.object({
 });
 export type MailboxVacation = z.infer<typeof MailboxVacation>;
 
-export const MailboxVacationWrite = MailboxVacation.refine(
-	(vacation) => !vacation.enabled || vacation.message.trim().length > 0,
-	{ message: 'message_needed', path: ['message'] },
-).refine(({ startTime, endTime }) => !startTime || !endTime || Date.parse(startTime) < Date.parse(endTime), {
-	message: 'end_before_start',
-	path: ['endTime'],
-});
+/**
+ * A save of the automatic reply. Gmail says nothing of when it was changed, so the save names the reply as its form read it
+ * (`asRead`): one that has changed since is not written over. Gmail's own may be longer than what is saved here.
+ */
+export const MailboxVacationWrite = MailboxVacation.extend({
+	asRead: MailboxVacation.extend({ subject: z.string(), message: z.string() }),
+})
+	.refine((vacation) => !vacation.enabled || vacation.message.trim().length > 0, {
+		message: 'message_needed',
+		path: ['message'],
+	})
+	.refine(({ startTime, endTime }) => !startTime || !endTime || Date.parse(startTime) < Date.parse(endTime), {
+		message: 'end_before_start',
+		path: ['endTime'],
+	});
 export type MailboxVacationWrite = z.infer<typeof MailboxVacationWrite>;
 
 /**
@@ -669,7 +685,8 @@ export const MailboxSignature = z.object({
 });
 export type MailboxSignature = z.infer<typeof MailboxSignature>;
 
-export const MailboxSignatureWrite = z.object({ html: z.string().max(10_000) });
+/** A save of the signature, which names the one its form read (`asRead`), as for the automatic reply. */
+export const MailboxSignatureWrite = z.object({ html: z.string().max(10_000), asRead: z.string() });
 export type MailboxSignatureWrite = z.infer<typeof MailboxSignatureWrite>;
 
 /** `GET /admin/inbox/:mailboxId/settings`: everything the settings screen shows, read live from Gmail. */
@@ -707,16 +724,16 @@ export const MAX_CONTACT_LINKS = 3;
 
 /** A Contact Us message (stores brief). The page's language says which language to reply in. */
 export const ContactMessageRequest = z.object({
-	name: z.string().trim().min(2).max(80),
-	email: z.string().trim().toLowerCase().email().max(254),
+	name: z.string().trim().min(2).max(CONTACT_MAX.name),
+	email: z.string().trim().toLowerCase().email().max(CONTACT_MAX.email),
 	/** Optional; Indian numbers are normalised by the API. */
-	phone: z.string().trim().max(20).optional().default(''),
-	subject: z.string().trim().min(3).max(120),
+	phone: z.string().trim().max(CONTACT_MAX.phone).optional().default(''),
+	subject: z.string().trim().min(3).max(CONTACT_MAX.subject),
 	message: z
 		.string()
 		.trim()
 		.min(10)
-		.max(2_000)
+		.max(CONTACT_MAX.message)
 		.refine((value) => (value.match(LINK) ?? []).length <= MAX_CONTACT_LINKS, { message: 'too_many_links' }),
 	locale: LocaleCode.default('en'),
 	/** Hidden from people; anything typed here marks a bot. */
@@ -751,6 +768,10 @@ export const ContactMessage = z.object({
 	gmailMessageId: z.string().nullable().default(null),
 	attempts: z.number().int().nonnegative().default(0),
 	lastError: z.string().nullable().default(null),
+	/** When it was last tried (database time): waiting messages take turns by it. Null before the first try. */
+	triedAt: IsoDateTime.nullable().default(null),
+	/** When the log said that it still waits and is deleted soon; null before that. */
+	leavingSaidAt: IsoDateTime.nullable().default(null),
 	/** The API copy holding the message while `sending`; null otherwise. */
 	claimedBy: z.string().nullable().default(null),
 	/** When that hold runs out (database time); another copy may then take the message over. */

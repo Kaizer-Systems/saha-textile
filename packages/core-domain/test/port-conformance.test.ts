@@ -109,6 +109,7 @@ const fakeAuthSessions = {
 	revoke: notImplemented,
 	revokeFamily: notImplemented,
 	revokeAllForUser: notImplemented,
+	revokeOthers: notImplemented,
 	touch: notImplemented,
 	markActive: notImplemented,
 	setLock: notImplemented,
@@ -118,6 +119,8 @@ const fakeAuthSessions = {
 
 const fakeCustomers = {
 	findById: notImplemented,
+	hold: notImplemented,
+	findManyByIds: notImplemented,
 	findByEmail: notImplemented,
 	findByPhone: notImplemented,
 	findCredentialByEmail: notImplemented,
@@ -162,6 +165,7 @@ const fakeCustomerAuth = {
 	setStatus: notImplemented,
 	activatePending: notImplemented,
 	bumpTokenVersion: notImplemented,
+	holdForSignIn: notImplemented,
 	recordSuccessfulLogin: notImplemented,
 } as CustomerAuthRepository;
 
@@ -181,6 +185,7 @@ const fakeAdminUserAuth = {
 	setStatus: notImplemented,
 	bumpTokenVersion: notImplemented,
 	bumpPermissionsVersion: notImplemented,
+	holdForSignIn: notImplemented,
 	recordSuccessfulLogin: notImplemented,
 	recordFailedPinAttempt: notImplemented,
 	lockPinUntil: notImplemented,

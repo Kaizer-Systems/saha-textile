@@ -1,5 +1,5 @@
 import type { GstReturnDraft, TaxRuleEntry } from '@saha-textile/contracts';
-import { DUE_DATES_V2, GST_LAW, LAW_YEARS } from '@saha-textile/core-domain';
+import { DUE_DATES_V3, GST_LAW, LAW_YEARS } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { GstReturnsService } from '../src/gst/gst-returns.service';
@@ -100,7 +100,7 @@ function build(
 					? [...LAW_YEARS.entries]
 					: code === 'RS-GST'
 						? [...GST_LAW.entries]
-						: [...(options.rules ?? DUE_DATES_V2.entries)],
+						: [...(options.rules ?? DUE_DATES_V3.entries)],
 		},
 		{ findById: async () => null } as never,
 		{ collect: vi.fn() },
@@ -120,7 +120,10 @@ describe('a QRMP quarter’s GSTR-1', () => {
 		const { service, schemes, invoices } = build();
 		const prepared = await service.prepare(prepare('reg_q', 'GSTR-1', '2026-12'), accountant, new Date(at));
 		expect(schemes.quarterGstr1).toHaveBeenCalledWith(REGISTRATIONS['reg_q'], '2026-12', expect.any(Function));
-		expect(invoices.listForGstin).toHaveBeenCalledWith('19AAACQ1234A1Z5', '2026-10-01', '2026-12-31');
+		expect(invoices.listForGstin).toHaveBeenCalledWith('19AAACQ1234A1Z5', '2026-10-01', '2026-12-31', {
+			take: 'reportedIn',
+			months: ['2026-10', '2026-11', '2026-12'],
+		});
 		expect(prepared).toMatchObject({ returnType: 'GSTR-1', status: 'prepared', setOff: null, isdShares: null });
 	});
 });
@@ -135,7 +138,7 @@ describe('the other kinds of return', () => {
 			['reg_isd', 'GSTR-3B'],
 		] as const)
 			await expect(
-				service.prepare(prepare(registration, returnType, '2026-12'), accountant, new Date(at)),
+				service.prepare(prepare(registration, returnType, '2026-11'), accountant, new Date(at)),
 			).rejects.toMatchObject({ response: { message: 'gst_return_not_for_this_gstin' } });
 		expect(
 			[schemes.quarterGstr1, schemes.quarterGstr3b, schemes.work, drafts.save].map((f) => f.mock.calls.length),
@@ -160,7 +163,10 @@ describe('the other kinds of return', () => {
 			expect.any(Function),
 		);
 		// The month GSTR-1 it asked for went through the service's own.
-		expect(invoices.listForGstin).toHaveBeenCalledWith('19AAACI1234A1Z5', '2026-11-01', '2026-11-30');
+		expect(invoices.listForGstin).toHaveBeenCalledWith('19AAACI1234A1Z5', '2026-11-01', '2026-11-30', {
+			take: 'reportedIn',
+			months: ['2026-11'],
+		});
 		expect(drafts.save).toHaveBeenCalledWith(
 			expect.objectContaining({
 				id: 'gsr_isd',
@@ -170,6 +176,7 @@ describe('the other kinds of return', () => {
 				adjustments: [],
 			}),
 			2,
+			undefined,
 		);
 		expect(prepared.version).toBe(3);
 	});
@@ -195,7 +202,7 @@ describe('a composition GSTIN’s calendar', () => {
 			{
 				returnType: 'GSTR-4',
 				period: '2027-03',
-				dueOn: '2027-04-30',
+				dueOn: '2027-06-30',
 				status: 'not_started',
 				arn: null,
 				draftId: null,
@@ -227,6 +234,6 @@ describe('a composition GSTIN’s calendar', () => {
 	});
 
 	it('leaves GSTR-4 out when the due-date rules give it no date', async () => {
-		expect(await gstr4({ rules: DUE_DATES_V2.entries.filter((e) => e.due?.returnType !== 'GSTR-4') })).toEqual([]);
+		expect(await gstr4({ rules: DUE_DATES_V3.entries.filter((e) => e.due?.returnType !== 'GSTR-4') })).toEqual([]);
 	});
 });

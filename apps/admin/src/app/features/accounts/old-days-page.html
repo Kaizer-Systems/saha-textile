@@ -1,0 +1,124 @@
+<app-page-wrapper
+	[gridClass]="'col-sm-12'"
+	[title]="'accounts_vouchers'"
+>
+	<!-- The voucher lists' own tabs (accounts-list-page), with this one chosen. -->
+	<ul class="nav nav-tabs mb-3">
+		@for (t of voucherTabs; track t) {
+		<li class="nav-item">
+			<a
+				class="nav-link"
+				[routerLink]="['/accounts/vouchers', t]"
+			>
+				{{ 'al_tab_' + t | transloco }}
+			</a>
+		</li>
+		} @if (canPost()) {
+		<li class="nav-item">
+			<a
+				class="nav-link"
+				routerLink="/accounts/vouchers/drafts"
+			>
+				{{ 'accounts_tab_drafts' | transloco }}
+			</a>
+		</li>
+		}
+		<li app-before-books-tab></li>
+		<li
+			app-old-days-tab
+			[active]="true"
+		></li>
+	</ul>
+	<p
+		class="small mb-2"
+		id="old_days_sub"
+	>
+		{{ 'old_days_sub' | transloco }}
+	</p>
+	<div class="d-flex mb-3 flex-wrap gap-2">
+		@for (item of chips; track item) {
+		<button
+			type="button"
+			class="btn btn-sm"
+			[id]="'old_days_' + item"
+			[class.btn-theme]="chip() === item"
+			[class.btn-outline]="chip() !== item"
+			[attr.aria-pressed]="chip() === item"
+			(click)="chip.set(item)"
+		>
+			{{ 'old_days_chip_' + item | transloco }} {{ counts()?.[item] }}
+		</button>
+		}
+	</div>
+	@if (list.isLoadingError()) {
+	<app-read-failed (again)="list.refetch()" />
+	} @else {
+	<div class="table-responsive datatable-wrapper border-table">
+		<table class="all-package theme-table no-footer table">
+			<thead>
+				<tr>
+					<th class="holds-date">{{ 'date' | transloco }}</th>
+					<th class="holds-number">{{ 'old_days_entry' | transloco }}</th>
+					<th class="holds-text">{{ 'old_days_wrong' | transloco }}</th>
+					<th class="holds-money text-end">{{ 'accounts_amount' | transloco }}</th>
+					<th class="holds-actions"></th>
+				</tr>
+			</thead>
+			<tbody>
+				@for (row of shown(); track row.id) {
+				<tr>
+					<td class="text-nowrap">{{ dayText(row) }}</td>
+					<td class="text-nowrap">
+						<a [routerLink]="link(row)">{{ row.number }}</a>
+						<small class="text-muted d-block">{{ kindKey(row.kind) | transloco }}</small>
+					</td>
+					<td>
+						{{ 'old_days_why_' + row.why | transloco: words(row) }} @if (row.signOff && !row.signed) {
+						<small class="text-muted d-block">{{ 'old_days_filed' | transloco: words(row) }}</small>
+						} @if (row.signed; as signed) {
+						<small class="text-muted d-block">
+							{{ 'old_days_signed' | transloco: { name: signed.by, day: shortDate(signed.on), reason:
+							signed.reason } }}
+						</small>
+						}
+					</td>
+					<td class="text-end text-nowrap">{{ row.amountPaise === null ? '—' : rupees(row.amountPaise) }}</td>
+					<td class="text-end text-nowrap">
+						@if (row.signed) {
+						<div class="status-success">
+							<span>{{ 'old_days_signed_pill' | transloco }}</span>
+						</div>
+						} @else if (row.signOff && canSign()) {
+						<button
+							type="button"
+							class="btn btn-sm btn-outline w-100"
+							[id]="'old_day_sign_' + row.id"
+							(click)="signOff(row)"
+						>
+							{{ 'old_day_sign_off' | transloco }}
+						</button>
+						} @else {
+						<a
+							class="btn btn-sm btn-outline w-100"
+							[routerLink]="link(row)"
+						>
+							{{ 'old_days_open' | transloco }}
+						</a>
+						}
+					</td>
+				</tr>
+				} @empty { @if (list.data()) {
+				<tr>
+					<td
+						colspan="5"
+						class="text-muted py-4 text-center"
+					>
+						{{ 'old_days_none' | transloco }}
+					</td>
+				</tr>
+				} }
+			</tbody>
+		</table>
+	</div>
+	}
+</app-page-wrapper>

@@ -1,0 +1,624 @@
+{
+	"about": "Refusals said as an English sentence on purpose (scripts/check-refusal-words.mjs), 29 Dec 2026. The API answers an exception that has no code with one general sentence, said in both languages by the apps; the reason never leaves the server. `api`: the exceptions, by file (a folder ends in /), kind, function (`by`) and text; what an entry leaves out may be anything. `checks`: the request checks of packages/contracts, whose text would reach the reader as written. A new sentence is refused by the check: give it a code with words in both languages, or an entry here with its reason. An entry nothing needs any more is refused too.",
+	"api": [
+		{
+			"kind": "UnauthorizedException",
+			"reason": "Not signed in, or a sign-in, code or link that is not right. It says no more on purpose: the page signs the person in again, or shows its own words."
+		},
+		{
+			"kind": "ForbiddenException",
+			"text": "Insufficient permissions",
+			"reason": "A missing right says no more than that, on purpose. Both apps say it in the reader’s language (answer_forbidden)."
+		},
+		{
+			"kind": "ForbiddenException",
+			"text": "Your account is not active",
+			"reason": "A missing right says no more than that, on purpose. Both apps say it in the reader’s language (answer_forbidden)."
+		},
+		{
+			"file": "auth/session.guard.ts",
+			"by": "canActivate",
+			"text": "Insufficient role",
+			"reason": "A missing right says no more than that, on purpose. Both apps say it in the reader’s language (answer_forbidden)."
+		},
+		{
+			"kind": "HttpException",
+			"text": ["Too many requests", "Too many requests."],
+			"reason": "A try too many. The wait is said in general, in both languages, whatever was tried (too_many_tries_wait, rate_limited)."
+		},
+		{
+			"file": "auth/admin-security.service.ts",
+			"by": "requireRecentPasswordProof",
+			"text": "Invalid credentials",
+			"reason": "The password asked again before a change. The pages that ask say it in their own words, by the 403."
+		},
+		{
+			"file": "communications/communications.service.ts",
+			"by": "change",
+			"text": "Invalid credentials",
+			"reason": "The password asked again before a change. The page that asks says it in its own words, by the 403."
+		},
+		{
+			"file": "auth/ownership.ts",
+			"by": "assertOwnership",
+			"text": ["Authentication required", "Resource not found"],
+			"reason": "Somebody else’s record is answered as one that doesn’t exist, so nobody learns that it does."
+		},
+		{
+			"file": "auth/session.service.ts",
+			"by": "revokeOwnSession",
+			"text": "Resource not found",
+			"reason": "Somebody else’s session is answered as one that doesn’t exist, so nobody learns that it does."
+		},
+		{
+			"file": "cart/cart.service.ts",
+			"by": ["assertCartAccess", "getCart", "getCartForOrder"],
+			"text": "Cart not found",
+			"reason": "No page asks for a bag by its id: the shop reads the visitor’s own (/cart/current). Somebody else’s is answered as one that doesn’t exist."
+		},
+		{
+			"file": "orders/orders.service.ts",
+			"by": ["ownInvoice", "ownOrder"],
+			"text": ["Invoice not found", "Order not found"],
+			"reason": "Somebody else’s order is answered as one that doesn’t exist, and the page says that nothing is there."
+		},
+		{
+			"file": "storefront/storefront-profile.controller.ts",
+			"by": "update",
+			"text": "Account not found",
+			"reason": "A deleted account is signed out before it gets here."
+		},
+		{
+			"file": "admin-orders/payment-requests.service.ts",
+			"by": "payPage",
+			"text": "That payment link does not exist",
+			"reason": "Only an old link or an address typed by hand leads here, and the page says that nothing is there."
+		},
+		{
+			"file": "shop-checkout/pay-page-wallet.service.ts",
+			"by": "linkOrder",
+			"text": "That payment link does not exist",
+			"reason": "Only an old link or an address typed by hand leads here, and the page says that nothing is there."
+		},
+		{
+			"file": "blog/blog-public.service.ts",
+			"by": "post",
+			"text": "No such post",
+			"reason": "Only an old link or an address typed by hand leads here, and the page says that nothing is there."
+		},
+		{
+			"file": "legal/legal-pages.service.ts",
+			"by": "require",
+			"text": "No such page",
+			"reason": "Only an old link or an address typed by hand leads here, and the page says that nothing is there."
+		},
+		{
+			"file": "catalog/catalog-public.service.ts",
+			"by": ["requirePlacement", "shownProduct"],
+			"text": ["Category not found: {}", "Product not found: {}"],
+			"reason": "Only an old link or an address typed by hand leads here, and the page says that nothing is there."
+		},
+		{
+			"file": "catalog/catalog.service.ts",
+			"by": "getCategory",
+			"text": "Category not found: {}",
+			"reason": "Only an old link or an address typed by hand leads here, and the page says that nothing is there."
+		},
+		{
+			"file": "catalog/storefront-catalog.controller.ts",
+			"by": "byCode",
+			"text": "",
+			"reason": "Only an old link or an address typed by hand leads here, and the page says that nothing is there."
+		},
+		{
+			"file": "catalog/shop-addresses.service.ts",
+			"by": "part",
+			"text": "There are {} parts",
+			"reason": "Only the shop's server asks for a part of the sitemap, for a search engine: nobody reads it on a screen."
+		},
+		{
+			"file": "geo/geo.controller.ts",
+			"by": "country",
+			"text": "Unknown country",
+			"reason": "The pages ask only for countries of the list they were given."
+		},
+		{
+			"file": "currency/currency.service.ts",
+			"by": "convert",
+			"reason": "No page asks for it: the shop shows the prices it was given."
+		},
+		{
+			"file": "promotions/promotions.service.ts",
+			"by": "validateCoupon",
+			"reason": "No page asks for it: the checkout checks a coupon itself and says why it doesn’t count."
+		},
+		{
+			"file": "catalog/bundles/bundle-admin.service.ts",
+			"by": "bundleProduct",
+			"text": "Only a bundle opens in the bundle builder",
+			"reason": "Only an old link or an address typed by hand leads here, and the page says that nothing is there."
+		},
+		{
+			"file": "catalog/product-builder.service.ts",
+			"by": "saveBundle",
+			"text": "Only a bundle product has a bundle",
+			"reason": "No page can send it: the form never offers it."
+		},
+		{
+			"file": "catalog/product-drafts.service.ts",
+			"by": "save",
+			"text": "A draft keeps its kind and its product",
+			"reason": "No page can send it: the form never offers it."
+		},
+		{
+			"file": "stores/store-locations-admin.service.ts",
+			"by": "reorder",
+			"text": "Each store may appear once",
+			"reason": "No page can send it: the form never offers it."
+		},
+		{
+			"file": "admin/admin-notifications.service.ts",
+			"by": "toggle",
+			"text": "Channel settings missing",
+			"reason": "No page can send it: the form never offers it. The rows are made just before they are read."
+		},
+		{
+			"file": "communications/communications.service.ts",
+			"by": "change",
+			"text": "Unknown message",
+			"reason": "No page can send it: the form never offers it."
+		},
+		{
+			"file": "languages/languages.service.ts",
+			"by": "decide",
+			"text": "<REFUSALS.unknown_language>",
+			"reason": "No page can send it: the form never offers it."
+		},
+		{
+			"file": "media/media.service.ts",
+			"by": "saveRole",
+			"text": "No such media role",
+			"reason": "No page changes these sizes: they are changed by a script."
+		},
+		{
+			"file": "media/media-storage.service.ts",
+			"by": "releaseOwn",
+			"text": "No such hold",
+			"reason": "The page lets go of its own hold behind the scenes and shows nothing either way."
+		},
+		{
+			"file": "catalog/catalog.service.ts",
+			"by": "requestStockAlert",
+			"text": "Sign in to be notified",
+			"reason": "The shop asks a visitor to sign in before it sends this."
+		},
+		{
+			"file": "catalog/content.service.ts",
+			"by": "answer",
+			"text": "Sign in to answer",
+			"reason": "No page can send it: the form never offers it. The route lets nobody in who isn’t signed in."
+		},
+		{
+			"file": "catalog/content.service.ts",
+			"by": ["addFaq", "saveFaq", "removeFaq"],
+			"text": "FAQ is unavailable",
+			"reason": "The part it needs is left out only by scripts and tests; the running app always has it."
+		},
+		{
+			"file": "catalog/content.service.ts",
+			"by": ["ask", "answer"],
+			"text": "Questions are unavailable",
+			"reason": "The part it needs is left out only by scripts and tests; the running app always has it."
+		},
+		{
+			"file": "catalog/catalog.service.ts",
+			"by": ["saveAddonTemplate", "removeAddonTemplate"],
+			"text": "Add-on templates are unavailable",
+			"reason": "The part it needs is left out only by scripts and tests; the running app always has it."
+		},
+		{
+			"file": "catalog/product-builder.service.ts",
+			"by": "requireBundles",
+			"text": "Bundles are unavailable",
+			"reason": "The part it needs is left out only by scripts and tests; the running app always has it."
+		},
+		{
+			"file": "catalog/catalog-public.service.ts",
+			"by": "requirePlacement",
+			"text": "Catalogue placements are unavailable",
+			"reason": "The part it needs is left out only by scripts and tests; the running app always has it."
+		},
+		{
+			"file": "orders-setup/orders-setup.controller.ts",
+			"by": "documentPdf",
+			"text": "",
+			"reason": "The part it needs is left out only by scripts and tests; the running app always has it."
+		},
+		{
+			"file": "purchasing/purchasing-prints.controller.ts",
+			"by": "stockDocs",
+			"text": "",
+			"reason": "The part it needs is left out only by scripts and tests; the running app always has it."
+		},
+		{
+			"file": "date-rules/date-rules.service.ts",
+			"by": "bounds",
+			"text": "That record does not exist",
+			"reason": "The date box asks behind the scenes and goes on without an answer; the save says that the record is gone."
+		},
+		{
+			"file": "page-builder/page-preview.service.ts",
+			"by": ["exchange", "layout"],
+			"text": "No such preview",
+			"reason": "The shop’s own server asks for it, and shows that the preview has ended."
+		},
+		{
+			"file": "critical-css/",
+			"kind": "NotFoundException",
+			"text": "",
+			"reason": "Only a program calls this address, never a page."
+		},
+		{
+			"file": "ops/",
+			"kind": "NotFoundException",
+			"text": "",
+			"reason": "Only a program calls this address, never a page."
+		},
+		{
+			"file": "delivery-reports/",
+			"text": ["", "Not a delivery report"],
+			"reason": "Only a program calls this address, never a page."
+		},
+		{
+			"file": "shop-checkout/payment-callbacks.controller.ts",
+			"by": "paypalWebhook",
+			"text": "Not accepted",
+			"reason": "Only a program calls this address, never a page."
+		},
+		{
+			"file": "shop-checkout/shop-payments.service.ts",
+			"by": ["returnUrls", "resultPage"],
+			"reason": "The server isn’t set up for it. The person can do nothing about it, and the reason stays in the server’s own log."
+		},
+		{
+			"file": "infra/unavailable-mailbox.adapter.ts",
+			"reason": "The server isn’t set up for it. The person can do nothing about it, and the reason stays in the server’s own log."
+		},
+		{
+			"file": "infra/unavailable-payment-gateway.adapter.ts",
+			"reason": "The server isn’t set up for it. The person can do nothing about it, and the reason stays in the server’s own log."
+		},
+		{
+			"file": "infra/unavailable-youtube.adapter.ts",
+			"reason": "The server isn’t set up for it. The person can do nothing about it, and the reason stays in the server’s own log."
+		},
+		{
+			"file": "sandbox/sandbox.service.ts",
+			"reason": "The demo site’s own reset. No page of the shop or the admin asks for it."
+		}
+	],
+	"checks": [
+		{
+			"file": "admin-auth.ts",
+			"texts": ["must be a 6-digit PIN"],
+			"reason": "Sign-in and account forms. The form checks it before it sends, and the answer says no more on purpose."
+		},
+		{
+			"file": "admin-role.ts",
+			"texts": ["must start with adm_"],
+			"reason": "Ids and codes the pages pass on. Nobody types them."
+		},
+		{
+			"file": "admin-user.ts",
+			"texts": ["at least one permission"],
+			"reason": "The button waits until a permission is ticked."
+		},
+		{
+			"file": "attribute.ts",
+			"texts": [
+				"must be a 6-digit hex colour",
+				"the first colour belongs in `hex`",
+				"a value names each colour once"
+			],
+			"reason": "A colour comes from the colour box. The form fills the first one before it adds another, and puts back one the value has already, in words of its own (colour_twice)."
+		},
+		{
+			"file": "auth.ts",
+			"texts": [
+				"must be a 6-digit code",
+				"must be an email address or a phone number",
+				"must be a calendar date"
+			],
+			"reason": "Sign-in and account forms. The form checks it before it sends, and the answer says no more on purpose."
+		},
+		{
+			"file": "catalog-read.ts",
+			"texts": [
+				"a card image carries the card role only",
+				"a swatch image carries the square role only",
+				"a product image needs the gallery role",
+				"a product image carries gallery, zoom and card only"
+			],
+			"reason": "The shape of a record the API makes and keeps. No request carries it."
+		},
+		{
+			"file": "catalog-write.ts",
+			"texts": ["A tag is put on or taken off, not both"],
+			"reason": "A box ticks a tag on or off; it can’t do both."
+		},
+		{
+			"file": "category-placement.ts",
+			"texts": [
+				"every placement in a set must belong to the same category",
+				"a category may have at most one canonical placement",
+				"`pathSlugs` must have one segment per `pathCategoryIds` entry",
+				"`depth` must equal `pathCategoryIds.length - 1`",
+				"`pathCategoryIds` must end with the placed category itself",
+				"`parentCategoryId` must match the second-to-last path entry",
+				"a placement path may not repeat a category (cycle)",
+				"scope `{}` requires `{}`",
+				"facet codes must be unique within a configuration",
+				"a `{}` facet requires `attributeCode`",
+				"an enabled facet must be visible on at least one breakpoint"
+			],
+			"reason": "The shape of a record the API makes and keeps. No request carries it."
+		},
+		{
+			"file": "common.ts",
+			"texts": [
+				"must be a locale code such as `en`, `bn`, or `en-IN`",
+				"`active` must contain the `default` locale",
+				"the primary locale `en` must stay active (I18nString requires it)",
+				"must be an ISO 4217 alpha-3 code",
+				"must be an ISO 8601 datetime"
+			],
+			"reason": "Ids and codes the pages pass on. Nobody types them."
+		},
+		{
+			"file": "content-block.ts",
+			"texts": [
+				"slot `{}` is not valid for position `{}`",
+				"a {} block needs its ownerId",
+				"a {} block has no ownerId"
+			],
+			"reason": "Picked from what the page offers, never typed."
+		},
+		{
+			"file": "content.ts",
+			"texts": [
+				"scope `{}` requires at least one category",
+				"scope `{}` requires at least one product",
+				"a global FAQ entry may not also target categories or products",
+				"use scope `mixed` to target products as well",
+				"use scope `mixed` to target categories as well",
+				"duplicate category target",
+				"duplicate product target",
+				"an answered question must carry an answer",
+				"an answer must record who wrote it",
+				"rating buckets must sum to `count`",
+				"an empty aggregate must have a zero average"
+			],
+			"reason": "The shape of a record the API makes and keeps. No request carries it."
+		},
+		{
+			"file": "customer.ts",
+			"texts": ["must start with cus_"],
+			"reason": "Ids and codes the pages pass on. Nobody types them."
+		},
+		{
+			"file": "dashboard.ts",
+			"texts": [
+				"a custom period needs a start and an end",
+				"the start must not be after the end",
+				"a custom period can cover at most {} months"
+			],
+			"reason": "The page puts it right or leaves it out before it sends. The date boxes keep the days in order and near enough."
+		},
+		{
+			"file": "edocs.ts",
+			"texts": ["must be a calendar date"],
+			"reason": "A date box can only hold a real day."
+		},
+		{
+			"file": "free-with.ts",
+			"texts": [
+				"a free item may appear once",
+				"say how many",
+				"cannot be more than the items listed",
+				"say the least",
+				"the least cannot be more than the most"
+			],
+			"reason": "The page puts it right or leaves it out before it sends."
+		},
+		{
+			"file": "gst.ts",
+			"texts": ["state code is two digits", "unknown GST state code"],
+			"reason": "Picked from what the page offers, never typed."
+		},
+		{
+			"file": "insights.ts",
+			"texts": [
+				"a season must not end before it starts",
+				"a season can cover at most a year",
+				"two seasons share an id"
+			],
+			"reason": "The settings page keeps a season’s days in order and says when it is too long; its ids are made by the page."
+		},
+		{
+			"file": "insights.ts",
+			"texts": [
+				"must read <dimension>:<value>",
+				"pick a season",
+				"a custom range needs a start and an end",
+				"the start must not be after the end",
+				"a range can cover at most {} days",
+				"conditions nest at most three deep",
+				"split by something other than the grouping",
+				"this source does not hold that number",
+				"this source cannot be grouped by that",
+				"this source cannot be split by that",
+				"a card holds one ready-made chart or one saved chart"
+			],
+			"reason": "Picked from what the page offers, never typed. The filters and the chart builder offer only what goes together."
+		},
+		{
+			"file": "inventory.ts",
+			"texts": [
+				"a manual adjustment requires a reason code",
+				"reason code `other` requires a note",
+				"a ledger row must move stock",
+				"an adjustment must change the quantity",
+				"`quantityRemaining` may not exceed `quantityReceived`"
+			],
+			"reason": "The shape of a record the API makes and keeps. No request carries it. The Adjust stock pop-up has checks of its own (StockAdjustmentWrite)."
+		},
+		{
+			"file": "mailbox.ts",
+			"texts": ["Each admin user may appear once"],
+			"reason": "Picked from what the page offers, never typed. A person in the list isn’t offered again."
+		},
+		{
+			"file": "media-library.ts",
+			"texts": ["nothing chosen", "a date is needed", "admins-only links take no password"],
+			"reason": "The page puts it right or leaves it out before it sends."
+		},
+		{
+			"file": "media.ts",
+			"texts": [
+				"role keys are lower snake case, 2–40 characters",
+				"role widths must be unique",
+				"`cover`, `pad`, `blur` and `story` roles need an aspect box",
+				"profile keys are lower snake case, 2–40 characters",
+				"a profile lists each size family once",
+				"a profile lists each fill once",
+				"sizes are given for a family the profile does not make",
+				"each size is listed once",
+				"a profile that keeps the photo’s own shape has nothing to fill"
+			],
+			"reason": "The photo sizes (Settings) are made by the page and checked by it; the other sizes are changed by a script."
+		},
+		{
+			"file": "media.ts",
+			"texts": [
+				"one version of an asset may not hold two derivatives of the same role and width",
+				"an asset holds each version once",
+				"a derivative names a version the asset does not have",
+				"an image asset may not carry video renditions",
+				"image assets accept JPEG or PNG uploads only",
+				"a plain file is stored as it is and has no image sizes",
+				"a video asset may not carry image derivatives",
+				"video masters must be MP4 (H.264/AAC)",
+				"duplicate rendition height",
+				"attachment sort order must be unique",
+				"attachment ordering starts at 1 (the primary image)",
+				"attachment ordering must be contiguous (no gaps)",
+				"the same asset may not be attached twice to one owner"
+			],
+			"reason": "The shape of a record the API makes and keeps. No request carries it."
+		},
+		{
+			"file": "ops.ts",
+			"texts": ["not the expected PEM file"],
+			"reason": "Only the server that renews the certificates sends it."
+		},
+		{
+			"file": "order.ts",
+			"texts": ["must be a calendar date"],
+			"reason": "A date box can only hold a real day."
+		},
+		{
+			"file": "page-builder.ts",
+			"texts": [
+				"a link is a shop path starting with / or an https address",
+				"a picture that links somewhere cannot be decorative",
+				"a picture must stop showing after it starts",
+				"a switch must end after it starts",
+				"a copy names the layout it copies",
+				"a template start names the template"
+			],
+			"reason": "The page puts it right or leaves it out before it sends. Its boxes say what is wrong themselves."
+		},
+		{
+			"file": "product-bulk.ts",
+			"texts": ["Each product may appear once", "A tag is put on or taken off, not both", "Each product once"],
+			"reason": "The page puts it right or leaves it out before it sends."
+		},
+		{
+			"file": "product-bundle.ts",
+			"texts": [
+				"a product may appear once in a level",
+				"level codes must be unique",
+				"a bundle may not contain itself"
+			],
+			"reason": "The set page adds a product once and never the set itself, and makes the levels’ codes."
+		},
+		{
+			"file": "product-draft.ts",
+			"texts": ["A draft of changes names its product", "A new-product draft has no product yet"],
+			"reason": "The page puts it right or leaves it out before it sends."
+		},
+		{
+			"file": "product-options.ts",
+			"texts": [
+				"term codes must be unique within an option group",
+				"`defaultTermCode` must reference a term of this group",
+				"a product may not declare the same attribute twice"
+			],
+			"reason": "Ids and codes the pages pass on. Nobody types them. A value or an option in use isn’t offered again."
+		},
+		{
+			"file": "product-relation.ts",
+			"texts": [
+				"a product may not relate to itself",
+				"`{}` links are curated manually; analytics insight sets may only populate {}",
+				"an analytics-backed relation must reference the persisted insight set it came from",
+				"`insightSetId` is only meaningful for an `insight_set` relation",
+				"relation ends before it starts"
+			],
+			"reason": "The shape of a record the API makes and keeps. No request carries it."
+		},
+		{
+			"file": "product-variant.ts",
+			"texts": [
+				"a variant may select at most one term per axis",
+				"`salePriceINR` may not exceed `priceINR`",
+				"every variant in a set must belong to the same product",
+				"duplicate option combination among variants",
+				"variant SKUs must be unique",
+				"a product may declare at most one base variant",
+				"all variants of a product must select the same set of axes"
+			],
+			"reason": "The shape of a record the API makes and keeps. No request carries it."
+		},
+		{
+			"file": "product.ts",
+			"texts": ["must be a 6-digit hex colour"],
+			"reason": "A colour comes from the colour box."
+		},
+		{
+			"file": "role.ts",
+			"texts": ["must be lowercase kebab-case", "at least one field must be provided"],
+			"reason": "The role form makes and checks the key itself, and sends nothing when nothing changed."
+		},
+		{
+			"file": "seo-redirect.ts",
+			"texts": ["a 410 has no target"],
+			"reason": "The page puts it right or leaves it out before it sends."
+		},
+		{
+			"file": "signup.ts",
+			"texts": ["must be a 6-digit code"],
+			"reason": "Sign-in and account forms. The form checks it before it sends, and the answer says no more on purpose."
+		},
+		{
+			"file": "site-settings.ts",
+			"texts": ["Each video may appear once"],
+			"reason": "The videos box says it itself and doesn’t add the video."
+		},
+		{
+			"file": "store-location.ts",
+			"texts": ["Hours must list Monday to Sunday, once each, in order"],
+			"reason": "The page puts it right or leaves it out before it sends. The form always sends the seven days in order."
+		}
+	]
+}

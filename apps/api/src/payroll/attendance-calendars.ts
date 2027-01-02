@@ -391,22 +391,24 @@ export class AttendanceCalendarsService {
 		await this.attendance.judge('attendance.askedDay', principal, e, day, now);
 		const saved = await this.days.get(e.id, day);
 		if (saved?.pending) throw refuse('attendance_already_asked');
-		const done = await this.attendance.saveOrConflict(
-			{
-				...(saved ?? blankDay(e, day)),
-				pending: { ...this.attendance.typed(day, change, now), askedBy: userId, askedAt: now.toISOString() },
-			},
-			saved ? saved.version : null,
-		);
-		await this.attendance.log(
-			userId,
-			'attendance.day.ask',
-			{ type: 'attendanceDay', id: done.id },
-			[],
-			{ employeeId: e.id, day, reason: change.reason, afterLock: false, asked: change.status },
-			now,
-		);
-		return done;
+		const next: AttendanceDay = {
+			...(saved ?? blankDay(e, day)),
+			pending: { ...this.attendance.typed(day, change, now), askedBy: userId, askedAt: now.toISOString() },
+		};
+		return this.attendance.inStep(async (step) => {
+			await this.attendance.stillOpen([monthOf(day)], step);
+			const done = await this.attendance.saveOrConflict(next, saved ? saved.version : null, step);
+			await this.attendance.log(
+				userId,
+				'attendance.day.ask',
+				{ type: 'attendanceDay', id: done.id },
+				[],
+				{ employeeId: e.id, day, reason: change.reason, afterLock: false, asked: change.status },
+				now,
+				step,
+			);
+			return done;
+		});
 	}
 
 	/** From My calendar: withdraw a change or leave I asked for on a day, while it still waits. */
@@ -419,16 +421,20 @@ export class AttendanceCalendarsService {
 		const saved = await this.days.get(e.id, day);
 		if (!saved?.pending || saved.pending.askedBy !== userId)
 			throw new NotFoundException(accountsRefusal('attendance_nothing_waiting'));
-		const done = await this.attendance.saveOrConflict({ ...saved, pending: null }, saved.version);
-		await this.attendance.log(
-			userId,
-			'attendance.day.withdraw',
-			{ type: 'attendanceDay', id: done.id },
-			[],
-			{ employeeId: e.id, day, asked: saved.pending.status },
-			now,
-		);
-		return done;
+		const { pending } = saved;
+		return this.attendance.inStep(async (step) => {
+			const done = await this.attendance.saveOrConflict({ ...saved, pending: null }, saved.version, step);
+			await this.attendance.log(
+				userId,
+				'attendance.day.withdraw',
+				{ type: 'attendanceDay', id: done.id },
+				[],
+				{ employeeId: e.id, day, asked: pending.status },
+				now,
+				step,
+			);
+			return done;
+		});
 	}
 }
 

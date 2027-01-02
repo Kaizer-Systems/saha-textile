@@ -12,25 +12,34 @@
 				[required]="true"
 				[(value)]="asAt"
 			/>
-			<select
-				class="form-select w-auto"
+			<select2
+				class="custom-select min-w-cls keep-case"
 				id="tb_level"
-				[attr.aria-label]="'trial_balance_level' | transloco"
-				[ngModel]="level()"
-				(ngModelChange)="level.set($event)"
+				[title]="'trial_balance_level' | transloco"
+				[value]="level()"
+				(update)="level.set($any($event.value))"
 			>
-				<option value="group">{{ 'trial_balance_group_level' | transloco }}</option>
-				<option value="ledger">{{ 'trial_balance_ledger_level' | transloco }}</option>
-			</select>
+				<ng-option
+					value="group"
+					[label]="'trial_balance_group_level' | transloco"
+				/>
+				<ng-option
+					value="ledger"
+					[label]="'trial_balance_ledger_level' | transloco"
+				/>
+			</select2>
 			<app-export-menu
 				id="tb_export"
+				[disabled]="!chart.data() || !balances.data()"
 				[source]="exportSource"
 			/>
 		</div>
 	</div>
 	@if (balances.data()?.beforeClosing) {
 	<div class="alert alert-info py-2">{{ 'trial_balance_before_closing' | transloco }}</div>
-	}
+	} @if (unread(); as failed) {
+	<app-read-failed (again)="failed.refetch()" />
+	} @else {
 	<div class="table-responsive datatable-wrapper border-table">
 		<table class="all-package theme-table no-footer table">
 			<thead>
@@ -63,4 +72,5 @@
 			</tbody>
 		</table>
 	</div>
+	}
 </app-page-wrapper>

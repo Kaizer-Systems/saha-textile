@@ -17,6 +17,8 @@ import {
 	type RoleRepository,
 	type SiteSettingsRepository,
 	type StorageLedgerRepository,
+	type TransactionContext,
+	type TransactionManagerPort,
 	STORAGE_HOLD_SECONDS,
 	STORAGE_PLAN_BYTES,
 	decideStorage,
@@ -24,6 +26,7 @@ import {
 	storageColour,
 } from '@saha-textile/core-domain';
 
+import { codedRefusal } from '../common/coded-refusal';
 import {
 	ADMIN_USER_ROLE_ASSIGNMENT_REPOSITORY,
 	AUDIT_LOG_REPOSITORY,
@@ -32,6 +35,7 @@ import {
 	SITE_SETTINGS_REPOSITORY,
 	STORAGE_LEDGER_REPOSITORY,
 	MEDIA_ZIP_REPOSITORY,
+	TRANSACTION_MANAGER,
 } from '../infra/tokens';
 import { AccessService } from '../access/access.service';
 import { mediaRefusal } from './media-refusal';
@@ -57,6 +61,8 @@ export class MediaStorageService {
 		@Optional()
 		@Inject(AccessService)
 		private readonly access: Pick<AccessService, 'isAdministrator'> | null = null,
+		/** Not optional where the app wires it. */
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort | null = null,
 	) {}
 
 	/** A super admin holds the system Administrator role. */
@@ -122,20 +128,22 @@ export class MediaStorageService {
 			approved: request.approve,
 		});
 		const afterBytes = usedBytes + reservedBytes + request.bytes;
-		let reservationId: string | null = null;
-		if (decision === 'go') {
-			if (request.bytes > 0) reservationId = await this.hold(userId, request.bytes, now);
-			if (afterBytes > STORAGE_PLAN_BYTES) {
-				await this.record(userId, 'media.storage.on_demand', {
-					operation: request.operation,
-					bytes: request.bytes,
-					afterBytes,
-				});
-				if (superAdmin && request.alsoLetOthers !== undefined && request.alsoLetOthers !== othersMay) {
-					await this.saveSettings(userId, { othersMayUseOnDemand: request.alsoLetOthers });
-				}
-			}
-		}
+		const reservationId = decision === 'go' && request.bytes > 0 ? `res_${randomUUID()}` : null;
+		if (decision === 'go')
+			await this.step(async (context) => {
+				if (reservationId)
+					await this.ledger.reserve({
+						id: reservationId,
+						userId,
+						bytes: request.bytes,
+						expiresAt: this.holdEnd(now),
+					});
+				if (afterBytes <= STORAGE_PLAN_BYTES) return;
+				const { operation, bytes, alsoLetOthers } = request;
+				await this.record(userId, 'media.storage.on_demand', { operation, bytes, afterBytes }, context);
+				if (superAdmin && alsoLetOthers !== undefined && alsoLetOthers !== othersMay)
+					await this.letOthers(userId, alsoLetOthers, context);
+			});
 		const extra = onDemand(afterBytes);
 		return {
 			decision,
@@ -209,16 +217,32 @@ export class MediaStorageService {
 
 	/** Storage details (A47): only a super admin lets other admins use on-demand storage. */
 	async saveSettings(userId: string, body: StorageSettingsWrite): Promise<{ othersMayUseOnDemand: boolean }> {
-		if (!(await this.isSuperAdmin(userId))) throw new ForbiddenException('Only a super admin can change this');
-		await this.settings.set('media_storage', { othersMayUseOnDemand: body.othersMayUseOnDemand });
-		await this.record(userId, 'media.storage.settings', { othersMayUseOnDemand: body.othersMayUseOnDemand });
-		return { othersMayUseOnDemand: body.othersMayUseOnDemand };
+		if (!(await this.isSuperAdmin(userId)))
+			throw new ForbiddenException(
+				codedRefusal(
+					'storage_by_super_admin_only',
+					'Only a super admin can change this',
+					'othersMayUseOnDemand',
+				),
+			);
+		const { othersMayUseOnDemand } = body;
+		await this.step((context) => this.letOthers(userId, othersMayUseOnDemand, context));
+		return { othersMayUseOnDemand };
 	}
 
-	private async hold(userId: string, bytes: number, now: Date): Promise<string> {
-		const id = `res_${randomUUID()}`;
-		await this.ledger.reserve({ id, userId, bytes, expiresAt: this.holdEnd(now) });
-		return id;
+	/** The setting and its line. Call it inside a step. */
+	private async letOthers(
+		userId: string,
+		othersMayUseOnDemand: boolean,
+		context?: TransactionContext,
+	): Promise<void> {
+		await this.settings.set('media_storage', { othersMayUseOnDemand }, context);
+		await this.record(userId, 'media.storage.settings', { othersMayUseOnDemand }, context);
+	}
+
+	/** What is saved and its line in the edit log are one step. A service made by hand has no steps; the app wires them. */
+	private step<T>(work: (context?: TransactionContext) => Promise<T>): Promise<T> {
+		return this.transactions ? this.transactions.withTransaction(work) : work();
 	}
 
 	private holdEnd(now: Date): string {
@@ -234,7 +258,12 @@ export class MediaStorageService {
 		return (await this.settings.get('media_storage'))?.othersMayUseOnDemand ?? false;
 	}
 
-	private async record(actor: string, action: string, metadata: Record<string, unknown>): Promise<void> {
+	private async record(
+		actor: string,
+		action: string,
+		metadata: Record<string, unknown>,
+		context?: TransactionContext,
+	): Promise<void> {
 		const entry: AuditLog = {
 			id: `audit_${randomUUID()}`,
 			actorUserId: actor,
@@ -252,6 +281,6 @@ export class MediaStorageService {
 			userAgentHash: null,
 			createdAt: new Date().toISOString(),
 		};
-		await this.audit.append(entry);
+		await this.audit.append(entry, context);
 	}
 }

@@ -55,6 +55,7 @@ const note = (patch: Partial<CreditNoteView> = {}) =>
 		orderId: 'ord_1',
 		status: 'draft',
 		kind: 'goods_returned',
+		commercial: false,
 		version: 0,
 		number: null,
 		date: '2026-11-25',
@@ -109,6 +110,10 @@ function setup(
 		setOff?: SetOffView | 'down';
 		/** The chart of accounts can't be read. */
 		chartDown?: boolean;
+		/** The books hold a cash ledger too, and it is the cash box of a location this person doesn't work at. */
+		cashElsewhere?: boolean;
+		/** A cash box of the person's own location. */
+		ownTill?: boolean;
 		/** B7-ED5: what the refund's entry reads, and what the Reverse this refund pop-up closes with. */
 		voucher?: unknown;
 		undone?: unknown;
@@ -192,13 +197,18 @@ function setup(
 			{ id: 'g_bank', systemKey: 'bank_accounts', parentId: 'g_ca' },
 			{ id: 'g_hdfc', systemKey: null, parentId: 'g_bank' },
 			{ id: 'g_exp', systemKey: null, parentId: null },
+			{ id: 'g_cash', systemKey: 'cash_in_hand', parentId: 'g_ca' },
 		],
 		ledgers: [
 			{ id: 'led_hdfc', name: 'HDFC', groupId: 'g_hdfc', active: true },
 			{ id: 'led_old', name: 'Old', groupId: 'g_bank', active: false },
 			{ id: 'led_rent', name: 'Rent', groupId: 'g_exp', active: true },
 			{ id: 'led_lost', name: 'Lost', groupId: 'g_gone', active: true },
+			...(options.cashElsewhere || options.ownTill
+				? [{ id: 'led_till', name: 'Till', groupId: 'g_cash', active: true }]
+				: []),
 		],
+		othersCashBoxes: options.cashElsewhere ? ['led_till'] : [],
 	};
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
@@ -297,6 +307,16 @@ describe('a credit note’s page (B4, B5, B8, B9)', () => {
 		const down = setup({ ...refunding, chartDown: true });
 		down.fixture.detectChanges();
 		await vi.waitFor(() => expect(down.page.noLedgers()).toBe('failed'));
+		expect(down.page.noCash()).toBe('failed');
+	});
+
+	it('pays no cash out of a box of a location the person doesn’t work at, and says so (R4-18)', async () => {
+		const refunding = { current: note({ status: 'issued', refund: { status: 'due' } as never, totalINR: 500 }) };
+		const { fixture, page } = setup({ ...refunding, cashElsewhere: true });
+		fixture.detectChanges();
+		await vi.waitFor(() => expect(page.noCash()).toBe('none_here'));
+		expect([page.cashLedgers(), page.bankLedgers().map((l) => l.id)]).toEqual([[], ['led_hdfc']]);
+		expect(page.noLedgers()).toBe('none');
 	});
 
 	it('loads the note and works out what the page shows', async () => {
@@ -367,6 +387,69 @@ describe('a credit note’s page (B4, B5, B8, B9)', () => {
 		await page.printDebit('dn_1');
 		expect(gateway.debitNotePdf).toHaveBeenCalledWith('dn_1');
 		expect(notifier.showSuccess).toHaveBeenCalledTimes(3);
+	});
+
+	it('says on a draft past the last day to lower GST that it is a commercial credit note, and issues it as one (QG)', async () => {
+		const late = note({ commercial: true, totalINR: 5_250, cgstINR: 125, sgstINR: 125, deadline: '2026-11-30' });
+		const { fixture, page, gateway } = setup({
+			current: late,
+			permissions: ['accounts.index', 'accounts.post', 'refund.action'],
+		});
+		fixture.detectChanges();
+		await vi.waitFor(() => expect(page.note.data()).toBeTruthy());
+		fixture.detectChanges();
+		const shown = fixture.nativeElement as HTMLElement;
+		expect(shown.querySelector('#cn_commercial')?.classList).toContain('alert-warning');
+		for (const word of [
+			'cn_title_commercial',
+			'cn_commercial_draft',
+			'cn_kind_goods_returned_commercial',
+			'cn_effect_tax_commercial',
+		])
+			expect(shown.textContent).toContain(word);
+		expect(shown.querySelector('#cn_issue')?.textContent).toContain('cn_issue_commercial');
+		// No GST comes off, so no tax is taken off beside "Output tax".
+		expect(shown.textContent).toContain('₹0.00');
+		expect(shown.textContent).not.toContain('−₹250.00');
+		await page.issue(late);
+		expect(gateway.issue).toHaveBeenCalledWith('cn_1', 0, true);
+	});
+
+	it('names an issued commercial credit note, and what undoing it does (QG)', async () => {
+		const issued = note({
+			commercial: true,
+			status: 'issued',
+			number: 'CC/26-27/000001',
+			kind: 'lost_in_transit',
+			totalINR: 5_250,
+		});
+		const { fixture, page } = setup({ current: issued });
+		fixture.detectChanges();
+		await vi.waitFor(() => expect(page.note.data()).toBeTruthy());
+		fixture.detectChanges();
+		const shown = fixture.nativeElement as HTMLElement;
+		expect(shown.querySelector('#cn_commercial')?.className).toBe('alert alert-light border');
+		expect(shown.textContent).toContain('cn_commercial_issued');
+		expect(shown.textContent).toContain('cn_issued_line_commercial');
+		expect([page.kindWord('cn_debit_info', issued), page.kindWord('cn_debit_info', note())]).toEqual([
+			'cn_debit_info_commercial',
+			'cn_debit_info',
+		]);
+	});
+
+	it('reads the note again when it became another kind while the page was open (QG)', async () => {
+		const { fixture, page, gateway, notifier } = setup();
+		fixture.detectChanges();
+		await vi.waitFor(() => expect(page.note.data()?.commercial).toBe(false));
+		gateway.issue.mockReturnValueOnce(
+			throwError(() => ({ error: { error: { message: 'credit_note_kind_changed' } } })) as never,
+		);
+		gateway.creditNote = () => of(note({ commercial: true }));
+		const words = speak('en');
+		await page.issue(note());
+		expect(notifier.showError).toHaveBeenCalledWith(words['ret_problem_credit_note_kind_changed']);
+		expect(notifier.showSuccess).not.toHaveBeenCalled();
+		await vi.waitFor(() => expect(page.note.data()?.commercial).toBe(true));
 	});
 
 	it('opens the cancel pop-up while the month is open, the blocked one once it isn’t, then cancels or undoes', async () => {
@@ -614,6 +697,13 @@ describe('a credit note’s page (B4, B5, B8, B9)', () => {
 		});
 		await kept.page.openRefund('refund' as never, due);
 		expect([kept.page.markup()?.back, kept.page.toWallet()]).toEqual([false, 10_000]);
+		// Pieces cancelled before they left have no return: the note's own kind is the reason.
+		const cancelled = setup({
+			current: due,
+			split: { walletINR: 10_000, restINR: 0, markupINR: 0, markupPercent: 6, markupWhy: 'not_sent' },
+		});
+		await cancelled.page.openRefund('refund' as never, due);
+		expect(cancelled.page.markup()?.why).toBe('cn_markup_why_not_sent');
 		// No PayPal share, or an older server that sends no reason: no mark-up row.
 		for (const split of [
 			{ walletINR: 2_000, restINR: 0, markupINR: 0, markupPercent: 0, markupWhy: 'changed_mind' },
@@ -885,6 +975,7 @@ describe('a refund of less than the note’s total', () => {
 		});
 		const { fixture, page, gateway } = setup({
 			current: due,
+			ownTill: true,
 			setOff: owes(),
 			split: {
 				walletINR: 0,
@@ -1009,12 +1100,37 @@ describe('Reverse this refund (B7-ED5)', () => {
 		expect(closed.notifier.showSuccess).not.toHaveBeenCalled();
 		// Its entry not read: no ledger to open on.
 		expect(closed.started[0]?.[3]).toBeNull();
+		expect([started[0]?.[5], closed.started[0]?.[5]]).toEqual([false, false]);
 		// Without refund.action, or before its entry is read: no button, and the row waits for its entry.
 		const looker = setup({ current: issued(paidRefund), permissions: [] });
 		looker.fixture.detectChanges();
 		await vi.waitFor(() => expect(looker.page.note.data()).toBeTruthy());
 		expect(looker.page.canReverse()).toBe(false);
 		expect(looker.page.refundRow()).toMatchObject({ key: 'cn_refund_paid', entry: null });
+	});
+
+	it('tells the pop-up that the refund was paid from a cash box of another location, and leaves that box out (R4-18)', async () => {
+		const fromTill = {
+			...voucher,
+			lines: voucher.lines.map((l) => (l.creditPaise ? { ...l, ledgerId: 'led_till' } : l)),
+		};
+		for (const elsewhere of [true, false]) {
+			const { fixture, page, started } = setup({
+				current: issued(paidRefund),
+				voucher: fromTill,
+				...(elsewhere ? { cashElsewhere: true } : { ownTill: true }),
+			});
+			fixture.detectChanges();
+			await vi.waitFor(() => expect(page.refundFrom()).toBe('Till'));
+			await page.openReverse(issued(paidRefund));
+			const [, from, into, ledgerId, , other] = started[0] ?? [];
+			expect([from, (into as { id: string }[]).map((l) => l.id), ledgerId, other]).toEqual([
+				'Till',
+				elsewhere ? ['led_hdfc'] : ['led_hdfc', 'led_till'],
+				'led_till',
+				elsewhere,
+			]);
+		}
 	});
 
 	it('reads the refund due again after it was reversed, or after the money came back into a ledger', async () => {
@@ -1083,6 +1199,26 @@ describe('Reverse this refund (B7-ED5)', () => {
 		await vi.waitFor(() => expect(plain.page.note.data()).toBeTruthy());
 		expect(plain.page.refundRow()).toMatchObject({
 			params: { way: 'cn_way_bank_transfer', reference: '—', day: '—' },
+		});
+		// R1-17: its wallet money was refunded in PayPal afterwards: the row names that refund and its entry.
+		const inPaypal = setup({
+			current: issued({
+				...paidRefund,
+				method: 'wallet',
+				paidInPaypal: {
+					recordId: 'ppr_1',
+					transactionId: '8AB12345CD678901E',
+					voucherId: 'jv_81',
+					amountINR: 2_500,
+					on: '2026-12-20',
+				},
+			}),
+			voucher,
+		});
+		inPaypal.fixture.detectChanges();
+		await vi.waitFor(() => expect(inPaypal.page.refundVoucher.data()).toBeTruthy());
+		expect(inPaypal.page.refundRow()).toMatchObject({
+			params: { way: 'cn_way_paypal', reference: '8AB12345CD678901E' },
 		});
 		const unread = setup({
 			current: issued({ ...paidRefund, voucherId: null }),

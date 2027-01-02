@@ -5,7 +5,7 @@
  *
  * - the database is `saha_textile_accounts_e2e`, reached with this Mac's test login (scripts/secrets/test-login.mjs),
  *   which accepts only test database names;
- * - search writes to `products_accounts_e2e`; notifications go to the console;
+ * - search writes to `products_accounts_e2e`; notifications go to the console, and Contact Us messages wait;
  * - the API is a build kept outside apps/api (ACCOUNTS_E2E_API_DIST): rebuilding apps/api/dist stops the API the
  *   other apps use.
  *
@@ -54,6 +54,9 @@ export function environment() {
 		MONGODB_PASSWORD: '',
 		MEILISEARCH_INDEX: SEARCH_INDEX,
 		NOTIFICATION_PROVIDER: 'console',
+		// The settings file's key adds mail to the shop's real Inbox: no run ever gets it.
+		GOOGLE_CONTACT_MAIL_KEY: '',
+		CONTACT_MAIL_ADDRESS: '',
 		OTP_LOCAL_FIXED_CODE: '123456',
 		RATE_LIMIT_MAX: '100000',
 		PORT,

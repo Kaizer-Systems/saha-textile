@@ -3,7 +3,7 @@ title: Documentation contribution standard
 description: When to update the portal and how to write for it.
 status: implemented
 audience: [frontend, backend, operator]
-last_verified: '2026-12-25'
+last_verified: '2026-12-31'
 source_of_truth:
     - AGENTS.md
     - scripts/validate-developer-portal.mjs
@@ -31,10 +31,12 @@ Every Markdown or MDX page declares:
 
 - `status`, using the [status model](./status-model).
 - `audience`, using one or more portal audience names.
-- `last_verified`, as an ISO date.
+- `last_verified`, as an ISO date: the day in India on which the page was read against its sources.
 - `source_of_truth`, as one or more repository paths.
 
-The portal renders these values near the page title. The validator rejects missing or unsupported values, missing source paths, a verification date in the future, and a verification date older than a source's latest change.
+The portal renders these values near the page title. The validator rejects missing or unsupported values, missing source paths, a verification date in the future, and a verification date older than a source's latest change. It counts the day of a change in India too, so a page passes or fails the same on a laptop and in CI.
+
+A local link goes to a portal page, or to a file in `apps/developer-portal/static`, such as a picture at full size. The validator rejects a link to anything else.
 
 Facts shown by interactive components belong in `docs/_data`, not in React components. To change one, edit `docs/_data/portal-manifest.json`, the matching file in `docs/_data/instruments/`, and the portal-data compiler if the shape changes.
 

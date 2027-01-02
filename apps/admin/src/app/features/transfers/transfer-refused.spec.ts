@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { refusedScreen, refusedStep, said } from '@core/accounts/refused-screen.testing';
+import { refusedByCode, refusedScreen, refusedStep, said } from '@core/accounts/refused-screen.testing';
 import {
 	TRANSFER_CODES,
 	TRANSFER_NAMED,
@@ -23,6 +23,13 @@ describe.each(['en', 'bn'] as const)('a refused step on a transfer, in %s', (lan
 		const { key, params } = transferProblem(error, say);
 		return said(lang, key, params);
 	};
+
+	it('asks for another cash box when the carrier’s money was to go into another location’s (R4-18)', () => {
+		expect(sentence(refusedByCode('location_out_of_scope', { cashBox: 1 }))).toBe(
+			said(lang, 'payroll_problem_location_out_of_scope'),
+		);
+		expect(sentence(refusedByCode('location_out_of_scope'))).toBe(said(lang, 'cash_problem_location_out_of_scope'));
+	});
 
 	it('has words for every code, with the piece it is about', () => {
 		for (const code of TRANSFER_CODES) {

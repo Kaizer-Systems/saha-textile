@@ -132,7 +132,18 @@ const pieceLine = (over: Partial<ReturnableLine> = {}) =>
 		...over,
 	}) as ReturnableLine;
 const metreLine = pieceLine({ entryLineId: 'l2', soldBy: 'metre', freeToReturn: 25, unitCostINR: 310 });
-const entry = { id: 'pe_1', number: 'PE/1', taxType: 'intra_state', locationId: 'loc_mad' };
+/** Three pieces at ₹940 and 2.5 metres at ₹3,100 a metre, both at 5%, with GST of the State. */
+const entry = {
+	id: 'pe_1',
+	number: 'PE/1',
+	taxType: 'intra_state',
+	locationId: 'loc_mad',
+	lines: [
+		{ lineId: 'l1', quantity: 3, taxableINR: 2_820, taxINR: 141, freightShareINR: 0 },
+		{ lineId: 'l2', quantity: 25, taxableINR: 7_750, taxINR: 387.5, freightShareINR: 0 },
+	],
+	totals: { cgstINR: 264.25, sgstINR: 264.25, igstINR: 0 },
+};
 const place = (id: string, name: string): PurchasePlace => ({
 	id,
 	name,
@@ -182,6 +193,7 @@ describe('ReturnForm: Sent from (§1, 7 Dec 2026)', () => {
 	const gateway = (over: Partial<Record<keyof PurchasingGateway, unknown>> = {}) => ({
 		entry: vi.fn(() => of(entry)),
 		returnable: vi.fn(() => of([pieceLine()])),
+		returnsForEntry: vi.fn(() => of([])),
 		returnDoc: vi.fn(() => of(draft({ locationId: 'loc_hp' }))),
 		saveReturn: vi.fn(() => of(draft({ id: 'pr_9' }))),
 		...over,
@@ -245,15 +257,32 @@ describe('ReturnForm', () => {
 		),
 		entry: vi.fn(() => of(entry)),
 		returnable: vi.fn(() => of([pieceLine(), metreLine])),
+		returnsForEntry: vi.fn(() => of([])),
 		returnDoc: vi.fn(() => of(draft())),
 		saveReturn: vi.fn(() => of(draft({ id: 'pr_9' }))),
 		...over,
 	});
 
+	it('works the last pieces out from what the entry’s other returns left of its bill, never its own draft', async () => {
+		// The return PR/1 took two of the three pieces at a paisa less tax than a third each.
+		const sent = draft({
+			id: 'pr_7',
+			status: 'sent',
+			lines: [{ entryLineId: 'l1', quantity: 2, taxableINR: 1_880, taxINR: 93.99 }] as never,
+			cgstINR: 47,
+		});
+		const own = draft({ lines: [{ entryLineId: 'l1', quantity: 1, taxableINR: 940, taxINR: 47 }] as never });
+		const g = gateway({ returnDoc: vi.fn(() => of(own)), returnsForEntry: vi.fn(() => of([sent, own])) });
+		const { page } = render(ReturnForm, g, { id: 'pr_1' });
+		await settle();
+		expect(g.returnsForEntry).toHaveBeenCalledWith('pe_1');
+		expect(page.totals()).toMatchObject({ taxableINR: 940, totalINR: 987.01 });
+	});
+
 	it('starts from an entry with the reason in the address, and checks each typed quantity', async () => {
 		const { page } = render(ReturnForm, gateway(), { query: { entry: 'pe_1', reason: 'short_supplied' } });
-		// Before the entry has loaded: no tax type yet.
-		expect(page.totals().totalINR).toBe(0);
+		// Before the entry has loaded there is no bill to work it out from.
+		expect(page.totals()).toBeNull();
 		await settle();
 		expect(page.reason()).toBe('short_supplied');
 		expect(page.kind()).toBe('short_supply');
@@ -263,8 +292,13 @@ describe('ReturnForm', () => {
 		page.setQuantity(1, '1.5');
 		expect(page.picked()).toHaveLength(2);
 		expect(page.canSave()).toBe(true);
-		expect(page.valueOf(page.rows()[0] as never)).toBe(1880);
-		expect(page.totals().totalINR).toBeGreaterThan(0);
+		expect(page.totals()).toMatchObject({
+			lines: [{ taxableINR: 1_880 }, { taxableINR: 4_650 }],
+			taxableINR: 6_530,
+			cgstINR: 163.25,
+			sgstINR: 163.25,
+			totalINR: 6_856.5,
+		});
 		page.setQuantity(0, 'x');
 		page.setQuantity(1, '2.55');
 		expect(page.problems()).toEqual(['qty_whole_pieces', 'qty_metres_step']);
@@ -411,7 +445,7 @@ describe('ReturnForm', () => {
 			id: 'pr_1',
 		});
 		await settle();
-		expect(failing.toasts.showError).toHaveBeenCalled();
+		expect([failing.page.opened.failed(), failing.page.canSave()]).toEqual([true, false]);
 	});
 
 	it('starts from held stock with everything free typed in, and from a hold without an SKU', async () => {

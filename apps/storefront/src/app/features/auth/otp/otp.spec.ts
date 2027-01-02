@@ -182,6 +182,8 @@ describe('ForgotPassword', () => {
 		page.form.patchValue({ email: null, phone: null, country_code: null });
 		expect(page.identifier()).toBe('');
 		page.selectChannel('phone');
-		expect(page.identifier()).toBe('+91');
+		expect(page.identifier()).toBe('');
+		page.form.patchValue({ phone: '98300 12345' });
+		expect(page.identifier()).toBe('+919830012345');
 	});
 });

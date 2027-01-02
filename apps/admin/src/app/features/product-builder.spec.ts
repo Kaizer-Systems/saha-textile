@@ -1,4 +1,4 @@
-import { HttpClient, HttpErrorResponse } from '@angular/common/http';
+import { HttpClient, type HttpContext, HttpErrorResponse } from '@angular/common/http';
 import { PLATFORM_ID, signal, type Type } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { FormControl, FormGroup } from '@angular/forms';
@@ -10,10 +10,12 @@ import { QueryClient } from '@tanstack/angular-query-experimental';
 import { BehaviorSubject, firstValueFrom, of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { refused as refusedWith } from '@core/accounts/cash-short.testing';
 import { goLiveLabels, goLiveToast } from '@core/catalog/go-live-report';
 import { OPTION_LOOKS } from '@core/catalog/option-looks';
 import { SwatchPictures } from '@core/catalog/swatch-pictures';
 import { LocalizedFields } from '@core/i18n/localized-fields';
+import { ONCE_STEP } from '@core/interceptors/request-flags';
 import { MediaGateway } from '@core/media/media.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { AddonTemplateService } from '@data-access/services/addon-template.service';
@@ -79,7 +81,12 @@ vi.mock('@core/shipping/shipping.gateway', async () => {
 	};
 });
 
-const translate = { translate: (key: string) => key, selectTranslation: () => of({}) };
+const translate = {
+	translate: (key: string) => key,
+	selectTranslation: () => of({}),
+	getTranslation: () => ({}),
+	load: () => of({}),
+};
 const both = { en: 'Red', bn: 'লাল' };
 
 const mount = <T>(type: Type<T>, providers: unknown[], inputs: Record<string, unknown> = {}) => {
@@ -226,7 +233,9 @@ describe('variantCombinations', () => {
 	});
 });
 
+const SAVED_AT = '2026-12-31T10:00:00.000Z';
 const definition = (over: Record<string, unknown> = {}) => ({
+	updatedAt: SAVED_AT,
 	id: 'attr_color',
 	code: 'color',
 	label: both,
@@ -291,6 +300,14 @@ describe('OptionGroups', () => {
 			{ label: 'লাল', subLabel: 'মাঝারি', hex: null, picture: null, price: null },
 		]);
 		expect(swatches.need).toHaveBeenCalledWith(['p1', 'lib']);
+	});
+
+	it('takes every colour of a value of several from the attribute, and previews them in one circle', () => {
+		const two = { ...definition().terms[0], code: 'red-white', hex: '#ff0000', moreHex: ['#ffffff'] };
+		const page = render([], [definition({ terms: [two] })]);
+		page.add({ value: 'color' } as never);
+		expect(page.groups()[0]?.terms[0]).toMatchObject({ hex: '#ff0000', moreHex: ['#ffffff'] });
+		expect(page.previews()[0]?.[0]).toMatchObject({ hex: '#ff0000', moreHex: ['#ffffff'] });
 	});
 
 	it('falls back to the photo’s thumbnail when its versions cannot be read', () => {
@@ -391,11 +408,13 @@ describe('OptionGroups', () => {
 	});
 
 	it('titles a group, offers only named visible values, and flags the unnamed', () => {
-		const page = render();
+		const page = render([group()]);
 		expect(page.title(group())).toBe('লাল');
 		expect(page.title(group({ label: {} }))).toBe('color');
-		expect(page.valueOptions(group())).toEqual([{ value: 'red', label: 'লাল' }]);
-		expect(page.valueOptions(group({ attributeCode: 'none' }))).toEqual([]);
+		expect(page.valueOptions()).toEqual([[{ value: 'red', label: 'লাল' }]]);
+		// An attribute that is no longer there offers nothing, and says nothing about the values picked from it.
+		page.groups.set([group({ attributeCode: 'none' })]);
+		expect(page.valueOptions()).toEqual([[{ value: 'red', label: 'লাল' }]]);
 		expect(page.picked(group())).toEqual(['red']);
 		const unnamed = group({ terms: [{ code: 'blue', label: { en: 'Blue' } }] });
 		expect(page.unnamed(unnamed)).toHaveLength(1);
@@ -410,6 +429,7 @@ describe('OptionGroups', () => {
 		page.add({ value: 'color' } as never);
 		expect(page.groups()[0]).toMatchObject({ semanticRole: 'variation_axis', displayStyle: 'color_swatch' });
 		expect(page.groups()[0]?.terms[0]).toMatchObject({ hex: '#ff0000', swatchAssetId: 'a1' });
+		expect(page.groups()[0]?.terms[0]).not.toHaveProperty('moreHex');
 		const plain = render([], [definition({ defaultRole: 'descriptive', terms: [definition().terms[1]] })]);
 		plain.add({ value: 'color' } as never);
 		expect(plain.groups()[0]?.semanticRole).toBe('filter_only');
@@ -876,6 +896,7 @@ describe('FormCategory', () => {
 		productCount: 0,
 		image: { id: 'a1', url: 'https://cdn.test/a1' },
 		icon: null,
+		updatedAt: '2026-12-30T10:00:00.000Z',
 	};
 	const blogRow = {
 		id: 'bcat_1',
@@ -884,6 +905,7 @@ describe('FormCategory', () => {
 		description: { en: 'How to choose' },
 		status: 'draft',
 		displayOrder: 0,
+		updatedAt: '2026-12-31T10:00:00.000Z',
 	};
 	const render = (
 		id?: string,
@@ -1078,7 +1100,7 @@ describe('FormCategory', () => {
 		created.page.submit();
 		expect(created.service.saveCategory.mock.calls[0]).toMatchObject([
 			null,
-			{ name: { en: 'New' }, slug: 'new', parentId: null, alsoUnder: [] },
+			{ name: { en: 'New' }, slug: 'new', parentId: null, alsoUnder: [], expectedUpdatedAt: null },
 		]);
 		expect(created.client.invalidateQueries).toHaveBeenCalledOnce();
 		expect(created.router.navigateByUrl).toHaveBeenCalledWith('/category');
@@ -1093,7 +1115,9 @@ describe('FormCategory', () => {
 				name: { en: 'Sarees', bn: 'শাড়ি' },
 				parentId: 'cat_0',
 				alsoUnder: ['cat_9'],
-				imageId: 'a1',
+				expectedUpdatedAt: '2026-12-30T10:00:00.000Z',
+				// Nobody touched the picture: left out, the API keeps it.
+				imageId: undefined,
 				iconId: 'a7',
 				imageVersions: { a7: 'square_1x1.crop' },
 			},
@@ -1105,6 +1129,11 @@ describe('FormCategory', () => {
 		refused.page.form.patchValue({ name: 'New', slug: 'new' });
 		refused.page.submit();
 		expect(refused.toasts.showError).toHaveBeenCalledWith('category_rejected');
+		// A reason with words of its own is said by the notice of the failed call, not here a second time.
+		const said = render(undefined, {}, () => throwError(() => refusedWith('category_under_itself')) as never);
+		said.page.form.patchValue({ name: 'New', slug: 'new' });
+		said.page.submit();
+		expect(said.toasts.showError).not.toHaveBeenCalled();
 	});
 
 	it('saves a blog category through the blog API, its address made from the English name', () => {
@@ -1117,6 +1146,7 @@ describe('FormCategory', () => {
 			description: { en: '' },
 			slug: 'care-and-styling',
 			status: 'live',
+			expectedUpdatedAt: null,
 		});
 		expect(blog.router.navigateByUrl).toHaveBeenCalledWith('/blog/category');
 	});
@@ -1125,6 +1155,13 @@ describe('FormCategory', () => {
 		const blog = render('bcat_1', { categoryType: 'post' });
 		expect(blog.page.form.value).toMatchObject({ name: 'Saree guides', slug: 'saree-guides', status: false });
 		expect(blog.page.gaps()['bn']?.map((gap) => gap.key)).toEqual(['name', 'description']);
+		// Its save names the copy it was filled from, so an older form never writes over a newer one.
+		blog.page.submit();
+		expect(blog.blogs.saveTerm).toHaveBeenCalledWith(
+			'categories',
+			'bcat_1',
+			expect.objectContaining({ slug: 'saree-guides', expectedUpdatedAt: blogRow.updatedAt }),
+		);
 	});
 
 	it('opens the missing language when a blog category is refused for going live', () => {
@@ -1146,6 +1183,15 @@ describe('FormCategory', () => {
 		plain.page.form.patchValue({ name: 'Care', slug: 'care' });
 		plain.page.submit();
 		expect(plain.toasts.showError).toHaveBeenCalledWith('category_rejected');
+		const said = render(
+			undefined,
+			{ categoryType: 'post' },
+			undefined,
+			() => throwError(() => refusedWith('web_address_taken')) as never,
+		);
+		said.page.form.patchValue({ name: 'Care', slug: 'care' });
+		said.page.submit();
+		expect(said.toasts.showError).not.toHaveBeenCalled();
 	});
 });
 
@@ -1220,6 +1266,12 @@ describe('TreeNode', () => {
 		const refused = render(() => throwError(() => new Error('no')) as never);
 		refused.node.delete({ id: 'c', type: 'product' } as never);
 		expect(refused.toasts.showError).toHaveBeenCalledWith('category_rejected');
+		// The one toast has already named the categories that still appear under it.
+		const issues = [{ code: 'category_is_second_parent', message: 'in English', params: { names: 'Silk' } }];
+		const named = render(() => throwError(() => ({ error: { error: { issues } } })) as never);
+		named.node.delete({ id: 'c', type: 'product' } as never);
+		expect(named.toasts.showError).not.toHaveBeenCalled();
+		expect(named.router.navigateByUrl).not.toHaveBeenCalled();
 	});
 });
 
@@ -1264,6 +1316,10 @@ describe('Attribute list', () => {
 		const { page, toasts } = render(() => throwError(() => new Error('used')) as never);
 		page.delete({ id: 'color' } as never);
 		expect(toasts.showError).toHaveBeenCalledWith('attribute_rejected');
+		// A reason with words of its own is said by the notice of the failed call, not here a second time.
+		const said = render(() => throwError(() => refusedWith('attribute_in_use')) as never);
+		said.page.delete({ id: 'color' } as never);
+		expect(said.toasts.showError).not.toHaveBeenCalled();
 	});
 });
 
@@ -1342,7 +1398,7 @@ describe('FormAttribute', () => {
 		page.form.patchValue({ style: 'colour_chip' });
 		expect(page.look()).toBe('colour_chip');
 		page.setName(0, page.terms()[0]!, 'Ivory');
-		page.setHex(0, '#f2ead8');
+		page.setColour(0, page.terms()[0]!, 0, { value: '#f2ead8' });
 		page.setNote(0, page.terms()[0]!, 'Off white');
 		expect(page.previewValues()).toEqual([
 			{ label: 'Ivory', subLabel: 'Off white', hex: '#f2ead8', picture: null },
@@ -1423,7 +1479,7 @@ describe('FormAttribute', () => {
 		page.setName(0, page.terms()[0] as never, 'Royal Blue');
 		expect(page.terms()[0]).toMatchObject({ label: { en: 'Royal Blue' }, slug: 'royal-blue' });
 		page.setSlug(0, 'Blue One');
-		page.setHex(0, '#112233');
+		page.setColour(0, page.terms()[0]!, 0, { value: '#112233' });
 		page.setAliases(0, 'neel, , blue');
 		expect(page.terms()[0]).toMatchObject({ slug: 'blue-one', hex: '#112233', aliases: ['neel', 'blue'] });
 		page.switchLanguage('bn');
@@ -1458,7 +1514,12 @@ describe('FormAttribute', () => {
 		page.add();
 		page.submit();
 		expect(service.saveAttribute.mock.calls[0]).toMatchObject([
-			{ code: 'colour-family', valueType: 'color', terms: [{ code: 'red', slug: 'red' }] },
+			{
+				expectedUpdatedAt: null,
+				code: 'colour-family',
+				valueType: 'color',
+				terms: [{ code: 'red', slug: 'red' }],
+			},
 		]);
 		expect(router.navigateByUrl).toHaveBeenCalledWith('/attribute');
 	});
@@ -1473,11 +1534,28 @@ describe('FormAttribute', () => {
 		]);
 	});
 
+	it('names the copy it was filled from, and keeps what was typed when somebody else saved first', () => {
+		const older = { code: 'stale_revision', message: 'Someone else saved this first', path: ['expectedUpdatedAt'] };
+		const refused = () => throwError(() => ({ error: { error: { issues: [older] } } })) as never;
+		const { page, service, router, toasts } = render('color', refused);
+		page.form.patchValue({ name: 'Shade' });
+		page.submit();
+		expect(service.saveAttribute.mock.calls[0]).toMatchObject([{ code: 'color', expectedUpdatedAt: SAVED_AT }]);
+		expect(page.form.value.name).toBe('Shade');
+		expect(router.navigateByUrl).not.toHaveBeenCalled();
+		// The notice of the failed call says it, in the words every page has for it.
+		expect(toasts.showError).not.toHaveBeenCalled();
+	});
+
 	it('says when a save is refused', () => {
 		const { page, toasts } = render(undefined, () => throwError(() => new Error('no')) as never);
 		page.form.patchValue({ name: 'New' });
 		page.submit();
 		expect(toasts.showError).toHaveBeenCalledWith('attribute_rejected');
+		const said = render(undefined, () => throwError(() => refusedWith('attribute_values_in_use')) as never);
+		said.page.form.patchValue({ name: 'New' });
+		said.page.submit();
+		expect(said.toasts.showError).not.toHaveBeenCalled();
 	});
 });
 
@@ -1565,6 +1643,9 @@ describe('Taxonomy services', () => {
 		client.get.mockReturnValue(of(null));
 		const service = inject(ProductService, client);
 		await firstValueFrom(service.createCatalogProduct({} as never));
+		// The form reads the product next and saves the rest, so pressing Save again begins here.
+		const [created] = client.post.mock.calls as unknown as [string, unknown, { context: HttpContext }][];
+		expect(created?.[2].context.get(ONCE_STEP)).toBe(true);
 		await firstValueFrom(service.goLive('p 1'));
 		await firstValueFrom(service.getBundle('p 1'));
 		await firstValueFrom(service.saveBundle('p 1', {} as never));

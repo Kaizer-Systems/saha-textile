@@ -3,6 +3,7 @@ import { inject } from '@angular/core';
 import { injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
+import { askAgain } from '@core/state/opened-record';
 import { Params } from '@data-access/interfaces/core.interface';
 import { SearchTermService } from '@data-access/services/search-term.service';
 
@@ -24,14 +25,15 @@ export function injectSearchTermQuery(id: () => string | undefined) {
 		gcTime: 0,
 		enabled: !!id(),
 		queryFn: () => firstValueFrom(service.get(id() as string)),
+		retry: askAgain,
 	}));
 }
 
-/** Storefront settings › Search. */
-export function injectStorefrontSearchSettingsQuery() {
+/** Store Front › Storefront settings, its three tabs in one reading. */
+export function injectStorefrontSettingsQuery() {
 	const service = inject(SearchTermService);
 	return injectQuery(() => ({
-		queryKey: ['storefront-settings', 'search'],
-		queryFn: () => firstValueFrom(service.getSearchSettings()),
+		queryKey: ['storefront-settings'],
+		queryFn: () => firstValueFrom(service.storefrontSettings()),
 	}));
 }

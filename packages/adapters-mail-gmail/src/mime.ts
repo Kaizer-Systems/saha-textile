@@ -175,15 +175,16 @@ export function buildOutgoing(mail: OutgoingMail, now: Date = new Date()): strin
 
 /**
  * A Contact Us message, placed in the shop's mailbox as if the customer had written in. Its
- * Message-ID comes from the stored message, so a repeated attempt can find the first import.
+ * Message-ID and Date come from the stored message: a repeated attempt can find the first import, and is the same mail
+ * again when nobody can look.
  */
-export function buildImport(mail: ImportedMail, now: Date = new Date()): string {
+export function buildImport(mail: ImportedMail): string {
 	return [
 		`From: ${mailbox(mail.fromName, mail.fromAddress)}`,
 		`To: ${headerSafe(mail.to)}`,
 		`Reply-To: ${headerSafe(mail.replyTo)}`,
 		`Subject: ${encodeWord(mail.subject)}`,
-		`Date: ${now.toUTCString()}`,
+		`Date: ${new Date(mail.writtenAt).toUTCString()}`,
 		`Message-ID: ${angle(mail.messageId)}`,
 		'MIME-Version: 1.0',
 		part('text/plain; charset=UTF-8', base64Lines(mail.text)),
@@ -193,3 +194,6 @@ export function buildImport(mail: ImportedMail, now: Date = new Date()): string 
 
 /** Gmail's `raw` field: the whole message in URL-safe base64. */
 export const toRaw = (message: string): string => Buffer.from(message, 'utf8').toString('base64url');
+
+/** What Gmail's import call is given: the mail, for the Inbox and unread. Without the labels it stands only in All Mail. */
+export const importBody = (mail: ImportedMail) => ({ raw: toRaw(buildImport(mail)), labelIds: ['INBOX', 'UNREAD'] });

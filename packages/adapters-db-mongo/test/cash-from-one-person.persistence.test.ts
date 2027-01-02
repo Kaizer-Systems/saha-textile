@@ -57,6 +57,18 @@ describe.skipIf(!hasMongoEnv())('cash taken from and paid to one person (integra
 		]);
 	});
 
+	it('says how often a turn was taken, its own transaction’s included', async () => {
+		const turn = 'gst-returns:reg_turns';
+		expect(await repo.turnsTaken(turn)).toBe(0);
+		await transactions.withTransaction(async (context) => {
+			await repo.takeTurns([turn], null, context);
+			expect(await repo.turnsTaken(turn, context)).toBe(1);
+			expect(await repo.turnsTaken('gst-returns:reg_other', context)).toBe(0);
+		});
+		expect(await repo.turnsTaken(turn)).toBe(1);
+		await CashTurnModel.deleteOne({ _id: turn });
+	});
+
 	it('adds a cash ledger up by the day it was booked and by the day the money really moved', async () => {
 		const line = (id: string, date: string, over: Doc): Doc => ({ _id: id, ledgerId: 'till', date, ...over });
 		await put(

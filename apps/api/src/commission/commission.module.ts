@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 
 import { AdminOrdersModule } from '../admin-orders/admin-orders.module';
 import { AuthModule } from '../auth/auth.module';
+import { PickedCategories } from '../catalog/picked-categories';
 import { APP_CONFIG } from '../config/app-config';
 import { DateRulesModule } from '../date-rules/date-rules.module';
 import { DocumentsModule } from '../documents/documents.module';
@@ -45,6 +46,7 @@ import { CommissionStatementsService } from './commission-statements.service';
 	],
 	providers: [
 		CommissionRulesService,
+		PickedCategories,
 		CommissionEntriesService,
 		CommissionStatementsService,
 		CommissionPayrollService,

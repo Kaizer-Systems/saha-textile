@@ -64,9 +64,55 @@ export function xmlText(raw: string): string {
 }
 
 const tag = (block: string, name: string): string | null => {
-	const found = new RegExp(`<${name}[^>]*>([\\s\\S]*?)</${name}>`, 'i').exec(block);
-	return found ? xmlText(found[1] as string) : null;
+	const open = new RegExp(`<${name}[^<>]*>`, 'gi');
+	if (!open.test(block)) return null;
+	// Its first close after that; with none, a later opening has none either.
+	const close = new RegExp(`</${name}>`, 'gi');
+	close.lastIndex = open.lastIndex;
+	const end = close.exec(block);
+	return end && xmlText(block.slice(open.lastIndex, end.index));
 };
+
+/**
+ * Every group, or every ledger, of a Tally export: its name, and what it holds up to its close. The openings and closes
+ * are gone through once, in their order, so a damaged file takes no longer than a whole one; what isn't closed before
+ * the next opens is left out, and the next one is read as its own.
+ */
+function* mastersOf(xml: string, element: 'GROUP' | 'LEDGER'): Generator<{ name: string; body: string }> {
+	let open: { name: string; from: number } | null = null;
+	for (const found of xml.matchAll(new RegExp(`<${element}\\s+NAME="([^"<]*)"[^<>]*>|</${element}>`, 'gi'))) {
+		const [mark, name] = found;
+		if (name !== undefined) open = { name, from: found.index + mark.length };
+		else if (open) {
+			yield { name: xmlText(open.name), body: xml.slice(open.from, found.index) };
+			open = null;
+		}
+	}
+}
+
+/**
+ * How many rows a file would be read into, at most: the ledgers a Tally export opens, or its groups when they are more,
+ * or a CSV's lines under its heading that aren't empty. Counted on the text as it is, so a file of too many is refused
+ * before one of them is read.
+ */
+export function importRowCount(text: string, tally: boolean): number {
+	if (tally) {
+		const opened = { GROUP: 0, LEDGER: 0 };
+		for (const [, element] of text.matchAll(/<(GROUP|LEDGER)\s+NAME="/gi))
+			opened[(element as string).toUpperCase() as keyof typeof opened] += 1;
+		return Math.max(opened.GROUP, opened.LEDGER);
+	}
+	let rows = 0;
+	let filled = 0;
+	for (let i = 0; i < text.length; i++) {
+		const letter = text.charCodeAt(i);
+		if (letter === 10) {
+			rows += filled;
+			filled = 0;
+		} else if (letter > 32) filled = 1;
+	}
+	return Math.max(rows + filled - 1, 0);
+}
 
 /** A Tally amount ("-18420.00", "41,200.00 Cr"): Tally writes debits as negative, so debit positive is its negative. */
 export function tallyAmountPaise(text: string | null): number {
@@ -96,16 +142,15 @@ export function primaryOf(group: string, parents: ReadonlyMap<string, string>): 
 /** A TallyPrime masters export (XML): every ledger with its group and opening balance. */
 export function parseTallyMasters(xml: string): ImportedLedger[] {
 	const parents = new Map<string, string>();
-	for (const found of xml.matchAll(/<GROUP\s+NAME="([^"]*)"[^>]*>([\s\S]*?)<\/GROUP>/gi)) {
-		const parent = tag(found[2] as string, 'PARENT');
-		if (parent) parents.set(xmlText(found[1] as string).toLowerCase(), parent);
+	for (const { name, body } of mastersOf(xml, 'GROUP')) {
+		const parent = tag(body, 'PARENT');
+		if (parent) parents.set(name.toLowerCase(), parent);
 	}
 	const out: ImportedLedger[] = [];
-	for (const found of xml.matchAll(/<LEDGER\s+NAME="([^"]*)"[^>]*>([\s\S]*?)<\/LEDGER>/gi)) {
-		const body = found[2] as string;
+	for (const { name, body } of mastersOf(xml, 'LEDGER')) {
 		const group = tag(body, 'PARENT') ?? '';
 		out.push({
-			name: xmlText(found[1] as string),
+			name,
 			group,
 			primary: primaryOf(group, parents),
 			openingPaise: tallyAmountPaise(tag(body, 'OPENINGBALANCE')),
@@ -178,7 +223,13 @@ export interface LedgerMatch {
 
 interface ChartLike {
 	groups: readonly { id: string; systemKey: string | null }[];
-	ledgers: readonly { id: string; name: string; systemKey: string | null; roles?: readonly string[] | null }[];
+	ledgers: readonly {
+		id: string;
+		name: string;
+		systemKey: string | null;
+		roles?: readonly string[] | null;
+		active?: boolean;
+	}[];
 }
 
 const TAX_HEADS: readonly [RegExp, string][] = [
@@ -191,26 +242,28 @@ const TAX_HEADS: readonly [RegExp, string][] = [
 	[/\btds\b/i, 'tds_payable'],
 ];
 
-const byKey = (chart: ChartLike, key: string) =>
-	chart.ledgers.find((l) => l.systemKey === key || (l.roles ?? []).includes(key))?.id ?? null;
-
-/** W2: where each imported ledger goes. */
-export function matchLedgers(imported: readonly ImportedLedger[], chart: ChartLike): LedgerMatch[] {
-	const ours = new Map(chart.ledgers.map((l) => [l.name.trim().toLowerCase(), l.id]));
+/** W2: where each imported ledger goes. A ledger switched off takes no entry, so none is matched to it. */
+export function matchLedgers(imported: readonly ImportedLedger[], books: ChartLike): LedgerMatch[] {
+	const ledgers = books.ledgers.filter((l) => l.active !== false);
+	const ours = new Map(ledgers.map((l) => [l.name.trim().toLowerCase(), l.id]));
+	const byKey = (key: string) =>
+		ledgers.find((l) => l.systemKey === key || (l.roles ?? []).includes(key))?.id ?? null;
+	const parties: Readonly<Record<string, string | null>> = {
+		sundry_debtors: byKey('debtors_control'),
+		sundry_creditors: byKey('creditors_control'),
+	};
 	return imported.map((l) => {
 		const named = ours.get(l.name.trim().toLowerCase());
 		if (named) return { name: l.name, how: 'by_name', ledgerId: named, groupKey: null };
 		const key = l.primary ? (TALLY_GROUPS[l.primary.toLowerCase()] ?? null) : null;
 		if (key === 'duties_and_taxes') {
 			const head = TAX_HEADS.find(([pattern]) => pattern.test(l.name));
-			const id = head ? byKey(chart, head[1]) : null;
+			const id = head ? byKey(head[1]) : null;
 			if (id) return { name: l.name, how: 'by_tax_head', ledgerId: id, groupKey: null };
 		}
-		if (key === 'sundry_debtors' || key === 'sundry_creditors') {
-			const id = byKey(chart, key === 'sundry_debtors' ? 'debtors_control' : 'creditors_control');
-			if (id) return { name: l.name, how: 'party', ledgerId: id, groupKey: null };
-		}
-		if (key && chart.groups.some((g) => g.systemKey === key))
+		const party = key ? parties[key] : null;
+		if (party) return { name: l.name, how: 'party', ledgerId: party, groupKey: null };
+		if (key && books.groups.some((g) => g.systemKey === key))
 			return { name: l.name, how: 'new', ledgerId: null, groupKey: key };
 		return { name: l.name, how: 'choose', ledgerId: null, groupKey: null };
 	});
@@ -239,6 +292,71 @@ export function importCheck(imported: readonly ImportedLedger[], matches: readon
 }
 
 /**
+ * What one voucher and its ledgers hold: the most money, letters of a line's narration and of a ledger's name, and what it
+ * may take in the database, where a line takes `lineBytes` beside its narration.
+ */
+export interface OpeningLimits {
+	paise: number;
+	bytes: number;
+	lineBytes: number;
+	narration: number;
+	ledgerName: { min: number; max: number };
+}
+
+/** What an import can't hold, with the figures its words name. */
+export type ImportTooMuch =
+	| { code: 'import_name_length'; name: string; min: number; max: number }
+	| { code: 'import_too_large'; limitINR: number }
+	| { code: 'import_too_many_rows'; limit: number };
+
+const OPENING_WORDS = 'Opening balance';
+const partyWords = (name: string) => `${OPENING_WORDS} · ${name}`;
+/** A line's words: a customer or supplier is named in them, since the ledger is one for all. */
+const lineWords = (name: string, party: boolean) => (party ? partyWords(name) : OPENING_WORDS);
+
+/** What words take in the database: one byte a letter in English, three in Bengali. */
+function bytesOf(words: string): number {
+	let bytes = 0;
+	for (const letter of words) {
+		const code = letter.codePointAt(0) as number;
+		bytes += code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4;
+	}
+	return bytes;
+}
+
+/**
+ * What stands in the way of one opening journal, whatever the balances say: a name its new ledger or its party's line
+ * can't hold, more money than the books take on one entry, or names so long that the entry outgrows its record in the
+ * database (then as many such rows as fit are named). Null when all fits.
+ */
+export function importTooMuch(
+	imported: readonly ImportedLedger[],
+	matches: readonly LedgerMatch[],
+	limits: OpeningLimits,
+): ImportTooMuch | null {
+	const { debitPaise, creditPaise } = importCheck(imported, matches);
+	if (Math.max(debitPaise, creditPaise) > limits.paise)
+		return { code: 'import_too_large', limitINR: limits.paise / 100 };
+	// Only a new ledger is named by the file, and only a party's line says the name: any other goes where it is matched.
+	const letters: Partial<Record<MatchHow, { min: number; max: number }>> = {
+		new: limits.ledgerName,
+		party: { min: 1, max: limits.narration - partyWords('').length },
+	};
+	for (const [i, { name, openingPaise }] of imported.entries()) {
+		const held = openingPaise ? letters[(matches[i] as LedgerMatch).how] : null;
+		if (held && (name.length < held.min || name.length > held.max))
+			return { code: 'import_name_length', name, ...held };
+	}
+	const lines = imported.flatMap(({ name, openingPaise }, i) =>
+		openingPaise ? [limits.lineBytes + bytesOf(lineWords(name, (matches[i] as LedgerMatch).how === 'party'))] : [],
+	);
+	const bytes = lines.reduce((sum, line) => sum + line, 0);
+	return bytes > limits.bytes
+		? { code: 'import_too_many_rows', limit: Math.floor((lines.length * limits.bytes) / bytes) }
+		: null;
+}
+
+/**
  * What an import brings in, as one text: the day the books start, the location, and every ledger that has a balance
  * with it, in name order. Two imports with the same text would bring the same balances in twice, so one stands at a
  * time (the API keeps a hash of this as the import's `balancesKey`).
@@ -260,7 +378,7 @@ export function openingLines(
 	return imported.flatMap((l, i) => {
 		const id = ledgerIds[i];
 		if (!l.openingPaise || !id) return [];
-		const narration = parties[i] ? `Opening balance · ${l.name}` : 'Opening balance';
+		const narration = lineWords(l.name, !!parties[i]);
 		return [
 			l.openingPaise > 0
 				? { ledgerId: id, narration, debitPaise: l.openingPaise }

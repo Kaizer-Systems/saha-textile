@@ -17,7 +17,11 @@
  * answers): `answers` maps a question id to `{ ticked, note, status, when, cells }`, where `ticked` holds option keys
  * (`b`, `ia`), `status` a STATUS_CHOICES value and `cells` maps `<table>|<row>|<column>` (as in the cell tags) to its
  * text. Without answers the form is the blank one, byte for byte.
+ *
+ * A picture is printed as wide as the text, with what it shows under it. Where its file isn't there, its words stand in
+ * its place.
  */
+import { wordPicture } from './pictures.mjs';
 import { optionsOf, questionsOf } from './questionnaire.mjs';
 import { writeZip } from './zip.mjs';
 
@@ -25,6 +29,8 @@ const PAGE_WIDTH = 11906;
 const PAGE_HEIGHT = 16838;
 const MARGIN = 1134;
 const TEXT_WIDTH = PAGE_WIDTH - 2 * MARGIN;
+/** Pictures are measured in EMU: 635 to a twentieth of a point. */
+const EMU = 635;
 const FONT = 'Calibri';
 const BOX_FONT = 'MS Gothic';
 const LINE = 'w:val="single" w:sz="4" w:space="0" w:color="B7C9C4"';
@@ -250,7 +256,28 @@ function listXml(block, numbering, ids, question, answer) {
 		.join('');
 }
 
+/** A picture as wide as the text, and the line of what it shows; its file goes into `context.pictures`. */
+function pictureXml(block, context) {
+	const file = context.picture(block.src);
+	const line = paragraph(runs(block.text), { style: 'BodyText' });
+	if (!file) return paragraph(run(`Picture: ${block.alt}`, { italic: true }), { style: 'BodyText' }) + line;
+	const number = context.pictures.push(file.data);
+	const width = TEXT_WIDTH * EMU;
+	const size = `cx="${width}" cy="${Math.round((width * file.height) / file.width)}"`;
+	const named = `id="${number}" name="Picture ${number}" descr="${escapeXml(block.alt)}"`;
+	const drawing =
+		'<w:r><w:drawing><wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" distT="0" distB="0" distL="0" distR="0">' +
+		`<wp:extent ${size}/><wp:docPr ${named}/>` +
+		'<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">' +
+		`<pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr ${named}/><pic:cNvPicPr/></pic:nvPicPr>` +
+		`<pic:blipFill><a:blip r:embed="rIdPicture${number}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>` +
+		`<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext ${size}/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>` +
+		'</pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>';
+	return paragraph(drawing, { before: 80, after: 40, keepNext: true }) + line;
+}
+
 function blockXml(block, context) {
+	if (block.kind === 'picture') return pictureXml(block, context);
 	if (block.kind === 'paragraph') {
 		const part = /^\(([ivx]+)\)\s+(.*)$/.exec(block.text);
 		if (part && context.question)
@@ -314,11 +341,15 @@ const HOW_TO_ANSWER = [
 	'Use **View › Navigation Pane** to jump between sections. When you have answered everything, tick the box at the end, save the file and send it back to the owner.',
 ];
 
-/** The document and its numbering; `answers` (optional, by question id) fills the form in. */
-export function documentXml(questionnaire, title, answers = null) {
+/**
+ * The document, its numbering and its pictures' files; `answers` (optional, by question id) fills the form in, and
+ * `picture` finds a picture's file.
+ */
+export function documentXml(questionnaire, title, answers = null, picture = wordPicture) {
 	const ids = new Ids();
 	const numbering = new Numbering();
-	const context = { ids, numbering, question: null, answer: null, answers, tables: 1 };
+	const pictures = [];
+	const context = { ids, numbering, question: null, answer: null, answers, tables: 1, picture, pictures };
 	const parts = [];
 	parts.push(paragraph(runs(title), { style: 'Title' }));
 	for (const block of questionnaire.intro) {
@@ -365,7 +396,7 @@ export function documentXml(questionnaire, title, answers = null) {
 		'xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml" ' +
 		'xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" mc:Ignorable="w14">' +
 		`<w:body>${parts.join('')}${sect}</w:body></w:document>`;
-	return { xml, numbering: numbering.xml() };
+	return { xml, numbering: numbering.xml(), pictures };
 }
 
 function stylesXml() {
@@ -461,12 +492,14 @@ function footerXml(title) {
 
 /** The Word file, as bytes. `title` heads the document and its footer; `answers` (optional) fills the form in. */
 export function buildWord(questionnaire, { title, answers = null }) {
-	const { xml, numbering } = documentXml(questionnaire, title, answers);
+	const { xml, numbering, pictures } = documentXml(questionnaire, title, answers);
+	const names = pictures.map((_, index) => `media/picture${index + 1}.png`);
 	const contentTypes =
 		'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n' +
 		'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
 		'<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
 		'<Default Extension="xml" ContentType="application/xml"/>' +
+		(names.length ? '<Default Extension="png" ContentType="image/png"/>' : '') +
 		'<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>' +
 		'<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>' +
 		'<Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/>' +
@@ -487,6 +520,12 @@ export function buildWord(questionnaire, { title, answers = null }) {
 		'<Relationship Id="rIdNumbering" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" Target="numbering.xml"/>' +
 		'<Relationship Id="rIdSettings" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings" Target="settings.xml"/>' +
 		'<Relationship Id="rIdFooter" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer1.xml"/>' +
+		names
+			.map(
+				(name, index) =>
+					`<Relationship Id="rIdPicture${index + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="${name}"/>`,
+			)
+			.join('') +
 		'</Relationships>';
 	const settings =
 		'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n' +
@@ -509,6 +548,7 @@ export function buildWord(questionnaire, { title, answers = null }) {
 		{ name: 'word/settings.xml', data: settings },
 		{ name: 'word/footer1.xml', data: footerXml(title) },
 		{ name: 'docProps/core.xml', data: core },
+		...names.map((name, index) => ({ name: `word/${name}`, data: pictures[index] })),
 	]);
 }
 

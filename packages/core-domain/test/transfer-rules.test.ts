@@ -14,11 +14,15 @@ import {
 	splitArrived,
 	transferDispatchPosting,
 	transferEWayBillProblem,
+	transferLeftAt,
 	transferLeftOn,
 	transferReceivePosting,
+	transferConsignmentINR,
+	transferOutlookINR,
 	transferRegistrationProblem,
 	transitLossInputTax,
 } from '../src/locations/transfer-rules';
+import { aboveEWayBillLimit } from '../src/edocs/eway-limit';
 import { HSN_RATES } from '../src/templates/law-packs';
 
 /** RS-HSN-RATES as shipped (owner lock 12 Dec 2026: rates are data), read on a day after the 22 Sep 2025 bands. */
@@ -146,6 +150,22 @@ describe('a transfer to another GSTIN (N8)', () => {
 			['ZERO', 5, 0],
 		]);
 		expect([invoice.taxableINR, invoice.igstINR, invoice.totalINR]).toEqual([9_000, 840, 9_840]);
+	});
+
+	it('gives each line back with what else it carries, so its tax is kept under its own id', () => {
+		const { lines } = branchInvoice(
+			[
+				{ lineId: 'l1', sku: 'KURTA', hsn: '6211', quantity: 1, valueINR: 2_000 },
+				{ lineId: 'l2', sku: 'KURTA', hsn: '6211', quantity: 1, valueINR: 3_000 },
+			],
+			true,
+			DAY,
+			RATES,
+		);
+		expect(lines.map((l) => [l.lineId, l.ratePercent, l.cgstINR, l.sgstINR])).toEqual([
+			['l1', 5, 50, 50],
+			['l2', 18, 270, 270],
+		]);
 	});
 });
 
@@ -493,13 +513,56 @@ describe('the day a transfer left', () => {
 			[[packed, left, received], received.at],
 			// A claim on the carrier is recorded: no step, but the transfer changes.
 			[[packed, left, received], '2027-04-20T06:00:00.000Z'],
-		] as const)
+		] as const) {
 			expect(transferLeftOn({ timeline, updatedAt } as never)).toBe('2027-04-01');
+			expect(transferLeftAt({ timeline, updatedAt } as never)).toBe(left.at);
+		}
 	});
 
 	it('is the day of its last change when it has no such step', () => {
 		expect(transferLeftOn({ timeline: [packed], updatedAt: '2027-03-31T20:30:00.000Z' } as never)).toBe(
 			'2027-04-01',
 		);
+		expect(transferLeftAt({ timeline: [packed], updatedAt: '2027-03-31T20:30:00.000Z' } as never)).toBe(
+			'2027-03-31T20:30:00.000Z',
+		);
+	});
+});
+
+describe('the value a transfer’s e-way bill is judged on (Rule 138)', () => {
+	const piece = (sku: string, valueINR: number, hsn: string | null = '5007') => ({
+		sku,
+		hsn,
+		quantity: 1,
+		valueINR,
+	});
+	const igst = { intraState: false, on: DAY, rates: RATES };
+	const halves = { ...igst, intraState: true };
+	const needed = (valueINR: number) => aboveEWayBillLimit(valueINR, 50_000);
+
+	it('is the cost on a challan, and the invoice with its tax to another GSTIN', () => {
+		const lines = [piece('a', 30_000), piece('b', 18_000)];
+		expect(transferOutlookINR(lines, null)).toBe(48_000);
+		expect(transferOutlookINR(lines, igst)).toBe(50_400);
+		expect(transferOutlookINR(lines, halves)).toBe(50_400);
+		expect([null, igst, halves].map((tax) => needed(transferOutlookINR(lines, tax)))).toEqual([false, true, true]);
+	});
+
+	it('needs no e-way bill at the limit exactly, and one a paisa above it', () => {
+		expect(needed(transferOutlookINR([piece('a', 50_000)], null))).toBe(false);
+		expect(needed(transferOutlookINR([piece('a', 50_000.01)], null))).toBe(true);
+		expect(transferOutlookINR([piece('a', 47_619.05)], igst)).toBe(50_000);
+		expect(needed(transferOutlookINR([piece('a', 47_619.05)], igst))).toBe(false);
+		expect(needed(transferOutlookINR([piece('a', 47_619.06)], igst))).toBe(true);
+	});
+
+	it('leaves the cost for a line Dispatch would refuse, with no HSN or no rate', () => {
+		expect(transferOutlookINR([piece('a', 48_000), piece('b', 100, null)], igst)).toBe(48_100);
+		expect(transferOutlookINR([piece('a', 48_000, '0000')], igst)).toBe(48_000);
+	});
+
+	it('is what its papers came to once it has left', () => {
+		expect(transferConsignmentINR({ valueINR: 48_000 }, null)).toBe(48_000);
+		expect(transferConsignmentINR({ valueINR: 48_000 }, { totalINR: 50_400 })).toBe(50_400);
 	});
 });

@@ -1,8 +1,9 @@
-import { InventorySettings, ShopDetails, gstinProblem } from '@saha-textile/contracts';
+import { InventorySettings, ShopDetails, ShopDetailsWrite, gstinProblem } from '@saha-textile/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
 import { InventorySettingsService } from '../src/purchasing/inventory-settings.service';
 import { ShopDetailsService } from '../src/purchasing/shop-details.service';
+import { dayChecks, dayRefusal } from './day-checks';
 import { refusalsInWords } from './refusals-in-words';
 
 refusalsInWords('pur_problem_');
@@ -14,8 +15,15 @@ const MH = valid('27AAPFS4821K1ZM');
 const wrongDigit = (gstin: string) => gstin.slice(0, 14) + (gstin[14] === 'A' ? 'B' : 'A');
 
 describe('inventory settings, edges', () => {
-	function build(before: Record<string, unknown> = {}, roles: Record<string, unknown> = {}) {
+	function build(
+		before: Record<string, unknown> = {},
+		roles: Record<string, unknown> = {},
+		now?: string,
+		/** The day the month locks say purchases and stock are closed up to. */
+		closedUpTo: string | null = null,
+	) {
 		const settings = InventorySettings.parse(before);
+		const closed = { day: async () => closedUpTo, move: vi.fn(async (..._move: unknown[]) => undefined) };
 		const repository = { get: async () => settings, save: vi.fn(async (_next: unknown) => undefined) };
 		const support = {
 			record: vi.fn(async () => undefined),
@@ -24,12 +32,19 @@ describe('inventory settings, edges', () => {
 			roleLabels: async () => ({}),
 			staleConflict: async ({ current }: { current: unknown }) => ({ stale: current }),
 			guardStale: async (work: () => Promise<void>) => work(),
+			inTransaction: async (work: (context: unknown) => Promise<void>) => work('one transaction'),
 		};
-		const service = new InventorySettingsService(repository as never, support as never);
-		return { service, settings, support, repository, saved: repository.save };
+		const service = new InventorySettingsService(
+			repository as never,
+			support as never,
+			null,
+			dayChecks(now ? { now } : {}),
+			closed as never,
+		);
+		return { service, settings, support, repository, saved: repository.save, moved: closed.move };
 	}
 	const write = (settings: InventorySettings, over: Record<string, unknown> = {}) =>
-		({ ...settings, expectedUpdatedAt: settings.updatedAt, ...over }) as never;
+		({ ...settings, booksClosedUpTo: null, expectedUpdatedAt: settings.updatedAt, ...over }) as never;
 
 	it('keeps who does each step and the books-closed date to the super admin, saying which was tried', async () => {
 		const { service, settings, support } = build();
@@ -43,6 +58,72 @@ describe('inventory settings, edges', () => {
 			},
 		);
 		expect(support.record).toHaveBeenCalledTimes(2);
+	});
+
+	it('closes purchases and stock up to the last day of a month that is over, in the save’s own transaction', async () => {
+		const owner = { superAdmin: true, principal: { userId: 'adm_1' } as never };
+		const late = '2026-11-30T18:29:00.000Z';
+		const { service, settings, saved, moved, support } = build({}, {}, late, '2026-09-30');
+		const upTo = (day: string | null, seen: string | null | undefined = '2026-09-30') =>
+			service.update(write(settings, { booksClosedUpTo: day, booksClosedSeen: seen }), 'adm_1', owner);
+		// At 23:59 on 30 November, November is still running.
+		for (const day of ['2026-11-01', '2026-11-30', '2027-10-31'])
+			await expect(upTo(day)).rejects.toMatchObject(dayRefusal('date_not_ended'));
+		await expect(upTo('2026-10-15')).rejects.toMatchObject(dayRefusal('date_not_month_end'));
+		expect([saved.mock.calls, moved.mock.calls]).toEqual([[], []]);
+
+		await upTo('2026-10-31');
+		expect(moved.mock.lastCall).toEqual([
+			{ seen: '2026-09-30', to: '2026-10-31' },
+			owner.principal,
+			'one transaction',
+		]);
+		expect(saved.mock.lastCall).toEqual([expect.anything(), null, 'one transaction']);
+		expect(support.record).toHaveBeenLastCalledWith(
+			expect.objectContaining({ text: 'Rina changed books closed up to from 2026-09-30 to 2026-10-31.' }),
+			'one transaction',
+		);
+		await upTo(null);
+		expect(moved.mock.lastCall?.[0]).toEqual({ seen: '2026-09-30', to: null });
+		expect(support.record).toHaveBeenLastCalledWith(
+			expect.objectContaining({ text: 'Rina changed books closed up to from 2026-09-30 to none.' }),
+			'one transaction',
+		);
+		// The day is no setting of its own: nothing of it is kept beside the month locks.
+		for (const [next] of saved.mock.calls) expect(next).not.toHaveProperty('booksClosedUpTo');
+	});
+
+	it('leaves the month locks alone while the day the page showed is not changed', async () => {
+		const { service, settings, moved, support } = build({}, {}, undefined, '2026-09-30');
+		const other = (over: Record<string, unknown>) =>
+			service.update(write(settings, { heldReminderDays: 30, ...over }), 'adm_1');
+		// Shown and sent back as shown, also when a lock moved the day meanwhile, and by a page that doesn't say.
+		await other({ booksClosedUpTo: '2026-08-31', booksClosedSeen: '2026-08-31' });
+		await other({ booksClosedUpTo: null, booksClosedSeen: null });
+		await other({ booksClosedUpTo: '2026-09-30' });
+		expect(moved).not.toHaveBeenCalled();
+		expect(support.record).toHaveBeenLastCalledWith(
+			expect.objectContaining({
+				text: 'Rina changed the held stock reminder from 21 to 30.',
+				diffs: [{ field: 'heldReminderDays', before: 21, after: 30 }],
+			}),
+			'one transaction',
+		);
+		// A page of an older version that asks for another day: the locks refuse it, since it says nothing it saw.
+		await service.update(write(settings, { booksClosedUpTo: '2026-10-31' }), 'adm_1', { superAdmin: true });
+		expect(moved.mock.lastCall?.[0]).toEqual({ seen: undefined, to: '2026-10-31' });
+	});
+
+	it('shows the day the month locks say, and none where the books are not there to ask', async () => {
+		expect(await build({}, {}, undefined, '2026-09-30').service.view(true)).toMatchObject({
+			booksClosedUpTo: '2026-09-30',
+			canChangeSteps: true,
+		});
+		const { repository, support } = build();
+		const alone = new InventorySettingsService(repository as never, support as never);
+		expect((await alone.view(false)).booksClosedUpTo).toBeNull();
+		await alone.update(write(await alone.get(), { booksClosedUpTo: '2026-10-31' }), null, { superAdmin: true });
+		expect(repository.save).toHaveBeenCalledTimes(1);
 	});
 
 	it('leaves the year-end count’s distance to Settings › Date rules unless the save names it', async () => {
@@ -115,6 +196,7 @@ describe('inventory settings, edges', () => {
 		expect(next.business.gstin).toBe(WB);
 		expect(support.record).toHaveBeenCalledWith(
 			expect.objectContaining({ text: "Rina changed the shop's name, GSTIN or address on documents." }),
+			'one transaction',
 		);
 	});
 
@@ -141,6 +223,7 @@ describe('inventory settings, edges', () => {
 					'Rina changed "check goods needs a different person" on; "post to stock needs a different person" off; ' +
 					'who may check goods from the role that no longer exists to anyone with the permission.',
 			}),
+			'one transaction',
 		);
 	});
 
@@ -152,14 +235,19 @@ describe('inventory settings, edges', () => {
 
 	it('refuses a page older than someone’s save, before its old books date reads as an attempt to change it', async () => {
 		const saved = { updatedAt: '2026-12-26T04:00:00.000Z', updatedBy: 'adm_owner' };
-		const { service, settings, support, repository } = build({ booksClosedUpTo: '2026-11-30', ...saved });
+		const { service, settings, support, repository } = build(saved, {}, undefined, '2026-11-30');
+		const seen = { booksClosedUpTo: '2026-11-30', booksClosedSeen: '2026-11-30' };
 		for (const expectedUpdatedAt of [null, '2026-12-25T04:00:00.000Z'])
 			await expect(
-				service.update(write(settings, { booksClosedUpTo: null, expectedUpdatedAt }), 'adm_1'),
+				service.update(write(settings, { ...seen, booksClosedUpTo: null, expectedUpdatedAt }), 'adm_1'),
 			).rejects.toEqual({ stale: { version: 0, ...saved } });
 		expect([support.record.mock.calls, repository.save.mock.calls]).toEqual([[], []]);
-		await service.update(write(settings, { marginFloorPct: 25 }), 'adm_1');
-		expect(repository.save).toHaveBeenCalledWith(expect.objectContaining({ marginFloorPct: 25 }), saved.updatedAt);
+		await service.update(write(settings, { ...seen, marginFloorPct: 25 }), 'adm_1');
+		expect(repository.save).toHaveBeenCalledWith(
+			expect.objectContaining({ marginFloorPct: 25 }),
+			saved.updatedAt,
+			'one transaction',
+		);
 		// Never saved, so read by nobody before: no one to name.
 		const first = build();
 		await expect(
@@ -188,39 +276,34 @@ describe('inventory settings, edges', () => {
 });
 
 describe('shop details, edges', () => {
+	const STEP = { session: 'the step' };
 	function build(
 		parts: {
-			before?: Record<string, unknown>;
+			before?: Record<string, unknown> | null;
 			/** The shop GSTIN's State; null while none is saved (audit MC-05). */
 			home?: string | null;
-			suppliers?: unknown[];
-			updatedBy?: string | null;
+			moves?: { toIntraState: unknown[]; toInterState: unknown[] };
 		} = {},
 	) {
-		const before = ShopDetails.parse({
-			legalName: 'Saha Textile',
-			gstin: WB,
-			address: '14 Hazra Road',
-			...parts.before,
-		});
+		const before =
+			parts.before === null ? null : ShopDetails.parse({ legalName: 'Saha Textile', gstin: WB, ...parts.before });
 		const support = {
 			shopDetails: async () => before,
 			homeState: async () => (parts.home === undefined ? '19' : parts.home),
 			nameOf: async () => 'Rina',
 			record: vi.fn(async () => undefined),
 			guardStale: async <T>(work: () => Promise<T>) => work(),
+			inTransaction: async (work: (context: unknown) => Promise<void>) => work(STEP),
 		};
-		const suppliers = {
-			list: async (query: { page: number }) => ({ items: query.page === 1 ? (parts.suppliers ?? []) : [] }),
-			save: vi.fn(async () => undefined),
-		};
+		const moves = vi.fn(async () => parts.moves ?? { toIntraState: [], toInterState: [] });
+		const repository = { get: vi.fn(async () => before), save: vi.fn(async () => undefined) };
 		const service = new ShopDetailsService(
-			{ save: vi.fn(async () => undefined) } as never,
-			suppliers as never,
+			repository as never,
+			{ moves } as never,
 			{ brandFacts: async () => ({ shopName: 'Saha Textile', logoUrl: null }) } as never,
 			support as never,
 		);
-		return { service, support, suppliers };
+		return { service, support, moves, repository };
 	}
 
 	it('names a home State the GST list does not know by its code', async () => {
@@ -230,85 +313,58 @@ describe('shop details, edges', () => {
 	});
 
 	it('refuses someone without Edit shop details, and keeps the attempt', async () => {
-		const { service, support } = build();
-		await expect(
-			service.update({ legalName: 'Saha Textile', gstin: WB, expectedUpdatedAt: null } as never, 'adm_1', {
-				canEdit: false,
-			}),
-		).rejects.toMatchObject({ response: { message: 'shop_details_edit_only' } });
-		expect(support.record).toHaveBeenCalledWith(expect.objectContaining({ action: 'shop_details.refused' }));
-	});
-
-	it('refuses a GSTIN that is not a GSTIN', async () => {
-		await expect(
-			build().service.update(
-				{ legalName: 'Saha Textile', gstin: 'NOT-A-GSTIN', expectedUpdatedAt: null } as never,
-				'adm_1',
-				{
-					canEdit: true,
-				},
-			),
-		).rejects.toMatchObject({
-			response: { message: 'gstin_invalid', issues: [{ message: 'That is not a GSTIN.' }] },
+		const { service, support, repository } = build();
+		const body = ShopDetailsWrite.parse({ phone: '9830012345' });
+		await expect(service.update(body, 'adm_1', { canEdit: false })).rejects.toMatchObject({
+			response: { message: 'shop_details_edit_only' },
 		});
-		await expect(
-			build().service.update(
-				{ legalName: 'Saha Textile', gstin: wrongDigit(WB), expectedUpdatedAt: null } as never,
-				'adm_1',
-				{
-					canEdit: true,
-				},
-			),
-		).rejects.toMatchObject({ response: { message: 'gstin_check_digit' } });
+		expect(support.record).toHaveBeenCalledWith(expect.objectContaining({ action: 'shop_details.refused' }));
+		expect(repository.save).not.toHaveBeenCalled();
 	});
 
-	it('says a cleared field went empty, the State is unchanged, and writes nothing when nothing changed', async () => {
-		const { service, support } = build();
-		await service.update(
-			{ legalName: 'Saha Textile', gstin: WB, address: '', expectedUpdatedAt: null } as never,
-			'adm_1',
-			{
-				canEdit: true,
-			},
+	it('saves the phone and the email alone, in one step with the line that says what each was', async () => {
+		const { service, support, repository } = build({ before: { phone: '9830012345' } });
+		const at = '2026-12-01T05:00:00.000Z';
+		const body = ShopDetailsWrite.parse({ email: 'office@example.test', expectedUpdatedAt: at });
+		await service.update(body, 'adm_1', { canEdit: true });
+		expect(repository.get).toHaveBeenCalledWith(STEP);
+		expect(repository.save).toHaveBeenCalledWith(
+			{ phone: '', email: 'office@example.test', updatedAt: expect.any(String), updatedBy: 'adm_1' },
+			at,
+			STEP,
 		);
-		expect(support.record).toHaveBeenCalledWith(
-			expect.objectContaining({ text: 'Rina changed the shop\'s address from "14 Hazra Road" to empty.' }),
-		);
-		const same = build();
-		await same.service.update(
-			{ legalName: 'Saha Textile', gstin: WB, address: '14 Hazra Road', expectedUpdatedAt: null } as never,
-			'adm_1',
-			{ canEdit: true },
-		);
-		expect(same.support.record).not.toHaveBeenCalled();
-		const regstin = build({ before: { gstin: null } });
-		await regstin.service.update(
-			{ legalName: 'Saha Textile', gstin: WB, address: '14 Hazra Road' } as never,
-			null,
-			{
-				canEdit: true,
-			},
-		);
-		// No GSTIN was saved, so there was no home State: the first one sets it (MC-05), never "unchanged".
-		expect(regstin.support.record).toHaveBeenCalledWith(
+		expect(support.record).toHaveBeenCalledExactlyOnceWith(
 			expect.objectContaining({
-				text: 'Rina changed the shop\'s GSTIN from empty to "' + WB + '". State set to West Bengal.',
+				action: 'shop_details.update',
+				text: 'Rina changed the shop\'s phone on documents from "9830012345" to empty; the shop\'s email on documents from empty to "office@example.test".',
+				facts: {
+					changes: [
+						{ field: 'phone', from: '9830012345', to: '' },
+						{ field: 'email', from: '', to: 'office@example.test' },
+					],
+				},
 			}),
+			STEP,
 		);
+		// Nothing changed, or nothing was ever saved: no line.
+		const same = build({ before: null });
+		await same.service.update(ShopDetailsWrite.parse({}), 'adm_1', { canEdit: true });
+		expect(same.repository.save).toHaveBeenCalledOnce();
+		expect(same.support.record).not.toHaveBeenCalled();
 	});
 
-	it('shows no home State while no GSTIN is saved, and a first GSTIN sets one (MC-05)', async () => {
-		const empty = build({ before: { gstin: null }, home: null });
-		expect(await empty.service.view(true)).toMatchObject({ homeStateCode: null, homeStateName: null });
-		expect(await build().service.view(false)).toMatchObject({ homeStateCode: '19', homeStateName: 'West Bengal' });
-		// Suppliers saved before carry their own tax: only those the new State changes move.
-		const suppliers = [
-			{ id: 'sup_wb', legalName: 'Kolkata', kind: 'regular', stateCode: '19', taxType: 'intra_state' },
-			{ id: 'sup_mh', legalName: 'Mumbai', kind: 'regular', stateCode: '27', taxType: 'intra_state' },
-			{ id: 'sup_up', legalName: 'Varanasi', kind: 'composition', stateCode: '09', taxType: 'none' },
-		];
-		const impact = await build({ before: { gstin: null }, home: null, suppliers }).service.impact(WB);
-		expect(impact).toMatchObject({
+	it('shows no home State while no GSTIN is saved (MC-05), and says what another GSTIN would move', async () => {
+		const empty = build({ before: { gstin: null, updatedBy: 'adm_1' }, home: null });
+		expect(await empty.service.view(true)).toMatchObject({
+			...{ stateCode: null, stateName: null, homeStateCode: null, homeStateName: null },
+			updatedByName: 'Rina',
+		});
+		expect(await build().service.view(false)).toMatchObject({
+			...{ homeStateCode: '19', homeStateName: 'West Bengal', updatedByName: null },
+		});
+		const moves = { toIntraState: [], toInterState: [{ id: 'sup_mh', legalName: 'Mumbai' }] };
+		const first = build({ before: { gstin: null }, home: null, moves });
+		expect(await first.service.impact(WB)).toMatchObject({
 			problem: null,
 			stateFrom: null,
 			stateTo: { code: '19', name: 'West Bengal' },
@@ -316,76 +372,19 @@ describe('shop details, edges', () => {
 			toIntraState: [],
 			toInterState: [{ id: 'sup_mh', name: 'Mumbai' }],
 		});
-		expect((await build({ home: null }).service.impact('NOT-A-GSTIN')).stateFrom).toBeNull();
+		expect(first.moves).toHaveBeenCalledExactlyOnceWith('19');
+		const back = { toIntraState: [{ id: 'sup_mh', legalName: 'Mumbai' }], toInterState: [] };
+		expect((await build({ moves: back }).service.impact(MH)).toIntraState).toEqual([
+			{ id: 'sup_mh', name: 'Mumbai' },
+		]);
+		expect(await build({ home: null }).service.impact('NOT-A-GSTIN')).toMatchObject({
+			...{ problem: 'shape', stateFrom: null },
+		});
+		const wrong = await build().service.impact(wrongDigit(WB));
+		expect(wrong).toMatchObject({ problem: 'check_digit', expectedLastCharacter: WB.slice(-1) });
 		// The same State as now moves nobody, and reads no supplier.
-		expect(await build({ suppliers }).service.impact(WB)).toMatchObject({
-			stateChanges: false,
-			toIntraState: [],
-			toInterState: [],
-		});
-		const first = build({ before: { gstin: null }, home: null, suppliers });
-		await first.service.update(
-			{ legalName: 'Saha Textile', gstin: WB, address: '14 Hazra Road' } as never,
-			'adm_1',
-			{
-				canEdit: true,
-			},
-		);
-		expect(first.suppliers.save).toHaveBeenCalledTimes(1);
-		expect(first.suppliers.save).toHaveBeenCalledWith(
-			expect.objectContaining({ id: 'sup_mh', taxType: 'inter_state' }),
-		);
-		expect(first.support.record).toHaveBeenLastCalledWith(
-			expect.objectContaining({
-				action: 'shop_details.suppliers_retaxed',
-				text: expect.stringContaining(
-					"Rina's new GSTIN set the home State to West Bengal: 0 suppliers now charge",
-				),
-			}),
-		);
-	});
-
-	it('reads every page of suppliers when the State moves', async () => {
-		const many = Array.from({ length: 200 }, (_, at) => ({
-			id: `sup_${at}`,
-			legalName: `Weaver ${at}`,
-			kind: 'regular',
-			stateCode: at === 0 ? '27' : '19',
-			taxType: at === 0 ? 'inter_state' : 'intra_state',
-		}));
-		const impact = await build({ suppliers: many }).service.impact(MH);
-		expect(impact.toIntraState).toEqual([{ id: 'sup_0', name: 'Weaver 0' }]);
-		expect(impact.toInterState).toHaveLength(199);
-	});
-
-	it('moves the home State and retaxes the registered suppliers it changes', async () => {
-		const { service, support, suppliers } = build({
-			suppliers: [
-				{ id: 'sup_mh', legalName: 'Mumbai', kind: 'regular', stateCode: '27', taxType: 'inter_state' },
-			],
-		});
-		await service.update({ legalName: 'Saha Textile', gstin: MH, address: '14 Hazra Road' } as never, 'adm_1', {
-			canEdit: true,
-		});
-		expect(suppliers.save).toHaveBeenCalledWith(expect.objectContaining({ id: 'sup_mh', taxType: 'intra_state' }));
-		expect(support.record).toHaveBeenLastCalledWith(
-			expect.objectContaining({
-				text: expect.stringContaining("Rina's new GSTIN moved the home State from West Bengal to Maharashtra"),
-			}),
-		);
-	});
-
-	it('moves the home State and retaxes no supplier when none changes', async () => {
-		const { service, support, suppliers } = build({
-			suppliers: [{ id: 'sup_1', legalName: 'Local', kind: 'unregistered', stateCode: '19' }],
-		});
-		await service.update({ legalName: 'Saha Textile', gstin: MH, address: '14 Hazra Road' } as never, 'adm_1', {
-			canEdit: true,
-		});
-		expect(support.record).toHaveBeenCalledTimes(1);
-		expect(support.record).toHaveBeenCalledWith(
-			expect.objectContaining({ text: expect.stringContaining('State West Bengal → Maharashtra.') }),
-		);
-		expect(suppliers.save).not.toHaveBeenCalled();
+		const same = build();
+		expect(await same.service.impact(WB)).toMatchObject({ stateChanges: false, toInterState: [] });
+		expect(same.moves).not.toHaveBeenCalled();
 	});
 });

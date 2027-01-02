@@ -20,7 +20,6 @@ import {
 	MoneyLandingWrite,
 	PurchaseEntryWrite,
 	PurchaseGoodsCheck,
-	ShopDetailsWrite,
 	SupplierPaymentWrite,
 	SupplierWrite,
 } from '@saha-textile/contracts';
@@ -53,7 +52,6 @@ import { StatementsService } from '../src/reports/statements.service';
 import { OpeningStockService } from '../src/purchasing/opening-stock.service';
 import { PurchaseEntriesService } from '../src/purchasing/purchase-entries.service';
 import { PurchaseLocations } from '../src/purchasing/purchase-locations';
-import { ShopDetailsService } from '../src/purchasing/shop-details.service';
 import { StockCountsService } from '../src/purchasing/stock-counts.service';
 import { warningKey } from '../src/purchasing/purchase-entry-builder';
 import { SuppliersService } from '../src/purchasing/suppliers.service';
@@ -132,6 +130,7 @@ describe.skipIf(!canRun())('K.R. Marketing (proprietorship): a year of books', (
 					},
 				},
 				owner,
+				at,
 			);
 		let draft = await returns.prepare(
 			{ gstRegistrationId: 'gst_kr', returnType, month, adjustments: [], pmt06Method: 'self_assessment' },
@@ -220,20 +219,6 @@ describe.skipIf(!canRun())('K.R. Marketing (proprietorship): a year of books', (
 			OWNER_ID,
 		);
 		ids.store = store.id;
-		// Settings › Shop details: its GSTIN is the State purchase tax is worked out from, never assumed (MC-05);
-		// saved after the store, so no first location is made from it.
-		await service(app, ShopDetailsService).update(
-			ShopDetailsWrite.parse({
-				legalName: 'K.R. Marketing',
-				tradeName: 'Saha Textile',
-				gstin: GSTIN,
-				address: '1 Gariahat Road',
-				city: 'Kolkata',
-				pin: '700019',
-			}),
-			OWNER_ID,
-			{ canEdit: true },
-		);
 		await service(app, LedgerService).setUpBooks(OWNER_ID);
 
 		const banks = service(app, BanksService);
@@ -352,6 +337,7 @@ describe.skipIf(!canRun())('K.R. Marketing (proprietorship): a year of books', (
 				receivedByBank: books.ledgerId('HDFC current account'),
 				paidByBank: books.ledgerId('HDFC current account'),
 				paidInCash: books.ledgerId('Cash'),
+				expectedUpdatedAt: null,
 			}),
 			OWNER_ID,
 		);
@@ -546,6 +532,7 @@ describe.skipIf(!canRun())('K.R. Marketing (proprietorship): a year of books', (
 				name,
 				locationId: ids.store,
 				joinedOn: '2026-04-01',
+				dateOfBirth: '1990-05-01',
 				ptState: '19',
 				structure,
 				...over,
@@ -597,6 +584,7 @@ describe.skipIf(!canRun())('K.R. Marketing (proprietorship): a year of books', (
 				],
 				denominations: view.settings.denominations,
 				rules: view.settings.rules,
+				expectedUpdatedAt: view.settings.updatedAt,
 			}),
 			OWNER_ID,
 		);
@@ -871,19 +859,21 @@ describe.skipIf(!canRun())('K.R. Marketing (proprietorship): a year of books', (
 		await attendance.lock(owner, '2026-09', new Date('2026-10-01T05:00:00Z'));
 		const run = await payroll.prepare('2026-09', new Date('2026-10-01T06:00:00Z'));
 		const row = (id: string) => run.rows.find((r) => r.employeeId === id);
-		// Hand-worked, Amit (gross 1,20,000, no ESI): PF 12% on the 15,000 ceiling = 1,800 each side (EPS 8.33% = 1,250);
-		// West Bengal PT above 40,000 = 200. TDS, new regime: 6,00,000 before + 7 x 1,20,000 = 14,40,000 - 75,000
+		// Hand-worked, Amit (gross 1,20,000, no ESI): the PF wage ceiling rose on 17 September, so his month is within 15,000
+		// for 16 days and within 25,000 for 14: (15,000 x 16 + 25,000 x 14) / 30 = 19,666.67, 12% = 2,360 each side (EPS
+		// 8.33% = 1,638). West Bengal PT above 40,000 = 200. TDS, new regime: 6,00,000 before + 7 x 1,20,000 = 14,40,000 - 75,000
 		// standard deduction = 13,65,000; tax 20,000 + 40,000 + 15% of 1,65,000 (24,750) = 84,750 + 4% cess = 88,140;
-		// less 36,725 deducted before = 51,415 over the 7 months left = 7,345 a month. Net 1,10,655.
+		// less 36,725 deducted before = 51,415 over the 7 months left = 7,345 a month. Net 1,10,095.
 		expect(row(ids.amit)).toMatchObject({
 			grossPaise: rs(120_000),
-			pfEmployeePaise: rs(1_800),
-			pfEmployerPaise: rs(1_800),
-			epsPaise: rs(1_250),
+			pfBasePaise: 1_966_667,
+			pfEmployeePaise: rs(2_360),
+			pfEmployerPaise: rs(2_360),
+			epsPaise: rs(1_638),
 			esiEmployeePaise: 0,
 			ptPaise: rs(200),
 			tdsPaise: rs(7_345),
-			netPaise: rs(110_655),
+			netPaise: rs(110_095),
 		});
 		// Rina (gross 18,000): PF 12% of 12,000 = 1,440 each side (EPS 1,000); ESI 0.75% = 135 and 3.25% = 585 (gross
 		// up to 21,000); PT 15,001-25,000 = 130; no tax. Net 16,295.
@@ -898,8 +888,8 @@ describe.skipIf(!canRun())('K.R. Marketing (proprietorship): a year of books', (
 			tdsPaise: 0,
 			netPaise: rs(16_295),
 		});
-		// EPF admin charges 0.5% and EDLI 0.5% of PF wages (12,000 + 15,000 = 27,000): 135 each, admin at least 500.
-		expect([run.pfAdminPaise, run.edliPaise]).toEqual([rs(500), rs(135)]);
+		// EPF admin charges 0.5% and EDLI 0.5% of PF wages (12,000 + 19,666.67 = 31,666.67): 158 each, admin at least 500.
+		expect([run.pfAdminPaise, run.edliPaise]).toEqual([rs(500), rs(158)]);
 		await service(app, LedgerService).postByHand(
 			JournalVoucherWrite.parse({
 				idempotencyKey: key(),
@@ -937,15 +927,15 @@ describe.skipIf(!canRun())('K.R. Marketing (proprietorship): a year of books', (
 			},
 			owner,
 		);
-		// Hand-worked posting: salaries 1,38,000; employer PF 3,240 + admin 500 + EDLI 135 = 3,875; employer ESI 585;
-		// PF payable 3,240 + 3,875 = 7,115; ESI 135 + 585 = 720; PT 330; TDS 7,345; net 1,26,950 paid from HDFC
-		// (89,692 + 1,00,000 capital - 1,26,950 = 62,742).
+		// Hand-worked posting: salaries 1,38,000; employer PF 3,800 + admin 500 + EDLI 158 = 4,458; employer ESI 585;
+		// PF payable 3,800 + 4,458 = 8,258; ESI 135 + 585 = 720; PT 330; TDS 7,345; net 1,26,390 paid from HDFC
+		// (89,692 + 1,00,000 capital - 1,26,390 = 63,302).
 		expect(await books.trial('2026-10-01')).toEqual({
 			Capital: rs(-600_000),
 			'Stock in hand': rs(311_000),
 			Cash: rs(15_000),
 			'Counter · Gariahat store': rs(4_310),
-			'HDFC current account': rs(62_742),
+			'HDFC current account': rs(63_302),
 			'SBI savings account': rs(30_000),
 			Drawings: rs(25_000),
 			'Input CGST': rs(2_884),
@@ -959,9 +949,9 @@ describe.skipIf(!canRun())('K.R. Marketing (proprietorship): a year of books', (
 			'Cost of goods sold': rs(14_000),
 			'Bank charges': rs(100),
 			'Salaries and wages': rs(138_000),
-			'Employer PF contribution': rs(3_875),
+			'Employer PF contribution': rs(4_458),
 			'Employer ESI contribution': rs(585),
-			'PF payable': rs(-7_115),
+			'PF payable': rs(-8_258),
 			'ESI payable': rs(-720),
 			'Professional tax payable': rs(-330),
 			'TDS payable': rs(-7_345),
@@ -970,7 +960,7 @@ describe.skipIf(!canRun())('K.R. Marketing (proprietorship): a year of books', (
 	it('pays September’s PF, ESI, professional tax and salary TDS in October and marks the returns filed', async () => {
 		const hdfc = books.ledgerId('HDFC current account');
 		const dues = [
-			['PF payable', 7_115, 'EPF challan TRRN 1001'],
+			['PF payable', 8_258, 'EPF challan TRRN 1001'],
 			['ESI payable', 720, 'ESIC challan 2002'],
 			['Professional tax payable', 330, 'WB PT GRN 3003'],
 		] as const;
@@ -1005,13 +995,13 @@ describe.skipIf(!canRun())('K.R. Marketing (proprietorship): a year of books', (
 		);
 		expect(await salaryRow()).toMatchObject({ deductedINR: 7_345, paidINR: 7_345 });
 		const trial = await books.trial('2026-10-31');
-		// Hand-worked: HDFC 62,742 - 15,510 = 47,232; every payroll due back to nil.
+		// Hand-worked: HDFC 63,302 - 16,653 = 46,649; every payroll due back to nil.
 		expect([
 			trial['HDFC current account'],
 			trial['PF payable'],
 			trial['ESI payable'],
 			trial['TDS payable'],
-		]).toEqual([rs(47_232), undefined, undefined, undefined]);
+		]).toEqual([rs(46_649), undefined, undefined, undefined]);
 		expect(trial['Professional tax payable']).toBeUndefined();
 		const returns = service(app, PayrollReturnsService);
 		const at = new Date('2026-10-15T09:00:00Z');
@@ -1019,7 +1009,7 @@ describe.skipIf(!canRun())('K.R. Marketing (proprietorship): a year of books', (
 		// The returns carry the month's figures worked out above.
 		expect(due.map((r) => [r.kind, r.stateCode, r.amountPaise, r.status])).toEqual(
 			expect.arrayContaining([
-				['pf', null, rs(7_115), 'ready'],
+				['pf', null, rs(8_258), 'ready'],
 				['esi', null, rs(720), 'ready'],
 				['pt', '19', rs(330), 'ready'],
 			]),
@@ -1127,6 +1117,7 @@ describe.skipIf(!canRun())('K.R. Marketing (proprietorship): a year of books', (
 				lastPeriod: null,
 				credit: none,
 				toReclaim: none,
+				expectedUpdatedAt: null,
 			}),
 			owner,
 		);
@@ -1168,14 +1159,14 @@ describe.skipIf(!canRun())('K.R. Marketing (proprietorship): a year of books', (
 		);
 		const trial = await books.trial('2026-10-31');
 		// Output tax set off; the credit held for April, June and the bank charges stays (1,625 + 1,000 + 9 a head);
-		// HDFC 47,232 - 996.24 paid by challan.
+		// HDFC 46,649 - 996.24 paid by challan.
 		expect([
 			trial['Output CGST'],
 			trial['Output SGST'],
 			trial['Input CGST'],
 			trial['Input SGST'],
 			trial['HDFC current account'],
-		]).toEqual([undefined, undefined, rs(2_634), rs(2_634), rs(46_235.76)]);
+		]).toEqual([undefined, undefined, rs(2_634), rs(2_634), rs(45_652.76)]);
 	}, 120_000);
 	it('runs the payroll from October to March and pays the dues each month, with capital brought in for it', async () => {
 		const hdfc = books.ledgerId('HDFC current account');
@@ -1221,11 +1212,11 @@ describe.skipIf(!canRun())('K.R. Marketing (proprietorship): a year of books', (
 				});
 			await attendance.lock(owner, month);
 			const run = await payroll.prepare(month);
-			// Hand-worked: the same each month; Amit's TDS stays 7,345 as the year's tax (88,140) is spread evenly. In
-			// December West Bengal's Labour Welfare Fund takes 3 from each person (and 15 from the business).
+			// Hand-worked: the same each month; Amit's PF is 12% of the whole 25,000 ceiling, 3,000, so his net is 1,09,455,
+			// and his TDS stays 7,345 as the year's tax (88,140) is spread evenly. In December West Bengal's Labour Welfare Fund takes 3 from each person (and 15 from the business).
 			const lwf = month === '2026-12' ? 3 : 0;
 			expect(run.rows.map((r) => [r.name, r.tdsPaise, r.lwfEmployeePaise, r.netPaise]).sort()).toEqual([
-				['Amit Sen', rs(7_345), rs(lwf), rs(110_655 - lwf)],
+				['Amit Sen', rs(7_345), rs(lwf), rs(109_455 - lwf)],
 				['Rina Das', 0, rs(lwf), rs(16_295 - lwf)],
 			]);
 			let step = await payroll.step(
@@ -1246,7 +1237,8 @@ describe.skipIf(!canRun())('K.R. Marketing (proprietorship): a year of books', (
 				owner,
 			);
 			clock(YEAR_END);
-			await payment(`${next(month)}-15`, 'PF payable', 7_115, 'EPF challan');
+			// PF: Amit 3,000 + Rina 1,440 from each side, admin 500, EDLI 0.5% of 37,000 = 185: 9,565.
+			await payment(`${next(month)}-15`, 'PF payable', 9_565, 'EPF challan');
 			await payment(`${next(month)}-15`, 'ESI payable', 720, 'ESIC challan');
 			await payment(`${next(month)}-15`, 'Professional tax payable', 330, 'WB PT challan');
 			// Audit 2 DT-04: a challan is recorded on or after the day it was paid, never ahead of it.
@@ -1275,15 +1267,15 @@ describe.skipIf(!canRun())('K.R. Marketing (proprietorship): a year of books', (
 			}
 		}
 		clock(YEAR_END);
-		// Hand-worked, 31 March 2027: seven months of salaries (Sep-Mar) 9,66,000, employer PF 7 x 3,875 = 27,125, ESI
-		// 7 x 585 = 4,095, welfare fund 2 x 15 = 30; HDFC 46,235.76 + 8,00,000 - net pay Oct-Feb (5 x 1,26,950 - 6)
-		// - dues Sep-Feb paid Oct-Mar (5 x 15,510) - 36 welfare fund = 1,33,905.76; March's net pay and dues owed.
+		// Hand-worked, 31 March 2027: seven months of salaries (Sep-Mar) 9,66,000, employer PF 4,458 + 6 x 5,125 = 35,208,
+		// ESI 7 x 585 = 4,095, welfare fund 2 x 15 = 30; HDFC 45,652.76 + 8,00,000 - net pay Oct-Feb (5 x 1,25,750 - 6)
+		// - their dues paid Nov-Mar (5 x 17,960) - 36 welfare fund = 1,27,072.76; March's net pay and dues owed.
 		expect(await books.trial('2027-03-31')).toEqual({
 			Capital: rs(-1_400_000),
 			'Stock in hand': rs(311_000),
 			Cash: rs(15_000),
 			'Counter · Gariahat store': rs(4_310),
-			'HDFC current account': rs(133_905.76),
+			'HDFC current account': rs(127_072.76),
 			'SBI savings account': rs(30_000),
 			Drawings: rs(25_000),
 			'Input CGST': rs(2_634),
@@ -1295,14 +1287,14 @@ describe.skipIf(!canRun())('K.R. Marketing (proprietorship): a year of books', (
 			'Cost of goods sold': rs(14_000),
 			'Bank charges': rs(100),
 			'Salaries and wages': rs(966_000),
-			'Employer PF contribution': rs(27_125),
+			'Employer PF contribution': rs(35_208),
 			'Employer ESI contribution': rs(4_095),
 			'Employer labour welfare fund': rs(30),
-			'PF payable': rs(-7_115),
+			'PF payable': rs(-9_565),
 			'ESI payable': rs(-720),
 			'Professional tax payable': rs(-330),
 			'TDS payable': rs(-7_345),
-			'Salary payable': rs(-126_950),
+			'Salary payable': rs(-125_750),
 		});
 	}, 300_000);
 	it('files every GST return, matches both banks to 31 March, counts the stock and closes the year', async () => {
@@ -1382,15 +1374,17 @@ describe.skipIf(!canRun())('K.R. Marketing (proprietorship): a year of books', (
 		];
 		const paydays = ['2026-10', '2026-11', '2026-12', '2027-01', '2027-02', '2027-03'];
 		paydays.forEach((month, i) => {
-			lines.push(out(`${month}-01`, `SALARY BATCH ${i + 1}`, month === '2027-01' ? 126_944 : 126_950));
-			lines.push(out(`${month}-15`, 'EPF CHALLAN', 7_115), out(`${month}-15`, 'ESIC CHALLAN', 720));
+			// September's pay and PF go out in October; December's pay is 6 less for the welfare fund.
+			const pay = { '2026-10': 126_390, '2027-01': 125_744 }[month] ?? 125_750;
+			lines.push(out(`${month}-01`, `SALARY BATCH ${i + 1}`, pay));
+			lines.push(out(`${month}-15`, 'EPF CHALLAN', i ? 9_565 : 8_258), out(`${month}-15`, 'ESIC CHALLAN', 720));
 			lines.push(out(`${month}-15`, 'WB PT CHALLAN', 330), out(`${month}-15`, 'TDS CHALLAN 281', 7_345));
 			if (month === '2027-01') lines.push(out(`${month}-15`, 'WB LWF CHALLAN', 36));
 		});
 		lines.push(out('2027-03-31', 'SMS ALERT CHG', 59));
 		await statements.save(
 			ids.hdfc,
-			{ fileName: 'hdfc-sep-mar.csv', openingPaise: rs(89_692), closingPaise: rs(133_846.76), lines },
+			{ fileName: 'hdfc-sep-mar.csv', openingPaise: rs(89_692), closingPaise: rs(127_013.76), lines },
 			owner,
 		);
 		expect(await matchAll(ids.hdfc, '2026-09-01', '2027-03-31')).toEqual({
@@ -1441,19 +1435,25 @@ describe.skipIf(!canRun())('K.R. Marketing (proprietorship): a year of books', (
 			owner,
 			after,
 		);
-		await years.confirm('2026-27', { profitChoice: null, accruals: true, suspenseNote: null }, owner, after);
+		const { revision } = await years.view('2026-27');
+		await years.confirm(
+			'2026-27',
+			{ profitChoice: null, accruals: true, suspenseNote: null, revision },
+			owner,
+			after,
+		);
 		const view = await years.view('2026-27');
 		expect(view.checks.filter((check) => check.state === 'attention').map((check) => check.key)).toEqual([
 			'closing',
 		]);
 		// Hand-worked P&L: sales 24,673.76 - returns 1,800 + interest 300 = 23,173.76 in; out: cost of goods 14,000,
-		// tailoring 40,000, bank charges 150, salaries 9,66,000, PF 27,125, ESI 4,095, welfare fund 30 = 10,51,400.
-		// Loss 10,28,226.24; capital 14,00,000 - 10,28,226.24 - drawings 25,000 = 3,46,773.76.
+		// tailoring 40,000, bank charges 150, salaries 9,66,000, PF 35,208, ESI 4,095, welfare fund 30 = 10,59,483.
+		// Loss 10,36,309.24; capital 14,00,000 - 10,36,309.24 - drawings 25,000 = 3,38,690.76.
 		expect(view.profitPlan).toMatchObject({
 			option: 'to_capital',
-			profitPaise: rs(-1_028_226.24),
+			profitPaise: rs(-1_036_309.24),
 			drawingsPaise: rs(25_000),
-			capitalAfterPaise: rs(346_773.76),
+			capitalAfterPaise: rs(338_690.76),
 		});
 		await years.postClosing('2026-27', owner, after);
 		await years.close('2026-27', owner, after);
@@ -1466,36 +1466,36 @@ describe.skipIf(!canRun())('K.R. Marketing (proprietorship): a year of books', (
 			income: rs(23_173.76),
 			revenue: rs(22_873.76),
 			other_income: rs(300),
-			expenses: rs(1_051_400),
+			expenses: rs(1_059_483),
 			direct: rs(54_000),
-			other_expenses: rs(997_400),
+			other_expenses: rs(1_005_483),
 			// The layout's prior-period line (government corrections, E9): nothing belongs to an earlier year here.
 			prior_period: 0,
-			profit: rs(-1_028_226.24),
+			profit: rs(-1_036_309.24),
 		});
-		// Hand-worked balance sheet, 31 March 2027: capital 3,46,773.76 (the loss shown beneath it, already inside);
-		// suppliers 10,500; dues PF 7,115 + ESI 720 + PT 330 + TDS 7,345 less GST credit 5,277 = 10,233; March's net pay
-		// 1,26,950 owed. Stock 3,11,000; cash and bank 15,000 + 4,310 + 1,33,846.76 + 30,300 = 1,83,456.76.
+		// Hand-worked balance sheet, 31 March 2027: capital 3,38,690.76 (the loss shown beneath it, already inside);
+		// suppliers 10,500; dues PF 9,565 + ESI 720 + PT 330 + TDS 7,345 less GST credit 5,277 = 12,683; March's net pay
+		// 1,25,750 owed. Stock 3,11,000; cash and bank 15,000 + 4,310 + 1,27,013.76 + 30,300 = 1,76,623.76.
 		expect(figures(bs.rows)).toEqual({
-			funds_and_liabilities: rs(494_456.76),
-			owners_funds: rs(346_773.76),
-			year_profit: rs(-1_028_226.24),
+			funds_and_liabilities: rs(487_623.76),
+			owners_funds: rs(338_690.76),
+			year_profit: rs(-1_036_309.24),
 			borrowings: 0,
 			trade_payables: rs(10_500),
-			other_current_liabilities: rs(10_233),
-			provisions: rs(126_950),
-			assets: rs(494_456.76),
+			other_current_liabilities: rs(12_683),
+			provisions: rs(125_750),
+			assets: rs(487_623.76),
 			fixed_assets: 0,
 			investments: 0,
 			inventories: rs(311_000),
 			trade_receivables: 0,
-			cash_and_bank: rs(183_456.76),
+			cash_and_bank: rs(176_623.76),
 			loans_and_advances: 0,
 			other_current_assets: 0,
 		});
 		expect([pl.problems, bs.problems]).toEqual([[], []]);
 		// Revision 6, C3: owner's funds as a capital account, in place of the loss row beneath it (hand-worked as above):
-		// capital 4,00,000 on 1 April, 10,00,000 brought in, the loss 10,28,226.24 and drawings 25,000 out: 3,46,773.76.
+		// capital 4,00,000 on 1 April, 10,00,000 brought in, the loss 10,36,309.24 and drawings 25,000 out: 3,38,690.76.
 		expect(bs.capitalAccount).toEqual({
 			style: 'rows',
 			underKey: 'owners_funds',
@@ -1506,10 +1506,10 @@ describe.skipIf(!canRun())('K.R. Marketing (proprietorship): a year of books', (
 					name: '',
 					openingPaise: rs(400_000),
 					broughtInPaise: rs(1_000_000),
-					profitPaise: rs(-1_028_226.24),
+					profitPaise: rs(-1_036_309.24),
 					drawingsPaise: rs(25_000),
 					otherPaise: 0,
-					closingPaise: rs(346_773.76),
+					closingPaise: rs(338_690.76),
 				},
 			],
 		});

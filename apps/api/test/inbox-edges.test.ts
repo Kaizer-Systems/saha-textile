@@ -29,7 +29,7 @@ function setup() {
 	const audit: Array<{ action: string; metadata?: Record<string, unknown> }> = [];
 	const mailboxes = {
 		findById: async (id: string) => (id === 'care' ? mailbox : null),
-		save: async (box: Mailbox) => box,
+		change: async (box: Mailbox) => box,
 	};
 	const gmail = {
 		featuresMissing: vi.fn(() => []),

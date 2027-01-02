@@ -1,3 +1,5 @@
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 
 import { TranslocoService } from '@jsverse/transloco';
@@ -5,6 +7,7 @@ import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
+import { QUIET_ERRORS } from '@core/interceptors/request-flags';
 import { PageBuilderGateway } from '@core/page-builder/page-builder.gateway';
 
 import { PbHistory } from './pb-history';
@@ -52,5 +55,15 @@ describe('History (E3)', () => {
 		expect(history.revisions()).toEqual(revisions);
 		history.bringBack(revisions[0] as never);
 		expect(modal.close).toHaveBeenCalledWith({ bringBack: 'rev_2' });
+	});
+
+	it('is read aloud: the toast says why it could not be read', () => {
+		TestBed.resetTestingModule();
+		TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+		TestBed.inject(PageBuilderGateway).history('lay_winter').subscribe();
+		const asked = TestBed.inject(HttpTestingController).expectOne((one) =>
+			one.url.endsWith('/layouts/lay_winter/history'),
+		);
+		expect(asked.request.context.get(QUIET_ERRORS)).toBe(false);
 	});
 });

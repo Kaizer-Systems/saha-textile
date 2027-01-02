@@ -1,5 +1,5 @@
 import { Order, OrderSettings } from '@saha-textile/contracts';
-import { NOT_CONNECTED_EINVOICE, NOT_CONNECTED_EWAYBILL, StaleRevisionError } from '@saha-textile/core-domain';
+import { NOT_CONNECTED_EINVOICE, NOT_CONNECTED_EWAYBILL } from '@saha-textile/core-domain';
 import { describe, expect, it } from 'vitest';
 
 import { AdminOrdersService } from '../src/admin-orders/admin-orders.service';
@@ -154,10 +154,7 @@ describe('the order follows its e-way bill (EW1–EW7)', () => {
 		expect(() => harness(base, false)).not.toThrow();
 	});
 
-	it('applies again once when someone saved the order at that moment, and lets any other failure through', async () => {
-		const stale = harness(base, true, [new StaleRevisionError('order', 'ord_1')]);
-		await stale.announce(change({}));
-		expect(stale.stored().eWayBill?.vehicleOrDocumentNo).toBe('WB02AK4410');
+	it('lets a failure through, so the bill’s record is not changed without its order', async () => {
 		const broken = harness(base, true, [new Error('disk full')]);
 		await expect(broken.announce(change({}))).rejects.toThrow('disk full');
 	});

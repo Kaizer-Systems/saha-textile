@@ -172,10 +172,13 @@ body.dark-only {
 .fm-view .btn {
 	padding: 6px 10px;
 }
-.fm-view .btn.active {
+// Icons only, so the picked view keeps the full fill with a white icon instead of the pale tint of other picked buttons.
+.fm-view .btn.btn-outline.active {
+	--theme-ink: inherit;
 	background: var(--theme-color);
 	color: #fff;
 	border-color: var(--theme-color);
+	font-weight: 500;
 }
 .fm-chips {
 	display: flex;

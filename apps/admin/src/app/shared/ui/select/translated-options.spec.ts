@@ -12,7 +12,7 @@ class Host {
 	readonly options = translatedOptions(() => [
 		...(this.withDraft() ? [{ value: 'draft', key: 'banner_status_draft' }] : []),
 		{ value: 3, key: 'n_more', params: { count: 3 }, suffix: ' · 12' },
-		{ value: 'own', label: 'Banner 1600 wide' },
+		{ value: 'own', label: 'Banner 1600 wide', disabled: this.withDraft() },
 	]);
 }
 
@@ -39,9 +39,10 @@ describe('translatedOptions', () => {
 		expect(host.options()).toEqual([
 			{ value: 'draft', label: 'Draft' },
 			{ value: 3, label: '3 more · 12' },
-			{ value: 'own', label: 'Banner 1600 wide' },
+			{ value: 'own', label: 'Banner 1600 wide', disabled: true },
 		]);
 		host.withDraft.set(false);
+		expect(host.options()[1]).toEqual({ value: 'own', label: 'Banner 1600 wide' });
 		expect(host.options().map((o) => o.label)).toEqual(['3 more · 12', 'Banner 1600 wide']);
 	});
 

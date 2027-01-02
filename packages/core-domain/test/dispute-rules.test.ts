@@ -1,14 +1,20 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+	caseAnswered,
+	casesToldTwice,
+	casesWaiting,
 	chargebackRecoveryPosting,
 	chargebackWriteOffPosting,
+	disputableLeft,
 	DISPUTE_LEDGERS,
 	disputedShareINR,
+	disputedWithWaiting,
 	disputeLostPosting,
 	disputeOpenPosting,
 	disputeWonPosting,
 	lostSplit,
+	standingDispute,
 } from '../src/disputes/dispute-rules';
 
 /** Payment disputes and chargebacks (30 Nov 2026): the three stages' books. */
@@ -16,6 +22,103 @@ import {
 const money = { role: 'gateway_clearing' };
 const total = (rows: { debitPaise?: number; creditPaise?: number }[]) =>
 	rows.reduce((sum, row) => sum + (row.debitPaise ?? 0) - (row.creditPaise ?? 0), 0);
+
+describe('the cases of one payment (audit A-44)', () => {
+	const case_ = (status: 'draft' | 'open' | 'won' | 'lost', amount = 40, paymentId = 'pay_1') => ({
+		status,
+		amount,
+		paymentId,
+	});
+
+	it('finds the one still to be decided, a draft or an open one, and none of another payment', () => {
+		expect(standingDispute([case_('won'), case_('draft')], 'pay_1')).toEqual(case_('draft'));
+		expect(standingDispute([case_('lost'), case_('open')], 'pay_1')).toEqual(case_('open'));
+		expect(standingDispute([case_('won'), case_('lost'), case_('open', 40, 'pay_2')], 'pay_1')).toBeUndefined();
+	});
+
+	it('leaves what lost cases have not taken of the payment, never less than nothing', () => {
+		const payment = { id: 'pay_1', amount: 100.1 };
+		expect(disputableLeft(payment, [])).toBe(100.1);
+		expect(disputableLeft(payment, [case_('lost', 40.05), case_('won'), case_('lost', 60, 'pay_2')])).toBe(60.05);
+		expect(disputableLeft(payment, [case_('lost', 60), case_('lost', 60)])).toBe(0);
+	});
+
+	it('keeps a case about another part waiting, and one chargeback told twice as the one it is', () => {
+		const told = (caseId: string, amount: number) => ({ caseId, amount }) as never;
+		const reversal = told('REV-1', 40);
+		const other = told('PP-D-2', 15.55);
+		const otherCases = [reversal, other, told('REV-2', 15.55), told('PP-D-3', 20)];
+		expect(casesWaiting({ amount: 40 })).toEqual([]);
+		expect(casesWaiting({ amount: 40, otherCases: [reversal] })).toEqual([]);
+		expect(casesWaiting({ amount: 40, otherCases })).toEqual([other, told('PP-D-3', 20)]);
+		expect(disputedWithWaiting({ amount: 40, otherCases: [reversal] })).toBe(40);
+		expect(disputedWithWaiting({ amount: 40, otherCases })).toBe(75.55);
+		expect(casesToldTwice({ amount: 40 })).toEqual([]);
+		expect(casesToldTwice({ amount: 40, otherCases })).toEqual([reversal]);
+		// A draft for less than the gateway named, as lost cases left no more: the same chargeback is known by what it named.
+		expect(casesWaiting({ amount: 25, reportedAmount: 40, otherCases: [reversal] })).toEqual([]);
+		expect(casesToldTwice({ amount: 25, reportedAmount: 40, otherCases: [reversal] })).toEqual([reversal]);
+	});
+});
+
+describe('what a gateway says of a case we may know already', () => {
+	const told = (caseId: string, over: Record<string, unknown> = {}) =>
+		({ caseId, kind: 'dispute', currency: 'GBP', amount: 40, gatewayReason: 'NOT_RECEIVED', ...over }) as never;
+	const record = (caseId: string, status: string, over: Record<string, unknown> = {}) =>
+		({ caseId, status, ...over }) as never;
+	const discarded = record('PP-D-1', 'discarded', { discards: [told('PP-D-1'), told('REV-1')] });
+
+	it('is answered by the case’s own record unless staff discarded it, whatever is said of it now', () => {
+		expect(caseAnswered([], told('PP-D-1'))).toBeUndefined();
+		for (const status of ['draft', 'open', 'won', 'lost']) {
+			const own = record('PP-D-1', status);
+			expect(caseAnswered([record('PP-D-9', 'won'), own], told('PP-D-1', { amount: 90 }))).toBe(own);
+		}
+	});
+
+	it('is answered by the record of a discarded case when it says the same again, also of a number discarded with it', () => {
+		expect(caseAnswered([discarded], told('PP-D-1'))).toBe(discarded);
+		expect(caseAnswered([discarded], told('REV-1'))).toBe(discarded);
+	});
+
+	it('is news when it names another amount, currency, kind or reason', () => {
+		const news = [
+			{ amount: 40.01 },
+			{ currency: 'USD' },
+			{ kind: 'chargeback' },
+			{ gatewayReason: 'UNAUTHORISED' },
+		];
+		for (const over of news) {
+			expect(caseAnswered([discarded], told('PP-D-1', over))).toBeUndefined();
+			expect(caseAnswered([discarded], told('REV-1', over))).toBeUndefined();
+		}
+		// Discarded again: what was said both times is answered.
+		const again = record('PP-D-1', 'discarded', { discards: [told('PP-D-1'), told('PP-D-1', { amount: 60 })] });
+		expect(caseAnswered([again], told('PP-D-1', { amount: 60 }))).toBe(again);
+		expect(caseAnswered([again], told('PP-D-1'))).toBe(again);
+	});
+
+	it('waits on the case that stands, and counts as answered once that one is decided', () => {
+		const otherCases = [told('PP-D-1', { amount: 60 })];
+		const noted = (status: string) => record('PP-D-2', status, { otherCases });
+		for (const status of ['draft', 'open']) {
+			const standing = noted(status);
+			expect(caseAnswered([discarded, standing], told('PP-D-1', { amount: 75 }))).toBe(standing);
+		}
+		const closed = noted('won');
+		expect(caseAnswered([discarded, closed], told('PP-D-1', { amount: 60 }))).toBe(closed);
+		expect(caseAnswered([discarded, closed], told('PP-D-1', { amount: 75 }))).toBeUndefined();
+	});
+
+	it('a case only noted on another one: known by a decided one as before, new when that one was discarded', () => {
+		const otherCases = [told('REV-9')];
+		const lost = record('PP-D-3', 'lost', { otherCases });
+		expect(caseAnswered([lost], told('REV-9', { amount: 75 }))).toBe(lost);
+		const gone = record('PP-D-3', 'discarded', { otherCases, discards: [told('PP-D-3')] });
+		expect(caseAnswered([gone], told('REV-9'))).toBe(gone);
+		expect(caseAnswered([gone], told('REV-9', { amount: 75 }))).toBeUndefined();
+	});
+});
 
 describe('a dispute’s books', () => {
 	it('adds the three ledgers in their agreed groups', () => {

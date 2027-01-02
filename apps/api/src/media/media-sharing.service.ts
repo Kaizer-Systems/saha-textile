@@ -24,10 +24,13 @@ import {
 	shareLinkState,
 	shareOpenState,
 	websitePicture,
+	type TransactionContext,
+	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 import { lastDayOf } from '@saha-textile/core-domain/days';
 
 import { AuthService } from '../auth/auth.service';
+import { codedRefusal } from '../common/coded-refusal';
 import { DateRulesService } from '../date-rules/date-rules.service';
 import {
 	ADMIN_USER_REPOSITORY,
@@ -36,6 +39,7 @@ import {
 	MEDIA_ASSET_REPOSITORY,
 	SHARE_LINK_REPOSITORY,
 	STORAGE_PORT,
+	TRANSACTION_MANAGER,
 } from '../infra/tokens';
 import { fileName } from './media-library.service';
 import { mediaRefusal } from './media-refusal';
@@ -86,6 +90,8 @@ export class MediaSharingService {
 		@Inject(ADMIN_USER_REPOSITORY) private readonly admins: Pick<AdminUserRepository, 'findById'>,
 		/** Not optional where the app wires it. */
 		@Inject(DateRulesService) private readonly dates: Pick<DateRulesService, 'check'> | null = null,
+		/** Not optional where the app wires it. */
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort | null = null,
 	) {}
 
 	/** The share popup (A35): the file's links, and its permanent address when it is public. */
@@ -139,12 +145,10 @@ export class MediaSharingService {
 			createdBy: actor,
 			createdAt: now.toISOString(),
 		};
-		await this.links.create(link);
-		await this.record(actor, 'media.share.create', assetId, {
-			linkId: link.id,
-			who: link.who,
-			expiresAt: link.expiresAt,
-			password: !!link.passwordHash,
+		const made = { linkId: link.id, who: link.who, expiresAt: link.expiresAt, password: !!link.passwordHash };
+		await this.step(async (context) => {
+			await this.links.create(link);
+			await this.record(actor, 'media.share.create', assetId, made, context);
 		});
 		return { ...this.view(link, now), code };
 	}
@@ -152,20 +156,29 @@ export class MediaSharingService {
 	/**
 	 * Stops a link for good, or gives a live link a new end (B: “its date changed”). Each writes its own field only, and
 	 * the date only while the link is not stopped, so a stop sent by a colleague at the same moment always holds. What
-	 * is recorded is what this call did.
+	 * is recorded is what this call did, in the same step.
 	 */
 	async update(actor: string, linkId: string, body: ShareLinkUpdate, now = new Date()): Promise<ShareLinkView> {
 		const link = await this.links.findById(linkId);
-		if (!link) throw new NotFoundException('No such link');
+		if (!link) throw new NotFoundException(codedRefusal('share_link_not_found', 'No such link', 'link'));
 		if (body.stop) {
-			if (await this.links.stop(linkId, now.toISOString()))
-				await this.record(actor, 'media.share.stop', link.assetId, { linkId });
+			await this.step(async (context) => {
+				if (await this.links.stop(linkId, now.toISOString()))
+					await this.record(actor, 'media.share.stop', link.assetId, { linkId }, context);
+			});
 		} else if (body.expiry) {
 			const expiresAt = await this.endOf({ ...body, expiry: body.expiry }, link.expiresAt, now);
-			if (!(await this.links.setExpiry(linkId, expiresAt))) throw refuse('link_stopped');
-			await this.record(actor, 'media.share.expiry', link.assetId, { linkId, expiresAt });
+			await this.step(async (context) => {
+				if (!(await this.links.setExpiry(linkId, expiresAt))) throw refuse('link_stopped');
+				await this.record(actor, 'media.share.expiry', link.assetId, { linkId, expiresAt }, context);
+			});
 		}
 		return this.view((await this.links.findById(linkId)) ?? link, now);
+	}
+
+	/** What is saved and its line in the edit log are one step. A service made by hand has no steps; the app wires them. */
+	private step<T>(work: (context?: TransactionContext) => Promise<T>): Promise<T> {
+		return this.transactions ? this.transactions.withTransaction(work) : work();
 	}
 
 	/** When a link stops: after a length of time, with a picked day, or never. A day it already ends on may stay. */
@@ -255,7 +268,8 @@ export class MediaSharingService {
 
 	private async requireAsset(id: string): Promise<MediaAsset> {
 		const asset = await this.assets.findById(id);
-		if (!asset || asset.deletedAt) throw new NotFoundException('No such file');
+		if (!asset || asset.deletedAt)
+			throw new NotFoundException(codedRefusal('media_file_not_found', 'File not found', 'file'));
 		return asset;
 	}
 
@@ -268,6 +282,7 @@ export class MediaSharingService {
 		action: string,
 		assetId: string,
 		metadata: Record<string, unknown>,
+		context?: TransactionContext,
 	): Promise<void> {
 		const entry: AuditLog = {
 			id: `audit_${randomUUID()}`,
@@ -286,6 +301,6 @@ export class MediaSharingService {
 			userAgentHash: null,
 			createdAt: new Date().toISOString(),
 		};
-		await this.audit.append(entry);
+		await this.audit.append(entry, context);
 	}
 }

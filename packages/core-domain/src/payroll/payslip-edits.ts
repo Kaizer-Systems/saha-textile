@@ -12,13 +12,13 @@ import { grossFor, wagesWithCommission } from './commission-earning';
 import { onChangedPay, tdsOfYear, type IncomeTaxRules, type MonthFigures, type TaxYear } from './income-tax';
 import {
 	codeWages,
-	CODE_WAGE_HEADS,
-	BASIC_DA_HEADS,
 	esiCovers,
+	pfHeadsOf,
 	type PayrollRules,
 	type SalaryStructure,
 	type WageHead,
 } from './payroll-rules';
+import { epsWagesKept, pfShares, type PfMonth } from './pf-shares';
 
 /** PE2: what a line added to a payslip is. */
 export type AddedLineKind =
@@ -182,16 +182,19 @@ export function keptLinesOf(
 }
 
 const HEADS: readonly WageHead[] = ['basic', 'da', 'hra', 'conveyance', 'special', 'other'];
-const rupee = (paise: number) => Math.round(paise / 100) * 100;
 const rupeeUp = (paise: number) => Math.ceil(paise / 100) * 100;
 
 export interface PayslipLines {
 	heads: Record<WageHead, number>;
 	grossPaise: number;
 	pfWagesPaise: number;
+	/** The PF wages within the ceiling, which PF is worked on by the rules; nothing with PF off. */
+	pfBasePaise: number;
 	pfEmployeePaise: number;
 	pfEmployerPaise: number;
 	epsPaise: number;
+	/** The wages the pension share was worked on, in the month the scheme ends for the person. */
+	epsWagesPaise?: number;
 	esiEmployeePaise: number;
 	esiEmployerPaise: number;
 	ptPaise: number;
@@ -252,6 +255,8 @@ export interface PayslipInput {
 	pfOn: boolean;
 	esiOn: boolean;
 	rules: PayrollRules;
+	/** The month's PF ceilings when one starts inside it, and the end of the pension scheme, as the run had them. */
+	pfMonth?: PfMonth;
 	ptFor: (grossPaise: number) => number;
 	/** The run's own TDS, kept while the pay is the rules'. */
 	tdsPaise: number;
@@ -275,19 +280,18 @@ function worked(input: PayslipInput, tdsPaise: number): PayslipLines {
 	const commission = kept.commission?.paise ?? 0;
 	const counts = kept.commission?.counts;
 	const grossPaise = ownPaise + kept.arrearsPaise + kept.extraDayPaise + commission;
-	const pfHeads = r.pfUsesCodeWages ? (r.wageHeads ?? CODE_WAGE_HEADS) : BASIC_DA_HEADS;
 	const headTyped = HEADS.some((h) => edits.heads[h] !== undefined);
 	const pfWagesPaise =
 		(!headTyped && kept.pfWagesPaise !== undefined
 			? kept.pfWagesPaise
 			: wagesWithCommission(
-					codeWages(heads as SalaryStructure, pfHeads),
+					codeWages(heads as SalaryStructure, pfHeadsOf(r)),
 					headsPaise,
 					commission,
 					!!counts?.pfWages,
 					!!counts?.halfPayAddBack,
 				) + kept.arrearsPfWagesPaise) + added(['arrears']);
-	const pfBase = Math.min(pfWagesPaise, r.pfWageCapPaise);
+	const pf = pfShares(input.pfOn ? pfWagesPaise : 0, r, input.pfMonth);
 	// As the run works them: commission is in the ESI wages and the professional tax gross only as the rules count it.
 	const esiBase = counts?.esi
 		? grossPaise
@@ -300,7 +304,7 @@ function worked(input: PayslipInput, tdsPaise: number): PayslipLines {
 			);
 	const ptGrossPaise = counts && !counts.pt ? grossPaise - commission : grossPaise;
 	const ruled = {
-		pf: input.pfOn ? rupee((pfBase * r.pfRatePct) / 100) : 0,
+		pf: pf.employeePaise,
 		esi:
 			input.esiOn && grossPaise > 0 && esiCovers(kept.monthSalaryPaise ?? ownPaise, r)
 				? rupeeUp((esiBase * r.esiEmployeePct) / 100)
@@ -327,9 +331,11 @@ function worked(input: PayslipInput, tdsPaise: number): PayslipLines {
 		heads,
 		grossPaise,
 		pfWagesPaise,
+		pfBasePaise: pf.basePaise,
 		pfEmployeePaise: take('pf'),
-		pfEmployerPaise: input.pfOn ? rupee((pfBase * r.pfRatePct) / 100) : 0,
-		epsPaise: input.pfOn ? Math.min(rupee((pfBase * r.epsRatePct) / 100), r.epsCapPaise) : 0,
+		pfEmployerPaise: pf.employerPaise,
+		epsPaise: pf.epsPaise,
+		...epsWagesKept(input.pfMonth?.pensionTo, pf),
 		esiEmployeePaise: take('esi'),
 		esiEmployerPaise: esiDue ? rupeeUp((esiBase * r.esiEmployerPct) / 100) : 0,
 		lawPfPaise: ruled.pf,

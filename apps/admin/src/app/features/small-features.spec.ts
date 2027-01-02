@@ -10,6 +10,7 @@ import { QueryClient } from '@tanstack/angular-query-experimental';
 import { BehaviorSubject, firstValueFrom, of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { bellReads } from '@core/bell/bell-reads.testing';
 import { MediaGateway } from '@core/media/media.gateway';
 import { SettingStore } from '@core/state/setting.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -108,10 +109,15 @@ describe('simple screens', () => {
 	});
 
 	it('lists the notifications', () => {
-		const page = bare(Notification).componentInstance;
+		const page = bare(Notification, [bellReads([{ line: 'note-2', count: 1 }]).provider]).componentInstance;
 		expect(page.notifications()).toEqual([]);
 		notifications.set({ data: [{ id: 1 }] });
 		expect(page.notifications()).toEqual([{ id: 1 }]);
+		// One read in the bell, or read before, is not unread here.
+		const unread = [{ id: '1' }, { id: '2' }, { id: '3', read_at: '2026-12-01' }].map((note) =>
+			page.isUnread(note as never),
+		);
+		expect(unread).toEqual([true, false, false]);
 	});
 
 	it('lists the shipping countries, with a no-op delete', async () => {
@@ -337,7 +343,10 @@ describe('Media page', () => {
 	it('shows a refusal, or the generic message in the reader’s language, and keeps the image chosen', async () => {
 		const { page, gateway, client, notification } = render();
 		page.images = [{ id: 1 }] as never;
-		gateway.remove.mockReturnValueOnce(throwError(() => ({ error: { message: 'In use' } })));
+		const issue = { path: ['request'], code: 'x', message: 'In use' };
+		gateway.remove.mockReturnValueOnce(
+			throwError(() => ({ error: { error: { code: 'validation_failed', message: 'x', issues: [issue] } } })),
+		);
 		await page.deleteImage(1);
 		expect(notification.showError).toHaveBeenCalledWith('In use');
 		gateway.remove.mockReturnValueOnce(throwError(() => new Error('down')));

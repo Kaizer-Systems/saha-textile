@@ -6,7 +6,7 @@ import type {
 	TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
-import { BUILT_IN_PAYROLL_RULES, rulesOf } from '../src/payroll/payroll-rules.service';
+import { BUILT_IN_PAYROLL_RULES, rulesOf, type PayrollRulesService } from '../src/payroll/payroll-rules.service';
 import { PayrollService } from '../src/payroll/payroll.service';
 import { dateRulesOver } from './date-rules-memory';
 
@@ -175,6 +175,9 @@ export function countedBooks(extra: { id: string; groupId: string; name: string;
 			},
 			voucher: async (id: string) => [...entries.values()].find((v) => v.id === id),
 			voucherByKey: async (key: string) => (undone.includes(key) ? null : (entries.get(key) ?? null)),
+			/** Every month is open unless a test shuts one: why the books would take no entry for a day. */
+			postingHold: async (_day: string, _source: string, _mayPost?: boolean, _today?: string) =>
+				null as string | null,
 			undoHold: async () => null,
 			undoByKeys: async (keys: string[]) => {
 				undone.push(...keys);
@@ -203,12 +206,16 @@ export interface DeskOptions {
 	transactions?: TransactionManagerPort;
 	/** The services beside the first nine, in the constructor's order. */
 	more?: unknown[];
+	/** One set of rules for every month, */
 	rules?: ReturnType<typeof rulesOf>;
+	/** or the dated versions themselves. */
+	versions?: Pick<PayrollRulesService, 'forMonth' | 'usedBy'>;
 }
 
 /** One API copy's payroll over the stores and the books. */
-export function payrollDesk({ stores, books, transactions, more = [], rules }: DeskOptions): PayrollService {
+export function payrollDesk({ stores, books, transactions, more = [], rules, versions }: DeskOptions): PayrollService {
 	const inOrder = { withTransaction: async <T>(work: (context: unknown) => Promise<T>) => work({ session: 'tx' }) };
+	const always = rules ?? rulesOf(BUILT_IN_PAYROLL_RULES);
 	// Last of all, the date rules: every desk judges a day as the app does.
 	const rest = [null, null, null, null, null, null, null, null, dateRulesOver()];
 	return new PayrollService(
@@ -219,11 +226,11 @@ export function payrollDesk({ stores, books, transactions, more = [], rules }: D
 			books.ledger,
 			transactions ?? inOrder,
 			{ append: async () => undefined },
-			{ forMonth: async () => rules ?? rulesOf(BUILT_IN_PAYROLL_RULES) },
+			versions ?? { forMonth: async () => always, usedBy: async () => always },
 			{
 				list: async () => [
-					{ id: 'loc_bar', stateCode: '19' },
-					{ id: 'loc_shop', stateCode: '19' },
+					{ id: 'loc_bar', name: 'Barasat warehouse', stateCode: '19' },
+					{ id: 'loc_shop', name: 'Gariahat shop', stateCode: '19' },
 				],
 			},
 			{ issue: async (_kind: string, request: { holder: { id: string } }) => `PS/${request.holder.id}` },

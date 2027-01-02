@@ -3,8 +3,10 @@ import { invoiceProblemKey } from '@core/accounts/invoices.gateway';
 import { refundProblemKey } from '@core/accounts/refund-vouchers.gateway';
 import { returnProblemKey } from '@core/accounts/returns.gateway';
 import { apiIssueParams, apiIssues } from '@core/purchasing/purchasing-format';
+import { addressRefusalWords } from '@shared/util/address-refusal';
 import { countryName } from '@shared/util/country-names';
 import { placeRefusalKey } from '@shared/util/place-refusal';
+import { saidRefusal } from '@shared/util/said-refusals';
 
 import type { TranslocoService } from '@jsverse/transloco';
 
@@ -32,6 +34,7 @@ export const ORDER_NAMED: Readonly<Record<string, string>> = {
 	money_left_none: 'gb_none',
 	order_changed: 'ord_problem_stale_revision',
 	order_not_found: 'sn_problem_order_not_found',
+	payment_dispute_payment_open: 'ret_problem_payment_dispute_payment_open',
 	payment_missing: 'undo_problem_payment_not_found',
 	payment_not_found: 'undo_problem_payment_not_found',
 	product_variant_missing: 'setup_problem_product_variant_missing',
@@ -76,8 +79,9 @@ function moneyBackKey(code: string): { key: string; params: Record<string, strin
 /**
  * Why a step on an order was refused, in the reader's language, or null when the answer has no words here: the place
  * guard's refusals, the screen's own words (`own`), the ones every order page shares, the books' (a locked month, cash
- * that is not there), then those of the order's papers (its tax invoice, returns, credit notes and refunds). The words of
- * every code the order services send are kept by `pnpm check:refusal-words`.
+ * that is not there), an address's (which of its boxes is wrong), then those of the order's papers (its tax invoice,
+ * returns, credit notes and refunds). The words of every code the order services send are kept by
+ * `pnpm check:refusal-words`.
  */
 export function orderWords(error: unknown, transloco: Words, own: string | null = null): string | null {
 	const say = (key: string, params?: Record<string, string>): string => transloco.translate(key, params);
@@ -87,20 +91,26 @@ export function orderWords(error: unknown, transloco: Words, own: string | null 
 		const { key, params } = refusalWords(error, prefix, say, { named: ORDER_NAMED, failed: '' });
 		if (key) return say(key, { ...params, ...namesIn(error, transloco) });
 	}
+	const address = addressRefusalWords(error, transloco);
+	if (address) return address;
 	const code = refusalCode(error);
 	const paper = invoiceProblemKey(code) ?? returnProblemKey(code) ?? moneyBackKey(code);
 	const words = paper && say(paper.key, paper.params);
 	return words && words !== paper.key ? words : null;
 }
 
-/** `orderWords`, else the API's own sentence for a code this admin doesn't know, else "that didn't work" (`failed`). */
+/**
+ * `orderWords`, else the words every page has for the code (an address we can't use), else the API's own sentence for a
+ * code this admin doesn't know, else "that didn't work" (`failed`).
+ */
 export function orderProblem(
 	error: unknown,
 	transloco: Words,
 	own: string | null = null,
 	failed = 'ord_action_failed',
 ): string {
-	return orderWords(error, transloco, own) ?? apiSentence(error, transloco.translate(failed));
+	const said = orderWords(error, transloco, own) ?? saidRefusal(error, transloco);
+	return said ?? apiSentence(error, transloco.translate(failed));
 }
 
 /** A refusal already in words, for the reason pop-up, which shows the sentence it is handed. */

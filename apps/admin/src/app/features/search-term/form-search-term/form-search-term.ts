@@ -1,28 +1,30 @@
-import { isPlatformBrowser } from '@angular/common';
-import { Component, DOCUMENT, PLATFORM_ID, computed, effect, inject, input, signal } from '@angular/core';
+import { Component, DOCUMENT, computed, effect, inject, input, signal } from '@angular/core';
 import { FormBuilder, FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { QueryClient } from '@tanstack/angular-query-experimental';
-import { Select2, Select2Data, Select2SearchEvent } from 'ng-select2-component';
 
 import { SEARCH_TERM_GO_LIVE_WORDS, gapsFromError, goLiveToast } from '@core/catalog/go-live-report';
 import { ActiveLanguages } from '@core/i18n/active-languages';
 import { focusField, gapsByLocale, type LanguageGap, LocalizedFields } from '@core/i18n/localized-fields';
+import { PickNames } from '@core/picks/pick-names';
 import { apiIssues } from '@core/purchasing/purchasing-format';
+import { openedByQuery } from '@core/state/opened-record';
 import { injectCategoriesQuery } from '@data-access/queries/category.queries';
-import { injectCatalogProductsQuery } from '@data-access/queries/product.queries';
 import { injectSearchTermQuery } from '@data-access/queries/search-term.queries';
+import { codedRefusalKey } from '@data-access/services/error.service';
 import { NotificationService } from '@data-access/services/notification.service';
 import { SearchTermService } from '@data-access/services/search-term.service';
 import { AdvancedDropdown } from '@shared/ui/advanced-dropdown/advanced-dropdown';
 import { Button } from '@shared/ui/button/button';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
 import { LanguageSwitch } from '@shared/ui/language-switch/language-switch';
+import { PickBox } from '@shared/ui/pick-box/pick-box';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
+import { RecordMissing } from '@shared/ui/record-missing/record-missing';
 
 const LANGUAGE_FIELDS = ['name', 'spellings'];
-const SEARCH_PAUSE_MS = 300;
 /** The save's refusals with words of their own. */
 const SAVE_REFUSALS: Readonly<Record<string, string>> = {
 	stale_revision: 'ship_err_stale_revision',
@@ -44,7 +46,18 @@ export const splitSpellings = (text: string | undefined): string[] =>
 @Component({
 	selector: 'app-form-search-term',
 	templateUrl: './form-search-term.html',
-	imports: [ReactiveFormsModule, FormFields, LanguageSwitch, AdvancedDropdown, Select2, Button, TranslocoModule],
+	imports: [
+		ReactiveFormsModule,
+		FormFields,
+		LanguageSwitch,
+		AdvancedDropdown,
+		PickBox,
+		Button,
+		TranslocoModule,
+		ReadFailed,
+		RecordMissing,
+	],
+	providers: [PickNames],
 })
 export class FormSearchTerm {
 	private router = inject(Router);
@@ -54,7 +67,6 @@ export class FormSearchTerm {
 	private notifier = inject(NotificationService);
 	private transloco = inject(TranslocoService);
 	private page = inject<Document>(DOCUMENT);
-	readonly isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
 
 	/** The word being edited; empty on Add. */
 	readonly id = input<string | undefined>(undefined);
@@ -65,29 +77,13 @@ export class FormSearchTerm {
 	readonly gaps = signal<Record<string, LanguageGap[]>>({});
 
 	readonly termQuery = injectSearchTermQuery(() => this.id());
+	readonly opened = openedByQuery(() => !!this.id(), this.termQuery);
 	private readonly categoriesQuery = injectCategoriesQuery(() => ({ type: 'product', status: 1 }));
 	readonly categories = computed(() => this.categoriesQuery.data()?.data ?? []);
 	/** The saved categories, handed to the picker once; picks after that stay inside it. */
 	readonly savedCategories = signal<string[]>([]);
 	readonly selectedCategories = signal<string[]>([]);
 
-	private readonly productSearch = signal('');
-	private readonly productsQuery = injectCatalogProductsQuery(() => ({
-		search: this.productSearch() || undefined,
-		pageSize: 50,
-	}));
-	/** Products already tagged, so their names show before any search. */
-	private readonly tagged = signal<Select2Data>([]);
-	readonly productOptions = computed<Select2Data>(() => {
-		const found = (this.productsQuery.data()?.items ?? []).map((row) => ({
-			label: row.title,
-			value: row.id,
-			data: { name: row.title, image: row.thumbnailUrl ?? 'assets/images/product.png' },
-		}));
-		const seen = new Set(found.map((row) => row.value));
-		return [...this.tagged().filter((row) => 'value' in row && !seen.has(row.value as string)), ...found];
-	});
-	private searchTimer: ReturnType<typeof setTimeout> | undefined;
 	private loadedId: string | null = null;
 	/** The version the form was filled from: a save goes over that version and no newer one. */
 	private revision = 0;
@@ -108,7 +104,7 @@ export class FormSearchTerm {
 			if (!detail || detail.term.id === this.loadedId) return;
 			this.loadedId = detail.term.id;
 			this.revision = detail.term.revision;
-			const { term, products } = detail;
+			const { term } = detail;
 			this.fields.load({
 				name: term.name,
 				spellings: Object.fromEntries(
@@ -117,16 +113,7 @@ export class FormSearchTerm {
 			});
 			this.savedCategories.set([...term.categoryIds]);
 			this.selectedCategories.set([...term.categoryIds]);
-			this.tagged.set(
-				products.map((row) => ({
-					label: row.name,
-					value: row.id,
-					data: { name: row.name, image: row.image ?? 'assets/images/product.png' },
-				})),
-			);
-			this.form.patchValue({ status: term.status === 'live' });
-			// The picker matches its value against its options, so it gets the products once they are in.
-			setTimeout(() => this.form.controls['products'].setValue([...term.productIds]));
+			this.form.patchValue({ status: term.status === 'live', products: [...term.productIds] });
 			this.refreshMissing();
 		});
 	}
@@ -145,12 +132,8 @@ export class FormSearchTerm {
 		if (Array.isArray(ids)) this.selectedCategories.set(ids.map(String));
 	}
 
-	searchProducts(event: Select2SearchEvent) {
-		clearTimeout(this.searchTimer);
-		this.searchTimer = setTimeout(() => this.productSearch.set(event.search.trim()), SEARCH_PAUSE_MS);
-	}
-
 	submit() {
+		if (this.opened.waiting()) return;
 		this.form.markAllAsTouched();
 		const name = this.fields.text('name');
 		if (!name['en']?.trim()) {
@@ -186,6 +169,8 @@ export class FormSearchTerm {
 			error: (error: unknown) => {
 				const gaps = gapsFromError(error);
 				if (!gaps.length) {
+					// The notice of the failed call says a reason that has words.
+					if (codedRefusalKey(error)) return;
 					const issue = apiIssues(error)[0];
 					this.notifier.showError(
 						this.transloco.translate(

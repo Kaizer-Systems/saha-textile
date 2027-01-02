@@ -380,6 +380,9 @@ const SAMPLE: InsightReads = {
 	},
 	'orders/returns-by-state': {
 		...frame,
+		country: 'IN',
+		homeCountry: 'IN',
+		countries: [{ country: 'IN', orders: 70 }],
 		rows: [
 			{ state: 'WB', label: 'West Bengal', orders: 60, pieces: 70, returned: 2, undelivered: 1 },
 			{ state: 'MH', label: '', orders: 10, pieces: 11, returned: 0, undelivered: 0 },
@@ -1235,6 +1238,9 @@ describe('Layer 2 · Deep dive', () => {
 			['West Bengal', 60, 70, 2, 1],
 			['MH', 10, 11, 0, 0],
 		]);
+		// The card's Country list asks for its pick; without one the filter bar's country, or the company's own, stands.
+		expect(params('D30')).toEqual({});
+		expect(params('D30', ctx({ local: { country: 'GB' } }))).toEqual({ country: 'GB' });
 		// Sales with no return and no parcel back: words instead of empty bars (ins-d30).
 		const quiet = { state: 'WB', label: 'West Bengal', orders: 4, pieces: 5, returned: 0, undelivered: 0 };
 		expect(blank('D30', { rows: [quiet] })).toBe('ins_d30_none');

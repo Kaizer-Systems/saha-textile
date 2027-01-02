@@ -20,6 +20,7 @@
 	</div>
 	<app-table
 		[tableConfig]="tableConfig()"
+		[reading]="list"
 		[searchPlaceholder]="'cash_claims_search'"
 		(tableChanged)="onTableChange($event)"
 		(rowClicked)="open($event)"
@@ -72,60 +73,81 @@
 					<label
 						class="form-label-title"
 						for="claim_staff"
+						id="claim_staff_label"
 					>
 						{{ 'cash_staff_member' | transloco }}
 					</label>
-					<select
-						class="form-select"
+					<select2
+						class="custom-select keep-case"
 						id="claim_staff"
-						[ngModel]="staff()"
-						(ngModelChange)="staff.set($event)"
+						ariaLabelledby="claim_staff_label"
+						[value]="staff()"
+						(update)="staff.set($any($event.value))"
 					>
-						<option value="">{{ 'cash_claim_mine' | transloco }}</option>
+						<ng-option
+							value=""
+							[label]="'cash_claim_mine' | transloco"
+						/>
 						@for (p of choices.data()?.staff ?? []; track p.id) {
-						<option [value]="p.id">{{ p.name }}</option>
+						<ng-option
+							[value]="p.id"
+							[label]="p.name"
+						/>
 						}
-					</select>
+					</select2>
 				</div>
 				}
 				<div class="col-md-6">
 					<label
 						class="form-label-title"
 						for="claim_location"
+						id="claim_location_label"
 					>
 						{{ 'location' | transloco }}
 					</label>
-					<select
-						class="form-select"
+					<select2
+						class="custom-select keep-case"
 						id="claim_location"
-						[ngModel]="location()"
-						(ngModelChange)="location.set($event)"
+						ariaLabelledby="claim_location_label"
+						[value]="location()"
+						(update)="location.set($any($event.value))"
 					>
 						@for (l of choices.data()?.locations ?? []; track l.id) {
-						<option [value]="l.id">{{ l.name }}</option>
+						<ng-option
+							[value]="l.id"
+							[label]="l.name"
+						/>
 						}
-					</select>
+					</select2>
 				</div>
-				<div class="col-md-6">
+				<div [class]="choices.data()?.manager ? 'col-md-6 col-lg-5' : 'col-md-6'">
 					<label
 						class="form-label-title"
 						for="claim_head"
+						id="claim_head_label"
 					>
 						{{ 'cash_expense_head' | transloco }}
 					</label>
-					<select
-						class="form-select"
+					<select2
+						class="custom-select keep-case"
 						id="claim_head"
-						[ngModel]="head()"
-						(ngModelChange)="head.set($event)"
+						ariaLabelledby="claim_head_label"
+						[value]="head()"
+						(update)="head.set($any($event.value))"
 					>
-						<option value="">—</option>
+						<ng-option
+							value=""
+							label="—"
+						/>
 						@for (h of choices.data()?.heads ?? []; track h.id) {
-						<option [value]="h.id">{{ h.name }}</option>
+						<ng-option
+							[value]="h.id"
+							[label]="h.name"
+						/>
 						}
-					</select>
+					</select2>
 				</div>
-				<div class="col-md-3">
+				<div class="col-md-6 col-lg-3">
 					<label
 						class="form-label-title"
 						for="claim_amount"
@@ -144,7 +166,7 @@
 						/>
 					</div>
 				</div>
-				<div class="col-md-3">
+				<div class="col-md-6 col-lg-4">
 					<label
 						class="form-label-title"
 						for="claim_spent_on"
@@ -154,13 +176,47 @@
 					<app-date-box
 						boxId="claim_spent_on"
 						field="expenseClaim.spentOn"
-						[about]="staff() || null"
+						[about]="another()"
 						[required]="true"
 						[filled]="true"
 						[(value)]="spentOn"
 						#spentDay
 					/>
 				</div>
+				@let limits = spentDay.bounds(); @if (asksWhy(limits)) {
+				<div class="col-12">
+					<label
+						class="form-label-title"
+						for="claim_late_reason"
+					>
+						{{ 'claim_late_reason' | transloco }}
+					</label>
+					<input
+						class="form-control"
+						id="claim_late_reason"
+						maxlength="300"
+						aria-describedby="claim_late_help"
+						[ngModel]="lateReason()"
+						(ngModelChange)="lateReason.set($event)"
+					/>
+					<small
+						class="text-muted"
+						id="claim_late_help"
+					>
+						{{ 'claim_late_help' | transloco: { days: limits.needsReason?.days, date:
+						day(limits.needsReason?.before) } }}
+					</small>
+				</div>
+				} @if (!choices.data()?.manager && limits.first?.why === 'past_claim_limit') {
+				<div class="col-12 mt-1">
+					<small
+						class="text-muted"
+						id="claim_limit"
+					>
+						{{ 'claim_too_old' | transloco: { date: day(limits.first?.on) } }}
+					</small>
+				</div>
+				}
 				<div class="col-md-6">
 					<label
 						class="form-label-title"
@@ -214,8 +270,8 @@
 				type="button"
 				class="btn btn-theme"
 				id="claim_save"
-				[disabled]="!ready() || spentDay.invalid() || busy()"
-				(click)="spentDay.invalid() || save()"
+				[disabled]="!ready() || spentDay.invalid() || reasonMissing(limits) || busy()"
+				(click)="spentDay.invalid() || save(limits)"
 			>
 				{{ 'cash_send_claim' | transloco }}
 			</button>

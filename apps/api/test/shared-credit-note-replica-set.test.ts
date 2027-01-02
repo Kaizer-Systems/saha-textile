@@ -56,10 +56,11 @@ describe.skipIf(!hasMongoEnv())('one supplier credit note for several purchase r
 			{} as never,
 			{
 				today: () => TODAY,
-				settings: async () => ({ booksClosedUpTo: null }),
 				nameOf: async () => 'Rina',
 				record: async () => undefined,
 				inTransaction: <T>(work: (context: TransactionContext) => Promise<T>) => tx.withTransaction(work),
+				adding: <T>(_kind: string, work: (context: TransactionContext) => Promise<T>) =>
+					tx.withTransaction(work),
 				guardStale: async <T>(work: () => Promise<T>) => {
 					try {
 						return await work();

@@ -33,22 +33,32 @@
 						<label
 							class="form-label mb-0"
 							for="pm_place_filter"
+							id="pm_place_filter_label"
 						>
 							{{ 'pm_col_location' | transloco }}
 						</label>
-						<select
-							class="form-select w-auto"
+						<select2
+							class="custom-select min-w-cls keep-case"
 							id="pm_place_filter"
+							ariaLabelledby="pm_place_filter_label"
 							[value]="placeFilter()"
-							(change)="placeFilter.set($any($event.target).value)"
+							(update)="placeFilter.set($any($event.value))"
 						>
-							<option value="">{{ 'pm_all_locations' | transloco }}</option>
+							<ng-option
+								value=""
+								[label]="'pm_all_locations' | transloco"
+							/>
 							@for (place of placeOptions(); track place.id) {
-							<option [value]="place.id">{{ place.name }}</option>
+							<ng-option
+								[value]="place.id"
+								[label]="place.name"
+							/>
 							}
-						</select>
+						</select2>
 					</div>
-					}
+					} @if (view.isLoadingError()) {
+					<app-read-failed (again)="view.refetch()" />
+					} @else {
 					<div class="table-responsive">
 						<table
 							class="all-package theme-table no-footer table"
@@ -215,6 +225,7 @@
 							</tbody>
 						</table>
 					</div>
+					}
 					<small class="help-text d-block mt-2">{{ 'pm_tree_help' | transloco }}</small>
 				</div>
 			</div>
@@ -236,20 +247,29 @@
 					<label
 						class="form-label-title"
 						for="pm_fee_supplier"
+						id="pm_fee_supplier_label"
 					>
 						{{ 'pm_fee_invoices_from' | transloco }}
 					</label>
-					<select
-						class="form-select mb-1"
+					<select2
+						class="custom-select keep-case d-block mb-1"
 						id="pm_fee_supplier"
-						[ngModel]="fee.supplierId"
-						(ngModelChange)="patchFees({ supplierId: $event })"
+						ariaLabelledby="pm_fee_supplier_label"
+						[value]="fee.supplierId"
+						[minCountForSearch]="0"
+						(update)="patchFees({ supplierId: $any($event.value) })"
 					>
-						<option value="">—</option>
+						<ng-option
+							value=""
+							label="—"
+						/>
 						@for (s of feeSuppliers(); track s.id) {
-						<option [value]="s.id">{{ s.legalName }} · {{ s.stateName }}</option>
+						<ng-option
+							[value]="s.id"
+							[label]="s.legalName + ' · ' + s.stateName"
+						/>
 						}
-					</select>
+					</select2>
 					<small class="help-text d-block mb-3">
 						{{ (feeSupplierState() ? 'pm_fee_gst_follows' : 'pm_fee_gst_help') | transloco: { state:
 						feeSupplierState() } }}
@@ -257,20 +277,29 @@
 					<label
 						class="form-label-title"
 						for="pm_fee_ledger"
+						id="pm_fee_ledger_label"
 					>
 						{{ 'pm_charges_go_to' | transloco }}
 					</label>
-					<select
-						class="form-select mb-1"
+					<select2
+						class="custom-select keep-case d-block mb-1"
 						id="pm_fee_ledger"
-						[ngModel]="fee.ledgerId"
-						(ngModelChange)="patchFees({ ledgerId: $event })"
+						ariaLabelledby="pm_fee_ledger_label"
+						[value]="fee.ledgerId"
+						[minCountForSearch]="0"
+						(update)="patchFees({ ledgerId: $any($event.value) })"
 					>
-						<option value="">{{ 'pm_charges_default' | transloco }}</option>
+						<ng-option
+							value=""
+							[label]="'pm_charges_default' | transloco"
+						/>
 						@for (l of expenseLedgers(); track l.id) {
-						<option [value]="l.id">{{ l.name }}</option>
+						<ng-option
+							[value]="l.id"
+							[label]="l.name"
+						/>
 						}
-					</select>
+					</select2>
 					<small class="help-text d-block mb-3">{{ 'pm_charges_go_to_help' | transloco }}</small>
 					<div class="d-flex justify-content-end gap-2">
 						<button
@@ -326,37 +355,47 @@
 					<label
 						class="form-label-title"
 						for="pm_form_parent"
+						id="pm_form_parent_label"
 					>
 						{{ 'pm_inside' | transloco }}
 					</label>
-					<select
-						class="form-select mb-3"
+					<select2
+						class="custom-select keep-case d-block mb-3"
 						id="pm_form_parent"
-						[ngModel]="f.parentId"
-						(ngModelChange)="patch({ parentId: $event })"
+						ariaLabelledby="pm_form_parent_label"
+						[value]="f.parentId"
+						(update)="patch({ parentId: $any($event.value) })"
 					>
 						@for (p of parents(f); track p.id) {
-						<option [value]="p.id">{{ p.name.en }}</option>
+						<ng-option
+							[value]="p.id"
+							[label]="p.name.en"
+						/>
 						}
-					</select>
+					</select2>
 					}
 					<label
 						class="form-label-title"
 						for="pm_form_kind"
+						id="pm_form_kind_label"
 					>
 						{{ 'pm_col_kind' | transloco }}
 					</label>
-					<select
-						class="form-select mb-1"
+					<select2
+						class="custom-select keep-case d-block mb-1"
 						id="pm_form_kind"
+						ariaLabelledby="pm_form_kind_label"
+						[value]="f.kind"
 						[disabled]="!!f.parentId || f.used || f.system"
-						[ngModel]="f.kind"
-						(ngModelChange)="patch({ kind: $event, charges: {}, ownCharges: false })"
+						(update)="patch({ kind: $any($event.value), charges: {}, ownCharges: false })"
 					>
 						@for (k of kinds; track k) {
-						<option [value]="k">{{ 'pm_kind_' + k | transloco }}</option>
+						<ng-option
+							[value]="k"
+							[label]="'pm_kind_' + k | transloco"
+						/>
 						}
-					</select>
+					</select2>
 					<small class="help-text d-block mb-3">
 						{{ (f.parentId ? 'pm_kind_from_method' : 'pm_kind_fixed_when_used') | transloco }}
 					</small>
@@ -430,25 +469,29 @@
 					<label
 						class="form-label-title"
 						for="pm_form_store"
+						id="pm_form_store_label"
+						id="pm_form_store_label"
 					>
 						{{ 'pm_location_one' | transloco }}
 					</label>
-					<select
-						class="form-select mb-1"
+					<select2
+						class="custom-select keep-case d-block mb-1"
 						id="pm_form_store"
+						ariaLabelledby="pm_form_store_label"
 						[value]="f.locationIds[0] ?? ''"
-						(change)="pickStore($any($event.target).value)"
+						(update)="pickStore($any($event.value))"
 					>
-						<option value="">{{ 'pm_choose_store' | transloco }}</option>
+						<ng-option
+							value=""
+							[label]="'pm_choose_store' | transloco"
+						/>
 						@for (place of placeOptions(); track place.id) {
-						<option
+						<ng-option
 							[value]="place.id"
-							[selected]="f.locationIds[0] === place.id"
-						>
-							{{ place.name }}
-						</option>
+							[label]="place.name"
+						/>
 						}
-					</select>
+					</select2>
 					<small class="help-text d-block mb-3">{{ 'pm_location_one_help' | transloco }}</small>
 					} @else {
 					<label class="form-label-title">
@@ -524,44 +567,53 @@
 					>
 						{{ 'pm_moves_on' | transloco }}
 					</label>
-					<input
-						class="form-control mb-1"
-						id="pm_form_moves_on"
-						type="date"
-						[ngModel]="f.movesOn"
-						(ngModelChange)="patch({ movesOn: $event })"
+					<app-date-box
+						boxId="pm_form_moves_on"
+						field="paymentMethod.movesOn"
+						[record]="f.id"
+						[required]="true"
+						[filled]="true"
+						[value]="f.movesOn"
+						(valueChange)="patch({ movesOn: $event })"
 					/>
 					<small class="help-text d-block mb-3">{{ 'pm_moves_help' | transloco }}</small>
 					} } @if (needsBank(f.kind)) {
 					<label
 						class="form-label-title"
 						for="pm_form_bank"
+						id="pm_form_bank_label"
 					>
 						{{ 'pay_pays_into' | transloco }}
 					</label>
 					@if (!f.id) {
 					<div class="d-flex align-items-center mb-1 flex-wrap gap-2">
-						<select
-							class="form-select w-auto"
+						<select2
+							class="custom-select min-w-cls keep-case"
 							id="pm_form_bank"
-							[ngModel]="f.bankId"
-							(ngModelChange)="patch({ bankId: $event })"
+							ariaLabelledby="pm_form_bank_label"
+							[value]="f.bankId"
+							(update)="patch({ bankId: $any($event.value) })"
 						>
-							<option value="">
-								{{ (f.parentId ? 'pm_bank_from_above' : 'pay_pays_into_none') | transloco }}
-							</option>
+							<ng-option
+								value=""
+								[label]="(f.parentId ? 'pm_bank_from_above' : 'pay_pays_into_none') | transloco"
+							/>
 							@for (a of bankAccounts(); track a.id) {
-							<option [value]="a.id">{{ a.shortName }}</option>
+							<ng-option
+								[value]="a.id"
+								[label]="a.shortName"
+							/>
 							}
-						</select>
+						</select2>
 						@if (f.bankId) {
-						<input
-							class="form-control w-auto"
-							type="date"
-							id="pm_form_bank_from"
-							[attr.aria-label]="'pay_pays_into_from' | transloco"
-							[ngModel]="f.bankFrom"
-							(ngModelChange)="patch({ bankFrom: $event })"
+						<app-date-box
+							boxId="pm_form_bank_from"
+							field="paymentMethod.bankFrom"
+							[label]="'pay_pays_into_from' | transloco"
+							[required]="true"
+							[filled]="true"
+							[value]="f.bankFrom"
+							(valueChange)="patch({ bankFrom: $event })"
 						/>
 						}
 					</div>
@@ -574,30 +626,39 @@
 					</div>
 					@if (newBank(); as choice) {
 					<div class="d-flex align-items-center mb-1 flex-wrap gap-2">
-						<select
-							class="form-select w-auto"
+						<select2
+							class="custom-select min-w-cls keep-case"
 							id="pm_form_bank"
-							[ngModel]="choice.bankId"
-							(ngModelChange)="newBank.set({ bankId: $event, from: choice.from })"
+							ariaLabelledby="pm_form_bank_label"
+							[value]="choice.bankId"
+							(update)="newBank.set({ bankId: $any($event.value), from: choice.from })"
 						>
-							<option value="">{{ 'pay_pays_into_none' | transloco }}</option>
+							<ng-option
+								value=""
+								[label]="'pay_pays_into_none' | transloco"
+							/>
 							@for (a of bankAccounts(); track a.id) {
-							<option [value]="a.id">{{ a.shortName }}</option>
+							<ng-option
+								[value]="a.id"
+								[label]="a.shortName"
+							/>
 							}
-						</select>
-						<input
-							class="form-control w-auto"
-							type="date"
-							id="pm_form_bank_from"
-							[attr.aria-label]="'pay_pays_into_from' | transloco"
-							[ngModel]="choice.from"
-							(ngModelChange)="newBank.set({ bankId: choice.bankId, from: $event })"
+						</select2>
+						<app-date-box
+							boxId="pm_form_bank_from"
+							field="paymentMethod.bankFrom"
+							[record]="f.id"
+							[label]="'pay_pays_into_from' | transloco"
+							[required]="true"
+							[filled]="true"
+							[value]="choice.from"
+							(valueChange)="newBank.set({ bankId: choice.bankId, from: $event })"
 						/>
 						<button
 							type="button"
 							class="btn btn-theme btn-sm"
 							id="pm_form_bank_save"
-							[disabled]="busy() || !choice.bankId || !choice.from"
+							[disabled]="busy() || bankWaits()"
 							(click)="saveBank()"
 						>
 							{{ 'save' | transloco }}
@@ -727,7 +788,7 @@
 							type="button"
 							class="btn btn-theme"
 							id="pm_form_save"
-							[disabled]="busy() || f.nameEn.trim().length < 1"
+							[disabled]="busy() || f.nameEn.trim().length < 1 || dayWaits()"
 							(click)="save()"
 						>
 							{{ 'save' | transloco }}

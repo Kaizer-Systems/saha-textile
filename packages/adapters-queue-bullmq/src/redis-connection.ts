@@ -1,5 +1,5 @@
 import type { RedisOptions } from 'bullmq';
-import { Redis, type RedisOptions as RedisClientOptions } from 'ioredis';
+import { Redis, type RedisOptions as RedisClientOptions, SentinelConnector } from 'ioredis';
 import { z } from 'zod';
 
 /**
@@ -90,8 +90,29 @@ export const REDIS_SILENT_MS = 15_000;
 /** How long one Sentinel may take to name the main Redis before the next one is asked: it may be on a frozen server. */
 const SENTINEL_ANSWER_MS = 2_000;
 
+/**
+ * How long a connection to the main Redis may take to open. A server that is gone answers nothing, and until this ends
+ * the client can't ask the Sentinels again, though they name a standby a few seconds after the main one is lost.
+ * A healthy one opens within milliseconds, or within a second when its first packet is lost. One that takes longer is
+ * tried again at once by the client, and by BullMQ after a second; what was asked meanwhile waits, without an error.
+ */
+const MAIN_OPENS_MS = 3_000;
+
 /** A main Redis turned standby answers writes with READONLY: the connection is opened again to the new main. */
 export const reconnectWhenReadOnly = (error: Error): boolean => error.message.startsWith('READONLY');
+
+/**
+ * Asks the Sentinels for the main Redis, with one repair. The word that another Redis is the main one now closes the
+ * client's connection, so that it asks again. While a client was already asking, because its Redis had just stopped, it
+ * took that word for a wish to close and never connected again: an API copy was never ready and a worker took no job
+ * until it was started again. A client that begins to ask stops listening here, and listens again once it is connected.
+ */
+export class MainRedisConnector extends SentinelConnector {
+	override connect(...asked: Parameters<SentinelConnector['connect']>): ReturnType<SentinelConnector['connect']> {
+		this.disconnect();
+		return super.connect(...asked);
+	}
+}
 
 /**
  * The connection options every queue, worker and count passes to BullMQ. `maxRetriesPerRequest: null` is required by
@@ -104,6 +125,7 @@ export function redisConnectionOptions(input: RedisConnectionConfig): RedisOptio
 		return { host: config.host, port: config.port, db: config.db, ...password, maxRetriesPerRequest: null };
 	}
 	return {
+		Connector: MainRedisConnector,
 		sentinels: config.sentinels,
 		name: config.masterName,
 		db: config.db,
@@ -111,6 +133,7 @@ export function redisConnectionOptions(input: RedisConnectionConfig): RedisOptio
 		...(config.sentinelPassword ? { sentinelPassword: config.sentinelPassword } : {}),
 		// Told by the Sentinels the moment a standby is promoted, instead of waiting for the old main to fail.
 		failoverDetector: true,
+		connectTimeout: MAIN_OPENS_MS,
 		sentinelCommandTimeout: SENTINEL_ANSWER_MS,
 		socketTimeout: REDIS_SILENT_MS,
 		reconnectOnError: reconnectWhenReadOnly,

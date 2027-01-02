@@ -14,21 +14,24 @@ import {
 	Put,
 } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
-import { RolePoint, type Ledger, type RoleRow } from '@saha-textile/contracts';
+import { RolePoint, type AuditLog, type Ledger, type RoleRow } from '@saha-textile/contracts';
 import {
 	ROLE_REGISTRY,
 	rolesOf,
+	StaleRevisionError,
 	withRole,
 	withoutRole,
 	type AuditLogRepository,
 	type GeneralLedgerRepository,
+	type TransactionContext,
+	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
-import { AUDIT_LOG_REPOSITORY, GENERAL_LEDGER_REPOSITORY } from '../infra/tokens';
+import { AUDIT_LOG_REPOSITORY, GENERAL_LEDGER_REPOSITORY, TRANSACTION_MANAGER } from '../infra/tokens';
 import { API_TAGS } from '../openapi-tags';
 import { accountsRefusal } from './accounts-refusal';
 import { LedgerService } from './ledger.service';
@@ -44,8 +47,9 @@ export class RolesService {
 	constructor(
 		private readonly ledger: LedgerService,
 		private readonly templates: AccountsTemplatesService,
-		@Inject(GENERAL_LEDGER_REPOSITORY) private readonly books: Pick<GeneralLedgerRepository, 'saveLedger'>,
+		@Inject(GENERAL_LEDGER_REPOSITORY) private readonly books: Pick<GeneralLedgerRepository, 'changeLedger'>,
 		@Inject(AUDIT_LOG_REPOSITORY) private readonly audit: Pick<AuditLogRepository, 'append'>,
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
 	) {}
 
 	async rows(): Promise<RoleRow[]> {
@@ -73,30 +77,22 @@ export class RolesService {
 		});
 	}
 
-	private async save(ledger: Ledger, roles: string[], by: string | null, now: string): Promise<void> {
-		try {
-			await this.books.saveLedger({ ...ledger, roles, updatedAt: now, updatedBy: by }, ledger.updatedAt);
-		} catch (error) {
-			if ((error as Error).message === 'ledger_changed')
-				throw new ConflictException(accountsRefusal('ledger_changed'));
-			throw error;
-		}
-	}
-
+	/**
+	 * The role leaves the ledgers that had it and goes to the one named, with the line that says so, in one step: at no
+	 * moment is there no ledger to post to, and a ledger somebody saved since it was read refuses all of it. Who plays the
+	 * role is read in its turn: given to two ledgers at the same moment, the one pressed last has it. A ledger that plays it
+	 * alone already stays as it is, with no second line.
+	 */
 	async point(key: string, write: RolePoint, principal: AuthenticatedPrincipal | undefined): Promise<RoleRow[]> {
 		if (!(await this.ledger.isSuperAdmin(principal)))
 			throw new ForbiddenException(accountsRefusal('roles_super_admin_only'));
 		if (!ROLE_REGISTRY.some((role) => role.key === key && role.target === 'ledger'))
 			throw new BadRequestException(accountsRefusal('role_unknown'));
-		const chart = await this.ledger.chart();
-		const target = chart.ledgers.find((l) => l.id === write.ledgerId && l.active);
-		if (!target) throw new BadRequestException(accountsRefusal('role_ledger_unknown'));
 		const by = principal?.userId ?? null;
 		const now = new Date().toISOString();
-		const before = chart.ledgers.filter((l) => l.id !== target.id && rolesOf(l).includes(key));
-		for (const ledger of before) await this.save(ledger, withoutRole(ledger, key), by, now);
-		await this.save(target, withRole(target, key), by, now);
-		await this.audit.append({
+		const save = (ledger: Ledger, roles: string[], context: TransactionContext) =>
+			this.books.changeLedger({ ...ledger, roles, updatedAt: now, updatedBy: by }, ledger.updatedAt, context);
+		const line = (target: Ledger, before: readonly Ledger[]): AuditLog => ({
 			id: `aud_${randomUUID()}`,
 			actorUserId: by,
 			targetUserId: null,
@@ -113,6 +109,22 @@ export class RolesService {
 			userAgentHash: null,
 			createdAt: now,
 		});
+		try {
+			await this.transactions.withTransaction(async (context) => {
+				await this.ledger.takeRoles([key], context);
+				const { ledgers } = await this.ledger.chart();
+				const target = ledgers.find((l) => l.id === write.ledgerId && l.active);
+				if (!target) throw new BadRequestException(accountsRefusal('role_ledger_unknown'));
+				const before = ledgers.filter((l) => l.id !== target.id && rolesOf(l).includes(key));
+				if (!before.length && rolesOf(target).includes(key)) return;
+				for (const ledger of before) await save(ledger, withoutRole(ledger, key), context);
+				await save(target, withRole(target, key), context);
+				await this.audit.append(line(target, before), context);
+			});
+		} catch (error) {
+			if (error instanceof StaleRevisionError) throw new ConflictException(accountsRefusal('ledger_changed'));
+			throw error;
+		}
 		return this.rows();
 	}
 }

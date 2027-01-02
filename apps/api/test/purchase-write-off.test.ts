@@ -53,7 +53,6 @@ interface Options {
 	doc?: PurchaseReturn | null;
 	entry?: Partial<PurchaseEntry> | null;
 	others?: PurchaseReturn[];
-	closedUpTo?: string | null;
 	/** The kinds of entry whose books are closed today. */
 	shut?: string[];
 	held?: string | null;
@@ -86,7 +85,18 @@ function build(options: Options = {}) {
 							status: 'posted',
 							itcClaimable: true,
 							version: 8,
-							lines: [{ lineId: 'pel_1', missing: 1 }],
+							taxType: 'intra_state',
+							lines: [
+								{
+									lineId: 'pel_1',
+									missing: 1,
+									quantity: 1,
+									taxableINR: 1000,
+									taxINR: 50,
+									freightShareINR: 0,
+								},
+							],
+							totals: { cgstINR: 25, sgstINR: 25, igstINR: 0 },
 							...options.entry,
 						},
 			save: async (next: PurchaseEntry, version: number) => {
@@ -96,7 +106,6 @@ function build(options: Options = {}) {
 		} as never,
 		{
 			today: () => TODAY,
-			settings: async () => ({ booksClosedUpTo: options.closedUpTo ?? null }),
 			nameOf: async (actor: string | null) => (actor ? 'Rina' : 'Someone'),
 			guardStale: async <T>(work: () => Promise<T>) => work(),
 			inTransaction: async <T>(work: (context: unknown) => Promise<T>) => work({ tx: 1 }),
@@ -141,7 +150,6 @@ describe('what a write-off would do today', () => {
 
 	it('is closed when stock, or purchases with input tax to move, are closed that day', async () => {
 		const open = async (options: Options) => (await build(options).service.checks('pr_1')).booksOpen;
-		expect(await open({ closedUpTo: TODAY })).toBe(false);
 		expect(await open({ shut: ['purchaseReturn'] })).toBe(false);
 		expect(await open({ shut: ['purchaseItcReversal'] })).toBe(false);
 		// With no input tax claimed, the purchases part doesn't matter.
@@ -202,6 +210,41 @@ describe('writing it off', () => {
 		expect(texts).toEqual([
 			'Rina wrote off ₹1,000 from PE/26-27/000007, not taken back by Bishnupur Weavers: Supplier closed Input tax ₹50 taken back. No stock moved.',
 		]);
+	});
+
+	it('writes off what the other returns left of its bill, not what its draft said before they were sent', async () => {
+		// Three pieces for ₹100 and ₹5 GST: two went back at ₹33.33 each, so the last one carries ₹33.34.
+		const line = { lineId: 'pel_1', quantity: 3, taxableINR: 100, taxINR: 5, freightShareINR: 0, missing: 0 };
+		const sent = kept({
+			id: 'pr_2',
+			status: 'sent',
+			lines: [{ entryLineId: 'pel_1', quantity: 2, taxableINR: 66.66, taxINR: 3.34 }],
+			cgstINR: 1.67,
+			sgstINR: 1.67,
+		});
+		const options = {
+			doc: kept({ taxableINR: 33.33, cgstINR: 0.84, sgstINR: 0.83, totalINR: 35 }),
+			entry: { lines: [line], totals: { cgstINR: 2.5, sgstINR: 2.5, igstINR: 0 } } as never,
+			others: [sent],
+		};
+		expect(await build(options).service.checks('pr_1')).toMatchObject({ valueINR: 33.34, inputTaxINR: 1.66 });
+		const { service, saved } = build(options);
+		await service.writeOff('pr_1', REASON, by);
+		expect(saved.returns[0]).toMatchObject({
+			taxableINR: 33.34,
+			cgstINR: 0.83,
+			sgstINR: 0.83,
+			totalINR: 35,
+			writeOff: { valueINR: 33.34, inputTaxINR: 1.66 },
+		});
+	});
+
+	it('leaves one that was sent and cancelled with the figures of its paper, whatever went back since', async () => {
+		const doc = kept({ status: 'cancelled', taxableINR: 980, totalINR: 1030 });
+		expect(await build({ doc }).service.checks('pr_1')).toMatchObject({ valueINR: 980, inputTaxINR: 50 });
+		const { service, saved } = build({ doc });
+		await service.writeOff('pr_1', REASON, by);
+		expect(saved.returns[0]).toMatchObject({ taxableINR: 980, writeOff: { valueINR: 980, inputTaxINR: 50 } });
 	});
 
 	it('of a bill without credit, or one not numbered, says so in plain words', async () => {

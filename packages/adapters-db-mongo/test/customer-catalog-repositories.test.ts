@@ -106,6 +106,9 @@ describe.skipIf(!hasMongoEnv())('customer, catalogue and inventory repositories 
 			expect(await repo.findById(`${P}none`)).toBeNull();
 			expect((await repo.findByPhone(phone))?.id).toBe(id);
 			expect(await repo.findByPhone('+000')).toBeNull();
+			// Asked for as the number read from it and as it was typed, whichever the account holds.
+			expect((await repo.findByPhone('+000', phone))?.id).toBe(id);
+			expect((await repo.findByPhone(phone, '+000'))?.id).toBe(id);
 			expect((await repo.findByEmail(email))?.id).toBe(id);
 			expect(await repo.findByEmail(`${P}none`)).toBeNull();
 		});
@@ -162,7 +165,10 @@ describe.skipIf(!hasMongoEnv())('customer, catalogue and inventory repositories 
 		it('patches only what is given', async () => {
 			expect((await repo.update(id, {}))?.id).toBe(id);
 			expect((await repo.update(id, { displayName: `${P}New` }))?.displayName).toBe(`${P}New`);
+			const activatedAt = '2027-01-02T05:00:00.000Z';
+			expect((await repo.update(id, { status: 'disabled', activatedAt }))?.activatedAt).toBe(activatedAt);
 			const moved = await repo.update(id, { email, phone, status: 'active' });
+			expect(moved?.activatedAt).toBe(activatedAt);
 			expect(moved?.status).toBe('active');
 			expect(await repo.update(`${P}none`, { displayName: 'x' })).toBeNull();
 			expect((await repo.setStatus(id, 'disabled'))?.status).toBe('disabled');
@@ -221,11 +227,18 @@ describe.skipIf(!hasMongoEnv())('customer, catalogue and inventory repositories 
 		it('soft deletes, restores, and falls back for an old row', async () => {
 			expect((await repo.softDelete(id, at))?.status).toBe('deleted');
 			expect(await repo.softDelete(id, at)).toBeNull();
+			expect(await repo.findManyByIds([id])).toEqual([]);
 			expect(await repo.findByEmail(email)).toBeNull();
 			expect((await repo.restore(id))?.status).toBe('active');
 			expect(await repo.restore(id)).toBeNull();
 			await insertRaw(CustomerModel, { _id: `${P}old`, status: 'deleted', displayName: 'O' });
 			expect((await repo.restore(`${P}old`))?.status).toBe('disabled');
+			// Several at once: those that are there, whatever their status, and no row for one that isn't.
+			const found = await repo.findManyByIds([id, `${P}old`, `${P}none`]);
+			expect(found.map((row) => [row.id, row.status]).sort()).toEqual([
+				[id, 'active'],
+				[`${P}old`, 'disabled'],
+			]);
 		});
 
 		it('translates a lost race, and passes on anything else', async () => {
@@ -502,6 +515,18 @@ describe.skipIf(!hasMongoEnv())('customer, catalogue and inventory repositories 
 				pageSize: 5,
 			});
 			expect(Array.isArray((await repo.list({ pageSize: 1 } as never)).items)).toBe(true);
+		});
+
+		it('lists a product as an open step leaves it, and beside that as it was saved before', async () => {
+			const counted = await transactions.withTransaction(async (context) => {
+				await repo.save(variant('v4', { status: 'disabled' }), context);
+				return [
+					(await repo.listInStep(productId, context)).length,
+					(await repo.listForProduct(productId, 'admin')).length,
+				];
+			});
+			expect(counted).toEqual([4, 3]);
+			await repo.deleteById(`${P}v4`);
 		});
 
 		it('fills the gaps in a sparse row', async () => {

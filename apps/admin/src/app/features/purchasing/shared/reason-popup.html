@@ -1,6 +1,11 @@
 @if (ask(); as asking) {
 <div class="modal-header">
-	<h2 id="reason_popup_title">{{ asking.title | transloco: asking.params ?? {} }}</h2>
+	<h2
+		id="reason_popup_title"
+		class="pe-5"
+	>
+		{{ asking.title | transloco: asking.params ?? {} }}
+	</h2>
 	<button
 		type="button"
 		class="btn btn-close"
@@ -11,7 +16,15 @@
 	</button>
 </div>
 <div class="modal-body theme-form theme-form-2">
-	@if (asking.body) {
+	@if (asking.body && asking.warns) {
+	<div
+		class="alert alert-warning d-flex align-items-start gap-2"
+		role="status"
+	>
+		<i class="ri-error-warning-line mt-1"></i>
+		<div>{{ asking.body | transloco: asking.params ?? {} }}</div>
+	</div>
+	} @else if (asking.body) {
 	<p>{{ asking.body | transloco: asking.params ?? {} }}</p>
 	}
 	<div class="row align-items-start g-2 mb-2">
@@ -19,8 +32,9 @@
 			class="form-label-title col-sm-3 mb-0"
 			for="reason_popup_text"
 		>
-			{{ asking.label | transloco }}
+			{{ asking.label | transloco }} @if (!asking.optional) {
 			<span class="theme-color required-dot ms-2">*</span>
+			}
 		</label>
 		<div class="col-sm-9">
 			<textarea

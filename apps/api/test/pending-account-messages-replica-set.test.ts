@@ -1,9 +1,11 @@
+import { LibphonenumberPhoneCodes } from '@saha-textile/adapters-geo';
 import {
 	CustomerModel,
 	MessageOutboxModel,
 	MongoAdminUserAuthRepository,
 	MongoAdminUserRepository,
 	MongoAuthRateLimitRepository,
+	MongoAuthSessionRepository,
 	MongoCustomerAuthRepository,
 	MongoCustomerRepository,
 	MongoEmailVerificationTokenRepository,
@@ -11,6 +13,7 @@ import {
 	MongoOtpChallengeRepository,
 	MongoPasswordResetTokenRepository,
 	MongoPendingAccountMessageRepository,
+	MongoTransactionManager,
 	OtpChallengeModel,
 	PasswordResetTokenModel,
 	PendingAccountMessageModel,
@@ -70,6 +73,9 @@ function copy(asked: { template_id: string; to: string }[], options: { answer?: 
 		new MongoAuthRateLimitRepository(),
 		notifications,
 		new MongoPendingAccountMessageRepository(),
+		new MongoTransactionManager(),
+		new MongoAuthSessionRepository(),
+		new LibphonenumberPhoneCodes(),
 	);
 }
 let codes: string[] = [];

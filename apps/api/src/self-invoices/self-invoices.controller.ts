@@ -21,6 +21,7 @@ import {
 	SelfInvoiceCancel,
 	SelfInvoiceFormQuery,
 	SelfInvoiceIssue,
+	SelfInvoiceIssueNew,
 	SelfInvoiceListQuery,
 	SelfInvoicePayWrite,
 	SelfInvoiceWrite,
@@ -30,8 +31,9 @@ import type { FastifyReply } from 'fastify';
 
 import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
+import { AddsOnce } from '../common/once/adds-once.decorator';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
-import { DocumentFormatsService } from '../documents/document-formats.service';
+import { DocumentFormatsService, issuedMoment } from '../documents/document-formats.service';
 import { paymentVoucherData, selfInvoiceData } from '../documents/self-invoice-print';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { EditLogService } from '../ledger/edit-log';
@@ -86,6 +88,7 @@ export class SelfInvoicesController {
 
 	@PlaceNamed('act', 'body', 'locationId')
 	@Post()
+	@AddsOnce<SelfInvoicesController>('selfInvoice', ({ selfInvoices }, { id }) => selfInvoices.get(id))
 	@RequirePermissions('accounts.post')
 	@ApiOperation({ operationId: 'createSelfInvoice', summary: 'Save a reverse-charge supply as a draft' })
 	create(
@@ -93,6 +96,21 @@ export class SelfInvoicesController {
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
 		return this.selfInvoices.create(body, principal);
+	}
+
+	@PlaceNamed('act', 'body', 'locationId')
+	@Post('issue')
+	@AddsOnce<SelfInvoicesController>('selfInvoice', ({ selfInvoices }, { id }) => selfInvoices.get(id))
+	@RequirePermissions('accounts.post')
+	@ApiOperation({
+		operationId: 'issueNewSelfInvoice',
+		summary: 'Make a self-invoice and issue it in one step (SI number and posting)',
+	})
+	createIssued(
+		@Body(new ZodValidationPipe(SelfInvoiceIssueNew)) body: SelfInvoiceIssueNew,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.selfInvoices.createIssued(body, principal);
 	}
 
 	@AtPlace('selfInvoice', 'see')
@@ -221,7 +239,8 @@ export class SelfInvoicesController {
 			id: invoice.id,
 			locationId: invoice.locationId ?? null,
 			registrationId: invoice.gstRegistrationId ?? null,
-			issuedAt: invoice.createdAt,
+			issuedAt: issuedMoment(invoice),
+			day: invoice.date,
 		});
 		const pdf = await this.formats.renderActive('selfInvoice', selfInvoiceData(invoice, seller));
 		await this.selfInvoices.printed('selfInvoice', id, principal?.userId ?? null);
@@ -305,6 +324,7 @@ export class PaymentVouchersController {
 			id: voucher.id,
 			locationId: voucher.locationId ?? null,
 			issuedAt: voucher.createdAt,
+			day: voucher.date,
 		});
 		const pdf = await this.formats.renderActive(
 			'paymentVoucher',
@@ -333,6 +353,9 @@ export class PurchasePaymentVouchersController {
 
 	@AtPlace('purchaseEntry', 'act')
 	@Post(':id/pay-with-voucher')
+	@AddsOnce<PurchasePaymentVouchersController>('supplierPayment', ({ selfInvoices }, { id, params, principal }) =>
+		selfInvoices.paidPurchaseEntry(String(params['id']), id, principal),
+	)
 	@HttpCode(200)
 	@RequirePermissions('purchase.payment')
 	@ApiOperation({ operationId: 'payPurchaseEntryWithVoucher', summary: 'Record a payment and issue its voucher' })

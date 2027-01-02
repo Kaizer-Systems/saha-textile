@@ -12,6 +12,7 @@ import {
 	type AdminSecurityState,
 	type AdminSessionResult,
 } from '@core/auth/auth-gateway';
+import { noAnswer } from '@shared/util/lost-answer.testing';
 
 import { AuthStore } from './auth.store';
 
@@ -210,7 +211,7 @@ describe('admin AuthStore', () => {
 		['a CSRF refusal', new HttpErrorResponse({ status: 403 })],
 		['a rate limit', new HttpErrorResponse({ status: 429 })],
 		['a server error', new HttpErrorResponse({ status: 500 })],
-		['an unreachable API', new HttpErrorResponse({ status: 0 })],
+		['an unreachable API', noAnswer('no_answer_again')],
 		['a failure with no response', new Error('no response')],
 	])('does not call %s wrong credentials', async (_name, refusal) => {
 		gateway.accept = false;

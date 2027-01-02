@@ -13,6 +13,7 @@ import { StatementLineRemovalController, StatementLineRemovalService } from '../
 
 const at = '2026-05-02T06:00:00.000Z';
 const now = new Date(at);
+const STEP = { session: 'the step' };
 const accountant = { userId: 'adm_acc', permissions: ['accounts.edit'] } as never;
 const line = (over: Record<string, unknown> = {}) => ({
 	id: 'bl_1',
@@ -27,10 +28,17 @@ const line = (over: Record<string, unknown> = {}) => ({
 	...over,
 });
 
-function build(found: unknown) {
-	const statements = { line: vi.fn(async () => found), removeLine: vi.fn(async () => undefined) };
+function build(found: unknown, options: { takenOut?: boolean; then?: unknown } = {}) {
+	// Read once before the line is taken out, and once more when it wasn't.
+	const reads = [found, options.then];
+	const statements = {
+		line: vi.fn(async () => reads.shift()),
+		removeLine: vi.fn(async () => options.takenOut ?? true),
+	};
 	const audit = { append: vi.fn(async () => undefined) };
-	return { service: new StatementLineRemovalService(statements as never, audit as never), statements, audit };
+	const transactions = { withTransaction: async (work: (context: object) => Promise<unknown>) => work(STEP) };
+	const service = new StatementLineRemovalService(statements as never, audit as never, transactions as never);
+	return { service, statements, audit };
 }
 
 describe('taking out a statement line (V-15)', () => {
@@ -38,7 +46,7 @@ describe('taking out a statement line (V-15)', () => {
 		for (const status of ['unmatched', 'suggested', 'rejected']) {
 			const { service, statements, audit } = build(line({ status }));
 			await service.remove('bank_hdfc', 'bl_1', accountant, now);
-			expect(statements.removeLine).toHaveBeenCalledWith('bl_1');
+			expect(statements.removeLine).toHaveBeenCalledWith('bl_1', STEP);
 			expect(audit.append).toHaveBeenCalledWith(
 				expect.objectContaining({
 					actorUserId: 'adm_acc',
@@ -57,11 +65,12 @@ describe('taking out a statement line (V-15)', () => {
 					},
 					createdAt: at,
 				}),
+				STEP,
 			);
 		}
 		const nobody = build(line());
 		await nobody.service.remove('bank_hdfc', 'bl_1', undefined);
-		expect(nobody.audit.append).toHaveBeenCalledWith(expect.objectContaining({ actorUserId: null }));
+		expect(nobody.audit.append).toHaveBeenCalledWith(expect.objectContaining({ actorUserId: null }), STEP);
 	});
 
 	it('refuses a line accepted against entries, one of another account, and one not there', async () => {
@@ -77,6 +86,18 @@ describe('taking out a statement line (V-15)', () => {
 			await expect(removing).rejects.toMatchObject({ response: { message: 'bank_line_not_found' } });
 			expect([statements.removeLine.mock.calls.length, audit.append.mock.calls.length]).toEqual([0, 0]);
 		}
+	});
+
+	it('takes nothing out, and logs nothing, when the line was matched or taken out since it was read', async () => {
+		const matched = build(line(), { takenOut: false, then: line({ status: 'accepted' }) });
+		await expect(matched.service.remove('bank_hdfc', 'bl_1', accountant, now)).rejects.toMatchObject({
+			response: { message: 'bank_line_accepted' },
+		});
+		const gone = build(line(), { takenOut: false, then: null });
+		await expect(gone.service.remove('bank_hdfc', 'bl_1', accountant, now)).rejects.toMatchObject({
+			response: { message: 'bank_line_not_found' },
+		});
+		expect([matched.audit.append.mock.calls.length, gone.audit.append.mock.calls.length]).toEqual([0, 0]);
 	});
 
 	it('is a route under the bank accounts, with accounts.edit, wired into the banks module', async () => {

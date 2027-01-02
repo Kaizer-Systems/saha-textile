@@ -1,9 +1,9 @@
 import { Inject, Injectable, Logger, type OnModuleInit, Optional } from '@nestjs/common';
+import { paypalDisputeNotice, type PayPalDisputeEvent } from '@saha-textile/adapters-payments';
 
 import { defineJob, ScheduledJobs } from '../infra/cluster/scheduled-jobs';
 import { CHECKOUT_GATEWAYS } from '../infra/tokens';
 import type { CheckoutGateways } from '../infra/payment-gateway-factory';
-import { paypalDisputeNotice, type PayPalDisputeEvent } from './paypal-dispute-notice';
 import { PaymentDisputesService } from './payment-disputes.service';
 
 export const DISPUTE_CHECK_MS = 60 * 60_000;

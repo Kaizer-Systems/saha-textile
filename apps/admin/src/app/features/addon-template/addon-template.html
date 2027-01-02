@@ -16,7 +16,11 @@
 		(rowClicked)="edit($event)"
 		(action)="onAction($event)"
 	/>
-	} @if (formOnly()) {
+	} @if (opened.missing()) {
+	<app-record-missing />
+	} @else if (opened.failed()) {
+	<app-read-failed (again)="opened.again()" />
+	} @else if (formOnly()) {
 	<form
 		class="theme-form theme-form-2 mega-form mb-4"
 		[formGroup]="form"
@@ -52,6 +56,7 @@
 			<input
 				class="form-control"
 				id="code"
+				[readonly]="code() !== null"
 				formControlName="code"
 			/>
 		</app-form-fields>
@@ -97,7 +102,7 @@
 					<input
 						class="form-control"
 						type="number"
-						[placeholder]="'min' | transloco"
+						[placeholder]="'minimum' | transloco"
 						[value]="row.min ?? ''"
 						(change)="setLimit(index, 'min', $any($event.target).value)"
 					/>
@@ -106,7 +111,7 @@
 					<input
 						class="form-control"
 						type="number"
-						[placeholder]="'max' | transloco"
+						[placeholder]="'maximum' | transloco"
 						[value]="row.max ?? ''"
 						(change)="setLimit(index, 'max', $any($event.target).value)"
 					/>
@@ -208,6 +213,7 @@
 		</app-form-fields>
 		<app-button
 			[id]="'save-addon'"
+			[disabled]="opened.waiting()"
 			[type]="'submit'"
 			[spinner]="false"
 		>

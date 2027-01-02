@@ -18,6 +18,7 @@ import { dayRules } from '@core/date-rules/day-rules.testing';
 import { LocationsGateway } from '@core/locations/locations.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { isOff, optionsOf } from '@shared/ui/select/select.testing';
 
 import { VoucherFormPage } from './voucher-form';
 
@@ -312,8 +313,8 @@ describe('an entry with tax lines, edited (B6-ED3)', () => {
 		]);
 		// The tax lines pass the system-ledger check, and show their ledgers by name, not to be picked.
 		expect(page.checks()).toMatchObject({ noSystemLedger: true, balanced: true });
-		const selects = [...(fixture.nativeElement as HTMLElement).querySelectorAll('select[disabled]')];
-		expect(selects.map((s) => s.textContent?.trim())).toContain('Input CGST');
+		const off = [...(fixture.nativeElement as HTMLElement).querySelectorAll('select2')].filter(isOff);
+		expect(off.map((list) => optionsOf(list)[0]?.textContent)).toContain('Input CGST');
 		expect(el(fixture, '#voucher_tax_worked_out')?.textContent).toContain('vf_tax_worked_out');
 		expect(el(fixture, '#voucher_tax_refusal')).toBeNull();
 		// The bank in fact took ₹11.80: the charge is ₹10, its tax worked out again at 18%, and the bank line typed.

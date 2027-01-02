@@ -6,6 +6,7 @@ import { RouterLink } from '@angular/router';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { todayInIndia } from '@saha-textile/core-domain/days';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { ledgerRefusal } from '@core/accounts/books-refusal';
@@ -14,6 +15,7 @@ import { COMPANY_KEYS, CompanyGateway } from '@core/company/company.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 import { revealOpened } from '@shared/utils/reveal-opened';
 
 import { type ChartNode, chartTree, drCr } from './ledger-helpers';
@@ -40,7 +42,17 @@ type Editing =
  */
 @Component({
 	selector: 'app-chart-of-accounts',
-	imports: [PageWrapper, TranslocoModule, FormsModule, RouterLink, NgTemplateOutlet, MoneyLandingCard],
+	imports: [
+		PageWrapper,
+		TranslocoModule,
+		FormsModule,
+		RouterLink,
+		NgTemplateOutlet,
+		MoneyLandingCard,
+		ReadFailed,
+		Select2,
+		Select2OptionDirective,
+	],
 	templateUrl: './chart-of-accounts.html',
 })
 export class ChartOfAccountsPage {

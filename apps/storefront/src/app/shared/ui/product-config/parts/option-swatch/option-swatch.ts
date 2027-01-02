@@ -6,6 +6,7 @@ import { NgbTooltip } from '@ng-bootstrap/ng-bootstrap';
 
 import { IAddonTerm, DisplayStyle } from '@data-access/interfaces/product-detail.interface';
 import { CurrencySymbolPipe } from '@shared/pipes/currency-symbol.pipe';
+import { SwatchFillPipe } from '@shared/pipes/swatch-fill.pipe';
 
 /**
  * Reusable option-group selector for add-on / bundle option terms. Renders the
@@ -20,7 +21,7 @@ import { CurrencySymbolPipe } from '@shared/pipes/currency-symbol.pipe';
 	templateUrl: './option-swatch.html',
 	styleUrls: ['./option-swatch.scss'],
 	providers: [CurrencySymbolPipe],
-	imports: [NgTemplateOutlet, NgbTooltip, TranslocoModule, CurrencySymbolPipe],
+	imports: [NgTemplateOutlet, NgbTooltip, TranslocoModule, CurrencySymbolPipe, SwatchFillPipe],
 })
 export class OptionSwatch {
 	readonly label = input<string>('');

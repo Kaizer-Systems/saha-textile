@@ -13,10 +13,12 @@ import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-exper
 import { NEVER, of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
+import { refusedOnce } from '@core/lists/too-many-calls.testing';
 import { shortDate, shortDateTime } from '@core/purchasing/purchasing-format';
 import { AuditGateway } from '@core/worklist/audit.gateway';
 import { ExportMenu } from '@shared/ui/export-menu/export-menu';
 import { PeriodPicker } from '@shared/ui/period-picker/period-picker';
+import { choose, isList, optionsOf } from '@shared/ui/select/select.testing';
 
 import { AUDIT_MODULES, AuditTrailPage, changeLine, plain, shown, splitRecord } from './audit-trail-page';
 
@@ -154,8 +156,11 @@ async function trail(
 	const find = <T extends HTMLElement = HTMLInputElement>(selector: string) =>
 		fixture.nativeElement.querySelector(selector) as T | null;
 	const enter = async (box: Element | null, value: string) => {
-		(box as HTMLInputElement).value = value;
-		box?.dispatchEvent(new Event(box instanceof HTMLSelectElement ? 'change' : 'input'));
+		if (isList(box)) choose(box, value);
+		else {
+			(box as HTMLInputElement).value = value;
+			box?.dispatchEvent(new Event('input'));
+		}
 		await settle(fixture);
 	};
 	const redrawModal = () => views.at(-1)?.detectChanges();
@@ -237,10 +242,7 @@ describe('Settings › Audit trail (AU1)', () => {
 	it('reads the admin’s first page of fifty, each person by name, else by id, else the system', async () => {
 		const { page, gateway, find } = await trail();
 		expect(gateway.list).toHaveBeenCalledWith({ page: 1, pageSize: 50, audience: 'admin' });
-		expect([...(find<HTMLSelectElement>('#au_module')?.options ?? [])].map((o) => o.value)).toEqual([
-			'',
-			...AUDIT_MODULES,
-		]);
+		expect(optionsOf(find('#au_module')).map((o) => o.value)).toEqual(['', ...AUDIT_MODULES]);
 		const rows = [...(find('tbody')?.querySelectorAll('tr') ?? [])] as HTMLElement[];
 		const when = shortDateTime('2026-11-25T06:00:00.000Z');
 		expect(rows.map((tr) => [...tr.querySelectorAll('td')].map((td) => text(td)))).toEqual([
@@ -265,7 +267,7 @@ describe('Settings › Audit trail (AU1)', () => {
 
 	it('narrows by module, action, person (picked by name) and India days, each change back to the first page', async () => {
 		const { page, gateway, find, enter, picker, settle } = await trail();
-		expect([...(find<HTMLSelectElement>('#au_actor')?.options ?? [])].map((o) => [o.value, text(o)])).toEqual([
+		expect(optionsOf(find('#au_actor')).map((o) => [o.value, o.textContent])).toEqual([
 			['', 'atr_anyone'],
 			['usr_1', 'Asha Das'],
 			['usr_9', 'Mitali Sen'],
@@ -441,6 +443,7 @@ describe('Settings › Audit trail (AU1)', () => {
 				['2026-11-25 11:30:00', 'wl_system', 'Login', 'Login', '', ''],
 				['2026-11-25 11:30:00', 'usr_9', 'Stock', 'Adjust', 'Variant', 'quantity: 4 → 3'],
 			],
+			days: ['2026-11-25', '2026-11-25', '2026-11-25'],
 		});
 		expect(gateway.list).toHaveBeenLastCalledWith({ page: 1, pageSize: 200, audience: 'admin' });
 		page.set('module', 'payroll');
@@ -468,6 +471,36 @@ describe('Settings › Audit trail (AU1)', () => {
 		expect(source.rows).toHaveLength(450);
 		const reads = gateway.list.mock.calls.map(([q]) => q).filter((q) => q['pageSize'] === 200);
 		expect(reads).toEqual([1, 2, 3].map((n) => ({ page: n, pageSize: 200, audience: 'admin', module: 'stock' })));
+	});
+
+	it('waits out too many calls, and names the filters it began with when others are set meanwhile', async () => {
+		const { page, gateway } = await trail();
+		page.set('module', 'payroll');
+		page.set('from', '2026-11-01');
+		gateway.list.mockImplementation(
+			refusedOnce(
+				(query) => query['pageSize'] === 200 && query['page'] === 2,
+				(query) => of({ items: [entry({ id: `au_${query['page']}` })], total: 2, page: 1, pageSize: 1 }),
+				() => {
+					page.set('module', 'stock');
+					page.set('from', '');
+					page.set('to', '2026-04-30');
+				},
+			),
+		);
+		const source = await page.exportSource();
+		const reads = gateway.list.mock.calls.map(([q]) => q).filter((q) => q['pageSize'] === 200);
+		expect(reads.map((q) => [q['page'], q['module'], q['to']])).toEqual([
+			[1, 'payroll', undefined],
+			[2, 'payroll', undefined],
+			[2, 'payroll', undefined],
+		]);
+		expect([page.module(), page.to()]).toEqual(['stock', '2026-04-30']);
+		expect(source.rows).toHaveLength(2);
+		expect(source.filters).toEqual([
+			{ label: 'atr_module', value: 'Payroll' },
+			{ label: 'atr_when', period: { from: '2026-11-01', to: '' } },
+		]);
 	});
 
 	it('writes no file when a page comes back empty, though the total says there are more', async () => {

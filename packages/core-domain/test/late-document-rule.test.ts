@@ -149,6 +149,7 @@ describe('the late-document rule', () => {
 		mayPostWhenClosed?: boolean;
 		today?: string;
 		sourceType?: string;
+		alongside?: BookPart;
 	}) =>
 		lateDocumentPlan({
 			day: '2026-04-25',
@@ -160,7 +161,19 @@ describe('the late-document rule', () => {
 			filedGst: over.filedGst ?? [],
 			mayPostWhenClosed: over.mayPostWhenClosed ?? false,
 			sourceType: over.sourceType ?? 'expenseBill',
+			alongside: over.alongside ?? null,
 		});
+
+	it('a voucher that must carry the same day as another one waits for a month that takes both', () => {
+		const sale = { lines: INVOICE, part: 'sales', sourceType: 'taxInvoice', alongside: 'stock' } as const;
+		expect(plan(sale)).toEqual({ postOn: '2026-04-25', moved: false, claimMonth: null });
+		// April's stock is shut and its sales are open: the sale goes with the pieces found for it.
+		const locks = [lock('2026-04', 'stock', 'locked'), lock('2026-05', 'stock', 'closed_for_staff')];
+		expect(plan({ ...sale, locks })).toEqual({ postOn: '2026-06-01', moved: true, claimMonth: null });
+		expect(plan({ ...sale, locks, mayPostWhenClosed: true })?.postOn).toBe('2026-05-01');
+		// Without another voucher beside it, the stock's locks are none of a sale's business.
+		expect(plan({ ...sale, alongside: undefined, locks })?.postOn).toBe('2026-04-25');
+	});
 
 	it('an open month with no return filed keeps the true day', () => {
 		expect(plan({})).toEqual({ postOn: '2026-04-25', moved: false, claimMonth: null });
@@ -223,6 +236,47 @@ describe('the late-document rule', () => {
 		});
 		// Locking sales no longer shuts money.
 		expect(plan({ ...money, locks: [lock('2026-04', 'sales', 'locked')] })?.moved).toBe(false);
+	});
+
+	it('each to its own first open month: a filed return never carries the goods of a locked month with their tax', () => {
+		// Goods of 25 April; April's books locked, May's open but its GSTR-3B filed, keyed on 10 June.
+		const locks = [lock('2026-04', 'purchases', 'locked')];
+		const april = filed('2026-04', ['sales', 'purchases']);
+		const may = filed('2026-05', ['sales', 'purchases']);
+		expect(plan({ locks, filedGst: [april, may] })).toEqual({
+			postOn: '2026-05-01',
+			moved: true,
+			claimMonth: '2026-06',
+		});
+		// May locked too: both go to June, in one voucher.
+		expect(plan({ locks: [...locks, lock('2026-05', 'purchases', 'locked')], filedGst: [april, may] })).toEqual({
+			postOn: '2026-06-01',
+			moved: true,
+			claimMonth: null,
+		});
+		// Another registration's return holds nothing back.
+		expect(plan({ locks, filedGst: [filed('2026-05', ['sales', 'purchases'], 'reg_mh')] })).toEqual({
+			postOn: '2026-05-01',
+			moved: true,
+			claimMonth: null,
+		});
+		// Reverse-charge tax can't wait on a ledger: the whole of it goes to the month whose return is not filed.
+		expect(plan({ lines: RCM_BILL, locks, filedGst: [april, may] })).toEqual({
+			postOn: '2026-06-01',
+			moved: true,
+			claimMonth: null,
+		});
+	});
+
+	it('with no month left whose return can take the input tax, there is no plan', () => {
+		const parts: BookPart[] = ['sales', 'purchases'];
+		const filedGst = [filed('2026-04', parts), filed('2026-05', parts), filed('2026-06', parts)];
+		expect(plan({ filedGst })).toBeNull();
+		expect(plan({ filedGst, locks: [lock('2026-04', 'purchases', 'locked')] })).toBeNull();
+	});
+
+	it('an entry dated ahead of today keeps its day', () => {
+		expect(plan({ today: '2026-03-20' })).toEqual({ postOn: '2026-04-25', moved: false, claimMonth: null });
 	});
 
 	it('closed for staff takes a document from someone who may post there, and moves anyone else’s', () => {

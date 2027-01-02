@@ -12,6 +12,7 @@ import {
 	eWayBillProblems,
 	eWayBillValidUntil,
 	fromGovDateTime,
+	irnCancelOpenSince,
 	irnCancelOpenUntil,
 	readSignedEInvoiceFile,
 	uqcFor,
@@ -106,6 +107,7 @@ describe('government dates and windows', () => {
 	it('gives over-dimension cargo a day per 20 km, and opens cancelling for 24 hours', () => {
 		expect(eWayBillValidUntil('2026-11-22T05:00:00Z', 40, true)).toBe('2026-11-24T18:29:59.000Z');
 		expect(irnCancelOpenUntil('2026-11-22T05:00:00.000Z')).toBe('2026-11-23T05:00:00.000Z');
+		expect(irnCancelOpenSince('2026-11-23T05:00:00.000Z')).toBe('2026-11-22T05:00:00.000Z');
 		expect(eWayBillCancelOpenUntil('2026-11-22T05:00:00.000Z')).toBe('2026-11-23T05:00:00.000Z');
 		expect(uqcFor('  Bale ')).toBe('OTH');
 	});
@@ -351,7 +353,8 @@ describe('what the IRP and the e-way bill system would refuse', () => {
 	it('knows when each document is needed at all', () => {
 		expect(eWayBillNeeded(sale({ lines: [line({ isService: true })] }), 1)).toBe(false);
 		expect(eWayBillNeeded(sale(), 100000)).toBe(false);
-		expect(eWayBillNeeded(sale(), 50000)).toBe(true);
+		expect(eWayBillNeeded(sale(), 52_500)).toBe(false);
+		expect(eWayBillNeeded(sale(), 52_499.99)).toBe(true);
 		expect(eInvoiceNeeded(sale(), null)).toBe(false);
 		expect(eInvoiceNeeded(sale(), '2027-01-01')).toBe(false);
 		expect(eInvoiceNeeded(sale({ documentType: 'deliveryChallan' }), '2025-04-01')).toBe(false);

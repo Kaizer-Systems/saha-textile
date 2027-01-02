@@ -1,13 +1,22 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { type AuditLog, MediaAsset, type MediaFolder, type MediaVersion } from '@saha-textile/contracts';
-import { type MediaBrowseFilter, SEEDED_MEDIA_PROFILES, mediaCategory } from '@saha-textile/core-domain';
+import {
+	type DeletedMedia,
+	MEDIA_NAME_MAX,
+	type MediaBrowseFilter,
+	SEEDED_MEDIA_PROFILES,
+	mediaCategory,
+	type TransactionManagerPort,
+} from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { LanguageStore } from '../src/languages/language-store';
 import { MediaLibraryService } from '../src/media/media-library.service';
+import { changeIn } from './media-asset-change';
+import { mediaJobsInMemory, withItsRow } from './waiting-messages-copy';
 
 /** In-memory stand-ins for the Media page's stores: enough behaviour to test the rules end to end. */
-function harness() {
+function harness(transactions?: TransactionManagerPort) {
 	const folders = new Map<string, MediaFolder>();
 	const files = new Map<string, MediaAsset>();
 	const used = new Map<string, string[]>();
@@ -148,14 +157,19 @@ function harness() {
 			new Map(ids.filter((id) => used.has(id)).map((id) => [id, used.get(id) as string[]])),
 		listInFolders: async (ids: readonly string[]) =>
 			[...files.values()].filter((asset) => ids.includes(asset.folderId ?? '')),
+		trashedIn: async (ids: readonly string[]) =>
+			[...files.values()].filter((asset) => asset.trashedAt && ids.includes(asset.folderId ?? '')),
 	};
 	const assetRepo = {
 		create: async (asset: MediaAsset) => (files.set(asset.id, MediaAsset.parse(asset)), asset),
-		update: async (asset: MediaAsset) => (files.set(asset.id, asset), asset),
+		change: changeIn(files),
 		findById: async (id: string) => files.get(id) ?? null,
 		findManyByIds: async (ids: readonly string[]) =>
 			ids.flatMap((id) => (files.has(id) ? [files.get(id) as MediaAsset] : [])),
-		hardDelete: async (id: string) => void files.delete(id),
+		hardDelete: async (id: string, from?: readonly string[]) =>
+			(!from || from.includes(files.get(id)?.processing.state ?? '')) && files.delete(id),
+		hardDeleteTrashed: async (rows: ReadonlyArray<{ id: string; trashedAt: string }>) =>
+			rows.forEach((row) => files.get(row.id)?.trashedAt === row.trashedAt && files.delete(row.id)),
 		// Same rules as the Mongo write: new ones still missing, retried ones still failed, or nothing changes.
 		addVersions: async (input: { assetId: string; add: MediaVersion[]; retry: MediaVersion[] }) => {
 			const asset = files.get(input.assetId);
@@ -171,16 +185,30 @@ function harness() {
 			files.set(input.assetId, { ...asset, versions });
 			return files.get(input.assetId) ?? null;
 		},
-		removeVersion: async (assetId: string, versionId: string) => {
+		// As the Mongo write: what it takes off goes on the photo's list of files to delete, and the photo after is answered.
+		removeVersion: async (assetId: string, versionId: string, now: string) => {
 			const asset = files.get(assetId);
 			const version = asset?.versions?.find((row) => row.id === versionId);
 			if (!asset || !version || version.state === 'making') return null;
-			files.set(assetId, {
+			const gone = asset.derivatives.filter((row) => row.versionId === versionId);
+			const list = {
+				keys: gone.map((row) => row.storageKey),
+				bytes: 0,
+				deleteAfter: now,
+				reason: 'removed' as const,
+			};
+			const after = {
 				...asset,
 				versions: (asset.versions ?? []).filter((row) => row.id !== versionId),
 				derivatives: asset.derivatives.filter((row) => row.versionId !== versionId),
-			});
-			return asset;
+				keptFiles: [...(asset.keptFiles ?? []), ...(gone.length ? [list] : [])],
+			};
+			files.set(assetId, after);
+			return after;
+		},
+		dropKept: async (assetId: string, before: string) => {
+			const asset = files.get(assetId) as MediaAsset;
+			files.set(assetId, { ...asset, keptFiles: asset.keptFiles?.filter((row) => row.deleteAfter > before) });
 		},
 	};
 	const starRepo = {
@@ -210,7 +238,6 @@ function harness() {
 			headers: {},
 		}),
 		setVisibility: vi.fn(async () => undefined),
-		delete: vi.fn(async () => undefined),
 		startMultipartUpload: vi.fn(async () => ({ uploadId: 'up_1' })),
 		createSignedPartUrl: vi.fn(
 			async (input: { partNumber: number }) => `https://spaces.test/part/${input.partNumber}`,
@@ -223,17 +250,19 @@ function harness() {
 				`https://spaces.test/${input.key}?for=${input.expiresInSeconds}&as=${input.disposition}&name=${input.fileName}`,
 		),
 	};
-	const jobs: { type: string; keys?: string[]; urls: string[] }[] = [];
+	const jobs: { type: string; keys?: string[]; urls: string[]; photos?: DeletedMedia[] }[] = [];
 	// Deleting goes through a queued job that removes the objects and clears the CDN.
 	const queue = {
-		enqueue: async (job: { type: string; keys?: string[]; urls: string[] }) => {
+		enqueue: async (job: { type: string; keys?: string[]; urls: string[]; photos?: DeletedMedia[] }) => {
 			jobs.push(job);
 			if (job.type === 'delete-objects') deletedKeys.push(...(job.keys ?? []));
+			for (const photo of job.photos ?? []) deletedKeys.push(...photo.keys);
 		},
 	};
 	const storageCheck = { admit: vi.fn(async () => undefined), release: vi.fn(async () => undefined) };
 	const auditRepo = {
 		append: async (entry: AuditLog) => (audit.unshift(entry), entry),
+		findById: async (id: string) => audit.find((row) => row.id === id) ?? null,
 		list: async (query: { entityType?: string; entityId?: string } = {}) => {
 			// One item's trail (A43) filters by its id and type; the page-wide list takes everything.
 			const items = query.entityId
@@ -260,6 +289,7 @@ function harness() {
 			},
 		},
 		{ findById: async (id: string) => (id === 'adm_1' ? { displayName: 'Moulik' } : null) } as never,
+		mediaJobsInMemory(queue, assetRepo).service,
 		undefined,
 		LanguageStore.fixed(['en', 'bn']),
 		// Settings › Languages' Photos to-do: these two photos the website shows lack বাংলা alt text.
@@ -267,6 +297,8 @@ function harness() {
 			missingIds: async (area: string, code: string) =>
 				area === 'photos' && code === 'bn' ? ['med_used', 'med_other'] : [],
 		} as never,
+		undefined,
+		transactions,
 	);
 	const file = (id: string, overrides: Record<string, unknown> = {}) =>
 		files.set(
@@ -300,15 +332,18 @@ function harness() {
 	};
 }
 
-const refusalCode = async (promise: Promise<unknown>) => {
+/** The first issue of a refusal: its code, and the figures its words name. */
+const refusalIssue = async (promise: Promise<unknown>) => {
 	try {
 		await promise;
 	} catch (error) {
 		expect(error).toBeInstanceOf(BadRequestException);
-		return ((error as BadRequestException).getResponse() as { issues?: { code: string }[] }).issues?.[0]?.code;
+		return ((error as BadRequestException).getResponse() as { issues?: { code: string; params?: unknown }[] })
+			.issues?.[0];
 	}
 	throw new Error('expected a refusal');
 };
+const refusalCode = async (promise: Promise<unknown>) => (await refusalIssue(promise))?.code;
 
 describe('the Media page', () => {
 	it('makes folders with clean, unique names and lists them with their files', async () => {
@@ -318,6 +353,8 @@ describe('the Media page', () => {
 		expect([photos.name, again.name]).toEqual(['Product photos', 'product photos (1)']);
 		const banarasi = await h.service.createFolder('adm_1', { name: 'Banarasi', parentId: photos.id });
 		expect(banarasi.ancestors).toEqual([photos.id]);
+		// The second answer to a save of it: the folder as it is.
+		expect(await h.service.folderAdded(banarasi.id)).toEqual(banarasi);
 		expect(await refusalCode(h.service.createFolder('adm_1', { name: 'a/b', parentId: null }))).toBe(
 			'bad_character',
 		);
@@ -361,7 +398,7 @@ describe('the Media page', () => {
 			'into_itself',
 		);
 		await h.service.undo('adm_1', moved.undoId as string);
-		expect(h.files.get('med_1')?.folderId).toBeNull();
+		expect(h.files.get('med_1')).toMatchObject({ folderId: null, displayName: 'red.jpg' });
 		expect(await refusalCode(h.service.undo('adm_1', moved.undoId as string))).toBe('nothing_to_undo');
 		expect(await refusalCode(h.service.undo('adm_2', 'audit_other'))).toBe('nothing_to_undo');
 	});
@@ -427,6 +464,51 @@ describe('the Media page', () => {
 		expect(h.folders.get(box.id)?.trashedAt).toBeNull();
 	});
 
+	it('brings a folder back with everything that went with it, and leaves what was in Trash before', async () => {
+		const h = harness();
+		const box = await h.service.createFolder('adm_1', { name: 'Box', parentId: null });
+		const inner = await h.service.createFolder('adm_1', { name: 'Inner', parentId: box.id });
+		const deep = await h.service.createFolder('adm_1', { name: 'Deep', parentId: inner.id });
+		h.file('med_before', { folderId: inner.id });
+		h.file('med_inner', { folderId: inner.id });
+		h.file('med_deep', { folderId: deep.id });
+		const at = (second: number) => new Date(Date.UTC(2026, 11, 31, 10, 0, second));
+		await h.service.trash('adm_1', { fileIds: ['med_before'], folderIds: [] }, at(0));
+		await h.service.trash('adm_1', { fileIds: [], folderIds: [box.id] }, at(1));
+		// The second part of the same change names what went with the first: nothing is marked twice.
+		expect((await h.service.trash('adm_1', { fileIds: [], folderIds: [deep.id] }, at(2))).done).toBe(0);
+		// Its middle folder is deleted for good meanwhile.
+		h.folders.delete(inner.id);
+		await h.service.restore('adm_1', { fileIds: [], folderIds: [box.id], whenFolderGone: 'restore_folder' });
+		expect(h.folders.get(box.id)?.trashedAt).toBeNull();
+		expect(h.folders.get(deep.id)).toMatchObject({ trashedAt: null, parentId: null, ancestors: [] });
+		expect(h.files.get('med_deep')).toMatchObject({ trashedAt: null, folderId: deep.id });
+		expect(h.files.get('med_before')?.trashedAt).toBeTruthy();
+		expect(h.audit[0]).toMatchObject({
+			action: 'media.restore',
+			metadata: { files: [], folders: [box.id], inside: ['med_deep'] },
+		});
+	});
+
+	it('asks for a folder above the old one too: with it, or to My files', async () => {
+		const h = harness();
+		const top = await h.service.createFolder('adm_1', { name: 'Top', parentId: null });
+		const box = await h.service.createFolder('adm_1', { name: 'Box', parentId: top.id });
+		const inner = await h.service.createFolder('adm_1', { name: 'Inner', parentId: box.id });
+		h.file('med_inner', { folderId: inner.id });
+		const one = { fileIds: ['med_inner'], folderIds: [] };
+		await h.service.trash('adm_1', one);
+		await h.service.trash('adm_1', { fileIds: [], folderIds: [box.id] });
+		await h.service.restore('adm_1', { ...one, whenFolderGone: 'my_files' });
+		expect(h.files.get('med_inner')).toMatchObject({ trashedAt: null, folderId: null });
+		expect(h.folders.get(box.id)?.trashedAt).toBeTruthy();
+		h.files.set('med_inner', { ...(h.files.get('med_inner') as MediaAsset), folderId: inner.id });
+		await h.service.trash('adm_1', one);
+		await h.service.restore('adm_1', { ...one, whenFolderGone: 'restore_folder' });
+		expect(h.files.get('med_inner')).toMatchObject({ trashedAt: null, folderId: inner.id });
+		expect(h.folders.get(box.id)?.trashedAt).toBeNull();
+	});
+
 	it('checks before Trash which images the website uses, folders’ contents included, and moves nothing (A26)', async () => {
 		const h = harness();
 		const box = await h.service.createFolder('adm_1', { name: 'Box', parentId: null });
@@ -482,6 +564,24 @@ describe('the Media page', () => {
 		expect(h.files.has('med_1')).toBe(false);
 		expect(h.deletedKeys).toEqual(['media/med_1/original.jpg']);
 		expect(h.audit[0]).toMatchObject({ action: 'media.delete_forever', actorUserId: 'adm_1' });
+		// One that something uses by now stays in Trash, and the answer names it as the Trash check does.
+		h.file('med_used', { trashedAt: '2026-11-01T00:00:00.000Z' });
+		h.used.set('med_used', ['product gallery · Red Banarasi Silk']);
+		expect(await h.service.deleteForever('adm_1', { fileIds: ['med_used'], folderIds: [] })).toEqual({
+			done: 0,
+			inUse: [
+				{
+					id: 'med_used',
+					name: 'med_used.jpg',
+					usedOn: ['product gallery · Red Banarasi Silk'],
+					bytes: 100,
+					thumbnailUrl: null,
+				},
+			],
+			undoId: null,
+		});
+		expect(h.files.has('med_used')).toBe(true);
+		h.files.delete('med_used');
 		h.file('med_old', { trashedAt: '2026-09-01T00:00:00.000Z' });
 		h.file('med_new', { trashedAt: '2026-11-14T00:00:00.000Z' });
 		expect(await h.service.purgeTrash(new Date('2026-11-15T00:00:00.000Z'))).toBe(1);
@@ -514,7 +614,7 @@ describe('the Media page', () => {
 		expect(everyone.starredBy['file:med_1']).toEqual(['adm_1', 'adm_2']);
 		await expect(
 			h.service.star('adm_1', { targetType: 'folder', targetId: 'fld_none', starred: true }),
-		).rejects.toBeInstanceOf(NotFoundException);
+		).rejects.toMatchObject({ response: { issues: [{ code: 'media_folder_not_found' }] } });
 	});
 
 	it('finds the same bytes anywhere and the same name in the folder, with the name keeping both would give', async () => {
@@ -603,6 +703,30 @@ describe('plain files', () => {
 		// Finishing twice changes nothing.
 		await h.service.finalizeFile('adm_1', presigned.assetId);
 		expect(h.storageCheck.release).toHaveBeenCalledTimes(1);
+	});
+
+	it('finishes an upload once when two calls arrive at the same moment, each in a step of its own', async () => {
+		const steps: string[] = [];
+		const h = harness({
+			withTransaction: async (work) => {
+				const done = await work({ step: steps.length } as never);
+				steps.push('saved');
+				return done;
+			},
+		});
+		const { assetId } = await h.service.presignFile('adm_1', {
+			fileName: 'Price list.pdf',
+			contentType: 'application/pdf',
+			byteSize: 10,
+			folderId: null,
+		});
+		const both = [h.service.finalizeFile('adm_1', assetId), h.service.finalizeFile('adm_1', assetId)];
+		expect(await Promise.all(both)).toEqual([
+			{ assetId, state: 'ready' },
+			{ assetId, state: 'ready' },
+		]);
+		expect(h.audit.filter(({ action }) => action === 'media.upload')).toHaveLength(1);
+		expect(steps).toEqual(['saved', 'saved']);
 	});
 
 	it('asks photos for image profiles, keeps other picture types waiting; camera RAW and every other file upload now', async () => {
@@ -744,6 +868,24 @@ describe('plain files', () => {
 		expect(page.files[0]?.fitting).toBeUndefined();
 	});
 
+	it('sends the limit a refusal names: the profile’s own for a version, the policy’s for any other', async () => {
+		const h = harness();
+		const small = h.service.presignFile('adm_1', {
+			fileName: 'a.jpg',
+			contentType: 'image/jpeg',
+			byteSize: 1000,
+			folderId: null,
+			width: 900,
+			height: 1200,
+			versions: [{ profileKey: 'product_3x4', fill: 'as_is' }] as never,
+		});
+		expect(await refusalIssue(small)).toMatchObject({ code: 'below_minimum', params: { px: 1600 } });
+		const long = h.service.createFolder('adm_1', { name: 'n'.repeat(MEDIA_NAME_MAX + 1), parentId: null });
+		expect(await refusalIssue(long)).toMatchObject({ code: 'too_long', params: { max: MEDIA_NAME_MAX } });
+		const blank = h.service.createFolder('adm_1', { name: ' ', parentId: null });
+		expect(await refusalIssue(blank)).toEqual({ path: 'request', code: 'empty', message: 'A name is needed' });
+	});
+
 	it('refuses a photo version its profile does not allow, before anything is stored', async () => {
 		const h = harness();
 		const photo = (versions: { profileKey: string; fill: string }[], extra: Record<string, unknown> = {}) =>
@@ -769,6 +911,30 @@ describe('plain files', () => {
 		expect(await photo([{ profileKey: 'product_3x4', fill: 'as_is' }], { width: 8200, height: 10933 })).toBe(
 			'too_many_pixels',
 		);
+		expect(await photo([{ profileKey: 'product_3x4', fill: 'as_is' }], { byteSize: 101 * 1024 * 1024 })).toBe(
+			'too_large',
+		);
+		// The refusal names the limit of the photo's own type.
+		for (const [contentType, mp] of [
+			['image/jpeg', 50],
+			['image/jxl', 8],
+		] as const) {
+			const over = h.service.presignFile('adm_1', {
+				fileName: 'a.jxl',
+				contentType,
+				byteSize: 1000,
+				folderId: null,
+				width: 6300,
+				height: 8100,
+				versions: [{ profileKey: 'product_3x4', fill: 'as_is' }],
+			});
+			expect(await refusalIssue(over)).toEqual({
+				path: 'request',
+				code: 'too_many_pixels',
+				message: `The photo is larger than 8192 px on its long edge or ${mp} megapixels`,
+				params: { px: 8192, mp },
+			});
+		}
 		expect(
 			await photo([
 				{ profileKey: 'product_3x4', fill: 'as_is' },
@@ -807,14 +973,20 @@ describe('plain files', () => {
 			byteSize: 10,
 			folderId: null,
 		});
-		await expect(h.service.cancelUpload('adm_2', mine.assetId)).rejects.toBeInstanceOf(NotFoundException);
+		await expect(h.service.cancelUpload('adm_2', mine.assetId)).rejects.toMatchObject({
+			response: { issues: [{ code: 'media_upload_not_found' }] },
+		});
 		await h.service.cancelUpload('adm_1', mine.assetId);
 		expect(h.files.has(mine.assetId)).toBe(false);
-		expect(h.storage.delete).toHaveBeenCalledWith(`media/${mine.assetId}/original.pdf`);
+		expect(h.jobs).toEqual([
+			withItsRow({ type: 'delete-objects', keys: [`media/${mine.assetId}/original.pdf`], urls: [] }),
+		]);
 		expect(h.storageCheck.release).toHaveBeenCalledWith(`res_${mine.assetId}`);
 		// A finished file is not an upload to cancel.
 		h.file('med_done', { processing: { state: 'ready' }, uploadedBy: { type: 'admin', id: 'adm_1' } });
-		await expect(h.service.cancelUpload('adm_1', 'med_done')).rejects.toBeInstanceOf(NotFoundException);
+		await expect(h.service.cancelUpload('adm_1', 'med_done')).rejects.toMatchObject({
+			response: { issues: [{ code: 'media_upload_not_found' }] },
+		});
 		expect(h.files.has('med_done')).toBe(true);
 	});
 
@@ -826,7 +998,9 @@ describe('plain files', () => {
 			byteSize: 200 * 1024 * 1024,
 			folderId: null,
 		});
-		await expect(h.service.startMultipart('adm_2', big.assetId)).rejects.toBeInstanceOf(NotFoundException);
+		await expect(h.service.startMultipart('adm_2', big.assetId)).rejects.toMatchObject({
+			response: { issues: [{ code: 'media_upload_not_found' }] },
+		});
 		expect(await h.service.startMultipart('adm_1', big.assetId)).toEqual({
 			uploadId: 'up_1',
 			partBytes: 16 * 1024 * 1024,
@@ -868,6 +1042,25 @@ describe('plain files', () => {
 		expect(h.files.has(big.assetId)).toBe(false);
 	});
 
+	it('an upload that finishes in the second it is cancelled keeps its record and its hold', async () => {
+		const h = harness();
+		const big = await h.service.presignFile('adm_1', {
+			fileName: 'shoot.mp4',
+			contentType: 'video/mp4',
+			byteSize: 200 * 1024 * 1024,
+			folderId: null,
+		});
+		h.storageCheck.release.mockClear();
+		h.storage.abortMultipartUpload.mockImplementationOnce(async () => {
+			h.file(big.assetId, { processing: { state: 'ready' }, uploadedBy: { type: 'admin', id: 'adm_1' } });
+		});
+		await expect(h.service.cancelUpload('adm_1', big.assetId, 'up_1')).rejects.toMatchObject({
+			response: { issues: [{ code: 'media_upload_not_found' }] },
+		});
+		expect(h.files.get(big.assetId)?.processing.state).toBe('ready');
+		expect(h.storageCheck.release).not.toHaveBeenCalled();
+	});
+
 	it('refuses a folder in Trash, and nothing is held', async () => {
 		const h = harness();
 		h.folders.set('fld_gone', {
@@ -907,7 +1100,7 @@ describe('plain files', () => {
 		expect(h.files.get('med_pdf')?.visibility).toBe('public');
 		expect(h.jobs).toEqual([]);
 		await h.service.setFileVisibility('adm_1', 'med_pdf', 'private');
-		expect(h.jobs).toEqual([{ type: 'purge', urls: ['https://cdn.test/media/med_pdf/original.pdf'] }]);
+		expect(h.jobs).toEqual([withItsRow({ type: 'purge', urls: ['https://cdn.test/media/med_pdf/original.pdf'] })]);
 		h.file('med_photo');
 		expect(await refusalCode(h.service.setFileVisibility('adm_1', 'med_photo', 'private'))).toBe(
 			'not_a_plain_file',
@@ -1070,7 +1263,9 @@ describe('details and Activity (A31, A32, A43, step 2e)', () => {
 		expect(details.perPhoto.map((family) => family.role)).toEqual(['share']);
 		// A42: the photo's own text, per language (the unused title is not sent).
 		expect(details.text).toEqual({ alt: {}, caption: {} });
-		await expect(h.service.details('nope')).rejects.toThrow('File not found');
+		await expect(h.service.details('nope')).rejects.toMatchObject({
+			response: { issues: [{ code: 'media_file_not_found' }] },
+		});
 	});
 
 	it('lists one item’s own trail, the Media page’s and the pipeline’s entries together, newest first', async () => {

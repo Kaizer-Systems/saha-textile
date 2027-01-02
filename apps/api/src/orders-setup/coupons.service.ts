@@ -19,15 +19,19 @@ import {
 import {
 	DuplicateCouponCodeError,
 	WelcomeCouponTakenError,
+	couponCategories,
 	type AuditLogRepository,
 	type CouponRepository,
 	type ProductTagRepository,
+	type TransactionContext,
 	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
+import { HOLDING_NOTHING, newlyNamed, PickedCategories, pickedCategoryGone } from '../catalog/picked-categories';
 import { codedRefusal } from '../common/coded-refusal';
 import { DateRulesService } from '../date-rules/date-rules.service';
 import { momentAsKept } from '../date-rules/records-shop-plans';
+import { STEPS_BY_HAND } from '../infra/steps-by-hand';
 import { AUDIT_LOG_REPOSITORY, COUPON_REPOSITORY, PRODUCT_TAG_REPOSITORY, TRANSACTION_MANAGER } from '../infra/tokens';
 import { auditOrdersChange, refuseStale } from './orders-audit';
 
@@ -41,12 +45,17 @@ export class CouponsService {
 	constructor(
 		@Inject(COUPON_REPOSITORY) private readonly coupons: CouponRepository,
 		@Optional() @Inject(AUDIT_LOG_REPOSITORY) private readonly audit: AuditLogRepository | null = null,
-		/** Moving the welcome mark clears the old coupon and saves the new one together (consent brief, 23 Dec 2026). */
-		@Optional() @Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort | null = null,
+		/**
+		 * Moving the welcome mark clears the old coupon and saves the new one together (consent brief, 23 Dec 2026), and
+		 * every save has its line in the edit log in its own step. Not optional where the app wires it.
+		 */
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort = STEPS_BY_HAND,
 		/** Not optional where the app wires it. */
 		@Inject(PRODUCT_TAG_REPOSITORY) private readonly tags: Pick<ProductTagRepository, 'hold'> | null = null,
 		/** Not optional where the app wires it. */
 		@Inject(DateRulesService) private readonly dates: Pick<DateRulesService, 'checkRange'> | null = null,
+		/** Not optional where the app wires it. */
+		@Inject(PickedCategories) private readonly picked: Pick<PickedCategories, 'holding'> = HOLDING_NOTHING,
 	) {}
 
 	list(query: CouponListQuery): Promise<CouponListResponse> {
@@ -73,9 +82,7 @@ export class CouponsService {
 			updatedAt: now,
 			updatedBy: actor,
 		});
-		const saved = await this.saveCode(() => this.saveMoving(coupon, null, actor), coupon.code);
-		await auditOrdersChange(this.audit, actor, 'coupon.create', 'coupon', saved.id, { code: saved.code });
-		return saved;
+		return this.saveCode(() => this.saveMoving(coupon, null, actor), coupon.code);
 	}
 
 	async update(id: string, input: CouponWrite, actor: string | null): Promise<Coupon> {
@@ -92,18 +99,19 @@ export class CouponsService {
 			updatedAt: new Date().toISOString(),
 			updatedBy: actor,
 		});
-		const saved = await refuseStale(
-			() => this.saveCode(() => this.saveMoving(next, revision, actor), next.code),
+		return refuseStale(
+			() => this.saveCode(() => this.saveMoving(next, { ...current, revision }, actor), next.code),
 			'Someone else saved this coupon first',
 		);
-		await auditOrdersChange(this.audit, actor, 'coupon.update', 'coupon', id, { code: saved.code });
-		return saved;
 	}
 
 	async setEnabled(id: string, enabled: boolean, actor: string | null): Promise<Coupon> {
 		await this.get(id);
-		await this.coupons.setEnabled([id], enabled, actor ?? 'system');
-		await auditOrdersChange(this.audit, actor, enabled ? 'coupon.turn_on' : 'coupon.turn_off', 'coupon', id, {});
+		const action = enabled ? 'coupon.turn_on' : 'coupon.turn_off';
+		await this.transactions.withTransaction(async (context) => {
+			await this.coupons.setEnabled([id], enabled, actor ?? 'system');
+			await auditOrdersChange(this.audit, actor, action, 'coupon', id, {}, context);
+		});
 		return this.get(id);
 	}
 
@@ -111,9 +119,8 @@ export class CouponsService {
 	async bulk(input: CouponBulkAction, actor: string | null): Promise<CouponBulkResult> {
 		const ids = [...new Set(input.ids)];
 		const refused: CouponBulkResult['refused'] = [];
-		let done: string[];
-		if (input.action === 'delete') {
-			const deletable: string[] = [];
+		const deletable: string[] = [];
+		if (input.action === 'delete')
 			for (const id of ids) {
 				const coupon = await this.coupons.findById(id);
 				if (!coupon) refused.push({ id, code: '', reason: 'not_found' });
@@ -121,16 +128,24 @@ export class CouponsService {
 					refused.push({ id, code: coupon.code, reason: 'used_on_orders' });
 				else deletable.push(id);
 			}
-			done = await this.coupons.delete(deletable);
-			// A used coupon is kept for the orders that carry it, and turned off instead.
-			const used = refused.filter((row) => row.reason === 'used_on_orders').map((row) => row.id);
-			if (used.length) await this.coupons.setEnabled(used, false, actor ?? 'system');
-		} else {
-			done = await this.coupons.setEnabled(ids, input.action === 'turnOn', actor ?? 'system');
-			for (const id of ids) if (!done.includes(id)) refused.push({ id, code: '', reason: 'not_found' });
-		}
-		await auditOrdersChange(this.audit, actor, `coupon.bulk_${input.action}`, 'coupon', null, { done, refused });
-		return { done, refused };
+		// Every ticked coupon and the one line that names them, or none: a stop half way changes no coupon.
+		return this.transactions.withTransaction(async (context) => {
+			let result: CouponBulkResult;
+			if (input.action === 'delete') {
+				const done = await this.coupons.delete(deletable);
+				// A used coupon is kept for the orders that carry it, and turned off instead.
+				const used = refused.filter((row) => row.reason === 'used_on_orders').map((row) => row.id);
+				if (used.length) await this.coupons.setEnabled(used, false, actor ?? 'system');
+				result = { done, refused };
+			} else {
+				const done = await this.coupons.setEnabled(ids, input.action === 'turnOn', actor ?? 'system');
+				const missing = ids.filter((id) => !done.includes(id));
+				result = { done, refused: missing.map((id) => ({ id, code: '', reason: 'not_found' as const })) };
+			}
+			const action = `coupon.bulk_${input.action}`;
+			await auditOrdersChange(this.audit, actor, action, 'coupon', null, { ...result }, context);
+			return result;
+		});
 	}
 
 	/**
@@ -155,20 +170,37 @@ export class CouponsService {
 	 * (the old coupon stays on as an ordinary coupon, so codes already shown keep working until their own end date). Two
 	 * staff saving at once: the unique index lets one win, and the other is told to reload.
 	 *
-	 * A coupon that chooses by tag holds its tags in that transaction too, so a tag is never deleted from under it.
+	 * A coupon that chooses by tag holds its tags in that transaction too, so a tag is never deleted from under it, and
+	 * one that chooses by category the categories it comes to name: also those of a coupon that had expired and gets a new
+	 * end, which nothing held meanwhile. The step's line in the edit log is written in it as well.
 	 */
-	private saveMoving(coupon: Coupon, revision: number | null, actor: string | null): Promise<Coupon> {
+	private saveMoving(
+		coupon: Coupon,
+		/** The coupon as it is stored, on the revision the form was opened on; null for a new one. */
+		stored: Coupon | null,
+		actor: string | null,
+	): Promise<Coupon> {
+		const now = new Date();
+		const named = newlyNamed(stored ? couponCategories(stored, now) : [], couponCategories(coupon, now));
+		const action = stored ? 'coupon.update' : 'coupon.create';
 		const tagIds = coupon.scope.kind === 'tags' ? coupon.scope.tagIds : [];
-		if ((!coupon.newsletterWelcome && !tagIds.length) || !this.transactions)
-			return this.coupons.save(coupon, revision);
-		return this.transactions.withTransaction(async () => {
+		const write = async (context: TransactionContext) => {
+			const saved = await this.coupons.save(coupon, stored?.revision ?? null);
+			await auditOrdersChange(this.audit, actor, action, 'coupon', saved.id, { code: saved.code }, context);
+			return saved;
+		};
+		return this.transactions.withTransaction(async (context) => {
 			const held = (await this.tags?.hold(tagIds)) ?? tagIds;
 			if (held.length < new Set(tagIds).size)
 				throw new BadRequestException(
 					codedRefusal('product_tag_missing', 'A tag this coupon names was deleted', 'scope'),
 				);
 			if (coupon.newsletterWelcome) await this.coupons.clearWelcome(coupon.id, actor ?? 'system');
-			return this.coupons.save(coupon, revision);
+			return this.picked.holding(
+				named,
+				() => pickedCategoryGone('scope'),
+				() => write(context),
+			);
 		});
 	}
 

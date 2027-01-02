@@ -20,6 +20,7 @@ import {
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import { Audience, RequirePermissions } from '../auth/session.guard';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
+import { BooksViewDays } from '../date-rules/books-view-days';
 import { COMPANY_REPOSITORY, GENERAL_LEDGER_REPOSITORY, STOCK_COUNT_REPOSITORY } from '../infra/tokens';
 import { LedgerService } from '../ledger/ledger.service';
 import { API_TAGS } from '../openapi-tags';
@@ -55,6 +56,8 @@ export class CaroStockService {
 		@Inject(LedgerService) private readonly ledger: Pick<LedgerService, 'chart'>,
 		@Inject(GENERAL_LEDGER_REPOSITORY)
 		private readonly books: Pick<GeneralLedgerRepository, 'balancesAt' | 'balanceBefore' | 'statementLines'>,
+		/** The days a report on the books may cover. */
+		@Inject(BooksViewDays) private readonly viewed: Pick<BooksViewDays, 'checkRange'> | null = null,
 	) {}
 
 	/**
@@ -116,6 +119,7 @@ export class CaroStockService {
 
 	/** SC2: one location's counts when the filter names one (every-location counts are left out then). */
 	async report(query: CaroStockQuery): Promise<CaroStockReport> {
+		await this.viewed?.checkRange(query);
 		const caro = await this.caro(query.to);
 		const base = { from: query.from, to: query.to, locationId: query.locationId, caro };
 		if (!caro.applies) return { ...base, counts: [], reportable: 0 };

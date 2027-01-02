@@ -11,11 +11,15 @@ import {
 	NOT_CONNECTED_EWAYBILL,
 	StaleRevisionError,
 } from '../src/ports/orders-build.port';
+import { OnceKeyBusyError, OnceKeyTakenError } from '../src/ports/once-key.repository';
+import { PaperLeafOutsideError, PaperLeafTakenError, PaperPrefixTakenError } from '../src/ports/paper-book.repository';
 import { StaleVersionError, StockMovementRefusedError } from '../src/ports/purchasing.repository';
 
 describe('the errors ports raise', () => {
 	it('carry what went wrong, by name', () => {
+		expect(new DocumentRenderError('document_too_large', '812 of 1024 MB').detail).toBe('812 of 1024 MB');
 		expect(new DocumentRenderError('document_too_slow')).toMatchObject({
+			detail: '',
 			name: 'DocumentRenderError',
 			fault: 'document_too_slow',
 			message: 'document_too_slow',
@@ -68,6 +72,28 @@ describe('the errors ports raise', () => {
 			orderId: 'ord_1',
 			lineId: 'line_1',
 			message: 'Order ord_1 line line_1 already has its gift card',
+		});
+		expect(new OnceKeyTakenError()).toMatchObject({ name: 'OnceKeyTakenError', message: 'once_key_taken' });
+		expect(new OnceKeyBusyError()).toMatchObject({ name: 'OnceKeyBusyError', message: 'once_key_busy' });
+	});
+
+	it('name the paper book’s prefix, and the leaf that is taken or outside the book', () => {
+		expect(new PaperPrefixTakenError('HB/')).toMatchObject({
+			name: 'PaperPrefixTakenError',
+			prefix: 'HB/',
+			message: 'The prefix HB/ belongs to another paper book',
+		});
+		const line = { state: 'cancelled', number: 'HB/0042' } as never;
+		expect(new PaperLeafTakenError(line)).toMatchObject({
+			name: 'PaperLeafTakenError',
+			line,
+			message: 'Leaf HB/0042 is already cancelled',
+		});
+		expect(new PaperLeafOutsideError('pb_hb', 101)).toMatchObject({
+			name: 'PaperLeafOutsideError',
+			bookId: 'pb_hb',
+			leaf: 101,
+			message: 'Leaf 101 is outside the paper book pb_hb',
 		});
 	});
 

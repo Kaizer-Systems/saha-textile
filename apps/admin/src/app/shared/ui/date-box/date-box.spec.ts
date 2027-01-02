@@ -6,7 +6,7 @@ import { FormControl, ReactiveFormsModule, Validators } from '@angular/forms';
 import { By } from '@angular/platform-browser';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
-import { NgbDatepicker, NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { NgbDatepicker, NgbDropdown, NgbDropdownMenu, NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { Select2 } from 'ng-select2-component';
 import { Subject } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -15,7 +15,7 @@ import { DateRulesGateway } from '@core/date-rules/date-rules.gateway';
 import { setDateLanguage } from '@core/i18n/date-language';
 
 import { DateBox, type DateRowNote } from './date-box';
-import { DateBoxI18n } from './date-box-i18n';
+import { DateBoxI18n, dayShown } from './date-box-i18n';
 import bn from '../../../../../public/assets/i18n/bn.json';
 import en from '../../../../../public/assets/i18n/en.json';
 
@@ -786,6 +786,8 @@ describe('a time kept to the real minute', () => {
 			madeAt({ field: 'transfer.ewayBillValidUntil', meaning: 'validity', last: null }),
 		);
 		expect(page.quick()).toEqual([]);
+		// Its limits name what the start is, never "the start".
+		expect(page.line()).toBe('From 8 May 2026: the limit is the day the e-way bill was made.');
 		page.click(page.day('Fri, 8 May 2026').querySelector('.custom-day'));
 		expect(page.value()).toBe('2026-05-08T23:59');
 		list(page, 0).pick('10 am');
@@ -793,8 +795,153 @@ describe('a time kept to the real minute', () => {
 		expect([list(page, 1).shut('20'), list(page, 1).shut('21')]).toEqual([true, false]);
 		page.fixture.componentRef.setInput('start', '2026-05-09T09:00');
 		page.draw();
-		expect(page.note()).toContain('Valid until 8 May 2026, 10:59 am is not after the start (9 May 2026, 9:00 am).');
+		expect(page.note()).toContain(
+			'Valid until 8 May 2026, 10:59 am is not after the e-way bill was made (9 May 2026, 9:00 am).',
+		);
 		expect(page.fixture.componentInstance.invalid()).toBe(true);
+	});
+});
+
+/** A box's width fired by hand (jsdom lays nothing out and has no ResizeObserver): 8 px a letter, `room` for them. */
+class ResizeWatch {
+	static last: ResizeWatch | null = null;
+	readonly watched: Element[] = [];
+	stopped = false;
+	constructor(readonly fire: () => void) {
+		ResizeWatch.last = this;
+	}
+	observe(box: Element) {
+		this.watched.push(box);
+	}
+	disconnect() {
+		this.stopped = true;
+	}
+}
+
+describe('a box narrower than its text', () => {
+	/** What the box has for its letters while the calendar's button stands beside it, and what that button takes. */
+	let room = 0;
+	const BUTTON = 7 * 8;
+	const wide = (box: HTMLInputElement) =>
+		room + (box.parentElement?.querySelector<HTMLElement>('[title="Open the calendar"]')?.hidden ? BUTTON : 0);
+	beforeEach(() => {
+		ResizeWatch.last = null;
+		vi.stubGlobal('ResizeObserver', ResizeWatch);
+		vi.spyOn(HTMLInputElement.prototype, 'clientWidth', 'get').mockImplementation(function (
+			this: HTMLInputElement,
+		) {
+			return wide(this);
+		});
+		vi.spyOn(HTMLInputElement.prototype, 'scrollWidth', 'get').mockImplementation(function (
+			this: HTMLInputElement,
+		) {
+			return Math.max(wide(this), this.value.length * 8);
+		});
+	});
+	afterEach(() => {
+		vi.unstubAllGlobals();
+		vi.restoreAllMocks();
+	});
+	const open = (letters: number, inputs: Record<string, unknown>, language: 'en' | 'bn' = 'en') => {
+		room = letters * 8;
+		const made = setup(inputs, language);
+		return { ...made, shows: () => [made.box.value, made.box.getAttribute('title')] };
+	};
+	/** As in the picture of a transfer's packing: "Sat, 26 Dec 2026 · 11:07 am", 27 letters. */
+	const MADE = {
+		field: 'transfer.ewayBillMadeAt',
+		value: '2026-12-26T11:07',
+		saved: '2026-12-26T11:07',
+	};
+
+	it('keeps the weekday where there is room, to the last letter', () => {
+		expect(open(27, MADE).shows()).toEqual(['Sat, 26 Dec 2026 · 11:07 am', null]);
+	});
+
+	it('leaves the weekday out where there isn’t and says it on hover, in both languages', () => {
+		expect(open(26, MADE).shows()).toEqual(['26 Dec 2026 · 11:07 am', 'Sat, 26 Dec 2026 · 11:07 am']);
+		expect(open(26, MADE, 'bn').shows()).toEqual(['26 ডিসেঃ 2026 · 11:07 am', 'শনি, 26 ডিসেঃ 2026 · 11:07 am']);
+		// A day without a time in a quarter of a form goes the same way; the day, the year and the time never do.
+		expect(open(12, { value: '2026-05-08', saved: '2026-05-08' }).shows()).toEqual([
+			'8 May 2026',
+			'Fri, 8 May 2026',
+		]);
+		expect(open(3, MADE).shows()).toEqual(['26 Dec 2026 · 11:07 am', 'Sat, 26 Dec 2026 · 11:07 am']);
+	});
+
+	it('is measured again when its width, its day or its letters change', async () => {
+		let arrived: () => void = () => undefined;
+		const ready = new Promise<void>((done) => (arrived = done));
+		Object.defineProperty(document, 'fonts', { configurable: true, value: { ready } });
+		try {
+			const { shows, fixture, draw, box } = open(15, { value: '2026-05-08', saved: '2026-05-08' });
+			expect(ResizeWatch.last?.watched).toEqual([box]);
+			expect(shows()).toEqual(['Fri, 8 May 2026', null]);
+			fixture.componentRef.setInput('value', '2026-05-18');
+			draw();
+			expect(shows()).toEqual(['18 May 2026', 'Mon, 18 May 2026']);
+			room = 16 * 8;
+			ResizeWatch.last?.fire();
+			// At once, before anything else is drawn: the browser paints right after.
+			expect(box.value).toBe('Mon, 18 May 2026');
+			draw();
+			expect(shows()).toEqual(['Mon, 18 May 2026', null]);
+			// The admin's own font is wider than the one shown until it came.
+			room = 14 * 8;
+			arrived();
+			await ready;
+			draw();
+			expect(shows()).toEqual(['18 May 2026', 'Mon, 18 May 2026']);
+			expect(fixture.componentInstance.value()).toBe('2026-05-18');
+			fixture.destroy();
+			expect(ResizeWatch.last?.stopped).toBe(true);
+		} finally {
+			delete (document as { fonts?: unknown }).fonts;
+		}
+	});
+
+	it('leaves the calendar’s button out beside the cross once the day alone doesn’t fit, and opens on the box itself', () => {
+		const made = open(10, { value: '2026-05-08', saved: '2026-05-08' });
+		const { shows, opener, root, box, click, draw, day, answer, value, fixture } = made;
+		const cross = () => root.querySelector('[title="Clear"]');
+		expect([shows(), opener().hidden]).toEqual([['8 May 2026', 'Fri, 8 May 2026'], false]);
+		room = 9 * 8;
+		ResizeWatch.last?.fire();
+		draw();
+		expect(opener().hidden).toBe(true);
+		// The cross is the last thing in the box now, with its round corners.
+		expect(cross()?.classList).toContain('rounded-end');
+		// The weekday would fit where the button stood; it stays out, or the two would take turns for ever.
+		ResizeWatch.last?.fire();
+		draw();
+		expect([shows(), opener().hidden]).toEqual([['8 May 2026', 'Fri, 8 May 2026'], true]);
+
+		// Cleared: the button is back, and the keyboard's place is in the box, not on a cross that has gone.
+		click(cross());
+		expect([value(), cross(), opener().hidden]).toEqual(['', null, false]);
+		expect(document.activeElement).toBe(box);
+		// Picked from the button, which goes as the day comes: its place passes to the box.
+		click(opener());
+		answer(shippedOn());
+		click(day('Tue, 5 May 2026').querySelector('.custom-day'));
+		expect([value(), opener().hidden]).toEqual(['2026-05-05', true]);
+		expect(document.activeElement).toBe(box);
+		click(box);
+		expect(made.menu().querySelector('ngb-datepicker')).not.toBeNull();
+
+		// With no cross beside it the button stays: it says that this is a date.
+		fixture.componentRef.setInput('required', true);
+		draw();
+		expect([cross(), opener().hidden]).toEqual([null, false]);
+	});
+
+	it('has nothing to leave out of a month or of an empty box, and fits by its text alone without a ResizeObserver', () => {
+		vi.stubGlobal('ResizeObserver', undefined);
+		expect(open(2, MADE).shows()).toEqual(['26 Dec 2026 · 11:07 am', 'Sat, 26 Dec 2026 · 11:07 am']);
+		expect(open(2, {}).shows()).toEqual(['', null]);
+		lent.grain = 'month';
+		expect(open(2, { value: '2026-05', saved: '2026-05' }).shows()).toEqual(['May 2026', null]);
+		expect(ResizeWatch.last).toBeNull();
 	});
 });
 
@@ -875,6 +1022,23 @@ describe('a month or a year in a form', () => {
 @Component({ selector: 'app-dated-popup', imports: [DateBox], template: '<app-date-box field="order.shippedOn" />' })
 class DatedPopup {}
 
+/** A menu with a date among its fields, as the inbox's search options are. */
+@Component({
+	imports: [DateBox, NgbDropdown, NgbDropdownMenu],
+	template: `
+		<div
+			ngbDropdown
+			autoClose="outside"
+			#options="ngbDropdown"
+		>
+			<div ngbDropdownMenu><app-date-box field="order.shippedOn" /></div>
+		</div>
+	`,
+})
+class DatedMenu {
+	readonly options = viewChild.required<NgbDropdown>('options');
+}
+
 /** A page that shows its date only while it is wanted. */
 @Component({ imports: [DateBox], template: '@if (shown()) { <app-date-box field="order.shippedOn" /> }' })
 class DatedPage {
@@ -925,6 +1089,48 @@ describe('a pop-up that goes away while its calendar is open', () => {
 		expect([count('ngb-datepicker'), count('ngb-modal-window')]).toEqual([0, 1]);
 		await escape();
 		await gone();
+	});
+
+	it('a day picked, or Esc, shuts the calendar and leaves the menu it stands in; a press beside both shuts the menu', async () => {
+		testing([DatedMenu]);
+		const fixture = TestBed.createComponent(DatedMenu);
+		document.body.append(fixture.nativeElement);
+		fixture.detectChanges();
+		const options = fixture.componentInstance.options();
+		const soon = async () => {
+			await vi.advanceTimersByTimeAsync(100);
+			fixture.detectChanges();
+		};
+		const press = async (on: Element) => {
+			for (const type of ['mousedown', 'mouseup', 'click'])
+				on.dispatchEvent(new MouseEvent(type, { bubbles: true }));
+			await soon();
+		};
+		const escape = async (on: Element) => {
+			on.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+			await soon();
+		};
+		const box = fixture.nativeElement.querySelector('app-date-box input') as HTMLInputElement;
+		const openCalendar = async () => {
+			await press(box);
+			answers.at(-1)?.next(shippedOn());
+			await soon();
+			expect(count('ngb-datepicker')).toBe(1);
+		};
+		options.open();
+		await soon();
+		await openCalendar();
+		await escape(document.querySelector('ngb-datepicker') as Element);
+		expect([count('ngb-datepicker'), options.isOpen(), document.activeElement]).toEqual([0, true, box]);
+		await openCalendar();
+		await escape(box);
+		expect([count('ngb-datepicker'), options.isOpen()]).toEqual([0, true]);
+		await openCalendar();
+		await press(document.querySelector('.ngb-dp-day:not(.disabled) .custom-day') as Element);
+		expect([count('ngb-datepicker'), options.isOpen(), box.value]).toEqual([0, true, 'Mon, 4 May 2026']);
+		await press(document.body);
+		expect(options.isOpen()).toBe(false);
+		fixture.nativeElement.remove();
 	});
 
 	it('goes with the part of the page it stands on', async () => {
@@ -1028,4 +1234,8 @@ it('two boxes on one page keep their own calendar words', () => {
 	// The words alone, before any box gave its reasons.
 	const words = TestBed.runInInjectionContext(() => new DateBoxI18n());
 	expect(words.getDayAriaLabel({ year: 2026, month: 5, day: 8 })).toBe('Fri, 8 May 2026');
+});
+
+it('a calendar with two boxes shows each day in words, and nothing while none is picked', () => {
+	expect([dayShown({ year: 2026, month: 5, day: 11 }), dayShown(null)]).toEqual(['11 May 2026', '']);
 });

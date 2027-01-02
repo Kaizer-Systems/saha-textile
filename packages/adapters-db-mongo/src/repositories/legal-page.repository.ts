@@ -2,6 +2,7 @@ import type { LegalPage, LegalPageSlug } from '@saha-textile/contracts';
 import type { LegalPageRepository } from '@saha-textile/core-domain';
 
 import { LegalPageModel, LegalPageRevisionModel, type LegalPageDoc } from '../models/index';
+import { MongoTransactionManager, sessionFrom } from '../transaction-manager';
 
 const toPage = (doc: LegalPageDoc): LegalPage => ({
 	slug: doc._id as LegalPageSlug,
@@ -36,30 +37,26 @@ export class MongoLegalPageRepository implements LegalPageRepository {
 	}
 
 	async find(slug: LegalPageSlug): Promise<LegalPage | null> {
-		const doc = await LegalPageModel.findById(slug).lean<LegalPageDoc>().exec();
+		const doc = await LegalPageModel.findById(slug)
+			.session(sessionFrom() ?? null)
+			.lean<LegalPageDoc>()
+			.exec();
 		return doc ? toPage(doc) : null;
 	}
 
 	async save(page: LegalPage, replaced: LegalPage | null): Promise<void> {
-		const session = await LegalPageModel.db.startSession();
-		try {
-			await session.withTransaction(async () => {
-				if (replaced) {
-					await LegalPageRevisionModel.updateOne(
-						{ _id: `${replaced.slug}:${replaced.version}` },
-						{ $set: { slug: replaced.slug, ...toDoc(replaced) } },
-						{ upsert: true, session },
-					).exec();
-				}
-				await LegalPageModel.updateOne(
-					{ _id: page.slug },
-					{ $set: toDoc(page) },
+		// Part of the caller's step where there is one, else a step of its own.
+		await new MongoTransactionManager().withTransaction(async (context) => {
+			const session = sessionFrom(context);
+			if (replaced) {
+				await LegalPageRevisionModel.updateOne(
+					{ _id: `${replaced.slug}:${replaced.version}` },
+					{ $set: { slug: replaced.slug, ...toDoc(replaced) } },
 					{ upsert: true, session },
 				).exec();
-			});
-		} finally {
-			await session.endSession();
-		}
+			}
+			await LegalPageModel.updateOne({ _id: page.slug }, { $set: toDoc(page) }, { upsert: true, session }).exec();
+		});
 	}
 
 	async createIfMissing(page: LegalPage): Promise<boolean> {

@@ -1,21 +1,32 @@
-import type { ImageDerivative, MediaAsset, MediaProfile, MediaVersion, MediaWarning } from '@saha-textile/contracts';
+import type {
+	ImageDerivative,
+	MediaAsset,
+	MediaProfile,
+	MediaRoleDefinition,
+	MediaVersion,
+	MediaWarning,
+} from '@saha-textile/contracts';
 
 import { PHOTO_FORMATS } from '../catalog/media-files';
 import type { EmailPictureRepository } from '../ports/email-picture.repository';
-import type { ImageCodecPort, ImageProbe } from '../ports/image-codec.port';
+import type { ImageCodecPort, ImageProbe, RenderedImage } from '../ports/image-codec.port';
 import { ImageDecodeError } from '../ports/image-codec.port';
 import type { MediaJobQueuePort } from '../ports/media-job-queue.port';
-import type { MediaCutRepository, MediaAssetRepository } from '../ports/media.repository';
+import type { MediaAssetChange, MediaCutRepository, MediaAssetRepository } from '../ports/media.repository';
 import type { MediaProfileRepository } from '../ports/media-profile.repository';
 import type { MediaRoleRepository } from '../ports/media-role.repository';
+import { inOneStep, type OneStepDeps } from '../ports/one-step';
 import type { StoragePort } from '../ports/storage.port';
 import { planDerivatives } from './derivative-plan';
-import { IMMUTABLE_CACHE_CONTROL, checkCaps, checkIngest } from './policy';
+import { emailPicturesLeaving } from './email-pictures';
+import { deleteKeptDue, keptNow } from './kept-files';
+import { IMMUTABLE_CACHE_CONTROL, checkCaps, checkIngest, maxPhotoBytes } from './policy';
 import { PER_PHOTO_ROLES, assignExistingVersions } from './profiles';
 import { derivativeStorageKey, isEmailPictureKey, versionStorageKey } from './storage-keys';
+import { originalToOpen } from './stored-photo';
 import { checkProfileMinSize, checkVersionRequest, planVersion } from './version-plan';
 
-export interface ProcessMediaAssetDeps {
+export interface ProcessMediaAssetDeps extends OneStepDeps {
 	assets: MediaAssetRepository;
 	roles: MediaRoleRepository;
 	storage: StoragePort;
@@ -32,7 +43,46 @@ export interface ProcessMediaAssetDeps {
 	emailPictures?: Pick<EmailPictureRepository, 'keep'>;
 	/** A photo's swatch cuts (brief P11): a Replace with a new original has each one cut again. */
 	cuts?: Pick<MediaCutRepository, 'findCutsOf'>;
+	/** What went wrong without ending the job, for the worker's log: a photo by its id, never by its address or name. */
+	warn?: (message: string) => void;
 }
+
+/** The photo had its pictures before this run: they are made again, or a version is added. */
+export const wasReady = (asset: Pick<MediaAsset, 'processing' | 'derivatives'>): boolean =>
+	asset.processing.processedAt !== null || asset.derivatives.length > 0;
+
+/** Whether a photo's sizes can be made again: a photo over a limit that came later keeps the ones it has. */
+export const canBeMadeAgain = (
+	asset: Pick<MediaAsset, 'originalFormat' | 'originalByteSize' | 'width' | 'height'>,
+): boolean =>
+	!checkCaps({
+		contentType: asset.originalFormat,
+		byteSize: asset.originalByteSize,
+		width: asset.width ?? 0,
+		height: asset.height ?? 0,
+	});
+
+/**
+ * Writes one picture file. It stands on the photo's list of files to delete first (`aboutToWrite`), until the photo shows
+ * it: a worker may stop after any of them, and by the next try the photo may have another web file name.
+ */
+const writePicture = async (
+	deps: ProcessMediaAssetDeps,
+	asset: MediaAsset,
+	storageKey: string,
+	rendered: RenderedImage,
+	contentType: ImageDerivative['format'],
+): Promise<void> => {
+	const { bytes } = rendered;
+	await deps.assets.aboutToWrite(asset.id, { key: storageKey, bytes: bytes.byteLength }, deps.now().toISOString());
+	await deps.storage.upload({
+		key: storageKey,
+		body: bytes,
+		contentType,
+		visibility: asset.visibility,
+		cacheControl: IMMUTABLE_CACHE_CONTROL,
+	});
+};
 
 export type ProcessOutcome =
 	| { status: 'ready'; rendered: number; skipped: number }
@@ -42,13 +92,13 @@ export type ProcessOutcome =
 /**
  * The worker's job body: turn an uploaded original into every derivative its purpose needs.
  *
- * Steps: claim the asset (a duplicate job finds it held and stops) → download the original →
- * DECODE it, which is the real trust boundary (a renamed MP4 or a PDF fails here and its
- * object is deleted) → re-check the ingest policy against the decoded size → compute the
- * placeholder → render the plan → write each file under its content-hashed key → record
- * the result. Files the new set no longer contains are deleted and purged through a queued
- * job, never inline. Review photos then drop their original (named exception to "retain
- * original").
+ * Steps: claim the asset (a duplicate job finds it held and stops) → check the original's real
+ * length → download it → check its first bytes, before anything unpacks it → DECODE it, which
+ * is the real trust boundary (a renamed MP4 or a PDF fails here and its object is deleted) →
+ * re-check the ingest policy against the decoded size → compute the placeholder → render the
+ * plan → write each file under its content-hashed key → record the result. Files the new set no longer contains are put on
+ * the photo's list of files to delete in that same write, then deleted and purged through a queued job, never inline: after
+ * a stop the daily sweep finds them there. Review photos then drop their original (named exception to "retain original").
  *
  * A thrown error leaves the asset `failed` and propagates, so the queue retries it.
  */
@@ -64,10 +114,22 @@ export const processMediaAsset = async (
 		const originalKey = asset.originalStorageKey;
 		if (!originalKey && versioned) return await makeVersions(deps, asset, null, null);
 		if (!originalKey) {
-			return await settle(deps, asset, { status: 'ready', rendered: 0, skipped: 0 }, asset.derivatives, []);
+			return await settle(
+				deps,
+				asset,
+				{ status: 'ready', rendered: 0, skipped: 0 },
+				{ derivatives: asset.derivatives, warnings: [] },
+			);
 		}
 
-		const bytes = await deps.storage.download(originalKey);
+		const original = await originalToOpen(deps.storage, {
+			key: originalKey,
+			contentType: asset.originalFormat,
+			limit: maxPhotoBytes(asset.purpose),
+			said: wasReady(asset) ? 0 : asset.originalByteSize,
+		});
+		if ('refused' in original) return await reject(deps, asset, originalKey, original.refused);
+		const { bytes } = original;
 		let probe;
 		try {
 			probe = await deps.codec.probe(bytes);
@@ -120,13 +182,7 @@ export const processMediaAsset = async (
 				sha256: rendered.sha256,
 				format: planned.spec.format,
 			});
-			await deps.storage.upload({
-				key: storageKey,
-				body: rendered.bytes,
-				contentType: planned.spec.format,
-				visibility: asset.visibility,
-				cacheControl: IMMUTABLE_CACHE_CONTROL,
-			});
+			await writePicture(deps, asset, storageKey, rendered, planned.spec.format);
 			derivatives.push({
 				role: planned.role,
 				storageKey,
@@ -142,45 +198,39 @@ export const processMediaAsset = async (
 		if (plan.letterboxed) warnings.push('letterboxed');
 		if (plan.skipped.length > 0) warnings.push('role_width_skipped');
 
-		const updated: MediaAsset = {
-			...asset,
+		const facts = {
 			width: probe.width,
 			height: probe.height,
 			dominantColor: placeholder.dominantColor,
 			thumbHash: placeholder.thumbHash,
+			warnings,
 		};
 		// Until the worker makes versions by profile and fill (media step 2b), each file is named under the
 		// version the purpose-based plan made, exactly as the migration names older photos'.
 		const now = deps.now().toISOString();
 		const profileVersions = new Map((await deps.profiles?.list())?.map((entry) => [entry.key, entry.version]));
-		const named = assignExistingVersions({ ...updated, warnings, derivatives, versions: [] }, now, profileVersions);
+		const named = assignExistingVersions({ ...asset, ...facts, derivatives, versions: [] }, now, profileVersions);
 		// This path runs only for a photo without versions (`versioned` is false), so every version named is new.
 		const versions = named.versions.map((version) => ({ ...version, createdAt: now }));
 		return await settle(
 			deps,
-			{ ...updated, versions },
+			asset,
 			{ status: 'ready', rendered: derivatives.length, skipped: plan.skipped.length },
-			named.derivatives,
-			warnings,
+			{ ...facts, versions, derivatives: named.derivatives },
 		);
 	} catch (error) {
-		const processing = {
-			...asset.processing,
-			state: 'failed' as const,
-			error: error instanceof Error ? error.message.slice(0, 500) : 'processing failed',
-		};
-		// A photo with versions is written field by field, so a version asked for meanwhile is kept.
-		if (versioned)
-			await deps.assets.settleVersions({
-				assetId: asset.id,
-				set: { processing },
-				addDerivatives: [],
-				versions: [],
-			});
-		else await deps.assets.update({ ...asset, processing });
+		await deps.assets.change(asset.id, {
+			processing: {
+				state: 'failed',
+				error: error instanceof Error ? error.message.slice(0, 500) : 'processing failed',
+			},
+		});
 		throw error;
 	}
 };
+
+/** An error for the log: what it says, without the address of a stored file, which holds the photo's name. */
+const withoutAddresses = (error: unknown): string => String(error).replace(/\bmedia\/[^\s"']+/g, 'a file');
 
 /** What one rendering pass made: new files, the versions with their outcome, and what it noticed. */
 export interface RenderedPhoto {
@@ -229,13 +279,7 @@ export const renderPhoto = async (
 	const write = async (key: (sha256: string) => string, spec: Parameters<ImageCodecPort['render']>[1]) => {
 		const rendered = await deps.codec.render(bytes, spec);
 		const storageKey = key(rendered.sha256);
-		await deps.storage.upload({
-			key: storageKey,
-			body: rendered.bytes,
-			contentType: spec.format,
-			visibility: asset.visibility,
-			cacheControl: IMMUTABLE_CACHE_CONTROL,
-		});
+		await writePicture(deps, asset, storageKey, rendered, spec.format);
 		await options.onFile?.();
 		return { storageKey, rendered };
 	};
@@ -341,8 +385,9 @@ export const renderPhoto = async (
 					versionId: version.id,
 				});
 			}
-		} catch {
-			// Half made: its files go, it can be tried again, and the other versions still get made.
+		} catch (error) {
+			// Half made: its files go, it can be tried again, and the other versions still get made. Nothing makes it again by itself.
+			deps.warn?.(`Photo ${asset.id}: version ${version.id} not made (${withoutAddresses(error)})`);
 			if (files.length > 0) {
 				await deps.queue.enqueue({
 					type: 'delete-objects',
@@ -395,63 +440,129 @@ const makeVersions = async (
 		addDerivatives: added,
 		versions: made,
 	});
-	// Asked for while this ran: its own job could not claim the photo, so one more goes in line.
-	if (stored?.versions?.some((version) => version.state === 'making')) {
-		await deps.queue.enqueue({ type: 'reprocess', assetId: asset.id, reason: 'versions' });
-	}
+	await runAgain(deps, asset, stored);
 	return { status: 'ready', rendered: added.length, skipped };
 };
 
-/** Records a successful run and retires every object the new derivative set dropped. */
+/**
+ * A product's first photo, with the sizes only such a photo needs (`primaryOnly` roles). The photo is marked here, by the
+ * run that makes them, and not by the save that asks for it: one that isn't marked still lacks them. While another run
+ * has the photo, this one only marks it: that run finds the mark at its end and asks for one more.
+ *
+ * The mark says that they are wanted and not that they are there, as it stands before the first of them is made. So asked
+ * again, the photo's files are looked at, and nothing is made when they are all there.
+ */
+export const processMainPhoto = async (
+	deps: ProcessMediaAssetDeps,
+	input: { assetId: string },
+): Promise<ProcessOutcome> => {
+	const photo = await deps.assets.change(input.assetId, { servesAsPrimary: true });
+	if (photo && hasMainSizes(photo, await deps.roles.list())) return { status: 'ready', rendered: 0, skipped: 0 };
+	return processMediaAsset(deps, { assetId: input.assetId, reprocess: true });
+};
+
+/** Whether a photo that was made has every size only a main photo gets, as far as it is large enough for them. */
+const hasMainSizes = (photo: MediaAsset, roles: readonly MediaRoleDefinition[]): boolean => {
+	if (!wasReady(photo) || photo.width === null || photo.height === null) return false;
+	const have = new Set(photo.derivatives.map((file) => `${file.role}@${file.width}`));
+	return planDerivatives({
+		asset: photo,
+		source: { width: photo.width, height: photo.height },
+		roles: roles.filter((role) => role.primaryOnly),
+		servesAsPrimary: true,
+	}).derivatives.every((file) => have.has(`${file.role}@${file.spec.width}`));
+};
+
+/**
+ * One more run when something it makes files for was asked while this one ran, when no other job could claim the photo:
+ * a version, or the main photo's sizes of a photo that became a product's first one.
+ */
+const runAgain = async (deps: ProcessMediaAssetDeps, asset: MediaAsset, stored: MediaAsset | null): Promise<void> => {
+	if (!stored) return;
+	const reason = stored.versions?.some((version) => version.state === 'making')
+		? 'versions'
+		: stored.servesAsPrimary && !asset.servesAsPrimary
+			? 'primary'
+			: null;
+	if (reason) await deps.queue.enqueue({ type: 'reprocess', assetId: asset.id, reason });
+};
+
+/**
+ * Asks for the files that the photo's record lists as no longer needed. The photo is done without it: with the queue away
+ * they stay on that list, where the daily sweep finds them.
+ */
+const deleteListed = (deps: ProcessMediaAssetDeps, asset: MediaAsset, now: Date): Promise<void> =>
+	deleteKeptDue(deps, asset, now).catch((error: unknown) =>
+		deps.warn?.(
+			`Photo ${asset.id}: files it no longer needs wait for the daily sweep (${withoutAddresses(error)})`,
+		),
+	);
+
+/**
+ * Records a successful run and retires every object the new derivative set dropped. The list of files to delete is written
+ * as it was when the run took the photo: what this run wrote is the photo's own now. An email picture under a name the
+ * photo no longer has stays for emails already sent, and Clean up lists it from here on.
+ */
 const settle = async (
 	deps: ProcessMediaAssetDeps,
 	asset: MediaAsset,
 	outcome: ProcessOutcome,
-	derivatives: ImageDerivative[],
-	warnings: MediaWarning[],
+	made: MediaAssetChange & Pick<MediaAsset, 'derivatives'>,
 ): Promise<ProcessOutcome> => {
-	const kept = new Set(derivatives.map((derivative) => derivative.storageKey));
+	const kept = new Set(made.derivatives.map((derivative) => derivative.storageKey));
 	// Email pictures are kept for good (R6-1), even when a reprocess drops them from the photo.
 	const dropped = asset.derivatives.filter(
 		(derivative) => !kept.has(derivative.storageKey) && !isEmailPictureKey(derivative.storageKey),
 	);
 	const discardOriginal = asset.purpose === 'review' && asset.originalStorageKey !== null;
+	const now = deps.now();
+	const gone = keptNow(dropped, discardOriginal ? asset.originalStorageKey : null, now);
 
-	await deps.assets.update({
-		...asset,
-		derivatives,
-		warnings,
-		originalStorageKey: discardOriginal ? null : asset.originalStorageKey,
-		processing: { ...asset.processing, state: 'ready', error: null, processedAt: deps.now().toISOString() },
-	});
+	const leaving = emailPicturesLeaving(asset, kept, 'replaced', now, null);
 
-	const keys = dropped.map((derivative) => derivative.storageKey);
-	if (discardOriginal && asset.originalStorageKey) keys.push(asset.originalStorageKey);
-	if (keys.length > 0) {
-		await deps.queue.enqueue({
-			type: 'delete-objects',
-			keys,
-			urls:
-				asset.visibility === 'public'
-					? dropped.map((derivative) => deps.storage.getUrl(derivative.storageKey))
-					: [],
+	const stored = await inOneStep(deps, async () => {
+		const photo = await deps.assets.change(asset.id, {
+			...made,
+			...(discardOriginal ? { originalStorageKey: null } : {}),
+			keptFiles: [...(asset.keptFiles ?? []), ...(gone ? [gone] : [])],
+			processing: { state: 'ready', error: null, processedAt: now.toISOString() },
 		});
-	}
+		if (photo && leaving.length) await deps.emailPictures?.keep(leaving);
+		return photo;
+	});
+	if (stored) await deleteListed(deps, stored, now);
+	await runAgain(deps, asset, stored);
 	return outcome;
 };
 
-/** An upload that is not an acceptable image: its object goes, the asset records why. */
+/**
+ * A photo that may not be opened, or isn't one. An upload that never was ready goes: its object is deleted and the asset records
+ * why. A photo that was ready keeps its original, its pictures and its place on every page, whatever limit it is over now; only the
+ * versions it was opened for have failed.
+ */
 const reject = async (
 	deps: ProcessMediaAssetDeps,
 	asset: MediaAsset,
 	originalKey: string,
 	reason: string,
 ): Promise<ProcessOutcome> => {
-	await deps.assets.update({
-		...asset,
-		originalStorageKey: null,
-		processing: { ...asset.processing, state: 'failed', error: reason },
+	const kept = wasReady(asset);
+	const now = deps.now();
+	const gone = kept ? null : keptNow([], originalKey, now);
+	const asked = (asset.versions ?? []).filter((version) => version.state === 'making');
+	const stored = await deps.assets.settleVersions({
+		assetId: asset.id,
+		set: {
+			...(gone ? { originalStorageKey: null, keptFiles: [...(asset.keptFiles ?? []), gone] } : {}),
+			processing: { ...asset.processing, state: kept ? 'ready' : 'failed', error: kept ? null : reason },
+		},
+		addDerivatives: [],
+		versions: asked.map((version) => ({ ...version, state: 'failed' as const, error: reason })),
 	});
-	await deps.queue.enqueue({ type: 'delete-objects', keys: [originalKey], urls: [] });
+	if (kept) {
+		const what = asked.map((version) => version.id).join(', ') || 'its pictures again';
+		deps.warn?.(`Photo ${asset.id} stays as it was: ${what} can't be made (${reason})`);
+		await runAgain(deps, asset, stored);
+	} else if (stored) await deleteListed(deps, stored, now);
 	return { status: 'rejected', reason };
 };

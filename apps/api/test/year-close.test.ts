@@ -49,6 +49,27 @@ describe('the year’s checks (T3)', () => {
 		expect(view.checks.find((c) => c.key === 'accruals')).toMatchObject({ state: 'attention', count: 1 });
 	});
 
+	it('counts what waits in each gateway’s own clearing and in a payment method’s own too (A-10)', async () => {
+		const clearing = (id: string, role: string) => ({ id, groupId: 'g_ca', roles: [role] });
+		const view = await build({
+			chart: {
+				...CHART,
+				ledgers: [
+					...CHART.ledgers,
+					clearing('led_ccavenue', 'gateway_clearing_ccavenue'),
+					clearing('led_razorpay', 'gateway_clearing_razorpay'),
+					clearing('led_paypal', 'gateway_clearing_paypal'),
+					clearing('led_machine', 'payment_method_clearing'),
+				],
+			},
+			balances: {
+				...BALANCES,
+				'2027-03-31|': { led_ccavenue: 10_000, led_razorpay: -2_000, led_paypal: 300, led_machine: 40 },
+			},
+		}).service.view(YEAR);
+		expect(view.checks.find((c) => c.key === 'suspense')).toMatchObject({ amountPaise: 12_340 });
+	});
+
 	it('lets the closing entries go once everything else is done, and the close only once they are posted', async () => {
 		const view = await build().service.view(YEAR);
 		expect(view.checks.map((c) => [c.key, c.state])).toEqual([
@@ -221,7 +242,7 @@ describe('the year’s checks (T3)', () => {
 describe('confirming accruals and suspense (T3)', () => {
 	it('confirms accruals with who and when, and keeps, sets or clears the suspense note', async () => {
 		const { service, saved } = build({ saved: null });
-		await service.confirm(YEAR, { accruals: true, suspenseNote: null, profitChoice: null }, ca, now);
+		await service.confirm(YEAR, { accruals: true, suspenseNote: null, profitChoice: null, revision: 0 }, ca, now);
 		expect(saved()).toMatchObject({
 			accrualsConfirmedBy: 'adm_ca',
 			accrualsConfirmedAt: at,
@@ -230,25 +251,43 @@ describe('confirming accruals and suspense (T3)', () => {
 		});
 		await service.confirm(
 			YEAR,
-			{ accruals: false, suspenseNote: 'Carried to next year', profitChoice: null },
+			{ accruals: false, suspenseNote: 'Carried to next year', profitChoice: null, revision: 1 },
 			ca,
 			now,
 		);
 		expect(saved()).toMatchObject({ accrualsConfirmedBy: 'adm_ca', suspenseNote: 'Carried to next year' });
-		await service.confirm(YEAR, { accruals: false, suspenseNote: null, profitChoice: null }, ca, now);
+		await service.confirm(YEAR, { accruals: false, suspenseNote: null, profitChoice: null, revision: 2 }, ca, now);
 		expect(saved()?.suspenseNote).toBe('Carried to next year');
-		await service.confirm(YEAR, { accruals: false, suspenseNote: '', profitChoice: null }, ca, now);
+		await service.confirm(YEAR, { accruals: false, suspenseNote: '', profitChoice: null, revision: 3 }, ca, now);
 		expect(saved()?.suspenseNote).toBeNull();
 		const nobody = build({ saved: null });
-		await nobody.service.confirm(YEAR, { accruals: true, suspenseNote: null, profitChoice: null }, undefined, now);
+		await nobody.service.confirm(
+			YEAR,
+			{ accruals: true, suspenseNote: null, profitChoice: null, revision: 0 },
+			undefined,
+			now,
+		);
 		expect(nobody.saved()?.accrualsConfirmedBy).toBeNull();
+	});
+
+	it('goes over the year as the page read it, and the year of before is refused', async () => {
+		const { service, saved } = build();
+		const { revision } = await service.view(YEAR);
+		const carried = (suspenseNote: string, over: number) =>
+			service.confirm(YEAR, { accruals: false, suspenseNote, profitChoice: null, revision: over }, ca, now);
+		expect((await carried('Looked into', revision)).revision).toBe(revision + 1);
+		await expect(carried('Typed on the page opened before', revision)).rejects.toMatchObject({
+			status: 409,
+			...refusal('year_close_changed'),
+		});
+		expect(saved()?.suspenseNote).toBe('Looked into');
 	});
 
 	it('refuses once the year is closed', async () => {
 		await expect(
 			build({ saved: record({ closedAt: at }) }).service.confirm(
 				YEAR,
-				{ accruals: true, suspenseNote: null, profitChoice: null },
+				{ accruals: true, suspenseNote: null, profitChoice: null, revision: 0 },
 				ca,
 				now,
 			),
@@ -407,12 +446,24 @@ describe('closing and locking the year (T3)', () => {
 				reason: 'Year 2026-27 closed',
 			},
 			ca,
+			{ session: 'tx' },
 		);
 		expect(saved()).toMatchObject({ closedBy: 'adm_ca', closedAt: at, updatedAt: at, stockBasis: [] });
 		expect(view).toMatchObject({ closedAt: at, closedBy: 'adm_ca', canClose: false });
 		const nobody = ready();
 		await nobody.service.close(YEAR, undefined, now);
 		expect(nobody.saved()?.closedBy).toBeNull();
+	});
+
+	it('saves nothing when an entry came into the year each time the checks were judged, and says so', async () => {
+		const { service, ledger, store, saved } = ready();
+		ledger.savedUnlessPosted.mockImplementationOnce(async (_months, work) => {
+			await work();
+			return null;
+		});
+		await expect(service.close(YEAR, ca, now)).rejects.toMatchObject(refusal('year_close_changed'));
+		expect(ledger.savedUnlessPosted.mock.calls[0]?.[0]).toHaveLength(12);
+		expect([saved()?.closedAt, store.save.mock.calls, ledger.lockPeriods.mock.calls]).toEqual([null, [], []]);
 	});
 
 	it('refuses a year closed already and one whose closing entries aren’t posted', async () => {
@@ -436,7 +487,7 @@ describe('the year-close routes and wiring', () => {
 			},
 		);
 		const c = new YearCloseController(years as never);
-		const confirm = { accruals: true, suspenseNote: null, profitChoice: null };
+		const confirm = { accruals: true, suspenseNote: null, profitChoice: null, revision: 0 };
 		expect([
 			c.view(YEAR),
 			c.confirm(YEAR, confirm, ca),
@@ -559,7 +610,7 @@ describe('the audit fixes at the year’s end (V-15, B-07, DT-06)', () => {
 	it('works only on a finished year inside the books (DT-06)', async () => {
 		const open = build({ saved: null });
 		const today = new Date('2026-12-12T06:00:00.000Z');
-		const confirm = { accruals: true, suspenseNote: null, profitChoice: null };
+		const confirm = { accruals: true, suspenseNote: null, profitChoice: null, revision: 0 };
 		await expect(open.service.confirm(YEAR, confirm, ca, today)).rejects.toMatchObject(refusal('year_not_over'));
 		await expect(open.service.postClosing(YEAR, ca, today)).rejects.toMatchObject(refusal('year_not_over'));
 		await expect(open.service.close(YEAR, ca, today)).rejects.toMatchObject(refusal('year_not_over'));

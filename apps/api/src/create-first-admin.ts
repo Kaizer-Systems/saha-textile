@@ -2,7 +2,12 @@ import 'dotenv/config';
 import 'reflect-metadata';
 
 import { NestFactory } from '@nestjs/core';
-import { ADMINISTRATOR_ROLE_KEY, AdminUserModel, ensureSystemRoles } from '@saha-textile/adapters-db-mongo';
+import {
+	ADMINISTRATOR_ROLE_KEY,
+	AdminUserModel,
+	ensureSystemRoles,
+	sessionFrom,
+} from '@saha-textile/adapters-db-mongo';
 
 import { AppModule } from './app.module';
 import { FirstAdminAlreadyExistsError, bootstrapFirstAdmin } from './first-admin';
@@ -40,6 +45,7 @@ async function main(): Promise<void> {
 			{ email },
 			{
 				models: { AdminUserModel: AdminUserModel as never },
+				sessionFrom,
 				ensureSystemRoles,
 				administratorRoleKey: ADMINISTRATOR_ROLE_KEY,
 			},

@@ -102,6 +102,7 @@ export const AREAS = {
 		job: 'test-database',
 		workspaces: ['adapters-db-mongo'],
 		reads: [
+			'apps/api/test/parcel-rows.ts',
 			'apps/developer-portal-scalar/src/main.ts',
 			'apps/developer-portal/src/css/nextgen-theme.css',
 			'apps/storefront/public/assets/data/',

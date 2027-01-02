@@ -111,9 +111,12 @@ export class LockService {
 	/** A new console's first PIN: it makes the first account, which is given its name next. */
 	setup(pin: string): string {
 		if (this.accounts.all().length) throw new ConflictException('A PIN is set already. Change it in your Profile.');
-		const a = this.accounts.insert({ name: '', email: '', login: '' }, hashPin(pin));
-		this.store.audit(null, 'pin-set', 'The console’s first PIN was set', null);
-		return this.open('pin', null, a.id);
+		const hash = hashPin(pin);
+		return this.store.step(() => {
+			const a = this.accounts.insert({ name: '', email: '', login: '' }, hash);
+			this.store.audit(null, 'pin-set', 'The console’s first PIN was set', null);
+			return this.open('pin', null, a.id);
+		});
 	}
 
 	/** The first account says who it is: its PIN, password and devices stay as they are. */
@@ -121,10 +124,14 @@ export class LockService {
 		const a = this.accountOf(session);
 		if (!a) throw new UnauthorizedException('Unlock first.');
 		if (a.name !== '') throw new ConflictException('This account has its name already. Change it in your Profile.');
-		this.accounts.rename(a.id, details);
-		this.store.audit(null, 'account-added', `${details.name} (${details.login}) · the console’s first account`, {
-			id: a.id,
-			name: details.name,
+		this.store.step(() => {
+			this.accounts.rename(a.id, details);
+			this.store.audit(
+				null,
+				'account-added',
+				`${details.name} (${details.login}) · the console’s first account`,
+				{ id: a.id, name: details.name },
+			);
 		});
 	}
 
@@ -138,15 +145,21 @@ export class LockService {
 
 	/** The PIN or the password; wrong tries of either count toward the same lock, the account's own. */
 	unlock(input: Unlock | string): string {
+		this.store.apart();
 		const given = typeof input === 'string' ? { account: null, pin: input } : input;
 		const a = this.signingIn(given);
 		if (this.lockedUntil(a)) throw new ForbiddenException('Locked after too many wrong tries.');
-		if (this.matches(a, given)) {
-			this.accounts.setLock(a.id, 0, null);
-			const session = this.open('pin', null, a.id);
-			this.store.audit(null, 'unlock', `Signed in with ${'pin' in given ? WITH.pin : WITH.password}`, whoOf(a));
-			return session;
-		}
+		if (this.matches(a, given))
+			return this.store.step(() => {
+				this.accounts.setLock(a.id, 0, null);
+				this.store.audit(
+					null,
+					'unlock',
+					`Signed in with ${'pin' in given ? WITH.pin : WITH.password}`,
+					whoOf(a),
+				);
+				return this.open('pin', null, a.id);
+			});
 		throw new UnauthorizedException(this.wrong(a, 'unlock-failed', ''));
 	}
 
@@ -160,50 +173,61 @@ export class LockService {
 	private wrong(a: Account, action: string, where: string): string {
 		const failures = a.failures + 1;
 		const out = failures >= MAX_TRIES;
-		this.accounts.setLock(
-			a.id,
-			out ? 0 : failures,
-			out ? new Date(Date.now() + LOCK_MINUTES * 60_000).toISOString() : null,
-		);
-		this.store.audit(
-			null,
-			out ? 'locked-out' : action,
-			out
-				? `Locked for ${LOCK_MINUTES} minutes`
-				: `Wrong PIN or password${where}, try ${failures} of ${MAX_TRIES}`,
-			whoOf(a),
-		);
+		this.store.step(() => {
+			this.accounts.setLock(
+				a.id,
+				out ? 0 : failures,
+				out ? new Date(Date.now() + LOCK_MINUTES * 60_000).toISOString() : null,
+			);
+			this.store.audit(
+				null,
+				out ? 'locked-out' : action,
+				out
+					? `Locked for ${LOCK_MINUTES} minutes`
+					: `Wrong PIN or password${where}, try ${failures} of ${MAX_TRIES}`,
+				whoOf(a),
+			);
+		});
 		return out ? 'Locked after too many wrong tries.' : 'Wrong PIN or password.';
 	}
 
 	/** Sets or changes the person's own password; their PIN is required. */
 	setPassword(session: string | undefined, pin: string, password: string): void {
 		const a = this.confirm(session, pin, 'set the password');
-		this.accounts.setPassword(a.id, hashPin(password));
-		this.store.audit(null, 'password-set', 'A password was set', whoOf(a));
+		const hash = hashPin(password);
+		this.store.step(() => {
+			this.accounts.setPassword(a.id, hash);
+			this.store.audit(null, 'password-set', 'A password was set', whoOf(a));
+		});
 	}
 
 	/** Removes the password; the PIN stays the way in. */
 	removePassword(session: string | undefined, pin: string): void {
 		const a = this.confirm(session, pin, 'remove the password');
-		this.accounts.setPassword(a.id, null);
-		this.store.audit(null, 'password-removed', 'The password was removed', whoOf(a));
+		this.store.step(() => {
+			this.accounts.setPassword(a.id, null);
+			this.store.audit(null, 'password-removed', 'The password was removed', whoOf(a));
+		});
 	}
 
 	/** Which way the PIN step opens first. */
 	setPreferred(session: string | undefined, pin: string, method: SignInMethod): void {
 		const a = this.confirm(session, pin, 'choose the sign-in method');
 		if (method === 'password' && !a.password) throw new ConflictException('Set a password first.');
-		this.accounts.setPreferred(a.id, method);
-		this.store.audit(null, 'sign-in-method', `Sign-in opens with ${WITH[method]}`, whoOf(a));
+		this.store.step(() => {
+			this.accounts.setPreferred(a.id, method);
+			this.store.audit(null, 'sign-in-method', `Sign-in opens with ${WITH[method]}`, whoOf(a));
+		});
 	}
 
 	/**
 	 * Confirms a change with the person's PIN (or password) again: start a deploy, stop services, change the password.
 	 * A wrong try counts toward the same five-try lock, and a lock-out ends every session of that account. Answers whose
-	 * change it is.
+	 * change it is. It comes before the step that saves the change, never in it: the wrong try is kept also when nothing
+	 * is saved.
 	 */
 	confirm(session: string | undefined, secret: string, what: string): Account {
+		this.store.apart();
 		const a = this.accountOf(session);
 		if (!a) throw new UnauthorizedException('Unlock first.');
 		if (this.lockedUntil(a)) throw new ForbiddenException('Locked after too many wrong tries.');
@@ -212,8 +236,10 @@ export class LockService {
 			this.matches(a, { pin: secret }) ||
 			this.matches(a, { password: secret })
 		) {
-			if (a.failures) this.accounts.setLock(a.id, 0, null);
-			this.tell(session as string, what);
+			this.store.step(() => {
+				if (a.failures) this.accounts.setLock(a.id, 0, null);
+				this.tell(session as string, what);
+			});
 			return a;
 		}
 		// 403, not 401: a wrong confirmation must not end the session that is still open.
@@ -233,6 +259,7 @@ export class LockService {
 	}
 
 	changePin(session: string | undefined, current: string, next: string): void {
+		this.store.apart();
 		const a = this.accountOf(session);
 		if (!a?.pin) throw new UnauthorizedException('Unlock first.');
 		if (this.lockedUntil(a)) throw new ForbiddenException('Locked after too many wrong tries.');
@@ -240,28 +267,34 @@ export class LockService {
 			this.wrongInside(a, 'pin-change-failed', 'change the PIN');
 			throw new UnauthorizedException('The current PIN is wrong.');
 		}
-		this.accounts.setPin(a.id, hashPin(next));
-		if (a.failures) this.accounts.setLock(a.id, 0, null);
-		this.store.audit(null, 'pin-changed', 'The PIN was changed', whoOf(a));
+		const hash = hashPin(next);
+		this.store.step(() => {
+			this.accounts.setPin(a.id, hash);
+			if (a.failures) this.accounts.setLock(a.id, 0, null);
+			this.store.audit(null, 'pin-changed', 'The PIN was changed', whoOf(a));
+		});
 	}
 
 	/**
 	 * A PIN chosen with a joining code (someone new, or a PIN given again): it opens the account, which then has no lock
-	 * and no password from before, and no other session of it stays open.
+	 * and no password from before, and no other session of it stays open. Part of the step that uses the code.
 	 */
 	joined(account: string, pin: string): string {
-		this.accounts.setPin(account, hashPin(pin));
-		this.accounts.setPassword(account, null);
-		this.accounts.setLock(account, 0, null);
-		this.endAccount(account);
-		return this.open('pin', null, account);
+		const hash = hashPin(pin);
+		return this.store.step(() => {
+			this.accounts.setPin(account, hash);
+			this.accounts.setPassword(account, null);
+			this.accounts.setLock(account, 0, null);
+			this.endAccount(account);
+			return this.open('pin', null, account);
+		});
 	}
 
 	lock(session: string | undefined): void {
 		const a = this.accountOf(session);
 		if (!a) return;
-		this.end(session as string);
 		this.store.audit(null, 'lock', 'The console was locked', whoOf(a));
+		this.end(session as string);
 	}
 
 	private end(session: string): void {
@@ -271,14 +304,18 @@ export class LockService {
 	}
 
 	/** Whose session it is, while it is open. */
-	accountOf(session: string | undefined): Account | null {
+	accountOf(session: string | undefined, moved?: ReadonlyMap<string, string>): Account | null {
 		if (!session || !this.valid(session)) return null;
-		return this.accounts.get((this.sessions.get(session) as Session).account);
+		const { account } = this.sessions.get(session) as Session;
+		return this.accounts.get(moved?.get(account) ?? account);
 	}
 
-	/** The session's person as the audit names them; null without an open session, or before they have a name. */
-	whoIs(session: string | undefined): Who | null {
-		const a = this.accountOf(session);
+	/**
+	 * The session's person as the audit names them; null without an open session, or before they have a name. `moved`
+	 * says which id each person has in a copy that is just coming in, before the sessions follow it (accountsMoved).
+	 */
+	whoIs(session: string | undefined, moved?: ReadonlyMap<string, string>): Who | null {
+		const a = this.accountOf(session, moved);
 		return a && whoOf(a);
 	}
 

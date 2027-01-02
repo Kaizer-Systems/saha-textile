@@ -17,11 +17,12 @@ import { ASSET_KEYS, AssetsGateway } from '@core/accounts/assets.gateway';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { shippedWords } from '@core/accounts/shipped-words.testing';
 import { runtimeConfig } from '@core/config/runtime-config';
-import { pickDay } from '@core/date-rules/day-limits.testing';
+import { pickRange } from '@core/date-rules/day-limits.testing';
 import { dayRules } from '@core/date-rules/day-rules.testing';
 import { LocationsGateway } from '@core/locations/locations.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { choose, isList } from '@shared/ui/select/select.testing';
 
 import { RecurringPage, dueThisWeek, entryAmount } from './recurring-page';
 
@@ -171,6 +172,7 @@ const lineRows = () =>
 	) as HTMLElement[];
 const enter = (control: Element | null | undefined, value: string) => {
 	const box = control as HTMLInputElement;
+	if (isList(box)) return choose(box, value);
 	box.value = value;
 	box.dispatchEvent(new Event(box instanceof HTMLSelectElement ? 'change' : 'input'));
 };
@@ -253,7 +255,7 @@ describe('the recurring entries page (R5)', () => {
 
 	it('has no rows before the entries are read', () => {
 		const { page: recurring } = mount({ recurring: vi.fn(() => of()) });
-		expect([recurring.rows(), recurring.weekCount(), recurring.ledgers()]).toEqual([[], 0, []]);
+		expect([recurring.rows(), recurring.counts(), recurring.ledgers()]).toEqual([[], undefined, []]);
 	});
 });
 
@@ -383,9 +385,8 @@ describe('adding and changing an entry', () => {
 		opened[0]?.view.detectChanges();
 		(modal('#rec_active') as HTMLInputElement).dispatchEvent(new Event('change'));
 		(modal('#rec_reverse') as HTMLInputElement).dispatchEvent(new Event('change'));
-		pickDay(modal('#rec_end'), '2027-03-31');
+		pickRange(modal('#rec_days'), '2026-05-01', '2027-03-31');
 		enter(modal('#rec_day'), '10');
-		pickDay(modal('#rec_start'), '2026-05-01');
 		await recurring.save();
 		expect(calls.updateRecurring).toHaveBeenCalledWith(
 			'r3',

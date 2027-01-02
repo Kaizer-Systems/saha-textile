@@ -16,14 +16,15 @@ import {
 import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { MongoOpsCertificateStore } from '@saha-textile/adapters-db-mongo';
 import { OpsCertificate, OpsCertificateStored } from '@saha-textile/contracts';
-import type { AuditLogRepository, OpsCertificateStore } from '@saha-textile/core-domain';
+import type { AuditLogRepository, OpsCertificateStore, TransactionManagerPort } from '@saha-textile/core-domain';
 
 import { OpsCaller, OpsTokenGuard } from './ops-token.guard';
 import { Public } from '../auth/session.guard';
 import { Returns } from '../common/returns.decorator';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import type { AppConfig } from '../config/app-config';
-import { AUDIT_LOG_REPOSITORY } from '../infra/tokens';
+import { STEPS_BY_HAND } from '../infra/steps-by-hand';
+import { AUDIT_LOG_REPOSITORY, TRANSACTION_MANAGER } from '../infra/tokens';
 import { API_TAGS } from '../openapi-tags';
 
 export const OPS_CERTIFICATE_STORE = Symbol('OpsCertificateStore');
@@ -54,6 +55,8 @@ export class OpsCertificatesController {
 	constructor(
 		@Inject(AUDIT_LOG_REPOSITORY) private readonly audit: Pick<AuditLogRepository, 'append'>,
 		@Optional() @Inject(OPS_CERTIFICATE_STORE) private readonly store: OpsCertificateStore | null = null,
+		/** Not optional where the app wires it. */
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort = STEPS_BY_HAND,
 	) {}
 
 	@Get('public')
@@ -75,25 +78,31 @@ export class OpsCertificatesController {
 		summary: "Hand over the environment's renewed public certificate",
 	})
 	async hand(@Body(new ZodValidationPipe(OpsCertificate)) body: OpsCertificate): Promise<void> {
-		if (!this.store) throw new NotFoundException();
-		const stored = await this.store.put(PUBLIC, body);
-		await this.audit.append({
-			id: `aud_${randomUUID()}`,
-			actorUserId: null,
-			targetUserId: null,
-			audience: 'system',
-			action: 'ops.certificate.store',
-			entityType: 'ops_certificate',
-			entityId: PUBLIC,
-			severity: 'info',
-			retentionTier: 'catalog_admin',
-			diffs: [],
-			// The certificate's fingerprint names it; the key never leaves the sealed row.
-			metadata: { storedAt: stored.storedAt, sha256: createHash('sha256').update(body.pem).digest('hex') },
-			requestId: null,
-			ipHash: null,
-			userAgentHash: null,
-			createdAt: stored.storedAt,
+		const store = this.store;
+		if (!store) throw new NotFoundException();
+		await this.transactions.withTransaction(async (context) => {
+			const { storedAt } = await store.put(PUBLIC, body);
+			await this.audit.append(
+				{
+					id: `aud_${randomUUID()}`,
+					actorUserId: null,
+					targetUserId: null,
+					audience: 'system',
+					action: 'ops.certificate.store',
+					entityType: 'ops_certificate',
+					entityId: PUBLIC,
+					severity: 'info',
+					retentionTier: 'catalog_admin',
+					diffs: [],
+					// The certificate's fingerprint names it; the key never leaves the sealed row.
+					metadata: { storedAt, sha256: createHash('sha256').update(body.pem).digest('hex') },
+					requestId: null,
+					ipHash: null,
+					userAgentHash: null,
+					createdAt: storedAt,
+				},
+				context,
+			);
 		});
 	}
 }

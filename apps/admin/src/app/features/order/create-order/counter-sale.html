@@ -23,6 +23,27 @@
 					</label>
 				</div>
 				<p class="help-text mb-0">{{ 'counter_switch_help' | transloco }}</p>
+				@if (desk.on() && desk.paper.books().length) {
+				<!-- Date rules, version 2, picture 3: a sale written on a leaf while the system was down. -->
+				<div class="form-check form-switch mt-3 mb-0 ps-0">
+					<label class="switch">
+						<input
+							type="checkbox"
+							id="counter_paper"
+							[checked]="desk.paper.on()"
+							(change)="desk.paper.wanted.set($any($event.target).checked)"
+						/>
+						<span class="switch-state"></span>
+					</label>
+					<label
+						class="ms-2"
+						for="counter_paper"
+					>
+						{{ 'cp_switch' | transloco }}
+					</label>
+				</div>
+				<p class="help-text mb-0">{{ 'cp_switch_help' | transloco }}</p>
+				}
 			</div>
 			@if (desk.on()) {
 			<div
@@ -30,18 +51,24 @@
 				id="counter_here"
 			>
 				@if (desk.stores().length > 1 && !desk.here.data()?.current) {
-				<select
-					class="form-select ms-sm-auto mb-1 w-auto"
+				<select2
+					class="custom-select min-w-cls keep-case d-block ms-sm-auto mb-1"
 					id="counter_store"
-					[attr.aria-label]="'counter_store' | transloco"
-					[ngModel]="desk.store()?.locationId ?? ''"
-					(ngModelChange)="desk.picked.set($event || null)"
+					[title]="'counter_store' | transloco"
+					[value]="desk.store()?.locationId ?? ''"
+					(update)="desk.picked.set($any($event.value) || null)"
 				>
-					<option value="">{{ 'counter_store_pick' | transloco }}</option>
+					<ng-option
+						value=""
+						[label]="'counter_store_pick' | transloco"
+					/>
 					@for (s of desk.stores(); track s.locationId) {
-					<option [value]="s.locationId">{{ s.name }}</option>
+					<ng-option
+						[value]="s.locationId"
+						[label]="s.name"
+					/>
 					}
-				</select>
+				</select2>
 				} @if (desk.store(); as s) {
 				<b>
 					{{ (s.sheetOpen ? 'counter_sheet_open' : 'counter_sheet_not_open') | transloco: { store: s.name } }}

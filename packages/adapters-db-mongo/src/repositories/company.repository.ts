@@ -1,13 +1,30 @@
 import { CompanyProfile, FeatureSwitches, GstRegistration } from '@saha-textile/contracts';
-import { type CompanyRepository, StaleVersionError } from '@saha-textile/core-domain';
+import {
+	type CompanyRepository,
+	StaleVersionError,
+	type TransactionContext,
+	withDetailsOf,
+} from '@saha-textile/core-domain';
 
 import { CompanyProfileModel, FeatureSwitchesModel, GstRegistrationModel } from '../models/company.model';
 import type { AggregateDoc } from '../models/purchasing.model';
+import { sessionFrom } from '../transaction-manager';
 
 const strip = (doc: AggregateDoc): Record<string, unknown> => {
 	const { _id, ...rest } = doc;
 	void _id;
 	return rest;
+};
+
+/** The profile with the names that hold today: a name written down for a later day takes over by itself. */
+const profileOf = (doc: AggregateDoc): CompanyProfile => {
+	const profile = CompanyProfile.parse(strip(doc));
+	return withDetailsOf(profile, profile.names, new Date());
+};
+/** A registration, read the same way. */
+const registrationOf = (doc: AggregateDoc): GstRegistration => {
+	const registration = GstRegistration.parse({ ...strip(doc), id: doc._id });
+	return withDetailsOf(registration, registration.names, new Date());
 };
 
 /**
@@ -21,10 +38,15 @@ async function guardedSave(
 	doc: Record<string, unknown>,
 	expectedUpdatedAt: string | null,
 	current: () => Promise<{ updatedAt: string | null; updatedBy?: string | null } | null>,
+	context?: TransactionContext,
 ): Promise<void> {
 	try {
 		const result = await model
-			.updateOne({ _id: id, updatedAt: expectedUpdatedAt }, { $set: doc }, { upsert: expectedUpdatedAt === null })
+			.updateOne(
+				{ _id: id, updatedAt: expectedUpdatedAt },
+				{ $set: doc },
+				{ upsert: expectedUpdatedAt === null, session: sessionFrom(context) },
+			)
 			.exec();
 		if (result.matchedCount === 1 || result.upsertedCount === 1) return;
 	} catch (error) {
@@ -38,37 +60,60 @@ async function guardedSave(
 	});
 }
 
+/** The step a read belongs to; without one it reads what is saved now. */
+const within = (context?: TransactionContext) => (context && sessionFrom(context)) ?? null;
+
 export class MongoCompanyRepository implements CompanyRepository {
-	async getProfile(): Promise<CompanyProfile | null> {
-		const doc = await CompanyProfileModel.findById('company').lean<AggregateDoc>().exec();
-		return doc ? CompanyProfile.parse(strip(doc)) : null;
+	async getProfile(context?: TransactionContext): Promise<CompanyProfile | null> {
+		const doc = await CompanyProfileModel.findById('company').session(within(context)).lean<AggregateDoc>().exec();
+		return doc ? profileOf(doc) : null;
 	}
 
-	saveProfile(profile: CompanyProfile, expectedUpdatedAt: string | null): Promise<void> {
-		return guardedSave(CompanyProfileModel, 'company', 'company_profile', profile, expectedUpdatedAt, () =>
-			this.getProfile(),
+	saveProfile(
+		profile: CompanyProfile,
+		expectedUpdatedAt: string | null,
+		context?: TransactionContext,
+	): Promise<void> {
+		return guardedSave(
+			CompanyProfileModel,
+			'company',
+			'company_profile',
+			profile,
+			expectedUpdatedAt,
+			() => this.getProfile(),
+			context,
 		);
 	}
 
 	async listRegistrations(): Promise<GstRegistration[]> {
 		const docs = await GstRegistrationModel.find({}).sort({ stateCode: 1, gstin: 1 }).lean<AggregateDoc[]>().exec();
-		return docs.map((doc) => GstRegistration.parse({ ...strip(doc), id: doc._id }));
+		return docs.map(registrationOf);
 	}
 
-	async getRegistration(id: string): Promise<GstRegistration | null> {
-		const doc = await GstRegistrationModel.findById(id).lean<AggregateDoc>().exec();
-		return doc ? GstRegistration.parse({ ...strip(doc), id: doc._id }) : null;
+	async getRegistration(id: string, context?: TransactionContext): Promise<GstRegistration | null> {
+		const doc = await GstRegistrationModel.findById(id).session(within(context)).lean<AggregateDoc>().exec();
+		return doc ? registrationOf(doc) : null;
 	}
 
 	async findRegistrationByGstin(gstin: string): Promise<GstRegistration | null> {
 		const doc = await GstRegistrationModel.findOne({ gstin }).lean<AggregateDoc>().exec();
-		return doc ? GstRegistration.parse({ ...strip(doc), id: doc._id }) : null;
+		return doc ? registrationOf(doc) : null;
 	}
 
-	saveRegistration(registration: GstRegistration, expectedUpdatedAt: string | null): Promise<void> {
+	saveRegistration(
+		registration: GstRegistration,
+		expectedUpdatedAt: string | null,
+		context?: TransactionContext,
+	): Promise<void> {
 		const { id, ...rest } = registration;
-		return guardedSave(GstRegistrationModel, id, 'gst_registration', rest, expectedUpdatedAt, () =>
-			this.getRegistration(id),
+		return guardedSave(
+			GstRegistrationModel,
+			id,
+			'gst_registration',
+			rest,
+			expectedUpdatedAt,
+			() => this.getRegistration(id),
+			context,
 		);
 	}
 
@@ -77,9 +122,19 @@ export class MongoCompanyRepository implements CompanyRepository {
 		return doc ? FeatureSwitches.parse(strip(doc)) : null;
 	}
 
-	saveFeatures(features: FeatureSwitches, expectedUpdatedAt: string | null): Promise<void> {
-		return guardedSave(FeatureSwitchesModel, 'features', 'feature_switches', features, expectedUpdatedAt, () =>
-			this.getFeatures(),
+	saveFeatures(
+		features: FeatureSwitches,
+		expectedUpdatedAt: string | null,
+		context?: TransactionContext,
+	): Promise<void> {
+		return guardedSave(
+			FeatureSwitchesModel,
+			'features',
+			'feature_switches',
+			features,
+			expectedUpdatedAt,
+			() => this.getFeatures(),
+			context,
 		);
 	}
 }

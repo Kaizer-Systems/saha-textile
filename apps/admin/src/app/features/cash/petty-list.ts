@@ -6,6 +6,7 @@ import type { Params } from '@angular/router';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { cashProblem } from '@core/cash/cash-refusal';
@@ -33,7 +34,16 @@ type PettyRow = PettyList['items'][number] & { [key: string]: unknown };
  */
 @Component({
 	selector: 'app-cash-petty-list',
-	imports: [NumberDirective, PageWrapper, TranslocoModule, FormsModule, Table, PeriodPicker],
+	imports: [
+		NumberDirective,
+		PageWrapper,
+		TranslocoModule,
+		FormsModule,
+		Table,
+		PeriodPicker,
+		Select2,
+		Select2OptionDirective,
+	],
 	templateUrl: './petty-list.html',
 })
 export class CashPettyListPage {
@@ -83,13 +93,13 @@ export class CashPettyListPage {
 			columns: [
 				{ title: 'cash_number', dataField: 'number', holds: 'number' },
 				{ title: 'date', dataField: 'date', holds: 'date' },
-				{ title: 'cash_box', dataField: 'boxText', holds: 'name' },
-				{ title: 'cash_expense_head', dataField: 'headText', holds: 'label' },
-				{ title: 'cash_paid_to', dataField: 'paidToText', holds: 'name' },
-				{ title: 'cash_what_for', dataField: 'whatForText', holds: 'text' },
+				{ title: 'cash_box', dataField: 'boxText', holds: 'name', html: true },
+				{ title: 'cash_expense_head', dataField: 'headText', holds: 'label', html: true },
+				{ title: 'cash_paid_to', dataField: 'paidToText', holds: 'name', html: true },
+				{ title: 'cash_what_for', dataField: 'whatForText', holds: 'text', html: true },
 				{ title: 'amount', dataField: 'amountText', holds: 'money', align: 'end' },
 				{ title: 'cash_gst', dataField: 'gstText', holds: 'money', align: 'end' },
-				{ title: 'cash_by', dataField: 'byText', holds: 'person' },
+				{ title: 'cash_by', dataField: 'byText', holds: 'person', html: true },
 			],
 			data: (page?.items ?? []).map((row) => {
 				const gst = row.gst ? row.gst.cgstPaise + row.gst.sgstPaise + row.gst.igstPaise : null;

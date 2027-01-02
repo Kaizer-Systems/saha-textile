@@ -1,3 +1,5 @@
+import { lostCodeOf } from '@saha-textile/http-transport';
+
 import { dateSaid } from '@core/date-rules/date-refusal';
 import {
 	apiIssueParams,
@@ -27,14 +29,20 @@ import type { TranslocoService } from '@jsverse/transloco';
  *   and by how much (left out for a box still to be counted blind);
  * - `cash_payment_over_limit` → a payment in cash above the day's income-tax limit for one person, or for several paid
  *   with one press, still to be answered (an exception, or paid anyway); `cash_exception_not_offered` → an answer that day's list does not hold;
+ * - `cash_sheet_shut` → cash of a day whose cash sheet is closed, that doesn't fit it, when the person closed the window
+ *   that asks for a reason (`CashSheetReasonInterceptor`); `cash_sheet_shut_ask` → the same for someone who may not manage
+ *   cash: who may, when there is someone, and never how much is short or over;
  * - `payment_needs_a_cash_ledger`, `payment_needs_a_bank_ledger` → a payment from a ledger that is not cash, or not a
  *   bank; `payment_choose_bank_ledger` → the books have several banks and none was named;
  * - `tds_…`, `income_tax_year_not_installed` → the TDS deducted from a payment, wherever it is paid (a supplier's bill, an
  *   expense bill, a self-invoice): the words of Accounts › TDS payable;
  * - `number_…`, `series_full` → a document that could not be given its number, whatever it is: the words of Settings ›
  *   Document numbering;
+ * - `opening_year_closed` → opening balances, however they are entered, once the first year of the books is closed: the
+ *   words of a business's opening balances;
  * - `documents_unavailable`, `document_format_missing` → a document that could not be drawn, whatever it is: the words of
- *   Settings › Document formats.
+ *   Settings › Document formats;
+ * - `once_…` → a form that was saved already (with the number it was given), is still being saved, or sent no once-only key.
  */
 export function booksRefusalKey(
 	message: string,
@@ -73,6 +81,13 @@ export function booksRefusalKey(
 				limit: rupees(Number(values['limitINR'] ?? 0)),
 			},
 		};
+	if (message === 'cash_sheet_shut' || message === 'cash_sheet_shut_ask') {
+		const names = String(values['names'] ?? '');
+		return {
+			key: `books_${message}_${values['way'] === 'in' ? 'in' : 'out'}${names ? '_names' : ''}`,
+			params: { day: shortDate(String(values['day'] ?? '')), names },
+		};
+	}
 	if (/^(cash_exception_not_offered|payment_needs_a_(cash|bank)_ledger|payment_choose_bank_ledger)$/.test(message))
 		return { key: `books_${message}`, params: {} };
 	const role = /^voucher_problem:role_(not_mapped|ambiguous):(.+)$/.exec(message);
@@ -88,8 +103,16 @@ export function booksRefusalKey(
 		return { key: `tds_problem_${message}`, params: tdsValues(values) };
 	if (/^(number_already_issued|number_year_unknown|numbering_settings_unreadable|series_full)$/.test(message))
 		return { key: `doc_numbering_err_${message}`, params: numberValues(values) };
+	if (message === 'opening_year_closed') return { key: 'po_problem_opening_year_closed', params: {} };
 	if (/^(documents_unavailable|document_format_missing)$/.test(message))
 		return { key: `docf_problem_${message}`, params: {} };
+	if (/^once_[a-z_]+$/.test(message)) {
+		const { number } = values;
+		// A caller that hands on the code alone has no number to name.
+		if (message === 'once_saved_already' && number === undefined)
+			return { key: 'refused_once_saved_already_unnumbered', params: {} };
+		return { key: `refused_${message}`, params: number === undefined ? {} : { number: String(number) } };
+	}
 	return null;
 }
 
@@ -110,6 +133,12 @@ function numberValues({ number, day }: Readonly<Record<string, string | number>>
 export interface RefusalWords {
 	key: string;
 	params: Record<string, string>;
+}
+
+/** That no answer came, and what to do, for a page that keeps what it says as a word key; null when there was an answer. */
+export function lostWords(error: unknown): RefusalWords | null {
+	const key = lostCodeOf(error);
+	return key && { key, params: {} };
 }
 
 /** A code as the services write them (`bank_account_off`, `voucher_problem:period_locked`), never a sentence. */
@@ -136,10 +165,10 @@ export function apiSentence(error: unknown, failed: string): string {
 }
 
 /**
- * A refused step in the reader's words: a day that may not be used, with the days that work; else the screen's own
- * (`<prefix><code>`, or the key `named` gives the code), else the books' (a locked month, no ledger for a role, cash
- * that is not there), else a record that isn't there or is at a location the reader doesn't have, else `failed` (left
- * empty by a caller that has other words to try). The values a refusal carries are written as the screens write theirs
+ * A failed step in the reader's words: that no answer came, and what to do; a day that may not be used, with the days that
+ * work; else the screen's own (`<prefix><code>`, or the key `named` gives the code), else the books' (a locked month, no
+ * ledger for a role, cash that is not there), else a record that isn't there or is at a location the reader doesn't have,
+ * else `failed` (left empty by a caller that has other words to try). The values a refusal carries are written as the screens write theirs
  * (`refusalValues`). A code is never shown: `pnpm check:refusal-words` keeps the words of every code the accounts
  * services can send.
  */
@@ -149,8 +178,8 @@ export function refusalWords(
 	translate: (key: string, params?: Record<string, string>) => string,
 	{ named = {}, failed = `${prefix}failed` }: { named?: Readonly<Record<string, string>>; failed?: string } = {},
 ): RefusalWords {
-	const day = dateSaid(error, translate);
-	if (day) return day;
+	const first = lostWords(error) ?? dateSaid(error, translate);
+	if (first) return first;
 	const full = refusalCode(error);
 	if (full === 'failed') return { key: failed, params: {} };
 	const values = apiIssueParams(error);

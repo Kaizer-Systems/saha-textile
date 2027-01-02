@@ -119,6 +119,7 @@ function setup(
 	const ledger = {
 		post,
 		reverseByKey,
+		ledgerName: async (id: string | null) => (id ? `${id} by name` : null),
 		chart: async () => ({
 			groups: [{ id: 'grp_bank_accounts', systemKey: 'bank_accounts', roles: [], parentId: null }],
 			ledgers: [...banks, { id: 'led_rent', groupId: 'grp_x', active: true, systemKey: 'rent', roles: [] }],
@@ -153,17 +154,26 @@ function setup(
 				return entry;
 			},
 		),
-		// As the purchases page reverses a payment: its voucher is cancelled with it.
-		reversePayment: vi.fn(async (_entry: string, paymentId: string, reason: string, by: string | null) => {
-			const paper = [...vouchers.values()].find((v) => v.supplierPaymentId === paymentId) as PaymentVoucher;
-			vouchers.set(paper.id, {
-				...paper,
-				status: 'cancelled',
-				cancelledBy: by,
-				cancelReason: reason,
-				reversalVoucherId: 'jv_back',
-			});
-		}),
+		// As the purchases page reverses a payment: its voucher is cancelled with it, and what the caller saves with it.
+		reversePayment: vi.fn(
+			async (
+				_entry: string,
+				paymentId: string,
+				reason: string,
+				by: string | null,
+				alongside: (context: object) => Promise<void>,
+			) => {
+				const paper = [...vouchers.values()].find((v) => v.supplierPaymentId === paymentId) as PaymentVoucher;
+				vouchers.set(paper.id, {
+					...paper,
+					status: 'cancelled',
+					cancelledBy: by,
+					cancelReason: reason,
+					reversalVoucherId: 'jv_back',
+				});
+				await alongside({ session: 'reversal' });
+			},
+		),
 	};
 	const service = payingCash(
 		new SelfInvoicesService(
@@ -254,7 +264,7 @@ function setup(
 			dayChecks(),
 		),
 	);
-	return { service, invoices, vouchers, log, post, reverseByKey, purchases, raced, ledger };
+	return { service, invoices, vouchers, log, post, reverseByKey, purchases, raced, ledger, suppliers };
 }
 
 const issueOne = async (s: ReturnType<typeof setup>, patch: Record<string, unknown> = {}, now = NOW) => {
@@ -360,10 +370,8 @@ describe('a reverse-charge supply (D2)', () => {
 		await expect(s.service.create(write({ receivedOn: '2024-10-01' }) as never, owner, NOW)).rejects.toThrow(
 			'not_on_reverse_charge_list',
 		);
-		expect(s.log).toHaveBeenCalledWith('adm_owner', 'selfInvoice.create', 'selfInvoice', draft.id, [], {
-			supplier: 'Bose Properties',
-			what: 'Rent of the shop (commercial property)',
-		});
+		const said = { supplier: 'Bose Properties', what: 'Rent of the shop (commercial property)' };
+		expect(s.log).toHaveBeenCalledWith('adm_owner', 'selfInvoice.create', 'selfInvoice', draft.id, [], said, {});
 	});
 
 	it('saves changes to a draft with what changed, and refuses a stale page or an issued one', async () => {
@@ -376,10 +384,12 @@ describe('a reverse-charge supply (D2)', () => {
 			NOW,
 		);
 		expect([saved.version, saved.taxINR, saved.createdAt]).toEqual([1, 2_500, NOW.toISOString()]);
-		expect(s.log).toHaveBeenLastCalledWith('adm_owner', 'selfInvoice.save', 'selfInvoice', draft.id, [
+		const changes = [
 			{ field: 'what', before: 'Rent of the shop (commercial property)', after: 'Goods transport agency' },
 			{ field: 'taxable', before: 60_000, after: 50_000 },
-		]);
+		];
+		const line = ['adm_owner', 'selfInvoice.save', 'selfInvoice', draft.id, changes, {}, {}];
+		expect(s.log).toHaveBeenLastCalledWith(...line);
 		await expect(s.service.save(draft.id, write({ version: 0 }) as never, owner, NOW)).rejects.toThrow(
 			'self_invoice_changed',
 		);
@@ -393,6 +403,33 @@ describe('a reverse-charge supply (D2)', () => {
 		await expect(s.service.get('si_none')).rejects.toMatchObject(gone('self_invoice_not_found'));
 	});
 
+	it('makes and issues a new one in one step, with its two lines', async () => {
+		const s = setup();
+		const issued = await s.service.createIssued(write() as never, owner, NOW);
+		expect(issued).toMatchObject({
+			number: 'SI/26-27/000001',
+			status: 'issued',
+			date: '2026-11-21',
+			version: 1,
+			createdBy: 'adm_owner',
+			issuedBy: 'adm_owner',
+		});
+		expect([...s.invoices.values()]).toEqual([issued]);
+		const said = { supplier: 'Bose Properties', what: 'Rent of the shop (commercial property)' };
+		expect(s.log.mock.calls).toEqual([
+			['adm_owner', 'selfInvoice.create', 'selfInvoice', issued.id, [], said, {}],
+			[
+				'adm_owner',
+				'selfInvoice.issue',
+				'selfInvoice',
+				issued.id,
+				[],
+				{ number: 'SI/26-27/000001', late: false },
+				{},
+			],
+		]);
+	});
+
 	it('deletes a draft only', async () => {
 		const s = setup();
 		const draft = await s.service.create(write() as never, owner, NOW);
@@ -400,6 +437,30 @@ describe('a reverse-charge supply (D2)', () => {
 		expect(s.invoices.has(draft.id)).toBe(false);
 		s.invoices.set('si_gone', { ...draft, id: 'si_gone' });
 		await expect(s.service.remove('si_gone', owner)).rejects.toBeInstanceOf(ConflictException);
+	});
+
+	it('takes the supplier’s details of the moment it is issued, whatever the draft was saved with', async () => {
+		const s = setup();
+		const draft = await s.service.create(write() as never, owner, NOW);
+		s.invoices.set(draft.id, { ...draft, supplierGstin: '19AAAPB1234C1Z5' });
+		const now = vi.spyOn(s.suppliers, 'findById');
+		const issue = () => s.service.issue(draft.id, draft.version, owner, NOW);
+		// Registered since: this service from them takes their own bill, as the form would say.
+		now.mockResolvedValueOnce(supplier('sup_bose', { gstin: '19AAAPB1234C1Z5' }));
+		await expect(issue()).rejects.toThrow('supplier_has_gstin');
+		now.mockResolvedValueOnce(null);
+		await expect(issue()).rejects.toMatchObject(gone('supplier_not_found'));
+		expect(s.post).not.toHaveBeenCalled();
+		const address = { line: '4 Example Road', city: 'Patna', pin: '800001' };
+		now.mockResolvedValueOnce(supplier('sup_bose', { legalName: 'Bose Estates', stateCode: '10', address }));
+		const issued = await issue();
+		expect(issued).toMatchObject({
+			...{ supplierName: 'Bose Estates', supplierAddress: '4 Example Road, Patna 800001' },
+			...{ supplierStateCode: '10', interState: true, cgstINR: 0, sgstINR: 0, igstINR: 10_800, totalINR: 70_800 },
+		});
+		expect(issued).not.toHaveProperty('supplierGstin');
+		expect(s.post).toHaveBeenCalledOnce();
+		expect((s.post.mock.calls as unknown[][])[0]?.[0]).toMatchObject({ about: { party: 'Bose Estates' } });
 	});
 
 	it('issues it with an SI number, posts through roles, and flags one made after the 30 days', async () => {
@@ -544,15 +605,24 @@ describe('paying it: a payment voucher (D3)', () => {
 		});
 		const second = await s.service.issue(draft.id, 0, owner, NOW, 'Another van on the 18th');
 		expect(second.status).toBe('issued');
-		expect(s.log).toHaveBeenLastCalledWith('adm_owner', 'selfInvoice.issue', 'selfInvoice', draft.id, [], {
-			number: second.number,
-			late: false,
-			besides: first.number,
-			reason: 'Another van on the 18th',
-			date: second.receivedOn,
-			// Received on 1 November, issued on the 21st: later than the supplier's papers may be keyed.
-			keyedLate: 20,
-			lateKind: 'supplierBills',
+		expect(s.log).toHaveBeenLastCalledWith(
+			'adm_owner',
+			'selfInvoice.issue',
+			'selfInvoice',
+			draft.id,
+			[],
+			{
+				number: second.number,
+				late: false,
+				besides: first.number,
+				reason: 'Another van on the 18th',
+			},
+			{},
+		);
+		// Received on 1 November, issued on the 21st: the books' own line of the log says so.
+		expect((s.post.mock.calls as unknown[][]).at(-1)?.[0]).toMatchObject({
+			stamp: { date: second.receivedOn, keyedLate: 20, kind: 'supplierBills' },
+			about: { party: second.supplierName },
 		});
 	});
 
@@ -667,6 +737,8 @@ describe('paying an ordinary supplier bill (D4, decision D5)', () => {
 			supplierPaymentId: 'pay_1',
 			reverseChargeTaxINR: null,
 			journalVoucherId: null,
+			// As the supplier's record says now; the entry was made under another name.
+			payeeName: 'Bose Properties',
 			payeeAddress: 'KB Basu Road, Barasat 700124',
 		});
 		const unknown = await s.service.payPurchaseEntry(
@@ -675,7 +747,7 @@ describe('paying an ordinary supplier bill (D4, decision D5)', () => {
 			undefined,
 			NOW,
 		);
-		expect([unknown.voucher.payeeAddress, unknown.voucher.createdBy]).toEqual(['', null]);
+		expect(unknown.voucher).toMatchObject({ payeeName: 'Nadia Weavers Co-op', payeeAddress: '', createdBy: null });
 		await expect(
 			s.service.payPurchaseEntry(
 				'pe_lost',
@@ -735,18 +807,20 @@ describe('prints and routes', () => {
 		);
 		expect(paymentVoucherData(voucher, seller).values).toMatchObject({
 			against: 'SI/26-27/000001',
-			method: 'Bank transfer',
+			method: 'Bank transfer, from led_bank0 by name',
 			rcmTax: '₹10,800.00 paid by us under reverse charge',
 		});
 		const plain = paymentVoucherData(
-			{ ...voucher, reverseChargeTaxINR: null, reference: null, mode: 'cheque' },
+			{ ...voucher, reverseChargeTaxINR: null, reference: null, mode: 'cheque', paidFromName: null },
 			seller,
 		);
 		expect([plain.values['rcmTax'], plain.values['reference'], plain.values['method']]).toEqual(['', '', 'Cheque']);
 		// The bank it left from prints beside the way it was paid.
-		expect(paymentVoucherData(voucher, seller, null, 'SBI current').values['method']).toBe(
-			'Bank transfer, from SBI current',
-		);
+		const from = (paidFromName: string | undefined, today: string) =>
+			paymentVoucherData({ ...voucher, paidFromName }, seller, null, today).values['method'];
+		expect(from(undefined, 'SBI current')).toBe('Bank transfer, from SBI current');
+		// By the name it was issued with, whatever the ledger is called since.
+		expect(from('HDFC current', 'HDFC main account')).toBe('Bank transfer, from HDFC current');
 		expect([plain.values['billAmount'], plain.values['tdsDeducted']]).toEqual(['', '']);
 		// Revision 6, C4: with TDS, the bill it settles and the TDS with its section, rate and base.
 		const tds = paymentVoucherData({ ...voucher, amountINR: 41_200, tdsINR: 800 }, seller, {
@@ -819,6 +893,7 @@ describe('prints and routes', () => {
 		await routes.remove(made.id, owner);
 		expect((await routes.get(issued.id)).id).toBe(issued.id);
 		const second = await routes.issue(draft.id, { version: 0 }, owner);
+		expect((await routes.createIssued(write({ forMonth: '2026-10' }) as never, owner)).status).toBe('issued');
 		expect(
 			(
 				await routes.pay(
@@ -884,13 +959,17 @@ describe('prints and routes', () => {
 			id: issued.id,
 			locationId: latest.locationId,
 			registrationId: latest.gstRegistrationId,
-			issuedAt: latest.createdAt,
+			issuedAt: latest.issuedAt,
+			day: latest.date,
 		});
+		// A draft's print is no issued paper: its details are today's, and none are kept.
+		expect(formats.sellerOf.mock.calls[1]?.[0]).toMatchObject({ id: fresh.id, issuedAt: null });
 		expect(formats.sellerOf).toHaveBeenLastCalledWith({
 			doc: 'paymentVoucher',
 			id: voucher.id,
 			locationId: voucher.locationId,
 			issuedAt: voucher.createdAt,
+			day: voucher.date,
 		});
 		// Records from before locations were kept: the default stock location's details.
 		const bare = { printed: async () => undefined };
@@ -1001,7 +1080,23 @@ describe('cancelling a payment voucher', () => {
 			},
 		);
 		const done = await s.service.cancelPaymentVoucher(voucher.id, { reason: 'Wrong bill' }, owner, NOW);
-		expect(s.purchases.reversePayment).toHaveBeenCalledWith('pe_31', 'pay_1', 'Wrong bill', 'adm_owner');
+		expect(s.purchases.reversePayment).toHaveBeenCalledWith(
+			'pe_31',
+			'pay_1',
+			'Wrong bill',
+			'adm_owner',
+			expect.any(Function),
+		);
+		// The line is written in the reversal's own transaction, whose context it is given.
+		expect(s.log).toHaveBeenLastCalledWith(
+			'adm_owner',
+			'paymentVoucher.cancel',
+			'paymentVoucher',
+			voucher.id,
+			[{ field: 'status', before: 'paid', after: 'cancelled' }],
+			{ reason: 'Wrong bill' },
+			{ session: 'reversal' },
+		);
 		expect(done).toMatchObject({
 			status: 'cancelled',
 			cancelledBy: 'adm_owner',
@@ -1048,9 +1143,9 @@ describe('a self-invoice’s files (brief 26 revision 10, H6)', () => {
 		const issued = await issueOne(s);
 		const saved = await s.service.attach(issued.id, { attachments: files, version: issued.version }, owner);
 		expect(saved).toMatchObject({ attachments: files, updatedBy: 'adm_owner' });
-		expect(s.log).toHaveBeenCalledWith('adm_owner', 'selfInvoice.attachments', 'selfInvoice', issued.id, [], {
-			files: ['rent-receipt.pdf'],
-		});
+		const said = { files: ['rent-receipt.pdf'] };
+		const line = ['adm_owner', 'selfInvoice.attachments', 'selfInvoice', issued.id, [], said, {}];
+		expect(s.log).toHaveBeenCalledWith(...line);
 		expect(await s.service.attachmentLinks(issued.id)).toEqual([{ ...files[0], url: 'https://cdn/ma_1' }]);
 		const other = await s.service.create(write() as never, owner, NOW);
 		expect(await s.service.attachmentLinks(other.id)).toEqual([]);

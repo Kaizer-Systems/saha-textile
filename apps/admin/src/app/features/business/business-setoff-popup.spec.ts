@@ -13,6 +13,7 @@ import { dayRules } from '@core/date-rules/day-rules.testing';
 
 import { BusinessSetOffPopup, oldestFirst } from './business-setoff-popup';
 import { setOffProblem } from './business-setoff-words';
+import { customerTdsSections } from './customer-tds.testing';
 
 import type { Business, SetOffChoices } from '@saha-textile/contracts';
 
@@ -91,6 +92,7 @@ function popup(answer: () => Observable<SetOffChoices> = () => of(choices())) {
 			{ provide: NgbActiveModal, useValue: modal },
 			{ provide: NgbModal, useValue: modals },
 			{ provide: TranslocoService, useValue: { translate } },
+			customerTdsSections(),
 		],
 	});
 	TestBed.overrideComponent(BusinessSetOffPopup, { set: { imports: [], template: '' } });
@@ -383,12 +385,16 @@ describe('a set-off that is refused', () => {
 		c.setTheirTds('140');
 		expect([c.limit(), c.amount(), c.afterUs(), c.afterThem()]).toEqual([6_860, '6860', 0, 2_140]);
 		expect([amounts(c, 'orders'), amounts(c, 'bills')]).toEqual([['3000', '4000'], ['6860']]);
-		c.theirSection.set('194C');
+		await vi.waitFor(() => {
+			TestBed.tick();
+			expect(c.theirTdsUnder.saved()).not.toBeNull();
+		});
+		c.theirTdsUnder.pick('contractor_other_payment');
 		await c.save();
 		expect(gateway.recordSetOff.mock.calls[0]?.[1]).toMatchObject({
 			amountINR: 6_860,
 			tds: null,
-			tdsDeducted: { amountINR: 140, section: '194C' },
+			tdsDeducted: { amountINR: 140, section: '393', key: 'contractor_other_payment' },
 		});
 		// A typed amount that still fits stays; both sides' TDS settle beside it.
 		c.setAmount('1000');

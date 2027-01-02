@@ -156,7 +156,9 @@
 				[value]="contactTarget() ?? ''"
 				(update)="chooseContact($event)"
 			/>
-			<p class="help-text mt-2">{{ 'mailbox_contact_help' | transloco }}</p>
+			<p class="help-text mt-2">
+				{{ (contactAddress() ? 'mailbox_contact_always_help' : 'mailbox_contact_help') | transloco }}
+			</p>
 		</app-form-fields>
 	</div>
 </app-page-wrapper>

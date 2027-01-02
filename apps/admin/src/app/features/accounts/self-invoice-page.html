@@ -126,6 +126,9 @@
 					<div class="title-header">
 						<h5>{{ 'si_payment_vouchers' | transloco }}</h5>
 					</div>
+					@if (vouchers.isLoadingError()) {
+					<app-read-failed (again)="vouchers.refetch()" />
+					} @else {
 					<!-- B9-HIST: columns sized to what they hold (`holds-…`), so a voucher number stays on one line. -->
 					<div class="table-responsive datatable-wrapper border-table">
 						<table class="all-package theme-table no-footer table">
@@ -164,7 +167,7 @@
 									</td>
 									<td class="text-end text-nowrap">{{ inr(s.amountINR) }}</td>
 								</tr>
-								} @if (!vouchers.data()?.length && !invoice.data()?.businessSetOffs?.length) {
+								} @if (vouchers.data()?.length === 0 && !invoice.data()?.businessSetOffs?.length) {
 								<tr>
 									<td
 										colspan="5"
@@ -177,6 +180,7 @@
 							</tbody>
 						</table>
 					</div>
+					}
 				</div>
 			</div>
 			<div class="card">
@@ -197,7 +201,7 @@
 				<div class="card-body">
 					<app-attachments-box
 						idPrefix="si"
-						[files]="files.data() ?? []"
+						[files]="keptFiles()"
 						[readOnly]="si.status === 'cancelled'"
 						(changed)="keepFiles(si, $event)"
 					/>
@@ -270,7 +274,7 @@
 				<span>{{ 'si_pay_voucher_note' | transloco }}</span>
 			</div>
 			<div class="row g-2">
-				<div class="col-md-4">
+				<div class="col-md-6">
 					<label
 						class="form-label-title"
 						for="si_pay_amount"
@@ -290,7 +294,7 @@
 						/>
 					</div>
 				</div>
-				<div class="col-md-4">
+				<div class="col-md-6">
 					<label
 						class="form-label-title"
 						for="si_pay_paid_on"
@@ -307,23 +311,28 @@
 						#payDay
 					/>
 				</div>
-				<div class="col-md-4">
+				<div class="col-md-6">
 					<label
 						class="form-label-title"
 						for="si_pay_mode"
+						id="si_pay_mode_label"
 					>
 						{{ 'payment_how' | transloco }}
 					</label>
-					<select
-						class="form-select"
+					<select2
+						class="custom-select keep-case"
 						id="si_pay_mode"
-						[ngModel]="mode()"
-						(ngModelChange)="mode.set($event)"
+						ariaLabelledby="si_pay_mode_label"
+						[value]="mode()"
+						(update)="mode.set($any($event.value))"
 					>
 						@for (m of modes; track m) {
-						<option [value]="m">{{ 'payment_mode_' + m | transloco }}</option>
+						<ng-option
+							[value]="m"
+							[label]="'payment_mode_' + m | transloco"
+						/>
 						}
-					</select>
+					</select2>
 				</div>
 				<div class="col-md-6">
 					<label
@@ -346,20 +355,28 @@
 					<label
 						class="form-label-title"
 						for="si_pay_from"
+						id="si_pay_from_label"
 					>
 						{{ 'cn_refund_from' | transloco }}
 					</label>
-					<select
-						class="form-select"
+					<select2
+						class="custom-select keep-case"
 						id="si_pay_from"
-						[ngModel]="paidFrom()"
-						(ngModelChange)="paidFrom.set($event)"
+						ariaLabelledby="si_pay_from_label"
+						[value]="paidFrom()"
+						(update)="paidFrom.set($any($event.value))"
 					>
-						<option value="">—</option>
+						<ng-option
+							value=""
+							label="—"
+						/>
 						@for (l of payFrom(); track l.id) {
-						<option [value]="l.id">{{ l.name }}</option>
+						<ng-option
+							[value]="l.id"
+							[label]="l.name"
+						/>
 						}
-					</select>
+					</select2>
 				</div>
 				}
 			</div>

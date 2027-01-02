@@ -16,7 +16,6 @@ import {
 	type StockMovementPort,
 	type StockReadRepository,
 	type TransactionContext,
-	booksClosedProblem,
 	describeUnits,
 	entryPaymentStatus,
 	formatRupees,
@@ -124,12 +123,9 @@ export class PurchaseReturnUndoService {
 		mayPost = false,
 	): Promise<PurchaseReturnUndoChecks> {
 		const voucher = await this.ledger.voucherByKey(`purchaseReturn:${doc.id}`);
-		const settings = await this.support.settings();
 		// The registration the debit note's entry posted under; a filed GSTR-3B or CMP-08 for the month locks it.
 		const registration = voucher?.lines[0]?.gstRegistrationId ?? null;
-		const booksOpen =
-			!booksClosedProblem([on], settings.booksClosedUpTo) &&
-			(await this.ledger.dayOpenFor(on, 'purchaseReturn', registration, mayPost));
+		const booksOpen = await this.ledger.dayOpenFor(on, 'purchaseReturn', registration, mayPost);
 		const settled = doc.status === 'settled' || doc.settledINR > 0 || doc.settlements.length > 0;
 		const layerFound = !movedStock(doc) || doc.lines.every((line) => layers.has(line.lineId));
 		return {
@@ -196,7 +192,7 @@ export class PurchaseReturnUndoService {
 				: (doc.locationId ?? null);
 		const name = await this.support.nameOf(actor);
 		const now = new Date().toISOString();
-		const saved = await this.support.guardStale(() =>
+		return this.support.guardStale(() =>
 			this.support.inTransaction(async (context) => {
 				if (movedStock(doc)) await this.stockBack(doc, write.how, on, arrivedAt, layers, actor, now, context);
 				const voucher = await this.ledger.voucherByKey(`purchaseReturn:${doc.id}`, context);
@@ -251,15 +247,11 @@ export class PurchaseReturnUndoService {
 					},
 					context,
 				);
+				if (movedStock(doc))
+					await this.searchOutbox?.request([...new Set(doc.lines.map((line) => line.productId))], new Date());
 				return { ...next, version };
 			}),
 		);
-		if (movedStock(doc)) {
-			await this.searchOutbox
-				?.request([...new Set(doc.lines.map((line) => line.productId))], new Date())
-				.catch(() => undefined);
-		}
-		return saved;
 	}
 
 	/**
@@ -277,10 +269,10 @@ export class PurchaseReturnUndoService {
 		now: string,
 		context: TransactionContext,
 	): Promise<void> {
-		const hold = how === 'never_left' && doc.holdId ? await this.holds.findById(doc.holdId) : null;
-		// Sending took the pieces out of the hold: all it held when that closed it, else just this return's.
-		const closed = hold?.status === 'returned';
-		let closedLeft = closed ? (hold as NonNullable<typeof hold>).quantity : 0;
+		// Read in the step: a release, a write-off or another return may be taking from it at this moment.
+		const hold = how === 'never_left' && doc.holdId ? await this.holds.findById(doc.holdId, context) : null;
+		// Sending took the whole of each of its lines out of the hold, so the whole of each goes back into it.
+		let backOnHold = 0;
 		for (const line of doc.lines) {
 			// Never left needs every layer still there (refused before this); came back only takes its age from them.
 			const left = layers.get(line.lineId) ?? [];
@@ -315,11 +307,8 @@ export class PurchaseReturnUndoService {
 					context,
 					on,
 				);
-			let toHold = 0;
-			if (hold?.variantId === line.variantId) {
-				toHold = closed ? Math.min(closedLeft, line.quantity) : line.quantity;
-				closedLeft -= closed ? toHold : 0;
-			}
+			const toHold = hold?.variantId === line.variantId ? line.quantity : 0;
+			backOnHold += toHold;
 			await this.movement.move(
 				{
 					variantId: line.variantId,
@@ -343,13 +332,10 @@ export class PurchaseReturnUndoService {
 			);
 		}
 		if (hold) {
-			const back = doc.lines
-				.filter((line) => line.variantId === hold.variantId)
-				.reduce((sum, line) => sum + line.quantity, 0);
+			// A hold that closed since (its other pieces went back, were released or written off) opens again with these.
+			const still = hold.status === 'open' ? hold.quantity : 0;
 			await this.holds.save(
-				closed
-					? { ...hold, status: 'open', closedAt: null, closedBy: null }
-					: { ...hold, quantity: hold.quantity + back },
+				{ ...hold, quantity: still + backOnHold, status: 'open', closedAt: null, closedBy: null },
 				context,
 			);
 		}

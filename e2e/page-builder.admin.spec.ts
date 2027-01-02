@@ -118,6 +118,8 @@ test.describe('Page Builder Go Live (step 7)', () => {
 	test('the checks, the speed budget, then a schedule that shows on Home and is cancelled (E1, E2, P6, A1)', async ({
 		page,
 	}) => {
+		// A Go Live, two calendars and a cancel in one case: 33 to 53 s on CI's machines (2 Jan).
+		test.setTimeout(120_000);
 		await page.goto(`${ADMIN}/page-builder/home/layouts/${LAYOUT}`);
 		await expect(page.locator('#pb_save_state')).toBeVisible();
 		await page.locator('#pb_go_live').click();

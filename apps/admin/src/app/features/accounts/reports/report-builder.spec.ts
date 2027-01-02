@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { ApplicationRef, TemplateRef, signal, type EmbeddedViewRef } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, Router, convertToParamMap, provideRouter } from '@angular/router';
@@ -16,6 +17,7 @@ import { downloadCsv } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { accountsRange } from '@features/accounts/accounts-period';
+import { choose, chosenIn, isList, isOff, listsNamed, optionsOf } from '@shared/ui/select/select.testing';
 
 import {
 	FILTER_OPS,
@@ -43,6 +45,7 @@ const settle = async (fixture: { whenStable: () => Promise<unknown>; detectChang
 		fixture.detectChanges();
 	}
 };
+const nobodyHasIt = new HttpErrorResponse({ status: 404 });
 const refusal = (code: string) => ({ error: { issues: [{ code, message: code }] } });
 
 const field = (key: string, type: string, summable = false) => ({ key, type, summable });
@@ -193,6 +196,7 @@ const el = (fixture: { nativeElement: HTMLElement }, selector: string) =>
 const all = (root: { nativeElement: HTMLElement } | Element, selector: string) =>
 	[...('nativeElement' in root ? root.nativeElement : root).querySelectorAll(selector)] as HTMLElement[];
 const pick = (control: HTMLElement | null | undefined, value: string, event = 'change') => {
+	if (isList(control)) return choose(control, value);
 	(control as HTMLInputElement).value = value;
 	(control as HTMLInputElement).dispatchEvent(new Event(event));
 };
@@ -223,14 +227,39 @@ describe('a report’s cells and filters', () => {
 	});
 
 	it('writes the table as a spreadsheet: money in rupees, nothing kept as nothing, and the totals last', () => {
-		expect(tableCsv(TABLE as never, (key) => `[${key}]`)).toEqual({
+		expect(tableCsv(TABLE as never, (key) => `[${key}]`, {})).toEqual({
 			header: ['[number]', '[date]', '[taxable]'],
 			rows: [
 				['INV/26-27/000001', '2026-11-02', 1_180],
 				['INV/26-27/000002', null, -50],
 				[null, null, 1_130],
 			],
+			cut: { total: { sums: [2] } },
 		});
+	});
+
+	it('keeps the first grouping’s rows in one file, and adds up in a part only what adds up', () => {
+		const table = {
+			columns: [
+				{ key: 'city', type: 'text' },
+				{ key: 'month', type: 'date' },
+				{ key: 'taxable', type: 'money' },
+				{ key: 'total', type: 'money' },
+				{ key: 'marginPct', type: 'percent' },
+			],
+			rows: [
+				['Kolkata', '2026-11', 100, 300, 12.5],
+				['Kolkata', '2026-12', 100, 100, 10],
+				[null, '2026-12', 50, 50, 5],
+			],
+			totals: [null, null, 250, 150, 10],
+		};
+		const cutOf = (spec: Parameters<typeof tableCsv>[2]) => tableCsv(table as never, String, spec).cut;
+		expect(cutOf({ groupBy: ['city', 'month'], aggregates: { total: 'avg' } })).toEqual({
+			groups: ['Kolkata', 'Kolkata', 'null'],
+			total: { sums: [2] },
+		});
+		expect(cutOf({ groupBy: ['city'], aggregates: {} })).toEqual({ total: { sums: [2, 3] } });
 	});
 });
 
@@ -327,7 +356,7 @@ describe('choosing what the report shows', () => {
 
 	it('adds a column not yet chosen, and removes one from the totals, groups and sort too', async () => {
 		const { fixture, page } = await builder();
-		const options = () => all(fixture, '#report_add_column option').map((o) => (o as HTMLOptionElement).value);
+		const options = () => optionsOf(el(fixture, '#report_add_column')).map((o) => o.value);
 		expect(options()).toEqual(['', 'tax', 'margin', 'lines']);
 		pick(el(fixture, '#report_add_column'), 'margin');
 		page.addColumn('');
@@ -335,6 +364,8 @@ describe('choosing what the report shows', () => {
 		expect(page.columns()).toEqual(['number', 'date', 'customer', 'city', 'taxable', 'margin']);
 		await settle(fixture);
 		expect(options()).toEqual(['', 'tax', 'lines']);
+		// The list starts again for the next column.
+		expect(chosenIn(el(fixture, '#report_add_column'))).toBe('');
 		page.totals.set(['taxable']);
 		page.groupBy.set(['city', 'taxable']);
 		page.sort.set({ field: 'taxable', direction: 'asc' });
@@ -359,14 +390,14 @@ describe('choosing what the report shows', () => {
 		expect(page.spec().filters).toEqual([]);
 		// The first condition's row (the row above it says how the conditions join).
 		const row = () =>
-			all(card(fixture, 'report_step_filters'), '.d-flex').filter((d) =>
-				d.querySelector('select[aria-label="report_filter_field"]'),
+			all(card(fixture, 'report_step_filters'), '.d-flex').filter(
+				(d) => listsNamed(d, 'report_filter_field').length,
 			)[0] as HTMLElement;
-		const [fieldSelect, opSelect] = all(row(), 'select');
+		const [fieldSelect, opSelect] = all(row(), 'select2');
 		pick(fieldSelect, 'city');
 		pick(opSelect, 'in');
 		await settle(fixture);
-		const values = all(row(), 'input')[0] as HTMLInputElement;
+		const values = all(row(), 'input.form-control')[0] as HTMLInputElement;
 		expect(values.placeholder).toBe('report_values_commas');
 		pick(values, 'Kolkata, Barasat', 'input');
 		expect(page.filters()).toEqual([{ field: 'city', op: 'in', values: ['Kolkata', 'Barasat'] }]);
@@ -383,7 +414,7 @@ describe('choosing what the report shows', () => {
 		expect(page.filters()[1]).toEqual({ field: 'number', op: 'is', values: [''] });
 		page.removeFilter(1);
 		await settle(fixture);
-		expect((all(row(), 'input')[0] as HTMLInputElement).placeholder).toBe('report_value');
+		expect((all(row(), 'input.form-control')[0] as HTMLInputElement).placeholder).toBe('report_value');
 		page.typed(4, 'nothing there');
 		expect(page.filters()).toHaveLength(1);
 		(all(row(), 'button')[0] as HTMLButtonElement).click();
@@ -392,9 +423,8 @@ describe('choosing what the report shows', () => {
 
 	it('groups by up to three text or date columns in order, an empty choice ending the list there', async () => {
 		const { fixture, page } = await builder();
-		const options = (select: HTMLElement | undefined) =>
-			all(select as HTMLElement, 'option').map((o) => (o as HTMLOptionElement).value);
-		const groupSelects = () => all(fixture, 'select[aria-label="report_group_by"]');
+		const options = (list: HTMLElement | undefined) => optionsOf(list).map((o) => o.value);
+		const groupSelects = () => listsNamed(fixture.nativeElement, 'report_group_by');
 		expect(groupSelects()).toHaveLength(1);
 		expect(options(groupSelects()[0])).toEqual(['', 'number', 'date', 'customer', 'city']);
 		pick(groupSelects()[0], 'city');
@@ -420,13 +450,13 @@ describe('choosing what the report shows', () => {
 		page.toggleTotal('lines');
 		page.toggleTotal('taxable');
 		expect(page.totals()).toEqual(['lines']);
-		const sortField = el(fixture, 'select[aria-label="report_sort"]');
-		const sortDirection = el(fixture, 'select[aria-label="report_sort_direction"]');
-		expect((sortDirection as HTMLSelectElement).disabled).toBe(true);
+		const sortField = listsNamed(fixture.nativeElement, 'report_sort')[0];
+		const sortDirection = listsNamed(fixture.nativeElement, 'report_sort_direction')[0];
+		expect(isOff(sortDirection)).toBe(true);
 		pick(sortField, 'taxable');
 		expect(page.sort()).toEqual({ field: 'taxable', direction: 'desc' });
 		await settle(fixture);
-		expect((sortDirection as HTMLSelectElement).disabled).toBe(false);
+		expect(isOff(sortDirection)).toBe(false);
 		pick(sortDirection, 'asc');
 		expect(page.sort()).toEqual({ field: 'taxable', direction: 'asc' });
 		page.setSort('', 'asc');
@@ -590,10 +620,11 @@ describe('saving as a template (V2)', () => {
 		);
 		expect(saved.navigate).not.toHaveBeenCalled();
 
-		// A saved report that could not be read is saved with version 0.
-		const unread = await builder({ one: vi.fn(() => throwError(() => new Error('gone'))) }, { id: 'rep1' });
-		await unread.page.save();
-		expect(unread.calls.update).toHaveBeenCalledWith('rep1', expect.objectContaining({ version: 0 }));
+		// One that nobody has is not saved over, and no other is made in its place.
+		const gone = await builder({ one: vi.fn(() => throwError(() => nobodyHasIt)) }, { id: 'rep1' });
+		await gone.page.save();
+		expect(gone.calls.update).not.toHaveBeenCalled();
+		expect(gone.calls.create).not.toHaveBeenCalled();
 
 		const refused = await builder({ create: vi.fn(() => throwError(() => refusal('report_roles_needed'))) });
 		await refused.page.save();
@@ -631,7 +662,7 @@ describe('a new report’s first columns, filled once', () => {
 	});
 
 	it('fills nothing for a saved report', async () => {
-		const { page } = await builder({ one: vi.fn(() => throwError(() => new Error('gone'))) }, { id: 'rep1' });
+		const { page } = await builder({ one: vi.fn(() => throwError(() => nobodyHasIt)) }, { id: 'rep1' });
 		expect(page.columns()).toEqual([]);
 	});
 });
@@ -640,7 +671,7 @@ describe('downloading the whole report', () => {
 	it('runs every row and saves a spreadsheet named after the report, or “report”', async () => {
 		const { fixture, page, calls } = await builder({ run: vi.fn(() => of({ ...TABLE, truncated: false })) });
 		// EX1: the Export menu runs the report through the same code; the CSV still writes it.
-		expect((await page.exportSource())?.area).toBe('accounts');
+		expect(await page.exportSource()).toMatchObject({ area: 'accounts', total: { sums: [2] } });
 		await page.download();
 		await settle(fixture);
 		const { from, to } = page.range();
@@ -653,6 +684,7 @@ describe('downloading the whole report', () => {
 				['INV/26-27/000002', null, -50],
 				[null, null, 1_130],
 			],
+			{ total: { sums: [2] } },
 		]);
 		page.name.set('Sales');
 		await page.download();
@@ -710,8 +742,8 @@ describe('a starting audit report (brief 26 AU2)', () => {
 
 describe('conditions in groups of all, any or none (brief 26 N9)', () => {
 	const groupRows = (fixture: { nativeElement: HTMLElement }, gi: number) =>
-		all(el(fixture, `#report_group_${gi}`) as HTMLElement, '.d-flex').filter((d) =>
-			d.querySelector('select[aria-label="report_filter_field"]'),
+		all(el(fixture, `#report_group_${gi}`) as HTMLElement, '.d-flex').filter(
+			(d) => listsNamed(d, 'report_filter_field').length,
 		);
 
 	it('offers each kind of field its own tests, keeps only conditions worth sending, and splits lists at commas', () => {
@@ -761,23 +793,23 @@ describe('conditions in groups of all, any or none (brief 26 N9)', () => {
 		(el(fixture, '#report_add_filter') as HTMLButtonElement).click();
 		await settle(fixture);
 		const row = () =>
-			all(card(fixture, 'report_step_filters'), '.d-flex').filter((d) =>
-				d.querySelector('select[aria-label="report_filter_field"]'),
+			all(card(fixture, 'report_step_filters'), '.d-flex').filter(
+				(d) => listsNamed(d, 'report_filter_field').length,
 			)[0] as HTMLElement;
-		pick(all(row(), 'select')[1], 'sameAs');
+		pick(all(row(), 'select2')[1], 'sameAs');
 		await settle(fixture);
-		const compare = all(row(), 'select')[2] as HTMLSelectElement;
+		const compare = all(row(), 'select2')[2] as HTMLElement;
 		// A blank first choice, then every field of the data.
-		expect([...compare.options].map((o) => o.value)).toEqual(['', ...CATALOGUE.invoices.map((f) => f.key)]);
+		expect(optionsOf(compare).map((o) => o.value)).toEqual(['', ...CATALOGUE.invoices.map((f) => f.key)]);
 		pick(compare, 'customer');
 		expect(page.filters()[0]).toEqual({ field: 'number', op: 'sameAs', values: ['customer'] });
-		expect(all(row(), 'input')).toHaveLength(0);
+		expect(all(row(), 'input.form-control')).toHaveLength(0);
 		page.setFilter(0, { op: 'empty', values: [] });
 		await settle(fixture);
-		expect([all(row(), 'input').length, all(row(), 'select').length]).toEqual([0, 2]);
+		expect([all(row(), 'input.form-control').length, all(row(), 'select2').length]).toEqual([0, 2]);
 		page.setFilter(0, { op: 'notBetween', values: [''] });
 		await settle(fixture);
-		expect((all(row(), 'input')[0] as HTMLInputElement).placeholder).toBe('report_values_commas');
+		expect((all(row(), 'input.form-control')[0] as HTMLInputElement).placeholder).toBe('report_values_commas');
 		page.setFilter(0, { op: 'empty', values: [] });
 		await settle(fixture);
 		expect(calls.run).toHaveBeenLastCalledWith(
@@ -797,21 +829,21 @@ describe('conditions in groups of all, any or none (brief 26 N9)', () => {
 		expect(page.groups()).toEqual([{ match: 'any', filters: [{ field: 'number', op: 'is', values: [''] }] }]);
 		// A group with nothing typed yet is left out of the report.
 		expect(page.spec().groups).toEqual([]);
-		const groupSelect = all(el(fixture, '#report_group_0') as HTMLElement, 'select')[0] as HTMLSelectElement;
-		expect(groupSelect.value).toBe('any');
+		const groupSelect = all(el(fixture, '#report_group_0') as HTMLElement, 'select2')[0] as HTMLElement;
+		expect(chosenIn(groupSelect)).toBe('any');
 		pick(groupSelect, 'all');
 		(el(fixture, '#report_group_add_filter_0') as HTMLButtonElement).click();
 		await settle(fixture);
 		const [first, second] = groupRows(fixture, 0) as [HTMLElement, HTMLElement];
-		pick(all(first, 'select')[0], 'city');
-		pick(all(first, 'select')[1], 'in');
+		pick(all(first, 'select2')[0], 'city');
+		pick(all(first, 'select2')[1], 'in');
 		await settle(fixture);
-		const values = all(groupRows(fixture, 0)[0] as HTMLElement, 'input')[0] as HTMLInputElement;
+		const values = all(groupRows(fixture, 0)[0] as HTMLElement, 'input.form-control')[0] as HTMLInputElement;
 		expect(values.placeholder).toBe('report_values_commas');
 		pick(values, 'Kolkata, Barasat', 'input');
-		pick(all(second, 'select')[1], 'notSameAs');
+		pick(all(second, 'select2')[1], 'notSameAs');
 		await settle(fixture);
-		pick(all(groupRows(fixture, 0)[1] as HTMLElement, 'select')[2], 'customer');
+		pick(all(groupRows(fixture, 0)[1] as HTMLElement, 'select2')[2], 'customer');
 		expect(page.groups()[0]).toEqual({
 			match: 'all',
 			filters: [
@@ -821,12 +853,12 @@ describe('conditions in groups of all, any or none (brief 26 N9)', () => {
 		});
 		page.setGroupFilter(0, 1, { op: 'thisMonth', values: [] });
 		await settle(fixture);
-		expect(all(groupRows(fixture, 0)[1] as HTMLElement, 'input')).toHaveLength(0);
+		expect(all(groupRows(fixture, 0)[1] as HTMLElement, 'input.form-control')).toHaveLength(0);
 		page.setGroupFilter(0, 1, { op: 'is', values: [''] });
 		await settle(fixture);
-		expect((all(groupRows(fixture, 0)[1] as HTMLElement, 'input')[0] as HTMLInputElement).placeholder).toBe(
-			'report_value',
-		);
+		expect(
+			(all(groupRows(fixture, 0)[1] as HTMLElement, 'input.form-control')[0] as HTMLInputElement).placeholder,
+		).toBe('report_value');
 		page.addGroup();
 		expect(page.spec().groups).toEqual([
 			{ match: 'all', filters: [{ field: 'city', op: 'in', values: ['Kolkata', 'Barasat'] }] },

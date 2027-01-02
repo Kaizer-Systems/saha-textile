@@ -4,7 +4,7 @@ wide: true
 description: Category, search, product-detail, semantic option, variant, add-on, bundle, pricing, and stock journey.
 status: scaffolded
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-26'
+last_verified: '2027-01-02'
 source_of_truth:
     - apps/storefront/src/app/pages/collections
     - apps/storefront/src/app/pages/product/[slug].page.ts
@@ -151,8 +151,8 @@ When fewer than six related products are picked, the product page tops **You may
 
 ## Reviews, questions and FAQ
 
-- **Reviews.** A customer can review a product they received. There is one review per customer, product and order, with up to five photos. A review stays pending until an operator decides; an edit by its author sends it back to pending. Approve publishes it and its photos. Reject deletes the photos. Public ratings count approved reviews only, and the decision and the rating recount commit in one transaction. Only an order with status `delivered` counts as a purchase.
-- **Questions.** Anyone can ask, with a name and email. The email stays in the admin view, and "stay anonymous" hides the name in public. A repeat of a pending question returns the first one. Only answered questions are public, and answering sends the `product_question_answered` email. An operator can also reject or delete a question.
+- **Reviews.** A customer can review a product they received. There is one review per customer, product and order, with up to five photos. A review stays pending until an operator decides; an edit by its author sends it back to pending. Approve publishes it and its photos. Reject deletes the photos. Public ratings count approved reviews only, and the decision and the rating recount commit in one transaction. Only an order with status `delivered` counts as a purchase, and only for the products it brought: one left out whole because it was sold out does not count.
+- **Questions.** Anyone can ask, with a name and email. The email stays in the admin view, and "stay anonymous" hides the name in public. A repeat of a pending question returns the first one. Only answered questions are public, and the first answer sends the `product_question_answered` email. An operator can also reject or delete a question.
 - **FAQ.** An entry is global, or targets categories, products or both. A page shows the global entries plus those matching it, each once.
 
 ## Cart-line signature

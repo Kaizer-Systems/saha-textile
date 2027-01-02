@@ -91,6 +91,8 @@ describe.skipIf(!hasMongoEnv())('governance, content and media repositories (int
 			await new MongoTransactionManager().withTransaction((context) => repo.append(entry('a1'), context));
 			const found = await repo.list({ ...page, actorUserId: `${P}actor` } as never);
 			expect(found.items[0]).toMatchObject({ requestId: 'r', metadata: { a: 1 }, createdAt: at });
+			expect(await repo.findById(`${P}a1`)).toEqual(found.items[0]);
+			expect(await repo.findById(`${P}none`)).toBeNull();
 		});
 
 		it.each([
@@ -353,6 +355,12 @@ describe.skipIf(!hasMongoEnv())('governance, content and media repositories (int
 			await repo.save(entry('f2', { status: 'draft' }));
 		});
 
+		it('answers with the time it was saved, never with the one it was read with', async () => {
+			const saved = await repo.save(entry('f1', { updatedAt: '2020-01-01T00:00:00.000Z' }));
+			expect(saved).toEqual(await repo.findById(`${P}f1`));
+			expect(Date.now() - Date.parse(saved.updatedAt!)).toBeLessThan(60_000);
+		});
+
 		it('finds, and misses a stranger', async () => {
 			expect((await repo.findById(`${P}f1`))?.displayOrder).toBe(1);
 			expect(await repo.findById(`${P}none`)).toBeNull();
@@ -559,7 +567,7 @@ describe.skipIf(!hasMongoEnv())('governance, content and media repositories (int
 				orderNumber: `${P}delivered`,
 				userId: `${P}ruser`,
 				status: 'delivered',
-				lines: [{ productId: `${P}rprod` }],
+				lines: [{ productId: `${P}rprod`, quantity: 1 }],
 			});
 			expect(await repo.hasVerifiedPurchase({ userId: `${P}ruser`, productId: `${P}rprod` })).toBe(true);
 			expect(await repo.hasVerifiedPurchase({ userId: `${P}ruser`, productId: `${P}other` })).toBe(false);
@@ -571,9 +579,30 @@ describe.skipIf(!hasMongoEnv())('governance, content and media repositories (int
 				orderNumber: `${P}shipped`,
 				userId: `${P}suser`,
 				status: 'shipped',
-				lines: [{ productId: `${P}rprod` }],
+				lines: [{ productId: `${P}rprod`, quantity: 1 }],
 			});
 			expect(await repo.hasVerifiedPurchase({ userId: `${P}suser`, productId: `${P}rprod` })).toBe(false);
+		});
+
+		it('passes over an order that left the product out whole, and takes one that left out a part', async () => {
+			const buyer = { userId: `${P}lbuyer`, productId: `${P}rprod` };
+			const delivered = (id: string, createdAt: string, out: number) =>
+				insertRaw(OrderModel, {
+					_id: `${P}${id}`,
+					orderNumber: `${P}${id}`,
+					userId: buyer.userId,
+					status: 'delivered',
+					createdAt: new Date(createdAt),
+					lines: [{ productId: buyer.productId, quantity: 2, leftOut: [{ quantity: out }] }],
+				});
+			await delivered('whole', '2026-12-20T06:00:00.000Z', 2);
+			expect(await repo.findReviewableOrderId(buyer)).toBeNull();
+			expect(await repo.hasVerifiedPurchase(buyer)).toBe(false);
+			// An older order brought one of its two pieces; the newest of the orders that did is the one named.
+			await delivered('older', '2026-12-01T06:00:00.000Z', 1);
+			await delivered('part', '2026-12-10T06:00:00.000Z', 1);
+			expect(await repo.findReviewableOrderId(buyer)).toBe(`${P}part`);
+			expect(await repo.hasVerifiedPurchase(buyer)).toBe(true);
 		});
 
 		it('moderates with and without a note or images, and misses a stranger', async () => {
@@ -683,6 +712,15 @@ describe.skipIf(!hasMongoEnv())('governance, content and media repositories (int
 			);
 			await repo.save(block('b3', { startsAt: future }));
 			await repo.save(block('b4', { status: 'draft' }));
+		});
+
+		it('answers a save with the banner as it is kept, with the time it was saved', async () => {
+			const first = await repo.save(block('again'));
+			expect(first).toMatchObject({ id: `${P}again`, updatedAt: expect.any(String) });
+			const next = await repo.save(block('again', { ownerId: `${P}other`, heading: { en: 'Winter' } }));
+			expect(next).toMatchObject({ heading: { en: 'Winter' }, createdAt: first.createdAt });
+			expect(await repo.findByKey(`${P}again`)).toEqual(next);
+			await repo.deleteByKey(`${P}again`);
 		});
 
 		it('finds by key', async () => {
@@ -827,39 +865,42 @@ describe.skipIf(!hasMongoEnv())('governance, content and media repositories (int
 		});
 
 		it('updates, and counts no references', async () => {
-			await repo.update(asset('m1', { slug: `${P}renamed`.toLowerCase() }));
+			await repo.change(`${P}m1`, { slug: `${P}renamed`.toLowerCase() });
 			expect((await repo.findById(`${P}m1`))?.slug).toBe(`${P}renamed`.toLowerCase());
 			expect(await repo.countReferences(`${P}m1`)).toBe(0);
 		});
 
 		it('claims once, unless a ready asset may be reprocessed', async () => {
-			expect((await repo.claimForProcessing(`${P}m1`))?.processing.state).toBe('processing');
+			const first = await repo.claimForProcessing(`${P}m1`);
+			expect(first?.processing.state).toBe('processing');
 			expect(await repo.claimForProcessing(`${P}m1`)).toBeNull();
-			await repo.update(
-				asset('m1', { processing: { state: 'ready', attempts: 1, error: null, processedAt: null } }),
-			);
+			// Taken again after its worker stopped, it counts on.
+			await repo.change(`${P}m1`, { processing: { state: 'queued' } });
+			const attempts = (first?.processing.attempts ?? 0) + 1;
+			expect((await repo.claimForProcessing(`${P}m1`))?.processing.attempts).toBe(attempts);
+			await repo.change(`${P}m1`, { processing: { state: 'ready' } });
 			expect(await repo.claimForProcessing(`${P}m1`)).toBeNull();
-			expect((await repo.claimForProcessing(`${P}m1`, { allowReady: true }))?.processing.state).toBe(
-				'processing',
-			);
+			// Ready in between, it starts at one again.
+			expect((await repo.claimForProcessing(`${P}m1`, { allowReady: true }))?.processing).toMatchObject({
+				state: 'processing',
+				attempts: 1,
+			});
 		});
 
 		it('lists stale derivatives', async () => {
-			await repo.update(
-				asset('m1', {
-					derivatives: [
-						{
-							role: `${P}role`,
-							storageKey: 'k',
-							width: 1,
-							height: 1,
-							byteSize: 1,
-							format: 'image/webp',
-							roleVersion: 1,
-						},
-					],
-				}),
-			);
+			await repo.change(`${P}m1`, {
+				derivatives: [
+					{
+						role: `${P}role`,
+						storageKey: 'k',
+						width: 1,
+						height: 1,
+						byteSize: 1,
+						format: 'image/webp',
+						roleVersion: 1,
+					},
+				],
+			});
 			const rows = await repo.listStaleForRole({ role: `${P}role`, version: 2, limit: 5 });
 			expect(rows.map((row) => row.id)).toEqual([`${P}m1`]);
 		});

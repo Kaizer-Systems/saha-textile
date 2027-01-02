@@ -188,7 +188,7 @@ async function seed(): Promise<void> {
 			code: `${P}colour`,
 			label: { en: 'Colour' },
 			terms: [
-				{ code: `${P}red`, label: { en: 'Red' }, hex: '#b22222' },
+				{ code: `${P}red`, label: { en: 'Red' }, hex: '#b22222', moreHex: ['#ffffff'] },
 				{ code: `${P}gold`, label: { en: 'Gold' }, hex: '#d4af37' },
 			],
 		}),
@@ -236,7 +236,7 @@ async function seed(): Promise<void> {
 			productId: `${P}p1`,
 			sku: 'V1',
 			status: 'live',
-			stock: { tracked: true, quantity: 5 },
+			stock: { tracked: true, quantity: 5, held: 1, reserved: 2 },
 			optionSelections: [{ attributeCode: `${P}colour`, termCode: `${P}red` }],
 			priceINR: 2500,
 		}),
@@ -1394,7 +1394,7 @@ describe.skipIf(!hasMongoEnv())('Business Insights summaries (integration, rs0)'
 
 		it('reads colour swatches, the first attribute winning a shared code', async () => {
 			expect(await repo.swatches([])).toEqual({});
-			expect(await repo.swatches([`${P}red`, `${P}silk`])).toEqual({ [`${P}red`]: '#b22222' });
+			expect(await repo.swatches([`${P}red`, `${P}silk`])).toEqual({ [`${P}red`]: ['#b22222', '#ffffff'] });
 		});
 
 		it('lists kinds at a level and the attributes', async () => {
@@ -1424,6 +1424,8 @@ describe.skipIf(!hasMongoEnv())('Business Insights summaries (integration, rs0)'
 			const v1 = items.find((item) => item.variantId === `${P}v1`);
 			expect(v1).toMatchObject({
 				inStock: 5,
+				// 1 held and 2 kept for orders: 2 can still be sold.
+				freeToSell: 2,
 				onOrder: 6,
 				supplier: { id: `${P}s1`, name: 'Varanasi Weavers' },
 				valueAtCost: 9000,
@@ -1436,6 +1438,7 @@ describe.skipIf(!hasMongoEnv())('Business Insights summaries (integration, rs0)'
 			expect(v2).toMatchObject({
 				title: { en: 'V2' },
 				inStock: 0,
+				freeToSell: 0,
 				supplier: null,
 				leadDays: null,
 				categoryPath: [],

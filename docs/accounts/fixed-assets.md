@@ -3,7 +3,7 @@ title: Fixed assets
 description: The asset register, assets the books start with, the ledger each asset sits in, the book depreciation and taking a month of it back, the first month's policy, selling or scrapping an asset, an asset entered by mistake, the asset rules as dated data, and the register tied to the books.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-26'
+last_verified: '2027-01-02'
 search_keywords: undo this month undo its purchase first month by days yearly depreciation register against the books fixed assets register sell scrap dispose disposal profit loss on sale undo disposal entered by mistake depreciation straight line written down value WDV Schedule II residual books start earlier depreciation accumulated depreciation ledger tie opening balances block rate 180 days
 source_of_truth:
     - packages/contracts/src/assets.ts
@@ -30,7 +30,8 @@ An asset reaches the books in one of two ways (`acquisition`):
 - **Already in the books** (`books`): its purchase was posted elsewhere (a purchase entry, an expense bill, the
   opening balances). It is filed in the ledger that holds its cost when one is named (`ledgerId`, refused unless the
   ledger sits under Fixed assets or a group within it, `asset_ledger_not_fixed_assets`), else in its kind's ledger.
-- **Post it here** (`post`): Asset Dr against the ledger it was paid from, dated the day it was put to use.
+- **Post it here** (`post`): Asset Dr against the ledger it was paid from, dated the day it was put to use. That may not be
+  a [cash box of a location the person doesn't work at](./cash.md).
 
 The day it was put to use is never after today (`date_after_today`), here or on an expense bill's line.
 
@@ -43,7 +44,7 @@ whose purchase was posted from the register stays in the ledger it was posted to
 
 A new asset takes the next tag (`FA-0001`, the count of assets plus one). One asset per tag is a unique key, so two
 assets saved at the same moment get two tags: the second save is tried again with the next one, up to five times
-(`fixed_asset_changed` after that). A tag may skip a number. The form carries a key made when it opened (`requestKey`) and
+(`fixed_asset_changed` after that). An asset on an expense bill is saved with the bill: when its tag was taken at that moment the bill stays a draft, and posts on the next press. A tag may skip a number. The form carries a key made when it opened (`requestKey`) and
 the asset's id is `fa_<key>`, so a form sent twice adds one asset with one entry; sent again with other details it is
 refused with the first one's tag (`asset_already_added`). Cost, residual value, earlier depreciation and sale
 proceeds take at most two decimals.
@@ -131,9 +132,10 @@ posted; the last month of the asset's life takes what is left.
 ## Selling, scrapping or giving away
 
 **Dispose of** on the asset's page (`POST /admin/accounts/assets/:id/dispose`, `accounts.post`) takes the day, the price
-without GST (0 when it is scrapped or given away) and, with a price, the bank or cash box the money went into. A sale
-with GST also takes the tax invoice's number, the buyer's name and GSTIN, the State it goes to, the HSN code and a GST
-rate in force that day. The page shows what it comes to before anything is posted
+without GST (0 when it is scrapped or given away) and, with a price, the bank or cash box the money went into: no
+[cash box of a location the person doesn't work at](./cash.md), which the preview refuses too. A sale with GST also takes
+the tax invoice's number, the buyer's name and GSTIN, the State it goes to, the HSN code and a GST rate in force that day.
+The page shows what it comes to before anything is posted
 (`POST /admin/accounts/assets/:id/dispose/preview`).
 
 It posts one journal, in the transaction that marks the asset:

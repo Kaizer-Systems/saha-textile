@@ -3,12 +3,12 @@ import { Component, inject, signal } from '@angular/core';
 import { ToastrService } from '@damjantonkli/ngx-toastr';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
-import { readApiErrorMessage } from '@saha-textile/http-transport';
 import { QueryClient } from '@tanstack/angular-query-experimental';
 import { lastValueFrom } from 'rxjs';
 
 import { MediaLibraryGateway, type MediaFolderRow } from '@core/media-library/media-library.gateway';
 import { MEDIA_LIBRARY_KEY } from '@data-access/queries/media-library.queries';
+import { ErrorService } from '@data-access/services/error.service';
 
 /** Where a new folder goes: its parent (null: My files) and that place as the popup names it. */
 export interface FmNewFolderInput {
@@ -32,6 +32,7 @@ export class FmNewFolder {
 	private readonly queries = inject(QueryClient);
 	private readonly toastr = inject(ToastrService);
 	private readonly transloco = inject(TranslocoService);
+	private readonly errors = inject(ErrorService);
 
 	readonly parentId = signal<string | null>(null);
 	readonly place = signal('');
@@ -56,7 +57,7 @@ export class FmNewFolder {
 			this.toastr.success(this.transloco.translate('fm_folder_created'));
 			void this.queries.invalidateQueries({ queryKey: MEDIA_LIBRARY_KEY });
 		} catch (error) {
-			this.error.set(readApiErrorMessage(error) ?? this.transloco.translate('fm_action_failed'));
+			this.error.set(this.errors.getClientErrorMessage(error, 'fm_action_failed'));
 		} finally {
 			this.creating.set(false);
 		}

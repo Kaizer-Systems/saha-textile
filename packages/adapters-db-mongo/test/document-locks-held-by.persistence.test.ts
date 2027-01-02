@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { connectMongo, disconnectMongo } from '../src/connection';
 import { DocumentLockModel } from '../src/models/ledger.model';
 import { MongoDocumentLockRepository } from '../src/repositories/ledger.repository';
+import { MongoTransactionManager } from '../src/transaction-manager';
 
 import { hasMongoEnv, runPrefix } from './mongo-test-env';
 
@@ -54,6 +55,28 @@ describe.skipIf(!hasMongoEnv())('document locks held by a person (integration, r
 		const asked = (await locks.heldBy(priya)).find((l) => l.documentId === 'ti_2');
 		expect(asked).toMatchObject({ releaseAskedBy: 'Rahul', releaseAskedAt: '2098-11-28T08:00:00.000Z' });
 		expect((await locks.heldBy(priya)).find((l) => l.documentId === 'ti_1')?.releaseAskedBy).toBeNull();
+	});
+
+	it('asks for a release, and takes a document over, with the step they are part of, or not at all', async () => {
+		const inStep = (after: () => void) =>
+			new MongoTransactionManager().withTransaction(async (context) => {
+				await locks.askRelease(type, 'ti_1', 'Rahul', '2098-11-28T08:30:00.000Z', context);
+				await locks.takeOver(claim('ti_4', rahul, 'Rahul', '2098-11-28T08:30:00.000Z'), context);
+				after();
+			});
+		const stands = async () => [
+			(await locks.get(type, 'ti_1'))?.releaseAskedBy ?? null,
+			(await locks.get(type, 'ti_4'))?.holderId ?? null,
+		];
+		await expect(
+			inStep(() => {
+				throw new Error('no line in the edit log');
+			}),
+		).rejects.toThrow('no line in the edit log');
+		expect(await stands()).toEqual([null, null]);
+		await inStep(() => undefined);
+		expect(await stands()).toEqual(['Rahul', rahul]);
+		await locks.release(type, 'ti_4', rahul);
 	});
 
 	it('stops listing a document once it is released or taken over by someone else', async () => {

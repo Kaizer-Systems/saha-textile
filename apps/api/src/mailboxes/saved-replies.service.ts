@@ -7,16 +7,21 @@ import {
 	type SavedReply,
 	type SavedReplyCreate,
 	type SavedReplyList,
-	type SavedReplyWrite,
+	type SavedReplyUpdate,
 } from '@saha-textile/contracts';
 import {
 	type MailboxAccessRepository,
 	type SavedReplyRepository,
 	type StoredSavedReply,
+	type TransactionContext,
+	type TransactionManagerPort,
 	mailboxRights,
 } from '@saha-textile/core-domain';
 
-import { MAILBOX_ACCESS_REPOSITORY, SAVED_REPLY_REPOSITORY } from '../infra/tokens';
+import { refuseOlderCopy } from '../common/coded-refusal';
+import { addingOnce } from '../common/once/adding-once';
+import { stillThere } from '../common/once/still-there';
+import { MAILBOX_ACCESS_REPOSITORY, SAVED_REPLY_REPOSITORY, TRANSACTION_MANAGER } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { MailboxBookkeeping, rightMissing } from './mailbox-support';
 
@@ -35,6 +40,8 @@ export class SavedRepliesService {
 		@Inject(SAVED_REPLY_REPOSITORY) private readonly replies: SavedReplyRepository,
 		@Inject(MAILBOX_ACCESS_REPOSITORY) private readonly access: MailboxAccessRepository,
 		private readonly books: MailboxBookkeeping,
+		/** Not optional where the app wires it. */
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort | null = null,
 	) {}
 
 	async list(adminUserId: string, mailboxId: string): Promise<SavedReplyList> {
@@ -63,7 +70,7 @@ export class SavedRepliesService {
 		if (existing.length >= MAX_SAVED_REPLIES)
 			throw new ConflictException(accountsRefusal('too_many_saved_replies', { limit: MAX_SAVED_REPLIES }));
 		const now = new Date().toISOString();
-		const reply = await this.replies.create({
+		const reply: StoredSavedReply = {
 			id: `srp_${randomUUID()}`,
 			scope: write.scope,
 			mailboxId: shared ? mailboxId : null,
@@ -74,28 +81,50 @@ export class SavedRepliesService {
 			updatedBy: adminUserId,
 			createdAt: now,
 			updatedAt: now,
-		});
-		await this.audit(adminUserId, mailboxId, reply, 'created');
+		};
+		await addingOnce(
+			this.transactions,
+			'savedReply',
+			async (context) => {
+				await this.replies.create(reply);
+				await this.audit(adminUserId, mailboxId, reply, 'created', context);
+			},
+			() => ({ id: reply.id }),
+		);
 		return this.view(reply, true);
 	}
 
-	async update(adminUserId: string, mailboxId: string, id: string, write: SavedReplyWrite): Promise<SavedReply> {
+	/** A reply just added, by the rights its maker has now: the second answer to a save of it. */
+	async added(adminUserId: string, mailboxId: string, id: string): Promise<SavedReply> {
+		await this.rightsIn(adminUserId, mailboxId);
+		return this.view(stillThere(await this.replies.findById(id)), true);
+	}
+
+	async update(adminUserId: string, mailboxId: string, id: string, write: SavedReplyUpdate): Promise<SavedReply> {
 		const reply = await this.editable(adminUserId, mailboxId, id);
-		const updated = await this.replies.update(reply.id, {
-			title: write.title,
-			body: write.body,
-			updatedBy: adminUserId,
-			updatedAt: new Date().toISOString(),
+		const saved = await this.books.inOneStep(async (context) => {
+			const now = await this.replies.findById(reply.id);
+			if (now) refuseOlderCopy(write.expectedUpdatedAt, now.updatedAt);
+			const updated = await this.replies.update(reply.id, {
+				title: write.title,
+				body: write.body,
+				updatedBy: adminUserId,
+				updatedAt: new Date().toISOString(),
+			});
+			if (!updated) throw new NotFoundException(accountsRefusal('saved_reply_gone'));
+			await this.audit(adminUserId, mailboxId, updated, 'updated', context);
+			return updated;
 		});
-		if (!updated) throw new NotFoundException(accountsRefusal('saved_reply_gone'));
-		await this.audit(adminUserId, mailboxId, updated, 'updated');
-		return this.view(updated, true);
+		return this.view(saved, true);
 	}
 
 	async remove(adminUserId: string, mailboxId: string, id: string): Promise<void> {
 		const reply = await this.editable(adminUserId, mailboxId, id);
-		if (!(await this.replies.delete(reply.id))) throw new NotFoundException(accountsRefusal('saved_reply_gone'));
-		await this.audit(adminUserId, mailboxId, reply, 'deleted');
+		await this.books.inOneStep(async (context) => {
+			if (!(await this.replies.delete(reply.id)))
+				throw new NotFoundException(accountsRefusal('saved_reply_gone'));
+			await this.audit(adminUserId, mailboxId, reply, 'deleted', context);
+		});
 	}
 
 	/**
@@ -133,11 +162,14 @@ export class SavedRepliesService {
 		};
 	}
 
-	private audit(adminUserId: string, mailboxId: string, reply: StoredSavedReply, change: string): Promise<void> {
-		return this.books.record(adminUserId, SAVED_REPLY_CHANGED, mailboxId, {
-			savedReplyId: reply.id,
-			scope: reply.scope,
-			change,
-		});
+	private audit(
+		adminUserId: string,
+		mailboxId: string,
+		reply: StoredSavedReply,
+		change: string,
+		context?: TransactionContext,
+	): Promise<void> {
+		const { id: savedReplyId, scope } = reply;
+		return this.books.record(adminUserId, SAVED_REPLY_CHANGED, mailboxId, { savedReplyId, scope, change }, context);
 	}
 }

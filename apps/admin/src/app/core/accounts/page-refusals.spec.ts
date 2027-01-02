@@ -8,10 +8,13 @@ import { ErrorService } from '@data-access/services/error.service';
 import { refusalWords } from './books-refusal';
 import {
 	DOCUMENT_FORMATS_PAGES,
+	IMAGE_PROFILE_PAGES,
 	INSIGHTS_PAGES,
 	LOCATIONS_PAGES,
 	MAILBOXES_PAGES,
+	MEDIA_PAGES,
 	PAGE_BUILDER_PAGES,
+	PAPER_BOOK_PAGES,
 	REPORTS_PAGES,
 	type RefusingPages,
 	SETUP_NAMED,
@@ -76,9 +79,8 @@ describe.each(['en', 'bn'] as const)('why a step on the order set-up pages was r
 	it('says it with its figures and names', () => {
 		expect(SAID.map(([error]) => page(lang, error))).toEqual(SAID.map(([, en, bn]) => (lang === 'en' ? en : bn)));
 		const code = { code: 'WHOLESALE' };
-		expect(page(lang, refusedStep('zone_code_taken', code))).toBe(
-			said(lang, 'setup_problem_zone_code_taken', code),
-		);
+		for (const about of ['zone_code_taken', 'zone_code_fixed'])
+			expect(page(lang, refusedStep(about, code))).toBe(said(lang, `setup_problem_${about}`, code));
 	});
 
 	it('says every other code of these services, those another screen worded first in its words', () => {
@@ -157,6 +159,27 @@ const GROUPS: [pages: RefusingPages, address: string, codes: Record<string, Reco
 		},
 	],
 	[
+		PAPER_BOOK_PAGES,
+		'paper-books/pb_1/leaves/42/cancel',
+		{
+			administrator_only: {},
+			shop_without_gstin: {},
+			too_long_for_gst: { number: 'HATIBAGAN-B/00001', length: 17, max: 16 },
+			last_before_first: {},
+			starts_at_zero: {},
+			last_leaf_zeros: { last: '0100' },
+			prefix_used: { prefix: 'TI' },
+			prefix_too_close: { prefix: 'HB/' },
+			prefix_shape: {},
+			leaf_digits: {},
+			numbers_fixed: {},
+			gstin_fixed: {},
+			leaf_outside_book: { first: 'HB/0001', last: 'HB/0100' },
+			leaf_cancelled: { number: 'HB/0042' },
+			leaf_used: { number: 'HB/0042', order: 'ST-2612-100042' },
+		},
+	],
+	[
 		LOCATIONS_PAGES,
 		'locations/loc_1/active',
 		{
@@ -188,6 +211,7 @@ const GROUPS: [pages: RefusingPages, address: string, codes: Record<string, Reco
 			go_live_not_waiting: {},
 			switch_not_found: {},
 			nothing_to_put_back: {},
+			put_back_changed: {},
 			page_draft_not_allowed: {},
 			page_go_live_not_allowed: {},
 			safe_mode_super_admin_only: {},
@@ -251,6 +275,81 @@ const GROUPS: [pages: RefusingPages, address: string, codes: Record<string, Reco
 			saved_reply_gone: {},
 		},
 	],
+	[
+		IMAGE_PROFILE_PAGES,
+		'media/profiles/hero_16x9',
+		{
+			built_in: {},
+			built_in_name: {},
+			fill_for_icons_only: {},
+			in_use: {},
+			keep_shape_fills: {},
+			too_large: {},
+			unknown_family: {},
+		},
+	],
+	[
+		MEDIA_PAGES,
+		'media/library/files/med_1/versions',
+		{
+			alt_missing: { languages: 'বাংলা' },
+			bad_character: {},
+			bad_name: {},
+			banner_image_not_ready: {},
+			below_minimum: { px: 1600 },
+			cut_is_a_cut: {},
+			cut_no_original: {},
+			cut_no_photo: {},
+			cut_not_a_photo: {},
+			cut_not_square: {},
+			cut_outside_photo: {},
+			cut_too_small: {},
+			date_in_past: {},
+			empty: {},
+			file_in_trash: {},
+			fill_not_offered: {},
+			focal_waits: {},
+			in_use: { count: 3 },
+			into_itself: {},
+			last_version: {},
+			link_stopped: {},
+			no_original: {},
+			no_versions: {},
+			not_a_photo: {},
+			not_a_plain_file: {},
+			not_a_youtube_video: {},
+			not_cancellable: {},
+			not_in_trash: {},
+			not_uploading: {},
+			nothing_to_undo: {},
+			password_for_admins: {},
+			photo_needs_profiles: {},
+			photo_type_waits: { types: 'JPEG, PNG' },
+			profile_not_chosen: {},
+			profile_off: {},
+			profile_unknown: {},
+			public_file: {},
+			replacing: {},
+			reserved: {},
+			storage_needs_approval: {},
+			storage_refused: {},
+			target_in_trash: {},
+			too_large: { mb: 100 },
+			too_long: { max: 120 },
+			too_many_pixels: { px: 1600, mp: 50 },
+			type_not_accepted: { types: 'JPEG, PNG' },
+			unknown_target: {},
+			version_in_use: {},
+			version_making: {},
+			version_twice: {},
+			version_unknown: {},
+			versions_making: {},
+			versions_refused: { count: 3 },
+			video_not_found: {},
+		},
+	],
+	[MEDIA_PAGES, 'content-blocks', { alt_missing: { languages: 'English, বাংলা' }, banner_image_not_ready: {} }],
+	[MEDIA_PAGES, 'youtube/validate', { not_a_youtube_video: {}, video_not_found: {} }],
 ];
 
 describe.each(['en', 'bn'] as const)('why a step was refused on the other pages, in %s', (lang) => {
@@ -264,7 +363,7 @@ describe.each(['en', 'bn'] as const)('why a step was refused on the other pages,
 				const error = refusedStep(code, params);
 				const words = pageProblem(error, admin(lang) as never, pages);
 				expect([code, words]).toEqual([code, said(lang, `${pages.prefix}${code}`, params)]);
-				expect(words).not.toMatch(/_problem_|\{\{/);
+				expect(words).not.toMatch(/_problem_|_refused_|\{\{/);
 				expect(service.getClientErrorMessage({ ...error, url: `/api/v1/admin/${address}` } as never)).toBe(
 					words,
 				);

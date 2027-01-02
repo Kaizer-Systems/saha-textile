@@ -24,8 +24,8 @@ const VALID_SCHEMA_COLLECTION_STATES = new Set(['existing', 'planned']);
 const VALID_SCHEMA_TARGET_ACTIONS = new Set(['refactor', 'add']);
 const VALID_COMMAND_TARGET_SOURCES = new Set(['journey-pages', 'decision-gates', 'document-status']);
 const SCHEMA_NEBULA_ROUTE = '/database/schema-nebula';
-const SCHEMA_NEBULA_NODE_COUNT = 235;
-const SCHEMA_NEBULA_EXISTING_MODEL_COUNT = 219;
+const SCHEMA_NEBULA_NODE_COUNT = 245;
+const SCHEMA_NEBULA_EXISTING_MODEL_COUNT = 229;
 const SCHEMA_NEBULA_GROUPED_MODEL_FILES = new Map([
 	['govCorrections', 'gov-corrections.model.ts'],
 	['categoryPlacements', 'catalog-structure.model.ts'],
@@ -122,6 +122,7 @@ const SCHEMA_NEBULA_GROUPED_MODEL_FILES = new Map([
 	['termsAcceptances', 'marketing-consent.model.ts'],
 	['heldOfferSms', 'held-offer-sms.model.ts'],
 	['auditLogs', 'governance.model.ts'],
+	['keyedLateMarks', 'governance.model.ts'],
 	['notificationChannelSettings', 'governance.model.ts'],
 	['notificationTemplates', 'governance.model.ts'],
 	['messageOutbox', 'governance.model.ts'],
@@ -150,6 +151,7 @@ const SCHEMA_NEBULA_GROUPED_MODEL_FILES = new Map([
 	['journalVouchers', 'ledger.model.ts'],
 	['journalLines', 'ledger.model.ts'],
 	['periodLocks', 'ledger.model.ts'],
+	['oldDaySignOffs', 'ledger.model.ts'],
 	['documentLocks', 'ledger.model.ts'],
 	['voucherDrafts', 'ledger.model.ts'],
 	['ledgerSettings', 'ledger.model.ts'],
@@ -163,6 +165,7 @@ const SCHEMA_NEBULA_GROUPED_MODEL_FILES = new Map([
 	['recurringEntries', 'bank.model.ts'],
 	['expenseBills', 'bank.model.ts'],
 	['billParcels', 'bill-parcels.model.ts'],
+	['billParcelRows', 'bill-parcels.model.ts'],
 	['deliveryListColumns', 'bill-parcels.model.ts'],
 	['selfInvoices', 'self-invoices.model.ts'],
 	['paymentVouchers', 'self-invoices.model.ts'],
@@ -208,6 +211,7 @@ const SCHEMA_NEBULA_GROUPED_MODEL_FILES = new Map([
 	['expenseClaims', 'cash.model.ts'],
 	['tdsDeductions', 'cash.model.ts'],
 	['tdsChallans', 'cash.model.ts'],
+	['tdsFilings', 'cash.model.ts'],
 	['tdsReceivables', 'cash.model.ts'],
 	['employees', 'bank.model.ts'],
 	['payrollAttendance', 'bank.model.ts'],
@@ -216,6 +220,7 @@ const SCHEMA_NEBULA_GROUPED_MODEL_FILES = new Map([
 	['attendanceCalendar', 'bank.model.ts'],
 	['payrollRuns', 'bank.model.ts'],
 	['payrollRules', 'bank.model.ts'],
+	['wageNotices', 'bank.model.ts'],
 	['salaryTemplates', 'bank.model.ts'],
 	['incrementPlans', 'bank.model.ts'],
 	['statutoryFilings', 'bank.model.ts'],
@@ -229,7 +234,12 @@ const SCHEMA_NEBULA_GROUPED_MODEL_FILES = new Map([
 	['jobLeases', 'cluster.model.ts'],
 	['jobRuns', 'cluster.model.ts'],
 	['changeSignals', 'cluster.model.ts'],
+	['onceKeys', 'once-key.model.ts'],
+	['fileImports', 'file-import.model.ts'],
+	['fileImportRows', 'file-import.model.ts'],
 	['stockOutNotes', 'stock-out-note.model.ts'],
+	['paperBooks', 'paper-book.model.ts'],
+	['paperLeaves', 'paper-book.model.ts'],
 	['issuedNumbers', 'issued-number.model.ts'],
 	['serverWatches', 'server-watch.model.ts'],
 	['sharedCertificates', 'shared-certificate.model.ts'],
@@ -246,10 +256,13 @@ const SCHEMA_NEBULA_NON_TARGET_MODEL_FILES = new Set([
 	'pending-signup.model.ts',
 	'pending-contact-change.model.ts',
 	'pending-account-message.model.ts',
+	'waiting-message.model.ts',
 	// The release-steps runner's record of which data migrations ran: machinery, not shop data.
 	'release-migration.model.ts',
 	// The search change queue and the nightly search check's runs.
 	'search-outbox.model.ts',
+	// Changes of attributes that products have yet to follow: empty most of the time.
+	'attribute-change.model.ts',
 ]);
 const COMMAND_VERBS_ROUTE = '/frontend/portal-experience-layer';
 const COMMAND_VERB_ORDER = ['trace', 'gate', 'status'];

@@ -154,6 +154,15 @@ function setup(options: Options = {}) {
 }
 
 describe('issuing a tax invoice: every fallback (D1)', () => {
+	it('keeps the day its order was made, in India, on a parcel’s invoice and on a counter bill', async () => {
+		// 20:00 UTC on 21 Nov is already 22 Nov in India.
+		const made = orderOf({ createdAt: '2026-11-21T20:00:00.000Z' });
+		expect(await setup().ship(made)).toMatchObject({ date: '2026-11-23', orderDate: '2026-11-22' });
+		const bill = await setup().service.issueAtCounter(made, null, '2026-11-23T10:00:00.000Z', {} as never);
+		expect(bill.orderDate).toBe('2026-11-22');
+		expect(await setup().ship(orderOf())).not.toHaveProperty('orderDate');
+	});
+
 	it('takes the default location, the shop GSTIN’s registration, the legal name, and the delivery name', async () => {
 		const { ship } = setup({
 			locations: [{ ...BARASAT, gstRegistrationId: null }],
@@ -584,6 +593,26 @@ describe('reading a tax invoice and its books view: every fallback (Q5)', () => 
 		});
 		const unreadable = await base({ voucher: 'throws' });
 		expect((await unreadable.service.accounting(unreadable.id)).lines).toEqual([]);
+	});
+
+	it('makes no entry where nothing moves in the books, and finds nothing missing', async () => {
+		const free = (patch: Line = {}) =>
+			orderOf({ shipping: { chargeINR: 0 }, lines: [saree({ lineTotalINR: 0, ...patch })] });
+		// Goods a discount paid in full: only their cost is in the entry.
+		const costed = setup();
+		expect(await costed.ship(free())).toMatchObject({ totalINR: 0, voucherId: 'jv_1' });
+		expect(costed.posted.map((entry) => entry.lines.map((line) => line.role))).toEqual([
+			['cost_of_goods_sold', 'stock_in_hand'],
+		]);
+		const made = setup();
+		const invoice = await made.ship(free({ unitCostINR: null }));
+		expect(invoice).toMatchObject({ number: 'TI/26-27/000001', totalINR: 0, voucherId: null });
+		expect(made.posted).toEqual([]);
+		expect(await made.service.accounting(invoice?.id ?? '')).toMatchObject({
+			voucherId: null,
+			lines: [],
+			checks: expect.arrayContaining([{ key: 'period_open', ok: true, params: { month: '2026-11' } }]),
+		});
 	});
 
 	it('names ledgers and locations it knows, and shows the ids of ones it doesn’t', async () => {

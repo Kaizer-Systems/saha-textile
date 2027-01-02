@@ -3,6 +3,7 @@ import {
 	MongoAdminInviteRepository,
 	MongoAdminUserAuthRepository,
 	MongoAdminUserRepository,
+	MongoBellReadRepository,
 	MongoAuthRateLimitRepository,
 	MongoAuthSessionRepository,
 	MongoAuditLogRepository,
@@ -26,6 +27,7 @@ import {
 	MongoPendingSignupRepository,
 	MongoPendingContactChangeRepository,
 	MongoPendingAccountMessageRepository,
+	MongoWaitingMessageRepository,
 	MongoAuthIdentityRepository,
 	MongoOtpChallengeRepository,
 	MongoPasswordResetTokenRepository,
@@ -82,6 +84,7 @@ import {
 } from '@saha-textile/adapters-db-mongo';
 import {
 	MongoCartRepository,
+	MongoAttributeChangeRepository,
 	MongoAttributeDefinitionRepository,
 	MongoCategoryPlacementRepository,
 	MongoCategoryRepository,
@@ -103,6 +106,7 @@ import {
 	MongoShopDetailsRepository,
 	MongoCompanyRepository,
 	MongoLocationRepository,
+	MongoDetailPapers,
 	MongoLocationUse,
 	MongoFeatureUse,
 	MongoCashMoveRepository,
@@ -111,12 +115,14 @@ import {
 	MongoPeriodLockRepository,
 	MongoDocumentLockRepository,
 	MongoGstReturnRepository,
+	MongoOldDayRepository,
 	MongoTaxInvoiceRepository,
 	MongoOrderReturnRepository,
 	MongoCreditNoteRepository,
 	MongoDebitNoteRepository,
 	MongoRefundVoucherRepository,
 	MongoPaymentDisputeRepository,
+	MongoBillParcelRowRepository,
 	MongoBillParcelsRepository,
 	MongoPaypalRefundRepository,
 	MongoWalletRepository,
@@ -133,6 +139,10 @@ import {
 	MongoTransferRepository,
 	MongoStockOutNoteRepository,
 	MongoBankRepository,
+	MongoOnceKeyRepository,
+	MongoFileImportRepository,
+	MongoFileImportRowRepository,
+	MongoPaperBookRepository,
 	MongoPaymentMethodRepository,
 	MongoBankStatementRepository,
 	MongoSettlementRepository,
@@ -199,15 +209,19 @@ import {
 	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
-import { APP_CONFIG, type AppConfig } from '../config/app-config';
+import { APP_CONFIG, type AppConfig, LONG_PDF_WAIT_MS, PDF_WAIT_MS } from '../config/app-config';
 import { BackInStockMovement } from './back-in-stock-movement';
 import { FollowedStockMovement } from './followed-stock-movement';
 import { LocationStockMovement } from './location-stock-movement';
+import { SettingsLog } from './settings-log';
 import { Argon2JwtAuth } from './argon2-jwt.auth';
 import { LogOnlyCdnPurgeAdapter } from './log-only-cdn-purge.adapter';
 import { buildInrPaymentGateway, payPalConfigOf } from './payment-gateway-factory';
 import { PAYPAL_SIGN_IN, ProviderSignIns } from './provider-sign-ins';
-import { buildMailboxPort, buildMailboxTokenStore } from './mail-adapters-factory';
+import { REDIS_ANSWER } from './redis-answer';
+import { WaitingMediaJobs } from './waiting-media-jobs';
+import { WaitingMessages } from './waiting-messages';
+import { buildMailboxPort, buildMailboxTokenStore, buildMailDrop } from './mail-adapters-factory';
 import { UnavailableYouTubeAdapter } from './unavailable-youtube.adapter';
 import { UnconfiguredStorageAdapter } from './unconfigured-storage.adapter';
 import { buildNotificationPort } from './notification-factory';
@@ -227,12 +241,14 @@ import {
 	SHOP_DETAILS_REPOSITORY,
 	COMPANY_REPOSITORY,
 	LOCATION_REPOSITORY,
+	DETAIL_PAPERS,
 	LOCATION_USE,
 	FEATURE_USE,
 	GENERAL_LEDGER_REPOSITORY,
 	PERIOD_LOCK_REPOSITORY,
 	DOCUMENT_LOCK_REPOSITORY,
 	GST_RETURN_REPOSITORY,
+	OLD_DAY_REPOSITORY,
 	TAX_INVOICE_REPOSITORY,
 	ORDER_RETURN_REPOSITORY,
 	CREDIT_NOTE_REPOSITORY,
@@ -240,6 +256,7 @@ import {
 	REFUND_VOUCHER_REPOSITORY,
 	PAYMENT_DISPUTE_REPOSITORY,
 	BILL_PARCELS_REPOSITORY,
+	BILL_PARCEL_ROW_REPOSITORY,
 	PAYPAL_REFUND_REPOSITORY,
 	WALLET_REPOSITORY,
 	GIFT_CARD_REPOSITORY,
@@ -257,6 +274,10 @@ import {
 	TRANSFER_REPOSITORY,
 	STOCK_OUT_NOTE_REPOSITORY,
 	BANK_REPOSITORY,
+	PAPER_BOOK_REPOSITORY,
+	ONCE_KEY_REPOSITORY,
+	FILE_IMPORT_REPOSITORY,
+	FILE_IMPORT_ROW_REPOSITORY,
 	PAYMENT_METHOD_REPOSITORY,
 	BANK_STATEMENT_REPOSITORY,
 	SETTLEMENT_REPOSITORY,
@@ -300,6 +321,7 @@ import {
 	SUPPLIER_REPOSITORY,
 	AUTH_PORT,
 	CART_REPOSITORY,
+	ATTRIBUTE_CHANGE_REPOSITORY,
 	ATTRIBUTE_DEFINITION_REPOSITORY,
 	CATEGORY_PLACEMENT_REPOSITORY,
 	CATEGORY_REPOSITORY,
@@ -333,6 +355,7 @@ import {
 	ADMIN_INVITE_REPOSITORY,
 	ADMIN_USER_AUTH_REPOSITORY,
 	ADMIN_USER_REPOSITORY,
+	BELL_READ_REPOSITORY,
 	AUDIT_LOG_REPOSITORY,
 	CONSENT_REPOSITORY,
 	MARKETING_CONSENT_REPOSITORY,
@@ -355,6 +378,7 @@ import {
 	PENDING_SIGNUP_REPOSITORY,
 	PENDING_CONTACT_CHANGE_REPOSITORY,
 	PENDING_ACCOUNT_MESSAGE_REPOSITORY,
+	WAITING_MESSAGE_REPOSITORY,
 	AUTH_IDENTITY_REPOSITORY,
 	MESSAGE_OUTBOX_REPOSITORY,
 	NOTIFICATION_PORT,
@@ -394,6 +418,7 @@ import {
 	SHARE_LINK_REPOSITORY,
 	STORAGE_LEDGER_REPOSITORY,
 	MEDIA_ZIP_REPOSITORY,
+	MAIL_DROP,
 	MAILBOX_PORT,
 	MAILBOX_REPOSITORY,
 	MAILBOX_ACCESS_REPOSITORY,
@@ -522,6 +547,7 @@ import { LanguageStore } from '../languages/language-store';
 		{ provide: CATEGORY_REPOSITORY, useClass: MongoCategoryRepository },
 		{ provide: CATEGORY_PLACEMENT_REPOSITORY, useClass: MongoCategoryPlacementRepository },
 		{ provide: ATTRIBUTE_DEFINITION_REPOSITORY, useClass: MongoAttributeDefinitionRepository },
+		{ provide: ATTRIBUTE_CHANGE_REPOSITORY, useClass: MongoAttributeChangeRepository },
 		{ provide: CURRENCY_REPOSITORY, useClass: MongoCurrencyRepository },
 		{ provide: PROMOTION_REPOSITORY, useClass: MongoPromotionRepository },
 		{ provide: CART_REPOSITORY, useClass: MongoCartRepository },
@@ -532,6 +558,7 @@ import { LanguageStore } from '../languages/language-store';
 		{ provide: POSTAL_PLACE_REPOSITORY, useFactory: () => new MongoPostalPlaceRepository() },
 		{ provide: CUSTOMER_REPOSITORY, useClass: MongoCustomerRepository },
 		{ provide: ADMIN_USER_REPOSITORY, useClass: MongoAdminUserRepository },
+		{ provide: BELL_READ_REPOSITORY, useClass: MongoBellReadRepository },
 		// Unit-of-work boundary: multi-document commerce writes commit or roll back together.
 		{ provide: TRANSACTION_MANAGER, useClass: MongoTransactionManager },
 		// Chunk D auth stores. Credential material lives behind these ports only.
@@ -545,6 +572,9 @@ import { LanguageStore } from '../languages/language-store';
 		{ provide: PENDING_SIGNUP_REPOSITORY, useClass: MongoPendingSignupRepository },
 		{ provide: PENDING_CONTACT_CHANGE_REPOSITORY, useClass: MongoPendingContactChangeRepository },
 		{ provide: PENDING_ACCOUNT_MESSAGE_REPOSITORY, useClass: MongoPendingAccountMessageRepository },
+		{ provide: WAITING_MESSAGE_REPOSITORY, useClass: MongoWaitingMessageRepository },
+		WaitingMessages,
+		WaitingMediaJobs,
 		{ provide: AUTH_IDENTITY_REPOSITORY, useClass: MongoAuthIdentityRepository },
 		{ provide: PASSWORD_RESET_TOKEN_REPOSITORY, useClass: MongoPasswordResetTokenRepository },
 		{ provide: EMAIL_VERIFICATION_TOKEN_REPOSITORY, useClass: MongoEmailVerificationTokenRepository },
@@ -571,6 +601,7 @@ import { LanguageStore } from '../languages/language-store';
 		},
 		// Owner lock: every admin mutation writes an audit record.
 		{ provide: AUDIT_LOG_REPOSITORY, useClass: MongoAuditLogRepository },
+		SettingsLog,
 		{ provide: NOTIFICATION_SETTINGS_REPOSITORY, useClass: MongoNotificationSettingsRepository },
 		{ provide: NOTIFICATION_TEMPLATE_REPOSITORY, useClass: MongoNotificationTemplateRepository },
 		{ provide: MESSAGE_OUTBOX_REPOSITORY, useClass: MongoMessageOutboxRepository },
@@ -690,6 +721,7 @@ import { LanguageStore } from '../languages/language-store';
 			useFactory: buildMailboxPort,
 			inject: [APP_CONFIG, { token: SharedLimit, optional: true }],
 		},
+		{ provide: MAIL_DROP, useFactory: buildMailDrop, inject: [APP_CONFIG] },
 		{ provide: WISHLIST_REPOSITORY, useClass: MongoWishlistRepository },
 		// Purchases and stock (brief revision 2, accepted 2026-11-15).
 		// A stored party that is not a complete supplier is refused in words wherever a supplier is read.
@@ -722,11 +754,13 @@ import { LanguageStore } from '../languages/language-store';
 		{ provide: COMPANY_REPOSITORY, useClass: MongoCompanyRepository },
 		{ provide: LOCATION_REPOSITORY, useClass: MongoLocationRepository },
 		{ provide: LOCATION_USE, useClass: MongoLocationUse },
+		{ provide: DETAIL_PAPERS, useClass: MongoDetailPapers },
 		{ provide: FEATURE_USE, useClass: MongoFeatureUse },
 		{ provide: GENERAL_LEDGER_REPOSITORY, useClass: MongoGeneralLedgerRepository },
 		{ provide: PERIOD_LOCK_REPOSITORY, useClass: MongoPeriodLockRepository },
 		{ provide: DOCUMENT_LOCK_REPOSITORY, useClass: MongoDocumentLockRepository },
 		{ provide: GST_RETURN_REPOSITORY, useClass: MongoGstReturnRepository },
+		{ provide: OLD_DAY_REPOSITORY, useClass: MongoOldDayRepository },
 		{ provide: TAX_INVOICE_REPOSITORY, useClass: MongoTaxInvoiceRepository },
 		{ provide: ORDER_RETURN_REPOSITORY, useClass: MongoOrderReturnRepository },
 		{ provide: CREDIT_NOTE_REPOSITORY, useClass: MongoCreditNoteRepository },
@@ -738,6 +772,7 @@ import { LanguageStore } from '../languages/language-store';
 		{ provide: PAYPAL_REFUND_REPOSITORY, useClass: MongoPaypalRefundRepository },
 		{ provide: PAYMENT_DISPUTE_REPOSITORY, useClass: MongoPaymentDisputeRepository },
 		{ provide: BILL_PARCELS_REPOSITORY, useClass: MongoBillParcelsRepository },
+		{ provide: BILL_PARCEL_ROW_REPOSITORY, useClass: MongoBillParcelRowRepository },
 		{ provide: ACCOUNTS_TEMPLATE_REPOSITORY, useClass: MongoAccountsTemplateRepository },
 		{ provide: ACCOUNTS_LISTS_READER, useClass: MongoAccountsListsReader },
 		{ provide: TEMPLATE_INSTALL_REPOSITORY, useClass: MongoTemplateInstallRepository },
@@ -751,6 +786,10 @@ import { LanguageStore } from '../languages/language-store';
 		{ provide: TRANSFER_REPOSITORY, useClass: MongoTransferRepository },
 		{ provide: STOCK_OUT_NOTE_REPOSITORY, useClass: MongoStockOutNoteRepository },
 		{ provide: BANK_REPOSITORY, useClass: MongoBankRepository },
+		{ provide: PAPER_BOOK_REPOSITORY, useClass: MongoPaperBookRepository },
+		{ provide: ONCE_KEY_REPOSITORY, useClass: MongoOnceKeyRepository },
+		{ provide: FILE_IMPORT_REPOSITORY, useClass: MongoFileImportRepository },
+		{ provide: FILE_IMPORT_ROW_REPOSITORY, useClass: MongoFileImportRowRepository },
 		{ provide: PAYMENT_METHOD_REPOSITORY, useClass: MongoPaymentMethodRepository },
 		{ provide: BANK_STATEMENT_REPOSITORY, useClass: MongoBankStatementRepository },
 		{ provide: SETTLEMENT_REPOSITORY, useClass: MongoSettlementRepository },
@@ -831,14 +870,18 @@ import { LanguageStore } from '../languages/language-store';
 		{ provide: ProviderSignIns, useFactory: () => new ProviderSignIns() },
 		{
 			provide: MEDIA_JOB_QUEUE,
-			useFactory: (config: AppConfig) => new BullMqMediaJobQueue(config.redis),
+			useFactory: (config: AppConfig) => new BullMqMediaJobQueue(config.redis, REDIS_ANSWER),
 			inject: [APP_CONFIG],
 		},
 		{
 			// PDFs are drawn by the worker's Chromium; the API only asks and waits (owner, 2026-11-17).
 			provide: DOCUMENT_RENDERER,
 			useFactory: (config: AppConfig) =>
-				new BullMqDocumentRenderer(config.redis, config.documents.renderTimeoutMs + 15_000),
+				new BullMqDocumentRenderer(
+					config.redis,
+					config.documents.renderTimeoutMs + PDF_WAIT_MS,
+					LONG_PDF_WAIT_MS,
+				),
 			inject: [APP_CONFIG],
 		},
 		{
@@ -898,6 +941,7 @@ import { LanguageStore } from '../languages/language-store';
 		ProviderSignIns,
 		SEARCH_PORT,
 		ADDON_TEMPLATE_REPOSITORY,
+		ATTRIBUTE_CHANGE_REPOSITORY,
 		ATTRIBUTE_DEFINITION_REPOSITORY,
 		CATEGORY_PLACEMENT_REPOSITORY,
 		CATEGORY_REPOSITORY,
@@ -911,6 +955,7 @@ import { LanguageStore } from '../languages/language-store';
 		POSTAL_PLACE_REPOSITORY,
 		CUSTOMER_REPOSITORY,
 		ADMIN_USER_REPOSITORY,
+		BELL_READ_REPOSITORY,
 		TRANSACTION_MANAGER,
 		AUTH_SESSION_REPOSITORY,
 		CUSTOMER_AUTH_REPOSITORY,
@@ -926,11 +971,14 @@ import { LanguageStore } from '../languages/language-store';
 		PENDING_SIGNUP_REPOSITORY,
 		PENDING_CONTACT_CHANGE_REPOSITORY,
 		PENDING_ACCOUNT_MESSAGE_REPOSITORY,
+		WaitingMessages,
+		WaitingMediaJobs,
 		AUTH_IDENTITY_REPOSITORY,
 		PASSWORD_RESET_TOKEN_REPOSITORY,
 		EMAIL_VERIFICATION_TOKEN_REPOSITORY,
 		ADMIN_INVITE_REPOSITORY,
 		AUDIT_LOG_REPOSITORY,
+		SettingsLog,
 		CONSENT_REPOSITORY,
 		MARKETING_CONSENT_REPOSITORY,
 		HELD_OFFER_SMS_REPOSITORY,
@@ -975,6 +1023,7 @@ import { LanguageStore } from '../languages/language-store';
 		MEDIA_ZIP_REPOSITORY,
 		MEDIA_BROWSE_REPOSITORY,
 		MEDIA_CUT_REPOSITORY,
+		MAIL_DROP,
 		MAILBOX_PORT,
 		MAILBOX_REPOSITORY,
 		MAILBOX_ACCESS_REPOSITORY,
@@ -1010,12 +1059,14 @@ import { LanguageStore } from '../languages/language-store';
 		SHOP_DETAILS_REPOSITORY,
 		COMPANY_REPOSITORY,
 		LOCATION_REPOSITORY,
+		DETAIL_PAPERS,
 		LOCATION_USE,
 		FEATURE_USE,
 		GENERAL_LEDGER_REPOSITORY,
 		PERIOD_LOCK_REPOSITORY,
 		DOCUMENT_LOCK_REPOSITORY,
 		GST_RETURN_REPOSITORY,
+		OLD_DAY_REPOSITORY,
 		TAX_INVOICE_REPOSITORY,
 		ORDER_RETURN_REPOSITORY,
 		CREDIT_NOTE_REPOSITORY,
@@ -1023,6 +1074,7 @@ import { LanguageStore } from '../languages/language-store';
 		REFUND_VOUCHER_REPOSITORY,
 		PAYMENT_DISPUTE_REPOSITORY,
 		BILL_PARCELS_REPOSITORY,
+		BILL_PARCEL_ROW_REPOSITORY,
 		PAYPAL_REFUND_REPOSITORY,
 		WALLET_REPOSITORY,
 		GIFT_CARD_REPOSITORY,
@@ -1040,6 +1092,10 @@ import { LanguageStore } from '../languages/language-store';
 		TRANSFER_REPOSITORY,
 		STOCK_OUT_NOTE_REPOSITORY,
 		BANK_REPOSITORY,
+		PAPER_BOOK_REPOSITORY,
+		ONCE_KEY_REPOSITORY,
+		FILE_IMPORT_REPOSITORY,
+		FILE_IMPORT_ROW_REPOSITORY,
 		PAYMENT_METHOD_REPOSITORY,
 		BANK_STATEMENT_REPOSITORY,
 		SETTLEMENT_REPOSITORY,

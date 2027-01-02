@@ -11,11 +11,15 @@ import {
 	Optional,
 } from '@nestjs/common';
 import {
+	type Ledger,
 	Location,
 	type LocationChip,
 	type LocationPage,
+	type LocationPlace,
 	type LocationStockHere,
 	type LocationStockHereQuery,
+	type LocationBanksWrite,
+	type LocationUpdate,
 	type LocationWrite,
 	AdminUserLocations,
 } from '@saha-textile/contracts';
@@ -31,6 +35,7 @@ import {
 	type CompanyRepository,
 	type EmployeeRepository,
 	firstLocationFromShop,
+	type GeneralLedgerRepository,
 	istDay,
 	locationInUse,
 	locationsNeedingBank,
@@ -48,11 +53,14 @@ import {
 	type RoleRepository,
 	type ShopDetailsRepository,
 	type StockReadRepository,
+	type TransactionContext,
+	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
-import { codedRefusal, namesInWords } from '../common/coded-refusal';
+import { codedRefusal, namesInWords, refuseOlderCopy } from '../common/coded-refusal';
 import { AccessService } from '../access/access.service';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
+import { boxLedgersBehind, boxLedgersOnItsDay, placeNameTurn } from '../cash/box-ledgers';
 import {
 	ADMIN_USER_REPOSITORY,
 	ADMIN_USER_ROLE_ASSIGNMENT_REPOSITORY,
@@ -60,17 +68,43 @@ import {
 	CASH_REPOSITORY,
 	COMPANY_REPOSITORY,
 	EMPLOYEE_REPOSITORY,
+	GENERAL_LEDGER_REPOSITORY,
 	LOCATION_REPOSITORY,
 	LOCATION_USE,
 	ROLE_REPOSITORY,
 	SHOP_DETAILS_REPOSITORY,
 	STOCK_MOVEMENT,
 	STOCK_READ_REPOSITORY,
+	TRANSACTION_MANAGER,
 } from '../infra/tokens';
+import { type DetailSave, type DetailsKept, DetailChangesService } from '../details/detail-changes.service';
 import { ChangeSignals } from '../infra/cluster/change-signals';
 import { DEFAULT_STOCK_LOCATION_TOPIC } from '../infra/location-stock-movement';
+import {
+	changedFields,
+	NO_SETTINGS_LOG,
+	type SavedSetting,
+	SettingsLog,
+	type SettingsSteps,
+} from '../infra/settings-log';
 // Cost and value go only to people who hold See stock cost, here as on the stock screens (P8).
 import { canSeeCost } from '../purchasing/purchasing-support';
+import { addingOnce } from '../common/once/adding-once';
+import { stillThere } from '../common/once/still-there';
+import { turnBankAccounts, turnedBankAccounts } from './location-banks';
+
+/** A location's saves, as the edit log names them. */
+const LOCATION_LINE = { entityType: 'location', retentionTier: 'books' } as const;
+
+/** What papers print of a location, and keep as of their day. */
+const placeOf = ({ name, address, city, pin, stateCode, gstRegistrationId }: Location) => ({
+	name,
+	address,
+	city,
+	pin,
+	stateCode,
+	gstRegistrationId,
+});
 
 /** A location that isn't there, or that the person may not see: the same answer for both. */
 const notHere = () => new NotFoundException(codedRefusal('location_not_found', 'That location is not here'));
@@ -130,8 +164,12 @@ export class LocationsService {
 		private readonly assignments: Pick<AdminUserRoleAssignmentRepository, 'findActive' | 'listActiveForUser'>,
 		/** Brief 26 B7, B8: what is still open at a location, and the bank accounts and cash boxes at each. */
 		@Optional() @Inject(LOCATION_USE) private readonly use: LocationUsePort | null = null,
-		@Optional() @Inject(BANK_REPOSITORY) private readonly banks: Pick<BankRepository, 'list'> | null = null,
-		@Optional() @Inject(CASH_REPOSITORY) private readonly cash: Pick<CashRepository, 'boxes'> | null = null,
+		@Optional()
+		@Inject(BANK_REPOSITORY)
+		private readonly banks: Pick<BankRepository, 'list' | 'save'> | null = null,
+		@Optional()
+		@Inject(CASH_REPOSITORY)
+		private readonly cash: Pick<CashRepository, 'boxes' | 'takeTurns'> | null = null,
 		@Optional()
 		@Inject(EMPLOYEE_REPOSITORY)
 		private readonly employees: Pick<EmployeeRepository, 'list'> | null = null,
@@ -157,7 +195,53 @@ export class LocationsService {
 		@Optional()
 		@Inject(AccessService)
 		private readonly access: Pick<AccessService, 'isAdministrator'> | null = null,
+		/** The edit log; a service made by hand writes none, and the app always wires it. */
+		@Inject(SettingsLog) private readonly log: SettingsSteps = NO_SETTINGS_LOG,
+		/** Not optional where the app wires it. */
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort | null = null,
+		/** The ledgers of its cash boxes, which carry a location's name. */
+		@Inject(GENERAL_LEDGER_REPOSITORY)
+		private readonly books: Pick<GeneralLedgerRepository, 'ledgersOf' | 'changeLedger'> | null = null,
+		/** What a changed name or address must answer once papers carry the old one. Not optional where the app wires it. */
+		@Inject(DetailChangesService) private readonly details: Pick<DetailChangesService, 'keep'> | null = null,
 	) {}
+
+	/**
+	 * What the edit log keeps of a location's save. A name or an address that holds from a day is said as it was typed, with
+	 * which kind of change it is, its day and its reason.
+	 */
+	private logged(
+		before: Location | null,
+		after: Location,
+		place: DetailsKept<LocationPlace> | null = null,
+	): SavedSetting<Location> {
+		const ofPlace = new Set(['places', ...Object.keys(place?.shown ?? {})]);
+		const others = changedFields(before, after).filter(({ field }) => !ofPlace.has(field.split('.')[0] as string));
+		return {
+			result: after,
+			entityId: after.id,
+			metadata: { name: after.name, shortCode: after.shortCode, ...place?.said },
+			diffs: [...others, ...(place?.diffs ?? [])],
+		};
+	}
+
+	/** Saves a new location, with the bank accounts ticked on its form. */
+	private add(location: Location, by: string | null, turned: LocationBanksWrite | null = null): Promise<Location> {
+		return this.log.step({ ...LOCATION_LINE, action: 'settings.location.create', by }, async (context) => {
+			await this.repo.save(location, null, {}, context);
+			await this.turnBanks(location, turned, context);
+			return this.logged(null, location);
+		});
+	}
+
+	private async turnBanks(
+		location: Location,
+		turned: LocationBanksWrite | null,
+		context: TransactionContext | undefined,
+	): Promise<void> {
+		if (turned && this.banks)
+			await turnBankAccounts({ banks: this.banks, log: this.log }, location, turned, context);
+	}
 
 	/** A location was saved: every copy works out its default stock location again. */
 	private async saved(): Promise<void> {
@@ -172,11 +256,31 @@ export class LocationsService {
 	 * makes the shop right at once; if it fails, the worker's stands. Moves made meanwhile count the new way (the
 	 * locations are read on every move), and one that was under way is caught by the worker's count, which comes later.
 	 */
-	private async keep(before: Location, after: Location, expectedUpdatedAt: string): Promise<void> {
+	private async keep(
+		before: Location,
+		after: Location,
+		expectedUpdatedAt: string,
+		by: string | null,
+		{ change, turned = null }: Pick<LocationWrite, 'change'> & { turned?: LocationBanksWrite | null } = {},
+	): Promise<Location> {
 		const recount = stockShowsOnWebsite(before) !== stockShowsOnWebsite(after);
-		await this.repo.save(after, expectedUpdatedAt, { recountWebsiteStock: recount }).catch(lostTheRace);
+		const saved = await this.log
+			.step({ ...LOCATION_LINE, action: 'settings.location.update', by }, async (context) => {
+				const sameCopy = async () =>
+					refuseOlderCopy(expectedUpdatedAt, stillThere(await this.repo.get(after.id, context)).updatedAt);
+				const place = await this.placeKept(before, after, { change, by, sameCopy }, context);
+				const next = place
+					? { ...after, ...place.shown, ...(place.rows ? { places: place.rows } : {}) }
+					: after;
+				// Refused when somebody saved it since `before` was read, so what changed is what is said here.
+				await this.repo.save(next, expectedUpdatedAt, { recountWebsiteStock: recount }, context);
+				if (before.name !== next.name) await this.nameBoxLedgers(next, by, context);
+				await this.turnBanks(next, turned, context);
+				return this.logged(before, next, place);
+			})
+			.catch(lostTheRace);
 		await this.saved();
-		if (!recount || !this.stockSplit) return;
+		if (!recount || !this.stockSplit) return saved;
 		try {
 			await this.stockSplit.recountOffWebsite(offWebsiteLocations(await this.repo.list()));
 		} catch (error) {
@@ -184,6 +288,115 @@ export class LocationsService {
 				`Website stock after ${after.id} waits for the worker: ${error instanceof Error ? error.message : String(error)}`,
 			);
 		}
+		return saved;
+	}
+
+	/** A changed name or address, as the day it holds from: papers issued before keep the earlier one. */
+	private async placeKept(
+		before: Location,
+		after: Location,
+		how: Pick<DetailSave<LocationPlace>, 'change' | 'by' | 'sameCopy'>,
+		context?: TransactionContext,
+	): Promise<DetailsKept<LocationPlace> | null> {
+		if (!this.details) return null;
+		return this.details.keep(
+			{
+				subject: { kind: 'location', id: before.id },
+				rows: before.places,
+				present: placeOf(before),
+				next: placeOf(after),
+				// What it said before its last save stands in its earlier versions.
+				madeAt: before.updatedAt,
+				now: new Date(after.updatedAt),
+				...how,
+			},
+			context,
+		);
+	}
+
+	/**
+	 * Copied value: the ledger of a cash box is named after the box and its location, so a renamed location renames the
+	 * ledgers of its boxes in its own step, each with its line in the edit log. Papers printed before keep the name of
+	 * their day.
+	 *
+	 * Two ways on purpose: here somebody is saving the name, as on Settings › Cash boxes, so its ledgers take it, also
+	 * one that somebody had named otherwise. The timed job (`followNamesOnTheirDay`) names them while nobody is looking,
+	 * so it never goes over a name a person typed.
+	 */
+	private async nameBoxLedgers(
+		location: Location,
+		by: string | null,
+		context: TransactionContext | undefined,
+	): Promise<void> {
+		if (!this.cash || !this.books || !context) return;
+		await this.cash.takeTurns([placeNameTurn(location.id)], null, context);
+		const boxes = (await this.cash.boxes(context)).filter(({ locationId }) => locationId === location.id);
+		const ledgers = await this.books.ledgersOf(
+			boxes.map(({ ledgerId }) => ledgerId),
+			context,
+		);
+		const behind = boxLedgersBehind(boxes, [location], ledgers);
+		await this.renameLedgers(this.books, behind, { by, at: location.updatedAt }, context);
+	}
+
+	private async renameLedgers(
+		books: Pick<GeneralLedgerRepository, 'changeLedger'>,
+		behind: readonly { ledger: Ledger; name: string }[],
+		{ by, at }: { by: string | null; at: string },
+		context: TransactionContext,
+	): Promise<void> {
+		const line = { action: 'accounts.ledger.update', entityType: 'ledger', retentionTier: 'books', by } as const;
+		for (const { ledger, name } of behind) {
+			const next = { ...ledger, name, updatedAt: at, updatedBy: by };
+			await this.log.step(line, async () => {
+				await books.changeLedger(next, ledger.updatedAt, context);
+				return { result: undefined, entityId: ledger.id, diffs: changedFields(ledger, next) };
+			});
+		}
+	}
+
+	/**
+	 * Copied value, on its day: a name typed ahead holds by itself once its day has come in India, and the ledgers of the
+	 * location's cash boxes take it here, each location in one step. What is behind is read as it is now, so a round that
+	 * comes days late still finds it, a second one finds nothing, and a name taken back before its day changes nothing.
+	 * Of two rounds, or a round and a save, at one moment the second sees what the first saved (`place-name:<id>`). A
+	 * ledger somebody named themselves stays, on purpose: only a save by a person goes over it (`nameBoxLedgers`). Says
+	 * which locations it followed; one that can't be followed doesn't stop the others.
+	 */
+	async followNamesOnTheirDay(): Promise<string | undefined> {
+		const { cash, books, transactions } = this;
+		if (!cash || !books || !transactions) return undefined;
+		const follow = (id: string) =>
+			transactions.withTransaction(async (context) => {
+				const place = await this.repo.get(id, context);
+				if (!place) return [];
+				const boxes = (await cash.boxes(context)).filter(({ locationId }) => locationId === id);
+				const ledgers = await books.ledgersOf(
+					boxes.map(({ ledgerId }) => ledgerId),
+					context,
+				);
+				const behind = boxLedgersOnItsDay(boxes, place, ledgers);
+				if (!behind.length) return [];
+				await cash.takeTurns([placeNameTurn(id)], null, context);
+				await this.renameLedgers(books, behind, { by: null, at: new Date().toISOString() }, context);
+				return [place.name];
+			});
+		const followed: string[] = [];
+		const failed: string[] = [];
+		for (const { id, name, places = [] } of await this.repo.list()) {
+			if (places.length < 2) continue;
+			try {
+				followed.push(...(await follow(id)));
+			} catch (error) {
+				failed.push(`${name} (${error instanceof Error ? error.message : String(error)})`);
+			}
+		}
+		const said = followed.length
+			? `The cash boxes’ ledgers carry the new name of ${followed.join(', ')}`
+			: undefined;
+		// The round counts as failed, and its line names each location still behind: the next round tries again.
+		if (failed.length) throw new Error([said, `not followed: ${failed.join('; ')}`].filter(Boolean).join('; '));
+		return said;
 	}
 
 	/**
@@ -378,7 +591,7 @@ export class LocationsService {
 			}
 			// Another API copy may make it at the same moment: its short code is unique, so theirs stands.
 			for (const location of made)
-				await this.repo.save(location, null).catch((error: unknown) => {
+				await this.add(location, null).catch((error: unknown) => {
 					if ((error as Error).message !== 'short_code_taken') throw error;
 				});
 			if (made.length) await this.saved();
@@ -469,10 +682,11 @@ export class LocationsService {
 		return normal;
 	}
 
-	async create(write: LocationWrite, by: string | null): Promise<Location> {
+	/** `staff`: who saves it, for the bank accounts turned on the form (`turnedBankAccounts`). */
+	async create(write: LocationWrite, by: string | null, staff?: AuthenticatedPrincipal): Promise<Location> {
 		await this.ensureSeeded();
-		const { expectedUpdatedAt, ...rest } = await this.check(write, null);
-		void expectedUpdatedAt;
+		const { expectedUpdatedAt, change, banks, ...rest } = await this.check(write, null);
+		void [expectedUpdatedAt, change];
 		const now = new Date().toISOString();
 		const location = Location.parse({
 			...rest,
@@ -481,20 +695,37 @@ export class LocationsService {
 			updatedAt: now,
 			updatedBy: by,
 		});
-		await this.repo.save(location, null).catch(lostTheRace);
+		const turned = turnedBankAccounts(banks, location.id, staff);
+		await addingOnce(
+			this.transactions,
+			'location',
+			() => this.add(location, by, turned),
+			() => ({ id: location.id, number: location.shortCode }),
+		).catch(lostTheRace);
 		await this.saved();
 		return location;
 	}
 
-	async update(id: string, write: LocationWrite, by: string | null): Promise<Location> {
+	/** A location that was added, as it is now: the second answer to the save that added it. */
+	async added(id: string): Promise<Location> {
+		return stillThere(await this.repo.get(id));
+	}
+
+	/** `staff`: as in `create`. */
+	async update(
+		id: string,
+		write: LocationUpdate,
+		by: string | null,
+		staff?: AuthenticatedPrincipal,
+	): Promise<Location> {
 		const current = await this.repo.get(id);
 		if (!current) throw notHere();
-		const { expectedUpdatedAt, ...rest } = await this.check(write, id);
+		const turned = turnedBankAccounts(write.banks, id, staff);
+		const { expectedUpdatedAt: _named, change, banks: _turned, ...rest } = await this.check(write, id);
 		if (current.active && !rest.active) await this.mayStop(id);
 		await this.shiftsKept(id, current, rest);
 		const next = Location.parse({ ...current, ...rest, id, updatedAt: new Date().toISOString(), updatedBy: by });
-		await this.keep(current, next, expectedUpdatedAt ?? current.updatedAt);
-		return next;
+		return this.keep(current, next, write.expectedUpdatedAt, by, { change, turned });
 	}
 
 	/** Never deleted once used: switched off or on (K2 rules); off only once nothing is open or held there (B8). */
@@ -503,8 +734,7 @@ export class LocationsService {
 		if (!current) throw notHere();
 		if (current.active && !active) await this.mayStop(id);
 		const next = { ...current, active, updatedAt: new Date().toISOString(), updatedBy: by };
-		await this.keep(current, next, current.updatedAt);
-		return next;
+		return this.keep(current, next, current.updatedAt, by);
 	}
 
 	/**
@@ -566,7 +796,7 @@ export class LocationsService {
 			throw notYours();
 		// Only the pill's choice is written. Rewriting the whole record from the copy read above could put back
 		// locations an Administrator took away in between.
-		await this.repo.setChip(principal.userId, locationId, new Date().toISOString());
+		await this.repo.setChip(principal.userId, locationId);
 		return this.chip(principal);
 	}
 }

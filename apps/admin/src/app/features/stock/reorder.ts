@@ -18,6 +18,7 @@ import { HasPermissionDirective } from '@shared/directives/has-permission.direct
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { PluralPipe } from '@shared/pipes/language.pipes';
 import { ExportMenu, captured, type CsvWriter, type ExportSource } from '@shared/ui/export-menu/export-menu';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 
 import type { ReorderRow } from '@saha-textile/contracts';
 
@@ -59,6 +60,7 @@ export function orderLines(
 		HasPermissionDirective,
 		PageWrapper,
 		PluralPipe,
+		ReadFailed,
 		RouterModule,
 		RupeesPipe,
 		StockQuantityPipe,
@@ -146,7 +148,10 @@ export class Reorder {
 
 	/** EX1: for the Export menu, written by the same code as the CSV. */
 	exportListSource(): () => ExportSource | null {
-		return () => captured(this.transloco.translate('reorder_list'), 'other', (save) => this.exportList(save));
+		return () =>
+			captured(this.transloco.translate('reorder_list'), 'other', (save) => this.exportList(save), {
+				narrowedBy: 'filters',
+			});
 	}
 
 	exportList(save: CsvWriter = downloadCsv): void {

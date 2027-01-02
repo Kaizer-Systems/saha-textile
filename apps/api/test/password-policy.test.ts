@@ -1,5 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
+import { LibphonenumberPhoneCodes } from '@saha-textile/adapters-geo';
 import type { AuditLog } from '@saha-textile/contracts';
+import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { AdminSecurityService } from '../src/auth/admin-security.service';
@@ -25,9 +27,16 @@ const WEAK = 'Password1234';
 const STRONG = 'harbour-tram-19';
 
 function buildAuthService(consumed: unknown = { userId: 'user_1', audience: 'admin' }) {
-	const resets = { create: vi.fn(), consume: vi.fn().mockResolvedValue(consumed) };
+	const resets = {
+		create: vi.fn(),
+		consume: vi.fn().mockResolvedValue(consumed),
+		findByHash: vi.fn().mockResolvedValue({ id: 'prt_1' }),
+	};
 	const customerAuth = { setPasswordHash: vi.fn().mockResolvedValue(undefined) };
-	const adminAuth = { setPasswordHash: vi.fn().mockResolvedValue(undefined) };
+	const adminAuth = {
+		setPasswordHash: vi.fn().mockResolvedValue(undefined),
+		setPinRevalidationRequired: vi.fn().mockResolvedValue(undefined),
+	};
 	const authPort = { hashPassword: vi.fn().mockResolvedValue('$argon2id$hash') };
 
 	const service = new AuthService(
@@ -47,6 +56,9 @@ function buildAuthService(consumed: unknown = { userId: 'user_1', audience: 'adm
 		{} as never,
 		{ send: vi.fn() } as never,
 		pendingMessagesInMemory().repository,
+		{ withTransaction: async (work: (context: object) => Promise<unknown>) => work({}) } as never,
+		{ revokeAllForUser: vi.fn(async () => 0) } as never,
+		new LibphonenumberPhoneCodes(),
 	);
 
 	return { service, resets, customerAuth, adminAuth };
@@ -83,6 +95,7 @@ function buildSecurityService() {
 		auth,
 		{ revokeAllForUser: async () => 0 } as never,
 		{ append: async (entry: AuditLog) => entry } as never,
+		{ withTransaction: (work: (context: object) => Promise<unknown>) => work({}) } as never,
 	);
 	return { service, setPasswordHash, verifyPassword };
 }
@@ -110,6 +123,19 @@ describe('Password reset — completePasswordReset', () => {
 		const error = await service.completePasswordReset('tok', WEAK, 'admin').catch((e) => e);
 		expect(issuesOf(error)).toEqual([{ path: 'password', message: expect.any(String), code: 'password_common' }]);
 		expect(JSON.stringify(issuesOf(error))).not.toContain(WEAK);
+	});
+
+	it('sends the length a too short and a too long password breaks, for the sentence that names it', async () => {
+		const { service } = buildAuthService();
+		const refused = async (password: string) =>
+			issuesOf(await service.completePasswordReset('tok', password, 'admin').catch((e) => e));
+
+		expect(await refused('a'.repeat(PASSWORD_MIN_LENGTH - 1))).toEqual([
+			expect.objectContaining({ code: 'password_too_short', params: { least: PASSWORD_MIN_LENGTH } }),
+		]);
+		expect(await refused('ab1-'.repeat(PASSWORD_MAX_LENGTH))).toEqual([
+			expect.objectContaining({ code: 'password_too_long', params: { most: PASSWORD_MAX_LENGTH } }),
+		]);
 	});
 
 	it('consumes the token for a password the policy accepts', async () => {
@@ -161,6 +187,6 @@ describe('Security Settings — changePassword', () => {
 		const { service, setPasswordHash } = buildSecurityService();
 
 		await service.changePassword('user_admin', { currentPassword: 'pw', newPassword: STRONG }, BY);
-		expect(setPasswordHash).toHaveBeenCalledWith('user_admin', `argon2(${STRONG})`);
+		expect(setPasswordHash).toHaveBeenCalledWith('user_admin', `argon2(${STRONG})`, expect.anything());
 	});
 });

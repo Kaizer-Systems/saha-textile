@@ -10,6 +10,7 @@ import { firstValueFrom } from 'rxjs';
 import { GOV_CORRECTION_KEYS, GovCorrectionsGateway } from '@core/accounts/gov-corrections.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 
 import { GovCorrectionFormPopup } from './gov-correction-form';
 import { figure, foundByWords, periodWords, statusTone, statusWords, subtitleWords } from './gov-correction-words';
@@ -25,7 +26,7 @@ const PAGE_SIZE = 25;
  */
 @Component({
 	selector: 'app-gov-corrections-list',
-	imports: [PageWrapper, TranslocoModule, RouterLink],
+	imports: [PageWrapper, TranslocoModule, RouterLink, ReadFailed],
 	templateUrl: './gov-corrections-list.html',
 })
 export class GovCorrectionsListPage {

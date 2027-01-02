@@ -8,6 +8,7 @@ import { NEVER, of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { ReportsGateway } from '@core/accounts/reports.gateway';
+import { dayLimits } from '@core/date-rules/day-limits.testing';
 import { LocationsGateway } from '@core/locations/locations.gateway';
 import { shortDate } from '@core/purchasing/purchasing-format';
 import { ExportMenu } from '@shared/ui/export-menu/export-menu';
@@ -73,6 +74,7 @@ function mount(options: { report?: unknown; locations?: unknown } = {}) {
 		providers: [
 			provideTanStackQuery(new QueryClient({ defaultOptions: { queries: { retry: false } } })),
 			provideRouter([]),
+			dayLimits('2026-11-24').provider,
 			{
 				provide: ReportsGateway,
 				useValue: { caroStock: vi.fn(() => (options.report === null ? NEVER : of(options.report ?? REPORT))) },
@@ -120,6 +122,7 @@ describe('the CARO stock report for the Export menu (EX1)', () => {
 			title: 'report_caro_stock',
 			area: 'accounts',
 			kinds: { 7: 'money' },
+			whole: true,
 			filters: [
 				{ label: 'export_from', value: shortDate('2026-04-01') },
 				{ label: 'export_to', value: shortDate('2026-11-24') },

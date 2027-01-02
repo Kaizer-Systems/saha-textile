@@ -211,6 +211,16 @@ describe('a GST refusal in words', () => {
 		expect(gstProblemWords(refusal({}), words as never)).not.toContain('used');
 		expect(gstRefusalWords('gst_figures_changed', words as never)).not.toContain('month');
 	});
+
+	it('names the document whose amount says no number', () => {
+		const code = 'gst_paper_amount_unreadable';
+		const said = (params: object) =>
+			gstProblemWords({ error: { error: { issues: [{ code, message: code, params }] } } }, words as never);
+		expect(said({ number: 'RS/118', supplier: 'Rang Silks' })).toBe(
+			'gst_problem_paper_amount_unreadable {"number":"RS/118","supplier":"Rang Silks"}',
+		);
+		expect(said({ number: 'RS/118' })).toContain('"supplier":""');
+	});
 });
 
 describe('a change to credit taken back (C-16)', () => {
@@ -275,6 +285,7 @@ describe('the credit the first GSTR-3B starts from (V-01)', () => {
 			lastPeriod: '2026-09',
 			credit: heads(100, 250, 300),
 			toReclaim: heads(400, 0, 0),
+			expectedUpdatedAt: null,
 		});
 		expect(notifier.showSuccess.mock.calls.map((call) => call[0])).toEqual([
 			'gstr3b_opening_saved',
@@ -284,7 +295,13 @@ describe('the credit the first GSTR-3B starts from (V-01)', () => {
 	});
 
 	it('opens with what was recorded, starts from nothing when there was no return, and stays open when refused', async () => {
-		const record = { basis: 'none', lastPeriod: '2026-08', credit: heads(700, 0, 0), toReclaim: heads(0, 0, 200) };
+		const record = {
+			basis: 'none',
+			lastPeriod: '2026-08',
+			credit: heads(700, 0, 0),
+			toReclaim: heads(0, 0, 200),
+			at: '2026-11-05T06:00:00.000Z',
+		};
 		const { page, gateway, popup } = await open(Gstr3bPage, { opening: () => of({ record, books: null }) });
 		page.openOpening(template);
 		expect([
@@ -299,7 +316,12 @@ describe('the credit the first GSTR-3B starts from (V-01)', () => {
 		expect([popup.close.mock.calls.length, gateway.prepare.mock.calls.length]).toEqual([0, 0]);
 		await page.saveOpening(draft() as never);
 		expect(gateway.recordOpening).toHaveBeenLastCalledWith(
-			expect.objectContaining({ lastPeriod: null, credit: heads(0, 0, 0), toReclaim: heads(0, 0, 0) }),
+			expect.objectContaining({
+				lastPeriod: null,
+				credit: heads(0, 0, 0),
+				toReclaim: heads(0, 0, 0),
+				expectedUpdatedAt: record.at,
+			}),
 		);
 		page.pickBasis({ value: 'last_return' } as never);
 		expect(page.openingBasis()).toBe('last_return');

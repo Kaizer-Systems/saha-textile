@@ -50,20 +50,24 @@
 	</div>
 	}
 	<div class="d-flex mb-3 flex-wrap gap-2">
-		@for (c of ['all', 'week']; track c) {
+		@for (c of chips; track c) {
 		<button
 			type="button"
 			class="align-items-center btn btn-sm d-flex"
 			[id]="'recurring_chip_' + c"
 			[class.btn-theme]="chip() === c"
 			[class.btn-outline]="chip() !== c"
-			(click)="chip.set($any(c))"
+			(click)="chip.set(c)"
 		>
-			{{ 'recurring_chip_' + c | transloco }}
-			<span class="ms-1">{{ c === 'all' ? (entries.data()?.length ?? 0) : weekCount() }}</span>
+			{{ 'recurring_chip_' + c | transloco }} @if (counts(); as read) {
+			<span class="ms-1">{{ read[c] }}</span>
+			}
 		</button>
 		}
 	</div>
+	@if (entries.isLoadingError()) {
+	<app-read-failed (again)="entries.refetch()" />
+	} @else {
 	<div class="table-responsive datatable-wrapper border-table">
 		<table class="all-package theme-table no-footer table">
 			<thead>
@@ -127,7 +131,7 @@
 						</button>
 					</td>
 				</tr>
-				} @empty {
+				} @empty { @if (entries.data()) {
 				<tr>
 					<td
 						colspan="7"
@@ -136,10 +140,11 @@
 						{{ 'recurring_none' | transloco }}
 					</td>
 				</tr>
-				}
+				} }
 			</tbody>
 		</table>
 	</div>
+	}
 	<ng-template
 		#form
 		let-modal
@@ -185,42 +190,58 @@
 						(ngModelChange)="party.set($event)"
 					/>
 				</div>
-				<div class="col-md-3">
+				<div class="col-md-4">
 					<label
 						class="form-label-title"
 						for="rec_kind"
+						id="rec_kind_label"
 					>
 						{{ 'recurring_col_makes' | transloco }}
 					</label>
-					<select
-						class="form-select"
+					<select2
+						class="custom-select keep-case"
 						id="rec_kind"
-						[ngModel]="kind()"
-						(ngModelChange)="kind.set($event)"
+						ariaLabelledby="rec_kind_label"
+						[value]="kind()"
+						(update)="kind.set($any($event.value))"
 					>
-						<option value="journal">{{ 'recurring_makes_journal' | transloco }}</option>
-						<option value="payment">{{ 'recurring_makes_payment' | transloco }}</option>
-					</select>
+						<ng-option
+							value="journal"
+							[label]="'recurring_makes_journal' | transloco"
+						/>
+						<ng-option
+							value="payment"
+							[label]="'recurring_makes_payment' | transloco"
+						/>
+					</select2>
 				</div>
-				<div class="col-md-3">
+				<div class="col-md-4">
 					<label
 						class="form-label-title"
 						for="rec_every"
+						id="rec_every_label"
 					>
 						{{ 'recurring_col_every' | transloco }}
 					</label>
-					<select
-						class="form-select"
+					<select2
+						class="custom-select keep-case"
 						id="rec_every"
-						[ngModel]="every()"
-						(ngModelChange)="every.set($event)"
+						ariaLabelledby="rec_every_label"
+						[value]="every()"
+						(update)="every.set($any($event.value))"
 					>
-						<option value="monthDay">{{ 'recurring_every_month_day' | transloco }}</option>
-						<option value="monthEnd">{{ 'recurring_every_month_end' | transloco }}</option>
-					</select>
+						<ng-option
+							value="monthDay"
+							[label]="'recurring_every_month_day' | transloco"
+						/>
+						<ng-option
+							value="monthEnd"
+							[label]="'recurring_every_month_end' | transloco"
+						/>
+					</select2>
 				</div>
 				@if (every() === 'monthDay') {
-				<div class="col-md-2">
+				<div class="col-md-4">
 					<label
 						class="form-label-title"
 						for="rec_day"
@@ -239,37 +260,20 @@
 					/>
 				</div>
 				}
-				<div class="col-md-2">
-					<label
-						class="form-label-title"
-						for="rec_start"
-					>
-						{{ 'recurring_from' | transloco }}
-					</label>
-					<app-date-box
-						boxId="rec_start"
-						field="recurring.startOn"
-						[required]="true"
+				<div class="col-md-4">
+					<app-range-box
+						boxId="rec_days"
+						fromField="recurring.startOn"
+						toField="recurring.endOn"
+						[label]="'export_period' | transloco"
+						[(from)]="startOn"
+						[(to)]="endOn"
+						[savedFrom]="editing()?.startOn"
+						[savedTo]="editing()?.endOn"
 						[filled]="!editing()"
-						[saved]="editing()?.startOn"
-						[(value)]="startOn"
-						#startDay
-					/>
-				</div>
-				<div class="col-md-2">
-					<label
-						class="form-label-title"
-						for="rec_end"
-					>
-						{{ 'recurring_until' | transloco }}
-					</label>
-					<app-date-box
-						boxId="rec_end"
-						field="recurring.endOn"
-						[start]="startOn()"
-						[saved]="editing()?.endOn"
-						[(value)]="endOn"
-						#endDay
+						[noEnd]="true"
+						[required]="true"
+						#days
 					/>
 				</div>
 			</div>
@@ -403,8 +407,8 @@
 				type="button"
 				class="btn btn-theme"
 				id="rec_save"
-				[disabled]="busy() || !ready() || startDay.invalid() || endDay.invalid()"
-				(click)="startDay.invalid() || endDay.invalid() || save()"
+				[disabled]="busy() || !ready() || days.invalid()"
+				(click)="days.invalid() || save()"
 			>
 				{{ 'save' | transloco }}
 			</button>

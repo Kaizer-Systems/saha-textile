@@ -3,6 +3,7 @@ import { type Model, Schema, model, models } from 'mongoose';
 import { COLLECTION_NAMES } from '../collection-names';
 import type { AggregateDoc } from './purchasing.model';
 import { IS_TEXT } from './is-text';
+import { photoKey } from './photo-key';
 
 /** Bank accounts (accounts brief BA): one per bank ledger; an IFSC and number only once. */
 const BankAccountSchema = new Schema<AggregateDoc>(
@@ -46,6 +47,8 @@ BankLineSchema.index({ bankAccountId: 1, key: 1 }, { unique: true });
 BankLineSchema.index({ bankAccountId: 1, date: -1, status: 1 });
 // A statement's page in its own order; the one above counts its lines by status.
 BankLineSchema.index({ bankAccountId: 1, date: -1, _id: -1 });
+// The lines of an account that hold an entry, asked in the step that matches one.
+BankLineSchema.index({ bankAccountId: 1, 'match.voucherIds': 1 });
 export const BankLineModel = reuse('BankLine', BankLineSchema);
 
 /** Each statement import. */
@@ -81,6 +84,8 @@ const SettlementSchema = new Schema<AggregateDoc>(
 		methodRowId: String,
 		bankAccountId: String,
 		holds: { type: [String], default: undefined },
+		/** A-11: what still waits in Suspense for its payments, the sum of its rows', written in the step that changes them. */
+		waitingPaise: Number,
 		/** C-13: the mark of an import taken back; every read of what payouts paid leaves such a payout out. */
 		undone: { type: Schema.Types.Mixed },
 	},
@@ -97,6 +102,7 @@ SettlementSchema.index(PAYOUT_HOLD_KEY.key, {
 });
 SettlementSchema.index({ kind: 1, date: -1, _id: -1 });
 SettlementSchema.index({ 'rows.paymentId': 1 });
+SettlementSchema.index({ waitingPaise: 1 }, { partialFilterExpression: { waitingPaise: { $gt: 0 } } });
 export const SettlementModel = reuse('Settlement', SettlementSchema);
 
 /** Brief 26 revision 10, H8: a provider's monthly fee invoice, one per provider and month. */
@@ -234,6 +240,8 @@ export const PayrollRunModel = reuse('PayrollRun', PayrollRunSchema);
 const payrollModel = (name: string, collection: string) =>
 	reuse(name, new Schema<AggregateDoc>({ _id: { type: String, required: true } }, { ...loose, collection }));
 export const PayrollRulesModel = payrollModel('PayrollRules', COLLECTION_NAMES.PayrollRules);
+/** The States' minimum-wage notices, laid into the rule versions saved before them. */
+export const WageNoticeModel = payrollModel('WageNotice', COLLECTION_NAMES.WageNotice);
 export const SalaryTemplateModel = payrollModel('SalaryTemplate', COLLECTION_NAMES.SalaryTemplate);
 /** Brief 26 SR3: increment plans saved by name. */
 export const IncrementPlanModel = payrollModel('IncrementPlan', COLLECTION_NAMES.IncrementPlan);
@@ -259,4 +267,9 @@ BooksImportSchema.index(BOOKS_IMPORT_KEY.key, {
 	partialFilterExpression: BOOKS_IMPORT_KEY.partialFilterExpression,
 });
 export const BooksImportModel = reuse('BooksImport', BooksImportSchema);
-export const ExpenseBillModel = payrollModel('ExpenseBill', COLLECTION_NAMES.ExpenseBill);
+const ExpenseBillSchema = new Schema<AggregateDoc>(
+	{ _id: { type: String, required: true } },
+	{ ...loose, collection: COLLECTION_NAMES.ExpenseBill },
+);
+photoKey(ExpenseBillSchema, 'attachments.assetId');
+export const ExpenseBillModel = reuse('ExpenseBill', ExpenseBillSchema);

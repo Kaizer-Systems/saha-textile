@@ -1,8 +1,11 @@
-import { HttpException } from '@nestjs/common';
+import { HttpException, type Logger } from '@nestjs/common';
 import type { ContactMessage, Mailbox, MailboxAccess } from '@saha-textile/contracts';
 import {
+	type LeavingContactMessage,
 	type MailboxPort,
+	type MailDropPort,
 	MailboxAccessRevoked,
+	MailDropRefused,
 	type OutboxItem,
 	type StoredSavedReply,
 } from '@saha-textile/core-domain';
@@ -12,8 +15,9 @@ import { UnavailableMailboxAdapter, UnavailableMailboxTokenStore } from '../src/
 import { AdminInboxController } from '../src/mailboxes/admin-inbox.controller';
 import { AdminMailboxesController } from '../src/mailboxes/admin-mailboxes.controller';
 import {
+	CONTACT_BATCH,
 	CONTACT_CLAIM_MS,
-	CONTACT_RETRY_FOR_MS,
+	CONTACT_LEAVING_MS,
 	CONTACT_SWEEP_MS,
 	ContactMessagesService,
 } from '../src/mailboxes/contact-messages.service';
@@ -55,6 +59,9 @@ const contactDue = (message: ContactMessage, now: number) =>
 	message.status === 'failed' ||
 	(message.status === 'sending' && new Date(message.claimUntil ?? 0).getTime() < now);
 
+/** The order of the round: never tried first, then the one tried longest ago. */
+const turn = (message: ContactMessage) => `${message.triedAt ?? ''}|${message.createdAt}`;
+
 /** In-memory stand-ins for the repositories, with the same contracts as the Mongo ones. */
 const world = () => {
 	const boxes = new Map<string, Mailbox>();
@@ -88,6 +95,12 @@ const world = () => {
 			save: async (box: Mailbox) => {
 				boxes.set(box.id, box);
 				return box;
+			},
+			change: async (read: Mailbox, news: Partial<Mailbox>) => {
+				const box = boxes.get(read.id);
+				if (box?.status !== read.status || box.connectedAt !== read.connectedAt) return null;
+				boxes.set(read.id, { ...box, ...news });
+				return { ...box, ...news };
 			},
 		},
 		versions,
@@ -126,12 +139,17 @@ const world = () => {
 				return { ...row };
 			},
 			markSent: async (id: string, sent: { id: string; threadId: string }) => {
-				Object.assign(outboxRows.get(id)!, { status: 'sent', sentMessageId: sent.id, threadId: sent.threadId });
-			},
-			setStatus: async (id: string, status: OutboxItem['status'], attemptsDelta = 0) => {
 				const row = outboxRows.get(id)!;
+				if (row.status === 'sent') return false;
+				Object.assign(row, { status: 'sent', sentMessageId: sent.id, threadId: sent.threadId });
+				return true;
+			},
+			setStatus: async (from: OutboxItem, status: OutboxItem['status'], attemptsDelta = 0) => {
+				const row = outboxRows.get(from.id)!;
+				if (row.status !== from.status || row.claimedAt !== from.claimedAt) return false;
 				row.status = status;
 				row.attempts += attemptsDelta;
+				return true;
 			},
 			listByStatus: async (status: OutboxItem['status'], limit: number) =>
 				[...outboxRows.values()]
@@ -184,8 +202,18 @@ const world = () => {
 			findRecentByHash: async (hash: string, since: string) =>
 				[...contacts.values()].find((message) => message.contentHash === hash && message.createdAt >= since) ??
 				null,
-			listPending: async (limit: number) =>
-				[...contacts.values()].filter((message) => contactDue(message, Date.now())).slice(0, limit),
+			listPending: async (since: string, limit: number) =>
+				[...contacts.values()]
+					.filter((message) => contactDue(message, Date.now()) && (message.triedAt ?? '') < since)
+					.sort((a, b) => turn(a).localeCompare(turn(b)))
+					.slice(0, limit),
+			waiting: async () => {
+				const left = [...contacts.values()].filter((message) => message.status !== 'delivered');
+				const [newest] = left.sort((a, b) => (b.triedAt ?? '').localeCompare(a.triedAt ?? ''));
+				return { count: left.length, lastError: newest?.lastError ?? null };
+			},
+			listLeaving: vi.fn(async (): Promise<LeavingContactMessage[]> => []),
+			saidLeaving: vi.fn(async () => undefined),
 			// One step with no await inside, so two callers at once cannot both pass the check.
 			claim: async (id: string, holder: string, forMs: number) => {
 				const message = contacts.get(id);
@@ -195,6 +223,7 @@ const world = () => {
 					status: 'sending',
 					claimedBy: holder,
 					claimUntil: new Date(Date.now() + forMs).toISOString(),
+					triedAt: new Date().toISOString(),
 				};
 				contacts.set(id, claimed);
 				return { message: claimed, previous: message.status };
@@ -286,6 +315,7 @@ describe('MailboxBookkeeping.guard', () => {
 	it('marks a mailbox Google withdrew and answers 409', async () => {
 		const w = world();
 		const box = mailbox('care');
+		w.boxes.set(box.id, box);
 		await expect(
 			books(w).guard(box, async () => {
 				throw new MailboxAccessRevoked(box.address);
@@ -331,6 +361,9 @@ describe('MailboxesAdminService', () => {
 			w.signInStates as never,
 			config,
 			books(w),
+			{
+				withTransaction: async (work: (context: object) => Promise<unknown>) => work({ session: 'tx' }),
+			} as never,
 			// The one answer to "is this person an Administrator".
 			{ isAdministrator: async (userId: string | null) => w.superAdmins.has(userId ?? '') },
 		);
@@ -391,7 +424,9 @@ describe('MailboxesAdminService', () => {
 		]);
 		await w.settings.set('mailboxes.contact', { mailboxId: 'care' });
 		const list = await service.list();
-		expect(list).toMatchObject({ configured: true, domain: 'shop.test' });
+		expect(list).toMatchObject({ configured: true, domain: 'shop.test', contactAddress: null });
+		service = make(mailConfig({ contactAddress: 'wecare@shop.test' }));
+		expect(await service.list()).toMatchObject({ contactAddress: 'wecare@shop.test' });
 		expect(list.rows.map((row) => [row.mailbox.id, row.readers, row.senders, row.contactTarget])).toEqual([
 			['care', 2, 1, true],
 			['orders', 0, 0, false],
@@ -889,6 +924,11 @@ describe('ContactMessagesService', () => {
 		}) as never;
 	let cluster: ReturnType<typeof clusterHarness>;
 	let copies = 0;
+	/** The add-only key; most servers of these tests have none. */
+	let drop: MailDropPort & { place: Mock };
+	const stored = () => [...w.contacts.values()][0] as ContactMessage;
+	/** The next round: what was tried a moment ago is due again. */
+	const later = () => new Date(Date.now() + CONTACT_SWEEP_MS);
 	/** One API copy: its own timed-job registry, drain and holder name, over the shared stores. */
 	const make = (config = mailConfig()) => {
 		cluster = clusterHarness(`copy-${++copies}`);
@@ -903,6 +943,8 @@ describe('ContactMessagesService', () => {
 			cluster.jobs,
 			cluster.draining,
 			cluster.holder,
+			null,
+			drop,
 		);
 	};
 	const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -910,6 +952,7 @@ describe('ContactMessagesService', () => {
 	beforeEach(async () => {
 		w = world();
 		gmail = gmailStub();
+		drop = null as never;
 		contact = make();
 		await w.mailboxes.save(mailbox('care'));
 		await w.tokens.put('care', 'r1');
@@ -934,7 +977,7 @@ describe('ContactMessagesService', () => {
 			fromAddress: 'rina@x.test',
 			to: 'care@shop.test',
 			replyTo: 'rina@x.test',
-			subject: 'Contact Us: Blouse size',
+			subject: '[Dev] Contact Us: Blouse size',
 			messageId: `<${saved?.id}@sahatextile.com>`,
 		});
 		expect(saved?.id).toMatch(/^contact_[0-9a-f-]{36}$/);
@@ -985,10 +1028,20 @@ describe('ContactMessagesService', () => {
 		await contact.submit(form(), '1.1.1.1');
 		await flush();
 		expect(gmail.findByMessageId).not.toHaveBeenCalled();
-		expect(await contact.sweep()).toBe(1);
+		expect(await contact.sweep(later())).toBe(1);
 		expect(gmail.findByMessageId).toHaveBeenCalledTimes(1);
 		expect(gmail.importMessage).toHaveBeenCalledTimes(2);
 		expect([...w.contacts.values()][0]).toMatchObject({ status: 'delivered', attempts: 2 });
+	});
+
+	it('does not import again while it cannot look for an earlier import', async () => {
+		gmail.importMessage.mockRejectedValueOnce({ status: 500 });
+		await contact.submit(form(), '1.1.1.1');
+		await flush();
+		gmail.findByMessageId.mockRejectedValueOnce({ status: 503 });
+		expect(await contact.sweep(later())).toBe(0);
+		expect(gmail.importMessage).toHaveBeenCalledTimes(1);
+		expect(stored()).toMatchObject({ status: 'failed', lastError: 'Gmail 503', attempts: 2 });
 	});
 
 	it('drops an outcome whose hold was taken over meanwhile, so the new holder decides', async () => {
@@ -1024,33 +1077,220 @@ describe('ContactMessagesService', () => {
 		expect([...w.contacts.values()][0]?.phone).toBeNull();
 	});
 
-	it('keeps a message waiting when no connected mailbox is chosen, then delivers on the sweep', async () => {
+	it('leaves a message as it is while nothing can carry it, however long, then delivers on the sweep', async () => {
 		w.settingMap.clear();
 		await contact.submit(form({ locale: 'en' }), '1.1.1.1');
 		await flush();
-		const [waiting] = [...w.contacts.values()];
-		expect(waiting).toMatchObject({ status: 'queued', lastError: 'No connected Contact Us mailbox is chosen.' });
+		const late = new Date(Date.now() + 300 * 24 * 60 * 60 * 1000);
+		expect(await contact.sweep(late)).toBe(0);
+		expect(stored()).toMatchObject({ status: 'queued', lastError: null, attempts: 0, triedAt: null });
+		// Chosen, but its sign-in is over, or its token is gone.
 		await w.settings.set('mailboxes.contact', { mailboxId: 'care' });
-		expect(await contact.sweep()).toBe(1);
-		expect([...w.contacts.values()][0]?.status).toBe('delivered');
+		await w.mailboxes.save(mailbox('care', { status: 'needs_reconnect' }));
+		expect(await contact.sweep(late)).toBe(0);
+		await w.mailboxes.save(mailbox('care'));
+		w.tokenMap.clear();
+		expect(await contact.sweep(late)).toBe(0);
+		expect(stored()).toMatchObject({ status: 'queued', attempts: 0 });
+		await w.tokens.put('care', 'r2');
+		expect(await contact.sweep(late)).toBe(1);
+		expect(stored().status).toBe('delivered');
 		expect(gmail.importMessage.mock.calls[0]?.[1].text).toContain('Reply in: English');
 	});
 
-	it('records a failed attempt, marks a withdrawn mailbox, and stops retrying after three days', async () => {
+	it('records a failed attempt, marks a withdrawn mailbox, and never gives a message up', async () => {
 		gmail.importMessage.mockRejectedValueOnce({ status: 503 });
 		await contact.submit(form(), '1.1.1.1');
 		await flush();
-		expect([...w.contacts.values()][0]).toMatchObject({ status: 'failed', lastError: 'Gmail 503', attempts: 1 });
+		expect(stored()).toMatchObject({ status: 'failed', lastError: 'Gmail 503', attempts: 1 });
+		expect(stored().triedAt).not.toBeNull();
 		gmail.importMessage.mockRejectedValueOnce(new MailboxAccessRevoked('care@shop.test'));
-		expect(await contact.sweep()).toBe(0);
-		expect([...w.contacts.values()][0]).toMatchObject({ lastError: 'Mailbox needs reconnecting.', attempts: 2 });
+		expect(await contact.sweep(later())).toBe(0);
+		expect(stored()).toMatchObject({ lastError: 'Mailbox needs reconnecting.', attempts: 2 });
 		expect(w.boxes.get('care')?.status).toBe('needs_reconnect');
 		await w.mailboxes.save(mailbox('care'));
 		gmail.importMessage.mockRejectedValueOnce(new Error('odd'));
-		await contact.sweep();
-		expect([...w.contacts.values()][0]?.lastError).toBe('Gmail error');
-		const late = new Date(Date.now() + CONTACT_RETRY_FOR_MS + 60_000);
-		expect(await contact.sweep(late)).toBe(0);
+		await contact.sweep(later());
+		expect(stored()).toMatchObject({ lastError: 'Gmail error', attempts: 3 });
+		expect(await contact.sweep(new Date(Date.now() + 300 * 24 * 60 * 60 * 1000))).toBe(1);
+		expect(stored()).toMatchObject({ status: 'delivered', lastError: null, attempts: 4 });
+	});
+
+	it('takes turns, so a message that is refused every time never holds up the others', async () => {
+		const waiting = (n: number, over: Partial<ContactMessage>) =>
+			w.contacts.set(`contact_${n}`, {
+				...stored(),
+				id: `contact_${n}`,
+				status: 'failed',
+				createdAt: `2026-11-09T10:${String(n).padStart(2, '0')}:00.000Z`,
+				...over,
+			});
+		await contact.submit(form(), '1.1.1.1');
+		await flush();
+		gmail.importMessage.mockClear();
+		// One more than a batch of messages that Gmail never takes, tried before the two that it would take.
+		for (let n = 0; n <= CONTACT_BATCH; n += 1) waiting(n, { subject: 'bad', triedAt: '2026-11-09T11:00:00.000Z' });
+		for (const n of [30, 31]) waiting(n, { subject: 'good', triedAt: '2026-11-09T12:00:00.000Z' });
+		gmail.importMessage.mockImplementation(async (_: unknown, mail: { subject: string }) => {
+			if (mail.subject.endsWith('bad')) throw Object.assign(new Error('refused'), { status: 400 });
+			return { id: `g-${mail.subject}` };
+		});
+		expect(await contact.sweep()).toBe(0);
+		expect(gmail.importMessage).toHaveBeenCalledTimes(CONTACT_BATCH);
+		expect(await contact.sweep()).toBe(2);
+		expect(w.contacts.get('contact_30')?.status).toBe('delivered');
+		expect(w.contacts.get('contact_31')?.status).toBe('delivered');
+	});
+
+	it('brings everything that waited in one round, more than it reads at a time', async () => {
+		w.settingMap.clear();
+		await contact.submit(form(), '1.1.1.1');
+		await flush();
+		for (let n = 0; n < 2 * CONTACT_BATCH; n += 1)
+			w.contacts.set(`contact_${n}`, { ...stored(), id: `contact_${n}` });
+		await w.settings.set('mailboxes.contact', { mailboxId: 'care' });
+		expect(await contact.sweep()).toBe(2 * CONTACT_BATCH + 1);
+	});
+
+	it('says from which environment a mail comes, in its subject', async () => {
+		const subject = async (environment: object) => {
+			w.contacts.clear();
+			gmail.importMessage.mockClear();
+			contact = make({ ...(mailConfig() as object), ...environment } as never);
+			await contact.submit(form(), '1.1.1.1');
+			await flush();
+			return gmail.importMessage.mock.calls[0]?.[1].subject;
+		};
+		expect(await subject({ nodeEnv: 'production', deployEnv: 'staging' })).toBe(
+			'[Staging] Contact Us: Blouse size',
+		);
+		expect(await subject({ nodeEnv: 'production', deployEnv: 'development' })).toBe(
+			'[Dev] Contact Us: Blouse size',
+		);
+		expect(await subject({ nodeEnv: 'production', deployEnv: 'local' })).toBe('[Dev] Contact Us: Blouse size');
+		expect(await subject({ nodeEnv: 'development' })).toBe('[Dev] Contact Us: Blouse size');
+		expect(await subject({ nodeEnv: 'production', deployEnv: 'production' })).toBe('Contact Us: Blouse size');
+		expect(await subject({ nodeEnv: 'production' })).toBe('Contact Us: Blouse size');
+	});
+
+	it("never puts the shop's own address in From when a visitor typed one, and tells staff", async () => {
+		await contact.submit(form({ email: 'Accounts@mail.shop.test' }), '1.1.1.1');
+		await flush();
+		const [, mail] = gmail.importMessage.mock.calls[0] ?? [];
+		expect(mail).toMatchObject({
+			fromName: 'Contact Us form',
+			fromAddress: 'contact-us-form@shop.test',
+			replyTo: stored().email,
+		});
+		expect(mail.text.split('\n').slice(0, 3)).toEqual([
+			`Careful: the visitor typed an address of our own domain (${stored().email}). The form can't prove who wrote this.`,
+			'',
+			'Name: Rina Das',
+		]);
+	});
+
+	describe('with the key that may only add mail', () => {
+		const placed = () => drop.place.mock.calls.map(([address, mail]) => [address, mail.messageId]);
+
+		beforeEach(() => {
+			drop = { address: 'wecare@shop.test', place: vi.fn(async () => ({ id: 'd1' })) };
+			contact = make();
+		});
+
+		it('places the mail in the chosen mailbox, connected or not, and leaves its own sign-in alone', async () => {
+			await contact.submit(form(), '1.1.1.1');
+			await flush();
+			expect(placed()).toEqual([['care@shop.test', `<${stored().id}@sahatextile.com>`]]);
+			expect(drop.place.mock.calls[0]?.[1]).toMatchObject({
+				to: 'care@shop.test',
+				writtenAt: stored().createdAt,
+			});
+			expect(stored()).toMatchObject({
+				status: 'delivered',
+				gmailMessageId: 'd1',
+				mailboxId: 'care',
+				attempts: 1,
+			});
+			for (const status of ['needs_reconnect', 'disconnected'] as const) {
+				w.contacts.clear();
+				await w.mailboxes.save(mailbox('care', { status }));
+				await contact.submit(form(), '1.1.1.1');
+				await flush();
+				expect(stored()).toMatchObject({ status: 'delivered', mailboxId: 'care' });
+			}
+			expect(placed().map(([address]) => address)).toEqual(Array(3).fill('care@shop.test'));
+			expect(gmail.importMessage).not.toHaveBeenCalled();
+		});
+
+		it("uses the key's own address when no mailbox is chosen, or the chosen one is not there", async () => {
+			drop.place.mockResolvedValueOnce({ id: null });
+			w.settingMap.clear();
+			await contact.submit(form(), '1.1.1.1');
+			await flush();
+			expect(stored()).toMatchObject({ status: 'delivered', mailboxId: null, gmailMessageId: null });
+			w.contacts.clear();
+			await w.settings.set('mailboxes.contact', { mailboxId: 'gone' });
+			await contact.submit(form(), '1.1.1.1');
+			await flush();
+			expect(placed().map(([address]) => address)).toEqual(['wecare@shop.test', 'wecare@shop.test']);
+		});
+
+		it("takes the connected mailbox's own sign-in only when Google refuses the key", async () => {
+			drop.place.mockRejectedValueOnce(new MailDropRefused('unauthorized_client'));
+			await contact.submit(form(), '1.1.1.1');
+			await flush();
+			expect(gmail.importMessage).toHaveBeenCalledTimes(1);
+			expect(stored()).toMatchObject({ status: 'delivered', gmailMessageId: 'g1' });
+
+			// Not connected: it waits, and says why.
+			w.contacts.clear();
+			await w.mailboxes.save(mailbox('care', { status: 'needs_reconnect' }));
+			drop.place.mockRejectedValueOnce(new MailDropRefused('unauthorized_client'));
+			await contact.submit(form(), '1.1.1.1');
+			await flush();
+			expect(stored()).toMatchObject({
+				status: 'failed',
+				lastError: 'Google refused the key (unauthorized_client).',
+			});
+			expect(gmail.importMessage).toHaveBeenCalledTimes(1);
+			expect(await contact.sweep(later())).toBe(1);
+		});
+
+		it('never takes another way after an unclear answer: it looks for the mail, then uses the key again', async () => {
+			drop.place.mockRejectedValueOnce({ status: 503 });
+			await contact.submit(form(), '1.1.1.1');
+			await flush();
+			expect(stored()).toMatchObject({ status: 'failed', lastError: 'Gmail 503' });
+			expect(gmail.importMessage).not.toHaveBeenCalled();
+			drop.place.mockRejectedValueOnce({ status: 503 });
+			expect(await contact.sweep(later())).toBe(0);
+			expect(gmail.findByMessageId).toHaveBeenCalledTimes(1);
+			// The mail had arrived after all.
+			gmail.findByMessageId.mockResolvedValueOnce({ id: 'g-earlier', threadId: 't' });
+			expect(await contact.sweep(later())).toBe(1);
+			expect(drop.place).toHaveBeenCalledTimes(2);
+			expect(stored()).toMatchObject({ status: 'delivered', gmailMessageId: 'g-earlier' });
+			// Every try was the same mail.
+			const [first, second] = drop.place.mock.calls;
+			expect(second).toEqual(first);
+		});
+
+		it('is not held up by a look that fails, and notes a mailbox whose sign-in is over', async () => {
+			const again = async () => {
+				w.contacts.clear();
+				drop.place.mockRejectedValueOnce({ status: 503 });
+				await contact.submit(form(), '1.1.1.1');
+				await flush();
+				return contact.sweep(later());
+			};
+			gmail.findByMessageId.mockRejectedValueOnce({ status: 500 });
+			expect(await again()).toBe(1);
+			expect(w.boxes.get('care')?.status).toBe('connected');
+			gmail.findByMessageId.mockRejectedValueOnce(new MailboxAccessRevoked('care@shop.test'));
+			expect(await again()).toBe(1);
+			expect(stored()).toMatchObject({ status: 'delivered', gmailMessageId: 'd1' });
+			expect(w.boxes.get('care')?.status).toBe('needs_reconnect');
+		});
 	});
 
 	it('logs a delivery that throws outside Gmail, and hashes the address without a key', async () => {
@@ -1076,6 +1316,48 @@ describe('ContactMessagesService', () => {
 			cluster.due('contact-messages');
 			expect(await cluster.jobs.poll('contact-messages')).toBe('ran');
 			expect(cluster.runs.rows.at(-1)).toMatchObject({ detail: '' });
+		});
+
+		it('says how many messages still wait, and why', async () => {
+			contact.onModuleInit();
+			const detail = async () => {
+				cluster.due('contact-messages');
+				expect(await cluster.jobs.poll('contact-messages')).toBe('ran');
+				return cluster.runs.rows.at(-1)?.detail;
+			};
+			w.settingMap.clear();
+			await contact.submit(form(), '1.1.1.1');
+			await contact.submit(form({ email: 'asha@x.test' }), '1.1.1.2');
+			await flush();
+			await cluster.jobs.poll('contact-messages');
+			expect(cluster.runs.rows.at(-1)).toMatchObject({ detail: '2 waiting: No mailbox to put them in.' });
+			await w.settings.set('mailboxes.contact', { mailboxId: 'care' });
+			gmail.importMessage.mockRejectedValueOnce({ status: 500 });
+			expect(await detail()).toBe('1 delivered; 1 waiting: Gmail 500');
+			// Chosen and working, not tried yet: no reason to give.
+			for (const [id, message] of w.contacts) w.contacts.set(id, { ...message, lastError: null });
+			vi.spyOn(contact, 'sweep').mockResolvedValueOnce(0);
+			expect(await detail()).toBe('1 waiting');
+		});
+
+		it('names a message once in the log, a week before the database deletes it', async () => {
+			contact.onModuleInit();
+			const said = vi.spyOn((contact as unknown as { logger: Logger }).logger, 'warn').mockReturnValue(undefined);
+			w.contactRepo.listLeaving.mockResolvedValueOnce([
+				{ id: 'contact_old', createdAt: '2026-01-09T10:00:00.000Z', leavesAt: '2027-01-09T10:00:00.000Z' },
+			]);
+			expect(await cluster.jobs.poll('contact-messages')).toBe('ran');
+			expect(w.contactRepo.listLeaving).toHaveBeenCalledWith(CONTACT_LEAVING_MS, CONTACT_BATCH);
+			expect(said.mock.calls).toEqual([
+				[
+					'Contact Us message contact_old of 2026-01-09T10:00:00.000Z has not reached a mailbox yet. The database deletes it on 2027-01-09T10:00:00.000Z, twelve months after it came.',
+				],
+			]);
+			expect(w.contactRepo.saidLeaving).toHaveBeenCalledWith(['contact_old']);
+			cluster.due('contact-messages');
+			await cluster.jobs.poll('contact-messages');
+			expect(said).toHaveBeenCalledTimes(1);
+			expect(w.contactRepo.saidLeaving).toHaveBeenCalledTimes(1);
 		});
 
 		it('stops between messages when the round is told to stop', async () => {
@@ -1186,7 +1468,7 @@ describe('mailbox controllers', () => {
 			},
 			principal,
 		);
-		// The Inbox's Send waits for Undo; the immediate send is for purchase orders only.
+		// The Inbox's Send waits for Undo.
 		expect(service.queueSend).toHaveBeenCalledTimes(1);
 		expect(service.send).not.toHaveBeenCalled();
 		expect(await controller.modify('care', 't1', { action: 'mark_read' }, principal)).toEqual({ ok: true });
@@ -1282,6 +1564,25 @@ describe('Drafts and Undo Send (C2, C4)', () => {
 		expect(gmail.sendDraft).not.toHaveBeenCalled();
 	});
 
+	it('answers a message sent off already as its Send did, and only to who sent it', async () => {
+		const queued = await inbox.queueSend('u_riya', 'care', request);
+		expect(await inbox.queued('u_riya', 'care', queued.outboxId)).toEqual(queued);
+		await expect(inbox.queued('u_other', 'care', queued.outboxId)).rejects.toMatchObject({ status: 404 });
+	});
+
+	it('takes back the draft it made in Gmail when the message could not be kept, never the one written in', async () => {
+		const down = new Error('db down');
+		vi.spyOn(w.outbox, 'create').mockRejectedValue(down);
+		await expect(inbox.queueSend('u_riya', 'care', request)).rejects.toBe(down);
+		expect(gmail.deleteDraft).toHaveBeenCalledExactlyOnceWith(expect.anything(), 'd1');
+		// Gmail not answering that either is not what went wrong.
+		gmail.deleteDraft.mockRejectedValueOnce(new Error('gmail down'));
+		await expect(inbox.queueSend('u_riya', 'care', request)).rejects.toBe(down);
+		gmail.deleteDraft.mockClear();
+		await expect(inbox.queueSend('u_riya', 'care', { ...request, draftId: 'd1' })).rejects.toBe(down);
+		expect(gmail.deleteDraft).not.toHaveBeenCalled();
+	});
+
 	it('sends after the wait, once, and records who sent it', async () => {
 		const queued = await inbox.queueSend('u_riya', 'care', request);
 		expect(await inbox.dispatchDue(later(11))).toBe(1);
@@ -1370,6 +1671,126 @@ describe('Drafts and Undo Send (C2, C4)', () => {
 		gmail.findByMessageId.mockResolvedValueOnce({ id: 'found2', threadId: 't9' });
 		await inbox.dispatchDue(later(200));
 		expect(w.outboxRows.get(stuck.outboxId)?.status).toBe('sent');
+	});
+
+	describe('a mail a purchase order says it was sent with', () => {
+		const first = { id: 'po_1', version: 4, before: null };
+		/** The mail made ready, kept with its order, and held by the copy that sends it. */
+		const kept = async () => {
+			const { item, drop } = await inbox.readyMail('u_riya', 'care', request);
+			expect(w.outboxRows.has(item.id)).toBe(false);
+			const mail = await inbox.keepMail(item, first, {});
+			return { item: mail, send: (by = inbox) => by.sendKept(mail, drop) };
+		};
+		const status = (item: OutboxItem) => w.outboxRows.get(item.id)?.status;
+		const notMailed = vi.fn(async () => undefined);
+		beforeEach(() => {
+			notMailed.mockClear();
+			Reflect.set(inbox, 'unsentOrders', { takeBack: notMailed });
+		});
+
+		it('goes at once, without the ten seconds of Undo, and its line in the log offers none', async () => {
+			const { item, send } = await kept();
+			expect(gmail.sendDraft).not.toHaveBeenCalled();
+			// The round leaves it to the copy that holds it.
+			expect(await inbox.dispatchDue()).toBe(0);
+			await send();
+			expect(gmail.sendDraft).toHaveBeenCalledExactlyOnceWith(expect.anything(), 'd1');
+			expect(status(item)).toBe('sent');
+			expect(w.audit.at(-1)).toMatchObject({ action: 'mailbox.message_sent', actorUserId: 'u_riya' });
+			expect(Reflect.get(w.audit.at(-1) as object, 'metadata')).toEqual({
+				from: 'care@shop.test',
+				recipients: 2,
+				reply: false,
+				gmailMessageId: 'sent1',
+				threadId: 't9',
+			});
+			expect(notMailed).not.toHaveBeenCalled();
+			expect(gmail.deleteDraft).not.toHaveBeenCalled();
+		});
+
+		it('is sent by the round when the copy that saved the order stopped before sending it', async () => {
+			const { item } = await kept();
+			gmail.getDraft.mockResolvedValue(draft('v1'));
+			// Two minutes later Gmail is asked: the draft is still there, so it never went.
+			await inbox.dispatchDue(later(130));
+			expect(status(item)).toBe('queued');
+			expect(await inbox.dispatchDue(later(132))).toBe(1);
+			expect(gmail.sendDraft).toHaveBeenCalledTimes(1);
+			expect(status(item)).toBe('sent');
+			expect(notMailed).not.toHaveBeenCalled();
+		});
+
+		it('still goes when Gmail is too busy for it or does not answer', async () => {
+			for (const [answer, stands] of [
+				[429, 'queued'],
+				[503, 'uncertain'],
+			] as const) {
+				const { item, send } = await kept();
+				gmail.sendDraft.mockRejectedValueOnce(Object.assign(new Error('not now'), { status: answer }));
+				await send();
+				expect(status(item)).toBe(stands);
+			}
+			expect(notMailed).not.toHaveBeenCalled();
+			expect(gmail.deleteDraft).not.toHaveBeenCalled();
+		});
+
+		it('says why Gmail refused it, leaves no draft, and tells the order in the step that gives it up', async () => {
+			const steps: object[] = [];
+			const withTransaction = async <T>(work: (context: object) => Promise<T>) => {
+				steps.push({ step: steps.length });
+				return work(steps.at(-1) as object);
+			};
+			Reflect.set(Reflect.get(inbox, 'books'), 'transactions', { withTransaction });
+			const { item, send } = await kept();
+			gmail.sendDraft.mockRejectedValueOnce(Object.assign(new Error('bad address'), { status: 400 }));
+			await expect(send()).rejects.toMatchObject({ status: 502, response: { message: 'gmail_refused' } });
+			expect(status(item)).toBe('failed');
+			expect(gmail.deleteDraft).toHaveBeenCalledExactlyOnceWith(expect.anything(), 'd1');
+			expect(notMailed).toHaveBeenCalledExactlyOnceWith(first, steps.at(-1));
+		});
+
+		it('tells the order too when its draft was deleted in Gmail, or it was stopped while Gmail was busy', async () => {
+			const gone = await kept();
+			gmail.sendDraft.mockResolvedValueOnce(null);
+			await gone.send();
+			expect(notMailed).not.toHaveBeenCalled();
+			await inbox.dispatchDue(later(90));
+			expect(status(gone.item)).toBe('gone');
+			expect(notMailed).toHaveBeenCalledTimes(1);
+
+			const stopped = await kept();
+			gmail.sendDraft.mockRejectedValueOnce(Object.assign(new Error('busy'), { status: 429 }));
+			await stopped.send();
+			await inbox.cancelSend('u_riya', 'care', stopped.item.id);
+			expect(notMailed).toHaveBeenCalledTimes(2);
+		});
+
+		it('leaves the order to the copy that looked the mail up meanwhile', async () => {
+			const { item, send } = await kept();
+			gmail.sendDraft.mockImplementationOnce(async () => {
+				Object.assign(w.outboxRows.get(item.id)!, { status: 'uncertain' });
+				throw Object.assign(new Error('bad address'), { status: 400 });
+			});
+			await expect(send()).rejects.toMatchObject({ response: { message: 'gmail_refused' } });
+			expect([status(item), notMailed.mock.calls]).toEqual(['uncertain', []]);
+		});
+
+		it('says which right is missing when it was taken away meanwhile, also where no purchase order listens', async () => {
+			const { item, send } = await kept();
+			await w.access.replaceForMailbox('care', [{ mailboxId: 'care', adminUserId: 'u_riya', rights: ['read'] }]);
+			const alone = new InboxService(
+				gmail,
+				w.mailboxes as never,
+				w.access as never,
+				w.tokens as never,
+				books(w),
+				w.outbox as never,
+			);
+			await expect(send(alone)).rejects.toMatchObject({ response: { message: 'mailbox_right_missing_send' } });
+			expect(status(item)).toBe('failed');
+			expect(gmail.sendDraft).not.toHaveBeenCalled();
+		});
 	});
 
 	it('sends the draft it was written in, and never queues one draft twice', async () => {
@@ -1520,17 +1941,37 @@ describe('Saved replies (C3)', () => {
 		await expect(service.create('riya', 'care', { ...write, scope: 'shared' })).rejects.toMatchObject({
 			status: 403,
 		});
-		await expect(service.update('riya', 'care', shared.id, write)).rejects.toMatchObject({ status: 403 });
+		const change = { ...write, title: 'Delivery time', expectedUpdatedAt: shared.updatedAt };
+		await expect(service.update('riya', 'care', shared.id, change)).rejects.toMatchObject({ status: 403 });
 		await expect(service.remove('riya', 'care', shared.id)).rejects.toMatchObject({ status: 403 });
-		expect(await service.update('boss', 'care', shared.id, { ...write, title: 'Delivery time' })).toMatchObject({
-			title: 'Delivery time',
+		expect(await service.update('boss', 'care', shared.id, change)).toMatchObject({ title: 'Delivery time' });
+	});
+
+	it('refuses a reply changed from an older copy, and keeps what somebody else saved', async () => {
+		const { id, updatedAt } = await service.create('boss', 'care', { ...write, scope: 'shared' });
+		const row = replies.rows.get(id) as StoredSavedReply;
+		Object.assign(row, { title: 'Theirs', updatedAt: '2026-12-01T10:00:00.000Z' });
+		const older = service.update('boss', 'care', id, { ...write, title: 'Mine', expectedUpdatedAt: updatedAt });
+		await expect(older).rejects.toMatchObject({
+			status: 409,
+			response: { issues: [{ path: 'expectedUpdatedAt', code: 'stale_revision' }] },
 		});
+		expect(row.title).toBe('Theirs');
+		expect(w.audit.filter((entry) => entry.action === SAVED_REPLY_CHANGED)).toHaveLength(1);
+	});
+
+	it('answers a second save of a new reply with it, by the rights its maker has now', async () => {
+		const shared = await service.create('boss', 'care', { ...write, scope: 'shared' });
+		expect(await service.added('boss', 'care', shared.id)).toEqual(shared);
+		await expect(service.added('reader', 'care', shared.id)).rejects.toMatchObject({ status: 403 });
+		await expect(service.added('boss', 'care', 'gone')).rejects.toMatchObject({ status: 404 });
 	});
 
 	it('keeps shared replies to their own mailbox', async () => {
 		const shared = await service.create('boss', 'care', { ...write, scope: 'shared' });
 		expect((await service.list('boss', 'orders')).shared).toEqual([]);
-		await expect(service.update('boss', 'orders', shared.id, write)).rejects.toMatchObject({ status: 404 });
+		const change = { ...write, expectedUpdatedAt: shared.updatedAt };
+		await expect(service.update('boss', 'orders', shared.id, change)).rejects.toMatchObject({ status: 404 });
 	});
 
 	it('gives each person their own personal replies, in any mailbox they send from', async () => {
@@ -1539,7 +1980,8 @@ describe('Saved replies (C3)', () => {
 			expect.objectContaining({ id: own.id, editable: true }),
 		]);
 		expect((await service.list('boss', 'care')).personal).toEqual([]);
-		await expect(service.update('boss', 'care', own.id, write)).rejects.toMatchObject({ status: 404 });
+		const change = { ...write, expectedUpdatedAt: own.updatedAt };
+		await expect(service.update('boss', 'care', own.id, change)).rejects.toMatchObject({ status: 404 });
 		await expect(service.remove('boss', 'care', own.id)).rejects.toMatchObject({ status: 404 });
 		await service.remove('riya', 'care', own.id);
 		expect(replies.rows.size).toBe(0);
@@ -1562,9 +2004,16 @@ describe('Saved replies (C3)', () => {
 		const entry = w.audit.find((row) => row.action === SAVED_REPLY_CHANGED);
 		expect(entry).toMatchObject({ actorUserId: 'riya', entityId: 'care' });
 		expect(JSON.stringify(entry)).not.toContain('ships in 3 days');
-		replies.update = async () => null;
-		const first = [...replies.rows.values()][0];
-		await expect(service.update('riya', 'care', first?.id ?? '', write)).rejects.toMatchObject({ status: 404 });
+		// Deleted by somebody else between the two readings of one save.
+		const [first] = [...replies.rows.values()] as [StoredSavedReply];
+		const find = replies.findById;
+		replies.findById = async (id) => {
+			const row = await find(id);
+			replies.rows.delete(id);
+			return row;
+		};
+		const change = { ...write, expectedUpdatedAt: first.updatedAt };
+		await expect(service.update('riya', 'care', first.id, change)).rejects.toMatchObject({ status: 404 });
 	});
 
 	it('serves the routes as the signed-in admin', async () => {
@@ -1578,7 +2027,7 @@ describe('Saved replies (C3)', () => {
 		const principal = { userId: 'riya' } as never;
 		await controller.listSavedReplies('care', principal);
 		await controller.createSavedReply('care', { ...write, scope: 'personal' }, principal);
-		await controller.updateSavedReply('care', 'srp_1', write, principal);
+		await controller.updateSavedReply('care', 'srp_1', { ...write, expectedUpdatedAt: null }, principal);
 		await controller.deleteSavedReply('care', 'srp_1', principal);
 		expect(saved.list).toHaveBeenCalledWith('riya', 'care');
 		expect(saved.remove).toHaveBeenCalledWith('riya', 'care', 'srp_1');
@@ -1753,8 +2202,11 @@ describe('Mailbox settings (G1)', () => {
 	});
 
 	it('saves the vacation reply and the signature, auditing neither text', async () => {
-		expect(await service.saveVacation('boss', 'care', vacation)).toEqual(vacation);
-		const signature = await service.saveSignature('boss', 'care', '<p>Saha Textile care</p>');
+		const asRead = { ...vacation, enabled: false };
+		expect(await service.saveVacation('boss', 'care', { ...vacation, asRead })).toEqual(vacation);
+		expect(gmail.updateVacation).toHaveBeenCalledWith(expect.anything(), vacation);
+		const write = { html: '<p>Saha Textile care</p>', asRead: '<b>Team</b>' };
+		const signature = await service.saveSignature('boss', 'care', write);
 		expect(gmail.updateSignature).toHaveBeenCalledWith(
 			expect.anything(),
 			'care@shop.test',
@@ -1768,9 +2220,32 @@ describe('Mailbox settings (G1)', () => {
 		gmail.listSendAs.mockResolvedValueOnce([
 			{ address: 'care@shop.test', displayName: '', signature: '<img src="logo.png">', isPrimary: true },
 		]);
-		await expect(service.saveSignature('boss', 'care', 'x')).rejects.toMatchObject({ status: 409 });
+		await expect(service.saveSignature('boss', 'care', write)).rejects.toMatchObject({ status: 409 });
 		gmail.listSendAs.mockResolvedValueOnce([]);
-		await expect(service.saveSignature('boss', 'care', 'x')).rejects.toMatchObject({ status: 404 });
+		await expect(service.saveSignature('boss', 'care', write)).rejects.toMatchObject({ status: 404 });
+	});
+
+	it('refuses a reply or a signature that has changed in Gmail since the form read it, and leaves Gmail as it is', async () => {
+		const older = {
+			status: 409,
+			response: { issues: [{ path: 'expectedUpdatedAt', code: 'stale_revision' }] },
+		};
+		const now = { ...vacation, enabled: false };
+		for (const asRead of [
+			{ ...now, enabled: true },
+			{ ...now, subject: 'Away' },
+			{ ...now, message: 'We reply on Monday.' },
+			{ ...now, contactsOnly: true },
+			{ ...now, domainOnly: true },
+			{ ...now, startTime: null },
+			{ ...now, endTime: null },
+		])
+			await expect(service.saveVacation('boss', 'care', { ...now, asRead })).rejects.toMatchObject(older);
+		expect(gmail.updateVacation).not.toHaveBeenCalled();
+		const write = { html: '<p>Mine</p>', asRead: '<b>Our team</b>' };
+		await expect(service.saveSignature('boss', 'care', write)).rejects.toMatchObject(older);
+		expect(gmail.updateSignature).not.toHaveBeenCalled();
+		expect(w.audit.filter((row) => row.action === SETTINGS_CHANGED)).toEqual([]);
 	});
 
 	it('serves the settings routes as the signed-in admin', async () => {
@@ -1790,8 +2265,9 @@ describe('Mailbox settings (G1)', () => {
 			principal,
 		);
 		await controller.deleteFilter('care', 'f1', principal);
-		await controller.saveVacation('care', vacation, principal);
-		await controller.saveSignature('care', { html: '<p>x</p>' }, principal);
-		expect(settings.saveSignature).toHaveBeenCalledWith('boss', 'care', '<p>x</p>');
+		await controller.saveVacation('care', { ...vacation, asRead: vacation }, principal);
+		const signature = { html: '<p>x</p>', asRead: '' };
+		await controller.saveSignature('care', signature, principal);
+		expect(settings.saveSignature).toHaveBeenCalledWith('boss', 'care', signature);
 	});
 });

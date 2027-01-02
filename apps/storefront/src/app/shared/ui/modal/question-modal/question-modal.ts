@@ -5,9 +5,11 @@ import { FormControl, ReactiveFormsModule, FormsModule } from '@angular/forms';
 import { ToastrService } from '@damjantonkli/ngx-toastr';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { ModalDismissReasons, NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { isDomainRefusal } from '@saha-textile/http-transport';
 
 import { AuthStore } from '@core/state/auth.store';
 import { IProduct } from '@data-access/interfaces/product.interface';
+import { ErrorService } from '@data-access/services/error.service';
 import { QuestionsAnswersService } from '@data-access/services/questions-answers.service';
 import { TitleCaseDirective } from '@shared/directives/title-case.directive';
 import { CurrencySymbolPipe } from '@shared/pipes/currency-symbol.pipe';
@@ -28,6 +30,7 @@ export class QuestionModal {
 	private authStore = inject(AuthStore);
 	private toastr = inject(ToastrService);
 	private transloco = inject(TranslocoService);
+	private errors = inject(ErrorService);
 
 	readonly QuestionModal = viewChild<TemplateRef<string>>('questionModal');
 
@@ -85,11 +88,17 @@ export class QuestionModal {
 				askerEmail,
 				isAnonymous: this.stayAnonymous.value === true,
 			})
-			.subscribe(() => {
-				this.modalService.dismissAll();
-				this.question.reset('');
-				// The theme toast; the question shows on the page once the shop answers it.
-				this.toastr.success(this.transloco.translate('question_sent'));
+			.subscribe({
+				next: () => {
+					this.modalService.dismissAll();
+					this.question.reset('');
+					// The theme toast; the question shows on the page once the shop answers it.
+					this.toastr.success(this.transloco.translate('question_sent'));
+				},
+				error: (error: unknown) => {
+					// Sent already, or still on its way. Any other failure has been said by the shop's one notice.
+					if (isDomainRefusal(error)) this.toastr.error(this.errors.getClientErrorMessage(error));
+				},
 			});
 	}
 }

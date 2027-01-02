@@ -14,6 +14,7 @@ import {
 	type DocumentNumberingView,
 	type DocumentNumberingWrite,
 	type GstRegistration,
+	type NumberFormatProblem,
 	type NumberSeriesStanding,
 	type NumberingGoLiveConfirm,
 	type OpeningNumber,
@@ -32,6 +33,7 @@ import {
 	orderFormatProblems,
 	orderSeriesKey,
 	orderYearOf,
+	prefixProblem,
 	renderSeriesNumber,
 	seriesFormatProblems,
 	seriesKey,
@@ -48,11 +50,14 @@ import {
 	type NumberAllocatorPort,
 	type NumberingYears,
 	type OrderSettingsRepository,
+	type PaperBookRepository,
 	type RoleRepository,
+	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
 import { AccessService } from '../access/access.service';
 import { codedRefusal } from '../common/coded-refusal';
+import { STEPS_BY_HAND } from '../infra/steps-by-hand';
 import {
 	ADMIN_USER_REPOSITORY,
 	ADMIN_USER_ROLE_ASSIGNMENT_REPOSITORY,
@@ -61,7 +66,9 @@ import {
 	DOCUMENT_NUMBERING_REPOSITORY,
 	NUMBER_ALLOCATOR,
 	ORDER_SETTINGS_REPOSITORY,
+	PAPER_BOOK_REPOSITORY,
 	ROLE_REPOSITORY,
+	TRANSACTION_MANAGER,
 } from '../infra/tokens';
 import { DocumentNumbersService } from './document-numbers.service';
 import { auditOrdersChange, refuseStale } from './orders-audit';
@@ -100,7 +107,19 @@ export class OrderSettingsService {
 		@Optional()
 		@Inject(ADMIN_USER_REPOSITORY)
 		private readonly admins: Pick<AdminUserRepository, 'findById'> | null = null,
+		/**
+		 * Each paper invoice book is a series of its own, so no other series and no order number may take its prefix.
+		 * Always wired: a missing provider stops the start.
+		 */
+		@Inject(PAPER_BOOK_REPOSITORY)
+		private readonly paperBooks: Pick<PaperBookRepository, 'list'> | null = null,
+		/** Not optional where the app wires it. */
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort = STEPS_BY_HAND,
 	) {}
+
+	private async paperPrefixes(): Promise<string[]> {
+		return ((await this.paperBooks?.list()) ?? []).map((book) => book.prefix);
+	}
 
 	/** The saved settings, and the names of any that cannot be read (shown at their starting value, used nowhere). */
 	async getSettings(): Promise<OrderSettingsView> {
@@ -131,15 +150,32 @@ export class OrderSettingsService {
 				),
 			);
 		const next = OrderSettings.parse({ ...input, updatedAt: new Date().toISOString(), updatedBy: actor });
-		const saved = await refuseStale(
+		return this.saved(
 			() => this.settings.save(next, input.revision),
 			'Someone else changed the order settings first',
+			actor,
+			'orders.settings',
+			() => ({ ...input, ...(unreadable.length ? { putRight: unreadable } : {}) }),
 		);
-		await auditOrdersChange(this.audit, actor, 'orders.settings', 'settings', null, {
-			...input,
-			...(unreadable.length ? { putRight: unreadable } : {}),
-		});
-		return saved;
+	}
+
+	/** Settings saved over the revision they were read at, with the save's line in the edit log: one step. */
+	private saved<T>(
+		save: () => Promise<T>,
+		changedFirst: string,
+		actor: string | null,
+		action: string,
+		metadata: (saved: T) => Record<string, unknown>,
+	): Promise<T> {
+		return refuseStale(
+			() =>
+				this.transactions.withTransaction(async (context) => {
+					const kept = await save();
+					await auditOrdersChange(this.audit, actor, action, 'settings', null, metadata(kept), context);
+					return kept;
+				}),
+			changedFirst,
+		);
 	}
 
 	/** Settings › Document numbering: every series with its format, where it stands and its opening numbers. */
@@ -256,31 +292,33 @@ export class OrderSettingsService {
 			updatedBy: actor,
 		});
 		const years = await this.numbers.years();
+		const paper = await this.paperPrefixes();
 		const issues = NumberedDocumentType.options.flatMap((type) =>
-			seriesFormatProblems(type, next.series[type], next, current.series[type]).map((problem) => ({
+			seriesFormatProblems(type, next.series[type], next, current.series[type], paper).map((problem) => ({
 				path: `series.${type}`,
 				message: problem,
 				code: problem,
 			})),
 		);
-		for (const problem of await this.orderProblems(next, years))
+		for (const problem of await this.orderProblems(next, years, paper))
 			issues.push({ path: 'order', message: problem, code: problem });
 		if (issues.length) throw new BadRequestException({ message: 'Validation failed', issues });
-		const saved = await refuseStale(
+		const saved = await this.saved(
 			() => this.numbering.save(next, input.revision),
 			'Someone else changed the number formats first',
+			actor,
+			'orders.numbering',
+			({ order, series }) => ({
+				order,
+				orderBefore: current.order,
+				// Every series whose format changed, with what it was and what it is now.
+				series: Object.fromEntries(
+					NumberedDocumentType.options
+						.filter((type) => JSON.stringify(current.series[type]) !== JSON.stringify(series[type]))
+						.map((type) => [type, { before: current.series[type], after: series[type] }]),
+				),
+			}),
 		);
-		// Every series whose format changed, with what it was and what it is now.
-		const changed = Object.fromEntries(
-			NumberedDocumentType.options
-				.filter((type) => JSON.stringify(current.series[type]) !== JSON.stringify(saved.series[type]))
-				.map((type) => [type, { before: current.series[type], after: saved.series[type] }]),
-		);
-		await auditOrdersChange(this.audit, actor, 'orders.numbering', 'settings', null, {
-			order: saved.order,
-			orderBefore: current.order,
-			series: changed,
-		});
 		return this.view(saved, years, actor);
 	}
 
@@ -297,7 +335,13 @@ export class OrderSettingsService {
 		const next = { ...settings, series: { ...settings.series, [input.type]: input.format } };
 		return {
 			example: renderSeriesNumber(input.format, year, 1),
-			problems: seriesFormatProblems(input.type, input.format, next, settings.series[input.type]),
+			problems: seriesFormatProblems(
+				input.type,
+				input.format,
+				next,
+				settings.series[input.type],
+				await this.paperPrefixes(),
+			),
 		};
 	}
 
@@ -320,12 +364,14 @@ export class OrderSettingsService {
 			);
 		}
 		const openingConfirmed = { answer: input.answer, by: actor, at: new Date().toISOString() };
-		const saved = await refuseStale(
+		const saved = await this.saved(
 			() =>
 				this.numbering.save(DocumentNumberingSettings.parse({ ...current, openingConfirmed }), input.revision),
 			'Someone else changed the number formats first',
+			actor,
+			'orders.numbering.confirmed',
+			() => openingConfirmed,
 		);
-		await auditOrdersChange(this.audit, actor, 'orders.numbering.confirmed', 'settings', null, openingConfirmed);
 		return this.view(saved, await this.numbers.years(), actor);
 	}
 
@@ -333,7 +379,13 @@ export class OrderSettingsService {
 	 * B-24: a running order number's first number under the format being saved, checked against the highest number the
 	 * register holds after the same prefix. Other order formats have nothing to move back.
 	 */
-	private async orderProblems(next: DocumentNumberingSettings, years: NumberingYears) {
+	private async orderProblems(
+		next: DocumentNumberingSettings,
+		years: NumberingYears,
+		paperPrefixes: readonly string[],
+	): Promise<NumberFormatProblem[]> {
+		const clash = prefixProblem(next.order.prefix, paperPrefixes);
+		if (clash) return [clash];
 		const key = orderSeriesKey(next.order, orderYearOf(istDay(new Date()), years));
 		if (!key || next.order.kind !== 'runningNumber') return [];
 		return orderFormatProblems(
@@ -380,7 +432,13 @@ export class OrderSettingsService {
 			setBy: actor,
 			setAt: new Date().toISOString(),
 		};
-		const result = await this.allocator.setOpeningNumber(opening, input.replaces);
+		const result = await this.transactions.withTransaction(async (context) => {
+			const kept = await this.allocator.setOpeningNumber(opening, input.replaces);
+			const line = { ...opening };
+			if (kept.outcome === 'set')
+				await auditOrdersChange(this.audit, actor, 'orders.numbering.opening', 'settings', null, line, context);
+			return kept;
+		});
 		if (result.outcome === 'already_set') {
 			throw new ConflictException(
 				codedRefusal(
@@ -398,7 +456,6 @@ export class OrderSettingsService {
 				codedRefusal('series_already_issued', 'This series has already issued a number in that year', 'year'),
 			);
 		}
-		await auditOrdersChange(this.audit, actor, 'orders.numbering.opening', 'settings', null, { ...opening });
 		// A count that never restarts still prints the year it is issued in, when its format carries one.
 		const printedYear = input.year === 'all' ? (seriesYearOf(input.type, today, years) ?? input.year) : input.year;
 		return { opening, nextNumber: renderSeriesNumber(format, printedYear, input.lastNumber + 1) };

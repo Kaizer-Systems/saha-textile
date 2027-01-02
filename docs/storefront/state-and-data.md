@@ -4,10 +4,11 @@ wide: true
 description: Practical rules for TanStack Query, SignalStore, classic NgRx, services, and local component state.
 status: scaffolded
 audience: [beginner, frontend]
-last_verified: '2026-12-26'
+last_verified: '2027-01-02'
 source_of_truth:
     - apps/storefront/src/app/app.config.ts
     - apps/storefront/src/app/core/config/runtime-config.ts
+    - apps/storefront/src/app/core/interceptors/once-key.interceptor.ts
     - apps/storefront/src/app/core/interceptors/auth.interceptor.ts
     - apps/storefront/src/app/core/interceptors/global-error-handler.interceptor.ts
     - packages/http-transport/src/errors.ts
@@ -19,6 +20,7 @@ source_of_truth:
     - apps/storefront/src/app/core/state/currency-switch.ts
     - apps/storefront/src/app/core/gift-cards/gift-cards.gateway.ts
     - apps/storefront/src/app/core/consent/offers.gateway.ts
+    - apps/storefront/src/app/shared/ui/toast/shop-toast.ts
 ---
 
 # Storefront state and data ownership
@@ -87,7 +89,7 @@ flowchart LR
     State --> Persistence["Browser persistence meta-reducer"]
 ```
 
-The API holds the cart and prices every line from the live catalogue; the effects load and write it through `CartService` at `/cart/current`. The browser copy, kept in `localStorage` by the meta-reducer, is only for drawing the page before the API answers. Its prices are never sent back.
+The API holds the cart and prices every line from the live catalogue; the effects load and write it through `CartService` at `/cart/current`. The browser copy, kept in `localStorage` by the meta-reducer, is only for drawing the page before the API answers. Its prices are never sent back. The copy of a signed-in customer's bag is emptied once the API has said that their session is over (`leaveAccountBag$`, on `sessionGone` of the auth store); a guest's bag stays, and so does any bag while the API does not answer.
 
 One effect (`serverCart$`) sends every call to `/cart/current`, reads and changes alike, one at a time and in the order they were asked. Each answer is the whole cart and replaces the cart state, so an answer from before a change never arrives after that change's own.
 
@@ -118,11 +120,13 @@ On a deployed host the app refuses to start when `apiUrl` or `siteUrl` is missin
 
 ## Session and HTTP behaviour
 
+- `OnceKeyInterceptor` stands before the others and gives every POST the once-only key of its form, so a form sent twice, or again after a lost answer, adds one record ([Saves that add something once](../backend/adds-once.md)).
+- `LostAnswerInterceptor` stands last, nearest the API. It puts a code beside the error of a call that got no answer, and the page says that code's sentence, never the browser's words ([When no answer comes](../backend/adds-once.md#when-no-answer-comes)). It is said in one place: a form with an alert of its own marks its calls with `lostAnswerOnPage()`, and the toast then leaves the missing answer to the page; every other failure keeps its toast. The error and its status stay as they came, for the code that waits for the connection or asks again.
 - The auth interceptor sends `withCredentials: true`, and sends the CSRF token as `x-csrf-token` on unsafe methods. The token comes from the API's reply and is held in memory.
 - Session state comes from `GET /auth/storefront/me`, resolved by an app initializer before routing. It is never stored in the browser.
 - A pending signup stays on the server. The registration route reads its safe projection after a reload, and discards it when the visitor leaves within the app.
 - `@saha-textile/http-transport` provides single-flight refresh, cross-tab locks, CSRF recovery, request ids and error mapping.
-- A 401 on an ordinary request rotates the session once and sends the request again. When the rotation itself is refused, the session has ended and the API has cleared its cookies: a request refused only as `session_expired` is sent once more as a guest (`replayAsGuest`), so a page anyone may use (the bag, the cookie choices) still answers, and a route that needs an account returns the first 401.
+- A 401 on an ordinary request rotates the session once and sends the request again. When the rotation gets no answer, the page shows nobody as signed in, and nothing is concluded about the session. When the rotation itself is refused, the session has ended and the API has cleared its cookies: a request refused only as `session_expired` is sent once more as a guest (`replayAsGuest`), so a page anyone may use (the bag, the cookie choices) still answers, and a route that needs an account returns the first 401.
 - Repository lint guards reject bearer tokens, browser token storage and cross-audience calls.
 
 ## Text and translations
@@ -133,7 +137,18 @@ Repeated templates track stable entity ids. Presentation-only lists with no uniq
 
 ## Errors: screen-owned refusals versus toasts
 
-`GlobalErrorHandlerInterceptor` shows a toast for unexpected failures, but not for a domain refusal. A domain refusal is an API error whose issues all have `path: ['request']` and a stable `code`, such as `otp_invalid`, `signup_identifier_taken` or `last_credential`. `isDomainRefusal` from `@saha-textile/http-transport` recognises it. The screen that made the request shows the code as a translated sentence beside the control. Field validation issues and transport failures keep their toast.
+`GlobalErrorHandlerInterceptor` shows a toast for unexpected failures, but not for a domain refusal. A domain refusal is an API error whose issues all have `path: ['request']` and a stable `code`, such as `otp_invalid`, `signup_identifier_taken` or `last_credential`. `isDomainRefusal` from `@saha-textile/http-transport` recognises it. Every other refusal is looked up in `shared/util/shop-refusals.ts` first (`saidRefusal`): a code with words of its own is said by them, in the toast, the cart's notice, the address pop-up and the checkout alike, and a code without keeps the general message. The screen that made the request shows the code as a translated sentence beside the control. Field validation issues and transport failures keep their toast.
+
+## Toasts
+
+Every toast in the shop is `ShopToast` (`shared/ui/toast/shop-toast.ts`), set once in `app.config.ts`. It looks and behaves as the admin's does ([Toasts in the admin](/admin/forms-tables-and-crud#toasts)). The two apps share no code, so a change to one is made in the other too.
+
+- Every toast has a visible × with a translated hover name. A click anywhere on the toast closes it too. The shop's toasts carry no link and no action.
+- A toast closes after 5 seconds. The clock stops while the pointer is on it and goes on from where it stopped.
+- Opening another page closes every toast on screen. A toast raised by the step that opens the page stays. A filter change in the address is not another page.
+- The same words are not shown twice: a repeated message restarts the clock of the one on screen.
+- Light mode draws a filled box per kind with its icon (`base/_reset.scss`): green `#096e5a`, amber with dark words, red `#b92323`, blue `#03679e`. Dark mode draws a white card with a coloured left edge (`shop-dark.scss`). The green is fixed and doesn't follow the shop's own colour, because a blue one would look like an information toast.
+- `src/scss/toast-colours.spec.ts` measures the words and the × of every kind in both modes (4.5 : 1 at least) and compares the icons and the box with the admin's stylesheet.
 
 ## Cache ownership rules
 

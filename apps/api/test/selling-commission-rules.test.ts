@@ -17,8 +17,10 @@ import {
 import { istDay } from '@saha-textile/core-domain';
 import { describe, expect, it } from 'vitest';
 
+import { PickedCategories } from '../src/catalog/picked-categories';
 import { CommissionRulesService, byListOrder, usageOf } from '../src/commission/commission-rules.service';
 import { BY_VALUE, CommissionMemory, ONE_PERCENT, person, place, ruleSet, version } from './selling-commission-memory';
+import { inSteps } from './steps';
 
 /**
  * Settings › Commission rules (Salesman and commission brief, pictures b1, b2, c1, c2, f1): rule sets and their
@@ -83,6 +85,8 @@ function setup(
 		cart?: AdminCartLine[];
 		scope?: { all: boolean; ids: string[] };
 		withoutRecords?: boolean;
+		/** Every category was deleted meanwhile. */
+		categoriesGone?: boolean;
 		/** The saved `accounts.returns`; none: the built-in 7 days. */
 		returns?: { windowDays: number };
 	} = {},
@@ -137,6 +141,8 @@ function setup(
 					findById: async (id: string) =>
 						({ adm_owner: { displayName: 'Shop Owner' }, adm_1: { displayName: 'Manager' } })[id] ?? null,
 				} as never),
+		null,
+		over.categoriesGone ? new PickedCategories({ hold: async () => [] }, inSteps) : undefined,
 	);
 	return { memory, service, audited, askedAt };
 }
@@ -163,6 +169,41 @@ const testSale = (over: Partial<CommissionRuleSet['testSales'][number]> = {}) =>
 	expectedINR: 10,
 	...over,
 });
+
+/** One percent on the lines of one category, nothing on the others. */
+const FOR_ZARI: CommissionRuleSet['draft'] = {
+	...ONE_PERCENT,
+	steps: [
+		{
+			id: 'step-1',
+			scope: 'eachLine',
+			node: {
+				kind: 'if',
+				id: 'zari',
+				when: {
+					kind: 'group',
+					id: 'zari-when',
+					join: 'all',
+					items: [
+						{
+							kind: 'condition',
+							id: 'zari-cat',
+							field: 'line.category',
+							op: 'isOneOf',
+							value: ['cat_zari'],
+						},
+					],
+				},
+				then: {
+					kind: 'result',
+					id: 'r-1',
+					result: { kind: 'percent', percent: 1, pay: { after: 'saleMonth' } },
+				},
+				otherwise: { kind: 'result', id: 'r-2', result: { kind: 'nothing' } },
+			},
+		},
+	],
+};
 
 describe('the rule sets (b1)', () => {
 	it('lists the business’s own by name, then the pre-made ones as designed, with where each is used and who saved it', async () => {
@@ -228,7 +269,9 @@ describe('the rule sets (b1)', () => {
 			},
 		]);
 		expect(detail).toMatchObject({ issues: [], canActivate: true, usedAt: ['Madhyamgram shop'] });
-		await expect(service.detail('crs_none')).rejects.toThrow('Rule set not found');
+		await expect(service.detail('crs_none')).rejects.toMatchObject({
+			response: { issues: [{ code: 'rule_set_not_found' }] },
+		});
 	});
 
 	it('starts a new one blank, or as a copy that keeps the other’s blocks and test sales', async () => {
@@ -258,7 +301,18 @@ describe('the rule sets (b1)', () => {
 			['commission_rule_set.create', 'adm_1', { copiedFromId: null }],
 			['commission_rule_set.create', null, { copiedFromId: 'crs_p' }],
 		]);
-		await expect(service.create({ ...input, copyFromId: 'crs_none' }, null)).rejects.toThrow('Rule set not found');
+		await expect(service.create({ ...input, copyFromId: 'crs_none' }, null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'rule_set_not_found' }] },
+		});
+	});
+
+	it('copies one that still names a category which is gone', async () => {
+		const { memory, service } = setup({ categoriesGone: true });
+		memory.ruleSets.set('crs_old', ruleSet({ id: 'crs_old', draft: FOR_ZARI }));
+		const input = { name: 'Zari again', description: '', use: 'counter' as const, copyFromId: 'crs_old' };
+		const copy = await service.create(input, 'adm_1');
+		expect(copy.ruleSet).toMatchObject({ copiedFromId: 'crs_old', draft: FOR_ZARI });
+		expect(memory.ruleSets.get(copy.ruleSet.id)).toMatchObject({ draft: FOR_ZARI });
 	});
 });
 
@@ -751,6 +805,27 @@ describe('where commission rules apply (b2)', () => {
 			);
 		expect(memory.settings).toBeNull();
 	});
+
+	it('refuses a rule set that went after it was picked, for a shop and for an exception, and keeps nothing', async () => {
+		const { memory, service, audited } = setup();
+		memory.settings = null;
+		memory.holdRuleSet = async () => false;
+		await expect(
+			service.saveShops(
+				{ revision: 0, shops: [{ locationId: 'loc_mad', enabled: true, ruleSetId: 'crs_1' }] },
+				'adm_1',
+			),
+		).rejects.toMatchObject(coded('rule_set_not_active', 'shops.0.ruleSetId'));
+		const { target, locationId, note } = exception();
+		await expect(
+			service.saveException(
+				null,
+				{ target, locationId, choice: { kind: 'ruleSet', ruleSetId: 'crs_1' }, note },
+				'adm_1',
+			),
+		).rejects.toMatchObject(coded('rule_set_not_active', 'choice.ruleSetId'));
+		expect([memory.settings, audited]).toEqual([null, []]);
+	});
 });
 
 describe('exceptions', () => {
@@ -764,15 +839,23 @@ describe('exceptions', () => {
 		const made = await service.saveException(null, write({ locationId: 'loc_mad' }), 'adm_1');
 		expect(made).toMatchObject({ id: expect.stringMatching(/^cex_/), locationId: 'loc_mad', updatedBy: 'adm_1' });
 		expect(made.since).toBe(made.updatedAt);
-		memory.exceptions = [exception()];
-		const none = await service.saveException('cex_1', write({ choice: { kind: 'none' } }), null);
+		// The second answer to the save that made it.
+		expect(await service.exception(made.id)).toEqual(made);
+		await expect(service.exception('cex_gone')).rejects.toMatchObject({ status: 404 });
+		const shown = exception();
+		memory.exceptions = [shown];
+		const change = write({ choice: { kind: 'none' } });
+		// Somebody else's copy, or none at all: refused, and what is there stays.
+		for (const older of ['2026-04-01T00:00:00.000Z', null])
+			await expect(service.saveException('cex_1', change, null, older)).rejects.toMatchObject({
+				status: 409,
+				response: { issues: [{ code: 'stale_revision', path: 'expectedUpdatedAt' }] },
+			});
+		expect(memory.exceptions).toEqual([shown]);
+		const none = await service.saveException('cex_1', change, null, shown.updatedAt);
 		expect(none).toMatchObject({ id: 'cex_1', choice: { kind: 'none' }, since: '2026-05-01T00:00:00.000Z' });
-		memory.exceptions = [exception({ since: undefined })];
-		const undated = await service.saveException(
-			'cex_1',
-			write({ target: { kind: 'designation', designation: 'Sales' } }),
-			null,
-		);
+		memory.exceptions = [exception({ since: undefined, updatedAt: undefined })];
+		const undated = await service.saveException('cex_1', write(), null);
 		expect(undated.since).toBe(undated.updatedAt);
 		await service.removeException('cex_1', 'adm_1');
 		expect(memory.exceptions).toEqual([]);
@@ -784,10 +867,35 @@ describe('exceptions', () => {
 		]);
 	});
 
+	it('keeps whom it was made for, whatever a request written by hand says', async () => {
+		const sales = { kind: 'designation', designation: 'Sales' } as const;
+		const sohini = { kind: 'employee', employeeId: 'emp_sohini' } as const;
+		const shown = [exception(), exception({ id: 'cex_2', target: sales })];
+		const { memory, service, audited } = setup();
+		memory.exceptions = shown;
+		const change = (id: string, target: CommissionException['target']) =>
+			service.saveException(id, write({ target, choice: { kind: 'none' } }), null, shown[0]?.updatedAt);
+		for (const [id, target] of [
+			['cex_1', sales],
+			['cex_2', sohini],
+			['cex_2', { ...sales, designation: 'Packing' }],
+		] as const)
+			await expect(change(id, target)).rejects.toMatchObject({
+				status: 409,
+				response: { issues: [{ code: 'exception_target_fixed', path: 'target' }] },
+			});
+		expect([memory.exceptions, audited]).toEqual([shown, []]);
+		expect((await change('cex_2', sales)).choice).toEqual({ kind: 'none' });
+	});
+
 	it('refuses one that is gone, and a person, place or rule set that is not there', async () => {
 		const { service, audited } = setup();
-		await expect(service.saveException('cex_9', write(), null)).rejects.toThrow('Exception not found');
-		await expect(service.removeException('cex_9', null)).rejects.toThrow('Exception not found');
+		await expect(service.saveException('cex_9', write(), null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'exception_not_found' }] },
+		});
+		await expect(service.removeException('cex_9', null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'exception_not_found' }] },
+		});
 		await expect(
 			service.saveException(null, write({ target: { kind: 'employee', employeeId: 'emp_none' } }), null),
 		).rejects.toMatchObject(coded('employee_not_found', 'target.employeeId'));

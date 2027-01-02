@@ -15,6 +15,7 @@ import {
 	firstMomentOf,
 	goLiveGaps,
 	indiaMoment,
+	isShownOnShop,
 	istDay,
 	productGallery,
 	selectionHash,
@@ -23,12 +24,16 @@ import {
 	type ProductBundleRepository,
 	type ProductRepository,
 	type ProductVariantRepository,
+	type TransactionManagerPort,
+	bundleCategories,
 } from '@saha-textile/core-domain';
 
-import { CatalogService } from './catalog.service';
+import { codedRefusal } from '../common/coded-refusal';
+import { CatalogService, productPath } from './catalog.service';
 import { HsnRateCheck } from './hsn-rate-check.service';
 import { DateRulesService } from '../date-rules/date-rules.service';
 import { LanguageStore } from '../languages/language-store';
+import { bundlePhotos } from './bundles/bundle-photos';
 import type { BundleReader } from './bundles/bundle-reader';
 import {
 	BUNDLE_PRICE_METHOD_REPOSITORY,
@@ -37,8 +42,12 @@ import {
 	PRODUCT_BUNDLE_REPOSITORY,
 	PRODUCT_REPOSITORY,
 	PRODUCT_VARIANT_REPOSITORY,
+	TRANSACTION_MANAGER,
 } from '../infra/tokens';
+import { HOLDING_NOTHING, PickedCategories, pickedCategoryGone } from './picked-categories';
 import { priceNotAllowed, type ProductRights } from './product-rights';
+import { addingOnce } from '../common/once/adding-once';
+import { stillThere } from '../common/once/still-there';
 
 export const slugFrom = (title: string): string =>
 	title
@@ -71,6 +80,10 @@ export class ProductBuilderService {
 		@Inject(HsnRateCheck) private readonly hsnRates: Pick<HsnRateCheck, 'ratesToday'> | null = null,
 		/** Not optional where the app wires it. */
 		@Inject(DateRulesService) private readonly dates: Pick<DateRulesService, 'checkRange'> | null = null,
+		/** Not optional where the app wires it. */
+		@Inject(PickedCategories) private readonly picked: Pick<PickedCategories, 'holding'> = HOLDING_NOTHING,
+		/** Not optional where the app wires it. */
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort | null = null,
 	) {}
 
 	/** A new product starts disabled with one base row. The form finishes it. */
@@ -99,9 +112,23 @@ export class ProductBuilderService {
 			isBaseVariant: true,
 			priceINR: body.basePriceINR,
 		});
-		await this.products.save(product);
-		await this.variants.save(base);
-		await this.catalog.record(actorUserId, 'catalog.product.create', id, { sku: body.sku, type: body.type });
+		const { sku, type } = body;
+		return addingOnce(
+			this.transactions,
+			'product',
+			async (context) => {
+				await this.products.save(product);
+				await this.variants.save(base);
+				await this.catalog.record(actorUserId, 'catalog.product.create', id, { sku, type }, undefined, context);
+				return { id, slug };
+			},
+			() => ({ id, number: sku }),
+		);
+	}
+
+	/** A product just added: the second answer to its save. */
+	async created(productId: string) {
+		const { id, slug } = stillThere(await this.products.findById(productId, 'admin'));
 		return { id, slug };
 	}
 
@@ -129,18 +156,26 @@ export class ProductBuilderService {
 
 	/** The first free address from this base: `saree`, then `saree-2`, `saree-3`… */
 	async freeSlug(base: string): Promise<string> {
-		if (!base) throw new BadRequestException('A product needs an English name');
+		if (!base)
+			throw new BadRequestException(
+				codedRefusal('english_name_needed', 'A product needs an English name', 'title'),
+			);
 		for (let attempt = 1; ; attempt += 1) {
 			const slug = attempt === 1 ? base : `${base}-${attempt}`;
 			if (!(await this.products.findBySlug(slug, 'admin'))) return slug;
 		}
 	}
 
-	/** The one check behind Go Live, whether pressed on the form or in the list. */
-	async goLive(idOrSlug: string, actorUserId: string | null): Promise<GoLiveResult> {
+	/**
+	 * The one check behind Go Live, whether pressed on the form or in the list. `inStep` runs in the step that puts the
+	 * product live, for a launch that notes it there; when it throws, the product stays as it was.
+	 */
+	async goLive(idOrSlug: string, actorUserId: string | null, inStep?: () => Promise<void>): Promise<GoLiveResult> {
 		const product = await this.catalog.getProduct(idOrSlug, 'admin');
 		if (product.status === 'discontinued') {
-			throw new BadRequestException('A discontinued product cannot go live');
+			throw new BadRequestException(
+				codedRefusal('product_discontinued', 'A discontinued product cannot go live', 'status'),
+			);
 		}
 		const gaps = [...(await this.gapsFor(product)), ...(await this.bundleGaps(product))];
 		if (gaps.length) return GoLiveResult.parse({ live: false, gaps });
@@ -158,17 +193,38 @@ export class ProductBuilderService {
 		const bundle = product.type === 'bundle' ? await this.bundles?.findByProductId(product.id, 'admin') : null;
 		const setGoesLive = bundle && bundle.status !== 'live' ? bundle : null;
 		if (goesLive || setGoesLive) {
-			await this.catalog.inTransaction(async () => {
-				if (goesLive) await this.products.save(next);
+			const stored = await this.catalog.inTransaction(async (context) => {
+				// Only as it was checked: one saved since then is checked again below, as it stands now.
+				const live = goesLive
+					? await this.products.change(product, next, { while: { updatedAt: product.updatedAt }, context })
+					: product;
+				if (!live) return null;
+				await inStep?.();
 				// The set follows its product onto the shop.
-				if (setGoesLive) await this.bundles?.save({ ...setGoesLive, status: 'live' });
+				if (setGoesLive) await this.bundles?.putLive(setGoesLive.id, context);
 				// The sets holding it can be made now, and a set's own stock, read before this, may have moved since.
 				await this.catalog.askForSets(product.id);
+				if (goesLive) {
+					// Its address is a page now: an old address of another product, or a row somebody typed, ends here.
+					if (isShownOnShop(live))
+						await this.catalog.followAddresses(
+							{ moves: [], live: [productPath(live)], about: { reason: 'slug_change' } },
+							actorUserId,
+							context,
+						);
+					await this.catalog.record(
+						actorUserId,
+						'catalog.product.go-live',
+						product.id,
+						{ sku: product.sku },
+						undefined,
+						context,
+					);
+				}
+				return live;
 			});
-		}
-		if (goesLive) {
-			await this.catalog.syncSearch(next);
-			await this.catalog.record(actorUserId, 'catalog.product.go-live', product.id, { sku: product.sku });
+			if (!stored) return this.goLive(product.id, actorUserId, inStep);
+			if (goesLive) await this.catalog.syncSaved(product, stored);
 		}
 		return GoLiveResult.parse({ live: true, gaps: [] });
 	}
@@ -234,7 +290,8 @@ export class ProductBuilderService {
 	/**
 	 * Saves the builder's Build and Price rules tabs (bundle builder brief, approved 2026-11-22). A bundle may not hold
 	 * a bundle (DEC-BUNDLE-NESTING), every item must exist, and the price method must exist. The worked-out stock is
-	 * saved with it, and the set follows its product's status.
+	 * saved with it, and the set follows its product's status. Its product shows the photos of its pieces (A5, A08):
+	 * its gallery is saved in the same step.
 	 */
 	async saveBundle(
 		idOrSlug: string,
@@ -250,15 +307,29 @@ export class ProductBuilderService {
 			...new Set([...body.levels.flatMap((level) => level.items), ...body.extras].map((item) => item.productId)),
 		];
 		for (const id of itemIds) {
-			if (id === product.id) throw new BadRequestException('A bundle may not contain itself');
-			if (await bundles.isBundleProduct(id)) throw new BadRequestException('A bundle may not contain a bundle');
+			if (id === product.id)
+				throw new BadRequestException(
+					codedRefusal('set_inside_itself', 'A bundle may not contain itself', 'levels'),
+				);
+			if (await bundles.isBundleProduct(id))
+				throw new BadRequestException(
+					codedRefusal('set_inside_a_set', 'A bundle may not contain a bundle', 'levels'),
+				);
 			const target = await this.products.findById(id, 'admin');
-			if (!target) throw new NotFoundException(`Product not found: ${id}`);
-			if (target.type === 'bundle') throw new BadRequestException('A bundle may not contain a bundle');
+			if (!target)
+				throw new NotFoundException(
+					codedRefusal('picked_product_not_found', 'A chosen product does not exist', 'levels'),
+				);
+			if (target.type === 'bundle')
+				throw new BadRequestException(
+					codedRefusal('set_inside_a_set', 'A bundle may not contain a bundle', 'levels'),
+				);
 		}
-		if (this.methods && !(await this.methods.findById(body.pricing.methodId))) {
-			throw new BadRequestException('Choose how the set is priced');
-		}
+		const methodGone = () =>
+			new BadRequestException(
+				codedRefusal('picked_price_method_not_found', 'Choose how the set is priced', 'pricing.methodId'),
+			);
+		if (this.methods && !(await this.methods.findById(body.pricing.methodId))) throw methodGone();
 		const existing = await bundles.findByProductId(product.id, 'admin');
 		// Field rule (ROLES-A change 5): how a set is priced is a price. Without Change prices the pricing must come
 		// back as stored (a new bundle's first pricing needs the permission).
@@ -272,21 +343,47 @@ export class ProductBuilderService {
 			stock: null,
 			status: product.status === 'live' ? 'live' : 'draft',
 		});
-		const stock = this.reader
-			? this.reader.stock(await this.reader.resolve(next), product.lowStockThreshold)
-			: null;
-		const saved = { ...next, stock };
-		await this.catalog.inTransaction(async () => {
-			await bundles.save(saved);
+		const saved = { ...next };
+		let gallery = productGallery(product);
+		if (this.reader) {
+			const resolved = await this.reader.resolve(next);
+			saved.stock = this.reader.stock(resolved, product.lowStockThreshold);
+			gallery = bundlePhotos(resolved).map((photo) => photo.assetId);
+		}
+		await this.catalog.inTransaction(async (context) => {
+			if (!(await this.holdPriceMethod(body.pricing.methodId))) throw methodGone();
+			// Every category a step is filled from is there, as every product picked for one is.
+			await this.picked.holding(
+				bundleCategories(saved),
+				() => pickedCategoryGone('levels'),
+				() => bundles.save(saved),
+			);
+			if (gallery.join() !== productGallery(product).join())
+				await this.catalog.changeProduct(
+					product,
+					{ ...product, imageMode: 'simple', media: { ...product.media, gallery } },
+					context,
+				);
 			// Its pieces' stock was read before this save: the worker works it out once more after it.
 			await this.catalog.askForSets(product.id);
-		});
-		await this.catalog.record(actorUserId, 'catalog.bundle.save', product.id, {
-			levels: body.levels.length,
-			extras: body.extras.length,
-			method: body.pricing.methodId,
+			await this.catalog.record(
+				actorUserId,
+				'catalog.bundle.save',
+				product.id,
+				{ levels: body.levels.length, extras: body.extras.length, method: body.pricing.methodId },
+				undefined,
+				context,
+			);
 		});
 		return saved;
+	}
+
+	/**
+	 * Holds the price method of a set, in the step that saves the set: a method deleted at the same moment meets the hold
+	 * (`BundlePriceMethodRepository.hold`). False when it is gone.
+	 */
+	async holdPriceMethod(id: string): Promise<boolean> {
+		return this.methods ? this.methods.hold(id) : true;
 	}
 
 	/**

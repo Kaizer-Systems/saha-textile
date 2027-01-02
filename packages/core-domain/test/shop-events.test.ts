@@ -56,6 +56,7 @@ const sale = (partial: Partial<ShopEvent> = {}): ShopEvent => ({
 	cancelledAt: null,
 	messageQueuedAt: null,
 	messageSentAt: null,
+	launchList: null,
 	launchReport: null,
 	saleRecord: null,
 	revision: 0,
@@ -303,6 +304,19 @@ describe('the clock', () => {
 		expect(dueTransition(sale({ status: 'scheduled' }), start)).toBe('start');
 		expect(dueTransition(sale({ status: 'live' }), new Date('2027-09-27T18:30:00.000Z'))).toBe('end');
 		expect(dueTransition(sale({ status: 'draft' }), new Date('2030-01-01'))).toBeNull();
+	});
+
+	it('goes on with a launch that has a list and no report yet, and with no other', () => {
+		const at = new Date('2027-09-21T00:00:00.000Z');
+		const launchList = { liveCategoryIds: [], productIds: ['p1'], liveProductIds: [], skippedProductIds: [] };
+		const launchReport = { liveProductIds: ['p1'], liveCategoryIds: [], skippedProductIds: [], failed: [] };
+		const launch = (over: Partial<ShopEvent>) =>
+			dueTransition(sale({ type: 'launch', status: 'live', endsAt: null, ...over }), at);
+		expect(launch({ launchList })).toBe('go_on');
+		expect(launch({ launchList, launchReport })).toBeNull();
+		// Started before the list was kept: nobody knows what it had left to do.
+		expect(launch({})).toBeNull();
+		expect(launch({ launchList, status: 'cancelled' })).toBeNull();
 	});
 
 	it('runs sale prices by the clock, even before the status write', () => {

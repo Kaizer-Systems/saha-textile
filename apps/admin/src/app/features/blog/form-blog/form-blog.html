@@ -1,3 +1,8 @@
+@if (opened.missing()) {
+<app-record-missing />
+} @else if (opened.failed()) {
+<app-read-failed (again)="opened.again()" />
+} @else {
 <form
 	class="theme-form theme-form-2 mega-form"
 	[formGroup]="form"
@@ -313,5 +318,11 @@
 		{{ 'go_live' | transloco }}
 	</button>
 	}
-	<app-button [id]="'blog_btn'">{{ (type() === 'create' ? 'save_blog' : 'update_blog') | transloco }}</app-button>
+	<app-button
+		[id]="'blog_btn'"
+		[disabled]="opened.waiting()"
+	>
+		{{ (type() === 'create' ? 'save_blog' : 'update_blog') | transloco }}
+	</app-button>
 </form>
+}

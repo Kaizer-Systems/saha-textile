@@ -11,10 +11,14 @@ import {
 	MongoRoleRepository,
 	MongoSavedBlockRepository,
 	MongoSiteSettingsRepository,
+	MongoTransactionManager,
+	MongoWaitingMessageRepository,
 } from '@saha-textile/adapters-db-mongo';
 import { LAYOUT_HISTORY } from '@saha-textile/contracts';
 import { type MediaJobQueuePort, type StoragePort, registeredPageTypes } from '@saha-textile/core-domain';
 
+import { WaitingMediaJobs } from '../infra/waiting-media-jobs';
+import { WaitingMessages } from '../infra/waiting-messages';
 import type { LanguageStore } from '../languages/language-store';
 import { PageBuilderService } from './page-builder.service';
 import { PageGoLiveService } from './page-go-live.service';
@@ -27,20 +31,25 @@ import { PageGoLiveService } from './page-go-live.service';
 export function composePageBuilderJobs(
 	languages: LanguageStore,
 	storage: Pick<StoragePort, 'getUrl'>,
-	queue: Pick<MediaJobQueuePort, 'enqueue'> | null = null,
+	queue: MediaJobQueuePort | null = null,
 ) {
 	const layouts = new MongoPageLayoutRepository();
+	const photos = new MongoMediaAssetRepository();
 	const settings = new MongoSiteSettingsRepository();
 	const builder = new PageBuilderService(
 		layouts,
 		languages,
 		new MongoAdminUserRepository(),
-		new MongoMediaAssetRepository(),
+		photos,
 		storage,
 		settings,
 		new MongoContentBlockRepository(),
 		new MongoAuditLogRepository(),
 		queue,
+		null,
+		null,
+		new MongoTransactionManager(),
+		queue && new WaitingMediaJobs(new WaitingMessages(new MongoWaitingMessageRepository()), queue, photos),
 	);
 	const goLive = new PageGoLiveService(
 		layouts,

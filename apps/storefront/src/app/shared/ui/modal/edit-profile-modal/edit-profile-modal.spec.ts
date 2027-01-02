@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { StorefrontAuthGateway } from '@core/auth/auth-gateway';
 import { AccountStore } from '@core/state/account.store';
 import { ContactChangeService } from '@data-access/services/contact-change.service';
+import { noAnswer } from '@shared/util/lost-calls.testing';
 
 import { EditProfileModal } from './edit-profile-modal';
 
@@ -141,6 +142,17 @@ describe('EditProfileModal.openModal', () => {
 		await settle();
 		expect(open).toHaveBeenCalledOnce();
 		expect(modal.stepUpMethod()).toBe('password');
+		// The notice says why; only a missing answer is left to the pop-up's own alert.
+		expect(modal.refusal()).toBeNull();
+	});
+
+	it('says in its own alert that the reads got no answer', async () => {
+		const { modal, contact } = render();
+		TestBed.tick();
+		contact.pending.mockReturnValue(throwError(() => noAnswer()));
+		modal.openModal();
+		await settle();
+		expect(modal.refusal()).toBe('no_answer_again');
 	});
 
 	it.each([
@@ -241,6 +253,16 @@ describe('EditProfileModal contact change', () => {
 		modal.form.patchValue({ country_code: '65', phone: ' 81234567 ' });
 		await modal.startChange();
 		expect(contact.startPhoneChange).toHaveBeenLastCalledWith('+6581234567', { otpCode: '' });
+		// Typed or pasted as people write it, with its own code or the 0 of home; what is no number is the server's to refuse.
+		for (const [phone, sent] of [
+			['+91 91111-11111', '+919111111111'],
+			['983', '+65983'],
+		] as const) {
+			modal.form.patchValue({ country_code: '65', phone });
+			expect(modal.form.controls['phone'].errors).toBeNull();
+			await modal.startChange();
+			expect(contact.startPhoneChange).toHaveBeenLastCalledWith(sent, { otpCode: '' });
+		}
 		modal.form.patchValue({ country_code: null, phone: '9111111111' });
 		await modal.startChange();
 		expect(contact.startPhoneChange).toHaveBeenLastCalledWith('+919111111111', { otpCode: '' });

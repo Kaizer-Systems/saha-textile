@@ -20,6 +20,11 @@ export interface SearchOutboxDoc {
 	 * out again (`requestStockMoved`, `endStockMoved`); null, or absent on older rows, when none waits.
 	 */
 	stockMovedMark?: string | null;
+	/**
+	 * The categories the product has left since that mark was first set, for the sets filled from them; gone when the
+	 * request ends, and absent on every row that names none. A worker of an earlier version doesn't read it.
+	 */
+	leftCategoryIds?: string[];
 }
 
 const SearchOutboxSchema = new Schema<SearchOutboxDoc>(
@@ -32,6 +37,7 @@ const SearchOutboxSchema = new Schema<SearchOutboxDoc>(
 		doneAt: { type: Date, default: null },
 		copiesDone: { type: [String], default: [] },
 		stockMovedMark: { type: String, default: null },
+		leftCategoryIds: { type: [String], default: undefined },
 	},
 	{ collection: 'searchOutbox', timestamps: false },
 );
@@ -47,6 +53,30 @@ SearchOutboxSchema.index({ doneAt: 1 }, { expireAfterSeconds: 14 * 24 * 60 * 60,
 
 export const SearchOutboxModel: Model<SearchOutboxDoc> =
 	(models.SearchOutbox as Model<SearchOutboxDoc>) ?? model<SearchOutboxDoc>('SearchOutbox', SearchOutboxSchema);
+
+/**
+ * The products of one large ask (`searchRequestLists`), a part of them a row: a sale over the whole shop saves these in
+ * its own step instead of one `searchOutbox` row a product, which every order writes too. The worker turns a list into
+ * those rows and then takes it away, so the collection is empty most of the time.
+ */
+export interface SearchRequestListDoc {
+	_id: string;
+	productIds: string[];
+	askedAt: Date;
+}
+
+const SearchRequestListSchema = new Schema<SearchRequestListDoc>(
+	{
+		_id: { type: String, required: true },
+		productIds: { type: [String], required: true },
+		askedAt: { type: Date, required: true },
+	},
+	{ collection: 'searchRequestLists', timestamps: false },
+);
+
+export const SearchRequestListModel: Model<SearchRequestListDoc> =
+	(models.SearchRequestList as Model<SearchRequestListDoc>) ??
+	model<SearchRequestListDoc>('SearchRequestList', SearchRequestListSchema);
 
 /** One run of the nightly search check (`searchChecks`), kept 90 days for the health report. */
 export interface SearchCheckDoc {

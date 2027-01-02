@@ -9,10 +9,12 @@ import {
 	LocationModel,
 	LocationStockModel,
 	MongoAdminOrderRepository,
+	MongoCashRepository,
 	MongoCreditNoteRepository,
 	MongoGstReturnRepository,
 	MongoInventoryCostLayerRepository,
 	MongoOrderPaymentRepository,
+	MongoOrderSettingsRepository,
 	MongoProductRepository,
 	MongoProductVariantRepository,
 	MongoShipmentRepository,
@@ -25,6 +27,10 @@ import {
 	AdminOrderCreate,
 	BookPart,
 	BusinessReceiptWrite,
+	CASH_SHEET_REASON_HEADER,
+	type CashBox,
+	CashSettingsWrite,
+	CashSheet,
 	ChargebackRecoveryWrite,
 	ChargebackWriteOffApprove,
 	CourierClaimWrite,
@@ -56,16 +62,19 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 
 import { AdminBusinessReceiptsController, AdminOrdersController } from '../src/admin-orders/admin-orders.controller';
 import type { AuthenticatedPrincipal } from '../src/auth/session.guard';
+import { CashService } from '../src/cash/cash.service';
+import { runWithRequest } from '../src/common/request-context';
 import { CounterController } from '../src/counter/counter.controller';
 import { PaymentDisputesController } from '../src/disputes/payment-disputes.controller';
 import { PaymentDisputesService } from '../src/disputes/payment-disputes.service';
 import { GstReturnsController } from '../src/gst/gst-returns.controller';
 import { LedgerService } from '../src/ledger/ledger.service';
+import { MoneyLandingService } from '../src/ledger/money-landing';
 import { DEFAULT_SHIPPING_SETTINGS } from '../src/shipping/shipping-admin.service';
 import { PaypalRefundsController } from '../src/returns/paypal-refunds.controller';
 import { CreditNotesController, ReturnsController } from '../src/returns/returns.controller';
 import { WalletService } from '../src/wallet/wallet.service';
-import { bootOn, canRun, key, owner, principal, service, shutDown } from './accuracy/boot';
+import { bootOn, canRun, count, key, OWNER_ID, owner, principal, rs, service, shutDown } from './accuracy/boot';
 import { ONE_STORE_GSTIN } from './accuracy/one-store';
 import { TwoAccounts } from './accuracy/two-accounts';
 
@@ -778,13 +787,21 @@ describe.skipIf(!canRun())('the day of a payment, a refund and a dispute', { tim
 			expect(await vouchers()).toBe(before);
 		});
 
-		it('is any day between, and the books take it on that day', async () => {
+		it('is any day between: the books take it on that day, and the edit log says once how late it was keyed', async () => {
 			const send = await ready();
 			const day = first ?? '2026-11-02';
 			const before = await JournalVoucherModel.distinct('_id');
+			const lines = await AuditLogModel.distinct('_id');
 			await send(day);
 			const posted = await JournalVoucherModel.find({ _id: { $nin: before }, 'source.type': source }).lean();
 			expect(posted.map(({ date }) => date)).toEqual([day]);
+			const late = await AuditLogModel.find({ _id: { $nin: lines }, 'metadata.lateKind': 'money' }).lean();
+			expect(late.map(({ metadata }) => metadata)).toEqual([
+				expect.objectContaining({
+					date: day,
+					keyedLate: (Date.parse(TODAY) - Date.parse(day)) / 86_400_000,
+				}),
+			]);
 			await shop.trial(TODAY);
 		});
 	});
@@ -824,7 +841,7 @@ describe.skipIf(!canRun())('the day of a payment, a refund and a dispute', { tim
 			);
 		expect(await refused(made(PAID))).toMatchObject({
 			code: 'date_before_start',
-			params: { field: 'eWayBill.validUntil', sent: PAID, boundary: SENT },
+			params: { field: 'eWayBill.validUntil', sent: PAID, boundary: SENT, event: 'ewb_made' },
 		});
 		await made(TOMORROW);
 		expect((await orders.findById(id))?.eWayBill?.validUntil).toBe(end(TOMORROW));
@@ -838,12 +855,12 @@ describe.skipIf(!canRun())('the day of a payment, a refund and a dispute', { tim
 	});
 
 	it('is checked again when a dispute PayPal reported is confirmed with its figures', async () => {
-		const id = await paidInPaypal();
-		const reported = (openedOn: string, caseId: string) =>
+		// Each of a payment of its own: a payment has one case to decide at a time.
+		const reported = async (openedOn: string, caseId: string) =>
 			at(PaymentDisputesService).draft({
 				gateway: 'paypal',
 				caseId,
-				paymentReference: `CAP${id}`,
+				paymentReference: `CAP${await paidInPaypal()}`,
 				amount: 20,
 				currency: 'GBP',
 				reason: 'Not received',
@@ -1172,5 +1189,138 @@ describe.skipIf(!canRun())('the day of a payment, a refund and a dispute', { tim
 			params: { sent: '2026-11-02', boundary: '2026-11-03', first: '2026-11-03' },
 		});
 		await pay(id, { receivedOn: '2026-11-03' }, clerk);
+	});
+
+	/**
+	 * Cash the staff collected on delivery goes into the till here ("Where money lands"). The till's sheet of 5 November
+	 * was closed ₹2,100 over: somebody put a buyer's money in and entered nothing.
+	 */
+	describe('cash keyed for a day whose cash sheet is closed', () => {
+		const SHEET = 'sh_5_november';
+		let till = '';
+
+		beforeAll(async () => {
+			const cash = at(CashService);
+			// The app starts this itself; the tests' app is composed, never started.
+			cash.onModuleInit();
+			const { settings } = await cash.settingsView();
+			const counter = { name: 'Counter', locationId: shop.storeId, kind: 'day_sheet', floatPaise: rs(5_000) };
+			await cash.saveSettings(
+				CashSettingsWrite.parse({
+					...settings,
+					boxes: [{ ...counter, countedBy: 'cashier', reviewedBy: 'location_manager' }],
+					expectedUpdatedAt: settings.updatedAt,
+				}),
+				OWNER_ID,
+			);
+			const box = (await cash.settingsView()).boxes[0] as CashBox;
+			till = box.ledgerId;
+			const landing = at(MoneyLandingService);
+			const { updatedAt: expectedUpdatedAt, updatedBy: _by, ...lands } = await landing.get();
+			await landing.save({ ...lands, cashOnDelivery: till, expectedUpdatedAt }, OWNER_ID);
+			const selling = new MongoOrderSettingsRepository();
+			const now = await selling.get();
+			await selling.save(
+				{ ...now, adminPaymentMethods: { ...now.adminPaymentMethods, cashOnDelivery: true } },
+				now.revision,
+			);
+			const opened = `${PAID}T04:30:00.000Z`;
+			const closed = `${PAID}T14:30:00.000Z`;
+			await new MongoCashRepository().insertSheet(
+				CashSheet.parse({
+					id: SHEET,
+					boxId: box.id,
+					locationId: shop.storeId,
+					date: PAID,
+					status: 'difference',
+					openedAt: opened,
+					openedBy: OWNER_ID,
+					opening: { ...count(5_000), totalPaise: rs(5_000), at: opened, by: OWNER_ID },
+					openingExpectedPaise: rs(5_000),
+					carried: [],
+					counts: [],
+					closedAt: closed,
+					closedBy: OWNER_ID,
+					closedLate: false,
+					expectedAtClosePaise: rs(5_000),
+					differencePaise: rs(2_100),
+					settlement: null,
+					version: 0,
+					updatedAt: closed,
+				}),
+			);
+		});
+
+		/** A buyer's ₹2,100 collected on 5 November, keyed on the 10th from the screen of this person. */
+		const collected = (id: string, who: AuthenticatedPrincipal, reason?: string) =>
+			runWithRequest(
+				{
+					id: `req_${key()}`,
+					principal: who,
+					headers: reason ? { [CASH_SHEET_REASON_HEADER]: encodeURIComponent(reason) } : {},
+				} as never,
+				() => pay(id, { method: 'cashOnDelivery', receivedOn: PAID }, who),
+			);
+		const sheet = async () => (await new MongoCashRepository().sheet(SHEET)) as CashSheet;
+		/** What the edit log got since: how late the money was keyed, and what it did to the closed sheet. */
+		const logged = async (since: string[]) => {
+			const rows = await AuditLogModel.find({ _id: { $nin: since } }).lean();
+			return {
+				late: rows.filter((row) => row.metadata?.['lateKind'] === 'money').map((row) => row.metadata),
+				sheet: rows.filter((row) => row.action === 'cash.sheet.late_entry').map((row) => row.diffs),
+			};
+		};
+		const cashier = principal('adm_cashier', ['order.payment', 'cash.count']);
+
+		it('explains what the count found over, and the edit log says both that and how late it was keyed', async () => {
+			const id = await placed();
+			const before = await AuditLogModel.distinct('_id');
+			await collected(id, cashier);
+			expect((await payments.listByOrder(id)).map(({ receivedOn }) => receivedOn)).toEqual([PAID]);
+			const voucher = await JournalVoucherModel.findOne({ 'source.type': 'orderPayment', 'lines.ledgerId': till })
+				.sort({ createdAt: -1 })
+				.lean();
+			expect(voucher).toMatchObject({ date: PAID });
+			expect((await sheet()).explained).toEqual([
+				expect.objectContaining({ voucherId: voucher?._id, inPaise: rs(2_100), outPaise: 0, reason: null }),
+			]);
+			expect(await logged(before)).toEqual({
+				late: [expect.objectContaining({ date: PAID, keyedLate: 5 })],
+				sheet: [[{ field: 'difference', before: 2_100, after: 0 }]],
+			});
+			await shop.trial(TODAY);
+		});
+
+		it('is refused once nothing is over any more: staff hear whom to ask, a manager gives a reason, and it is one payment', async () => {
+			const id = await placed();
+			const before = await vouchers();
+			// Never how much, nor on which side the count was.
+			const asked = await refused(collected(id, cashier));
+			expect(asked).toMatchObject({ code: 'cash_sheet_shut_ask', params: { day: PAID, way: 'in' } });
+			expect(Object.keys(asked.params)).not.toContain('beforeINR');
+			expect(await refused(collected(id, owner))).toMatchObject({
+				code: 'cash_sheet_shut',
+				params: { day: PAID, way: 'in', amountINR: 2_100, beforeINR: 0, afterINR: -2_100 },
+			});
+			// Nothing of either press is kept: no payment, no entry, and the sheet as it was.
+			expect([await payments.listByOrder(id), await vouchers()]).toEqual([[], before]);
+			expect((await sheet()).explained).toHaveLength(1);
+
+			const rows = await AuditLogModel.distinct('_id');
+			await collected(id, owner, 'Kept in the drawer, ৫ নভেম্বর');
+			expect(await payments.listByOrder(id)).toEqual([
+				expect.objectContaining({ amountINR: 2_100, receivedOn: PAID, state: 'received' }),
+			]);
+			expect(await vouchers()).toBe(before + 1);
+			expect((await sheet()).explained?.map(({ reason }) => reason)).toEqual([
+				null,
+				'Kept in the drawer, ৫ নভেম্বর',
+			]);
+			expect(await logged(rows)).toEqual({
+				late: [expect.objectContaining({ date: PAID, keyedLate: 5 })],
+				sheet: [[{ field: 'difference', before: 0, after: -2_100 }]],
+			});
+			await shop.trial(TODAY);
+		});
 	});
 });

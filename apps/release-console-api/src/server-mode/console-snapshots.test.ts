@@ -46,7 +46,7 @@ function snapshots(
 	const s = new ConsoleSnapshots(
 		readServerEnv(opts.mode === 'mac' ? {} : { CONSOLE_MODE: 'server' }),
 		keys as unknown as KeySourceService,
-		{ audit } as unknown as ConsoleStore,
+		{ audit, step: (work: () => unknown) => work() } as unknown as ConsoleStore,
 		opts.events === false ? undefined : ({ note } as unknown as PushEvents),
 	);
 	const kept = (opts.days ?? []).map((d, i) => ({
@@ -183,6 +183,17 @@ describe('the console’s daily volume snapshots, seven kept', () => {
 			'DigitalOcean refused this for the account (403).',
 			'DigitalOcean could not be reached.',
 		]);
+	});
+
+	it('says it at the next look when it could not be written down, not a day later', async () => {
+		const { s, audit, note } = snapshots({ key: null });
+		note.mockImplementationOnce(() => {
+			throw new Error('the disk is full');
+		});
+		await expect(s.tick(NOW)).rejects.toThrow('the disk is full');
+		expect(await s.tick(NOW + SNAPSHOT_CHECK_MS)).toBe('failed');
+		expect(audit).toHaveBeenCalledTimes(2);
+		expect(note).toHaveBeenCalledTimes(2);
 	});
 
 	it('runs one look at a time', async () => {

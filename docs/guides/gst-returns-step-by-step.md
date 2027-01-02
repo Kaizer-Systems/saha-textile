@@ -3,7 +3,7 @@ title: GST returns step by step
 description: Prepare a month's GSTR-1, check input credit against GSTR-2B, prepare GSTR-3B, post the set-off and challan, and enter the ARN that locks the month - with what differs for quarterly, composition and annual returns.
 status: implemented
 audience: [beginner, operator]
-last_verified: '2026-12-26'
+last_verified: '2027-01-02'
 search_keywords: GST return GSTR-1 GSTR-3B GSTR-2B input credit check IMS accept pending reject prepare from the books accountant checked send for approval approve CA download JSON portal ARN mark filed lock set-off challan PMT-06 CPIN CIN QRMP IFF quarterly composition CMP-08 GSTR-4 GSTR-6 ISD GSTR-9 annual return figures changed prepare again
 source_of_truth:
     - apps/admin/src/app/features/accounts/gst
@@ -102,10 +102,10 @@ GSTR-2B is the portal's statement of the credit your suppliers have reported. Ma
     | **Only in our books** | The supplier has not filed it.                      | Ask the supplier. The bill waits for a later 2B.      |
     | **Supplier notes**    | A supplier's credit or debit note.                  | It changes the credit by its own amount.              |
 
-    A line that says **Amends** takes the place of an earlier bill or note: only the difference from what was taken before counts. A line that says **From GSTR-2B of** an earlier month was left with nothing recorded there: decide it here.
+    A line that says **Amends** takes the place of an earlier bill or note: only the difference from what was taken before counts. A line that says **From GSTR-2B of** an earlier month was left with nothing recorded there: decide it here. A bill whose goods came in a later month says so in its line, with the return its credit is in: leave it **Pending** here.
 
 4. In the column **On the portal (IMS)**, record what you did with each line on the portal: **Accepted**, **Pending**, **Rejected** or **Credit held**. A supplier's credit note shows the bill it is on and the credit claimed on that bill. When you accepted it on the portal for less than its whole tax, press the pencil beside **Takes back** and type the amount you stated there. A supplier's note that none of our own papers ties to a bill asks **Which bill is this note on?** Choose the bill. For a note on several bills or on none of them choose **None of these bills**, and type how much credit it takes back. Until you answer, the month's GSTR-3B cannot be approved.
-5. Read the line **Credit for GSTR-3B (4A):** under the table. That is the credit the month's GSTR-3B takes.
+5. Read the line **Credit for GSTR-3B (4A):** under the table. That is the credit the month's GSTR-3B takes. The GST of a purchase that never gives credit, such as food for the staff, is not in it: GSTR-3B shows that tax in 4(A)(5) and takes it out again in 4(B)(1), so both rows agree with the portal and the credit does not change.
 
 Once the month's GSTR-3B is filed, its 2B cannot change, and the page says so.
 
@@ -131,12 +131,12 @@ A month with nothing to set off and nothing to pay has no set-off to post; the r
 
 ## What a filed return locks
 
-| Return filed    | Locks, for that GSTIN and period |
-| --------------- | -------------------------------- |
-| GSTR-1, IFF     | Sales                            |
-| GSTR-3B, CMP-08 | Sales and purchases              |
-| GSTR-6          | Purchases                        |
-| PMT-06, GSTR-4  | Nothing                          |
+| Return filed           | Locks, for that GSTIN and period |
+| ---------------------- | -------------------------------- |
+| GSTR-1, IFF            | Sales                            |
+| GSTR-3B, CMP-08        | Sales and purchases              |
+| GSTR-6                 | Purchases                        |
+| PMT-06, GSTR-4, GSTR-9 | Nothing                          |
 
 A quarterly return locks all three months of its quarter. Nobody reopens these parts by hand, the Administrator included: a correction goes into an open period. Only **Take back the filing**, for a return marked filed by mistake, opens them again. A document that arrives late for a filed month is handled by the software in one of two ways: its input tax waits in **GST input awaiting claim** and moves to the first month whose return is open, where a GSTR-3B claims it once a GSTR-2B shows the bill, or the whole entry posts on the first open day with its true date in the narration.
 
@@ -150,14 +150,28 @@ The calendar lists exactly the returns each GSTIN files, from the terms on **Set
 | Composition               | **CMP-08** each quarter and **GSTR-4** for the year                                | The business issues bills of supply and takes no input credit. **Post the payment** on CMP-08 books the quarter's tax and pays it. GSTR-1 and GSTR-3B are refused for this GSTIN.                                                             |
 | Input service distributor | **GSTR-6** each month                                                              | Press **Load GSTR-6A** and choose the month's GSTR-6A file from the portal before preparing. After approval, **Post the distribution** moves each GSTIN's share of the credit to it.                                                          |
 
+### A quarter whose GSTR-3B is short of its IFFs
+
+A quarter's GSTR-3B pays the tax of all three months, with what the IFFs of its first two months reported. A return keeps the figures it was approved with, so one approved while its IFFs were not counted stays short of their tax. A return that is only prepared or checked says that its figures changed: press **Prepare again**.
+
+For a quarter already approved or filed:
+
+1. On the calendar find **GSTR-9** and press **View**. Under **Books to returns, month by month** read the quarter's line, named by its last month. When **GSTR-3B tax** is lower than **GSTR-1 tax**, the quarter is short by the difference: the tax of the invoices its IFFs carried, less that of their credit notes.
+2. On the GST portal open the filed GSTR-3B of that quarter. Read table 3.1(a), and in the payment table the tax paid in cash. The portal fills 3.1(a) from the GSTR-1 and the IFFs by itself, so its figure is usually the whole tax.
+3. When the portal's return holds the whole tax, the tax is paid and only our books are short: the challan was larger than the one posted here. Post the rest in **Accounts › Vouchers › New voucher** as a payment from the same bank account to the ledger **GST electronic cash ledger** (it is there since the first PMT-06 payment), on the challan's day. The bank then agrees with its statement. The tax stays open on **Output CGST**, **Output SGST** or **Output IGST** against that amount.
+4. When the portal's return is short too, tax is still to be paid, with interest. Ask the CA how it is paid, and do nothing in the books before the challan is paid. Then post the challan as in step 3, its interest to an expense ledger.
+5. Give the CA the quarter, the difference and the challan's number, to be settled before the year is closed. An approved return is never worked out again here, and nobody posts to the Output ledgers by hand.
+6. Prepare the next quarter's **PMT-06** by self-assessment. By fixed sum it takes its share of the cash on this GSTR-3B, which is too low; when that one was already paid, tell the CA with the rest.
+
 ## The annual return
 
 **GSTR-9** appears on the calendar once a year. Press **View** on its row.
 
 1. Choose the **Financial year**. The page sets the year's **Returns filed** beside the **Books** for each table of the return and shows the **Difference**.
 2. Choose the GSTIN where there are several. For each difference press **Explain the difference** and type why the returns and the books differ. A row without one says so in the **Explained** column.
-3. Read **Books to returns, month by month** to find the month a difference comes from. A dash means that month's return is not filed.
+3. Read **Books to returns, month by month** to find the month a difference comes from. A dash means that month's return is not filed. A quarterly filer has one line for each quarter, named by its last month, with the quarter's returns beside its three months of books.
 4. Press **Excel (CSV)** to hand the working to the CA.
+5. Once the year is over and the return is filed on the portal, press **Mark filed**, type the **ARN** and **Filed on**, attach the acknowledgement and confirm. The page then shows the ARN and the day. No month locks, since the monthly returns lock them. The day matters for credit: that day ends the time to claim the year's purchase credit, if it comes before the law's limit. An Administrator takes a filing marked by mistake back with **Take back the filing** on this page.
 
 ## Reports that help
 
@@ -181,7 +195,9 @@ The calendar lists exactly the returns each GSTIN files, from the terms on **Set
 | "This GSTIN's registration was not in force in that month." on **Prepare**                              | The GSTIN's dates do not cover the month.                                                                    | Check the dates on **Settings › GST registrations**.                                          |
 | "That didn't go through. Try again."                                                                    | The request failed.                                                                                          | Reload the page and press again.                                                              |
 | "The ARN is 10 to 20 letters and digits."                                                               | The ARN typed has the wrong shape.                                                                           | Copy it from the portal's acknowledgement.                                                    |
+| "… is marked filed with the ARN …, which isn’t in the portal’s shape. …" above the calendar             | A return was kept with an ARN the portal never gives. It still locks its period.                             | An Administrator takes it back on **Accounts › Periods and locks**; then mark it again.       |
 | "This isn't a GSTR-2B file from the portal (JSON)." / "This 2B is for another GSTIN."                   | The wrong file was chosen.                                                                                   | Download the month's 2B for this GSTIN again.                                                 |
+| "Document … from … has an amount that isn't a number, so nothing was taken from the file. …"            | The portal's file is damaged or was changed.                                                                 | Download it from the portal again and import that one.                                        |
 | "That month's GSTR-3B is filed, so its 2B can't change."                                                | The month is closed for input credit.                                                                        | Take the change up in a later month.                                                          |
 | "This is the first GSTR-3B made here for this GSTIN. …" above the tables                                | Nobody recorded what the portal's credit ledger held before this return.                                     | **Record it** on the card **Credit it starts from**.                                          |
 | "The portal keeps a supplier's credit note pending for a limited time, and it is over…"                 | The note was kept pending in an earlier period already.                                                      | Accept or reject it, on the portal and here.                                                  |
@@ -191,7 +207,7 @@ The calendar lists exactly the returns each GSTIN files, from the terms on **Set
 | "This GSTIN has no location in Settings › Locations to post at."                                        | No location is linked to the registration, so the entries have nowhere to post.                              | Link a location to the registration in **Settings › Locations**.                              |
 | "Install the due-date rule set (RS-DUE) in Accounts templates first."                                   | The calendar has no due dates to show.                                                                       | Ask the Administrator to install it in **Settings › Accounts templates**.                     |
 | "This return is for a quarter: open it from the quarter's last month."                                  | A quarterly return was opened from another month.                                                            | Open it from the last month of the quarter.                                                   |
-| "The returns could not be loaded."                                                                      | The calendar was refused or failed. A person whose locations do not cover the whole company is refused here. | Reload. If it stays, ask the Administrator to check your **Reach** on your page in **Users**. |
+| "The returns could not be loaded."                                                                      | The calendar was refused or failed. A person whose locations do not cover the whole company is refused here. | Press **Try again**. If it stays, ask the Administrator to check your **Reach** in **Users**. |
 
 ## Behind this guide
 

@@ -80,7 +80,7 @@
 			{{ 'tag_in_use' | transloco }}
 		</h5>
 		@for (row of refused(); track $index) {
-		<p>{{ 'tag_in_use_' + row.use.kind | transloco: { tag: row.tag, use: row.use.name } }}</p>
+		<p>{{ 'tag_in_use_' + row.use.kind | transloco: { tag: row.tag, use: useName(row.use) } }}</p>
 		}
 		<div class="button-box">
 			<button
@@ -93,7 +93,7 @@
 			</button>
 			@if (refused().length === 1) {
 			<button
-				*hasPermission="refused()[0].use.kind === 'coupon' ? 'coupon.edit' : 'event.edit'"
+				*hasPermission="openPermission[refused()[0].use.kind]"
 				type="button"
 				class="btn btn-md btn-theme fw-bold"
 				id="tag_in_use_open"

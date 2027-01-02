@@ -3,7 +3,6 @@ import { Component, TemplateRef, computed, inject, signal, viewChild } from '@an
 import { ToastrService } from '@damjantonkli/ngx-toastr';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
-import { readApiErrorMessage } from '@saha-textile/http-transport';
 import { lastValueFrom } from 'rxjs';
 
 import { ActiveLanguages } from '@core/i18n/active-languages';
@@ -15,6 +14,7 @@ import {
 	type MediaPhotoText,
 } from '@core/media-library/media-library.gateway';
 import { MediaUploads } from '@core/media-library/media-uploads';
+import { ErrorService } from '@data-access/services/error.service';
 import { FileSizePipe, PluralPipe } from '@shared/pipes/language.pipes';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
 import { LanguageSwitch } from '@shared/ui/language-switch/language-switch';
@@ -74,6 +74,7 @@ export class FmDetails {
 	private readonly modals = inject(NgbModal);
 	private readonly gateway = inject(MediaLibraryGateway);
 	private readonly transloco = inject(TranslocoService);
+	private readonly errors = inject(ErrorService);
 	/** Toasts straight from the theme's toastr: the shared notifier's success closes every popup, this one too. */
 	private readonly toastr = inject(ToastrService);
 	private readonly uploads = inject(MediaUploads);
@@ -131,14 +132,15 @@ export class FmDetails {
 		const file = this.details();
 		if (!file || this.saving()) return;
 		const text: MediaPhotoText = { alt: cleanText(this.alt()), caption: cleanText(this.caption()) };
+		const asRead: MediaPhotoText = { alt: file.text?.alt ?? {}, caption: file.text?.caption ?? {} };
 		this.saving.set(true);
 		const slow = setTimeout(() => this.savingSlow.set(true), TEXT_BAR_AFTER_MS);
 		try {
-			await lastValueFrom(this.gateway.saveText(file.id, text));
+			await lastValueFrom(this.gateway.saveText(file.id, text, asRead));
 			this.details.set({ ...file, text });
 			this.toastr.success(this.transloco.translate('fm_text_saved'));
 		} catch (error) {
-			this.toastr.error(readApiErrorMessage(error) ?? this.transloco.translate('fm_action_failed'));
+			this.toastr.error(this.errors.getClientErrorMessage(error, 'fm_action_failed'));
 		} finally {
 			clearTimeout(slow);
 			this.saving.set(false);
@@ -161,12 +163,12 @@ export class FmDetails {
 			);
 		if (!slug || slug === file.slug) return;
 		try {
-			await lastValueFrom(this.gateway.saveWebName(file.id, slug));
+			await lastValueFrom(this.gateway.saveWebName(file.id, slug, file.slug));
 			this.toastr.success(this.transloco.translate('fm_web_name_saved'));
 			void this.uploads.followRename(file.id, file.name);
 			await this.start(file.id, this.tab());
 		} catch (error) {
-			this.toastr.error(readApiErrorMessage(error) ?? this.transloco.translate('fm_action_failed'));
+			this.toastr.error(this.errors.getClientErrorMessage(error, 'fm_action_failed'));
 		}
 	}
 
@@ -223,7 +225,7 @@ export class FmDetails {
 			this.toastr.success(this.transloco.translate('fm_version_removed', { name: this.versionName(version) }));
 			this.details.set(await lastValueFrom(this.gateway.details(file.id)));
 		} catch (error) {
-			this.toastr.error(readApiErrorMessage(error) ?? this.transloco.translate('fm_action_failed'));
+			this.toastr.error(this.errors.getClientErrorMessage(error, 'fm_action_failed'));
 		}
 	}
 

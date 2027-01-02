@@ -40,6 +40,7 @@ export function exportSupplierStatement(
 			row.paidOrCreditedINR || null,
 			row.balanceINR,
 		]),
+		{ days: summary.statement.map((row) => row.date), balance: { column: 5, words: 2 } },
 	);
 }
 

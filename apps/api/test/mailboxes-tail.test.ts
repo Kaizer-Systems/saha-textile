@@ -27,7 +27,7 @@ const rows = [
 ];
 const books = () =>
 	new MailboxBookkeeping(
-		{ save: async (box: Mailbox) => box } as never,
+		{ change: async (box: Mailbox) => box } as never,
 		{ append: async () => undefined } as never,
 		{ findById: async () => null } as never,
 	);
@@ -50,7 +50,7 @@ function settings(sendAs: unknown[][]) {
 	};
 	return new MailboxSettingsService(
 		gmail as never,
-		{ findById: async () => care, save: async (box: Mailbox) => box } as never,
+		{ findById: async () => care, change: async () => null } as never,
 		{ listForAdminUser: async () => rows } as never,
 		{ get: async () => 'refresh-token' } as never,
 		books(),
@@ -67,7 +67,7 @@ describe('mailbox settings and saved replies: the last cases', () => {
 
 	it('shows an empty signature when Gmail no longer lists the address just saved', async () => {
 		const svc = settings([[alias('care@shop.test', '', true)], [alias('other@shop.test', '<p>x</p>', true)]]);
-		expect(await svc.saveSignature('boss', 'care', '<p>Thanks</p>')).toEqual({
+		expect(await svc.saveSignature('boss', 'care', { html: '<p>Thanks</p>', asRead: '' })).toEqual({
 			address: 'care@shop.test',
 			html: '',
 			editable: true,

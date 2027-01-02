@@ -117,12 +117,14 @@ export class GiftCardsList {
 		const cards = await everyRow(
 			(page) => firstValueFrom(this.gateway.list({ filter, page, pageSize: 100 })),
 			(card) => card.id,
+			{ waits: true },
 		);
 		const t = (key: string) => this.transloco.translate(key);
 		return {
 			fileName: `gift-cards_${filter}`,
 			title: t('gift_cards'),
 			area: 'other',
+			narrowedBy: 'filters',
 			header: [
 				t('gc_col_card'),
 				t('gc_col_kind'),

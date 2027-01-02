@@ -4,7 +4,7 @@ wide: true
 description: The separate copy of the API on demo data that the portal's API reference sends to, how it signs people in, what it never sends, and how its demo data resets.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-26'
+last_verified: '2027-01-02'
 source_of_truth:
     - apps/api/src/sandbox
     - apps/api/src/config/sandbox-mode.ts
@@ -81,8 +81,8 @@ The Store manager and Accountant roles are made from `SANDBOX_ROLE_DEFINITIONS` 
 ## Never the live data
 
 - **The database.** With `SANDBOX_MODE=true` the API refuses to start unless `MONGODB_DB_NAME` ends in `_sandbox`. The sandbox store checks the connection's database name again before every read or write, and a restore empties only that database. On the server the sandbox has its own database login, which can reach `saha_textile_sandbox` and nothing else.
-- **No live keys.** It refuses to start with `MSG91_AUTH_KEY`, `GOOGLE_MAIL_CLIENT_SECRET`, `CLOUDFLARE_PURGE_TOKEN` or `RESEND_API_KEY` set, with `PAYPAL_ENV=live`, with a CCAvenue host that is not a test host, or on `DEPLOY_ENV=production`. Its secrets are its own folder in the staging project, holding test keys only.
-- **Outside services swapped, not switched off.** In sandbox mode the notification factory returns the outbox sender (SMS, email and WhatsApp), and the e-document factory returns outbox gateways for the e-invoice and e-way bill portals, which answer with numbers marked `SANDBOX`. The worker builds its senders with the same switch. A message switched off in Settings › Communications, and an SMS to a country on Settings › Countries we don't offer, are held back before the list, as on any server. Gmail can never be connected, because its secret must be blank. Payments run in test mode only: PayPal's sandbox and CCAvenue's test hosts, when test keys are set. No courier adapter exists; a courier adapter's factory must return an outbox booking in sandbox mode.
+- **No live keys.** It refuses to start with `MSG91_AUTH_KEY`, `GOOGLE_MAIL_CLIENT_SECRET`, `GOOGLE_CONTACT_MAIL_KEY`, `CLOUDFLARE_PURGE_TOKEN` or `RESEND_API_KEY` set, with `PAYPAL_ENV=live`, with a CCAvenue host that is not a test host, or on `DEPLOY_ENV=production`. Its secrets are its own folder in the staging project, holding test keys only.
+- **Outside services swapped, not switched off.** In sandbox mode the notification factory returns the outbox sender (SMS, email and WhatsApp), and the e-document factory returns outbox gateways for the e-invoice and e-way bill portals, which answer with numbers marked `SANDBOX`. The worker builds its senders with the same switch. A message switched off in Settings › Communications, and an SMS to a country on Settings › Countries we don't offer, are held back before the list, as on any server. Gmail can never be connected and no Contact Us message reaches it, because both its secrets must be blank. Payments run in test mode only: PayPal's sandbox and CCAvenue's test hosts, when test keys are set. No courier adapter exists; a courier adapter's factory must return an outbox booking in sandbox mode.
 - **Same checks as live.** Nothing about sign-in, CSRF, permissions, ownership, validation or rate limits is relaxed.
 
 ## The demo data and resets
@@ -102,7 +102,7 @@ pnpm --filter @saha-textile/api sandbox:snapshot --output demo.json.gz
 
 `sandbox:demo-orders` can save the copy itself (`--snapshot demo.json.gz`); see [Demo orders](#demo-orders).
 
-The sandbox leaves out `seed:local-opening-stock`: `sandbox:demo-orders` loads the demo catalogue's stock as opening stock dated 1 April 2025, before the first demo order, and stops if a load is dated later. The seed scripts accept a database whose name ends in `_sandbox` as well as `_local`. `seed:local-catalog-photos` and `seed:local-home-banners` can add photos and banners; they upload through the media pipeline, so the sandbox's bucket then needs the same files (`pnpm spaces:copy`).
+The sandbox leaves out `seed:local-opening-stock`: `sandbox:demo-orders` starts the books on 1 April 2025 and loads the demo catalogue's stock as opening stock, which stands on the day before, and stops if a load was posted after that day. The seed scripts accept a database whose name ends in `_sandbox` as well as `_local`. `seed:local-catalog-photos` and `seed:local-home-banners` can add photos and banners; they upload through the media pipeline, so the sandbox's bucket then needs the same files (`pnpm spaces:copy`).
 
 `SANDBOX_SNAPSHOT_FILE` names the saved copy; the sandbox refuses to start without it. The sandbox puts it back every night at 03:00 India time, as the timed job `sandbox-nightly-reset` under its own lease, and the Administrator demo role can reset at once with **Reset now** in the bar (`POST /sandbox/reset`). A reset empties every collection (indexes stay) and writes the saved documents back, so sessions end and the outbox empties; then the search index is rebuilt from the database. The timed-job leases and their run records stay through a reset, and neither they nor the change records are saved into a copy or written back from one. On a new server, fill the sandbox once with `node dist/sandbox-data.js restore --input <file>`.
 
@@ -124,7 +124,7 @@ pnpm --filter @saha-textile/api sandbox:demo-orders -- \
 
 It runs on a developer machine with the sandbox's settings, after the seed steps above, and refuses unless `SANDBOX_MODE=true`, the database name ends in `_sandbox`, PayPal's test keys are set (`PAYPAL_ENV=sandbox`) and 30 November 2026 has passed. In one process it:
 
-1. **Sets the demo shop up** where something is missing, through Settings' own routes, dated 1 April 2025, the first day of the 2025–26 books: the demo catalogue's stock as one opening-stock load through the Opening stock check and post (OS/25-26/…, at 55% of the selling price; the typed quantities come off the variants first, the one step no route takes, as in the local opening-stock seed), its value as the books' opening balance through Accounts › Import (Stock in hand against Capital, one opening journal as at 31 March 2025), a GSTIN and the Kolkata warehouse, tax invoices on, a bank for UPI, card and PayPal, PayPal for foreign currencies, pounds, dirhams, Singapore and Canadian dollars, the shop's two shipping rule sets with exports invoiced to an Indian address, an HSN code on each category (with its products), and three business buyers with credit.
+1. **Sets the demo shop up** where something is missing, through Settings' own routes, dated 1 April 2025, the first day of the 2025–26 books: that day as the books' start, the demo catalogue's stock as one opening-stock load through the Opening stock check and post (OS/24-25/…, on 31 March 2025, at 55% of the selling price; the typed quantities come off the variants first, the one step no route takes, as in the local opening-stock seed), its value as the books' opening balance through Accounts › Import (Stock in hand against Capital, one opening journal as at 31 March 2025), a GSTIN and the Kolkata warehouse, tax invoices on, a bank for UPI, card and PayPal, PayPal for foreign currencies, pounds, dirhams, Singapore and Canadian dollars, the shop's two shipping rule sets with exports invoiced to an Indian address, an HSN code on each category (with its products), and three business buyers with credit.
 2. **Places the orders** from a fixed seed (`--seed 20251001`, `--orders 600`): each step at its planned moment, through the admin's checkout (quote, then Place order), payment requests and their check, the status steps with the packing list, parcels and delivery, returns with their credit notes and refunds, cancellations and receipts on account. A replay clock makes the process read each step's moment, so order numbers, invoices, receipts, the books and stock carry that date.
 3. **Loads the order globe's postal places** for the countries the orders go to (`--postal-places`), then **rebuilds the Insights summaries**, and with `--snapshot` **saves the demo copy** the nightly reset puts back.
 
@@ -149,6 +149,8 @@ A step the routes refuse is written down and that order goes no further; the run
 ## Hosting
 
 The sandbox runs on the staging server, as its own containers from the shop's API image: `sandbox-api` and `sandbox-worker` in `docker/production/sandbox.compose.yaml`, with its own secrets file, Redis number (`REDIS_DB`) and search index (`MEILISEARCH_INDEX`), and the saved copy on its own volume. The portal's server block includes `docker/production/nginx/sandbox-api.conf`, which serves it at `/sandbox/api/`, behind the portal's private access, so its cookies are the portal host's own and Scalar's requests are same-origin.
+
+The two containers take 1.5 GB of the server's memory: 512 MB for the API and 1 GB for the worker, the least that prints. The planner (`scripts/deploy/plan-layout.mjs`) doesn't count them yet, and a server of 4 GB has no room for them beside the shop's parts.
 
 The sandbox is not part of the shop's stack, so `bin/deploy.sh` starts neither container. It is released with the developer portal, and only behind the portal's private access. Its database login is made once with:
 

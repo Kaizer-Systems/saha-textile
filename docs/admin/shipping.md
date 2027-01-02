@@ -4,7 +4,7 @@ wide: true
 description: Shipping Overview, Rule sets and the rule builder, Where rules apply, Couriers, and Orders sent abroad — how staff set up how shipping is charged.
 status: implemented
 audience: [beginner, frontend, operator]
-last_verified: '2026-12-26'
+last_verified: '2027-01-02'
 source_of_truth:
     - apps/admin/src/app/features/shipping
     - apps/admin/src/app/core/shipping
@@ -18,13 +18,13 @@ source_of_truth:
 
 # Shipping screens
 
-Shipping is set up under five pages in the Shipping menu. How the engine prices a cart is described in [Shipping rule sets](../business-flows/shipping-rules). Every page reads `/admin/shipping`; reading needs `shipping.index`, and each change needs `shipping.create`, `shipping.edit` or `shipping.destroy`.
+Shipping is set up under five pages in the Shipping menu. How the engine prices a cart is described in [Shipping rule sets](../business-flows/shipping-rules). Every page reads `/admin/shipping`; reading needs `shipping.index`, and each change needs `shipping.create`, `shipping.edit` or `shipping.destroy`. When the Overview or a rule set can't be read, the page shows an amber line with **Try again**; the builder says when nobody has the rule set of its address.
 
 ## Overview
 
 Shows how each zone is priced: domestic (delivery inside the home country) and international. It also holds the shop-wide settings:
 
-- the home country, shown read only, which also decides whether a parcel counts as delivered abroad for a return, and the place of supply for GST;
+- the home country, shown read only (the API refuses another one, `home_country_fixed`), which also decides whether a parcel counts as delivered abroad for a return, and the place of supply for GST;
 - what happens when one cart's lines fall under different rule sets (add their charges up, or take only the highest);
 - the shop-wide default charges, used when neither a product nor any of its categories sets one.
 
@@ -36,7 +36,7 @@ The **Try any cart** card opens the cart tester. It prices a cart of real produc
 
 ## Rule sets and the rule builder
 
-The list shows every rule set, the shop's own first by name and then the pre-made ones, with where each is used and its status: Active with its version, Not used, or Draft. Pre-made rule sets open read only and offer **Make a copy**. A rule set that is used anywhere can't be deleted.
+The list shows every rule set, the shop's own first by name and then the pre-made ones, with where each is used and its status: Active with its version, Not used, or Draft. Pre-made rule sets open read only and offer **Make a copy**. A rule set that is used anywhere can't be deleted. One that is picked for a zone or an exception at the same moment as its deletion either stays, or that save is refused with `rule_set_not_active`.
 
 **New rule set** (`/shipping/rule-sets/new`, `shipping.create`) asks for a name and what it is for (domestic, international or both). It then starts blank or from a copy of a pre-made rule set.
 
@@ -47,7 +47,7 @@ The builder edits one rule set:
 - **Adjust the total** adds a minimum, a maximum, rounding up, or free above a cart value.
 - **Undo** and **Redo** step through every change of the blocks.
 - The checks run as the blocks change. Each problem is listed in plain words and its block is outlined. **Save and make active** stays off until none is left; **Save as draft** keeps unfinished work.
-- **Try it** builds a cart from real products, sent to a saved destination (or another address) for a shopper paying in a chosen currency. It prices the blocks on the server. Each line shows its MRP, price and whether it is discounted, the charge it used and the category that charge came from, or its unit numbers when the whole cart is counted, or its weight and box when the blocks read weight. The box under the lines explains the result in a sentence. A product with options and none chosen is priced with its first option a shopper can buy. **Save as a test cart** keeps the cart under a name.
+- **Try it** builds a cart from real products, sent to a saved destination (or another address) for a shopper paying in a chosen currency. It prices the blocks on the server. Each line shows its MRP, price and whether it is discounted, the charge it used and the category that charge came from, or its unit numbers when the whole cart is counted, or its weight and box when the blocks read weight. The box under the lines explains the result in a sentence. A product with options and none chosen is priced with its first option a shopper can buy. One that needs more than an option (a set's pieces, a size for each, a free item, measurements) can't be tried here, nor one without a price; the box says so, and to use another product. **Save as a test cart** keeps the cart under a name.
 - **Saved test carts** show the accepted amount beside what the blocks give now. When making a version active changes an amount, the change is listed and must be accepted. A cart that would stop pricing blocks activation.
 - **In plain words** writes the rule set out as sentences from its blocks, in the admin's language.
 - On a phone, rule sets open read only, with Try it and the plain words available.
@@ -56,7 +56,7 @@ The decision blocks, the condition groups, the walk through them and their check
 
 ## Where rules apply
 
-Chooses the rule set each zone uses site-wide. It also lists **exceptions**: a category (with or without its sub-categories) or a product, with a choice for each zone. The choices are the site-wide rule set, another active rule set, free, or can't ship to that zone.
+Chooses the rule set each zone uses site-wide. It also lists **exceptions**: a category (with or without its sub-categories) or a product, with a choice for each zone. The choices are the site-wide rule set, another active rule set, free, or can't ship to that zone. A change is saved only over the exception its pop-up was filled from (`expectedUpdatedAt`): if somebody else changed it meanwhile, theirs stays and the save is refused. An exception keeps the category or product it was made for; a request that names another one is refused (`exception_target_fixed`), and only **Include sub-categories** can change.
 
 ## Couriers
 
@@ -78,4 +78,4 @@ The product form's **Shipping & Tax** tab shows each charge with a "use the cate
 
 ## Refusals
 
-A refused save names its reason in the page's own words. The reason travels as `issues[0].code` (the envelope's `code` is only the transport outcome), built with `codedRefusal` in `apps/api/src/common/coded-refusal.ts`: `stale_revision` (409, someone else saved first; nothing is overwritten. `staleSaveRefusal` adds `params.changedBy` (the admin's name), `params.changedAt` and `params.changedByYou`, and the toast says "Manager saved this first, at 01:02" or "You saved this in another tab at 01:02"; the filter passes only short strings and numbers in `params`), `rule_set_in_use` (409), `premade_locked` (403), `unknown_category` (404), and the 400 codes such as `unknown_product`, `unknown_variant` and `courier_not_connected`. The admin reads them with `refusalCodes` and `shippingProblemKey` (`ship_err_<code>`); these saves are marked `QUIET_ERRORS`, so the global error toast doesn't add a second notice. A refused CSRF token (another tab signed in again) is recovered once by the auth interceptor and is never toasted; only the replay's own failure is (`CSRF_REPLAY`).
+A refused save names its reason in the page's own words. The reason travels as `issues[0].code` (the envelope's `code` is only the transport outcome), built with `codedRefusal` in `apps/api/src/common/coded-refusal.ts`: `stale_revision` (409, someone else saved first; nothing is overwritten. `staleSaveRefusal` adds `params.changedBy` (the admin's name), `params.changedAt` and `params.changedByYou`, and the toast says "Manager saved this first, at 01:02" or "You saved this in another tab at 01:02"; the filter passes only short strings and numbers in `params`), `rule_set_in_use`, `home_country_fixed` and `exception_target_fixed` (409), `premade_locked` (403), `unknown_category`, `rule_set_not_found` and `exception_not_found` (404), and the 400 codes such as `unknown_product`, `unknown_variant` and `courier_not_connected`. The admin reads them with `refusalCodes` and `shippingProblemKey` (`ship_err_<code>`); these saves are marked `QUIET_ERRORS`, so the global error toast doesn't add a second notice. A refused CSRF token (another tab signed in again) is recovered once by the auth interceptor and is never toasted; only the replay's own failure is (`CSRF_REPLAY`).

@@ -132,6 +132,7 @@ export class StatementFilesService implements StatementPrinter {
 			format === 'pdf'
 				? await this.documents.renderPage({
 						html: (fontFaces) => statementHtml(document, fontFaces, blocks),
+						kind: 'financialStatement',
 						title: document.title,
 						author: document.company.tradeName,
 						landscape: document.landscape,

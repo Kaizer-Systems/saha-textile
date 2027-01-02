@@ -55,13 +55,42 @@
 					<span class="text-muted d-block">{{ 'cash_difference' | transloco }}</span>
 					<b
 						id="cash_difference_value"
-						[class.text-danger]="difference() < 0"
+						[class.text-danger]="atClose() < 0"
 					>
-						@if (difference() === 0) { — } @else { {{ (difference() < 0 ? 'cash_short' : 'cash_over') |
-						transloco: { amount: inr(difference() < 0 ? -difference() : difference()) } }} }
+						@if (atClose() === 0) { — } @else { {{ (atClose() < 0 ? 'cash_short' : 'cash_over') | transloco:
+						{ amount: inr(atClose()) } }} }
 					</b>
 				</div>
-				@if (v.sheet.settlement; as s) {
+				@if (v.explained.length) {
+				<div class="col-md-3 col-6">
+					<span class="text-muted d-block">{{ 'cash_left_to_settle' | transloco }}</span>
+					<b
+						id="cash_left"
+						[class.text-danger]="difference() < 0"
+					>
+						@if (difference() === 0) { {{ 'cash_left_nothing' | transloco }} } @else { {{ (difference() < 0
+						? 'cash_short' : 'cash_over') | transloco: { amount: inr(difference()) } }} }
+					</b>
+				</div>
+				<div
+					class="col-12"
+					id="cash_explained"
+				>
+					<span class="text-muted d-block">{{ 'cash_explained_by' | transloco }}</span>
+					@for (e of v.explained; track e.voucherId) {
+					<b class="d-block">
+						{{ (e.inPaise > e.outPaise ? 'cash_explained_in' : 'cash_explained_out') | transloco: { ref:
+						e.ref, amount: inr(e.inPaise - e.outPaise) } }}
+					</b>
+					<span class="d-block text-muted">
+						{{ e.what }} · {{ (e.byName ? 'cash_explained_entered' : 'cash_explained_entered_on') |
+						transloco: { day: day(e.enteredOn), name: e.byName } }}
+					</span>
+					@if (e.reason) {
+					<span class="d-block">{{ 'cash_explained_reason' | transloco: { reason: e.reason } }}</span>
+					} }
+				</div>
+				} @if (v.sheet.settlement; as s) {
 				<div class="col-12">
 					<span class="text-muted d-block">{{ 'cash_settled_as' | transloco }}</span>
 					<b>{{ 'cash_way_' + s.how | transloco: { date: day(v.sheet.date) } }}</b>
@@ -127,20 +156,28 @@
 							<label
 								class="form-label-title"
 								for="cash_settle_bank"
+								id="cash_settle_bank_label"
 							>
 								{{ 'cash_move_bank' | transloco }}
 							</label>
-							<select
-								class="form-select"
+							<select2
+								class="custom-select keep-case"
 								id="cash_settle_bank"
-								[ngModel]="bankLedgerId()"
-								(ngModelChange)="bankLedgerId.set($event)"
+								ariaLabelledby="cash_settle_bank_label"
+								[value]="bankLedgerId()"
+								(update)="bankLedgerId.set($any($event.value))"
 							>
-								<option value="">—</option>
+								<ng-option
+									value=""
+									label="—"
+								/>
 								@for (b of choices.data()?.banks ?? []; track b.id) {
-								<option [value]="b.id">{{ b.name }}</option>
+								<ng-option
+									[value]="b.id"
+									[label]="b.name"
+								/>
 								}
-							</select>
+							</select2>
 						</div>
 						<div class="col-md-4">
 							<label
@@ -179,20 +216,28 @@
 							<label
 								class="form-label-title"
 								for="cash_settle_staff"
+								id="cash_settle_staff_label"
 							>
 								{{ 'cash_staff_member' | transloco }}
 							</label>
-							<select
-								class="form-select"
+							<select2
+								class="custom-select keep-case"
 								id="cash_settle_staff"
-								[ngModel]="staffUserId()"
-								(ngModelChange)="staffUserId.set($event)"
+								ariaLabelledby="cash_settle_staff_label"
+								[value]="staffUserId()"
+								(update)="staffUserId.set($any($event.value))"
 							>
-								<option value="">—</option>
+								<ng-option
+									value=""
+									label="—"
+								/>
 								@for (p of choices.data()?.staff ?? []; track p.id) {
-								<option [value]="p.id">{{ p.name }}</option>
+								<ng-option
+									[value]="p.id"
+									[label]="p.name"
+								/>
 								}
-							</select>
+							</select2>
 						</div>
 						<div class="col-md-6">
 							<span class="form-label-title d-block">{{ 'cash_repay_by' | transloco }}</span>
@@ -296,20 +341,28 @@
 						<label
 							class="form-label-title mt-2"
 							for="cash_settle_ledger"
+							id="cash_settle_ledger_label"
 						>
 							{{ 'cash_settle_ledger' | transloco }}
 						</label>
-						<select
-							class="form-select"
+						<select2
+							class="custom-select keep-case"
 							id="cash_settle_ledger"
-							[ngModel]="ledgerId()"
-							(ngModelChange)="ledgerId.set($event)"
+							ariaLabelledby="cash_settle_ledger_label"
+							[value]="ledgerId()"
+							(update)="ledgerId.set($any($event.value))"
 						>
-							<option value="">—</option>
+							<ng-option
+								value=""
+								label="—"
+							/>
 							@for (l of choices.data()?.ledgers ?? []; track l.id) {
-							<option [value]="l.id">{{ l.name }}</option>
+							<ng-option
+								[value]="l.id"
+								[label]="l.name"
+							/>
 							}
-						</select>
+						</select2>
 					</ng-template>
 				</div>
 			</div>
@@ -342,6 +395,10 @@
 										{{ rowWhat(row) }} @if (row.addedOnReview) {
 										<small class="d-block text-muted">
 											{{ 'cash_added_on_review' | transloco }}
+										</small>
+										} @if (row.enteredOn; as on) {
+										<small class="d-block text-muted">
+											{{ 'cash_row_late' | transloco: { day: day(on) } }}
 										</small>
 										}
 									</td>

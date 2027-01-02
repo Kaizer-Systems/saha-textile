@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { LanguageStore } from '../src/languages/language-store';
 import { PageBuilderService, pictureFacts } from '../src/page-builder/page-builder.service';
 import { GO_LIVE_PERMISSION, PageGoLiveService } from '../src/page-builder/page-go-live.service';
+import { dateRulesOver, refusedDay } from './date-rules-memory';
 import { memoryLayouts } from './page-builder-memory';
 import { refusalsInWords } from './refusals-in-words';
 
@@ -116,6 +117,7 @@ function harness(options: { superAdmin?: boolean; blocks?: SavedBlock[]; bare?: 
 						}),
 				},
 		{ isAdministrator: async (id: string | null) => id !== null && options.superAdmin === true },
+		options.bare ? null : dateRulesOver(),
 	);
 	const filledSettings = () =>
 		store.repo.saveSettings(
@@ -270,9 +272,11 @@ describe('Go Live: the remaining cases', () => {
 		const h = harness();
 		await h.filledSettings();
 		const made = await h.layout('Home', [letter]);
-		await expect(
-			h.goLive.goLive('adm_1', made.id, request(made.draft, { until: later(-60).toISOString() }), OWNER, T0),
-		).rejects.toMatchObject({ response: { issues: [{ code: 'ends_before_start', path: 'until' }] } });
+		expect(
+			await refusedDay(
+				h.goLive.goLive('adm_1', made.id, request(made.draft, { until: later(-60).toISOString() }), OWNER, T0),
+			),
+		).toMatchObject({ code: 'date_before_now', path: 'until' });
 	});
 
 	it('refuses a draft that is gone', async () => {
@@ -349,6 +353,20 @@ describe('waiting Go Lives and the schedule: the remaining cases', () => {
 		expect(page?.schedule.map((entry) => entry.from)).toEqual([later(60).toISOString()]);
 	});
 
+	it('leaves alone a waiting Go Live that somebody took off while it was being checked', async () => {
+		const h = harness();
+		await h.filledSettings();
+		const { id, draft } = await h.layout('Everyday', [letter]);
+		await h.store.repo.setPending('home', 'page', [pending(draft, id, T0.toISOString())], T0.toISOString());
+		const revision = h.store.repo.revision;
+		h.store.repo.revision = async (asked) => {
+			await h.goLive.cancelWaiting('adm_1', 'home', id, T0).catch(() => undefined);
+			return revision(asked);
+		};
+		expect(await h.goLive.settleWaiting(T0)).toBe(0);
+		expect(h.store.pages.get('home:page')).toMatchObject({ pending: [], schedule: [] });
+	});
+
 	it('takes a waiting Go Live off, and refuses when nothing waits for that layout', async () => {
 		const h = harness();
 		await expect(h.goLive.cancelWaiting('adm_1', 'home', 'lay_x', T0)).rejects.toMatchObject(
@@ -365,7 +383,9 @@ describe('waiting Go Lives and the schedule: the remaining cases', () => {
 		await expect(
 			h.goLive.cancelSwitch(null, 'home', { revisionId: 'rev_1', from: T0.toISOString() }, T0),
 		).rejects.toMatchObject(refused('switch_not_found'));
-		await expect(h.goLive.putBack(null, 'home', T0)).rejects.toMatchObject(refused('nothing_to_put_back'));
+		await expect(h.goLive.putBack(null, 'home', { revisionId: null }, T0)).rejects.toMatchObject(
+			refused('nothing_to_put_back'),
+		);
 		await expect(h.goLive.safeMode(null, 'home', true, T0)).rejects.toMatchObject(
 			refused('safe_mode_super_admin_only', 403),
 		);
@@ -599,8 +619,17 @@ describe('the page builder service: the remaining cases', () => {
 	it('warms nothing for a page with no schedule, and carries on when the queue fails', async () => {
 		const h = harness();
 		expect(await h.builder.warmSwitches('about', T0)).toBe(0);
+		const { id, draft } = await h.layout('Diwali', [letter]);
+		await h.store.repo.goLive({
+			pageType: 'home',
+			target: 'page',
+			entry: { revisionId: draft, layoutId: id, from: later(60).toISOString(), until: null, by: null },
+			at: T0.toISOString(),
+		});
 		h.queue.enqueue.mockRejectedValueOnce(new Error('queue down'));
-		expect(await h.builder.warmSwitches('home', T0, true)).toBe(1);
+		expect(await h.builder.warmSwitches('home', T0)).toBe(1);
+		// A builder made by hand keeps nothing for after the step.
+		expect(await h.builder.keepWarms('home', T0, true, undefined)).toEqual([]);
 	});
 
 	it('maps words over a small photo, a phone photo that cannot be measured, and skips a photo that cannot be read', async () => {

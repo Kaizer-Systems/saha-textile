@@ -33,6 +33,13 @@
 	color: var(--theme-color);
 	font-weight: 600;
 
+	// Reached with the Tab key it looks as it does at rest: Bootstrap's focus rule took its frame and fill away.
+	&:focus-visible:not(:hover) {
+		border-color: var(--theme-color);
+		background-color: var(--st-surface);
+		color: var(--theme-color);
+	}
+
 	&:hover {
 		background-color: var(--theme-color);
 		color: #fff;
@@ -89,7 +96,11 @@
 	color: #fff;
 	font-weight: 600;
 
-	&:hover {
+	// It keeps its fill and its white words under the cursor and when reached with the Tab key: Bootstrap's rules for
+	// both took the fill away, white words on a white sheet.
+	&:hover,
+	&:focus-visible {
+		background-color: var(--theme-color);
 		color: #fff;
 	}
 

@@ -399,6 +399,7 @@
 				{{ 'pb_when_at' | transloco }}
 			</label>
 			<app-date-box
+				class="flex-grow-1"
 				field="pageSwitch.from"
 				boxId="pb_from"
 				[label]="'pb_goes_live' | transloco"
@@ -445,6 +446,7 @@
 				{{ 'pb_when_at' | transloco }}
 			</label>
 			<app-date-box
+				class="flex-grow-1"
 				field="pageSwitch.until"
 				boxId="pb_until"
 				[label]="'pb_ends' | transloco"
@@ -457,24 +459,25 @@
 			<label
 				class="help-text"
 				for="pb_hand_back"
+				id="pb_hand_back_label"
 			>
 				{{ 'pb_then_back_to' | transloco }}
 			</label>
-			<select
-				class="form-select w-auto"
+			<select2
+				class="custom-select min-w-cls keep-case"
 				id="pb_hand_back"
+				ariaLabelledby="pb_hand_back_label"
+				[value]="handBackTo()"
 				[disabled]="!v.handBackTo.length"
-				(change)="handBackTo.set($any($event.target).value || null)"
+				(update)="handBackTo.set($any($event.value) || null)"
 			>
 				@for (row of v.handBackTo; track row.layoutId) {
-				<option
+				<ng-option
 					[value]="row.layoutId"
-					[selected]="row.layoutId === handBackTo()"
-				>
-					{{ row.name }}
-				</option>
+					[label]="row.name"
+				/>
 				}
-			</select>
+			</select2>
 		</div>
 		@if (!v.handBackTo.length) {
 		<p class="help-text mb-0">{{ 'pb_ends_needs_other' | transloco }}</p>

@@ -23,7 +23,7 @@ export interface SearchOutboxEntry {
 
 /** How far one search copy is behind the queue. */
 export interface SearchCopyLag {
-	/** Changes this copy has not taken yet. */
+	/** Changes this copy has not taken yet, those of large asks still in their lists included. */
 	waiting: number;
 	/** When the oldest of them was asked for; null when the copy is in step. */
 	oldestWaitingAt: Date | null;
@@ -38,7 +38,7 @@ export interface SearchCopiesTaken {
 export type SearchOutboxKey = Pick<SearchOutboxEntry, 'productId' | 'changedAt'>;
 
 export interface SearchOutboxStats {
-	/** Changes not yet in search. */
+	/** Changes not yet in search, those of large asks still in their lists included. */
 	waiting: number;
 	/** Of those, how many have failed at least once. */
 	failing: number;
@@ -56,15 +56,28 @@ export interface SearchCheckResult {
 	missing: number;
 	/** Documents in search for products that are no longer live. */
 	extra: number;
-	/** Products changed in the last day, refreshed again as a safety net. */
+	/** Products changed since the last check, at least the last day's, refreshed again as a safety net. */
 	recent: number;
 	/** Products put back in the queue by this check. */
 	requested: number;
 }
 
 export interface SearchOutboxRepository {
-	/** Asks for these products' search entries to be refreshed, as of `at`. */
+	/**
+	 * Asks for these products' search entries to be refreshed, as of `at`. In the step of a change it is saved with it.
+	 *
+	 * A small ask writes the products' own rows. A large one (a sale over the whole shop) writes the list of their ids
+	 * alone, in rows of its own that nobody else touches, and `writeLists` turns it into the products' rows afterwards:
+	 * every order placed writes the rows of its products in its own step, and would otherwise wait for the large step, or
+	 * make it start again and again.
+	 */
 	request(productIds: readonly string[], at: Date): Promise<void>;
+	/**
+	 * Turns the lists of large asks into the products' rows, outside any step and a part at a time, and takes each list
+	 * away once all of its rows are written. Safe to run again after a stop, and on two servers at once. Answers how many
+	 * products the lists named.
+	 */
+	writeLists(now: () => Date): Promise<number>;
 	/** Waiting rows whose next attempt is due, oldest change first; with `copy`, only those that copy has not taken. */
 	due(now: Date, limit: number, copy?: string): Promise<SearchOutboxEntry[]>;
 	/** Rows changed at or after `since`, done or not, ordered by product id after `afterProductId`. */
@@ -90,10 +103,14 @@ export interface SearchOutboxRepository {
 	lastCheck(): Promise<SearchCheckResult | null>;
 }
 
-/** A product whose stock moved and whose sets wait to be worked out again; `mark` names its latest move. */
+/**
+ * A product whose stock moved and whose sets wait to be worked out again; `mark` names its latest move, and
+ * `leftCategoryIds` the categories it has left since its sets were last worked out.
+ */
 export interface StockMovedEntry {
 	productId: string;
 	mark: string;
+	leftCategoryIds: readonly string[];
 }
 
 /**
@@ -106,10 +123,19 @@ export interface StockMovedQueue {
 	 * These products' stock moved, or their price or status changed what a set can make: their own search entries, and
 	 * the stock of every set holding one, are to be refreshed. Written in the transaction of `context` (or the one running), so the move and the request commit or
 	 * fail together; outside one, call it right after the stock write.
+	 *
+	 * `leftCategoryIds`: the categories these products leave with it. The sets filled from them no longer hold the
+	 * products, so they are kept on the request and looked up when it is worked, after the leaving is final: a set saved
+	 * at the same moment is then found, or read the products as already gone.
 	 */
-	requestStockMoved(productIds: readonly string[], at: Date, context?: TransactionContext): Promise<void>;
+	requestStockMoved(
+		productIds: readonly string[],
+		at: Date,
+		context?: TransactionContext,
+		leftCategoryIds?: readonly string[],
+	): Promise<void>;
 	/** Products whose sets wait, ordered by product id after `afterProductId`. */
 	stockMoved(limit: number, afterProductId?: string): Promise<StockMovedEntry[]>;
-	/** Ends a request, unless a newer move replaced it meanwhile. */
+	/** Ends a request with the left categories it named, unless a newer move replaced it meanwhile: that keeps them all. */
 	endStockMoved(entry: StockMovedEntry): Promise<void>;
 }

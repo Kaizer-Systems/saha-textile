@@ -7,6 +7,7 @@ import { AUDIENCE_KEY } from '../src/auth/session.guard';
 import { AddressBookService } from '../src/addresses/address-book.service';
 import { StorefrontAddressesController } from '../src/storefront/storefront-addresses.controller';
 import { StorefrontProfileController } from '../src/storefront/storefront-profile.controller';
+import { plainSteps } from './plain-steps';
 
 /**
  * The customer's own account routes.
@@ -153,7 +154,7 @@ function harness(): Harness {
 	};
 	result.addresses = new StorefrontAddressesController(
 		customers as never,
-		new AddressBookService(geo as never, customers as never, { refuseAddress: async () => undefined }),
+		new AddressBookService(geo as never, customers as never, { refuseAddress: async () => undefined }, plainSteps),
 	);
 	result.profile = new StorefrontProfileController(customers as never);
 	return result as Harness;
@@ -211,16 +212,18 @@ describe("another customer's address", () => {
 	it('cannot be patched, and is left untouched', async () => {
 		const h = harness();
 
-		await expect(h.addresses.update('adr_stranger_1', { city: 'Delhi' }, principal(OWNER))).rejects.toThrow(
-			/Address not found/,
-		);
+		await expect(h.addresses.update('adr_stranger_1', { city: 'Delhi' }, principal(OWNER))).rejects.toMatchObject({
+			response: { issues: [{ code: 'address_not_found' }] },
+		});
 		expect(h.rows.get(STRANGER)?.addresses[0]?.city).toBe('Kolkata');
 	});
 
 	it('cannot be deleted, and is left untouched', async () => {
 		const h = harness();
 
-		await expect(h.addresses.remove('adr_stranger_1', principal(OWNER))).rejects.toThrow(/Address not found/);
+		await expect(h.addresses.remove('adr_stranger_1', principal(OWNER))).rejects.toMatchObject({
+			response: { issues: [{ code: 'address_not_found' }] },
+		});
 		expect(h.rows.get(STRANGER)?.addresses).toHaveLength(1);
 	});
 
@@ -287,7 +290,9 @@ describe('addresses', () => {
 	it('refuses to report success for an id that never existed', async () => {
 		const h = harness();
 
-		await expect(h.addresses.remove('adr_nonexistent', principal(OWNER))).rejects.toThrow(/Address not found/);
+		await expect(h.addresses.remove('adr_nonexistent', principal(OWNER))).rejects.toMatchObject({
+			response: { issues: [{ code: 'address_not_found' }] },
+		});
 		expect(h.rows.get(OWNER)?.addresses).toHaveLength(2);
 	});
 

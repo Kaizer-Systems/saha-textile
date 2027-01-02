@@ -15,6 +15,7 @@ import { AdminCustomersGateway } from '@core/admin-customers/admin-customers.gat
 import { CounterGateway } from '@core/counter/counter.gateway';
 import { OrderDraftStore } from '@core/orders/order-draft.store';
 import { OrdersGateway } from '@core/orders/orders.gateway';
+import { paperBooks } from '@core/orders/paper-books.testing';
 import { AuthStore } from '@core/state/auth.store';
 import { LoaderStore } from '@core/state/loader.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -41,7 +42,7 @@ vi.mock('@core/orders/orders.gateway', async (original) => ({
 	...(await original<typeof import('@core/orders/orders.gateway')>()),
 	injectAdminCardsQuery: (query: () => Record<string, unknown>) => {
 		cardQueries.push(query);
-		return { data: cards, isPending: () => false };
+		return { data: cards, isPending: () => false, isLoadingError: () => false };
 	},
 	injectAdminCartQuery: (body: () => unknown) => (body(), { data: cart, isFetching: () => false }),
 }));
@@ -127,6 +128,7 @@ function setup(options: { quote?: (write: { lines: unknown[] }) => unknown } = {
 			{ provide: ActivatedRoute, useValue: { snapshot: { queryParamMap: convertToParamMap({}) } } },
 			{ provide: CounterGateway, useValue: counter },
 			{ provide: PaymentMethodsGateway, useValue: {} },
+			paperBooks().provider,
 			{ provide: AdminCustomersGateway, useValue: {} },
 			{
 				provide: OrdersGateway,

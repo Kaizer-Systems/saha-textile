@@ -76,7 +76,7 @@ const assetsOf = (rows: MediaAsset[]) =>
 		findById: vi.fn(async (id: string) => rows.find((row) => row.id === id) ?? null),
 		findManyByIds: vi.fn(async (ids: string[]) => rows.filter((row) => ids.includes(row.id))),
 		create: vi.fn(async (row: MediaAsset) => row),
-		update: vi.fn(async (row: MediaAsset) => row),
+		change: vi.fn(async (id: string) => rows.find((row) => row.id === id) ?? null),
 		countReferences: vi.fn(async () => 0),
 		restore: vi.fn(),
 	}) as unknown as MediaAssetRepository;
@@ -204,6 +204,7 @@ describe('ContentBlocksService', () => {
 		startsAt: null,
 		endsAt: null,
 	};
+	const sent = { ...input, expectedUpdatedAt: null };
 
 	it('refuses an image that is not a processed banner upload', async () => {
 		const service = new ContentBlocksService(
@@ -213,7 +214,7 @@ describe('ContentBlocksService', () => {
 			storage,
 			languages,
 		);
-		await expect(service.upsert(input)).rejects.toMatchObject({ status: 422 });
+		await expect(service.upsert(sent, null)).rejects.toMatchObject({ status: 422 });
 	});
 
 	it('requires alt in every active locale before going live', async () => {
@@ -224,12 +225,15 @@ describe('ContentBlocksService', () => {
 			storage,
 			languages,
 		);
-		await expect(service.upsert({ ...input, status: 'active' })).rejects.toMatchObject({ status: 422 });
-		const saved = await service.upsert({
-			...input,
-			status: 'active',
-			alt: { en: 'Festive sarees', bn: 'উৎসবের শাড়ি' },
-		});
+		await expect(service.upsert({ ...sent, status: 'active' }, null)).rejects.toMatchObject({ status: 422 });
+		const saved = await service.upsert(
+			{
+				...sent,
+				status: 'active',
+				alt: { en: 'Festive sarees', bn: 'উৎসবের শাড়ি' },
+			},
+			null,
+		);
 		expect(saved.key).toBe('home:-:hero:main');
 	});
 

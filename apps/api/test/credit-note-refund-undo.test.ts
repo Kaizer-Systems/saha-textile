@@ -8,6 +8,7 @@ import { DateRulesService } from '../src/date-rules/date-rules.service';
 import { CreditNotesController } from '../src/returns/returns.controller';
 import { ReturnsService } from '../src/returns/returns.service';
 import { WalletService } from '../src/wallet/wallet.service';
+import { cashPaymentsOver, person } from './cash-box-people';
 import { refusalsInWords } from './refusals-in-words';
 
 refusalsInWords('cn_undo_problem_', 'ret_problem_');
@@ -89,6 +90,8 @@ interface Options {
 	business?: boolean;
 	customerId?: string | null;
 	available?: number;
+	/** What the wallet answers when the money is taken back out of it. */
+	walletFails?: Error;
 	noWallet?: boolean;
 	/** The gift card service: whether the refund's new lots are still whole (none wired when left out). */
 	gift?: { whole: boolean };
@@ -120,6 +123,7 @@ function setup(o: Options = {}) {
 	const accounts: Record<string, unknown>[] = [];
 	const audit: Record<string, unknown>[] = [];
 	const walletMoves: Record<string, unknown>[] = [];
+	const undoAsked: unknown[][] = [];
 	const takenBack: Record<string, unknown>[] = [];
 	const savedPayments: Record<string, unknown>[] = [];
 	/** The payments' caps this undo gave back. */
@@ -178,9 +182,11 @@ function setup(o: Options = {}) {
 				ledgers: [
 					{ id: 'led_hdfc', groupId: 'g_bank' },
 					{ id: 'led_rent', groupId: 'g_exp' },
+					{ id: 'led_cash', groupId: 'g_cash' },
 				],
 				groups: [
 					{ id: 'g_bank', systemKey: 'bank_accounts', parentId: null },
+					{ id: 'g_cash', systemKey: 'cash_in_hand', parentId: null },
 					{ id: 'g_exp', systemKey: 'indirect_expenses', parentId: null },
 				],
 			}),
@@ -201,8 +207,12 @@ function setup(o: Options = {}) {
 		o.noWallet
 			? null
 			: ({
-					move: async (input: Record<string, unknown>) => (walletMoves.push(input), input),
-					available: async () => o.available ?? 0,
+					move: async (input: Record<string, unknown>) => {
+						if (o.walletFails) throw o.walletFails;
+						walletMoves.push(input);
+						return input;
+					},
+					availableToUndo: async (...args: unknown[]) => (undoAsked.push(args), o.available ?? 0),
 				} as never),
 		null,
 		(o.gift
@@ -216,8 +226,9 @@ function setup(o: Options = {}) {
 				}
 			: null) as never,
 	);
-	// The real check of the day, on books open from 1 April 2025 (the constructor's last part).
-	Object.assign(service, { dates });
+	// The real check of the day, on books open from 1 April 2025, and Baranagar's cash box (the constructor's last parts).
+	const cash = cashPaymentsOver(async () => [{ ledgerId: 'led_cash', locationId: 'loc_bar' }]);
+	Object.assign(service, { dates, cash });
 	const saveReturn = vi
 		.spyOn(service as unknown as { saveReturn: () => Promise<unknown> }, 'saveReturn')
 		.mockImplementation(async () => ({}));
@@ -229,6 +240,7 @@ function setup(o: Options = {}) {
 		accounts,
 		audit,
 		walletMoves,
+		undoAsked,
 		saveReturn,
 		takenBack,
 		savedPayments,
@@ -447,6 +459,16 @@ describe('Reverse this refund on a credit note (B7-ED5)', () => {
 		await expect(short.service.undoRefund('cn_2', write(), 'adm_owner', NOW)).rejects.toThrow(
 			'credit_note_refund_undo_refused:wallet_short',
 		);
+		// What a dispute holds of this very refund counts too, so the wallet is asked about the refund, not the balance.
+		expect(short.undoAsked[0]).toEqual([
+			'cus_1',
+			{
+				amountINR: 520,
+				order: { id: 'ord_1', number: expect.any(String) },
+				document: { type: 'creditNote', id: 'cn_2', number: 'CN/25-26/000002' },
+				generation: 2,
+			},
+		]);
 		const s = setup({ note: noteOf({ refund: wallet }), available: 900 });
 		const next = await s.service.undoRefund('cn_2', write(), 'adm_owner', NOW);
 		expect(s.reversed.map(([id, w]) => [id, w['idempotencyKey']])).toEqual([
@@ -463,6 +485,20 @@ describe('Reverse this refund on a credit note (B7-ED5)', () => {
 			}),
 		]);
 		expect(next.refund?.undone?.length).toBe(2);
+		// The customer spends it between the checks and the undo: refused as the checks would have; a fault is no refusal.
+		const undone = (walletFails: Error) =>
+			setup({ note: noteOf({ refund: wallet }), available: 900, walletFails }).service.undoRefund(
+				'cn_2',
+				write(),
+				'adm_owner',
+				NOW,
+			);
+		await expect(undone(new Error('wallet_balance_short'))).rejects.toMatchObject({
+			status: 409,
+			response: { message: 'credit_note_refund_undo_refused:wallet_short' },
+		});
+		const fault = new Error('the disk is full');
+		await expect(undone(fault)).rejects.toBe(fault);
 		// All of it to the wallet: its amount and mark-up come back, and nothing else to check.
 		const all = setup({
 			note: noteOf({ refund: paid({ method: 'wallet', amount: 2_500, voucherId: 'jv_70' }) }),
@@ -515,9 +551,106 @@ describe('Reverse this refund on a credit note (B7-ED5)', () => {
 		// A wallet share is never "money back": it is taken back from the wallet or not at all.
 		const wallet = noteOf({ refund: paid({ method: 'wallet', amount: 2_500 }) });
 		await refused({ note: wallet, available: 3_000 }, 'came_back', 'not_money');
+		// R1-17: the wallet's money was refunded in PayPal afterwards: it is not taken out of the wallet a second time.
+		const paidInPaypal = {
+			recordId: 'ppr_1',
+			transactionId: '8AB12345CD678901E',
+			voucherId: 'jv_81',
+			amountINR: 2_500,
+			on: '2026-12-20',
+		};
+		const there = noteOf({ refund: paid({ method: 'wallet', amount: 2_500, paidInPaypal }) });
+		await refused({ note: there, available: 9_000 }, 'never_left', 'went_out');
+		// Its mark-up is still in the wallet, so the money coming back is not the whole of it.
+		const withMarkup = noteOf({ refund: paid({ method: 'wallet', amount: 2_500, markupINR: 150, paidInPaypal }) });
+		await refused({ note: withMarkup, available: 9_000 }, 'came_back', 'not_money');
 		// Matched to a bank line: it did leave, so only the money coming back is recorded.
 		const matched = setup({ held: { bankMatched: true } });
 		expect((await matched.service.refundUndoChecks('cn_2', TODAY)).offered).toEqual(['came_back']);
+	});
+
+	it('a wallet refund paid out in PayPal and sent back by the buyer is due again, and the wallet keeps its money', async () => {
+		const paidInPaypal = {
+			recordId: 'ppr_1',
+			transactionId: '8AB12345CD678901E',
+			voucherId: 'jv_81',
+			amountINR: 2_500,
+			on: '2026-12-20',
+		};
+		// A share of it was paid by hand as well: it stands beside the PayPal one, and the wallet's own share is not named.
+		const parts = [
+			{
+				paymentId: 'pay_1',
+				how: 'bank_transfer' as const,
+				amountINR: 500,
+				currency: 'INR',
+				amount: 500,
+				reference: 'U-1',
+				ledgerId: 'led_bank',
+				voucherId: 'jv_62',
+			},
+			{
+				paymentId: 'pay_2',
+				how: 'wallet' as const,
+				amountINR: 2_500,
+				currency: 'INR',
+				amount: 2_500,
+				reference: 'W-1',
+				ledgerId: null,
+				voucherId: 'jv_70',
+			},
+		];
+		const two = setup({ note: noteOf({ refund: paid({ method: 'wallet', amount: 2_500, parts, paidInPaypal }) }) });
+		expect(await two.service.refundUndoChecks('cn_2', TODAY)).toMatchObject({
+			ways: ['bank_transfer', 'paypal'],
+			walletShortINR: 0,
+		});
+		const s = setup({ note: noteOf({ refund: paid({ method: 'wallet', amount: 2_500, paidInPaypal }) }) });
+		expect(await s.service.refundUndoChecks('cn_2', TODAY)).toMatchObject({
+			ways: ['paypal'],
+			offered: ['came_back'],
+			walletShortINR: 0,
+			amountINR: 2_500,
+		});
+		const next = await s.service.undoRefund(
+			'cn_2',
+			write({ how: 'came_back', on: TODAY, ledgerId: 'led_hdfc', reference: 'UTR-9' }),
+			'adm_owner',
+			NOW,
+		);
+		expect(s.walletMoves).toEqual([]);
+		expect(next.refund).toMatchObject({
+			status: 'due',
+			undone: [{ how: 'came_back', method: 'paypal', reference: '8AB12345CD678901E', amountINR: 2_500 }],
+		});
+		expect(next.refund?.paidInPaypal).toBeUndefined();
+	});
+
+	it('says on the note that its wallet money went out in PayPal, and counts it there', async () => {
+		const inPaypal = {
+			recordId: 'ppr_1',
+			transactionId: '8AB12345CD678901E',
+			voucherId: 'jv_81',
+			amountINR: 2_000,
+			on: '2026-12-20',
+		};
+		const gaveBack = [
+			{ way: 'wallet' as const, amountINR: 2_000 },
+			{ way: 'gift_card' as const, amountINR: 500 },
+		];
+		const s = setup({ note: noteOf({ refund: paid({ method: 'wallet', amount: 2_000, gaveBack }) }) });
+		const note = s.notes.get('cn_2') as CreditNote;
+		const next = await s.service.walletPaidInPaypal(note, inPaypal, {} as never);
+		expect(next.refund).toMatchObject({ status: 'paid', method: 'wallet', paidInPaypal: inPaypal });
+		expect(next.refund?.gaveBack).toEqual([
+			{ way: 'gift_card', amountINR: 500 },
+			{ way: 'paypal', amountINR: 2_000 },
+		]);
+		// A refund saved before its amount was kept says nothing of it still.
+		const old = setup({ note: noteOf({ refund: paid({ method: 'wallet', amount: null }) }) });
+		const marked = await old.service.walletPaidInPaypal(old.notes.get('cn_2') as CreditNote, inPaypal, {} as never);
+		expect(marked.refund?.paidInPaypal).toEqual(inPaypal);
+		expect(marked.refund?.gaveBack).toBeUndefined();
 	});
 
 	it('takes a gift card share back off its cards while its new lots are whole, in the undo (the approved B1 rule)', async () => {
@@ -605,18 +738,43 @@ describe('Reverse this refund on a credit note (B7-ED5)', () => {
 		expect(again.refund?.undone).toHaveLength(1);
 	});
 
+	it('money the buyer returned in cash goes into a cash box only by somebody who works there (R4-18)', async () => {
+		const came = write({ how: 'came_back', on: TODAY, ledgerId: 'led_cash' });
+		const into = (made: ReturnType<typeof setup>, rights?: ReturnType<typeof person>) =>
+			made.service.undoRefund('cn_2', came, rights?.userId ?? 'adm_gar', NOW, null, rights);
+		const box = { issues: [{ code: 'location_out_of_scope', params: { cashBox: 1 } }] };
+		for (const rights of [person('adm_gar'), undefined]) {
+			const made = setup({ noReturn: true });
+			await expect(into(made, rights)).rejects.toMatchObject({ status: 403, response: box });
+			expect([made.posted, made.audit, made.notes.get('cn_2')?.refund?.status]).toEqual([[], [], 'paid']);
+		}
+		for (const rights of [person('adm_bar'), person('adm_owner', true)]) {
+			const made = setup({ noReturn: true });
+			expect((await into(made, rights)).refund?.undone).toMatchObject([{ ledgerId: 'led_cash' }]);
+			expect(made.posted).toHaveLength(1);
+		}
+	});
+
 	it('is behind refund.action, wired into the credit notes routes', async () => {
 		const returns = { refundUndoChecks: vi.fn(async () => 'checks'), undoRefund: vi.fn(async () => 'undo') };
 		const c = new CreditNotesController(returns as never, {} as never, {} as never);
 		expect(await c.refundUndoChecks('cn_2', { on: TODAY })).toBe('checks');
 		// Nobody known by the right that posts into a closed day: the undo is dated by the open days only.
 		expect(returns.refundUndoChecks).toHaveBeenCalledWith('cn_2', TODAY, expect.any(Date), false);
-		expect(await c.undoRefund('cn_2', write(), { userId: 'adm_owner', permissions: [] } as never)).toBe('undo');
+		const rights = { accountant: false, mayPostWhenClosed: false };
+		const by = { userId: 'adm_owner', permissions: [] } as never;
+		expect(await c.undoRefund('cn_2', write(), by)).toBe('undo');
+		// The person goes along, whose locations say which cash boxes are theirs (R4-18).
+		expect(returns.undoRefund).toHaveBeenLastCalledWith(
+			'cn_2',
+			write(),
+			'adm_owner',
+			expect.any(Date),
+			expect.objectContaining(rights),
+			by,
+		);
 		expect(await c.undoRefund('cn_2', write(), undefined)).toBe('undo');
-		expect(returns.undoRefund).toHaveBeenLastCalledWith('cn_2', write(), null, expect.any(Date), {
-			accountant: false,
-			mayPostWhenClosed: false,
-		});
+		expect(returns.undoRefund).toHaveBeenLastCalledWith('cn_2', write(), null, expect.any(Date), rights, undefined);
 		const perm = (m: keyof CreditNotesController) =>
 			new Reflector().get(PERMISSIONS_KEY, CreditNotesController.prototype[m]);
 		expect([perm('refundUndoChecks'), perm('undoRefund')]).toEqual([['refund.action'], ['refund.action']]);

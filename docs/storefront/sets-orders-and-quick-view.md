@@ -4,7 +4,7 @@ wide: true
 description: How the shop shows sets on cards, in the cart and in orders, how a shopper's own orders read on phones and laptops, and how the quick view reuses the product page.
 status: implemented
 audience: [beginner, frontend]
-last_verified: '2026-12-26'
+last_verified: '2027-01-02'
 source_of_truth:
     - packages/contracts/src/catalog-read.ts
     - packages/contracts/src/shop-orders.ts
@@ -69,7 +69,7 @@ An order can go in more than one parcel. When several parcels have left, or piec
 "We're sending your order in N parcels" and shows one block per parcel: **Parcel N of M**, the courier, the tracking
 number with a **Track** link, and the parcel's own three steps (shipped, out for delivery, delivered). Pieces still at
 the shop sit in a block that reads **Being packed**. A parcel that came back to us, or that the courier lost or damaged,
-ends its steps with a box that says so and shows that day. Each line says which parcel holds its pieces, and the orders
+ends its steps with a box that says so and shows that day. A piece that couldn't be sent is in no parcel and waits for none. Each line says which parcel holds its pieces, and the orders
 list shows "N of M items shipped" for a split order.
 
 ### Money still due

@@ -21,7 +21,7 @@
 		</div>
 	</div>
 </div>
-<div class="row g-2">
+<div class="row gx-0 gx-xxl-2 gy-2">
 	<div class="col-xxl-9">
 		<app-page-wrapper
 			[gridClass]="'col-sm-12'"
@@ -355,8 +355,12 @@
 </div>
 } @else if (query.isError()) {
 <div class="container-fluid">
+	@if (nobodyHasIt(query.error())) {
 	<div class="no-data-added">
 		<h4>{{ 'pr_not_found' | transloco }}</h4>
 	</div>
+	} @else {
+	<app-read-failed (again)="query.refetch()" />
+	}
 </div>
 }

@@ -1,3 +1,4 @@
+import type { OutboxItem } from '@saha-textile/core-domain';
 import { type Model, Schema, model, models } from 'mongoose';
 
 import { IS_TEXT } from './is-text';
@@ -102,7 +103,7 @@ export interface MailboxOutboxDoc {
 	attempts: number;
 	sentMessageId: string | null;
 	threadId: string | null;
-	meta: { from: string; recipients: number; reply: boolean };
+	meta: OutboxItem['meta'];
 	createdAt: Date;
 	claimedAt?: Date | null;
 }
@@ -185,6 +186,8 @@ export interface ContactMessageDoc {
 	gmailMessageId: string | null;
 	attempts: number;
 	lastError: string | null;
+	triedAt?: Date | null;
+	leavingSaidAt?: Date | null;
 	claimedBy?: string | null;
 	claimUntil?: Date | null;
 	createdAt: Date;
@@ -207,6 +210,8 @@ const ContactMessageSchema = new Schema<ContactMessageDoc>(
 		gmailMessageId: { type: String, default: null },
 		attempts: { type: Number, default: 0 },
 		lastError: { type: String, default: null },
+		triedAt: { type: Date, default: null },
+		leavingSaidAt: { type: Date, default: null },
 		claimedBy: { type: String, default: null },
 		claimUntil: { type: Date, default: null },
 		createdAt: { type: Date, required: true },

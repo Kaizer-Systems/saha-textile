@@ -3,7 +3,7 @@ title: Coverage screen
 description: The Ship › Code › Coverage screen of the Release Console; where its numbers come from, the tree and the map, a file's lines, gaps and tests, running a test file on the Mac, comparing runs, and its routes.
 status: implemented
 audience: [frontend, backend, operator]
-last_verified: '2026-12-26'
+last_verified: '2027-01-02'
 search_keywords: release console coverage istanbul vitest tree map honeycomb gaps tests failures changed lines compare runs slowest tests run a test file coverage-final.json meta.json artifact floor
 source_of_truth:
     - apps/release-console/src/app/screens/coverage-screen.ts
@@ -35,6 +35,8 @@ source_of_truth:
 
 A run of some workspaces keeps the others' entries in `meta.json`.
 
+The tests of `api` and `adapters-db-mongo` need a MongoDB. In a working copy (git worktree) the command runs them only on a server named with `MONGODB_HOST` and `MONGODB_PORT`; without one it stops and says so, because they would otherwise run on the server the main folder's shop uses.
+
 CI runs the tests as one job for each area of the code. Its last one, **Tests at 100% coverage**, puts their files together and keeps them as the run's `coverage` artifact for 90 days, also when tests fail. An area whose code a change left alone is skipped, so that run has no figures for its files ([The test areas in CI](../../backend/testing-and-coverage.md#the-test-areas-in-ci)).
 
 ### Reading a CI run
@@ -50,7 +52,7 @@ This Mac's copy is read through the helper (`GET /coverage/meta`, `/coverage/rep
 
 ### Memory
 
-A run is read and added up once, one workspace's report at a time. The last three stay in memory. A run's reports are about 25 MB, and about 130 MB once parsed, which is why the console's container has 1 GB with a 768 MB heap (`docker/release-console/compose.yaml`). On the $6 tools server the console reads one CI run at a time and keeps only that one in memory.
+A run is read and added up once, one workspace's report at a time. The last three stay in memory, each until ten minutes after the last look at it; then it is read again when somebody opens it. A run's reports are about 25 MB, and about 130 MB once parsed, which is why the console's container has 1 GB with a 768 MB heap (`docker/release-console/compose.yaml`). On the $6 tools server the console reads one CI run at a time and keeps only that one in memory.
 
 ## The Tree tab
 

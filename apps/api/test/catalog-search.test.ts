@@ -108,9 +108,9 @@ describe('catalogue search', () => {
 				throw new SearchUnavailableError('Search is not configured');
 			},
 		});
-		await expect(controller.searchProducts(query('silk'), request)).rejects.toBeInstanceOf(
-			ServiceUnavailableException,
-		);
+		const refused = await controller.searchProducts(query('silk'), request).catch((error: unknown) => error);
+		expect(refused).toBeInstanceOf(ServiceUnavailableException);
+		expect(refused).toMatchObject({ response: { issues: [{ code: 'search_unavailable' }] } });
 	});
 
 	it('passes other failures through', async () => {

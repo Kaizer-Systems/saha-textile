@@ -524,6 +524,17 @@ export const menu: IMenu[] = [
 				level: 2,
 				permission: ['accounts.index'],
 			},
+			// Not `every_location`: whoever may look at the books sees the late entries of their own locations.
+			{
+				parent_id: 25,
+				title: 'accounts_keyed_late',
+				path: '/accounts/keyed-late',
+				type: 'link',
+				level: 2,
+				badgeType: 'badge bg-warning text-dark ml-3',
+				badgeValue: 0,
+				permission: ['accounts.index'],
+			},
 			{
 				parent_id: 25,
 				title: 'accounts_import',

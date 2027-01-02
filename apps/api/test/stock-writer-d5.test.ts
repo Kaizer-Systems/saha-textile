@@ -1,3 +1,4 @@
+import { StockMovementRefusedError } from '@saha-textile/core-domain';
 import { describe, expect, it } from 'vitest';
 
 import { StockWriter, type StockChange } from '../src/purchasing/stock-writer';
@@ -31,7 +32,7 @@ const open = [
 	layer('lay_old', '2026-04-01T00:00:00.000Z', 1, 310, 'OS/26-27/000001'),
 ];
 
-function setup(options: { known?: unknown[]; hold?: unknown; item?: boolean } = {}) {
+function setup(options: { known?: unknown[]; hold?: unknown; item?: boolean; open?: unknown[] } = {}) {
 	const moves: Record<string, unknown>[] = [];
 	const savedHolds: Record<string, unknown>[] = [];
 	const created: Record<string, unknown>[] = [];
@@ -39,7 +40,7 @@ function setup(options: { known?: unknown[]; hold?: unknown; item?: boolean } = 
 	const writer = new StockWriter(
 		{
 			items: async () => new Map(options.item === false ? [] : [['var_1', fact]]),
-			openLayers: async () => open,
+			openLayers: async () => options.open ?? open,
 			layersOf: async () => options.known ?? open,
 		} as never,
 		{
@@ -116,6 +117,25 @@ describe('the stock writer', () => {
 		});
 	});
 
+	it('takes pieces an adjustment added from the layer it made, and none when that layer no longer holds them all', async () => {
+		const sourceType = 'manual_adjustment';
+		const made = { ...layer('lay_made', '2026-11-20T00:00:00.000Z', 2, 350, 'SA/26-27/0003'), sourceType };
+		// Another paper with the same number, and another adjustment: neither made these pieces.
+		const others = [
+			layer('lay_bill', '2026-01-01T00:00:00.000Z', 9, 90, 'SA/26-27/0003'),
+			{ ...layer('lay_other', '2026-01-01T00:00:00.000Z', 9, 90, 'SA/26-27/0002'), sourceType },
+		];
+		const { writer, consumed, moves } = setup({ open: [...open, ...others, made] });
+		const back = change({ madeBy: 'SA/26-27/0003' });
+		expect(await writer.apply(back, ctx)).toMatchObject({ valueINR: 700, breakdown: '2 at ₹350' });
+		expect(consumed).toEqual([['lay_made', 2]]);
+		expect(moves).toHaveLength(1);
+
+		const gone = setup({ open: [...open, ...others, { ...made, quantityRemaining: 1 }] });
+		await expect(gone.writer.apply(back, ctx)).rejects.toBeInstanceOf(StockMovementRefusedError);
+		expect([gone.consumed, gone.moves]).toEqual([[], []]);
+	});
+
 	it('writes pieces off: the layers drawn, the movement with its reason and note', async () => {
 		const { writer, moves, consumed } = setup();
 		const done = await writer.apply(change(), ctx);
@@ -138,7 +158,7 @@ describe('the stock writer', () => {
 		expect(moves[0]).toMatchObject({ source: 'manual_adjustment', reasonCode: 'damage', note: 'Two stained.' });
 	});
 
-	it('writes off held pieces: part of a hold shrinks it, all of it closes it, a missing hold is refused', async () => {
+	it('writes off held pieces: part of a hold shrinks it, all of it closes it', async () => {
 		const part = setup({ hold: { id: 'hold_1', quantity: 3, status: 'open' } });
 		const done = await part.writer.apply(change({ holdId: 'hold_1' }), ctx);
 		expect([done.heldBefore, done.heldAfter, done.holdId]).toEqual([2, 0, 'hold_1']);
@@ -146,7 +166,21 @@ describe('the stock writer', () => {
 		const all = setup({ hold: { id: 'hold_1', quantity: 2, status: 'open' } });
 		await all.writer.apply(change({ holdId: 'hold_1' }), ctx);
 		expect(all.savedHolds[0]).toMatchObject({ status: 'written_off', closedBy: 'adm_1' });
-		await expect(setup().writer.apply(change({ holdId: 'hold_x' }), ctx)).rejects.toThrow('Hold not found');
+	});
+
+	it('judges the hold in its own step: gone, closed or short of the pieces since the check, nothing moves', async () => {
+		for (const [hold, code, params] of [
+			[null, 'adjust_hold_closed', undefined],
+			[{ id: 'hold_1', quantity: 2, status: 'released' }, 'adjust_hold_closed', undefined],
+			[{ id: 'hold_1', quantity: 1, status: 'open' }, 'adjust_over_hold', { heldQty: 1, soldBy: 'piece' }],
+		] as const)
+			for (const action of ['release', 'remove'] as const) {
+				const s = setup({ hold });
+				await expect(s.writer.apply(change({ action, holdId: 'hold_1' }), ctx)).rejects.toMatchObject({
+					response: { issues: [{ code, path: [code, 'quantity'], ...(params ? { params } : {}) }] },
+				});
+				expect([s.moves, s.consumed, s.savedHolds]).toEqual([[], [], []]);
+			}
 	});
 
 	it('values pieces added to the paisa, half up (owner money rule, 19 Dec 2026)', async () => {
@@ -179,6 +213,33 @@ describe('the stock writer', () => {
 		expect((await none.writer.apply(change({ action: 'add', unitCostINR: null }), ctx)).valueINR).toBe(0);
 	});
 
+	it('counts what is free at every place together, and keeps the input tax a found piece never had', async () => {
+		const { writer, created } = setup();
+		const asked: unknown[] = [];
+		const places = [
+			{ onHand: 4, held: 1, reserved: 0 },
+			// Kept for more orders than it holds.
+			{ onHand: 1, held: 0, reserved: 3 },
+		];
+		const at = (rows: object[]) =>
+			Object.assign((writer as unknown as { movement: object }).movement, {
+				locationStock: async (...args: unknown[]) => (asked.push(args), rows),
+			});
+		const own = { ...fact, onHand: 5, held: 1, reserved: 1 } as never;
+		at(places);
+		expect(await writer.freeInAll(own, ctx)).toBe(1);
+		// Not split by place yet: its own totals.
+		at([]);
+		expect(await writer.freeInAll(own)).toBe(3);
+		expect(asked).toEqual([
+			[['var_1'], ctx],
+			[['var_1'], undefined],
+		]);
+		await writer.apply(change({ action: 'add', inputTaxRatePct: 0 }), ctx);
+		await writer.apply(change({ action: 'add' }), ctx);
+		expect(created.map((layer) => layer['inputTaxRatePct'])).toEqual([0, undefined]);
+	});
+
 	it('holds pieces with a reason (quality check when none), and releases part or all of a hold', async () => {
 		const held = setup();
 		const done = await held.writer.apply(change({ action: 'hold', holdReason: 'damaged' }), ctx);
@@ -189,11 +250,11 @@ describe('the stock writer', () => {
 		const checked = setup();
 		await checked.writer.apply(change({ action: 'hold' }), ctx);
 		expect(checked.savedHolds[0]).toMatchObject({ reason: 'quality_check' });
-		const part = setup({ hold: { id: 'hold_1', quantity: 3 } });
+		const part = setup({ hold: { id: 'hold_1', quantity: 3, status: 'open' } });
 		await part.writer.apply(change({ action: 'release', holdId: 'hold_1' }), ctx);
 		expect(part.moves[0]).toMatchObject({ source: 'release', heldDelta: -2 });
 		expect(part.savedHolds[0]).toMatchObject({ quantity: 1 });
-		const all = setup({ hold: { id: 'hold_1', quantity: 2 } });
+		const all = setup({ hold: { id: 'hold_1', quantity: 2, status: 'open' } });
 		await all.writer.apply(change({ action: 'release', holdId: 'hold_1' }), ctx);
 		expect(all.savedHolds[0]).toMatchObject({ status: 'released' });
 		const loose = setup();

@@ -5,7 +5,7 @@ import { Observable, map } from 'rxjs';
 
 import { runtimeConfig } from '@core/config/runtime-config';
 
-import type { YouTubeFeedStatus, YouTubeSettings, YouTubeSettingsUpdate } from '@saha-textile/contracts';
+import type { YouTubeFeedStatus } from '@saha-textile/contracts';
 
 /** Home hero arrangements (`HomeHeroLayout`). */
 export type HeroLayout = 'hero_full' | 'hero_main_side' | 'hero_main_stack' | 'hero_center_sides';
@@ -44,6 +44,12 @@ export interface ContentBlockInput {
 export interface ContentBlock extends ContentBlockInput {
 	id: string;
 	key: string;
+	updatedAt?: string;
+}
+
+/** `ContentBlockUpdate`: what the form sends, over the banner it was filled from; null for a slot that had none. */
+export interface ContentBlockUpdate extends ContentBlockInput {
+	expectedUpdatedAt: string | null;
 }
 
 /** Banners and the home hero layout (owner log § Media → Banners and content blocks). */
@@ -71,7 +77,7 @@ export class ContentBlocksGateway {
 		return this.http.get<ContentBlock[]>(this.url('/content-blocks'), { params: { ownerType } });
 	}
 
-	save(block: ContentBlockInput): Observable<ContentBlock> {
+	save(block: ContentBlockUpdate): Observable<ContentBlock> {
 		return this.http.put<ContentBlock>(this.url('/content-blocks'), block);
 	}
 
@@ -97,14 +103,6 @@ export class YouTubeGateway {
 
 	validate(input: string): Observable<YouTubeValidation> {
 		return this.http.post<YouTubeValidation>(`${runtimeConfig.apiUrl}/admin/youtube/validate`, { input });
-	}
-
-	settings(): Observable<YouTubeSettings> {
-		return this.http.get<YouTubeSettings>(`${runtimeConfig.apiUrl}/admin/youtube/settings`);
-	}
-
-	saveSettings(update: YouTubeSettingsUpdate): Observable<YouTubeSettings> {
-		return this.http.put<YouTubeSettings>(`${runtimeConfig.apiUrl}/admin/youtube/settings`, update);
 	}
 
 	/** When the cache was last filled, how much it holds, and the last refresh error. */

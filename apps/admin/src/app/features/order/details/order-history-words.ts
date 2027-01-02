@@ -1,6 +1,6 @@
 import { shortDate } from '@core/purchasing/purchasing-format';
 
-import type { OrderHistoryEntry } from '@saha-textile/contracts';
+import type { MessageWent, Order, OrderHistoryEntry } from '@saha-textile/contracts';
 
 type Kind = OrderHistoryEntry['kind'];
 type Translate = (key: string, params?: Record<string, unknown>) => string;
@@ -28,11 +28,22 @@ export const HISTORY_WORDS: Record<Kind, string> = {
 	dispute: 'ord_history_dispute',
 	shipsFrom: 'ord_history_shipsFrom',
 	pieceCheck: 'ord_history_pieceCheck',
+	notePrinted: 'ord_history_notePrinted',
 	invoice: 'ord_history_invoice',
 	moneyLeft: 'ord_history_moneyLeft',
 	salesman: 'ord_history_salesman',
 	shipOnOrAfter: 'ord_ship_after',
 };
+
+/** What became of the email of the newest entry asked for; null when it had none, or the order could not be read. */
+export const emailWent = (
+	order: Pick<Order, 'history'> | null | undefined,
+	asked: (entry: OrderHistoryEntry) => boolean,
+): MessageWent | null =>
+	order?.history
+		.filter(asked)
+		.at(-1)
+		?.messages.find(({ channel }) => channel === 'email')?.went ?? null;
 
 /** What the order page gives the words below: its language, its money and a line's name by its id. */
 export interface FlowHistoryTools {
@@ -96,6 +107,12 @@ function pieceCheck(entry: OrderHistoryEntry, tools: FlowHistoryTools): FlowHist
 	};
 }
 
+/** "Stock-out note SN/26-27/000006 printed" (picture 5). */
+const notePrinted = ({ detail }: OrderHistoryEntry, t: Translate): FlowHistoryLine => ({
+	lead: null,
+	text: detail['note'] ? t('ord_hist_note_printed', { note: detail['note'] }) : t(HISTORY_WORDS.notePrinted),
+});
+
 /** "TI/26-27/000002 made from SN/26-27/000001 · ₹4,200 · ₹2,100 held for the buyer". */
 function invoice(entry: OrderHistoryEntry, tools: FlowHistoryTools): FlowHistoryLine {
 	const { t } = tools;
@@ -152,8 +169,9 @@ const shipOnOrAfter = (entry: OrderHistoryEntry, t: Translate): FlowHistoryLine 
 
 /**
  * The Order to Invoice steps and the salesman change, worded from what the server kept with each (who did it and when
- * come from the row itself): where the order goes from, a piece left out or swapped, a note closed, the tax invoice
- * made from a note, held money given back or used, a counter bill's salesman changed. Null for every other kind.
+ * come from the row itself): where the order goes from, a note printed, a piece left out or swapped, a note closed, the
+ * tax invoice made from a note, held money given back or used, a counter bill's salesman changed. Null for every other
+ * kind.
  */
 export function flowHistoryLine(entry: OrderHistoryEntry, tools: FlowHistoryTools): FlowHistoryLine | null {
 	switch (entry.kind) {
@@ -161,6 +179,8 @@ export function flowHistoryLine(entry: OrderHistoryEntry, tools: FlowHistoryTool
 			return shipsFrom(entry, tools.t);
 		case 'pieceCheck':
 			return pieceCheck(entry, tools);
+		case 'notePrinted':
+			return notePrinted(entry, tools.t);
 		case 'invoice':
 			return invoice(entry, tools);
 		case 'moneyLeft':

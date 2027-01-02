@@ -4,7 +4,7 @@ wide: true
 description: Gateway selection, hosted payment, idempotency, atomic order records, status transitions, and ownership.
 status: scaffolded
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-26'
+last_verified: '2027-01-02'
 source_of_truth:
     - apps/api/src/orders
     - apps/api/src/shop-checkout
@@ -206,7 +206,7 @@ kinds, routes, the mark-up and set-off) are in [Customer wallet, refund rules an
   way gives each share back where it came from, in the proportion it was paid: cancelling waiting pieces makes one
   refund voucher per payment (`proRataParts`), and a credit note's Refund now sends the wallet's share to the wallet as
   a refund of its own (`CreditNoteRefund.wallet`, its own voucher) beside the rest, which goes back through the gateway
-  or is paid by hand.
+  or is paid by hand. What one payment has no room left for goes to the others.
 - **Books.** The wallet is the `customer_wallet` ledger, a current liability. A refund voucher to the wallet posts
   Dr Customer advances, Cr Customer wallet balances, with any kept charge to Other income. A mark-up given back is
   Dr PayPal mark-up refunded (an indirect expense, role `paypal_markup_refunded`) on the same voucher, and the wallet
@@ -243,12 +243,15 @@ case (`paymentDisputes`). The record's fields, routes and permissions are in
 - **Opening (stage 1).** Staff record the case, the amount in the buyer's currency, the rupees PayPal took (its own
   figures) and any fee (`POST /admin/orders/:id/disputes`, `accounts.post`). PayPal's notices (`CUSTOMER.DISPUTE.*`,
   `PAYMENT.CAPTURE.REVERSED` on `POST /payments/paypal/webhook`) and the hourly check of PayPal's list make a draft
-  instead, which staff confirm with the same figures (`POST /admin/disputes/:id/confirm`). The books: Dr Held by payment
+  instead, which staff confirm with the same figures (`POST /admin/disputes/:id/confirm`), or discard with a reason when
+  it is no dispute of the shop's (`POST /admin/disputes/:id/discard`,
+  [Discarding a draft](/business-flows/wallet-and-disputes#discarding-a-draft)). The books: Dr Held by payment
   gateways in disputes, Cr the PayPal ledger (its landing ledger, else Gateway clearing) or the bank PayPal debited; the
-  fee to Gateway charges, its GST to input IGST only with PayPal's tax invoice. Money from the order that went to the
-  customer's wallet is held meanwhile and can't be spent.
+  fee to Gateway charges, its GST to input IGST only with PayPal's tax invoice. The disputed payment's money that
+  refunds put in the customer's wallet, before the case or while it is open, is held meanwhile and can't be spent
+  ([Money held in the wallet](/business-flows/wallet-and-disputes#money-held-in-the-wallet)).
 - **The order waits.** While the case is a draft or open, nothing of its order is checked on a stock-out note, invoiced, packed
-  or sent, whichever gateway took the payment. Won ends that; lost keeps it until the order is paid again, or the amount is
+  or sent, whichever gateway took the payment. Won or discarded ends that; lost keeps it until the order is paid again, or the amount is
   paid back or written off. Staff can let the order go on with a reason (`POST /admin/disputes/:id/let-go`,
   `accounts.post`).
 - **PayPal making up its balance (stage 2)** is not booked here; it belongs to the bank and payout screens.
@@ -367,6 +370,8 @@ screens, records, books, prints and GSTR-1 carry none of the parts below. `Admin
 | `state-regression`             | The status would move the attempt backwards, or a paid attempt reads pending. |
 
 The checks run in that order. Only the status answer can change an attempt, so a re-posted callback, or an old failure arriving after a success, meets the same status and resolves to `duplicate`. The function is pure; the caller applies the decision to the attempt and its order in one transaction.
+
+**Several askers at once.** The return page, the gateway's server notice and the sweep may ask about one attempt at the same moment, and an answer can be on its way while a newer one is saved. An answer writes only its own fields (`PaymentAttemptRepository.answered`), and only while the stored attempt stands in a state that may still make the move (`attemptStatesBefore`). One that comes too late writes nothing, flags nothing and tells nobody: a paid attempt stays paid, and a refund stays on it.
 
 ## Ownership and authorization
 

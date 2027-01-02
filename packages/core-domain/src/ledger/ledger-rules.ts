@@ -35,6 +35,22 @@ export function voucherTotals(lines: readonly LineAmounts[]): { debitPaise: numb
 /** "2026-11-23" → "2026-11". */
 export const monthOf = (day: string): string => day.slice(0, 7);
 
+/**
+ * The turn (`CashRepository.takeTurns`) of one month of the books. Every entry dated in the month takes it, and so do
+ * shutting the month, marking a return that covers it filed and closing its year, each in the transaction that saves it.
+ * So an entry never lands in a month just shut: of the two, one is whole first and the other starts again on it. What
+ * stood before the books started stands in the month of their eve, whose turn goes with their first month's.
+ */
+export const booksMonthTurn = (month: string): string => `books-month:${month}`;
+
+/**
+ * The turn (`CashRepository.takeTurns`) of one role in the books. Whatever gives the role to a ledger takes it, in the
+ * transaction that saves it: pointing the role at a ledger, making its ledger at the first use, and installing a chart
+ * template. Of two at the same moment the second starts again and finds the first one's ledger, so a role never ends with
+ * two ledgers, which every posting to it would refuse.
+ */
+export const ledgerRoleTurn = (role: string): string => `ledger-role:${role}`;
+
 /** Whether a ledger sits under a group playing the cash role, or the bank or overdraft role (contras, receipts): Cash in hand, or under Bank accounts or a bank overdraft (contras, receipts). */
 export function ledgerClass(
 	ledger: Pick<Ledger, 'groupId'>,
@@ -146,9 +162,9 @@ export interface LateDocumentPlan {
 	/** The voucher moved off the document's true day (its month is shut for its part of the books). */
 	moved: boolean;
 	/**
-	 * The books keep the true day and the input tax waits on "GST input awaiting claim" until this month, the first
-	 * whose return is not filed: a second voucher dated its first day moves the tax to the input ledgers there. Null
-	 * when the tax posts with the voucher.
+	 * The return of the voucher's own month is filed, so its input tax waits on "GST input awaiting claim" until this
+	 * month, the first whose return is not filed: a second voucher dated its first day moves the tax to the input
+	 * ledgers there. Null when the tax posts with the voucher.
 	 */
 	claimMonth: string | null;
 }
@@ -156,14 +172,16 @@ export interface LateDocumentPlan {
 /**
  * The one late-document rule (owner, 23 Dec 2026; audit A-15, A-21, A-22), used by every document that posts.
  *
- * 1. The books keep the document's TRUE day while that month is open for its part of the books.
- * 2. Its GST part goes into the first unfiled return. When only input tax is caught by a filed return, the voucher
- *    still posts on the true day with that tax on "GST input awaiting claim", and `claimMonth` names the first month
- *    whose return is not filed (and whose purchases can still be posted): the tax moves to the input ledgers there.
- * 3. Only when the books month itself is shut (locked, or closed for staff for someone who may not post there), or
- *    the filed return covers output tax, the value of sales or reverse-charge tax (which can't wait on a ledger),
- *    does the whole voucher post on the first open day: the first day of the first later month, up to today's, that
- *    takes it. The true day stays on the document and goes into the narration.
+ * The books and the credit are two places, and each goes to its own first open month (developer, 26 Dec 2026):
+ * 1. The books keep the document's TRUE day while that month is open for its part of the books. When it is shut
+ *    (locked, or closed for staff for someone who may not post there), or its filed return covers output tax, the value
+ *    of sales or reverse-charge tax (which can't wait on a ledger), the voucher posts on the first open day: the first
+ *    day of the first later month, up to today's, that takes it. The true day stays on the document and goes into the
+ *    narration.
+ * 2. Input tax goes into the first unfiled return. When the return of the month the voucher stands in is filed, only
+ *    that tax waits, on "GST input awaiting claim": `claimMonth` names the first month whose return is not filed (and
+ *    whose purchases can still be posted), and the tax moves to the input ledgers there. So a month whose return is
+ *    filed never pushes the goods and what is owed for them into a later month, or a later year, with the tax.
  *
  * Null when no month up to today's takes it: the posting is refused as before.
  */
@@ -178,27 +196,29 @@ export function lateDocumentPlan(input: {
 	filedGst: readonly FiledGstMonth[];
 	mayPostWhenClosed: boolean;
 	sourceType?: string | null;
+	/** Another voucher of the same moment has to carry the same day: its part of the books must take the month too. */
+	alongside?: BookPart | null;
 }): LateDocumentPlan | null {
-	const { day, today, part, lines, ledgers, locks, filedGst, mayPostWhenClosed, sourceType } = input;
+	const { day, today, part, lines, ledgers, locks, filedGst, mayPostWhenClosed, sourceType, alongside } = input;
 	const month = monthOf(day);
-	const filedIn = (m: string, of: readonly GstLine[] = lines) => gstFiledFor(of, ledgers, m, filedGst, sourceType);
-	const takes = (m: string) => monthTakes(locks, m, part, mayPostWhenClosed, today);
-	const lastMonth = monthOf(today);
-	if (takes(month)) {
-		if (!filedIn(month)) return { postOn: day, moved: false, claimMonth: null };
-		// Only the input tax head ledgers can wait: the rest of the voucher restates nothing the filed return holds.
-		const heads = lines.filter((line) => {
-			const ledger = ledgers.get(line.ledgerId);
-			return !!ledger && rolesOf(ledger).some((role) => INPUT_TAX_HEAD_ROLES.includes(role));
-		});
-		const rest = lines.filter((line) => !heads.includes(line));
-		if (heads.length && !filedIn(month, rest))
-			for (let m = monthPlus(month, 1); m <= lastMonth; m = monthPlus(m, 1))
-				if (!filedIn(m, heads) && takes(m)) return { postOn: day, moved: false, claimMonth: m };
-	}
-	for (let m = monthPlus(month, 1); m <= lastMonth; m = monthPlus(m, 1))
-		if (takes(m) && !filedIn(m)) return { postOn: `${m}-01`, moved: true, claimMonth: null };
-	return null;
+	// Only the input tax head ledgers can wait: the rest of the voucher restates nothing the filed return holds.
+	const heads = lines.filter((line) => {
+		const ledger = ledgers.get(line.ledgerId);
+		return !!ledger && rolesOf(ledger).some((role) => INPUT_TAX_HEAD_ROLES.includes(role));
+	});
+	const rest = lines.filter((line) => !heads.includes(line));
+	/** A month open for the part and the one beside it, whose return, when it is filed, holds none of these lines. */
+	const takes = (m: string, of: readonly GstLine[]) =>
+		[part, alongside ?? part].every((one) => monthTakes(locks, m, one, mayPostWhenClosed, today)) &&
+		!gstFiledFor(of, ledgers, m, filedGst, sourceType);
+	const nextTaking = (after: string, of: readonly GstLine[]): string | undefined =>
+		monthsBetween(monthPlus(after, 1), monthOf(today)).find((m) => takes(m, of));
+	const books = takes(month, rest) ? month : nextTaking(month, rest);
+	if (!books) return null;
+	const claims = takes(books, heads) ? books : nextTaking(books, heads);
+	if (!claims) return null;
+	const moved = books !== month;
+	return { postOn: moved ? `${books}-01` : day, moved, claimMonth: claims === books ? null : claims };
 }
 
 /**

@@ -12,6 +12,7 @@ import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { ProductTagService } from '@data-access/services/product-tag.service';
 import { ProductService } from '@data-access/services/product.service';
+import { noAnswer } from '@shared/util/lost-answer.testing';
 
 import { ProductTagForm } from './product-tag-form/product-tag-form';
 import { TagBox } from './tag-box/tag-box';
@@ -203,9 +204,15 @@ describe('a tag’s form', () => {
 		expect((await open(ProductTagForm, { params: { id: 'tag_1' }, tag: tag() })).c.follows()).toBe('');
 		const used = await open(ProductTagForm, {
 			params: { id: 'tag_1' },
-			tag: tag({ usedIn: [{ name: 'Puja offer' }] }),
+			tag: tag({ usedIn: [{ name: 'Puja offer' }, { kind: 'page', name: 'Winter weddings' }] }),
 		});
 		expect(used.c.follows()).toBe('tag_new_name_shows(Puja offer)');
+		// A page's row shows the products by the tag, never the tag's name.
+		const page = await open(ProductTagForm, {
+			params: { id: 'tag_1' },
+			tag: tag({ usedIn: [{ kind: 'page', name: 'Winter weddings' }] }),
+		});
+		expect(page.c.follows()).toBe('');
 	});
 
 	it('for a new tag needs a name, and stays open when it is refused', async () => {
@@ -259,7 +266,10 @@ describe('changing the tags of several products', () => {
 		c.busy.set(false);
 		products.changeTags.mockReturnValueOnce(down());
 		await c.confirm();
-		expect([c.failed(), c.busy(), modal.close.mock.calls.length]).toEqual([true, false, 0]);
+		expect([c.failed(), c.busy(), modal.close.mock.calls.length]).toEqual(['bulk_failed', false, 0]);
+		products.changeTags.mockReturnValueOnce(throwError(() => noAnswer()) as never);
+		await c.confirm();
+		expect([c.failed(), c.busy(), modal.close.mock.calls.length]).toEqual(['no_answer_save', false, 0]);
 		await c.confirm();
 		expect(products.changeTags).toHaveBeenLastCalledWith({
 			ids: ['p1', 'p2', 'p3'],
@@ -267,7 +277,7 @@ describe('changing the tags of several products', () => {
 			putOn: ['tag_9'],
 			takeOff: [],
 		});
-		expect(c.failed()).toBe(false);
+		expect(c.failed()).toBeNull();
 		expect(modal.close).toHaveBeenCalledWith(expect.objectContaining({ changed: 2 }));
 	});
 
@@ -275,6 +285,6 @@ describe('changing the tags of several products', () => {
 		const { c, products } = await open(ProductTagsPopup);
 		products.changeTags.mockReturnValueOnce(down());
 		await c.start(PICKS);
-		expect([c.failed(), c.toTakeOff()]).toEqual([true, []]);
+		expect([c.failed(), c.toTakeOff()]).toEqual(['bulk_failed', []]);
 	});
 });

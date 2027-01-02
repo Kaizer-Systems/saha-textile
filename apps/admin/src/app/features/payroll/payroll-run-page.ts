@@ -1,17 +1,18 @@
 import { Component, computed, inject, signal } from '@angular/core';
-import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
-import { claimsOn } from '@saha-textile/core-domain/payroll-rules';
+import { claimsOn, pfCeilingParts } from '@saha-textile/core-domain/payroll-rules';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { LEDGER_KEYS, LedgerGateway } from '@core/accounts/ledger.gateway';
 import { PAYROLL_KEYS, PayrollGateway } from '@core/accounts/payroll.gateway';
 import { LOCATION_KEYS, LocationsGateway } from '@core/locations/locations.gateway';
 import { requestKey, saveBlob, shortDate } from '@core/purchasing/purchasing-format';
+import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { sendOrBookOn } from '@features/accounts/book-on';
 import { askingOverLimit } from '@features/accounts/cash-over-limit';
@@ -36,6 +37,7 @@ import type {
 	PayrollRun,
 	PayrollRunStatus,
 	PayrollRunView,
+	PayrollStepResult,
 } from '@saha-textile/contracts';
 
 export const PAYROLL_STEPS: readonly PayrollRunStatus[] = ['draft', 'approved', 'posted', 'paid'];
@@ -96,7 +98,16 @@ export function monthAsked(asked: string | null): string {
  */
 @Component({
 	selector: 'app-payroll-run-page',
-	imports: [DateBox, PageWrapper, TranslocoModule, FormsModule, RouterLink, HasPermissionDirective, PeriodPicker],
+	imports: [
+		DateBox,
+		PageWrapper,
+		TranslocoModule,
+		RouterLink,
+		HasPermissionDirective,
+		PeriodPicker,
+		Select2,
+		Select2OptionDirective,
+	],
 	templateUrl: './payroll-run-page.html',
 })
 export class PayrollRunPage {
@@ -107,6 +118,7 @@ export class PayrollRunPage {
 	private readonly notifier = inject(NotificationService);
 	private readonly queries = inject(QueryClient);
 	private readonly modals = inject(NgbModal);
+	private readonly auth = inject(AuthStore);
 
 	readonly steps = PAYROLL_STEPS;
 	readonly icon = payrollStepIcon;
@@ -160,7 +172,16 @@ export class PayrollRunPage {
 		const versions = this.versions.data() ?? [];
 		const used = versions.find((v) => v.from === this.run.data()?.rulesFrom);
 		const version = used ?? inForce(versions, `${this.month()}-31`);
-		return version ? { pfCap: rupees(version.pfWageCapPaise), esiLimit: rupees(version.esiGrossLimitPaise) } : null;
+		if (!version) return null;
+		// A month a new PF ceiling starts inside names both, each with its days, once the run was worked out by it.
+		const known = versions.filter((v) => v.from <= version.from);
+		const [first, second] = pfCeilingParts(this.month(), known).map(
+			(part) => `${rupees(part.pfWageCapPaise)} (${rangeWords(part.from, part.to)})`,
+		);
+		const pfCap = second
+			? this.transloco.translate('payroll_rule_note_two_ceilings', { first, second })
+			: rupees(version.pfWageCapPaise);
+		return { pfCap, esiLimit: rupees(version.esiGrossLimitPaise) };
 	});
 	readonly banks = computed(() => {
 		const chart = this.chart.data();
@@ -299,10 +320,19 @@ export class PayrollRunPage {
 		return payrollRefusal(error, this.transloco);
 	}
 
-	private async act(call: () => Promise<PayrollRun>, saved: string): Promise<void> {
+	/** PE4: names each person whose edited figures couldn't become their salary, and why. */
+	private sayNotKept(run: PayrollStepResult): void {
+		for (const f of run.kept ?? [])
+			if (!f.ok)
+				this.notifier.showError(
+					`${run.rows.find((r) => r.employeeId === f.employeeId)?.name ?? f.employeeId}: ${this.refusal(f.problem ?? 'failed')}`,
+				);
+	}
+
+	private async act(call: () => Promise<PayrollStepResult>, saved: string): Promise<void> {
 		this.busy.set(true);
 		try {
-			await call();
+			this.sayNotKept(await call());
 			this.notifier.showSuccess(this.transloco.translate(saved));
 		} catch (error) {
 			this.notifier.showError(this.refusal(error));
@@ -346,53 +376,27 @@ export class PayrollRunPage {
 	}
 
 	/**
-	 * Brief 26 PE1, PE3, PE4: Publish = Approve and Post together. With edited payslips, first what changed (Cancel
-	 * goes back with nothing changed), then whether to keep the new figures as the salary from next month (No posts
-	 * as edited; Yes posts and keeps them).
+	 * Brief 26 PE1, PE3, PE4: Publish = Approve and Post together. First whether it can go through now (`notYet`), so
+	 * nobody answers for nothing. With edited payslips, then what changed (Cancel goes back with nothing changed), and
+	 * whether to keep the new figures as the salary from next month (No posts as edited; Yes posts and keeps them). The
+	 * answer goes with the approval: the API keeps it for the posting, whenever that comes.
 	 */
 	async publish(run: PayrollRun): Promise<void> {
-		const edited = run.rows.filter((r) => r.edits);
-		if (
-			edited.length &&
-			!(await askConfirm(this.modals, {
-				icon: 'ri-file-list-3-line',
-				title: 'pe_publish_title',
-				body: 'pe_publish_body',
-				params: { n: edited.length },
-				yes: 'pe_ok',
-				items: this.changes(run),
-			}))
-		)
-			return;
-		const keep = edited.length
-			? await askYesNo(this.modals, {
-					icon: 'ri-save-line',
-					title: 'pe_keep_title',
-					body: 'pe_keep_body',
-					yes: 'yes',
-					no: 'no',
-					items: edited.map((r) => r.name),
-				})
-			: false;
-		if (keep === null) return;
 		this.busy.set(true);
 		try {
-			const approved = await firstValueFrom(
-				this.gateway.step(this.month(), { to: 'approved', version: run.version }),
-			);
-			await firstValueFrom(this.gateway.step(this.month(), { to: 'posted', version: approved.version }));
-			if (keep) {
-				const results = await firstValueFrom(
-					this.gateway.keepFigures(
-						this.month(),
-						edited.map((r) => r.employeeId),
-					),
-				);
-				for (const f of results.filter((x) => !x.ok))
-					this.notifier.showError(
-						`${run.rows.find((r) => r.employeeId === f.employeeId)?.name ?? f.employeeId}: ${this.refusal(f.problem ?? 'failed')}`,
-					);
+			const notYet = await this.notYet();
+			if (notYet) {
+				this.notifier.showError(notYet);
+				return;
 			}
+			const keepFigures = await this.figuresToKeep(run);
+			if (!keepFigures) return;
+			const approved = await firstValueFrom(
+				this.gateway.step(this.month(), { to: 'approved', version: run.version, publish: { keepFigures } }),
+			);
+			this.sayNotKept(
+				await firstValueFrom(this.gateway.step(this.month(), { to: 'posted', version: approved.version })),
+			);
 			this.notifier.showSuccess(this.transloco.translate('pe_published'));
 		} catch (error) {
 			this.notifier.showError(this.refusal(error));
@@ -400,6 +404,47 @@ export class PayrollRunPage {
 			this.busy.set(false);
 			await this.queries.invalidateQueries({ queryKey: PAYROLL_KEYS.all });
 		}
+	}
+
+	/**
+	 * Why Publish can't go through as the month stands at the press, which the page may have read long before: it can't
+	 * be posted yet, or the draft has gone out of date, with the people it would change for. Null when it can.
+	 */
+	private async notYet(): Promise<string | null> {
+		const now = await firstValueFrom(this.gateway.run(this.month()));
+		if (now?.postHold) return this.refusal({ error: { issues: [now.postHold] } });
+		if (!now?.outOfDate) return null;
+		const names = this.outOfDate(now);
+		const why = this.refusal('payroll_prepare_again');
+		return names ? `${why} ${this.transloco.translate('payroll_run_out_of_date_people', { names })}` : why;
+	}
+
+	/**
+	 * Publish's two questions about the edited payslips: the people whose new figures are kept as their salary (none on
+	 * No, or without an edit), or null to go back with nothing changed. Only someone who may edit payroll can keep them.
+	 */
+	private async figuresToKeep(run: PayrollRun): Promise<string[] | null> {
+		const edited = run.rows.filter((r) => r.edits);
+		if (!edited.length) return [];
+		const agreed = await askConfirm(this.modals, {
+			icon: 'ri-file-list-3-line',
+			title: 'pe_publish_title',
+			body: edited.length === 1 ? 'pe_publish_body_one' : 'pe_publish_body',
+			params: { n: edited.length },
+			yes: 'pe_ok',
+			items: this.changes(run),
+		});
+		if (!agreed) return null;
+		if (!this.auth.permissions().includes('payroll.edit')) return [];
+		const keep = await askYesNo(this.modals, {
+			icon: 'ri-save-line',
+			title: 'pe_keep_title',
+			body: 'pe_keep_body',
+			yes: 'yes',
+			no: 'no',
+			items: edited.map((r) => r.name),
+		});
+		return keep === null ? null : keep ? edited.map((r) => r.employeeId) : [];
 	}
 
 	prepare(): Promise<void> {

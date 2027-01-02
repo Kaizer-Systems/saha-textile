@@ -29,6 +29,8 @@ const h = vi.hoisted(() => ({
 	suppliers: undefined as unknown,
 	orders: undefined as unknown,
 	settings: undefined as unknown,
+	/** Where the bill would go, as the API answers it. */
+	twoPlaces: undefined as unknown,
 	supplierQuery: null as null | (() => unknown),
 	queries: [] as Array<() => { queryKey: unknown[]; queryFn: () => unknown; enabled: boolean }>,
 	/** RS-HSN-RATES of the bill's date as the API answers it (owner lock 12 Dec 2026): silk (chapter 50) at 5%. */
@@ -59,7 +61,12 @@ vi.mock('@tanstack/angular-query-experimental', async (original) => ({
 	...(await original<typeof import('@tanstack/angular-query-experimental')>()),
 	injectQuery: (options: () => { queryKey: unknown[]; queryFn: () => unknown; enabled: boolean }) => {
 		h.queries.push(options);
-		return { data: () => (options().queryKey[0] === 'gst-hsn-rates' ? h.hsnRates : h.orders) };
+		return {
+			data: () => {
+				const [first, second] = options().queryKey;
+				return first === 'gst-hsn-rates' ? h.hsnRates : second === 'two-places' ? h.twoPlaces : h.orders;
+			},
+		};
 	},
 }));
 
@@ -187,6 +194,7 @@ function setup(options: Options = {}) {
 	const gateway = {
 		gstRates: vi.fn((_on: string) => of({ rates: [0, 5, 18, 40] })),
 		hsnRates: vi.fn((_on: string) => of({ entries: [] })),
+		twoPlaces: vi.fn((_days: unknown) => of(null)),
 		supplier: vi.fn((id: string) =>
 			id === 'sup_gone' ? throwError(() => new Error('gone')) : of(supplier({ id })),
 		),
@@ -276,6 +284,7 @@ afterEach(() => {
 	h.suppliers = undefined;
 	h.orders = undefined;
 	h.settings = undefined;
+	h.twoPlaces = undefined;
 	h.supplierQuery = null;
 	h.queries = [];
 	vi.useRealTimers();
@@ -317,7 +326,7 @@ describe('a purchase entry’s form: the last cases', () => {
 		const { page, router } = setup({ permissions: [] });
 		expect(page.canSeeCost()).toBe(false);
 		expect(page.canMakeProducts()).toBe(false);
-		expect(page.settings()).toEqual({ priceChangeWarnPct: 10, marginFloorPct: 20, booksClosedUpTo: null });
+		expect(page.settings()).toEqual({ priceChangeWarnPct: 10, marginFloorPct: 20 });
 		expect(page.taxType()).toBe('none');
 		expect(page.header().itcClaimable).toBe(true);
 		page.billNumber.set('');
@@ -349,7 +358,7 @@ describe('a purchase entry’s form: the last cases', () => {
 			order({ id: 'po_part', status: 'part_received' }),
 			order({ id: 'po_mine', status: 'received' }),
 		];
-		h.settings = { priceChangeWarnPct: 15, marginFloorPct: 25, booksClosedUpTo: '2026-03-31' };
+		h.settings = { priceChangeWarnPct: 15, marginFloorPct: 25 };
 		const { page, fixture } = setup();
 		fixture.detectChanges();
 		page.searchSuppliers({ search: 'kan' } as never);
@@ -362,7 +371,7 @@ describe('a purchase entry’s form: the last cases', () => {
 		]);
 		page.purchaseOrderId.set('po_mine');
 		expect(page.openOrders().map((row) => row.id)).toEqual(['po_1', 'po_part', 'po_mine']);
-		expect(page.settings()).toEqual({ priceChangeWarnPct: 15, marginFloorPct: 25, booksClosedUpTo: '2026-03-31' });
+		expect(page.settings()).toEqual({ priceChangeWarnPct: 15, marginFloorPct: 25 });
 		h.suppliers = { items: [] };
 		page.chooseSupplier({ value: 'sup_1' } as never);
 		fixture.detectChanges();
@@ -617,6 +626,32 @@ describe('a purchase entry’s form: the last cases', () => {
 		expect(page.rates()).toEqual([]);
 	});
 
+	it('asks where the bill would go for the days, the supplier and the place picked so far', async () => {
+		const { page, gateway } = setup();
+		const asked = h.queries[3] as () => { queryKey: unknown[]; queryFn: () => unknown; enabled: boolean };
+		page.billDate.set('2026-04-28');
+		page.goodsReceivedOn.set('2026-04-29');
+		page.supplierId.set('');
+		page.locationId.set('');
+		const days = { billDate: '2026-04-28', goodsReceivedOn: '2026-04-29' };
+		expect([asked().queryKey, asked().enabled]).toEqual([['purchase-entries', 'two-places', days], true]);
+		page.supplierId.set('sup_1');
+		page.locationId.set('loc_mad');
+		await asked().queryFn();
+		expect(gateway.twoPlaces).toHaveBeenCalledWith({ ...days, supplierId: 'sup_1', locationId: 'loc_mad' });
+		expect(page.twoPlaces()).toBeNull();
+		h.twoPlaces = { booksOn: '2026-04-29' };
+		page.goodsReceivedOn.set('2026-04-30');
+		expect(page.twoPlaces()).toEqual({ booksOn: '2026-04-29' });
+		// A day taken out again: nothing is asked, and the lines go.
+		for (const day of [page.billDate, page.goodsReceivedOn]) {
+			const picked = day();
+			day.set('');
+			expect([asked().enabled, page.twoPlaces()]).toEqual([false, null]);
+			day.set(picked);
+		}
+	});
+
 	it('asks the API for RS-HSN-RATES of the bill’s date, and gives a new line its HSN’s rate there (owner lock)', async () => {
 		const { page, gateway } = setup();
 		const hsn = h.queries[2] as () => { queryKey: unknown[]; queryFn: () => unknown; enabled: boolean };
@@ -660,7 +695,6 @@ describe('a purchase entry’s form: the last cases', () => {
 	});
 
 	it('groups each line’s warnings, keeps a server warning only until a change, and names every header problem', () => {
-		h.settings = { booksClosedUpTo: '2026-12-31' };
 		const { page } = setup();
 		page.addOption(item());
 		page.setLine(0, 'price', '15,000');
@@ -672,8 +706,11 @@ describe('a purchase entry’s form: the last cases', () => {
 		expect(page.headerProblems()).toEqual(
 			expect.arrayContaining(['pe_bill_date_required', 'pe_received_required']),
 		);
+		// Any day it was billed on will do for a draft: posting judges it.
 		page.billDate.set('2026-11-01');
-		expect(page.headerProblems()).toContain('books_closed');
+		page.goodsReceivedOn.set('2026-11-01');
+		expect(page.headerProblems()).not.toEqual(expect.arrayContaining(['pe_bill_date_required']));
+		expect(page.headerProblems()).not.toEqual(expect.arrayContaining(['pe_received_required']));
 	});
 
 	it('opens a draft not tied to any order', async () => {
@@ -737,10 +774,16 @@ describe('a purchase entry’s form: the last cases', () => {
 			const saveEntry = vi
 				.fn()
 				.mockReturnValueOnce(throwError(() => conflict))
+				.mockReturnValueOnce(throwError(() => conflict))
 				.mockReturnValueOnce(throwError(() => duplicate))
 				.mockReturnValueOnce(throwError(() => fields));
 			const { page, notifier } = setup({ gateway: { saveEntry } });
 			ready(page);
+			// A new entry has nothing to read again, so its message offers no such link.
+			expect(await page.save()).toBeNull();
+			expect(page.conflict()).toBeNull();
+			expect(notifier.showError).toHaveBeenLastCalledWith('Changed meanwhile');
+			page.entry.set(entry());
 			expect(await page.save()).toBeNull();
 			expect(page.conflict()).toBe('Changed meanwhile');
 			await page.save();

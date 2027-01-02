@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { AuditFieldDiff } from './audit';
 import { BusinessKind } from './company';
 import { BOOKS_PAISE_MAX, hasAtMostTwoDecimals, Id, IsoDateTime } from './common';
-import { IsoDate } from './purchasing';
+import { IsoDate, SavedDate } from './purchasing';
 
 /**
  * The general ledger (accounts brief Q, T, D10; owner-approved 2026-11-23). One set of books per company: every
@@ -66,16 +66,32 @@ export const Ledger = z.object({
 });
 export type Ledger = z.infer<typeof Ledger>;
 
+/** How long a ledger's name may be. */
+export const LEDGER_NAME_MIN = 2;
+export const LEDGER_NAME_MAX = 80;
+
 export const LedgerWrite = z.object({
-	name: z.string().trim().min(2).max(80),
+	name: z.string().trim().min(LEDGER_NAME_MIN).max(LEDGER_NAME_MAX),
 	groupId: Id,
 	active: z.boolean().default(true),
 	expectedUpdatedAt: IsoDateTime.nullable().default(null),
 });
 export type LedgerWrite = z.infer<typeof LedgerWrite>;
 
+/** `PUT .../chart/ledgers/:id`: with the `updatedAt` of the ledger it was filled from. */
+export const LedgerUpdate = LedgerWrite.extend({ expectedUpdatedAt: IsoDateTime });
+export type LedgerUpdate = z.infer<typeof LedgerUpdate>;
+
 export const ChartOfAccounts = z.object({ groups: z.array(AccountGroup), ledgers: z.array(Ledger) });
 export type ChartOfAccounts = z.infer<typeof ChartOfAccounts>;
+
+/**
+ * The chart as one person reads it: with the ledgers of the cash boxes they may not pay out of, those at a location they
+ * don't work at (audit R4-18). The pop-ups that give money back leave these out of what it is paid from; the server
+ * refuses them on save whatever a pop-up shows. Left out by a server of before.
+ */
+export const PersonChart = ChartOfAccounts.extend({ othersCashBoxes: z.array(Id).optional() });
+export type PersonChart = z.infer<typeof PersonChart>;
 
 export const Paise = z.number().int().nonnegative().max(BOOKS_PAISE_MAX);
 
@@ -167,6 +183,7 @@ export const VOUCHER_SOURCE_TYPES = [
 	'yearClose',
 	'profitShare',
 	'import',
+	/** The opening voucher of books whose kind of business was changed before 31 Dec 2026: read, no longer written. */
 	'convert',
 ] as const;
 export type VoucherSourceType = (typeof VOUCHER_SOURCE_TYPES)[number];
@@ -176,6 +193,9 @@ export type VoucherKind = z.infer<typeof VoucherKind>;
 /** The kinds a person types (Q3, Q4); `opening` and `document` are made by the system. */
 export const HAND_VOUCHER_KINDS = ['journal', 'receipt', 'payment', 'contra'] as const;
 
+/** The most letters one line's own narration holds. */
+export const LINE_NARRATION_MAX = 200;
+
 export const JournalLine = z.object({
 	ledgerId: Id,
 	locationId: Id,
@@ -183,7 +203,7 @@ export const JournalLine = z.object({
 	gstRegistrationId: Id.nullable().default(null),
 	debitPaise: Paise.default(0),
 	creditPaise: Paise.default(0),
-	narration: z.string().trim().max(200).default(''),
+	narration: z.string().trim().max(LINE_NARRATION_MAX).default(''),
 });
 export type JournalLine = z.infer<typeof JournalLine>;
 
@@ -191,19 +211,33 @@ export type JournalLine = z.infer<typeof JournalLine>;
 export const VoucherAttachment = z.object({ assetId: Id, name: z.string().trim().min(1).max(200) });
 export type VoucherAttachment = z.infer<typeof VoucherAttachment>;
 
+/**
+ * The most lines one voucher holds: one of so many takes 4 to 5 MB in the database. The largest there is brings in another
+ * program's balances, with a line for each (Accounts › Import, at most `IMPORT_ROWS_MAX`). A person types at most 100
+ * (`JournalVoucherWrite`).
+ */
+export const VOUCHER_LINES_MAX = 20_000;
+
+/**
+ * The most one voucher may take in the database: half of the 16 MB a record there holds. Only an import can come near it,
+ * so an import is measured before it is posted. A line takes `VOUCHER_LINE_BYTES` beside the words of its narration.
+ */
+export const VOUCHER_BYTES_MAX = 8 * 1024 * 1024;
+export const VOUCHER_LINE_BYTES = 240;
+
 export const JournalVoucher = z.object({
 	id: Id,
 	number: z.string().min(1),
 	kind: VoucherKind,
 	/** The day it counts in (India), which decides its period and lock. */
-	date: IsoDate,
+	date: SavedDate,
 	/**
 	 * The document's own day, on an entry the books took on a later open day because that day's month was shut (the
 	 * late-document rule): the day the cash really moved. Absent when the two are one.
 	 */
 	ownDate: IsoDate.optional(),
 	narration: z.string().trim().max(500).default(''),
-	lines: z.array(JournalLine).min(2).max(500),
+	lines: z.array(JournalLine).min(2).max(VOUCHER_LINES_MAX),
 	/** The document that posted it (tax invoice, receipt, set-off…), when not typed by hand. */
 	source: z
 		.object({ type: z.string().min(1), id: Id, number: z.string().nullable().default(null) })
@@ -468,6 +502,21 @@ export const AccountStatementSearch = z.object({
 		.default([]),
 });
 
+/**
+ * What holds a month shut, for Lock a month to say before it is saved: the parts a filed GST return shuts for good, with
+ * the returns that do, and its financial year once that is closed or finalised (core `lockChangeRefusal` refuses the
+ * same). A month nothing holds has none.
+ */
+export const PeriodHeld = z.object({
+	month: YearMonth,
+	parts: z.array(BookPart),
+	returns: z.array(z.object({ returnType: z.string(), filedOn: IsoDate })),
+	/** The company's own financial year the month is in ("2025-26"), and how it stands. */
+	year: z.string(),
+	yearStanding: z.enum(['open', 'closed', 'finalised']),
+});
+export type PeriodHeld = z.infer<typeof PeriodHeld>;
+
 export const PeriodGrid = z.object({
 	months: z.array(YearMonth),
 	locks: z.array(PeriodLock),
@@ -483,6 +532,9 @@ export const PeriodGrid = z.object({
 	reopened: z
 		.array(z.object({ month: YearMonth, part: BookPart, byName: z.string(), reopenedOn: IsoDate }))
 		.default([]),
+	held: z.array(PeriodHeld).default([]),
+	/** The month the books start in; null while it is not set. A month before it is never open. */
+	booksStartMonth: YearMonth.nullable().default(null),
 });
 export type PeriodGrid = z.infer<typeof PeriodGrid>;
 
@@ -639,8 +691,12 @@ export const GstReturnFiling = z.object({
 	gstin: z.string(),
 	returnType: GstReturnType,
 	month: YearMonth,
-	arn: GstArn,
-	filedOn: IsoDate,
+	/**
+	 * As kept. Its shape is asked where it is typed (`GstReturnFilingWrite`): a return kept with a wrong one still shuts
+	 * its months, and never keeps the other returns from being read. The GST returns page names it (`wrongArns`).
+	 */
+	arn: z.string(),
+	filedOn: SavedDate,
 	acknowledgement: VoucherAttachment.nullable().default(null),
 	by: Id.nullable().default(null),
 	at: IsoDateTime,
@@ -657,10 +713,8 @@ export const GstReturnFilingWrite = GstReturnFiling.pick({
 	gstRegistrationId: true,
 	returnType: true,
 	month: true,
-	arn: true,
-	filedOn: true,
 	acknowledgement: true,
-});
+}).extend({ arn: GstArn, filedOn: IsoDate });
 export type GstReturnFilingWrite = z.infer<typeof GstReturnFilingWrite>;
 
 /**
@@ -690,7 +744,10 @@ export const MoneyLanding = z.object({
 });
 export type MoneyLanding = z.infer<typeof MoneyLanding>;
 
-export const MoneyLandingWrite = MoneyLanding.omit({ updatedAt: true, updatedBy: true });
+export const MoneyLandingWrite = MoneyLanding.omit({ updatedAt: true, updatedBy: true }).extend({
+	/** The setting's `updatedAt` as the card was filled, null before the first save; an older one is refused. */
+	expectedUpdatedAt: IsoDateTime.nullable(),
+});
 export type MoneyLandingWrite = z.infer<typeof MoneyLandingWrite>;
 
 /** "Post them" on Accounts › Periods and locks (Postings and Convert brief AP3, AP-D3): documents saved before the books took them. */
@@ -729,41 +786,6 @@ export const BooksCatchUpResult = z.object({
 	skipped: z.array(z.object({ kind: CatchUpKind, number: z.string().nullable(), date: IsoDate, reason: z.string() })),
 });
 export type BooksCatchUpResult = z.infer<typeof BooksCatchUpResult>;
-
-/** Convert (Postings and Convert brief AC1, AC2): the kind of business changed once the books exist. */
-export const ConvertQuery = z.object({ kind: BusinessKind, lastDay: IsoDate });
-export type ConvertQuery = z.infer<typeof ConvertQuery>;
-
-/** Where an owners' account (or the profit so far, `from: 'profit'`) goes: a ledger, the new kind's ledger by key, or a new one. */
-export const ConvertTarget = z.union([
-	z.object({ ledgerId: Id }),
-	z.object({ key: z.string().regex(/^[a-z][a-z0-9_]{1,59}$/) }),
-	z.object({ newName: z.string().trim().min(2).max(120) }),
-]);
-export type ConvertTarget = z.infer<typeof ConvertTarget>;
-
-export const ConvertPreview = z.object({
-	from: BusinessKind,
-	to: BusinessKind,
-	lastDay: IsoDate,
-	openingDate: IsoDate,
-	rows: z.array(z.object({ from: z.string(), name: z.string(), balancePaise: z.number().int() })),
-	/** What a row can go to: owners' ledgers in the books, and the new kind's that the books don't have yet. */
-	targets: z.array(z.object({ ledgerId: Id.nullable(), key: z.string().nullable(), name: z.string() })),
-	/** Codes the admin puts in words; a row not yet mapped is shown on the row instead. */
-	problems: z.array(z.string()),
-	/** Months the conversion locks (all parts). */
-	months: z.array(z.string()),
-});
-export type ConvertPreview = z.infer<typeof ConvertPreview>;
-
-export const ConvertWrite = ConvertQuery.extend({
-	mapping: z.array(z.object({ from: z.string().min(1).max(60), to: ConvertTarget })).max(200),
-});
-export type ConvertWrite = z.infer<typeof ConvertWrite>;
-
-export const ConvertResult = z.object({ voucherId: Id.nullable(), months: z.number().int().nonnegative() });
-export type ConvertResult = z.infer<typeof ConvertResult>;
 
 /**
  * NB-01 (owner, 23 Dec 2026): a document's own undo. An entry a document posted changes only through its document,
@@ -1007,6 +1029,8 @@ export type YearEndStock = z.infer<typeof YearEndStock>;
 
 export const YearCloseView = z.object({
 	year: z.string(),
+	/** How many times the year's record was saved; a confirmation names the one it was made on. */
+	revision: z.number().int().nonnegative(),
 	from: IsoDate,
 	to: IsoDate,
 	kind: BusinessKind,
@@ -1152,5 +1176,7 @@ export const YearCloseConfirm = z.object({
 	suspenseNote: z.string().trim().max(300).nullable().default(null),
 	/** YC1: where the profit goes; takes effect when the closing entries are posted (again). */
 	profitChoice: ProfitChoice.nullable().default(null),
+	/** The year's `revision` as it was read; an older one is refused (`year_close_changed`). */
+	revision: z.number().int().nonnegative(),
 });
 export type YearCloseConfirm = z.infer<typeof YearCloseConfirm>;

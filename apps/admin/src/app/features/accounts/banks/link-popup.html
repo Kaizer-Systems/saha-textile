@@ -15,10 +15,10 @@
 	></button>
 </div>
 <div class="modal-body theme-form theme-form-2">
-	@if (s.removed) {
+	@if (s.suggested) {
 	<div class="alert alert-warning py-2">
 		<i class="ri-link-unlink me-1"></i>
-		{{ 'bank_link_removed' | transloco: { match: s.removed } }}
+		{{ 'bank_link_removed' | transloco: { match: s.suggested.match } }}
 	</div>
 	} @if (problem(); as p) {
 	<div class="alert alert-danger py-2">{{ p.key | transloco: p.params }}</div>
@@ -38,7 +38,9 @@
 	/>
 	<div class="rounded border">
 		<small class="text-muted d-block px-2 py-1">{{ 'bank_link_results' | transloco }}</small>
-		@for (e of found.data() ?? []; track e.voucherId) {
+		@if (found.isLoadingError()) {
+		<app-read-failed (again)="found.refetch()" />
+		} @for (e of found.data() ?? []; track e.voucherId) {
 		<div class="form-check d-flex justify-content-between border-top ms-0 px-2 py-2">
 			<span>
 				<input
@@ -57,9 +59,9 @@
 			</span>
 			<b class="text-nowrap">{{ e.inPaise ? rupees(e.inPaise) : '−' + rupees(e.outPaise) }}</b>
 		</div>
-		} @empty {
+		} @empty { @if (found.data()) {
 		<small class="text-muted d-block border-top px-2 py-2">{{ 'bank_link_none' | transloco }}</small>
-		}
+		} }
 	</div>
 	@if (outgoing()) {
 	<!-- Brief 26 revision 8 (E5): for a one-off, money paid to a gateway for the line's whole amount. -->
@@ -77,18 +79,21 @@
 		>
 			{{ 'bank_link_topup' | transloco }}
 		</label>
-		<select
-			class="form-select form-select-sm w-auto"
+		<select2
+			class="custom-select min-w-cls keep-case"
 			id="bank_link_topup_gateway"
-			[attr.aria-label]="'bank_link_topup' | transloco"
+			[title]="'bank_link_topup' | transloco"
+			[value]="topUp()"
 			[disabled]="!topUp()"
-			[ngModel]="topUp()"
-			(ngModelChange)="topUp.set($event)"
+			(update)="topUp.set($any($event.value))"
 		>
 			@for (g of gateways; track g) {
-			<option [value]="g">{{ names[g] }}</option>
+			<ng-option
+				[value]="g"
+				[label]="names[g]"
+			/>
 			}
-		</select>
+		</select2>
 		<small class="text-muted">{{ 'bank_link_topup_help' | transloco }}</small>
 	</div>
 	}

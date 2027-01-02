@@ -27,6 +27,14 @@ export const TIMED_JOB_WORDS: Readonly<Record<string, TimedJobWords>> = {
 		title: 'Payment links past their date',
 		about: 'Marks a payment link as expired at its time, after asking PayPal whether it was paid',
 	},
+	'file-import-last-steps': {
+		title: 'The last step of a file brought in',
+		about: 'Lets a file count once all of its rows are written and checked',
+	},
+	'file-import-forgotten': {
+		title: 'Files never sent to the end',
+		about: 'Gives up a file whose sending nobody went on with for a day',
+	},
 	'refund-reask-round': {
 		title: 'Refunds waiting for the gateway',
 		about: 'Asks CCAvenue again about refunds it has not answered, and saves each answer on its refund voucher',
@@ -42,6 +50,10 @@ export const TIMED_JOB_WORDS: Readonly<Record<string, TimedJobWords>> = {
 	'account-message-round': {
 		title: 'Sign-in codes and reset links left over',
 		about: 'Sends the sign-in codes and password reset links whose server stopped between answering and sending; normally there are none',
+	},
+	'waiting-message-round': {
+		title: 'Messages left over after a change',
+		about: 'Sends the order messages, invitations and other messages whose server stopped between saving the change and sending; one that is no longer true is left out. Normally there are none',
 	},
 	'contact-messages': {
 		title: 'Contact Us messages',
@@ -75,9 +87,17 @@ export const TIMED_JOB_WORDS: Readonly<Record<string, TimedJobWords>> = {
 		title: 'Names of the countries we don’t offer',
 		about: 'Brings the names and calling codes on Settings › Countries we don’t offer up to date with the shop’s country data',
 	},
+	'details-on-their-day': {
+		title: 'Names that begin on a later day',
+		about: 'Gives the ledgers of a location’s cash boxes the location’s new name once the day it holds from has come',
+	},
 	'voucher-reversals': {
 		title: 'Planned reversals',
 		about: 'Posts the opposite entry of each voucher with a “Reverse on” day once that day has come',
+	},
+	'payout-row-match': {
+		title: 'Payout rows without a payment',
+		about: 'Looks again for the payment of each payout row waiting in Suspense, and clears it once it is found',
 	},
 	'cash-suspense': {
 		title: 'Cash in suspense',
@@ -96,6 +116,10 @@ export const TIMED_JOB_WORDS: Readonly<Record<string, TimedJobWords>> = {
 		title: 'Search changes',
 		about: 'Works out the stock of sets whose pieces sold, and sends product changes that wait to the search',
 	},
+	'worker-attribute-changes': {
+		title: 'Products of a changed attribute',
+		about: 'Gives the products that offer a changed attribute its new names, colours and pictures',
+	},
 	'worker-page-go-live-waiting': {
 		title: 'Page Builder pages waiting to go live',
 		about: 'Puts a page live as soon as the pictures it waits for are ready',
@@ -103,6 +127,10 @@ export const TIMED_JOB_WORDS: Readonly<Record<string, TimedJobWords>> = {
 	'worker-safety-net': {
 		title: 'Photos and jobs left behind',
 		about: 'Queues photos and videos again when their job was lost, and puts back any schedule Redis lost',
+	},
+	'worker-file-imports': {
+		title: 'Files brought in',
+		about: 'Reads files that are brought in, batch by batch, writes their rows and checks them against the file',
 	},
 	'worker-fx-fetch-due': {
 		title: 'Exchange rates',
@@ -128,6 +156,10 @@ export const TIMED_JOB_WORDS: Readonly<Record<string, TimedJobWords>> = {
 		title: 'Search index check',
 		about: 'Compares the search with the products and repairs what differs',
 	},
+	'worker-balance-check': {
+		title: 'Balances check',
+		about: 'Compares stock, wallets, gift cards, bills and advances with their entries and names what differs',
+	},
 	'worker-media-gc': {
 		title: 'Unused photo files',
 		about: 'Clears the files of photos nothing uses',
@@ -150,7 +182,7 @@ export const TIMED_JOB_WORDS: Readonly<Record<string, TimedJobWords>> = {
 	},
 	'worker-spaces-check': {
 		title: 'Photo storage check',
-		about: 'Compares the photo storage with the records and lists what is missing or unknown',
+		about: 'Compares the photo storage with the records, lists what is missing or unknown, and counts a Media folder again whose number of files or size is wrong',
 	},
 	'worker-page-builder-nightly': {
 		title: 'Page Builder nightly clean-up',

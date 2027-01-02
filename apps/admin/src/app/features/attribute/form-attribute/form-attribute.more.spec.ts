@@ -55,11 +55,16 @@ function render(terms: AttributeDefinitionTerm[]) {
 			{ provide: NotificationService, useValue: { showError: vi.fn() } },
 			{
 				provide: TranslocoService,
-				useValue: { translate: (key: string) => key, selectTranslation: () => of({}) },
+				useValue: {
+					translate: (key: string) => key,
+					selectTranslation: () => of({}),
+					getTranslation: () => ({}),
+					load: () => of({}),
+				},
 			},
 			{ provide: MediaGateway, useValue: { get: () => throwError(() => new Error('gone')) } },
 			{ provide: SwatchPictures, useValue: { need: vi.fn(), url: () => null } },
-			{ provide: ActiveLanguages, useValue: { list: () => ['en', 'bn'] } },
+			{ provide: ActiveLanguages, useValue: { list: () => ['en', 'bn'], adminList: () => [] } },
 			{ provide: NgbModal, useValue: modals },
 		],
 	});

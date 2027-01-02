@@ -1,5 +1,12 @@
 import { BadRequestException, Logger, NotFoundException } from '@nestjs/common';
-import { EDocSettings, OrderSettings, TaxInvoice, type EDocCall, type EDocument } from '@saha-textile/contracts';
+import {
+	EDocSettings,
+	OrderSettings,
+	TaxInvoice,
+	type DocumentIssuer,
+	type EDocCall,
+	type EDocument,
+} from '@saha-textile/contracts';
 import {
 	EDocRefusedError,
 	type EDocKeyStore,
@@ -27,7 +34,7 @@ import { Draining } from '../src/infra/cluster/draining';
 import { StartupTasks } from '../src/infra/cluster/startup-tasks';
 import { clusterHarness } from './cluster-harness';
 import { MemoryLeases, MemorySignals } from './cluster-memory-ports';
-import { EINVOICE_LAW, companyWithTurnover } from './einvoice-law-stubs';
+import { EINVOICE_LAW, EVERY_GST_YEAR, companyWithTurnover } from './einvoice-law-stubs';
 
 /** Every path through the e-document settings, records and the order page's Generate (addendum 2, D1). */
 
@@ -84,6 +91,8 @@ const KEYS = {
 	clientId: 'client-1234',
 	clientSecret: 'secret',
 	publicKeyPem: '-----BEGIN PUBLIC KEY-----x-----END PUBLIC KEY-----',
+	// Every path here starts without keys.
+	expectedUpdatedAt: null,
 };
 
 interface Options {
@@ -96,8 +105,14 @@ interface Options {
 	byDocument?: () => Promise<EInvoiceResult | null>;
 	invoices?: TaxInvoice[];
 	/** The company's 2025-26 PAN turnover (e-invoicing applies above RS-LIMITS' limit). */
-	turnoverINR?: number;
+	/** Null: nobody confirmed a turnover. */
+	turnoverINR?: number | null;
+	/** The years with that turnover; 2025-26 alone when left out. */
+	turnoverYears?: string[];
 	locations?: unknown[];
+	/** What the printed invoice names as its seller, and whether every record behind it could be read. */
+	paper?: Partial<DocumentIssuer>;
+	paperWhole?: boolean;
 	shop?: Record<string, unknown> | null;
 	/** Settings › Shipping, for an order sent abroad; the shop's defaults when left out. */
 	shippingRules?: Pick<ShippingRuleRepository, 'getSettings'>;
@@ -113,12 +128,11 @@ function setup(options: Options = {}) {
 		findActive: async (kind: string, id: string) =>
 			docs.find((d) => d.kind === kind && d.documentId === id && d.status === 'active') ?? null,
 		insert: async (d: EDocument) => void docs.push(d),
-		replace: async (d: EDocument) =>
-			void docs.splice(
-				docs.findIndex((x) => x.id === d.id),
-				1,
-				d,
-			),
+		change: async (id: string, change: Partial<EDocument>) => {
+			const at = docs.findIndex((x) => x.id === id);
+			docs[at] = { ...(docs[at] as EDocument), ...change };
+			return docs[at];
+		},
 		list: async () => ({ rows: docs, total: docs.length }),
 		logCall: async (c: EDocCall) => void calls.push(c),
 		listCalls: async () => ({ rows: calls, total: calls.length }),
@@ -142,6 +156,7 @@ function setup(options: Options = {}) {
 					} as never);
 		},
 		save: async () => undefined,
+		nameHome: async () => undefined,
 	};
 	let order = OrderSettings.parse({});
 	const orderRepo: OrderSettingsRepository = {
@@ -171,20 +186,29 @@ function setup(options: Options = {}) {
 		orderRepo,
 		factory,
 		EINVOICE_LAW as never,
-		companyWithTurnover(options.turnoverINR) as never,
+		(options.turnoverINR === null
+			? { getProfile: async () => ({}) }
+			: companyWithTurnover(options.turnoverINR, options.turnoverYears)) as never,
 	);
+	const detailsOf = vi.fn(async () => ({
+		whole: options.paperWhole ?? true,
+		issuer: {
+			legalName: 'Saha Textile Private Limited',
+			tradeName: 'Saha Textile',
+			addressLines: ['K.B. Bose Road', 'First floor'],
+			city: 'Barasat',
+			pin: '700124',
+			phone: '+91 33 0000 0000',
+			email: 'office@saha-textile.test',
+			...options.paper,
+		} as DocumentIssuer,
+	}));
 	/** One API copy's bridge over this setup's stores; `signals` follows the change records it is given. */
 	const copy = (signals: ChangeSignals | null = null) =>
 		new EDocsOrderBridge(
 			service,
 			{ listForOrder: async () => options.invoices ?? [] },
-			{
-				list: async () =>
-					(options.locations ?? [
-						{ id: 'loc_bar', address: 'K.B. Bose Road', city: 'Barasat', pin: '700124', phone: '' },
-					]) as never,
-			},
-			shop,
+			{ detailsOf },
 			null,
 			signals,
 			options.shippingRules,
@@ -210,6 +234,7 @@ function setup(options: Options = {}) {
 		service,
 		bridge,
 		copy,
+		detailsOf,
 		docs,
 		calls,
 		sent,
@@ -245,7 +270,7 @@ describe('e-document settings without a GSTIN, and their keys (addendum 2)', () 
 		expect(await service.view()).toMatchObject({ gstin: null, settings: null });
 		expect(await service.eInvoiceEnabled()).toBe(false);
 		expect(await service.automatic('eInvoice')).toBeNull();
-		await expect(service.removeKeys('irpDirect')).rejects.toThrow('edoc_shop_gstin_needed');
+		await expect(service.removeKeys('irpDirect', null)).rejects.toThrow('edoc_shop_gstin_needed');
 		await service.recordForOrder(order(), 'eWayBill', 'manual', 'usr_1');
 		expect(await setup({ shop: null }).service.gstin()).toBeNull();
 	});
@@ -273,9 +298,14 @@ describe('e-document settings without a GSTIN, and their keys (addendum 2)', () 
 		await connect('irpDirect');
 		await connect('ewbDirect');
 		expect(settings()).toMatchObject({ eInvoicePath: 'irpDirect', eWayBillPath: 'ewbDirect' });
-		await service.removeKeys('irpDirect');
-		await service.removeKeys('ewbDirect');
+		await service.removeKeys('irpDirect', null);
+		await service.removeKeys('ewbDirect', null);
 		expect(settings()).toMatchObject({ eInvoicePath: 'manual', eWayBillPath: 'manual', keys: [] });
+		// Once more, with no keys there: nothing to name, and nothing changes.
+		expect((await service.removeKeys('irpDirect', null)).settings).toMatchObject({
+			eInvoicePath: 'manual',
+			keys: [],
+		});
 	});
 
 	it('needs keys and a buildable adapter to Test, and records each kind of failure', async () => {
@@ -437,11 +467,31 @@ describe('Generate on the order page through an automatic path (D1, AE7)', () =>
 
 	it('cites the shipped invoice when none waits, and refuses where the law asks for no e-invoices', async () => {
 		const shipped = { ...INVOICE, shipmentId: 'shp_1' };
-		// ₹3 crore of PAN turnover: below RS-LIMITS' e-invoice limit on the invoice's date.
-		const { bridge, connect, calls } = setup({ invoices: [shipped], turnoverINR: 30_000_000 });
+		// ₹3 crore of PAN turnover in every year: below RS-LIMITS' e-invoice limit on the invoice's date.
+		const under = { turnoverINR: 30_000_000, turnoverYears: EVERY_GST_YEAR };
+		const { bridge, connect, calls } = setup({ invoices: [shipped], ...under });
 		await connect('irpDirect', null);
 		expect(await bridge.raise(order(), 'eInvoice')).toEqual({ kind: 'refused', message: 'einvoice_not_enabled' });
 		expect(calls.at(-1)).toMatchObject({ code: 'einvoice_not_enabled' });
+	});
+
+	it('says that it can’t be told yet while earlier years are not confirmed (SA-02)', async () => {
+		const { bridge, connect, calls } = setup({ invoices: [INVOICE], turnoverINR: 30_000_000 });
+		await connect('irpDirect', null);
+		expect(await bridge.raise(order(), 'eInvoice')).toEqual({
+			kind: 'refused',
+			message: 'einvoice_turnover_incomplete',
+		});
+		expect(calls.at(-1)).toMatchObject({ code: 'einvoice_turnover_incomplete' });
+	});
+
+	it('says that nobody confirmed a turnover, never that the law asks for none (NB-40)', async () => {
+		const { bridge, connect } = setup({ invoices: [INVOICE], turnoverINR: null });
+		await connect('irpDirect', null);
+		expect(await bridge.raise(order(), 'eInvoice')).toEqual({
+			kind: 'refused',
+			message: 'einvoice_turnover_unconfirmed',
+		});
 	});
 
 	it('falls back to by hand when the IRP doesn’t answer, or its earlier IRN can’t be fetched', async () => {
@@ -473,14 +523,56 @@ describe('Generate on the order page through an automatic path (D1, AE7)', () =>
 		}
 	});
 
+	it('names the seller as the printed invoice does, of the invoice’s own day and not of today', async () => {
+		const { bridge, connect, sent, detailsOf } = setup({
+			invoices: [INVOICE],
+			shop: {
+				gstin: GSTIN,
+				legalName: 'Saha Textile Retail Private Limited',
+				phone: '1',
+				email: 'new@saha-textile.test',
+			},
+		});
+		await connect('irpDirect');
+		await bridge.raise(order(), 'eInvoice');
+		expect(detailsOf).toHaveBeenCalledExactlyOnceWith({
+			doc: 'taxInvoice',
+			id: INVOICE.id,
+			locationId: INVOICE.locationId,
+			registrationId: INVOICE.gstRegistrationId,
+			issuedAt: INVOICE.createdAt,
+			day: INVOICE.date,
+		});
+		expect(sent[0]).toMatchObject({
+			SellerDtls: {
+				Gstin: GSTIN,
+				LglNm: 'Saha Textile Private Limited',
+				TrdNm: 'Saha Textile',
+				Addr1: 'K.B. Bose Road, First floor',
+				Loc: 'Barasat',
+				Pin: 700124,
+			},
+		});
+	});
+
 	it('fills the seller from what is known, with stand-ins where nothing is', async () => {
-		const { bridge, connect, sent } = setup({ invoices: [INVOICE], locations: [], shop: { gstin: GSTIN } });
+		const { bridge, connect, sent } = setup({
+			invoices: [INVOICE],
+			paper: { legalName: 'K.R. Marketing', addressLines: [], city: '', pin: '', phone: '', email: '' },
+		});
 		await connect('irpDirect');
 		await bridge.raise(order({ buyer: undefined }), 'eInvoice');
 		expect(sent[0]).toMatchObject({
 			SellerDtls: { LglNm: 'K.R. Marketing', Addr1: 'Barasat', Loc: 'NA' },
 			BuyerDtls: { LglNm: 'Rang Mahal', Addr1: 'Linking Road', Loc: 'Mumbai', Pin: 400050, Stcd: '27' },
 		});
+	});
+
+	it('sends nothing to the portal while a record the paper is made of can’t be read', async () => {
+		const { bridge, connect, sent } = setup({ invoices: [INVOICE], paperWhole: false });
+		await connect('irpDirect');
+		await expect(bridge.raise(order(), 'eInvoice')).rejects.toThrow('documents_unavailable');
+		expect(sent).toEqual([]);
 	});
 
 	const surat = {

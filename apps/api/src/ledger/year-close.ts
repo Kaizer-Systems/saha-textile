@@ -36,14 +36,19 @@ import {
 	type Location,
 	type ProfitChoice,
 	type ProfitPlan,
+	type TaxRuleEntry,
 	type YearCloseView,
 } from '@saha-textile/contracts';
 import {
+	GATEWAY_CLEARING,
+	PAYMENT_METHOD_CLEARING_ROLE,
 	PROFIT_CHOICES,
 	PROFIT_LEDGERS,
+	addDays,
 	bankYearState,
 	closingLines,
 	coveredMonths,
+	dayBefore,
 	entryTestedOn,
 	kindEffects,
 	financialYearSpan,
@@ -122,17 +127,26 @@ import { periodOverFacts } from '../date-rules/records-books';
 import { API_TAGS } from '../openapi-tags';
 import { accountsRefusal } from './accounts-refusal';
 import { LedgerService } from './ledger.service';
+import { TdsService } from './tds.service';
 import { YearEndStockService } from './year-end-stock';
 import { EveryPlaceOnly } from '../locations/place.decorator';
 
 const refuse = (code: string, params?: Record<string, string | number>) =>
 	new BadRequestException(accountsRefusal(code, params));
-const dayAfter = (day: string, days: number) =>
-	new Date(Date.parse(`${day}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
 /** The financial year's first month when the company has saved none: the contract's own default (data, not code). */
 const YEAR_START_DEFAULT = CompanyProfile.shape.financialYearStartMonth.parse(undefined);
 /** Clearing ledgers that should be empty at the year's end, besides everything under Suspense. */
-const CLEARING_ROLES = ['gateway_clearing', 'upi_card_clearing', 'cod_receivable'] as const;
+const CLEARING_ROLES: readonly string[] = [
+	'gateway_clearing',
+	...Object.values(GATEWAY_CLEARING).map(({ role }) => role),
+	// The clearing of a UPI, card machine or courier row with a bank of its own.
+	PAYMENT_METHOD_CLEARING_ROLE,
+	'upi_card_clearing',
+	'cod_receivable',
+];
+/** Why the entries of an earlier closing, and the partners' TDS with them, were taken back. */
+const POSTED_AGAIN = 'The year changed after its closing entries; posted again';
+
 const KEEP: ProfitChoice = { option: 'keep', reserveBasis: 'percent', reserveValue: 0 };
 /** What a choice posts, as a key: the reserve's figures count only for the general reserve. */
 const choiceKey = (choice: ProfitChoice): string =>
@@ -210,7 +224,14 @@ export class YearCloseService {
 		@Inject(LedgerService)
 		private readonly ledger: Pick<
 			LedgerService,
-			'chart' | 'post' | 'reverseForDocument' | 'lockPeriods' | 'ensureRoleLedger' | 'isSuperAdmin' | 'nameOf'
+			| 'chart'
+			| 'post'
+			| 'reverseForDocument'
+			| 'lockPeriods'
+			| 'savedUnlessPosted'
+			| 'ensureRoleLedger'
+			| 'isSuperAdmin'
+			| 'nameOf'
 		>,
 		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
 		/** B13 note 5: who was employed in March, so a year with payroll but nobody on it then needs no March run. */
@@ -228,6 +249,11 @@ export class YearCloseService {
 		private readonly audit: Pick<AuditLogRepository, 'append'> | null = null,
 		/** The date rules: a year is signed off after its last day and by today. */
 		@Inject(DateRulesService) private readonly dates: DayChecks | null = null,
+		/**
+		 * R2-14: a firm's TDS on its partners' pay is kept as deductions with the sharing. Not optional to the API: a
+		 * missing provider stops the start; a service built by hand without one keeps none.
+		 */
+		@Inject(TdsService) private readonly tds: Pick<TdsService, 'keepForPartners'> | null = null,
 	) {}
 
 	/** A year's days and months by the company's "Financial year starts in" (owner lock: no April in code). */
@@ -267,7 +293,7 @@ export class YearCloseService {
 		for (const location of locations) {
 			const [closing, opening] = await Promise.all([
 				this.books.balancesAt(fy.to, { every: false, ids: [location.id] }),
-				this.books.balancesAt(dayAfter(fy.from, -1), { every: false, ids: [location.id] }),
+				this.books.balancesAt(dayBefore(fy.from), { every: false, ids: [location.id] }),
 			]);
 			byLocation[location.id] = { closing, opening };
 		}
@@ -305,7 +331,7 @@ export class YearCloseService {
 		choice: ProfitChoice,
 		books: Books,
 		profile: CompanyProfile | null,
-	): Promise<{ plan: ProfitPlan; lines: FullLine[]; roles: string[] }> {
+	): Promise<{ plan: ProfitPlan; lines: FullLine[]; roles: string[]; tdsSection: TaxRuleEntry | null }> {
 		const fy = await this.span(year);
 		const profits = profitByLocation(books.chart, books.byLocation, books.pl);
 		const profit = Object.values(profits).reduce((sum, p) => sum + p, 0);
@@ -314,6 +340,7 @@ export class YearCloseService {
 			books.chart.ledgers.find((l) => l.active !== false && rolesOf(l).includes(role));
 		const problems = new Set<string>();
 		let share: ShareResult | null = null;
+		let tdsSection: TaxRuleEntry | null = null;
 		if ((choice.option === 'deed' || choice.option === 'ratio_only') && profile) {
 			const capital: Record<string, CapitalTrail> = {};
 			const ids = new Set(
@@ -325,7 +352,7 @@ export class YearCloseService {
 				else problems.add('partner_ledgers_missing');
 			}
 			// s.194T's rate and limit as dated rule data, tested on the day the year's amounts are credited (its last).
-			const partnerTds = entryTestedOn(
+			tdsSection = entryTestedOn(
 				await this.templates.ruleSetEntries('RS-TDS', fy.to),
 				'partner_payments',
 				{ date: 'credit_or_payment', day: fy.to },
@@ -339,8 +366,8 @@ export class YearCloseService {
 				book: profile,
 				capital,
 				partnerTds:
-					partnerTds && partnerTds.limitINR !== null
-						? { ratePercent: partnerTds.ratePercent, limitINR: partnerTds.limitINR }
+					tdsSection && tdsSection.limitINR !== null
+						? { ratePercent: tdsSection.ratePercent, limitINR: tdsSection.limitINR }
 						: null,
 				// What the law allows the partners, for the year it closes (its last day).
 				partnerPay: partnerPayOn(await this.templates.ruleSetEntries(PARTNER_PAY_SET), fy.to, profile.kind),
@@ -397,6 +424,7 @@ export class YearCloseService {
 				narration: line.narration,
 			})),
 			roles: [...new Set(planned.lines.map((line) => line.role))],
+			tdsSection,
 		};
 	}
 
@@ -572,6 +600,7 @@ export class YearCloseService {
 		});
 		return {
 			year,
+			revision: record.revision ?? 0,
 			from: fy.from,
 			to: fy.to,
 			kind,
@@ -743,18 +772,16 @@ export class YearCloseService {
 			askedBy: principal.userId,
 			askedByName: byName,
 			askedAt: now.toISOString(),
-			lapsesOn: days ? dayAfter(today, days) : null,
+			lapsesOn: days ? addDays(today, days) : null,
 		};
-		await this.saveRecord({
+		const asking = {
 			...record,
 			reopenRequest: request,
 			history: [...history, asked],
 			updatedAt: now.toISOString(),
-		});
-		await this.log(principal.userId, 'accounts.year.reopen_asked', year, {
-			reason: write.reason,
-			lapsesOn: request.lapsesOn,
-		});
+		};
+		const said = { reason: write.reason, lapsesOn: request.lapsesOn };
+		await this.saveWithLine(asking, principal.userId, 'accounts.year.reopen_asked', said);
 		return this.view(year, now);
 	}
 
@@ -791,7 +818,7 @@ export class YearCloseService {
 			);
 			return this.view(year, now);
 		}
-		await this.saveRecord({
+		const refused = {
 			...record,
 			reopenRequest: null,
 			history: [
@@ -805,8 +832,9 @@ export class YearCloseService {
 				}),
 			],
 			updatedAt: now.toISOString(),
-		});
-		await this.log(by, 'accounts.year.reopen_refused', year, { reason: write.reason, requestId: request.id });
+		};
+		const said = { reason: write.reason, requestId: request.id };
+		await this.saveWithLine(refused, by, 'accounts.year.reopen_refused', said);
 		return this.view(year, now);
 	}
 
@@ -886,7 +914,7 @@ export class YearCloseService {
 		const byName = await this.ledger.nameOf(principal.userId);
 		const at = now.toISOString();
 		const waiting = reopenRequestStands(record.reopenRequest, istDay(now)) ? record.reopenRequest : null;
-		await this.saveRecord({
+		const finalised = {
 			...record,
 			finalised: { ...write, by: principal.userId, byName, at },
 			// A request still waiting is closed by the mark: a finalised year never reopens.
@@ -914,8 +942,8 @@ export class YearCloseService {
 				}),
 			],
 			updatedAt: at,
-		});
-		await this.log(principal.userId, 'accounts.year.finalised', year, { ...write });
+		};
+		await this.saveWithLine(finalised, principal.userId, 'accounts.year.finalised', { ...write });
 		return this.view(year, now);
 	}
 
@@ -1055,7 +1083,10 @@ export class YearCloseService {
 		return this.view(year);
 	}
 
-	/** Accruals and prepaid expenses confirmed as entered, and what is left in suspense carried with a note. */
+	/**
+	 * Accruals and prepaid expenses confirmed as entered, what is left in suspense carried with a note, and where the
+	 * profit goes, over the year as the page read it.
+	 */
 	async confirm(
 		year: string,
 		write: YearCloseConfirm,
@@ -1065,6 +1096,8 @@ export class YearCloseService {
 		await this.mayWork(year, now);
 		const record = this.record(year, await this.store.get(year));
 		if (record.closedAt) throw refuse('year_closed');
+		if ((record.revision ?? 0) !== write.revision)
+			throw new ConflictException(accountsRefusal('year_close_changed'));
 		if (write.profitChoice) {
 			const kind = (await this.company.getProfile())?.kind ?? 'private_limited';
 			if (!PROFIT_CHOICES[kind].includes(write.profitChoice.option)) throw refuse('profit_choice_not_offered');
@@ -1091,8 +1124,9 @@ export class YearCloseService {
 	 * 2. Every profit or closing entry of the year that still stands is found by its source, not by the ids the record
 	 *    remembers, so an entry an earlier half-finished run left behind is caught too.
 	 * 3. In one transaction those are turned round (linked reversals), the profit entry and the closing entry are
-	 *    posted under keys made from the year and the run, and the record is saved. A failure anywhere leaves the
-	 *    books and the record exactly as they were; the same run sent again posts nothing new.
+	 *    posted under keys made from the year and the run, a firm's TDS on its partners' pay is kept as deductions
+	 *    (R2-14), and the record is saved. A failure anywhere leaves the books, the deductions and the record exactly
+	 *    as they were; the same run sent again posts nothing new.
 	 */
 	async postClosing(year: string, principal: AuthenticatedPrincipal | undefined, now = new Date()) {
 		await this.mayWork(year, now);
@@ -1120,7 +1154,9 @@ export class YearCloseService {
 				.filter((voucher) => voucher.source?.type === 'profitShare')
 				.reduce((at, voucher) => without(at, voucher), books.byLocation),
 		};
-		const planned = await this.profitPlan(year, view.profitChoice, before, await this.company.getProfile());
+		const profile = await this.company.getProfile();
+		const planned = await this.profitPlan(year, view.profitChoice, before, profile);
+		const pans = new Map(profile?.partners.map((partner) => [partner.id, partner.pan]));
 		if (!planned.lines.length && !this.wantedClosing(before).lines.length) throw refuse('year_close_nothing');
 		if (planned.plan.problems.length) throw refuse(`profit_plan_${planned.plan.problems[0]}`);
 		const ids = new Map<string, string>();
@@ -1146,7 +1182,7 @@ export class YearCloseService {
 					old.id,
 					{
 						date: fy.to,
-						reason: 'The year changed after its closing entries; posted again',
+						reason: POSTED_AGAIN,
 						idempotencyKey: `yearCloseUndo:${old.id}`,
 					},
 					context,
@@ -1172,6 +1208,25 @@ export class YearCloseService {
 						by,
 					)
 				: null;
+			await this.tds?.keepForPartners(
+				{
+					year,
+					run,
+					day: fy.to,
+					section: planned.tdsSection,
+					partners: planned.plan.rows
+						.filter((row) => row.tdsPaise > 0)
+						.map((row) => ({
+							id: row.partnerId,
+							name: row.name,
+							pan: pans.get(row.partnerId) ?? '',
+							baseINR: (row.interestPaise + row.remunerationPaise) / 100,
+							amountINR: row.tdsPaise / 100,
+						})),
+				},
+				{ reason: POSTED_AGAIN, at: now.toISOString(), by },
+				context,
+			);
 			const closing = await this.ledger.post(
 				{
 					kind: 'journal',
@@ -1220,6 +1275,19 @@ export class YearCloseService {
 		return posted.filter((voucher) => !voucher.reversedById && !voucher.reversalOfId);
 	}
 
+	/** The year's record and its line in the edit log, both or neither. */
+	private async saveWithLine(
+		record: YearCloseRecord,
+		by: string,
+		action: string,
+		said: Record<string, unknown>,
+	): Promise<void> {
+		await this.transactions.withTransaction(async (context) => {
+			await this.saveRecord(record, context);
+			await this.log(by, action, record.year, said, context);
+		});
+	}
+
 	/** Saves the year's record as its next revision; a record someone else saved meanwhile is refused (NB-30). */
 	private async saveRecord(record: YearCloseRecord, context?: TransactionContext): Promise<YearCloseRecord> {
 		try {
@@ -1237,37 +1305,44 @@ export class YearCloseService {
 	 * opening is its closing). C-10: the close is a claimed step. The record is read once; the months are locked
 	 * (locking again changes nothing); and the record is saved as closed only while it is still the revision read, so
 	 * of two closes at the same moment one is refused (`year_close_changed`) and the history gets one line.
+	 *
+	 * The ten checks are too much work for a transaction, so they are judged first, and the locks, the record and its
+	 * line in the edit log are then saved in one step, only while no entry came into the year's months since: else the
+	 * checks are judged again. After a few times it is refused, and the page shows the checks as they now stand.
 	 */
 	async close(year: string, principal: AuthenticatedPrincipal | undefined, now = new Date()) {
 		await this.mayWork(year, now);
-		const record = this.record(year, await this.store.get(year));
-		const view = await this.view(year, now);
-		if (record.closedAt || view.closedAt) throw refuse('year_closed');
-		if (view.waitsForYear) throw refuse('year_before_not_closed', { year: view.waitsForYear });
-		if (!view.canClose) throw refuse('year_close_checks_open');
-		await this.ledger.lockPeriods(
-			{
-				months: (await this.span(year)).months,
-				parts: [...BOOK_PARTS],
-				state: 'locked',
-				reason: `Year ${year} closed`,
-			},
-			principal,
-		);
 		const by = principal?.userId ?? null;
-		await this.saveRecord({
-			...record,
-			// A-27: how each warehouse's stock was settled, as the statements' notes will say it.
-			...(view.stock ? { stockBasis: view.stock.locations } : {}),
-			closedBy: by,
-			closedAt: now.toISOString(),
-			history: [
-				...(await this.historyOf(record)),
-				this.event('closed', { by, byName: by ? await this.ledger.nameOf(by) : '', at: now.toISOString() }),
-			],
-			updatedAt: now.toISOString(),
+		const { months } = await this.span(year);
+		const closed = await this.ledger.savedUnlessPosted(months, async () => {
+			const record = this.record(year, await this.store.get(year));
+			const view = await this.view(year, now);
+			if (record.closedAt || view.closedAt) throw refuse('year_closed');
+			if (view.waitsForYear) throw refuse('year_before_not_closed', { year: view.waitsForYear });
+			if (!view.canClose) throw refuse('year_close_checks_open');
+			const next: YearCloseRecord = {
+				...record,
+				// A-27: how each warehouse's stock was settled, as the statements' notes will say it.
+				...(view.stock ? { stockBasis: view.stock.locations } : {}),
+				closedBy: by,
+				closedAt: now.toISOString(),
+				history: [
+					...(await this.historyOf(record)),
+					this.event('closed', { by, byName: by ? await this.ledger.nameOf(by) : '', at: now.toISOString() }),
+				],
+				updatedAt: now.toISOString(),
+			};
+			return async (context) => {
+				await this.ledger.lockPeriods(
+					{ months, parts: [...BOOK_PARTS], state: 'locked', reason: `Year ${year} closed` },
+					principal,
+					context,
+				);
+				await this.saveRecord(next, context);
+				await this.log(by, 'accounts.year.closed', year, {}, context);
+			};
 		});
-		await this.log(by, 'accounts.year.closed', year, {});
+		if (!closed) throw new ConflictException(accountsRefusal('year_close_changed'));
 		return this.view(year);
 	}
 }

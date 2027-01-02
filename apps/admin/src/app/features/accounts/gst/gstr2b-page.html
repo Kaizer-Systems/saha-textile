@@ -15,17 +15,20 @@
 				[required]="true"
 				[(value)]="month"
 			/>
-			<select
-				class="form-select w-auto"
+			<select2
+				class="custom-select min-w-cls keep-case"
 				id="gstr2b_registration"
-				[attr.aria-label]="'gst_registration' | transloco"
-				[ngModel]="registrationId()"
-				(ngModelChange)="registrationId.set($event)"
+				[title]="'gst_registration' | transloco"
+				[value]="registrationId()"
+				(update)="registrationId.set($any($event.value))"
 			>
 				@for (r of active(); track r.id) {
-				<option [value]="r.id">GSTIN: {{ r.gstin }}</option>
+				<ng-option
+					[value]="r.id"
+					[label]="'GSTIN: ' + r.gstin"
+				/>
 				}
-			</select>
+			</select2>
 			@if (!view.data()?.locked) {
 			<label
 				*hasPermission="'accounts.edit'"
@@ -177,6 +180,11 @@
 						} @if (row.fromMonth) {
 						<small class="text-muted d-block">
 							{{ 'gstr2b_from_month' | transloco: { month: monthWords(row.fromMonth) } }}
+						</small>
+						} @if (row.creditFrom; as from) {
+						<small class="text-muted d-block text-wrap">
+							{{ 'gstr2b_goods_came' | transloco: { day: day(from), month: monthWords(from.slice(0, 7)) }
+							}}
 						</small>
 						} @if (row.result !== 'matched') {
 						<small class="text-muted d-block">{{ 'gstr2b_hint_' + row.result | transloco }}</small>

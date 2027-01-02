@@ -4,6 +4,7 @@ import { TranslocoService, TranslocoTestingModule } from '@jsverse/transloco';
 import { describe, expect, it } from 'vitest';
 
 import { ErrorService } from '@data-access/services/error.service';
+import { refusedAt } from '@shared/util/address-refusal.testing';
 
 import { ORDER_NAMED, ORDER_REASONS, inOrderWords, orderCallWords, orderProblem, orderWords } from './order-refusal';
 import { ORDER_REFUSALS, refusedOrder } from './order-refusals.testing';
@@ -137,7 +138,9 @@ describe('why a step on an order was refused', () => {
 		const { page, its } = words(lang);
 		const country = lang === 'en' ? 'France' : 'ফ্রান্স';
 		for (const [code, key] of Object.entries(ORDER_NAMED))
-			expect(page(refusedOrder(code, { countryCode: 'FR' }))).toBe(its[key]?.replace('{{country}}', country));
+			expect(page(refusedOrder(code, { countryCode: 'FR', caseId: 'PP-D-1' }))).toBe(
+				its[key]?.replace('{{country}}', country).replace('{{caseId}}', 'PP-D-1'),
+			);
 	});
 
 	it.each(['en', 'bn'] as const)('says the place guard’s, a pop-up’s own, the books’ and the papers’: %s', (lang) => {
@@ -156,6 +159,13 @@ describe('why a step on an order was refused', () => {
 		expect(sent('return_window_closed')).toBe(its['ret_problem_return_window_closed']);
 		expect(sent('payment_dispute_not_open')).toBe(its['ret_problem_payment_dispute_not_open']);
 		expect(sent('nothing_to_refund')).toBe(its['rf_problem_nothing_to_refund']);
+	});
+
+	it('says which box of the order’s address is wrong, and why', () => {
+		const { page } = words('en');
+		expect(page(refusedAt(['mobile', 'mobile_invalid'], ['subdivisionCode', 'state_required']))).toBe(
+			'Mobile number: Check this number and its country code. · State: Pick one from the list.',
+		);
 	});
 
 	it('shows the API’s sentence for a code it doesn’t know, and says that it didn’t work when there is none', () => {

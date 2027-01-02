@@ -1,14 +1,15 @@
 import type { CommissionEarningCounts } from '@saha-textile/contracts';
 
 import { wagesWithCommission } from './commission-earning';
+import { epsWagesKept, pfShares, type PfMonth } from './pf-shares';
 
 /**
  * Payroll (accounts brief S). Pure: a month's pay for one person from their salary structure, paid days and the payroll
  * rules in force (each a dated version, so a law change never alters a past payslip). Money is paise; payroll amounts
  * are whole rupees.
  *
- * - PF: 12% of PF wages up to ₹15,000 a month, from the employee and the employer (employer: EPS 8.33% up to ₹1,250,
- *   the rest to EPF).
+ * - PF: 12% of PF wages within the ceiling in force, from the employee and the employer (employer: EPS 8.33% within its
+ *   own most, the rest to EPF); a month whose ceiling changes inside it is worked in parts (`pf-shares.ts`).
  * - ESI: 0.75% from the employee and 3.25% from the employer while gross pay is ₹21,000 or less, rounded up.
  * - Professional tax by the State's monthly slab.
  * - Labour Codes: when basic and DA are under half of the pay, the shortfall counts as wages for PF (and gratuity, bonus).
@@ -90,6 +91,10 @@ export function codeWages(s: SalaryStructure, heads: readonly WageHead[] = BASIC
 	return Math.max(included, Math.ceil(structureTotal(s) / 2));
 }
 
+/** The heads PF is worked on by a version of the rules: the Codes' once switched on, basic and DA before. */
+export const pfHeadsOf = (r: Pick<PayrollRules, 'pfUsesCodeWages' | 'wageHeads'>): readonly WageHead[] =>
+	r.pfUsesCodeWages ? (r.wageHeads ?? CODE_WAGE_HEADS) : BASIC_DA_HEADS;
+
 /** The professional tax for a month's gross pay. */
 export function professionalTax(grossPaise: number, slabs: PayrollRules['ptSlabs']): number {
 	return slabs.find((s) => s.upToPaise === null || grossPaise <= s.upToPaise)?.taxPaise ?? 0;
@@ -105,6 +110,11 @@ export interface PayInput {
 	advanceDuePaise: number;
 	tdsPaise: number;
 	rules: PayrollRules;
+	/**
+	 * The month's PF ceilings when one starts inside it, and somebody who isn't in the pension scheme on every day of
+	 * it; when absent, the rules' own ceiling for the whole month and a member of the scheme.
+	 */
+	pfMonth?: PfMonth;
 	/** Professional tax on the month's gross by the person's State (brief 25 ST2); the rules' slabs when absent. */
 	ptFor?: (grossPaise: number) => number;
 	/**
@@ -125,9 +135,13 @@ export interface PayInput {
 export interface PayResult {
 	grossPaise: number;
 	pfWagesPaise: number;
+	/** The PF wages within the ceiling, which the contributions were worked on; nothing with PF off. */
+	pfBasePaise: number;
 	pfEmployeePaise: number;
 	pfEmployerPaise: number;
 	epsPaise: number;
+	/** The wages the pension share was worked on, in the month the scheme ends for the person (`epsWagesKept`). */
+	epsWagesPaise?: number;
 	esiEmployeePaise: number;
 	esiEmployerPaise: number;
 	ptPaise: number;
@@ -148,19 +162,15 @@ export function monthPay(input: PayInput): PayResult {
 	const earnedPaise = rupee(structureTotal(input.structure) * share);
 	const grossPaise = earnedPaise + (input.arrears?.grossPaise ?? 0) + (input.extraPaise ?? 0) + commission;
 	const r = input.rules;
-	const pfHeads = r.pfUsesCodeWages ? (r.wageHeads ?? CODE_WAGE_HEADS) : BASIC_DA_HEADS;
 	const pfWagesPaise =
 		wagesWithCommission(
-			rupee(codeWages(input.structure, pfHeads) * share),
+			rupee(codeWages(input.structure, pfHeadsOf(r)) * share),
 			earnedPaise,
 			commission,
 			!!counts?.pfWages,
 			!!counts?.halfPayAddBack,
 		) + (input.arrears?.pfWagesPaise ?? 0);
-	const pfBase = Math.min(pfWagesPaise, r.pfWageCapPaise);
-	const pfEmployeePaise = input.pfOn ? rupee((pfBase * r.pfRatePct) / 100) : 0;
-	const epsPaise = input.pfOn ? Math.min(rupee((pfBase * r.epsRatePct) / 100), r.epsCapPaise) : 0;
-	const pfEmployerPaise = input.pfOn ? rupee((pfBase * r.pfRatePct) / 100) : 0;
+	const pf = pfShares(input.pfOn ? pfWagesPaise : 0, r, input.pfMonth);
 	// Cover is judged on the full month's salary, however few of its days are paid: a month cut short never brings
 	// anyone under the limit. Brief 26 N6: extra-day pay, arrears and commission are wages for the contribution but
 	// don't take a person out of ESI.
@@ -180,16 +190,18 @@ export function monthPay(input: PayInput): PayResult {
 	const ptGross = counts && !counts.pt ? grossPaise - commission : grossPaise;
 	const ptPaise = ptGross <= 0 ? 0 : input.ptFor ? input.ptFor(ptGross) : professionalTax(ptGross, r.ptSlabs);
 	const tdsPaise = Math.min(input.tdsPaise, grossPaise);
-	const statutory = pfEmployeePaise + esiEmployeePaise + ptPaise + tdsPaise;
+	const statutory = pf.employeePaise + esiEmployeePaise + ptPaise + tdsPaise;
 	const room = Math.max(0, Math.floor((grossPaise * r.maxDeductionPct) / 100) - statutory);
 	// Whole rupees, rounded down so the recovery never goes past the limit.
 	const advancePaise = Math.floor(Math.min(input.advanceDuePaise, room) / 100) * 100;
 	return {
 		grossPaise,
 		pfWagesPaise,
-		pfEmployeePaise,
-		pfEmployerPaise,
-		epsPaise,
+		pfBasePaise: pf.basePaise,
+		pfEmployeePaise: pf.employeePaise,
+		pfEmployerPaise: pf.employerPaise,
+		epsPaise: pf.epsPaise,
+		...epsWagesKept(input.pfMonth?.pensionTo, pf),
 		esiEmployeePaise,
 		esiEmployerPaise,
 		ptPaise,

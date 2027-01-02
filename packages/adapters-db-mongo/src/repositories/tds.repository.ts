@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
 
-import { TdsChallan, TdsDeduction, TdsReceivable } from '@saha-textile/contracts';
+import { TdsChallan, TdsDeduction, TdsFiling, TdsReceivable, type TdsFiledReturn } from '@saha-textile/contracts';
 import type { TdsRepository, TransactionContext } from '@saha-textile/core-domain';
 
-import { TdsChallanModel, TdsDeductionModel, TdsReceivableModel } from '../models/cash.model';
+import { TdsChallanModel, TdsDeductionModel, TdsFilingModel, TdsReceivableModel } from '../models/cash.model';
 import type { AggregateDoc } from '../models/purchasing.model';
 import { sessionFrom } from '../transaction-manager';
 
@@ -27,9 +27,10 @@ export class MongoTdsRepository implements TdsRepository {
 		await TdsDeductionModel.create([{ _id: id, ...rest }], { session: sessionFrom(context) });
 	}
 
-	async deductions(from: string, to: string): Promise<TdsDeduction[]> {
+	async deductions(from: string, to: string, context?: TransactionContext): Promise<TdsDeduction[]> {
 		const docs = await TdsDeductionModel.find({ date: { $gte: from, $lte: to } })
 			.sort({ date: 1, createdAt: 1 })
+			.session(sessionFrom(context) ?? null)
 			.lean<AggregateDoc[]>()
 			.exec();
 		return docs.map(deductionOf);
@@ -47,10 +48,14 @@ export class MongoTdsRepository implements TdsRepository {
 		return doc ? deductionOf(doc) : null;
 	}
 
-	async markReversed(id: string, context?: TransactionContext): Promise<void> {
+	async markReversed(
+		id: string,
+		undone: NonNullable<TdsDeduction['undone']>,
+		context?: TransactionContext,
+	): Promise<void> {
 		await TdsDeductionModel.updateOne(
 			{ _id: id },
-			{ $set: { reversed: true } },
+			{ $set: { reversed: true, undone } },
 			{ session: sessionFrom(context) },
 		).exec();
 	}
@@ -127,6 +132,39 @@ export class MongoTdsRepository implements TdsRepository {
 			.exec();
 	}
 
+	async filings(): Promise<TdsFiling[]> {
+		const docs = await TdsFilingModel.find({}).sort({ to: -1 }).lean<AggregateDoc[]>().exec();
+		return docs.map(({ _id, ...rest }) => TdsFiling.parse({ ...rest, quarter: _id }));
+	}
+
+	async insertFiling({ quarter, ...rest }: TdsFiling, context?: TransactionContext): Promise<boolean> {
+		// The quarter is the document's own key, so two presses at once leave one filing: the second writes nothing.
+		const { upsertedCount } = await TdsFilingModel.updateOne(
+			{ _id: quarter },
+			{ $setOnInsert: rest },
+			{ upsert: true, session: sessionFrom(context) },
+		).exec();
+		return upsertedCount === 1;
+	}
+
+	async addCorrection(
+		quarter: string,
+		filed: number,
+		correction: TdsFiledReturn,
+		context?: TransactionContext,
+	): Promise<boolean> {
+		// The claim: only while the quarter holds as many returns as the caller read, so two presses at once add one.
+		const { modifiedCount } = await TdsFilingModel.updateOne(
+			{ _id: quarter, returns: { $size: filed } },
+			{ $push: { returns: correction } },
+			{ session: sessionFrom(context) },
+		)
+			// Never without its filter: a path the schema does not declare must not be dropped from it.
+			.setOptions({ strictQuery: false })
+			.exec();
+		return modifiedCount === 1;
+	}
+
 	async challans(): Promise<TdsChallan[]> {
 		const docs = await TdsChallanModel.find({}).sort({ month: -1, paidOn: -1 }).lean<AggregateDoc[]>().exec();
 		return docs.map(challanOf);
@@ -145,11 +183,21 @@ export class MongoTdsRepository implements TdsRepository {
 		return docs.map(receivableOf);
 	}
 
-	async markIn26as(id: string, in26as: boolean, on: string | null): Promise<TdsReceivable> {
+	async receivable(id: string): Promise<TdsReceivable | null> {
+		const doc = await TdsReceivableModel.findOne({ _id: id }).lean<AggregateDoc>().exec();
+		return doc ? receivableOf(doc) : null;
+	}
+
+	async markIn26as(
+		id: string,
+		in26as: boolean,
+		on: string | null,
+		context?: TransactionContext,
+	): Promise<TdsReceivable> {
 		const doc = await TdsReceivableModel.findOneAndUpdate(
 			{ _id: id },
 			{ $set: { in26as, in26asOn: in26as ? on : null } },
-			{ new: true },
+			{ new: true, session: sessionFrom(context) },
 		)
 			.lean<AggregateDoc>()
 			.exec();

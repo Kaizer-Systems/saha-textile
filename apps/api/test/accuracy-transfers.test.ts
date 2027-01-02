@@ -6,7 +6,6 @@ import {
 	LocationWrite,
 	PurchaseEntryWrite,
 	PurchaseGoodsCheck,
-	ShopDetailsWrite,
 	SupplierWrite,
 	TransferPackWrite,
 	TransferReceiveWrite,
@@ -24,7 +23,6 @@ import { OpeningStockService } from '../src/purchasing/opening-stock.service';
 import { PurchaseEntriesService } from '../src/purchasing/purchase-entries.service';
 import { PurchaseLocations } from '../src/purchasing/purchase-locations';
 import { warningKey } from '../src/purchasing/purchase-entry-builder';
-import { ShopDetailsService } from '../src/purchasing/shop-details.service';
 import { SuppliersService } from '../src/purchasing/suppliers.service';
 import { TransfersService } from '../src/transfers/transfers.service';
 import { Books, bootOn, canRun, gstin, key, OWNER_ID, owner, refusal, rs, service, shutDown } from './accuracy/boot';
@@ -196,19 +194,6 @@ describe.skipIf(!canRun())('stock transfers within a State and between States: t
 			stateCode: '21',
 			gstRegistrationId: null,
 		});
-		// Settings › Shop details: its GSTIN is the State purchase tax is worked out from, never assumed (MC-05);
-		// saved after the locations, so no first location is made from it.
-		await service(app, ShopDetailsService).update(
-			ShopDetailsWrite.parse({
-				legalName: 'Test Textiles',
-				gstin: WB,
-				address: '12 Jessore Road',
-				city: 'Barasat',
-				pin: '700124',
-			}),
-			OWNER_ID,
-			{ canEdit: true },
-		);
 		await service(app, LedgerService).setUpBooks(OWNER_ID);
 		await books.load();
 		expect(books.ledgerNamed('Stock in transit')).toBeTruthy();
@@ -238,7 +223,7 @@ describe.skipIf(!canRun())('stock transfers within a State and between States: t
 					sku: CATALOGUE.tant.sku,
 					quantity: 100,
 					unitCostINR: 1_000,
-					receivedOn: '2026-04-01',
+					receivedOn: '2026-03-31',
 					note: '',
 				},
 				{
@@ -246,7 +231,7 @@ describe.skipIf(!canRun())('stock transfers within a State and between States: t
 					sku: CATALOGUE.banarasi.sku,
 					quantity: 10,
 					unitCostINR: 9_000,
-					receivedOn: '2026-04-01',
+					receivedOn: '2026-03-31',
 					note: '',
 				},
 				{
@@ -254,7 +239,7 @@ describe.skipIf(!canRun())('stock transfers within a State and between States: t
 					sku: CATALOGUE.kurta.sku,
 					quantity: 30,
 					unitCostINR: 2_000,
-					receivedOn: '2026-04-01',
+					receivedOn: '2026-03-31',
 					note: '',
 				},
 			],

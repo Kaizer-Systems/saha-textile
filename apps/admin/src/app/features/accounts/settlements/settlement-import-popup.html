@@ -44,22 +44,28 @@
 			<label
 				class="form-label-title"
 				for="stl_which"
+				id="stl_which_label"
 			>
 				{{ 'counter_which' | transloco }}
 			</label>
-			<select
-				class="form-select"
+			<select2
+				class="custom-select keep-case"
 				id="stl_which"
-				[ngModel]="methodRowId()"
-				(ngModelChange)="pickProvider($event)"
+				ariaLabelledby="stl_which_label"
+				[value]="methodRowId()"
+				(update)="pickProvider($any($event.value))"
 			>
-				<option value="">{{ kind() === 'gateway' ? ('stl_other_provider' | transloco) : '—' }}</option>
+				<ng-option
+					value=""
+					[label]="kind() === 'gateway' ? ('stl_other_provider' | transloco) : '—'"
+				/>
 				@for (p of providers(); track p.id) {
-				<option [value]="p.id">
-					{{ p.path.join(' › ') }}{{ p.merchantId ? ' · MID ' + p.merchantId : '' }}
-				</option>
+				<ng-option
+					[value]="p.id"
+					[label]="p.path.join(' › ') + (p.merchantId ? ' · MID ' + p.merchantId : '')"
+				/>
 				}
-			</select>
+			</select2>
 		</div>
 		} @if (typesName()) {
 		<div class="col-md-3">
@@ -81,40 +87,56 @@
 			<label
 				class="form-label-title"
 				for="stl_store"
+				id="stl_store_label"
 			>
 				{{ 'store' | transloco }}
 			</label>
-			<select
-				class="form-select"
+			<select2
+				class="custom-select keep-case"
 				id="stl_store"
-				[ngModel]="locationId()"
-				(ngModelChange)="locationId.set($event)"
+				ariaLabelledby="stl_store_label"
+				[value]="locationId()"
+				(update)="locationId.set($any($event.value))"
 			>
-				<option value="">—</option>
+				<ng-option
+					value=""
+					label="—"
+				/>
 				@for (l of storeChoices(); track l.id) {
-				<option [value]="l.id">{{ l.name }}</option>
+				<ng-option
+					[value]="l.id"
+					[label]="l.name"
+				/>
 				}
-			</select>
+			</select2>
 		</div>
 		}
 		<div class="col-md-3">
 			<label
 				class="form-label-title"
 				for="stl_bank"
+				id="stl_bank_label"
 			>
 				{{ 'stl_bank' | transloco }}
 			</label>
-			<select
-				class="form-select"
+			<select2
+				class="custom-select keep-case"
 				id="stl_bank"
-				[ngModel]="bankAccountId()"
-				(ngModelChange)="bankAccountId.set($event)"
+				ariaLabelledby="stl_bank_label"
+				[value]="bankAccountId()"
+				(update)="bankAccountId.set($any($event.value))"
 			>
-				<option value="">—</option>
+				<ng-option
+					value=""
+					label="—"
+				/>
 				@for (a of accounts.data()?.items ?? []; track a.id) {
-				<option [value]="a.id">{{ a.shortName }}</option>
+				<ng-option
+					[value]="a.id"
+					[label]="a.shortName"
+				/>
 				}
-			</select>
+			</select2>
 			@if (defaultBank() && bankAccountId() === defaultBank()) {
 			<small class="text-muted d-block">{{ 'stl_paid_into_default' | transloco: { gateway: provider() } }}</small>
 			}
@@ -142,45 +164,60 @@
 			<label
 				class="form-label-title"
 				for="stl_date_format"
+				id="stl_date_format_label"
 			>
 				{{ 'bank_columns_date_format' | transloco }}
 			</label>
-			<select
-				class="form-select"
+			<select2
+				class="custom-select keep-case"
 				id="stl_date_format"
-				[ngModel]="dateFormat()"
-				(ngModelChange)="dateFormat.set($event)"
+				ariaLabelledby="stl_date_format_label"
+				[value]="dateFormat()"
+				(update)="dateFormat.set($any($event.value))"
 			>
 				@for (f of dateFormats; track f) {
-				<option [value]="f">{{ f }}</option>
+				<ng-option
+					[value]="f"
+					[label]="f"
+				/>
 				}
-			</select>
+			</select2>
 		</div>
 		@for (field of fields(); track field) {
 		<div class="col-md-3">
 			<label
 				class="form-label-title"
 				[for]="'stl_col_' + field"
+				[id]="'stl_col_' + field + '_label'"
 			>
 				{{ 'stl_field_' + field | transloco }}
 			</label>
-			<select
-				class="form-select"
+			<select2
+				class="custom-select keep-case"
 				[id]="'stl_col_' + field"
-				[ngModel]="columns()[field] === null ? '' : '' + columns()[field]"
-				(ngModelChange)="setColumn(field, $event)"
+				[ariaLabelledby]="'stl_col_' + field + '_label'"
+				[value]="columns()[field] === null ? '' : '' + columns()[field]"
+				(update)="setColumn(field, $any($event.value))"
 			>
-				<option value="">—</option>
+				<ng-option
+					value=""
+					label="—"
+				/>
 				@for (h of heading(); track $index) {
-				<option [value]="'' + $index">{{ h || ('bank_column_n' | transloco: { n: $index + 1 }) }}</option>
+				<ng-option
+					[value]="'' + $index"
+					[label]="h || ('bank_column_n' | transloco: { n: $index + 1 })"
+				/>
 				}
-			</select>
+			</select2>
 		</div>
 		}
 	</div>
 	<small class="text-muted d-block">
 		{{ 'stl_rows_read' | transloco: { count: read().rows.length } }} @if (read().problems.length) {
 		<span class="text-danger">{{ 'stl_rows_skipped' | transloco: { rows: read().problems.join(', ') } }}</span>
+		} @if (waiting(); as payouts) {
+		<span class="text-danger">{{ 'stl_payouts_wait' | transloco: { payouts } }}</span>
 		}
 	</small>
 	} } @case ('check') {

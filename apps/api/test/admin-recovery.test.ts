@@ -1,7 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { LibphonenumberPhoneCodes } from '@saha-textile/adapters-geo';
 import { AuthService } from '../src/auth/auth.service';
 import { pendingMessagesInMemory } from './pending-messages-copy';
+
+/** What a step hands to the saves made in it. */
+const STEP = { step: 'one' };
 
 /**
  * Admin password recovery start.
@@ -15,7 +19,7 @@ function buildService(authState: unknown, consumed: unknown = null) {
 	const resets = {
 		create: vi.fn().mockResolvedValue(undefined),
 		consume: vi.fn().mockResolvedValue(consumed),
-		findByHash: vi.fn().mockResolvedValue(null),
+		findByHash: vi.fn().mockResolvedValue(consumed),
 	};
 	const notifications = { send: vi.fn().mockResolvedValue({ status: 'sent' }) };
 	const otps = { upsertActive: vi.fn() };
@@ -32,6 +36,7 @@ function buildService(authState: unknown, consumed: unknown = null) {
 		reservePinAttempt: vi.fn().mockResolvedValue(1),
 	};
 	const authPort = { hashPassword: vi.fn().mockResolvedValue('$argon2id$hash'), verifyPassword: vi.fn() };
+	const sessions = { revokeAllForUser: vi.fn().mockResolvedValue(1) };
 
 	const service = new AuthService(
 		{
@@ -51,6 +56,9 @@ function buildService(authState: unknown, consumed: unknown = null) {
 		{} as never,
 		notifications as never,
 		pendingMessagesInMemory().repository,
+		{ withTransaction: async (work: (context: object) => Promise<unknown>) => work(STEP) } as never,
+		sessions as never,
+		new LibphonenumberPhoneCodes(),
 	);
 
 	/** Asks for a reset and waits for what follows the answer: the account is looked up after the request is answered. */
@@ -58,7 +66,7 @@ function buildService(authState: unknown, consumed: unknown = null) {
 		await service.queueAdminPasswordReset('operator');
 		await vi.waitFor(() => expect(adminAuth.findAuthStateByIdentifier).toHaveBeenCalledTimes(1));
 	};
-	return { service, recover, resets, notifications, otps, customerAuth, adminAuth, authPort };
+	return { service, recover, resets, notifications, otps, customerAuth, adminAuth, authPort, sessions };
 }
 
 const ADMIN = { id: 'user_admin', email: 'Operator@Example.com', role: 'admin', status: 'active' };
@@ -129,7 +137,7 @@ describe('AuthService.completePasswordReset audience binding', () => {
 		await expect(service.completePasswordReset('tok', 'a-long-enough-password', 'admin')).resolves.toEqual({
 			userId: 'user_admin',
 		});
-		expect(adminAuth.setPasswordHash).toHaveBeenCalledWith('user_admin', '$argon2id$hash');
+		expect(adminAuth.setPasswordHash).toHaveBeenCalledWith('user_admin', '$argon2id$hash', STEP);
 	});
 
 	it('refuses a storefront token presented to the admin surface, and changes nothing', async () => {
@@ -157,10 +165,11 @@ describe('PIN revalidation after a privileged reset', () => {
 	const pinned = { ...ADMIN, pinHash: '$argon2id$pin', pinLockedUntil: null, pinRevalidationRequiredAt: null };
 
 	it('records the suspension without deleting the PIN', async () => {
-		const { service, adminAuth } = buildService(pinned);
-		await service.requirePinRevalidation('user_admin');
+		const { service, adminAuth, sessions } = buildService(pinned, ADMIN_TOKEN_ROW);
+		await service.completePasswordReset('tok', 'a-long-enough-password', 'admin');
 
-		expect(adminAuth.setPinRevalidationRequired).toHaveBeenCalledTimes(1);
+		expect(adminAuth.setPinRevalidationRequired).toHaveBeenCalledExactlyOnceWith('user_admin', expect.any(String));
+		expect(sessions.revokeAllForUser).toHaveBeenCalledTimes(1);
 		// The hash is kept: the owner decision is an auditable state change, not a silent
 		// credential deletion. Clearing it here would destroy the operator's second login
 		// method with no record of why.

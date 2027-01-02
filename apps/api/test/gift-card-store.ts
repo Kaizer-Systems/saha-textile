@@ -20,6 +20,7 @@ import { vi } from 'vitest';
 import { GiftCardCodes } from '../src/gift-cards/gift-card-codes';
 import { GiftCardsService } from '../src/gift-cards/gift-cards.service';
 import { dateRulesOver } from './date-rules-memory';
+import { waitingMessagesInMemory } from './waiting-messages-copy';
 
 const toPaise = (rupees: number): number => Math.round(rupees * 100);
 
@@ -207,6 +208,8 @@ export class MemoryGiftCards implements GiftCardRepository {
 		return this.entries.find((entry) => entry.key === key) ?? null;
 	}
 	async insertEntry(entry: GiftCardEntry): Promise<GiftCardEntry> {
+		// The database's unique key.
+		if (this.entries.some((row) => row.key === entry.key)) throw new Error('duplicate_gift_card_entry');
 		this.entries.push(entry);
 		return entry;
 	}
@@ -444,10 +447,11 @@ export function giftCardHarness(
 		sendCard: vi.fn(async () => true),
 		remind: vi.fn(async (): Promise<'sent' | GiftCardReminderStop> => 'sent'),
 	};
-	const queue = { schedule: vi.fn(async () => undefined), cancel: vi.fn(async () => undefined) };
+	const queue = { schedule: vi.fn(async () => undefined) };
 	const log = { append: vi.fn(async () => undefined), nameOf: vi.fn(async () => 'Owner Name') };
 	const journal = { balancesAt: vi.fn(async (): Promise<Record<string, number>> => ({ led_gc: -500_000 })) };
 	const codes = new GiftCardCodes(CODE_CONFIG);
+	const waiting = waitingMessagesInMemory();
 	const service = new GiftCardsService(
 		store,
 		{ withTransaction: (fn: (context: unknown) => unknown) => fn({ session: 'tx' }) } as never,
@@ -459,12 +463,16 @@ export function giftCardHarness(
 		log as never,
 		orderRepo as never,
 		paymentRepo as never,
-		{ findById: vi.fn(async (id: string) => customers.get(id) ?? null) } as never,
+		{
+			findById: vi.fn(async (id: string) => customers.get(id) ?? null),
+			findManyByIds: vi.fn(async (ids: readonly string[]) => ids.flatMap((id) => customers.get(id) ?? [])),
+		} as never,
 		journal as never,
 		options.notices === false ? null : (notices as never),
 		options.queue === false ? null : (queue as never),
 		null,
 		dateRulesOver(),
+		waiting.service,
 	);
 	return {
 		service,
@@ -483,5 +491,6 @@ export function giftCardHarness(
 		journal,
 		codes,
 		customers,
+		waiting,
 	};
 }

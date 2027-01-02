@@ -8,6 +8,7 @@ import { Select2 } from 'ng-select2-component';
 
 import { Params } from '@data-access/interfaces/core.interface';
 import { ITableClickedAction, ITableConfig } from '@data-access/interfaces/table.interface';
+import { codedRefusalKey } from '@data-access/services/error.service';
 import { RedirectRow, RedirectService } from '@data-access/services/redirect.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { Button } from '@shared/ui/button/button';
@@ -62,12 +63,13 @@ export class Redirect {
 	readonly reasons = translatedOptions(() => [{ value: '', key: 'all' }, ...REDIRECT_REASONS]);
 	readonly reasonFilter = signal('');
 	private search = '';
+	/** The row the form was filled from, as it read then. */
+	private made: RedirectRow | null = null;
 
 	readonly form = this.fb.nonNullable.group({
 		sourcePath: ['', Validators.required],
 		statusCode: ['301', Validators.required],
 		targetPath: [''],
-		reason: ['manual', Validators.required],
 	});
 
 	/** The rows left by the search and the filter. */
@@ -107,13 +109,13 @@ export class Redirect {
 				if (!encoded) return;
 				const row = rows.find((item) => item.sourcePath === decodeURIComponent(encoded));
 				if (!row) return;
+				this.made = row;
 				// A row the system wrote keeps its path; only where it leads can change.
 				if (AUTOMATIC_REASONS.has(row.reason)) this.form.controls.sourcePath.disable();
 				this.form.patchValue({
 					sourcePath: row.sourcePath,
 					statusCode: String(row.statusCode),
 					targetPath: row.targetPath ?? '',
-					reason: row.reason,
 				});
 			},
 			error: () => this.found.set([]),
@@ -163,14 +165,15 @@ export class Redirect {
 				sourcePath: value.sourcePath,
 				statusCode: Number(value.statusCode) === 410 ? 410 : Number(value.statusCode) === 302 ? 302 : 301,
 				targetPath: Number(value.statusCode) === 410 ? undefined : value.targetPath,
-				reason: value.reason,
+				// Under another old address it is a new row.
+				expectedUpdatedAt: (this.made?.sourcePath === value.sourcePath && this.made.updatedAt) || null,
 			})
 			.subscribe({
 				next: () => {
 					this.error.set(null);
 					void this.router.navigate(['/redirect']);
 				},
-				error: () => this.error.set('redirect_rejected'),
+				error: (error: unknown) => this.error.set(codedRefusalKey(error) ?? 'redirect_rejected'),
 			});
 	}
 

@@ -1,13 +1,15 @@
 import { expect, test } from '@playwright/test';
 
-import { AdminApi, type Json } from './business-setup';
+import { addDays, addMonths } from '../packages/core-domain/src/days/days';
+
+import { AdminApi, ensureShopDetails, type Json } from './business-setup';
 import { calendar, dayCell, dayInWords, indianDay, openCalendar, pickDay, tamper, turnTo } from './date-box';
 import { ADMIN, ADMIN_STATE } from './support';
 
 /**
  * The date rules (Part 9) on the shop's own plans and rules: a promotional gift card's last day, a season of one year,
- * a holiday in the payroll rules, a location's hours, and the year of a tax declaration. Each is picked on its screen,
- * changed by hand in the page, and sent by a script, which is refused by name.
+ * a holiday in the payroll rules, a location's hours and the year of a tax declaration. Each is
+ * picked on its screen, changed by hand in the page, and sent by a script, which is refused by name.
  */
 
 const run = Date.now().toString(36);
@@ -17,15 +19,17 @@ const tag = run.replace(/\d/g, (digit) => 'abcdefghij'[Number(digit)] as string)
 const FAR = '2062-08-15';
 
 interface Refusal {
-	issues: { code: string; path: string; params: Record<string, unknown> }[];
+	error: { issues: { code: string; path: (string | number)[]; params: Record<string, unknown> }[] };
 }
 const listOf = (rows: Json[] | { items: Json[] }): Json[] => (Array.isArray(rows) ? rows : rows.items);
-const issueOf = ({ body }: { body: unknown }) => (body as Refusal).issues[0];
+const issueOf = ({ body }: { body: unknown }) => (body as Refusal).error.issues[0];
 
 test.use({ storageState: ADMIN_STATE });
 
 test.describe('The days of cards, seasons and payroll rules', () => {
-	test('a promotional card works from today on, on the day picked and no other', async ({ page }) => {
+	test('a promotional card works from today on, for at most 36 months, on the day picked and no other', async ({
+		page,
+	}) => {
 		const api = new AdminApi(page.request);
 		await page.goto(`${ADMIN}/gift-cards`);
 		await page.locator('#gc_issue_promo').click();
@@ -42,6 +46,13 @@ test.describe('The days of cards, seasons and payroll rules', () => {
 		await openCalendar(page, lastDay);
 		// Nothing lies before today: the calendar turns no further back than this month.
 		await expect(calendar(page).locator('.ngb-dp-arrow button').first()).toBeDisabled();
+		// Nor after the longest a sold card can last; the line under the days says both.
+		const furthest = addMonths(indianDay(), 36);
+		const line = calendar(page).locator('p[aria-live="polite"]');
+		await expect(line).toContainText(`to ${dayInWords(furthest).slice(5)}`);
+		await expect(line).toContainText('(up to 36 months ahead).');
+		await turnTo(page, furthest);
+		await expect(calendar(page).locator('.ngb-dp-arrow button').last()).toBeDisabled();
 		await page.keyboard.press('Escape');
 		const picked = indianDay(30);
 		await pickDay(page, lastDay, picked);
@@ -58,7 +69,16 @@ test.describe('The days of cards, seasons and payroll rules', () => {
 		});
 		expect([script.status, issueOf(script)]).toMatchObject([
 			400,
-			{ code: 'gift_card_expiry_past', path: 'expiresOn', params: { first: indianDay() } },
+			{ code: 'gift_card_expiry_past', path: ['expiresOn'], params: { first: indianDay() } },
+		]);
+		const beyond = await api.try('POST', '/admin/gift-cards/promotional', {
+			amountINR: 100,
+			reason: 'A day too far',
+			expiresOn: addDays(furthest, 1),
+		});
+		expect([beyond.status, issueOf(beyond)]).toMatchObject([
+			400,
+			{ code: 'date_beyond_own_limit', path: ['expiresOn'], params: { last: furthest } },
 		]);
 	});
 
@@ -88,7 +108,10 @@ test.describe('The days of cards, seasons and payroll rules', () => {
 		const season = { from: indianDay(), to: FAR, everyYear: false };
 		const occasion = { name: { en: `${name} far` }, kind: 'any_time', live: false };
 		const script = await api.try('POST', '/admin/gift-card-designs/occasions', { ...occasion, season });
-		expect([script.status, issueOf(script)]).toMatchObject([400, { code: 'date_beyond_horizon' }]);
+		expect([script.status, issueOf(script)]).toMatchObject([
+			400,
+			{ code: 'date_beyond_horizon', path: ['season', 'to'], params: { sent: FAR } },
+		]);
 	});
 
 	test('a holiday in the payroll rules lies between their first day and the end of next year', async ({ page }) => {
@@ -109,10 +132,23 @@ test.describe('The days of cards, seasons and payroll rules', () => {
 		await expect(years.last()).toHaveText(String(nextYear));
 		await turnTo(page, `${nextYear}-12-31`);
 		await (await dayCell(page, `${nextYear}-12-31`)).locator('.custom-day').click();
+		await expect(day).toHaveValue(dayInWords(`${nextYear}-12-31`));
 		await tamper(page, `#pr_holiday_day_${before}`, FAR);
 		await popup.locator(`#pr_holiday_name_${before}`).fill('Year end');
-		await expect(day).toHaveValue(dayInWords(`${nextYear}-12-31`));
-		// Left unsaved: a new version would date the payroll of every other spec.
+		// What the page sends says which day it holds. It never reaches the API: a new version would date the payroll of
+		// every other spec.
+		let sent: Json | null = null;
+		await page.route('**/admin/payroll/rules', (route) => {
+			if (route.request().method() !== 'POST') return route.fallback();
+			sent = route.request().postDataJSON() as Json;
+			return route.abort();
+		});
+		await popup.locator('.modal-footer .btn-theme').click();
+		await expect.poll(() => sent).not.toBeNull();
+		const [state] = (sent as unknown as Json)['states'] as Json[];
+		expect((state?.['holidays'] as Json[]).slice(before)).toMatchObject([
+			{ day: `${nextYear}-12-31`, name: 'Year end' },
+		]);
 
 		const versions = await api.ok<Json[]>('GET', '/admin/payroll/rules');
 		const { id: _id, builtIn: _own, createdBy: _by, createdAt: _at, ...rules } = versions.at(-1) as Json;
@@ -132,7 +168,7 @@ test.describe('The days of cards, seasons and payroll rules', () => {
 			400,
 			{
 				code: 'date_beyond_next_year',
-				path: `states.0.holidays.${at}.day`,
+				path: ['states', '0', 'holidays', String(at), 'day'],
 				params: { first: indianDay(), last: `${nextYear}-12-31` },
 			},
 		]);
@@ -152,6 +188,9 @@ test.describe('The days of cards, seasons and payroll rules', () => {
 			address: '11/1A, K.B. Bose Road',
 			city: 'Barasat',
 			pin: '700124',
+			// Added switched off, so nothing in the shop changes: a second active location puts everyone on All locations,
+			// where each payment taken at the same moment, or later, asks at which of them it is.
+			active: false,
 		};
 		const made = await api.ok('POST', '/admin/locations', { ...place, hours });
 		const saved = async () => {
@@ -161,18 +200,19 @@ test.describe('The days of cards, seasons and payroll rules', () => {
 		await page.goto(`${ADMIN}/setting/locations/${String(made['id'])}`);
 		await page.locator('#location_tab_hours').click();
 		const list = (id: string) => page.locator(`select2#${id}`);
-		const row = (time: string) =>
-			page.locator('.select2-results__option').filter({ hasText: new RegExp(`^\\s*${time}\\s*$`) });
+		// The rows of one list: those of the other stand in the page as well.
+		const rows = (id: string) => page.locator(`[id^="${id}-option-"]`);
+		const row = (id: string, time: string) => rows(id).filter({ hasText: new RegExp(`^\\s*${time}\\s*$`) });
 		await list('location_from_1').locator('.select2-selection').click();
-		await row('10:30 am').click();
+		await row('location_from_1', '10:30 am').click();
 		await expect(list('location_from_1')).toContainText('10:30 am');
 		// To begins a quarter of an hour after From. What the page's HTML is made to say is not what is picked.
 		await list('location_to_1').locator('.select2-selection').click();
-		await expect(page.locator('.select2-results__option').first()).toHaveText(/^\s*10:45 am\s*$/);
-		await row('8:30 pm').evaluate((shown) => {
+		await expect(rows('location_to_1').first()).toHaveText(/^\s*10:45 am\s*$/);
+		await row('location_to_1', '8:30 pm').evaluate((shown) => {
 			shown.textContent = '3:07 am';
 		});
-		await row('3:07 am').click();
+		await row('location_to_1', '3:07 am').click();
 		await expect(list('location_to_1')).toContainText('8:30 pm');
 		await page.locator('#location_save').click();
 		const picked = [{ day: 1, open: true, from: '10:30', to: '20:30' }];
@@ -183,14 +223,13 @@ test.describe('The days of cards, seasons and payroll rules', () => {
 			hours: [{ day: 1, open: true, from: '20:30', to: '10:30' }],
 			expectedUpdatedAt: (await saved())['updatedAt'],
 		});
-		expect(script.status).toBe(400);
-		expect(JSON.stringify(script.body)).toContain('location_problem:closes_too_early');
-		expect((await saved())['hours']).toEqual(picked);
-		await api.ok('POST', `/admin/locations/${String(made['id'])}/active`, { active: false });
+		expect([script.status, issueOf(script)]).toMatchObject([400, { code: 'closes_too_early' }]);
+		expect(await saved()).toMatchObject({ active: false, hours: picked });
 	});
 
 	test('a script can’t declare tax for a year far ahead, nor for one long over', async ({ page }) => {
 		const api = new AdminApi(page.request);
+		await ensureShopDetails(api);
 		const [place] = listOf(await api.ok<Json[]>('GET', '/admin/locations'));
 		const people = async () => listOf(await api.ok<Json[]>('GET', '/admin/payroll/employees')).length;
 		const before = await people();
@@ -209,7 +248,7 @@ test.describe('The days of cards, seasons and payroll rules', () => {
 			expect([year, script.status, issueOf(script)]).toMatchObject([
 				year,
 				400,
-				{ code, path: 'taxDeclarations.0.year' },
+				{ code, path: ['taxDeclarations', '0', 'year'] },
 			]);
 		}
 		expect(await people()).toBe(before);

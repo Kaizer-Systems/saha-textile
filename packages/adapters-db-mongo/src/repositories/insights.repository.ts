@@ -3,6 +3,7 @@ import {
 	CreditNoteLine,
 	DEFAULT_INSIGHT_DEMAND_WEIGHTS,
 	type I18nString,
+	type LocationPlace,
 	type InsightBoard,
 	type InsightBuilderDimension,
 	type InsightConditionGroup,
@@ -63,6 +64,8 @@ import {
 	type SaleTaxLocation,
 	type SaleTaxRegistration,
 	type SaleTaxSetup,
+	type TransactionContext,
+	withDetailsOf,
 } from '@saha-textile/core-domain';
 
 import { toOrder } from '../mappers';
@@ -97,21 +100,25 @@ import {
 	SearchQueryAggregateModel,
 	SentStockAlertModel,
 	ShipmentModel,
-	ShopDetailsModel,
 	ShopEventModel,
 	StockAlertModel,
 	SupplierModel,
 	TaxInvoiceModel,
 	WishlistItemModel,
 } from '../models/index';
-import { BillParcelsModel } from '../models/bill-parcels.model';
+import { BillParcelRowModel, BillParcelsModel } from '../models/bill-parcels.model';
 import { MongoTransactionManager, sessionFrom } from '../transaction-manager';
 import { MongoCompanyRepository } from './company.repository';
 import { MongoAccountsTemplateRepository, MongoTemplateInstallRepository } from './ledger.repository';
 import { orderChanged } from './insight-order-changes';
 import { readCustomerMapFacts } from './insights-customer-map';
 import { globeContext } from './insights-globe.repository';
+import { LOCATION_NAME_FIELDS, type NamedLocation, nameOfLocation } from './location.repository';
+import { MongoShopDetailsRepository } from './purchasing.repository';
 import { MongoShippingRuleRepository } from './shipping.repository';
+
+/** A read or write joins a transaction only when the caller hands its context over (see `role.repository.ts`). */
+const within = (context?: TransactionContext) => (context ? sessionFrom(context) : undefined);
 
 /** The rule set of GST rates by HSN and SAC (K's RS-HSN-RATES). */
 const HSN_RATES_SET = 'RS-HSN-RATES';
@@ -243,6 +250,8 @@ const PAID_PAYMENT_STATES = ['received', 'partRefunded', 'refunded'];
 const DAY_MS = 86_400_000;
 /** The most cost layers and purchase entries one builder read walks. */
 const STOCK_FACT_LIMIT = 200_000;
+/** So many orders are asked about in one query, whatever number the slice has. */
+const ORDERS_AT_ONCE = 1_000;
 const PURCHASE_FACT_LIMIT = 50_000;
 /** What stock and purchases read of a variant and its product. */
 const GOODS_VARIANT_FIELDS = { productId: 1, optionSelections: 1, priceINR: 1, salePriceINR: 1 };
@@ -407,7 +416,7 @@ interface VariantRow {
 	sku: string;
 	optionSelections?: Array<{ attributeCode: string; termCode: string }>;
 	taxProfile?: { hsnCode?: string | null } | null;
-	stock?: { quantity?: number };
+	stock?: { quantity?: number; held?: number; reserved?: number };
 }
 interface CostLayerRow {
 	variantId: string;
@@ -499,13 +508,16 @@ export class MongoInsightsRepository implements InsightsRepository {
 	 * be rewritten is first put on the list of changed orders, and the list is then worked off (`rewriteListed`).
 	 *
 	 * - `changed` (every two minutes, and before a page that finds the summaries older than that) works the list off.
-	 *   Each store adds an order to it in the same write that changes its money or goods (`orderChanged`), so nothing is
-	 *   found by comparing saved times: a write that commits late shows its row late, and no copy's clock is read.
+	 *   Each store adds an order to it in the same write that changes its money or goods (`orderChanged`), and a move of a
+	 *   category adds the orders that sold from it (`categoriesMoved`), so nothing is found by comparing saved times: a
+	 *   write that commits late shows its row late, and no copy's clock is read.
 	 * - `recent` (nightly) first lists every order placed or saved in the look-back days and every paid order with no
 	 *   rows at all: the net under a write that did not list its order.
 	 * - `all` first lists every order.
 	 *
-	 * The nightly run and `all` also remove the rows of orders that no longer exist.
+	 * The nightly run and `all` also remove the rows of orders that no longer exist. A change of the settings the rows are
+	 * written with asks for every order in the step that saves it (`saveSettings`): whichever refresh runs next lists
+	 * them, so a server that stops after the save leaves no row written the old way.
 	 */
 	async refresh(input: {
 		mode: InsightRefreshMode;
@@ -517,9 +529,16 @@ export class MongoInsightsRepository implements InsightsRepository {
 			await this.listOrders({ $or: [{ createdAt: { $gte: since } }, { updatedAt: { $gte: since } }] });
 			await this.listMissing();
 		}
-		if (input.mode === 'all') await this.listOrders({});
+		const { everyOrderFor } = await this.refreshRecord();
+		if (input.mode === 'all' || everyOrderFor) await this.listOrders({});
+		// Listed now. Settings saved meanwhile ask again, under their own revision.
+		if (everyOrderFor)
+			await InsightSettingModel.updateOne(
+				{ _id: 'refresh', everyOrderFor },
+				{ $unset: { everyOrderFor: '' } },
+			).exec();
 		if (input.mode !== 'changed') await this.dropGone();
-		const done = await this.rewriteListed(await this.categoryPaths(), input.settings);
+		const done = await this.rewriteListed(input.settings);
 		await InsightSettingModel.updateOne(
 			{ _id: 'refresh' },
 			{ $set: { refreshedAt: input.now.toISOString() } },
@@ -539,10 +558,7 @@ export class MongoInsightsRepository implements InsightsRepository {
 	 * meanwhile, for a change the reading may have missed, was not among those read and stays for the next round. A
 	 * refresh that stops half-way has saved whole batches only, and the rest are still listed.
 	 */
-	private async rewriteListed(
-		categories: Map<string, string[]>,
-		settings: InsightSettings,
-	): Promise<{ orders: number; rows: number }> {
+	private async rewriteListed(given: InsightSettings): Promise<{ orders: number; rows: number }> {
 		let orders = 0;
 		let rows = 0;
 		for (;;) {
@@ -559,7 +575,10 @@ export class MongoInsightsRepository implements InsightsRepository {
 			)
 				.lean<InsightOrderChangeRow[]>()
 				.exec();
-			const written = await this.rewrite(listed, categories, settings);
+			// Read after the list: an order listed because the settings changed is rewritten with the changed ones, also by a
+			// refresh that began before the change.
+			const stored = await this.settings();
+			const written = await this.rewrite(listed, stored.revision > given.revision ? stored : given);
 			if (!written) continue;
 			orders += written.orders;
 			rows += written.rows;
@@ -638,10 +657,16 @@ export class MongoInsightsRepository implements InsightsRepository {
 	}
 
 	async refreshState(): Promise<InsightRefreshState> {
+		const { watermark, refreshedAt } = await this.refreshRecord();
+		return { watermark: watermark ?? null, refreshedAt: refreshedAt ?? null };
+	}
+
+	/** What the refreshes keep about themselves; `everyOrderFor` is the settings' revision every order is still to follow. */
+	private async refreshRecord(): Promise<Partial<InsightRefreshState> & { everyOrderFor?: number }> {
 		const doc = await InsightSettingModel.findById('refresh')
-			.lean<{ watermark?: string | null; refreshedAt?: string | null }>()
+			.lean<Partial<InsightRefreshState> & { everyOrderFor?: number }>()
 			.exec();
-		return { watermark: doc?.watermark ?? null, refreshedAt: doc?.refreshedAt ?? null };
+		return doc ?? {};
 	}
 
 	private async categoryPaths(): Promise<Map<string, string[]>> {
@@ -679,18 +704,29 @@ export class MongoInsightsRepository implements InsightsRepository {
 			// Only the fields the rule reads, so one incomplete record never stops every row from being made again.
 			LocationModel.find(
 				{},
-				{ stateCode: 1, gstRegistrationId: 1, active: 1, warehouse: 1, shipsOnline: 1, createdAt: 1 },
+				{
+					stateCode: 1,
+					gstRegistrationId: 1,
+					active: 1,
+					warehouse: 1,
+					shipsOnline: 1,
+					createdAt: 1,
+					places: 1,
+				},
 			)
-				.lean<Array<Omit<SaleTaxLocation, 'id'> & { _id: string }>>()
+				.lean<Array<Omit<SaleTaxLocation, 'id'> & { _id: string; places?: LocationPlace[] }>>()
 				.exec(),
 			GstRegistrationModel.find({}, { gstin: 1, stateCode: 1, terms: 1, lut: 1 })
 				.lean<Array<Omit<SaleTaxRegistration, 'id'> & { _id: string }>>()
 				.exec(),
-			ShopDetailsModel.findById('shop', { gstin: 1 }).lean<{ gstin?: string }>().exec(),
+			new MongoShopDetailsRepository().get(),
 			new MongoShippingRuleRepository().getSettings(),
 		]);
 		return saleTaxSetup({
-			locations: locations.map(({ _id, ...location }) => ({ ...location, id: _id })),
+			locations: locations.map(({ _id, places, ...location }) => ({
+				...withDetailsOf(location, places, new Date()),
+				id: _id,
+			})),
 			registrations: registrations.map(({ _id, ...registration }) => ({ ...registration, id: _id })),
 			shopGstin: shop?.gstin,
 			shipping,
@@ -704,7 +740,6 @@ export class MongoInsightsRepository implements InsightsRepository {
 	 */
 	private async rewrite(
 		listed: readonly InsightOrderChangeRow[],
-		categories: Map<string, string[]>,
 		settings: InsightSettings,
 	): Promise<{ orders: number; rows: number; again: number } | null> {
 		const replaced = [...new Set(listed.map((row) => row.orderId))];
@@ -723,10 +758,12 @@ export class MongoInsightsRepository implements InsightsRepository {
 		];
 		const customers = await this.customersOf(paid, replaced);
 		// Owner lock (12 Dec 2026): a line with no invoice yet takes the dated rate list's GST, never a fixed 5%.
-		const [gstRates, taxSetup, categoryHsn] = await Promise.all([
+		const [gstRates, taxSetup, categoryHsn, categories] = await Promise.all([
 			this.gstRates(),
 			this.taxSetup(),
 			this.categoryHsnCodes(),
+			// After the list too: a move of a category lists the orders that sold from it.
+			this.categoryPaths(),
 		]);
 		const [products, variants, layers, payments, firsts, returns, notes, taxInvoices] = await Promise.all([
 			ProductModel.find({ _id: { $in: productIds } }, { soldBy: 1, hsnCode: 1, categoryIds: 1, attributes: 1 })
@@ -767,7 +804,17 @@ export class MongoInsightsRepository implements InsightsRepository {
 			// Issued credit notes only: a draft gives nothing back yet, and a cancelled note nets off by leaving.
 			CreditNoteModel.find(
 				{ orderId: { $in: ids }, status: 'issued' },
-				{ status: 1, kind: 1, reason: 1, date: 1, orderId: 1, debitNoteId: 1, lines: 1, courierClaim: 1 },
+				{
+					status: 1,
+					kind: 1,
+					commercial: 1,
+					reason: 1,
+					date: 1,
+					orderId: 1,
+					debitNoteId: 1,
+					lines: 1,
+					courierClaim: 1,
+				},
 			)
 				.lean<Array<Omit<InsightCreditNote, 'id' | 'lines'> & { _id: string; lines?: unknown[] }>>()
 				.exec(),
@@ -1358,10 +1405,10 @@ export class MongoInsightsRepository implements InsightsRepository {
 				return Object.fromEntries(rows.filter((row) => row.name).map((row) => [row._id, row.name as string]));
 			}
 			case 'location': {
-				const docs = await LocationModel.find({ _id: { $in: list } }, { name: 1, shortCode: 1 })
-					.lean<Array<{ _id: string; name?: string; shortCode: string }>>()
+				const docs = await LocationModel.find({ _id: { $in: list } }, LOCATION_NAME_FIELDS)
+					.lean<NamedLocation[]>()
 					.exec();
-				return Object.fromEntries(docs.map((doc) => [doc._id, doc.name ?? doc.shortCode]));
+				return Object.fromEntries(docs.map((doc) => [doc._id, nameOfLocation(doc)]));
 			}
 			case 'ledger': {
 				const docs = await LedgerModel.find({ _id: { $in: list } }, { name: 1 })
@@ -1380,17 +1427,17 @@ export class MongoInsightsRepository implements InsightsRepository {
 		}
 	}
 
-	async swatches(keys: readonly string[]): Promise<Record<string, string>> {
+	async swatches(keys: readonly string[]): Promise<Record<string, string[]>> {
 		if (!keys.length) return {};
 		const list = [...keys];
 		const docs = await AttributeDefinitionModel.find({ 'terms.code': { $in: list } }, { terms: 1 })
 			.sort({ code: 1 })
-			.lean<Array<{ terms: Array<{ code: string; hex?: string | null }> }>>()
+			.lean<Array<{ terms: Array<{ code: string; hex?: string | null; moreHex?: string[] }> }>>()
 			.exec();
-		const out: Record<string, string> = {};
+		const out: Record<string, string[]> = {};
 		for (const doc of docs)
-			for (const term of doc.terms)
-				if (term.hex && list.includes(term.code) && !out[term.code]) out[term.code] = term.hex;
+			for (const { code, hex, moreHex = [] } of doc.terms)
+				if (hex && list.includes(code) && !out[code]) out[code] = [hex, ...moreHex];
 		return out;
 	}
 
@@ -1543,6 +1590,9 @@ export class MongoInsightsRepository implements InsightsRepository {
 			const main = product.categoryIds?.[0];
 			const leads = lead.get(variant._id);
 			const soldBy = product.soldBy ?? 'piece';
+			// Only tracked variants are read above, so each one has its stock.
+			const stock = variant.stock as NonNullable<VariantRow['stock']>;
+			const onHand = stock.quantity ?? 0;
 			return [
 				{
 					productId: variant.productId,
@@ -1552,7 +1602,8 @@ export class MongoInsightsRepository implements InsightsRepository {
 					soldBy,
 					onSale: variant.status === 'live' && product.status === 'live',
 					categoryPath: main ? (categories.get(main) ?? [main]) : [],
-					inStock: billedUnits(Number(variant.stock?.quantity ?? 0), soldBy),
+					inStock: billedUnits(onHand, soldBy),
+					freeToSell: billedUnits(onHand - (stock.held ?? 0) - (stock.reserved ?? 0), soldBy),
 					onOrder: billedUnits(onOrder.get(variant._id) ?? 0, soldBy),
 					leadDays: leads ? leads.reduce((a, b) => a + b, 0) / leads.length : null,
 					supplier: supplierOf.get(variant._id) ?? null,
@@ -2010,33 +2061,50 @@ export class MongoInsightsRepository implements InsightsRepository {
 	}
 
 	async courierBilled(slice: InsightSlice): Promise<{ orders: number; amount: number }> {
-		// A parcel is billed in its order's month or a later one.
-		const links = await BillParcelsModel.find(
-			{ month: { $gte: slice.range.from.slice(0, 7) } },
-			{ expenseBillId: 1, 'rows.orderId': 1, 'rows.amountINR': 1 },
-		)
-			.lean<Array<{ expenseBillId: string; rows?: Array<{ orderId?: string | null; amountINR: number }> }>>()
-			.exec();
-		const posted = new Set(
-			(
-				await ExpenseBillModel.distinct('_id', {
-					_id: { $in: links.map((link) => link.expenseBillId) },
-					status: 'posted',
-				}).exec()
-			).map(String),
-		);
-		const billed = new Map<string, number>();
-		for (const link of links)
-			if (posted.has(link.expenseBillId))
-				for (const row of link.rows ?? [])
-					if (row.orderId) billed.set(row.orderId, (billed.get(row.orderId) ?? 0) + row.amountINR);
-		if (!billed.size) return { orders: 0, amount: 0 };
 		const inSlice = await AnalyticsDailyAggregateModel.aggregate<{ _id: string }>([
 			{ $match: sliceMatch('sales', slice) },
 			{ $group: { _id: '$dims.orderId' } },
 		]).exec();
-		const amounts = inSlice.flatMap((row) => billed.get(row._id) ?? []);
-		return { orders: amounts.length, amount: amounts.reduce((total, amount) => total + amount, 0) };
+		const billed = new Map<string, number>();
+		for (let at = 0; at < inSlice.length; at += ORDERS_AT_ONCE) {
+			const some = inSlice.slice(at, at + ORDERS_AT_ONCE).map((order) => order._id);
+			const charged = await BillParcelRowModel.aggregate<{
+				_id: { orderId: string; expenseBillId: string; listId: string | null };
+				paise: number;
+			}>([
+				{ $match: { orderId: { $in: some } } },
+				{
+					$group: {
+						_id: { orderId: '$orderId', expenseBillId: '$expenseBillId', listId: '$listId' },
+						paise: { $sum: '$amountPaise' },
+					},
+				},
+			]).exec();
+			const bills = [...new Set(charged.map((each) => each._id.expenseBillId))];
+			// A parcel is billed in its order's month or a later one.
+			const links = await BillParcelsModel.find(
+				{ expenseBillId: { $in: bills }, mode: 'itemised', month: { $gte: slice.range.from.slice(0, 7) } },
+				{ expenseBillId: 1, listId: 1 },
+			)
+				.lean<Array<{ expenseBillId: string; listId: string | null }>>()
+				.exec();
+			const posted = new Set<unknown>(
+				await ExpenseBillModel.distinct('_id', { _id: { $in: bills }, status: 'posted' }).exec(),
+			);
+			// Of a bill's rows only those of the list that counts stand, and the parcels picked by hand.
+			const listOf = new Map(
+				links.flatMap((link) =>
+					posted.has(link.expenseBillId) ? [[link.expenseBillId, link.listId] as const] : [],
+				),
+			);
+			for (const { _id: by, paise } of charged) {
+				const list = listOf.get(by.expenseBillId);
+				if (list === undefined || (by.listId !== null && by.listId !== list)) continue;
+				billed.set(by.orderId, (billed.get(by.orderId) ?? 0) + paise);
+			}
+		}
+		const paise = [...billed.values()].reduce((total, amount) => total + amount, 0);
+		return { orders: billed.size, amount: paise / 100 };
 	}
 
 	async stockFacts(roles: InsightSettings['attributeRoles']): Promise<InsightFact[]> {
@@ -2058,9 +2126,7 @@ export class MongoInsightsRepository implements InsightsRepository {
 			)
 				.lean<Array<{ _id: string; supplierId: string }>>()
 				.exec(),
-			LocationModel.find({}, { name: 1, shortCode: 1 })
-				.lean<Array<{ _id: string; name?: string; shortCode: string }>>()
-				.exec(),
+			LocationModel.find({}, LOCATION_NAME_FIELDS).lean<NamedLocation[]>().exec(),
 		]);
 		const variantById = new Map(variants.map((variant) => [variant._id, variant]));
 		const products = await ProductModel.find(
@@ -2072,7 +2138,7 @@ export class MongoInsightsRepository implements InsightsRepository {
 		const productById = new Map(products.map((product) => [product._id, product]));
 		const supplierOfInvoice = new Map(invoices.map((invoice) => [invoice._id, invoice.supplierId]));
 		const suppliers = await this.supplierNames([...new Set(supplierOfInvoice.values())]);
-		const placeName = new Map(places.map((place) => [place._id, place.name ?? place.shortCode]));
+		const placeName = new Map(places.map((place) => [place._id, nameOfLocation(place)]));
 		return layers.map((layer) => {
 			const variant = variantById.get(layer.variantId);
 			const productId = variant?.productId ?? null;
@@ -2215,8 +2281,11 @@ export class MongoInsightsRepository implements InsightsRepository {
 
 	/* ----- settings ----- */
 
-	async settings(): Promise<InsightSettings> {
-		const doc = await InsightSettingModel.findById('settings').lean<Record<string, unknown>>().exec();
+	async settings(context?: TransactionContext): Promise<InsightSettings> {
+		const doc = await InsightSettingModel.findById('settings')
+			.session(within(context) ?? null)
+			.lean<Record<string, unknown>>()
+			.exec();
 		return InsightSettings.parse({
 			seasons: [],
 			attributeRoles: { fabric: null, colour: null, occasion: null },
@@ -2231,11 +2300,29 @@ export class MongoInsightsRepository implements InsightsRepository {
 		});
 	}
 
-	async saveSettings(input: SaveInsightSettingsRequest, by: string, at: Date): Promise<InsightSettings> {
-		const current = await this.settings();
+	async saveSettings(
+		input: SaveInsightSettingsRequest,
+		by: string,
+		at: Date,
+		context?: TransactionContext,
+	): Promise<InsightSettings> {
+		const current = await this.settings(context);
 		if (current.revision !== input.revision) throw new InsightStaleRevisionError();
 		const next = { ...input, revision: current.revision + 1, updatedAt: at.toISOString(), updatedBy: by };
-		await InsightSettingModel.updateOne({ _id: 'settings' }, { $set: next }, { upsert: true }).exec();
+		await InsightSettingModel.updateOne(
+			{ _id: 'settings' },
+			{ $set: next },
+			{ upsert: true, session: within(context) },
+		).exec();
+		// Kinds and fabric, colour and occasion are written into every row: asked for here, done by the next refresh.
+		const written = ({ kindLevel, attributeRoles }: Pick<InsightSettings, 'kindLevel' | 'attributeRoles'>) =>
+			JSON.stringify([kindLevel, attributeRoles.fabric, attributeRoles.colour, attributeRoles.occasion]);
+		if (written(next) !== written(current))
+			await InsightSettingModel.updateOne(
+				{ _id: 'refresh' },
+				{ $set: { everyOrderFor: next.revision } },
+				{ upsert: true, session: within(context) },
+			).exec();
 		return InsightSettings.parse(next);
 	}
 
@@ -2252,6 +2339,7 @@ export class MongoInsightsRepository implements InsightsRepository {
 
 	async note(id: string): Promise<(Omit<InsightNote, 'mine'> & { createdById: string }) | null> {
 		const doc = await InsightNoteModel.findById(id)
+			.session(sessionFrom() ?? null)
 			.lean<Omit<InsightNote, 'mine' | 'id'> & { _id: string; createdById: string }>()
 			.exec();
 		if (!doc) return null;
@@ -2261,7 +2349,7 @@ export class MongoInsightsRepository implements InsightsRepository {
 
 	async addNote(note: Omit<InsightNote, 'mine'> & { createdById: string }): Promise<void> {
 		const { id, ...rest } = note;
-		await InsightNoteModel.create({ _id: id, ...rest });
+		await InsightNoteModel.create([{ _id: id, ...rest }], { session: sessionFrom() });
 	}
 
 	async deleteNote(id: string): Promise<boolean> {
@@ -2281,6 +2369,7 @@ export class MongoInsightsRepository implements InsightsRepository {
 
 	async chart(id: string): Promise<Omit<InsightSavedChart, 'mine'> | null> {
 		const doc = await InsightChartModel.findById(id)
+			.session(sessionFrom() ?? null)
 			.lean<Omit<InsightSavedChart, 'mine' | 'id'> & { _id: string }>()
 			.exec();
 		if (!doc) return null;
@@ -2308,7 +2397,7 @@ export class MongoInsightsRepository implements InsightsRepository {
 			createdAt: existing?.createdAt ?? at.toISOString(),
 			updatedAt: at.toISOString(),
 		};
-		await InsightChartModel.updateOne({ _id: id }, { $set: doc }, { upsert: true }).exec();
+		await InsightChartModel.updateOne({ _id: id }, { $set: doc }, { upsert: true, session: sessionFrom() }).exec();
 		return { ...doc, id };
 	}
 
@@ -2329,6 +2418,7 @@ export class MongoInsightsRepository implements InsightsRepository {
 
 	async board(id: string): Promise<(Omit<InsightBoard, 'mine' | 'home'> & { homeFor: string[] }) | null> {
 		const doc = await InsightBoardModel.findById(id)
+			.session(sessionFrom() ?? null)
 			.lean<Omit<InsightBoard, 'mine' | 'home' | 'id'> & { _id: string; homeFor?: string[] }>()
 			.exec();
 		if (!doc) return null;
@@ -2336,7 +2426,12 @@ export class MongoInsightsRepository implements InsightsRepository {
 		return { ...board, homeFor: homeFor ?? [], id: _id };
 	}
 
-	async saveBoard(
+	/** One step: the board, and each other board that was home to somebody who takes this one. */
+	saveBoard(...board: Parameters<InsightsRepository['saveBoard']>): ReturnType<InsightsRepository['saveBoard']> {
+		return new MongoTransactionManager().withTransaction(() => this.writeBoard(...board));
+	}
+
+	private async writeBoard(
 		id: string,
 		input: Omit<SaveInsightBoardRequest, 'home'> & { homeFor: string[] },
 		owner: { id: string; name: string },
@@ -2357,12 +2452,13 @@ export class MongoInsightsRepository implements InsightsRepository {
 			createdAt: existing?.createdAt ?? at.toISOString(),
 			updatedAt: at.toISOString(),
 		};
-		await InsightBoardModel.updateOne({ _id: id }, { $set: doc }, { upsert: true }).exec();
+		await InsightBoardModel.updateOne({ _id: id }, { $set: doc }, { upsert: true, session: sessionFrom() }).exec();
 		// One home board per person: taking a board as home lets go of any other.
 		for (const person of input.homeFor)
 			await InsightBoardModel.updateMany(
 				{ _id: { $ne: id }, homeFor: person },
 				{ $pull: { homeFor: person } },
+				{ session: sessionFrom() },
 			).exec();
 		return { ...doc, id };
 	}

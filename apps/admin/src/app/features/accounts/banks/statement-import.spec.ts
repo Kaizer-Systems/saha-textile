@@ -366,7 +366,7 @@ describe('matching the columns and checking the lines (BA5, BA6)', () => {
 		(fixture.nativeElement.querySelector('#bank_columns_next') as HTMLButtonElement).click();
 		await settle(fixture);
 		expect(saveLayout).toHaveBeenCalledWith(
-			expect.objectContaining({ id: null, name: 'HDFC Bank CSV', skipRows: 2 }),
+			expect.objectContaining({ id: null, name: 'HDFC Bank CSV', skipRows: 2, expectedUpdatedAt: null }),
 		);
 		expect(preview).toHaveBeenCalledWith('bank_1', { layoutId: 'lay_9', rows: HDFC_ROWS });
 		expect([page.step(), page.openingPaise(), page.closingPaise(), page.already()]).toEqual([
@@ -478,7 +478,8 @@ describe('matching the columns and checking the lines (BA5, BA6)', () => {
 	});
 
 	it('names an unsaved file’s layout after its type, and a file with no account name plainly', async () => {
-		const saveLayout = vi.fn((write: Record<string, unknown>) => of({ ...layout(), ...write }));
+		const updatedAt = '2026-12-30T06:00:00.000Z';
+		const saveLayout = vi.fn((write: Record<string, unknown>) => of({ ...layout(), ...write, updatedAt }));
 		const harness = mountPage(StatementImportPage, {
 			one: vi.fn(() => of(undefined)),
 			layouts: vi.fn(() => of([])),
@@ -497,7 +498,10 @@ describe('matching the columns and checking the lines (BA5, BA6)', () => {
 		expect(saveLayout).toHaveBeenCalledWith(expect.objectContaining({ name: 'CSV' }));
 		page.layoutName.set('My layout');
 		await page.next();
-		expect(saveLayout).toHaveBeenLastCalledWith(expect.objectContaining({ name: 'My layout' }));
+		// The second Next saves over the first one's.
+		expect(saveLayout).toHaveBeenLastCalledWith(
+			expect.objectContaining({ name: 'My layout', expectedUpdatedAt: updatedAt }),
+		);
 	});
 });
 

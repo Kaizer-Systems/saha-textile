@@ -6,6 +6,7 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbTooltip } from '@ng-bootstrap/ng-bootstrap';
 import { phoneCodesFor, splitPhone as readPhone, type CountryLists } from '@saha-textile/core-domain/countries';
+import { lostCodeOf } from '@saha-textile/http-transport';
 import { Select2 } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
@@ -26,13 +27,17 @@ import { SocialSignIn } from '@shared/ui/social-sign-in/social-sign-in';
 import { translatedBreadcrumb } from '@shared/util/breadcrumb-i18n';
 import { refusedCountry } from '@shared/util/country-rows';
 import { phoneCodeOptions } from '@shared/util/phone-code-options';
+import { typedPhone } from '@shared/util/typed-phone';
 import { englishLetters } from '@shared/validators/english-letters';
 import { CustomValidators } from '@shared/validators/password-match';
+import { phoneDigits } from '@shared/validators/phone-digits';
 
 import type { ActivationReadResponse } from '@saha-textile/contracts';
 
 /** Owner lock: minimum 12 characters for storefront and admin alike. */
 const PASSWORD_MIN_LENGTH = 12;
+/** The longest password the API takes. */
+const PASSWORD_MAX_LENGTH = 256;
 
 /** The API's answer when it holds no sign-up for this browser any more. */
 const SIGNUP_ENDED = 'signup_expired';
@@ -269,11 +274,15 @@ export class Register {
 				// collect-at-checkout lock was superseded by `DEC-SIGNUP-VERIFICATION`, because
 				// every account carrying two proven channels is what makes recovery robust and
 				// disconnecting a social login safe.
-				phone: new FormControl('', [Validators.required, Validators.pattern(/^[0-9]*$/)]),
+				phone: new FormControl('', [Validators.required, phoneDigits]),
 				country_code: new FormControl('91'),
 				// Mirrors the server policy so the failure is visible before a round trip. The
 				// server remains the authority — this validator is convenience only.
-				password: new FormControl('', [Validators.required, Validators.minLength(PASSWORD_MIN_LENGTH)]),
+				password: new FormControl('', [
+					Validators.required,
+					Validators.minLength(PASSWORD_MIN_LENGTH),
+					Validators.maxLength(PASSWORD_MAX_LENGTH),
+				]),
 				password_confirmation: new FormControl('', [Validators.required]),
 			},
 			{ validator: CustomValidators.MatchValidator('password', 'password_confirmation') },
@@ -302,13 +311,16 @@ export class Register {
 			this.form.get(field)?.disable({ emitEvent: false });
 		const password = this.form.get('password');
 		const confirmation = this.form.get('password_confirmation');
-		password?.setValidators([Validators.minLength(PASSWORD_MIN_LENGTH)]);
+		password?.setValidators([Validators.minLength(PASSWORD_MIN_LENGTH), Validators.maxLength(PASSWORD_MAX_LENGTH)]);
 		confirmation?.clearValidators();
 		password?.updateValueAndValidity({ emitEvent: false });
 		confirmation?.updateValueAndValidity({ emitEvent: false });
 	}
 
-	/** Asks what the activation link shows. Opening it changes nothing; a bad link goes home with the toast. */
+	/**
+	 * Asks what the activation link shows. Opening it changes nothing; a bad link goes home with the toast. When no answer
+	 * came, nothing is known about the link: the page stays and says so, and opens it again when it is loaded again.
+	 */
 	async readActivationLink(): Promise<void> {
 		const token = this.activationToken();
 		if (!token) return this.leaveActivation('link_invalid');
@@ -318,7 +330,9 @@ export class Register {
 			this.form.patchValue({ name: view.displayName ?? '', email: view.email ?? '' });
 			if (view.phone) this.showPhone(view.phone);
 		} catch (error) {
-			await this.leaveActivation(refusalCode(error, 'link_invalid'));
+			const lost = lostCodeOf(error);
+			if (lost) this.refusal.set(lost);
+			else await this.leaveActivation(refusalCode(error, 'link_invalid'));
 		}
 	}
 
@@ -623,12 +637,25 @@ export class Register {
 		this.form.patchValue(split);
 	}
 
+	/** Sign Up stays off while the password is short, so the line under its box says why. */
+	get passwordTooShort(): boolean {
+		const box = this.form.controls['password'];
+		return box.touched && !!box.errors?.['minlength'];
+	}
+
+	/** And a password longer than the API takes: said, never cut short. */
+	get passwordTooLong(): boolean {
+		const box = this.form.controls['password'];
+		return box.touched && !!box.errors?.['maxlength'];
+	}
+
 	get passwordMatchError() {
 		return this.form.getError('mismatch') && this.form.get('password_confirmation')?.touched;
 	}
 
 	/**
-	 * E.164 for the API; the picker holds the dial code separately from the digits.
+	 * E.164 for the API; the picker holds the dial code separately from the digits. The server reads the number of its
+	 * country from it and answers with that, which the box then shows.
 	 *
 	 * `getRawValue`, not `value`: a disabled control is absent from `value`, and this screen
 	 * disables controls the server has locked. Reading `value` would silently send an empty
@@ -636,7 +663,9 @@ export class Register {
 	 */
 	private phoneValue(): string {
 		const raw = this.form.getRawValue();
-		return `+${String(raw.country_code ?? '91')}${String(raw.phone ?? '')}`;
+		const code = String(raw.country_code ?? '91');
+		const typed = String(raw.phone ?? '');
+		return typedPhone(code, typed) ?? `+${code}${typed}`;
 	}
 
 	/** Same reasoning: a Google email is locked, and locked controls are disabled. */

@@ -24,12 +24,14 @@ import {
 	type AdminUserRepository,
 	type AdminUserRoleAssignmentRepository,
 	type MailboxAccessRepository,
+	type MailboxNews,
 	type MailboxPort,
 	type MailboxRepository,
 	type MailboxTokenStore,
 	type OAuthStateRepository,
 	type RoleRepository,
 	type SiteSettingsRepository,
+	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
 import { AccessService } from '../access/access.service';
@@ -44,6 +46,7 @@ import {
 	OAUTH_STATE_REPOSITORY,
 	ROLE_REPOSITORY,
 	SITE_SETTINGS_REPOSITORY,
+	TRANSACTION_MANAGER,
 } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { MailboxBookkeeping, MailboxSignInState } from './mailbox-support';
@@ -78,6 +81,7 @@ export class MailboxesAdminService {
 		@Inject(OAUTH_STATE_REPOSITORY) private readonly signInStates: OAuthStateRepository,
 		@Inject(APP_CONFIG) private readonly config: AppConfig,
 		private readonly books: MailboxBookkeeping,
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
 		// The one answer to "is this person an Administrator" (the role on an active account); without it, as in a
 		// unit test built by hand, nobody is.
 		@Optional()
@@ -102,7 +106,12 @@ export class MailboxesAdminService {
 		if (!(await this.isSuperAdmin(adminUserId))) throw new ForbiddenException(accountsRefusal('super_admin_only'));
 	}
 
-	async list(): Promise<{ configured: boolean; domain: string; rows: AdminMailboxRow[] }> {
+	async list(): Promise<{
+		configured: boolean;
+		domain: string;
+		contactAddress: string | null;
+		rows: AdminMailboxRow[];
+	}> {
 		const [mailboxes, contact] = await Promise.all([this.mailboxes.list(), this.contactMailboxId()]);
 		const rows = await Promise.all(
 			mailboxes.map(async (mailbox): Promise<AdminMailboxRow> => {
@@ -117,7 +126,8 @@ export class MailboxesAdminService {
 				};
 			}),
 		);
-		return { configured: this.configured, domain: this.config.mail.domain, rows };
+		const { domain, contactAddress = null } = this.config.mail;
+		return { configured: this.configured, domain, contactAddress, rows };
 	}
 
 	/**
@@ -169,28 +179,35 @@ export class MailboxesAdminService {
 		}
 		const existing = await this.mailboxes.findByAddress(grant.address);
 		const id = existing?.id ?? `mbx_${randomUUID()}`;
-		const now = new Date().toISOString();
-		await this.mailboxes.save({
-			id,
-			address: grant.address,
-			status: 'connected',
-			connectedBy: adminUserId,
-			connectedAt: now,
-			lastSyncAt: now,
-			sendAs: existing?.sendAs ?? [],
-			grantedScopes: grant.scopes,
-			revocation: null,
-		});
-		await this.tokens.put(id, grant.refreshToken);
 		const sendAs = await this.gmail
 			.listSendAs({ address: grant.address, refreshToken: grant.refreshToken })
 			.catch(() => []);
-		const saved = await this.mailboxes.save({ ...((await this.mailboxes.findById(id)) as Mailbox), sendAs });
-		await this.books.record(adminUserId, existing ? 'mailbox.reconnected' : 'mailbox.connected', id, {
-			address: saved.address,
-			missingFeatures: this.gmail.featuresMissing(grant.scopes),
+		const now = new Date().toISOString();
+		// Google is asked first: the mailbox, its key and the line are one step. A stop before it leaves the mailbox as
+		// it was, and the sign-in is made again.
+		const address = await this.transactions.withTransaction(async (context) => {
+			const saved = await this.mailboxes.save({
+				id,
+				address: grant.address,
+				status: 'connected',
+				connectedBy: adminUserId,
+				connectedAt: now,
+				lastSyncAt: now,
+				sendAs,
+				grantedScopes: grant.scopes,
+				revocation: null,
+			});
+			await this.tokens.put(id, grant.refreshToken);
+			await this.books.record(
+				adminUserId,
+				existing ? 'mailbox.reconnected' : 'mailbox.connected',
+				id,
+				{ address: saved.address, missingFeatures: this.gmail.featuresMissing(grant.scopes) },
+				context,
+			);
+			return saved.address;
 		});
-		return back({ connected: saved.address });
+		return back({ connected: address });
 	}
 
 	/**
@@ -254,7 +271,8 @@ export class MailboxesAdminService {
 	/**
 	 * The whole list for one mailbox, saved only if nobody saved since the editor loaded it (409
 	 * otherwise, and nothing changes). Every person must be an existing admin user. Each right
-	 * brings the ones it needs; a removed person loses access on their next request.
+	 * brings the ones it needs; a removed person loses access on their next request. The list and its
+	 * line in the edit log are one step: no right is given or taken without a name.
 	 */
 	async setAccess(mailboxId: string, write: MailboxAccessWrite, actor: string | null): Promise<MailboxAccessList> {
 		await this.require(mailboxId);
@@ -269,46 +287,70 @@ export class MailboxesAdminService {
 			adminUserId: entry.adminUserId,
 			rights: withNeededRights(entry.rights),
 		}));
-		const before = await this.access.listForMailbox(mailboxId);
-		const version = await this.access.replaceForMailbox(mailboxId, entries, write.version);
-		if (version === null) throw new ConflictException(accountsRefusal('mailbox_access_changed'));
 		const count = (right: MailboxAccess['rights'][number]) =>
 			entries.filter((entry) => entry.rights.includes(right)).length;
-		await this.books.record(actor, 'mailbox.access_changed', mailboxId, {
-			version,
-			people: entries.length,
-			added: entries.filter((entry) => !before.some((old) => old.adminUserId === entry.adminUserId)).length,
-			removed: before.filter((old) => !entries.some((entry) => entry.adminUserId === old.adminUserId)).length,
-			send: count('send'),
-			deleteForever: count('delete_forever'),
-			labels: count('labels'),
-			settings: count('settings'),
+		await this.transactions.withTransaction(async (context) => {
+			const before = await this.access.listForMailbox(mailboxId);
+			const version = await this.access.replaceForMailbox(mailboxId, entries, write.version);
+			if (version === null) throw new ConflictException(accountsRefusal('mailbox_access_changed'));
+			const added = entries.filter((entry) => !before.some((old) => old.adminUserId === entry.adminUserId));
+			const removed = before.filter((old) => !entries.some((entry) => entry.adminUserId === old.adminUserId));
+			await this.books.record(
+				actor,
+				'mailbox.access_changed',
+				mailboxId,
+				{
+					version,
+					people: entries.length,
+					added: added.length,
+					removed: removed.length,
+					send: count('send'),
+					deleteForever: count('delete_forever'),
+					labels: count('labels'),
+					settings: count('settings'),
+				},
+				context,
+			);
 		});
 		return this.getAccess(mailboxId);
 	}
 
-	/** Where Contact Us messages go; null stops delivery (messages wait in the database). */
-	async setContactTarget(mailboxId: string | null, actor: string | null): Promise<{ mailboxId: string | null }> {
-		if (mailboxId) {
-			const mailbox = await this.require(mailboxId);
-			if (mailbox.status !== 'connected') throw new BadRequestException(accountsRefusal('mailbox_not_connected'));
-		}
-		await this.settings.set('mailboxes.contact', { mailboxId });
-		await this.books.record(actor, 'mailbox.contact_target_changed', mailboxId, {});
-		return { mailboxId };
+	/**
+	 * Where Contact Us messages go; null for the add-only key's own address, or nowhere without that key (messages wait in
+	 * the database). The choice and its line are one step; the one that is saved already leaves no second line.
+	 */
+	setContactTarget(mailboxId: string | null, actor: string | null): Promise<{ mailboxId: string | null }> {
+		return this.transactions.withTransaction(async (context) => {
+			if (mailboxId) {
+				const mailbox = await this.require(mailboxId);
+				if (mailbox.status !== 'connected')
+					throw new BadRequestException(accountsRefusal('mailbox_not_connected'));
+			}
+			const current = (await this.settings.get('mailboxes.contact', context))?.mailboxId ?? null;
+			if (current !== mailboxId) {
+				await this.settings.set('mailboxes.contact', { mailboxId }, context);
+				await this.books.record(actor, 'mailbox.contact_target_changed', mailboxId, {}, context);
+			}
+			return { mailboxId };
+		});
 	}
 
 	/**
 	 * Stops the mailbox here first, so nobody can use it from this moment, then asks Google to
 	 * withdraw the grant. When Google confirms, the token is forgotten. When it does not, the
 	 * encrypted token is kept only so the withdrawal can be tried again, and the screen says so.
-	 * Who may open it is kept for a reconnect.
+	 * Until Google has answered the withdrawal reads as failed, so a stop in between leaves it to be tried again.
+	 * Who may open it is kept for a reconnect. Pressed again, it changes nothing that is done.
 	 */
 	async disconnect(mailboxId: string, actor: string | null): Promise<Mailbox> {
-		const mailbox = await this.require(mailboxId);
-		await this.mailboxes.save({ ...mailbox, status: 'disconnected', sendAs: [] });
-		await this.books.record(actor, 'mailbox.disconnected', mailboxId, { address: mailbox.address });
-		return this.withdraw(mailboxId, actor);
+		const off = await this.transactions.withTransaction(async (context) => {
+			const mailbox = await this.require(mailboxId);
+			if (mailbox.status === 'disconnected') return mailbox;
+			const { address } = mailbox;
+			await this.books.record(actor, 'mailbox.disconnected', mailboxId, { address }, context);
+			return this.mailboxes.save({ ...mailbox, status: 'disconnected', sendAs: [], revocation: 'failed' });
+		});
+		return off.revocation === 'failed' ? this.withdraw(off, actor) : off;
 	}
 
 	/** Tries the withdrawal at Google again after it failed. */
@@ -317,7 +359,7 @@ export class MailboxesAdminService {
 		if (mailbox.status !== 'disconnected' || mailbox.revocation !== 'failed') {
 			throw new BadRequestException(accountsRefusal('nothing_to_withdraw'));
 		}
-		return this.withdraw(mailboxId, actor);
+		return this.withdraw(mailbox, actor);
 	}
 
 	/** Re-reads the aliases after someone adds or verifies one in Gmail. */
@@ -325,15 +367,19 @@ export class MailboxesAdminService {
 		const mailbox = await this.require(mailboxId);
 		if (mailbox.status === 'disconnected') throw new BadRequestException(accountsRefusal('mailbox_not_connected'));
 		const refreshToken = await this.tokens.get(mailboxId);
-		if (!refreshToken) return this.mailboxes.save({ ...mailbox, status: 'needs_reconnect' });
+		// Switched off or connected again while Google was asked: that stands, and is the answer.
+		const change = async (news: MailboxNews) =>
+			(await this.mailboxes.change(mailbox, news)) ?? this.require(mailboxId);
+		if (!refreshToken) return change({ status: 'needs_reconnect' });
 		const sendAs = await this.books.guard(mailbox, () =>
 			this.gmail.listSendAs({ address: mailbox.address, refreshToken }),
 		);
-		return this.mailboxes.save({ ...mailbox, sendAs, lastSyncAt: new Date().toISOString() });
+		return change({ sendAs, lastSyncAt: new Date().toISOString() });
 	}
 
-	private async withdraw(mailboxId: string, actor: string | null): Promise<Mailbox> {
-		const mailbox = await this.require(mailboxId);
+	/** Asks Google to withdraw the grant of a mailbox that is switched off here, then saves what it answered. */
+	private async withdraw(mailbox: Mailbox, actor: string | null): Promise<Mailbox> {
+		const mailboxId = mailbox.id;
 		const refreshToken = await this.tokens.get(mailboxId);
 		let revocation: 'done' | 'failed' = 'done';
 		if (refreshToken) {
@@ -343,10 +389,15 @@ export class MailboxesAdminService {
 				revocation = 'failed';
 			}
 		}
-		if (revocation === 'done') await this.tokens.remove(mailboxId);
-		const saved = await this.mailboxes.save({ ...mailbox, revocation });
-		await this.books.record(actor, 'mailbox.access_withdrawn', mailboxId, { outcome: revocation });
-		return saved;
+		return this.transactions.withTransaction(async (context) => {
+			// Connected again while Google was asked, or withdrawn by another press: that stands, with the key it has now.
+			const now = await this.require(mailboxId);
+			if (now.status !== 'disconnected' || now.connectedAt !== mailbox.connectedAt || now.revocation !== 'failed')
+				return now;
+			if (revocation === 'done') await this.tokens.remove(mailboxId);
+			await this.books.record(actor, 'mailbox.access_withdrawn', mailboxId, { outcome: revocation }, context);
+			return this.mailboxes.save({ ...now, revocation });
+		});
 	}
 
 	private async contactMailboxId(): Promise<string | null> {

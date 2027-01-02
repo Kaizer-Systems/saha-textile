@@ -9,8 +9,8 @@ import type {
 
 import { standingSetOffs } from '../orders/business-set-off';
 import { istDay } from '../purchasing/fiscal-year';
-import type { Rule37Bill } from './credit-moves';
-import { noteNumberKey, type BooksBill } from './gstr2b-rules';
+import { anyHead, wholeTax, type Rule37Bill } from './credit-moves';
+import { noteNumberKey, type BooksBill, type TaxHeads } from './gstr2b-rules';
 
 /**
  * How a document of ours that booked a supplier's GST reads as a bill GSTR-2B may list, and as a bill rule 37 watches.
@@ -46,15 +46,29 @@ export function purchaseBill(e: PurchaseEntry): BooksBill | null {
 }
 
 /**
- * An expense bill from a supplier with a GSTIN, with its claimable tax only, so its line never claims the blocked part.
- * It bills a service, taken as received by the bill's own day.
+ * The part of a document's tax that is never credit (s.17(5)), by head: IGST from another State, else half CGST and half
+ * SGST, a paisa over to CGST, as the claimable part is split.
+ */
+export function blockedHeads(of: { blockedTaxINR: number; interState: boolean }): TaxHeads {
+	const tax = paise(of.blockedTaxINR);
+	const half = of.interState ? 0 : Math.floor(tax / 2);
+	return { igst: of.interState ? tax : 0, cgst: of.interState ? 0 : tax - half, sgst: half };
+}
+
+/**
+ * An expense bill from a supplier with a GSTIN: its claimable tax, and the blocked part beside it, so its line in 2B is
+ * compared with all of the bill's tax and claims only what may be claimed. It bills a service, taken as received by the
+ * bill's own day.
  * One under reverse charge is marked and carries all the tax we pay on it: its line finds it and claims nothing (NB-09).
  */
 export function expenseBill(b: ExpenseBill): BooksBill | null {
 	if (!b.supplierGstin) return null;
-	const blocked = b.reverseCharge ? paise(b.blockedTaxINR) : 0;
-	const half = b.interState ? 0 : Math.floor(blocked / 2);
-	const bill: BooksBill = {
+	const claims: TaxHeads = { igst: paise(b.igstINR), cgst: paise(b.cgstINR), sgst: paise(b.sgstINR) };
+	const blocked = blockedHeads(b);
+	const whole = wholeTax({ ...claims, blocked });
+	// Blocked tax alone is still a bill the 2B may list: it is found there and claims nothing.
+	if (!anyHead(whole)) return null;
+	return {
 		entryId: b.id,
 		entryNumber: b.number ?? '',
 		supplierGstin: b.supplierGstin.toUpperCase(),
@@ -63,13 +77,10 @@ export function expenseBill(b: ExpenseBill): BooksBill | null {
 		billDate: b.billDate,
 		creditFrom: b.billDate,
 		taxable: paise(b.taxableINR),
-		igst: paise(b.igstINR) + (b.interState ? blocked : 0),
-		cgst: paise(b.cgstINR) + (b.interState ? 0 : blocked - half),
-		sgst: paise(b.sgstINR) + half,
-		...(b.reverseCharge ? { reverseCharge: true } : {}),
+		...(b.reverseCharge
+			? { ...whole, reverseCharge: true }
+			: { ...claims, ...(anyHead(blocked) ? { blocked } : {}) }),
 	};
-	// Blocked tax alone is still a bill the 2B may list: it is found there and claims nothing.
-	return paise(b.cgstINR + b.sgstINR + b.igstINR + b.blockedTaxINR) > 0 ? bill : null;
 }
 
 /**
@@ -160,6 +171,8 @@ export interface SupplierNotePair {
 	entryId: string;
 	entryNumber: string;
 	ourNote: string | null;
+	/** The part of the note's tax that was never credit (s.17(5)), so the books took none of it back; absent: none. */
+	blocked?: TaxHeads;
 }
 
 /**
@@ -192,6 +205,7 @@ export function supplierNotePairs(
 				entryId: b.id,
 				entryNumber: b.number ?? '',
 				ourNote: null,
+				...(credit.blockedTaxINR > 0 ? { blocked: blockedHeads({ ...credit, interState: b.interState }) } : {}),
 			});
 	return pairs;
 }

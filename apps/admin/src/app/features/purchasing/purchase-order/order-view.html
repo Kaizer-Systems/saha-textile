@@ -34,7 +34,7 @@
 		</div>
 	</div>
 </div>
-<div class="row g-2">
+<div class="row gx-0 gx-xxl-2 gy-2">
 	<div class="col-xxl-9">
 		<app-page-wrapper
 			[gridClass]="'col-sm-12'"
@@ -205,6 +205,8 @@
 				</table>
 			</div>
 			<p class="small text-muted mt-3 mb-0">{{ 'po_received_note' | transloco }}</p>
+			} @else { @if (activity.isLoadingError()) {
+			<app-read-failed (again)="activity.refetch()" />
 			} @else {
 			<div class="table-responsive datatable-wrapper border-table">
 				<table class="all-package theme-table no-footer table">
@@ -239,7 +241,7 @@
 							</td>
 							<td>{{ row.text }}</td>
 						</tr>
-						} @empty {
+						} @empty { @if (activity.data()) {
 						<tr>
 							<td colspan="3">
 								<div class="no-data-added">
@@ -247,11 +249,11 @@
 								</div>
 							</td>
 						</tr>
-						}
+						} }
 					</tbody>
 				</table>
 			</div>
-			}
+			} }
 		</app-page-wrapper>
 	</div>
 	<div class="col-xxl-3">
@@ -337,8 +339,12 @@
 </div>
 } @else if (query.isError()) {
 <div class="container-fluid">
+	@if (nobodyHasIt(query.error())) {
 	<div class="no-data-added">
 		<h4>{{ 'po_not_found' | transloco }}</h4>
 	</div>
+	} @else {
+	<app-read-failed (again)="query.refetch()" />
+	}
 </div>
 }

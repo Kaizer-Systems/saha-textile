@@ -241,6 +241,64 @@ export async function measureFromHeader(reader: ByteReader, kind: PhotoKind): Pr
 	}
 }
 
+/**
+ * How many pixels a photo of any kind says it has, from as much of its start as there is; null where that doesn't tell. For how
+ * much memory to keep for it, before it is downloaded: the worker measures the whole file again.
+ */
+export async function pixelsInHead(head: Uint8Array, kind: PhotoKind): Promise<number | null> {
+	switch (kind) {
+		case 'jpeg':
+			return jpegPixels(head);
+		case 'png':
+			return readU32(head, 16, false) * readU32(head, 20, false) || null;
+		case 'gif':
+			return readU16(head, 6, true) * readU16(head, 8, true) || null;
+		case 'webp':
+			return webpPixels(head);
+		case 'avif':
+		case 'heic':
+			return heifPixels(head);
+		default: {
+			const size = await measureFromHeader(bytesReader(head), kind);
+			return size && size.width * size.height;
+		}
+	}
+}
+
+/** JPEG: the frame header, after the camera's notes and the colour profile. */
+function jpegPixels(head: Uint8Array): number | null {
+	for (let at = 2; at + 9 <= head.length && head[at] === 0xff;) {
+		const marker = head[at + 1] as number;
+		// C0 to CF start a frame, but for the tables among them.
+		if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc)
+			return readU16(head, at + 5, false) * readU16(head, at + 7, false) || null;
+		at += marker === 0xff ? 1 : 2 + readU16(head, at + 2, false);
+	}
+	return null;
+}
+
+/** WebP: the canvas of an extended file, or the one picture of a lossless or ordinary one. */
+function webpPixels(head: Uint8Array): number | null {
+	const form = ascii(head, 12, 4);
+	const canvas = (at: number) => 1 + (readU32(head, at, true) & 0xffffff);
+	if (head.length < 32) return null;
+	if (form === 'VP8X') return canvas(24) * canvas(27);
+	if (form === 'VP8L') {
+		const sizes = readU32(head, 21, true);
+		return ((sizes & 0x3fff) + 1) * (((sizes >>> 14) & 0x3fff) + 1);
+	}
+	return (readU16(head, 26, true) & 0x3fff) * (readU16(head, 28, true) & 0x3fff) || null;
+}
+
+/** AVIF: the largest picture its size boxes name, each 20 bytes long; the parts it is put together from have theirs beside it. */
+function heifPixels(head: Uint8Array): number | null {
+	const text = latin1(head.subarray(0, 65536));
+	let most = 0;
+	for (let at = text.indexOf('\0\0\0\x14ispe'); at >= 0; at = text.indexOf('\0\0\0\x14ispe', at + 20))
+		most = Math.max(most, readU32(head, at + 12, false) * readU32(head, at + 16, false));
+	return most || null;
+}
+
 /** TIFF (and BigTIFF): the first picture's ImageWidth and ImageLength, turned by its Orientation tag. */
 async function tiffSize(reader: ByteReader): Promise<PhotoSize | null> {
 	const head = await reader.read(0, 16);

@@ -325,7 +325,7 @@ describe('the routes that take an asset or a month back', () => {
 		const reader = { userId: 'adm_1', reach: { see: { every: false, ids: ['loc_bar'] } } } as never;
 		expect((await c.list(reader)).map((one) => one.id)).toEqual(['a1']);
 
-		const need = (route: keyof AssetsController) =>
+		const need = (route: Exclude<keyof AssetsController, 'recurring'>) =>
 			new Reflector().get<string[]>(PERMISSIONS_KEY, AssetsController.prototype[route]);
 		for (const route of [
 			'undoMonth',

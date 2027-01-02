@@ -1,8 +1,9 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
 import { COOKIE_POLICY_VERSION } from '../apps/storefront/src/app/core/consent/cookie-catalogue';
-import { AdminApi, ensureShopMakesTaxInvoices, giveHsnAndCost, UPI_METHOD } from './business-setup';
-import { ADMIN, ADMIN_STATE, API_URL, SHOP, openDropdown, signInWithCode, typeInPicker } from './support';
+import { AdminApi, ensureShopMakesTaxInvoices, giveHsnAndCost } from './business-setup';
+import { pickBuyer, takeByUpi } from './order-steps';
+import { ADMIN, ADMIN_STATE, API_URL, SHOP, openDropdown, signInWithCode } from './support';
 import { tableFaults } from './table-columns';
 
 /**
@@ -75,9 +76,7 @@ test.describe('Split shipments (OD11)', () => {
 		// An order of two products, paid by UPI, packed.
 		await page.goto(`${ADMIN}/order/create`);
 		await page.waitForLoadState('networkidle');
-		await page.locator('app-order-buyer-card .select2-selection').click();
-		await typeInPicker(page, buyer.email);
-		await page.locator('.select2-results__option', { hasText: buyer.name }).click();
+		await pickBuyer(page, buyer.email, buyer.name);
 		const add = page.locator('app-order-product-card button.add-button:not([disabled])');
 		await add.nth(0).click();
 		await expect(page.locator('.cart-listing li')).toHaveCount(1);
@@ -85,7 +84,7 @@ test.describe('Split shipments (OD11)', () => {
 		await expect(page.locator('.cart-listing li')).toHaveCount(2);
 		await page.locator('a.payment-btn', { hasText: /checkout/i }).click();
 		await expect(page.locator('.delivery-address-box').first()).toBeVisible();
-		await page.locator(`#pay_${UPI_METHOD}`).check();
+		await takeByUpi(page);
 		await page.locator('#pay_ref_ck').fill('402112345678');
 		await page.locator('button.payment-btn').click();
 		await expect(page).toHaveURL(/\/order\/details\//);

@@ -1,13 +1,9 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
-import {
-	AdminApi,
-	ensureSahaTextileShipping,
-	ensureShopMakesTaxInvoices,
-	giveHsnAndCost,
-	UPI_METHOD,
-} from './business-setup';
-import { ADMIN, ADMIN_STATE, API_URL, openDropdown, typeInPicker } from './support';
+import { AdminApi, ensureSahaTextileShipping, ensureShopMakesTaxInvoices, giveHsnAndCost } from './business-setup';
+import { formKey } from './form-key';
+import { buyerList, pickBuyer, takeByUpi } from './order-steps';
+import { ADMIN, ADMIN_STATE, API_URL, openDropdown, pickedIn } from './support';
 
 /**
  * The admin ordering system on the real screens (orders and checkout brief, approved 2026-11-20):
@@ -34,13 +30,13 @@ async function customer(page: Page, tag: string): Promise<{ id: string; name: st
 	// A phone number belongs to one customer, so each gets its own Indian mobile (9 and nine digits).
 	const mobile = `9${String(Date.now() + tag.length * 7_919).slice(-9)}`;
 	const created = await page.request.post(`${API_URL}/admin/customers`, {
-		headers: { 'x-csrf-token': token },
+		headers: { 'x-csrf-token': token, ...formKey() },
 		data: { displayName: name, email, phone: `+91 ${mobile}`, activationChannels: ['email'] },
 	});
 	expect(created.status(), await created.text()).toBeLessThan(300);
 	const { id } = (await created.json()) as { id: string };
 	const address = await page.request.post(`${API_URL}/admin/customers/${id}/address-book`, {
-		headers: { 'x-csrf-token': token },
+		headers: { 'x-csrf-token': token, ...formKey() },
 		data: {
 			label: 'Home',
 			fullName: name,
@@ -62,10 +58,8 @@ async function customer(page: Page, tag: string): Promise<{ id: string; name: st
 async function checkoutFor(page: Page, buyer: { email: string; name: string }): Promise<void> {
 	await page.goto(`${ADMIN}/order/create`);
 	await page.waitForLoadState('networkidle');
-	await page.locator('app-order-buyer-card .select2-selection').click();
-	await typeInPicker(page, buyer.email);
-	await page.locator('.select2-results__option', { hasText: buyer.name }).click();
-	await expect(page.locator('app-order-buyer-card .select2-selection')).toContainText(buyer.name);
+	await pickBuyer(page, buyer.email, buyer.name);
+	await expect(pickedIn(buyerList(page))).toContainText(buyer.name);
 	await page.locator('app-order-product-card button.add-button:not([disabled])').first().click();
 	await expect(page.locator('.cart-listing li')).toHaveCount(1);
 	await page.locator('a.payment-btn', { hasText: /checkout/i }).click();
@@ -102,13 +96,33 @@ async function moveTo(page: Page, status: string, fill?: () => Promise<void>): P
 
 /**
  * The newest History row (the page lists the newest first). History is a list: when and who, what happened, and a
- * chip for each message the customer got with it.
+ * chip for each message that went to the customer with it, or is still to go.
  */
 const newestHistory = (page: Page) =>
 	page
 		.locator('.card-body', { has: page.locator('h5', { hasText: /^\s*History\s*$/ }) })
 		.locator(':scope > ul > li')
 		.first();
+
+/** What each channel is called on a message's chip. */
+const CHANNEL_NAMES: Record<string, string> = { email: 'Email', sms: 'SMS' };
+
+/**
+ * The channels the newest entry has a message for. This stack has no service that sends any, so each one never went:
+ * its chip says so, in amber (the developer, 2 Jan 2027).
+ */
+async function newestMessages(page: Page): Promise<string[]> {
+	const orderId = new URL(page.url()).pathname.split('/').at(-1) ?? '';
+	const { order } = await new AdminApi(page.request).ok<{
+		order: { history: { messages: { channel: string; went?: string; neverWent?: boolean }[] }[] };
+	}>('GET', `/admin/orders/${orderId}`);
+	const messages = order.history.at(-1)?.messages ?? [];
+	expect(messages.every(({ went, neverWent }) => went === 'not_sent' && neverWent)).toBe(true);
+	const chips = newestHistory(page).locator('.fm-chip');
+	await expect(chips).toHaveText(messages.map(({ channel }) => `${CHANNEL_NAMES[channel]}: Not sent`));
+	await expect(newestHistory(page).locator('.fm-chip.warn')).toHaveCount(messages.length);
+	return messages.map(({ channel }) => channel);
+}
 
 test.describe('Orders: create, take payment and move along (oc01, ck01–ck05, od05–od08, st01–st04)', () => {
 	// Each order keeps its pieces, so two at once could reach for the same last piece.
@@ -132,8 +146,8 @@ test.describe('Orders: create, take payment and move along (oc01, ck01–ck05, o
 		await checkoutFor(page, buyer);
 
 		// ck03: UPI by hand in rupees; Place stays off until the customer's reference is typed. The card is the UPI
-		// method of Settings › Payment methods, offered at the shop's location.
-		await page.locator(`#pay_${UPI_METHOD}`).check();
+		// method of Settings › Payment methods, offered where the payment is taken.
+		await takeByUpi(page);
 		await expect(page.locator('#pay_amount_ck')).not.toHaveValue('');
 		const place = page.locator('button.payment-btn');
 		await expect(place).toBeDisabled();
@@ -141,7 +155,7 @@ test.describe('Orders: create, take payment and move along (oc01, ck01–ck05, o
 		await place.click();
 		await expect(page).toHaveURL(/\/order\/details\//);
 
-		// Placed and paid; the history names the staff member and lists what the customer was told.
+		// Placed and paid; the history names the staff member and keeps the email and the SMS of this moment.
 		await expect(page.locator('body')).toContainText('Receipt RC/');
 		// The receipt voucher prints on its document format (owner, 23 Nov 2026). The test proves the button asks for
 		// this payment's receipt; the worker draws the PDF, whose content apps/api/test/record-prints.test.ts covers.
@@ -150,8 +164,7 @@ test.describe('Orders: create, take payment and move along (oc01, ck01–ck05, o
 		await page.locator('table').getByTitle('Print receipt').first().click();
 		await receipt;
 		await expect(page.locator('body')).toContainText(/Created by:\s*e2e-admin/);
-		await expect(newestHistory(page)).toContainText('Email');
-		await expect(newestHistory(page)).toContainText('SMS');
+		expect(await newestMessages(page)).toEqual(['email', 'sms']);
 		const orderNumber = ((await page.locator('body').innerText()).match(/ST-\d{4}-\d{6}/) ?? [''])[0];
 		expect(orderNumber).toMatch(/^ST-\d{4}-\d{6}$/);
 
@@ -168,7 +181,7 @@ test.describe('Orders: create, take payment and move along (oc01, ck01–ck05, o
 
 		// A quiet step tells nothing (st01).
 		await moveTo(page, 'Processing');
-		await expect(newestHistory(page)).not.toContainText('SMS');
+		expect(await newestMessages(page)).toEqual([]);
 		// Every order is checked against its stock-out note (Order to Invoice, 22 Dec 2026). Print asks for the note.
 		const note = page.locator('[id^="sn_"]');
 		await expect(note.locator('h5')).toContainText(/Stock-out note SN\//i);
@@ -205,8 +218,7 @@ test.describe('Orders: create, take payment and move along (oc01, ck01–ck05, o
 		await expect(popup).toHaveCount(0);
 		const shippedRow = newestHistory(page);
 		await expect(shippedRow).toContainText('DTDC');
-		await expect(shippedRow).toContainText('Email');
-		await expect(shippedRow).toContainText('SMS');
+		expect(await newestMessages(page)).toEqual(['email', 'sms']);
 
 		// ol04: the list finds the order by the number as an SMS writes it, without hyphens.
 		await page.goto(`${ADMIN}/order`);
@@ -234,8 +246,7 @@ test.describe('Orders: create, take payment and move along (oc01, ck01–ck05, o
 		await expect(popup).toHaveCount(0);
 		await expect(page.locator('body')).toContainText('CASH-001');
 		// od08: the receipt goes by email only; there is no SMS for it.
-		await expect(newestHistory(page)).toContainText('Email');
-		await expect(newestHistory(page)).not.toContainText('SMS');
+		expect(await newestMessages(page)).toEqual(['email']);
 	});
 
 	test('keeps an order open from the sixth payment card, and tells the customer nothing yet', async ({ page }) => {
@@ -251,6 +262,6 @@ test.describe('Orders: create, take payment and move along (oc01, ck01–ck05, o
 		await place.click();
 		await expect(page).toHaveURL(/\/order\/details\//);
 		await expect(page.locator('body')).toContainText(/Open order since/);
-		await expect(newestHistory(page)).not.toContainText('Email');
+		expect(await newestMessages(page)).toEqual([]);
 	});
 });

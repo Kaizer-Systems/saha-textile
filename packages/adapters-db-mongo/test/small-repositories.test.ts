@@ -1,6 +1,9 @@
+import { OrderStatus, PURCHASED_STORED_ORDER_STATUSES } from '@saha-textile/contracts';
+import { leftOutOf, type PurchasedOrder } from '@saha-textile/core-domain';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { connectMongo, disconnectMongo, getMongoose } from '../src/connection';
+import { toOrder } from '../src/mappers';
 import {
 	AddonTemplateModel,
 	AdminUserModel,
@@ -10,6 +13,7 @@ import {
 	ConsentEventModel,
 	CurrencyModel,
 	MediaRoleModel,
+	type OrderDoc,
 	OrderModel,
 	PendingContactChangeModel,
 	PendingSignupModel,
@@ -223,6 +227,7 @@ describe.skipIf(!hasMongoEnv())('small repositories (integration, rs0)', () => {
 				priceINR: 1,
 				fields: [],
 				sizeGuide: [],
+				updatedAt: expect.any(String),
 			});
 			expect(row(list, 'full')?.label).toEqual({ en: 'Full', bn: 'Complet' });
 			expect(row(list, 'full')?.fields).toEqual([field]);
@@ -343,8 +348,14 @@ describe.skipIf(!hasMongoEnv())('small repositories (integration, rs0)', () => {
 			await OrderModel.deleteMany({ userId: buyer });
 		});
 
+		const purchased = async () => {
+			const rows: PurchasedOrder[] = [];
+			for await (const row of repo.eachPurchased()) rows.push(row);
+			return rows;
+		};
+
 		it('lists purchased orders with their lines', async () => {
-			const rows = await repo.listPurchased();
+			const rows = await purchased();
 			expect(rows.find((row) => row.lines[0]?.productId === `${P}prod`)).toMatchObject({
 				lines: [{ productId: `${P}prod`, quantity: 2 }],
 			});
@@ -369,7 +380,7 @@ describe.skipIf(!hasMongoEnv())('small repositories (integration, rs0)', () => {
 					{ productId: `${P}gone`, quantity: 1, leftOut: [{ quantity: 1 }] },
 				],
 			});
-			const rows = await repo.listPurchased();
+			const rows = await purchased();
 			expect(rows.find((row) => row.lines[0]?.productId === `${P}cloth`)?.lines).toEqual([
 				{ productId: `${P}cloth`, quantity: 1 },
 				{ productId: `${P}stole`, quantity: 2 },
@@ -383,8 +394,45 @@ describe.skipIf(!hasMongoEnv())('small repositories (integration, rs0)', () => {
 				status: 'paid',
 				lines: [{ productId: `${P}old`, quantity: 1 }],
 			});
-			const rows = await repo.listPurchased();
+			const rows = await purchased();
 			expect(rows.find((row) => row.lines[0]?.productId === `${P}old`)?.placedAt).toBe(new Date(0).toISOString());
+		});
+
+		it('gives the same lines as reading every paid order whole, on orders of every kind', async () => {
+			const made = Array.from({ length: 60 }, (_, at) => ({
+				_id: `${P}many_${String(at).padStart(2, '0')}`,
+				orderNumber: `${P}many_${at}`,
+				status: [...OrderStatus.options, 'pending', 'processing'][at % (OrderStatus.options.length + 2)],
+				...(at % 7 ? { createdAt: new Date(Date.UTC(2026, 10, 1 + (at % 28), at % 24)) } : {}),
+				shipping: { address: { line1: 'x'.repeat(200) } },
+				...(at % 11
+					? {
+							lines: Array.from({ length: 1 + (at % 4) }, (_line, no) => ({
+								productId: no % 3 ? `${P}saree_${(at + no) % 9}` : `${P}cloth`,
+								title: { en: 'Saree' },
+								quantity: 1 + ((at + no) % 5),
+								...(no % 2 ? { leftOut: [{ quantity: 1, note: 'faulty' }, { quantity: at % 3 }] } : {}),
+							})),
+						}
+					: {}),
+			}));
+			for (const row of made) await insertRaw(OrderModel, row);
+			// As it was read until 31 Dec 2026: every paid order whole, all of them at once.
+			const docs = await OrderModel.find({ status: { $in: PURCHASED_STORED_ORDER_STATUSES } })
+				.sort({ _id: 1 })
+				.lean<OrderDoc[]>()
+				.exec();
+			const cuts = new Set((await ProductModel.distinct('_id', { soldBy: 'metre' }).exec()).map(String));
+			const whole = docs.map(toOrder).map((order) => ({
+				placedAt: order.createdAt ?? new Date(0).toISOString(),
+				lines: order.lines.flatMap(({ productId, quantity, ...line }) => {
+					const kept = quantity - leftOutOf(line);
+					return kept > 0 ? [{ productId, quantity: cuts.has(productId) ? 1 : kept }] : [];
+				}),
+			}));
+			expect(await purchased()).toEqual(whole);
+			expect(whole.length).toBeGreaterThan(20);
+			await OrderModel.deleteMany({ _id: { $in: made.map((row) => row._id) } });
 		});
 
 		it('skips a recent order that has no time at all', async () => {
@@ -548,7 +596,13 @@ describe.skipIf(!hasMongoEnv())('small repositories (integration, rs0)', () => {
 
 		it('lists public slugs and deletes', async () => {
 			expect(await repo.categorySummaries()).toEqual(expect.any(Array));
-			expect(await repo.listPublicSlugs()).toContain(`${P}filtered`.toLowerCase());
+			const slugs = await repo.listPublicSlugs();
+			expect(slugs).toContain(`${P}filtered`.toLowerCase());
+			expect(slugs).toEqual([...slugs].sort());
+			expect(await repo.countPublicSlugs()).toBe(slugs.length);
+			const at = slugs.indexOf(`${P}filtered`.toLowerCase());
+			expect(await repo.listPublicSlugs({ skip: at, limit: 1 })).toEqual([`${P}filtered`.toLowerCase()]);
+			expect(await repo.listPublicSlugs({ skip: slugs.length, limit: 5 })).toEqual([]);
 			expect(await repo.findPublicSlugBySku(`${P}filtered`)).toBe(`${P}filtered`.toLowerCase());
 			expect(await repo.findPublicSlugBySku(`${P}missing`)).toBeNull();
 			await repo.deleteById(`${P}filtered`);
@@ -804,9 +858,10 @@ describe.skipIf(!hasMongoEnv())('small repositories (integration, rs0)', () => {
 			expect(await repo.find(`/${P}plain`, 'en')).not.toHaveProperty('entityType');
 			expect(await repo.find(`/${P}entity`, 'en')).toMatchObject({ entityType: 'product', entityId: 'p1' });
 			expect(await repo.find(`/${P}plain`, 'bn')).toBeNull();
-			const indexable = (await repo.listIndexable()).map((row) => row.id);
-			expect(indexable).toContain(`${P}plain`);
-			expect(indexable).not.toContain(`${P}entity`);
+			await repo.save(route('asked', { robots: 'noindex,follow' }));
+			const notListed = (await repo.listNotIndexable()).map((row) => row.id);
+			expect(notListed).toEqual(expect.arrayContaining([`${P}entity`, `${P}asked`]));
+			expect(notListed).not.toContain(`${P}plain`);
 		});
 	});
 
@@ -815,17 +870,21 @@ describe.skipIf(!hasMongoEnv())('small repositories (integration, rs0)', () => {
 
 		it('treats an unreadable stored value as unset', async () => {
 			const spy = vi.spyOn(SiteSettingModel, 'findById').mockReturnValue({
-				lean: () => ({ exec: async () => ({ _id: 'youtube', value: { channelHandle: 5 } }) }),
+				session: () => ({
+					lean: () => ({ exec: async () => ({ _id: 'youtube', value: { channelHandle: 5 } }) }),
+				}),
 			} as never);
 			expect(await repo.get('youtube')).toBeNull();
+			// A row from before the moment was kept has none.
+			expect(await repo.stored('youtube')).toEqual({ value: null, updatedAt: null });
 			spy.mockRestore();
 		});
 
 		it('writes and reads a value, and answers null when none is stored', async () => {
 			const spy = vi.spyOn(SiteSettingModel, 'findById').mockReturnValue({
-				lean: () => ({ exec: async () => null }),
+				session: () => ({ lean: () => ({ exec: async () => null }) }),
 			} as never);
-			expect(await repo.get('youtube')).toBeNull();
+			expect(await repo.stored('youtube')).toEqual({ value: null, updatedAt: null });
 			spy.mockRestore();
 			const update = vi.spyOn(SiteSettingModel, 'updateOne').mockReturnValue({ exec: async () => ({}) } as never);
 			const value = {
@@ -839,9 +898,10 @@ describe.skipIf(!hasMongoEnv())('small repositories (integration, rs0)', () => {
 			expect(update).toHaveBeenCalledTimes(1);
 			update.mockRestore();
 			const read = vi.spyOn(SiteSettingModel, 'findById').mockReturnValue({
-				lean: () => ({ exec: async () => ({ _id: 'youtube', value }) }),
+				session: () => ({ lean: () => ({ exec: async () => ({ _id: 'youtube', value, updatedAt: date }) }) }),
 			} as never);
 			expect(await repo.get('youtube')).toMatchObject({ channelHandle: '@SahaTextile' });
+			expect((await repo.stored('youtube')).updatedAt).toBe(at);
 			read.mockRestore();
 		});
 	});

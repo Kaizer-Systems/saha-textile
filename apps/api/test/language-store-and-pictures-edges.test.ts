@@ -5,6 +5,7 @@ import { GeoModule } from '../src/geo/geo.module';
 import { LANGUAGES_MAX_AGE_MS, LANGUAGES_TOPIC, LanguageStore } from '../src/languages/language-store';
 import { clusterHarness } from './cluster-harness';
 import { EmailPicturesService } from '../src/media/email-pictures.service';
+import { mediaJobsInMemory } from './waiting-messages-copy';
 
 afterEach(() => {
 	vi.unstubAllEnvs();
@@ -91,7 +92,7 @@ describe('email pictures: the remaining cases', () => {
 		const service = new EmailPicturesService(
 			{ list: async () => rows, totals: async () => ({ count: 100, bytes: 1 }), count: async () => 100 } as never,
 			{ getUrl: (key: string) => `https://cdn.test/${key}` },
-			{ enqueue: vi.fn() } as never,
+			mediaJobsInMemory({}, {}).service,
 			{ append: vi.fn() } as never,
 			{ findById } as never,
 		);

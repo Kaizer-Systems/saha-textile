@@ -12,22 +12,26 @@ import type { PurchaseItemOption } from '@saha-textile/contracts';
 /** Whether a result can be added at all (discontinued products and bundles cannot take stock). */
 export const canTakeStock = (option: PurchaseItemOption): boolean => option.blocked === null;
 
-/** A typed code a scanner sends ends with Enter; one exact SKU or code match is picked at once. */
-export function exactMatch(options: readonly PurchaseItemOption[], typed: string): PurchaseItemOption | null {
+/** A typed code a scanner sends ends with Enter; one exact SKU or code match is picked at once, if it is one `takes` takes. */
+export function exactMatch(
+	options: readonly PurchaseItemOption[],
+	typed: string,
+	takes: (option: PurchaseItemOption) => boolean = canTakeStock,
+): PurchaseItemOption | null {
 	const code = typed.trim().toUpperCase();
 	if (!code) return null;
 	const hits = options.filter(
 		(option) => option.sku.toUpperCase() === code || option.supplierItemCode?.toUpperCase() === code,
 	);
-	if (hits.length === 1 && hits[0] && canTakeStock(hits[0])) return hits[0];
-	return options.length === 1 && options[0] && canTakeStock(options[0]) ? options[0] : null;
+	if (hits.length === 1 && hits[0] && takes(hits[0])) return hits[0];
+	return options.length === 1 && options[0] && takes(options[0]) ? options[0] : null;
 }
 
 /**
  * The one box that finds a line (p03, po02, l01): SKU, name, barcode or the supplier's own item
  * code. A barcode scanner types into it and presses Enter. Each result shows the last price paid
  * and stock on hand; a product with colours or sizes goes to the variant grid; discontinued
- * products and bundles are greyed and cannot be picked.
+ * products and bundles are greyed and cannot be picked, except that a count takes a discontinued one.
  */
 @Component({
 	selector: 'app-line-search',
@@ -42,6 +46,8 @@ export class LineSearch {
 	/** Orders search with the order's own rules (no draft products from here). */
 	readonly forOrders = input(false);
 	readonly allowDraftProduct = input(false);
+	/** For a stock count: nothing comes in, so a discontinued item, whose pieces may still be there, is taken too. */
+	readonly forCount = input(false);
 	readonly placeholder = input('line_search_placeholder');
 	readonly disabled = input(false);
 
@@ -77,15 +83,18 @@ export class LineSearch {
 			.subscribe((options) => {
 				this.searching.set(false);
 				this.results.set(options);
-				this.active.set(options.findIndex(canTakeStock));
+				this.active.set(options.findIndex(this.takes));
 				this.open.set(this.text().trim().length >= 2);
 				if (this.pendingEnter) {
 					this.pendingEnter = false;
-					const hit = exactMatch(options, this.text());
+					const hit = exactMatch(options, this.text(), this.takes);
 					if (hit) this.choose(hit);
 				}
 			});
 	}
+
+	readonly takes = (option: PurchaseItemOption): boolean =>
+		canTakeStock(option) || (this.forCount() && option.blocked === 'discontinued');
 
 	onInput(value: string): void {
 		this.text.set(value);
@@ -103,17 +112,17 @@ export class LineSearch {
 			for (let tries = 0; tries < options.length; tries += 1) {
 				next = (next + step + options.length) % options.length;
 				const option = options[next];
-				if (option && canTakeStock(option)) break;
+				if (option && this.takes(option)) break;
 			}
 			this.active.set(next);
 		} else if (event.key === 'Enter') {
 			event.preventDefault();
 			const highlighted = options[this.active()];
-			if (this.open() && highlighted && canTakeStock(highlighted)) {
+			if (this.open() && highlighted && this.takes(highlighted)) {
 				this.choose(highlighted);
 				return;
 			}
-			const hit = exactMatch(options, this.text());
+			const hit = exactMatch(options, this.text(), this.takes);
 			if (hit) this.choose(hit);
 			else this.pendingEnter = true;
 		} else if (event.key === 'Escape') {
@@ -122,7 +131,7 @@ export class LineSearch {
 	}
 
 	choose(option: PurchaseItemOption): void {
-		if (!canTakeStock(option)) return;
+		if (!this.takes(option)) return;
 		if (option.variantCount > 1) this.pickedProduct.emit(option);
 		else this.picked.emit(option);
 		this.clear();

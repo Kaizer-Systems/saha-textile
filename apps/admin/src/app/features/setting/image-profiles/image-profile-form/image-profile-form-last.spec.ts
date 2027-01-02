@@ -20,7 +20,7 @@ const query = vi.hoisted(() => ({
 }));
 vi.mock('@data-access/queries/media-profiles.queries', async (original) => ({
 	...(await original<object>()),
-	injectMediaProfileQuery: () => ({ data: query.data }),
+	injectMediaProfileQuery: () => ({ data: query.data, error: () => null }),
 }));
 vi.mock('@core/brand/brand.gateway', async (original) => ({
 	...(await original<object>()),
@@ -76,7 +76,7 @@ const setup = (
 			{ provide: NotificationService, useValue: notifier },
 			{ provide: Router, useValue: router },
 			{ provide: ActivatedRoute, useValue: { snapshot: { paramMap: new Map([['key', key]]) } } },
-			{ provide: TranslocoService, useValue: { translate: (k: string) => k } },
+			{ provide: TranslocoService, useValue: { translate: (k: string) => k, selectTranslation: () => of({}) } },
 			{ provide: NgbModal, useValue: modals },
 			{ provide: MediaUploads, useValue: uploads },
 		],

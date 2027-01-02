@@ -62,12 +62,16 @@ export class MongoCategoryPlacementRepository implements CategoryPlacementReposi
 	}
 
 	async listForCategory(categoryId: string): Promise<CategoryPlacement[]> {
-		const docs = await CategoryPlacementModel.find({ categoryId }).lean<CategoryPlacementDoc[]>().exec();
+		const docs = await CategoryPlacementModel.find({ categoryId })
+			.session(sessionFrom() ?? null)
+			.lean<CategoryPlacementDoc[]>()
+			.exec();
 		return docs.map(toPlacement);
 	}
 
 	async findCanonical(categoryId: string): Promise<CategoryPlacement | null> {
 		const doc = await CategoryPlacementModel.findOne({ categoryId, isCanonical: true })
+			.session(sessionFrom() ?? null)
 			.lean<CategoryPlacementDoc>()
 			.exec();
 		return doc ? toPlacement(doc) : null;
@@ -79,6 +83,7 @@ export class MongoCategoryPlacementRepository implements CategoryPlacementReposi
 	): Promise<CategoryPlacement[]> {
 		const docs = await CategoryPlacementModel.find({ parentCategoryId, ...statusClause(audience) })
 			.sort({ displayOrder: 1 })
+			.session(sessionFrom() ?? null)
 			.lean<CategoryPlacementDoc[]>()
 			.exec();
 		return docs.map(toPlacement);
@@ -107,9 +112,16 @@ export class MongoCategoryPlacementRepository implements CategoryPlacementReposi
 		return docs.map((doc) => doc.pathKey);
 	}
 
-	/** Everything under a placement, found by ancestor id rather than by walking levels. */
+	/**
+	 * Everything under a placement, found by ancestor id rather than by walking levels. Like the two reads above, it
+	 * reads inside the running step, so a rename after a move in the same save starts from the moved rows.
+	 */
 	async listSubtree(rootPlacementId: string, audience: CatalogAudience = 'public'): Promise<CategoryPlacement[]> {
-		const root = await CategoryPlacementModel.findById(rootPlacementId).lean<CategoryPlacementDoc>().exec();
+		const session = sessionFrom() ?? null;
+		const root = await CategoryPlacementModel.findById(rootPlacementId)
+			.session(session)
+			.lean<CategoryPlacementDoc>()
+			.exec();
 		if (!root) return [];
 
 		const docs = await CategoryPlacementModel.find({
@@ -117,6 +129,7 @@ export class MongoCategoryPlacementRepository implements CategoryPlacementReposi
 			...statusClause(audience),
 		})
 			.sort({ depth: 1, displayOrder: 1 })
+			.session(session)
 			.lean<CategoryPlacementDoc[]>()
 			.exec();
 		return docs.map(toPlacement);
@@ -134,7 +147,8 @@ export class MongoCategoryPlacementRepository implements CategoryPlacementReposi
 	}
 
 	/**
-	 * Repoints a placement and recomputes every descendant path.
+	 * Repoints a placement and recomputes every path that starts with its own. A second place of the same category, and
+	 * what stands under that one, has another path and stays where it is.
 	 *
 	 * One transactional operation, not a loop of updates: a move that failed halfway would
 	 * leave part of the tree pointing at the old path, which is both a broken menu and a
@@ -164,14 +178,17 @@ export class MongoCategoryPlacementRepository implements CategoryPlacementReposi
 			throw new Error('cycle: the new parent is a descendant of the placement being moved');
 		}
 
-		const descendants = await CategoryPlacementModel.find({ pathCategoryIds: placement.categoryId })
+		const holding = await CategoryPlacementModel.find({ pathCategoryIds: placement.categoryId })
 			.session(session ?? null)
 			.lean<CategoryPlacementDoc[]>()
 			.exec();
+		const own = placement.pathCategoryIds;
+		const descendants = holding.filter((row) => own.every((id, index) => row.pathCategoryIds[index] === id));
 
 		const basePathIds = parent ? [...parent.pathCategoryIds] : [];
 		const basePathSlugs = parent ? [...parent.pathSlugs] : [];
-		const cutIndex = placement.pathCategoryIds.indexOf(placement.categoryId);
+		// The path ends with the placed category itself.
+		const cutIndex = own.length - 1;
 
 		const moved: CategoryPlacement[] = [];
 		for (const descendant of descendants) {
@@ -279,8 +296,11 @@ const toAttributeDefinition = (doc: AttributeDefinitionDoc): AttributeDefinition
 });
 
 export class MongoAttributeDefinitionRepository implements AttributeDefinitionRepository {
-	async findByCode(code: string): Promise<AttributeDefinition | null> {
-		const doc = await AttributeDefinitionModel.findOne({ code }).lean<AttributeDefinitionDoc>().exec();
+	async findByCode(code: string, context?: TransactionContext): Promise<AttributeDefinition | null> {
+		const doc = await AttributeDefinitionModel.findOne({ code })
+			.session(sessionFrom(context) ?? null)
+			.lean<AttributeDefinitionDoc>()
+			.exec();
 		return doc ? toAttributeDefinition(doc) : null;
 	}
 
@@ -289,17 +309,36 @@ export class MongoAttributeDefinitionRepository implements AttributeDefinitionRe
 		return docs.map(toAttributeDefinition);
 	}
 
-	async save(definition: AttributeDefinition): Promise<AttributeDefinition> {
+	async save(definition: AttributeDefinition, context?: TransactionContext): Promise<AttributeDefinition> {
 		const { id, createdAt: _createdAt, updatedAt: _updatedAt, ...rest } = definition;
 		await AttributeDefinitionModel.findByIdAndUpdate(
 			id,
 			{ $set: rest },
-			{ upsert: true, setDefaultsOnInsert: true },
+			{ upsert: true, setDefaultsOnInsert: true, session: sessionFrom(context) },
 		).exec();
 		return definition;
 	}
 
-	async deleteByCode(code: string): Promise<void> {
-		await AttributeDefinitionModel.deleteOne({ code }).exec();
+	async deleteByCode(code: string, context?: TransactionContext): Promise<void> {
+		await AttributeDefinitionModel.deleteOne({ code }, { session: sessionFrom(context) }).exec();
+	}
+
+	async listByCodes(codes: readonly string[], context?: TransactionContext): Promise<AttributeDefinition[]> {
+		const docs = await AttributeDefinitionModel.find({ code: { $in: [...codes] } })
+			.sort({ code: 1 })
+			.session(sessionFrom(context) ?? null)
+			.lean<AttributeDefinitionDoc[]>()
+			.exec();
+		return docs.map(toAttributeDefinition);
+	}
+
+	async hold(codes: readonly string[], context?: TransactionContext): Promise<void> {
+		if (!codes.length) return;
+		// Nothing of the attribute itself changed, so the time of its last change stays.
+		await AttributeDefinitionModel.updateMany(
+			{ code: { $in: [...codes] } },
+			{ $inc: { claims: 1 } },
+			{ session: sessionFrom(context), timestamps: false },
+		).exec();
 	}
 }

@@ -61,10 +61,36 @@ export const Colour: Story = {
 	args: {
 		displayStyle: 'color',
 		terms: [
-			{ code: 'indigo', label: 'Indigo', price_delta: 0, image: '#2445a8' },
-			{ code: 'vermillion', label: 'Vermillion', price_delta: 150, image: '#d94832' },
-			{ code: 'lotus', label: 'Lotus', price_delta: 150, image: '#c7518a' },
+			{ code: 'indigo', label: 'Indigo', price_delta: 0, hex: '#2445a8' },
+			{ code: 'vermillion', label: 'Vermillion', price_delta: 150, hex: '#d94832' },
+			{ code: 'lotus', label: 'Lotus', price_delta: 150, hex: '#c7518a' },
 		],
 		selected: 'vermillion',
+	},
+};
+
+/** One to four colours in the same circle. */
+export const SeveralColours: Story = {
+	args: {
+		displayStyle: 'color',
+		terms: [
+			{ code: 'black', label: 'Black', price_delta: 0, hex: '#000000' },
+			{ code: 'black-green', label: 'Black and green', price_delta: 0, hex: '#000000', more_hex: ['#2e7d32'] },
+			{
+				code: 'black-green-red',
+				label: 'Black, green and red',
+				price_delta: 0,
+				hex: '#000000',
+				more_hex: ['#2e7d32', '#d32f2f'],
+			},
+			{
+				code: 'black-green-red-white',
+				label: 'Black, green, red and white',
+				price_delta: 0,
+				hex: '#000000',
+				more_hex: ['#2e7d32', '#d32f2f', '#ffffff'],
+			},
+		],
+		selected: 'black-green',
 	},
 };

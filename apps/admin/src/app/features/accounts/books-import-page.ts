@@ -20,6 +20,7 @@ import { drCr, rupees } from '@features/accounts/ledger-helpers';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { DateBox } from '@shared/ui/date-box/date-box';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 
 import type { BooksImport, ImportPreview, ImportRow, ImportSource, ImportStart } from '@saha-textile/contracts';
 
@@ -55,7 +56,7 @@ export function stillToChoose(rows: readonly ImportRow[], chosen: Readonly<Recor
  */
 @Component({
 	selector: 'app-books-import-page',
-	imports: [DateBox, PageWrapper, TranslocoModule, FormsModule, RouterLink, HasPermissionDirective],
+	imports: [DateBox, PageWrapper, TranslocoModule, FormsModule, RouterLink, HasPermissionDirective, ReadFailed],
 	templateUrl: './books-import-page.html',
 })
 export class BooksImportPage {
@@ -160,11 +161,19 @@ export class BooksImportPage {
 		const { key, params } = refusalWords(error, 'import_problem_', (word, values) =>
 			this.transloco.translate(word, values),
 		);
-		// The days a refusal names (the start day set on Settings › Company, the first entry), in the reader's words.
-		const days = Object.fromEntries(
-			Object.entries(apiIssueParams(error)).map(([name, day]) => [name, shortDate(String(day))]),
+		// The days a refusal names (the start day set on Settings › Company, the first entry) in the reader's words, and
+		// its counts as numbers are written; a name stands as it came.
+		const written = Object.fromEntries(
+			Object.entries(apiIssueParams(error)).map(([name, value]) => [
+				name,
+				typeof value === 'number'
+					? value.toLocaleString('en-IN')
+					: /^\d{4}-\d{2}-\d{2}$/.test(value)
+						? shortDate(value)
+						: value,
+			]),
 		);
-		this.notifier.showError(this.transloco.translate(key, { ...params, ...days }));
+		this.notifier.showError(this.transloco.translate(key, { ...params, ...written }));
 	}
 
 	async check(): Promise<void> {

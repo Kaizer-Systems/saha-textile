@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PayrollGateway } from '@core/accounts/payroll.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { choose, isList } from '@shared/ui/select/select.testing';
 
 import { PAYROLL_REFUSALS } from './payroll-refusals.testing';
 import {
@@ -102,7 +103,7 @@ interface Options {
 async function editing(options: Options = {}) {
 	TestBed.resetTestingModule();
 	const notifier = { showSuccess: vi.fn(), showError: vi.fn() };
-	const current = { value: options.run ?? { month: '2026-11', status: 'draft', rows: [row()] } };
+	const current = { value: options.run ?? { month: '2026-11', status: 'draft', version: 4, rows: [row()] } };
 	const gateway = {
 		run: vi.fn(() => (current.value === null ? NEVER : of(current.value))),
 		employees: vi.fn(() => of(options.employees ?? [ASHA])),
@@ -138,8 +139,11 @@ async function editing(options: Options = {}) {
 	const find = <T extends HTMLElement = HTMLInputElement>(selector: string) =>
 		fixture.nativeElement.querySelector(selector) as T | null;
 	const enter = async (box: Element | null, value: string) => {
-		(box as HTMLInputElement).value = value;
-		box?.dispatchEvent(new Event(box instanceof HTMLSelectElement ? 'change' : 'input'));
+		if (isList(box)) choose(box, value);
+		else {
+			(box as HTMLInputElement).value = value;
+			box?.dispatchEvent(new Event('input'));
+		}
 		await settle(fixture);
 	};
 	return {
@@ -370,7 +374,7 @@ describe('Edit payslip (PE1, PE2)', () => {
 		find<HTMLButtonElement>('#pe_save')?.click();
 		await new Promise((resolve) => setTimeout(resolve, 0));
 		await new Promise((resolve) => setTimeout(resolve, 0));
-		expect(gateway.editPayslip).toHaveBeenCalledWith('2026-11', 'e1', page.edits());
+		expect(gateway.editPayslip).toHaveBeenCalledWith('2026-11', 'e1', { ...page.edits(), version: 4 });
 		expect(notifier.showSuccess).toHaveBeenCalledWith('pe_saved');
 		expect(navigate).toHaveBeenCalledWith(['/payroll/runs'], { queryParams: { month: '2026-11' } });
 		gateway.editPayslip.mockReturnValueOnce(throwError(() => ({ error: { message: 'payroll_run_approved' } })));
@@ -386,16 +390,76 @@ describe('Edit payslip (PE1, PE2)', () => {
 			deductions: {},
 			reasons: { hra: 'Moved to a metro' },
 		};
-		const { page, find, current } = await editing({
-			run: { month: '2026-11', status: 'draft', rows: [row({ edits: saved })] },
+		const run = (version: number, edits: unknown) => ({
+			month: '2026-11',
+			status: 'draft',
+			version,
+			rows: [row({ edits })],
 		});
+		const { page, find, current, gateway, notifier, settle } = await editing({ run: run(4, saved) });
 		expect(page.edits()).toEqual(saved);
 		expect(page.edits()).not.toBe(saved);
 		expect(find('#pe_why_hra')?.value).toBe('Moved to a metro');
 		page.setLine('hra', 700);
-		current.value = { month: '2026-11', status: 'draft', rows: [row({ edits: { ...saved, heads: {} } })] };
-		await page.run.refetch();
+		const reads = async (next: unknown) => {
+			current.value = next;
+			await page.run.refetch();
+			await settle();
+		};
+		const sent = async () => {
+			gateway.editPayslip.mockReturnValueOnce(throwError(() => ({ error: { message: 'payroll_run_changed' } })));
+			await page.save();
+			return (gateway.editPayslip.mock.calls as unknown as [string, string, { version: number }][]).at(-1)?.[2];
+		};
+		// Somebody else edited another payslip of the run: this one's save goes over the run as it is now.
+		await reads(run(5, saved));
+		expect(await sent()).toMatchObject({ heads: { hra: 70_000 }, version: 5 });
+		// They edited this one: the save names the run the page was filled from, is refused, and what is typed stays.
+		await reads(run(6, { ...saved, heads: {} }));
+		expect(await sent()).toMatchObject({ heads: { hra: 70_000 }, version: 5 });
+		expect(notifier.showError).toHaveBeenLastCalledWith('Someone else changed this payroll. Reload the page.');
 		expect(page.edits().heads).toEqual({ hra: 70_000 });
+	});
+
+	it('saves nothing before the run is read', async () => {
+		const { page, gateway } = await editing({ gateway: { run: vi.fn(() => NEVER) } });
+		await page.save();
+		expect(gateway.editPayslip).not.toHaveBeenCalled();
+	});
+
+	it('works September 2026, when the PF ceiling rose on the 17th, in two parts as the run does', async () => {
+		const versions = [
+			version(),
+			version({ id: 'v6', from: '2026-09-17', pfWageCapPaise: 2_500_000, epsCapPaise: 208_300 }),
+		];
+		const september = (over: Record<string, unknown> = {}) =>
+			editing({
+				versions,
+				params: { month: '2026-09', employeeId: 'e1' },
+				run: { month: '2026-09', status: 'draft', rows: [row({ pfBasePaise: 1_000_000, ...over })] },
+			});
+		const all = await september();
+		expect(rulesOf(row({ pfBasePaise: 1_000_000 })).pfBasePaise).toBe(1_000_000);
+		await all.enter(all.find('#pe_line_basic'), '20000');
+		// (15,000 × 16 + 20,000 × 14) ÷ 30 = ₹17,333.33, and 12% of it.
+		expect(all.page.lines()).toMatchObject({ pfBasePaise: 1_733_333, pfEmployeePaise: 208_000, epsPaise: 144_400 });
+		// Employed from the 20th only: within the whole ₹25,000.
+		const joiner = await september({ employed: { joinedOn: '2026-09-20', leftOn: null } });
+		await joiner.enter(joiner.find('#pe_line_basic'), '20000');
+		expect(joiner.page.lines()).toMatchObject({ pfBasePaise: 2_000_000, pfEmployeePaise: 240_000 });
+		// Not in the pension scheme, as the run's row says: the same wages, and none of the share to it.
+		const outside = await september({ pensionTo: null });
+		await outside.enter(outside.find('#pe_line_basic'), '20000');
+		expect(outside.page.lines()).toMatchObject({ pfBasePaise: 1_733_333, pfEmployerPaise: 208_000, epsPaise: 0 });
+		// In the scheme to the 19th: (15,000 × 16 + 20,000 × 3) ÷ 30 = ₹10,000, and 8.33% of it.
+		const ends = await september({ pensionTo: '2026-09-19', epsWagesPaise: 500_000 });
+		await ends.enter(ends.find('#pe_line_basic'), '20000');
+		expect(ends.page.lines()).toMatchObject({
+			pfEmployerPaise: 208_000,
+			epsWagesPaise: 1_000_000,
+			epsPaise: 83_300,
+		});
+		expect(rulesOf(row({ epsWagesPaise: 500_000 })).epsWagesPaise).toBe(500_000);
 	});
 
 	it('keeps the run’s arrears, extra-day pay and welfare fund, and adds a one-off line to that payslip (payfix)', async () => {

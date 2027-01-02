@@ -150,7 +150,7 @@ function harness(
 	const ledger: LedgerEntry[] = [];
 	const reserved: number[] = [];
 	const payments: unknown[] = [];
-	const saved: Array<[string, unknown]> = [];
+	const saved: unknown[] = [];
 	const told: string[] = [];
 	const [numbered, routed]: [string[], string[]] = [[], []];
 	const svc = new AdminOrderCreateService(
@@ -167,7 +167,7 @@ function harness(
 		{
 			refuseNotOffered: async () => undefined,
 			check: async () => checked,
-			add: async (id: string, address: unknown) => void saved.push([id, address]),
+			keepFromOrder: async (...kept: unknown[]) => void saved.push(kept),
 		} as never,
 		{
 			tryCart: async () => ({
@@ -252,8 +252,9 @@ function harness(
 		{ getSettings: async () => ({ abroadPolicy: 'exportOffIndianInvoice', homeCountry: 'IN' }) } as never,
 		{ withTransaction: async (work: (context: unknown) => Promise<unknown>) => work({}) } as never,
 		{
-			plan: (_order: unknown, templates: string[]) =>
-				templates.map((template) => ({ channel: 'email' as const, template })),
+			plan: (_order: unknown, templates: string[], _earlierParcel: boolean, place: string) =>
+				templates.map((template) => ({ channel: 'email' as const, template, place })),
+			wait: async () => undefined,
 			send: async (order: { orderNumber: string }, templates: string[]) =>
 				void told.push(...templates.map((template) => `${order.orderNumber}:${template}`)),
 		} as never,
@@ -285,7 +286,7 @@ describe('create order (oc01–oc03, ck01–ck08)', () => {
 		});
 	});
 
-	it('saves a new address to the customer only when the order is placed, never on a quote', async () => {
+	it('saves a new address to the customer with the order, never on a quote, and says who added it', async () => {
 		const { svc, saved } = harness();
 		const body: AdminOrderCreate = {
 			...input({ method: 'paymentLink' }),
@@ -296,7 +297,18 @@ describe('create order (oc01–oc03, ck01–ck08)', () => {
 		await svc.quote(body, rights);
 		expect(saved).toHaveLength(0);
 		await svc.create(body, actor, rights);
-		expect(saved).toEqual([['cus_1', expect.objectContaining({ label: 'Home', isDefault: false })]]);
+		// The address as the order's own check left it, with the name it is saved by, and who places the order.
+		const delivery = expect.objectContaining({ line1: checked.line1, state: checked.state }) as unknown;
+		expect(saved).toEqual([
+			[
+				'cus_1',
+				[
+					{ choice: expect.objectContaining({ kind: 'new', saveAs: 'Home' }) as unknown, address: delivery },
+					{ choice: null, address: delivery },
+				],
+				'adm_1',
+			],
+		]);
 	});
 
 	it('tries an unsaved coupon on a real cart, line by line', async () => {
@@ -421,7 +433,7 @@ describe('create order (oc01–oc03, ck01–ck08)', () => {
 		expect(told).toEqual(['ST-2611-482190:order_confirmed']);
 		expect(order.history[0]).toMatchObject({
 			kind: 'created',
-			messages: [{ channel: 'email', template: 'order_confirmed' }],
+			messages: [{ channel: 'email', template: 'order_confirmed', place: '1' }],
 		});
 		expect(ledger[0]).toMatchObject({
 			kind: 'orderOnAccount',
@@ -507,6 +519,8 @@ describe('create order (oc01–oc03, ck01–ck08)', () => {
 						entityId: order.id,
 						metadata: { orderNumber: 'ST-2611-482190', date: TAKEN, keyedLate: 2 },
 					}),
+					// The order's own transaction.
+					{},
 				],
 			]);
 		});

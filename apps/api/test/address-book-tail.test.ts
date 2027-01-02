@@ -1,9 +1,10 @@
-import { NotFoundException } from '@nestjs/common';
+import { NotFoundException, UnauthorizedException } from '@nestjs/common';
 import type { GeoCountry } from '@saha-textile/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
 import { AdminCustomerAddressBookController } from '../src/addresses/address-book.controller';
 import { AddressBookService } from '../src/addresses/address-book.service';
+import { plainSteps } from './plain-steps';
 
 const singapore: GeoCountry = {
 	code: 'SG',
@@ -37,6 +38,7 @@ function book(added: unknown = null) {
 		} as never,
 		{ addAddress: async () => added } as never,
 		{ refuseAddress: async () => undefined },
+		plainSteps,
 	);
 }
 
@@ -77,6 +79,7 @@ describe('the address book: the last cases', () => {
 					replaceAddress: written,
 				} as never,
 				{ refuseAddress: async () => undefined },
+				plainSteps,
 			);
 		await service('active').patch('cus_1', 'adr_1', { line1: '9 Raffles Place' });
 		expect(written).toHaveBeenCalledWith(
@@ -101,12 +104,17 @@ describe('the address book: the last cases', () => {
 		const add = vi.fn();
 		const controller = (found: unknown) =>
 			new AdminCustomerAddressBookController({ add } as never, { findById: async () => found } as never);
-		await expect(controller(null).add('cus_none', address('SG') as never)).rejects.toBeInstanceOf(
+		const staff = { userId: 'adm_1' } as never;
+		await expect(controller(null).add('cus_none', address('SG') as never, staff)).rejects.toBeInstanceOf(
 			NotFoundException,
 		);
 		await expect(
-			controller({ id: 'cus_1', status: 'deleted' }).add('cus_1', address('SG') as never),
+			controller({ id: 'cus_1', status: 'deleted' }).add('cus_1', address('SG') as never, staff),
 		).rejects.toBeInstanceOf(NotFoundException);
+		// Nobody signed in: the edit log would have nobody to name.
+		await expect(
+			controller({ id: 'cus_1', status: 'active' }).add('cus_1', address('SG') as never, undefined),
+		).rejects.toBeInstanceOf(UnauthorizedException);
 		expect(add).not.toHaveBeenCalled();
 	});
 });

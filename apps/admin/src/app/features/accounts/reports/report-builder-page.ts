@@ -6,6 +6,7 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom, map } from 'rxjs';
 
 import { refusalSentence, refusalWords } from '@core/accounts/books-refusal';
@@ -29,11 +30,12 @@ import { INSIGHT_KEYS, InsightsGateway } from '@core/insights/insights.gateway';
 import { ExportRefusal } from '@core/lists/every-row';
 import { downloadCsv, shortDate } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
+import { askAgain, openedByQuery } from '@core/state/opened-record';
 import { NotificationService } from '@data-access/services/notification.service';
 import { rupees } from '@features/accounts/ledger-helpers';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
-import { ExportMenu, type CsvWriter, type ExportSource } from '@shared/ui/export-menu/export-menu';
+import { ExportMenu, type CsvWriter, type ExportCut, type ExportSource } from '@shared/ui/export-menu/export-menu';
 import { InsMenu, type InsMenuItem } from '@shared/ui/ins-menu/ins-menu';
 import {
 	ACCOUNTS_PRESETS,
@@ -41,6 +43,8 @@ import {
 	type PeriodChoice,
 	type PeriodPreset,
 } from '@shared/ui/period-picker/period-picker';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
+import { RecordMissing } from '@shared/ui/record-missing/record-missing';
 
 import { accountsRange } from '../accounts-period';
 
@@ -118,7 +122,8 @@ export function filterValues(op: ReportFilter['op'], typed: string): string[] {
 export function tableCsv(
 	table: ReportTable,
 	label: (key: string) => string,
-): { header: string[]; rows: (string | number | null)[][] } {
+	spec: Pick<ReportSpecInput, 'groupBy' | 'aggregates'>,
+): { header: string[]; rows: (string | number | null)[][]; cut: ExportCut } {
 	const out = (value: string | number | null, type: ReportFieldType) =>
 		value === null ? null : type === 'money' ? Number(value) / 100 : value;
 	return {
@@ -127,6 +132,18 @@ export function tableCsv(
 			...table.rows.map((row) => row.map((v, i) => out(v, (table.columns[i] as { type: ReportFieldType }).type))),
 			table.totals.map((v, i) => out(v, (table.columns[i] as { type: ReportFieldType }).type)),
 		],
+		cut: {
+			// Under several groupings the rows of the first one stay together.
+			...((spec.groupBy ?? []).length > 1 ? { groups: table.rows.map((row) => String(row[0])) } : {}),
+			// A percentage, an average or a highest value of a part is not the sum of its rows.
+			total: {
+				sums: table.columns.flatMap(({ key, type }, i) =>
+					table.totals[i] !== null && type !== 'percent' && (spec.aggregates?.[key] ?? 'sum') === 'sum'
+						? [i]
+						: [],
+				),
+			},
+		},
 	};
 }
 
@@ -137,7 +154,19 @@ export function tableCsv(
  */
 @Component({
 	selector: 'app-report-builder-page',
-	imports: [WholeNumbersPipe, PageWrapper, TranslocoModule, FormsModule, PeriodPicker, ExportMenu, InsMenu],
+	imports: [
+		WholeNumbersPipe,
+		PageWrapper,
+		TranslocoModule,
+		FormsModule,
+		PeriodPicker,
+		ExportMenu,
+		InsMenu,
+		ReadFailed,
+		RecordMissing,
+		Select2,
+		Select2OptionDirective,
+	],
 	templateUrl: './report-builder-page.html',
 })
 export class ReportBuilderPage {
@@ -262,7 +291,10 @@ export class ReportBuilderPage {
 		queryKey: REPORT_KEYS.one(this.id() ?? ''),
 		queryFn: () => firstValueFrom(this.gateway.one(this.id() as string)),
 		enabled: !!this.id(),
+		retry: askAgain,
 	}));
+	/** The saved report in the address: the builder's own starting choices must not be saved over it. */
+	readonly savedReport = openedByQuery(() => !!this.id(), this.definition);
 	readonly fields = computed(() => {
 		const fields = this.catalogue.data()?.[this.dataset()] ?? [];
 		// B3: what goods cost is offered only to those who may see it (the API leaves it empty for anyone else).
@@ -604,6 +636,7 @@ export class ReportBuilderPage {
 	}
 
 	async save(): Promise<void> {
+		if (this.savedReport.waiting()) return;
 		const write = {
 			name: this.name().trim(),
 			folder: this.folder().trim(),
@@ -616,16 +649,15 @@ export class ReportBuilderPage {
 		this.busy.set(true);
 		try {
 			// A starting report (brief 26 AU2, no maker) is never changed: saving it makes the person's own copy.
-			const id = this.definition.data()?.createdBy === null ? null : this.id();
-			const saved = id
-				? await firstValueFrom(
-						this.gateway.update(id, { ...write, version: this.definition.data()?.version ?? 0 }),
-					)
-				: await firstValueFrom(this.gateway.create(write));
+			const opened = this.definition.data();
+			const own = opened?.createdBy === null ? undefined : opened;
+			const saved = await firstValueFrom(
+				own ? this.gateway.update(own.id, { ...write, version: own.version }) : this.gateway.create(write),
+			);
 			await this.queries.invalidateQueries({ queryKey: REPORT_KEYS.all });
 			this.notifier.showSuccess(this.transloco.translate('report_saved'));
 			this.saveModal?.close();
-			if (!id) void this.router.navigate(['/accounts/reports/saved', saved.id]);
+			if (!own) void this.router.navigate(['/accounts/reports/saved', saved.id]);
 		} catch (error) {
 			this.problem(error);
 		} finally {
@@ -654,13 +686,14 @@ export class ReportBuilderPage {
 	/** EX1: the whole report for the Export menu, run by the same code as its CSV. */
 	readonly exportSource = async (): Promise<ExportSource | null> => {
 		let out: ExportSource | null = null;
-		await this.download((fileName, header, rows) => {
+		await this.download((fileName, header, rows, cut) => {
 			out = {
 				fileName,
 				title: this.name() || this.transloco.translate('reports_title'),
 				header,
 				rows,
 				area: 'accounts',
+				...cut,
 			};
 		});
 		return out;
@@ -674,8 +707,8 @@ export class ReportBuilderPage {
 				this.gateway.run({ spec: this.spec(), ...this.range(), preview: false }),
 			);
 			if (table.truncated) throw new ExportRefusal('report_too_large');
-			const { header, rows } = tableCsv(table, (key) => this.label(key));
-			save(`${this.name() || 'report'}_${this.range().from}_${this.range().to}.csv`, header, rows);
+			const { header, rows, cut } = tableCsv(table, (key) => this.label(key), this.spec());
+			save(`${this.name() || 'report'}_${this.range().from}_${this.range().to}.csv`, header, rows, cut);
 		} catch (error) {
 			this.problem(error);
 		} finally {

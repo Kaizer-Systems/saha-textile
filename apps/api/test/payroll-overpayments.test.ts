@@ -242,6 +242,13 @@ describe('settling what someone who has left owes (F-20)', () => {
 		const cash = build({ employees: [owing] });
 		await cash.service.settleOverpayment('emp_e003', { ...write, ledgerId: 'led_till' }, undefined, now);
 		expect(cash.ledger.post.mock.calls[0]?.[2]).toBeNull();
+		expect(cash.ledger.post.mock.calls[0]?.[0]).not.toHaveProperty('late');
+		const closed = build({ employees: [owing] });
+		await closed.service.settleOverpayment('emp_e003', { ...write, bookOn: '2027-04-09' }, ca, now);
+		expect(closed.ledger.post.mock.calls[0]?.[0]).toMatchObject({
+			date: '2027-04-08',
+			late: { bookOn: '2027-04-09' },
+		});
 	});
 
 	it('writes off what will not come back, with its reason, to its own expense made at first use', async () => {
@@ -263,6 +270,7 @@ describe('settling what someone who has left owes (F-20)', () => {
 			{ name: 'Salary overpaid, written off', groupId: 'g_ind', active: true, expectedUpdatedAt: null },
 			'adm_ca',
 			[],
+			'led_payroll_overpaymentWrittenOff',
 		);
 		expect(ledger.post.mock.calls[0]?.[0]).toMatchObject({
 			kind: 'journal',

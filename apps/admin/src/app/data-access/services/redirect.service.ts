@@ -12,7 +12,16 @@ export interface RedirectRow {
 	targetPath?: string;
 	reason: string;
 	entityType?: string;
+	updatedAt?: string;
 }
+
+/**
+ * What the form sends: `expectedUpdatedAt` is the save time of the row it was filled from, null for a new one. What a row
+ * was written for is the API's to keep.
+ */
+export type RedirectSave = Pick<RedirectRow, 'sourcePath' | 'statusCode' | 'targetPath'> & {
+	expectedUpdatedAt: string | null;
+};
 
 @Injectable({ providedIn: 'root' })
 export class RedirectService {
@@ -22,7 +31,7 @@ export class RedirectService {
 		return this.http.get<RedirectRow[]>(`${environment.apiUrl}/admin/catalog/redirects`);
 	}
 
-	save(row: Omit<RedirectRow, 'id'>): Observable<RedirectRow> {
+	save(row: RedirectSave): Observable<RedirectRow> {
 		return this.http.post<RedirectRow>(`${environment.apiUrl}/admin/catalog/redirects`, row);
 	}
 

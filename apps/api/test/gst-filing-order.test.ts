@@ -130,6 +130,8 @@ describe('marking a GST return filed in period order (C-18)', () => {
 		expect(await refusal('2026-11', { filedOn: '2026-12-25' })).toBe('gst_filed_in_future');
 		expect(await refusal('2026-11', { filedOn: '2026-11-30' })).toBe('gst_filed_before_period_end');
 		expect(await refusal('2026-11', { filedOn: '2026-12-01' })).toBeNull();
+		// The GSTIN's own terms start in April 2026.
+		expect(await refusal('2026-03', { filedOn: '2026-12-01' })).toBe('gst_period_before_registration:2026-04');
 		expect(await refusal('2026-11', { returnType: 'CMP-08', filedOn: '2026-12-01' })).toBe(
 			'gst_return_not_for_this_gstin',
 		);

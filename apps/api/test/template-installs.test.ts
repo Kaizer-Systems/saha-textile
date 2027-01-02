@@ -430,6 +430,7 @@ describe('"Not now" (RI)', () => {
 				entityId: 'RS-WAIT',
 				metadata: { installed: 1, version: 2, reason: write.reason, documents: 3, cause: 'documents' },
 			}),
+			{},
 		);
 		expect(templates.library).toHaveBeenCalledTimes(2);
 	});
@@ -442,6 +443,7 @@ describe('"Not now" (RI)', () => {
 				audience: 'system',
 				metadata: expect.objectContaining({ documents: null, cause: null }),
 			}),
+			{},
 		);
 	});
 
@@ -482,6 +484,7 @@ describe('the law updates setting (RI)', () => {
 				entityId: 'lawUpdates',
 				diffs: [{ field: 'lawUpdates', before: 'automatic', after: 'always_ask' }],
 			}),
+			{},
 		);
 		await expect(
 			service.saveLawUpdates({ lawUpdates: 'automatic', expectedUpdatedAt: null }, 'adm_ca', NOW),

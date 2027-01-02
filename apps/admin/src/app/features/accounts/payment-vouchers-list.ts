@@ -16,6 +16,7 @@ import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
 import { ExportMenu, type CsvWriter, type ExportSource } from '@shared/ui/export-menu/export-menu';
 import { PeriodPicker } from '@shared/ui/period-picker/period-picker';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 
 import { periodRange } from './edoc-list';
 import { rupees } from './ledger-helpers';
@@ -30,7 +31,16 @@ const PAGE_SIZE = 25;
  */
 @Component({
 	selector: 'app-payment-vouchers-list',
-	imports: [WholeNumbersPipe, PageWrapper, TranslocoModule, FormsModule, RouterLink, PeriodPicker, ExportMenu],
+	imports: [
+		WholeNumbersPipe,
+		PageWrapper,
+		TranslocoModule,
+		FormsModule,
+		RouterLink,
+		PeriodPicker,
+		ExportMenu,
+		ReadFailed,
+	],
 	templateUrl: './payment-vouchers-list.html',
 })
 export class PaymentVouchersListPage {
@@ -108,8 +118,9 @@ export class PaymentVouchersListPage {
 	/** EX1: every voucher of the chip, period and search, for the Export menu (the CSV code below writes it). */
 	readonly exportSource = async (): Promise<ExportSource | null> => {
 		let out: ExportSource | null = null;
-		await this.exportCsv((fileName, header, rows) => {
-			out = { fileName, title: this.transloco.translate('pv_list_title'), header, rows, area: 'accounts' };
+		await this.exportCsv((fileName, header, rows, cut) => {
+			const title = this.transloco.translate('pv_list_title');
+			out = { fileName, title, header, rows, area: 'accounts', ...cut };
 		});
 		return out;
 	};
@@ -118,7 +129,7 @@ export class PaymentVouchersListPage {
 	exportCsv(save: CsvWriter = downloadCsv): Promise<void> {
 		return this.run(async () => {
 			const query = { ...this.listQuery(), pageSize: 100 };
-			const rows = await everyItem((page) => this.gateway.voucherList({ ...query, page }));
+			const rows = await everyItem((page) => this.gateway.voucherList({ ...query, page }), { waits: true });
 			const t = (key: string) => this.transloco.translate(key);
 			save(
 				`payment-vouchers-${query.from}-${query.to}.csv`,
@@ -142,6 +153,7 @@ export class PaymentVouchersListPage {
 					v.amountINR,
 					v.reverseChargeTaxINR,
 				]),
+				{ days: rows.map((v) => v.date), asked: query },
 			);
 		});
 	}

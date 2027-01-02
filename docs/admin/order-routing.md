@@ -3,7 +3,7 @@ title: Order routing
 description: Settings › Order routing and its three choices, how a courier order's ships-from location is worked out from free stock, the Ships from card and Assign location on the order page, and stock requests made from Create order.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-26'
+last_verified: '2027-01-02'
 search_keywords: order routing ships from assign location split two parcels not assigned manager decides default stock location ships online orders free stock after a transfer request stock nearest city district State routeOrder auto auto_no_split manual
 source_of_truth:
     - packages/contracts/src/order-routing.ts
@@ -45,7 +45,7 @@ Order routing decides which location a courier order is sent from. It runs for e
 | Two places are needed           | Two parcels, one from each                     | Waits for a manager                                                           | Waits for a manager                          |
 | Three or more places are needed | Waits for a manager                            | Waits for a manager                                                           | Waits for a manager                          |
 
-The setting is one document for the whole company (`orders.routing` in the site settings). A save names the copy it read (`expectedUpdatedAt`) and is refused with `routing_changed` when someone else saved first; the screen then reads the settings again. A stored mode of `suggest` reads as `manual`.
+The setting is one document for the whole company (`orders.routing` in the site settings), saved together with its audit line (`settings.order_routing.update`). A save names the copy it read (`expectedUpdatedAt`) and is refused with `routing_changed` when someone else saved first; the screen then reads the settings again. A stored mode of `suggest` reads as `manual`.
 
 The **Who may assign** card states the permission rule below. There is no fixed table of roles.
 
@@ -123,7 +123,7 @@ The card stays read-only once the order is Shipped, Out for delivery, Delivered,
 | **Ship from one location after a transfer of the missing piece** | `locationId` with `afterTransfer: true` | The place with the most pieces keeps the order, and one transfer request per sending place asks for the rest, named for the order ("Order ST-2612-482190"). The order then goes as one parcel with one invoice. |
 | **Not assigned (hand back to a manager)**                        | `locationId: null`                      | The order waits again.                                                                                                                                                                                          |
 
-In one transaction the kept pieces are released where they were kept and kept again where each line goes, the order is saved over the revision the screen read, a **History** entry records who assigned it and from where to where, and the audit log gets an `order.ships_from` row. The transfer requests of "after a transfer" are made once the order has moved. A choice that changes nothing saves nothing.
+In one transaction the kept pieces are released where they were kept and kept again where each line goes, the order is saved over the revision the screen read, a **History** entry records who assigned it and from where to where, and the audit log gets an `order.ships_from` row. The transfer requests of "after a transfer" are made in the same transaction: when one is refused, the order stays where it was. A choice that changes nothing saves nothing.
 
 ### Who may assign
 

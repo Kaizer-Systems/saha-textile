@@ -104,7 +104,10 @@ describe.skipIf(!hasMongoEnv())('tax invoices of one order made at once, on the 
 			{ settle: async () => undefined } as never,
 			service,
 			{ scope: async () => ({ all: true, ids: [] }) } as never,
-			{ moneyOf: async () => ({ money: { heldINR: 0 } }), summary: async () => ({}) } as never,
+			{
+				moneyOf: async () => ({ money: { heldINR: 0, dueINR: 0, payments: [] }, payments: [] }),
+				summary: async () => ({}),
+			} as never,
 			{ letGo: async () => undefined } as never,
 		);
 	}

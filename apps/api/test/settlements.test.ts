@@ -155,6 +155,8 @@ function build(
 			feeInvoices?: unknown[];
 			raced?: boolean;
 		};
+		/** A-11: what the Suspense ledger holds (left out: nothing was moved out of it), and a payout changed meanwhile. */
+		suspense?: { holdsPaise?: number; savedMeanwhile?: boolean };
 	} = {},
 ) {
 	// F-23 (review P7): the chart says which ledgers are bank accounts and cash; every other ledger is a clearing.
@@ -174,8 +176,9 @@ function build(
 	}));
 	const inserted: Settlement[] = [];
 	const undone = new Map<string, unknown>();
+	const changed = new Map<string, Settlement>();
 	const saved = (id: string) => {
-		const found = (options.settlements ?? []).find((s) => s.id === id);
+		const found = changed.get(id) ?? (options.settlements ?? []).find((s) => s.id === id);
 		return found ? (undone.has(id) ? { ...found, undone: undone.get(id) } : found) : null;
 	};
 	const repo = {
@@ -190,6 +193,14 @@ function build(
 			counts: { gateway: (options.settlements ?? []).length, cod: 0 },
 		})),
 		get: async (id: string) => saved(id),
+		waiting: vi.fn(async () =>
+			(options.settlements ?? []).map((s) => changed.get(s.id) ?? s).filter((s) => s.waitingPaise),
+		),
+		saveCleared: vi.fn(async (next: Settlement, _waitingPaise: number, _context: unknown) => {
+			if (options.suspense?.savedMeanwhile) return false;
+			changed.set(next.id, next);
+			return true;
+		}),
 		markUndone: vi.fn(async (id: string, mark: unknown, _context: unknown) => {
 			if (options.undo?.raced) undone.set(id, { reason: 'theirs' });
 			if (undone.has(id)) return false;
@@ -198,7 +209,14 @@ function build(
 		}),
 		feeInvoices: vi.fn(async (_month?: string) => options.undo?.feeInvoices ?? []),
 		paidOutOf: vi.fn(async (ids: string[], _context?: unknown) =>
-			(options.paidOut ?? []).filter((entry) => ids.includes(entry.paymentId)),
+			[
+				...(options.paidOut ?? []),
+				...[...changed.values()].flatMap((payout) =>
+					payout.rows.flatMap((one) =>
+						one.paymentId ? [paidBy(one.paymentId, one.grossPaise, payout.payoutReference)] : [],
+					),
+				),
+			].filter((entry) => ids.includes(entry.paymentId)),
 		),
 		refundDocumentsTaken: vi.fn(
 			async (ids: string[]) => new Set(ids.filter((id) => (options.refunds?.taken ?? []).includes(id))),
@@ -225,6 +243,13 @@ function build(
 	const audit = vi.fn(async (_entry: Record<string, unknown>, _context?: unknown) => undefined);
 	const post = vi.fn(async (_request: Record<string, unknown>, _context: unknown, _by: string | null) => ({
 		id: `jv_${post.mock.calls.length}`,
+	}));
+	const ensureRoleLedger = vi.fn(
+		async (role: string, _name: string, _group: string, _by: string | null) => `led_${role}`,
+	);
+	// A credit balance is below nothing. Left out: the ledger holds all that waits.
+	const balancesAt = vi.fn(async (_day: string, _places: unknown) => ({
+		led_payouts_not_matched: -(options.suspense?.holdsPaise ?? 1_000_000_000),
 	}));
 	const undoHold = vi.fn(async (_keys: string[], _on: string, _today: string) => options.undo?.hold ?? null);
 	const undoByKeys = vi.fn(
@@ -257,6 +282,7 @@ function build(
 		{
 			post,
 			chart,
+			ensureRoleLedger,
 			undoHold,
 			undoByKeys,
 			voucher: async (id: string) => options.undo?.entries?.[id],
@@ -303,8 +329,23 @@ function build(
 						options.refunds?.notes?.filter((n) => n['orderId'] === orderId),
 				}
 			: null) as never,
+		null,
+		{ balancesAt } as never,
 	);
-	return { service, repo, payments, orders, audit, post, inserted, chart, undoHold, undoByKeys };
+	return {
+		service,
+		repo,
+		payments,
+		orders,
+		audit,
+		post,
+		inserted,
+		chart,
+		undoHold,
+		undoByKeys,
+		ensureRoleLedger,
+		balancesAt,
+	};
 }
 
 /** C-13: an earlier payout's row that paid this payment. */
@@ -321,6 +362,18 @@ const refusal = (code: string, params?: Record<string, string>) => ({
 });
 
 describe('matching a payout file’s rows to order payments (Q10)', () => {
+	it('counts every row it is sent, also one that matches nothing: a file’s total line is left out before', async () => {
+		const { service, inserted, post } = build();
+		const rows = [
+			row(),
+			row({ reference: 'tr_2', grossPaise: 200_000 }),
+			row({ reference: 'Total', grossPaise: 300_000 }),
+		];
+		await service.import(write({ rows }), poster, now);
+		expect(inserted[0]).toMatchObject({ grossPaise: 600_000, matched: 1 });
+		expect(post).toHaveBeenCalledOnce();
+	});
+
 	it('finds a gateway’s own payment id, whatever case the provider is typed in, and its order number', async () => {
 		const { service, payments } = build();
 		const preview = await service.preview(write({ provider: ' ccAvenue ' }));
@@ -678,7 +731,9 @@ describe('importing a payout file (Q10)', () => {
 					{ ledger: { id: 'led_bank' }, debitPaise: 146_460, locationId: 'loc_bar' },
 					{ ledger: { role: 'gateway_charges' }, debitPaise: 3_000, locationId: 'loc_bar' },
 					{ ledger: { role: 'input_igst' }, debitPaise: 540, locationId: 'loc_bar' },
-					{ ledger: { role: 'gateway_clearing' }, creditPaise: 150_000, locationId: 'loc_bar' },
+					{ ledger: { role: 'gateway_clearing' }, creditPaise: 100_000, locationId: 'loc_bar' },
+					// A-11: nobody knows whose money the second row is, so it waits in Suspense.
+					{ ledger: { id: 'led_payouts_not_matched' }, creditPaise: 50_000, locationId: 'loc_bar' },
 				],
 			},
 			{ session: 'tx' },
@@ -691,7 +746,13 @@ describe('importing a payout file (Q10)', () => {
 				entityType: 'settlement',
 				entityId: saved.id,
 				retentionTier: 'books',
-				metadata: { provider: 'CCAvenue', payoutReference: 'UTR_1', netPaise: 146_460, matched: '1 of 2' },
+				metadata: {
+					provider: 'CCAvenue',
+					payoutReference: 'UTR_1',
+					netPaise: 146_460,
+					matched: '1 of 2',
+					waitingPaise: 50_000,
+				},
 				createdAt: at,
 			}),
 			{ session: 'tx' },
@@ -724,12 +785,14 @@ describe('importing a payout file (Q10)', () => {
 		const { service, post } = build({
 			own: { id: 'led_cc_clearing' },
 			receipts: { 'receipt:pay_1': 'led_shared' },
+			payments: [payment('pay_unposted', { orderId: 'ord_3', amountINR: 500 })],
 		});
 		await service.import(
 			write({
 				rows: [
 					row({ reference: 'tr_1' }),
-					row({ reference: 'tr_none', grossPaise: 50_000, keptBackPaise: 10_000 }),
+					// Its receipt isn't in the books, so nothing says where this one landed.
+					row({ reference: 'ST-3', grossPaise: 50_000, keptBackPaise: 10_000 }),
 				],
 			}),
 			poster,
@@ -750,7 +813,7 @@ describe('importing a payout file (Q10)', () => {
 				.filter((l) => l.creditPaise)
 				.map((l) => l.ledger);
 		const unknown = build({ own: { id: 'led_cc_clearing' } });
-		await unknown.service.import(write({ provider: 'PhonePe' }), poster, now);
+		await unknown.service.import(write({ provider: 'PhonePe', rows: [row({ reference: 'ST-1' })] }), poster, now);
 		expect(credited(unknown.post)).toEqual([{ role: 'gateway_clearing' }]);
 		const silent = build({ receipts: { 'receipt:pay_1': 'none' } });
 		await silent.service.import(write(), poster, now);
@@ -873,6 +936,335 @@ describe('a payout that pays a payment again (C-13)', () => {
 		const accept = (await service.preview(write(gone))).payouts[0]?.accept as string;
 		await service.import(write({ ...gone, acceptedPayouts: [accept] }), poster, now);
 		expect(audit.mock.calls[0]?.[0]['metadata']).toMatchObject({ paidBeyond: 'PP_9' });
+	});
+});
+
+describe('payout rows that match no payment (A-11)', () => {
+	type PostedLine = { ledger: unknown; debitPaise?: number; creditPaise?: number; locationId: string };
+	const linesOf = (post: { mock: { calls: unknown[][] } }, call = 0) =>
+		(post.mock.calls[call]?.[0] as { lines: PostedLine[] }).lines;
+	const credits = (post: { mock: { calls: unknown[][] } }, call = 0) =>
+		linesOf(post, call)
+			.filter((line) => line.creditPaise)
+			.map((line) => [line.ledger, line.creditPaise]);
+	const SUSPENSE = { id: 'led_payouts_not_matched' };
+	const entries = {
+		jv_1: { idempotencyKey: 'settlement:stl_w', latestId: null, lines: [{ locationId: 'loc_bar' }] },
+	};
+	/** A payout in the books whose first row found no payment when it came in. */
+	const waitingPayout = (over: Partial<Settlement> = {}, reference = 'tr_1'): Settlement =>
+		({
+			id: 'stl_w',
+			kind: 'gateway',
+			provider: 'CCAvenue',
+			gateway: 'ccavenue',
+			payoutReference: 'UTR_W',
+			date: '2026-11-22',
+			voucherId: 'jv_1',
+			matched: 0,
+			waitingPaise: 100_000,
+			rows: [
+				{
+					reference,
+					grossPaise: 100_000,
+					chargesPaise: 2_000,
+					gstPaise: 360,
+					salesDate: null,
+					keptBackPaise: 0,
+					cardSalesPaise: null,
+					expectedChargesPaise: null,
+					orderId: null,
+					orderNumber: null,
+					paymentId: null,
+					waiting: { paise: 100_000, cleared: null },
+				},
+			],
+			...over,
+		}) as unknown as Settlement;
+
+	it('wait in Suspense, less what the gateway kept back, and the payout says how much', async () => {
+		const { service, post, inserted, ensureRoleLedger } = build();
+		await service.import(
+			write({ rows: [row(), row({ reference: 'ST-404', grossPaise: 50_000, keptBackPaise: 5_000 })] }),
+			poster,
+			now,
+		);
+		expect(ensureRoleLedger).toHaveBeenCalledWith(
+			'payouts_not_matched',
+			'Payouts not matched',
+			'suspense_account',
+			'adm_1',
+		);
+		expect(credits(post)).toEqual([
+			[{ role: 'gateway_clearing' }, 100_000],
+			[SUSPENSE, 45_000],
+		]);
+		expect(inserted[0]).toMatchObject({ waitingPaise: 45_000, matched: 1 });
+		expect(inserted[0]?.rows.map((one) => one.waiting)).toEqual([undefined, { paise: 45_000, cleared: null }]);
+	});
+
+	it('make no Suspense ledger for a payout whose rows are all matched', async () => {
+		const { service, inserted, ensureRoleLedger } = build();
+		await service.import(write(), poster, now);
+		expect(ensureRoleLedger).not.toHaveBeenCalled();
+		expect(inserted[0]).not.toHaveProperty('waitingPaise');
+	});
+
+	it('wait there for a courier too, beside what its landing clears', async () => {
+		const { service, post } = build();
+		await service.import(
+			write({
+				kind: 'cod',
+				provider: 'Shiprocket',
+				rows: [
+					row({ reference: 'ST-2', chargesPaise: 0, gstPaise: 0 }),
+					row({ reference: 'ST-404', grossPaise: 30_000, chargesPaise: 0, gstPaise: 0 }),
+				],
+			}),
+			poster,
+			now,
+		);
+		expect(credits(post)).toEqual([
+			[{ role: 'cod_receivable' }, 100_000],
+			[SUSPENSE, 30_000],
+		]);
+	});
+
+	it('are cleared off the payment’s own clearing once it is recorded, and only once', async () => {
+		const expected = { chargesPaise: 1_800, gstPaise: 324, netPaise: 97_876, source: 'agreed' as const };
+		const { service, repo, payments, post, audit } = build({
+			settlements: [waitingPayout()],
+			own: { id: 'led_cc_clearing' },
+			receipts: { 'receipt:pay_1': 'led_shared' },
+			undo: { entries },
+		});
+		payments.findByGatewayReference.mockResolvedValue({ ...PAYMENTS[0], expected } as never);
+		expect(await service.matchWaiting(now)).toEqual({ cleared: 1, refused: [] });
+		expect(payments.claimForPayout).toHaveBeenCalledWith(['pay_1'], { session: 'tx' });
+		expect(post.mock.calls).toEqual([
+			[
+				{
+					kind: 'journal',
+					date: '2026-11-28',
+					narration: 'Payout UTR_W: tr_1 is order ST-1',
+					source: { type: 'settlement', id: 'stl_w', number: 'UTR_W' },
+					idempotencyKey: 'settlement:stl_w:row0',
+					late: 'automatic',
+					lines: [
+						{ ledger: { role: 'payouts_not_matched' }, debitPaise: 100_000, locationId: 'loc_bar' },
+						{ ledger: { id: 'led_shared' }, creditPaise: 100_000, locationId: 'loc_bar' },
+					],
+				},
+				{ session: 'tx' },
+				null,
+			],
+		]);
+		const [saved, was, context] = repo.saveCleared.mock.calls[0] as [Settlement, number, unknown];
+		expect([was, context]).toEqual([100_000, { session: 'tx' }]);
+		expect(saved).toMatchObject({ matched: 1, waitingPaise: 0, expectedPaise: 97_876, differencePaise: -236 });
+		expect(saved.rows[0]).toMatchObject({
+			orderId: 'ord_1',
+			orderNumber: 'ST-1',
+			paymentId: 'pay_1',
+			expectedChargesPaise: 2_124,
+			waiting: { paise: 100_000, cleared: { on: '2026-11-28', at, voucherId: 'jv_1' } },
+		});
+		expect(audit.mock.calls[0]?.[0]).toMatchObject({
+			action: 'settlement.rowMatched',
+			entityId: 'stl_w',
+			retentionTier: 'books',
+			metadata: { payoutReference: 'UTR_W', reference: 'tr_1', order: 'ST-1', paise: 100_000 },
+		});
+		// The next look finds nothing that waits.
+		expect(await service.matchWaiting()).toEqual({ cleared: 0, refused: [] });
+		expect(post).toHaveBeenCalledOnce();
+	});
+
+	it('are cleared on the first open day when today’s month is shut, naming the order by its id when it is gone', async () => {
+		const gone = build({
+			settlements: [waitingPayout({ provider: 'PayPal', gateway: 'paypal' } as never, 'PP_9')],
+			own: { id: 'led_pp_clearing' },
+			undo: { entries },
+		});
+		gone.post.mockResolvedValueOnce({ id: 'jv_late', date: '2026-12-01' } as never);
+		await gone.service.matchWaiting(now);
+		expect(gone.post.mock.calls[0]?.[0]).toMatchObject({ narration: 'Payout UTR_W: PP_9 is order ord_gone' });
+		expect(gone.repo.saveCleared.mock.calls[0]?.[0].rows[0]?.waiting?.cleared).toEqual({
+			on: '2026-12-01',
+			at,
+			voucherId: 'jv_late',
+		});
+		expect(gone.audit.mock.calls[0]?.[0]).toMatchObject({ metadata: { order: 'ord_gone' } });
+	});
+
+	it('clear a courier’s row off Cash on delivery with couriers, and off its own clearing when it has one', async () => {
+		const cod = { kind: 'cod', provider: 'Shiprocket', gateway: undefined } as never;
+		const plain = build({ settlements: [waitingPayout(cod, 'ST-2')], undo: { entries } });
+		await plain.service.matchWaiting(now);
+		expect(credits(plain.post)).toEqual([[{ role: 'cod_receivable' }, 100_000]]);
+		const own = build({
+			settlements: [waitingPayout({ ...(cod as object), methodRowId: 'pm_sr' }, 'ST-2')],
+			methods: {
+				rows: [{ id: 'pm_sr', parentId: null, kind: 'courier', name: 'Shiprocket' }],
+				clearing: { pm_sr: 'led_sr' },
+			},
+			undo: { entries },
+		});
+		await own.service.matchWaiting(now);
+		expect(credits(own.post)).toEqual([[{ id: 'led_sr' }, 100_000]]);
+	});
+
+	it('save the match alone for a payout saved before the books were set up', async () => {
+		const { service, repo, post, balancesAt } = build({ settlements: [waitingPayout({ voucherId: null })] });
+		expect(await service.matchWaiting(now)).toEqual({ cleared: 1, refused: [] });
+		expect([post.mock.calls.length, balancesAt.mock.calls.length]).toEqual([0, 0]);
+		expect(repo.saveCleared.mock.calls[0]?.[0].rows[0]?.waiting?.cleared).toEqual({
+			on: '2026-11-28',
+			at,
+			voucherId: null,
+		});
+	});
+
+	it('go on waiting without a payment, with one already in the bank, or with one payouts have paid in full', async () => {
+		const unknown = build({ settlements: [waitingPayout({}, 'ST-404')], undo: { entries } });
+		const inHand = build({
+			settlements: [waitingPayout()],
+			receipts: { 'receipt:pay_1': 'led_hdfc' },
+			undo: { entries },
+		});
+		const paid = build({
+			settlements: [waitingPayout()],
+			paidOut: [paidBy('pay_1', 100_000)],
+			undo: { entries },
+		});
+		for (const { service, repo, post } of [unknown, inHand, paid]) {
+			expect(await service.matchWaiting(now)).toEqual({ cleared: 0, refused: [] });
+			expect([post.mock.calls.length, repo.saveCleared.mock.calls.length]).toEqual([0, 0]);
+		}
+	});
+
+	it('clear one of two rows that name the same payment: the second would pay it twice', async () => {
+		const two = waitingPayout();
+		const { service, repo } = build({
+			settlements: [{ ...two, rows: [...two.rows, ...two.rows], waitingPaise: 200_000 }],
+			undo: { entries },
+		});
+		expect(await service.matchWaiting(now)).toEqual({ cleared: 1, refused: [] });
+		expect(repo.saveCleared.mock.calls[0]?.[0]).toMatchObject({ matched: 1, waitingPaise: 100_000 });
+	});
+
+	it('are looked for beside rows that matched when the payout came in, which are left alone', async () => {
+		const one = waitingPayout();
+		const matched = { ...one.rows[0], reference: 'tr_2', waiting: undefined } as Settlement['rows'][number];
+		const { service, repo, post } = build({
+			settlements: [{ ...one, rows: [matched, ...one.rows], matched: 1 }],
+			undo: { entries },
+		});
+		expect(await service.matchWaiting(now)).toEqual({ cleared: 1, refused: [] });
+		expect(post.mock.calls[0]?.[0]).toMatchObject({ idempotencyKey: 'settlement:stl_w:row1' });
+		expect(repo.saveCleared.mock.calls[0]?.[0].rows[0]).toEqual(matched);
+	});
+
+	it('are left as they are when the payout was undone or its row cleared since it was read', async () => {
+		const { service, repo, post } = build({ settlements: [waitingPayout()], undo: { entries } });
+		for (const since of [{ undone: { on: '2026-11-28' } }, { rows: [{ reference: 'tr_1' }] }, { rows: [] }]) {
+			repo.waiting.mockResolvedValueOnce([waitingPayout()]);
+			vi.spyOn(repo, 'get').mockResolvedValueOnce({ ...waitingPayout(), ...since } as never);
+			expect(await service.matchWaiting(now)).toEqual({ cleared: 0, refused: [] });
+		}
+		const cleared = waitingPayout();
+		const [first] = cleared.rows;
+		const done = { paise: 100_000, cleared: { on: '2026-11-28', at, voucherId: 'jv_1' } };
+		for (const since of [null, { ...cleared, rows: [{ ...first, waiting: done }] }]) {
+			repo.waiting.mockResolvedValueOnce([waitingPayout()]);
+			vi.spyOn(repo, 'get').mockResolvedValueOnce(since as never);
+			expect(await service.matchWaiting(now)).toEqual({ cleared: 0, refused: [] });
+		}
+		expect(post).not.toHaveBeenCalled();
+	});
+
+	it('name a row whose entry is refused, and go on with the others', async () => {
+		const other = {
+			...waitingPayout({}, 'PP_9'),
+			id: 'stl_x',
+			provider: 'PayPal',
+			gateway: 'paypal',
+		} as Settlement;
+		const { service, post } = build({ settlements: [waitingPayout(), other], undo: { entries } });
+		post.mockRejectedValueOnce(new BadRequestException('voucher_problem:period_locked'));
+		expect(await service.matchWaiting(now)).toEqual({
+			cleared: 1,
+			refused: [{ reference: 'tr_1', why: 'voucher_problem:period_locked' }],
+		});
+		const raced = build({
+			settlements: [waitingPayout()],
+			suspense: { savedMeanwhile: true },
+			undo: { entries },
+		});
+		expect((await raced.service.matchWaiting(now)).refused).toEqual([
+			{ reference: 'tr_1', why: 'The payout changed at the same moment' },
+		]);
+		expect(raced.audit).not.toHaveBeenCalled();
+	});
+
+	it('are all left while Suspense holds less than they come to: a person moved money out of it', async () => {
+		const { service, post, balancesAt } = build({
+			settlements: [waitingPayout()],
+			suspense: { holdsPaise: 99_999 },
+			undo: { entries },
+		});
+		expect(await service.matchWaiting(now)).toEqual({
+			cleared: 0,
+			refused: [
+				{
+					reference: 'Payouts not matched',
+					why: 'holds less than its rows, so a person moved money out of it',
+				},
+			],
+		});
+		expect(balancesAt).toHaveBeenCalledWith('2026-11-28', { every: true });
+		balancesAt.mockResolvedValueOnce({} as never);
+		expect((await service.matchWaiting(now)).cleared).toBe(0);
+		expect(post).not.toHaveBeenCalled();
+	});
+
+	it('stop between two rows when the job has to', async () => {
+		const { service, post } = build({ settlements: [waitingPayout()], undo: { entries } });
+		expect(await service.matchWaiting(now, AbortSignal.abort())).toEqual({ cleared: 0, refused: [] });
+		expect(post).not.toHaveBeenCalled();
+	});
+
+	it('go back with their payout when it is undone, never on a day before their own entry', async () => {
+		const [first] = waitingPayout().rows;
+		const cleared = (on: string, voucherId: string | null) =>
+			({ ...first, waiting: { paise: 100_000, cleared: { on, at, voucherId } } }) as Settlement['rows'][number];
+		const { service, undoByKeys } = build({
+			settlements: [
+				waitingPayout({
+					rows: [
+						cleared('2026-11-26', 'jv_7'),
+						cleared('2026-12-01', 'jv_8'),
+						cleared('2026-11-26', null),
+						first as Settlement['rows'][number],
+					],
+				}),
+			],
+			undo: { entries },
+		});
+		await service.undo('stl_w', { reason: 'the wrong file' }, poster, now);
+		const reason = 'Payout UTR_W undone: the wrong file';
+		expect(undoByKeys.mock.calls.map(([keys, write]) => [keys, write])).toEqual([
+			[['settlement:stl_w:row0'], { on: '2026-11-28', reason }],
+			[['settlement:stl_w:row1'], { on: '2026-12-01', reason }],
+			[['settlement:stl_w'], { on: '2026-11-28', reason }],
+		]);
+	});
+
+	it('turn nothing round for a payout that is gone when its undo reads it', async () => {
+		const { service, repo, undoByKeys } = build({ settlements: [waitingPayout()], undo: { entries } });
+		vi.spyOn(repo, 'get').mockResolvedValueOnce(waitingPayout()).mockResolvedValueOnce(null);
+		await service.undo('stl_w', { reason: 'the wrong file' }, poster, now);
+		expect(undoByKeys.mock.calls.map(([keys]) => keys)).toEqual([['settlement:stl_w']]);
 	});
 });
 

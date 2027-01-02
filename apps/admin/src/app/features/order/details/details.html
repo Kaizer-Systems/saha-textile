@@ -4,7 +4,11 @@
 		<div class="card-body text-muted">{{ 'loading' | transloco }}</div>
 	</div>
 </div>
-} @else if (query.isError()) {
+} @else if (query.isLoadingError() && !nobodyHasIt(query.error())) {
+<div class="container-fluid">
+	<app-read-failed (again)="query.refetch()" />
+</div>
+} @else if (query.isLoadingError()) {
 <div class="container-fluid">
 	<div
 		class="alert alert-warning d-flex align-items-start gap-2"
@@ -1304,6 +1308,9 @@
 							<thead>
 								<tr>
 									<th class="holds-label">{{ 'ord_col_parcel' | transloco }}</th>
+									@if (fromColumn()) {
+									<th class="holds-label">{{ 'from' | transloco }}</th>
+									}
 									<th class="holds-pill">{{ 'ord_col_status' | transloco }}</th>
 									<th class="holds-label">{{ 'ord_col_courier_tracking' | transloco }}</th>
 									<th class="holds-date">{{ 'ord_col_shipped' | transloco }}</th>
@@ -1323,6 +1330,9 @@
 										<b class="text-nowrap">{{ shipment.number }}</b>
 										<div class="small text-muted">{{ parcelPieces(shipment) }}</div>
 									</td>
+									@if (fromColumn()) {
+									<td>{{ parcelFrom(shipment) ?? '—' }}</td>
+									}
 									<td>
 										<div [class]="'status-' + parcelPill(shipment)">
 											<span>{{ 'ord_status_' + at | transloco }}</span>
@@ -1436,6 +1446,9 @@
 								</div>
 							</div>
 							<div class="text-muted">{{ parcelPieces(shipment) }}</div>
+							@if (parcelFrom(shipment); as place) {
+							<div [innerHTML]="'ord_parcel_from' | transloco: { place }"></div>
+							}
 							<div>
 								{{ 'ord_parcel_card_line' | transloco: { courier: shipment.courierName, tracking:
 								shipment.trackingNumber, date: day(shipment.shippedOn) } }}
@@ -1486,9 +1499,10 @@
 							$index) {
 							<span
 								class="fm-chip ms-1"
-								[title]="'ord_col_customer_told' | transloco"
+								[class.warn]="message.neverWent"
+								[attr.title]="messageTitle(message)"
 							>
-								{{ 'ord_channel_msg_' + message.channel | transloco }}
+								{{ messageWords(message) }}
 							</span>
 							}
 						</li>

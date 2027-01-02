@@ -31,9 +31,9 @@ import {
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { CashPayments, overLimitFacts } from '../cash/cash-payments';
+import { addingOnce } from '../common/once/adding-once';
 import { checkDay, type DayChecks } from '../date-rules/check-day';
 import { DateRulesService } from '../date-rules/date-rules.service';
-import { stamped } from '../date-rules/date-stamp';
 import { prepaidUseFacts, setOffFacts } from '../date-rules/records-books';
 import {
 	EXPENSE_BILL_REPOSITORY,
@@ -45,6 +45,7 @@ import {
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { EditLogService } from '../ledger/edit-log';
 import { LedgerService } from '../ledger/ledger.service';
+import { ADVANCES_TO_SUPPLIERS } from '../ledger/paid-before-bill';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
 import { SupplierAdvances } from '../purchasing/supplier-advances';
 import { BillTaxDay } from '../self-invoices/reverse-charge-tax-day';
@@ -59,7 +60,7 @@ const round2 = (value: number): number => roundMoney(value);
 const firstDay = (days: readonly string[]): string | null => [...days].sort()[0] ?? null;
 
 /** The ledgers revision 10 adds (CH-COMMON v10), made at first use on books set up before it. */
-export const ADVANCES_TO_SUPPLIERS = ['advances_to_suppliers', 'Advances to suppliers', 'loans_and_advances'] as const;
+export { ADVANCES_TO_SUPPLIERS };
 export const PREPAID_EXPENSES = ['prepaid_expenses', 'Prepaid expenses', 'loans_and_advances'] as const;
 
 /**
@@ -84,7 +85,14 @@ export class SupplierPrepaymentsService {
 		@Inject(LedgerService)
 		private readonly ledger: Pick<
 			LedgerService,
-			'post' | 'ensureRoleLedger' | 'chart' | 'voucher' | 'voucherByKey' | 'reverseForDocument' | 'undoByKeys'
+			| 'post'
+			| 'ensureRoleLedger'
+			| 'chart'
+			| 'ledgerName'
+			| 'voucher'
+			| 'voucherByKey'
+			| 'reverseForDocument'
+			| 'undoByKeys'
 		>,
 		@Inject(DocumentNumbersService) private readonly numbers: Pick<DocumentNumbersService, 'issueMoney'>,
 		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
@@ -104,8 +112,8 @@ export class SupplierPrepaymentsService {
 		return locationId;
 	}
 
-	private async supplier(id: string): Promise<Supplier> {
-		const supplier = await this.suppliers.findById(id);
+	private async supplier(id: string, context?: TransactionContext): Promise<Supplier> {
+		const supplier = await this.suppliers.findById(id, context);
 		if (!supplier) throw new NotFoundException(accountsRefusal('supplier_unknown'));
 		return supplier;
 	}
@@ -187,7 +195,7 @@ export class SupplierPrepaymentsService {
 		principal: AuthenticatedPrincipal | undefined,
 		now = new Date(),
 	): Promise<PaymentVoucher> {
-		const supplier = await this.supplier(supplierId);
+		await this.supplier(supplierId);
 		const stamp = await checkDay(this.dates, 'supplierAdvance.paidOn', write.paidOn, principal, { now });
 		const by = principal?.userId ?? null;
 		const advancesId = await this.ledger.ensureRoleLedger(...ADVANCES_TO_SUPPLIERS, by);
@@ -200,6 +208,8 @@ export class SupplierPrepaymentsService {
 			await this.suppliers.claimPrepayments(supplierId, context);
 			const earlier = await this.vouchers.get(voucherId, context);
 			if (earlier) return { voucher: earlier, made: false };
+			// Their name and address of the moment the voucher is made: read in this step, which a save of them meets.
+			const supplier = await this.supplier(supplierId, context);
 			const cashOverLimit =
 				write.mode === 'cash' && this.cashPayments
 					? await this.cashPayments.answerFor(
@@ -233,6 +243,8 @@ export class SupplierPrepaymentsService {
 					})),
 					source: { type: 'paymentVoucher', id: voucherId, number },
 					idempotencyKey: `paymentVoucher:${voucherId}`,
+					stamp,
+					about: { party: supplier.legalName },
 					mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
 				},
 				context,
@@ -258,6 +270,8 @@ export class SupplierPrepaymentsService {
 				mode: write.mode,
 				reference: write.reference,
 				paidFromLedgerId,
+				// Copied value: the ledger's name, kept as issued on purpose.
+				paidFromName: await this.ledger.ledgerName(paidFromLedgerId, context),
 				reverseChargeTaxINR: null,
 				supplierPaymentId: null,
 				cashOverLimit,
@@ -267,6 +281,20 @@ export class SupplierPrepaymentsService {
 				createdBy: by,
 			});
 			await this.vouchers.insert(paid, context);
+			await this.log.append(
+				by,
+				'paymentVoucher.advance',
+				'paymentVoucher',
+				paid.id,
+				[],
+				{
+					number: paid.number,
+					supplier: supplier.legalName,
+					amountINR: paid.amountINR,
+					...overLimitFacts(paid.cashOverLimit),
+				},
+				context,
+			);
 			return { voucher: paid, made: true };
 		});
 		if (!made) {
@@ -278,12 +306,7 @@ export class SupplierPrepaymentsService {
 				(voucher.reference ?? null) === (write.reference ?? null) &&
 				(voucher.paidFromLedgerId ?? null) === paidFromLedgerId;
 			if (!same) throw bookedAlready('supplier_advance_already_booked', { number: voucher.number });
-			return voucher;
 		}
-		await this.log.append(by, 'paymentVoucher.advance', 'paymentVoucher', voucher.id, [], {
-			...stamped({ number: voucher.number, supplier: supplier.legalName, amountINR: voucher.amountINR }, stamp),
-			...overLimitFacts(voucher.cashOverLimit),
-		});
 		return voucher;
 	}
 
@@ -309,7 +332,7 @@ export class SupplierPrepaymentsService {
 		const { billTaxDay } = this;
 		if (bill.selfInvoiceId && !billTaxDay) throw refuse('self_invoices_unavailable');
 		const at = now.toISOString();
-		const saved = await this.transactions.withTransaction(async (context) => {
+		const settling = async (context: TransactionContext): Promise<ExpenseBill> => {
 			const { advanceHeldINR } = await this.held(bill.supplierId, context);
 			if (write.amountINR > advanceHeldINR + 0.005) throw refuse('expense_bill_advance_short');
 			const posted = await this.ledger.post(
@@ -322,6 +345,8 @@ export class SupplierPrepaymentsService {
 					})),
 					source: { type: 'advanceSetOff', id: bill.id, number: bill.number },
 					idempotencyKey: `advanceSetOff:${bill.id}:${bill.version}`,
+					stamp,
+					about: { party: bill.supplierName },
 					mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
 				},
 				context,
@@ -341,17 +366,18 @@ export class SupplierPrepaymentsService {
 				context,
 			);
 			await billTaxDay?.follow(kept, {}, { at, by }, context);
+			await this.log.append(
+				by,
+				'expenseBill.setOff',
+				'expenseBill',
+				bill.id,
+				[],
+				{ number: bill.number, amountINR: write.amountINR },
+				context,
+			);
 			return kept;
-		});
-		await this.log.append(
-			by,
-			'expenseBill.setOff',
-			'expenseBill',
-			bill.id,
-			[],
-			stamped({ number: bill.number, amountINR: write.amountINR }, stamp),
-		);
-		return saved;
+		};
+		return addingOnce(this.transactions, 'expenseBillSetOff', settling, ({ id }) => ({ id }));
 	}
 
 	/** The bill saved at the version it was read with: refused in words when someone else changed it meanwhile. */
@@ -396,7 +422,7 @@ export class SupplierPrepaymentsService {
 		const by = principal?.userId ?? null;
 		const at = now.toISOString();
 		const entry = await this.ledger.voucher(entryId);
-		const saved = await this.transactions.withTransaction(async (context) => {
+		return this.transactions.withTransaction(async (context) => {
 			await this.suppliers.claimPrepayments(bill.supplierId, context);
 			if (!entry.reversedById)
 				await this.ledger.reverseForDocument(
@@ -421,14 +447,17 @@ export class SupplierPrepaymentsService {
 				context,
 			);
 			await billTaxDay?.follow(kept, {}, { at, by }, context);
+			await this.log.append(
+				by,
+				'expenseBill.setOff.undo',
+				'expenseBill',
+				bill.id,
+				[],
+				{ number: bill.number, amountINR: setOff.amountINR, reason: write.reason },
+				context,
+			);
 			return kept;
 		});
-		await this.log.append(by, 'expenseBill.setOff.undo', 'expenseBill', bill.id, [], {
-			number: bill.number,
-			amountINR: setOff.amountINR,
-			reason: write.reason,
-		});
-		return saved;
 	}
 
 	/**
@@ -467,6 +496,8 @@ export class SupplierPrepaymentsService {
 					})),
 					source: { type: 'prepaidUse', id, number: null },
 					idempotencyKey: `prepaidUse:${id}`,
+					stamp,
+					about: { party: supplier.legalName },
 					mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
 				},
 				context,
@@ -476,6 +507,15 @@ export class SupplierPrepaymentsService {
 				supplierId,
 				{ id, date: write.date, amountINR: write.amountINR, note: write.note, journalVoucherId: posted.id },
 				now.toISOString(),
+				context,
+			);
+			await this.log.append(
+				by,
+				'supplier.prepaidUse',
+				'supplier',
+				supplierId,
+				[],
+				{ amountINR: write.amountINR },
 				context,
 			);
 			return null;
@@ -488,16 +528,7 @@ export class SupplierPrepaymentsService {
 					dateOn: earlier.date,
 					amountINR: earlier.amountINR,
 				});
-			return this.view(supplierId);
 		}
-		await this.log.append(
-			by,
-			'supplier.prepaidUse',
-			'supplier',
-			supplierId,
-			[],
-			stamped({ amountINR: write.amountINR }, stamp),
-		);
 		return this.view(supplierId);
 	}
 
@@ -533,11 +564,15 @@ export class SupplierPrepaymentsService {
 				!!principal?.permissions.includes('accounts.lock'),
 			);
 			await this.suppliers.removePrepaidUse(supplierId, useId, now.toISOString(), context);
-		});
-		await this.log.append(by, 'supplier.prepaidUse.undo', 'supplier', supplierId, [], {
-			date: use.date,
-			amountINR: use.amountINR,
-			reason: write.reason,
+			await this.log.append(
+				by,
+				'supplier.prepaidUse.undo',
+				'supplier',
+				supplierId,
+				[],
+				{ date: use.date, amountINR: use.amountINR, reason: write.reason },
+				context,
+			);
 		});
 		return this.view(supplierId);
 	}

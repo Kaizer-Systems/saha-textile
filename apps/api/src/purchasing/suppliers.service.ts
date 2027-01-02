@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import {
+	type AuditFieldDiff,
 	type PurchaseTaxType,
 	type Supplier,
 	type SupplierAbroad,
@@ -28,17 +29,25 @@ import {
 	type SupplierItemCodeRepository,
 	type SupplierPaymentRepository,
 	type SupplierRepository,
+	StaleRevisionError,
+	supplierOnRecord,
+	type TransactionContext,
 	GstinTakenError,
 	daysBetween,
 	financialYearOfDay,
 	istDay,
+	partyGst,
 	purchaseTaxType,
 	supplierSide,
 	supplierStatement,
 } from '@saha-textile/core-domain';
 
 import { yearStartMonthOf } from '../common/company-year';
+import { staleSaveRefusal } from '../common/coded-refusal';
 import { CountryOffer } from '../countries/country-offer';
+import { DetailChangesService } from '../details/detail-changes.service';
+import { changedFields } from '../infra/settings-log';
+import { NO_PAPERS_BY_HAND } from '../infra/steps-by-hand';
 import {
 	COMPANY_REPOSITORY,
 	EXPENSE_BILL_REPOSITORY,
@@ -77,6 +86,14 @@ function registrationWords(msme: SupplierMsme | null | undefined): string {
 	return `${msme.udyam} (${msme.size} ${msme.activity}, ${agreed})`;
 }
 
+/** A changed field the sentence names: the registration has words of its own, and two more only follow from the others. */
+const saidByItself = ({ field, before, after }: AuditFieldDiff): boolean =>
+	!/^(msme|taxType|stateName)\b/.test(field) &&
+	[before, after].every((value) => value === null || typeof value !== 'object');
+
+const fieldWords = ({ field, before, after }: AuditFieldDiff): string =>
+	`${field} ${String(before)} → ${String(after)}`;
+
 @Injectable()
 export class SuppliersService {
 	constructor(
@@ -98,6 +115,9 @@ export class SuppliersService {
 		private readonly company: Pick<CompanyRepository, 'getProfile'> | null = null,
 		/** Settings › Countries we don't offer: a supplier in one listed later keeps it. */
 		@Optional() @Inject(CountryOffer) private readonly countries: CountryOffer | null = null,
+		/** What a changed name, GSTIN or address does to the papers that carry it. Not optional where the app wires it. */
+		@Inject(DetailChangesService)
+		private readonly details: Pick<DetailChangesService, 'keepParty'> = NO_PAPERS_BY_HAND,
 	) {}
 
 	async list(query: SupplierListQuery): Promise<SupplierListResponse> {
@@ -131,8 +151,8 @@ export class SuppliersService {
 		};
 	}
 
-	async get(id: string): Promise<Supplier> {
-		const supplier = await this.suppliers.findById(id);
+	async get(id: string, context?: TransactionContext): Promise<Supplier> {
+		const supplier = await this.suppliers.findById(id, context);
 		if (!supplier) throw missing('Supplier');
 		return supplier;
 	}
@@ -243,23 +263,24 @@ export class SuppliersService {
 	}
 
 	/**
-	 * The save, with the store's own answer for a GSTIN another party took between the check above and the write (two
-	 * people, or two API copies): the same refusal, never a server error.
+	 * A save, with the store's own answer for a GSTIN another party took between the check above and the write (two
+	 * people, or two API copies): the same refusal, never a server error. Round the whole step, which that answer ends.
 	 */
-	private async saved(supplier: Supplier): Promise<void> {
+	private async gstinInWords<T>({ gstin }: Pick<SupplierWrite, 'gstin'>, save: () => Promise<T>): Promise<T> {
 		try {
-			await this.suppliers.save(supplier);
+			return await save();
 		} catch (error) {
-			if (!(error instanceof GstinTakenError) || !supplier.gstin) throw error;
-			throw gstinTakenRefusal(supplier.gstin, await this.suppliers.findByGstin(supplier.gstin));
+			if (!(error instanceof GstinTakenError) || !gstin) throw error;
+			throw gstinTakenRefusal(gstin, await this.suppliers.findByGstin(gstin));
 		}
 	}
 
-	private build(id: string, body: SupplierWrite, previous: Supplier | null, homeState: string): Supplier {
+	/** The supplier as typed; its tax type needs the home State, which the save's own step reads (`taxTypeOf`). */
+	private build(id: string, body: SupplierWrite, previous: Supplier | null): Omit<Supplier, 'taxType'> {
 		const now = new Date().toISOString();
-		// One rule for the supplier side, shared with the Businesses form (core `supplierSide`): a registered
-		// supplier's State and PAN come from the GSTIN (locked on the form), the tax type from the kind and the States.
-		const side = supplierSide(body, homeState);
+		// One rule for a party's GST standing, shared with the Businesses form (core `partyGst`): a registered supplier's
+		// State and PAN come from the GSTIN (locked on the form).
+		const side = partyGst(body);
 		const abroad = body.abroad ?? null;
 		// Left out, the answer they gave stays; a supplier abroad has no Udyam registration to be asked about.
 		const msme = abroad ? null : body.msme === undefined ? previous?.msme : body.msme;
@@ -281,78 +302,144 @@ export class SuppliersService {
 			contactName: body.contactName,
 			phone: body.phone,
 			email: body.email,
-			paymentTermsDays: side.paymentTermsDays,
-			usesItemCodes: side.usesItemCodes,
+			paymentTermsDays: body.paymentTermsDays,
+			usesItemCodes: body.usesItemCodes,
 			deliversParcels: body.deliversParcels ?? previous?.deliversParcels ?? false,
 			...(msme === undefined ? {} : { msme }),
 			notes: body.notes,
 			active: body.active,
-			taxType: side.taxType,
 			createdAt: previous?.createdAt ?? now,
 			updatedAt: now,
 		};
 	}
 
+	/** The tax type from the kind and the two States, by the rule both forms use (core `supplierSide`). */
+	private async taxTypeOf(body: SupplierWrite, context: TransactionContext): Promise<Pick<Supplier, 'taxType'>> {
+		const { taxType } = supplierSide(body, await this.support.homeStateOfStep(context));
+		return { taxType };
+	}
+
 	async create(body: SupplierWrite, actor: string | null): Promise<Supplier> {
 		await this.refuseDuplicateGstin(body, null);
 		await this.countries?.refuseCountry(body.abroad?.countryCode, 'abroad.countryCode');
-		const supplier = this.build(`sup_${randomUUID()}`, body, null, await this.support.requireHomeState());
-		await this.saved(supplier);
-		await this.support.record({
-			actor,
-			action: 'purchase.supplier.create',
-			entityType: 'supplier',
-			entityId: supplier.id,
-			text: `${await this.support.nameOf(actor)} added supplier ${supplier.legalName}${supplier.gstin ? ` (GSTIN ${supplier.gstin}, ${gstStateName(supplier.stateCode) ?? supplier.stateCode})` : ` (${supplier.kind})`}, payment terms ${supplier.paymentTermsDays} days.`,
-		});
-		return supplier;
+		const by = await this.support.nameOf(actor);
+		return this.gstinInWords(body, () =>
+			this.support.adding(
+				'supplier',
+				async (context) => {
+					const made = this.build(`sup_${randomUUID()}`, body, null);
+					const supplier: Supplier = { ...made, ...(await this.taxTypeOf(body, context)) };
+					await this.suppliers.save(supplier, context);
+					await this.support.record(
+						{
+							actor,
+							action: 'purchase.supplier.create',
+							entityType: 'supplier',
+							entityId: supplier.id,
+							text: `${by} added supplier ${supplier.legalName}${supplier.gstin ? ` (GSTIN ${supplier.gstin}, ${gstStateName(supplier.stateCode) ?? supplier.stateCode})` : ` (${supplier.kind})`}, payment terms ${supplier.paymentTermsDays} days.`,
+						},
+						context,
+					);
+					return supplier;
+				},
+				(added) => added,
+			),
+		);
 	}
 
 	async update(id: string, body: SupplierWrite, actor: string | null): Promise<Supplier> {
-		const previous = await this.get(id);
+		const opened = await this.get(id);
+		const { revision } = body;
+		if (revision === undefined) throw refuse('revision_required', 'Send the revision you edited', 'revision');
 		await this.refuseDuplicateGstin(body, id);
-		await this.countries?.refuseCountry(
-			body.abroad?.countryCode,
-			'abroad.countryCode',
-			previous.abroad?.countryCode,
-		);
-		const next = this.build(id, body, previous, await this.support.requireHomeState());
+		await this.countries?.refuseCountry(body.abroad?.countryCode, 'abroad.countryCode', opened.abroad?.countryCode);
+		const by = await this.support.nameOf(actor);
 		// Bills already posted keep the tax they were entered with; only new bills change.
-		await this.saved(next);
-		const changed = (['legalName', 'kind', 'gstin', 'stateCode', 'paymentTermsDays', 'active'] as const)
-			.filter((key) => previous[key] !== next[key])
-			.map((key) => `${key} ${String(previous[key])} → ${String(next[key])}`);
-		// It moves the last day the law gives to pay each of their bills.
-		if (next.msme !== undefined && registrationWords(previous.msme) !== registrationWords(next.msme))
-			changed.push(`Udyam registration ${registrationWords(previous.msme)} → ${registrationWords(next.msme)}`);
-		await this.support.record({
-			actor,
-			action: 'purchase.supplier.update',
-			entityType: 'supplier',
-			entityId: id,
-			text: `${await this.support.nameOf(actor)} changed supplier ${next.legalName}${changed.length ? `: ${changed.join('; ')}` : '.'}`,
-		});
-		return next;
+		const save = () =>
+			this.support.inTransaction(async (context) => {
+				// Papers first: the step sees the database as it stood at its first read (`DetailSave.sameCopy`).
+				const { rows, said } = await this.details.keepParty(
+					{
+						subject: { kind: 'supplier', id },
+						rows: opened.details,
+						was: supplierOnRecord(opened),
+						is: supplierOnRecord(this.build(id, body, opened)),
+						madeAt: opened.updatedAt,
+						change: body.change,
+						by: actor,
+						now: new Date(),
+						sameCopy: async () => {
+							const { revision: stored = 0 } = await this.get(id, context);
+							if (stored !== revision) throw new StaleRevisionError('supplier', id);
+						},
+					},
+					context,
+				);
+				const previous = await this.get(id, context);
+				const next: Supplier = {
+					...this.build(id, body, previous),
+					...(await this.taxTypeOf(body, context)),
+					...(rows ? { details: rows } : {}),
+					revision: revision + 1,
+				};
+				// The rows repeat the fields beside them.
+				const plain = { details: undefined, revision: undefined };
+				const diffs = changedFields({ ...previous, ...plain }, { ...next, ...plain });
+				const changed = diffs.filter(saidByItself).map(fieldWords);
+				// It moves the last day the law gives to pay each of their bills.
+				if (next.msme !== undefined && registrationWords(previous.msme) !== registrationWords(next.msme))
+					changed.push(
+						`Udyam registration ${registrationWords(previous.msme)} → ${registrationWords(next.msme)}`,
+					);
+				await this.suppliers.save(next, context, revision);
+				await this.support.record(
+					{
+						actor,
+						action: 'purchase.supplier.update',
+						entityType: 'supplier',
+						entityId: id,
+						text: `${by} changed supplier ${next.legalName}${changed.length ? `: ${changed.join('; ')}` : '.'}`,
+						diffs,
+						facts: said,
+					},
+					context,
+				);
+				return next;
+			});
+		try {
+			return await this.gstinInWords(body, save);
+		} catch (error) {
+			if (!(error instanceof StaleRevisionError)) throw error;
+			// One party, two forms: whoever saved it last from either one.
+			const last = await this.support.lastSave(['supplier', 'business'], id);
+			throw staleSaveRefusal('Someone else saved this supplier first', last, actor);
+		}
 	}
 
 	/** Soft delete, refused while any purchase entry or order names the supplier (s01). */
 	async remove(id: string, actor: string | null): Promise<void> {
 		const supplier = await this.get(id);
-		if (await this.suppliers.hasDocuments(id)) {
-			throw refuse(
-				'supplier_has_documents',
-				`${supplier.legalName} has purchase entries or orders, so it stays for the books. Mark it inactive instead.`,
-				null,
-				{ supplier: supplier.legalName },
+		const by = await this.support.nameOf(actor);
+		await this.support.inTransaction(async (context) => {
+			// The same record is the business as a customer, so its orders and its account keep it too.
+			if (await this.suppliers.hasDealings(id, context))
+				throw refuse(
+					'supplier_has_documents',
+					`${supplier.legalName} has purchase entries or orders, so it stays for the books. Mark it inactive instead.`,
+					null,
+					{ supplier: supplier.legalName },
+				);
+			await this.suppliers.softDelete(id, actor, new Date().toISOString());
+			await this.support.record(
+				{
+					actor,
+					action: 'purchase.supplier.delete',
+					entityType: 'supplier',
+					entityId: id,
+					text: `${by} deleted supplier ${supplier.legalName}.`,
+				},
+				context,
 			);
-		}
-		await this.suppliers.softDelete(id, actor, new Date().toISOString());
-		await this.support.record({
-			actor,
-			action: 'purchase.supplier.delete',
-			entityType: 'supplier',
-			entityId: id,
-			text: `${await this.support.nameOf(actor)} deleted supplier ${supplier.legalName}.`,
 		});
 	}
 

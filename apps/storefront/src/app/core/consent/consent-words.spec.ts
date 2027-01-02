@@ -99,6 +99,8 @@ describe('consent helpers', () => {
 		expect(ACCOUNT_LINK_REFUSALS).toEqual(['link_used', 'link_expired', 'link_invalid']);
 		expect(accountLinkWords('link_expired')).toBe('link_expired');
 		expect(accountLinkWords('rate_limited')).toBe('something_went_wrong_please_try_again');
+		// Nothing is known about the link then, so it isn't called one that no longer works.
+		expect(accountLinkWords('no_answer_again')).toBe('no_answer_again');
 	});
 });
 

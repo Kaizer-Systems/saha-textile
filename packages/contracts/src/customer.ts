@@ -157,6 +157,12 @@ export const Customer = z.object({
 	phoneVerified: z.boolean().default(false),
 	displayName: z.string().optional(),
 	status: CustomerStatus.default('active'),
+	/**
+	 * The moment the customer finished signing up themselves: their own registration, or their activation link with the
+	 * terms accepted. Written in that same step and by nothing staff do. Without it staff can't make the account active
+	 * (`finishedSigningUp` in core-domain).
+	 */
+	activatedAt: IsoDateTime.nullable().optional(),
 	identities: z.array(AuthIdentity).default([]),
 	addresses: z.array(Address).default([]),
 	/** Reserved; empty until a contacts surface writes them. */

@@ -4,7 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
-import { closesTooEarly, GST_STATES } from '@saha-textile/core-domain/company';
+import { closesTooEarly, GST_STATES, gstStateName } from '@saha-textile/core-domain/company';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
@@ -13,16 +13,21 @@ import { COMPANY_KEYS, CompanyGateway } from '@core/company/company.gateway';
 import { LOCATION_KEYS, LocationsGateway } from '@core/locations/locations.gateway';
 import { injectShopDetailsQuery } from '@core/purchasing/stock.gateway';
 import { AuthStore } from '@core/state/auth.store';
+import { openedByQuery } from '@core/state/opened-record';
 import { DocumentFormatService } from '@data-access/services/document-format.service';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { DetailChanges } from '@shared/components/detail-change/detail-changes';
+import { ActsAtDirective } from '@shared/directives/acts-at.directive';
 import { TitleCaseDirective } from '@shared/directives/title-case.directive';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
+import { RecordMissing } from '@shared/ui/record-missing/record-missing';
 import { TimeBox } from '@shared/ui/time-box/time-box';
 import { revealOpened } from '@shared/utils/reveal-opened';
 
 import { locationProblemText } from './location-problems';
 
-import type { LocationHours, LocationWrite } from '@saha-textile/contracts';
+import type { LocationBanksWrite, LocationHours, LocationWrite } from '@saha-textile/contracts';
 
 /** Brief 26 N4: the hours a location starts from: Monday to Saturday 10:00–20:00, Sunday closed. */
 export const DEFAULT_HOURS: LocationHours[] = [0, 1, 2, 3, 4, 5, 6].map((day) => ({
@@ -65,12 +70,23 @@ const blank = (): LocationWrite => ({
 
 @Component({
 	selector: 'app-location-form',
-	imports: [PageWrapper, TranslocoModule, FormsModule, RouterLink, TitleCaseDirective, TimeBox],
+	imports: [
+		ActsAtDirective,
+		PageWrapper,
+		TranslocoModule,
+		FormsModule,
+		ReadFailed,
+		RecordMissing,
+		RouterLink,
+		TitleCaseDirective,
+		TimeBox,
+	],
 	templateUrl: './location-form.html',
 })
 export class LocationFormPage {
 	private readonly gateway = inject(LocationsGateway);
 	private readonly company = inject(CompanyGateway);
+	private readonly changes = inject(DetailChanges);
 	private readonly queryClient = inject(QueryClient);
 	private readonly notifier = inject(NotificationService);
 	private readonly transloco = inject(TranslocoService);
@@ -115,6 +131,11 @@ export class LocationFormPage {
 	readonly current = computed(() =>
 		this.isNew() ? null : (this.list.data()?.find((l) => l.id === this.id()) ?? null),
 	);
+	/** The location in the address: an empty form saved over it would take its address, hours and shifts. */
+	readonly opened = openedByQuery(() => !this.isNew(), {
+		data: () => this.list.data() && this.current(),
+		error: () => this.list.error(),
+	});
 	/** Brief 26 B7: who may link bank accounts here, the accounts to choose from, and those ticked. */
 	readonly canLinkBanks = computed(() => this.auth.permissions().includes('accounts.edit'));
 	readonly banks = injectQuery(() => ({
@@ -123,19 +144,17 @@ export class LocationFormPage {
 		enabled: this.canLinkBanks(),
 	}));
 	readonly bankChoices = computed(() => (this.banks.data()?.items ?? []).filter((b) => b.active));
-	/** Null until a tick changes: the location's links as saved. */
-	readonly bankTicks = signal<string[] | null>(null);
-	readonly ticked = computed(
-		() =>
-			this.bankTicks() ??
-			this.bankChoices()
-				.filter((b) => !!this.id() && b.locationIds.includes(this.id() as string))
-				.map((b) => b.id),
-	);
+	/** The ticks changed here and not saved yet; the other accounts show what is saved. */
+	readonly bankTicks = signal<Readonly<Record<string, boolean>>>({});
+	readonly ticked = computed(() => {
+		const changed = this.bankTicks();
+		return this.bankChoices()
+			.filter((b) => changed[b.id] ?? (!!this.id() && b.locationIds.includes(this.id() as string)))
+			.map((b) => b.id);
+	});
 
 	tickBank(id: string, on: boolean): void {
-		const rest = this.ticked().filter((x) => x !== id);
-		this.bankTicks.set(on ? [...rest, id] : rest);
+		this.bankTicks.update((changed) => ({ ...changed, [id]: on }));
 	}
 
 	/** Only registrations in this location's State (J2): another State needs its own. */
@@ -250,20 +269,39 @@ export class LocationFormPage {
 		this.form.update((f) => ({ ...f, shifts: (f.shifts ?? []).filter((_, i) => i !== index) }));
 	}
 
+	/** B7: the bank accounts ticked or unticked here; null when none was, or for somebody who may not change them. */
+	private turnedBanks(): LocationBanksWrite | null {
+		const ticks = Object.entries(this.bankTicks());
+		if (!ticks.length || !this.canLinkBanks()) return null;
+		const turned = (to: boolean) => ticks.filter(([, on]) => on === to).map(([id]) => id);
+		return { ticked: turned(true), unticked: turned(false) };
+	}
+
 	async save(): Promise<void> {
-		if (!this.canEdit()) return;
+		if (!this.canEdit() || this.opened.waiting()) return;
 		this.saving.set(true);
 		try {
-			const body = { ...this.form(), pettyCashFloatINR: Math.max(0, Number(this.form().pettyCashFloatINR) || 0) };
-			const saved = this.isNew()
-				? await firstValueFrom(this.gateway.create(body))
-				: await firstValueFrom(this.gateway.save(this.id()!, body));
-			// B7: the bank accounts ticked, once the location exists.
-			const ticks = this.bankTicks();
-			if (ticks && this.canLinkBanks()) {
-				await firstValueFrom(this.banksGateway.linkLocation(saved.id, ticks));
-				await this.queryClient.invalidateQueries({ queryKey: BANK_KEYS.all });
-			}
+			const banks = this.turnedBanks();
+			const body = {
+				...this.form(),
+				pettyCashFloatINR: Math.max(0, Number(this.form().pettyCashFloatINR) || 0),
+				...(banks ? { banks } : {}),
+			};
+			const before = this.current();
+			const done = before
+				? await this.changes.save(
+						{
+							subject: { kind: 'location', id: before.id },
+							was: this.partsOf(before),
+							is: this.partsOf(body),
+						},
+						(change) =>
+							firstValueFrom(this.gateway.save(before.id, { ...body, ...(change ? { change } : {}) })),
+					)
+				: { saved: await firstValueFrom(this.gateway.create(body)) };
+			// The window was left: the form stands as it was typed.
+			if (!done) return;
+			if (banks) await this.queryClient.invalidateQueries({ queryKey: BANK_KEYS.all });
 			await this.queryClient.invalidateQueries({ queryKey: ['locations'] });
 			this.notifier.showSuccess(this.transloco.translate('location_saved'));
 			await this.router.navigate(['/setting/locations']);
@@ -272,6 +310,19 @@ export class LocationFormPage {
 		} finally {
 			this.saving.set(false);
 		}
+	}
+
+	/** What papers carry of a location: its name, its address and the registration it bills under. */
+	private partsOf(
+		place: Pick<LocationWrite, 'name' | 'address' | 'city' | 'pin' | 'stateCode' | 'gstRegistrationId'>,
+	) {
+		const registration = this.registrations.data()?.find(({ id }) => id === place.gstRegistrationId);
+		return {
+			name: place.name,
+			address: `${place.address}, ${place.city} ${place.pin}`,
+			state: gstStateName(place.stateCode),
+			registration: registration?.gstin ?? null,
+		};
 	}
 
 	/** A refusal in words (shared with the location's page, K3). */

@@ -2,6 +2,11 @@
 	[gridClass]="'col-sm-12'"
 	[title]="id() ? 'bank_edit' : 'bank_add'"
 >
+	@if (account.missing()) {
+	<app-record-missing />
+	} @else if (account.failed()) {
+	<app-read-failed (again)="load()" />
+	} @else {
 	<div class="theme-form theme-form-2">
 		<h5 class="mb-3">{{ 'bank_the_account' | transloco }}</h5>
 		<div class="row g-3 mb-4">
@@ -55,19 +60,24 @@
 				<label
 					class="form-label-title"
 					for="bank_kind"
+					id="bank_kind_label"
 				>
 					{{ 'bank_kind' | transloco }}
 				</label>
-				<select
-					class="form-select"
+				<select2
+					class="custom-select keep-case"
 					id="bank_kind"
-					[ngModel]="form().kind"
-					(ngModelChange)="set('kind', $event)"
+					ariaLabelledby="bank_kind_label"
+					[value]="form().kind"
+					(update)="set('kind', $any($event.value))"
 				>
 					@for (k of kinds; track k) {
-					<option [value]="k">{{ 'bank_kind_' + k | transloco }}</option>
+					<ng-option
+						[value]="k"
+						[label]="'bank_kind_' + k | transloco"
+					/>
 					}
-				</select>
+				</select2>
 			</div>
 			<div class="col-md-8">
 				<label
@@ -294,4 +304,5 @@
 			</button>
 		</div>
 	</div>
+	}
 </app-page-wrapper>

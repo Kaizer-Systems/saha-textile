@@ -1,4 +1,4 @@
-import { Inject, Injectable, Logger, type OnModuleInit, Optional } from '@nestjs/common';
+import { Inject, Injectable, Logger, type OnModuleInit, Optional, ServiceUnavailableException } from '@nestjs/common';
 import type { EDocumentByHandReason, EInvoiceRecord, EWayBillRecord, Order, TaxInvoice } from '@saha-textile/contracts';
 import {
 	buildEInvoiceJson,
@@ -12,23 +12,18 @@ import {
 	type EInvoiceResult,
 	type EWayBillPort,
 	istDay,
-	type LocationRepository,
 	saleFromTaxInvoice,
 	type ShippingRuleRepository,
-	type ShopDetailsRepository,
 	type TaxInvoiceRepository,
 	toGovDate,
 } from '@saha-textile/core-domain';
 
+import { DocumentFormatsService } from '../documents/document-formats.service';
 import { ChangeSignals, type SignalledCache, SignalledValue } from '../infra/cluster/change-signals';
 import { errorText } from '../infra/cluster/cluster-config';
 import { StartupTasks } from '../infra/cluster/startup-tasks';
-import {
-	LOCATION_REPOSITORY,
-	SHIPPING_RULE_REPOSITORY,
-	SHOP_DETAILS_REPOSITORY,
-	TAX_INVOICE_REPOSITORY,
-} from '../infra/tokens';
+import { SHIPPING_RULE_REPOSITORY, TAX_INVOICE_REPOSITORY } from '../infra/tokens';
+import { accountsRefusal } from '../ledger/accounts-refusal';
 import { shippingSettingsOf } from '../shipping/home-country';
 import { EDocsService } from './edocs.service';
 
@@ -65,8 +60,7 @@ export class EDocsOrderBridge implements OnModuleInit {
 	constructor(
 		private readonly edocs: EDocsService,
 		@Inject(TAX_INVOICE_REPOSITORY) private readonly invoices: Pick<TaxInvoiceRepository, 'listForOrder'>,
-		@Inject(LOCATION_REPOSITORY) private readonly locations: Pick<LocationRepository, 'list'>,
-		@Inject(SHOP_DETAILS_REPOSITORY) private readonly shop: Pick<ShopDetailsRepository, 'get'>,
+		@Inject(DocumentFormatsService) private readonly papers: Pick<DocumentFormatsService, 'detailsOf'>,
 		@Optional() @Inject(StartupTasks) private readonly startup: StartupTasks | null = null,
 		@Optional() @Inject(ChangeSignals) private readonly signals: ChangeSignals | null = null,
 		/** Orders sent abroad: which address an invoice made before it kept its own was made out to. Not optional where wired. */
@@ -173,6 +167,8 @@ export class EDocsOrderBridge implements OnModuleInit {
 		const duty = await this.edocs.eInvoiceDuty(invoice.date);
 		const problems = eInvoiceProblems(sale, {
 			lawApplies: duty.applies,
+			turnoverConfirmed: duty.turnoverConfirmed,
+			missingYears: duty.missingYears,
 			enabledFrom: settings.eInvoiceEnabledFrom ?? null,
 			reportWithinDays: duty.reportWithinDays,
 			todayIst: istDay(new Date()),
@@ -214,13 +210,13 @@ export class EDocsOrderBridge implements OnModuleInit {
 			signedQr: result.signedQr,
 			source: 'api',
 		};
-		return { kind: 'raised', record: record as T };
+		return { kind: 'raised', record: record as T, invoice };
 	}
 
 	/**
-	 * Seller from the invoice's location and the business's names; the buyer at the address the invoice is made out to, and
-	 * the parcel's own address as "Ship to" when it is another one in India (core `eDocBuyerOf`). Null when the buyer's
-	 * address isn't known.
+	 * Seller as the printed invoice names it: the details of the invoice's own day, never today's, so the portal and the
+	 * paper say the same. The buyer at the address the invoice is made out to, and the parcel's own address as "Ship to"
+	 * when it is another one in India (core `eDocBuyerOf`). Null when the buyer's address isn't known.
 	 */
 	private async parties(
 		invoice: TaxInvoice,
@@ -228,20 +224,28 @@ export class EDocsOrderBridge implements OnModuleInit {
 	): Promise<{ seller: EDocParty; buyer: EDocParty; shipTo: EDocParty | null } | null> {
 		const named = eDocBuyerOf(invoice, order, await shippingSettingsOf(this.shippingRules));
 		if (!named) return null;
-		const [allLocations, shop] = await Promise.all([this.locations.list(), this.shop.get()]);
-		const location = allLocations.find((l) => l.id === invoice.locationId);
+		const { issuer, whole } = await this.papers.detailsOf({
+			doc: 'taxInvoice',
+			id: invoice.id,
+			locationId: invoice.locationId,
+			registrationId: invoice.gstRegistrationId,
+			issuedAt: invoice.createdAt,
+			day: invoice.date,
+		});
+		// What goes to the portal can't be amended there: with a record that could not be read, nothing is sent.
+		if (!whole) throw new ServiceUnavailableException(accountsRefusal('documents_unavailable'));
 		return {
 			...named,
 			seller: {
 				gstin: invoice.gstin,
-				legalName: shop?.legalName || invoice.seller.name,
-				tradeName: shop?.tradeName || null,
-				line1: (location?.address || invoice.seller.address).slice(0, 100),
-				city: location?.city || 'NA',
-				pin: location?.pin || '',
+				legalName: issuer.legalName,
+				tradeName: issuer.tradeName,
+				line1: (issuer.addressLines.join(', ') || invoice.seller.address).slice(0, 100),
+				city: issuer.city || 'NA',
+				pin: issuer.pin,
 				stateCode: invoice.seller.stateCode,
-				phone: location?.phone || shop?.phone || null,
-				email: shop?.email || null,
+				phone: issuer.phone || null,
+				email: issuer.email || null,
 			},
 		};
 	}

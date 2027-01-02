@@ -7,6 +7,7 @@ import {
 	type PurchaseWarning,
 } from '@saha-textile/contracts';
 
+import type { AuthenticatedPrincipal } from '../../src/auth/session.guard';
 import { PurchaseEntriesService } from '../../src/purchasing/purchase-entries.service';
 import { key, owner, service } from './boot';
 
@@ -20,22 +21,25 @@ export interface Bought {
 	missing?: number;
 }
 
-/**
- * Types a supplier's bill, checks its goods and posts it, as staff do on the purchase entry's page. Returns the posted
- * entry and the warnings shown before posting.
- */
-export async function buy(
+export interface TypedBill {
+	supplierId: string;
+	locationId: string;
+	number: string;
+	date: string;
+	/** The day the goods came, when it isn't the bill's own. */
+	goodsReceivedOn?: string;
+	/** The freight on the bill, with its own rate. */
+	freightINR?: number;
+	freightGstRatePct?: number;
+	lines: Bought[];
+}
+
+/** Types a supplier's bill and checks its goods, as staff do on the purchase entry's page: ready to post. */
+export async function checkedBill(
 	app: NestFastifyApplication,
-	bill: {
-		supplierId: string;
-		locationId: string;
-		number: string;
-		date: string;
-		/** The day the goods came, when it isn't the bill's own. */
-		goodsReceivedOn?: string;
-		lines: Bought[];
-	},
-): Promise<{ entry: PurchaseEntry; warnings: PurchaseWarning[] }> {
+	bill: TypedBill,
+	who: AuthenticatedPrincipal = owner,
+): Promise<PurchaseEntry> {
 	const entries = service(app, PurchaseEntriesService);
 	const write = {
 		supplierId: bill.supplierId,
@@ -43,9 +47,10 @@ export async function buy(
 		billDate: bill.date,
 		goodsReceivedOn: bill.goodsReceivedOn ?? bill.date,
 		locationId: bill.locationId,
+		...(bill.freightINR ? { freightINR: bill.freightINR, freightGstRatePct: bill.freightGstRatePct } : {}),
 		lines: bill.lines.map(({ good: _good, missing: _missing, ...line }) => ({ gstRatePct: 5, ...line })),
 	};
-	const typed = await entries.create(PurchaseEntryWrite.parse(write), owner);
+	const typed = await entries.create(PurchaseEntryWrite.parse(write), who);
 	// The total printed on the paper is what the lines come to.
 	const draft = await entries.update(
 		typed.id,
@@ -55,9 +60,9 @@ export async function buy(
 			printedTotalINR: typed.totals.totalINR,
 			version: typed.version,
 		}),
-		owner,
+		who,
 	);
-	const checked = await entries.checkGoods(
+	return entries.checkGoods(
 		draft.id,
 		PurchaseGoodsCheck.parse({
 			lines: draft.lines.map((line, at) => {
@@ -73,8 +78,20 @@ export async function buy(
 				};
 			}),
 		}),
-		owner,
+		who,
 	);
+}
+
+/**
+ * Types a supplier's bill, checks its goods and posts it, as staff do on the purchase entry's page. Returns the posted
+ * entry and the warnings shown before posting.
+ */
+export async function buy(
+	app: NestFastifyApplication,
+	bill: TypedBill,
+): Promise<{ entry: PurchaseEntry; warnings: PurchaseWarning[] }> {
+	const entries = service(app, PurchaseEntriesService);
+	const checked = await checkedBill(app, bill);
 	const { warnings } = await entries.postPreview(checked.id, owner);
 	const entry = await entries.post(
 		checked.id,

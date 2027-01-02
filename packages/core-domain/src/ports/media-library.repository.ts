@@ -18,8 +18,14 @@ export interface MediaFolderRepository {
 	move(id: string, parentId: string | null, ancestors: readonly string[]): Promise<void>;
 	setTrashed(ids: readonly string[], at: string | null, from: ReadonlyMap<string, string | null>): Promise<void>;
 	hardDelete(ids: readonly string[]): Promise<void>;
-	/** Recounts files and bytes for these folders and their ancestors. */
+	/**
+	 * Counts again the files and bytes of these folders and of those above them, in the caller's step or one of its own.
+	 * A folder's figures follow its files: a move, Trash, a restore and an upload count again in their own step, a
+	 * photo's made sizes once they are made, and whatever is left the nightly storage check (`recountWrong`).
+	 */
 	recount(ids: readonly string[]): Promise<void>;
+	/** Counts again every folder whose figures aren't those of what it holds; how many there were. */
+	recountWrong(): Promise<number>;
 }
 
 /** Stars (`mediaFavourites`): each admin's own, and everyone's together (A17, A17B). */
@@ -129,4 +135,6 @@ export interface MediaBrowseRepository {
 	whereUsed(ids: readonly string[]): Promise<Map<string, string[]>>;
 	/** Every file in these folders, Trash included: what moves to Trash with them. */
 	listInFolders(folderIds: readonly string[]): Promise<MediaAsset[]>;
+	/** The files in these folders that are themselves in Trash, and since when. */
+	trashedIn(folderIds: readonly string[]): Promise<Array<{ id: string; trashedAt: string }>>;
 }

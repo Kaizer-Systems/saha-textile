@@ -7,6 +7,8 @@ import type {
 	GstinDetails,
 } from '@saha-textile/contracts';
 
+import type { TransactionContext } from './transaction-manager.port';
+
 /**
  * E-invoice and e-way bill ports (accounts brief addendum 2). One adapter per path: the API picks it per GSTIN
  * from Settings › E-invoice and e-way bill. Adapters speak the government schema built by core `edocs` rules.
@@ -108,10 +110,20 @@ export interface EDocListFilter {
 	pageSize: number;
 }
 
+/** What an action changes on an IRN or e-way bill record: only what is named here is written, the rest stays as stored. */
+export type EDocumentChange = Partial<Pick<EDocument, 'status' | 'cancellation' | 'validUntil' | 'portalPdfId'>> & {
+	/** The fields of Part B that change; the others, such as the transporter, stay as stored. */
+	partB?: Partial<EWayBillPartB>;
+};
+
 export interface EDocRepository {
-	getSettings(gstin: string): Promise<EDocSettings | null>;
+	getSettings(gstin: string, context?: TransactionContext): Promise<EDocSettings | null>;
 	/** Optimistic: refused with StaleVersionError when someone saved in between. */
-	saveSettings(settings: EDocSettings, expectedUpdatedAt: string | null): Promise<EDocSettings>;
+	saveSettings(
+		settings: EDocSettings,
+		expectedUpdatedAt: string | null,
+		context?: TransactionContext,
+	): Promise<EDocSettings>;
 	/** The active record of a kind for a document, if any. */
 	findActive(kind: 'eInvoice' | 'eWayBill', documentId: string): Promise<EDocument | null>;
 	/** E-way bill actions (EW1): an order's active record of a kind, whichever of its invoices it was made for. */
@@ -120,7 +132,11 @@ export interface EDocRepository {
 	eWayBillsEnding(from: string, to: string, limit: number): Promise<EDocument[]>;
 	findById(id: string): Promise<EDocument | null>;
 	insert(doc: EDocument): Promise<void>;
-	replace(doc: EDocument): Promise<void>;
+	/**
+	 * Writes an action's own fields on an active record and answers it as stored then, whatever another action wrote
+	 * since it was read. Null, and nothing is written, once the record is cancelled: it never becomes active again.
+	 */
+	change(id: string, change: EDocumentChange): Promise<EDocument | null>;
 	list(filter: EDocListFilter): Promise<{ rows: EDocument[]; total: number }>;
 	logCall(call: EDocCall): Promise<void>;
 	listCalls(gstin: string | null, page: number, pageSize: number): Promise<{ rows: EDocCall[]; total: number }>;
@@ -137,9 +153,9 @@ export interface EDocSecrets {
 export interface EDocKeyStore {
 	/** False when the server has no EDOC_KEYS_KEY: automatic paths can't be set up, by hand still works. */
 	readonly available: boolean;
-	put(gstin: string, path: string, secrets: EDocSecrets): Promise<void>;
-	get(gstin: string, path: string): Promise<EDocSecrets | null>;
-	remove(gstin: string, path: string): Promise<void>;
+	put(gstin: string, path: string, secrets: EDocSecrets, context?: TransactionContext): Promise<void>;
+	get(gstin: string, path: string, context?: TransactionContext): Promise<EDocSecrets | null>;
+	remove(gstin: string, path: string, context?: TransactionContext): Promise<void>;
 }
 
 /**

@@ -11,6 +11,7 @@ import { ITableClickedAction, ITableConfig } from '@data-access/interfaces/table
 import { ITag } from '@data-access/interfaces/tag.interface';
 import { injectTagsQuery } from '@data-access/queries/tag.queries';
 import { BlogService } from '@data-access/services/blog.service';
+import { codedRefusalKey } from '@data-access/services/error.service';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
@@ -104,16 +105,20 @@ export class Tag {
 			description: tag.description,
 			slug: tag.slug,
 			status: Number(data.status) === 1 ? ('live' as const) : ('draft' as const),
+			// The switch sends the row's words with it, so it names the row it read them from.
+			expectedUpdatedAt: tag.updatedAt ?? null,
 		};
 		this.blogs.saveTerm('tags', tag.id, body).subscribe({
 			next: () => this.refresh(),
 			error: (error: unknown) => {
-				goLiveToast(
-					{ live: false, gaps: gapsFromError(error) },
-					this.notifier,
-					(key) => this.transloco.translate(key),
-					BLOG_GO_LIVE_WORDS,
-				);
+				// The notice of the failed call says a reason that has words.
+				if (!codedRefusalKey(error))
+					goLiveToast(
+						{ live: false, gaps: gapsFromError(error) },
+						this.notifier,
+						(key) => this.transloco.translate(key),
+						BLOG_GO_LIVE_WORDS,
+					);
 				this.refresh();
 			},
 		});

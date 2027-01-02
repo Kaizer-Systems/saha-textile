@@ -1,9 +1,9 @@
+import { indiaClockOf, istDay } from '../days/days';
+
 /**
  * India time for shoppers (owner, 2026-11-09): the moment shows as fixed IST text, the same for
  * everyone in the world, and the countdown is a remaining time, which needs no time zone.
- * India keeps +05:30 all year, so this is exact arithmetic on the UTC instant.
  */
-const IST_OFFSET_MS = 330 * 60_000;
 
 const MONTHS_EN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const MONTHS_BN = [
@@ -35,32 +35,32 @@ function bengaliDayPart(hour: number): string {
  * or in Bengali `27 সেপ্টেম্বর 2027, রাত 11:59 IST` (English digits, per the Bengali rules).
  */
 export function formatIst(iso: string, locale: string): string {
-	const shifted = new Date(new Date(iso).getTime() + IST_OFFSET_MS);
-	const day = shifted.getUTCDate();
-	const year = shifted.getUTCFullYear();
-	const hour = shifted.getUTCHours();
-	const minute = String(shifted.getUTCMinutes()).padStart(2, '0');
+	const { day, month, year } = dayParts(iso);
+	const clock = indiaClockOf(iso);
+	const hour = Number(clock.slice(0, 2));
+	const minute = clock.slice(3);
 	const twelve = hour % 12 === 0 ? 12 : hour % 12;
 	if (locale === 'bn') {
-		return `${day} ${MONTHS_BN[shifted.getUTCMonth()]} ${year}, ${bengaliDayPart(hour)} ${twelve}:${minute} IST`;
+		return `${day} ${MONTHS_BN[month]} ${year}, ${bengaliDayPart(hour)} ${twelve}:${minute} IST`;
 	}
-	return `${day} ${MONTHS_EN[shifted.getUTCMonth()]} ${year}, ${twelve}:${minute} ${hour < 12 ? 'AM' : 'PM'} IST`;
+	return `${day} ${MONTHS_EN[month]} ${year}, ${twelve}:${minute} ${hour < 12 ? 'AM' : 'PM'} IST`;
 }
 
-interface IstDay {
+interface DayParts {
 	day: number;
+	/** From 0, as the lists of names count. */
 	month: number;
 	year: number;
 }
 
 /** The India-time calendar day a moment falls on. */
-function istDay(iso: string): IstDay {
-	const shifted = new Date(new Date(iso).getTime() + IST_OFFSET_MS);
-	return { day: shifted.getUTCDate(), month: shifted.getUTCMonth(), year: shifted.getUTCFullYear() };
+function dayParts(iso: string): DayParts {
+	const [year, month, day] = istDay(iso).split('-').map(Number) as [number, number, number];
+	return { day, month: month - 1, year };
 }
 
 /** From one India-time day to another, naming the month and year once where they are shared. */
-function dayRange(from: IstDay, to: IstDay, months: readonly string[]): string {
+function dayRange(from: DayParts, to: DayParts, months: readonly string[]): string {
 	const end = `${to.day} ${months[to.month]} ${to.year}`;
 	if (from.year !== to.year) return `${from.day} ${months[from.month]} ${from.year} – ${end}`;
 	if (from.month !== to.month) return `${from.day} ${months[from.month]} – ${end}`;
@@ -77,9 +77,9 @@ function dayRange(from: IstDay, to: IstDay, months: readonly string[]): string {
 export function istDayRange(startsAt: string | null, endsAt: string | null, locale: string): string {
 	const bn = locale === 'bn';
 	const months = bn ? MONTHS_BN : MONTHS_EN;
-	const day = (iso: string) => dayRange(istDay(iso), istDay(iso), months);
+	const day = (iso: string) => dayRange(dayParts(iso), dayParts(iso), months);
 	const last = endsAt && new Date(new Date(endsAt).getTime() - 1).toISOString();
-	if (startsAt && last) return dayRange(istDay(startsAt), istDay(last), months);
+	if (startsAt && last) return dayRange(dayParts(startsAt), dayParts(last), months);
 	if (last) return bn ? `${day(last)} পর্যন্ত` : `Until ${day(last)}`;
 	if (startsAt) return bn ? `${day(startsAt)} থেকে` : `From ${day(startsAt)}`;
 	return '';

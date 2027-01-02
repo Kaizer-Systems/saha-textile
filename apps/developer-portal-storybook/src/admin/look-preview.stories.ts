@@ -39,6 +39,19 @@ export const RadioBar: Story = {};
 /** Colour swatches: colour only, the name on hover. */
 export const ColourSwatch: Story = { args: { look: 'color_swatch' } };
 
+/** One to four colours in the same circle, as the attribute form and the product form preview them. */
+export const SeveralColours: Story = {
+	args: {
+		look: 'color_swatch',
+		values: [
+			{ label: 'Black', hex: '#000000' },
+			{ label: 'Black and green', hex: '#000000', moreHex: ['#2e7d32'] },
+			{ label: 'Black, green and red', hex: '#000000', moreHex: ['#2e7d32', '#d32f2f'] },
+			{ label: 'Black, green, red and white', hex: '#000000', moreHex: ['#2e7d32', '#d32f2f', '#ffffff'] },
+		],
+	},
+};
+
 /** Picture tiles: the swatch picture, name and price; a value with no picture draws the grey placeholder. */
 export const PictureTile: Story = { args: { look: 'image_tile' } };
 

@@ -1,4 +1,4 @@
-import type { CustomerStatus, OAuthProvider } from '@saha-textile/contracts';
+import type { Customer, CustomerStatus, OAuthProvider } from '@saha-textile/contracts';
 
 /**
  * The decisions of `DEC-SIGNUP-VERIFICATION`, as pure functions.
@@ -12,6 +12,15 @@ import type { CustomerStatus, OAuthProvider } from '@saha-textile/contracts';
 /** Whether an account may be entered at all, once its owner has proven control. */
 export function isAccountEnterable(status: CustomerStatus): boolean {
 	return status === 'active' || status === 'pending';
+}
+
+/**
+ * Whether the customer finished signing up themselves, which only they can do: registering, or opening their activation
+ * link and accepting the terms. Staff make an account active only after that, whatever it stands at now. An account that
+ * is active counts as finished, also one from before the moment was kept.
+ */
+export function finishedSigningUp(customer: Pick<Customer, 'activatedAt' | 'status'>): boolean {
+	return !!customer.activatedAt || customer.status === 'active';
 }
 
 /**

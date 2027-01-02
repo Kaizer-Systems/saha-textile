@@ -5,6 +5,8 @@ import { HttpStatus } from '@nestjs/common';
 import type {
 	AdminReviewListQuery,
 	AdminReviewListResponse,
+	AuditFieldDiff,
+	AuditLog,
 	MediaAsset,
 	MediaPresignResponse,
 	MyProductReview,
@@ -19,34 +21,46 @@ import type {
 } from '@saha-textile/contracts';
 import {
 	MEDIA_INGEST_POLICY,
+	type AuditLogRepository,
 	type MediaAssetRepository,
 	type MediaJobQueuePort,
 	type CustomerRepository,
 	type OrderRepository,
 	type ProductRepository,
+	type ReviewPhotoDeps,
 	type ReviewRepository,
+	type SearchOutboxRepository,
 	type StoragePort,
+	type TransactionContext,
 	type TransactionManagerPort,
 	checkReviewPhotos,
 	discardReviewPhotos,
-	publishReviewPhotos,
+	openReviewPhotos,
+	orderBrought,
 	publicReviewerName,
 	reviewPhotoSlug,
+	showReviewPhotos,
 } from '@saha-textile/core-domain';
 
+import { codedRefusal } from '../common/coded-refusal';
+import { addingOnce } from '../common/once/adding-once';
+import { stillThere } from '../common/once/still-there';
 import { mediaRefusal } from './media-refusal';
 import { localized } from '../catalog/catalog-locale';
 import { LanguageStore } from '../languages/language-store';
 import {
+	AUDIT_LOG_REPOSITORY,
 	CUSTOMER_REPOSITORY,
 	MEDIA_ASSET_REPOSITORY,
 	MEDIA_JOB_QUEUE,
 	ORDER_REPOSITORY,
 	PRODUCT_REPOSITORY,
 	REVIEW_REPOSITORY,
+	SEARCH_OUTBOX,
 	STORAGE_PORT,
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
+import { WaitingMediaJobs } from '../infra/waiting-media-jobs';
 import { MediaService } from './media.service';
 
 const REVIEWABLE_ORDER_STATUSES = new Set(['delivered']);
@@ -58,6 +72,9 @@ const REVIEW_PHOTO_ALT: Record<string, string> = { en: 'customer photo', bn: '�
  * Only a verified buyer may upload review photos at all — the upload path is not open image
  * hosting. Photos are processed private, shown to moderators through signed URLs, and become
  * public only on approval; a rejection deletes them and keeps the review text.
+ *
+ * Copied value: the product's stars (`ratingsSummary`) and its search entry hold the rating of the approved reviews. The
+ * product is written in the review's own step, and its search entry follows by the search change queue, asked for there.
  */
 @Injectable()
 export class ReviewsService {
@@ -72,11 +89,17 @@ export class ReviewsService {
 		private readonly media: MediaService,
 		private readonly languages: LanguageStore,
 		@Optional() @Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort | null = null,
+		/** Not optional where the app wires it. */
+		@Inject(SEARCH_OUTBOX) private readonly searchOutbox: Pick<SearchOutboxRepository, 'request'> | null = null,
+		/** Not optional where the app wires it. */
+		@Inject(AUDIT_LOG_REPOSITORY) private readonly audit: Pick<AuditLogRepository, 'append'> | null = null,
+		/** Not optional where the app wires it. */
+		@Inject(WaitingMediaJobs) private readonly follows: WaitingMediaJobs | null = null,
 	) {}
 
 	async presignPhoto(customerId: string, request: ReviewPhotoPresignRequest): Promise<MediaPresignResponse> {
 		const product = await this.products.findById(request.productId);
-		if (!product) throw new NotFoundException('No such product');
+		if (!product) throw new NotFoundException(codedRefusal('product_not_found', 'Product not found', 'product'));
 		if (!(await this.reviews.hasVerifiedPurchase({ userId: customerId, productId: request.productId }))) {
 			throw mediaRefusal(
 				HttpStatus.FORBIDDEN,
@@ -154,30 +177,30 @@ export class ReviewsService {
 
 	/**
 	 * The author's edit goes back to moderation (owner decision 2026-11-08). Photos dropped from
-	 * the review are deleted; new ones must be the customer's own processed uploads. When the
-	 * review was approved, the public rating is recomputed in the same step.
+	 * the review are deleted, and the request for their files is kept in that step; new ones must be the customer's own
+	 * processed uploads. When the review was approved, the public rating is recomputed in the same step.
 	 */
 	async update(customerId: string, reviewId: string, request: ReviewUpdateRequest): Promise<Review> {
-		const current = await this.reviews.findById(reviewId);
-		if (!current || current.userId !== customerId) throw new NotFoundException('No such review');
-		const kept = new Set(current.imageAssetIds);
-		const added = request.imageAssetIds.filter((id) => !kept.has(id));
-		if (added.length) {
-			const photos = await checkReviewPhotos({ assets: this.assets }, { customerId, assetIds: added });
-			if (photos.refusal) {
-				throw mediaRefusal(
-					HttpStatus.UNPROCESSABLE_ENTITY,
-					`photos_${photos.refusal}`,
-					'One of the photos cannot be attached.',
-				);
+		return this.inStep(async (_context, photos) => {
+			// Read here: a photo a moderator took off the review meanwhile is checked like a new one.
+			const current = await this.reviews.findById(reviewId);
+			if (!current || current.userId !== customerId)
+				throw new NotFoundException(codedRefusal('review_not_found', 'No such review', 'review'));
+			const kept = new Set(current.imageAssetIds);
+			const added = request.imageAssetIds.filter((id) => !kept.has(id));
+			if (added.length) {
+				const photos = await checkReviewPhotos({ assets: this.assets }, { customerId, assetIds: added });
+				if (photos.refusal) {
+					throw mediaRefusal(
+						HttpStatus.UNPROCESSABLE_ENTITY,
+						`photos_${photos.refusal}`,
+						'One of the photos cannot be attached.',
+					);
+				}
 			}
-		}
-		const next = [...new Set(request.imageAssetIds)];
-		const dropped = current.imageAssetIds.filter((id) => !next.includes(id));
-		if (dropped.length) {
-			await discardReviewPhotos({ assets: this.assets, storage: this.storage, queue: this.queue }, dropped);
-		}
-		const save = async () => {
+			const next = [...new Set(request.imageAssetIds)];
+			const dropped = current.imageAssetIds.filter((id) => !next.includes(id));
+			if (dropped.length) await discardReviewPhotos(photos, dropped);
 			const saved = await this.reviews.updateByAuthor({
 				reviewId,
 				userId: customerId,
@@ -186,23 +209,37 @@ export class ReviewsService {
 				body: request.body,
 				imageAssetIds: next,
 			});
-			if (!saved) throw new NotFoundException('No such review');
-			if (current.status === 'approved') await this.reviews.recomputeAggregate(current.productId);
+			if (!saved) throw new NotFoundException(codedRefusal('review_not_found', 'No such review', 'review'));
+			if (current.status === 'approved') await this.rateAgain(current.productId);
 			return saved;
+		});
+	}
+
+	/**
+	 * One step, with what removes photos in it: the request for their files is kept there, and sent after it. Nothing else
+	 * would find the files again, as their records have gone by then.
+	 */
+	private async inStep<T>(
+		work: (context: TransactionContext | undefined, photos: ReviewPhotoDeps) => Promise<T>,
+	): Promise<T> {
+		const step = async (context?: TransactionContext) => {
+			const asked = this.follows?.deletionsIn(context);
+			const done = await work(context, { ...this.photoDeps(), ...(asked ? { queue: asked.queue } : {}) });
+			return { done, rows: asked?.rows ?? [] };
 		};
-		return this.transactions ? this.transactions.withTransaction(save) : save();
+		const { done, rows } = await (this.transactions ? this.transactions.withTransaction(step) : step());
+		await this.follows?.send(rows);
+		return done;
 	}
 
 	async submit(customerId: string, request: ReviewSubmitRequest): Promise<Review> {
-		if (await this.reviews.findByUserAndProduct({ userId: customerId, productId: request.productId })) {
-			throw mediaRefusal(HttpStatus.CONFLICT, 'already_reviewed', 'You have already reviewed this product.');
-		}
+		await this.refuseSecond(customerId, request.productId);
 		const order = await this.orders.findById(request.orderId);
 		const bought =
 			order &&
 			order.userId === customerId &&
 			REVIEWABLE_ORDER_STATUSES.has(order.status) &&
-			order.lines.some((line) => line.productId === request.productId);
+			orderBrought(order.lines, request.productId);
 		if (!bought)
 			throw mediaRefusal(HttpStatus.FORBIDDEN, 'not_a_verified_buyer', 'Only a delivered order can be reviewed.');
 
@@ -227,8 +264,6 @@ export class ReviewsService {
 				return [locale, `${name} — ${label}`.replace(/^ — /, '')];
 			}),
 		);
-		for (const asset of photos.assets) await this.assets.update({ ...asset, text: { ...asset.text, alt } });
-
 		const review: Review = {
 			id: `rev_${randomUUID()}`,
 			productId: request.productId,
@@ -244,7 +279,26 @@ export class ReviewsService {
 			moderationNote: null,
 			createdAt: new Date().toISOString(),
 		};
-		return this.reviews.create(review);
+		return addingOnce(
+			this.transactions,
+			'review',
+			async () => {
+				await this.refuseSecond(customerId, request.productId);
+				for (const asset of photos.assets) await this.assets.change(asset.id, { text: { alt } });
+				return this.reviews.create(review);
+			},
+			({ id }) => ({ id }),
+		);
+	}
+
+	private async refuseSecond(userId: string, productId: string): Promise<void> {
+		if (await this.reviews.findByUserAndProduct({ userId, productId }))
+			throw mediaRefusal(HttpStatus.CONFLICT, 'already_reviewed', 'You have already reviewed this product.');
+	}
+
+	/** A review just sent in: the second answer to its save. */
+	async submitted(reviewId: string): Promise<Review> {
+		return stillThere(await this.reviews.findById(reviewId));
 	}
 
 	async adminList(query: AdminReviewListQuery): Promise<AdminReviewListResponse> {
@@ -271,29 +325,77 @@ export class ReviewsService {
 		return { items, total: page.total, page: page.page, pageSize: page.pageSize };
 	}
 
+	private photoDeps(): ReviewPhotoDeps {
+		return { assets: this.assets, storage: this.storage, queue: this.queue, transactions: this.transactions };
+	}
+
 	async moderate(actorId: string, reviewId: string, request: ReviewModerationRequest): Promise<Review> {
 		const review = await this.reviews.findById(reviewId);
-		if (!review) throw new NotFoundException('No such review');
-		const deps = { assets: this.assets, storage: this.storage, queue: this.queue };
-		if (request.decision === 'approve') await publishReviewPhotos(deps, review.imageAssetIds);
-		else await discardReviewPhotos(deps, review.imageAssetIds);
+		if (!review) throw new NotFoundException(codedRefusal('review_not_found', 'No such review', 'review'));
+		const approved = request.decision === 'approve';
+		// Storage can't be in a step: the files open first, and no page names them before the decision is saved.
+		const opened = approved ? await openReviewPhotos(this.photoDeps(), review.imageAssetIds) : [];
 
-		// The decision and the rating it changes commit together, so the public rating never
-		// disagrees with the approved reviews behind it.
-		const decide = async () => {
+		// The decision, its photos, the rating it changes and its line in the edit log commit together, so the public rating
+		// never disagrees with the approved reviews behind it, and nobody shows or hides a review without a line.
+		return this.inStep(async (context, photos) => {
+			const before = await this.reviews.findById(reviewId);
+			await showReviewPhotos(photos, opened);
+			if (!approved) await discardReviewPhotos(photos, before?.imageAssetIds ?? []);
 			const moderated = await this.reviews.moderate({
 				reviewId,
-				status: request.decision === 'approve' ? 'approved' : 'rejected',
+				status: approved ? 'approved' : 'rejected',
 				moderatedByUserId: actorId,
 				moderatedAt: new Date().toISOString(),
 				note: request.note ?? undefined,
-				...(request.decision === 'reject' ? { imageAssetIds: [] } : {}),
+				...(approved ? {} : { imageAssetIds: [] }),
 			});
-			if (!moderated) throw new NotFoundException('No such review');
-			await this.reviews.recomputeAggregate(review.productId);
+			if (!before || !moderated)
+				throw new NotFoundException(codedRefusal('review_not_found', 'No such review', 'review'));
+			await this.rateAgain(review.productId);
+			await this.recordDecision(actorId, request.decision, before, moderated, context);
 			return moderated;
+		});
+	}
+
+	/** Who showed or hid which review, and the review before and after. */
+	private async recordDecision(
+		actorUserId: string,
+		decision: ReviewModerationRequest['decision'],
+		before: Review,
+		after: Review,
+		context?: TransactionContext,
+	): Promise<void> {
+		if (!this.audit) return;
+		const diffs: AuditFieldDiff[] = [
+			{ field: 'status', before: before.status, after: after.status },
+			{ field: 'note', before: before.moderationNote, after: after.moderationNote },
+			{ field: 'photos', before: before.imageAssetIds.length, after: after.imageAssetIds.length },
+		].filter((diff) => diff.before !== diff.after);
+		const entry: AuditLog = {
+			id: `audit_${randomUUID()}`,
+			actorUserId,
+			targetUserId: null,
+			audience: 'admin',
+			action: `review.${decision}`,
+			entityType: 'review',
+			entityId: after.id,
+			severity: 'info',
+			retentionTier: 'catalog_admin',
+			diffs,
+			metadata: { productId: after.productId, orderId: after.orderId, rating: after.rating },
+			requestId: null,
+			ipHash: null,
+			userAgentHash: null,
+			createdAt: new Date().toISOString(),
 		};
-		return this.transactions ? this.transactions.withTransaction(decide) : decide();
+		await this.audit.append(entry, context);
+	}
+
+	/** The product's rating worked out again and its search entry asked for. Call it inside the review's step. */
+	private async rateAgain(productId: string): Promise<void> {
+		await this.reviews.recomputeAggregate(productId);
+		await this.searchOutbox?.request([productId], new Date());
 	}
 
 	/**

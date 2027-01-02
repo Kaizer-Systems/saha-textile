@@ -114,6 +114,12 @@ function build(
 			nameOf: async () => 'Rina',
 			guardStale: async <T>(work: () => Promise<T>) => work(),
 			inTransaction: async <T>(work: (context: unknown) => Promise<T>) => work({ session: 'tx' }),
+			adding: async <T>(_kind: string, work: (context: unknown) => Promise<T>) => work({ session: 'tx' }),
+			savedWithLine: async (step: (context: unknown) => Promise<number>, entry: never) => {
+				const version = await step({ session: 'tx' });
+				await record(entry);
+				return version;
+			},
 			shopDetails: async () => ({ legalName: 'Saha Textile', gstin: null, address: 'Barasat' }),
 		} as never,
 		purchasePlaces(),
@@ -142,7 +148,7 @@ describe('an order closed with what is short', () => {
 			updatedBy: 'adm_1',
 			version: 4,
 		});
-		expect(save).toHaveBeenCalledWith(expect.objectContaining({ status: 'closed_short' }), 3);
+		expect(save).toHaveBeenCalledWith(expect.objectContaining({ status: 'closed_short' }), 3, { session: 'tx' });
 		expect(record).toHaveBeenCalledWith(
 			expect.objectContaining({
 				action: 'purchase.order.close_short',
@@ -262,6 +268,26 @@ describe('the prices of an order', () => {
 		const first = { legalName: 'Bishnupur Weavers & Sons', gstin: null };
 		expect(await send({ found: order({ supplierOnPaper: first }) })).toEqual(first);
 		expect(await send({ found: order({ status: 'draft' }), supplier: null })).toBeUndefined();
+	});
+
+	it('takes the supplier’s new details when it was ticked to go out again, and only then', async () => {
+		const first = { legalName: 'Bishnupur Weavers & Sons', gstin: null };
+		const ticked = { supplierOnPaper: first, supplierName: first.legalName, sendNewDetails: true };
+		const send = async (options: Parameters<typeof build>[0]) => {
+			const { service, save } = build(options);
+			await service.send('po_1', { via: 'download' } as never, 'adm_1');
+			return save.mock.calls[0]?.[0];
+		};
+		expect(await send({ found: order(ticked) })).toMatchObject({
+			supplierOnPaper: { legalName: 'Bishnupur Weavers', copied: 'atIssue' },
+			supplierName: 'Bishnupur Weavers',
+			sendNewDetails: false,
+		});
+		// The supplier is gone: the order keeps the ones it went out with.
+		expect(await send({ found: order(ticked), supplier: null })).toMatchObject({
+			supplierOnPaper: first,
+			sendNewDetails: false,
+		});
 	});
 
 	it('prints a price not agreed yet as open, never as nothing', () => {

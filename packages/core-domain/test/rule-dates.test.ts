@@ -192,10 +192,29 @@ describe('each list’s own values stay in it', () => {
 		const field = { documents: 'gst' as const, line: 'pan' as const, print: 'ticked' as const };
 		expect(check('documentFields', entry('a', { field }))).toEqual([]);
 		expect(check('lawValues', entry('a', { field }))).toEqual(['template_entry_field:a']);
+		// A former name needs its papers and its years; a value counted so stands nowhere else among the document lines.
+		const count = { value: 2, unit: 'years' as const };
+		const former = {
+			documents: 'named' as const,
+			papers: ['payslip' as const],
+			line: 'formerName' as const,
+			print: 'locked' as const,
+		};
+		expect(check('documentFields', entry('a', { field: former, count }))).toEqual([]);
+		expect(check('documentFields', entry('a', { field: former }))).toEqual(['template_entry_field:a']);
+		expect(check('documentFields', entry('a', { field: { ...former, papers: undefined }, count }))).toEqual([
+			'template_entry_field:a',
+		]);
+		expect(check('documentFields', entry('a', { field, count }))).toEqual(['template_entry_value:a']);
 		expect(check('hsnRates', entry('a', { code: '6x' }))).toEqual(['template_entry_hsn:a']);
 		expect(check('hsnRates', entry('a', { code: '61' }))).toEqual([]);
 		const band = { aboveINR: null, upToINR: 1, priceBasis: 'tax_included_unit_price' as const };
 		expect(check('lawValues', entry('a', { hsnRate: band }))).toEqual(['template_entry_hsn:a']);
+		// A band holds for some price: one that ends where it starts, or below, holds for none.
+		const priced = (aboveINR: number | null, upToINR: number | null) =>
+			check('hsnRates', entry('a', { code: '61', hsnRate: { ...band, aboveINR, upToINR } }));
+		expect([priced(1, 2), priced(0, null), priced(null, 0)]).toEqual([[], [], []]);
+		expect([priced(2, 2), priced(3, 2)]).toEqual([['template_entry_band:a'], ['template_entry_band:a']]);
 		expect(check('limits', entry('a', { days: 180 }))).toEqual(['template_entry_value:a']);
 		expect(check('limits', entry('a', { window: { fromDayOfLastMonth: 1, daysAfterYearEnd: 15 } }))).toEqual([
 			'template_entry_value:a',
@@ -351,6 +370,8 @@ describe('documents keep the entry they used, and a newer version lists what it 
 				use('after', '2024-10-01'),
 				use('later', '2025-01-15'),
 				use('filed', '2024-11-05', true),
+				use('lockedmonth', '2024-12-10'),
+				// A document that read two entries of the set is kept once.
 				use('lockedmonth', '2024-12-10'),
 				{ ...use('other-set', '2024-12-01'), ref: { ...use('x', '2024-12-01').ref, setCode: 'RS-LIMITS' } },
 			],

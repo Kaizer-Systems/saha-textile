@@ -3,7 +3,7 @@ title: Admin contributor recipes
 description: Step-by-step recipes for routes, lists, forms, API actions and permissions.
 status: scaffolded
 audience: [beginner, frontend, operator]
-last_verified: '2026-12-26'
+last_verified: '2027-01-02'
 source_of_truth:
     - apps/admin/src/app/routes
     - apps/admin/src/app/features
@@ -34,7 +34,7 @@ These recipes give the steps for the common changes to the admin application: a 
 2. Create a service reader and query function.
 3. Configure columns and row actions in the feature.
 4. Feed table changes back into the query-parameter signal.
-5. Render the pending, error, empty and populated states, each on purpose.
+5. Render the pending, error, empty and populated states, each on purpose. `<app-read-failed>` (`shared/ui/read-failed`) is the amber line with **Try again** for a page whose reading failed.
 6. Treat row-action visibility as UX only; enforce permissions on the API.
 
 ## Recipe: add a create/edit form
@@ -46,7 +46,7 @@ These recipes give the steps for the common changes to the admin application: a 
 5. Map the form to a command object instead of sending raw form state.
 6. Disable duplicate submission and preserve recoverable input after failure.
 7. Invalidate the exact list/detail queries after success.
-8. Handle invalid IDs, 403, conflict, and validation responses.
+8. Handle invalid IDs, 403, conflict, and validation responses. A form opened by an ID keeps **Save** off until its record is read, and shows `<app-record-missing>` when nobody has it (`core/state/opened-record.ts`).
 
 ## Recipe: connect an action to the API
 

@@ -1,6 +1,7 @@
 import {
 	ContactMessageModel,
 	MongoContactMessageRepository,
+	MongoAuditLogRepository,
 	MongoGeneralLedgerRepository,
 	MongoRecurringEntryRepository,
 	MongoTransactionManager,
@@ -77,10 +78,10 @@ describe.skipIf(!hasMongoEnv())('once per item, raced by two API copies on the r
 			return new ContactMessagesService(
 				new MongoContactMessageRepository(),
 				gmail,
-				{ findById: async () => mailbox, save: async () => mailbox } as never,
+				{ findById: async () => mailbox, change: async () => mailbox } as never,
 				{ get: async () => 'r1' } as never,
 				{ get: async () => ({ mailboxId: 'care' }) } as never,
-				{ mail: { tokenKey: undefined } } as never,
+				{ mail: { tokenKey: undefined, domain: 'saha-textile.test' } } as never,
 				LanguageStore.fixed(['en', 'bn']),
 				cluster.jobs,
 				cluster.draining,
@@ -103,6 +104,8 @@ describe.skipIf(!hasMongoEnv())('once per item, raced by two API copies on the r
 			gmailMessageId: null,
 			attempts: 0,
 			lastError: null,
+			triedAt: null,
+			leavingSaidAt: null,
 			claimedBy: null,
 			claimUntil: null,
 			createdAt: new Date().toISOString(),
@@ -150,6 +153,7 @@ describe.skipIf(!hasMongoEnv())('once per item, raced by two API copies on the r
 				new MongoRecurringEntryRepository(),
 				Object.assign(Object.create(LedgerService.prototype) as LedgerService, {
 					books: new MongoGeneralLedgerRepository(),
+					audit: new MongoAuditLogRepository(),
 				}),
 				new MongoTransactionManager(),
 				clusterHarness().jobs,

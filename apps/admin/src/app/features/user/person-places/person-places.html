@@ -8,6 +8,8 @@
 		</div>
 		@if (!canRead()) {
 		<p class="text-muted mb-0">{{ 'ur_loc_cannot_read' | transloco }}</p>
+		} @else if (unread(); as failed) {
+		<app-read-failed (again)="failed.refetch()" />
 		} @else {
 		<div class="row g-3">
 			<div class="col-xxl-8">
@@ -31,7 +33,7 @@
 								name="person_places_every"
 								[id]="'person_places_every_' + a"
 								[checked]="everyPlace() === a"
-								[disabled]="!canEdit() || !mayAnswer($any(a))"
+								[disabled]="!mayChange() || !mayAnswer($any(a))"
 								(change)="answer($any(a))"
 							/>
 							{{ 'ur_loc_every_' + a | transloco }}
@@ -63,7 +65,7 @@
 							class="form-select form-select-sm w-auto"
 							[id]="'person_place_' + l.shortCode"
 							[attr.aria-label]="l.name"
-							[disabled]="!canEdit()"
+							[disabled]="!mayChange()"
 							(change)="mark(l.id, $any($event.target).value)"
 						>
 							<option
@@ -97,7 +99,7 @@
 								class="form-check-input mt-0"
 								type="radio"
 								name="person_places_home"
-								[disabled]="!canEdit()"
+								[disabled]="!mayChange()"
 								[checked]="homeLocationId() === l.id"
 								(change)="home(l.id)"
 							/>
@@ -125,6 +127,8 @@
 				</div>
 			</div>
 		</div>
+		} @if (refused()) {
+		<div class="invalid-feedback d-block">{{ refused() }}</div>
 		}
 	</div>
 </div>

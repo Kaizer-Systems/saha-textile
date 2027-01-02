@@ -3,6 +3,7 @@ import { Injectable, inject } from '@angular/core';
 
 import { Observable } from 'rxjs';
 
+import { onceStep, onceFor } from '@core/interceptors/once-saves';
 import {
 	CatalogProductDetail,
 	CatalogProductList,
@@ -79,8 +80,11 @@ export class ProductService {
 		);
 	}
 
+	/** The first step of a new product: its form then reads it and saves the rest (`onceStep`). */
 	createCatalogProduct(body: ProductCreate): Observable<{ id: string; slug: string }> {
-		return this.http.post<{ id: string; slug: string }>(`${environment.apiUrl}/admin/catalog/products`, body);
+		return this.http.post<{ id: string; slug: string }>(`${environment.apiUrl}/admin/catalog/products`, body, {
+			context: onceStep(),
+		});
 	}
 
 	/** The one check behind Go Live, for the form and the list. */
@@ -123,9 +127,16 @@ export class ProductService {
 		return this.http.post<ProductBulkTagsResult>(`${environment.apiUrl}/admin/catalog/products/bulk/tags`, body);
 	}
 
-	/** Put on sale: products join a sale that has not ended, or a new draft sale. */
+	/**
+	 * Put on sale: products join a sale that has not ended, or a new draft sale. A look at the prices (`dryRun`) has a key
+	 * apart: its answer must not end the key of a sale that was sent before and whose answer got lost.
+	 */
 	addToSale(body: ProductSaleWrite): Observable<ProductSaleResult> {
-		return this.http.post<ProductSaleResult>(`${environment.apiUrl}/admin/events/sale-products`, body);
+		return this.http.post<ProductSaleResult>(
+			`${environment.apiUrl}/admin/events/sale-products`,
+			body,
+			body.dryRun ? { context: onceFor('look') } : {},
+		);
 	}
 
 	discontinueCatalogProduct(idOrSlug: string, replacementPath: string | null) {

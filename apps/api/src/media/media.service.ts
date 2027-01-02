@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { Inject, Injectable, Logger, NotFoundException, Optional, type OnModuleInit } from '@nestjs/common';
-import { HttpStatus } from '@nestjs/common';
+import { type HttpException, HttpStatus } from '@nestjs/common';
 import type {
 	AuditLog,
 	MediaAsset,
@@ -26,6 +26,9 @@ import {
 	type MediaJobQueuePort,
 	type MediaRoleRepository,
 	type StoragePort,
+	type TransactionContext,
+	type TransactionManagerPort,
+	type WaitingMessage,
 	checkIngest,
 	cleanMediaName,
 	freeName,
@@ -34,11 +37,13 @@ import {
 	originalStorageKey,
 	resolveImage,
 	staleRolesOf,
+	wasReady,
 } from '@saha-textile/core-domain';
 
+import { codedRefusal, refuseOlderCopy, refuseOlderText } from '../common/coded-refusal';
 import { StartupTasks } from '../infra/cluster/startup-tasks';
-import { mediaRefusal, megabytes, photoTypeNames } from './media-refusal';
-import { MediaReplaceService } from './media-replace.service';
+import { type RefusalValues, mediaRefusal, megabytes, photoTypeNames } from './media-refusal';
+import { MediaReplaceService, renameWaits } from './media-replace.service';
 import { MediaStorageService } from './media-storage.service';
 import { LanguageStore } from '../languages/language-store';
 import {
@@ -49,7 +54,12 @@ import {
 	MEDIA_JOB_QUEUE,
 	MEDIA_ROLE_REPOSITORY,
 	STORAGE_PORT,
+	TRANSACTION_MANAGER,
 } from '../infra/tokens';
+import { WaitingMediaJobs, askWorker } from '../infra/waiting-media-jobs';
+
+/** A photo's own words, each in every language. */
+const PHOTO_TEXTS = ['alt', 'title', 'caption'] as const;
 
 /** Who is uploading: an operator in admin, or a customer attaching review photos. */
 export type MediaUploader = { type: 'admin'; id: string } | { type: 'customer'; id: string };
@@ -57,16 +67,26 @@ export type MediaUploader = { type: 'admin'; id: string } | { type: 'customer'; 
 type IngestRefusal = NonNullable<ReturnType<typeof checkIngest>['refusal']>;
 
 /** A refusal in words, with the figures the refusal itself carries and the policy's own list of types. */
-const refusalMessage = (refusal: IngestRefusal): string => {
+const refusedUpload = (refusal: IngestRefusal): HttpException => {
+	const refuse = (message: string, values: RefusalValues) =>
+		mediaRefusal(HttpStatus.UNPROCESSABLE_ENTITY, refusal.code, message, values);
 	switch (refusal.code) {
-		case 'type_not_accepted':
-			return `Upload a picture of one of these types: ${photoTypeNames(MEDIA_INGEST_POLICY.acceptedTypes)}.`;
-		case 'too_large':
-			return `The file is larger than ${megabytes(refusal.maxBytes)} MB.`;
-		case 'too_many_pixels':
-			return `The image is larger than ${refusal.maxLongEdge} px on its long edge or ${refusal.maxMegapixels} megapixels.`;
-		case 'below_minimum':
-			return `Product and category photos need at least ${refusal.minShortEdge} px on the short edge.`;
+		case 'type_not_accepted': {
+			const types = photoTypeNames(MEDIA_INGEST_POLICY.acceptedTypes);
+			return refuse(`Upload a picture of one of these types: ${types}.`, { types });
+		}
+		case 'too_large': {
+			const mb = megabytes(refusal.maxBytes);
+			return refuse(`The file is larger than ${mb} MB.`, { mb });
+		}
+		case 'too_many_pixels': {
+			const { maxLongEdge: px, maxMegapixels: mp } = refusal;
+			return refuse(`The image is larger than ${px} px on its long edge or ${mp} megapixels.`, { px, mp });
+		}
+		case 'below_minimum': {
+			const px = refusal.minShortEdge;
+			return refuse(`Product and category photos need at least ${px} px on the short edge.`, { px });
+		}
 	}
 };
 
@@ -94,6 +114,10 @@ export class MediaService implements OnModuleInit {
 		/** A photo with versions gets a new web file name through the Replace machinery (R5-6); absent in scripts. */
 		@Optional() private readonly renamer?: MediaReplaceService,
 		@Optional() @Inject(StartupTasks) private readonly startup: StartupTasks | null = null,
+		/** Not optional where the app wires it. */
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort | null = null,
+		/** Not optional where the app wires it. */
+		@Inject(WaitingMediaJobs) private readonly follows: WaitingMediaJobs | null = null,
 	) {}
 
 	/** The seeded roles are reconciled at every start in every copy: the same result twice (safeTwice keyed). */
@@ -144,9 +168,7 @@ export class MediaService implements OnModuleInit {
 			width: request.width,
 			height: request.height,
 		});
-		if (check.refusal) {
-			throw mediaRefusal(HttpStatus.UNPROCESSABLE_ENTITY, check.refusal.code, refusalMessage(check.refusal));
-		}
+		if (check.refusal) throw refusedUpload(check.refusal);
 
 		const id = `med_${randomUUID()}`;
 		const place = await this.mediaPagePlace(request);
@@ -201,12 +223,14 @@ export class MediaService implements OnModuleInit {
 		};
 	}
 
-	/** The browser finished its PUT: queue processing. Idempotent per asset. */
+	/** The browser finished its PUT: queue processing. Two calls at one moment queue it once. */
 	async finalize(uploader: MediaUploader, assetId: string): Promise<MediaUploadStatus> {
 		const asset = await this.ownedAsset(uploader, assetId);
-		if (asset.processing.state === 'awaiting_upload') {
-			await this.assets.update({ ...asset, processing: { ...asset.processing, state: 'queued' } });
-			await this.queue.enqueue({ type: 'process', assetId });
+		if (
+			asset.processing.state === 'awaiting_upload' &&
+			(await this.assets.change(assetId, { processing: { state: 'queued' } }, ['awaiting_upload']))
+		) {
+			await askWorker(this.queue, { type: 'process', assetId });
 			if (uploader.type === 'admin') await this.storageCheck.release(`res_${assetId}`);
 		}
 		return this.status(uploader, assetId);
@@ -278,28 +302,48 @@ export class MediaService implements OnModuleInit {
 	/**
 	 * SEO identity edits. A new slug renames every file: on a photo with versions it runs like a Replace (R5-6: new
 	 * files under the new name, pages switch together, old files kept 7 days, the name changes with the files);
-	 * refused before anything is saved while that photo is busy. Older assets queue a reprocess as before.
+	 * refused before anything is saved while that photo is busy. A photo without versions queues a reprocess, and is
+	 * refused the same way while the worker is making its files.
+	 *
+	 * The words, the new name or the run that gives it, and their lines are one step. So is the request for files under
+	 * the new name, for every photo that had files, also one whose last run failed: the run that comes reads the name the
+	 * record has then, so the newest one wins.
 	 */
 	async updateText(actorId: string, assetId: string, update: MediaAssetTextUpdate): Promise<MediaLibraryItem> {
 		const asset = await this.requireAsset(assetId);
 		const slugChanged = update.slug !== undefined && update.slug !== asset.slug;
 		const renames = slugChanged && !!this.renamer?.renames(asset);
-		const next: MediaAsset = {
-			...asset,
-			slug: renames ? asset.slug : (update.slug ?? asset.slug),
-			text: {
-				alt: update.alt ?? asset.text.alt,
-				title: update.title ?? asset.text.title,
-				caption: update.caption ?? asset.text.caption,
-			},
+		// Without versions the name changes here: only while the photo stands as it was read and isn't being made.
+		const renamed = slugChanged && !renames;
+		const standing = asset.processing.state === 'processing' ? [] : [asset.processing.state];
+		const save = async (context?: TransactionContext): Promise<readonly WaitingMessage[]> => {
+			// Read again in the step: of two saves at the same moment, the second reads what the first one wrote.
+			const now = await this.requireAsset(assetId);
+			if (update.slug !== undefined) refuseOlderCopy(update.asRead.slug ?? null, now.slug ?? null);
+			for (const field of PHOTO_TEXTS) if (update[field]) refuseOlderText(update.asRead[field], now.text[field]);
+			// The run that was making its files has ended since it was read: it has versions, which a Replace renames.
+			if (renamed && this.renamer?.renames(now)) throw renameWaits();
+			const saved = await this.assets.change(
+				assetId,
+				{
+					slug: renamed ? update.slug : undefined,
+					text: { alt: update.alt, title: update.title, caption: update.caption },
+				},
+				renamed ? standing : undefined,
+			);
+			if (renamed && !saved) throw renameWaits();
+			await this.record(actorId, 'media.asset.text.update', assetId, { slugChanged }, context);
+			const hadFiles = now.processing.state === 'ready' || wasReady(now);
+			if (!renamed || !hadFiles || !this.follows) return [];
+			return this.follows.keep([{ type: 'reprocess', assetId, reason: 'slug' }], context);
 		};
-		await this.assets.update(next);
 		if (renames && update.slug && this.renamer) {
-			await this.renamer.rename(actorId, assetId, update.slug);
-		} else if (slugChanged && asset.processing.state === 'ready') {
-			await this.queue.enqueue({ type: 'reprocess', assetId, reason: 'slug' });
+			await this.renamer.rename(actorId, assetId, update.slug, async (context) => void (await save(context)));
+		} else {
+			// Saved first, on a line of its own: inside `follows?.send(…)` it wouldn't run without `follows`.
+			const rows = await this.step(save);
+			await this.follows?.send(rows);
 		}
-		await this.record(actorId, 'media.asset.text.update', assetId, { slugChanged });
 		return this.get(assetId);
 	}
 
@@ -325,10 +369,14 @@ export class MediaService implements OnModuleInit {
 		await this.requireAsset(assetId);
 		const usage = await this.assets.countReferences(assetId);
 		if (usage > 0) {
-			throw mediaRefusal(HttpStatus.CONFLICT, 'in_use', `This image is used in ${usage} place(s).`, { usage });
+			throw mediaRefusal(HttpStatus.CONFLICT, 'in_use', `This image is used in ${usage} place(s).`, {
+				count: usage,
+			});
 		}
-		await this.assets.softDelete(assetId, new Date().toISOString());
-		await this.record(actorId, 'media.asset.delete', assetId, {});
+		await this.step(async (context) => {
+			await this.assets.softDelete(assetId, new Date().toISOString());
+			await this.record(actorId, 'media.asset.delete', assetId, {}, context);
+		});
 	}
 
 	listRoles(): Promise<MediaRoleDefinition[]> {
@@ -340,9 +388,19 @@ export class MediaService implements OnModuleInit {
 	 * derivative of the old version stale; the 15-minute sweep then reprocesses them in
 	 * batches, deleting and purging the old files as it goes (owner lock 4.2).
 	 */
-	async updateRole(actorId: string, key: string, update: MediaRoleUpdate): Promise<MediaRoleDefinition> {
+	updateRole(actorId: string, key: string, update: MediaRoleUpdate): Promise<MediaRoleDefinition> {
+		return this.step((context) => this.saveRole(actorId, key, update, context));
+	}
+
+	private async saveRole(
+		actorId: string,
+		key: string,
+		update: MediaRoleUpdate,
+		context?: TransactionContext,
+	): Promise<MediaRoleDefinition> {
 		const role = await this.roles.findByKey(key);
 		if (!role) throw new NotFoundException('No such media role');
+		refuseOlderCopy(update.expectedUpdatedAt, role.updatedAt ?? null);
 		const sameWidths =
 			!update.widths ||
 			[...update.widths].sort((a, b) => a - b).join() === [...role.widths].sort((a, b) => a - b).join();
@@ -354,13 +412,10 @@ export class MediaService implements OnModuleInit {
 			quality: update.quality ?? role.quality,
 			version: sameWidths && sameQuality ? role.version : role.version + 1,
 		};
-		await this.roles.save(next);
-		await this.record(actorId, 'media.role.update', key, {
-			from: role.widths,
-			to: next.widths,
-			version: next.version,
-		});
-		return next;
+		const saved = await this.roles.save(next);
+		const widths = { from: role.widths, to: next.widths, version: next.version };
+		await this.record(actorId, 'media.role.update', key, widths, context);
+		return saved;
 	}
 
 	private async libraryItem(asset: MediaAsset, versions: ReadonlyMap<string, number>): Promise<MediaLibraryItem> {
@@ -400,13 +455,15 @@ export class MediaService implements OnModuleInit {
 			(uploader.type === 'admin'
 				? asset.uploadedBy?.type !== 'customer'
 				: asset.uploadedBy?.type === 'customer' && asset.uploadedBy.id === uploader.id);
-		if (!asset || !owned) throw new NotFoundException('No such upload');
+		if (!asset || !owned)
+			throw new NotFoundException(codedRefusal('media_upload_not_found', 'Upload not found', 'file'));
 		return asset;
 	}
 
 	private async requireAsset(assetId: string): Promise<MediaAsset> {
 		const asset = await this.assets.findById(assetId);
-		if (!asset || asset.deletedAt) throw new NotFoundException('No such media asset');
+		if (!asset || asset.deletedAt)
+			throw new NotFoundException(codedRefusal('media_file_not_found', 'File not found', 'file'));
 		return asset;
 	}
 
@@ -414,7 +471,18 @@ export class MediaService implements OnModuleInit {
 		return new Map((await this.roles.list()).map((role) => [role.key, role.version]));
 	}
 
-	private async record(actorId: string, action: string, entityId: string, metadata: Record<string, unknown>) {
+	/** What is saved and its line in the edit log are one step. A service made by hand has no steps; the app wires them. */
+	private step<T>(work: (context?: TransactionContext) => Promise<T>): Promise<T> {
+		return this.transactions ? this.transactions.withTransaction(work) : work();
+	}
+
+	private async record(
+		actorId: string,
+		action: string,
+		entityId: string,
+		metadata: Record<string, unknown>,
+		context?: TransactionContext,
+	) {
 		const entry: AuditLog = {
 			id: `audit_${randomUUID()}`,
 			actorUserId: actorId,
@@ -432,7 +500,7 @@ export class MediaService implements OnModuleInit {
 			userAgentHash: null,
 			createdAt: new Date().toISOString(),
 		};
-		await this.audit.append(entry);
+		await this.audit.append(entry, context);
 	}
 
 	/** Purposes an operator may upload from the admin library. */

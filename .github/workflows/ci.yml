@@ -376,6 +376,12 @@ jobs:
         if: ${{ !cancelled() }}
         run: node e2e/stack/dev-servers.mjs
 
+      # A page can carry every font and still print lines without words. The runner's own Chrome draws every kind of print,
+      # and the words are read back out of the files. It needs only the packages the stack step built.
+      - name: The words of every PDF
+        if: ${{ !cancelled() }}
+        run: RUN_PDF_IT=1 PDF_CHROMIUM_CHANNEL=chrome pnpm --filter @saha-textile/adapters-pdf-chromium --filter @saha-textile/api exec vitest run chromium-document-renderer.test prints-say-their-words
+
   two-copies:
     name: Business flows with two of every part
     # NCOPY-DESIGN §3.4 (owner pick R3-F a: on every pull request). The browser suite with two copies of the API, the

@@ -26,18 +26,25 @@
 			[labelClass]="'form-label-title col-sm-3 mb-0'"
 			[gridClass]="'col-sm-9'"
 		>
-			<select
-				class="form-select"
+			<select2
+				class="custom-select keep-case"
 				[id]="'ship_site_wide_' + zone"
+				[title]="'ship_site_wide_' + zone | transloco"
+				[value]="siteWide()[zone]"
 				[disabled]="!canEdit()"
-				[ngModel]="siteWide()[zone]"
-				(ngModelChange)="setSiteWide(zone, $event)"
+				(update)="setSiteWide(zone, $any($event.value))"
 			>
-				<option value="">{{ 'ship_choose_rule_set' | transloco }}</option>
+				<ng-option
+					value=""
+					[label]="'ship_choose_rule_set' | transloco"
+				/>
 				@for (ruleSet of activeFor(zone); track ruleSet.id) {
-				<option [value]="ruleSet.id">{{ ruleSet.name }}</option>
+				<ng-option
+					[value]="ruleSet.id"
+					[label]="ruleSet.name"
+				/>
 				}
-			</select>
+			</select2>
 		</app-form-fields>
 		} @if (canEdit()) {
 		<div class="d-flex justify-content-end">
@@ -55,6 +62,9 @@
 	</div>
 
 	<h6 class="mb-2">{{ 'ship_exceptions' | transloco }}</h6>
+	@if (exceptions.isLoadingError()) {
+	<app-read-failed (again)="exceptions.refetch()" />
+	} @else {
 	<div class="table-responsive datatable-wrapper border-table">
 		<table class="all-package theme-table no-footer table">
 			<thead>
@@ -120,7 +130,7 @@
 						</ul>
 					</td>
 				</tr>
-				} @empty {
+				} @empty { @if (exceptions.data()) {
 				<tr>
 					<td
 						colspan="5"
@@ -129,10 +139,11 @@
 						{{ 'ship_no_exceptions' | transloco }}
 					</td>
 				</tr>
-				}
+				} }
 			</tbody>
 		</table>
 	</div>
+	}
 	<div class="row g-3 mt-1">
 		<div class="col-lg-7">
 			<div
@@ -210,18 +221,25 @@
 			[labelClass]="'form-label-title col-sm-3 mb-0'"
 			[gridClass]="'col-sm-9'"
 		>
-			<select
-				class="form-select"
+			<select2
+				class="custom-select keep-case"
 				id="ship_exception_category"
+				[title]="'ship_target_category' | transloco"
+				[value]="current.categoryId"
 				[disabled]="!!current.id"
-				[ngModel]="current.categoryId"
-				(ngModelChange)="patch({ categoryId: $event })"
+				(update)="patch({ categoryId: $any($event.value) })"
 			>
-				<option value="">{{ 'ship_choose_category' | transloco }}</option>
+				<ng-option
+					value=""
+					[label]="'ship_choose_category' | transloco"
+				/>
 				@for (row of categoryRows.data() ?? []; track row.id) {
-				<option [value]="row.id">{{ row.path ?? row.name['en'] }}</option>
+				<ng-option
+					[value]="row.id"
+					[label]="row.path ?? row.name['en']"
+				/>
 				}
-			</select>
+			</select2>
 		</app-form-fields>
 		<app-form-fields
 			[label]="'ship_include_subcategories'"
@@ -293,19 +311,32 @@
 			[labelClass]="'form-label-title col-sm-3 mb-0'"
 			[gridClass]="'col-sm-9'"
 		>
-			<select
-				class="form-select"
+			<select2
+				class="custom-select keep-case"
 				[id]="'ship_exception_' + zone"
-				[ngModel]="$any(current)[zone]"
-				(ngModelChange)="setZoneChoice(zone, $event)"
+				[title]="'ship_zone_' + zone | transloco"
+				[value]="$any(current)[zone]"
+				(update)="setZoneChoice(zone, $any($event.value))"
 			>
-				<option value="siteWide">{{ 'ship_choice_siteWide' | transloco }}</option>
+				<ng-option
+					value="siteWide"
+					[label]="'ship_choice_siteWide' | transloco"
+				/>
 				@for (ruleSet of activeFor(zone); track ruleSet.id) {
-				<option [value]="'rs:' + ruleSet.id">{{ ruleSet.name }}</option>
+				<ng-option
+					[value]="'rs:' + ruleSet.id"
+					[label]="ruleSet.name"
+				/>
 				}
-				<option value="free">{{ 'ship_choice_free' | transloco }}</option>
-				<option value="cantShip">{{ 'ship_choice_cantShip' | transloco }}</option>
-			</select>
+				<ng-option
+					value="free"
+					[label]="'ship_choice_free' | transloco"
+				/>
+				<ng-option
+					value="cantShip"
+					[label]="'ship_choice_cantShip' | transloco"
+				/>
+			</select2>
 		</app-form-fields>
 		}
 		<app-form-fields

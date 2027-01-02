@@ -6,10 +6,11 @@ import { ActivatedRoute, Router } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal, NgbNavModule } from '@ng-bootstrap/ng-bootstrap';
+import { languageName } from '@saha-textile/core-domain/languages';
 import { QueryClient } from '@tanstack/angular-query-experimental';
 import { Select2, Select2Data, Select2SearchEvent, Select2UpdateEvent } from 'ng-select2-component';
 import { Editor, NgxEditorModule } from 'ngx-editor';
-import { type Observable, Subject, catchError, debounceTime, forkJoin, map, of, switchMap, takeUntil } from 'rxjs';
+import { type Observable, Subject, debounceTime, of, switchMap, takeUntil } from 'rxjs';
 
 import { goLiveLabels } from '@core/catalog/go-live-report';
 import { runtimeConfig } from '@core/config/runtime-config';
@@ -19,11 +20,15 @@ import { ActiveLanguages } from '@core/i18n/active-languages';
 import { istInputToUtc, utcToIstInput } from '@core/i18n/ist-time';
 import { focusField, gapsByLocale, type LanguageGap, LocalizedFields } from '@core/i18n/localized-fields';
 import { MediaGateway } from '@core/media/media.gateway';
+import { showSavedPictures } from '@core/media/saved-pictures';
+import { PickNames, type PickRow } from '@core/picks/pick-names';
+import { OpenedRecord } from '@core/state/opened-record';
 import { IAttachment } from '@data-access/interfaces/attachment.interface';
 import { ICategory } from '@data-access/interfaces/category.interface';
 import { ITableClickedAction } from '@data-access/interfaces/table.interface';
 import { injectCategoriesQuery } from '@data-access/queries/category.queries';
 import { injectProductTagOptionsQuery } from '@data-access/queries/product-tag.queries';
+import { codedRefusalKey } from '@data-access/services/error.service';
 import { NotificationService } from '@data-access/services/notification.service';
 import { ProductService } from '@data-access/services/product.service';
 import { ShopEventService } from '@data-access/services/shop-event.service';
@@ -37,6 +42,11 @@ import { FormFields } from '@shared/ui/form-fields/form-fields';
 import { ImageUpload, type PickedAttachment, ImageUploadValue, onePicture } from '@shared/ui/image-upload/image-upload';
 import { LanguageSwitch } from '@shared/ui/language-switch/language-switch';
 import { ConfirmationModal } from '@shared/ui/modal/confirmation-modal/confirmation-modal';
+import { PickBox } from '@shared/ui/pick-box/pick-box';
+import { RangeBox, type RangeDays } from '@shared/ui/range-box/range-box';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
+import { RecordMissing } from '@shared/ui/record-missing/record-missing';
+import { translatedOptions } from '@shared/ui/select/translated-options';
 
 import { istLabel } from '../events';
 
@@ -57,6 +67,8 @@ import type {
 } from '@saha-textile/contracts';
 
 const LANGUAGE_FIELDS = ['title', 'message'];
+/** The refusals that are not of the form: they are said once, and nothing is listed on the Review tab. */
+const EVENT_NAMED: Readonly<Record<string, string>> = { stale_revision: 'event_changed_first' };
 
 /** A sale line that reaches many products: a category's, or a tag's. Both hold one rule and its exceptions. */
 type SaleGroupLine = SaleCategoryLine | SaleTagLine;
@@ -134,11 +146,16 @@ function flatten(rows: readonly ICategory[] = []): ICategory[] {
 		NgxEditorModule,
 		Button,
 		DateBox,
+		RangeBox,
 		ConfirmationModal,
 		HasPermissionDirective,
+		PickBox,
 		TagBox,
 		TranslocoModule,
+		ReadFailed,
+		RecordMissing,
 	],
+	providers: [PickNames],
 })
 export class FormEvent {
 	/** The most popup pictures the picker lets the field hold. */
@@ -152,6 +169,7 @@ export class FormEvent {
 	private queryClient = inject(QueryClient);
 	private modal = inject(NgbModal);
 	private media = inject(MediaGateway);
+	private picks = inject(PickNames);
 	private page = inject<Document>(DOCUMENT);
 	readonly isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
 	/** The message's rich editor, as on the blog form. Browser only. */
@@ -178,6 +196,7 @@ export class FormEvent {
 	active = 'general';
 	readonly type = signal<ShopEventType>('sale');
 	readonly event = signal<ShopEvent | null>(null);
+	readonly opened = new OpenedRecord();
 	readonly review = signal<ShopEventReview | null>(null);
 	readonly problems = signal<ShopEventProblem[]>([]);
 	readonly locales = inject(ActiveLanguages).list();
@@ -200,10 +219,10 @@ export class FormEvent {
 	readonly saleProducts = signal<SaleProductLine[]>([]);
 	/** The sets switch: off (the default) leaves every set at its own price. */
 	readonly saleIncludeSets = signal(false);
-	/** Product titles seen so far, from searches and Review. */
+	/** Product titles as Review gives them. */
 	private readonly titles = signal(new Map<string, string>());
-
-	readonly productOptions = signal<Select2Data>([]);
+	/** A launch offers what is not on the shop yet. */
+	readonly notLive = (row: PickRow): boolean => row.product?.status !== 'live';
 
 	// "Link to".
 	/** The admin's language file; the pickers' labels are read again once it has loaded. */
@@ -234,6 +253,11 @@ export class FormEvent {
 		products: ShopEventCategoryProducts | ShopEventTagProducts;
 	} | null>(null);
 
+	readonly sideOptions = translatedOptions(() => [
+		{ value: 'right', key: 'event_picture_right' },
+		{ value: 'left', key: 'event_picture_left' },
+	]);
+
 	readonly form = new FormGroup({
 		name: new FormControl('', { nonNullable: true }),
 		title: new FormControl('', { nonNullable: true }),
@@ -260,12 +284,14 @@ export class FormEvent {
 		return { start: kept(event?.startsAt), end: kept(event?.endsAt) };
 	});
 
+	private readonly days = viewChild(RangeBox);
+
 	ngOnInit() {
 		this.route.params
 			.pipe(
 				switchMap((params) => {
 					if (params['type'] === 'launch' || params['type'] === 'sale') this.type.set(params['type']);
-					return params['id'] ? this.events.get(params['id']) : of(null);
+					return params['id'] ? this.opened.read(this.events.get(params['id'])) : of(null);
 				}),
 				takeUntil(this.destroy$),
 			)
@@ -280,9 +306,6 @@ export class FormEvent {
 				takeUntil(this.destroy$),
 			)
 			.subscribe((list) => {
-				const titles = new Map(this.titles());
-				for (const row of list.items) titles.set(row.id, `${row.title} · ${row.sku}`);
-				this.titles.set(titles);
 				const saved = this.form.controls.link_href.value;
 				const links = list.items.map((row) => ({
 					value: `/product/${row.slug}`,
@@ -292,15 +315,6 @@ export class FormEvent {
 					links.unshift({ value: saved, label: saved });
 				}
 				this.productLinks.set(links);
-				this.productOptions.set(
-					list.items
-						.filter((row) => this.type() === 'sale' || row.status !== 'live')
-						.map((row) => ({
-							value: row.id,
-							label: `${row.title} · ${row.sku}`,
-							data: { name: row.title },
-						})),
-				);
 			});
 		this.search$.next('');
 	}
@@ -318,6 +332,8 @@ export class FormEvent {
 			popup_image_side: event.popupImageSide,
 			now_live_days: event.nowLiveDays,
 		});
+		// A theme dropdown tells its form of the value it is given: what was just read is no change to save.
+		this.form.markAsPristine();
 		this.fields.load({ title: event.title, message: event.message });
 		this.linkKind.set(this.kindOf(event.linkHref ?? ''));
 		const href = event.linkHref;
@@ -336,24 +352,12 @@ export class FormEvent {
 		this.saleTags.set(event.sale.tags);
 		for (const line of event.sale.tags) this.countTag(line.tagId);
 		this.saleProducts.set(event.sale.products);
+		this.picks.need('product', [...event.sale.products.map((line) => line.productId), ...event.launch.productIds]);
 		this.saleIncludeSets.set(event.sale.includeSets ?? false);
-		// Fetched together from the library so the pictures keep their slide order, as on the
-		// store form; one deleted since is left out.
 		const ids = event.popupAssetIds.join(',');
 		if (ids !== this.popupImageIds) {
 			this.popupImageIds = ids;
-			if (!event.popupAssetIds.length) this.popupImages.set([]);
-			else
-				forkJoin(event.popupAssetIds.map((id) => this.media.get(id).pipe(catchError(() => of(null)))))
-					.pipe(map((list) => list.filter((image): image is IAttachment => image !== null)))
-					.subscribe((list) =>
-						this.popupImages.set(
-							list.map((image) => {
-								const versionId = event.imageVersions?.[String(image.id)];
-								return versionId ? ({ ...image, versionId } as IAttachment) : image;
-							}),
-						),
-					);
+			showSavedPictures(this.media, this.popupImages, event.popupAssetIds, event.imageVersions);
 		}
 		if (this.readOnly()) this.form.disable();
 		else if (this.runningSale()) this.form.controls.starts_at.disable();
@@ -404,8 +408,15 @@ export class FormEvent {
 			.subscribe(({ products }) => this.tagCounts.update((all) => ({ ...all, [tagId]: products.length })));
 	}
 
+	/** A product's name and SKU; one that is gone, or that could not be read, says so. */
 	productName(id: string): string {
-		return this.titles().get(id) ?? id;
+		return this.titles().get(id) ?? this.picks.nameOf('product', id);
+	}
+
+	/** A sale's start and end, from their one box. */
+	setDays({ from, to }: RangeDays): void {
+		this.form.patchValue({ starts_at: from, ends_at: to });
+		this.form.markAsDirty();
 	}
 
 	istText(local: string): string {
@@ -471,9 +482,8 @@ export class FormEvent {
 		this.launchCategoryIds.set(ids.map(String));
 	}
 
-	pickLaunchProducts(event: Select2UpdateEvent) {
-		const ids = Array.isArray(event.value) ? event.value.map(String) : [];
-		this.launchProductIds.set(ids);
+	pickLaunchProducts(ids: readonly string[]) {
+		this.launchProductIds.set([...ids]);
 	}
 
 	toggleHeld(productId: string, held: boolean) {
@@ -516,8 +526,8 @@ export class FormEvent {
 	 */
 	readonly saleCategoryIds = computed(() => this.saleCategories().map((line) => line.categoryId));
 
-	pickSaleProducts(event: Select2UpdateEvent) {
-		const wanted = Array.isArray(event.value) ? event.value.map(String) : [];
+	/** As for categories: every product already in the sale keeps its rule. */
+	pickSaleProducts(wanted: readonly string[]) {
 		const kept = this.saleProducts().filter((line) => wanted.includes(line.productId));
 		const added = wanted
 			.filter((id) => !kept.some((line) => line.productId === id))
@@ -719,16 +729,15 @@ export class FormEvent {
 	}
 
 	submit() {
-		if (this.readOnly()) return;
+		if (this.readOnly() || this.opened.waiting()) return;
 		if (!this.form.controls.name.value.trim()) {
 			this.active = 'general';
 			this.form.controls.name.setErrors({ required: true });
 			this.form.controls.name.markAsTouched();
 			return;
 		}
-		const { starts_at, ends_at } = this.form.controls;
 		// A draft holds any time. A published event isn't sent with one that can't be used: the box says why.
-		if (this.status() !== 'draft' && (starts_at.invalid || ends_at.invalid)) {
+		if (this.status() !== 'draft' && (this.form.controls.starts_at.invalid || this.days()?.invalid())) {
 			this.active = 'general';
 			return;
 		}
@@ -757,10 +766,15 @@ export class FormEvent {
 			this.notifier.showError(day);
 			return;
 		}
-		const issues = (error as { error?: { issues?: { code?: string; path?: unknown[] }[] } })?.error?.issues ?? [];
+		// The notice of the failed call says a reason that has words.
+		if (codedRefusalKey(error)) return;
+		const issues =
+			(error as { error?: { error?: { issues?: { code?: string; message?: string; path?: unknown[] }[] } } })
+				?.error?.error?.issues ?? [];
 		// Nothing on the form is wrong: someone else, or the clock, changed the event since this form opened.
-		if (issues.some((issue) => issue.code === 'stale_revision')) {
-			this.notifier.showError(this.transloco.translate('event_changed_first'));
+		const named = EVENT_NAMED[issues[0]?.code ?? ''];
+		if (named) {
+			this.notifier.showError(this.transloco.translate(named));
 			return;
 		}
 		if (issues.length) {
@@ -770,7 +784,8 @@ export class FormEvent {
 					target: String(issue.path?.[1] ?? ''),
 					locale: null,
 					gaps: [],
-					detail: '',
+					// The product, the other sale or the day the line names; a problem without one sends its code again.
+					detail: issue.message && issue.message !== issue.code ? issue.message : '',
 				})),
 			);
 			this.active = 'review';
@@ -786,10 +801,13 @@ export class FormEvent {
 			case 'missing_text':
 				return t('event_problem_missing_text', {
 					field: t(field === 'title' ? 'event_shop_title' : 'event_message'),
-					language: t(`language_${locale ?? 'en'}`),
+					language: languageName(locale ?? 'en'),
 				});
 			case 'not_ready':
-				return `${problem.detail}: ${goLiveLabels(problem.gaps, (key) => t(key)).join(', ')}`;
+				// A refused save names the product only; its own page lists what it lacks.
+				return problem.gaps.length
+					? `${problem.detail}: ${goLiveLabels(problem.gaps, (key) => t(key)).join(', ')}`
+					: t('event_problem_not_ready', { item: problem.detail });
 			case 'too_far_ahead':
 				return t('event_problem_too_far_ahead', {
 					field: t(`date_field_saleEvent_${problem.target}`),
@@ -898,9 +916,9 @@ export class FormEvent {
 					address.searchParams.set('event_preview', token);
 					win.location.href = address.toString();
 				},
-				error: () => {
+				error: (error: unknown) => {
 					win.close();
-					this.notifier.showError(this.transloco.translate('event_rejected'));
+					this.refused(error);
 				},
 			});
 		if (this.readOnly() || !this.form.dirty) {
@@ -910,7 +928,6 @@ export class FormEvent {
 		this.save(saved).subscribe({
 			next: (event) => {
 				this.load(event);
-				this.form.markAsPristine();
 				open();
 			},
 			error: (error: unknown) => {
@@ -924,8 +941,13 @@ export class FormEvent {
 		const id = this.event()?.id;
 		if (!id) return;
 		this.events.sendTest(id).subscribe({
-			next: () => this.notifier.showSuccess(this.transloco.translate('event_test_sent')),
-			error: () => this.notifier.showError(this.transloco.translate('event_test_failed')),
+			next: ({ sent }) =>
+				sent
+					? this.notifier.showSuccess(this.transloco.translate('event_test_sent'))
+					: this.notifier.showError(this.transloco.translate('event_test_failed')),
+			error: (error: unknown) => {
+				if (!codedRefusalKey(error)) this.notifier.showError(this.transloco.translate('event_test_failed'));
+			},
 		});
 	}
 

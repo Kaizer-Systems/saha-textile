@@ -28,7 +28,7 @@ interface SeoRedirectRow {
 /**
  * The shop's own pages at a fixed address, without their language. Typed without a language, each goes to its
  * English page (301); an address that is neither here nor a live product, collection, post, account or sign-in page
- * is an old WordPress address and answers 410. Every page file under `pages/` with a fixed address belongs here.
+ * is an old WordPress address and answers 410, a product's 404. Every page file under `pages/` with a fixed address belongs here.
  */
 const LIVE_EXACT = new Set([
 	'/about-us',
@@ -107,7 +107,7 @@ const PAY_LINK = /^\/pay\/[A-Za-z0-9_-]{16,128}\/?$/;
 export function storefrontAddress(
 	pathAndQuery: string,
 	rememberedLocale: string | undefined,
-): LocaleRedirect | { status: 410 } | null {
+): LocaleRedirect | { status: 404 | 410 } | null {
 	// A switched-off language's pages go to English before any saved redirect is consulted.
 	const retired = retiredLocaleRedirect(pathAndQuery);
 	if (retired) return retired;
@@ -121,7 +121,7 @@ export function storefrontAddress(
 		return { status: 302, location: `/${locale}${pathname.replace(/\/$/, '')}${query}` };
 	}
 	const legacy = resolveLegacyAddress(pathAndQuery, rows, isLiveStorefrontPath);
-	if (legacy?.status === 410) return { status: 410 };
+	if (legacy?.status === 404 || legacy?.status === 410) return { status: legacy.status };
 	if (legacy && legacy.location) return { status: legacy.status, location: legacy.location };
 	return localeRedirectFor(pathAndQuery, rememberedLocale);
 }

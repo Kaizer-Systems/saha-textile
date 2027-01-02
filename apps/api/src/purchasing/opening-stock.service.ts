@@ -4,19 +4,26 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { OpeningStockCheckResult, OpeningStockRow } from '@saha-textile/contracts';
 import {
 	type InventoryCostLayerRepository,
+	type OpeningStockItem,
 	type OpeningStockRecord,
 	type OpeningStockRepository,
 	type ProductRepository,
 	type StockMovementPort,
 	StockMovementRefusedError,
+	type StockItemFacts,
 	type StockReadRepository,
-	booksClosedProblem,
+	type TransactionContext,
+	booksEve,
 	classifyOpeningRow,
+	dateProblem,
 	describeUnits,
 	formatRupees,
+	openingReceivedAt,
 	roundUnitCost,
 } from '@saha-textile/core-domain';
 
+import { DateRulesService } from '../date-rules/date-rules.service';
+import { openingFacts } from '../date-rules/records-books';
 import {
 	INVENTORY_COST_LAYER_REPOSITORY,
 	OPENING_STOCK_REPOSITORY,
@@ -25,13 +32,25 @@ import {
 	STOCK_READ_REPOSITORY,
 } from '../infra/tokens';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
-import { PurchasingSupport, refuse, refuseProblem } from './purchasing-support';
+import { OpeningStockDays } from './opening-stock-days';
+import { PurchasingSupport, refuse } from './purchasing-support';
 import { StockWriter } from './stock-writer';
+
+/** What a load's paper says of an item, in English or else the first language its title has; without one, its SKU. */
+export const openingItemOf = ({ sku, title, optionsLabel, soldBy }: StockItemFacts): OpeningStockItem => ({
+	title: title['en'] ?? Object.values(title)[0] ?? sku,
+	optionsLabel,
+	soldBy,
+});
 
 /**
  * Opening stock (o01): the one-time load of what is already in the shop, with its cost, so value
  * is right from the first day. Once per SKU: an item that has ever had stock or a movement is
  * refused (use an adjustment). Posting stays off until every row is ready.
+ *
+ * A load stands on the day before the books start, whenever it is keyed: its stock movements and cost layers carry that
+ * day, its number is of that day's year, and when the start moves they move with it (`OpeningStockDays`). It posts no
+ * voucher, so neither "Books closed up to" nor a month's lock stops it; a first year that is closed does.
  */
 @Injectable()
 export class OpeningStockService {
@@ -45,16 +64,27 @@ export class OpeningStockService {
 		private readonly writer: StockWriter,
 		private readonly support: PurchasingSupport,
 		@Inject(PRODUCT_REPOSITORY) private readonly products: ProductRepository,
+		private readonly days: OpeningStockDays,
+		/** The date rules: goods of a load came before the books started. */
+		@Inject(DateRulesService) private readonly dates: Pick<DateRulesService, 'limits'> | null = null,
 	) {}
 
 	async check(rows: readonly OpeningStockRow[]): Promise<OpeningStockCheckResult> {
+		return this.checkAt(rows, await this.days.start());
+	}
+
+	private async checkAt(rows: readonly OpeningStockRow[], booksStartOn: string): Promise<OpeningStockCheckResult> {
 		const skus = [...new Set(rows.map((row) => row.sku.trim()).filter(Boolean))];
 		const facts = await this.stock.bySku(skus);
 		const moved = await this.stock.withMovements([...facts.values()].map((fact) => fact.variantId));
 		const seen = new Map<string, number>();
 		const timesSeen = (sku: string) => seen.get(sku) ?? 0;
 		for (const row of rows) seen.set(row.sku.trim(), timesSeen(row.sku.trim()) + 1);
-		const today = this.support.today();
+		const on = booksEve(booksStartOn);
+		const limits = await this.dates?.limits('openingStock.receivedOn', {
+			person: null,
+			record: openingFacts(booksStartOn),
+		});
 		const checked = rows.map((row) => {
 			const fact = facts.get(row.sku.trim()) ?? null;
 			const result = classifyOpeningRow({
@@ -64,8 +94,7 @@ export class OpeningStockService {
 				unitCostINR: row.unitCostINR,
 				hasStockOrMovements: fact ? moved.has(fact.variantId) : false,
 				repeated: timesSeen(row.sku.trim()) > 1,
-				receivedOn: row.receivedOn,
-				today,
+				receivedOnRefused: !!limits && !!row.receivedOn && !!dateProblem(row.receivedOn, limits),
 			});
 			return {
 				...row,
@@ -90,7 +119,8 @@ export class OpeningStockService {
 				invalid: checked.filter((row) => ['quantity_invalid', 'date_invalid', 'repeated'].includes(row.result))
 					.length,
 			},
-			nextNumber: await this.numbers.preview('openingStock', { date: today }),
+			on,
+			nextNumber: await this.numbers.preview('openingStock', { date: on }),
 		};
 	}
 
@@ -101,7 +131,8 @@ export class OpeningStockService {
 	): Promise<OpeningStockRecord> {
 		const previous = await this.loads.findByRequestKey(requestKey);
 		if (previous) return previous;
-		const checked = await this.check(rows);
+		const booksStartOn = await this.days.start();
+		const checked = await this.checkAt(rows, booksStartOn);
 		const notReady = checked.rows.filter((row) => row.result !== 'ready');
 		if (notReady.length) {
 			throw refuse(
@@ -111,12 +142,6 @@ export class OpeningStockService {
 				{ count: notReady.length },
 			);
 		}
-		const today = this.support.today();
-		const settings = await this.support.settings();
-		// The load enters the books today; received dates are history that only place the pieces
-		// in the ageing bands, so they may lie before the books-closed date.
-		const closed = booksClosedProblem([today], settings.booksClosedUpTo);
-		if (closed) throw refuseProblem(closed);
 		const facts = await this.stock.bySku(checked.rows.map((row) => row.sku.trim()));
 		const now = new Date().toISOString();
 		// Audit F-05: the load is placed at the default stock location, on its layers and moves alike, rather than left
@@ -125,10 +150,20 @@ export class OpeningStockService {
 
 		const record = await this.support
 			.inTransaction(async (context) => {
+				// A copy of the books' start, which moves it in its own transaction (`OpeningStockDays.moveWith`).
+				const { on } = checked;
+				await this.days.hold(context, on);
+				// The start the rows were judged by may have moved since, or its year been closed.
+				if ((await this.days.start()) !== booksStartOn)
+					throw refuse(
+						'opening_start_moved',
+						'The day the books start changed meanwhile. Check the rows again.',
+					);
 				const id = `os_${randomUUID()}`;
+				// Kept as issued: a start moved later leaves the number in the year it was given in.
 				const number = await this.numbers.issue(
 					'openingStock',
-					{ date: today, holder: { kind: 'openingStock', id }, by: actor },
+					{ date: on, holder: { kind: 'openingStock', id }, by: actor },
 					context,
 				);
 				const posted: OpeningStockRecord['rows'] = [];
@@ -143,7 +178,6 @@ export class OpeningStockService {
 					// Cost is typed per piece or per metre; layers hold it per stock unit. A ready row
 					// always has its cost (the check refuses one without).
 					const perUnit = roundUnitCost(Number(row.unitCostINR) / (fact.soldBy === 'metre' ? 10 : 1));
-					const receivedOn = row.receivedOn ?? today;
 					const layerId = `lay_${randomUUID()}`;
 					await this.layers.createLayer(
 						{
@@ -156,10 +190,11 @@ export class OpeningStockService {
 							unitCostINR: perUnit,
 							quantityReceived: units,
 							quantityRemaining: units,
-							receivedAt: new Date(`${receivedOn}T12:00:00+05:30`).toISOString(),
+							receivedAt: openingReceivedAt(row.receivedOn ?? on),
 							locationId: home,
 						},
 						context,
+						on,
 					);
 					await this.movement.move(
 						{
@@ -176,6 +211,7 @@ export class OpeningStockService {
 							actorUserId: actor,
 							approverUserId: null,
 							at: now,
+							on,
 							locationId: home,
 						},
 						context,
@@ -186,9 +222,10 @@ export class OpeningStockService {
 						sku: fact.sku,
 						quantity: units,
 						unitCostINR: perUnit,
-						receivedOn,
+						receivedOn: row.receivedOn,
 						layerId,
 						note: row.note,
+						item: openingItemOf(fact),
 					});
 					kinds.push({ units, soldBy: fact.soldBy });
 				}
@@ -200,11 +237,13 @@ export class OpeningStockService {
 					requestKey,
 					postedAt: now,
 					postedBy: actor,
+					on,
 					rows: posted,
 					totalUnits: posted.reduce((sum, row) => sum + row.quantity, 0),
 					totalValueINR,
 				};
 				await this.loads.save(load, context);
+				await this.addUnitsReceived(posted, context);
 				const units = describeUnits(kinds);
 				await this.support.record(
 					{
@@ -230,7 +269,6 @@ export class OpeningStockService {
 				}
 				throw error;
 			});
-		await this.addUnitsReceived(record.rows);
 		return record;
 	}
 
@@ -240,17 +278,13 @@ export class OpeningStockService {
 	 * this, everything loaded at launch would stay unbadged, and its first restock after selling out
 	 * would not show Back in stock (a purchase entry needs units received before it). A load is a
 	 * product's first stock, never a return to stock, so its back-in-stock date stays as it was.
-	 * Stock is in stock units: pieces, or tenths of a metre.
+	 * Stock is in stock units: pieces, or tenths of a metre. Counted in the load's own step, so they are never one
+	 * without the other.
 	 */
-	private async addUnitsReceived(rows: OpeningStockRecord['rows']): Promise<void> {
+	private async addUnitsReceived(rows: OpeningStockRecord['rows'], context: TransactionContext): Promise<void> {
 		const received = new Map<string, number>();
 		for (const row of rows) received.set(row.productId, (received.get(row.productId) ?? 0) + row.quantity);
-		for (const [productId, units] of received) {
-			const product = await this.products.findById(productId, 'admin');
-			// A product removed between the check and now has nothing left to badge.
-			if (!product) continue;
-			await this.products.save({ ...product, lifetimeUnitsReceived: product.lifetimeUnitsReceived + units });
-		}
+		for (const [productId, units] of received) await this.products.addReceived(productId, units, context);
 	}
 
 	/** Posted loads, newest first, with who posted them; cost and value only for `stock.cost` (P8). */

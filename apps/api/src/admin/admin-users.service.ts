@@ -12,7 +12,9 @@ import {
 	type AdminUserLocations,
 	type AdminUserPlacesSummary,
 	type AdminUserRolesAboveTierResponse,
+	type AdminUserName,
 	type AdminUserStatus,
+	type AdminUserUpdate,
 	type AuditLog,
 	type PermissionCode,
 	PERMISSION_CODES,
@@ -25,6 +27,7 @@ import {
 	type AdminUserExtraPermissionRepository,
 	type AdminUserRepository,
 	type AdminUserRoleAssignmentRepository,
+	type AdminUserStanding,
 	type AuditLogRepository,
 	type AuthSessionRepository,
 	everyPlaceOf,
@@ -42,9 +45,16 @@ import {
 	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
-import { codedRefusal } from '../common/coded-refusal';
-import { AccessService, onceMoreIfGiven, type PersonAccess, refuseGrant } from '../access/access.service';
+import { codedRefusal, refuseOlderCopy } from '../common/coded-refusal';
+import {
+	AccessService,
+	onceMoreIfGiven,
+	type PersonAccess,
+	type PersonPart,
+	refuseGrant,
+} from '../access/access.service';
 import { EXTRA_PERMISSION_REPOSITORY } from '../access/access.tokens';
+import { PeoplePlacesService } from '../access/people-places.service';
 import { StaffIdService } from '../access/staff-id.service';
 import { STAFF_NAMES_TOPIC } from '../common/change-topics';
 import { ChangeSignals } from '../infra/cluster/change-signals';
@@ -60,15 +70,26 @@ import {
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
 
-const placesOf = (places: AdminUserLocations | null | undefined): AdminUserPlacesSummary | null =>
-	places
-		? {
-				everyPlace: everyPlaceOf(places),
-				worksAt: places.worksAt,
-				looksAt: places.looksAt,
-				homeLocationId: places.homeLocationId,
-			}
-		: null;
+const placesOf = (places: AdminUserLocations): AdminUserPlacesSummary => ({
+	everyPlace: everyPlaceOf(places),
+	worksAt: places.worksAt,
+	looksAt: places.looksAt,
+	homeLocationId: places.homeLocationId,
+});
+
+/** A change to one person as its step sees it. */
+interface PersonStep {
+	/** Who makes the change, with what they held when it was asked for. */
+	actor: PersonAccess;
+	/** The person as they are now: read again after a part of the step that changed what they hold. */
+	target: PersonAccess;
+	/** The person's account as the step found it. */
+	standing: AdminUserStanding;
+	/** The copy of the account the form was made from; absent when the request names none. */
+	expectedUpdatedAt?: string | null;
+	requestId: string | null;
+	context: TransactionContext;
+}
 
 /**
  * People in the admin: who they are, what they hold, and every change to it (Users and Roles, approved 22 Dec 2026,
@@ -81,6 +102,9 @@ const placesOf = (places: AdminUserLocations | null | undefined): AdminUserPlace
  * the transaction is trusted inside it, and the audit row cannot be missing for a change that happened. A change
  * that is already in place (a double click, a retry, the same request reaching a second API copy) finds it so on
  * its read and writes nothing: one change, one audit row.
+ *
+ * Edit user's Save changes several things of one person, and is one transaction too (`save`): each part is held to its
+ * own checks and writes its own audit row, and a refused one takes the others back with it.
  *
  * ## The grant rules
  *
@@ -103,6 +127,7 @@ export class AdminUsersService {
 		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
 		private readonly access: AccessService,
 		private readonly staffIds: StaffIdService,
+		private readonly places: PeoplePlacesService,
 		// Every API copy drops the staff names it keeps when one person's name changes.
 		@Optional() @Inject(ChangeSignals) private readonly signals: ChangeSignals | null = null,
 	) {}
@@ -137,7 +162,7 @@ export class AdminUsersService {
 		const held = await this.assignments.listActiveForUsers(shown);
 		const roles = new Map((held.length ? await this.roles.listAll() : []).map((role) => [role.id, role]));
 		const extras = await this.extras.listLiveForUsers(shown);
-		const places = new Map(everyonesPlaces.map((p) => [p.userId, p]));
+		const places = new Map(everyonesPlaces.map((p) => [p.userId, placesOf(p)]));
 		return {
 			...page,
 			items: page.items.map((user) => ({
@@ -151,7 +176,7 @@ export class AdminUsersService {
 							: [];
 					}),
 				extras: extras.filter((extra) => extra.userId === user.id).length,
-				places: placesOf(places.get(user.id)),
+				places: places.get(user.id) ?? null,
 			})),
 		};
 	}
@@ -213,9 +238,12 @@ export class AdminUsersService {
 	 * the same answer the session guard enforces for that person.
 	 */
 	async authority(userId: string): Promise<AdminUserAuthorityResponse> {
-		const access = await this.access.of(userId);
-		const user = access ? await this.adminUsers.findById(userId) : null;
-		if (!access || !user) throw new NotFoundException('User not found');
+		// Read before everything else the answer holds: a change made meanwhile makes the copy an older one, never a newer.
+		const standing = await this.users.findStanding(userId);
+		const user = standing ? await this.adminUsers.findById(userId) : null;
+		if (!standing || !user) throw new NotFoundException(codedRefusal('user_not_found', 'User not found', 'user'));
+		const access = await this.access.resolve(standing);
+		const places = await this.locations.adminUserLocations(userId);
 		const byId = new Map(access.roles.map((role) => [role.id, role]));
 		const givers = await this.adminUsers.namesOf(
 			access.extras.flatMap((extra) => (extra.givenByUserId ? [extra.givenByUserId] : [])),
@@ -252,8 +280,55 @@ export class AdminUsersService {
 				givenByUserId: extra.givenByUserId,
 				givenByName: extra.givenByUserId ? (givers.get(extra.givenByUserId) ?? null) : null,
 			})),
-			places: placesOf(await this.locations.adminUserLocations(userId)),
+			places: places && { ...placesOf(places), updatedAt: places.updatedAt },
+			updatedAt: standing.updatedAt,
 		};
+	}
+
+	/**
+	 * Edit user's Save: what was changed of the names, the role, the locations and on or off, in one step. Each part is
+	 * held to the checks it has by itself, in this order, and writes its own row in the audit trail. One that is refused
+	 * says at which part (`issues[].path`), and nothing of the others is saved.
+	 *
+	 * What the actor holds is read once, and judges every part: somebody who changes their own role and their own
+	 * locations in one press is not held to the new role half-way. A form made from an older copy of the account is
+	 * refused, but only when it would change something: the same press twice is one change and no refusal.
+	 */
+	async save(
+		actorUserId: string,
+		targetUserId: string,
+		change: AdminUserUpdate,
+		requestId: string | null,
+	): Promise<AdminUserAuthorityResponse> {
+		const { name, roleId, places, status } = change;
+		if (status) this.notYourself(actorUserId, targetUserId, status);
+		const staffId = name ? await this.idForNames(actorUserId, targetUserId, name) : null;
+		const saveAll = () =>
+			this.transactions.withTransaction(async (context) => {
+				const step: PersonStep = {
+					...(await this.parties(actorUserId, targetUserId, context)),
+					expectedUpdatedAt: change.expectedUpdatedAt,
+					requestId,
+					context,
+				};
+				if (name || status) this.needs(step.actor, 'admin_user.update');
+				if (roleId) this.needs(step.actor, 'admin_user_role.assign');
+				if (places) this.needs(step.actor, 'location.edit');
+
+				if (name) await this.rename(step, name, staffId);
+				if (roleId) {
+					await this.giveRole(step, roleId);
+					step.target = (await this.parties(actorUserId, targetUserId, context)).target;
+				}
+				if (places) {
+					this.allow(mayActOnPerson(this.access.giver(step.actor), this.held(step.target)), 'places');
+					await this.places.saveWith(step.actor, targetUserId, places, requestId, context);
+				}
+				if (status) await this.switchAccount(step, status, null);
+			});
+		await onceMoreIfGiven(saveAll);
+		if (name) await this.signals?.bump(STAFF_NAMES_TOPIC);
+		return this.authority(targetUserId);
 	}
 
 	/**
@@ -272,62 +347,71 @@ export class AdminUsersService {
 		roleId: string,
 		requestId: string | null,
 	): Promise<AdminUserAuthorityResponse> {
-		const change = () =>
-			this.transactions.withTransaction(async (context) => {
-				const { actor, target } = await this.parties(actorUserId, targetUserId, context);
-				const role = await this.roles.findById(roleId, context);
-				if (!role) throw new NotFoundException('Role not found');
-				this.allow(mayActOnPerson(this.access.giver(actor), this.held(target)));
-				this.allow(mayGiveRole(this.access.giver(actor), role));
-
-				const alreadyTheirs =
-					target.assignments.length === 1 &&
-					target.assignments[0]?.roleId === role.id &&
-					target.level === role.baseRole;
-				if (alreadyTheirs) return;
-
-				// The role's own record is written first: giving a role and deleting it, or two changes of who holds the
-				// Administrator role, can then never both commit on what each read.
-				if (!(await this.roles.markHoldersChanging(role.id, context)))
-					throw new NotFoundException('Role not found');
-				if (target.roles.some(isAdministratorRole) && !isAdministratorRole(role))
-					await this.access.assertAdministratorRemains(targetUserId, context);
-
-				const at = new Date().toISOString();
-				const ended = await this.assignments.revokeAllForUser(
-					{ userId: targetUserId, revokedByUserId: actorUserId, reason: 'role_changed', revokedAt: at },
-					context,
-				);
-				await this.assignments.assign(
-					{
-						id: `ura_${randomUUID()}`,
-						userId: targetUserId,
-						roleId: role.id,
-						assignedByUserId: actorUserId,
-						assignedAt: at,
-						revokedAt: null,
-						revokedByUserId: null,
-						revokeReason: null,
-					},
-					context,
-				);
-				await this.users.setLevel(targetUserId, role.baseRole, context);
-				const before = this.roleKeys(
-					target.roles,
-					ended.map((row) => row.roleId),
-				);
-				await this.audit.append(
-					this.entry(actorUserId, targetUserId, 'admin.user.role.assign', role.id, requestId, [
-						{ field: 'roleKey', before: before.length ? before.join(', ') : null, after: role.key },
-						{ field: 'baseRole', before: target.level, after: role.baseRole },
-					]),
-					context,
-				);
-				// The new role may not give a See the old one gave: each extra keeps its module's See.
-				await this.keepSee(actorUserId, target, role.permissions, requestId, context);
-			});
-		await onceMoreIfGiven(change);
+		await onceMoreIfGiven(() =>
+			this.transactions.withTransaction(async (context) =>
+				this.giveRole(
+					{ ...(await this.parties(actorUserId, targetUserId, context)), requestId, context },
+					roleId,
+				),
+			),
+		);
 		return this.authority(targetUserId);
+	}
+
+	/** The role as a part of its step: by itself (`setRole`), or with the rest of Edit user's Save. */
+	private async giveRole(step: PersonStep, roleId: string): Promise<void> {
+		const { actor, target, requestId, context } = step;
+		const role = await this.roles.findById(roleId, context);
+		if (!role) throw new NotFoundException(codedRefusal('role_not_found', 'Role not found', 'role'));
+		this.allow(mayActOnPerson(this.access.giver(actor), this.held(target)), 'role');
+		this.allow(mayGiveRole(this.access.giver(actor), role), 'role');
+
+		const alreadyTheirs =
+			target.assignments.length === 1 &&
+			target.assignments[0]?.roleId === role.id &&
+			target.level === role.baseRole;
+		if (alreadyTheirs) return;
+		this.sameCopy(step);
+
+		// The role's own record is written first: giving a role and deleting it, or two changes of who holds the
+		// Administrator role, can then never both commit on what each read.
+		if (!(await this.roles.markHoldersChanging(role.id, context)))
+			throw new NotFoundException(codedRefusal('role_not_found', 'Role not found', 'role'));
+		if (target.roles.some(isAdministratorRole) && !isAdministratorRole(role))
+			await this.access.assertAdministratorRemains(target.userId, context, 'role');
+
+		const at = new Date().toISOString();
+		const ended = await this.assignments.revokeAllForUser(
+			{ userId: target.userId, revokedByUserId: actor.userId, reason: 'role_changed', revokedAt: at },
+			context,
+		);
+		await this.assignments.assign(
+			{
+				id: `ura_${randomUUID()}`,
+				userId: target.userId,
+				roleId: role.id,
+				assignedByUserId: actor.userId,
+				assignedAt: at,
+				revokedAt: null,
+				revokedByUserId: null,
+				revokeReason: null,
+			},
+			context,
+		);
+		await this.users.setLevel(target.userId, role.baseRole, context);
+		const before = this.roleKeys(
+			target.roles,
+			ended.map((row) => row.roleId),
+		);
+		await this.audit.append(
+			this.entry(actor.userId, target.userId, 'admin.user.role.assign', role.id, requestId, [
+				{ field: 'roleKey', before: before.length ? before.join(', ') : null, after: role.key },
+				{ field: 'baseRole', before: target.level, after: role.baseRole },
+			]),
+			context,
+		);
+		// The new role may not give a See the old one gave: each extra keeps its module's See.
+		await this.keepSee(actor.userId, target, role.permissions, requestId, context);
 	}
 
 	/**
@@ -344,7 +428,7 @@ export class AdminUsersService {
 			this.transactions.withTransaction(async (context) => {
 				const { actor, target } = await this.parties(actorUserId, targetUserId, context);
 				const role = await this.roles.findById(roleId, context);
-				if (!role) throw new NotFoundException('Role not found');
+				if (!role) throw new NotFoundException(codedRefusal('role_not_found', 'Role not found', 'role'));
 				this.allow(mayActOnPerson(this.access.giver(actor), this.held(target)));
 
 				await this.roles.markHoldersChanging(role.id, context);
@@ -361,7 +445,10 @@ export class AdminUsersService {
 					},
 					context,
 				);
-				if (!revoked) throw new NotFoundException('That role is not assigned to this user');
+				if (!revoked)
+					throw new NotFoundException(
+						codedRefusal('role_not_held', 'That role is not assigned to this user', 'role'),
+					);
 				await this.users.bumpPermissionsVersion(targetUserId, context);
 				await this.audit.append(
 					this.entry(actorUserId, targetUserId, 'admin.user.role.revoke', roleId, requestId, [
@@ -459,7 +546,14 @@ export class AdminUsersService {
 				{ userId: targetUserId, code, takenAwayByUserId: actorUserId, takenAwayAt: new Date().toISOString() },
 				context,
 			);
-			if (!taken) throw new NotFoundException('This person does not hold that extra permission');
+			if (!taken)
+				throw new NotFoundException(
+					codedRefusal(
+						'extra_permission_not_held',
+						'This person does not hold that extra permission',
+						'permission',
+					),
+				);
 			await this.users.bumpPermissionsVersion(targetUserId, context);
 			const before = target.extras.map((extra) => extra.code).sort();
 			await this.audit.append(
@@ -476,8 +570,8 @@ export class AdminUsersService {
 	 * Changes an account's lifecycle status — the offboarding path.
 	 *
 	 * Switching a person off also withdraws the invitations they sent that still wait (an invitation is that
-	 * person's grant, and is checked against them again when it is accepted), bumps their token version, and after
-	 * the transaction ends every session outright, so the refresh tokens are dead too.
+	 * person's grant, and is checked against them again when it is accepted), bumps their token version, and ends
+	 * every session outright in the same transaction, so none of them is there when the account is switched on again.
 	 */
 	async setStatus(
 		actorUserId: string,
@@ -486,111 +580,115 @@ export class AdminUsersService {
 		reason: string | null,
 		requestId: string | null,
 	): Promise<AdminUserAuthorityResponse> {
-		// Self-disabling is the one action from which an operator cannot recover through this
-		// surface: the very next request would fail the account-active check.
-		if (actorUserId === targetUserId && status !== 'active') {
-			throw new ForbiddenException(codedRefusal('own_account', 'You cannot disable your own account', 'status'));
-		}
-		const changed = await this.transactions.withTransaction(async (context) => {
-			const { actor, target } = await this.parties(actorUserId, targetUserId, context);
-			this.allow(mayActOnPerson(this.access.giver(actor), this.held(target)));
-			if (target.status === status) return false;
-			if (status !== 'active' && target.administrator)
-				await this.access.assertAdministratorRemains(targetUserId, context);
-			// Only while the status is still the one read in this transaction.
-			if (!(await this.users.changeStatus(targetUserId, target.status, status, context))) return false;
-
-			const at = new Date().toISOString();
-			if (status !== 'active') {
-				await this.users.bumpTokenVersion(targetUserId, context);
-				for (const invite of await this.invites.listPending(context)) {
-					if (invite.invitedByUserId !== targetUserId) continue;
-					if (!(await this.invites.revoke(invite.id, at, context))) continue;
-					await this.audit.append(
-						{
-							...this.entry(actorUserId, null, 'admin.invite.revoke', invite.id, requestId, [
-								{ field: 'emailNormalized', before: invite.emailNormalized },
-							]),
-							entityType: 'adminInvite',
-							metadata: {
-								reason: 'inviter_switched_off' satisfies AccessChangeReason,
-								inviterUserId: targetUserId,
-							},
-						},
-						context,
-					);
-				}
-			}
-			await this.audit.append(
-				this.entry(actorUserId, targetUserId, 'admin.user.status.change', null, requestId, [
-					{ field: 'status', before: target.status, after: status },
-					...(reason ? [{ field: 'reason', after: reason }] : []),
-				]),
-				context,
-			);
-			return true;
-		});
-		if (changed && status !== 'active')
-			await this.sessions.revokeAllForUser(targetUserId, 'disabled_user', new Date().toISOString());
+		this.notYourself(actorUserId, targetUserId, status);
+		await this.transactions.withTransaction(async (context) =>
+			this.switchAccount(
+				{ ...(await this.parties(actorUserId, targetUserId, context)), requestId, context },
+				status,
+				reason,
+			),
+		);
 		return this.authority(targetUserId);
 	}
 
 	/**
-	 * Sets a person's first name and surname (audit B-22: a name is changed by someone allowed to edit users, under
-	 * the grant rules, trimmed and written to the audit trail). The display name is made from the two. An account
-	 * with no staff ID gets one from these names, once: an ID never changes when the name does. Names stamped on
-	 * approvals and papers already issued are kept as issued on purpose; lists that show the name today read the
-	 * account, and every API copy drops the names it keeps (the staff-names signal).
+	 * Self-disabling is the one action from which an operator cannot recover through this surface: the very next request
+	 * would fail the account-active check.
 	 */
-	async setName(
-		actorUserId: string,
-		targetUserId: string,
-		name: { firstName: string; surname: string },
-		requestId: string | null,
-	): Promise<AdminUserAuthorityResponse> {
-		// A person with a one-word name has no surname: no trailing space.
-		const displayName = `${name.firstName} ${name.surname}`.trim();
-		const waitsForId = await this.transactions.withTransaction(async (context) => {
-			const { actor, target } = await this.parties(actorUserId, targetUserId, context);
-			this.allow(mayActOnPerson(this.access.giver(actor), this.held(target)));
-			const standing = await this.users.findStanding(targetUserId, context);
-			const saved = await this.adminUsers.setName(targetUserId, { ...name, displayName }, context);
-			if (!saved || !standing) throw new NotFoundException('User not found');
-			if (standing.displayName !== displayName) {
+	private notYourself(actorUserId: string, targetUserId: string, status: AdminUserStatus): void {
+		if (actorUserId === targetUserId && status !== 'active')
+			throw new ForbiddenException(codedRefusal('own_account', 'You cannot disable your own account', 'status'));
+	}
+
+	/** On or off as a part of its step: by itself (`setStatus`), or with the rest of Edit user's Save. */
+	private async switchAccount(step: PersonStep, status: AdminUserStatus, reason: string | null): Promise<void> {
+		const { actor, target, requestId, context } = step;
+		this.allow(mayActOnPerson(this.access.giver(actor), this.held(target)), 'status');
+		if (target.status === status) return;
+		this.sameCopy(step);
+		if (status !== 'active' && target.administrator)
+			await this.access.assertAdministratorRemains(target.userId, context, 'status');
+		// Only while the status is still the one read in this transaction.
+		if (!(await this.users.changeStatus(target.userId, target.status, status, context))) return;
+
+		const at = new Date().toISOString();
+		if (status !== 'active') {
+			await this.users.bumpTokenVersion(target.userId, context);
+			await this.sessions.revokeAllForUser(target.userId, 'disabled_user', at);
+			for (const invite of await this.invites.listPending(context)) {
+				if (invite.invitedByUserId !== target.userId) continue;
+				if (!(await this.invites.revoke(invite.id, at, context))) continue;
 				await this.audit.append(
-					this.entry(actorUserId, targetUserId, 'admin.user.name.change', null, requestId, [
-						{ field: 'displayName', before: standing.displayName, after: displayName },
-					]),
+					{
+						...this.entry(actor.userId, null, 'admin.invite.revoke', invite.id, requestId, [
+							{ field: 'emailNormalized', before: invite.emailNormalized },
+						]),
+						entityType: 'adminInvite',
+						metadata: {
+							reason: 'inviter_switched_off' satisfies AccessChangeReason,
+							inviterUserId: target.userId,
+						},
+					},
 					context,
 				);
 			}
-			return !standing.staffId;
-		});
-		if (waitsForId) await this.giveStaffId(actorUserId, targetUserId, name, requestId);
-		await this.signals?.bump(STAFF_NAMES_TOPIC);
-		return this.authority(targetUserId);
+		}
+		await this.audit.append(
+			this.entry(actor.userId, target.userId, 'admin.user.status.change', null, requestId, [
+				{ field: 'status', before: target.status, after: status },
+				...(reason ? [{ field: 'reason', after: reason }] : []),
+			]),
+			context,
+		);
 	}
 
 	/**
-	 * Claims an ID through the one reservation, then writes it to the account only while it has none. Two requests
-	 * for the same person each claim a number, one write wins, and the other number is simply never used.
+	 * A person's first name and surname (audit B-22: a name is changed by someone allowed to edit users, under the grant
+	 * rules, trimmed and written to the audit trail). The display name is made from the two. An account with no staff ID
+	 * gets one with these names, once: an ID never changes when the name does. Names stamped on approvals and papers
+	 * already issued are kept as issued on purpose; lists that show the name today read the account, and every API copy
+	 * drops the names it keeps (the staff-names signal).
 	 */
-	private async giveStaffId(
-		actorUserId: string,
-		targetUserId: string,
-		name: { firstName: string; surname: string },
-		requestId: string | null,
-	): Promise<void> {
-		const staffId = await this.staffIds.reserve({ ...name, reservedFor: 'account', refId: targetUserId });
-		await this.transactions.withTransaction(async (context) => {
-			if (!(await this.adminUsers.setStaffId(targetUserId, staffId, context))) return;
+	private async rename(step: PersonStep, name: AdminUserName, staffId: string | null): Promise<void> {
+		const { actor, target, standing, requestId, context } = step;
+		this.allow(mayActOnPerson(this.access.giver(actor), this.held(target)), 'name');
+		// A person with a one-word name has no surname: no trailing space.
+		const displayName = `${name.firstName} ${name.surname}`.trim();
+		const getsId = staffId !== null && !standing.staffId;
+		const sameNames = standing.firstName === name.firstName && (standing.surname ?? '') === name.surname;
+		if (sameNames && !getsId) return;
+		this.sameCopy(step);
+		await this.adminUsers.setName(target.userId, { ...name, displayName }, context);
+		if (standing.displayName !== displayName)
 			await this.audit.append(
-				this.entry(actorUserId, targetUserId, 'admin.user.staff_id.give', null, requestId, [
+				this.entry(actor.userId, target.userId, 'admin.user.name.change', null, requestId, [
+					{ field: 'displayName', before: standing.displayName, after: displayName },
+				]),
+				context,
+			);
+		// Written only while the account has none.
+		if (getsId && (await this.adminUsers.setStaffId(target.userId, staffId, context)))
+			await this.audit.append(
+				this.entry(actor.userId, target.userId, 'admin.user.staff_id.give', null, requestId, [
 					{ field: 'staffId', before: null, after: staffId },
 				]),
 				context,
 			);
-		});
+	}
+
+	/**
+	 * The staff ID an account without one gets with its names. It is claimed before the step, because a claim is an insert
+	 * that may be refused (`StaffIdService`), and written to the account inside it. Two requests for the same person each
+	 * claim a number, one of them is written, and the other is never used. Somebody who may not change the person claims
+	 * none; the step then says why.
+	 */
+	private async idForNames(actorUserId: string, targetUserId: string, name: AdminUserName): Promise<string | null> {
+		const person = await this.users.findStanding(targetUserId);
+		const actor = await this.access.of(actorUserId);
+		if (!person || person.staffId || !actor?.permissions.includes('admin_user.update')) return null;
+		const target = await this.access.resolve(person);
+		if (mayActOnPerson(this.access.giver(actor), this.held(target))) return null;
+		return this.staffIds.reserve({ ...name, reservedFor: 'account', refId: targetUserId });
 	}
 
 	/** The actor and the person, read inside the transaction. An actor no longer active acts on nobody. */
@@ -598,12 +696,23 @@ export class AdminUsersService {
 		actorUserId: string,
 		targetUserId: string,
 		context: TransactionContext,
-	): Promise<{ actor: PersonAccess; target: PersonAccess }> {
+	): Promise<Pick<PersonStep, 'actor' | 'target' | 'standing'>> {
 		const actor = await this.access.of(actorUserId, context);
 		if (!actor || actor.status !== 'active') throw new ForbiddenException('Your account is not active');
-		const target = actorUserId === targetUserId ? actor : await this.access.of(targetUserId, context);
-		if (!target) throw new NotFoundException('User not found');
-		return { actor, target };
+		const standing = await this.users.findStanding(targetUserId, context);
+		if (!standing) throw new NotFoundException(codedRefusal('user_not_found', 'User not found', 'user'));
+		const target = actorUserId === targetUserId ? actor : await this.access.resolve(standing, context);
+		return { actor, target, standing };
+	}
+
+	/** One part of a request asks for its own permission, in the words of the guard that reads the rest. */
+	private needs(actor: PersonAccess, permission: PermissionCode): void {
+		if (!actor.permissions.includes(permission)) throw new ForbiddenException('Insufficient permissions');
+	}
+
+	/** Before a part writes: a form that names an older copy of the account is refused. */
+	private sameCopy(step: PersonStep): void {
+		if (step.expectedUpdatedAt !== undefined) refuseOlderCopy(step.expectedUpdatedAt, step.standing.updatedAt);
 	}
 
 	/**
@@ -642,8 +751,8 @@ export class AdminUsersService {
 		return { ...this.access.held(target), administrator: target.roles.some(isAdministratorRole) };
 	}
 
-	private allow(refusal: ReturnType<typeof mayActOnPerson>): void {
-		if (refusal) refuseGrant(refusal);
+	private allow(refusal: ReturnType<typeof mayActOnPerson>, part?: PersonPart): void {
+		if (refusal) refuseGrant(refusal, part);
 	}
 
 	private roleKeys(roles: readonly Role[], ids: readonly string[]): string[] {

@@ -1,4 +1,5 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, type ConflictException, NotFoundException } from '@nestjs/common';
+import { LibphonenumberPhoneCodes } from '@saha-textile/adapters-geo';
 import type { AuditLog, Customer } from '@saha-textile/contracts';
 import { type AuthIdentity, DuplicateIdentifierError } from '@saha-textile/core-domain';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -77,6 +78,7 @@ describe('CustomerLifecycleService', () => {
 			otps as never,
 			contactChanges as never,
 			audit as never,
+			new LibphonenumberPhoneCodes(),
 		);
 
 	beforeEach(() => {
@@ -94,7 +96,7 @@ describe('CustomerLifecycleService', () => {
 	});
 
 	describe('softDelete', () => {
-		it('flips the row, releases provider links and audits in one transaction, then revokes access', async () => {
+		it('flips the row, releases provider links, audits and revokes access in one transaction', async () => {
 			const result = await service().softDelete('cus_life_1', ACTOR);
 
 			expect(result.status).toBe('deleted');
@@ -103,11 +105,11 @@ describe('CustomerLifecycleService', () => {
 				'customer:delete',
 				'identities:release',
 				'audit:customer.delete',
-				'tx:commit',
 				'sessions',
 				'resets',
 				'verifications',
 				'otps',
+				'tx:commit',
 			]);
 		});
 
@@ -123,9 +125,55 @@ describe('CustomerLifecycleService', () => {
 				otps as never,
 				contactChanges as never,
 				audit as never,
+				new LibphonenumberPhoneCodes(),
 				consents as never,
 			).softDelete('cus_life_1', ACTOR);
 			expect(consents.accountClosed).toHaveBeenCalledWith('cus_life_1');
+		});
+
+		it('refuses while their wallet holds money or an order is not settled, and changes nothing (A-36)', async () => {
+			const asked: unknown[][] = [];
+			const withThem = (balance: number, orderNumbers: string[]) =>
+				new CustomerLifecycleService(
+					...([
+						transactions,
+						customers,
+						identities,
+						sessions,
+						resets,
+						verifications,
+						otps,
+						contactChanges,
+						audit,
+						new LibphonenumberPhoneCodes(),
+						null,
+						null,
+						null,
+						{
+							takeTurn: async (...args: unknown[]) => void asked.push(args),
+							balance: async () => balance,
+						},
+						{
+							listUnsettledOfCustomer: async () => orderNumbers.map((orderNumber) => ({ orderNumber })),
+						},
+					] as unknown as ConstructorParameters<typeof CustomerLifecycleService>),
+				);
+			const refusal = async (made: CustomerLifecycleService) =>
+				made.softDelete('cus_life_1', ACTOR).then(
+					() => 'deleted',
+					(error: ConflictException) => error.getResponse(),
+				);
+			expect(await refusal(withThem(0.01, []))).toMatchObject({
+				issues: [{ code: 'customer_wallet_has_money' }],
+			});
+			// The wallet's turn is taken in the delete's own step, so money coming in beside it is seen.
+			expect(asked).toEqual([['cus_life_1', { session: 'tx' }]]);
+			expect(await refusal(withThem(0, ['ST-1', 'ST-2']))).toMatchObject({
+				issues: [{ code: 'customer_orders_open', params: { orders: 'ST-1, ST-2' } }],
+			});
+			expect(customers.softDelete).not.toHaveBeenCalled();
+			expect(events).toEqual(['tx:begin', 'tx:begin']);
+			expect(await refusal(withThem(0, []))).toBe('deleted');
 		});
 
 		it('releases only the OAuth providers (DEC-SOFT-DELETED-IDENTITY-REUSE)', async () => {
@@ -214,17 +262,26 @@ describe('CustomerLifecycleService', () => {
 
 			expect(error).toBeInstanceOf(BadRequestException);
 			expect(refusalMessage(error)).toMatch(
-				/^customer_identifier_taken: .*email now belongs to another customer/,
+				/^customer_restore_email_taken: .*email now belongs to another customer/,
 			);
 			expect(customers.restore).not.toHaveBeenCalled();
 		});
 
 		it('refuses in words when the phone is taken', async () => {
+			// Asked for as the number read from it too: the other account may hold it in the other spelling.
+			customers.findById.mockResolvedValue(customerFixture({ status: 'deleted', phone: '+4407700900123' }));
 			customers.findByPhone.mockResolvedValue(customerFixture({ id: 'cus_other' }));
 			const error = await service()
 				.restore('cus_life_1', ACTOR)
 				.catch((caught: unknown) => caught);
-			expect(refusalMessage(error)).toMatch(/phone now belongs to another customer/);
+			expect(refusalMessage(error)).toMatch(
+				/^customer_restore_phone_taken: .*phone now belongs to another customer/,
+			);
+			expect(customers.findByPhone).toHaveBeenCalledWith('+447700900123', '+4407700900123');
+			// A text from before that can't be read as a number is asked for as it is.
+			customers.findById.mockResolvedValue(customerFixture({ status: 'deleted', phone: '98300' }));
+			await expect(service().restore('cus_life_1', ACTOR)).rejects.toThrow();
+			expect(customers.findByPhone).toHaveBeenLastCalledWith('98300', '98300');
 		});
 
 		it('turns a lost race on the unique index into the same refusal, not a 500', async () => {
@@ -234,13 +291,17 @@ describe('CustomerLifecycleService', () => {
 				.catch((caught: unknown) => caught);
 
 			expect(error).toBeInstanceOf(BadRequestException);
-			expect(refusalMessage(error)).toMatch(/phone now belongs to another customer/);
+			expect(refusalMessage(error)).toMatch(
+				/^customer_restore_phone_taken: .*phone now belongs to another customer/,
+			);
 			expect(audit.append).not.toHaveBeenCalled();
 		});
 
 		it('404s for a customer who is not deleted', async () => {
 			customers.findById.mockResolvedValue(customerFixture({ status: 'active' }));
-			await expect(service().restore('cus_life_1', ACTOR)).rejects.toBeInstanceOf(NotFoundException);
+			await expect(service().restore('cus_life_1', ACTOR)).rejects.toMatchObject({
+				response: { issues: [{ code: 'deleted_customer_not_found' }] },
+			});
 			expect(customers.restore).not.toHaveBeenCalled();
 		});
 	});

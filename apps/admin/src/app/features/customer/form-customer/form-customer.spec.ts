@@ -1,14 +1,16 @@
+import { HttpContext } from '@angular/common/http';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, Router } from '@angular/router';
 
 import { TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
-import { firstValueFrom, of } from 'rxjs';
+import { firstValueFrom, type Observable, of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { refusedStep } from '@core/accounts/refused-screen.testing';
 import { AdminCustomersGateway } from '@core/admin-customers/admin-customers.gateway';
-import { CustomerAddressBookGateway } from '@core/admin-customers/customer-address-book.gateway';
+import { ONCE_ITEM, ONCE_STEP, QUIET_ERRORS } from '@core/interceptors/request-flags';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { CustomerAddressPopup } from './customer-address-popup';
@@ -16,6 +18,8 @@ import { FormCustomer } from './form-customer';
 
 const client = vi.hoisted(() => ({ invalidateQueries: vi.fn() }));
 const customer = signal<unknown>(undefined);
+/** What the customer's page finds when it reads them again. */
+let readAgain: (() => void) | null = null;
 const customerOrders = signal<unknown>(undefined);
 const ordersAsked: Array<{ id: unknown; params: unknown }> = [];
 const countries = signal<unknown>([
@@ -48,12 +52,22 @@ vi.mock('@tanstack/angular-query-experimental', async (original) => ({
 	...(await original<object>()),
 	injectQueryClient: () => client,
 	injectMutation: (
-		build: () => { mutationFn: (vars: unknown) => Promise<unknown>; onSuccess?: (result: never) => void },
+		build: () => {
+			mutationFn: (vars: unknown) => Promise<unknown>;
+			onMutate?: () => void;
+			onSuccess?: (result: never, vars: never) => void;
+			onError?: (error: unknown) => void;
+		},
 	) => {
 		const options = build();
 		return {
-			mutate: (vars: unknown) =>
-				void options.mutationFn(vars).then((result) => options.onSuccess?.(result as never)),
+			mutate: (vars: unknown) => {
+				options.onMutate?.();
+				void options.mutationFn(vars).then(
+					(result) => options.onSuccess?.(result as never, vars as never),
+					(error) => options.onError?.(error),
+				);
+			},
 		};
 	},
 }));
@@ -62,7 +76,7 @@ vi.mock('@data-access/queries/state.queries', () => ({ injectStatesQuery: () => 
 vi.mock('@data-access/queries/admin-customers.queries', () => ({
 	injectAdminCustomerQuery: (id: () => unknown) => {
 		id();
-		return { data: customer };
+		return { data: customer, error: () => null, refetch: async () => readAgain?.() };
 	},
 	injectAdminCustomerOrdersQuery: (id: () => unknown, params: () => unknown) => {
 		ordersAsked.push({ id: id(), params: params() });
@@ -74,27 +88,25 @@ const setup = (type = 'create', id: string | null = null, template = '') => {
 	const gateway = {
 		create: vi.fn(() => of({ id: 'c9' })),
 		update: vi.fn(() => of({})),
-		resendActivation: vi.fn(() => of({})),
+		resendActivation: vi.fn((): Observable<unknown> => of(saved({ status: 'pending' }))),
 		addAddress: vi.fn(() => of({})),
 		updateAddress: vi.fn(() => of({})),
 		deleteAddress: vi.fn(() => of({})),
 	};
 	const router = { navigateByUrl: vi.fn() };
 	const modal = { open: vi.fn(), dismissAll: vi.fn() };
-	const notification = { showSuccess: vi.fn() };
-	const addressBook = { save: vi.fn(() => of({})) };
+	const notification = { showSuccess: vi.fn(), showError: vi.fn() };
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
 		providers: [
 			{ provide: AdminCustomersGateway, useValue: gateway },
 			{ provide: Router, useValue: router },
 			{ provide: NgbModal, useValue: modal },
-			{ provide: CustomerAddressBookGateway, useValue: addressBook },
 			{ provide: NotificationService, useValue: notification },
 			{
 				provide: TranslocoService,
 				useValue: {
-					translate: (key: string) => key,
+					translate: (key: string, params?: { name?: string }) => (params ? `${key} ${params.name}` : key),
 					getActiveLang: () => 'en',
 					selectTranslation: () => of({}),
 				},
@@ -107,7 +119,7 @@ const setup = (type = 'create', id: string | null = null, template = '') => {
 	fixture.componentRef.setInput('type', type);
 	fixture.detectChanges();
 	TestBed.tick();
-	return { fixture, page: fixture.componentInstance, gateway, router, modal, notification, addressBook };
+	return { fixture, page: fixture.componentInstance, gateway, router, modal, notification };
 };
 const settle = async () => {
 	for (let i = 0; i < 12; i += 1) await Promise.resolve();
@@ -148,6 +160,7 @@ const saved = (overrides: Record<string, unknown> = {}) => ({
 
 afterEach(() => {
 	customer.set(undefined);
+	readAgain = null;
 	lists.set(LISTS);
 	client.invalidateQueries.mockClear();
 });
@@ -219,15 +232,19 @@ describe('FormCustomer reading', () => {
 		expect(page.form.value.phone).toBe('0001');
 	});
 
-	it('offers a resend for pending, disabled or locked customers only', () => {
+	it('offers a new link only for a customer who never finished signing up', () => {
 		const { page } = setup('edit', 'c1');
 		expect(page.canResendActivation()).toBe(false);
 		for (const status of ['pending', 'disabled', 'locked']) {
 			customer.set(saved({ status }));
 			expect(page.canResendActivation()).toBe(true);
+			customer.set(saved({ status, activatedAt: '2027-01-02T05:00:00.000Z' }));
+			expect(page.canResendActivation()).toBe(false);
 		}
-		customer.set(saved());
-		expect(page.canResendActivation()).toBe(false);
+		for (const status of ['active', 'deleted']) {
+			customer.set(saved({ status }));
+			expect(page.canResendActivation()).toBe(false);
+		}
 	});
 
 	it('does not rebuild the forms for the same rows', () => {
@@ -335,24 +352,62 @@ describe('FormCustomer.submit', () => {
 		expect(gateway.update).not.toHaveBeenCalled();
 	});
 
-	it('creates with the draft addresses, then opens the new customer', async () => {
+	it('creates the customer with the addresses typed, in one save, then opens the new customer', async () => {
 		const { page, gateway, router } = setup();
 		page.form.patchValue({ ...profile, channelSms: true, channelWhatsapp: true });
-		page.addressForm.patchValue(addressValue);
-		page.submitAddress();
+		for (const label of ['Home', 'Shop']) {
+			page.addressForm.patchValue({ ...addressValue, label });
+			page.submitAddress();
+		}
+		// One without a phone goes as it is: the API names the box, and its card says so.
+		page['draftAddresses'].update((rows) =>
+			rows.map((row) => (row.label === 'Shop' ? { ...row, phone: undefined } : row)),
+		);
 		page.submit();
 		await settle();
-		expect(gateway.create).toHaveBeenCalledWith(
-			expect.objectContaining({
-				displayName: 'Asha',
-				email: 'a@b.co',
-				phone: '+919000000000',
-				status: 'active',
-				activationChannels: ['email', 'sms', 'whatsapp'],
-			}),
-		);
-		expect(gateway.addAddress).toHaveBeenCalledOnce();
+		const address = {
+			...{ fullName: 'Asha', line1: 'Line 1', city: 'Kolkata', state: 'West Bengal' },
+			...{ postalCode: '700016', countryCode: 'IN', mobile: { countryCallingCode: '91', number: '9000000000' } },
+		};
+		const [input, context] = gateway.create.mock.lastCall as unknown as [unknown, HttpContext];
+		expect(input).toEqual({
+			displayName: 'Asha',
+			email: 'a@b.co',
+			phone: '+919000000000',
+			activationChannels: ['email', 'sms', 'whatsapp'],
+			addresses: [
+				{ ...address, label: 'Home', isDefault: true },
+				{ ...address, label: 'Shop', isDefault: false, mobile: { countryCallingCode: '91', number: '' } },
+			],
+		});
+		// One save needs no name of its own among others, and the page says a refusal itself.
+		expect([ONCE_STEP, ONCE_ITEM, QUIET_ERRORS].map((mark) => context.get<unknown>(mark))).toEqual([
+			false,
+			null,
+			true,
+		]);
+		expect(gateway.addAddress).not.toHaveBeenCalled();
 		expect(router.navigateByUrl).toHaveBeenCalledWith('/customer/edit/c9');
+	});
+
+	it('sends the phone as it was typed or pasted, with its code, and a saved one as the account holds it', async () => {
+		const { page, gateway } = setup('edit', 'c1');
+		// Saved as it was typed, with the 0 dialled at home: a changed name sends the same number back.
+		customer.set(saved({ phone: '+6507700900123' }));
+		TestBed.tick();
+		page.form.patchValue({ displayName: 'Asha Roy' });
+		page.submit();
+		await settle();
+		expect(gateway.update.mock.lastCall).toMatchObject(['c1', { phone: '+6507700900123' }]);
+		page.form.patchValue({ country_code: '91', phone: '+44 7700 900123' });
+		page.submit();
+		await settle();
+		expect(gateway.update.mock.lastCall).toMatchObject(['c1', { phone: '+447700900123' }]);
+		gateway.update.mockClear();
+		page.form.patchValue({ phone: 'call me' });
+		page.submit();
+		expect(page.form.controls['phone']?.errors).toMatchObject({ pattern: {} });
+		expect(gateway.update).not.toHaveBeenCalled();
 	});
 
 	it('updates an existing customer, and needs an id', async () => {
@@ -362,6 +417,7 @@ describe('FormCustomer.submit', () => {
 		page.submit();
 		await settle();
 		expect(gateway.update).toHaveBeenCalledWith('c1', {
+			expectedUpdatedAt: null,
 			displayName: 'Asha',
 			email: 'a@b.co',
 			phone: '+919000000000',
@@ -371,6 +427,44 @@ describe('FormCustomer.submit', () => {
 		noId.page.form.patchValue(profile);
 		noId.page.submit();
 		expect(noId.gateway.update).not.toHaveBeenCalled();
+	});
+
+	it('keeps what is typed in Details while somebody else saves the customer, and names the copy it was made from', async () => {
+		const AT = ['10:00', '10:05', '10:10'].map((time) => `2026-12-31T${time}:00.000Z`);
+		const { page, gateway } = setup('edit', 'c1');
+		const arrives = (over: Record<string, unknown>) => {
+			customer.set({ ...saved(), ...over });
+			TestBed.tick();
+		};
+		const named = async () => {
+			page.submit();
+			await settle();
+			const [, sent] = gateway.update.mock.lastCall as unknown as [string, { expectedUpdatedAt: string | null }];
+			return sent.expectedUpdatedAt;
+		};
+		arrives({ updatedAt: AT[0] });
+		// Nothing typed: Details shows their save.
+		arrives({ updatedAt: AT[1], displayName: 'Asha Roy' });
+		expect(page.form.value.displayName).toBe('Asha Roy');
+		page.form.patchValue({ displayName: 'Asha Sen' });
+		// An address saved in its own tab changes nothing Details shows: the name stays, on the newest copy.
+		arrives({ updatedAt: AT[2], displayName: 'Asha Roy' });
+		expect(page.form.value.displayName).toBe('Asha Sen');
+		gateway.update.mockReturnValueOnce(throwError(() => new Error('refused')) as never);
+		expect(await named()).toBe(AT[2]);
+		// Their new mobile does: the save names the copy of before, so it is refused, and what was typed stays.
+		arrives({ updatedAt: AT[1], displayName: 'Asha Roy', phone: '+919111111111' });
+		expect([page.form.value.displayName, page.form.value.phone]).toEqual(['Asha Sen', '9000000000']);
+		gateway.update.mockReturnValueOnce(throwError(() => refusedStep('stale_revision')) as never);
+		expect(await named()).toBe(AT[2]);
+		// Said above the form, and gone with the next save.
+		expect(page.savedFirst()).toBe('ship_err_stale_revision');
+		expect(page.form.value.displayName).toBe('Asha Sen');
+		gateway.update.mockReturnValueOnce(of({ updatedAt: AT[0] }) as never);
+		expect(await named()).toBe(AT[2]);
+		expect(page.savedFirst()).toBeNull();
+		// Saved: the next save of the same page names the answer's copy.
+		expect(await named()).toBe(AT[0]);
 	});
 
 	it('uses the dial code as written when the picker has no match', () => {
@@ -439,7 +533,130 @@ describe('FormCustomer.resendActivation', () => {
 		const { page, gateway } = ready();
 		page.resendActivation();
 		await settle();
-		expect(gateway.resendActivation).toHaveBeenCalledWith('c1', { activationChannels: ['email'] });
+		expect(gateway.resendActivation).toHaveBeenCalledWith('c1', {
+			activationChannels: ['email'],
+			expectedUpdatedAt: null,
+		});
+	});
+});
+
+describe('Active for a customer who never finished signing up', () => {
+	const FIRST = '2027-01-02T05:00:00.000Z';
+	const SECOND = '2027-01-02T05:10:00.000Z';
+	const waits = (over: Record<string, unknown> = {}) => saved({ status: 'disabled', updatedAt: FIRST, ...over });
+	const ready = (row: unknown = waits()) => {
+		const parts = setup('edit', 'c1');
+		customer.set(row);
+		TestBed.tick();
+		const status = () => parts.page.form.value.status;
+		/** As the Status box does it: it holds the choice first, then says so. */
+		const choose = (value: string) => {
+			parts.page.form.patchValue({ status: value });
+			return parts.page.chooseStatus({ value } as never);
+		};
+		const start = vi.fn();
+		const answers = (result: Promise<unknown>) =>
+			parts.modal.open.mockReturnValue({ componentInstance: { start }, result });
+		// Cancelled, unless a case answers: refused only once the pop-up is opened, or nobody would be there to take it.
+		parts.modal.open.mockImplementation(() => ({
+			componentInstance: { start },
+			result: Promise.reject(new Error('closed')),
+		}));
+		return { ...parts, status, choose, start, answers };
+	};
+
+	it('goes back to what the box held, and asks whether to send a new link to the saved email or phone', async () => {
+		const { page, status, choose, start, gateway, modal } = ready();
+		page.form.patchValue({ email: 'typed@b.co' });
+		await choose('locked');
+		expect([status(), modal.open.mock.calls.length]).toEqual(['locked', 0]);
+		await choose('active');
+		expect(status()).toBe('locked');
+		expect(start).toHaveBeenCalledExactlyOnceWith({
+			icon: 'ri-mail-send-line',
+			title: 'cust_unfinished_title',
+			body: 'cust_unfinished_body',
+			params: { name: 'Asha' },
+			yes: 'cust_send_new_link',
+			choices: {
+				of: [
+					{ key: 'email', label: 'email: a@b.co' },
+					{ key: 'sms', label: 'sms: +919000000000' },
+				],
+				on: ['email'],
+				none: 'at_least_one_channel_required',
+			},
+		});
+		expect(gateway.resendActivation).not.toHaveBeenCalled();
+
+		// Without a name the email stands for them; what they don't have is not offered.
+		const plain = ready(waits({ displayName: undefined, phone: null }));
+		await plain.choose('active');
+		expect(plain.start.mock.lastCall?.[0]).toMatchObject({
+			params: { name: 'a@b.co' },
+			choices: { of: [{ key: 'email' }], on: ['email'] },
+		});
+		const bare = ready(waits({ displayName: undefined, email: null }));
+		await bare.choose('active');
+		expect(bare.start.mock.lastCall?.[0]).toMatchObject({
+			params: { name: '' },
+			choices: { of: [{ key: 'sms' }], on: ['sms'] },
+		});
+	});
+
+	it('is taken for one who finished, also when they did so while the page was open', async () => {
+		const finished = ready(waits({ activatedAt: FIRST }));
+		await finished.choose('active');
+		expect([finished.status(), finished.modal.open.mock.calls.length]).toEqual(['active', 0]);
+
+		const { choose, status, modal } = ready(waits({ status: 'pending' }));
+		readAgain = () => customer.set(saved({ activatedAt: SECOND, updatedAt: SECOND }));
+		await choose('active');
+		expect([status(), modal.open.mock.calls.length]).toEqual(['active', 0]);
+
+		const unread = ready(undefined);
+		await unread.choose('active');
+		expect(unread.modal.open).not.toHaveBeenCalled();
+	});
+
+	it('sends the link once, says so, and keeps what was typed beside the status the account has now', async () => {
+		const { page, choose, answers, gateway, notification, status } = ready();
+		page.form.patchValue({ displayName: 'Asha Roy' });
+		gateway.resendActivation.mockReturnValue(of(waits({ status: 'pending', updatedAt: SECOND })));
+		answers(Promise.resolve(['sms']));
+		await choose('active');
+		await settle();
+		expect(gateway.resendActivation).toHaveBeenCalledExactlyOnceWith('c1', {
+			activationChannels: ['sms'],
+			expectedUpdatedAt: FIRST,
+		});
+		expect(notification.showSuccess).toHaveBeenCalledExactlyOnceWith('cust_new_link_sent Asha');
+		expect(client.invalidateQueries.mock.calls.map(([asked]) => asked.queryKey)).toEqual([
+			['admin-customers'],
+			['admin-customer', 'c1'],
+		]);
+		expect([status(), page.form.value.displayName]).toEqual(['pending', 'Asha Roy']);
+		// The next save is made from the account as the link left it.
+		page.submit();
+		await settle();
+		expect(gateway.update).toHaveBeenCalledWith(
+			'c1',
+			expect.objectContaining({ expectedUpdatedAt: SECOND, displayName: 'Asha Roy', status: 'pending' }),
+		);
+	});
+
+	it('leaves the next save refused when somebody else changed the customer meanwhile', async () => {
+		const { page, choose, answers, gateway } = ready();
+		page.form.patchValue({ displayName: 'Asha Roy' });
+		gateway.resendActivation.mockReturnValue(
+			of(waits({ status: 'pending', displayName: 'Asha Sen', updatedAt: SECOND })),
+		);
+		answers(Promise.resolve(['email']));
+		await choose('active');
+		await settle();
+		page.submit();
+		await settle();
+		expect(gateway.update).toHaveBeenCalledWith('c1', expect.objectContaining({ expectedUpdatedAt: FIRST }));
 	});
 });
 
@@ -496,15 +713,16 @@ describe('FormCustomer address popup (ad04–ad05)', () => {
 
 	it('opens a row for editing with that row', () => {
 		const { page, modal } = setup('edit', 'c1');
-		customer.set(saved());
+		const customerUpdatedAt = '2026-12-31T10:00:00.000Z';
+		customer.set({ ...saved(), updatedAt: customerUpdatedAt });
 		TestBed.tick();
 		const start = opened(modal, new Promise(() => undefined));
 		page.openAddressModal(address());
-		expect(start).toHaveBeenCalledWith(expect.objectContaining({ row: address() }));
+		expect(start).toHaveBeenCalledWith(expect.objectContaining({ row: address(), customerUpdatedAt }));
 	});
 
-	it('keeps a new customer’s address and saves it checked once the customer exists', async () => {
-		const { page, modal, gateway, addressBook } = setup();
+	it('keeps a new customer’s address and sends it with the customer', async () => {
+		const { page, modal, gateway } = setup();
 		opened(modal, Promise.resolve(checkedAddress));
 		page.openAddressModal();
 		await settle();
@@ -514,8 +732,10 @@ describe('FormCustomer address popup (ad04–ad05)', () => {
 		page.form.patchValue(profile);
 		page.submit();
 		await settle();
-		expect(addressBook.save).toHaveBeenCalledWith('c9', null, { ...checkedAddress, isDefault: true });
-		expect(gateway.addAddress).not.toHaveBeenCalled();
+		expect(gateway.create).toHaveBeenCalledWith(
+			expect.objectContaining({ addresses: [{ ...checkedAddress, isDefault: true }] }),
+			expect.any(HttpContext),
+		);
 	});
 
 	it('a dismissed popup changes nothing', async () => {

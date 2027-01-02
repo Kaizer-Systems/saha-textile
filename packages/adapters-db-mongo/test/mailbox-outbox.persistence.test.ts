@@ -1,3 +1,4 @@
+import type { TransactionContext } from '@saha-textile/core-domain';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { connectMongo, disconnectMongo } from '../src/connection';
@@ -9,6 +10,7 @@ import {
 	MongoMailboxTokenStore,
 	MongoSavedReplyRepository,
 } from '../src/repositories/mailbox.repository';
+import { MongoTransactionManager } from '../src/transaction-manager';
 import { hasMongoEnv, insertRaw, runPrefix } from './mongo-test-env';
 
 /**
@@ -74,18 +76,66 @@ describe.runIf(hasMongoEnv())('mailbox outbox, saved replies and tokens (rs0)', 
 		expect(claimed.map((row) => row.id)).toEqual([`${P}due`]);
 		expect((await outbox.findActiveForDraft(`${P}box`, `${P}draft_due`))?.status).toBe('sending');
 		expect(await outbox.findActiveForDraft(`${P}box`, `${P}draft_none`)).toBeNull();
-		await outbox.markSent(`${P}due`, { id: 'gm_1', threadId: 'th_1' });
+		expect(await outbox.markSent(`${P}due`, { id: 'gm_1', threadId: 'th_1' })).toBe(true);
+		// Looked up by another copy too: it went once, and nothing moves it back.
+		expect(await outbox.markSent(`${P}due`, { id: 'gm_2', threadId: 'th_2' })).toBe(false);
+		expect(await outbox.setStatus(claimed[0]!, 'failed', 1)).toBe(false);
 		expect(await outbox.findById(`${P}due`)).toMatchObject({
 			status: 'sent',
+			attempts: 0,
 			sentMessageId: 'gm_1',
 			threadId: 'th_1',
 		});
 		expect((await outbox.cancel(`${P}later`))?.status).toBe('cancelled');
 		expect(await outbox.cancel(`${P}later`)).toBeNull();
-		await outbox.setStatus(`${P}later`, 'failed');
-		await outbox.setStatus(`${P}later`, 'queued', 1);
-		expect((await outbox.findById(`${P}later`))?.attempts).toBe(1);
+		const stored = async () => (await outbox.findById(`${P}later`))!;
+		const cancelled = await stored();
+		expect(await outbox.setStatus(cancelled, 'failed')).toBe(true);
+		await outbox.setStatus(await stored(), 'queued', 1);
+		expect((await stored()).attempts).toBe(1);
+		// From where it stood before, or taken by another sender since: it stays as it is.
+		await outbox.setStatus(cancelled, 'gone');
+		await outbox.setStatus({ ...(await stored()), claimedAt: null }, 'gone');
+		expect((await stored()).status).toBe('queued');
 		expect((await outbox.listByStatus('failed', 1000)).map((row) => row.id)).toContain(`${P}bare`);
+	});
+
+	it('keeps, marks and stops a row in the step it is given, or not at all', async () => {
+		const order = { id: 'po_1', version: 4, before: null };
+		const meta = { from: 'care@shop.test', recipients: 1, reply: false, order };
+		const row = (key: string) =>
+			({
+				id: `${P}${key}`,
+				mailboxId: `${P}box`,
+				draftId: `${P}draft_${key}`,
+				adminUserId: `${P}staff`,
+				messageId: `<${key}@shop.test>`,
+				sendAt: at,
+				status: 'queued',
+				attempts: 0,
+				createdAt: at,
+				claimedAt: null,
+				sentMessageId: null,
+				threadId: null,
+				meta,
+			}) as never;
+		const steps = new MongoTransactionManager();
+		const undone = async (work: (context: TransactionContext) => Promise<unknown>) =>
+			expect(
+				steps.withTransaction(async (context) => {
+					await work(context);
+					throw new Error('the rest failed');
+				}),
+			).rejects.toThrow('the rest failed');
+		await undone((context) => outbox.create(row('step'), context));
+		expect(await outbox.findById(`${P}step`)).toBeNull();
+		await steps.withTransaction((context) => outbox.create(row('step'), context));
+		expect((await outbox.findById(`${P}step`))?.meta).toEqual(meta);
+		await undone((context) => outbox.cancel(`${P}step`, context));
+		await undone((context) => outbox.markSent(`${P}step`, { id: 'gm_2', threadId: 'th_2' }, context));
+		const waiting = (await outbox.findById(`${P}step`))!;
+		await undone((context) => outbox.setStatus(waiting, 'failed', 1, context));
+		expect(await outbox.findById(`${P}step`)).toMatchObject({ status: 'queued', attempts: 0, sentMessageId: null });
 	});
 
 	it('creates, lists, updates and deletes shared and personal saved replies', async () => {
@@ -128,6 +178,32 @@ describe.runIf(hasMongoEnv())('mailbox outbox, saved replies and tokens (rs0)', 
 		).toBeNull();
 		expect(await replies.delete(`${P}mine`)).toBe(true);
 		expect(await replies.delete(`${P}mine`)).toBe(false);
+	});
+
+	it('joins the step that is running: an undo, a send and a saved reply are there with it, or not at all', async () => {
+		const row = { mailboxId: `${P}box`, draftId: 'd', adminUserId: `${P}staff`, messageId: '<x@shop.test>' };
+		const base = { ...row, sendAt: at, attempts: 0, createdAt: at, claimedAt: null, sentMessageId: null };
+		for (const [key, status] of [
+			['undo', 'queued'],
+			['going', 'sending'],
+		] as const)
+			await outbox.create({ ...base, id: `${P}${key}`, status, threadId: null, meta: {} } as never);
+		const reply = { scope: 'personal', mailboxId: null, ownerAdminUserId: `${P}one`, title: 'T', body: 'b' };
+		const by = { createdBy: 'a', updatedBy: 'a', createdAt: at, updatedAt: at };
+		await replies.create({ ...reply, ...by, id: `${P}r1` } as never);
+		await replies.create({ ...reply, ...by, id: `${P}r2` } as never);
+		const stopped = new MongoTransactionManager().withTransaction(async () => {
+			expect((await outbox.cancel(`${P}undo`))?.status).toBe('cancelled');
+			expect(await outbox.markSent(`${P}going`, { id: 'g', threadId: 't' })).toBe(true);
+			await replies.update(`${P}r1`, { title: 'New', body: 'b', updatedBy: 'b', updatedAt: at });
+			expect((await replies.findById(`${P}r1`))?.title).toBe('New');
+			expect(await replies.delete(`${P}r2`)).toBe(true);
+			throw new Error('the step did not finish');
+		});
+		await expect(stopped).rejects.toThrow('the step did not finish');
+		expect((await outbox.findById(`${P}undo`))?.status).toBe('queued');
+		expect((await outbox.findById(`${P}going`))?.status).toBe('sending');
+		expect((await replies.listPersonal(`${P}one`)).map(({ title }) => title)).toEqual(['T', 'T']);
 	});
 
 	it('reads an older mailbox row without scopes, a missing mailbox’s access version, and a token no key opens', async () => {

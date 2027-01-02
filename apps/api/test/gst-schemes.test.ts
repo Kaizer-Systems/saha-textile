@@ -375,7 +375,10 @@ describe('CMP-08', () => {
 			selfInvoices: [{ taxableINR: 1_000, igstINR: 0, cgstINR: 25, sgstINR: 25 }],
 		});
 		const work = await service.work(COMPOSITION, prepare('CMP-08', '2026-12'), null, between());
-		expect(invoices.listForGstin).toHaveBeenCalledWith(COMPOSITION.gstin, '2026-10-01', '2026-12-31');
+		expect(invoices.listForGstin).toHaveBeenCalledWith(COMPOSITION.gstin, '2026-10-01', '2026-12-31', {
+			take: 'taxIn',
+			months: ['2026-10', '2026-11', '2026-12'],
+		});
 		expect(selfInvoices.issuedForGstin).toHaveBeenCalledWith('reg_c', '2026-10-01', '2026-12-31');
 		// ₹10,000 at 1%: ₹50 CGST and ₹50 SGST, plus the ₹25 + ₹25 reverse-charge tax, all paid in cash (posting
 		// takes the reverse-charge part back out for its own ledger); the cancelled bill counts for nothing.
@@ -483,6 +486,19 @@ describe('GSTR-6 for an input service distributor', () => {
 			prepare('GSTR-6', '2026-11', { inward6a: { gstin: 'bad', fp: '112026' } }),
 			'gstr6a_file_unreadable',
 		);
+		const bill = { inum: 'S1', idt: '05-11-2026', itms: [{ itm_det: { txval: 1_000, camt: 'ninety' } }] };
+		await expect(
+			service.work(
+				ISD,
+				prepare('GSTR-6', '2026-11', { inward6a: { ...FILE, b2b: [{ ctin: KOLKATA.gstin, inv: [bill] }] } }),
+				null,
+				between(),
+			),
+		).rejects.toMatchObject({
+			response: {
+				issues: [{ code: 'gst_paper_amount_unreadable', params: { number: 'S1', supplier: KOLKATA.gstin } }],
+			},
+		});
 		await refused(
 			prepare('GSTR-6', '2026-11', { inward6a: { ...FILE, gstin: KOLKATA.gstin } }),
 			'gstr6a_other_gstin',

@@ -4,6 +4,7 @@ import { vi } from 'vitest';
 
 import { AssetUndoService } from '../src/assets/asset-undo.service';
 import { AssetsService } from '../src/assets/assets.service';
+import { cashPaymentsOver } from './cash-box-people';
 import { dayChecks } from './day-checks';
 
 /** The asset register over an in-memory store, with a ledger that remembers what was posted and turned round. */
@@ -29,12 +30,14 @@ export const CHART = {
 	groups: [
 		{ id: 'g_fa', systemKey: 'fixed_assets', parentId: null, nature: 'asset', roles: [] },
 		{ id: 'g_bank', systemKey: 'bank_accounts', parentId: null, nature: 'asset', roles: ['bank_accounts'] },
+		{ id: 'g_cash', systemKey: 'cash_in_hand', parentId: null, nature: 'asset', roles: ['cash_in_hand'] },
 		{ id: 'g_exp', systemKey: 'indirect_expenses', parentId: null, nature: 'expense', roles: [] },
 	],
 	ledgers: [
 		ledgerRow('led_furniture', 'g_fa', 'Furniture and fittings', 'asset'),
 		ledgerRow('led_acc', 'g_fa', 'Accumulated depreciation', 'asset', ['accumulated_depreciation']),
 		ledgerRow('led_hdfc', 'g_bank', 'HDFC current account', 'asset'),
+		ledgerRow('led_till', 'g_cash', 'Till at Baranagar', 'asset'),
 		ledgerRow('led_dep', 'g_exp', 'Depreciation', 'expense', ['depreciation']),
 		ledgerRow('led_repairs', 'g_exp', 'Repairs and maintenance', 'expense'),
 	],
@@ -225,6 +228,9 @@ export function assetWorld(world: AssetWorld = {}) {
 		dayChecks({
 			booksStartOn: (world.profile as { booksStartOn?: string } | null | undefined)?.booksStartOn ?? null,
 		}),
+		undefined,
+		// `led_till` is the cash box at Baranagar.
+		cashPaymentsOver(async () => [{ ledgerId: 'led_till', locationId: 'loc_bar' }], 'led_till'),
 	);
 	const undo = new AssetUndoService(
 		repo as never,

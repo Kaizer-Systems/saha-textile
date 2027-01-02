@@ -19,10 +19,11 @@ import { HasPermissionDirective } from '@shared/directives/has-permission.direct
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { translateCount } from '@shared/pipes/language.pipes';
 import { DateBox } from '@shared/ui/date-box/date-box';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 
 import { currentMonth } from './attendance-page';
 import { yearOf } from './employees-page';
-import { monthLabel, payrollRefusal, periodLabel, splitReturns } from './payroll-format';
+import { monthLabel, payrollRefusal, periodLabel, returnName, splitReturns } from './payroll-format';
 import { stateName } from './payroll-rules-page';
 import { BANK_GROUPS, payingFrom } from './payroll-run-page';
 
@@ -37,7 +38,16 @@ import type { LateContribution, StatutoryReturn } from '@saha-textile/contracts'
  */
 @Component({
 	selector: 'app-statutory-returns-page',
-	imports: [DateBox, PageWrapper, TranslocoModule, FormsModule, HasPermissionDirective, Select2, NumberDirective],
+	imports: [
+		DateBox,
+		PageWrapper,
+		TranslocoModule,
+		FormsModule,
+		HasPermissionDirective,
+		Select2,
+		NumberDirective,
+		ReadFailed,
+	],
 	templateUrl: './statutory-returns-page.html',
 })
 export class StatutoryReturnsPage {
@@ -112,12 +122,16 @@ export class StatutoryReturnsPage {
 		return periodLabel(r, this.transloco.getActiveLang());
 	}
 
+	name(r: StatutoryReturn): string {
+		return returnName(r, this.transloco);
+	}
+
 	readonly stateName = stateName;
 
 	filingName(): string {
 		const r = this.filing();
 		if (!r) return '';
-		const name = this.transloco.translate(`payroll_return_${r.kind}`);
+		const name = this.name(r);
 		return r.stateCode ? `${name} · ${stateName(r.stateCode)}` : name;
 	}
 
@@ -138,7 +152,7 @@ export class StatutoryReturnsPage {
 	payingName(): string {
 		const r = this.paying();
 		if (!r) return '';
-		const name = this.transloco.translate(`payroll_return_${r.kind}`);
+		const name = this.name(r);
 		return `${r.stateCode ? `${name} · ${stateName(r.stateCode)}` : name} · ${this.period(r)}`;
 	}
 

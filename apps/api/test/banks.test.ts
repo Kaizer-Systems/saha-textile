@@ -34,33 +34,69 @@ const write = (patch: Record<string, unknown> = {}) =>
 		...patch,
 	}) as never;
 
-function setup(options: { groups?: string[]; locations?: unknown[]; landing?: Record<string, unknown> | null } = {}) {
+interface SetupOptions {
+	groups?: string[];
+	locations?: unknown[];
+	landing?: Record<string, unknown> | null;
+	/** The books start on this day and their first year is closed: no opening balance before it goes in. */
+	finalBefore?: string;
+	/** Ledgers the chart has already; those named in `inUse` have entries. */
+	chart?: unknown[];
+	inUse?: string[];
+	/** What the store throws when an account is added or changed. */
+	saveFails?: Error;
+	/** How often the database runs a step: again after somebody else saved what it writes, and nothing of a first try stays. */
+	runs?: number;
+}
+
+function setup(options: SetupOptions = {}) {
 	const store = new Map<string, BankAccount>();
 	const posted: {
 		kind: string;
 		date: string;
 		lines: { ledger: unknown; locationId: string; debitPaise?: number; creditPaise?: number }[];
+		/** The ledgers the same step made, which the chart doesn't show yet. */
+		made?: readonly unknown[];
 	}[] = [];
 	const ledgers: unknown[][] = [];
 	const service = new BanksService(
 		{
 			list: async () => [...store.values()],
 			get: async (id: string) => store.get(id) ?? null,
-			insert: async (a: BankAccount) => void store.set(a.id, a),
+			insert: async (a: BankAccount) => {
+				if (options.saveFails) throw options.saveFails;
+				store.set(a.id, a);
+			},
 			save: async (a: BankAccount, v: number) => {
+				if (options.saveFails) throw options.saveFails;
+				if (store.get(a.id)?.version !== v) throw new Error('bank_account_changed');
 				const next = { ...a, version: v + 1 };
 				store.set(a.id, next);
 				return next;
 			},
 		} as never,
-		{ balanceBefore: async (ledgerId: string) => (ledgerId === 'led_1' ? 31_200_000 : -3_00_00_000) } as never,
+		{
+			balanceBefore: async (ledgerId: string) => (ledgerId === 'led_1' ? 31_200_000 : -3_00_00_000),
+			ledgersIn: async (groupIds: string[]) =>
+				(options.chart ?? []).filter((one) => groupIds.includes((one as { groupId: string }).groupId)),
+			ledgerInUse: async (ledgerId: string) => !!options.inUse?.includes(ledgerId),
+		} as never,
 		{
 			get: async () =>
 				options.landing === undefined
 					? { receivedByGateway: 'led_1', paidByBank: 'led_1', receivedByUpi: null }
 					: options.landing,
 		} as never,
-		{ withTransaction: (work: (context: object) => Promise<unknown>) => work({}) } as never,
+		{
+			withTransaction: async (work: (context: object) => Promise<unknown>) => {
+				for (let run = 1; run < (options.runs ?? 1); run += 1) {
+					await work({});
+					store.clear();
+					for (const rows of [ledgers, posted]) rows.length = 0;
+				}
+				return work({});
+			},
+		} as never,
 		{
 			list: async () =>
 				options.locations ?? [
@@ -73,11 +109,11 @@ function setup(options: { groups?: string[]; locations?: unknown[]; landing?: Re
 					id: `g_${key}`,
 					systemKey: key,
 				})),
-				ledgers: [],
+				ledgers: options.chart ?? [],
 			}),
-			addLedger: vi.fn(
-				async (w: { name: string; groupId: string }) => (
-					ledgers.push(['add', w.name, w.groupId]),
+			addLedgerIn: vi.fn(
+				async (_step: unknown, w: { name: string; group: { id: string } }) => (
+					ledgers.push(['add', w.name, w.group.id]),
 					{ id: `led_${ledgers.length}` }
 				),
 			),
@@ -86,8 +122,14 @@ function setup(options: { groups?: string[]; locations?: unknown[]; landing?: Re
 					void ledgers.push(['save', id, w.name, w.groupId, w.active]),
 			),
 			post: vi.fn(
-				async (request: (typeof posted)[number]) => (posted.push(request), { id: `jv_${posted.length}` }),
+				async (request: (typeof posted)[number], _step: unknown, _by: unknown, made: readonly unknown[]) => (
+					posted.push({ ...request, made }),
+					{ id: `jv_${posted.length}` }
+				),
 			),
+			refuseOpeningOnceFinal: async (on: string) => {
+				if (options.finalBefore && on < options.finalBefore) throw new Error('opening_year_closed');
+			},
 		} as never,
 		{
 			summary: async () =>
@@ -98,9 +140,11 @@ function setup(options: { groups?: string[]; locations?: unknown[]; landing?: Re
 		null,
 		dayChecks(),
 	);
-	return { service, store, posted, ledgers };
+	return { service, store, posted, ledgers, options };
 }
 
+/** A refusal the page has words for. */
+const refusal = (code: string) => ({ status: 409, response: { message: code } });
 const manager = { userId: 'adm_owner', permissions: ['accounts.index', 'accounts.edit'] } as never;
 const clerk = { userId: 'adm_clerk', permissions: ['accounts.index'] } as never;
 
@@ -115,7 +159,7 @@ describe('adding a bank account (BA2)', () => {
 			version: 0,
 		});
 		expect(s.ledgers).toEqual([['add', 'HDFC Bank · Barasat', 'g_bank_accounts']]);
-		expect(s.posted[0]).toMatchObject({ kind: 'opening', date: '2026-11-01' });
+		expect(s.posted[0]).toMatchObject({ kind: 'opening', date: '2026-11-01', made: [{ id: 'led_1' }] });
 		expect(s.posted[0]!.lines).toEqual([
 			{ ledger: { id: 'led_1' }, locationId: 'loc_bar', debitPaise: 31_200_000 },
 			{ ledger: { role: 'opening_balance_difference' }, locationId: 'loc_bar', creditPaise: 31_200_000 },
@@ -141,6 +185,54 @@ describe('adding a bank account (BA2)', () => {
 				.openingVoucherId,
 		).toBeNull();
 		expect(empty.posted).toHaveLength(0);
+	});
+
+	it('has one ledger and one opening, however often the database runs the step', async () => {
+		const s = setup({ runs: 2 });
+		const account = await s.service.add(write(), manager, NOW);
+		expect(account).toMatchObject({ ledgerId: 'led_1' });
+		expect([s.store.size, s.ledgers.length, s.posted.length]).toEqual([1, 1, 1]);
+		// The second answer to the same form: the account as it is saved.
+		expect(await s.service.account(account.id)).toBe(account);
+		await expect(s.service.account('bank_gone')).rejects.toThrow('bank_account_not_found');
+	});
+
+	it('takes a ledger of its name that a refused save left empty: none with entries, an account or a job of its own', async () => {
+		const ledger = (id: string, patch: object = {}) => ({
+			id,
+			systemKey: null,
+			name: ' HDFC BANK · barasat',
+			groupId: 'g_bank_accounts',
+			active: true,
+			...patch,
+		});
+		const s = setup({
+			chart: [
+				ledger('led_system', { systemKey: 'bank' }),
+				ledger('led_other', { groupId: 'g_bank_od' }),
+				ledger('led_off', { active: false }),
+				ledger('led_name', { name: 'HDFC Bank' }),
+				ledger('led_used'),
+				ledger('led_left'),
+			],
+			inUse: ['led_used'],
+		});
+		const add = async (patch: object) => (await s.service.add(write(patch as never), manager, NOW)).ledgerId;
+		expect([await add({}), s.ledgers]).toEqual(['led_left', []]);
+		// Taken by now, so another account of the same name gets its own; so does one that is not in use.
+		expect(await add({ number: '50200099887766' })).toBe('led_1');
+		const off = setup({ chart: [ledger('led_left')] });
+		expect((await off.service.add(write({ active: false }), manager, NOW)).ledgerId).toBe('led_1');
+	});
+
+	it('takes no opening balance from before books whose first year is closed, but one on a later day, or none', async () => {
+		const s = setup({ finalBefore: '2026-04-01' });
+		const eve = { openingOn: '2026-03-31' };
+		await expect(s.service.add(write(eve), manager, NOW)).rejects.toThrow('opening_year_closed');
+		expect([s.store.size, s.ledgers, s.posted]).toEqual([0, [], []]);
+		await s.service.add(write({ ...eve, openingINR: 0 }), manager, NOW);
+		await s.service.add(write({ number: '50200099887766' }), manager, NOW);
+		expect([s.store.size, s.posted.map((voucher) => voucher.date)]).toEqual([2, ['2026-11-01']]);
 	});
 
 	it('refuses an opening with no date or nowhere to post it, and a chart without the group', async () => {
@@ -264,6 +356,33 @@ describe('changing a bank account (BA2)', () => {
 		expect(
 			(await s.service.edit(account.id, { ...(write() as object), version: 1 } as never, undefined)).updatedBy,
 		).toBeNull();
+		// Somebody saved it since it was opened: refused, and its ledger keeps its name.
+		const named = s.ledgers.length;
+		await expect(
+			s.service.edit(
+				account.id,
+				{ ...(write() as object), shortName: 'Late', version: 1 } as never,
+				manager,
+				NOW,
+			),
+		).rejects.toMatchObject(refusal('bank_account_changed'));
+		expect(s.ledgers).toHaveLength(named);
+	});
+
+	it('says that its IFSC and number are in the books already, added or changed, and passes a fault of the store on', async () => {
+		const s = setup();
+		const { id } = await s.service.add(write(), manager, NOW);
+		const pressed = (saveFails: Error) => {
+			s.options.saveFails = saveFails;
+			return [
+				s.service.add(write(), manager, NOW),
+				s.service.edit(id, { ...(write() as object), version: 0 } as never, manager, NOW),
+			];
+		};
+		for (const save of pressed(new Error('bank_account_exists')))
+			await expect(save).rejects.toMatchObject(refusal('bank_account_exists'));
+		const fault = new Error('the disk is full');
+		for (const save of pressed(fault)) await expect(save).rejects.toBe(fault);
 	});
 });
 

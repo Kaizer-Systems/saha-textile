@@ -338,6 +338,7 @@ describe('Create order: cards, variants and coupons (oc02, cp06)', () => {
 describe('Create order: the cart (oc01–oc04, oo02)', () => {
 	it('adds sets through Configure, variants through the picker, and fabric by its cut', async () => {
 		const { c, draft } = make(CreateOrder);
+		expect(c.subtotal()).toContain('0');
 		answer = { levels: [] };
 		await c.add(card({ isBundle: true }));
 		expect(draft.count()).toBe(1);
@@ -355,7 +356,7 @@ describe('Create order: the cart (oc01–oc04, oo02)', () => {
 		c.change({ key } as never, 1);
 		expect(c.quantityWords({ soldBy: 'metre', quantity: 35 } as never)).toBe('ord_metres(3.5)');
 		expect(c.quantityWords({ soldBy: 'piece', quantity: 2 } as never)).toBe('2');
-		expect(c.subtotal()).toContain('0');
+		expect(c.subtotal()).toBe('—');
 		cart.set({ subtotal: 9_000, lines: [] });
 		expect(c.subtotal()).toContain('9,000');
 		expect(c.rows().every((row) => row.priced === null)).toBe(true);

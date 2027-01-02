@@ -199,13 +199,45 @@ describe('reading the 2B file', () => {
 		});
 	});
 
-	it('reads an amount that is not a number as nothing', () => {
-		const file = {
+	it('reads an amount written as text as the number it says, and a head left out as nil', () => {
+		const file = (doc: object) => ({
 			gstin: 'X',
 			rtnprd: '112026',
-			docdata: { b2b: [{ ctin: RANG, inv: [{ inum: '1', dt: '01-11-2026', txval: '100', igst: Number.NaN }] }] },
+			docdata: { b2b: [{ ctin: RANG, inv: [{ inum: '1', dt: '01-11-2026', ...doc }] }] },
+		});
+		const read = (doc: object) => parseGstr2b(file(doc)).lines[0];
+		expect(read({ txval: '1,25,000.00', igst: ' 6250.5 ', cgst: null, sgst: '' })).toMatchObject({
+			taxable: 12_500_000,
+			igst: 625_050,
+			cgst: 0,
+			sgst: 0,
+		});
+		// A total left empty comes from its items, like one the file doesn't have.
+		const items = [
+			{ txval: '100.00', cgst: 2.5, sgst: '2.50' },
+			{ txval: 200, cgst: 5, sgst: 5 },
+		];
+		expect(read({ txval: null, cgst: '', items })).toMatchObject({ taxable: 30_000, cgst: 750, sgst: 750 });
+	});
+
+	it('refuses the file when an amount says no number, and names the document', () => {
+		const refusal = (section: object) => {
+			try {
+				parseGstr2b({ gstin: 'X', rtnprd: '112026', docdata: section });
+			} catch (error) {
+				return error;
+			}
+			return null;
 		};
-		expect(parseGstr2b(file).lines[0]).toMatchObject({ taxable: 0, igst: 0, cgst: 0, sgst: 0 });
+		const bill = { inum: 'RS/118', dt: '01-11-2026', txval: 100, cgst: '2.5O' };
+		expect(refusal({ b2b: [{ ctin: RANG, trdnm: 'Rang Silks', inv: [bill] }] })).toMatchObject({
+			message: 'gst_paper_amount_unreadable',
+			paper: { number: 'RS/118', supplier: 'Rang Silks' },
+		});
+		const note = { ntnum: 'CN-4', dt: '01-11-2026', typ: 'C', items: [{ txval: 10 }, { txval: 'n/a' }] };
+		expect(refusal({ cdnr: [{ ctin: RANG, nt: [note] }] })).toMatchObject({
+			paper: { number: 'CN-4', supplier: RANG },
+		});
 	});
 
 	it('refuses a file that is not a 2B: not an object, no GSTIN, no month, no documents', () => {

@@ -14,9 +14,13 @@ import {
 	type AccountGroupWrite,
 	type AccountStatement,
 	type AccountStatementQuery,
+	type AuditLog,
 	type BankLine,
 	type BookPart,
+	type CashBox,
 	type ChartOfAccounts,
+	type ChartTemplateContent,
+	type CompanyProfile,
 	type DateStamp,
 	type DocumentLock,
 	GST_FIGURES_NEEDED,
@@ -31,13 +35,15 @@ import {
 	type JournalVoucherWrite,
 	Ledger,
 	type LedgerWrite,
+	type PeriodGrid,
+	type PeriodHeld,
 	type PeriodLock,
 	type PeriodCheck,
 	type PeriodLockWrite,
 	type VoucherAttachment,
 	type VoucherDetail,
 	VoucherDraft,
-	type VoucherDraftWrite,
+	VoucherDraftWrite,
 	type VoucherEdit,
 	type VoucherHistory,
 	type VoucherKind,
@@ -58,9 +64,12 @@ import {
 	beforeBooksStart,
 	bookPartOf,
 	booksEve,
+	booksMonthTurn,
+	ledgerRoleTurn,
 	chargedByRun,
 	type CashRepository,
 	checkEditTax,
+	COMPANY_KIND_TURN,
 	editRefusal,
 	hsnRateOn,
 	type TransferRepository,
@@ -131,16 +140,20 @@ import { filedGstMonths } from './filed-gst';
 import { accountsRefusal } from './accounts-refusal';
 import { addChartItems } from './chart-additions';
 import { EditLogService } from './edit-log';
+import { nameInGroup, roleLedgerId } from './ledgers-named';
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
-import { CompanyService } from '../company/company.service';
+import { CompanyService, type CompanyToSave } from '../company/company.service';
 import { hsnRates } from '../gst/gst-law-entries';
 import { GstLocations } from '../gst/gst-locations';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
-import { payingChart } from '../cash/cash-books';
+import { othersBoxLedgers, payingChart } from '../cash/cash-books';
+import { adminNames } from '../common/admin-names';
 import { yearStartMonthOf } from '../common/company-year';
 import { checkDay, type DayChecks } from '../date-rules/check-day';
 import { DateRulesService } from '../date-rules/date-rules.service';
-import { stamped } from '../date-rules/date-stamp';
+import { savedUnlessMoved } from '../infra/saved-unless-moved';
+import { changedFields } from '../infra/settings-log';
+import { type LateFacts, stamped } from '../date-rules/date-stamp';
 import { periodOverFacts, reversalFacts, reverseOnFacts, taxPaidFacts } from '../date-rules/records-books';
 import {
 	ADJUSTMENT_REQUEST_REPOSITORY,
@@ -171,6 +184,7 @@ import {
 } from '../infra/tokens';
 import { LocationsService } from '../locations/locations.service';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
+import { addingOnce } from '../common/once/adding-once';
 
 /** A line a document posts: its ledger by system key or id; the GST registration comes from the location. */
 export interface PostingLine {
@@ -210,8 +224,27 @@ export interface PostingRequest {
 	 * never moved or offered another day, and is refused plainly when that day is shut.
 	 */
 	late?: 'automatic' | 'never' | { bookOn: string };
-	/** The day newly keyed and how late, for a document with no line of its own in the edit log: the voucher's line says it. */
+	/**
+	 * The source of another voucher made at the same moment, which has to carry the same day (pieces found so that a
+	 * paper leaf could be sold): a month shut for its part of the books is then no month for this one either.
+	 */
+	alongside?: VoucherSourceType;
+	/** The day newly keyed and how late: the voucher's line in the edit log says it, and Accounts › Keyed late reads it there. */
 	stamp?: DateStamp | null;
+	/** Who the entry is with, and why it was made, for that list. */
+	about?: LateAbout;
+	/**
+	 * The same document's second entry, on a later day: a payment made before its bill is an advance, and is set against the
+	 * bill on the bill's own day. It is posted with the first and never before it, is turned round with it, and goes to the
+	 * first open day by itself when its month is shut.
+	 */
+	then?: Pick<PostingRequest, 'date' | 'narration' | 'lines'> | null;
+}
+
+/** What only the document knows of an entry keyed late. */
+export interface LateAbout {
+	party?: string | null;
+	reason?: string | null;
 }
 
 /** What each line moves for the period locks: cash, a bank, or (a ledger the chart no longer has too) something else. */
@@ -225,8 +258,29 @@ const classesOf = (
 		return ledger ? ledgerClass(ledger, groups) : 'other';
 	});
 
+/** Why a document undoes its own entry and, where the person typed the day of the undo, that day's stamp and with whom. */
+interface DocumentUndo {
+	reason: string;
+	stamp?: DateStamp | null;
+	party?: string | null;
+}
+
+/** What the list of late entries calls an entry: its document, or the voucher itself when typed (or turned round) by hand. */
+const lateDocumentOf = (voucher: JournalVoucher): Pick<LateFacts, 'what' | 'documentId' | 'number'> =>
+	voucher.source && !voucher.reversalOfId
+		? {
+				what: voucher.source.type,
+				documentId: voucher.source.id,
+				number: voucher.source.number ?? voucher.number,
+			}
+		: { what: voucher.reversalOfId ? 'reversal' : voucher.kind, documentId: null, number: voucher.number };
+
 /** The key of the voucher that claims a late bill's parked input tax, beside the bill's own voucher. */
 export const claimKey = (documentKey: string): string => `${documentKey}:claim`;
+/** The key of a document's second entry (`PostingRequest.then`), beside its own voucher. */
+export const thenKey = (documentKey: string): string => `${documentKey}:then`;
+/** The vouchers that stand beside a document's own and are turned round with it. */
+const BESIDE_IT = [claimKey, thenKey] as const;
 
 const swapSides = (line: Pick<JournalLine, 'debitPaise' | 'creditPaise'>) => ({
 	debitPaise: line.creditPaise,
@@ -243,12 +297,24 @@ const claimNarration = (narration: string, trueDay: string, month: string): stri
 /** A page that stops reporting in for this long lets its lock go (D10: report-ins every 20 seconds). */
 const LOCK_IDLE_MS = 2 * 60_000;
 
+/** What an entry is judged by that its step may have read already: what shuts a month, and the chart. */
+interface AlreadyRead {
+	/** The locks set by hand and the returns filed. */
+	locks: readonly PeriodLock[];
+	filings: readonly GstReturnFiling[];
+	/** With every ledger the step itself has added. */
+	chart: ChartOfAccounts;
+}
+
 /** Told of a voucher just posted, in its transaction; for an edit's new version, with the reversal it goes with. */
 type PostedListener = (
 	voucher: JournalVoucher,
 	context: TransactionContext,
 	undone: JournalVoucher | undefined,
 ) => Promise<void>;
+
+/** What a draft says; who made it and when is the record's own. */
+const DraftContent = VoucherDraftWrite.omit({ expectedUpdatedAt: true });
 
 /**
  * The general ledger (accounts brief Q, T, D10; owner-approved 2026-11-23). Every voucher is checked by the core
@@ -282,10 +348,12 @@ export class LedgerService {
 		private readonly numbers: DocumentNumbersService,
 		private readonly locations: LocationsService,
 		private readonly templates: AccountsTemplatesService,
-		/** Cash sheets a month lock waits for (T2, accounts brief O); last so older callers keep working. */
-		@Optional()
+		/**
+		 * Cash sheets a month lock waits for (T2, accounts brief O), and whose each cash box is (R4-18); last so older
+		 * callers keep working. Not optional where the app wires it: without it a box's own people could not be told.
+		 */
 		@Inject(CASH_REPOSITORY)
-		private readonly cash: Pick<CashRepository, 'unfinishedIn' | 'boxes' | 'sheetOn'> | null = null,
+		private readonly cash: Pick<CashRepository, 'unfinishedIn' | 'boxes' | 'sheetOn' | 'lastSheetOn'> | null = null,
 		/** Transfers still on the way a month lock waits for (T2, accounts brief N). */
 		@Optional()
 		@Inject(TRANSFER_REPOSITORY)
@@ -345,7 +413,49 @@ export class LedgerService {
 		private readonly employees: Pick<EmployeeRepository, 'get'> | null = null,
 		/** The date rules: a voucher typed by hand, and its reversal, is never dated after today. */
 		@Inject(DateRulesService) private readonly dates: DayChecks | null = null,
+		/** The months' turns (`booksMonthTurn`), always wired by the app; a unit test built by hand has nobody beside it. */
+		@Inject(CASH_REPOSITORY)
+		private readonly turns: Pick<CashRepository, 'takeTurns' | 'turnsTaken'> | null = null,
 	) {}
+
+	/**
+	 * Takes the turn of each of these months, the oldest first, in the step that writes an entry in them or shuts them.
+	 * Whatever else does either then starts again on what this step saved.
+	 */
+	private async takeMonths(months: readonly string[], context: TransactionContext): Promise<void> {
+		await this.turns?.takeTurns(months.map(booksMonthTurn), null, context);
+	}
+
+	/** Takes the turn of each of these roles (`ledgerRoleTurn`) in the step that gives it to a ledger. */
+	async takeRoles(roles: readonly string[], context: TransactionContext): Promise<void> {
+		if (roles.length) await this.turns?.takeTurns(roles.map(ledgerRoleTurn), null, context);
+	}
+
+	/**
+	 * Saves what rests on the entries of these months, such as a year's close: `work` judges it and gives the save, which
+	 * is written only while no entry came into the months since; else `work` judges again. Null when one came in every
+	 * time (`savedUnlessMoved`). With the books' first month goes the month of their eve, where the
+	 * opening balances and the opening stock stand. `when`: whether entries wait for the whole save or only for its end.
+	 */
+	async savedUnlessPosted<T>(
+		months: readonly string[],
+		work: () => Promise<(context: TransactionContext) => Promise<T>>,
+		when: 'first' | 'last' = 'first',
+	): Promise<{ saved: T } | null> {
+		const start = (await this.company.getProfile())?.booksStartOn;
+		const resting = start && months.includes(monthOf(start)) ? [monthOf(booksEve(start)), ...months] : months;
+		return this.savedUnlessTaken(resting.map(booksMonthTurn), work, when);
+	}
+
+	/** `savedUnlessMoved` in these turns; without them (a unit test built by hand) nobody is beside it. */
+	private savedUnlessTaken<T>(
+		names: readonly string[],
+		work: () => Promise<(context: TransactionContext) => Promise<T>>,
+		when?: 'first' | 'last',
+	): Promise<{ saved: T } | null> {
+		const turns = this.turns ?? { takeTurns: async () => undefined, turnsTaken: async () => 0 };
+		return savedUnlessMoved(turns, this.tx, names, work, when);
+	}
 
 	/** The name others see on a lock: display name, else e-mail, else username. */
 	async nameOf(userId: string): Promise<string> {
@@ -409,48 +519,114 @@ export class LedgerService {
 		return this.seeding;
 	}
 
-	/** AT1 "Save and set up the books": installed from the templates the kind unlocks, once (then only Convert). */
+	/**
+	 * AT1 "Save and set up the books": installed from the templates the kind unlocks, once. From then on the kind stays, so
+	 * the two take one turn (`COMPANY_KIND_TURN`): another kind saved while the chart was put together has it put together
+	 * again for that kind, and one saved later is refused. Set up by somebody else meanwhile, it is not set up twice.
+	 */
 	async setUpBooks(by: string | null) {
-		if (await this.templates.booksSetUp()) throw new ConflictException(accountsRefusal('books_already_set_up'));
-		await this.ensureChart();
-		// A chart read before the kind was chosen was seeded from another kind's templates: add what this kind's lack.
-		const [{ chart }, books] = await Promise.all([this.templates.startingChart(), this.books.chart()]);
-		await addChartItems(this.books, { kind: 'chart', ...chart }, books, new Date().toISOString());
-		await this.templates.installUnlocked(by);
-		await this.partnerLedgers(by);
+		const done = await this.savedUnlessTaken([COMPANY_KIND_TURN], async () => {
+			if (await this.templates.booksSetUp()) throw new ConflictException(accountsRefusal('books_already_set_up'));
+			return this.booksOf(await this.company.getProfile(), by);
+		});
+		if (!done) throw new ConflictException(accountsRefusal('company_profile_changed'));
 		return this.templates.library();
+	}
+
+	/**
+	 * The first save of Settings › Company and the books it sets up, in one step and in the same turn: the company, its
+	 * chart, what was installed and the partners' ledgers, or none of them. Books that are set up by then stay as they
+	 * are, and the company is saved by itself, by its own rules (its kind stays).
+	 */
+	async saveWithBooks(company: () => Promise<CompanyToSave>, by: string | null): Promise<CompanyProfile> {
+		const done = await this.savedUnlessTaken([COMPANY_KIND_TURN], async () => {
+			const { profile, save } = await company();
+			const setUp = (await this.templates.booksSetUp()) ? null : await this.booksOf(profile, by);
+			return async (context) => {
+				const saved = await save();
+				await setUp?.(context);
+				return saved;
+			};
+		});
+		if (!done) throw new ConflictException(accountsRefusal('company_profile_changed'));
+		return done.saved;
+	}
+
+	/** The books of a company with this profile, put together for the step that writes them. */
+	private async booksOf(
+		profile: CompanyProfile | null,
+		by: string | null,
+	): Promise<(context: TransactionContext) => Promise<void>> {
+		const kind = profile?.kind ?? 'proprietorship';
+		const { chart } = await this.templates.startingChart(kind);
+		return async (context) => {
+			const now = new Date();
+			// Nothing read the chart yet: all of it is added. One read before the kind was chosen was seeded from another
+			// kind's templates: what this kind's lack is added.
+			await this.addToChart({ kind: 'chart', ...chart }, now, context);
+			await this.templates.installUnlocked(by, now, context, kind);
+			if (profile) await this.partnerLedgers(profile, by, context);
+		};
+	}
+
+	/** A chart template's groups and ledgers the books lack, added with the step that installs it; returns their names. */
+	async addToChart(content: ChartTemplateContent, now: Date, context: TransactionContext): Promise<string[]> {
+		const roles = content.ledgers.flatMap(({ key, roles }) => rolesOf({ systemKey: key, roles }));
+		await this.takeRoles(roles, context);
+		return addChartItems(this.books, content, await this.books.chartIn(context), now.toISOString(), context);
 	}
 
 	/**
 	 * AT3: a firm's or LLP's partners each get their own ledgers from Settings › Company: capital (an LLP's
 	 * contribution) and, with fixed capital, a current account for their share of profit, interest and remuneration.
-	 * Each plays its own role, so a later setup or Convert finds it again instead of making another.
+	 * Each plays its own role, so a role that a ledger of the books plays already gets no other. Added with the step that
+	 * sets the books up, each with its line in the edit log.
 	 */
-	private async partnerLedgers(by: string | null): Promise<void> {
-		const profile = await this.company.getProfile();
-		if (!profile || (profile.kind !== 'partnership' && profile.kind !== 'llp')) return;
+	private async partnerLedgers(
+		profile: CompanyProfile,
+		by: string | null,
+		context: TransactionContext,
+	): Promise<void> {
+		if (profile.kind !== 'partnership' && profile.kind !== 'llp') return;
+		const chart = await this.books.chartIn(context);
+		const groups = new Map(chart.groups.map((group) => [group.systemKey, group]));
 		// YC3: the share of profit Year close posts, beside interest and remuneration in the appropriation group.
-		const chart = await this.books.chart();
-		if (chart.groups.some((g) => g.systemKey === 'appropriation')) {
-			const share = PROFIT_LEDGERS.partners_profit_share as { name: string; groupKey: string };
-			await this.ensureRoleLedger('partners_profit_share', share.name, share.groupKey, by);
-		}
-		for (const partner of profile.partners) {
-			const capital = profile.kind === 'llp' ? 'contribution' : 'capital';
-			await this.ensureRoleLedger(
-				partnerRole('capital', partner.id),
-				`${partner.name} ${capital}`,
-				'capital_account',
-				by,
-			);
-			if (profile.partnersCapital === 'fixed_with_current')
-				await this.ensureRoleLedger(
-					partnerRole('current', partner.id),
-					`${partner.name} current account`,
-					'partners_current',
-					by,
-				);
-		}
+		const share = PROFIT_LEDGERS.partners_profit_share as { name: string; groupKey: string };
+		const capital = profile.kind === 'llp' ? 'contribution' : 'capital';
+		const fixed = profile.partnersCapital === 'fixed_with_current';
+		const wanted = [
+			...(groups.has('appropriation')
+				? [{ role: 'partners_profit_share', name: share.name, groupKey: share.groupKey }]
+				: []),
+			...profile.partners.flatMap(({ id, name }) => [
+				{ role: partnerRole('capital', id), name: `${name} ${capital}`, groupKey: 'capital_account' },
+				...(fixed
+					? [
+							{
+								role: partnerRole('current', id),
+								name: `${name} current account`,
+								groupKey: 'partners_current',
+							},
+						]
+					: []),
+			]),
+		];
+		const played = new Set(chart.ledgers.filter((ledger) => ledger.active !== false).flatMap(rolesOf));
+		const ids = new Set(chart.ledgers.map(({ id }) => id));
+		const made = wanted
+			.filter(({ role }) => !played.has(role))
+			.map(({ role, name, groupKey }) => {
+				const group = groups.get(groupKey);
+				if (!group) throw new BadRequestException(accountsRefusal('books_not_set_up'));
+				// The role's own id may be that of a ledger somebody switched off.
+				const id = ids.has(roleLedgerId(role)) ? `led_${randomUUID()}` : roleLedgerId(role);
+				return this.newLedger(id, [role], name, group, by);
+			});
+		await this.takeRoles(
+			made.flatMap(({ roles }) => roles),
+			context,
+		);
+		await this.addAll(made, by, context);
 	}
 
 	async chart(): Promise<ChartOfAccounts> {
@@ -458,14 +634,39 @@ export class LedgerService {
 		return this.books.chart();
 	}
 
-	/** A ledger by name, one switched off since included; null for none, or one the chart does not hold. */
-	async ledgerName(id: string | null | undefined): Promise<string | null> {
-		return id ? ((await this.chart()).ledgers.find((ledger) => ledger.id === id)?.name ?? null) : null;
+	/**
+	 * A ledger by name, one switched off since included; null for none, or one the chart does not hold. With `context`, as
+	 * that step sees it: for a paper that keeps the name as issued.
+	 */
+	async ledgerName(id: string | null | undefined, context?: TransactionContext): Promise<string | null> {
+		if (!id) return null;
+		const ledgers = context ? await this.books.ledgersOf([id], context) : (await this.chart()).ledgers;
+		return ledgers.find((ledger) => ledger.id === id)?.name ?? null;
 	}
 
 	/** The chart as a pay form reads it for a person who does not see the books: the ledgers money is paid from only. */
 	async payingChart(): Promise<ChartOfAccounts> {
 		return payingChart(await this.chart());
+	}
+
+	/** The cash boxes' ledgers this person may not pay out of (`othersBoxLedgers`), as they stand now. */
+	async othersCashBoxes(principal: AuthenticatedPrincipal | undefined): Promise<string[]> {
+		return othersBoxLedgers((await this.cash?.boxes()) ?? [], await this.locations.scope(principal));
+	}
+
+	/**
+	 * R4-18: a voucher typed by hand takes cash out of a cash box only at a location the person works at, as every other
+	 * payment in cash does. Its lines may name a location of theirs and the box of another. An edit is judged by the cash
+	 * it takes beyond the version `before`, so words can still be put right on an entry whose cash stays as it is.
+	 */
+	private async refuseOthersCash(
+		lines: JournalVoucherWrite['lines'],
+		principal: AuthenticatedPrincipal | undefined,
+		before: readonly JournalLine[] = [],
+	): Promise<void> {
+		const taken = (from: Parameters<typeof netOn>[0], box: string) => Math.max(0, -netOn(from, box));
+		if ((await this.othersCashBoxes(principal)).some((box) => taken(lines, box) > taken(before, box)))
+			throw new ForbiddenException(accountsRefusal('location_out_of_scope'));
 	}
 
 	async addGroup(write: AccountGroupWrite, by: string | null): Promise<AccountGroup> {
@@ -483,31 +684,110 @@ export class LedgerService {
 			createdAt: now,
 			updatedAt: now,
 		});
-		await this.books.saveGroup(group);
-		await this.log(by, 'accounts.group.create', 'accountGroup', group.id, [{ field: 'name', after: group.name }]);
+		return addingOnce(
+			this.tx,
+			'accountGroup',
+			async (context) => {
+				await this.books.saveGroup(group, context);
+				const named = [{ field: 'name', after: group.name }];
+				await this.log(by, 'accounts.group.create', 'accountGroup', group.id, named, {}, context);
+				return group;
+			},
+			({ id }) => ({ id }),
+		);
+	}
+
+	/** One group as the chart holds it: the second answer to a group that is saved. */
+	async group(id: string): Promise<AccountGroup> {
+		const group = (await this.chart()).groups.find((one) => one.id === id);
+		if (!group) throw new NotFoundException(accountsRefusal('group_unknown'));
 		return group;
 	}
 
-	/** A ledger a person adds, or one the system adds with the roles it plays (payroll's expense heads). */
-	async addLedger(write: LedgerWrite, by: string | null, roles: readonly string[] = []): Promise<Ledger> {
-		const chart = await this.chart();
-		const group = chart.groups.find((g) => g.id === write.groupId);
+	/**
+	 * A ledger a person adds, or one the system adds the first time something posts to it: with the roles it plays, if any
+	 * (payroll's expense heads), and with a fixed id, so that two first uses at the same moment make one (`saveOnce`).
+	 */
+	async addLedger(
+		write: LedgerWrite,
+		by: string | null,
+		roles: readonly string[] = [],
+		onceId: string | null = null,
+	): Promise<Ledger> {
+		const group = (await this.chart()).groups.find((g) => g.id === write.groupId);
 		if (!group) throw new BadRequestException(accountsRefusal('group_unknown'));
-		const now = new Date().toISOString();
-		const ledger = Ledger.parse({
-			id: `led_${randomUUID()}`,
-			name: write.name,
-			groupId: group.id,
-			nature: group.nature,
-			roles: [...roles],
-			active: write.active,
-			createdAt: now,
-			updatedAt: now,
-			updatedBy: by,
-		});
-		await this.books.saveLedger(ledger, null);
-		await this.log(by, 'accounts.ledger.create', 'ledger', ledger.id, [{ field: 'name', after: ledger.name }]);
+		const { name, active } = write;
+		if (onceId) return this.saveOnce(this.newLedger(onceId, roles, name, group, by, active), by);
+		return addingOnce(
+			this.tx,
+			'ledger',
+			(context) =>
+				this.keepNew(this.newLedger(`led_${randomUUID()}`, roles, name, group, by, active), by, context),
+			({ id }) => ({ id }),
+		);
+	}
+
+	/** One ledger as the chart holds it: the second answer to a ledger that is saved. */
+	async one(id: string): Promise<Ledger> {
+		const ledger = (await this.chart()).ledgers.find((one) => one.id === id);
+		if (!ledger) throw new NotFoundException(accountsRefusal('ledger_not_found'));
 		return ledger;
+	}
+
+	/**
+	 * A new ledger saved with the step of what it is made for (a bank account, a cash box), so a save that is refused
+	 * leaves no ledger behind. The chart shows it only once the step is saved (`post`'s `made`).
+	 */
+	async addLedgerIn(
+		context: TransactionContext,
+		write: { name: string; group: Pick<AccountGroup, 'id' | 'nature'>; active: boolean },
+		by: string | null,
+	): Promise<Ledger> {
+		const ledger = this.newLedger(`led_${randomUUID()}`, [], write.name, write.group, by, write.active);
+		return this.keepNew(ledger, by, context);
+	}
+
+	/**
+	 * A ledger for each name in its group (a null asks for none, and gets none): the active one that stands there, else a
+	 * new one, however often the name is given. The new ones are saved in one go with the step they are made for, each with
+	 * its own line in the edit log. The groups' ledgers are read with that step, so when two steps bring a name at the
+	 * same moment, the one that has to run again finds the other's ledger. The chart shows the new ones only once the step
+	 * is saved: an entry the step posts on them is given them (`post`'s `made`).
+	 */
+	async ledgersFor(
+		wanted: readonly ({ name: string; group: Pick<AccountGroup, 'id' | 'nature'> } | null)[],
+		by: string | null,
+		context: TransactionContext,
+	): Promise<{ ids: (string | null)[]; made: Ledger[] }> {
+		const groupIds = [...new Set(wanted.flatMap((one) => (one ? [one.group.id] : [])))];
+		if (!groupIds.length) return { ids: wanted.map(() => null), made: [] };
+		const standing = (await this.books.ledgersIn(groupIds, context)).filter((ledger) => ledger.active);
+		const idOf = new Map(standing.map((ledger) => [nameInGroup(ledger), ledger.id]));
+		const made: Ledger[] = [];
+		const ids = wanted.map((one) => {
+			if (!one) return null;
+			const key = nameInGroup({ groupId: one.group.id, name: one.name });
+			const found = idOf.get(key);
+			if (found) return found;
+			const ledger = this.newLedger(`led_${randomUUID()}`, [], one.name, one.group, by);
+			made.push(ledger);
+			idOf.set(key, ledger.id);
+			return ledger.id;
+		});
+		await this.addAll(made, by, context);
+		return { ids, made };
+	}
+
+	/** New ledgers in one go, each with its line in the edit log, in the step of `context`. */
+	private async addAll(made: readonly Ledger[], by: string | null, context: TransactionContext): Promise<void> {
+		if (!made.length) return;
+		await this.books.addLedgers(made, context);
+		await this.audit.appendAll(
+			made.map((ledger) =>
+				this.logRow(by, 'accounts.ledger.create', 'ledger', ledger.id, [{ field: 'name', after: ledger.name }]),
+			),
+			context,
+		);
 	}
 
 	/**
@@ -527,31 +807,61 @@ export class LedgerService {
 		if (found) return found.id;
 		const group = chart.groups.find((g) => g.systemKey === groupKey);
 		if (!group) throw new BadRequestException(accountsRefusal('books_not_set_up'));
-		// One id per role: two first uses at the same moment make one ledger, and the second finds it (review B8).
-		const ledger = this.roleLedger(`led_role_${role}`, [role, ...alsoRoles], name, group, by);
-		try {
-			await this.books.saveLedger(ledger, null);
-		} catch (error) {
-			if (!(error instanceof StaleRevisionError)) throw error;
-			const made = (await this.chart()).ledgers.find((l) => l.active !== false && rolesOf(l).includes(role));
-			if (made) return made.id;
-			// The fixed id belongs to a ledger someone switched off: a new active one, once, under its own id.
-			const fresh = this.roleLedger(`led_${randomUUID()}`, [role, ...alsoRoles], name, group, by);
-			await this.books.saveLedger(fresh, null);
-			await this.log(by, 'accounts.ledger.create', 'ledger', fresh.id, [{ field: 'name', after: fresh.name }]);
-			return fresh.id;
-		}
-		await this.log(by, 'accounts.ledger.create', 'ledger', ledger.id, [{ field: 'name', after: ledger.name }]);
-		return ledger.id;
+		const ledger = this.newLedger(roleLedgerId(role), [role, ...alsoRoles], name, group, by);
+		return (await this.saveOnce(ledger, by)).id;
 	}
 
-	/** A new active ledger playing its roles (the first is the one it is found by), in the given group. */
-	private roleLedger(
+	/**
+	 * A new ledger saved under its fixed id: two first uses at the same moment make one, and the second finds it (review
+	 * B8), by the role it plays (`saveNew`), or by that id where it plays none. When the id belongs to a ledger someone
+	 * switched off or took the role from, a new active one is made, under an id of its own.
+	 */
+	private async saveOnce(ledger: Ledger, by: string | null): Promise<Ledger> {
+		try {
+			return await this.saveNew(ledger, by);
+		} catch (error) {
+			if (!(error instanceof StaleRevisionError)) throw error;
+			const standing = ledger.roles.length
+				? undefined
+				: (await this.chart()).ledgers.find((one) => one.active !== false && one.id === ledger.id);
+			return standing ?? this.saveNew({ ...ledger, id: `led_${randomUUID()}` }, by);
+		}
+	}
+
+	/**
+	 * A new ledger with its line in the edit log, both or neither. They are a step of their own although another one runs:
+	 * a ledger made for a role stays when the entry it was made for is refused or begins again, and is used the next time,
+	 * so the line that says who made it has to stay with it. The role it is found by is looked for in that step: given to
+	 * another ledger since the chart was read, that ledger is the answer and none is made.
+	 */
+	private saveNew(ledger: Ledger, by: string | null): Promise<Ledger> {
+		return this.tx.withTransaction((context) => this.keepNew(ledger, by, context), { apart: true });
+	}
+
+	/** A new ledger and its line in the edit log, in one step; or the ledger that plays its role by now, and none is made. */
+	private async keepNew(ledger: Ledger, by: string | null, context: TransactionContext): Promise<Ledger> {
+		const [role] = ledger.roles;
+		if (role) {
+			await this.takeRoles([role], context);
+			const playing = (await this.books.chart()).ledgers.find(
+				(one) => one.active !== false && rolesOf(one).includes(role),
+			);
+			if (playing) return playing;
+		}
+		await this.books.addLedger(ledger, context);
+		const named = [{ field: 'name', after: ledger.name }];
+		await this.log(by, 'accounts.ledger.create', 'ledger', ledger.id, named, {}, context);
+		return ledger;
+	}
+
+	/** A new ledger playing its roles, if any (the first is the one it is found by), in the given group. */
+	private newLedger(
 		id: string,
 		roles: readonly string[],
 		name: string,
 		group: Pick<AccountGroup, 'id' | 'nature'>,
 		by: string | null,
+		active = true,
 	): Ledger {
 		const now = new Date().toISOString();
 		return Ledger.parse({
@@ -560,15 +870,19 @@ export class LedgerService {
 			groupId: group.id,
 			nature: group.nature,
 			roles: [...roles],
-			active: true,
+			active,
 			createdAt: now,
 			updatedAt: now,
 			updatedBy: by,
 		});
 	}
 
-	/** Rename, move or switch off a ledger; a system ledger keeps its group, and a used one is never removed. */
-	async saveLedger(id: string, write: LedgerWrite, by: string | null): Promise<Ledger> {
+	/**
+	 * Rename, move or switch off a ledger; a system ledger keeps its group, and a used one is never removed. With the step
+	 * of a bank account or a cash box (`context`), whose name its ledger carries, both are saved or neither. A form names
+	 * the copy it was filled from (`LedgerUpdate`); null is a step of the app's own, over the ledger as it reads it.
+	 */
+	async saveLedger(id: string, write: LedgerWrite, by: string | null, context?: TransactionContext): Promise<Ledger> {
 		const chart = await this.chart();
 		const current = chart.ledgers.find((l) => l.id === id);
 		if (!current) throw new NotFoundException(accountsRefusal('ledger_not_found'));
@@ -585,16 +899,19 @@ export class LedgerService {
 			updatedAt: new Date().toISOString(),
 			updatedBy: by,
 		});
+		const diffs = (['name', 'groupId', 'active'] as const)
+			.filter((field) => current[field] !== next[field])
+			.map((field) => ({ field, before: current[field], after: next[field] }));
+		const save = async (step: TransactionContext) => {
+			await this.books.changeLedger(next, write.expectedUpdatedAt ?? current.updatedAt, step);
+			await this.log(by, 'accounts.ledger.update', 'ledger', id, diffs, {}, step);
+		};
 		try {
-			await this.books.saveLedger(next, write.expectedUpdatedAt ?? current.updatedAt);
+			await (context ? save(context) : this.tx.withTransaction(save));
 		} catch (error) {
 			if (error instanceof StaleRevisionError) throw new ConflictException(accountsRefusal('ledger_changed'));
 			throw error;
 		}
-		const diffs = (['name', 'groupId', 'active'] as const)
-			.filter((field) => current[field] !== next[field])
-			.map((field) => ({ field, before: current[field], after: next[field] }));
-		await this.log(by, 'accounts.ledger.update', 'ledger', id, diffs);
 		return next;
 	}
 
@@ -625,6 +942,15 @@ export class LedgerService {
 		});
 	}
 
+	/**
+	 * The month locks and the filed returns, read in the step that posts, one after the other: whatever shuts a month
+	 * takes its turn, as the entry does (`takeMonths`), so when it was shut since this read the whole step runs again.
+	 */
+	private async shutters(context: TransactionContext): Promise<Pick<AlreadyRead, 'locks' | 'filings'>> {
+		const locks = await this.periods.list(context);
+		return { locks, filings: await this.gstReturns.list(context) };
+	}
+
 	private async insert(
 		input: {
 			kind: VoucherKind;
@@ -650,6 +976,7 @@ export class LedgerService {
 			undone?: JournalVoucher;
 			/** The day newly keyed and how late, for the voucher's own line in the edit log. */
 			stamp?: DateStamp | null;
+			about?: LateAbout;
 		},
 		check: {
 			byHand: boolean;
@@ -660,16 +987,14 @@ export class LedgerService {
 		},
 		by: string | null,
 		context: TransactionContext,
+		read?: AlreadyRead,
 	): Promise<JournalVoucher> {
 		const existing = await this.books.findVoucherByKey(input.idempotencyKey, context);
 		if (existing) return existing;
-		const [chart, locks, locationList, filings, profile] = await Promise.all([
-			this.chart(),
-			this.periods.list(),
-			this.locationRepo.list(),
-			this.gstReturns.list(),
-			this.company.getProfile(),
-		]);
+		const { locks, filings } = read ?? (await this.shutters(context));
+		const chart = read?.chart ?? (await this.chart());
+		const locationList = await this.locationRepo.list();
+		const profile = await this.company.getProfile();
 		const problems = voucherProblems(
 			{
 				kind: input.kind,
@@ -697,6 +1022,9 @@ export class LedgerService {
 			},
 		);
 		if (problems.length) throw new BadRequestException(accountsRefusal(`voucher_problem:${problems[0]}`));
+		// A reversal on the books' eve is judged by its own rule (`refuseShutEve`).
+		if (profile?.booksStartOn && input.date < profile.booksStartOn && !input.reversalOfId)
+			await this.refuseOpeningOnceFinal(input.date, context);
 		const voucherId = `jv_${randomUUID()}`;
 		// A number kept from an earlier version has its line in the register of issued numbers, held by the voucher's
 		// first version: written now when the register has none (a voucher numbered before the register), else left.
@@ -736,6 +1064,8 @@ export class LedgerService {
 			editReason: input.editReason ?? null,
 			...(input.ownDate ? { ownDate: input.ownDate } : {}),
 		});
+		// After the number: two new entries of one books year have already taken their turns on it, so none waits more here.
+		await this.takeMonths([monthOf(input.date)], context);
 		await this.books.insertVoucher(voucher, context);
 		await this.log(
 			by,
@@ -746,6 +1076,14 @@ export class LedgerService {
 			stamped(
 				{ number: voucher.number, kind: voucher.kind, totalPaise: voucher.totalPaise },
 				input.stamp ?? null,
+				{
+					...lateDocumentOf(voucher),
+					party: input.about?.party ?? null,
+					amountPaise: voucher.totalPaise,
+					locationId: (voucher.lines[0] as JournalLine).locationId,
+					voucherId: voucher.id,
+					reason: input.about?.reason ?? null,
+				},
 			),
 			context,
 		);
@@ -782,23 +1120,28 @@ export class LedgerService {
 
 	/**
 	 * A document's posting (tax invoices, credit notes, refund vouchers…): in the document's own transaction, to the
-	 * ledgers playing its roles (or a ledger by id). A second call with the same key returns the first voucher.
+	 * ledgers playing its roles (or a ledger by id). A second call with the same key returns the first voucher. `made`:
+	 * the ledgers the same step has just made (`ledgersFor`), which the chart doesn't show yet.
 	 */
 	async post(
 		request: PostingRequest,
 		context: TransactionContext,
 		by: string | null = null,
+		made: readonly Ledger[] = [],
 	): Promise<JournalVoucher> {
 		// The same step sent again returns its first voucher, whatever the months look like by now.
 		const existing = await this.books.findVoucherByKey(request.idempotencyKey, context);
 		if (existing) return existing;
-		const chart = await this.chart();
+		const chartNow = async (): Promise<ChartOfAccounts> => {
+			const { groups, ledgers } = await this.chart();
+			return { groups, ledgers: [...ledgers, ...made] };
+		};
+		const chart = await chartNow();
+		const byId = new Map(chart.ledgers.map((l) => [l.id, l]));
 		const placedLines = await this.stampLines(
 			request.lines.map((line) => {
 				const ledger =
-					'role' in line.ledger
-						? this.byRole(chart.ledgers, line.ledger.role)
-						: chart.ledgers.find((l) => l.id === (line.ledger as { id: string }).id);
+					'role' in line.ledger ? this.byRole(chart.ledgers, line.ledger.role) : byId.get(line.ledger.id);
 				if (!ledger) throw new BadRequestException(accountsRefusal('voucher_problem:ledger_unknown'));
 				return {
 					ledgerId: ledger.id,
@@ -809,13 +1152,17 @@ export class LedgerService {
 				};
 			}),
 		);
-		const { yearEndAdjustment, mayPostWhenClosed = false, late, ...voucher } = request;
+		const { yearEndAdjustment, mayPostWhenClosed = false, late, then, ...voucher } = request;
 		const kind = request.kind ?? 'document';
 		const check = { byHand: false, mayPostWhenClosed, yearEndAdjustment: !!yearEndAdjustment };
+		// Where the entry goes and whether it may stand there are judged on one read of what is shut.
+		const shutters = await this.shutters(context);
 		// A-27's year-end adjustment goes into its closing year's last day by its own rule.
 		if (yearEndAdjustment || late === 'never')
-			return this.insert({ ...voucher, kind, lines: placedLines }, check, by, context);
-		const placed = await this.lateDocument(request, kind, placedLines, chart, mayPostWhenClosed, by);
+			return this.insert({ ...voucher, kind, lines: placedLines }, check, by, context, { ...shutters, chart });
+		const placed = await this.lateDocument(request, kind, placedLines, chart, mayPostWhenClosed, by, shutters);
+		// Tax that waits may have made the ledger it waits on.
+		const read = { ...shutters, chart: placed.claim ? await chartNow() : chart };
 		const posted = await this.insert(
 			{
 				...voucher,
@@ -828,6 +1175,7 @@ export class LedgerService {
 			check,
 			by,
 			context,
+			read,
 		);
 		if (placed.claim)
 			await this.insert(
@@ -842,18 +1190,34 @@ export class LedgerService {
 				check,
 				by,
 				context,
+				read,
+			);
+		if (then)
+			await this.post(
+				{
+					...then,
+					kind,
+					date: then.date > posted.date ? then.date : posted.date,
+					source: voucher.source,
+					idempotencyKey: thenKey(request.idempotencyKey),
+					mayPostWhenClosed,
+					late: 'automatic',
+				},
+				context,
+				by,
+				made,
 			);
 		return posted;
 	}
 
 	/**
 	 * The one late-document rule applied to a document's posting (core `lateDocumentPlan`; owner, 23 Dec 2026). The
-	 * books keep the document's true day while its month is open for its part; input tax a filed return has shut waits
-	 * on "GST input awaiting claim" and a second voucher (`<key>:claim`) moves it to the input ledgers on the first day
-	 * of the first month whose return is not filed; only when the month itself is shut does the voucher go to the first
-	 * open day, by itself for an automatic posting, and for a person only once they accepted the day offered (the
-	 * refusal carries it as `bookOn`). With no month to go to, the lines come back as they are and the ordinary checks
-	 * refuse them.
+	 * books keep the document's true day while its month is open for its part; when it is shut the voucher goes to the
+	 * first open day, by itself for an automatic posting, and for a person only once they accepted the day offered (the
+	 * refusal carries it as `bookOn`). Wherever the voucher stands, input tax its month's filed return has shut waits on
+	 * "GST input awaiting claim", and a second voucher (`<key>:claim`) moves it to the input ledgers on the first day of
+	 * the first month whose return is not filed. With no month to go to, the lines come back as they are and the
+	 * ordinary checks refuse them.
 	 */
 	private async lateDocument(
 		request: PostingRequest,
@@ -862,6 +1226,7 @@ export class LedgerService {
 		chart: ChartOfAccounts,
 		mayPostWhenClosed: boolean,
 		by: string | null,
+		{ locks, filings }: Pick<AlreadyRead, 'locks' | 'filings'>,
 	): Promise<{
 		postOn: string;
 		narration: string;
@@ -869,15 +1234,14 @@ export class LedgerService {
 		claim: { date: string; narration: string; lines: JournalLine[] } | null;
 	}> {
 		const asItIs = { postOn: request.date, narration: request.narration, lines, claim: null };
-		// One read after the other: this runs inside the document's transaction.
-		const locks = await this.periods.list();
-		const filings = await this.gstReturns.list();
 		const ledgers = new Map(chart.ledgers.map((l) => [l.id, l]));
 		const part = bookPartOf(kind, classesOf(lines, ledgers, chart.groups), request.source.type);
+		const alongside = request.alongside ? bookPartOf('document', [], request.alongside) : part;
 		const plan = lateDocumentPlan({
 			day: request.date,
 			today: istDay(new Date()),
 			part,
+			alongside,
 			lines,
 			ledgers,
 			locks,
@@ -891,18 +1255,18 @@ export class LedgerService {
 				request.late === 'automatic' ||
 				(typeof request.late === 'object' && request.late.bookOn === plan.postOn);
 			if (!accepted) {
-				const state = periodStateOf(locks, monthOf(request.date), part);
+				const own = periodStateOf(locks, monthOf(request.date), part);
+				const state = own === 'open' ? periodStateOf(locks, monthOf(request.date), alongside) : own;
 				const why =
 					state === 'locked' ? 'period_locked' : state === 'open' ? 'gst_filed' : 'period_closed_for_staff';
 				throw new BadRequestException(accountsRefusal(`voucher_problem:${why}`, { bookOn: plan.postOn }));
 			}
-			return {
-				...asItIs,
-				postOn: plan.postOn,
-				narration: lateNarration(request.narration, request.date),
-			};
 		}
-		if (!plan.claimMonth) return asItIs;
+		const booked = {
+			postOn: plan.postOn,
+			narration: plan.moved ? lateNarration(request.narration, request.date) : request.narration,
+		};
+		if (!plan.claimMonth) return { ...asItIs, ...booked };
 		const awaiting = await this.ensureRoleLedger(
 			GST_INPUT_AWAITING_CLAIM.role,
 			GST_INPUT_AWAITING_CLAIM.name,
@@ -915,8 +1279,7 @@ export class LedgerService {
 		};
 		const parked = lines.filter(waits);
 		return {
-			postOn: request.date,
-			narration: request.narration,
+			...booked,
 			lines: lines.map((line) => (waits(line) ? { ...line, ledgerId: awaiting } : line)),
 			claim: {
 				date: `${plan.claimMonth}-01`,
@@ -927,7 +1290,7 @@ export class LedgerService {
 		};
 	}
 
-	/** Q3, Q4: a voucher typed by hand, only at locations the person may see. */
+	/** Q3, Q4: a voucher typed by hand, only at locations the person may see; cash only out of a box there (R4-18). */
 	async postByHand(
 		write: JournalVoucherWrite,
 		principal: AuthenticatedPrincipal | undefined,
@@ -935,6 +1298,7 @@ export class LedgerService {
 		const scope = await this.locations.scope(principal);
 		if (write.lines.some((line) => !scope.all && !scope.ids.includes(line.locationId)))
 			throw new ForbiddenException(accountsRefusal('location_out_of_scope'));
+		await this.refuseOthersCash(write.lines, principal);
 		const stamp = await checkDay(this.dates, 'voucher.date', write.date, principal);
 		await this.checkReverseOn(write, principal);
 		const lines = await this.stampLines(write.lines);
@@ -967,8 +1331,23 @@ export class LedgerService {
 	}
 
 	/** Q3 Save draft: kept with no number; anyone who may post can open and finish it. */
-	drafts(): Promise<VoucherDraft[]> {
-		return this.books.listDrafts();
+	async drafts(): Promise<VoucherDraft[]> {
+		return this.madeBy(await this.books.listDrafts());
+	}
+
+	/**
+	 * Drafts with the name their maker has now. Copied value: the name kept with each is the one of its last save, and
+	 * stands only when the account is gone.
+	 */
+	private async madeBy(drafts: readonly VoucherDraft[]): Promise<VoucherDraft[]> {
+		const names = await adminNames(
+			this.admins,
+			drafts.map((draft) => draft.createdBy),
+		);
+		return drafts.map((draft) => ({
+			...draft,
+			createdByName: names.get(draft.createdBy ?? '') ?? draft.createdByName,
+		}));
 	}
 
 	async draft(id: string): Promise<VoucherDraft> {
@@ -977,7 +1356,8 @@ export class LedgerService {
 		// B-21: a draft that was posted is no draft any more; an old link or screen is told what it became.
 		if (draft.postedVoucherId)
 			throw new ConflictException(accountsRefusal('draft_already_posted', { number: draft.postedNumber ?? '' }));
-		return draft;
+		const [shown] = await this.madeBy([draft]);
+		return shown as VoucherDraft;
 	}
 
 	/**
@@ -1006,19 +1386,37 @@ export class LedgerService {
 			updatedBy: principal?.userId ?? null,
 			key: current ? current.key : (options.key ?? null),
 		});
-		try {
-			await this.books.saveDraft(draft, current ? expectedUpdatedAt : null, options.context);
-		} catch (error) {
+		const keep = async (context: TransactionContext): Promise<VoucherDraft> => {
+			await this.books.saveDraft(draft, current ? expectedUpdatedAt : null, context);
+			const diffs = changedFields(current && DraftContent.parse(current), DraftContent.parse(draft));
+			if (diffs.length)
+				await this.log(
+					draft.updatedBy,
+					current ? 'accounts.draft.change' : 'accounts.draft.add',
+					'voucherDraft',
+					draft.id,
+					diffs,
+					{ kind: draft.kind, date: draft.date, narration: draft.narration },
+					context,
+				);
+			return draft;
+		};
+		// One made inside a caller's step is that step's own; any other new one is a save by itself, and is added once.
+		if (!current && !options.context)
+			return addingOnce(this.tx, 'voucherDraft', keep, ({ id: added }) => ({ id: added }));
+		const saved = options.context ? keep(options.context) : this.tx.withTransaction(keep);
+		return saved.catch((error: unknown) => {
 			if (error instanceof StaleRevisionError) throw new ConflictException(accountsRefusal('draft_changed'));
 			throw error;
-		}
-		return draft;
+		});
 	}
 
 	async deleteDraft(id: string, principal: AuthenticatedPrincipal | undefined): Promise<void> {
 		await this.draft(id);
-		await this.books.deleteDraft(id);
-		await this.log(principal?.userId ?? null, 'accounts.draft.delete', 'voucherDraft', id, []);
+		await this.tx.withTransaction(async (context) => {
+			await this.books.deleteDraft(id, context);
+			await this.log(principal?.userId ?? null, 'accounts.draft.delete', 'voucherDraft', id, [], {}, context);
+		});
 	}
 
 	/**
@@ -1043,6 +1441,7 @@ export class LedgerService {
 		const scope = await this.locations.scope(principal);
 		if ([...previous.lines, ...write.lines].some((line) => !scope.all && !scope.ids.includes(line.locationId)))
 			throw new ForbiddenException(accountsRefusal('location_out_of_scope'));
+		await this.refuseOthersCash(write.lines, principal, previous.lines);
 		await this.refuseOwedByStaff(previous);
 		const stamp = await checkDay(this.dates, 'voucher.date', write.date, principal, { saved: previous.date });
 		await this.checkReverseOn(write, principal, previous.reverseOn);
@@ -1055,6 +1454,9 @@ export class LedgerService {
 		try {
 			return await this.tx.withTransaction(async (context) => {
 				const held = (await this.bankLines?.linesHolding(previous.id, context)) ?? [];
+				// The month it leaves and the month it goes to, the oldest first, as shutting several months takes them.
+				await this.takeMonths([monthOf(previous.date), monthOf(write.date)], context);
+				const read = { ...(await this.shutters(context)), chart: await this.chart() };
 				const reversal = await this.insert(
 					{
 						kind: previous.kind,
@@ -1071,6 +1473,7 @@ export class LedgerService {
 					{ byHand: false, mayPostWhenClosed },
 					by,
 					context,
+					read,
 				);
 				const next = await this.insert(
 					{
@@ -1095,6 +1498,7 @@ export class LedgerService {
 					{ byHand: true, mayPostWhenClosed, workedOutLedgers },
 					by,
 					context,
+					read,
 				);
 				await this.books.replaceVersion(previous.id, next.id, reversal.id, context);
 				const bank = await this.followBankLines(held, previous, next, by, context);
@@ -1173,13 +1577,27 @@ export class LedgerService {
 	 * today's cash sheet. True when the edit changes the cash a box moved on such a day.
 	 */
 	private async cashSheetClosed(previous: JournalVoucher, lines: readonly JournalLine[]): Promise<boolean> {
-		for (const box of (await this.cash?.boxes()) ?? []) {
-			if (!previous.lines.some((line) => line.ledgerId === box.ledgerId)) continue;
-			if (netOn(previous.lines, box.ledgerId) === netOn(lines, box.ledgerId)) continue;
-			const sheet = await this.cash?.sheetOn(box.id, previous.date);
-			if (sheet && sheet.status !== 'open') return true;
+		const held = await this.boxesHolding(previous);
+		return held.some((box) => netOn(previous.lines, box.ledgerId) !== netOn(lines, box.ledgerId));
+	}
+
+	/**
+	 * The cash boxes whose closed cash sheet holds an entry where it stands: its day was counted with it. One made after
+	 * its day's sheet was closed was not counted, it only explains what the count found (developer, 26 Dec 2026), so it
+	 * can be undone or edited, and the sheet follows (`LateCashEntries`).
+	 */
+	private async boxesHolding(voucher: JournalVoucher): Promise<CashBox[]> {
+		const { cash } = this;
+		if (!cash) return [];
+		const holding: CashBox[] = [];
+		for (const box of await cash.boxes()) {
+			if (!voucher.lines.some((line) => line.ledgerId === box.ledgerId)) continue;
+			const counted = await cash.lastSheetOn(box.id, voucher.ownDate ?? voucher.date);
+			if (counted?.explained?.some((row) => row.voucherId === voucher.id)) continue;
+			const sheet = await cash.sheetOn(box.id, voucher.date);
+			if (sheet && sheet.status !== 'open') holding.push(box);
 		}
-		return false;
+		return holding;
 	}
 
 	/**
@@ -1313,28 +1731,29 @@ export class LedgerService {
 	 * V-14: an entry older than the books is reversed on their eve while their first year can still take it: what came
 	 * before the books then reads as if the entry was never made, and no year of theirs changes. Once that year is
 	 * closed, or the eve or its first month is shut, the refusal names the first day that takes it as a prior-period
-	 * entry.
+	 * entry. Asked in the step that posts the reversal and in the first month's turn, beside the eve's, which the entry
+	 * takes: whoever shuts the month or closes the year is whole first, or finds the reversal posted.
 	 */
-	private async refuseShutEve(original: JournalVoucher, date: string, mayPostWhenClosed: boolean): Promise<void> {
+	private async refuseShutEve(
+		original: JournalVoucher,
+		date: string,
+		mayPostWhenClosed: boolean,
+		context: TransactionContext,
+	): Promise<void> {
 		const profile = await this.company.getProfile();
 		const booksStartOn = profile?.booksStartOn ?? null;
 		if (!booksStartOn || original.date >= booksStartOn || date !== booksEve(booksStartOn)) return;
-		const [chart, locks, closes, filings] = await Promise.all([
-			this.chart(),
-			this.periods.list(),
-			this.yearCloses?.list() ?? [],
-			this.gstReturns.list(),
-		]);
+		const locks = await this.periods.list(context);
+		const filings = await this.gstReturns.list(context);
+		const { first, shut: yearShut } = await this.firstYear(booksStartOn, yearStartMonthOf(profile), context);
+		const chart = await this.chart();
 		const ledgers = new Map(chart.ledgers.map((l) => [l.id, l]));
 		const lines = reversalLines(original);
 		const part = bookPartOf(original.kind, classesOf(lines, ledgers, chart.groups), original.source?.type);
-		const startMonth = yearStartMonthOf(profile);
-		const first = financialYearOfDay(booksStartOn, startMonth);
-		const yearShut = yearStanding(closes.find((record) => record.year === first.label)) !== 'open';
 		if (!yearShut && [date, booksStartOn].every((day) => monthTakes(locks, monthOf(day), part, mayPostWhenClosed)))
-			return;
+			return this.takeMonths([monthOf(booksStartOn)], context);
 		// The first day from the books start on (from the next year when the first is closed) whose month takes it.
-		const plan = lateDocumentPlan({
+		const bookOn = plannedReversalDay({
 			day: yearShut ? dayAfter(first.to) : booksStartOn,
 			today: istDay(new Date()),
 			part,
@@ -1346,8 +1765,29 @@ export class LedgerService {
 			sourceType: original.source?.type,
 		});
 		throw new BadRequestException(
-			accountsRefusal('books_eve_shut', plan ? { eve: date, bookOn: plan.postOn } : { eve: date }),
+			accountsRefusal('books_eve_shut', bookOn ? { eve: date, bookOn } : { eve: date }),
 		);
+	}
+
+	/** The first year of books that started on a day, and whether it is closed, as whoever asks sees it. */
+	private async firstYear(booksStartOn: string, startMonth: number, context?: TransactionContext) {
+		const first = financialYearOfDay(booksStartOn, startMonth);
+		const closes = (await this.yearCloses?.list(context)) ?? [];
+		return { first, shut: yearStanding(closes.find((record) => record.year === first.label)) !== 'open' };
+	}
+
+	/**
+	 * What stood before the books started is final once their first year is closed: every later year carries those
+	 * figures on. Refuses an opening entry on a day before the books (`on`), or, with no day, balances brought in for
+	 * whatever start was typed. Asked before anything is saved, so the person hears at once, and again in the step that
+	 * posts the entry (`insert`): it takes the turn of the month before the books, as closing their first year does.
+	 */
+	async refuseOpeningOnceFinal(on: string | null, context?: TransactionContext): Promise<void> {
+		const profile = await this.company.getProfile();
+		const booksStartOn = profile?.booksStartOn ?? null;
+		if (!booksStartOn || (on !== null && on >= booksStartOn)) return;
+		if ((await this.firstYear(booksStartOn, yearStartMonthOf(profile), context)).shut)
+			throw new ConflictException(accountsRefusal('opening_year_closed'));
 	}
 
 	/** A reversal on a date undoes a posted voucher (super admin only, brief tests). The same key gives it back. */
@@ -1367,9 +1807,10 @@ export class LedgerService {
 		if (original.reversedById) throw new BadRequestException(accountsRefusal('voucher_problem:already_reversed'));
 		if (write.date < original.date)
 			throw new BadRequestException(accountsRefusal('voucher_problem:reverse_on_before_date'));
-		await this.refuseShutEve(original, write.date, principal.permissions.includes('accounts.lock'));
+		const mayPostWhenClosed = principal.permissions.includes('accounts.lock');
 		try {
 			return await this.tx.withTransaction(async (context) => {
+				await this.refuseShutEve(original, write.date, mayPostWhenClosed, context);
 				const reversal = await this.insert(
 					{
 						kind: original.kind,
@@ -1381,8 +1822,9 @@ export class LedgerService {
 						undoes: original.date,
 						idempotencyKey: write.idempotencyKey,
 						stamp,
+						about: { reason: write.reason },
 					},
-					{ byHand: false, mayPostWhenClosed: principal.permissions.includes('accounts.lock') },
+					{ byHand: false, mayPostWhenClosed },
 					principal.userId,
 					context,
 				);
@@ -1411,7 +1853,7 @@ export class LedgerService {
 	 */
 	async reverseForDocument(
 		id: string,
-		write: { date: string; reason: string; idempotencyKey: string },
+		write: DocumentUndo & { date: string; idempotencyKey: string },
 		context: TransactionContext,
 		by: string | null,
 		/** A-22: the signed-in person undoing it may post into a month closed for staff. */
@@ -1440,6 +1882,8 @@ export class LedgerService {
 				source: original.source,
 				reversalOfId: original.id,
 				idempotencyKey: write.idempotencyKey,
+				stamp: write.stamp ?? null,
+				about: { party: write.party ?? null, reason: write.reason },
 			},
 			{ byHand: false, mayPostWhenClosed, yearEndAdjustment: !!options.yearEndStep },
 			by,
@@ -1466,11 +1910,12 @@ export class LedgerService {
 	 * with the rest (MC-08: nothing is worked out again). A voucher already reversed (this undo run before, or a
 	 * reversal made on the voucher page before such entries were locked there) is not reversed again: its reversal is
 	 * returned. Of a voucher edited there, the version in force is the one turned round. A late bill's claim voucher
-	 * (`<key>:claim`, the late-document rule) is turned round with it, on the later of the day asked and its own day.
+	 * (`<key>:claim`, the late-document rule) and a document's second entry (`<key>:then`) are turned round with it, each
+	 * on the later of the day asked and its own day.
 	 */
 	async reverseByKey(
 		documentKey: string,
-		write: { date: string; reason: string; idempotencyKey: string },
+		write: DocumentUndo & { date: string; idempotencyKey: string },
 		context: TransactionContext,
 		by: string | null,
 		/** A-22: the signed-in person undoing the document may post into a month closed for staff. */
@@ -1481,19 +1926,21 @@ export class LedgerService {
 		const reversal = original.reversedById
 			? await this.books.getVoucher(original.reversedById)
 			: await this.reverseForDocument(original.id, write, context, by, mayPostWhenClosed);
-		const claim = await this.books.findVoucherByKey(claimKey(documentKey), context);
-		if (claim && !claim.reversedById)
-			await this.reverseForDocument(
-				claim.id,
-				{
-					date: write.date > claim.date ? write.date : claim.date,
-					reason: write.reason,
-					idempotencyKey: claimKey(write.idempotencyKey),
-				},
-				context,
-				by,
-				mayPostWhenClosed,
-			);
+		for (const beside of BESIDE_IT) {
+			const voucher = await this.books.findVoucherByKey(beside(documentKey), context);
+			if (voucher && !voucher.reversedById)
+				await this.reverseForDocument(
+					voucher.id,
+					{
+						date: write.date > voucher.date ? write.date : voucher.date,
+						reason: write.reason,
+						idempotencyKey: beside(write.idempotencyKey),
+					},
+					context,
+					by,
+					mayPostWhenClosed,
+				);
+		}
 		return reversal;
 	}
 
@@ -1516,8 +1963,10 @@ export class LedgerService {
 		for (const key of keys) {
 			const voucher = await this.standing(await this.books.findVoucherByKey(key));
 			if (voucher && !voucher.reversedById) vouchers.push(voucher);
-			const claim = await this.books.findVoucherByKey(claimKey(key));
-			if (claim && !claim.reversedById) vouchers.push(claim);
+			for (const beside of BESIDE_IT) {
+				const other = await this.books.findVoucherByKey(beside(key));
+				if (other && !other.reversedById) vouchers.push(other);
+			}
 		}
 		if (on > today && !vouchers.some((voucher) => voucher.date === on)) return 'undo_in_future';
 		const holds = await this.entryHolds(vouchers.map((voucher) => voucher.id));
@@ -1538,7 +1987,7 @@ export class LedgerService {
 	 */
 	async undoByKeys(
 		keys: readonly string[],
-		write: { on: string; reason: string },
+		write: DocumentUndo & { on: string },
 		context: TransactionContext,
 		by: string | null,
 		/** A-22: the signed-in person undoing the document may post into a month closed for staff. */
@@ -1549,7 +1998,13 @@ export class LedgerService {
 			last =
 				(await this.reverseByKey(
 					key,
-					{ date: write.on, reason: write.reason, idempotencyKey: `${key}:undo` },
+					{
+						date: write.on,
+						reason: write.reason,
+						stamp: write.stamp ?? null,
+						party: write.party ?? null,
+						idempotencyKey: `${key}:undo`,
+					},
 					context,
 					by,
 					mayPostWhenClosed,
@@ -1567,17 +2022,12 @@ export class LedgerService {
 		const numbers: string[] = [];
 		let bankMatched = false;
 		let cashSheetClosed = false;
-		const boxes = (await this.cash?.boxes()) ?? [];
 		for (const id of ids) {
 			const voucher = await this.books.getVoucher(id);
 			if (!voucher) continue;
 			numbers.push(voucher.number);
 			if (((await this.bankLines?.linesHolding(id)) ?? []).length) bankMatched = true;
-			for (const box of boxes) {
-				if (!voucher.lines.some((line) => line.ledgerId === box.ledgerId)) continue;
-				const sheet = await this.cash?.sheetOn(box.id, voucher.date);
-				if (sheet && sheet.status !== 'open') cashSheetClosed = true;
-			}
+			if ((await this.boxesHolding(voucher)).length) cashSheetClosed = true;
 		}
 		return { numbers, bankMatched, cashSheetClosed };
 	}
@@ -1594,15 +2044,47 @@ export class LedgerService {
 		gstRegistrationId: string | null = null,
 		mayPostWhenClosed = false,
 	): Promise<boolean> {
-		const [locks, filings] = await Promise.all([this.periods.list(), this.gstReturns.list()]);
-		const part = bookPartOf('document', [], sourceType);
-		const month = day.slice(0, 7);
-		if (!monthTakes(locks, month, part, mayPostWhenClosed)) return false;
-		if (voucherSourceRule(sourceType)?.outsideGstFiling) return true;
-		return !filedGstMonths(filings).some(
-			(filed) =>
-				filed.gstRegistrationId === gstRegistrationId && filed.month === month && filed.parts.includes(part),
-		);
+		return !(await this.shutBy(gstRegistrationId, mayPostWhenClosed))(monthOf(day), sourceType);
+	}
+
+	/** What shuts a month for a document of a source, on one read of the locks and the filed returns; null: nothing. */
+	private async shutBy(gstRegistrationId: string | null, mayPostWhenClosed: boolean) {
+		// One after the other: a document may ask inside its own transaction.
+		const locks = await this.periods.list();
+		const filings = await this.gstReturns.list();
+		const returns = filedGstMonths(filings).filter((filed) => filed.gstRegistrationId === gstRegistrationId);
+		return (
+			month: string,
+			sourceType: string,
+		): 'period_locked' | 'period_closed_for_staff' | 'gst_filed' | null => {
+			const part = bookPartOf('document', [], sourceType);
+			if (!monthTakes(locks, month, part, mayPostWhenClosed))
+				return periodStateOf(locks, month, part) === 'locked' ? 'period_locked' : 'period_closed_for_staff';
+			if (voucherSourceRule(sourceType)?.outsideGstFiling) return null;
+			return returns.some((filed) => filed.month === month && filed.parts.includes(part)) ? 'gst_filed' : null;
+		};
+	}
+
+	/**
+	 * The day the books take documents of one moment that all carry one day (a sale from a paper leaf, and the pieces
+	 * found for it): their own day while its month takes every one of them, else the first day of the first later month,
+	 * up to today's, that does (core `lateDocumentPlan`, asked before the lines are known), with why the month is shut.
+	 * `postOn` is null when no month up to today's takes them.
+	 */
+	async bookDayFor(
+		day: string,
+		sourceTypes: readonly VoucherSourceType[],
+		gstRegistrationId: string | null,
+		mayPostWhenClosed = false,
+		today = istDay(new Date()),
+	): Promise<{ postOn: string | null; why: 'period_locked' | 'period_closed_for_staff' | 'gst_filed' | null }> {
+		const shut = await this.shutBy(gstRegistrationId, mayPostWhenClosed);
+		const why = (month: string) => sourceTypes.map((type) => shut(month, type)).find((reason) => reason) ?? null;
+		const [own, ...later] = monthsBetween(monthOf(day), monthOf(today)) as [string, ...string[]];
+		const shutOwn = why(own);
+		if (!shutOwn) return { postOn: day, why: null };
+		const month = later.find((one) => !why(one));
+		return { postOn: month ? `${month}-01` : null, why: shutOwn };
 	}
 
 	/**
@@ -1625,6 +2107,21 @@ export class LedgerService {
 			.slice(1)
 			.find((month) => monthTakes(locks, month, part, mayPostWhenClosed));
 		return { postOn: later ? `${later}-01` : null, why };
+	}
+
+	/**
+	 * Why the books would refuse an automatic entry with no GST lines of this source for its day, or null: the month and
+	 * every later one shut, or a day before the books start. Asked ahead of a step that the posting follows.
+	 */
+	async postingHold(
+		day: string,
+		sourceType: string,
+		mayPostWhenClosed = false,
+		today = istDay(new Date()),
+	): Promise<`voucher_problem:${'period_locked' | 'period_closed_for_staff' | 'before_books_start'}` | null> {
+		const { postOn, why } = await this.lateDayFor(day, sourceType, mayPostWhenClosed, today);
+		if (why && !postOn) return `voucher_problem:${why}`;
+		return (await this.beforeBooks(postOn as string)) ? 'voucher_problem:before_books_start' : null;
 	}
 
 	/** Whether a day lies before the books start: what is of it belongs in the opening balances, never in an entry. */
@@ -1900,15 +2397,8 @@ export class LedgerService {
 		return { ledger, from: query.from, to: query.to, openingPaise, ...ledgerStatement(openingPaise, lines) };
 	}
 
-	/** T1: every month of this financial year and the last, with each part's state. */
-	async periodGrid(today = istDay(new Date())): Promise<{
-		months: string[];
-		locks: PeriodLock[];
-		filings: GstReturnFiling[];
-		gstr3bToFile: { gstRegistrationId: string; month: string }[];
-		gstr3bToTakeBack: { gstRegistrationId: string; month: string }[];
-		reopened: { month: string; part: BookPart; byName: string; reopenedOn: string }[];
-	}> {
+	/** T1: every month of this financial year and the last, with each part's state and what holds a month shut. */
+	async periodGrid(today = istDay(new Date())): Promise<PeriodGrid> {
 		// The books year, by the company's own setting (Settings › Company, "Financial year starts in"): the month it
 		// starts in is read, never written here.
 		const profile = await this.company.getProfile();
@@ -1943,6 +2433,7 @@ export class LedgerService {
 						month,
 						today,
 						booksStartMonth: profile?.booksStartOn?.slice(0, 7) ?? null,
+						terms: registration.terms,
 						termsOn: (m) => termsOn(registration, `${m}-01`),
 						filings: own,
 					});
@@ -1977,7 +2468,45 @@ export class LedgerService {
 			gstr3bToFile,
 			gstr3bToTakeBack,
 			reopened,
+			held: await this.heldMonths([...months, ...locks.map((lock) => lock.month)], filings, startMonth),
+			booksStartMonth: profile?.booksStartOn?.slice(0, 7) ?? null,
 		};
+	}
+
+	/**
+	 * Q15: the months that don't come back, among these and every month a GST return was filed for: the parts their filed
+	 * returns shut, and their year once it is closed. The facts are the ones `lockPeriods` judges a change by.
+	 */
+	private async heldMonths(
+		months: readonly string[],
+		filings: readonly GstReturnFiling[],
+		startMonth: number,
+	): Promise<PeriodHeld[]> {
+		const years = new Map(((await this.yearCloses?.list()) ?? []).map((record) => [record.year, record]));
+		const shut = filings.flatMap((filing) =>
+			filedGstMonths([filing])
+				.filter(({ parts }) => parts.length)
+				.map(({ month, parts }) => ({ month, parts, returnType: filing.returnType, filedOn: filing.filedOn })),
+		);
+		return [...new Set([...months, ...shut.map(({ month }) => month)])].sort().flatMap((month) => {
+			const year = financialYearOfDay(`${month}-01`, startMonth).label;
+			const yearStands = yearStanding(years.get(year));
+			const own = shut.filter((one) => one.month === month);
+			if (!own.length && yearStands === 'open') return [];
+			// Two GSTINs that filed the same return on the same day are named once.
+			const returns = new Map(
+				own.map(({ returnType, filedOn }) => [`${filedOn} ${returnType}`, { returnType, filedOn }]),
+			);
+			return [
+				{
+					month,
+					parts: [...new Set(own.flatMap(({ parts }) => parts))],
+					returns: [...returns].sort(([a], [b]) => a.localeCompare(b)).map(([, one]) => one),
+					year,
+					yearStanding: yearStands,
+				},
+			];
+		});
 	}
 
 	/**
@@ -2031,81 +2560,102 @@ export class LedgerService {
 		];
 	}
 
-	/** T2: close or lock chosen months and parts with a reason; reopening is logged the same way. */
 	/**
+	 * Months closed or locked on Accounts › Periods and locks: each one over, and none before the books. A month that is
+	 * shut is opened again whatever month it is.
+	 */
+	async lockByHand(
+		write: PeriodLockWrite,
+		principal: AuthenticatedPrincipal | undefined,
+		now = new Date(),
+	): Promise<PeriodLock[]> {
+		if (write.state !== 'open')
+			for (const month of write.months)
+				await checkDay(this.dates, 'bookPeriod.month', month, principal, { now, path: 'months' });
+		return this.lockPeriods(write, principal);
+	}
+
+	/**
+	 * T2: close or lock chosen months and parts with a reason; reopening is logged the same way.
+	 *
 	 * A-14 and the owner's rules of 23 Dec 2026 (core `lockChangeRefusal`): taking a month out of `locked`, to open or
 	 * to closed for staff, is the Administrator's alone, as opening a closed one already was; a month whose GST return
 	 * is filed never leaves `locked` for the sides that return shuts, not even for the Administrator; and a month the
 	 * Administrator did reopen locks itself again at the end of that day (`reopenedOn`). Each row is written only
-	 * while it still stands as it was judged, all rows or none, so two changes at once can't cross.
+	 * while it still stands as it was judged, all rows or none, so two changes at once can't cross. The returns filed are
+	 * read, and the rows and their line in the edit log saved, in the months' turns, in the step of `context` when the
+	 * caller has one: an entry being posted in one of the months is in it before it shuts, or finds it shut.
 	 */
-	async lockPeriods(write: PeriodLockWrite, principal: AuthenticatedPrincipal | undefined): Promise<PeriodLock[]> {
+	async lockPeriods(
+		write: PeriodLockWrite,
+		principal: AuthenticatedPrincipal | undefined,
+		context?: TransactionContext,
+	): Promise<PeriodLock[]> {
 		const now = new Date();
 		const today = istDay(now);
-		const [before, filings, administrator] = await Promise.all([
-			this.periods.list(),
-			this.gstReturns.list(),
-			this.isSuperAdmin(principal),
-		]);
-		const filedGst = filedGstMonths(filings);
-		const stored = new Map(before.map((lock) => [`${lock.month}:${lock.part}`, lock]));
+		const before = await this.periods.list(context);
+		const administrator = await this.isSuperAdmin(principal);
+		const keyOf = (lock: PeriodLock) => `${lock.month}:${lock.part}`;
+		const stored = new Map(before.map((lock) => [keyOf(lock), lock]));
 		// C-10: how each month's financial year stands (the company's own year), so a month of a closed year loosens
 		// only after the year is reopened, and a month of a finalised year never.
 		const startMonth = yearStartMonthOf(await this.company.getProfile());
 		const years = new Map(((await this.yearCloses?.list()) ?? []).map((record) => [record.year, record]));
-		const next: PeriodLock[] = [];
-		for (const month of write.months)
-			for (const part of write.parts as BookPart[]) {
-				const from = periodStateOf(before, month, part, today);
-				const year = financialYearOfDay(`${month}-01`, startMonth).label;
-				const why = lockChangeRefusal({
-					from,
-					to: write.state,
-					part,
-					month,
-					administrator,
-					filedGst,
-					year: yearStanding(years.get(year)),
-				});
-				if (why) throw new ForbiddenException(accountsRefusal(why, { month, part, year }));
-				next.push({
-					month,
-					part,
-					state: write.state,
-					reason: write.reason,
-					by: principal?.userId ?? null,
-					at: now.toISOString(),
-					reopenedOn: from === 'locked' && write.state !== 'locked' ? today : null,
-				});
-			}
 		try {
-			await this.periods.save(
-				next,
-				new Map(
-					next.map((lock) => [
-						`${lock.month}:${lock.part}`,
-						stored.get(`${lock.month}:${lock.part}`)?.at ?? null,
-					]),
-				),
-			);
+			// The caller's own step when it has one: `withTransaction` joins it.
+			return await this.tx.withTransaction(async (step) => {
+				await this.takeMonths(write.months, step);
+				const filedGst = filedGstMonths(await this.gstReturns.list(step));
+				const next = write.months.flatMap((month) =>
+					write.parts.map((part): PeriodLock => {
+						const from = periodStateOf(before, month, part, today);
+						const year = financialYearOfDay(`${month}-01`, startMonth).label;
+						const why = lockChangeRefusal({
+							from,
+							to: write.state,
+							part,
+							month,
+							administrator,
+							filedGst,
+							year: yearStanding(years.get(year)),
+						});
+						if (why) throw new ForbiddenException(accountsRefusal(why, { month, part, year }));
+						return {
+							month,
+							part,
+							state: write.state,
+							reason: write.reason,
+							by: principal?.userId ?? null,
+							at: now.toISOString(),
+							reopenedOn: from === 'locked' && write.state !== 'locked' ? today : null,
+						};
+					}),
+				);
+				await this.periods.save(
+					next,
+					new Map(next.map((lock) => [keyOf(lock), stored.get(keyOf(lock))?.at ?? null])),
+					step,
+				);
+				await this.log(
+					principal?.userId ?? null,
+					'accounts.period.lock',
+					'periodLock',
+					null,
+					next.map((lock) => ({
+						field: keyOf(lock),
+						before: periodStateOf(before, lock.month, lock.part, today),
+						after: lock.state,
+					})),
+					{ reason: write.reason },
+					step,
+				);
+				return next;
+			});
 		} catch (error) {
 			if (error instanceof StaleRevisionError)
 				throw new ConflictException(accountsRefusal('period_lock_changed'));
 			throw error;
 		}
-		await this.log(
-			principal?.userId ?? null,
-			'accounts.period.lock',
-			'periodLock',
-			null,
-			next.map((lock) => ({
-				field: `${lock.month}:${lock.part}`,
-				before: periodStateOf(before, lock.month, lock.part, today),
-				after: lock.state,
-			})),
-			{ reason: write.reason },
-		);
-		return next;
 	}
 
 	/**
@@ -2148,6 +2698,7 @@ export class LedgerService {
 			month: write.month,
 			today: istDay(now),
 			booksStartMonth: profile?.booksStartOn?.slice(0, 7) ?? null,
+			terms: registration.terms,
 			termsOn: (month) => termsOn(registration, `${month}-01`),
 			filings: filings.filter((f) => f.gstRegistrationId === registration.id),
 		});
@@ -2174,23 +2725,28 @@ export class LedgerService {
 			at: now.toISOString(),
 		});
 		try {
-			await this.gstReturns.insert(filing);
+			await this.tx.withTransaction(async (context) => {
+				// The turn of every month it shuts: an entry being posted there is in before it, or finds it filed.
+				await this.takeMonths(filingMonths(filing), context);
+				await this.gstReturns.insert(filing, context);
+				await this.log(
+					principal?.userId ?? null,
+					'accounts.gst.filed',
+					'gstReturn',
+					null,
+					[],
+					stamped(
+						{ gstin: filing.gstin, returnType: filing.returnType, month: filing.month, arn: filing.arn },
+						stamp,
+					),
+					context,
+				);
+			});
 		} catch (error) {
 			if (error instanceof Error && error.message === 'duplicate_gst_filing')
 				throw new ConflictException(accountsRefusal('gst_already_filed'));
 			throw error;
 		}
-		await this.log(
-			principal?.userId ?? null,
-			'accounts.gst.filed',
-			'gstReturn',
-			null,
-			[],
-			stamped(
-				{ gstin: filing.gstin, returnType: filing.returnType, month: filing.month, arn: filing.arn },
-				stamp,
-			),
-		);
 		return filing;
 	}
 
@@ -2286,18 +2842,20 @@ export class LedgerService {
 		const holderName = await this.nameOf(principal.userId);
 		const before = await this.documentLocks.get(documentType, documentId);
 		const now = new Date().toISOString();
-		const lock = await this.documentLocks.takeOver({
+		const taken = {
 			documentType,
 			documentId,
 			holderId: principal.userId,
 			holderName,
 			since: now,
 			lastActiveAt: now,
+		};
+		const holder = [{ field: 'holder', before: before?.holderName ?? null, after: holderName }];
+		return this.tx.withTransaction(async (context) => {
+			const lock = await this.documentLocks.takeOver(taken, context);
+			await this.log(principal.userId, 'document.lock.take_over', documentType, documentId, holder, {}, context);
+			return lock;
 		});
-		await this.log(principal.userId, 'document.lock.take_over', documentType, documentId, [
-			{ field: 'holder', before: before?.holderName ?? null, after: holderName },
-		]);
-		return lock;
 	}
 
 	private async log(
@@ -2309,26 +2867,34 @@ export class LedgerService {
 		metadata: Record<string, unknown> = {},
 		context?: TransactionContext,
 	): Promise<void> {
-		await this.audit.append(
-			{
-				id: `aud_${randomUUID()}`,
-				actorUserId: actor,
-				targetUserId: null,
-				audience: 'admin',
-				action,
-				entityType,
-				entityId,
-				severity: 'info',
-				// The books' edit log is kept 8 years (owner, 2026-11-23).
-				retentionTier: 'books',
-				diffs,
-				metadata,
-				requestId: null,
-				ipHash: null,
-				userAgentHash: null,
-				createdAt: new Date().toISOString(),
-			},
-			context,
-		);
+		await this.audit.append(this.logRow(actor, action, entityType, entityId, diffs, metadata), context);
+	}
+
+	private logRow(
+		actor: string | null,
+		action: string,
+		entityType: string,
+		entityId: string | null,
+		diffs: { field: string; before?: unknown; after?: unknown }[],
+		metadata: Record<string, unknown> = {},
+	): AuditLog {
+		return {
+			id: `aud_${randomUUID()}`,
+			actorUserId: actor,
+			targetUserId: null,
+			audience: 'admin',
+			action,
+			entityType,
+			entityId,
+			severity: 'info',
+			// The books' edit log is kept 8 years (owner, 2026-11-23).
+			retentionTier: 'books',
+			diffs,
+			metadata,
+			requestId: null,
+			ipHash: null,
+			userAgentHash: null,
+			createdAt: new Date().toISOString(),
+		};
 	}
 }

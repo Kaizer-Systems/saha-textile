@@ -13,7 +13,13 @@ const STORE_STAFF = [
 	{ head: 'special' as const, how: 'rest' as const, value: 0 },
 ];
 const service = () =>
-	new SalaryTemplatesService({} as never, { forMonth: async () => rulesOf(BUILT_IN_PAYROLL_RULES) } as never);
+	new SalaryTemplatesService(
+		{} as never,
+		{
+			forMonth: async () => rulesOf(BUILT_IN_PAYROLL_RULES),
+			usedBy: async () => rulesOf(BUILT_IN_PAYROLL_RULES),
+		} as never,
+	);
 
 describe('a structure from the CTC (SR1)', () => {
 	it('splits ₹3,60,000 a year: Basic on the CTC, DA and rent on Basic, the rest after PF and gratuity', async () => {

@@ -47,13 +47,14 @@ const lost = (over: Record<string, unknown>, more: Partial<PaymentDispute> = {})
 	>;
 
 describe('the hold a payment dispute puts on its order', () => {
-	it('starts with the draft or the case by hand, ends when won or let go, and starts again when lost', () => {
+	it('starts with the draft or the case by hand, ends when won, let go or discarded, and starts again when lost', () => {
 		const draft = disputeHoldsAfter(undefined, first, 'draft', AT);
 		expect(draft).toEqual([{ disputeId: 'pdp_1', caseId: 'PP-D-1', state: 'open', since: AT }]);
 		const both = disputeHoldsAfter(draft, second, 'recorded', LATER);
 		expect(both.map((hold) => hold.disputeId)).toEqual(['pdp_1', 'pdp_2']);
 		expect(disputeHoldsAfter(both, first, 'won', LATER).map((hold) => hold.disputeId)).toEqual(['pdp_2']);
 		expect(disputeHoldsAfter(draft, first, 'letGo', LATER)).toEqual([]);
+		expect(disputeHoldsAfter(both, second, 'discarded', LATER).map((hold) => hold.disputeId)).toEqual(['pdp_1']);
 		// Lost keeps the day it began; one let go before is held again, since the order is not paid any more.
 		expect(disputeHoldsAfter(draft, first, 'lost', LATER)).toEqual([
 			{ disputeId: 'pdp_1', caseId: 'PP-D-1', state: 'lost', since: AT },

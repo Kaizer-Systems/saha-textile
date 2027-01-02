@@ -18,6 +18,7 @@ import { LayoutsService, acceptedWords, keptOf, moveUnderWay, switchedMove } fro
 import { movesNow, saveWatch } from './move-watch-store.js';
 import { HelperError } from '../runner/runner-client.js';
 import { ConsoleStore } from '../store/console-store.js';
+import { rowsOf } from '../store/whole.fixture.js';
 import { VendorError } from '../vendors/http.js';
 
 import type { doWrites } from '../vendors/do-writes.js';
@@ -1613,6 +1614,141 @@ describe('Run › Layout', () => {
 		expect(await fresh.droplets('k')).toEqual([{ name: 'web-1' }]);
 		expect(typeof s.now()).toBe('number');
 		expect(typeof fresh.now()).toBe('number');
+	});
+});
+
+describe('Run › Layout, a console that stops in the middle', () => {
+	beforeEach(() => {
+		process.env['CONSOLE_DATA_DIR'] = mkdtempSync(join(tmpdir(), 'release-console-layouts-whole-'));
+		forgetDeployed();
+		forgetLogs();
+	});
+	afterEach(() => {
+		delete process.env['CONSOLE_DATA_DIR'];
+		vi.unstubAllGlobals();
+		vi.useRealTimers();
+	});
+
+	type Layouts = ReturnType<typeof service>;
+	/** What waits or has ended, oldest first. */
+	const runsOf = (x: Layouts) =>
+		x.store
+			.db()
+			.prepare('SELECT status FROM runs ORDER BY rowid')
+			.all()
+			.map((r) => r['status']);
+	const actions = (x: Layouts) => x.store.auditEntries('saha-textile', 20).map((e) => e.action);
+	const save = async (x: Layouts) => {
+		const a = await x.s.view('saha-textile', 'saha-textile', 'production');
+		if (a.state !== 'ok') throw new Error(a.message);
+		return x.s.save('s1', 'saha-textile', 'saha-textile', 'production', {
+			pin: PIN,
+			layout: a.data.plan.layout as LayoutFile,
+		});
+	};
+
+	it('has a layout’s follow-up written down before GitHub is asked, and takes it back when GitHub refuses', async () => {
+		const x = service(LIVE);
+		let waiting = 0;
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async () => {
+				waiting = x.s.waitingFollowUps().length;
+				return { status: 500, ok: false, json: async () => ({}) };
+			}),
+		);
+		await expect(save(x)).rejects.toThrow();
+		expect(waiting).toBe(1);
+		expect(x.s.waitingFollowUps()).toEqual([]);
+		// One saved earlier still waits for its deploy when a newer save is refused, and ends when one goes through.
+		stubCommit();
+		await save(x);
+		const [first] = x.s.waitingFollowUps();
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async () => ({ status: 500, ok: false, json: async () => ({}) })),
+		);
+		await expect(save(x)).rejects.toThrow();
+		expect(x.s.waitingFollowUps()).toEqual([first]);
+		stubCommit();
+		await save(x);
+		expect(x.s.waitingFollowUps()).toHaveLength(1);
+		expect(x.s.waitingFollowUps()).not.toEqual([first]);
+		expect(runsOf(x)).toEqual(['superseded', 'waiting']);
+	});
+
+	it('ends a follow-up, records it and tells the devices, or does nothing of it', async () => {
+		const SAVED_AT = '2026-12-07T09:00:00.000Z';
+		const follow = { project: 'saha-textile', repo: 'saha-textile', env: 'production', savedAt: SAVED_AT };
+		const w: World = {
+			runs: [run(24, 'Deploy production · main', { head_sha: 'sha24', created_at: '2026-12-07T09:30:00Z' })],
+			atSha: { sha24: 'SAVED' },
+		};
+		const rows = await rowsOf(() => {
+			forgetDeployed();
+			process.env['CONSOLE_DATA_DIR'] = mkdtempSync(join(tmpdir(), 'release-console-layouts-whole-'));
+			const x = service(w);
+			const json = JSON.stringify({ ...follow, text: 'SAVED', firewall: [], dns: [] });
+			x.store
+				.db()
+				.prepare("INSERT INTO runs VALUES ('r1', 'layout-follow-up', ?, NULL, 'waiting', ?)")
+				.run(SAVED_AT, json);
+			// The push is written in the same step (PushEvents.note); here it is one more row.
+			const tell = () => x.store.audit(null, 'told', '');
+			return { store: x.store, run: () => x.s.followUp({ id: 'r1', json }, tell) };
+		});
+		expect(rows).toBe(3);
+	});
+
+	it('keeps one move for the quiet hour, however often it is asked for, and the newest wish when it differs', async () => {
+		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+		const quiet = service(LIVE, { agents: [seen('web-1', ['edge'])], quiet: true });
+		const ask = () =>
+			quiet.s.move('s1', 'saha-textile', 'saha-textile', 'production', {
+				pin: PIN,
+				part: 'redis',
+				to: 'db-1',
+				when: 'quiet',
+			});
+		const first = await ask();
+		expect(await ask()).toEqual(first);
+		expect(runsOf(quiet)).toEqual(['scheduled']);
+		expect(actions(quiet)).toEqual(['layout-move-scheduled']);
+		// The same move for another hour: a wish of another day, which this one takes the place of.
+		const db = quiet.store.db();
+		const { json } = db.prepare('SELECT json FROM runs').get() as { json: string };
+		db.prepare('UPDATE runs SET json = ?').run(json.replace('2026-12-08', '2026-12-09'));
+		await ask();
+		expect(runsOf(quiet)).toEqual(['superseded', 'scheduled']);
+		await vi.advanceTimersByTimeAsync(17 * 3_600_000 + 1000);
+		expect(quiet.gh.sent).toHaveLength(1);
+		expect(runsOf(quiet)).toEqual(['superseded', 'started']);
+		quiet.s.onModuleDestroy();
+	});
+
+	it('does not start a move a second time when it stopped between GitHub and its own note', async () => {
+		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+		const AT = '2026-12-07T10:00:00.000Z';
+		const started = (at: string) =>
+			service({ ...LIVE, runs: [run(7, 'Move production · redis · main', { created_at: at })] });
+		const move = { project: 'saha-textile', repo: 'saha-textile', env: 'production', part: 'redis', to: 'db-1' };
+		for (const [at, sent] of [
+			['2026-12-07T10:00:03Z', 0],
+			// A move of the same part before this hour is another one.
+			['2026-12-07T08:00:00Z', 1],
+		] as const) {
+			const x = started(at);
+			x.store.db().exec('DELETE FROM runs');
+			x.store
+				.db()
+				.prepare("INSERT INTO runs VALUES ('m1', 'layout-move', ?, NULL, 'scheduled', ?)")
+				.run(AT, JSON.stringify({ ...move, at: AT }));
+			x.s.onModuleInit();
+			await vi.advanceTimersByTimeAsync(10);
+			x.s.onModuleDestroy();
+			expect(x.gh.sent).toHaveLength(sent);
+			expect(runsOf(x)).toEqual(['started']);
+		}
 	});
 });
 

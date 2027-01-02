@@ -4,7 +4,7 @@ wide: true
 description: What the Store Front screens control, with the three groups of Storefront settings (Search, YouTube, Sharing), the Theme Options form, and the settings file the shop reads for its top bar, footer, product page helpers and contact page.
 status: scaffolded
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-26'
+last_verified: '2027-01-02'
 search_keywords: store front storefront settings theme options show first search youtube sharing share menu x account hashtags site-config top bar footer copyright back to top cart style contact page
 source_of_truth:
     - apps/admin/src/app/features/storefront-setting
@@ -14,6 +14,7 @@ source_of_truth:
     - apps/api/src/catalog/admin-search-terms.controller.ts
     - apps/api/src/catalog/search-terms.service.ts
     - apps/api/src/catalog/share-settings.service.ts
+    - apps/api/src/catalog/storefront-settings.service.ts
     - apps/api/src/media/admin-content.controller.ts
     - packages/contracts/src/site-settings.ts
     - apps/storefront/public/assets/data/site-config.json
@@ -49,11 +50,11 @@ All four Store Front screens open with `theme_option.index` (See shop front page
 
 **Show first** is a list of product categories. When the typed words fit two products equally well, products in these categories come first. With Sarees chosen, "banarasi" lists Banarasi sarees before Banarasi suits, while "banarasi suit" still lists suits first.
 
-Saving stores the list, writes the audit line `storefront.settings.search`, and puts every product on the shop on the search change queue, because the order of any product may change; the worker re-writes them in the search index on its next pass. A category that does not exist is refused. How the rule sits among the other ranking rules is on [Storefront search](../storefront/search.md).
+Saving a changed list stores it, writes the audit line `storefront.settings.search`, and puts every product on the shop on the search change queue, because the order of any product may change; the worker re-writes them in the search index on its next passes. A Save that leaves the list as it is does none of this. A category that does not exist is refused. How the rule sits among the other ranking rules is on [Storefront search](../storefront/search.md).
 
 ### YouTube
 
-The **Channel** handle, **Videos on the home rail**, **Show the rail on the home page**, the **Last refresh** line and **Refresh now**. The fields, the nightly refresh and what the shop shows are on [Videos](./videos.md#the-channel-feed).
+The **Channel** handle, **Videos on the home rail**, **Show the rail on the home page**, the **Last refresh** line and **Refresh now**. Saving a change writes the audit line `settings.youtube.update`. The fields, the nightly refresh and what the shop shows are on [Videos](./videos.md#the-channel-feed).
 
 ### Sharing
 
@@ -68,25 +69,25 @@ Saving writes the audit line `storefront.settings.share`. Turning the button off
 
 ### What Save does
 
-**Save** shows to people who hold `theme_option.edit`. One press sends up to three requests: Sharing and YouTube are each sent only once their tab has loaded its stored values, so a slow read never overwrites them with defaults; Search is always sent. Each group reports its own failure. On success the page says the shop shows the changes within five minutes.
+**Save** shows to people who hold `theme_option.edit`. It saves all three tabs in one request and one transaction (`StorefrontSettingsService`): either every tab is saved with its audit line, or none is and the page says what was refused. On success the page says the shop shows the changes within five minutes. **Save** is off until the page is read, so an early press never writes empty fields over what is stored, and while a save is on its way. When the reading failed, reload the page.
+
+A Save goes through only from the page as it stands. It names the `updatedAt` the page was read with (`expectedUpdatedAt`), and an older one is refused with "Someone else saved this first. Reload to see their changes."; what was typed stays. `updatedAt` is the later of two moments: that of the Sharing setting, which every Save writes, and that of the Brand Kit, whose X profile this page shows and changes. What the nightly refresh keeps beside the channel (its ids) is no newer copy.
 
 ### Routes
 
-| Method       | Path                                | Permission                                |
-| ------------ | ----------------------------------- | ----------------------------------------- |
-| `GET`, `PUT` | `/admin/storefront-settings/search` | `theme_option.index`, `theme_option.edit` |
-| `GET`, `PUT` | `/admin/storefront-settings/share`  | `theme_option.index`, `theme_option.edit` |
-| `GET`, `PUT` | `/admin/youtube/settings`           | `theme_option.index`, `theme_option.edit` |
-| `GET`        | `/admin/youtube/status`             | `theme_option.index`                      |
-| `POST`       | `/admin/youtube/refresh`            | `theme_option.edit`                       |
+| Method       | Path                         | Permission                                |
+| ------------ | ---------------------------- | ----------------------------------------- |
+| `GET`, `PUT` | `/admin/storefront-settings` | `theme_option.index`, `theme_option.edit` |
+| `GET`        | `/admin/youtube/status`      | `theme_option.index`                      |
+| `POST`       | `/admin/youtube/refresh`     | `theme_option.edit`                       |
 
-The shop reads the share settings through `GET /catalog/share-settings`. The shapes are `StorefrontSearchSettings`, `StorefrontShareSettings` and `YouTubeSettings` in `packages/contracts/src/site-settings.ts`.
+The shop reads the share settings through `GET /catalog/share-settings`. The shapes are `StorefrontSettingsView` and `StorefrontSettingsWrite`, made of `StorefrontSearchSettings`, `StorefrontShareSettings` and `YouTubeSettingsUpdate`, in `packages/contracts/src/site-settings.ts`.
 
 ### Adding a group
 
 1. Add the setting's key and its zod schema to `SITE_SETTING_SCHEMAS` in `packages/contracts/src/site-settings.ts`.
-2. Add a `GET` and a `PUT` route to `AdminStorefrontSettingsController`, guarded by `theme_option.index` and `theme_option.edit`, with an audit line on save.
-3. Add the tab to `storefront-setting.html`, its id to `TABS` in `storefront-setting.ts`, and its save to `submit()`, sent only after its values have loaded.
+2. Add the group to `StorefrontSettingsTabs` beside it, and its reading and its save to `StorefrontSettingsService`, inside the one step, with an audit line on save (`SettingsLog` in `apps/api/src/infra/settings-log.ts` joins the step).
+3. Add the tab to `storefront-setting.html`, its id to `TABS` in `storefront-setting.ts`, and its values to `valuesOf()`, `fill()` and `shown()`.
 4. Add the tab to `SECTIONS` in `core/admin-search/admin-search.ts` so the header search finds it; see [Admin search](./search.md#adding-a-page).
 
 ## Theme Options
@@ -124,7 +125,7 @@ The shop uses these values from it:
 | `footer`     | `useful_link`, `customer_service`, `help_center`              | The footer's three link lists; a list with no links is left out                                                         |
 | `footer`     | `about_address`, `about_email`                                | The address (with its map link) and email under the footer logo                                                         |
 | `footer`     | `support_number`, `support_email`                             | The footer's contact block                                                                                              |
-| `footer`     | `footer_copyright`, `copyright_content`                       | The copyright line                                                                                                      |
+| `footer`     | `footer_copyright`, `copyright_content`                       | The copyright line; `{{year}}` in it shows the running year in India                                                    |
 | `footer`     | `social_media_enable`                                         | Shows the social icons, whose addresses come from the Brand Kit                                                         |
 | `product`    | `is_trending_product`                                         | Shows the trending products block beside a product                                                                      |
 | `blog`       | `blog_author_enable`, `read_more_enable`                      | The author line and the Read more link on blog cards                                                                    |

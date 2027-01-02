@@ -35,6 +35,7 @@ const toRow = (doc: AddonTemplateDoc): AddonTemplateRow => ({
 			: [],
 	),
 	sizeGuide: doc.sizeGuide ?? [],
+	...(doc.updatedAt ? { updatedAt: new Date(doc.updatedAt).toISOString() } : {}),
 });
 
 export class MongoAddonTemplateRepository implements AddonTemplateRepository {
@@ -44,12 +45,19 @@ export class MongoAddonTemplateRepository implements AddonTemplateRepository {
 	}
 
 	async findByCode(code: string) {
-		const doc = await AddonTemplateModel.findOne({ code }).lean<AddonTemplateDoc>().exec();
+		const doc = await AddonTemplateModel.findOne({ code })
+			.session(sessionFrom() ?? null)
+			.lean<AddonTemplateDoc>()
+			.exec();
 		return doc ? toRow(doc) : null;
 	}
 
 	async save(row: AddonTemplateRow) {
-		const existing = await AddonTemplateModel.findOne({ code: row.code }).lean<AddonTemplateDoc>().exec();
+		const session = sessionFrom();
+		const existing = await AddonTemplateModel.findOne({ code: row.code })
+			.session(session ?? null)
+			.lean<AddonTemplateDoc>()
+			.exec();
 		const fields = row.fields.map(({ code, label, unit, min, max, step }) => ({
 			code,
 			label,
@@ -62,19 +70,22 @@ export class MongoAddonTemplateRepository implements AddonTemplateRepository {
 				...(step === null ? {} : { step }),
 			},
 		}));
-		await AddonTemplateModel.updateOne(
+		const doc = await AddonTemplateModel.findOneAndUpdate(
 			{ _id: existing?._id ?? randomUUID() },
 			{ $set: { code: row.code, label: row.label, priceINR: row.priceINR, fields, sizeGuide: row.sizeGuide } },
-			{ upsert: true },
-		).exec();
-		return row;
+			{ upsert: true, returnDocument: 'after', session },
+		)
+			.lean<AddonTemplateDoc>()
+			.exec();
+		return toRow(doc as AddonTemplateDoc);
 	}
 
 	async claim(code: string): Promise<boolean> {
+		// Nothing of the template itself changed, so the time of its last change stays.
 		const taken = await AddonTemplateModel.updateOne(
 			{ code },
 			{ $inc: { claims: 1 } },
-			{ session: sessionFrom() },
+			{ session: sessionFrom(), timestamps: false },
 		).exec();
 		return taken.matchedCount > 0;
 	}

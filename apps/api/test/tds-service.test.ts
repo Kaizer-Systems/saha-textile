@@ -7,7 +7,7 @@ import {
 	TDS_DUE_DATES_V2,
 	TDS_DUE_RULE_SET,
 	TDS_SECTIONS_V3,
-	TDS_SECTIONS_V4,
+	TDS_SECTIONS_V5,
 	entriesOn,
 } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
@@ -15,7 +15,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { PERMISSIONS_KEY } from '../src/auth/session.guard';
 import { TdsController } from '../src/ledger/tds.controller';
 import { TdsService, quarterBounds, quoteWithoutTurnover } from '../src/ledger/tds.service';
-import { dayChecks } from './day-checks';
+import { dayChecks, dayRefusal } from './day-checks';
 
 /**
  * TDS on payments to suppliers (brief 26 B2, B3): the sections in force from the TDS rule set, whether a payment
@@ -172,10 +172,8 @@ function build(
 		]),
 		// Revision 10, H7: TDS customers deducted from us.
 		receivables: vi.fn(async () => ['receivable']),
-		markIn26as: vi.fn(async (id: string, in26as: boolean) => {
-			if (id === 'gone') throw new Error('tds_receivable_unknown');
-			return { id, in26as };
-		}),
+		receivable: vi.fn(async (id: string) => (id === 'gone' ? null : { id, date: '2026-11-12', in26asOn: null })),
+		markIn26as: vi.fn(async (id: string, in26as: boolean) => ({ id, in26as })),
 	};
 	// The TDS sections (RS-TDS) with each one's duty as K's deductor test gives it, the no-PAN rate (206AA), the limits
 	// (RS-LIMITS), and the due-date rules as shipped (RS-TDS-DUE), or none installed.
@@ -259,6 +257,21 @@ describe('the TDS sections of a day (B2)', () => {
 			['contractor_payment', '194C', ['payment', 'year']],
 			['rent_by_individual', '194-IB', ['month']],
 		]);
+	});
+});
+
+describe('the sections a customer deducted under (H7, 2 Jan 2027)', () => {
+	it('are the rule set’s own on the day the money came, under the number of that day', async () => {
+		const { service, templates } = build();
+		templates.ruleSetEntries.mockResolvedValue(TDS_SECTIONS_V5.entries as never);
+		const on = async (day: string) => (await service.sectionsFromUs(day)).map(({ code, key }) => [code, key]);
+		const before = await on('2026-03-31');
+		expect(templates.ruleSetEntries).toHaveBeenCalledWith('RS-TDS');
+		expect([before[0], before.at(-1)]).toEqual([
+			['194Q', 'purchase_of_goods'],
+			['194-O', 'ecommerce_operator_sales'],
+		]);
+		expect(await on('2026-04-01')).toEqual(before.map(([, key]) => ['393', key]));
 	});
 });
 
@@ -631,18 +644,154 @@ describe('a payment’s deduction kept and dropped (B2)', () => {
 	});
 
 	it('drops the deduction of a payment reversed, once, and does nothing for a payment that had none', async () => {
+		// When, by whom and why goes with it: a quarter already filed lists it for the correction.
+		const undone = { at: '2026-12-01T06:00:00.000Z', by: 'adm_owner', reason: 'Paid twice' };
 		const reverse = async (found: TdsDeduction | null) => {
 			const built = build({ found });
-			await built.service.reverse('supplierPayment', 'pay_1', { session: 'tx' } as never);
+			await built.service.reverse('supplierPayment', 'pay_1', undone, { session: 'tx' } as never);
 			return built.store;
 		};
 		const live = await reverse(deduction('tds_1', '2026-11-05'));
 		expect(live.forSource).toHaveBeenCalledWith('supplierPayment', 'pay_1', { session: 'tx' });
-		expect(live.markReversed).toHaveBeenCalledWith('tds_1', { session: 'tx' });
+		expect(live.markReversed).toHaveBeenCalledWith('tds_1', undone, { session: 'tx' });
 		expect(
 			(await reverse(deduction('tds_1', '2026-11-05', { reversed: true }))).markReversed,
 		).not.toHaveBeenCalled();
 		expect((await reverse(null)).markReversed).not.toHaveBeenCalled();
+	});
+});
+
+describe('the TDS a year’s closing took from a firm’s partners (R2-14)', () => {
+	const SECTION = { key: 'partner_payments', code: '194T', name: 'Payments to partners', ratePercent: 10 };
+	const PARTNER = { id: 'prt_1', name: 'Rina Das', pan: 'ABCPA1111A', baseINR: 120_000, amountINR: 12_000 };
+	const undone = { reason: 'Posted again', at: '2027-04-20T06:00:00.000Z', by: 'adm_owner' };
+	const taken = (over: Record<string, unknown> = {}) => ({
+		year: '2026-27',
+		run: 2,
+		day: '2027-03-31',
+		section: SECTION,
+		partners: [PARTNER],
+		...over,
+	});
+	const kept = (id: string, over: Partial<TdsDeduction> = {}) =>
+		deduction(id, '2027-03-31', {
+			supplierId: 'prt_1',
+			partyName: 'Rina Das',
+			partyPan: 'ABCPA1111A',
+			key: 'partner_payments',
+			code: '194T',
+			name: 'Payments to partners',
+			baseINR: 120_000,
+			ratePercent: 10,
+			amountINR: 12_000,
+			source: { type: 'partnerShare', id: '2026-27:1:prt_1', number: '2026-27' },
+			...over,
+		});
+	const context = { session: 'tx' } as never;
+
+	it('is kept as one deduction for each partner, dated the day the amounts were credited', async () => {
+		const { service, store, templates } = build({ deductions: [] });
+		const ref = {
+			setCode: 'RS-TDS',
+			version: 3,
+			entry: 1,
+			key: 'partner_payments',
+			code: '194T',
+			from: '2025-04-01',
+		};
+		templates.tdsSectionsOn.mockResolvedValue([
+			{ entry: { ...SECTION, code: '393' }, duty: { liable: true, basis: 'always' }, ref: null },
+			{ entry: SECTION, duty: { liable: true, basis: 'always' }, ref },
+		] as never);
+		await service.keepForPartners(taken(), undone, context);
+		expect(store.deductions).toHaveBeenCalledWith('2027-03-31', '2027-03-31', context);
+		expect(store.insertDeduction.mock.calls).toEqual([
+			[
+				{
+					id: expect.stringMatching(/^tds_[0-9a-f-]{36}$/),
+					date: '2027-03-31',
+					supplierId: 'prt_1',
+					partyName: 'Rina Das',
+					partyPan: 'ABCPA1111A',
+					...SECTION,
+					baseINR: 120_000,
+					amountINR: 12_000,
+					noPan: false,
+					source: { type: 'partnerShare', id: '2026-27:2:prt_1', number: '2026-27' },
+					challanId: null,
+					reversed: false,
+					rule: ref,
+					createdAt: undone.at,
+					createdBy: 'adm_owner',
+				},
+				context,
+			],
+		]);
+		expect(store.claimMonth).toHaveBeenCalledExactlyOnceWith('2027-03', '194T', context);
+		expect(store.markReversed).not.toHaveBeenCalled();
+	});
+
+	it('is left as it stands, challan and all, when the year is posted again with the same figures', async () => {
+		const { service, store } = build({
+			deductions: [
+				kept('tds_same', { challanId: 'tdc_1' }),
+				// A supplier's of the same day, and one taken back before, are none of its business.
+				deduction('tds_supplier', '2027-03-31'),
+				kept('tds_gone', { amountINR: 9_000, reversed: true }),
+			],
+		});
+		await service.keepForPartners(taken(), undone, context);
+		expect(store.markReversed).not.toHaveBeenCalled();
+		expect(store.insertDeduction).not.toHaveBeenCalled();
+		expect(store.claimMonth).not.toHaveBeenCalled();
+	});
+
+	it('takes back what reads otherwise now, keeps the new one, and matches the month’s challans again', async () => {
+		const { service, store } = build({
+			deductions: [
+				kept('tds_old', { amountINR: 9_000, baseINR: 90_000 }),
+				kept('tds_left', { supplierId: 'prt_2' }),
+			],
+		});
+		await service.keepForPartners(taken(), undone, context);
+		expect(store.markReversed.mock.calls).toEqual([
+			['tds_old', undone, context],
+			['tds_left', undone, context],
+		]);
+		expect(store.insertDeduction.mock.calls.map(([d]) => [d.supplierId, d.amountINR, d.source.id])).toEqual([
+			['prt_1', 12_000, '2026-27:2:prt_1'],
+		]);
+		// No entry to name: the deduction stands without one, and is listed as such.
+		expect(store.insertDeduction.mock.calls[0]?.[0]).not.toHaveProperty('rule');
+		expect(store.claimMonth).toHaveBeenCalledExactlyOnceWith('2027-03', '194T', context);
+		// The profit kept in the business instead: nothing is taken from a partner any more.
+		const none = build({ deductions: [kept('tds_old')] });
+		await none.service.keepForPartners(taken({ section: null }), undone, context);
+		expect(none.store.markReversed).toHaveBeenCalledExactlyOnceWith('tds_old', undone, context);
+		expect(none.store.insertDeduction).not.toHaveBeenCalled();
+	});
+
+	it('is paid by its own challan, from the ledger the closing holds it on', async () => {
+		const { service, ledger, store } = build({ deductions: [kept('tds_1')] });
+		const challan = await service.challan(
+			{
+				month: '2027-03',
+				code: '194T',
+				amountINR: 12_000,
+				paidOn: '2027-04-25',
+				cin: '0510308-25042027-00007',
+				paidFromLedgerId: 'led_hdfc',
+			},
+			owner,
+			new Date('2027-04-25T06:00:00.000Z'),
+		);
+		expect(ledger.post.mock.calls[0]?.[0]).toMatchObject({
+			lines: [
+				{ ledger: { role: 'tds_payable_partners' }, debitPaise: 1_200_000, locationId: 'loc_bar' },
+				{ ledger: { id: 'led_hdfc' }, creditPaise: 1_200_000, locationId: 'loc_bar' },
+			],
+		});
+		expect(store.tieChallan).toHaveBeenCalledWith(['tds_1'], challan.id, { session: 'tx' });
 	});
 });
 
@@ -710,7 +859,7 @@ describe('TDS payable and its challans (B3)', () => {
 				({
 					[TDS_DUE_RULE_SET]: TDS_DUE_DATES_V2.entries,
 					'RS-TDS-CHALLANS': TDS_CHALLAN_LINES.entries,
-				})[code] ?? TDS_SECTIONS_V4.entries,
+				})[code] ?? TDS_SECTIONS_V5.entries,
 		);
 		const rows = (await service.payable()).filter((r) => r.deductedINR > 0);
 		expect(rows.map((r) => [r.month, r.line?.code ?? r.code, r.deductedINR, r.dueOn])).toEqual([
@@ -746,7 +895,8 @@ describe('TDS payable and its challans (B3)', () => {
 			cin: '0510308-05122026-00007',
 			paidFromLedgerId: 'led_hdfc',
 		};
-		const challan = await service.challan(write, owner);
+		// Recorded on 26 December, 21 days after it was paid.
+		const challan = await service.challan(write, owner, new Date('2026-12-26T06:00:00.000Z'));
 		expect(challan).toMatchObject({ ...write, voucherId: 'jv_challan', createdBy: 'adm_owner' });
 		expect(challan.id).toMatch(/^tdc_[0-9a-f-]{36}$/);
 		expect(ledger.post).toHaveBeenCalledWith(
@@ -760,6 +910,7 @@ describe('TDS payable and its challans (B3)', () => {
 				],
 				source: { type: 'tdsChallan', id: challan.id, number: '0510308-05122026-00007' },
 				idempotencyKey: `tdsChallan:${challan.id}`,
+				stamp: { date: '2026-12-05', keyedLate: 21, kind: 'money' },
 				mayPostWhenClosed: false,
 			},
 			{ session: 'tx' },
@@ -769,9 +920,31 @@ describe('TDS payable and its challans (B3)', () => {
 		// Audit 2, C-12: the month's deduction it pays carries its challan, for the 26Q.
 		expect(store.tieChallan).toHaveBeenCalledWith(['tds_1'], challan.id, { session: 'tx' });
 		expect(store.deductions).toHaveBeenCalledWith('2026-11-01', '2026-11-31');
-		expect(log.append).toHaveBeenCalledWith('adm_owner', 'tds.challan.record', 'tdsChallan', challan.id, [
-			{ field: 'amount', before: null, after: 2_000 },
-		]);
+		expect(log.append).toHaveBeenCalledWith(
+			'adm_owner',
+			'tds.challan.record',
+			'tdsChallan',
+			challan.id,
+			[{ field: 'amount', before: null, after: 2_000 }],
+			{},
+			{ session: 'tx' },
+		);
+	});
+
+	it('books a challan paid in a shut month on the first open day accepted; the challan keeps the day it was paid', async () => {
+		const { service, store, ledger } = build();
+		const write = {
+			month: '2026-11',
+			code: '194-I',
+			amountINR: 2_000,
+			paidOn: '2026-12-05',
+			cin: '0510308-05122026-00007',
+			paidFromLedgerId: 'led_hdfc',
+		};
+		const challan = await service.challan({ ...write, bookOn: '2027-01-01' }, owner);
+		expect(ledger.post.mock.calls[0]?.[0]).toMatchObject({ date: '2026-12-05', late: { bookOn: '2027-01-01' } });
+		expect(challan).toMatchObject(write);
+		expect(store.insertChallan.mock.calls[0]?.[0]).not.toHaveProperty('bookOn');
 	});
 
 	it('refuses a challan paid from a ledger that isn’t a bank, or with no location to book it, and posts as no one unsigned', async () => {
@@ -814,6 +987,10 @@ describe('TDS payable and its challans (B3)', () => {
 			expect(ledger.post).not.toHaveBeenCalled();
 		}
 		const now = new Date('2026-12-04T18:29:00.000Z');
+		// The month after the running one has no tax yet, whatever day it is paid.
+		await expect(build().service.challan({ ...write, month: '2027-01' }, owner, now)).rejects.toMatchObject(
+			dayRefusal('date_after_today'),
+		);
 		expect(
 			await build()
 				.service.challan(write, owner, now)
@@ -964,7 +1141,7 @@ describe('the TDS routes (B2, B3)', () => {
 					(...args: unknown[]) => [name, ...args],
 			},
 		);
-		const c = new TdsController(tds as never);
+		const c = new TdsController(tds as never, {} as never);
 		const quote = { key: 'rent_building', baseINR: 20_000, supplierId: 'sup_landlord', day: '2026-11-20' };
 		const write = {
 			month: '2026-11',
@@ -992,8 +1169,8 @@ describe('the TDS routes (B2, B3)', () => {
 			['challan', write, owner],
 			['quarter', '2026-Q3'],
 			['receivables', '2026-10-01', '2026-12-31'],
-			['markIn26as', 'tdsr_1', true, '2026-12-02', (owner as { userId: string }).userId],
-			['markIn26as', 'tdsr_1', false, null, null],
+			['markIn26as', 'tdsr_1', { in26as: true, on: '2026-12-02' }, owner],
+			['markIn26as', 'tdsr_1', { in26as: false, on: null }, undefined],
 			['importStatement', { fileName: '26as.txt', content: 'x' }, (owner as { userId: string }).userId],
 			['importStatement', { fileName: 'ais.csv', content: 'y' }, null],
 		]);
@@ -1030,12 +1207,53 @@ describe('TDS customers deducted from us (brief 26 revision 10, H7)', () => {
 		const { service, store, log } = build();
 		expect(await service.receivables('2026-10-01', '2026-12-31')).toEqual(['receivable']);
 		expect(store.receivables).toHaveBeenCalledWith('2026-10-01', '2026-12-31');
-		expect(await service.markIn26as('tdsr_1', true, '2026-12-02', 'adm_1')).toEqual({ id: 'tdsr_1', in26as: true });
-		expect(store.markIn26as).toHaveBeenCalledWith('tdsr_1', true, '2026-12-02');
-		expect(log.append).toHaveBeenCalledWith('adm_1', 'tds.receivable.in26as', 'tdsReceivable', 'tdsr_1', [], {
+		const now = new Date('2026-12-04T06:00:00.000Z');
+		expect(await service.markIn26as('tdsr_1', { in26as: true, on: '2026-12-02' }, owner, now)).toEqual({
+			id: 'tdsr_1',
 			in26as: true,
 		});
-		await expect(service.markIn26as('gone', true, null, null)).rejects.toThrow('tds_receivable_unknown');
+		expect(store.markIn26as).toHaveBeenCalledWith('tdsr_1', true, '2026-12-02', { session: 'tx' });
+		expect(log.append).toHaveBeenCalledWith(
+			(owner as { userId: string }).userId,
+			'tds.receivable.in26as',
+			'tdsReceivable',
+			'tdsr_1',
+			[],
+			expect.objectContaining({ in26as: true }),
+			{ session: 'tx' },
+		);
+		// Unticked, and ticked with no day: nothing to judge.
+		await service.markIn26as('tdsr_1', { in26as: false, on: null }, undefined, now);
+		await service.markIn26as('tdsr_1', { in26as: true, on: null }, undefined, now);
+		expect(log.append).toHaveBeenLastCalledWith(
+			null,
+			'tds.receivable.in26as',
+			'tdsReceivable',
+			'tdsr_1',
+			[],
+			{
+				in26as: true,
+			},
+			{ session: 'tx' },
+		);
+		await expect(service.markIn26as('gone', { in26as: true, on: null }, owner, now)).rejects.toThrow(
+			'tds_receivable_unknown',
+		);
+	});
+
+	it('a tick is dated from the day of the deduction to today', async () => {
+		const { service, store } = build();
+		const now = new Date('2026-12-04T06:00:00.000Z');
+		const tick = (on: string) => service.markIn26as('tdsr_1', { in26as: true, on }, owner, now);
+		await expect(tick('2026-11-11')).rejects.toMatchObject(dayRefusal('date_before_event'));
+		await expect(tick('2026-12-05')).rejects.toMatchObject(dayRefusal('date_after_today'));
+		expect(store.markIn26as).not.toHaveBeenCalled();
+		for (const on of ['2026-11-12', '2026-12-04']) await tick(on);
+		expect(store.markIn26as).toHaveBeenCalledTimes(2);
+		// Kept before the rule: the same day again is no new day.
+		store.receivable.mockResolvedValueOnce({ id: 'tdsr_1', date: '2026-11-12', in26asOn: '2026-11-01' } as never);
+		await tick('2026-11-01');
+		expect(store.markIn26as).toHaveBeenLastCalledWith('tdsr_1', true, '2026-11-01', { session: 'tx' });
 	});
 
 	const receivable = (id: string, over: Record<string, unknown> = {}) => ({
@@ -1070,7 +1288,7 @@ describe('TDS customers deducted from us (brief 26 revision 10, H7)', () => {
 			new Date('2027-02-01T06:00:00.000Z'),
 		);
 		expect(store.receivables).toHaveBeenCalledWith('2026-10-01', '2027-03-31');
-		expect(store.markIn26as).toHaveBeenCalledWith('tdsr_1', true, '2027-02-01');
+		expect(store.markIn26as).toHaveBeenCalledWith('tdsr_1', true, '2027-02-01', { session: 'tx' });
 		expect(store.markIn26as).toHaveBeenCalledTimes(1);
 		expect(result).toEqual({
 			format: '26as',
@@ -1107,6 +1325,8 @@ describe('TDS customers deducted from us (brief 26 revision 10, H7)', () => {
 				rows: 2,
 				ticked: 1,
 			},
+			// In the step of the ticks: a file half ticked, or ticked with no line, is never kept.
+			{ session: 'tx' },
 		);
 	});
 
@@ -1121,6 +1341,25 @@ describe('TDS customers deducted from us (brief 26 revision 10, H7)', () => {
 		);
 		expect(empty).toEqual({ format: '26as', rows: 0, ticked: [], missed: [] });
 		expect(store.receivables).not.toHaveBeenCalled();
+		// A line that lists a deduction but can't be read is counted and named by its place in the file.
+		const unread = await service.importStatement(
+			{
+				fileName: '26as.txt',
+				content: FORM_26AS.replace(/^\^1\^.*$/m, '^1^194Q^12-Nov-26^F^^-^50000.00^50.00^'),
+			},
+			null,
+		);
+		expect([unread.rows, unread.missed.map((row) => row.reason)]).toEqual([2, ['not_final', 'unreadable']]);
+		expect(unread.missed[1]).toEqual({
+			deductor: 'BHARAT WEAVES PRIVATE LIMITED',
+			tan: 'CALB12345C',
+			section: '194Q',
+			date: null,
+			taxINR: 50,
+			status: 'F',
+			reason: 'unreadable',
+			line: 3,
+		});
 	});
 
 	it('takes a quarter as the calendar’s three months, February’s end in a leap year too', () => {

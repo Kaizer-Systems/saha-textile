@@ -1,4 +1,4 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { BadRequestException } from '@nestjs/common';
 import type { SearchTerm } from '@saha-textile/contracts';
 import { searchTermNameKey, termWords } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
@@ -8,6 +8,7 @@ import {
 	AdminStorefrontSettingsController,
 } from '../src/catalog/admin-search-terms.controller';
 import { CatalogService } from '../src/catalog/catalog.service';
+import { PickedCategories } from '../src/catalog/picked-categories';
 import { SearchTermsService } from '../src/catalog/search-terms.service';
 import {
 	SEARCH_VOCABULARY_MAX_AGE_MS,
@@ -35,7 +36,7 @@ const catalogue = [
 	product('prd_3', ['cat_sarees']),
 ];
 
-function setup(options: { audit?: boolean } = {}) {
+function setup(options: { audit?: boolean; picked?: PickedCategories; steps?: boolean } = {}) {
 	const stored = new Map<string, SearchTerm>();
 	const terms = {
 		list: vi.fn(async () => ({ items: [...stored.values()], total: stored.size, page: 1, pageSize: 20 })),
@@ -89,6 +90,9 @@ function setup(options: { audit?: boolean } = {}) {
 	};
 	const search = { updateSynonyms: vi.fn(async () => undefined) };
 	const audit = { append: vi.fn(async () => undefined) };
+	const transactions = {
+		withTransaction: vi.fn(async (work: (context: unknown) => Promise<unknown>) => work({ step: 1 })),
+	};
 	const cluster = clusterHarness();
 	const vocabulary = new SearchVocabularyService(
 		terms as never,
@@ -107,6 +111,9 @@ function setup(options: { audit?: boolean } = {}) {
 		vocabulary,
 		search as never,
 		options.audit === false ? null : (audit as never),
+		null,
+		options.picked,
+		options.steps === false ? null : (transactions as never),
 	);
 	return {
 		service,
@@ -150,6 +157,7 @@ describe('search words', () => {
 		expect(queued(outbox.request.mock.calls[0])).toEqual(['prd_1']);
 		expect(audit.append).toHaveBeenCalledWith(
 			expect.objectContaining({ action: 'catalog.search_term.save', actorUserId: 'admin_1' }),
+			{ step: 1 },
 		);
 	});
 
@@ -166,9 +174,15 @@ describe('search words', () => {
 		await expect(service.save(null, body({ categoryIds: ['nope'] }), null)).rejects.toBeInstanceOf(
 			BadRequestException,
 		);
-		await expect(service.save(null, body({ productIds: ['nope'] }), null)).rejects.toThrow('Unknown product');
-		await expect(service.save(null, body({ name: { bn: 'পুজো' } }), null)).rejects.toThrow('English');
-		await expect(service.save('missing', body(), null)).rejects.toBeInstanceOf(NotFoundException);
+		await expect(service.save(null, body({ productIds: ['nope'] }), null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'picked_product_not_found' }] },
+		});
+		await expect(service.save(null, body({ name: { bn: 'পুজো' } }), null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'english_name_needed' }] },
+		});
+		await expect(service.save('missing', body(), null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'search_word_not_found' }] },
+		});
 		expect(stored.size).toBe(0);
 		await expect(
 			service.save(null, body({ status: 'draft', name: { en: 'Puja' }, categoryIds: [] }), null),
@@ -248,7 +262,9 @@ describe('search words', () => {
 		]);
 		await service.remove(id, null);
 		expect(stored.size).toBe(0);
-		await expect(service.remove(id, null)).rejects.toBeInstanceOf(NotFoundException);
+		await expect(service.remove(id, null)).rejects.toMatchObject({
+			response: { issues: [{ code: 'search_word_not_found' }] },
+		});
 	});
 
 	it('logs, and does not throw, when the index cannot be refreshed', async () => {
@@ -297,26 +313,81 @@ describe('search word edges', () => {
 	});
 });
 
+/** "Show first" as the page's Save keeps it: made ready, then saved in the step. */
+async function showFirst(service: SearchTermsService, asked: { showFirstCategoryIds: string[] }, by: string | null) {
+	const change = await service.newShowFirst(asked);
+	if (change) await service.saveShowFirst(change, by, { step: 1 } as never);
+}
+
 describe('storefront settings › search', () => {
 	it('starts empty, saves the show-first categories and re-indexes the whole shop', async () => {
-		const { service, outbox, settings } = setup();
+		const { service, outbox, settings, products, vocabulary } = setup();
 		expect(await service.getSearchSettings()).toEqual({ showFirstCategoryIds: [] });
-		await service.saveSearchSettings({ showFirstCategoryIds: ['cat_sarees', 'cat_sarees'] }, 'admin_1');
-		expect(settings.set).toHaveBeenCalledWith('storefront.search', { showFirstCategoryIds: ['cat_sarees'] });
+		const asked = { showFirstCategoryIds: ['cat_sarees', 'cat_sarees'] };
+		await showFirst(service, asked, 'admin_1');
+		expect(settings.set).toHaveBeenCalledWith(
+			'storefront.search',
+			{ showFirstCategoryIds: ['cat_sarees'] },
+			{ step: 1 },
+		);
 		expect(queued(outbox.request.mock.calls[0])).toEqual(['prd_1', 'prd_2', 'prd_3']);
 		expect(await service.getSearchSettings()).toEqual({ showFirstCategoryIds: ['cat_sarees'] });
-		await expect(service.saveSearchSettings({ showFirstCategoryIds: ['nope'] }, null)).rejects.toThrow(
-			'Unknown category',
-		);
+		await expect(service.newShowFirst({ showFirstCategoryIds: ['nope'] })).rejects.toMatchObject({
+			response: { issues: [{ code: 'picked_category_not_found' }] },
+		});
+		// A list that stays as it is asks nothing of the shop's products.
+		products.list.mockClear();
+		expect(await service.newShowFirst(asked)).toBeNull();
+		expect(products.list).not.toHaveBeenCalled();
+		// Every copy of the API reads the order again.
+		const again = vi.spyOn(vocabulary, 'invalidate');
+		service.showFirstSaved();
+		expect(again).toHaveBeenCalledOnce();
 	});
 
-	it('keeps the saved settings and logs when the shop cannot be queued for re-indexing', async () => {
-		const { service, outbox, settings } = setup();
-		outbox.request.mockRejectedValueOnce(new Error('down'));
-		await expect(service.saveSearchSettings({ showFirstCategoryIds: ['cat_suits'] }, null)).resolves.toEqual({
+	it('refuses a category deleted at the very moment of the save, in a word and in “Show first”', async () => {
+		const step = { withTransaction: <T>(work: (context: never) => Promise<T>) => work({ step: 1 } as never) };
+		const { service, stored, settings, outbox } = setup({
+			picked: new PickedCategories({ hold: async () => [] }, step),
+		});
+		const gone = { response: { issues: [{ code: 'picked_category_not_found', path: 'categoryIds' }] } };
+		await expect(service.save(null, body(), null)).rejects.toMatchObject(gone);
+		await expect(showFirst(service, { showFirstCategoryIds: ['cat_suits'] }, null)).rejects.toMatchObject(gone);
+		expect(stored.size).toBe(0);
+		expect(settings.set).not.toHaveBeenCalled();
+		expect(outbox.request).not.toHaveBeenCalled();
+	});
+
+	it('saves a word made by hand, without a database behind it', async () => {
+		const { service, stored, outbox } = setup({ steps: false });
+		await service.save(null, body(), null);
+		expect(stored.size).toBe(1);
+		expect(outbox.request).toHaveBeenCalledTimes(1);
+	});
+
+	it('lets go of a category that was deleted earlier, in a word and in “Show first”, and refuses one newly picked', async () => {
+		const { service, stored, settings } = setup();
+		const { id } = await service.save(null, body(), 'admin_1');
+		stored.set(id, { ...(stored.get(id) as SearchTerm), categoryIds: ['cat_gone', 'cat_red_white'] });
+		const again = (...categoryIds: string[]) => service.save(id, body({ categoryIds, revision: 1 }), null);
+		await expect(again('cat_gone', 'nope')).rejects.toMatchObject({
+			response: { issues: [{ code: 'picked_category_not_found', path: 'categoryIds' }] },
+		});
+		await again('cat_gone', 'cat_red_white');
+		expect(stored.get(id)?.categoryIds).toEqual(['cat_red_white']);
+		await settings.set('storefront.search', { showFirstCategoryIds: ['cat_gone', 'cat_suits'] });
+		expect((await service.newShowFirst({ showFirstCategoryIds: ['cat_gone', 'cat_suits'] }))?.settings).toEqual({
 			showFirstCategoryIds: ['cat_suits'],
 		});
-		expect(settings.set).toHaveBeenCalledWith('storefront.search', { showFirstCategoryIds: ['cat_suits'] });
+	});
+
+	it('is not saved when its products cannot be asked for: a word or the order would never reach search', async () => {
+		const { service, outbox, search, audit } = setup();
+		outbox.request.mockRejectedValue(new Error('down'));
+		await expect(showFirst(service, { showFirstCategoryIds: ['cat_suits'] }, null)).rejects.toThrow('down');
+		await expect(service.save(null, body(), null)).rejects.toThrow('down');
+		expect(audit.append).not.toHaveBeenCalled();
+		expect(search.updateSynonyms).not.toHaveBeenCalled();
 	});
 });
 
@@ -328,8 +399,6 @@ describe('search word routes', () => {
 			save: vi.fn(async () => 'saved'),
 			setStatus: vi.fn(async () => 'status'),
 			remove: vi.fn(async () => undefined),
-			getSearchSettings: vi.fn(async () => 'settings'),
-			saveSearchSettings: vi.fn(async () => 'saved settings'),
 		};
 		const terms = new AdminSearchTermsController(service as never);
 		const admin = { userId: 'a1' } as never;
@@ -341,14 +410,11 @@ describe('search word routes', () => {
 		expect(await terms.status({ ids: ['t1'], status: 'live' }, admin)).toBe('status');
 		await terms.remove('t1', admin);
 		expect(service.remove).toHaveBeenCalledWith('t1', 'a1');
-		const share = { get: vi.fn(async () => 'share'), save: vi.fn(async () => 'saved share') };
-		const settings = new AdminStorefrontSettingsController(service as never, share as never);
-		expect(await settings.search()).toBe('settings');
-		expect(await settings.saveSearch({ showFirstCategoryIds: [] }, admin)).toBe('saved settings');
-		expect(await settings.sharing()).toBe('share');
-		const sharing = { onProductPages: true, xHandle: '', hashtags: true, apps: [] };
-		expect(await settings.saveSharing(sharing, admin)).toBe('saved share');
-		expect(share.save).toHaveBeenCalledWith(sharing, 'a1');
+		const settings = { view: vi.fn(async () => 'settings'), save: vi.fn(async () => 'saved settings') };
+		const page = new AdminStorefrontSettingsController(settings as never);
+		expect(await page.view()).toBe('settings');
+		expect(await page.save({} as never, admin)).toBe('saved settings');
+		expect(settings.save).toHaveBeenCalledWith({}, 'a1');
 	});
 });
 

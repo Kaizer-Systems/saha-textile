@@ -2,7 +2,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 
 import { AdminApi, ensureBooksFrom, ensureShopDetails, gstinFor, type Json } from './business-setup';
 import { withDatabase } from './database';
-import { indianDay, pickDay } from './date-box';
+import { indianDay, pickDay, shownDay } from './date-box';
 import { ADMIN, ADMIN_STATE } from './support';
 
 /**
@@ -140,9 +140,9 @@ test.describe('A detail that papers carry changes', () => {
 		await expect(popup(page)).toContainText(supplier.is);
 		await expect(popup(page).locator('#chg_work tbody tr')).toHaveCount(2);
 		await expect(popup(page).locator('#chg_work tbody input:checked')).toHaveCount(0);
-		// Nothing is saved without the day.
-		await expect(saveIt(page)).toBeDisabled();
-		await pickDay(page, changedOn(page), indianDay());
+		// The day stands at today; the order that is sent already is asked about by itself, under the table.
+		await expect(changedOn(page)).toHaveValue(shownDay(indianDay()));
+		await expect(popup(page)).toContainText('The supplier has the older paper: send it again?');
 		await popup(page).locator('#chg_work tbody input').last().check();
 		await saveIt(page).click();
 		await expect(toast(page)).toBeVisible();

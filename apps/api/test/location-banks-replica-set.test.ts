@@ -5,11 +5,20 @@ import {
 	MongoBankRepository,
 	MongoLocationRepository,
 } from '@saha-textile/adapters-db-mongo';
-import { type BankAccount, BankAccountWrite, type Location, LocationUpdate } from '@saha-textile/contracts';
+import {
+	type BankAccount,
+	BankAccountWrite,
+	CashSettingsWrite,
+	type Location,
+	LocationUpdate,
+} from '@saha-textile/contracts';
+import { istDay } from '@saha-textile/core-domain';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
 import { BanksService } from '../src/banks/banks.service';
+import { CashService } from '../src/cash/cash.service';
+import { LedgerService } from '../src/ledger/ledger.service';
 import { LocationsService } from '../src/locations/locations.service';
 import { canRun, OWNER_ID, owner, service, shutDown } from './accuracy/boot';
 import { clerk } from './accuracy/clerk';
@@ -21,6 +30,7 @@ import { formKey, savesOnce } from './accuracy/saves-once';
 /**
  * A location and the bank accounts ticked on its form are one save, on two copies of the API over one database: the
  * location, the accounts and the line in the edit log for each are there, or nothing is. Two people's ticks both stand.
+ * A name that papers carry is asked about first, and reaches the location's cash boxes on its day.
  *
  *   node scripts/secrets/test-login.mjs run saha_textile_location_banks_test -- pnpm --filter @saha-textile/api exec vitest run test/location-banks-replica-set.test.ts
  */
@@ -60,7 +70,10 @@ describe.skipIf(!canRun())('a location saved with its bank accounts', { timeout:
 		);
 		current = (await accounts()).find(({ id }) => id !== savings.id) as BankAccount;
 	}, 300_000);
-	afterEach(() => vi.restoreAllMocks());
+	afterEach(() => {
+		vi.restoreAllMocks();
+		vi.useRealTimers();
+	});
 	afterAll(async () => {
 		await getMongoose().connection.dropDatabase();
 		await copies[1].close();
@@ -181,6 +194,90 @@ describe.skipIf(!canRun())('a location saved with its bank accounts', { timeout:
 		expect((await save(0, turned)).refusal?.code).toBe('stale_revision');
 		expect(await usedAt(id)).toEqual([savings.shortName]);
 	});
+
+	/** A cash box at the location, and the name its ledger has now. */
+	const boxAt = async (locationId: string) => {
+		const [cash, books] = [service(copies[0], CashService), service(copies[0], LedgerService)];
+		const { settings, boxes } = await cash.settingsView();
+		const box = {
+			...{ name: 'Counter till', locationId, kind: 'day_sheet', floatPaise: 0 },
+			...{ countedBy: 'cashier', reviewedBy: 'location_manager' },
+		};
+		await cash.saveSettings(
+			CashSettingsWrite.parse({ ...settings, expectedUpdatedAt: settings.updatedAt, boxes: [...boxes, box] }),
+			OWNER_ID,
+		);
+		const ledgerId = (await cash.settingsView()).boxes.find((each) => each.locationId === locationId)?.ledgerId;
+		return async () => (await books.chart()).ledgers.find(({ id }) => id === ledgerId)?.name;
+	};
+	/** An invoice the location issued three days ago, as the invoices and the register of numbers hold it. */
+	const paperAt = async (locationId: string) => {
+		const issuedAt = new Date(Date.now() - 3 * 86_400_000).toISOString();
+		const held = { number: `INV-${locationId}`, gstin: 'GSTIN-OF-THE-TEST', createdAt: issuedAt };
+		const day = issuedAt.slice(0, 10);
+		const { connection } = getMongoose();
+		await connection
+			.collection('taxInvoices')
+			.insertOne({ _id: held.number as never, ...held, date: day, locationId, status: 'issued' });
+		await connection.collection('issuedNumbers').insertOne({
+			_id: `reg_${held.number}` as never,
+			...held,
+			...{ series: 'taxInvoice', scope: held.gstin, year: 'a year of the test', count: made, day, issuedAt },
+			holder: { kind: 'taxInvoice', id: held.number },
+		});
+	};
+
+	it.each([
+		['from today', 0],
+		['from a later day', 5],
+	])(
+		'asks about its papers before anything is saved, then saves its name and its accounts: %s',
+		async (_when, days) => {
+			const { id, name } = saved(await add(0, form([current.id])));
+			const box = await boxAt(id);
+			const older = await opened(id);
+			saved(await (await opened(id))(0, {}, { phone: '1' }));
+			await paperAt(id);
+			const save = await opened(id);
+			const [turned, next] = [{ ticked: [savings.id], unticked: [current.id] }, `${name} Market`];
+			const all = async () => [await place(id), await usedAt(id), await box(), await lines()];
+			const before = await all();
+			const told = ({ status, refusal }: Answer) => [status, refusal?.code ?? null];
+			// An older copy is never asked about, and a question saves neither the name nor an account.
+			expect(told(await older(0, turned, { name: next }))).toEqual([409, 'stale_revision']);
+			expect(told(await save(0, turned, { name: next }))).toEqual([400, 'detail_change_needed']);
+			expect(await all()).toEqual(before);
+
+			const on = istDay(new Date(Date.now() + days * 86_400_000));
+			const change = { kind: 'day', on, reason: '', take: [], leave: [], putRight: [], sendAgain: [] };
+			const answered = { name: next, change };
+			// Stopped or refused at the accounts, its last part: the name and the cash box stay as they were too.
+			vi.spyOn(MongoBankRepository.prototype, 'save').mockRejectedValueOnce(new Error('the server stopped'));
+			expect((await save(0, turned, answered)).status).toBe(500);
+			vi.restoreAllMocks();
+			expect(told(await save(1, { ticked: ['bank_gone'] }, answered))).toEqual([400, 'bank_account_not_found']);
+			expect(await all()).toEqual(before);
+
+			saved(await save(1, turned, answered));
+			const shown = days ? name : next;
+			expect([(await place(id)).places?.at(-1)?.from, await usedAt(id)]).toEqual([on, [savings.shortName]]);
+			expect([(await service(copies[0], LocationsService).added(id)).name, await box()]).toEqual([
+				shown,
+				`Counter till · ${shown}`,
+			]);
+			// The same answer pressed again is an older copy: nothing twice.
+			const had = await lines();
+			expect(told(await save(0, turned, answered))).toEqual([409, 'stale_revision']);
+			expect(await lines()).toBe(had);
+			if (!days) return;
+			vi.useFakeTimers({ toFake: ['Date'], now: new Date(`${on}T06:00:00.000Z`) });
+			await service(copies[1], LocationsService).followNamesOnTheirDay();
+			expect([(await service(copies[0], LocationsService).added(id)).name, await box()]).toEqual([
+				next,
+				`Counter till · ${next}`,
+			]);
+		},
+	);
 
 	it('takes an account off a location with its line, or not at all', async () => {
 		const { id } = saved(await add(0, form([current.id])));

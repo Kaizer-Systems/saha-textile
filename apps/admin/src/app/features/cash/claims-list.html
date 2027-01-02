@@ -73,58 +73,79 @@
 					<label
 						class="form-label-title"
 						for="claim_staff"
+						id="claim_staff_label"
 					>
 						{{ 'cash_staff_member' | transloco }}
 					</label>
-					<select
-						class="form-select"
+					<select2
+						class="custom-select keep-case"
 						id="claim_staff"
-						[ngModel]="staff()"
-						(ngModelChange)="staff.set($event)"
+						ariaLabelledby="claim_staff_label"
+						[value]="staff()"
+						(update)="staff.set($any($event.value))"
 					>
-						<option value="">{{ 'cash_claim_mine' | transloco }}</option>
+						<ng-option
+							value=""
+							[label]="'cash_claim_mine' | transloco"
+						/>
 						@for (p of choices.data()?.staff ?? []; track p.id) {
-						<option [value]="p.id">{{ p.name }}</option>
+						<ng-option
+							[value]="p.id"
+							[label]="p.name"
+						/>
 						}
-					</select>
+					</select2>
 				</div>
 				}
 				<div class="col-md-6">
 					<label
 						class="form-label-title"
 						for="claim_location"
+						id="claim_location_label"
 					>
 						{{ 'location' | transloco }}
 					</label>
-					<select
-						class="form-select"
+					<select2
+						class="custom-select keep-case"
 						id="claim_location"
-						[ngModel]="location()"
-						(ngModelChange)="location.set($event)"
+						ariaLabelledby="claim_location_label"
+						[value]="location()"
+						(update)="location.set($any($event.value))"
 					>
 						@for (l of choices.data()?.locations ?? []; track l.id) {
-						<option [value]="l.id">{{ l.name }}</option>
+						<ng-option
+							[value]="l.id"
+							[label]="l.name"
+						/>
 						}
-					</select>
+					</select2>
 				</div>
 				<div [class]="choices.data()?.manager ? 'col-md-6 col-lg-5' : 'col-md-6'">
 					<label
 						class="form-label-title"
 						for="claim_head"
+						id="claim_head_label"
 					>
 						{{ 'cash_expense_head' | transloco }}
 					</label>
-					<select
-						class="form-select"
+					<select2
+						class="custom-select keep-case"
 						id="claim_head"
-						[ngModel]="head()"
-						(ngModelChange)="head.set($event)"
+						ariaLabelledby="claim_head_label"
+						[value]="head()"
+						(update)="head.set($any($event.value))"
 					>
-						<option value="">—</option>
+						<ng-option
+							value=""
+							label="—"
+						/>
 						@for (h of choices.data()?.heads ?? []; track h.id) {
-						<option [value]="h.id">{{ h.name }}</option>
+						<ng-option
+							[value]="h.id"
+							[label]="h.name"
+						/>
 						}
-					</select>
+					</select2>
 				</div>
 				<div class="col-md-6 col-lg-3">
 					<label

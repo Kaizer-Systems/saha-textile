@@ -1,6 +1,6 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import type { BankLine, MatchRule, TaxRuleEntry } from '@saha-textile/contracts';
+import type { AuditLog, BankLine, MatchRule, TaxRuleEntry } from '@saha-textile/contracts';
 import { GST_LAW, HSN_RATES } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -313,6 +313,8 @@ describe('the matching rules (BA10)', () => {
 			['rule_bank_charges', true],
 			['rule_interest', true],
 		]);
+		// A rule of the app's own nobody has changed yet has a copy too: the day it came with.
+		const untouched = (await service.rules()).find((r) => r.id === 'rule_bank_charges');
 		const changed = await service.saveRule(
 			{
 				id: 'rule_bank_charges',
@@ -323,6 +325,7 @@ describe('the matching rules (BA10)', () => {
 				gstPercent: 18,
 				gateway: null,
 				on: false,
+				expectedUpdatedAt: untouched?.updatedAt ?? null,
 			},
 			poster,
 			new Date(at),
@@ -346,6 +349,7 @@ describe('the matching rules (BA10)', () => {
 				gstPercent: null,
 				gateway: null,
 				on: true,
+				expectedUpdatedAt: null,
 			},
 			undefined,
 		);
@@ -353,7 +357,18 @@ describe('the matching rules (BA10)', () => {
 		// The second answer to a rule that was added.
 		expect(await service.rule(added.id)).toEqual(added);
 		await expect(service.rule('mr_nope')).rejects.toMatchObject({ status: 404 });
-		const again = await service.saveRule({ ...added, words: ['CASH DEPOSIT'] }, poster);
+		const again = await service.saveRule(
+			{ ...added, words: ['CASH DEPOSIT'], expectedUpdatedAt: added.updatedAt },
+			poster,
+			new Date('2026-12-30T06:00:00Z'),
+		);
+		expect(again).not.toHaveProperty('expectedUpdatedAt');
+		// A form opened before that change is refused, and so is a save that names no copy of a rule there is.
+		for (const expectedUpdatedAt of [added.updatedAt, null])
+			await expect(
+				service.saveRule({ ...added, words: ['OLDER'], expectedUpdatedAt }, poster),
+			).rejects.toMatchObject({ status: 409, response: { issues: [{ code: 'stale_revision' }] } });
+		expect((await service.rule(added.id)).words).toEqual(['CASH DEPOSIT']);
 		expect([again.id, again.order]).toEqual([added.id, 5]);
 		expect((await service.rules()).map((r) => r.id).slice(-1)).toEqual([added.id]);
 		await expect(
@@ -367,6 +382,7 @@ describe('the matching rules (BA10)', () => {
 					gstPercent: null,
 					gateway: null,
 					on: true,
+					expectedUpdatedAt: null,
 				},
 				poster,
 			),
@@ -382,6 +398,7 @@ describe('the matching rules (BA10)', () => {
 					gstPercent: null,
 					gateway: null,
 					on: true,
+					expectedUpdatedAt: null,
 				},
 				poster,
 			),
@@ -451,7 +468,15 @@ describe('reconciling (BA7)', () => {
 		});
 		expect(posted).toEqual([]);
 		// A rule's rate is checked on the day it is saved; no rate, nothing to check.
-		const rule = { when: 'words', words: ['SMS'], onlyIn: false, then: 'bank_charge', gateway: null, on: true };
+		const rule = {
+			when: 'words',
+			words: ['SMS'],
+			onlyIn: false,
+			then: 'bank_charge',
+			gateway: null,
+			on: true,
+			expectedUpdatedAt: null,
+		};
 		await expect(
 			service.saveRule({ ...rule, gstPercent: 18 } as never, poster, new Date('2026-11-30T06:00:00Z')),
 		).rejects.toThrow(BadRequestException);
@@ -538,6 +563,45 @@ describe('reconciling (BA7)', () => {
 });
 
 describe('linking by hand and breaking a match (BA8)', () => {
+	it('turns the suggestion down with the link, and leaves it when the link is refused', async () => {
+		const cash = voucher('jv_cash', {
+			date: '2026-11-28',
+			narration: 'Cash deposited',
+			lines: [{ ledgerId: 'led_bank', debitPaise: 3_700_000, creditPaise: 0 }],
+		});
+		const { service, store, audit, repo } = build(LINES(), [...BOOKS, cash]);
+		const nila = (voucherIds: string[]) =>
+			service.link('bank_1', 'l_nila', { voucherIds, topUp: null, instead: period }, poster);
+		await expect(nila(['jv_upi'])).rejects.toMatchObject({
+			response: { message: 'bank_link_amount_differs:150000' },
+		});
+		expect([repo.saveLine.mock.calls, audit.mock.calls]).toEqual([[], []]);
+		expect(await nila(['jv_cash'])).toMatchObject({
+			status: 'accepted',
+			match: { voucherIds: ['jv_cash'], why: 'linked' },
+			rejectedKeys: ['jv_nila'],
+		});
+		expect(repo.saveLine).toHaveBeenCalledTimes(1);
+		const said = audit.mock.calls as unknown as [AuditLog, unknown][];
+		expect(said.map(([entry, context]) => [entry.action, entry.metadata, context])).toEqual([
+			['bank.line.reject', { turnedDown: 'jv_nila', why: 'amount_party' }, { session: 'tx' }],
+			['bank.line.accept', { voucherIds: ['jv_cash'], why: 'linked' }, { session: 'tx' }],
+		]);
+		// Money paid to a gateway instead of the bank charges suggested: the rule is turned down with it.
+		await service.link('bank_1', 'l_sms', { voucherIds: [], topUp: 'paypal', instead: period }, poster);
+		expect(store.get('l_sms')?.rejectedKeys).toEqual(['rule_bank_charges']);
+	});
+
+	it('turns nothing down when the line is linked to the suggestion itself, or has none any more', async () => {
+		const { service, store } = build(LINES(), BOOKS);
+		await service.link('bank_1', 'l_nila', { voucherIds: ['jv_nila'], topUp: null, instead: period }, poster);
+		await service.link('bank_1', 'l_nadia', { voucherIds: [], topUp: 'paypal', instead: period }, poster);
+		expect(['l_nila', 'l_nadia'].map((id) => [store.get(id)?.status, store.get(id)?.rejectedKeys])).toEqual([
+			['accepted', []],
+			['accepted', []],
+		]);
+	});
+
 	it('links a line to entries that come to its amount, never one already held, and breaks a match again', async () => {
 		const { service, store } = build(LINES(), BOOKS);
 		const refusal = (code: string) => ({ response: { message: code } });

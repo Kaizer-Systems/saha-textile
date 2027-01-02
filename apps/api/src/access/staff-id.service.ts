@@ -1,6 +1,6 @@
 import { randomInt } from 'node:crypto';
 
-import { Inject, Injectable } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable } from '@nestjs/common';
 import {
 	STAFF_ID_TRIES,
 	staffIdCandidate,
@@ -8,7 +8,7 @@ import {
 	type StaffIdReservationRepository,
 } from '@saha-textile/core-domain';
 
-import { domainRefusal } from '../auth/domain-refusal';
+import { codedRefusal } from '../common/coded-refusal';
 import { STAFF_ID_RESERVATION_REPOSITORY } from './access.tokens';
 
 /**
@@ -34,9 +34,12 @@ export class StaffIdService {
 	}): Promise<string> {
 		const letters = staffIdLetters(input.firstName, input.surname);
 		if (!letters)
-			throw domainRefusal(
-				'staff_id_needs_english_name',
-				'Type the first name and surname in English letters: the staff ID is made from them.',
+			throw new BadRequestException(
+				codedRefusal(
+					'staff_id_needs_english_name',
+					'Type the first name and surname in English letters: the staff ID is made from them.',
+					'name',
+				),
 			);
 		for (let attempt = 0; attempt < STAFF_ID_TRIES; attempt += 1) {
 			const staffId = staffIdCandidate(letters, randomInt);
@@ -49,6 +52,8 @@ export class StaffIdService {
 			});
 			if (claimed) return staffId;
 		}
-		throw domainRefusal('staff_id_unavailable', 'A staff ID could not be made just now. Please try again.');
+		throw new BadRequestException(
+			codedRefusal('staff_id_unavailable', 'A staff ID could not be made just now. Please try again.', 'name'),
+		);
 	}
 }

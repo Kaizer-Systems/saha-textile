@@ -36,6 +36,7 @@ import {
 	checkReviewPhotos,
 	discardReviewPhotos,
 	openReviewPhotos,
+	orderBrought,
 	publicReviewerName,
 	reviewPhotoSlug,
 	showReviewPhotos,
@@ -238,7 +239,7 @@ export class ReviewsService {
 			order &&
 			order.userId === customerId &&
 			REVIEWABLE_ORDER_STATUSES.has(order.status) &&
-			order.lines.some((line) => line.productId === request.productId);
+			orderBrought(order.lines, request.productId);
 		if (!bought)
 			throw mediaRefusal(HttpStatus.FORBIDDEN, 'not_a_verified_buyer', 'Only a delivered order can be reviewed.');
 

@@ -9,6 +9,9 @@ export type WaitingMessageKind =
 	| 'contact_change'
 	| 'newsletter_confirm'
 	| 'question_answer'
+	| 'payment_request'
+	| 'gift_card'
+	| 'invoice'
 	/** Work for the image worker, which Redis takes to it. */
 	| 'media_job';
 
@@ -57,4 +60,6 @@ export interface WaitingMessageRepository {
 	couldNot(id: string): Promise<number>;
 	/** Sent, or nothing left to send. */
 	remove(id: string): Promise<void>;
+	/** Which of these still wait to be sent. */
+	stillWaiting(ids: readonly string[]): Promise<string[]>;
 }

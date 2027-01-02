@@ -431,6 +431,21 @@ describe('a supplier’s credit note undone (NB-01)', () => {
 	});
 });
 
+describe('whether paying a bill sends money abroad (F-12)', () => {
+	it('is read from the supplier’s own record, whatever the bill’s currency or state', async () => {
+		const read = async (supplier: object | null, status: 'draft' | 'posted') =>
+			(
+				await build({
+					bill: stored({ status }),
+					parts: { suppliers: { findById: async () => supplier } },
+				}).service.read('eb_1')
+			).supplierAbroad;
+		const abroad = { ...SUPPLIER, gstin: null, abroad: { countryCode: 'US', currency: 'INR' } };
+		expect([await read(abroad, 'posted'), await read(abroad, 'draft')]).toEqual([true, true]);
+		expect([await read(SUPPLIER, 'posted'), await read(null, 'posted')]).toEqual([false, false]);
+	});
+});
+
 describe('a bill as its page reads it (A-21)', () => {
 	const booked = async (vouchers: Record<string, object>, bill = stored()) => {
 		const s = build({ bill });

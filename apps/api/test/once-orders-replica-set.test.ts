@@ -2,11 +2,13 @@ import { resolve } from 'node:path';
 
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import {
+	AuditLogModel,
 	CategoryModel,
 	CustomerModel,
 	getMongoose,
 	LocationStockModel,
 	MongoAdminOrderRepository,
+	MongoCustomerRepository,
 	MongoInventoryCostLayerRepository,
 	MongoOrderPaymentRepository,
 	MongoPaymentDisputeRepository,
@@ -17,6 +19,7 @@ import {
 } from '@saha-textile/adapters-db-mongo';
 import {
 	AdminOrderCreate,
+	type AdminOrderDetail,
 	type CashBox,
 	CashSettingsWrite,
 	JournalVoucherWrite,
@@ -31,6 +34,7 @@ import {
 } from '@saha-textile/contracts';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
+import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
 import { AdminOrderCreateService } from '../src/admin-orders/admin-order-create.service';
 import { ledgersUnder } from '../src/cash/cash-books';
 import { CashService } from '../src/cash/cash.service';
@@ -38,7 +42,7 @@ import { PettyService } from '../src/cash/petty.service';
 import { PaymentDisputesController } from '../src/disputes/payment-disputes.controller';
 import { LedgerService } from '../src/ledger/ledger.service';
 import { canRun, count, gstin, key, OWNER_ID, owner, rs, service, shutDown } from './accuracy/boot';
-import { ask, copiesOn, signIn, type SignedIn } from './accuracy/over-http';
+import { type Answer, ask, copiesOn, signIn, type SignedIn } from './accuracy/over-http';
 import { formKey, type Save, savesOnce } from './accuracy/saves-once';
 import { ACTOR, TwoAccounts } from './accuracy/two-accounts';
 
@@ -322,6 +326,7 @@ describe.skipIf(!canRun())('saves of the order, cash, customer and business page
 				boxes: [box('Counter', 'day_sheet'), box('Petty', 'fixed_float')],
 				denominations: settings.denominations,
 				rules: settings.rules,
+				expectedUpdatedAt: settings.updatedAt,
 			}),
 			OWNER_ID,
 		);
@@ -649,4 +654,97 @@ describe.skipIf(!canRun())('saves of the order, cash, customer and business page
 			});
 		},
 	);
+
+	describe('an order with "Save to the customer’s addresses" ticked', () => {
+		/** A customer of their own for each test, and the checkout's form for them. */
+		const buyer = async () => {
+			const id = `cus_book_${next()}`;
+			const who = { email: `${id}@example.test`, displayName: 'Rina Das', status: 'active' };
+			await CustomerModel.create({ _id: id, ...who } as never);
+			return id;
+		};
+		const form = (customerId: string) => ({
+			cart: {
+				buyer: { kind: 'person', customerId },
+				currency: 'INR',
+				lines: [{ productId: 'p_1', variationId: 'v_1', quantity: 1 }],
+			},
+			delivery: { kind: 'new', address: HOME, saveAs: 'Home' },
+			billing: null,
+			couponCodes: [],
+			payment: { method: 'keepOpen' },
+			idempotencyKey: key(),
+		});
+		const place = (copy: 0 | 1, body: object) => ask(copies[copy], person, { url: '/admin/orders', body });
+		const idOf = ({ refusal, body }: Answer): string => {
+			expect(refusal).toBeNull();
+			return (body as AdminOrderDetail).order.id;
+		};
+		/** The customer's orders, the names of their saved addresses, and the edit log's lines about them. */
+		const standing = async (customerId: string) => {
+			const customer = await CustomerModel.findById(customerId).lean().exec();
+			return {
+				orders: await OrderModel.countDocuments({ 'buyer.customerId': customerId }),
+				addresses: ((customer?.addresses ?? []) as { label: string }[]).map(({ label }) => label),
+				lines: await AuditLogModel.countDocuments({
+					action: 'customer.address.add',
+					targetUserId: customerId,
+					actorUserId: OWNER_ID,
+				}),
+			};
+		};
+		const once = { orders: 1, addresses: ['Home'], lines: 1 };
+		const nothing = { orders: 0, addresses: [], lines: 0 };
+
+		it('saves the order and the address once for a form sent to two copies at the same moment', async () => {
+			for (let round = 0; round < 5; round += 1) {
+				const customerId = await buyer();
+				const body = form(customerId);
+				const both = await raceAtOnce(2, (copy) => place(copy as 0 | 1, body));
+				const ids = both.map((run) => (run.ok ? idOf(run.value) : Promise.reject(run.error as Error)));
+				expect(new Set(await Promise.all(ids)).size).toBe(1);
+				expect(await standing(customerId)).toEqual(once);
+			}
+		});
+
+		it('saves neither when it stops between the two, and both when the form is sent again', async () => {
+			const book = MongoCustomerRepository.prototype;
+			const add = book.addAddress;
+			const stops: ReadonlyArray<typeof add> = [
+				// After the order, before its address; and right after the address.
+				() => Promise.reject(new Error('the server stopped')),
+				async function (this: MongoCustomerRepository, ...row) {
+					await add.apply(this, row);
+					throw new Error('the server stopped');
+				},
+			];
+			for (const stop of stops) {
+				const customerId = await buyer();
+				const body = form(customerId);
+				const stopped = vi.spyOn(book, 'addAddress').mockImplementationOnce(stop);
+				expect((await place(0, body)).status).toBe(500);
+				expect(stopped).toHaveBeenCalledOnce();
+				stopped.mockRestore();
+				expect(await standing(customerId)).toEqual(nothing);
+				idOf(await place(1, body));
+				expect(await standing(customerId)).toEqual(once);
+			}
+		});
+
+		it('adds nothing when the form is sent again after its answer got lost', async () => {
+			const customerId = await buyer();
+			const body = form(customerId);
+			const id = idOf(await place(0, body));
+			for (const copy of [1, 0] as const) expect(idOf(await place(copy, body))).toBe(id);
+			expect(await standing(customerId)).toEqual(once);
+		});
+
+		it('keeps one address of two orders placed at the same moment for the same place', async () => {
+			const customerId = await buyer();
+			const both = await raceAtOnce(2, (copy) => place(copy as 0 | 1, form(customerId)));
+			const ids = both.map((run) => (run.ok ? idOf(run.value) : Promise.reject(run.error as Error)));
+			expect(new Set(await Promise.all(ids)).size).toBe(2);
+			expect(await standing(customerId)).toEqual({ ...once, orders: 2 });
+		});
+	});
 });

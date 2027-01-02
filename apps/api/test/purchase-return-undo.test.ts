@@ -494,13 +494,13 @@ describe('cancelling a sent purchase return (B7-ED5)', () => {
 		expect(String(claim.audit[0]!['text'])).not.toContain('Stock');
 		const unplaced = setup({ doc: { kind: 'short_supply', locationId: null } });
 		expect((await unplaced.service.undo('pr_1', write(), unplaced.owner)).cancellation?.locationId).toBeNull();
-		const checked = setup({ doc: { origin: 'goods_check', purchaseEntryNumber: null }, outbox: 'fails' });
+		const checked = setup({ doc: { origin: 'goods_check', purchaseEntryNumber: null } });
 		await checked.service.undo('pr_1', write(), checked.owner);
 		expect(checked.moves).toEqual([]);
 		expect(String(checked.audit[0]!['text'])).toContain('the bill');
-		// A search queue that fails never fails the undo.
+		// The request to read the products for the search again is part of the undo's own step.
 		const down = setup({ outbox: 'fails' });
-		await expect(down.service.undo('pr_1', write(), down.owner)).resolves.toMatchObject({ status: 'cancelled' });
+		await expect(down.service.undo('pr_1', write(), down.owner)).rejects.toThrow('queue down');
 		const quiet = setup({ outbox: 'none' });
 		await expect(quiet.service.undo('pr_1', write(), quiet.owner)).resolves.toMatchObject({ status: 'cancelled' });
 	});

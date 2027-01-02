@@ -253,3 +253,9 @@ terms row, both offer switches when ticked, and the password when one was typed.
 
 A changed email or mobile turns that channel's offers off in the same transaction as the change (the yes named the old
 address). A blocked or deleted account turns both off.
+
+A yes counts for the address it was given for. Account › Notifications sends the address its row shows, and a yes holds
+the customer's own row in its step, so an address changed at the same moment meets it: a yes saved first is turned off by
+the change, and one that comes second saves nothing. The row then shows the new address with its switch as it stands. An
+Undo is refused as `offers_undo_stale`, Turn back on as `offers_link_invalid`, a newsletter confirmation as
+`newsletter_link_invalid`, and the newsletter box of a signed-in customer as `offers_address_changed`.

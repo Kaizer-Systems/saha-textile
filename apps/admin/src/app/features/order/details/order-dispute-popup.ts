@@ -3,6 +3,7 @@ import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
@@ -50,6 +51,8 @@ export const RECOVERY_KINDS: readonly ChargebackRecoveryMethod[] = ['upi', 'card
 		PaymentMethodPickerComponent,
 		PaymentPlaceComponent,
 		TranslocoModule,
+		Select2,
+		Select2OptionDirective,
 	],
 })
 export class OrderDisputePopup {

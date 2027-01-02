@@ -82,6 +82,8 @@ The cookie lasts one year (`Path=/`, `SameSite=Lax`, `Secure` on HTTPS). A decis
 | `sw.js`                     | Lets the shop install as an app and keeps it up to date; holds no personal data | Until cleared               |
 | Google, Facebook            | Only on the sign-in pages, for those buttons                                    | Set by them                 |
 
+A guest's cart is kept 30 days. Once somebody has signed in, a cart that could not join their account yet is kept at most as long as the session's own cookies, and it goes with the browser's copy of their cart when the session ends, so the next person on that browser sees neither.
+
 The currency a shopper picks is strictly necessary: the switch could not work without it, so it is saved whatever the choice and a refusal does not delete it. The wishlist and compare cookies are necessary because the shopper creates them by pressing a button.
 
 ### Functional

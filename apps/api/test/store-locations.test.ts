@@ -202,8 +202,11 @@ describe('StoreLocationsAdminService', () => {
 	it('updates a store in place, keeping its order', async () => {
 		const { id } = await h.admin.create(body(), null);
 		await h.admin.create(body(), null);
+		// The map position stays as it was when the form doesn't name one.
+		const at = { lat: 22.72, lng: 88.48 };
+		await h.admin.update(id, h.edited(id, { geo: at }), 'admin_2');
 		await h.admin.update(id, h.edited(id, { landmark: {} }), 'admin_2');
-		expect(h.stores.get(id)).toMatchObject({ landmark: {}, displayOrder: 0 });
+		expect(h.stores.get(id)).toMatchObject({ landmark: {}, displayOrder: 0, geo: at });
 		expect(h.audit.at(-1)).toMatchObject({ action: 'store_location.update', entityId: id });
 		await expect(h.admin.update('nope', h.edited('nope'), null)).rejects.toMatchObject({
 			response: { issues: [{ code: 'store_not_found' }] },
@@ -276,6 +279,13 @@ describe('StoreLocationsAdminService', () => {
 		await expect(h.admin.reorder({ ids: ['nope'], expectedIds: ['nope'] }, null)).rejects.toMatchObject({
 			response: { issues: [{ code: 'store_list_changed' }] },
 		});
+	});
+
+	it('puts a new store after the last one, whatever was deleted before', async () => {
+		const [first, second] = [await h.admin.create(body(), null), await h.admin.create(body(), null)];
+		await h.admin.remove(first.id, null);
+		const third = await h.admin.create(body(), null);
+		expect((await h.admin.list()).map((row) => row.store.id)).toEqual([second.id, third.id]);
 	});
 
 	it('deletes a store', async () => {

@@ -119,6 +119,7 @@ const fakeAuthSessions = {
 
 const fakeCustomers = {
 	findById: notImplemented,
+	hold: notImplemented,
 	findManyByIds: notImplemented,
 	findByEmail: notImplemented,
 	findByPhone: notImplemented,

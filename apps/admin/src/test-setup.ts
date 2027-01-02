@@ -11,9 +11,11 @@ setupTestBed();
 // network. Otherwise a page's own reading is answered by an API that happens to run here, and refused on GitHub. A spec
 // that needs an answer gives one: its gateway's, `provideHttpClientTesting()`, or a `fetch` of its own.
 globalThis.fetch = () => Promise.reject(new TypeError('No spec reaches a server'));
-XMLHttpRequest.prototype.send = function (this: XMLHttpRequest) {
-	queueMicrotask(() => this.dispatchEvent(new ProgressEvent('error')));
-};
+// A spec of the server's own environment (`*.server.spec.ts`) has no XMLHttpRequest to stop.
+if (typeof XMLHttpRequest !== 'undefined')
+	XMLHttpRequest.prototype.send = function (this: XMLHttpRequest) {
+		queueMicrotask(() => this.dispatchEvent(new ProgressEvent('error')));
+	};
 
 // The shop's languages, as `GET /storefront/languages` answers locally. `ActiveLanguages` starts
 // from this browser copy, so specs build English and Bengali fields without calling the API.

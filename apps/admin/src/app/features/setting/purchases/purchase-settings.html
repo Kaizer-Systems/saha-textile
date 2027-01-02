@@ -235,17 +235,21 @@
 			[labelClass]="'form-label-title col-sm-3 mb-0'"
 			[gridClass]="'col-sm-9'"
 		>
-			<select
-				class="form-select"
+			<select2
+				class="custom-select keep-case"
 				id="set_deliver_to"
+				[title]="'default_deliver_to' | transloco"
+				[value]="deliverToId()"
 				[disabled]="!canEdit()"
-				[ngModel]="deliverToId()"
-				(ngModelChange)="setDeliverTo($event)"
+				(update)="setDeliverTo($any($event.value))"
 			>
 				@for (place of places.list(); track place.id) {
-				<option [value]="place.id">{{ place.name }}</option>
+				<ng-option
+					[value]="place.id"
+					[label]="place.name"
+				/>
 				}
-			</select>
+			</select2>
 			<p class="help-text">{{ 'default_deliver_to_help' | transloco }}</p>
 		</app-form-fields>
 	</div>

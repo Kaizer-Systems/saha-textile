@@ -19,6 +19,7 @@ import type { EDocSettings } from '@saha-textile/contracts';
 const view = (patch: Partial<EDocSettings> = {}): EDocSettingsView => ({
 	gstin: '19DBYPS6736R1ZZ',
 	keysAvailable: true,
+	eInvoiceLimit: { limitINR: 50_000_000, since: '2017-18' },
 	settings: {
 		gstin: '19DBYPS6736R1ZZ',
 		eInvoicePath: 'manual',
@@ -43,7 +44,20 @@ function setup(current: EDocSettingsView, permissions = ['setting.index', 'edocs
 		removeKeys: vi.fn(() => of(current)),
 	};
 	TestBed.configureTestingModule({
-		imports: [EDocSettingsPage, TranslocoTestingModule.forRoot({ langs: { en: {} } })],
+		imports: [
+			EDocSettingsPage,
+			TranslocoTestingModule.forRoot({
+				langs: {
+					en: {
+						edoc_applies_einvoice: 'above {{limit}} since {{since}}',
+						edoc_applies_einvoice_no_limit: 'an enabled GSTIN',
+						inr_crore: '₹{{n}} crore',
+					},
+				},
+				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
+				preloadLangs: true,
+			}),
+		],
 		providers: [
 			provideRouter([]),
 			provideTanStackQuery(new QueryClient()),
@@ -65,6 +79,19 @@ const settle = async (fixture: ReturnType<typeof setup>['fixture']) => {
 };
 
 describe('Settings › E-invoice and e-way bill (addendum 2)', () => {
+	it('says above what turnover e-invoices are asked for by the limit in force today, and no figure without one', async () => {
+		for (const [eInvoiceLimit, said] of [
+			[{ limitINR: 50_000_000, since: '2017-18' }, 'above ₹5 crore since 2017-18'],
+			[{ limitINR: 20_000_000, since: '2017-18' }, 'above ₹2 crore since 2017-18'],
+			[null, 'an enabled GSTIN'],
+		] as const) {
+			TestBed.resetTestingModule();
+			const { fixture } = setup({ ...view(), eInvoiceLimit });
+			await settle(fixture);
+			expect(fixture.nativeElement.querySelector('#edoc_applies_einvoice').textContent.trim()).toBe(said);
+		}
+	});
+
 	it('says the GSTIN is not enabled and keeps automatic paths unpickable until their keys pass Test', async () => {
 		const { fixture, page } = setup(view());
 		await settle(fixture);
@@ -90,6 +117,7 @@ describe('Settings › E-invoice and e-way bill (addendum 2)', () => {
 					hasPassword: true,
 					hasPublicKey: true,
 					passwordSetOn: null,
+					savedAt: null,
 					testedAt: '2026-11-23T10:00:00.000Z',
 					testOk: true,
 					testMessage: null,
@@ -124,6 +152,7 @@ describe('Settings › E-invoice and e-way bill (addendum 2)', () => {
 			baseUrl: 'https://sandbox.einvoice6.gst.gov.in',
 			userName: 'api-user',
 			password: 'pw',
+			expectedUpdatedAt: null,
 		});
 		expect(page.password()).toBe('');
 	});

@@ -1357,6 +1357,9 @@ describe('delivery (D29)', () => {
 describe('returnsByState (D30)', () => {
 	const data: InsightReturnsByStateResponse = {
 		...frame,
+		country: 'IN',
+		homeCountry: 'IN',
+		countries: [{ country: 'IN', orders: 63 }],
 		rows: [
 			{ state: 'DL', label: '', orders: 10, pieces: 20, returned: 2, undelivered: 1 },
 			{

@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { LEDGER_KEYS } from '@core/accounts/ledger.gateway';
@@ -107,6 +108,8 @@ export function reopensBooks(before: string | null, after: string | null): boole
 		FormsModule,
 		HasPermissionDirective,
 		PageWrapper,
+		Select2,
+		Select2OptionDirective,
 		ShortDateTimePipe,
 		TranslocoModule,
 	],

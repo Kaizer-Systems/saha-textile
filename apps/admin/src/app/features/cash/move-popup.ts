@@ -3,6 +3,7 @@ import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { cashProblem } from '@core/cash/cash-refusal';
@@ -19,7 +20,7 @@ import type { CashBox, CashMoveWrite } from '@saha-textile/contracts';
  */
 @Component({
 	selector: 'app-cash-move-popup',
-	imports: [NumberDirective, TranslocoModule, FormsModule],
+	imports: [NumberDirective, TranslocoModule, FormsModule, Select2, Select2OptionDirective],
 	templateUrl: './move-popup.html',
 })
 export class CashMovePopup {

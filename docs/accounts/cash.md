@@ -37,6 +37,10 @@ Every location keeps its cash in boxes: a till counted every day, or a petty cas
 
 **Save** keeps the boxes, the notes and coins and the rules together. When one row is refused (a location that is gone, a box moved while its sheet is open), nothing is saved and no ledger is renamed. The ledger of a new box is made first, on its own: after a refusal it stays in the chart with nothing on it, and the next Save under the same name uses it.
 
+The page is saved from the copy it was filled from. When somebody else has saved it since, **Save** answers "Someone else saved this first. Reload to see their changes." and writes nothing, so a float or a rule they changed isn't put back; what was typed stays on the page. While nothing was typed, the page shows their changes by itself.
+
+A box's ledger always carries the names of today. Renaming a box here renames its ledger in the same save, and so does renaming the location under Settings › Locations, for every box there, each with its line in the edit log. When a location is renamed while this page is saved, the one that finishes second works from what the first saved (a turn in `cashTurns`). Papers already printed keep the name of their day.
+
 ## The day's sheet
 
 1. **Open**: the cashier counts the float by note and coin. It is compared, silently, with what the books expect. An earlier day's sheet still open must be closed first ("closed late", for a manager to check). A difference nobody has settled waits for the manager, or the cashier opens anyway and it is carried on every sheet until settled. The sheet keeps the location the box had when it was opened. When a sheet is opened and its box moved at the same moment, either the move comes first and the sheet opens at the new location, or the sheet does and the move is refused.
@@ -213,6 +217,8 @@ Version 3 of the shared chart (`CH-COMMON`) adds the Petty expenses group with e
 | GET       | `/admin/cash/claims`, `/admin/cash/claims/:id`                                             | `cash.index`                                        |
 | POST      | `/admin/cash/claims`                                                                       | `expense_claim.create`                              |
 | POST      | `/admin/cash/claims/:id/decide`                                                            | `cash.manage`                                       |
+
+**Whose cash a person may pay out.** Out of a cash box only at a location they work at; a cash ledger that is no box belongs to no location and is open to everybody, and somebody who works at every location may pay out of every box. It is one rule (`othersBoxLedgers` in `apps/api/src/cash/cash-books.ts`), read anew on every save: for payments to suppliers, salaries, money given back to a buyer and a voucher typed by hand. Money the system moves by itself has no person and is not asked.
 
 Cash follows the person's locations through [the place guard](../backend/security-and-identity.md). The lists, today's sheet and the petty check cover the locations the person works at, and are refused (`403 location_out_of_scope`) for someone who works at none. A sheet, a box's refill and a claim open at a location the person may see, and every step on them (opening a sheet on a box, counting, submitting, settling, a move and receiving it, a refill, deciding a claim) needs the person to work at the record's location. A new claim names its location (`location_needed` without one). Saving the settings, and releasing the suspense amounts that are due (every location's at once), need every location.
 

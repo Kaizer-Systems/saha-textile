@@ -37,7 +37,7 @@ export const money = (rupees: number): string =>
 const ADVANCE_TAX = 'None: an advance for goods carries no GST';
 
 /** How a payment came in, in the documents' language. */
-export const PAYMENT_METHOD_WORDS: Readonly<Record<string, string>> = {
+const PAYMENT_METHOD_WORDS: Readonly<Record<string, string>> = {
 	gateway: 'Online',
 	upi: 'UPI',
 	bankTransfer: 'Bank transfer',
@@ -46,7 +46,13 @@ export const PAYMENT_METHOD_WORDS: Readonly<Record<string, string>> = {
 	setOff: 'Set-off',
 	cash: 'Cash',
 	card: 'Card',
+	wallet: 'Wallet',
+	giftCard: 'Gift card balance',
+	heldMoney: 'Money held on an earlier order',
 };
+
+/** A method's words; one these don't know is printed as it was written. */
+export const paymentMethodWords = (method: string): string => PAYMENT_METHOD_WORDS[method] ?? method;
 
 /** What a receipt voucher prints of money received: a payment, or a payment back after a lost dispute (W17). */
 export type ReceiptPayment = Pick<
@@ -136,7 +142,7 @@ export function orderReceiptData(
 			orderNo: order.orderNumber,
 			placeOfSupply: placeOfSupply(order.addresses?.delivery, homeCountry),
 			amount: money(payment.amountINR),
-			method: PAYMENT_METHOD_WORDS[payment.method] ?? payment.method,
+			method: paymentMethodWords(payment.method),
 			reference: payment.reference ?? payment.gateway?.reference ?? '',
 			taxOnAdvance: head.taxOnAdvance,
 			amountInWords: rupeesInWords(payment.amountINR),
@@ -187,7 +193,7 @@ export function businessReceiptData(
 				? `${gstStateName(business.gstin.slice(0, 2)) ?? ''} (${business.gstin.slice(0, 2)})`
 				: '',
 			amount: money(amount),
-			method: PAYMENT_METHOD_WORDS[method] ?? method,
+			method: paymentMethodWords(method),
 			reference: reference ?? '',
 			taxOnAdvance: head.taxOnAdvance,
 			amountInWords: rupeesInWords(amount),

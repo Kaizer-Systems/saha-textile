@@ -3,7 +3,7 @@ title: Operations overview
 description: Available operational tools, background jobs and the runbooks that cover them.
 status: implemented
 audience: [operator, backend]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 source_of_truth:
     - docker/mongo/docker-compose.yml
     - scripts/mongo-up.sh
@@ -50,7 +50,7 @@ This section is for the people who keep the platform running: it covers the sett
 
 ## Background jobs
 
-The worker runs from the API image (`node dist/worker.js`; `pnpm --filter @saha-textile/api worker:dev` locally), as any number of copies. It works two queues on Redis: photo processing together with the scheduled jobs, and the PDFs of business documents. Each scheduled run takes its own lease in MongoDB first, so two copies never run the same job at the same time.
+The worker runs from the API image (`node dist/worker.js`; `pnpm --filter @saha-textile/api worker:dev` locally), as any number of copies. It works three queues on Redis: photo processing together with the scheduled jobs, the PDFs of business documents, and the long documents in a queue of their own. Gift cards set to go at a chosen moment wait in a fourth queue, which the API copies work. Each scheduled run takes its own lease in MongoDB first, so two copies never run the same job at the same time.
 
 | To find                                                                              | Read                                                                                                         |
 | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
@@ -78,7 +78,7 @@ Secrets reach only the containers that need them, and Angular applications recei
 | Reading a server and its logs  | [Release Console](/tooling/release-console)                        |
 | Symptoms and fixes             | [Troubleshooting overview](/troubleshooting/overview)              |
 
-Monitoring uses DigitalOcean's metrics agent with emailed alert policies, one DigitalOcean Uptime check on the storefront, and the Release Console's server screens. On a server the Release Console has linked, every deploy also starts the console's server agent, which sends that server's and its containers' figures to the console; a problem with the agent is a warning in the deploy log and never stops the deploy.
+Monitoring uses the Release Console's server screens, its alerts and its uptime screen. A server made with `pnpm server:create` also starts with DigitalOcean's metrics agent. No script makes an alert policy or an Uptime check at DigitalOcean: both are added by hand, on the Release Console's **DigitalOcean › Manage › Monitoring and uptime** screen or at DigitalOcean itself, which then emails the team. On a server the Release Console has linked, every deploy also starts the console's server agent, which sends that server's and its containers' figures to the console; a problem with the agent is a warning in the deploy log and never stops the deploy.
 
 ## Limitations
 

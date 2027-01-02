@@ -15,6 +15,7 @@ import { NotificationService } from '@data-access/services/notification.service'
 import { AdvancedDropdown } from '@shared/ui/advanced-dropdown/advanced-dropdown';
 import { ExportMenu } from '@shared/ui/export-menu/export-menu';
 import { PeriodPicker } from '@shared/ui/period-picker/period-picker';
+import { choose, isList, optionsOf } from '@shared/ui/select/select.testing';
 import { pickRow, timeIn } from '@shared/ui/time-box/time-box.testing';
 
 import { AttendancePage, blankRule, currentMonth } from './attendance-page';
@@ -261,8 +262,11 @@ async function attendance(options: Options = {}) {
 const inModal = <T extends HTMLElement = HTMLInputElement>(selector: string) =>
 	[...document.querySelectorAll('.att-test-modal')].at(-1)?.querySelector(selector) as T | null;
 const enter = async (redraw: () => Promise<void>, box: Element | null | undefined, value: string) => {
-	(box as HTMLInputElement).value = value;
-	box?.dispatchEvent(new Event(box instanceof HTMLSelectElement ? 'change' : 'input'));
+	if (isList(box)) choose(box, value);
+	else {
+		(box as HTMLInputElement).value = value;
+		box?.dispatchEvent(new Event('input'));
+	}
 	await redraw();
 };
 const text = (node: Element | null | undefined) => node?.textContent?.replace(/\s+/g, ' ').trim();
@@ -291,13 +295,12 @@ describe('Payroll › Attendance (AT2, AT3)', PAGE_RENDERS, () => {
 		const { page, gateway, find, settle } = await attendance();
 		expect([page.month(), page.locationId()]).toEqual(['2026-11', 'loc_b']);
 		expect(gateway.grid).toHaveBeenCalledWith('2026-11', 'loc_b');
-		expect([...(find<HTMLSelectElement>('#att_store')?.options ?? [])].map((o) => [o.value, text(o)])).toEqual([
+		expect(optionsOf(find('#att_store')).map((o) => [o.value, o.textContent])).toEqual([
 			['loc_b', 'Barasat'],
 			['loc_s', 'Sodepur'],
 		]);
-		const store = find<HTMLSelectElement>('#att_store') as HTMLSelectElement;
-		store.value = 'loc_s';
-		store.dispatchEvent(new Event('change'));
+		const store = find<HTMLElement>('#att_store') as HTMLElement;
+		choose(store, 'loc_s');
 		await settle();
 		expect(gateway.grid).toHaveBeenLastCalledWith('2026-11', 'loc_s');
 		// The first store is taken only while none is picked.
@@ -451,10 +454,9 @@ describe('Payroll › Attendance (AT2, AT3)', PAGE_RENDERS, () => {
 
 	it('writes the late marks, the absences and the totals as their reports', async () => {
 		const { page, find, settle } = await attendance();
-		const report = find<HTMLSelectElement>('#att_report') as HTMLSelectElement;
-		expect([...report.options].map((o) => o.value)).toEqual(['grid', 'late', 'absences', 'leave']);
-		report.value = 'late';
-		report.dispatchEvent(new Event('change'));
+		const report = find<HTMLElement>('#att_report') as HTMLElement;
+		expect(optionsOf(report).map((o) => o.value)).toEqual(['grid', 'late', 'absences', 'leave']);
+		choose(report, 'late');
 		await settle();
 		expect(page.exportSource()).toMatchObject({
 			fileName: 'attendance-late-2026-11-loc_b',
@@ -542,6 +544,7 @@ describe('Payroll › Attendance (AT2, AT3)', PAGE_RENDERS, () => {
 			outTime: '19:05',
 			reason: '',
 			was: 'att_status_present',
+			version: 1,
 		});
 		expect(text(inModal('.modal-title'))).toBe('Asha Das · Mon, 2 Nov 2026 · att_status_present');
 		expect([timeIn(inModal('#att_day_in')), timeIn(inModal('#att_day_out'))]).toEqual(['10:12', '19:05']);
@@ -549,7 +552,7 @@ describe('Payroll › Attendance (AT2, AT3)', PAGE_RENDERS, () => {
 		find<HTMLButtonElement>('#att_cell_emp_1_2026-11-04')?.click();
 		await redraw();
 		expect(page.form()).toMatchObject({ status: 'leave', leaveKey: 'CL', inTime: '', outTime: '' });
-		expect([...(inModal<HTMLSelectElement>('#att_day_leave')?.options ?? [])].map((o) => text(o))).toEqual([
+		expect(optionsOf(inModal('#att_day_leave')).map((o) => o.textContent)).toEqual([
 			'Earned leave (EL)',
 			'Casual leave (CL)',
 		]);
@@ -607,7 +610,7 @@ describe('Payroll › Attendance (AT2, AT3)', PAGE_RENDERS, () => {
 		const { page, find, redraw, gateway } = await attendance();
 		find<HTMLButtonElement>('#att_cell_emp_2_2026-11-27')?.click();
 		await redraw();
-		expect([...(inModal<HTMLSelectElement>('#att_day_status')?.options ?? [])].map((o) => text(o))).toEqual([
+		expect(optionsOf(inModal('#att_day_status')).map((o) => o.textContent)).toEqual([
 			'att_status_leave',
 			'att_status_half',
 			'att_status_weekly_off',
@@ -623,6 +626,7 @@ describe('Payroll › Attendance (AT2, AT3)', PAGE_RENDERS, () => {
 			inAt: null,
 			outAt: null,
 			reason: 'Bank work',
+			version: null,
 		});
 		// Today itself was worked, or is being worked.
 		find<HTMLButtonElement>('#att_cell_emp_2_2026-11-26')?.click();
@@ -667,11 +671,12 @@ describe('Payroll › Attendance (AT2, AT3)', PAGE_RENDERS, () => {
 			inAt: '2026-11-02T04:30:00.000Z',
 			outAt: OUT_AT,
 			reason: 'Phone was off',
+			version: 1,
 		});
 		expect(notifier.showSuccess).toHaveBeenLastCalledWith('att_day_saved');
 		expect(refs.at(-1)?.close).toHaveBeenCalled();
 		await enter(redraw, inModal('#att_day_status'), 'half');
-		expect(inModal<HTMLSelectElement>('#att_day_leave')).not.toBeNull();
+		expect(inModal<HTMLElement>('#att_day_leave')).not.toBeNull();
 		await enter(redraw, inModal('#att_day_leave'), 'CL');
 		// No hour is no time at all: nobody was marked out that day.
 		pickRow(inModal('#att_day_out'), '');
@@ -682,6 +687,7 @@ describe('Payroll › Attendance (AT2, AT3)', PAGE_RENDERS, () => {
 			inAt: '2026-11-02T04:30:00.000Z',
 			outAt: null,
 			reason: 'Phone was off',
+			version: 1,
 		});
 		page.setForm({ status: 'leave', leaveKey: '' });
 		await page.saveDay();
@@ -691,6 +697,7 @@ describe('Payroll › Attendance (AT2, AT3)', PAGE_RENDERS, () => {
 			inAt: null,
 			outAt: null,
 			reason: 'Phone was off',
+			version: 1,
 		});
 		page.setForm({ status: 'absent', leaveKey: 'CL' });
 		await page.saveDay();
@@ -700,6 +707,7 @@ describe('Payroll › Attendance (AT2, AT3)', PAGE_RENDERS, () => {
 			inAt: null,
 			outAt: null,
 			reason: 'Phone was off',
+			version: 1,
 		});
 		expect([page.needsLeave('weekly_off'), page.worked({ status: 'holiday', day: '2026-11-02' })]).toEqual([
 			false,
@@ -724,6 +732,23 @@ describe('Payroll › Attendance (AT2, AT3)', PAGE_RENDERS, () => {
 		await page.saveDay();
 		expect(notifier.showError).toHaveBeenCalledWith("This month's attendance is locked.");
 		expect(page.busy()).toBe(false);
+	});
+
+	it('goes over the day as it was opened, one shown as not marked too, and keeps what was typed when it is older', async () => {
+		const { page, find, redraw, gateway, notifier, refs } = await attendance();
+		// Kept (a request that was turned down), though nobody marked or set it.
+		find<HTMLButtonElement>('#att_cell_emp_1_2026-11-06')?.click();
+		await redraw();
+		page.setForm({ status: 'absent', reason: 'No call, no show' });
+		gateway.change.mockReturnValueOnce(throwError(() => refusal('attendance_day_changed')));
+		await page.saveDay();
+		expect(gateway.change).toHaveBeenLastCalledWith(
+			'emp_1',
+			'2026-11-06',
+			expect.objectContaining({ status: 'absent', version: 1 }),
+		);
+		expect(notifier.showError).toHaveBeenCalledWith('Someone changed that day meanwhile. Open it again.');
+		expect([page.form()?.reason, refs.at(-1)?.close.mock.calls.length]).toEqual(['No call, no show', 0]);
 	});
 
 	it('asks for a change to the reader’s own day, though they may edit, and opens none of them once locked', async () => {
@@ -759,6 +784,7 @@ describe('Payroll › Attendance (AT2, AT3)', PAGE_RENDERS, () => {
 			outTime: '',
 			reason: 'No call, no show',
 			was: '',
+			version: null,
 		});
 		await page.saveDay();
 		expect([gateway.change.mock.calls.length, notifier.showSuccess.mock.calls.length]).toEqual([1, 1]);
@@ -1358,7 +1384,7 @@ describe('Payroll › Attendance: who may see it, and its toolbar always on one 
 			),
 		).toEqual([true, true, true, true, true, true]);
 		// The report list's longest choice is short enough for the row; the export keeps its whole name.
-		const options = [...(h.find('#att_report')?.querySelectorAll('option') ?? [])].map((o) => text(o));
+		const options = optionsOf(h.find('#att_report')).map((o) => o.textContent);
 		expect(options).toEqual([
 			'att_report_grid',
 			'att_report_late',

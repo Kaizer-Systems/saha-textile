@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PayrollGateway } from '@core/accounts/payroll.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { choose, isList } from '@shared/ui/select/select.testing';
 
 import { PAYROLL_REFUSALS } from './payroll-refusals.testing';
 import {
@@ -102,7 +103,7 @@ interface Options {
 async function editing(options: Options = {}) {
 	TestBed.resetTestingModule();
 	const notifier = { showSuccess: vi.fn(), showError: vi.fn() };
-	const current = { value: options.run ?? { month: '2026-11', status: 'draft', rows: [row()] } };
+	const current = { value: options.run ?? { month: '2026-11', status: 'draft', version: 4, rows: [row()] } };
 	const gateway = {
 		run: vi.fn(() => (current.value === null ? NEVER : of(current.value))),
 		employees: vi.fn(() => of(options.employees ?? [ASHA])),
@@ -138,8 +139,11 @@ async function editing(options: Options = {}) {
 	const find = <T extends HTMLElement = HTMLInputElement>(selector: string) =>
 		fixture.nativeElement.querySelector(selector) as T | null;
 	const enter = async (box: Element | null, value: string) => {
-		(box as HTMLInputElement).value = value;
-		box?.dispatchEvent(new Event(box instanceof HTMLSelectElement ? 'change' : 'input'));
+		if (isList(box)) choose(box, value);
+		else {
+			(box as HTMLInputElement).value = value;
+			box?.dispatchEvent(new Event('input'));
+		}
 		await settle(fixture);
 	};
 	return {
@@ -370,7 +374,7 @@ describe('Edit payslip (PE1, PE2)', () => {
 		find<HTMLButtonElement>('#pe_save')?.click();
 		await new Promise((resolve) => setTimeout(resolve, 0));
 		await new Promise((resolve) => setTimeout(resolve, 0));
-		expect(gateway.editPayslip).toHaveBeenCalledWith('2026-11', 'e1', page.edits());
+		expect(gateway.editPayslip).toHaveBeenCalledWith('2026-11', 'e1', { ...page.edits(), version: 4 });
 		expect(notifier.showSuccess).toHaveBeenCalledWith('pe_saved');
 		expect(navigate).toHaveBeenCalledWith(['/payroll/runs'], { queryParams: { month: '2026-11' } });
 		gateway.editPayslip.mockReturnValueOnce(throwError(() => ({ error: { message: 'payroll_run_approved' } })));
@@ -386,16 +390,41 @@ describe('Edit payslip (PE1, PE2)', () => {
 			deductions: {},
 			reasons: { hra: 'Moved to a metro' },
 		};
-		const { page, find, current } = await editing({
-			run: { month: '2026-11', status: 'draft', rows: [row({ edits: saved })] },
+		const run = (version: number, edits: unknown) => ({
+			month: '2026-11',
+			status: 'draft',
+			version,
+			rows: [row({ edits })],
 		});
+		const { page, find, current, gateway, notifier, settle } = await editing({ run: run(4, saved) });
 		expect(page.edits()).toEqual(saved);
 		expect(page.edits()).not.toBe(saved);
 		expect(find('#pe_why_hra')?.value).toBe('Moved to a metro');
 		page.setLine('hra', 700);
-		current.value = { month: '2026-11', status: 'draft', rows: [row({ edits: { ...saved, heads: {} } })] };
-		await page.run.refetch();
+		const reads = async (next: unknown) => {
+			current.value = next;
+			await page.run.refetch();
+			await settle();
+		};
+		const sent = async () => {
+			gateway.editPayslip.mockReturnValueOnce(throwError(() => ({ error: { message: 'payroll_run_changed' } })));
+			await page.save();
+			return (gateway.editPayslip.mock.calls as unknown as [string, string, { version: number }][]).at(-1)?.[2];
+		};
+		// Somebody else edited another payslip of the run: this one's save goes over the run as it is now.
+		await reads(run(5, saved));
+		expect(await sent()).toMatchObject({ heads: { hra: 70_000 }, version: 5 });
+		// They edited this one: the save names the run the page was filled from, is refused, and what is typed stays.
+		await reads(run(6, { ...saved, heads: {} }));
+		expect(await sent()).toMatchObject({ heads: { hra: 70_000 }, version: 5 });
+		expect(notifier.showError).toHaveBeenLastCalledWith('Someone else changed this payroll. Reload the page.');
 		expect(page.edits().heads).toEqual({ hra: 70_000 });
+	});
+
+	it('saves nothing before the run is read', async () => {
+		const { page, gateway } = await editing({ gateway: { run: vi.fn(() => NEVER) } });
+		await page.save();
+		expect(gateway.editPayslip).not.toHaveBeenCalled();
 	});
 
 	it('works September 2026, when the PF ceiling rose on the 17th, in two parts as the run does', async () => {

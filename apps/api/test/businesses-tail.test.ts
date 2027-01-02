@@ -33,6 +33,8 @@ const customerRole = {
 
 interface Setup {
 	zones?: Array<Record<string, unknown>>;
+	/** A zone deleted between the look at it and the step that gives it to a business. */
+	goesMeanwhile?: string;
 	stored?: Record<string, unknown> | null;
 	rows?: { receivable: unknown[]; payable: unknown[] };
 	found?: unknown[];
@@ -83,6 +85,7 @@ function setup(options: Setup = {}) {
 		} as never,
 		{
 			findById: async (id: string) => zones.find((zone) => zone.id === id) ?? null,
+			hold: async (id: string) => zones.some((zone) => zone.id === id && id !== options.goesMeanwhile),
 			list: async () => zones,
 		} as never,
 		{ withTransaction: (work: (context: object) => Promise<unknown>) => work({ outer: false }) } as never,
@@ -214,6 +217,23 @@ describe('businesses: the last cases', () => {
 		await expect(service.create(archived as never, 'adm', true, true)).rejects.toMatchObject({
 			response: { issues: [{ code: 'zone_unknown' }] },
 		});
+	});
+
+	it('refuses a zone that went after it was picked: for a new business, a changed one, and the zone’s own save', async () => {
+		const buyer = { ...write, customer: { zoneId: 'zone_w', creditLimitINR: 0, creditDays: 0 } };
+		const gone = { response: { issues: [{ code: 'zone_unknown', path: 'customer.zoneId' }] } };
+		const added = setup({ goesMeanwhile: 'zone_w' });
+		await expect(added.service.create(buyer as never, 'adm', true, true)).rejects.toMatchObject(gone);
+		const stored = {
+			id: 'biz_1',
+			revision: 1,
+			roles: { supplier: false, customer: { ...customerRole, zoneId: 'zone_retail' } },
+		};
+		const changed = setup({ goesMeanwhile: 'zone_w', stored });
+		await expect(
+			changed.service.update('biz_1', { ...buyer, revision: 1 } as never, 'adm', true, true),
+		).rejects.toMatchObject(gone);
+		await expect(changed.service.setZone('biz_1', 'zone_w', 'adm')).rejects.toMatchObject(gone);
 	});
 
 	it('takes receipts only from a buyer, inside the caller’s transaction when given, booked by "system" without a name', async () => {

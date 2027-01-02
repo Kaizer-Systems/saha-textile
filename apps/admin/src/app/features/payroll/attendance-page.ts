@@ -7,6 +7,7 @@ import { NgbModal, NgbOffcanvas, type NgbModalRef } from '@ng-bootstrap/ng-boots
 import { istDay, todayInIndia } from '@saha-textile/core-domain/days';
 import { dayLetter, daysOfMonth, istTime } from '@saha-textile/core-domain/payroll-rules';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { ATTENDANCE_KEYS, AttendanceGateway } from '@core/accounts/attendance.gateway';
@@ -144,6 +145,8 @@ export interface DayForm {
 	outTime: string;
 	reason: string;
 	was: string;
+	/** The day as it was opened, by its version (null: not kept yet); its save goes over that one only. */
+	version: number | null;
 }
 
 /** "10:05" on a day in India, as the instant the API keeps. */
@@ -180,6 +183,8 @@ export function fileBase64(file: Blob): Promise<string> {
 		ToolItemDirective,
 		ToolChoice,
 		TimeBox,
+		Select2,
+		Select2OptionDirective,
 	],
 	templateUrl: './attendance-page.html',
 })
@@ -900,6 +905,7 @@ export class AttendancePage {
 								? 'att_cal_kind_upcoming'
 								: 'att_not_marked',
 			),
+			version: person.days.find((kept) => kept.day === day)?.version ?? null,
 		});
 		this.modal = this.modals.open(template, { centered: true });
 	}
@@ -925,6 +931,7 @@ export class AttendancePage {
 					inAt: this.worked(f) ? instantOf(f.day, f.inTime) : null,
 					outAt: this.worked(f) ? instantOf(f.day, f.outTime) : null,
 					reason: f.reason.trim(),
+					version: f.version,
 				}),
 			);
 			this.notifier.showSuccess(

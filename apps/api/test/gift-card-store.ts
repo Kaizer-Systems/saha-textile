@@ -20,6 +20,7 @@ import { vi } from 'vitest';
 import { GiftCardCodes } from '../src/gift-cards/gift-card-codes';
 import { GiftCardsService } from '../src/gift-cards/gift-cards.service';
 import { dateRulesOver } from './date-rules-memory';
+import { waitingMessagesInMemory } from './waiting-messages-copy';
 
 const toPaise = (rupees: number): number => Math.round(rupees * 100);
 
@@ -448,6 +449,7 @@ export function giftCardHarness(
 	const log = { append: vi.fn(async () => undefined), nameOf: vi.fn(async () => 'Owner Name') };
 	const journal = { balancesAt: vi.fn(async (): Promise<Record<string, number>> => ({ led_gc: -500_000 })) };
 	const codes = new GiftCardCodes(CODE_CONFIG);
+	const waiting = waitingMessagesInMemory();
 	const service = new GiftCardsService(
 		store,
 		{ withTransaction: (fn: (context: unknown) => unknown) => fn({ session: 'tx' }) } as never,
@@ -468,6 +470,7 @@ export function giftCardHarness(
 		options.queue === false ? null : (queue as never),
 		null,
 		dateRulesOver(),
+		waiting.service,
 	);
 	return {
 		service,
@@ -486,5 +489,6 @@ export function giftCardHarness(
 		journal,
 		codes,
 		customers,
+		waiting,
 	};
 }

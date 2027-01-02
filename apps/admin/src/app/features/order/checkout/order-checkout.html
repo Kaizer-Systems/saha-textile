@@ -434,24 +434,29 @@
 												<label
 													class="form-label"
 													for="inv_ck_state"
+													id="inv_ck_state_label"
 												>
 													{{ 'ord_state' | transloco }}
 												</label>
-												<select
-													class="form-select"
+												<select2
+													class="custom-select keep-case"
 													id="inv_ck_state"
-													(change)="setInvoice('subdivisionCode', $any($event.target).value)"
+													ariaLabelledby="inv_ck_state_label"
+													[value]="invoice().subdivisionCode"
+													[minCountForSearch]="0"
+													(update)="setInvoice('subdivisionCode', $any($event.value))"
 												>
-													<option value="">{{ 'ord_choose' | transloco }}</option>
+													<ng-option
+														value=""
+														[label]="'ord_choose' | transloco"
+													/>
 													@for (state of india.data()?.subdivisions ?? []; track state.code) {
-													<option
+													<ng-option
 														[value]="state.code"
-														[selected]="state.code === invoice().subdivisionCode"
-													>
-														{{ state.name }}
-													</option>
+														[label]="state.name"
+													/>
 													}
-												</select>
+												</select2>
 											</div>
 											<div class="col-md-4">
 												<label
@@ -824,23 +829,24 @@
 													<label
 														class="form-label"
 														for="pay_transfer"
+														id="pay_transfer_label"
 													>
 														{{ 'ord_transfer_type' | transloco }}
 													</label>
-													<select
-														class="form-select"
+													<select2
+														class="custom-select keep-case"
 														id="pay_transfer"
-														(change)="transferType.set($any($event.target).value)"
+														ariaLabelledby="pay_transfer_label"
+														[value]="transferType()"
+														(update)="transferType.set($any($event.value))"
 													>
 														@for (type of ['NEFT', 'RTGS', 'IMPS']; track type) {
-														<option
+														<ng-option
 															[value]="type"
-															[selected]="transferType() === type"
-														>
-															{{ type }}
-														</option>
+															[label]="type"
+														/>
 														}
-													</select>
+													</select2>
 												</div>
 												<div class="col-md-4">
 													<label
@@ -945,27 +951,27 @@
 													<label
 														class="form-label"
 														for="cod_collector"
+														id="cod_collector_label"
 													>
 														{{ 'ord_collected_by' | transloco }}
 													</label>
-													<select
-														class="form-select"
+													<select2
+														class="custom-select keep-case"
 														id="cod_collector"
-														(change)="collector.set($any($event.target).value)"
+														ariaLabelledby="cod_collector_label"
+														[value]="collector()"
+														(update)="collector.set($any($event.value))"
 													>
-														<option
+														<ng-option
 															value="staff"
-															[selected]="collector() === 'staff'"
-														>
-															{{ 'ord_collector_staff' | transloco }}
-														</option>
-														<option
+															[label]="'ord_collector_staff' | transloco"
+														/>
+														<ng-option
 															value="courier"
+															[label]="'ord_collector_courier' | transloco"
 															disabled
-														>
-															{{ 'ord_collector_courier' | transloco }}
-														</option>
-													</select>
+														/>
+													</select2>
 													<p class="help-text mb-0">
 														{{ 'ord_collector_courier_later' | transloco }}
 													</p>
@@ -1143,8 +1149,8 @@
 									<div class="cart-content">
 										<h4>{{ line.title }}</h4>
 										<h5 class="text-theme">
-											{{ money(line.unitPrice) }} × {{ line.soldBy === 'metre' ? (line.quantity /
-											10) + ' m' : line.quantity }}
+											{{ money(line.unitPrice) }} × {{ line.soldBy === 'metre' ? ('unit_metres' |
+											transloco: { value: line.quantity / 10 }) : line.quantity }}
 										</h5>
 										<h5 class="price">{{ money(line.lineTotal) }}</h5>
 										@if (mrpLine(line); as mrp) {

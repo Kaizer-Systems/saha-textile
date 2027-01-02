@@ -1,4 +1,4 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, type ConflictException, NotFoundException } from '@nestjs/common';
 import type { AuditLog, Customer } from '@saha-textile/contracts';
 import { type AuthIdentity, DuplicateIdentifierError } from '@saha-textile/core-domain';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -126,6 +126,50 @@ describe('CustomerLifecycleService', () => {
 				consents as never,
 			).softDelete('cus_life_1', ACTOR);
 			expect(consents.accountClosed).toHaveBeenCalledWith('cus_life_1');
+		});
+
+		it('refuses while their wallet holds money or an order is not settled, and changes nothing (A-36)', async () => {
+			const asked: unknown[][] = [];
+			const withThem = (balance: number, orderNumbers: string[]) =>
+				new CustomerLifecycleService(
+					...([
+						transactions,
+						customers,
+						identities,
+						sessions,
+						resets,
+						verifications,
+						otps,
+						contactChanges,
+						audit,
+						null,
+						null,
+						null,
+						{
+							takeTurn: async (...args: unknown[]) => void asked.push(args),
+							balance: async () => balance,
+						},
+						{
+							listUnsettledOfCustomer: async () => orderNumbers.map((orderNumber) => ({ orderNumber })),
+						},
+					] as unknown as ConstructorParameters<typeof CustomerLifecycleService>),
+				);
+			const refusal = async (made: CustomerLifecycleService) =>
+				made.softDelete('cus_life_1', ACTOR).then(
+					() => 'deleted',
+					(error: ConflictException) => error.getResponse(),
+				);
+			expect(await refusal(withThem(0.01, []))).toMatchObject({
+				issues: [{ code: 'customer_wallet_has_money' }],
+			});
+			// The wallet's turn is taken in the delete's own step, so money coming in beside it is seen.
+			expect(asked).toEqual([['cus_life_1', { session: 'tx' }]]);
+			expect(await refusal(withThem(0, ['ST-1', 'ST-2']))).toMatchObject({
+				issues: [{ code: 'customer_orders_open', params: { orders: 'ST-1, ST-2' } }],
+			});
+			expect(customers.softDelete).not.toHaveBeenCalled();
+			expect(events).toEqual(['tx:begin', 'tx:begin']);
+			expect(await refusal(withThem(0, []))).toBe('deleted');
 		});
 
 		it('releases only the OAuth providers (DEC-SOFT-DELETED-IDENTITY-REUSE)', async () => {

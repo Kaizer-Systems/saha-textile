@@ -16,6 +16,7 @@ import { InsightsGateway } from '@core/insights/insights.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { accountsRange } from '@features/accounts/accounts-period';
+import { choose, optionsOf } from '@shared/ui/select/select.testing';
 
 import { ReportBuilderPage } from './report-builder-page';
 
@@ -192,8 +193,7 @@ const el = (fixture: { nativeElement: HTMLElement }, selector: string) =>
 const all = (fixture: { nativeElement: HTMLElement }, selector: string) =>
 	[...fixture.nativeElement.querySelectorAll(selector)] as HTMLElement[];
 const pick = (control: HTMLElement | null, value: string) => {
-	(control as HTMLSelectElement).value = value;
-	(control as HTMLSelectElement).dispatchEvent(new Event('change'));
+	choose(control, value);
 };
 const lastRun = (calls: { run: ReturnType<typeof vi.fn> }) =>
 	(calls.run.mock.calls.at(-1) as unknown[])[0] as { spec: Record<string, unknown> };
@@ -228,7 +228,7 @@ describe('the Insights sources', () => {
 			'shipments',
 		]);
 		expect(page.dataset()).toBe('orderLines');
-		expect(all(fixture, '#report_dataset option')).toHaveLength(10);
+		expect(optionsOf(el(fixture, '#report_dataset'))).toHaveLength(10);
 		expect(page.fields().map((f) => f.key)).toContain('cost');
 	});
 
@@ -283,9 +283,9 @@ describe('counts, averages and date groups', () => {
 		expect(page.numeric('customer')).toBe(false);
 		expect(page.shownAggregate('sales')).toBe('sum');
 		expect(page.shownAggregate('customer')).toBe('');
-		const customer = el(fixture, '#report_agg_customer') as HTMLSelectElement;
-		expect([...customer.options].map((o) => o.value)).toEqual(['', 'count', 'distinct']);
-		expect([...(el(fixture, '#report_agg_sales') as HTMLSelectElement).options].map((o) => o.value)).toEqual([
+		const customer = el(fixture, '#report_agg_customer') as HTMLElement;
+		expect(optionsOf(customer).map((o) => o.value)).toEqual(['', 'count', 'distinct']);
+		expect(optionsOf(el(fixture, '#report_agg_sales')).map((o) => o.value)).toEqual([
 			'sum',
 			'count',
 			'avg',
@@ -309,8 +309,8 @@ describe('counts, averages and date groups', () => {
 		page.columns.set(['date', 'sales']);
 		page.setGroup(0, 'date');
 		await settle(fixture);
-		const bucket = el(fixture, '#report_bucket_0') as HTMLSelectElement;
-		expect([...bucket.options].map((o) => o.value)).toEqual(['day', 'week', 'month', 'quarter', 'fy']);
+		const bucket = el(fixture, '#report_bucket_0') as HTMLElement;
+		expect(optionsOf(bucket).map((o) => o.value)).toEqual(['day', 'week', 'month', 'quarter', 'fy']);
 		pick(bucket, 'quarter');
 		await settle(fixture);
 		expect(lastRun(calls).spec['buckets']).toEqual({ date: 'quarter' });

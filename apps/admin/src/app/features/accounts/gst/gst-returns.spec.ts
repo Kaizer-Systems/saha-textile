@@ -26,6 +26,7 @@ import { saveBlob } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { FmPicker } from '@features/media/file-manager/fm-picker';
+import { choose } from '@shared/ui/select/select.testing';
 
 import {
 	GST_CHIPS,
@@ -336,9 +337,8 @@ describe('the GST returns calendar (G3)', () => {
 		const calendar = vi.fn(() => of(CALENDAR));
 		const { fixture, page } = mount(GstReturnsPage, { gst: { calendar }, company });
 		await settle(fixture);
-		const select = el(fixture, '#gst_registration') as HTMLSelectElement;
-		select.value = 'r2';
-		select.dispatchEvent(new Event('change'));
+		const select = el(fixture, '#gst_registration') as HTMLElement;
+		choose(select, 'r2');
 		await settle(fixture);
 		expect(page.registrationId()).toBe('r2');
 		expect(page.heading()).toBe('99ZZZZZ9999Z9Z9');
@@ -395,6 +395,18 @@ describe('the GST returns calendar (G3)', () => {
 		await settle(fixture);
 		expect(el(fixture, 'button[title="view"]')).not.toBeNull();
 		expect(el(fixture, 'button[title="gst_prepare"]')).toBeNull();
+	});
+
+	it('names a return kept with a wrong ARN above the others, and shows them all (SA-28)', async () => {
+		const wrongArns = [{ returnType: 'GSTR-3B', month: '2026-09', arn: 'on paper' }];
+		const { fixture, page } = mount(GstReturnsPage, {
+			gst: { calendar: vi.fn(() => of({ ...CALENDAR, wrongArns })) },
+			company,
+		});
+		await settle(fixture);
+		expect(el(fixture, '.alert-warning')?.textContent).toContain('gst_wrong_arn');
+		expect(page.month('2026-09')).toBe('September 2026');
+		expect(fixture.nativeElement.querySelectorAll('tbody tr')).toHaveLength(3);
 	});
 
 	it('says why the calendar cannot show, and never that there is nothing due', async () => {

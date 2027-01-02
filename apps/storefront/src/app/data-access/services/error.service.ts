@@ -5,7 +5,7 @@ import { Injectable, PLATFORM_ID, inject } from '@angular/core';
 import { TranslocoService } from '@jsverse/transloco';
 import { type ApiErrorCode, readApiErrorCode, readApiErrorMessage } from '@saha-textile/http-transport';
 
-import { saidRefusalKey } from '@shared/util/said-refusals';
+import { saidRefusal, type SaidRefusal } from '@shared/util/shop-refusals';
 
 /** The kinds of failure the shop's words are keyed by. A sign-in that ran out belongs to the auth interceptor. */
 const GENERAL_WORDS: ReadonlySet<ApiErrorCode> = new Set([
@@ -49,13 +49,14 @@ export class ErrorService {
 		if (message === null) return this.words(failed, 'Something went wrong. Please try again.');
 		const kind = readApiErrorCode(error);
 		const general = kind && GENERAL_WORDS.has(kind) ? kind : BARE_CODE.test(message) ? 'bad_request' : null;
-		const key = saidRefusalKey(error) ?? general;
-		return key ? this.words(key, message) : message;
+		const said = this.transloco && saidRefusal(error, this.transloco);
+		const key = said?.key ?? general;
+		return key ? this.words(key, message, said?.params) : message;
 	}
 
 	/** The words of a key; `otherwise` before the language file has come, when Transloco answers with the key itself. */
-	private words(key: string, otherwise: string): string {
-		const words = this.transloco?.translate(key);
+	private words(key: string, otherwise: string, params: SaidRefusal['params'] = {}): string {
+		const words = this.transloco?.translate(key, params);
 		return !words || words === key ? otherwise : words;
 	}
 

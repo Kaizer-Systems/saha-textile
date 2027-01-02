@@ -141,6 +141,16 @@ from the first print. Release step `0079-suppliers-kept-on-purchase-papers` give
 from the supplier record as it stands when it runs (`copied: 'atMigration'`), and lists the papers whose supplier
 changed after they were issued.
 
+### Purchase orders sent by email
+
+**Send** emails the order's PDF through a connected mailbox, or downloads it and marks the order sent.
+
+1. The email is finished first: a missing recipient, a mailbox the person may not send from or a file over the size is said before anything is saved.
+2. One database step saves the order as sent, its line in the history and the message's row in the mailbox outbox ([Drafts and Undo Send](./inbox-and-mailboxes.md#drafts-and-undo-send)).
+3. The message goes right after that step. **Send** pressed twice, or again after a lost answer, sends one message.
+
+When the mailbox refuses the message, the page shows the reason and the order says again what it said before: one sent for the first time is a draft, and one sent before keeps its earlier sending. The same happens when the message is given up later, for example after Gmail was too busy three times. The order's history then says that the email could not be sent. An order that changed in between (cancelled, goods received) stays as it is.
+
 ### Purchase orders that wait for goods
 
 An order cannot be cancelled or closed short while a draft or checked purchase entry names it
@@ -413,9 +423,11 @@ Stock › All stock (`GET /admin/stock`, `StockService.list`) shows one row per 
 | In orders     | Pieces kept for orders that are not invoiced yet                                                                                                                                                                                      |
 | Free to sell  | On hand less held and kept for orders                                                                                                                                                                                                 |
 | Sold, to ship | Pieces sold on a tax invoice that no parcel has taken (`soldToShip`). They left On hand on the invoice's day, so they are in none of the other columns, although the pieces are still in the building until the courier collects them |
-| Status        | In stock, Low stock, Out of stock or Made to order                                                                                                                                                                                    |
+| Status        | In stock, Low stock, Out of stock or Made to order, by Free to sell. The Low and Out tiles, buttons and the reorder list count the same way                                                                                           |
 | Value at cost | On hand at the cost of its layers, for a reader who may see cost                                                                                                                                                                      |
 | Last received | The day of the newest cost layer with its age under it, and the oldest piece's age when an older piece is still there (red past 180 days)                                                                                             |
+
+**Free to sell** means the same everywhere in the admin: this list with its tiles and buttons, Stock by location, the reorder list, the Adjust window and its line in the log, Product Stock Report on the home Dashboard, and Running out soon in Insights. The shop's own figure, which its badges and its Back in stock date follow, also leaves out the free pieces at locations whose stock stays off the website (`websiteFreeToSell`).
 
 **Being checked** (`beingChecked`) is the pieces on a started stock-out note (printed, or with a piece marked) that is still open; a piece left out is not counted. They are inside On hand and In orders. **Sold, to ship** is worked out by core's `soldToShip` each time the list is read: for every order that is Placed, Processing, Packed, Shipped or Out for delivery and has a stock-out note that became a tax invoice, the pieces that note sold, less the pieces of the same line already in a parcel. Nothing is stored for either figure, so they cannot differ from the notes and parcels. The **Sold, to ship** button keeps the list to items with such pieces and shows how many pieces there are (a cut of fabric counts as one). The export carries both figures and the oldest piece's age.
 
@@ -498,7 +510,7 @@ Adjust stock takes pieces out, adds them, or holds and releases them. A write-of
 - **When it applies.** In one transaction: the `SA/…` number is taken first (the stock ledger row and an added cost layer carry it), the stock moves, and one journal voucher posts: stock loss against stock in hand at cost for a write-off (the reverse for an addition), plus the input tax taken back for damage, loss, free samples, recounts and other write-offs (s.17(5)(h)). The tax is the cost at the oldest layers times the item's GST rate for its HSN; an HSN with no rate reverses nothing. Before the books are set up the number is taken and nothing posts. The adjustment keeps its number, outcome, input tax reversed, journal voucher and what it changed (on hand before and after, and the cost layers drawn or made with their source documents).
 - **Its page.** `/stock/adjustments/:id` shows Details, the edit log (asked, approved or made, the voucher posted, reversed) and What it changed: stock ledger, cost layers, stock reports and input credit. Cost, value and input tax show only with `stock.cost`. Print uses Settings › Document formats › Stock adjustment. Stock history and the Approvals list link to it.
 - **One decision at a time.** Approve, Reject and Reverse first take the request inside their transaction (`AdjustmentRequestRepository.claim`: only while it is still pending, or applied and not reversed). Two people (or a double click) at the same moment get one result; the other is refused `already_decided` or `adjustment_already_reversed`, and the stock moves once.
-- **Reverse.** A super admin reverses a posted adjustment with a reason: an opposite adjustment with its own `SA/…` number, a voucher reversing the original's, and the original marked reversed (it stays as it was). Written-off pieces come back at the cost they left at. A reversal isn't reversed again, and reversing an addition whose pieces have since left is refused (`stock_moved_meanwhile`).
+- **Reverse.** A super admin reverses a posted adjustment with a reason: an opposite adjustment with its own `SA/…` number, a voucher reversing the original's, and the original marked reversed (it stays as it was). Written-off pieces come back at the cost they left at, and added ones leave the cost layer the adjustment made, so stock value and the books change by the same amount. A reversal isn't reversed again, and reversing an addition whose pieces have since left is refused (`stock_moved_meanwhile`).
 
 | Route                                       | Permission                      | Does                                   |
 | ------------------------------------------- | ------------------------------- | -------------------------------------- |
@@ -509,6 +521,8 @@ Adjust stock takes pieces out, adds them, or holds and releases them. A write-of
 ## Stock counts: totals
 
 A count's Missing, Found and Net boxes (`StockCount.totals`), the counts in Approvals and the count's approval request (`countSummary`) keep pieces and fabric apart, since a piece and a tenth of a metre never add up: `missingPieces` and `missingTenths`, `foundPieces` and `foundTenths`, `netPieces` and `netTenths` (in the request, `missing` and `found` are pieces, beside `missingTenths` and `foundTenths`). The screens word them by what differs: pieces only ("4"), in metres when only fabric does ("1.5 m"), and side by side when both do ("4 pieces and 1.5 m"). Money is the one total across both. A count's page works its totals out again from its lines, so a count whose stored totals do not split pieces from fabric reads correctly; its posting in the books goes line by line as an `SA/…` stock adjustment (see Stock adjustments).
+
+The line above the review calls a match only an item that was counted and did not differ. With items left uncounted it says how many were counted, how many were not, how many match and how many differ.
 
 ## Stock counts by location
 
@@ -564,19 +578,33 @@ A count's own entries are turned round only by the count, never one by one on th
 
 ## Stock counts at the year end
 
-- **The empty lines at once**: `POST /admin/stock-counts/:id/zero-lines` counts every line not counted that the
+- **None found for the rest**: `POST /admin/stock-counts/:id/zero-lines` counts every line not counted that the
   books expect nothing on as nought, in one logged step, by the person doing it (`zeroLinesConfirmed`: who, when, how
   many). Lines with stock in the books, below nought too, still need counting; with nothing left to confirm it is
-  refused `no_empty_lines`. A count of a large catalogue therefore needs no nought typed on each empty line. The admin has no button for it.
+  refused `no_empty_lines`. A count of a large catalogue therefore needs no nought typed on each empty line. The open
+  count answers how many such lines are left (`emptyLines`, a number only, so a blind count gives nothing away by item).
+  The count page shows the button **None found for the rest** while there are any, asks first with that number, and then
+  says under the progress bar how many were counted so, by whom and when.
 - **Lines not counted**: Finish and Post answer `warning` (`lines_uncounted` with the number). On a count of
   everything near an open year's end (within the distance, see [Year close](../accounts/year-close.md#the-year-end-stock))
   they need a reason (`reason`, refused `count_uncounted_reason` without one), kept as `uncountedReason`; a reason
   given at Finish serves at Post. A count with stocked lines not counted never settles a warehouse at the year end.
+  **Done counting** with items left uncounted says how many, and that their stock stays as the books have it, then asks
+  why: needed on such a year-end count, optional on any other. The review shows the reason with who gave it and when
+  (`uncountedGiven`).
+- **What the page asks by**: until it is posted, a count answers `nearYearEnd`, the end of the open year it was taken
+  near: the year, its last day, the year after it, how many days between, whether that is within the distance, and
+  whether uncounted lines need a reason. It is worked out on each read and never kept.
 - **A count after a year's end**: when the count was taken after the end of a year that is still open, Post
   chooses where its differences go (`differencesTo`): the closing year, dated its last day (the default within the
   distance), or the new year. A reason (`yearEndReason`) is needed for the new year within the distance and for the
   closing year beyond it; a choice for any other count is refused `count_not_after_year_end`. The count keeps the choice
-  (`yearEnd`: the year, its last day, the choice, the reason, who and when).
+  (`yearEnd`: the year, its last day, the year after it, the choice, the reason, who and when). **Approve and post** asks
+  it in a pop-up when the count has differences, with the usual choice picked and a reason box for the other one. The
+  posted count says where they went.
+- **One step each**: "None found for the rest", Done counting and Count again each read the count, save it and write
+  their log line in one transaction. Pressed twice they are done once, and a figure somebody saves at the same moment is
+  kept or refused, never lost (`stock-count-steps-replica-set.test.ts`).
 - **Booked to the closing year**: the stock moves when the count posts, and the books are dated the year's last day:
   the `SA/…` number from that year's series and each item's stock voucher as a year-end adjustment, which may go into a
   month locked or closed for ordinary entries when the person posting holds `accounts.lock` (`yearEnd.mayPostLocked`).
@@ -658,7 +686,7 @@ Posting moves stock only: it makes no voucher. The load is placed at the default
 
 **Opening stock in the books.** The load's pieces and cost layers come from this page; their value reaches the books only through the opening balances (Accounts › Bring your books in), keyed apart. `GET /admin/opening-stock/books` (`stock.opening` and `stock.cost`) ties the two: every posted load at cost against Stock in hand (every ledger under the Stock-in-hand group) at the end of the day before the books start (`booksStartOn`), with the difference and whether they agree to the paisa. Without a start day nothing is compared.
 
-Each load counts as stock received for its products: posting adds its units (pieces, or tenths of a metre) to the product's `lifetimeUnitsReceived`, in the same transaction, as posting a purchase entry does. Two that post at once both count. The shop's badges read that figure. A product that has only ever held one unit shows no "Only N left", and Back in stock starts only for a product that has received units before. A load never sets the back-in-stock date, because the shop always had those pieces.
+Each load counts as stock received for its products: posting adds its units (pieces, or tenths of a metre) to the product's `lifetimeUnitsReceived`, in the same transaction, as posting a purchase entry does. Voiding an entry takes its units off again. Two that post at once both count. The shop's badges read that figure. A product that has only ever held one unit shows no "Only N left", and Back in stock starts only for a product that has received units before. A load never sets the back-in-stock date, because the shop always had those pieces.
 
 On a local database, `pnpm --filter @saha-textile/api seed:local-opening-stock -- --i-am-local` moves the demo catalogue's typed stock into opening-stock loads with a demo cost (55% of the selling price unless `--cost-pct` says otherwise). A second run changes nothing.
 

@@ -196,6 +196,7 @@ describe('the days of a set-off agreement', () => {
 			signedOn: '2026-04-01',
 			validUntil: null,
 			mediaId: 'med_2',
+			revision: 4,
 		});
 	});
 
@@ -203,7 +204,7 @@ describe('the days of a set-off agreement', () => {
 		const { page, save, shown, gateway } = await mount();
 		(page.querySelector('#setoff_never') as HTMLInputElement).click();
 		await shown();
-		expect(await save()).toEqual({ mode: 'never' });
+		expect(await save()).toEqual({ mode: 'never', revision: 4 });
 		expect(gateway.save).toHaveBeenCalledTimes(1);
 	});
 

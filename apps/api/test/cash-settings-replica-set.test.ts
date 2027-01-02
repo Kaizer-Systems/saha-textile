@@ -1,8 +1,15 @@
 import { MongoCashRepository } from '@saha-textile/adapters-db-mongo';
-import { type CashBoxWrite, CashSettingsWrite, LocationWrite, OpenSheetWrite } from '@saha-textile/contracts';
+import {
+	type CashBoxWrite,
+	type CashSettingsView,
+	CashSettingsWrite,
+	LocationWrite,
+	OpenSheetWrite,
+} from '@saha-textile/contracts';
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
+import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
 import { CashService } from '../src/cash/cash.service';
 import { LedgerService } from '../src/ledger/ledger.service';
 import { LocationsService } from '../src/locations/locations.service';
@@ -53,12 +60,11 @@ describe.skipIf(!canRun())('cash boxes saved together', () => {
 		...over,
 	});
 	/** The page's Save: the boxes there are, as they stand or changed, then the new ones. */
-	const save = async (boxes: unknown[]) => {
-		const { settings } = await cash().settingsView();
-		return cash().saveSettings(
-			CashSettingsWrite.parse({ boxes, denominations: settings.denominations, rules: settings.rules }),
-			OWNER_ID,
-		);
+	const save = async (boxes: unknown[]) => saveFrom(await cash().settingsView(), { boxes });
+	/** The same of a page somebody opened a while ago. */
+	const saveFrom = ({ settings, boxes }: CashSettingsView, typed: object) => {
+		const { updatedAt: expectedUpdatedAt, ...kept } = settings;
+		return cash().saveSettings(CashSettingsWrite.parse({ ...kept, boxes, expectedUpdatedAt, ...typed }), OWNER_ID);
 	};
 	const names = async () => (await cash().settingsView()).boxes.map(({ name }) => name);
 	/** The ledgers of the chart whose name begins so, and whether each is a box's own. */
@@ -98,5 +104,45 @@ describe.skipIf(!canRun())('cash boxes saved together', () => {
 		const moved = boxes.map((row) => (row.id === till?.id ? { ...row, locationId: otherId } : row));
 		expect(await refusal(save([box('Fair till'), ...moved]))).toBe('cash_box_has_open_sheet');
 		expect(await names()).toEqual(boxes.map(({ name }) => name));
+	});
+
+	describe('with the page open to two people', () => {
+		const OLDER = { response: { issues: [{ code: 'stale_revision', path: 'expectedUpdatedAt' }] } };
+		const floats = ({ boxes }: CashSettingsView) => boxes.map(({ name, floatPaise }) => [name, floatPaise]);
+
+		it('keeps the float the first one set, when the second one saves the page opened before', async () => {
+			const opened = await cash().settingsView();
+			const [first] = opened.boxes;
+			const boxes = opened.boxes.map((row) => (row.id === first?.id ? { ...row, floatPaise: 300_000 } : row));
+			const after = await saveFrom(opened, { boxes });
+			const rules = { ...opened.settings.rules, suspenseDays: 12 };
+			await expect(saveFrom(opened, { rules })).rejects.toMatchObject(OLDER);
+			await expect(saveFrom(opened, { boxes: [...opened.boxes, box('Late till')] })).rejects.toMatchObject(OLDER);
+			expect(await cash().settingsView()).toEqual(after);
+			expect(floats(after)).toContainEqual([first?.name, 300_000]);
+			// No ledger was made for the box of the refused page.
+			expect(await ledgers('Late till')).toEqual([]);
+			// Opened again, both are kept.
+			const both = await saveFrom(after, { rules });
+			expect([floats(both), both.settings.rules.suspenseDays]).toEqual([floats(after), 12]);
+		});
+
+		it('takes one of two Saves at the same moment whole, and refuses the other whole', async () => {
+			for (let round = 0; round < 4; round += 1) {
+				const opened = await cash().settingsView();
+				const typed = [100, 200].map((rupees, index) => ({
+					boxes: opened.boxes.map((row) => ({ ...row, floatPaise: (rupees + round) * 100 })),
+					rules: { ...opened.settings.rules, suspenseDays: 20 + index },
+				}));
+				const saves = await raceAtOnce(2, (index) => saveFrom(opened, typed[index] ?? {}));
+				const won = saves.filter((save) => save.ok);
+				expect(won).toHaveLength(1);
+				expect(saves.find((save) => !save.ok)?.error).toMatchObject(OLDER);
+				const now = await cash().settingsView();
+				const kept = typed[won[0]?.index ?? 0];
+				expect(now.boxes.map(({ floatPaise }) => floatPaise)).toEqual(kept?.boxes.map((row) => row.floatPaise));
+				expect(now.settings.rules.suspenseDays).toBe(kept?.rules.suspenseDays);
+			}
+		});
 	});
 });

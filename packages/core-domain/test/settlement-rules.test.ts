@@ -1,12 +1,18 @@
 import { describe, expect, it } from 'vitest';
 
+import { ROLE_REGISTRY } from '../src/ledger/roles';
 import {
 	cardSalesDay,
 	payoutExpectation,
 	payoutProblem,
+	PAYOUTS_NOT_MATCHED,
 	payoutsOf,
 	settlementRows,
+	stillWaitingPaise,
+	waitingClearedPosting,
+	waitingPaise,
 } from '../src/settlements/settlement-rules';
+import { FIRST_USE_ROLES } from '../src/templates/first-use-roles';
 
 /** Gateway payouts and courier COD remittances (accounts brief Q10). */
 
@@ -295,5 +301,47 @@ describe('refunds a gateway or card machine took out of a payout (F1, 19 Dec 202
 			{ ...refund, expectedChargesPaise: null } as never,
 		];
 		expect(payoutExpectation(dearer)).toEqual({ expectedPaise: 392_670, differencePaise: -558, differingRows: 1 });
+	});
+});
+
+describe('a payout row that matches no payment (A-11)', () => {
+	const unmatched = { grossPaise: 50_000, keptBackPaise: 5_000, paymentId: null };
+
+	it('waits in Suspense for what it paid, less what was kept back', () => {
+		expect([waitingPaise('gateway', unmatched), waitingPaise('cod', unmatched)]).toEqual([45_000, 45_000]);
+		expect(waitingPaise('gateway', { ...unmatched, keptBackPaise: 60_000 })).toBe(0);
+	});
+
+	it('is nothing for a matched row, a refund row or a card machine’s batch', () => {
+		expect([
+			waitingPaise('gateway', { ...unmatched, paymentId: 'pay_1' }),
+			waitingPaise('gateway', { ...unmatched, refundPaise: 1 }),
+			waitingPaise('card_machine', unmatched),
+		]).toEqual([0, 0, 0]);
+	});
+
+	it('is added up until it is cleared', () => {
+		const cleared = { on: '2026-11-28', at: '2026-11-28T06:00:00.000Z', voucherId: 'jv_1' };
+		expect(
+			stillWaitingPaise([
+				{ waiting: { paise: 100, cleared: null } },
+				{ waiting: { paise: 40, cleared } },
+				{},
+				{ waiting: { paise: 7, cleared: null } },
+			]),
+		).toBe(107);
+	});
+
+	it('is cleared off the ledger its payment waited in', () => {
+		expect(waitingClearedPosting(45_000, { id: 'led_cc' })).toEqual([
+			{ ledger: { role: 'payouts_not_matched' }, debitPaise: 45_000 },
+			{ ledger: { id: 'led_cc' }, creditPaise: 45_000 },
+		]);
+	});
+
+	it('has a ledger made at first use, which no published chart has to hold', () => {
+		expect(PAYOUTS_NOT_MATCHED.group).toBe('suspense_account');
+		expect(FIRST_USE_ROLES.has(PAYOUTS_NOT_MATCHED.role)).toBe(true);
+		expect(ROLE_REGISTRY.map((role) => role.key)).not.toContain(PAYOUTS_NOT_MATCHED.role);
 	});
 });

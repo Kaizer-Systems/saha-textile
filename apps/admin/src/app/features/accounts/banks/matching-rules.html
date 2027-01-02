@@ -41,20 +41,25 @@
 					<label
 						class="form-label-title"
 						for="bank_rule_then"
+						id="bank_rule_then_label"
 					>
 						{{ 'bank_rules_col_then' | transloco }}
 					</label>
-					<select
-						class="form-select"
+					<select2
+						class="custom-select keep-case"
 						id="bank_rule_then"
+						ariaLabelledby="bank_rule_then_label"
+						[value]="thenValue(rule)"
 						[disabled]="!!rule.id && rule.id.startsWith('rule_')"
-						[ngModel]="thenValue(rule)"
-						(ngModelChange)="setThen($event)"
+						(update)="setThen($any($event.value))"
 					>
 						@for (t of thens; track t) {
-						<option [value]="t">{{ choiceText(t, rule) }}</option>
+						<ng-option
+							[value]="t"
+							[label]="choiceText(t, rule)"
+						/>
 						}
-					</select>
+					</select2>
 				</div>
 				@if (rule.then === 'bank_charge') {
 				<div class="col-md-3">

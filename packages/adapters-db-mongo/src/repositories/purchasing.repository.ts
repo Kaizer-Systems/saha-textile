@@ -91,10 +91,13 @@ import {
 	InventoryCostLayerModel,
 	InventoryLedgerModel,
 	InventorySettingsModel,
+	LedgerEntryModel,
 	LIVE_PURCHASE_ENTRY_STATUSES,
 	LocationStockModel,
 	ShopDetailsModel,
 	OpeningStockModel,
+	OrderModel,
+	PartyOpeningModel,
 	ProductModel,
 	ProductVariantModel,
 	PurchaseInvoiceModel,
@@ -417,6 +420,21 @@ export class MongoSupplierRepository implements SupplierRepository {
 		).exec();
 	}
 
+	async hasDealings(id: string, context?: TransactionContext): Promise<boolean> {
+		// One after the other: the delete asks inside its step, whose session takes one read at a time.
+		const session = sessionFrom(context) ?? null;
+		const named =
+			(await PurchaseInvoiceModel.exists({ supplierId: id }).session(session)) ??
+			(await PurchaseOrderModel.exists({ supplierId: id }).session(session)) ??
+			(await ExpenseBillModel.exists({ supplierId: id }).session(session)) ??
+			(await SelfInvoiceModel.exists({ supplierId: id }).session(session)) ??
+			(await SupplierPaymentModel.exists({ supplierId: id }).session(session)) ??
+			(await PartyOpeningModel.exists({ businessId: id }).session(session)) ??
+			(await LedgerEntryModel.exists({ businessId: id }).session(session)) ??
+			(await OrderModel.exists({ 'buyer.businessId': id }).session(session));
+		return named !== null;
+	}
+
 	async softDelete(id: string, actorId: string | null, at: string): Promise<void> {
 		await SupplierModel.updateOne(
 			{ _id: id },
@@ -515,8 +533,8 @@ export class MongoPurchaseOrderRepository implements PurchaseOrderRepository {
 		return versionedSave(PurchaseOrderModel, 'purchase_order', order, {}, expectedVersion, context);
 	}
 
-	async remove(id: string): Promise<void> {
-		await PurchaseOrderModel.deleteOne({ _id: id, status: 'draft' }).exec();
+	async remove(id: string, context?: TransactionContext): Promise<void> {
+		await PurchaseOrderModel.deleteOne({ _id: id, status: 'draft' }, { session: sessionFrom(context) }).exec();
 	}
 
 	async openForSupplier(supplierId: string): Promise<PurchaseOrder[]> {
@@ -2095,6 +2113,13 @@ const stockFields: PipelineStage = {
 	$addFields: {
 		onHand: { $ifNull: ['$stock.quantity', 0] },
 		heldUnits: { $ifNull: ['$stock.held', 0] },
+		// Free to sell, as every row says it: on hand, less held, less kept for orders and transfers.
+		free: {
+			$subtract: [
+				{ $ifNull: ['$stock.quantity', 0] },
+				{ $add: [{ $ifNull: ['$stock.held', 0] }, { $ifNull: ['$stock.reserved', 0] }] },
+			],
+		},
 		lowLevel: {
 			$ifNull: ['$stock.lowStockThreshold', { $ifNull: ['$p.lowStockThreshold', SHOP_LOW_STOCK_THRESHOLD] }],
 		},
@@ -2330,7 +2355,6 @@ export class MongoStockReadRepository implements StockReadRepository {
 				},
 			},
 			stockFields,
-			{ $addFields: { free: { $subtract: ['$onHand', '$heldUnits'] } } },
 		];
 		const conditions: Record<typeof filter.filter, FilterQuery<AggregateDoc>> = {
 			all: {},
@@ -2401,7 +2425,7 @@ export class MongoStockReadRepository implements StockReadRepository {
 			...productLookup,
 			{ $match: { 'p.type': { $ne: 'bundle' }, 'stock.tracked': { $ne: false } } },
 			stockFields,
-			{ $addFields: { free: { $subtract: ['$onHand', '$heldUnits'] }, metre: { $eq: ['$p.soldBy', 'metre'] } } },
+			{ $addFields: { metre: { $eq: ['$p.soldBy', 'metre'] } } },
 			{
 				$group: {
 					_id: null,

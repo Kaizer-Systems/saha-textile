@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { shippedWords } from './accounts/shipped-words.testing';
 import { refusalKey } from './admin-users/refusals';
 import { worksAtRows } from './locations/locations.gateway';
 import { transferProblem } from './transfers/transfers.gateway';
@@ -26,6 +27,15 @@ describe('a refusal of the people and roles screens', () => {
 		expect(refusalKey(refused('last_administrator'))).toBe('ur_refused_last_administrator');
 		expect(refusalKey(refused('something_else'))).toBeNull();
 		expect(refusalKey(new Error('offline'))).toBeNull();
+	});
+
+	it.each(['en', 'bn'] as const)('says each reason a PIN is refused for in its own words (%s)', (lang) => {
+		const said = shippedWords(lang, /^ur_refused_pin_/);
+		const sentences = ['shape', 'repeated', 'sequential', 'denylisted'].map(
+			(why) => said[refusalKey(refused(`pin_${why}`)) ?? ''],
+		);
+		expect(new Set(sentences).size).toBe(4);
+		for (const sentence of sentences) expect(sentence).toMatch(/^.{20,}[.।]$/);
 	});
 });
 

@@ -219,7 +219,10 @@ function services(options: Setup = {}) {
 		{ provide: NgbModal, useValue: modals },
 		{ provide: NgbActiveModal, useValue: activeModal },
 		{ provide: QueryClient, useValue: queryClient },
-		{ provide: TranslocoService, useValue: { translate: t, getActiveLang: () => 'en' } },
+		{
+			provide: TranslocoService,
+			useValue: { translate: t, getActiveLang: () => 'en', selectTranslation: () => of({}) },
+		},
 		{
 			provide: AuthStore,
 			useValue: {
@@ -612,7 +615,7 @@ describe('business form: saving (bz02, bz05, so01)', () => {
 		expect(gateway.setStanding).toHaveBeenCalledWith('biz_9', { standing: 'blocked', reason: 'Paid late twice' });
 		expect(gateway.setSetOff).toHaveBeenCalledWith(
 			expect.stringMatching(/^biz_/),
-			expect.objectContaining({ mode: 'agreement' }),
+			expect.objectContaining({ mode: 'agreement', revision: 4 }),
 		);
 		expect(notifier.showSuccess).toHaveBeenCalledWith('biz_updated');
 		// The set-off answer is the business as it now stands (biz_1 here); the page opens on it.
@@ -633,6 +636,42 @@ describe('business form: saving (bz02, bz05, so01)', () => {
 		);
 		await c.save();
 		expect(notifier.showError).toHaveBeenCalledWith('ord_action_failed');
+	});
+
+	it('goes over what its own steps saved: the set-off, and a second press after it was refused', async () => {
+		const { c, gateway } = await ready();
+		let revision = 4;
+		const next = (over: object = {}) => of(business({ revision: (revision += 1), ...over }));
+		gateway.save.mockImplementation(() => next());
+		gateway.setStanding.mockImplementation(() =>
+			next({ roles: { customer: { ...business().roles.customer, standing: 'blocked' }, supplier: true } }),
+		);
+		c.form.controls.standing.setValue('blocked');
+		h.reason = 'Paid late twice';
+		c.setOffMode.set('agreement');
+		c.setOffReference.set('STS/1');
+		c.setOffSignedOn.set('2026-04-01');
+		c.setOffCopy.set({ assetId: 'med_1', name: 'a.pdf' });
+		const code = 'stale_revision';
+		gateway.setSetOff.mockReturnValueOnce(
+			throwError(() => ({
+				status: 409,
+				error: { error: { issues: [{ code, message: code, path: ['revision'] }] } },
+			})),
+		);
+		await c.save();
+		expect(gateway.setSetOff).toHaveBeenLastCalledWith(
+			expect.any(String),
+			expect.objectContaining({ reference: 'STS/1', revision: 6 }),
+		);
+		await c.save();
+		expect(gateway.save.mock.calls.map(([, sent]) => (sent as { revision: number }).revision)).toEqual([4, 6]);
+		// The standing went in with the first press: it is neither asked for nor saved again.
+		expect(gateway.setStanding).toHaveBeenCalledTimes(1);
+		expect(gateway.setSetOff).toHaveBeenLastCalledWith(
+			expect.any(String),
+			expect.objectContaining({ reference: 'STS/1', revision: 7 }),
+		);
 	});
 
 	it('leaves the set-off alone when unchanged or not allowed, and saves a new business’s typed addresses', async () => {

@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 import { formatCode } from '@saha-textile/core-domain/gift-cards';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { type AdminCustomer, AdminCustomersGateway } from '@core/admin-customers/admin-customers.gateway';
@@ -22,7 +23,7 @@ import type { PromotionalGiftCardIssued } from '@saha-textile/contracts';
 @Component({
 	selector: 'app-promo-card-popup',
 	templateUrl: './promo-card-popup.html',
-	imports: [NumberDirective, TranslocoModule, FormsModule, DateBox],
+	imports: [NumberDirective, TranslocoModule, FormsModule, DateBox, Select2, Select2OptionDirective],
 })
 export class PromoCardPopup {
 	readonly modal = inject(NgbActiveModal);

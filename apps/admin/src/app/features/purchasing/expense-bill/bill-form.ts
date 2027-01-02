@@ -8,6 +8,7 @@ import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
 import { todayInIndia } from '@saha-textile/core-domain/days';
 import {
 	expenseBillTotals,
+	remittanceAnswered,
 	reverseChargeRulesFor,
 	reverseChargeUnanswered,
 } from '@saha-textile/core-domain/expense-bills';
@@ -868,6 +869,11 @@ export class ExpenseBillFormPage {
 		const bill = this.bill.data();
 		return !!bill?.currency && bill.currency !== 'INR';
 	});
+	/**
+	 * F-12: money to a supplier abroad is a remittance abroad whatever currency the bill is in, so a bill in rupees asks
+	 * for the same answer, and offers no TDS. The API says so from the supplier's own record, as it does when it refuses.
+	 */
+	readonly payAbroad = computed(() => this.payForeign() || !!this.bill.data()?.supplierAbroad);
 	readonly foreignPaid = signal('');
 	readonly form15caAck = signal('');
 	/** H6: the CA's Form 15CB certificate as a file (the first one picked). */
@@ -881,6 +887,11 @@ export class ExpenseBillFormPage {
 		this.form15cb.set(file ? { ...file, url: null } : null);
 	}
 	readonly remittanceNotNeeded = signal(false);
+	private readonly remittance = computed(() => ({
+		form15caAck: this.form15caAck().trim() || null,
+		form15cbMediaId: this.remittanceNotNeeded() ? null : (this.form15cb()?.assetId ?? null),
+		notNeeded: this.remittanceNotNeeded(),
+	}));
 	readonly foreignPaidValue = computed(() => parseRupees(this.foreignPaid()));
 	/** What this payment settles of the bill, in rupees at the bill's rate. */
 	readonly foreignSettles = computed(
@@ -902,6 +913,7 @@ export class ExpenseBillFormPage {
 			value !== null &&
 			value > 0 &&
 			(!this.payForeign() || (this.foreignPaidValue() ?? 0) > 0) &&
+			(!this.payAbroad() || remittanceAnswered(this.remittance())) &&
 			settles + (this.tds()?.amountINR ?? 0) <= this.owed() + 0.005 &&
 			!!this.paidOn() &&
 			(!this.choosesFrom() || !!this.from())
@@ -973,19 +985,9 @@ export class ExpenseBillFormPage {
 						paidFromLedgerId: this.choosesFrom() ? this.from() : null,
 						cashOverLimit,
 						version: bill.version,
-						tds: this.payForeign() ? null : this.tdsWrite(),
-						...(this.payForeign()
-							? {
-									foreignAmount: this.foreignPaidValue(),
-									remittance: {
-										form15caAck: this.form15caAck().trim() || null,
-										form15cbMediaId: this.remittanceNotNeeded()
-											? null
-											: (this.form15cb()?.assetId ?? null),
-										notNeeded: this.remittanceNotNeeded(),
-									},
-								}
-							: {}),
+						tds: this.payAbroad() ? null : this.tdsWrite(),
+						...(this.payForeign() ? { foreignAmount: this.foreignPaidValue() } : {}),
+						...(this.payAbroad() ? { remittance: this.remittance() } : {}),
 						bookOn,
 					}),
 				),

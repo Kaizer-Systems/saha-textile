@@ -1,10 +1,10 @@
 import { isPlatformBrowser } from '@angular/common';
 import { Component, PLATFORM_ID, computed, inject, signal } from '@angular/core';
-import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { quoteBundle } from '@saha-textile/core-domain/bundle';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { OpenedRecord } from '@core/state/opened-record';
@@ -44,12 +44,13 @@ const blank = (): BundlePriceMethodWrite => ({
 	templateUrl: './price-method-builder.html',
 	imports: [
 		BundleRuleRows,
-		FormsModule,
 		HasPermissionDirective,
 		PageWrapper,
 		ReadFailed,
 		RecordMissing,
 		RouterModule,
+		Select2,
+		Select2OptionDirective,
 		TranslocoModule,
 	],
 })

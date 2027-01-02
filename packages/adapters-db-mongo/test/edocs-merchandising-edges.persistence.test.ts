@@ -184,7 +184,13 @@ describe.runIf(hasMongoEnv())('e-documents and bundles: the remaining reads and 
 		expect((await methods.list()).map((row) => row.id)).toEqual(
 			expect.arrayContaining([`${P}old_method`, `${P}new_method`]),
 		);
+		// Held for a set that is priced by it: nothing of the method changes by that, the time of its last change neither.
+		const stored = () => BundlePriceMethodModel.findById(`${P}new_method`).select('-claims').lean().exec();
+		const before = await stored();
+		expect(await methods.hold(`${P}new_method`)).toBe(true);
+		expect(await stored()).toEqual(before);
 		await methods.deleteById(`${P}new_method`);
 		expect(await methods.findById(`${P}new_method`)).toBeNull();
+		expect(await methods.hold(`${P}new_method`)).toBe(false);
 	});
 });

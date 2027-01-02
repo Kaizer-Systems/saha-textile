@@ -107,23 +107,24 @@
 	<label
 		class="form-label-title"
 		for="pb_phone_sides"
+		id="pb_phone_sides_label"
 	>
 		{{ 'pb_phone_sides' | transloco }}
 	</label>
-	<select
-		class="form-select mb-3"
+	<select2
+		class="custom-select keep-case d-block mb-3"
 		id="pb_phone_sides"
-		(change)="set('phoneSides', $any($event.target).value)"
+		ariaLabelledby="pb_phone_sides_label"
+		[value]="s.phoneSides"
+		(update)="set('phoneSides', $any($event.value))"
 	>
 		@for (option of ['below_side_by_side', 'main_only', 'swipe_row']; track option) {
-		<option
+		<ng-option
 			[value]="option"
-			[selected]="option === s.phoneSides"
-		>
-			{{ 'pb_phone_sides_' + option | transloco }}
-		</option>
+			[label]="'pb_phone_sides_' + option | transloco"
+		/>
 		}
-	</select>
+	</select2>
 	} } @if (s.type === 'banner_arrangement' || s.type === 'promo_banners') {
 	<!-- B3/B4: each piece has its own picture picker; two or more pictures make that piece a slider. -->
 	@for (piece of pieces(); track piece.name; let p = $index) {
@@ -237,45 +238,47 @@
 				<label
 					class="small"
 					[for]="'pb_controls_' + piece.name"
+					[id]="'pb_controls_' + piece.name + '_label'"
 				>
 					{{ 'pb_slide_controls' | transloco }}
 				</label>
-				<select
-					class="form-select form-select-sm"
+				<select2
+					class="custom-select keep-case"
 					[id]="'pb_controls_' + piece.name"
-					(change)="slider(p, 'controls', $any($event.target).value)"
+					[ariaLabelledby]="'pb_controls_' + piece.name + '_label'"
+					[value]="piece.slider.controls"
+					(update)="slider(p, 'controls', $any($event.value))"
 				>
 					@for (option of ['bottom_center', 'bottom_start', 'bottom_end']; track option) {
-					<option
+					<ng-option
 						[value]="option"
-						[selected]="option === piece.slider.controls"
-					>
-						{{ 'pb_controls_' + option | transloco }}
-					</option>
+						[label]="'pb_controls_' + option | transloco"
+					/>
 					}
-				</select>
+				</select2>
 			</div>
 			<div class="col-4">
 				<label
 					class="small"
 					[for]="'pb_after_' + piece.name"
+					[id]="'pb_after_' + piece.name + '_label'"
 				>
 					{{ 'pb_slide_after' | transloco }}
 				</label>
-				<select
-					class="form-select form-select-sm"
+				<select2
+					class="custom-select keep-case"
 					[id]="'pb_after_' + piece.name"
-					(change)="slider(p, 'after', $any($event.target).value)"
+					[ariaLabelledby]="'pb_after_' + piece.name + '_label'"
+					[value]="piece.slider.after"
+					(update)="slider(p, 'after', $any($event.value))"
 				>
 					@for (option of ['loop', 'stop']; track option) {
-					<option
+					<ng-option
 						[value]="option"
-						[selected]="option === piece.slider.after"
-					>
-						{{ 'pb_after_' + option | transloco }}
-					</option>
+						[label]="'pb_after_' + option | transloco"
+					/>
 					}
-				</select>
+				</select2>
 			</div>
 		</div>
 		}
@@ -284,23 +287,24 @@
 	<label
 		class="form-label-title"
 		for="pb_source"
+		id="pb_source_label"
 	>
 		{{ 'pb_source' | transloco }}
 	</label>
-	<select
-		class="form-select mb-3"
+	<select2
+		class="custom-select keep-case d-block mb-3"
 		id="pb_source"
-		(change)="setSource($any($event.target).value)"
+		ariaLabelledby="pb_source_label"
+		[value]="s.source"
+		(update)="setSource($any($event.value))"
 	>
 		@for (option of sources; track option) {
-		<option
+		<ng-option
 			[value]="option"
-			[selected]="option === s.source"
-		>
-			{{ 'pb_source_' + option | transloco }}
-		</option>
+			[label]="'pb_source_' + option | transloco"
+		/>
 		}
-	</select>
+	</select2>
 	@if (s.source === 'category' || s.source === 'tag' || s.source === 'picked') {
 	<label
 		class="form-label-title"

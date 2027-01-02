@@ -42,6 +42,7 @@ function setup(saved: RefundVoucher[], retry: (id: string) => void = () => undef
 				retry(id);
 				return { status: 'waiting_for_gateway' };
 			},
+			leavesCashBox: async () => false,
 		} as never,
 		{ scope: async () => ({ all: true, ids: [] }) } as never,
 	);
@@ -66,11 +67,11 @@ describe('refunds waiting for their gateway', () => {
 		expect(asked).toEqual(['r1204']);
 	});
 
-	it('are found behind any number of vouchers paid by hand', async () => {
-		const byHand = Array.from({ length: 1_100 }, (_, i) =>
-			voucher(`hand${i}`, i + 1, { status: 'to_send', how: 'bank_transfer' }),
+	it('are found behind any number of refunds that are still being sent', async () => {
+		const justMade = Array.from({ length: 1_100 }, (_, i) =>
+			voucher(`new${i}`, 1, { status: 'to_send', how: 'bank_transfer' }),
 		);
-		const { round, asked } = setup([...byHand, voucher('unsent', 5 * DAY, { status: 'to_send', askedAt: null })]);
+		const { round, asked } = setup([...justMade, voucher('unsent', 5 * DAY, { status: 'to_send', askedAt: null })]);
 		await round.sweep(NOW);
 		expect(asked).toEqual(['unsent']);
 	});

@@ -60,26 +60,31 @@ Both rules live in `packages/core-domain/src/catalog/title-case.ts`, a browser-s
 
 ## Saved addresses
 
-`AddressBookService` (`apps/api/src/addresses`) holds the checks. Every write runs the same rules, and a failed check answers 400 with one issue per field (`path` is the field, `code` is the problem, for example `pin_state_mismatch` or `mobile_india_ten_digits`; the full list is `AddressProblem` in `packages/contracts/src/address-book.ts`). The State's name and GST code come from the country data, never from the form.
+`AddressBookService` (`apps/api/src/addresses`) holds the checks. Every write runs the same rules, and a failed check answers 400 with one issue per field (`path` is the field, under the address's place in the list where several are sent, as in `addresses.1.postalCode`; `code` is the problem, for example `pin_state_mismatch` or `mobile_india_ten_digits`; the full list is `AddressProblem` in `packages/contracts/src/address-book.ts`). The admin has a sentence for each of them in both languages (`apps/admin/src/app/shared/util/address-refusal.ts`): under the box in the address form, and with the box's name where the form isn't on the page. The State's name and GST code come from the country data, never from the form.
 
-| Route                                                      | Who                          | What                                                      |
-| ---------------------------------------------------------- | ---------------------------- | --------------------------------------------------------- |
-| `POST /storefront/account/address-book`                    | The signed-in customer       | Saves a named address (`label`, `isDefault`).             |
-| `PUT /storefront/account/address-book/:addressId`          | The signed-in customer       | Replaces every field of one saved address, checked again. |
-| `GET`, `DELETE /storefront/account/addresses[/:addressId]` | The signed-in customer       | Lists and removes saved addresses.                        |
-| `POST /storefront/account/addresses`                       | The signed-in customer       | Saves a named address, with the same checks.              |
-| `PATCH /storefront/account/addresses/:addressId`           | The signed-in customer       | Changes some fields; the whole address is checked again.  |
-| `POST /admin/customers/:customerId/address-book`           | Staff with `customer.update` | Adds an address to a customer, with the same checks.      |
-| `PUT /admin/customers/:customerId/address-book/:addressId` | Staff with `customer.update` | Replaces one, unless that customer was saved since.       |
-| `POST /admin/customers/:customerId/addresses`              | Staff with `customer.update` | Adds an address to a customer, with the same checks.      |
-| `PATCH /admin/customers/:customerId/addresses/:addressId`  | Staff with `customer.update` | Changes some fields; the whole address is checked again.  |
-| `DELETE /admin/customers/:customerId/addresses/:addressId` | Staff with `customer.update` | Removes one of a customer's addresses.                    |
+| Route                                                      | Who                                                | What                                                                                    |
+| ---------------------------------------------------------- | -------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| `POST /storefront/account/address-book`                    | The signed-in customer                             | Saves a named address (`label`, `isDefault`).                                           |
+| `PUT /storefront/account/address-book/:addressId`          | The signed-in customer                             | Replaces every field of one saved address, checked again.                               |
+| `GET`, `DELETE /storefront/account/addresses[/:addressId]` | The signed-in customer                             | Lists and removes saved addresses.                                                      |
+| `POST /storefront/account/addresses`                       | The signed-in customer                             | Saves a named address, with the same checks.                                            |
+| `PATCH /storefront/account/addresses/:addressId`           | The signed-in customer                             | Changes some fields; the whole address is checked again.                                |
+| `POST /admin/customers`                                    | Staff with `customer.create` and `customer.update` | Adds a customer with the addresses typed (`addresses`): all of it is saved, or nothing. |
+| `POST /admin/customers/:customerId/address-book`           | Staff with `customer.update`                       | Adds an address to a customer, with the same checks.                                    |
+| `PUT /admin/customers/:customerId/address-book/:addressId` | Staff with `customer.update`                       | Replaces one, unless that customer was saved since.                                     |
+| `POST /admin/customers/:customerId/addresses`              | Staff with `customer.update`                       | Adds an address to a customer, with the same checks.                                    |
+| `PATCH /admin/customers/:customerId/addresses/:addressId`  | Staff with `customer.update`                       | Changes some fields; the whole address is checked again.                                |
+| `DELETE /admin/customers/:customerId/addresses/:addressId` | Staff with `customer.update`                       | Removes one of a customer's addresses.                                                  |
 
 There is no customer id in the shop routes: the session names the account, so a caller cannot reach another customer's addresses.
 
 A `PATCH` (`SavedAddressPatch`) carries only the fields it changes, for example `{ "isDefault": true }` from the admin's **Default** button. The API lays them over the saved address and checks the whole result as `SavedAddressWrite`, then writes it as `PUT` does. A saved address with no country code, mobile or name is refused with the fields it lacks, and is corrected through the address form. Checkout checks a saved address again when it is used and refuses one the checks would not accept (`saved_address_incomplete`).
 
+A refusal names what is wrong by its code: the mobile number (`mobile_india_ten_digits`, `mobile_invalid`), the second number (`alt_mobile_invalid`), the PIN or postal code (`postal_code_required`, `postal_code_shape`, `pin_unknown`, `pin_state_mismatch`), the State (`state_required`, `state_not_in_country`) or the country (`unknown_country`). The shop's address pop-up and checkout, the admin's customer, business and order pages all say it in the same sentence of their app, in the reader's language, on the line that showed their general message before; the first problem is said.
+
 An address in a [country we don't offer](../admin/countries-not-offered.md), or with a phone number of one, is refused with `country_not_offered` on every write, also when it was saved there earlier: `PATCH` and `PUT` need an offered country. The saved row stays as it is until then. Only an order placed before its country was listed keeps it, when staff correct its invoice address.
+
+An address typed for an order with **Save to my addresses** ticked (in the admin, **Save to the customer's addresses**) is saved in the order's own step (`AddressBookService.keepFromOrder`), so both are there or neither, and a second press adds neither. The order's check is the only one, and the address book never stops an order: an address the customer has already, under any name, is left out, and so is one of a customer deleted at that moment. When staff place the order, the edit log says who added the address.
 
 A part an address doesn't have (a second line, a landmark, a State's name) is left out of the stored row, never kept as null, and `savedAddressOf` (`packages/adapters-db-mongo/src/mappers.ts`) leaves such a null out when it reads one. Only `altMobile` is stored as null: no second number.
 

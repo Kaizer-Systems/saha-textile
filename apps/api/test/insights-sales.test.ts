@@ -1,5 +1,5 @@
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
-import { INSIGHT_PRICE_BANDS } from '@saha-textile/contracts';
+import { INSIGHT_PRICE_BANDS, InsightReturnsByStateResponse } from '@saha-textile/contracts';
 import { INSIGHT_PRICE_BAND_LIMITS } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -837,7 +837,7 @@ describe('F, orders and delivery', () => {
 			undeliveredByState: vi.fn(async () => new Map([['WB', 1]])),
 		});
 		const out = await service(repo).sales.returnsByState(OWNER, q());
-		expect(out.rows).toEqual([
+		expect(InsightReturnsByStateResponse.parse(out).rows).toEqual([
 			{ state: 'WB', label: { en: 'L:WB' }, orders: 10, pieces: 14, returned: 2, undelivered: 1 },
 			{ state: 'unlabelled', label: 'unlabelled', orders: 3, pieces: 3, returned: 0, undelivered: 0 },
 		]);
@@ -874,6 +874,47 @@ describe('F, orders and delivery', () => {
 		expect(unset.grouped).toHaveBeenCalledWith(
 			expect.objectContaining({ filters: expect.objectContaining({ country: 'IN' }) }),
 			'state',
+			null,
+		);
+	});
+
+	it('names the country on show and lists the company’s own first, then those with orders, most first', async () => {
+		const sold = () =>
+			fakeRepo({
+				grouped: vi.fn(async (_slice: unknown, dim: string) =>
+					dim === 'country'
+						? [
+								day('BD', { orders: 1 }),
+								day('US', { orders: 2 }),
+								day('IN', { orders: 40 }),
+								day('GB', { orders: 3 }),
+								day('CA', { orders: 2 }),
+								day('FR', { orders: 0 }),
+							]
+						: [],
+				),
+			});
+		const repo = sold();
+		expect(await service(repo).sales.returnsByState(OWNER, q())).toMatchObject({
+			country: 'IN',
+			homeCountry: 'IN',
+			countries: [
+				{ country: 'IN', orders: 40 },
+				{ country: 'GB', orders: 3 },
+				{ country: 'CA', orders: 2 },
+				{ country: 'US', orders: 2 },
+				{ country: 'BD', orders: 1 },
+			],
+		});
+		// The list stays whole whichever country is on show; the other filters narrow it.
+		const asked = sold();
+		const out = await service(asked, 'NP').sales.returnsByState(OWNER, q({ country: 'FR', channel: 'web' }));
+		expect(out).toMatchObject({ country: 'FR', homeCountry: 'NP' });
+		expect(out.countries.at(0)).toEqual({ country: 'NP', orders: 0 });
+		expect(out.countries.at(-1)).toEqual({ country: 'FR', orders: 0 });
+		expect(asked.grouped).toHaveBeenCalledWith(
+			expect.objectContaining({ filters: expect.objectContaining({ country: undefined, channel: 'web' }) }),
+			'country',
 			null,
 		);
 	});

@@ -5,6 +5,7 @@ import { dateRefusal } from '@core/date-rules/date-refusal';
 import { apiIssueParams, rupees } from '@core/purchasing/purchasing-format';
 import { monthName } from '@features/accounts/accounts-overview';
 import { BookOnDeclined } from '@features/accounts/book-on';
+import { saidRefusalKey } from '@shared/util/said-refusals';
 
 import type { TranslocoService } from '@jsverse/transloco';
 import type { StatutoryReturn } from '@saha-textile/contracts';
@@ -39,6 +40,15 @@ export function periodLabel(r: Pick<StatutoryReturn, 'period' | 'periodTo'>, lan
 	return r.period === r.periodTo
 		? monthLabel(r.period, lang)
 		: `${monthLabel(r.period, lang)} – ${monthLabel(r.periodTo, lang)}`;
+}
+
+/** A return's name, with the form the law names it by for its period when it has one: "TDS on salary · Form 138". */
+export function returnName(
+	r: { kind: string; form?: string | undefined },
+	transloco: Pick<TranslocoService, 'translate'>,
+): string {
+	const name = transloco.translate(`payroll_return_${r.kind}`);
+	return r.form ? `${name} · ${transloco.translate('tds_form', { form: r.form })}` : name;
 }
 
 /**
@@ -76,7 +86,7 @@ export function payrollRefusal(
 	return (
 		(books && say(books.key, books.params)) ??
 		say(`payroll_problem_${code}`, Object.fromEntries(params)) ??
-		transloco.translate('payroll_problem_failed')
+		transloco.translate(saidRefusalKey(error) ?? 'payroll_problem_failed')
 	);
 }
 

@@ -11,6 +11,21 @@ const { world } = vi.hoisted(() => ({
 		recounted: [] as string[][],
 		counted: { variants: 0, productIds: [] as string[] },
 		queued: [] as string[][],
+		/** True while the release step's transaction is open. */
+		inStep: false,
+	},
+}));
+
+vi.mock('../src/transaction-manager', () => ({
+	MongoTransactionManager: class {
+		withTransaction = async (work: () => Promise<unknown>) => {
+			world.inStep = true;
+			try {
+				return await work();
+			} finally {
+				world.inStep = false;
+			}
+		};
 	},
 }));
 
@@ -26,6 +41,7 @@ vi.mock('../src/repositories/purchasing.repository', () => ({
 			return { variants: world.placed, ledgerRows: 0, layers: 0 };
 		};
 		recountOffWebsite = async (ids: string[]) => {
+			expect(world.inStep).toBe(true);
 			world.recounted.push(ids);
 			return world.counted;
 		};
@@ -33,7 +49,10 @@ vi.mock('../src/repositories/purchasing.repository', () => ({
 }));
 vi.mock('../src/repositories/search-outbox.repository', () => ({
 	MongoSearchOutboxRepository: class {
-		request = async (ids: string[]) => void world.queued.push(ids);
+		request = async (ids: string[]) => {
+			expect(world.inStep).toBe(true);
+			world.queued.push(ids);
+		};
 	},
 }));
 

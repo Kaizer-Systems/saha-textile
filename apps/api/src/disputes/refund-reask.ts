@@ -6,6 +6,7 @@ import {
 	istDay,
 	type OrderSettingsRepository,
 	refundReaskDue,
+	refundUnfinished,
 	type RefundVoucherRepository,
 	waitsForGateway,
 } from '@saha-textile/core-domain';
@@ -32,16 +33,17 @@ const amountWords = (rupees: number) =>
 	});
 
 /**
- * Refunds still waiting for their gateway (audit L-09; lead's decision, 23 Dec 2026). A gateway that gave no answer
- * leaves its refund voucher "waiting"; until now only a person pressing "Ask the gateway again" moved it on.
+ * Refunds that are not finished (audit L-09; lead's decision, 23 Dec 2026). A gateway that gave no answer leaves its
+ * refund voucher "waiting", and a server that stops between a cancel and its refunds leaves their vouchers "to send".
  *
- * The round (`refund-reask-round`, one API copy at a time under its lease) takes each gateway refund that is waiting,
- * or was saved and never sent, and is due by the setting, and resumes it from its own row through the voucher's own
- * step (`RefundVouchersService.retry`): the gateway's refund list is read for the voucher's reference, a refund the
- * gateway made or refused is saved on that voucher, and only when the gateway holds none is the refund asked for
- * again, with the same reference. It never makes a voucher. Safe with two copies and a lapsed lease: the gateway
- * knows the reference, the voucher is saved over the copy that was read (one copy's answer stands, the other's whole
- * step is undone), and the books take one entry per voucher.
+ * The round (`refund-reask-round`, one API copy at a time under its lease) takes each of them that is due by the setting
+ * and resumes it from its own row through the voucher's own step (`RefundVouchersService.retry`). For a gateway refund
+ * the gateway's refund list is read for the voucher's reference, a refund the gateway made or refused is saved on that
+ * voucher, and only when the gateway holds none is the refund asked for again, with the same reference. A refund that
+ * needs no gateway moves its money and posts, as it would have at once; one out of a cash box is left to a person of the
+ * box, who alone knows that the cash was handed over. It never makes a voucher. Safe with two copies
+ * and a lapsed lease: the gateway knows the reference, the voucher is saved over the copy that was read (one copy's
+ * answer stands, the other's whole step is undone), and the books take one entry per voucher.
  *
  * A refund with no answer for the set number of days shows on the Worklist (Accounts) for those who may refund, at
  * the places they work at, until it is answered; worked out from the vouchers at each read, nothing is stored.
@@ -56,7 +58,8 @@ export class RefundReask implements OnModuleInit {
 	constructor(
 		@Inject(REFUND_VOUCHER_REPOSITORY) private readonly vouchers: Pick<RefundVoucherRepository, 'list'>,
 		@Inject(ORDER_SETTINGS_REPOSITORY) private readonly settings: Pick<OrderSettingsRepository, 'get'>,
-		@Inject(RefundVouchersService) private readonly refunds: Pick<RefundVouchersService, 'retry'>,
+		@Inject(RefundVouchersService)
+		private readonly refunds: Pick<RefundVouchersService, 'retry' | 'leavesCashBox'>,
 		@Inject(LocationsService) private readonly locations: Pick<LocationsService, 'scope'>,
 		@Optional() @Inject(ScheduledJobs) private readonly jobs: ScheduledJobs | null = null,
 	) {}
@@ -77,30 +80,32 @@ export class RefundReask implements OnModuleInit {
 		);
 	}
 
-	/** Every gateway refund still owed an answer, the one left alone the longest first: none waits behind newer ones. */
-	private async waiting(now: Date): Promise<RefundVoucher[]> {
+	/** Every unfinished refund, the one left alone the longest first: none waits behind newer ones. */
+	private async unfinished(now: Date): Promise<RefundVoucher[]> {
 		const found: RefundVoucher[] = [];
 		// Every voucher's day: from the start of time to tomorrow in India (a list range; it decides nothing).
 		const range = { from: istDay(new Date(0)), to: istDay(new Date(now.getTime() + DAY_MS)), search: '' };
 		for (const status of ['waiting_for_gateway', 'to_send'] as const) {
 			const saved = await everyPage((page) => this.vouchers.list({ ...range, status, ...page }));
-			found.push(...saved.filter(waitsForGateway));
+			found.push(...saved.filter(refundUnfinished));
 		}
 		return found.sort(byLongestUnasked);
 	}
 
 	/**
-	 * One round: each waiting refund that is due is resumed from its own row. A failure on one (its gateway is down, the
-	 * other copy answered it first) never stops the rest; the round stops between vouchers when it is told to.
+	 * One round: each unfinished refund that is due is resumed from its own row. A failure on one (its gateway is down,
+	 * the other copy answered it first) never stops the rest; the round stops between vouchers when it is told to.
 	 */
 	async sweep(now = new Date(), signal?: AbortSignal): Promise<{ asked: number; answered: number }> {
 		const { refundReaskAfterMinutes } = await this.settings.get();
 		let asked = 0;
 		let answered = 0;
-		for (const voucher of await this.waiting(now)) {
+		for (const voucher of await this.unfinished(now)) {
 			if (signal?.aborted) break;
 			if (!refundReaskDue(voucher, now, refundReaskAfterMinutes)) continue;
 			try {
+				// Cash handed out of a box is a person's to confirm: it waits for "Send it now".
+				if (await this.refunds.leavesCashBox(voucher)) continue;
 				const next = await this.refunds.retry(voucher.id, null, now);
 				asked += 1;
 				if (next.status === 'refunded' || next.status === 'failed') answered += 1;
@@ -122,9 +127,10 @@ export class RefundReask implements OnModuleInit {
 		if (!principal?.permissions.includes('refund.action')) return [];
 		const { refundWaitingWorklistAfterDays } = await this.settings.get();
 		const reach = listReach(await this.locations.scope(principal));
-		return (await this.waiting(now))
+		return (await this.unfinished(now))
 			.filter(
 				(voucher) =>
+					waitsForGateway(voucher) &&
 					daysWithoutAnswer(voucher, now) >= refundWaitingWorklistAfterDays &&
 					(!reach || reach.includes(voucher.locationId)),
 			)

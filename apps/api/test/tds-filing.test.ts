@@ -1,6 +1,6 @@
 import type { TaxRuleEntry, TdsChallan, TdsDeduction, TdsFiledReturn, TdsFiling } from '@saha-textile/contracts';
 import { TdsFilingWrite } from '@saha-textile/contracts';
-import { LAW_YEARS_V3, TDS_DUE_DATES_V2, TDS_DUE_RULE_SET } from '@saha-textile/core-domain';
+import { LAW_YEARS_V3, TDS_DUE_DATES_V2, TDS_DUE_RULE_SET, TDS_FORM_SET, TDS_FORMS } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { DayChecks } from '../src/date-rules/check-day';
@@ -95,6 +95,7 @@ function build(
 	const rules: Record<string, readonly TaxRuleEntry[]> = {
 		'RS-YEARS': LAW_YEARS_V3.entries,
 		[TDS_DUE_RULE_SET]: TDS_DUE_DATES_V2.entries,
+		[TDS_FORM_SET]: TDS_FORMS.entries,
 	};
 	const templates = { ruleSetEntries: async (code: string) => rules[code] as TaxRuleEntry[] };
 	const none = {} as never;
@@ -423,6 +424,10 @@ describe('the quarters the page offers', () => {
 		// In 2028-29 the page offers that year and the one before; a quarter of the older Act has no last day to go by.
 		expect((await offered('2029-03-31')).slice(7)).toEqual(['2027-Q1', '2026-Q3']);
 		expect(await offered('2029-04-01')).not.toContain('2026-Q3');
+		// Each period's return is called what the law calls it then, an older one's too.
+		const names = (await tds.quarters(on('2027-02-03'))).map((one) => [one.quarter, one.form]);
+		expect(names).toContainEqual(['2026-Q3', '140']);
+		expect(names).toContainEqual(['2025-Q3', '26Q']);
 		// While it is among the two years it is offered once.
 		expect((await offered('2027-02-03')).filter((quarter) => quarter === '2026-Q3')).toHaveLength(1);
 	});

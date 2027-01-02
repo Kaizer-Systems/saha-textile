@@ -1,15 +1,17 @@
-import { signal } from '@angular/core';
+import { NO_ERRORS_SCHEMA, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 
-import { TranslocoService } from '@jsverse/transloco';
+import { TranslocoModule, TranslocoService, TranslocoTestingModule } from '@jsverse/transloco';
 import { of } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { PaymentMethodsGateway } from '@core/accounts/payment-methods.gateway';
+import { shippedWords } from '@core/accounts/shipped-words.testing';
 import { DateRulesGateway } from '@core/date-rules/date-rules.gateway';
 import { OrderDraftStore } from '@core/orders/order-draft.store';
 import { OrdersGateway } from '@core/orders/orders.gateway';
+import { RupeesPipe } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { OrderCheckout } from './order-checkout';
@@ -66,7 +68,8 @@ const priced = (over: Partial<AdminCheckoutQuote> = {}): AdminCheckoutQuote =>
 		...over,
 	}) as AdminCheckoutQuote;
 
-function render() {
+/** With a language the page is drawn from its own template, in the admin's words; its boxes are left out. */
+function render(drawnIn?: 'en' | 'bn') {
 	const gateway = {
 		create: vi.fn(() =>
 			of({
@@ -86,6 +89,15 @@ function render() {
 	const notifier = { showSuccess: vi.fn(), showError: vi.fn() };
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
+		imports: drawnIn
+			? [
+					TranslocoTestingModule.forRoot({
+						langs: { [drawnIn]: shippedWords(drawnIn, /^unit_metres$/) },
+						translocoConfig: { availableLangs: [drawnIn], defaultLang: drawnIn },
+						preloadLangs: true,
+					}),
+				]
+			: [],
 		providers: [
 			// The API's day in India, for a payment whose card asks none.
 			{ provide: DateRulesGateway, useValue: { bounds: () => of({ today: '2026-12-18' }) } },
@@ -93,10 +105,21 @@ function render() {
 			{ provide: PaymentMethodsGateway, useValue: { choices: () => of({ methods: [] }) } },
 			{ provide: Router, useValue: router },
 			{ provide: NotificationService, useValue: notifier },
-			{ provide: TranslocoService, useValue: { translate: (key: string) => key, getActiveLang: () => 'en' } },
+			...(drawnIn
+				? []
+				: [
+						{
+							provide: TranslocoService,
+							useValue: { translate: (key: string) => key, getActiveLang: () => 'en' },
+						},
+					]),
 		],
 	});
-	TestBed.overrideComponent(OrderCheckout, { set: { imports: [], template: '' } });
+	TestBed.overrideComponent(OrderCheckout, {
+		set: drawnIn
+			? { imports: [RupeesPipe, TranslocoModule], schemas: [NO_ERRORS_SCHEMA] }
+			: { imports: [], template: '' },
+	});
 	const draft = TestBed.inject(OrderDraftStore);
 	draft.clear();
 	draft.setBuyer({ kind: 'person', customer: { id: 'cus_1', name: 'Kavita Iyer' } as never });
@@ -115,6 +138,28 @@ afterEach(() => {
 });
 
 describe('admin checkout (ck01–ck08, ad07)', () => {
+	it.each([
+		['en', '2.5 m'],
+		['bn', '2.5 মি.'],
+	] as const)('says a length of fabric beside its price in the admin’s language (%s)', (lang, length) => {
+		addresses.set([home]);
+		const line = { title: 'Mulmul', unitPrice: 450, lineTotal: 1_125, problem: null };
+		quote.set(
+			priced({
+				shipping: { ...priced().shipping, pieces: [] },
+				linkValidDays: 7,
+				lines: [
+					{ ...line, lineId: 'l1', soldBy: 'metre', quantity: 25 },
+					{ ...line, lineId: 'l2', soldBy: 'piece', quantity: 2 },
+				] as AdminCheckoutQuote['lines'],
+			}),
+		);
+		const { fixture } = render(lang);
+		fixture.detectChanges();
+		const lines = (fixture.nativeElement as HTMLElement).querySelectorAll('.cart-listing h5.text-theme');
+		expect([...lines].map((one) => one.textContent.split('×')[1]?.trim())).toEqual([length, '2']);
+	});
+
 	it('picks the default saved address and asks the server for the quote', () => {
 		addresses.set([home]);
 		const { page, fixture } = render();
@@ -134,7 +179,7 @@ describe('admin checkout (ck01–ck08, ad07)', () => {
 		quote.set(priced());
 		const { page, fixture, gateway, router, draft } = render();
 		fixture.detectChanges();
-		expect(page.placeWords()).toBe('ord_place_paymentLink');
+		expect(page.placeWords()).toBe('ord_place_request_amount');
 		expect(page.canPlace()).toBe(true);
 		await page.place();
 		expect(gateway.create).toHaveBeenCalledWith(expect.objectContaining({ idempotencyKey: page.key }));

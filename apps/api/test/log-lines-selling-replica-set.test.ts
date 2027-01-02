@@ -105,7 +105,7 @@ describe.skipIf(!canRun())('a selling rule and its line in the edit log', { time
 			rules.saveException(null, exception, OWNER_ID),
 		);
 		const changed = await oneWithItsLine('commission_exception.update', () =>
-			rules.saveException(added.done.id, { ...exception, note: 'Puja' }, OWNER_ID),
+			rules.saveException(added.done.id, { ...exception, note: 'Puja' }, OWNER_ID, added.done.updatedAt),
 		);
 		expect(changed.done).toMatchObject({ id: added.done.id, note: 'Puja' });
 		await oneWithItsLine('commission_exception.delete', () => rules.removeException(added.done.id, OWNER_ID));
@@ -149,7 +149,9 @@ describe.skipIf(!canRun())('a selling rule and its line in the edit log', { time
 		const added = await oneWithItsLine('shipping_exception.create', () =>
 			rules.saveException(null, free, OWNER_ID),
 		);
-		await oneWithItsLine('shipping_exception.update', () => rules.saveException(added.done.id, free, OWNER_ID));
+		await oneWithItsLine('shipping_exception.update', () =>
+			rules.saveException(added.done.id, free, OWNER_ID, added.done.updatedAt),
+		);
 		await oneWithItsLine('shipping_exception.delete', () => rules.removeException(added.done.id, OWNER_ID));
 		await expect(rules.removeException(added.done.id, OWNER_ID)).rejects.toMatchObject({ status: 404 });
 

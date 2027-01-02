@@ -4,6 +4,7 @@ import type { Customer } from '@saha-textile/contracts';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AdminCustomersService } from '../src/admin/admin-customers.service';
+import type { SavedSetting, SettingsLine, SettingsSteps } from '../src/infra/settings-log';
 import { activationLinksInMemory } from './activation-links-copy';
 import { plainSteps } from './plain-steps';
 
@@ -44,7 +45,8 @@ describe('AdminCustomersService', () => {
 	const { links, resets, waiting } = activationLinksInMemory({ notifications, customers }, 'https://shop.example');
 	const orders = { listByUser: vi.fn() };
 
-	const service = () => new AdminCustomersService(customers as never, links, orders as never, plainSteps);
+	const service = (log?: SettingsSteps) =>
+		new AdminCustomersService(customers as never, links, orders as never, plainSteps, null, null, null, log);
 
 	beforeEach(() => {
 		vi.clearAllMocks();
@@ -86,9 +88,47 @@ describe('AdminCustomersService', () => {
 				}),
 			).rejects.toMatchObject({
 				status: 400,
-				response: { issues: [expect.objectContaining({ code: 'customer_identifier_taken' })] },
+				response: { issues: [expect.objectContaining({ code: 'customer_identifier_taken', path: 'phone' })] },
 			});
 			expect(notifications.send).not.toHaveBeenCalled();
+		});
+
+		it('saves the addresses typed with the customer, with the line in the edit log that one added later leaves', async () => {
+			const lines: [SettingsLine, SavedSetting<unknown>][] = [];
+			const step: SettingsSteps['step'] = async (line, work) => {
+				const saved = await work();
+				lines.push([line, saved]);
+				return saved.result;
+			};
+			const address = (id: string, isDefault: boolean) =>
+				({ id, label: id, fullName: 'Asha', line1: '1', city: 'Kolkata', country: 'IN', isDefault }) as never;
+			const asha = {
+				...{ displayName: 'Asha Roy', email: 'asha@example.test', phone: '+919876543210' },
+				...{ activationChannels: ['email' as const] },
+			};
+			const addresses = [address('adr_1', false), address('adr_2', true)];
+			const created = await service({ step }).create(asha, { addresses, staff: 'adm_1' });
+			expect(created.addresses).toEqual(addresses);
+			expect(customers.create).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ addresses }));
+			expect(lines.map(([line]) => line)).toEqual(
+				addresses.map(() => ({
+					action: 'customer.address.add',
+					entityType: 'customer',
+					by: 'adm_1',
+					about: created.id,
+					retentionTier: 'financial_security',
+				})),
+			);
+			expect(lines.map(([, { entityId, diffs }]) => [entityId, diffs])).toEqual(
+				addresses.map((added) => [
+					created.id,
+					[{ field: `addresses.${(added as { id: string }).id}`, before: null, after: added }],
+				]),
+			);
+			// A customer typed without one leaves no such line.
+			await service({ step }).create({ ...asha, email: 'rina@example.test' });
+			expect(lines).toHaveLength(2);
+			expect(customers.create).toHaveBeenLastCalledWith(expect.objectContaining({ addresses: [] }));
 		});
 
 		it('creates without a password, mints a reset token, and notifies each channel', async () => {

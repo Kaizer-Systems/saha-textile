@@ -6,6 +6,7 @@ import {
 	type MediaBrowseFilter,
 	SEEDED_MEDIA_PROFILES,
 	mediaCategory,
+	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -15,7 +16,7 @@ import { changeIn } from './media-asset-change';
 import { mediaJobsInMemory } from './waiting-messages-copy';
 
 /** In-memory stand-ins for the Media page's stores: enough behaviour to test the rules end to end. */
-function harness() {
+function harness(transactions?: TransactionManagerPort) {
 	const folders = new Map<string, MediaFolder>();
 	const files = new Map<string, MediaAsset>();
 	const used = new Map<string, string[]>();
@@ -296,7 +297,7 @@ function harness() {
 				area === 'photos' && code === 'bn' ? ['med_used', 'med_other'] : [],
 		} as never,
 		undefined,
-		null,
+		transactions,
 		mediaJobsInMemory(queue, assetRepo).service,
 	);
 	const file = (id: string, overrides: Record<string, unknown> = {}) =>
@@ -397,7 +398,7 @@ describe('the Media page', () => {
 			'into_itself',
 		);
 		await h.service.undo('adm_1', moved.undoId as string);
-		expect(h.files.get('med_1')?.folderId).toBeNull();
+		expect(h.files.get('med_1')).toMatchObject({ folderId: null, displayName: 'red.jpg' });
 		expect(await refusalCode(h.service.undo('adm_1', moved.undoId as string))).toBe('nothing_to_undo');
 		expect(await refusalCode(h.service.undo('adm_2', 'audit_other'))).toBe('nothing_to_undo');
 	});
@@ -684,6 +685,30 @@ describe('plain files', () => {
 		// Finishing twice changes nothing.
 		await h.service.finalizeFile('adm_1', presigned.assetId);
 		expect(h.storageCheck.release).toHaveBeenCalledTimes(1);
+	});
+
+	it('finishes an upload once when two calls arrive at the same moment, each in a step of its own', async () => {
+		const steps: string[] = [];
+		const h = harness({
+			withTransaction: async (work) => {
+				const done = await work({ step: steps.length } as never);
+				steps.push('saved');
+				return done;
+			},
+		});
+		const { assetId } = await h.service.presignFile('adm_1', {
+			fileName: 'Price list.pdf',
+			contentType: 'application/pdf',
+			byteSize: 10,
+			folderId: null,
+		});
+		const both = [h.service.finalizeFile('adm_1', assetId), h.service.finalizeFile('adm_1', assetId)];
+		expect(await Promise.all(both)).toEqual([
+			{ assetId, state: 'ready' },
+			{ assetId, state: 'ready' },
+		]);
+		expect(h.audit.filter(({ action }) => action === 'media.upload')).toHaveLength(1);
+		expect(steps).toEqual(['saved', 'saved']);
 	});
 
 	it('asks photos for image profiles, keeps other picture types waiting; camera RAW and every other file upload now', async () => {

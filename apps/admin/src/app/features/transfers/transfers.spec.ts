@@ -11,12 +11,14 @@ import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-exper
 import { of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { shippedWords } from '@core/accounts/shipped-words.testing';
 import { runtimeConfig } from '@core/config/runtime-config';
 import { DateRulesGateway } from '@core/date-rules/date-rules.gateway';
 import { dayLimits, pickDay } from '@core/date-rules/day-limits.testing';
 import { AuthStore } from '@core/state/auth.store';
 import { TransfersGateway, transferProblemKey } from '@core/transfers/transfers.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
+import { optionsOf } from '@shared/ui/select/select.testing';
 
 import { RequestPopup } from './request-popup';
 import { STOCK_CHIPS, StockByLocationPage } from './stock-by-location';
@@ -74,7 +76,7 @@ function mount<T>(
 		imports: [
 			component,
 			TranslocoTestingModule.forRoot({
-				langs: { en: {} },
+				langs: { en: shippedWords('en', /^unit_metres$/) },
 				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
 				preloadLangs: true,
 			}),
@@ -285,8 +287,8 @@ describe('stock by location (N1) and a request (N2)', () => {
 			10,
 		]);
 		// "For" lists only the reader's own locations (brief "Locations, refunds and money from abroad" §3).
-		const forOptions = fixture.nativeElement.querySelector('#tr_to') as HTMLSelectElement;
-		expect([...forOptions.options].map((option) => option.value)).toEqual(['', 'loc_gar']);
+		const forOptions = fixture.nativeElement.querySelector('#tr_to') as HTMLElement;
+		expect(optionsOf(forOptions).map((option) => option.value)).toEqual(['', 'loc_gar']);
 		expect(page.sources()).toEqual([{ id: 'loc_bar', name: 'Barasat', free: 400 }]);
 		expect(page.text(15)).toBe('1.5 m');
 		page.variantId.set('v_kan');
@@ -1029,7 +1031,16 @@ describe('the transfers gateway, words and routes', () => {
 
 	it('keeps the chips equal to the contract’s, words quantities, and lazy-loads every page', async () => {
 		expect([...TRANSFER_CHIPS]).toEqual([...CONTRACT_CHIPS]);
-		expect([quantityText(25, 'metre'), quantityText(3, 'piece')]).toEqual(['2.5 m', '3']);
+		const inWords = (lang: 'en' | 'bn') => {
+			const t = (key: string, params: object) =>
+				String(shippedWords(lang, /^unit_metres$/)[key]).replace(
+					'{{value}}',
+					(params as { value: string }).value,
+				);
+			return [quantityText(25, 'metre', t), quantityText(123_450, 'metre', t), quantityText(3, 'piece', t)];
+		};
+		expect(inWords('en')).toEqual(['2.5 m', '12,345 m', '3']);
+		expect(inWords('bn')).toEqual(['2.5 মি.', '12,345 মি.', '3']);
 		const pages = await Promise.all(transferRoutes.map((route) => route.loadComponent()));
 		expect(pages).toHaveLength(3);
 	});

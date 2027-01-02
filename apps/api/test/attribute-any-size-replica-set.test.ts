@@ -12,11 +12,13 @@ import { AdminAttributeWrite } from '@saha-textile/contracts';
 import { ATTRIBUTE_PRODUCTS_AT_ONCE } from '@saha-textile/core-domain';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
 import { TaxonomyService } from '../src/catalog/taxonomy.service';
 import { LanguageStore } from '../src/languages/language-store';
 import { composeAttributeFollow } from '../src/worker/attribute-follow';
 import { bootOn, canRun, OWNER_ID, service, shutDown } from './accuracy/boot';
 import { meanwhile } from './accuracy/meanwhile';
+import { saveAttributeAsItIs } from './attribute-as-it-is';
 
 /**
  * An attribute that more products offer than one step can write, on the whole API and the replica set. Its save writes
@@ -36,11 +38,12 @@ describe.skipIf(!canRun())('an attribute that many products offer', { timeout: 1
 	const taxonomy = () => service(app, TaxonomyService);
 	const colour = (name: string, hex: string) =>
 		AdminAttributeWrite.parse({
+			expectedUpdatedAt: null,
 			code: 'colour',
 			label: { en: 'Colour' },
 			terms: [{ code: 'red', slug: 'red', label: { en: name }, hex }],
 		});
-	const save = (name: string, hex: string) => taxonomy().saveAttribute(colour(name, hex), OWNER_ID);
+	const save = (name: string, hex: string) => saveAttributeAsItIs(taxonomy(), colour(name, hex), OWNER_ID);
 	const pass = () => composeAttributeFollow(() => new Date())();
 	/** What the products say of the value, each pair of name and shade with the number of products that have it. */
 	const said = async () => {
@@ -171,10 +174,16 @@ describe.skipIf(!canRun())('an attribute that many products offer', { timeout: 1
 		expect(await waiting()).toEqual([]);
 	});
 
-	it('takes two saves at the same moment, and every product ends as the one that was saved last', async () => {
-		await Promise.all([save('Ruby', '#9b111e'), save('Garnet', '#733635')]);
+	it('takes one of two saves at the same moment, and every product ends as that one', async () => {
+		const { updatedAt } = (await taxonomy().listAttributes())[0]!;
+		const forms = [colour('Ruby', '#9b111e'), colour('Garnet', '#733635')];
+		const saves = await raceAtOnce(2, (index) =>
+			taxonomy().saveAttribute({ ...forms[index]!, expectedUpdatedAt: updatedAt ?? null }, OWNER_ID),
+		);
+		expect(saves.filter(({ ok }) => ok)).toHaveLength(1);
 		const [now] = (await taxonomy().listAttributes())[0]!.terms;
-		expect((await waiting()).length).toBeLessThanOrEqual(2);
+		// Of the one that was refused nothing waits.
+		expect((await waiting()).map(({ order }) => order)).toEqual([1]);
 		expect((await pass()).failed).toEqual([]);
 		expect(await said()).toEqual({ [`${now!.label.en} ${now!.hex}`]: ALL });
 	});

@@ -470,8 +470,9 @@ export class PageGoLiveService {
 
 	/**
 	 * E5: Go Lives waiting for pictures. Each is checked again; it joins the schedule once nothing holds it (a start
-	 * already past becomes now), stays while pictures are still being made, and is dropped (and audited) if something
-	 * else now holds it, such as a picture that failed. Run by the worker every minute; answers how many went.
+	 * already past becomes now), stays while a picture isn't ready, one that failed or is gone included (its row on the
+	 * page can be taken off), and is dropped (and audited) if something else now holds it, such as a link whose page went
+	 * off the shop. Run by the worker every minute; answers how many went.
 	 *
 	 * Each is a step of its own: it leaves the waiting ones and joins the schedule, with its line, or stays as it was for
 	 * the next minute.

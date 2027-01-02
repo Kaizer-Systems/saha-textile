@@ -146,15 +146,22 @@
 			</div>
 		</div>
 		@if (n.when.items.length > 1) {
-		<select
-			class="form-select"
-			[attr.aria-label]="'ship_join' | transloco"
-			[ngModel]="n.when.join"
-			(ngModelChange)="setJoin(n, $event)"
+		<select2
+			class="custom-select keep-case"
+			style="width: 230px"
+			[title]="'ship_join' | transloco"
+			[value]="n.when.join"
+			(update)="setJoin(n, $any($event.value))"
 		>
-			<option value="all">{{ 'ship_join_all' | transloco }}</option>
-			<option value="any">{{ 'ship_join_any' | transloco }}</option>
-		</select>
+			<ng-option
+				value="all"
+				[label]="'ship_join_all' | transloco"
+			/>
+			<ng-option
+				value="any"
+				[label]="'ship_join_any' | transloco"
+			/>
+		</select2>
 		}
 	</div>
 	}
@@ -163,23 +170,23 @@
 <div [attr.data-block-id]="n.id">
 	<div class="srb-line">
 		<span class="srb-kw if">{{ 'ship_kw_choose_by' | transloco }}</span>
-		<select
-			class="form-select"
-			[attr.aria-label]="'ship_band_field' | transloco"
+		<select2
+			class="custom-select keep-case"
+			style="width: 290px"
+			[title]="'ship_band_field' | transloco"
 			[class.srb-err]="errorIds().has(n.id)"
+			[value]="n.field"
 			[disabled]="readOnly()"
-			[ngModel]="n.field"
-			(ngModelChange)="patchBands(n, { field: $event })"
+			(update)="patchBands(n, { field: $any($event.value) })"
 		>
 			@for (field of bandFields; track field) {
-			<option
-				[ngValue]="field"
+			<ng-option
+				[value]="field"
+				[label]="('ship_fg_' + field.split('.')[0] | transloco) + ' › ' + (fieldKey(field) | transloco)"
 				[disabled]="scope() === 'wholeCart' && field.startsWith('line.')"
-			>
-				{{ 'ship_fg_' + field.split('.')[0] | transloco }} › {{ fieldKey(field) | transloco }}
-			</option>
+			/>
 			}
-		</select>
+		</select2>
 		@if (!readOnly()) {
 		<a
 			href="javascript:void(0)"
@@ -325,30 +332,41 @@
 	[attr.data-block-id]="n.id"
 >
 	<span class="srb-kw then">{{ slot() | transloco }}</span>
-	<select
-		class="form-select"
-		[attr.aria-label]="'ship_result_kind' | transloco"
+	<select2
+		class="custom-select keep-case"
+		style="width: 220px"
+		[title]="'ship_result_kind' | transloco"
+		[value]="kindOf(n.result)"
 		[disabled]="readOnly()"
-		[ngModel]="kindOf(n.result)"
-		(ngModelChange)="setKindChoice(n, $event)"
+		(update)="setKindChoice(n, $any($event.value))"
 	>
 		@for (choice of kindChoices; track choice) {
-		<option [ngValue]="choice">{{ 'ship_kind_' + choice | transloco }}</option>
+		<ng-option
+			[value]="choice"
+			[label]="'ship_kind_' + choice | transloco"
+		/>
 		}
-	</select>
+	</select2>
 	@switch (n.result.kind) { @case ('amount') {
-	<select
-		class="form-select"
-		[attr.aria-label]="'ship_which_charge' | transloco"
+	<select2
+		class="custom-select keep-case"
+		style="width: 250px"
+		[title]="'ship_which_charge' | transloco"
+		[value]="chargeSource(n.result)"
 		[disabled]="readOnly()"
-		[ngModel]="chargeSource(n.result)"
-		(ngModelChange)="setChargeSource(n, $event)"
+		(update)="setChargeSource(n, $any($event.value))"
 	>
 		@for (charge of charges; track charge) {
-		<option [value]="'product:' + charge">{{ 'ship_src_' + charge | transloco }}</option>
+		<ng-option
+			[value]="'product:' + charge"
+			[label]="'ship_src_' + charge | transloco"
+		/>
 		}
-		<option value="amount">{{ 'ship_src_amount' | transloco }}</option>
-	</select>
+		<ng-option
+			value="amount"
+			[label]="'ship_src_amount' | transloco"
+		/>
+	</select2>
 	<div
 		class="input-group flex-nowrap"
 		style="width: 150px"
@@ -365,45 +383,67 @@
 			(ngModelChange)="patchResult(n, $any({ amount: numberOrNull($event) }))"
 		/>
 	</div>
-	<select
-		class="form-select"
-		[attr.aria-label]="'ship_per' | transloco"
+	<select2
+		class="custom-select keep-case"
+		style="width: 210px"
+		[title]="'ship_per' | transloco"
+		[value]="$any(r['per'])"
 		[disabled]="readOnly()"
-		[ngModel]="r['per']"
-		(ngModelChange)="patchResult(n, $any({ per: $event }))"
+		(update)="patchResult(n, $any({ per: $any($event.value) }))"
 	>
-		<option value="once">{{ (scope() === 'wholeCart' ? 'ship_per_order' : 'ship_per_line') | transloco }}</option>
-		<option value="unit">{{ 'ship_per_unit' | transloco }}</option>
-		<option value="kg">{{ 'ship_per_kg' | transloco }}</option>
-	</select>
+		<ng-option
+			value="once"
+			[label]="(scope() === 'wholeCart' ? 'ship_per_order' : 'ship_per_line') | transloco"
+		/>
+		<ng-option
+			value="unit"
+			[label]="'ship_per_unit' | transloco"
+		/>
+		<ng-option
+			value="kg"
+			[label]="'ship_per_kg' | transloco"
+		/>
+	</select2>
 	} @case ('productCharge') { @let hint = hints()[$any(r['charge'])];
-	<select
-		class="form-select"
-		[attr.aria-label]="'ship_which_charge' | transloco"
+	<select2
+		class="custom-select keep-case"
+		style="width: 250px"
+		[title]="'ship_which_charge' | transloco"
+		[value]="chargeSource(n.result)"
 		[disabled]="readOnly()"
-		[ngModel]="chargeSource(n.result)"
-		(ngModelChange)="setChargeSource(n, $event)"
+		(update)="setChargeSource(n, $any($event.value))"
 	>
 		@for (charge of charges; track charge) {
-		<option [value]="'product:' + charge">{{ 'ship_src_' + charge | transloco }}</option>
+		<ng-option
+			[value]="'product:' + charge"
+			[label]="'ship_src_' + charge | transloco"
+		/>
 		}
-		<option value="amount">{{ 'ship_src_amount' | transloco }}</option>
-	</select>
+		<ng-option
+			value="amount"
+			[label]="'ship_src_amount' | transloco"
+		/>
+	</select2>
 	@if (hint) {
 	<span class="text-muted small">{{ hint }}</span>
 	}
-	<select
-		class="form-select"
-		[attr.aria-label]="'ship_per' | transloco"
+	<select2
+		class="custom-select keep-case"
+		style="width: 210px"
+		[title]="'ship_per' | transloco"
+		[value]="$any(r['per'])"
 		[disabled]="readOnly()"
-		[ngModel]="r['per']"
-		(ngModelChange)="patchResult(n, $any({ per: $event }))"
+		(update)="patchResult(n, $any({ per: $any($event.value) }))"
 	>
-		<option value="unit">{{ 'ship_per_unit' | transloco }}</option>
-		<option value="once">
-			{{ (scope() === 'wholeCart' ? 'ship_highest_once' : 'ship_per_line') | transloco }}
-		</option>
-	</select>
+		<ng-option
+			value="unit"
+			[label]="'ship_per_unit' | transloco"
+		/>
+		<ng-option
+			value="once"
+			[label]="(scope() === 'wholeCart' ? 'ship_highest_once' : 'ship_per_line') | transloco"
+		/>
+	</select2>
 	} @case ('percent') {
 	<div class="input-group w-auto flex-nowrap">
 		<input
@@ -419,21 +459,24 @@
 		/>
 		<span class="input-group-text">%</span>
 	</div>
-	<select
-		class="form-select"
-		[attr.aria-label]="'ship_percent_of' | transloco"
+	<select2
+		class="custom-select keep-case"
+		style="width: 190px"
+		[title]="'ship_percent_of' | transloco"
+		[value]="$any(r['of'])"
 		[disabled]="readOnly()"
-		[ngModel]="r['of']"
-		(ngModelChange)="patchResult(n, $any({ of: $event }))"
+		(update)="patchResult(n, $any({ of: $any($event.value) }))"
 	>
-		<option
+		<ng-option
 			value="line"
+			[label]="'ship_of_line' | transloco"
 			[disabled]="scope() === 'wholeCart'"
-		>
-			{{ 'ship_of_line' | transloco }}
-		</option>
-		<option value="cart">{{ 'ship_of_cart' | transloco }}</option>
-	</select>
+		/>
+		<ng-option
+			value="cart"
+			[label]="'ship_of_cart' | transloco"
+		/>
+	</select2>
 	} @case ('free') {
 	<span class="text-muted small">{{ 'ship_free_help' | transloco }}</span>
 	} @case ('courierQuote') {
@@ -460,21 +503,25 @@
 		>
 			{{ 'ship_' + side + '_unit' | transloco }}
 		</span>
-		<select
-			class="form-select"
-			[attr.aria-label]="'ship_' + side + '_unit' | transloco"
+		<select2
+			class="custom-select keep-case"
+			style="width: 270px"
+			[title]="'ship_' + side + '_unit' | transloco"
+			[value]="sourceValue(source)"
 			[disabled]="readOnly()"
-			[ngModel]="sourceValue(source)"
-			(ngModelChange)="setSource(n, $any(side), $event, source)"
+			(update)="setSource(n, $any(side), $any($event.value), source)"
 		>
 			@for (charge of charges; track charge) {
-			<option [value]="charge">
-				{{ (side === 'first' && scope() === 'wholeCart' ? 'ship_highest_of' : 'ship_its_own') | transloco: {
-				charge: ('ship_pw_charge_' + charge | transloco) } }}
-			</option>
+			<ng-option
+				[value]="charge"
+				[label]="(side === 'first' && scope() === 'wholeCart' ? 'ship_highest_of' : 'ship_its_own') | transloco: { charge: ('ship_pw_charge_' + charge | transloco) }"
+			/>
 			}
-			<option value="fixed">{{ 'ship_typed_amount' | transloco }}</option>
-		</select>
+			<ng-option
+				value="fixed"
+				[label]="'ship_typed_amount' | transloco"
+			/>
+		</select2>
 		@if (source.from === 'product' && hints()[source.charge]) {
 		<span class="text-muted small">{{ hints()[source.charge] }}</span>
 		} @if (source.from === 'fixed') {
@@ -501,16 +548,23 @@
 		>
 			{{ 'ship_count' | transloco }}
 		</span>
-		<select
-			class="form-select"
-			[attr.aria-label]="'ship_count' | transloco"
+		<select2
+			class="custom-select keep-case"
+			style="width: 330px"
+			[title]="'ship_count' | transloco"
+			[value]="$any(r['count'])"
 			[disabled]="readOnly()"
-			[ngModel]="r['count']"
-			(ngModelChange)="patchResult(n, $any({ count: $event }))"
+			(update)="patchResult(n, $any({ count: $any($event.value) }))"
 		>
-			<option value="acrossCart">{{ 'ship_count_acrossCart' | transloco }}</option>
-			<option value="perProduct">{{ 'ship_count_perProduct' | transloco }}</option>
-		</select>
+			<ng-option
+				value="acrossCart"
+				[label]="'ship_count_acrossCart' | transloco"
+			/>
+			<ng-option
+				value="perProduct"
+				[label]="'ship_count_perProduct' | transloco"
+			/>
+		</select2>
 	</div>
 	}
 </div>

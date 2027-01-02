@@ -91,20 +91,25 @@
 						<label
 							class="form-label-title"
 							for="tb_nature"
+							id="tb_nature_label"
 						>
 							{{ 'tb_nature' | transloco }}
 						</label>
-						<select
-							class="form-select mb-2"
+						<select2
+							class="custom-select keep-case d-block mb-2"
 							id="tb_nature"
+							ariaLabelledby="tb_nature_label"
+							[value]="g.nature"
 							[disabled]="!canEdit()"
-							[ngModel]="g.nature"
-							(ngModelChange)="patchGroup(g.key, { nature: $event })"
+							(update)="patchGroup(g.key, { nature: $any($event.value) })"
 						>
 							@for (n of natures; track n) {
-							<option [value]="n">{{ 'tb_nature_' + n | transloco }}</option>
+							<ng-option
+								[value]="n"
+								[label]="'tb_nature_' + n | transloco"
+							/>
 							}
-						</select>
+						</select2>
 						<label
 							class="form-label-title"
 							for="tb_roles"
@@ -151,20 +156,25 @@
 						<label
 							class="form-label-title"
 							for="tb_group"
+							id="tb_group_label"
 						>
 							{{ 'accounts_group' | transloco }}
 						</label>
-						<select
-							class="form-select mb-2"
+						<select2
+							class="custom-select keep-case d-block mb-2"
 							id="tb_group"
+							ariaLabelledby="tb_group_label"
+							[value]="l.groupKey"
 							[disabled]="!canEdit()"
-							[ngModel]="l.groupKey"
-							(ngModelChange)="patchLedger(l.key, { groupKey: $event })"
+							(update)="patchLedger(l.key, { groupKey: $any($event.value) })"
 						>
 							@for (g of c.groups; track g.key) {
-							<option [value]="g.key">{{ g.name }}</option>
+							<ng-option
+								[value]="g.key"
+								[label]="g.name"
+							/>
 							}
-						</select>
+						</select2>
 						<label class="d-block mb-2">
 							<input
 								type="checkbox"
@@ -191,21 +201,29 @@
 						<label
 							class="form-label-title"
 							for="tb_rule_set"
+							id="tb_rule_set_label"
 						>
 							{{ 'tb_rule_set' | transloco }}
 						</label>
-						<select
-							class="form-select mb-2"
+						<select2
+							class="custom-select keep-case d-block mb-2"
 							id="tb_rule_set"
+							ariaLabelledby="tb_rule_set_label"
+							[value]="l.ruleSetCode ?? ''"
 							[disabled]="!canEdit()"
-							[ngModel]="l.ruleSetCode ?? ''"
-							(ngModelChange)="patchLedger(l.key, { ruleSetCode: $event || null })"
+							(update)="patchLedger(l.key, { ruleSetCode: $any($event.value) || null })"
 						>
-							<option value="">{{ 'tb_no_rule_set' | transloco }}</option>
+							<ng-option
+								value=""
+								[label]="'tb_no_rule_set' | transloco"
+							/>
 							@for (r of ruleSets(); track r.code) {
-							<option [value]="r.code">{{ r.code }} · {{ r.name }}</option>
+							<ng-option
+								[value]="r.code"
+								[label]="r.code + ' · ' + r.name"
+							/>
 							}
-						</select>
+						</select2>
 						<label
 							class="form-label-title"
 							for="tb_source"

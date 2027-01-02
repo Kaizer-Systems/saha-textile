@@ -81,6 +81,16 @@ export class MongoCommissionRepository implements CommissionRepository {
 		return result.matchedCount > 0;
 	}
 
+	async holdRuleSet(id: string): Promise<boolean> {
+		// Nothing of the rule set itself changed, so its revision and the time of its last change stay.
+		const held = await CommissionRuleSetModel.updateOne(
+			{ _id: id, activeVersion: { $ne: null } },
+			{ $inc: { claims: 1 } },
+			{ session: sessionFrom() },
+		).exec();
+		return held.matchedCount > 0;
+	}
+
 	async deleteRuleSet(id: string, expectedRevision: number): Promise<boolean> {
 		const result = await CommissionRuleSetModel.deleteOne(
 			{ _id: id, revision: expectedRevision },

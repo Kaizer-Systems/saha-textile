@@ -13,10 +13,11 @@ import {
 } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
-	AdminUserLocationsWrite,
+	AdminUserLocationsUpdate,
 	LocationActiveWrite,
 	LocationChipWrite,
 	LocationStockHereQuery,
+	LocationUpdate,
 	LocationWrite,
 	LocationPage,
 	LocationStockHere,
@@ -111,7 +112,7 @@ export class LocationsController {
 	@ApiOperation({ operationId: 'saveLocation', summary: 'Save a location over the copy read' })
 	save(
 		@Param('id') id: string,
-		@Body(new ZodValidationPipe(LocationWrite)) body: LocationWrite,
+		@Body(new ZodValidationPipe(LocationUpdate)) body: LocationUpdate,
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
 		return this.locations.update(id, body, by(principal));
@@ -160,7 +161,7 @@ export class LocationsController {
 	})
 	saveAdminUserLocations(
 		@Param('userId') userId: string,
-		@Body(new ZodValidationPipe(AdminUserLocationsWrite)) body: AdminUserLocationsWrite,
+		@Body(new ZodValidationPipe(AdminUserLocationsUpdate)) body: AdminUserLocationsUpdate,
 		@Principal() principal: AuthenticatedPrincipal | undefined,
 		@Req() request: FastifyRequest,
 	) {

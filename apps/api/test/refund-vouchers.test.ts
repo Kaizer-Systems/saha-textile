@@ -794,17 +794,19 @@ describe('refund voucher routes and print', () => {
 		await routes.retry('rf_1');
 		await routes.byHand('rf_1', { ledgerId: 'led_hdfc', reference: 'NEFT0001' }, principal);
 		await routes.byHand('rf_1', { ledgerId: 'led_hdfc', reference: 'NEFT0001' });
-		expect(calls.map((c) => [c[0], c.at(-1)])).toEqual([
-			['cancelAndRefund', { id: 'adm_1', name: null }],
-			['cancelAndRefund', { id: null, name: null }],
-			['cancelWaitingPieces', { id: 'adm_1', name: null }],
-			['giveBackLeft', { id: 'adm_1', name: null }],
+		// R4-18: a refund that may leave a cash box is handed the person, whose locations say which boxes are theirs.
+		const now = expect.any(Date);
+		expect(calls.map(([name, _id, ...rest]) => [name, ...rest])).toEqual([
+			['cancelAndRefund', write(), { id: 'adm_1', name: null }, now, principal],
+			['cancelAndRefund', write(), { id: null, name: null }, now, undefined],
+			['cancelWaitingPieces', write(), { id: 'adm_1', name: null }, now, principal],
+			['giveBackLeft', expect.anything(), { id: 'adm_1', name: null }, now, principal],
 			['printed', 'adm_1'],
 			['printed', null],
-			['retry', 'adm_1'],
-			['retry', null],
-			['byHand', 'adm_1'],
-			['byHand', null],
+			['retry', 'adm_1', now, principal],
+			['retry', null, now, undefined],
+			['byHand', expect.anything(), 'adm_1', now, principal],
+			['byHand', expect.anything(), null, now, undefined],
 		]);
 		expect(rendered).toEqual(['refundVoucher', 'refundVoucher']);
 	});

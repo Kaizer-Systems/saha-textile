@@ -114,7 +114,7 @@ describe.skipIf(!hasMongoEnv() || !ownDatabase)('a guest bag joins an account on
 		expect(await quantities()).toEqual([{ prod_saree: 2, prod_blouse: 1 }]);
 		expect(await CartModel.countDocuments({}).exec()).toBe(1);
 		const kept = await CartModel.findOne({ userId: 'cus_1' }).lean().exec();
-		expect(kept).toMatchObject({ _id: 'cart_guest', userId: 'cus_1', guestToken: null });
+		expect(kept).toMatchObject({ _id: 'cart_cus_1', userId: 'cus_1', guestToken: null });
 	});
 
 	it('leaves a bag alone that is owned already or carries another token, and answers the account’s bag', async () => {

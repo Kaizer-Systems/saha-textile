@@ -7,6 +7,7 @@ import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { Subject, catchError, debounceTime, distinctUntilChanged, firstValueFrom, map, of, switchMap, tap } from 'rxjs';
 
 import { refusalCode } from '@core/accounts/books-refusal';
@@ -43,12 +44,13 @@ import { DateBox } from '@shared/ui/date-box/date-box';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
 import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 import { RecordMissing } from '@shared/ui/record-missing/record-missing';
+import { translatedOptions } from '@shared/ui/select/translated-options';
 
 import { setOffProblem } from './business-setoff-words';
 
 import type {
 	SavedAddressWrite,
-	SetOffSettingWrite,
+	SetOffSetting,
 	Business,
 	BusinessStanding,
 	BusinessType,
@@ -103,6 +105,8 @@ interface DraftAddress {
 		TitleCaseDirective,
 		ReadFailed,
 		RecordMissing,
+		Select2,
+		Select2OptionDirective,
 	],
 })
 export class BusinessForm {
@@ -124,7 +128,18 @@ export class BusinessForm {
 	readonly saved = output<Business>();
 	/** In a pop-up: Cancel. */
 	readonly cancelled = output<void>();
-	readonly types = BUSINESS_TYPES;
+	readonly typeOptions = translatedOptions(() =>
+		BUSINESS_TYPES.map((value) => ({ value, key: `biz_type_${value}` })),
+	);
+	readonly kindOptions = translatedOptions(() =>
+		(['regular', 'composition', 'unregistered'] as const).map((value) => ({
+			value,
+			key: `supplier_kind_${value}_long`,
+		})),
+	);
+	readonly standingOptions = translatedOptions(() =>
+		(['active', 'creditOnHold', 'blocked'] as const).map((value) => ({ value, key: `ord_standing_${value}` })),
+	);
 	readonly states = toSignal(this.purchasing.states(), {
 		initialValue: [] as Array<{ code: string; name: string }>,
 	});
@@ -168,6 +183,13 @@ export class BusinessForm {
 		notes: ['', Validators.maxLength(1000)],
 		active: [true],
 	});
+
+	/**
+	 * What the State and zone lists show. Their rows are read from the API, and a theme dropdown bound to the form
+	 * itself empties a value whose row hasn't come yet, so they show the form's value and change it when one is picked.
+	 */
+	readonly stateCode = toSignal(this.form.controls.stateCode.valueChanges, { initialValue: '' });
+	readonly zoneId = toSignal(this.form.controls.zoneId.valueChanges, { initialValue: RETAIL_ZONE });
 
 	readonly gstinValue = signal('');
 	readonly check = signal<SupplierGstinCheck | 'failed' | null>(null);
@@ -319,8 +341,8 @@ export class BusinessForm {
 		return buysFromUs && sellsToUs && this.auth.permissions().includes('business.settle');
 	}
 
-	/** The setting as the API takes it, or null while an agreement is missing a part. */
-	setOffSetting(): SetOffSettingWrite | null {
+	/** The setting as it is picked, or null while an agreement is missing a part. */
+	setOffSetting(): SetOffSetting | null {
 		if (this.setOffMode() === 'never') return { mode: 'never' };
 		const copy = this.setOffCopy();
 		if (!this.setOffReference().trim() || !this.setOffSignedOn() || !copy) return null;
@@ -334,7 +356,7 @@ export class BusinessForm {
 	}
 
 	/** Whether the set-off section was changed from what is saved. */
-	private setOffChanged(next: SetOffSettingWrite): boolean {
+	private setOffChanged(next: SetOffSetting): boolean {
 		return JSON.stringify(next) !== JSON.stringify(this.loaded?.setOff ?? { mode: 'never' });
 	}
 
@@ -452,6 +474,10 @@ export class BusinessForm {
 		this.contacts.removeAt(index);
 	}
 
+	pick(field: 'stateCode' | 'zoneId', value: string): void {
+		this.form.controls[field].setValue(value);
+	}
+
 	/** One accounts contact: choosing one clears the others. */
 	setAccounts(index: number): void {
 		this.contacts.controls.forEach((group, at) => group.patchValue({ isAccounts: at === index }));
@@ -549,12 +575,18 @@ export class BusinessForm {
 		};
 	}
 
+	/** What a step saved is what the form is over now: pressed again after a later step failed, it is no older copy. */
+	private standsOn(saved: Business): void {
+		if (this.loaded) this.loaded = saved;
+	}
+
 	async save(): Promise<void> {
 		this.form.markAllAsTouched();
 		if (!this.canSave()) return;
 		const setOff = this.setOffAsked() ? this.setOffSetting() : undefined;
 		this.setOffTried.set(setOff === null);
 		if (setOff === null) return;
+		const newSetOff = setOff && this.setOffChanged(setOff) ? setOff : null;
 		const standing = this.form.controls.standing.value;
 		const before = this.loaded?.roles.customer?.standing ?? 'active';
 		let reason: string | null = null;
@@ -575,9 +607,14 @@ export class BusinessForm {
 		try {
 			// Pressed again after a later step failed, the business and the addresses that went are found, not added again.
 			let saved = await firstValueFrom(this.gateway.save(this.id(), this.body(), onceStep()));
-			if (reason) saved = await firstValueFrom(this.gateway.setStanding(saved.id, { standing, reason }));
-			if (setOff && this.setOffChanged(setOff)) {
-				saved = await firstValueFrom(this.gateway.setSetOff(saved.id, setOff));
+			this.standsOn(saved);
+			if (reason) {
+				saved = await firstValueFrom(this.gateway.setStanding(saved.id, { standing, reason }));
+				this.standsOn(saved);
+			}
+			if (newSetOff) {
+				const { id, revision } = saved;
+				saved = await firstValueFrom(this.gateway.setSetOff(id, { ...newSetOff, revision }));
 			}
 			// A new business: the delivery addresses typed before it existed are saved now (bz02).
 			if (!this.id()) {

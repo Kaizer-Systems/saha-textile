@@ -147,31 +147,43 @@
 						</label>
 					</div>
 					} @if (payBack() === 'petty') {
-					<select
-						class="form-select mt-2"
+					<select2
+						class="custom-select keep-case d-block mt-2"
 						id="claim_box"
-						[attr.aria-label]="'cash_box' | transloco"
-						[ngModel]="boxId()"
-						(ngModelChange)="boxId.set($event)"
+						[title]="'cash_box' | transloco"
+						[value]="boxId()"
+						(update)="boxId.set($any($event.value))"
 					>
-						<option value="">—</option>
+						<ng-option
+							value=""
+							label="—"
+						/>
 						@for (b of boxes(); track b.id) {
-						<option [value]="b.id">{{ b.name }}</option>
+						<ng-option
+							[value]="b.id"
+							[label]="b.name"
+						/>
 						}
-					</select>
+					</select2>
 					} @if (payBack() === 'bank') {
-					<select
-						class="form-select mt-2"
+					<select2
+						class="custom-select keep-case d-block mt-2"
 						id="claim_bank"
-						[attr.aria-label]="'cash_move_bank' | transloco"
-						[ngModel]="bankId()"
-						(ngModelChange)="bankId.set($event)"
+						[title]="'cash_move_bank' | transloco"
+						[value]="bankId()"
+						(update)="bankId.set($any($event.value))"
 					>
-						<option value="">—</option>
+						<ng-option
+							value=""
+							label="—"
+						/>
 						@for (b of choices.data()?.banks ?? []; track b.id) {
-						<option [value]="b.id">{{ b.name }}</option>
+						<ng-option
+							[value]="b.id"
+							[label]="b.name"
+						/>
 						}
-					</select>
+					</select2>
 					}
 				</div>
 			</div>

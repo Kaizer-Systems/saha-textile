@@ -14,6 +14,7 @@ import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { foreignAmountFromINR } from '@saha-textile/core-domain/shipping';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { Observable, Subject, catchError, debounceTime, of, switchMap } from 'rxjs';
 
 import { currencyDisplayName, injectFxOverviewQuery } from '@core/fx/fx.gateway';
@@ -76,7 +77,7 @@ type AnyResult = ShippingTryResult | ShippingCartTryResult;
 @Component({
 	selector: 'app-srb-try',
 	templateUrl: './srb-try.html',
-	imports: [FormsModule, TranslocoModule],
+	imports: [FormsModule, Select2, Select2OptionDirective, TranslocoModule],
 })
 export class SrbTry {
 	readonly body = input<ShippingRuleSetBody | null>(null);

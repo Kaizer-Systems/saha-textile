@@ -10,6 +10,7 @@ import { BehaviorSubject, NEVER, type Observable, defer, of, throwError } from '
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { refused as refusedWith } from '@core/accounts/cash-short.testing';
+import { shippedWords } from '@core/accounts/shipped-words.testing';
 import { StockGateway } from '@core/purchasing/stock.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { MenuStore } from '@core/state/menu.store';
@@ -112,6 +113,8 @@ const render = (
 		modals?: unknown;
 		stock?: unknown;
 		template?: string;
+		/** The admin's language as it is switched, and its words; without it every word is its key. */
+		words?: { switched: Observable<unknown>; translate: (key: string, params?: { value?: unknown }) => string };
 	} = {},
 ) => {
 	const service = {
@@ -179,8 +182,10 @@ const render = (
 			{
 				provide: TranslocoService,
 				useValue: {
-					selectTranslation: () => of({}),
-					translate: (key: string, params?: { value?: unknown }) => (params ? `${key}:${params.value}` : key),
+					selectTranslation: () => options.words?.switched ?? of({}),
+					translate:
+						options.words?.translate ??
+						((key: string, params?: { value?: unknown }) => (params ? `${key}:${params.value}` : key)),
 				},
 			},
 		],
@@ -531,7 +536,27 @@ describe('FormProduct: sold by the metre and stock', () => {
 	it('asks for each quick length’s label in every language', () => {
 		const { page } = editing(metre);
 		(page as unknown as Private).refreshMissing();
-		expect(page.gaps()['bn']?.some((gap) => gap.key === 'quick_length_0')).toBe(true);
+		const gap = page.gaps()['bn']?.find((one) => one.key === 'quick_length_0');
+		expect(gap).toMatchObject({ label: 'gap_quick_length', name: 'unit_metres:2.5' });
+	});
+
+	it('names that length in the admin’s language, also once it is switched', () => {
+		const switched = new BehaviorSubject<'en' | 'bn'>('en');
+		const metres = { en: shippedWords('en', /^unit_metres$/), bn: shippedWords('bn', /^unit_metres$/) };
+		const { page } = render({
+			params: { id: 'p1' },
+			product: detail(metre),
+			words: {
+				switched,
+				translate: (key, params) =>
+					(metres[switched.value][key] ?? key).replace('{{value}}', String(params?.value)),
+			},
+		});
+		TestBed.tick();
+		const name = () => page.gaps()['bn']?.find((gap) => gap.key === 'quick_length_0')?.name;
+		expect(name()).toBe('2.5 m');
+		switched.next('bn');
+		expect(name()).toBe('2.5 মি.');
 	});
 });
 

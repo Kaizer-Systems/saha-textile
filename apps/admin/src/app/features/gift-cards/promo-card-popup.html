@@ -98,18 +98,25 @@
 			(ngModelChange)="query.set($event)"
 			(keyup)="find()"
 		/>
-		<select
-			class="form-select"
+		<select2
+			class="custom-select keep-case"
 			id="gc_promo_customer"
-			[attr.aria-label]="'gc_promo_customer' | transloco"
-			[ngModel]="customerId()"
-			(ngModelChange)="customerId.set($event)"
+			[title]="'gc_promo_customer' | transloco"
+			[value]="customerId()"
+			[minCountForSearch]="0"
+			(update)="customerId.set($any($event.value))"
 		>
-			<option value="">{{ 'gc_promo_customer' | transloco }}</option>
+			<ng-option
+				value=""
+				[label]="'gc_promo_customer' | transloco"
+			/>
 			@for (c of found(); track c.id) {
-			<option [value]="c.id">{{ name(c) }}</option>
+			<ng-option
+				[value]="c.id"
+				[label]="name(c)"
+			/>
 			}
-		</select>
+		</select2>
 		@if (unread()) {
 		<p
 			class="help-text mb-0"

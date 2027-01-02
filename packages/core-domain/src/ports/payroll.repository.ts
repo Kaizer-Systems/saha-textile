@@ -112,17 +112,18 @@ export interface WageNoticeRepository {
 /** Brief 26 SR3: increment plans, saved by name and reused (one per id). */
 export interface IncrementPlanRepository {
 	list(): Promise<IncrementPlan[]>;
-	save(plan: IncrementPlan): Promise<IncrementPlan>;
+	get(id: string, context?: TransactionContext): Promise<IncrementPlan | null>;
+	save(plan: IncrementPlan, context?: TransactionContext): Promise<IncrementPlan>;
 	delete(id: string): Promise<void>;
 }
 
 /** Salary structure templates (S4). */
 export interface SalaryTemplateRepository {
 	list(): Promise<SalaryTemplate[]>;
-	get(id: string): Promise<SalaryTemplate | null>;
-	insert(template: SalaryTemplate): Promise<void>;
+	get(id: string, context?: TransactionContext): Promise<SalaryTemplate | null>;
+	insert(template: SalaryTemplate, context?: TransactionContext): Promise<void>;
 	/** Refused with `salary_template_changed` when someone saved since `expectedVersion`. */
-	save(template: SalaryTemplate, expectedVersion: number): Promise<SalaryTemplate>;
+	save(template: SalaryTemplate, expectedVersion: number, context?: TransactionContext): Promise<SalaryTemplate>;
 }
 
 /** S7: a statutory return marked filed, one per kind and period. */

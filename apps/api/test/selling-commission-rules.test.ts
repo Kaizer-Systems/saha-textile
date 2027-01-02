@@ -805,6 +805,27 @@ describe('where commission rules apply (b2)', () => {
 			);
 		expect(memory.settings).toBeNull();
 	});
+
+	it('refuses a rule set that went after it was picked, for a shop and for an exception, and keeps nothing', async () => {
+		const { memory, service, audited } = setup();
+		memory.settings = null;
+		memory.holdRuleSet = async () => false;
+		await expect(
+			service.saveShops(
+				{ revision: 0, shops: [{ locationId: 'loc_mad', enabled: true, ruleSetId: 'crs_1' }] },
+				'adm_1',
+			),
+		).rejects.toMatchObject(coded('rule_set_not_active', 'shops.0.ruleSetId'));
+		const { target, locationId, note } = exception();
+		await expect(
+			service.saveException(
+				null,
+				{ target, locationId, choice: { kind: 'ruleSet', ruleSetId: 'crs_1' }, note },
+				'adm_1',
+			),
+		).rejects.toMatchObject(coded('rule_set_not_active', 'choice.ruleSetId'));
+		expect([memory.settings, audited]).toEqual([null, []]);
+	});
 });
 
 describe('exceptions', () => {
@@ -821,10 +842,19 @@ describe('exceptions', () => {
 		// The second answer to the save that made it.
 		expect(await service.exception(made.id)).toEqual(made);
 		await expect(service.exception('cex_gone')).rejects.toMatchObject({ status: 404 });
-		memory.exceptions = [exception()];
-		const none = await service.saveException('cex_1', write({ choice: { kind: 'none' } }), null);
+		const shown = exception();
+		memory.exceptions = [shown];
+		const change = write({ choice: { kind: 'none' } });
+		// Somebody else's copy, or none at all: refused, and what is there stays.
+		for (const older of ['2026-04-01T00:00:00.000Z', null])
+			await expect(service.saveException('cex_1', change, null, older)).rejects.toMatchObject({
+				status: 409,
+				response: { issues: [{ code: 'stale_revision', path: 'expectedUpdatedAt' }] },
+			});
+		expect(memory.exceptions).toEqual([shown]);
+		const none = await service.saveException('cex_1', change, null, shown.updatedAt);
 		expect(none).toMatchObject({ id: 'cex_1', choice: { kind: 'none' }, since: '2026-05-01T00:00:00.000Z' });
-		memory.exceptions = [exception({ since: undefined })];
+		memory.exceptions = [exception({ since: undefined, updatedAt: undefined })];
 		const undated = await service.saveException(
 			'cex_1',
 			write({ target: { kind: 'designation', designation: 'Sales' } }),

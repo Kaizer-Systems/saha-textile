@@ -4,6 +4,8 @@ import {
 	isIndianMobile,
 	type LateNoticeFacts,
 	lateNotice,
+	nextStatusPlace,
+	orderNoticeKey,
 	plannedNotices,
 	smsDestination,
 	statusNoticePlace,
@@ -100,6 +102,16 @@ describe('a message a stopped server left behind', () => {
 		expect(statusNoticePlace({ statusTimeline }, 'order_confirmed')).toBe('2');
 		expect(statusNoticePlace({ statusTimeline }, 'order_shipped')).toBe('4');
 		expect(statusNoticePlace({ statusTimeline }, 'order_cancelled')).toBe('0');
+	});
+
+	it('has one key, and its place is known before the order takes the status', () => {
+		const statusTimeline = [{ status: 'awaiting_payment' as const, at }];
+		const place = nextStatusPlace({ statusTimeline });
+		const placed = [...statusTimeline, { status: 'placed' as const, at }];
+		expect(place).toBe(statusNoticePlace({ statusTimeline: placed }, 'order_confirmed'));
+		expect(orderNoticeKey('ord_1', { channel: 'sms', template: 'order_confirmed', place })).toBe(
+			'order:ord_1:order_confirmed:sms:2',
+		);
 	});
 
 	it('says an order is confirmed or cancelled only while it is', () => {

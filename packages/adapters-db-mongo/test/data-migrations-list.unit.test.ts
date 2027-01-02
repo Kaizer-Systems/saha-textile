@@ -302,8 +302,14 @@ vi.mock('../src/migrations/set-offs-outside-the-books', () => ({
 vi.mock('../src/migrations/closed-day-to-month-locks', () => ({
 	closedDayToMonthLocks: step('closedDayToMonthLocks'),
 }));
+vi.mock('../src/migrations/open-dispute-key', () => ({
+	keepOneOpenDisputePerPayment: step('keepOneOpenDisputePerPayment'),
+}));
 vi.mock('../src/migrations/counter-sales-say-paid', () => ({
 	counterSalesSayPaid: step('counterSalesSayPaid'),
+}));
+vi.mock('../src/migrations/photos-of-product-drafts', () => ({
+	listPhotosOfDrafts: step('listPhotosOfDrafts'),
 }));
 
 describe('the release data migrations list', () => {
@@ -421,6 +427,8 @@ describe('the release data migrations list', () => {
 			'putCategoryPlacesRight',
 			'closedDayToMonthLocks',
 			'counterSalesSayPaid',
+			'keepOneOpenDisputePerPayment',
+			'listPhotosOfDrafts',
 		]);
 		expect(new Set(DATA_MIGRATIONS.map((row) => row.id)).size).toBe(DATA_MIGRATIONS.length);
 	});

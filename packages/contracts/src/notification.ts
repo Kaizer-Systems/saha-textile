@@ -126,6 +126,25 @@ export const MessageOutboxStatus = z.enum([
 export type MessageOutboxStatus = z.infer<typeof MessageOutboxStatus>;
 
 /**
+ * What became of a message, as the admin says it to the person who caused it. `waiting`: not known yet (another copy is
+ * sending it, or it is tried again by itself), so it is never called failed. `failed`: the provider refused it, or took
+ * it and could not deliver it. `not_sent`: none went on purpose (switched off, no consent, nothing to say).
+ */
+export const MessageWent = z.enum(['sent', 'waiting', 'failed', 'not_sent']);
+export type MessageWent = z.infer<typeof MessageWent>;
+
+const WENT: Readonly<Partial<Record<MessageOutboxStatus, MessageWent>>> = {
+	queued: 'waiting',
+	sent: 'sent',
+	delivered: 'sent',
+	undelivered: 'failed',
+	failed: 'failed',
+};
+
+/** What a status of the message outbox says to staff: every `suppressed_…` one is a message held back on purpose. */
+export const messageWent = (status: MessageOutboxStatus): MessageWent => WENT[status] ?? 'not_sent';
+
+/**
  * Per-message audit/outbox entity (`messageOutbox` / `notificationLog`).
  * Destination is stored as a hash — never a raw phone/email in logs.
  */

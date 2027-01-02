@@ -111,31 +111,43 @@
 				}
 			</button>
 			} @if (kind() === 'taxInvoices') {
-			<select
-				class="form-select form-select-sm w-auto"
+			<select2
+				class="custom-select min-w-cls keep-case"
 				id="al_location"
-				[attr.aria-label]="'al_every_location' | transloco"
-				[ngModel]="location() ?? ''"
-				(ngModelChange)="setLocation($event)"
+				[title]="'al_every_location' | transloco"
+				[value]="location() ?? ''"
+				(update)="setLocation($any($event.value))"
 			>
-				<option value="">{{ 'al_every_location' | transloco }}</option>
+				<ng-option
+					value=""
+					[label]="'al_every_location' | transloco"
+				/>
 				@for (place of locations.data() ?? []; track place.id) {
-				<option [value]="place.id">{{ place.name }}</option>
+				<ng-option
+					[value]="place.id"
+					[label]="place.name"
+				/>
 				}
-			</select>
+			</select2>
 			} @if (kind() === 'stockAdjustments') {
-			<select
-				class="form-select form-select-sm w-auto"
+			<select2
+				class="custom-select min-w-cls keep-case"
 				id="al_reason"
-				[attr.aria-label]="'al_every_reason' | transloco"
-				[ngModel]="reason() ?? ''"
-				(ngModelChange)="setReason($event)"
+				[title]="'al_every_reason' | transloco"
+				[value]="reason() ?? ''"
+				(update)="setReason($any($event.value))"
 			>
-				<option value="">{{ 'al_every_reason' | transloco }}</option>
+				<ng-option
+					value=""
+					[label]="'al_every_reason' | transloco"
+				/>
 				@for (code of reasons; track code) {
-				<option [value]="code">{{ 'reason_code_' + code | transloco }}</option>
+				<ng-option
+					[value]="code"
+					[label]="'reason_code_' + code | transloco"
+				/>
 				}
-			</select>
+			</select2>
 			}
 			<app-period-picker
 				[choices]="presets"

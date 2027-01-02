@@ -233,7 +233,11 @@ describe('Payroll › Attendance › Penalties (PN3)', () => {
 			['Mitali Sen', 'pnc_none', 'pnc_add'],
 			['Imran Khan', 'pnc_no_rules', 'pnc_add'],
 		]);
-		expect([page.mayEdit(), page.mayCorrect(), text(find('.help-text'))]).toEqual([true, true, 'pnc_help_edit']);
+		expect([page.mayEdit(), page.mayCorrect(ASHA), text(find('.help-text'))]).toEqual([
+			true,
+			true,
+			'pnc_help_edit',
+		]);
 		// Reduce and Cancel only on a penalty with days and no correction yet; Add only on an empty line.
 		expect([find('#pnc_reduce_f1'), find('#pnc_reduce_f2'), find('#pnc_reduce_f3')]).toEqual([null, null, null]);
 		expect([find('#pnc_reduce_f4') === null, find('#pnc_cancel_f4') === null]).toEqual([false, false]);
@@ -251,31 +255,49 @@ describe('Payroll › Attendance › Penalties (PN3)', () => {
 	it('lets only someone who may change days correct a locked month, and says a correction will be asked for', async () => {
 		const locked = view({ lockedAt: '2026-12-01T05:30:00.000Z' });
 		const manager = await penalties({ view: locked, permissions: ['attendance.index'] });
-		expect([manager.page.mayCorrect(), manager.find('#pnc_reduce_f4'), manager.find('#pnc_add_e3')]).toEqual([
+		expect([manager.page.mayCorrect(ASHA), manager.find('#pnc_reduce_f4'), manager.find('#pnc_add_e3')]).toEqual([
 			false,
 			null,
 			null,
 		]);
 		expect(text(manager.find('.help-text'))).toBe('pnc_help_ask');
 		const editor = await penalties({ view: locked });
-		expect([editor.page.mayCorrect(), editor.find('#pnc_reduce_f4') === null]).toEqual([true, false]);
+		expect([editor.page.mayCorrect(ASHA), editor.find('#pnc_reduce_f4') === null]).toEqual([true, false]);
 		const open = await penalties({ permissions: ['attendance.index'] });
-		expect(open.page.mayCorrect()).toBe(true);
+		expect(open.page.mayCorrect(ASHA)).toBe(true);
+	});
+
+	it('asks for a correction to the reader’s own month, and offers none there once it is locked', async () => {
+		const people = [{ ...ASHA, own: true }, RAFIQ, MITALI];
+		const { find, redraw, notifier } = await penalties({ view: view({ people }) });
+		find('#pnc_reduce_f4')?.click();
+		await redraw();
+		expect([text(inModal('.alert-warning')), text(inModal('#pnc_save'))]).toEqual(['pnc_will_ask', 'pnc_ask']);
+		await enter(redraw, inModal('#pnc_reason'), 'The bus broke down');
+		inModal('#pnc_save')?.click();
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		expect(notifier.showSuccess).toHaveBeenCalledWith('pnc_asked');
+		const locked = await penalties({ view: view({ people, lockedAt: '2026-12-01T05:30:00.000Z' }) });
+		expect([locked.find('#pnc_reduce_f4'), locked.find('#pnc_add_e3') === null]).toEqual([null, false]);
 	});
 
 	it('offers to add a penalty up to the month the API names: the month ahead takes none yet', async () => {
 		const ahead = await penalties({ month: '2026-12', view: view({ month: '2026-12' }) });
-		expect([ahead.page.mayCorrect(), ahead.page.mayAdd(), ahead.find('#pnc_add_e3')]).toEqual([true, false, null]);
+		expect([ahead.page.mayCorrect(ASHA), ahead.page.mayAdd(MITALI), ahead.find('#pnc_add_e3')]).toEqual([
+			true,
+			false,
+			null,
+		]);
 		const come = await penalties({ month: '2026-12', view: view({ month: '2026-12', addUntil: '2026-12' }) });
-		expect([come.page.mayAdd(), come.find('#pnc_add_e3') === null]).toEqual([true, false]);
+		expect([come.page.mayAdd(MITALI), come.find('#pnc_add_e3') === null]).toEqual([true, false]);
 		const free = await penalties({ view: view({ addUntil: null }) });
-		expect(free.page.mayAdd()).toBe(true);
+		expect(free.page.mayAdd(MITALI)).toBe(true);
 	});
 
 	it('shows the penalties read only to someone who may only see attendance (AC A)', async () => {
 		const reader = await penalties({ permissions: ['attendance.export'] });
 		expect([
-			reader.page.mayCorrect(),
+			reader.page.mayCorrect(ASHA),
 			reader.find('#pnc_reduce_f4'),
 			reader.find('#pnc_add_e3'),
 			reader.find('.help-text'),

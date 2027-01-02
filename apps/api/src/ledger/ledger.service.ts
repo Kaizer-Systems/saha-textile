@@ -746,25 +746,20 @@ export class LedgerService {
 	 * so the line that says who made it has to stay with it. The role it is found by is looked for in that step: given to
 	 * another ledger since the chart was read, that ledger is the answer and none is made.
 	 */
-	private async saveNew(ledger: Ledger, by: string | null): Promise<Ledger> {
-		return this.tx.withTransaction(
-			async (context) => {
-				const [role] = ledger.roles;
-				if (role) {
-					await this.takeRoles([role], context);
-					const playing = (await this.books.chart()).ledgers.find(
-						(one) => one.active !== false && rolesOf(one).includes(role),
-					);
-					if (playing) return playing;
-				}
-				return this.keepNew(ledger, by, context);
-			},
-			{ apart: true },
-		);
+	private saveNew(ledger: Ledger, by: string | null): Promise<Ledger> {
+		return this.tx.withTransaction((context) => this.keepNew(ledger, by, context), { apart: true });
 	}
 
-	/** A new ledger and its line in the edit log, in one step. */
+	/** A new ledger and its line in the edit log, in one step; or the ledger that plays its role by now, and none is made. */
 	private async keepNew(ledger: Ledger, by: string | null, context: TransactionContext): Promise<Ledger> {
+		const [role] = ledger.roles;
+		if (role) {
+			await this.takeRoles([role], context);
+			const playing = (await this.books.chart()).ledgers.find(
+				(one) => one.active !== false && rolesOf(one).includes(role),
+			);
+			if (playing) return playing;
+		}
 		await this.books.addLedger(ledger, context);
 		const named = [{ field: 'name', after: ledger.name }];
 		await this.log(by, 'accounts.ledger.create', 'ledger', ledger.id, named, {}, context);

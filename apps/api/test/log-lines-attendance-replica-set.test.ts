@@ -33,9 +33,10 @@ import { PayrollRulesService } from '../src/payroll/payroll-rules.service';
 import { PayrollService } from '../src/payroll/payroll.service';
 import { WageNoticesService } from '../src/payroll/wage-notices';
 import { WorklistService } from '../src/payroll/worklist';
-import { addStaff, bootOn, canRun, OWNER_ID, owner, refusal, service, shutDown } from './accuracy/boot';
+import { addStaff, bootOn, canRun, OWNER_ID, owner, principal, refusal, service, shutDown } from './accuracy/boot';
 import { oneWithItsLine } from './accuracy/line-with-step';
 import { oneStore } from './accuracy/one-store';
+import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
 
 /**
  * Attendance, leave, the payroll rules, a minimum-wage notice, a new employee and opening leave accepted: each save and
@@ -62,9 +63,9 @@ const PENALTIES = {
 		},
 	],
 };
-/** Said of a day that was marked once. */
-const said = (status: 'present' | 'absent', reason: string) =>
-	DayChangeWrite.parse({ status, leaveKey: null, inAt: null, outAt: null, reason, version: 0 });
+/** Said of a day that was marked once, or of one not kept yet (null). */
+const said = (status: 'present' | 'absent', reason: string, version: number | null = 0) =>
+	DayChangeWrite.parse({ status, leaveKey: null, inAt: null, outAt: null, reason, version });
 
 describe.skipIf(!canRun())('attendance and its line in the edit log', { timeout: 120_000 }, () => {
 	let app: NestFastifyApplication;
@@ -345,5 +346,83 @@ describe.skipIf(!canRun())('attendance and its line in the edit log', { timeout:
 		await Promise.all([accept('SL'), accept('CL')]);
 		const amit = await new MongoEmployeeRepository().get(ids.amit);
 		expect([...(amit?.openingLeaveAccepted ?? [])].sort()).toEqual(['CL', 'EL', 'SL']);
+	});
+
+	it('one’s own day, for somebody who may change other people’s: asked for once, and answered by somebody else', async () => {
+		const employee = person('Mina Sen', { userId: 'adm_mina' });
+		const { id: mina } = await service(app, PayrollService).createEmployee(employee, new Date(), owner);
+		const editor = principal('adm_mina', ['attendance.index', 'attendance.edit', 'attendance.approve']);
+		// Everyone marked for a day: the others at once and the editor's own asked for, all of it or nothing.
+		const all = await oneWithItsLine('attendance.day.ask', () =>
+			attendance().markEveryone(editor, storeId, TODAY, { status: 'present', reason: 'All here' }),
+		);
+		// Rina's day is the machine's already: Amit alone is marked.
+		expect(all.done).toEqual({ marked: 1 });
+		expect(all.line).toMatchObject({ entityId: `${mina}_${TODAY}`, metadata: { asked: 'present' } });
+		expect(await days.get(ids.amit, TODAY)).toMatchObject({ status: 'present', changedBy: 'adm_mina' });
+		expect(await days.get(mina, TODAY)).toMatchObject({ changedBy: null, pending: { askedBy: 'adm_mina' } });
+		expect(await refusal(attendance().decide(editor, mina, TODAY, true))).toBe('attendance_own_request');
+
+		// Asked for twice at the same moment: one request and one line.
+		const day = '2026-12-01';
+		const lines = () => AuditLogModel.countDocuments({ action: 'attendance.day.ask', entityId: `${mina}_${day}` });
+		const ask = (status: 'present' | 'absent', version: number | null) =>
+			attendance().change(editor, mina, day, said(status, 'Forgot to mark', version));
+		const twice = await Promise.allSettled([ask('present', null), ask('present', null)]);
+		expect(twice.map((one) => one.status).sort()).toEqual(['fulfilled', 'rejected']);
+		expect([await lines(), (await days.get(mina, day))?.version]).toEqual([1, 0]);
+
+		// Answered while it is asked for anew: whichever is saved first stands, and the other is refused.
+		const beside = await Promise.allSettled([attendance().decide(owner, mina, day, true), ask('absent', 0)]);
+		expect(beside.map((one) => one.status).sort()).toEqual(['fulfilled', 'rejected']);
+		const answered = beside[0].status === 'fulfilled';
+		expect(await days.get(mina, day)).toMatchObject(
+			answered
+				? { status: 'present', changedBy: OWNER_ID, pending: null, version: 1 }
+				: { changedBy: null, pending: { status: 'absent' }, version: 1 },
+		);
+		expect(await lines()).toBe(answered ? 1 : 2);
+	});
+
+	it('a month locked while its days change: each day is in what was locked, or finds the month locked', async () => {
+		const october = Array.from({ length: 31 }, (_, i) => `2026-10-${String(i + 1).padStart(2, '0')}`);
+		for (const day of october)
+			await attendance().markEveryone(owner, storeId, day, { status: 'present', reason: 'All here' });
+		// Changed and asked for after the lock has read the days, and before it has saved the month.
+		let begun = () => {};
+		const reading = new Promise<void>((resolve) => (begun = resolve));
+		const asks = principal('adm_asks', ['attendance.index', 'accounts.post']);
+		await addStaff(app, 'adm_asks', 'Asha Dey', ['attendance.index', 'accounts.post'], [storeId]);
+		const beside = [
+			reading.then(() => attendance().change(owner, ids.amit, '2026-10-12', said('absent', 'Did not come'))),
+			reading.then(() => attendance().change(asks, ids.rina, '2026-10-13', said('absent', 'Did not come'))),
+		];
+		const read = MongoAttendanceDayRepository.prototype.month;
+		vi.spyOn(MongoAttendanceDayRepository.prototype, 'month').mockImplementationOnce(async function (
+			this: MongoAttendanceDayRepository,
+			...asked
+		) {
+			const found = await read.apply(this, asked);
+			begun();
+			await new Promise((resolve) => setTimeout(resolve, 300));
+			return found;
+		});
+		const [locked, changed, askedFor] = await Promise.allSettled([attendance().lock(owner, '2026-10'), ...beside]);
+		expect([locked.status, changed?.status]).toEqual(['fulfilled', 'fulfilled']);
+		expect(askedFor).toMatchObject({ status: 'rejected', reason: { response: { message: 'attendance_locked' } } });
+		expect((await days.get(ids.rina, '2026-10-13'))?.pending).toBeNull();
+		const row = async (employeeId: string) =>
+			(await new MongoAttendanceRepository().get('2026-10'))?.rows.find((r) => r.employeeId === employeeId);
+		// Amit: the day he was absent, and the day's pay it costs him.
+		expect([(await row(ids.amit))?.paidDays, (await row(ids.rina))?.paidDays]).toEqual([29, 31]);
+
+		// Locked twice at the same moment: one lock and one line.
+		const september = Array.from({ length: 30 }, (_, i) => `2026-09-${String(i + 1).padStart(2, '0')}`);
+		for (const day of september)
+			await attendance().markEveryone(owner, storeId, day, { status: 'present', reason: 'All here' });
+		const twice = await raceAtOnce(2, () => attendance().lock(owner, '2026-09'));
+		expect(twice.filter((one) => one.ok)).toHaveLength(1);
+		const entry = { action: 'attendance.month.lock', entityId: '2026-09' };
+		expect(await AuditLogModel.countDocuments(entry)).toBe(1);
 	});
 });

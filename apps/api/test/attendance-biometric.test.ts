@@ -96,6 +96,8 @@ const REPORT = [
 	'Amit,102,03/11/2026,10:00,19:00',
 	'Rina,103,02/11/2026,09:55,19:10',
 	'Gone,104,02/11/2026,10:00,19:00',
+	// The day after the last one: somebody else may hold the number by then.
+	'Gone,104,21/11/2026,10:00,19:00',
 	'Salt,105,02/11/2026,10:00,19:00',
 	// No machine ID, no day, a row cut short, and a day in December.
 	'Nobody,,02/11/2026,10:00,19:00',
@@ -313,14 +315,16 @@ describe('the preview (B1)', () => {
 					],
 				},
 				{ employeeId: 'rina', name: 'rina', machineId: '103', days: 1, late: 0, problems: [] },
+				// Left on the 20th: marked up to that day.
+				{ employeeId: 'gone', name: 'gone', machineId: '104', days: 1, late: 0, problems: [] },
 			],
-			// The one who left on the 20th, and Salt Lake's person, are nobody at Gariahat.
+			// The number of somebody who has left, the day after; and Salt Lake's person, nobody at Gariahat.
 			unknown: [
 				{ machineId: '104', days: 1 },
 				{ machineId: '105', days: 1 },
 			],
 			outsideMonth: 1,
-			toMark: 4,
+			toMark: 5,
 			marked: 0,
 		});
 		expect(days.month).toHaveBeenCalledWith('2026-11', { locationId: 'loc_gariahat' });
@@ -334,9 +338,10 @@ describe('Confirm (B1)', () => {
 	it('marks each day from the machine, keeps the hand-marked day, saves the columns on the location, and logs it', async () => {
 		const { service, store, days, locations, audit } = build();
 		const done = await service.biometric(accountant, upload({ confirm: true }), now);
-		expect([done.toMark, done.marked]).toEqual([4, 4]);
+		expect([done.toMark, done.marked]).toEqual([5, 5]);
 		expect(days.save.mock.calls.map(([d, expected]) => [d.id, expected])).toEqual([
 			['amit_2026-11-02', null],
+			['gone_2026-11-02', null],
 			['priya_2026-11-02', null],
 			['priya_2026-11-03', null],
 			['rina_2026-11-02', 1],
@@ -384,7 +389,7 @@ describe('Confirm (B1)', () => {
 			entityType: 'attendanceMonth',
 			entityId: 'loc_gariahat_2026-11',
 			diffs: [],
-			metadata: { fileName: 'Gariahat November.csv', marked: 4, replaceHand: false, via: 'biometric' },
+			metadata: { fileName: 'Gariahat November.csv', marked: 5, replaceHand: false, via: 'biometric' },
 			createdAt: now.toISOString(),
 		});
 	});
@@ -392,7 +397,7 @@ describe('Confirm (B1)', () => {
 	it('replaces a day marked by hand when asked, over its version', async () => {
 		const { service, store, days, audit } = build();
 		const done = await service.biometric(accountant, upload({ confirm: true, replaceHand: true }), now);
-		expect(done.marked).toBe(5);
+		expect(done.marked).toBe(6);
 		expect(done.people.find((p) => p.employeeId === 'amit')?.problems).toEqual([
 			{ day: '2026-11-02', kind: 'no_out' },
 		]);
@@ -403,7 +408,41 @@ describe('Confirm (B1)', () => {
 			via: 'biometric',
 			version: 1,
 		});
-		expect(audit.append.mock.calls[0]?.[0]).toMatchObject({ metadata: { marked: 5, replaceHand: true } });
+		expect(audit.append.mock.calls[0]?.[0]).toMatchObject({ metadata: { marked: 6, replaceHand: true } });
+	});
+});
+
+describe('a request that waits on a day of the report', () => {
+	const pending = {
+		status: 'leave' as const,
+		leaveKey: 'CL',
+		inAt: null,
+		outAt: null,
+		reason: 'A wedding',
+		askedBy: 'adm_priya',
+		askedAt: '2026-11-01T06:00:00.000Z',
+	};
+
+	it('goes on waiting beside the machine’s marks, on a day nobody marked and on one that is replaced', async () => {
+		for (const replaceHand of [false, true]) {
+			const { service, store } = build();
+			const blank = { status: 'absent' as const, inAt: null, outAt: null, markedBy: null, pending };
+			store.set('priya_2026-11-02', record('priya', '2026-11-02', blank));
+			store.set(
+				'amit_2026-11-03',
+				record('amit', '2026-11-03', { pending: { ...pending, askedBy: 'adm_amit' } }),
+			);
+			const done = await service.biometric(accountant, upload({ confirm: true, replaceHand }), now);
+			expect(done.marked).toBe(replaceHand ? 6 : 5);
+			expect(store.get('priya_2026-11-02')).toMatchObject({
+				status: 'present',
+				inAt: ist('2026-11-02', '09:58'),
+				via: 'biometric',
+				pending,
+			});
+			expect(store.get('amit_2026-11-03')?.pending?.askedBy).toBe('adm_amit');
+			expect(store.get('amit_2026-11-03')?.via).toBe(replaceHand ? 'biometric' : undefined);
+		}
 	});
 });
 

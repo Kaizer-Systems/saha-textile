@@ -32,6 +32,7 @@ import {
 	evaluateCommission,
 	istDay,
 	levelCommission,
+	piecesGone,
 	planCommissionTakeBack,
 	roundMoney,
 	salesmanChangedAt,
@@ -65,14 +66,7 @@ import { accountsRefusal } from '../ledger/accounts-refusal';
 import { LedgerService } from '../ledger/ledger.service';
 import { LocationsService } from '../locations/locations.service';
 import { commissionLedgers, type CommissionLedgerIds } from './commission-ledgers';
-import {
-	commissionSaleOf,
-	earnedEntries,
-	paiseOf,
-	piecesGone,
-	salesmanFacts,
-	type CommissionSaleFacts,
-} from './commission-sale';
+import { commissionSaleOf, earnedEntries, paiseOf, salesmanFacts, type CommissionSaleFacts } from './commission-sale';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
 const sum = (values: readonly number[]): number => values.reduce((total, value) => total + value, 0);

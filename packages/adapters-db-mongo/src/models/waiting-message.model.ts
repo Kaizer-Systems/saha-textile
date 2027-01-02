@@ -19,7 +19,7 @@ export interface WaitingMessageDoc {
 	request?: string;
 	/** Somebody has the work, or it failed: looked at again later, behind the rows nobody has handed over. */
 	seen?: boolean;
-	/** The work failed as often as it is tried: since when, and what the last try said. */
+	/** It failed as often as it is tried: since when, and what the last try said. */
 	stuck?: { at: Date; reason: string };
 	/** None on work for the image worker: it stays until it is done. */
 	sendBy?: Date;

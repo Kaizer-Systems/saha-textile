@@ -97,7 +97,7 @@ export class MongoWaitingMessageRepository implements WaitingMessageRepository {
 	}
 
 	/** Stuck since the first time: tried again every day, it stays one story until the work is done. */
-	async stuck({ id, request }: JobRow, reason: string, ms: number): Promise<void> {
+	async stuck({ id, request }: { id: string; request?: string }, reason: string, ms: number): Promise<void> {
 		const at = { $ifNull: ['$stuck.at', '$$NOW'] };
 		await this.set(rowOf(id, request), ms, { seen: true, stuck: { at, reason: { $literal: reason } } });
 	}

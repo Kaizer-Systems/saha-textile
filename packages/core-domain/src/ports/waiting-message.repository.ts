@@ -97,8 +97,8 @@ export interface WaitingMessageRepository {
 	couldNot(id: string, request?: string): Promise<number>;
 	/** Somebody else has the work and takes the row off when it is done: looked at again after `ms`, behind the new ones. */
 	lookAgain(row: JobRow, ms: number): Promise<void>;
-	/** The work failed as often as it is tried. The row stays, says why, and is looked at again after `ms`. */
-	stuck(row: JobRow, reason: string, ms: number): Promise<void>;
+	/** It failed as often as it is tried. The row stays, says why, and is looked at again after `ms`. */
+	stuck(row: { readonly id: string; readonly request?: string }, reason: string, ms: number): Promise<void>;
 	/** What is stuck, each sort with its first `named` records; the sort that is stuck longest comes first. */
 	stuckWork(kind: WaitingMessageKind, named: number): Promise<StuckWork[]>;
 	/** Sent, or nothing left to send. */

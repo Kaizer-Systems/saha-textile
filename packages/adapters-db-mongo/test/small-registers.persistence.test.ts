@@ -325,6 +325,13 @@ describe.skipIf(!hasMongoEnv())('queues and registers (integration, rs0)', () =>
 			expect([await endOf(), await messages.stillWaiting(['m1'])]).toEqual([moved, ['m1']]);
 		});
 
+		it('marks a message that has to arrive as stuck, and gives it again with what else is looked at later', async () => {
+			await keep(message('m1'), { ...times, holdMs: 0 });
+			await messages.stuck({ id: 'm1' }, 'refused', 0);
+			expect(await messages.claimNext(['order'], MINUTE)).toBeNull();
+			expect(await messages.claimNext(['order'], MINUTE, { seen: true })).toMatchObject({ id: 'm1' });
+		});
+
 		it('puts one off, counts how often it could not be finished, and takes it off', async () => {
 			await keep(message('m1'), { ...times, holdMs: 0 });
 			await messages.putOff('m1', 5 * MINUTE);

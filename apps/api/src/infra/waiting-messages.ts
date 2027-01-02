@@ -32,8 +32,8 @@ const SEND_WITHIN_MS = 3 * 24 * 60 * MINUTE;
 const MOST_STOPS = 5;
 
 /**
- * Work for the image worker that failed as often as it is tried stays on the list and is tried again after this long: what
- * was wrong may have been put right by then.
+ * Work for the image worker, and a message that has to arrive (`triedForMs`), stay on the list when they failed as often
+ * as they are tried. They are tried again after this long: what was wrong may have been put right by then.
  */
 export const STUCK_AGAIN_MS = 24 * 60 * MINUTE;
 
@@ -69,6 +69,8 @@ export type WaitingList = Pick<WaitingMessages, 'onSend' | 'keep' | 'send' | 'do
 export class WaitingMessages implements OnModuleInit {
 	private readonly logger = new Logger('WaitingMessages');
 	private readonly senders = new Map<WaitingMessageKind, Sender>();
+	/** The kinds that are never given up early, and for how long each is tried. */
+	private readonly triedFor = new Map<WaitingMessageKind, number>();
 
 	constructor(
 		@Inject(WAITING_MESSAGE_REPOSITORY) private readonly messages: WaitingMessageRepository,
@@ -87,16 +89,20 @@ export class WaitingMessages implements OnModuleInit {
 		);
 	}
 
-	/** Called by the service that writes a kind down, when its module starts: how that kind is sent. */
-	onSend(kind: WaitingMessageKind, send: Sender): void {
+	/**
+	 * Called by the service that writes a kind down, when its module starts: how that kind is sent. With `triedForMs` a
+	 * message of the kind is not given up after a few faults. It is tried once a day for that long, and is stuck meanwhile.
+	 */
+	onSend(kind: WaitingMessageKind, send: Sender, triedForMs?: number): void {
 		this.senders.set(kind, send);
+		if (triedForMs) this.triedFor.set(kind, triedForMs);
 	}
 
 	/** Writes a message down in the step of the change it follows. With `sendWithinMs` null it stays until it is done. */
 	keep(
 		message: WaitingMessage,
 		context: TransactionContext,
-		sendWithinMs: number | null = SEND_WITHIN_MS,
+		sendWithinMs: number | null = this.triedFor.get(message.kind) ?? SEND_WITHIN_MS,
 	): Promise<void> {
 		return this.messages.add(message, { sendWithinMs, holdMs: HOLD_MS }, context);
 	}
@@ -121,7 +127,7 @@ export class WaitingMessages implements OnModuleInit {
 	/**
 	 * One round; what it did, for the run record, or nothing when no message was waiting. Each time it takes, of what no
 	 * copy holds, what waited longest: a message first, then work nobody has handed over, and only then, so many a round,
-	 * work that somebody has. So an import with thousands of photos keeps no message and no other save waiting.
+	 * work that somebody has and what is stuck. So an import with thousands of photos keeps no message and no other save waiting.
 	 */
 	async round(context: Pick<JobContext, 'signal'>): Promise<string | void> {
 		const kinds = [...this.senders.keys()];
@@ -131,8 +137,9 @@ export class WaitingMessages implements OnModuleInit {
 		while (!context.signal.aborted) {
 			let next = messages.length ? await this.messages.claimNext(messages, HOLD_MS) : null;
 			if (!next && work.length) next = await this.messages.claimNext(work, HOLD_MS);
-			if (!next && work.length && looked < LOOKED_AT_A_ROUND) {
-				next = await this.messages.claimNext(work, HOLD_MS, { seen: true });
+			const again = [...this.triedFor.keys(), ...work];
+			if (!next && again.length && looked < LOOKED_AT_A_ROUND) {
+				next = await this.messages.claimNext(again, HOLD_MS, { seen: true });
 				looked += 1;
 			}
 			if (!next) break;
@@ -171,15 +178,16 @@ export class WaitingMessages implements OnModuleInit {
 	}
 
 	/**
-	 * Counts the stop. Too many of them and the message is taken off, while work for the worker stays and says why; the
-	 * database not answering counts none.
+	 * Counts the stop. Too many of them and the message is taken off, while work for the worker and a message that has to
+	 * arrive stay and say why; the database not answering counts none.
 	 */
-	private async givenUp({ id, request }: WaitingMessage, reason: string): Promise<boolean> {
+	private async givenUp({ id, kind, request }: WaitingMessage, reason: string): Promise<boolean> {
 		try {
 			if ((await this.messages.couldNot(id, request)) < MOST_STOPS) return false;
-			if (request)
-				await this.messages.stuck({ id, request }, maskPersonalData(reason).slice(0, 300), STUCK_AGAIN_MS);
-			else await this.messages.remove(id);
+			if (request || this.triedFor.has(kind)) {
+				const row = { id, ...(request ? { request } : {}) };
+				await this.messages.stuck(row, maskPersonalData(reason).slice(0, 300), STUCK_AGAIN_MS);
+			} else await this.messages.remove(id);
 			this.logger.error(`${id} is given up after ${MOST_STOPS} tries`);
 			return true;
 		} catch {

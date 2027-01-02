@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from 'vitest';
+import { Logger } from '@nestjs/common';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Customer } from '@saha-textile/contracts';
 import { DuplicateIdentifierError, type PendingContactChange } from '@saha-textile/core-domain';
@@ -217,13 +218,17 @@ function harness(
 		},
 	};
 
+	const lines: Array<{ id: string }> = [];
 	const audit = {
+		findById: async (id: string) => lines.find((line) => line.id === id) ?? null,
 		append: async (entry: {
+			id: string;
 			action: string;
 			retentionTier: string;
 			diffs: Array<{ before?: unknown; after?: unknown }>;
 		}) => {
 			if (options.auditFails) throw new Error('audit store unavailable');
+			lines.push(entry);
 			result.audits.push({
 				action: entry.action,
 				before: entry.diffs[0]?.before,
@@ -254,7 +259,7 @@ function harness(
 		},
 	};
 
-	const { waiting, notices } = contactNoticesInMemory({ notifications, customers, pending });
+	const { waiting, notices } = contactNoticesInMemory({ notifications, customers, pending, audit });
 	Object.assign(result, { waiting, notices });
 	result.service = new ContactChangeService(
 		pending as never,
@@ -781,10 +786,67 @@ describe('a warning the server stopped before sending', () => {
 		expect([h.notified, h.waiting.rows.size, h.sent.length]).toEqual([[], 0, 1]);
 	});
 
-	it('does not stop the change when it cannot be sent', async () => {
+	/** The code went, the warning did not, and the customer confirmed the change. */
+	const confirmed = async () => {
 		const h = harness();
-		h.answer = 'failed';
+		vi.spyOn(h.notices, 'send').mockResolvedValueOnce(undefined);
 		await startEmail(h);
-		expect([h.sent.length, h.waiting.rows.size]).toEqual([1, 0]);
+		await h.service.confirm(CUSTOMER_ID, RIGHT_CODE, IP, noOtherDevices);
+		expect([h.row.email, h.notified]).toEqual(['new@example.test', []]);
+		return h;
+	};
+
+	it('still goes when the change was confirmed meanwhile, to what the account held before, and once', async () => {
+		const h = await confirmed();
+		expect(await round(h)).toBe('finished 1');
+		expect(h.notified.map(({ destination }) => destination)).toEqual(['old@example.test']);
+		expect(h.waiting.rows.size).toBe(0);
+	});
+
+	it('is left out once the change was taken back', async () => {
+		const h = await confirmed();
+		h.row = customer();
+		expect([await round(h), h.notified]).toEqual(['finished 1', []]);
+	});
+
+	describe('that MSG91 refuses', () => {
+		const DAY = 24 * 60 * 60_000;
+		const refused = async () => {
+			const h = harness();
+			h.answer = 'failed';
+			await startEmail(h);
+			// It never stops the change.
+			expect([h.sent.length, h.waiting.rows.size]).toEqual([1, 1]);
+			await h.service.confirm(CUSTOMER_ID, RIGHT_CODE, IP, noOtherDevices);
+			for (let tries = 1; tries < 5; tries += 1) await round(h);
+			return h;
+		};
+		beforeEach(() => void vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined));
+
+		it('is tried once a day after five tries, until somebody takes it', async () => {
+			const h = await refused();
+			const [row] = h.waiting.rows.values();
+			expect(row).toMatchObject({ stops: 5, stuck: 'Nobody took the warning of a changed contact' });
+			expect((row?.heldUntil ?? 0) - Date.now()).toBeGreaterThan(DAY - 60_000);
+			expect(await h.waiting.service.round(wholeRound)).toBeUndefined();
+			await round(h);
+			expect([h.notified.length, h.waiting.rows.size]).toEqual([6, 1]);
+			h.answer = 'sent';
+			expect(await round(h)).toBe('finished 1');
+			expect([h.notified.length, h.waiting.rows.size]).toEqual([7, 0]);
+		});
+
+		it('is tried for two weeks', async () => {
+			const h = await refused();
+			const [row] = h.waiting.rows.values();
+			expect(Math.round(((row?.sendBy ?? 0) - Date.now()) / DAY)).toBe(14);
+		});
+	});
+
+	it.each(['suppressed_use_disabled', 'sent'])('is done when it was %s', async (answer) => {
+		const h = harness();
+		h.answer = answer;
+		await startEmail(h);
+		expect(h.waiting.rows.size).toBe(0);
 	});
 });

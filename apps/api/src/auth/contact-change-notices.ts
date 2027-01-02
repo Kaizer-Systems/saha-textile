@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { ContactField, Customer } from '@saha-textile/contracts';
+import { type ContactField, type Customer, messageWent } from '@saha-textile/contracts';
 import type {
 	AuditLogRepository,
 	CustomerRepository,
@@ -31,9 +31,16 @@ interface ContactMove {
  * the step that records the change, so a server that stops right after it leaves nobody unwarned: another copy sends it.
  *
  * A row names the change and no address: the change the customer asked for is read from its own record, one staff made
- * from its line in the edit log. Nothing is sent once a change that was only asked for is cancelled, started again
- * (that one has its own row) or run out, or once the account is closed.
+ * from its line in the edit log, and so is one that was asked for and confirmed before the warning went. Nothing is sent
+ * once a change that was only asked for is cancelled, started again (that one has its own row) or run out, once the
+ * change was taken back, or once the account is closed.
+ *
+ * It is the one message that reaches somebody whose account is being taken over. So when no channel took it, it is tried
+ * again, after a few tries once a day, for as long as it is of use (`WARNED_FOR_MS`).
  */
+/** Two weeks after a change its owner has noticed it, or asked us: a warning is of no use any more. */
+const WARNED_FOR_MS = 14 * 24 * 60 * 60_000;
+
 @Injectable()
 export class ContactChangeNotices {
 	constructor(
@@ -44,7 +51,7 @@ export class ContactChangeNotices {
 		private readonly pending: Pick<PendingContactChangeRepository, 'findByCustomerId'>,
 		@Inject(AUDIT_LOG_REPOSITORY) private readonly audit: Pick<AuditLogRepository, 'findById'>,
 	) {
-		waiting.onSend('contact_change', (message) => this.warn(message));
+		waiting.onSend('contact_change', (message) => this.warn(message), WARNED_FOR_MS);
 	}
 
 	/** The warning of a change the customer asked for. A record keeps its id when it is started again, not its last moment. */
@@ -55,6 +62,11 @@ export class ContactChangeNotices {
 			recordId: customerId,
 			about: { endsAt: absoluteExpiresAt },
 		};
+	}
+
+	/** The line of the edit log that tells of a change the customer asked for, once it is confirmed. */
+	static lineOf(change: PendingContactChange): string {
+		return `aud_${ContactChangeNotices.asked(change).id}`;
 	}
 
 	/** The warning of a change staff made, recorded in this line of the edit log. */
@@ -77,12 +89,12 @@ export class ContactChangeNotices {
 		return this.waiting.send(message);
 	}
 
-	private async warn({ id, recordId, about }: WaitingMessage): Promise<WaitingMessageOutcome> {
+	private async warn(message: WaitingMessage): Promise<WaitingMessageOutcome> {
+		const { id, recordId, about } = message;
 		const customer = await this.customers.findById(recordId);
 		if (!customer || customer.status === 'deleted') return 'done';
-		const moves = about['auditId']
-			? await this.movesOf(about['auditId'])
-			: await this.stillAsked(customer, about['endsAt'] as string);
+		const made = await this.movesOf(message, customer);
+		const moves = made ?? (await this.stillAsked(customer, about['endsAt'] as string));
 		// The account as it was: both details may have moved in one change.
 		const before = { id: customer.id, email: customer.email, phone: customer.phone };
 		for (const move of moves) before[move.field] = move.before;
@@ -92,8 +104,13 @@ export class ContactChangeNotices {
 				idempotencyKey: `${id}:${field}:${message.channel}`,
 			})),
 		);
-		const results = await Promise.all(messages.map((message) => this.notifications.send(message)));
-		return results.some(({ status }) => status === 'queued') ? 'held' : 'done';
+		const results = await Promise.all(messages.map((one) => this.notifications.send(one)));
+		const went = results.map(({ status }) => messageWent(status));
+		if (went.includes('waiting')) return 'held';
+		// One channel is enough. Held back on purpose, it is done as well.
+		if (went.includes('failed') && !went.includes('sent'))
+			throw new Error('Nobody took the warning of a changed contact');
+		return 'done';
 	}
 
 	private async stillAsked(customer: Customer, endsAt: string): Promise<ContactMove[]> {
@@ -102,9 +119,14 @@ export class ContactChangeNotices {
 		return [{ field: record.field, before: customer[record.field], after: record.newValue }];
 	}
 
-	/** What `CustomerLifecycleService.changeSignInAddress` recorded in the step that wrote the message down. */
-	private async movesOf(auditId: string): Promise<ContactMove[]> {
-		const line = await this.audit.findById(auditId);
-		return (line?.diffs ?? []) as unknown as ContactMove[];
+	/**
+	 * What the edit log says was changed, without what was taken back since; null while a change is only asked for. Staff's
+	 * change is recorded in the step that wrote the message down, a customer's own in the step that confirms it.
+	 */
+	private async movesOf({ id, about }: WaitingMessage, customer: Customer): Promise<ContactMove[] | null> {
+		const line = await this.audit.findById(about['auditId'] ?? `aud_${id}`);
+		if (!line) return about['auditId'] ? [] : null;
+		const moves = line.diffs as unknown as ContactMove[];
+		return moves.filter(({ field, before }) => customer[field] !== before);
 	}
 }

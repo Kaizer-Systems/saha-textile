@@ -64,7 +64,7 @@ export function contactNoticesInMemory(stores: {
 	pending?: unknown;
 	audit?: unknown;
 }) {
-	const { notifications, customers, pending = {}, audit = {} } = stores;
+	const { notifications, customers, pending = {}, audit = { findById: async () => null } } = stores;
 	const waiting = waitingMessagesInMemory();
 	const notices = new ContactChangeNotices(
 		waiting.service,

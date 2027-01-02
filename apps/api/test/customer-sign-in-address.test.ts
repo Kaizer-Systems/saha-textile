@@ -38,15 +38,18 @@ describe('a customer’s sign-in address changed by staff', () => {
 			return done;
 		}),
 	};
+	/** The customer as they are stored. */
+	let stored = held();
 	const customers = {
-		findById: vi.fn(async (): Promise<Customer | null> => held()),
+		findById: vi.fn(async (): Promise<Customer | null> => stored),
 		findByEmail: vi.fn(async (): Promise<{ id: string } | null> => null),
 		changeSignInAddress: vi.fn(async (_id: string, change: SignInAddressChange): Promise<Customer | null> => {
 			steps.push('written');
-			return held({
+			stored = held({
 				...(change.email ? { email: change.email.to } : {}),
 				...(change.phone ? { phone: change.phone.to } : {}),
 			});
+			return stored;
 		}),
 	};
 	const sessions = { revokeAllForUser: vi.fn(async () => (steps.push('sessions ended'), 1)) };
@@ -89,6 +92,7 @@ describe('a customer’s sign-in address changed by staff', () => {
 
 	beforeEach(() => {
 		vi.clearAllMocks();
+		stored = held();
 		steps.length = 0;
 		({ waiting, notices } = contactNoticesInMemory({ notifications, customers, audit }));
 	});

@@ -301,6 +301,51 @@ describe('parcels on a delivery partner’s bill (DB1, DB2)', () => {
 		expect(made.card.reasonOf(given)).toBe('return_to_us');
 	});
 
+	it('keeps “Other” and its note in sight when the save is refused, and until one went through', async () => {
+		const made = setup();
+		await made.loaded();
+		made.fixture.detectChanges();
+		const open = made.card.rows()[2] as BillParcelRow;
+		const line = () => made.fixture.nativeElement.querySelectorAll('#bill_parcels tbody tr')[2] as HTMLElement;
+		const note = () => line().querySelector('input');
+		/** What the row shows once everything asked for has been drawn. */
+		const shown = async () => {
+			made.fixture.detectChanges();
+			await made.fixture.whenStable();
+			return [line().querySelector('select')?.value, note()?.value];
+		};
+		const refused = () => throwError(() => ({ error: { error: { message: 'bill_parcels_changed' } } }));
+
+		await made.card.giveReason(open, 'other');
+		expect(await shown()).toEqual(['other', '']);
+		const box = note() as HTMLInputElement;
+		box.value = 'Fuel surcharge';
+		box.dispatchEvent(new Event('input'));
+		made.gateway.reason.mockReturnValueOnce(refused());
+		box.dispatchEvent(new Event('blur'));
+		await vi.waitFor(() => expect(made.notifier.showError).toHaveBeenLastCalledWith('changed first'));
+		expect(await shown()).toEqual(['other', 'Fuel surcharge']);
+		expect(box.disabled).toBe(false);
+		// A press while another save is under way saves nothing, and takes nothing away either.
+		made.card.busy.set(true);
+		await made.card.saveNote(open);
+		made.card.busy.set(false);
+		expect(made.gateway.reason).toHaveBeenCalledTimes(1);
+		expect(await shown()).toEqual(['other', 'Fuel surcharge']);
+		// The same note again, and now it goes through: the row shows what the bill says.
+		await made.card.saveNote(open);
+		expect(made.gateway.reason).toHaveBeenLastCalledWith(
+			'eb_1',
+			expect.objectContaining({ row: 'T3', reason: 'other', note: 'Fuel surcharge' }),
+		);
+		expect(made.card.reasonOf(open)).toBe('');
+		// “Other” picked again with the note typed before is saved at once, and a refusal keeps both too.
+		made.gateway.reason.mockReturnValueOnce(refused());
+		await made.card.giveReason(open, 'other');
+		expect(made.gateway.reason).toHaveBeenCalledTimes(3);
+		expect(await shown()).toEqual(['other', 'Fuel surcharge']);
+	});
+
 	it('asks why a parcel is charged for a second time, and names the one row of the two', async () => {
 		const again = (id: string, amountINR: number) =>
 			row({

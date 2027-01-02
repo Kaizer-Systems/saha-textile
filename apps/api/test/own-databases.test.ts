@@ -29,7 +29,7 @@ describe('the databases of the API’s tests', () => {
 		expect(opening.length).toBeGreaterThan(100);
 		expect(opening.filter(({ names }) => !names.length).map(({ file }) => file)).toEqual([]);
 		expect(
-			opening.filter(({ code }) => /MONGODB_DB_NAME\s*\?\?=?\s*'saha/.test(code)).map(({ file }) => file),
+			opening.filter(({ code }) => /MONGODB_DB_NAME\s*\?\?=?\s*'\w/.test(code)).map(({ file }) => file),
 		).toEqual([]);
 	});
 

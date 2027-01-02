@@ -431,15 +431,18 @@ export class MongoProductRepository implements ProductRepository {
 	}
 
 	async setInsightBadges(input: { bestseller: readonly string[]; trending: readonly string[] }): Promise<void> {
-		await ProductModel.updateMany(
-			{ insightBadges: { $in: ['bestseller', 'trending'] } },
-			{ $set: { insightBadges: [] } },
-		).exec();
+		const session = sessionFrom();
+		// A product that keeps its badge is left as it is.
 		for (const badge of ['bestseller', 'trending'] as const) {
-			if (input[badge].length === 0) continue;
 			await ProductModel.updateMany(
-				{ _id: { $in: input[badge] } },
+				{ insightBadges: badge, _id: { $nin: input[badge] } },
+				{ $pull: { insightBadges: badge } },
+				{ session },
+			).exec();
+			await ProductModel.updateMany(
+				{ insightBadges: { $ne: badge }, _id: { $in: input[badge] } },
 				{ $addToSet: { insightBadges: badge } },
+				{ session },
 			).exec();
 		}
 	}

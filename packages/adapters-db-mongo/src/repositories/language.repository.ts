@@ -2,7 +2,7 @@ import { LanguageRecord } from '@saha-textile/contracts';
 import type { LanguageRepository } from '@saha-textile/core-domain';
 
 import { LanguageModel, type LanguageDoc } from '../models/index';
-import { sessionFrom } from '../transaction-manager';
+import { MongoTransactionManager, sessionFrom } from '../transaction-manager';
 
 const iso = (value: Date | null | undefined): string | null => (value ? new Date(value).toISOString() : null);
 const date = (value: string | null): Date | null => (value ? new Date(value) : null);
@@ -62,27 +62,20 @@ export class MongoLanguageRepository implements LanguageRepository {
 	}
 
 	/**
-	 * Two API processes starting together may both find the list empty: each row is written only
-	 * if absent, so they write the same rows once between them, and a list that already holds rows
-	 * (deleted ones included) is never touched.
+	 * All of them in one transaction, so a server that stops at its first start leaves no list with a language missing:
+	 * one that holds rows (deleted ones included) is never touched again. Two API processes starting together may both
+	 * find it empty: the database runs the later one again, which then finds the rows.
 	 */
 	async seedIfEmpty(records: readonly LanguageRecord[]): Promise<boolean> {
-		if ((await LanguageModel.estimatedDocumentCount().exec()) > 0) return false;
-		let wrote = false;
-		for (const record of records) {
-			const parsed = LanguageRecord.parse(record);
-			try {
-				const result = await LanguageModel.updateOne(
-					{ _id: parsed.code },
-					{ $setOnInsert: toDoc(parsed) },
-					{ upsert: true },
-				).exec();
-				wrote ||= result.upsertedCount > 0;
-			} catch (error) {
-				// Another process inserted the same row between the read and this write.
-				if ((error as { code?: number })?.code !== 11000) throw error;
-			}
-		}
-		return wrote;
+		return new MongoTransactionManager().withTransaction(async () => {
+			const session = sessionFrom();
+			if (await LanguageModel.exists({}).session(session ?? null)) return false;
+			const rows = records.map((record) => LanguageRecord.parse(record));
+			await LanguageModel.insertMany(
+				rows.map((row) => ({ _id: row.code, ...toDoc(row) })),
+				{ session },
+			);
+			return rows.length > 0;
+		});
 	}
 }

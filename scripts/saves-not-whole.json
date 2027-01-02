@@ -361,6 +361,85 @@
 		{
 			"in": ["loadPostalPlaces", "MongoPostalPlaceRepository.replaceCountry", "recordPostalPlacesLoaded"],
 			"reason": "A release step's own load of the postal places, country by country. Its version is noted as loaded at the end, so the next release loads it again after a stop."
+		},
+		{
+			"in": [
+				"MongoAdminUserAuthRepository.setPasswordHash",
+				"MongoAdminUserAuthRepository.recordSuccessfulLogin",
+				"MongoCustomerAuthRepository.setPasswordHash"
+			],
+			"reason": "Everybody who calls it holds the step: an invitation, a reset link, a sign-up, an activation, a changed password, a sign-in. The sandbox gives its demo people a password nobody knows."
+		},
+		{
+			"in": [
+				"MongoCommissionRepository.createPremadeIfMissing",
+				"MongoShippingRuleRepository.createPremadeIfMissing",
+				"MongoStockMovement.placeUnlocatedStock"
+			],
+			"reason": "A start-up or release step's own rows, each written only where it is missing, so the next start or release adds what a stop left out."
+		},
+		{
+			"in": ["MongoCountryTimeZonesRepository.refreshFromTz"],
+			"reason": "The zones of each country from the tz data, each row replaced only by a newer version. They are checked at every start, so the next one does what a stop left out."
+		},
+		{
+			"in": ["MongoCriticalCssStore.addSample"],
+			"reason": "One write per try: a sample that met another copy's save is read and added again."
+		},
+		{
+			"in": ["MongoLanguageCoverageRepository.erase"],
+			"reason": "Erasing a language's words goes through every collection, each document by itself. The language is marked erased after the last one, so an erase that stopped is pressed again and goes on."
+		},
+		{
+			"in": ["MongoPendingSignupRepository.open"],
+			"reason": "The record past its time goes first and is nobody's sign-up any more; what is opened is one write on the browser's key."
+		},
+		{
+			"in": ["MongoSearchAnalyticsRepository.recordQuery", "MongoSearchAnalyticsRepository.recordResultClick"],
+			"reason": "Two counts of a search for the statistics, the day's and the total of all days. Neither is worked out from the other, and after a stop one of them lacks one search."
+		},
+		{
+			"in": [
+				"MongoSearchOutboxRepository.markCopyRebuilt",
+				"MongoSearchOutboxRepository.markDone",
+				"checkSearchIndex",
+				"drainSearchOutbox",
+				"flushSearchChanges",
+				"requestSearchSync"
+			],
+			"reason": "The search queue. A change is marked done only after search took it, so what a stop leaves unmarked goes there again, and the same entry twice changes nothing."
+		},
+		{
+			"in": ["MongoSearchOutboxRepository.markFailed"],
+			"reason": "The failed try is counted first. After a stop the change keeps its earlier time and is tried sooner."
+		},
+		{
+			"in": ["MongoSearchOutboxRepository.writeLists"],
+			"reason": "The list goes only after every row it asks for is written, and a row written twice is one row."
+		},
+		{
+			"in": ["MongoStockAlertRepository.markSent", "deliverOne", "deliverStockAlerts"],
+			"reason": "The sent row is written first, under the request's own id, and the request goes after it. After a stop the next run gets the same answer from the outbox, sends nothing and takes the request off."
+		},
+		{
+			"in": ["MongoSupplierBillRegister.hold"],
+			"reason": "Each caller holds the step. The migration that fills the register runs again until it is marked done, and a document that holds its keys stays as it is."
+		},
+		{
+			"in": ["withOrderListed"],
+			"reason": "The write and the order's place on the list for Insights are one step, in the caller's transaction or one of its own."
+		},
+		{
+			"in": ["MongoSandboxStore.restore", "SandboxService.nightly", "SandboxService.resetNow"],
+			"reason": "The sandbox's own demo data, never the shop's. The whole copy is put back, more than one transaction takes; a reset that stopped is pressed again or done at 03:00. Its line comes after it, because a reset empties the log too."
+		},
+		{
+			"in": ["SandboxService.signInAs", "SandboxService.staff"],
+			"reason": "Demo people of the sandbox. Each part is made where it is missing, so the next click makes what a stop left out."
+		},
+		{
+			"in": ["PagePreviewService.exchange"],
+			"reason": "The code is used up with the session it opens, in one step. A bundle's code opens nothing that is stored."
 		}
 	],
 	"each": [
@@ -490,6 +569,18 @@
 		{
 			"in": ["MongoInsightsRepository.rewriteListed"],
 			"reason": "Rows worked out from the orders. What is to be written again stands on a list, an order leaves it with its rows, and a stop leaves the rest to the next refresh."
+		},
+		{
+			"in": ["MongoCountryNotOfferedRepository.refreshCopies"],
+			"reason": "A country's name and calling code as the country list has them, each row by itself. The start-up check compares them all again."
+		},
+		{
+			"in": ["MongoMailboxOutboxRepository.claimDue"],
+			"reason": "Each message is claimed by itself, and one claimed by a server that stopped is given back."
+		},
+		{
+			"in": ["SandboxService.signOutEverywhere"],
+			"reason": "The browser's two sessions, admin and shop, each ended by itself."
 		}
 	],
 	"toDo": {
@@ -605,12 +696,6 @@
 			},
 			"each": ["LocationsService.ensureSeeded"]
 		},
-		"api/page-builder": {
-			"several": {
-				"PagePreviewService.exchange": 2
-			},
-			"each": []
-		},
 		"api/payroll": {
 			"several": {},
 			"each": ["IncrementsService.accept", "WorklistService.answer"]
@@ -646,15 +731,6 @@
 				"ReturnsService.withdraw": 2
 			},
 			"each": []
-		},
-		"api/sandbox": {
-			"several": {
-				"SandboxService.nightly": 2,
-				"SandboxService.resetNow": 2,
-				"SandboxService.signInAs": 3,
-				"SandboxService.staff": 4
-			},
-			"each": ["SandboxService.signOutEverywhere"]
 		},
 		"api/search": {
 			"several": {
@@ -698,18 +774,6 @@
 		"api/transfers": {
 			"several": {
 				"TransfersService.eWayBillChanged": 2
-			},
-			"each": []
-		},
-		"core-domain": {
-			"several": {
-				"checkSearchIndex": 3,
-				"deliverOne": 2,
-				"deliverStockAlerts": 3,
-				"drainSearchOutbox": 2,
-				"flushSearchChanges": 2,
-				"requestSearchSync": 2,
-				"runWeeklyInsight": 3
 			},
 			"each": []
 		},
@@ -802,36 +866,9 @@
 		},
 		"store/repositories": {
 			"several": {
-				"MongoAdminUserAuthRepository.recordSuccessfulLogin": 2,
-				"MongoAdminUserAuthRepository.setPasswordHash": 2,
-				"MongoCommissionRepository.createPremadeIfMissing": 2,
-				"MongoCountryTimeZonesRepository.refreshFromTz": 2,
-				"MongoCriticalCssStore.addSample": 2,
-				"MongoCustomerAuthRepository.setPasswordHash": 2,
-				"MongoGeneralLedgerRepository.seedChart": 2,
-				"MongoInventoryRepository.applyDelta": 2,
-				"MongoLanguageCoverageRepository.erase": 3,
-				"MongoPendingSignupRepository.open": 2,
-				"MongoProductRelationRepository.replaceFromInsightSet": 2,
-				"MongoProductRepository.setInsightBadges": 2,
-				"MongoSandboxStore.restore": 2,
-				"MongoSearchAnalyticsRepository.recordQuery": 2,
-				"MongoSearchAnalyticsRepository.recordResultClick": 2,
-				"MongoSearchOutboxRepository.markCopyRebuilt": 2,
-				"MongoSearchOutboxRepository.markDone": 2,
-				"MongoSearchOutboxRepository.markFailed": 2,
-				"MongoSearchOutboxRepository.writeLists": 2,
-				"MongoShippingRuleRepository.createPremadeIfMissing": 2,
-				"MongoStockAlertRepository.markSent": 2,
-				"MongoStockMovement.placeUnlocatedStock": 3,
-				"MongoSupplierBillRegister.hold": 3,
-				"withOrderListed": 2
+				"MongoInventoryRepository.applyDelta": 2
 			},
-			"each": [
-				"MongoCountryNotOfferedRepository.refreshCopies",
-				"MongoLanguageRepository.seedIfEmpty",
-				"MongoMailboxOutboxRepository.claimDue"
-			]
+			"each": []
 		},
 		"store/seed": {
 			"several": {

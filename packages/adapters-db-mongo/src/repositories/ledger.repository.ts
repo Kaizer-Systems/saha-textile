@@ -56,7 +56,7 @@ import {
 } from '../models/ledger.model';
 import type { AggregateDoc } from '../models/purchasing.model';
 import { insertInGroups } from '../insert-in-groups';
-import { sessionFrom } from '../transaction-manager';
+import { MongoTransactionManager, sessionFrom } from '../transaction-manager';
 import { withOrderListed } from './insight-order-changes';
 
 const strip = (doc: AggregateDoc): Record<string, unknown> => {
@@ -86,18 +86,22 @@ export class MongoGeneralLedgerRepository implements GeneralLedgerRepository {
 		};
 	}
 
+	/** The groups and their ledgers in one transaction: a chart whose groups are there is never seeded again. */
 	async seedChart(chart: ChartOfAccounts): Promise<boolean> {
-		if (await AccountGroupModel.exists({}).exec()) return false;
 		try {
-			await AccountGroupModel.insertMany(
-				chart.groups.map(({ id, ...rest }) => ({ _id: id, ...rest })),
-				{ ordered: true },
-			);
-			await LedgerModel.insertMany(
-				chart.ledgers.map(({ id, ...rest }) => ({ _id: id, ...rest })),
-				{ ordered: true },
-			);
-			return true;
+			return await new MongoTransactionManager().withTransaction(async (context) => {
+				const session = sessionFrom(context);
+				if (await AccountGroupModel.exists({}).session(session ?? null)) return false;
+				await AccountGroupModel.insertMany(
+					chart.groups.map(({ id, ...rest }) => ({ _id: id, ...rest })),
+					{ ordered: true, session },
+				);
+				await LedgerModel.insertMany(
+					chart.ledgers.map(({ id, ...rest }) => ({ _id: id, ...rest })),
+					{ ordered: true, session },
+				);
+				return true;
+			});
 		} catch (error) {
 			// Another request seeded first (unique system keys): theirs stands.
 			if ((error as { code?: number }).code === 11000) return false;

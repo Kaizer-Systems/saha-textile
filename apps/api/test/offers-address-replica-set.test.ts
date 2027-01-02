@@ -1,4 +1,10 @@
-import { CustomerModel, MarketingConsentEventModel, MarketingConsentModel } from '@saha-textile/adapters-db-mongo';
+import {
+	CustomerModel,
+	type MarketingConsentDoc,
+	type MarketingConsentEventDoc,
+	MarketingConsentEventModel,
+	MarketingConsentModel,
+} from '@saha-textile/adapters-db-mongo';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { raceAtOnce } from '../../../scripts/test-support/race.mjs';

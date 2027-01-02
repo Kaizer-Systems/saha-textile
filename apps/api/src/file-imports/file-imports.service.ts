@@ -65,8 +65,8 @@ export class FileImportsService {
 		});
 	}
 
-	/** Called from the `onModuleInit()` of the module the kind belongs to. */
-	register(kind: ImportKindHere): void {
+	/** Who makes files of a kind count, and takes that back: called from the `onModuleInit()` of the service it belongs to. */
+	onLastStep(kind: ImportKindHere): void {
 		this.kinds.push(kind);
 	}
 

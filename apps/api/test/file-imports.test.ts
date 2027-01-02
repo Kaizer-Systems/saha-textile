@@ -54,7 +54,7 @@ function bench(found: FileImport | null = FILE) {
 	const imports = { find: vi.fn(async () => found) };
 	const rows = { listed: vi.fn(async () => []) };
 	const service = new FileImportsService(imports as never, rows as never, {} as never, {} as never);
-	service.register({ kind: 'parcels', permission: 'expense_bill.create' } as unknown as ImportKindHere);
+	service.onLastStep({ kind: 'parcels', permission: 'expense_bill.create' } as unknown as ImportKindHere);
 	return { service, rows, controller: new FileImportsController(service) };
 }
 const refusal = (error: unknown) => {
@@ -185,7 +185,7 @@ describe('the routes of a file that is brought in', () => {
 		const transactions = { withTransaction: async (work: (context: unknown) => unknown) => work({}) };
 		const files = { startMultipartUpload: start };
 		const service = new FileImportsService(imports as never, {} as never, files as never, transactions as never);
-		service.register({ kind: 'parcels', permission: 'expense_bill.create' } as unknown as ImportKindHere);
+		service.onLastStep({ kind: 'parcels', permission: 'expense_bill.create' } as unknown as ImportKindHere);
 		const asked = { kind: 'parcels' as const, placeId: 'eb_1', name: 'a.csv', bytes: 9, sameness: 's', by: null };
 		await service.start(asked);
 		await service.start(asked);

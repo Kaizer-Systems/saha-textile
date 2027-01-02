@@ -101,7 +101,7 @@ describe.skipIf(!hasMongoEnv())('a file brought in through two copies (integrati
 	function copy(steps: TransactionManagerPort = transactions) {
 		const service = new FileImportsService(imports, parts.rows, files as never, steps);
 		const kind = madeKind({ written });
-		service.register({ ...kind, permission: 'expense_bill.create' });
+		service.onLastStep({ ...kind, permission: 'expense_bill.create' });
 		return { service, rounds: new FileImportRounds(imports, service, { register: () => undefined } as never) };
 	}
 	/** One worker. */

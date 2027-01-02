@@ -94,6 +94,49 @@ describe('the feature switches drawn (J3)', () => {
 		expect(notifier.showSuccess).toHaveBeenCalledWith('features_saved');
 	});
 
+	it('shows by how many records a switch is used once the page is opened again after the refusal', async () => {
+		let inUse = 0;
+		const issues = [{ message: 'feature_in_use:payroll', code: 'feature_in_use:payroll' }];
+		const { fixture, page, notifier } = mount({
+			features: vi.fn(() => of({ rows: [{ key: 'payroll', on: true, inUse, needs: [] }], updatedAt: null })),
+			saveFeatures: vi.fn(() => throwError(() => ({ error: { issues } }))),
+		});
+		TestBed.inject(TranslocoService).setTranslation({ feature_count_payroll: '{{count}} employees' }, 'en');
+		const row = (shown: { nativeElement: HTMLElement }) => {
+			const cells = [...shown.nativeElement.querySelectorAll('tbody tr td')];
+			return [cells.at(-1)?.textContent?.trim(), switches(shown)[0]?.disabled];
+		};
+		await settle(fixture);
+		expect(row(fixture)).toEqual(['—', false]);
+		// Fourteen people join payroll elsewhere before Save is pressed here.
+		inUse = 14;
+		page.toggle('payroll', false);
+		await page.save();
+		expect(notifier.showError).toHaveBeenCalledWith('co_problem_feature_in_use');
+		fixture.destroy();
+		const again = TestBed.createComponent(FeatureSwitchesSettings);
+		await settle(again);
+		expect(row(again)).toEqual(['14 employees', true]);
+	});
+
+	it('says that somebody changed the switches meanwhile, and keeps what was picked', async () => {
+		const issues = [{ message: 'features_changed', code: 'features_changed' }];
+		const { page, notifier } = mount({ saveFeatures: vi.fn(() => throwError(() => ({ error: { issues } }))) });
+		page.toggle('locations', true);
+		await page.save();
+		expect(notifier.showError).toHaveBeenCalledWith('co_problem_features_changed');
+		expect([page.saving(), page.dirty()]).toEqual([false, true]);
+	});
+
+	it('says that only someone who may change the company’s settings can save', async () => {
+		const issues = [{ message: 'company_edit_needed', code: 'company_edit_needed' }];
+		const refused = () => throwError(() => ({ error: { error: { issues } } }));
+		const { page, notifier } = mount({ saveFeatures: vi.fn(refused) });
+		page.toggle('locations', true);
+		await page.save();
+		expect(notifier.showError).toHaveBeenCalledWith('co_problem_company_edit_needed');
+	});
+
 	it('saves over no known copy before the switches are read, and says when the save fails', async () => {
 		const { page, calls, notifier } = mount({
 			features: vi.fn(() => NEVER),

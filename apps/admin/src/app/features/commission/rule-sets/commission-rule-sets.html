@@ -67,7 +67,9 @@
 	<div class="table-loader">
 		<span>{{ 'please_wait' | transloco }}...</span>
 	</div>
-	}
+	} @if (query.isLoadingError()) {
+	<app-read-failed (again)="query.refetch()" />
+	} @else {
 	<div
 		class="d-none d-lg-block table-responsive datatable-wrapper border-table"
 		id="scm_rule_sets"
@@ -111,7 +113,7 @@
 						/>
 					</td>
 				</tr>
-				} @empty { @if (!query.isPending()) {
+				} @empty { @if (query.data()) {
 				<tr>
 					<td
 						colspan="7"
@@ -169,10 +171,11 @@
 				</div>
 			</div>
 		</div>
-		} @empty { @if (!query.isPending()) {
+		} @empty { @if (query.data()) {
 		<p class="text-muted mb-0">{{ 'ship_no_rule_sets' | transloco }}</p>
 		} }
 	</div>
+	}
 </app-page-wrapper>
 
 <ng-template

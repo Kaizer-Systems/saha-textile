@@ -1,3 +1,4 @@
+import { indiaMoment } from '../days/days';
 import { roundMoney } from '../pricing/money';
 import { daysBetween, istDay } from './fiscal-year';
 import type { EntryProblem } from './purchase-rules';
@@ -44,8 +45,8 @@ export type AdjustmentRefusal = EntryProblem<
 	| 'adjust_over_stock'
 >;
 
-/** What a hold can still give: null when it covers the quantity. */
-function holdShort(
+/** Why a hold can't give this many of its pieces, or null when it covers them. */
+export function holdShort(
 	hold: { quantity: number; status: string } | null,
 	quantity: number,
 	soldBy: SoldBy,
@@ -182,6 +183,20 @@ export function onHandValue(layers: readonly CostLayerFact[], onHand: number): {
 	return { valueINR: paise / 100, uncosted: left };
 }
 
+/**
+ * The latest cost known for an item, per stock unit, which pieces found over are valued at; 0 while none is known.
+ * Pieces found before any cost was known stand at nought themselves. That is no cost to go by, also once a bill entered
+ * later has taken their place.
+ */
+export function latestKnownCostINR(
+	layers: readonly (Pick<CostLayerFact, 'receivedAt' | 'unitCostINR'> & { sourceType: string })[],
+): number {
+	const [latest] = layers
+		.filter((layer) => layer.unitCostINR > 0 || layer.sourceType !== 'manual_adjustment')
+		.sort((a, b) => b.receivedAt.localeCompare(a.receivedAt));
+	return latest?.unitCostINR ?? 0;
+}
+
 /** The age of the oldest piece still in stock, in days, or null with nothing in stock. */
 export function oldestPieceDays(layers: readonly CostLayerFact[], today: string): number | null {
 	const open = layers.filter((layer) => layer.quantityRemaining > 0);
@@ -268,9 +283,10 @@ export type OpeningRowResult =
 
 /**
  * o01: a row is ready only with a known SKU that has never had stock, a whole quantity above 0
- * (metres in steps of 0.1), a received date not after today, and a cost. Posting stays off until
- * every row is ready. The received date only places the pieces in the ageing bands; the stock
- * enters the books on the posting day.
+ * (metres in steps of 0.1), a received date the date rules take (up to the day before the books
+ * start), and a cost. Posting stays off until every row is ready. The received date places the
+ * pieces in the ageing bands and in the order they are sold; the load itself stands on the day
+ * before the books start.
  */
 export function classifyOpeningRow(input: {
 	known: boolean;
@@ -279,18 +295,24 @@ export function classifyOpeningRow(input: {
 	unitCostINR: number | null;
 	hasStockOrMovements: boolean;
 	repeated: boolean;
-	receivedOn?: string | null;
-	today?: string;
+	/** The date rules refuse the received day (`openingStock.receivedOn`). */
+	receivedOnRefused?: boolean;
 }): OpeningRowResult {
 	if (!input.known) return 'unknown_sku';
 	if (input.repeated) return 'repeated';
 	const units = input.soldBy === 'metre' ? input.quantity * 10 : input.quantity;
 	if (!(input.quantity > 0) || Math.abs(units - Math.round(units)) > 1e-9) return 'quantity_invalid';
-	if (input.receivedOn && input.today && input.receivedOn > input.today) return 'date_invalid';
+	if (input.receivedOnRefused) return 'date_invalid';
 	if (input.hasStockOrMovements) return 'already_has_stock';
 	if (input.unitCostINR === null || !(input.unitCostINR >= 0)) return 'cost_missing';
 	return 'ready';
 }
+
+/** A load being posted and the books' start being moved take this turn, so neither goes by what the other is changing. */
+export const OPENING_STOCK_TURN = 'openingStock';
+
+/** The moment a load's pieces count as received: noon in India on the day they came. */
+export const openingReceivedAt = (day: string): string => indiaMoment(day, '12:00');
 
 /** The chart as the opening-stock check reads it: groups (with their parents) and the ledgers in them. */
 export interface OpeningStockChart {

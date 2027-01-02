@@ -17,6 +17,7 @@ import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { askConfirm } from '@features/purchasing/shared/popups';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 
 import type { AdminShippingRuleSetRow } from '@saha-textile/contracts';
 
@@ -30,7 +31,7 @@ type Filter = 'all' | 'own' | 'premade' | 'drafts';
 @Component({
 	selector: 'app-shipping-rule-sets',
 	templateUrl: './rule-sets.html',
-	imports: [PageWrapper, RouterLink, TranslocoModule],
+	imports: [PageWrapper, ReadFailed, RouterLink, TranslocoModule],
 })
 export class ShippingRuleSets {
 	private readonly gateway = inject(ShippingGateway);
@@ -62,8 +63,9 @@ export class ShippingRuleSets {
 		}
 	});
 
-	count(filter: Filter): number {
-		const rows = this.query.data() ?? [];
+	count(filter: Filter): number | '—' {
+		const rows = this.query.data();
+		if (!rows) return '—';
 		if (filter === 'own') return rows.filter((row) => row.ruleSet.kind === 'own').length;
 		if (filter === 'premade') return rows.filter((row) => row.ruleSet.kind === 'premade').length;
 		if (filter === 'drafts') return rows.filter((row) => row.ruleSet.activeVersion === null).length;
@@ -105,12 +107,15 @@ export class ShippingRuleSets {
 	async copy(row: AdminShippingRuleSetRow) {
 		try {
 			const copy = await firstValueFrom(
-				this.gateway.create({
-					name: this.transloco.translate('ship_copy_name', { name: row.ruleSet.name }).slice(0, 80),
-					description: row.ruleSet.description,
-					use: row.ruleSet.use,
-					copyFromId: row.ruleSet.id,
-				}),
+				this.gateway.create(
+					{
+						name: this.transloco.translate('ship_copy_name', { name: row.ruleSet.name }).slice(0, 80),
+						description: row.ruleSet.description,
+						use: row.ruleSet.use,
+						copyFromId: row.ruleSet.id,
+					},
+					row.ruleSet.id,
+				),
 			);
 			void this.queryClient.invalidateQueries({ queryKey: SHIPPING_KEY });
 			void this.router.navigate(['/shipping/rule-sets', copy.ruleSet.id]);

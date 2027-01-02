@@ -109,6 +109,28 @@ describe('the product kit: reading and writing', () => {
 		expect(sent).toHaveLength(4);
 	});
 
+	it('reads once in twenty seconds, or as often as a reader asks for, and again after a refusal', async () => {
+		vi.useFakeTimers({ toFake: ['Date'] });
+		const sent = vendor([
+			[/\/late/, 500, {}],
+			[/./, 200, { ok: true }],
+		]);
+		const later = (ms: number) => vi.setSystemTime(Date.now() + ms);
+		const url = 'https://api.github.com/repos/a/b';
+		await read('GitHub', url, 'kept');
+		later(6_000);
+		await read('GitHub', url, 'kept');
+		expect(sent).toHaveLength(1);
+		await read('GitHub', url, 'kept', 5_000);
+		expect(sent).toHaveLength(2);
+		later(20_000);
+		await read('GitHub', url, 'kept');
+		expect(sent).toHaveLength(3);
+		await expect(read('GitHub', `${url}/late`, 'kept')).rejects.toThrow('GitHub answered 500');
+		await expect(read('GitHub', `${url}/late`, 'kept')).rejects.toThrow('GitHub answered 500');
+		expect(sent).toHaveLength(5);
+	});
+
 	it('writes sizes, ages and switches in plain words', () => {
 		expect([bytes(null), bytes(Number.NaN), bytes(500), bytes(2048), bytes(50 * 1024 ** 2)]).toEqual([
 			'—',

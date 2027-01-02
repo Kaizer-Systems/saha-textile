@@ -9,6 +9,7 @@ import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { GovCorrectionsGateway } from '@core/accounts/gov-corrections.gateway';
+import { DateRulesGateway } from '@core/date-rules/date-rules.gateway';
 import { pickDay } from '@core/date-rules/day-limits.testing';
 import { dayRules } from '@core/date-rules/day-rules.testing';
 import { LocationsGateway } from '@core/locations/locations.gateway';
@@ -37,7 +38,7 @@ const correction = (over: Record<string, unknown> = {}) =>
 	}) as never;
 
 /** `today` draws the form itself, with the calendars of that day. */
-function setup(options: { locations?: unknown[]; fail?: string; today?: string } = {}) {
+function setup(options: { locations?: unknown[]; fail?: string; today?: string; rulesFail?: boolean } = {}) {
 	const close = vi.fn();
 	const fail = () => throwError(() => ({ error: { error: { message: options.fail } } }));
 	const gateway = {
@@ -48,7 +49,9 @@ function setup(options: { locations?: unknown[]; fail?: string; today?: string }
 	TestBed.configureTestingModule({
 		imports: [GovCorrectionFormPopup, TranslocoTestingModule.forRoot({ langs: { en: {} } })],
 		providers: [
-			dayRules(options.today ?? istDay(new Date())).provider,
+			options.rulesFail
+				? { provide: DateRulesGateway, useValue: { bounds: () => throwError(() => new Error('offline')) } }
+				: dayRules(options.today ?? istDay(new Date())).provider,
 			{ provide: NgbActiveModal, useValue: { close, dismiss: vi.fn() } },
 			{ provide: GovCorrectionsGateway, useValue: gateway },
 			{
@@ -121,7 +124,7 @@ describe('the correction form', () => {
 		popup.setTax('tds');
 		expect(popup.form()).toBe('assessment_order');
 		popup.periodKind.set('quarter');
-		popup.year.set(' 2026-27 ');
+		popup.year.set('2026-27');
 		popup.quarter.set(2);
 		expect(popup.period()).toEqual({ kind: 'quarter', year: '2026-27', quarter: 2 });
 		popup.periodKind.set('year');
@@ -137,6 +140,54 @@ describe('the correction form', () => {
 		popup.busy.set(true);
 		popup.year.set('2026-27');
 		expect(popup.canSave()).toBe(false);
+	});
+
+	it('offers the years that are over, and the running one only for its quarters that are', async () => {
+		const { fixture, popup } = setup({ today: '2026-12-26' });
+		await popup.start();
+		const page = fixture.nativeElement as HTMLElement;
+		const settled = async () => {
+			for (let turn = 0; turn < 3; turn += 1) {
+				fixture.detectChanges();
+				await fixture.whenStable();
+			}
+		};
+		popup.whatWasWrong.set('Tax missed');
+		popup.taxAmount.set('200');
+		const year = async (kind: 'year' | 'quarter', value: string) => {
+			popup.periodKind.set(kind);
+			await settled();
+			pickDay(page.querySelector('#govc_form_year'), value);
+			await settled();
+			return popup.canSave();
+		};
+		const shut = () =>
+			[...page.querySelectorAll<HTMLOptionElement>('#govc_form_quarter option')].map((option) => option.disabled);
+
+		expect(await year('year', '2025-26')).toBe(true);
+		expect(await year('year', '2026-27')).toBe(false);
+		// April to September are over; October to December, and January to March, are not.
+		expect(await year('quarter', '2026-27')).toBe(true);
+		expect(shut()).toEqual([false, false, true, true]);
+		expect(await year('quarter', '2025-26')).toBe(true);
+		expect(shut()).toEqual([false, false, false, false]);
+		expect(await year('quarter', '2027-28')).toBe(false);
+	});
+
+	it('keeps a saved year or quarter that still runs, and greys no quarter while the rules can’t be read', async () => {
+		const quarter = { kind: 'quarter', year: '2026-27', quarter: 4 };
+		const kept = setup({ today: '2026-12-26' }).popup;
+		await kept.start(correction({ period: quarter }));
+		expect([1, 2, 3, 4].map((q) => kept.quarterShut()(q))).toEqual([false, false, true, false]);
+		expect([kept.yearField(), kept.savedYear()]).toEqual(['govCorrection.quarterYear', '2026-27']);
+		// The saved year was a quarter's own: a whole year is judged afresh.
+		kept.periodKind.set('year');
+		expect([kept.yearField(), kept.savedYear()]).toEqual(['govCorrection.year', null]);
+
+		const blind = setup({ today: '2026-12-26', rulesFail: true }).popup;
+		await blind.start();
+		blind.year.set('2031-32');
+		expect(blind.quarterShut()(4)).toBe(false);
 	});
 
 	it('takes an order from the day its period is over on, and an appeal from the order’s day on', async () => {

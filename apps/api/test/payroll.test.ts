@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { PayrollService } from '../src/payroll/payroll.service';
 import { BUILT_IN_PAYROLL_RULES, rulesOf } from '../src/payroll/payroll-rules.service';
 import { dateRulesOver, refusedDay } from './date-rules-memory';
+import { STEP } from './steps';
 
 /** Payroll (accounts brief S): employees, attendance, and the monthly run approved, posted and paid. */
 
@@ -30,7 +31,7 @@ const employee = (id: string, name: string, each: number, over: Partial<Employee
 	esiNumber: '',
 	ptState: '19',
 	taxRegime: 'new',
-	dateOfBirth: null,
+	dateOfBirth: '1990-05-01',
 	taxDeclarations: [],
 	bankAccount: '',
 	ifsc: '',
@@ -143,7 +144,12 @@ function build(options: Options = {}) {
 	const ledger = {
 		chart: async () => chart,
 		addLedger: vi.fn(
-			async (write: { name: string; groupId: string }, _by: string | null, _roles: readonly string[] = []) => {
+			async (
+				write: { name: string; groupId: string },
+				_by: string | null,
+				_roles: readonly string[] = [],
+				_onceId: string | null = null,
+			) => {
 				const made = {
 					id: `led_${write.name.toLowerCase().replace(/\W+/g, '_')}`,
 					groupId: write.groupId,
@@ -155,8 +161,9 @@ function build(options: Options = {}) {
 			},
 		),
 		post: vi.fn(async (_request: unknown, _context: unknown, _by: string | null) => ({ id: `jv_${++posted}` })),
+		postingHold: async () => null,
 	};
-	const audit = { append: vi.fn(async () => undefined) };
+	const audit = { append: vi.fn(async (_line: unknown, _context?: unknown) => undefined) };
 	const service = new PayrollService(
 		employees as never,
 		attendance as never,
@@ -164,7 +171,10 @@ function build(options: Options = {}) {
 		ledger as never,
 		{ withTransaction: async <T>(work: (context: unknown) => Promise<T>) => work({ session: 'tx' }) } as never,
 		audit as never,
-		{ forMonth: async () => rulesOf(BUILT_IN_PAYROLL_RULES) } as never,
+		{
+			forMonth: async () => rulesOf(BUILT_IN_PAYROLL_RULES),
+			usedBy: async () => rulesOf(BUILT_IN_PAYROLL_RULES),
+		} as never,
 		{ list: async () => options.locations ?? [] } as never,
 		{ issue: async () => 'PS/26-27/000001' } as never,
 		null,
@@ -224,13 +234,20 @@ describe('employees (S3): personal numbers shown masked unless the person may lo
 		expect(plain.audit.append).not.toHaveBeenCalled();
 	});
 
+	it('answers a second press with the employee who was added, their numbers hidden as in the list', async () => {
+		const { service } = build({ employees: [S5[0] as Employee] });
+		const [listed] = await service.listEmployees(undefined);
+		expect(await service.added('emp_meera', undefined)).toEqual(listed);
+		await expect(service.added('emp_gone', undefined)).rejects.toMatchObject({ status: 404 });
+	});
+
 	it('adds an employee, refusing personal numbers when the sealing key isn’t set', async () => {
 		const { service, employees } = build({ employees: [] });
 		const { id: _id, createdAt: _c, updatedAt: _u, version: _v, ...write } = S5[0] as Employee;
 		const added = await service.createEmployee(write, now);
 		expect(added).toMatchObject({ name: 'Meera', createdAt: at, updatedAt: at, version: 0 });
 		expect(added.id).toMatch(/^emp_/);
-		expect(employees.insert).toHaveBeenCalledWith(added);
+		expect(employees.insert).toHaveBeenCalledWith(added, { session: 'tx' });
 		expect((await service.createEmployee(write)).name).toBe('Meera');
 		const refused = build({ employeeFails: new Error('payroll_pii_key_missing') }).service.createEmployee(write);
 		await expect(refused).rejects.toBeInstanceOf(BadRequestException);
@@ -256,7 +273,7 @@ describe('employees (S3): personal numbers shown masked unless the person may lo
 	});
 
 	it('keeps the stored number when its masked form comes back, and takes a new one', async () => {
-		const { service } = build();
+		const { service, audit } = build();
 		const { id: _id, createdAt: _c, updatedAt: _u, ...edit } = S5[0] as Employee;
 		const kept = await service.updateEmployee(
 			'emp_meera',
@@ -270,8 +287,23 @@ describe('employees (S3): personal numbers shown masked unless the person may lo
 			updatedAt: at,
 			version: 1,
 		});
-		const changed = await service.updateEmployee('emp_meera', { ...edit, aadhaar: '999988887777', version: 1 });
+		// The edit log names what changed, and nothing of a number that came back masked.
+		const line = (diffs: object[], name: string, by: string | null) => [
+			expect.objectContaining({ action: 'payroll.employee.details', actorUserId: by, metadata: { name }, diffs }),
+			STEP,
+		];
+		const named = line([{ field: 'name', before: 'Meera', after: 'Meera Das' }], 'Meera Das', null);
+		expect(audit.append.mock.calls).toEqual([named]);
+		// Another bank account ending in the same four digits, and another Aadhaar number: both are named, neither whole.
+		const office = { userId: 'adm_office', permissions: [] } as never;
+		const sent = { ...edit, name: 'Meera Das', aadhaar: '999988887777', bankAccount: '60200099995678', version: 1 };
+		const changed = await service.updateEmployee('emp_meera', sent, now, office);
 		expect(changed.aadhaar).toBe('999988887777');
+		const numbers = [
+			{ field: 'aadhaar', before: '••••9012', after: '••••7777' },
+			{ field: 'bankAccount', before: '••••5678', after: '••••5678' },
+		];
+		expect(audit.append.mock.calls).toEqual([named, line(numbers, 'Meera Das', 'adm_office')]);
 	});
 
 	it('refuses an employee who isn’t there and a stale change, and passes on other failures', async () => {
@@ -910,6 +942,15 @@ describe('approving, posting and paying the run (S5)', () => {
 			[],
 			[],
 		]);
+		// Each under a fixed id, so that two first runs at the same moment make it once.
+		expect(ledger.addLedger.mock.calls.map((call) => call[3])).toEqual([
+			'led_role_employer_pf',
+			'led_role_employer_esi',
+			'led_payroll_salaryPayable',
+			'led_payroll_pfPayable',
+			'led_payroll_esiPayable',
+			'led_payroll_ptPayable',
+		]);
 		const request = ledger.post.mock.calls[0]?.[0] as {
 			lines: { ledger: { id: string }; locationId: string; debitPaise?: number; creditPaise?: number }[];
 		};
@@ -1075,6 +1116,8 @@ describe('approving, posting and paying the run (S5)', () => {
 				source: { type: 'payrollPay', id: run.id, number: null },
 				idempotencyKey: 'payrollPay:2026-11',
 				mayPostWhenClosed: true,
+				// No date rules in this test's service, so no day for the edit log's line.
+				stamp: null,
 				lines: [
 					{ ledger: { id: 'led_salary_payable' }, locationId: 'loc_bar', debitPaise: atBar },
 					{ ledger: { id: 'led_hdfc' }, locationId: 'loc_bar', creditPaise: atBar },

@@ -2,6 +2,7 @@ import { BadRequestException } from '@nestjs/common';
 import { describe, expect, it, vi } from 'vitest';
 
 import { WorklistService } from '../src/payroll/worklist';
+import { inSteps } from './steps';
 
 /**
  * Wallet brief W20 on the worklist: PayPal disputes to confirm and write-offs to approve, under Accounts, each row
@@ -26,6 +27,7 @@ const build = (withDisputes = true) => {
 		{} as never,
 		{ list: async () => ({ items: [] }) } as never,
 		{} as never,
+		inSteps,
 		null,
 		null,
 		null,

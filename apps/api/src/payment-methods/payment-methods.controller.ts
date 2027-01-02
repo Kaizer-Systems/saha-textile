@@ -16,6 +16,7 @@ import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { PaymentMethodsService } from './payment-methods.service';
 import { NotPlaceBound, WithinReach } from '../locations/place.decorator';
+import { AddsOnce } from '../common/once/adds-once.decorator';
 
 const actor = (principal: AuthenticatedPrincipal | undefined) => principal?.userId ?? null;
 
@@ -63,6 +64,9 @@ export class AdminPaymentMethodsController {
 	}
 
 	@Post()
+	@AddsOnce<AdminPaymentMethodsController>('paymentMethod', async ({ methods }, { id, principal }) =>
+		methods.added(id, await methods.who(principal)),
+	)
 	@HttpCode(200)
 	@RequirePermissions('setting.edit')
 	@ApiOperation({ operationId: 'addPaymentMethod', summary: 'Add a method, or a row inside one' })

@@ -2,6 +2,7 @@ import { LanguageRecord } from '@saha-textile/contracts';
 import type { LanguageRepository } from '@saha-textile/core-domain';
 
 import { LanguageModel, type LanguageDoc } from '../models/index';
+import { MongoTransactionManager, sessionFrom } from '../transaction-manager';
 
 const iso = (value: Date | null | undefined): string | null => (value ? new Date(value).toISOString() : null);
 const date = (value: string | null): Date | null => (value ? new Date(value) : null);
@@ -43,38 +44,42 @@ export class MongoLanguageRepository implements LanguageRepository {
 	}
 
 	async find(code: string): Promise<LanguageRecord | null> {
-		const doc = await LanguageModel.findById(code).lean<LanguageDoc>().exec();
+		const doc = await LanguageModel.findById(code)
+			.session(sessionFrom() ?? null)
+			.lean<LanguageDoc>()
+			.exec();
 		return doc ? toRecord(doc) : null;
 	}
 
 	async save(record: LanguageRecord): Promise<LanguageRecord> {
 		const parsed = LanguageRecord.parse(record);
-		await LanguageModel.updateOne({ _id: parsed.code }, { $set: toDoc(parsed) }, { upsert: true }).exec();
+		await LanguageModel.updateOne(
+			{ _id: parsed.code },
+			{ $set: toDoc(parsed) },
+			{ upsert: true, session: sessionFrom() },
+		).exec();
 		return (await this.find(parsed.code)) as LanguageRecord;
 	}
 
 	/**
-	 * Two API processes starting together may both find the list empty: each row is written only
-	 * if absent, so they write the same rows once between them, and a list that already holds rows
-	 * (deleted ones included) is never touched.
+	 * All of them in one transaction, so a server that stops at its first start leaves no list with a language missing:
+	 * one that holds rows (deleted ones included) is never touched again. Two API processes starting together may both
+	 * find it empty: the database runs the later one again, which then finds the rows. Apart from any step that asks for
+	 * the list, which may be undone while the rows stay.
 	 */
 	async seedIfEmpty(records: readonly LanguageRecord[]): Promise<boolean> {
-		if ((await LanguageModel.estimatedDocumentCount().exec()) > 0) return false;
-		let wrote = false;
-		for (const record of records) {
-			const parsed = LanguageRecord.parse(record);
-			try {
-				const result = await LanguageModel.updateOne(
-					{ _id: parsed.code },
-					{ $setOnInsert: toDoc(parsed) },
-					{ upsert: true },
-				).exec();
-				wrote ||= result.upsertedCount > 0;
-			} catch (error) {
-				// Another process inserted the same row between the read and this write.
-				if ((error as { code?: number })?.code !== 11000) throw error;
-			}
-		}
-		return wrote;
+		return new MongoTransactionManager().withTransaction(
+			async (context) => {
+				const session = sessionFrom(context);
+				if (await LanguageModel.findOne({}, { _id: 1 }, { session }).lean()) return false;
+				const rows = records.map((record) => LanguageRecord.parse(record));
+				await LanguageModel.insertMany(
+					rows.map((row) => ({ _id: row.code, ...toDoc(row) })),
+					{ session },
+				);
+				return rows.length > 0;
+			},
+			{ apart: true },
+		);
 	}
 }

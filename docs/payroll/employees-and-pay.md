@@ -3,15 +3,17 @@ title: Employees and pay
 description: The employee record and its sealed personal numbers, salary structures built from the monthly gross or the yearly CTC, revising pay, increment cycles, arrears, revision letters, advances and money paid over.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-26'
+last_verified: '2027-01-02'
 search_keywords: employee record aadhaar bank account sealed masked PAYROLL_PII_KEY pan uan esi number salary structure template ctc gross basic da hra special conveyance revise pay revision increment cycle rating plan arrears extra day arrears revision letter advance loan recovery overpayment paid over minimum wage skill level
 source_of_truth:
     - packages/contracts/src/payroll.ts
     - packages/core-domain/src/payroll/salary-revision.ts
+    - packages/core-domain/src/payroll/wage-notice.ts
     - packages/core-domain/src/payroll/payroll-statutory.ts
     - packages/core-domain/src/payroll/payroll-rules.ts
     - packages/core-domain/src/payroll/opening-pay.ts
     - packages/core-domain/src/payroll/employee-days.ts
+    - packages/core-domain/src/payroll/pension-scheme.ts
     - packages/core-domain/src/ports/payroll.repository.ts
     - packages/adapters-db-mongo/src/repositories/payroll.repository.ts
     - apps/api/src/config/app-config.ts
@@ -24,6 +26,7 @@ source_of_truth:
     - apps/api/src/payroll/salary-templates.service.ts
     - apps/api/src/payroll/salary-revisions.ts
     - apps/api/src/payroll/increments.ts
+    - apps/api/src/payroll/wage-notices.ts
     - apps/api/src/payroll/payroll-advances.service.ts
     - apps/api/src/date-rules/records-people.ts
     - apps/api/src/date-rules/person-days.ts
@@ -33,6 +36,7 @@ source_of_truth:
     - apps/admin/src/app/features/payroll/salary-structures-page.html
     - apps/admin/src/app/features/payroll/revise-pay-popup.html
     - apps/admin/src/app/features/payroll/increments-page.html
+    - apps/admin/src/app/features/payroll/wage-notice-popup.html
     - apps/admin/src/app/features/payroll/advances-page.html
 ---
 
@@ -44,22 +48,22 @@ An employee is a person on the payroll: who they are, where they work, the numbe
 
 Payroll › Employees lists everyone with their location, joining day, PAN, UAN and monthly pay. Each row has **Calendar**, **Edit**, **Revise pay**, **Revision letter** and **Form 16**; **Add employee** is above the list.
 
-| Group            | Field (API name)                                                                                                                      | Rule                                                                                                                                        |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| Who              | Name, Employee code, Designation, Department (`name`, `code`, `designation`, `department`)                                            | Designation and department are printed on the payslip and pick the leave and penalty rules written for them                                 |
-| Where            | Location (`locationId`)                                                                                                               | Required. Its State becomes the person's State (`ptState`), kept by the server on every save                                                |
-| When             | Joined on, **Approximate (papers not traced)**, Left on (`joinedOn`, `joinedOnApproximate`, `leftOn`)                                 | The roll runs from the joining day to the leaving day, both counted                                                                         |
-| Numbers          | PAN, Aadhaar, UAN, ESI number, Biometric machine ID (`pan`, `aadhaar`, `uan`, `esiNumber`, `machineId`)                               | PAN is five letters, four digits, a letter (`pan_shape`); Aadhaar is twelve digits (`aadhaar_shape`)                                        |
-| Bank             | Bank account, IFSC (`bankAccount`, `ifsc`)                                                                                            | The account is sealed; the IFSC names the bank on the payslip                                                                               |
-| Schemes          | **PF**, **ESI** (`pfOn`, `esiOn`)                                                                                                     | Both on for a new person. Off, the run takes neither share from this person                                                                 |
-| Salary           | Salary structure, ₹ a month: Basic, Dearness allowance, House rent allowance, Special allowance, Conveyance, Other (`structure`)      | Rupees a month, each head 0 or more                                                                                                         |
-| Advance          | Advance still owed, Recovered each month (`advanceDueINR`, `advancePerMonthINR`)                                                      | What the next runs recover, and how much a month                                                                                            |
-| Attendance       | Shift, Penalty rules (`shiftKey`, `shift`, `penaltySet`)                                                                              | A named shift of the location, the person's own times, or the store's shift; a penalty rule set, the State's default, or none               |
-| Professional tax | Skill level, Gender (for PT only), Disability of 40% or more, Not charged PT (`skillLevel`, `gender`, `disability`, `ptExemptReason`) | Read only where the State's rules ask: separate slabs for women, an exemption. The skill level is for the minimum wage check                |
-| Income tax       | Income tax regime, Date of birth, the year's declaration (`taxRegime`, `dateOfBirth`, `taxDeclarations`)                              | See [Income tax on salary](./statutory-returns-and-tax.md#income-tax-on-salary)                                                             |
-| Earlier pay      | **Paid by us before these books start** (`openingPay`)                                                                                | See [pay from before the books start](#pay-from-before-the-books-start)                                                                     |
-| Leave            | Leave on the day added (`openingLeave`)                                                                                               | See [opening leave](./attendance-and-leave.md#opening-leave)                                                                                |
-| Login            | **Login** (`userId`)                                                                                                                  | The admin account the person signs in as, or **No login**. My attendance, the person's own calendar and their leave find the employee by it |
+| Group            | Field (API name)                                                                                                                      | Rule                                                                                                                                                                                  |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Who              | Name, Employee code, Designation, Department (`name`, `code`, `designation`, `department`)                                            | Designation and department are printed on the payslip and pick the leave and penalty rules written for them                                                                           |
+| Where            | Location (`locationId`)                                                                                                               | Required. Its State becomes the person's State (`ptState`), kept by the server on every save                                                                                          |
+| When             | Joined on, **Approximate (papers not traced)**, Left on (`joinedOn`, `joinedOnApproximate`, `leftOn`)                                 | The roll runs from the joining day to the leaving day, both counted                                                                                                                   |
+| Numbers          | PAN, Aadhaar, UAN, ESI number, Biometric machine ID (`pan`, `aadhaar`, `uan`, `esiNumber`, `machineId`)                               | PAN is five letters, four digits, a letter (`pan_shape`); Aadhaar is twelve digits (`aadhaar_shape`)                                                                                  |
+| Bank             | Bank account, IFSC (`bankAccount`, `ifsc`)                                                                                            | The account is sealed; the IFSC names the bank on the payslip                                                                                                                         |
+| Schemes          | **PF**, **In the pension scheme**, **ESI** (`pfOn`, `inPensionScheme`, `esiOn`)                                                       | All on for a new person. Off, the run takes neither share of that scheme. The pension tick stands under PF while PF is on; see [The pension scheme's tick](#the-pension-schemes-tick) |
+| Salary           | Salary structure, ₹ a month: Basic, Dearness allowance, House rent allowance, Special allowance, Conveyance, Other (`structure`)      | Rupees a month, each head 0 or more                                                                                                                                                   |
+| Advance          | Advance still owed, Recovered each month (`advanceDueINR`, `advancePerMonthINR`)                                                      | What the next runs recover, and how much a month                                                                                                                                      |
+| Attendance       | Shift, Penalty rules (`shiftKey`, `shift`, `penaltySet`)                                                                              | A named shift of the location, the person's own times, or the store's shift; a penalty rule set, the State's default, or none                                                         |
+| Professional tax | Skill level, Gender (for PT only), Disability of 40% or more, Not charged PT (`skillLevel`, `gender`, `disability`, `ptExemptReason`) | Read only where the State's rules ask: separate slabs for women, an exemption. The skill level is for the minimum wage check                                                          |
+| Income tax       | Income tax regime, Date of birth, the year's declaration (`taxRegime`, `dateOfBirth`, `taxDeclarations`)                              | See [Income tax on salary](./statutory-returns-and-tax.md#income-tax-on-salary)                                                                                                       |
+| Earlier pay      | **Paid by us before these books start** (`openingPay`)                                                                                | See [pay from before the books start](#pay-from-before-the-books-start)                                                                                                               |
+| Leave            | Leave on the day added (`openingLeave`)                                                                                               | See [opening leave](./attendance-and-leave.md#opening-leave)                                                                                                                          |
+| Login            | **Login** (`userId`)                                                                                                                  | The admin account the person signs in as, or **No login**. My attendance, the person's own calendar and their leave find the employee by it                                           |
 
 Rules of the record:
 
@@ -68,7 +72,22 @@ Rules of the record:
 - **Saved over the version read.** A change sends the record's `version`; a save that finds a later one is refused with `employee_changed` (409).
 - **A login is one person's.** The form's **Login** list holds every admin account by name and email (`GET /admin/payroll/employees/logins`, `payroll.edit`, so the person who keeps the employees needs no right to open Users). An account linked to another employee is shown with that person's name and cannot be picked. The save refuses a login another employee has with `employee_login_taken` (409); two saves at the same moment are decided by the unique key on the login, listed in `packages/adapters-db-mongo/src/once-per.ts` and built by release step `0069-employee-login-key`. Without a login the person cannot use My attendance, and the form says so under the list; it also says so of a login that is switched off, and of one that does not hold `attendance.use`. A person taken on again has a new record: the login is first taken off the old one.
 - **Linking is logged, and unlinking loses nothing.** Each change of the login writes `payroll.employee.login` to the audit log with the login before and after. Attendance, leave and pay are kept by the employee, never by the login. Users shows the employee a login is linked to, read only, to a reader with `payroll.edit`.
+- **A changed name** asks which kind of change it is once payslips carry the old one ([When a detail changes](../admin/detail-changes.md)). The new name goes onto the person's row in every run that is not paid yet, in the same save; a paid month keeps the name it was paid under.
 - **A person is never deleted.** A leaving day ends the roll; the record, its runs and its letters stay.
+
+### The pension scheme's tick
+
+**In the pension scheme** says whether a PF member also belongs to the pension scheme (`inPensionScheme`; a record without it reads as in the scheme).
+
+- **On**, the run puts the pension share of the employer's PF in the scheme and the rest in the fund.
+- **Off**, the whole employer's share goes to the person's PF. The deduction, the net pay and the company's cost are the same. The row keeps `pensionTo: null`, the payslip shows no pension share and the ECR file has 0 as EPS wages and contribution.
+- The sentence under the tick says who may be left out: somebody who has reached the scheme's age, or who never was a member. For a joining before the newest wage ceiling, the person's PF wages must also have been above that ceiling. The age comes from `RS-LABOUR` (`pension_scheme_age_upto`), the ceiling and its day from the [payroll rules](../accounts/payroll-rules.md).
+- **At the scheme's age** the run ends the pension share by itself, the tick still on ([The month the scheme ends in](./statutory-returns-and-tax.md#the-month-the-pension-scheme-ends-in)). Nobody has to take the tick off on the birthday.
+- **The date of birth is asked for** when somebody in PF and in the pension scheme is saved without one (`employee_birth_date_needed`): the run ends the share by it. A record saved without one before the form asked is paid as it is, with the pension share.
+- **Past the scheme's age**, a second tick keeps that the person has put their pension off (`pensionPutOff`). The share then goes on to the later age. The tick is shown while the law lets a pension be put off (`pension_put_off_age_upto`).
+- A tick changed under a draft asks for a new preparation. An approved month keeps its figures.
+
+[Setup to finish](../admin/worklist.md) names the people a new wage ceiling puts in PF, and the PF members it puts in the pension scheme, until their tick is on.
 
 ### A person's days
 
@@ -83,9 +102,9 @@ Each day of the form is picked in the calendar, which offers only the days that 
 | Regime chosen on     | Up to today, and not after the declaration's financial year                                                                                                             |
 | Opening leave as of  | Up to today                                                                                                                                                             |
 
-- **The youngest working age** is the law's on the joining day (`RS-LABOUR`, `youngest_working_age`), or the company's own where Settings › Date rules names a higher one. Both ages come with the law's dates from `GET /admin/payroll/employees/day-rules`, so a joining is judged by the law of its own day. The birth date itself is never sent to ask: the form works its limits with the server's own function (`employeeDays`).
+- **The youngest working age** is the law's on the joining day (`RS-LABOUR`, `youngest_working_age`), or the company's own where Settings › Date rules names a higher one. Both ages come with the law's dates from `GET /admin/payroll/employees/day-rules`, so a joining is judged by the law of its own day. The same answer carries the pension scheme's two ages for the form's ticks. The birth date itself is never sent to ask: the form works its limits with the server's own function (`employeeDays`).
 - **An adolescent** (at or above the youngest age and below `adolescent_age_upto`) may join: the form says that the rules for adolescents apply. The software doesn't check their hours.
-- **Without a date of birth** the age can't be checked, and the form says so for a new joining day.
+- **Without a date of birth** the age can't be checked, and the form says so for a new joining day. A member of the [pension scheme](#the-pension-schemes-tick) can't be saved without one.
 - **An approximate joining day** isn't held back by an advance given before it.
 
 ### Pay from before the books start
@@ -123,7 +142,7 @@ A salary is six heads a month: `basic`, `da`, `hra`, `conveyance`, `special`, `o
 | `fixed`                          | An amount in rupees                                        |
 | `rest`                           | What the other lines leave                                 |
 
-A structure has each head at most once (`structure_head_twice`), at most one line taking the rest (`structure_rest_twice`), and `percent` lines adding up to 100 at most (`structure_over_100`).
+A structure has each head at most once (`structure_head_twice`), at most one line taking the rest (`structure_rest_twice`), and `percent` lines adding up to 100 at most (`structure_over_100`). A structure added or changed is saved in one step with its line in the edit log (`payroll.structure.add`, `.change`): who, and what changed.
 
 It is **built from** one of two figures:
 
@@ -132,7 +151,7 @@ It is **built from** one of two figures:
 
 Heads are whole rupees; the rest takes the rounding. A scheme switched off in Settings › Features is left out of the employer's share.
 
-The screen shows the structure on an example figure and, per line, whether the head **counts as wages**: **Yes** for Basic and DA, **No (excluded)** for the house rent allowance, **Over the 50% line** for the others. When Basic and DA come to under half the pay, the allowances above half count as wages for PF, gratuity and bonus, and the screen says how much.
+The screen shows the structure on an example figure and, per line, whether the head **counts as wages**: **Yes** for Basic and DA, **No (excluded)** for the house rent allowance, **Over the 50% line** for the others. Until the example is worked out, both are a dash. When Basic and DA come to under half the pay, the allowances above half count as wages for PF, gratuity and bonus, and the screen says how much.
 
 ### A CTC split, worked
 
@@ -165,9 +184,15 @@ On the employee form, **Apply a structure** takes a structure and an amount, and
 | A pay change that no approved month has reached                   | Can be typed. The change itself takes the new heads (`salaryHistory`), from the day it already has      |
 | A pay change that an approved, posted or paid month was worked on | Locked, with a link to **Revise pay**, which asks for the day and the reason                            |
 
+A pay change that starts inside a month can't be typed down to less than the pay before it (`employee_cut_inside_month`): it would be a cut that starts inside a month.
+
 A pay typed over after a month was worked on it would count from the change's own day, and the next payslip would pay the difference for the months already paid. The list says it with each person (`payByRevision`), and `PUT /employees/:id` refuses such a change with `employee_pay_by_revision`, whoever sends it. The other boxes of the form stay open.
 
 A yearly CTC typed earlier is dropped when the heads are typed over without a new one, since it describes the old heads. A draft run that holds the person is out of date after such a change, and asks to be prepared again before it is approved.
+
+A save of the form that changes a head or the yearly CTC writes `payroll.employee.pay` to the audit trail in the same transaction, with each one before and after; a save that leaves the pay as it was writes none.
+
+Every other field the save changes is written the same way as `payroll.employee.details`: the name, PAN, UAN, ESI number, IFSC, birth date, designation, location, joining and leaving day and the rest of the form, each with its value before and after. The bank account and the Aadhaar number are named as the form masks them (`••••` and the last four digits), never whole, so a number whose last four digits are the same still shows as changed. The login and the pay from before the books have lines of their own.
 
 ## Revising pay
 
@@ -204,12 +229,23 @@ A day in a month already paid is taken; its difference is [arrears](#arrears).
 | Check (`code`)             | Blocks Accept | Meaning                                                                                                |
 | -------------------------- | ------------- | ------------------------------------------------------------------------------------------------------ |
 | `not_after_last`           | Yes           | The day is on or before the person's last revision, or their joining day when there is none            |
+| `cut_inside_month`         | Yes           | The new gross is lower and the day lies inside a month: a cut starts only on the 1st                   |
+| `rise_inside_month`        | No            | The new gross is higher and the day lies inside a month: by this much more is paid than the days give  |
 | `rest_below_zero`          | Yes           | The other heads and the employer's share take more than the CTC                                        |
 | `decrease_needs_agreement` | Yes           | The CTC goes down and the tick that the employee agreed in writing, or was given notice, is not set    |
 | `below_minimum_wage`       | No            | Basic and DA are under the State's minimum wage for the person's skill level on that day, by this much |
 | `wages_under_half`         | No            | Basic and DA are under half the pay: this much of the allowances counts as wages                       |
 
-The minimum wage is the newest of the State's notifications dated on or before the revision's day, at the person's skill level. A person with no skill level, or a State or level with no figure, is not checked.
+A day inside a month is judged by the gross (`payInsideMonth` in `salary-revision.ts`), since the month is paid whole on the new pay ([which salary a month is paid on](#which-salary-a-month-is-paid-on)). The answer's `insideMonth` holds what the month is paid, what its days would give (the old pay up to the day before, the new one from the day on, over the days the person is on the payroll), and the first days of a month the change may start on instead. The pop-up says them. From 16 October, on ₹20,000 before:
+
+| New pay | October is paid | By days it would be | Result                 |
+| ------- | --------------- | ------------------- | ---------------------- |
+| ₹22,000 | ₹22,000         | ₹21,032.26          | Accepted: ₹967.74 more |
+| ₹18,000 | ₹18,000         | ₹18,967.74          | Refused: ₹967.74 short |
+
+A change from the 1st, or from the person's first day, has no such check. Nor has one that splits the same gross another way.
+
+The minimum wage is the newest of the State's figures starting on or before the revision's day, those of its [notices](#a-minimum-wage-notice) included, at the person's skill level. A person with no skill level, or a State or level with no figure, is not checked.
 
 ### Accept
 
@@ -222,9 +258,11 @@ The minimum wage is the newest of the State's notifications dated on or before t
 5. Writes `payroll.salary.revise` to the audit trail with the day, the reason, the change in percent and the CTC before and after.
 6. Keeps the revision letter as issued.
 
+The salary, the line in the edit log and the letter are saved together, or none of them. Accept pressed twice, or again after a lost answer, saves one revision ([Saves that add something once](../backend/adds-once.md)).
+
 ### Which salary a month is paid on
 
-A run pays a month on the salary in force on the month's **last day**: the latest version dated on or before it. A revision dated inside a month therefore applies to the whole of that month.
+A run pays a month on the salary in force on the month's **last day**: the latest version dated on or before it. A rise dated inside a month therefore applies to the whole of that month; a cut starts only on the 1st ([the checks](#the-breakup-and-its-checks)).
 
 ## Arrears
 
@@ -259,9 +297,28 @@ Payroll › Increments revises many people from one day for one reason.
 3. Read each row: the CTC a year now and new, the change a month and its checks. A row with a blocking check stays unselected, as does a person whose last revision is on or after the cycle's day. The page totals the cycle's cost a year for the rows selected.
 4. Press **Accept** for the rows selected.
 
-Each row is saved exactly as a single revision would be, with the CTC kept fixed and no agreement ticked, so a decrease is refused on its row. A refused row keeps its refusal and the others go on. A cycle takes one extra-day arrears choice for all its rows. A cycle holds at most 500 rows.
+Each row is saved exactly as a single revision would be, with the CTC kept fixed and no agreement ticked, so a decrease is refused on its row. A refused row keeps its refusal and the others go on. The same cycle sent again finds the rows it had saved and saves the others; a row changed in between is told that it was saved the first time. A cycle takes one extra-day arrears choice for all its rows. A cycle holds at most 500 rows. A row may start on a day of its own (`from` on the row) instead of the cycle's.
 
-A **plan** saves the way of raising under a name: its kind (`rating`, `percent` or `amount`), the rating bands, the percentage or the amount. A plan's id is made from its name, so saving the same name again replaces it.
+A **plan** saves the way of raising under a name: its kind (`rating`, `percent` or `amount`), the rating bands, the percentage or the amount. A plan's id is made from its name, so saving the same name again replaces it. The save names the copy of the plan the page has (`expectedUpdatedAt`, null for a new name) and is refused when someone else has saved that name since (`stale_revision`); what is on screen stays.
+
+## A minimum-wage notice
+
+A State often publishes its new minimum wages after the day they start on, when that month is already paid. A version of the payroll rules can't start there, so the notice stands on its own beside the versions. **Add a minimum-wage notice** on Settings › Payroll rules (`accounts.lock` together with `payroll.index`) takes the State, the day the notice is dated (to today), **Pay it from**, its number, and the least basic and DA a month for each skill level. A level left empty keeps the figure in force.
+
+Before anything is saved, the window lists everyone in that State whose basic and DA are below the new least pay, with the raise that reaches it and what the months already paid owe:
+
+| Person                                                      | What the window says                                                                              |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| On the payroll                                              | The raise from the notice's day. The difference of the months already paid goes with the next pay |
+| Joined, or given a pay change, on or after the notice's day | The raise from the day after it. The days before it, in months already paid, are owed by hand     |
+| Left before the next pay                                    | No raise. What the months already paid owe is to be paid by hand, with the day they left          |
+| No skill level                                              | Named, not compared                                                                               |
+
+**Save** keeps the notice and writes `payroll.wage_notice.save` to the audit trail. It raises nobody and posts nothing. When somebody can be raised, Payroll › Increments opens filled in from the notice: these people, each with their new heads and their own day, and the notice as the reason. Accepting them is an ordinary cycle, so the months already paid keep their payslips and their entries, and the difference is [arrears](#arrears) of the next run.
+
+For example, a notice dated 20 February 2027 raises the least pay from ₹10,000 to ₹10,400 from 1 January, and January is paid. A person on ₹10,000 is raised to ₹10,400 from 1 January; February's pay holds ₹400 of arrears for January. A person who left on 10 January was paid ₹3,226 for 10 of 31 days and is owed ₹3,355: ₹129, paid by hand.
+
+One notice stands for a State and a starting day: saving another for the same day replaces it, which the window says first, and the audit trail keeps both. A notice counts until the State's next one, and is laid into every rules version saved before it; a version saved after it is a copy that holds it already. The raise is added to Basic.
 
 ## Keeping a payslip's edits as the salary
 
@@ -312,7 +369,7 @@ A second press answers with the one undo; of two at the same moment one is made 
 
 **Recovery.** Each run asks for the monthly amount, or what is left if less. The run of the month a person leaves asks for everything still owed. It takes what fits under the deduction limit of the payroll rules after PF, ESI, professional tax and TDS, rounded down to the whole rupee. Posting the run credits Staff advance and takes the recovered amount off what the person owes.
 
-One amount is recovered by one run. A month's run is asked for what is due less what every approved run and every earlier month's draft already ask for (`advanceAskedElsewhere` in `packages/core-domain/src/payroll/payroll-statutory.ts`). Approve takes the recoveries in its own transaction, each person's record saved over the version read, and refuses a run that takes more than is due (`payroll_advance_over`). Until that run is posted, the amount due can't be lowered below what it takes: not on the employee's record, nor by receiving it back or writing it off (`employee_advance_in_run`, which names the month).
+One amount is recovered by one run. A month's run is asked for what is due less what every approved run and every earlier month's draft already ask for (`advanceAskedElsewhere` in `packages/core-domain/src/payroll/payroll-statutory.ts`). Approve reads the other approved runs and each person in its own transaction and saves each person's record over the version read, so of two months approved at the same moment one takes the advance; a run that takes more than is due is refused (`payroll_advance_over`). Until that run is posted, the amount due can't be lowered below what it takes: not on the employee's record, nor by receiving it back or writing it off (`employee_advance_in_run`, which names the month).
 
 **The schedule** (`GET /admin/payroll/advances/:employeeId`) lists each month from the first advance: what was given, what was recovered and what is left. A month with a posted run shows the actual recovery (`payroll`); later months show the monthly amount as `planned`, until nothing is left or for five years at most, or until the month the person leaves. A payslip names the recovery as "Advance recovery (2 of 6)".
 
@@ -339,29 +396,32 @@ Someone still on the roll repays everything else through the payroll (`payroll_o
 
 Every route is under `/admin/payroll`, admin audience, not tied to a location.
 
-| Method | Path                                    | Permission      | What it does                                                                                                      |
-| ------ | --------------------------------------- | --------------- | ----------------------------------------------------------------------------------------------------------------- |
-| GET    | `/employees`                            | `payroll.index` | Everyone, personal numbers masked unless the reader may see them                                                  |
-| GET    | `/employees/logins`                     | `payroll.edit`  | The logins an employee can be linked to, each with the employee it is linked to already (`EmployeeLoginChoice`)   |
-| POST   | `/employees`                            | `payroll.edit`  | Add an employee (`EmployeeWrite`)                                                                                 |
-| PUT    | `/employees/:id`                        | `payroll.edit`  | Change an employee (`EmployeeEdit`, with `version`)                                                               |
-| GET    | `/opening-pay`                          | `payroll.index` | The months before the books start, and what is brought in beside the opening balances                             |
-| GET    | `/structures`                           | `payroll.index` | Salary structures                                                                                                 |
-| POST   | `/structures/preview`                   | `payroll.index` | What a structure gives on a pay, or on a yearly CTC (`ctc: true`, with `pfOn` and `esiOn` for one person's ticks) |
-| POST   | `/structures`                           | `payroll.edit`  | Add a structure                                                                                                   |
-| PUT    | `/structures/:id`                       | `payroll.edit`  | Change a structure (with `version`)                                                                               |
-| POST   | `/employees/:id/revision/preview`       | `payroll.edit`  | Work a revision out                                                                                               |
-| POST   | `/employees/:id/revision`               | `payroll.edit`  | Accept a revision                                                                                                 |
-| GET    | `/employees/:id/revision/letters`       | `payroll.index` | The letters issued to a person                                                                                    |
-| GET    | `/employees/:id/revision/letter/:from`  | `payroll.index` | The letter of the revision from a day, as a PDF                                                                   |
-| GET    | `/increment-plans`                      | `payroll.index` | Saved plans                                                                                                       |
-| PUT    | `/increment-plans`                      | `payroll.edit`  | Save a plan by its name                                                                                           |
-| DELETE | `/increment-plans/:id`                  | `payroll.edit`  | Remove a plan                                                                                                     |
-| POST   | `/increments/preview`                   | `payroll.edit`  | Work a cycle's rows out                                                                                           |
-| POST   | `/increments/accept`                    | `payroll.edit`  | Accept a cycle's rows; answers each row saved or refused                                                          |
-| GET    | `/advances`, `/advances/:employeeId`    | `payroll.index` | Everyone's schedules, or one person's                                                                             |
-| POST   | `/advances/:employeeId`                 | `payroll.post`  | Give an advance                                                                                                   |
-| POST   | `/advances/:employeeId/:advanceId/undo` | `payroll.post`  | Undo an advance given by mistake (`DocumentUndo`: a reason, and the day when not today)                           |
+| Method | Path                                    | Permission                       | What it does                                                                                                      |
+| ------ | --------------------------------------- | -------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| GET    | `/employees`                            | `payroll.index`                  | Everyone, personal numbers masked unless the reader may see them                                                  |
+| GET    | `/employees/logins`                     | `payroll.edit`                   | The logins an employee can be linked to, each with the employee it is linked to already (`EmployeeLoginChoice`)   |
+| POST   | `/employees`                            | `payroll.edit`                   | Add an employee (`EmployeeWrite`)                                                                                 |
+| PUT    | `/employees/:id`                        | `payroll.edit`                   | Change an employee (`EmployeeEdit`, with `version`)                                                               |
+| GET    | `/opening-pay`                          | `payroll.index`                  | The months before the books start, and what is brought in beside the opening balances                             |
+| GET    | `/structures`                           | `payroll.index`                  | Salary structures                                                                                                 |
+| POST   | `/structures/preview`                   | `payroll.index`                  | What a structure gives on a pay, or on a yearly CTC (`ctc: true`, with `pfOn` and `esiOn` for one person's ticks) |
+| POST   | `/structures`                           | `payroll.edit`                   | Add a structure                                                                                                   |
+| PUT    | `/structures/:id`                       | `payroll.edit`                   | Change a structure (with `version`)                                                                               |
+| POST   | `/employees/:id/revision/preview`       | `payroll.edit`                   | Work a revision out                                                                                               |
+| POST   | `/employees/:id/revision`               | `payroll.edit`                   | Accept a revision                                                                                                 |
+| GET    | `/employees/:id/revision/letters`       | `payroll.index`                  | The letters issued to a person                                                                                    |
+| GET    | `/employees/:id/revision/letter/:from`  | `payroll.index`                  | The letter of the revision from a day, as a PDF                                                                   |
+| GET    | `/increment-plans`                      | `payroll.index`                  | Saved plans                                                                                                       |
+| PUT    | `/increment-plans`                      | `payroll.edit`                   | Save a plan by its name                                                                                           |
+| DELETE | `/increment-plans/:id`                  | `payroll.edit`                   | Remove a plan                                                                                                     |
+| POST   | `/increments/preview`                   | `payroll.edit`                   | Work a cycle's rows out                                                                                           |
+| POST   | `/increments/accept`                    | `payroll.edit`                   | Accept a cycle's rows; answers each row saved or refused                                                          |
+| POST   | `/wage-notices/preview`                 | `accounts.lock`, `payroll.index` | Who is below a State's new minimum wages, before the notice is saved                                              |
+| POST   | `/wage-notices`                         | `accounts.lock`, `payroll.index` | Save a State's minimum-wage notice (`WageNoticeWrite`)                                                            |
+| GET    | `/wage-notices/:id`                     | `payroll.index`                  | A saved notice, and who is still below it                                                                         |
+| GET    | `/advances`, `/advances/:employeeId`    | `payroll.index`                  | Everyone's schedules, or one person's                                                                             |
+| POST   | `/advances/:employeeId`                 | `payroll.post`                   | Give an advance                                                                                                   |
+| POST   | `/advances/:employeeId/:advanceId/undo` | `payroll.post`                   | Undo an advance given by mistake (`DocumentUndo`: a reason, and the day when not today)                           |
 
 The overpayment routes are in the table above.
 
@@ -377,11 +437,14 @@ The overpayment routes are in the table above.
 | `pan_shape`, `aadhaar_shape`                                                                  | The number has the wrong shape                                                                                    |
 | `salary_template_not_found` (404), `salary_template_changed` (409)                            | The structure is gone, or was saved by someone else                                                               |
 | `structure_head_twice`, `structure_rest_twice`, `structure_over_100`                          | The structure's lines break a rule                                                                                |
+| `revision_cut_inside_month`, `employee_cut_inside_month`                                      | A cut would start inside a month: by a revision, or by typing over a change that starts there                     |
 | `revision_not_after_last`, `revision_rest_below_zero`, `revision_decrease_needs_agreement`    | A blocking check of the revision                                                                                  |
 | `revision_after_leaving`, `date_beyond_horizon`                                               | The new pay starts after the person's leaving day, or further ahead than the planning horizon                     |
 | `revision_arrears_choice_needed`                                                              | An extra day would be topped up and no choice was sent                                                            |
 | `revision_letter_not_found` (404)                                                             | No revision is saved from that day                                                                                |
 | `increment_rating_twice`                                                                      | A plan names a rating twice                                                                                       |
+| `wage_notice_state_missing`, `wage_notice_needs_a_level`                                      | No payroll rules hold the notice's State, or the notice gives no figure                                           |
+| `wage_notice_not_found` (404)                                                                 | No such notice                                                                                                    |
 | `opening_pay_before_books_only`, `opening_pay_not_employed`, `opening_pay_month_run`          | Earlier pay names a month from the books start on, one the person was not employed in, or one a payroll here pays |
 | `opening_pay_settled` (400)                                                                   | A payroll of that year is approved, and the person saving may not lock the books                                  |
 | `employee_has_left`                                                                           | An advance for someone who has left                                                                               |

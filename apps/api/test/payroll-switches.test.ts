@@ -81,7 +81,7 @@ function payroll(switches: ReturnType<typeof company> | null) {
 		{} as never,
 		{} as never,
 		{ append: async () => undefined } as never,
-		{ forMonth: async () => RULES } as never,
+		{ forMonth: async () => RULES, usedBy: async () => RULES } as never,
 		{ list: async () => [{ id: 'loc_grh', stateCode: '19' }] } as never,
 		{ issue: async () => 'PS/26-27/000001' } as never,
 		switches,
@@ -141,8 +141,7 @@ describe('payroll follows the Feature switches (owner, 2 Dec 2026)', () => {
 			{ list: async () => PEOPLE } as never,
 			{} as never,
 			{} as never,
-			{} as never,
-			{ forMonth: async () => RULES } as never,
+			{ forMonth: async () => RULES, usedBy: async () => RULES } as never,
 			{} as never,
 			{} as never,
 			company({ pf: true }),
@@ -158,7 +157,11 @@ describe('payroll follows the Feature switches (owner, 2 Dec 2026)', () => {
 
 	it('splits a CTC with no switched-off PF, ESI or gratuity in it', async () => {
 		const templates = (on: FeatureSwitches['on']) =>
-			new SalaryTemplatesService({} as never, { forMonth: async () => RULES } as never, company(on));
+			new SalaryTemplatesService(
+				{} as never,
+				{ forMonth: async () => RULES, usedBy: async () => RULES } as never,
+				company(on),
+			);
 		const parts = [
 			{ head: 'basic', how: 'percent', value: 50 },
 			{ head: 'hra', how: 'percent', value: 25 },
@@ -178,7 +181,7 @@ describe('payroll follows the Feature switches (owner, 2 Dec 2026)', () => {
 					save: async () => undefined,
 				} as never,
 				{ get: async () => null } as never,
-				{ forMonth: async () => RULES } as never,
+				{ forMonth: async () => RULES, usedBy: async () => RULES } as never,
 				{ list: async () => [] } as never,
 				{ list: async () => [{ id: 'loc_grh', stateCode: '19' }] } as never,
 				{ append: async () => undefined } as never,

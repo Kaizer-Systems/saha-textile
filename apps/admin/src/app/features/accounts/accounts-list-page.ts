@@ -1,10 +1,10 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
-import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink, type Params } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { injectQuery } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom, map } from 'rxjs';
 
 import { ACCOUNTS_LIST_KEYS, AccountsListsGateway } from '@core/accounts/accounts-lists.gateway';
@@ -23,6 +23,7 @@ import { Table } from '@shared/ui/table/table';
 import { LIST_COLUMNS, listCell, viewLink, type ListKind } from './accounts-list-columns';
 import { accountsHint, accountsRange } from './accounts-period';
 import { BeforeBooksTab } from './before-books-tab';
+import { OldDaysTab } from './old-days-tab';
 
 import type { ITableClickedAction, ITableConfig } from '@data-access/interfaces/table.interface';
 import type { AccountsListQuery, AccountsListRow, AccountsListTab } from '@saha-textile/contracts';
@@ -137,7 +138,18 @@ export const CSV_HEAD = [
  */
 @Component({
 	selector: 'app-accounts-list-page',
-	imports: [BeforeBooksTab, PageWrapper, TranslocoModule, FormsModule, RouterLink, PeriodPicker, Table, ExportMenu],
+	imports: [
+		BeforeBooksTab,
+		OldDaysTab,
+		PageWrapper,
+		TranslocoModule,
+		RouterLink,
+		PeriodPicker,
+		Table,
+		ExportMenu,
+		Select2,
+		Select2OptionDirective,
+	],
 	templateUrl: './accounts-list-page.html',
 })
 export class AccountsListPage {
@@ -206,7 +218,8 @@ export class AccountsListPage {
 		queryFn: () => firstValueFrom(this.places.list()),
 		enabled: this.kind() === 'taxInvoices',
 	}));
-	readonly totals = computed(() => this.list.data()?.totals ?? {});
+	/** The period's figures above the table; none until the list is read. */
+	readonly totals = computed(() => this.list.data()?.totals);
 
 	readonly tableConfig = computed((): ITableConfig<ListTableRow> => {
 		this.lang();
@@ -219,6 +232,7 @@ export class AccountsListPage {
 				title: column.title,
 				dataField: column.field,
 				holds: column.holds,
+				html: true,
 				...(column.align ? { align: column.align } : {}),
 			})),
 			rowActions: [
@@ -248,10 +262,13 @@ export class AccountsListPage {
 	});
 	private readonly lang = toSignal(this.transloco.langChanges$, { initialValue: this.transloco.getActiveLang() });
 
-	readonly inr = (value: number | undefined) => rupees(value ?? 0);
+	/** One of the period's figures; a period without a note has none of them, so each is a true nought. */
+	readonly figure = (key: 'taxableINR' | 'taxINR') => {
+		const totals = this.totals();
+		return totals ? rupees(totals[key] ?? 0) : '—';
+	};
 
-	private fetch(query: Partial<AccountsListQuery>) {
-		const kind = this.kind();
+	private fetch(query: Partial<AccountsListQuery>, kind = this.kind()) {
 		return kind === 'dayBook' ? this.gateway.dayBook(query) : this.gateway.list(kind, query);
 	}
 
@@ -295,7 +312,7 @@ export class AccountsListPage {
 			if (action.actionToPerform === 'export')
 				this.save(
 					ids.flatMap((id) => this.seen.get(id) ?? []),
-					'picked',
+					this.csvName('picked'),
 				);
 			else await this.printPicked(ids);
 			return;
@@ -323,41 +340,51 @@ export class AccountsListPage {
 	}
 
 	/** Every row of the chip, period and search, a hundred at a time: the exports hold them all. */
-	private everything(): Promise<AccountsListRow[]> {
-		const query = { ...this.query(), pageSize: 100 };
+	private everything(kind: ListKind, asked: Partial<AccountsListQuery>): Promise<AccountsListRow[]> {
+		const query = { ...asked, pageSize: 100 };
 		return everyRow(
 			async (page) => {
-				const { items, total } = await firstValueFrom(this.fetch({ ...query, page }));
+				const { items, total } = await firstValueFrom(this.fetch({ ...query, page }, kind));
 				return { rows: items, total };
 			},
 			(row) => `${row.tab}:${row.id}`,
+			{ waits: true },
 		);
 	}
 
 	/** Export CSV: every row of the chip, period and search. */
 	exportCsv(): Promise<void> {
-		return this.run(async () => this.save(await this.everything(), 'all'));
+		return this.run(async () => {
+			const name = this.csvName('all');
+			this.save(await this.everything(this.kind(), this.query()), name);
+		});
 	}
 
 	/** EX1: every row of the chip, period and search, for the Export menu (CSV, Excel or PDF). */
 	readonly exportSource = async (): Promise<ExportSource> => {
-		const { from, to } = this.query();
-		const rows = await this.everything();
+		const [kind, query] = [this.kind(), this.query()];
+		const { from, to } = query;
+		const rows = await this.everything(kind, query);
 		const t = (key: string) => this.transloco.translate(key);
 		return {
-			fileName: `${this.kind()}-all-${from}-${to}`,
-			title: t(`al_title_${this.kind()}`),
+			fileName: `${kind}-all-${from}-${to}`,
+			title: t(`al_title_${kind}`),
 			header: CSV_HEAD.map(t),
 			rows: csvRows(rows, t),
 			filters: [{ label: t('al_period'), period: { from, to } }],
+			days: rows.map((row) => row.date),
 			area: 'accounts',
 		};
 	};
 
-	private save(rows: readonly AccountsListRow[], what: string): void {
-		const t = (key: string) => this.transloco.translate(key);
+	private csvName(what: string): string {
 		const { from, to } = this.query();
-		downloadCsv(`${this.kind()}-${what}-${from}-${to}.csv`, CSV_HEAD.map(t), csvRows(rows, t));
+		return `${this.kind()}-${what}-${from}-${to}.csv`;
+	}
+
+	private save(rows: readonly AccountsListRow[], fileName: string): void {
+		const t = (key: string) => this.transloco.translate(key);
+		downloadCsv(fileName, CSV_HEAD.map(t), csvRows(rows, t));
 	}
 
 	private async run(work: () => Promise<void>): Promise<void> {

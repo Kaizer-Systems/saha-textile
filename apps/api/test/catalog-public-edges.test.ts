@@ -1,5 +1,5 @@
 import { NotFoundException } from '@nestjs/common';
-import { CatalogPlacementQuery, Product, ProductVariant } from '@saha-textile/contracts';
+import { CatalogPlacementQuery, Product, ProductVariant, SeoRoute } from '@saha-textile/contracts';
 import { describe, expect, it, vi } from 'vitest';
 import type { z } from 'zod';
 
@@ -11,6 +11,8 @@ import { lastValueFrom, of } from 'rxjs';
 import { LanguageStore } from '../src/languages/language-store';
 import { BundleReader } from '../src/catalog/bundles/bundle-reader';
 import { SEEDED_PRICE_METHODS } from '@saha-textile/core-domain';
+
+import { mostAtOnce } from './most-at-once';
 
 type Variant = z.output<typeof ProductVariant>;
 type ProductRow = z.output<typeof Product>;
@@ -67,7 +69,6 @@ interface Options {
 	category?: unknown;
 	bundle?: unknown;
 	template?: unknown;
-	routes?: unknown[];
 	route?: unknown;
 	relations?: unknown[];
 	retired?: string[];
@@ -123,7 +124,6 @@ const build = (options: Options = {}) => {
 	};
 	const seo = {
 		find: vi.fn(async () => options.route ?? null),
-		listIndexable: vi.fn(async () => options.routes ?? []),
 	};
 	const service =
 		options.withAll === false
@@ -268,6 +268,27 @@ describe('product page', () => {
 		expect(page.optionGroups[0]?.terms[1]).toMatchObject({ hex: null, image: null, priceDeltaINR: null });
 		expect(page.optionGroups[1]).toMatchObject({ role: 'filter_only', displayStyle: 'rectangle' });
 		expect(page.variants[0]?.selections).toEqual({ colour: 'red' });
+	});
+
+	it('sends every colour of a value of several, and nothing more for one of a single colour', async () => {
+		const row = product({
+			optionGroups: [
+				{
+					attributeCode: 'colour',
+					label: { en: 'Colour' },
+					semanticRole: 'variation_axis',
+					displayStyle: 'color_swatch',
+					terms: [
+						{ code: 'black-green', label: { en: 'Black and green' }, hex: '#000000', moreHex: ['#2e7d32'] },
+						{ code: 'black', label: { en: 'Black' }, hex: '#000000' },
+					],
+				},
+			],
+		});
+		const [both, one] = (await build({ rows: [row] }).service.page('red-saree')).optionGroups[0]!.terms;
+		expect(both).toMatchObject({ hex: '#000000', moreHex: ['#2e7d32'] });
+		expect(one).toMatchObject({ hex: '#000000' });
+		expect(one).not.toHaveProperty('moreHex');
 	});
 
 	it('draws a swatch from the version the product stored, not the one the website would pick', async () => {
@@ -553,6 +574,54 @@ describe('cart read', () => {
 		products.findById.mockImplementation(async () => null);
 		expect(await service.cartRead('prd_1')).toBeNull();
 		expect(products.findById).toHaveBeenCalledWith('prd_1', 'admin');
+	});
+
+	/** The repositories as they are: the public audience is given live rows only. */
+	const offSale = (status: 'disabled' | 'draft' | 'discontinued', over: Record<string, unknown> = {}) => {
+		const made = build();
+		const seen = (row: ProductRow) => async (_key: string, audience?: string) =>
+			audience === 'admin' ? row : null;
+		const row = product({ status, ...over });
+		made.products.findById.mockImplementation(seen(row) as never);
+		made.products.findBySlug.mockImplementation(seen(row) as never);
+		made.variants.listForProduct.mockImplementation((async (_id: string, audience?: string) =>
+			audience === 'admin' ? [variant({ status: 'disabled' })] : []) as never);
+		return made.service;
+	};
+
+	it('reads an item a paper leaf sold whatever its state now, and nothing of one that never was', async () => {
+		for (const status of ['disabled', 'draft', 'discontinued'] as const) {
+			const read = await offSale(status).soldRead('prd_1');
+			expect(read).toMatchObject({ slug: 'red-saree', title: 'Red saree', page: { id: 'prd_1' } });
+			expect(read?.page?.selected?.sku).toBe(variant().sku);
+		}
+		// One kept off the shop, or made to order, is no different.
+		expect(
+			(await offSale('draft', { showOnShop: false, madeToOrder: true }).soldRead('prd_1'))?.page?.madeToOrder,
+		).toBe(true);
+		const { service, products } = build();
+		products.findById.mockImplementation(async () => null);
+		expect(await service.soldRead('prd_1')).toBeNull();
+	});
+
+	it('reads a set a paper leaf sold only while it is on sale: off sale it is no item, and holds no stock', async () => {
+		for (const status of ['disabled', 'draft', 'discontinued'] as const)
+			expect((await offSale(status, { type: 'bundle' }).soldRead('prd_1'))?.page).toBeNull();
+		const live = build({ rows: [product({ type: 'bundle' })] }).service;
+		expect(await live.soldRead('prd_1')).toEqual(await live.cartRead('prd_1', 'everywhere'));
+		expect((await live.soldRead('prd_1'))?.page?.slug).toBe('red-saree');
+	});
+
+	it('never gives the shop such an item: its page, its gallery and the cart’s read know nothing of it', async () => {
+		for (const status of ['disabled', 'draft', 'discontinued'] as const) {
+			const service = offSale(status);
+			for (const asked of ['red-saree', 'prd_1']) {
+				await expect(service.page(asked)).rejects.toMatchObject({ status: 404 });
+				await expect(service.page(asked, null, 'everywhere')).rejects.toMatchObject({ status: 404 });
+				await expect(service.gallery(asked)).rejects.toMatchObject({ status: 404 });
+			}
+			expect((await service.cartRead('prd_1', 'everywhere'))?.page).toBeNull();
+		}
 	});
 });
 
@@ -897,6 +966,16 @@ describe('breadcrumbs', () => {
 			'/collections/sarees/silk',
 			'/collections/sarees/silk/banarasi',
 		]);
+	});
+
+	it('reads each of its categories once for the trail and the FAQ, one after the other', async () => {
+		const faqs = { resolveForSurface: vi.fn(async () => []) };
+		const many = product({ categoryIds: ['cat_1', 'cat_2', 'cat_3'], faqEnabled: true });
+		const { service, placements } = build({ rows: [many], canonical: placement(), faqs });
+		const read = placements.findCanonical;
+		const most = mostAtOnce(placements, 'findCanonical');
+		await service.page('red-saree');
+		expect([most(), read.mock.calls]).toEqual([1, [['cat_1'], ['cat_2'], ['cat_3']]]);
 	});
 
 	it('shows none for a retired or missing placement', async () => {
@@ -1250,47 +1329,100 @@ describe('addresses', () => {
 		expect(await build({ withAll: false }).service.retiredCollectionRows()).toEqual([]);
 	});
 
-	it('returns a route with a plain description', async () => {
+	it('returns what is stored for any other address, with a plain description', async () => {
 		const route = { path: '/x', description: `<p>Soft   <b>silk</b></p>${'x'.repeat(200)}` };
 		const found = await build({ route }).service.seoRoute('/x', 'en');
 		expect(found?.description.startsWith('Soft silk')).toBe(true);
 		expect(found?.description).toHaveLength(160);
+		expect(await build({ route }).service.seoRoute('/collections', 'en')).toMatchObject({ path: '/x' });
 		expect(await build().service.seoRoute('/x', 'en')).toBeNull();
 		expect(await build({ withAll: false }).service.seoRoute('/x', 'en')).toBeNull();
 	});
 
-	const routes = [
-		{ path: '/', locale: 'en', entityType: 'page', canonicalPath: '/en' },
-		{ path: '/about', locale: 'en', entityType: 'page', canonicalPath: '/en/about' },
-		{ path: '/product/red-saree', locale: 'bn', entityType: 'product', canonicalPath: '/bn/product/red-saree' },
-		{ path: '/collections/sarees', locale: 'en', entityType: 'category', canonicalPath: '/en/collections/sarees' },
-		{ path: '/product/gone', locale: 'en', entityType: 'product', canonicalPath: '/en/product/gone' },
-	];
-
-	it('lists only addresses that are still live, with a slash on language homes', async () => {
-		expect(await build({ routes, live: ['sarees'], languages: ['en', 'bn'] }).service.sitemapPaths()).toEqual([
-			'/bn/',
-			'/bn/about',
-			'/bn/collections/sarees',
-			'/bn/product/red-saree',
-			'/en/',
-			'/en/about',
-			'/en/collections/sarees',
-		]);
-		expect(await build({ withAll: false }).service.sitemapPaths()).toEqual([]);
+	it('reads a product’s head from the product, in the language asked for, else in English', async () => {
+		const rows = [
+			product({
+				title: { en: 'Red saree', bn: 'লাল শাড়ি' },
+				description: { en: '<p>Soft <b>silk</b></p>' },
+				seo: { title: { en: 'Red silk saree | Saha Textile' }, description: { bn: 'নরম সিল্ক' } },
+			}),
+		];
+		const { service } = build({ rows });
+		expect(SeoRoute.parse(await service.seoRoute('/product/red-saree', 'en'))).toEqual({
+			id: 'seo_en_product_red-saree',
+			path: '/product/red-saree',
+			locale: 'en',
+			title: 'Red silk saree | Saha Textile',
+			description: 'Soft silk',
+			canonicalPath: '/en/product/red-saree',
+			robots: 'index,follow',
+			indexable: true,
+			entityType: 'product',
+			entityId: 'prd_1',
+		});
+		expect(await service.seoRoute('/product/red-saree', 'bn')).toMatchObject({
+			title: 'Red silk saree | Saha Textile',
+			description: 'নরম সিল্ক',
+			canonicalPath: '/bn/product/red-saree',
+		});
+		const plain = build({ rows: [product({ title: { en: 'Red saree', bn: 'লাল শাড়ি' } })] });
+		expect(await plain.service.seoRoute('/product/red-saree', 'bn')).toMatchObject({
+			title: 'লাল শাড়ি',
+			description: '',
+		});
 	});
 
-	it('follows the shop’s languages: one switched on joins, one switched off leaves', async () => {
-		const paths = await build({ routes, live: ['sarees'], languages: ['en', 'hi'] }).service.sitemapPaths();
-		expect(paths).toEqual([
-			'/en/',
-			'/en/about',
-			'/en/collections/sarees',
-			'/hi/',
-			'/hi/about',
-			'/hi/collections/sarees',
-		]);
-		expect(paths.some((path) => path.startsWith('/bn'))).toBe(false);
+	it('keeps what is stored about listing, and has no head for a product that is not on the shop', async () => {
+		const route = { title: 'Old name', description: 'Old words', robots: 'noindex,follow', indexable: false };
+		const { service } = build({ rows: [product({ title: { en: 'Red saree' } })], route });
+		expect(await service.seoRoute('/product/red-saree', 'en')).toMatchObject({
+			title: 'Red saree',
+			robots: 'noindex,follow',
+			indexable: false,
+		});
+		// The address it had before it was renamed still has its row.
+		expect(await service.seoRoute('/product/crimson-saree', 'en')).toBeNull();
+	});
+
+	it('reads a category’s head from the category, and names its home address', async () => {
+		const placement = {
+			id: 'plc_1',
+			categoryId: 'cat_silk',
+			pathSlugs: ['sarees', 'silk'],
+			pathLabel: 'Sarees / Silk',
+			isCanonical: true,
+		};
+		const category = {
+			name: { en: 'Silk', bn: 'সিল্ক' },
+			description: { en: 'Body text' },
+			seo: { title: { en: 'Silk sarees' }, description: { en: 'Woven in <i>Bengal</i>' } },
+		};
+		const silk = build({ placement, category });
+		expect(SeoRoute.parse(await silk.service.seoRoute('/collections/sarees/silk', 'en'))).toMatchObject({
+			title: 'Silk sarees',
+			description: 'Woven in Bengal',
+			canonicalPath: '/en/collections/sarees/silk',
+			entityType: 'category',
+			entityId: 'plc_1',
+		});
+		expect(silk.placements.findByPath).toHaveBeenCalledWith(['sarees', 'silk'], 'public');
+		expect(silk.placements.findCanonical).not.toHaveBeenCalled();
+
+		// Standing in a second place: the page there names the first.
+		const second = { ...placement, pathSlugs: ['wedding', 'silk'], isCanonical: false };
+		const twice = build({ placement: second, canonical: placement, category: { name: category.name } });
+		expect(await twice.service.seoRoute('/collections/wedding/silk', 'bn')).toMatchObject({
+			title: 'সিল্ক',
+			description: '',
+			canonicalPath: '/bn/collections/sarees/silk',
+		});
+		// Neither a category to read nor a home address: what the place itself says.
+		expect(await build({ placement: second }).service.seoRoute('/collections/wedding/silk', 'en')).toMatchObject({
+			title: 'Sarees / Silk',
+			canonicalPath: '/en/collections/wedding/silk',
+		});
+		expect(await build().service.seoRoute('/collections/sarees', 'en')).toBeNull();
+		expect(await build({ withAll: false }).service.seoRoute('/collections/sarees', 'en')).toBeNull();
 	});
 });
 

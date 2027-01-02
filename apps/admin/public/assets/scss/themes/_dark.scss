@@ -329,7 +329,7 @@ body {
 
 						input {
 							&::placeholder {
-								color: #0b141d;
+								color: $dark-all-font-color;
 							}
 						}
 
@@ -4011,13 +4011,11 @@ body {
 								}
 							}
 
+							// Red, amber and green rows have a dark ground (themes/_dark-contrast.scss), so they keep the light words.
 							.table-primary,
 							.table-secondary,
-							.table-success,
 							.table-info,
-							.table-warning,
-							.table-light,
-							.table-danger {
+							.table-light {
 								th,
 								td {
 									color: $dark-card-background;

@@ -90,7 +90,7 @@ async function setup(
 	options: {
 		answer?: unknown[];
 		retry?: 'refunded' | 'failed' | 'down';
-		after?: 'email' | 'none' | 'down';
+		after?: 'sent' | 'waiting' | 'failed' | 'none' | 'down';
 		byHand?: unknown;
 	} = {},
 ) {
@@ -118,14 +118,24 @@ async function setup(
 					: of({
 							order: {
 								history: [
-									{ kind: 'status', to: 'processing', messages: [{ channel: 'email' }] },
+									{
+										kind: 'status',
+										to: 'processing',
+										messages: [{ channel: 'email', went: 'sent' }],
+									},
 									{
 										kind: 'status',
 										to: 'cancelled',
 										messages:
 											options.after === 'none'
 												? []
-												: [{ channel: 'email', template: 'order_cancelled' }],
+												: [
+														{
+															channel: 'email',
+															template: 'order_cancelled',
+															went: options.after ?? 'sent',
+														},
+													],
 									},
 								],
 							},
@@ -237,8 +247,8 @@ describe('Cancel and refund after the server answered (B7-RF3)', () => {
 		expect(close).toHaveBeenCalledWith([voucher(), refused]);
 	});
 
-	it('names no email when none went or the order could not be read, and offers only what the voucher allows now', async () => {
-		for (const after of ['none', 'down'] as const) {
+	it('names no email when none went, it was refused or still waits, or the order could not be read, and offers only what the voucher allows now', async () => {
+		for (const after of ['none', 'failed', 'waiting', 'down'] as const) {
 			const { popup } = await setup({ after });
 			await popup.save();
 			await new Promise((resolve) => setTimeout(resolve));

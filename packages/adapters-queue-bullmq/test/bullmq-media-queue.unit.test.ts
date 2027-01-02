@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
 	BullMqMediaJobQueue,
@@ -14,6 +14,7 @@ const { queueCalls, queueApi, workerCalls, workerOn } = vi.hoisted(() => ({
 		add: vi.fn(async () => undefined),
 		getJob: vi.fn(async (_id: string): Promise<unknown> => undefined),
 		upsertJobScheduler: vi.fn(async () => undefined),
+		getJobScheduler: vi.fn(async (_id: string): Promise<unknown> => undefined),
 		count: vi.fn(async () => 0),
 		getWorkersCount: vi.fn(async () => 2),
 		close: vi.fn(async () => undefined),
@@ -27,6 +28,7 @@ vi.mock('bullmq', () => ({
 		add = queueApi.add;
 		getJob = queueApi.getJob;
 		upsertJobScheduler = queueApi.upsertJobScheduler;
+		getJobScheduler = queueApi.getJobScheduler;
 		count = queueApi.count;
 		getWorkersCount = queueApi.getWorkersCount;
 		close = queueApi.close;
@@ -98,6 +100,71 @@ describe('BullMqMediaJobQueue', () => {
 		}
 	});
 
+	describe('while Redis is away', () => {
+		const job = { type: 'reprocess', assetId: 'a1', reason: 'primary' } as const;
+		const never = () => new Promise<never>(() => undefined);
+		beforeEach(() => void vi.useFakeTimers());
+		afterEach(() => void vi.useRealTimers());
+
+		it('refuses a job that Redis has not taken in time, where somebody waits for an answer', async () => {
+			queueApi.getJob.mockImplementationOnce(never);
+			const queue = new BullMqMediaJobQueue(connection, { answerWithinMs: 2_000 });
+			const asked = expect(queue.enqueue(job)).rejects.toThrow('Redis did not answer within 2000 ms');
+			await vi.advanceTimersByTimeAsync(2_000);
+			await asked;
+			// It was slow for once: it has answered since. What it answers is never cut short, and no timer is left behind.
+			await queue.enqueue(job);
+			expect(queueApi.add).toHaveBeenCalledTimes(1);
+			expect(vi.getTimerCount()).toBe(0);
+		});
+
+		it.each([
+			['answers', (over: { answer: (count: number) => void }) => over.answer(0)],
+			[
+				'has ended the connection',
+				(over: { refuse: (error: Error) => void }) => over.refuse(new Error('closed')),
+			],
+		])('refuses every next job at once, until Redis %s', async (_what, ends) => {
+			let over!: { answer: (count: number) => void; refuse: (error: Error) => void };
+			queueApi.getJob.mockImplementationOnce(never).mockImplementationOnce(never);
+			queueApi.count.mockImplementationOnce(
+				() => new Promise<number>((answer, refuse) => (over = { answer, refuse })),
+			);
+			const queue = new BullMqMediaJobQueue(connection, { answerWithinMs: 2_000 });
+			// Two at the same moment wait together, and Redis is asked one question.
+			const first = Promise.allSettled([queue.enqueue(job), queue.enqueue(job)]);
+			await vi.advanceTimersByTimeAsync(2_000);
+			expect((await first).map(({ status }) => status)).toEqual(['rejected', 'rejected']);
+			for (let photo = 0; photo < 100; photo += 1)
+				await expect(queue.enqueue(job)).rejects.toThrow('Redis has not answered');
+			expect(vi.getTimerCount()).toBe(0);
+			expect([queueApi.add, queueApi.count].map((call) => call.mock.calls.length)).toEqual([0, 1]);
+			ends(over);
+			await vi.advanceTimersByTimeAsync(0);
+			await queue.enqueue(job);
+			expect(queueApi.add).toHaveBeenCalledTimes(1);
+		});
+
+		it('passes on what Redis itself refuses, and goes on asking', async () => {
+			queueApi.add.mockRejectedValueOnce(new Error('OOM command not allowed'));
+			const queue = new BullMqMediaJobQueue(connection, { answerWithinMs: 2_000 });
+			await expect(queue.enqueue(job)).rejects.toThrow('OOM command not allowed');
+			await queue.enqueue(job);
+			expect(queueApi.count).not.toHaveBeenCalled();
+		});
+
+		it('waits for Redis as long as it takes in the worker', async () => {
+			let answer!: (found: undefined) => void;
+			queueApi.getJob.mockImplementationOnce(() => new Promise((found) => (answer = found)));
+			const asked = new BullMqMediaJobQueue(connection).enqueue(job);
+			await vi.advanceTimersByTimeAsync(3_600_000);
+			expect(queueApi.add).not.toHaveBeenCalled();
+			answer(undefined);
+			await asked;
+			expect(queueApi.add).toHaveBeenCalledTimes(1);
+		});
+	});
+
 	it('leaves other jobs without an id and honours a delay', async () => {
 		const queue = new BullMqMediaJobQueue(connection);
 		const job = { type: 'purge' as const, urls: ['https://cdn.test/a.webp'] };
@@ -126,6 +193,7 @@ describe('BullMqMediaJobQueue', () => {
 			'stock-alerts',
 			'product-videos-check',
 			'search-outbox',
+			'attribute-changes',
 			'search-check',
 			'trash-purge',
 			'upload-sweep',
@@ -139,6 +207,7 @@ describe('BullMqMediaJobQueue', () => {
 			'fx-fetch-due',
 			'insights-refresh',
 			'insights-nightly',
+			'balance-check',
 		]);
 		expect(queueApi.upsertJobScheduler).toHaveBeenNthCalledWith(
 			1,
@@ -168,6 +237,37 @@ describe('BullMqMediaJobQueue', () => {
 		expect(queueApi.upsertJobScheduler).toHaveBeenCalledWith('search-outbox', { every: 8 }, expect.anything());
 		await expect(new BullMqMediaJobQueue(connection).registerSchedules({ speed: 0 })).rejects.toThrow();
 		await expect(new BullMqMediaJobQueue(connection).registerSchedules({ speed: 1.5 })).rejects.toThrow();
+	});
+
+	it('leaves a run whose clock time has passed to run, and puts every other schedule in again', async () => {
+		const due = Date.now() - 60 * 60_000;
+		const weekly = { pattern: '0 4 * * 1', tz: 'Asia/Kolkata', next: due };
+		const registered = async (held: unknown, state: string | null) => {
+			vi.clearAllMocks();
+			queueApi.getJobScheduler.mockImplementation(async (id) => (id === 'weekly-insight' ? held : undefined));
+			queueApi.getJob.mockImplementation(async (id) =>
+				state && id === `repeat:weekly-insight:${due}`
+					? { getState: async () => state, timestamp: due }
+					: undefined,
+			);
+			await new BullMqMediaJobQueue(connection).registerSchedules();
+			const names = queueApi.upsertJobScheduler.mock.calls.map((call: unknown[]) => call[0]);
+			expect(names.length).toBe(MEDIA_SCHEDULES.length - (names.includes('weekly-insight') ? 0 : 1));
+			return names.includes('weekly-insight');
+		};
+		// The worker was off, or busy, at 04:00 on Monday: the run still waits.
+		expect(await registered(weekly, 'delayed')).toBe(false);
+		expect(await registered(weekly, 'waiting')).toBe(false);
+		// Lost with Redis, or over: only a new entry brings the next one.
+		expect(await registered(weekly, null)).toBe(true);
+		expect(await registered(weekly, 'completed')).toBe(true);
+		// Another time or zone is set for it now, or its time is still to come.
+		expect(await registered({ ...weekly, pattern: '0 5 * * 1' }, 'delayed')).toBe(true);
+		expect(await registered({ ...weekly, tz: 'UTC' }, 'delayed')).toBe(true);
+		expect(await registered({ ...weekly, next: Date.now() + 60_000 }, 'delayed')).toBe(true);
+		expect(await registered({ ...weekly, next: null }, 'delayed')).toBe(true);
+		queueApi.getJobScheduler.mockResolvedValue(undefined);
+		queueApi.getJob.mockResolvedValue(undefined);
 	});
 
 	it('reports Redis as down when a queue read fails', async () => {
@@ -226,23 +326,145 @@ describe('BullMqMediaJobQueue keys and the safety net', () => {
 		expect(queueApi.add).toHaveBeenLastCalledWith('cut', { type: 'cut', assetId: 'c1' }, { jobId: 'cut-c1' });
 	});
 
-	it('runs a cut asked for during its running cut after it, under its own id', async () => {
+	it('runs a cut, or versions, asked for during its running job after it, under an id of its own', async () => {
 		vi.spyOn(Date, 'now').mockReturnValueOnce(1_700_000_000_000);
 		const queue = new BullMqMediaJobQueue(connection);
-		queueApi.getJob.mockResolvedValueOnce(held('active')).mockResolvedValueOnce(held('active'));
+		queueApi.getJob.mockResolvedValueOnce(held('active'));
 		await queue.enqueue({ type: 'cut', assetId: 'c1' });
 		expect(queueApi.add).toHaveBeenLastCalledWith(
 			'cut',
 			{ type: 'cut', assetId: 'c1' },
 			{ jobId: 'cut-c1-1700000000000' },
 		);
+		// Versions asked for while a run makes the ones asked for before: that run took its list when it began.
+		vi.spyOn(Date, 'now').mockReturnValueOnce(1_700_000_000_001);
+		const versions = { type: 'reprocess', assetId: 'a1', reason: 'versions' } as const;
+		queueApi.getJob.mockResolvedValueOnce(held('active'));
+		await queue.enqueue(versions);
+		expect(queueApi.add).toHaveBeenLastCalledWith('reprocess', versions, {
+			jobId: 'reprocess-a1-versions-1700000000001',
+		});
+		// A first photo asked for while such a run only marks it, another run having the photo.
+		vi.spyOn(Date, 'now').mockReturnValueOnce(1_700_000_000_002);
+		const primary = { type: 'reprocess', assetId: 'a1', reason: 'primary' } as const;
+		queueApi.getJob.mockResolvedValueOnce(held('active'));
+		await queue.enqueue(primary);
+		expect(queueApi.add).toHaveBeenLastCalledWith('reprocess', primary, {
+			jobId: 'reprocess-a1-primary-1700000000002',
+		});
+		// A second new web file name, saved when the run for the first one has just written its last file.
+		vi.spyOn(Date, 'now').mockReturnValueOnce(1_700_000_000_003);
+		const slug = { type: 'reprocess', assetId: 'a1', reason: 'slug' } as const;
+		queueApi.getJob.mockResolvedValueOnce(held('active'));
+		await queue.enqueue(slug);
+		expect(queueApi.add).toHaveBeenLastCalledWith('reprocess', slug, { jobId: 'reprocess-a1-slug-1700000000003' });
+		// Any other reprocess of a running one makes the same files, so it folds into it.
+		const manual = { type: 'reprocess', assetId: 'a1', reason: 'manual' } as const;
+		queueApi.getJob.mockResolvedValueOnce(held('active'));
+		await queue.enqueue(manual);
+		expect(queueApi.add).toHaveBeenLastCalledWith('reprocess', manual, { jobId: 'reprocess-a1-manual' });
 		// A running Replace is never doubled: the API refuses a second Replace while one is in progress.
+		queueApi.getJob.mockResolvedValueOnce(held('active'));
 		await queue.enqueue({ type: 'replace', assetId: 'a1' });
 		expect(queueApi.add).toHaveBeenLastCalledWith(
 			'replace',
 			{ type: 'replace', assetId: 'a1' },
 			{ jobId: 'replace-a1' },
 		);
+	});
+
+	it('deletes the same photos once, drops the job when it is done and tries for nearly two days', async () => {
+		const queue = new BullMqMediaJobQueue(connection);
+		const deletion = (...ids: string[]) => ({
+			type: 'delete-media' as const,
+			photos: ids.map((id) => ({
+				id,
+				trashedAt: '2026-12-20T00:00:00.000Z',
+				keys: [`media/${id}/a.jpg`],
+				urls: [],
+				emailPictures: [],
+			})),
+		});
+		const options = { attempts: 15, removeOnComplete: true };
+		await queue.enqueue(deletion('m1', 'm2'));
+		await queue.enqueue(deletion('m1', 'm2'));
+		await queue.enqueue(deletion('m1', 'm3'));
+		const ids = queueApi.add.mock.calls.map((call: unknown[]) => (call[2] as { jobId: string }).jobId);
+		expect(ids[0]).toMatch(/^delete-media-[0-9a-f]{32}$/);
+		expect([ids[1] === ids[0], ids[2] === ids[0]]).toEqual([true, false]);
+		expect(queueApi.add).toHaveBeenLastCalledWith('delete-media', deletion('m1', 'm3'), {
+			...options,
+			jobId: ids[2],
+		});
+		// One that failed for good is cleared, and one that runs now has asked already what is still there.
+		const failed = held('failed');
+		queueApi.getJob.mockResolvedValueOnce(failed).mockResolvedValueOnce(held('active'));
+		await queue.enqueue(deletion('m1', 'm2'));
+		expect(failed.remove).toHaveBeenCalledTimes(1);
+		vi.spyOn(Date, 'now').mockReturnValueOnce(1_700_000_000_002);
+		await queue.enqueue(deletion('m1', 'm2'));
+		expect(queueApi.add).toHaveBeenLastCalledWith('delete-media', deletion('m1', 'm2'), {
+			...options,
+			jobId: `${ids[0]}-1700000000002`,
+		});
+		// Put back, changed and deleted anew while the first job waits: it has a job of its own.
+		const [anew, changed] = [deletion('m1', 'm2'), deletion('m1', 'm2')];
+		for (const photo of anew.photos) photo.trashedAt = '2026-12-31T00:00:00.000Z';
+		for (const photo of changed.photos) photo.keys = ['media/other.jpg'];
+		await queue.enqueue(anew);
+		await queue.enqueue(changed);
+		const own = queueApi.add.mock.calls.slice(-2).map((call: unknown[]) => (call[2] as { jobId: string }).jobId);
+		expect(new Set([ids[0], ...own]).size).toBe(3);
+		// Other files that go need no key, but leave the queue as soon.
+		const files = { type: 'delete-objects' as const, keys: ['media/a'], urls: [] };
+		await queue.enqueue(files);
+		expect(queueApi.add).toHaveBeenLastCalledWith('delete-objects', files, options);
+	});
+
+	it('keeps one job for one request that has a row, and clears a finished one when it is asked for again', async () => {
+		const queue = new BullMqMediaJobQueue(connection);
+		const files = (request: string) => ({
+			type: 'delete-objects' as const,
+			keys: ['media/a'],
+			urls: [],
+			waits: { id: 'media_job:delete-objects:1', request },
+		});
+		await queue.enqueue(files('one'));
+		await queue.enqueue(files('one'));
+		await queue.enqueue(files('two'));
+		const ids = queueApi.add.mock.calls.map((call: unknown[]) => (call[2] as { jobId: string }).jobId);
+		expect(ids[0]).toMatch(/^row-[0-9a-f]{32}$/);
+		expect([ids[1] === ids[0], ids[2] === ids[0]]).toEqual([true, false]);
+		const failed = held('failed');
+		queueApi.getJob.mockResolvedValueOnce(failed).mockResolvedValueOnce(held('active'));
+		await queue.enqueue(files('one'));
+		expect(failed.remove).toHaveBeenCalledTimes(1);
+		// The one that runs now does this request: no second job beside it.
+		await queue.enqueue(files('one'));
+		expect(queueApi.add).toHaveBeenLastCalledWith('delete-objects', files('one'), {
+			attempts: 15,
+			removeOnComplete: true,
+			jobId: ids[0],
+		});
+	});
+
+	it('keeps the key of a photo’s run, by which the safety net finds it, also for one with a row', async () => {
+		const queue = new BullMqMediaJobQueue(connection);
+		const waits = { id: 'media_job:primary:med_1', request: 'one' };
+		const sizes = { type: 'reprocess' as const, assetId: 'med_1', reason: 'primary' as const, waits };
+		await queue.enqueue(sizes);
+		expect(queueApi.add).toHaveBeenLastCalledWith('reprocess', sizes, { jobId: 'reprocess-med_1-primary' });
+		// A page's warm that ended stands in the history for a day: its row asks for it anew.
+		const done = held('completed');
+		queueApi.getJob.mockResolvedValueOnce(done);
+		const at = '2026-11-18T04:30:00.000Z';
+		await queue.enqueue({
+			type: 'page-warm',
+			pageType: 'home',
+			at,
+			waits: { id: 'media_job:page-warm', request: at },
+		});
+		expect(done.remove).toHaveBeenCalledTimes(1);
 	});
 
 	it('tells the safety net what the queue holds under a job’s key', async () => {

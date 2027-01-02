@@ -39,6 +39,8 @@ const sandboxConfig = (overrides: Record<string, string | undefined> = {}) =>
 		PAYPAL_ENV: 'sandbox',
 		...overrides,
 	} as NodeJS.ProcessEnv);
+/** A once-only key: a UUID in double quotes. */
+const ONCE_KEY = expect.stringMatching(/^"[0-9a-f-]{36}"$/) as string;
 const options = (overrides: object = {}) => ({
 	orders: 600,
 	seed: 7,
@@ -70,22 +72,24 @@ describe('the in-process admin API', () => {
 			{ statusCode: 500, body: 'plain words', cookies: [] },
 			{ statusCode: 204, body: '', cookies: [] },
 		];
-		const inject = vi.fn(async () => answers.shift() as never);
+		const inject = vi.fn(async (_sent: Record<string, unknown>) => answers.shift() as never);
 		const api = injectApi({ inject });
 		await api.signIn();
 		expect(inject).toHaveBeenLastCalledWith({
 			method: 'POST',
 			url: '/sandbox/sign-in-as',
-			headers: {},
+			headers: { 'idempotency-key': ONCE_KEY },
 			payload: { role: 'administrator' },
 		});
 		expect(await api.call('POST', '/admin/x', { a: 1 })).toEqual({ status: 200, json: { ok: true } });
 		expect(inject).toHaveBeenLastCalledWith({
 			method: 'POST',
 			url: '/admin/x',
-			headers: { cookie: 'st_admin=s1', 'x-csrf-token': 'tok' },
+			headers: { cookie: 'st_admin=s1', 'x-csrf-token': 'tok', 'idempotency-key': ONCE_KEY },
 			payload: { a: 1 },
 		});
+		const keys = inject.mock.calls.map(([sent]) => (sent.headers as Record<string, string>)['idempotency-key']);
+		expect(new Set(keys).size).toBe(2);
 		expect(await api.call('GET', '/admin/y')).toEqual({ status: 500, json: 'plain words' });
 		expect(inject).toHaveBeenLastCalledWith({ method: 'GET', url: '/admin/y', headers: { cookie: 'st_csrf=c' } });
 		expect(await api.call('POST', '/admin/z')).toEqual({ status: 204, json: null });

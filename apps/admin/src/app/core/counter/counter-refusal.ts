@@ -1,4 +1,12 @@
+import { type RefusalWords, lostWords, refusalCode, refusalWords } from '@core/accounts/books-refusal';
+import { PAPER_BOOKS_NAMED } from '@core/accounts/page-refusals';
 import { cashProblemKey } from '@core/cash/cash-refusal';
+import { dateSaid } from '@core/date-rules/date-refusal';
+import { dateText } from '@core/date-rules/date-text';
+import { apiIssueParams, apiIssues, apiProblem } from '@core/purchasing/purchasing-format';
+
+import type { Say } from '@core/date-rules/date-words';
+import type { TranslocoService } from '@jsverse/transloco';
 
 /** Refusals the counter words itself; the rest are the cash screens' own. */
 export const COUNTER_CODES: ReadonlySet<string> = new Set([
@@ -14,6 +22,8 @@ export const COUNTER_CODES: ReadonlySet<string> = new Set([
 	'counter_salesman_needed',
 	'counter_salesman_not_here',
 	'counter_exchange_money_back_not_allowed',
+	'counter_paper_business_buyer',
+	'counter_paper_day_moved',
 	'cash_receipt_over_limit',
 	'cash_handed_short',
 	'location_unknown',
@@ -59,6 +69,8 @@ export function counterProblemKey(
 				...(values['invoice'] ? { invoice: String(values['invoice']) } : {}),
 				// A phone that can't be read, as it was typed.
 				...(values['phone'] ? { phone: String(values['phone']) } : {}),
+				// The day the books take a leaf now, when it is another than the screen said.
+				...(values['day'] ? { day: dateText(String(values['day'])) } : {}),
 			},
 		};
 	const [code, what = '', sku = ''] = message.split(':');
@@ -70,6 +82,29 @@ export function counterProblemKey(
 	// The till's box, its day's sheet and the books: the cash screens' own words, with their figures.
 	return cashProblemKey(message, values);
 }
+
+/** A refused leaf of a paper book, as the book's own page says it; null for any other refusal. */
+export const leafProblem = (error: unknown, say: Say): RefusalWords | null =>
+	/^(leaf|paper_book)_/.test(refusalCode(error))
+		? refusalWords(error, 'pbk_problem_', say, { named: PAPER_BOOKS_NAMED })
+		: null;
+
+/**
+ * The till's words for a refusal as it came back: that no answer came, a leaf of a paper book in its page's words, a day
+ * that may not be used with the days that work, and any other by its code.
+ */
+export const counterProblem = (error: unknown, say: Say): RefusalWords =>
+	lostWords(error) ??
+	leafProblem(error, say) ??
+	dateSaid(error, say) ??
+	counterProblemKey(apiProblem(error, 'cash_failed'), apiIssueParams(error));
+
+/**
+ * Why a bill has no price, in the till's words; null when the API gave no reason (no answer, a server fault): the page then
+ * offers to ask again.
+ */
+export const unpricedReason = (error: unknown, transloco: Pick<TranslocoService, 'translate'>): RefusalWords | null =>
+	apiIssues(error).length ? counterProblem(error, (key, params) => transloco.translate(key, params)) : null;
 
 /** The words of a refusal only the counter sends (`counter_…`, less cash handed over than the bill's cash part), else null. */
 export function counterRefusalKey(

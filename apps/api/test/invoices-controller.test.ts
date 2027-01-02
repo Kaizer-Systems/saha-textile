@@ -110,6 +110,7 @@ describe('invoices controller (D1)', () => {
 			locationId: 'loc_bar',
 			registrationId: 'reg_wb',
 			issuedAt: '2026-11-23T10:00:00.000Z',
+			day: invoice.date,
 		});
 	});
 
@@ -146,7 +147,7 @@ describe('invoices controller (D1)', () => {
 	});
 
 	it('says an invoice on credit is not paid yet only while its order still has money due', async () => {
-		const printed = async (dueINR: number | null, credit: TaxInvoice['credit']) => {
+		const printed = async (dueINR: number | null, credit: TaxInvoice['credit'], paid?: TaxInvoice['paid']) => {
 			const copies: { values: Record<string, string> }[] = [];
 			const prints = new InvoicePdfService(
 				{
@@ -161,7 +162,7 @@ describe('invoices controller (D1)', () => {
 					findById: async () => (dueINR === null ? { id: 'ord_1' } : { id: 'ord_1', balance: { dueINR } }),
 				} as never,
 			);
-			await prints.render({ ...invoice, credit }, ['original']);
+			await prints.render({ ...invoice, credit, paid }, ['original']);
 			return copies[0]?.values['payment'];
 		};
 		const credit = { days: 30, dueOn: '2027-01-21' } as TaxInvoice['credit'];
@@ -169,6 +170,27 @@ describe('invoices controller (D1)', () => {
 		expect(await printed(0, credit)).toBeUndefined();
 		expect(await printed(null, credit)).toBeUndefined();
 		expect(await printed(5_000, null)).toBeUndefined();
+		// What the invoice keeps of its payments, whatever its order owes or was given back since.
+		const payments = [{ method: 'upi' as const, amountINR: 21_000, reference: '425519904417' }];
+		expect(await printed(5_000, null, { payments, dueINR: 0 })).toBe('Paid · UPI · ref 425519904417');
+	});
+
+	it('prints the order date the invoice keeps, whatever its order says by now', async () => {
+		const printed = async (kept: Partial<TaxInvoice>, createdAt: string) => {
+			const renderActiveCopies = vi.fn(async (_doc: string, _copies: { values: object }[]) => new Uint8Array());
+			const prints = new InvoicePdfService(
+				{ sellerOf: async () => ({ name: 'K.R. Marketing', lines: [] }), renderActiveCopies } as never,
+				{ findActive: async () => null } as never,
+				{ findById: async () => ({ id: 'ord_1', createdAt }) } as never,
+			);
+			await prints.render({ ...invoice, ...kept }, ['original']);
+			return renderActiveCopies.mock.calls[0]?.[1][0]?.values;
+		};
+		const day = { orderDate: '2026-11-22' };
+		expect(await printed(day, '2026-11-22T05:00:00.000Z')).toMatchObject({ orderDate: '22 Nov 2026' });
+		expect(await printed(day, '2026-11-25T05:00:00.000Z')).toMatchObject({ orderDate: '22 Nov 2026' });
+		// Issued before the day was kept on it: printed again as it was, though the order knows its day.
+		expect(await printed({}, '2026-11-22T05:00:00.000Z')).not.toHaveProperty('orderDate');
 	});
 
 	it('reads one invoice and its books view from Accounts', async () => {

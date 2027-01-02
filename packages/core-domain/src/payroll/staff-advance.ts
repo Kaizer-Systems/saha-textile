@@ -5,10 +5,10 @@ import { advanceFromPay } from './payroll-statutory';
 /**
  * What a staff member owes is kept as advances in their name, from three beginnings: an advance given, money paid over
  * for a month already run, and a cash box's shortage they answer for. The last two are one for each month and person,
- * and one for each cash sheet, so their ids are made from those.
+ * and one for each time a cash sheet was settled (`settledAs`), so their ids are made from those.
  */
 export const paidOverAdvanceId = (month: string, employeeId: string): string => `adv_over_${month}_${employeeId}`;
-export const shortageAdvanceId = (sheetId: string): string => `adv_short_${sheetId}`;
+export const shortageAdvanceId = (settled: string): string => `adv_short_${settled}`;
 
 /** Whether an advance is one given from cash or bank, the only kind with an undo of its own. */
 export function wasGiven(advance: Pick<PayrollAdvance, 'id'>): boolean {

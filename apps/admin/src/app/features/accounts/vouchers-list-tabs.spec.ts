@@ -77,6 +77,7 @@ describe('the vouchers page opened from the voucher lists’ Drafts tab', () => 
 		expect(links.map((a) => a.getAttribute('href'))).toEqual([
 			...VOUCHER_TABS.map((t) => `/accounts/vouchers/${t}`),
 			'/accounts/vouchers/before-books',
+			'/accounts/vouchers/days-to-put-right',
 		]);
 		expect(fixture.nativeElement.querySelector('#vouchers_tab_drafts')?.classList.contains('active')).toBe(true);
 		expect(fixture.nativeElement.querySelector('#vouchers_tab_posted')).toBeNull();

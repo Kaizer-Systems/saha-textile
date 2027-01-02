@@ -2,6 +2,9 @@ import type { TransactionContext } from '@saha-textile/core-domain';
 import type { ClientSession } from 'mongoose';
 
 import { InsightOrderChangeModel } from '../models/insights.model';
+import { OrderModel } from '../models/order.model';
+import { ProductVariantModel } from '../models/product-variant.model';
+import { AnalyticsDailyAggregateModel } from '../models/search-analytics.model';
 import { MongoTransactionManager, sessionFrom } from '../transaction-manager';
 
 /**
@@ -30,6 +33,54 @@ export async function orderChanged(
 		ids.map((orderId) => ({ orderId, at })),
 		{ session: session ?? undefined },
 	);
+}
+
+/**
+ * Says that the Insights rows of every order that sold from these categories are out of date: a row keeps its category's
+ * line of parents and its kind of saree. Listed on the session that moves the categories, and made again by the same
+ * queued refresh as an order's own change, so what sold before the move is counted where the category stands now.
+ */
+export async function categoriesMoved(
+	categoryIds: readonly string[],
+	session: ClientSession | null | undefined,
+): Promise<void> {
+	if (!categoryIds.length) return;
+	const orders = await AnalyticsDailyAggregateModel.aggregate<{ _id: string }>([
+		{ $match: { grain: 'sales', 'dims.categoryId': { $in: [...categoryIds] } } },
+		{ $group: { _id: '$dims.orderId' } },
+	])
+		.session(session ?? null)
+		.exec();
+	await orderChanged(
+		orders.map((row) => row._id),
+		session,
+	);
+}
+
+/**
+ * Says that the Insights rows of a product now filed under another main category are out of date. A line keeps the
+ * categories of the day it was sold; one that has none (a piece of a set, or a line from before they were kept) is
+ * counted where its product stands, so only the orders with such a line of it are listed, on the session that files it.
+ * They are found by the product's items, which the rows are indexed by; a line that names no item stands under none.
+ */
+export async function productRefiled(productId: string, session: ClientSession | undefined): Promise<void> {
+	const items = await ProductVariantModel.distinct('_id', { productId }, { session }).exec();
+	const rows = await AnalyticsDailyAggregateModel.aggregate<{ _id: string }>(
+		[
+			{ $match: { grain: 'sales', 'dims.variantId': { $in: [...items, null] }, 'dims.productId': productId } },
+			{ $group: { _id: '$dims.orderId' } },
+		],
+		{ session },
+	).exec();
+	const unfiled = await OrderModel.distinct(
+		'_id',
+		{
+			_id: { $in: rows.map((row) => row._id) },
+			lines: { $elemMatch: { productId, mainCategoryId: null, 'categoryIds.0': { $exists: false } } },
+		},
+		{ session },
+	).exec();
+	await orderChanged(unfiled, session);
 }
 
 /**

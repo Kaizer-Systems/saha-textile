@@ -155,8 +155,10 @@ export type GstFiledFigures = z.infer<typeof GstFiledFigures>;
 /**
  * Why a GSTR-3B moved the credit of a supplier's document: a bill claimed from GSTR-2B, a supplier's credit or debit
  * note, a claimed bill cancelled or entered again with less tax, a bill unpaid past rule 37's limit, or one paid since.
+ * `blocked` and `note_blocked` are the part of a bill's or a note's tax that is never credit (s.17(5)): the return puts
+ * it in 4(A)(5) with the rest, as GSTR-2B gives it, and takes it out again in 4(B)(1), so it moves no credit.
  */
-export const GstCreditReason = z.enum(['claimed', 'note', 'changed', 'unpaid', 'paid']);
+export const GstCreditReason = z.enum(['claimed', 'note', 'changed', 'unpaid', 'paid', 'blocked', 'note_blocked']);
 export type GstCreditReason = z.infer<typeof GstCreditReason>;
 
 /** What a GSTR-3B did to the credit of one supplier's document, in paise: plus is credit taken, minus credit given back. */
@@ -315,6 +317,11 @@ export const GstSetOffPost = z.object({
 		.trim()
 		.transform((value) => value.toUpperCase().replace(/\s+/g, ''))
 		.pipe(z.string().regex(/^[A-Z0-9]{6,20}$/, { message: 'challan_shape' })),
+	/**
+	 * The first open day the person accepted ("Book it on <day>?") when the tax was paid in a shut month. The challan
+	 * keeps the day it was paid; only its entries in the books move. Left out, a shut month refuses it with the day.
+	 */
+	bookOn: IsoDate.nullable().optional(),
 	version: z.number().int().nonnegative(),
 });
 export type GstSetOffPost = z.infer<typeof GstSetOffPost>;
@@ -401,6 +408,10 @@ export const GstCalendar = z.object({
 	gstin: z.string(),
 	rows: z.array(GstCalendarRow),
 	counts: z.record(GstCalendarChip, z.number().int().nonnegative()),
+	/** This GSTIN's filed returns whose kept ARN isn't in the portal's shape (an import, a change by hand), to correct. */
+	wrongArns: z
+		.array(z.object({ returnType: GstCalendarRow.shape.returnType, month: YearMonth, arn: z.string() }))
+		.default([]),
 });
 export type GstCalendar = z.infer<typeof GstCalendar>;
 
@@ -510,7 +521,12 @@ export const GstOpeningWrite = GstOpeningCredit.pick({
 	credit: true,
 	toReclaim: true,
 })
-	.extend({ gstRegistrationId: Id, month: YearMonth })
+	.extend({
+		gstRegistrationId: Id,
+		month: YearMonth,
+		/** The `at` of the record the pop-up was filled from, null while there is none; an older one is refused. */
+		expectedUpdatedAt: IsoDateTime.nullable(),
+	})
 	.refine((write) => write.basis === 'none' || (!!write.lastPeriod && write.lastPeriod < write.month), {
 		message: 'opening_last_period',
 		path: ['lastPeriod'],
@@ -615,6 +631,8 @@ export const Gstr2bRow = z.object({
 	before: GstTaxHeads.nullish(),
 	/** What the line does to the month's credit when accepted: more, or less with a minus (paise). */
 	effect: GstTaxHeads.nullish(),
+	/** The part of its tax that is never credit (s.17(5)), which the return claims and takes back at once (paise). */
+	blocked: GstTaxHeads.nullish(),
 	/**
 	 * The most credit the line takes back, by head, when the portal lets us say how much (null when it doesn't), and what
 	 * was stated (null: the whole of it).
@@ -752,6 +770,17 @@ export const GstAnnual = z.object({
 	year: FinancialYear,
 	rows: z.array(GstAnnualRow),
 	months: z.array(GstMonthCheck),
+	/**
+	 * SB-16, read each time: whether the return itself is marked filed for the GSTIN, under the year's last month. `null`
+	 * ARN and day while it isn't; `canMark` once the year is over, for a GSTIN that was a regular one in it.
+	 */
+	filing: z.object({
+		month: YearMonth,
+		arn: z.string().nullable(),
+		filedOn: IsoDate.nullable(),
+		canMark: z.boolean(),
+		canTakeBack: z.boolean(),
+	}),
 	version: z.number().int().nonnegative(),
 });
 export type GstAnnual = z.infer<typeof GstAnnual>;

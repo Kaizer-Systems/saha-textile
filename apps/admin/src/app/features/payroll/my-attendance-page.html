@@ -128,7 +128,9 @@ other on a phone; the month's days full width below. -->
 		</div>
 	</div>
 	<!-- My days opens under the cards, where E06 and E-L12 draw it; the calendar follows. -->
-	@if (showDays()) {
+	@if (showDays()) { @if (days.isLoadingError()) {
+	<app-read-failed (again)="days.refetch()" />
+	} @else {
 	<div
 		class="table-responsive datatable-wrapper border-table"
 		id="att_days"
@@ -156,7 +158,7 @@ other on a phone; the month's days full width below. -->
 					<td>{{ day.inAt ? time(day.inAt) : '—' }}</td>
 					<td>{{ day.outAt ? time(day.outAt) : '—' }}</td>
 				</tr>
-				} @empty {
+				} @empty { @if (days.data()) {
 				<tr>
 					<td
 						colspan="4"
@@ -165,11 +167,11 @@ other on a phone; the month's days full width below. -->
 						{{ 'att_no_days' | transloco }}
 					</td>
 				</tr>
-				}
+				} }
 			</tbody>
 		</table>
 	</div>
-	}
+	} }
 	<!-- K A (section 14, P09): My calendar: the month with its colour codes; a day opens to ask for a change or leave. -->
 	<app-person-calendar
 		[ownNav]="true"

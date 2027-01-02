@@ -45,9 +45,11 @@ function harness(options: { record?: ReturnType<typeof pending>; owner?: { id: s
 	const record = options.record ?? pending();
 	const owner = options.owner === undefined ? { id: 'cus_1', status: 'active' } : options.owner;
 	const consume = vi.fn(async () => record);
-	const establish = vi.fn(async () => ({
-		session: { audience: 'storefront', expiresAt: 'later', absoluteExpiresAt: 'much-later' },
-	}));
+	/** Like the real one: what the caller saves with the session is saved first, and no session is made without it. */
+	const establish = vi.fn(async ({ alongside }: { alongside: () => Promise<void> }) => {
+		await alongside();
+		return { session: { audience: 'storefront', expiresAt: 'later', absoluteExpiresAt: 'much-later' } };
+	});
 	const cookies: Array<[string, string]> = [];
 
 	const auth = {

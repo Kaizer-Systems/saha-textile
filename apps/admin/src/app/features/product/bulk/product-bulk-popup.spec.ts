@@ -4,6 +4,8 @@ import { TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { noAnswer } from '@shared/util/lost-answer.testing';
+
 import { ProductBulkPopup } from './product-bulk-popup';
 
 import type { ProductBulkResult } from '@saha-textile/contracts';
@@ -77,7 +79,11 @@ describe('ProductBulkPopup', () => {
 		expect(act).toHaveBeenCalledWith(null);
 		expect(modal.close).toHaveBeenCalledWith(answer);
 		await popup.confirm();
-		expect(popup.failed()).toBe(true);
+		expect(popup.failed()).toBe('bulk_failed');
+		// No answer: nobody knows whether the products changed, so it doesn't say that nothing did.
+		act.mockRejectedValueOnce(noAnswer('no_answer_again'));
+		await popup.confirm();
+		expect([popup.failed(), popup.busy()]).toEqual(['no_answer_again', false]);
 	});
 
 	it('waits for nothing to do, and for a page when Discontinue sends old links to one', async () => {

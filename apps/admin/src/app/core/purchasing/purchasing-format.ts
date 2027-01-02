@@ -1,7 +1,9 @@
 import { Pipe, inject, type PipeTransform } from '@angular/core';
 
 import { TranslocoService } from '@jsverse/transloco';
+import { isRealDay } from '@saha-textile/core-domain/days';
 import { formatQuantity, formatRupees, type SoldBy } from '@saha-textile/core-domain/purchasing';
+import { gotNoAnswer } from '@saha-textile/http-transport';
 
 import { dateWords } from '@core/i18n/date-language';
 
@@ -25,6 +27,11 @@ export function rupees(value: number | null | undefined): string {
 	return value === null || value === undefined ? '—' : formatRupees(value);
 }
 
+/** An amount that can be below nil, with a true minus sign before it: −₹96.50. */
+export function signedRupees(value: number): string {
+	return value < 0 ? `−${rupees(-value)}` : rupees(value);
+}
+
 /** 7, or 42.5 m for fabric sold by the metre (stored as tenths, P11). */
 export function quantity(units: number | null | undefined, soldBy: SoldBy = 'piece'): string {
 	return units === null || units === undefined ? '—' : formatQuantity(units, soldBy);
@@ -40,9 +47,18 @@ export function fromUnits(units: number, soldBy: SoldBy): number {
 	return soldBy === 'metre' ? units / 10 : units;
 }
 
+/**
+ * A day there isn't, as it was saved: "31 Jun 2026", which a browser would read as 1 July. The date rules refuse one now;
+ * an entry saved before them keeps its own until it is put right.
+ */
+function dayAsSaved(value: string): string {
+	return shortDate(`${value.slice(0, 8)}01`).replace(/^\d+/, value.slice(8));
+}
+
 /** `12 Nov 2026` from `2026-11-12` (or an instant), in India time. */
 export function shortDate(value: string | null | undefined): string {
 	if (!value) return '—';
+	if (value.length === 10 && value.slice(8) > '28' && !isRealDay(value)) return dayAsSaved(value);
 	const date = value.length === 10 ? new Date(`${value}T12:00:00+05:30`) : new Date(value);
 	if (Number.isNaN(date.getTime())) return '—';
 	return dateWords(
@@ -189,12 +205,13 @@ function issueParams(value: unknown): Record<string, string | number> | null {
 }
 
 /**
- * Every refusal in an API error, in order. Plain network failures give an empty list. The API's
- * exception filter wraps every refusal as `{ error: { code, message, issues } }`; a bare
- * `{ issues }` body is read too.
+ * Every refusal in an API error, in order. A call that got no answer gives an empty list: what the browser or a proxy says
+ * of it is no refusal, and our words for it stand beside the error (`lostCodeOf`). The API's exception filter wraps every
+ * refusal as `{ error: { code, message, issues } }`; a bare `{ issues }` body is read too.
  */
 export function apiIssues(error: unknown): ApiIssue[] {
-	const outer = (error as { error?: unknown } | null)?.error;
+	const { error: outer, status = 400 } = (error ?? {}) as { error?: unknown; status?: number };
+	if (outer instanceof Error || gotNoAnswer({ status, error: outer })) return [];
 	const wrapped = outer && typeof outer === 'object' ? (outer as { error?: unknown }).error : undefined;
 	const body = wrapped && typeof wrapped === 'object' ? wrapped : outer;
 	if (!body || typeof body !== 'object') return [];

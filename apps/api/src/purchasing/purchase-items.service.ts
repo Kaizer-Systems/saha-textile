@@ -20,6 +20,7 @@ import {
 	type StockItemFacts,
 	type StockReadRepository,
 	type SupplierItemCodeRepository,
+	type TransactionContext,
 	selectionHash,
 	supplierItemName,
 } from '@saha-textile/core-domain';
@@ -212,6 +213,8 @@ export class PurchaseItemsService {
 			if (!(row.quantity >= (fact?.soldBy === 'metre' ? 0.1 : 1)) || Math.abs(units - Math.round(units)) > 1e-9)
 				problem = 'quantity_below_one';
 			else if (!Number.isFinite(row.unitPriceINR) || row.unitPriceINR < 0) problem = 'price_invalid';
+			// Never filled in from the HSN in its place: the bill's own rate is what the credit is claimed at.
+			else if (row.gstRatePct !== null && row.gstRatePct < 0) problem = 'gst_rate_invalid';
 			else if (fact && blockedReason(fact)) problem = 'blocked_product';
 			// Every row with a fact put its price in pricesSeen above.
 			else if (fact && (pricesSeen.get(fact.variantId) as Set<number>).size > 1)
@@ -321,23 +324,37 @@ export class PurchaseItemsService {
 			compareAtPriceINR: body.mrpINR,
 			salePriceINR: discounted ? body.sellingPriceINR : null,
 		});
-		await this.products.save(product);
-		await this.variants.save(base);
-		if (body.supplierId && body.supplierItemCode) {
-			await this.itemCodes.remember(body.supplierId, body.supplierItemCode, base.id);
-		}
-		await this.searchOutbox.request([id], new Date()).catch(() => undefined);
-		await this.support.record({
-			actor,
-			action: 'catalog.product.create',
-			entityType: 'product',
-			entityId: id,
-			text: `${await this.support.nameOf(actor)} made draft product ${sku} "${body.name}" from a supplier bill (HSN ${defaults.hsnCode ?? 'not set'} from the category).`,
-			facts: { sku, from: 'purchase_entry' },
-		});
+		const by = await this.support.nameOf(actor);
+		const save = async (context: TransactionContext): Promise<void> => {
+			// Held as in any save that files a product: a category deleted meanwhile refuses the draft, and nothing of it is kept.
+			if (!(await this.categories.hold([body.categoryId], context)).length) throw missing('Category');
+			await this.products.save(product);
+			await this.variants.save(base, context);
+			if (body.supplierId && body.supplierItemCode) {
+				await this.itemCodes.remember(body.supplierId, body.supplierItemCode, base.id, context);
+			}
+			await this.support.record(
+				{
+					actor,
+					action: 'catalog.product.create',
+					entityType: 'product',
+					entityId: id,
+					text: `${by} made draft product ${sku} "${body.name}" from a supplier bill (HSN ${defaults.hsnCode ?? 'not set'} from the category).`,
+					facts: { sku, from: 'purchase_entry' },
+				},
+				context,
+			);
+			await this.searchOutbox.request([id], new Date());
+		};
+		await this.support.adding('product', save, () => ({ id, number: sku }));
+		return this.draftProduct(id, body.supplierId);
+	}
+
+	/** A draft product made from a bill's line, as the line picks it. */
+	async draftProduct(id: string, supplierId: string | undefined): Promise<PurchaseItemOption | undefined> {
 		const [fact] = await this.stock.variantsOfProduct(id);
 		if (!fact) throw missing('Product');
-		const [option] = await this.options([fact], body.supplierId ?? null);
+		const [option] = await this.options([fact], supplierId ?? null);
 		return option;
 	}
 }

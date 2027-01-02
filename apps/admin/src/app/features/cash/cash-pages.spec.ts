@@ -9,10 +9,12 @@ import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { istDay } from '@saha-textile/core-domain/days';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { of, throwError } from 'rxjs';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { speak } from '@core/accounts/cash-short.testing';
 import { CashGateway } from '@core/cash/cash.gateway';
 import { dayRules } from '@core/date-rules/day-rules.testing';
+import { setDateLanguage } from '@core/i18n/date-language';
 import { LocationsGateway } from '@core/locations/locations.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -44,6 +46,8 @@ const view = (status = 'difference', differencePaise = -30_000) => ({
 	rows: [],
 	amounts: true,
 	denominations: [{ valuePaise: 50_000, kind: 'note', on: true }],
+	leftPaise: null,
+	explained: [],
 });
 const claim = (patch: Record<string, unknown> = {}) => ({
 	id: 'ec1',
@@ -276,6 +280,101 @@ describe('a cash sheet waiting with a difference (O8)', () => {
 	});
 });
 
+describe('a closed sheet once late entries of its day explained a part (developer, 26 Dec 2026)', () => {
+	afterEach(() => setDateLanguage('en'));
+
+	const receipt = {
+		voucherId: 'v1',
+		ref: 'RV/26-27/000031',
+		what: 'Receipt · Anita Roy',
+		inPaise: 0,
+		outPaise: 20_000,
+		enteredOn: '2026-11-25',
+		byName: 'Meera Pal',
+		reason: null,
+	};
+	const late = (leftPaise: number, explained: unknown[], status = 'difference') => ({
+		...view(status),
+		leftPaise,
+		explained,
+		rows: [
+			{ kind: 'expense', what: 'Tea', at: '2026-11-23T06:10:00.000Z', addedOnReview: false },
+			{ kind: 'expense', what: 'Auto', at: '2026-11-25T06:10:00.000Z', enteredOn: '2026-11-25' },
+		],
+	});
+	async function shown(lang: 'en' | 'bn', sheet: unknown) {
+		const { fixture, page } = setup(CashSheetPage, {
+			sheet: vi.fn(() => of(sheet)),
+			choices: vi.fn(() => of(choices())),
+		});
+		speak(lang);
+		fixture.detectChanges();
+		await vi.waitFor(() => expect(page.sheet.data()).toBeTruthy());
+		fixture.detectChanges();
+		const host = fixture.nativeElement as HTMLElement;
+		const text = (selector: string) => host.querySelector(selector)?.textContent?.replace(/\s+/g, ' ').trim();
+		return { page, host, text };
+	}
+
+	it.each([
+		[
+			'en',
+			'Short ₹300.00',
+			'Short ₹100.00',
+			'Explained by RV/26-27/000031, ₹200.00 out Receipt · Anita Roy · entered 25 Nov 2026 by Meera Pal',
+			'entered 25 Nov 2026, after the sheet was closed',
+		],
+		[
+			'bn',
+			'কম ₹300.00',
+			'কম ₹100.00',
+			'যাতে মিলেছে RV/26-27/000031, ₹200.00 গেছে Receipt · Anita Roy · 25 নভেঃ 2026 লিখেছেন Meera Pal',
+			'শিট বন্ধ হওয়ার পরে লেখা, 25 নভেঃ 2026',
+		],
+	] as const)('says what was short, what is left and which entry explained it, in %s', async (...said) => {
+		const [lang, short, left, explained, row] = said;
+		const { page, host, text } = await shown(lang, late(-10_000, [receipt]));
+		expect(text('#cash_difference_value')).toBe(short);
+		expect(text('#cash_left')).toBe(left);
+		expect(host.querySelector('#cash_left')?.classList).toContain('text-danger');
+		expect(text('#cash_explained')).toBe(explained);
+		expect(host.querySelector('table')?.textContent?.split(row)).toHaveLength(2);
+		// Only what is left is settled now.
+		expect(page.waiting()).toBe(true);
+		expect(page.difference()).toBe(-10_000);
+	});
+
+	it('says that nothing is left', async () => {
+		const { page, host, text } = await shown(
+			'en',
+			late(0, [receipt, { ...receipt, voucherId: 'v2', outPaise: 10_000 }], 'settled'),
+		);
+		expect(text('#cash_left')).toBe('Nothing');
+		expect(host.querySelector('#cash_left')?.classList).not.toContain('text-danger');
+		expect(page.waiting()).toBe(false);
+	});
+
+	it('shows the reason of an entry that did not fit, over now, and one the books made without a person', async () => {
+		const banked = {
+			...receipt,
+			ref: 'JV/26-27/000009',
+			inPaise: 60_000,
+			outPaise: 0,
+			byName: null,
+			reason: 'The bill was found in the drawer.',
+		};
+		const { page, host, text } = await shown('en', late(30_000, [banked]));
+		expect(text('#cash_left')).toBe('Over ₹300.00');
+		expect(host.querySelector('#cash_left')?.classList).not.toContain('text-danger');
+		expect(text('#cash_explained')).toBe(
+			'Explained by JV/26-27/000009, ₹600.00 in Receipt · Anita Roy · entered 25 Nov 2026 Went on with a reason: The bill was found in the drawer.',
+		);
+		// Money over is settled by the ways for money over, though the count itself was short.
+		expect(page.applies('excess_suspense')).toBe(true);
+		expect(page.applies('write_off')).toBe(false);
+	});
+});
+
 describe('an expense claim (O12)', () => {
 	const gateway = (
 		claimPatch: Record<string, unknown> = {},
@@ -338,6 +437,11 @@ describe('an expense claim (O12)', () => {
 		own.fixture.detectChanges();
 		await vi.waitFor(() => expect(own.page.claim.data()).toBeTruthy());
 		expect(own.page.canDecide()).toBe(false);
+		// Entered by this manager for somebody else: another person decides it.
+		const filed = setup(CashClaimPage, gateway({ createdBy: 'adm_meera' }));
+		filed.fixture.detectChanges();
+		await vi.waitFor(() => expect(filed.page.claim.data()).toBeTruthy());
+		expect(filed.page.canDecide()).toBe(false);
 		const owner = setup(CashClaimPage, gateway({ staffUserId: 'adm_meera' }, { superAdmin: true }));
 		owner.fixture.detectChanges();
 		await vi.waitFor(() => expect(owner.page.canDecide()).toBe(true));
@@ -350,6 +454,13 @@ describe('an expense claim (O12)', () => {
 		await vi.waitFor(() => expect(paid.page.claim.data()).toBeTruthy());
 		paid.fixture.detectChanges();
 		expect(paid.page.canDecide()).toBe(false);
+		const lateReason = () => (late.fixture.nativeElement as HTMLElement).querySelector('#claim_late');
+		const late = setup(CashClaimPage, gateway({ lateReason: 'On leave till May' }));
+		late.fixture.detectChanges();
+		expect(lateReason()).toBeNull();
+		await vi.waitFor(() => expect(late.page.claim.data()).toBeTruthy());
+		late.fixture.detectChanges();
+		expect(lateReason()?.textContent).toBe('On leave till May');
 		const refused = setup(
 			CashClaimPage,
 			gateway(
@@ -432,6 +543,52 @@ describe('Settings › Cash boxes (O1)', () => {
 		expect(sent.boxes[1]?.id).toBeUndefined();
 		expect(sent.rules).toEqual({ billPhotoOverPaise: 0, suspenseDays: 1, autoAcceptUpToPaise: 0 });
 		expect(notifier.showSuccess).toHaveBeenCalledWith('cash_settings_saved');
+	});
+
+	it('keeps what is typed while somebody else saves the page, and names the copy it was made from', async () => {
+		const AT = ['10:00', '10:05', '10:10', '10:15'].map((time) => `2026-12-31T${time}:00.000Z`);
+		const [till] = settings.boxes;
+		const read = (updatedAt: string | undefined, box: object = {}, suspenseDays = 30) => ({
+			settings: { ...settings.settings, rules: { ...settings.settings.rules, suspenseDays }, updatedAt },
+			boxes: [{ ...till, ...box }],
+		});
+		const api = {
+			settings: vi.fn(() => of(read(AT[0]))),
+			saveSettings: vi.fn((_write: { expectedUpdatedAt: string | null }) => of(read(AT[3]))),
+		};
+		const { fixture, page } = setup(CashBoxesSettings, api);
+		fixture.detectChanges();
+		await vi.waitFor(() => expect(page.boxes()).toHaveLength(1));
+		const arrives = async (view: ReturnType<typeof read>) => {
+			api.settings.mockReturnValueOnce(of(view));
+			await page.settings.refetch();
+			// The reading's end is told a moment later.
+			await vi.waitFor(() => {
+				fixture.detectChanges();
+				expect(page.settings.data()?.settings.updatedAt).toBe(view.settings.updatedAt);
+			});
+		};
+		const named = async () => {
+			await page.save();
+			return api.saveSettings.mock.lastCall?.[0].expectedUpdatedAt;
+		};
+		// Nothing typed: the page shows their save.
+		await arrives(read(AT[1], { floatPaise: 300_000 }));
+		expect(page.boxes()[0]?.floatPaise).toBe(300_000);
+		// A pop-up open while they save the same box: only what was changed in it goes in.
+		page.editBox({} as never, page.boxes()[0] as never);
+		page.setEditing({ name: 'Front till' });
+		await arrives(read(AT[2], { floatPaise: 400_000, reviewedBy: 'owner' }));
+		page.keepBox();
+		expect(page.boxes()[0]).toMatchObject({ name: 'Front till', floatPaise: 400_000, reviewedBy: 'owner' });
+		// Typed now: their next save stays hidden, so this one names the copy of before and is refused.
+		await arrives(read(AT[3], { floatPaise: 500_000, reviewedBy: 'owner' }));
+		expect(page.boxes()[0]).toMatchObject({ name: 'Front till', floatPaise: 400_000 });
+		api.saveSettings.mockReturnValueOnce(throwError(() => new Error('refused')) as never);
+		expect(await named()).toBe(AT[2]);
+		// Saved: the next save of the same page names the answer's copy.
+		expect(await named()).toBe(AT[2]);
+		expect(await named()).toBe(AT[3]);
 	});
 
 	it('says why a save was refused, and reads only without the permission', async () => {

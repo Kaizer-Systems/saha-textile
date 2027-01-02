@@ -305,19 +305,63 @@ describe.runIf(hasMongoEnv())('account links that say why they did nothing (rs0)
 		expect(await resets.findByHash(`${P}hash_c_late`)).not.toBeNull();
 	});
 
+	it('ends every link of a customer staff block, a new password and "verify your email" too, and nobody else’s', async () => {
+		const mine = `${P}cus_d`;
+		const verify = (name: string, userId: string) => ({
+			id: `${P}${name}`,
+			userId,
+			emailNormalized: `${name}@example.com`,
+			tokenHash: `${P}hash_${name}`,
+			createdAt: at,
+			expiresAt: later(24 * 31),
+			consumedAt: null,
+			usableUntil: later(48),
+		});
+		await resets.create(link('d_link', { userId: mine }));
+		await resets.create(link('d_password', { userId: mine, purpose: 'password_reset', channel: null }));
+		await resets.create(link('d_used', { userId: mine, consumedAt: later(0.5) }));
+		await resets.create(link('e_link', { userId: `${P}cus_e` }));
+		for (const [name, userId] of [
+			['d_verify', mine],
+			['e_verify', `${P}cus_e`],
+		] as const)
+			await verifications.create(verify(name, userId));
+		await transactions.withTransaction(async () => {
+			expect(await resets.expireAllForUser(mine, later(1))).toBe(2);
+			expect(await verifications.expireAllForUser(mine, later(1))).toBe(1);
+		});
+		// They read "expired", not "already used", and are ended once.
+		const ended = { consumedAt: null, usableUntil: later(1) };
+		expect(await resets.findByHash(`${P}hash_d_link`)).toMatchObject(ended);
+		expect(await resets.findByHash(`${P}hash_d_password`)).toMatchObject(ended);
+		expect(await verifications.findByHash(`${P}hash_d_verify`)).toMatchObject(ended);
+		expect(await resets.claimActivation(`${P}hash_d_link`, later(2))).toBeNull();
+		expect(await resets.consume(`${P}hash_d_password`, later(2))).toBeNull();
+		expect(await verifications.consume(`${P}hash_d_verify`, later(2))).toBeNull();
+		expect(await resets.expireAllForUser(mine, later(2))).toBe(0);
+		expect(await verifications.expireAllForUser(mine, later(2))).toBe(0);
+		// What is used stays used, and another customer's links work on.
+		expect(await resets.findByHash(`${P}hash_d_used`)).toMatchObject({ consumedAt: later(0.5) });
+		expect(await resets.claimActivation(`${P}hash_e_link`, later(2))).not.toBeNull();
+		expect(await verifications.consume(`${P}hash_e_verify`, later(2))).not.toBeNull();
+	});
+
 	it('turns a waiting account on once, and never one staff blocked', async () => {
 		const customers = new MongoCustomerAuthRepository();
 		await insertRaw(CustomerModel, { _id: `${P}cus_wait`, status: 'pending' });
 		await insertRaw(CustomerModel, { _id: `${P}cus_blocked`, status: 'disabled' });
 		try {
-			expect(await customers.activatePending(`${P}cus_wait`)).toBe(true);
-			expect(await customers.activatePending(`${P}cus_wait`)).toBe(false);
-			expect(await customers.activatePending(`${P}cus_blocked`)).toBe(false);
+			expect(await customers.activatePending(`${P}cus_wait`, later(1))).toBe(true);
+			expect(await customers.activatePending(`${P}cus_wait`, later(2))).toBe(false);
+			expect(await customers.activatePending(`${P}cus_blocked`, later(2))).toBe(false);
 			const statuses = await CustomerModel.find({ _id: { $in: [`${P}cus_wait`, `${P}cus_blocked`] } })
 				.sort({ _id: 1 })
-				.lean<Array<{ status: string }>>()
+				.lean<Array<{ status: string; activatedAt?: Date }>>()
 				.exec();
-			expect(statuses.map((row) => row.status)).toEqual(['disabled', 'active']);
+			expect(statuses.map((row) => [row.status, row.activatedAt?.toISOString()])).toEqual([
+				['disabled', undefined],
+				['active', later(1)],
+			]);
 		} finally {
 			await CustomerModel.deleteMany({ _id: { $in: [`${P}cus_wait`, `${P}cus_blocked`] } }).exec();
 		}

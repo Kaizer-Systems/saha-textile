@@ -4,19 +4,23 @@ import { BOOKS_IMPORT_KEY, PAYOUT_HOLD_KEY } from './models/bank.model';
 import { COMMISSION_ENTRY_KEY } from './models/commission.model';
 import { IS_TEXT } from './models/is-text';
 import { MESSAGE_CHANNEL_KEY } from './models/governance.model';
+import { IMPORT_UNDER_WAY_KEY } from './models/file-import.model';
 import { HELD_OFFER_SMS_KEY } from './models/held-offer-sms.model';
 import { ISSUED_NUMBER_KEY } from './models/issued-number.model';
 import {
 	CHECKOUT_ORDER_KEY,
 	EMPLOYEE_LOGIN_KEY,
 	INVOICED_LINE_KEY,
+	OPEN_DISPUTE_KEY,
 	ORDER_PARCEL_NUMBER_KEY,
 	ORDER_REQUEST_NUMBER_KEY,
 	SOLD_CARD_LINE_KEY,
 	TDS_CHALLAN_KEY,
 } from './models/guarded-indexes';
 import { CONSENT_CUSTOMER_KEY, CONSENT_GUEST_KEY, CONSENT_REQUEST_KEY } from './models/marketing-consent.model';
+import { ONCE_KEY_KEY } from './models/once-key.model';
 import { WELCOME_COUPON_KEY } from './models/orders-build.model';
+import { PAPER_BOOK_PREFIX_KEY, PAPER_LEAF_KEY } from './models/paper-book.model';
 import { PARTY_OPENING_KEY } from './models/party-openings.model';
 import { LIVE_EXTRA_KEY } from './models/rbac.model';
 import { REFUND_VOUCHER_EVENT_KEY, REFUND_VOUCHER_NUMBER_KEY } from './models/returns.model';
@@ -34,6 +38,29 @@ import { OPEN_NOTE_KEY } from './models/stock-out-note.model';
  * New "once per" code adds its line here. `test/once-per.unit.test.ts` checks each line against the schemas' declared
  * indexes (and the guarded ones), and `test/once-per-indexes.test.ts` against the indexes a test database really holds.
  * A rule keyed by `_id` (a job lease per job name, a change signal per topic) is unique by nature and needs no line.
+ *
+ * Turns (`cashTurns`, one row per name, keyed by `_id`) are for steps no unique key can keep apart, because they judge by
+ * many rows. Each step writes the row in its own transaction, so of two at once one runs again on what the other saved:
+ * - `ledger:<ledger>`: what a cash box should hold, for a payment out of it and an entry of an earlier day in it;
+ * - `account:<business>`: what a business owes and is owed;
+ * - `books-month:<month>`: whether a month of the books takes an entry. Every entry dated in it takes the turn, and so do
+ *   its locks, a return that covers it marked filed and the close of its year. The month of the day before the books
+ *   start holds what stood before them (opening balances, opening stock): the close of their first year takes that
+ *   month's turn too;
+ * - `ledger-role:<role>`: which ledger plays a role in the books: the role given to a ledger by a person or a chart
+ *   template, and its ledger made at the first use;
+ * - `gst-returns:<registration>`: a GST return being closed, and the papers issued under its GSTIN;
+ * - `stockCount`: a stock count being posted, and goods counted before their bill was entered;
+ * - `openingStock`, `broughtInBalances`: the day the books start, and the balances brought in from before it;
+ * - `attendance:<month>`: a month of attendance being locked, and every mark, change, request or penalty of its days;
+ * - `leave:<employee>`: the days of leave one person has left, for each request for their leave;
+ * - `storeLocations`: which place in the list of stores is the last, for each new store;
+ * - `companyKind`: the kind of business, for a save that changes it and the set-up of the books for it;
+ * - `home-state`: the State of the shop's GSTIN, for the save that changes it and each supplier or business saved with a
+ *   tax type worked out from it;
+ * - `payee:<day>:<person>` and a buyer's day: the limits on cash to or from one person;
+ * - `old-addresses`: where the shop's old addresses lead. Each is worked out from all the others, so without it two saves
+ *   at once could point two addresses at each other. Written only when an address changes.
  */
 export interface OncePerRule {
 	/** The rule in words. */
@@ -50,6 +77,17 @@ export interface OncePerRule {
 const hasString = (field: string) => ({ [field]: IS_TEXT });
 
 export const ONCE_PER: readonly OncePerRule[] = [
+	{
+		rule: 'one done save per person, route and once-only key: a form saved twice, or again after a lost answer, adds one record (31 Dec 2026)',
+		collection: COLLECTION_NAMES.OnceKey,
+		key: ONCE_KEY_KEY.key,
+	},
+	{
+		rule: 'one file of a kind under way for a place: another one waits until the first has ended (1 Jan 2027)',
+		collection: COLLECTION_NAMES.FileImport,
+		key: IMPORT_UNDER_WAY_KEY.key,
+		partialFilterExpression: IMPORT_UNDER_WAY_KEY.partialFilterExpression,
+	},
 	{
 		rule: 'one live sold gift card per order line (MC-11, N-07)',
 		collection: SOLD_CARD_LINE_KEY.collection,
@@ -79,6 +117,16 @@ export const ONCE_PER: readonly OncePerRule[] = [
 		rule: 'one issued document number per series, scope, year and count (numbering review, 23 Dec 2026)',
 		collection: COLLECTION_NAMES.IssuedNumber,
 		key: ISSUED_NUMBER_KEY.key,
+	},
+	{
+		rule: 'one paper invoice book per prefix, its slash or dash left out (date rules, version 2, 26 Dec 2026)',
+		collection: COLLECTION_NAMES.PaperBook,
+		key: PAPER_BOOK_PREFIX_KEY.key,
+	},
+	{
+		rule: 'one line per leaf of a paper invoice book: entered or cancelled, once (date rules, version 2, 26 Dec 2026)',
+		collection: COLLECTION_NAMES.PaperLeaf,
+		key: PAPER_LEAF_KEY.key,
 	},
 	{
 		rule: 'one parcel per order and parcel number (numbering review, 23 Dec 2026, N8)',
@@ -258,6 +306,13 @@ export const ONCE_PER: readonly OncePerRule[] = [
 		rule: 'one PayPal dispute draft per gateway case',
 		collection: COLLECTION_NAMES.PaymentDispute,
 		key: { gateway: 1, caseId: 1 },
+	},
+	{
+		rule: 'one payment dispute still to be decided per payment (audit A-44)',
+		collection: OPEN_DISPUTE_KEY.collection,
+		key: OPEN_DISPUTE_KEY.key,
+		partialFilterExpression: OPEN_DISPUTE_KEY.partialFilterExpression,
+		guarded: true,
 	},
 	{
 		rule: 'one cash sheet line per voucher and cash box',

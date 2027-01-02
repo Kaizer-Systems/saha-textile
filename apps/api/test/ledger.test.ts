@@ -1,12 +1,13 @@
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
-import type {
-	AccountGroup,
-	ChartOfAccounts,
-	DocumentLock,
-	JournalVoucher,
-	Ledger,
-	PeriodLock,
-	VoucherDraft,
+import {
+	GstReturnFilingWrite,
+	type AccountGroup,
+	type ChartOfAccounts,
+	type DocumentLock,
+	type JournalVoucher,
+	type Ledger,
+	type PeriodLock,
+	type VoucherDraft,
 } from '@saha-textile/contracts';
 import { StaleRevisionError, starterTemplates, type StatementLine } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
@@ -14,8 +15,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { LedgerModule } from '../src/ledger/ledger.module';
 import { LedgerService } from '../src/ledger/ledger.service';
 
-import { dayChecks } from './day-checks';
+import { dayChecks, dayRefusal } from './day-checks';
 import { templatesFor } from './accounts-templates-memory';
+import { STEP } from './steps';
 
 class MemoryBooks {
 	groups: AccountGroup[] = [];
@@ -23,6 +25,10 @@ class MemoryBooks {
 	vouchers: JournalVoucher[] = [];
 	async chart(): Promise<ChartOfAccounts> {
 		return { groups: this.groups, ledgers: this.ledgers };
+	}
+	/** As the step read it then: what it adds after that doesn't show in it. */
+	async chartIn(): Promise<ChartOfAccounts> {
+		return { groups: [...this.groups], ledgers: [...this.ledgers] };
 	}
 	async seedChart(chart: ChartOfAccounts) {
 		if (this.groups.length) return false;
@@ -33,8 +39,14 @@ class MemoryBooks {
 	async saveGroup(group: AccountGroup) {
 		this.groups.push(group);
 	}
-	async saveLedger(ledger: Ledger) {
-		this.ledgers = [...this.ledgers.filter((l) => l.id !== ledger.id), ledger];
+	async addLedger(ledger: Ledger) {
+		this.ledgers = [...this.ledgers, ledger];
+	}
+	async changeLedger(ledger: Ledger) {
+		this.ledgers = this.ledgers.map((one) => (one.id === ledger.id ? ledger : one));
+	}
+	async addLedgers(ledgers: readonly Ledger[]) {
+		this.ledgers = [...this.ledgers, ...ledgers];
 	}
 	async findVoucherByKey(key: string) {
 		return this.vouchers.find((v) => v.idempotencyKey === key) ?? null;
@@ -145,7 +157,7 @@ const setup = (
 		noProfile?: boolean;
 		admins?: { findById: (id: string) => Promise<unknown> };
 		counts?: Record<string, number>;
-		cash?: { unfinishedIn: (month: string) => Promise<unknown[]> };
+		cash?: { unfinishedIn: (month: string) => Promise<unknown[]>; boxes: () => Promise<unknown[]> };
 		transfers?: { inTransitFrom: (month: string) => Promise<unknown[]> };
 	} = {},
 ) => {
@@ -321,6 +333,7 @@ describe('general ledger (accounts brief Q, T, D10)', () => {
 				'RS-TDS',
 				'RS-TDS-CHALLANS',
 				'RS-TDS-DUE',
+				'RS-TDS-FORMS',
 				'RS-YEARS',
 				'CH-PVT',
 				'RP-SCH3-BS',
@@ -334,7 +347,7 @@ describe('general ledger (accounts brief Q, T, D10)', () => {
 		});
 		expect(await templates.service.booksSetUp()).toBe(true);
 		expect((await service.chart()).ledgers.some((l) => l.systemKey === 'directors_remuneration')).toBe(true);
-		// Books already set up: setting them up again is refused (the kind changes only through Convert).
+		// Books already set up: setting them up again is refused, for this kind or another.
 		await expect(service.setUpBooks('adm_owner')).rejects.toThrow('books_already_set_up');
 		// Read as a proprietorship, then set up as a company: what the company's chart has is added, nothing removed.
 		const options: { kind: 'proprietorship' | 'private_limited' } = { kind: 'proprietorship' };
@@ -347,6 +360,14 @@ describe('general ledger (accounts brief Q, T, D10)', () => {
 			groupId: 'grp_capital_account',
 		});
 		expect(books.ledgers.some((l) => l.systemKey === 'drawings')).toBe(true);
+		// Set up before anything read the chart: the kind's own chart is there whole, and nothing of another kind's.
+		const unread = setup({ kind: 'private_limited' });
+		await unread.service.setUpBooks('adm_owner');
+		const named = ({ groups, ledgers }: ChartOfAccounts) => [
+			groups.map((one) => [one.id, one.parentId, one.order]),
+			ledgers.map((one) => [one.id, one.groupId, one.roles]),
+		];
+		expect(named(await unread.books.chart())).toEqual(named(chart));
 		// The ledger module brings the templates library with it.
 		expect(new LedgerModule()).toBeInstanceOf(LedgerModule);
 	});
@@ -538,11 +559,57 @@ describe('general ledger (accounts brief Q, T, D10)', () => {
 		expect(grid.months).toHaveLength(24);
 	});
 
+	it('a month is locked by hand once it is over, and one shut before that is opened again', async () => {
+		const { service, getLocks } = setup();
+		const now = new Date('2026-11-30T18:29:00.000Z');
+		const write = (month: string, state: 'locked' | 'closed_for_staff' | 'open') =>
+			service.lockByHand({ months: [month], parts: ['stock'], state, reason: 'November counted' }, owner, now);
+		for (const state of ['locked', 'closed_for_staff'] as const)
+			await expect(write('2026-11', state)).rejects.toMatchObject(dayRefusal('date_not_ended'));
+		expect(getLocks()).toEqual([]);
+		await write('2026-10', 'locked');
+		// Shut while it still ran, before the rule: it can be opened.
+		await service.lockPeriods(
+			{ months: ['2026-11'], parts: ['stock'], state: 'locked', reason: 'Too early' },
+			owner,
+		);
+		await write('2026-11', 'open');
+		expect(getLocks().map((lock) => [lock.month, lock.state])).toEqual([
+			['2026-10', 'locked'],
+			['2026-11', 'open'],
+		]);
+	});
+
 	it('holds a document for one person and names them to others', async () => {
 		const { service } = setup();
 		expect((await service.lockDocument('voucher', 'jv_1', owner)).holderName).toBe('Owner');
 		expect((await service.lockDocument('voucher', 'jv_1', manager)).holderName).toBe('Owner');
 		await expect(service.takeOverDocument('voucher', 'jv_1', manager)).rejects.toBeInstanceOf(ForbiddenException);
+	});
+
+	it('names who made a draft as they are called now, and by the name kept when the account is gone', async () => {
+		const admins = { findById: async (id: string) => (id === 'adm_gone' ? null : { displayName: 'Asha Roy' }) };
+		const { service, books } = setup({ admins });
+		const write = {
+			kind: 'journal' as const,
+			date: '2026-11-05',
+			narration: 'x',
+			lines: [],
+			reverseOn: null,
+			attachments: [],
+			expectedUpdatedAt: null,
+		};
+		const made = await service.saveDraft(null, write, owner);
+		for (const [id, createdBy] of [
+			['vd_mine', 'adm_owner'],
+			['vd_gone', 'adm_gone'],
+			['vd_none', null],
+		] as const)
+			books.drafts.set(id, { ...made, id, createdBy, createdByName: 'Asha Sen' });
+		books.drafts.delete(made.id);
+		const names = (await service.drafts()).map((draft) => draft.createdByName);
+		expect(names).toEqual(['Asha Roy', 'Asha Sen', 'Asha Sen']);
+		expect((await service.draft('vd_mine')).createdByName).toBe('Asha Roy');
 	});
 
 	it('saves a half-filled draft, then posts it with its attachment and uses the draft up', async () => {
@@ -602,7 +669,10 @@ describe('general ledger (accounts brief Q, T, D10)', () => {
 
 	it('counts the month’s cash sheets still open or waiting for a manager, and tells listeners of every voucher', async () => {
 		const { service } = setup({
-			cash: { unfinishedIn: async (month: string) => (month === '2026-11' ? [{}, {}] : []) },
+			cash: {
+				unfinishedIn: async (month: string) => (month === '2026-11' ? [{}, {}] : []),
+				boxes: async () => [],
+			},
 		});
 		const check = async (month: string) => (await service.periodChecks(month)).find((c) => c.key === 'cash_sheets');
 		expect(await check('2026-11')).toEqual({ key: 'cash_sheets', state: 'attention', count: 2 });
@@ -622,15 +692,16 @@ describe('general ledger (accounts brief Q, T, D10)', () => {
 
 	it('marks GSTR-3B filed with its ARN, once, and then refuses cash and purchase entries of that month for that GSTIN', async () => {
 		const { service } = setup();
+		// As the route hands it on: an ARN typed in small letters is kept in capitals.
 		const filed = await service.markFiled(
-			{
+			GstReturnFilingWrite.parse({
 				gstRegistrationId: 'reg_wb',
 				returnType: 'GSTR-3B',
 				month: '2026-10',
 				arn: 'aa1911261234567',
 				filedOn: '2026-11-20',
 				acknowledgement: null,
-			},
+			}),
 			owner,
 		);
 		expect(filed).toMatchObject({ gstin: '19DBYPS6736R1ZZ', arn: 'AA1911261234567' });
@@ -672,21 +743,34 @@ describe('general ledger (accounts brief Q, T, D10)', () => {
 		).rejects.toThrow('group_unknown');
 		const ledger = await service.addLedger({ name: 'Electricity', groupId: group.id, active: true } as never, null);
 		expect(ledger.roles).toEqual([]);
+		// The second answer to a group or a ledger that was added, and none for one that isn't there.
+		expect([await service.group(group.id), await service.one(ledger.id)]).toEqual([group, ledger]);
+		await expect(service.group('grp_x')).rejects.toMatchObject({ status: 404 });
+		await expect(service.one('led_x')).rejects.toMatchObject({ status: 404 });
 		// The system adds a ledger with the roles it plays (payroll's expense heads, owner 29 Nov 2026).
 		const bonus = { name: 'Bonus', groupId: group.id, active: true } as never;
 		expect((await service.addLedger(bonus, null, ['bonus_expense'])).roles).toEqual(['bonus_expense']);
 		const write = { name: 'Power', groupId: group.id, active: false } as never;
 		expect(await service.saveLedger(ledger.id, write, 'adm_owner')).toMatchObject({ name: 'Power', active: false });
+		// Changed with the record that owns it (a bank account, a cash box): in that record's own step.
+		const change = vi.spyOn(books, 'changeLedger');
+		await service.saveLedger(
+			ledger.id,
+			{ name: 'Light', groupId: group.id, active: false } as never,
+			'adm_owner',
+			STEP,
+		);
+		expect(change).toHaveBeenCalledWith(expect.objectContaining({ name: 'Light' }), expect.any(String), STEP);
 		await expect(service.saveLedger('led_x', write, null)).rejects.toBeInstanceOf(NotFoundException);
 		await expect(
 			service.saveLedger(ledger.id, { name: 'P', groupId: 'grp_x', active: true } as never, null),
 		).rejects.toThrow('group_unknown');
 		await expect(service.saveLedger('led_sales', write, null)).rejects.toThrow('system_ledger_group');
-		books.saveLedger = async () => {
+		books.changeLedger = async () => {
 			throw new StaleRevisionError('ledger', ledger.id);
 		};
 		await expect(service.saveLedger(ledger.id, write, null)).rejects.toBeInstanceOf(ConflictException);
-		books.saveLedger = async () => {
+		books.changeLedger = async () => {
 			throw new Error('disk_full');
 		};
 		await expect(service.saveLedger(ledger.id, write, null)).rejects.toThrow('disk_full');
@@ -745,6 +829,90 @@ describe('general ledger (accounts brief Q, T, D10)', () => {
 		).rejects.toBeInstanceOf(BadRequestException);
 	});
 
+	it('books a late bill and its credit each in its own first open month, once the day offered is taken', async () => {
+		vi.useFakeTimers({ toFake: ['Date'], now: new Date('2027-04-22T06:30:00.000Z') });
+		try {
+			// Goods of 27 February, ₹40,000 and 5% GST. February is locked; March is open, but its GSTR-3B is filed.
+			const { service, books, gst } = setup({
+				locks: [
+					{
+						month: '2027-02',
+						part: 'purchases',
+						state: 'locked',
+						reason: 'Closed',
+						by: 'adm_owner',
+						at: '2027-03-10T00:00:00.000Z',
+						reopenedOn: null,
+					},
+				],
+			});
+			gst.filings.push({ gstRegistrationId: 'reg_wb', returnType: 'GSTR-3B', month: '2027-03', months: [] });
+			const bill = (late?: { bookOn: string }) =>
+				service.post(
+					{
+						date: '2027-02-27',
+						narration: 'Bill RT/214 · Rang Tarang',
+						lines: [
+							{ ledger: { role: 'stock_in_hand' }, locationId: 'loc_bar', debitPaise: 40_000_00 },
+							{ ledger: { role: 'input_cgst' }, locationId: 'loc_bar', debitPaise: 1_000_00 },
+							{ ledger: { role: 'input_sgst' }, locationId: 'loc_bar', debitPaise: 1_000_00 },
+							{ ledger: { role: 'creditors_control' }, locationId: 'loc_bar', creditPaise: 42_000_00 },
+						],
+						source: { type: 'purchaseEntry', id: 'pe_1' },
+						idempotencyKey: 'purchaseEntry:pe_1',
+						...(late ? { late } : {}),
+					},
+					{} as never,
+				);
+			await expect(bill()).rejects.toMatchObject({
+				response: {
+					message: 'voucher_problem:period_locked',
+					issues: [expect.objectContaining({ params: { bookOn: '2027-03-01' } })],
+				},
+			});
+			await bill({ bookOn: '2027-03-01' });
+			const { ledgers } = await service.chart();
+			const rows = (voucher: JournalVoucher) =>
+				voucher.lines.map((line) => [
+					ledgers.find((one) => one.id === line.ledgerId)?.name,
+					(line.debitPaise - line.creditPaise) / 100,
+				]);
+			expect(books.vouchers.map(({ date, ownDate, narration }) => ({ date, ownDate, narration }))).toEqual([
+				{
+					date: '2027-03-01',
+					ownDate: '2027-02-27',
+					narration: 'Bill RT/214 · Rang Tarang · dated 2027-02-27, booked on the first open day',
+				},
+				{
+					date: '2027-04-01',
+					ownDate: undefined,
+					narration:
+						'Input tax claimed in the return for 2027-04 · Bill RT/214 · Rang Tarang (dated 2027-02-27)',
+				},
+			]);
+			// The year to 31 March has the goods and what is owed for them; the credit is April's.
+			expect(books.vouchers.map(rows)).toEqual([
+				[
+					['Stock in hand', 40_000],
+					['GST input awaiting claim', 1_000],
+					['GST input awaiting claim', 1_000],
+					['Suppliers', -42_000],
+				],
+				[
+					['Input CGST', 1_000],
+					['GST input awaiting claim', -1_000],
+					['Input SGST', 1_000],
+					['GST input awaiting claim', -1_000],
+				],
+			]);
+			// Pressed twice: the first answer, and nothing more in the books.
+			await bill({ bookOn: '2027-03-01' });
+			expect(books.vouchers).toHaveLength(2);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
 	it('lists and opens vouchers with their attachment links, and reads balances and statements within the person’s locations', async () => {
 		const { service, books } = setup();
 		const posted = await service.post(
@@ -790,7 +958,7 @@ describe('general ledger (accounts brief Q, T, D10)', () => {
 	});
 
 	it('handles nobody signed in, missing records, refused writes, take-overs and filings', async () => {
-		const { service, books } = setup({ noProfile: true, counts: {} });
+		const { service, books, audit } = setup({ noProfile: true, counts: {} });
 		expect(await service.isSuperAdmin(undefined)).toBe(false);
 		expect((await service.chart()).groups.some((g) => g.systemKey === 'capital_account')).toBe(true);
 		await expect(
@@ -841,14 +1009,29 @@ describe('general ledger (accounts brief Q, T, D10)', () => {
 		saving.mockRestore();
 		const second = await service.saveDraft(draft.id, onSave(draft), owner);
 		const third = await service.saveDraft(draft.id, onSave(second), owner);
+		// Each save that changed something has its line: who, which draft, and what changed.
+		const lines = () => audit.filter(({ action }) => action.startsWith('accounts.draft.'));
+		expect(lines()).toMatchObject([
+			{ action: 'accounts.draft.add', actorUserId: null, entityType: 'voucherDraft', entityId: draft.id },
+			{ action: 'accounts.draft.add', entityId: keyed.id, metadata: { kind: 'journal', narration: 'x' } },
+		]);
+		const fourth = await service.saveDraft(draft.id, { ...onSave(third), narration: 'Rent' }, owner);
+		expect(lines().slice(2)).toMatchObject([
+			{
+				action: 'accounts.draft.change',
+				actorUserId: 'adm_owner',
+				entityId: draft.id,
+				diffs: [{ field: 'narration', before: 'x', after: 'Rent' }],
+			},
+		]);
 		books.saveDraft = async () => {
 			throw new StaleRevisionError('voucherDraft', draft.id);
 		};
-		await expect(service.saveDraft(draft.id, onSave(third), owner)).rejects.toBeInstanceOf(ConflictException);
+		await expect(service.saveDraft(draft.id, onSave(fourth), owner)).rejects.toBeInstanceOf(ConflictException);
 		books.saveDraft = async () => {
 			throw new Error('disk_full');
 		};
-		await expect(service.saveDraft(draft.id, onSave(third), owner)).rejects.toThrow('disk_full');
+		await expect(service.saveDraft(draft.id, onSave(fourth), owner)).rejects.toThrow('disk_full');
 		await service.deleteDraft(draft.id, undefined);
 		await service.lockPeriods(
 			{ months: ['2026-09'], parts: ['sales'], state: 'closed_for_staff', reason: 'September done' },

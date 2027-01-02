@@ -17,20 +17,20 @@ const STATUSES = ['unmatched', 'suggested', 'accepted', 'rejected'] as const;
 
 /** Bank statements in MongoDB (`bankLayouts`, `bankLines`, `bankImports`). */
 export class MongoBankStatementRepository implements BankStatementRepository {
-	async layouts(): Promise<BankLayout[]> {
-		const docs = await BankLayoutModel.find({}).sort({ name: 1 }).lean<AggregateDoc[]>().exec();
+	async layouts(context?: TransactionContext): Promise<BankLayout[]> {
+		const docs = await BankLayoutModel.find({})
+			.sort({ name: 1 })
+			.session(sessionFrom(context) ?? null)
+			.lean<AggregateDoc[]>()
+			.exec();
 		return docs.map((doc) => BankLayout.parse(withId(doc)));
 	}
 
-	async saveLayout(layout: BankLayout): Promise<void> {
-		await BankLayoutModel.replaceOne({ _id: layout.id }, docOf(layout), { upsert: true }).exec();
-	}
-
-	async keysIn(bankAccountId: string, keys: readonly string[]): Promise<Set<string>> {
-		const docs = await BankLineModel.find({ bankAccountId, key: { $in: [...keys] } }, { key: 1 })
-			.lean<Array<{ key: string }>>()
-			.exec();
-		return new Set(docs.map((d) => d.key));
+	async saveLayout(layout: BankLayout, context?: TransactionContext): Promise<void> {
+		await BankLayoutModel.replaceOne({ _id: layout.id }, docOf(layout), {
+			upsert: true,
+			session: sessionFrom(context),
+		}).exec();
 	}
 
 	async insertLines(lines: readonly BankLine[], context?: TransactionContext): Promise<void> {
@@ -74,13 +74,21 @@ export class MongoBankStatementRepository implements BankStatementRepository {
 		return Object.fromEntries(rows.map((r) => [r._id, { lastDate: r.lastDate, toMatch: r.toMatch }]));
 	}
 
-	async rules(): Promise<MatchRule[]> {
-		const docs = await BankMatchRuleModel.find({}).sort({ order: 1 }).lean<AggregateDoc[]>().exec();
+	async rules(context?: TransactionContext): Promise<MatchRule[]> {
+		// Two added at the same moment may have one place: the id says which is tried first, the same way every time.
+		const docs = await BankMatchRuleModel.find({})
+			.sort({ order: 1, _id: 1 })
+			.session(sessionFrom(context) ?? null)
+			.lean<AggregateDoc[]>()
+			.exec();
 		return docs.map((doc) => MatchRule.parse(withId(doc)));
 	}
 
-	async saveRule(rule: MatchRule): Promise<void> {
-		await BankMatchRuleModel.replaceOne({ _id: rule.id }, docOf(rule), { upsert: true }).exec();
+	async saveRule(rule: MatchRule, context?: TransactionContext): Promise<void> {
+		await BankMatchRuleModel.replaceOne({ _id: rule.id }, docOf(rule), {
+			upsert: true,
+			session: sessionFrom(context),
+		}).exec();
 	}
 
 	async line(id: string, context?: TransactionContext): Promise<BankLine | null> {
@@ -95,8 +103,10 @@ export class MongoBankStatementRepository implements BankStatementRepository {
 		await BankLineModel.replaceOne({ _id: line.id }, docOf(line), { session: sessionFrom(context) }).exec();
 	}
 
-	async removeLine(id: string): Promise<void> {
-		await BankLineModel.deleteOne({ _id: id }).exec();
+	async removeLine(id: string, context?: TransactionContext): Promise<boolean> {
+		const session = sessionFrom(context);
+		const removed = await BankLineModel.deleteOne({ _id: id, status: { $ne: 'accepted' } }, { session }).exec();
+		return removed.deletedCount === 1;
 	}
 
 	async inPeriod(bankAccountId: string, from: string, to: string, open = false): Promise<BankLine[]> {
@@ -146,6 +156,26 @@ export class MongoBankStatementRepository implements BankStatementRepository {
 			status: { $in: [...statuses] },
 		}).exec();
 		return new Set(ids.map(String));
+	}
+
+	async heldByAnother(
+		line: Pick<BankLine, 'id' | 'bankAccountId'>,
+		voucherIds: readonly string[],
+		context: TransactionContext,
+	): Promise<boolean> {
+		const held = await BankLineModel.findOne(
+			{
+				bankAccountId: line.bankAccountId,
+				'match.voucherIds': { $in: [...voucherIds] },
+				status: 'accepted',
+				_id: { $ne: line.id },
+			},
+			{ _id: 1 },
+			{ session: sessionFrom(context) },
+		)
+			.lean()
+			.exec();
+		return !!held;
 	}
 
 	async acceptedDays(voucherIds: readonly string[]): Promise<Map<string, string>> {

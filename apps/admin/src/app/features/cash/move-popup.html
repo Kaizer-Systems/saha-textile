@@ -13,38 +13,51 @@
 			<label
 				class="form-label-title"
 				for="move_kind"
+				id="move_kind_label"
 			>
 				{{ 'cash_move_what' | transloco }}
 			</label>
-			<select
-				class="form-select"
+			<select2
+				class="custom-select keep-case"
 				id="move_kind"
-				[ngModel]="kind()"
-				(ngModelChange)="setKind($event)"
+				ariaLabelledby="move_kind_label"
+				[value]="kind()"
+				(update)="setKind($any($event.value))"
 			>
 				@for (k of kinds; track k) {
-				<option [value]="k">{{ 'cash_move_' + k | transloco }}</option>
+				<ng-option
+					[value]="k"
+					[label]="'cash_move_' + k | transloco"
+				/>
 				}
-			</select>
+			</select2>
 		</div>
 		<div class="col-md-6">
 			<label
 				class="form-label-title"
 				for="move_to"
+				id="move_to_label"
 			>
 				{{ (kind() === 'box_move' ? 'cash_move_to_box' : 'cash_move_bank') | transloco }}
 			</label>
-			<select
-				class="form-select"
+			<select2
+				class="custom-select keep-case"
 				id="move_to"
-				[ngModel]="to()"
-				(ngModelChange)="to.set($event)"
+				ariaLabelledby="move_to_label"
+				[value]="to()"
+				(update)="to.set($any($event.value))"
 			>
-				<option value="">—</option>
+				<ng-option
+					value=""
+					label="—"
+				/>
 				@for (t of targets(); track t.id) {
-				<option [value]="t.id">{{ t.name }}</option>
+				<ng-option
+					[value]="t.id"
+					[label]="t.name"
+				/>
 				}
-			</select>
+			</select2>
 		</div>
 		<div class="col-md-4">
 			<label

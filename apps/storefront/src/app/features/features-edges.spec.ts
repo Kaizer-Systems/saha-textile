@@ -12,14 +12,9 @@ import { ProductService } from '@data-access/services/product.service';
 import { Home } from './home/home';
 import { StaticPage } from './page/static-page/static-page';
 import { type ResolvedPageSectionView, sectionClasses } from './page-builder/page-builder.types';
-import { Blog } from './themes/widgets/blog/blog';
 
 const page = signal<unknown>(undefined);
-const blogs = signal<unknown>(undefined);
 vi.mock('@data-access/queries/page.queries', () => ({ injectStaticPageQuery: () => ({ data: page }) }));
-vi.mock('@data-access/queries/blog.queries', () => ({
-	injectBlogsQuery: () => ({ data: blogs, isPending: () => false }),
-}));
 vi.mock('@data-access/queries/banner.queries', () => ({ injectBannersQuery: () => ({ data: signal(undefined) }) }));
 vi.mock('@data-access/queries/page-layout.queries', () => ({
 	injectPageLayoutQuery: () => ({ data: signal(undefined) }),
@@ -78,16 +73,5 @@ describe('StaticPage before its date', () => {
 		expect(view.updatedAt()).toBeNull();
 		page.set({ title: 'Terms', content: '' });
 		expect(view.updatedAt()).toBeNull();
-	});
-});
-
-describe('the blog row without chosen posts', () => {
-	it('shows every live post when the section names none', () => {
-		TestBed.resetTestingModule();
-		TestBed.overrideComponent(Blog, { set: { imports: [], template: '' } });
-		const fixture = TestBed.createComponent(Blog);
-		fixture.componentRef.setInput('blogIds', undefined);
-		blogs.set({ data: [{ id: 'a' }, { id: 'b' }] });
-		expect(fixture.componentInstance.blogs()).toEqual([{ id: 'a' }, { id: 'b' }]);
 	});
 });

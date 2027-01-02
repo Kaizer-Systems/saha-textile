@@ -1,8 +1,9 @@
-import { JournalVoucher, type Ledger } from '@saha-textile/contracts';
-import { StaleRevisionError, EVERY_PLACE } from '@saha-textile/core-domain';
+import { JournalVoucher, type Ledger, type PeriodLock } from '@saha-textile/contracts';
+import { StaleRevisionError, EVERY_PLACE, type TransactionContext } from '@saha-textile/core-domain';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { connectMongo, disconnectMongo } from '../src/connection';
+import { ROWS_AT_A_TIME } from '../src/insert-in-groups';
 import {
 	AccountGroupModel,
 	DocumentLockModel,
@@ -44,6 +45,8 @@ describe.skipIf(!hasMongoEnv())('general ledger persistence (integration, rs0)',
 		TaxInvoiceModel,
 	];
 	const wipe = () => Promise.all(models.map((m) => m.deleteMany({})));
+	const inStep = <T>(work: (context: TransactionContext) => Promise<T>) =>
+		new MongoTransactionManager().withTransaction(work);
 	const ledger = (id: string, systemKey: string | null): Ledger => ({
 		id,
 		systemKey,
@@ -102,15 +105,101 @@ describe.skipIf(!hasMongoEnv())('general ledger persistence (integration, rs0)',
 			],
 			ledgers: [ledger('cash', 'cash'), ledger('rent', null)],
 		};
-		expect(await repo.seedChart(chart)).toBe(true);
+		// A server that stops between the groups and their ledgers leaves neither: the next start seeds both.
+		vi.spyOn(LedgerModel, 'insertMany').mockRejectedValueOnce(new Error('the server stopped') as never);
+		await expect(repo.seedChart(chart)).rejects.toThrow('the server stopped');
+		expect(await repo.chart()).toEqual({ groups: [], ledgers: [] });
+		// Two servers that start together write it once.
+		const wrote = await Promise.all([repo.seedChart(chart), repo.seedChart(chart)]);
+		expect(wrote.sort()).toEqual([false, true]);
 		expect(await repo.seedChart(chart)).toBe(false);
+		// Asked for in a step that is undone, it stays: the service asks once.
+		await Promise.all([AccountGroupModel.deleteMany({}), LedgerModel.deleteMany({})]);
+		const undone = inStep(async () => {
+			expect(await repo.seedChart(chart)).toBe(true);
+			throw new Error('refused');
+		});
+		await expect(undone).rejects.toThrow('refused');
 		expect((await repo.chart()).ledgers.map((l) => l.id).sort()).toEqual(['cash', 'rent']);
 		// Roles (accounts templates T1) are kept with the books.
 		expect((await repo.chart()).groups[0]?.roles).toEqual(['cash_in_hand']);
 		expect((await repo.chart()).ledgers.find((l) => l.id === 'cash')?.roles).toEqual(['cash']);
 		const renamed = { ...ledger('rent', null), name: 'Shop rent', updatedAt: '2026-11-23T11:00:00.000Z' };
-		await repo.saveLedger(renamed, at);
-		await expect(repo.saveLedger({ ...renamed, name: 'Again' }, at)).rejects.toBeInstanceOf(StaleRevisionError);
+		await inStep((context) => repo.changeLedger(renamed, at, context));
+		await expect(
+			inStep((context) => repo.changeLedger({ ...renamed, name: 'Again' }, at, context)),
+		).rejects.toBeInstanceOf(StaleRevisionError);
+	});
+
+	it('adds many ledgers in one go with the step they are made for, or none of them', async () => {
+		const tx = new MongoTransactionManager();
+		const many = ['tea', 'loan', 'van'].map((id) => ledger(id, null));
+		const standing = async () => (await repo.chart()).ledgers.filter((l) => many.some((m) => m.id === l.id));
+		await expect(
+			tx.withTransaction(async (context) => {
+				await repo.addLedgers(many, context);
+				// Nobody else sees them before the step is saved, the chart included; the step itself does.
+				expect(await standing()).toEqual([]);
+				const inStep = await repo.ledgersIn(['g_cash'], context);
+				expect(inStep).toEqual(expect.arrayContaining(many));
+				expect(await repo.ledgersIn(['g_other'], context)).toEqual([]);
+				expect(await repo.ledgersOf(['van', 'tea', 'none'], context)).toEqual([many[0], many[2]]);
+				throw new Error('journal_refused');
+			}),
+		).rejects.toThrow('journal_refused');
+		expect(await standing()).toEqual([]);
+		await tx.withTransaction((context) => repo.addLedgers(many, context));
+		expect(await standing()).toEqual(expect.arrayContaining(many));
+		expect(await standing()).toHaveLength(3);
+		await LedgerModel.deleteMany({ _id: { $in: many.map((l) => l.id) } });
+	});
+
+	it('adds and changes a ledger and adds a group with the step they are part of, or not at all', async () => {
+		const add = (after: () => void) =>
+			inStep(async (context) => {
+				await repo.addLedger(ledger('till', null), context);
+				after();
+			});
+		/** The till's name and the groups as they are saved, whatever step is running. */
+		const names = async () => {
+			const { ledgers, groups } = await repo.chart();
+			return [ledgers.filter((one) => one.id === 'till').map((one) => one.name), groups.map((one) => one.id)];
+		};
+		await expect(
+			add(() => {
+				throw new Error('entry_refused');
+			}),
+		).rejects.toThrow('entry_refused');
+		expect(await names()).toEqual([[], ['g_cash']]);
+		await add(() => undefined);
+		const group = (await repo.chart()).groups[0]!;
+		const step = (work: () => void) =>
+			inStep(async (context) => {
+				await repo.changeLedger({ ...ledger('till', null), name: 'Front till' }, at, context);
+				await repo.saveGroup({ ...group, id: 'g_tills', systemKey: null }, context);
+				// The step reads what it changed; read as saved, nothing is changed yet.
+				expect((await repo.ledgersIn(['g_cash'], context)).map((one) => one.name)).toContain('Front till');
+				expect(await names()).toEqual([['till'], ['g_cash']]);
+				const { groups, ledgers } = await repo.chartIn(context);
+				expect([groups.map((one) => one.id).sort(), ledgers.map((one) => one.name)]).toEqual([
+					['g_cash', 'g_tills'],
+					expect.arrayContaining(['Front till']),
+				]);
+				work();
+			});
+		await expect(
+			step(() => {
+				throw new Error('box_refused');
+			}),
+		).rejects.toThrow('box_refused');
+		expect(await names()).toEqual([['till'], ['g_cash']]);
+		await step(() => undefined);
+		expect(await names()).toEqual([['Front till'], ['g_cash', 'g_tills']]);
+		// Somebody else saved it since it was read: refused, and nothing of the step stays.
+		await expect(
+			inStep((context) => repo.changeLedger(ledger('till', null), '2026-04-01', context)),
+		).rejects.toBeInstanceOf(StaleRevisionError);
+		await Promise.all([LedgerModel.deleteOne({ _id: 'till' }), AccountGroupModel.deleteOne({ _id: 'g_tills' })]);
 	});
 
 	it('writes a voucher with its lines in one transaction and refuses a repeated key', async () => {
@@ -127,11 +216,50 @@ describe.skipIf(!hasMongoEnv())('general ledger persistence (integration, rs0)',
 		await expect(
 			tx.withTransaction(async (context) => {
 				await repo.insertVoucher(voucher('v9', 'key-nine-0009', '2026-11-06', 500), context);
+				// The step's own lines count in it.
+				expect(await repo.balanceBefore('rent', '2026-11-30', EVERY_PLACE, context)).toBe(1_500_500);
 				throw new Error('document_failed');
 			}),
 		).rejects.toThrow('document_failed');
 		expect(await JournalVoucherModel.exists({ _id: 'v9' })).toBeNull();
 		expect(await JournalLineModel.countDocuments({ voucherId: 'v9' })).toBe(0);
+	});
+
+	it('saves a voucher of very many lines a group after the other, and all of them with its step or none', async () => {
+		const tx = new MongoTransactionManager();
+		const small = voucher('v8', 'key-eight-0008', '2026-10-05', 100);
+		const long = {
+			...small,
+			lines: Array.from({ length: 2 * ROWS_AT_A_TIME + 2 }, (_, at) => ({
+				...(small.lines[at % 2] as JournalVoucher['lines'][number]),
+				narration: `Line ${at}`,
+			})),
+		};
+		const saves = vi.spyOn(JournalLineModel, 'insertMany');
+		const lines = () => JournalLineModel.find({ voucherId: 'v8' }).lean();
+		await expect(
+			tx.withTransaction(async (context) => {
+				await repo.insertVoucher(long, context);
+				throw new Error('document_failed');
+			}),
+		).rejects.toThrow('document_failed');
+		expect(await lines()).toEqual([]);
+		await tx.withTransaction((context) => repo.insertVoucher(long, context));
+		expect(saves.mock.calls.map(([rows]) => (rows as unknown as unknown[]).length)).toEqual([
+			ROWS_AT_A_TIME,
+			ROWS_AT_A_TIME,
+			2,
+			ROWS_AT_A_TIME,
+			ROWS_AT_A_TIME,
+			2,
+		]);
+		saves.mockRestore();
+		// Each line has its place in the voucher as its id, whichever group it came in.
+		const narrations = new Map((await lines()).map((line) => [line._id, line['narration']]));
+		expect(narrations.size).toBe(long.lines.length);
+		expect(long.lines.every(({ narration }, at) => narrations.get(`v8:${at}`) === narration)).toBe(true);
+		await JournalLineModel.deleteMany({ voucherId: 'v8' });
+		await JournalVoucherModel.deleteOne({ _id: 'v8' });
 	});
 
 	it('reads balances, statement lines, the list and due reversals', async () => {
@@ -158,31 +286,32 @@ describe.skipIf(!hasMongoEnv())('general ledger persistence (integration, rs0)',
 		expect(await repo.balancesAt('2026-11-30', EVERY_PLACE)).toEqual({ rent: 1_750_000, cash: -1_750_000 });
 	});
 
-	it('keeps one lock per month and part', async () => {
+	it('keeps one lock per month and part, saved and read in the step that shuts it', async () => {
 		const locks = new MongoPeriodLockRepository();
-		await locks.save([
-			{
-				month: '2026-10',
-				part: 'sales',
-				state: 'closed_for_staff',
-				reason: 'October done',
-				by: 'adm_1',
-				at,
-				reopenedOn: null,
-			},
-		]);
-		await locks.save([
-			{
-				month: '2026-10',
-				part: 'sales',
-				state: 'locked',
-				reason: 'GSTR-1 filed',
-				by: 'adm_1',
-				at,
-				reopenedOn: null,
-			},
-		]);
+		const lock = (state: PeriodLock['state'], reason: string): PeriodLock => ({
+			month: '2026-10',
+			part: 'sales',
+			state,
+			reason,
+			by: 'adm_1',
+			at,
+			reopenedOn: null,
+		});
+		const save = (...rows: PeriodLock[]) =>
+			new MongoTransactionManager().withTransaction((context) => locks.save(rows, undefined, context));
+		await save(lock('closed_for_staff', 'October done'));
+		await save(lock('locked', 'GSTR-1 filed'));
+		await save();
 		expect(await locks.list()).toMatchObject([{ month: '2026-10', part: 'sales', state: 'locked' }]);
+		// A step sees its own rows; undone with the step, they were never there.
+		const undone = new MongoTransactionManager().withTransaction(async (context) => {
+			await locks.save([{ ...lock('locked', 'November done'), month: '2026-11' }], undefined, context);
+			expect((await locks.list(context)).map((row) => row.month)).toEqual(['2026-10', '2026-11']);
+			expect(await locks.list()).toHaveLength(2);
+			throw new Error('not kept');
+		});
+		await expect(undone).rejects.toThrow('not kept');
+		expect(await locks.list()).toHaveLength(1);
 	});
 
 	it('gives a document lock to one person, lets them keep it, and frees it when stale', async () => {
@@ -295,6 +424,19 @@ describe.skipIf(!hasMongoEnv())('general ledger persistence (integration, rs0)',
 		expect(await gst.list()).toMatchObject([{ arn: 'AA1911261234567', month: '2026-10' }]);
 	});
 
+	it('reads every return when one is kept with an ARN the portal never gives, that one too (SA-28)', async () => {
+		const gst = new MongoGstReturnRepository();
+		const [good] = await gst.list();
+		// Put there by hand, past the form's own check.
+		const odd = { ...good!, month: '2026-09', arn: 'seen on paper' };
+		await GstReturnModel.create([{ _id: 'reg_wb:GSTR-3B:2026-09', ...odd }]);
+		expect((await gst.list()).map(({ month, arn }) => [month, arn])).toEqual([
+			['2026-10', 'AA1911261234567'],
+			['2026-09', 'seen on paper'],
+		]);
+		expect(await gst.remove(odd)).toBe(true);
+	});
+
 	it('takes back only the filing named, and the second of two presses finds nothing', async () => {
 		const gst = new MongoGstReturnRepository();
 		const [filing] = await gst.list();
@@ -383,6 +525,13 @@ describe.skipIf(!hasMongoEnv())('general ledger persistence (integration, rs0)',
 		await invoices.linkShipment('ti_5', 'shp_5');
 		expect((await invoices.findByShipment('shp_5'))?.id).toBe('ti_5');
 		await expect(invoices.linkShipment('ti_5', 'shp_6')).rejects.toThrow('invoice_already_linked');
+		// Those of several parcels at once, for the rows of a courier's bill; the ones without a parcel are never among them.
+		const ofParcels = await invoices.findByShipments(['shp_1', 'shp_5', 'shp_none']);
+		expect(ofParcels.map((i) => [i.id, i.shipmentId]).sort()).toEqual([
+			['ti_1', 'shp_1'],
+			['ti_5', 'shp_5'],
+		]);
+		expect(await invoices.findByShipments([])).toEqual([]);
 	});
 
 	it('adds groups and new ledgers, and says why a write failed', async () => {
@@ -399,12 +548,15 @@ describe.skipIf(!hasMongoEnv())('general ledger persistence (integration, rs0)',
 			updatedAt: at,
 		});
 		expect((await repo.chart()).groups.map((g) => g.id)).toContain('g_bank');
-		await repo.saveLedger(ledger('hdfc', null), null);
-		await expect(repo.saveLedger(ledger('hdfc', null), null)).rejects.toBeInstanceOf(StaleRevisionError);
-		await expect(repo.saveLedger(ledger('ghost', null), at)).rejects.toBeInstanceOf(StaleRevisionError);
+		const add = (id: string) => inStep((context) => repo.addLedger(ledger(id, null), context));
+		await add('hdfc');
+		await expect(add('hdfc')).rejects.toBeInstanceOf(StaleRevisionError);
+		await expect(inStep((context) => repo.changeLedger(ledger('ghost', null), at, context))).rejects.toBeInstanceOf(
+			StaleRevisionError,
+		);
 		const boom = new Error('disk_full');
 		vi.spyOn(LedgerModel, 'create').mockRejectedValueOnce(boom as never);
-		await expect(repo.saveLedger(ledger('sbi', null), null)).rejects.toBe(boom);
+		await expect(add('sbi')).rejects.toBe(boom);
 		vi.spyOn(JournalVoucherModel, 'create').mockRejectedValueOnce(boom as never);
 		await expect(repo.insertVoucher(voucher('v7', 'key-seven-0007', '2026-11-07', 10))).rejects.toBe(boom);
 		await AccountGroupModel.deleteMany({});
@@ -459,7 +611,6 @@ describe.skipIf(!hasMongoEnv())('general ledger persistence (integration, rs0)',
 			['', 0, 0],
 			['From the voucher', 5, 0],
 		]);
-		await new MongoPeriodLockRepository().save([]);
 	});
 
 	it('takes over a lock, records a release asked for, and says when a lock vanished or failed', async () => {

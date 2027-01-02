@@ -3,11 +3,14 @@ title: Statutory returns and tax
 description: How payroll works out provident fund, ESI, professional tax, the labour welfare fund, gratuity and bonus, income tax under both regimes and the month's TDS, and the returns that follow - portal files, due days, marking filed, paying, and Form 16 Part B.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-26'
+last_verified: '2027-01-02'
 search_keywords: provident fund pf eps edli ecr esi esic professional tax labour welfare fund lwf gratuity provision statutory bonus code on wages income tax new regime old regime declaration proof hra 80c section 126 home loan tds 24q form 16 part b statutory returns due date challan trrn mark filed paid late contributions 36(1)(va) statutory dues tan
 source_of_truth:
     - packages/contracts/src/payroll.ts
     - packages/core-domain/src/payroll/payroll-rules.ts
+    - packages/core-domain/src/payroll/pf-shares.ts
+    - packages/core-domain/src/payroll/pension-scheme.ts
+    - packages/core-domain/src/templates/pf-wage-ceilings.ts
     - packages/core-domain/src/payroll/payroll-statutory.ts
     - packages/core-domain/src/payroll/state-rules.ts
     - packages/core-domain/src/payroll/income-tax.ts
@@ -59,37 +62,75 @@ When the law applies a scheme that is switched off (its headcount is reached, or
 
 ## Provident fund
 
-| Figure                     | Working                                                                                                  | Built-in      |
-| -------------------------- | -------------------------------------------------------------------------------------------------------- | ------------- |
-| PF wages                   | Basic and DA earned for the days paid; never under half the earned pay                                   |               |
-| Wage ceiling               | PF is worked on the PF wages up to the ceiling                                                           | ₹15,000       |
-| Employee's PF              | The PF rate on the capped wages, to the whole rupee                                                      | 12%           |
-| Employer's PF              | The same amount                                                                                          | 12%           |
-| Pension share (EPS)        | The pension rate on the capped wages, up to its cap; inside the employer's share                         | 8.33%, ₹1,250 |
-| EPF administration charges | A percentage of every member's capped wages together, at least the monthly minimum for the establishment | 0.5%, ₹500    |
-| EDLI                       | A percentage of the same wages                                                                           | 0.5%          |
+| Figure                     | Working                                                                                                  | Built-in                                            |
+| -------------------------- | -------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| PF wages                   | Basic and DA earned for the days paid; never under half the earned pay                                   |                                                     |
+| Wage ceiling               | PF is worked on the PF wages up to the ceiling                                                           | ₹25,000 from 17 September 2026, ₹15,000 before      |
+| Employee's PF              | The PF rate on the capped wages, to the whole rupee                                                      | 12%                                                 |
+| Employer's PF              | The same amount                                                                                          | 12%                                                 |
+| Pension share (EPS)        | The pension rate on the capped wages, up to its cap; inside the employer's share                         | 8.33%; ₹2,083 from 17 September 2026, ₹1,250 before |
+| EPF administration charges | A percentage of every member's capped wages together, at least the monthly minimum for the establishment | 0.5%, ₹500                                          |
+| EDLI                       | A percentage of the same wages                                                                           | 0.5%                                                |
 
 "Never under half the pay" is the Labour Codes' wage rule: when the heads left out of wages come to more than half the pay, the excess counts as wages. A rules version can switch PF onto the Code's own list of wage heads (`pfUsesCodeWages`, `wageHeads`) in place of Basic and DA.
 
 Arrears add their own PF wages to the month's. Extra-day pay is never in PF wages. Sales commission is in them only as the rules version says.
 
+### A month the ceiling changes in
+
+The ceiling rose on 17 September 2026 (S.O. 5109(E)), so September 2026 is worked in two parts, as the EPFO's [questions and answers](https://pmvbry-cdn.epfindia.gov.in/wp-content/uploads/2026/09/EPFO_Wage_Ceiling_FAQs.pdf) say: 1 to 16 September within ₹15,000 and 17 to 30 within ₹25,000, each by its days out of 30, in one return. On PF wages of ₹20,000 for the full month:
+
+| Step                         | Working                          | Amount     |
+| ---------------------------- | -------------------------------- | ---------- |
+| Capped wages                 | (15,000 × 16 + 20,000 × 14) ÷ 30 | ₹17,333.33 |
+| Employee's and employer's PF | 12% of ₹17,333.33                | ₹2,080     |
+| Pension share                | 8.33% of ₹17,333.33              | ₹1,444     |
+| The rest, to the fund        | 2,080 less 1,444                 | ₹636       |
+
+The cap on the pension share is shared by the same days. For someone who joined or left inside the month, the days are those they were employed: a person who joined on 20 September has the whole ₹25,000, one who left on 10 September the whole ₹15,000. One function works this out for the run, an edited payslip and its page (`pfShares`), and the parts come from the dated versions (`pfCeilingParts`).
+
+Somebody who isn't in the pension scheme ([The pension scheme's tick](./employees-and-pay.md#the-pension-schemes-tick)) has no pension share: the employer's PF is the same amount, all of it to the fund. On ₹20,000 in October 2026 that is ₹2,400, in place of ₹1,666 to the scheme and ₹734 to the fund.
+
+### The month the pension scheme ends in
+
+A person's last day in the pension scheme is the day they reach its age: 58, or 60 for somebody who has put the pension off. An age is reached on the day before the birthday, the general rule that professional tax and income tax count by too; somebody born on 29 February reaches it on 28 February. Both ages stand in the labour law rule set (`RS-LABOUR`: `pension_scheme_age_upto`, `pension_put_off_age_upto`), read for the month's last day. From the birthday the employer's whole share goes to the person's PF.
+
+The month of the birthday is worked by the days: the wages fall evenly on the days the person was employed, and the pension share is worked on those before the birthday. No official text says how that month is worked. This is the software's own reading, after the EPFO's way of splitting September 2026, and it is data: `pension_age_month` is `by_days`, and `whole_month` (the share for all of the month) or `none` (for none of it) in a newer version of the rule set change it without a change of code.
+
+Born on 10 January 1969, so 58 on 9 January 2027, with PF wages of ₹25,000, in January 2027:
+
+| Step                  | Working                                    | Amount    |
+| --------------------- | ------------------------------------------ | --------- |
+| Employer's PF         | 12% of ₹25,000                             | ₹3,000    |
+| Wages in the scheme   | 25,000 × 9 ÷ 31, the 1st to the 9th        | ₹7,258.06 |
+| Pension share         | 8.33% of ₹7,258.06, at most 2,083 × 9 ÷ 31 | ₹605      |
+| The rest, to the fund | 3,000 less 605                             | ₹2,395    |
+
+In December the pension share is ₹2,083, from February nothing. The person's own PF, their net pay and the company's cost are the same in all three months.
+
+The row keeps the last day in the scheme (`pensionTo`, null when no day of the month is in it) and the wages the share was worked on (`epsWagesPaise`). An edited payslip works by the same day. The run shows **Pension share to 9 Jan 2027** under the person's name, and the payslip names the day on its **Pension (EPS)** line. A person without a date of birth on record keeps the pension share. `pensionToOf` in `packages/core-domain/src/payroll/pension-scheme.ts` works out the day, `pfShares` the amounts.
+
+### What a row keeps
+
+Each row keeps the wages its PF was worked on (`pfBasePaise`). The payslip, the ECR file, the administration charges, EDLI and their share between locations name those, so a ceiling notified later never changes them. A row that keeps none was made before rows did; it is read with the version its run used (`rulesFrom`).
+
 The administration charges and EDLI are worked once for the run and kept on it (`pfAdminPaise`, `edliPaise`). They are part of the PF return's amount and of the employer's PF expense.
 
 **The ECR file** (`ECR-<month>.txt`) has one line per member who pays PF, the fields joined by `#~#`, amounts in whole rupees:
 
-| Field              | Value                                             |
-| ------------------ | ------------------------------------------------- |
-| UAN                | The employee's UAN                                |
-| Member name        | In capitals                                       |
-| Gross wages        | The month's gross                                 |
-| EPF wages          | The capped PF wages                               |
-| EPS wages          | The same, or 0 for a member with no pension share |
-| EDLI wages         | The capped PF wages                               |
-| EPF contribution   | The employee's PF                                 |
-| EPS contribution   | The pension share                                 |
-| EPF EPS difference | The employer's PF less the pension share          |
-| NCP days           | The days in the month less the paid days          |
-| Refund of advances | 0                                                 |
+| Field              | Value                                                                                                       |
+| ------------------ | ----------------------------------------------------------------------------------------------------------- |
+| UAN                | The employee's UAN                                                                                          |
+| Member name        | In capitals                                                                                                 |
+| Gross wages        | The month's gross                                                                                           |
+| EPF wages          | The capped PF wages                                                                                         |
+| EPS wages          | The same, 0 for a member with no pension share, or the wages of the days in the scheme in the month it ends |
+| EDLI wages         | The capped PF wages                                                                                         |
+| EPF contribution   | The employee's PF                                                                                           |
+| EPS contribution   | The pension share                                                                                           |
+| EPF EPS difference | The employer's PF less the pension share                                                                    |
+| NCP days           | The days in the month less the paid days                                                                    |
+| Refund of advances | 0                                                                                                           |
 
 ## ESI
 
@@ -158,7 +199,7 @@ The date of birth gives the old regime's age band (below 60, 60 to 79, 80 and ov
 
 For each person the run projects the financial year (`taxWorkingFor`):
 
-1. **Salary for the year**: what the earlier months of the year paid (the runs here, and the [pay from before the books start](./employees-and-pay.md#pay-from-before-the-books-start)), plus everything this month pays (arrears, extra-day pay and lines added to its payslip included), plus the year's bonus paid by the month's end, plus a full month's salary for each month left to March, or to the month the person leaves; plus an earlier employer's salary.
+1. **Salary for the year**: what the earlier months of the year paid (the runs here, a draft with the figures it holds now, and the [pay from before the books start](./employees-and-pay.md#pay-from-before-the-books-start)), plus everything this month pays (arrears, extra-day pay and lines added to its payslip included), plus the year's bonus paid by the month's end, plus a full month's salary for each month left to March, or to the month the person leaves; plus an earlier employer's salary.
 2. **The year's tax** on that salary, by the regime (`taxForYear`, below).
 3. **Already deducted**: the TDS of those earlier months, plus an earlier employer's.
 4. **This month's TDS**: the year's tax less what was deducted, over the months left with this one, to the whole rupee and never below nothing.
@@ -200,7 +241,7 @@ The row keeps the working the month used (`tax`): the regime, the year's salary,
 
 Posting a run credits the month's TDS to TDS payable: each payslip's TDS line and any **Tax adjustment** added to it ([a tax adjustment is income tax](./payroll-runs-and-payslips.md#editing-payslips)). The money is paid by challan on Accounts › TDS payable, which lists the posted runs' salary TDS beside the other deductions ([TDS payable and challans](../accounts/tds.md#tds-payable-and-challans)).
 
-The return of TDS on salary (24Q) is one per return period. The periods and the return's due day come from the TDS due-date rules (`RS-TDS-DUE`, its `TDS-RETURN` entries; see [Tax rule sets](../accounts/tax-rule-sets.md#rs-tds-due-tds-and-tan-due-dates)), read for the period's last month; with the rule set not installed, the returns list is refused with `tds_due_dates_not_installed`. A period's return is **Ready** once its last month is over. Its file (`24Q-<from>-to-<to>.csv`) lists, per person and month with TDS: PAN, Employee, Month, Paid on, Salary paid (with a bonus paid in the month) and TDS deducted.
+The return of TDS on salary is one per return period. What it is called follows the law in force for the period's last day (`RS-TDS-FORMS`): Form 138 from April 2026, Form 24Q before; the list shows it beside the return's name. The periods and the return's due day come from the TDS due-date rules (`RS-TDS-DUE`, its `TDS-RETURN` entries; see [Tax rule sets](../accounts/tax-rule-sets.md#rs-tds-due-tds-and-tan-due-dates)), read for the period's last month; with the rule set not installed, the returns list is refused with `tds_due_dates_not_installed`. A period's return is **Ready** once its last month is over. Its file (`Form-<form>-<from>-to-<to>.csv`, or `Salary-TDS-<from>-to-<to>.csv` while no entry names the form) lists, per person and month with TDS: PAN, Employee, Month, Paid on, Salary paid (with a bonus paid in the month) and TDS deducted.
 
 ## Form 16 Part B
 
@@ -214,7 +255,7 @@ The return of TDS on salary (24Q) is one per return period. The periods and the 
 - the TDS of each return period of the year, and an earlier employer's;
 - what is still payable, or was deducted above the tax.
 
-It is worked from the payroll as posted and the pay brought in from before the books start: every month's actual pay, and the year's tax as the last month's run works it. Part B names the deductor's TAN, so it is refused while the company has none (`form16_tan_missing`); a year whose last month is not posted is refused with `form16_not_ready` (404). Part A comes from the TRACES portal once the 24Q is filed; the two are given to the employee together.
+It is worked from the payroll as posted and the pay brought in from before the books start: every month's actual pay, and the year's tax as the last month's run works it. Part B names the deductor's TAN, so it is refused while the company has none (`form16_tan_missing`); a year whose last month is not posted is refused with `form16_not_ready` (404). Part A comes from the TRACES portal once the quarter's TDS return is filed; the two are given to the employee together.
 
 ## The returns
 
@@ -226,7 +267,7 @@ Payroll › Statutory returns lists every return that follows from a posted or p
 | ESI contribution (`esi`)    | Month           | Both ESI shares                                     | ESIC upload   |
 | Professional tax (`pt`)     | Month and State | The professional tax of the State's people          | Return data   |
 | Labour welfare fund (`lwf`) | Month and State | Both welfare fund shares of the State's people      | Return data   |
-| TDS on salary, 24Q (`tds`)  | Return period   | The TDS of the period's runs                        | FVU data      |
+| TDS on salary (`tds`)       | Return period   | The TDS of the period's runs                        | FVU data      |
 
 A monthly return with nothing to pay is left out. Each row shows what it is for, its due day, the amount, a link that downloads its file (`GET /admin/payroll/statutory/:kind/:period/file`, with `?state=` for a State's return) and its status:
 
@@ -244,13 +285,13 @@ A monthly return with nothing to pay is left out. Each row shows what it is for,
 | ESI                 | The rules' ESI due day of the following month    | The 15th          |
 | Professional tax    | The State set's due day of the following month   | West Bengal: 21st |
 | Labour welfare fund | The State set's due day of the following month   | West Bengal: 15th |
-| TDS on salary (24Q) | The day `RS-TDS-DUE` gives for the return period |                   |
+| TDS on salary       | The day `RS-TDS-DUE` gives for the return period |                   |
 
 A due day that the following month does not have falls on that month's last day.
 
 ### Marking a return filed
 
-**Mark filed** (`payroll.post`) asks for the portal's reference (TRRN, challan or acknowledgement number) and the day filed (`POST /admin/payroll/statutory/:kind/:period/filed`). That day is one from the last day the return covers (`date_before_event`) to today in India (`date_after_today`), and somebody without the Post vouchers permission may date it back only as far as the date rules let staff (`date_past_role_limit`). A return is marked once (`statutory_already_filed`, 409) and only when it is ready (`statutory_not_due_yet`). For professional tax and the welfare fund the State is named; a month with one State's return needs none, and a month with several refuses without it (`statutory_state_needed`).
+**Mark filed** (`payroll.post`) asks for the portal's reference (TRRN, challan or acknowledgement number) and the day filed (`POST /admin/payroll/statutory/:kind/:period/filed`). That day is one from the last day the return covers (`date_before_event`) to today in India (`date_after_today`), and somebody without the Post vouchers permission may date it back only as far as the date rules let staff (`date_past_role_limit`). A return is marked once (`statutory_already_filed`, 409) and only when it is ready (`statutory_not_due_yet`). For professional tax and the welfare fund the State is named; a month with one State's return needs none, and a month with several refuses without it (`statutory_state_needed`). The mark and its line in the audit trail (`payroll.statutory.filed`: who, the return, the day and the reference) are saved in one transaction.
 
 ### Paying a return
 
@@ -300,20 +341,22 @@ The **Paid late** tab of Payroll › Statutory returns shows the list for this f
 
 Routes are under `/admin/payroll`, admin audience, not tied to a location, except the statutory dues list.
 
-| Method | Path                               | Permission       | What it does                                               |
-| ------ | ---------------------------------- | ---------------- | ---------------------------------------------------------- |
-| GET    | `/schemes/:month`                  | `payroll.index`  | Which schemes apply in a month                             |
-| GET    | `/employees/:id/income-tax/:month` | `payroll.index`  | A person's year of income tax worked both ways             |
-| GET    | `/bonus/:year`                     | `payroll.index`  | The year's bonus per person                                |
-| POST   | `/bonus/:year/pay`                 | `payroll.post`   | Pay the year's bonus                                       |
-| GET    | `/employees/:id/form16`            | `payroll.index`  | The years a person's Form 16 Part B can be made for        |
-| GET    | `/employees/:id/form16/:year`      | `payroll.index`  | Form 16 Part B as a PDF                                    |
-| GET    | `/statutory`                       | `payroll.index`  | Every return, due and filed, by due day                    |
-| GET    | `/statutory/:kind/:period/file`    | `payroll.index`  | The file a portal takes for a return                       |
-| POST   | `/statutory/:kind/:period/filed`   | `payroll.post`   | Mark a return filed                                        |
-| POST   | `/statutory/:kind/:period/paid`    | `payroll.post`   | Record a challan that pays a return                        |
-| GET    | `/statutory/late`                  | `payroll.index`  | Employees' PF and ESI of a year with the day each was paid |
-| GET    | `/admin/accounts/statutory-dues`   | `accounts.index` | GST, TDS and payroll payments and returns falling due      |
+| Method | Path                                 | Permission       | What it does                                               |
+| ------ | ------------------------------------ | ---------------- | ---------------------------------------------------------- |
+| GET    | `/schemes/:month`                    | `payroll.index`  | Which schemes apply in a month                             |
+| GET    | `/employees/:id/income-tax/:month`   | `payroll.index`  | A person's year of income tax worked both ways             |
+| GET    | `/bonus/:year`                       | `payroll.index`  | The year's bonus per person                                |
+| POST   | `/bonus/:year/pay`                   | `payroll.post`   | Pay the year's bonus                                       |
+| POST   | `/bonus/:year/undo`                  | `payroll.post`   | Undo one payment of the year's bonus                       |
+| GET    | `/employees/:id/form16`              | `payroll.index`  | The years a person's Form 16 Part B can be made for        |
+| GET    | `/employees/:id/form16/:year`        | `payroll.index`  | Form 16 Part B as a PDF                                    |
+| GET    | `/statutory`                         | `payroll.index`  | Every return, due and filed, by due day                    |
+| GET    | `/statutory/:kind/:period/file`      | `payroll.index`  | The file a portal takes for a return                       |
+| POST   | `/statutory/:kind/:period/filed`     | `payroll.post`   | Mark a return filed                                        |
+| POST   | `/statutory/:kind/:period/paid`      | `payroll.post`   | Record a challan that pays a return                        |
+| POST   | `/statutory/:kind/:period/paid/undo` | `payroll.post`   | Undo a payment recorded wrongly                            |
+| GET    | `/statutory/late`                    | `payroll.index`  | Employees' PF and ESI of a year with the day each was paid |
+| GET    | `/admin/accounts/statutory-dues`     | `accounts.index` | GST, TDS and payroll payments and returns falling due      |
 
 Other refusals: `statutory_return_not_found` (404, no posted run gives that return), `payroll_not_posted` (a file asked for a month whose run is not posted), `employee_not_found` (404), `books_need_a_location`.
 
@@ -329,7 +372,7 @@ Records: `statutoryFilings` (one per return marked filed, with the State for pro
 ## Limitations
 
 - The statutory dues list (`GET /admin/accounts/statutory-dues`) is shown on Accounts › Reports › Statutory dues, not on a payroll page.
-- The salary TDS file is the return's data as CSV, for the person who prepares the 24Q in the tax department's utility. It is not the utility's own file.
+- The salary TDS file is the return's data as CSV, for the person who prepares the return in the tax department's utility. It is not the utility's own file.
 - Gratuity is provided, not paid: no route pays a leaver's gratuity or uses up the provision.
 - The form number printed on Form 16 Part B under the Income-tax Rules 2026 is not confirmed with the company's chartered accountant.
 - The returns list reads every posted run each time; it has no paging.

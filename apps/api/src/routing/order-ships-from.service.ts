@@ -42,6 +42,7 @@ import {
 import { codedRefusal } from '../common/coded-refusal';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { LocationsService } from '../locations/locations.service';
+import { OrderPictures } from '../orders/order-pictures';
 import { TransfersService } from '../transfers/transfers.service';
 import { OrderRoutingService } from './order-routing.service';
 
@@ -114,6 +115,8 @@ export class OrderShipsFromService {
 		@Optional()
 		@Inject(TAX_INVOICE_REPOSITORY)
 		private readonly invoices: Pick<TaxInvoiceRepository, 'listForOrder'> | null = null,
+		/** The pictures of the lines by their photos; the app always wires it: a missing provider stops the start. */
+		@Inject(OrderPictures) private readonly pictures: Pick<OrderPictures, 'today'> | null = null,
 	) {}
 
 	private async order(id: string): Promise<Order> {
@@ -123,7 +126,8 @@ export class OrderShipsFromService {
 	}
 
 	async view(orderId: string, principal: AuthenticatedPrincipal | undefined): Promise<ShipsFromView> {
-		const order = await this.order(orderId);
+		const stored = await this.order(orderId);
+		const order = (await this.pictures?.today(stored)) ?? stored;
 		const [all, scope, settings] = await Promise.all([
 			this.locationRepo.list(),
 			this.locations.scope(principal),
@@ -183,7 +187,7 @@ export class OrderShipsFromService {
 					lineId: line.lineId,
 					sku: line.sku,
 					title: line.title,
-					// The order line's own picture, read with the order at this request (nothing copied).
+					// The order line's own picture, looked up with the order at this request (nothing copied).
 					imageUrl: own.imageUrl ?? null,
 					quantity: line.quantity,
 					free: Object.fromEntries(ids.map((id) => [id, freeAt(line.variantId, id)])),
@@ -271,7 +275,7 @@ export class OrderShipsFromService {
 			],
 		};
 		try {
-			const done = await this.tx.withTransaction(async (context) => {
+			return await this.tx.withTransaction(async (context) => {
 				// The held pieces move with the order: released where they were kept, kept again where each line goes.
 				await this.stock.release(order, held, actor.id, context, at);
 				await this.stock.reserve(saved, held, actor.id, context, at);
@@ -303,11 +307,12 @@ export class OrderShipsFromService {
 					},
 					context,
 				);
+				// With the move: the transfer requests for its missing pieces (each its own record, named by the order). One
+				// that is refused leaves the order where it was.
+				for (const ask of asks)
+					await (this.transfers as Pick<TransfersService, 'request'>).request(ask, principal);
 				return result;
 			});
-			// After the order has moved: the transfer requests for its missing pieces (each its own record, named by the order).
-			for (const ask of asks) await (this.transfers as Pick<TransfersService, 'request'>).request(ask, principal);
-			return done;
 		} catch (error) {
 			if (error instanceof StaleRevisionError) throw new ConflictException(accountsRefusal('order_changed'));
 			throw error;

@@ -47,6 +47,15 @@ describe('shared admin route contracts', () => {
 		expect(LocationActiveWrite.safeParse({ active: 'false' }).success).toBe(false);
 		expect(LocationWrite.parse({ name: 'Store', shortCode: ' bRS ', stateCode: '19' }).shortCode).toBe('BRS');
 	});
+
+	it('takes the bank accounts turned with a location, and only those the person turned', () => {
+		const store = { name: 'Store', shortCode: 'BRS', stateCode: '19' };
+		const banks = { ticked: ['bank_1'], unticked: ['bank_2'] };
+		expect(LocationWrite.parse({ ...store, banks }).banks).toEqual(banks);
+		expect(LocationWrite.parse(store)).not.toHaveProperty('banks');
+		// Named by what was done to each: a list of those now ticked would go over somebody else's tick.
+		expect(LocationWrite.safeParse({ ...store, banks: { ticked: ['bank_1'] } }).success).toBe(false);
+	});
 });
 
 describe('catalogue draft and stock write constraints', () => {

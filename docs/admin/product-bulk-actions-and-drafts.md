@@ -4,7 +4,7 @@ wide: true
 description: Ticks that stay on every admin list, the product list's seven bulk actions (Go Live, Take off shop, Put on sale, Tags, Discontinue, Duplicate, Delete), the row's Status switch, Save as draft on the product form and the Products › Drafts screen.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-26'
+last_verified: '2027-01-02'
 source_of_truth:
     - packages/contracts/src/product-bulk.ts
     - packages/contracts/src/product-draft.ts
@@ -62,7 +62,7 @@ Each action asks first with a **dry run** — the same call with `dryRun: true`,
 | Put on sale   | `POST /admin/events/sale-products`            | `event.edit` (existing sale) or `event.create` (new sale) | See below.                                                                                                                                                                                                            |
 | Tags          | `tags`                                        | `product.edit`                                            | Puts tags on every ticked product and takes others off. See [Tags on many products](#tags-on-many-products).                                                                                                          |
 
-Every route takes up to 200 product ids. Each product is done on its own inside one request — one failing never stops the others — and every change writes an activity-log line (`catalog.product.take-off`, `catalog.product.duplicate`, `catalog.product.delete` and the go-live and discontinue lines).
+Every route takes up to 200 product ids. Each product is done on its own inside one request — one failing never stops the others — and every change writes an activity-log line (`catalog.product.take-off`, `catalog.product.duplicate`, `catalog.product.delete` and the go-live and discontinue lines). A copy leaves out a category or a tag that was deleted meanwhile.
 
 ## Put on sale
 
@@ -85,13 +85,14 @@ The whole change is refused when a tag named in **Put on** was deleted meanwhile
 
 **Save as draft** sits beside Save Product / Update Product on every tab. It keeps whatever is on the form — empty fields and mistakes included — and runs no checks. A draft is kept in its own collection (`productDrafts`), so the shop, search, sitemap, sales and stock never see it; nothing deletes it on a timer.
 
-A draft holds the form's own values, the text of every language-bound field in every language, and the lists beside the form (options, photos, FAQ, metre settings, shipping charges, bundle). `product-draft-state.ts` flattens two such snapshots into one value per field path (`raw.sku`, `raw.variations.<id>.price`, `text.name.bn`, `state.images`) to find what changed.
+A draft holds the form's own values, the text of every language-bound field in every language, and the lists beside the form (options, photos, FAQ, metre settings, shipping charges, bundle). `product-draft-state.ts` flattens two such snapshots into one value per field path (`raw.sku`, `raw.variations.<id>.price`, `text.name.bn`, `state.images`) to find what changed. Its save also lists the ids of every photo in the form (`assetIds`), so that Media knows each one is used.
 
 - **New product.** The address becomes `/product/create?draft=<id>`, so refreshing or bookmarking keeps it. Save Product runs every check, creates the product and removes the draft.
-- **Changes to an existing product** (live, off shop or not live yet). The draft keeps the whole form, a link to the product and the changed fields with their values when the draft began. The product is not touched. Changed fields get an amber outline and "Changed · was: …" under them; their tabs get an amber dot. **Update Product** runs every check and writes the product (which then differs only in the changed fields), then removes the draft. **Discard draft** throws the copy away. There is one draft of changes per product per person.
+- **Changes to an existing product** (live, off shop or not live yet). The draft keeps the whole form, a link to the product and the changed fields with their values when the draft began. The product is not touched. Changed fields get an amber outline and "Changed · was: …" under them; their tabs get an amber dot. **Update Product** runs every check and writes the product (which then differs only in the changed fields), then removes the draft. **Discard draft** throws the copy away and reads the product again; nothing can be saved until it is there. There is one draft of changes per product per person.
 - **When someone else saved the product after the draft began**, opening the draft lays its changed fields over the product as it is, and Update Product first asks, per field both changed, which value to keep ("Mine" / "Theirs"). Tags are never asked about: the ones the draft put on and took off are laid over the tags the product has by then, so both people's changes stay. The full checks still run after.
 - **Leaving with unsaved work** asks "Keep your work on this product?" — Leave without saving, Stay, or Save as draft and go. Closing the browser tab shows the browser's own "Leave site?" box.
 - Opening a product that has a draft says so: the person's own with Continue draft and Discard draft, a colleague's as a note. A draft is never applied without asking.
+- **A draft that can't be read** is not written over. When the one in the address can't be opened, an amber line with **Try again** stands in place of the form. When the product's drafts couldn't be read, **Save as draft** asks for them again: it keeps nothing while they can't be read, and an earlier draft of the person's own is shown before a new one can take its place.
 
 Rights: a new-product draft needs `product.create`, a draft of changes `product.edit` (checked by the API per draft); listing needs `product.index`. Saves and discards write `catalog.product-draft.save` and `catalog.product-draft.discard` audit lines. Deleting a product removes its drafts.
 

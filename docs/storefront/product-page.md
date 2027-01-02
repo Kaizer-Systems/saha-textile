@@ -4,7 +4,7 @@ wide: true
 description: How the shop's product page lays out its first screen on phones and laptops, the photo gallery, option looks and table, the measurement row, the buy bar and its sheets, and set pages with their piece rows, picks, optional pieces and set price.
 status: implemented
 audience: [beginner, frontend, backend]
-last_verified: '2026-12-26'
+last_verified: '2027-01-02'
 source_of_truth:
     - apps/storefront/src/app/features/shop/product-detail/product-detail.ts
     - apps/storefront/src/app/features/shop/product-detail/buy-box/buy-box.ts
@@ -16,6 +16,7 @@ source_of_truth:
     - apps/storefront/src/app/shared/ui/product-config/product-configurator/product-configurator.ts
     - apps/storefront/src/app/shared/ui/product-config/parts/variation-table/variation-table.ts
     - apps/storefront/src/app/shared/ui/product-config/parts/option-swatch/option-swatch.ts
+    - apps/storefront/src/app/shared/pipes/swatch-fill.pipe.ts
     - apps/storefront/src/app/shared/ui/product-config/parts/addon-group/addon-group.ts
     - apps/storefront/src/app/shared/ui/product-config/parts/addon-sheet/addon-sheet.ts
     - apps/storefront/src/app/shared/ui/product-config/parts/measurement-row/measurement-row.ts
@@ -80,6 +81,12 @@ Each option group draws in its look from Admin (`displayStyle`): the theme's loo
 Size V2 (a value with a second line, such as "M / Bust 36 in") and colour chip. One `.st-look` item serves all four;
 the list's modifier (`.st-look-rows`, `.st-look-sizes`) sets its shape. A sold-out value is crossed out and still
 opens Notify me.
+
+A colour circle shows one to four colours: two meet at a "/" line, three and four are equal slices (see
+[A value of several colours](../admin/attributes.md#a-value-of-several-colours)). The circle keeps its first colour as
+its background, and `swatchFill` lays the drawing of all of them over it as a background image. It is used wherever the
+page draws a colour: the swatches and chips of a variation (`variant-attributes`), of an add-on or a set's piece
+(`option-swatch`), and the lists of the buy bar.
 
 The option table marks the chosen row with a radio ring, greys sold-out rows with "Out of stock" in red, shows
 "Only N left" in amber at two or fewer, and labels the price column "Price (incl. taxes)".

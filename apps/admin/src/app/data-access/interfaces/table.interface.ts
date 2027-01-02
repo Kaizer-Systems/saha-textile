@@ -91,6 +91,11 @@ export interface ITableColumn {
 	align?: 'end';
 	/** What the column holds, which decides its width. */
 	holds: TableColumnKind;
+	/**
+	 * The page builds this column's cells as markup (`pill`, `nameLines`, a line under a number) from words it has escaped;
+	 * the table cleans them before it shows them. Left out, the cell's words show exactly as they were typed.
+	 */
+	html?: true;
 	/** The cell is a link that emits this action with the row, instead of opening the row ("6 products" on a tag). */
 	action?: string;
 	/** A `switch` column: the row field holding a translation key shown as a pill beside it. */

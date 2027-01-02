@@ -10,6 +10,7 @@ import { addChartItems } from '../src/ledger/chart-additions';
 
 const AT = '2026-12-26T06:00:00.000Z';
 const BEFORE = '2026-04-01T06:00:00.000Z';
+const STEP = { session: 'install' };
 
 const content = {
 	kind: 'chart',
@@ -43,20 +44,27 @@ const chart = {
 
 describe('adding what a chart template has and the books lack', () => {
 	it('adds the groups under their parents, the ledgers in them, and gives our own ledger the template’s role', async () => {
-		const saveGroup = vi.fn(async (_group: AccountGroup) => undefined);
-		const saveLedger = vi.fn(async (_ledger: Ledger, _before: string | null) => undefined);
-		const added = await addChartItems({ saveGroup, saveLedger } as never, content, chart, AT);
+		const saveGroup = vi.fn(async (_group: AccountGroup, _context: unknown) => undefined);
+		const addLedgers = vi.fn(async (_ledgers: readonly Ledger[], _context: unknown) => undefined);
+		const changeLedger = vi.fn(async (_ledger: Ledger, _before: string, _context: unknown) => undefined);
+		const books = { saveGroup, addLedgers, changeLedger };
+		const added = await addChartItems(books as never, content, chart, AT, STEP);
 		expect(added).toEqual(['Travel', 'Fares', 'Train fares']);
 		expect(saveGroup.mock.calls.map(([group]) => [group.id, group.parentId, group.order])).toEqual([
 			['grp_travel', 'grp_own', 1],
 			['grp_fares', 'grp_travel', 2],
 		]);
-		expect(saveLedger.mock.calls.map(([ledger, before]) => [ledger.id, ledger.groupId, before])).toEqual([
-			['led_train_fares', 'grp_fares', null],
-			// Ours is saved over the version it was read at, its name as we wrote it.
+		expect(addLedgers.mock.calls.map(([made]) => made.map(({ id, groupId }) => [id, groupId]))).toEqual([
+			[['led_train_fares', 'grp_fares']],
+		]);
+		// Ours is saved over the version it was read at, its name as we wrote it.
+		expect(changeLedger.mock.calls.map(([ledger, before]) => [ledger.id, ledger.groupId, before])).toEqual([
 			['led_own', 'grp_own', BEFORE],
 		]);
-		const own = saveLedger.mock.calls[1]?.[0];
+		// All of it with the step it is part of.
+		for (const save of [saveGroup, addLedgers, changeLedger])
+			for (const call of save.mock.calls as unknown[][]) expect(call.at(-1)).toBe(STEP);
+		const own = changeLedger.mock.calls[0]?.[0];
 		expect(own).toMatchObject({ name: ' postage ', updatedAt: AT });
 		expect(own?.roles).toEqual(expect.arrayContaining(['courier', 'postage']));
 	});

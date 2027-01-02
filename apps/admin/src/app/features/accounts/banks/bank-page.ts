@@ -15,6 +15,7 @@ import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { Pagination } from '@shared/ui/pagination/pagination';
 import { ACCOUNTS_PRESETS, PeriodPicker, type PeriodChoice } from '@shared/ui/period-picker/period-picker';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 
 import { drCr } from './banks-list';
 import { StatementImportPopup } from './statement-import-popup';
@@ -32,7 +33,7 @@ export type LineChip = (typeof LINE_CHIPS)[number];
  */
 @Component({
 	selector: 'app-bank-page',
-	imports: [PageWrapper, TranslocoModule, RouterLink, HasPermissionDirective, PeriodPicker, Pagination],
+	imports: [PageWrapper, TranslocoModule, RouterLink, HasPermissionDirective, PeriodPicker, Pagination, ReadFailed],
 	templateUrl: './bank-page.html',
 })
 export class BankPage {

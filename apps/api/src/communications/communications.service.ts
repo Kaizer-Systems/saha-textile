@@ -19,12 +19,14 @@ import {
 	communicationCellOn,
 	decideCommunicationChange,
 	isCommunicationCellLocked,
+	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
 import { AdminSecurityService } from '../auth/admin-security.service';
 import { domainRefusal } from '../auth/domain-refusal';
 import type { PasswordTry } from '../auth/known-device';
-import { AUDIT_LOG_REPOSITORY, COMMUNICATION_SWITCH_REPOSITORY } from '../infra/tokens';
+import { STEPS_BY_HAND } from '../infra/steps-by-hand';
+import { AUDIT_LOG_REPOSITORY, COMMUNICATION_SWITCH_REPOSITORY, TRANSACTION_MANAGER } from '../infra/tokens';
 
 /** English fallbacks; the admin page shows its own translated sentence for each code. */
 const REFUSALS: Readonly<Record<CommunicationChangeRefusal, string>> = {
@@ -51,6 +53,8 @@ export class CommunicationsService {
 		@Inject(COMMUNICATION_SWITCH_REPOSITORY) private readonly switches: CommunicationSwitchRepository,
 		@Inject(AUDIT_LOG_REPOSITORY) private readonly audit: AuditLogRepository,
 		private readonly security: AdminSecurityService,
+		/** Not optional where the app wires it. */
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort = STEPS_BY_HAND,
 	) {}
 
 	async view(): Promise<CommunicationSettingsResponse> {
@@ -92,14 +96,17 @@ export class CommunicationsService {
 		}
 		// Saving the state a cell already has writes nothing and records nothing.
 		if (decision.from !== body.on) {
-			await this.switches.save({
-				use: use.key,
-				channel: body.channel,
-				on: body.on,
-				updatedBy: actorUserId,
-				updatedAt: null,
+			const line = this.entry(actorUserId, use.key, body.channel, decision, body, by.requestId);
+			await this.transactions.withTransaction(async (context) => {
+				await this.switches.save({
+					use: use.key,
+					channel: body.channel,
+					on: body.on,
+					updatedBy: actorUserId,
+					updatedAt: null,
+				});
+				await this.audit.append(line, context);
 			});
-			await this.audit.append(this.entry(actorUserId, use.key, body.channel, decision, body, by.requestId));
 		}
 		return this.view();
 	}

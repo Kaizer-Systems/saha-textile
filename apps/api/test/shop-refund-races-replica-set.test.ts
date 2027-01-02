@@ -30,7 +30,7 @@ import {
 	type TransactionContext,
 	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
 import { AdminOrdersService } from '../src/admin-orders/admin-orders.service';
@@ -212,6 +212,8 @@ describe.skipIf(!hasMongoEnv())('the shop’s refund, the re-ask and a lost disp
 	let books: Map<string, unknown>;
 	let numbers: number;
 	let told: string[];
+	/** Written down to be told, in the steps that were saved or begun. */
+	let waiting: string[];
 
 	/** One API copy on the shared database; `tx` lets a test stand between a read and its transaction. */
 	function copy(tx: TransactionManagerPort = new MongoTransactionManager()) {
@@ -340,7 +342,10 @@ describe.skipIf(!hasMongoEnv())('the shop’s refund, the re-ask and a lost disp
 			{ recordUse: async () => undefined } as never,
 			{ getSettings: async () => null } as never,
 			new MongoTransactionManager(),
-			{ send: async (_order: Order, templates: string[]) => void told.push(...templates) } as never,
+			{
+				wait: async (_order: Order, templates: string[]) => void waiting.push(...templates),
+				send: async (_order: Order, templates: string[]) => void told.push(...templates),
+			} as never,
 			null,
 			refunds,
 		);
@@ -358,8 +363,9 @@ describe.skipIf(!hasMongoEnv())('the shop’s refund, the re-ask and a lost disp
 			tx,
 			ledger as never,
 			{
-				listForOrder: async () => [],
-				hold: async () => 0,
+				holdFor: async () => 0,
+				heldFor: async () => 0,
+				settleHolds: async () => undefined,
 				release: async () => undefined,
 				move: async () => undefined,
 			} as never,
@@ -393,7 +399,7 @@ describe.skipIf(!hasMongoEnv())('the shop’s refund, the re-ask and a lost disp
 		shelf = { sold: ['a'], onKeep: async () => undefined };
 		books = new Map();
 		numbers = 0;
-		told = [];
+		[told, waiting] = [[], []];
 	});
 
 	afterAll(async () => {
@@ -433,6 +439,7 @@ describe.skipIf(!hasMongoEnv())('the shop’s refund, the re-ask and a lost disp
 			soldOutLineIds: ['a'],
 		});
 		expect(told).toEqual(['order_refunded_sold_out']);
+		expect(new Set(waiting)).toEqual(new Set(told));
 		// The same answer again, later: the attempt is settled, nothing more is asked or made.
 		await copy().shop.settle((await attempts.findById(ATTEMPT_ID)) as PaymentAttempt, undefined, minutesLater(5));
 		expect(gateway.asked).toBe(1);
@@ -510,6 +517,33 @@ describe.skipIf(!hasMongoEnv())('the shop’s refund, the re-ask and a lost disp
 		expect(order.balance).toMatchObject({ paidINR: 5_550, refundedINR: 5_550, dueINR: 0 });
 		expect(await payments.findById('pay_gw')).toMatchObject({ state: 'refunded', refundClaimedINR: 5_550 });
 		expect(told).toEqual(['order_refunded_sold_out']);
+	});
+
+	it('a server that stops between recording the payment and its refund: with every piece free again the order goes ahead, paid once', async () => {
+		await orders.create(makeOrder(), null);
+		await attempts.save(makeAttempt());
+		const stopped = copy();
+		vi.spyOn(stopped.shop as unknown as { voucherWithin: () => Promise<never> }, 'voucherWithin').mockRejectedValue(
+			new Error('the server stopped'),
+		);
+		await expect(stopped.shop.settle(makeAttempt(), undefined, NOW)).rejects.toThrow('the server stopped');
+		expect(await payments.listByOrder('ord_1')).toMatchObject([{ state: 'received', amountINR: 5_550 }]);
+		expect(await stored()).toMatchObject({
+			status: 'awaiting_payment',
+			paymentReview: { reason: 'refundVoucherNotMade' },
+		});
+
+		shelf.sold = [];
+		const results = await raceAtOnce(2, () => copy().shop.settle(makeAttempt(), undefined, NOW));
+		expect(results.filter((result) => result.ok)).toHaveLength(2);
+		const order = await stored();
+		expect(order).toMatchObject({ status: 'placed', paymentReview: null });
+		expect(order.lines.map((line) => line.held)).toEqual([true]);
+		expect(order.balance).toMatchObject({ paidINR: 5_550, dueINR: 0 });
+		expect(order.history.filter((entry) => entry.kind === 'payment')).toHaveLength(1);
+		expect(await payments.listByOrder('ord_1')).toHaveLength(1);
+		expect(await attempts.findById(ATTEMPT_ID)).toMatchObject({ state: 'captured', refund: null });
+		expect([await allVouchers(), gateway.asked]).toEqual([[], 0]);
 	});
 
 	it('"duplicate" from a gateway whose refund list holds none is never read as refunded; the re-ask, by two copies at once, answers it once', async () => {

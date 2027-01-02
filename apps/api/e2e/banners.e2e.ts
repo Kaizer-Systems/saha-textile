@@ -84,23 +84,26 @@ async function main(): Promise<void> {
 		if (process.argv.includes('--clean')) return void (await clean());
 		const desktop = await art(2880, 864, 'DESKTOP 10:3', [65, 115, 148]);
 		const phone = await art(1080, 1350, 'PHONE 4:5', [150, 40, 60]);
-		await content.upsert({
-			ownerType: 'home',
-			ownerId: null,
-			position: 'hero',
-			slot: 'main',
-			images: { desktop, tablet: null, phone },
-			containsText: false,
-			localeImages: {},
-			heading: { en: 'The festive edit', bn: 'উৎসবের কালেকশন' },
-			subheading: { en: 'New arrivals', bn: 'নতুন এসেছে' },
-			ctaLabel: { en: 'Shop now', bn: 'Acheter' },
-			link: { href: '/collections', external: false },
-			alt: { en: 'Festive saree collection', bn: 'উৎসবের শাড়ির কালেকশন' },
-			status: 'active',
-			startsAt: null,
-			endsAt: null,
-		});
+		await content.upsert(
+			{
+				ownerType: 'home',
+				ownerId: null,
+				position: 'hero',
+				slot: 'main',
+				images: { desktop, tablet: null, phone },
+				containsText: false,
+				localeImages: {},
+				heading: { en: 'The festive edit', bn: 'উৎসবের কালেকশন' },
+				subheading: { en: 'New arrivals', bn: 'নতুন এসেছে' },
+				ctaLabel: { en: 'Shop now', bn: 'Acheter' },
+				link: { href: '/collections', external: false },
+				alt: { en: 'Festive saree collection', bn: 'উৎসবের শাড়ির কালেকশন' },
+				status: 'active',
+				startsAt: null,
+				endsAt: null,
+			},
+			null,
+		);
 		const read = await content.storefront({ ownerType: 'home', locale: 'bn' });
 		const hero = read.banners.find((banner) => banner.key === 'home:-:hero:main');
 		console.log(

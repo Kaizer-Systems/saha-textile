@@ -47,7 +47,7 @@ class MemoryCompany implements CompanyRepository {
 	}
 }
 
-const shop = { get: async () => null, save: async () => undefined } as never;
+const shop = { get: async () => null, save: async () => undefined, nameHome: async () => undefined } as never;
 const books = { booksSetUp: async () => false, ruleSetEntries: async () => [] } as never;
 const GSTIN = `19AAPFU0939F1Z${gstinCheckCharacter('19AAPFU0939F1Z')}`;
 const terms = {
@@ -114,6 +114,7 @@ describe('the company’s own edit log (F1)', () => {
 			true,
 			() => added.id,
 			'usr_ca',
+			added.updatedAt,
 		);
 		expect(rows[1]).toMatchObject({ actorUserId: 'usr_ca' });
 		expect(rows[1]?.diffs.map((d) => d.field)).toEqual(['tradeName']);
@@ -144,7 +145,8 @@ describe('Settings › Features: what uses each switch (J3)', () => {
 		expect((await routes.features()).rows.every((r) => r.inUse === 0)).toBe(true);
 		const write = { gstin: GSTIN, legalName: '', tradeName: '', terms, active: true };
 		const added = await routes.addRegistration(write, owner);
-		await routes.saveRegistration(added.id, { ...write, legalName: 'Saha Textile' }, owner);
+		const change = { ...write, legalName: 'Saha Textile', expectedUpdatedAt: added.updatedAt };
+		await routes.saveRegistration(added.id, change, owner);
 		expect(rows.map((r) => [r.action, r.actorUserId])).toEqual([
 			['company.registration.save', 'usr_owner'],
 			['company.registration.save', 'usr_owner'],

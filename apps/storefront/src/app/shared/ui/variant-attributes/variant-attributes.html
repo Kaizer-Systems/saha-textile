@@ -66,6 +66,7 @@
 			type="button"
 			(click)="setVariant(product.variations, value)"
 			[style.background-color]="value.hex_color"
+			[style.background-image]="value.hex_color | swatchFill: value.more_hex_colors"
 			[attr.aria-label]="
 				soldOutAttributesIds.includes(value.id) ? value.value + ', ' + ('out_of_stock' | transloco) : value.value
 			"
@@ -100,6 +101,7 @@
 			<span
 				class="st-look-dot"
 				[style.background-color]="value.hex_color"
+				[style.background-image]="value.hex_color | swatchFill: value.more_hex_colors"
 			></span>
 			} @else if (attribute.style !== 'size_v2') {
 			<img

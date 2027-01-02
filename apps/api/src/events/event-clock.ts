@@ -1,12 +1,14 @@
 import { randomUUID } from 'node:crypto';
 
 import { Inject, Injectable, Logger, type OnModuleInit, Optional } from '@nestjs/common';
-import type { AuditLog, Product, SaleRecord, ShopEvent } from '@saha-textile/contracts';
+import type { AuditLog, LaunchList, LaunchReport, Product, SaleRecord, ShopEvent } from '@saha-textile/contracts';
 import {
 	type AuditLogRepository,
 	type OrderRepository,
 	type ProductRepository,
 	type ShopEventRepository,
+	type TransactionContext,
+	type TransactionManagerPort,
 	dueTransition,
 	nextBoundary,
 	saleRecordOf,
@@ -23,6 +25,7 @@ import {
 	PRODUCT_REPOSITORY,
 	SALE_PRICE_BOOK,
 	SHOP_EVENT_REPOSITORY,
+	TRANSACTION_MANAGER,
 } from '../infra/tokens';
 import { EventCatalog } from './event-catalog';
 import type { SalePriceBook } from './sale-price-book';
@@ -31,6 +34,12 @@ import type { SalePriceBook } from './sale-price-book';
 export const EVENT_SWEEP_MS = 60_000;
 /** The clock's lease: one copy runs it at a time; a copy that stops lets it lapse after this. */
 export const EVENT_CLOCK_LEASE_MS = 2 * EVENT_SWEEP_MS;
+
+/** How many of a launch's picked products are read at a time. */
+const PAGE = 200;
+
+/** Thrown in the step that puts a launch's product live: the launch is over, or another server has put it live. */
+class LaunchItemTaken extends Error {}
 
 /**
  * Starts and ends events on time.
@@ -41,6 +50,9 @@ export const EVENT_CLOCK_LEASE_MS = 2 * EVENT_SWEEP_MS;
  * `live → ended`), so a pass that overlaps another (an admin change, a lapsed lease) runs it once.
  * Sale prices themselves follow the clock in `SalePriceBook`; this only does what has to happen
  * once: launch items going live, search and listings re-read, the record.
+ *
+ * Copied value: a search entry holds its product's sale price. It follows a sale's start, end and change by the search
+ * change queue, asked for in the same transaction as the change, then sent at once.
  */
 @Injectable()
 export class EventClock implements OnModuleInit {
@@ -57,6 +69,8 @@ export class EventClock implements OnModuleInit {
 		@Optional() @Inject(AUDIT_LOG_REPOSITORY) private readonly audit: AuditLogRepository | null = null,
 		@Optional() @Inject(ScheduledJobs) private readonly jobs: ScheduledJobs | null = null,
 		@Optional() @Inject(StartupTasks) private readonly startup: StartupTasks | null = null,
+		/** Not optional where the app wires it. */
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort | null = null,
 	) {}
 
 	onModuleInit(): void {
@@ -115,6 +129,7 @@ export class EventClock implements OnModuleInit {
 			for (const event of await this.events.listPublished()) {
 				const due = dueTransition(event, now);
 				if (due === 'start') await this.start(event, now);
+				else if (due === 'go_on') await this.goOn(event, event.launchList as LaunchList);
 				else if (due === 'end') await this.end(event, now);
 				if (due) steps += 1;
 			}
@@ -133,99 +148,187 @@ export class EventClock implements OnModuleInit {
 			.sort((a, b) => a - b)[0];
 	}
 
+	/** Starts an event, once: only as this pass read it. One changed since (its start moved, say) is read by the next. */
 	async start(event: ShopEvent, now = new Date()): Promise<void> {
-		// Only the event as this pass read it: one changed since (its start moved, say) is read again by the next pass.
-		const won = await this.events.transition(
-			event.id,
-			'scheduled',
-			{ status: 'live', startedAt: now.toISOString() },
-			event.revision,
-		);
-		if (!won) return;
-		if (won.type === 'launch') {
-			const report = await this.runLaunch(won);
-			// The report alone: the items took their time, and the event may have been cancelled meanwhile.
-			await this.events.noteLaunch(won.id, report);
-			await this.record('event.launch.start', won.id, {
-				live: report.liveProductIds.length,
-				failed: report.failed.length,
-				skipped: report.skippedProductIds.length,
-			});
-		} else {
-			await this.book.refresh();
-			await this.reindex(this.book.productsIn(won.id));
-			await this.record('event.sale.start', won.id, { products: this.book.productsIn(won.id).length });
-		}
+		if (event.type === 'launch') return this.startLaunch(event, now);
+		const reached = await this.book.reachedBy(event);
+		const started = await this.step(async (context) => {
+			if (!(await this.begin(event, now))) return false;
+			await this.catalogService.askForSearch(reached);
+			await this.record('event.sale.start', event.id, { products: reached.length }, context);
+			return true;
+		});
+		if (!started) return;
+		await this.book.refresh();
+		await this.reindexSale(event.id, reached);
 	}
 
-	/** Each item checked again; one edited since Publish that now fails stays draft and is listed. */
-	private async runLaunch(event: ShopEvent) {
-		const report = {
-			liveProductIds: [] as string[],
-			liveCategoryIds: [] as string[],
-			skippedProductIds: [] as string[],
-			failed: [] as { productId: string; gaps: { field: string; locale: string | null }[] }[],
-		};
-		report.liveCategoryIds = await this.catalog.liveCategories(event.launch.categoryIds);
-		// One product may be picked alone, sit in a category and have a tag: it is tried, and reported, once.
-		for (const productId of new Set([...event.launch.productIds, ...(await this.draftsInGroups(event))])) {
+	private begin(event: ShopEvent, now: Date): Promise<ShopEvent | null> {
+		const patch = { status: 'live', startedAt: now.toISOString() } as const;
+		return this.events.transition(event.id, 'scheduled', patch, event.revision);
+	}
+
+	/**
+	 * A launch starts with its list of items and its categories on the shop menu, in one step. Its products take their
+	 * time, one after another; a server that stops meanwhile leaves the list, and the clock goes on with it (`goOn`).
+	 */
+	private async startLaunch(event: ShopEvent, now: Date): Promise<void> {
+		const list = await this.launchList(event);
+		const started = await this.step(async (context) => {
+			if (!(await this.begin(event, now))) return null;
+			const liveCategoryIds = await this.catalog.liveCategories(event.launch.categoryIds);
+			await this.record('event.launch.start', event.id, { products: list.productIds.length }, context);
+			return this.events.transition(event.id, 'live', {
+				launchList: { ...list, liveCategoryIds, liveProductIds: [] },
+			});
+		});
+		if (started?.launchList) await this.goOn(started, started.launchList);
+	}
+
+	/**
+	 * What the launch puts live, read once: the products picked alone, then those its categories hold and its tags are on
+	 * at this moment; one tagged later does not go live. One product may be all three: it is listed once.
+	 */
+	private async launchList(event: ShopEvent): Promise<Pick<LaunchList, 'productIds' | 'skippedProductIds'>> {
+		const held = new Set(event.launch.heldProductIds);
+		const picked = await this.picked(event.launch.productIds);
+		const inGroups = [
+			...(await this.catalog.inCategories(event.launch.categoryIds)),
+			...(await this.catalog.withTags(event.launch.tagIds)),
+		].filter((product) => !held.has(product.id));
+		const items = new Map<string, boolean>();
+		for (const product of [...picked, ...inGroups])
+			if (product.status !== 'discontinued') items.set(product.id, product.status === 'live');
+		const those = (live: boolean) => [...items].flatMap(([id, isLive]) => (isLive === live ? [id] : []));
+		return { productIds: those(false), skippedProductIds: those(true) };
+	}
+
+	/** The products picked one by one, in the order they were picked, read a page at a time. */
+	private async picked(ids: readonly string[]): Promise<Product[]> {
+		const found = new Map<string, Product>();
+		for (let from = 0; from < ids.length; from += PAGE) {
+			const part = ids.slice(from, from + PAGE);
+			const { items } = await this.products.list({
+				audience: 'admin',
+				ids: part,
+				page: 1,
+				pageSize: part.length,
+			});
+			for (const product of items) found.set(product.id, product);
+		}
+		return ids.flatMap((id) => found.get(id) ?? []);
+	}
+
+	/**
+	 * Goes through a launch's list and notes what it did. Safe to run again, and on two servers at once: each product is
+	 * noted on the launch in the step that puts it live (`noteLaunched`), so it goes live once, also when somebody takes
+	 * it off the shop meanwhile, and none goes live after a cancel. One put live or taken off by hand since the start
+	 * stays as it is. Each item is checked again; one edited since Publish that now fails stays draft and is listed.
+	 */
+	private async goOn(event: ShopEvent, list: LaunchList): Promise<void> {
+		const failed: LaunchReport['failed'] = [];
+		const skipped = [...list.skippedProductIds];
+		const alreadyLive = new Set(list.liveProductIds);
+		for (const productId of list.productIds) {
+			if (alreadyLive.has(productId)) continue;
 			const product = await this.products.findById(productId, 'admin');
 			if (!product || product.status === 'discontinued') continue;
 			if (product.status === 'live') {
-				report.skippedProductIds.push(productId);
+				skipped.push(productId);
 				continue;
 			}
+			const { liveAt, disabledAt } = product.lifecycle;
+			if ([liveAt, disabledAt].some((at) => at && event.startedAt && at >= event.startedAt)) continue;
 			try {
-				const result = await this.builder.goLive(productId, null);
-				if (result.live) report.liveProductIds.push(productId);
-				else report.failed.push({ productId, gaps: result.gaps });
+				const result = await this.builder.goLive(productId, null, async () => {
+					if (!(await this.events.noteLaunched(event.id, productId))) throw new LaunchItemTaken();
+				});
+				// Live, but by hand at this very moment, unless the launch noted it: the report tells the two apart.
+				if (result.live) skipped.push(productId);
+				else failed.push({ productId, gaps: result.gaps });
 			} catch (error) {
-				report.failed.push({ productId, gaps: [{ field: 'error', locale: null }] });
+				if (error instanceof LaunchItemTaken) {
+					if ((await this.events.findById(event.id))?.status === 'live') continue;
+					break;
+				}
+				failed.push({ productId, gaps: [{ field: 'error', locale: null }] });
 				this.logger.warn(
 					`Launch item ${productId} failed: ${error instanceof Error ? error.message : 'unknown'}`,
 				);
 			}
 		}
-		return report;
+		await this.step((context) => this.noteReport(event.id, { failed, skipped }, context));
 	}
 
-	/** What the launch's categories hold and its tags are on, at this moment: one tagged later does not go live. */
-	private async draftsInGroups(event: ShopEvent): Promise<string[]> {
-		const held = new Set(event.launch.heldProductIds);
-		const inCategories = await this.catalog.inCategories(event.launch.categoryIds);
-		return [...inCategories, ...(await this.catalog.withTags(event.launch.tagIds))]
-			.filter((product) => !held.has(product.id))
-			.map((product) => product.id);
+	/**
+	 * The report alone: the items took their time, and the event may have been cancelled meanwhile. What went live is read
+	 * from the launch itself, so it names those another server put live as well.
+	 */
+	private async noteReport(
+		eventId: string,
+		{ failed, skipped }: { failed: LaunchReport['failed']; skipped: readonly string[] },
+		context?: TransactionContext,
+	): Promise<void> {
+		const list = (await this.events.findById(eventId))?.launchList;
+		if (!list) return;
+		const isLive = new Set(list.liveProductIds);
+		const report: LaunchReport = {
+			liveProductIds: list.productIds.filter((id) => isLive.has(id)),
+			liveCategoryIds: list.liveCategoryIds,
+			skippedProductIds: skipped.filter((id) => !isLive.has(id)),
+			failed: failed.filter(({ productId }) => !isLive.has(productId)),
+		};
+		if (!(await this.events.noteLaunch(eventId, report))) return;
+		const counts = {
+			live: report.liveProductIds.length,
+			failed: report.failed.length,
+			skipped: report.skippedProductIds.length,
+		};
+		await this.record('event.launch.report', eventId, counts, context);
 	}
 
 	/**
 	 * A running sale ends: prices go back by themselves; the record keeps what it sold. Only the sale as it was read: one
 	 * whose end was moved since runs on. A cancelled sale stops as it stands, started or not. False when it did not.
+	 *
+	 * The end, its line in the edit log, the line of the person who asked for it and the request for search are one step.
 	 */
-	async end(event: ShopEvent, now = new Date(), cancelled = false): Promise<boolean> {
-		const productIds = this.book.productsIn(event.id);
-		const won = cancelled
-			? await this.events.transition(event.id, ['scheduled', 'live'], {
-					status: 'cancelled',
-					cancelledAt: now.toISOString(),
-				})
-			: await this.events.transition(
-					event.id,
-					'live',
-					{
-						status: 'ended',
-						endedAt: now.toISOString(),
-						saleRecord: await this.saleRecord(event),
-						// The record keeps every SKU's prices; the working rules are not needed again.
-						sale: { categories: [], tags: [], products: [], includeSets: false },
-					},
-					event.revision,
-				);
+	async end(
+		event: ShopEvent,
+		now = new Date(),
+		asked: { cancelled?: boolean; line?: (context?: TransactionContext) => Promise<void> } = {},
+	): Promise<boolean> {
+		const reached = await this.book.reachedBy(event);
+		const record = asked.cancelled ? null : await this.saleRecord(event);
+		const won = await this.step(async (context) => {
+			const over = record
+				? await this.events.transition(
+						event.id,
+						'live',
+						{
+							status: 'ended',
+							endedAt: now.toISOString(),
+							saleRecord: record,
+							// The record keeps every SKU's prices; the working rules are not needed again.
+							sale: { categories: [], tags: [], products: [], includeSets: false },
+						},
+						event.revision,
+					)
+				: await this.events.transition(event.id, ['scheduled', 'live'], {
+						status: 'cancelled',
+						cancelledAt: now.toISOString(),
+					});
+			if (!over) return false;
+			const action = record ? 'event.sale.end' : 'event.sale.cancel';
+			await this.catalogService.askForSearch(reached);
+			await this.record(action, over.id, { products: reached.length }, context);
+			await asked.line?.(context);
+			return true;
+		});
 		if (!won) return false;
 		// The ended or cancelled sale leaves every copy's book.
 		await this.book.changed();
-		await this.reindex(productIds);
-		await this.record(cancelled ? 'event.sale.cancel' : 'event.sale.end', won.id, { products: productIds.length });
+		await this.catalogService.searchNow(reached);
 		return true;
 	}
 
@@ -238,14 +341,36 @@ export class EventClock implements OnModuleInit {
 		return saleRecordOf(prices, (await this.orders?.listPaidLinesInSale(event.id)) ?? []);
 	}
 
-	/** Search, price filters and sorting read the new prices. */
-	async reindex(productIds: readonly string[]): Promise<void> {
-		if (!productIds.length) return;
-		const found = await Promise.all(productIds.map((id) => this.products.findById(id, 'admin')));
-		await this.catalogService.syncSearchMany(found.filter((product): product is Product => !!product));
+	/** Every product a sale reaches in one of these states of it: as it was, and as it is after a change. */
+	async reached(...states: readonly ShopEvent[]): Promise<string[]> {
+		const ids = new Set<string>();
+		for (const sale of states) for (const id of await this.book.reachedBy(sale)) ids.add(id);
+		return [...ids];
 	}
 
-	private async record(action: string, entityId: string, metadata: Record<string, unknown>) {
+	/** Asks for these products in search, inside the step of the change that moves their sale price. */
+	askForSearch(productIds: readonly string[]): Promise<void> {
+		return this.catalogService.askForSearch(productIds);
+	}
+
+	/** Search at once after a sale was started or changed. Those that joined it since the step are asked for here. */
+	async reindexSale(eventId: string, asked: readonly string[]): Promise<void> {
+		const known = new Set(asked);
+		const joined = this.book.productsIn(eventId).filter((id) => !known.has(id));
+		if (joined.length) await this.catalogService.askForSearch(joined);
+		await this.catalogService.searchNow([...joined, ...asked]);
+	}
+
+	private step<T>(work: (context?: TransactionContext) => Promise<T>): Promise<T> {
+		return this.transactions ? this.transactions.withTransaction(work) : work();
+	}
+
+	private async record(
+		action: string,
+		entityId: string,
+		metadata: Record<string, unknown>,
+		context?: TransactionContext,
+	) {
 		if (!this.audit) return;
 		const entry: AuditLog = {
 			id: `audit_${randomUUID()}`,
@@ -264,6 +389,6 @@ export class EventClock implements OnModuleInit {
 			userAgentHash: null,
 			createdAt: new Date().toISOString(),
 		};
-		await this.audit.append(entry);
+		await this.audit.append(entry, context);
 	}
 }

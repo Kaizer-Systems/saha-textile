@@ -346,16 +346,15 @@ describe('a group of conditions', () => {
 		]);
 	});
 
-	it('keeps the first day of a pair on the screen until the second is there', () => {
+	it('takes both days of a pair at once, or none', () => {
 		const days = condition('month.saleDate', 'between');
 		const { c, last } = group([days]);
 		const value = () => (last()[0] as CommissionCondition).value;
 		expect(c.daysOf(days)).toEqual(['', '']);
-		c.setDay(0, days, 0, '2026-10-01');
-		expect(value()).toBeNull();
-		expect(c.daysOf(days)).toEqual(['2026-10-01', '']);
-		c.setDay(0, days, 1, '2026-10-31');
+		c.setDays(0, days, { from: '2026-10-01', to: '2026-10-31' });
 		expect(value()).toEqual(['2026-10-01', '2026-10-31']);
 		expect(c.daysOf(last()[0] as CommissionCondition)).toEqual(['2026-10-01', '2026-10-31']);
+		c.setDays(0, days, { from: '', to: '' });
+		expect(value()).toBeNull();
 	});
 });

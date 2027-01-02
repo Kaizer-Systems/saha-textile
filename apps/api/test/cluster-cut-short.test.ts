@@ -199,12 +199,14 @@ describe('a run whose copy was killed', () => {
 
 describe('the worker’s timed jobs', () => {
 	it('are its queue’s schedules and the safety net, each said to be quiet or not', () => {
-		expect(WORKER_TIMED_JOBS).toHaveLength(20);
+		expect(WORKER_TIMED_JOBS).toHaveLength(23);
 		expect(WORKER_TIMED_JOBS.filter((job) => job.quiet).map((job) => job.job)).toEqual([
 			'worker-search-outbox',
+			'worker-attribute-changes',
 			'worker-page-go-live-waiting',
 			'worker-insights-refresh',
 			SAFETY_NET,
+			'worker-file-imports',
 		]);
 		expect(recordsEveryRun({ when: { pattern: '30 3 * * *' } })).toBe(true);
 	});

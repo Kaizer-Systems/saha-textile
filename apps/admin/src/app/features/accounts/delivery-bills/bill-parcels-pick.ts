@@ -6,10 +6,10 @@ import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 import { firstValueFrom } from 'rxjs';
 
 import { DeliveryBillsGateway } from '@core/accounts/delivery-bills.gateway';
-import { apiProblem, rupees } from '@core/purchasing/purchasing-format';
+import { rupees } from '@core/purchasing/purchasing-format';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 
-import { dayMonth, deliveryProblemKey } from './delivery-words';
+import { dayMonth, deliveryProblem } from './delivery-words';
 
 import type { BillParcelCandidate, BillParcelsView } from '@saha-textile/contracts';
 
@@ -82,9 +82,7 @@ export class BillParcelsPickPopup {
 	}
 
 	private fail(error: unknown): void {
-		const message = apiProblem(error, this.transloco.translate('ord_action_failed'));
-		const key = deliveryProblemKey(message);
-		this.error.set(key ? this.transloco.translate(key) : message);
+		this.error.set(deliveryProblem(error, this.transloco));
 	}
 
 	async save(): Promise<void> {
@@ -94,11 +92,8 @@ export class BillParcelsPickPopup {
 		this.busy.set(true);
 		this.error.set(null);
 		try {
-			this.modal.close(
-				await firstValueFrom(
-					this.gateway.pick(view.bill.id, { parcels, version: view.match?.version ?? null }),
-				),
-			);
+			await firstValueFrom(this.gateway.pick(view.bill.id, { parcels, version: view.match?.version ?? null }));
+			this.modal.close(true);
 		} catch (error) {
 			this.fail(error);
 		} finally {

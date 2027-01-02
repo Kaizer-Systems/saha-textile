@@ -4,7 +4,7 @@ wide: true
 description: How the product share button builds its message and pictures, how link previews, short addresses and Media share links work, how the shop reads the Brand Kit for logos, icons, colours, profiles and app badges, and which payment logos it shows.
 status: implemented
 audience: [beginner, frontend, backend]
-last_verified: '2026-12-26'
+last_verified: '2027-01-02'
 source_of_truth:
     - apps/storefront/src/app/features/shop/product-detail/widgets/product-social-share
     - apps/storefront/src/app/core/catalog/short-address.ts
@@ -57,7 +57,7 @@ The image pipeline makes three sizes for sharing. They are part of `SEEDED_MEDIA
 | `story`      | 1080 × 1920 | Status and Story cards. The photo sits above an empty band; the phone writes the product's name and facts into the band when it shares.                                       |
 | `site_share` | 1200 × 630  | The link preview of the home page, a category, a blog post or any page without its own picture. The picture keeps a 12% white margin (`inset`), because chat apps crop edges. |
 
-A product's first photo is marked as its lead photo when the product is saved, which queues a reprocess for the extra sizes. Saving another Brand Kit logo redraws the logo strip on existing link previews in the background.
+Saving a product queues a reprocess for its first photo, which marks it as the lead photo and makes the extra sizes. Saving another Brand Kit logo redraws the logo strip on existing link previews in the background.
 
 ## Link previews
 
@@ -140,4 +140,5 @@ The bottom of every page shows the logos of everything the shop accepts, the sam
 - Chrome does not pass the reduce-motion setting into a picture, so an animated loader file cannot calm itself; the still seal stands in for it (see Reduce motion), and with no seal in the Brand Kit the file keeps moving.
 - Whether Instagram offers Stories for a shared picture depends on the phone and app version.
 - A picture processed without a sharing size gets it only when it is reprocessed.
+- **A server started without its storage keys** (see `RELEASE_ALLOWED_BLANK`) shows no payment logos. Everything else of the brand still comes.
 - The payment logos do not follow the payment settings: a method switched off at the gateway keeps its logo until its line is taken out.

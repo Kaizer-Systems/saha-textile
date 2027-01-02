@@ -104,7 +104,7 @@ export class CommissionPage {
 	}));
 	/** Why the statement can't be shown, in words (a sign-in not tied to an employee, a shop out of reach). */
 	readonly problemKey = computed(() =>
-		this.one.isError() ? (commissionProblemKey(this.one.error()) ?? 'ship_err_general') : null,
+		this.one.isError() ? (commissionProblemKey(this.one.error()) ?? 'something_went_wrong_please_try_again') : null,
 	);
 
 	readonly filter = signal<Filter>('all');
@@ -136,8 +136,9 @@ export class CommissionPage {
 				? this.gateway.statementsPdf(month)
 				: this.gateway.statementPdf(this.mine ? null : this.employeeId(), month);
 			saveBlob(`commission-statement${whole ? 's' : ''}-${month}.pdf`, await firstValueFrom(file));
-		} catch {
-			this.notifier.showError(this.transloco.translate('payroll_problem_failed'));
+		} catch (error) {
+			const key = commissionProblemKey(error) ?? 'payroll_problem_failed';
+			this.notifier.showError(this.transloco.translate(key));
 		} finally {
 			this.printing.set(false);
 		}

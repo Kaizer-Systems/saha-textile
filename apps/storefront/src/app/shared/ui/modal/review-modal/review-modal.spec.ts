@@ -6,6 +6,7 @@ import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { ReviewPhotoRefusal, ReviewPhotoUploadService } from '@core/media/review-photo-upload.service';
+import { ErrorService } from '@data-access/services/error.service';
 import { ReviewService } from '@data-access/services/review.service';
 
 import { ReviewModal } from './review-modal';
@@ -23,6 +24,7 @@ const render = (platform = 'browser', result: Promise<unknown> = Promise.resolve
 			{ provide: ReviewPhotoUploadService, useValue: { upload, submit } },
 			{ provide: ReviewService, useValue: { update } },
 			{ provide: PLATFORM_ID, useValue: platform },
+			{ provide: ErrorService, useValue: { getClientErrorMessage: (_error: unknown, failed: string) => failed } },
 		],
 	});
 	TestBed.overrideComponent(ReviewModal, { set: { imports: [], template: '' } });
@@ -33,6 +35,10 @@ const render = (platform = 'browser', result: Promise<unknown> = Promise.resolve
 const picker = (count: number) =>
 	({ files: Array.from({ length: count }, (_, i) => new File(['x'], `${i}.jpg`)), value: 'C:\\x.jpg' }) as never;
 const product = { id: 7, user_review: { rating: 4, description: 'Lovely' } } as never;
+/** The API's own envelope, as Angular hands it to the caller. */
+const refused = (code: string) => ({
+	error: { error: { code: 'validation_failed', issues: [{ path: ['request'], code, message: 'English' }] } },
+});
 const photo = (assetId: string, warning: string | null = null) => ({ assetId, previewUrl: null, warning });
 
 describe('ReviewModal.openModal', () => {
@@ -123,14 +129,14 @@ describe('ReviewModal.addPhotos', () => {
 		expect(modal.photoNotice()).toBeNull();
 	});
 
-	it('shows the refusal key, the API text, or the generic failure', async () => {
+	it('says why a photo was refused, or that it could not be uploaded', async () => {
 		const { modal, upload } = await ready();
 		upload.mockRejectedValueOnce(new ReviewPhotoRefusal('too_large'));
 		await modal.addPhotos(picker(1));
 		expect(modal.photoNotice()).toBe('review_photo_too_large');
-		upload.mockRejectedValueOnce({ error: { code: 'NOT_BOUGHT', message: 'Buy it first' } });
+		upload.mockRejectedValueOnce(refused('not_a_verified_buyer'));
 		await modal.addPhotos(picker(1));
-		expect(modal.photoNotice()).toBe('Buy it first');
+		expect(modal.photoNotice()).toBe('review_after_delivery');
 		upload.mockRejectedValueOnce(new Error('offline'));
 		await modal.addPhotos(picker(1));
 		expect(modal.photoNotice()).toBe('review_photo_processing_failed');
@@ -216,16 +222,16 @@ describe('ReviewModal.submit', () => {
 		expect(submit.mock.calls[1]?.[0]).toMatchObject({ body: '—' });
 	});
 
-	it('shows the API refusal, or the generic text, and stays open', async () => {
+	it('says why the review was refused, or that it went wrong, and stays open', async () => {
 		const { modal, submit, dismissAll } = render();
 		await modal.openModal(product, 'add', 'order-1');
 		modal.form.patchValue({ rating: 3 });
-		submit.mockRejectedValueOnce({ error: { code: 'DUPLICATE', message: 'Already reviewed' } });
+		submit.mockRejectedValueOnce(refused('already_reviewed'));
 		await modal.submit();
-		expect(modal.photoNotice()).toBe('Already reviewed');
+		expect(modal.photoNotice()).toBe('review_already_written');
 		submit.mockRejectedValueOnce(new Error('offline'));
 		await modal.submit();
-		expect(modal.photoNotice()).toBe('review_photo_processing_failed');
+		expect(modal.photoNotice()).toBe('something_went_wrong_please_try_again');
 		expect(dismissAll).not.toHaveBeenCalled();
 	});
 });

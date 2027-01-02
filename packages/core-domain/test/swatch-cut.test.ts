@@ -15,6 +15,7 @@ import {
 	sameCutRegion,
 	SWATCH_CUT_PROFILE,
 } from '../src/media';
+import type { MediaAssetChange } from '../src/ports/media.repository';
 
 // A 3:4 product photo, 1800 × 2400.
 const photo = { kind: 'image' as const, width: 1800, height: 2400, originalStorageKey: 'originals/med_1.jpg' };
@@ -102,7 +103,14 @@ describe('swatch cuts (owner, 21 Nov 2026, brief P11)', () => {
 
 describe('cutSwatch: the worker’s cut job', () => {
 	const region = { x: 0.2, y: 0.5, width: 600 / 1800, height: 600 / 2400 };
-	const setup = (over: { cut?: Record<string, unknown> | null; photo?: Record<string, unknown> | null } = {}) => {
+	const setup = (
+		over: {
+			cut?: Record<string, unknown> | null;
+			photo?: Record<string, unknown> | null;
+			bytes?: Uint8Array;
+			length?: number;
+		} = {},
+	) => {
 		const cut =
 			over.cut === null
 				? null
@@ -123,19 +131,26 @@ describe('cutSwatch: the worker’s cut job', () => {
 			['med_2', cut],
 			['med_1', photoRow],
 		]);
-		const updated: Record<string, unknown>[] = [];
+		const updated: MediaAssetChange[] = [];
 		const deps = {
 			assets: {
 				findById: vi.fn(async (id: string) => (rows.get(id) ?? null) as never),
-				update: vi.fn(async (row: never) => (updated.push(row), row)),
+				change: vi.fn(async (_id: string, change: MediaAssetChange) => {
+					updated.push(change);
+					return null;
+				}),
 			},
 			storage: {
-				download: vi.fn(async () => new Uint8Array([9])),
+				listKeys: async function* (key: string) {
+					yield { key, bytes: over.length ?? 1 };
+				},
+				download: vi.fn(async () => over.bytes ?? new Uint8Array([9])),
 				upload: vi.fn(async () => ({}) as never),
 			},
 			cutter: { cut: vi.fn(async () => ({ bytes: new Uint8Array(10), width: 600, height: 600, sha256: 'x' })) },
 			now: () => new Date('2026-11-21T10:00:00.000Z'),
 			process: vi.fn(async () => ({ status: 'ready' as const, rendered: 5, skipped: 0 })),
+			warn: vi.fn(),
 		};
 		return { deps, updated };
 	};
@@ -154,6 +169,16 @@ describe('cutSwatch: the worker’s cut job', () => {
 		);
 		expect(updated[0]).toMatchObject({ width: 600, height: 600, originalByteSize: 10, derivatives: [] });
 		expect(updated[0]).not.toHaveProperty('keptFiles');
+		// Only what the cut makes is written: its folder, its texts and Trash stay as somebody left them meanwhile.
+		expect(deps.assets.change).toHaveBeenCalledWith('med_2', updated[0]);
+		expect(Object.keys(updated[0] as object).sort()).toEqual([
+			'derivatives',
+			'height',
+			'originalByteSize',
+			'processing',
+			'versions',
+			'width',
+		]);
 		expect(deps.process).toHaveBeenCalledWith('med_2');
 	});
 
@@ -187,6 +212,59 @@ describe('cutSwatch: the worker’s cut job', () => {
 			versions: [{ state: 'making', error: null }],
 			processing: { state: 'queued' },
 		});
+	});
+
+	it('opens no photo that is too long or over its kind’s limit: a new cut fails, one with pictures keeps them', async () => {
+		// A Photoshop file 9000 px wide and high.
+		const bytes = new Uint8Array(26);
+		bytes.set([...'8BPS'].map((letter) => letter.charCodeAt(0)));
+		new DataView(bytes.buffer).setUint16(4, 1);
+		for (const at of [14, 18]) new DataView(bytes.buffer).setUint32(at, 9000);
+		const psd = { originalFormat: 'image/vnd.adobe.photoshop' };
+		const fresh = setup({ photo: psd, bytes });
+		expect(await cutSwatch(fresh.deps, { assetId: 'med_2' })).toEqual({
+			status: 'rejected',
+			reason: 'too_many_pixels',
+		});
+		expect(fresh.deps.cutter.cut).not.toHaveBeenCalled();
+		expect(fresh.deps.warn).toHaveBeenCalledWith('Cut med_2 not made from photo med_1 (too_many_pixels)');
+		expect(fresh.updated).toEqual([
+			{
+				versions: [
+					expect.objectContaining({ id: 'swatch_1x1.as_is', state: 'failed', error: 'too_many_pixels' }),
+				],
+				processing: { state: 'failed', error: 'too_many_pixels' },
+			},
+		]);
+		const shown = setup({
+			cut: { derivatives: [{ storageKey: 'a' }], versions: undefined },
+			length: 101 * 1024 * 1024,
+		});
+		expect(await cutSwatch(shown.deps, { assetId: 'med_2' })).toEqual({ status: 'rejected', reason: 'too_large' });
+		expect(shown.deps.storage.download).not.toHaveBeenCalled();
+		expect(shown.updated).toEqual([]);
+	});
+
+	it('a cut that waited to be cut again and can’t be is ready again with the pictures it has', async () => {
+		const waiting = {
+			derivatives: [{ storageKey: 'a' }],
+			versions: [
+				{ id: 'swatch_1x1.as_is', state: 'making' },
+				{ id: 'old.as_is', state: 'failed' },
+			],
+		};
+		for (const over of [{ length: 101 * 1024 * 1024 }, { photo: null }]) {
+			const run = setup({ cut: waiting, ...over });
+			expect(await cutSwatch(run.deps, { assetId: 'med_2' })).not.toMatchObject({ status: 'made' });
+			expect(run.updated).toEqual([
+				{
+					versions: [
+						{ id: 'swatch_1x1.as_is', state: 'ready' },
+						{ id: 'old.as_is', state: 'failed' },
+					],
+				},
+			]);
+		}
 	});
 
 	it('stops when the cut or its photo is gone, and passes on a failed run', async () => {
@@ -239,7 +317,7 @@ describe('replaced cuts are deleted once nothing uses them (owner, 22 Nov 2026)'
 				assets: {
 					findById: vi.fn(async () => row as never),
 					countReferences: vi.fn(async () => references),
-					hardDelete: vi.fn(async () => undefined),
+					hardDelete: vi.fn(async () => true),
 				},
 				storage: { getUrl: (key: string) => `https://cdn.test/${key}` },
 				queue: { enqueue: vi.fn(async (job: unknown) => void jobs.push(job)) },
@@ -283,6 +361,13 @@ describe('replaced cuts are deleted once nothing uses them (owner, 22 Nov 2026)'
 		const hidden = deps(cutRow({ visibility: 'private' }));
 		await dropUnusedCut(hidden.deps, { assetId: 'med_cut' });
 		expect(hidden.jobs[0]).toMatchObject({ urls: [] });
+	});
+
+	it('says it of one only when two delete the same cut at the same moment', async () => {
+		const run = deps(cutRow());
+		run.deps.assets.hardDelete.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+		const both = [1, 2].map(() => dropUnusedCut(run.deps, { assetId: 'med_cut' }));
+		expect(await Promise.all(both)).toEqual(['dropped', 'gone']);
 	});
 
 	it('sweeps cuts made over a day ago that nothing uses', async () => {

@@ -11,7 +11,6 @@ import {
 	composePage,
 	dateOf,
 	differences,
-	localDate,
 	main,
 	PAGE,
 	purposeFrom,
@@ -148,6 +147,49 @@ describe('reading the controllers', () => {
 			['admin', 'admin', 'storefront', '', '', '', '', '', ''],
 		);
 		assert.equal(routes[0].file, 'admin-orders/admin-orders.controller.ts');
+	});
+
+	test('a decorator with type arguments hides nothing of the route: its summary and its permission stay', () => {
+		const source = `
+@Audience('admin')
+@Controller('admin/suppliers')
+export class SuppliersController {
+	@Post()
+	@AddsOnce<SuppliersController, { id: string }>('supplier', (suppliers, { id }) => suppliers.get(id))
+	@RequirePermissions('supplier.create')
+	@ApiOperation({ summary: 'Add a supplier' })
+	create(@Body(new ZodValidationPipe(SupplierWrite)) body: SupplierWrite) {}
+}
+`;
+		const { routes, problems } = routesInSource(source, 'purchasing/suppliers.controller.ts');
+		assert.deepEqual(problems, []);
+		assert.equal(routes.length, 1);
+		assert.equal(routes[0].summary, 'Add a supplier');
+		assert.deepEqual(routes[0].permissions, [['supplier.create']]);
+	});
+
+	test('which route adds something once, and what', () => {
+		const { routes } = routesInSource(
+			`@Controller('things')
+export class Things {
+	@Post()
+	@AddsOnce<Things>('thing', (things, { id }) => things.get(id))
+	add() {}
+
+	@Post('copies')
+	@AddsEachOnce('copy')
+	copies() {}
+
+	@Post('check')
+	check() {}
+}
+`,
+			'things.ts',
+		);
+		assert.deepEqual(
+			routes.map(({ addsOnce }) => addsOnce),
+			['thing', 'copy', null],
+		);
 	});
 
 	test('what each route takes: its body, its query and its address, with the contract that validates each', () => {
@@ -428,10 +470,9 @@ describe('the page', () => {
 		]);
 	});
 
-	test('dates: the page’s own, and today as the portal validator writes it', () => {
+	test('the page’s own date', () => {
 		assert.equal(dateOf("---\nlast_verified: '2026-12-03'\n---\n"), '2026-12-03');
 		assert.equal(dateOf('no front matter'), null);
-		assert.equal(localDate(new Date(2026, 0, 5)), '2026-01-05');
 	});
 });
 

@@ -314,6 +314,51 @@
 	font-weight: 600;
 }
 
+/* A question's pictures: one at a time in a row that scrolls sideways, so the options stay near. */
+.pictures {
+	margin: 0 0 12px;
+	padding: 10px;
+	border: var(--portal-border-width) solid var(--portal-border);
+	border-radius: var(--portal-radius-lg);
+}
+
+.picturesBar {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	margin: 0 0 10px;
+}
+
+.slides {
+	display: flex;
+	align-items: flex-start;
+	overflow-x: auto;
+	scroll-snap-type: x mandatory;
+}
+
+.slides figure {
+	flex: 0 0 100%;
+	min-width: 0;
+	margin: 0;
+	scroll-snap-align: start;
+	scroll-snap-stop: always;
+}
+
+.slides img {
+	display: block;
+	width: 100%;
+	height: auto;
+	border: var(--portal-border-width) solid var(--portal-border);
+	border-radius: var(--portal-radius);
+}
+
+.slides figcaption {
+	margin: 8px 0 4px;
+	font-size: 13px;
+}
+
 .options {
 	display: flex;
 	flex-direction: column;
@@ -538,6 +583,10 @@
 @media (max-width: 600px) {
 	.card {
 		padding: 14px 12px;
+	}
+
+	.pictures {
+		padding: 6px;
 	}
 
 	.box {

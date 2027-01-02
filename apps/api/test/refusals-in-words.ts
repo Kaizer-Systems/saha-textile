@@ -15,6 +15,11 @@ const SHIPPED = ['en', 'bn'].map(
 /** Words an order's screens make of a value: a reason by its own sentence, a country by its name. */
 const MADE_OF: Readonly<Record<string, string>> = { why: 'reason', country: 'countryCode' };
 
+/** A refusal that names a limit only while one is in force: its words without the figure are a sentence of their own. */
+const WITHOUT_FIGURE: Readonly<Record<string, string>> = {
+	counter_address_needed: 'counter_address_needed_gstin',
+};
+
 /** The code of an order's paper whose words are kept by the reason behind it. */
 const OF_PAPERS = /^(invoice_problem|credit_note_problem|credit_note_refund_undo_refused):/;
 
@@ -47,7 +52,9 @@ export function refusalsInWords(...prefixes: string[]): void {
 			// An order's papers name the reason and the piece in the code itself (`invoice_problem:hsn_missing:ST-KAT-0901`).
 			const [name = '', ...values] = String(code).replace(OF_PAPERS, '').split(':');
 			const named = values.length ? { sku: values.at(-1), ...params } : params;
-			const said = prefixes.map((prefix) => `${prefix}${name}`).filter((key) => key in SHIPPED[0]!);
+			const said = prefixes
+				.flatMap((prefix) => [`${prefix}${name}`, `${prefix}${WITHOUT_FIGURE[name]}`])
+				.filter((key) => key in SHIPPED[0]!);
 			const open = said.map((key) =>
 				SHIPPED.flatMap((words) =>
 					lacks(words[key] ?? '{{bengali}}', /^(ret|inv|tr)_problem_/.test(key) ? named : params),

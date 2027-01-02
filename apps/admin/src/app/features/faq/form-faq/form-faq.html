@@ -1,3 +1,8 @@
+@if (opened.missing()) {
+<app-record-missing />
+} @else if (opened.failed()) {
+<app-read-failed (again)="opened.again()" />
+} @else {
 <form
 	class="theme-form theme-form-2 mega-form"
 	[formGroup]="form"
@@ -78,16 +83,11 @@
 		[label]="'products'"
 		[for]="'productIds'"
 	>
-		<select2
-			class="custom-select"
-			id="productIds"
+		<app-pick-box
+			[boxId]="'productIds'"
 			formControlName="productIds"
-			[data]="productOptions()"
-			[multiple]="true"
-			[customSearchEnabled]="true"
-			[placeholder]="'select_product' | transloco"
-			noResultMessage="{{ 'no_data_found' | transloco }}"
-			(search)="searchProducts($event)"
+			[codes]="false"
+			[shows]="50"
 		/>
 	</app-form-fields>
 	}
@@ -107,5 +107,11 @@
 			</label>
 		</div>
 	</app-form-fields>
-	<app-button [id]="'faq_btn'">{{ (type() === 'create' ? 'save_faq' : 'update_faq') | transloco }}</app-button>
+	<app-button
+		[id]="'faq_btn'"
+		[disabled]="opened.waiting()"
+	>
+		{{ (type() === 'create' ? 'save_faq' : 'update_faq') | transloco }}
+	</app-button>
 </form>
+}

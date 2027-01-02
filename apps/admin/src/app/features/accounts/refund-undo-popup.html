@@ -11,8 +11,7 @@
 <div class="modal-body theme-form theme-form-2">
 	<div class="alert alert-info py-2">
 		{{ (fromName() ? 'cn_undo_info_from' : 'cn_undo_info') | transloco: { amount: inr(movedINR()), buyer:
-		n.buyer.name, day: dayShown(n.refund?.paidAt ?? ''), way: way(), from: fromName(), reference:
-		n.refund?.reference ?? '—' } }}
+		n.buyer.name, day: dayShown(went().day ?? ''), way: way(), from: fromName(), reference: went().reference } }}
 	</div>
 	@if (checks(); as c) {
 	<div class="table-responsive datatable-wrapper border-table mb-3">
@@ -161,8 +160,8 @@
 			>
 				{{ 'cn_undo_into' | transloco }}
 			</label>
-			@if (noLedgers() && !ledgers().length) {
-			<small class="help-text d-block">{{ 'rf_ledgers_' + noLedgers() | transloco }}</small>
+			@if (!ledgers().length && noLedgers(); as why) {
+			<small class="help-text d-block">{{ noLedgersWords[why] | transloco }}</small>
 			} @else {
 			<select
 				class="form-select"
@@ -191,6 +190,16 @@
 				(ngModelChange)="reference.set($event)"
 			/>
 		</div>
+		@if (fromElsewhere()) {
+		<div class="col-12">
+			<small
+				class="help-text d-block"
+				id="cn_undo_box_elsewhere"
+			>
+				{{ 'cn_undo_box_elsewhere' | transloco: { box: fromName() } }}
+			</small>
+		</div>
+		}
 	</div>
 	}
 	<label
@@ -246,10 +255,7 @@
 			<i class="ri-percent-line"></i>
 			<div>
 				<b>{{ 'cn_undo_stock_tax_title' | transloco }}</b>
-				<span class="d-block">
-					{{ (onePiece() ? 'cn_undo_stock_tax_one' : 'cn_undo_stock_tax') | transloco: { tax: taxShown(),
-					month: monthShown() } }}
-				</span>
+				<span class="d-block">{{ stockTaxKey() | transloco: { tax: taxShown(), month: monthShown() } }}</span>
 			</div>
 		</li>
 		<li class="d-flex gap-2 py-2">

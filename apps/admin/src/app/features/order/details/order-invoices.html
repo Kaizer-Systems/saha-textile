@@ -4,21 +4,23 @@
 		<div class="title-header">
 			<div class="d-flex align-items-center flex-wrap gap-2">
 				<h5>{{ 'inv_title' | transloco: { number: invoice.number } }}</h5>
-				<div
-					class="d-inline-block"
-					[class.status-success]="invoice.status === 'issued'"
-					[class.status-danger]="invoice.status === 'cancelled'"
-				>
-					<span>{{ 'inv_status_' + invoice.status | transloco }}</span>
+				<!-- The status class stands first and is never bound: the pill's shape is given to classes that begin with it. -->
+				@if (invoice.status === 'issued') {
+				<div class="status-success d-inline-block">
+					<span>{{ 'inv_status_issued' | transloco }}</span>
 				</div>
-				@if (invoice.ratesPendingCa) {
-				<div class="d-inline-block status-pending">
+				} @else {
+				<div class="status-danger d-inline-block">
+					<span>{{ 'inv_status_cancelled' | transloco }}</span>
+				</div>
+				} @if (invoice.ratesPendingCa) {
+				<div class="status-pending d-inline-block">
 					<span>{{ 'inv_rates_wait' | transloco }}</span>
 				</div>
 				} @if (invoice.status === 'issued' && (creditOf(invoice)?.dueINR ?? 0) > 0) {
 				<!-- Picture 18: an invoice on credit whose money has not come yet. -->
 				<div
-					class="d-inline-block status-pending"
+					class="status-pending d-inline-block"
 					[id]="'inv_unpaid_' + invoice.id"
 				>
 					<span>{{ 'inv_not_paid_yet' | transloco }}</span>

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+	IMPORT_ROWS_MAX,
 	IMPORT_TEXT_MAX_CHARS,
 	BooksExportFile,
 	BooksExportFormat,
@@ -14,6 +15,7 @@ import {
 	ImportSource,
 	ImportStart,
 } from '../src/books-import';
+import { JournalVoucher, JournalVoucherWrite, VOUCHER_LINES_MAX } from '../src/ledger';
 
 /** Bringing books in from another program (accounts brief I1, W1–W3) and taking them out (W4). */
 
@@ -86,15 +88,41 @@ describe('bringing books in', () => {
 			{ name: 'Machinery', ledgerId: null, groupKey: null },
 			{ name: 'Tea', ledgerId: null, groupKey: 'indirect_expenses' },
 		]);
-		accepted(
-			ImportBringIn.safeParse({ ...bringIn, choices: Array.from({ length: 5_000 }, () => ({ name: 'x' })) })
-				.success,
-		);
-		refused(
-			ImportBringIn.safeParse({ ...bringIn, choices: Array.from({ length: 5_001 }, () => ({ name: 'x' })) })
-				.success,
-		);
+		// As many choices as one import has rows.
+		const choices = (length: number) => Array.from({ length }, () => ({ name: 'x' }));
+		accepted(ImportBringIn.safeParse({ ...bringIn, choices: choices(IMPORT_ROWS_MAX) }).success);
+		refused(ImportBringIn.safeParse({ ...bringIn, choices: choices(IMPORT_ROWS_MAX + 1) }).success);
 		refused(ImportBringIn.safeParse(input).success);
+	});
+
+	it('holds as many lines in one voucher as an import has balances, where a person types at most 100', () => {
+		const lines = (length: number) =>
+			Array.from({ length }, (_, i) => ({
+				ledgerId: `l_${i}`,
+				locationId: 'loc_kolkata',
+				...(i % 2 ? { debitPaise: 100 } : { creditPaise: 100 }),
+			}));
+		const voucher = (length: number) => ({
+			id: 'vch_opening',
+			number: 'JV/25-26/0001',
+			kind: 'journal',
+			date: '2026-03-31',
+			lines: lines(length),
+			idempotencyKey: 'booksImport:imp_1',
+			totalPaise: length * 50,
+			createdAt: '2026-11-24T10:00:00.000Z',
+		});
+		accepted(JournalVoucher.safeParse(voucher(VOUCHER_LINES_MAX)).success);
+		refused(JournalVoucher.safeParse(voucher(VOUCHER_LINES_MAX + 1)).success);
+		const typed = (length: number) => ({
+			kind: 'journal',
+			date: '2026-04-01',
+			narration: 'Typed by a person',
+			lines: lines(length),
+			idempotencyKey: 'typed-by-hand-1',
+		});
+		accepted(JournalVoucherWrite.safeParse(typed(100)).success);
+		refused(JournalVoucherWrite.safeParse(typed(102)).success);
 	});
 
 	it('keeps the import with its opening voucher and the ledgers it made, not undone until it is', () => {

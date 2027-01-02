@@ -68,7 +68,7 @@ export class BooksExportService {
 		@Inject(COMPANY_REPOSITORY)
 		private readonly company: Pick<CompanyRepository, 'getProfile'> | null = null,
 		/** A day only looked at: not after today, nor before the books and their oldest entry. */
-		@Inject(BooksViewDays) private readonly viewed: Pick<BooksViewDays, 'check'> | null = null,
+		@Inject(BooksViewDays) private readonly viewed: Pick<BooksViewDays, 'check' | 'checkRange'> | null = null,
 	) {}
 
 	/** The books year a day falls in, by the company's own setting (Settings › Company); no month is written here. */
@@ -107,6 +107,25 @@ export class BooksExportService {
 		return { balances: yearFigures(chart.ledgers, closing, opening), beforeClosing: !!profit };
 	}
 
+	/**
+	 * R2-10: what each ledger opens with on `day`, as Tally keeps its books: income and expense by what this books year
+	 * took before that day, so nothing on the year's first day, and the earlier years' result in the profit and loss
+	 * account, whether or not those years are closed yet.
+	 */
+	private async openingFigures(
+		day: string,
+		principal: AuthenticatedPrincipal | undefined,
+		only: readonly string[],
+		chart: Pick<ChartOfAccounts, 'ledgers'>,
+	): Promise<Record<string, number>> {
+		const { from } = await this.booksYear(day);
+		const [opening, earlier] = await Promise.all([
+			this.ledger.balancesAtLocations(dayBefore(day), principal, only),
+			this.ledger.balancesAtLocations(dayBefore(from), principal, only),
+		]);
+		return yearFigures(chart.ledgers, opening, earlier);
+	}
+
 	/** U4 Trial balance on screen (V-18): the same figures as the export. */
 	async trialBalance(
 		query: TrialBalanceQuery,
@@ -137,6 +156,7 @@ export class BooksExportService {
 
 	async export(query: BooksExportQuery, principal: AuthenticatedPrincipal | undefined): Promise<BooksExportFile> {
 		if (query.from > query.to) throw new BadRequestException(accountsRefusal('report_period_backwards'));
+		await this.viewed?.checkRange(query);
 		const only = query.locationId ? [query.locationId] : [];
 		const chart = await this.ledger.chart();
 		const groups = new Map(chart.groups.map((g) => [g.id, g]));
@@ -207,7 +227,7 @@ export class BooksExportService {
 				),
 			};
 		} else {
-			const opening = await this.ledger.balancesAtLocations(dayBefore(query.from), principal, only);
+			const opening = await this.openingFigures(query.from, principal, only, chart);
 			const vouchers = (await this.vouchers(query.from, query.to)).filter((v) => v.source?.type !== 'yearClose');
 			file = {
 				fileName: `tally-${query.from}-to-${query.to}.xml`,

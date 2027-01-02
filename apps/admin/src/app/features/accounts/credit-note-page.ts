@@ -11,14 +11,16 @@ import { istDay } from '@saha-textile/core-domain/purchasing';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, map } from 'rxjs';
 
+import { refusalCode } from '@core/accounts/books-refusal';
 import { LEDGER_KEYS, LedgerGateway } from '@core/accounts/ledger.gateway';
 import { choiceFromPlan, choiceFromWay, type OwnWay, type RefundRowChoice } from '@core/accounts/refund-choice';
 import { creditNoteTableOf, tableWays } from '@core/accounts/refund-table';
 import { RefundVouchersGateway } from '@core/accounts/refund-vouchers.gateway';
+import { refundWent } from '@core/accounts/refund-went';
 import { RETURN_KEYS, ReturnsGateway } from '@core/accounts/returns.gateway';
 import { invoicesAfter, planSetOff, type SetOffPlan } from '@core/accounts/set-off';
 import { giftCardOnly } from '@core/gift-cards/refund-split-rows';
-import { dateWords } from '@core/i18n/date-language';
+import { dateWords, wordsOfDay } from '@core/i18n/date-language';
 import { orderProblem } from '@core/orders/order-refusal';
 import { openPdf, StockQuantityPipe } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
@@ -29,7 +31,13 @@ import { ActsAtDirective } from '@shared/directives/acts-at.directive';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 
-import { bankLedgers, cashAndBankLedgers, mayReadPayingLedgers, type NoLedgers } from './cash-bank-ledgers';
+import {
+	cashAndBankLedgers,
+	ledgersToPayFrom,
+	mayReadPayingLedgers,
+	type NoCash,
+	type NoLedgers,
+} from './cash-bank-ledgers';
 import { editLogHistory } from './edit-log-rows';
 import { HistoryList } from './history-list';
 import { rupees } from './ledger-helpers';
@@ -57,6 +65,7 @@ const NOTE_KINDS: ReadonlySet<string> = new Set([
 	'price_adjustment',
 	'undelivered',
 	'lost_in_transit',
+	'not_sent',
 ]);
 
 @Component({
@@ -165,7 +174,7 @@ export class CreditNotePage {
 	/** The refund's own entry, for its number and the cash or bank ledger it was paid from. */
 	private readonly refundVoucherId = computed(() => {
 		const refund = this.note.data()?.refund;
-		return (refund?.status === 'paid' && refund.voucherId) || '';
+		return (refund?.status === 'paid' && refundWent(refund).voucherId) || '';
 	});
 	readonly refundVoucher = injectQuery(() => ({
 		queryKey: LEDGER_KEYS.voucher(this.refundVoucherId()),
@@ -192,15 +201,16 @@ export class CreditNotePage {
 		const last = refund?.undone?.at(-1);
 		if (refund?.status === 'paid') {
 			const voucher = this.refundVoucher.data();
+			const went = refundWent(refund);
 			return {
 				due: false,
 				amountINR: this.refundINR(),
 				key: this.refundFrom() ? 'cn_refund_paid_from' : 'cn_refund_paid',
 				params: {
-					day: this.dayOf(refund.paidAt),
-					way: this.transloco.translate(`cn_way_${refund.method ?? 'bank_transfer'}`),
+					day: this.dayOf(went.day),
+					way: this.transloco.translate(`cn_way_${went.way}`),
 					from: this.refundFrom(),
-					reference: refund.reference ?? '—',
+					reference: went.reference,
 				},
 				entry: voucher ? { id: voucher.id, number: voucher.number } : null,
 				tail: null,
@@ -315,11 +325,14 @@ export class CreditNotePage {
 		if (!mayReadPayingLedgers(this.auth.permissions())) return 'not_allowed';
 		return this.chart.isError() ? 'failed' : this.chart.data() ? 'none' : null;
 	});
-	/** The ledgers money paid back by hand leaves from: cash ledgers for cash, our bank accounts for the others. */
-	readonly bankLedgers = computed(() => bankLedgers(this.chart.data()));
-	readonly cashLedgers = computed(() =>
-		cashAndBankLedgers(this.chart.data()).filter((l) => !this.bankLedgers().includes(l)),
-	);
+	/**
+	 * The ledgers money paid back by hand leaves from: cash ledgers for cash, our bank accounts for the others, and no cash
+	 * box of a location the person doesn't work at.
+	 */
+	private readonly payFrom = computed(() => ledgersToPayFrom(this.chart.data()));
+	readonly bankLedgers = computed(() => this.payFrom().bank);
+	readonly cashLedgers = computed(() => this.payFrom().cash);
+	readonly noCash = computed<NoCash | null>(() => (this.payFrom().cashElsewhere ? 'none_here' : this.noLedgers()));
 	readonly goodsKind = computed(() => this.note.data()?.kind !== 'price_adjustment');
 	/** B7: this person holds the draft (the lock banner says so); others only read it. */
 	readonly editable = signal(false);
@@ -368,20 +381,16 @@ export class CreditNotePage {
 					.reduce((sum, l) => sum + (l.unitCostINR ?? 0) * l.quantity * l.ratePercent, 0),
 			) / 100,
 	);
-	readonly month = computed(() =>
-		dateWords(
-			new Date(`${this.note.data()?.date.slice(0, 7) ?? '2026-01'}-01T00:00:00`).toLocaleDateString('en-GB', {
-				month: 'long',
-			}),
-		),
-	);
+	readonly month = computed(() => wordsOfDay(this.note.data()?.date.slice(0, 7) ?? '2026-01', { month: 'long' }));
 
 	/** "2026-11" as B8 writes it: "November 2026". */
 	monthLabel(month: string): string {
-		if (!month) return '';
-		return dateWords(
-			new Date(`${month}-01T00:00:00`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' }),
-		);
+		return month ? wordsOfDay(month, { month: 'long', year: 'numeric' }) : '';
+	}
+
+	/** Date rules, QG: the words for this kind of note, a commercial one having its own. */
+	kindWord(key: string, n: Pick<CreditNote, 'commercial'>): string {
+		return n.commercial ? `${key}_commercial` : key;
 	}
 
 	taxOf(n: Pick<CreditNote, 'cgstINR' | 'sgstINR' | 'igstINR'>): number {
@@ -404,13 +413,7 @@ export class CreditNotePage {
 	}
 
 	day(iso: string): string {
-		return dateWords(
-			new Date(`${istDay(iso)}T00:00:00`).toLocaleDateString('en-GB', {
-				day: 'numeric',
-				month: 'short',
-				year: 'numeric',
-			}),
-		);
+		return wordsOfDay(istDay(iso), { day: 'numeric', month: 'short', year: 'numeric' });
 	}
 
 	quantity(lineId: string, current: number): number {
@@ -436,6 +439,9 @@ export class CreditNotePage {
 			await this.queryClient.invalidateQueries({ queryKey: RETURN_KEYS.creditNote(this.id()) });
 			if (done) this.notifier.showSuccess(this.transloco.translate(done));
 		} catch (error) {
+			// QG: the note is another kind than the page shows, so the page reads it again before anyone issues it.
+			if (refusalCode(error) === 'credit_note_kind_changed')
+				await this.queryClient.invalidateQueries({ queryKey: RETURN_KEYS.creditNote(this.id()) });
 			this.notifier.showError(orderProblem(error, this.transloco));
 		} finally {
 			this.busy.set(false);
@@ -459,7 +465,7 @@ export class CreditNotePage {
 
 	issue(note: CreditNote): Promise<void> {
 		return this.run(
-			async () => void (await firstValueFrom(this.gateway.issue(note.id, note.version))),
+			async () => void (await firstValueFrom(this.gateway.issue(note.id, note.version, note.commercial))),
 			'cn_issued',
 		);
 	}
@@ -510,13 +516,16 @@ export class CreditNotePage {
 	/** B7-ED5: Reverse this refund opens its pop-up; once done the page reads the refund due again. */
 	async openReverse(note: CreditNoteView): Promise<void> {
 		const popup = this.modals.open(RefundUndoPopup, { centered: true, size: 'lg' });
+		const from = this.refundFromLedger();
 		// Round 10: "The buyer returned the money" records it into the ledger the refund was paid from unless changed.
+		// R4-18: not when that is a cash box of a location the person doesn't work at; the pop-up says who records that.
 		await (popup.componentInstance as RefundUndoPopup).start(
 			note,
 			this.refundFrom(),
-			cashAndBankLedgers(this.chart.data()),
-			this.refundFromLedger()?.id ?? null,
-			this.noLedgers(),
+			this.payFrom().payFrom,
+			from?.id ?? null,
+			this.noCash(),
+			!!from && !!this.chart.data()?.othersCashBoxes?.includes(from.id),
 		);
 		const saved = (await popup.result.catch(() => null)) as CreditNote | null;
 		if (!saved) return;

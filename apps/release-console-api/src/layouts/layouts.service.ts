@@ -363,6 +363,15 @@ export class LayoutsService implements OnModuleInit, OnModuleDestroy {
 			saved.push(name);
 		}
 		const stamp = new Date(this.now()).toISOString().replace(/\D/g, '').slice(0, 14);
+		const follow = this.followLater({
+			project: p,
+			repo: r,
+			env: c.envName,
+			savedAt: new Date(this.now()).toISOString(),
+			text: answer.text,
+			firewall: answer.firewall,
+			dns: answer.plan.dns,
+		});
 		const done = await this.vendor(() =>
 			commitFiles(c.repository, c.key, {
 				pin: body.pin,
@@ -379,13 +388,19 @@ export class LayoutsService implements OnModuleInit, OnModuleDestroy {
 				newBranch: `layout/${c.target}-${stamp.slice(0, 8)}-${stamp.slice(8)}`,
 				pull: true,
 			}),
-		);
+		).catch((err: unknown) => {
+			follow.drop();
+			throw err;
+		});
+		follow.only();
 		this.gathered.delete(`${p}/${r}/${envName}`);
-		const edges = await this.addEdges(c, g, answer, plan, p, r);
+		const edges = await this.addEdges(c, g, answer);
+		const servers = Object.keys(answer.layout.servers).length;
+		const accepted = acceptedWords(answer.layout.accepted);
 		this.store.audit(
 			c.project.id,
 			'layout-saved',
-			`${c.label} · ${Object.keys(answer.layout.servers).length} servers · ${done.message}${saved.length ? ` · /servers names saved for ${list(saved)}` : ''} · ${edges}${acceptedWords(answer.layout.accepted)}`,
+			`${c.label} · ${servers} servers · ${done.message}${saved.length ? ` · /servers names saved for ${list(saved)}` : ''} · ${edges}${accepted}`,
 		);
 		return {
 			message: `${done.message}${saved.length ? `; the private address of ${list(saved)} saved in Infisical` : ''}; ${edges}.`,
@@ -394,68 +409,58 @@ export class LayoutsService implements OnModuleInit, OnModuleDestroy {
 	}
 
 	/**
-	 * Save's Cloud Firewall step (D3: "applied with your device check"): the new allowances at once, nothing removed;
-	 * then the follow-up that removes the old ones and moves public names once the deploy has finished everywhere.
+	 * Save's Cloud Firewall step (D3: "applied with your device check"): the new allowances at once, nothing removed.
+	 * The follow-up (followLater) removes the old ones and moves public names once the deploy has finished everywhere.
 	 */
-	private async addEdges(
-		c: Context,
-		g: Gathered,
-		answer: LayoutPlanAnswer,
-		plan: NonNullable<LayoutPlanAnswer['plan']>,
-		p: string,
-		r: string,
-	): Promise<string> {
-		let words: string;
+	private async addEdges(c: Context, g: Gathered, answer: LayoutPlanAnswer): Promise<string> {
 		try {
-			if (!c.doChange) words = 'the Cloud Firewall waits for the DigitalOcean full-access key (Connections)';
-			else {
-				const { added, held } = await addAllowances(
-					c.doChange,
-					await this.bodiesOf(answer.firewall),
-					(name) => this.dropletOf(c, g, name),
-					this.edges,
-				);
-				words = [
-					added.length ? `Cloud Firewall allowances added for ${list(added)}` : '',
-					held.length
-						? `the firewall${held.length === 1 ? '' : 's'} of ${list(held)} ${held.length === 1 ? 'is' : 'are'} set once the deploy has finished`
-						: '',
-				]
-					.filter(Boolean)
-					.join('; ');
-			}
+			if (!c.doChange) return 'the Cloud Firewall waits for the DigitalOcean full-access key (Connections)';
+			const { added, held } = await addAllowances(
+				c.doChange,
+				await this.bodiesOf(answer.firewall),
+				(name) => this.dropletOf(c, g, name),
+				this.edges,
+			);
+			return [
+				added.length ? `Cloud Firewall allowances added for ${list(added)}` : '',
+				held.length
+					? `the firewall${held.length === 1 ? '' : 's'} of ${list(held)} ${held.length === 1 ? 'is' : 'are'} set once the deploy has finished`
+					: '',
+			]
+				.filter(Boolean)
+				.join('; ');
 		} catch (err) {
 			if (!(err instanceof VendorError || err instanceof HelperError)) throw err;
-			words = `the Cloud Firewall could not be changed (${err.message}); it is set when the deploy has finished`;
+			return `the Cloud Firewall could not be changed (${err.message}); it is set when the deploy has finished`;
 		}
+	}
+
+	/**
+	 * Writes the layout's follow-up down before its pull request opens: a console that stops in between still does its
+	 * part once that layout is deployed, and lets it go after 30 days if it never was. `only` ends the ones an earlier
+	 * save of this environment's layout left waiting, once this one is saved; `drop` takes it back when GitHub refused.
+	 */
+	private followLater(follow: FollowUp): { only: () => void; drop: () => void } {
 		const db = this.store.db();
-		// A newer save of the same environment's layout replaces one still waiting.
+		const id = `${FOLLOW_UP}-${this.now()}-${randomUUID().slice(0, 8)}`;
 		db.prepare(
-			"UPDATE runs SET status = 'superseded', finished_at = ? WHERE kind = ? AND status = 'waiting' AND json LIKE ?",
-		).run(
-			new Date(this.now()).toISOString(),
-			FOLLOW_UP,
-			`{"project":${JSON.stringify(p)},"repo":${JSON.stringify(r)},"env":${JSON.stringify(c.envName)},%`,
-		);
-		const follow: FollowUp = {
-			project: p,
-			repo: r,
-			env: c.envName,
-			savedAt: new Date(this.now()).toISOString(),
-			text: answer.text,
-			firewall: answer.firewall,
-			dns: plan.dns,
+			"INSERT INTO runs (id, kind, started_at, finished_at, status, json) VALUES (?, ?, ?, NULL, 'waiting', ?)",
+		).run(id, FOLLOW_UP, follow.savedAt, JSON.stringify(follow));
+		const { project, repo, env } = follow;
+		return {
+			only: () =>
+				void db
+					.prepare(
+						"UPDATE runs SET status = 'superseded', finished_at = ? WHERE kind = ? AND status = 'waiting' AND id <> ? AND json LIKE ?",
+					)
+					.run(
+						new Date(this.now()).toISOString(),
+						FOLLOW_UP,
+						id,
+						`${JSON.stringify({ project, repo, env }).slice(0, -1)},%`,
+					),
+			drop: () => void db.prepare('DELETE FROM runs WHERE id = ?').run(id),
 		};
-		db.prepare(
-			'INSERT INTO runs (id, kind, started_at, finished_at, status, json) VALUES (?, ?, ?, NULL, ?, ?)',
-		).run(
-			`${FOLLOW_UP}-${this.now()}-${randomUUID().slice(0, 8)}`,
-			FOLLOW_UP,
-			follow.savedAt,
-			'waiting',
-			JSON.stringify(follow),
-		);
-		return words;
 	}
 
 	/** Each server's Cloud Firewall request body, with Cloudflare's ranges read now. */
@@ -477,17 +482,20 @@ export class LayoutsService implements OnModuleInit, OnModuleDestroy {
 	/**
 	 * One saved layout's follow-up: once a deploy of it has finished on every server, each server's firewall is set to
 	 * exactly the layout's rules (the old allowances go) and moved public names point at their new server. Logged in
-	 * the activity; null while its deploy has not finished. A layout not deployed within 30 days is let go.
+	 * the activity; null while its deploy has not finished. A layout not deployed within 30 days is let go. `tell` notes
+	 * the outcome for the devices in the same step as its end, so that it is told once.
 	 */
-	async followUp(row: ScheduledRow): Promise<FollowedUp | null> {
+	async followUp(row: ScheduledRow, tell: (out: FollowedUp) => void = () => undefined): Promise<FollowedUp | null> {
 		const f = JSON.parse(row.json) as FollowUp;
-		const finish = (state: 'settled' | 'failed' | 'lapsed', words: string) => {
-			this.store
-				.db()
-				.prepare('UPDATE runs SET status = ?, finished_at = ? WHERE id = ?')
-				.run(state, new Date(this.now()).toISOString(), row.id);
-			this.store.audit(f.project, `layout-${state}`, `${f.env} · ${words}`);
-		};
+		const finish = (state: 'settled' | 'failed' | 'lapsed', words: string, also: () => void = () => undefined) =>
+			this.store.step(() => {
+				this.store
+					.db()
+					.prepare('UPDATE runs SET status = ?, finished_at = ? WHERE id = ?')
+					.run(state, new Date(this.now()).toISOString(), row.id);
+				this.store.audit(f.project, `layout-${state}`, `${f.env} · ${words}`);
+				also();
+			});
 		if (this.now() - Date.parse(f.savedAt) > FOLLOW_UP_DAYS * DAY) {
 			finish('lapsed', `not deployed within ${FOLLOW_UP_DAYS} days: Save's allowances stay`);
 			return null;
@@ -503,8 +511,7 @@ export class LayoutsService implements OnModuleInit, OnModuleDestroy {
 		}
 		if (!run) return null;
 		const done = (state: 'settled' | 'failed', words: string): FollowedUp => {
-			finish(state, `${words} · run ${run.id}`);
-			return {
+			const out: FollowedUp = {
 				id: row.id,
 				state,
 				project: f.project,
@@ -512,6 +519,8 @@ export class LayoutsService implements OnModuleInit, OnModuleDestroy {
 				words,
 				url: `/p/${f.project}/r/${f.repo}/layout`,
 			};
+			finish(state, `${words} · run ${run.id}`, () => tell(out));
+			return out;
 		};
 		try {
 			if (!c.doChange)
@@ -628,19 +637,7 @@ export class LayoutsService implements OnModuleInit, OnModuleDestroy {
 				to: body.to,
 				at: g.quiet.at,
 			};
-			const id = `${SCHEDULED}-${this.now()}`;
-			this.store
-				.db()
-				.prepare(
-					'INSERT INTO runs (id, kind, started_at, finished_at, status, json) VALUES (?, ?, ?, NULL, ?, ?)',
-				)
-				.run(id, SCHEDULED, new Date(this.now()).toISOString(), 'scheduled', JSON.stringify(move));
-			this.arm({ id, json: JSON.stringify(move) });
-			this.store.audit(
-				c.project.id,
-				'layout-move-scheduled',
-				`${c.label} · ${body.part} → ${body.to} · ${g.quiet.at}`,
-			);
+			this.schedule(move, `${c.label} · ${body.part} → ${body.to} · ${g.quiet.at}`);
 			return { message: `${body.part} moves to ${body.to} at ${g.quiet.label} (India time).`, url: null };
 		}
 		await this.vendor(() =>
@@ -653,6 +650,35 @@ export class LayoutsService implements OnModuleInit, OnModuleDestroy {
 			message: `The move of ${body.part} to ${body.to} starts once you approve the ${c.target} environment in GitHub.`,
 			url: `https://github.com/${c.repository}/actions/workflows/deploy.yml`,
 		};
+	}
+
+	/**
+	 * Keeps a move for its hour. One waits per environment: the same one asked for again is the one that waits, and
+	 * another hour or server takes its place.
+	 */
+	private schedule(move: ScheduledMove, words: string): void {
+		const json = JSON.stringify(move);
+		const waiting = this.scheduledRows().filter((row) => {
+			const m = JSON.parse(row.json) as ScheduledMove;
+			return m.project === move.project && m.repo === move.repo && m.env === move.env;
+		});
+		if (waiting.some((row) => row.json === json)) return;
+		const at = new Date(this.now()).toISOString();
+		const id = `${SCHEDULED}-${this.now()}-${randomUUID().slice(0, 8)}`;
+		const db = this.store.db();
+		this.store.step(() => {
+			for (const row of waiting)
+				db.prepare("UPDATE runs SET status = 'superseded', finished_at = ? WHERE id = ?").run(at, row.id);
+			db.prepare(
+				"INSERT INTO runs (id, kind, started_at, finished_at, status, json) VALUES (?, ?, ?, NULL, 'scheduled', ?)",
+			).run(id, SCHEDULED, at, json);
+			this.store.audit(move.project, 'layout-move-scheduled', words);
+		});
+		for (const row of waiting) {
+			clearTimeout(this.timers.get(row.id));
+			this.timers.delete(row.id);
+		}
+		this.arm({ id, json });
 	}
 
 	/** Stop and put back: cancels the move's run while nothing has switched yet. */
@@ -983,15 +1009,17 @@ export class LayoutsService implements OnModuleInit, OnModuleDestroy {
 		const wait = Date.parse(move.at) - this.now();
 		const finish = (status: string, detail: string) => {
 			this.timers.delete(row.id);
-			this.store
-				.db()
-				.prepare('UPDATE runs SET status = ?, finished_at = ? WHERE id = ?')
-				.run(status, new Date(this.now()).toISOString(), row.id);
-			this.store.audit(
-				move.project,
-				`layout-move-${status}`,
-				`${move.env} · ${move.part} → ${move.to} · ${detail}`,
-			);
+			this.store.step(() => {
+				this.store
+					.db()
+					.prepare('UPDATE runs SET status = ?, finished_at = ? WHERE id = ?')
+					.run(status, new Date(this.now()).toISOString(), row.id);
+				this.store.audit(
+					move.project,
+					`layout-move-${status}`,
+					`${move.env} · ${move.part} → ${move.to} · ${detail}`,
+				);
+			});
 		};
 		if (wait < -3_600_000) {
 			finish('missed', 'its hour passed while the console was not running');
@@ -1001,10 +1029,14 @@ export class LayoutsService implements OnModuleInit, OnModuleDestroy {
 			() => {
 				void this.context(move.project, move.repo, move.env)
 					.then(async (c) => {
-						// One move at a time (review R6 A6): a move still running holds this one back.
-						const busy = (await moveRuns(c.repository, c.target, c.key, this.http)).find(
-							(m) => m.action === 'move' && m.status !== 'completed',
+						const moves = (await moveRuns(c.repository, c.target, c.key, this.http)).filter(
+							(m) => m.action === 'move',
 						);
+						// Started at its hour by this console, which stopped before it had written that down.
+						if (moves.some((m) => m.part === move.part && Date.parse(m.createdAt) >= Date.parse(move.at)))
+							return;
+						// One move at a time (review R6 A6): a move still running holds this one back.
+						const busy = moves.find((m) => m.status !== 'completed');
 						if (busy) throw new Error(`a move of ${busy.part} was still running`);
 						await startDeploy(
 							c.repository,

@@ -203,6 +203,12 @@ export function totalsOf(sums: InsightSums, returns: number, cost: boolean): Ins
 	};
 }
 
+/** A colour row's own colours, for its bar: the first, and the others of a value of several. */
+export const swatchOf = ([swatch, ...more]: readonly string[] = []): Pick<
+	InsightBreakdownRow,
+	'swatch' | 'moreSwatches'
+> => ({ ...(swatch ? { swatch } : {}), ...(more.length ? { moreSwatches: more } : {}) });
+
 /** The expense heads couriers are paid from: their bills, and parcels paid for from petty cash. */
 export const COURIER_HEADS = ['courier_charges', 'courier_postage'];
 
@@ -379,7 +385,7 @@ export class InsightsSalesService {
 		const [labels, splitLabels, swatches, kindLabels] = await Promise.all([
 			this.repo.labels(query.dim, keys),
 			split ? this.repo.labels(split, splitKeys) : Promise.resolve<Record<string, InsightLabel>>({}),
-			query.dim === 'colour' ? this.repo.swatches(keys) : Promise.resolve<Record<string, string>>({}),
+			query.dim === 'colour' ? this.repo.swatches(keys) : Promise.resolve<Record<string, string[]>>({}),
 			kindKeys.length ? this.repo.labels('kind', kindKeys) : Promise.resolve<Record<string, InsightLabel>>({}),
 		]);
 		const kindOfRow = (kinds: Map<string, string | null>, key: string | null) => {
@@ -393,7 +399,7 @@ export class InsightsSalesService {
 			splitLabel: row.split === null ? null : (splitLabels[row.split] ?? row.split),
 			value: value(row.sums),
 			compareValue: compareGroups ? (compareOf.get(`${row.key}\u0000${row.split}`) ?? 0) : null,
-			...(row.key !== null && swatches[row.key] ? { swatch: swatches[row.key] } : {}),
+			...swatchOf(row.key === null ? undefined : swatches[row.key]),
 			...(kindOf ? kindOfRow(kindOf, row.key) : {}),
 		}));
 		return InsightBreakdownResponse.parse({
@@ -901,8 +907,11 @@ export class InsightsSalesService {
 		// One country's States (brief "Dropdowns, alerts and screen polish", ins-d30): the one the filter bar names,
 		// else the company's own; never a fixed country.
 		const home = ((await this.shipping.getSettings()) ?? DEFAULT_SHIPPING_SETTINGS).homeCountry;
-		const slice = { ...asked, filters: { ...asked.filters, country: asked.filters.country ?? home } };
-		const [sold, returned, lost] = await Promise.all([
+		const country = asked.filters.country ?? home;
+		const slice = { ...asked, filters: { ...asked.filters, country } };
+		const everywhere = { ...asked, filters: { ...asked.filters, country: undefined } };
+		const [everyCountry, sold, returned, lost] = await Promise.all([
+			this.repo.grouped(everywhere, 'country', null),
 			this.repo.grouped(slice, 'state', null),
 			this.repo.returnsGrouped(slice, 'state'),
 			this.repo.undeliveredByState(slice),
@@ -916,10 +925,22 @@ export class InsightsSalesService {
 			states.map((row) => String(row.key)),
 		);
 		const returnedOf = new Map(returned.map((row) => [row.key, row.pieces]));
+		const ordersOf = new Map(
+			everyCountry.flatMap((row) => (row.key === null ? [] : [[String(row.key), row.sums.orders] as const])),
+		);
+		const others = [...ordersOf.keys()].filter((code) => code !== home && ordersOf.get(code));
+		others.sort((a, b) => (ordersOf.get(b) as number) - (ordersOf.get(a) as number) || a.localeCompare(b));
 		return {
 			range,
 			compareRange,
 			refreshedAt,
+			country,
+			homeCountry: home,
+			// The country asked for stays in the list with no orders too, so the card can show what it is about.
+			countries: [...new Set([home, ...others, country])].map((code) => ({
+				country: code,
+				orders: ordersOf.get(code) ?? 0,
+			})),
 			rows: states.map((row) => {
 				const state = String(row.key);
 				return {

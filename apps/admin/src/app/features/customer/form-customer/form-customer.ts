@@ -1,7 +1,10 @@
 import { AsyncPipe, isPlatformBrowser } from '@angular/common';
+import { HttpContext } from '@angular/common/http';
 import {
 	Component,
+	Injector,
 	PLATFORM_ID,
+	afterNextRender,
 	computed,
 	effect,
 	inject,
@@ -11,7 +14,7 @@ import {
 	untracked,
 	viewChild,
 } from '@angular/core';
-import { toObservable } from '@angular/core/rxjs-interop';
+import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import {
 	AbstractControl,
 	FormArray,
@@ -26,6 +29,7 @@ import { ActivatedRoute, Router } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { finishedSigningUp } from '@saha-textile/core-domain/access';
 import { phoneCodesFor, splitPhone as readPhone } from '@saha-textile/core-domain/countries';
 import { injectMutation, injectQueryClient } from '@tanstack/angular-query-experimental';
 import { Select2Data, Select2, Select2UpdateEvent } from 'ng-select2-component';
@@ -33,28 +37,41 @@ import { Observable, lastValueFrom } from 'rxjs';
 
 import {
 	AdminCustomersGateway,
+	type AdminCustomer,
+	type CreateCustomerInput,
 	type CustomerAddress,
 	type NotificationChannel,
 } from '@core/admin-customers/admin-customers.gateway';
-import { CustomerAddressBookGateway } from '@core/admin-customers/customer-address-book.gateway';
 import { injectCountryList } from '@core/geo/geo.gateway';
+import { QUIET_ERRORS } from '@core/interceptors/request-flags';
 import { ORDER_STATUS_PILL, orderMoment } from '@core/orders/order-format';
 import { escapeHtml, pill, rupees } from '@core/purchasing/purchasing-format';
 import { tablePage } from '@core/purchasing/purchasing.gateway';
+import { shippingProblemText, staleSave } from '@core/shipping/shipping.gateway';
+import { openedByQuery } from '@core/state/opened-record';
 import { Params } from '@data-access/interfaces/core.interface';
 import { ITableClickedAction, ITableConfig } from '@data-access/interfaces/table.interface';
 import { injectAdminCustomerOrdersQuery, injectAdminCustomerQuery } from '@data-access/queries/admin-customers.queries';
 import { injectCountriesQuery } from '@data-access/queries/country.queries';
 import { injectStatesQuery } from '@data-access/queries/state.queries';
+import { ErrorService } from '@data-access/services/error.service';
 import { NotificationService } from '@data-access/services/notification.service';
+import { askChoices } from '@features/purchasing/shared/popups';
+import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { TitleCaseDirective } from '@shared/directives/title-case.directive';
 import { Button } from '@shared/ui/button/button';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
 import { DeleteModal } from '@shared/ui/modal/delete-modal/delete-modal';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
+import { RecordMissing } from '@shared/ui/record-missing/record-missing';
 import { translatedOptions } from '@shared/ui/select/translated-options';
 import { Table } from '@shared/ui/table/table';
+import { type AddressCardLine, refusedOnLine, type RefusedBox } from '@shared/util/address-refusal';
+import { MadeFrom } from '@shared/util/made-from';
 import { numberedCountries } from '@shared/util/numbered-countries';
 import { phoneCodeOptions } from '@shared/util/phone-code-options';
+import { typedPhone } from '@shared/util/typed-phone';
+import { phoneDigits } from '@shared/validators/phone-digits';
 
 import {
 	addressCardLine,
@@ -64,6 +81,7 @@ import {
 	postalLabelKeyOf,
 } from './customer-address-popup';
 import { CustomerOffers } from './customer-offers';
+import { type NewCustomerRefusal, newCustomerRefusal } from './new-customer-refusal';
 
 import type { OrderStatus, SavedAddressWrite } from '@saha-textile/contracts';
 
@@ -102,8 +120,11 @@ function channelsMatchContact(group: AbstractControl): ValidationErrors | null {
 	templateUrl: './form-customer.html',
 	styleUrls: ['./form-customer.scss'],
 	imports: [
+		HasPermissionDirective,
 		ReactiveFormsModule,
 		FormFields,
+		ReadFailed,
+		RecordMissing,
 		Select2,
 		Button,
 		TranslocoModule,
@@ -123,13 +144,16 @@ export class FormCustomer {
 	private readonly modalService = inject(NgbModal);
 	private readonly notificationService = inject(NotificationService);
 	private readonly transloco = inject(TranslocoService);
+	private readonly errors = inject(ErrorService);
 	private readonly countriesQuery = injectCountriesQuery();
 	private readonly statesQuery = injectStatesQuery();
+	private readonly injector = inject(Injector);
 
 	readonly type = input<string>(undefined);
 
 	readonly customerId = signal<string | null>(null);
-	private readonly customerQuery = injectAdminCustomerQuery(() => this.customerId());
+	readonly customerQuery = injectAdminCustomerQuery(() => this.customerId());
+	readonly opened = openedByQuery(() => this.type() === 'edit', this.customerQuery);
 	/** Country id for the Add Address modal state filter. */
 	private readonly modalCountryId = signal<number | null>(null);
 
@@ -168,7 +192,7 @@ export class FormCustomer {
 		...(this.canResendActivation() ? [{ key: 'security' as const, label: 'cust_tab_security' }] : []),
 	]);
 	private readonly ordersParams = signal<Params>({});
-	private readonly ordersQuery = injectAdminCustomerOrdersQuery(
+	readonly ordersQuery = injectAdminCustomerOrdersQuery(
 		() => (this.type() === 'edit' && this.tab() === 'orders' ? this.customerId() : null),
 		() => {
 			const page = tablePage(this.ordersParams());
@@ -179,32 +203,43 @@ export class FormCustomer {
 		const data = this.ordersQuery.data();
 		return {
 			columns: [
-				{ title: 'ord_col_order', dataField: 'number', holds: 'number' },
-				{ title: 'ord_col_date', dataField: 'date', holds: 'date' },
-				{ title: 'ord_col_status', dataField: 'status', holds: 'pill' },
-				{ title: 'ord_col_total', dataField: 'total', holds: 'money', align: 'end' },
+				{ title: 'ord_col_order', dataField: 'number', holds: 'number', html: true },
+				{ title: 'ord_col_date', dataField: 'date', holds: 'date', html: true },
+				{ title: 'ord_col_status', dataField: 'status', holds: 'pill', html: true },
+				{ title: 'ord_col_total', dataField: 'total', holds: 'money', align: 'end', html: true },
 			],
 			data: (data?.items ?? []).map((order) => this.orderRow(order)),
 			total: data?.meta.total ?? 0,
 		};
 	});
-	private readonly addressBook = inject(CustomerAddressBookGateway);
 	/**
-	 * Addresses added through the address popup before the customer is saved: kept as typed, and saved
-	 * through the checked address-book route once the customer exists (brief ad04–ad05).
+	 * Addresses added through the address popup before the customer is saved: kept as typed, and sent with
+	 * the customer in the one save (brief ad04–ad05).
 	 */
 	private readonly draftWrites = new Map<string, SavedAddressWrite>();
 	private syncSignature = '';
+	/** Why a new customer was refused, and the addresses as they were then. */
+	private readonly refusal = signal<(NewCustomerRefusal & { rows: CustomerAddress[] }) | null>(null);
+	/** What is said at each box and address it names, until something on the page is changed. */
+	readonly refused = computed<Pick<NewCustomerRefusal, 'at' | 'addresses'>>(() => {
+		const refusal = this.refusal();
+		return refusal?.rows === this.draftAddresses() ? refusal : { at: {}, addresses: {} };
+	});
 
 	readonly customer = computed(() => this.customerQuery.data() ?? null);
+	/** Details is filled again only while nothing was typed there: an address saved in its tab reads the customer anew. */
+	private readonly madeFrom = new MadeFrom<Record<string, unknown>>();
 	readonly addresses = computed<CustomerAddress[]>(() => {
 		if (this.type() === 'create') return this.draftAddresses();
 		return this.customer()?.addresses ?? [];
 	});
+	/** A new link only for a customer who never finished signing up: nobody else's would open anything. */
 	readonly canResendActivation = computed(() => {
-		const status = this.customer()?.status;
-		return status === 'pending' || status === 'disabled' || status === 'locked';
+		const customer = this.customer();
+		return !!customer && customer.status !== 'deleted' && !finishedSigningUp(customer);
 	});
+	/** What the Status box held before Active was chosen in it. */
+	private heldStatus = '';
 
 	countries$: Observable<Select2Data> = toObservable(
 		computed(() =>
@@ -217,43 +252,14 @@ export class FormCustomer {
 	modalStates$: Observable<Select2Data> = toObservable(computed(() => this.filterStates(this.modalCountryId())));
 
 	private readonly createMutation = injectMutation(() => ({
-		mutationFn: async (vars: {
-			displayName: string;
-			email: string;
-			phone: string;
-			status: 'pending' | 'active' | 'disabled' | 'locked';
-			activationChannels: NotificationChannel[];
-			draftAddresses: Array<{
-				label?: string;
-				fullName: string;
-				line1: string;
-				line2?: string;
-				city: string;
-				state: string;
-				postalCode: string;
-				country: string;
-				phone: string;
-				isDefault: boolean;
-				checked: SavedAddressWrite | null;
-			}>;
-		}) => {
-			const customer = await lastValueFrom(
-				this.gateway.create({
-					displayName: vars.displayName,
-					email: vars.email,
-					phone: vars.phone,
-					status: vars.status,
-					activationChannels: vars.activationChannels,
-				}),
-			);
-			for (const { checked, ...address } of vars.draftAddresses) {
-				await lastValueFrom(
-					checked
-						? this.addressBook.save(customer.id, null, checked)
-						: this.gateway.addAddress(customer.id, address),
-				);
-			}
-			return customer;
+		// The page says a refusal itself, at the box or the address it names.
+		mutationFn: ({ input }: { input: CreateCustomerInput; rows: CustomerAddress[] }) =>
+			lastValueFrom(this.gateway.create(input, new HttpContext().set(QUIET_ERRORS, true))),
+		onError: (error, { rows }) => {
+			const said = this.errors.getClientErrorMessage(error);
+			const refusal = newCustomerRefusal(error, rows, this.transloco, said);
+			this.refusal.set({ ...refusal, rows });
+			this.notificationService.showError(refusal.notice);
 		},
 		onSuccess: (customer) => {
 			this.draftAddresses.set([]);
@@ -262,6 +268,9 @@ export class FormCustomer {
 		},
 	}));
 
+	/** That somebody saved this customer after the form was opened, in words; what was typed stays in the form. */
+	readonly savedFirst = signal<string | null>(null);
+
 	private readonly updateMutation = injectMutation(() => ({
 		mutationFn: (vars: {
 			customerId: string;
@@ -269,28 +278,50 @@ export class FormCustomer {
 			email: string;
 			phone: string;
 			status: 'pending' | 'active' | 'disabled' | 'locked';
+			shown: Record<string, unknown>;
 		}) =>
 			lastValueFrom(
 				this.gateway.update(vars.customerId, {
+					expectedUpdatedAt: this.madeFrom.expectedUpdatedAt,
 					displayName: vars.displayName,
 					email: vars.email,
 					phone: vars.phone,
 					status: vars.status,
 				}),
 			),
-		onSuccess: () => {
+		onSuccess: ({ updatedAt }, { customerId, shown }) => {
+			this.madeFrom.saved({ id: customerId, updatedAt }, shown);
 			void this.queryClient.invalidateQueries({ queryKey: ['admin-customers'] });
 			void this.queryClient.invalidateQueries({ queryKey: ['admin-customer', this.customerId()] });
+		},
+		onMutate: () => this.savedFirst.set(null),
+		onError: (error) => {
+			if (staleSave(error)) this.savedFirst.set(shippingProblemText(error, this.transloco));
 		},
 	}));
 
 	private readonly resendMutation = injectMutation(() => ({
-		mutationFn: (vars: { customerId: string; activationChannels: NotificationChannel[] }) =>
+		mutationFn: (vars: {
+			customerId: string;
+			activationChannels: NotificationChannel[];
+			expectedUpdatedAt: string | null;
+		}) =>
 			lastValueFrom(
-				this.gateway.resendActivation(vars.customerId, { activationChannels: vars.activationChannels }),
+				this.gateway.resendActivation(vars.customerId, {
+					activationChannels: vars.activationChannels,
+					expectedUpdatedAt: vars.expectedUpdatedAt,
+				}),
 			),
-		onSuccess: () => {
-			void this.queryClient.invalidateQueries({ queryKey: ['admin-customer', this.customerId()] });
+		onSuccess: (customer) => {
+			// The account waits for its customer now, also one that was disabled or locked; what was typed in Details stays.
+			const values = this.detailsOf(customer);
+			this.madeFrom.savedPart(customer, values, { status: values.status });
+			this.holdStatus(values.status);
+			this.notificationService.showSuccess(
+				this.transloco.translate('cust_new_link_sent', { name: this.nameOf(customer) }),
+			);
+			void this.queryClient.invalidateQueries({ queryKey: ['admin-customers'] });
+			void this.queryClient.invalidateQueries({ queryKey: ['admin-customer', customer.id] });
 		},
 	}));
 
@@ -360,7 +391,7 @@ export class FormCustomer {
 				displayName: new FormControl('', [Validators.required]),
 				email: new FormControl('', [Validators.required, Validators.email]),
 				country_code: new FormControl('91', [Validators.required]),
-				phone: new FormControl('', [Validators.required, Validators.pattern(/^[0-9]*$/)]),
+				phone: new FormControl('', [Validators.required, phoneDigits]),
 				status: new FormControl('pending', [Validators.required]),
 				channelEmail: new FormControl(true),
 				channelSms: new FormControl(false),
@@ -378,6 +409,7 @@ export class FormCustomer {
 			{ validators: [atLeastOneChannel] },
 		);
 
+		this.form.valueChanges.pipe(takeUntilDestroyed()).subscribe(() => this.refusal.set(null));
 		this.addressForm = this.buildAddressGroup();
 
 		effect(
@@ -393,14 +425,14 @@ export class FormCustomer {
 			const customer = this.customer();
 			if (!customer) return;
 
-			const parsed = this.splitPhone(customer.phone ?? '');
-			this.savedCode.set(parsed.countryCode);
-			this.form.patchValue({
-				displayName: customer.displayName ?? '',
-				email: customer.email ?? '',
-				country_code: parsed.countryCode,
-				phone: parsed.localPhone,
-				status: customer.status === 'deleted' ? 'disabled' : customer.status,
+			const details = this.detailsOf(customer);
+			this.savedCode.set(details.country_code);
+			if (!this.madeFrom.fillsWith(customer, details, this.details())) return;
+			this.form.patchValue(details);
+			this.heldStatus = details.status;
+			// A dropdown empties a value its list doesn't hold: the code goes in again once its list is drawn with it.
+			afterNextRender(() => this.form.get('country_code')?.setValue(details.country_code), {
+				injector: this.injector,
 			});
 			this.form.get('channelEmail')?.clearValidators();
 			this.form.get('channelSms')?.clearValidators();
@@ -543,39 +575,97 @@ export class FormCustomer {
 		};
 	}
 
+	/** What Details shows for a customer as they are saved. */
+	private detailsOf(customer: AdminCustomer) {
+		const { countryCode, localPhone } = this.splitPhone(customer.phone ?? '');
+		return {
+			displayName: customer.displayName ?? '',
+			email: customer.email ?? '',
+			country_code: countryCode,
+			phone: localPhone,
+			status: customer.status === 'deleted' ? 'disabled' : customer.status,
+		};
+	}
+
+	private nameOf(customer: AdminCustomer): string {
+		return customer.displayName || (customer.email ?? '');
+	}
+
+	private holdStatus(status: string): void {
+		this.heldStatus = status;
+		this.form.get('status')?.setValue(status);
+	}
+
+	/**
+	 * Active is for a customer who finished signing up themselves. For anybody else the box goes back to what it was, and a
+	 * new link is offered instead. The customer is read again first: they may have opened their link since the page did.
+	 */
+	async chooseStatus({ value }: Select2UpdateEvent): Promise<void> {
+		if (value === 'active') {
+			await this.customerQuery.refetch();
+			const customer = this.customer();
+			if (customer && !finishedSigningUp(customer)) {
+				this.holdStatus(this.heldStatus);
+				return this.offerNewLink(customer);
+			}
+		}
+		this.heldStatus = String(value);
+	}
+
+	/** To the saved email and phone, whatever is typed in the boxes and not saved yet. */
+	private async offerNewLink(customer: AdminCustomer): Promise<void> {
+		const to = [
+			{ key: 'email' as const, address: customer.email },
+			{ key: 'sms' as const, address: customer.phone },
+		].filter(({ address }) => address);
+		const activationChannels = await askChoices<NotificationChannel>(this.modalService, {
+			icon: 'ri-mail-send-line',
+			title: 'cust_unfinished_title',
+			body: 'cust_unfinished_body',
+			params: { name: this.nameOf(customer) },
+			yes: 'cust_send_new_link',
+			choices: {
+				of: to.map(({ key, address }) => ({ key, label: `${this.transloco.translate(key)}: ${address}` })),
+				on: to.slice(0, 1).map(({ key }) => key),
+				none: 'at_least_one_channel_required',
+			},
+		});
+		if (activationChannels) this.sendNewLink(customer, activationChannels);
+	}
+
+	private sendNewLink(
+		{ id: customerId, updatedAt }: Pick<AdminCustomer, 'id' | 'updatedAt'>,
+		activationChannels: NotificationChannel[],
+	): void {
+		this.resendMutation.mutate({ customerId, activationChannels, expectedUpdatedAt: updatedAt ?? null });
+	}
+
+	/** What Details shows now, in the order it is filled in. */
+	private details(): Record<string, unknown> {
+		const { displayName, email, country_code, phone, status } = this.form.getRawValue();
+		return { displayName, email, country_code, phone, status };
+	}
+
 	submit() {
+		if (this.opened.waiting()) return;
 		this.form.markAllAsTouched();
 		if (!this.form.valid) return;
 
 		const displayName = String(this.form.get('displayName')?.value ?? '').trim();
 		const email = String(this.form.get('email')?.value ?? '').trim();
-		const phone = this.composePhone(
+		const phone = typedPhone(
 			String(this.form.get('country_code')?.value ?? '91'),
 			String(this.form.get('phone')?.value ?? ''),
 		);
 		if (!phone) return;
-		const status = this.form.get('status')?.value as 'pending' | 'active' | 'disabled' | 'locked';
 
 		if (this.type() === 'create') {
+			const rows = this.draftAddresses();
+			const addresses = rows.map((row) => this.addressToSend(row));
+			const activationChannels = this.selectedChannels(this.form);
 			this.createMutation.mutate({
-				displayName,
-				email,
-				phone,
-				status,
-				activationChannels: this.selectedChannels(this.form),
-				draftAddresses: this.draftAddresses().map((address) => ({
-					label: address.label,
-					fullName: address.fullName,
-					line1: address.line1,
-					line2: address.line2,
-					city: address.city,
-					state: address.state,
-					postalCode: address.postalCode,
-					country: address.country,
-					phone: address.phone,
-					isDefault: address.isDefault,
-					checked: this.draftWrites.get(address.id) ?? null,
-				})),
+				input: { displayName, email, phone, activationChannels, addresses },
+				rows,
 			});
 			return;
 		}
@@ -587,8 +677,21 @@ export class FormCustomer {
 			displayName,
 			email,
 			phone,
-			status,
+			status: this.form.get('status')?.value,
+			shown: this.details(),
 		});
+	}
+
+	/**
+	 * An address of a new customer as the server takes one: what the popup gave back, or what the theme's own fields hold.
+	 * Which one is the default is read from the cards, where it can change after the popup has closed.
+	 */
+	private addressToSend(row: CustomerAddress): SavedAddressWrite {
+		const { label = '', fullName, line1, line2, city, state, postalCode, country: countryCode, isDefault } = row;
+		const { countryCode: countryCallingCode, localPhone: number } = this.splitPhone(row.phone ?? '');
+		const mobile = { countryCallingCode, number };
+		const typed = { label, fullName, line1, line2, city, state, postalCode, countryCode, mobile };
+		return { ...(this.draftWrites.get(row.id) ?? typed), isDefault };
 	}
 
 	resendActivation() {
@@ -609,7 +712,7 @@ export class FormCustomer {
 			return;
 		}
 
-		this.resendMutation.mutate({ customerId: id, activationChannels: channels });
+		this.sendNewLink({ id, updatedAt: this.customer()?.updatedAt }, channels);
 	}
 
 	/**
@@ -626,8 +729,10 @@ export class FormCustomer {
 		(ref.componentInstance as CustomerAddressPopup).start({
 			customerId: this.type() === 'create' ? null : this.customerId(),
 			customerName: String(this.form.get('displayName')?.value ?? '').trim(),
+			customerUpdatedAt: this.customer()?.updatedAt,
 			...(row ? { row } : {}),
 			firstAddress: this.addresses().length === 0,
+			refused: this.refusedBoxesOf(row),
 		});
 		ref.result.then(
 			(body: SavedAddressWrite) => this.addressPopupSaved(body, row),
@@ -801,6 +906,15 @@ export class FormCustomer {
 	/** What the country calls its postal code: PIN code in India, Postcode in the UK, ZIP code in the US. */
 	postalLabelKey(row: CustomerAddressRow): string {
 		return postalLabelKeyOf(row);
+	}
+
+	private refusedBoxesOf(row?: CustomerAddressRow): readonly RefusedBox[] {
+		return this.refused().addresses[row?.id ?? ''] ?? [];
+	}
+
+	/** Why an address's card was refused, at each of its lines. */
+	refusedOn(row: CustomerAddressRow, line: AddressCardLine): string[] {
+		return refusedOnLine(this.refusedBoxesOf(row), line, row, this.transloco);
 	}
 
 	phoneText(row: CustomerAddressRow): string {

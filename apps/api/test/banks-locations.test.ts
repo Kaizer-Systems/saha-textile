@@ -8,8 +8,7 @@ import { BanksService } from '../src/banks/banks.service';
 
 /**
  * Bank accounts at locations (brief 26 B6-B8): an account used at any number of locations, booked at the one picked
- * or its first; the accounts a location uses set from its form; money moved between two accounts as one contra; and an
- * account still in use never switched off.
+ * or its first; money moved between two accounts as one contra; and an account still in use never switched off.
  */
 
 const NOW = new Date('2026-11-28T06:00:00.000Z');
@@ -239,37 +238,6 @@ describe('switching an account off (B8)', () => {
 	});
 });
 
-describe('the accounts a location uses, from its form (B7)', () => {
-	it('adds the location to the accounts ticked and takes it off the rest, leaving the others alone', async () => {
-		const s = setup({
-			accounts: [
-				// Used at Barasat and Gariahat, booked at Gariahat: Gariahat is unticked.
-				account('bank_hdfc', { locationIds: ['loc_bar', 'loc_shop'], locationId: 'loc_shop' }),
-				// Not used at Gariahat yet: ticked.
-				account('bank_sbi', { locationIds: [], locationId: null }),
-				// Untouched: not at Gariahat and not ticked.
-				account('bank_axis', { locationIds: ['loc_salt'], locationId: 'loc_salt' }),
-			],
-		});
-		const saved = await s.service.linkLocation('loc_shop', ['bank_sbi'], manager, NOW);
-		expect(saved.map((a) => [a.id, a.locationIds, a.locationId, a.updatedBy])).toEqual([
-			['bank_hdfc', ['loc_bar'], 'loc_bar', 'adm_owner'],
-			['bank_sbi', ['loc_shop'], 'loc_shop', 'adm_owner'],
-		]);
-		expect(s.saved.map((x) => x.version)).toEqual([2, 2]);
-	});
-
-	it('refuses an unknown location or account, and saves as no one when no one is signed in', async () => {
-		const s = setup({ accounts: [account('bank_hdfc')] });
-		const refused = (locationId: string, ids: string[]) =>
-			s.service.linkLocation(locationId, ids, manager, NOW).catch((e: unknown) => code(e));
-		expect(await refused('loc_gone', [])).toBe('location_unknown');
-		expect(await refused('loc_bar', ['bank_gone'])).toBe('bank_account_not_found');
-		const [saved] = await s.service.linkLocation('loc_bar', ['bank_hdfc'], undefined);
-		expect(saved?.updatedBy).toBeNull();
-	});
-});
-
 describe('moving money between two accounts (B6)', () => {
 	const transfer = (over: Record<string, unknown> = {}) =>
 		({
@@ -386,9 +354,9 @@ describe('a transfer sent again under its own key', () => {
 	});
 });
 
-describe('the bank routes (B6, B7)', () => {
-	it('hand transfers and a location’s accounts on, for those who manage the accounts', () => {
-		const banks = { transfer: vi.fn(() => 'moved'), linkLocation: vi.fn(() => 'linked') };
+describe('the bank route of a transfer (B6)', () => {
+	it('hands it on, for those who manage the accounts', () => {
+		const banks = { transfer: vi.fn(() => 'moved') };
 		const c = new BanksController(banks as never, {} as never, {} as never);
 		const body = {
 			fromId: 'bank_hdfc',
@@ -401,11 +369,7 @@ describe('the bank routes (B6, B7)', () => {
 		};
 		expect(c.transfer(body, manager)).toBe('moved');
 		expect(banks.transfer).toHaveBeenCalledWith(body, manager);
-		expect(c.linkLocation('loc_shop', { bankIds: ['bank_sbi'] }, manager)).toBe('linked');
-		expect(banks.linkLocation).toHaveBeenCalledWith('loc_shop', ['bank_sbi'], manager);
-		for (const m of ['transfer', 'linkLocation'] as const)
-			expect(new Reflector().get(PERMISSIONS_KEY, BanksController.prototype[m])).toEqual(['accounts.edit']);
+		expect(new Reflector().get(PERMISSIONS_KEY, BanksController.prototype.transfer)).toEqual(['accounts.edit']);
 		expect(Reflect.getMetadata('path', BanksController.prototype.transfer)).toBe('transfer');
-		expect(Reflect.getMetadata('path', BanksController.prototype.linkLocation)).toBe('location/:locationId');
 	});
 });

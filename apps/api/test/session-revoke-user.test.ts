@@ -27,7 +27,7 @@ const harness = (found: unknown) => {
 		findByRefreshTokenHash: vi.fn(async () => found),
 		revoke: vi.fn(async () => {}),
 	};
-	const service = new SessionService(config, auth as never, sessions as never, {} as never, {} as never);
+	const service = new SessionService(config, auth as never, sessions as never, {} as never, {} as never, {} as never);
 	return { service, auth, sessions };
 };
 const request = (cookies: Record<string, string>) =>

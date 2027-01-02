@@ -8,6 +8,7 @@ import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-exper
 import { of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { refused } from '@core/accounts/cash-short.testing';
 import { CommissionGateway } from '@core/commission/commission.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -97,7 +98,7 @@ async function open<T>(type: Type<T>, options: Options = {}) {
 	const gateway = {
 		ruleSets: vi.fn(() => answer(options.sets === undefined ? SETS : options.sets)),
 		where: vi.fn(() => answer(options.where === undefined ? WHERE : options.where)),
-		create: vi.fn((_body: unknown) => of({ ruleSet: { id: 'made' } }) as never),
+		create: vi.fn((_body: unknown, _copyOf?: string) => of({ ruleSet: { id: 'made' } }) as never),
 		remove: vi.fn((_id: string, _revision: number) => of({ ok: true }) as never),
 		setSwitch: vi.fn((_body: unknown) => of(WHERE) as never),
 		saveShops: vi.fn((_body: unknown) => of(WHERE) as never),
@@ -157,7 +158,7 @@ describe('the rule sets', () => {
 		expect(c.rows().map((row) => row.ruleSet.id)).toEqual(['b']);
 		expect(c.off()).toBe(false);
 		const unread = await open(CommissionRuleSets, { sets: null, where: null });
-		expect([unread.c.rows(), unread.c.count('all'), unread.c.off()]).toEqual([[], 0, false]);
+		expect([unread.c.rows(), unread.c.count('all'), unread.c.off()]).toEqual([[], '—', false]);
 		const off = await open(CommissionRuleSets, {
 			where: { ...WHERE, settings: { enabled: false, revision: 7 } },
 		});
@@ -198,16 +199,16 @@ describe('the rule sets', () => {
 	it('are copied under their own name, the copy opening at once', async () => {
 		const { c, gateway, router, notifier } = await open(CommissionRuleSets);
 		await c.copy(SETS[0] as never);
-		expect(gateway.create).toHaveBeenLastCalledWith({
-			name: 'ship_copy_name(Set a)',
-			description: 'words',
-			use: 'counter',
-			copyFromId: 'a',
-		});
+		// Named by the set it copies: the page stays open over the copies of several.
+		expect(gateway.create).toHaveBeenLastCalledWith(
+			{ name: 'ship_copy_name(Set a)', description: 'words', use: 'counter', copyFromId: 'a' },
+			'a',
+		);
 		expect(router.navigate).toHaveBeenCalledWith(['/setting/commission-rules', 'made']);
 		await c.copy(SETS[2] as never);
 		expect(gateway.create).toHaveBeenLastCalledWith(
 			expect.objectContaining({ name: 'ship_copy_name(scm_premade_same-percent)' }),
+			expect.any(String),
 		);
 		gateway.create.mockReturnValueOnce(refusal('rule_set_not_active'));
 		await c.copy(SETS[0] as never);
@@ -392,12 +393,16 @@ describe('where commission rules apply', () => {
 		expect(c.draftValid()).toBe(false);
 		c.patch({ employeeId: 'emp_2', note: ' long leave ' });
 		c.saveException();
-		expect(gateway.saveException).toHaveBeenLastCalledWith(null, {
-			target: { kind: 'employee', employeeId: 'emp_2' },
-			locationId: null,
-			choice: { kind: 'none' },
-			note: 'long leave',
-		});
+		expect(gateway.saveException).toHaveBeenLastCalledWith(
+			null,
+			{
+				target: { kind: 'employee', employeeId: 'emp_2' },
+				locationId: null,
+				choice: { kind: 'none' },
+				note: 'long leave',
+			},
+			null,
+		);
 		expect(popup.close).toHaveBeenCalledTimes(1);
 		expect(notifier.showSuccess).toHaveBeenCalledWith('ship_exception_saved');
 		c.patch({ kind: 'designation' });
@@ -405,21 +410,27 @@ describe('where commission rules apply', () => {
 		c.patch({ designation: 'Manager', locationId: 'loc_1', choice: 'a' });
 		gateway.saveException.mockReturnValueOnce(down());
 		c.saveException();
-		expect(gateway.saveException).toHaveBeenLastCalledWith(null, {
-			target: { kind: 'designation', designation: 'Manager' },
-			locationId: 'loc_1',
-			choice: { kind: 'ruleSet', ruleSetId: 'a' },
-			note: 'long leave',
-		});
+		expect(gateway.saveException).toHaveBeenLastCalledWith(
+			null,
+			{
+				target: { kind: 'designation', designation: 'Manager' },
+				locationId: 'loc_1',
+				choice: { kind: 'ruleSet', ruleSetId: 'a' },
+				note: 'long leave',
+			},
+			null,
+		);
 		expect(notifier.showError).toHaveBeenCalledWith('ship_err_general');
 	});
 
 	it('changes an exception from what it holds, keeping its person', async () => {
-		const { c, modals, gateway } = await open(WhereCommissionApplies);
-		c.edit(exceptionOf('x1') as never);
+		const { c, modals, gateway, notifier } = await open(WhereCommissionApplies);
+		const updatedAt = '2026-12-30T06:00:00.000Z';
+		c.edit(exceptionOf('x1', { updatedAt }) as never);
 		expect(modals.open).not.toHaveBeenCalled();
 		expect(c.draft()).toEqual({
 			id: 'x1',
+			updatedAt,
 			kind: 'employee',
 			employeeId: 'emp_1',
 			designation: '',
@@ -429,8 +440,20 @@ describe('where commission rules apply', () => {
 		});
 		expect(c.personName(c.draft()!)).toBe('Test Person · E001');
 		expect(c.personName({ ...c.draft()!, id: 'gone' })).toBe('emp_1');
+		c.patch({ note: 'on leave' });
+		gateway.saveException.mockReturnValueOnce(throwError(() => refused('stale_revision')) as never);
 		c.saveException();
-		expect(gateway.saveException).toHaveBeenCalledWith('x1', expect.objectContaining({ note: 'why' }));
+		expect(gateway.saveException).toHaveBeenCalledWith(
+			'x1',
+			expect.objectContaining({ note: 'on leave' }),
+			updatedAt,
+		);
+		// Somebody else's went in first: what was typed stays in the pop-up.
+		expect(notifier.showError).toHaveBeenCalledWith('ship_err_stale_revision');
+		expect(c.draft()).toMatchObject({ id: 'x1', note: 'on leave' });
+		// One saved before exceptions carried a day has none to name.
+		c.edit(exceptionOf('x1') as never);
+		expect(c.draft()?.updatedAt).toBeNull();
 		c.edit(
 			exceptionOf('x2', {
 				target: { kind: 'designation', designation: 'Manager' },

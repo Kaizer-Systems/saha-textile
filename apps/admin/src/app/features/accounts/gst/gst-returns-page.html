@@ -7,20 +7,35 @@
 			<h5 class="mb-1">{{ 'gst_returns_title' | transloco }}</h5>
 			<small class="text-muted">{{ heading() }}</small>
 		</div>
-		<select
-			class="form-select w-auto"
+		<select2
+			class="custom-select min-w-cls keep-case"
 			id="gst_registration"
-			[attr.aria-label]="'gst_registration' | transloco"
-			[ngModel]="registrationId()"
-			(ngModelChange)="registrationId.set($event)"
+			[title]="'gst_registration' | transloco"
+			[value]="registrationId()"
+			(update)="registrationId.set($any($event.value))"
 		>
 			@for (r of active(); track r.id) {
-			<option [value]="r.id">GSTIN: {{ r.gstin }}</option>
+			<ng-option
+				[value]="r.id"
+				[label]="'GSTIN: ' + r.gstin"
+			/>
 			}
-		</select>
+		</select2>
 	</div>
 	@if (calendarProblem(); as problem) {
-	<div class="alert alert-warning py-2">{{ problem | transloco }}</div>
+	<app-read-failed
+		[words]="problem"
+		(again)="calendar.refetch()"
+	/>
+	} @else if (registrations.isLoadingError()) {
+	<app-read-failed (again)="registrations.refetch()" />
+	} @for (wrong of calendar.data()?.wrongArns ?? []; track wrong.returnType + wrong.month) {
+	<div
+		class="alert alert-warning py-2"
+		role="status"
+	>
+		{{ 'gst_wrong_arn' | transloco: { return: wrong.returnType, period: month(wrong.month), arn: wrong.arn } }}
+	</div>
 	}
 	<div class="d-flex align-items-center mb-3 flex-wrap gap-2">
 		@for (c of chips; track c) {
@@ -33,8 +48,9 @@
 			[attr.aria-pressed]="chip() === c"
 			(click)="chip.set(c)"
 		>
-			{{ 'gst_chip_' + c | transloco }}
+			{{ 'gst_chip_' + c | transloco }} @if (calendar.data()) {
 			<span class="ms-1">{{ calendar.data()?.counts?.[c] ?? 0 }}</span>
+			}
 		</button>
 		}
 	</div>
@@ -45,6 +61,7 @@
 		accept="application/json,.json"
 		(change)="load6a(sixA)"
 	/>
+	@if (!calendar.isLoadingError()) {
 	<div class="table-responsive datatable-wrapper border-table">
 		<table class="all-package theme-table no-footer table">
 			<thead>
@@ -93,7 +110,7 @@
 						}
 					</td>
 				</tr>
-				} @empty {
+				} @empty { @if (answered()) {
 				<tr>
 					<td
 						colspan="6"
@@ -102,8 +119,9 @@
 						{{ 'gst_empty' | transloco }}
 					</td>
 				</tr>
-				}
+				} }
 			</tbody>
 		</table>
 	</div>
+	}
 </app-page-wrapper>

@@ -164,6 +164,7 @@ function mount(
 				provide: ActivatedRoute,
 				useValue: {
 					paramMap: of(convertToParamMap(options.id === '' ? {} : { id: options.id ?? 'eb_1' })),
+					queryParamMap: of(convertToParamMap(options.against ? { against: options.against } : {})),
 					snapshot: { queryParamMap: convertToParamMap(options.against ? { against: options.against } : {}) },
 				},
 			},
@@ -318,7 +319,14 @@ describe('a line of equipment on an expense bill (H5)', () => {
 		});
 		page.billDate.set('');
 		page.setLineKind(1, 'asset');
-		expect(page.lines()[1]?.asset?.putToUseOn).toBe(page.today);
+		// The page stays open past midnight in India: the next line switched begins on the new day.
+		vi.useFakeTimers({ now: new Date('2026-12-31T18:29:59Z'), toFake: ['Date'] });
+		page.setLineKind(1, 'asset');
+		expect(page.lines()[1]?.asset?.putToUseOn).toBe('2026-12-31');
+		vi.setSystemTime(new Date('2026-12-31T18:30:00Z'));
+		page.setLineKind(1, 'asset');
+		expect(page.lines()[1]?.asset?.putToUseOn).toBe('2027-01-01');
+		vi.useRealTimers();
 	});
 });
 
@@ -335,6 +343,26 @@ describe('the files kept with a bill (H6)', () => {
 		await page.keepFiles(bill(), [{ assetId: 'a2', name: 'scan.jpg' }]);
 		expect(attach).toHaveBeenCalledWith('eb_1', { attachments: [{ assetId: 'a2', name: 'scan.jpg' }], version: 3 });
 		expect(gateway['attachments'].mock.calls.length).toBeGreaterThan(1);
+	});
+
+	it('are the bill’s own, with the links as they are read', async () => {
+		const attachments = [
+			{ assetId: 'a1', name: 'bill.pdf' },
+			{ assetId: 'a3', name: 'terms.pdf' },
+		];
+		const some = await opened({
+			bill: bill({ attachments }),
+			gateway: { attachments: vi.fn(() => of([{ assetId: 'a1', name: 'bill.pdf', url: 'https://cdn/a1' }])) },
+		});
+		expect(some.page.keptFiles()).toEqual([
+			{ assetId: 'a1', name: 'bill.pdf', url: 'https://cdn/a1' },
+			{ assetId: 'a3', name: 'terms.pdf', url: null },
+		]);
+		const unread = await opened({
+			bill: bill({ attachments }),
+			gateway: { attachments: vi.fn(() => throwError(() => new Error('unread'))) },
+		});
+		expect(unread.page.keptFiles().map((file) => file.name)).toEqual(['bill.pdf', 'terms.pdf']);
 	});
 
 	it('keeps the first 15CB file picked, or none', async () => {

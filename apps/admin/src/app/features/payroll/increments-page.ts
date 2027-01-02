@@ -1,26 +1,30 @@
-import { Component, computed, inject, signal, viewChild } from '@angular/core';
+import { Component, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { ActivatedRoute } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { dayAfter } from '@saha-textile/core-domain/days';
 import { financialYearOfDay } from '@saha-textile/core-domain/purchasing';
 import { QueryClient, injectQuery, keepPreviousData } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { yearStartMonth } from '@core/accounts/company-year';
 import { PAYROLL_KEYS, PayrollGateway } from '@core/accounts/payroll.gateway';
 import { LOCATION_KEYS, LocationsGateway } from '@core/locations/locations.gateway';
+import { unreadOf } from '@core/state/opened-record';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { DateBox } from '@shared/ui/date-box/date-box';
 import { ExportMenu, type ExportSource } from '@shared/ui/export-menu/export-menu';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 
 import { rangeWords } from './attendance-words';
 import { ExtraDayArrearsPopup } from './extra-day-arrears-popup';
 import { injectPayFrom } from './pay-from';
-import { payrollRefusal } from './payroll-format';
+import { monthShortLabel, payrollRefusal } from './payroll-format';
 import { RevisePayPopup } from './revise-pay-popup';
 
 import type { ArrearsOn, EmployeeView, IncrementPlan, IncrementRowsInputValue } from '@saha-textile/contracts';
@@ -44,11 +48,22 @@ export const STARTING_BANDS = [
  * Payroll › Increments (brief 26 SR3, approved 2026-11-26): an increment cycle for many people at once. Who (store,
  * department, joined before), the plan (by rating band, the same %, or the same amount; saved by name and reused),
  * each row's rating and % typed over, every row worked out as a single revision is, the year's cost, the Export menu,
- * and Accept for the rows selected; a row with a blocking check is never selected.
+ * and Accept for the rows selected; a row with a blocking check is never selected. Opened from a minimum-wage notice it
+ * holds only the people below it, each raised to the new least pay from the notice's day.
  */
 @Component({
 	selector: 'app-increments-page',
-	imports: [PageWrapper, TranslocoModule, FormsModule, HasPermissionDirective, ExportMenu, DateBox],
+	imports: [
+		PageWrapper,
+		TranslocoModule,
+		FormsModule,
+		HasPermissionDirective,
+		ExportMenu,
+		DateBox,
+		ReadFailed,
+		Select2,
+		Select2OptionDirective,
+	],
 	templateUrl: './increments-page.html',
 })
 export class IncrementsPage {
@@ -79,11 +94,69 @@ export class IncrementsPage {
 	readonly typedPct = signal<Record<string, number>>({});
 	readonly unselected = signal<Record<string, boolean>>({});
 	readonly busy = signal(false);
+	/** The plan as it was picked or saved here: its save names that copy, so a newer one is never written over. */
+	private plan: IncrementPlan | null = null;
+
+	private readonly noticeId = inject(ActivatedRoute).snapshot.queryParamMap.get('notice');
+	/** The minimum-wage notice the page was opened from, with who is still below it. */
+	readonly notice = injectQuery(() => ({
+		queryKey: [...PAYROLL_KEYS.all, 'wage-notice', this.noticeId],
+		queryFn: () => firstValueFrom(this.gateway.wageNotice(this.noticeId as string)),
+		enabled: !!this.noticeId,
+	}));
+	private readonly raises = computed(
+		() => new Map((this.notice.data()?.people ?? []).flatMap((p) => (p.raise ? [[p.employeeId, p.raise]] : []))),
+	);
+	/** Each raise as the notice works it out, until another plan is picked. */
+	private readonly toLeast = signal(!!this.noticeId);
+	/** Filled in once: what somebody changes after that stays. */
+	private filled = false;
+	private readonly fill = effect(() => {
+		const notice = this.notice.data();
+		if (!notice || this.filled) return;
+		this.filled = true;
+		untracked(() => {
+			this.from.set(notice.from);
+			this.reason.set(this.transloco.translate('inc_notice_why', { date: this.day(notice.dated) }));
+			this.kind.set('percent');
+			this.pct.set([...this.raises().values()][0]?.pct ?? 0);
+		});
+	});
+	readonly day = (iso: string) => rangeWords(iso, '');
+	/** What the notice says on top of the page: who it raises, and what the months already paid still owe. */
+	readonly noticeWords = computed(() => {
+		const notice = this.notice.data();
+		if (!notice) return null;
+		const lang = this.transloco.getActiveLang();
+		const rupees = (n: number) => n.toLocaleString('en-IN', { maximumFractionDigits: 2 });
+		const { months, paidIn, people } = notice;
+		return {
+			key: ['inc_from_notice_unpaid', 'inc_from_notice'][months.length] ?? 'inc_from_notice_many',
+			words: {
+				date: this.day(notice.dated),
+				n: this.raises().size,
+				months: new Intl.ListFormat(lang).format(months.map((month) => monthShortLabel(month, lang))),
+				amount: rupees(notice.owedINR),
+				month: paidIn ? monthShortLabel(paidIn, lang) : '',
+			},
+			byHand: people
+				.flatMap(({ name, byHand }) => (byHand ? [`${name} (₹${rupees(byHand.inr)})`] : []))
+				.join(', '),
+		};
+	});
+	/** The day a person's own raise starts, when the notice's day can't be theirs. */
+	ownStart(id: string): string | null {
+		const own = this.raises().get(id)?.from;
+		return own && own > this.from() ? own : null;
+	}
 
 	readonly employees = injectQuery(() => ({
 		queryKey: PAYROLL_KEYS.employees,
 		queryFn: () => firstValueFrom(this.gateway.employees()),
 	}));
+	/** Who is in the cycle comes from the employees and, opened from a wage notice, from the people it raises. */
+	readonly unread = computed(() => unreadOf(this.employees, this.notice));
+	readonly peopleKnown = computed(() => !!this.employees.data() && (!this.noticeId || !!this.notice.data()));
 	readonly locations = injectQuery(() => ({
 		queryKey: LOCATION_KEYS.list,
 		queryFn: () => firstValueFrom(this.locationsGateway.list()),
@@ -104,11 +177,14 @@ export class IncrementsPage {
 		].sort(),
 	);
 
-	/** Who is in the cycle: still employed, at the store and in the department picked, joined before the day given. */
+	/**
+	 * Who is in the cycle: still employed (from a notice: whom it raises), at the store and in the department picked,
+	 * joined before the day given.
+	 */
 	readonly people = computed(() =>
 		(this.employees.data() ?? []).filter(
 			(e) =>
-				!e.leftOn &&
+				(this.noticeId ? this.raises().has(e.id) : !e.leftOn) &&
 				(!this.store() || e.locationId === this.store()) &&
 				(!this.department() || e.department === this.department()) &&
 				(!this.joinedBefore() || e.joinedOn < this.joinedBefore()),
@@ -123,11 +199,15 @@ export class IncrementsPage {
 	pctOf(e: EmployeeView): number {
 		const typed = this.typedPct()[e.id];
 		if (typed !== undefined) return typed;
+		const raise = this.toLeast() ? this.raises().get(e.id) : undefined;
+		if (raise) return raise.pct;
 		if (this.kind() === 'rating') return this.bands().find((b) => b.rating === this.ratingOf(e))?.pct ?? 0;
 		return this.pct();
 	}
 
 	private wayOf(e: EmployeeView): IncrementRowsInputValue['rows'][number]['way'] {
+		const raise = this.toLeast() && this.typedPct()[e.id] === undefined ? this.raises().get(e.id) : undefined;
+		if (raise) return { kind: 'heads', structure: raise.structure };
 		return this.kind() === 'amount' && this.typedPct()[e.id] === undefined
 			? { kind: 'amount', monthINR: this.amountMonth() }
 			: { kind: 'percent', pct: this.pctOf(e) };
@@ -137,7 +217,15 @@ export class IncrementsPage {
 	readonly input = computed((): IncrementRowsInputValue => ({
 		from: this.from(),
 		reason: this.reason().trim() || 'Increment cycle',
-		rows: this.people().map((e) => ({ employeeId: e.id, way: this.wayOf(e), rating: this.ratingOf(e) || null })),
+		rows: this.people().map((e) => {
+			const own = this.ownStart(e.id);
+			return {
+				employeeId: e.id,
+				way: this.wayOf(e),
+				rating: this.ratingOf(e) || null,
+				...(own ? { from: own } : {}),
+			};
+		}),
 	}));
 
 	readonly preview = injectQuery(() => ({
@@ -162,13 +250,25 @@ export class IncrementsPage {
 
 	readonly chosen = computed(() => this.people().filter((e) => this.selected(e.id)));
 
-	/** The cycle's cost a year for the rows selected (the budget). */
-	readonly yearCost = computed(() =>
-		this.chosen().reduce((sum, e) => {
-			const r = this.rowOf(e.id);
-			return sum + (r ? r.ctcYearNewINR - r.ctcYearNowINR : 0);
-		}, 0),
-	);
+	/** The cycle's cost a year for the rows selected (the budget); null until every one of them is worked out. */
+	readonly yearCost = computed(() => {
+		if (!this.peopleKnown()) return null;
+		const rows = this.chosen().map((e) => this.rowOf(e.id));
+		return rows.every((r) => r !== null)
+			? rows.reduce((sum, r) => sum + r.ctcYearNewINR - r.ctcYearNowINR, 0)
+			: null;
+	});
+
+	/** Another plan for everybody, or its figure: a notice's own raises give way to it. */
+	setKind(kind: PlanKind): void {
+		this.kind.set(kind);
+		this.toLeast.set(false);
+	}
+
+	setPlanPct(value: unknown): void {
+		this.pct.set(Number(value) || 0);
+		this.toLeast.set(false);
+	}
 
 	setRating(id: string, rating: string): void {
 		this.ratings.update((r) => ({ ...r, [id]: rating }));
@@ -210,22 +310,32 @@ export class IncrementsPage {
 	usePlan(id: string): void {
 		const plan = this.plans.data()?.find((p) => p.id === id);
 		if (!plan) return;
+		this.plan = plan;
 		this.planName.set(plan.name);
-		this.kind.set(plan.kind);
+		this.setKind(plan.kind);
 		this.bands.set(plan.bands.map((b) => ({ ...b })));
 		this.pct.set(plan.pct);
 		this.amountMonth.set(plan.amountMonthINR);
 	}
 
+	/** The copy a save under this name replaces: the plan on screen, else the one the page lists; null for a new name. */
+	private copyOf(name: string): string | null {
+		const named = (plan: IncrementPlan | null) => plan?.name.toLowerCase() === name.toLowerCase();
+		const plan = named(this.plan) ? this.plan : this.plans.data()?.find(named);
+		return plan?.updatedAt ?? null;
+	}
+
 	async savePlan(): Promise<void> {
+		const name = this.planName().trim();
 		try {
-			await firstValueFrom(
+			this.plan = await firstValueFrom(
 				this.gateway.saveIncrementPlan({
-					name: this.planName().trim(),
+					name,
 					kind: this.kind(),
 					bands: this.bands(),
 					pct: this.pct(),
 					amountMonthINR: this.amountMonth(),
+					expectedUpdatedAt: this.copyOf(name),
 				}),
 			);
 			this.notifier.showSuccess(this.transloco.translate('inc_plan_saved'));

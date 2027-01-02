@@ -24,8 +24,9 @@
 				[attr.aria-pressed]="chip() === c"
 				(click)="pick(c)"
 			>
-				{{ 'audit_chip_' + c | transloco }}
+				{{ 'audit_chip_' + c | transloco }} @if (report.data()) {
 				<span class="ms-1">{{ report.data()?.counts?.[c] ?? 0 }}</span>
+				}
 			</button>
 			}
 		</div>
@@ -46,7 +47,20 @@
 			/>
 		</div>
 	</div>
-	@if (report.error()) {
+	@if (chip() === 'backdated') {
+	<p
+		class="small text-muted mb-2"
+		id="audit_backdated_levels"
+	>
+		{{ 'audit_backdated_levels' | transloco }}
+		<a
+			class="theme-color"
+			routerLink="/setting/date-rules"
+		>
+			{{ 'kl_levels' | transloco }}
+		</a>
+	</p>
+	} @if (report.error()) {
 	<div class="alert alert-warning py-2">{{ 'statement_problem' | transloco }}</div>
 	} @if (report.data(); as r) { @if (r.complete === false) {
 	<div
@@ -79,7 +93,7 @@
 							{{ row.who || '—' }}
 						</span>
 					</td>
-					<td>{{ row.entityType ?? '' }} {{ row.entityId ?? '' }}</td>
+					<td [innerHTML]="documentOf(row) | wholeNumbers: true"></td>
 					<td>{{ row.action }}</td>
 					<td [innerHTML]="row.detail || '—' | wholeNumbers"></td>
 				</tr>

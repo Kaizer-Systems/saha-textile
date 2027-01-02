@@ -290,16 +290,22 @@
 					</label>
 				</div>
 				@if (field === 'name' && block.fields.includes('name')) {
-				<select
-					class="form-select form-select-sm mb-2"
+				<select2
+					class="custom-select keep-case d-block mb-2"
 					id="docf_name_from"
-					[attr.aria-label]="fieldLabel(block, 'name')"
-					[ngModel]="block.nameFrom ?? 'location'"
-					(ngModelChange)="patchSelected({ nameFrom: $event })"
+					[title]="fieldLabel(block, 'name')"
+					[value]="block.nameFrom ?? 'location'"
+					(update)="patchSelected({ nameFrom: $any($event.value) })"
 				>
-					<option value="location">{{ 'docf_name_location' | transloco }}</option>
-					<option value="company">{{ 'docf_name_company' | transloco }}</option>
-				</select>
+					<ng-option
+						value="location"
+						[label]="'docf_name_location' | transloco"
+					/>
+					<ng-option
+						value="company"
+						[label]="'docf_name_company' | transloco"
+					/>
+				</select2>
 				}
 				<!-- PD5: a payroll document's own phone and email (accounts@ for staff); every other document prints its location's. -->
 				@if (staffDoc() && (field === 'phone' || field === 'email') && block.fields.includes(field)) {
@@ -319,20 +325,28 @@
 				<label
 					class="form-label"
 					for="docf_preview_as"
+					id="docf_preview_as_label"
 				>
 					{{ 'docf_preview_as' | transloco }}
 				</label>
-				<select
-					class="form-select form-select-sm"
+				<select2
+					class="custom-select keep-case"
 					id="docf_preview_as"
-					[ngModel]="previewAs()"
-					(ngModelChange)="setPreviewAs($event)"
+					ariaLabelledby="docf_preview_as_label"
+					[value]="previewAs()"
+					(update)="setPreviewAs($any($event.value))"
 				>
-					<option value=""></option>
+					<ng-option
+						value=""
+						label=""
+					/>
 					@for (place of locations(); track place.id) {
-					<option [value]="place.id">{{ place.name }}</option>
+					<ng-option
+						[value]="place.id"
+						[label]="place.name"
+					/>
 					}
-				</select>
+				</select2>
 				} @else if (block.type === 'companyHeader' && spec) {
 				<!-- §9: the company header's lines as ticks, every GSTIN or only the chosen location's, and the alignment. -->
 				@for (field of spec.fields; track field) { @if (field === 'gstins') {
@@ -389,18 +403,26 @@
 				<label
 					class="form-label mt-2"
 					for="docf_align"
+					id="docf_align_label"
 				>
 					{{ 'docf_align' | transloco }}
 				</label>
-				<select
-					class="form-select form-select-sm w-auto"
+				<select2
+					class="custom-select min-w-cls keep-case"
 					id="docf_align"
-					[ngModel]="block.align ?? 'centre'"
-					(ngModelChange)="patchSelected({ align: $event })"
+					ariaLabelledby="docf_align_label"
+					[value]="block.align ?? 'centre'"
+					(update)="patchSelected({ align: $any($event.value) })"
 				>
-					<option value="centre">{{ 'docf_align_centre' | transloco }}</option>
-					<option value="left">{{ 'docf_align_left' | transloco }}</option>
-				</select>
+					<ng-option
+						value="centre"
+						[label]="'docf_align_centre' | transloco"
+					/>
+					<ng-option
+						value="left"
+						[label]="'docf_align_left' | transloco"
+					/>
+				</select2>
 				} @else if (block.type === 'sheetHeader') {
 				<!-- §9: each header row shows one company fact or a blank line, in its style, merged across the data columns. -->
 				<table class="table-sm docf-sheet-table mb-2 table">
@@ -417,33 +439,42 @@
 						<tr>
 							<td>{{ at + 1 }}</td>
 							<td>
-								<select
-									class="form-select form-select-sm"
+								<select2
+									class="custom-select keep-case"
 									[id]="'docf_row_shows_' + at"
-									[attr.aria-label]="'docf_col_shows' | transloco"
-									[ngModel]="row.shows"
-									(ngModelChange)="setRow(at, { shows: $event })"
+									[title]="'docf_col_shows' | transloco"
+									[value]="row.shows"
+									(update)="setRow(at, { shows: $any($event.value) })"
 								>
 									@for (kind of rowShows; track kind) {
-									<option [value]="kind">{{ 'docf_row_' + kind | transloco }}</option>
+									<ng-option
+										[value]="kind"
+										[label]="'docf_row_' + kind | transloco"
+									/>
 									}
-								</select>
+								</select2>
 							</td>
 							<td>
 								@if (row.shows !== 'blank') {
-								<select
-									class="form-select form-select-sm"
+								<select2
+									class="custom-select keep-case"
 									[id]="'docf_row_style_' + at"
-									[attr.aria-label]="'docf_col_style' | transloco"
-									[ngModel]="styleIndex(row)"
-									(ngModelChange)="setRowStyle(at, $event)"
+									[title]="'docf_col_style' | transloco"
+									[value]="styleIndex(row)"
+									(update)="setRowStyle(at, $any($event.value))"
 								>
 									@if (styleIndex(row) < 0) {
-									<option [ngValue]="-1">{{ styleWords(row) }}</option>
+									<ng-option
+										[value]="-1"
+										[label]="styleWords(row)"
+									/>
 									} @for (style of rowStyles; track $index) {
-									<option [ngValue]="$index">{{ styleWords(style) }}</option>
+									<ng-option
+										[value]="$index"
+										[label]="styleWords(style)"
+									/>
 									}
-								</select>
+								</select2>
 								}
 							</td>
 							<td>
@@ -464,33 +495,49 @@
 				<label
 					class="form-label"
 					for="docf_merge"
+					id="docf_merge_label"
 				>
 					{{ 'docf_merge' | transloco }}
 				</label>
-				<select
-					class="form-select form-select-sm mb-2"
+				<select2
+					class="custom-select keep-case d-block mb-2"
 					id="docf_merge"
-					[ngModel]="block.sheet?.merge ?? 'data'"
-					(ngModelChange)="patchSheet('sheetHeader', { merge: $event })"
+					ariaLabelledby="docf_merge_label"
+					[value]="block.sheet?.merge ?? 'data'"
+					(update)="patchSheet('sheetHeader', { merge: $any($event.value) })"
 				>
-					<option value="data">{{ 'docf_merge_data' | transloco: { range: mergeRange() } }}</option>
-					<option value="none">{{ 'docf_merge_none' | transloco }}</option>
-				</select>
+					<ng-option
+						value="data"
+						[label]="'docf_merge_data' | transloco: { range: mergeRange() }"
+					/>
+					<ng-option
+						value="none"
+						[label]="'docf_merge_none' | transloco"
+					/>
+				</select2>
 				<label
 					class="form-label"
 					for="docf_sheet_align"
+					id="docf_sheet_align_label"
 				>
 					{{ 'docf_align' | transloco }}
 				</label>
-				<select
-					class="form-select form-select-sm mb-2 w-auto"
+				<select2
+					class="custom-select min-w-cls keep-case d-block mb-2"
 					id="docf_sheet_align"
-					[ngModel]="block.align ?? 'centre'"
-					(ngModelChange)="patchSelected({ align: $event })"
+					ariaLabelledby="docf_sheet_align_label"
+					[value]="block.align ?? 'centre'"
+					(update)="patchSelected({ align: $any($event.value) })"
 				>
-					<option value="centre">{{ 'docf_align_centre' | transloco }}</option>
-					<option value="left">{{ 'docf_align_left' | transloco }}</option>
-				</select>
+					<ng-option
+						value="centre"
+						[label]="'docf_align_centre' | transloco"
+					/>
+					<ng-option
+						value="left"
+						[label]="'docf_align_left' | transloco"
+					/>
+				</select2>
 				<button
 					type="button"
 					class="btn btn-outline btn-sm"
@@ -592,18 +639,26 @@
 				<label
 					class="form-label"
 					for="docf_numbers"
+					id="docf_numbers_label"
 				>
 					{{ 'docf_numbers' | transloco }}
 				</label>
-				<select
-					class="form-select form-select-sm mb-2"
+				<select2
+					class="custom-select keep-case d-block mb-2"
 					id="docf_numbers"
-					[ngModel]="rows.sheet?.numbers ?? 'brackets'"
-					(ngModelChange)="patchSheet('sheetRows', { numbers: $event })"
+					ariaLabelledby="docf_numbers_label"
+					[value]="rows.sheet?.numbers ?? 'brackets'"
+					(update)="patchSheet('sheetRows', { numbers: $any($event.value) })"
 				>
-					<option value="brackets">{{ 'docf_numbers_brackets' | transloco }}</option>
-					<option value="minus">{{ 'docf_numbers_minus' | transloco }}</option>
-				</select>
+					<ng-option
+						value="brackets"
+						[label]="'docf_numbers_brackets' | transloco"
+					/>
+					<ng-option
+						value="minus"
+						[label]="'docf_numbers_minus' | transloco"
+					/>
+				</select2>
 				@for (field of fieldsOf('sheetRows'); track field) { @if (field === 'blankFirstYear' || field ===
 				'linesWithShowNotes') {
 				<h6 class="text-muted small mt-2 mb-1">{{ 'docf_conditions' | transloco }}</h6>
@@ -629,21 +684,32 @@
 				<label
 					class="form-label"
 					for="docf_orientation"
+					id="docf_orientation_label"
 				>
 					{{ 'docf_orientation' | transloco }}
 				</label>
-				<select
-					class="form-select form-select-sm mb-2"
+				<select2
+					class="custom-select keep-case d-block mb-2"
 					id="docf_orientation"
-					[ngModel]="block.sheet?.orientation ?? 'portrait'"
-					(ngModelChange)="patchSheet('printSetup', { orientation: $event })"
+					ariaLabelledby="docf_orientation_label"
+					[value]="block.sheet?.orientation ?? 'portrait'"
+					(update)="patchSheet('printSetup', { orientation: $any($event.value) })"
 				>
-					<option value="portrait">{{ 'docf_orient_portrait' | transloco }}</option>
-					<option value="landscape">{{ 'docf_orient_landscape' | transloco }}</option>
+					<ng-option
+						value="portrait"
+						[label]="'docf_orient_portrait' | transloco"
+					/>
+					<ng-option
+						value="landscape"
+						[label]="'docf_orient_landscape' | transloco"
+					/>
 					@if (f.doc === 'plByLocation') {
-					<option value="auto">{{ 'docf_orient_auto' | transloco }}</option>
+					<ng-option
+						value="auto"
+						[label]="'docf_orient_auto' | transloco"
+					/>
 					}
-				</select>
+				</select2>
 				@for (field of spec.fields; track field) {
 				<div class="form-check">
 					<input
@@ -746,20 +812,28 @@
 					<label
 						class="mb-0"
 						[for]="'docf_size_' + kind"
+						[id]="'docf_size_' + kind + '_label'"
 					>
 						{{ 'docf_size_' + kind | transloco }}
 					</label>
-					<select
-						class="form-select form-select-sm w-auto"
+					<select2
+						class="custom-select min-w-cls keep-case"
 						[id]="'docf_size_' + kind"
-						[ngModel]="block.sizes[kind] ?? ''"
-						(ngModelChange)="setSize(kind, $event)"
+						[ariaLabelledby]="'docf_size_' + kind + '_label'"
+						[value]="block.sizes[kind] ?? ''"
+						(update)="setSize(kind, $any($event.value))"
 					>
-						<option value="">{{ 'docf_size_paper' | transloco }}</option>
+						<ng-option
+							value=""
+							[label]="'docf_size_paper' | transloco"
+						/>
 						@for (size of sizes[kind]; track size) {
-						<option [value]="size">{{ size }} pt</option>
+						<ng-option
+							[value]="size"
+							[label]="size + ' pt'"
+						/>
 						}
-					</select>
+					</select2>
 				</div>
 				} } @if ((spec?.lockedFields?.length || spec?.required) && !statement()) {
 				<p class="text-muted small fst-italic mt-3 mb-0">{{ 'docf_law_note' | transloco }}</p>
@@ -795,22 +869,27 @@
 				<label
 					class="form-label"
 					for="docf_paper"
+					id="docf_paper_label"
 				>
 					{{ 'docf_col_paper' | transloco }}
 				</label>
 				@if (statement()) {
 				<p class="mb-2">{{ 'docf_paper_fixed' | transloco }}</p>
 				} @else {
-				<select
-					class="form-select mb-2"
+				<select2
+					class="custom-select keep-case d-block mb-2"
 					id="docf_paper"
-					[ngModel]="paper()"
-					(ngModelChange)="setPaper($event)"
+					ariaLabelledby="docf_paper_label"
+					[value]="paper()"
+					(update)="setPaper($any($event.value))"
 				>
 					@for (option of papers; track option) {
-					<option [value]="option">{{ 'docf_paper_' + option | transloco }}</option>
+					<ng-option
+						[value]="option"
+						[label]="'docf_paper_' + option | transloco"
+					/>
 					}
-				</select>
+				</select2>
 				}
 				<p class="text-muted small mb-0">{{ 'docf_pick_block' | transloco }}</p>
 				}

@@ -38,6 +38,8 @@ export interface CustomerDoc {
 	phoneVerified: boolean;
 	displayName?: string;
 	status: string;
+	/** When the customer finished signing up themselves. Null for one staff made who never did. */
+	activatedAt: Date | null;
 	/** Status held when soft-deleted, so a restore can put it back. Null while live. */
 	statusBeforeDelete: string | null;
 	deletedAt: Date | null;
@@ -64,6 +66,7 @@ const CustomerSchema = new Schema<CustomerDoc>(
 		phoneVerified: { type: Boolean, default: false },
 		displayName: { type: String },
 		status: { type: String, enum: CustomerStatus.options, default: 'active' },
+		activatedAt: { type: Date, default: null },
 		statusBeforeDelete: { type: String, enum: UNIQUENESS_HOLDING_STATUSES, default: null },
 		deletedAt: { type: Date, default: null },
 		tokenVersion: { type: Number, default: 0 },
@@ -103,3 +106,10 @@ CustomerSchema.index({ status: 1, createdAt: -1, _id: -1 });
 
 export const CustomerModel: Model<CustomerDoc> =
 	(models.Customer as Model<CustomerDoc>) ?? model<CustomerDoc>('Customer', CustomerSchema);
+
+/**
+ * Of the accounts a look-up by phone found, the one that counts: the account saved under the number as it was read, else
+ * the one an older save kept as it was typed. The unique index compares texts, so it lets both stand for one phone.
+ */
+export const heldAs = <Row extends Pick<CustomerDoc, 'phone'>>(phone: string, rows: readonly Row[]): Row | undefined =>
+	rows.find((row) => row.phone === phone) ?? rows[0];

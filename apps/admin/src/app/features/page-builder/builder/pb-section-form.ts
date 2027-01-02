@@ -2,12 +2,12 @@ import { Component, inject, input, output, signal } from '@angular/core';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
-import { indiaMoment } from '@saha-textile/core-domain/days';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 
 import { ActiveLanguages } from '@core/i18n/active-languages';
-import { utcToIstInput } from '@core/i18n/ist-time';
+import { istInputKept, utcToIstInput } from '@core/i18n/ist-time';
 import { LanguageNamePipe } from '@shared/pipes/language.pipes';
-import { DateBox } from '@shared/ui/date-box/date-box';
+import { RangeBox, type RangeDays } from '@shared/ui/range-box/range-box';
 
 import {
 	ARRANGEMENT_PIECES,
@@ -22,7 +22,7 @@ import { PbPicture } from './pb-picture';
 import { FmPicker, type FmPicked } from '../../media/file-manager/fm-picker';
 import { profileNameKey } from '../../setting/image-profiles/profile-words';
 
-import type { PageSection } from '@core/page-builder/page-builder.gateway';
+import type { PageSection, RowNote } from '@core/page-builder/page-builder.gateway';
 import type { BannerArrangement } from '@saha-textile/contracts';
 
 type Piece = Extract<PageSection, { pieces: unknown }>['pieces'][number];
@@ -56,7 +56,7 @@ export const BANNER_PROFILE = 'banner_keep_shape';
 @Component({
 	selector: 'app-pb-section-form',
 	templateUrl: './pb-section-form.html',
-	imports: [DateBox, LanguageNamePipe, TranslocoModule],
+	imports: [RangeBox, LanguageNamePipe, TranslocoModule, Select2, Select2OptionDirective],
 })
 export class PbSectionForm {
 	private readonly modals = inject(NgbModal);
@@ -64,6 +64,8 @@ export class PbSectionForm {
 	readonly section = input.required<PageSection>();
 	/** The section as the draft has it saved: a day that stands there may stay until the layout goes live. */
 	readonly saved = input<PageSection | null>(null);
+	/** What the API said of this product row: the things it names that are gone or off the shop are a to-do here. */
+	readonly note = input<RowNote | null>(null);
 	readonly locale = input.required<string>();
 	readonly readOnly = input(false);
 	readonly changed = output<PageSection>();
@@ -97,6 +99,11 @@ export class PbSectionForm {
 		this.emit({ [field]: kept });
 	}
 
+	/** Another source starts with no ids: a category's id would stand there as the id of a picked product. */
+	setSource(source: string): void {
+		this.emit({ source, sourceIds: [] });
+	}
+
 	look(field: keyof PageSection['look'], value: string): void {
 		this.emit({ look: { ...this.section().look, [field]: value } });
 	}
@@ -124,8 +131,9 @@ export class PbSectionForm {
 		return value ? toLocalInput(value) : '';
 	}
 
-	setWhen(field: 'from' | 'until', value: string): void {
-		this.emit({ [field]: value ? fromLocalInput(value) : null });
+	setDays({ from, to }: RangeDays): void {
+		const section = this.section();
+		this.emit({ from: istInputKept(from, section.from), until: istInputKept(to, section.until) });
 	}
 
 	idsText(): string {
@@ -225,9 +233,4 @@ export class PbSectionForm {
 /** An ISO time as `YYYY-MM-DDTHH:mm` in India time, for a date box. */
 export function toLocalInput(iso: string): string {
 	return utcToIstInput(iso);
-}
-
-/** A date box's day and time in India, as an ISO time in UTC. */
-export function fromLocalInput(value: string): string {
-	return indiaMoment(value.slice(0, 10), value.slice(11, 16));
 }

@@ -12,6 +12,7 @@ import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { LocationsGateway } from '@core/locations/locations.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PeriodPicker } from '@shared/ui/period-picker/period-picker';
+import { choose, isList, optionsOf } from '@shared/ui/select/select.testing';
 
 import { periodRange } from './edoc-list';
 import { drCr, rupees } from './ledger-helpers';
@@ -111,8 +112,11 @@ const enter = async (
 	box: Element | null,
 	value: string,
 ) => {
-	(box as HTMLInputElement).value = value;
-	box?.dispatchEvent(new Event(box instanceof HTMLSelectElement ? 'change' : 'input'));
+	if (isList(box)) choose(box, value);
+	else {
+		(box as HTMLInputElement).value = value;
+		box?.dispatchEvent(new Event('input'));
+	}
 	await settle(fixture);
 };
 
@@ -159,11 +163,7 @@ describe('a ledger’s statement (Q2)', () => {
 
 	it('reads one location, a new period from the first page, and the month so far when a period has no days', async () => {
 		const { fixture, page, calls } = await opened([entry(1)]);
-		expect([...(el<HTMLSelectElement>(fixture, '#ledger_location')?.options ?? [])].map((o) => o.value)).toEqual([
-			'',
-			'loc_b',
-			'loc_h',
-		]);
+		expect(optionsOf(el(fixture, '#ledger_location')).map((o) => o.value)).toEqual(['', 'loc_b', 'loc_h']);
 		await enter(fixture, el(fixture, '#ledger_location'), 'loc_h');
 		expect(lastAsked(calls)[3]).toEqual(['loc_h']);
 		page.page.set(2);
@@ -207,9 +207,12 @@ describe('a ledger’s statement (Q2)', () => {
 			['2026-11-01', 'JV/26-27/000002', 'Rent 2', '', 1000, 0, 2000],
 		]);
 		expect(source?.filters).toHaveLength(1);
+		expect([source?.days, source?.balance]).toEqual([['2026-11-01', '2026-11-01'], { column: 6, words: 2 }]);
 		page.locationId.set('loc_b');
 		page.search.set(' Rent ');
 		expect(page.exportSource()?.filters).toHaveLength(3);
+		// The rows a search finds have a balance each, but none that carries on to the next.
+		expect(page.exportSource()?.balance).toBeUndefined();
 		expect(source?.kinds).toEqual({ 4: 'money', 5: 'money', 6: 'money' });
 	});
 

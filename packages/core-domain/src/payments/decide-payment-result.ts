@@ -49,6 +49,13 @@ const ALLOWED_MOVES: Readonly<Record<PaymentState, readonly PaymentState[]>> = {
 	review: [],
 };
 
+/**
+ * The states an attempt may stand in for an answer to move it to `state`. An answer is saved only while the stored
+ * attempt stands in one of them: a gateway's older answer can come in after a newer one has been saved.
+ */
+export const attemptStatesBefore = (state: PaymentState): PaymentState[] =>
+	(Object.keys(ALLOWED_MOVES) as PaymentState[]).filter((from) => ALLOWED_MOVES[from].includes(state));
+
 function mismatchWith(attempt: StoredPaymentAttempt, report: PaymentReport): PaymentReviewReason | null {
 	if (report.attemptId !== attempt.attemptId) return 'attempt-mismatch';
 	if (report.currency !== attempt.currency) return 'currency-mismatch';

@@ -1,22 +1,22 @@
-import { Component, OnInit, inject, input, output, signal } from '@angular/core';
+import { Component, OnInit, inject, input, output, signal, viewChild } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { Select2 } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
-import { dateRefusal } from '@core/date-rules/date-refusal';
 import { ActiveLanguages } from '@core/i18n/active-languages';
-import { istInputToUtc, utcToIstInput } from '@core/i18n/ist-time';
-import { type ContentBlock, ContentBlocksGateway, type ContentBlockInput } from '@core/media/content-blocks.gateway';
+import { istInputKept, utcToIstInput } from '@core/i18n/ist-time';
+import { type ContentBlock, ContentBlocksGateway, type ContentBlockUpdate } from '@core/media/content-blocks.gateway';
 import { MediaGateway } from '@core/media/media.gateway';
 import { IAttachment } from '@data-access/interfaces/attachment.interface';
+import { ErrorService } from '@data-access/services/error.service';
 import { NotificationService } from '@data-access/services/notification.service';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { Button } from '@shared/ui/button/button';
-import { DateBox } from '@shared/ui/date-box/date-box';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
 import { ImageUpload, type PickedAttachment, ImageUploadValue, onePicture } from '@shared/ui/image-upload/image-upload';
+import { RangeBox, type RangeDays } from '@shared/ui/range-box/range-box';
 import { translatedOptions } from '@shared/ui/select/translated-options';
 
 type Band = 'desktop' | 'tablet' | 'phone';
@@ -54,7 +54,7 @@ const clean = (map: Record<string, string>) =>
 		Button,
 		Select2,
 		HasPermissionDirective,
-		DateBox,
+		RangeBox,
 	],
 })
 export class BannerSlotForm implements OnInit {
@@ -62,6 +62,7 @@ export class BannerSlotForm implements OnInit {
 	private readonly media = inject(MediaGateway);
 	private readonly notifications = inject(NotificationService);
 	private readonly transloco = inject(TranslocoService);
+	private readonly errors = inject(ErrorService);
 
 	readonly ownerType = input<'home' | 'global'>('home');
 	readonly position = input<'hero' | 'promo_wide' | 'newsletter_popup'>('hero');
@@ -75,6 +76,11 @@ export class BannerSlotForm implements OnInit {
 	/** The version each chosen picture shows (R4-1; media step 4d), by photo id. */
 	readonly imageVersions = signal<Record<string, string>>({});
 	readonly saving = signal(false);
+	/**
+	 * When the banner this form was filled from was saved. The page reads every banner again after one is saved, and this
+	 * form keeps what was typed in it: a newer banner of somebody else must not pass for the one it shows.
+	 */
+	private madeFrom: string | null = null;
 
 	/** Status as the theme dropdown lists it (brief "Dropdowns, alerts and screen polish", dd-p1_033). */
 	readonly statusOptions = translatedOptions(() =>
@@ -105,6 +111,7 @@ export class BannerSlotForm implements OnInit {
 	async ngOnInit(): Promise<void> {
 		const block = this.existing();
 		if (!block) return;
+		this.madeFrom = block.updatedAt ?? null;
 		this.form.patchValue({
 			desktop: block.images.desktop,
 			tablet: block.images.tablet,
@@ -121,14 +128,15 @@ export class BannerSlotForm implements OnInit {
 			endsAt: this.shownAt('endsAt'),
 		});
 		this.imageVersions.set({ ...(block.imageVersions ?? {}) });
-		const previews = { ...this.previews() };
 		for (const band of this.bands) {
 			const id = block.images[band];
 			const versionId = id ? block.imageVersions?.[id] : undefined;
 			const image = id ? await firstValueFrom(this.media.get(id)).catch(() => null) : null;
-			if (image) previews[band] = versionId ? ({ ...image, versionId } as IAttachment) : image;
+			// A picture chosen or taken off while this one was being read stays as the person left it.
+			if (!image || this.previews()[band] || this.form.controls[band].value !== id) continue;
+			const shown = versionId ? ({ ...image, versionId } as IAttachment) : image;
+			this.previews.update((current) => ({ ...current, [band]: shown }));
 		}
-		this.previews.set(previews);
 	}
 
 	pick(band: Band, value: ImageUploadValue): void {
@@ -146,20 +154,27 @@ export class BannerSlotForm implements OnInit {
 		return toLocal(this.existing()?.[end] ?? null);
 	}
 
+	private readonly days = viewChild(RangeBox);
+
+	setDays({ from, to }: RangeDays): void {
+		this.form.patchValue({ startsAt: from, endsAt: to });
+		this.form.markAsDirty();
+	}
+
 	/** What a box says, to the second it was saved with while nobody picks another. */
 	private momentOf(end: 'startsAt' | 'endsAt'): string | null {
-		const local = this.form.controls[end].value;
-		return local === this.shownAt(end) ? (this.existing()?.[end] ?? null) : istInputToUtc(local);
+		return istInputKept(this.form.controls[end].value, this.existing()?.[end]);
 	}
 
 	async save(): Promise<void> {
 		// A day that can't be used says so under its own box.
-		if (this.form.invalid) return;
+		if (this.form.invalid || this.days()?.invalid()) return;
 		const value = this.form.getRawValue();
 		if (!value.desktop) return this.notifications.showError(this.transloco.translate('banner_need_desktop'));
 		if (this.phoneRequired && !value.phone)
 			return this.notifications.showError(this.transloco.translate('banner_need_phone'));
-		const block: ContentBlockInput = {
+		const block: ContentBlockUpdate = {
+			expectedUpdatedAt: this.madeFrom,
 			ownerType: this.ownerType(),
 			ownerId: null,
 			position: this.position(),
@@ -179,15 +194,11 @@ export class BannerSlotForm implements OnInit {
 		};
 		this.saving.set(true);
 		try {
-			await firstValueFrom(this.gateway.save(block));
+			this.madeFrom = (await firstValueFrom(this.gateway.save(block))).updatedAt ?? null;
 			this.notifications.showSuccess(this.transloco.translate('banner_saved'));
 			this.saved.emit();
 		} catch (error) {
-			const body = (error as { error?: { message?: string | string[] } }).error;
-			this.notifications.showError(
-				dateRefusal(error, (key, params) => this.transloco.translate(key, params)) ??
-					[body?.message ?? this.transloco.translate('banner_not_saved')].flat().join(' '),
-			);
+			this.notifications.showError(this.errors.getClientErrorMessage(error, 'banner_not_saved'));
 		} finally {
 			this.saving.set(false);
 		}
@@ -197,6 +208,7 @@ export class BannerSlotForm implements OnInit {
 		const block = this.existing();
 		if (!block) return;
 		await firstValueFrom(this.gateway.remove(block.key));
+		this.madeFrom = null;
 		this.notifications.showSuccess(this.transloco.translate('banner_removed'));
 		this.saved.emit();
 	}

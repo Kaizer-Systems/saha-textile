@@ -19,6 +19,7 @@ import { Params } from '@data-access/interfaces/core.interface';
 import { ITableClickedAction, ITableConfig } from '@data-access/interfaces/table.interface';
 import { injectProductTagOptionsQuery } from '@data-access/queries/product-tag.queries';
 import { injectCatalogProductsQuery } from '@data-access/queries/product.queries';
+import { codedRefusalKey } from '@data-access/services/error.service';
 import { NotificationService } from '@data-access/services/notification.service';
 import { ProductDraftService } from '@data-access/services/product-draft.service';
 import { ProductBulkAction, ProductService } from '@data-access/services/product.service';
@@ -112,7 +113,7 @@ export class Product {
 				type: 'image',
 				placeholder: 'assets/images/product.png',
 			},
-			{ title: 'name', dataField: 'name', holds: 'name', sortable: true, sort_direction: 'desc' },
+			{ title: 'name', dataField: 'name', holds: 'name', html: true, sortable: true, sort_direction: 'desc' },
 			{ title: 'sku', dataField: 'sku', holds: 'number', sortable: true, sort_direction: 'desc' },
 			{
 				title: 'price',
@@ -122,7 +123,7 @@ export class Product {
 				sortable: true,
 				sort_direction: 'desc',
 			},
-			{ title: 'stock', dataField: 'stock', holds: 'pill' },
+			{ title: 'stock', dataField: 'stock', holds: 'pill', html: true },
 			// Approve and Store came from the marketplace template; removed on the owner's say-so (Q3 = B).
 			{
 				title: 'status',
@@ -133,7 +134,7 @@ export class Product {
 				labelClassField: 'status_class',
 				lockField: 'status_locked',
 			},
-			{ title: 'show_on_shop', dataField: 'shop', holds: 'pill' },
+			{ title: 'show_on_shop', dataField: 'shop', holds: 'pill', html: true },
 		],
 		// Go live, Take off the shop and Discontinue ask Put products live or take them off since 23 Dec 2026 (they asked
 		// Edit products), on a row and for the ticked rows alike.
@@ -248,7 +249,7 @@ export class Product {
 					sku: row.sku,
 					sale_price: row.sellingFromINR,
 					product_thumbnail: row.thumbnailUrl ? { original_url: row.thumbnailUrl } : null,
-					stock: `<div class="status-${stockStatus(row.stock)}"><span>${stockStatus(row.stock).replace(/_/g, ' ')}</span></div>`,
+					stock: `<div class="status-${stockStatus(row.stock)}"><span>${escapeHtml(this.transloco.translate(stockStatus(row.stock)))}</span></div>`,
 					status: row.status,
 					variantCount: row.variantCount,
 					status_switch: row.status === 'live' ? '1' : '0',
@@ -317,7 +318,10 @@ export class Product {
 		}
 		this.products.bulk('take-off', [data.id], false).subscribe({
 			next: (result) => this.report('take-off', result),
-			error: () => this.notifier.showError(this.transloco.translate('bulk_failed')),
+			error: (error: unknown) => {
+				// The notice of the failed call says a reason that has words.
+				if (!codedRefusalKey(error)) this.notifier.showError(this.transloco.translate('bulk_failed'));
+			},
 		});
 	}
 
@@ -327,8 +331,8 @@ export class Product {
 		let plan: ProductBulkResult;
 		try {
 			plan = await firstValueFrom(this.products.bulk(action, ids, true));
-		} catch {
-			this.notifier.showError(this.transloco.translate('bulk_failed'));
+		} catch (error) {
+			if (!codedRefusalKey(error)) this.notifier.showError(this.transloco.translate('bulk_failed'));
 			return;
 		}
 		const targets =

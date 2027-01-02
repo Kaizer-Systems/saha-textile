@@ -1,8 +1,7 @@
 import { Component, computed, input, output } from '@angular/core';
-import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule } from '@jsverse/transloco';
-import { Select2, type Select2Data, type Select2UpdateEvent } from 'ng-select2-component';
+import { Select2, type Select2Data, Select2OptionDirective, type Select2UpdateEvent } from 'ng-select2-component';
 
 import { PeriodPicker, type PeriodChoice } from '@shared/ui/period-picker/period-picker';
 import { ToolChoice, ToolItemDirective, ToolRow, type ToolEntry } from '@shared/ui/tool-row/tool-row';
@@ -29,7 +28,7 @@ export interface CalPerson {
  */
 @Component({
 	selector: 'app-cal-header',
-	imports: [TranslocoModule, FormsModule, Select2, PeriodPicker, ToolRow, ToolItemDirective, ToolChoice],
+	imports: [TranslocoModule, Select2, Select2OptionDirective, PeriodPicker, ToolRow, ToolItemDirective, ToolChoice],
 	templateUrl: './cal-header.html',
 })
 export class CalHeader {
@@ -43,6 +42,8 @@ export class CalHeader {
 	readonly person = input('');
 	readonly view = input<CalView>('month');
 	readonly label = input('');
+	/** On a phone `label` stands under the buttons; off where the calendar below names the days shown itself. */
+	readonly labelBelow = input(true);
 	readonly seasons = input<readonly Season[]>([]);
 	/** The season picked: its id, or '' for every season. */
 	readonly season = input('');

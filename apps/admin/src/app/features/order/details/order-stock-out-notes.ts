@@ -1,4 +1,4 @@
-import { NgTemplateOutlet } from '@angular/common';
+import { LowerCasePipe, NgTemplateOutlet } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
 import { Component, computed, inject, input, output, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
@@ -112,6 +112,7 @@ const waitsForNote = (mark: PieceMark): boolean =>
 		StockQuantityPipe,
 		NgTemplateOutlet,
 		AdminDatePipe,
+		LowerCasePipe,
 		RouterLink,
 		OrderShipEarly,
 	],

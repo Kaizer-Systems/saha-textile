@@ -19,6 +19,7 @@ import { dayRules } from '@core/date-rules/day-rules.testing';
 import { downloadCsv } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { choose } from '@shared/ui/select/select.testing';
 
 import { REPORT_LIBRARY, ReportsLibraryPage } from './reports-library';
 import { indent, statementFigure } from './statement-page';
@@ -396,17 +397,18 @@ describe('the trial balance page (U4)', () => {
 		expect(rows).toHaveLength(4);
 		expect(rows[3]?.textContent).toContain('total');
 		expect(rows[3]?.textContent).toContain('₹5,200.00');
-		pick(el(fixture, '#tb_level'), 'ledger');
+		choose(el(fixture, '#tb_level'), 'ledger');
 		await settle(fixture);
 		expect(page.level()).toBe('ledger');
 		expect(all(fixture, 'tbody tr')).toHaveLength(12);
 		expect(all(fixture, 'tbody td')[0]?.classList.contains('ps-2')).toBe(true);
 		expect(el(fixture, '#tb_export')).not.toBeNull();
 		const source = page.exportSource();
-		expect([source.fileName, source.header, source.area]).toEqual([
+		expect([source.fileName, source.header, source.area, source.whole]).toEqual([
 			`trial-balance-${todayInIndia()}`,
 			['', 'accounts_debit', 'accounts_credit'],
 			'accounts',
+			true,
 		]);
 		page.download();
 		const [name, header, csv] = vi.mocked(downloadCsv).mock.lastCall as [string, string[], unknown[][]];

@@ -1,9 +1,10 @@
-import type { NumberSeriesKey, Supplier } from '@saha-textile/contracts';
+import type { Business, NumberSeriesKey, Supplier } from '@saha-textile/contracts';
 import {
 	CreditNoteUsedMeanwhileError,
 	GstinTakenError,
 	NumberAlreadyIssuedError,
 	type ReturnCreditNote,
+	StaleRevisionError,
 	type StockHoldRecord,
 	StockMovementRefusedError,
 	SupplierIncompleteError,
@@ -14,7 +15,10 @@ import { ExpenseBillModel } from '../src/models/bank.model';
 import {
 	InventoryLedgerModel,
 	IssuedNumberModel,
+	LedgerEntryModel,
 	LocationStockModel,
+	OrderModel,
+	PartyOpeningModel,
 	ProductModel,
 	ProductVariantModel,
 	PurchaseInvoiceModel,
@@ -22,6 +26,7 @@ import {
 	SequenceModel,
 	StockHoldModel,
 	SupplierModel,
+	SupplierPaymentModel,
 	SupplierReturnNoteModel,
 } from '../src/models/index';
 import { SelfInvoiceModel } from '../src/models/self-invoices.model';
@@ -34,7 +39,8 @@ import {
 	MongoStockReadRepository,
 	MongoSupplierRepository,
 } from '../src/repositories/purchasing.repository';
-import { MongoTransactionManager } from '../src/transaction-manager';
+import { MongoBusinessRepository } from '../src/repositories/orders-build.repository';
+import { MongoTransactionManager, sessionFrom } from '../src/transaction-manager';
 
 import { hasMongoEnv } from './mongo-test-env';
 import { allStored, type Doc, ownDatabase, put, refuseNext, stored } from './own-database';
@@ -107,6 +113,34 @@ describe.skipIf(!hasMongoEnv())('suppliers, their credit notes and document numb
 			expect(await suppliers.findByPan('DBYPS6736R')).toEqual([]);
 		});
 
+		it('is saved over the copy that was read, whichever form saved the party since', async () => {
+			await suppliers.save(supplier('sup_rev'));
+			const first = await suppliers.findById('sup_rev');
+			expect(first?.revision).toBe(0);
+			const row = {
+				...{ id: 'dtl_1', from: null, recordedAt: AT, recordedBy: null, kind: 'first' as const, reason: null },
+				...{ legalName: 'Loom sup_rev', gstin: null, pan: null, stateCode: '19' },
+				address: { line: '4 Mill Road', city: 'Kolkata', pin: '700001' },
+			};
+			await suppliers.save(supplier('sup_rev', { legalName: 'Loom LLP', details: [row] }), undefined, 0);
+			expect(await suppliers.findById('sup_rev')).toMatchObject({
+				legalName: 'Loom LLP',
+				revision: 1,
+				details: [row],
+			});
+			const late = suppliers.save(supplier('sup_rev', { legalName: 'Loom & Co' }), undefined, 0);
+			await expect(late).rejects.toThrow(StaleRevisionError);
+			// The Businesses form counts on the same record.
+			const businesses = new MongoBusinessRepository();
+			const business = await businesses.findById('sup_rev');
+			expect(business).toMatchObject({ revision: 1, details: [row] });
+			await businesses.save({ ...(business as Business), notes: 'Pays by cheque' }, 1);
+			await expect(suppliers.save(supplier('sup_rev'), undefined, 1)).rejects.toThrow(StaleRevisionError);
+			// A change of its tax type with the home State, in that save's own step, counts nothing.
+			await suppliers.save(supplier('sup_rev', { taxType: 'inter_state' }));
+			expect(await suppliers.findById('sup_rev')).toMatchObject({ revision: 2, taxType: 'inter_state' });
+		});
+
 		it('passes on a refusal that is not about the GSTIN', async () => {
 			refuseNext(SupplierModel, 'updateOne', 11000);
 			await expect(suppliers.save(supplier('s1', { gstin: WB }))).rejects.not.toBeInstanceOf(GstinTakenError);
@@ -125,7 +159,10 @@ describe.skipIf(!hasMongoEnv())('suppliers, their credit notes and document numb
 				{ _id: 's3', deletedAt: null, pan: 'DBYPS6736R', roles: { supplier: true } },
 				{ _id: 's4', deletedAt: null, legalName: 'Buys only', roles: { supplier: false } },
 			);
-			expect(await transactions.withTransaction((context) => suppliers.findById('s1', context))).toEqual(whole);
+			expect(await transactions.withTransaction((context) => suppliers.findById('s1', context))).toEqual({
+				...whole,
+				revision: 0,
+			});
 			expect(await suppliers.findById('gone')).toBeNull();
 			const refused = (await suppliers
 				.findById('s2')
@@ -276,6 +313,34 @@ describe.skipIf(!hasMongoEnv())('suppliers, their credit notes and document numb
 				true,
 				false,
 			]);
+		});
+
+		it('has dealings on either side of the business: its papers, a payment, its account or an order it placed', async () => {
+			const named = [
+				[PurchaseInvoiceModel, { supplierId: 'd1', status: 'void' }],
+				[PurchaseOrderModel, { supplierId: 'd2' }],
+				[ExpenseBillModel, { supplierId: 'd3' }],
+				[SelfInvoiceModel, { supplierId: 'd4' }],
+				[SupplierPaymentModel, { supplierId: 'd5' }],
+				[PartyOpeningModel, { businessId: 'd6' }],
+				[LedgerEntryModel, { businessId: 'd7' }],
+				[OrderModel, { orderNumber: 'ST-D8', buyer: { kind: 'business', businessId: 'd8' } }],
+			] as const;
+			for (const [index, [model, doc]] of named.entries()) await put(model, { _id: `deal_${index}`, ...doc });
+			const found: string[] = [];
+			for (const id of ['d1', 'd2', 'd3', 'd4', 'd5', 'd6', 'd7', 'd8', 'd9'])
+				if (await suppliers.hasDealings(id)) found.push(id);
+			expect(found).toEqual(['d1', 'd2', 'd3', 'd4', 'd5', 'd6', 'd7', 'd8']);
+			// The papers alone are the purchase side's: an order the business placed is not one of them.
+			expect(await suppliers.hasDocuments('d8')).toBe(false);
+			// In a step it is read with the step: what the same step wrote counts.
+			await transactions.withTransaction(async (context) => {
+				await OrderModel.collection.insertOne(
+					{ _id: 'deal_step', orderNumber: 'ST-D9', buyer: { businessId: 'd9' } } as never,
+					{ session: sessionFrom(context) },
+				);
+				expect(await suppliers.hasDealings('d9', context)).toBe(true);
+			});
 		});
 	});
 
@@ -461,7 +526,7 @@ describe.skipIf(!hasMongoEnv())('suppliers, their credit notes and document numb
 		});
 
 		it('passes on a refusal to keep the opening number, and says nothing stands for no series', async () => {
-			refuseNext(SequenceModel, 'create', 121, 'not allowed');
+			refuseNext(SequenceModel, 'updateOne', 121, 'not allowed');
 			await expect(
 				numbers.setOpeningNumber({ ...key(), lastNumber: 40, setBy: 'adm_1', setAt: AT } as never, null),
 			).rejects.toThrow('not allowed');

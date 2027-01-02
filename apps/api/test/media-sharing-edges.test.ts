@@ -141,9 +141,9 @@ describe('share links: the remaining cases', () => {
 		const h = harness();
 		h.file('med_gone', { deletedAt: NOW.toISOString() });
 		await expect(h.service.list('med_gone', NOW)).rejects.toBeInstanceOf(NotFoundException);
-		await expect(h.service.update('adm_1', 'shl_none', { stop: true } as never, NOW)).rejects.toBeInstanceOf(
-			NotFoundException,
-		);
+		await expect(h.service.update('adm_1', 'shl_none', { stop: true } as never, NOW)).rejects.toMatchObject({
+			response: { issues: [{ code: 'share_link_not_found' }] },
+		});
 	});
 
 	it('stops a stopped link without saving it again, refuses a new end in the past, and saves nothing for an empty change', async () => {

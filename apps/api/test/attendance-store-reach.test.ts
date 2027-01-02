@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { AttendanceDaysService } from '../src/payroll/attendance-days';
+import { inSteps } from './steps';
 
 /**
  * Brief 26 B13: whose stores attendance shows is worked out as every other screen works it out (the locations'
@@ -33,6 +34,7 @@ function build(options: { reach?: { all: boolean; ids: string[] } | null; access
 		{} as never,
 		{ get: async () => null } as never,
 		{} as never,
+		inSteps,
 		null,
 		null,
 		null,

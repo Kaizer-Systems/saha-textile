@@ -47,6 +47,7 @@ function build(over: { choices?: RcmChoice[]; heldINR?: number[]; reversal?: { i
 			post: vi.fn(async (_posting: object) => ({ id: 'jv_1' })),
 			reverseByKey: vi.fn(async () => (over.reversal === undefined ? { id: 'jv_back' } : over.reversal)),
 			isSuperAdmin: async () => true,
+			ledgerName: async (id: string | null) => (id ? `${id} by name` : null),
 			chart: async () => ({
 				groups: [{ id: 'g_bank', systemKey: 'bank_accounts', roles: [], parentId: null }],
 				ledgers: [{ id: 'led_hdfc', groupId: 'g_bank', active: true, systemKey: null, roles: [] }],
@@ -185,12 +186,37 @@ describe('a second self-invoice of the same supplier, service and month', () => 
 		expect(s.invoices.get(draft.id)?.status).toBe('draft');
 		const second = await s.service.issue(draft.id, draft.version, owner, NOW, 'The second lorry of the month');
 		expect(second.status).toBe('issued');
-		expect(s.log.append).toHaveBeenLastCalledWith('adm_owner', 'selfInvoice.issue', 'selfInvoice', draft.id, [], {
-			number: second.number,
-			late: false,
-			besides: first.number,
-			reason: 'The second lorry of the month',
+		expect(s.log.append).toHaveBeenLastCalledWith(
+			'adm_owner',
+			'selfInvoice.issue',
+			'selfInvoice',
+			draft.id,
+			[],
+			{
+				number: second.number,
+				late: false,
+				besides: first.number,
+				reason: 'The second lorry of the month',
+			},
+			{},
+		);
+		// A new one, made and issued in one step, is asked the same and goes with the same reason.
+		await expect(s.service.createIssued(write({ taxableINR: 9_000 }), owner, NOW)).rejects.toMatchObject({
+			status: 409,
+			response: { message: 'self_invoice_same_month', issues: [{ params: { month: '2026-11' } }] },
 		});
+		const sameMonthReason = 'The third lorry of the month';
+		const third = await s.service.createIssued(write({ taxableINR: 9_000, sameMonthReason }), owner, NOW);
+		expect(third).toMatchObject({ status: 'issued', taxableINR: 9_000 });
+		expect(s.log.append).toHaveBeenLastCalledWith(
+			'adm_owner',
+			'selfInvoice.issue',
+			'selfInvoice',
+			third.id,
+			[],
+			expect.objectContaining({ reason: sameMonthReason }),
+			{},
+		);
 		// Another month's is a supply of its own without a word.
 		expect((await issued(s, { forMonth: '2026-10' })).status).toBe('issued');
 	});

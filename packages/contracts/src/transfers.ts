@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { TaxRuleEntry } from './accounts-templates';
 import { Id, IsoDateTime } from './common';
 import { IsoDate } from './purchasing';
 
@@ -69,6 +70,16 @@ export const TransferStep = z.object({
 });
 export type TransferStep = z.infer<typeof TransferStep>;
 
+/** The GST rate and the tax one line of a branch invoice was billed at; its HSN, quantity and cost stand on the transfer's line. */
+export const BranchInvoiceLineTax = z.object({
+	lineId: Id,
+	ratePercent: z.number(),
+	igstINR: z.number(),
+	cgstINR: z.number(),
+	sgstINR: z.number(),
+});
+export type BranchInvoiceLineTax = z.infer<typeof BranchInvoiceLineTax>;
+
 /** A transfer to another GSTIN is a supply at cost (N8): IGST between States, CGST and SGST within one (REQUEST-37). */
 export const BranchInvoice = z.object({
 	number: z.string(),
@@ -82,6 +93,13 @@ export const BranchInvoice = z.object({
 	totalINR: z.number(),
 	/** The one GST rate every line shares (the page prints it beside the tax); null when the lines differ. */
 	ratePercent: z.number().nullable().default(null),
+	/**
+	 * Each line's rate and tax. Copied from the rate list, kept as issued on purpose: written with the totals in the step
+	 * that sends the goods, so a rate list corrected afterwards reaches neither a reprint nor a return, and the lines
+	 * always add up to the totals. Absent on an invoice made before it was kept, whose lines are worked out again from the
+	 * rate list on the invoice's date.
+	 */
+	lines: z.array(BranchInvoiceLineTax).optional(),
 });
 export type BranchInvoice = z.infer<typeof BranchInvoice>;
 
@@ -404,15 +422,19 @@ export const TransferView = TransferRow.extend({
 	/**
 	 * B7-ED5, with `may.back`: what Transfer back offers: the route the new transfer takes (as Send stock words it), the
 	 * number it would take, and per line what came there, what is free there now, the most that can go back, and the
-	 * receiver's open cost layers up to it (oldest first) so the pop-up prices what is typed as Dispatch would.
+	 * receiver's open cost layers up to it (oldest first) so the pop-up prices what is typed as Dispatch would. To another
+	 * GSTIN also each piece's HSN today and the rates in force for them (RS-HSN-RATES), so what is typed is judged against
+	 * the e-way bill limit with its tax; on a challan there are none.
 	 */
 	back: z
 		.object({
 			route: z.enum(['challan', 'cgst_sgst', 'igst']),
 			nextNumber: z.string(),
+			rates: z.array(TaxRuleEntry),
 			lines: z.array(
 				z.object({
 					lineId: Id,
+					hsn: z.string().nullable(),
 					received: z.number().int().nonnegative(),
 					free: z.number().int(),
 					most: z.number().int().nonnegative(),
@@ -421,8 +443,13 @@ export const TransferView = TransferRow.extend({
 			),
 		})
 		.optional(),
-	/** N5: Rule 138's limit for this transfer's movement today (RS-GST, by its two States); null: no limit in force. */
+	/** N5: Rule 138's limit for this transfer's movement today (RS-GST, by its two States): goods above it need an e-way bill; null: none in force. */
 	ewayBillFromINR: z.number().nullable(),
+	/**
+	 * Whether its consignment is above that limit, as Dispatch judges it: what it would come to if it left now, or what its
+	 * papers came to once it has left. Pages read this and never compare the two figures themselves.
+	 */
+	ewayBillNeeded: z.boolean(),
 	/** The moment it was read, by the API's clock: whether its e-way bill has ended is judged by this, not by a computer's. */
 	asOf: IsoDateTime,
 	/** What the pieces would cost if dispatched now, from the sender's cost layers. */

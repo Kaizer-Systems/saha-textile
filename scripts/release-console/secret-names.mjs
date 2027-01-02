@@ -169,7 +169,7 @@ export function serverFolderNames(root = ROOT) {
 
 /** The servers of an environment's layout file when it has more than one: each needs its /servers names. */
 export function layoutServersOf(environment, root = ROOT) {
-	const { layout } = loadLayout({ root, environment });
+	const { layout } = loadLayout({ root, environment, fit: false });
 	return layout && layout.source === 'file' && layout.servers.length > 1 ? layout.servers.map((s) => s.name) : [];
 }
 

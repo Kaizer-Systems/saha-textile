@@ -11,6 +11,8 @@ import { Button } from '@shared/ui/button/button';
 
 /** Owner lock: minimum 12 characters whenever a password is set or changed. */
 const PASSWORD_MIN_LENGTH = 12;
+/** The longest password the API takes. */
+const PASSWORD_MAX_LENGTH = 256;
 
 /**
  * Step 3 of admin password recovery — redeems the token and sets the new password.
@@ -47,14 +49,31 @@ export class UpdatePassword {
 	public readonly error = this.authStore.error;
 	public readonly pending = this.authStore.pending;
 	public readonly passwordMinLength = PASSWORD_MIN_LENGTH;
+	public readonly passwordMaxLength = PASSWORD_MAX_LENGTH;
 
 	constructor() {
 		this.form = this.formBuilder.group({
 			// Mirrors the server policy so the failure is visible before a round trip. The
 			// server remains the authority; this is convenience only.
-			newPassword: new FormControl('', [Validators.required, Validators.minLength(PASSWORD_MIN_LENGTH)]),
+			newPassword: new FormControl('', [
+				Validators.required,
+				Validators.minLength(PASSWORD_MIN_LENGTH),
+				Validators.maxLength(PASSWORD_MAX_LENGTH),
+			]),
 			confirmPassword: new FormControl('', [Validators.required]),
 		});
+	}
+
+	/** The form itself stops a short password, so the line under its box says why. */
+	get newPasswordTooShort(): boolean {
+		const box = this.form.controls['newPassword'];
+		return box.touched && !!box.errors?.['minlength'];
+	}
+
+	/** And a password longer than the API takes: said, never cut short. */
+	get newPasswordTooLong(): boolean {
+		const box = this.form.controls['newPassword'];
+		return box.touched && !!box.errors?.['maxlength'];
 	}
 
 	get passwordMismatch(): boolean {

@@ -52,6 +52,19 @@ describe('price zones: the remaining cases', () => {
 		expect(refused).toMatchObject({ response: { issues: [{ code: 'zone_not_found' }] } });
 	});
 
+	it('keeps the code it was made with, whatever a request written by hand says', async () => {
+		const { service, zones } = setup(zone());
+		await expect(service.update('zone_w', write({ code: 'TRADE', name: 'Trade' }), null)).rejects.toMatchObject({
+			status: 409,
+			response: { issues: [{ code: 'zone_code_fixed', path: 'code', params: { code: 'WHOLESALE' } }] },
+		});
+		expect(zones.save).not.toHaveBeenCalled();
+		expect(await service.update('zone_w', write({ name: 'Trade' }), null)).toMatchObject({
+			code: 'WHOLESALE',
+			name: 'Trade',
+		});
+	});
+
 	it('needs the revision that was edited, and keeps a live zone free of mistakes', async () => {
 		await expect(
 			setup(zone()).service.update('zone_w', write({ revision: undefined }), null),
@@ -70,6 +83,24 @@ describe('price zones: the remaining cases', () => {
 		});
 		const draft = await setup(zone()).service.update('zone_w', write({ rules: [doubled] }), 'adm_1', true);
 		expect(draft.rules).toHaveLength(1);
+	});
+
+	it('lets a zone be renamed without the cost permission while its rules on the cost stay as saved', async () => {
+		const onCost = ZoneRule.parse({
+			id: 'r_cost',
+			scope: { tier: 'allProducts' },
+			price: { kind: 'percentAboveCost', percent: 12 },
+		});
+		const stored = zone({ rules: [onCost], version: 3 });
+		const renamed = await setup(stored).service.update(
+			'zone_w',
+			write({ name: 'Wholesale north', rules: [onCost] }),
+			null,
+		);
+		expect(renamed).toMatchObject({ name: 'Wholesale north', version: 3 });
+		await expect(
+			setup(stored).service.update('zone_w', write({ rules: [onCost, fine] }), null),
+		).rejects.toMatchObject({ response: { issues: [{ code: 'cost_permission_needed' }] } });
 	});
 
 	it('refuses a status change for RETAIL, and takes a zone back to draft without checking its rules', async () => {

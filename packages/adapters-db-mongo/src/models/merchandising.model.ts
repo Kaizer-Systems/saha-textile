@@ -158,6 +158,7 @@ export interface AddonTemplateDoc {
 	sizeGuide?: Array<{ size: string; values: Record<string, number> }>;
 	/** Raised by each product save that names the template, so such a save and a delete never pass each other. */
 	claims?: number;
+	updatedAt?: Date;
 }
 
 const AddonTemplateSchema = new Schema<AddonTemplateDoc>(
@@ -192,6 +193,8 @@ export interface BundlePriceMethodDoc {
 	seeded: boolean;
 	version: number;
 	sortOrder: number;
+	/** Raised by each save of a set it prices, so such a save and a delete never pass each other. */
+	claims?: number;
 	createdAt?: Date;
 	updatedAt?: Date;
 }
@@ -210,6 +213,7 @@ const BundlePriceMethodSchema = new Schema<BundlePriceMethodDoc>(
 		seeded: { type: Boolean, default: false },
 		version: { type: Number, default: 1 },
 		sortOrder: { type: Number, default: 0 },
+		claims: { type: Number },
 	},
 	{ collection: 'bundlePriceMethods', timestamps: true, minimize: false },
 );

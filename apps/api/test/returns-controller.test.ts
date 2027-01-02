@@ -1,7 +1,15 @@
 import { CreditNote, DebitNote, OrderReturn, TaxInvoiceLine } from '@saha-textile/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
-import { creditNoteData, debitNoteData, debitNoteFormat, returnNoteData } from '../src/documents/credit-note-print';
+import {
+	creditNoteData,
+	creditNoteFormat,
+	debitNoteData,
+	debitNoteFormat,
+	GST_NOT_CHANGED,
+	GST_NOT_REDUCED,
+	returnNoteData,
+} from '../src/documents/credit-note-print';
 import { CreditNotesController, ReturnsController } from '../src/returns/returns.controller';
 
 /** The returns routes, the credit note routes and the note prints (accounts brief B1–B11). */
@@ -142,6 +150,60 @@ describe('note prints (Rule 53)', () => {
 		).toContain('00 (00)');
 	});
 
+	it('prints a commercial credit note without GST, and says GST is not reduced (date rules, QG)', () => {
+		const late = { ...note, number: 'CC/26-27/000001', commercial: true };
+		expect([creditNoteFormat(note), creditNoteFormat(late)]).toEqual(['creditNote', 'commercialNote']);
+		const data = creditNoteData(late, seller);
+		expect(data).toMatchObject({
+			doc: 'commercialNote',
+			title: 'Commercial credit note',
+			number: 'CC/26-27/000001',
+		});
+		expect(data.values).toEqual({
+			noteNo: 'CC/26-27/000001',
+			noteDate: '25 Nov 2026',
+			originalInvoiceNo: 'TI/26-27/000145',
+			originalInvoiceDate: '18 Nov 2026',
+			amountInWords: 'Rupees Four Thousand Six Hundred Eighty Only',
+			reason: 'Damaged on arrival',
+			refundTo: 'The original payment',
+			gstNote: GST_NOT_REDUCED,
+		});
+		// The saree at what was paid for it; no tax column, no HSN summary, and the ₹0 share of the delivery left out.
+		expect(data.rows?.map((row) => row.cells)).toEqual([
+			{ index: '1', item: 'Banarasi Silk Saree', qty: '1 pc', rate: '₹4,680.00', amount: '₹4,680.00' },
+		]);
+		expect([data.taxHeading, data.hsnSummary]).toEqual([undefined, undefined]);
+		expect(data.totals).toEqual({ totals: [{ label: 'Credited', value: '₹4,680.00' }], roundOff: [] });
+		// Delivery really given back is a line of its own; a round off prints when there is one; a draft says so.
+		const delivery = line({ lineId: 'delivery', delivery: true, unitPriceINR: 99.6, totalINR: 99.6 });
+		const more = creditNoteData(
+			{ ...late, number: null, lines: [...note.lines.slice(0, 1), delivery as never], roundOffINR: 0.4 },
+			seller,
+		);
+		expect(more.number).toBe('Draft');
+		expect(more.rows?.at(-1)?.cells).toMatchObject({ item: 'Delivery charge share', qty: '—', rate: '₹99.60' });
+		expect(more.totals?.['roundOff']).toEqual([{ label: 'Round off', value: '₹0.40' }]);
+	});
+
+	it('prints the debit note undoing one as a commercial debit note', () => {
+		const undoing = { ...debit, number: 'CD/26-27/000001', creditNoteNumber: 'CC/26-27/000001', commercial: true };
+		expect(debitNoteFormat(undoing)).toBe('commercialNote');
+		const data = debitNoteData(undoing, seller);
+		expect(data).toMatchObject({
+			doc: 'commercialNote',
+			title: 'Commercial debit note',
+			number: 'CD/26-27/000001',
+		});
+		expect(data.values).toMatchObject({
+			reason: 'October already filed (undoes commercial credit note CC/26-27/000001)',
+			gstNote: GST_NOT_CHANGED,
+		});
+		// A debit note made before the invoice's date was kept names the invoice alone.
+		expect(data.values['originalInvoiceDate']).toBeUndefined();
+		expect(data.totals?.['totals']).toEqual([{ label: 'Total', value: '₹4,680.00' }]);
+	});
+
 	it('prints an extra charge as a supplementary invoice on its own format (orders Q1 case B; picture 24)', () => {
 		const delivery = line({
 			lineId: 'delivery',
@@ -197,6 +259,10 @@ describe('note prints (Rule 53)', () => {
 			reverseCharge: 'No',
 			amountInWords: 'Rupees Eighty Only',
 		});
+		// Picture 24: once its charge is paid, the paper says how; no other debit note has the line.
+		const paid = 'Paid · UPI · ref 425519904417';
+		expect(debitNoteData(charge, seller, paid).values).toEqual({ ...extra.values, payment: paid });
+		expect(debitNoteData(debit, seller, paid).values).not.toHaveProperty('payment');
 		expect(extra.parties['billTo']).toEqual({
 			heading: 'Billed to',
 			lines: ['Kaberi Dutta', '9 Salt Lake Sector I, Kolkata, 700064', 'West Bengal (19)'],
@@ -408,6 +474,7 @@ describe('returns routes', () => {
 			id: entry.id,
 			locationId: 'loc_mad',
 			registrationId: 'reg_wb',
+			issuedAt: entry.createdAt,
 		});
 	});
 });
@@ -415,12 +482,22 @@ describe('returns routes', () => {
 describe('credit note routes', () => {
 	const calls: unknown[][] = [];
 	let extraCharge = false;
+	let commercial = false;
 	const service = new Proxy(
 		{
 			creditNote: async () => note,
-			creditNoteView: async () => note,
+			creditNoteView: async (id: string) =>
+				id === 'cn_draft'
+					? { ...note, id, number: null, status: 'draft' }
+					: id === 'cn_later'
+						? { ...note, id, issuedAt: '2026-11-28T05:00:00.000Z' }
+						: commercial
+							? { ...note, commercial }
+							: note,
 			debitNoteById: async () =>
-				extraCharge ? { ...debit, kind: 'extra_charge', creditNoteId: null, creditNoteNumber: null } : debit,
+				extraCharge
+					? { ...debit, kind: 'extra_charge', creditNoteId: null, creditNoteNumber: null }
+					: { ...debit, commercial },
 		},
 		{
 			get: (target, name) =>
@@ -456,8 +533,13 @@ describe('credit note routes', () => {
 		await routes.save('cn_1', { version: 0, lines: [] });
 		await routes.remove('cn_1', principal);
 		await routes.remove('cn_1');
-		await routes.issue('cn_1', { version: 0 }, principal);
+		await routes.issue('cn_1', { version: 0, commercial: true }, principal);
 		await routes.issue('cn_1', { version: 0 });
+		// QG: the kind of note the person's screen showed goes along; none when the screen sends none.
+		expect(calls.slice(-2)).toEqual([
+			['issue', 'cn_1', 0, 'adm_1', expect.any(Date), true],
+			['issue', 'cn_1', 0, null, expect.any(Date), undefined],
+		]);
 		await routes.cancelChecks('cn_1', principal);
 		await routes.cancel('cn_1', { reason: 'Wrong invoice' }, principal);
 		await routes.refundSplit('cn_1');
@@ -467,7 +549,16 @@ describe('credit note routes', () => {
 		await routes.courierClaim('cn_1', {} as never);
 		await routes.debitNote('cn_1', { reason: 'October filed' }, principal);
 		await routes.debitNote('cn_1', { reason: 'October filed' });
-		expect(await routes.getDebitNote('dn_1')).toBe(debit);
+		// R4-18: the person goes along, whose locations say which cash boxes are theirs.
+		expect(calls.filter(([name]) => name === 'refund')).toEqual([
+			['refund', 'cn_1', { how: 'gateway' }, 'adm_1', expect.any(Date), principal],
+			['refund', 'cn_1', { how: 'gateway' }, null, expect.any(Date), undefined],
+		]);
+		expect(calls.filter(([name]) => name === 'courierClaim').map((call) => call.at(-1))).toEqual([
+			principal,
+			undefined,
+		]);
+		expect(await routes.getDebitNote('dn_1')).toEqual(debit);
 		expect(calls.map((c) => c[0])).toEqual([
 			'listCreditNotes',
 			'personsKeptNotes',
@@ -514,6 +605,7 @@ describe('credit note routes', () => {
 				locationId: 'loc_bar',
 				registrationId: 'reg_wb',
 				issuedAt: '2026-11-25T05:00:00.000Z',
+				day: note.date,
 			})),
 			...[1, 2].map(() => ({
 				doc: 'debitNote',
@@ -521,8 +613,25 @@ describe('credit note routes', () => {
 				locationId: 'loc_bar',
 				registrationId: 'reg_wb',
 				issuedAt: '2026-11-25T05:00:00.000Z',
+				day: debit.date,
 			})),
 		]);
 		expect(await routes.creditNoteLog('cn_1')).toEqual(['creditNote', 'cn_1']);
+		// Date rules, QG: a commercial credit note and the debit note undoing one print on their own format.
+		commercial = true;
+		await routes.creditNotePdf('cn_1', reply() as never);
+		await routes.debitNotePdf('dn_1', reply() as never);
+		commercial = false;
+		expect(rendered.slice(-2)).toEqual(['commercialNote', 'commercialNote']);
+	});
+
+	it('prints a credit note’s draft as no issued paper, and an issued one as of its issue, not of its draft', async () => {
+		formats.sellerOf.mockClear();
+		await routes.creditNotePdf('cn_draft', reply() as never);
+		await routes.creditNotePdf('cn_later', reply() as never);
+		expect(formats.sellerOf.mock.calls.map(([ref]) => (ref as { issuedAt: string | null }).issuedAt)).toEqual([
+			null,
+			'2026-11-28T05:00:00.000Z',
+		]);
 	});
 });

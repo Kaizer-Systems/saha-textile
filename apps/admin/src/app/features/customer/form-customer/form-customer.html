@@ -1,4 +1,8 @@
-@if (type() === 'edit') {
+@if (opened.missing()) {
+<app-record-missing />
+} @else if (opened.failed()) {
+<app-read-failed (again)="customerQuery.refetch()" />
+} @else { @if (type() === 'edit') {
 <div class="title-header">
 	<div class="d-flex align-items-center">
 		<h5>{{ customer()?.displayName ?? '' }}</h5>
@@ -30,7 +34,19 @@
 	</li>
 	}
 </ul>
-} @if (type() === 'create' || tab() === 'details') {
+} @if (type() === 'create' || tab() === 'details') { @if (savedFirst(); as first) {
+<div
+	class="alert alert-warning d-flex align-items-start gap-2"
+	role="alert"
+	id="customer_saved_first"
+>
+	<i
+		class="ri-error-warning-line"
+		aria-hidden="true"
+	></i>
+	<span>{{ first }}</span>
+</div>
+}
 <form
 	class="theme-form theme-form-2 mega-form"
 	[formGroup]="form"
@@ -51,6 +67,8 @@
 		/>
 		@if (form.controls['displayName'].touched && form.controls['displayName'].errors?.['required']) {
 		<div class="invalid-feedback d-block">{{ 'name_is_required' | transloco }}</div>
+		} @if (refused().at['displayName']; as words) {
+		<div class="invalid-feedback d-block">{{ words }}</div>
 		}
 	</app-form-fields>
 	<app-form-fields
@@ -69,6 +87,8 @@
 		<div class="invalid-feedback d-block">{{ 'email_is_required' | transloco }}</div>
 		} @if (form.controls['email'].touched && form.controls['email'].errors?.['email']) {
 		<div class="invalid-feedback d-block">{{ 'enter_valid_email' | transloco }}</div>
+		} @if (refused().at['email']; as words) {
+		<div class="invalid-feedback d-block">{{ words }}</div>
 		}
 	</app-form-fields>
 	<app-form-fields
@@ -99,7 +119,7 @@
 		</select2>
 		}
 		<input
-			type="number"
+			type="tel"
 			class="form-control intl-input-padding"
 			formControlName="phone"
 			placeholder="{{ 'enter_phone_number' | transloco }}"
@@ -109,8 +129,11 @@
 		<div class="invalid-feedback d-block">{{ 'phone_number_is_required' | transloco }}</div>
 		} @if (form.controls['phone'].touched && form.controls['phone'].errors?.['pattern']) {
 		<div class="invalid-feedback d-block">{{ 'phone_number_is_invalid' | transloco }}</div>
+		} @if (refused().at['phone']; as words) {
+		<div class="invalid-feedback d-block">{{ words }}</div>
 		}
 	</app-form-fields>
+	@if (type() !== 'create') {
 	<app-form-fields
 		[label]="'status'"
 		[for]="'status'"
@@ -123,11 +146,11 @@
 			[placeholder]="'status' | transloco"
 			formControlName="status"
 			noResultMessage="{{ 'no_data_found' | transloco }}"
+			(update)="chooseStatus($event)"
 		/>
 		}
 	</app-form-fields>
-
-	@if (type() === 'create') {
+	} @else {
 	<app-form-fields
 		[label]="'activation'"
 		[for]="'activation_channels'"
@@ -189,6 +212,7 @@
 		<app-button
 			[class]="'btn btn-theme'"
 			[id]="'customer_btn'"
+			[disabled]="opened.waiting()"
 		>
 			{{ 'save' | transloco }}
 		</app-button>
@@ -266,7 +290,11 @@
 	</div>
 </form>
 } @if (type() === 'create' || tab() === 'addresses') {
-<div [class.mt-4]="type() === 'create'">
+<!-- Addresses typed with a new customer ask for the right that adds one to a saved customer. -->
+<div
+	*hasPermission="type() === 'create' ? 'customer.update' : ''"
+	[class.mt-4]="type() === 'create'"
+>
 	@if (type() === 'create') {
 	<div class="title-header option-title">
 		<h5>{{ 'addresses' | transloco }}</h5>
@@ -317,18 +345,27 @@
 								<span class="text-title">{{ 'cust_card_address' | transloco }}:</span>
 								{{ addressLine(row) }}
 							</p>
+							@for (words of refusedOn(row, 'address'); track words) {
+							<div class="invalid-feedback d-block">{{ words }}</div>
+							}
 						</li>
 						<li>
 							<h6 class="text-content">
 								<span class="text-title">{{ postalLabelKey(row) | transloco }}:</span>
 								{{ row.postalCode }}
 							</h6>
+							@for (words of refusedOn(row, 'postalCode'); track words) {
+							<div class="invalid-feedback d-block">{{ words }}</div>
+							}
 						</li>
 						<li>
 							<h6 class="text-content mb-0">
 								<span class="text-title">{{ 'phone' | transloco }} :</span>
 								{{ phoneText(row) }}
 							</h6>
+							@for (words of refusedOn(row, 'phone'); track words) {
+							<div class="invalid-feedback d-block">{{ words }}</div>
+							}
 						</li>
 						<li class="d-flex mt-2 gap-3">
 							<a
@@ -356,6 +393,7 @@
 } @if (type() === 'edit' && tab() === 'orders') {
 <app-table
 	[tableConfig]="ordersTable()"
+	[reading]="ordersQuery"
 	(tableChanged)="onOrdersTableChange($event)"
 	(rowClicked)="openOrder($event)"
 />
@@ -364,7 +402,7 @@
 	[customerId]="id"
 	[customerName]="customer()?.displayName ?? ''"
 />
-}
+} }
 
 <app-delete-modal
 	#deleteModal
@@ -625,7 +663,7 @@
 					[id]="'cancel_customer_address_btn'"
 					(click)="modal.dismiss('Cancel')"
 				>
-					{{ 'Cancel' | transloco }}
+					{{ 'cancel' | transloco }}
 				</app-button>
 				<app-button
 					[class]="'btn-theme btn-md fw-bold btn'"

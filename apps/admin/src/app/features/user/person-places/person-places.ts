@@ -7,14 +7,24 @@ import { firstValueFrom } from 'rxjs';
 
 import { LOCATION_KEYS, LocationsGateway } from '@core/locations/locations.gateway';
 import { AuthStore } from '@core/state/auth.store';
+import { unreadOf } from '@core/state/opened-record';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
+import { MadeFrom } from '@shared/util/made-from';
 
 import type { SignedInGiver } from '@core/admin-users/giver';
-import type { AdminUserLocationsWrite } from '@saha-textile/contracts';
+import type { AdminUserLocationsUpdate, AdminUserLocationsWrite } from '@saha-textile/contracts';
 
 /** How one location is marked on a person. Anything that is not one of the first two is no access. */
 export type PlaceMark = 'work' | 'look' | 'none';
 /** How far a person reaches: only the locations chosen, or every location to look at, or every location to work at. */
 export type EveryPlaceAnswer = 'none' | 'look' | 'work';
+
+/** What the page's Save sends of a person's locations, and how it tells the card that they were saved. */
+export interface PlacesToSave {
+	change: AdminUserLocationsUpdate;
+	/** `updatedAt` is the copy the server made of them. */
+	saved: (updatedAt: string | null) => Promise<void>;
+}
 
 /** A person's locations as this card holds them and as the server takes them. */
 export interface PlacesDraft {
@@ -39,12 +49,13 @@ const sameIds = (a: readonly string[], b: readonly string[]): boolean =>
  * (core `placesRefusal`): Works here where the giver works, Can only look where the giver can look, and whatever the
  * person already has stays theirs. A location the giver cannot see is kept as it is and sent back untouched.
  *
- * With a `userId` the card reads that person's locations and `save()` writes them (Edit user). Without one it holds
- * a draft for an invitation (Add user), read through `draft()`.
+ * With a `userId` the card reads that person's locations and hands the changed ones to the page (`toSave`), whose one
+ * Save sends them with the rest of the person (Edit user). Without one it holds a draft for an invitation (Add user),
+ * read through `draft()`.
  */
 @Component({
 	selector: 'app-person-places',
-	imports: [TranslocoModule],
+	imports: [ReadFailed, TranslocoModule],
 	templateUrl: './person-places.html',
 })
 export class PersonPlaces {
@@ -58,6 +69,8 @@ export class PersonPlaces {
 	readonly giver = input.required<SignedInGiver>();
 	/** The person's first name for the note, when known. */
 	readonly name = input<string>('');
+	/** Why the page's Save was refused for the locations, in the reader's words; empty when it wasn't. */
+	readonly refused = input<string>('');
 	/** Told whenever the draft changes, so the page's summary follows. */
 	readonly changed = output<PlacesDraft>();
 
@@ -75,11 +88,17 @@ export class PersonPlaces {
 		queryFn: () => firstValueFrom(this.gateway.adminUserLocations(this.userId())),
 		enabled: this.canRead() && !!this.userId(),
 	}));
+	/** The locations, or the person's own marks, that couldn't be read. */
+	readonly unread = computed(() => unreadOf(this.locations, this.saved));
+	/** A person's marks are saved as a whole: none are put down before the ones they have are read. */
+	readonly mayChange = computed(() => this.canEdit() && (!this.userId() || !!this.saved.data()));
 
 	readonly worksAt = signal<string[]>([]);
 	readonly looksAt = signal<string[]>([]);
 	readonly homeLocationId = signal<string | null>(null);
 	readonly everyPlace = signal<EveryPlaceAnswer>('none');
+	/** The person's locations the marks were filled from: the save names that copy. */
+	private readonly madeFrom = new MadeFrom<PlacesDraft>();
 
 	/** The active locations the giver's list holds, in its order. */
 	readonly active = computed(() => (this.locations.data() ?? []).filter((l) => l.active));
@@ -135,14 +154,28 @@ export class PersonPlaces {
 	constructor() {
 		effect(() => {
 			const b = this.before();
+			const values = { ...b, homeLocationId: b.homeLocationId ?? b.worksAt[0] ?? null };
+			const record = { id: this.userId(), updatedAt: this.saved.data()?.updatedAt };
 			untracked(() => {
-				this.worksAt.set([...b.worksAt]);
-				this.looksAt.set([...b.looksAt]);
-				this.homeLocationId.set(b.homeLocationId ?? b.worksAt[0] ?? null);
-				this.everyPlace.set(b.everyPlace);
+				// Read again with something marked and not saved: the marks stay, and the save names the copy they came from.
+				if (!this.madeFrom.fillsWith(record, values, this.shown())) return;
+				this.worksAt.set([...values.worksAt]);
+				this.looksAt.set([...values.looksAt]);
+				this.homeLocationId.set(values.homeLocationId);
+				this.everyPlace.set(values.everyPlace);
 			});
 		});
 		effect(() => this.changed.emit(this.draft()));
+	}
+
+	/** The marks as they stand, a look-only mark covered by "looks at every location" included. */
+	private shown(): PlacesDraft {
+		return {
+			worksAt: this.worksAt(),
+			looksAt: this.looksAt(),
+			homeLocationId: this.homeLocationId(),
+			everyPlace: this.everyPlace(),
+		};
 	}
 
 	markOf(id: string): PlaceMark {
@@ -180,7 +213,7 @@ export class PersonPlaces {
 	}
 
 	mark(id: string, mark: PlaceMark): void {
-		if (!this.canEdit() || !this.mayMark(id, mark)) return;
+		if (!this.mayChange() || !this.mayMark(id, mark)) return;
 		this.worksAt.update((list) => (mark === 'work' ? [...new Set([...list, id])] : list.filter((x) => x !== id)));
 		this.looksAt.update((list) => (mark === 'look' ? [...new Set([...list, id])] : list.filter((x) => x !== id)));
 		// Home is always a Works here location: it moves to the first one when its own stops being one.
@@ -188,11 +221,11 @@ export class PersonPlaces {
 	}
 
 	answer(answer: EveryPlaceAnswer): void {
-		if (this.canEdit() && this.mayAnswer(answer)) this.everyPlace.set(answer);
+		if (this.mayChange() && this.mayAnswer(answer)) this.everyPlace.set(answer);
 	}
 
 	home(id: string): void {
-		if (this.canEdit() && this.worksAt().includes(id)) this.homeLocationId.set(id);
+		if (this.mayChange() && this.worksAt().includes(id)) this.homeLocationId.set(id);
 	}
 
 	/** The body the server takes. Never sends "may switch" or "may see all": the marks alone decide. */
@@ -206,14 +239,17 @@ export class PersonPlaces {
 		};
 	}
 
-	/**
-	 * Saves an existing person's locations when something changed. Rejects with the server's refusal, which the page
-	 * words; resolves false when there was nothing to save.
-	 */
-	async save(): Promise<boolean> {
-		if (!this.canEdit() || !this.userId() || !this.dirty()) return false;
-		await firstValueFrom(this.gateway.saveAdminUserLocations(this.userId(), this.write()));
-		await this.queryClient.invalidateQueries({ queryKey: ['locations'] });
-		return true;
+	/** What the page's Save sends of an existing person's locations; null when nothing of them was changed. */
+	toSave(): PlacesToSave | null {
+		const id = this.userId();
+		if (!this.canEdit() || !id || !this.dirty()) return null;
+		const sent = this.shown();
+		return {
+			change: { ...this.write(), expectedUpdatedAt: this.madeFrom.expectedUpdatedAt },
+			saved: async (updatedAt) => {
+				this.madeFrom.saved({ id, updatedAt }, sent);
+				await this.queryClient.invalidateQueries({ queryKey: ['locations'] });
+			},
+		};
 	}
 }

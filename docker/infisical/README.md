@@ -224,6 +224,21 @@ whenever the server's `AGENT_KEY` is in Infisical. Nothing changes for a project
   `pnpm secrets:status` and the console's Secrets screen show it for the three server projects. The
   per-server folders are not listed there: each server has its own.
 
+### Changes on 2027-01-02: the Contact Us key (the developer fills it)
+
+`GOOGLE_CONTACT_MAIL_KEY` and `CONTACT_MAIL_ADDRESS` are two optional names of `/api`, in all four shop projects.
+Development, staging and production each have a key of their own. `saha-textile-local` holds development's, as it holds every
+development key from an outside provider. The address is the same everywhere.
+
+- **Both or neither.** With only one of them the API refuses to start. `pnpm secrets:status -- <tier>` shows both as filled.
+- **A release refuses a filled name it does not know.** An environment whose `/api` holds the two names therefore takes only
+  releases whose `variable-names.json` lists them. An older one stops before it changes anything on the server.
+  `pnpm secrets:pull` and `pnpm stack:env` refuse it the same way, so a working copy whose code is older than the two names
+  stops there until it has the newer code.
+- **On this computer** a message sent from the Contact Us form of `pnpm dev` or the full Docker stack reaches the real Inbox,
+  marked `[Dev]`. So do messages that still wait in that database. No automated test gets the key: the API's tests, the
+  browser test stack and the accounts run start with both names blank, and the sandbox refuses to start with the key.
+
 ## Filling values
 
 - `/api`: supported API settings. Optional providers, fallbacks and features can remain unset.

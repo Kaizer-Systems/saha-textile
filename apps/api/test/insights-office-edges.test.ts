@@ -17,6 +17,7 @@ const item = (variantId: string, over: Record<string, unknown> = {}) => ({
 	onSale: true,
 	categoryPath: ['kind-a', 'type-a'],
 	inStock: 10,
+	freeToSell: 10,
 	onOrder: 0,
 	leadDays: 10,
 	supplier: null,

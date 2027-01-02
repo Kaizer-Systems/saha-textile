@@ -54,7 +54,6 @@ import { CashPayments, overLimitFacts } from '../cash/cash-payments';
 import { yearStartMonthOf } from '../common/company-year';
 import { checkDay, type DayChecks } from '../date-rules/check-day';
 import { DateRulesService } from '../date-rules/date-rules.service';
-import { stamped } from '../date-rules/date-stamp';
 import { billPaidFacts, openingFacts } from '../date-rules/records-books';
 import { ADVANCES_TO_SUPPLIERS } from '../expense-bills/supplier-prepayments';
 import {
@@ -157,20 +156,24 @@ export class PartyOpeningsService implements OnModuleInit {
 			});
 	}
 
-	private async booksAtStart(): Promise<BooksAtStart> {
+	private async booksAtStart(context?: TransactionContext): Promise<BooksAtStart> {
 		const profile = await this.company.getProfile();
 		const booksStartOn = profile?.booksStartOn ?? null;
 		const first = booksStartOn ? financialYearOfDay(booksStartOn, yearStartMonthOf(profile)).label : null;
-		const record = (await this.years.list()).find((year) => year.year === first);
+		const record = (await this.years.list(context)).find((year) => year.year === first);
 		return {
 			booksStartOn,
 			closed: openingsClosed({ booksStartOn, firstYearClosed: yearStanding(record) !== 'open' }),
 		};
 	}
 
-	/** The day the books start, or the refusal of anything entered or undone before them. */
-	private async startOf(): Promise<string> {
-		const { booksStartOn, closed } = await this.booksAtStart();
+	/**
+	 * The day the books start, or the refusal of anything entered or undone before them. Asked before the work, so the
+	 * person hears at once, and again in the step that saves it: closing the first year takes the turn of the month the
+	 * entry stands in (`savedUnlessPosted`), so of the two one is whole first.
+	 */
+	private async startOf(context?: TransactionContext): Promise<string> {
+		const { booksStartOn, closed } = await this.booksAtStart(context);
 		if (closed) throw stopped(closed);
 		return booksStartOn as string;
 	}
@@ -222,8 +225,8 @@ export class PartyOpeningsService implements OnModuleInit {
 		now = new Date(),
 	): Promise<PartyOpening> {
 		const business = await this.businesses.get(businessId);
-		const booksStartOn = await this.startOf();
-		this.check(business, write, booksStartOn);
+		const startsOn = await this.startOf();
+		this.check(business, write, startsOn);
 		// A supplier's bill is a paper kept as long as the law says; money paid ahead and our own old invoice are of any day.
 		const supplierBill = write.side === 'payable' && write.kind === 'bill';
 		await checkDay(
@@ -232,7 +235,7 @@ export class PartyOpeningsService implements OnModuleInit {
 			write.date,
 			principal,
 			{
-				record: openingFacts(booksStartOn),
+				record: openingFacts(startsOn),
 				now,
 			},
 		);
@@ -245,7 +248,6 @@ export class PartyOpeningsService implements OnModuleInit {
 		const id = `open_${write.requestKey}`;
 		const by = principal?.userId ?? null;
 		const at = now.toISOString();
-		const bookedOn = booksEve(booksStartOn);
 		const advance = write.side === 'payable' && write.kind === 'advance';
 		const advancesId = advance ? await this.ledger.ensureRoleLedger(...ADVANCES_TO_SUPPLIERS, by) : null;
 		if (!write.broughtIn) await this.ledger.ensureRoleLedger(...OPENING_DIFFERENCE, by);
@@ -269,6 +271,9 @@ export class PartyOpeningsService implements OnModuleInit {
 					await this.turns.takeTurns([BROUGHT_IN_TURN, accountTurn(businessId)], null, context);
 					const earlier = await this.store.get(id, context);
 					if (earlier) return { opening: earlier, made: false };
+					const booksStartOn = await this.startOf(context);
+					this.check(business, write, booksStartOn);
+					const bookedOn = booksEve(booksStartOn);
 					const line = await this.lineOf(write);
 					const locationId = line?.locationId ?? home;
 					if (!locationId) throw stopped('books_need_a_location');
@@ -319,6 +324,15 @@ export class PartyOpeningsService implements OnModuleInit {
 							now,
 						);
 					if (kept.side === 'receivable') await this.accounts.append(this.accountRow(kept, by), context);
+					await auditOrdersChange(
+						this.audit,
+						by,
+						'business.opening',
+						'business',
+						businessId,
+						{ side: write.side, kind: write.kind, number: write.number, amountINR: write.amountINR },
+						context,
+					);
 					return { opening: kept, made: true };
 				}),
 			)
@@ -336,14 +350,7 @@ export class PartyOpeningsService implements OnModuleInit {
 				opening.date === write.date &&
 				opening.amountINR === write.amountINR;
 			if (!same) throw stopped('opening_already_entered', { number: opening.number });
-			return opening;
 		}
-		await auditOrdersChange(this.audit, by, 'business.opening', 'business', businessId, {
-			side: write.side,
-			kind: write.kind,
-			number: write.number,
-			amountINR: write.amountINR,
-		});
 		return opening;
 	}
 
@@ -395,11 +402,12 @@ export class PartyOpeningsService implements OnModuleInit {
 		await this.startOf();
 		const by = principal?.userId ?? null;
 		const at = now.toISOString();
-		const { opening, made } = await this.transactions.withTransaction(async (context) => {
+		return this.transactions.withTransaction(async (context) => {
 			await this.turns.takeTurns([BROUGHT_IN_TURN, accountTurn(businessId)], null, context);
 			if (found.side === 'payable') await this.suppliers.claimPrepayments(businessId, context);
 			const current = await this.standing(businessId, id, context);
-			if (current.status === 'undone') return { opening: current, made: false };
+			if (current.status === 'undone') return current;
+			await this.startOf(context);
 			const used = await this.usedRefusal(current);
 			if (used) throw used;
 			await this.ledger.undoByKeys(
@@ -431,16 +439,17 @@ export class PartyOpeningsService implements OnModuleInit {
 				current.version,
 				context,
 			);
-			return { opening: saved, made: true };
+			await auditOrdersChange(
+				this.audit,
+				by,
+				'business.opening_undone',
+				'business',
+				businessId,
+				{ side: saved.side, number: saved.number, amountINR: saved.amountINR, reason: write.reason },
+				context,
+			);
+			return saved;
 		});
-		if (made)
-			await auditOrdersChange(this.audit, by, 'business.opening_undone', 'business', businessId, {
-				side: opening.side,
-				number: opening.number,
-				amountINR: opening.amountINR,
-				reason: write.reason,
-			});
-		return opening;
 	}
 
 	/**
@@ -463,20 +472,23 @@ export class PartyOpeningsService implements OnModuleInit {
 		const { booksStartOn } = await this.booksAtStart();
 		if (booksStartOn && write.paidOn < booksStartOn) throw refuse('opening_paid_before_books', { booksStartOn });
 		const stamp = await checkDay(this.dates, 'partyOpeningPayment.paidOn', write.paidOn, principal, { now });
-		const business = await this.businesses.get(businessId);
 		const from =
 			write.mode === 'cash'
 				? await this.cash.leaves(write.paidFromLedgerId, principal)
 				: await this.bankOf(write.paidFromLedgerId);
 		const by = principal?.userId ?? null;
 		const at = now.toISOString();
-		const result = await this.transactions.withTransaction(async (context) => {
+		return this.transactions.withTransaction(async (context) => {
+			// The voucher is a paper of its own, with their name and address of the moment it is made, whatever the bill was
+			// entered with: read in this step, which a save of them meets.
+			const business = await this.businesses.get(businessId, context);
+			const payee = business.legalName;
 			const cashOverLimit =
 				write.mode === 'cash'
 					? await this.cash.answerFor(
 							{
 								day: write.paidOn,
-								to: { supplierId: businessId, name: opening.partyName, gstin: business.gstin },
+								to: { supplierId: businessId, name: payee, gstin: business.gstin },
 								cashINR: write.amountINR,
 								pick: write.cashOverLimit,
 								by,
@@ -500,13 +512,15 @@ export class PartyOpeningsService implements OnModuleInit {
 			const posted = await this.ledger.post(
 				{
 					date: write.paidOn,
-					narration: `${VOUCHER_TITLES[issued.paper]} ${number} · ${opening.partyName} · ${opening.number}`,
+					narration: `${VOUCHER_TITLES[issued.paper]} ${number} · ${payee} · ${opening.number}`,
 					lines: supplierPaymentPosting(write.amountINR, from, 0).map((line) => ({
 						...line,
 						locationId: opening.locationId,
 					})),
 					source: { type: 'paymentVoucher', id: voucherId, number },
 					idempotencyKey: `paymentVoucher:${voucherId}`,
+					stamp,
+					about: { party: payee },
 					mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
 					...(write.bookOn ? { late: { bookOn: write.bookOn } } : {}),
 				},
@@ -522,13 +536,15 @@ export class PartyOpeningsService implements OnModuleInit {
 				gstRegistrationId: issued.gstRegistrationId,
 				date: write.paidOn,
 				supplierId: businessId,
-				payeeName: opening.partyName,
+				payeeName: payee,
 				payeeAddress: [line, [city, pin].filter(Boolean).join(' ')].filter(Boolean).join(', '),
 				against: { kind: 'openingBill', id, number: opening.number, detail: opening.note ?? '' },
 				amountINR: write.amountINR,
 				mode: write.mode,
 				reference: write.reference,
 				paidFromLedgerId: 'id' in from ? from.id : null,
+				// Copied value: the ledger's name, kept as issued on purpose.
+				paidFromName: 'id' in from ? await this.ledger.ledgerName(from.id, context) : null,
 				reverseChargeTaxINR: null,
 				supplierPaymentId: null,
 				cashOverLimit,
@@ -538,13 +554,18 @@ export class PartyOpeningsService implements OnModuleInit {
 				createdBy: by,
 			});
 			await this.vouchers.insert(voucher, context);
-			return { opening: await this.bills.pay(voucher, at, context), voucher };
+			const paid = await this.bills.pay(voucher, at, context);
+			await this.log.append(
+				by,
+				'paymentVoucher.issue',
+				'paymentVoucher',
+				voucher.id,
+				[],
+				{ number: voucher.number, against: opening.number, ...overLimitFacts(voucher.cashOverLimit) },
+				context,
+			);
+			return { opening: paid, voucher };
 		});
-		await this.log.append(by, 'paymentVoucher.issue', 'paymentVoucher', result.voucher.id, [], {
-			...stamped({ number: result.voucher.number, against: opening.number }, stamp),
-			...overLimitFacts(result.voucher.cashOverLimit),
-		});
-		return result;
 	}
 
 	/** The bank it leaves: the one named, or the only one; refused when there is a choice to make, or no bank. */

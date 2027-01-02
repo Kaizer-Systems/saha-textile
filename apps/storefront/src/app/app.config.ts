@@ -18,7 +18,6 @@ import { BrowserAnimationsModule } from '@angular/platform-browser/animations';
 import { withInMemoryScrolling } from '@angular/router';
 
 import { provideFileRouter } from '@analogjs/router';
-import { provideToastr } from '@damjantonkli/ngx-toastr';
 import { provideTransloco } from '@jsverse/transloco';
 import { provideEffects } from '@ngrx/effects';
 import { provideState, provideStore } from '@ngrx/store';
@@ -30,6 +29,7 @@ import { cartPersistenceMetaReducer } from '@core/state/cart/cart.persistence';
 import { cartReducer } from '@core/state/cart/cart.reducer';
 import { ErrorService } from '@data-access/services/error.service';
 import { NotificationService } from '@data-access/services/notification.service';
+import { provideShopToasts } from '@shared/ui/toast/shop-toast';
 
 import { provideCarouselInert } from './core/a11y/carousel-inert';
 import { StorefrontAuthGateway } from './core/auth/auth-gateway';
@@ -44,6 +44,8 @@ import { CatalogLocaleInterceptor } from './core/interceptors/catalog-locale.int
 import { ClientBuildInterceptor } from './core/interceptors/client-build.interceptor';
 import { GlobalErrorHandlerInterceptor } from './core/interceptors/global-error-handler.interceptor';
 import { LoaderInterceptor } from './core/interceptors/loader.interceptor';
+import { LostAnswerInterceptor } from './core/interceptors/lost-answer.interceptor';
+import { OnceKeyInterceptor } from './core/interceptors/once-key.interceptor';
 import { provideAppUpdate } from './core/pwa/app-update';
 import { QUERY_CLIENT, isPublicRequest } from './core/query/query-client';
 import { provideInstallApp } from './shared/ui/modal/install-help-modal/install-app';
@@ -76,6 +78,12 @@ export const appConfig: ApplicationConfig = {
 				scrollPositionRestoration: 'disabled',
 			}),
 		),
+		// First, so that whatever an interceptor below sends again carries the same once-only key.
+		{
+			provide: HTTP_INTERCEPTORS,
+			useClass: OnceKeyInterceptor,
+			multi: true,
+		},
 		{
 			provide: HTTP_INTERCEPTORS,
 			useClass: AuthInterceptor,
@@ -99,6 +107,13 @@ export const appConfig: ApplicationConfig = {
 		{
 			provide: HTTP_INTERCEPTORS,
 			useClass: LoaderInterceptor,
+			multi: true,
+		},
+		// Last, so nearest the API (a server render's time limit alone is nearer): everyone above finds beside the failure
+		// that no answer came.
+		{
+			provide: HTTP_INTERCEPTORS,
+			useClass: LostAnswerInterceptor,
 			multi: true,
 		},
 		importProvidersFrom(BrowserModule, BrowserAnimationsModule),
@@ -144,9 +159,6 @@ export const appConfig: ApplicationConfig = {
 		provideAppUpdate(),
 		provideCarouselInert(),
 		provideInstallApp(),
-		provideToastr({
-			positionClass: 'toast-top-center',
-			preventDuplicates: true,
-		}),
+		provideShopToasts(),
 	],
 };

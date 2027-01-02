@@ -11,11 +11,20 @@ const RACES = /\.race\.spec\.ts$/;
  * shop: they run in their own project (`admin-tax-invoices`).
  */
 const TAX_INVOICES =
-	/[\\/](order-days|orders|parcel-ends|split-shipments|stock|tax-invoice-email|tax-invoices-off)\.admin\.spec\.ts$/;
+	/[\\/](order-days|order-to-invoice|orders|parcel-ends|split-shipments|stock|tax-invoice-email|tax-invoices-off)\.admin\.spec\.ts$/;
 
-/** The specs that date the books: they run in their own project (`admin-money-screens`), after those that sell. */
+/**
+ * The specs that date the books, and the one that changes the numbers of Settings › Date rules, which every page of the
+ * shop and the admin follows: they run in their own project (`admin-money-screens`), after those that sell.
+ */
 const MONEY_SCREENS =
-	/[\\/](books-dates|business-set-off|eway-times|money-screens|party-money|tds-payments)\.admin\.spec\.ts$/;
+	/[\\/](books-dates|business-set-off|date-settings|detail-changes|eway-times|money-screens|opening-stock|partner-list|party-money|tds-payments)\.admin\.spec\.ts$/;
+
+/**
+ * Adds more products than the product list shows on its first page, newest first, and deletes them again: it runs in its
+ * own project (`admin-many-products`), beside no spec that opens the list.
+ */
+const MANY_PRODUCTS = /many-products\.admin\.spec\.ts$/;
 
 /**
  * Pays at the test gateway in every case, so it is listed only when the gateway simulator runs: in the gateway round of
@@ -69,6 +78,7 @@ export default defineConfig({
 			testIgnore: [
 				/dark-mode\.admin\.spec\.ts/,
 				/shop-details\.admin\.spec\.ts/,
+				MANY_PRODUCTS,
 				MONEY_SCREENS,
 				TAX_INVOICES,
 				...NEEDS_GATEWAY,
@@ -80,11 +90,23 @@ export default defineConfig({
 				storageState: 'node_modules/.cache/playwright/admin-state.json',
 			},
 		},
-		// Shop details empties its record to test a first fill; purchases wait for the shop's GSTIN (audit MC-05), so it
-		// runs after every other admin spec rather than beside the business flows that buy stock.
+		// Shop details empties the phone and the email papers print, so it runs after every other admin spec rather than
+		// beside the business flows that buy stock.
 		{
 			name: 'admin-shop-details',
 			testMatch: /shop-details\.admin\.spec\.ts/,
+			dependencies: ['admin'],
+			use: {
+				...devices['Desktop Chrome'],
+				channel: 'chrome',
+				storageState: 'node_modules/.cache/playwright/admin-state.json',
+			},
+		},
+		// An attribute on more products than follow it in one step, which the running worker then finishes. It opens no
+		// page the shop-details spec changes, so the two run side by side.
+		{
+			name: 'admin-many-products',
+			testMatch: MANY_PRODUCTS,
 			dependencies: ['admin'],
 			use: {
 				...devices['Desktop Chrome'],
@@ -101,7 +123,7 @@ export default defineConfig({
 		{
 			name: 'admin-tax-invoices',
 			testMatch: TAX_INVOICES,
-			dependencies: ['admin-shop-details'],
+			dependencies: ['admin-shop-details', 'admin-many-products'],
 			workers: 1,
 			use: {
 				...devices['Desktop Chrome'],
@@ -111,7 +133,7 @@ export default defineConfig({
 		},
 		// The set-off spec and the screens of the books, stock and payroll date the books from last month, and those
 		// screens switch payroll on, which every other spec sells without: they run once those are done. So do the
-		// payments with TDS, which date the books and give the company its TAN.
+		// payments with TDS, which date the books and give the company its TAN, and the one that renames the company.
 		{
 			name: 'admin-money-screens',
 			testMatch: MONEY_SCREENS,
@@ -132,6 +154,7 @@ export default defineConfig({
 			dependencies: [
 				'admin',
 				'admin-shop-details',
+				'admin-many-products',
 				'admin-tax-invoices',
 				'admin-money-screens',
 				'desktop',

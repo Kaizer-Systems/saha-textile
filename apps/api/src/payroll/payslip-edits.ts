@@ -15,8 +15,11 @@ import {
 } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
-	PayslipEditsInput,
+	type AuditLog,
+	type PayslipEditsInput,
+	PayslipEditsWrite,
 	type Employee,
+	type SalaryRevisionInput,
 	type PayrollRow,
 	type PayrollRun,
 	type PayslipByRules,
@@ -28,6 +31,8 @@ import {
 	minimumWageShortfall,
 	payslipChecks,
 	payslipFromLines,
+	pfBaseOf,
+	pfMonthOf,
 	pfEstablishmentCharges,
 	ptPersonOf,
 	statePt,
@@ -43,18 +48,28 @@ import {
 	type PayrollRules,
 	type PayrollRunRepository,
 	type PayrollSchemes,
+	type PfCeilingPart,
 	type SalaryStructure,
 	type StateRules,
 	type SwitchedScheme,
 	type TaxYear,
+	type TransactionContext,
+	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 import { z } from 'zod';
 
 import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
 import { refusalCodeOf } from '../common/coded-refusal';
+import { AddsEachOnce } from '../common/once/adds-once.decorator';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
-import { AUDIT_LOG_REPOSITORY, COMPANY_REPOSITORY, EMPLOYEE_REPOSITORY, PAYROLL_RUN_REPOSITORY } from '../infra/tokens';
+import {
+	AUDIT_LOG_REPOSITORY,
+	COMPANY_REPOSITORY,
+	EMPLOYEE_REPOSITORY,
+	PAYROLL_RUN_REPOSITORY,
+	TRANSACTION_MANAGER,
+} from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { API_TAGS } from '../openapi-tags';
 import { PayrollRulesService } from './payroll-rules.service';
@@ -88,6 +103,10 @@ export function taxKept(year: TaxYear, rules: IncomeTaxRules): NonNullable<Payro
 	};
 }
 
+/** The pension share's own wages, where a payslip has them: in the month the scheme ends for the person. */
+const epsWagesOf = ({ epsWagesPaise }: { epsWagesPaise?: number }) =>
+	epsWagesPaise === undefined ? {} : { epsWagesPaise };
+
 /** The payslip as the rules made it, kept the first time it is edited (payfix: with its PF wages and pension). */
 export function byRulesOf(row: PayrollRow): PayslipByRules {
 	return {
@@ -103,6 +122,8 @@ export function byRulesOf(row: PayrollRow): PayslipByRules {
 		netPaise: row.netPaise,
 		pfWagesPaise: row.pfWagesPaise,
 		epsPaise: row.epsPaise,
+		...(row.pfBasePaise === undefined ? {} : { pfBasePaise: row.pfBasePaise }),
+		...epsWagesOf(row),
 		...(row.tax ? { tax: row.tax } : {}),
 	};
 }
@@ -131,13 +152,17 @@ export function applyEdits(
 		e: Employee;
 		month: string;
 		rules: PayrollRules;
+		/** The month's PF ceilings when one starts inside it, as the run reads them. */
+		pfCeilings: readonly PfCeilingPart[];
 		stateRules: StateRules | null;
 		off: ReadonlySet<SwitchedScheme>;
 		incomeTax: IncomeTaxRules;
 	},
 ): PayrollRow {
 	const base: PayslipByRules = row.byRules ?? byRulesOf(row);
-	const { edits: _e, byRules: _b, checks: _c, otherDeductionsPaise: _o, reimbursementsPaise: _r, ...plain } = row;
+	const { edits: _e, byRules: _b, checks: _c, otherDeductionsPaise: _o, reimbursementsPaise: _r, ...kept } = row;
+	// The wages PF is worked on are the edited payslip's, or the rules' again: never the last edit's.
+	const { pfBasePaise: _p, epsWagesPaise: _w, ...plain } = kept;
 	if (unedited(edits)) return { ...plain, ...restore(base) };
 	const person = ptPersonOf(ctx.e, ctx.month);
 	// The State's tax on a changed gross; the run's own figure while the gross is the rules' (the gross professional
@@ -167,6 +192,8 @@ export function applyEdits(
 		pfOn: ctx.e.pfOn && !ctx.off.has('pf'),
 		esiOn: ctx.e.esiOn && !ctx.off.has('esi'),
 		rules: ctx.rules,
+		// The person's last day in the pension scheme as the run had it: the row keeps it.
+		...pfMonthOf(ctx.pfCeilings, row.employed, row.pensionTo),
 		ptFor,
 		tdsPaise: base.tdsPaise,
 		tax: base.tax?.input ? { year: { ...base.tax, input: base.tax.input }, rules: ctx.incomeTax } : null,
@@ -189,9 +216,11 @@ export function applyEdits(
 		...plain,
 		grossPaise: lines.grossPaise,
 		pfWagesPaise: lines.pfWagesPaise,
+		pfBasePaise: lines.pfBasePaise,
 		pfEmployeePaise: lines.pfEmployeePaise,
 		pfEmployerPaise: lines.pfEmployerPaise,
 		epsPaise: lines.epsPaise,
+		...epsWagesOf(lines),
 		esiEmployeePaise: lines.esiEmployeePaise,
 		esiEmployerPaise: lines.esiEmployerPaise,
 		ptPaise: lines.ptPaise,
@@ -213,6 +242,8 @@ function restore(b: PayslipByRules): Partial<PayrollRow> {
 	return {
 		...(b.pfWagesPaise === undefined ? {} : { pfWagesPaise: b.pfWagesPaise }),
 		...(b.epsPaise === undefined ? {} : { epsPaise: b.epsPaise }),
+		...(b.pfBasePaise === undefined ? {} : { pfBasePaise: b.pfBasePaise }),
+		...epsWagesOf(b),
 		...(b.tax ? { tax: b.tax } : {}),
 		headsPaise: b.headsPaise,
 		grossPaise: b.grossPaise,
@@ -227,10 +258,10 @@ function restore(b: PayslipByRules): Partial<PayrollRow> {
 	};
 }
 
-/** The employer's EPF admin charges and EDLI on the run's rows as they stand. */
+/** The employer's EPF admin charges and EDLI on the PF wages the run's rows were worked on, as they stand. */
 export function chargesOf(rows: readonly PayrollRow[], pay: PayrollRules, schemes: PayrollSchemes) {
 	return pfEstablishmentCharges(
-		rows.filter((r) => r.pfEmployeePaise > 0).map((r) => Math.min(r.pfWagesPaise, pay.pfWageCapPaise)),
+		rows.filter((r) => r.pfEmployeePaise > 0).map((r) => pfBaseOf(r, pay)),
 		schemes,
 	);
 }
@@ -244,14 +275,16 @@ export function chargesOf(rows: readonly PayrollRow[], pay: PayrollRules, scheme
 export class PayslipEditsService {
 	constructor(
 		@Inject(PAYROLL_RUN_REPOSITORY) private readonly runs: Pick<PayrollRunRepository, 'get' | 'save'>,
-		@Inject(EMPLOYEE_REPOSITORY) private readonly employees: Pick<EmployeeRepository, 'get' | 'save'>,
+		@Inject(EMPLOYEE_REPOSITORY) private readonly employees: Pick<EmployeeRepository, 'get'>,
 		@Inject(PayrollRulesService) private readonly rules: Pick<PayrollRulesService, 'forMonth'>,
 		@Inject(AUDIT_LOG_REPOSITORY) private readonly audit: Pick<AuditLogRepository, 'append'>,
-		@Inject(SalaryRevisionsService) private readonly revisions: Pick<SalaryRevisionsService, 'accept'>,
+		@Inject(SalaryRevisionsService) private readonly revisions: Pick<SalaryRevisionsService, 'keepFigures'>,
 		/** The Feature switches, for a draft prepared before the run kept the schemes switched off for it. */
 		@Optional()
 		@Inject(COMPANY_REPOSITORY)
 		private readonly company: Pick<CompanyRepository, 'getFeatures'> | null = null,
+		/** Not optional where the app wires it. */
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort | null = null,
 	) {}
 
 	/**
@@ -292,32 +325,23 @@ export class PayslipEditsService {
 				if (typed !== undefined) structure[h] = whole(typed);
 			}
 			structure.other += whole(recurring);
+			const headsChanged = Object.values(edits.heads).some((v) => v !== undefined) || recurring > 0;
+			const revision: SalaryRevisionInput | null = headsChanged
+				? {
+						way: { kind: 'heads', structure },
+						from: next,
+						templateId: null,
+						typed: {},
+						lockCtc: false,
+						reason: `Kept from the payslip of ${month}`,
+						agreed: true,
+					}
+				: null;
+			const { advance } = edits.deductions;
+			const typed = { revision, ...(advance === undefined ? {} : { advancePerMonthINR: advance / 100 }) };
 			try {
-				const headsChanged = Object.values(edits.heads).some((v) => v !== undefined) || recurring > 0;
-				if (headsChanged) {
-					await this.revisions.accept(
-						id,
-						{
-							way: { kind: 'heads', structure },
-							from: next,
-							templateId: null,
-							typed: {},
-							lockCtc: false,
-							reason: `Kept from the payslip of ${month}`,
-							agreed: true,
-						},
-						principal,
-						now,
-					);
-				}
-				const advance = edits.deductions.advance;
-				if (advance !== undefined) {
-					const latest = (await this.employees.get(id)) as Employee;
-					await this.employees.save(
-						{ ...latest, advancePerMonthINR: advance / 100, updatedAt: now.toISOString() },
-						latest.version,
-					);
-				}
+				// A payslip with nothing typed that stays (a one-off line, a tax of that month) changes no pay.
+				if (revision || advance !== undefined) await this.revisions.keepFigures(id, typed, principal, now);
 				out.push({ employeeId: id, ok: true, problem: null });
 			} catch (error) {
 				out.push({ employeeId: id, ok: false, problem: refusalCodeOf(error) });
@@ -329,21 +353,23 @@ export class PayslipEditsService {
 	async edit(
 		month: string,
 		employeeId: string,
-		edits: PayslipEditsInput,
+		{ version, ...edits }: PayslipEditsWrite,
 		principal: AuthenticatedPrincipal | undefined,
 		now = new Date(),
 	): Promise<PayrollRun> {
 		const run = await this.runs.get(month);
 		if (!run) throw new NotFoundException(accountsRefusal('payroll_run_not_found'));
 		if (run.status !== 'draft') throw refuse('payroll_run_approved');
+		if (run.version !== version) throw new ConflictException(accountsRefusal('payroll_run_changed'));
 		const row = run.rows.find((r) => r.employeeId === employeeId);
 		const e = await this.employees.get(employeeId);
 		if (!row || !e) throw new NotFoundException(accountsRefusal('payroll_row_not_found'));
-		const { pay, schemes, states, incomeTax } = await this.rules.forMonth(month);
+		const { pay, pfCeilings, schemes, states, incomeTax } = await this.rules.forMonth(month);
 		const next = applyEdits(row, edits, {
 			e,
 			month,
 			rules: pay,
+			pfCeilings,
 			stateRules: stateRulesFor(states, row.stateCode ?? e.ptState),
 			// The schemes switched off for this run, as Prepare read them: every payslip of a draft follows the same
 			// switches until the draft is prepared again.
@@ -352,24 +378,14 @@ export class PayslipEditsService {
 		});
 		const rows = run.rows.map((r) => (r.employeeId === employeeId ? next : r));
 		const charges = chargesOf(rows, pay, schemes);
-		let saved: PayrollRun;
-		try {
-			saved = await this.runs.save(
-				{
-					...run,
-					rows,
-					pfAdminPaise: charges.adminPaise,
-					edliPaise: charges.edliPaise,
-					updatedAt: now.toISOString(),
-				},
-				run.version,
-			);
-		} catch (error) {
-			if (error instanceof Error && error.message === 'payroll_run_changed')
-				throw new ConflictException(accountsRefusal('payroll_run_changed'));
-			throw error;
-		}
-		await this.audit.append({
+		const changed: PayrollRun = {
+			...run,
+			rows,
+			pfAdminPaise: charges.adminPaise,
+			edliPaise: charges.edliPaise,
+			updatedAt: now.toISOString(),
+		};
+		const line: AuditLog = {
 			id: `aud_${randomUUID()}`,
 			actorUserId: principal?.userId ?? null,
 			targetUserId: null,
@@ -396,8 +412,20 @@ export class PayslipEditsService {
 			ipHash: null,
 			userAgentHash: null,
 			createdAt: now.toISOString(),
-		});
-		return saved;
+		};
+		// The run names nobody for a payslip that differs from the worked-out pay: the edit and its line are one step.
+		const save = async (context?: TransactionContext) => {
+			const saved = await this.runs.save(changed, run.version, context);
+			await this.audit.append(line, context);
+			return saved;
+		};
+		try {
+			return await (this.transactions ? this.transactions.withTransaction(save) : save());
+		} catch (error) {
+			if (error instanceof Error && error.message === 'payroll_run_changed')
+				throw new ConflictException(accountsRefusal('payroll_run_changed'));
+			throw error;
+		}
 	}
 }
 
@@ -411,6 +439,7 @@ export class PayslipEditsController {
 	constructor(private readonly edits: PayslipEditsService) {}
 
 	@Post('keep-figures')
+	@AddsEachOnce('keptFigures')
 	@RequirePermissions('payroll.edit')
 	@ApiOperation({
 		operationId: 'payrollKeepFigures',
@@ -429,7 +458,7 @@ export class PayslipEditsController {
 	@ApiOperation({ operationId: 'payrollPayslipEdit', summary: 'Edit a payslip on a draft run (PE2)' })
 	edit(
 		@Param(new ZodValidationPipe(PayslipEditRowParams)) p: z.infer<typeof PayslipEditRowParams>,
-		@Body(new ZodValidationPipe(PayslipEditsInput)) body: PayslipEditsInput,
+		@Body(new ZodValidationPipe(PayslipEditsWrite)) body: PayslipEditsWrite,
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
 		return this.edits.edit(p.month, p.employeeId, body, principal);

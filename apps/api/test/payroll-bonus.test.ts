@@ -8,6 +8,7 @@ import { PERMISSIONS_KEY } from '../src/auth/session.guard';
 import { PayrollController } from '../src/payroll/payroll.controller';
 import { BUILT_IN_PAYROLL_RULES, PayrollRulesService, rulesOf } from '../src/payroll/payroll-rules.service';
 import { PayrollService } from '../src/payroll/payroll.service';
+import { inSteps } from './steps';
 
 /**
  * Statutory bonus (brief 25 BN1): once the headcount reaches the Act's figure, each run keeps covered people's bonus
@@ -165,16 +166,13 @@ function build(options: Options = {}) {
 		}),
 		voucherByKey: vi.fn(async (key: string) => posted.find((v) => v.idempotencyKey === key) ?? null),
 	};
-	const rules = {
-		forMonth: vi.fn(async () =>
-			rulesOf({
-				...BUILT_IN_PAYROLL_RULES,
-				bonusHeadcount: options.bonusHeadcount ?? 2,
-				bonus: options.bonus ?? BONUS_2026,
-				...(options.wageHeads ? { wageHeads: options.wageHeads } : {}),
-			}),
-		),
-	};
+	const inForce = rulesOf({
+		...BUILT_IN_PAYROLL_RULES,
+		bonusHeadcount: options.bonusHeadcount ?? 2,
+		bonus: options.bonus ?? BONUS_2026,
+		...(options.wageHeads ? { wageHeads: options.wageHeads } : {}),
+	});
+	const rules = { forMonth: vi.fn(async () => inForce), usedBy: async () => inForce };
 	const service = new PayrollService(
 		{
 			list: async () => people,
@@ -469,9 +467,11 @@ describe('the bonus routes and rules (BN1)', () => {
 			{ list: async () => [older] } as never,
 			{ list: async () => [] } as never,
 			{ append: async () => undefined } as never,
+			inSteps,
 		).list();
 		expect(versions.map((v) => [v.id, v.bonus])).toEqual([
 			['prs_built_in', BUILT_IN_PAYROLL_RULES.bonus],
+			['prs_built_in_2026-09-17', BUILT_IN_PAYROLL_RULES.bonus],
 			['prs_2026_10', BONUS_2026],
 		]);
 	});

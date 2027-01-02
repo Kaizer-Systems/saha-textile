@@ -1,11 +1,18 @@
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
-import type { AdminOrderDetail, InvoiceReminder, Order, TaxInvoice } from '@saha-textile/contracts';
+import {
+	type AdminOrderDetail,
+	type InvoiceReminder,
+	messageWent,
+	type Order,
+	type TaxInvoice,
+} from '@saha-textile/contracts';
 import {
 	FIRST_SEND_KEY,
 	firstSentOn,
 	invoiceDues,
 	istDay,
 	type BusinessRepository,
+	type MessageOutcomes,
 	nextReminders,
 	type NotificationAttachment,
 	type NotificationKind,
@@ -16,26 +23,33 @@ import {
 	type NotificationTemplateRepository,
 	type NotificationVariable,
 	type OrderMoney,
+	type OrderNoticeChannel,
+	orderNoticeKey,
 	type OrderSettingsRepository,
 	type PaymentRequestRepository,
 	type ReminderDue,
 	reminderDaysWords,
 	reminderToSend,
 	type TaxInvoiceRepository,
+	type TransactionManagerPort,
+	type WaitingMessage,
 } from '@saha-textile/core-domain';
 
 import { shopLink } from '../common/shop-link';
 import { APP_CONFIG, type AppConfig } from '../config/app-config';
 import {
 	BUSINESS_REPOSITORY,
+	MESSAGE_OUTBOX_REPOSITORY,
 	NOTIFICATION_PORT,
 	NOTIFICATION_TEMPLATE_REPOSITORY,
 	ORDER_SETTINGS_REPOSITORY,
 	PAYMENT_REQUEST_REPOSITORY,
 	TAX_INVOICE_REPOSITORY,
+	TRANSACTION_MANAGER,
 } from '../infra/tokens';
+import { type WaitingMessageOutcome, WaitingMessages } from '../infra/waiting-messages';
 import { InvoicePdfService } from '../invoicing/invoice-pdf.service';
-import { noticeMoney } from './order-notices.service';
+import { noticeMoney, noticeWaitingId } from './order-notices.service';
 import { payLinkToSend, PayLinks } from './pay-links';
 
 /** The reminder's message: its template, and the row that switches it in Settings › Communications. */
@@ -68,7 +82,10 @@ export type InvoiceSendOutcome =
 	| 'no_email'
 	/** The invoice's PDF could not be made, so there was nothing to attach. */
 	| 'no_file'
-	/** The provider did not take it: the claim was given back, so it can be tried again. */
+	/**
+	 * The provider did not take it, or an earlier try under its key has no answer yet: the claim was given back, so it can
+	 * be tried again in a little while.
+	 */
 	| 'failed';
 
 /** The outcomes that stop every message of the kind, whoever it is for: the timed round stops at the first. */
@@ -93,9 +110,10 @@ const isStop = (status: string): status is NotificationStop => Object.hasOwn(STO
  * Communications (`tax_invoice` and `payment_reminder`, both on from the start: owner, 25 Dec 2026). Right with two copies,
  * a double press and a retry: the message is first claimed on the invoice by one guarded write (`claimReminder`: one
  * message per key and one a day for an invoice), and only the caller that got the claim sends; the send itself carries
- * the same key and day (`idempotencyKey`), so the outbox keeps one message. A message that did not go gives the claim
- * back, whatever stopped it. While the message is switched off nothing is claimed, so switching it on later still
- * sends the reminder whose days it is in.
+ * the same key and day (`orderNoticeKey`, as every message of an order), so the outbox keeps one message. A message
+ * that did not go gives the claim back, whatever stopped it: a server that stops in between leaves the claim on the
+ * waiting list, and another one gives it back (`settleLeft`). While the message is switched off nothing is claimed, so
+ * switching it on later still sends the reminder whose days it is in.
  */
 @Injectable()
 export class CreditRemindersService {
@@ -114,8 +132,13 @@ export class CreditRemindersService {
 		private readonly templates: Pick<NotificationTemplateRepository, 'findByKey'>,
 		/** Our pay links are worked out, never stored (`PayLinks`); the shop's address is for the link to the order. */
 		@Inject(APP_CONFIG) private readonly config: AppConfig,
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
+		@Inject(WaitingMessages) private readonly waiting: Pick<WaitingMessages, 'onSend' | 'keep' | 'done'>,
+		@Inject(MESSAGE_OUTBOX_REPOSITORY) private readonly outcomes: MessageOutcomes,
 		@Optional() @Inject(InvoicePdfService) private readonly pdf: Pick<InvoicePdfService, 'render'> | null = null,
-	) {}
+	) {
+		waiting.onSend('invoice', (message) => this.settleLeft(message));
+	}
 
 	/** Why a kind of message cannot go now; null when it would be tried. */
 	private async stopped(kind: NotificationKind): Promise<NotificationStop | null> {
@@ -222,24 +245,35 @@ export class CreditRemindersService {
 	/** How a send ended. A failed one says whether its template is missing: the provider's answer does not. */
 	private async outcomeOf(kind: NotificationKind, status: NotificationResult['status']): Promise<InvoiceSendOutcome> {
 		if (isStop(status)) return STOPPED[status];
-		if (status !== 'failed' && status !== 'suppressed_no_consent') return 'sent';
+		if (messageWent(status) === 'sent') return 'sent';
 		const template = await this.templates.findByKey(kind.templateKey, kind.channel);
 		return template?.emailTemplateId ? 'failed' : 'template_off';
 	}
 
 	/**
 	 * Claims one message on its invoice, then sends it; the claim is given back when the message did not go, whatever
-	 * stopped it. `variables` are worked out once the claim is held, so a second press works nothing out.
+	 * stopped it. The claim and its place on the waiting list are one step. `variables` are worked out once the claim is
+	 * held, so a second press works nothing out.
 	 */
 	private async sendClaimed(
-		kind: NotificationKind,
+		kind: NotificationKind & { channel: OrderNoticeChannel },
 		order: Order,
 		invoice: TaxInvoice,
-		message: InvoiceReminder & { to: string },
+		message: InvoiceReminder & { to: string; sentOn: string },
 		file: NotificationAttachment,
 		variables: () => Promise<Record<string, NotificationVariable>>,
 	): Promise<InvoiceSendOutcome> {
-		if (!(await this.invoices.claimReminder(invoice.id, message))) return 'already_sent';
+		const { key, sentOn } = message;
+		const place = `${invoice.id}:${key}:${sentOn}`;
+		const id = noticeWaitingId(order.id, kind.templateKey, place);
+		const sentAs = orderNoticeKey(order.id, { channel: kind.channel, template: kind.templateKey, place });
+		const claimed = await this.transactions.withTransaction(async (context) => {
+			if (!(await this.invoices.claimReminder(invoice.id, message, context))) return false;
+			const about = { key, sentOn, sentAs };
+			await this.waiting.keep({ id, kind: 'invoice', recordId: invoice.id, about }, context);
+			return true;
+		});
+		if (!claimed) return 'already_sent';
 		let outcome: InvoiceSendOutcome = 'failed';
 		try {
 			const result = await this.notifications.send({
@@ -247,15 +281,32 @@ export class CreditRemindersService {
 				destination: message.to,
 				variables: await variables(),
 				...(order.userId ? { userId: order.userId } : {}),
-				idempotencyKey: `invoice:${invoice.id}:${kind.templateKey}:${message.key}:${message.sentOn}`,
+				idempotencyKey: sentAs,
 				attachments: [file],
 			});
 			outcome = await this.outcomeOf(kind, result.status);
 		} catch (error) {
-			this.logger.warn(`${kind.templateKey} ${message.key} for ${invoice.number} not sent: ${wordsOf(error)}`);
+			this.logger.warn(`${kind.templateKey} ${key} for ${invoice.number} not sent: ${wordsOf(error)}`);
 		}
-		if (outcome !== 'sent') await this.invoices.releaseReminder(invoice.id, message.key);
+		if (outcome !== 'sent') await this.invoices.releaseReminder(invoice.id, { key, sentOn });
+		await this.waiting.done(id);
 		return outcome;
+	}
+
+	/**
+	 * A claim whose server stopped before it knew what became of the email. It stands only when the email went; else it is
+	 * given back, so the invoice says again that it was not sent, a reminder goes with the next round, and the button
+	 * sends it at once. Nothing is sent from here: what is due and the sending hours are the round's to look at again.
+	 */
+	private async settleLeft({ recordId, about }: WaitingMessage): Promise<WaitingMessageOutcome> {
+		const sentAs = String(about['sentAs']);
+		const { [sentAs]: status } = await this.outcomes.statusesOf([sentAs]);
+		if (!status || messageWent(status) !== 'sent')
+			await this.invoices.releaseReminder(recordId, {
+				key: String(about['key']),
+				sentOn: String(about['sentOn']),
+			});
+		return 'done';
 	}
 
 	/**

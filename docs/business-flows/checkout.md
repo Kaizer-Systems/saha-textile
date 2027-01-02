@@ -4,7 +4,7 @@ wide: true
 description: The shop checkout's server quote, addresses, shipping line, coupons, currency and gateway choice, Pay, and the popups after a payment that didn't go through.
 status: scaffolded
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-26'
+last_verified: '2027-01-02'
 source_of_truth:
     - apps/storefront/src/app/features/shop/checkout
     - apps/api/src/shop-checkout
@@ -37,7 +37,7 @@ Checkout is the server-owned step between a cart and a payment attempt. The API 
 
 The page is built from the theme's checkout markup (`checkout-section-2`, `checkout-detail-box`, `delivery-address-box`, `pos-detail-card`, `summary-total`, the coupon box):
 
-1. **Delivery address**: a saved address (the default starts chosen) or a new one with the country rules. The country sets the State list, the phone code and what the postal code is called; in India the PIN code fills the city and State. The [countries we don't offer](../admin/countries-not-offered.md) are in neither list. **Save to my addresses** starts ticked, with **Name this address**.
+1. **Delivery address**: a saved address (the default starts chosen) or a new one with the country rules. The country sets the State list, the phone code and what the postal code is called; in India the PIN code fills the city and State. The [countries we don't offer](../admin/countries-not-offered.md) are in neither list. **Save to my addresses** starts ticked, with **Name this address**; the address is saved in the step that makes the order.
 2. **Billing address**: **Same as delivery address**, or a saved or new one.
 3. **Address in India (optional)**: only when both addresses are abroad and the shop sends orders abroad with an Indian invoice address. Every field is optional; only a complete address is used. The shop's words never mention invoices or GST.
 4. **Your gift cards and wallet**: the gift card balance first, then the wallet when it holds a balance, and a field to add a gift card code; see [Paying with the wallet](#paying-with-the-wallet).
@@ -213,7 +213,7 @@ An order with nothing left to pay is placed at Pay with no gateway step. It is o
 
 - **The rule.** `ShopPaymentsService.placeWhenNothingDue` reads the order's money by the order money rule (`AdminOrdersService.summary`) and places the order when its payment status is placeable. Core's `derivePaymentStatus` reads an order whose discounts take its whole price as **Paid** (`coveredByDiscounts`: goods with a price, a total of ₹0 and nothing due), so the same rule places such an order made by staff.
 - **No gateway is asked.** No payment attempt is made for the order, a missing or switched-off gateway does not stop it (`noGateway` is given only when something is left for a gateway), and `start` refuses a payment of nothing (`nothing_to_pay`).
-- **Once.** The order is read again inside the placing transaction and placed by a write guarded by its revision; the steps after placing (the bag, gift cards, **Order confirmed**) are claimed once. Two presses, two tabs or two copies of the API place it once, and the same request sent again is answered with the same placed order.
+- **Once.** The order is read again inside the placing transaction and placed by a write guarded by its revision, and the ordered pieces leave the bag in that transaction; gift cards and **Order confirmed** follow once, from the request that placed it. Two presses, two tabs or two copies of the API place it once, and the same request sent again is answered with the same placed order.
 - **What the shopper sees.** Pay answers `handoff.kind: 'none'` and the shop opens the payment return page on its paid view ("Thank you! Your order is placed").
 - **Goods without a price are never sold for nothing.** A product, variation or set whose own selling price is ₹0 cannot go in a bag (`priceCartLine` refuses it as `no_price`); a line already in a bag reads as unavailable, which keeps Pay off (`lineProblem`). An order whose goods themselves come to ₹0 is not placed by this rule.
 
@@ -268,7 +268,7 @@ A gift card lot that has expired, or whose card is blocked, is not offered again
 
 The shopper goes back from the payment page, changes something and presses Pay again. The new order needs the pieces, the coupon use or the balance that their first order still holds. Pay takes the pieces first, then the gift card and wallet shares, then the coupon, and whichever is short sends it to ask the shopper's own orders for it (`takingOver`). It asks how each of them stands (`ShopPaymentsService.earlier`): the gateway is asked about each of its payment attempts, and a payment the gateway has settles that order there and then.
 
-**Another currency ends the first order at once**, even when nothing is short (owner, 25 Dec 2026). The new order cancels every unpaid order the shopper made from the same bag (it shares a cart line) in another currency (`leftForAnotherCurrency`), in its own transaction, so pieces, coupon uses and balances are free at that moment. One thing differs from the table: a first order whose gateway gives no answer is left to the unpaid sweep, so a gateway that is down never stops a payment at the other one.
+**Another currency ends the first order at once**, even when nothing is short. The new order cancels every unpaid order the shopper made from the same bag (it shares a cart line) in another currency (`leftForAnotherCurrency`), in its own transaction, so pieces, coupon uses and balances are free at that moment. One thing differs from the table: a first order whose gateway gives no answer is left to the unpaid sweep, so a gateway that is down never stops a payment at the other one.
 
 | The first order                                                                                                                                                                                                                                                                                 | What Pay does                                                                                                                                                                                                                                                                                         |
 | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -290,6 +290,7 @@ More reasons mark an order for review from a gateway's answer (each shows under 
 | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `referenceOnAnotherOrder` | The gateway's reference for the payment is already recorded on a payment of another order. A reference is recorded once, so nothing is saved on this order; a person checks both orders with the gateway. The same reference reported again for the same order changes nothing and marks nothing |
 | `paymentNotRecorded`      | The gateway has the money and the payment could not be saved. The attempt stays as it was, so the sweep asks the gateway again and records the payment when it can; the mark comes off when it does                                                                                              |
+| `refundVoucherNotMade`    | The whole payment has to go back and its refund voucher could not be made. No refund is asked for; the payment round tries again, and the mark comes off when the money has gone back or the order goes ahead after all                                                                          |
 | `paymentNotFinal`         | The order would be cancelled as unpaid, but the gateway has the payment or the bank is still deciding. The order waits, and the mark comes off by itself with the attempt's final answer ([Payment and order lifecycle](/business-flows/payment-and-order-lifecycle#order))                      |
 
 ## Pay and the return
@@ -307,7 +308,11 @@ The return page hands the outcome to the checkout in the browser's history state
 
 ### After the order is placed
 
-More than one caller can settle a payment at the same moment. CCAvenue sends its return and its server notice together by design, and every API copy runs the payment round. The payment is recorded once, by its gateway reference. The steps that follow placing run once per order: the ordered pieces leave the bag, the gift cards are issued, and Order confirmed is sent. The order's coupon uses are spent in the step that places it. The settler whose conditional write sets the order's `placedEffectsAt` runs them; every other stops there. A wallet-paid order follows the same rule.
+More than one caller can settle a payment at the same moment. CCAvenue sends its return and its server notice together by design, and every API copy runs the payment round. The payment is recorded once, by its gateway reference. One step saves the attempt's answer, the payment, its voucher in the books and the order. When the payment places the order, the same step spends its coupon uses, takes the ordered pieces out of the bag and sets the order's `placedEffectsAt`. The settler whose conditional write sets that field then issues the gift cards and sends Order confirmed; every other stops there, so each runs once per order. A wallet-paid order follows the same rule; when its server stops after Pay made it and before it is placed, the payment round places it as its 15 minutes end, while its pieces are still kept.
+
+A payment that was refused or cancelled is one step as well: the attempt's answer, the pieces and coupon uses that go back, the waiting message and the mark that comes off.
+
+The mark that sends an order to staff is part of the same step: `paidTwice` is saved with the second payment, `referenceOnAnotherOrder` and the reasons an answer is held for a person with the attempt's own answer. When the step can't be saved, nothing of it stays: the attempt stays as it was, the order is marked `paymentNotRecorded`, and the payment round asks the gateway again.
 
 ### The currency popups
 

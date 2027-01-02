@@ -3,7 +3,7 @@ title: Year close
 description: The ten checks before a financial year closes, the closing entries, where the year's profit goes for each kind of business (including a firm's sharing as the deed says), how a closed year is reopened or marked finalised, and how reports read the years after.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-26'
+last_verified: '2027-01-02'
 search_keywords: year close reopen closed year second person approve request lapse finalised finalise accounts approved audited income-tax return filed years close in order history capital account opening capital brought in closing entries profit and loss appropriation partners deed interest on capital remuneration 40(b) 194T TDS capital drawings general reserve retained profit balance sheet
 source_of_truth:
     - packages/contracts/src/ledger.ts
@@ -50,6 +50,8 @@ be closed once they are posted and up to date.
 - **GST**: each active GSTIN's returns for the months it was registered; a quarterly return is due for its quarter,
   named by the quarter's last month, as the GST module's periods give it.
 - **Stock count**: every active warehouse's year-end stock settled (see [The year-end stock](#the-year-end-stock)).
+- **Suspense and clearing**: every ledger under Suspense, and every clearing ledger: each payment gateway's own, a
+  payment method's own, Payment gateway clearing, UPI and card clearing, and Cash on delivery with couriers.
 
 ### What is settled on the page itself
 
@@ -84,6 +86,25 @@ for a year that has not reached its last day (`year_not_over`) or that ended bef
 waits for the year before it when that year lies inside the books (it ends on or after the books start) and is not
 closed: `year_before_not_closed`, with the year to close first. The first year in the books waits for none. The
 preparing steps (confirming, the marks, the closing entries) never wait; the page says which year is waited for.
+
+**A confirmation goes over the year as it was read.** The year carries its `revision`, and confirming the accruals,
+carrying the suspense or saving the profit choice names the one it was made on. When somebody else has saved the year
+since, it is refused (`year_close_changed`) and the page reads the year again; what was picked and typed stays.
+
+**The close saves what was checked.** The twelve months' locks, the closed record and its line in the edit log are saved
+in one transaction, and only while no entry came into the year since the ten checks were read. When one did, the checks
+are read again; an entry the closing entries leave out holds the close back (`year_close_checks_open`) until they are
+posted again. When entries keep coming in, it is refused with `year_close_changed`.
+
+The first year of the books rests on what stood the day before they started too, so its close also reads the checks
+again when an opening balance or opening stock came in since. One being entered or undone while the year closes is
+refused once it is closed: `opening_year_closed`, and `books_eve_shut` for an import undone or an entry older than the
+books reversed on that day.
+
+Those figures are final from then on, since every later year carries them on. `LedgerService` refuses them with
+`opening_year_closed` whatever enters them: a customer's or supplier's opening bill, balances brought in on Accounts ›
+Import, a bank account's opening balance dated before the books, and opening stock. While the first year is
+[reopened](#after-the-close-reopening-and-the-finalised-mark) they are taken again.
 
 ## After the close: reopening and the finalised mark
 
@@ -202,7 +223,7 @@ Two reports follow the kind of business and its situation, from dated rule data:
   stock brought in during the year, purchases, purchase returns, sales, sales returns, shortages, excesses and closing
   stock for the year (pieces, or tenths of a metre), by the day each movement happened; holds, reservations and moves
   between locations are left out. Beside it, whether a tax audit applies (`taxAudit`): the year's turnover (the one
-  confirmed for the whole PAN in Settings › Company › Turnover, else the books' sales) against RS-LIMITS `tax_audit_turnover` and
+  confirmed for the whole PAN in Settings › Company › Turnover by year, else the books' sales) against RS-LIMITS `tax_audit_turnover` and
   `tax_audit_turnover_low_cash` read on the year's last day: `yes`, `no`, `depends_on_cash_share` between the two, or
   `no_rule_data`.
 
@@ -221,7 +242,7 @@ A business that has closed an earlier year keeps "keep in profit and loss" until
 otherwise the default is the kind's usual one (capital for a proprietor, the deed for a firm or LLP, keep for a company).
 Dividends are not posted at close.
 
-The choice posts its own voucher, dated 31 March, before the closing entries (source `profitShare`). Unlike the
+The choice posts its own voucher, dated the year's last day, before the closing entries (source `profitShare`). Unlike the
 closing entries it counts in every balance: capital, partners' current accounts, general reserve and TDS payable
 move for real. Changing the choice, or anything the sharing reads, marks the closing entries out of date; posting
 them again reverses both vouchers and posts both afresh.
@@ -263,7 +284,12 @@ a deed authorises, from its date).
 What it posts, at the head office (the first location made): interest, remuneration and the share each debited to
 their appropriation ledgers (`interest_on_partners_capital`, `partners_remuneration`, `partners_profit_share`),
 each partner's current account credited (capital account when capital is fluctuating), and the TDS taken from it
-to `tds_payable_partners`. The firm's chart version 3 adds the last two ledgers; the appropriation account's
+to `tds_payable_partners`. In the same transaction each partner's TDS is kept as a deduction (source `partnerShare`,
+under the year, the run and the partner), dated the year's last day, with the partner's PAN from Settings › Company.
+It is then due, paid by a challan and listed in the 26Q working as a supplier's is ([TDS](./tds.md)). When the closing
+entries are posted again, a deduction whose figures are the same is left as it stands, with its challan; any other is
+marked undone and a new one kept. A partner who left is held in an earlier deed only, which has no PAN: their line in
+the working has none, and it is filled in when the return is filed. The firm's chart version 3 adds the last two ledgers; the appropriation account's
 version 2 shows the share of profit and the balance carried as lines of their own.
 
 ### A proprietor's and a company's profit
@@ -289,7 +315,7 @@ are, so the day never shows the year's income and expense beside a capital that 
 
 Reports › Balance sheet reads the owners' funds as a capital account (`capitalAccount` on the statement, worked out by core `capitalAccountColumns`), so the year's result never shows as a separate row under a capital that already holds it.
 
-- **Proprietor:** the Owner's funds line takes the place of the "Profit (loss) for the year" line beneath it, and its note is the capital account: As on 1 April, Add: capital brought in, Add: profit or Less: loss for the year, Less: drawings, and Other entries only when something else touched the capital account. They add up to the Owner's funds line (see [Financial statements](./financial-statements.md)).
+- **Proprietor:** the Owner's funds line takes the place of the "Profit (loss) for the year" line beneath it, and its note is the capital account: As on the year's first day, Add: capital brought in, Add: profit or Less: loss for the year, Less: drawings, and Other entries only when something else touched the capital account. They add up to the Owner's funds line (see [Financial statements](./financial-statements.md)).
 - **Firm or LLP:** after the statement, a table with a column for each partner's capital and current account that holds or moved anything: opening, capital brought in, the year's share less TDS (the year close's sharing voucher), drawings and the balance on the day.
 - How it's read: the year's entries on those ledgers at the locations in view (`LedgerService.entries`), leaving out the year close's sharing and closing vouchers; credits to capital are brought in, debits to drawings are drawings, and the profit is the year's income less expense. Companies show share capital as it is.
 - The statement's PDF and Excel files carry the same note.

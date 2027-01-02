@@ -6,7 +6,9 @@ import {
 	withNeededRights,
 	type ClaimedContactMessage,
 	type ContactMessageRepository,
+	type LeavingContactMessage,
 	type MailboxAccessRepository,
+	type MailboxNews,
 	type MailboxOutboxRepository,
 	type MailboxRepository,
 	type OutboxItem,
@@ -14,9 +16,11 @@ import {
 	type MailboxTokenStore,
 	type SavedReplyRepository,
 	type StoredSavedReply,
+	type TransactionContext,
 } from '@saha-textile/core-domain';
 
 import {
+	CONTACT_MESSAGE_RETENTION_SECONDS,
 	ContactMessageModel,
 	MailboxAccessModel,
 	MailboxModel,
@@ -28,6 +32,7 @@ import {
 	type MailboxOutboxDoc,
 	type SavedReplyDoc,
 } from '../models/index';
+import { sessionFrom } from '../transaction-manager';
 
 const iso = (value: Date | null | undefined): string | null => (value ? new Date(value).toISOString() : null);
 const date = (value: string | null | undefined): Date | null => (value ? new Date(value) : null);
@@ -55,7 +60,10 @@ export class MongoMailboxRepository implements MailboxRepository {
 	}
 
 	async findById(id: string): Promise<Mailbox | null> {
-		const doc = await MailboxModel.findById(id).lean<MailboxDoc>().exec();
+		const doc = await MailboxModel.findById(id)
+			.session(sessionFrom() ?? null)
+			.lean<MailboxDoc>()
+			.exec();
 		return doc ? toMailbox(doc) : null;
 	}
 
@@ -80,9 +88,26 @@ export class MongoMailboxRepository implements MailboxRepository {
 					revocation: parsed.revocation,
 				},
 			},
-			{ upsert: true },
+			{ upsert: true, session: sessionFrom() },
 		).exec();
 		return (await this.findById(parsed.id)) as Mailbox;
+	}
+
+	async change(read: Mailbox, { status, lastSyncAt, sendAs }: MailboxNews): Promise<Mailbox | null> {
+		const doc = await MailboxModel.findOneAndUpdate(
+			{ _id: read.id, status: read.status, connectedAt: date(read.connectedAt) },
+			{
+				$set: {
+					...(status === undefined ? {} : { status }),
+					...(lastSyncAt === undefined ? {} : { lastSyncAt: date(lastSyncAt) }),
+					...(sendAs === undefined ? {} : { sendAs }),
+				},
+			},
+			{ new: true, session: sessionFrom() },
+		)
+			.lean<MailboxDoc>()
+			.exec();
+		return doc ? toMailbox(doc) : null;
 	}
 }
 
@@ -98,7 +123,10 @@ const toAccess = (doc: MailboxAccessDoc): MailboxAccess =>
 
 export class MongoMailboxAccessRepository implements MailboxAccessRepository {
 	async listForMailbox(mailboxId: string): Promise<MailboxAccess[]> {
-		const docs = await MailboxAccessModel.find({ mailboxId }).lean<MailboxAccessDoc[]>().exec();
+		const docs = await MailboxAccessModel.find({ mailboxId })
+			.session(sessionFrom() ?? null)
+			.lean<MailboxAccessDoc[]>()
+			.exec();
 		return docs.map(toAccess);
 	}
 
@@ -114,14 +142,15 @@ export class MongoMailboxAccessRepository implements MailboxAccessRepository {
 
 	/**
 	 * The version bump is the lock: only one of two saves made from the same version moves it, and
-	 * the loser writes nothing. A crash after the bump leaves the old list under a new version,
-	 * which the next editor simply reloads.
+	 * the loser writes nothing. The bump, the people taken off and the rights given are the caller's
+	 * one step: a stop leaves the old list under its old version.
 	 */
 	async replaceForMailbox(
 		mailboxId: string,
 		entries: readonly MailboxAccess[],
 		expectedVersion: number,
 	): Promise<number | null> {
+		const session = sessionFrom();
 		const current =
 			expectedVersion === 0
 				? { $or: [{ accessVersion: 0 }, { accessVersion: { $exists: false } }] }
@@ -129,10 +158,11 @@ export class MongoMailboxAccessRepository implements MailboxAccessRepository {
 		const bumped = await MailboxModel.updateOne(
 			{ _id: mailboxId, ...current },
 			{ $set: { accessVersion: expectedVersion + 1 } },
+			{ session },
 		).exec();
 		if (bumped.modifiedCount !== 1) return null;
 		const keep = entries.map((entry) => accessId(mailboxId, entry.adminUserId));
-		await MailboxAccessModel.deleteMany({ mailboxId, _id: { $nin: keep } }).exec();
+		await MailboxAccessModel.deleteMany({ mailboxId, _id: { $nin: keep } }, { session }).exec();
 		if (entries.length) {
 			await MailboxAccessModel.bulkWrite(
 				entries.map((entry) => {
@@ -152,6 +182,7 @@ export class MongoMailboxAccessRepository implements MailboxAccessRepository {
 						},
 					};
 				}),
+				{ session },
 			);
 		}
 		return expectedVersion + 1;
@@ -193,15 +224,19 @@ export class MongoMailboxTokenStore implements MailboxTokenStore {
 	}
 
 	async put(mailboxId: string, refreshToken: string): Promise<void> {
+		const token = this.locked(refreshToken);
+		await MailboxModel.updateOne({ _id: mailboxId }, { $set: { token } }, { session: sessionFrom() }).exec();
+	}
+
+	private locked(refreshToken: string) {
 		const iv = randomBytes(12);
 		const cipher = createCipheriv(ALGORITHM, this.key, iv);
 		const data = Buffer.concat([cipher.update(refreshToken, 'utf8'), cipher.final()]);
-		const token = {
+		return {
 			iv: iv.toString('base64'),
 			tag: cipher.getAuthTag().toString('base64'),
 			data: data.toString('base64'),
 		};
-		await MailboxModel.updateOne({ _id: mailboxId }, { $set: { token } }).exec();
 	}
 
 	async get(mailboxId: string): Promise<string | null> {
@@ -211,12 +246,18 @@ export class MongoMailboxTokenStore implements MailboxTokenStore {
 		const current = decrypt(this.key, token);
 		if (current !== null || !this.previousKey) return current;
 		const previous = decrypt(this.previousKey, token);
-		if (previous !== null) await this.put(mailboxId, previous);
+		// Only over the one just read: a token forgotten or replaced meanwhile stays so.
+		if (previous !== null)
+			await MailboxModel.updateOne(
+				{ _id: mailboxId, 'token.data': token.data },
+				{ $set: { token: this.locked(previous) } },
+				{ session: sessionFrom() },
+			).exec();
 		return previous;
 	}
 
 	async remove(mailboxId: string): Promise<void> {
-		await MailboxModel.updateOne({ _id: mailboxId }, { $set: { token: null } }).exec();
+		await MailboxModel.updateOne({ _id: mailboxId }, { $set: { token: null } }, { session: sessionFrom() }).exec();
 	}
 }
 
@@ -236,6 +277,8 @@ const toContactMessage = (doc: ContactMessageDoc): ContactMessage =>
 		gmailMessageId: doc.gmailMessageId,
 		attempts: doc.attempts,
 		lastError: doc.lastError,
+		triedAt: iso(doc.triedAt),
+		leavingSaidAt: iso(doc.leavingSaidAt),
 		claimedBy: doc.claimedBy ?? null,
 		claimUntil: iso(doc.claimUntil),
 		createdAt: iso(doc.createdAt),
@@ -247,8 +290,11 @@ const CONTACT_DUE = {
 	$or: [{ status: { $in: ['queued', 'failed'] } }, { status: 'sending', $expr: { $lt: ['$claimUntil', '$$NOW'] } }],
 };
 
+/** Still on its way, whoever holds it. */
+const NOT_ARRIVED = { status: { $in: ['queued', 'failed', 'sending'] } };
+
 const contactFields = (message: ContactMessage) => {
-	const { id, createdAt, deliveredAt, claimUntil, ...rest } = ContactMessage.parse(message);
+	const { id, createdAt, deliveredAt, claimUntil, triedAt, leavingSaidAt, ...rest } = ContactMessage.parse(message);
 	return {
 		id,
 		fields: {
@@ -256,6 +302,8 @@ const contactFields = (message: ContactMessage) => {
 			createdAt: new Date(createdAt),
 			deliveredAt: date(deliveredAt),
 			claimUntil: date(claimUntil),
+			triedAt: date(triedAt),
+			leavingSaidAt: date(leavingSaidAt),
 		},
 	};
 };
@@ -263,14 +311,27 @@ const contactFields = (message: ContactMessage) => {
 export class MongoContactMessageRepository implements ContactMessageRepository {
 	async save(message: ContactMessage): Promise<ContactMessage> {
 		const { id, fields } = contactFields(message);
-		await ContactMessageModel.updateOne({ _id: id }, { $set: fields }, { upsert: true }).exec();
+		await ContactMessageModel.updateOne(
+			{ _id: id },
+			{ $set: fields },
+			{ upsert: true, session: sessionFrom() },
+		).exec();
 		return (await this.findById(id)) as ContactMessage;
 	}
 
 	async claim(id: string, holder: string, forMs: number): Promise<ClaimedContactMessage | null> {
 		const before = await ContactMessageModel.findOneAndUpdate(
 			{ _id: id, ...CONTACT_DUE },
-			[{ $set: { status: 'sending', claimedBy: holder, claimUntil: { $add: ['$$NOW', forMs] } } }],
+			[
+				{
+					$set: {
+						status: 'sending',
+						claimedBy: holder,
+						claimUntil: { $add: ['$$NOW', forMs] },
+						triedAt: '$$NOW',
+					},
+				},
+			],
 			{ returnDocument: 'before', updatePipeline: true },
 		)
 			.lean<ContactMessageDoc>()
@@ -285,7 +346,7 @@ export class MongoContactMessageRepository implements ContactMessageRepository {
 		const doc = await ContactMessageModel.findOneAndUpdate(
 			{ _id: id, status: 'sending', claimedBy: holder },
 			{ $set: fields },
-			{ returnDocument: 'after' },
+			{ returnDocument: 'after', session: sessionFrom() },
 		)
 			.lean<ContactMessageDoc>()
 			.exec();
@@ -293,24 +354,59 @@ export class MongoContactMessageRepository implements ContactMessageRepository {
 	}
 
 	async findById(id: string): Promise<ContactMessage | null> {
-		const doc = await ContactMessageModel.findById(id).lean<ContactMessageDoc>().exec();
-		return doc ? toContactMessage(doc) : null;
-	}
-
-	async findRecentByHash(contentHash: string, since: string): Promise<ContactMessage | null> {
-		const doc = await ContactMessageModel.findOne({ contentHash, createdAt: { $gte: new Date(since) } })
+		const doc = await ContactMessageModel.findById(id)
+			.session(sessionFrom() ?? null)
 			.lean<ContactMessageDoc>()
 			.exec();
 		return doc ? toContactMessage(doc) : null;
 	}
 
-	async listPending(limit: number): Promise<ContactMessage[]> {
-		const docs = await ContactMessageModel.find(CONTACT_DUE)
-			.sort({ createdAt: 1 })
+	async findRecentByHash(contentHash: string, since: string): Promise<ContactMessage | null> {
+		const doc = await ContactMessageModel.findOne({ contentHash, createdAt: { $gte: new Date(since) } })
+			.session(sessionFrom() ?? null)
+			.lean<ContactMessageDoc>()
+			.exec();
+		return doc ? toContactMessage(doc) : null;
+	}
+
+	async listPending(since: string, limit: number): Promise<ContactMessage[]> {
+		const notTried = { $or: [{ triedAt: null }, { triedAt: { $lt: new Date(since) } }] };
+		const docs = await ContactMessageModel.find({ $and: [CONTACT_DUE, notTried] })
+			.sort({ triedAt: 1, createdAt: 1 })
 			.limit(limit)
 			.lean<ContactMessageDoc[]>()
 			.exec();
 		return docs.map(toContactMessage);
+	}
+
+	async waiting(): Promise<{ count: number; lastError: string | null }> {
+		const [count, newest] = await Promise.all([
+			ContactMessageModel.countDocuments(NOT_ARRIVED).exec(),
+			ContactMessageModel.findOne(NOT_ARRIVED).sort({ triedAt: -1 }).lean<ContactMessageDoc>().exec(),
+		]);
+		return { count, lastError: newest?.lastError ?? null };
+	}
+
+	async listLeaving(withinMs: number, limit: number): Promise<LeavingContactMessage[]> {
+		const keptMs = CONTACT_MESSAGE_RETENTION_SECONDS * 1000;
+		const docs = await ContactMessageModel.find({
+			...NOT_ARRIVED,
+			createdAt: { $lt: new Date(Date.now() + withinMs - keptMs) },
+			leavingSaidAt: null,
+		})
+			.sort({ createdAt: 1 })
+			.limit(limit)
+			.lean<ContactMessageDoc[]>()
+			.exec();
+		return docs.map(({ _id, createdAt }) => ({
+			id: _id,
+			createdAt: createdAt.toISOString(),
+			leavesAt: new Date(createdAt.getTime() + keptMs).toISOString(),
+		}));
+	}
+
+	async saidLeaving(ids: readonly string[]): Promise<void> {
+		await ContactMessageModel.updateMany({ _id: { $in: ids } }, { $set: { leavingSaidAt: new Date() } }).exec();
 	}
 }
 
@@ -332,22 +428,27 @@ const toOutbox = (doc: MailboxOutboxDoc): OutboxItem => ({
 
 /** Undo Send rows. Each status change is one `findOneAndUpdate` guarded by the current status. */
 export class MongoMailboxOutboxRepository implements MailboxOutboxRepository {
-	async create(item: OutboxItem): Promise<OutboxItem> {
-		await MailboxOutboxModel.create({
-			_id: item.id,
-			mailboxId: item.mailboxId,
-			draftId: item.draftId,
-			adminUserId: item.adminUserId,
-			messageId: item.messageId,
-			sendAt: new Date(item.sendAt),
-			status: item.status,
-			attempts: item.attempts,
-			sentMessageId: item.sentMessageId,
-			threadId: item.threadId,
-			meta: item.meta,
-			createdAt: new Date(item.createdAt),
-			claimedAt: item.claimedAt ? new Date(item.claimedAt) : null,
-		});
+	async create(item: OutboxItem, context?: TransactionContext): Promise<OutboxItem> {
+		await MailboxOutboxModel.create(
+			[
+				{
+					_id: item.id,
+					mailboxId: item.mailboxId,
+					draftId: item.draftId,
+					adminUserId: item.adminUserId,
+					messageId: item.messageId,
+					sendAt: new Date(item.sendAt),
+					status: item.status,
+					attempts: item.attempts,
+					sentMessageId: item.sentMessageId,
+					threadId: item.threadId,
+					meta: item.meta,
+					createdAt: new Date(item.createdAt),
+					claimedAt: item.claimedAt ? new Date(item.claimedAt) : null,
+				},
+			],
+			{ session: sessionFrom(context) },
+		);
 		return item;
 	}
 
@@ -372,26 +473,38 @@ export class MongoMailboxOutboxRepository implements MailboxOutboxRepository {
 		return claimed;
 	}
 
-	async cancel(id: string): Promise<OutboxItem | null> {
+	async cancel(id: string, context?: TransactionContext): Promise<OutboxItem | null> {
 		const doc = await MailboxOutboxModel.findOneAndUpdate(
 			{ _id: id, status: 'queued' },
 			{ $set: { status: 'cancelled' } },
-			{ new: true },
+			{ new: true, session: sessionFrom(context) },
 		)
 			.lean<MailboxOutboxDoc>()
 			.exec();
 		return doc ? toOutbox(doc) : null;
 	}
 
-	async markSent(id: string, sent: { id: string; threadId: string }): Promise<void> {
-		await MailboxOutboxModel.updateOne(
-			{ _id: id },
+	async markSent(id: string, sent: { id: string; threadId: string }, context?: TransactionContext): Promise<boolean> {
+		const marked = await MailboxOutboxModel.updateOne(
+			{ _id: id, status: { $ne: 'sent' } },
 			{ $set: { status: 'sent', sentMessageId: sent.id, threadId: sent.threadId } },
+			{ session: sessionFrom(context) },
 		).exec();
+		return marked.modifiedCount > 0;
 	}
 
-	async setStatus(id: string, status: Exclude<OutboxStatus, 'sent'>, attemptsDelta = 0): Promise<void> {
-		await MailboxOutboxModel.updateOne({ _id: id }, { $set: { status }, $inc: { attempts: attemptsDelta } }).exec();
+	async setStatus(
+		from: OutboxItem,
+		status: Exclude<OutboxStatus, 'sent'>,
+		attemptsDelta = 0,
+		context?: TransactionContext,
+	): Promise<boolean> {
+		const moved = await MailboxOutboxModel.updateOne(
+			{ _id: from.id, status: from.status, claimedAt: date(from.claimedAt) },
+			{ $set: { status }, $inc: { attempts: attemptsDelta } },
+			{ session: sessionFrom(context) },
+		).exec();
+		return moved.matchedCount > 0;
 	}
 
 	async findActiveForDraft(mailboxId: string, draftId: string): Promise<OutboxItem | null> {
@@ -443,23 +556,31 @@ export class MongoSavedReplyRepository implements SavedReplyRepository {
 	}
 
 	async findById(id: string): Promise<StoredSavedReply | null> {
-		const doc = await SavedReplyModel.findById(id).lean<SavedReplyDoc>().exec();
+		const doc = await SavedReplyModel.findById(id)
+			.session(sessionFrom() ?? null)
+			.lean<SavedReplyDoc>()
+			.exec();
 		return doc ? toSavedReply(doc) : null;
 	}
 
 	async create(reply: StoredSavedReply): Promise<StoredSavedReply> {
-		await SavedReplyModel.create({
-			_id: reply.id,
-			scope: reply.scope,
-			mailboxId: reply.mailboxId,
-			ownerAdminUserId: reply.ownerAdminUserId,
-			title: reply.title,
-			body: reply.body,
-			createdBy: reply.createdBy,
-			updatedBy: reply.updatedBy,
-			createdAt: new Date(reply.createdAt),
-			updatedAt: new Date(reply.updatedAt),
-		});
+		await SavedReplyModel.create(
+			[
+				{
+					_id: reply.id,
+					scope: reply.scope,
+					mailboxId: reply.mailboxId,
+					ownerAdminUserId: reply.ownerAdminUserId,
+					title: reply.title,
+					body: reply.body,
+					createdBy: reply.createdBy,
+					updatedBy: reply.updatedBy,
+					createdAt: new Date(reply.createdAt),
+					updatedAt: new Date(reply.updatedAt),
+				},
+			],
+			{ session: sessionFrom() },
+		);
 		return reply;
 	}
 
@@ -470,7 +591,7 @@ export class MongoSavedReplyRepository implements SavedReplyRepository {
 		const doc = await SavedReplyModel.findOneAndUpdate(
 			{ _id: id },
 			{ $set: { ...change, updatedAt: new Date(change.updatedAt) } },
-			{ new: true },
+			{ new: true, session: sessionFrom() },
 		)
 			.lean<SavedReplyDoc>()
 			.exec();
@@ -478,7 +599,7 @@ export class MongoSavedReplyRepository implements SavedReplyRepository {
 	}
 
 	async delete(id: string): Promise<boolean> {
-		const result = await SavedReplyModel.deleteOne({ _id: id }).exec();
+		const result = await SavedReplyModel.deleteOne({ _id: id }, { session: sessionFrom() }).exec();
 		return result.deletedCount > 0;
 	}
 }

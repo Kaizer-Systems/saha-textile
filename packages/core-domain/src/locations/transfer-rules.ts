@@ -45,8 +45,12 @@ export const TRANSFER_LEDGERS: ChartTemplateLedger[] = [
  * transfer that has no such step.
  */
 export function transferLeftOn(transfer: Pick<StockTransfer, 'timeline' | 'updatedAt'>): string {
-	const step = transfer.timeline.find((s) => s.status === 'in_transit');
-	return istDay(step?.at ?? transfer.updatedAt);
+	return istDay(transferLeftAt(transfer));
+}
+
+/** The moment the goods left: both places' details on the transfer's papers are those of this moment. */
+export function transferLeftAt(transfer: Pick<StockTransfer, 'timeline' | 'updatedAt'>): string {
+	return transfer.timeline.find((step) => step.status === 'in_transit')?.at ?? transfer.updatedAt;
 }
 
 /** A posting row for one end of the transfer: the sending location or the receiving one. */
@@ -123,22 +127,23 @@ export function gstinsInOneState(fromGstin: string, toGstin: string): boolean {
 /**
  * The branch transfer's taxable value and tax, line by line; a line with no rate is a problem, not ₹0 tax. Between two
  * GSTINs of one State (`intraState`) the tax is CGST and SGST, each worked at half the rate; otherwise IGST. Each line's
- * rate is the one RS-HSN-RATES (`rates`, as installed) gives its HSN at its value per piece on the day of supply.
+ * rate is the one RS-HSN-RATES (`rates`, as installed) gives its HSN at its value per piece on the day of supply. What
+ * else a line carries (its id, its title) comes back with it.
  */
-export function branchInvoice(
-	lines: readonly BranchInvoiceLine[],
+export function branchInvoice<L extends BranchInvoiceLine>(
+	lines: readonly L[],
 	intraState: boolean,
 	/** The day of supply, which picks the rates in force (audit F-08). */
 	on: string,
 	rates: readonly TaxRuleEntry[],
 ): BranchTax & {
 	problems: BranchInvoiceProblem[];
-	lines: Array<BranchInvoiceLine & BranchTax & { ratePercent: number }>;
+	lines: Array<L & BranchTax & { ratePercent: number }>;
 	taxableINR: number;
 	totalINR: number;
 } {
 	const problems: BranchInvoiceProblem[] = [];
-	const out: Array<BranchInvoiceLine & BranchTax & { ratePercent: number }> = [];
+	const out: Array<L & BranchTax & { ratePercent: number }> = [];
 	for (const line of lines) {
 		if (!line.hsn) {
 			problems.push({ sku: line.sku, problem: 'hsn_missing' });
@@ -174,6 +179,29 @@ export function branchInvoice(
 		sgstINR: rupees(sgstPaise),
 		totalINR: rupees(taxablePaise + igstPaise + cgstPaise + sgstPaise),
 	};
+}
+
+/**
+ * What a transfer's consignment is worth for Rule 138's e-way bill limit (`aboveEWayBillLimit` compares): on a delivery
+ * challan within one GSTIN the goods at cost, as no tax is charged; on a branch invoice to another GSTIN what the invoice
+ * comes to with its tax.
+ */
+export function transferConsignmentINR(sent: { valueINR: number }, invoice: { totalINR: number } | null): number {
+	return invoice?.totalINR ?? sent.valueINR;
+}
+
+/**
+ * The same for a transfer that has not left yet, as Dispatch will judge it: its lines at cost and, when it goes to another
+ * GSTIN, the tax its branch invoice would charge on the day `tax` names. A line Dispatch would refuse (no HSN, or no rate
+ * for it) leaves the cost.
+ */
+export function transferOutlookINR(
+	lines: readonly BranchInvoiceLine[],
+	tax: { intraState: boolean; on: string; rates: readonly TaxRuleEntry[] } | null,
+): number {
+	const valueINR = rupees(lines.reduce((sum, line) => sum + paise(line.valueINR), 0));
+	const built = tax && branchInvoice(lines, tax.intraState, tax.on, tax.rates);
+	return transferConsignmentINR({ valueINR }, built?.problems.length ? null : built);
 }
 
 const HEADS = ['igst', 'cgst', 'sgst'] as const;

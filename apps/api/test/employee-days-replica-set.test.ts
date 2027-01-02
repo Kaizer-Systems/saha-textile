@@ -1,5 +1,9 @@
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
-import { MongoEmployeeRepository, MongoPayrollRunRepository } from '@saha-textile/adapters-db-mongo';
+import {
+	MongoAuditLogRepository,
+	MongoEmployeeRepository,
+	MongoPayrollRunRepository,
+} from '@saha-textile/adapters-db-mongo';
 import { AdvanceGive, DateRulesWrite, EmployeeEdit, EmployeeWrite, PayrollRun } from '@saha-textile/contracts';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
@@ -118,6 +122,44 @@ describe.skipIf(!canRun())('the days of a person on the payroll', { timeout: 90_
 		expect(await stored(id)).toMatchObject({ joinedOn: START, leftOn: null });
 		expect(await refusedDay(change(id, { leftOn: '2027-01-31' }))).toBe('taken');
 		expect((await stored(id))?.leftOn).toBe('2027-01-31');
+	});
+
+	it('writes who changed the pay in the form, with the save or not at all', async () => {
+		const { id } = await hire('Mitali Roy', { joinedOn: START, dateOfBirth: '1991-05-03' });
+		const lines = async () =>
+			(
+				await new MongoAuditLogRepository().list({
+					action: 'payroll.employee.pay',
+					entityId: id,
+					audience: 'admin',
+					page: 1,
+					pageSize: 10,
+				})
+			).items;
+		const kept = { joinedOn: START, dateOfBirth: '1991-05-03' };
+		await change(id, { ...kept, department: 'Counter' });
+		expect(await lines()).toEqual([]);
+		const pay = { ...kept, structure: { basic: 12_000, special: 10_000 } };
+		vi.spyOn(MongoAuditLogRepository.prototype, 'append').mockRejectedValueOnce(new Error('the server stopped'));
+		await expect(change(id, pay)).rejects.toThrow('the server stopped');
+		expect((await stored(id))?.structure).toMatchObject({ basic: 10_000 });
+		await change(id, pay);
+		expect(await lines()).toEqual([
+			expect.objectContaining({
+				actorUserId: owner.userId,
+				entityType: 'employee',
+				metadata: { name: 'Mitali Roy' },
+				diffs: [{ field: 'structure.basic', before: 10_000, after: 12_000 }],
+			}),
+		]);
+		expect((await stored(id))?.structure).toMatchObject({ basic: 12_000 });
+		// Changed by the system itself, with nobody signed in: the line names nobody.
+		const raised = EmployeeEdit.parse({
+			...write('Mitali Roy', { ...kept, structure: { basic: 13_000, special: 10_000 } }),
+			version: (await stored(id))?.version,
+		});
+		await payroll().updateEmployee(id, raised);
+		expect(await lines()).toContainEqual(expect.objectContaining({ actorUserId: null, entityId: id }));
 	});
 
 	it('takes a declaration for last year until payroll keeps its March as approved', async () => {

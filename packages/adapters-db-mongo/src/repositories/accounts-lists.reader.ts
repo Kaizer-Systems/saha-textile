@@ -17,6 +17,7 @@ import { PurchaseInvoiceModel, StockAdjustmentModel, SupplierModel } from '../mo
 import { LocationModel } from '../models/locations.model';
 import { CreditNoteModel, DebitNoteModel, RefundVoucherModel } from '../models/returns.model';
 import { PaymentVoucherModel, SelfInvoiceModel } from '../models/self-invoices.model';
+import { LOCATION_NAME_FIELDS, type NamedLocation, nameOfLocation } from './location.repository';
 
 /**
  * Accounts › Vouchers and the Day book (accounts brief A1–A9, A3) over the documents' own collections. Each source is
@@ -356,6 +357,8 @@ const SOURCES: readonly Source[] = [
 						$and: [
 							{ $eq: ['$status', 'issued'] },
 							{ $eq: ['$refund.status', 'due'] },
+							// A note of ₹0 has no money to give back, whatever the order's other notes wait for.
+							{ $gt: ['$totalINR', 0] },
 							{ $not: ['$debitNoteId'] },
 							{ $ne: [{ $first: '$order.balance.notesDueINR' }, 0] },
 						],
@@ -395,6 +398,8 @@ const SOURCES: readonly Source[] = [
 					orderNumber: text(doc['orderNumber']),
 					orderId: text(doc['orderId']),
 					taxableINR: num(doc['taxableINR']),
+					// Date rules, QG: a commercial note reduces no GST, and its row says so.
+					commercial: doc['commercial'] ? 'yes' : null,
 				},
 			};
 		},
@@ -420,7 +425,11 @@ const SOURCES: readonly Source[] = [
 			moneyInINR: num(doc['totalINR']),
 			by: text(doc['createdBy']),
 			status: 'issued',
-			extra: { orderNumber: text(doc['orderNumber']), invoiceNumber: text(doc['invoiceNumber']) },
+			extra: {
+				orderNumber: text(doc['orderNumber']),
+				invoiceNumber: text(doc['invoiceNumber']),
+				commercial: doc['commercial'] ? 'yes' : null,
+			},
 		}),
 	},
 	{
@@ -781,7 +790,7 @@ export class MongoAccountsListsReader implements AccountsListsReader {
 		return Object.fromEntries(entries);
 	}
 
-	/** A1's line: what was issued in the period, its tax reversed, and how many. */
+	/** A1's line: what was issued in the period, its tax reversed (none by a commercial note), and how many. */
 	private async creditNoteTotals(query: AccountsListQuery): Promise<Record<string, number>> {
 		const [sum] = await (CreditNoteModel as unknown as ReadModel).collection
 			.aggregate<{ taxableINR: number; taxINR: number; count: number }>([
@@ -790,7 +799,15 @@ export class MongoAccountsListsReader implements AccountsListsReader {
 					$group: {
 						_id: null,
 						taxableINR: { $sum: '$taxableINR' },
-						taxINR: { $sum: { $add: ['$cgstINR', '$sgstINR', '$igstINR'] } },
+						taxINR: {
+							$sum: {
+								$cond: [
+									{ $eq: ['$commercial', true] },
+									0,
+									{ $add: ['$cgstINR', '$sgstINR', '$igstINR'] },
+								],
+							},
+						},
 						count: { $sum: 1 },
 					},
 				},
@@ -839,8 +856,8 @@ export class MongoAccountsListsReader implements AccountsListsReader {
 				: [],
 			locationIds.length
 				? ((LocationModel as unknown as ReadModel).collection
-						.find({ _id: { $in: locationIds } }, { projection: { name: 1 } })
-						.toArray() as Promise<Doc[]>)
+						.find({ _id: { $in: locationIds } }, { projection: LOCATION_NAME_FIELDS })
+						.toArray() as unknown as Promise<NamedLocation[]>)
 				: [],
 		]);
 		const settledOrderIds = [...new Set(settledPayments.map((payment) => String(payment['orderId'])))];
@@ -864,7 +881,7 @@ export class MongoAccountsListsReader implements AccountsListsReader {
 				]),
 			),
 			businesses: new Map(businesses.map((business) => [String(business._id), String(business['legalName'])])),
-			locations: new Map(locations.map((location) => [String(location._id), String(location['name'])])),
+			locations: new Map(locations.map((location) => [String(location._id), nameOfLocation(location)])),
 			settled,
 		};
 	}

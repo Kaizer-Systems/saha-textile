@@ -4,7 +4,7 @@ wide: true
 description: The list of countries left out of every country and phone-code list of the shop and the admin, how staff change it, what the API refuses, and what stays as it is for customers already in one.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-26'
+last_verified: '2027-01-02'
 source_of_truth:
     - packages/contracts/src/countries-not-offered.ts
     - packages/core-domain/src/countries

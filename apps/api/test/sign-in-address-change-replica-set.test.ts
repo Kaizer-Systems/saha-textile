@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { BadRequestException, ConflictException } from '@nestjs/common';
+import { LibphonenumberPhoneCodes } from '@saha-textile/adapters-geo';
 import {
 	AuditLogModel,
 	AuthSessionModel,
@@ -9,21 +10,32 @@ import {
 	CustomerModel,
 	disconnectMongo,
 	getMongoose,
+	MarketingConsentEventModel,
+	MarketingConsentModel,
 	MongoAuditLogRepository,
 	MongoAuthIdentityRepository,
 	MongoAuthSessionRepository,
 	MongoCustomerRepository,
 	MongoEmailVerificationTokenRepository,
+	MongoLegalPageRepository,
+	MongoMarketingConsentRepository,
 	MongoOtpChallengeRepository,
 	MongoPasswordResetTokenRepository,
 	MongoPendingContactChangeRepository,
+	MongoTermsAcceptanceRepository,
 	MongoTransactionManager,
+	MongoWaitingMessageRepository,
 } from '@saha-textile/adapters-db-mongo';
 import type { NotificationMessage } from '@saha-textile/core-domain';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
 import { CustomerLifecycleService } from '../src/admin/customer-lifecycle.service';
+import { ContactChangeNotices } from '../src/auth/contact-change-notices';
+import { MarketingConsentService } from '../src/consent/marketing-consent.service';
+import { OfferLinks } from '../src/consent/offer-links';
+import { WaitingMessages } from '../src/infra/waiting-messages';
+import { CONSENT_CONFIG } from './consent-memory';
 
 // Its own database: other test files run beside this one and empty theirs.
 process.env.MONGODB_DB_NAME = 'saha_textile_it_address_change';
@@ -39,7 +51,9 @@ vi.setConfig({ testTimeout: 240_000, hookTimeout: 180_000 });
  * - eight saves of one change at once move the address once: one audit row, one warning to the old address, the
  *   token version raised once, the "proved" flag cleared, every session ended;
  * - two customers given the same new email at once: the unique index lets one have it, the other is refused and gets
- *   no audit row and no warning.
+ *   no audit row and no warning;
+ * - offers to the changed address stop with it: pressed twice at once the yes ends once, and when it can't be ended the
+ *   address stays as it was.
  *
  *   node scripts/secrets/test-login.mjs run saha_textile_s21b_address_it -- pnpm --filter @saha-textile/api exec vitest run test/sign-in-address-change-replica-set.test.ts
  */
@@ -55,8 +69,28 @@ function hasMongoEnv(): boolean {
 
 const actor = { actorUserId: 'adm_support', requestId: null };
 
+/** The consent records as the app wires them. */
+function offers() {
+	const config = CONSENT_CONFIG as never;
+	return new MarketingConsentService(
+		new MongoMarketingConsentRepository(),
+		new MongoTermsAcceptanceRepository(),
+		new MongoTransactionManager(),
+		new MongoCustomerRepository(),
+		new MongoLegalPageRepository(),
+		config,
+		new OfferLinks(config),
+	);
+}
+
 /** One API copy: its own service and repositories over the shared database. */
 function copy(sent: NotificationMessage[]) {
+	const notifications = {
+		send: async (message: NotificationMessage) => {
+			sent.push(message);
+			return { status: 'sent' as const, providerMessageId: 'test', outboxEntryId: 'test' };
+		},
+	};
 	return new CustomerLifecycleService(
 		new MongoTransactionManager(),
 		new MongoCustomerRepository(),
@@ -67,14 +101,15 @@ function copy(sent: NotificationMessage[]) {
 		new MongoOtpChallengeRepository(),
 		new MongoPendingContactChangeRepository(),
 		new MongoAuditLogRepository(),
-		null,
-		{
-			send: async (message: NotificationMessage) => {
-				sent.push(message);
-				return { status: 'sent' as const, providerMessageId: 'test', outboxEntryId: 'test' };
-			},
-			isChannelEnabled: async () => true,
-		},
+		new LibphonenumberPhoneCodes(),
+		offers(),
+		new ContactChangeNotices(
+			new WaitingMessages(new MongoWaitingMessageRepository()),
+			notifications,
+			new MongoCustomerRepository(),
+			new MongoPendingContactChangeRepository(),
+			new MongoAuditLogRepository(),
+		),
 	);
 }
 
@@ -117,7 +152,14 @@ describe.runIf(hasMongoEnv())('a sign-in address changed by staff, pressed twice
 	beforeAll(async () => {
 		await connectMongo();
 		await getMongoose().connection.db?.dropDatabase();
-		await Promise.all([CustomerModel.syncIndexes(), AuditLogModel.syncIndexes(), AuthSessionModel.syncIndexes()]);
+		for (const model of [
+			CustomerModel,
+			AuditLogModel,
+			AuthSessionModel,
+			MarketingConsentModel,
+			MarketingConsentEventModel,
+		])
+			await model.syncIndexes();
 	});
 
 	afterAll(async () => {
@@ -182,6 +224,46 @@ describe.runIf(hasMongoEnv())('a sign-in address changed by staff, pressed twice
 			}),
 		).toBe(1);
 		expect(sent).toHaveLength(1);
+	});
+
+	describe('with offers on to both of the old details', () => {
+		async function onOffers() {
+			const made = await customer();
+			for (const channel of ['email', 'sms'] as const)
+				await offers().setFromAccount(made.id, { channel, on: true }, { locale: 'en' });
+			return made;
+		}
+		const stops = async (id: string) =>
+			MarketingConsentEventModel.countDocuments({
+				consentId: (await new MongoMarketingConsentRepository().findByCustomer(id))?.id,
+				source: 'contact_change',
+			});
+
+		it('stops those to the changed one in the same save, once when it is pressed twice at once', async () => {
+			const { id, phone } = await onOffers();
+			const wanted = `offers-${randomUUID().slice(0, 8)}@example.test`;
+			await raceAtOnce(2, () => copy([]).changeSignInAddress(id, { email: wanted }, actor));
+			const record = await new MongoMarketingConsentRepository().findByCustomer(id);
+			expect(record?.email).toMatchObject({ state: 'off', address: wanted });
+			expect(record?.sms).toMatchObject({ state: 'on', address: phone });
+			expect(await stops(id)).toBe(1);
+		});
+
+		it('leaves the account and its offers as they were when they cannot be stopped', async () => {
+			const { id, email, phone } = await onOffers();
+			const save = vi
+				.spyOn(MongoMarketingConsentRepository.prototype, 'save')
+				.mockRejectedValueOnce(new Error('the server stops'));
+			const sent: NotificationMessage[] = [];
+			await expect(copy(sent).changeSignInAddress(id, { phone: '+919800000001' }, actor)).rejects.toThrow(
+				'the server stops',
+			);
+			save.mockRestore();
+			expect(await CustomerModel.findById(id).lean()).toMatchObject({ email, phone, tokenVersion: 0 });
+			expect(await offers().offersOf(id)).toEqual({ email: true, sms: true });
+			expect(await stops(id)).toBe(0);
+			expect(sent).toEqual([]);
+		});
 	});
 
 	it('leaves the account alone when the mobile is sent written another way', async () => {

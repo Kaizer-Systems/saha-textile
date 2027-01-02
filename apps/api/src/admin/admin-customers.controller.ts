@@ -1,4 +1,16 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, Query, Req, UnauthorizedException } from '@nestjs/common';
+import {
+	Body,
+	Controller,
+	Delete,
+	ForbiddenException,
+	Get,
+	Param,
+	Patch,
+	Post,
+	Query,
+	Req,
+	UnauthorizedException,
+} from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
 	CreateCustomerRequest,
@@ -18,9 +30,10 @@ import type { FastifyRequest } from 'fastify';
 import { AddressBookService } from '../addresses/address-book.service';
 import { Principal } from '../auth/ownership';
 import { type AuthenticatedPrincipal, Audience, RequirePermissions } from '../auth/session.guard';
+import { AddsOnce } from '../common/once/adds-once.decorator';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
-import { AdminCustomersService } from './admin-customers.service';
+import { AdminCustomersService, type TypedAddresses } from './admin-customers.service';
 import { CustomerLifecycleService, type LifecycleActor } from './customer-lifecycle.service';
 import { NotPlaceBound } from '../locations/place.decorator';
 
@@ -70,13 +83,29 @@ export class AdminCustomersController {
 	}
 
 	@Post()
+	@AddsOnce<AdminCustomersController>('customer', ({ customers }, { id }) => customers.get(id))
 	@RequirePermissions('customer.create')
 	@ApiOperation({
 		operationId: 'createCustomer',
-		summary: 'Create a customer without password; mint activation on selected channels',
+		summary: 'Create a customer without password, with any addresses typed; mint activation on selected channels',
 	})
-	create(@Body(new ZodValidationPipe(CreateCustomerRequest)) body: CreateCustomerRequest): Promise<Customer> {
-		return this.customers.create(body);
+	async create(
+		@Body(new ZodValidationPipe(CreateCustomerRequest)) body: CreateCustomerRequest,
+		@Principal() principal?: AuthenticatedPrincipal,
+	): Promise<Customer> {
+		return this.customers.create(body, await this.typedWith(body.addresses ?? [], principal));
+	}
+
+	/** Addresses typed with a new customer ask for the permission, and pass the checks, of one added to a saved customer. */
+	private async typedWith(
+		typed: readonly SavedAddressWrite[],
+		principal: AuthenticatedPrincipal | undefined,
+	): Promise<TypedAddresses | null> {
+		if (!typed.length) return null;
+		if (!principal) throw new UnauthorizedException('Authentication required');
+		if (!principal.permissions.includes('customer.update'))
+			throw new ForbiddenException('Insufficient permissions');
+		return { addresses: await this.book.checkedList(typed), staff: principal.userId };
 	}
 
 	@Get(':customerId')
@@ -108,11 +137,14 @@ export class AdminCustomersController {
 		@Principal() principal: AuthenticatedPrincipal | undefined,
 		@Req() request: FastifyRequest,
 	): Promise<Customer> {
-		const { email, phone, ...profile } = body;
-		// The sign-in address is its own audited step (`CustomerLifecycleService.changeSignInAddress`); the directory
-		// service never writes it. It goes first, so a refused address leaves the rest of the form unsaved too.
-		await this.lifecycle.changeSignInAddress(customerId, { email, phone }, actorOf(principal, request));
-		return this.customers.update(customerId, profile);
+		const { email, phone, expectedUpdatedAt, ...profile } = body;
+		const actor = actorOf(principal, request);
+		// The sign-in address has its own audited change, which the directory service never writes. The rest of the form
+		// goes in the same step: all of it is saved, or none.
+		return this.lifecycle.changeSignInAddress(customerId, { email, phone }, actor, {
+			expectedUpdatedAt,
+			save: () => this.customers.update(customerId, profile, actor.actorUserId),
+		});
 	}
 
 	@Delete(':customerId')
@@ -145,19 +177,27 @@ export class AdminCustomersController {
 	}
 
 	@Post(':customerId/activation/resend')
+	@AddsOnce<AdminCustomersController>('customerActivation', ({ customers }, { params }) =>
+		customers.get(String(params.customerId)),
+	)
 	@RequirePermissions('customer.update')
 	@ApiOperation({
 		operationId: 'resendCustomerActivation',
-		summary: 'Remint activation token and send on selected channels',
+		summary: 'New activation links for a customer who never finished signing up; the account waits for them again',
 	})
 	resend(
 		@Param('customerId') customerId: string,
 		@Body(new ZodValidationPipe(ResendCustomerActivationRequest)) body: ResendCustomerActivationRequest,
+		@Principal() principal: AuthenticatedPrincipal | undefined,
+		@Req() request: FastifyRequest,
 	): Promise<Customer> {
-		return this.customers.resendActivation(customerId, body);
+		return this.customers.resendActivation(customerId, body, actorOf(principal, request).actorUserId);
 	}
 
 	@Post(':customerId/addresses')
+	@AddsOnce<AdminCustomersController>('customerAddress', ({ book }, { id, params }) =>
+		book.withAddress(String(params.customerId), id),
+	)
 	@RequirePermissions('customer.update')
 	@ApiOperation({
 		operationId: 'addCustomerAddress',
@@ -166,9 +206,12 @@ export class AdminCustomersController {
 	async addAddress(
 		@Param('customerId') customerId: string,
 		@Body(new ZodValidationPipe(SavedAddressWrite)) body: SavedAddressWrite,
+		@Principal() principal: AuthenticatedPrincipal | undefined,
+		@Req() request: FastifyRequest,
 	): Promise<Customer> {
+		const { actorUserId } = actorOf(principal, request);
 		await this.customers.get(customerId);
-		return this.book.add(customerId, body);
+		return this.book.add(customerId, body, actorUserId);
 	}
 
 	@Patch(':customerId/addresses/:addressId')
@@ -181,15 +224,22 @@ export class AdminCustomersController {
 		@Param('customerId') customerId: string,
 		@Param('addressId') addressId: string,
 		@Body(new ZodValidationPipe(SavedAddressPatch)) body: SavedAddressPatch,
+		@Principal() principal: AuthenticatedPrincipal | undefined,
+		@Req() request: FastifyRequest,
 	): Promise<Customer> {
-		return this.book.patch(customerId, addressId, body);
+		return this.book.patch(customerId, addressId, body, actorOf(principal, request).actorUserId);
 	}
 
 	@Delete(':customerId/addresses/:addressId')
 	@RequirePermissions('customer.update')
 	@ApiOperation({ operationId: 'deleteCustomerAddress', summary: 'Remove a saved address' })
-	deleteAddress(@Param('customerId') customerId: string, @Param('addressId') addressId: string): Promise<Customer> {
-		return this.customers.deleteAddress(customerId, addressId);
+	deleteAddress(
+		@Param('customerId') customerId: string,
+		@Param('addressId') addressId: string,
+		@Principal() principal: AuthenticatedPrincipal | undefined,
+		@Req() request: FastifyRequest,
+	): Promise<Customer> {
+		return this.customers.deleteAddress(customerId, addressId, actorOf(principal, request).actorUserId);
 	}
 }
 

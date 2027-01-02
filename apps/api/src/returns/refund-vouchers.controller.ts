@@ -55,7 +55,7 @@ export class CancelAndRefundController {
 		@Body(new ZodValidationPipe(CancelAndRefundWrite)) body: CancelAndRefundWrite,
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
-		return this.refunds.cancelAndRefund(id, body, actorOf(principal));
+		return this.refunds.cancelAndRefund(id, body, actorOf(principal), new Date(), principal);
 	}
 
 	@AtPlace('order', 'act')
@@ -73,7 +73,7 @@ export class CancelAndRefundController {
 		@Body(new ZodValidationPipe(MoneyLeftRefundWrite)) body: MoneyLeftRefundWrite,
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
-		return this.refunds.giveBackLeft(id, body, actorOf(principal));
+		return this.refunds.giveBackLeft(id, body, actorOf(principal), new Date(), principal);
 	}
 
 	@AtPlace('order', 'actEvery')
@@ -90,7 +90,7 @@ export class CancelAndRefundController {
 		@Body(new ZodValidationPipe(WaitingPiecesCancelWrite)) body: WaitingPiecesCancelWrite,
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
-		return this.refunds.cancelWaitingPieces(id, body, actorOf(principal));
+		return this.refunds.cancelWaitingPieces(id, body, actorOf(principal), new Date(), principal);
 	}
 }
 
@@ -137,6 +137,7 @@ export class RefundVouchersController {
 			id: voucher.id,
 			locationId: voucher.locationId ?? null,
 			issuedAt: voucher.createdAt,
+			day: voucher.date,
 		});
 		const pdf = await this.formats.renderActive('refundVoucher', refundVoucherData(voucher, seller));
 		await this.refunds.printed(id, principal?.userId ?? null);
@@ -156,7 +157,7 @@ export class RefundVouchersController {
 		summary: 'Send a refund still to send, or ask its gateway again (same reference)',
 	})
 	retry(@Param('id') id: string, @Principal() principal?: AuthenticatedPrincipal) {
-		return this.refunds.retry(id, principal?.userId ?? null);
+		return this.refunds.retry(id, principal?.userId ?? null, new Date(), principal);
 	}
 
 	@AtPlace('refundVoucher', 'act')
@@ -172,6 +173,6 @@ export class RefundVouchersController {
 		@Body(new ZodValidationPipe(RefundByHand)) body: RefundByHand,
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
-		return this.refunds.byHand(id, body, principal?.userId ?? null);
+		return this.refunds.byHand(id, body, principal?.userId ?? null, new Date(), principal);
 	}
 }

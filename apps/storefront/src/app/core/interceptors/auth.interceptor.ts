@@ -14,6 +14,7 @@ import {
 	RefreshCoordinator,
 	hasBrowserCookieJar,
 	isForbidden,
+	isUnauthorized,
 	isUnrecoverableRefusal,
 	isUnsafeMethod,
 	readRefusalReason,
@@ -164,16 +165,17 @@ export class AuthInterceptor implements HttpInterceptor {
 				}
 				if (error.status !== 401) return throwError(() => error);
 
+				const refused = isUnrecoverableRefusal(readRefusalReason(error.error));
 				if (isCredentialCall || !this.canAttemptRefresh()) {
-					this.onSessionLost();
+					this.onSessionLost(refused);
 					return throwError(() => error);
 				}
 
 				// Rule 7. A revoked session or a deactivated account cannot be rotated back
 				// into existence, so skip the round-trip. A refusal carrying no reason still
 				// rotates, which keeps every pre-4b behaviour exactly as it was.
-				if (isUnrecoverableRefusal(readRefusalReason(error.error))) {
-					this.onSessionLost();
+				if (refused) {
+					this.onSessionLost(true);
 					return throwError(() => error);
 				}
 
@@ -218,18 +220,23 @@ export class AuthInterceptor implements HttpInterceptor {
 		const rotated = this.refresh
 			.run(() => withBrowserLock(SESSION_REFRESH_LOCK, () => this.rotate()))
 			.then(
-				() => true,
-				() => false,
+				() => 'back' as const,
+				// Refused, the session is over. A renewal the API did not answer says nothing about it.
+				(error: unknown) =>
+					error instanceof HttpErrorResponse && isUnauthorized({ status: error.status })
+						? ('gone' as const)
+						: ('unanswered' as const),
 			);
 		return from(rotated).pipe(
-			switchMap((sessionIsBack) => {
-				if (!sessionIsBack) return this.replayAsGuest(req, next, original);
+			switchMap((session) => {
+				if (session !== 'back') return this.replayAsGuest(req, next, original, session === 'gone');
 				return next.handle(this.prepare(req)).pipe(
 					catchError((retryError: HttpErrorResponse) => {
 						// Only a second 401 means the rotation did not actually help. Any
 						// other failure is the request's own problem and must not be
 						// reported as a lost session.
-						if (retryError.status === 401) this.onSessionLost();
+						if (retryError.status === 401)
+							this.onSessionLost(isUnrecoverableRefusal(readRefusalReason(retryError.error)));
 						return throwError(() => retryError);
 					}),
 				);
@@ -250,8 +257,9 @@ export class AuthInterceptor implements HttpInterceptor {
 		req: HttpRequest<T>,
 		next: HttpHandler,
 		original: HttpErrorResponse,
+		gone: boolean,
 	): Observable<HttpEvent<T>> {
-		this.onSessionLost();
+		this.onSessionLost(gone);
 		if (readRefusalReason(original.error) !== 'session_expired') return throwError(() => original);
 		return next
 			.handle(this.prepare(req))
@@ -308,8 +316,9 @@ export class AuthInterceptor implements HttpInterceptor {
 		return hasBrowserCookieJar();
 	}
 
-	private onSessionLost(): void {
+	/** `gone`: the API refused the session itself, rather than not answering whether it can be renewed. */
+	private onSessionLost(gone: boolean): void {
 		this.notificationService.notification = false;
-		this.authStore.authClear();
+		this.authStore.authClear(gone);
 	}
 }

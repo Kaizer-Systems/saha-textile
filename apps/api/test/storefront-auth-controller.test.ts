@@ -13,7 +13,21 @@ import { SignupError } from '../src/auth/signup.service';
 import { StorefrontAuthController } from '../src/auth/storefront-auth.controller';
 import { LanguageStore } from '../src/languages/language-store';
 
-const principal = { userId: 'cus_1', sessionId: 's1' } as never;
+const SESSION = 's1';
+const principal = { userId: 'cus_1', sessionId: SESSION } as never;
+const config = {
+	cookies: {
+		accessName: 'st_access',
+		refreshName: 'st_refresh',
+		csrfName: 'st_csrf',
+		guestName: 'st_guest',
+		signupName: 'st_signup',
+		secure: false,
+	},
+	nodeEnv: 'test',
+	cookieDomain: undefined,
+	sessions: {},
+};
 const session = { audience: 'storefront', expiresAt: 'e', absoluteExpiresAt: 'a', userId: 'cus_1' };
 const activeUser = {
 	id: 'cus_1',
@@ -34,6 +48,8 @@ const harness = () => {
 	const giveBack = vi.fn(async () => {});
 	const auth = {
 		normalizeEmail: (value: string) => value.toLowerCase(),
+		/** The one name the limits count an address or number under, marked here so a test sees who was asked for it. */
+		countedName: (typed: string) => `counted:${typed.toLowerCase()}`,
 		customerAuthRepository: repo,
 		customerRepository: { save: vi.fn(async (row: { id: string }) => row) },
 		publicCustomer: vi.fn(
@@ -67,8 +83,13 @@ const harness = () => {
 		issueEmailVerification: vi.fn(async () => {}),
 	};
 	const sessions = {
-		establish: vi.fn(async () => ({ session })),
+		establish: vi.fn(async (input: { alongside?: () => Promise<void> }) => {
+			await input.alongside?.();
+			return { session };
+		}),
 		refresh: vi.fn(async () => ({ session })),
+		resolveLiveSessionFromRequest: vi.fn(async () => session as unknown),
+		findByRefreshCookie: vi.fn(async () => session as unknown),
 		revoke: vi.fn(async () => {}),
 		revokeAllForUser: vi.fn(async () => {}),
 		clearCookies: vi.fn(),
@@ -120,7 +141,6 @@ const harness = () => {
 		listIdentities: vi.fn(async () => [] as unknown[]),
 	};
 	const transactions = { withTransaction: vi.fn(async (work: () => Promise<unknown>) => work()) };
-	const config = { cookies: {}, nodeEnv: 'test', cookieDomain: undefined, sessions: {} };
 	const controller = new StorefrontAuthController(
 		auth as never,
 		sessions as never,
@@ -134,7 +154,7 @@ const harness = () => {
 	return { controller, auth, giveBack, repo, sessions, carts, signup, oauth, transactions, record };
 };
 
-const names = cookieNames({ cookies: {}, nodeEnv: 'test', cookieDomain: undefined, sessions: {} } as never);
+const names = cookieNames(config as never);
 const request = (cookies: Record<string, string> = {}) => ({ cookies, ip: '1.2.3.4' }) as never;
 const reply = () => ({ setCookie: vi.fn(), header: vi.fn() });
 
@@ -291,24 +311,23 @@ describe('signing in from a signup', () => {
 		expect(h.carts.mergeGuestCartForUser).toHaveBeenCalledWith('cus_1', null);
 	});
 
-	it('opens the account of the record that was spent, and none when that one may not be opened', async () => {
+	it('opens no account, and keeps the sign-up, when the record that was spent names another or none', async () => {
 		const spent = { ...h.record, id: 'spent' };
 		h.signup.consumeField.mockResolvedValue(spent);
-		h.signup.provenOwner.mockResolvedValueOnce('cus_1').mockResolvedValueOnce('cus_2');
-		h.repo.findAuthStateById
-			.mockResolvedValueOnce(activeUser)
-			.mockResolvedValueOnce({ ...activeUser, id: 'cus_2' });
-		await h.controller.signInFromSignup(body, request(), reply() as never);
-		expect(h.signup.provenOwner).toHaveBeenLastCalledWith(spent, 'email');
-		expect(h.sessions.establish).toHaveBeenCalledExactlyOnceWith(
-			expect.objectContaining({ user: expect.objectContaining({ id: 'cus_2' }) }),
-		);
-
-		h.signup.provenOwner.mockResolvedValueOnce('cus_1').mockResolvedValueOnce(null);
-		expect(await code(h.controller.signInFromSignup(body, request(), reply() as never))).toContain(
-			'signup_no_existing_account',
-		);
-		expect(h.sessions.establish).toHaveBeenCalledTimes(1);
+		for (const [owner, state, refusal] of [
+			['cus_2', { ...activeUser, id: 'cus_2' }, 'account_not_accessible'],
+			['cus_1', { ...activeUser, status: 'disabled' }, 'account_not_accessible'],
+			[null, null, 'signup_no_existing_account'],
+		] as const) {
+			const response = reply();
+			h.signup.provenOwner.mockResolvedValueOnce('cus_1').mockResolvedValueOnce(owner);
+			h.repo.findAuthStateById.mockResolvedValueOnce(activeUser);
+			if (state) h.repo.findAuthStateById.mockResolvedValueOnce(state);
+			expect(await code(h.controller.signInFromSignup(body, request(), response as never))).toContain(refusal);
+			expect(h.signup.provenOwner).toHaveBeenLastCalledWith(spent, 'email');
+			expect(response.setCookie).not.toHaveBeenCalled();
+		}
+		expect(h.carts.mergeGuestCartForUser).not.toHaveBeenCalled();
 	});
 });
 
@@ -324,11 +343,49 @@ describe('guest cart adoption', () => {
 		expect(response.setCookie).toHaveBeenCalledTimes(1);
 	});
 
-	it('never fails a sign-in because a merge failed', async () => {
+	it('never fails a sign-in because a merge failed, and leaves the browser its guest cookie for as long as the session', async () => {
 		h.carts.mergeGuestCartForUser.mockRejectedValue(new Error('cart down'));
-		await expect(
-			h.controller.login({ identifier: 'a@example.test', password: 'p' } as never, request(), reply() as never),
-		).resolves.toBeDefined();
+		const signIn = async (cookies: Record<string, string>) => {
+			const response = reply();
+			await expect(
+				h.controller.login(
+					{ identifier: 'a@example.test', password: 'p' } as never,
+					request(cookies),
+					response as never,
+				),
+			).resolves.toBeDefined();
+			return response.setCookie.mock.calls;
+		};
+		// A session that ends with the browser takes the waiting bag along; a remembered one keeps it as long as itself.
+		const [[name, value, options]] = (await signIn({ [names.guest]: 'token' })) as [[string, string, object]];
+		expect([name, value, 'maxAge' in options]).toEqual([names.guest, 'token', false]);
+		const expiresAt = new Date(Date.now() + 90_500).toISOString();
+		h.sessions.establish.mockResolvedValueOnce({ session: { ...session, persistent: true, expiresAt } } as never);
+		expect(await signIn({ [names.guest]: 'token' })).toEqual([
+			[names.guest, 'token', expect.objectContaining({ maxAge: 90 })],
+		]);
+		expect(await signIn({})).toEqual([]);
+	});
+
+	it('takes a bag left beside an earlier session only for that session’s own person', async () => {
+		const signIn = async () => {
+			const response = reply();
+			const left = request({ [names.guest]: 'token', [names.refresh]: 'an ended one' });
+			await h.controller.login({ identifier: 'a@example.test', password: 'p' } as never, left, response as never);
+			return response.setCookie.mock.calls;
+		};
+		const gone = [[names.guest, '', expect.objectContaining({ maxAge: 0 })]];
+		expect(await signIn()).toEqual(gone);
+		expect(h.carts.mergeGuestCartForUser.mock.calls).toEqual([['cus_1', 'token']]);
+
+		// Somebody else's, one nobody knows any more, or a store that did not say whose: it goes out of reach.
+		h.carts.mergeGuestCartForUser.mockClear();
+		h.sessions.findByRefreshCookie
+			.mockResolvedValueOnce({ ...session, userId: 'cus_2' })
+			.mockResolvedValueOnce(null)
+			.mockRejectedValueOnce(new Error('the database did not answer'));
+		for (let times = 0; times < 3; times += 1) expect(await signIn()).toEqual(gone);
+		expect(h.carts.mergeGuestCartForUser).not.toHaveBeenCalled();
 	});
 
 	it('copes with a request that has no cookies at all', async () => {
@@ -383,6 +440,8 @@ describe('finalising a signup', () => {
 		expect(saved()).toMatchObject({ displayName: 'Asha Sen' });
 		await h.controller.finaliseSignup(body, request(), reply() as never);
 		expect(saved()).toMatchObject({ displayName: 'A' });
+		// Who registers finished by it.
+		expect(saved()).toMatchObject({ status: 'active', activatedAt: expect.any(String) });
 	});
 
 	it('refuses to finish without any name, and keeps the proof for when one is typed', async () => {
@@ -553,7 +612,7 @@ describe('sign-in methods', () => {
 		);
 		await expect(h.controller.setPassword({} as never, undefined)).rejects.toBeInstanceOf(UnauthorizedException);
 		expect(() => h.controller.listSessions(undefined)).toThrow(UnauthorizedException);
-		await expect(h.controller.revokeSession('s', undefined, reply() as never)).rejects.toBeInstanceOf(
+		await expect(h.controller.revokeSession('s', undefined, request(), reply() as never)).rejects.toBeInstanceOf(
 			UnauthorizedException,
 		);
 		await expect(h.controller.revokeOtherSessions(undefined)).rejects.toBeInstanceOf(UnauthorizedException);
@@ -691,6 +750,11 @@ describe('password login', () => {
 			UnauthorizedException,
 		);
 		expect(h.auth.recordRateLimitFailure).toHaveBeenCalledTimes(1);
+		// Counted for the account once one is found, and under the address's one name while there is none.
+		expect(h.auth.reserveRateLimitAttempt).toHaveBeenCalledExactlyOnceWith(
+			'storefront_login',
+			user ? user.id : 'counted:a@example.test',
+		);
 	});
 
 	it('takes a phone number as typed, and honours remember me', async () => {
@@ -770,7 +834,39 @@ describe('session and password routes', () => {
 	it('refreshes and logs out', async () => {
 		expect((await h.controller.refresh(request(), reply() as never)).session.audience).toBe('storefront');
 		await h.controller.logout(request(), reply() as never);
-		expect(h.sessions.revoke).toHaveBeenCalledTimes(1);
+		await h.controller.logout({ ip: '1.2.3.4' } as never, reply() as never);
+		expect(h.sessions.revoke).toHaveBeenCalledTimes(2);
+	});
+
+	it('hands a guest’s bag to the account that signs out, and never keeps a person for it', async () => {
+		const leaving = (cookie: string) => request({ [cookie]: 'theirs', [names.guest]: 'token' });
+		const signOut = async (from: never) => {
+			const response = reply();
+			await h.controller.logout(from, response as never);
+			return response.setCookie.mock.calls;
+		};
+		const gone = [[names.guest, '', expect.anything()]];
+		expect(await signOut(leaving(names.refresh))).toEqual(gone);
+		expect(await signOut(leaving(names.access))).toEqual(gone);
+		expect(h.carts.mergeGuestCartForUser.mock.calls).toEqual([
+			['cus_1', 'token'],
+			['cus_1', 'token'],
+		]);
+
+		// A session that ended already joins nothing, and neither does a store that is away; the person leaves all the same.
+		h.carts.mergeGuestCartForUser.mockClear();
+		h.sessions.resolveLiveSessionFromRequest.mockResolvedValueOnce(null);
+		expect(await signOut(leaving(names.refresh))).toEqual(gone);
+		expect(h.carts.mergeGuestCartForUser).not.toHaveBeenCalled();
+		h.carts.mergeGuestCartForUser.mockRejectedValueOnce(new Error('cart down'));
+		expect(await signOut(leaving(names.refresh))).toEqual(gone);
+
+		// Nobody was signed in, or the session could not be ended: the bag stays where it is.
+		expect(await signOut(request({ [names.guest]: 'token' }) as never)).toEqual([]);
+		h.sessions.revoke.mockRejectedValueOnce(new Error('the database did not answer'));
+		const response = reply();
+		await expect(h.controller.logout(leaving(names.refresh) as never, response as never)).rejects.toThrow();
+		expect(response.setCookie).not.toHaveBeenCalled();
 	});
 
 	it('starts a reset only within budget, and answers alike', async () => {
@@ -785,19 +881,30 @@ describe('session and password routes', () => {
 		const refused = await h.controller.forgotPassword({ identifier: 'a@example.test' } as never, request());
 		expect(sent).toEqual(refused);
 		expect(h.auth.queuePasswordReset).toHaveBeenCalledExactlyOnceWith('a@example.test');
+		for (const call of h.auth.consumeRateLimit.mock.calls as unknown[][])
+			expect(call).toEqual(['password_reset', expect.objectContaining({ identifier: 'counted:a@example.test' })]);
 	});
 
-	it('completes a reset, signing everyone out', async () => {
-		await h.controller.resetPassword({ token: 't', newPassword: 'n' } as never, reply() as never);
+	it('completes a reset and clears this browser’s cookies', async () => {
+		const response = reply();
+		const reset = (cookies: Record<string, string>) =>
+			h.controller.resetPassword({ token: 't', newPassword: 'n' } as never, request(cookies), response as never);
+		// A guest who forgot the password keeps the bag for the sign-in that follows.
+		await reset({ [names.guest]: 'token' });
+		expect(response.setCookie).not.toHaveBeenCalled();
 		expect(h.auth.completePasswordReset).toHaveBeenCalledWith('t', 'n', 'storefront');
-		expect(h.sessions.revokeAllForUser).toHaveBeenCalledTimes(1);
 		expect(h.sessions.clearCookies).toHaveBeenCalledTimes(1);
+
+		// Somebody signed in here takes a bag that still waits along to their account.
+		await reset({ [names.guest]: 'token', [names.refresh]: 'theirs' });
+		expect(h.carts.mergeGuestCartForUser.mock.calls).toEqual([['cus_1', 'token']]);
+		expect(response.setCookie.mock.calls).toEqual([[names.guest, '', expect.anything()]]);
 	});
 
 	it('refuses a bad reset token', async () => {
 		h.auth.completePasswordReset.mockResolvedValue(null);
 		await expect(
-			h.controller.resetPassword({ token: 't', newPassword: 'n' } as never, reply() as never),
+			h.controller.resetPassword({ token: 't', newPassword: 'n' } as never, request(), reply() as never),
 		).rejects.toBeInstanceOf(UnauthorizedException);
 	});
 });
@@ -816,7 +923,7 @@ describe('account links: activation and "verify your email" (consent brief, 23 D
 			h.signup as never,
 			h.oauth as never,
 			h.transactions as never,
-			{ cookies: {}, nodeEnv: 'test', sessions: {} } as never,
+			config as never,
 			LanguageStore.fixed(['en', 'bn']),
 			null,
 			activation as never,
@@ -845,8 +952,13 @@ describe('account links: activation and "verify your email" (consent brief, 23 D
 
 	it('signs in from a verify-email link only an account that may sign in', async () => {
 		const { controller } = withLinks();
-		const signedIn = await controller.verifyEmail({ token: 't' }, request(), reply() as never);
+		const signedIn = await controller.verifyEmail(
+			{ token: 't' },
+			request({ [names.guest]: 'token' }),
+			reply() as never,
+		);
 		expect(signedIn.session?.audience).toBe('storefront');
+		expect(h.carts.mergeGuestCartForUser.mock.calls).toEqual([['cus_1', 'token']]);
 		h.repo.findAuthStateById.mockResolvedValueOnce({ ...activeUser, status: 'pending' });
 		expect(await controller.verifyEmail({ token: 't' }, request(), reply() as never)).toEqual({
 			user: null,
@@ -877,11 +989,19 @@ describe('who is signed in', () => {
 
 	it('lists and revokes own sessions, clearing cookies for the current one', async () => {
 		expect(await h.controller.listSessions(principal)).toEqual({ items: [] });
-		await h.controller.revokeSession('s', principal, reply() as never);
+		const response = reply();
+		const waiting = request({ [names.guest]: 'token', [names.refresh]: 'theirs' });
+		await h.controller.revokeSession('another', principal, waiting, response as never);
 		expect(h.sessions.clearCookies).not.toHaveBeenCalled();
+		expect([h.carts.mergeGuestCartForUser.mock.calls, response.setCookie.mock.calls]).toEqual([[], []]);
 		h.sessions.revokeOwnSession.mockResolvedValue({ wasCurrent: true });
-		await h.controller.revokeSession('s', principal, reply() as never);
+		await h.controller.revokeSession(SESSION, principal, request(), response as never);
 		expect(h.sessions.clearCookies).toHaveBeenCalledTimes(1);
+		expect(response.setCookie).not.toHaveBeenCalled();
+		// This device's own session, with a bag that still waits to join: it joins before the session ends.
+		await h.controller.revokeSession(SESSION, principal, waiting, response as never);
+		expect(h.carts.mergeGuestCartForUser.mock.calls).toEqual([['cus_1', 'token']]);
+		expect(response.setCookie.mock.calls).toEqual([[names.guest, '', expect.anything()]]);
 		expect(await h.controller.revokeOtherSessions(principal)).toEqual({ revoked: 2 });
 	});
 

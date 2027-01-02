@@ -2,6 +2,7 @@ import { Component, computed, inject, signal, viewChild } from '@angular/core';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { lostCodeOf } from '@saha-textile/http-transport';
 import { Select2, type Select2Data, type Select2UpdateEvent } from 'ng-select2-component';
 
 import { dateRefusal } from '@core/date-rules/date-refusal';
@@ -241,7 +242,7 @@ export class ReceiptBouncedPopup {
 				if (!day) throw first;
 				this.modal.close((await send(day)) ?? true);
 			} catch (error) {
-				const key = undoProblemKey(apiIssues(error)[0]?.code ?? 'failed');
+				const key = lostCodeOf(error) ?? undoProblemKey(apiIssues(error)[0]?.code ?? 'failed');
 				const words =
 					dateRefusal(error, (word, params) => this.transloco.translate(word, params)) ??
 					this.transloco.translate(key, apiIssueParams(error));

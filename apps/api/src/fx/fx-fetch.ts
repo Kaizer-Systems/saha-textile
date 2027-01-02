@@ -3,6 +3,8 @@ import {
 	type CurrencyRepository,
 	type FxRatePort,
 	type SiteSettingsRepository,
+	type TransactionContext,
+	type TransactionManagerPort,
 	applyFetchedRates,
 	isDailyFetchDue,
 } from '@saha-textile/core-domain';
@@ -11,34 +13,50 @@ export interface FxFetchDeps {
 	settings: Pick<SiteSettingsRepository, 'get' | 'set'>;
 	currencies: Pick<CurrencyRepository, 'listAll' | 'upsert'>;
 	fx: Pick<FxRatePort, 'getAllRatesFromINR'>;
+	transactions: TransactionManagerPort;
+	/** Written beside the rates, in their own step: the line in the edit log of a person's "Fetch now". */
+	line?: (result: FxFetchResult, context: TransactionContext) => Promise<void>;
 }
 
-export async function readFxSettings(settings: Pick<SiteSettingsRepository, 'get'>): Promise<FxSettings> {
-	return FxSettings.parse((await settings.get('fx')) ?? {});
+export async function readFxSettings(
+	settings: Pick<SiteSettingsRepository, 'get'>,
+	context?: TransactionContext,
+): Promise<FxSettings> {
+	return FxSettings.parse((await settings.get('fx', context)) ?? {});
 }
 
 /**
  * Fetches today's rates and stores them (brief fx01: the daily fetch and "Fetch now"). A failure
- * keeps the stored rates in use and is recorded in plain words; the next check tries again. Only
- * this step's fields are written, read fresh, so an admin's change a moment earlier is kept.
+ * keeps the stored rates in use and is recorded in plain words; the next check tries again. The rates,
+ * when they came and the line of who asked are one step, so no currency has a new rate while another
+ * keeps yesterday's. Only this step's fields are written, read in it, so an admin's change at the
+ * same moment is kept.
  */
 export async function fetchRatesNow(deps: FxFetchDeps, now = new Date()): Promise<FxFetchResult> {
 	const at = now.toISOString();
+	const note = async (
+		dailyFetch: Partial<FxSettings['dailyFetch']>,
+		result: FxFetchResult,
+		context: TransactionContext,
+	): Promise<FxFetchResult> => {
+		const latest = await readFxSettings(deps.settings, context);
+		await deps.settings.set('fx', { ...latest, dailyFetch: { ...latest.dailyFetch, ...dailyFetch } }, context);
+		await deps.line?.(result, context);
+		return result;
+	};
 	try {
 		const rates = await deps.fx.getAllRatesFromINR();
-		const updated = applyFetchedRates(await deps.currencies.listAll(), rates, now);
-		for (const currency of updated) await deps.currencies.upsert(currency);
-		const latest = await readFxSettings(deps.settings);
-		await deps.settings.set('fx', {
-			...latest,
-			dailyFetch: { ...latest.dailyFetch, lastRunAt: at, lastError: null },
+		return await deps.transactions.withTransaction(async (context) => {
+			const updated = applyFetchedRates(await deps.currencies.listAll(context), rates, now);
+			for (const currency of updated) await deps.currencies.upsert(currency, context);
+			const result = { ok: true, updated: updated.map((c) => c.code), problem: null, at };
+			return note({ lastRunAt: at, lastError: null }, result, context);
 		});
-		return { ok: true, updated: updated.map((c) => c.code), problem: null, at };
 	} catch (error) {
 		const problem = (error instanceof Error ? error.message : String(error)).slice(0, 300);
-		const latest = await readFxSettings(deps.settings);
-		await deps.settings.set('fx', { ...latest, dailyFetch: { ...latest.dailyFetch, lastError: problem } });
-		return { ok: false, updated: [], problem, at };
+		return deps.transactions.withTransaction((context) =>
+			note({ lastError: problem }, { ok: false, updated: [], problem, at }, context),
+		);
 	}
 }
 

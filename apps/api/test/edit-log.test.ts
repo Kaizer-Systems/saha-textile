@@ -1,7 +1,8 @@
 import { ForbiddenException } from '@nestjs/common';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { DocumentLockAsksController, EditLogService } from '../src/ledger/edit-log';
+import { inSteps, STEP } from './steps';
 
 /** A document's edit log with its people, and "Ask them to release it" (accounts brief Q11, B5, B7). */
 
@@ -131,11 +132,14 @@ describe('who holds a document, and asking them to release it (B7)', () => {
 
 	function routes(current: typeof lock | null, asked = true) {
 		const { service, appended } = setup();
+		const askRelease = vi.fn(async (..._ask: unknown[]) => asked);
+		const append = vi.spyOn(service, 'append');
 		const controller = new DocumentLockAsksController(
-			{ get: async () => current, askRelease: async () => asked } as never,
+			{ get: async () => current, askRelease } as never,
 			service,
+			inSteps,
 		);
-		return { controller, appended };
+		return { controller, appended, askRelease, append };
 	}
 
 	it('says nobody holds it, or who does, showing a release asked only after they took it', async () => {
@@ -156,6 +160,8 @@ describe('who holds a document, and asking them to release it (B7)', () => {
 		const target = { documentType: 'creditNote', documentId: 'cn_1' };
 		expect(await held.controller.askRelease(target, { userId: 'adm_b' } as never)).toEqual({ asked: true });
 		expect(held.appended[0]).toMatchObject({ action: 'document.lock.ask_release', entityId: 'cn_1' });
+		// The ask and its line in one step.
+		expect([held.askRelease.mock.calls[0]?.at(-1), held.append.mock.calls[0]?.at(-1)]).toEqual([STEP, STEP]);
 		const free = routes(null, false);
 		expect(await free.controller.askRelease(target, { userId: 'adm_b' } as never)).toEqual({ asked: false });
 		expect(free.appended).toEqual([]);

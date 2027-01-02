@@ -1,4 +1,11 @@
-import type { GiftCardDraw, GiftCardPromoBack, Order, OrderPayment, RefundVoucher } from '@saha-textile/contracts';
+import type {
+	CreditNote,
+	GiftCardDraw,
+	GiftCardPromoBack,
+	Order,
+	OrderPayment,
+	RefundVoucher,
+} from '@saha-textile/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
 import { RefundVouchersService } from '../src/returns/refund-vouchers.service';
@@ -56,17 +63,32 @@ const order = (over: Partial<Order> = {}): Order =>
 		...over,
 	}) as Order;
 
-function setup(options: { order?: Order; giftCards?: boolean; payments?: OrderPayment[]; invoiced?: boolean } = {}) {
+function setup(
+	options: {
+		order?: Order;
+		giftCards?: boolean;
+		payments?: OrderPayment[];
+		/** The lines on an issued tax invoice, with or without the service that makes their credit notes. */
+		invoiced?: string[];
+		creditNotes?: boolean;
+		/** Credit notes the order has already. */
+		notes?: CreditNote[];
+	} = {},
+) {
 	const memory = new RefundMemory({ ...(options.order ?? order()) }, [...(options.payments ?? [online()])]);
+	memory.creditNotes.push(...(options.notes ?? []));
 	const giftCards = {
 		refundToCards: vi.fn(),
 		givePromoBack: vi.fn(
 			async (
 				from: Order,
 				sharePaise: number,
-				input: { key: string; reason: GiftCardPromoBack['reason']; by: string | null },
+				input: { key: string; reason: GiftCardPromoBack['reason']; by: string | null; valuePaise?: number },
 			) => ({
-				draws: (from.giftCardDiscounts ?? []).map((draw) => ({ ...draw, refundedINR: sharePaise / 100 })),
+				draws: (from.giftCardDiscounts ?? []).map((draw) => ({
+					...draw,
+					refundedINR: draw.refundedINR + sharePaise / 100,
+				})),
 				backs: [
 					{
 						drawLotId: 'lot_promo',
@@ -77,6 +99,7 @@ function setup(options: { order?: Order; giftCards?: boolean; payments?: OrderPa
 						ended: false,
 						lotId: 'gcl_new',
 						reason: input.reason,
+						valueINR: (input.valuePaise ?? 0) / 100,
 						on: '2026-12-23',
 						at: NOW.toISOString(),
 						by: input.by,
@@ -87,13 +110,20 @@ function setup(options: { order?: Order; giftCards?: boolean; payments?: OrderPa
 	};
 	const posted: unknown[] = [];
 	let n = 0;
+	const creditNotes = {
+		notSent: async () => ({ id: `cns_${++n}`, version: 1 }),
+		issue: async (id: string) => ({ id, number: 'CN/26-27/000004' }),
+		priceAdjustment: async () => ({ id: `cna_${++n}`, number: null }),
+	};
 	const service = new RefundVouchersService(
 		memory.adminOrders as never,
 		{ findById: async (id: string) => (id === memory.order.id ? memory.order : null) } as never,
 		memory.paymentStore as never,
 		{
 			listForOrder: async () =>
-				options.invoiced ? [{ id: 'ti_1', status: 'issued', lines: [{ lineId: 'b' }] }] : [],
+				options.invoiced
+					? [{ id: 'ti_1', status: 'issued', lines: options.invoiced.map((lineId) => ({ lineId })) }]
+					: [],
 		} as never,
 		memory.voucherStore as never,
 		{ list: async () => [] } as never,
@@ -106,7 +136,7 @@ function setup(options: { order?: Order; giftCards?: boolean; payments?: OrderPa
 			chart: async () => ({ ledgers: [], groups: [] }),
 		} as never,
 		{ append: async () => undefined } as never,
-		null as never,
+		(options.creditNotes === false ? null : creditNotes) as never,
 		{ move: async (input: unknown) => input } as never,
 		null as never,
 		null as never,
@@ -133,47 +163,107 @@ describe('B10-PROMO: Cancel and refund leaves the promotional money to the order
 	});
 });
 
-describe('B10-PROMO: Cancel pieces gives back the promotional share of the pieces not invoiced', () => {
-	it('measures them on the lines before the cancel; pieces on a tax invoice wait for their credit note', async () => {
-		const made = setup({ invoiced: true });
-		await made.service.cancelWaitingPieces(
-			'ord_1',
-			{
-				comment: null,
-				cancel: { reason: 'outOfStock', note: null },
-				revision: 3,
-				refund: { how: 'gateway' },
-				pieces: [
-					{ lineId: 'a', quantity: 1 },
-					{ lineId: 'b', quantity: 1 },
-				],
-			} as never,
-			actor,
-			NOW,
-		);
-		// One piece of line a cost ₹1,300 of the ₹3,250 the lines cost: 40% of the ₹1,750 out is ₹700; b is invoiced.
-		expect(made.giftCards.givePromoBack).toHaveBeenCalledWith(
+describe('B10-PROMO: Cancel pieces gives back the promotional share of every piece it cancels', () => {
+	const cancelOf = (...pieces: [lineId: string, quantity: number][]) =>
+		({
+			comment: null,
+			cancel: { reason: 'outOfStock', note: null },
+			revision: 3,
+			refund: { how: 'gateway' },
+			pieces: pieces.map(([lineId, quantity]) => ({ lineId, quantity })),
+		}) as never;
+
+	it('measures them on the lines before the cancel; pieces on a tax invoice get theirs named for their credit note', async () => {
+		const made = setup({ invoiced: ['b'] });
+		await made.service.cancelWaitingPieces('ord_1', cancelOf(['a', 1], ['b', 1]), actor, NOW);
+		// One piece of line a cost ₹1,300 of the ₹3,250 the lines cost: 40% of the ₹1,750 out is ₹700.
+		expect(made.giftCards.givePromoBack).toHaveBeenNthCalledWith(
+			1,
 			// The order as it was before the pieces went.
 			expect.objectContaining({ revision: 3, lines: order().lines }),
 			70_000,
-			{ key: 'order:ord_1:promo:pieces~3', reason: 'pieces_cancelled', by: 'adm_1' },
+			{ key: 'order:ord_1:promo:pieces~3', reason: 'pieces_cancelled', valuePaise: 130_000, by: 'adm_1' },
 			{},
 			NOW,
 		);
-		expect(made.current().promoBacks).toEqual([
-			expect.objectContaining({ reason: 'pieces_cancelled', amountINR: 700 }),
+		// The piece of line b cost ₹650: 20% of it is ₹350, out of the ₹1,050 then left.
+		expect(made.giftCards.givePromoBack).toHaveBeenNthCalledWith(
+			2,
+			expect.objectContaining({ lines: order().lines, giftCardDiscounts: [{ ...promo, refundedINR: 700 }] }),
+			35_000,
+			{
+				key: 'creditNote:cns_1:promo~0',
+				reason: 'pieces_cancelled',
+				document: { type: 'creditNote', id: 'cns_1', number: 'CN/26-27/000004' },
+				valuePaise: 65_000,
+				by: 'adm_1',
+			},
+			{},
+			NOW,
+		);
+		expect(made.current().promoBacks?.map(({ amountINR, valueINR }) => [amountINR, valueINR])).toEqual([
+			[700, 1_300],
+			[350, 650],
+		]);
+		expect(made.current().giftCardDiscounts).toEqual([{ ...promo, refundedINR: 1_050 }]);
+	});
+
+	it('names it for the draft note of a piece an older tax invoice billed while it was still kept for the order', async () => {
+		const [a, b] = order().lines;
+		const made = setup({ order: order({ lines: [a, { ...b, held: true }] as never }), invoiced: ['b'] });
+		await made.service.cancelWaitingPieces('ord_1', cancelOf(['b', 1]), actor, NOW);
+		expect(made.giftCards.givePromoBack).toHaveBeenCalledTimes(1);
+		expect(made.giftCards.givePromoBack.mock.calls[0]?.slice(1, 3)).toEqual([
+			35_000,
+			expect.objectContaining({
+				key: 'creditNote:cna_1:promo~0',
+				document: { type: 'creditNote', id: 'cna_1', number: null },
+			}),
 		]);
 	});
 
+	it('of two equal pieces gives ₹875 with each, whichever cancel takes it', async () => {
+		const line = { lineId: 'a', quantity: 2, lineTotalINR: 5_000, couponINR: 1_750 };
+		for (const invoiced of [undefined, ['a']]) {
+			const made = setup({ order: order({ lines: [line] as never }), invoiced });
+			await made.service.cancelWaitingPieces('ord_1', cancelOf(['a', 1]), actor, NOW);
+			expect(made.current().promoBacks?.map((back) => back.amountINR)).toEqual([875]);
+			// The next press is made on the order as the first one left it.
+			const { revision } = made.current();
+			const again = { ...(cancelOf(['a', 1]) as object), revision } as never;
+			await made.service.cancelWaitingPieces('ord_1', again, actor, NOW);
+			expect(made.current().promoBacks?.map((back) => back.amountINR)).toEqual([875, 875]);
+			expect(made.current().giftCardDiscounts).toEqual([{ ...promo, refundedINR: 1_750 }]);
+		}
+	});
+
+	it('the last two of three pieces take all that is left, also when one came back on a credit note before', async () => {
+		const line = { lineId: 'a', quantity: 3, lineTotalINR: 5_000, couponINR: 100, promoINR: 100 };
+		const returned = {
+			id: 'cn_1',
+			status: 'issued',
+			kind: 'goods_returned',
+			reason: 'Wrong colour',
+			returnId: 'ret_1',
+			shipmentId: null,
+			totalINR: 1_633,
+			refund: { status: 'paid' },
+			lines: [{ lineId: 'a', quantity: 1 }],
+		} as never;
+		const made = setup({
+			order: order({
+				lines: [line] as never,
+				// The returned piece had ₹33.33 of the ₹100; the other two have ₹66.67.
+				giftCardDiscounts: [{ ...promo, amountINR: 100, refundedINR: 33.33 }],
+			}),
+			notes: [returned],
+		});
+		await made.service.cancelWaitingPieces('ord_1', cancelOf(['a', 2]), actor, NOW);
+		expect(made.giftCards.givePromoBack.mock.calls.map(([, sharePaise]) => sharePaise)).toEqual([6_667]);
+		expect(made.current().giftCardDiscounts?.[0]?.refundedINR).toBe(100);
+	});
+
 	it('adds to what came back before, and gives nothing for pieces with no share or without the gift card service', async () => {
-		const pieces = (lineId: string) =>
-			({
-				comment: null,
-				cancel: { reason: 'outOfStock', note: null },
-				revision: 3,
-				refund: { how: 'gateway' },
-				pieces: [{ lineId, quantity: 1 }],
-			}) as never;
 		const earlier = {
 			drawLotId: 'lot_promo',
 			cardId: 'gc_promo',
@@ -192,14 +282,21 @@ describe('B10-PROMO: Cancel pieces gives back the promotional share of the piece
 			undoneAt: null,
 		};
 		const again = setup({ order: order({ promoBacks: [earlier] }) });
-		await again.service.cancelWaitingPieces('ord_1', pieces('a'), actor, NOW);
+		await again.service.cancelWaitingPieces('ord_1', cancelOf(['a', 1]), actor, NOW);
 		expect(again.current().promoBacks?.map((back) => back.lotId)).toEqual(['gcl_old', 'gcl_new']);
-		// Line b is on a tax invoice: its share waits for the credit note, so nothing goes back now.
-		const invoiced = setup({ invoiced: true });
-		await invoiced.service.cancelWaitingPieces('ord_1', pieces('b'), actor, NOW);
-		expect(invoiced.giftCards.givePromoBack).not.toHaveBeenCalled();
+		// With nothing that makes its credit note, a piece on a tax invoice still gets its share, for the order.
+		const noNotes = setup({ invoiced: ['b'], creditNotes: false });
+		await noNotes.service.cancelWaitingPieces('ord_1', cancelOf(['b', 1]), actor, NOW);
+		expect(noNotes.giftCards.givePromoBack.mock.calls[0]?.slice(1, 3)).toEqual([
+			35_000,
+			expect.objectContaining({ key: 'order:ord_1:promo:pieces~3' }),
+		]);
+		const free = { lineId: 'c', quantity: 1, lineTotalINR: 0, couponINR: 0 };
+		const nothing = setup({ order: order({ lines: [...order().lines, free] as never }) });
+		await nothing.service.cancelWaitingPieces('ord_1', cancelOf(['c', 1]), actor, NOW);
+		expect(nothing.giftCards.givePromoBack).not.toHaveBeenCalled();
 		const noService = setup({ giftCards: false });
-		await noService.service.cancelWaitingPieces('ord_1', pieces('a'), actor, NOW);
+		await noService.service.cancelWaitingPieces('ord_1', cancelOf(['a', 1]), actor, NOW);
 		expect(noService.current().promoBacks).toBeUndefined();
 		expect(noService.current().giftCardDiscounts).toEqual([promo]);
 	});

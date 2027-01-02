@@ -114,6 +114,13 @@ describe('each payment’s own way back and the choices under Change', () => {
 		expect(ledgerOf({ how: 'cash', ledgerId: '' }, { cash: [], bank: [] })).toBe('');
 	});
 
+	it('never pays from a picked ledger that is not offered: another location’s cash box, a bank for cash (R4-18)', () => {
+		const ledgers = { cash: [{ id: 'led_till' }], bank: [{ id: 'led_hdfc' }] };
+		expect(ledgerOf({ how: 'cash', ledgerId: 'led_other_till' }, ledgers)).toBe('led_till');
+		expect(ledgerOf({ how: 'cash', ledgerId: 'led_hdfc' }, ledgers)).toBe('led_till');
+		expect(ledgerOf({ how: 'cash', ledgerId: 'led_other_till' }, { cash: [], bank: ledgers.bank })).toBe('');
+	});
+
 	it('sends each way with what it needs, or nothing while it is missing', () => {
 		const ledgers = { cash: [{ id: 'led_cash' }], bank: [{ id: 'led_hdfc' }] };
 		const write = (patch: object) => wayWrite({ ...ownChoice('gateway'), ...patch }, ledgers);

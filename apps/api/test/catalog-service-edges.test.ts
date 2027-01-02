@@ -15,6 +15,7 @@ import { LegacyAddressesService } from '../src/catalog/legacy-addresses.service'
 import { StockAlertsController } from '../src/catalog/stock-alerts.controller';
 import { StorefrontCatalogController } from '../src/catalog/storefront-catalog.controller';
 import { clusterHarness } from './cluster-harness';
+import { changeThrough } from './change-through';
 
 type Row = z.output<typeof Product>;
 type VariantRow = z.output<typeof ProductVariant>;
@@ -80,6 +81,8 @@ const form = (overrides: Record<string, unknown> = {}) =>
 		...overrides,
 	}) as never;
 
+const STEP = { step: 1 } as never;
+
 interface Options {
 	row?: Row | null;
 	rows?: VariantRow[];
@@ -90,6 +93,7 @@ interface Options {
 	redirects?: unknown[];
 	assets?: unknown[];
 	outbox?: unknown;
+	attributes?: unknown;
 }
 
 const build = (options: Options = {}) => {
@@ -101,16 +105,21 @@ const build = (options: Options = {}) => {
 		targetPath?: string;
 		statusCode: number;
 	}>;
+	const save = vi.fn(async (saved: unknown) => saved);
 	const products = {
 		findById: vi.fn(async (id: string) => (row && id === row.id ? row : null)),
 		findBySlug: vi.fn(async (slug: string) => (row && slug === row.slug ? row : (options.taken ?? null))),
 		list: vi.fn(async () => ({ items: row ? [row] : [], total: row ? 1 : 0, page: 1, pageSize: 20 })),
-		save: vi.fn(async (saved: unknown) => saved),
+		save,
+		change: changeThrough(save),
+		leaveCollection: vi.fn(async () => {}),
+		followReplacements: vi.fn(async () => {}),
 		usingAddonTemplate: vi.fn(async () => ({ count: 0, skus: [] as string[] })),
 	};
 	const categories = {
 		tree: vi.fn(async () => TREE as unknown[]),
 		findBySlug: vi.fn(async (slug: string) => (slug === 'silk' ? { id: 'c1' } : null)),
+		hold: vi.fn(async (ids: readonly string[]) => [...ids]),
 		findById: vi.fn(async (id: string) => (id === 'c1' ? { name: { en: 'Silk', bn: 'সিল্ক' } } : null)),
 	};
 	const variants = {
@@ -133,6 +142,7 @@ const build = (options: Options = {}) => {
 	};
 	const addons = {
 		list: vi.fn(async () => ['template']),
+		findByCode: vi.fn(async (): Promise<unknown> => null),
 		save: vi.fn(async (saved: unknown) => saved),
 		remove: vi.fn(async () => {}),
 	};
@@ -168,7 +178,7 @@ const build = (options: Options = {}) => {
 				storage as never,
 				search as never,
 				stockAlerts as never,
-				undefined,
+				options.attributes as never,
 				undefined,
 				(options as { faqs?: unknown }).faqs as never,
 				undefined,
@@ -224,21 +234,50 @@ describe('reads', () => {
 });
 
 describe('redirects', () => {
-	const row = { sourcePath: '/Old/', statusCode: 301, targetPath: '/en/new', reason: 'legacy_woo' } as never;
+	const SAVED = '2027-01-01T04:30:00.000Z';
+	const typed = { sourcePath: '/Old/', statusCode: 301, targetPath: '/en/new' } as const;
+	const row = { ...typed, expectedUpdatedAt: null };
 
 	it('saves by normalised source, audits, and keeps an edit on the same row', async () => {
 		const { service, audit, redirects } = build({
-			redirects: [{ id: 'redir_1', sourcePath: '/old', statusCode: 410 }],
+			redirects: [{ id: 'redir_1', sourcePath: '/old', statusCode: 410, updatedAt: SAVED }],
 		});
-		const saved = await service.saveRedirect(row, 'a1');
+		const saved = await service.saveRedirect({ ...typed, expectedUpdatedAt: SAVED }, 'a1');
 		expect(saved).toMatchObject({ id: 'redir_1', sourcePath: '/old' });
 		expect(redirects.save).toHaveBeenCalledTimes(1);
 		expect(actions(audit)).toEqual(['catalog.redirect.save']);
 	});
 
+	it('refuses one made from an older copy, a new one for an address that has one, and one whose row is gone', async () => {
+		const older = { response: { issues: [{ code: 'stale_revision', path: 'expectedUpdatedAt' }] } };
+		const kept = build({ redirects: [{ id: 'redir_1', sourcePath: '/old', statusCode: 410, updatedAt: SAVED }] });
+		for (const expectedUpdatedAt of ['2026-12-31T00:00:00.000Z', null])
+			await expect(kept.service.saveRedirect({ ...typed, expectedUpdatedAt })).rejects.toMatchObject(older);
+		const gone = build();
+		await expect(gone.service.saveRedirect({ ...typed, expectedUpdatedAt: SAVED })).rejects.toMatchObject(older);
+		expect([kept, gone].map(({ redirects }) => redirects.save.mock.calls.length)).toEqual([0, 0]);
+	});
+
+	it('keeps what a row was written for, whatever a request written by hand says; one typed by a person is manual', async () => {
+		const own = { reason: 'slug_change', entityType: 'product', entityId: 'prd_1' } as const;
+		const { service } = build({
+			redirects: [{ id: 'redir_1', sourcePath: '/old', statusCode: 410, updatedAt: SAVED, ...own }],
+		});
+		const byHand = { ...typed, reason: 'category_move', entityType: 'category', entityId: 'cat_1' };
+		expect(await service.saveRedirect({ ...byHand, expectedUpdatedAt: SAVED })).toMatchObject({
+			id: 'redir_1',
+			targetPath: '/en/new',
+			...own,
+		});
+		const added = await service.saveRedirect({ ...byHand, sourcePath: '/other', expectedUpdatedAt: null });
+		expect(added).toMatchObject({ sourcePath: '/other', reason: 'manual' });
+		expect([added.entityType, added.entityId]).toEqual([undefined, undefined]);
+	});
+
 	it('records a row with no target', async () => {
 		const { service, audit } = build();
-		await service.saveRedirect({ sourcePath: '/gone', statusCode: 410, reason: 'legacy_woo' } as never);
+		const gone = { sourcePath: '/gone', statusCode: 410, expectedUpdatedAt: null } as const;
+		await service.saveRedirect(gone);
 		const entry = audit.append.mock.calls[0]?.[0 as never] as unknown as {
 			metadata: { targetPath: unknown };
 			actorUserId: unknown;
@@ -278,10 +317,45 @@ describe('redirects', () => {
 		expect(await service.listRedirects()).toHaveLength(1);
 	});
 
+	it('goes when Show on shop puts the product of its address there, and one typed by hand is named in the edit log', async () => {
+		const { service, redirects, audit } = build({
+			row: product({ showOnShop: false }),
+			redirects: [
+				{ id: 'r1', sourcePath: '/product/red-saree', statusCode: 302, targetPath: '/sale', reason: 'manual' },
+			],
+		});
+		await service.updateMerchandising('red-saree', form({ showOnShop: true }), 'a1');
+		expect(redirects.remove).toHaveBeenCalledExactlyOnceWith('/product/red-saree', undefined);
+		expect(redirects.save).not.toHaveBeenCalled();
+		const lines = audit.append.mock.calls.map((call: unknown[]) => call[0]);
+		expect(lines).toContainEqual(
+			expect.objectContaining({
+				action: 'catalog.redirect.remove',
+				entityId: '/product/red-saree',
+				metadata: expect.objectContaining({ targetPath: '/sale', because: 'page_live' }),
+			}),
+		);
+	});
+
+	it('is left from the old address of a product that is not on the shop, and its new one keeps its own', async () => {
+		const { service, stored, redirects } = build({
+			row: product({ status: 'disabled' }),
+			redirects: [
+				{ id: 'r1', sourcePath: '/product/blue', statusCode: 302, targetPath: '/sale', reason: 'manual' },
+			],
+		});
+		await service.updateMerchandising('red-saree', form({ status: 'disabled', slug: 'blue' }), 'a1');
+		expect(redirects.remove).not.toHaveBeenCalled();
+		expect(stored.map(({ sourcePath, targetPath }) => [sourcePath, targetPath])).toEqual([
+			['/product/blue', '/sale'],
+			['/product/red-saree', '/product/blue'],
+		]);
+	});
+
 	it('removes a row', async () => {
 		const { service, redirects, audit } = build();
 		await service.removeRedirect('/old', 'a1');
-		expect(redirects.remove).toHaveBeenCalledWith('/old');
+		expect(redirects.remove).toHaveBeenCalledWith('/old', undefined);
 		expect(actions(audit)).toEqual(['catalog.redirect.remove']);
 	});
 });
@@ -304,6 +378,23 @@ describe('discontinue', () => {
 		expect(transactions.withTransaction).toHaveBeenCalledTimes(1);
 	});
 
+	it('ends the address the product has by then, and finds nothing when it was deleted since it was read', async () => {
+		const renamed = build();
+		renamed.products.change.mockImplementationOnce(async (_before, after) => ({
+			...(after as Row),
+			slug: 'crimson-saree',
+		}));
+		expect(await renamed.service.discontinue('red-saree', null)).toMatchObject({ slug: 'crimson-saree' });
+		expect(renamed.stored[0]).toMatchObject({ sourcePath: '/product/crimson-saree', statusCode: 410 });
+		const deleted = build();
+		deleted.products.change.mockResolvedValueOnce(null);
+		await expect(deleted.service.discontinue('red-saree', null)).rejects.toMatchObject({
+			status: 404,
+			response: { issues: [{ code: 'product_not_found' }] },
+		});
+		expect([deleted.stored, deleted.audit.append.mock.calls]).toEqual([[], []]);
+	});
+
 	it('writes a 301 to a live product', async () => {
 		const { service } = build({ taken: product({ id: 'prd_2', slug: 'blue' }) });
 		expect(await service.discontinue('red-saree', '/product/blue')).toMatchObject({
@@ -321,6 +412,58 @@ describe('discontinue', () => {
 		});
 	});
 
+	it('holds the collection in its step, and refuses one that was deleted meanwhile', async () => {
+		const { service, categories, transactions } = build({ placement: { id: 'plc', categoryId: 'c1' } });
+		transactions.withTransaction.mockImplementation((work: (context?: unknown) => Promise<void>) => work(STEP));
+		await service.discontinue('red-saree', '/collections/silk');
+		expect(categories.hold).toHaveBeenCalledExactlyOnceWith(['c1'], STEP);
+		categories.hold.mockResolvedValueOnce([]);
+		await expect(service.discontinue('red-saree', '/collections/silk')).rejects.toMatchObject({
+			response: { issues: [{ code: 'replacement_not_live' }] },
+		});
+	});
+
+	it('stands as with no replacement once the collection its visitors go to is deleted, as every old address does', async () => {
+		const row = (sourcePath: string, targetPath: string | undefined, over: object = {}) => ({
+			id: sourcePath,
+			sourcePath,
+			statusCode: targetPath ? 301 : 410,
+			targetPath,
+			reason: 'discontinued',
+			entityType: 'product',
+			entityId: 'prd_1',
+			...over,
+		});
+		const { service, products, redirects } = build({
+			redirects: [
+				row('/product/red-saree', '/collections/silk'),
+				// An earlier address of it, one of no product known, one sent somewhere else, one typed, and the
+				// address the collection had before it was renamed.
+				row('/product/older', '/collections/home/silk'),
+				row('/product/unknown', '/collections/silk', { entityId: undefined }),
+				row('/product/blue', '/collections/tant'),
+				row('/product/over', undefined),
+				row('/typed', '/collections/silk', { entityType: undefined }),
+				row('/collections/old-silk', '/collections/silk', { entityType: 'category', entityId: 'c1' }),
+			],
+		});
+		await service.leaveCollections(['/collections/silk', '/collections/home/silk'], STEP);
+		expect(redirects.save.mock.calls).toEqual([
+			[{ ...row('/product/red-saree', undefined), targetPath: undefined }, STEP],
+			[{ ...row('/product/older', undefined), targetPath: undefined }, STEP],
+			[{ ...row('/product/unknown', undefined, { entityId: undefined }), targetPath: undefined }, STEP],
+			[{ ...row('/typed', undefined, { entityType: undefined }), targetPath: undefined }, STEP],
+			[
+				{
+					...row('/collections/old-silk', undefined, { entityType: 'category', entityId: 'c1' }),
+					targetPath: undefined,
+				},
+				STEP,
+			],
+		]);
+		expect(products.leaveCollection).toHaveBeenCalledExactlyOnceWith(['prd_1', 'prd_1'], STEP);
+	});
+
 	it.each([
 		['itself', '/product/red-saree'],
 		['a missing product', '/product/none'],
@@ -328,7 +471,9 @@ describe('discontinue', () => {
 		['a missing collection', '/collections/none'],
 		['anything else', '/about'],
 	])('refuses %s as a replacement', async (_label, path) => {
-		await expect(build().service.discontinue('red-saree', path)).rejects.toThrow('live product or collection');
+		await expect(build().service.discontinue('red-saree', path)).rejects.toMatchObject({
+			response: { issues: [{ code: 'replacement_not_live' }] },
+		});
 	});
 
 	it('refuses a collection when placements are not wired in', async () => {
@@ -374,6 +519,53 @@ describe('admin list and detail', () => {
 		const row = product({ media: { gallery: ['m1', 'gone'], compound: [], altOverrides: {} } });
 		const detail = await build({ row, rows: [variant()], assets: [asset] }).service.adminDetail('red-saree');
 		expect(detail.images).toMatchObject([{ assetId: 'm1', url: 'https://cdn.test/k' }]);
+	});
+
+	it('names a switched-off variant by its value, also when the product or the attribute has it no more', async () => {
+		const term = (code: string, en: string) => ({ code, label: { en }, slug: code });
+		const row = product({
+			type: 'variable',
+			optionGroups: [
+				{
+					attributeCode: 'color',
+					label: { en: 'Colour' },
+					semanticRole: 'variation_axis',
+					displayStyle: 'rectangle',
+					terms: [{ code: 'red', label: { en: 'Crimson' } }],
+				},
+			],
+		});
+		const colour = (termCode: string, status = 'disabled') =>
+			variant({
+				id: termCode,
+				sku: termCode,
+				status,
+				optionSelections: [{ attributeCode: 'color', termCode }],
+				optionSelectionHash: `color:${termCode}`,
+				isBaseVariant: false,
+			});
+		const rows = [colour('red', 'live'), colour('blue'), colour('maroon')];
+		const attributes = {
+			findByCode: vi.fn(async (code: string) => ({ code, terms: [term('red', 'Red'), term('blue', 'Blue')] })),
+		};
+		const named = async (options: Options) =>
+			(await build({ row, ...options }).service.adminDetail('red-saree')).variants.map((one) => one.label);
+
+		expect(await named({ rows, attributes })).toEqual(['Crimson', 'Blue', 'maroon']);
+		// One look for the attribute, however many of its values are gone; none while the product has them all.
+		expect(attributes.findByCode.mock.calls).toEqual([['color']]);
+		expect(await named({ rows: rows.slice(0, 1), attributes })).toEqual(['Crimson']);
+		expect(attributes.findByCode).toHaveBeenCalledTimes(1);
+		// Nothing to ask.
+		expect(await named({ rows })).toEqual(['Crimson', 'Red saree', 'Red saree']);
+	});
+
+	it('calls the one variant of a product without options by the product’s name', async () => {
+		const base = variant({ optionSelections: [{ attributeCode: 'base', termCode: 'base' }] });
+		const attributes = { findByCode: vi.fn(async () => null) };
+		const detail = await build({ rows: [base], attributes }).service.adminDetail('red-saree');
+		expect(detail.variants.map((one) => one.label)).toEqual(['Red saree']);
+		expect(attributes.findByCode).toHaveBeenCalledWith('base');
 	});
 
 	it('gives the form the FAQ switch and the product’s own questions', async () => {
@@ -504,16 +696,29 @@ describe('saving the product form', () => {
 	it('refuses a discontinued product', async () => {
 		await expect(
 			build({ row: product({ status: 'discontinued' }) }).service.updateMerchandising('red-saree', form()),
-		).rejects.toThrow('discontinued');
+		).rejects.toMatchObject({ response: { issues: [{ code: 'product_discontinued' }] } });
+	});
+
+	it('judges the form again when the product was taken off or discontinued while it was saved', async () => {
+		const { service, products, variants, audit } = build();
+		products.change.mockImplementationOnce(async () => {
+			products.findById.mockResolvedValue(product({ status: 'discontinued' }));
+			return null;
+		});
+		await expect(service.updateMerchandising('red-saree', form())).rejects.toMatchObject({
+			response: { issues: [{ code: 'product_discontinued' }] },
+		});
+		expect(products.change.mock.calls[0]?.[2]).toMatchObject({ while: { status: 'live' } });
+		expect([variants.save.mock.calls, audit.append.mock.calls]).toEqual([[], []]);
 	});
 
 	it('keeps a published SKU, on the product and on a variant', async () => {
-		await expect(build().service.updateMerchandising('red-saree', form({ sku: 'NEW' }))).rejects.toThrow(
-			'keeps its SKU',
-		);
+		await expect(build().service.updateMerchandising('red-saree', form({ sku: 'NEW' }))).rejects.toMatchObject({
+			response: { issues: [{ code: 'published_sku_kept' }] },
+		});
 		await expect(
 			build().service.updateMerchandising('red-saree', form({ variants: [write({ sku: 'NEW' })] })),
-		).rejects.toThrow('A published variant keeps its SKU');
+		).rejects.toMatchObject({ response: { issues: [{ code: 'published_sku_kept' }] } });
 	});
 
 	it('lets a draft change its SKUs', async () => {
@@ -531,7 +736,7 @@ describe('saving the product form', () => {
 	it('refuses an unknown variant', async () => {
 		await expect(
 			build().service.updateMerchandising('red-saree', form({ variants: [write({ id: 'nope' })] })),
-		).rejects.toThrow('Unknown variant');
+		).rejects.toMatchObject({ response: { issues: [{ code: 'variant_not_found' }] } });
 	});
 
 	it('writes prices, stock, shipping and tax', async () => {
@@ -673,7 +878,7 @@ describe('saving the product form', () => {
 				'red-saree',
 				form({ slug: 'crimson' }),
 			),
-		).rejects.toThrow('already taken');
+		).rejects.toMatchObject({ response: { issues: [{ code: 'web_address_taken' }] } });
 	});
 
 	it('gives search the names of its categories', async () => {
@@ -685,12 +890,16 @@ describe('saving the product form', () => {
 	});
 
 	it('re-indexes many products at once, leaving out those not on the shop', async () => {
-		const { service, search } = build();
-		const count = await service.syncSearchMany([
-			product({ id: 'prd_1', status: 'live' }),
-			product({ id: 'prd_2', status: 'draft' }),
-		]);
-		expect(count).toBe(1);
+		const { service, search, products } = build();
+		const both = [product({ id: 'prd_1', status: 'live' }), product({ id: 'prd_2', status: 'draft' })];
+		products.list.mockResolvedValueOnce({ items: both, total: 2, page: 1, pageSize: 2 });
+		await service.searchNow(['prd_1', 'prd_2', 'prd_1']);
+		expect(products.list).toHaveBeenLastCalledWith({
+			audience: 'admin',
+			ids: ['prd_1', 'prd_2'],
+			page: 1,
+			pageSize: 2,
+		});
 		expect(search.indexProducts).toHaveBeenLastCalledWith([
 			expect.objectContaining({ product: expect.objectContaining({ id: 'prd_1' }) }),
 		]);
@@ -703,14 +912,28 @@ describe('saving the product form', () => {
 			markDone: vi.fn(async () => {}),
 			markFailed: vi.fn(async () => {}),
 		});
+		/** What the database answers when the products are read again. */
+		const shelf = (...items: Row[]) => ({ items, total: items.length, page: 1, pageSize: 20 });
+
+		it('asks for each product once, and for nothing where there is no queue', async () => {
+			const outbox = queue();
+			await build({ outbox }).service.askForSearch(['prd_1', 'prd_2', 'prd_1']);
+			expect(outbox.request.mock.calls).toEqual([[['prd_1', 'prd_2'], expect.any(Date)]]);
+			await expect(build().service.askForSearch(['prd_1'])).resolves.toBeUndefined();
+		});
 
 		it('queues inside the save transaction, then sends and marks the change done', async () => {
 			const outbox = queue();
-			const { service, search, transactions } = build({ outbox });
+			const { service, search, transactions, products } = build({ outbox });
+			// What is saved is what is read back.
+			products.save.mockImplementation(async (saved) => {
+				products.list.mockResolvedValue(shelf(saved as Row));
+				return saved;
+			});
 			await service.updateMerchandising('red-saree', form());
 			expect(transactions.withTransaction).toHaveBeenCalled();
 			// In the transaction with the sets that hold it; then its own entry, sent at once.
-			expect(outbox.requestStockMoved.mock.calls).toEqual([[['prd_1'], expect.any(Date)]]);
+			expect(outbox.requestStockMoved.mock.calls).toEqual([[['prd_1'], expect.any(Date), undefined, []]]);
 			expect(outbox.request).toHaveBeenCalledTimes(1);
 			expect(search.indexProducts).toHaveBeenCalled();
 			expect(outbox.markDone).toHaveBeenCalledWith(
@@ -721,13 +944,51 @@ describe('saving the product form', () => {
 			expect(search.removeProduct).toHaveBeenCalledWith('prd_1');
 		});
 
-		it('removes products not on the shop, and loads one it was not given', async () => {
+		it('sends a product as it stands by then, not as the save that asks for it had it', async () => {
+			const { service, search, products } = build({ outbox: queue() });
+			products.list.mockResolvedValueOnce(shelf(product({ title: { en: 'Crimson saree' } })));
+			await service.syncSearch(product());
+			expect(products.list).toHaveBeenLastCalledWith({
+				audience: 'admin',
+				ids: ['prd_1'],
+				page: 1,
+				pageSize: 1,
+			});
+			expect(search.indexProducts).toHaveBeenLastCalledWith([
+				expect.objectContaining({ product: expect.objectContaining({ title: { en: 'Crimson saree' } }) }),
+			]);
+			// Somebody took it off the shop a moment after the save.
+			products.list.mockResolvedValueOnce(shelf(product({ status: 'disabled' })));
+			await service.syncSearch(product());
+			expect(search.indexProducts).toHaveBeenCalledTimes(1);
+			expect(search.removeProduct).toHaveBeenCalledWith('prd_1');
+		});
+
+		it('removes products not on the shop, and one that is gone', async () => {
 			const outbox = queue();
-			const { service, search } = build({ outbox });
-			const count = await service.syncSearchMany([product({ id: 'prd_2', status: 'draft' })]);
-			expect(count).toBe(0);
+			const { service, search, products } = build({ outbox });
+			products.list.mockResolvedValueOnce(shelf(product({ id: 'prd_2', status: 'draft' })));
+			await service.searchNow(['prd_2']);
 			expect(search.removeProduct).toHaveBeenCalledWith('prd_2');
-			await expect(service.syncSearchMany([])).resolves.toBe(0);
+			await service.syncSearch(product({ id: 'prd_gone' }));
+			expect(search.removeProduct).toHaveBeenLastCalledWith('prd_gone');
+			outbox.request.mockClear();
+			await service.searchNow([]);
+			expect(outbox.request).not.toHaveBeenCalled();
+		});
+
+		it('reads and sends the first few hundred of a large ask, and leaves the rest to the worker', async () => {
+			const outbox = queue();
+			const { service, search, products } = build({ outbox });
+			const ids = Array.from({ length: 30_000 }, (_, at) => `prd_${at}`);
+			products.list.mockClear();
+			products.list.mockResolvedValueOnce(shelf(product({ id: 'prd_0' })));
+			await service.searchNow(ids);
+			expect(products.list.mock.calls).toEqual([
+				[{ audience: 'admin', ids: ids.slice(0, 200), page: 1, pageSize: 200 }],
+			]);
+			expect(outbox.request.mock.calls).toEqual([[ids.slice(0, 200), expect.any(Date)]]);
+			expect(search.indexProducts).toHaveBeenCalledTimes(1);
 		});
 
 		it('leaves a change waiting when search is down, and never fails the save', async () => {
@@ -787,7 +1048,9 @@ describe('saving the product form', () => {
 describe('stock alerts', () => {
 	it('needs a signed-in customer and a real variant', async () => {
 		await expect(build().service.requestStockAlert('red-saree', 'V1', null)).rejects.toThrow('Sign in');
-		await expect(build().service.requestStockAlert('red-saree', 'NOPE', 'c1')).rejects.toThrow('Variant not found');
+		await expect(build().service.requestStockAlert('red-saree', 'NOPE', 'c1')).rejects.toMatchObject({
+			response: { issues: [{ code: 'variant_not_found' }] },
+		});
 	});
 
 	it('saves the request, and still answers with no store', async () => {
@@ -805,12 +1068,30 @@ describe('add-on templates', () => {
 		const { service, audit, addons } = build();
 		expect(await service.listAddonTemplates()).toEqual(['template']);
 		await service.saveAddonTemplate(
-			{ code: 'fall', label: { en: 'Fall' }, priceINR: 1, fields: [], sizeGuide: [] },
+			{ code: 'fall', label: { en: 'Fall' }, priceINR: 1, fields: [], sizeGuide: [], expectedUpdatedAt: null },
 			'a1',
 		);
+		expect(addons.save).toHaveBeenCalledExactlyOnceWith({
+			...{ code: 'fall', label: { en: 'Fall' }, priceINR: 1 },
+			...{ fields: [], sizeGuide: [] },
+		});
 		await service.removeAddonTemplate('fall');
 		expect(addons.remove).toHaveBeenCalledWith('fall');
 		expect(actions(audit)).toEqual(['catalog.addon-template.save', 'catalog.addon-template.remove']);
+	});
+
+	it('refuses one made from an older copy, and a new one under a code that is taken', async () => {
+		const { service, addons } = build();
+		const row = { code: 'fall', label: { en: 'Fall' }, priceINR: 1, fields: [], sizeGuide: [] };
+		const saved = '2027-01-01T04:30:00.000Z';
+		addons.findByCode.mockResolvedValue({ ...row, updatedAt: saved });
+		for (const expectedUpdatedAt of ['2026-12-31T00:00:00.000Z', null])
+			await expect(service.saveAddonTemplate({ ...row, expectedUpdatedAt })).rejects.toMatchObject({
+				response: { issues: [{ code: 'stale_revision', path: 'expectedUpdatedAt' }] },
+			});
+		expect(addons.save).not.toHaveBeenCalled();
+		await service.saveAddonTemplate({ ...row, priceINR: 2, expectedUpdatedAt: saved });
+		expect(addons.save).toHaveBeenCalledExactlyOnceWith({ ...row, priceINR: 2 });
 	});
 
 	it('keeps a template that products still use, and says how many (B-18)', async () => {
@@ -829,7 +1110,10 @@ describe('add-on templates', () => {
 		const { service } = build({ bare: true });
 		expect(await service.listAddonTemplates()).toEqual([]);
 		await expect(
-			service.saveAddonTemplate({ code: 'x', label: { en: 'X' }, priceINR: 1, fields: [], sizeGuide: [] }),
+			service.saveAddonTemplate({
+				...{ code: 'x', label: { en: 'X' }, priceINR: 1 },
+				...{ fields: [], sizeGuide: [], expectedUpdatedAt: null },
+			}),
 		).rejects.toBeInstanceOf(NotFoundException);
 		await expect(service.removeAddonTemplate('x')).rejects.toBeInstanceOf(NotFoundException);
 	});
@@ -994,17 +1278,16 @@ describe('catalogue controllers', () => {
 			placement: vi.fn(async () => 'placement'),
 			cardsForSlugs: vi.fn(async () => 'cards'),
 			seoRoute: vi.fn(async () => 'route'),
-			sitemapPaths: vi.fn(async () => ['/en/']),
 			livePaths: vi.fn(async () => 'paths'),
 			slugForCode: vi.fn(async (code: string) => (code === 'KATA-1001' ? 'red-saree' : null)),
 		};
 		const recent = { list: vi.fn(async () => 'recent') };
-		const blog = { sitemapPaths: vi.fn(async () => ['/en/blog/real-banarasi']) };
+		const addresses = { part: vi.fn(async (part: number) => ({ paths: ['/en/'], parts: part })) };
 		const share = { get: vi.fn(async () => 'share settings') };
 		const controller = new StorefrontCatalogController(
 			catalog as never,
 			recent as never,
-			blog as never,
+			addresses as never,
 			share as never,
 			new LegacyAddressesService({} as never, catalog as never),
 		);
@@ -1018,7 +1301,7 @@ describe('catalogue controllers', () => {
 		expect(catalog.cardsForSlugs).toHaveBeenLastCalledWith([]);
 		expect(await controller.recent()).toBe('recent');
 		expect(await controller.seoRoute({ path: '/x', locale: 'en' } as never)).toEqual({ route: 'route' });
-		expect(await controller.sitemap()).toEqual({ paths: ['/en/', '/en/blog/real-banarasi'] });
+		expect(await controller.sitemap({ part: 2 })).toEqual({ paths: ['/en/'], parts: 2 });
 		expect(await controller.livePaths()).toBe('paths');
 		expect(await controller.byCode('KATA-1001')).toEqual({ slug: 'red-saree' });
 		expect(await controller.shareSettings()).toBe('share settings');
@@ -1061,7 +1344,7 @@ describe('Trending in every API copy', () => {
 			Object.assign(kept.service, { signals: a.signals });
 			await kept.service.updateMerchandising('red-saree', form());
 			expect(a.records.versionsOf.get(TRENDING_TOPIC)).toBeUndefined();
-			// Switching it off, or discontinuing it, raises the change record copy B follows.
+			// Switching it off, discontinuing it or taking it off the shop raises the change record copy B follows.
 			await kept.service.updateMerchandising('red-saree', form({ status: 'disabled' }));
 			expect(a.records.versionsOf.get(TRENDING_TOPIC)).toBe(1);
 			await vi.waitFor(async () => {
@@ -1072,6 +1355,10 @@ describe('Trending in every API copy', () => {
 			Object.assign(gone.service, { signals: a.signals });
 			await gone.service.discontinue('red-saree', null, 'a1');
 			expect(a.records.versionsOf.get(TRENDING_TOPIC)).toBe(2);
+			const off = build();
+			Object.assign(off.service, { signals: a.signals });
+			await off.service.takeOff(product(), 'a1');
+			expect(a.records.versionsOf.get(TRENDING_TOPIC)).toBe(3);
 		} finally {
 			await Promise.all([a.signals.stop(), b.signals.stop()]);
 		}

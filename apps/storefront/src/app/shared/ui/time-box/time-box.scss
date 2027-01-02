@@ -1,0 +1,18 @@
+// The time stands beside the day as its pair: the full width of its place and the day box's ground, in both modes.
+app-time-box .custom-select {
+	.select2-container--default .select2-selection--single {
+		width: 100% !important;
+		background: var(--st-surface-soft) !important;
+		text-align: start;
+	}
+
+	// The library scrolls to the chosen time while the list is still shut and has no width: a line that wraps there, or that
+	// is still growing, is not as high as it will be, and the list opened at another time.
+	.select2-results__options li {
+		transition: none;
+	}
+
+	.select2-container-dropdown:not(.select2-container--open) .select2-results__option {
+		white-space: nowrap;
+	}
+}

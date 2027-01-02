@@ -15,6 +15,12 @@ export interface ReasonAsk {
 	params?: Record<string, unknown>;
 	label: string;
 	help?: string;
+	/** The reason may be left empty (`act` is then handed ''); what is typed still has the shortest length. */
+	optional?: boolean;
+	/** The shortest reason this one takes, where the API asks for more than `MIN_REASON`. */
+	least?: number;
+	/** The body is a warning, in the pop-up's own yellow box. */
+	warns?: boolean;
 	confirm: string;
 	/** `btn-danger` for a refusal or a write-off, `btn-theme` otherwise. */
 	confirmClass?: string;
@@ -32,8 +38,8 @@ export const MIN_REASON = 3;
 
 /**
  * A form popup that asks why (theme-modal): closing an order short, cancelling it, voiding an
- * entry, rejecting a write-off (i05b), reversing a payment. The reason is required and goes into
- * the audit log word for word.
+ * entry, rejecting a write-off (i05b), reversing a payment. The reason is required, unless the
+ * caller says it may be left out, and goes into the audit log word for word.
  */
 @Component({
 	selector: 'app-reason-popup',
@@ -56,10 +62,14 @@ export class ReasonPopup {
 	}
 
 	canConfirm(): boolean {
+		const ask = this.ask();
+		if (!ask) return false;
+		const typed = this.reason().trim().length;
+		const { least = MIN_REASON, optional = false } = ask;
 		return (
-			this.reason().trim().length >= MIN_REASON &&
+			(typed >= least || (typed === 0 && optional)) &&
 			!this.busy() &&
-			this.ask()?.day?.value() !== '' &&
+			ask.day?.value() !== '' &&
 			!this.dayBox()?.invalid()
 		);
 	}

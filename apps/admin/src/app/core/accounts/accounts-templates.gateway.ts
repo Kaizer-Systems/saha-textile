@@ -14,6 +14,7 @@ import type {
 	TemplateDraftWrite,
 	TemplateLibraryRow,
 	TemplateNew,
+	TemplatePublished,
 	TemplatesOpen,
 	TemplateUpdate,
 } from '@saha-textile/contracts';
@@ -60,8 +61,9 @@ export class AccountsTemplatesGateway {
 	changes(code: string): Observable<TemplateChanges | null> {
 		return this.http.get<TemplateChanges | null>(`${this.base()}/${encodeURIComponent(code)}/changes`);
 	}
-	publish(code: string, expectedUpdatedAt: string): Observable<AccountsTemplate> {
-		return this.http.post<AccountsTemplate>(
+	/** AT3 Publish: the template and, for a rule set, what the new version would change (SA-04). */
+	publish(code: string, expectedUpdatedAt: string): Observable<TemplatePublished> {
+		return this.http.post<TemplatePublished>(
 			`${this.base()}/${encodeURIComponent(code)}/publish`,
 			{ expectedUpdatedAt },
 			QUIET,

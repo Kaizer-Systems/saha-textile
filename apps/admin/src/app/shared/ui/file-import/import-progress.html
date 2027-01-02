@@ -1,0 +1,27 @@
+@for (bar of bars(); track bar.word) {
+<div
+	class="fm-phase"
+	[attr.data-bar]="bar.word"
+>
+	<div>
+		<span>{{ bar.word | transloco }}</span>
+		<small>
+			{{ bar.says }} @if (bar.full) {
+			<i class="ri-check-line"></i>
+			}
+		</small>
+	</div>
+	<div class="progress">
+		<div
+			class="progress-bar"
+			[class.bg-success]="bar.full"
+			[style.width.%]="bar.share"
+		></div>
+	</div>
+</div>
+} @if (waits(); as words) {
+<div class="fm-warn mt-3">
+	<i class="ri-time-line"></i>
+	<span>{{ words }}</span>
+</div>
+}

@@ -11,7 +11,7 @@ import { describe, expect, it } from 'vitest';
  * a `Promise.all` near a transaction can put two operations on its session without naming it.
  *
  * This guard reads every source file of apps/api and packages/* and refuses a `Promise.all` / `Promise.allSettled`:
- * - inside a callback given to `withTransaction(` or `inTransaction(`;
+ * - inside a callback given to `withTransaction(`, `inTransaction(`, `addingOnce(` or `adding(`;
  * - inside a function that takes a transaction context (a parameter typed `TransactionContext` or `ClientSession`, or
  *   named `context`, `ctx`, `session`, `outer` or `within`), at any depth, so also over calls passed that context;
  * - whose arguments call `sessionFrom(`.
@@ -20,33 +20,7 @@ import { describe, expect, it } from 'vitest';
  */
 const ROOT = resolve(__dirname, '../../..');
 
-const ALLOWED: ReadonlyArray<{ file: string; fn: string; reason: string }> = [
-	{
-		file: 'apps/api/src/assets/asset-undo.service.ts',
-		fn: 'followed',
-		reason: 'Neither read joins the session: GeneralLedgerRepository.getVoucher and CompanyRepository.getProfile read without one (checked 26 Dec 2026).',
-	},
-	{
-		file: 'apps/api/src/cash/cash.service.ts',
-		fn: 'expectedNow',
-		reason: 'Only repo.unsettled(box, context) joins the session; bookOf reads the books through GeneralLedgerRepository.balanceBefore, which takes no session (checked 12 Dec 2026).',
-	},
-	{
-		file: 'apps/api/src/expense-bills/expense-bills.ts',
-		fn: 'importSelfInvoice',
-		reason: 'Only suppliers.findById joins the session; locations.list reads without one (MongoLocationRepository.list, checked 12 Dec 2026).',
-	},
-	{
-		file: 'apps/api/src/expense-bills/expense-bills.ts',
-		fn: 'prepaidStaysCovered',
-		reason: 'Only suppliers.findById joins the session; bills.list reads without one (MongoExpenseBillRepository.list, checked 26 Dec 2026).',
-	},
-	{
-		file: 'apps/api/src/ledger/ledger.service.ts',
-		fn: 'insert',
-		reason: 'The chart, periods, locations, GST returns and company profile are read without a session; none of those adapter reads takes one (checked 12 Dec 2026).',
-	},
-];
+const ALLOWED: ReadonlyArray<{ file: string; fn: string; reason: string }> = [];
 
 export interface ParallelOnSession {
 	file: string;
@@ -55,7 +29,7 @@ export interface ParallelOnSession {
 	why: string;
 }
 
-const TRANSACTION_CALLS = new Set(['withTransaction', 'inTransaction']);
+const TRANSACTION_CALLS = new Set(['withTransaction', 'inTransaction', 'addingOnce', 'adding']);
 const CONTEXT_TYPE = /\b(TransactionContext|ClientSession)\b/;
 /** The names this codebase gives a transaction context when its type is spelled another way. */
 const CONTEXT_NAME = /^(context|ctx|session|outer|within)$/;
@@ -94,7 +68,7 @@ export function parallelOnSession(file: string, text: string): ParallelOnSession
 				fn ||= nameOf(up, sf);
 				const given = up.parent && ts.isCallExpression(up.parent) && up.parent.arguments.includes(up as never);
 				if (!why && given && TRANSACTION_CALLS.has(calleeName(up.parent as ts.CallExpression)))
-					why = `inside a ${calleeName(up.parent as ts.CallExpression)} callback`;
+					why = `inside a call of ${calleeName(up.parent as ts.CallExpression)}`;
 				const typed = up.parameters.find(
 					(p) => (p.type && CONTEXT_TYPE.test(p.type.getText(sf))) || CONTEXT_NAME.test(p.name.getText(sf)),
 				);
@@ -158,14 +132,18 @@ describe('no two operations at once on a transaction session (MC-04)', () => {
 				list() {
 					return Promise.all([this.a.list(), this.b.list()]);
 				}
+				add(row: Row) {
+					return addingOnce(this.tx, 'row', () => Promise.all([this.a.insert(row), this.b.note(row)]), first);
+				}
 			}`,
 		);
 		expect(found.map(({ line, fn, why }) => [line, fn, why])).toEqual([
-			[3, 'save', 'inside a withTransaction callback'],
+			[3, 'save', 'inside a call of withTransaction'],
 			[6, 'available', 'in a function given a transaction context (context)'],
 			[9, 'read', 'in a function given a transaction context (context)'],
 			[13, 'post', 'in a function given a transaction context (context)'],
 			[16, 'find', 'calls sessionFrom()'],
+			[26, 'add', 'inside a call of addingOnce'],
 		]);
 	});
 

@@ -10,6 +10,7 @@ import {
 	MongoInventoryCostLayerRepository,
 	MongoInventorySettingsRepository,
 	MongoMediaAssetRepository,
+	MongoCashRepository,
 	MongoCompanyRepository,
 	MongoDocumentNumberingRepository,
 	MongoLocationRepository,
@@ -24,17 +25,19 @@ import {
 	MongoStockReadRepository,
 	MongoTaxInvoiceRepository,
 	MongoTransactionManager,
+	MongoYearCloseRepository,
 	ProductModel,
 	ProductVariantModel,
 	connectMongo,
 	disconnectMongo,
 } from '@saha-textile/adapters-db-mongo';
 import type { OpeningStockRow } from '@saha-textile/contracts';
-import { istDay, LAW_YEARS } from '@saha-textile/core-domain';
+import { booksEve, istDay, LAW_YEARS } from '@saha-textile/core-domain';
 
 import { GstLocations } from './gst/gst-locations';
 import { FollowedStockMovement } from './infra/followed-stock-movement';
 import { DocumentNumbersService } from './orders-setup/document-numbers.service';
+import { OpeningStockDays } from './purchasing/opening-stock-days';
 import { OpeningStockService } from './purchasing/opening-stock.service';
 import { PurchasingSupport } from './purchasing/purchasing-support';
 import { StockWriter } from './purchasing/stock-writer';
@@ -53,7 +56,9 @@ import { StockWriter } from './purchasing/stock-writer';
  *
  * The cost is DEMO data: a share of the selling price (55% unless `--cost-pct` says otherwise),
  * so margins and stock value read sensibly on a local database. Received dates are each product's
- * creation day, so the ageing report has something to show. Variants that already have stock
+ * creation day, so the ageing report has something to show; a product made since the books started has
+ * none, which means the day before they start, the day the load stands on. The books need a start first
+ * (Settings › Company), and nothing is touched without one. Variants that already have stock
  * history or cost layers are left alone, so a second run changes nothing. Excluded from `nest build`.
  */
 
@@ -115,6 +120,16 @@ async function main() {
 			);
 			return;
 		}
+		const loads = new MongoOpeningStockRepository();
+		const transactions = new MongoTransactionManager();
+		const days = new OpeningStockDays(
+			new MongoCompanyRepository(),
+			new MongoYearCloseRepository(),
+			loads,
+			new MongoCashRepository(),
+			transactions,
+		);
+		const on = booksEve(await days.start());
 		const today = istDay(new Date());
 		const rows: OpeningStockRow[] = typed
 			.filter((row) => products.get(row.productId)?.type !== 'bundle')
@@ -123,14 +138,14 @@ async function main() {
 				const metre = product?.soldBy === 'metre';
 				const units = Math.round(row.stock?.quantity ?? 0);
 				const selling = row.salePriceINR ?? row.priceINR;
-				const created = product?.createdAt ? istDay(product.createdAt) : today;
+				const created = product?.createdAt ? istDay(product.createdAt) : null;
 				return {
 					row: index + 2,
 					sku: row.sku,
 					// The sheet takes metres for fabric; the stock itself is tenths.
 					quantity: metre ? units / 10 : units,
 					unitCostINR: Math.round(selling * costPct) / 100,
-					receivedOn: created > today ? today : created,
+					receivedOn: created && created <= on ? created : null,
 					note: 'Demo opening stock (local seed)',
 				};
 			});
@@ -165,7 +180,7 @@ async function main() {
 		const writer = new StockWriter(read, movement, layers, new MongoStockHoldRepository());
 		const opening = new OpeningStockService(
 			read,
-			new MongoOpeningStockRepository(),
+			loads,
 			layers,
 			movement,
 			// Opening stock is numbered in the company's books year; GST's years here are the shipped rule set's.
@@ -184,6 +199,7 @@ async function main() {
 			writer,
 			support,
 			new MongoProductRepository(),
+			days,
 		);
 		for (let start = 0; start < rows.length; start += ROWS_PER_LOAD) {
 			const batch = rows.slice(start, start + ROWS_PER_LOAD);

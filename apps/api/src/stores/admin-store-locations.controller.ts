@@ -3,6 +3,8 @@ import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
 	StoreLocationActiveWrite,
 	StoreLocationOrderWrite,
+	StoreLocationUpdate,
+	type StoreLocationUpdateParsed,
 	StoreLocationWrite,
 	type StoreLocationWriteParsed,
 } from '@saha-textile/contracts';
@@ -13,6 +15,7 @@ import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { StoreLocationsAdminService } from './store-locations-admin.service';
 import { NotPlaceBound } from '../locations/place.decorator';
+import { AddsOnce } from '../common/once/adds-once.decorator';
 
 const actor = (principal: AuthenticatedPrincipal | undefined) => principal?.userId ?? null;
 
@@ -44,6 +47,9 @@ export class AdminStoreLocationsController {
 	}
 
 	@Post()
+	@AddsOnce<AdminStoreLocationsController>('storeLocation', ({ stores }, { id, body }) =>
+		stores.added(id, !!(body as StoreLocationWrite).active),
+	)
 	@HttpCode(200)
 	@RequirePermissions('setting.edit')
 	@ApiOperation({ operationId: 'createStoreLocation', summary: 'Add a store; it goes last in the order' })
@@ -62,7 +68,7 @@ export class AdminStoreLocationsController {
 		@Body(new ZodValidationPipe(StoreLocationOrderWrite)) body: StoreLocationOrderWrite,
 		@Principal() principal: AuthenticatedPrincipal | undefined,
 	) {
-		await this.stores.reorder(body.ids, actor(principal));
+		await this.stores.reorder(body, actor(principal));
 		return { ok: true };
 	}
 
@@ -84,7 +90,7 @@ export class AdminStoreLocationsController {
 	@ApiOperation({ operationId: 'updateStoreLocation', summary: 'Save the store form' })
 	update(
 		@Param('id') id: string,
-		@Body(new ZodValidationPipe(StoreLocationWrite)) body: StoreLocationWriteParsed,
+		@Body(new ZodValidationPipe(StoreLocationUpdate)) body: StoreLocationUpdateParsed,
 		@Principal() principal: AuthenticatedPrincipal | undefined,
 	) {
 		return this.stores.update(id, body, actor(principal));

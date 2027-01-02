@@ -98,20 +98,22 @@ export class ConsoleSnapshots implements OnModuleInit, OnModuleDestroy {
 			return due ? 'made' : 'kept';
 		} catch (err) {
 			if (now - this.failedAt >= SNAPSHOT_EVERY_MS) {
-				this.failedAt = now;
 				const words = err instanceof VendorError ? err.message : 'DigitalOcean could not be reached.';
-				this.store.audit(null, 'console-snapshot-failed', words);
-				this.events?.note(
-					{
-						id: `console-snapshot-${indiaDay(now)}`,
-						kind: 'backup-failed',
-						where: 'Release Console',
-						body: 'The console’s daily snapshot failed.',
-						named: `The console’s daily snapshot failed: ${words}`.slice(0, 240),
-						url: '/',
-					},
-					now,
-				);
+				this.store.step(() => {
+					this.store.audit(null, 'console-snapshot-failed', words);
+					this.events?.note(
+						{
+							id: `console-snapshot-${indiaDay(now)}`,
+							kind: 'backup-failed',
+							where: 'Release Console',
+							body: 'The console’s daily snapshot failed.',
+							named: `The console’s daily snapshot failed: ${words}`.slice(0, 240),
+							url: '/',
+						},
+						now,
+					);
+				});
+				this.failedAt = now;
 			}
 			return 'failed';
 		} finally {

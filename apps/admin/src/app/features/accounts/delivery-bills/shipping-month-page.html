@@ -138,7 +138,7 @@
 				<li class="d-flex justify-content-between border-bottom py-1">
 					<span class="text-muted">{{ 'bp_reason_' + r.reason | transloco }}</span>
 					<span>
-						{{ counted('ms_reason_rows', r.rows) | transloco: { count: r.rows, amount: money(r.amountINR) }
+						{{ counted('ms_reason_rows', r.rows) | transloco: { count: r.rows, amount: signed(r.amountINR) }
 						}}
 					</span>
 				</li>

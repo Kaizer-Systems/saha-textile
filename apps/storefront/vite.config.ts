@@ -184,10 +184,16 @@ export default defineConfig(({ command }) => ({
 		}),
 	],
 	test: {
+		// GitHub's four cores, counting coverage, need several times what a desk computer needs: a case of two seconds here ran
+		// out of the usual five there. A case that hangs is still stopped.
+		testTimeout: 15_000,
 		globals: true,
 		environment: 'jsdom',
 		setupFiles: ['src/test-setup.ts'],
 		include: ['**/*.spec.ts'],
 		reporters: ['default'],
+		// A worker that holds more is started anew. Without a limit each may take its share of the whole computer's memory (2 Jan
+		// 2027: 6 GB after half a minute), and the Mac once restarted for it.
+		vmMemoryLimit: '1GB',
 	},
 }));

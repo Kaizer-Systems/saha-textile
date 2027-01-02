@@ -251,6 +251,23 @@ describe('an entry older than the books reversed on its own page (V-14)', () => 
 		}
 	});
 
+	it('offers a day the whole reversal can go on: its input tax is never parked, so a filed return is passed over', async () => {
+		const input = { ...CHART.ledgers[0]!, id: 'led_igst', roles: ['input_igst'], systemKey: 'input_igst' };
+		const lines = [
+			{ ledgerId: 'led_igst', debitPaise: 1_800, creditPaise: 0 },
+			{ ledgerId: 'led_rent', debitPaise: 0, creditPaise: 1_800 },
+		].map((line) => ({ ...line, locationId: 'loc_bar', narration: '', gstRegistrationId: 'reg_wb' }));
+		const { service } = build(START, undefined, {
+			vouchers: [older({ lines })],
+			locks: [{ month: '2025-03', part: 'journal', state: 'locked', by: null }],
+			filings: [{ gstRegistrationId: 'reg_wb', returnType: 'GSTR-3B', month: '2025-04', months: [] }],
+		});
+		vi.spyOn(service, 'chart').mockResolvedValue({ ...CHART, ledgers: [...CHART.ledgers, input] });
+		await expect(service.reverseEntry('jv_old', write('2025-03-31'), administrator)).rejects.toMatchObject(
+			refusal('books_eve_shut', { eve: '2025-03-31', bookOn: '2025-05-01' }),
+		);
+	});
+
 	it('lists what still stands before the books, and nothing while no start is set', async () => {
 		const { service, books } = build(START, undefined, { vouchers: [older()] });
 		expect(await service.vouchersBeforeBooks({ page: 1, pageSize: 25 })).toMatchObject({

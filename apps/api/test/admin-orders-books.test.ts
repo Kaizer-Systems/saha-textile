@@ -167,7 +167,9 @@ function harness(options: Options = {}) {
 		plan: vi.fn((_order: Order, templates: readonly string[]) =>
 			templates.map((template) => ({ template, channel: 'email' })),
 		),
+		withOutcomes: vi.fn(async ({ history }: Order) => history),
 		afterChange: vi.fn(async () => undefined),
+		wait: vi.fn(async () => undefined),
 		send: vi.fn(async () => undefined),
 	};
 	const books = {
@@ -268,8 +270,14 @@ function harness(options: Options = {}) {
 
 const actor = { id: 'adm_1', name: 'Staff' };
 const nobody = { id: null, name: null };
-/** How a payment typed by hand is posted: as a customer's payment of its own, on its own day, in an open month. */
-const POSTED = { keepCustomerPayment: true, mayPostWhenClosed: undefined, bookOn: undefined };
+/** How a payment typed by hand is posted: as a customer's payment of its own, on its own day, in an open month, saying who paid. */
+const POSTED = {
+	keepCustomerPayment: true,
+	mayPostWhenClosed: undefined,
+	bookOn: undefined,
+	stamp: null,
+	party: 'Ananya Das',
+};
 const step = {
 	comment: null,
 	shipped: null,
@@ -527,9 +535,44 @@ describe('the order page service', () => {
 		expect((await harness().service.detail('ord_1', NOW)).staff).toEqual({});
 	});
 
+	it('shows each stock-out note’s first print in the history, in its place by time, read from the note', async () => {
+		const at = (time: string) => `2026-11-19T${time}:00.000Z`;
+		const entry = (time: string, kind: string) => ({ at: at(time), by: null, byName: null, kind, detail: {} });
+		const order = makeOrder({ history: [entry('10:00', 'created'), entry('11:00', 'invoice')] as never });
+		const made = harness({ order, staff: { adm_7: { displayName: 'Mita Pal' } } });
+		const notes = [
+			{ number: 'SN/26-27/000008', printedAt: at('11:30'), printedBy: null },
+			{ number: 'SN/26-27/000007', printedAt: null, printedBy: null },
+			{ number: 'SN/26-27/000006', printedAt: at('10:00'), printedBy: 'adm_7' },
+		];
+		Object.assign(made.service, { stockOutNotes: { forOrder: async () => notes } });
+		const detail = await made.service.detail('ord_1', NOW);
+		expect(detail.order.history.map(({ kind, at: when, by, detail: kept }) => [kind, when, by, kept])).toEqual([
+			['created', at('10:00'), null, {}],
+			['notePrinted', at('10:00'), 'adm_7', { note: 'SN/26-27/000006' }],
+			['invoice', at('11:00'), null, {}],
+			['notePrinted', at('11:30'), null, { note: 'SN/26-27/000008' }],
+		]);
+		expect(detail.staff).toEqual({ adm_7: 'Mita Pal' });
+		// The order itself keeps no copy of it.
+		expect(order.history.map(({ kind }) => kind)).toEqual(['created', 'invoice']);
+		// What became of each message is said on the same rows, the printed ones among them.
+		const withOutcomes = vi.fn(async ({ history }: { history: readonly object[] }) =>
+			history.map((row) => ({ ...row, comment: 'said' })),
+		);
+		Object.assign(made.service, { notices: { withOutcomes } });
+		const said = (await made.service.detail('ord_1', NOW)).order.history;
+		expect(said.map(({ kind, comment }) => [kind, comment])).toEqual(
+			['created', 'notePrinted', 'invoice', 'notePrinted'].map((kind) => [kind, 'said']),
+		);
+	});
+
 	it('names who made the order’s wallet entries, PayPal refunds and disputes (W12–W18)', async () => {
 		const names = Object.fromEntries(
-			['w', 'r', 'd1', 'd2', 'd3', 'd4', 'd5', 'd6'].map((id) => [`adm_${id}`, { displayName: `Name ${id}` }]),
+			['w', 'r', 'd1', 'd2', 'd3', 'd4', 'd5', 'd6', 'd7'].map((id) => [
+				`adm_${id}`,
+				{ displayName: `Name ${id}` },
+			]),
 		);
 		const dispute = {
 			createdBy: 'adm_d1',
@@ -547,6 +590,8 @@ describe('the order page service', () => {
 				disputes: [
 					dispute,
 					{ createdBy: null, confirmedBy: null, close: null, recoveries: [], writeOff: null },
+					// One staff discarded names who did.
+					{ discards: [{ by: 'adm_d7' }, { by: null }], close: null, recoveries: [], writeOff: null },
 				],
 			},
 		});
@@ -956,13 +1001,21 @@ describe('e-invoice and e-way bill', () => {
 
 	it('raises through the connection: the tax invoice first, then the record with its document', async () => {
 		const { service, edocs, invoices, current } = harness({
-			eInvoice: { connected: true, raise: async () => ({ kind: 'raised', record: record as never }) },
+			eInvoice: {
+				connected: true,
+				raise: async () => ({ kind: 'raised', record: record as never, invoice: { id: 'inv_1' } as never }),
+			},
 			edocs: true,
-			invoices: { current: { id: 'inv_1' } },
+			invoices: { current: { id: 'inv_2' } },
 		});
 		const result = await service.raise('ord_1', 'eInvoice', nobody, NOW);
 		expect(result.outcome).toBe('raised');
-		expect(invoices.issueBeforeDispatch).toHaveBeenCalledWith(expect.anything(), null, NOW.toISOString());
+		expect(invoices.issueBeforeDispatch).toHaveBeenCalledWith(
+			expect.anything(),
+			null,
+			NOW.toISOString(),
+			expect.any(Function),
+		);
 		expect(current().eInvoice).toMatchObject({ irn: record.irn, by: 'unknown' });
 		expect(edocs.recordForOrder).toHaveBeenCalledWith(expect.anything(), 'eInvoice', 'irpDirect', 'unknown', {
 			id: 'inv_1',
@@ -970,17 +1023,13 @@ describe('e-invoice and e-way bill', () => {
 		const bill = harness({ edocs: true });
 		(bill.service as unknown as { eWayBill: unknown }).eWayBill = {
 			connected: true,
-			raise: async () => ({ kind: 'raised', record: { number: '331001234567' } }),
+			raise: async () => ({ kind: 'raised', record: { number: '331001234567' }, invoice: { id: 'inv_1' } }),
 		};
 		await bill.service.raise('ord_1', 'eWayBill', actor, NOW);
 		expect(bill.current().eWayBill).toMatchObject({ number: '331001234567', by: 'adm_1' });
-		expect(bill.edocs.recordForOrder).toHaveBeenCalledWith(
-			expect.anything(),
-			'eWayBill',
-			'ewbDirect',
-			'adm_1',
-			null,
-		);
+		expect(bill.edocs.recordForOrder).toHaveBeenCalledWith(expect.anything(), 'eWayBill', 'ewbDirect', 'adm_1', {
+			id: 'inv_1',
+		});
 	});
 
 	it('records documents typed by hand with the e-document settings, by an unnamed actor too', async () => {
@@ -1024,6 +1073,57 @@ describe('e-invoice and e-way bill', () => {
 		expect(later.edocs.recordForOrder).toHaveBeenCalledWith(expect.anything(), 'eInvoice', 'manual', 'adm_1', {
 			id: 'inv_1',
 		});
+	});
+
+	it('judges the days on an order’s papers with no rights of their own when nobody is named', async () => {
+		const dates = { check: vi.fn(async () => null), checkRange: vi.fn(async () => null) };
+		const nobodys = expect.objectContaining({ person: null });
+		const papers = harness({ edocs: true });
+		Object.assign(papers.service, { dates });
+		await papers.service.setEInvoice('ord_1', { ...record, revision: 0 }, nobody, NOW);
+		expect(dates.check).toHaveBeenLastCalledWith('eInvoice.ackDate', '2026-11-20', nobodys);
+		const bill = {
+			number: '331001234567',
+			generatedOn: '2026-11-20T06:10:00.000Z',
+			validUntil: '2026-11-21T06:10:00.000Z',
+			transporterName: null,
+			transporterId: null,
+			vehicleOrDocumentNo: null,
+			distanceKm: 12,
+		};
+		await papers.service.setEWayBill('ord_1', { ...bill, revision: 1 }, nobody, NOW);
+		expect(dates.checkRange).toHaveBeenCalledWith(
+			{ from: 'eWayBill.generatedOn', to: 'eWayBill.validUntil' },
+			{ from: '2026-11-20', to: '2026-11-21' },
+			nobodys,
+		);
+
+		const abroad = harness({
+			order: makeOrder({ status: 'packed', paymentStatus: 'paid', lines: [{ ...line, held: true }] }),
+			invoices: {},
+		});
+		Object.assign(abroad.service, { dates });
+		await abroad.service.changeStatus(
+			'ord_1',
+			{
+				...step,
+				to: 'shipped',
+				shipped: {
+					mode: 'manual',
+					courierName: 'DHL',
+					trackingNumber: 'D2',
+					trackingUrl: 'https://track.example/D2',
+					shippedOn: '2026-11-20',
+					extraDeliveryINR: 0,
+					lineIds: ['l1'],
+					export: { shippingBillNumber: '5512309', shippingBillDate: '2026-11-19', portCode: 'INCCU4' },
+				},
+			},
+			nobody,
+			NOW,
+		);
+		expect(dates.check).toHaveBeenCalledWith('shippingBill.date', '2026-11-19', nobodys);
+		expect(dates.check).toHaveBeenLastCalledWith('order.shippedOn', '2026-11-20', nobodys);
 	});
 });
 
@@ -1072,6 +1172,23 @@ describe('payments typed by hand, posted to the books', () => {
 		const waiting = harness({ books: { refuse: 'money_lands_not_set:received_by_bank' } });
 		await waiting.service.recordPayment('ord_1', { ...manual, received: false }, actor, NOW);
 		expect(waiting.payments[0]).toMatchObject({ state: 'pending', receivedOn: null, receiptNumber: null });
+	});
+
+	it('gives the books how late the day was keyed, judged as for anybody when the person has no rights of their own', async () => {
+		const late = { date: '2026-11-20', keyedLate: 3, kind: 'money' as const };
+		const check = vi.fn(async () => late);
+		const { service, books } = harness({ books: {} });
+		Object.assign(service, { dates: { check } });
+		await service.recordPayment('ord_1', manual, actor, NOW);
+		expect(check).toHaveBeenCalledExactlyOnceWith(
+			'payment.receivedOn',
+			'2026-11-20',
+			expect.objectContaining({ person: null }),
+		);
+		expect(books.paymentReceived).toHaveBeenCalledWith(expect.anything(), expect.anything(), { tx: 1 }, 'adm_1', {
+			...POSTED,
+			stamp: late,
+		});
 	});
 
 	it('refuses the whole step, in the books’ words, when the books can’t take the payment (AP2)', async () => {

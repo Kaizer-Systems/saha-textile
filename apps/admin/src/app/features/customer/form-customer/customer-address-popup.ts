@@ -5,8 +5,9 @@ import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 import { firstValueFrom } from 'rxjs';
 
 import { CustomerAddressBookGateway } from '@core/admin-customers/customer-address-book.gateway';
-import { apiProblem } from '@core/purchasing/purchasing-format';
+import { ErrorService } from '@data-access/services/error.service';
 import { PostalAddressForm, type PostalAddressDraft } from '@shared/ui/postal-address-form/postal-address-form';
+import { postalLabelKeyFor, refusedAddress, type RefusedBox } from '@shared/util/address-refusal';
 
 import type { Address, PostalAddressInput, SavedAddressWrite } from '@saha-textile/contracts';
 
@@ -68,14 +69,7 @@ export function addressCardLine(row: CustomerAddressRow, lang: string): string {
 
 /** What the country calls its postal code: PIN code in India, Postcode in the UK, ZIP code in the US. */
 export function postalLabelKeyOf(row: Pick<CustomerAddressRow, 'country' | 'countryCode'>): string {
-	const code = row.countryCode ?? row.country;
-	return code === 'IN' || code === 'India'
-		? 'addr_postal_pin'
-		: code === 'GB'
-			? 'addr_postal_postcode'
-			: code === 'US'
-				? 'addr_postal_zip'
-				: 'addr_postal_postal';
+	return postalLabelKeyFor(row.countryCode ?? row.country);
 }
 
 export function phoneTextOf(row: Pick<CustomerAddressRow, 'mobile' | 'phone'>): string {
@@ -87,11 +81,18 @@ export function toSavedAddress(address: PostalAddressInput, label: string, isDef
 	return { ...address, label: label.trim(), isDefault };
 }
 
+/** How a page with an address book of its own keeps the address, and what it says when that is refused. */
+export interface OwnAddressBook {
+	save: (address: SavedAddressWrite) => Promise<unknown>;
+	said: (error: unknown) => string;
+}
+
 /**
  * Admin › Customers › a customer's addresses (brief ad04–ad05; DEC-ADDRESS): "Add address · {name}"
  * with the shared address form, so the country rules are the shop's and the checkouts'. Saves through
  * the checked address-book routes when the customer exists; on a customer not saved yet it closes with
- * the address, which the page saves after the customer.
+ * the address, which the page saves with the customer. A page with an address book of its own (a business) hands
+ * over how it saves. A refused save stays open with what was typed, and says why, under each box it was refused for.
  */
 @Component({
 	selector: 'app-customer-address-popup',
@@ -116,6 +117,7 @@ export function toSavedAddress(address: PostalAddressInput, label: string, isDef
 			<app-postal-address-form
 				[idPrefix]="'cust_address'"
 				[initial]="initial()"
+				[refused]="refused()"
 				(changed)="address.set($event)"
 			>
 				<div
@@ -192,10 +194,14 @@ export class CustomerAddressPopup {
 	readonly modal = inject(NgbActiveModal);
 	private readonly gateway = inject(CustomerAddressBookGateway);
 	private readonly transloco = inject(TranslocoService);
+	private readonly errors = inject(ErrorService);
+	private own: OwnAddressBook | null = null;
 
 	readonly customerId = signal<string | null>(null);
 	readonly customerName = signal('');
 	readonly addressId = signal<string | null>(null);
+	/** The customer's `updatedAt` when the popup opened: an address saved over goes with it. */
+	private expectedUpdatedAt: string | null = null;
 	readonly editing = computed(() => this.addressId() !== null);
 	readonly initial = signal<Partial<PostalAddressDraft> | null>(null);
 	readonly label = signal('');
@@ -203,17 +209,28 @@ export class CustomerAddressPopup {
 	readonly address = signal<PostalAddressInput | null>(null);
 	readonly busy = signal(false);
 	readonly error = signal<string | null>(null);
+	/** The boxes the address was refused for: the form says why under each. */
+	readonly refused = signal<readonly RefusedBox[]>([]);
 	readonly ready = computed(() => !!this.address() && !!this.label().trim());
 
-	/** `customerId` null: the customer isn't saved yet, so the popup only hands the address back. */
+	/**
+	 * `customerId` null: the customer isn't saved yet, so the popup only hands the address back, unless `own` keeps it.
+	 * `refused`: what its save with the customer was refused for.
+	 */
 	start(options: {
 		customerId: string | null;
+		own?: OwnAddressBook;
 		customerName: string;
+		customerUpdatedAt?: string;
 		row?: CustomerAddressRow;
 		firstAddress?: boolean;
+		refused?: readonly RefusedBox[];
 	}): void {
+		this.refused.set(options.refused ?? []);
 		this.customerId.set(options.customerId);
+		this.own = options.own ?? null;
 		this.customerName.set(options.customerName);
+		this.expectedUpdatedAt = options.customerUpdatedAt ?? null;
 		const row = options.row;
 		this.addressId.set(row && !row.id.startsWith('draft_') ? row.id : null);
 		this.label.set(row?.label ?? '');
@@ -226,17 +243,28 @@ export class CustomerAddressPopup {
 		if (!address || !this.label().trim()) return;
 		const body = toSavedAddress(address, this.label(), this.isDefault());
 		const customerId = this.customerId();
-		if (!customerId) {
+		const addressId = this.addressId();
+		const saved = addressId ? { id: addressId, expectedUpdatedAt: this.expectedUpdatedAt } : null;
+		const book =
+			this.own ??
+			(customerId && {
+				save: (address: SavedAddressWrite) => firstValueFrom(this.gateway.save(customerId, saved, address)),
+				said: (error: unknown) => this.errors.getClientErrorMessage(error, 'cust_address_not_saved'),
+			});
+		if (!book) {
 			this.modal.close(body);
 			return;
 		}
 		this.busy.set(true);
 		this.error.set(null);
+		this.refused.set([]);
 		try {
-			await firstValueFrom(this.gateway.save(customerId, this.addressId(), body));
+			await book.save(body);
 			this.modal.close(body);
 		} catch (error) {
-			this.error.set(apiProblem(error, this.transloco.translate('cust_address_not_saved')));
+			const boxes = refusedAddress(error);
+			this.refused.set(boxes);
+			this.error.set(boxes.length ? this.transloco.translate('cust_address_not_saved') : book.said(error));
 		} finally {
 			this.busy.set(false);
 		}

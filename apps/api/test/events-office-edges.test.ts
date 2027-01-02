@@ -28,17 +28,20 @@ const sale = (tagIds: string[]) => ({
 	},
 });
 
-const harness = (heldTags: readonly string[]) => {
+/** `heldTags`: the tags there are; null leaves the tag store out. */
+const harness = (heldTags: readonly string[] | null) => {
 	const steps: string[] = [];
 	const events = {
 		create: vi.fn(async (event: ShopEvent) => (steps.push('written'), event)),
 		transition: vi.fn(async () => null),
 	};
 	const tags = {
-		hold: vi.fn(async (ids: readonly string[]) => (steps.push('held'), ids.filter((id) => heldTags.includes(id)))),
+		hold: vi.fn(async (ids: readonly string[]) => (steps.push('held'), ids.filter((id) => heldTags?.includes(id)))),
 	};
 	const transactions = {
+		// A step begun inside another is part of it, as the database's own manager has it.
 		withTransaction: vi.fn(async (work: (context: object) => Promise<unknown>) => {
+			if (steps.at(0) === 'begun' && steps.at(-1) !== 'kept') return work(CONTEXT);
 			steps.push('begun');
 			const done = await work(CONTEXT);
 			steps.push('kept');
@@ -54,7 +57,7 @@ const harness = (heldTags: readonly string[]) => {
 		dateRulesCopy(),
 		null,
 		null,
-		tags as never,
+		heldTags && (tags as never),
 		transactions as never,
 	);
 	const create = (body: object) => service.create(formOf(body), 'adm_1');
@@ -86,10 +89,14 @@ describe('an event that names tags', () => {
 		expect(h.events.create).not.toHaveBeenCalled();
 	});
 
-	it('needs no transaction when it names none', async () => {
+	it('holds none when it names none, and is written without a tag store as well', async () => {
 		const h = harness([]);
 		await h.create(launch([]));
-		expect(h.steps).toEqual(['written']);
+		expect(h.tags.hold).toHaveBeenCalledWith([]);
+		expect(h.steps).toEqual(['begun', 'held', 'written', 'kept']);
+		const storeless = harness(null);
+		await storeless.create(launch(['ptag_puja']));
+		expect(storeless.steps).toEqual(['begun', 'written', 'kept']);
 	});
 
 	it('has its unknown tags found among those that exist', async () => {

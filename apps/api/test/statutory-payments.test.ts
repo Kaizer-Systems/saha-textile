@@ -5,6 +5,7 @@ import { TDS_DUE_DATES } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { PERMISSIONS_KEY } from '../src/auth/session.guard';
+import { payrollLedger } from '../src/payroll/payroll.service';
 import {
 	StatutoryDuesController,
 	StatutoryDuesService,
@@ -182,6 +183,8 @@ describe('paying a monthly return (F-19)', () => {
 				source: { type: 'statutoryPayment', id: 'pf:2026-11:TRRN-1112', number: 'TRRN-1112' },
 				idempotencyKey: 'statutoryPayment:pf:2026-11:TRRN-1112',
 				mayPostWhenClosed: false,
+				// Paid on the 10th, keyed on the 20th: the edit log's line says so.
+				stamp: { date: '2027-01-10', keyedLate: 10, kind: 'money' },
 			},
 			{ session: 'tx' },
 			'adm_ca',
@@ -222,6 +225,7 @@ describe('paying a monthly return (F-19)', () => {
 			'pf:2026-11:TRRN-1112',
 			[{ field: 'amount', before: null, after: 6_530.9 }],
 			{ voucherId: 'jv_statutory' },
+			{ session: 'tx' },
 		);
 	});
 
@@ -275,6 +279,7 @@ describe('paying a monthly return (F-19)', () => {
 			{ name: 'Labour welfare fund payable', groupId: 'g_duty', active: true, expectedUpdatedAt: null },
 			'adm_ca',
 			[],
+			'led_payroll_lwfPayable',
 		);
 	});
 
@@ -415,12 +420,15 @@ describe('undoing a payment recorded wrongly (NB-01)', () => {
 			{ on: '2027-01-20', reason: 'Wrong bank', at: NOW.toISOString(), by: 'adm_ca', voucherId: 'jv_back' },
 			{ session: 'tx' },
 		);
-		expect(log.append).toHaveBeenCalledWith('adm_ca', 'statutory.payment.undo', 'statutoryPayment', key, [], {
-			reason: 'Wrong bank',
-			on: '2027-01-20',
-			amountPaise: 28_000,
-			voucherId: 'jv_pt',
-		});
+		expect(log.append).toHaveBeenCalledWith(
+			'adm_ca',
+			'statutory.payment.undo',
+			'statutoryPayment',
+			key,
+			[],
+			{ reason: 'Wrong bank', on: '2027-01-20', amountPaise: 28_000, voucherId: 'jv_pt' },
+			{ session: 'tx' },
+		);
 	});
 
 	it('undoes the State’s payment named, on the day named, past an earlier undo of the same challan', async () => {
@@ -656,5 +664,25 @@ describe('the routes', () => {
 			reflector.get(PERMISSIONS_KEY, StatutoryPaymentsController.prototype.late),
 			reflector.get(PERMISSIONS_KEY, StatutoryDuesController.prototype.dues),
 		]).toEqual([['payroll.post'], ['payroll.post'], ['payroll.index'], ['accounts.index']]);
+	});
+});
+
+describe('a payable renamed on Accounts › Ledgers', () => {
+	const books = (over: object) => ({
+		chart: async () => ({
+			groups: [{ id: 'g_duty', systemKey: 'duties_and_taxes' }],
+			ledgers: [
+				{ id: 'led_payroll_pfPayable', groupId: 'g_duty', name: 'Provident fund', active: true, ...over },
+			],
+		}),
+		saveLedger: vi.fn(),
+		addLedger: vi.fn(async () => ({ id: 'led_made' })),
+	});
+
+	it('is still the one payroll owes on and a payment clears; one switched off is not', async () => {
+		const [renamed, off] = [books({}), books({ active: false })];
+		expect(await payrollLedger(renamed as never, 'pfPayable', 'adm_ca')).toBe('led_payroll_pfPayable');
+		expect(renamed.addLedger).not.toHaveBeenCalled();
+		expect(await payrollLedger(off as never, 'pfPayable', 'adm_ca')).toBe('led_made');
 	});
 });

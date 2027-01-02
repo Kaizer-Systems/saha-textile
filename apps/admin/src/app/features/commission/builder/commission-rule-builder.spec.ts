@@ -341,8 +341,7 @@ describe('editing the blocks', () => {
 
 	it('holds the days it is in force and the total’s adjustments', async () => {
 		const { c } = await setup();
-		c.setInForce('from', '2026-10-01');
-		c.setInForce('to', '');
+		c.setInForce({ from: '2026-10-01', to: '' });
 		expect(c.body().inForce).toEqual({ from: '2026-10-01', to: null });
 		c.addAdjust('maximum');
 		c.addAdjust('roundDown');
@@ -401,7 +400,7 @@ describe('editing the blocks', () => {
 		expect(words()).toContain('named prod_1');
 		c.edit(only('line.category', 'cat_gone'));
 		expect(words()).toContain('cat_gone');
-		c.setInForce('from', '2026-10-01');
+		c.setInForce({ from: '2026-10-01', to: '' });
 		expect(words()).toContain('Oct 2026');
 	});
 });
@@ -420,7 +419,7 @@ describe('the saved test sales', () => {
 		expect(c.changedSales().map((sale) => sale.id)).toEqual(['t1', 't2']);
 		expect(c.changesAllWorked()).toBe(false);
 		gateway.tryIt.mockReturnValueOnce(throwError(() => new Error('down')) as never);
-		c.setInForce('from', '2026-10-01');
+		c.setInForce({ from: '2026-10-01', to: '' });
 		await settle(600);
 		expect(c.testSaleNow()).toEqual({ t1: null, t2: 100 });
 	});

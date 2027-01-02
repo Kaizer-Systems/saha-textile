@@ -6,6 +6,7 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { todayInIndia } from '@saha-textile/core-domain/days';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { ledgerRefusal } from '@core/accounts/books-refusal';
@@ -17,11 +18,13 @@ import { askConfirm } from '@features/purchasing/shared/popups';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
 import { PeriodPicker } from '@shared/ui/period-picker/period-picker';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 
 import { VOUCHER_TABS } from './accounts-list-page';
 import { BeforeBooksTab } from './before-books-tab';
 import { periodRange } from './edoc-list';
 import { rupees } from './ledger-helpers';
+import { OldDaysTab } from './old-days-tab';
 
 import type { DashboardPeriodQuery, VoucherKind } from '@saha-textile/contracts';
 
@@ -31,12 +34,16 @@ import type { DashboardPeriodQuery, VoucherKind } from '@saha-textile/contracts'
 	imports: [
 		WholeNumbersPipe,
 		BeforeBooksTab,
+		OldDaysTab,
 		PageWrapper,
 		TranslocoModule,
 		FormsModule,
 		PeriodPicker,
 		RouterLink,
 		ShortDatePipe,
+		ReadFailed,
+		Select2,
+		Select2OptionDirective,
 	],
 	templateUrl: './vouchers-list.html',
 })

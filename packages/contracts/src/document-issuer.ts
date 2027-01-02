@@ -19,6 +19,8 @@ export const DocumentIssuer = z.object({
 	/** The location's "Name on its documents": the company's, or its own under the company's. */
 	nameOnDocuments: z.enum(['company', 'location']),
 	legalName: z.string(),
+	/** The names the company had before, the newest first, where the law has them printed beside the present one that day. */
+	formerNames: z.array(z.string()).optional(),
 	tradeName: z.string(),
 	/** The address's own lines, then the city and PIN apart. */
 	addressLines: z.array(z.string()),

@@ -1,3 +1,5 @@
+// The calendar's own words are marked for $localize, which the app loads in main.ts.
+import '@angular/localize/init';
 import { ApplicationRef, TemplateRef, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
@@ -10,6 +12,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { PayrollGateway } from '@core/accounts/payroll.gateway';
+import { dayLimits, pickDay } from '@core/date-rules/day-limits.testing';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
@@ -34,6 +37,8 @@ const over = (patch: Record<string, unknown> = {}) => ({
 const LEFT = { id: 'e1', name: 'Asha Das', leftOn: '2026-10-20', advanceDueINR: 5_500, version: 7 };
 const STAYING = { id: 'e2', name: 'Rafiq Ali', leftOn: null, advanceDueINR: 0, repayInCashINR: 640, version: 3 };
 const at = '2026-01-01T00:00:00.000Z';
+/** Today in India by the API's clock: the day a box opens on. */
+const TODAY = '2026-11-25';
 const CHART = {
 	groups: [{ id: 'g_bank', systemKey: 'bank_accounts', parentId: null, name: 'Bank', createdAt: at, updatedAt: at }],
 	ledgers: [{ id: 'hdfc', name: 'HDFC current', groupId: 'g_bank' }],
@@ -75,6 +80,7 @@ async function page(gateway: Record<string, unknown> = {}, employeeId = '') {
 		providers: [
 			provideTanStackQuery(new QueryClient({ defaultOptions: { queries: { retry: false } } })),
 			provideRouter([]),
+			dayLimits(TODAY).provider,
 			{ provide: PayrollGateway, useValue: calls },
 			{ provide: LedgerGateway, useValue: { chart: () => of(CHART) } },
 			{ provide: NotificationService, useValue: notifier },
@@ -208,13 +214,13 @@ describe('money paid over and recorded', () => {
 		expect(component.settling()).toEqual({ employeeId: 'e1', name: 'Asha Das', left: true });
 		const save = inPopup<HTMLButtonElement>('#settle_save') as HTMLButtonElement;
 		type('#settle_reason', 'Paid back by transfer');
+		// The box puts today there once it has read the days that work.
+		await settle();
 		popups[0]?.show();
+		expect(component.settle().on).toBe(TODAY);
 		expect(save.disabled).toBe(true);
 		component.patchSettle({ ledgerId: 'hdfc' });
-		type('#settle_on', '');
-		popups[0]?.show();
-		expect(save.disabled).toBe(true);
-		type('#settle_on', '2026-11-20');
+		pickDay(inPopup('#settle_on'), '2026-11-20');
 		popups[0]?.show();
 		expect(save.disabled).toBe(false);
 		save.click();
@@ -230,9 +236,12 @@ describe('money paid over and recorded', () => {
 		expect(notifier.showSuccess).toHaveBeenCalledWith('payroll_paid_over_settled');
 	});
 
-	it('needs no account to be written off, only the reason', async () => {
+	it('needs no account to be written off, only the day and the reason', async () => {
 		const { page: component } = await page();
 		component.patchSettle({ how: 'written_off', amountINR: 100, reason: 'Not traceable' });
+		// Nor before its day is there.
+		expect(component.settleReady()).toBe(false);
+		component.patchSettle({ on: TODAY });
 		expect(component.settleReady()).toBe(true);
 		component.patchSettle({ reason: ' x ' });
 		expect(component.settleReady()).toBe(false);

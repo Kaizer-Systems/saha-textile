@@ -6,6 +6,7 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { todayInIndia } from '@saha-textile/core-domain/days';
 import { injectQuery } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom, map } from 'rxjs';
 
 import { LEDGER_KEYS, LedgerGateway } from '@core/accounts/ledger.gateway';
@@ -38,6 +39,8 @@ const PAGE = 25;
 		RouterLink,
 		ExportMenu,
 		ShortDatePipe,
+		Select2,
+		Select2OptionDirective,
 	],
 	templateUrl: './ledger-statement.html',
 })
@@ -131,6 +134,9 @@ export class LedgerStatementPage {
 				r.creditPaise / 100,
 				r.balancePaise / 100,
 			]),
+			days: this.rows().map((r) => r.date),
+			// Among the rows a search found, the balance of one is not where the next one begins.
+			...(this.search().trim() ? {} : { balance: { column: 6, words: 2 } }),
 			kinds: { 4: 'money', 5: 'money', 6: 'money' },
 		};
 	};

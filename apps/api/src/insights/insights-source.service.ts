@@ -16,7 +16,7 @@ import { type InsightFact, type InsightFactGroup, foldFacts, tidy } from '@saha-
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { InsightsContext, type InsightsContextApi } from './insights-context';
-import { COURIER_HEADS } from './insights-sales.service';
+import { COURIER_HEADS, swatchOf } from './insights-sales.service';
 
 /** Running costs leave out what the Money tab names on its own: goods sold, courier, gateway and bank charges. */
 const NAMED_COSTS = ['cost_of_goods_sold', ...COURIER_HEADS, 'gateway_charges', 'bank_charges'];
@@ -83,7 +83,7 @@ export class InsightsSourceService {
 		const [labels, splitLabels, swatches] = await Promise.all([
 			this.repo.labels(query.dim, keys),
 			split ? this.repo.labels(split, splitKeys) : Promise.resolve<Record<string, InsightLabel>>({}),
-			query.dim === 'colour' ? this.repo.swatches(keys) : Promise.resolve<Record<string, string>>({}),
+			query.dim === 'colour' ? this.repo.swatches(keys) : Promise.resolve<Record<string, string[]>>({}),
 		]);
 		const out: InsightBreakdownRow[] = rows.map((row) => ({
 			key: String(row.key),
@@ -92,7 +92,7 @@ export class InsightsSourceService {
 			splitLabel: row.split === null ? null : (splitLabels[row.split] ?? row.split),
 			value: tidy(row.value),
 			compareValue: null,
-			...(row.key !== null && swatches[row.key] ? { swatch: swatches[row.key] } : {}),
+			...swatchOf(row.key === null ? undefined : swatches[row.key]),
 		}));
 		return InsightBreakdownResponse.parse({
 			range,

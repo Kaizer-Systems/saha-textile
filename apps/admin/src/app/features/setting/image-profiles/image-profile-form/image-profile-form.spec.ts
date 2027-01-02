@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { signal } from '@angular/core';
+import { type WritableSignal, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, Router } from '@angular/router';
 
@@ -18,7 +18,7 @@ import { ImageProfileForm } from './image-profile-form';
 const query = vi.hoisted(() => ({ data: undefined as unknown as () => unknown }));
 vi.mock('@data-access/queries/media-profiles.queries', async (original) => ({
 	...(await original<object>()),
-	injectMediaProfileQuery: () => ({ data: query.data }),
+	injectMediaProfileQuery: () => ({ data: query.data, error: () => null }),
 }));
 vi.mock('@core/brand/brand.gateway', async (original) => ({
 	...(await original<object>()),
@@ -64,7 +64,7 @@ const setup = (key: string | null, loaded: unknown = null, answer: unknown = 'ye
 			{ provide: NotificationService, useValue: notifier },
 			{ provide: Router, useValue: router },
 			{ provide: ActivatedRoute, useValue: { snapshot: { paramMap: new Map([['key', key]]) } } },
-			{ provide: TranslocoService, useValue: { translate: (k: string) => k } },
+			{ provide: TranslocoService, useValue: { translate: (k: string) => k, selectTranslation: () => of({}) } },
 			{ provide: NgbModal, useValue: modals },
 			{ provide: MediaUploads, useValue: uploads },
 		],
@@ -87,6 +87,8 @@ describe('ImageProfileForm (F02)', () => {
 		expect(form.familyKey('thumb')).toBe('profile_family_thumb');
 		expect(form.ratio()).toBe('3 / 4');
 		expect(form.fillOptions()).toEqual(['white', 'blur', 'colour', 'crop']);
+		expect(form.edgeOptions().map((row) => row.value)).toEqual(['width', 'short']);
+		expect(form.modeOptions().map((row) => row.value)).toEqual(['warn', 'refuse']);
 	});
 
 	it('adds and removes sizes, refusing a bad or repeated one, never the last', () => {
@@ -110,8 +112,41 @@ describe('ImageProfileForm (F02)', () => {
 		const body = gateway.update.mock.calls[0]?.[1] as Record<string, unknown>;
 		expect(body['name']).toBeUndefined();
 		expect(body).toMatchObject({ fills: ['white', 'blur'], quality: 84, shape: { width: 3, height: 4 } });
+		expect(body['expectedUpdatedAt']).toBeNull();
 		expect(notifier.showSuccess).toHaveBeenCalledWith('profile_saved');
 		expect(router.navigate).toHaveBeenCalledWith(['/setting/image-profiles']);
+	});
+
+	it('names the copy it was filled from: a newer one fills it again only while nothing was changed', async () => {
+		const [first, second, third] = ['2026-12-01', '2026-12-02', '2026-12-03'].map((day) => `${day}T00:00:00.000Z`);
+		const { form, gateway } = setup('product_3x4', { ...product, updatedAt: first });
+		const arrives = (over: object) => {
+			(query.data as WritableSignal<unknown>).set({ profile: { ...product, ...over }, photos: 612 });
+			TestBed.tick();
+		};
+		arrives({ quality: 78, widths: { thumb: [150], zoom: [2000] }, updatedAt: second });
+		expect(form.form.controls.quality.value).toBe(78);
+		expect(form.widths()).toEqual({ thumb: [150], zoom: [2000] });
+		form.toggleFill('crop');
+		arrives({ quality: 90, updatedAt: third });
+		expect(form.form.controls.quality.value).toBe(78);
+		expect([...form.fills()]).toEqual(['white', 'blur']);
+		gateway.update.mockReturnValueOnce(
+			throwError(
+				() =>
+					new HttpErrorResponse({
+						status: 409,
+						error: { error: { issues: [{ path: ['expectedUpdatedAt'], code: 'stale_revision' }] } },
+					}),
+			),
+		);
+		await form.save();
+		expect(gateway.update).toHaveBeenCalledWith(
+			'product_3x4',
+			expect.objectContaining({ quality: 78, fills: ['white', 'blur'], expectedUpdatedAt: second }),
+		);
+		expect(form.error()).toBe('ship_err_stale_revision');
+		expect([...form.fills()]).toEqual(['white', 'blur']);
 	});
 
 	it('adds a profile; keeping the photo’s shape sends no fills', async () => {
@@ -133,7 +168,13 @@ describe('ImageProfileForm (F02)', () => {
 	it('shows the refusal in its own words, and stops an empty form before sending', async () => {
 		const { form, gateway } = setup('hero_21x9', { ...product, key: 'hero_21x9', builtIn: false });
 		gateway.update.mockReturnValueOnce(
-			throwError(() => new HttpErrorResponse({ status: 400, error: { issues: [{ code: 'keep_shape_fills' }] } })),
+			throwError(
+				() =>
+					new HttpErrorResponse({
+						status: 400,
+						error: { error: { issues: [{ code: 'keep_shape_fills' }] } },
+					}),
+			),
 		);
 		await form.save();
 		expect(form.error()).toBe('profile_error_keep_shape_fills');

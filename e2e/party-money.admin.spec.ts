@@ -2,7 +2,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 
 import { addDays, monthPlus } from '../packages/core-domain/src/days/days';
 
-import { AdminApi, ensureShopMakesTaxInvoices, gstinFor, indianToday, type Json } from './business-setup';
+import { AdminApi, billedAt, ensureShopMakesTaxInvoices, gstinFor, indianToday, type Json } from './business-setup';
 import { pickDay } from './date-box';
 import { pastTheScreen } from './phone-width';
 import { ADMIN, openDropdown } from './support';
@@ -89,7 +89,7 @@ async function business(api: AdminApi, name: string, registered = true): Promise
 /** A posted expense bill, 18% GST on the amount given. */
 async function bill(api: AdminApi, supplierId: string, taxableINR: number, billDate = today) {
 	made += 1;
-	const form = await api.ok<{ locations: { id: string }[]; ledgers: { id: string }[] }>(
+	const form = await api.ok<{ locations: { id: string; gstin: string | null }[]; ledgers: { id: string }[] }>(
 		'GET',
 		'/admin/expense-bills/form',
 	);
@@ -98,7 +98,7 @@ async function bill(api: AdminApi, supplierId: string, taxableINR: number, billD
 		supplierId,
 		billNumber,
 		billDate,
-		locationId: form.locations[0]?.id,
+		locationId: billedAt(form),
 		lines: [{ expenseLedgerId: form.ledgers[0]?.id, what: 'Loom repairs', sac: '', taxableINR, gstRatePct: 18 }],
 		note: '',
 	});
@@ -225,8 +225,10 @@ test.describe('What a supplier is owed and a customer owes', () => {
 		await addOpening(page, 'payable', { kind: 'bill', number: `BW/${run}`, date: before, amount: '9800' });
 		await account(page, party.id, 'customer');
 		await addOpening(page, 'receivable', { kind: 'bill', number: `ST/${run}`, date: before, amount: '10000' });
+		const { revision } = await api.ok<{ revision: number }>('GET', `/admin/businesses/${party.id}`);
 		await api.ok('POST', `/admin/businesses/${party.id}/set-off-setting`, {
 			mode: 'agreement',
+			revision,
 			reference: 'Letter of 1 Dec',
 			signedOn: today,
 			validUntil: null,
@@ -244,7 +246,7 @@ test.describe('What a supplier is owed and a customer owes', () => {
 		await popup(page).getByRole('button', { name: 'Record set-off' }).dblclick();
 		await closed(page);
 		expect(await balances(api, party.id)).toEqual({ theyOwe: 0, weOwe: 0 });
-		await expect(page.locator('body')).toContainText('TDS they deducted ₹200 (section 194');
+		await expect(page.locator('body')).toContainText('TDS they deducted ₹200 (section 393');
 		await booksLevel(api);
 	});
 
@@ -323,7 +325,7 @@ test.describe('What a supplier is owed and a customer owes', () => {
 		// A landlord without a GSTIN: the tax on the rent is ours to pay, so they are owed the rent alone.
 		const party = await business(api, 'Shop landlord', false);
 		const places = await api.ok<Json[] | { items: Json[] }>('GET', '/admin/locations');
-		const place = (Array.isArray(places) ? places : places.items)[0];
+		const place = (Array.isArray(places) ? places : places.items).find((row) => row['gstRegistrationId']);
 		const draft = await api.ok<Json & { id: string }>('POST', '/admin/accounts/self-invoices', {
 			supplierId: party.id,
 			ruleKey: 'shop_rent',

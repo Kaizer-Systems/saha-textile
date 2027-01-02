@@ -19,6 +19,7 @@ import {
 	type CreditNote,
 	type CustomerOwedRow,
 	type CreditNoteRefund,
+	type DateStamp,
 	type DisputeLostPreview,
 	type Order,
 	type OrderDisputesView,
@@ -27,6 +28,7 @@ import {
 	PaymentDispute,
 	type PaymentDisputeCloseWrite,
 	type PaymentDisputeConfirmWrite,
+	type PaymentDisputeDiscardWrite,
 	type PaymentDisputeKind,
 	type PaymentDisputeOpenWrite,
 	type PaymentDisputeSource,
@@ -37,12 +39,16 @@ import {
 import {
 	type AdminOrderRepository,
 	bankLanding,
+	caseAnswered,
+	casesToldTwice,
+	casesWaiting,
 	cashBuyerOf,
 	chargebackRecoveryPosting,
 	chargebackWriteOffPosting,
 	type CreditNoteRepository,
 	CUSTOMER_WALLET_LEDGER_NAME,
 	defaultStockLocation,
+	disputableLeft,
 	disputedShareINR,
 	disputeHoldsAfter,
 	type DisputeHoldStep,
@@ -62,6 +68,7 @@ import {
 	resolveRole,
 	roundMoney,
 	StaleRevisionError,
+	standingDispute,
 	type TaxInvoiceRepository,
 	toPaise,
 	type TransactionContext,
@@ -72,7 +79,9 @@ import {
 
 import { AdminOrdersService } from '../admin-orders/admin-orders.service';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
+import { CashPayments } from '../cash/cash-payments';
 import { CashReceiptLimit } from '../cash/cash-receipt-limit';
+import { addingOnce } from '../common/once/adding-once';
 import { DateRulesService } from '../date-rules/date-rules.service';
 import { afterPaymentFacts, disputeStepFacts, paypalPaymentOf } from '../date-rules/records-money';
 import {
@@ -92,11 +101,14 @@ import { EditLogService } from '../ledger/edit-log';
 import { LedgerService } from '../ledger/ledger.service';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
 import { PaymentMethodsService } from '../payment-methods/payment-methods.service';
+import { refuseOthersCashBox } from '../returns/refund-cash-box';
 import { refuseWhileRefundIsSent, ReturnsService } from '../returns/returns.service';
 import { RefundReask } from './refund-reask';
 import { WalletService } from '../wallet/wallet.service';
 
 type Ref = { role: string } | { id: string };
+/** An online payment, which a buyer or their bank can dispute with its gateway. */
+type DisputedPayment = OrderPayment & { gateway: NonNullable<OrderPayment['gateway']> };
 /** W18: where a payment back landed, what it keeps of the pick, and the rows to mark used. */
 interface RecoveryLanding {
 	ledgerId: string;
@@ -104,6 +116,10 @@ interface RecoveryLanding {
 	used: string[];
 }
 const refuse = (code: string) => new ConflictException(accountsRefusal(code));
+/** Somebody else saved the order between a step's reading and its writing: said as a dispute that changed. */
+const orderMoved = (error: unknown): never => {
+	throw error instanceof StaleRevisionError ? refuse('payment_dispute_changed') : error;
+};
 /** W19: how many lost cases a customer's page looks through; lost disputes are few, this is only a ceiling. */
 const LOST_CASES_SCANNED = 500;
 /** W20: a currency's sign for a worklist row ("£" for GBP): zero in that currency, without its digits. */
@@ -113,8 +129,6 @@ const currencySymbol = (code: string): string =>
 		.replace(/[\d.,\s]/g, '');
 /** To the paisa, half away from zero (owner's money rule, 19 Dec 2026). */
 const round2 = (value: number): number => roundMoney(value);
-/** Wallet entries that put a payment's money into the wallet, or took it back out (signed). */
-const WALLET_IN_OUT = new Set(['refund', 'refund_undone', 'paid_in_paypal', 'taken_back_dispute']);
 
 /** What a gateway notice or the scheduled check knows of a new case. */
 export interface DisputeNotice {
@@ -177,6 +191,9 @@ export class PaymentDisputesService {
 		/** The date rules (Part 9): which days money may be given. The app always wires them: a missing provider stops the start. */
 		@Inject(DateRulesService)
 		private readonly dates: Pick<DateRulesService, 'check'> | null = null,
+		/** R4-18: the cash boxes a person may use. The app always wires it: a missing provider stops the start. */
+		@Inject(CashPayments)
+		private readonly cash: Pick<CashPayments, 'leaves'> | null = null,
 	) {}
 
 	listForOrder(orderId: string): Promise<PaymentDispute[]> {
@@ -200,34 +217,51 @@ export class PaymentDisputesService {
 	/** Stage 1 by hand: the case, the rupees the gateway took and its fee, posted at once. */
 	async open(orderId: string, write: PaymentDisputeOpenWrite, actorId: string | null, now = new Date()) {
 		const order = await this.order(orderId);
-		const payment = await this.gatewayPayment(order);
-		await this.checkOpened(write.openedOn, payment, now);
+		const payment = await this.gatewayPayment(order, write.paymentId);
+		const stamp = await this.checkOpened(write.openedOn, payment, now);
 		const locationId = await this.locationOf(order);
-		const money = await this.moneyOf(write, 'paypal', actorId);
-		const id = `pdp_${randomUUID()}`;
+		const money = await this.moneyOf(write, payment.gateway.id, actorId);
 		const at = now.toISOString();
 		return this.tx.withTransaction(async (context) => {
-			const voucher = await this.postOpen(id, write.caseId, order, write, money, locationId, actorId, context);
-			const record = PaymentDispute.parse({
-				...write,
+			this.refuseSecond(payment, await this.records.listForOrder(orderId), write.amount);
+			// A case of this payment that staff discarded as a draft and now record themselves: the same record again.
+			const before = await this.discardedOf(payment.id, payment.gateway.id, write.caseId);
+			const id = before?.id ?? `pdp_${randomUUID()}`;
+			const voucher = await this.postOpen(
 				id,
-				orderId,
-				orderNumber: order.orderNumber,
-				paymentId: payment.id,
-				gateway: 'paypal',
-				source: 'staff',
-				status: 'open',
-				currency: payment.currency,
-				walletHeldINR: await this.holdWallet(order, context),
-				openVoucherId: voucher,
+				write.caseId,
+				order,
+				write,
+				money,
 				locationId,
-				createdAt: at,
-				createdBy: actorId,
-				confirmedAt: at,
-				confirmedBy: actorId,
-				updatedAt: at,
-			});
-			await this.insert(record, context);
+				actorId,
+				context,
+				stamp,
+			);
+			const record = await this.withHold(
+				order,
+				PaymentDispute.parse({
+					...write,
+					id,
+					orderId,
+					orderNumber: order.orderNumber,
+					paymentId: payment.id,
+					gateway: payment.gateway.id,
+					source: 'staff',
+					status: 'open',
+					currency: payment.currency,
+					openVoucherId: voucher,
+					locationId,
+					discards: before?.discards,
+					createdAt: at,
+					createdBy: actorId,
+					confirmedAt: at,
+					confirmedBy: actorId,
+					updatedAt: at,
+				}),
+				context,
+			);
+			const saved = await this.keep(record, before, context);
 			await this.noteOnOrder(
 				order,
 				record,
@@ -239,48 +273,137 @@ export class PaymentDisputesService {
 				null,
 				'recorded',
 			);
-			await this.log.append(actorId, 'paymentDispute.open', 'order', orderId, [], { caseId: write.caseId });
-			return record;
+			await this.log.append(
+				actorId,
+				'paymentDispute.open',
+				'order',
+				orderId,
+				[],
+				{ caseId: write.caseId },
+				context,
+			);
+			return saved;
 		});
 	}
 
 	/**
-	 * A case a gateway notice or the scheduled check found: a draft on its order, with the order's wallet money held,
-	 * for staff to confirm against the gateway's figures. Once per case; null when no payment of ours matches.
+	 * A case a gateway notice or the scheduled check found: a draft on its order, with what is in the wallet of the
+	 * disputed payment held, for staff to confirm against the gateway's figures. Once per case, so a later notice of the
+	 * same case changes nothing, and one staff discarded comes back only when the gateway says something new of it (core
+	 * `caseAnswered`); null when no payment of ours matches. One chargeback can come as two cases (a dispute and
+	 * a reversed payment), so another case of a payment whose case still stands, or whose lost cases took all of it, is
+	 * kept on that case and makes no second draft (audit A-44); one about another part of the payment has its turn when
+	 * that case closes (`nextWaiting`).
 	 */
 	async draft(notice: DisputeNotice, now = new Date()): Promise<PaymentDispute | null> {
+		const told = { ...notice, gatewayReason: notice.reason.slice(0, 120) };
 		const known = await this.records.findByCase(notice.gateway, notice.caseId);
-		if (known) return known;
+		if (known && caseAnswered([known], told)) return known;
 		const payment = await this.payments.findByGatewayReference(notice.gateway, notice.paymentReference);
 		const order = payment ? await this.orders.findById(payment.orderId) : null;
-		if (!payment || !order) return null;
+		if (!payment || !order) return known;
 		const locationId = await this.locationOf(order);
-		const at = now.toISOString();
 		return this.tx.withTransaction(async (context) => {
-			const record = PaymentDispute.parse({
-				id: `pdp_${randomUUID()}`,
+			const cases = (await this.records.listForOrder(order.id)).filter((one) => one.paymentId === payment.id);
+			const answered = caseAnswered(cases, told);
+			if (answered) return answered;
+			const left = disputableLeft(payment, cases);
+			const taken = left > 0 ? undefined : cases.findLast((one) => one.status === 'lost');
+			const same = standingDispute(cases, payment.id) ?? taken;
+			if (same) return this.alsoNamed(order, same, notice, context);
+			return this.makeDraft(order, { ...told, paymentId: payment.id, locationId }, left, now, context);
+		});
+	}
+
+	/**
+	 * A draft as it is saved. It is never for more than its payment has left, so that it can be confirmed (A-44). A case
+	 * staff discarded and its gateway has news of is a draft again on its own record, which keeps who discarded it and why.
+	 */
+	private async makeDraft(
+		order: Order,
+		told: NonNullable<PaymentDispute['otherCases']>[number] &
+			Pick<PaymentDispute, 'paymentId' | 'gateway' | 'locationId' | 'otherCases'>,
+		left: number,
+		now: Date,
+		context: TransactionContext,
+	): Promise<PaymentDispute> {
+		const at = now.toISOString();
+		const before = await this.discardedOf(told.paymentId, told.gateway, told.caseId);
+		const record = await this.withHold(
+			order,
+			PaymentDispute.parse({
+				...told,
+				id: before?.id ?? `pdp_${randomUUID()}`,
 				orderId: order.id,
 				orderNumber: order.orderNumber,
-				paymentId: payment.id,
-				gateway: notice.gateway,
-				caseId: notice.caseId,
-				kind: notice.kind,
-				source: notice.source,
 				status: 'draft',
-				gatewayReason: notice.reason.slice(0, 120),
-				openedOn: notice.openedOn,
-				currency: notice.currency,
-				amount: notice.amount,
-				walletHeldINR: await this.holdWallet(order, context),
-				locationId,
+				amount: Math.min(told.amount, left),
+				reportedAmount: told.amount > left ? told.amount : undefined,
+				discards: before?.discards,
 				createdAt: at,
 				updatedAt: at,
-			});
-			await this.insert(record, context);
-			await this.noteOnOrder(order, record, 'draft', { amount: notice.amount }, null, at, context, null, 'draft');
-			await this.log.append(null, 'paymentDispute.draft', 'order', order.id, [], { caseId: notice.caseId });
-			return record;
-		});
+			}),
+			context,
+		);
+		const saved = await this.keep(record, before, context);
+		await this.noteOnOrder(order, record, 'draft', { amount: record.amount }, null, at, context, null, 'draft');
+		const about = { caseId: record.caseId };
+		await this.log.append(null, 'paymentDispute.draft', 'order', order.id, [], about, context);
+		return saved;
+	}
+
+	/**
+	 * In the step that closes a case: the oldest case that waited for it, about another part of the payment, becomes the
+	 * payment's draft, and the others wait for that one. None does when lost cases took the whole payment. One that was
+	 * discarded before has its turn for the news it waited with.
+	 */
+	private async nextWaiting(closed: PaymentDispute, now: Date, context: TransactionContext): Promise<void> {
+		const [next, ...otherCases] = casesWaiting(closed);
+		if (!next) return;
+		const known = await this.records.findByCase(closed.gateway, next.caseId);
+		if (known && caseAnswered([known], next)) return;
+		const { orderId, paymentId, gateway, locationId } = closed;
+		const payment = (await this.payments.listByOrder(orderId)).find(({ id }) => id === paymentId) as OrderPayment;
+		const left = disputableLeft(payment, await this.records.listForOrder(orderId));
+		if (left <= 0) return;
+		const told = { ...next, paymentId, gateway, locationId, otherCases };
+		await this.makeDraft(await this.order(orderId), told, left, now, context);
+	}
+
+	/**
+	 * Another case number for a payment whose case is known: kept on that case, with a line in the edit log. A case that
+	 * still stands holds the payment's money in the wallet for it too, when it is about another part.
+	 */
+	private async alsoNamed(
+		order: Order,
+		record: PaymentDispute,
+		{ caseId, kind, source, openedOn, currency, amount, reason }: DisputeNotice,
+		context: TransactionContext,
+	): Promise<PaymentDispute> {
+		const other = { caseId, kind, source, openedOn, currency, amount, gatewayReason: reason.slice(0, 120) };
+		const named = { ...record, otherCases: [...(record.otherCases ?? []), other] };
+		const next = record.status === 'lost' ? named : await this.withHold(order, named, context);
+		const saved = await this.save(next, record.version, context);
+		const about = { caseId: record.caseId, otherCaseId: caseId };
+		await this.log.append(null, 'paymentDispute.otherCase', 'order', record.orderId, [], about, context);
+		return saved;
+	}
+
+	/**
+	 * Audit A-44: a payment has one case open at a time, each taking its money out of the books, and never more of them
+	 * than was paid. `own` is the draft being confirmed, which is not a second one.
+	 */
+	private refuseSecond(
+		payment: Pick<OrderPayment, 'id' | 'amount'>,
+		cases: readonly PaymentDispute[],
+		amount: number,
+		own?: PaymentDispute,
+	): void {
+		const others = cases.filter((one) => one.id !== own?.id && !(own && one.status === 'draft'));
+		const standing = standingDispute(others, payment.id);
+		if (standing)
+			throw new ConflictException(accountsRefusal('payment_dispute_payment_open', { caseId: standing.caseId }));
+		if (toPaise(amount) > toPaise(disputableLeft(payment, others))) throw refuse('payment_dispute_over_payment');
 	}
 
 	/** A draft confirmed with the gateway's own figures: posted as stage 1. */
@@ -289,10 +412,12 @@ export class PaymentDisputesService {
 		if (record.status !== 'draft') throw refuse('payment_dispute_not_draft');
 		const order = await this.order(record.orderId);
 		const payment = (await this.payments.listByOrder(order.id)).find(({ id }) => id === record.paymentId);
-		await this.checkOpened(record.openedOn, payment, now);
+		const stamp = await this.checkOpened(record.openedOn, payment, now);
 		const money = await this.moneyOf(write, record.gateway, actorId);
 		const at = now.toISOString();
 		return this.tx.withTransaction(async (context) => {
+			await this.asRead(id, write.version, context);
+			if (payment) this.refuseSecond(payment, await this.records.listForOrder(order.id), record.amount, record);
 			const voucher = await this.postOpen(
 				id,
 				record.caseId,
@@ -302,24 +427,68 @@ export class PaymentDisputesService {
 				record.locationId,
 				actorId,
 				context,
+				stamp,
 			);
-			const next = PaymentDispute.parse({
-				...record,
-				...write,
-				status: 'open',
-				openVoucherId: voucher,
-				confirmedAt: at,
-				confirmedBy: actorId,
-				updatedAt: at,
-			});
+			const next = await this.withHold(
+				order,
+				PaymentDispute.parse({
+					...record,
+					...write,
+					status: 'open',
+					openVoucherId: voucher,
+					confirmedAt: at,
+					confirmedBy: actorId,
+					updatedAt: at,
+				}),
+				context,
+			);
 			await this.noteOnOrder(order, next, 'open', { heldINR: write.heldINR }, actorId, at, context);
 			return this.save(next, write.version, context);
 		});
 	}
 
 	/**
+	 * A draft that is no dispute of ours (developer, 2 Jan 2027), discarded with why. What it held is let go in the same
+	 * step: the order, the customer's wallet money, and its line in the Worklist, which lists the drafts. Nothing was
+	 * posted for it, so nothing is taken back in the books. A second press finds it discarded and changes nothing. The case
+	 * stays on record, so that the same notice again makes no new draft; a case that waited for this one has its turn.
+	 */
+	async discard(id: string, write: PaymentDisputeDiscardWrite, actorId: string | null, now = new Date()) {
+		const at = now.toISOString();
+		return this.tx.withTransaction(async (context) => {
+			const record = await this.get(id, context);
+			if (record.status === 'discarded') return record;
+			if (record.status !== 'draft') throw refuse('payment_dispute_discard_not_draft');
+			if (record.version !== write.version) throw refuse('payment_dispute_changed');
+			const { orderId, caseId } = record;
+			const { reason } = write;
+			const order = await this.order(orderId);
+			const customerId = walletOwner(order.buyer);
+			if (customerId) await this.wallet.release(customerId, record.walletHeldINR, context);
+			await this.noteOnOrder(order, record, 'discarded', {}, actorId, at, context, reason, 'discarded').catch(
+				orderMoved,
+			);
+			const about = { caseId, reason };
+			await this.log.append(actorId, 'paymentDispute.discard', 'order', orderId, [], about, context);
+			const told = [{ ...record, amount: record.reportedAmount ?? record.amount }, ...casesToldTwice(record)];
+			const discards = [...(record.discards ?? []), ...told.map((one) => ({ ...one, at, by: actorId, reason }))];
+			const saved = await this.save(
+				{ ...record, status: 'discarded', walletHeldINR: 0, discards },
+				record.version,
+				context,
+			);
+			await this.nextWaiting(saved, now, context);
+			// Another open case of the order may hold what this one let go of.
+			if (customerId) await this.wallet.settleHolds(customerId, orderId, context);
+			return saved;
+		});
+	}
+
+	/**
 	 * Stage 3, lost: what the customer was owed for the disputed payment, and where each part is settled (lostSplit): the
-	 * wallet money still held, the payment still an advance when nothing is invoiced, the credit note chosen, the rest owed.
+	 * payment's money still in the wallet, which the case holds (worked out now, so a refund made while the case was open
+	 * counts too, `walletLeftINR`), the payment still an advance when nothing is invoiced, the credit note chosen, the rest
+	 * owed.
 	 * What is still an advance on the payment is the order money rule's own figure (what a new refund could still take of
 	 * it: paid, less every refund claimed, sent or gone, and earlier lost disputes), never the payment's stored counter.
 	 */
@@ -327,11 +496,19 @@ export class PaymentDisputesService {
 		record: PaymentDispute,
 		order: Order,
 		creditNoteId: string | null,
-	): Promise<{ owedINR: number; split: LostSplit; payment: OrderPayment; note: CreditNote | null }> {
+	): Promise<{
+		owedINR: number;
+		walletLeftINR: number;
+		split: LostSplit;
+		payment: OrderPayment;
+		/** What the payment can still give back, by the order money rule. */
+		leftINR: number;
+		note: CreditNote | null;
+	}> {
 		const worked = await this.orderMoney.moneyOf(order);
 		const payment = worked.payments.find((p) => p.id === record.paymentId) as OrderPayment;
 		const invoiced = (await this.invoices.listForOrder(record.orderId)).some((i) => i.status === 'issued');
-		const advance = invoiced ? 0 : (worked.money.payments.find((row) => row.id === payment.id)?.leftINR ?? 0);
+		const leftINR = worked.money.payments.find((row) => row.id === payment.id)?.leftINR ?? 0;
 		const note = creditNoteId ? await this.notes.get(creditNoteId) : null;
 		if (
 			creditNoteId &&
@@ -344,14 +521,18 @@ export class PaymentDisputesService {
 			throw refuse('payment_dispute_note_not_open');
 		if (note) refuseWhileRefundIsSent(note);
 		const owedINR = disputedShareINR(payment, record.amount);
+		const customerId = walletOwner(order.buyer);
+		const walletLeftINR = customerId ? await this.wallet.heldFor(customerId, record) : 0;
 		return {
 			owedINR,
+			walletLeftINR,
 			payment,
+			leftINR,
 			note,
 			split: lostSplit({
 				owedINR,
-				walletLeftINR: record.walletHeldINR,
-				advanceINR: advance,
+				walletLeftINR,
+				advanceINR: invoiced ? 0 : leftINR,
 				// What the note may still give back, never its total: it first lowered what the order owes.
 				creditNoteINR: note ? await this.returns.refundableINR(note) : 0,
 			}),
@@ -370,14 +551,16 @@ export class PaymentDisputesService {
 	async close(id: string, write: PaymentDisputeCloseWrite, actorId: string | null, now = new Date()) {
 		const record = await this.get(id);
 		if (record.status !== 'open' || record.heldINR === null) throw refuse('payment_dispute_not_open');
-		await this.checkStep('dispute.closedOn', write.on, record, now);
+		const stamp = await this.checkStep('dispute.closedOn', write.on, record, now);
 		const order = await this.order(record.orderId);
+		const party = order.buyer?.name;
 		const held = record.heldINR;
 		const money = await this.moneyOf(record, record.gateway, actorId);
 		const at = now.toISOString();
 		const customerId = walletOwner(order.buyer);
 		if (write.outcome === 'won')
 			return this.tx.withTransaction(async (context) => {
+				await this.asRead(id, write.version, context);
 				const voucher = await this.post(
 					record,
 					'won',
@@ -385,6 +568,7 @@ export class PaymentDisputesService {
 					disputeWonPosting({ heldINR: held, money, ...write }),
 					actorId,
 					context,
+					{ stamp, party },
 				);
 				if (customerId) await this.wallet.release(customerId, record.walletHeldINR, context);
 				await this.noteOnOrder(
@@ -405,13 +589,21 @@ export class PaymentDisputesService {
 					at,
 					by: actorId,
 				};
-				return this.save(
+				const saved = await this.save(
 					{ ...record, status: 'won', walletHeldINR: 0, close: { ...this.blankClose(), ...close } },
 					write.version,
 					context,
 				);
+				await this.nextWaiting(saved, now, context);
+				// Another open case of the same payment may hold what this one let go of.
+				if (customerId) await this.wallet.settleHolds(customerId, record.orderId, context);
+				return saved;
 			});
-		const { owedINR, split, payment, note } = await this.lostSettlement(record, order, write.creditNoteId);
+		const { owedINR, walletLeftINR, split, payment, leftINR, note } = await this.lostSettlement(
+			record,
+			order,
+			write.creditNoteId,
+		);
 		const walletLedger: Ref =
 			split.walletINR > 0
 				? {
@@ -425,8 +617,10 @@ export class PaymentDisputesService {
 				: { role: 'customer_wallet' };
 		// One transaction. Everything read before it is held inside it by a guard of its own: the case by its version, the
 		// order by its revision (the History row, written first: an invoice made or a piece cancelled meanwhile refuses
-		// the step), the payment by its refund cap, the credit note by its version. Nothing is taken from a copy.
+		// the step), the payment by its refund cap, the credit note by its version, the wallet's money by working out again
+		// what the case holds. Nothing is taken from a copy.
 		return this.tx.withTransaction(async (context) => {
+			await this.asRead(id, write.version, context);
 			const voucher = await this.post(
 				record,
 				'lost',
@@ -434,6 +628,7 @@ export class PaymentDisputesService {
 				disputeLostPosting({ heldINR: held, split, walletLedger }),
 				actorId,
 				context,
+				{ stamp, party },
 			);
 			await this.noteOnOrder(
 				order,
@@ -445,11 +640,11 @@ export class PaymentDisputesService {
 				context,
 				null,
 				'lost',
-			).catch((error: unknown) => {
-				throw error instanceof StaleRevisionError ? refuse('payment_dispute_changed') : error;
-			});
+			).catch(orderMoved);
 			if (customerId) {
-				await this.wallet.release(customerId, record.walletHeldINR, context);
+				const held = await this.wallet.holdFor(customerId, record, context);
+				if (toPaise(held) !== toPaise(walletLeftINR)) throw refuse('payment_dispute_changed');
+				await this.wallet.release(customerId, held, context);
 				if (split.walletINR > 0)
 					await this.wallet.move(
 						{
@@ -458,6 +653,7 @@ export class PaymentDisputesService {
 							amountINR: split.walletINR,
 							order: { id: order.id, number: order.orderNumber },
 							document: { type: 'paymentDispute', id: record.id, number: record.caseId },
+							from: [{ paymentId: payment.id, amountINR: split.walletINR }],
 							note: 'Dispute lost',
 							by: actorId,
 						},
@@ -476,6 +672,11 @@ export class PaymentDisputesService {
 				await this.payments.settleRefund(payment.id, paise, context);
 			}
 			if (note && split.creditNoteINR > 0) {
+				// The note's part is money of this payment as a refund of it would be, so it is claimed on the payment too: the
+				// rest of the note, and every other refund, is shared by what the payment really has left (R1-14, R1-15).
+				const claim = Math.min(toPaise(split.creditNoteINR), toPaise(leftINR) - toPaise(split.advanceINR));
+				if (claim > 0 && !(await this.payments.claimRefund(payment.id, claim, context)))
+					throw refuse('payment_dispute_changed');
 				const refund: CreditNoteRefund = {
 					status: 'paid',
 					paidAt: at,
@@ -516,6 +717,8 @@ export class PaymentDisputesService {
 				write.version,
 				context,
 			);
+			await this.nextWaiting(saved, now, context);
+			if (customerId) await this.wallet.settleHolds(customerId, record.orderId, context);
 			// Copied values: the order's summary (balance, payment status, held money) follows the lost dispute in this
 			// same transaction, worked out again by the order money rule with the case now lost.
 			await this.orderMoney.moneyMoved(record.orderId, context, now);
@@ -524,14 +727,22 @@ export class PaymentDisputesService {
 	}
 
 	/** What the customer pays back on a lost dispute: into a bank or cash ledger, off the receivable. */
-	async recover(id: string, write: ChargebackRecoveryWrite, actorId: string | null, now = new Date()) {
+	async recover(
+		id: string,
+		write: ChargebackRecoveryWrite,
+		actorId: string | null,
+		now = new Date(),
+		/** The person at the screen, for whose cash box the money lands in (R4-18). */
+		principal?: AuthenticatedPrincipal,
+	) {
 		const record = await this.get(id);
 		if (write.amountINR > this.owing(record)) throw refuse('payment_dispute_nothing_owed');
-		await this.checkStep('dispute.paidBackOn', write.on, record, now);
+		const stamp = await this.checkStep('dispute.paidBackOn', write.on, record, now);
+		const { buyer } = await this.order(record.orderId);
 		const landed = write.method
 			? await this.pickedLanding(write.method, write, actorId)
-			: await this.listedLanding(write.ledgerId as string);
-		return this.tx.withTransaction(async (context) => {
+			: await this.listedLanding(write.ledgerId as string, actorId, principal);
+		const recovered = async (context: TransactionContext) => {
 			// A-65: cash paid back is cash received from the buyer, for this order: judged beside their other cash of the
 			// day and the order's cash of any day, before anything of it is written.
 			if (landed.facts.method === 'cash')
@@ -551,7 +762,7 @@ export class PaymentDisputesService {
 				chargebackRecoveryPosting(write.amountINR, { id: landed.ledgerId }),
 				actorId,
 				context,
-				'chargebackRecovery',
+				{ type: 'chargebackRecovery', stamp, party: buyer?.name },
 			);
 			if (landed.used.length) await this.methods.markUsed(landed.used, context);
 			// Accounts chat, 1 Dec: the RC series, numbered when it is entered, as Record payment's are, so the series runs
@@ -592,8 +803,13 @@ export class PaymentDisputesService {
 			);
 			// Copied value: the order's payment status counts what the buyer still owes on the case (A-46).
 			await this.orderMoney.moneyMoved(record.orderId, context, now);
-			return saved;
-		});
+			return { saved, receiptNumber };
+		};
+		const { saved } = await addingOnce(this.tx, 'disputeRecovery', recovered, (added) => ({
+			id: added.saved.id,
+			number: added.receiptNumber,
+		}));
+		return saved;
 	}
 
 	/**
@@ -607,14 +823,17 @@ export class PaymentDisputesService {
 			const order = await this.order(record.orderId);
 			if (!order.disputeHolds?.some((hold) => hold.disputeId === id)) throw refuse('payment_dispute_no_hold');
 			await this.noteOnOrder(order, record, 'letGo', {}, actorId, at, context, write.reason, 'letGo').catch(
-				(error: unknown) => {
-					throw error instanceof StaleRevisionError ? refuse('payment_dispute_changed') : error;
-				},
+				orderMoved,
 			);
-			await this.log.append(actorId, 'paymentDispute.letGo', 'order', record.orderId, [], {
-				caseId: record.caseId,
-				reason: write.reason,
-			});
+			await this.log.append(
+				actorId,
+				'paymentDispute.letGo',
+				'order',
+				record.orderId,
+				[],
+				{ caseId: record.caseId, reason: write.reason },
+				context,
+			);
 			return record;
 		});
 	}
@@ -642,12 +861,17 @@ export class PaymentDisputesService {
 	}
 
 	/** A screen with no payment methods set up: a cash or bank ledger from the books' list. */
-	private async listedLanding(ledgerId: string): Promise<RecoveryLanding> {
+	private async listedLanding(
+		ledgerId: string,
+		actorId: string | null,
+		principal: AuthenticatedPrincipal | undefined,
+	): Promise<RecoveryLanding> {
 		const chart = await this.ledger.chart();
 		const into = chart.ledgers.find((l) => l.id === ledgerId);
 		const kind = into ? ledgerClass(into, chart.groups) : 'other';
 		if (!into || kind === 'other')
 			throw new BadRequestException(accountsRefusal('payment_dispute_needs_cash_or_bank'));
+		await refuseOthersCashBox(this.cash, chart, into.id, actorId, principal);
 		// Cash is cash whichever list it was picked from: its receipt says so, and the limit on cash counts it.
 		return { ledgerId: into.id, facts: kind === 'cash' ? { method: 'cash' } : {}, used: [] };
 	}
@@ -764,8 +988,8 @@ export class PaymentDisputesService {
 			throw new ForbiddenException(accountsRefusal('payment_dispute_write_off_super_admin'));
 		const record = await this.get(id);
 		if (!record.writeOff || record.writeOff.approvedAt) throw refuse('payment_dispute_write_off_not_asked');
-		await this.checkStep('dispute.writtenOffOn', write.on, record, now);
-		return this.approved(record, write.version, write.on, by, now.toISOString());
+		const stamp = await this.checkStep('dispute.writtenOffOn', write.on, record, now);
+		return this.approved(record, write.version, write.on, by, now.toISOString(), stamp);
 	}
 
 	/**
@@ -876,19 +1100,36 @@ export class PaymentDisputesService {
 				context,
 				reason.trim() || null,
 			);
-			await this.log.append(by, 'paymentDispute.writeOffDeclined', 'order', record.orderId, [], {
-				caseId: record.caseId,
-				amountINR: writeOff.amountINR,
-				reason,
-				requestedBy: writeOff.requestedBy,
-			});
+			await this.log.append(
+				by,
+				'paymentDispute.writeOffDeclined',
+				'order',
+				record.orderId,
+				[],
+				{
+					caseId: record.caseId,
+					amountINR: writeOff.amountINR,
+					reason,
+					requestedBy: writeOff.requestedBy,
+				},
+				context,
+			);
 			return this.save({ ...record, writeOff: null }, record.version, context);
 		});
 	}
 
-	private approved(record: PaymentDispute, version: number, on: string, by: string | null, at: string) {
+	private approved(
+		record: PaymentDispute,
+		version: number,
+		on: string,
+		by: string | null,
+		at: string,
+		/** The day a super admin typed; written off as it is asked, it is today's and has none. */
+		stamp: DateStamp | null = null,
+	) {
 		const writeOff = record.writeOff as NonNullable<PaymentDispute['writeOff']>;
 		return this.tx.withTransaction(async (context) => {
+			const order = await this.order(record.orderId);
 			const voucher = await this.post(
 				record,
 				'writeOff',
@@ -896,23 +1137,23 @@ export class PaymentDisputesService {
 				chargebackWriteOffPosting(writeOff.amountINR),
 				by,
 				context,
-				'chargebackWriteOff',
+				{ type: 'chargebackWriteOff', stamp, party: order.buyer?.name },
 			);
-			await this.noteOnOrder(
-				await this.order(record.orderId),
-				record,
-				'writtenOff',
-				{ amountINR: writeOff.amountINR },
+			await this.noteOnOrder(order, record, 'writtenOff', { amountINR: writeOff.amountINR }, by, at, context);
+			await this.log.append(
 				by,
-				at,
+				'paymentDispute.writeOff',
+				'order',
+				record.orderId,
+				[],
+				{
+					caseId: record.caseId,
+					amountINR: writeOff.amountINR,
+					reason: writeOff.reason,
+					requestedBy: writeOff.requestedBy,
+				},
 				context,
 			);
-			await this.log.append(by, 'paymentDispute.writeOff', 'order', record.orderId, [], {
-				caseId: record.caseId,
-				amountINR: writeOff.amountINR,
-				reason: writeOff.reason,
-				requestedBy: writeOff.requestedBy,
-			});
 			const saved = await this.save(
 				{ ...record, writeOff: { ...writeOff, approvedAt: at, approvedBy: by, on, voucherId: voucher } },
 				version,
@@ -942,7 +1183,8 @@ export class PaymentDisputesService {
 			| 'writeOffAsked'
 			| 'writtenOff'
 			| 'writeOffDeclined'
-			| 'letGo',
+			| 'letGo'
+			| 'discarded',
 		detail: Record<string, number>,
 		by: string | null,
 		at: string,
@@ -1019,6 +1261,7 @@ export class PaymentDisputesService {
 		locationId: string,
 		actorId: string | null,
 		context: TransactionContext,
+		stamp: DateStamp | null,
 	): Promise<string> {
 		return this.post(
 			{ id, caseId, orderNumber: order.orderNumber, locationId },
@@ -1027,6 +1270,7 @@ export class PaymentDisputesService {
 			disputeOpenPosting({ heldINR: write.heldINR, money, feeINR: write.feeINR, feeGstINR: write.feeGstINR }),
 			actorId,
 			context,
+			{ stamp, party: order.buyer?.name },
 		);
 	}
 
@@ -1037,7 +1281,12 @@ export class PaymentDisputesService {
 		lines: { ledger: Ref; debitPaise?: number; creditPaise?: number }[],
 		actorId: string | null,
 		context: TransactionContext,
-		type: VoucherSourceType = 'paymentDispute',
+		/** `stamp`: the day typed and how late, with whose payment it is, for Accounts › Keyed late. */
+		{
+			type = 'paymentDispute',
+			stamp = null,
+			party,
+		}: { type?: VoucherSourceType; stamp?: DateStamp | null; party?: string } = {},
 	): Promise<string> {
 		const voucher = await this.ledger.post(
 			{
@@ -1048,6 +1297,8 @@ export class PaymentDisputesService {
 				idempotencyKey: `paymentDispute:${record.id}:${step}`,
 				// No person is waiting on this posting: when its month is shut it moves to the first open day by itself.
 				late: 'automatic',
+				stamp,
+				about: { party },
 			},
 			context,
 			actorId,
@@ -1055,26 +1306,32 @@ export class PaymentDisputesService {
 		return voucher.id;
 	}
 
-	/** The order's wallet money from refunds still in the wallet, held while the dispute is open. */
-	private async holdWallet(order: Order, context: TransactionContext): Promise<number> {
+	/**
+	 * The case with what it holds of the customer's wallet: the disputed payment's money that refunds put there and that is
+	 * still there. A refund made while the case is open is held as it comes in (`WalletService.move`).
+	 */
+	private async withHold(order: Order, record: PaymentDispute, context: TransactionContext): Promise<PaymentDispute> {
 		const customerId = walletOwner(order.buyer);
-		if (!customerId) return 0;
-		const net = (await this.wallet.listForOrder(order.id))
-			.filter((e) => WALLET_IN_OUT.has(e.kind))
-			.reduce((sum, e) => sum + Math.round(e.amountINR * 100), 0);
-		return net > 0 ? this.wallet.hold(customerId, net / 100, context) : 0;
+		const walletHeldINR = customerId ? await this.wallet.holdFor(customerId, record, context) : 0;
+		return { ...record, walletHeldINR };
+	}
+
+	/** The case is still as the person saw it: a refund made meanwhile changes what it holds, and so the case. */
+	private async asRead(id: string, version: number, context: TransactionContext): Promise<void> {
+		if ((await this.records.get(id, context))?.version !== version) throw refuse('payment_dispute_changed');
 	}
 
 	/*
 	 * The days of a dispute, checked before anything of a step is written. Whoever records them posts by hand already, so
-	 * nobody's rights change them.
+	 * nobody's rights change them. Each answers its day's stamp, for the edit log's line of the step.
 	 */
-	private async checkOpened(openedOn: string, payment: OrderPayment | undefined, now: Date): Promise<void> {
-		await this.dates?.check('dispute.openedOn', openedOn, {
-			person: null,
-			record: afterPaymentFacts(payment),
-			now,
-		});
+	private async checkOpened(
+		openedOn: string,
+		payment: OrderPayment | undefined,
+		now: Date,
+	): Promise<DateStamp | null> {
+		const record = afterPaymentFacts(payment);
+		return (await this.dates?.check('dispute.openedOn', openedOn, { person: null, record, now })) ?? null;
 	}
 
 	private async checkStep(
@@ -1082,14 +1339,18 @@ export class PaymentDisputesService {
 		on: string,
 		record: PaymentDispute,
 		now: Date,
-	): Promise<void> {
-		await this.dates?.check(field, on, { person: null, record: disputeStepFacts(record), now, path: 'on' });
+	): Promise<DateStamp | null> {
+		const facts = disputeStepFacts(record);
+		return (await this.dates?.check(field, on, { person: null, record: facts, now, path: 'on' })) ?? null;
 	}
 
-	private async gatewayPayment(order: Order): Promise<OrderPayment> {
-		const payment = paypalPaymentOf(await this.payments.listByOrder(order.id));
-		if (!payment) throw refuse('payment_dispute_no_gateway_payment');
-		return payment;
+	/** The online payment a case is about: the one named, whatever gateway took it (NA-33), else the PayPal one. */
+	private async gatewayPayment(order: Order, paymentId?: string): Promise<DisputedPayment> {
+		const payments = await this.payments.listByOrder(order.id);
+		const payment = paymentId ? payments.find(({ id }) => id === paymentId) : paypalPaymentOf(payments);
+		if (!payment?.gateway || payment.state === 'failed' || payment.state === 'void')
+			throw refuse('payment_dispute_no_gateway_payment');
+		return { ...payment, gateway: payment.gateway };
 	}
 
 	private async locationOf(order: Order): Promise<string> {
@@ -1104,10 +1365,24 @@ export class PaymentDisputesService {
 		return order;
 	}
 
-	private async get(id: string): Promise<PaymentDispute> {
-		const record = await this.records.get(id);
+	async get(id: string, context?: TransactionContext): Promise<PaymentDispute> {
+		const record = await this.records.get(id, context);
 		if (!record) throw new NotFoundException(accountsRefusal('payment_dispute_not_found'));
 		return record;
+	}
+
+	/**
+	 * The record of a payment's case that staff discarded, read in the step: a case has one record, so it is used again
+	 * when the case comes back or staff record it themselves.
+	 */
+	private async discardedOf(paymentId: string, gateway: string, caseId: string): Promise<PaymentDispute | null> {
+		const known = await this.records.findByCase(gateway, caseId);
+		return known?.status === 'discarded' && known.paymentId === paymentId ? known : null;
+	}
+
+	/** A case as it stands now: on a record of its own, or on the one it had when it was discarded (`before`). */
+	private keep(record: PaymentDispute, before: PaymentDispute | null, context: TransactionContext) {
+		return before ? this.save(record, before.version, context) : this.insert(record, context);
 	}
 
 	private insert(record: PaymentDispute, context: TransactionContext): Promise<PaymentDispute> {

@@ -41,6 +41,7 @@ export const COLLECTION_NAMES = {
 	SentStockAlert: 'sentStockAlerts',
 	ProductInsightSet: 'productInsightSets',
 	AttributeDefinition: 'attributeDefinitions',
+	AttributeChange: 'attributeChanges',
 	Product: 'products',
 	ProductVariant: 'productVariants',
 	ProductBundle: 'productBundles',
@@ -91,10 +92,12 @@ export const COLLECTION_NAMES = {
 	SharedCertificate: 'sharedCertificates',
 	/** The shop's critical CSS answers, shared by every shop copy (F-SHARED-CSS); rebuilt from pages, kept a month. */
 	CriticalCss: 'criticalCssAnswers',
-	/** Products whose search entry waits to be refreshed (search change queue). */
 	/** Facts a release remembers, such as the last search version built. */
 	ReleaseMarker: 'releaseMarkers',
+	/** Products whose search entry waits to be refreshed (search change queue). */
 	SearchOutbox: 'searchOutbox',
+	/** The products of a large ask, until the worker has put each on the search change queue. */
+	SearchRequestList: 'searchRequestLists',
 	/** Runs of the nightly search check. */
 	SearchCheck: 'searchChecks',
 	/**
@@ -115,8 +118,15 @@ export const COLLECTION_NAMES = {
 	 * that a server that stops after answering loses no message.
 	 */
 	PendingAccountMessage: 'pendingAccountMessages',
+	/**
+	 * Messages that follow a change (an order placed, somebody invited), written in the change's step — intentionally
+	 * NOT a Schema Nebula node, for the same reasons as `pendingAccountMessages`. A row lives seconds, three days at most.
+	 */
+	WaitingMessage: 'waitingMessages',
 	// --- Governance, privacy, notifications ----------------------------------
 	AuditLog: 'auditLogs',
+	/** Who has seen a line of Accounts › Keyed late, keyed by the audit line's id. */
+	KeyedLateMark: 'keyedLateMarks',
 	ConsentEvent: 'consentEvents',
 	/** Offers by email and SMS: one record per person (consent brief, approved 23 Dec 2026). */
 	MarketingConsent: 'marketingConsents',
@@ -185,6 +195,8 @@ export const COLLECTION_NAMES = {
 	DocumentLock: 'documentLocks',
 	VoucherDraft: 'voucherDrafts',
 	GstReturn: 'gstReturns',
+	/** Entries on a day the date rules refuse that can't be undone, signed off with a reason: one per entry. */
+	OldDaySignOff: 'oldDaySignOffs',
 	TaxInvoice: 'taxInvoices',
 	/** Returns, credit notes and debit notes (accounts brief B). */
 	OrderReturn: 'orderReturns',
@@ -212,6 +224,8 @@ export const COLLECTION_NAMES = {
 	PaymentDispute: 'paymentDisputes',
 	/** Delivery partners' bills linked to parcels, and their list headings (split-charge brief DB1–DB2, 30 Nov 2026). */
 	BillParcels: 'billParcels',
+	/** One row of a partner's list, or a parcel picked by hand, each a record of its own (2 Jan 2027). */
+	BillParcelRow: 'billParcelRows',
 	DeliveryListColumns: 'deliveryListColumns',
 	AccountsTemplate: 'accountsTemplates',
 	TemplateInstall: 'templateInstalls',
@@ -233,6 +247,8 @@ export const COLLECTION_NAMES = {
 	/** Brief 26 B2, B3: TDS deducted on payments, and the challans that paid it. */
 	TdsDeduction: 'tdsDeductions',
 	TdsChallan: 'tdsChallans',
+	/** A quarter's TDS return marked filed, with its corrections: one document per quarter. */
+	TdsFiling: 'tdsFilings',
 	/** Brief 26 revision 10, H7: TDS customers deducted from what they paid us. */
 	TdsReceivable: 'tdsReceivables',
 	CashSheetLine: 'cashSheetLines',
@@ -277,6 +293,8 @@ export const COLLECTION_NAMES = {
 	PayrollRun: 'payrollRuns',
 	/** Dated payroll rule versions (S1), salary structure templates (S4), returns marked filed (S7), advances (S9). */
 	PayrollRules: 'payrollRules',
+	/** A State's minimum-wage notice, `wn_<State>_<starting day>`; it may start in a month already paid. */
+	WageNotice: 'wageNotices',
 	SalaryTemplate: 'salaryTemplates',
 	/** Brief 26 SR3: increment plans saved by name. */
 	IncrementPlan: 'incrementPlans',
@@ -288,6 +306,10 @@ export const COLLECTION_NAMES = {
 	YearClose: 'yearCloses',
 	/** Books brought in from another program (accounts brief I1). */
 	BooksImport: 'booksImports',
+	/** A file brought in, and how far that is; its rows wait in a collection of its own, `importRows_<id>`. */
+	FileImport: 'fileImports',
+	/** The rows with something marked in them, of the files that count. */
+	FileImportRow: 'fileImportRows',
 	/** Brief 25 EB1: bills for services and expenses. */
 	ExpenseBill: 'expenseBills',
 	/** Stock split by location (accounts brief F4). */
@@ -303,6 +325,11 @@ export const COLLECTION_NAMES = {
 	Sequence: 'sequences',
 	/** The register of issued numbers (numbering review, 23 Dec 2026): one line per document number given out. */
 	IssuedNumber: 'issuedNumbers',
+	/** Paper invoice books for sales while the system is down, and one line per leaf entered or cancelled. */
+	PaperBook: 'paperBooks',
+	PaperLeaf: 'paperLeaves',
+	/** The once-only keys of saves that add something (31 Dec 2026): a form saved twice adds one record. */
+	OnceKey: 'onceKeys',
 	// --- Content -------------------------------------------------------------
 	FaqEntry: 'faqEntries',
 	ProductQuestion: 'productQuestions',
@@ -424,9 +451,12 @@ const RUNTIME_ONLY_COLLECTIONS = [
 	'pendingSignups',
 	'pendingContactChanges',
 	'pendingAccountMessages',
+	'waitingMessages',
 	'releaseMigrations',
 	'searchOutbox',
+	'searchRequestLists',
 	'searchChecks',
+	'attributeChanges',
 	'insightOrderChanges',
 	'cashTurns',
 	'releaseMarkers',
@@ -435,6 +465,7 @@ const RUNTIME_ONLY_COLLECTIONS = [
 	'giftCardWrongCodes',
 	'supplierBillKeys',
 	'supplierReturnNotes',
+	'onceKeys',
 ] as const;
 
 /**

@@ -65,11 +65,38 @@ AuditLogSchema.index({ createdAt: -1, _id: -1 });
 AuditLogSchema.index({ actorUserId: 1, createdAt: -1, _id: -1 });
 AuditLogSchema.index({ entityType: 1, entityId: 1, createdAt: -1, _id: -1 });
 AuditLogSchema.index({ action: 1, createdAt: -1, _id: -1 });
+/** Accounts › Keyed late: only the lines of entries keyed late carry what the list shows of them (`metadata.late`). */
+AuditLogSchema.index(
+	{ 'metadata.lateKind': 1, createdAt: -1, _id: -1 },
+	{ partialFilterExpression: { 'metadata.late': { $exists: true } } },
+);
 /** The retention job sweeps one tier at a time; no TTL, because the window differs by tier. */
 AuditLogSchema.index({ retentionTier: 1, createdAt: 1 });
 
 export const AuditLogModel: Model<AuditLogDoc> =
 	(models.AuditLog as Model<AuditLogDoc>) ?? model<AuditLogDoc>('AuditLog', AuditLogSchema);
+
+/**
+ * Who looked at a line of Accounts › Keyed late, and when (`keyedLateMarks`). `_id` is the audit line's own id, so a line
+ * is marked once however often Seen is pressed; the line itself is never touched.
+ */
+export interface KeyedLateMarkDoc {
+	_id: string;
+	by: string | null;
+	at: string;
+}
+
+const KeyedLateMarkSchema = new Schema<KeyedLateMarkDoc>(
+	{
+		_id: { type: String, required: true },
+		by: { type: String, default: null },
+		at: { type: String, required: true },
+	},
+	{ collection: 'keyedLateMarks', timestamps: false, versionKey: false },
+);
+
+export const KeyedLateMarkModel: Model<KeyedLateMarkDoc> =
+	(models.KeyedLateMark as Model<KeyedLateMarkDoc>) ?? model<KeyedLateMarkDoc>('KeyedLateMark', KeyedLateMarkSchema);
 
 /** Per-(channel × category) kill switch and spend guard (`notificationChannelSettings`). */
 export interface NotificationChannelSettingsDoc {

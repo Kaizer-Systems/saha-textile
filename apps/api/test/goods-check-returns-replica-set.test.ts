@@ -1,9 +1,14 @@
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
-import { getMongoose } from '@saha-textile/adapters-db-mongo';
+import {
+	getMongoose,
+	MongoPurchaseReturnRepository,
+	MongoSearchOutboxRepository,
+} from '@saha-textile/adapters-db-mongo';
 import {
 	type PurchaseEntry,
 	type PurchaseReturn,
 	PurchaseReturnUndoWrite,
+	PurchaseReturnUpdate,
 	PurchaseReturnWrite,
 	PurchaseReturnWriteOffWrite,
 } from '@saha-textile/contracts';
@@ -29,6 +34,7 @@ import {
 } from './accuracy/boot';
 import { type Bought, buy } from './accuracy/buying';
 import { addCatalogue, CATALOGUE } from './accuracy/catalogue';
+import { nothingOfItStays } from './accuracy/line-with-step';
 import { oneStore, supplierOf } from './accuracy/one-store';
 import { refusalsInWords } from './refusals-in-words';
 
@@ -90,7 +96,7 @@ describe.skipIf(!canRun())('pieces the goods check kept out', () => {
 	const edit = (doc: PurchaseReturn, over: Record<string, unknown>) =>
 		returns().update(
 			doc.id,
-			PurchaseReturnWrite.parse({
+			PurchaseReturnUpdate.parse({
 				purchaseEntryId: doc.purchaseEntryId,
 				locationId: doc.locationId,
 				kind: doc.kind,
@@ -243,4 +249,41 @@ describe.skipIf(!canRun())('pieces the goods check kept out', () => {
 		);
 		expect(sent.status).toBe('sent');
 	}, 60_000);
+
+	it('leave with a void of their entry or stay with it, and the shop’s search is asked for in each stock step', async () => {
+		const { entry, draft } = await bought('PW-5', 'local', { variantId: kurta.variantId, quantity: 6, good: 5 });
+		/** The server stops as the step asks for the shop's search entry: the stock itself doesn't move either. */
+		const askedInside = (step: () => Promise<unknown>) =>
+			nothingOfItStays([MongoSearchOutboxRepository.prototype, 'requestStockMoved'], step);
+		const typed = await returns().create(
+			PurchaseReturnWrite.parse({
+				purchaseEntryId: entry.id,
+				locationId: storeId,
+				reason: 'damaged_on_arrival',
+				lines: [{ entryLineId: entry.lines[0]?.lineId, quantity: 1 }],
+				acceptedCheckReturnIds: [draft.id],
+			}),
+			OWNER_ID,
+			owner,
+		);
+		const send = () =>
+			returns().send(typed.id, { courier: null, docket: null, requestKey: `send-${key()}` }, OWNER_ID, owner);
+		await askedInside(send);
+		const sent = await send();
+		const undo = () =>
+			service(app, PurchaseReturnUndoService).undo(
+				sent.id,
+				PurchaseReturnUndoWrite.parse({ how: 'never_left', reason: 'Not collected', version: sent.version }),
+				owner,
+			);
+		await askedInside(undo);
+		await undo();
+
+		// The entry is voided with its draft or not at all.
+		await askedInside(() => voidEntry(entry));
+		await nothingOfItStays([MongoPurchaseReturnRepository.prototype, 'remove'], () => voidEntry(entry));
+		expect(await returns().get(draft.id)).toMatchObject({ status: 'draft' });
+		expect(await voidEntry(entry)).toMatchObject({ status: 'void' });
+		expect(await refusal(returns().get(draft.id))).toBe('purchase_return_not_found');
+	}, 90_000);
 });

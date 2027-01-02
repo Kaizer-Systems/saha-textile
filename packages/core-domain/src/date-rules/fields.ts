@@ -1,4 +1,14 @@
-import type { BookPart, DateFieldId, DateGrain, DateLateKind, DateMeaning, DateWhy } from '@saha-textile/contracts';
+import type {
+	BookPart,
+	DateEvent,
+	DateFieldId,
+	DateGrain,
+	DateLateKind,
+	DateMeaning,
+	DateWhy,
+} from '@saha-textile/contracts';
+
+import type { OwnLimit } from './own-limits';
 
 /**
  * Where a field's first day comes from, apart from the record itself. `books`: the day the books start. `books_eve`:
@@ -52,6 +62,8 @@ export interface DateField extends Partial<DateMeaningRule> {
 	grain: DateGrain;
 	/** A claim: no older than the company's own policy for the person claiming (Q10). */
 	claim?: true;
+	/** How far ahead of today it may lie at most, by a rule of its own (`OWN_LIMITS`); a ceiling that comes sooner counts. */
+	ownLimit?: OwnLimit;
 	/** The level that says when it was keyed late (Settings › Date rules). */
 	late?: DateLateKind;
 	/** An empty box opens this many years back: a birth, so nobody pages through forty years. */
@@ -61,11 +73,15 @@ export interface DateField extends Partial<DateMeaningRule> {
 	 * "now" may be a few minutes old by then.
 	 */
 	ends?: true;
+	/** An end whose start is something that happened: the reason says that, not "the start". */
+	startIs?: DateEvent;
 	/**
 	 * A moment that is copied to the minute from somewhere (an e-way bill's end on the portal), so its box offers every
 	 * hour and minute. A plan is set to a quarter hour.
 	 */
 	exact?: true;
+	/** Only a month's last day can be chosen: what it closes is closed a whole month at a time. */
+	monthEnds?: true;
 	/** The part of the books whose month locks count, for a field that always posts to the same one. */
 	part?: BookPart;
 	/** Refusals that keep the name they had before the date rules, so a screen or a script that knows it still does. */
@@ -223,11 +239,11 @@ const BOOKS_FIELDS = {
 	},
 	// The month the supply is for: never one after the day it was received.
 	'selfInvoice.forMonth': { meaning: 'period', grain: 'month', ceiling: 'now' },
-	// Money paid ahead of the supply, or of the bill, is an advance to the supplier.
+	// Money paid ahead of a bill is an advance until the bill's day; ahead of a supply whose tax is ours, one of its own.
 	'selfInvoicePayment.paidOn': { ...PAID, codes: { ...PAID.codes, before_event: 'paid_before_received' } },
 	'expenseBill.billDate': THEIR_BILL,
 	'expenseBill.assetPutToUseOn': PUT_TO_USE,
-	'expenseBillPayment.paidOn': { ...PAID, codes: { ...PAID.codes, before_event: 'expense_bill_paid_before_bill' } },
+	'expenseBillPayment.paidOn': PAID,
 	'expenseBillSetOff.date': PAID,
 	'expenseBillNote.date': {
 		...THEIR_BILL,
@@ -272,6 +288,8 @@ const BOOKS_FIELDS = {
 		codes: { before_event: 'opening_due_before_bill' },
 	},
 	'partyOpeningPayment.paidOn': PAID,
+	// Goods the shop held when the books started came on any day up to the one before; the load itself stands on that day.
+	'openingStock.receivedOn': { meaning: 'theirdoc', grain: 'day', floor: null, shut: null },
 	'bankTransfer.date': { meaning: 'event', grain: 'day', late: 'money', part: 'bank' },
 	// The bank's own lines, kept as they came; what is posted for one follows the books' own months.
 	'bankStatement.lineDate': { meaning: 'theirdoc', grain: 'day', floor: null, shut: null },
@@ -282,10 +300,17 @@ const BOOKS_FIELDS = {
 	'settlement.date': { meaning: 'theirdoc', grain: 'day', floor: 'books', part: 'bank' },
 	'settlement.salesDate': { meaning: 'event', grain: 'day', floor: null, roleLimit: false, shut: null },
 	'cashSheet.depositDate': { meaning: 'event', grain: 'day', late: 'money', part: 'cash' },
-	// Paid from the till today, whatever day is on the bill; a claim is booked on the day it is approved.
+	// Paid from the till today, whatever day is on the bill. A claim is booked on its day once it is approved, wherever the
+	// months stand by then, so the claimant is told nothing of them.
 	'petty.billDate': { ...THEIR_BILL, shut: null },
 	'expenseClaim.spentOn': { meaning: 'event', grain: 'day', claim: true, roleLimit: false, shut: null },
+	// Tax is paid for the running month too, from its first day on.
+	'tdsChallan.month': { meaning: 'period', grain: 'month', ceiling: 'now' },
 	'tdsChallan.paidOn': { ...PAID, part: 'journal' },
+	// The day the tax department's statement was seen to show it: it posts nothing.
+	'tdsReceivable.in26asOn': { meaning: 'theirdoc', grain: 'day', floor: null, shut: null },
+	// What the income-tax portal says: true whatever is shut in the books.
+	'tdsFiling.filedOn': { meaning: 'event', grain: 'day', floor: null, shut: null },
 	'gstSetOff.paidOn': { meaning: 'event', grain: 'day', late: 'money', part: 'journal', roleLimit: false },
 	// What the portal and the auditor say: true whatever is shut in the books.
 	'gstFiling.filedOn': {
@@ -299,14 +324,34 @@ const BOOKS_FIELDS = {
 	'gstOpening.lastPeriod': { meaning: 'period', grain: 'month', floor: null },
 	// A bill of before the books whose goods came after them stands in an earlier month's 2B, so the books set no first.
 	'gstr2b.month': { meaning: 'period', grain: 'month', floor: null },
+	// The running month still takes sales, so only one that is over is closed or locked.
+	'bookPeriod.month': { meaning: 'period', grain: 'month' },
 	'yearClose.finalisedOn': {
 		meaning: 'event',
 		grain: 'day',
 		shut: null,
 		codes: { before_event: 'finalised_day_inside_year', after_today: 'finalised_day_in_future' },
 	},
+	// The true day a GSTIN was registered, however long ago, or a change still to come; its filed months stay as they were.
+	'gstRegistration.from': { meaning: 'validity', grain: 'day', ceiling: 'horizon' },
+	'gstRegistration.lutValidTill': { meaning: 'validity', grain: 'day' },
 	// A demand can be about a time before these books: they record it, and the old year stays as it was.
 	'govCorrection.month': { meaning: 'period', grain: 'month', floor: null },
+	// A whole year or quarter is over; a notice about part of a running one names its month, which the refusal says.
+	'govCorrection.year': {
+		meaning: 'period',
+		grain: 'year',
+		floor: null,
+		codes: { not_ended: 'gc_period_running' },
+	},
+	// The year a quarter lies in may still run: the quarter itself, by its last month, may not.
+	'govCorrection.quarterYear': { meaning: 'period', grain: 'year', floor: null, ceiling: 'now' },
+	'govCorrection.quarter': {
+		meaning: 'period',
+		grain: 'month',
+		floor: null,
+		codes: { not_ended: 'gc_period_running' },
+	},
 	'govCorrection.orderDate': {
 		meaning: 'theirdoc',
 		grain: 'day',
@@ -371,11 +416,22 @@ const BOOKS_FIELDS = {
 	'recurring.startOn': { meaning: 'plan', grain: 'day' },
 	// An end may be set to a day gone by: the entry has then stopped.
 	'recurring.endOn': { meaning: 'plan', grain: 'day', floor: null },
+	// The turnover of a year that is over; one from before the books decides the first year's TDS duty.
+	'yearTurnover.financialYear': { meaning: 'period', grain: 'year', floor: null },
 	// What stands in the books already says how far it can move (`booksStartMoveProblem`).
 	'booksImport.startOn': { meaning: 'identity', grain: 'day' },
 	// Balances looked at on a day.
 	'booksView.asAt': { meaning: 'view', grain: 'day' },
+	'booksView.month': { meaning: 'view', grain: 'month' },
+	// A bill's own day may be long before the books.
+	'purchaseDifference.billedOn': { meaning: 'view', grain: 'day', floor: null },
 	'feeInvoiceList.month': { meaning: 'view', grain: 'month' },
+	// Purchases and stock shut together, up to the end of a month that is over.
+	'inventory.booksClosedUpTo': { meaning: 'period', grain: 'day', monthEnds: true },
+	// Often after today, but also the day it truly was: what money already did says how far back it goes.
+	'gatewayBank.from': { meaning: 'plan', grain: 'day', floor: 'books' },
+	'paymentMethod.bankFrom': { meaning: 'plan', grain: 'day', floor: 'books' },
+	'paymentMethod.movesOn': { meaning: 'plan', grain: 'day', floor: 'books' },
 	// Stock can have been kept here before the books: a day with none yet shows none.
 	'stockReport.asOn': { meaning: 'view', grain: 'day', floor: null, codes: { after_today: 'report_day_in_future' } },
 	'stockReport.month': { meaning: 'view', grain: 'month', floor: null },
@@ -426,13 +482,17 @@ const ORDER_PAPER_FIELDS = {
 	'edocs.eInvoiceEnabledFrom': { meaning: 'validity', grain: 'day' },
 	'eInvoice.ackDate': PORTAL_PAPER,
 	'eWayBill.generatedOn': PORTAL_PAPER,
-	'eWayBill.validUntil': { meaning: 'validity', grain: 'day' },
+	'eWayBill.validUntil': { meaning: 'validity', grain: 'day', startIs: 'ewb_made' },
 	'eWayBill.partBValidUntil': PORTAL_END,
 	'eWayBill.extendedUntil': PORTAL_END,
 	'eWayBill.transportDocDate': PORTAL_PAPER,
 	'shippingBill.date': PORTAL_PAPER,
 	'refundUndo.cameBackOn': { ...MONEY, shut: 'refuses' },
 	'counterSummary.date': { meaning: 'view', grain: 'day' },
+	// The day on the paper the customer holds: true whatever is shut by now (the counter's own note says where the books
+	// and the return take it), and the cashier who enters the leaf is nobody to be held to a number of days. The money was
+	// taken that day too, so it is judged late as money is.
+	'paperLeaf.day': { meaning: 'event', grain: 'day', roleLimit: false, shut: null, late: 'money' },
 } as const satisfies Partial<Record<DateFieldId, DateField>>;
 
 /**
@@ -442,19 +502,20 @@ const ORDER_PAPER_FIELDS = {
 const TRANSFER_FIELDS = {
 	'transfer.neededBy': { meaning: 'plan', grain: 'day' },
 	'transfer.ewayBillMadeAt': { ...PORTAL_PAPER, grain: 'moment', exact: true },
-	'transfer.ewayBillValidUntil': PORTAL_END,
+	'transfer.ewayBillValidUntil': { ...PORTAL_END, startIs: 'ewb_made' },
 	'transfer.claimReceivedOn': { ...BOOKS_MONEY, part: 'stock' },
 } as const satisfies Partial<Record<DateFieldId, DateField>>;
 
 /**
- * A gift card set to go at a moment: a plan of its buyer, still ahead when it is taken. The refusal keeps the name a past
- * one had, which the shop puts into words.
+ * A gift card set to go at a moment: a plan of its buyer, still ahead when it is taken, and no further than its own limit
+ * or the company's plans, whichever comes first. The refusal keeps the name a past one had, which the shop puts into words.
  */
 const GIFT_CARD_FIELDS = {
 	'giftCard.sendAt': {
 		meaning: 'plan',
 		grain: 'moment',
 		ends: true,
+		ownLimit: 'giftCardSent',
 		codes: { before_now: 'gift_card_send_time_past' },
 	},
 } as const satisfies Partial<Record<DateFieldId, DateField>>;
@@ -498,6 +559,8 @@ const PAYROLL_RULES_FIELDS = {
 		codes: { before_event: 'payroll_rules_before_approved' },
 	},
 	'payrollRules.wagesFrom': { meaning: 'ruledata', grain: 'day' },
+	// The day printed on the State's paper. It may name a day long before or after it for the pay.
+	'payrollRules.noticeDated': { meaning: 'theirdoc', grain: 'day', floor: null, shut: null },
 	// In December the whole list of the next year is entered.
 	'payrollRules.holiday': { meaning: 'ruledata', grain: 'day', ceiling: 'next_year' },
 	// The example is somebody with a year behind them: who joined today has earned no leave yet.
@@ -574,14 +637,15 @@ const OFFICE_FIELDS = {
 } as const satisfies Partial<Record<DateFieldId, DateField>>;
 
 /**
- * Gift cards. A promotional card works on its last day, so today is the first it can be; an end is no plan, so it has no
- * last. A season is limited only for one year: one that comes back every year is made of days and months.
+ * Gift cards. A promotional card works on its last day, so today is the first it can be; an end is no plan, so only its
+ * own limit ends it. A season is limited only for one year: one that comes back every year is made of days and months.
  */
 const GIFT_CARD_ADMIN_FIELDS = {
 	'giftCard.expiresOn': {
 		meaning: 'validity',
 		grain: 'day',
 		floor: 'now',
+		ownLimit: 'promotionalCard',
 		codes: { before_now: 'gift_card_expiry_past' },
 	},
 	'occasionSeason.from': { meaning: 'validity', grain: 'day', ceiling: 'horizon' },
@@ -607,6 +671,11 @@ const COMPANY_FIELDS = {
 	'company.booksStartOn': { meaning: 'identity', grain: 'day', ceiling: 'horizon' },
 	'company.deedFrom': { meaning: 'identity', grain: 'day', ceiling: 'now' },
 	'company.directorSince': { meaning: 'identity', grain: 'day', ceiling: 'now' },
+	// Our own can be told ahead: the new one takes over by itself on its day. Somebody else's is known once it is so.
+	'company.detailsFrom': { meaning: 'identity', grain: 'day', ceiling: 'horizon' },
+	'location.detailsFrom': { meaning: 'identity', grain: 'day', ceiling: 'horizon' },
+	'business.detailsFrom': { meaning: 'identity', grain: 'day', ceiling: 'now' },
+	'employee.detailsFrom': { meaning: 'identity', grain: 'day', ceiling: 'now' },
 } as const satisfies Partial<Record<DateFieldId, DateField>>;
 
 /** Every date field and its rule. A field id with no rule here does not compile. */

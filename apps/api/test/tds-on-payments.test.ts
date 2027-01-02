@@ -47,6 +47,7 @@ describe('a self-invoice paid with TDS (B2)', () => {
 				ledgers: [{ id: 'led_hdfc', groupId: 'g_bank', active: true }],
 			}),
 			post: vi.fn(async (_request: unknown, _context: unknown, _by: string | null) => ({ id: 'jv_pay' })),
+			ledgerName: async (id: string | null) => (id ? `${id} by name` : null),
 		};
 		const unused = {} as never;
 		const service = new SelfInvoicesService(
@@ -135,17 +136,29 @@ describe('a purchase entry’s payment with TDS (B2)', () => {
 			findById: async () => ENTRY,
 			save: vi.fn(async (_next: unknown, _version: number, _context?: unknown) => 4),
 		};
-		const payments = { save: vi.fn(async (_payment: unknown, _context?: unknown) => undefined) };
+		const payments = {
+			findById: async () => ({
+				id: 'pay_1',
+				purchaseEntryId: 'pe_1',
+				amountINR: 45_000,
+				tdsINR: 5_000,
+				paidOn: '2026-11-20',
+				reversedAt: null,
+			}),
+			save: vi.fn(async (_payment: unknown, _context?: unknown) => undefined),
+		};
 		const books = {
+			supplierPaymentReversed: vi.fn(async () => null),
 			supplierPaid: vi.fn(async (..._args: unknown[]) => undefined),
 			supplierBank: vi.fn(async () => null),
 		};
 		const support = {
 			today: () => '2026-11-25',
-			settings: async () => ({ booksClosedUpTo: null, stepRules: { paymentByDifferentPerson: false } }),
+			settings: async () => ({ stepRules: { paymentByDifferentPerson: false } }),
 			stepRoleProblem: async () => null,
 			guardStale: async <T>(work: () => Promise<T>) => work(),
 			inTransaction: async <T>(work: (context: unknown) => Promise<T>) => work({ session: 'tx' }),
+			adding: async <T>(_kind: string, work: (context: unknown) => Promise<T>) => work({ session: 'tx' }),
 			record: vi.fn(async () => undefined),
 			nameOf: async () => 'Rina',
 		};
@@ -166,7 +179,15 @@ describe('a purchase entry’s payment with TDS (B2)', () => {
 			books as never,
 			unused,
 			null,
-			...(withTds ? [withTds.tds as never] : []),
+			(withTds?.tds ?? null) as never,
+			null,
+			null,
+			null,
+			null,
+			null,
+			null,
+			// The payment was recorded without a voucher of its own.
+			{ forDocument: async () => [] } as never,
 		);
 		return { service, entries, payments, books };
 	}
@@ -199,9 +220,23 @@ describe('a purchase entry’s payment with TDS (B2)', () => {
 		expect(books.supplierPaid).toHaveBeenCalledWith(payment, ENTRY, { session: 'tx' }, 'adm_acc', {
 			bookOn: null,
 			mayPostWhenClosed: false,
+			stamp: null,
 		});
 		expect(entries.save.mock.calls[0]?.[0]).toMatchObject({ paidINR: 50_000, paymentStatus: 'paid' });
 		expect(paid).toMatchObject({ paidINR: 50_000, version: 4 });
+	});
+
+	it('takes the deduction back with a payment reversed, saying when, by whom and why', async () => {
+		const { tds } = tdsService(5_000);
+		const { service, payments } = build({ tds });
+		await service.reversePayment('pe_1', 'pay_1', 'Bounced', 'adm_acc');
+		const [reversed] = payments.save.mock.calls[0] as unknown as [{ reversedAt: string }];
+		expect(tds.reverse).toHaveBeenCalledExactlyOnceWith(
+			'supplierPayment',
+			'pay_1',
+			{ at: reversed.reversedAt, by: 'adm_acc', reason: 'Bounced' },
+			{ session: 'tx' },
+		);
 	});
 
 	it('refuses more than is left with the TDS counted, and TDS without the TDS service', async () => {

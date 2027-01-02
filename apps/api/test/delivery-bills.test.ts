@@ -1,9 +1,22 @@
-import type { AuditLog, BillParcels, DeliveryListColumns, Shipment } from '@saha-textile/contracts';
+import type {
+	AuditLog,
+	BillParcels,
+	DeliveryListColumns,
+	FileImport,
+	KeptParcelRow,
+	Shipment,
+} from '@saha-textile/contracts';
+import { ofParcel, parcelFact, parcelsBasis, trackingKey } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
+import { CourierBills, PARCELS_AT_ONCE } from '../src/delivery-bills/courier-bills';
 import { DeliveryBillsController } from '../src/delivery-bills/delivery-bills.controller';
 import { DeliveryBillsModule } from '../src/delivery-bills/delivery-bills.module';
 import { DeliveryBillsService } from '../src/delivery-bills/delivery-bills.service';
+import { ParcelListsService } from '../src/delivery-bills/parcel-lists.service';
+import type { ImportKindHere } from '../src/file-imports/file-imports.service';
+import { keptRow, listImport, ParcelRows } from './parcel-rows';
+import { inSteps, STEP } from './steps';
 
 /** Split-charge brief DB1–DB3 and MS1 (approved 30 Nov): partners' bills linked to parcels, and month-end shipping. */
 
@@ -45,11 +58,27 @@ const invoice = (shipmentId: string | null, shippingINR: number, status = 'issue
 	lines: [{ ratePercent: 12 }],
 });
 
+/** A bill's link as it is kept: matched parcel by parcel, no list yet. */
+const link = (patch: Partial<BillParcels>): BillParcels => ({
+	id: 'bpl_1',
+	expenseBillId: 'eb_1',
+	supplierId: 'sup_dl',
+	month: '2026-11',
+	mode: 'itemised',
+	listId: null,
+	source: null,
+	version: 0,
+	updatedAt: NOW.toISOString(),
+	updatedBy: null,
+	...patch,
+});
+
 interface Options {
 	bills?: Record<string, ReturnType<typeof bill>>;
 	posted?: ReturnType<typeof bill>[];
 	suppliers?: Record<string, { legalName: string; shortName?: string; deliversParcels: boolean }>;
 	links?: BillParcels[];
+	rows?: KeptParcelRow[];
 	shipments?: Shipment[];
 	invoices?: Record<string, ReturnType<typeof invoice>>;
 	monthInvoices?: ReturnType<typeof invoice>[][];
@@ -71,7 +100,11 @@ interface Options {
 
 function setup(options: Options = {}) {
 	const links = new Map((options.links ?? []).map((link) => [link.expenseBillId, link]));
-	const saved: Array<[BillParcels, number | null]> = [];
+	const rows = new ParcelRows(links);
+	rows.rows = [...(options.rows ?? [])];
+	const imports = new Map<string, FileImport>();
+	/** The step each save was part of, the links' and their line's, in order. */
+	const steps: unknown[] = [];
 	const columns: DeliveryListColumns[] = [];
 	const audit: AuditLog[] = [];
 	const supplierReads: string[] = [];
@@ -79,39 +112,60 @@ function setup(options: Options = {}) {
 	const read: Array<[string, string, string]> = [];
 	const voucherReads: string[] = [];
 	const all = options.shipments ?? [shipment(1), shipment(2)];
-	const service = new DeliveryBillsService(
-		{
-			forBill: async (id: string) => links.get(id) ?? null,
-			save: async (link: BillParcels, version: number | null) => {
-				if (options.saveFails) throw new Error(options.saveFails);
-				saved.push([link, version]);
-				links.set(link.expenseBillId, link);
-				return link;
-			},
-			listForMonths: async (months: readonly string[]) =>
-				[...links.values()].filter((link) => months.includes(link.month)),
-			listCovering: async (ids: readonly string[]) =>
-				[...links.values()].filter((link) =>
-					link.rows.some((row) => row.shipmentId && ids.includes(row.shipmentId)),
-				),
-			columnsFor: async (supplierId: string) => columns.find((c) => c.supplierId === supplierId) ?? null,
-			saveColumns: async (c: DeliveryListColumns) => void columns.push(c),
+	const linkStore = {
+		forBill: async (id: string) => links.get(id) ?? null,
+		save: async (link: BillParcels, _version: number | null, context?: unknown) => {
+			steps.push(context);
+			if (options.saveFails) throw new Error(options.saveFails);
+			links.set(link.expenseBillId, link);
+			return link;
 		},
+		columnsFor: async (supplierId: string) => columns.find((c) => c.supplierId === supplierId) ?? null,
+		saveColumns: async (c: DeliveryListColumns) => void columns.push(c),
+	};
+	const bills = {
+		get: async (id: string) => (options.bills ?? { eb_1: bill() })[id] ?? null,
+		list: async () => options.posted ?? [],
+	} as never;
+	const suppliers = {
+		findById: async (id: string) => {
+			supplierReads.push(id);
+			return (options.suppliers ?? { sup_dl: { legalName: 'Delhivery Ltd', deliversParcels: true } })[id] ?? null;
+		},
+	} as never;
+	const audits = {
+		append: async (row: AuditLog, context?: unknown) => (steps.push(context), audit.push(row), row),
+	};
+	const importStore = {
+		find: async (id: string) => imports.get(id) ?? null,
+		underWay: async () => [...imports.values()].find(({ endedAt }) => !endedAt) ?? null,
+		change: async (id: string, from: { run: number }, to: Partial<FileImport>) => {
+			const before = imports.get(id);
+			if (!before || before.run !== from.run) return null;
+			const after = { ...before, ...to };
+			imports.set(id, after);
+			return after;
+		},
+	};
+	const invoicesOf = (ids: readonly string[]) => ids.flatMap((id) => options.invoices?.[id] ?? []);
+	const courierBills = new CourierBills(bills, suppliers, linkStore, rows);
+	const kinds: ImportKindHere[] = [];
+	const files = {
+		onLastStep: (kind: ImportKindHere) => void kinds.push(kind),
+		start: vi.fn(async (_asked: unknown) => 'begun'),
+	};
+	const lists = new ParcelListsService(files as never, courierBills, linkStore, rows, importStore, audits);
+	lists.onModuleInit();
+	const [kind] = kinds as [ImportKindHere];
+	const service = new DeliveryBillsService(
+		linkStore,
+		rows,
+		importStore,
+		courierBills,
+		lists,
+		bills,
+		suppliers,
 		{
-			get: async (id: string) => (options.bills ?? { eb_1: bill() })[id] ?? null,
-			list: async () => options.posted ?? [],
-		} as never,
-		{
-			findById: async (id: string) => {
-				supplierReads.push(id);
-				return (
-					(options.suppliers ?? { sup_dl: { legalName: 'Delhivery Ltd', deliversParcels: true } })[id] ?? null
-				);
-			},
-		} as never,
-		{
-			findByTrackingNumbers: async (numbers: readonly string[]) =>
-				all.filter((s) => numbers.some((n) => n.toUpperCase() === s.trackingNumber)),
 			listShippedBetween: async (from: string, to: string) => {
 				shipped.push([from, to]);
 				return all;
@@ -119,22 +173,24 @@ function setup(options: Options = {}) {
 			findByIds: async (ids: readonly string[]) => all.filter((s) => ids.includes(s.id)),
 		},
 		{
-			findByShipment: async (id: string) => options.invoices?.[id] ?? null,
+			findByShipments: async (ids: readonly string[]) => invoicesOf(ids),
 			list: async ({ page }: { page: number }) => ({
 				items: options.monthInvoices?.[page - 1] ?? [],
 				total: options.totalInvoices ?? 0,
 			}),
 		} as never,
 		{
-			listForGstin: async (gstin: string) => (gstin === '19AAPFU0939F1ZV' ? (options.notes ?? []) : []),
+			listForGstin: async (gstin: string, _from: string, _to: string, also?: { commercial: true }) =>
+				gstin === '19AAPFU0939F1ZV' && also?.commercial ? (options.notes ?? []) : [],
 		} as never,
 		{
 			listRegistrations: async () => [{ gstin: '19AAPFU0939F1ZV' }, { gstin: '27AAPFU0939F1ZX' }],
 			getProfile: async () => null,
 		} as never,
-		{ append: async (row: AuditLog) => (audit.push(row), row) },
+		audits,
 		{
-			listForGstin: async (gstin: string) => (gstin === '19AAPFU0939F1ZV' ? (options.creditNotes ?? []) : []),
+			listForGstin: async (gstin: string, _from: string, _to: string, also?: { commercial: true }) =>
+				gstin === '19AAPFU0939F1ZV' && also?.commercial ? (options.creditNotes ?? []) : [],
 		} as never,
 		{
 			chart: async () => ({ groups: [], ledgers: options.ledgers ?? [] }),
@@ -147,16 +203,45 @@ function setup(options: Options = {}) {
 				return options.vouchers?.[id] ?? null;
 			},
 		} as never,
+		inSteps,
 	);
-	return { service, saved, columns, audit, supplierReads, shipped, links, read, voucherReads };
-}
 
-const upload = (rows: Array<{ trackingNumber: string; amountINR: number }>, version: number | null = null) => ({
-	fileName: 'delhivery-nov.csv',
-	columns: { tracking: 'AWB', amount: 'Freight' },
-	rows,
-	version,
-});
+	/**
+	 * A partner's list as the worker leaves it, each row matched by its tracking number, and then its last step. How the worker
+	 * reads and matches one is core's own test (`parcel-list-import.test.ts`).
+	 */
+	async function bring(
+		listed: readonly { trackingNumber: string; amountINR: number }[],
+		over: Partial<FileImport> = {},
+	) {
+		const expenseBillId = over.placeId ?? 'eb_1';
+		const basis = parcelsBasis(links.get(expenseBillId) ?? null);
+		const file = listImport({ id: `imp_${imports.size + 1}`, rows: listed.length, basis, ...over });
+		imports.set(file.id, file);
+		await rows.add(
+			listed.map(({ trackingNumber, amountINR }, at) => {
+				const key = trackingKey(trackingNumber);
+				const parcel = all.find((one) => one.trackingNumber === key);
+				return keptRow({
+					...ofParcel(parcel ? parcelFact(parcel, invoicesOf([parcel.id]) as never) : null),
+					id: `${file.id}:${at + 1}`,
+					expenseBillId,
+					listId: file.id,
+					place: at + 1,
+					time: listed.slice(0, at + 1).filter((one) => trackingKey(one.trackingNumber) === key).length,
+					trackingNumber,
+					amountPaise: Math.round(amountINR * 100),
+					matchedBy: parcel ? 'tracking' : null,
+				});
+			}),
+		);
+		const trouble = await kind.count(file, STEP);
+		if (!trouble) imports.set(file.id, { ...file, state: 'brought_in', endedAt: NOW.toISOString() });
+		return trouble;
+	}
+	const made = { service, lists, kind, files, bring, rows, links, imports, steps, columns, audit };
+	return { ...made, supplierReads, shipped, read, voucherReads };
+}
 
 describe('a delivery partner’s bill linked to parcels (DB1, DB2)', () => {
 	it('shows the bill, whether its partner delivers our parcels, and nothing linked yet', async () => {
@@ -164,17 +249,23 @@ describe('a delivery partner’s bill linked to parcels (DB1, DB2)', () => {
 		expect(view).toMatchObject({
 			bill: { id: 'eb_1', billNumber: 'DL/HR/2611/004417', gstINR: 90, deliversParcels: true },
 			match: null,
+			rows: [],
 			totals: { rows: 0, differenceINR: 0 },
+			repeats: [],
 			columns: null,
+			importing: null,
 		});
 		expect((await setup({ suppliers: {} }).service.view('eb_1')).bill.deliversParcels).toBe(false);
-		await expect(setup().service.view('eb_x')).rejects.toThrow('expense_bill_not_found');
+		await expect(setup().service.view('eb_x')).rejects.toMatchObject({
+			response: { issues: [{ code: 'expense_bill_not_found' }] },
+		});
 	});
 
 	it('links only a posted bill of a partner that delivers our parcels', async () => {
-		await expect(
-			setup({ bills: { eb_1: bill({ status: 'draft' }) } }).service.upload('eb_1', upload([]), null),
-		).rejects.toThrow('bill_parcels_bill_not_posted');
+		const list = { name: 'delhivery-nov.csv', bytes: 90, sameness: 's' };
+		const draft = setup({ bills: { eb_1: bill({ status: 'draft' }) } });
+		await expect(draft.lists.start('eb_1', list, null)).rejects.toThrow('bill_parcels_bill_not_posted');
+		expect(draft.files.start).not.toHaveBeenCalled();
 		await expect(
 			setup({ suppliers: { sup_dl: { legalName: 'DL', deliversParcels: false } } }).service.mode(
 				'eb_1',
@@ -182,85 +273,152 @@ describe('a delivery partner’s bill linked to parcels (DB1, DB2)', () => {
 				null,
 			),
 		).rejects.toThrow('bill_parcels_not_delivery_partner');
+		const { lists, files } = setup();
+		expect(await lists.start('eb_1', list, 'adm_1')).toBe('begun');
+		expect(files.start).toHaveBeenCalledWith({ kind: 'parcels', placeId: 'eb_1', ...list, by: 'adm_1' });
 	});
 
-	it('matches the uploaded list by tracking number, remembers its headings, and logs the change', async () => {
+	it('counts a partner’s list from its last step on, remembers its headings, and logs the change', async () => {
 		const made = setup({
 			invoices: { shp_1: invoice('shp_1', 112), shp_2: invoice('shp_2', 224, 'cancelled') },
 		});
-		const view = await made.service.upload(
-			'eb_1',
-			upload([
-				{ trackingNumber: 'trk1', amountINR: 168 },
-				{ trackingNumber: 'TRK2', amountINR: 212 },
-				{ trackingNumber: 'RTO-9', amountINR: 240 },
-			]),
-			'adm_1',
-			NOW,
-		);
-		expect(view.match?.rows.map((row) => [row.shipmentId, row.amountINR, row.chargedINR])).toEqual([
-			['shp_1', 168, 100],
-			['shp_2', 212, null],
-			[null, 240, null],
+		const listed = [
+			{ trackingNumber: 'trk1', amountINR: 168 },
+			{ trackingNumber: 'TRK2', amountINR: 212 },
+			{ trackingNumber: 'RTO-9', amountINR: 240 },
+		];
+		expect(await made.bring(listed)).toBeNull();
+		const view = await made.service.view('eb_1');
+		expect(view.rows.map((row) => [row.id, row.shipmentId, row.amountINR, row.chargedINR])).toEqual([
+			['imp_1:1', 'shp_1', 168, 100],
+			['imp_1:2', 'shp_2', 212, null],
+			['imp_1:3', null, 240, null],
 		]);
 		expect(view.match).toMatchObject({
 			mode: 'itemised',
 			month: '2026-11',
+			listId: 'imp_1',
 			version: 0,
 			source: { fileName: 'delhivery-nov.csv', rowCount: 3 },
 			updatedBy: 'adm_1',
 		});
+		// ₹168 + ₹212 + ₹240 = ₹620 against the bill's ₹500.
 		expect(view.totals).toMatchObject({ rows: 3, matched: 2, open: 1, rowsINR: 620, differenceINR: 120 });
-		expect(made.columns).toEqual([
-			{ supplierId: 'sup_dl', tracking: 'AWB', amount: 'Freight', updatedAt: NOW.toISOString() },
-		]);
+		expect(made.columns).toMatchObject([{ supplierId: 'sup_dl', tracking: 'AWB', amount: 'Freight' }]);
 		expect(view.columns).toMatchObject({ tracking: 'AWB' });
-		expect(made.audit[0]).toMatchObject({
-			action: 'expenseBill.parcels.upload',
-			entityType: 'expenseBill',
-			entityId: 'eb_1',
-			retentionTier: 'books',
-			actorUserId: 'adm_1',
-			metadata: { mode: 'itemised', rows: 3, matched: 2, withReason: 0, repeated: 0 },
-		});
-		// Read before this change: a stale version is refused.
-		await expect(
-			made.service.upload('eb_1', upload([{ trackingNumber: 'TRK1', amountINR: 1 }], null), null),
-		).rejects.toThrow('bill_parcels_changed');
+		expect(made.audit).toMatchObject([
+			{
+				action: 'expenseBill.parcels.upload',
+				entityType: 'expenseBill',
+				entityId: 'eb_1',
+				retentionTier: 'books',
+				actorUserId: 'adm_1',
+				metadata: {
+					mode: 'itemised',
+					fileName: 'delhivery-nov.csv',
+					rows: 3,
+					importId: 'imp_1',
+					listBefore: null,
+				},
+			},
+		]);
+		// The link and its line in the edit log are one step.
+		expect(made.steps).toEqual([STEP, STEP]);
 	});
 
-	it('gives a reason to a row that matches nothing, keeps it on a new upload, and refuses a row it doesn’t know', async () => {
+	it('refuses a list’s last step when the bill, or what its rows were matched against, is no more what it was', async () => {
+		const listed = [{ trackingNumber: 'TRK1', amountINR: 1 }];
+		const bills = { eb_1: bill() };
+		const made = setup({ bills });
+		await made.service.mode('eb_1', { mode: 'itemised', version: null }, null, NOW);
+		expect(await made.bring(listed, { basis: 'none yet' })).toMatchObject({ code: 'bill_parcels_changed' });
+		bills.eb_1 = bill({ status: 'cancelled' });
+		expect(await made.bring(listed)).toMatchObject({ code: 'bill_parcels_bill_not_posted' });
+		expect(made.links.get('eb_1')).toMatchObject({ version: 0, listId: null });
+		expect(made.audit).toHaveLength(1);
+		// One that counts isn't taken back by itself: another list, or "Keep as one sum", takes its place.
+		expect(await made.kind.uncount(listImport(), null, STEP)).toMatchObject({ code: 'bill_parcels_bring_another' });
+		expect(made.kind).toMatchObject({ kind: 'parcels', permission: 'expense_bill.create' });
+	});
+
+	it('puts a new list in the place of the one before it, whose rows the worker then takes away', async () => {
 		const made = setup();
-		await made.service.upload('eb_1', upload([{ trackingNumber: 'RTO-9', amountINR: 240 }]), null, NOW);
-		await expect(
-			made.service.reason(
-				'eb_1',
-				{ trackingNumber: 'NONE', reason: 'return_to_us', note: null, version: 0 },
-				null,
-			),
-		).rejects.toThrow('bill_parcels_row_unknown');
-		const given = await made.service.reason(
-			'eb_1',
-			{ trackingNumber: 'RTO-9', reason: 'return_to_us', note: null, version: 0 },
-			'adm_1',
-			NOW,
-		);
-		expect(given.match?.rows[0]).toMatchObject({ reason: 'return_to_us' });
-		const again = await made.service.upload(
-			'eb_1',
-			upload([{ trackingNumber: 'rto-9', amountINR: 250 }], 1),
-			null,
-			NOW,
-		);
-		expect(again.match?.rows[0]).toMatchObject({ amountINR: 250, reason: 'return_to_us' });
-		expect(made.audit.map((row) => row.action)).toEqual([
-			'expenseBill.parcels.upload',
-			'expenseBill.parcels.reason',
-			'expenseBill.parcels.upload',
+		await made.bring([{ trackingNumber: 'TRK1', amountINR: 168 }]);
+		const head = { ...listImport().head, heading: ['', 'Freight'] } as FileImport['head'];
+		expect(await made.bring([{ trackingNumber: 'TRK2', amountINR: 90 }], { head })).toBeNull();
+		const view = await made.service.view('eb_1');
+		expect(view.match).toMatchObject({ listId: 'imp_2', version: 1 });
+		expect(view.rows.map((row) => row.shipmentId)).toEqual(['shp_2']);
+		expect(made.imports.get('imp_1')).toMatchObject({ state: 'undone', run: 10, tidied: false });
+		// A heading without a name couldn't be found again in the next list.
+		expect(made.columns).toHaveLength(1);
+	});
+
+	it('takes the rows of a list away at once that came in before lists were files of their own', async () => {
+		const made = setup({
+			links: [link({ listId: 'bpl_1:list' })],
+			rows: [keptRow({ listId: 'bpl_1:list' }), keptRow({ id: 'by_hand', shipmentId: 'shp_2', place: 9 })],
+		});
+		await made.bring([{ trackingNumber: 'TRK1', amountINR: 168 }]);
+		expect(made.rows.rows.map(({ id }) => id)).toEqual(['by_hand', 'imp_1:1']);
+	});
+
+	it('gives a reason to all rows of a number that match nothing, or to the one row that has no number', async () => {
+		const made = setup();
+		await made.bring([
+			{ trackingNumber: 'RTO-9', amountINR: 240 },
+			{ trackingNumber: 'rto9', amountINR: 10 },
+			{ trackingNumber: '', amountINR: 5 },
+			{ trackingNumber: '-', amountINR: 6 },
+			{ trackingNumber: 'TRK1', amountINR: 7 },
 		]);
-		// No link yet, or one kept as one sum: there is no row to give a reason to.
+		const give = (row: string, version: number, reason: 'return_to_us' | 'other' | null, note: string | null) =>
+			made.service.reason('eb_1', { row, reason, note, version }, 'adm_1', NOW);
+		const reasons = (view: Awaited<ReturnType<typeof give>>) => view.rows.map((row) => [row.reason, row.note]);
+		const none = [null, null];
+		expect(reasons(await give('imp_1:1', 0, 'return_to_us', 'not kept'))).toEqual([
+			['return_to_us', null],
+			['return_to_us', null],
+			none,
+			none,
+			none,
+		]);
+		expect(reasons(await give('imp_1:4', 1, 'other', 'a fine'))).toEqual([
+			['return_to_us', null],
+			['return_to_us', null],
+			none,
+			['other', 'a fine'],
+			none,
+		]);
+		const last = await give('imp_1:2', 2, null, null);
+		expect(reasons(last)).toEqual([none, none, none, ['other', 'a fine'], none]);
+		expect(last.match?.version).toBe(3);
+		expect(last.totals).toMatchObject({ rows: 5, matched: 1, withReason: 1, open: 3 });
+		expect(made.audit.at(-1)).toMatchObject({
+			action: 'expenseBill.parcels.reason',
+			metadata: {
+				mode: 'itemised',
+				trackingNumber: 'rto9',
+				// Both rows of that number, which match no parcel.
+				rows: 2,
+				reasonBefore: 'return_to_us',
+				reason: null,
+				note: null,
+			},
+		});
+		expect(made.audit.at(-2)).toMatchObject({
+			metadata: { rows: 1, reasonBefore: null, reason: 'other', note: 'a fine' },
+		});
+		// A row it doesn't know, a parcel's only charge, and what somebody else changed meanwhile.
+		await expect(give('imp_9:1', 3, 'return_to_us', null)).rejects.toThrow('bill_parcels_row_unknown');
+		await expect(give('imp_1:5', 3, 'return_to_us', null)).rejects.toThrow('bill_parcels_row_unknown');
+		await expect(give('imp_1:1', 2, 'return_to_us', null)).rejects.toThrow('bill_parcels_changed');
+	});
+
+	it('has no row to give a reason to on a bill kept as one sum', async () => {
+		const made = setup({ links: [link({ mode: 'one_sum' })], rows: [keptRow()] });
 		await expect(
-			setup().service.reason('eb_1', { trackingNumber: 'X', reason: null, note: null, version: 0 }, null),
+			made.service.reason('eb_1', { row: 'row_X', reason: null, note: null, version: 0 }, null),
 		).rejects.toThrow('bill_parcels_row_unknown');
 	});
 
@@ -270,18 +428,20 @@ describe('a delivery partner’s bill linked to parcels (DB1, DB2)', () => {
 			eb_2: bill({ id: 'eb_2', number: 'EB/26-27/000013', billNumber: 'DL/2' }),
 		};
 		const made = setup({ bills, posted: Object.values(bills) });
-		await made.service.upload('eb_1', upload([{ trackingNumber: 'TRK1', amountINR: 168 }]), null, NOW);
+		await made.bring([{ trackingNumber: 'TRK1', amountINR: 168 }]);
 		const second = await made.service.pick(
 			'eb_2',
 			{ parcels: [{ shipmentId: 'shp_1', amountINR: 40.5 }], version: null },
 			null,
 			NOW,
 		);
-		const onFirst = { row: 0, expenseBillId: 'eb_1', number: 'EB/26-27/000012', billNumber: 'DL/HR/2611/004417' };
-		expect(second.repeats).toEqual([onFirst]);
+		const [onSecond] = second.rows;
+		const row = String(onSecond?.id);
+		const first = { expenseBillId: 'eb_1', number: 'EB/26-27/000012', billNumber: 'DL/HR/2611/004417' };
+		expect(second.repeats).toEqual([{ row, ...first }]);
 		expect(second.totals).toMatchObject({ matched: 0, repeated: 1, open: 0 });
-		expect((await made.service.view('eb_1')).repeats).toMatchObject([{ row: 0, expenseBillId: 'eb_2' }]);
-		// The month adds both charges to what the parcel cost, and counts each bill's repeat.
+		expect((await made.service.view('eb_1')).repeats).toMatchObject([{ row: 'imp_1:1', expenseBillId: 'eb_2' }]);
+		// The month adds both charges to what the parcel cost, and counts each bill's repeat: ₹168 + ₹40.50.
 		const month = await made.service.month('2026-11');
 		expect(month.parcels.find((each) => each.shipmentId === 'shp_1')?.onBillINR).toBe(208.5);
 		expect(month.bills.map((each) => [each.matched, each.repeated])).toEqual([
@@ -289,37 +449,104 @@ describe('a delivery partner’s bill linked to parcels (DB1, DB2)', () => {
 			[0, 1],
 		]);
 		// A reason on one of the two settles both; the parcel's only plain charge takes no reason.
-		const tracking = second.match?.rows[0]?.trackingNumber as string;
-		const why = { trackingNumber: tracking, reason: 'weight_difference' as const, note: null };
-		await made.service.reason('eb_2', { ...why, row: 0, version: 0 }, null, NOW);
+		const why = { reason: 'weight_difference' as const, note: null };
+		const settled = await made.service.reason('eb_2', { ...why, row, version: 0 }, null, NOW);
+		expect(settled.rows).toMatchObject([{ reason: 'weight_difference' }]);
 		expect((await made.service.view('eb_1')).totals).toMatchObject({ matched: 1, repeated: 0 });
-		await expect(made.service.reason('eb_1', { ...why, row: 0, version: 0 }, null)).rejects.toThrow(
+		await expect(made.service.reason('eb_1', { ...why, row: 'imp_1:1', version: 0 }, null)).rejects.toThrow(
 			'bill_parcels_row_unknown',
 		);
+		// A reason once given can be taken off again, also where its row is the only one of the two that has one.
+		const plain = await made.service.reason('eb_2', { row, reason: null, note: null, version: 1 }, null, NOW);
+		expect(plain.totals).toMatchObject({ matched: 0, repeated: 1 });
 		// A cancelled bill charges for nothing: its parcels are free again, and its charge leaves the parcel's cost.
 		bills.eb_2 = bill({ id: 'eb_2', status: 'cancelled' });
 		const after = await made.service.month('2026-11');
 		expect(after.parcels.find((each) => each.shipmentId === 'shp_1')?.onBillINR).toBe(168);
+		// Looked at itself, it still shows what it charged for.
+		expect((await made.service.view('eb_2')).repeats).toMatchObject([{ row, expenseBillId: 'eb_1' }]);
+	});
+
+	it('points at the earliest of several other bills, whichever was matched first', async () => {
+		const dated = (id: string, billDate: string) => bill({ id, number: `no_${id}`, billDate });
+		const made = setup({
+			bills: {
+				eb_1: dated('eb_1', '2026-12-05'),
+				eb_2: dated('eb_2', '2026-11-20'),
+				eb_3: dated('eb_3', '2026-11-20'),
+				eb_4: dated('eb_4', '2026-12-31'),
+			},
+		});
+		const parcels = [{ shipmentId: 'shp_1', amountINR: 10 }];
+		for (const id of ['eb_1', 'eb_3', 'eb_2', 'eb_4'])
+			await made.service.pick(id, { parcels, version: null }, null);
+		const other = async (id: string) =>
+			(await made.service.view(id)).repeats.map(({ expenseBillId }) => expenseBillId);
+		// Of two of one day, the first by its id.
+		expect(await other('eb_4')).toEqual(['eb_2']);
+		expect(await other('eb_1')).toEqual(['eb_2']);
+		expect(await other('eb_2')).toEqual(['eb_3']);
 	});
 
 	it('names a parcel charged for twice on one bill on both rows, with no other bill to point at', async () => {
-		const { service } = setup();
-		const view = await service.upload(
-			'eb_1',
-			upload([
-				{ trackingNumber: 'TRK1', amountINR: 168 },
-				{ trackingNumber: 'TRK2', amountINR: 90 },
-				{ trackingNumber: 'TRK1', amountINR: 40 },
-			]),
-			null,
-			NOW,
-		);
+		const { service, bring } = setup();
+		await bring([
+			{ trackingNumber: 'TRK1', amountINR: 168 },
+			{ trackingNumber: 'TRK2', amountINR: 90 },
+			{ trackingNumber: 'TRK1', amountINR: 40 },
+		]);
+		const view = await service.view('eb_1');
 		const here = { expenseBillId: null, number: null, billNumber: null };
 		expect(view.repeats).toEqual([
-			{ row: 0, ...here },
-			{ row: 2, ...here },
+			{ row: 'imp_1:1', ...here },
+			{ row: 'imp_1:3', ...here },
 		]);
 		expect(view.totals).toMatchObject({ matched: 1, repeated: 2 });
+	});
+
+	it.each([PARCELS_AT_ONCE, PARCELS_AT_ONCE + 1])(
+		'shows a list of %i rows 50 at a time, and counts over all of them which are charged for again',
+		async (count) => {
+			const shipments = Array.from({ length: count }, (_, at) => shipment(at + 1));
+			const bills = { eb_1: bill(), eb_2: bill({ id: 'eb_2', billNumber: 'DL/2' }) };
+			const made = setup({ bills, shipments });
+			await made.bring(shipments.map(({ trackingNumber }) => ({ trackingNumber, amountINR: 0.5 })));
+			const last = `shp_${count}`;
+			const parcels = ['shp_1', last].map((shipmentId) => ({ shipmentId, amountINR: 1 }));
+			await made.service.pick('eb_2', { parcels, version: null }, null, NOW);
+			const pages = Math.ceil(count / 50);
+			const view = await made.service.view('eb_1', pages);
+			expect(view.rows).toHaveLength(count - (pages - 1) * 50);
+			// The first parcel is charged for again too, but its row is on another page.
+			expect(view.repeats).toMatchObject([{ row: `imp_1:${count}`, expenseBillId: 'eb_2' }]);
+			expect(view.totals).toMatchObject({ rows: count, matched: count - 2, repeated: 2, open: 0 });
+			expect(view.totals.rowsINR).toBe(count / 2);
+			expect((await made.service.view('eb_1', pages + 1)).rows).toEqual([]);
+		},
+	);
+
+	it('reads again what it shows when another list took the place of this one meanwhile', async () => {
+		const made = setup();
+		await made.bring([{ trackingNumber: 'TRK1', amountINR: 168 }]);
+		const pageOf = made.rows.page.bind(made.rows);
+		const asked = vi.spyOn(made.rows, 'page').mockImplementationOnce(async (of, query) => {
+			const before = await pageOf(of, query);
+			await made.bring([{ trackingNumber: 'TRK2', amountINR: 90 }]);
+			return before;
+		});
+		const view = await made.service.view('eb_1');
+		expect(view.match).toMatchObject({ listId: 'imp_2', version: 1 });
+		expect(view.rows.map((row) => row.shipmentId)).toEqual(['shp_2']);
+		expect(view.totals.rowsINR).toBe(90);
+		expect(asked).toHaveBeenCalledTimes(2);
+	});
+
+	it('shows the list that is being brought in, without what its rows are matched against', async () => {
+		const made = setup();
+		made.imports.set('imp_7', listImport({ id: 'imp_7', state: 'reading' }));
+		const { importing } = await made.service.view('eb_1');
+		expect(importing).toMatchObject({ id: 'imp_7', state: 'reading', file: { name: 'delhivery-nov.csv' } });
+		expect(JSON.stringify(importing)).not.toMatch(/basis|etag/);
 	});
 
 	it('adds parcels picked by hand, keeps the list it came from, and refuses a parcel it can’t find', async () => {
@@ -330,11 +557,9 @@ describe('a delivery partner’s bill linked to parcels (DB1, DB2)', () => {
 			null,
 			NOW,
 		);
-		expect(first.match).toMatchObject({
-			source: null,
-			rows: [{ shipmentId: 'shp_2', matchedBy: 'hand', chargedINR: 100 }],
-		});
-		await made.service.upload('eb_1', upload([{ trackingNumber: 'TRK1', amountINR: 168 }], 0), null, NOW);
+		expect(first.match).toMatchObject({ source: null, listId: null });
+		expect(first.rows).toMatchObject([{ shipmentId: 'shp_2', matchedBy: 'hand', chargedINR: 100 }]);
+		await made.bring([{ trackingNumber: 'TRK1', amountINR: 168 }]);
 		const second = await made.service.pick(
 			'eb_1',
 			{ parcels: [{ shipmentId: 'shp_2', amountINR: 95 }], version: 1 },
@@ -342,67 +567,73 @@ describe('a delivery partner’s bill linked to parcels (DB1, DB2)', () => {
 			NOW,
 		);
 		expect(second.match?.source).toEqual({ fileName: 'delhivery-nov.csv', rowCount: 1 });
-		expect(second.match?.rows.map((row) => [row.shipmentId, row.amountINR])).toEqual([
+		expect(second.rows.map((row) => [row.shipmentId, row.amountINR])).toEqual([
 			['shp_1', 168],
 			['shp_2', 95],
 		]);
 		await expect(
 			made.service.pick('eb_1', { parcels: [{ shipmentId: 'shp_x', amountINR: 1 }], version: 2 }, null),
 		).rejects.toThrow('bill_parcels_parcel_unknown');
+		// A list that has the parcel itself takes the place of what was picked.
+		await made.bring([{ trackingNumber: 'TRK2', amountINR: 99 }]);
+		expect((await made.service.view('eb_1')).rows).toMatchObject([{ id: 'imp_2:1', amountINR: 99 }]);
 	});
 
 	it('keeps a bill as one sum, dropping its rows, and goes back to matching parcels', async () => {
 		const made = setup();
-		await made.service.upload('eb_1', upload([{ trackingNumber: 'TRK1', amountINR: 168 }]), null, NOW);
-		const oneSum = await made.service.mode('eb_1', { mode: 'one_sum', version: 0 }, 'adm_1', NOW);
-		expect(oneSum.match).toMatchObject({ mode: 'one_sum', rows: [], source: null, version: 1 });
+		await made.bring([{ trackingNumber: 'TRK1', amountINR: 168 }]);
+		await made.service.pick('eb_1', { parcels: [{ shipmentId: 'shp_2', amountINR: 1 }], version: 0 }, null, NOW);
+		const oneSum = await made.service.mode('eb_1', { mode: 'one_sum', version: 1 }, 'adm_1', NOW);
+		expect(oneSum.match).toMatchObject({ mode: 'one_sum', listId: null, source: null, version: 2 });
+		expect(oneSum.rows).toEqual([]);
 		expect(oneSum.totals).toMatchObject({ rows: 0, differenceINR: 0 });
-		// From one sum, a pick or an upload starts from no rows.
+		expect(made.imports.get('imp_1')?.state).toBe('undone');
+		// From one sum, a pick or a list starts from no rows.
 		const picked = await made.service.pick(
 			'eb_1',
-			{ parcels: [{ shipmentId: 'shp_1', amountINR: 168 }], version: 1 },
+			{ parcels: [{ shipmentId: 'shp_1', amountINR: 168 }], version: 2 },
 			null,
 			NOW,
 		);
-		expect(picked.match?.rows).toHaveLength(1);
-		await made.service.mode('eb_1', { mode: 'one_sum', version: 2 }, null, NOW);
-		const listed = await made.service.upload(
-			'eb_1',
-			upload([{ trackingNumber: 'TRK2', amountINR: 1 }], 3),
-			null,
-			NOW,
-		);
-		expect(listed.match?.rows.map((row) => row.shipmentId)).toEqual(['shp_2']);
-		const back = await made.service.mode('eb_1', { mode: 'itemised', version: 4 }, null, NOW);
-		expect(back.match).toMatchObject({ mode: 'itemised', rows: [] });
-		expect(made.audit.map((row) => row.action)).toContain('expenseBill.parcels.itemise');
-		expect(made.audit.map((row) => row.action)).toContain('expenseBill.parcels.oneSum');
+		expect(picked.rows).toHaveLength(1);
+		await made.service.mode('eb_1', { mode: 'one_sum', version: 3 }, null, NOW);
+		await made.bring([{ trackingNumber: 'TRK2', amountINR: 1 }]);
+		expect((await made.service.view('eb_1')).rows.map((row) => row.shipmentId)).toEqual(['shp_2']);
+		const back = await made.service.mode('eb_1', { mode: 'itemised', version: 5 }, null, NOW);
+		expect(back).toMatchObject({ match: { mode: 'itemised' }, rows: [] });
+		// Each line says what was changed: the parcels picked and what they were charged, the list that took another's place.
+		const listBefore = 'delhivery-nov.csv';
+		expect(made.audit.map(({ action, metadata }) => [action, metadata])).toMatchObject([
+			['expenseBill.parcels.upload', { mode: 'itemised', rows: 1, listBefore: null }],
+			['expenseBill.parcels.pick', { mode: 'itemised', parcels: 1, amountINR: 1 }],
+			['expenseBill.parcels.oneSum', { mode: 'one_sum', listBefore }],
+			['expenseBill.parcels.pick', { mode: 'itemised', parcels: 1, amountINR: 168 }],
+			['expenseBill.parcels.oneSum', { mode: 'one_sum', listBefore: null }],
+			['expenseBill.parcels.upload', { mode: 'itemised', rows: 1, listBefore: null }],
+			['expenseBill.parcels.itemise', { mode: 'itemised', listBefore }],
+		]);
 	});
 
 	it('says a save someone else made first, and lets any other failure through', async () => {
-		await expect(
-			setup({ saveFails: 'bill_parcels_changed' }).service.mode('eb_1', { mode: 'one_sum', version: null }, null),
-		).rejects.toThrow('bill_parcels_changed');
+		const made = setup({ links: [link({})] });
+		await expect(made.service.mode('eb_1', { mode: 'one_sum', version: null }, null)).rejects.toMatchObject({
+			status: 409,
+			message: 'bill_parcels_changed',
+		});
+		expect(made.steps).toEqual([]);
 		await expect(
 			setup({ saveFails: 'disk full' }).service.mode('eb_1', { mode: 'one_sum', version: null }, null),
 		).rejects.toThrow('disk full');
+		// A release step has yet to move what the release before saved: refused in the same words.
+		await expect(
+			setup({ saveFails: 'bill_parcels_changed' }).service.mode('eb_1', { mode: 'one_sum', version: null }, null),
+		).rejects.toMatchObject({ status: 409, message: 'bill_parcels_changed' });
 	});
 
 	it('offers parcels sent in the bill’s month and the one before that no bill lists yet', async () => {
-		const listed: BillParcels = {
-			id: 'bpl_9',
-			expenseBillId: 'eb_9',
-			supplierId: 'sup_dl',
-			month: '2026-11',
-			mode: 'itemised',
-			source: null,
-			rows: [{ trackingNumber: 'TRK2', amountINR: 1, shipmentId: 'shp_2' } as never],
-			version: 0,
-			updatedAt: NOW.toISOString(),
-			updatedBy: null,
-		};
 		const made = setup({
-			links: [listed],
+			links: [link({ id: 'bpl_9', expenseBillId: 'eb_9' })],
+			rows: [keptRow({ expenseBillId: 'eb_9', shipmentId: 'shp_2' })],
 			bills: { eb_1: bill(), eb_9: bill({ id: 'eb_9' }) },
 			invoices: { shp_1: invoice('shp_1', 112) },
 		});
@@ -425,33 +656,8 @@ describe('a delivery partner’s bill linked to parcels (DB1, DB2)', () => {
 });
 
 describe('month-end shipping: charged against paid (MS1)', () => {
-	const link = (patch: Partial<BillParcels>): BillParcels => ({
-		id: 'bpl_1',
-		expenseBillId: 'eb_1',
-		supplierId: 'sup_dl',
-		month: '2026-11',
-		mode: 'itemised',
-		source: null,
-		rows: [],
-		version: 0,
-		updatedAt: NOW.toISOString(),
-		updatedBy: null,
-		...patch,
-	});
-	const row = (patch: Record<string, unknown>) =>
-		({
-			trackingNumber: 'X',
-			amountINR: 0,
-			shipmentId: null,
-			orderId: null,
-			parcelNumber: null,
-			sentOn: null,
-			chargedINR: null,
-			reason: null,
-			note: null,
-			matchedBy: null,
-			...patch,
-		}) as never;
+	const row = (trackingNumber: string, amountINR: number, over: Partial<KeptParcelRow> = {}) =>
+		keptRow({ id: `row_${trackingNumber}`, trackingNumber, amountPaise: amountINR * 100, ...over });
 
 	it('adds the month’s delivery charged and its GST against partners’ bills, by partner and by parcel', async () => {
 		const made = setup({
@@ -484,24 +690,18 @@ describe('month-end shipping: charged against paid (MS1)', () => {
 				sup_rent: { legalName: 'Landlord', deliversParcels: false },
 			},
 			links: [
-				link({
-					rows: [
-						row({ shipmentId: 'shp_1', amountINR: 168 }),
-						row({ trackingNumber: 'R1', reason: 'return_to_us', amountINR: 240 }),
-						row({ trackingNumber: 'R2', reason: 'return_to_us', amountINR: 60 }),
-						row({ trackingNumber: 'W1', reason: 'weight_difference', amountINR: 32 }),
-						row({ trackingNumber: 'O1', amountINR: 0 }),
-					],
-				}),
+				link({}),
 				link({ id: 'bpl_2', expenseBillId: 'eb_2', supplierId: 'sup_dhl', mode: 'one_sum' }),
 				// A December bill listing a November parcel, from a supplier no longer on file.
-				link({
-					id: 'bpl_3',
-					expenseBillId: 'eb_9',
-					supplierId: 'sup_gone',
-					month: '2026-12',
-					rows: [row({ shipmentId: 'shp_5', amountINR: 70 })],
-				}),
+				link({ id: 'bpl_3', expenseBillId: 'eb_9', supplierId: 'sup_gone', month: '2026-12' }),
+			],
+			rows: [
+				row('P1', 168, { shipmentId: 'shp_1' }),
+				row('R1', 240, { reason: 'return_to_us' }),
+				row('R2', 60, { reason: 'return_to_us' }),
+				row('W1', 32, { reason: 'weight_difference' }),
+				row('O1', 0),
+				row('P5', 70, { shipmentId: 'shp_5', expenseBillId: 'eb_9' }),
 			],
 			shipments: [
 				shipment(1, { extraDeliveryINR: 150 }),
@@ -553,7 +753,8 @@ describe('month-end shipping: charged against paid (MS1)', () => {
 	it('names a partner with no short name by its legal name', async () => {
 		const view = await setup({
 			suppliers: { sup_dl: { legalName: 'Delhivery Ltd', deliversParcels: true } },
-			links: [link({ rows: [row({ shipmentId: 'shp_1', amountINR: 168 })] })],
+			links: [link({})],
+			rows: [row('P1', 168, { shipmentId: 'shp_1' })],
 			shipments: [shipment(1)],
 		}).service.month('2026-11');
 		expect(view.parcels[0]?.partner).toBe('Delhivery Ltd');
@@ -600,6 +801,25 @@ describe('month-end shipping: charged against paid (MS1)', () => {
 		}).service.month('2026-11');
 		// ₹224 at 12% = ₹200 + ₹24; less ₹100 + ₹12 given back; plus ₹40 + ₹4.80 put back.
 		expect(view.charged).toEqual({ taxableINR: 140, gstINR: 16.8 });
+	});
+
+	it('counts delivery given back on a commercial note, whose GST stays charged, and the same of the note undoing it', async () => {
+		const delivery = { delivery: true, taxableINR: 100, cgstINR: 6, sgstINR: 6, igstINR: 0 };
+		const undoing = { kind: 'undoes_credit_note', taxableINR: 0, cgstINR: 0, sgstINR: 0, igstINR: 0 };
+		const month = async (also: object) =>
+			(
+				await setup({
+					monthInvoices: [[invoice('shp_1', 224)]],
+					totalInvoices: 1,
+					shipments: [],
+					...also,
+				}).service.month('2026-11')
+			).charged;
+		const given = { status: 'issued', commercial: true, lines: [delivery] };
+		// ₹200 + ₹24 charged; ₹100 of it given back after the last day to lower GST.
+		expect(await month({ creditNotes: [given] })).toEqual({ taxableINR: 100, gstINR: 24 });
+		const undone = { ...undoing, commercial: true, lines: [delivery] };
+		expect(await month({ creditNotes: [given], notes: [undone] })).toEqual({ taxableINR: 200, gstINR: 24 });
 	});
 
 	it('nets partners’ credit notes off their bills, and counts courier charges on no bill so paid agrees with the books', async () => {
@@ -720,36 +940,41 @@ describe('the routes (DB1, DB2, MS1)', () => {
 		const service = {
 			view: vi.fn(async () => 'view'),
 			candidates: vi.fn(async () => 'candidates'),
-			upload: vi.fn(async () => 'upload'),
 			pick: vi.fn(async () => 'pick'),
 			reason: vi.fn(async () => 'reason'),
 			mode: vi.fn(async () => 'mode'),
 			month: vi.fn(async () => 'month'),
 		};
-		const routes = new DeliveryBillsController(service as never);
+		const lists = { start: vi.fn(async () => 'begun') };
+		const routes = new DeliveryBillsController(service as never, lists as never);
 		const who = { userId: 'adm_1' } as never;
-		expect(await routes.view('eb_1')).toBe('view');
+		expect(await routes.view('eb_1', { page: 3 })).toBe('view');
 		expect(await routes.candidates('eb_1')).toBe('candidates');
-		expect(await routes.upload('eb_1', {} as never, who)).toBe('upload');
+		expect(await routes.import('eb_1', {} as never, who)).toBe('begun');
 		expect(await routes.pick('eb_1', {} as never)).toBe('pick');
 		expect(await routes.reason('eb_1', {} as never, who)).toBe('reason');
 		expect(await routes.mode('eb_1', {} as never)).toBe('mode');
 		expect(await routes.month({ month: '2026-11' })).toBe('month');
-		expect(service.upload).toHaveBeenCalledWith('eb_1', {}, 'adm_1');
+		expect(service.view).toHaveBeenCalledWith('eb_1', 3);
+		expect(lists.start).toHaveBeenCalledWith('eb_1', {}, 'adm_1');
 		expect(service.pick).toHaveBeenCalledWith('eb_1', {}, null);
 		expect(service.month).toHaveBeenCalledWith('2026-11');
 		// Without a signed-in person (never on a guarded route, but typed so): no actor.
-		await routes.upload('eb_1', {} as never);
+		await routes.import('eb_1', {} as never);
 		await routes.reason('eb_1', {} as never);
 		await routes.pick('eb_1', {} as never, who);
 		await routes.mode('eb_1', {} as never, who);
-		expect(service.upload).toHaveBeenLastCalledWith('eb_1', {}, null);
+		expect(lists.start).toHaveBeenLastCalledWith('eb_1', {}, null);
 		expect(service.reason).toHaveBeenLastCalledWith('eb_1', {}, null);
 		expect(service.mode).toHaveBeenLastCalledWith('eb_1', {}, 'adm_1');
 	});
 
 	it('are served by the delivery bills module', () => {
 		expect(Reflect.getMetadata('controllers', DeliveryBillsModule)).toEqual([DeliveryBillsController]);
-		expect(Reflect.getMetadata('providers', DeliveryBillsModule)).toEqual([DeliveryBillsService]);
+		expect(Reflect.getMetadata('providers', DeliveryBillsModule)).toEqual([
+			CourierBills,
+			ParcelListsService,
+			DeliveryBillsService,
+		]);
 	});
 });

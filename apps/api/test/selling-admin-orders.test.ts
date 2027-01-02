@@ -12,7 +12,8 @@ import {
 import { NOT_CONNECTED_EINVOICE, NOT_CONNECTED_EWAYBILL } from '@saha-textile/core-domain';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { AdminOrdersService, refuseOutside } from '../src/admin-orders/admin-orders.service';
+import { AdminOrdersService, machineOrder, refuseOutside } from '../src/admin-orders/admin-orders.service';
+import { dateRulesOver } from './date-rules-memory';
 
 /**
  * The order page's service where it reads or changes something beside the order itself: money held for pieces left out,
@@ -453,13 +454,10 @@ describe('a parcel leaving', () => {
 	const packed = (over: object = {}) => makeOrder({ status: 'packed', ...over });
 
 	it('can’t have left after today or before the order was made; an order with no day of its own takes any', async () => {
-		expect(await refusal(ship(harness({ order: packed() }), { shippedOn: '2026-12-21' }))).toBe(
-			'shipped_on_after_today',
-		);
-		expect(await refusal(ship(harness({ order: packed() }), { shippedOn: '2026-12-17' }))).toBe(
-			'shipped_on_before_order',
-		);
-		const old = harness({ order: { ...packed(), createdAt: undefined } });
+		const judged = (order: Order) => harness({ order, with: { dates: dateRulesOver() } });
+		expect(await refusal(ship(judged(packed()), { shippedOn: '2026-12-21' }))).toBe('shipped_on_after_today');
+		expect(await refusal(ship(judged(packed()), { shippedOn: '2026-12-17' }))).toBe('shipped_on_before_order');
+		const old = judged({ ...packed(), createdAt: undefined });
 		expect((await ship(old, { shippedOn: '2026-12-17' })).order.status).toBe('shipped');
 	});
 
@@ -472,6 +470,66 @@ describe('a parcel leaving', () => {
 		const free = harness({ order: packed(), with: withNote('cancelled') });
 		await ship(free);
 		expect(free.shipments).toHaveLength(1);
+	});
+
+	it('leaves without a line its note left out whole, which is on no tax invoice and never goes', async () => {
+		const note = {
+			status: 'invoiced',
+			rows: ['a', 'b'].map((lineId) => ({ rowId: `${lineId}~1`, lineId, quantity: 1 })),
+		};
+		const sell = vi.fn(async (_order: Order, _lines: OrderLine[]) => new Map());
+		const made = harness({
+			order: packed({ lines: makeOrder({}, [line('a'), line('b', 1, { leftOut: LEFT_OUT })]).lines }),
+			with: {
+				taxInvoices: { listForOrder: async () => [issuedInvoice(['a'])] },
+				stockOutNotes: { forOrder: async () => [note] },
+				stock: { sell },
+			},
+		});
+		expect((await ship(made)).order.status).toBe('shipped');
+		expect(made.shipments.map((each) => each.pieces)).toEqual([[{ lineId: 'a', quantity: 1 }]]);
+		// Nothing is sold as it leaves: the good piece was sold on its invoice, and the other one stays here.
+		expect(sell.mock.calls.map(([, lines]) => lines)).toEqual([[]]);
+	});
+
+	it('is measured against the e-way bill limit by the pieces that go, without those left out', () => {
+		const order = makeOrder({}, [
+			line('a', 3, { leftOut: LEFT_OUT }),
+			line('b', 1, { leftOut: LEFT_OUT }),
+			line('c'),
+		]);
+		expect(order.balance?.goodsINR).toBe(5_000);
+		expect(machineOrder(order).goodsINR).toBe(3_000);
+		expect(machineOrder({ ...order, balance: undefined }).goodsINR).toBe(3_000);
+		// Whether our delivery charge and the price after a coupon count is open with the CA (round 4, Q1.17): neither does yet.
+		const balance = { ...order.balance!, shippingINR: 200, couponINR: 500 };
+		expect(machineOrder({ ...order, balance }).goodsINR).toBe(3_000);
+	});
+
+	it('waits for the e-way bill above the limit, never at it', async () => {
+		const sent = (limit: number) =>
+			ship(
+				harness({
+					order: packed(),
+					with: {
+						edocs: {
+							eInvoiceEnabled: async () => false,
+							eWayBillLimit: async () => limit,
+							invoicesWithoutIrn: async () => [],
+						},
+					},
+				}),
+			);
+		const value = machineOrder(packed()).goodsINR;
+		expect((await sent(value)).order.status).toBe('shipped');
+		const error = (await sent(value - 0.01).then(
+			() => null,
+			(raised: unknown) => raised,
+		)) as { getResponse: () => { issues: object[] } } | null;
+		expect(error?.getResponse().issues[0]).toMatchObject({
+			code: 'status_blocked',
+			params: { reason: 'eDocumentsMissing' },
+		});
 	});
 
 	it('of a whole-rupee order asks an extra delivery charge in whole rupees', async () => {

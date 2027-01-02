@@ -99,8 +99,10 @@ export class AgentsController {
 		if (this.remote.enabled()) throw new HttpException('Agents are linked in the console on its own server.', 409);
 		this.lock.confirm(sessionOf(req), pin, 'link a server agent');
 		if (keyTo === 'show') {
-			const keys = this.agents.enrol(environment, server);
-			this.store.audit(null, 'agent-enrolled', `${environment}/${server} · key shown once`);
+			const keys = this.store.step(() => {
+				this.store.audit(null, 'agent-enrolled', `${environment}/${server} · key shown once`);
+				return this.agents.enrol(environment, server);
+			});
 			return { environment, server, ...keys, savedIn: null };
 		}
 		if (!projectId || !repositoryId)
@@ -115,9 +117,15 @@ export class AgentsController {
 						{ place, server },
 						190_000,
 					);
-		this.agents.pin(environment, server, made.publicKey);
 		const savedIn = `${made.folder}/AGENT_KEY`;
-		this.store.audit(projectId, 'agent-enrolled', `${environment}/${server} · key saved in Infisical ${savedIn}`);
+		this.store.step(() => {
+			this.agents.pin(environment, server, made.publicKey);
+			this.store.audit(
+				projectId,
+				'agent-enrolled',
+				`${environment}/${server} · key saved in Infisical ${savedIn}`,
+			);
+		});
 		return { environment, server, publicKey: made.publicKey, privateKey: null, savedIn };
 	}
 
@@ -164,8 +172,10 @@ export class AgentsController {
 		const { environment, server, pin } = parseBody(revokeAgentSchema, body);
 		if (this.remote.enabled()) throw new HttpException('Agents are revoked in the console on its own server.', 409);
 		this.lock.confirm(sessionOf(req), pin, 'revoke a server agent');
-		this.agents.revoke(environment, server);
-		this.store.audit(null, 'agent-revoked', `${environment}/${server}`);
+		this.store.step(() => {
+			this.agents.revoke(environment, server);
+			this.store.audit(null, 'agent-revoked', `${environment}/${server}`);
+		});
 		return { revoked: true };
 	}
 

@@ -1,7 +1,7 @@
 import { Component, inject } from '@angular/core';
-import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule } from '@jsverse/transloco';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 
 import { CounterDesk } from './counter-desk';
 
@@ -14,7 +14,7 @@ import { CounterDesk } from './counter-desk';
 @Component({
 	selector: 'app-counter-sale',
 	templateUrl: './counter-sale.html',
-	imports: [TranslocoModule, FormsModule],
+	imports: [TranslocoModule, Select2, Select2OptionDirective],
 })
 export class CounterSale {
 	readonly desk = inject(CounterDesk);

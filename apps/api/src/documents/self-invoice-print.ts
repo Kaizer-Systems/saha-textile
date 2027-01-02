@@ -94,9 +94,13 @@ export function paymentVoucherData(
 	voucher: PaymentVoucher,
 	seller: { name: string; lines: string[] },
 	tds: TdsDeduction | null = null,
-	/** The bank or cash ledger it left from, by name; null when the payment names none. */
-	paidFrom: string | null = null,
+	/**
+	 * What the ledger it left from is called today, for a voucher from before it kept the name itself (`paidFromName`);
+	 * null when the payment names none.
+	 */
+	paidFromToday: string | null = null,
 ): DocumentData {
+	const paidFrom = voucher.paidFromName ?? paidFromToday;
 	const paper = voucher.paper ?? 'paymentVoucher';
 	const issuedOn = istDay(voucher.createdAt);
 	const day = paperDay(paper, voucher.date, issuedOn);

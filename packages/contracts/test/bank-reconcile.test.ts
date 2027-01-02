@@ -195,6 +195,10 @@ describe('the reconcile screens', () => {
 		const both = BankLineLink.safeParse({ voucherIds: ids(1), topUp: 'paypal' });
 		expect([both.success, both.error?.issues[0]?.message]).toEqual([false, 'bank_link_one_way']);
 		refused(BankLineLink.safeParse({}).success);
+		// The suggestion it is linked instead of is named by the period it is shown for.
+		const instead = { from: '2026-11-01', to: '2026-11-30' };
+		expect(BankLineLink.parse({ voucherIds: ids(1), instead }).instead).toEqual(instead);
+		refused(BankLineLink.safeParse({ voucherIds: ids(1), instead: { from: '2026-11-01' } }).success);
 	});
 
 	it('finds entries by words or amount, an empty search when none is typed, trimmed and at most 80 letters', () => {
@@ -298,7 +302,8 @@ describe('bank statement lines: what reconciling added', () => {
 		).toBeNull();
 		refused(BankLayout.safeParse({ ...layout, columns: { ...layout.columns, valueDate: 61 } }).success);
 		refused(BankLayout.safeParse({ ...layout, columns: { ...layout.columns, valueDate: -1 } }).success);
-		const { id: _id, updatedAt: _updatedAt, ...write } = layout;
+		const { id: _id, updatedAt: expectedUpdatedAt, ...kept } = layout;
+		const write = { ...kept, expectedUpdatedAt };
 		expect(BankLayoutWrite.parse({ ...write, columns: { ...write.columns, valueDate: 3 } }).columns.valueDate).toBe(
 			3,
 		);

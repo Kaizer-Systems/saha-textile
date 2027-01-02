@@ -5,6 +5,7 @@ import {
 	CompanyProfile,
 	InventorySettings,
 	IssuedNumber,
+	type Location,
 	LocationStock,
 	type NumberSeries,
 	type NumberSeriesKey,
@@ -14,15 +15,18 @@ import {
 	type PurchaseOrder,
 	type PurchaseReturn,
 	type StockCount,
+	type StockCountLine,
 	Supplier,
 	SupplierMsme,
 	type SupplierPayment,
 } from '@saha-textile/contracts';
 import {
 	type AdjustmentRequestRepository,
+	type CountedLine,
 	type DocumentListFilter,
 	type InventorySettingsRepository,
 	type ShopDetailsRepository,
+	type ShopSources,
 	type LastPurchaseFact,
 	type ListPage,
 	type NumberAllocatorPort,
@@ -39,6 +43,7 @@ import {
 	CreditNoteUsedMeanwhileError,
 	type ReturnCreditNote,
 	SHOP_LOW_STOCK_THRESHOLD,
+	StaleRevisionError,
 	StaleVersionError,
 	StockMovementRefusedError,
 	type StockCountRepository,
@@ -66,12 +71,16 @@ import {
 	supplierSideMissing,
 	LAW_YEARS,
 	financialYearOfDay,
+	firstMomentOf,
 	gstYearOf,
 	hsnSoldUnder,
 	istDay,
 	istDayBounds,
 	normalizeBillNumber,
+	openingReceivedAt,
 	sameBillByYear,
+	shopDetailsNow,
+	withDetailsOf,
 } from '@saha-textile/core-domain';
 import type { Model, PipelineStage, QueryFilter } from 'mongoose';
 
@@ -81,16 +90,22 @@ import {
 	type AggregateDoc,
 	AttributeDefinitionModel,
 	CategoryModel,
+	CompanyProfileModel,
 	ExpenseBillModel,
+	GstRegistrationModel,
 	type InventoryCostLayerDoc,
 	type InventoryLedgerDoc,
 	InventoryCostLayerModel,
 	InventoryLedgerModel,
 	InventorySettingsModel,
+	LedgerEntryModel,
 	LIVE_PURCHASE_ENTRY_STATUSES,
+	LocationModel,
 	LocationStockModel,
 	ShopDetailsModel,
 	OpeningStockModel,
+	OrderModel,
+	PartyOpeningModel,
 	ProductModel,
 	ProductVariantModel,
 	PurchaseInvoiceModel,
@@ -226,11 +241,10 @@ export async function supplierInvoiceYears(): Promise<(day: string) => Financial
  * Release steps read them here; the API reads the same through its accounts templates service.
  */
 export async function numberingYears(): Promise<NumberingYears> {
-	const [template, installs, profile] = await Promise.all([
-		new MongoAccountsTemplateRepository().findByCode(LAW_YEARS_SET),
-		new MongoTemplateInstallRepository().list(),
-		new MongoCompanyRepository().getProfile(),
-	]);
+	// One after the other: a bill's save asks in its own step, whose session takes one read at a time.
+	const template = await new MongoAccountsTemplateRepository().findByCode(LAW_YEARS_SET);
+	const installs = await new MongoTemplateInstallRepository().list();
+	const profile = await new MongoCompanyRepository().getProfile();
 	const installed = installs.find((install) => install.code === LAW_YEARS_SET)?.version;
 	const content = template?.versions.find((version) => version.version === installed)?.content;
 	return {
@@ -254,7 +268,7 @@ function toSupplier(doc: AggregateDoc): Supplier {
 	const { _id, __v, ...rest } = doc as AggregateDoc & { __v?: unknown };
 	void __v;
 	// The contract asks for every supplier-side field, so a party that lacks one never parses.
-	const parsed = Supplier.safeParse({ id: _id, ...rest });
+	const parsed = Supplier.safeParse({ id: _id, ...rest, revision: rest.businessRevision ?? 0 });
 	if (parsed.success) return parsed.data;
 	const wrong = parsed.error.issues.map((issue) => issue.path.join('.'));
 	const missing = [...new Set([...supplierSideMissing(rest), ...wrong])];
@@ -319,7 +333,11 @@ export class MongoSupplierRepository implements SupplierRepository {
 		return docs.map((doc) => ({ ...toIdentity(doc), missing: supplierSideMissing(doc) }));
 	}
 
-	async list(filter: SupplierListFilter, owedBySupplier: ReadonlyMap<string, number>): Promise<ListPage<Supplier>> {
+	async list(
+		filter: SupplierListFilter,
+		owedBySupplier: ReadonlyMap<string, number>,
+		context?: TransactionContext,
+	): Promise<ListPage<Supplier>> {
 		// One record per business (orders brief, 2026-11-20): the Suppliers page lists those that sell to us and whose
 		// supplier side is saved (a party still to be completed is on the Businesses page, marked so).
 		const query: FilterQuery<AggregateDoc> = {
@@ -340,15 +358,16 @@ export class MongoSupplierRepository implements SupplierRepository {
 			];
 		}
 		const { skip, limit } = page(filter);
-		const [docs, total] = await Promise.all([
-			SupplierModel.find(query)
-				.sort({ legalName: 1, _id: 1 })
-				.skip(skip)
-				.limit(limit)
-				.lean<AggregateDoc[]>()
-				.exec(),
-			SupplierModel.countDocuments(query).exec(),
-		]);
+		// One after the other: the step that moves every supplier's tax reads the list on its own session.
+		const session = sessionFrom(context) ?? null;
+		const docs = await SupplierModel.find(query)
+			.sort({ legalName: 1, _id: 1 })
+			.skip(skip)
+			.limit(limit)
+			.session(session)
+			.lean<AggregateDoc[]>()
+			.exec();
+		const total = await SupplierModel.countDocuments(query).session(session).exec();
 		return { items: docs.map(toSupplier), total };
 	}
 
@@ -364,14 +383,25 @@ export class MongoSupplierRepository implements SupplierRepository {
 		return Boolean(entries || orders || expenseBills || selfInvoices);
 	}
 
-	async save(supplier: Supplier, context?: TransactionContext): Promise<void> {
-		const { _id, prepaidUses: _uses, ...rest } = toDoc(supplier) as AggregateDoc & { prepaidUses?: unknown };
+	async save(supplier: Supplier, context?: TransactionContext, expectedRevision?: number): Promise<void> {
+		const { _id, prepaidUses: _uses, revision: _revision, ...rest } = toDoc(supplier) as AggregateDoc;
+		const session = sessionFrom(context);
 		try {
-			await SupplierModel.updateOne(
-				{ _id },
-				{ $set: { ...rest, deletedAt: null } },
-				{ upsert: true, session: sessionFrom(context) },
+			if (expectedRevision === undefined) {
+				await SupplierModel.updateOne(
+					{ _id },
+					{ $set: { ...rest, deletedAt: null } },
+					{ upsert: true, session },
+				).exec();
+				return;
+			}
+			// The party's one counter: the Businesses form raises and checks the same.
+			const saved = await SupplierModel.updateOne(
+				{ _id, businessRevision: expectedRevision || { $in: [0, null] } },
+				{ $set: { ...rest, deletedAt: null, businessRevision: expectedRevision + 1 } },
+				{ session },
 			).exec();
+			if (!saved.matchedCount) throw new StaleRevisionError('supplier', supplier.id);
 		} catch (error) {
 			// Two saves of one GSTIN at once: the index lets one through and the other is told so in words.
 			if (isGstinClash(error)) throw new GstinTakenError(supplier.gstin);
@@ -408,10 +438,26 @@ export class MongoSupplierRepository implements SupplierRepository {
 		).exec();
 	}
 
+	async hasDealings(id: string, context?: TransactionContext): Promise<boolean> {
+		// One after the other: the delete asks inside its step, whose session takes one read at a time.
+		const session = sessionFrom(context) ?? null;
+		const named =
+			(await PurchaseInvoiceModel.exists({ supplierId: id }).session(session)) ??
+			(await PurchaseOrderModel.exists({ supplierId: id }).session(session)) ??
+			(await ExpenseBillModel.exists({ supplierId: id }).session(session)) ??
+			(await SelfInvoiceModel.exists({ supplierId: id }).session(session)) ??
+			(await SupplierPaymentModel.exists({ supplierId: id }).session(session)) ??
+			(await PartyOpeningModel.exists({ businessId: id }).session(session)) ??
+			(await LedgerEntryModel.exists({ businessId: id }).session(session)) ??
+			(await OrderModel.exists({ 'buyer.businessId': id }).session(session));
+		return named !== null;
+	}
+
 	async softDelete(id: string, actorId: string | null, at: string): Promise<void> {
 		await SupplierModel.updateOne(
 			{ _id: id },
 			{ $set: { deletedAt: at, deletedBy: actorId, active: false } },
+			{ session: sessionFrom() },
 		).exec();
 	}
 
@@ -505,8 +551,8 @@ export class MongoPurchaseOrderRepository implements PurchaseOrderRepository {
 		return versionedSave(PurchaseOrderModel, 'purchase_order', order, {}, expectedVersion, context);
 	}
 
-	async remove(id: string): Promise<void> {
-		await PurchaseOrderModel.deleteOne({ _id: id, status: 'draft' }).exec();
+	async remove(id: string, context?: TransactionContext): Promise<void> {
+		await PurchaseOrderModel.deleteOne({ _id: id, status: 'draft' }, { session: sessionFrom(context) }).exec();
 	}
 
 	async openForSupplier(supplierId: string): Promise<PurchaseOrder[]> {
@@ -648,6 +694,39 @@ export class MongoPurchaseEntryRepository implements PurchaseEntryRepository {
 		return sameBillByYear(bills, billDate, await supplierInvoiceYears());
 	}
 
+	async toCountAgain(reach: readonly string[] | null = null): Promise<PurchaseEntry[]> {
+		const docs = await PurchaseInvoiceModel.find(
+			withinReach(
+				{ status: 'posted', countAgain: { $exists: true, $elemMatch: { countedIn: null } } },
+				'locationId',
+				reach,
+			),
+		)
+			.sort({ goodsReceivedOn: 1, number: 1 })
+			.lean<AggregateDoc[]>()
+			.exec();
+		return docs.map((doc) => fromDoc<PurchaseEntry>(doc) as PurchaseEntry);
+	}
+
+	async settleCountAgain(
+		change: Parameters<PurchaseEntryRepository['settleCountAgain']>[0],
+		context?: TransactionContext,
+	): Promise<void> {
+		const reopen = 'reopen' in change;
+		const rows = reopen
+			? { countedIn: change.reopen }
+			: { countedIn: null, variantId: { $in: [...change.variantIds] } };
+		const place = !reopen && change.locationId ? { locationId: change.locationId } : {};
+		await PurchaseInvoiceModel.updateMany(
+			{ status: 'posted', countAgain: { $exists: true, $elemMatch: rows }, ...place },
+			{ $set: { 'countAgain.$[row].countedIn': reopen ? null : change.countedIn }, $inc: { version: 1 } },
+			{
+				arrayFilters: [Object.fromEntries(Object.entries(rows).map(([key, value]) => [`row.${key}`, value]))],
+				session: sessionFrom(context),
+			},
+		).exec();
+	}
+
 	async waitingOnOrder(
 		purchaseOrderId: string,
 		context?: TransactionContext,
@@ -750,6 +829,28 @@ export class MongoPurchaseEntryRepository implements PurchaseEntryRepository {
 			...(orReceived ? { $or: [{ billDate: between }, { goodsReceivedOn: between }] } : { billDate: between }),
 		})
 			.sort({ billDate: 1, number: 1 })
+			.lean<AggregateDoc[]>()
+			.exec();
+		return docs.map((doc) => fromDoc<PurchaseEntry>(doc) as PurchaseEntry);
+	}
+
+	async postedDays(): Promise<string[]> {
+		const posted = { status: 'posted' };
+		const [billed, received] = await Promise.all([
+			PurchaseInvoiceModel.distinct('billDate', posted).exec(),
+			PurchaseInvoiceModel.distinct('goodsReceivedOn', posted).exec(),
+		]);
+		return [...new Set([...billed, ...received].map(String))];
+	}
+
+	async postedOn(days: readonly string[]): Promise<PurchaseEntry[]> {
+		if (!days.length) return [];
+		const on = { $in: [...days] };
+		const docs = await PurchaseInvoiceModel.find({
+			status: 'posted',
+			$or: [{ billDate: on }, { goodsReceivedOn: on }],
+		})
+			.sort({ billDate: -1, number: -1 })
 			.lean<AggregateDoc[]>()
 			.exec();
 		return docs.map((doc) => fromDoc<PurchaseEntry>(doc) as PurchaseEntry);
@@ -864,12 +965,15 @@ export class MongoPurchaseReturnRepository implements PurchaseReturnRepository {
 		return versionedSave(PurchaseReturnModel, 'purchase_return', doc, {}, expectedVersion, context);
 	}
 
-	async remove(id: string): Promise<void> {
-		await PurchaseReturnModel.deleteOne({ _id: id, status: 'draft' }).exec();
+	async remove(id: string, context?: TransactionContext): Promise<void> {
+		await PurchaseReturnModel.deleteOne({ _id: id, status: 'draft' }, { session: sessionFrom(context) }).exec();
 	}
 
-	async forEntry(entryId: string): Promise<PurchaseReturn[]> {
-		const docs = await PurchaseReturnModel.find({ purchaseEntryId: entryId }).lean<AggregateDoc[]>().exec();
+	async forEntry(entryId: string, context?: TransactionContext): Promise<PurchaseReturn[]> {
+		const docs = await PurchaseReturnModel.find({ purchaseEntryId: entryId })
+			.session(sessionFrom(context) ?? null)
+			.lean<AggregateDoc[]>()
+			.exec();
 		return docs.map((doc) => fromDoc<PurchaseReturn>(doc) as PurchaseReturn);
 	}
 
@@ -1081,6 +1185,45 @@ export class MongoAdjustmentRequestRepository implements AdjustmentRequestReposi
 
 /* ------------------------------------------------------------------ opening stock */
 
+/** A load as the writes below need it: its id, and the layers of the rows left blank. */
+export interface OpeningLoadLayers {
+	id: string;
+	blankLayerIds: string[];
+}
+
+/**
+ * Gives opening-stock loads their day, the day before the books start: on the load, its stock movements and its cost
+ * layers. The day is a copy of the books' start, and follows it in the same transaction: the caller's. One write for each
+ * collection, whatever the loads hold; only the rows left blank take one more for each load, since their goods came by
+ * that day, so their place among the pieces to sell first moves too. Draws already made stay as they are, and a layer a
+ * transfer split off keeps the day it took.
+ */
+export async function dateOpeningLoads(
+	loads: readonly OpeningLoadLayers[],
+	on: string,
+	context: TransactionContext,
+): Promise<void> {
+	const session = sessionFrom(context);
+	const ids = loads.map(({ id }) => id);
+	await OpeningStockModel.updateMany({ _id: { $in: ids } }, { $set: { on } }, { session }).exec();
+	await InventoryLedgerModel.updateMany(
+		{ referenceType: 'opening_stock', referenceId: { $in: ids } },
+		{ $set: { docDate: on } },
+		{ session },
+	).exec();
+	await InventoryCostLayerModel.updateMany(
+		{ sourceType: 'opening_stock', sourceLineId: { $in: ids } },
+		{ $set: { docDate: on } },
+		{ session },
+	).exec();
+	for (const { blankLayerIds } of loads)
+		await InventoryCostLayerModel.updateMany(
+			{ _id: { $in: blankLayerIds } },
+			{ $set: { receivedAt: new Date(openingReceivedAt(on)) } },
+			{ session },
+		).exec();
+}
+
 export class MongoOpeningStockRepository implements OpeningStockRepository {
 	async findByRequestKey(key: string): Promise<OpeningStockRecord | null> {
 		return fromDoc<OpeningStockRecord>(
@@ -1095,6 +1238,38 @@ export class MongoOpeningStockRepository implements OpeningStockRepository {
 	async list(): Promise<OpeningStockRecord[]> {
 		const docs = await OpeningStockModel.find().sort({ postedAt: -1 }).lean<AggregateDoc[]>().exec();
 		return docs.map((doc) => fromDoc<OpeningStockRecord>(doc) as OpeningStockRecord);
+	}
+
+	async receivedBetween(from: string, before: string, context?: TransactionContext): Promise<number> {
+		const between = { $gte: from, $lt: before };
+		const [found] = await OpeningStockModel.aggregate<{ rows: number }>([
+			{ $match: { on: { $ne: null }, 'rows.receivedOn': between } },
+			{ $unwind: '$rows' },
+			{ $match: { 'rows.receivedOn': between } },
+			{ $count: 'rows' },
+		])
+			.session(sessionFrom(context) ?? null)
+			.exec();
+		return found?.rows ?? 0;
+	}
+
+	async moveTo(on: string, context: TransactionContext): Promise<number> {
+		const loads = await OpeningStockModel.find(
+			{ on: { $nin: [null, on] } },
+			{ 'rows.receivedOn': 1, 'rows.layerId': 1 },
+			{ session: sessionFrom(context) },
+		)
+			.lean<Array<{ _id: string } & Pick<OpeningStockRecord, 'rows'>>>()
+			.exec();
+		await dateOpeningLoads(
+			loads.map((load) => ({
+				id: load._id,
+				blankLayerIds: load.rows.filter((row) => row.receivedOn === null).map((row) => row.layerId),
+			})),
+			on,
+			context,
+		);
+		return loads.length;
 	}
 }
 
@@ -1140,6 +1315,60 @@ export class MongoStockCountRepository implements StockCountRepository {
 
 	save(count: StockCount, expectedVersion: number | null, context?: TransactionContext): Promise<number> {
 		return versionedSave(StockCountModel, 'stock_count', count, {}, expectedVersion, context);
+	}
+
+	async countedFrom(
+		filter: { variantIds: readonly string[]; day: string; locationId: string | null },
+		context?: TransactionContext,
+	): Promise<CountedLine[]> {
+		const rows = await StockCountModel.aggregate<{ count: AggregateDoc; line: StockCountLine }>([
+			{
+				// A line is counted before its count is posted, so a count posted before that day counted nothing on it.
+				$match: {
+					status: 'posted',
+					reversal: null,
+					postedAt: { $gte: firstMomentOf(filter.day) },
+					locationId: filter.locationId ? { $in: [filter.locationId, null] } : null,
+				},
+			},
+			{ $unwind: '$lines' },
+			{ $match: { 'lines.variantId': { $in: [...filter.variantIds] }, 'lines.counted': { $ne: null } } },
+			{
+				$project: {
+					_id: 0,
+					line: '$lines',
+					count: {
+						_id: '$_id',
+						number: '$number',
+						startedAt: '$startedAt',
+						postedAt: '$postedAt',
+						locationId: '$locationId',
+						posting: '$posting',
+						yearEnd: '$yearEnd',
+					},
+				},
+			},
+			{ $sort: { 'count.postedAt': 1 } },
+		])
+			.session(sessionFrom(context) ?? null)
+			.exec();
+		return rows.map(({ count, line }) => ({
+			count: fromDoc<CountedLine['count']>(count) as CountedLine['count'],
+			line,
+		}));
+	}
+
+	async keepCameWith(
+		countId: string,
+		variantId: string,
+		cameWith: NonNullable<StockCountLine['cameWith']>,
+		context?: TransactionContext,
+	): Promise<void> {
+		await StockCountModel.updateOne(
+			{ _id: countId, lines: { $elemMatch: { variantId } } },
+			{ $set: { 'lines.$.cameWith': cameWith }, $inc: { version: 1 } },
+			{ session: sessionFrom(context) },
+		).exec();
 	}
 
 	async lastDifferences(): Promise<string[]> {
@@ -1224,6 +1453,7 @@ export class MongoNumberAllocator implements NumberAllocatorPort {
 			number: print(count),
 			day: facts.day,
 			holder: facts.holder,
+			...(facts.reportedIn ? { reportedIn: facts.reportedIn } : {}),
 			issuedBy: facts.by,
 			issuedAt: facts.at,
 			source: 'issued',
@@ -1243,6 +1473,24 @@ export class MongoNumberAllocator implements NumberAllocatorPort {
 		await SequenceModel.updateOne({ _id: counterId(key) }, { $max: { seq: from + 1 } }, { upsert: true }).exec();
 	}
 
+	async meet(keys: readonly NumberSeriesKey[], context: TransactionContext): Promise<void> {
+		const session = sessionFrom(context);
+		if (!session?.inTransaction()) throw new Error('number_outside_transaction');
+		const ids = keys.map(counterId);
+		// Counted, because a write that changes nothing is no write to the database, and the other step would not meet it.
+		await SequenceModel.bulkWrite(
+			ids.map((_id) => ({
+				updateOne: { filter: { _id }, update: { $inc: { met: 1 }, $setOnInsert: { seq: 0 } }, upsert: true },
+			})),
+			{ session },
+		);
+		// Those made just now go again in the same step: a series that hasn't begun can still be given its opening number.
+		await SequenceModel.deleteMany(
+			{ _id: { $in: ids }, seq: 0, 'opening.setAt': { $exists: false } },
+			{ session },
+		).exec();
+	}
+
 	async peek(key: NumberSeriesKey): Promise<number> {
 		const counter = await SequenceModel.findById(counterId(key)).lean().exec();
 		const highest = await this.highestIssued(key);
@@ -1253,7 +1501,11 @@ export class MongoNumberAllocator implements NumberAllocatorPort {
 		const id = counterId(opening);
 		const { series, scope, year } = opening;
 		// A series the register already holds a number of has started: its first number can no longer be chosen.
-		if (await IssuedNumberModel.exists({ series, scope, year }).exec()) return { outcome: 'already_issued' };
+		const session = sessionFrom();
+		const issued = await IssuedNumberModel.exists({ series, scope, year })
+			.session(session ?? null)
+			.exec();
+		if (issued) return { outcome: 'already_issued' };
 		if (replaces !== null) {
 			// A correction, up or down (lead's decision, 23 Dec 2026): only over the opening number its editor read, and
 			// only while the counter still stands on it. The first number issued moves the counter past it, inside its own
@@ -1261,19 +1513,23 @@ export class MongoNumberAllocator implements NumberAllocatorPort {
 			const corrected = await SequenceModel.updateOne(
 				{ _id: id, seq: replaces, 'opening.lastNumber': replaces },
 				{ $set: { seq: opening.lastNumber, opening } },
+				{ session },
 			).exec();
 			if (corrected.matchedCount === 1) return { outcome: 'set', opening };
 		}
 		if (replaces === null) {
-			try {
-				// Insert-only: two people, two copies or a double click set it once; a counter that exists is never moved.
-				await SequenceModel.create({ _id: id, seq: opening.lastNumber, opening });
-				return { outcome: 'set', opening };
-			} catch (error) {
-				if (!isDuplicateKey(error)) throw error;
-			}
+			// Insert-only: two people, two copies or a double click set it once; a counter that exists is never moved.
+			const added = await SequenceModel.updateOne(
+				{ _id: id },
+				{ $setOnInsert: { seq: opening.lastNumber, opening } },
+				{ upsert: true, session },
+			).exec();
+			if (added.upsertedCount === 1) return { outcome: 'set', opening };
 		}
-		const current = await SequenceModel.findById(id).lean().exec();
+		const current = await SequenceModel.findById(id)
+			.session(session ?? null)
+			.lean()
+			.exec();
 		return current?.opening && current.seq === current.opening.lastNumber
 			? { outcome: 'already_set', opening: OpeningNumber.parse(current.opening) }
 			: { outcome: 'already_issued' };
@@ -1361,15 +1617,19 @@ export class MongoNumberAllocator implements NumberAllocatorPort {
 		scopes: readonly string[];
 		from: string;
 		to: string;
+		months?: readonly string[];
 	}): Promise<IssuedNumber[]> {
 		// A line without a day (found by release step 0039) keeps the paper's date or moment in `issuedAt`.
 		const [firstMoment, afterLastMoment] = istDayBounds(query.from, query.to);
+		// A return's table 13 leaves a paper that carries a month to the return of that month.
+		const byItsDay = query.months ? { reportedIn: null } : {};
 		const docs = await IssuedNumberModel.find({
 			series: { $in: [...query.series] },
 			scope: { $in: [...query.scopes] },
 			$or: [
-				{ day: { $gte: query.from, $lte: query.to } },
-				{ day: null, issuedAt: { $gte: firstMoment, $lt: afterLastMoment } },
+				{ day: { $gte: query.from, $lte: query.to }, ...byItsDay },
+				{ day: null, issuedAt: { $gte: firstMoment, $lt: afterLastMoment }, ...byItsDay },
+				...(query.months ? [{ reportedIn: { $in: [...query.months] } }] : []),
 			],
 		})
 			.sort({ series: 1, year: 1, count: 1 })
@@ -1412,20 +1672,16 @@ async function savedOverRead(
 	id: string,
 	next: object,
 	expectedUpdatedAt: string | null,
+	context?: TransactionContext,
 ): Promise<boolean> {
-	try {
-		const result = await model
-			.updateOne(
-				{ _id: id, updatedAt: expectedUpdatedAt },
-				{ $set: next },
-				{ upsert: expectedUpdatedAt === null },
-			)
-			.exec();
-		return result.matchedCount === 1 || result.upsertedCount === 1;
-	} catch (error) {
-		if ((error as { code?: number }).code !== 11000) throw error;
-		return false;
-	}
+	const session = sessionFrom(context);
+	const result = await model.updateOne({ _id: id, updatedAt: expectedUpdatedAt }, { $set: next }, { session }).exec();
+	if (result.matchedCount === 1) return true;
+	if (expectedUpdatedAt !== null) return false;
+	// Saved for the first time. A row somebody else added since is left as it is, never met as a duplicate key: that
+	// would end the step, and who saved it could not be read any more.
+	const added = await model.updateOne({ _id: id }, { $setOnInsert: next }, { upsert: true, session }).exec();
+	return added.upsertedCount === 1;
 }
 
 /** The refusal of a save over a record someone changed since: who saved the newer copy, and when. */
@@ -1441,16 +1697,23 @@ const changedSince = (
 	});
 
 export class MongoInventorySettingsRepository implements InventorySettingsRepository {
-	async get(): Promise<InventorySettings> {
-		const doc = await InventorySettingsModel.findById('inventory').lean<AggregateDoc>().exec();
+	async get(context?: TransactionContext): Promise<InventorySettings> {
+		const doc = await InventorySettingsModel.findById('inventory')
+			.session(sessionFrom(context) ?? null)
+			.lean<AggregateDoc>()
+			.exec();
 		const { _id, ...rest } = doc ?? { _id: 'inventory' };
 		void _id;
 		return InventorySettings.parse(rest);
 	}
 
-	async save(settings: InventorySettings, expectedUpdatedAt: string | null): Promise<void> {
-		if (await savedOverRead(InventorySettingsModel, 'inventory', settings, expectedUpdatedAt)) return;
-		throw changedSince('inventory_settings', 'inventory', await this.get());
+	async save(
+		settings: InventorySettings,
+		expectedUpdatedAt: string | null,
+		context?: TransactionContext,
+	): Promise<void> {
+		if (await savedOverRead(InventorySettingsModel, 'inventory', settings, expectedUpdatedAt, context)) return;
+		throw changedSince('inventory_settings', 'inventory', await this.get(context));
 	}
 
 	async setCountRollDays(days: number | null, context?: TransactionContext): Promise<void> {
@@ -1463,18 +1726,78 @@ export class MongoInventorySettingsRepository implements InventorySettingsReposi
 	}
 }
 
+/** The fields of a registration and of a location the shop's details are read from, each with the days they hold from. */
+const HOME_FIELDS = { gstin: 1, stateCode: 1, active: 1, createdAt: 1 } as const;
+const PLACE_FIELDS = {
+	address: 1,
+	city: 1,
+	pin: 1,
+	stateCode: 1,
+	gstRegistrationId: 1,
+	active: 1,
+	createdAt: 1,
+	places: 1,
+} as const;
+type Stored<Row> = Omit<Row, 'id'> & { _id: string };
+/** What a record saved before a field was there reads as, as its contract has it. */
+const UNSAID_HOME = { active: true, createdAt: '' };
+const UNSAID_PLACE = { ...UNSAID_HOME, address: '', city: '', pin: '', gstRegistrationId: null };
+
 export class MongoShopDetailsRepository implements ShopDetailsRepository {
-	async get(): Promise<ShopDetails | null> {
-		const doc = await ShopDetailsModel.findById('shop').lean<AggregateDoc>().exec();
-		if (!doc) return null;
-		const { _id, ...rest } = doc;
-		void _id;
-		return ShopDetails.parse(rest);
+	/** The records the details are typed in, one read after the other: a step takes one at a time. */
+	private async sources(context?: TransactionContext): Promise<ShopSources> {
+		const session = sessionFrom(context) ?? null;
+		const now = new Date();
+		const company = await CompanyProfileModel.findById('company', { legalName: 1, tradeName: 1, pan: 1, names: 1 })
+			.session(session)
+			.lean<Pick<CompanyProfile, 'legalName' | 'tradeName' | 'pan' | 'names'>>()
+			.exec();
+		const registrations = await GstRegistrationModel.find({}, HOME_FIELDS)
+			.session(session)
+			.lean<Stored<ShopSources['registrations'][number]>[]>()
+			.exec();
+		const locations = await LocationModel.find({}, PLACE_FIELDS)
+			.session(session)
+			.lean<Array<Stored<ShopSources['locations'][number]> & Pick<Location, 'places'>>>()
+			.exec();
+		return {
+			company: company && withDetailsOf(company, company.names, now),
+			registrations: registrations.map(({ _id, ...one }) => ({ ...UNSAID_HOME, ...one, id: _id })),
+			locations: locations.map(({ _id, places, ...one }) => ({
+				...UNSAID_PLACE,
+				...withDetailsOf(one, places, now),
+				id: _id,
+			})),
+		};
 	}
 
-	async save(details: ShopDetails, expectedUpdatedAt: string | null): Promise<void> {
-		if (await savedOverRead(ShopDetailsModel, 'shop', details, expectedUpdatedAt)) return;
-		throw changedSince('shop_details', 'shop', await this.get());
+	async get(context?: TransactionContext): Promise<ShopDetails | null> {
+		const doc = await ShopDetailsModel.findById('shop')
+			.session(sessionFrom(context) ?? null)
+			.lean<AggregateDoc>()
+			.exec();
+		const sources = await this.sources(context);
+		if (!doc && !sources.company?.legalName && !sources.registrations.length) return null;
+		const { _id, ...rest } = doc ?? { _id: 'shop' };
+		void _id;
+		return shopDetailsNow(ShopDetails.parse(rest), sources);
+	}
+
+	async save(
+		details: Parameters<ShopDetailsRepository['save']>[0],
+		expectedUpdatedAt: string | null,
+		context?: TransactionContext,
+	): Promise<void> {
+		if (await savedOverRead(ShopDetailsModel, 'shop', details, expectedUpdatedAt, context)) return;
+		throw changedSince('shop_details', 'shop', await this.get(context));
+	}
+
+	async nameHome(registrationId: string, context?: TransactionContext): Promise<void> {
+		await ShopDetailsModel.updateOne(
+			{ _id: 'shop' },
+			{ $set: { registrationId } },
+			{ upsert: true, session: sessionFrom(context) },
+		).exec();
 	}
 }
 
@@ -1886,6 +2209,13 @@ const stockFields: PipelineStage = {
 	$addFields: {
 		onHand: { $ifNull: ['$stock.quantity', 0] },
 		heldUnits: { $ifNull: ['$stock.held', 0] },
+		// Free to sell, as every row says it: on hand, less held, less kept for orders and transfers.
+		free: {
+			$subtract: [
+				{ $ifNull: ['$stock.quantity', 0] },
+				{ $add: [{ $ifNull: ['$stock.held', 0] }, { $ifNull: ['$stock.reserved', 0] }] },
+			],
+		},
 		lowLevel: {
 			$ifNull: ['$stock.lowStockThreshold', { $ifNull: ['$p.lowStockThreshold', SHOP_LOW_STOCK_THRESHOLD] }],
 		},
@@ -2121,7 +2451,6 @@ export class MongoStockReadRepository implements StockReadRepository {
 				},
 			},
 			stockFields,
-			{ $addFields: { free: { $subtract: ['$onHand', '$heldUnits'] } } },
 		];
 		const conditions: Record<typeof filter.filter, FilterQuery<AggregateDoc>> = {
 			all: {},
@@ -2192,7 +2521,7 @@ export class MongoStockReadRepository implements StockReadRepository {
 			...productLookup,
 			{ $match: { 'p.type': { $ne: 'bundle' }, 'stock.tracked': { $ne: false } } },
 			stockFields,
-			{ $addFields: { free: { $subtract: ['$onHand', '$heldUnits'] }, metre: { $eq: ['$p.soldBy', 'metre'] } } },
+			{ $addFields: { metre: { $eq: ['$p.soldBy', 'metre'] } } },
 			{
 				$group: {
 					_id: null,
@@ -2323,11 +2652,14 @@ export class MongoStockReadRepository implements StockReadRepository {
 				variantId: string;
 				quantityDelta: number;
 				createdAt: Date;
-			}>([{ $match: match }, { $project: { variantId: 1, quantityDelta: 1, createdAt: 1 } }]).exec();
+				docDate?: string | null;
+			}>([{ $match: match }, { $project: { variantId: 1, quantityDelta: 1, createdAt: 1, docDate: 1 } }]).exec();
 			const units = new Map<string, number>();
 			for (const move of moves) {
 				const end = until.get(move.variantId);
-				if (end && new Date(move.createdAt).getTime() > new Date(end).getTime()) continue;
+				const later = !!end && new Date(move.createdAt).getTime() > new Date(end).getTime();
+				// Recorded after the line was counted, of a day before it: the counter had it in hand already.
+				if (later && !(move.docDate && move.docDate < istDay(end))) continue;
 				units.set(move.variantId, (units.get(move.variantId) ?? 0) + move.quantityDelta);
 			}
 			return units;
@@ -2446,8 +2778,10 @@ export class MongoStockReadRepository implements StockReadRepository {
 			let left = units;
 			let paise = 0;
 			for (const layer of pool) {
-				if (left <= 0) break;
-				const take = Math.min(left, layer.quantity);
+				// Layers that add up to the units are the value, all of them. One of them can stand below nought between two
+				// days: pieces a count found, sold since, whose place a bill entered later took.
+				if (left <= 0 && !agrees) break;
+				const take = agrees ? layer.quantity : Math.min(left, layer.quantity);
 				paise += Math.round(take * layer.unitCostINR * 100);
 				left -= take;
 			}

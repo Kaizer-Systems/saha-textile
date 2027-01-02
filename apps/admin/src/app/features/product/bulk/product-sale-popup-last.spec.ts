@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { ProductService } from '@data-access/services/product.service';
 import { ShopEventService } from '@data-access/services/shop-event.service';
+import { noAnswer } from '@shared/util/lost-answer.testing';
 
 import { ProductSalePopup } from './product-sale-popup';
 
@@ -169,7 +170,10 @@ describe('ProductSalePopup: the last cases', () => {
 		await vi.advanceTimersByTimeAsync(300);
 		products.addToSale.mockReturnValueOnce(throwError(() => new Error('down')) as never);
 		await popup.confirm();
-		expect(popup.failed()).toBe(true);
+		expect(popup.failed()).toBe('bulk_failed');
+		products.addToSale.mockReturnValueOnce(throwError(() => noAnswer('no_answer_once')) as never);
+		await popup.confirm();
+		expect([popup.failed(), popup.busy()]).toEqual(['no_answer_once', false]);
 		expect(modal.close).not.toHaveBeenCalled();
 	});
 });

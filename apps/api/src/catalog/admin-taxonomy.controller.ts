@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, Get, Header, HttpCode, Param, Post } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
-import { AdminAttributeWrite, AdminCategoryWrite } from '@saha-textile/contracts';
+import { AdminAttributeWrite, AdminCategoryUpdate, AdminCategoryWrite } from '@saha-textile/contracts';
 
 import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
@@ -54,7 +54,7 @@ export class AdminTaxonomyController {
 	@ApiOperation({ operationId: 'updateCategory', summary: 'Save a category; a move or rename writes its redirects' })
 	updateCategory(
 		@Param('id') id: string,
-		@Body(new ZodValidationPipe(AdminCategoryWrite)) body: AdminCategoryWrite,
+		@Body(new ZodValidationPipe(AdminCategoryUpdate)) body: AdminCategoryUpdate,
 		@Principal() principal: AuthenticatedPrincipal | undefined,
 	) {
 		return this.taxonomy.saveCategory(id, body, principal?.userId ?? null);

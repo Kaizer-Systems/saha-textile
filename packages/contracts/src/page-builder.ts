@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
-import { Id, IsoDateTime, LocalizedText } from './common';
+import { CatalogCard } from './catalog-read';
+import { filledFrom, Id, IsoDateTime, LocalizedText } from './common';
 import { BannerImageSet, ContentBlockLink, HomeHeroLayout, ResolvedBanner } from './content-block';
 
 /**
@@ -424,6 +425,10 @@ export const PageSettings = z.object({
 });
 export type PageSettings = z.infer<typeof PageSettings>;
 
+/** `PUT /admin/page-builder/pages/:type/settings`: the form, over the settings it was filled from. */
+export const PageSettingsUpdate = PageSettings.extend(filledFrom);
+export type PageSettingsUpdate = z.infer<typeof PageSettingsUpdate>;
+
 export const EMPTY_PAGE_SETTINGS: PageSettings = {
 	title: {},
 	description: {},
@@ -446,6 +451,8 @@ export const BuilderPage = z.object({
 	target: PageTarget,
 	schedule: z.array(ScheduleEntry).default([]),
 	settings: PageSettings.default(EMPTY_PAGE_SETTINGS),
+	/** When the settings were last saved: `updatedAt` also moves with the schedule. Null until somebody has saved them. */
+	settingsUpdatedAt: IsoDateTime.nullable().default(null),
 	/** SG-15: a super admin put the page back on the shop's fixed code; Go Live does not undo it. */
 	safeMode: z.object({ by: Id.nullable(), at: IsoDateTime }).nullable().default(null),
 	/** E5: Go Lives waiting for pictures still being made; each joins the schedule the moment they are ready. */
@@ -574,6 +581,7 @@ export const AdminBuilderPage = z.object({
 	layouts: z.array(AdminLayoutRow),
 	/** The page's own settings (P3), what each shop language still lacks, and the share picture's address. */
 	settings: PageSettings,
+	settingsUpdatedAt: IsoDateTime.nullable(),
 	settingsGaps: z.record(z.string(), z.array(z.enum(PAGE_SETTINGS_FIELDS))),
 	shareImageUrl: z.string().nullable(),
 	/** Drawn by the builder at all: switched on at the first Go Live, off in safe mode (SG-15). */
@@ -649,6 +657,25 @@ export const LayoutLock = z.object({
 });
 export type LayoutLock = z.infer<typeof LayoutLock>;
 
+/**
+ * Why the shop draws none of a product row now: it names nothing, nothing it names exists, there are no orders to pick
+ * bestsellers from, nothing in it is on the shop, or all of it is sold out and the row leaves that out.
+ */
+export const RowNotDrawn = z.enum(['nothing_chosen', 'gone', 'no_orders', 'nothing_on_shop', 'sold_out']);
+export type RowNotDrawn = z.infer<typeof RowNotDrawn>;
+
+/** A category, tag or picked product a row names that is not there (deleted, or never was) or is off the shop now. */
+export const RowMissing = z.object({ id: z.string(), name: z.string().nullable(), why: z.enum(['gone', 'off_shop']) });
+export type RowMissing = z.infer<typeof RowMissing>;
+
+/** What the builder says of one product row: shown to whoever edits the layout, and never a hold on Go Live. */
+export const RowNote = z.object({
+	sectionId: z.string(),
+	notDrawn: RowNotDrawn.nullable(),
+	missing: z.array(RowMissing),
+});
+export type RowNote = z.infer<typeof RowNote>;
+
 /** `GET /admin/page-builder/layouts/:id` — a layout open in the builder, with what holds its Go Live. */
 export const AdminLayoutView = z.object({
 	layout: PageLayout,
@@ -659,6 +686,8 @@ export const AdminLayoutView = z.object({
 	allowedSections: z.array(SectionType).default([]),
 	/** Who is editing it now, if anyone (E4). */
 	lock: LayoutLock.nullable().default(null),
+	/** The draft's product rows with something to say (FX-12); an older API sends none. */
+	rowNotes: z.array(RowNote).optional(),
 });
 export type AdminLayoutView = z.infer<typeof AdminLayoutView>;
 
@@ -782,6 +811,14 @@ export type BringBackRequest = z.infer<typeof BringBackRequest>;
 /** `DELETE`-like cancel of a switch still to come (A1): named by its revision and start. */
 export const CancelSwitchRequest = z.object({ revisionId: Id, from: IsoDateTime });
 export type CancelSwitchRequest = z.infer<typeof CancelSwitchRequest>;
+
+/**
+ * `POST /admin/page-builder/pages/:type/put-back` — Put back (SG-15): `revisionId` names what the page offered to bring
+ * back. Pressed again it finds that showing already; when something else showed before by now, it is refused. Without it,
+ * whatever showed before comes back.
+ */
+export const PutBackRequest = z.object({ revisionId: Id.nullable().default(null) });
+export type PutBackRequest = z.infer<typeof PutBackRequest>;
 
 /** `PUT /admin/page-builder/pages/:type/safe-mode` — super admins only (SG-15). */
 export const SafeModeRequest = z.object({ on: z.boolean() });
@@ -919,6 +956,10 @@ export const SaveBlockRequest = z.object({
 });
 export type SaveBlockRequest = z.infer<typeof SaveBlockRequest>;
 
+/** `PUT /admin/page-builder/blocks/:id`: the block, over the copy it was changed from. */
+export const UpdateBlockRequest = SaveBlockRequest.extend(filledFrom);
+export type UpdateBlockRequest = z.infer<typeof UpdateBlockRequest>;
+
 /** `PATCH /admin/page-builder/layouts/:id` — rename (the name is seen by admins only). */
 export const RenameLayoutRequest = z.object({ name: z.string().trim().min(1).max(80) });
 export type RenameLayoutRequest = z.infer<typeof RenameLayoutRequest>;
@@ -962,6 +1003,12 @@ export const ResolvedPageSection = z.object({
 	sourceIds: z.array(Id),
 	cards: z.number().int().nullable(),
 	leaveOutSoldOut: z.boolean().nullable(),
+	/**
+	 * The cards of a product row by category, by tag or of picked products, in the order the row shows them. Empty for
+	 * every other section: the rows all pages share (new arrivals, bestsellers, on sale, featured) are in
+	 * `GET /catalog/home`.
+	 */
+	products: z.array(CatalogCard).max(PRODUCT_ROW_CARDS.max),
 });
 export type ResolvedPageSection = z.infer<typeof ResolvedPageSection>;
 

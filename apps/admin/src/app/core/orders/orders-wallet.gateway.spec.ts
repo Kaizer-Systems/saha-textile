@@ -80,6 +80,18 @@ describe('a payment back’s receipt', () => {
 	});
 });
 
+describe('a draft dispute discarded', () => {
+	it('sends the copy it was read from and the reason to the dispute’s own address', () => {
+		const post = vi.fn(() => of({}));
+		TestBed.resetTestingModule();
+		TestBed.configureTestingModule({ providers: [OrdersGateway, { provide: HttpClient, useValue: { post } }] });
+		const write = { version: 2, reason: 'Not our payment' };
+		TestBed.inject(OrdersGateway).discardDispute('pdp 1', write).subscribe();
+		const url = `${runtimeConfig.apiUrl}/admin/disputes/pdp%201/discard`;
+		expect(post).toHaveBeenCalledWith(url, write, expect.anything());
+	});
+});
+
 /** Order to Invoice round 4 (pictures 29, 31): one read for a customer's and a business account's held money. */
 describe('the held money read', () => {
 	it('asks the customer’s or the business account’s held money', () => {

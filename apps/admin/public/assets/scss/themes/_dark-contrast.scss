@@ -7,6 +7,24 @@ body.dark-only {
 	--select2-selection-text-color: #c9d1d9;
 	--select2-option-text-color: #c9d1d9;
 
+	// A disabled field has the ground of the card it stands on (light rule: components/_forms.scss).
+	:is(.form-control, .form-select):disabled,
+	.theme-form :is(.form-control, .form-select):disabled,
+	.custom-select .select2.select2-container.select2-container--disabled .select2-selection {
+		background-color: $dark-card-background !important;
+	}
+
+	.custom-select
+		.select2.select2-container.select2-container--disabled
+		.select2-selection
+		.select2-selection__rendered {
+		background-color: transparent !important;
+	}
+
+	#{$box-only-to-read} {
+		background-color: $dark-card-background !important;
+	}
+
 	// Tables, their headers, and the small tables inside popups.
 	.table {
 		--bs-table-color: #c9d1d9;
@@ -138,21 +156,47 @@ body.dark-only app-report-builder-page .d-flex > .btn.p-0 {
 }
 
 // Red alerts get white text in dark mode but kept Bootstrap's dark-red link colour, so the lines of a
-// Go Live list (Blog, products, events) were red on red. Their links follow the alert's white text.
+// Go Live list (Blog, products, events) were red on red. Their links follow the alert's white text. So do a table in
+// one and its outline buttons: the days of the attendance list that need an answer (2.8 : 1, the buttons 1.7 : 1).
 body.dark-only {
 	.alert-danger {
 		a,
-		.alert-link {
+		.alert-link,
+		.btn-link,
+		.btn-outline,
+		th,
+		td {
 			color: #fff !important;
+		}
+
+		.btn-outline {
+			border-color: #fff !important;
 		}
 	}
 }
+
+// The ring of a button reached with the Tab key, in a coloured box: white like the box's words. In the theme's colour it
+// was lost on the red, the green and the purple (1.7 to 2.1 : 1).
+body.dark-only .alert .btn:focus-visible {
+	outline-color: #fff !important;
+}
+
+// A white badge stays white in dark mode, so a coloured letter on it keeps light mode's named colour: dark mode's
+// pale one was 1.9 : 1 there (a day not marked, on the attendance list).
+body.dark-only .badge.bg-light {
+	@each $name, $ink in $status-ink {
+		--admin-#{$name}: #{$ink};
+	}
+}
+
+// The dark amber of a warning: the banner's ground and a marked row's.
+$amber-ground: #3a2f12;
 
 // The warning banner was drawn purple-blue in dark mode, with teal links on it (1.6 : 1). It becomes
 // a dark amber banner with light amber text, so a warning still looks like a warning.
 body.dark-only {
 	.alert-warning {
-		background-color: #3a2f12 !important;
+		background-color: $amber-ground !important;
 		border-color: #5c4a1c !important;
 		color: #f2c66d !important;
 
@@ -160,6 +204,56 @@ body.dark-only {
 		.btn-outline {
 			color: #ffd98a !important;
 			border-color: #ffd98a !important;
+		}
+	}
+}
+
+// The grey note box was drawn pale grey in dark mode with white words on it (1.6 : 1). It becomes the grey surface the
+// tables' headers have, with their light words (9.4 : 1) and links in the theme's ink (4.6 : 1). The words are not
+// forced, so the theme's own `.outline` and `.inverse` kinds keep theirs.
+body.dark-only {
+	.alert-light {
+		background-color: #232a31 !important;
+		border-color: #1d3436 !important;
+		color: #c9d1d9;
+
+		a:not(.btn) {
+			color: var(--theme-ink);
+		}
+	}
+}
+
+// A line drawn in a colour says something: the step a run has reached, a piece that can't go, a line just scanned, an
+// extra working day. The theme's dark rule for every `.border` of a page painted them all grey, so these name the page
+// as that one does and come after it. The colours are the ones the same classes have in light mode.
+body.dark-only .page-wrapper .page-body-wrapper .page-body {
+	@each $name in ('primary', 'secondary', 'success', 'info', 'warning', 'danger') {
+		.border-#{$name} {
+			border-color: rgba(var(--bs-#{$name}-rgb), var(--bs-border-opacity)) !important;
+		}
+	}
+}
+
+// Rows and cells marked red, amber or green (a count that differs, a damaged or overdue piece, a line with a problem)
+// kept Bootstrap's pale ground in dark mode under dark mode's light words: an item's name was 1.1 to 1. Each has a dark
+// ground of its own meaning, also under the cursor. Links take the theme's lighter ink, which reads on a tint. The
+// calendars' cells have their own dark colours (pages/_attendance-calendar.scss).
+$row-grounds: (
+	'danger': color-mix(in srgb, var(--admin-bad) 16%, #1c2128),
+	'warning': $amber-ground,
+	'success': color-mix(in srgb, var(--admin-ok) 16%, #1c2128),
+);
+
+body.dark-only {
+	@each $name, $ground in $row-grounds {
+		.table-#{$name} {
+			--bs-table-color: #c9d1d9;
+			--bs-table-bg: #{$ground};
+			--bs-table-striped-bg: transparent;
+			--bs-table-active-bg: transparent;
+			--bs-table-hover-bg: transparent;
+			--bs-table-border-color: #1d3436;
+			--theme-ink: var(--theme-ink-on-tint);
 		}
 	}
 }

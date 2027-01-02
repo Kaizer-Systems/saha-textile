@@ -77,7 +77,9 @@ export class AdminUserLocationsCard {
 	}
 
 	async save(): Promise<void> {
-		if (!this.canEdit() || !this.userId()) return;
+		// Nothing is saved before the person's locations are read: the save names the copy on screen.
+		const saved = this.saved.data();
+		if (!this.canEdit() || !saved) return;
 		this.saving.set(true);
 		try {
 			await firstValueFrom(
@@ -86,6 +88,7 @@ export class AdminUserLocationsCard {
 					homeLocationId: this.homeLocationId(),
 					maySwitch: this.maySwitch(),
 					maySeeAll: this.maySeeAll(),
+					expectedUpdatedAt: saved.updatedAt,
 				}),
 			);
 			await this.queryClient.invalidateQueries({ queryKey: ['locations'] });

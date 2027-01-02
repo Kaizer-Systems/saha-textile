@@ -1,6 +1,7 @@
 import { HttpClient, HttpContext } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 
+import { onceFor, onceStep } from '@core/interceptors/once-saves';
 import { QUIET_ERRORS } from '@core/interceptors/request-flags';
 
 import { environment } from '../../../../public/environments/environment';
@@ -40,8 +41,9 @@ export class DocumentFormatService {
 		return this.http.get<DocumentFormat>(`${base}/${id(formatId)}`, { context: quiet() });
 	}
 
+	/** Named by its document and its name: the list stays open over many new layouts. */
 	create(body: DocumentFormatCreate): Observable<DocumentFormat> {
-		return this.http.post<DocumentFormat>(base, body, { context: quiet() });
+		return this.http.post<DocumentFormat>(base, body, { context: onceFor(`${body.doc}/${body.name}`, quiet()) });
 	}
 
 	save(formatId: string, body: DocumentFormatWrite): Observable<DocumentFormat> {
@@ -85,9 +87,14 @@ export class DocumentFormatService {
 		return this.http.get<DocumentSignatureList>(`${base}/signatures`);
 	}
 
-	/** PD6: saves the picker's cut, a 900 × 300 PNG, as a signature (a super admin). */
+	/**
+	 * PD6: saves the picker's cut, a 900 × 300 PNG, as a signature (a super admin). Another cut is another signature; the
+	 * same one, picked again because stamping it failed, is found.
+	 */
 	saveSignature(body: DocumentSignatureUpload): Observable<DocumentSignatureView> {
-		return this.http.post<DocumentSignatureView>(`${base}/signatures`, body, { context: quiet() });
+		return this.http.post<DocumentSignatureView>(`${base}/signatures`, body, {
+			context: onceStep(onceFor(body.png, quiet())),
+		});
 	}
 
 	/** PD6: stamps a saved signature on a format's signature block, or takes it off (null). */

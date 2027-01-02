@@ -61,7 +61,7 @@ const create = <T>(type: Type<T>): T => {
 			{ provide: SiteConfigStore, useValue: { siteConfig: signal(null) } },
 			{ provide: WishlistStore, useValue: { count: signal(0) } },
 			{ provide: SettingStore, useValue: { selectedCurrency: signal(null) } },
-			{ provide: TranslocoService, useValue: { getActiveLang: () => 'en' } },
+			{ provide: TranslocoService, useValue: { getActiveLang: () => 'en', translate: (key: string) => key } },
 			// The newsletter box sends its address through this (its own spec covers what it does).
 			{ provide: NewsletterSignup, useValue: {} },
 		],
@@ -112,7 +112,7 @@ const widgets: [string, Type<unknown>][] = [
 describe('ProductInformation', () => {
 	it('writes metres the way the language writes numbers', () => {
 		const widget = create(ProductInformation) as ProductInformation;
-		expect(widget.metres(5.5)).toBe('5.5 m');
+		expect(widget.metres(1234.5)).toBe('1,234.5 unit_m');
 	});
 });
 

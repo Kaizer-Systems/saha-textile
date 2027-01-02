@@ -121,7 +121,7 @@ function payroll(locations: unknown[] = LOCATIONS) {
 		{} as never,
 		{} as never,
 		{ append: async () => undefined } as never,
-		{ forMonth: async () => RULES } as never,
+		{ forMonth: async () => RULES, usedBy: async () => RULES } as never,
 		{ list: async () => locations } as never,
 		{ issue: async () => 'PS/26-27/000001' } as never,
 	);
@@ -219,8 +219,7 @@ function returns(filings: unknown[], runs: unknown[] = [NOVEMBER]) {
 		{ list: async () => [] } as never,
 		{ list: async () => filings, insert: vi.fn(), payments: async () => [] } as never,
 		{ get: async (id: string) => PLACES[id] ?? null } as never,
-		{ get: async () => null } as never,
-		{ forMonth: async () => RULES } as never,
+		{ forMonth: async () => RULES, usedBy: async () => RULES } as never,
 		{ schedule: async () => ({ rows: [] }) } as never,
 		{ seller: async (f: unknown) => f, renderActiveCopies: async () => new Uint8Array() } as never,
 		null,

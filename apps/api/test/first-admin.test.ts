@@ -7,6 +7,7 @@ import {
 	AUDIT_LOG_REPOSITORY,
 	AUTH_PORT,
 	ROLE_REPOSITORY,
+	TRANSACTION_MANAGER,
 } from '../src/infra/tokens';
 
 const policy = vi.hoisted(() => ({ refusal: null as string | null }));
@@ -20,6 +21,9 @@ vi.mock('@saha-textile/core-domain', async (original) => {
 	};
 });
 
+/** The running step every write of the first administrator is handed. */
+const STEP = { session: 'the step' };
+
 const build = () => {
 	const roles = { findByKey: vi.fn(async () => ({ id: 'role_admin', key: 'administrator' }) as unknown) };
 	const assignments = { listActiveForRole: vi.fn(async () => [] as unknown[]), assign: vi.fn(async () => ({})) };
@@ -32,11 +36,13 @@ const build = () => {
 		[AUDIT_LOG_REPOSITORY, audit],
 		[AUTH_PORT, auth],
 		[ADMIN_USER_AUTH_REPOSITORY, adminAuth],
+		[TRANSACTION_MANAGER, { withTransaction: (work: (context: object) => Promise<unknown>) => work(STEP) }],
 	]);
 	const existing = { value: null as unknown };
-	const create = vi.fn(async () => []);
+	const create = vi.fn(async (_docs: unknown[], _options: object) => []);
 	const deps = {
 		models: { AdminUserModel: { findOne: () => ({ lean: () => ({ exec: async () => existing.value }) }), create } },
+		sessionFrom: (context: object) => (context as typeof STEP).session,
 		ensureSystemRoles: vi.fn(async () => undefined),
 		administratorRoleKey: 'administrator',
 	};
@@ -55,10 +61,10 @@ describe('bootstrapFirstAdmin', () => {
 		expect(result.email).toBe('owner@example.test');
 		expect(result.password.length).toBeGreaterThan(20);
 		expect(result.roleKey).toBe('administrator');
-		expect(create).toHaveBeenCalledOnce();
-		expect(adminAuth.setPasswordHash).toHaveBeenCalledWith(result.userId, 'hashed');
-		expect(assignments.assign).toHaveBeenCalledWith(expect.objectContaining({ assignedByUserId: null }));
-		expect(audit.append).toHaveBeenCalledWith(expect.objectContaining({ severity: 'critical' }));
+		expect(create).toHaveBeenCalledExactlyOnceWith([expect.objectContaining({ _id: result.userId })], STEP);
+		expect(adminAuth.setPasswordHash).toHaveBeenCalledWith(result.userId, 'hashed', STEP);
+		expect(assignments.assign).toHaveBeenCalledWith(expect.objectContaining({ assignedByUserId: null }), STEP);
+		expect(audit.append).toHaveBeenCalledWith(expect.objectContaining({ severity: 'critical' }), STEP);
 		expect(JSON.stringify(audit.append.mock.calls)).not.toContain(result.password);
 	});
 

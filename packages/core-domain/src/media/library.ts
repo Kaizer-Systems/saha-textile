@@ -31,6 +31,9 @@ export const TRASH_DAYS = 30;
 
 // --- Names --------------------------------------------------------------------------------------
 
+/** The longest name a file or folder may have, in characters. */
+export const MEDIA_NAME_MAX = 120;
+
 export type NameRefusal = 'empty' | 'too_long' | 'bad_character' | 'reserved';
 
 /**
@@ -41,7 +44,7 @@ export type NameRefusal = 'empty' | 'too_long' | 'bad_character' | 'reserved';
 export function cleanMediaName(raw: string): { ok: true; name: string } | { ok: false; reason: NameRefusal } {
 	const name = raw.normalize('NFC').replace(/\s+/g, ' ').trim();
 	if (!name) return { ok: false, reason: 'empty' };
-	if ([...name].length > 120) return { ok: false, reason: 'too_long' };
+	if ([...name].length > MEDIA_NAME_MAX) return { ok: false, reason: 'too_long' };
 	// eslint-disable-next-line no-control-regex
 	if (/[\\/\u0000-\u001f\u007f]/.test(name)) return { ok: false, reason: 'bad_character' };
 	if (name === '.' || name === '..') return { ok: false, reason: 'reserved' };
@@ -153,15 +156,17 @@ export function trashPurgeDue(trashedAt: string | null, now: Date): boolean {
 /**
  * Where a restored item goes (A19): its old folder when that folder is still there and not in
  * Trash; when the folder is in Trash too, either that folder comes back as well or the item goes
- * to My files; when the folder is gone for good, My files.
+ * to My files; when the folder is gone for good, My files. A folder is in Trash also when one above
+ * it is: `held` is the one that has to come back.
  */
 export function restoreTarget(
 	trashedFrom: string | null,
-	folder: Pick<MediaFolder, 'id' | 'trashedAt'> | null,
+	folder: Pick<MediaFolder, 'id'> | null,
 	whenFolderGone: 'restore_folder' | 'my_files',
+	held: Pick<MediaFolder, 'id'> | null,
 ): { folderId: string | null; restoreFolder: boolean } {
 	if (!trashedFrom || !folder) return { folderId: null, restoreFolder: false };
-	if (!folder.trashedAt) return { folderId: folder.id, restoreFolder: false };
+	if (!held) return { folderId: folder.id, restoreFolder: false };
 	return whenFolderGone === 'restore_folder'
 		? { folderId: folder.id, restoreFolder: true }
 		: { folderId: null, restoreFolder: false };

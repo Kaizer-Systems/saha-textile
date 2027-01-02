@@ -8,6 +8,7 @@ import { ActivatedRoute, Router, convertToParamMap, provideRouter } from '@angul
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { AssetCancellation } from '@saha-textile/contracts';
 import { dayAfter, dayBefore, istDay, monthPlus } from '@saha-textile/core-domain/days';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { NEVER, of, throwError } from 'rxjs';
@@ -16,6 +17,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ASSET_KEYS, AssetsGateway } from '@core/accounts/assets.gateway';
 import { refused, speak } from '@core/accounts/cash-short.testing';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
+import { shippedWords } from '@core/accounts/shipped-words.testing';
 import { CompanyGateway } from '@core/company/company.gateway';
 import { runtimeConfig } from '@core/config/runtime-config';
 import { pickDay } from '@core/date-rules/day-limits.testing';
@@ -25,6 +27,7 @@ import { LocationsGateway } from '@core/locations/locations.gateway';
 import { ExpenseBillsGateway } from '@core/purchasing/expense-bills.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { choose, isList, optionsOf } from '@shared/ui/select/select.testing';
 
 import { AssetFormPage, assetCostLedgers, monthlySlm, payingLedgers } from './asset-form';
 import { AssetsRegisterPage, bookValue } from './assets-register';
@@ -156,7 +159,7 @@ function mount<T>(
 ) {
 	TestBed.resetTestingModule();
 	const notifier = { showSuccess: vi.fn(), showError: vi.fn() };
-	const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+	const queries = new QueryClient({ defaultOptions: { queries: { retry: false, retryDelay: 0 } } });
 	const invalidate = vi.spyOn(queries, 'invalidateQueries');
 	const calls = {
 		list: vi.fn(() => of([asset()])),
@@ -288,8 +291,9 @@ const all = (fixture: { nativeElement: HTMLElement }, selector: string) =>
 	[...fixture.nativeElement.querySelectorAll(selector)] as HTMLElement[];
 const enter = (control: HTMLElement | null, value: string) => {
 	const box = control as HTMLInputElement;
+	if (isList(box)) return choose(box, value);
 	box.value = value;
-	box.dispatchEvent(new Event(box instanceof HTMLSelectElement ? 'change' : 'input'));
+	box.dispatchEvent(new Event('input'));
 };
 
 /** Whatever language a case spoke, the next one reads dates in English. */
@@ -606,6 +610,12 @@ describe('what an asset can be paid from, and its monthly charge', () => {
 			{ id: 'od', name: 'Ledger od' },
 			{ id: 'nadia', name: 'Ledger nadia' },
 		]);
+		// R4-18: another location's cash box is not offered.
+		expect(payingLedgers({ ...CHART, othersCashBoxes: ['cash'] } as never).map((l) => l.id)).toEqual([
+			'hdfc',
+			'od',
+			'nadia',
+		]);
 	});
 
 	it('spreads cost less residual over the life, and charges nothing with no life', () => {
@@ -624,7 +634,7 @@ describe('adding an asset (R2)', () => {
 	it('picks the first active location, sets the residual from the cost, and takes a kind’s presets', async () => {
 		const { fixture, page } = await blank();
 		expect(page.locationId()).toBe('l1');
-		expect(all(fixture, '#asset_location option').map((o) => (o as HTMLOptionElement).value)).toEqual(['l1', 'l2']);
+		expect(optionsOf(el(fixture, '#asset_location')).map((o) => o.value)).toEqual(['l1', 'l2']);
 		enter(el(fixture, '#asset_cost'), '50000');
 		expect([page.cost(), page.residual()]).toEqual([50_000, 2_500]);
 		enter(el(fixture, '#asset_kind'), 'computers');
@@ -701,7 +711,7 @@ describe('adding an asset (R2)', () => {
 		radios[1]?.dispatchEvent(new Event('change'));
 		await settle(fixture);
 		expect(page.acquisition()).toBe('post');
-		expect(all(fixture, '#asset_paid_from option').map((o) => (o as HTMLOptionElement).value)).toEqual([
+		expect(optionsOf(el(fixture, '#asset_paid_from')).map((o) => o.value)).toEqual([
 			'',
 			'cash',
 			'hdfc',
@@ -868,6 +878,19 @@ describe('changing and disposing of an asset (R2, R4)', () => {
 		expect(el(editor.fixture, '#asset_dispose')).toBeNull();
 	});
 
+	it('says how an asset left the register without a sale, in words both languages have', async () => {
+		const shipped = (['en', 'bn'] as const).map((lang) => shippedWords(lang, /^assets_cancelled_/));
+		for (const kind of AssetCancellation.shape.kind.options) {
+			const cancellation = { kind, on: '2026-11-20', reason: 'Entered twice', voucherId: null, ledgerId: null };
+			const { fixture } = await saved({ one: vi.fn(() => of(asset({ status: 'cancelled', cancellation }))) });
+			const key = el(fixture, '#asset_cancelled')?.textContent?.trim().split(/\s/)[0] ?? '';
+			expect(shipped.map((words) => words[key] ?? `no words: ${key}`)).toEqual([
+				expect.stringContaining('{{date}}'),
+				expect.stringContaining('{{date}}'),
+			]);
+		}
+	});
+
 	it('asks an older asset for the earlier books’ depreciation until these books have charged it', async () => {
 		const older = { putToUseOn: '2023-06-15', accumulatedPaise: 0, depreciatedThrough: null };
 		const silent = await saved({ one: vi.fn(() => of(asset(older))) });
@@ -911,9 +934,16 @@ describe('changing and disposing of an asset (R2, R4)', () => {
 		expect(el(booked.fixture, '#asset_undo_purchase')).toBeNull();
 	});
 
-	it('sends version 0 for an asset that could not be read', async () => {
+	it('keeps the cost ledger of an asset whose purchase was posted here when the rest is changed', async () => {
+		const { page, calls } = await saved({ one: vi.fn(() => of(asset({ acquisitionVoucherId: 'jv_7' }))) });
+		await page.save();
+		const [, edit] = calls.update.mock.lastCall as unknown as [string, Record<string, unknown>];
+		expect(edit).not.toHaveProperty('assetLedgerId');
+	});
+
+	it('sends nothing for an asset that could not be read', async () => {
 		const { page, calls } = await saved({ one: vi.fn(() => throwError(() => new Error('gone'))) });
 		await page.save();
-		expect(calls.update).toHaveBeenCalledWith('as1', expect.objectContaining({ version: 0 }));
+		expect([calls.update.mock.calls, calls.create.mock.calls]).toEqual([[], []]);
 	});
 });

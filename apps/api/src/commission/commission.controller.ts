@@ -18,6 +18,7 @@ import {
 	AdminCommissionRuleSetDetail,
 	AdminCommissionWhere,
 	CommissionException,
+	CommissionExceptionUpdate,
 	CommissionExceptionWrite,
 	CommissionMonthQuery,
 	CommissionMonthView,
@@ -47,6 +48,7 @@ import { CommissionEntriesService } from './commission-entries.service';
 import { CommissionRulesService } from './commission-rules.service';
 import { CommissionStatementsService, type CommissionStatementFile } from './commission-statements.service';
 import { AtPlace, NotPlaceBound, PlaceNamed, WithinReach } from '../locations/place.decorator';
+import { AddsOnce } from '../common/once/adds-once.decorator';
 
 /** A printed statement goes out as a file to keep, never cached. */
 function sendPdf(reply: FastifyReply, file: CommissionStatementFile): void {
@@ -97,6 +99,7 @@ export class AdminCommissionController {
 	}
 
 	@Post('rule-sets')
+	@AddsOnce<AdminCommissionController>('commissionRuleSet', ({ rules }, { id }) => rules.detail(id))
 	@HttpCode(200)
 	@RequirePermissions(['payroll.edit', 'payroll.post'])
 	@Returns(AdminCommissionRuleSetDetail)
@@ -220,6 +223,7 @@ export class AdminCommissionController {
 	}
 
 	@Post('exceptions')
+	@AddsOnce<AdminCommissionController>('commissionException', ({ rules }, { id }) => rules.exception(id))
 	@HttpCode(200)
 	@RequirePermissions('payroll.post')
 	@Returns(CommissionException)
@@ -240,10 +244,11 @@ export class AdminCommissionController {
 	@ApiOperation({ operationId: 'saveCommissionException', summary: 'Change a commission exception' })
 	saveException(
 		@Param('id') id: string,
-		@Body(new ZodValidationPipe(CommissionExceptionWrite)) body: CommissionExceptionWrite,
+		@Body(new ZodValidationPipe(CommissionExceptionUpdate))
+		{ expectedUpdatedAt, ...body }: CommissionExceptionUpdate,
 		@Principal() principal: AuthenticatedPrincipal | undefined,
 	) {
-		return this.rules.saveException(id, body, actor(principal));
+		return this.rules.saveException(id, body, actor(principal), expectedUpdatedAt);
 	}
 
 	@Delete('exceptions/:id')

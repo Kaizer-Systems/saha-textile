@@ -9,7 +9,7 @@ let connection: typeof mongoose | null = null;
  *
  * `autoIndex: false` skips building every model's indexes on connect. A test working in a fresh
  * database of its own passes it and builds only the indexes it needs: otherwise each such test asks
- * MongoDB for about 180 index builds at once, and with many test files running together the server
+ * MongoDB for several hundred index builds at once, and with many test files running together the server
  * queues them (it builds three at a time) until setup hooks time out. Apps keep the default.
  */
 export async function connectMongo(config?: Partial<MongoConfig> & { autoIndex?: boolean }): Promise<typeof mongoose> {

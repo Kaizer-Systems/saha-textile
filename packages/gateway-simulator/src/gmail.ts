@@ -8,12 +8,16 @@ import type { StateStore } from './state.ts';
  * `state.mail` counts how often the API imported one. Every other Gmail call is answered as unknown.
  *
  * A mailbox needs no setting up: the sign-in code is its address, and its tokens name it, so every API copy and a
- * simulator started again know it.
+ * simulator started again know it. The add-only key (a service account) is believed by what it asks for, not by its
+ * signature: the simulator knows no keys.
  */
 
 const MAILBOX = '/gmail/v1/users/me';
 const REFRESH = 'refresh:';
 const ACCESS = 'access:';
+/** What the add-only key's sign-in gives: it may place mail and nothing else. */
+const ADD_ONLY = 'add-only:';
+const INSERT = 'https://www.googleapis.com/auth/gmail.insert';
 
 const OPERATIONS: Readonly<Record<string, GmailOperation>> = {
 	'POST /token': 'token',
@@ -22,6 +26,12 @@ const OPERATIONS: Readonly<Record<string, GmailOperation>> = {
 	[`GET ${MAILBOX}/settings/sendAs`]: 'sendAs',
 	[`POST ${MAILBOX}/messages/import`]: 'importMessage',
 	[`GET ${MAILBOX}/messages`]: 'findMessage',
+};
+
+/** Whom a service account's signed request acts for, when it asks for the add-only right alone. */
+const addOnlyFor = (assertion = ''): string | undefined => {
+	const claims = objectOf(Buffer.from(assertion.split('.')[1] ?? '', 'base64url').toString('utf8'));
+	return claims?.['iss'] && claims['scope'] === INSERT ? String(claims['sub']) : undefined;
 };
 
 /** A header of a raw message, or an empty text. */
@@ -54,8 +64,10 @@ export class GmailSimulator {
 	#answer(operation: GmailOperation, request: Incoming): Answer {
 		if (operation === 'token') return this.#token(request);
 		if (operation === 'revoke') return json(200, {});
-		const mailbox = new RegExp(`^Bearer ${ACCESS}(.+)$`).exec(request.headers['authorization'] ?? '')?.[1];
+		const [, addOnly, mailbox] =
+			new RegExp(`^Bearer (?:${ACCESS}|(${ADD_ONLY}))(.+)$`).exec(request.headers['authorization'] ?? '') ?? [];
 		if (!mailbox) return refused(401, 'Invalid Credentials');
+		if (addOnly && operation !== 'importMessage') return refused(403, 'Insufficient Permission');
 		if (operation === 'profile') return json(200, { emailAddress: mailbox, historyId: '1' });
 		if (operation === 'sendAs') return json(200, { sendAs: [{ sendAsEmail: mailbox, isPrimary: true }] });
 		if (operation === 'importMessage') return this.#import(mailbox, request);
@@ -66,9 +78,17 @@ export class GmailSimulator {
 		return json(200, { messages: found.map(({ id }) => ({ id, threadId: id })) });
 	}
 
-	/** Google's token endpoint: a sign-in code (the mailbox's address) or a refresh token becomes an access token. */
+	/**
+	 * Google's token endpoint: a sign-in code (the mailbox's address), a refresh token or a service account's signed
+	 * request becomes an access token.
+	 */
 	#token(request: Incoming): Answer {
 		const form = formOf(request.body);
+		if (form['grant_type'] === 'urn:ietf:params:oauth:grant-type:jwt-bearer') {
+			const sub = addOnlyFor(form['assertion']);
+			if (!sub) return json(401, { error: 'unauthorized_client' });
+			return json(200, { access_token: `${ADD_ONLY}${sub}`, expires_in: 3600, token_type: 'Bearer' });
+		}
 		const mailbox =
 			form['grant_type'] === 'authorization_code'
 				? form['code']

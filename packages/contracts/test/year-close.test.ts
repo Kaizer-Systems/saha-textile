@@ -57,6 +57,7 @@ const view = {
 	profitPlan: null,
 	profitVoucherId: null,
 	checks: [{ key: 'closing', state: 'attention', count: 0, of: null, amountPaise: null }],
+	revision: 2,
 	done: 7,
 	canPostClosing: false,
 	canClose: false,
@@ -149,16 +150,26 @@ describe('the year-close page', () => {
 	});
 
 	it('confirms the accruals, carries suspense with a note trimmed to 300 letters, neither unless asked', () => {
-		expect(YearCloseConfirm.parse({})).toEqual({ accruals: false, suspenseNote: null, profitChoice: null });
-		expect(YearCloseConfirm.parse({ accruals: true, suspenseNote: '  Carried to 2027-28 ' })).toEqual({
-			accruals: true,
-			suspenseNote: 'Carried to 2027-28',
+		const revision = 2;
+		expect(YearCloseConfirm.parse({ revision })).toEqual({
+			accruals: false,
+			suspenseNote: null,
 			profitChoice: null,
+			revision,
 		});
-		expect(YearCloseConfirm.parse({ suspenseNote: null }).suspenseNote).toBeNull();
-		accepted(YearCloseConfirm.safeParse({ suspenseNote: 'x'.repeat(300) }).success);
-		refused(YearCloseConfirm.safeParse({ suspenseNote: 'x'.repeat(301) }).success);
-		refused(YearCloseConfirm.safeParse({ accruals: 'yes' }).success);
+		expect(
+			YearCloseConfirm.parse({ accruals: true, suspenseNote: '  Carried to 2027-28 ', revision }),
+		).toMatchObject({ accruals: true, suspenseNote: 'Carried to 2027-28', profitChoice: null });
+		expect(YearCloseConfirm.parse({ suspenseNote: null, revision }).suspenseNote).toBeNull();
+		accepted(YearCloseConfirm.safeParse({ suspenseNote: 'x'.repeat(300), revision }).success);
+		refused(YearCloseConfirm.safeParse({ suspenseNote: 'x'.repeat(301), revision }).success);
+		refused(YearCloseConfirm.safeParse({ accruals: 'yes', revision }).success);
+	});
+
+	it('names the year as it was read: the first save 0, and never left out', () => {
+		accepted(YearCloseConfirm.safeParse({ accruals: true, revision: 0 }).success);
+		refused(YearCloseConfirm.safeParse({ accruals: true }).success);
+		refused(YearCloseConfirm.safeParse({ accruals: true, revision: -1 }).success);
 	});
 });
 
@@ -187,12 +198,12 @@ describe('where the year’s profit goes (brief 25 YC1–YC3)', () => {
 		refused(ProfitChoice.safeParse({ ...amount, reserveValue: 1e12 + 1 }).success);
 		refused(ProfitChoice.safeParse({ ...amount, reserveValue: -1 }).success);
 		refused(ProfitChoice.safeParse({ ...amount, reserveBasis: 'share' }).success);
-		expect(YearCloseConfirm.parse({ profitChoice: { option: 'deed' } }).profitChoice).toEqual({
+		expect(YearCloseConfirm.parse({ profitChoice: { option: 'deed' }, revision: 0 }).profitChoice).toEqual({
 			option: 'deed',
 			reserveBasis: 'percent',
 			reserveValue: 0,
 		});
-		refused(YearCloseConfirm.safeParse({ profitChoice: { option: 'share' } }).success);
+		refused(YearCloseConfirm.safeParse({ profitChoice: { option: 'share' }, revision: 0 }).success);
 	});
 
 	// The brief's YC3 firm: ₹18,00,000 shared, Arindam's line.

@@ -7,8 +7,10 @@ import {
 	type SearchTermRepository,
 	type SearchTermSave,
 } from '@saha-textile/core-domain';
+import type { HydratedDocument } from 'mongoose';
 
 import { SearchTermModel, type SearchTermDoc } from '../models/index';
+import { sessionFrom } from '../transaction-manager';
 
 /** The contract fills a missing list or status, so an old row without them still reads. */
 const toTerm = (doc: SearchTermDoc): SearchTerm =>
@@ -86,13 +88,13 @@ export class MongoSearchTermRepository implements SearchTermRepository {
 		};
 		try {
 			if (onRevision === null) {
-				const added = await SearchTermModel.create({ _id: id, ...row });
-				return { saved: true, term: toTerm(added.toObject()) };
+				const [added] = await SearchTermModel.create([{ _id: id, ...row }], { session: sessionFrom() });
+				return { saved: true, term: toTerm((added as HydratedDocument<SearchTermDoc>).toObject()) };
 			}
 			const written = await SearchTermModel.findOneAndUpdate(
 				onVersion(id, onRevision),
 				{ $set: row },
-				{ returnDocument: 'after' },
+				{ returnDocument: 'after', session: sessionFrom() },
 			)
 				.lean<SearchTermDoc>()
 				.exec();
@@ -104,9 +106,11 @@ export class MongoSearchTermRepository implements SearchTermRepository {
 	}
 
 	async setStatus(id: string, status: SearchTermStatus, onRevision: number): Promise<boolean> {
-		const written = await SearchTermModel.updateOne(onVersion(id, onRevision), {
-			$set: { status, revision: onRevision + 1 },
-		}).exec();
+		const written = await SearchTermModel.updateOne(
+			onVersion(id, onRevision),
+			{ $set: { status, revision: onRevision + 1 } },
+			{ session: sessionFrom() },
+		).exec();
 		return written.matchedCount > 0;
 	}
 
@@ -125,6 +129,6 @@ export class MongoSearchTermRepository implements SearchTermRepository {
 	}
 
 	async remove(id: string): Promise<void> {
-		await SearchTermModel.deleteOne({ _id: id }).exec();
+		await SearchTermModel.deleteOne({ _id: id }, { session: sessionFrom() }).exec();
 	}
 }

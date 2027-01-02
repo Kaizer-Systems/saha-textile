@@ -8,6 +8,7 @@ import {
 	GstReturnFilingTakeBack,
 	GstReturnFilingWrite,
 	JournalVoucherWrite,
+	LedgerUpdate,
 	LedgerWrite,
 	PeriodChecksQuery,
 	PeriodLockWrite,
@@ -17,6 +18,7 @@ import {
 	VouchersBeforeBooksQuery,
 	VoucherReverse,
 	VoucherTaxRateQuery,
+	type PersonChart,
 } from '@saha-textile/contracts';
 import type { z } from 'zod';
 
@@ -27,6 +29,7 @@ import { API_TAGS } from '../openapi-tags';
 import { LedgerService } from './ledger.service';
 import { seesBooks } from './may-post';
 import { AtPlace, EveryPlaceOnly, NotPlaceBound, WithinReach } from '../locations/place.decorator';
+import { AddsOnce } from '../common/once/adds-once.decorator';
 
 const by = (principal: AuthenticatedPrincipal | undefined): string | null => principal?.userId ?? null;
 
@@ -35,7 +38,7 @@ const by = (principal: AuthenticatedPrincipal | undefined): string | null => pri
 @Audience('admin')
 @Controller('admin/accounts')
 export class LedgerController {
-	constructor(private readonly ledger: LedgerService) {}
+	constructor(readonly ledger: LedgerService) {}
 
 	@NotPlaceBound('the chart of accounts is one for the whole company; it holds names, not figures')
 	@Get('chart')
@@ -52,8 +55,10 @@ export class LedgerController {
 		'refund.action',
 	])
 	@ApiOperation({ operationId: 'chartOfAccounts', summary: 'Groups and ledgers, made for the kind of business' })
-	chart(@Principal() principal?: AuthenticatedPrincipal) {
-		return seesBooks(principal) ? this.ledger.chart() : this.ledger.payingChart();
+	async chart(@Principal() principal?: AuthenticatedPrincipal): Promise<PersonChart> {
+		const chart = await (seesBooks(principal) ? this.ledger.chart() : this.ledger.payingChart());
+		// R4-18: a pop-up that pays money back lists no cash box of a location the person doesn't work at.
+		return { ...chart, othersCashBoxes: await this.ledger.othersCashBoxes(principal) };
 	}
 
 	@EveryPlaceOnly('act')
@@ -67,6 +72,7 @@ export class LedgerController {
 
 	@NotPlaceBound('the chart of accounts is one for the whole company')
 	@Post('chart/groups')
+	@AddsOnce<LedgerController>('accountGroup', ({ ledger }, { id }) => ledger.group(id))
 	@RequirePermissions('accounts.edit')
 	@ApiOperation({ operationId: 'addAccountGroup', summary: 'Add a group under another' })
 	addGroup(
@@ -78,6 +84,7 @@ export class LedgerController {
 
 	@NotPlaceBound('the chart of accounts is one for the whole company')
 	@Post('chart/ledgers')
+	@AddsOnce<LedgerController>('ledger', ({ ledger }, { id }) => ledger.one(id))
 	@RequirePermissions('accounts.edit')
 	@ApiOperation({ operationId: 'addLedger', summary: 'Add a ledger to a group' })
 	addLedger(
@@ -93,7 +100,7 @@ export class LedgerController {
 	@ApiOperation({ operationId: 'saveLedger', summary: 'Rename, move or switch off a ledger over the copy read' })
 	saveLedger(
 		@Param('id') id: string,
-		@Body(new ZodValidationPipe(LedgerWrite)) body: LedgerWrite,
+		@Body(new ZodValidationPipe(LedgerUpdate)) body: LedgerUpdate,
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
 		return this.ledger.saveLedger(id, body, by(principal));
@@ -153,6 +160,7 @@ export class LedgerController {
 
 	@EveryPlaceOnly('act')
 	@Post('vouchers/drafts')
+	@AddsOnce<LedgerController>('voucherDraft', ({ ledger }, { id }) => ledger.draft(id))
 	@RequirePermissions('accounts.post')
 	@ApiOperation({ operationId: 'createVoucherDraft', summary: 'Save a voucher as a draft (no number yet)' })
 	createDraft(
@@ -323,7 +331,7 @@ export class LedgerController {
 		@Body(new ZodValidationPipe(PeriodLockWrite)) body: PeriodLockWrite,
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
-		return this.ledger.lockPeriods(body, principal);
+		return this.ledger.lockByHand(body, principal);
 	}
 }
 

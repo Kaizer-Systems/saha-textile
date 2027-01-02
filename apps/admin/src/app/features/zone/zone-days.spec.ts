@@ -7,20 +7,20 @@ import { QueryClient } from '@tanstack/angular-query-experimental';
 import { of, throwError } from 'rxjs';
 import { expect, it, vi } from 'vitest';
 
-import { dayLimits, pickDay, refusedDay, saidBy, writeInto } from '@core/date-rules/day-limits.testing';
+import { dayLimits, pickRange, rangeSaid, refusedDay } from '@core/date-rules/day-limits.testing';
 import { AuthStore } from '@core/state/auth.store';
 import { newZoneRule } from '@core/zones/zone-blocks';
 import { ZonesGateway } from '@core/zones/zones.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
 import { ProductService } from '@data-access/services/product.service';
-import { DateBox } from '@shared/ui/date-box/date-box';
+import { RangeBox } from '@shared/ui/range-box/range-box';
 
 import { ZoneEditor } from './zone-editor';
 import en from '../../../../public/assets/i18n/en.json';
 
 import type { PriceZone, PriceZoneWrite, ZoneRule } from '@saha-textile/contracts';
 
-/** When a rule of a price zone applies (date rules, Part 9): picked, from now on, the end after the start. */
+/** When a rule of a price zone applies (date rules, Part 9): picked, from now on, the end after the start, in one box. */
 
 vi.mock('@data-access/queries/category.queries', () => ({ injectCategoriesQuery: () => ({ data: () => undefined }) }));
 
@@ -62,7 +62,7 @@ async function open() {
 		],
 	});
 	TestBed.overrideComponent(ZoneEditor, {
-		set: { imports: [TranslocoTestingModule, DateBox], schemas: [NO_ERRORS_SCHEMA] },
+		set: { imports: [TranslocoTestingModule, RangeBox], schemas: [NO_ERRORS_SCHEMA] },
 	});
 	const fixture = TestBed.createComponent(ZoneEditor);
 	const shown = async () => {
@@ -71,59 +71,53 @@ async function open() {
 		fixture.detectChanges();
 	};
 	await shown();
-	/** The start and the end of each rule card, in the order of the page. */
-	const boxes = () => [
-		...(fixture.nativeElement as HTMLElement).querySelectorAll<HTMLInputElement>('app-date-box input'),
-	];
-	const pick = async (at: number, value: string) => {
-		pickDay(boxes()[at], value);
+	/** The box of each rule card, in the order of the page. */
+	const boxes = () => [...(fixture.nativeElement as HTMLElement).querySelectorAll('app-range-box a')];
+	const pick = async (at: number, from: string, to = '') => {
+		pickRange(boxes()[at], from, to);
 		await shown();
 	};
 	const sent = () => gateway.save.mock.lastCall?.[1].rules;
 	return { editor: fixture.componentInstance, gateway, boxes, pick, sent, shown };
 }
 
-it('keeps the days a rule was saved with, and a day written into the page changes nothing', async () => {
-	const { editor, boxes, sent, shown } = await open();
-	expect(boxes().map(saidBy)).toEqual([
-		{ day: 'Sun, 1 Nov 2026 · 12:00 am', why: undefined },
-		{ day: 'Thu, 31 Dec 2026 · 11:59 pm', why: undefined },
+it('keeps the days and times a rule was saved with', async () => {
+	const { editor, boxes, sent } = await open();
+	expect(boxes().map(rangeSaid)).toEqual([
+		{ days: '1 Nov – 31 Dec 2026', times: ['00:00', '23:59'], why: undefined },
 	]);
-	for (const box of boxes()) {
-		expect([box.type, box.readOnly]).toEqual(['text', true]);
-		writeInto(box, '2099-01-01T00:00');
-	}
-	await shown();
 	await editor.save();
 	expect(sent()).toEqual([running]);
 });
 
 it('starts from now on and ends after its start, or the zone can’t be saved', async () => {
 	const { editor, gateway, boxes, pick, sent } = await open();
-	await pick(0, '2027-01-01T00:00');
-	// The end is as it was saved: the start that moved past it is the one that says so.
-	expect(saidBy(boxes()[0]).why).toContain('Rule starts 1 Jan 2027, 12:00 am is not before the end');
-	expect(saidBy(boxes()[1]).why).toBeUndefined();
+	await pick(0, '2027-01-01T00:00', '2026-12-31T23:59');
+	expect(rangeSaid(boxes()[0]).why).toContain('Rule starts 1 Jan 2027, 12:00 am is not before the end');
 	expect(editor.canSave()).toBe(false);
 	expect(await editor.save()).toBeNull();
 	expect(gateway.save).not.toHaveBeenCalled();
-	await pick(1, '');
+	await pick(0, '2027-01-01T00:00');
+	expect(rangeSaid(boxes()[0])).toEqual({ days: 'From 1 Jan 2027, no end', times: ['00:00', ''], why: undefined });
 	expect(editor.canSave()).toBe(true);
 	await editor.save();
 	expect(sent()).toEqual([{ ...running, validFrom: '2026-12-31T18:30:00.000Z', validUntil: null }]);
 });
 
-it('a copied rule keeps its days, and a start that has gone by is refused until it is cleared', async () => {
+it('a copied rule keeps its days, and a start that has gone by is refused until other days are picked', async () => {
 	const { editor, boxes, pick, sent, shown } = await open();
 	editor.duplicate(running);
 	await shown();
-	expect(boxes()).toHaveLength(4);
-	expect(saidBy(boxes()[2]).why).toContain('Rule starts 1 Nov 2026, 12:00 am has already passed.');
-	expect(saidBy(boxes()[3])).toEqual({ day: 'Thu, 31 Dec 2026 · 11:59 pm', why: undefined });
+	expect(boxes()).toHaveLength(2);
+	expect(rangeSaid(boxes()[1])).toEqual({
+		days: '1 Nov – 31 Dec 2026',
+		times: ['00:00', '23:59'],
+		why: expect.stringContaining('Rule starts 1 Nov 2026, 12:00 am has already passed.'),
+	});
 	expect(editor.canSave()).toBe(false);
-	await pick(2, '');
+	await pick(1, '2026-12-28T00:00', '2026-12-31T23:59');
 	await editor.save();
-	expect(sent()).toMatchObject([running, { validFrom: null, validUntil: running.validUntil }]);
+	expect(sent()).toMatchObject([running, { validFrom: '2026-12-27T18:30:00.000Z', validUntil: running.validUntil }]);
 });
 
 it('says the API’s refusal of a day in the same words', async () => {

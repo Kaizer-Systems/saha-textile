@@ -5,6 +5,7 @@ import {
 	PurchaseOrderClose,
 	PurchaseOrderListQuery,
 	PurchaseOrderSend,
+	PurchaseOrderUpdate,
 	PurchaseOrderWrite,
 	PurchaseReceiveDraft,
 	PurchaseOrderListResponse,
@@ -14,6 +15,7 @@ import type { FastifyReply } from 'fastify';
 
 import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
+import { AddsOnce } from '../common/once/adds-once.decorator';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { Returns } from '../common/returns.decorator';
 import { API_TAGS } from '../openapi-tags';
@@ -107,6 +109,7 @@ export class PurchaseOrdersController {
 
 	@PlaceNamed('act', 'body', 'deliverToLocationId')
 	@Post()
+	@AddsOnce<PurchaseOrdersController>('purchaseOrder', (orders, { id }) => orders.get(id))
 	@HttpCode(200)
 	@RequirePermissions('purchase_order.create')
 	@Returns(PurchaseOrder)
@@ -126,7 +129,7 @@ export class PurchaseOrdersController {
 	@ApiOperation({ operationId: 'updatePurchaseOrder', summary: 'Change a draft order' })
 	update(
 		@Param('id') id: string,
-		@Body(new ZodValidationPipe(PurchaseOrderWrite)) body: PurchaseOrderWrite,
+		@Body(new ZodValidationPipe(PurchaseOrderUpdate)) body: PurchaseOrderUpdate,
 		@Principal() principal: AuthenticatedPrincipal | undefined,
 	) {
 		return this.orders.update(id, body, actorOf(principal), principal ?? null);
@@ -143,6 +146,7 @@ export class PurchaseOrdersController {
 
 	@AtPlace('purchaseOrder', 'act')
 	@Post(':id/copy')
+	@AddsOnce<PurchaseOrdersController>('purchaseOrder', (orders, { id }) => orders.get(id))
 	@HttpCode(200)
 	@RequirePermissions('purchase_order.create')
 	@Returns(PurchaseOrder)
@@ -153,6 +157,7 @@ export class PurchaseOrdersController {
 
 	@AtPlace('purchaseOrder', 'act')
 	@Post(':id/send')
+	@AddsOnce<PurchaseOrdersController>('purchaseOrderMail', ({ orders }, { params }) => orders.get(String(params.id)))
 	@HttpCode(200)
 	@RequirePermissions('purchase_order.send')
 	@Returns(PurchaseOrder)

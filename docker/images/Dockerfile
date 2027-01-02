@@ -3,7 +3,7 @@
 #  Saha Textile application images — one file, three targets:
 #
 #    api         NestJS API; the media WORKER is the same image with
-#                `command: node dist/worker.js`
+#                `command: node --expose-gc dist/worker.js`
 #    storefront  Analog/Nitro SSR server
 #    admin       static Angular build behind nginx
 #    ops         backup and check tools; runs on demand, never as a service
@@ -12,7 +12,7 @@
 #  images staging and production pull. Nothing secret is baked in: env files and
 #  certificates are runtime inputs (see docker/stack/README.md).
 #
-#    docker build -f docker/images/Dockerfile --target api -t saha-textile-api .
+#    node scripts/docker-room.mjs docker build -f docker/images/Dockerfile --target api -t saha-textile-api .
 # =============================================================================
 ARG NODE_IMAGE=node:24.22.3-alpine
 ARG NGINX_IMAGE=nginx:1.30.7-alpine
@@ -38,7 +38,9 @@ ARG APPS="@saha-textile/api @saha-textile/storefront @saha-textile/admin"
 # commit: the deploy finds images by tree, so every commit with the same code must build the same
 # image. "dev" when not given.
 ARG BUILD_ID=dev
-RUN for app in $APPS; do set -- "$@" --filter "$app"; done; pnpm turbo run build "$@"
+# One app after another: the three at once need about 9 GB, more than a machine that runs anything else has to spare. The
+# packages they share are built once, for the first app that needs them.
+RUN for app in $APPS; do pnpm turbo run build --filter "$app" || exit 1; done
 # The pages Nginx shows while an app cannot answer, styled by each app's own build.
 RUN node scripts/build-fallback-pages.mjs /out/fallback
 # A pruned, production-only copy of the API with its workspace packages.
@@ -64,6 +66,8 @@ RUN apk add --no-cache --virtual .unpack woff2 \
 	&& cd /usr/share/fonts/saha-textile \
 	&& for font in *.woff2; do woff2_decompress "$font" && rm "$font" || exit 1; done \
 	&& apk del .unpack && fc-cache -f
+# The worker's own health check (docker/production/parts/worker.yaml).
+COPY --chmod=755 docker/images/worker-health.sh /usr/local/bin/worker-health
 USER node
 EXPOSE 4000
 HEALTHCHECK --interval=15s --timeout=5s --start-period=30s --retries=5 \

@@ -4,34 +4,46 @@ import { BadRequestException, Inject, Injectable, Optional } from '@nestjs/commo
 import {
 	type AdminPaymentRouting,
 	type AuditLog,
+	type GatewayBank,
 	type PaymentGatewayId,
 	PaymentRoutingSettings,
 	type PaymentRoutingWrite,
 } from '@saha-textile/contracts';
 import {
+	bankChanges,
 	GATEWAY_CLEARING,
 	gatewayReady,
+	istDay,
 	rolesOf,
 	type AdminUserRepository,
 	type AuditLogRepository,
 	type BankRepository,
 	type GatewayRouting,
 	type GeneralLedgerRepository,
+	type SettlementRepository,
 	type SiteSettingsRepository,
+	type TransactionContext,
+	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import { adminNames } from '../common/admin-names';
 import { staleSaveRefusal } from '../common/coded-refusal';
 import { APP_CONFIG, type AppConfig } from '../config/app-config';
+import { gatewayBankFacts, paidInto } from '../date-rules/bank-switch';
+import type { DayChecks } from '../date-rules/check-day';
+import { DateRulesService } from '../date-rules/date-rules.service';
 import { payPalConfigOf } from '../infra/payment-gateway-factory';
+import { STEPS_BY_HAND } from '../infra/steps-by-hand';
 import { paymentFeeGstRate } from '../payment-methods/fee-gst-rate';
 import {
 	ADMIN_USER_REPOSITORY,
 	AUDIT_LOG_REPOSITORY,
 	BANK_REPOSITORY,
 	GENERAL_LEDGER_REPOSITORY,
+	SETTLEMENT_REPOSITORY,
 	SITE_SETTINGS_REPOSITORY,
+	TRANSACTION_MANAGER,
 } from '../infra/tokens';
 
 /**
@@ -45,6 +57,12 @@ const GATEWAYS: readonly PaymentGatewayId[] = ['ccavenue', 'razorpay', 'paypal']
 const switchedOn =
 	(settings: Pick<PaymentRoutingWrite, 'activeInrGateway' | 'paypalTakesNewPayments'>) => (id: PaymentGatewayId) =>
 		id === 'paypal' ? settings.paypalTakesNewPayments : settings.activeInrGateway === id;
+
+/** Whether the page shows a gateway as taking new payments: switched on, with a bank to pay into (revision 8, E2). */
+const takesPayments =
+	(settings: Pick<PaymentRoutingWrite, 'activeInrGateway' | 'paypalTakesNewPayments' | 'paysInto'>) =>
+	(id: PaymentGatewayId) =>
+		switchedOn(settings)(id) && settings.paysInto[id].length > 0;
 
 /** What checkout needs to route a payment by currency (core `routePaymentGateway`). */
 export function gatewayRoutingOf(settings: PaymentRoutingSettings, homeCurrency = 'INR'): GatewayRouting {
@@ -78,10 +96,16 @@ export class PaymentRoutingService {
 		@Optional()
 		@Inject(AccountsTemplatesService)
 		private readonly templates: Pick<AccountsTemplatesService, 'ruleSetEntries'> | null = null,
+		@Optional()
+		@Inject(SETTLEMENT_REPOSITORY)
+		private readonly payouts: Pick<SettlementRepository, 'lastPaidInto'> | null = null,
+		@Inject(DateRulesService) private readonly dates: DayChecks | null = null,
+		/** Not optional where the app wires it. */
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort = STEPS_BY_HAND,
 	) {}
 
-	async current(): Promise<PaymentRoutingSettings> {
-		return PaymentRoutingSettings.parse((await this.settings.get('payments.routing')) ?? {});
+	async current(context?: TransactionContext): Promise<PaymentRoutingSettings> {
+		return PaymentRoutingSettings.parse((await this.settings.get('payments.routing', context)) ?? {});
 	}
 
 	/** The GST rate on a gateway's charge with no agreed rate, on a payment's day (`paymentFeeGstRate`). */
@@ -101,14 +125,13 @@ export class PaymentRoutingService {
 
 	async view(): Promise<AdminPaymentRouting> {
 		const settings = await this.current();
-		// Revision 8 (E2): a gateway with no bank to pay into shows as not taking new payments.
-		const banked = (id: PaymentGatewayId) => settings.paysInto[id].length > 0;
+		const takes = takesPayments(settings);
 		return {
 			settings: {
 				...settings,
 				activeInrGateway:
-					settings.activeInrGateway && banked(settings.activeInrGateway) ? settings.activeInrGateway : null,
-				paypalTakesNewPayments: settings.paypalTakesNewPayments && banked('paypal'),
+					settings.activeInrGateway && takes(settings.activeInrGateway) ? settings.activeInrGateway : null,
+				paypalTakesNewPayments: takes('paypal'),
 			},
 			keysOnServer: this.keys(),
 			built: { ...BUILT },
@@ -131,8 +154,19 @@ export class PaymentRoutingService {
 		return gatewayReady(this.keys()[id], (await this.current()).paysInto[id]);
 	}
 
-	async save(input: PaymentRoutingWrite, actor: string | null): Promise<AdminPaymentRouting> {
-		const current = await this.current();
+	async save(input: PaymentRoutingWrite, actor: string | null, now = new Date()): Promise<AdminPaymentRouting> {
+		await this.transactions.withTransaction((context) => this.saveWithin(input, actor, now, context));
+		return this.view();
+	}
+
+	/** The settings with their line in the edit log, on the revision they stand at: of two saves at once the later is refused. */
+	private async saveWithin(
+		input: PaymentRoutingWrite,
+		actor: string | null,
+		now: Date,
+		context: TransactionContext,
+	): Promise<void> {
+		const current = await this.current(context);
 		if (input.revision !== current.revision) {
 			const by = current.updatedBy;
 			const byName = by ? ((await adminNames(this.admins, [by])).get(by) ?? null) : null;
@@ -148,10 +182,19 @@ export class PaymentRoutingService {
 					{ path: 'activeInrGateway', message: 'That gateway is not built yet', code: 'gateway_not_built' },
 				],
 			});
-		// Revision 8 (E1): a gateway can be switched on only once it has a bank, and every bank must be one of ours.
+		// Revision 8 (E1): a gateway can be switched on only once its keys are set and it has a bank, and every bank must be
+		// one of ours. One that is on already and loses its keys keeps its saved state.
 		const on = switchedOn(input);
+		const wasOn = takesPayments(current);
+		const keys = this.keys();
 		const issues: { path: string; message: string; code: string }[] = [];
 		for (const id of GATEWAYS) {
+			if (on(id) && !wasOn(id) && !keys[id])
+				issues.push({
+					path: id === 'paypal' ? 'paypalTakesNewPayments' : 'activeInrGateway',
+					message: 'Its keys are not set on the server yet',
+					code: 'pay_keys_needed',
+				});
 			if (on(id) && !input.paysInto[id].length)
 				issues.push({
 					path: `paysInto.${id}`,
@@ -165,25 +208,55 @@ export class PaymentRoutingService {
 			}
 		}
 		if (issues.length) throw new BadRequestException({ issues });
-		const at = new Date().toISOString();
-		await this.settings.set('payments.routing', {
-			...input,
-			revision: current.revision + 1,
-			updatedAt: at,
-			updatedBy: actor,
-		});
-		await this.record(actor, {
-			activeInrGateway: { from: current.activeInrGateway, to: input.activeInrGateway },
-			paypalTakesNewPayments: { from: current.paypalTakesNewPayments, to: input.paypalTakesNewPayments },
-			testMode: { from: current.testMode, to: input.testMode },
-			popups: { from: current.popups, to: input.popups },
-			paysInto: { from: current.paysInto, to: input.paysInto },
-			expectedCharges: { from: current.expectedCharges, to: input.expectedCharges },
-		});
-		return this.view();
+		for (const id of GATEWAYS) await this.judgeBanks(id, current.paysInto[id], input.paysInto[id], now);
+		const at = now.toISOString();
+		await this.settings.set(
+			'payments.routing',
+			{
+				...input,
+				revision: current.revision + 1,
+				updatedAt: at,
+				updatedBy: actor,
+			},
+			context,
+		);
+		await this.record(
+			actor,
+			{
+				activeInrGateway: { from: current.activeInrGateway, to: input.activeInrGateway },
+				paypalTakesNewPayments: { from: current.paypalTakesNewPayments, to: input.paypalTakesNewPayments },
+				testMode: { from: current.testMode, to: input.testMode },
+				popups: { from: current.popups, to: input.popups },
+				paysInto: { from: current.paysInto, to: input.paysInto },
+				expectedCharges: { from: current.expectedCharges, to: input.expectedCharges },
+			},
+			context,
+		);
 	}
 
-	private async record(actorUserId: string | null, metadata: Record<string, unknown>) {
+	/** A bank the gateway already paid into stays in its list, and the next one takes over from a day the rules allow. */
+	private async judgeBanks(
+		id: PaymentGatewayId,
+		saved: readonly GatewayBank[],
+		wanted: readonly GatewayBank[],
+		now: Date,
+	): Promise<void> {
+		const { gone, added } = bankChanges(saved, wanted);
+		if (!this.payouts || !(gone.length + added.length)) return;
+		const path = `paysInto.${id}`;
+		const record = await gatewayBankFacts(this.payouts, id, saved, istDay(now));
+		for (const { from } of added)
+			await this.dates?.check('gatewayBank.from', from, { person: null, record, path, now });
+		for (const bank of gone)
+			if (await paidInto(this.payouts, id, bank))
+				throw new BadRequestException({
+					issues: [
+						{ path, message: 'Money already went into that bank, so it stays', code: 'pay_bank_paid_into' },
+					],
+				});
+	}
+
+	private async record(actorUserId: string | null, metadata: Record<string, unknown>, context: TransactionContext) {
 		if (!this.audit) return;
 		const entry: AuditLog = {
 			id: `audit_${randomUUID()}`,
@@ -202,6 +275,6 @@ export class PaymentRoutingService {
 			userAgentHash: null,
 			createdAt: new Date().toISOString(),
 		};
-		await this.audit.append(entry);
+		await this.audit.append(entry, context);
 	}
 }

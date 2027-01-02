@@ -12,6 +12,7 @@ import { nameLines } from '@core/purchasing/purchasing-format';
 import { MenuStore } from '@core/state/menu.store';
 import { Params } from '@data-access/interfaces/core.interface';
 import { ITableClickedAction, ITableConfig } from '@data-access/interfaces/table.interface';
+import { codedRefusalKey } from '@data-access/services/error.service';
 import { NotificationService } from '@data-access/services/notification.service';
 import { ProductDraftService } from '@data-access/services/product-draft.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
@@ -76,7 +77,7 @@ export class ProductDrafts {
 
 	readonly tableConfig = signal<ITableConfig<DraftTableRow>>({
 		columns: [
-			{ title: 'draft_kind', dataField: 'kind_pill', holds: 'pill' },
+			{ title: 'draft_kind', dataField: 'kind_pill', holds: 'pill', html: true },
 			{
 				title: 'image',
 				dataField: 'thumb',
@@ -85,8 +86,8 @@ export class ProductDrafts {
 				type: 'image',
 				placeholder: 'assets/images/product.png',
 			},
-			{ title: 'product', dataField: 'product', holds: 'name' },
-			{ title: 'draft_where_it_stands', dataField: 'stands', holds: 'text' },
+			{ title: 'product', dataField: 'product', holds: 'name', html: true },
+			{ title: 'draft_where_it_stands', dataField: 'stands', holds: 'text', html: true },
 			{
 				title: 'draft_last_saved_column',
 				dataField: 'updatedAt',
@@ -173,8 +174,9 @@ export class ProductDrafts {
 		try {
 			await firstValueFrom(this.drafts.discard(row.id));
 			this.notifier.showSuccess(this.transloco.translate('draft_discarded'));
-		} catch {
-			this.notifier.showError(this.transloco.translate('draft_not_saved'));
+		} catch (error) {
+			// The notice of the failed call says a reason that has words.
+			if (!codedRefusalKey(error)) this.notifier.showError(this.transloco.translate('draft_not_saved'));
 		}
 		void this.queryClient.invalidateQueries({ queryKey: ['product-drafts'] });
 	}

@@ -224,8 +224,17 @@ export class MongoDashboardRepository implements DashboardRepository {
 					...(inCategory ? { productId: { $in: inCategory } } : {}),
 				},
 			},
-			// Free to sell (on hand − held) is the number the shop and its badges use.
-			{ $addFields: { free: { $subtract: ['$stock.quantity', { $ifNull: ['$stock.held', 0] }] } } },
+			// Free to sell, as the stock list says it: on hand, less held, less kept for orders and transfers.
+			{
+				$addFields: {
+					free: {
+						$subtract: [
+							'$stock.quantity',
+							{ $add: [{ $ifNull: ['$stock.held', 0] }, { $ifNull: ['$stock.reserved', 0] }] },
+						],
+					},
+				},
+			},
 			// Fabric keeps its stock in tenths of a metre: 4 m (40) comes before 5 pieces, not after 39.
 			{
 				$addFields: {

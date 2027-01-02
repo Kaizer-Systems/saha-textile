@@ -46,6 +46,7 @@ const rules = {
 	toReclaim: heads(0),
 	opening: null,
 	earlierWithoutFigures: null,
+	lateTax: [],
 };
 const interest = { returnDueOn: expect.any(String), law: expect.any(Array) };
 

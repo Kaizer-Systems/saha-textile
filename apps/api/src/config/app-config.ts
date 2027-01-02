@@ -1,8 +1,10 @@
 import { redisSentinelListSchema } from '@saha-textile/adapters-queue-bullmq';
+import { onDomain } from '@saha-textile/core-domain';
 import { z } from 'zod';
 
 import { DEPLOY_ENVS, DeploymentConfigError, deploymentHardeningProblems } from './deployment-hardening';
 import { SandboxConfigError, sandboxModeProblems } from './sandbox-mode';
+import { serviceAccountKey } from './service-account-key';
 
 /**
  * Parses 'true'/'false' env strings into a real boolean.
@@ -512,13 +514,18 @@ const ConfigSchema = z.object({
 	 * Gmail mailboxes in the admin (owner log § page headings, deep trails and Gmail on Google
 	 * Cloud, 2026-11-09). The client comes from a second, free Google Cloud project with Internal
 	 * consent; no Pub/Sub and no billing. All-or-nothing like the payment and storage pairs:
-	 * without every value the mailbox screens answer "not set up" and Contact Us messages wait
+	 * without every value the mailbox screens answer "not set up", and without the Contact Us key below
+	 * Contact Us messages wait
 	 * in `contactMessages` instead of being lost.
 	 *
 	 * - `tokenKey`: 32 random bytes, base64 (`openssl rand -base64 32`). It encrypts the stored
 	 *   refresh tokens; changing it means reconnecting every mailbox.
 	 * - `redirectUri`: the API's `/admin/mailboxes/oauth/callback`, registered on the client.
 	 * - `adminUrl`: where the browser returns after Google's sign-in.
+	 * - `contactKey` (`GOOGLE_CONTACT_MAIL_KEY`): a service account's JSON key file as one base64 line
+	 *   (`base64 -i <file>`). It may only add mail, so a Contact Us message reaches Gmail whether or not a
+	 *   mailbox is connected (the developer, 2 Jan 2027).
+	 * - `contactAddress` (`CONTACT_MAIL_ADDRESS`): where those messages go while no mailbox is chosen.
 	 */
 	mail: z
 		.object({
@@ -540,8 +547,29 @@ const ConfigSchema = z.object({
 				}),
 			adminUrl: z.string().url().optional(),
 			domain: z.string().min(3).default('sahatextile.com'),
+			contactKey: z.string().transform(serviceAccountKey).optional(),
+			contactAddress: z
+				.string()
+				.trim()
+				.toLowerCase()
+				.email('CONTACT_MAIL_ADDRESS must be an email address')
+				.optional(),
 		})
 		.superRefine((mail, ctx) => {
+			if (Boolean(mail.contactKey) !== Boolean(mail.contactAddress)) {
+				ctx.addIssue({
+					code: 'custom',
+					message: 'Set GOOGLE_CONTACT_MAIL_KEY and CONTACT_MAIL_ADDRESS together, or neither.',
+					path: ['contactKey'],
+				});
+			}
+			if (mail.contactAddress && !onDomain(mail.contactAddress, mail.domain)) {
+				ctx.addIssue({
+					code: 'custom',
+					message: 'CONTACT_MAIL_ADDRESS must be a mailbox on MAILBOX_DOMAIN.',
+					path: ['contactAddress'],
+				});
+			}
 			if (mail.tokenKeyPrevious && !mail.tokenKey) {
 				ctx.addIssue({
 					code: 'custom',
@@ -651,6 +679,11 @@ const RuntimeConfigSchema = ConfigSchema.superRefine((config, ctx) => {
 export type AppConfig = z.infer<typeof ConfigSchema>;
 
 export const APP_CONFIG = Symbol('APP_CONFIG');
+
+/** How much longer than the time a PDF may take to be drawn (`PDF_RENDER_TIMEOUT_MS`) the API waits for it: it may have to wait for others. */
+export const PDF_WAIT_MS = 15_000;
+/** How long the API waits for a PDF that is drawn in parts: the server in front of it gives an answer up after 60 seconds. */
+export const LONG_PDF_WAIT_MS = 55_000;
 
 /**
  * Parses and validates the configuration, then applies the deployment hardening rules.
@@ -815,6 +848,8 @@ function parseConfig(env: NodeJS.ProcessEnv): AppConfig {
 			tokenKeyPrevious: env.MAILBOX_TOKEN_KEY_PREVIOUS || undefined,
 			adminUrl: env.ADMIN_APP_URL || undefined,
 			domain: env.MAILBOX_DOMAIN || undefined,
+			contactKey: env.GOOGLE_CONTACT_MAIL_KEY || undefined,
+			contactAddress: env.CONTACT_MAIL_ADDRESS || undefined,
 		},
 		edocs: { keysKey: env.EDOC_KEYS_KEY || undefined, keysKeyPrevious: env.EDOC_KEYS_KEY_PREVIOUS || undefined },
 		payroll: { piiKey: env.PAYROLL_PII_KEY || undefined },

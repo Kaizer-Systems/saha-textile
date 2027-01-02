@@ -80,29 +80,34 @@ export class AccountsService {
 		const before = this.me(session);
 		this.free(d, before.id);
 		this.lock.confirm(session, pin, 'change your details');
-		this.accounts.rename(before.id, d);
-		const after = this.me(session);
-		this.store.audit(
-			null,
-			'account-changed',
-			`${before.name} (${before.login}, ${before.email}) is now ${after.name} (${after.login}, ${after.email})`,
-			whoOf(after),
-		);
-		return meOf(after);
+		return this.store.step(() => {
+			this.accounts.rename(before.id, d);
+			const after = this.me(session);
+			this.store.audit(
+				null,
+				'account-changed',
+				`${before.name} (${before.login}, ${before.email}) is now ${after.name} (${after.login}, ${after.email})`,
+				whoOf(after),
+			);
+			return meOf(after);
+		});
 	}
 
 	savePhoto(session: string | undefined, image: string): Me {
-		const { id } = this.me(session);
-		this.accounts.setPhoto(id, photoOf(image));
-		this.store.audit(null, 'photo-changed', 'A new photo');
-		return meOf(this.me(session));
+		return this.picture(session, photoOf(image), 'A new photo');
 	}
 
 	defaultPhoto(session: string | undefined): Me {
+		return this.picture(session, null, 'The default picture');
+	}
+
+	private picture(session: string | undefined, image: Buffer | null, words: string): Me {
 		const { id } = this.me(session);
-		this.accounts.setPhoto(id, null);
-		this.store.audit(null, 'photo-changed', 'The default picture');
-		return meOf(this.me(session));
+		return this.store.step(() => {
+			this.accounts.setPhoto(id, image);
+			this.store.audit(null, 'photo-changed', words);
+			return meOf(this.me(session));
+		});
 	}
 
 	photo(id: string, version: string): Buffer {
@@ -126,16 +131,20 @@ export class AccountsService {
 	add(session: string | undefined, { pin, ...d }: AddAccount, origin: string | null): AccountCode {
 		this.free(d);
 		const by = this.lock.confirm(session, pin, `add an account for ${d.name}`);
-		this.store.audit(null, 'account-code', `A joining code for ${d.name} (${d.login})`);
-		return this.code('join', newId(), d, by.name, origin);
+		return this.store.step(() => {
+			this.store.audit(null, 'account-code', `A joining code for ${d.name} (${d.login})`);
+			return this.code('join', newId(), d, by.name, origin);
+		});
 	}
 
 	/** A forgotten PIN: a code for the person to choose a new one. Until they use it, their old PIN still works. */
 	reset(session: string | undefined, id: string, pin: string, origin: string | null): AccountCode {
 		const a = this.other(id);
 		const by = this.lock.confirm(session, pin, `reset the PIN of ${a.name}`);
-		this.store.audit(null, 'account-code', `A code for ${a.name} (${a.login}) to choose a new PIN`);
-		return this.code('reset', a.id, a, by.name, origin);
+		return this.store.step(() => {
+			this.store.audit(null, 'account-code', `A code for ${a.name} (${a.login}) to choose a new PIN`);
+			return this.code('reset', a.id, a, by.name, origin);
+		});
 	}
 
 	/** Removes someone else's account: their sessions, devices and picture end at once; the audit keeps their name. */
@@ -144,14 +153,20 @@ export class AccountsService {
 		if (a.id === this.me(session).id)
 			throw new ConflictException('You cannot remove your own account. Another account can.');
 		this.lock.confirm(session, pin, `remove the account of ${a.name}`);
-		this.accounts.remove(a.id);
-		this.codes.endOf(a.id);
-		for (const d of this.devices.of(a.id)) {
-			this.devices.remove(d.id);
-			this.push.forget(d.id);
-		}
+		this.store.step(() => {
+			this.accounts.remove(a.id);
+			this.codes.endOf(a.id);
+			for (const d of this.devices.of(a.id)) {
+				this.devices.remove(d.id);
+				this.push.forget(d.id);
+			}
+			this.store.audit(
+				null,
+				'account-removed',
+				`${a.name} (${a.login}) · their sessions, devices and picture ended`,
+			);
+		});
 		this.lock.endAccount(a.id);
-		this.store.audit(null, 'account-removed', `${a.name} (${a.login}) · their sessions, devices and picture ended`);
 	}
 
 	codeView(id: string): AccountCodeView {
@@ -187,17 +202,20 @@ export class AccountsService {
 	join(token: string, pin: string): UnlockAnswer {
 		const c = this.opened(token);
 		if (c.kind === 'join') this.free(c);
-		this.codes.use(c.id);
-		if (c.kind === 'join') this.accounts.insert({ name: c.name, email: c.email, login: c.login }, null, c.account);
-		const session = this.lock.joined(c.account, pin);
-		const a = this.accounts.get(c.account) as Account;
-		const by = c.askedBy ? ` with a code from ${c.askedBy}` : ' with a code made on the console’s own computer';
-		this.store.audit(
-			null,
-			c.kind === 'join' ? 'account-added' : 'pin-reset',
-			c.kind === 'join' ? `${a.name} (${a.login}) joined${by}` : `A new PIN was chosen${by}`,
-			whoOf(a),
-		);
-		return { session, account: a.id, named: a.name !== '' };
+		// A code used up without its account or its PIN would leave the person outside with nothing to try again with.
+		return this.store.step(() => {
+			this.codes.use(c.id);
+			if (c.kind === 'join')
+				this.accounts.insert({ name: c.name, email: c.email, login: c.login }, null, c.account);
+			const a = this.accounts.get(c.account) as Account;
+			const by = c.askedBy ? ` with a code from ${c.askedBy}` : ' with a code made on the console’s own computer';
+			this.store.audit(
+				null,
+				c.kind === 'join' ? 'account-added' : 'pin-reset',
+				c.kind === 'join' ? `${a.name} (${a.login}) joined${by}` : `A new PIN was chosen${by}`,
+				whoOf(a),
+			);
+			return { session: this.lock.joined(c.account, pin), account: a.id, named: a.name !== '' };
+		});
 	}
 }

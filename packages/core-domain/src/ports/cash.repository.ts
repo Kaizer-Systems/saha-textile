@@ -38,6 +38,11 @@ export interface CashRepository {
 	 */
 	takeTurns(turns: readonly string[], day: string | null, context: TransactionContext): Promise<void>;
 	/**
+	 * How many times a turn that is kept was taken, 0 for one never taken. Work too long for a transaction reads it
+	 * before it starts and again with its own turn taken: one more says nobody else was in between.
+	 */
+	turnsTaken(turn: string, context?: TransactionContext): Promise<number>;
+	/**
 	 * A ledger's balance before a day, and its cash in less cash out on each later day, this transaction's included:
 	 * `booked` by the day the books took each entry, `own` by the day its document has, which is earlier for a document
 	 * whose month was shut (`JournalVoucher.ownDate`).
@@ -62,10 +67,10 @@ export interface CashRepository {
 	 */
 	cashPaid(from: string, to: string, context?: TransactionContext): Promise<CashPaid[]>;
 
-	settings(): Promise<CashSettings | null>;
+	settings(context?: TransactionContext): Promise<CashSettings | null>;
 	saveSettings(settings: CashSettings, context?: TransactionContext): Promise<void>;
 
-	boxes(): Promise<CashBox[]>;
+	boxes(context?: TransactionContext): Promise<CashBox[]>;
 	box(id: string, context?: TransactionContext): Promise<CashBox | null>;
 	/** Inserts or replaces; refused with `duplicate_cash_box_ledger` when another box already uses the ledger. */
 	saveBox(box: CashBox, context?: TransactionContext): Promise<void>;
@@ -75,6 +80,8 @@ export interface CashRepository {
 	openSheet(boxId: string, context?: TransactionContext): Promise<CashSheet | null>;
 	/** The box's sheet of a day, if any. */
 	sheetOn(boxId: string, date: string, context?: TransactionContext): Promise<CashSheet | null>;
+	/** The box's newest sheet of that day or before: the one a day's cash was counted on, if any did (`countedOn`). */
+	lastSheetOn(boxId: string, day: string, context?: TransactionContext): Promise<CashSheet | null>;
 	/** The box's sheets closed with a difference nobody has settled, oldest first. */
 	unsettled(boxId: string, context?: TransactionContext): Promise<CashSheet[]>;
 	/** Refused with `cash_sheet_exists` for a second sheet of the box that day, or a second open one. */
@@ -90,7 +97,7 @@ export interface CashRepository {
 		page: number;
 		pageSize: number;
 	}): Promise<CashPage<CashSheet, 'all' | 'difference' | 'open'>>;
-	/** Excess held in suspense whose days are up and not yet released. */
+	/** Sheets holding an excess in suspense whose days are up and that isn't released yet (`suspenseEnded`). */
 	suspenseDue(today: string): Promise<CashSheet[]>;
 	/** Sheets of a month still open or waiting for a manager (T2's checks before a lock). */
 	unfinishedIn(month: string): Promise<CashSheet[]>;
@@ -105,6 +112,7 @@ export interface CashRepository {
 
 	/** Refused with `duplicate_petty_expense` for a number used twice. */
 	insertPetty(expense: PettyExpense, context?: TransactionContext): Promise<void>;
+	petty(id: string): Promise<PettyExpense | null>;
 	/** Cash paid to one payee (matched loosely by name) on a day, across every box. */
 	pettyPaidOn(date: string, paidTo: string, context?: TransactionContext): Promise<number>;
 	/** The number of a petty expense that paid this payee this same amount on the day (the latest), or null. */

@@ -4,14 +4,17 @@ import {
 	MongoAuditLogRepository,
 	MongoCompanyRepository,
 	MongoLawUpdatesRepository,
+	MongoPayrollRunRepository,
 	MongoPeriodLockRepository,
 	MongoTdsRepository,
 	MongoTemplateInstallRepository,
+	MongoTransactionManager,
 } from '@saha-textile/adapters-db-mongo';
 import { ReleaseId } from '@saha-textile/contracts';
 import type { ReleaseStep, RuleUseSource } from '@saha-textile/core-domain';
 
 import { tdsRuleUseSource } from '../ledger/tds-rule-uses';
+import { labourRuleUseSource } from '../payroll/pension-law';
 import { AccountsTemplatesService } from './accounts-templates.service';
 import { RuleUseRegistry } from './rule-use-registry';
 import { actionWords, type ReleaseAction, TemplateInstallsService } from './template-installs.service';
@@ -56,8 +59,9 @@ export function templateInstallsStep(
 
 /**
  * RI: the rule-use sources the release step reads: the same documents each area registers with `RuleUseRegistry` in the
- * API. The TDS sections (RS-TDS) are reported by the deductions that read them, so a newer version of that set is
- * installed by the release when it changes none of them. A rule set no source names still waits as `unlisted` when a
+ * API. The TDS sections (RS-TDS) are reported by the deductions that read them, and the labour law values (RS-LABOUR) by
+ * the payrolls that left draft, so a newer version of either is installed by the release when it changes none of them. A
+ * rule set no source names still waits as `unlisted` when a
  * newer version changes days already past: its readers keep no rule references yet.
  */
 export function releaseRuleUseSources(): RuleUseSource[] {
@@ -66,8 +70,16 @@ export function releaseRuleUseSources(): RuleUseSource[] {
 		new MongoAccountsTemplateRepository(),
 		new MongoTemplateInstallRepository(),
 		new MongoCompanyRepository(),
+		null,
+		null,
+		new MongoAuditLogRepository(),
+		null,
+		new MongoTransactionManager(),
 	);
-	return [tdsRuleUseSource(new MongoTdsRepository(), templates)];
+	return [
+		tdsRuleUseSource(new MongoTdsRepository(), templates),
+		labourRuleUseSource(new MongoPayrollRunRepository(), templates),
+	];
 }
 
 /** The step wired to the API's own database: the release runs it with no API around it. */
@@ -77,6 +89,7 @@ export function templateInstallsReleaseStep(
 ): ReleaseStep {
 	const installs = new MongoTemplateInstallRepository();
 	const audit = new MongoAuditLogRepository();
+	const transactions = new MongoTransactionManager();
 	const registry = new RuleUseRegistry();
 	for (const source of sources) registry.register(source);
 	const templates = new AccountsTemplatesService(
@@ -87,9 +100,10 @@ export function templateInstallsReleaseStep(
 		registry,
 		audit,
 		new MongoAdminUserRepository(),
+		transactions,
 	);
 	return templateInstallsStep(
-		new TemplateInstallsService(templates, installs, new MongoLawUpdatesRepository(), audit),
+		new TemplateInstallsService(templates, installs, new MongoLawUpdatesRepository(), audit, transactions),
 		release,
 	);
 }

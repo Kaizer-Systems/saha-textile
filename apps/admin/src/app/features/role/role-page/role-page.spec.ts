@@ -29,6 +29,10 @@ beforeEach(() => {
 	registry.gained = [];
 });
 
+/** When each role was last saved, and somebody else's save after it. */
+const SAVED_AT = '2026-12-31T10:00:00.000Z';
+const SAVED_SINCE = '2026-12-31T10:05:00.000Z';
+
 const role = (id: string, over: object = {}) => ({
 	id,
 	key: id,
@@ -37,6 +41,7 @@ const role = (id: string, over: object = {}) => ({
 	baseRole: 'staff',
 	isSystem: false,
 	permissions: [] as string[],
+	updatedAt: SAVED_AT,
 	...over,
 });
 const ROLES = [
@@ -71,6 +76,7 @@ interface Options {
 	administrator?: boolean;
 	level?: string;
 	holders?: unknown[];
+	people?: (ask: number) => unknown;
 	create?: (attempt: number) => unknown;
 	update?: () => unknown;
 	seeKept?: () => unknown;
@@ -86,6 +92,7 @@ async function open(options: Options = {}) {
 	];
 	const holders = options.holders ?? [];
 	let attempt = 0;
+	let asks = 0;
 	const gateway = {
 		create: vi.fn((_role: unknown) => (options.create ?? (() => of({})))((attempt += 1)) as never),
 		update: vi.fn((_id: string, _role: unknown) => (options.update ?? (() => of({})))() as never),
@@ -93,7 +100,12 @@ async function open(options: Options = {}) {
 	};
 	const users = {
 		roles: vi.fn(() => of(options.roles ?? ROLES)),
-		people: vi.fn((_query: unknown) => of({ items: holders, meta: { total: holders.length } })),
+		people: vi.fn(
+			(_query: unknown): never =>
+				(options.people ?? (() => of({ items: holders, meta: { total: holders.length } })))(
+					(asks += 1),
+				) as never,
+		),
 	};
 	const notifier = { showSuccess: vi.fn(), showError: vi.fn() };
 	const router = { navigateByUrl: vi.fn() };
@@ -160,7 +172,7 @@ async function open(options: Options = {}) {
 		if (!found) throw new Error(`no module ${key}`);
 		return found;
 	};
-	return { c, client, gateway, users, notifier, router, popup, modals, refreshed, settle, tick, module };
+	return { c, client, fixture, gateway, users, notifier, router, popup, modals, refreshed, settle, tick, module };
 }
 
 describe('a new role’s key', () => {
@@ -187,7 +199,7 @@ describe('the role page as it opens', () => {
 		expect([c.name(), c.description(), c.level()]).toEqual(['Manager', 'Runs one shop', 'staff']);
 		expect(c.ticked()).toEqual(['tag.index', 'tag.create', 'cash.count']);
 		expect([c.missing(), c.system(), c.readOnly()]).toEqual([false, false, false]);
-		expect(users.people).toHaveBeenCalledWith({ roleId: 'manager', page: 1, pageSize: 50 });
+		expect(users.people).toHaveBeenCalledWith({ roleId: 'manager', page: 1, pageSize: 100 });
 		expect(c.holders().map((h) => h.name)).toEqual(['Test Person', 'Second', 'third@example.test', 'u4']);
 		expect(c.holderCount()).toBe(4);
 		expect(c.counts()).toEqual({ permissions: 3, modules: 2 });
@@ -425,12 +437,76 @@ describe('saving a role', () => {
 			label: 'Manager',
 			description: 'Runs one shop',
 			permissions: ['tag.create', 'tag.index'],
+			expectedUpdatedAt: SAVED_AT,
 		});
 		const words = await open({ id: 'manager', holders: [holder('u1')] });
 		words.c.name.set('Shop manager');
 		words.c.submit();
 		await vi.waitFor(() => expect(words.gateway.update).toHaveBeenCalledTimes(1));
 		expect(words.modals.open).not.toHaveBeenCalled();
+	});
+
+	describe('when somebody else saves the role while the page is open', () => {
+		const since = (over: object = {}) => [
+			role('manager', {
+				label: 'Manager',
+				description: 'Runs one shop',
+				permissions: ['tag.index'],
+				updatedAt: SAVED_SINCE,
+				...over,
+			}),
+		];
+
+		it('shows their role while nothing was changed here, and names it as the copy', async () => {
+			const { c, client, gateway, router, settle } = await open({ id: 'manager' });
+			client.setQueryData(['admin-roles', 'with-permissions'], since());
+			await settle();
+			expect(c.ticked()).toEqual(['tag.index']);
+			c.name.set('Shop manager');
+			c.submit();
+			await vi.waitFor(() => expect(router.navigateByUrl).toHaveBeenCalled());
+			expect(gateway.update).toHaveBeenCalledWith(
+				'manager',
+				expect.objectContaining({ permissions: ['tag.index'], expectedUpdatedAt: SAVED_SINCE }),
+			);
+		});
+
+		it.each([
+			['a tick', (c: RolePage) => c.ticked.set(['tag.index', 'tag.create'])],
+			['the name', (c: RolePage) => c.name.set('Shop manager')],
+			['the words under it', (c: RolePage) => c.description.set('Runs two shops')],
+		])(
+			'keeps what was changed here, %s, names the copy it was made from, and stays when refused',
+			async (_what, change) => {
+				const { c, client, gateway, notifier, router, settle } = await open({
+					id: 'manager',
+					update: () => refusal('stale_revision'),
+				});
+				change(c);
+				const typed = [c.name(), c.description(), c.ticked()];
+				client.setQueryData(['admin-roles', 'with-permissions'], since());
+				await settle();
+				expect([c.name(), c.description(), c.ticked()]).toEqual(typed);
+				c.submit();
+				await vi.waitFor(() => expect(notifier.showError).toHaveBeenCalledWith('could not be reached'));
+				expect(gateway.update).toHaveBeenCalledWith(
+					'manager',
+					expect.objectContaining({ label: typed[0], expectedUpdatedAt: SAVED_AT }),
+				);
+				expect(router.navigateByUrl).not.toHaveBeenCalled();
+				expect([c.name(), c.description(), c.ticked()]).toEqual(typed);
+			},
+		);
+
+		it('a role with no words of its own is not taken for a changed one', async () => {
+			const { c, client, settle } = await open({ id: 'empty' });
+			client.setQueryData(
+				['admin-roles', 'with-permissions'],
+				[role('empty', { label: 'Empty no more', updatedAt: SAVED_SINCE })],
+			);
+			await settle();
+			expect(c.name()).toBe('Empty no more');
+		});
 	});
 
 	it('asks first when people hold the role: what is added and taken off, then saves and closes', async () => {
@@ -457,6 +533,67 @@ describe('saving a role', () => {
 		await Promise.all([c.save(), c.save()]);
 		expect(gateway.update).toHaveBeenCalledTimes(1);
 		expect(popup.close).toHaveBeenCalledTimes(1);
+	});
+
+	it('asks for the people once more when they could not be read, and then asks the question', async () => {
+		const down = () => throwError(() => new Error('down'));
+		const { c, gateway, modals, notifier, settle, tick } = await open({
+			id: 'manager',
+			people: (ask) => (ask < 3 ? down() : of({ items: [holder('u1')], meta: { total: 1 } })),
+		});
+		expect(c.holdersQuery.isLoadingError()).toBe(true);
+		c.toggle(tick('tag.create'), false);
+		// They can't be read again: the notice says why, and nothing is saved.
+		c.submit();
+		expect(c.busy()).toBe(true);
+		await settle();
+		expect([c.busy(), notifier.showError.mock.calls]).toEqual([false, [['could not be reached']]]);
+		expect([gateway.update, modals.open].map((call) => call.mock.calls.length)).toEqual([0, 0]);
+		c.submit();
+		await settle();
+		expect(c.holders().map((person) => person.id)).toEqual(['u1']);
+		expect([gateway.update, modals.open].map((call) => call.mock.calls.length)).toEqual([0, 1]);
+		expect(notifier.showError).toHaveBeenCalledTimes(1);
+	});
+
+	it('waits for the people that are on their way, and saves without a question when nobody holds the role', async () => {
+		const answer = new Subject<unknown>();
+		const { c, gateway, modals, settle, tick } = await open({ id: 'manager', people: () => answer });
+		c.toggle(tick('tag.create'), false);
+		c.submit();
+		c.submit();
+		await settle();
+		expect(gateway.update).not.toHaveBeenCalled();
+		answer.next({ items: [], meta: { total: 0 } });
+		answer.complete();
+		await settle();
+		expect([gateway.update, modals.open].map((call) => call.mock.calls.length)).toEqual([1, 0]);
+	});
+
+	it('does nothing more once the page was left while the people were asked for', async () => {
+		const answer = new Subject<unknown>();
+		const { c, fixture, gateway, modals, tick } = await open({ id: 'manager', people: () => answer });
+		c.toggle(tick('tag.create'), false);
+		c.submit();
+		fixture.destroy();
+		answer.next({ items: [holder('u1')], meta: { total: 1 } });
+		answer.complete();
+		await new Promise((done) => setTimeout(done, 20));
+		expect([gateway.update, modals.open].map((call) => call.mock.calls.length)).toEqual([0, 0]);
+	});
+
+	it('new words alone are saved without asking for the people, and so is all by someone who may not see them', async () => {
+		const down = () => throwError(() => new Error('down'));
+		const words = await open({ id: 'manager', people: down });
+		words.c.name.set('Shop manager');
+		words.c.submit();
+		await words.settle();
+		expect(words.gateway.update).toHaveBeenCalledTimes(1);
+		const blind = await open({ id: 'manager', people: down, permissions: ['role.update', 'tag.index'] });
+		blind.c.toggle(blind.tick('tag.create'), false);
+		blind.c.submit();
+		await blind.settle();
+		expect([blind.users.people, blind.gateway.update].map((call) => call.mock.calls.length)).toEqual([0, 1]);
 	});
 
 	it('names in the question a permission of the role this page has no module for', async () => {

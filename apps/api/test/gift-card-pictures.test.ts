@@ -1,5 +1,12 @@
 import ExcelJS from 'exceljs';
-import type { GiftCard, GiftCardDesign, GiftCardEntry } from '@saha-textile/contracts';
+import { NotFoundException } from '@nestjs/common';
+import type {
+	GiftCard,
+	GiftCardDesign,
+	GiftCardDesignUpdate,
+	GiftCardDesignWrite,
+	GiftCardEntry,
+} from '@saha-textile/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
 import { GiftCardNotices, cardDay, smsDay, smsName } from '../src/gift-cards/gift-card-notices';
@@ -13,6 +20,7 @@ import {
 	statementHtml,
 	statementWorkbook,
 } from '../src/gift-cards/gift-card-files';
+import type { MadeArt } from '../src/gift-cards/gift-card-catalogue.service';
 import { GiftCardPicturesService, checkArt } from '../src/gift-cards/gift-card-pictures.service';
 import { GiftCardCodes } from '../src/gift-cards/gift-card-codes';
 import { CODE_CONFIG } from './gift-card-store';
@@ -276,6 +284,15 @@ describe('the card’s messages', () => {
 		expect(notices.addUrl('a b')).toBe('https://shop.example/en/gift-cards/add/a%20b');
 	});
 
+	it('sends a card again under the key of the press that asked for it', async () => {
+		const { send, notices } = setup();
+		const to = { code: 'X', link: 'l', email: 'riya@example.com', mobile: '+919000000001', self: false };
+		await notices.sendCard(card({ sentAt: '2026-12-08T06:00:00.000Z' }), { ...to, again: 'gift_card:press' });
+		expect(
+			(send.mock.calls as unknown as [{ idempotencyKey: string }][]).map(([message]) => message.idempotencyKey),
+		).toEqual(['gift_card:press:email', 'gift_card:press:sms']);
+	});
+
 	it('sends the SMS to a mobile in any country, beside the email, with a sender’s name in English letters', async () => {
 		const { send, notices } = setup();
 		const to = { code: 'X', link: 'l', email: 'riya@example.com', self: false };
@@ -338,11 +355,12 @@ describe('the card’s messages', () => {
 			email: 'buyer@example.com',
 			mobile: null,
 			self: true,
+			again: 'gift_card:press_1',
 		});
 		expect(send).toHaveBeenCalledWith(
 			expect.objectContaining({
 				templateKey: 'gift_card_to_give',
-				idempotencyKey: 'giftCard:gc_1:email:2026-12-08T00:00:00.000Z',
+				idempotencyKey: 'gift_card:press_1:email',
 				variables: expect.objectContaining({
 					add_url: '/en/gift-cards/add/l',
 					has_message: false,
@@ -444,16 +462,32 @@ describe('the card’s messages', () => {
 
 describe('a design’s art and a sent card’s picture', () => {
 	it('checks a picture: a PNG or JPG, at most 10 MB, the card’s shape, at least 2048 wide', () => {
-		expect(checkArt({ width: 2048, height: 1292, format: 'png' }, 4_000_000)).toEqual({
+		expect(checkArt({ width: 2048, height: 1292, format: 'png', unpackedBytes: 0 }, 4_000_000)).toEqual({
 			problem: null,
 			width: 2048,
 			height: 1292,
 		});
-		expect(checkArt({ width: 4096, height: 2584, format: 'jpeg' }, 9_000_000).problem).toBeNull();
-		expect(checkArt({ width: 2048, height: 1292, format: 'webp' }, 1).problem).toBe('not_png_or_jpg');
-		expect(checkArt({ width: 2048, height: 1292, format: 'png' }, 11 * 1024 * 1024).problem).toBe('too_large');
-		expect(checkArt({ width: 1600, height: 1200, format: 'png' }, 1).problem).toBe('wrong_shape');
-		expect(checkArt({ width: 1024, height: 646, format: 'png' }, 1).problem).toBe('too_small');
+		expect(checkArt({ width: 4096, height: 2584, format: 'jpeg', unpackedBytes: 0 }, 9_000_000).problem).toBeNull();
+		expect(checkArt({ width: 2048, height: 1292, format: 'other', unpackedBytes: 0 }, 1).problem).toBe(
+			'not_png_or_jpg',
+		);
+		expect(checkArt({ width: 2048, height: 1292, format: 'png', unpackedBytes: 0 }, 11 * 1024 * 1024).problem).toBe(
+			'too_large',
+		);
+		expect(checkArt({ width: 1600, height: 1200, format: 'png', unpackedBytes: 0 }, 1).problem).toBe('wrong_shape');
+		expect(checkArt({ width: 1024, height: 646, format: 'png', unpackedBytes: 0 }, 1).problem).toBe('too_small');
+	});
+
+	it.each([
+		['read line by line, of 50 megapixels', 8_896, 5_612, 0, null],
+		['read line by line, of more', 8_920, 5_627, 0, 'too_large'],
+		['a JPEG in passes, of 16 megapixels', 5_032, 3_175, 3, null],
+		['a JPEG in passes, of more', 5_056, 3_190, 3, 'too_large'],
+		['a PNG in passes with transparency, of 12 megapixels', 4_352, 2_746, 4, null],
+		['the same with sixteen bits a colour', 4_352, 2_746, 8, 'too_large'],
+	])('checks what a picture takes unpacked, in the API’s own memory: %s', (_what, width, height, each, problem) => {
+		const facts = { width, height, format: 'png' as const, unpackedBytes: width * height * each };
+		expect(checkArt(facts, 2_000_000)).toEqual({ problem, width, height });
 	});
 
 	const design = (over: Partial<GiftCardDesign> = {}): GiftCardDesign => ({
@@ -483,13 +517,27 @@ describe('a design’s art and a sent card’s picture', () => {
 		let current = options.design === undefined ? design() : options.design;
 		const catalogue = {
 			design: vi.fn(async () => {
-				if (!current) throw new Error('gift_card_design_not_found');
+				if (!current) throw new NotFoundException('gift_card_design_not_found');
 				return current;
 			}),
-			saveDesign: vi.fn(async (next: GiftCardDesign) => {
-				current = next;
-				return next;
-			}),
+			occasion: vi.fn(async (id: string) => ({ id })),
+			addDesign: vi.fn(
+				async (
+					write: GiftCardDesignWrite,
+					_by: string | null,
+					_now: Date,
+					made?: { id: string; art: MadeArt },
+				) => (current = design({ ...write, ...(made && { id: made.id, art: { ...made.art, version: 1 } }) })),
+			),
+			updateDesign: vi.fn(
+				async (_id: string, write: GiftCardDesignUpdate, _by: string | null, _now: Date, art?: MadeArt) => {
+					const stored = current as GiftCardDesign;
+					const before = stored.art ? [stored.art, ...stored.history] : stored.history;
+					const version = (before[0]?.version ?? 0) + 1;
+					const pictures = art ? { art: { ...art, version }, history: before } : {};
+					return (current = { ...stored, name: write.name, ...pictures });
+				},
+			),
 		};
 		const documents = {
 			renderPage: vi.fn(async (page: { html: (f: string) => string }) =>
@@ -501,7 +549,7 @@ describe('a design’s art and a sent card’s picture', () => {
 			})),
 		};
 		const art = {
-			inspect: vi.fn(async () => ({ width: 2048, height: 1292, format: 'png' as const })),
+			inspect: vi.fn(async () => ({ width: 2048, height: 1292, format: 'png' as const, unpackedBytes: 0 })),
 			master: vi.fn(async () => new Uint8Array([9])),
 			size: vi.fn(async (_b: Uint8Array, width: number, format: string) =>
 				new TextEncoder().encode(`${width}.${format}`),
@@ -513,10 +561,16 @@ describe('a design’s art and a sent card’s picture', () => {
 				url: 'https://spaces/put',
 				headers: { 'x-amz-acl': 'private' },
 			})),
+			listKeys: vi.fn(async function* (
+				prefix: string,
+			): AsyncGenerator<{ key: string; bytes: number; storedAt?: Date }> {
+				yield { key: prefix, bytes: 3 };
+			}),
 			download: vi.fn(async () => new Uint8Array([1, 2, 3])),
 			upload: vi.fn(async () => ({})),
 			getUrl: vi.fn((key: string) => `https://cdn/${key}`),
 			delete: vi.fn(async () => undefined),
+			deleteMany: vi.fn(async (_keys: readonly string[]) => undefined),
 		};
 		const service =
 			options.tools === false
@@ -529,71 +583,181 @@ describe('a design’s art and a sent card’s picture', () => {
 						art as never,
 						storage as never,
 					);
-		return { service, codes, cards, store, catalogue, documents, art, storage, current: () => current };
+		/** The design's form saved with the picture uploaded under `artKey`. */
+		const change = (artKey: string, by: string | null = null, now?: Date) => {
+			const { name, textTone, wordsSide, live, occasionId, updatedAt } = design();
+			const write = { name, textTone, wordsSide, live, occasionId, artKey, expectedUpdatedAt: updatedAt };
+			return service.updateDesign('gcd_1', write, by, now);
+		};
+		/** The files written for designs, by their last name, and the folders they stand in. */
+		const written = () => (storage.upload.mock.calls as unknown as [{ key: string }][]).map(([{ key }]) => key);
+		return {
+			service,
+			change,
+			written,
+			codes,
+			cards,
+			store,
+			catalogue,
+			documents,
+			art,
+			storage,
+			current: () => current,
+		};
 	};
 
-	it('gives a private upload address, then checks, keeps the master, makes the sizes and a new version', async () => {
+	const SIZES = ['1024.avif', '1024.webp', '512.avif', '512.webp', '256.avif', '256.webp', '1600.jpg'];
+	const FOLDER = /^gift-cards\/designs\/gcd_1\/[0-9a-f-]{36}$/;
+	const folderOf = (key: string) => key.slice(0, key.lastIndexOf('/'));
+
+	it('gives a private upload address, then checks, keeps the master and makes the sizes for the design’s save', async () => {
 		const made = setup();
-		const upload = await made.service.artUpload('gcd_1', 'image/png');
+		const upload = await made.service.artUpload('image/png');
 		expect(upload).toEqual({
-			key: expect.stringMatching(/^gift-cards\/uploads\/gcd_1\//),
+			key: expect.stringMatching(/^gift-cards\/uploads\/[0-9a-f-]{36}$/),
 			url: 'https://spaces/put',
 			headers: { 'x-amz-acl': 'private' },
 		});
 		// A store that signs no extra headers.
 		made.storage.createSignedUploadUrl.mockResolvedValueOnce({ url: 'https://spaces/put' } as never);
-		expect((await made.service.artUpload('gcd_1', 'image/jpeg')).headers).toEqual({});
-		const saved = await made.service.artSave('gcd_1', upload.key, 'adm_1', new Date('2026-12-07T05:00:00.000Z'));
+		expect((await made.service.artUpload('image/jpeg')).headers).toEqual({});
+		const now = new Date('2026-12-07T05:00:00.000Z');
+		const saved = await made.change(upload.key, 'adm_1', now);
+		const folder = folderOf(saved.art?.assetId ?? '');
+		expect(folder).toMatch(FOLDER);
 		expect(saved.art).toMatchObject({
-			version: 1,
-			assetId: 'gift-cards/designs/gcd_1/v1/original.png',
-			masterKey: 'gift-cards/designs/gcd_1/v1/master.png',
+			assetId: `${folder}/original.png`,
+			masterKey: `${folder}/master.png`,
+			at: now.toISOString(),
 			by: 'adm_1',
 		});
-		expect(saved.art?.sizes.map((s) => `${s.width}.${s.format}`)).toEqual([
-			'1024.avif',
-			'1024.webp',
-			'512.avif',
-			'512.webp',
-			'256.avif',
-			'256.webp',
-			'1600.jpeg',
-		]);
+		expect(saved.art?.sizes.map(({ key }) => key)).toEqual(SIZES.map((name) => `${folder}/${name}`));
+		expect(saved.art?.sizes[0]?.url).toBe(`https://cdn/${folder}/1024.avif`);
+		expect(made.written()).toEqual(['original.png', 'master.png', ...SIZES].map((name) => `${folder}/${name}`));
 		expect(made.storage.upload).toHaveBeenCalledWith(
-			expect.objectContaining({ key: 'gift-cards/designs/gcd_1/v1/original.png', visibility: 'private' }),
+			expect.objectContaining({ key: `${folder}/original.png`, visibility: 'private' }),
 		);
-		expect(made.storage.delete).toHaveBeenCalledWith(upload.key);
-		expect(saved.history).toEqual([]);
-		// A second picture: a JPEG, a new version, the first kept for the cards bought with it.
-		made.art.inspect.mockResolvedValueOnce({ width: 4096, height: 2584, format: 'jpeg' as never });
-		const next = await made.service.artSave('gcd_1', 'gift-cards/uploads/gcd_1/2', null);
-		expect(next.art).toMatchObject({ version: 2, assetId: 'gift-cards/designs/gcd_1/v2/original.jpg' });
-		expect(next.history.map((a) => a.version)).toEqual([1]);
+		expect(made.storage.delete).toHaveBeenCalledExactlyOnceWith(upload.key);
+		// A second picture, a JPEG: at an address of its own, so the first stays for the cards bought with it.
+		made.art.inspect.mockResolvedValueOnce({
+			width: 4096,
+			height: 2584,
+			format: 'jpeg' as never,
+			unpackedBytes: 0,
+		});
+		const next = await made.change('gift-cards/uploads/2');
+		expect(next.art?.assetId).toMatch(/\/original\.jpg$/);
+		expect(folderOf(next.art?.assetId ?? '')).not.toBe(folder);
+		expect(next.history.map(({ assetId }) => assetId)).toEqual([`${folder}/original.png`]);
 		expect(made.storage.upload).toHaveBeenCalledWith(expect.objectContaining({ contentType: 'image/jpeg' }));
+		expect(made.storage.deleteMany).not.toHaveBeenCalled();
 	});
 
-	it('refuses another design’s upload, a picture that can’t be a card, and works only with storage', async () => {
-		const made = setup({
-			design: design({
-				history: [
-					{
-						version: 4,
-						assetId: 'a',
-						masterKey: 'm',
-						width: 2048,
-						height: 1292,
-						sizes: [],
-						at: 'x',
-						by: null,
-					},
-				],
-			}),
+	it('adds a design with its picture in one save, and one without a picture as it is', async () => {
+		const made = setup({ design: null });
+		const write = { occasionId: 'gco_1', name: {}, textTone: 'light', wordsSide: 'left', live: true } as const;
+		const now = new Date('2026-12-07T05:00:00.000Z');
+		const added = await made.service.addDesign({ ...write, artKey: 'gift-cards/uploads/1' }, 'adm_1', now);
+		expect(added.id).toMatch(/^gcd_/);
+		expect(made.catalogue.addDesign).toHaveBeenCalledExactlyOnceWith(write, 'adm_1', now, {
+			id: added.id,
+			art: expect.objectContaining({ at: now.toISOString(), by: 'adm_1' }),
 		});
-		await expect(made.service.artSave('gcd_1', 'gift-cards/uploads/other/1', null)).rejects.toMatchObject(
+		expect(added.art?.masterKey.startsWith(`gift-cards/designs/${added.id}/`)).toBe(true);
+		const files = made.written().length;
+		await made.service.addDesign(write, 'adm_1', now);
+		expect(made.catalogue.addDesign).toHaveBeenLastCalledWith(write, 'adm_1', now);
+		const { updatedAt } = made.current() as GiftCardDesign;
+		await made.service.updateDesign('gcd_1', { ...write, expectedUpdatedAt: updatedAt }, 'adm_1', now);
+		const change = { ...write, expectedUpdatedAt: updatedAt };
+		expect(made.catalogue.updateDesign).toHaveBeenLastCalledWith('gcd_1', change, 'adm_1', now);
+		expect(made.written()).toHaveLength(files);
+	});
+
+	it('makes no picture for a save that will be refused: no such occasion, or an older copy of the design', async () => {
+		const made = setup();
+		made.catalogue.occasion.mockRejectedValueOnce(new NotFoundException('gift_card_occasion_not_found'));
+		const write = { occasionId: 'gone', name: {}, textTone: 'light', wordsSide: 'left', live: true } as const;
+		await expect(made.service.addDesign({ ...write, artKey: 'gift-cards/uploads/1' }, null)).rejects.toThrow(
+			'gift_card_occasion_not_found',
+		);
+		const older = { ...write, artKey: 'gift-cards/uploads/1', expectedUpdatedAt: '2026-12-01T00:00:00.000Z' };
+		await expect(made.service.updateDesign('gcd_1', older, null)).rejects.toMatchObject({
+			status: 409,
+			...refusal('stale_revision'),
+		});
+		expect(made.storage.download).not.toHaveBeenCalled();
+		expect(made.written()).toEqual([]);
+		// The upload stays for the next press.
+		expect(made.storage.delete).not.toHaveBeenCalled();
+	});
+
+	it('says that a second press comes from an older copy when the first one used the upload up', async () => {
+		const made = setup();
+		made.storage.download.mockImplementationOnce(async () => {
+			made.catalogue.design.mockResolvedValue(design({ updatedAt: '2027-01-02T04:30:00.000Z' }));
+			throw new Error('no such object');
+		});
+		await expect(made.change('gift-cards/uploads/1')).rejects.toMatchObject({
+			status: 409,
+			...refusal('stale_revision'),
+		});
+		expect(made.catalogue.updateDesign).not.toHaveBeenCalled();
+	});
+
+	it('deletes what it made for a save that failed, unless the design names it after all or can’t be asked', async () => {
+		const made = setup();
+		const failed = new Error('the server stopped');
+		// Stopped while the sizes are made: those written by then go.
+		made.art.size.mockResolvedValueOnce(new Uint8Array([1])).mockRejectedValueOnce(failed);
+		await expect(made.change('gift-cards/uploads/1')).rejects.toBe(failed);
+		expect(made.written().map((key) => key.slice(key.lastIndexOf('/') + 1))).toEqual([
+			'original.png',
+			'master.png',
+			'1024.avif',
+		]);
+		expect(made.storage.deleteMany).toHaveBeenCalledExactlyOnceWith(made.written());
+		// Refused in the step that saves it; storage that doesn't answer either changes nothing about the refusal.
+		made.storage.upload.mockClear();
+		made.storage.deleteMany.mockReset().mockRejectedValueOnce(new Error('storage is away'));
+		made.catalogue.updateDesign.mockRejectedValueOnce(failed);
+		await expect(made.change('gift-cards/uploads/1')).rejects.toBe(failed);
+		expect(made.storage.deleteMany).toHaveBeenCalledExactlyOnceWith(made.written());
+		expect(made.written()).toHaveLength(9);
+		// A new design that was never saved has none to name them.
+		const none = setup({ design: null });
+		none.catalogue.addDesign.mockRejectedValueOnce(failed);
+		const write = { occasionId: 'gco_1', name: {}, textTone: 'light', wordsSide: 'left', live: true } as const;
+		await expect(none.service.addDesign({ ...write, artKey: 'gift-cards/uploads/1' }, null)).rejects.toBe(failed);
+		expect(none.storage.deleteMany).toHaveBeenCalledExactlyOnceWith(none.written());
+		// Saved, and only the answer was lost.
+		made.storage.deleteMany.mockReset();
+		const save = made.catalogue.updateDesign.getMockImplementation();
+		made.catalogue.updateDesign.mockImplementationOnce(async (...sent) => {
+			await save?.(...sent);
+			throw failed;
+		});
+		await expect(made.change('gift-cards/uploads/1')).rejects.toBe(failed);
+		// The database can't be asked.
+		made.catalogue.updateDesign.mockImplementationOnce(async () => {
+			made.catalogue.design.mockRejectedValueOnce(new Error('the database is away'));
+			throw failed;
+		});
+		await expect(made.change('gift-cards/uploads/1')).rejects.toBe(failed);
+		expect(made.storage.deleteMany).not.toHaveBeenCalled();
+		// The upload is there for the next press until a save has used it; one that can't be deleted then does no harm.
+		expect(made.storage.delete).not.toHaveBeenCalled();
+		made.storage.delete.mockRejectedValueOnce(new Error('storage is away'));
+		expect((await made.change('gift-cards/uploads/1')).art).not.toBeNull();
+	});
+
+	it('refuses what is no upload, a picture that can’t be a card, and works only with storage', async () => {
+		const made = setup();
+		await expect(made.change('gift-cards/designs/gcd_1/v1/master.png')).rejects.toMatchObject(
 			refusal('gift_card_art_upload_unknown'),
 		);
 		made.art.inspect.mockRejectedValueOnce(new Error('not an image'));
-		await expect(made.service.artSave('gcd_1', 'gift-cards/uploads/gcd_1/1', null)).rejects.toMatchObject({
+		await expect(made.change('gift-cards/uploads/1')).rejects.toMatchObject({
 			response: {
 				issues: [
 					expect.objectContaining({
@@ -603,15 +767,171 @@ describe('a design’s art and a sent card’s picture', () => {
 				],
 			},
 		});
-		made.art.inspect.mockResolvedValueOnce({ width: 1600, height: 1200, format: 'png' });
-		await expect(made.service.artSave('gcd_1', 'gift-cards/uploads/gcd_1/1', null)).rejects.toMatchObject(
-			refusal('wrong_shape'),
-		);
-		expect((await made.service.artSave('gcd_1', 'gift-cards/uploads/gcd_1/1', null)).art?.version).toBe(5);
+		made.art.inspect.mockResolvedValueOnce({ width: 1600, height: 1200, format: 'png', unpackedBytes: 0 });
+		await expect(made.change('gift-cards/uploads/1')).rejects.toMatchObject(refusal('wrong_shape'));
+		expect(made.catalogue.updateDesign).not.toHaveBeenCalled();
 		const none = setup({ tools: false });
-		await expect(none.service.artUpload('gcd_1', 'image/png')).rejects.toMatchObject(
+		await expect(none.service.artUpload('image/png')).rejects.toMatchObject(
 			refusal('gift_card_pictures_unavailable'),
 		);
+		await expect(none.change('gift-cards/uploads/1')).rejects.toMatchObject(
+			refusal('gift_card_pictures_unavailable'),
+		);
+	});
+
+	it('refuses an upload over 10 MB before it reads it', async () => {
+		const made = setup();
+		made.storage.listKeys.mockImplementationOnce(async function* (key: string) {
+			yield { key, bytes: 100 * 1024 * 1024 };
+		});
+		await expect(made.change('gift-cards/uploads/1')).rejects.toMatchObject({
+			response: {
+				issues: [
+					expect.objectContaining({
+						code: 'too_large',
+						params: { width: 0, height: 0, needWidth: 2048, needHeight: 1292 },
+					}),
+				],
+			},
+		});
+		expect(made.storage.listKeys).toHaveBeenCalledWith('gift-cards/uploads/1');
+		expect(made.storage.download).not.toHaveBeenCalled();
+	});
+
+	it('asks for the file again when the upload never arrived, or is so old that the sweep is about to take it', async () => {
+		const made = setup();
+		const unknown = refusal('gift_card_art_upload_unknown');
+		made.storage.listKeys.mockImplementationOnce(async function* () {});
+		made.storage.download.mockRejectedValueOnce(new Error('no such object'));
+		await expect(made.change('gift-cards/uploads/1')).rejects.toMatchObject(unknown);
+		const now = new Date('2027-01-02T12:00:00.000Z');
+		const storedAgo = (ms: number) =>
+			made.storage.listKeys.mockImplementationOnce(async function* (key: string) {
+				yield { key, bytes: 3, storedAt: new Date(now.getTime() - ms) };
+			});
+		storedAgo(23 * 3_600_000 + 1);
+		made.storage.download.mockClear();
+		await expect(made.change('gift-cards/uploads/2', null, now)).rejects.toMatchObject(unknown);
+		expect(made.storage.download).not.toHaveBeenCalled();
+		storedAgo(23 * 3_600_000);
+		expect(await made.change('gift-cards/uploads/3', null, now)).toMatchObject({ art: { version: 1 } });
+		// Storage that didn't answer is no lost picture: that failure keeps its own name.
+		made.storage.download.mockRejectedValueOnce(new Error('storage is away'));
+		await expect(made.change('gift-cards/uploads/4', null, now)).rejects.toThrow('storage is away');
+	});
+
+	it('makes one picture at a time, each in a version of its own, also after one that failed', async () => {
+		const made = setup();
+		let atOnce = 0;
+		let most = 0;
+		made.art.master.mockImplementation(async () => {
+			most = Math.max(most, (atOnce += 1));
+			await new Promise((wait) => setTimeout(wait, 5));
+			atOnce -= 1;
+			return new Uint8Array([9]);
+		});
+		made.art.inspect.mockRejectedValueOnce(new Error('not an image'));
+		const saves = [1, 2, 3].map((n) => made.change(`gift-cards/uploads/${n}`));
+		const [first, second, third] = await Promise.allSettled(saves);
+		expect(first).toMatchObject({ status: 'rejected' });
+		expect(second).toMatchObject({ status: 'fulfilled', value: { art: { version: 1 } } });
+		expect(third).toMatchObject({ status: 'fulfilled', value: { art: { version: 2 } } });
+		expect(most).toBe(1);
+	});
+
+	describe('sent cards asked for at the same moment', () => {
+		/** Counts how many run at once and notes what was made, in order. */
+		const counted = (made: ReturnType<typeof setup>) => {
+			const said: string[] = [];
+			const most = { cards: 0, prints: 0 };
+			const now = { cards: 0, prints: 0 };
+			const step = (what: 'cards' | 'prints', answer: number) => async () => {
+				most[what] = Math.max(most[what], (now[what] += 1));
+				await new Promise((wait) => setTimeout(wait, 5));
+				now[what] -= 1;
+				said.push(what);
+				return new Uint8Array([answer]);
+			};
+			made.art.compose.mockImplementation(step('cards', 7));
+			made.documents.renderPage.mockImplementation(step('prints', 8));
+			return { said, most };
+		};
+
+		it('puts one together at a time and makes one print at a time, also after one that failed', async () => {
+			const made = setup();
+			const { most } = counted(made);
+			made.documents.renderPage.mockRejectedValueOnce(new Error('the printer is busy'));
+			made.art.compose.mockRejectedValueOnce(new Error('no memory'));
+			const link = made.codes.link('gc_1');
+			const { service } = made;
+			const asked = [
+				service.picture(link),
+				...[1, 2, 3].map(() => service.printable(link)),
+				service.picture(link),
+				service.picture(link),
+			];
+			expect((await Promise.allSettled(asked)).map(({ status }) => status)).toEqual([
+				'rejected',
+				'rejected',
+				'fulfilled',
+				'fulfilled',
+				'fulfilled',
+				'fulfilled',
+			]);
+			expect(most).toEqual({ cards: 1, prints: 1 });
+			// What the next one waits for says only that the last one is over: no picture stays in memory with it.
+			const rows = service as unknown as Record<'making' | 'composing' | 'printing', Promise<unknown>>;
+			await made.change('gift-cards/uploads/1');
+			expect(await Promise.all([rows.making, rows.composing, rows.printing])).toEqual([
+				undefined,
+				undefined,
+				undefined,
+			]);
+		});
+
+		it('never has an email’s picture wait for a print in the worker, nor for a design’s sizes', async () => {
+			const made = setup();
+			const never = new Promise<Uint8Array<ArrayBuffer>>(() => {});
+			made.documents.renderPage.mockReturnValue(never);
+			made.art.master.mockReturnValue(never);
+			const link = made.codes.link('gc_1');
+			void made.change('gift-cards/uploads/1');
+			void made.service.printable(link);
+			void made.service.printable(link);
+			await vi.waitFor(() => expect(made.documents.renderPage).toHaveBeenCalledTimes(1));
+			await expect(made.service.picture(link)).resolves.toEqual(new Uint8Array([7]));
+			expect(made.documents.renderPage).toHaveBeenCalledTimes(1);
+		});
+
+		it('makes none whose reader has gone: the shop’s server waits 15 seconds and then says so', async () => {
+			const made = setup();
+			const link = made.codes.link('gc_1');
+			const clock = vi.spyOn(Date, 'now');
+			for (const [kind, waited, answer] of [
+				['picture', 15_000, 'fulfilled'],
+				['picture', 15_001, 'rejected'],
+				['printable', 15_001, 'rejected'],
+			] as const) {
+				made.art.compose.mockClear();
+				let first = () => {};
+				made.art.compose.mockReturnValueOnce(new Promise((done) => (first = () => done(new Uint8Array([7])))));
+				clock.mockReturnValue(1_000);
+				const before = made.service[kind](link);
+				await vi.waitFor(() => expect(made.art.compose).toHaveBeenCalledTimes(1));
+				const asked = made.service[kind](link);
+				await new Promise((wait) => setTimeout(wait, 5));
+				clock.mockReturnValue(1_000 + waited);
+				first();
+				const [, outcome] = await Promise.allSettled([before, asked]);
+				expect(outcome).toMatchObject({ status: answer });
+				if (answer === 'rejected')
+					expect(outcome).toMatchObject({
+						reason: { status: 503, response: { issues: [{ code: 'gift_card_pictures_unavailable' }] } },
+					});
+				expect(made.art.compose).toHaveBeenCalledTimes(answer === 'rejected' ? 1 : 2);
+			}
+			clock.mockRestore();
+		});
 	});
 
 	it('puts a sent card together at the version it was bought with, or plain, and makes its A5 printable', async () => {

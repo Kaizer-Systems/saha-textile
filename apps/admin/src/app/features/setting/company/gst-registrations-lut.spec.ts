@@ -1,3 +1,5 @@
+// The calendar's own words are marked for $localize, which the app loads in main.ts.
+import '@angular/localize/init';
 import { TestBed } from '@angular/core/testing';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
@@ -7,13 +9,17 @@ import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { CompanyGateway } from '@core/company/company.gateway';
+import { pickDay } from '@core/date-rules/day-limits.testing';
+import { dayRules } from '@core/date-rules/day-rules.testing';
+import { StockGateway } from '@core/purchasing/stock.gateway';
 import { ShippingGateway } from '@core/shipping/shipping.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { GstRegistrationsSettings } from './gst-registrations';
+import { checksAnswer } from './registration-checks.testing';
 
-import type { GstRegistration } from '@saha-textile/contracts';
+import type { GstRegistration, RegistrationChecksQuery } from '@saha-textile/contracts';
 
 /**
  * The LUT for exports on a GST registration (locations and money brief §6, decision 7): typed once a year, shown only
@@ -58,6 +64,7 @@ const settle = async (fixture: { whenStable: () => Promise<unknown>; detectChang
 function mount(policy: string, permissions = ['setting.index', 'company.edit', 'shipping.index']) {
 	const gateway = {
 		registrations: vi.fn(() => of([{ ...REG, lut: LUT }])),
+		registrationChecks: vi.fn((asked: RegistrationChecksQuery) => of(checksAnswer(asked))),
 		addRegistration: vi.fn(() => of(REG)),
 		saveRegistration: vi.fn((..._args: [string, Record<string, unknown>]) => of(REG)),
 	};
@@ -73,8 +80,10 @@ function mount(policy: string, permissions = ['setting.index', 'company.edit', '
 			}),
 		],
 		providers: [
+			dayRules('2026-12-26').provider,
 			provideTanStackQuery(new QueryClient({ defaultOptions: { queries: { retry: false } } })),
 			{ provide: CompanyGateway, useValue: gateway },
+			{ provide: StockGateway, useValue: { shopDetails: () => of({ gstin: null, registrationId: null }) } },
 			{ provide: ShippingGateway, useValue: { overview } },
 			{ provide: AuthStore, useValue: { permissions: () => permissions } },
 			{ provide: NotificationService, useValue: { showSuccess: vi.fn(), showError: vi.fn() } },
@@ -118,13 +127,19 @@ describe('the LUT on a GST registration', () => {
 		await page.save();
 		expect(gateway.saveRegistration).not.toHaveBeenCalled();
 		page.patch({ lutArn: 'ad190326001234x', lutValidTill: '' });
+		await settle(fixture);
 		expect(page.lutProblem()).toBe('till');
-		page.patch({ lutValidTill: '2027-03-31' });
+		expect(el.querySelector('#gst_lut_till')?.classList).toContain('is-invalid');
+		pickDay(el.querySelector('#gst_lut_till'), '2027-03-31');
+		await settle(fixture);
 		await page.save();
 		expect(gateway.saveRegistration.mock.calls[0]?.[1]).toMatchObject({ lut: LUT });
+		await settle(fixture);
 		// Both left empty clears it.
 		page.edit({ ...REG, lut: LUT });
+		await settle(fixture);
 		page.patch({ lutArn: ' ', lutValidTill: '' });
+		await settle(fixture);
 		expect(page.lutProblem()).toBeNull();
 		await page.save();
 		expect(gateway.saveRegistration.mock.calls[1]?.[1]).toMatchObject({ lut: null });

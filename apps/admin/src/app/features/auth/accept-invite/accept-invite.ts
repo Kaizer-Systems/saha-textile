@@ -7,14 +7,18 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { firstValueFrom } from 'rxjs';
 
+import { refusalKey } from '@core/admin-users/refusals';
 import { AdminAuthGateway } from '@core/auth/auth-gateway';
 import { NotificationService } from '@data-access/services/notification.service';
 import { Alert } from '@shared/ui/alert/alert';
 import { Button } from '@shared/ui/button/button';
 import { PinPad } from '@shared/ui/pin-pad/pin-pad';
+import { saidRefusal } from '@shared/util/said-refusals';
 
 /** Owner lock: minimum 12 characters whenever a password is set or changed. */
 const PASSWORD_MIN_LENGTH = 12;
+/** The longest password the API takes. */
+const PASSWORD_MAX_LENGTH = 256;
 const PIN_LENGTH = 6;
 
 /**
@@ -55,6 +59,7 @@ export class AcceptInvite {
 	public readonly error = signal<string | null>(null);
 	public readonly pending = signal(false);
 	public readonly pinLength = PIN_LENGTH;
+	public readonly passwordMaxLength = PASSWORD_MAX_LENGTH;
 	public readonly pin = signal('');
 	public readonly confirmPin = signal('');
 	public readonly preferPin = signal(false);
@@ -69,9 +74,25 @@ export class AcceptInvite {
 		this.form = this.formBuilder.group({
 			// Mirrors the server policy so the failure is visible before a round trip. The
 			// server remains the authority; this is convenience only.
-			newPassword: new FormControl('', [Validators.required, Validators.minLength(PASSWORD_MIN_LENGTH)]),
+			newPassword: new FormControl('', [
+				Validators.required,
+				Validators.minLength(PASSWORD_MIN_LENGTH),
+				Validators.maxLength(PASSWORD_MAX_LENGTH),
+			]),
 			confirmPassword: new FormControl('', [Validators.required]),
 		});
+	}
+
+	/** The form itself stops a short password, so the line under its box says why. */
+	get newPasswordTooShort(): boolean {
+		const box = this.form.controls['newPassword'];
+		return box.touched && !!box.errors?.['minlength'];
+	}
+
+	/** And a password longer than the API takes: said, never cut short. */
+	get newPasswordTooLong(): boolean {
+		const box = this.form.controls['newPassword'];
+		return box.touched && !!box.errors?.['maxlength'];
 	}
 
 	get passwordMismatch(): boolean {
@@ -131,11 +152,11 @@ export class AcceptInvite {
 	 */
 	private refusalMessage(error: unknown): string {
 		if (error instanceof HttpErrorResponse) {
-			// The role, an extra or a location on the invitation can no longer be given, or the address has an account by
-			// now: said in the reader's words.
-			const code = error.error?.error?.issues?.[0]?.code;
-			if (code === 'invitation_void' || code === 'account_exists')
-				return this.transloco.translate(`ur_refused_${code}`);
+			// The role, an extra or a location on the invitation can no longer be given, the address has an account by
+			// now, or the PIN or the password is too easy to guess: said in the reader's words.
+			const key = refusalKey(error);
+			const words = key ? this.transloco.translate(key) : saidRefusal(error, this.transloco);
+			if (words) return words;
 			const issue = error.error?.error?.issues?.[0]?.message;
 			if (typeof issue === 'string') return issue;
 			if (error.status === 400 && typeof error.error?.error?.message === 'string') {

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
 	AdminOrderCreate,
+	BusinessCreate,
 	BusinessWrite,
 	CouponBulkAction,
 	CouponCode,
@@ -19,6 +20,7 @@ import {
 	PURCHASED_STORED_ORDER_STATUSES,
 	PostalAddressInput,
 	PriceZoneWrite,
+	CustomerAddressReplace,
 	SavedAddressWrite,
 	SetOffWrite,
 	StatusChangeWrite,
@@ -120,6 +122,13 @@ describe('addresses (DEC-ADDRESS)', () => {
 		expect(SavedAddressWrite.parse({ ...indian, label: ' Home ' }).label).toBe('Home');
 	});
 
+	it('writes over a customer’s saved address only with the copy it was opened from', () => {
+		const home = { ...indian, label: 'Home' };
+		expect(CustomerAddressReplace.safeParse(home).success).toBe(false);
+		for (const expectedUpdatedAt of ['2026-12-31T10:00:00.000Z', null])
+			expect(CustomerAddressReplace.parse({ ...home, expectedUpdatedAt })).toMatchObject({ expectedUpdatedAt });
+	});
+
 	it('refuses letters other than English in the delivery details', () => {
 		expect(() => PostalAddressInput.parse({ ...indian, city: 'কলকাতা' })).toThrow();
 	});
@@ -219,6 +228,32 @@ describe('businesses', () => {
 			{ name: 'B', isAccounts: true },
 		];
 		expect(BusinessWrite.safeParse({ ...base, contacts: two }).success).toBe(false);
+	});
+
+	it('takes the standing and the set-off setting with the business, and refuses each at its own box', () => {
+		const standing = { standing: 'blocked', reason: 'Two bills late' };
+		const setOff = { mode: 'agreement', reference: 'STS/1', signedOn: '2026-04-01', mediaId: 'med_1' };
+		expect(BusinessWrite.parse({ ...base, standing, setOff })).toMatchObject({
+			standing,
+			setOff: { ...setOff, validUntil: null },
+		});
+		expect(BusinessWrite.parse(base)).not.toHaveProperty('setOff');
+		const wrong = { standing: { ...standing, reason: ' ' }, setOff: { ...setOff, reference: '' } };
+		const refused = BusinessWrite.safeParse({ ...base, ...wrong }).error?.issues;
+		expect(refused?.map(({ path }) => path.join('.'))).toEqual(['standing.reason', 'setOff.reference']);
+	});
+
+	it('takes the addresses typed with a new business only, keeping the rules of every other save', () => {
+		const mobile = { countryCallingCode: '91', number: '9830012345' };
+		const address = { fullName: 'Nila Roy', line1: '4 Sample Lane', city: 'Kolkata', state: 'West Bengal' };
+		const shop = { ...address, label: 'Shop', postalCode: '700016', countryCode: 'IN', mobile };
+		const { addresses } = BusinessCreate.parse({ ...base, addresses: [shop] });
+		expect(addresses).toEqual([expect.objectContaining({ label: 'Shop', isDefault: false })]);
+		expect(BusinessWrite.parse({ ...base, addresses: [shop] })).not.toHaveProperty('addresses');
+		const wrong = { ...base, customer: null, addresses: [{ ...shop, line1: '' }] };
+		const refused = BusinessCreate.safeParse(wrong).error?.issues.map(({ path }) => path.join('.'));
+		expect(refused).toContain('addresses.0.line1');
+		expect(BusinessCreate.safeParse({ ...base, customer: null }).success).toBe(false);
 	});
 
 	it('records a one-off set-off only with its own signed copy', () => {

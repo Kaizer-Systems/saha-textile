@@ -1,13 +1,17 @@
 import { randomUUID } from 'node:crypto';
 
-import { Body, Controller, Get, Header, Inject, Optional, Param, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, Get, Header, HttpCode, Inject, Optional, Param, Post, Put, Query } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
 	AssetFirstMonthWrite,
 	BooksStartConfirm,
+	CompanyNamesOverTime,
+	CompanyNamesUndo,
 	CompanyProfileSave,
 	FeatureSwitchesSave,
+	GstRegistrationUpdate,
 	GstRegistrationWrite,
+	RegistrationChecksQuery,
 	TurnoverQuery,
 	YearTurnoverWrite,
 } from '@saha-textile/contracts';
@@ -15,13 +19,15 @@ import { type FeatureUsePort, istDay } from '@saha-textile/core-domain';
 
 import { Principal } from '../auth/ownership';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
+import { Returns } from '../common/returns.decorator';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { FEATURE_USE } from '../infra/tokens';
 import { API_TAGS } from '../openapi-tags';
 import { CompanyService } from './company.service';
 import { NotPlaceBound } from '../locations/place.decorator';
 
-const canEdit = (principal: AuthenticatedPrincipal | undefined): boolean =>
+/** Who may change the company's own details, registrations and features. */
+export const canEdit = (principal: AuthenticatedPrincipal | undefined): boolean =>
 	!!principal?.permissions.includes('company.edit');
 const actor = (principal: AuthenticatedPrincipal | undefined): string | null => principal?.userId ?? null;
 /** A new GSTIN's id; a save over an existing one keeps its own. */
@@ -49,8 +55,8 @@ export class CompanyController {
 
 	@Get()
 	@Header('Cache-Control', 'no-store')
-	// Settings › Company reads it, and so do the books' own pages (the chart of accounts, Year close, Accounts
-	// templates and Convert): See the books, or Change accounts templates, is enough to read it.
+	// Settings › Company reads it, and so do the books' own pages (the chart of accounts, Year close and Accounts
+	// templates): See the books, or Change accounts templates, is enough to read it.
 	@RequirePermissions(['setting.index', 'accounts.index', 'accounts_template.edit'])
 	@ApiOperation({ operationId: 'getCompanyProfile', summary: 'The kind of business, its numbers and its owners' })
 	profile() {
@@ -64,7 +70,37 @@ export class CompanyController {
 		@Body(new ZodValidationPipe(CompanyProfileSave)) body: CompanyProfileSave,
 		@Principal() principal: AuthenticatedPrincipal | undefined,
 	) {
-		return this.company.saveProfile(body.profile, actor(principal), canEdit(principal), body.expectedUpdatedAt);
+		return this.company.saveProfile(
+			body.profile,
+			actor(principal),
+			canEdit(principal),
+			body.expectedUpdatedAt,
+			body.change,
+		);
+	}
+
+	@Get('names')
+	@Header('Cache-Control', 'no-store')
+	@RequirePermissions('setting.index')
+	@Returns(CompanyNamesOverTime)
+	@ApiOperation({
+		operationId: 'getCompanyNames',
+		summary: 'The earlier names, and one that holds from a day to come',
+	})
+	names() {
+		return this.company.namesOverTime();
+	}
+
+	@Post('names/:rowId/undo')
+	@HttpCode(200)
+	@RequirePermissions('setting.index')
+	@ApiOperation({ operationId: 'undoCompanyNames', summary: 'Take back names whose day hasn’t come' })
+	undoNames(
+		@Param('rowId') rowId: string,
+		@Body(new ZodValidationPipe(CompanyNamesUndo)) body: CompanyNamesUndo,
+		@Principal() principal: AuthenticatedPrincipal | undefined,
+	) {
+		return this.company.undoNames(rowId, actor(principal), canEdit(principal), body.expectedUpdatedAt);
 	}
 
 	@Get('books-start')
@@ -144,6 +180,17 @@ export class CompanyController {
 		return this.company.registrations();
 	}
 
+	@Get('registration-checks')
+	@Header('Cache-Control', 'no-store')
+	@RequirePermissions('setting.index')
+	@ApiOperation({
+		operationId: 'getRegistrationChecks',
+		summary: 'What a turnover sets for a GST registration on a day, by the installed limits',
+	})
+	registrationChecks(@Query(new ZodValidationPipe(RegistrationChecksQuery)) query: RegistrationChecksQuery) {
+		return this.company.registrationChecks(query);
+	}
+
 	@Post('registrations')
 	@RequirePermissions('setting.index')
 	@ApiOperation({ operationId: 'addGstRegistration', summary: 'Add a GSTIN' })
@@ -162,10 +209,12 @@ export class CompanyController {
 	})
 	saveRegistration(
 		@Param('id') id: string,
-		@Body(new ZodValidationPipe(GstRegistrationWrite)) body: GstRegistrationWrite,
+		@Body(new ZodValidationPipe(GstRegistrationUpdate)) body: GstRegistrationUpdate,
 		@Principal() principal: AuthenticatedPrincipal | undefined,
 	) {
-		return this.company.saveRegistration(id, body, canEdit(principal), () => id, actor(principal));
+		const { expectedUpdatedAt, ...write } = body;
+		const by = actor(principal);
+		return this.company.saveRegistration(id, write, canEdit(principal), () => id, by, expectedUpdatedAt);
 	}
 
 	@Get('features')

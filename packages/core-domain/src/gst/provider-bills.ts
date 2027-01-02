@@ -33,7 +33,7 @@ export function feeInvoiceBill(invoice: FeeInvoice, owed: ExpenseBill | null): B
 	const own = feeInvoiceOwnTax(invoice);
 	const bill = owed?.status === 'posted' ? expenseBill(owed) : null;
 	const tax = eachHead((head) => own[head] + (bill?.[head] ?? 0));
-	if (!anyHead(tax)) return null;
+	if (!anyHead(tax) && !bill?.blocked) return null;
 	return {
 		entryId: invoice.id,
 		entryNumber: bill?.entryNumber ?? '',
@@ -47,6 +47,7 @@ export function feeInvoiceBill(invoice: FeeInvoice, owed: ExpenseBill | null): B
 				.filter((line) => line.how !== 'toBePaid')
 				.reduce((sum, line) => sum + paise(line.taxableINR), 0) + (bill?.taxable ?? 0),
 		...tax,
+		...(bill?.blocked ? { blocked: bill.blocked } : {}),
 	};
 }
 
@@ -73,13 +74,14 @@ export function feeInvoiceUnpaid(
 }
 
 /**
- * A bill paid from petty cash whose GST was claimed: it names our GSTIN, and its tax went to the input tax ledgers.
- * Null for one with no GST bill, or whose tax stayed in the expense. One paid before the question was asked claimed it.
- * What it bought was received when it was paid for.
+ * A bill paid from petty cash that names our GSTIN: its tax went to the input tax ledgers, or stayed in the expense as
+ * never credit (s.17(5)). Null for one with no GST bill, or whose bill doesn't name us: its supplier reports it to nobody.
+ * One paid before the question was asked claimed it. What it bought was received when it was paid for.
  */
 export function pettyBill(expense: Pick<PettyExpense, 'id' | 'number' | 'date' | 'gst'>): BooksBill | null {
 	const gst = expense.gst;
-	if (!gst || gst.credit === 'blocked') return null;
+	const blocked = gst?.credit === 'blocked';
+	if (!gst || (blocked && !gst.showsOurGstin)) return null;
 	const tax = { igst: gst.igstPaise, cgst: gst.cgstPaise, sgst: gst.sgstPaise };
 	if (!anyHead(tax)) return null;
 	return {
@@ -91,6 +93,6 @@ export function pettyBill(expense: Pick<PettyExpense, 'id' | 'number' | 'date' |
 		billDate: gst.billDate,
 		creditFrom: creditFromDay(gst.billDate, expense.date),
 		taxable: gst.taxablePaise,
-		...tax,
+		...(blocked ? { ...nilHeads(), blocked: tax } : tax),
 	};
 }

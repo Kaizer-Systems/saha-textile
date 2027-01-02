@@ -3,7 +3,7 @@ title: Count and move stock
 description: Count what is on the shelves and post the differences, write off or add pieces with a reason, hold and release pieces, and move stock between locations with a request, a dispatch and a receipt.
 status: implemented
 audience: [beginner, operator]
-last_verified: '2026-12-26'
+last_verified: '2027-01-02'
 search_keywords: stock count blind count count sheet differences recount post count correction adjust stock write off add to stock held stock release approve write-offs approvals transfer request stock send stock dispatch seal number receive what arrived short damaged transfer back stock by location
 source_of_truth:
     - apps/admin/src/app/features/stock
@@ -64,23 +64,32 @@ The shop keeps selling during a count. The count remembers the stock at its star
 2. Print the count sheet with the printer icon if you count on paper first.
 3. For each item, press **Scan a label**, or find it by SKU or name, and type **How many on the shelf?** Fabric is typed in metres. Add a note where something needs explaining. An item may carry two lines under its SKU: "1 being checked for an order: count them too" (the piece is off its shelf at the checking table, and still ours) and "2 sold and waiting to ship: leave them out" (the pieces are packed for a buyer and belong to the buyer).
 4. Press **Save … counts** as you go. Items you have not reached are listed under **Not counted yet**.
-5. When every item is counted, press **Done counting**. The count moves to **To review**.
+5. When the rest of the shelves are empty, press **None found for the rest**. Every item not counted yet that the books hold nothing of is counted as nought in your name; an item with stock in the books still has to be counted. The button shows while there is such an item.
+6. When every item is counted, press **Done counting**. The count moves to **To review**. Figures you have typed but not saved are saved first. If they can't be saved, the page says why, and the count stays open with your figures. With items not counted it says how many, and asks why: their stock stays as the books have it. A year-end count needs the reason; on any other count you may leave it empty.
 
 ### Review and post
 
-1. Open the count. It says how many SKUs match and how many differ, and lists each item with **At start**, **Sold during**, **Expected**, **Counted**, **Difference** and the counter's note. A shortage is shown in red and a surplus in green; the totals show **Missing**, **Found** and **Net**.
+1. Open the count. It says how many SKUs match and how many differ, and, when some were not counted, how many were and were not, with the reason given, and lists each item with **At start**, **Sold during**, **Expected**, **Counted**, **Difference** and the counter's note. A shortage is shown in red and a surplus in green; the totals show **Missing**, **Found** and **Net**.
 2. For a difference that looks wrong, tick the **Count again** box on the line and press **Send back to recount …**. Those lines return to the counters, marked "Count again".
 3. When the differences are right, post the count:
     - with Approve write-offs, the button reads **Approve and post** and the differences apply at once;
     - without it, the button reads **Post for approval**. The count shows **Waiting for approval** until someone with the permission opens it, or its row in **Stock › Approvals**, and approves.
 
+A count taken in the first days after the financial year ended asks, before it posts, which year its differences belong to: the closing year, dated its last day as a year-end adjustment, or the new year, dated the day they are posted. The usual choice is picked; the other one needs a reason.
+
 Each difference posts as a count correction with the counter's note, and the count's status becomes **Posted**.
 
 A line may say that pieces left or came into stock after it was counted. They are not part of the difference: they tell you why the shelf holds another figure at that moment.
 
+### Count items again
+
+**Stock › Stock counts** shows **Items to count again** on top when goods came before a count that didn't see them and their bill was entered after it. Each item names the bill and the count. Press **Count them**: a new count opens with those items and their location filled in. Post it as any other count; the items it counted leave the list.
+
+A count's own page says, under an item it had found over, when those pieces came with a bill entered later. They are counted once, and the count's gain on them is turned back.
+
 ### Reverse a posted count
 
-A count posted by mistake can be reversed by a super admin (the Administrator role). Open the count, press **Reverse** and give the reason. Every piece the count took out goes back at its own cost, every piece it added comes out, and its entries in the books are reversed. The count stays in the list, marked **Reversed**, and the reversal has a row of its own in **Stock › Approvals**. If pieces the count added have been sold or kept for orders since, it cannot be reversed: take a new count.
+A count posted by mistake can be reversed by a super admin (the Administrator role). Open the count, press **Reverse** and give the reason. Every piece the count took out goes back at its own cost, every piece it added comes out, and its entries in the books are reversed. The count stays in the list, marked **Reversed**, and the reversal has a row of its own in **Stock › Approvals**. If pieces the count added have been sold or kept for orders since, it cannot be reversed: take a new count. Pieces whose bill was entered after the count belong to that bill, and stay in stock.
 
 ## Write off, add or hold pieces
 
@@ -144,7 +153,7 @@ A person who may send and receive transfers presses **Send stock** on **Stock �
 1. Open the request from **Stock › Transfers**.
 2. Press **Approve**. The pieces are kept for the transfer, so nobody else can sell them. Or press **Reject** and give a reason.
 3. Under **Before it leaves**, tick or scan every piece as it is packed, and fill in the **Seal number**, the number of **Boxes**, a **Photo of the sealed boxes** and the **Vehicle or courier**. Press **Save** as you go.
-4. When the consignment's value needs an e-way bill, make it on the government's e-way bill portal and type the **E-way bill** number, **E-way bill made on** and **Valid until** as the portal prints them. Add the portal's PDF for the driver if you have it.
+4. When the consignment's value needs an e-way bill, make it on the government's e-way bill portal and type the **E-way bill** number. Pick **E-way bill made on** and **Valid until** as the portal prints them. Add the portal's PDF for the driver if you have it.
 5. Press **Dispatch**. While it is off, **Why Dispatch is off** lists what is missing.
 
 On dispatch the pieces leave the sender's stock and the transfer is **In transit**. Between two locations under one GSTIN the move goes on a delivery challan, at cost and with no tax. Between two GSTINs it goes on a branch invoice with its GST. The papers print from the transfer's **Documents** card.

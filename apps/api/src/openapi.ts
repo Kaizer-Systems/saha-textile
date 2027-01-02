@@ -1,6 +1,8 @@
 import { type INestApplication } from '@nestjs/common';
 import { DocumentBuilder, type OpenAPIObject, SwaggerModule } from '@nestjs/swagger';
+import { ONCE_KEY_HEADER } from '@saha-textile/contracts';
 
+import { ADDS_ONCE_KEY } from './common/once/adds-once.decorator';
 import { accessBadges, accessSecurity, ADMIN_SESSION_SCHEME, routeAccess, SHOP_SESSION_SCHEME } from './openapi-access';
 import { type RouteHandler, routeHandlers, routeShapes, type RouteShapes } from './openapi-routes';
 import { type JsonSchema, SchemaBook } from './openapi-shapes';
@@ -149,6 +151,21 @@ function describeRequest(book: SchemaBook, { path, operation, shapes }: Found): 
 	return Boolean(body) || shapes.query.length > 0 || shapes.params.length > 0;
 }
 
+/** The once-only key a route that adds something asks for (`@AddsOnce`): no contract names it, as it is no part of the body. */
+function describeOnceKey({ operation, route }: Found): void {
+	if (!Reflect.getMetadata(ADDS_ONCE_KEY, route.handler)) return;
+	mergeParameters(operation, [
+		{
+			name: ONCE_KEY_HEADER,
+			in: 'header',
+			required: true,
+			description:
+				'A new UUID in double quotes for each save, the same one when that save is sent again: it then adds nothing and answers as the first time.',
+			schema: { type: 'string' },
+		},
+	]);
+}
+
 /** The answer's shape, from `@Returns`, under its success status. */
 function describeResponse(book: SchemaBook, { operation, shapes }: Found): boolean {
 	if (!shapes.returns) return false;
@@ -175,6 +192,7 @@ function describeResponse(book: SchemaBook, { operation, shapes }: Found): boole
  *
  * - each request from the contract its `ZodValidationPipe` checks, and each answer a route names
  *   with `@Returns`;
+ * - the once-only key a route that adds something asks for (`@AddsOnce`);
  * - each operation's access (sign-in, audience, permissions) as its security requirement, as
  *   badges Scalar shows by the title, and as `x-saha-textile-access`;
  * - the tags grouped by area (`x-tagGroups`), with the title each tag shows.
@@ -192,6 +210,7 @@ export function completeDocument(app: INestApplication, document: OpenAPIObject)
 	for (const entry of operations) {
 		if (describeRequest(book, entry)) coverage.requestShapes += 1;
 		if (entry.shapes.uncheckedBody) coverage.uncheckedBodies += 1;
+		describeOnceKey(entry);
 		if (describeResponse(book, entry)) coverage.responseShapes += 1;
 		const access = routeAccess(entry.route, entry.method);
 		entry.operation.security = accessSecurity(access);

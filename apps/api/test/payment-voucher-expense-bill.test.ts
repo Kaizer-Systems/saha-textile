@@ -168,6 +168,7 @@ describe('cancelling an expense bill’s payment voucher (EB2)', () => {
 			'pv_11',
 			[{ field: 'status', before: 'paid', after: 'cancelled' }],
 			{ reason: 'Paid twice' },
+			{ session: 'tx' },
 		);
 	});
 
@@ -208,10 +209,13 @@ describe('cancelling an expense bill’s payment voucher (EB2)', () => {
 });
 
 describe('a cancelled voucher’s TDS (B2)', () => {
+	/** Kept with the deduction: a quarter whose return was filed lists it for the correction, with who undid it and why. */
+	const UNDONE = { at, by: 'adm_owner', reason: 'Paid twice' };
+
 	it('takes an expense bill’s deduction back, and owes the bill what was paid and deducted', async () => {
 		const { service, tds, expenseBills } = build({ tds: true, voucher: voucher({ tdsINR: 1_000 }) });
 		await cancel(service);
-		expect(tds.reverse).toHaveBeenCalledWith('expenseBillPayment', 'pv_11', { session: 'tx' });
+		expect(tds.reverse).toHaveBeenCalledWith('expenseBillPayment', 'pv_11', UNDONE, { session: 'tx' });
 		expect(expenseBills.save.mock.calls[0]?.[0]).toMatchObject({ paidINR: 9_000 });
 	});
 
@@ -232,7 +236,7 @@ describe('a cancelled voucher’s TDS (B2)', () => {
 			}),
 		});
 		await cancel(service);
-		expect(tds.reverse).toHaveBeenCalledWith('selfInvoicePayment', 'pv_11', { session: 'tx' });
+		expect(tds.reverse).toHaveBeenCalledWith('selfInvoicePayment', 'pv_11', UNDONE, { session: 'tx' });
 		expect(invoices.save).toHaveBeenCalledWith(
 			expect.objectContaining({ paidINR: 0, paymentVouchers: [], updatedBy: 'adm_owner' }),
 			2,

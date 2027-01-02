@@ -1,6 +1,6 @@
 <app-page-wrapper
 	[gridClass]="'col-sm-12'"
-	[title]="entry() ? 'edit_purchase_entry' : 'new_purchase_entry'"
+	[title]="isNew ? 'new_purchase_entry' : 'edit_purchase_entry'"
 >
 	<div
 		button
@@ -9,6 +9,7 @@
 		<button
 			type="button"
 			class="btn btn-outline d-flex align-items-center"
+			[disabled]="opened.waiting()"
 			(click)="importLines()"
 		>
 			<i class="ri-file-upload-line me-1"></i>
@@ -32,7 +33,11 @@
 			</a>
 		</div>
 	</div>
-	}
+	} @if (opened.missing()) {
+	<app-record-missing />
+	} @else if (opened.failed()) {
+	<app-read-failed (again)="opened.again()" />
+	} @else {
 	<div class="theme-form theme-form-2 mega-form">
 		<div class="row">
 			<div class="col-xl-6">
@@ -149,18 +154,16 @@
 					<app-date-box
 						boxId="pe_bill_date"
 						field="purchase.billDate"
-						[refused]="!!dates().refusal || !!fieldErrors()['billDate']"
+						[refused]="!!fieldErrors()['billDate']"
 						[record]="entry()?.id"
 						[required]="true"
 						[filled]="isNew"
 						[value]="billDate()"
 						(valueChange)="billDate.set($event); changed()"
 					/>
-					@if (dates().refusal; as refusal) {
-					<div class="invalid-feedback d-block">{{ refusal.key | transloco: refusal.params }}</div>
-					} @if (fieldErrors()['billDate']; as problem) {
+					@if (fieldErrors()['billDate']; as problem) {
 					<div class="invalid-feedback d-block">{{ problem }}</div>
-					} @for (warning of dates().warnings; track warning) {
+					} @for (warning of dateWarnings(); track warning) {
 					<p class="help-text text-warning">
 						<i class="ri-error-warning-line"></i>
 						{{ warning | transloco }}
@@ -185,7 +188,12 @@
 						(valueChange)="goodsReceivedOn.set($event); changed()"
 					/>
 					<p class="help-text">{{ 'pe_received_help' | transloco }}</p>
-					@if (fieldErrors()['goodsReceivedOn']; as problem) {
+					@if (twoPlaces(); as places) {
+					<app-two-places
+						id="pe_two_places"
+						[places]="places"
+					/>
+					} @if (fieldErrors()['goodsReceivedOn']; as problem) {
 					<div class="invalid-feedback d-block">{{ problem }}</div>
 					}
 				</app-form-fields>
@@ -652,7 +660,7 @@
 			type="button"
 			class="btn btn-outline"
 			id="pe_save"
-			[disabled]="saving()"
+			[disabled]="saving() || opened.waiting()"
 			(click)="save()"
 		>
 			{{ 'save_draft' | transloco }}
@@ -662,11 +670,12 @@
 			type="button"
 			class="btn btn-theme"
 			id="pe_check_goods"
-			[disabled]="!!checkBlock() || saving()"
+			[disabled]="!!checkBlock() || saving() || opened.waiting()"
 			[title]="blockText()"
 			(click)="checkGoods()"
 		>
 			{{ 'check_goods' | transloco }}
 		</button>
 	</div>
+	}
 </app-page-wrapper>

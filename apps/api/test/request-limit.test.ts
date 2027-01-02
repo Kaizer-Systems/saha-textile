@@ -166,6 +166,24 @@ describe('the general request limit', () => {
 		expect(call(options.errorResponseBuilder, {})).toBeInstanceOf(HttpException);
 	});
 
+	it('lets the shop’s page server draw 60 pages in a minute from its one address, and counts what lies beside its reads', async () => {
+		const app = Fastify();
+		apps.push(app);
+		await app.register(rateLimit, requestLimitOptions(config({ RATE_LIMIT_MAX: '100' })));
+		const reads = ['/storefront/brand', '/currency', '/storefront/pages/home/layout', '/catalog/home'];
+		for (const path of [...reads, '/geo/countries']) app.get(path, async () => ({ ok: true }));
+		await app.ready();
+		const ask = async (url: string) =>
+			(await app.inject({ method: 'GET', url, remoteAddress: '172.30.0.9' })).statusCode;
+		const answers = new Set<number>();
+		for (let page = 0; page < 60; page += 1) for (const url of reads) answers.add(await ask(url));
+		expect([...answers]).toEqual([200]);
+		// None of it used the address's share: another read still has all of it, and no more.
+		for (let call = 0; call < 100; call += 1) expect(await ask('/geo/countries')).toBe(200);
+		expect(await ask('/geo/countries')).toBe(429);
+		expect(await ask('/storefront/brand')).toBe(200);
+	});
+
 	describe('the servers’ own calls', () => {
 		const KEY = 'k'.repeat(64);
 		const CONSOLE_KEY = 'c'.repeat(64);

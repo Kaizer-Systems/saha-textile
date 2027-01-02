@@ -179,7 +179,10 @@ export class AccountsStore {
 	}
 
 	remove(id: string): void {
-		this.store.db().prepare('DELETE FROM accounts WHERE id = ?').run(id);
-		noteRemoved(this.store.db(), id);
+		const db = this.store.db();
+		this.store.step(() => {
+			db.prepare('DELETE FROM accounts WHERE id = ?').run(id);
+			noteRemoved(db, id);
+		});
 	}
 }

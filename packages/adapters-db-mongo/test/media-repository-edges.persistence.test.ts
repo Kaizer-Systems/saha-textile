@@ -54,27 +54,90 @@ describe.runIf(hasMongoEnv())('media assets: the remaining reads and writes (rs0
 		expect((await assets.addVersions({ assetId: M('photo'), add: [], retry: [] } as never))?.id).toBe(M('photo'));
 	});
 
-	it('clears a Replace in progress', async () => {
+	it('writes only the fields a step names, and only from the states it asks for', async () => {
+		await assets.create(
+			file('changed', { displayName: 'front.jpg', processing: { state: 'processing', attempts: 2 } }),
+		);
+		const before = await assets.findById(M('changed'));
+		expect(before?.text).toEqual({ alt: {}, title: {}, caption: {} });
+		const texts = await assets.change(M('changed'), {
+			slug: undefined,
+			text: { alt: { en: 'A red saree' }, title: undefined },
+		});
+		expect(texts).toMatchObject({ slug: before?.slug, processing: { state: 'processing', attempts: 2 } });
+		expect(texts?.text).toEqual({ alt: { en: 'A red saree' }, title: {}, caption: {} });
+		const at = '2026-11-20T00:00:00.000Z';
+		const ready = { processing: { state: 'ready' as const, processedAt: at }, width: 600 };
+		expect(await assets.change(M('changed'), ready, ['queued'])).toBeNull();
+		expect((await assets.findById(M('changed')))?.width).toBeNull();
+		await assets.change(M('changed'), ready, ['queued', 'processing']);
+		expect(await assets.findById(M('changed'))).toMatchObject({
+			width: 600,
+			displayName: 'front.jpg',
+			processing: { state: 'ready', attempts: 2, processedAt: at },
+			text: { alt: { en: 'A red saree' } },
+		});
+		expect(await assets.change(M('gone'), { width: 1 })).toBeNull();
+	});
+
+	it('clears a Replace with its new photo’s file put among those to delete, and never the photo’s own original', async () => {
+		const replacing = (key: string, reason: 'replace' | 'focal') => ({
+			key,
+			contentType: 'image/jpeg',
+			byteSize: 1,
+			width: 1,
+			height: 1,
+			sha256: null,
+			phase: 'failed' as const,
+			reason,
+			made: 0,
+			total: 0,
+			error: 'worker_stopped',
+			startedAt: '2026-11-20T00:00:00.000Z',
+			by: null,
+		});
+		const earlier = {
+			keys: ['a.webp'],
+			bytes: 5,
+			deleteAfter: '2999-01-01T00:00:00.000Z',
+			reason: 'focal' as const,
+		};
 		await assets.create(
 			file('replacing', {
-				replacing: {
-					key: 'media/x/original-2.jpg',
-					contentType: 'image/jpeg',
-					byteSize: 1,
-					width: 1,
-					height: 1,
-					sha256: null,
-					phase: 'queued',
-					reason: 'replace',
-					made: 0,
-					total: 0,
-					error: null,
-					startedAt: '2026-11-20T00:00:00.000Z',
-					by: null,
-				},
+				originalStorageKey: 'media/x/original-1.jpg',
+				keptFiles: [earlier],
+				replacing: replacing('media/x/original-2.jpg', 'replace'),
 			}),
 		);
-		expect((await assets.moveReplace(M('replacing'), ['queued'], null))?.replacing).toBeNull();
+		const cleared = await assets.moveReplace(M('replacing'), ['failed'], null);
+		expect(cleared?.replacing).toBeNull();
+		expect(cleared?.originalStorageKey).toBe('media/x/original-1.jpg');
+		expect(cleared?.keptFiles).toEqual([
+			earlier,
+			{ keys: ['media/x/original-2.jpg'], bytes: 0, deleteAfter: expect.any(String), reason: 'replace' },
+		]);
+		// Due at once, and found by the daily sweep when nobody deletes it before.
+		const due = await assets.listKeptDue(new Date().toISOString(), 10);
+		expect(due.map((row) => row.id)).toContain(M('replacing'));
+		// A second time there is nothing to clear, and nothing is added.
+		expect(await assets.moveReplace(M('replacing'), ['failed'], null)).toBeNull();
+		expect((await assets.findById(M('replacing')))?.keptFiles).toHaveLength(2);
+
+		await assets.create(
+			file('focal', {
+				originalStorageKey: 'media/y/original.jpg',
+				replacing: replacing('media/y/original.jpg', 'focal'),
+			}),
+		);
+		const focal = await assets.moveReplace(M('focal'), ['failed'], null);
+		expect(focal?.replacing).toBeNull();
+		expect(focal?.keptFiles).toEqual([]);
+
+		// A record from before kept files, without an original.
+		await assets.create(file('bare', { replacing: replacing('media/z/original-2.jpg', 'replace') }));
+		await MediaAssetModel.updateOne({ _id: M('bare') }, { $unset: { keptFiles: 1, originalStorageKey: 1 } }).exec();
+		const bare = await assets.moveReplace(M('bare'), ['failed'], null);
+		expect(bare?.keptFiles).toMatchObject([{ keys: ['media/z/original-2.jpg'] }]);
 	});
 
 	it('browses with excluded ids, one-sided dates and newest first', async () => {
@@ -105,6 +168,17 @@ describe.runIf(hasMongoEnv())('media assets: the remaining reads and writes (rs0
 		expect(restored).toMatchObject({ folderId: null, trashedAt: null });
 		await assets.setTrashed([M('cut')], null, new Map(), new Map([[M('cut'), `${P}other`]]));
 		expect((await assets.listInFolders([`${P}other`])).map((row) => row.id)).toEqual([M('cut')]);
+	});
+
+	it('goes through the records by id, deleted ones too', async () => {
+		const page = await assets.listAfter(`med_${P}`, 2);
+		expect(page).toHaveLength(2);
+		const rest = await assets.listAfter(page[1]?.id as string, 500);
+		const all = await MediaAssetModel.find({ _id: { $gt: `med_${P}` } })
+			.sort({ _id: 1 })
+			.lean<Array<{ _id: string }>>()
+			.exec();
+		expect([...page, ...rest].map((asset) => asset.id)).toEqual(all.slice(0, 502).map((row) => row._id));
 	});
 
 	it('lists only media ids among stored references', async () => {

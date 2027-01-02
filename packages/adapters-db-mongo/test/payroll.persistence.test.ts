@@ -107,7 +107,11 @@ describe.skipIf(!hasMongoEnv())('payroll (integration, rs0)', () => {
 			expect(mine.map((e) => e.name)).toEqual(['Arun', 'Meera']);
 			const meera = mine[1] as Employee;
 			expect((await sealed.save({ ...meera, advanceDueINR: 5_000 }, 0)).version).toBe(1);
-			await tx.withTransaction((context) => sealed.save({ ...meera, advanceDueINR: 4_000 }, 1, context));
+			const inStep = await tx.withTransaction(async (context) => {
+				await sealed.save({ ...meera, advanceDueINR: 4_000 }, 1, context);
+				return sealed.get(meera.id, context);
+			});
+			expect(inStep).toMatchObject({ advanceDueINR: 4_000, version: 2 });
 			expect(await sealed.get('emp_dbtest_meera')).toMatchObject({
 				advanceDueINR: 4_000,
 				aadhaar: '123456789012',
@@ -225,7 +229,11 @@ describe.skipIf(!hasMongoEnv())('payroll (integration, rs0)', () => {
 
 		it('keeps runs, in a transaction or not, finds one by month and lists the newest month first', async () => {
 			await repo.save(run('jan', '2099-01'), null);
-			await tx.withTransaction((context) => repo.save(run('feb', '2099-02'), null, context));
+			const inStep = await tx.withTransaction(async (context) => {
+				await repo.save(run('feb', '2099-02'), null, context);
+				return repo.list(context);
+			});
+			expect(inStep.map((r) => r.month)).toContain('2099-02');
 			expect(await repo.get('2099-02')).toEqual(run('feb', '2099-02'));
 			expect(await repo.get('2099-03')).toBeNull();
 			const mine = (await repo.list()).filter((r) => r.id.startsWith('pay_dbtest_'));

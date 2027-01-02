@@ -1,4 +1,4 @@
-import type { Employee, ExpenseClaim, PayrollRow, PayrollRun } from '@saha-textile/contracts';
+import type { Employee, ExpenseClaim, PayrollRow, PayrollRun, PayslipFacts } from '@saha-textile/contracts';
 import {
 	type CommissionRunPlan,
 	SALES_COMMISSION_COUNTS_2026,
@@ -10,6 +10,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { BUILT_IN_PAYROLL_RULES, rulesOf } from '../src/payroll/payroll-rules.service';
 import { approvedRunAsking } from '../src/payroll/payroll.service';
 import { HEAD, NOW, countedBooks, memoryStores, payrollDesk, person, sheetOf, step } from './payroll-desk';
+import { STEP } from './steps';
 
 /**
  * A month's run beside everything it reads: Sales commission and staff claims paid with the salary, a login linked at
@@ -75,6 +76,49 @@ const amounts = (books: ReturnType<typeof countedBooks>, key: string) =>
 		l.locationId,
 		(l.debitPaise ?? 0) - (l.creditPaise ?? 0),
 	]);
+
+describe('a run with nobody on it', () => {
+	it('stays a draft: approved alone or with Publish it is refused, and it is prepared again once somebody is counted', async () => {
+		const { payroll, stores } = desk([ASHA], { counted: [] });
+		const empty = await payroll.prepare(MONTH, NOW);
+		expect(empty.rows).toEqual([]);
+		const approve = { to: 'approved', version: empty.version, bankLedgerId: null, paidOn: null } as const;
+		for (const how of [approve, { ...approve, publish: { keepFigures: [] } }])
+			await expect(payroll.step(MONTH, how, HEAD, NOW)).rejects.toMatchObject(refusal('payroll_wrong_step'));
+		expect(await stores.runs.get(MONTH)).toEqual(empty);
+		await stores.attendance.save(sheetOf(MONTH, [ASHA]), 0);
+		expect((await payroll.prepare(MONTH, NOW)).rows).toHaveLength(1);
+		expect((await step(payroll, MONTH, 'approved')).status).toBe('approved');
+	});
+
+	it('is never what a draft turns into on its way to the approval: with its people gone from the sheet it is prepared again', async () => {
+		const { payroll, stores, upTo } = desk([ASHA]);
+		const draft = await upTo('draft');
+		await stores.attendance.save(sheetOf(MONTH, []), 0);
+		await expect(step(payroll, MONTH, 'approved')).rejects.toMatchObject({
+			response: { message: 'payroll_prepare_again' },
+		});
+		expect(await stores.runs.get(MONTH)).toEqual(draft);
+	});
+});
+
+describe('a run that pays nobody anything', () => {
+	it('is posted, undone, posted again and marked paid without an entry, each payslip with its number', async () => {
+		const { payroll, stores, books } = desk();
+		await stores.attendance.save(sheetOf(MONTH, [ASHA, BINA], { emp_asha: 0, emp_bina: 0 }), 0);
+		expect((await payroll.prepare(MONTH, NOW)).rows.map((r) => r.netPaise)).toEqual([0, 0]);
+		await step(payroll, MONTH, 'approved');
+		const posted = await step(payroll, MONTH, 'posted');
+		expect(posted).toMatchObject({ status: 'posted', voucherId: null });
+		const undo = { reason: 'They worked', on: null, version: posted.version } as never;
+		expect((await payroll.undoPosting(MONTH, undo, HEAD, NOW)).status).toBe('approved');
+		await step(payroll, MONTH, 'posted');
+		const paid = await step(payroll, MONTH, 'paid');
+		expect(paid).toMatchObject({ status: 'paid', payVoucherId: null, paidOn: '2027-04-02' });
+		expect(paid.rows.map((r) => r.payslipNo)).toEqual(paid.rows.map((r) => `PS/${paid.id}:${r.employeeId}`));
+		expect(books.entries.size).toBe(0);
+	});
+});
 
 describe('Sales commission in a month’s run', () => {
 	const plan = (over: Partial<CommissionRunPlan> = {}): CommissionRunPlan => ({
@@ -266,6 +310,7 @@ describe('a login is one person’s', () => {
 				targetUserId: 'usr_new',
 				entityId: saved.id,
 			}),
+			STEP,
 		);
 	});
 });
@@ -518,5 +563,60 @@ describe('salaries paid to someone taken off the register', () => {
 		const paid = await step(payroll, MONTH, 'paid');
 		expect(paid.status).toBe('paid');
 		expect(paid.rows.every((row) => !!row.payslipNo)).toBe(true);
+	});
+
+	it('keep nothing of the person for the payslip when the record itself is gone', async () => {
+		const { payroll, stores, upTo } = desk();
+		const posted = await upTo('posted');
+		vi.spyOn(stores.employees, 'get').mockResolvedValue(null);
+		const paid = await step(payroll, MONTH, 'paid');
+		expect(paid.rows.map((row) => row.onPayslip)).toEqual(posted.rows.map((row) => row.onPayslip));
+	});
+});
+
+describe('what the run keeps for its payslips', () => {
+	it('is the salary and the post from its approval on, and the account from its payment on', async () => {
+		const { payroll, stores, upTo } = desk([
+			{ ...ASHA, designation: 'Sales', bankAccount: '50100012', ifsc: 'HDFC0000123' },
+		]);
+		const kept = async () => (await stores.runs.get(MONTH))?.rows[0]?.onPayslip;
+		await upTo('draft');
+		expect(await kept()).toBeUndefined();
+		await step(payroll, MONTH, 'approved');
+		const approved = await kept();
+		expect(approved).toMatchObject({
+			designation: 'Sales',
+			ratesPaise: { basic: ASHA.structure.basic * 100 },
+			workplace: 'Barasat warehouse',
+			leftOn: null,
+		});
+		expect(approved?.paidTo).toBeUndefined();
+		const asha = (await stores.employees.get(ASHA.id)) as Employee;
+		await stores.employees.save({ ...asha, designation: 'Manager', bankAccount: '999911112222' }, asha.version);
+		await step(payroll, MONTH, 'posted');
+		await step(payroll, MONTH, 'paid');
+		expect(await kept()).toEqual({ ...approved, paidTo: { account: 'XXXXXXXX2222', ifsc: 'HDFC0000123' } });
+	});
+
+	it('takes the workplace and the leaving date at its payment, when it was approved before they were kept', async () => {
+		const { payroll, stores, upTo } = desk([{ ...ASHA, designation: 'Sales', department: 'Sarees' }]);
+		const { rows, ...posted } = await upTo('posted');
+		const [row, ...others] = rows as [PayrollRow, ...PayrollRow[]];
+		const { workplace, leftOn, ...before } = row.onPayslip as PayslipFacts;
+		expect([workplace, leftOn]).toEqual(['Barasat warehouse', null]);
+		await stores.runs.save({ ...posted, rows: [{ ...row, onPayslip: before }, ...others] }, posted.version);
+		const asha = (await stores.employees.get(ASHA.id)) as Employee;
+		const raised = { ...asha.structure, basic: asha.structure.basic + 5_000 };
+		const since = { designation: 'Manager', department: 'Silk', structure: raised, leftOn: `${MONTH}-28` };
+		await stores.employees.save({ ...asha, ...since }, asha.version);
+		const paid = await step(payroll, MONTH, 'paid');
+		expect(paid.rows[0]?.onPayslip).toEqual({
+			...before,
+			workplace: 'Barasat warehouse',
+			leftOn: `${MONTH}-28`,
+			paidTo: null,
+		});
+		expect(before).toMatchObject({ designation: 'Sales', department: 'Sarees' });
+		expect(before.ratesPaise['basic']).toBe(ASHA.structure.basic * 100);
 	});
 });

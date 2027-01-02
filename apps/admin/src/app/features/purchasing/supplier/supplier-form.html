@@ -1,4 +1,21 @@
 <app-page-wrapper [title]="id() ? 'edit_supplier' : 'add_supplier'">
+	@if (opened.missing()) {
+	<app-record-missing />
+	} @else if (opened.failed()) {
+	<app-read-failed (again)="load()" />
+	} @else { @if (savedFirst(); as first) {
+	<div
+		class="alert alert-warning d-flex align-items-start gap-2"
+		role="alert"
+		id="supplier_saved_first"
+	>
+		<i
+			class="ri-error-warning-line"
+			aria-hidden="true"
+		></i>
+		<span>{{ first }}</span>
+	</div>
+	}
 	<form
 		class="theme-form theme-form-2 mega-form"
 		[formGroup]="form"
@@ -532,4 +549,5 @@
 			</button>
 		</div>
 	</form>
+	}
 </app-page-wrapper>

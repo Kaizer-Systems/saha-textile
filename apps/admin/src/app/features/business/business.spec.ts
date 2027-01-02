@@ -23,6 +23,7 @@ import { statementCsv } from './business-page';
 import { BusinessReceiptPopup, oldestFirst } from './business-receipt-popup';
 import { standingAgreement } from './business-setoff-popup';
 import { BusinessStandingPopup } from './business-standing-popup';
+import { customerTdsSections } from './customer-tds.testing';
 
 import type { Business, BusinessListRow } from '@saha-textile/contracts';
 
@@ -120,7 +121,7 @@ describe('businesses list (bz01)', () => {
 describe('business form (bz02)', () => {
 	function form(permissions: string[] = ['business.assign', 'business.credit']) {
 		const gateway = {
-			save: vi.fn((_id: string | null, body: unknown) => of({ id: 'biz_9', ...(body as object) })),
+			create: vi.fn((body: object) => of({ id: 'biz_9', ...body })),
 			setStanding: vi.fn(),
 		};
 		const router = { navigate: vi.fn() };
@@ -134,7 +135,14 @@ describe('business form (bz02)', () => {
 					useValue: { states: () => of([{ code: '19', name: 'West Bengal' }]), checkGstin: () => of(null) },
 				},
 				{ provide: NotificationService, useValue: { showSuccess: vi.fn(), showError: vi.fn() } },
-				{ provide: TranslocoService, useValue: { translate: (key: string) => key, getActiveLang: () => 'en' } },
+				{
+					provide: TranslocoService,
+					useValue: {
+						translate: (key: string) => key,
+						getActiveLang: () => 'en',
+						selectTranslation: () => of({}),
+					},
+				},
 				{ provide: QueryClient, useValue: { invalidateQueries: vi.fn() } },
 				{ provide: NgbModal, useValue: { open: vi.fn() } },
 				{ provide: AuthStore, useValue: { permissions: () => permissions } },
@@ -165,8 +173,7 @@ describe('business form (bz02)', () => {
 		page.contacts.at(0).patchValue({ name: 'Sumita Bose', email: 'accounts@example.test', mobile: '9830055667' });
 		expect(page.canSave()).toBe(true);
 		await page.save();
-		expect(gateway.save).toHaveBeenCalledWith(
-			null,
+		expect(gateway.create).toHaveBeenCalledWith(
 			expect.objectContaining({
 				customer: { zoneId: 'zone_w', creditLimitINR: 200_000, creditDays: 30 },
 				supplier: null,
@@ -273,6 +280,7 @@ describe('record a receipt (bz06)', () => {
 				{ provide: BusinessesGateway, useValue: gateway },
 				{ provide: NgbActiveModal, useValue: modal },
 				{ provide: TranslocoService, useValue: { translate: (key: string) => key } },
+				customerTdsSections(),
 			],
 		});
 		TestBed.overrideComponent(BusinessReceiptPopup, { set: { imports: [], template: '' } });

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { EnteredINR, FormKey, Id, IsoDateTime } from './common';
+import { DetailChange } from './dated-details';
 import { DocumentUndo, DocumentUndone, YearMonth } from './ledger';
 import { BiometricColumns } from './locations';
 import { CashOverLimit, CashOverLimitPick, IsoDate } from './purchasing';
@@ -209,6 +210,10 @@ export const EmployeeDayRules = z.object({
 	youngest: z.array(WorkingAge),
 	/** From the youngest age to this one a person is an adolescent, whose own rules apply. */
 	adult: z.array(WorkingAge),
+	/** The age at which somebody stops being a member of the pension scheme (EPS). */
+	pensionUntil: z.array(WorkingAge),
+	/** The age up to which somebody who puts the pension off may go on paying into the scheme. */
+	pensionPutOffUntil: z.array(WorkingAge),
 	own: z.number().int().nullable(),
 });
 export type EmployeeDayRules = z.infer<typeof EmployeeDayRules>;
@@ -263,6 +268,13 @@ export const EmployeeWrite = z.object({
 	bankAccount: z.string().trim().max(20).default(''),
 	ifsc: z.string().trim().toUpperCase().max(11).default(''),
 	pfOn: z.boolean().default(true),
+	/**
+	 * Whether somebody in PF is also in the pension scheme (EPS), as nearly everybody has to be; absent on a record saved
+	 * before it was asked, which reads as in it. With false the whole employer's share goes to their PF.
+	 */
+	inPensionScheme: z.boolean().optional(),
+	/** Somebody past the scheme's age who has put the pension off and goes on paying into the scheme. */
+	pensionPutOff: z.boolean().optional(),
 	esiOn: z.boolean().default(true),
 	structure: SalaryStructureWrite,
 	/** Brief 26 SR1: the structure template the pay is split by, and the yearly CTC when it is built from one. */
@@ -346,7 +358,11 @@ export const EmployeeView = Employee.extend({
 });
 export type EmployeeView = z.infer<typeof EmployeeView>;
 
-export const EmployeeEdit = EmployeeWrite.extend({ version: z.number().int().nonnegative() });
+export const EmployeeEdit = EmployeeWrite.extend({
+	version: z.number().int().nonnegative(),
+	/** What kind of change a new name is; asked when payslips carry the old one. */
+	change: DetailChange.nullable().optional(),
+});
 export type EmployeeEdit = z.infer<typeof EmployeeEdit>;
 
 /**
@@ -502,6 +518,10 @@ export const DayChange = z.object({
 });
 export type DayChange = z.infer<typeof DayChange>;
 
+/** AT3: a day's change as the grid sends it, over the day it showed: null for a day not kept yet. An older one is refused. */
+export const DayChangeWrite = DayChange.extend({ version: z.number().int().nonnegative().nullable() });
+export type DayChangeWrite = z.infer<typeof DayChangeWrite>;
+
 /**
  * AT1-AT3: one person's day. Marked by the person (in and out, the server's time) or set by someone with the right
  * to; a manager's change waits as `pending` until someone with "Approve attendance changes" approves it.
@@ -601,6 +621,8 @@ export const AttendanceMonthGrid = z.object({
 		z.object({
 			employeeId: Id,
 			name: z.string(),
+			/** The reader's own row: what they change in it waits for somebody else, whatever they may change for others. */
+			own: z.boolean().optional(),
 			days: z.array(AttendanceDay),
 			paidDays: z.number(),
 			leaveByType: z.record(z.string(), z.number()),
@@ -729,11 +751,18 @@ export const PayslipEditsInput = z.object({
 	reasons: z.record(z.string(), z.string().trim().max(300)).default({}),
 });
 export type PayslipEditsInput = z.infer<typeof PayslipEditsInput>;
-export type PayslipEditsInputValue = z.input<typeof PayslipEditsInput>;
+/** PE2: the edits as the page sends them, over the run as it read it: an older one is refused. */
+export const PayslipEditsWrite = PayslipEditsInput.extend({ version: z.number().int().nonnegative() });
+export type PayslipEditsWrite = z.infer<typeof PayslipEditsWrite>;
+export type PayslipEditsWriteInput = z.input<typeof PayslipEditsWrite>;
 
 /** PE4: the people whose edited figures on a published run become their salary. */
 export const PayslipKeepFiguresRequest = z.object({ employeeIds: z.array(z.string().min(1)).min(1).max(500) });
 export type PayslipKeepFiguresRequest = z.infer<typeof PayslipKeepFiguresRequest>;
+
+/** PE4: whether one person's edited figures became their salary, and why not. */
+export const PayslipKeptFigures = z.object({ employeeId: z.string(), ok: z.boolean(), problem: z.string().nullable() });
+export type PayslipKeptFigures = z.infer<typeof PayslipKeptFigures>;
 
 /** PE2: the payslip row an edit is for: the run's month (`YYYY-MM`) and the person. */
 export const PayslipEditRowParams = z.object({
@@ -833,6 +862,9 @@ export const PayslipByRules = z.object({
 	 */
 	pfWagesPaise: z.number().int().optional(),
 	epsPaise: z.number().int().optional(),
+	/** The wages PF and its pension share were worked on, given back with them when the edits are undone. */
+	pfBasePaise: z.number().int().nonnegative().optional(),
+	epsWagesPaise: z.number().int().nonnegative().optional(),
 	/** The year's working by the rules, given back when the edits are undone. */
 	tax: PayrollRowTax.optional(),
 });
@@ -908,6 +940,26 @@ export const PayslipCommissionSales = z.object({
 });
 export type PayslipCommissionSales = z.infer<typeof PayslipCommissionSales>;
 
+/**
+ * What a payslip says of the person beside its figures, as paid ("When a detail changes", 31 Dec 2026): the month's
+ * salary by head, the designation, the department, the workplace's name and the leaving date from the run's approval, and
+ * the account from the day it was paid, its last four digits only. Copies of the employee's and the location's record,
+ * kept as issued on purpose: a raise, a new post, another account, a shop renamed or a person leaving later never changes
+ * an old payslip. PAN, UAN, the ESI number and the birth and joining dates are always the ones on the employee's record.
+ */
+export const PayslipFacts = z.object({
+	ratesPaise: z.record(z.string(), z.number().int()),
+	designation: z.string(),
+	department: z.string(),
+	/** What the workplace was called on the month's last day; missing on a run from before it was kept: today's prints. */
+	workplace: z.string().optional(),
+	/** The leaving date, when it is in that month or before it; else null. Missing like the workplace's name. */
+	leftOn: IsoDate.nullable().optional(),
+	/** Null for somebody with no account; missing until the run is paid. */
+	paidTo: z.object({ account: z.string(), ifsc: z.string() }).nullable().optional(),
+});
+export type PayslipFacts = z.infer<typeof PayslipFacts>;
+
 /** S5: one person's pay for the month (paise). */
 export const PayrollRow = z.object({
 	employeeId: Id,
@@ -916,6 +968,21 @@ export const PayrollRow = z.object({
 	paidDays: z.number(),
 	grossPaise: z.number().int(),
 	pfWagesPaise: z.number().int(),
+	/**
+	 * The PF wages within the ceiling, which this row's PF was worked on: what the payslip, the PF return and the
+	 * employer's charges name. A copy of what the payroll rules gave when the draft was prepared, kept as issued on
+	 * purpose: a ceiling notified later, or rules put right after the month was approved, never change it. A row made
+	 * before it was kept has none and is read with the rules its run used (`rulesFrom`).
+	 */
+	pfBasePaise: z.number().int().nonnegative().optional(),
+	/**
+	 * The person's last day in the pension scheme when it ends inside the month, null for somebody in PF who isn't in it
+	 * on any day: from then on the whole employer's share is PF, on an edited payslip too. Worked out of the employee's
+	 * ticks and birth date and the law's ages: read again each time the draft is prepared, kept as prepared after.
+	 */
+	pensionTo: IsoDate.nullable().optional(),
+	/** The wages of the days in the pension scheme, in the month it ends; the PF return names them. Kept with the row. */
+	epsWagesPaise: z.number().int().nonnegative().optional(),
 	pfEmployeePaise: z.number().int(),
 	pfEmployerPaise: z.number().int(),
 	epsPaise: z.number().int(),
@@ -986,6 +1053,8 @@ export const PayrollRow = z.object({
 			}),
 		)
 		.optional(),
+	/** Kept at the run's approval and payment; a run from before it was kept has none. */
+	onPayslip: PayslipFacts.optional(),
 	/** PS-D2: the payslip's number, given when the run is paid; a reprint carries the same one. */
 	payslipNo: z.string().optional(),
 	/** Audit A-70: the answer for net pay handed over in cash above the day's limit to one person; null within it. */
@@ -1054,11 +1123,23 @@ export const PayrollRun = z.object({
 	postingsUndone: z.array(DocumentUndone).optional(),
 	approvedBy: Id.nullable().default(null),
 	approvedAt: IsoDateTime.nullable().default(null),
+	/**
+	 * PE4: the people whose edited figures become their salary once the run is posted, as Publish was answered. Kept
+	 * with the approval, so a posting refused or made later still does it. How it follows the run: only the names are
+	 * kept, the figures are read from the run when they are carried out, and an approved run's figures don't change (a
+	 * payslip's edit and Prepare need a draft). It is emptied once Post has carried it out (Mark paid, after a stop in
+	 * between), and when the posting is undone.
+	 */
+	keepFigures: z.array(Id).optional(),
 	createdAt: IsoDateTime,
 	updatedAt: IsoDateTime,
 	version: z.number().int().nonnegative(),
 });
 export type PayrollRun = z.infer<typeof PayrollRun>;
+
+/** A step's answer: the run, and what became of the figures kept with it. */
+export const PayrollStepResult = PayrollRun.extend({ kept: z.array(PayslipKeptFigures).optional() });
+export type PayrollStepResult = z.infer<typeof PayrollStepResult>;
 
 /** One person whose payslip would differ if the draft were prepared now: the net pay it holds, and the net pay now. */
 export const PayrollRunChange = z.object({
@@ -1075,9 +1156,13 @@ export type PayrollRunChange = z.infer<typeof PayrollRunChange>;
  * A month's run as its page reads it. `outOfDate`, on a draft: something it was worked out from (the attendance, a
  * salary, a leaving date, an advance, a declaration, the rules) has changed since it was prepared, with the people it
  * changes (none when only the run's own figures differ); it is prepared again before it can be approved. Null while
- * the draft is right, and once the run is approved. Worked out each time it is read, never stored.
+ * the draft is right, and once the run is approved. `postHold`, on a draft: why it couldn't be posted today, as Post
+ * would refuse it. Both are worked out each time the run is read, never stored.
  */
-export const PayrollRunView = PayrollRun.extend({ outOfDate: z.array(PayrollRunChange).nullable() });
+export const PayrollRunView = PayrollRun.extend({
+	outOfDate: z.array(PayrollRunChange).nullable(),
+	postHold: z.object({ code: z.string(), params: z.record(z.string(), z.string()) }).nullable(),
+});
 export type PayrollRunView = z.infer<typeof PayrollRunView>;
 
 export const PayrollStep = z.object({
@@ -1089,6 +1174,11 @@ export const PayrollStep = z.object({
 	cashOverLimit: CashOverLimitPick.nullable().optional(),
 	/** The first open day the person accepted, when the day's own month is shut for the entry (the late-document rule). */
 	bookOn: IsoDate.nullable().optional(),
+	/**
+	 * Approved by Publish (PE1), to be posted at once: refused, with nothing approved, while the month can't be posted.
+	 * `keepFigures`: the people whose edited figures become their salary (PE4).
+	 */
+	publish: z.object({ keepFigures: z.array(Id).max(500) }).optional(),
 	version: z.number().int().nonnegative(),
 });
 export type PayrollStep = z.infer<typeof PayrollStep>;
@@ -1197,6 +1287,29 @@ export const MinimumWagesSet = z.object({
 });
 export type MinimumWagesSet = z.infer<typeof MinimumWagesSet>;
 
+/**
+ * A State's minimum-wage notice (developer, 26 Dec 2026): the only part of the rules that may start in a month already
+ * paid. A level left out keeps the figure in force before it. One notice a State and starting day: saved again, it
+ * replaces the figures.
+ */
+export const WageNoticeWrite = z.object({
+	stateCode: z.string().regex(/^\d{2}$/),
+	dated: IsoDate,
+	number: z.string().trim().min(1).max(100),
+	from: IsoDate,
+	levels: MinimumWagesSet.shape.levels.refine((levels) => Object.values(levels).some((paise) => !!paise), {
+		message: 'wage_notice_needs_a_level',
+	}),
+});
+export type WageNoticeWrite = z.infer<typeof WageNoticeWrite>;
+
+export const WageNotice = WageNoticeWrite.extend({
+	id: Id,
+	createdBy: z.string().nullable(),
+	createdAt: IsoDateTime,
+});
+export type WageNotice = z.infer<typeof WageNotice>;
+
 /** Brief 26 LV1, AT2: a holiday of a State, for every store in it (null) or one; it never uses up leave. */
 export const Holiday = z.object({
 	day: IsoDate,
@@ -1302,7 +1415,7 @@ export const StatePayrollRules = z
 			.refine((types) => new Set(types.map((t) => t.key)).size === types.length, { message: 'leave_key_twice' })
 			.optional(),
 		/** Brief 26 SR4: the State's minimum wages a month by skill level, each set dated by its notification. */
-		minimumWages: z.array(MinimumWagesSet).max(20).optional(),
+		minimumWages: z.array(MinimumWagesSet).max(100).optional(),
 		/** Brief 26 LV1, AT2: the State's holidays, for every store in it (null) or one; none in versions saved before. */
 		holidays: z.array(Holiday).max(60).optional(),
 		/** Brief 26 PN1, PN2: the State's penalty rule sets; at most one is the default for people with none chosen. */
@@ -1747,6 +1860,8 @@ export const StatutoryReturn = z.object({
 	status: z.enum(['ready', 'later', 'filed']),
 	filedOn: IsoDate.nullable(),
 	reference: z.string(),
+	/** TDS on salary: the return as the law names it for the period ("24Q", "138": RS-TDS-FORMS). Absent without a name. */
+	form: z.string().optional(),
 	/**
 	 * F-19 (audit, 12 Dec 2026): the payment that cleared the payable (PF, ESI, professional tax and the welfare fund;
 	 * salary TDS is paid by its challan on TDS payable): the day, the challan or TRRN, and whether it went after the due
@@ -1824,19 +1939,21 @@ export type FinancialYearQuery = z.infer<typeof FinancialYearQuery>;
 /**
  * V-20 (audit, 12 Dec 2026): every statutory payment or return falling due, in one list for the owner and the
  * accountant: GST returns per GSTIN, TDS payable per month and section, and the payroll returns (PF, ESI, professional
- * tax, the welfare fund, salary TDS's 24Q). Done ones are left out; `overdue` is past its due day, `soon` within the
+ * tax, the welfare fund, the return of salary TDS). Done ones are left out; `overdue` is past its due day, `soon` within the
  * days asked (7 unless asked), `later` the rest.
  */
 export const StatutoryDue = z.object({
 	area: z.enum(['gst', 'tds', 'payroll']),
-	/** `GSTR-1`, `GSTR-3B`… for GST; `tds_payment` for TDS payable; `pf`, `esi`, `pt`, `lwf`, `tds` (24Q) for payroll. */
+	/** `GSTR-1`, `GSTR-3B`… for GST; `tds_payment` for TDS payable; `pf`, `esi`, `pt`, `lwf`, `tds` for payroll. */
 	kind: z.string(),
-	/** A month, a quarter's first month (24Q) or a financial year (GSTR-9). */
+	/** A month, a quarter's first month (salary TDS) or a financial year (GSTR-9). */
 	period: z.string(),
 	/** The GSTIN, the TDS section, or the State of professional tax and the welfare fund. */
 	of: z.string().nullable(),
+	/** TDS on salary: its return as the law names it for the quarter, as on `StatutoryReturn`. */
+	form: z.string().optional(),
 	due: IsoDate,
-	/** Money still owed, in paise; null for a return that is only a filing (GST returns, 24Q). */
+	/** Money still owed, in paise; null for a return that is only a filing (GST returns, the return of salary TDS). */
 	owedPaise: z.number().int().nullable(),
 	status: z.enum(['overdue', 'soon', 'later']),
 });
@@ -2025,9 +2142,14 @@ export const SalaryRevisionPreview = z.object({
 		.nullable(),
 	checks: z.array(
 		z.object({
-			/** `not_after_last`: dated on or before the person's last revision (or joining), so it can't be saved. */
+			/**
+			 * `not_after_last`: dated on or before the person's last revision (or joining), so it can't be saved.
+			 * `cut_inside_month`, `rise_inside_month`: the day lies inside a month, which is paid whole on the new pay.
+			 */
 			code: z.enum([
 				'not_after_last',
+				'cut_inside_month',
+				'rise_inside_month',
 				'rest_below_zero',
 				'below_minimum_wage',
 				'decrease_needs_agreement',
@@ -2037,6 +2159,17 @@ export const SalaryRevisionPreview = z.object({
 			inr: z.number().default(0),
 		}),
 	),
+	/** A day inside a month: what the month is paid whole on the new pay, what its days would give, where else to start. */
+	insideMonth: z
+		.object({
+			from: IsoDate,
+			daysBefore: z.number().int().positive(),
+			fullINR: z.number(),
+			byDaysINR: z.number(),
+			starts: z.array(IsoDate),
+		})
+		.nullable()
+		.default(null),
 });
 export type SalaryRevisionPreview = z.infer<typeof SalaryRevisionPreview>;
 
@@ -2044,8 +2177,7 @@ export type SalaryRevisionPreview = z.infer<typeof SalaryRevisionPreview>;
 
 const IncrementPct = z.number().min(-90).max(500);
 
-/** SR3: a plan for an increment cycle, saved by name and reused: by rating band, the same %, or the same amount. */
-export const IncrementPlanWrite = z.object({
+const IncrementPlanFields = z.object({
 	name: z.string().trim().min(2).max(80),
 	kind: z.enum(['rating', 'percent', 'amount']),
 	bands: z
@@ -2056,10 +2188,16 @@ export const IncrementPlanWrite = z.object({
 	pct: IncrementPct.default(0),
 	amountMonthINR: z.number().min(-10_000_000).max(10_000_000).default(0),
 });
+
+/** SR3: a plan for an increment cycle, saved by name and reused: by rating band, the same %, or the same amount. */
+export const IncrementPlanWrite = IncrementPlanFields.extend({
+	/** The `updatedAt` of the plan of this name as the page has it, null for a new name; an older one is refused. */
+	expectedUpdatedAt: IsoDateTime.nullable(),
+});
 export type IncrementPlanWrite = z.infer<typeof IncrementPlanWrite>;
 export type IncrementPlanWriteInput = z.input<typeof IncrementPlanWrite>;
 
-export const IncrementPlan = IncrementPlanWrite.extend({ id: Id, updatedAt: IsoDateTime });
+export const IncrementPlan = IncrementPlanFields.extend({ id: Id, updatedAt: IsoDateTime });
 export type IncrementPlan = z.infer<typeof IncrementPlan>;
 
 /** SR3: the rows of a cycle, each a revision the same as SR2's, from one day and for one reason. */
@@ -2070,7 +2208,13 @@ export const IncrementRowsInput = z.object({
 	arrearsOn: ArrearsOn.optional(),
 	rows: z
 		.array(
-			z.object({ employeeId: Id, way: RevisionWay, rating: z.string().trim().max(10).nullable().default(null) }),
+			z.object({
+				employeeId: Id,
+				way: RevisionWay,
+				rating: z.string().trim().max(10).nullable().default(null),
+				/** A person's own day, when the cycle's can't be theirs: they joined, or their pay changed, since. */
+				from: IsoDate.optional(),
+			}),
 		)
 		.min(1)
 		.max(500),
@@ -2094,6 +2238,61 @@ export const IncrementRowPreview = z.object({
 	paidIn: z.string().default(''),
 });
 export type IncrementRowPreview = z.infer<typeof IncrementRowPreview>;
+
+/** Why a month's difference is paid by hand: no next pay after leaving, or a pay change since that a raise can't pass. */
+export const WageByHand = z.object({
+	why: z.enum(['left', 'changed']),
+	/** The day they left, or the day their present pay starts. */
+	on: IsoDate,
+	months: z.array(YearMonth),
+	inr: z.number(),
+});
+export type WageByHand = z.infer<typeof WageByHand>;
+
+/**
+ * One person below a notice's least pay: basic and DA now and the least, the raise that reaches it (for Increments), what
+ * the months already paid owe with the next pay, and what only a payment by hand can settle.
+ */
+export const WageNoticePerson = z.object({
+	employeeId: Id,
+	name: z.string(),
+	place: z.string(),
+	skillLevel: SkillLevel,
+	nowINR: z.number(),
+	leastINR: z.number(),
+	raise: z
+		.object({
+			from: IsoDate,
+			structure: SalaryStructureWrite,
+			pct: z.number(),
+			moreINR: z.number(),
+			months: z.array(YearMonth),
+			owedINR: z.number(),
+		})
+		.nullable(),
+	byHand: WageByHand.nullable(),
+});
+export type WageNoticePerson = z.infer<typeof WageNoticePerson>;
+
+/** A notice against the pay as it stands, before it is saved and after. Saving one raises nobody. */
+export const WageNoticeView = z.object({
+	id: Id,
+	stateCode: z.string(),
+	dated: IsoDate,
+	number: z.string(),
+	from: IsoDate,
+	/** The month whose pay the difference goes with; null when no month since the notice's day is paid. */
+	paidIn: YearMonth.nullable(),
+	months: z.array(YearMonth),
+	owedINR: z.number(),
+	byHandINR: z.number(),
+	people: z.array(WageNoticePerson),
+	/** People of the State with no skill level on their form: nothing to compare. */
+	unrated: z.array(z.string()),
+	/** The number of the notice this one takes the place of; null when the State has none from that day. */
+	replaces: z.string().nullable(),
+});
+export type WageNoticeView = z.infer<typeof WageNoticeView>;
 
 /** SR3: what Accept did with each row: saved, or the refusal. */
 export const IncrementRowResult = z.object({ employeeId: Id, ok: z.boolean(), problem: z.string().nullable() });
@@ -2189,6 +2388,8 @@ export const PenaltyMonthView = z.object({
 		z.object({
 			employeeId: Id,
 			name: z.string(),
+			/** The reader's own row: a correction to it waits for somebody else. */
+			own: z.boolean().optional(),
 			setName: z.string().nullable(),
 			fired: z.array(PenaltyFired),
 			corrections: z.array(PenaltyCorrection),

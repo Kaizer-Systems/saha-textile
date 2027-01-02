@@ -330,7 +330,7 @@ describe('a write-off’s place and its books', () => {
 					inTransaction: async <T>(work: (context: unknown) => Promise<T>) => work({}),
 					record: async () => undefined,
 				} as never,
-				{ reversed: async () => ({ number: 'SA/3', journalNumber: 'JV/3' }) } as never,
+				{ number: async () => 'SA/3', reversed: async () => 'JV/3' } as never,
 				{ isSuperAdmin: async () => true } as never,
 				{} as never,
 			);

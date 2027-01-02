@@ -3,7 +3,7 @@ title: Storefront data and search
 description: How the storefront's catalogue data, search, old addresses, stock alerts and product relations fit together.
 status: implemented
 audience: [beginner, backend, operator]
-last_verified: '2026-12-25'
+last_verified: '2027-01-02'
 source_of_truth:
     - packages/adapters-db-mongo/src/seed/seed-demo-catalogue.ts
     - packages/adapters-db-mongo/src/seed/legacy-addresses.ts
@@ -27,17 +27,17 @@ This page explains how the storefront reads its catalogue, how search follows Mo
 
 The storefront reads products from MongoDB through the API. Meilisearch runs as a private container. Its index holds words, filter values, a listing price for sorting and filtering, and product ids. A search returns ids, and the API loads the cards shown from MongoDB, so selling prices are always read back from MongoDB. If search is down, category pages render normally and `GET /catalog/search` answers `search_unavailable`.
 
-A product save writes one row to `searchOutbox`. The API tries to send the row to the index at once; what search refuses waits for the worker, which drains the queue every 30 seconds. A row is done once every search copy has it. Done rows stay for 14 days, so a newly built index can replay the changes made while it was being built. Every stock move, and a product save, writes the row in its own transaction with a mark, and the worker then works out the stock of the sets holding that product. See [Search index](../backend/search-index.md).
+A product save writes one row to `searchOutbox`. The API tries to send the row to the index at once, with the product read again as it is stored by then; what search refuses waits for the worker, which drains the queue every 30 seconds. A change that reaches more than 500 products saves the list of them in `searchRequestLists` instead, and the worker turns it into rows. A row is done once every search copy has it. Done rows stay for 14 days, so a newly built index can replay the changes made while it was being built. Every stock move, and a product save, writes the row in its own transaction with a mark, and the worker then works out the stock of the sets holding that product. See [Search index](../backend/search-index.md).
 
 ## Old addresses
 
 Addresses from the previous website are listed in `packages/adapters-db-mongo/src/seed/legacy-addresses.ts`. The seed writes a row only when it is approved. An unapproved row fails the seed and names itself.
 
-The storefront resolves an old address in one hop, with the rules in `packages/core-domain/src/catalog/legacy-resolve.ts`. It lowercases the address and drops a trailing slash, a `/page/N` tail and shop filters. It then checks WordPress patterns, then an exact redirect row, then the same path with a language prefix if that page exists. A bare address lands in English (`/en`). A row never applies to a page that exists under a language: the old `/videos` row moves the bare address to `/en/videos`, and `/en/videos` itself is the shop's video page. Anything else answers `410`; the home page is never a fallback. A language the shop does not show answers `301` to the same page in English. Admin operators manage rows on the redirect screen. A retired collection gets an automatic row unless an operator has saved one for it.
+The storefront resolves an old address in one hop, with the rules in `packages/core-domain/src/catalog/legacy-resolve.ts`. It lowercases the address and drops a trailing slash, a `/page/N` tail and shop filters. It then checks WordPress patterns, then an exact redirect row, then the same path with a language prefix if that page exists. A bare address lands in English (`/en`). A row never applies to a page that exists under a language: the old `/videos` row moves the bare address to `/en/videos`, and `/en/videos` itself is the shop's video page. A product's address that is not on the shop answers `404`, because the product may come back; anything else answers `410`, and the home page is never a fallback. A language the shop does not show answers `301` to the same page in English. Admin operators manage rows on the redirect screen. A retired collection gets an automatic row unless an operator has saved one for it.
 
 ## Stock alerts
 
-**Notify me** is a signed-in request for one variant. A guest's click is held in the tab's session storage for up to 30 minutes and sent by the sign-in page once the guest has signed in ([Notify me across sign-in](../business-flows/cart-and-intent.md#notify-me-across-sign-in)).
+**Notify me** is a signed-in request for one variant. A guest's click is held in the tab's session storage for up to 30 minutes and sent by the first shop page that opens once the guest has signed in ([Notify me across sign-in](../business-flows/cart-and-intent.md#notify-me-across-sign-in)).
 
 - **Only waiting requests are kept.** `stockAlerts` holds the requests still waiting. A tap adds one with an id of its own (`ntf_<uuid>`). A second tap for the same variant while one waits changes nothing: a unique index allows one waiting request per customer and variant.
 - **The check.** The worker reads the waiting requests every 15 minutes (the `stock-alerts` job) and emails `back_in_stock` when the variant can be bought on the website.
@@ -51,4 +51,4 @@ The storefront resolves an old address in one hop, with the rules in `packages/c
 
 ## Content and relations
 
-FAQ entries and product questions use the admin FAQ and questions screens. Related and upsell products are saved from the product form. Cross-sell and bought-together relations are written by the weekly insight job on the worker, which also assigns the bestseller and trending badges. It runs on Mondays at 04:00 IST and replaces the rows of the same week, so a re-run changes nothing; with no orders it clears the badges.
+FAQ entries and product questions use the admin FAQ and questions screens. Related and upsell products are saved from the product form. Cross-sell and bought-together relations are written by the weekly insight job on the worker, which also assigns the bestseller and trending badges. It runs on Mondays at 04:00 IST, or at the worker's next start when every worker was off at that hour. It replaces the rows of the same week, so a re-run changes nothing; with no orders it clears the badges.

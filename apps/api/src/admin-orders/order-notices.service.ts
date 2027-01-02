@@ -1,21 +1,40 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import type { Business, BusinessReceiptWrite, Order, OrderAddress, OrderPayment } from '@saha-textile/contracts';
+import {
+	type Business,
+	type LedgerEntry,
+	type MessageWent,
+	messageWent,
+	type Order,
+	type OrderAddress,
+	type OrderPayment,
+	type Shipment,
+} from '@saha-textile/contracts';
 import {
 	businessLine,
 	documentQuantityText,
+	itemsIn,
 	messageForm,
+	nextStatusPlace,
+	orderNoticeKey,
 	plannedNotices,
 	roundMoney,
+	shipmentProgress,
+	statusNoticePlace,
 	statusNotices,
+	type MessageOutcomes,
 	type NotificationListRow,
 	type NotificationPort,
 	type NotificationVariable,
 	type OrderNotice,
 	type OrderNoticeContact,
+	type PlacedOrderNotice,
+	type TransactionContext,
 } from '@saha-textile/core-domain';
 
 import { APP_CONFIG, type AppConfig } from '../config/app-config';
-import { NOTIFICATION_PORT } from '../infra/tokens';
+import { MESSAGE_OUTBOX_REPOSITORY, NOTIFICATION_PORT } from '../infra/tokens';
+import { WaitingMessages } from '../infra/waiting-messages';
+import { OrderPictures } from '../orders/order-pictures';
 
 /** What a message needs beyond the order itself. */
 export interface OrderNoticeFacts {
@@ -32,6 +51,39 @@ export interface OrderNoticeFacts {
 	setOffINR?: number;
 	/** order_cancelled: the rupees go to the buyer's shop wallet because they asked (owner, 7 Dec 2026). */
 	toWalletAtRequest?: boolean;
+}
+
+/** What a message still to be sent names beside its order; everything it says is read from these when it goes. */
+export interface OrderNoticeNames {
+	shipmentId?: string;
+	paymentId?: string;
+	/** The shop payment that was given back, or did not go through. */
+	attemptId?: string;
+	refundVoucherId?: string;
+}
+
+/** What the parcel messages carry: this parcel and the order ("2 of 5 items shipped"). */
+export function parcelFactsOf(
+	order: Pick<Order, 'lines'>,
+	parcels: readonly Shipment[],
+	parcel: Shipment | null | undefined,
+): Pick<OrderNoticeFacts, 'shipment' | 'parcel'> {
+	if (!parcel) return {};
+	const progress = shipmentProgress(order.lines, parcels);
+	return {
+		shipment: {
+			courierName: parcel.courierName,
+			trackingNumber: parcel.trackingNumber,
+			trackingUrl: parcel.trackingUrl ?? null,
+		},
+		parcel: {
+			number: parcel.number,
+			items: itemsIn(order.lines, parcel),
+			orderItems: progress.orderItems,
+			shippedItems: progress.shippedItems,
+			deliveredItems: progress.deliveredItems,
+		},
+	};
 }
 
 const DAY = new Intl.DateTimeFormat('en-IN', {
@@ -206,11 +258,22 @@ export function noticeItems(
 	});
 }
 
+/** The id a message of an order waits under until it is sent, by which the order's history finds it. */
+export const noticeWaitingId = (orderId: string, template: string, place: string): string =>
+	`order:${orderId}:${template}:${place}`;
+
+type HistoryMessage = Order['history'][number]['messages'][number];
+const isPlaced = (message: HistoryMessage): message is HistoryMessage & PlacedOrderNotice =>
+	message.place !== undefined;
+
 /**
  * Sends the customer messages an order change tells (orders brief 2026-11-20). Runs only after the
  * change is saved, so a message never goes out for a change that didn't happen; a message that
  * fails is recorded in the message outbox by the sender and never undoes the order change. Every
  * message obeys Settings › Communications and the channel switches inside `NotificationPort`.
+ *
+ * Each message is written down in the change's own step first (`wait`), so one is not lost when the server stops
+ * before it is sent: `LateOrderNotices` sends it then.
  */
 @Injectable()
 export class OrderNoticesService {
@@ -219,6 +282,11 @@ export class OrderNoticesService {
 	constructor(
 		@Inject(NOTIFICATION_PORT) private readonly notifications: NotificationPort,
 		@Inject(APP_CONFIG) private readonly config: AppConfig,
+		private readonly waiting: WaitingMessages,
+		/** The pictures of the lines by their photos; the app always wires it: a missing provider stops the start. */
+		@Inject(OrderPictures) private readonly pictures: Pick<OrderPictures, 'today'> | null = null,
+		/** What became of each message; the app always wires it, as above. */
+		@Inject(MESSAGE_OUTBOX_REPOSITORY) private readonly outcomes: MessageOutcomes | null = null,
 	) {}
 
 	/** The billing contact: email from the buyer, mobile from the billing address (owner, message 16). */
@@ -230,9 +298,52 @@ export class OrderNoticesService {
 		};
 	}
 
-	/** What the history records as "Customer told": only messages that have somewhere to go. */
-	plan(order: Order, templates: readonly string[], earlierParcel = false): OrderNotice[] {
+	/**
+	 * What the history records as "Customer told": only messages that have somewhere to go, each with the `place` it is
+	 * sent under (the one `wait` and `send` are given), so that `withOutcomes` finds what became of it. By default the
+	 * place of the status the order is about to take.
+	 */
+	plan(
+		order: Order,
+		templates: readonly string[],
+		earlierParcel = false,
+		place = nextStatusPlace(order),
+	): PlacedOrderNotice[] {
+		return this.going(order, templates, earlierParcel).map((notice) => ({ ...notice, place }));
+	}
+
+	private going(order: Order, templates: readonly string[], earlierParcel = false): OrderNotice[] {
 		return plannedNotices(templates, this.contactOf(order), earlierParcel);
+	}
+
+	/**
+	 * The order's history with what became of each message: sent, still waiting, refused, or held back. Read from the
+	 * outbox each time and never stored, so a delivery report that comes later shows as well. A message that is in
+	 * neither list never went (`neverWent`): it was not true any more when its turn came, or could not go in time. One
+	 * held back on purpose is in the outbox. An entry from before the places were kept is shown as it is.
+	 */
+	async withOutcomes({ id, history }: Pick<Order, 'id' | 'history'>): Promise<Order['history']> {
+		const placed = history.flatMap(({ messages }) => messages).filter(isPlaced);
+		if (!this.outcomes || !placed.length) return history;
+		// The waiting ones are read first: a message leaves that list only once the outbox has it, so one sent between
+		// the two reads is found in the outbox.
+		const waiting = await this.waiting.stillWaiting(
+			placed.map(({ template, place }) => noticeWaitingId(id, template, place)),
+		);
+		const statuses = await this.outcomes.statusesOf(placed.map((message) => orderNoticeKey(id, message)));
+		const wentOf = (message: PlacedOrderNotice): { went: MessageWent; neverWent?: boolean } => {
+			const status = statuses[orderNoticeKey(id, message)];
+			if (status) return { went: messageWent(status) };
+			return waiting.includes(noticeWaitingId(id, message.template, message.place))
+				? { went: 'waiting' }
+				: { went: 'not_sent', neverWent: true };
+		};
+		return history.map((entry) => ({
+			...entry,
+			messages: entry.messages.map((message) =>
+				isPlaced(message) ? { ...message, ...wentOf(message) } : message,
+			),
+		}));
 	}
 
 	/** OD11 Q4: this parcel is part of a split order and not its last for this message. */
@@ -250,20 +361,61 @@ export class OrderNoticesService {
 	}
 
 	/**
-	 * Tries each planned message once. `key` makes a retry of the same change safe (the sender
-	 * keeps one message per key); by default it is the change's place in the status timeline.
+	 * In the step of the change: writes down each message `send` sends right after it, under the same `place`. One that
+	 * has nowhere to go is not written down.
+	 */
+	async wait(
+		order: Order,
+		templates: readonly string[],
+		names: OrderNoticeNames,
+		context: TransactionContext,
+		place?: string,
+	): Promise<void> {
+		for (const template of templates) {
+			if (!this.going(order, [template]).length) continue;
+			const at = place ?? statusNoticePlace(order, template);
+			await this.waiting.keep(
+				{
+					id: noticeWaitingId(order.id, template, at),
+					kind: 'order',
+					recordId: order.id,
+					about: { ...names, template, place: at },
+				},
+				context,
+			);
+		}
+	}
+
+	/**
+	 * Tries each planned message once and takes it off the waiting list. `place` makes a retry of the same change safe
+	 * (the sender keeps one message per key); by default it is the status's place in the order's timeline.
 	 */
 	async send(
 		order: Order,
 		templates: readonly string[],
 		facts: OrderNoticeFacts = {},
-		key: string = String(order.statusTimeline.length),
+		place?: string,
 	): Promise<void> {
+		for (const template of templates) {
+			const at = place ?? statusNoticePlace(order, template);
+			if ((await this.deliver(order, template, facts, at)) === 'done')
+				await this.waiting.done(noticeWaitingId(order.id, template, at));
+		}
+	}
+
+	/**
+	 * One message by each of its channels, tried once. `done` when nothing is left to do, refused or switched off
+	 * included; `held` while another copy is sending it; `stopped` when our own side failed before it went.
+	 */
+	async deliver(
+		order: Order,
+		template: string,
+		facts: OrderNoticeFacts,
+		place: string,
+	): Promise<'done' | 'held' | 'stopped'> {
 		const contact = this.contactOf(order);
-		const notices = templates.flatMap((template) =>
-			this.plan(order, [template], this.earlierParcel(facts, template)),
-		);
-		for (const notice of notices) {
+		let outcome: 'done' | 'held' | 'stopped' = 'done';
+		for (const notice of this.going(order, [template], this.earlierParcel(facts, template))) {
 			// The plan keeps only messages with somewhere to go.
 			const destination = (notice.channel === 'email' ? contact.email : contact.mobile) as string;
 			try {
@@ -272,14 +424,16 @@ export class OrderNoticesService {
 					category: 'transactional',
 					templateKey: notice.template,
 					destination,
-					variables: this.variables(order, notice, facts),
+					variables: this.variables((await this.pictures?.today(order)) ?? order, notice, facts),
 					...(order.userId ? { userId: order.userId } : {}),
-					idempotencyKey: `order:${order.id}:${notice.template}:${notice.channel}:${key}`,
+					idempotencyKey: orderNoticeKey(order.id, { ...notice, place }),
 				});
 				if (result.status === 'failed') {
 					this.logger.warn(`${notice.template} by ${notice.channel} for ${order.orderNumber} failed`);
 				}
+				if (result.status === 'queued') outcome = 'held';
 			} catch (error) {
+				outcome = 'stopped';
 				this.logger.warn(
 					`${notice.template} by ${notice.channel} for ${order.orderNumber} not sent: ${
 						error instanceof Error ? error.message : 'unknown'
@@ -287,6 +441,7 @@ export class OrderNoticesService {
 				);
 			}
 		}
+		return outcome;
 	}
 
 	/** The template's variables, every figure formatted here (the emails take no logic). */
@@ -389,48 +544,42 @@ export class OrderNoticesService {
 	 */
 	async sendBusinessReceipt(
 		business: Business,
-		receipt: { id: string; documentNumber: string | null },
-		input: Pick<BusinessReceiptWrite, 'method' | 'amountINR' | 'reference' | 'receivedOn'>,
+		receipt: Pick<LedgerEntry, 'id' | 'method' | 'amountINR' | 'reference' | 'at'>,
 		orderNumbers: readonly string[],
 		balanceINR: number,
-	): Promise<void> {
+	): Promise<'done' | 'held'> {
 		const contact =
 			business.contacts.find((row) => row.isAccounts && row.email) ??
 			business.contacts.find((row) => !!row.email);
-		if (!contact?.email) return;
-		const words: Readonly<Record<BusinessReceiptWrite['method'], string>> = {
+		if (!contact?.email) return 'done';
+		const words: Readonly<Record<NonNullable<LedgerEntry['method']>, string>> = {
 			upi: 'UPI',
 			bankTransfer: 'Bank transfer',
 			cash: 'Cash',
 			cheque: 'Cheque',
 			card: 'Card',
 		};
-		try {
-			await this.notifications.send({
-				channel: 'email',
-				category: 'transactional',
-				templateKey: 'payment_receipt',
-				destination: contact.email,
-				variables: {
-					name: business.tradeName || business.legalName,
-					amount: noticeMoney(input.amountINR, 'INR'),
-					method_line: `${words[input.method]} · ref ${input.reference}`,
-					received_on: DAY.format(new Date(`${input.receivedOn}T12:00:00+05:30`)),
-					for_line: orderNumbers.length
-						? orderNumbers.map((number) => `Order ${number}`).join(', ')
-						: 'Your account with us',
-					has_balance: true,
-					balance_line: `Balance on your account: ${noticeMoney(Math.max(0, balanceINR), 'INR')}.`,
-				},
-				idempotencyKey: `receipt:${receipt.id}:email`,
-			});
-		} catch (error) {
-			this.logger.warn(
-				`payment_receipt for ${receipt.documentNumber ?? receipt.id} not sent: ${
-					error instanceof Error ? error.message : 'unknown'
-				}`,
-			);
-		}
+		const how = [receipt.method && words[receipt.method], receipt.reference && `ref ${receipt.reference}`];
+		const { status } = await this.notifications.send({
+			channel: 'email',
+			category: 'transactional',
+			templateKey: 'payment_receipt',
+			destination: contact.email,
+			variables: {
+				name: business.tradeName || business.legalName,
+				// Its row takes what was received off the account.
+				amount: noticeMoney(-receipt.amountINR, 'INR'),
+				method_line: how.filter(Boolean).join(' · '),
+				received_on: DAY.format(new Date(receipt.at)),
+				for_line: orderNumbers.length
+					? orderNumbers.map((number) => `Order ${number}`).join(', ')
+					: 'Your account with us',
+				has_balance: true,
+				balance_line: `Balance on your account: ${noticeMoney(Math.max(0, balanceINR), 'INR')}.`,
+			},
+			idempotencyKey: `receipt:${receipt.id}:email`,
+		});
+		return status === 'queued' ? 'held' : 'done';
 	}
 
 	/** How it was or will be paid, as order_confirmed says it. */

@@ -1,19 +1,24 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpContext } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 
+import { lostCodeOf } from '@saha-textile/http-transport';
 import { injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, Observable } from 'rxjs';
 
 import { runtimeConfig } from '@core/config/runtime-config';
 import { dateRefusal } from '@core/date-rules/date-refusal';
+import { onceFor } from '@core/interceptors/once-saves';
+import { QUIET_ERRORS } from '@core/interceptors/request-flags';
 import { apiProblem } from '@core/purchasing/purchasing-format';
 import { PAGE_EXPLAINS_ERRORS, refusalCodes, staleSave, staleSaveText } from '@core/shipping/shipping.gateway';
+import { saidRefusalKey } from '@shared/util/said-refusals';
 
 import type {
 	AdminCommissionRuleSetDetail,
 	AdminCommissionRuleSetRow,
 	AdminCommissionWhere,
 	CommissionException,
+	CommissionExceptionUpdate,
 	CommissionExceptionWrite,
 	CommissionMonthView,
 	CommissionRuleSetActivate,
@@ -63,8 +68,12 @@ export class CommissionGateway {
 		return this.http.get<AdminCommissionRuleSetDetail>(this.base(`/rule-sets/${this.id(id)}`));
 	}
 
-	create(body: CommissionRuleSetCreate): Observable<AdminCommissionRuleSetDetail> {
-		return this.http.post<AdminCommissionRuleSetDetail>(this.base('/rule-sets'), body, PAGE_EXPLAINS_ERRORS);
+	/** `copyOf` names the rule set a page copies when it lists several: each copy is a save of its own. */
+	create(body: CommissionRuleSetCreate, copyOf?: string): Observable<AdminCommissionRuleSetDetail> {
+		const quiet = new HttpContext().set(QUIET_ERRORS, true);
+		return this.http.post<AdminCommissionRuleSetDetail>(this.base('/rule-sets'), body, {
+			context: copyOf ? onceFor(copyOf, quiet) : quiet,
+		});
 	}
 
 	save(id: string, body: CommissionRuleSetSave): Observable<AdminCommissionRuleSetDetail> {
@@ -107,9 +116,15 @@ export class CommissionGateway {
 		return this.http.put<AdminCommissionWhere>(this.base('/shops'), body, PAGE_EXPLAINS_ERRORS);
 	}
 
-	saveException(id: string | null, body: CommissionExceptionWrite): Observable<CommissionException> {
+	/** `updatedAt`: of the exception the pop-up was filled from, which the change is saved over. */
+	saveException(
+		id: string | null,
+		body: CommissionExceptionWrite,
+		updatedAt: string | null,
+	): Observable<CommissionException> {
+		const changed: CommissionExceptionUpdate = { ...body, expectedUpdatedAt: updatedAt };
 		return id
-			? this.http.put<CommissionException>(this.base(`/exceptions/${this.id(id)}`), body, PAGE_EXPLAINS_ERRORS)
+			? this.http.put<CommissionException>(this.base(`/exceptions/${this.id(id)}`), changed, PAGE_EXPLAINS_ERRORS)
 			: this.http.post<CommissionException>(this.base('/exceptions'), body, PAGE_EXPLAINS_ERRORS);
 	}
 
@@ -197,6 +212,7 @@ const COMMISSION_PROBLEMS: Readonly<Record<string, string>> = {
 	commission_shop_twice: 'scm_err_commission_shop_twice',
 	commission_try_line_unpriced: 'scm_err_commission_try_line_unpriced',
 	commission_entry_exists: 'scm_err_commission_entry_exists',
+	commission_statement_none: 'scm_err_commission_statement_none',
 	commission_entry_changed: 'ret_problem_commission_entry_changed',
 	order_salesman_same: 'scm_err_order_salesman_same',
 	order_changed: 'scm_err_order_changed',
@@ -212,12 +228,14 @@ const COMMISSION_PROBLEMS: Readonly<Record<string, string>> = {
 
 type Translate = (key: string, params?: Record<string, string>) => string;
 
-/** The translation key of a refused commission call, or null when the server gave no code this screen knows. */
+/** The translation key of a failed commission call, or null when the server gave no code this screen knows. */
 export function commissionProblemKey(error: unknown): string | null {
+	const lost = lostCodeOf(error);
+	if (lost) return lost;
 	// The rule pages' refusals carry their code in `issues[].code`; the counter's and payroll's send it as the message.
 	const codes = [...refusalCodes(error), apiProblem(error, '')];
 	const known = codes.find((code) => code in COMMISSION_PROBLEMS);
-	return known ? (COMMISSION_PROBLEMS[known] as string) : null;
+	return known ? (COMMISSION_PROBLEMS[known] as string) : saidRefusalKey(error);
 }
 
 /**
@@ -226,7 +244,7 @@ export function commissionProblemKey(error: unknown): string | null {
  */
 export function commissionProblemText(error: unknown, transloco: { translate: Translate }): string {
 	const translate: Translate = (key, params) => transloco.translate(key, params);
-	const stale = staleSave(error);
+	const stale = lostCodeOf(error) ? null : staleSave(error);
 	if (stale) return staleSaveText(stale, 'ship_err', translate);
 	return dateRefusal(error, translate) ?? translate(commissionProblemKey(error) ?? 'ship_err_general');
 }

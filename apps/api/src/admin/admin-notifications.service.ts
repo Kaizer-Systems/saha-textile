@@ -1,15 +1,16 @@
 import { randomUUID } from 'node:crypto';
 
 import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import type {
-	AuditLog,
-	NotificationChannelSettings,
-	NotificationChannelToggleRequest,
-	NotificationProviderStatus,
-	NotificationMessageUpsertRequest,
-	NotificationTemplate,
-	NotificationTemplateUpsertRequest,
-	NotificationUsageRow,
+import {
+	type AuditLog,
+	messageSavedAt,
+	type NotificationChannelSettings,
+	type NotificationChannelToggleRequest,
+	type NotificationProviderStatus,
+	type NotificationMessageUpsertRequest,
+	type NotificationTemplate,
+	type NotificationTemplateUpsertRequest,
+	type NotificationUsageRow,
 } from '@saha-textile/contracts';
 import {
 	planPeriodAfter,
@@ -20,7 +21,7 @@ import {
 	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
-import { codedRefusal } from '../common/coded-refusal';
+import { codedRefusal, refuseOlderCopy } from '../common/coded-refusal';
 import { APP_CONFIG, type AppConfig } from '../config/app-config';
 import {
 	AUDIT_LOG_REPOSITORY,
@@ -134,20 +135,27 @@ export class AdminNotificationsService {
 				? { periodResetAt: planPeriodAfter(body.planPeriod, now).toISOString() }
 				: {}),
 		};
-		const saved = await this.settings.saveChoices({ channel, category }, choices);
-		if (!saved) throw new NotFoundException('Channel settings missing');
-		await this.audit.append(
-			this.entry(actorUserId, 'notification.channel.toggle', saved.id, requestId, [
-				{ field: 'channel', after: saved.channel },
-				{ field: 'category', after: saved.category },
-				{ field: 'enabled', before: existing.enabled, after: saved.enabled },
-				{ field: 'stoppedAtLimitAt', before: existing.stoppedAtLimitAt, after: saved.stoppedAtLimitAt },
-				{ field: 'planLimit', before: existing.planLimit, after: saved.planLimit },
-				{ field: 'planPeriod', before: existing.planPeriod, after: saved.planPeriod },
-				{ field: 'autoDisableAtLimit', before: existing.autoDisableAtLimit, after: saved.autoDisableAtLimit },
-			]),
-		);
-		return saved;
+		return this.transactions.withTransaction(async (context) => {
+			const saved = await this.settings.saveChoices({ channel, category }, choices, context);
+			if (!saved) throw new NotFoundException('Channel settings missing');
+			await this.audit.append(
+				this.entry(actorUserId, 'notification.channel.toggle', saved.id, requestId, [
+					{ field: 'channel', after: saved.channel },
+					{ field: 'category', after: saved.category },
+					{ field: 'enabled', before: existing.enabled, after: saved.enabled },
+					{ field: 'stoppedAtLimitAt', before: existing.stoppedAtLimitAt, after: saved.stoppedAtLimitAt },
+					{ field: 'planLimit', before: existing.planLimit, after: saved.planLimit },
+					{ field: 'planPeriod', before: existing.planPeriod, after: saved.planPeriod },
+					{
+						field: 'autoDisableAtLimit',
+						before: existing.autoDisableAtLimit,
+						after: saved.autoDisableAtLimit,
+					},
+				]),
+				context,
+			);
+			return saved;
+		});
 	}
 
 	listTemplates(): Promise<NotificationTemplate[]> {
@@ -159,37 +167,20 @@ export class AdminNotificationsService {
 		body: NotificationTemplateUpsertRequest,
 		requestId: string | null,
 	): Promise<NotificationTemplate> {
-		const existing = await this.templates.findByKey(body.key, body.channel);
-		const now = new Date().toISOString();
-		const template: NotificationTemplate = {
-			id: existing?.id ?? `ntpl_${randomUUID()}`,
-			key: body.key,
-			channel: body.channel,
-			category: body.category,
-			name: body.name,
-			description: body.description ?? existing?.description,
-			dltHeaderId: body.dltHeaderId !== undefined ? body.dltHeaderId : (existing?.dltHeaderId ?? null),
-			dltTemplateId: body.dltTemplateId !== undefined ? body.dltTemplateId : (existing?.dltTemplateId ?? null),
-			msg91SmsTemplateId:
-				body.msg91SmsTemplateId !== undefined
-					? body.msg91SmsTemplateId
-					: (existing?.msg91SmsTemplateId ?? null),
-			whatsappTemplateId:
-				body.whatsappTemplateId !== undefined
-					? body.whatsappTemplateId
-					: (existing?.whatsappTemplateId ?? null),
-			// Left out = the stored MSG91 email template ID stays.
-			emailTemplateId:
-				body.emailTemplateId !== undefined ? body.emailTemplateId : (existing?.emailTemplateId ?? null),
-			emailSubject: body.emailSubject ?? existing?.emailSubject,
-			emailBody: body.emailBody ?? existing?.emailBody,
-			status: body.status ?? existing?.status ?? 'draft',
-			createdAt: existing?.createdAt ?? now,
-			updatedAt: now,
-		};
-		const saved = await this.templates.upsert(template);
-		await this.audit.append(this.templateEntry(actorUserId, existing, saved, requestId));
-		return saved;
+		const { key, channel, category, name, expectedUpdatedAt, ...chosen } = body;
+		return this.transactions.withTransaction(async (context) => {
+			// Read in this step, so the edit log says what this save itself replaced.
+			const existing = await this.templates.findByKey(key, channel, context);
+			refuseOlderCopy(expectedUpdatedAt, existing?.updatedAt ?? null);
+			// A field left out = the stored one stays.
+			const saved = await this.templates.saveChanges(
+				{ id: existing?.id ?? `ntpl_${randomUUID()}`, key, channel },
+				{ category, name, ...definedOf(chosen) },
+				context,
+			);
+			await this.audit.append(this.templateEntry(actorUserId, existing, saved, requestId), context);
+			return saved;
+		});
 	}
 
 	/**
@@ -221,32 +212,17 @@ export class AdminNotificationsService {
 				},
 			};
 		return this.transactions.withTransaction(async (context) => {
-			const now = new Date().toISOString();
+			const rows = new Map<(typeof CHANNELS)[number], NotificationTemplate | null>();
+			for (const channel of CHANNELS)
+				rows.set(channel, await this.templates.findByKey(body.key, channel, context));
+			refuseOlderCopy(body.expectedUpdatedAt, messageSavedAt([...rows.values()]));
 			const saved: NotificationTemplate[] = [];
-			for (const channel of CHANNELS) {
-				const stored = await this.templates.findByKey(body.key, channel);
+			for (const [channel, stored] of rows) {
 				const values = boxes[channel](stored);
 				if (!stored && !values) continue;
-				const row = await this.templates.upsert(
-					{
-						id: stored?.id ?? `ntpl_${randomUUID()}`,
-						key: body.key,
-						channel,
-						category: body.category,
-						name: body.name,
-						description: stored?.description,
-						dltHeaderId: stored?.dltHeaderId ?? null,
-						dltTemplateId: stored?.dltTemplateId ?? null,
-						msg91SmsTemplateId: stored?.msg91SmsTemplateId ?? null,
-						whatsappTemplateId: stored?.whatsappTemplateId ?? null,
-						emailTemplateId: stored?.emailTemplateId ?? null,
-						emailSubject: stored?.emailSubject,
-						emailBody: stored?.emailBody,
-						status: stored?.status ?? 'draft',
-						...values,
-						createdAt: stored?.createdAt ?? now,
-						updatedAt: now,
-					},
+				const row = await this.templates.saveChanges(
+					{ id: stored?.id ?? `ntpl_${randomUUID()}`, key: body.key, channel },
+					{ category: body.category, name: body.name, ...values },
 					context,
 				);
 				await this.audit.append(this.templateEntry(actorUserId, stored, row, requestId), context);

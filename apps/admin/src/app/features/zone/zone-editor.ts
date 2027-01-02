@@ -1,16 +1,25 @@
 import { CdkDrag, CdkDragDrop, CdkDragHandle, CdkDropList, moveItemInArray } from '@angular/cdk/drag-drop';
-import { Component, DestroyRef, computed, inject, signal, viewChildren } from '@angular/core';
+import { Component, DestroyRef, computed, effect, inject, signal, viewChildren } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { QueryClient } from '@tanstack/angular-query-experimental';
-import { Select2, Select2Data, Select2SearchEvent, Select2UpdateEvent } from 'ng-select2-component';
+import {
+	Select2,
+	Select2Data,
+	Select2OptionDirective,
+	Select2SearchEvent,
+	Select2UpdateEvent,
+} from 'ng-select2-component';
 import { Subject, debounceTime, firstValueFrom, switchMap } from 'rxjs';
 
 import { SETUP_PAGES, pageProblem } from '@core/accounts/page-refusals';
+import { istInputKept, utcToIstInput } from '@core/i18n/ist-time';
+import { PickNames } from '@core/picks/pick-names';
 import { apiIssues } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
+import { OpenedRecord } from '@core/state/opened-record';
 import {
 	ZONE_TIERS,
 	newZoneGroup,
@@ -20,13 +29,17 @@ import {
 	addOnTryWords,
 	ruleWords,
 	zoneFormulaCanPriceAddOns,
+	zoneProductIds,
 } from '@core/zones/zone-blocks';
 import { ZONES_KEY, ZonesGateway } from '@core/zones/zones.gateway';
 import { ICategory } from '@data-access/interfaces/category.interface';
 import { injectCategoriesQuery } from '@data-access/queries/category.queries';
 import { NotificationService } from '@data-access/services/notification.service';
 import { ProductService } from '@data-access/services/product.service';
-import { DateBox } from '@shared/ui/date-box/date-box';
+import { PickBox } from '@shared/ui/pick-box/pick-box';
+import { RangeBox, type RangeDays } from '@shared/ui/range-box/range-box';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
+import { RecordMissing } from '@shared/ui/record-missing/record-missing';
 import { revealOpened } from '@shared/utils/reveal-opened';
 
 import { ZoneConditions } from './zone-conditions';
@@ -54,15 +67,7 @@ export function zoneProblemsOf(error: unknown): Map<string, string[]> {
 
 /** "2026-11-20T10:30" from an ISO time, as a datetime-local box shows it (India time). */
 export function isoToLocalInput(iso: string | null): string {
-	if (!iso) return '';
-	return new Date(new Date(iso).getTime() + 330 * 60_000).toISOString().slice(0, 16);
-}
-
-/** The ISO time for a datetime-local value typed in India time. */
-export function localInputToIso(value: string): string | null {
-	if (!value) return null;
-	const at = new Date(`${value}:00.000+05:30`);
-	return Number.isNaN(at.getTime()) ? null : at.toISOString();
+	return iso ? utcToIstInput(iso) : '';
 }
 
 /**
@@ -82,13 +87,18 @@ export function localInputToIso(value: string): string | null {
 		CdkDrag,
 		CdkDragHandle,
 		CdkDropList,
-		DateBox,
+		RangeBox,
+		PickBox,
+		ReadFailed,
+		RecordMissing,
 		RouterModule,
 		Select2,
+		Select2OptionDirective,
 		TranslocoModule,
 		ZoneConditions,
 		ZoneFormula,
 	],
+	providers: [PickNames],
 })
 export class ZoneEditor {
 	private readonly route = inject(ActivatedRoute);
@@ -100,6 +110,7 @@ export class ZoneEditor {
 	private readonly queryClient = inject(QueryClient);
 	private readonly destroyRef = inject(DestroyRef);
 	private readonly auth = inject(AuthStore);
+	private readonly picks = inject(PickNames);
 
 	readonly id = signal<string | null>(this.route.snapshot.paramMap.get('id'));
 	readonly zone = signal<PriceZone | null>(null);
@@ -109,6 +120,8 @@ export class ZoneEditor {
 	readonly rules = signal<ZoneRule[]>([]);
 	readonly tiers = ZONE_TIERS;
 	readonly saving = signal(false);
+	/** The zone this page was opened for: nothing can be saved over it until it is read. */
+	readonly opened = new OpenedRecord();
 	readonly error = signal<string | null>(null);
 	/** Rules the server's checks flagged, with what is wrong. */
 	readonly problems = signal<Map<string, string[]>>(new Map());
@@ -129,7 +142,7 @@ export class ZoneEditor {
 		() => new Map(this.categories().map((row) => [row.id, row.label.replace(/^(— )+/, '')])),
 	);
 
-	/** Product names seen so far, so the pickers can show the chosen ones. */
+	/** Names of the products Try it has listed. */
 	readonly productNames = signal<Map<string, string>>(new Map());
 	readonly productOptions = signal<Select2Data>([]);
 	private readonly productSearch = new Subject<string>();
@@ -142,7 +155,9 @@ export class ZoneEditor {
 	});
 	readonly words = computed(() => {
 		const t = (key: string, params?: Record<string, string | number>) => this.transloco.translate(key, params);
-		const nameOf = (id: string) => this.categoryNames().get(id) ?? this.productNames().get(id) ?? id;
+		const products = new Set(this.rules().flatMap(zoneProductIds));
+		const nameOf = (id: string) =>
+			products.has(id) ? this.picks.nameOf('product', id) : (this.categoryNames().get(id) ?? id);
 		return this.tiers.flatMap((tier) =>
 			this.byTier()[tier].map((rule) => ({ id: rule.id, text: ruleWords(rule, t, nameOf) })),
 		);
@@ -164,36 +179,25 @@ export class ZoneEditor {
 				for (const row of list.items) names.set(row.id, `${row.title} · ${row.sku}`);
 				this.productNames.set(names);
 				this.productOptions.set(
-					this.withChosen(list.items.map((row) => ({ value: row.id, label: `${row.title} · ${row.sku}` }))),
+					list.items.map((row) => ({ value: row.id, label: `${row.title} · ${row.sku}` })),
 				);
 			});
 		this.productSearch.next('');
+		// The plain words name a condition's products too.
+		effect(() => this.picks.need('product', this.rules().flatMap(zoneProductIds)));
+		this.load();
+	}
+
+	load(): void {
 		const id = this.id();
-		if (id) void this.load(id);
-	}
-
-	/** Chosen products stay in the list, or select2 forgets their names. */
-	private withChosen(rows: Select2Data): Select2Data {
-		const seen = new Set(rows.map((row) => String((row as { value: unknown }).value)));
-		const chosen = this.rules().flatMap((rule) => (rule.scope.tier === 'product' ? rule.scope.productIds : []));
-		const extra = [...new Set(chosen)]
-			.filter((id) => !seen.has(id))
-			.map((id) => ({ value: id, label: this.productNames().get(id) ?? id }));
-		return [...extra, ...rows];
-	}
-
-	private async load(id: string): Promise<void> {
-		try {
-			const zone = await firstValueFrom(this.gateway.get(id));
+		if (!id) return;
+		this.opened.read(this.gateway.get(id)).subscribe((zone) => {
 			this.zone.set(zone);
 			this.name.set(zone.name);
 			this.code.set(zone.code);
 			this.description.set(zone.description);
 			this.rules.set(zone.rules);
-			this.productOptions.update((rows) => this.withChosen(rows));
-		} catch (error) {
-			this.error.set(pageProblem(error, this.transloco, SETUP_PAGES));
-		}
+		});
 	}
 
 	/* ------------------------------------------------------------------ rules */
@@ -245,9 +249,8 @@ export class ZoneEditor {
 		this.setRule(rule.id, { when: newZoneGroup() });
 	}
 
-	setProducts(rule: ZoneRule, event: Select2UpdateEvent): void {
-		const ids = (Array.isArray(event.value) ? event.value : []).map(String);
-		this.setRule(rule.id, { scope: { tier: 'product', productIds: ids as [string, ...string[]] } });
+	setProducts(rule: ZoneRule, ids: readonly string[]): void {
+		this.setRule(rule.id, { scope: { tier: 'product', productIds: [...ids] as [string, ...string[]] } });
 	}
 
 	setCategories(rule: ZoneRule, event: Select2UpdateEvent): void {
@@ -287,13 +290,19 @@ export class ZoneEditor {
 	}
 
 	readonly toLocal = isoToLocalInput;
-	readonly fromLocal = localInputToIso;
-	private readonly dateBoxes = viewChildren(DateBox);
+	private readonly windows = viewChildren(RangeBox);
 	private readonly savedRules = computed(() => new Map(this.zone()?.rules.map((rule) => [rule.id, rule])));
 
 	/** A rule's start or end as it was saved, which it may keep; none for a rule that is new here. */
 	savedAt(rule: ZoneRule, end: 'validFrom' | 'validUntil'): string {
 		return isoToLocalInput(this.savedRules().get(rule.id)?.[end] ?? null);
+	}
+
+	setWindow(rule: ZoneRule, { from, to }: RangeDays): void {
+		this.update(rule, {
+			validFrom: istInputKept(from, rule.validFrom),
+			validUntil: istInputKept(to, rule.validUntil),
+		});
 	}
 
 	/* ------------------------------------------------------------------ Try it */
@@ -377,10 +386,11 @@ export class ZoneEditor {
 	canSave(): boolean {
 		return (
 			!this.saving() &&
+			!this.opened.waiting() &&
 			!this.readOnly() &&
 			!!this.name().trim() &&
 			/^[A-Z][A-Z0-9-]{1,23}$/.test(this.code()) &&
-			!this.dateBoxes().some((box) => box.invalid())
+			!this.windows().some((box) => box.invalid())
 		);
 	}
 

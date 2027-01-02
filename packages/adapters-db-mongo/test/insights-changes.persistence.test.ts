@@ -1,18 +1,22 @@
-import { CreditNote, InsightSettings, OrderReturn } from '@saha-textile/contracts';
+import { CreditNote, InsightSettings, OrderReturn, type Product } from '@saha-textile/contracts';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { connectMongo, disconnectMongo } from '../src/connection';
 import {
 	AnalyticsDailyAggregateModel,
+	CategoryModel,
 	CreditNoteModel,
 	InsightOrderChangeModel,
 	InsightSettingModel,
 	OrderModel,
 	OrderReturnModel,
+	ProductModel,
+	ProductVariantModel,
 } from '../src/models/index';
 import { MongoInsightsRepository } from '../src/repositories/insights.repository';
 import { orderChanged } from '../src/repositories/insight-order-changes';
 import { MongoOrderRepository } from '../src/repositories/order.repository';
+import { MongoProductRepository } from '../src/repositories/product.repository';
 import { MongoCreditNoteRepository, MongoOrderReturnRepository } from '../src/repositories/returns.repository';
 import { MongoTransactionManager } from '../src/transaction-manager';
 
@@ -177,9 +181,12 @@ describe.skipIf(!hasMongoEnv())('the list of changed orders (integration)', () =
 			OrderModel.collection.deleteMany(mine),
 			OrderReturnModel.collection.deleteMany(mine),
 			CreditNoteModel.collection.deleteMany(mine),
+			ProductModel.collection.deleteMany(mine),
+			ProductVariantModel.collection.deleteMany(mine),
 			AnalyticsDailyAggregateModel.collection.deleteMany(raw({ 'dims.orderId': { $regex: `^${P}` } })),
 			InsightOrderChangeModel.collection.deleteMany({}),
-			InsightSettingModel.collection.deleteMany(raw({ _id: 'refresh' })),
+			InsightSettingModel.collection.deleteMany(raw({ _id: { $in: ['refresh', 'settings'] } })),
+			CategoryModel.collection.deleteMany(mine),
 		]);
 	}
 
@@ -264,6 +271,15 @@ describe.skipIf(!hasMongoEnv())('the list of changed orders (integration)', () =
 		expect(await rowsOf('credits', 'o1')).toHaveLength(0);
 	});
 
+	it('a commercial credit note gives the money back and lowers no GST, so the shop bears it', async () => {
+		await seedOrder('o1');
+		await notes.insert({ ...creditNote('cc1', 'o1'), commercial: true });
+		await refresh('all');
+		expect((await rowsOf('credits', 'o1')).map((row) => row.metrics)).toEqual([
+			{ credited: 5250, gst: 0, cost: 2600, claims: 0, delivery: 0 },
+		]);
+	});
+
 	it('a write saved after a refresh has already run is caught by the next one, whatever the clocks say', async () => {
 		await seedOrder('o1');
 		await refresh('all');
@@ -282,6 +298,85 @@ describe.skipIf(!hasMongoEnv())('the list of changed orders (integration)', () =
 		expect(await refresh()).toEqual({ orders: 1, rows: 2 });
 		expect(await rowsOf('credits', 'o1')).toHaveLength(1);
 		expect(await InsightOrderChangeModel.countDocuments({}).exec()).toBe(0);
+	});
+
+	describe('a product filed under another category', () => {
+		const products = new MongoProductRepository();
+		const filed = (categoryIds: string[]) => ({
+			...(product as Product),
+			categoryIds: categoryIds.map((id) => `${P}${id}`),
+		});
+		let product: Product | null = null;
+		const categoryOf = async (orderId: string) =>
+			(
+				await AnalyticsDailyAggregateModel.findOne({ grain: 'sales', 'dims.orderId': `${P}${orderId}` })
+					.lean<{ dims: { categoryId: string | null } }>()
+					.exec()
+			)?.dims.categoryId;
+		/** The order's one line, sold as this item; `categoryIds` when it kept the categories of its day. */
+		const soldAs = (id: string, line: Record<string, unknown>) =>
+			OrderModel.collection.updateOne(raw({ _id: `${P}${id}` }), {
+				$set: Object.fromEntries(Object.entries(line).map(([key, value]) => [`lines.0.${key}`, value])),
+			});
+		const refile = (from: string[], to: string[], after?: () => void) =>
+			tx.withTransaction(async (context) => {
+				await products.change(filed(from), filed(to), { context });
+				after?.();
+			});
+
+		beforeEach(async () => {
+			await insertRaw(ProductModel, {
+				_id: `${P}p1`,
+				sku: `${P}P1`,
+				slug: `${P}p1`,
+				title: { en: 'Red Katan', bn: 'লাল কাতান' },
+				productKind: 'simple',
+				status: 'live',
+				basePriceINR: 5250,
+				categoryIds: [`${P}katan`],
+				media: { imageAssetIds: [], videoAssetIds: [] },
+			});
+			await insertRaw(ProductVariantModel, {
+				_id: `${P}v1`,
+				productId: `${P}p1`,
+				sku: `${P}V1`,
+				priceINR: 5250,
+				optionSelections: [],
+				optionSelectionHash: 'one',
+				status: 'live',
+			});
+			product = await products.findById(`${P}p1`);
+			// Sold long before the look-back days: as an item without a category of its own, as a line that names no item,
+			// and as one that kept the category of its day.
+			for (const id of ['o1', 'o2', 'o3']) await seedOrder(id);
+			await soldAs('o1', { variationId: `${P}v1` });
+			await soldAs('o3', { variationId: `${P}v1`, categoryIds: [`${P}katan`], mainCategoryId: `${P}katan` });
+			await refresh('all');
+		});
+
+		it('counts what sold without a category of its own where the product stands now; a line keeps the one it was sold under', async () => {
+			expect([await categoryOf('o1'), await categoryOf('o2'), await categoryOf('o3')]).toEqual(
+				Array(3).fill(`${P}katan`),
+			);
+			await refile(['katan'], ['silk', 'katan']);
+			expect([await listedFor('o1'), await listedFor('o2'), await listedFor('o3')]).toEqual([1, 1, 0]);
+			expect(await refresh()).toMatchObject({ orders: 2 });
+			expect([await categoryOf('o1'), await categoryOf('o2'), await categoryOf('o3')]).toEqual([
+				`${P}silk`,
+				`${P}silk`,
+				`${P}katan`,
+			]);
+		});
+
+		it('lists nothing when only a further category changes, or when the save is undone', async () => {
+			await refile(['katan'], ['katan', 'silk']);
+			await expect(
+				refile(['katan', 'silk'], ['silk'], () => {
+					throw new Error('refused later in the same step');
+				}),
+			).rejects.toThrow('refused later in the same step');
+			expect(await InsightOrderChangeModel.countDocuments({}).exec()).toBe(0);
+		});
 	});
 
 	it('a slow refresh that read an order before it changed never writes over the refresh that read it after', async () => {
@@ -421,6 +516,39 @@ describe.skipIf(!hasMongoEnv())('the list of changed orders (integration)', () =
 		await refresh('all');
 		expect(await rowsOf('sales', 'o1')).toHaveLength(1);
 		expect(await rowsOf('sales', 'o2')).toHaveLength(0);
+	});
+
+	it('settings every row is written with ask for every order in their own step, and the next refresh follows them', async () => {
+		const kinds = async () =>
+			AnalyticsDailyAggregateModel.distinct('dims.kindId', { 'dims.orderId': { $regex: `^${P}` } }).exec();
+		await insertRaw(CategoryModel, {
+			...{ _id: `${P}katan`, slug: `${P}katan`, name: { en: 'Katan' } },
+			path: [`${P}silk`, `${P}katan`],
+		});
+		for (const id of ['o1', 'o2']) await seedOrder(id);
+		await OrderModel.collection.updateMany(mine, {
+			$set: { 'lines.0.categoryIds': [`${P}katan`], 'lines.0.mainCategoryId': `${P}katan` },
+		});
+		await refresh('all');
+		expect(await kinds()).toEqual([`${P}silk`]);
+
+		const { updatedAt: _at, updatedBy: _by, ...input } = settings;
+		const second = { ...input, kindLevel: 2 };
+		const stopped = tx.withTransaction(async (context) => {
+			await repo.saveSettings(second, 'Owner', NOW, context);
+			throw new Error('the server stopped');
+		});
+		await expect(stopped).rejects.toThrow('the server stopped');
+		expect(await refresh()).toEqual({ orders: 0, rows: 0 });
+
+		// The save alone: the server stopped before the refresh that follows it. This one still holds the settings before.
+		await repo.saveSettings(second, 'Owner', NOW);
+		expect(await refresh()).toMatchObject({ orders: 2 });
+		expect(await kinds()).toEqual([`${P}katan`]);
+		expect(await refresh()).toEqual({ orders: 0, rows: 0 });
+		// Packing isn't written into a row: nothing is asked for.
+		await repo.saveSettings({ ...second, revision: 1, packingPerOrder: 20 }, 'Owner', NOW);
+		expect(await refresh()).toEqual({ orders: 0, rows: 0 });
 	});
 
 	it('the nightly refresh rewrites an order saved in the look-back days that nothing listed', async () => {

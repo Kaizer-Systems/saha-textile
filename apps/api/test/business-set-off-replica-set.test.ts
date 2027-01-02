@@ -80,7 +80,7 @@ describe.skipIf(!canRun())('set-off between a business’s two accounts', { time
 			validUntil: null,
 			mediaId: 'med_1',
 		} as const;
-		expect(await refusal(shop.businesses.setSetOff(biz, agreement, ACTOR.id))).toBe('setoff_switched_off');
+		expect(await refusal(shop.setOffWith(biz, agreement))).toBe('setoff_switched_off');
 		const numbers = await IssuedNumberModel.countDocuments({});
 		expect(await refusal(shop.record(biz, 500))).toBe('setoff_switched_off');
 		expect(await IssuedNumberModel.countDocuments({})).toBe(numbers);
@@ -88,7 +88,7 @@ describe.skipIf(!canRun())('set-off between a business’s two accounts', { time
 		expect(await shop.businesses.setOffOpen()).toBe(true);
 		// The switch alone allows nothing: the business needs its written agreement, or the set-off one of its own.
 		expect(await refusal(shop.record(biz, 500))).toBe('setoff_notAllowed');
-		expect((await shop.businesses.setSetOff(biz, agreement, ACTOR.id)).setOff.mode).toBe('agreement');
+		expect((await shop.setOffWith(biz, agreement)).setOff.mode).toBe('agreement');
 		await agree();
 	});
 
@@ -259,7 +259,7 @@ describe.skipIf(!canRun())('set-off between a business’s two accounts', { time
 		const row = await shop.record(biz, 100, oneOff('2026-11-16'));
 		expect(row.agreement).toEqual({ reference: 'Letter 2', signedOn: '2026-11-16', mediaId: 'med_2' });
 		// The agreement is withdrawn: what stands stays, and can still be undone.
-		await shop.businesses.setSetOff(biz, { mode: 'never' }, ACTOR.id);
+		await shop.setOffWith(biz, { mode: 'never' });
 		expect(await refusal(shop.record(biz, 100, { on: '2026-11-12' }))).toBe('setoff_notAllowed');
 		await shop.undo(biz, row);
 		expect(await agree()).toMatchObject({ [biz]: { owesUs: 900, weOwe: 1_080 } });
@@ -315,11 +315,12 @@ describe.skipIf(!canRun())('set-off between a business’s two accounts', { time
 		const moved = async (role: string) => ((await shop.trial(TODAY))[role] ?? 0) - (before[role] ?? 0);
 
 		// They keep back ₹900 as TDS: ₹50,000 set off settles ₹50,900 of their order and ₹50,000 of our bill.
-		const own = await shop.record(biz, 50_000, { tdsDeducted: { amountINR: 900, section: '194Q' } });
+		const kept = { amountINR: 900, section: '393', key: 'purchase_of_goods' };
+		const own = await shop.record(biz, 50_000, { tdsDeducted: kept });
 		expect([await shop.due('theirs'), await shop.left(bill.id)]).toEqual([39_100, 68_000]);
 		expect(own).toMatchObject({
 			amountINR: -50_900,
-			setOff: { tdsINR: 0, tdsDeducted: { amountINR: 900, section: '194Q' }, orders: [{ amountINR: 50_900 }] },
+			setOff: { tdsINR: 0, tdsDeducted: kept, orders: [{ amountINR: 50_900 }] },
 		});
 		expect(await Promise.all(['creditors_control', 'debtors_control', 'tds_receivable'].map(moved))).toEqual([
 			rs(50_000),
@@ -329,8 +330,7 @@ describe.skipIf(!canRun())('set-off between a business’s two accounts', { time
 		expect(await theirs()).toEqual([
 			expect.objectContaining({
 				date: TODAY,
-				section: '194Q',
-				amountINR: 900,
+				...kept,
 				receiptId: own.documentId,
 				receiptNumber: own.documentNumber,
 				in26as: false,
@@ -542,7 +542,7 @@ describe.skipIf(!canRun())('set-off between a business’s two accounts', { time
 		expect(await refusal(shop.record(biz, 100))).toBe('setoff_switched_off');
 		await shop.undo(biz, row);
 		expect(await agree()).toMatchObject({ [biz]: { owesUs: 1_000, weOwe: 1_180 } });
-		await shop.businesses.setSetOff(biz, { mode: 'never' }, ACTOR.id);
+		await shop.setOffWith(biz, { mode: 'never' });
 		await shop.switches({ business_set_off: true });
 	});
 

@@ -9,23 +9,31 @@ import { QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
 import { purchaseRefusal } from '@core/purchasing/purchase-refusal';
-import { RupeesPipe, ShortDatePipe, StockQuantityPipe, openPdf } from '@core/purchasing/purchasing-format';
+import {
+	RupeesPipe,
+	ShortDatePipe,
+	ShortDateTimePipe,
+	StockQuantityPipe,
+	openPdf,
+} from '@core/purchasing/purchasing-format';
 import { STOCK_KEYS, StockGateway } from '@core/purchasing/stock.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
-import { askReason } from '@features/purchasing/shared/popups';
+import { askConfirm, askReason } from '@features/purchasing/shared/popups';
 import { ScanPopup } from '@features/purchasing/shared/scan-popup';
 import { parseQuantity } from '@features/purchasing/shared/variant-grid';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { ActsAtDirective } from '@shared/directives/acts-at.directive';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
-import { PluralPipe } from '@shared/pipes/language.pipes';
+import { PluralPipe, pluralKey } from '@shared/pipes/language.pipes';
 import { injectLocationReach } from '@shared/util/location-reach';
+import { NarrowScreen } from '@shared/util/narrow-screen';
 
 import { countQuantity } from './count-quantity';
+import { askCountYear } from './count-year-popup';
 import { injectStockPlaces } from './stock-places';
 
-import type { StockCount, StockCountLine } from '@saha-textile/contracts';
+import type { StockCount, StockCountLine, StockCountPost } from '@saha-textile/contracts';
 
 /** A typed count as stock units (pieces, or tenths of a metre); null when empty or unreadable. */
 export function countedUnits(text: string, soldBy: 'piece' | 'metre'): number | null {
@@ -69,6 +77,7 @@ export function changedEntries(
 		RouterModule,
 		RupeesPipe,
 		ShortDatePipe,
+		ShortDateTimePipe,
 		StockQuantityPipe,
 		TranslocoModule,
 	],
@@ -82,6 +91,8 @@ export class CountPage {
 	private readonly queryClient = inject(QueryClient);
 	private readonly auth = inject(AuthStore);
 	private readonly document = inject(DOCUMENT);
+	/** A tablet or a phone, where the table's rows are cards. */
+	protected readonly narrow = inject(NarrowScreen);
 
 	readonly count = signal<StockCount | null>(null);
 	/** The stock screens' locations, read without Settings rights (brief "Locations, refunds and money from abroad" §2). */
@@ -212,15 +223,20 @@ export class CountPage {
 		);
 	}
 
+	/** The count as the API answered it, shown, with the lists read again and a word that it is done. */
+	private acted(count: StockCount, done: string): void {
+		this.set(count);
+		void this.queryClient.invalidateQueries({ queryKey: STOCK_KEYS.counts });
+		void this.queryClient.invalidateQueries({ queryKey: STOCK_KEYS.stock });
+		void this.queryClient.invalidateQueries({ queryKey: STOCK_KEYS.approvals });
+		this.notifier.showSuccess(this.transloco.translate(done));
+	}
+
 	private async act(run: () => Promise<StockCount>, done: string): Promise<void> {
 		if (this.busy()) return;
 		this.busy.set(true);
 		try {
-			this.set(await run());
-			void this.queryClient.invalidateQueries({ queryKey: STOCK_KEYS.counts });
-			void this.queryClient.invalidateQueries({ queryKey: STOCK_KEYS.stock });
-			void this.queryClient.invalidateQueries({ queryKey: STOCK_KEYS.approvals });
-			this.notifier.showSuccess(this.transloco.translate(done));
+			this.acted(await run(), done);
 		} catch (error) {
 			this.notifier.showError(purchaseRefusal(error, this.transloco));
 		} finally {
@@ -235,11 +251,64 @@ export class CountPage {
 		return this.act(() => firstValueFrom(this.gateway.enterCounts(count.id, { lines })), 'counts_saved');
 	}
 
-	async finish(): Promise<void> {
-		const count = this.count();
-		if (!count) return;
+	/** The count with every typed figure saved; null when one could not be: it stays typed, and nothing else is done. */
+	private async saved(): Promise<StockCount | null> {
 		if (this.pending().length) await this.saveCounts();
-		await this.act(() => firstValueFrom(this.gateway.finishCount(count.id)), 'count_sent_to_review');
+		return this.pending().length ? null : this.count();
+	}
+
+	/**
+	 * SB-04: the lines with nothing in the books that nobody counted yet, counted as nought in one step after a question
+	 * that says how many. A line with stock in the books still needs its figure.
+	 */
+	async noneFound(): Promise<void> {
+		const count = await this.saved();
+		if (!count?.emptyLines) return;
+		const sure = await askConfirm(this.modals, {
+			icon: 'ri-checkbox-multiple-line',
+			title: 'count_none_found_title',
+			body: pluralKey(this.transloco, 'count_none_found_body', count.emptyLines),
+			params: { count: count.emptyLines },
+			yes: 'count_none_found_yes',
+		});
+		if (sure)
+			await this.act(() => firstValueFrom(this.gateway.noneFoundForRest(count.id)), 'count_none_found_saved');
+	}
+
+	/**
+	 * SB-04: how many items are not counted, and why. A year-end count needs the reason, which the API asks for too; any
+	 * other may leave it empty. Null when it was closed.
+	 */
+	private askUncounted<T>(
+		count: StockCount,
+		left: number,
+		confirm: string,
+		act: (reason: string) => Promise<T>,
+	): Promise<T | null> {
+		const needed = !!count.nearYearEnd?.reasonForUncounted;
+		return askReason(this.modals, {
+			title: pluralKey(this.transloco, 'count_finish_uncounted_title', left),
+			body: pluralKey(this.transloco, 'count_finish_uncounted_body', left),
+			params: { count: left },
+			warns: true,
+			label: 'count_uncounted_why',
+			help: needed ? 'count_uncounted_year_end' : 'count_uncounted_kept',
+			optional: !needed,
+			confirm,
+			act,
+		}) as Promise<T | null>;
+	}
+
+	/** Counting done; with items left uncounted it asks about them first. */
+	async finish(): Promise<void> {
+		const count = await this.saved();
+		if (!count) return;
+		const left = this.notCounted().length;
+		if (!left) return this.act(() => firstValueFrom(this.gateway.finishCount(count.id)), 'count_sent_to_review');
+		const finished = await this.askUncounted(count, left, 'count_finish', (reason) =>
+			firstValueFrom(this.gateway.finishCount(count.id, reason ? { reason } : {})),
+		);
+		if (finished) this.acted(finished, 'count_sent_to_review');
 	}
 
 	/** The count sheet on its document format; a blind count prints no expected figures for a counter. */
@@ -282,20 +351,34 @@ export class CountPage {
 					throw { error: { message: purchaseRefusal(error, this.transloco, 'count_problem_') } };
 				}),
 		})) as StockCount | null;
-		if (!reversed) return;
-		this.set(reversed);
-		void this.queryClient.invalidateQueries({ queryKey: STOCK_KEYS.counts });
-		void this.queryClient.invalidateQueries({ queryKey: STOCK_KEYS.stock });
-		void this.queryClient.invalidateQueries({ queryKey: STOCK_KEYS.approvals });
-		this.notifier.showSuccess(this.transloco.translate('sa_reversed_done'));
+		if (reversed) this.acted(reversed, 'sa_reversed_done');
 	}
 
-	post(): Promise<void> {
+	/**
+	 * Posts the differences, or sends them for approval. SB-05: those of a count taken after an open year's end go to
+	 * that year or to the new one, so it is asked first; any other count is posted at once. A year-end count finished
+	 * before the reason for its uncounted items was asked is asked for it here, since the API posts none without it.
+	 */
+	async post(): Promise<void> {
 		const count = this.count();
-		if (!count) return Promise.resolve();
-		return this.act(
-			() => firstValueFrom(this.gateway.postCount(count.id)),
-			this.canApprove() ? 'count_posted' : 'count_waiting_approval',
-		);
+		if (!count) return;
+		const done = this.canApprove() ? 'count_posted' : 'count_waiting_approval';
+		const near = count.status === 'review' ? count.nearYearEnd : null;
+		const left = count.totals.skus - count.totals.counted;
+		let why: StockCountPost = {};
+		if (near?.reasonForUncounted && left && !count.uncountedReason) {
+			const reason = await this.askUncounted(count, left, 'continue', async (given) => given);
+			if (!reason) return;
+			why = { reason };
+		}
+		if (!near || near.days <= 0 || !count.totals.differences)
+			return this.act(() => firstValueFrom(this.gateway.postCount(count.id, why)), done);
+		const posted = await askCountYear(this.modals, {
+			near,
+			countedOn: count.startedAt,
+			approves: this.canApprove(),
+			act: (body) => firstValueFrom(this.gateway.postCount(count.id, { ...why, ...body })),
+		});
+		if (posted) this.acted(posted, done);
 	}
 }

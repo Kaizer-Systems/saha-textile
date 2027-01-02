@@ -24,18 +24,20 @@ const open = [
 
 function harness(
 	options: {
-		noNotices?: boolean;
+		noEmail?: boolean;
 		methods?: unknown;
 		tds?: unknown;
 		noNumber?: boolean;
 		open?: unknown[];
 		cash?: unknown;
+		dates?: unknown;
 	} = {},
 ) {
 	const posted: unknown[][] = [];
 	const openings: unknown[][] = [];
 	const settled: Array<{ orderId: string; amountINR: number; receiptNumber: string | null }> = [];
-	const receipts: Array<{ numbers: string[]; balance: number }> = [];
+	const kept: string[] = [];
+	const emailed: string[] = [];
 	const svc = new BusinessReceiptsService(
 		{
 			get: async () => ({ id: 'biz_1', legalName: 'Ganguly Stores', gstin: null, pan: 'AAAPG1234C' }),
@@ -44,7 +46,6 @@ function harness(
 				documentId: 'rcpt_1',
 				documentNumber: options.noNumber ? null : 'RC/26-27/000457',
 			}),
-			receivableINR: async () => 15_000,
 		} as never,
 		{
 			settleFromReceipt: async (orderId: string, share: { amountINR: number; receiptNumber: string | null }) =>
@@ -54,22 +55,18 @@ function harness(
 		{ businessReceipt: async (...args: unknown[]) => void posted.push(args) } as never,
 		{ papers: async () => options.open ?? open, takeTurn: async () => undefined } as never,
 		{ settle: async (...args: unknown[]) => void openings.push(args) } as never,
-		options.noNotices
+		options.noEmail
 			? null
-			: ({
-					sendBusinessReceipt: async (
-						_b: unknown,
-						_e: unknown,
-						_i: unknown,
-						numbers: string[],
-						balance: number,
-					) => void receipts.push({ numbers, balance }),
-				} as never),
+			: {
+					keep: async ({ id }) => void kept.push(id),
+					send: async ({ id }) => void emailed.push(id),
+				},
 		(options.methods ?? null) as never,
 		(options.tds ?? null) as never,
 		(options.cash ?? null) as never,
+		(options.dates ?? null) as never,
 	);
-	return { svc, settled, receipts, posted, openings };
+	return { svc, settled, kept, emailed, posted, openings };
 }
 
 const receipt = (over: Record<string, unknown> = {}) => ({
@@ -84,14 +81,14 @@ const receipt = (over: Record<string, unknown> = {}) => ({
 
 describe('receipts on a business account (bz06)', () => {
 	it('settles the oldest open orders first, each with the receipt’s number', async () => {
-		const { svc, settled, receipts } = harness();
+		const { svc, settled, kept, emailed } = harness();
 		await svc.record('biz_1', receipt() as never, { id: 'adm_1', name: null });
 		expect(settled).toEqual([
 			{ orderId: 'ord_a', amountINR: 20_000, receiptNumber: 'RC/26-27/000457' },
 			{ orderId: 'ord_b', amountINR: 15_000, receiptNumber: 'RC/26-27/000457' },
 		]);
-		// The receipt email names the orders it paid and the balance left, once saved.
-		expect(receipts).toEqual([{ numbers: ['ST-2611-000001', 'ST-2611-000002'], balance: 15_000 }]);
+		// Its email is written down with it, and sent once it is saved.
+		expect([kept, emailed]).toEqual([['led_1'], ['led_1']]);
 	});
 
 	it('takes a split changed by hand, and refuses one that does not fit', async () => {
@@ -137,8 +134,8 @@ describe('receipts on a business account (bz06)', () => {
 		]);
 	});
 
-	it('posts the receipt to the books in the same transaction, and sends no email without the notices', async () => {
-		const { svc, posted } = harness({ noNotices: true });
+	it('posts the receipt to the books in the same transaction, and sends no email without its sender', async () => {
+		const { svc, posted } = harness({ noEmail: true });
 		await svc.record('biz_1', receipt() as never, { id: 'adm_1', name: null });
 		expect(posted).toEqual([
 			[
@@ -149,6 +146,15 @@ describe('receipts on a business account (bz06)', () => {
 				{ mayPostWhenClosed: undefined, bookOn: undefined },
 			],
 		]);
+	});
+
+	it('gives the books how late the day was keyed, judged as for anybody when the person has no rights of their own', async () => {
+		const late = { date: '2026-11-20', keyedLate: 2, kind: 'money' };
+		const check = vi.fn(async () => late);
+		const { svc, posted } = harness({ dates: { check } });
+		await svc.record('biz_1', receipt() as never, { id: 'adm_1', name: null });
+		expect(check).toHaveBeenCalledExactlyOnceWith('businessReceipt.receivedOn', '2026-11-20', { person: null });
+		expect(posted[0]?.[4]).toMatchObject({ stamp: late });
 	});
 });
 
@@ -170,7 +176,7 @@ describe('a receipt taken by a Payment methods row (brief 26 revision 9, F4)', (
 
 	it('checks the machine picked where it was taken, posts with it, and fixes the rows’ kind', async () => {
 		const wired = methods();
-		const { svc, posted } = harness({ noNotices: true, methods: wired });
+		const { svc, posted } = harness({ noEmail: true, methods: wired });
 		await svc.record('biz_1', receipt({ method: 'card', methodId: 'pm_card', placeLocationId: 'loc_b' }) as never, {
 			id: 'adm_1',
 			name: null,
@@ -183,7 +189,7 @@ describe('a receipt taken by a Payment methods row (brief 26 revision 9, F4)', (
 
 	it('takes a cheque as a transfer’s kind, and refuses a card with no machine', async () => {
 		const wired = methods();
-		const { svc } = harness({ noNotices: true, methods: wired });
+		const { svc } = harness({ noEmail: true, methods: wired });
 		await svc.record(
 			'biz_1',
 			receipt({ method: 'cheque', methodId: 'pm_cheque', instrumentId: 'bank_sbi' }) as never,
@@ -200,14 +206,10 @@ describe('a receipt taken by a Payment methods row (brief 26 revision 9, F4)', (
 			'bank_sbi',
 		);
 		await expect(
-			harness({ noNotices: true }).svc.record(
-				'biz_1',
-				receipt({ method: 'card', methodId: 'pm_card' }) as never,
-				{
-					id: 'adm_1',
-					name: null,
-				},
-			),
+			harness({ noEmail: true }).svc.record('biz_1', receipt({ method: 'card', methodId: 'pm_card' }) as never, {
+				id: 'adm_1',
+				name: null,
+			}),
 		).rejects.toMatchObject({ response: { issues: [{ code: 'receipt_card_needs_machine' }] } });
 	});
 });
@@ -215,8 +217,8 @@ describe('a receipt taken by a Payment methods row (brief 26 revision 9, F4)', (
 describe('TDS the customer deducted (brief 26 revision 10, H7)', () => {
 	it('settles the orders by the amount and the TDS, posts both, and keeps the deduction', async () => {
 		const tds = { insertReceivable: vi.fn(async () => undefined) };
-		const { svc, settled, posted } = harness({ noNotices: true, tds });
-		const deducted = { amountINR: 50, section: '194Q' };
+		const { svc, settled, posted } = harness({ noEmail: true, tds });
+		const deducted = { amountINR: 50, section: '393', key: 'purchase_of_goods' };
 		await svc.record('biz_1', receipt({ amountINR: 19_950, tdsDeducted: deducted }) as never, {
 			id: 'adm_1',
 			name: null,
@@ -228,7 +230,9 @@ describe('TDS the customer deducted (brief 26 revision 10, H7)', () => {
 				date: '2026-11-20',
 				businessId: 'biz_1',
 				partyName: 'Ganguly Stores',
-				section: '194Q',
+				// Every section is 393 from 1 April 2026: the key says it was goods.
+				section: '393',
+				key: 'purchase_of_goods',
 				amountINR: 50,
 				receiptId: 'rcpt_1',
 				receiptNumber: 'RC/26-27/000457',
@@ -239,14 +243,23 @@ describe('TDS the customer deducted (brief 26 revision 10, H7)', () => {
 		);
 		// A receipt not numbered yet keeps the deduction with no number.
 		const unnumbered = { insertReceivable: vi.fn(async () => undefined) };
-		await harness({ noNotices: true, tds: unnumbered, noNumber: true }).svc.record(
+		await harness({ noEmail: true, tds: unnumbered, noNumber: true }).svc.record(
 			'biz_1',
 			receipt({ amountINR: 19_950, tdsDeducted: deducted }) as never,
 			{ id: 'adm_1', name: null },
 		);
 		expect(unnumbered.insertReceivable).toHaveBeenCalledWith(expect.objectContaining({ receiptNumber: '' }), {});
+		// A form opened before the key was sent still saves its section, and no key.
+		const older = { insertReceivable: vi.fn(async (_row: object) => undefined) };
+		await harness({ noEmail: true, tds: older }).svc.record(
+			'biz_1',
+			receipt({ amountINR: 19_950, tdsDeducted: { amountINR: 50, section: '194Q' } }) as never,
+			{ id: 'adm_1', name: null },
+		);
+		expect(older.insertReceivable.mock.calls[0]?.[0]).toMatchObject({ section: '194Q' });
+		expect(older.insertReceivable.mock.calls[0]?.[0]).not.toHaveProperty('key');
 		// Without the TDS store wired, the receipt still settles and posts.
-		const plain = harness({ noNotices: true });
+		const plain = harness({ noEmail: true });
 		await plain.svc.record('biz_1', receipt({ amountINR: 19_950, tdsDeducted: deducted }) as never, {
 			id: 'adm_1',
 			name: null,
@@ -268,7 +281,7 @@ describe('a receipt in cash (A-65), and one that settles opening bills', () => {
 
 	it('asks the limit on cash from one person first, with each paper’s part that was cash', async () => {
 		const cash = { refuseOver: vi.fn(async () => undefined) };
-		const { svc, settled, openings } = harness({ noNotices: true, open: papers, cash });
+		const { svc, settled, openings } = harness({ noEmail: true, open: papers, cash });
 		const deducted = { amountINR: 1_000, section: '194Q' };
 		await svc.record('biz_1', receipt({ method: 'cash', amountINR: 9_000, tdsDeducted: deducted }) as never, {
 			id: 'adm_1',
@@ -310,7 +323,7 @@ describe('a receipt in cash (A-65), and one that settles opening bills', () => {
 				throw new Error('cash_over_limit');
 			},
 		};
-		const { svc, settled, posted, openings } = harness({ noNotices: true, open: papers, cash });
+		const { svc, settled, posted, openings } = harness({ noEmail: true, open: papers, cash });
 		await expect(
 			svc.record('biz_1', receipt({ method: 'cash', amountINR: 6_000 }) as never, { id: 'adm_1', name: null }),
 		).rejects.toThrow('cash_over_limit');
@@ -318,13 +331,13 @@ describe('a receipt in cash (A-65), and one that settles opening bills', () => {
 	});
 
 	it('all of it in cash is all cash; by transfer an opening bill keeps no cash', async () => {
-		const inCash = harness({ noNotices: true, open: papers });
+		const inCash = harness({ noEmail: true, open: papers });
 		await inCash.svc.record('biz_1', receipt({ method: 'cash', amountINR: 6_000 }) as never, {
 			id: 'adm_1',
 			name: null,
 		});
 		expect(inCash.openings[0]?.[1]).toMatchObject({ amountINR: 6_000, cashINR: 6_000 });
-		const { svc, openings } = harness({ noNotices: true, open: papers });
+		const { svc, openings } = harness({ noEmail: true, open: papers });
 		await svc.record('biz_1', receipt({ amountINR: 6_000 }) as never, { id: 'adm_1', name: null });
 		expect(openings[0]?.[1]).toEqual({
 			setOffId: 'rcpt_1',

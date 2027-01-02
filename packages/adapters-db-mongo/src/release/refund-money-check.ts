@@ -138,7 +138,7 @@ export async function refundMoneyFaults(): Promise<RefundMoneyRow[]> {
 	return rows;
 }
 
-const WORDS: Record<RefundMoneyFault, string> = {
+export const REFUND_FAULT_WORDS: Record<RefundMoneyFault, string> = {
 	refunded_more_than_paid: 'refunds add up to more than was paid',
 	payment_refunded_more_than_paid: 'one payment was refunded more than it paid',
 	refunded_without_voucher: 'a payment reads as refunded with no refund voucher',
@@ -152,7 +152,7 @@ export function describeRefundMoney(rows: readonly RefundMoneyRow[]): string {
 		.slice(0, NAMED)
 		.map(
 			(row) =>
-				`${row.orderNumber ?? row.orderId}: ${WORDS[row.fault]} (paid ₹${row.paidINR}, refunded ₹${row.refundedINR})`,
+				`${row.orderNumber ?? row.orderId}: ${REFUND_FAULT_WORDS[row.fault]} (paid ₹${row.paidINR}, refunded ₹${row.refundedINR})`,
 		);
 	const more = rows.length > NAMED ? `; and ${rows.length - NAMED} more in Governance › Audit` : '';
 	return `${rows.length} to look at, nothing changed: ${named.join('; ')}${more}`;

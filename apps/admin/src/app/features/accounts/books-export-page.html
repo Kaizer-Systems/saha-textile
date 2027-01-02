@@ -52,41 +52,41 @@
 						</div>
 						<div class="col-md-6">
 							<h6>{{ 'export_period' | transloco }}</h6>
-							<div class="d-flex gap-2">
-								<input
-									class="form-control"
-									id="exp_from"
-									type="date"
-									[attr.aria-label]="'export_from' | transloco"
-									[ngModel]="from()"
-									(ngModelChange)="from.set($event)"
-								/>
-								<input
-									class="form-control"
-									id="exp_to"
-									type="date"
-									[attr.aria-label]="'export_to' | transloco"
-									[ngModel]="to()"
-									(ngModelChange)="to.set($event)"
-								/>
-							</div>
+							<app-range-box
+								boxId="exp_days"
+								fromField="booksView.asAt"
+								toField="booksView.asAt"
+								[label]="'export_period' | transloco"
+								[labelled]="false"
+								[required]="true"
+								[(from)]="from"
+								[(to)]="to"
+							/>
 							<label
 								class="form-label-title mt-3"
 								for="exp_loc"
+								id="exp_loc_label"
 							>
 								{{ 'export_locations' | transloco }}
 							</label>
-							<select
-								class="form-select"
+							<select2
+								class="custom-select keep-case"
 								id="exp_loc"
-								[ngModel]="locationId()"
-								(ngModelChange)="locationId.set($event)"
+								ariaLabelledby="exp_loc_label"
+								[value]="locationId()"
+								(update)="locationId.set($any($event.value))"
 							>
-								<option value="">{{ 'export_all' | transloco }}</option>
+								<ng-option
+									value=""
+									[label]="'export_all' | transloco"
+								/>
 								@for (l of locations.data() ?? []; track l.id) {
-								<option [value]="l.id">{{ l.name }}</option>
+								<ng-option
+									[value]="l.id"
+									[label]="l.name"
+								/>
 								}
-							</select>
+							</select2>
 						</div>
 					</div>
 				</div>

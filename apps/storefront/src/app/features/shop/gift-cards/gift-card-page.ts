@@ -6,6 +6,7 @@ import { addDays, todayInIndia } from '@saha-textile/core-domain/days';
 import { firstValueFrom } from 'rxjs';
 
 import { refusalCode } from '@core/auth/refusal-code';
+import { ShopEvents } from '@core/events/shop-events';
 import { injectCountryList } from '@core/geo/geo.gateway';
 import {
 	amountChips,
@@ -21,7 +22,10 @@ import { CartFacade } from '@core/state/cart/cart.facade';
 import { SettingStore } from '@core/state/setting.store';
 import { ICurrency } from '@data-access/interfaces/currency.interface';
 import { Breadcrumb } from '@shared/ui/breadcrumb/breadcrumb';
+import { DayBox } from '@shared/ui/day-box/day-box';
 import { GiftCardPreview } from '@shared/ui/gift-card-preview/gift-card-preview';
+import { nextQuarter } from '@shared/ui/time-box/quarter-hours';
+import { TimeBox } from '@shared/ui/time-box/time-box';
 import { translatedBreadcrumb } from '@shared/util/breadcrumb-i18n';
 import { type CountryRow, countryRows, refusedCountry } from '@shared/util/country-rows';
 import { toLatinDigits } from '@shared/validators/english-letters';
@@ -51,7 +55,7 @@ const digitsOf = (text: string): string => toLatinDigits(text).replace(/\D/g, ''
 	selector: 'app-gift-card-page',
 	templateUrl: './gift-card-page.html',
 	styleUrls: ['./gift-card-page.scss'],
-	imports: [Breadcrumb, GiftCardPreview, TranslocoModule],
+	imports: [Breadcrumb, DayBox, GiftCardPreview, TimeBox, TranslocoModule],
 })
 export class GiftCardPage {
 	private readonly gateway = inject(GiftCardsGateway);
@@ -59,6 +63,8 @@ export class GiftCardPage {
 	private readonly cart = inject(CartFacade);
 	private readonly router = inject(Router);
 	private readonly transloco = inject(TranslocoService);
+	/** The server's clock: a wrong one on this device offers no wrong day. */
+	private readonly clock = inject(ShopEvents);
 	readonly locale = inject(ACTIVE_LOCALE);
 
 	readonly breadcrumb = translatedBreadcrumb('gift_cards', { description: 'gc_meta_description', ownHeading: true });
@@ -128,7 +134,11 @@ export class GiftCardPage {
 	readonly when = signal<'now' | 'date'>('now');
 	readonly day = signal('');
 	readonly time = signal('08:00');
-	readonly today = todayInIndia();
+	/** The first moment a card can still be set to go: the next quarter hour, India's time, also past midnight on an open page. */
+	private readonly soonest = computed(() => nextQuarter(this.clock.now()));
+	readonly firstDay = computed(() => this.soonest().day);
+	/** On that first day the times begin at that moment; on any later one the whole day is open. */
+	readonly firstTime = computed(() => (this.day() === this.firstDay() ? this.soonest().time : ''));
 	/** The last day a card can be set to go, as the server's own rule has it. */
 	readonly lastDay = computed(() => {
 		const until = this.page()?.sendUntil;
@@ -223,10 +233,10 @@ export class GiftCardPage {
 			const mobileProblem = this.mobileProblem();
 			if (mobileProblem) out['mobile'] = this.transloco.translate(mobileProblem);
 			if (this.when() === 'date') {
-				const at = sendAtOf(this.day(), this.time());
 				const last = this.lastDay();
-				if (!at) out['when'] = this.transloco.translate('gc_when_needed');
-				else if (Date.parse(at) <= Date.now()) out['when'] = this.transloco.translate('gc_when_past');
+				if (!sendAtOf(this.day(), this.time())) out['when'] = this.transloco.translate('gc_when_needed');
+				else if (this.day() < this.firstDay() || this.time() < this.firstTime())
+					out['when'] = this.transloco.translate('gc_when_past');
 				else if (last && this.day() > last)
 					out['when'] = this.transloco.translate('gc_when_late', {
 						last: shortDay(last, this.locale, true),
@@ -288,7 +298,7 @@ export class GiftCardPage {
 	/** Fills the date box with tomorrow the first time "On a date" is chosen, so it opens on a day to come. */
 	pickWhen(when: 'now' | 'date'): void {
 		this.when.set(when);
-		if (when === 'date' && !this.day()) this.day.set(addDays(this.today, 1));
+		if (when === 'date' && !this.day()) this.day.set(addDays(todayInIndia(new Date(this.clock.now())), 1));
 	}
 
 	/** Add to Cart (stays here, the bag opens) or Buy Now (straight to checkout). */

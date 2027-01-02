@@ -3,7 +3,7 @@ title: Sales commission
 description: Every counter bill names its salesman. While Sales commission is on for the business and the shop, the bill earns that salesman commission by a rule set, held until its pay date, paid by payroll once, taken back on a return, and booked on the sale day.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-26'
+last_verified: '2027-01-02'
 search_keywords: salesman sold by sales commission commission rule set rule builder where commission rules apply switch shop exception designation on hold pay date return window take back credit note payroll payslip statement my commission full and final settlement written off commission payable on hold try it on a sale test sale
 source_of_truth:
     - packages/contracts/src/commission.ts
@@ -52,13 +52,16 @@ Where commission rules apply, a page of Settings › Commission rules (`/setting
 
 - **Sales commission**, the switch for the whole business. Turned off, nothing new is worked out; what was already earned stays on the statements and payroll pays it on its dates. Who turned it, and when, is kept.
 - **Each shop** has its own switch and its rule set. A shop turned on needs a rule set with an active version. Shops are the active places with a day-sheet cash box.
-- **Exceptions** give one person, or a designation, their own rule set or no commission, at every shop or one shop. A person's exception wins over a designation's, a designation's over the shop's rule set, and one for this shop over one for every shop.
+- **Exceptions** give one person, or a designation, their own rule set or no commission, at every shop or one shop. A person's exception wins over a designation's, a designation's over the shop's rule set, and one for this shop over one for every shop. A change is saved only over the exception its pop-up was filled from (`expectedUpdatedAt`); one somebody else changed meanwhile stays, and the older pop-up is refused. An exception keeps the person or designation it was made for; a request that names another one is refused (`exception_target_fixed`).
+- **A rule set that a shop or an exception uses can't be deleted** (`rule_set_in_use`). One that is picked at the same moment as its deletion either stays, or that save is refused with `rule_set_not_active`.
 
-The version in force on the sale day is the newest active version whose dates cover that day. The two days are picked in the date box: any past day, or ahead as far as the planning horizon ([Date rules](../admin/date-rules.md)), the end on or after the start; left empty, a version has no start or no end. A draft may hold any days: **Save and make active** judges them, on the page and in the API. A condition on the sale date names any day, and **Try it on a sale** starts on today and takes any day.
+The version in force on the sale day is the newest active version whose dates cover that day. The two days are picked in one box: any past day, or ahead as far as the planning horizon ([Date rules](../admin/date-rules.md)), the end on or after the start; with **No end** a version runs until another takes its place, and an empty box is no start and no end. A draft may hold any days: **Save and make active** judges them, on the page and in the API. A condition on the sale date names any day, and **Try it on a sale** starts on today and takes any day.
 
 ## What a bill earns
 
 In the counter sale's own transaction, after the order, the stock and the tax invoice: the bill's lines (each line's taxable value from its tax invoice) are worked out by the rule set, and one commission entry is written for each line and step, with the rule that decided it and its pay date. The pay date is the sale date plus the result's delay, never before the end of the return window (the line's own window, else `accounts.returns.windowDays`).
+
+A sale entered later from a [paper leaf](./counter.md#a-sale-from-a-paper-book) has the leaf's day as its sale date, so the rule version, the pay date and the salesman's sales of the month are that day's. Its books entry takes that day too, or the first open day when the month is shut. When the pay date falls in a payroll month that is approved already, the next run that is prepared pays it.
 
 Entries are written for every line while commission is on, amounts of nothing too, so the salesman's sales of the month can be read from them; statements and payroll read only the lines that earn. Each entry keeps the sale's facts of the day (how it was paid, whether the buyer had a GSTIN, the salesman's designation, department and joining date, the return window), so a return works the same bill out again the same way.
 
@@ -95,7 +98,7 @@ Changing a bill's salesman (`PATCH /admin/orders/:orderId/salesman`, `order.edit
 | Payroll posts (a take-back recovered)   | Salary payable (a lower net, or less commission) | Commission payable — on hold |
 | Payroll posts (a take-back written off) | Sales commission                                 | Commission payable — on hold |
 
-The two ledgers (roles `sales_commission` and `commission_on_hold`) are made the first time something posts to them. On the statements, a company's profit and loss (the Schedule III layout `RP-SCH3-PL`, from its version 5) reads Sales commission under Employee benefits expense; on an earlier version it sits in Other expenses, which takes every indirect expense no other line reads. The non-corporate and LLP layouts read it through its group, Indirect expenses. A layout's newer version is installed by a person from the library, where the Worklist raises it as an update; it is never installed by itself ([Accounts templates](./accounts-templates.md#updates)). Payroll debits Salaries and wages with the gross less the commission, since its expense was booked on the sale day, and clears the on-hold ledger at the shop each entry was earned at. A minus line for someone who had already left is written off the day it is made and never reaches the books.
+The two ledgers (roles `sales_commission` and `commission_on_hold`) are made the first time something posts to them, each once, also when two sales ask for them at the same moment. On the statements, a company's profit and loss (the Schedule III layout `RP-SCH3-PL`, from its version 5) reads Sales commission under Employee benefits expense; on an earlier version it sits in Other expenses, which takes every indirect expense no other line reads. The non-corporate and LLP layouts read it through its group, Indirect expenses. A layout's newer version is installed by a person from the library, where the Worklist raises it as an update; it is never installed by itself ([Accounts templates](./accounts-templates.md#updates)). Payroll debits Salaries and wages with the gross less the commission, since its expense was booked on the sale day, and clears the on-hold ledger at the shop each entry was earned at. A minus line for someone who had already left is written off the day it is made and never reaches the books.
 
 ## Statements
 
@@ -110,6 +113,7 @@ Every counter bill names its salesman, so sales can be read by salesman whether 
 ## Right with any number of copies
 
 - Each entry carries a key that a unique index holds to one row (`once-per.ts`: one commission entry per sale line and step, salesman change, or credit note issued or undone and entry), so the same bill, change or credit note never writes twice.
+- A new rule set and a new exception carry a one-time key, so **Save** pressed twice, or sent again after a lost answer, adds one ([Saves that add something once](../backend/adds-once.md)). Each save of the settings, a rule set or an exception is one step with its line in the audit log.
 - Every change to an entry names the version it read. A payroll approval and a return on the same entry never both win: one is refused and nothing is half done.
 - A bill's salesman change saves the order over its revision, so two changes at once make one.
 - A credit note issued or undone on a bill with commission saves the order in the same transaction too, so it and a salesman change at the same moment never both go by the bill as it was: the change is made before it or after it, or is refused (`order_changed`) and can be made again.
@@ -117,8 +121,9 @@ Every counter bill names its salesman, so sales can be read by salesman whether 
 ## Limitations
 
 - Only counter sales earn commission.
-- A person whose leaving date is entered after their leaving month's run was approved has no later run to pay what is on hold: there is no final-settlement run.
-- The salesman's sales of the month, which a rule can read, count sales made while commission was on, and two bills made for one salesman at the same moment may each read the month's sales without the other.
+- A person whose leaving date is entered after their leaving month's run was approved has no later run to pay what is on hold: there is no final-settlement run. The same holds for commission that reaches them after that approval: from a paper leaf entered late, a bill whose salesman is changed to them, or a credit note undone.
+- The salesman's sales of the month, which a rule can read, are the sales as they stand when it is read (`standingSalesINR`): pieces that came back are left out from the credit note on, and a bill given to another salesman counts for the one who has it. A sale keeps the figure it was worked out with.
+- They count sales made while commission was on, and two bills made for one salesman at the same moment may each read the month's sales without the other.
 - A price-adjustment credit note does not change commission.
 - With no change of salesman, a credit note undone gives back what that note took. Where the rate depends on the bill's value and another credit note stands on the same bill, the rest is not worked out again.
 
@@ -151,4 +156,4 @@ Every counter bill names its salesman, so sales can be read by salesman whether 
 
 ## Refusals
 
-`counter_salesman_needed`, `counter_salesman_not_here`, `order_salesman_same`, `counter_sale_not_found`, `location_out_of_scope`, `premade_locked`, `rule_set_in_use`, `rule_set_not_active`, `stale_revision`, `commission_shop_unknown`, `commission_shop_twice`, `commission_try_line_unpriced`, `employee_not_found`, `commission_entry_exists`, `commission_entry_changed`, `payroll_commission_changed`, `commission_statement_none` (Print for a month in which nobody the reader may see has commission).
+`counter_salesman_needed`, `counter_salesman_not_here`, `order_salesman_same`, `counter_sale_not_found`, `location_out_of_scope`, `premade_locked`, `rule_set_in_use`, `rule_set_not_active`, `rule_set_not_found`, `exception_not_found`, `exception_target_fixed`, `stale_revision`, `commission_shop_unknown`, `commission_shop_twice`, `commission_try_line_unpriced`, `employee_not_found`, `commission_entry_exists`, `commission_entry_changed`, `payroll_commission_changed`, `commission_statement_none` (Print for a month in which nobody the reader may see has commission).

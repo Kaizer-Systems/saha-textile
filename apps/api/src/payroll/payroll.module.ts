@@ -10,6 +10,7 @@ import {
 	MongoPayrollRulesRepository,
 	MongoSalaryTemplateRepository,
 	MongoStatutoryFilingRepository,
+	MongoWageNoticeRepository,
 } from '@saha-textile/adapters-db-mongo';
 
 import { APP_CONFIG } from '../config/app-config';
@@ -25,12 +26,15 @@ import {
 	PAYROLL_RULES_REPOSITORY,
 	SALARY_TEMPLATE_REPOSITORY,
 	STATUTORY_FILING_REPOSITORY,
+	WAGE_NOTICE_REPOSITORY,
 } from '../infra/tokens';
 import { CashModule } from '../cash/cash.module';
 import { CatalogModule } from '../catalog/catalog.module';
 import { CommissionModule } from '../commission/commission.module';
+import { StuckPhotoWork } from '../media/stuck-photo-work';
 import { MoneyHeldModule } from '../admin-orders/money-held.module';
 import { DateRulesModule } from '../date-rules/date-rules.module';
+import { DetailChangesModule } from '../details/detail-changes.module';
 import { DisputesModule } from '../disputes/disputes.module';
 import { DocumentsModule } from '../documents/documents.module';
 import { TransfersModule } from '../transfers/transfers.module';
@@ -61,6 +65,7 @@ import {
 	StatutoryPaymentsController,
 	StatutoryPaymentsService,
 } from './statutory-payments';
+import { WageNoticesController, WageNoticesService } from './wage-notices';
 import { WorklistController, WorklistService } from './worklist';
 import { PenaltiesService } from './penalties';
 import { Form16Controller, Form16Service } from './form16';
@@ -95,6 +100,8 @@ export { employeeStoreFor };
 		CatalogModule,
 		// The date rules: the day money left, for every payment here.
 		DateRulesModule,
+		// What a new name of an employee must answer once payslips carry the old one.
+		DetailChangesModule,
 	],
 	controllers: [
 		PayrollController,
@@ -107,6 +114,7 @@ export { employeeStoreFor };
 		SalaryRevisionsController,
 		Form16Controller,
 		IncrementsController,
+		WageNoticesController,
 		PayslipEditsController,
 		WorklistController,
 		StatutoryPaymentsController,
@@ -126,14 +134,18 @@ export { employeeStoreFor };
 		Form16Service,
 		PenaltiesService,
 		IncrementsService,
+		WageNoticesService,
 		PayslipEditsService,
 		EmployeeLoginsService,
 		PayrollDraftsService,
 		WorklistService,
+		// The worklist's work on photos that failed as often as it is tried.
+		StuckPhotoWork,
 		SetupChecksService,
 		StatutoryPaymentsService,
 		StatutoryDuesService,
 		{ provide: PAYROLL_RULES_REPOSITORY, useClass: MongoPayrollRulesRepository },
+		{ provide: WAGE_NOTICE_REPOSITORY, useClass: MongoWageNoticeRepository },
 		{ provide: SALARY_TEMPLATE_REPOSITORY, useClass: MongoSalaryTemplateRepository },
 		{ provide: STATUTORY_FILING_REPOSITORY, useClass: MongoStatutoryFilingRepository },
 		{ provide: PAYROLL_ADVANCE_REPOSITORY, useClass: MongoPayrollAdvanceRepository },

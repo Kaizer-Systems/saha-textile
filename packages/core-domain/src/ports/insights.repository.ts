@@ -20,6 +20,7 @@ import type { InsightCustomerMapFacts } from '../insights/customer-map';
 import type { InsightFact } from '../insights/facts';
 import type { InsightSums } from '../insights/measures';
 import type { InsightSalesDims } from '../insights/sales-rows';
+import type { TransactionContext } from './transaction-manager.port';
 
 /** A slice of the daily summaries: days plus the filter bar. */
 export interface InsightSlice {
@@ -57,12 +58,15 @@ export interface InsightStockItem {
 	variantId: string;
 	title: I18nString;
 	sku: string;
-	/** Sold by the piece or by the metre: `inStock` and `onOrder` are pieces, or metres. */
+	/** Sold by the piece or by the metre: `inStock`, `freeToSell` and `onOrder` are pieces, or metres. */
 	soldBy: 'piece' | 'metre';
 	/** False for a draft, switched-off or discontinued saree: its stock is still the shop's, but it is not selling. */
 	onSale: boolean;
 	categoryPath: string[];
+	/** On hand: what is on the shelf, held pieces and those kept for orders included. */
 	inStock: number;
+	/** On hand, less held, less kept for orders and transfers: what buyers can still have. */
+	freeToSell: number;
 	onOrder: number;
 	/** Days from purchase order to goods received, over this variant's past orders. */
 	leadDays: number | null;
@@ -193,8 +197,8 @@ export interface InsightsRepository {
 	): Promise<{ orders: Record<string, string>; customers: Record<string, string> }>;
 
 	labels(dim: InsightBuilderDimension, keys: readonly string[]): Promise<Record<string, InsightLabel>>;
-	/** Each colour term's swatch (`#rrggbb`), for the terms that have one. */
-	swatches(keys: readonly string[]): Promise<Record<string, string>>;
+	/** Each colour term's colours (`#rrggbb`), its first one first, for the terms that have any. */
+	swatches(keys: readonly string[]): Promise<Record<string, string[]>>;
 	kinds(level: number): Promise<Array<{ id: string; label: I18nString }>>;
 	attributes(): Promise<Array<{ code: string; name: I18nString }>>;
 
@@ -235,9 +239,14 @@ export interface InsightsRepository {
 	 */
 	courierBilled(slice: InsightSlice): Promise<{ orders: number; amount: number }>;
 
-	settings(): Promise<InsightSettings>;
+	settings(context?: TransactionContext): Promise<InsightSettings>;
 	/** Refuses with `stale_revision` when someone saved first. */
-	saveSettings(input: SaveInsightSettingsRequest, by: string, at: Date): Promise<InsightSettings>;
+	saveSettings(
+		input: SaveInsightSettingsRequest,
+		by: string,
+		at: Date,
+		context?: TransactionContext,
+	): Promise<InsightSettings>;
 
 	notes(range: InsightRange): Promise<Array<Omit<InsightNote, 'mine'> & { createdById: string }>>;
 	addNote(note: Omit<InsightNote, 'mine'> & { createdById: string }): Promise<void>;

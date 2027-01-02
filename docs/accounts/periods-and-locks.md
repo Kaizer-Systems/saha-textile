@@ -3,7 +3,7 @@ title: Periods and locks
 description: How a month of the books is closed for staff and locked part by part, the table that places every posting in a part, what a filed GST return shuts, where a late document posts, the checks before a lock, and who may reopen a month.
 status: scaffolded
 audience: [backend, frontend, operator]
-last_verified: '2026-12-26'
+last_verified: '2027-01-02'
 search_keywords: periods and locks month lock close month closed for staff locked reopen parts of the books sales purchases stock cash bank payroll journals receipts refunds voucher sources GST return filed gst_filed late document first open day book on GST input awaiting claim lock checks period_locked period_closed_for_staff reopen_super_admin_only reopen_gst_filed year_closed_reopen_year_first year_finalised reopenedOn close the year closed year finalised year
 source_of_truth:
     - packages/contracts/src/ledger.ts
@@ -14,6 +14,8 @@ source_of_truth:
     - apps/api/src/ledger/ledger.controller.ts
     - apps/api/src/ledger/ledger.service.ts
     - apps/api/src/ledger/books-posting.ts
+    - packages/core-domain/src/ledger/closed-up-to.ts
+    - apps/api/src/ledger/closed-up-to.ts
     - apps/admin/src/app/features/accounts/periods.ts
     - apps/admin/src/app/features/accounts/periods.html
 ---
@@ -73,16 +75,16 @@ Each row says three things:
 | `undo`             | `document`: the entry changes only through the document that posted it, and Edit and Reverse on Accounts › Vouchers are refused. `by_hand`: a plain book entry changed on its own voucher page. |
 | `outsideGstFiling` | The posting restates nothing a GST return reported, so a filed return never refuses it.                                                                                                         |
 
-| Part        | Sources                                                                                                                                                                                                                                                                                                                                |
-| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `sales`     | `taxInvoice`, `creditNote`, `creditNoteCancel`, `debitNote`                                                                                                                                                                                                                                                                            |
-| `money`     | `orderPayment`, `businessReceipt`, `refundVoucher`, `creditNoteRefund`, `paypalRefund`, `paymentDispute`, `chargebackRecovery`, `chargebackWriteOff`, `giftCard`, `giftCardLapse`                                                                                                                                                      |
-| `purchases` | `purchaseEntry`, `purchaseReturn`, `purchaseItcReversal`, `supplierPayment`, `expenseBill`, `expenseBillCreditNote`, `advanceSetOff`, `prepaidUse`, `feeInvoice`, `selfInvoice`, `paymentVoucher`, `creditNoteInputTax`, `creditNoteInputTaxCancel`, `debitNoteInputTax`                                                               |
-| `stock`     | `stockAdjustment`, `stockTransfer`                                                                                                                                                                                                                                                                                                     |
-| `payroll`   | `payroll`, `payrollPay`, `payrollAdvance`, `payrollOverpayment`, `payrollOverpaymentSettle`, `bonus`, `statutoryPayment`                                                                                                                                                                                                               |
-| `bank`      | `bankAccount`, `bankLine`, `bankTransfer`, `bankDeposit`, `bankWithdrawal`, `settlement`                                                                                                                                                                                                                                               |
-| `cash`      | `cashMove`, `cashSettlement`, `cashSuspenseRelease`, `pettyExpense`, `pettyRefill`, `expenseClaimPayment`                                                                                                                                                                                                                              |
-| `journal`   | `businessSetOff`, `courierClaim`, `expenseClaim`, `commission`, `commissionRestore`, `commissionTakeBack`, `commissionSalesmanChange`, `depreciation`, `fixedAsset`, `govCorrection`, `gstSetOff`, `gstChallan`, `compositionTax`, `isdDistribution`, `gstLapsedCredit`, `tdsChallan`, `yearClose`, `profitShare`, `import`, `convert` |
+| Part        | Sources                                                                                                                                                                                                                                                                                                                                                |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `sales`     | `taxInvoice`, `creditNote`, `creditNoteCancel`, `debitNote`                                                                                                                                                                                                                                                                                            |
+| `money`     | `orderPayment`, `businessReceipt`, `refundVoucher`, `creditNoteRefund`, `paypalRefund`, `paymentDispute`, `chargebackRecovery`, `chargebackWriteOff`, `giftCard`, `giftCardLapse`                                                                                                                                                                      |
+| `purchases` | `purchaseEntry`, `purchaseReturn`, `purchaseItcReversal`, `supplierPayment`, `expenseBill`, `expenseBillCreditNote`, `advanceSetOff`, `prepaidUse`, `advanceUse`, `feeInvoice`, `selfInvoice`, `paymentVoucher`, `creditNoteInputTax`, `creditNoteInputTaxCancel`, `debitNoteInputTax`                                                                 |
+| `stock`     | `stockAdjustment`, `stockTransfer`                                                                                                                                                                                                                                                                                                                     |
+| `payroll`   | `payroll`, `payrollPay`, `payrollAdvance`, `payrollOverpayment`, `payrollOverpaymentSettle`, `bonus`, `statutoryPayment`                                                                                                                                                                                                                               |
+| `bank`      | `bankAccount`, `bankLine`, `bankTransfer`, `bankDeposit`, `bankWithdrawal`, `settlement`                                                                                                                                                                                                                                                               |
+| `cash`      | `cashMove`, `cashSettlement`, `cashSuspenseRelease`, `pettyExpense`, `pettyRefill`, `expenseClaimPayment`                                                                                                                                                                                                                                              |
+| `journal`   | `partyOpening`, `businessSetOff`, `courierClaim`, `expenseClaim`, `commission`, `commissionRestore`, `commissionTakeBack`, `commissionSalesmanChange`, `depreciation`, `fixedAsset`, `govCorrection`, `gstSetOff`, `gstChallan`, `compositionTax`, `isdDistribution`, `gstLapsedCredit`, `tdsChallan`, `yearClose`, `profitShare`, `import`, `convert` |
 
 The sources marked `outsideGstFiling` are `gstSetOff`, `gstChallan`, `compositionTax`, `isdDistribution`, `gstLapsedCredit`, `yearClose`, `profitShare`, `import` and `convert`.
 
@@ -101,6 +103,19 @@ A voucher typed by hand, or one whose source is not in the table, goes by its ki
 The API answers a refused posting with `voucher_problem:<problem>`. The voucher form shows the same checks before **Post**: "Period open", "Month closed for staff" or "Month locked".
 
 One posting passes a lock by rule: a year-end stock count's differences, booked to the closing year's last day by someone who holds `accounts.lock` while the year is open (`yearEndAdjustment`). It carries no GST; the input tax it takes back posts as a voucher of its own in the first open GST month.
+
+### An entry and the shutting of its month at the same moment
+
+Every entry takes the turn of the month it is dated in (`booksMonthTurn`), in the transaction that saves it, and so do a change of a lock, a return marked filed (for each month it covers) and the close of a year. The locks and the filed returns are read in that same transaction. So of two at once one is whole first, and the other starts again on what it left:
+
+- the entry first: it is in the month before the month shuts, and the return's or the year's checks count it;
+- the shutting first: the entry finds the month shut. One typed by hand is refused with the reason, and a document's own entry goes to the first open day, as any [late document](#late-documents) does.
+
+What stood before the books started, the opening balances and the opening stock, stands on the day before, in a month of no year of theirs. The close of their first year takes that month's turn as well (`LedgerService.savedUnlessPosted`). So an opening entered, brought in or undone at that moment is counted in what it checked, or is [refused](./year-close.md#which-years-can-be-worked-on). The reversal of an entry older than the books takes the turn of their first month beside its own.
+
+An edit takes the turns of the month the voucher leaves and the month it goes to. The turns are rows of `cashTurns`, so they hold on any number of copies ([Turns](../maintenance/any-number-of-copies.md#turns)).
+
+A month's pay run, an opening import and a year's closing entries are each saved in one transaction, so they are whole on one side of the shutting. Bank drafts confirmed together, the reversals due today and **Post them** save each entry in a transaction of its own: those saved before the month shuts stay in it, and each later one meets the shut month as above.
 
 ## What a filed GST return shuts
 
@@ -146,7 +161,9 @@ A supplier's bill often arrives after its month's return is filed. One rule, `la
 
 1. **The month takes it.** While the document's month is open for its part and no filed return covers its GST lines, the voucher is dated the document's own day.
 2. **Only the input tax is caught.** When the month is open and the filed return covers only the input tax lines, the voucher still posts on the document's own day. Its input tax goes to **GST input awaiting claim** in place of the input tax ledgers. A second voucher, dated the first day of the first month whose return is not filed and whose purchases can still be posted, moves the tax to the input ledgers there. The voucher places the credit in the books; a GSTR-3B claims it once a GSTR-2B shows the bill ([A bill booked late](./gst-returns.md#a-bill-booked-late)).
-3. **The whole voucher moves.** When the month itself is shut for the part, or the filed return covers output tax, the value of sales or reverse-charge tax, the whole voucher posts on the first open day. Its narration ends with the true day, as in `· dated 2026-05-28, booked on the first open day`. The document keeps its own dates, and the voucher keeps the document's day as `ownDate`, which cash is judged by ([Cash](./cash.md#what-a-box-can-give)).
+3. **The whole voucher moves.** When the month itself is shut for the part, or the filed return covers output tax, the value of sales or reverse-charge tax, the whole voucher posts on the first open day. Its narration ends with the true day, as in `· dated 2026-05-28, booked on the first open day`. The document keeps its own dates, and the voucher keeps the document's day as `ownDate`, which cash is judged by ([Cash](./cash.md#what-a-box-can-give)). When the return of that month is filed too, its input tax waits from there as in point 2.
+
+The books and the credit are so two places, and each goes to its own first open month: a month whose return is filed never pushes the goods, or what is owed for them, into a later month with the tax. A purchase entry's form and page say both ([Purchases and stock](../admin/purchases-and-stock.md)).
 
 When no month up to today's can take the voucher, the posting is refused by the ordinary checks.
 
@@ -154,24 +171,37 @@ When no month up to today's can take the voucher, the posting is refused by the 
 
 ### Who accepts the first open day
 
-| Posting                                                            | What happens when the voucher must move                                                                                                                   |
-| ------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Made by the system (a gateway payment, a gift card sold or lapsed) | It moves by itself.                                                                                                                                       |
-| Made by a person                                                   | It is refused with the reason and the first open day in `issues[0].params.bookOn`. Sending the same request with `bookOn` set to that day posts it there. |
-| Dated by rule (a year's closing entries on the year's last day)    | It never moves.                                                                                                                                           |
+| Posting                                                                                       | What happens when the voucher must move                                                                                                                   |
+| --------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Made by the system (a gateway payment, a gift card sold or lapsed), or a staff claim approved | It moves by itself.                                                                                                                                       |
+| Made by a person                                                                              | It is refused with the reason and the first open day in `issues[0].params.bookOn`. Sending the same request with `bookOn` set to that day posts it there. |
+| Dated by rule (a year's closing entries on the year's last day)                               | It never moves.                                                                                                                                           |
 
 The requests that take `bookOn`, and the screen that asks `Book it on <day>?` when the refusal carries a day:
 
-| Request                                                        | Asked on                                               | When the person says no                               |
-| -------------------------------------------------------------- | ------------------------------------------------------ | ----------------------------------------------------- |
-| `POST /admin/expense-bills/:id/post`                           | The bill's **Post**                                    | The bill stays a draft                                |
-| A purchase entry's post request                                | The entry's post pop-up                                | The entry stays a draft                               |
-| `POST /admin/businesses/:id/receipts`                          | **Record a receipt** on a business's page              | Nothing is recorded; the pop-up stays open, filled in |
-| `POST /admin/orders` with a typed payment                      | **Place order** at Create order's checkout             | Nothing is saved; the checkout stays as typed         |
-| `POST /admin/orders/:id/payments`                              | **Record payment** on the order page                   | Nothing is recorded; the pop-up stays open, filled in |
-| `POST /admin/orders/:id/payments/:paymentId/received`          | **Mark received** on the order page                    | The payment stays pending                             |
-| Paying a purchase entry, an expense bill or a self-invoice     | The pay pop-up, the bill's and the self-invoice's page | Nothing is paid                                       |
-| `POST …/bounced` of a business's receipt or an order's payment | **Cheque bounced**                                     | Nothing is recorded                                   |
+| Request                                                                               | Asked on                                                                          | When the person says no                               |
+| ------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- | ----------------------------------------------------- |
+| `POST /admin/expense-bills/:id/post`                                                  | The bill's **Post**                                                               | The bill stays a draft                                |
+| A purchase entry's post request                                                       | The entry's post pop-up                                                           | The entry stays a draft                               |
+| `POST /admin/businesses/:id/receipts`                                                 | **Record a receipt** on a business's page                                         | Nothing is recorded; the pop-up stays open, filled in |
+| `POST /admin/orders` with a typed payment                                             | **Place order** at Create order's checkout                                        | Nothing is saved; the checkout stays as typed         |
+| `POST /admin/orders/:id/payments`                                                     | **Record payment** on the order page                                              | Nothing is recorded; the pop-up stays open, filled in |
+| `POST /admin/orders/:id/payments/:paymentId/received`                                 | **Mark received** on the order page                                               | The payment stays pending                             |
+| Paying a purchase entry, an expense bill, a self-invoice or a supplier's opening bill | The pay pop-up, the bill's and the self-invoice's page                            | Nothing is paid                                       |
+| `POST /admin/accounts/banks/transfer`                                                 | **Transfer** between bank accounts                                                | Nothing is moved; the pop-up stays open, filled in    |
+| `POST /admin/accounts/gst/returns/:id/set-off`                                        | **Post the set-off** or the payment of a GST return                               | Nothing is posted; the pop-up stays open, filled in   |
+| `POST /admin/accounts/tds/challans`                                                   | **Record the challan** on TDS payable                                             | Nothing is recorded; the pop-up stays open, filled in |
+| `POST /admin/cash/sheets/:id/settle`                                                  | **Resolve** on a cash sheet                                                       | The difference stays to be settled                    |
+| `POST /admin/payroll/runs/:month/step`                                                | **Post** and **Mark paid** on a payroll run                                       | The run stays as it was                               |
+| `POST /admin/payroll/advances/:employeeId`                                            | **Give an advance** on Payroll › Advances and loans                               | Nothing is given                                      |
+| `POST /admin/payroll/overpayments/settle/:employeeId`                                 | **Receive back or write off** on the same page                                    | Nothing is recorded                                   |
+| `POST /admin/payroll/statutory/:kind/:period/paid`                                    | **Record payment** on Payroll › Statutory returns                                 | Nothing is recorded                                   |
+| `POST /admin/accounts/assets/:id/dispose`, `…/dispose/credit-note` and `…/correct`    | **Dispose of**, **Post the credit note** and **Move the cost** on an asset's page | Nothing is posted                                     |
+| `POST /admin/transfers/:id/claim/paid`                                                | **Carrier paid** on a transfer's claim                                            | Nothing is recorded                                   |
+| `POST /admin/accounts/credit-notes/:id/courier-claim`                                 | No screen asks it; the API takes the day                                          | The claim stays open                                  |
+| `POST …/bounced` of a business's receipt or an order's payment                        | **Cheque bounced**                                                                | Nothing is recorded                                   |
+
+A GST return posts up to three entries at once. The day accepted is the first one's; any other of them whose month is shut moves to the first open day with it, and one whose own month is open keeps its day.
 
 The question names the day and says why the month can't take the entry: it is locked, closed for staff, or its GST return is filed. A receipt keeps the day the money was received; only its entry in the books takes the chosen day. A cheque's return is therefore measured from the day the cheque came, and its entries are never dated before the receipt's own entry. When a cheque bounces whose receipt the books never took, the TDS its customer deducted is booked on the receipt's own day, and by itself on the first open day when that month is shut ([Taking a receipt back](../admin/businesses-and-zones.md#taking-a-receipt-back)). The screens share one helper, `sendOrBookOn` in `apps/admin/src/app/features/accounts/book-on.ts`: it sends, asks when the refusal offers a day, and sends the same request again with it.
 
@@ -204,12 +234,38 @@ The grid shows each state as it stands today: a month reopened on an earlier day
 You need `accounts.lock` (**Close and lock months**) and every location.
 
 1. Open Accounts › **Periods and locks** and press **Lock a month**, or click the month.
-2. Choose the **Month**.
+2. Choose the **Month**, from the books' first to the last that is over.
 3. Under **Parts**, keep **Everything** or pick **Choose parts** and tick the parts.
 4. Under **Lock for**, choose **Staff only (people who hold “Close and lock months” may still adjust)** or **Everyone**.
 5. Type the **Reason** (5 to 300 characters).
-6. Read the checks listed under the form.
+6. Read the notices under **Lock for** and the checks listed under the form.
 7. Press **Lock**.
+
+Months are locked oldest first. When a month before the chosen one, from the books' first, still has a picked part open, the pop-up names the oldest of them and how many there are. It is a warning: the lock can go ahead.
+
+### Books closed up to
+
+**Books closed up to** on Settings › Purchases and stock is the same locks, set from there by the Administrator role. `ClosedUpTo` (`apps/api/src/ledger/closed-up-to.ts`) keeps no day of its own: the day shown is the last one up to which `purchases` and `stock` are both `locked`, with no month open between, counted from the books' first month.
+
+- **A later day** locks both parts of every month up to it that isn't locked. A lock that stands keeps its reason; the others say "Books closed up to, in Settings › Purchases and stock".
+- **An earlier day, or none,** opens the months after it, by the rules of [Reopening a month](#reopening-a-month): a month whose return is filed or whose year is closed refuses the whole change, and an opened month locks itself again at the end of the day.
+- **The two pages agree.** A month locked or opened here moves the day there. A change made on a day that a lock has moved meanwhile is refused `period_lock_changed`.
+- **What it shuts** is what the two parts hold: purchase and expense bills, self-invoices, what is paid on them, stock adjustments and transfers. A document of a locked month is offered the first open day ([Late documents](#late-documents)).
+
+Release step `0150-closed-day-to-month-locks` turns a day saved before into these locks ([Release steps](../deployment/release-steps.md)).
+
+### A month that stays locked
+
+`GET /admin/accounts/periods` lists under `held` each month that a filed return or a closed year holds shut, with the parts, the returns and their filing days, and the year. While something holds the picked parts, **Staff only** and **Reopen (super admin)** can't be chosen, **Everyone** is, and a yellow notice says why:
+
+| What holds the month                           | The notice says                                                                                                                        |
+| ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| A filed return, and its year is closed         | Which returns were filed and on which days, that the year is closed, and that a correction goes into an open month and the next return |
+| A filed return, in a year still open           | The same with the parts that stay locked. The other parts can be reopened by themselves: pick them under **Choose parts**              |
+| A closed year, for parts no filed return shuts | To reopen the year first on [Year close](./year-close.md#after-the-close-reopening-and-the-finalised-mark)                             |
+| A finalised year                               | That nothing in it can change, and that a correction is a prior-period entry of the open year                                          |
+
+In the list of months, a month with a filed return that shuts a part of the books reads **GST-filed**.
 
 ### The checks before a lock
 
@@ -259,6 +315,8 @@ The rules are `lockChangeRefusal` in the core:
 
 The filing is saved with who marked it and the ARN (`accounts.gst.filed` in the edit log). GSTR-1 and the other returns are marked filed on their own pages ([GST returns](./gst-returns.md#locks)).
 
+An ARN is checked where it is typed. A filing that was kept with one in another shape than the portal's is read as it stands and shuts its months all the same; Accounts › GST returns names it above the calendar, to be taken back and marked again.
+
 ## Taking back a filing marked by mistake
 
 1. As an Administrator, click **Take back the filing** under **Filed** in the **GSTR-3B** column, or on the return's own page.
@@ -296,6 +354,7 @@ The grid holds no figure and opens with its permission alone. The other three co
 | `gst_earlier_period_unfiled:<month>`      | 400    | An earlier period of the same return is not marked filed           |
 | `gst_already_filed`                       | 409    | The return is already marked filed for the period                  |
 | `gst_return_not_approved`                 | 400    | The GSTR-1, GSTR-3B or CMP-08 has no approved return here          |
+| `gst_period_before_registration:<month>`  | 400    | The GSTIN is registered from that month, after the period          |
 | `gst_period_not_over:<month>`             | 400    | The month, or the quarter that ends with it, still runs            |
 | `gst_filing_quarter_month:<month>`        | 400    | A quarterly return is filed under its quarter's last month         |
 | `gst_filed_before_period_end`             | 400    | The filing day is not after the period's last day                  |

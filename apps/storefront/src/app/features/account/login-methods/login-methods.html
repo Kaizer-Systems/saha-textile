@@ -264,10 +264,20 @@
 						autocomplete="new-password"
 						formControlName="newPassword"
 						placeholder="{{ 'new_password' | transloco }}"
+						[attr.aria-describedby]="passwordTooLong ? 'new_password_long' : null"
 					/>
+					@if (passwordTooLong) {
+					<div
+						class="invalid-feedback"
+						id="new_password_long"
+					>
+						{{ 'password_too_long' | transloco }}
+					</div>
+					} @else {
 					<small class="text-content">
 						{{ 'password_minimum_length' | transloco: { count: passwordMinLength } }}
 					</small>
+					}
 				</div>
 				<div class="col-12">
 					<label

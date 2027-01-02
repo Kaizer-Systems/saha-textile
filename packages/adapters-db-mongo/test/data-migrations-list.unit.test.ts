@@ -110,6 +110,9 @@ vi.mock('../src/migrations/document-formats-signatures', () => ({
 vi.mock('../src/migrations/wallet-refund-policy', () => ({
 	updateWalletRefundPolicy: step('updateWalletRefundPolicy'),
 }));
+vi.mock('../src/migrations/pf-ceiling-sept-2026', () => ({
+	bringPfCeilingToPayrollRules: step('bringPfCeilingToPayrollRules'),
+}));
 vi.mock('../src/migrations/paypal-refund-words', () => ({
 	takePayPalShareOutOfPolicies: step('takePayPalShareOutOfPolicies'),
 }));
@@ -245,6 +248,12 @@ vi.mock('../src/migrations/debts-left-on-advances', () => ({
 vi.mock('../src/migrations/staff-advances-off-their-entries', () => ({
 	listAdvancesOffTheirEntries: step('listAdvancesOffTheirEntries'),
 }));
+vi.mock('../src/migrations/challans-in-no-return', () => ({
+	reportChallansInNoReturn: step('reportChallansInNoReturn'),
+}));
+vi.mock('../src/migrations/category-places', () => ({
+	putCategoryPlacesRight: step('putCategoryPlacesRight'),
+}));
 vi.mock('../src/migrations/counter-phones-as-numbers', () => ({
 	readCounterPhonesAsNumbers: step('readCounterPhonesAsNumbers'),
 }));
@@ -289,6 +298,27 @@ vi.mock('../src/migrations/invoice-emails-approved', () => ({
 }));
 vi.mock('../src/migrations/set-offs-outside-the-books', () => ({
 	listSetOffsOutsideBooks: step('listSetOffsOutsideBooks'),
+}));
+vi.mock('../src/migrations/closed-day-to-month-locks', () => ({
+	closedDayToMonthLocks: step('closedDayToMonthLocks'),
+}));
+vi.mock('../src/migrations/open-dispute-key', () => ({
+	keepOneOpenDisputePerPayment: step('keepOneOpenDisputePerPayment'),
+}));
+vi.mock('../src/migrations/counter-sales-say-paid', () => ({
+	counterSalesSayPaid: step('counterSalesSayPaid'),
+}));
+vi.mock('../src/migrations/shop-details-from-their-places', () => ({
+	nameShopDetailsPlaces: step('nameShopDetailsPlaces'),
+}));
+vi.mock('../src/migrations/parcel-rows-of-their-own', () => ({
+	giveParcelRowsRecords: step('giveParcelRowsRecords'),
+}));
+vi.mock('../src/migrations/photos-of-product-drafts', () => ({
+	listPhotosOfDrafts: step('listPhotosOfDrafts'),
+}));
+vi.mock('../src/migrations/customers-who-finished', () => ({
+	markCustomersWhoFinished: step('markCustomersWhoFinished'),
 }));
 
 describe('the release data migrations list', () => {
@@ -401,6 +431,18 @@ describe('the release data migrations list', () => {
 			'listAdvancesOffTheirEntries',
 			'readCounterPhonesAsNumbers',
 			'takePayPalShareOutOfPolicies',
+			'bringPfCeilingToPayrollRules',
+			'reportChallansInNoReturn',
+			'putCategoryPlacesRight',
+			'closedDayToMonthLocks',
+			'counterSalesSayPaid',
+			// Before the change-over, and once more after it.
+			'giveParcelRowsRecords',
+			'giveParcelRowsRecords',
+			'keepOneOpenDisputePerPayment',
+			'nameShopDetailsPlaces',
+			'listPhotosOfDrafts',
+			'markCustomersWhoFinished',
 		]);
 		expect(new Set(DATA_MIGRATIONS.map((row) => row.id)).size).toBe(DATA_MIGRATIONS.length);
 	});

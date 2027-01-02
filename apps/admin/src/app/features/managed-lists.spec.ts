@@ -13,6 +13,7 @@ import { QueryClient } from '@tanstack/angular-query-experimental';
 import { BehaviorSubject, map, of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { refused as refusedWith } from '@core/accounts/cash-short.testing';
 import { AdminCustomersGateway } from '@core/admin-customers/admin-customers.gateway';
 import { AdminRolesGateway } from '@core/admin-roles/admin-roles.gateway';
 import { AdminUsersGateway } from '@core/admin-users/admin-users.gateway';
@@ -273,7 +274,14 @@ describe('Tag list', () => {
 		];
 		return { blogs, toasts, ...render(Tag, providers) };
 	};
-	const blogTag = { id: 'btag_1', slug: 'silk', name: { en: 'Silk' }, description: {}, status: 'draft' };
+	const blogTag = {
+		id: 'btag_1',
+		slug: 'silk',
+		name: { en: 'Silk' },
+		description: {},
+		status: 'draft',
+		updatedAt: '2026-12-31T10:00:00.000Z',
+	};
 
 	it('fills the table and opens the edit screen', () => {
 		const { page, router } = tagSetup();
@@ -296,6 +304,7 @@ describe('Tag list', () => {
 			description: {},
 			slug: 'silk',
 			status: 'live',
+			expectedUpdatedAt: blogTag.updatedAt,
 		});
 		page.onActionClicked({ actionToPerform: 'delete', data: { id: 'btag_1', blog: blogTag } } as never);
 		page.onActionClicked({ actionToPerform: 'deleteAll', data: ['btag_2'] } as never);
@@ -314,6 +323,13 @@ describe('Tag list', () => {
 		expect(toasts.showError).toHaveBeenCalledWith('blog_go_live_blocked বাংলা: blog_gap_name');
 		page.onActionClicked({ actionToPerform: 'status', data: { id: 'btag_1', status: 0 } } as never);
 		expect(toasts.showError).toHaveBeenCalledTimes(1);
+		// A reason with words of its own is said by the notice of the failed call, not here a second time.
+		const said = tagSetup(() => throwError(() => refusedWith('web_address_taken')) as never);
+		said.page.onActionClicked({
+			actionToPerform: 'status',
+			data: { id: 'btag_1', status: 1, blog: blogTag },
+		} as never);
+		expect(said.toasts.showError).not.toHaveBeenCalled();
 	});
 });
 
@@ -421,6 +437,11 @@ describe('Blog list', () => {
 		blogs.deletePost.mockReturnValueOnce(throwError(() => new Error('no')) as never);
 		page.onActionClicked({ actionToPerform: 'delete', data: { id: 'blg_1' } } as never);
 		expect(toasts.showError).toHaveBeenCalledWith('blog_rejected');
+		// A reason with words of its own is said by the notice of the failed call, not here a second time.
+		toasts.showError.mockClear();
+		blogs.deletePost.mockReturnValueOnce(throwError(() => refusedWith('blog_post_not_found')) as never);
+		page.onActionClicked({ actionToPerform: 'delete', data: { id: 'blg_1' } } as never);
+		expect(toasts.showError).not.toHaveBeenCalled();
 	});
 });
 
@@ -519,7 +540,8 @@ describe('Product list', () => {
 			status_switch: '1',
 			status_label: 'product_state_live',
 		});
-		expect(page.tableConfig().data![0]?.stock).toContain('in stock');
+		// The stock pill names the list's own word, so it follows the admin's language.
+		expect(page.tableConfig().data![0]?.stock).toBe('<div class="status-in_stock"><span>in_stock</span></div>');
 		// Q4 = A: a product never live reads "Not live yet"; your draft of changes shows as a chip.
 		expect(page.tableConfig().data![1]).toMatchObject({
 			product_thumbnail: null,
@@ -527,7 +549,9 @@ describe('Product list', () => {
 			status_label: 'product_state_not_live_yet',
 		});
 		expect(page.tableConfig().data![1]?.name).toContain('product_draft_of_changes');
-		expect(page.tableConfig().data![1]?.stock).toContain('out of stock');
+		expect(page.tableConfig().data![1]?.stock).toBe(
+			'<div class="status-out_of_stock"><span>out_of_stock</span></div>',
+		);
 		// Q3 = B: no Approve or Store column.
 		expect(page.tableConfig().columns?.map((column) => column.dataField)).not.toContain('store_name');
 		expect(page.tableConfig().columns?.map((column) => column.dataField)).not.toContain('is_approved');
@@ -556,8 +580,8 @@ describe('FAQ list', () => {
 		expect(page.tableConfig().total).toBe(0);
 		data.set({
 			data: [
-				{ id: 1, status: true },
-				{ id: 2, status: false },
+				{ id: 'f1', status: true },
+				{ id: 'f2', status: false },
 			],
 			total: 2,
 		});
@@ -572,31 +596,34 @@ describe('FAQ list', () => {
 
 	it('edits, flips the status and deletes', () => {
 		const { page, router, service } = setup();
-		page.onActionClicked({ actionToPerform: 'edit', data: { id: 1 } } as never);
-		expect(router.navigateByUrl).toHaveBeenCalledWith('/faq/edit/1');
-		page.onActionClicked({ actionToPerform: 'status', data: { id: 1, status: 0 } } as never);
-		expect(service.save).toHaveBeenCalledWith({ id: 1, status: false });
-		page.onActionClicked({ actionToPerform: 'status', data: { id: 1, status: 1 } } as never);
-		expect(service.save).toHaveBeenLastCalledWith({ id: 1, status: true });
-		page.onActionClicked({ actionToPerform: 'delete', data: { faqId: 'f1' } } as never);
+		page.onActionClicked({ actionToPerform: 'edit', data: { id: 'f1' } } as never);
+		expect(router.navigateByUrl).toHaveBeenCalledWith('/faq/edit/f1');
+		page.onActionClicked({ actionToPerform: 'status', data: { id: 'f1', status: 0 } } as never);
+		expect(service.save).toHaveBeenCalledWith({ id: 'f1', status: false });
+		page.onActionClicked({ actionToPerform: 'status', data: { id: 'f1', status: 1 } } as never);
+		expect(service.save).toHaveBeenLastCalledWith({ id: 'f1', status: true });
+		page.onActionClicked({ actionToPerform: 'delete', data: { id: 'f1' } } as never);
 		expect(service.remove).toHaveBeenCalledWith('f1');
 		page.onActionClicked({ actionToPerform: 'other', data: {} } as never);
 		expect(refetch).toHaveBeenCalledTimes(3);
 	});
 
-	it('deletes the chosen rows together', () => {
+	it('reads the list again when somebody else saved the question first', () => {
 		const { page, service } = setup();
-		data.set({
-			data: [
-				{ id: 1, faqId: 'f1' },
-				{ id: 2, faqId: 'f2' },
-			],
-			total: 2,
-		});
+		service.save.mockReturnValueOnce(throwError(() => refusedWith('stale_revision')) as never);
+		const updatedAt = '2027-01-01T04:30:00.000Z';
+		page.onActionClicked({ actionToPerform: 'status', data: { id: 'f1', status: 1, updatedAt } } as never);
+		expect(service.save).toHaveBeenCalledWith({ id: 'f1', status: true, updatedAt });
+		expect(refetch).toHaveBeenCalledOnce();
+	});
+
+	it('deletes the ticked questions together, whatever stands in their place by now', () => {
+		const { page, service } = setup();
+		// f1 and f3 were ticked; since then another question came in at the top.
+		data.set({ data: [{ id: 'f0' }, { id: 'f1' }, { id: 'f2' }, { id: 'f3' }], total: 4 });
 		TestBed.tick();
-		page.onActionClicked({ actionToPerform: 'deleteAll', data: [2] } as never);
-		expect(service.remove).toHaveBeenCalledWith('f2');
-		expect(service.remove).toHaveBeenCalledOnce();
+		page.onActionClicked({ actionToPerform: 'deleteAll', data: ['f1', 'f3'] } as never);
+		expect(service.remove.mock.calls).toEqual([['f1'], ['f3']]);
 		expect(refetch).toHaveBeenCalledOnce();
 	});
 });
@@ -849,12 +876,31 @@ describe('Redirects', () => {
 		expect(TestBed.inject(Router).navigate).toHaveBeenCalledWith(['/redirect']);
 	});
 
+	it('names the copy a row was made from, and none for a new one or under another old address', () => {
+		const updatedAt = '2027-01-01T04:30:00.000Z';
+		const open = (url: string, row: object = { updatedAt }) => {
+			const { page, api } = setup(url, of([{ ...rows[0], ...row }]));
+			return (sourcePath: string) => {
+				page.form.patchValue({ sourcePath, targetPath: '/b' });
+				page.save();
+				return (api.save.mock.lastCall as unknown as [{ expectedUpdatedAt: string | null }])[0]
+					.expectedUpdatedAt;
+			};
+		};
+		const edit = `/redirect/edit/${encodeURIComponent('/old')}`;
+		expect([open(edit)('/old'), open(edit)('/other')]).toEqual([updatedAt, null]);
+		expect([open(edit, {})('/old'), open('/redirect/create')('/old')]).toEqual([null, null]);
+	});
+
 	it('says when a save is refused', () => {
 		const { page, api } = setup();
 		api.save.mockReturnValue(throwError(() => new Error('refused')) as never);
 		page.form.patchValue({ sourcePath: '/a' });
 		page.save();
 		expect(page.error()).toBe('redirect_rejected');
+		api.save.mockReturnValue(throwError(() => refusedWith('redirect_would_loop')) as never);
+		page.save();
+		expect(page.error()).toBe('refused_redirect_would_loop');
 	});
 });
 
@@ -971,7 +1017,14 @@ describe('Add-on templates', () => {
 	it('keeps the code of a saved field', () => {
 		const { page, api } = setup('/addon-template/edit/fall');
 		page.save();
-		expect((api.save.mock.lastCall as unknown[])[0]).toMatchObject({ fields: [{ code: 'chest' }] });
+		expect((api.save.mock.lastCall as unknown[])[0]).toMatchObject({
+			fields: [{ code: 'chest' }],
+			expectedUpdatedAt: null,
+		});
+		const updatedAt = '2027-01-01T04:30:00.000Z';
+		const read = setup('/addon-template/edit/fall', of([{ ...rows[0], updatedAt }]));
+		read.page.save();
+		expect((read.api.save.mock.lastCall as unknown[])[0]).toMatchObject({ expectedUpdatedAt: updatedAt });
 	});
 
 	it('edits the size guide, and saves only named sizes and fields that still exist', () => {

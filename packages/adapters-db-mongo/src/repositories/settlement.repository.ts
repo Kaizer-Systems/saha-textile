@@ -1,4 +1,10 @@
-import { FeeInvoice, Settlement, type SettlementKind, type SettlementListQuery } from '@saha-textile/contracts';
+import {
+	FeeInvoice,
+	type PaymentGatewayId,
+	Settlement,
+	type SettlementKind,
+	type SettlementListQuery,
+} from '@saha-textile/contracts';
 import {
 	type PaidByPayout,
 	PayoutHeldError,
@@ -37,9 +43,50 @@ export class MongoSettlementRepository implements SettlementRepository {
 		}
 	}
 
-	async get(id: string): Promise<Settlement | null> {
-		const doc = await SettlementModel.findById(id).lean<AggregateDoc>().exec();
+	async get(id: string, context?: TransactionContext): Promise<Settlement | null> {
+		const doc = await SettlementModel.findById(id, null, { session: sessionFrom(context) })
+			.lean<AggregateDoc>()
+			.exec();
 		return doc ? withId(doc) : null;
+	}
+
+	async waiting(): Promise<Settlement[]> {
+		const docs = await SettlementModel.find({ waitingPaise: { $gt: 0 }, ...STANDING })
+			.sort({ date: 1, _id: 1 })
+			.lean<AggregateDoc[]>()
+			.exec();
+		return docs.map(withId);
+	}
+
+	async saveCleared(settlement: Settlement, waitingPaise: number, context: TransactionContext): Promise<boolean> {
+		const { rows, matched, expectedPaise, differencePaise, differingRows } = settlement;
+		const result = await SettlementModel.updateOne(
+			{ _id: settlement.id, waitingPaise, ...STANDING },
+			{
+				$set: {
+					rows,
+					matched,
+					expectedPaise,
+					differencePaise,
+					differingRows,
+					waitingPaise: settlement.waitingPaise,
+				},
+			},
+			{ session: sessionFrom(context) },
+		).exec();
+		return result.modifiedCount === 1;
+	}
+
+	async lastPaidInto(gateway: PaymentGatewayId, bankAccountId: string): Promise<string | null> {
+		const last = await SettlementModel.findOne(
+			{ ...STANDING, kind: 'gateway', gateway, bankAccountId },
+			{ date: 1 },
+		)
+			.sort({ date: -1 })
+			.session(sessionFrom() ?? null)
+			.lean<{ date: string }>()
+			.exec();
+		return last && last.date;
 	}
 
 	async list(query: SettlementListQuery, machineIds: readonly string[] = []) {
@@ -183,10 +230,10 @@ export class MongoSettlementRepository implements SettlementRepository {
 		return doc ? feeInvoiceOf(doc) : null;
 	}
 
-	async insertFeeInvoice(invoice: FeeInvoice): Promise<void> {
+	async insertFeeInvoice(invoice: FeeInvoice, context?: TransactionContext): Promise<void> {
 		const { id, ...rest } = invoice;
 		try {
-			await FeeInvoiceModel.create([{ _id: id, ...rest }]);
+			await FeeInvoiceModel.create([{ _id: id, ...rest }], { session: sessionFrom(context) });
 		} catch (error) {
 			if ((error as { code?: number }).code === 11000)
 				throw new Error('fee_invoice_month_taken', { cause: error });

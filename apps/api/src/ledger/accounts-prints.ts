@@ -12,8 +12,9 @@ import type {
 } from '@saha-textile/core-domain';
 
 import { creditNoteData, debitNoteData } from '../documents/credit-note-print';
+import { notePaymentLine } from '../documents/payment-line';
 import type { DocumentData } from '../documents/document-data';
-import { DocumentFormatsService } from '../documents/document-formats.service';
+import { DocumentFormatsService, issuedMoment } from '../documents/document-formats.service';
 import { orderReceiptData } from '../documents/record-prints';
 import { refundVoucherData } from '../documents/refund-voucher-print';
 import { paymentVoucherData, selfInvoiceData } from '../documents/self-invoice-print';
@@ -37,7 +38,7 @@ type Seller = DocumentData['seller'];
 /**
  * The document each tab prints; journal and contra vouchers have no print of their own. Each page prints on its own
  * document's format: on the debit notes tab an extra charge is a supplementary invoice (Order to Invoice brief,
- * picture 24), on that format.
+ * picture 24), and on both notes tabs a commercial one a commercial note (date rules, QG), on that format.
  */
 const KINDS: Partial<Record<AccountsListTab, DocumentKind>> = {
 	receipts: 'receipt',
@@ -62,7 +63,8 @@ export class AccountsPrints {
 			DocumentFormatsService,
 			'seller' | 'sellerOf' | 'renderEachActive' | 'issuedReceipt' | 'homeCountry'
 		>,
-		@Inject(ORDER_PAYMENT_REPOSITORY) private readonly payments: Pick<OrderPaymentRepository, 'findById'>,
+		@Inject(ORDER_PAYMENT_REPOSITORY)
+		private readonly payments: Pick<OrderPaymentRepository, 'findById' | 'listByOrder'>,
 		@Inject(ADMIN_ORDER_REPOSITORY) private readonly orders: Pick<AdminOrderRepository, 'findById'>,
 		@Inject(PAYMENT_VOUCHER_REPOSITORY) private readonly paymentVouchers: Pick<PaymentVoucherRepository, 'get'>,
 		@Inject(CREDIT_NOTE_REPOSITORY) private readonly creditNotes: Pick<CreditNoteRepository, 'get'>,
@@ -92,14 +94,23 @@ export class AccountsPrints {
 	/** §9b: a document's own seller details (its location, registration and the day it was issued). */
 	private sellerOf(
 		doc: DocumentKind,
-		row: { id: string; locationId?: string | null; gstRegistrationId?: string | null; createdAt?: string },
+		row: {
+			id: string;
+			number: string | null;
+			locationId?: string | null;
+			gstRegistrationId?: string | null;
+			issuedAt?: string | null;
+			createdAt: string;
+			date?: string | null;
+		},
 	): Promise<Seller> {
 		return this.formats.sellerOf({
 			doc,
 			id: row.id,
 			locationId: row.locationId ?? null,
 			registrationId: row.gstRegistrationId ?? null,
-			issuedAt: row.createdAt ?? null,
+			issuedAt: issuedMoment(row),
+			day: row.date ?? null,
 		});
 	}
 
@@ -140,7 +151,13 @@ export class AccountsPrints {
 			}
 			case 'debitNotes': {
 				const note = await this.debitNotes.get(id);
-				return note ? debitNoteData(note, await this.sellerOf('debitNote', note)) : null;
+				return note
+					? debitNoteData(
+							note,
+							await this.sellerOf('debitNote', note),
+							await notePaymentLine(note, { orders: this.orders, payments: this.payments }),
+						)
+					: null;
 			}
 			case 'refundVouchers': {
 				const voucher = await this.refunds.get(id);
@@ -154,7 +171,15 @@ export class AccountsPrints {
 				// Only stock adjustments are left: the tabs without a format were refused above.
 				const adjustment = await this.adjustments.findById(id);
 				return adjustment?.number && adjustment.kind === 'adjustment'
-					? stockAdjustmentData(adjustment, await this.sellerOf('stockAdjustment', adjustment))
+					? stockAdjustmentData(
+							adjustment,
+							await this.sellerOf('stockAdjustment', {
+								...adjustment,
+								number: adjustment.number,
+								issuedAt: adjustment.decidedAt,
+								createdAt: adjustment.requestedAt,
+							}),
+						)
 					: null;
 			}
 		}

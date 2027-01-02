@@ -2,12 +2,13 @@ import type { Employee, PayrollRow, PayrollRun } from '@saha-textile/contracts';
 import { SALARY_HEADS, rupeesInWords, lastMomentOf } from '@saha-textile/core-domain';
 
 import type { DocumentData } from './document-data';
+import { factsOnPayslip } from './payslip-facts';
 
 /**
  * A payslip as every payslip format reads it (brief 25 PS2, approved 2026-11-25). Every figure comes from the run as
- * saved: the heads paid, the deductions, what the employer pays on top, and the income-tax working the run used; the
- * year to date adds the person's earlier runs of the financial year. Aadhaar is never printed; PAN shows its first two
- * and last two characters, the bank account its last four digits.
+ * saved: the month's salary, the heads paid, the deductions, what the employer pays on top, and the income-tax working
+ * the run used; the year to date adds the person's earlier runs of the financial year. Aadhaar is never printed; PAN
+ * shows its first two and last two characters, the bank account its last four digits.
  */
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -53,9 +54,12 @@ export interface PayslipInput {
 		| 'uan'
 		| 'esiNumber'
 		| 'bankAccount'
+		| 'ifsc'
 		| 'dateOfBirth'
 		| 'structure'
+		| 'salaryHistory'
 	> | null;
+	/** What the workplace is called today, for a run from before it kept the name itself. */
 	locationName: string;
 	stateName: string;
 	daysInMonth: number;
@@ -78,9 +82,6 @@ export function pfChargesShare(run: Pick<PayrollRun, 'rows' | 'pfAdminPaise' | '
 	const members = run.rows.reduce((sum, r) => sum + r.pfEmployeePaise, 0);
 	return Math.round((total * row.pfEmployeePaise) / members);
 }
-
-const masked = (value: string, keep: number) =>
-	value.length > keep ? `${'X'.repeat(value.length - keep)}${value.slice(-keep)}` : value;
 
 type TaxRow = NonNullable<NonNullable<DocumentData['payTables']>['taxWorking']>['rows'][number];
 
@@ -131,10 +132,11 @@ export function taxRows(tax: NonNullable<PayrollRow['tax']>): TaxRow[] {
 
 export function payslipData(input: PayslipInput): DocumentData {
 	const { row, earlier, employee } = input;
+	const facts = factsOnPayslip(row, employee, input.month, input.locationName);
 	const ytd = (pick: (r: PayrollRow) => number) => earlier.reduce((sum, r) => sum + pick(r), 0) + pick(row);
 	const headPaid = (r: PayrollRow, head: string) => r.headsPaise?.[head] ?? 0;
 	const earnings = SALARY_HEADS.map((head) => {
-		const rate = Math.round((employee?.structure[head] ?? 0) * 100);
+		const rate = facts.ratesPaise[head] ?? 0;
 		const now = headPaid(row, head);
 		return {
 			cells: {
@@ -216,7 +218,7 @@ export function payslipData(input: PayslipInput): DocumentData {
 				cells: { head: label(l.name), monthlyRate: money(0), thisMonth: money(l.paise), yearToDate: '' },
 			}));
 	earnings.push(...addedRows(['taxable', 'exempt', 'arrears'], (name) => name).map((r) => ({ ...r, zero: false })));
-	const monthlyRate = Math.round(Object.values(employee?.structure ?? {}).reduce((s, v) => s + v, 0) * 100);
+	const monthlyRate = Object.values(facts.ratesPaise).reduce((sum, paise) => sum + paise, 0);
 	const deduction = (head: string, pick: (r: PayrollRow) => number) => {
 		const now = pick(row);
 		return { cells: { head, thisMonth: money(now), yearToDate: money(ytd(pick)) }, zero: !now };
@@ -252,19 +254,19 @@ export function payslipData(input: PayslipInput): DocumentData {
 			month: monthName(input.month),
 			employeeName: row.name,
 			employeeCode: employee?.code ?? '',
-			designation: employee?.designation ?? '',
-			department: employee?.department ?? '',
-			location: input.locationName,
+			designation: facts.designation,
+			department: facts.department,
+			location: facts.workplace,
 			joinedOn: day(employee?.joinedOn),
 			pan: employee?.pan ? `${employee.pan.slice(0, 2)}XXXXXX${employee.pan.slice(-2)}` : '',
 			uan: employee?.uan ?? '',
 			// Payroll documents brief PD2: an ESI number only for someone who pays ESI this month.
 			esiNumber: (row.esiEmployeePaise > 0 && employee?.esiNumber) || '',
-			paidTo: employee?.bankAccount ? masked(employee.bankAccount.replace(/\D/g, ''), 4) : '',
+			paidTo: facts.paidTo?.account ?? '',
 			taxRegime: tax ? `${tax.regime === 'new' ? 'New' : 'Old'} (${input.year})` : '',
 			stateRules: input.stateName,
 			dateOfBirth: day(employee?.dateOfBirth),
-			leftOn: day(employee?.leftOn),
+			leftOn: day(facts.leftOn),
 			daysInMonth: String(input.daysInMonth),
 			paidDays: String(row.paidDays),
 			lossOfPay: String(Math.max(0, input.daysInMonth - row.paidDays)),
@@ -322,7 +324,14 @@ export function payslipData(input: PayslipInput): DocumentData {
 			employerShare: {
 				rows: [
 					{ cells: { head: 'Provident fund (EPF)', thisMonth: money(employerPf) }, zero: !employerPf },
-					{ cells: { head: 'Pension (EPS)', thisMonth: money(row.epsPaise) }, zero: !row.epsPaise },
+					{
+						// In the month the pension scheme ends for the person, the line names their last day in it.
+						cells: {
+							head: row.pensionTo ? `Pension (EPS), to ${day(row.pensionTo)}` : 'Pension (EPS)',
+							thisMonth: money(row.epsPaise),
+						},
+						zero: !row.epsPaise,
+					},
 					{ cells: { head: 'PF admin charges and EDLI', thisMonth: money(pfCharges) }, zero: !pfCharges },
 					{ cells: { head: 'ESI', thisMonth: money(row.esiEmployerPaise) }, zero: !row.esiEmployerPaise },
 					{

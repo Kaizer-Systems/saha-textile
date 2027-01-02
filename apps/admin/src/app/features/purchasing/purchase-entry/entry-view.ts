@@ -21,6 +21,7 @@ import {
 } from '@core/purchasing/purchasing-format';
 import { PURCHASING_KEYS, PurchasingGateway } from '@core/purchasing/purchasing.gateway';
 import { AuthStore } from '@core/state/auth.store';
+import { nobodyHasIt } from '@core/state/opened-record';
 import { NotificationService } from '@data-access/services/notification.service';
 import { payingLedgerNames } from '@features/accounts/cash-bank-ledgers';
 import { monthLabel } from '@features/payroll/payroll-format';
@@ -28,6 +29,7 @@ import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { ActsAtDirective } from '@shared/directives/acts-at.directive';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 
 import { ENTRY_STEPS, entryStep } from './entry-steps';
 import { VoidRefused } from './void-refused';
@@ -37,6 +39,7 @@ import { PaymentPopup } from '../shared/payment-popup';
 import { askReason } from '../shared/popups';
 import { injectPurchasePlaces } from '../shared/purchase-places';
 import { returnNumberWords, returnStatus, returnWhy } from '../shared/purchasing-labels';
+import { TwoPlaces } from '../shared/two-places';
 
 import type { PurchaseEntry, SupplierPayment } from '@saha-textile/contracts';
 
@@ -62,9 +65,12 @@ export type EntryTab = 'lines' | 'payments' | 'returns' | 'activity';
 		ShortDateTimePipe,
 		StockQuantityPipe,
 		TranslocoModule,
+		TwoPlaces,
+		ReadFailed,
 	],
 })
 export class EntryView {
+	readonly nobodyHasIt = nobodyHasIt;
 	private readonly route = inject(ActivatedRoute);
 	private readonly router = inject(Router);
 	private readonly gateway = inject(PurchasingGateway);
@@ -124,6 +130,22 @@ export class EntryView {
 	}));
 
 	readonly entry = computed(() => this.query.data() ?? null);
+	/** What stock counts had of its goods already, found over; without the cost figures for a reader who sees none. */
+	readonly againstCounts = computed(() => {
+		const lines = new Map((this.entry()?.lines ?? []).map((line) => [line.variantId, line]));
+		return (this.entry()?.againstCounts ?? []).map((row) => {
+			const line = lines.get(row.variantId);
+			const soldBy = line?.soldBy ?? 'piece';
+			const priced = soldBy === 'metre' ? 'pe_against_count_metres' : 'pe_against_count';
+			return {
+				...row,
+				sku: line?.sku ?? '',
+				soldBy,
+				costINR: line?.unitCostINR ?? null,
+				said: row.gainINR ? priced : 'pe_against_count_plain',
+			};
+		});
+	});
 	readonly step = computed(() => {
 		const entry = this.entry();
 		return entry ? entryStep(entry) : 0;

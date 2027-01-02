@@ -209,6 +209,7 @@ export class PurchaseOrderDocument {
 				themeColor: logo.themeColor,
 			}),
 			assets: logo.asset ? [...assets, logo.asset] : assets,
+			kind: 'purchaseOrder',
 			title: `Purchase order ${order.number}`,
 			author: shop.legalName || logo.shopName,
 			page: { size: 'A4', landscape: false, marginMm: { top: 14, right: 12, bottom: 16, left: 12 } },

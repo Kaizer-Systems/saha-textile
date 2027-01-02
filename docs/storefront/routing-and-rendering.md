@@ -4,7 +4,7 @@ wide: true
 description: How AnalogJS file routes, route metadata, dynamic SSR, and browser-only code fit together.
 status: implemented
 audience: [beginner, frontend]
-last_verified: '2026-12-25'
+last_verified: '2027-01-02'
 source_of_truth:
     - apps/storefront/src/app/app.config.ts
     - apps/storefront/src/app/app.config.server.ts
@@ -72,11 +72,11 @@ A folder's `index.page.ts` is its own route. A page named like its folder (`chec
 
 ### Guards
 
-| Guard                 | Where                                                             | What it does                                                                                 |
-| --------------------- | ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| `AuthGuard`           | `account`, `checkout`, `checkout/payment-return`                  | Sends a signed-out shopper to `/auth/login` and remembers the route so sign-in returns there |
-| `guestOnlyGuard`      | `auth/login`, `auth/register`, `auth/otp`, `auth/forgot-password` | Sends a signed-in shopper to `/account/dashboard`                                            |
-| `ScrollPositionGuard` | Product, blog and category pages                                  | Makes sure `ScrollMemory` is running                                                         |
+| Guard                 | Where                                                             | What it does                                                                                                                                                                                                                |
+| --------------------- | ----------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `AuthGuard`           | `account`, `checkout`, `checkout/payment-return`                  | Sends a signed-out shopper to `/auth/login` and remembers the route so sign-in returns there. The shop's server is never sent the session cookie, so it draws a loader at that address and the browser shows the right page |
+| `guestOnlyGuard`      | `auth/login`, `auth/register`, `auth/otp`, `auth/forgot-password` | Sends a signed-in shopper to `/account/dashboard`                                                                                                                                                                           |
+| `ScrollPositionGuard` | Product, blog and category pages                                  | Makes sure `ScrollMemory` is running                                                                                                                                                                                        |
 
 The guards decide what to draw. The API authorizes every request against the session, so skipping a guard in the browser gives an empty page and `401` answers, not data.
 
@@ -115,7 +115,7 @@ A tap on a link inside the shop swaps the page without a reload. When the next p
 
 ### Pay links
 
-`/pay/<token>` is the shop's pay page for a payment request, the link in a payment email or SMS. It opens in the visitor's language: an address without a language answers `302` to the remembered or default language, and it is never treated as an old WordPress address (`PAY_LINK` in `core/i18n/legacy-address.ts`). The page asks `GET /storefront/pay/:token` and draws one of three states: **payable** (the order, its total and **Pay**), **paid** and **expired**. **Pay** forwards to the gateway's current request only when pressed. A payable page also offers the shopper's wallet through `GET` and `POST /storefront/pay/:token/wallet`, and a £ or $ link keeps the rate it was sent at.
+`/pay/<token>` is the shop's pay page for a payment request, the link in a payment email or SMS. It opens in the visitor's language: an address without a language answers `302` to the remembered or default language, and it is never treated as an old WordPress address (`PAY_LINK` in `core/i18n/legacy-address.ts`). The page asks `GET /storefront/pay/:token` and draws one of three states: **payable** (the order, its total and **Pay**), **paid** and **expired**. Without an answer it says that the link doesn't exist. **Pay** forwards to the gateway's current request only when pressed. A payable page also offers the shopper's wallet through `GET` and `POST /storefront/pay/:token/wallet`, and a £ or $ link keeps the rate it was sent at.
 
 ### Checkout routes
 
@@ -145,10 +145,11 @@ Every page is served under its language, `/en/…` or `/bn/…`, including priva
 | `/s/<code>` (a share link), `/pay/<token>` (a payment link)            | `302` to the same address under the `st_locale` choice, else `/en`                               |
 | An address with a row in `seoRedirects`                                | The row's answer: `301` or `302` to its target, or `410`                                         |
 | An unprefixed live page, e.g. `/cart`                                  | `301` to `/en/cart`, with the query kept                                                         |
-| An unprefixed address that is not a live page, e.g. `/de/cart`         | `410`: the gone page is drawn in English with `X-Robots-Tag: noindex`                            |
+| An unprefixed address of a product that is not on the shop             | `404`, as under a language: the not-found page in English, `no-store`, `X-Robots-Tag: noindex`   |
+| Any other unprefixed address that is not a live page, e.g. `/de/cart`  | `410`: the gone page is drawn in English with `X-Robots-Tag: noindex`                            |
 | Assets, `/api/*`, `/_analog/*`, dev internals, files with an extension | Untouched                                                                                        |
 
-A live page is one of the shop's own fixed addresses (`LIVE_EXACT` and the prefixes beside it in `legacy-address.ts`) or a product or collection path the API lists as live. An address under a language the shop does not have, such as `/de/…`, is read as unprefixed, so it is gone unless a redirect row names it. A fixed page missing from that list is gone at its unprefixed address even though it opens under `/en/` and `/bn/`: add a page to the list when it is added to the shop ([Old-address redirects](./seo-and-structured-data.md#old-address-redirects)).
+A live page is one of the shop's own fixed addresses (`LIVE_EXACT` and the prefixes beside it in `legacy-address.ts`) or a product or collection path the API lists as live. An address under a language the shop does not have, such as `/de/…`, is read as unprefixed, so it is gone unless a redirect row names it. A product's address is never called gone without a row: the product may be off the shop only for now, and the API does not tell the shop which products are hidden. A fixed page missing from that list is gone at its unprefixed address even though it opens under `/en/` and `/bn/`: add a page to the list when it is added to the shop ([Old-address redirects](./seo-and-structured-data.md#old-address-redirects)).
 
 There is no redirect on browser language or IP.
 
@@ -161,11 +162,11 @@ Until each list has loaded once, every request starts a load, or joins the one i
 
 **The switcher is a set of real links** (`layout/header/widgets/language`): each option links to the same page under the other prefix, so choosing a language is a full navigation the server renders. Clicking records the choice in the `st_locale` cookie, the only input `/` reads.
 
-**Head tags** (`LocaleSeo`, `core/i18n/locale-seo.ts`): every public page gets a canonical in its own language plus reciprocal `hreflang` for each locale, and an `x-default` naming the English version of the same page. Every page carries `og:locale`, and a public page also lists its other languages as `og:locale:alternate`. Each navigation clears the previous page's title, description, share picture and robots tag before the new page sets its own, and a page with a trail adds schema.org `BreadcrumbList` data. Private paths (`/account`, `/auth`, `/cart`, `/checkout`, `/wishlist`, `/compare`, `/search`, `/maintenance`, `/s`, `/offers`) get `noindex,follow` and no alternates. A page that knows its canonical better calls `setCanonicalPath()`: the collection page does, so an extra-placement category points everything at its home path. Not-found pages (the catch-all and `/404`, where an unknown product slug also lands) export `routeMeta = notFoundRouteMeta`: they get the same `noindex` treatment, and the server answers them with HTTP `404` instead of a `200` page claiming itself as canonical. A retired address renders the gone page with HTTP `410`, decided from the old-address catalogue described above, which the middleware reads from the API at `serverApiUrl()`. [SEO and structured data](./seo-and-structured-data.md) lists the tags, titles, robots rules and structured data page by page.
+**Head tags** (`LocaleSeo`, `core/i18n/locale-seo.ts`): every public page gets a canonical in its own language plus reciprocal `hreflang` for each locale, and an `x-default` naming the English version of the same page. Every page carries `og:locale`, and a public page also lists its other languages as `og:locale:alternate`. Each navigation clears the previous page's title, description, share picture and robots tag before the new page sets its own, and a page with a trail adds schema.org `BreadcrumbList` data. Private paths (`/account`, `/auth`, `/cart`, `/checkout`, `/pay`, `/wishlist`, `/compare`, `/search`, `/maintenance`, `/s`, `/offers`) get `noindex,follow` and no alternates. A page that knows its canonical better calls `setCanonicalPath()`: the collection page does, so an extra-placement category points everything at its home path. Not-found pages (the catch-all and `/404`, where an unknown product slug also lands) export `routeMeta = notFoundRouteMeta`: they get the same `noindex` treatment, and the server answers them with HTTP `404` instead of a `200` page claiming itself as canonical. A retired address renders the gone page with HTTP `410`, and an unprefixed address of a product that is not on the shop renders the not-found page with HTTP `404`; both are decided from the old-address catalogue described above, which the middleware reads from the API at `serverApiUrl()`. [SEO and structured data](./seo-and-structured-data.md) lists the tags, titles, robots rules and structured data page by page.
 
 Analog loads `src/server/middleware/*.ts` **without compiling TypeScript** in development, so a type annotation or `import type` there crashes the server. Middleware files hold valid JavaScript only.
 
-`src/server/middleware/seo-files.ts` serves `/sitemap.xml` and `/robots.txt`. The sitemap reads `GET /catalog/sitemap`. On staging and a development server, `search-visibility.ts` adds `X-Robots-Tag: noindex, nofollow` to every answer, and `robots.txt` asks crawlers to stay out.
+`src/server/middleware/seo-files.ts` serves `/sitemap.xml`, its parts `/sitemap-part-<n>.xml` and `/robots.txt`. The sitemap reads `GET /catalog/sitemap` ([The sitemap and robots.txt](./seo-and-structured-data.md#the-sitemap-and-robotstxt)). On staging and a development server, `search-visibility.ts` adds `X-Robots-Tag: noindex, nofollow` to every answer, and `robots.txt` asks crawlers to stay out.
 
 ## Rendering mode
 

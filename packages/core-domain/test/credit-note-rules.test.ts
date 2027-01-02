@@ -2,6 +2,7 @@ import type { TaxInvoiceLine } from '@saha-textile/contracts';
 import { describe, expect, it } from 'vitest';
 
 import {
+	CREDIT_NOTE_GST_BORNE,
 	creditLinesFor,
 	creditNoteCancelAllowed,
 	creditNotePosting,
@@ -10,9 +11,13 @@ import {
 	deliveryBackLine,
 	debitNotePosting,
 	inputTaxHalves,
+	isCommercialNote,
+	noteGstINR,
 	inputTaxReversalPosting,
 	keepsPieces,
 	keptPieceLines,
+	linesByWhatIsLeft,
+	linesOverTheirInvoice,
 	moneyTakenBefore,
 	oppositePosting,
 	writeOffInputTax,
@@ -29,7 +34,11 @@ import {
 	restockCost,
 	returnTaken,
 	returnWindow,
+	samePieces,
 } from '../src/invoicing/credit-note-rules';
+import { missingRoles } from '../src/ledger/roles';
+import { PAPER_KINDS } from '../src/orders/numbering';
+import { FIRST_USE_ROLES } from '../src/templates/first-use-roles';
 
 const line = (patch: Partial<TaxInvoiceLine> = {}): TaxInvoiceLine => ({
 	lineId: 'a',
@@ -99,7 +108,12 @@ describe('credit note lines from the invoice (B4, B10, B7.3)', () => {
 			totalINR: 4_680,
 			outcome: 'restock',
 		});
-		const rest = creditLinesFor(invoice, [{ lineId: 'a', quantity: 2 }], new Map([['a', 1]]));
+		const rest = creditLinesFor(
+			invoice,
+			[{ lineId: 'a', quantity: 2 }],
+			new Map([['a', 1]]),
+			moneyTakenBefore([{ lines: first }]),
+		);
 		expect(rest[0]).toMatchObject({
 			quantity: 2,
 			taxableINR: 8_914.29,
@@ -127,10 +141,10 @@ describe('credit note lines from the invoice (B4, B10, B7.3)', () => {
 		expect(taken.has('delivery')).toBe(false);
 		// One of three pieces: a third of what is left; then the last two take the rest, to the paisa.
 		const first = creditLinesFor(invoice, [{ lineId: 'a', quantity: 1 }], new Map(), taken);
-		expect(first[0]).toMatchObject({ taxableINR: 4_361.91, cgstINR: 109.05, sgstINR: 109.05, totalINR: 4_580 });
+		expect(first[0]).toMatchObject({ taxableINR: 4_361.91, cgstINR: 109.05, sgstINR: 109.04, totalINR: 4_580 });
 		const after = moneyTakenBefore([{ lines: lowered }, { lines: first }]);
 		const rest = creditLinesFor(invoice, [{ lineId: 'a', quantity: 2 }], new Map([['a', 1]]), after);
-		expect(rest[0]).toMatchObject({ taxableINR: 8_723.81, cgstINR: 218.09, sgstINR: 218.09, totalINR: 9_160 });
+		expect(rest[0]).toMatchObject({ taxableINR: 8_723.81, cgstINR: 218.09, sgstINR: 218.1, totalINR: 9_160 });
 		// Tax head by tax head the three notes add up to the invoice line exactly.
 		const sum = (field: 'taxableINR' | 'sgstINR') =>
 			Math.round((lowered[0]![field] + first[0]![field] + rest[0]![field]) * 100) / 100;
@@ -146,13 +160,15 @@ describe('credit note lines from the invoice (B4, B10, B7.3)', () => {
 
 	it('takes the tax out of a price adjustment at the line’s own rate, and skips lines not lowered', () => {
 		const lowered = priceAdjustmentLines(
-			[line({ quantity: 1, totalINR: 4_680 }), line({ lineId: 'b' })],
+			[
+				line({ quantity: 1, taxableINR: 4_457.14, cgstINR: 111.43, sgstINR: 111.43, totalINR: 4_680 }),
+				line({ lineId: 'b' }),
+			],
 			[
 				{ lineId: 'a', lowerByINR: 500 },
 				{ lineId: 'b', lowerByINR: 0 },
 				{ lineId: 'x', lowerByINR: 100 },
 			],
-			false,
 		);
 		expect(lowered).toHaveLength(1);
 		// Audit F-13: CGST and SGST are the same figure; the value takes the odd paisa.
@@ -213,7 +229,7 @@ describe('a faulty or wrong piece the buyer keeps (owner, 30 Nov Q8)', () => {
 	it('takes an earlier price cut off, and counts the piece as gone for every later note', () => {
 		const cut = {
 			kind: 'price_adjustment' as const,
-			lines: priceAdjustmentLines([line()], [{ lineId: 'a', lowerByINR: 300 }], false),
+			lines: priceAdjustmentLines([line()], [{ lineId: 'a', lowerByINR: 300 }]),
 		};
 		expect(kept(3, piecesGoneBefore([cut]), moneyTakenBefore([cut]))[0]?.totalINR).toBe(13_740);
 		const first = { kind: 'price_adjustment' as const, lines: kept(1) };
@@ -229,18 +245,16 @@ describe('what a credit note may give back', () => {
 		creditedINR: 0,
 		creditedPieces: new Map<string, number>(),
 		kind: 'goods_returned' as const,
-		deadline: '2027-11-30',
-		today: '2026-11-25',
 	};
 	const goods = (quantity: number, totalINR: number) => ({ lineId: 'a', quantity, totalINR, delivery: false });
 
-	it('accepts pieces and money still left on the invoice before the deadline', () => {
+	it('accepts pieces and money still left on the invoice', () => {
 		expect(creditNoteProblems({ ...base, lines: [goods(1, 4_680), { ...goods(1, 0), delivery: true }] })).toEqual(
 			[],
 		);
 	});
 
-	it('refuses nothing to give back, more than invoiced, more pieces than left, and after the deadline', () => {
+	it('refuses nothing to give back, more than invoiced, and more pieces than left', () => {
 		expect(creditNoteProblems({ ...base, lines: [{ ...goods(1, 0), delivery: true }] })).toEqual([
 			'nothing_to_credit',
 		]);
@@ -250,12 +264,35 @@ describe('what a credit note may give back', () => {
 				lines: [goods(2, 9_360)],
 				creditedINR: 9_360,
 				creditedPieces: new Map([['a', 2]]),
-				today: '2027-12-01',
 			}),
-		).toEqual(['more_than_invoiced', 'past_deadline', 'too_many_pieces']);
+		).toEqual(['more_than_invoiced', 'too_many_pieces']);
 		expect(
 			creditNoteProblems({ ...base, lines: [{ lineId: 'gone', quantity: 1, totalINR: 1, delivery: false }] }),
 		).toEqual(['too_many_pieces']);
+	});
+
+	it('takes pieces a discount paid in full for ₹0, and none whose price was given back', () => {
+		const free = { ...base, invoice: { totalINR: 0, lines: [line({ totalINR: 0 })] } };
+		const nothing = { ...goods(1, 0), delivery: true };
+		expect(creditNoteProblems({ ...free, lines: [goods(1, 0), nothing] })).toEqual([]);
+		for (const kind of ['undelivered', 'lost_in_transit', 'not_sent'] as const)
+			expect(creditNoteProblems({ ...free, kind, lines: [goods(1, 0)] })).toEqual([]);
+		// Their amount can't tell that they were credited before: their number does.
+		const before = { creditedPieces: new Map([['a', 3]]) };
+		expect(creditNoteProblems({ ...free, ...before, lines: [goods(1, 0)] })).toEqual(['too_many_pieces']);
+		// A price can't be agreed lower than ₹0, and the delivery alone is no goods.
+		expect(creditNoteProblems({ ...free, kind: 'price_adjustment', lines: [goods(1, 0)] })).toEqual([
+			'nothing_to_credit',
+		]);
+		expect(creditNoteProblems({ ...free, lines: [nothing] })).toEqual(['nothing_to_credit']);
+		// On the invoice it cost money, and earlier notes gave all of it back.
+		expect(creditNoteProblems({ ...base, creditedINR: 14_040, lines: [goods(1, 0)] })).toEqual([
+			'nothing_to_credit',
+		]);
+		expect(creditNoteProblems({ ...free, lines: [{ ...goods(1, 0), lineId: 'gone' }] })).toEqual([
+			'nothing_to_credit',
+			'too_many_pieces',
+		]);
 	});
 
 	it('counts money, not pieces, for a price adjustment', () => {
@@ -293,7 +330,7 @@ describe('postings (posting rules)', () => {
 	};
 
 	it('takes the sale back, credits the customer and returns restocked pieces to stock at cost', () => {
-		const rows = creditNotePosting({ totals, restockCostINR: 3_120 });
+		const rows = creditNotePosting({ totals, restockCostINR: 3_120, commercial: false });
 		expect(rows).toEqual([
 			{ role: 'sales_returns', debitPaise: 445_714 },
 			{ role: 'output_cgst', debitPaise: 11_143 },
@@ -308,16 +345,30 @@ describe('postings (posting rules)', () => {
 	});
 
 	it('balances rounding either way, and a debit note is the exact opposite', () => {
-		const up = creditNotePosting({ totals: { ...totals, roundOffINR: 0.4 }, restockCostINR: 0 });
+		const gst = { restockCostINR: 0, commercial: false };
+		const up = creditNotePosting({ totals: { ...totals, roundOffINR: 0.4 }, ...gst });
 		expect(up.at(-1)).toEqual({ role: 'rounding_off', debitPaise: 40 });
-		const down = creditNotePosting({ totals: { ...totals, igstINR: 1, roundOffINR: -0.4 }, restockCostINR: 0 });
+		const down = creditNotePosting({ totals: { ...totals, igstINR: 1, roundOffINR: -0.4 }, ...gst });
 		expect(down.at(-1)).toEqual({ role: 'rounding_off', creditPaise: 40 });
-		expect(debitNotePosting({ totals, restockCostINR: 3_120 }).slice(0, 4)).toEqual([
+		expect(debitNotePosting({ totals, restockCostINR: 3_120, commercial: false }).slice(0, 4)).toEqual([
 			{ role: 'sales_returns', creditPaise: 445_714 },
 			{ role: 'output_cgst', creditPaise: 11_143 },
 			{ role: 'output_sgst', creditPaise: 11_143 },
 			{ role: 'debtors_control', debitPaise: 468_000 },
 		]);
+	});
+
+	it('writes no row of ₹0: pieces that sold for nothing bring back only their cost, and nothing without one', () => {
+		const nothing = { taxableINR: 0, cgstINR: 0, sgstINR: 0, igstINR: 0, roundOffINR: 0, totalINR: 0 };
+		const cost = [
+			{ role: 'stock_in_hand', debitPaise: 312_000 },
+			{ role: 'cost_of_goods_sold', creditPaise: 312_000 },
+		];
+		for (const commercial of [false, true]) {
+			expect(creditNotePosting({ totals: nothing, restockCostINR: 3_120, commercial })).toEqual(cost);
+			expect(creditNotePosting({ totals: nothing, restockCostINR: 0, commercial })).toEqual([]);
+			expect(debitNotePosting({ totals: nothing, restockCostINR: 0, commercial })).toEqual([]);
+		}
 	});
 
 	it('costs restocked and damaged pieces back in, never written-off ones', () => {
@@ -330,6 +381,86 @@ describe('postings (posting rules)', () => {
 				{ outcome: null, quantity: 1, unitCostINR: 50 },
 			]),
 		).toBe(7_240);
+	});
+});
+
+/**
+ * Date rules, QG, worked by hand: invoice of 10 March 2026, one saree at ₹5,250 (5,000 + 125 + 125) that cost ₹3,000. A
+ * note on it can lower GST until 30 November 2026.
+ */
+describe('a credit note after the last day to lower GST: a commercial one', () => {
+	const totals = {
+		taxableINR: 5_000,
+		cgstINR: 125,
+		sgstINR: 125,
+		igstINR: 0,
+		roundOffINR: 0,
+		totalINR: 5_250,
+	};
+	const balance = (rows: ReturnType<typeof creditNotePosting>) =>
+		rows.reduce((sum, row) => sum + (row.debitPaise ?? 0) - (row.creditPaise ?? 0), 0);
+
+	it('is one from the day after, never on the day itself, and never when the rules give no such day', () => {
+		expect(isCommercialNote('2026-11-30', '2026-11-30')).toBe(false);
+		expect(isCommercialNote('2026-11-30', '2026-12-01')).toBe(true);
+		expect(isCommercialNote(null, '2040-01-01')).toBe(false);
+	});
+
+	it('takes the sale back and leaves the output tax alone: the ₹250 is the shop’s cost', () => {
+		const rows = creditNotePosting({ totals, restockCostINR: 3_000, commercial: true });
+		expect(rows).toEqual([
+			{ role: 'sales_returns', debitPaise: 500_000 },
+			{ role: 'gst_borne_on_credit_notes', debitPaise: 25_000 },
+			{ role: 'debtors_control', creditPaise: 525_000 },
+			{ role: 'stock_in_hand', debitPaise: 300_000 },
+			{ role: 'cost_of_goods_sold', creditPaise: 300_000 },
+		]);
+		expect(balance(rows)).toBe(0);
+	});
+
+	it('a price agreed ₹525 lower: ₹500 off the sale and ₹25 borne, whichever GST the sale carried', () => {
+		const lower = { ...totals, taxableINR: 500, cgstINR: 12.5, sgstINR: 12.5, totalINR: 525 };
+		const across = { ...lower, cgstINR: 0, sgstINR: 0, igstINR: 25 };
+		const rows = creditNotePosting({ totals: lower, restockCostINR: 0, commercial: true });
+		expect(rows).toEqual([
+			{ role: 'sales_returns', debitPaise: 50_000 },
+			{ role: 'gst_borne_on_credit_notes', debitPaise: 2_500 },
+			{ role: 'debtors_control', creditPaise: 52_500 },
+		]);
+		expect(creditNotePosting({ totals: across, restockCostINR: 0, commercial: true })).toEqual(rows);
+	});
+
+	it('writes no line of ₹0 for goods sold without GST', () => {
+		const free = { ...totals, cgstINR: 0, sgstINR: 0, taxableINR: 5_250 };
+		expect(creditNotePosting({ totals: free, restockCostINR: 0, commercial: true }).map((r) => r.role)).toEqual([
+			'sales_returns',
+			'debtors_control',
+		]);
+	});
+
+	it('is undone by its exact opposite: the shop has the ₹250 back and no GST moves', () => {
+		const input = { totals, restockCostINR: 3_000, commercial: true };
+		const undone = debitNotePosting(input);
+		expect(undone[1]).toEqual({ role: 'gst_borne_on_credit_notes', creditPaise: 25_000 });
+		expect(balance([...creditNotePosting(input), ...undone])).toBe(0);
+		expect(undone.some((row) => row.role.startsWith('output_'))).toBe(false);
+	});
+
+	it('says how much GST a note takes off: all of it before the day, none after', () => {
+		const note = { cgstINR: 111.43, sgstINR: 111.44, igstINR: 0 };
+		expect(noteGstINR({ ...note, commercial: false })).toEqual({ ...note, taxINR: 222.87 });
+		expect(noteGstINR({ ...note, commercial: true })).toEqual({ cgstINR: 0, sgstINR: 0, igstINR: 0, taxINR: 0 });
+	});
+
+	it('asks for a ledger of its own only when such a note is made, and counts in no GST series', () => {
+		expect(FIRST_USE_ROLES.has(CREDIT_NOTE_GST_BORNE.role)).toBe(true);
+		const empty = { groups: [], ledgers: [] };
+		expect(missingRoles(empty, 'commercialCreditNote')).toEqual([CREDIT_NOTE_GST_BORNE.role]);
+		expect(missingRoles(empty, 'creditNote')).not.toContain(CREDIT_NOTE_GST_BORNE.role);
+		expect([PAPER_KINDS.commercialCreditNote.kind, PAPER_KINDS.commercialDebitNote.kind]).toEqual([
+			'ordinary',
+			'ordinary',
+		]);
 	});
 });
 
@@ -445,6 +576,21 @@ describe('what still stands and what may come back', () => {
 		expect(creditNoteStands({ status: 'issued', debitNoteId: 'dn_1' })).toBe(false);
 	});
 
+	it('two notes are for the same pieces by their return, their parcel, or a line they share', () => {
+		const note = (patch: Record<string, unknown> = {}) =>
+			({ returnId: null, shipmentId: null, lines: [{ lineId: 'l1' }], ...patch }) as never;
+		expect(samePieces(note({ returnId: 'ret_1' }), note({ returnId: 'ret_1' }))).toBe(true);
+		// Two returns of one line never hold the same pieces.
+		expect(samePieces(note({ returnId: 'ret_1' }), note({ returnId: 'ret_2' }))).toBe(false);
+		expect(samePieces(note({ shipmentId: 'shp_1' }), note({ shipmentId: 'shp_1' }))).toBe(true);
+		expect(samePieces(note({ shipmentId: 'shp_1' }), note({ shipmentId: 'shp_2' }))).toBe(false);
+		expect(samePieces(note({ shipmentId: 'shp_1' }), note({ returnId: 'ret_1' }))).toBe(true);
+		expect(samePieces(note(), note({ lines: [{ lineId: 'l2' }] }))).toBe(false);
+		// The delivery line of a note is no piece.
+		const delivery = { lines: [{ lineId: '', delivery: true }] };
+		expect(samePieces(note(delivery), note(delivery))).toBe(false);
+	});
+
 	it('a piece sold as not returnable comes back for a fault, never for a change of mind', () => {
 		expect(returnTaken(true, 'changed_mind')).toBe(true);
 		expect(returnTaken(false, 'changed_mind')).toBe(false);
@@ -480,10 +626,89 @@ describe('the delivery charge given back', () => {
 	});
 });
 
+describe('a draft by what its invoice has left (2 Jan 2027)', () => {
+	const none = new Map<string, number>();
+	/** Sent back in one piece after the other, both drafted while nothing was credited yet. */
+	const piece = (quantity = 1) => creditLinesFor([line()], [{ lineId: 'a', quantity, outcome: 'restock' }]);
+	const inForce = (...lines: ReturnType<typeof piece>[]) => {
+		const notes = lines.map((own) => ({ kind: 'goods_returned' as const, lines: own }));
+		return [piecesGoneBefore(notes), moneyTakenBefore(notes)] as const;
+	};
+
+	it('takes the rest of the line once the other pieces are gone, and is as it was when they are not', () => {
+		const draft = {
+			kind: 'goods_returned' as const,
+			lines: [...piece(2), deliveryShareLine({ shippingINR: 0 })],
+		};
+		expect(linesByWhatIsLeft([line()], draft, none, new Map())).toEqual(draft.lines);
+		const [goods, delivery] = linesByWhatIsLeft([line()], draft, ...inForce(piece()));
+		expect(goods).toMatchObject({ quantity: 2, outcome: 'restock', taxableINR: 8_914.29, totalINR: 9_360 });
+		expect(delivery).toEqual(draft.lines[1]);
+	});
+
+	it('keeps the amount of a price cut, its tax by what the line has left; and a line its invoice lacks as it is', () => {
+		const cut = (lowerByINR: number) => ({
+			kind: 'price_adjustment' as const,
+			lines: priceAdjustmentLines([line()], [{ lineId: 'a', lowerByINR }]),
+		});
+		const before = inForce(piece(2));
+		const [lowered] = linesByWhatIsLeft([line()], cut(4_680), ...before);
+		expect(lowered).toMatchObject({ unitPriceINR: 1_560, totalINR: 4_680 });
+		// All the line has left: with the two pieces it is the invoice line, in every column.
+		const [two] = piece(2);
+		for (const column of ['taxableINR', 'cgstINR', 'sgstINR'] as const)
+			expect((two?.[column] ?? 0) + (lowered?.[column] ?? 0)).toBeCloseTo(line()[column], 5);
+		// More than the line has left stays as it was agreed, for its refusal to name what is left.
+		expect(linesByWhatIsLeft([line()], cut(5_000), ...before)).toEqual(cut(5_000).lines);
+		const elsewhere = { ...cut(100), lines: cut(100).lines.map((row) => ({ ...row, lineId: 'z' })) };
+		expect(linesByWhatIsLeft([line()], elsewhere, ...before)).toEqual(elsewhere.lines);
+	});
+
+	it('says again how much a piece is lowered by when the pieces an older note cancels are worth less', () => {
+		const older = {
+			kind: 'price_adjustment' as const,
+			lines: priceAdjustmentLines([line()], [{ lineId: 'a', lowerByINR: 1, piecesCancelled: 1 }]),
+		};
+		const cut = {
+			kind: 'price_adjustment' as const,
+			lines: priceAdjustmentLines([line()], [{ lineId: 'a', lowerByINR: 300 }]),
+		};
+		const [lowered] = linesByWhatIsLeft([line()], older, piecesGoneBefore([cut]), moneyTakenBefore([cut]));
+		expect(lowered).toMatchObject({ piecesCancelled: 1, totalINR: 4_580, unitPriceINR: 1_526.67 });
+	});
+
+	it('two lines of one note for the same invoice line follow each other', () => {
+		const twice = creditLinesFor(
+			[line()],
+			[
+				{ lineId: 'a', quantity: 1 },
+				{ lineId: 'a', quantity: 2 },
+			],
+		);
+		expect(twice.map((row) => row.taxableINR)).toEqual([4_457.14, 8_914.29]);
+		expect(twice.map((row) => row.totalINR)).toEqual([4_680, 9_360]);
+	});
+
+	it('a price cut above what its own line has left is named with what is left, whatever the other lines have', () => {
+		const invoice = [line(), line({ lineId: 'b', sku: 'KAT-1' })];
+		const over = (lowerByINR: number, ...before: ReturnType<typeof piece>[]) =>
+			linesOverTheirInvoice(
+				priceAdjustmentLines(invoice, [{ lineId: 'a', lowerByINR }]),
+				invoice,
+				moneyTakenBefore(before.map((lines) => ({ lines }))),
+			);
+		expect(over(14_040)).toEqual([]);
+		expect(over(14_040.01)).toEqual([{ sku: 'BAN-3', leftINR: 14_040 }]);
+		expect(over(9_360.01, piece())).toEqual([{ sku: 'BAN-3', leftINR: 9_360 }]);
+		expect(linesOverTheirInvoice([deliveryShareLine({ shippingINR: 0 })], invoice, new Map())).toEqual([]);
+	});
+});
+
 describe('a price lowered for pieces that never went', () => {
-	it('says how many pieces the note cancels', () => {
+	it('says how many pieces the note cancels, and gives back their share of the line as for pieces that came back', () => {
+		// The pieces decide, not the amount they were asked for with.
 		expect(
-			priceAdjustmentLines([line()], [{ lineId: 'a', lowerByINR: 105, piecesCancelled: 1 }], false),
-		).toMatchObject([{ lineId: 'a', totalINR: 105, piecesCancelled: 1 }]);
+			priceAdjustmentLines([line()], [{ lineId: 'a', lowerByINR: 4_679.99, piecesCancelled: 1 }]),
+		).toMatchObject([{ lineId: 'a', quantity: 3, unitPriceINR: 1_560, totalINR: 4_680, piecesCancelled: 1 }]);
 	});
 });

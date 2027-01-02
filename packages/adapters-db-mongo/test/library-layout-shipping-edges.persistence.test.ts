@@ -234,9 +234,8 @@ describe.runIf(hasMongoEnv())('media library, page layouts and shipping: the rem
 
 	it('reads no settings, and saves them only over the revision read', async () => {
 		const rules = new MongoShippingRuleRepository();
-		vi.spyOn(ShippingProviderConfigModel, 'findById').mockReturnValueOnce({
-			lean: () => ({ exec: async () => null }),
-		} as never);
+		const none = { session: (): unknown => none, lean: () => ({ exec: async () => null }) };
+		vi.spyOn(ShippingProviderConfigModel, 'findById').mockReturnValueOnce(none as never);
 		expect(await rules.getSettings()).toBeNull();
 		const update = vi.spyOn(ShippingProviderConfigModel, 'updateOne');
 		update.mockReturnValueOnce({ exec: async () => ({ upsertedCount: 1 }) } as never);
@@ -249,6 +248,10 @@ describe.runIf(hasMongoEnv())('media library, page layouts and shipping: the rem
 		// earlier runs left settings behind, as a fresh CI database never has (6 Dec).
 		update.mockReturnValueOnce({ exec: async () => ({ matchedCount: 1 }) } as never);
 		expect(await rules.saveSettings({ revision: 4, updatedAt: at, updatedBy: null } as never, 3)).toBe(true);
-		expect(update).toHaveBeenLastCalledWith({ _id: expect.anything(), revision: 3 }, expect.anything());
+		expect(update).toHaveBeenLastCalledWith(
+			{ _id: expect.anything(), revision: 3 },
+			expect.anything(),
+			expect.objectContaining({}),
+		);
 	});
 });

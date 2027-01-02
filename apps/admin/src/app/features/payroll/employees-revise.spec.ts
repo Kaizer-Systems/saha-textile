@@ -13,6 +13,7 @@ import { dayLimits } from '@core/date-rules/day-limits.testing';
 import { LocationsGateway } from '@core/locations/locations.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { choose, chosenIn, optionsOf } from '@shared/ui/select/select.testing';
 import { pickRow } from '@shared/ui/time-box/time-box.testing';
 
 import { EmployeesPage, employeeWrite } from './employees-page';
@@ -47,7 +48,7 @@ const person = (over: Record<string, unknown> = {}) =>
 		esiNumber: '',
 		ptState: '19',
 		taxRegime: 'new',
-		dateOfBirth: null,
+		dateOfBirth: '1990-05-01',
 		taxDeclarations: [],
 		bankAccount: '',
 		ifsc: '',
@@ -139,7 +140,7 @@ async function employees(
 	return { fixture, page: fixture.componentInstance, redraw, popups, gateway, notifier };
 }
 
-const modal = <T extends HTMLElement = HTMLSelectElement>(selector: string) =>
+const modal = <T extends HTMLElement>(selector: string) =>
 	[...document.querySelectorAll('.rev-test-modal')].at(-1)?.querySelector(selector) as T | null;
 
 describe('Revise pay and the skill level on Employees (SR2, SR4)', () => {
@@ -183,21 +184,19 @@ describe('Revise pay and the skill level on Employees (SR2, SR4)', () => {
 		const { fixture, page, redraw } = await employees();
 		(fixture.nativeElement.querySelector('#emp_add') as HTMLButtonElement).click();
 		await redraw();
-		const skill = modal('#emp_skill') as HTMLSelectElement;
-		expect([...skill.options].map((o) => [o.value, o.textContent?.trim()])).toEqual([
+		const skill = modal('#emp_skill') as HTMLElement;
+		expect(optionsOf(skill).map((o) => [o.value, o.textContent?.trim()])).toEqual([
 			['', '—'],
 			['unskilled', 'payroll_skill_unskilled'],
 			['semi_skilled', 'payroll_skill_semi_skilled'],
 			['skilled', 'payroll_skill_skilled'],
 			['highly_skilled', 'payroll_skill_highly_skilled'],
 		]);
-		expect(skill.value).toBe('');
-		skill.value = 'skilled';
-		skill.dispatchEvent(new Event('change'));
+		expect(chosenIn(skill)).toBe('');
+		choose(skill, 'skilled');
 		await redraw();
 		expect(page.form().skillLevel).toBe('skilled');
-		skill.value = '';
-		skill.dispatchEvent(new Event('change'));
+		choose(skill, '');
 		expect(page.form().skillLevel).toBeNull();
 	});
 
@@ -453,13 +452,13 @@ describe('Revise pay and the skill level on Employees (SR2, SR4)', () => {
 			const { page } = await opened();
 			expect(page.storeShift()).toEqual(STORE_SHIFT);
 			expect([page.penaltySets().map((x) => x.key), page.defaultPenaltySet()?.key]).toEqual([['P1', 'P2'], 'P1']);
-			const kind = modal('#emp_shift_kind') as HTMLSelectElement;
-			expect([...kind.options].map((o) => [o.value, o.textContent?.trim()])).toEqual([
+			const kind = modal('#emp_shift_kind') as HTMLElement;
+			expect(optionsOf(kind).map((o) => [o.value, o.textContent?.trim()])).toEqual([
 				['store', 'emp_shift_store'],
 				['own', 'emp_shift_own'],
 			]);
-			const sets = modal('#emp_penalty_set') as HTMLSelectElement;
-			expect([...sets.options].map((o) => o.value)).toEqual(['', '__none', 'P1', 'P2']);
+			const sets = modal('#emp_penalty_set') as HTMLElement;
+			expect(optionsOf(sets).map((o) => o.value)).toEqual(['', '__none', 'P1', 'P2']);
 			page.patch({ locationId: 'l2' });
 			expect([page.storeShift().start, page.penaltySets(), page.defaultPenaltySet()]).toEqual([
 				'10:00',
@@ -479,14 +478,13 @@ describe('Revise pay and the skill level on Employees (SR2, SR4)', () => {
 		it('names no default set when the State’s default has no name', async () => {
 			const { page } = await opened([{ key: 'P1', name: '', isDefault: true, rules: [] }]);
 			expect(page.defaultPenaltySet()?.name).toBe('');
-			expect(modal('#emp_penalty_set')?.querySelector('option')?.textContent?.trim()).toBe('emp_penalty_default');
+			expect(optionsOf(modal('#emp_penalty_set'))[0]?.textContent).toBe('emp_penalty_default');
 		});
 
 		it('gives a person their own times from the store’s, kept within a day and the grace allowed, or the store’s again', async () => {
 			const { page, redraw } = await opened();
-			const kind = modal('#emp_shift_kind') as HTMLSelectElement;
-			kind.value = 'own';
-			kind.dispatchEvent(new Event('change'));
+			const kind = modal('#emp_shift_kind') as HTMLElement;
+			choose(kind, 'own');
 			await redraw();
 			expect(page.form().shift).toEqual({
 				start: '09:30',
@@ -526,8 +524,7 @@ describe('Revise pay and the skill level on Employees (SR2, SR4)', () => {
 			expect(modal('#emp_shift_off_1')?.classList.contains('btn-outline')).toBe(true);
 			page.toggleShiftOff(1);
 			expect(page.form().shift?.weeklyOff).toEqual([1]);
-			kind.value = 'store';
-			kind.dispatchEvent(new Event('change'));
+			choose(kind, 'store');
 			await redraw();
 			expect([page.form().shift, modal('#emp_shift_start')]).toEqual([null, null]);
 			page.patchShift({ start: '08:00' });
@@ -539,9 +536,8 @@ describe('Revise pay and the skill level on Employees (SR2, SR4)', () => {
 			const { page, redraw } = await opened();
 			expect(page.penaltyChoice()).toBe('');
 			const pick = async (value: string) => {
-				const box = modal('#emp_penalty_set') as HTMLSelectElement;
-				box.value = value;
-				box.dispatchEvent(new Event('change'));
+				const box = modal('#emp_penalty_set') as HTMLElement;
+				choose(box, value);
 				await redraw();
 			};
 			await pick('__none');
@@ -578,15 +574,14 @@ describe('Revise pay and the skill level on Employees (SR2, SR4)', () => {
 			await harness.redraw();
 			const { page, redraw } = harness;
 			expect([page.locationShifts(), page.storeShift()]).toEqual([SHIFTS, { ...SHIFTS[0], weeklyOff: [0] }]);
-			const kind = modal('#emp_shift_kind') as HTMLSelectElement;
-			expect([...kind.options].map((o) => [o.value, o.textContent?.trim()])).toEqual([
+			const kind = modal('#emp_shift_kind') as HTMLElement;
+			expect(optionsOf(kind).map((o) => [o.value, o.textContent?.trim()])).toEqual([
 				['store', 'emp_shift_store'],
 				['S2', 'Evening (14:00–22:00)'],
 				['own', 'emp_shift_own'],
 			]);
 			expect(page.shiftChoice()).toBe('store');
-			kind.value = 'S2';
-			kind.dispatchEvent(new Event('change'));
+			choose(kind, 'S2');
 			await redraw();
 			expect([page.form().shiftKey, page.form().shift, page.shiftChoice()]).toEqual(['S2', null, 'S2']);
 			page.setShiftChoice('own');

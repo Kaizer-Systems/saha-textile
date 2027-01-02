@@ -55,7 +55,7 @@ describe('a message channel changed by an admin', () => {
 			settings as never,
 			{} as never,
 			audit as never,
-			{} as never,
+			{ withTransaction: (work: (context: object) => Promise<unknown>) => work({}) } as never,
 		);
 		const toggle = (body: object, now?: Date) =>
 			service.toggle('adm_1', { channel: 'sms', category: 'marketing', ...body } as never, 'req-1', now);
@@ -191,9 +191,9 @@ describe('media storage past the plan', () => {
 		const write = { othersMayUseOnDemand: true };
 		expect(await harness(1).service.saveSettings('adm_1', write)).toEqual(write);
 		for (const administrator of [false, null])
-			await expect(harness(1, administrator).service.saveSettings('adm_1', write)).rejects.toThrow(
-				'Only a super admin can change this',
-			);
+			await expect(harness(1, administrator).service.saveSettings('adm_1', write)).rejects.toMatchObject({
+				response: { issues: [{ code: 'storage_by_super_admin_only' }] },
+			});
 	});
 });
 
@@ -330,9 +330,10 @@ describe('page layouts and an admin who is gone', () => {
 	});
 
 	it('gives safe mode to nobody where no one can say who is an Administrator', async () => {
-		await expect(harness().goLive.safeMode('adm_1', 'home', true)).rejects.toThrow(
-			'Only super admins use safe mode',
-		);
+		expect(await issue(harness().goLive.safeMode('adm_1', 'home', true))).toMatchObject({
+			code: 'safe_mode_super_admin_only',
+			message: 'Only super admins use safe mode',
+		});
 	});
 });
 
@@ -366,9 +367,11 @@ describe('a store’s place on the map', () => {
 		const geo = { lat: 22.72, lng: 88.48 };
 		const { id } = await service.create(write({ geo }), 'adm_1');
 		expect(stored.get(id)).toMatchObject({ geo });
-		await service.update(id, write(), 'adm_1');
+		// The store here keeps no save time, so there is none to name.
+		const change = (over: object = {}) => ({ ...write(over), expectedUpdatedAt: null });
+		await service.update(id, change(), 'adm_1');
 		expect(stored.get(id)).toMatchObject({ geo });
-		await service.update(id, write({ geo: null }), 'adm_1');
+		await service.update(id, change({ geo: null }), 'adm_1');
 		expect(stored.get(id)).toMatchObject({ geo: null });
 	});
 });

@@ -37,7 +37,13 @@ describe('cash contracts', () => {
 		expect(RefillWrite.parse({ fromLedgerId: 'l', amountPaise: 1 }).amountPaise).toBe(1);
 		const claim = { locationId: 'l', headLedgerId: 'h', whatFor: 'x', spentOn: '2026-11-21' };
 		expect(ExpenseClaimWrite.safeParse({ ...claim, amountPaise: 0 }).success).toBe(false);
-		expect(ExpenseClaimWrite.parse({ ...claim, amountPaise: 1 }).staffUserId).toBeNull();
+		expect(ExpenseClaimWrite.parse({ ...claim, amountPaise: 1 })).toMatchObject({
+			staffUserId: null,
+			lateReason: null,
+		});
+		const late = (lateReason: string) => ExpenseClaimWrite.safeParse({ ...claim, amountPaise: 1, lateReason });
+		expect(late(' On leave until May ').data?.lateReason).toBe('On leave until May');
+		expect([late('  ').success, late('x'.repeat(301)).success]).toEqual([false, false]);
 		for (const schema of [CashSheetListQuery, PettyListQuery, ClaimListQuery]) {
 			expect(schema.safeParse({ from: '2026-11-30', to: '2026-11-01' }).success).toBe(false);
 			expect(schema.parse({ from: '2026-11-01', to: '2026-11-30' })).toMatchObject({ page: 1, pageSize: 25 });

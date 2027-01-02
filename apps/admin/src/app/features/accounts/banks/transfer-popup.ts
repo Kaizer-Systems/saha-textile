@@ -2,11 +2,13 @@ import { Component, computed, inject, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
-import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
+import { NgbActiveModal, NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { BanksGateway } from '@core/accounts/banks.gateway';
 import { apiIssueParams, requestKey } from '@core/purchasing/purchasing-format';
+import { BookOnDeclined, sendOrBookOn } from '@features/accounts/book-on';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { DateBox } from '@shared/ui/date-box/date-box';
 
@@ -16,17 +18,19 @@ import type { BankAccountRow } from '@saha-textile/contracts';
 
 /**
  * Transfer between bank accounts (brief 26 B6): money moved from one of the business's accounts to another, posted
- * as one contra; each account's statement matching finds its side. Built from the link pop-up's parts.
+ * as one contra; each account's statement matching finds its side. Money moved in a shut month is offered the first
+ * open day for its entry. Built from the link pop-up's parts.
  */
 @Component({
 	selector: 'app-bank-transfer-popup',
 	templateUrl: './transfer-popup.html',
-	imports: [DateBox, NumberDirective, TranslocoModule, FormsModule],
+	imports: [DateBox, NumberDirective, TranslocoModule, FormsModule, Select2, Select2OptionDirective],
 })
 export class BankTransferPopup {
 	readonly modal = inject(NgbActiveModal);
 	private readonly gateway = inject(BanksGateway);
 	private readonly transloco = inject(TranslocoService);
+	private readonly modals = inject(NgbModal);
 
 	readonly accounts = signal<BankAccountRow[]>([]);
 	readonly fromId = signal('');
@@ -64,20 +68,26 @@ export class BankTransferPopup {
 		this.busy.set(true);
 		this.problem.set(null);
 		try {
-			await firstValueFrom(
-				this.gateway.transfer({
-					fromId: this.fromId(),
-					toId: this.toId(),
-					amountPaise: Math.round(Number(this.amount()) * 100),
-					date: this.date(),
-					reference: this.reference().trim(),
-					note: this.note().trim(),
-					requestKey: this.key,
-				}),
+			await sendOrBookOn(this.modals, (bookOn) =>
+				firstValueFrom(
+					this.gateway.transfer({
+						fromId: this.fromId(),
+						toId: this.toId(),
+						amountPaise: Math.round(Number(this.amount()) * 100),
+						date: this.date(),
+						reference: this.reference().trim(),
+						note: this.note().trim(),
+						requestKey: this.key,
+						...(bookOn ? { bookOn } : {}),
+					}),
+				),
 			);
 			this.modal.close(true);
 		} catch (error) {
-			const { key, params } = bankProblem(error, this.transloco);
+			const { key, params } =
+				error instanceof BookOnDeclined
+					? { key: error.message, params: {} }
+					: bankProblem(error, this.transloco);
 			this.problemValues.set({ ...apiIssueParams(error), ...params });
 			this.problem.set(key);
 		} finally {

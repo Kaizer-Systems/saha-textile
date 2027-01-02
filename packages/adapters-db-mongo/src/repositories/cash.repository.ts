@@ -37,6 +37,7 @@ import {
 	CashSheetLineModel,
 	CashSheetModel,
 	CashTurnModel,
+	type CashTurnDoc,
 	ExpenseClaimModel,
 	PettyExpenseModel,
 } from '../models/cash.model';
@@ -128,13 +129,26 @@ type CashReceiptRow = { businessId: string; documentId: string; documentNumber?:
 export class MongoCashRepository implements CashRepository {
 	async takeTurns(turns: readonly string[], day: string | null, context: TransactionContext): Promise<void> {
 		const expiresAt = day ? new Date(Date.parse(`${day}T00:00:00Z`) + TURN_KEPT_DAYS * DAY_MS) : null;
-		// One after the other and always in the same order, so two transactions never each hold what the other wants.
-		for (const turn of [...new Set(turns)].sort())
-			await CashTurnModel.updateOne(
-				{ _id: turn },
-				{ $inc: { turns: 1 }, $set: { expiresAt } },
-				{ upsert: true, session: sessionFrom(context) },
-			).exec();
+		// One after the other and always in the same order, so two transactions never each hold what the other wants. Sent
+		// together: a year of months is held no longer than one.
+		await CashTurnModel.bulkWrite(
+			[...new Set(turns)].sort().map((turn) => ({
+				updateOne: {
+					filter: { _id: turn },
+					update: { $inc: { turns: 1 }, $set: { expiresAt } },
+					upsert: true,
+				},
+			})),
+			{ ordered: true, session: sessionFrom(context) },
+		);
+	}
+
+	async turnsTaken(turn: string, context?: TransactionContext): Promise<number> {
+		const row = await CashTurnModel.findById(turn)
+			.session(sessionFrom(context) ?? null)
+			.lean<CashTurnDoc>()
+			.exec();
+		return row?.turns ?? 0;
 	}
 
 	async ledgerDays(
@@ -602,8 +616,8 @@ export class MongoCashRepository implements CashRepository {
 		];
 	}
 
-	async settings(): Promise<CashSettings | null> {
-		const doc = await CashSettingModel.findById('cash').lean<AggregateDoc>().exec();
+	async settings(context?: TransactionContext): Promise<CashSettings | null> {
+		const doc = await CashSettingModel.findById('cash').session(session(context)).lean<AggregateDoc>().exec();
 		return doc ? CashSettings.parse(strip(doc)) : null;
 	}
 
@@ -615,8 +629,12 @@ export class MongoCashRepository implements CashRepository {
 		).exec();
 	}
 
-	async boxes(): Promise<CashBox[]> {
-		const docs = await CashBoxModel.find({}).sort({ name: 1 }).lean<AggregateDoc[]>().exec();
+	async boxes(context?: TransactionContext): Promise<CashBox[]> {
+		const docs = await CashBoxModel.find({})
+			.sort({ name: 1 })
+			.session(session(context))
+			.lean<AggregateDoc[]>()
+			.exec();
 		return docs.map((doc) => CashBox.parse(withId(doc)));
 	}
 
@@ -646,6 +664,15 @@ export class MongoCashRepository implements CashRepository {
 
 	async sheetOn(boxId: string, date: string, context?: TransactionContext): Promise<CashSheet | null> {
 		const doc = await CashSheetModel.findOne({ boxId, date }).session(session(context)).lean<AggregateDoc>().exec();
+		return doc ? sheetOf(doc) : null;
+	}
+
+	async lastSheetOn(boxId: string, day: string, context?: TransactionContext): Promise<CashSheet | null> {
+		const doc = await CashSheetModel.findOne({ boxId, date: { $lte: day } })
+			.sort({ date: -1 })
+			.session(session(context))
+			.lean<AggregateDoc>()
+			.exec();
 		return doc ? sheetOf(doc) : null;
 	}
 
@@ -692,10 +719,16 @@ export class MongoCashRepository implements CashRepository {
 	}
 
 	async suspenseDue(today: string): Promise<CashSheet[]> {
+		const ended = { how: 'excess_suspense', suspenseUntil: { $lte: today }, releaseVoucherId: null };
 		const docs = await CashSheetModel.find({
-			'settlement.how': 'excess_suspense',
-			'settlement.suspenseUntil': { $lte: today },
-			'settlement.releaseVoucherId': null,
+			$or: [
+				{
+					'settlement.how': ended.how,
+					'settlement.suspenseUntil': ended.suspenseUntil,
+					'settlement.releaseVoucherId': null,
+				},
+				{ earlierSettlements: { $elemMatch: ended } },
+			],
 		})
 			.lean<AggregateDoc[]>()
 			.exec();
@@ -749,6 +782,11 @@ export class MongoCashRepository implements CashRepository {
 		await PettyExpenseModel.create([{ ...docOf(expense), paidToKey: payeeKey(expense.paidTo) }], {
 			session: sessionFrom(context),
 		}).catch((error: unknown) => duplicate(error, 'duplicate_petty_expense'));
+	}
+
+	async petty(id: string): Promise<PettyExpense | null> {
+		const doc = await PettyExpenseModel.findById(id).lean<AggregateDoc>().exec();
+		return doc ? pettyOf(doc) : null;
 	}
 
 	async pettyPaidOn(date: string, paidTo: string, context?: TransactionContext): Promise<number> {

@@ -10,6 +10,7 @@ import type {
 	SalaryTemplate,
 	StatutoryKind,
 	PenaltyMonth,
+	WageNotice,
 } from '@saha-textile/contracts';
 
 import type { TransactionContext } from './transaction-manager.port';
@@ -20,9 +21,9 @@ import type { TransactionContext } from './transaction-manager.port';
  */
 export interface EmployeeRepository {
 	list(): Promise<Employee[]>;
-	get(id: string): Promise<Employee | null>;
+	get(id: string, context?: TransactionContext): Promise<Employee | null>;
 	/** Refused with `employee_login_taken` when the login is already linked to another employee. */
-	insert(employee: Employee): Promise<void>;
+	insert(employee: Employee, context?: TransactionContext): Promise<void>;
 	/**
 	 * Refused with `employee_changed` when someone saved since `expectedVersion`, and with `employee_login_taken`
 	 * when the login is already linked to another employee; stored one higher.
@@ -32,14 +33,17 @@ export interface EmployeeRepository {
 
 /** A month's attendance (S8). */
 export interface AttendanceRepository {
-	get(month: string): Promise<Attendance | null>;
+	get(month: string, context?: TransactionContext): Promise<Attendance | null>;
 	/** Every month whose attendance is locked, oldest first. */
 	lockedMonths(): Promise<string[]>;
 	/** A first save (null) or over the version read; refused with `attendance_changed`. */
 	save(attendance: Attendance, expectedVersion: number | null, context?: TransactionContext): Promise<Attendance>;
 }
 
-/** Brief 26 AT: attendance day by day; a day is saved over the version read, refused with `attendance_day_changed`. */
+/**
+ * Brief 26 AT: attendance day by day; a day is saved over the version read, refused with `attendance_day_changed`. Read
+ * in a step, the days are as they stand in it: a locked month is counted again with the day the step has just changed.
+ */
 export interface AttendanceDayRepository {
 	get(employeeId: string, day: string): Promise<AttendanceDay | null>;
 	/** The days of a month (`2026-11`), for some people or a store. */
@@ -48,10 +52,13 @@ export interface AttendanceDayRepository {
 	pending(locationIds: readonly string[] | null): Promise<AttendanceDay[]>;
 	/** One person's days between two days, both counted, in order (AT1: leave taken across a leave year). */
 	range(employeeId: string, from: string, to: string): Promise<AttendanceDay[]>;
-	save(day: AttendanceDay, expectedVersion: number | null): Promise<AttendanceDay>;
+	save(day: AttendanceDay, expectedVersion: number | null, context?: TransactionContext): Promise<AttendanceDay>;
 }
 
-/** Brief 26 PN3: one person's month of penalty corrections and what the lock took, `<employeeId>_<month>`. */
+/**
+ * Brief 26 PN3: one person's month of penalty corrections and what the lock took, `<employeeId>_<month>`. Read in a step,
+ * the months are as they stand in it.
+ */
 export interface PenaltyMonthRepository {
 	get(employeeId: string, month: string): Promise<PenaltyMonth | null>;
 	/** A month's records, for some people (all when none named). */
@@ -61,25 +68,28 @@ export interface PenaltyMonthRepository {
 	/** One person's months from one to another, both counted (leave taken by penalties across a leave year). */
 	range(employeeId: string, fromMonth: string, toMonth: string): Promise<PenaltyMonth[]>;
 	/** A first save (null) or over the version read; refused with `penalty_month_changed`. */
-	save(record: PenaltyMonth, expectedVersion: number | null): Promise<PenaltyMonth>;
+	save(record: PenaltyMonth, expectedVersion: number | null, context?: TransactionContext): Promise<PenaltyMonth>;
 }
 
-/** Brief 26 N6, N7: days marked on a location's calendar (extra working days, closures), `<locationId>_<day>`. */
+/**
+ * Brief 26 N6, N7: days marked on a location's calendar (extra working days, closures), `<locationId>_<day>`. Read in a
+ * step, they are as they stand in it.
+ */
 export interface CalendarDayRepository {
 	/** A month's marked days, at some locations (all when none named). */
 	month(month: string, locationIds?: readonly string[] | null): Promise<CalendarDay[]>;
 	get(locationId: string, day: string): Promise<CalendarDay | null>;
 	/** A first save (null) or over the version read; refused with `calendar_day_changed`. */
-	save(day: CalendarDay, expectedVersion: number | null): Promise<CalendarDay>;
-	remove(locationId: string, day: string): Promise<void>;
+	save(day: CalendarDay, expectedVersion: number | null, context?: TransactionContext): Promise<CalendarDay>;
+	remove(locationId: string, day: string, context?: TransactionContext): Promise<void>;
 }
 
 /** Payroll runs (S5), one per month. */
 export interface PayrollRunRepository {
-	list(): Promise<PayrollRun[]>;
+	list(context?: TransactionContext): Promise<PayrollRun[]>;
 	/** The months that have a run, at any status. */
 	months(): Promise<string[]>;
-	get(month: string): Promise<PayrollRun | null>;
+	get(month: string, context?: TransactionContext): Promise<PayrollRun | null>;
 	/** A first save (null) or over the version read; refused with `payroll_run_changed`. */
 	save(run: PayrollRun, expectedVersion: number | null, context?: TransactionContext): Promise<PayrollRun>;
 }
@@ -88,23 +98,32 @@ export interface PayrollRunRepository {
 export interface PayrollRulesRepository {
 	list(): Promise<PayrollRulesVersion[]>;
 	/** Refused with `payroll_rules_from_taken` when a version already starts that day. */
-	insert(version: PayrollRulesVersion): Promise<void>;
+	insert(version: PayrollRulesVersion, context?: TransactionContext): Promise<void>;
+}
+
+/** The States' minimum-wage notices: one a State and starting day, saved again over itself. */
+export interface WageNoticeRepository {
+	/** Every notice, by the day it starts. */
+	list(): Promise<WageNotice[]>;
+	get(id: string): Promise<WageNotice | null>;
+	save(notice: WageNotice, context?: TransactionContext): Promise<void>;
 }
 
 /** Brief 26 SR3: increment plans, saved by name and reused (one per id). */
 export interface IncrementPlanRepository {
 	list(): Promise<IncrementPlan[]>;
-	save(plan: IncrementPlan): Promise<IncrementPlan>;
+	get(id: string, context?: TransactionContext): Promise<IncrementPlan | null>;
+	save(plan: IncrementPlan, context?: TransactionContext): Promise<IncrementPlan>;
 	delete(id: string): Promise<void>;
 }
 
 /** Salary structure templates (S4). */
 export interface SalaryTemplateRepository {
 	list(): Promise<SalaryTemplate[]>;
-	get(id: string): Promise<SalaryTemplate | null>;
-	insert(template: SalaryTemplate): Promise<void>;
+	get(id: string, context?: TransactionContext): Promise<SalaryTemplate | null>;
+	insert(template: SalaryTemplate, context?: TransactionContext): Promise<void>;
 	/** Refused with `salary_template_changed` when someone saved since `expectedVersion`. */
-	save(template: SalaryTemplate, expectedVersion: number): Promise<SalaryTemplate>;
+	save(template: SalaryTemplate, expectedVersion: number, context?: TransactionContext): Promise<SalaryTemplate>;
 }
 
 /** S7: a statutory return marked filed, one per kind and period. */

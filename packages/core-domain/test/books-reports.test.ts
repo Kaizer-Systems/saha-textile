@@ -526,7 +526,9 @@ describe('the audit report’s chips', () => {
 		metadata: {},
 		...over,
 	});
-	const chips = (e: AuditLike) => auditCategories(e, new Set(['adm_owner']));
+	/** The levels Settings › Date rules starts with. */
+	const LEVELS = { delivery: 2, money: 7, stock: 7, supplierBills: 30, journals: 7 };
+	const chips = (e: AuditLike) => auditCategories(e, new Set(['adm_owner']), LEVELS);
 
 	it('calls a cancel, a void or a reversal cancelled', () => {
 		expect(chips(entry('purchase.order.cancel'))).toEqual(['cancelled']);
@@ -586,10 +588,22 @@ describe('the audit report’s chips', () => {
 		);
 	});
 
+	it('calls a day with a level backdated only when it was keyed later than that, as the list of late entries does', () => {
+		const late = (lateKind: string, keyedLate: number, action = 'accounts.voucher.post') =>
+			chips(entry(action, { metadata: { date: '2026-11-01', keyedLate, lateKind } }));
+		expect([late('money', 7), late('money', 8)]).toEqual([[], ['backdated']]);
+		expect([late('supplierBills', 30), late('supplierBills', 31)]).toEqual([[], ['backdated']]);
+		// A parcel that left before its invoice is one whatever the level.
+		expect(late('delivery', 1, 'order.shipped_before_invoice')).toEqual(['backdated']);
+		expect(late('delivery', 1, 'order.shipped_on')).toEqual([]);
+	});
+
 	it('calls anything a super admin did a super admin action, never an entry without a person', () => {
 		expect(chips(entry('accounts.voucher.post', { actorUserId: 'adm_owner' }))).toEqual(['superAdmin']);
 		expect(chips(entry('accounts.voucher.post', { actorUserId: null }))).toEqual([]);
-		expect(auditCategories(entry('accounts.voucher.post', { actorUserId: 'adm_owner' }), new Set())).toEqual([]);
+		expect(
+			auditCategories(entry('accounts.voucher.post', { actorUserId: 'adm_owner' }), new Set(), LEVELS),
+		).toEqual([]);
 	});
 
 	it('puts an entry under every chip it fits, and under none when it fits none', () => {

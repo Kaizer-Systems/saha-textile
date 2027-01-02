@@ -26,6 +26,7 @@ const saved = {
 	amountsINR: [1000, 2500, 5000, 10000],
 	minINR: 500,
 	maxINR: 50000,
+	updatedAt: '2026-12-31T10:00:00.000Z',
 } as GiftCardSettings;
 
 const designs = {
@@ -117,6 +118,7 @@ describe('Settings › Gift cards', () => {
 			amountsINR: [500, 1000],
 			minINR: 500,
 			maxINR: 50000,
+			expectedUpdatedAt: '2026-12-31T10:00:00.000Z',
 		});
 		expect(notifier.showSuccess).toHaveBeenCalledWith('gc_settings_saved');
 		expect(queries.invalidateQueries).toHaveBeenCalledWith({ queryKey: GIFT_CARD_KEYS.settings });
@@ -127,6 +129,29 @@ describe('Settings › Gift cards', () => {
 		gateway.saveSettings.mockReturnValueOnce(throwError(() => refusedGiftCard('gift_card_chip_outside_range')));
 		await page.save();
 		expect(page.problem()).toBe('Every amount offered must be between the lowest and the highest amount.');
+	});
+
+	it('names the settings its answer gave on the next Save, and keeps what was typed when somebody else saved first', async () => {
+		const { page, gateway, queries, fixture } = await render();
+		const LATER = '2026-12-31T10:05:00.000Z';
+		page.maxINR.set(40_000);
+		gateway.saveSettings.mockReturnValueOnce(of({ ...saved, maxINR: 40_000, updatedAt: LATER }));
+		await page.save();
+		page.maxINR.set(30_000);
+		// Somebody else's save is read while this form holds what was typed.
+		queries.setQueryData(GIFT_CARD_KEYS.settings, { ...saved, minINR: 900, updatedAt: '2026-12-31T10:06:00.000Z' });
+		await vi.waitFor(() => {
+			fixture.detectChanges();
+			expect(page.settings.data()?.minINR).toBe(900);
+		});
+		const older = { code: 'stale_revision', message: 'Someone else saved this first', path: ['expectedUpdatedAt'] };
+		gateway.saveSettings.mockReturnValueOnce(throwError(() => ({ error: { error: { issues: [older] } } })));
+		await page.save();
+		expect(gateway.saveSettings).toHaveBeenLastCalledWith(
+			expect.objectContaining({ maxINR: 30_000, minINR: 500, expectedUpdatedAt: LATER }),
+		);
+		expect([page.maxINR(), page.minINR()]).toEqual([30_000, 500]);
+		expect(page.problem()).toBe('Someone else saved this first. Reload to see their changes.');
 	});
 
 	it('adds a typed amount as a chip once, in order, up to eight, and removes one by its ×', async () => {

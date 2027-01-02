@@ -212,9 +212,10 @@
 			}
 		</div>
 		@if (variant() === 'page') {
-		<div class="d-flex align-items-center mb-2 gap-2">
+		<!-- On a phone the hint stands on a line of its own under the month, not squeezed between the two. -->
+		<div class="d-flex align-items-center flex-md-nowrap mb-2 flex-wrap gap-2">
 			<span class="form-label-title me-auto mb-0">{{ 'lv_days' | transloco }}</span>
-			<small class="text-muted">{{ 'lv_days_hint' | transloco }}</small>
+			<small class="text-muted col-md-auto order-md-0 order-last col-12">{{ 'lv_days_hint' | transloco }}</small>
 			<div
 				class="btn-group btn-group-sm ins-seg ms-2"
 				role="group"

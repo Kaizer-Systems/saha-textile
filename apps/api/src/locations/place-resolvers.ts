@@ -1,4 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
+import type { FileImportKind } from '@saha-textile/contracts';
 import {
 	type AdjustmentRequestRepository,
 	type AdminOrderRepository,
@@ -10,11 +11,13 @@ import {
 	type EDocRepository,
 	type EmployeeRepository,
 	type ExpenseBillRepository,
+	type FileImportRepository,
 	type FixedAssetRepository,
 	type GeneralLedgerRepository,
 	type GovCorrectionRepository,
 	type LocationRepository,
 	type OrderReturnRepository,
+	type PaperBookRepository,
 	type PaymentDisputeRepository,
 	type PaymentVoucherRepository,
 	placesOf,
@@ -42,11 +45,13 @@ import {
 	EDOC_REPOSITORY,
 	EMPLOYEE_REPOSITORY,
 	EXPENSE_BILL_REPOSITORY,
+	FILE_IMPORT_REPOSITORY,
 	FIXED_ASSET_REPOSITORY,
 	GENERAL_LEDGER_REPOSITORY,
 	GOV_CORRECTION_REPOSITORY,
 	LOCATION_REPOSITORY,
 	ORDER_RETURN_REPOSITORY,
+	PAPER_BOOK_REPOSITORY,
 	PAYMENT_DISPUTE_REPOSITORY,
 	PAYMENT_VOUCHER_REPOSITORY,
 	PURCHASE_ENTRY_REPOSITORY,
@@ -73,7 +78,7 @@ export interface PlaceResolver {
 	 */
 	locate(id: string, params: Record<string, unknown>): Promise<PlacesOfRecord | undefined>;
 	/** The not-found body, the same for a record that does not exist and one outside the person's reach. */
-	missing(): object;
+	missing(): { readonly issues: readonly object[] };
 }
 
 /** A not-found body carrying the kind's own code, as the kind's routes already answer a missing record. */
@@ -81,6 +86,9 @@ const coded = (code: string) => () => ({ ...codedRefusal(code, code, 'id'), mess
 
 /** One location, or none yet. */
 const one = (locationId: string | null | undefined): PlacesOfRecord => [locationId ?? null];
+
+/** What a file of each kind is brought in for. */
+const IMPORT_PLACE = { parcels: 'expenseBill' } as const satisfies Record<FileImportKind, PlaceKind>;
 
 /** Distinct locations, in order; an empty list for a record with none. */
 const distinct = (ids: readonly (string | null | undefined)[]): PlacesOfRecord => [
@@ -129,6 +137,8 @@ export class PlaceResolvers {
 		@Inject(EMPLOYEE_REPOSITORY) employees: Pick<EmployeeRepository, 'get'>,
 		@Inject(SETTLEMENT_REPOSITORY) settlements: Pick<SettlementRepository, 'get'>,
 		@Inject(LOCATION_REPOSITORY) locations: Pick<LocationRepository, 'list'>,
+		@Inject(PAPER_BOOK_REPOSITORY) paperBooks: Pick<PaperBookRepository, 'get'>,
+		@Inject(FILE_IMPORT_REPOSITORY) fileImports: Pick<FileImportRepository, 'find'>,
 	) {
 		/** An order belongs to every location it goes from (a split order: each note's and invoice's location). */
 		const orderAt = async (id: string) => found(await orders.findById(id), (order) => placesOf(order));
@@ -154,11 +164,12 @@ export class PlaceResolvers {
 			taxInvoice: { locate: invoiceAt, missing: coded('invoice_not_found') },
 			orderReturn: {
 				// A return is of one tax invoice, so it belongs where that invoice was made; an older return whose
-				// invoice is gone falls back to its order's locations.
+				// invoice is gone falls back to its order's locations. A-73: and to the store its pieces arrived at.
 				locate: async (id) => {
 					const entry = await orderReturns.get(id);
 					if (!entry) return undefined;
-					return (await invoiceAt(entry.invoiceId)) ?? (await orderAt(entry.orderId)) ?? [];
+					const own = (await invoiceAt(entry.invoiceId)) ?? (await orderAt(entry.orderId)) ?? [];
+					return entry.receivedAtLocationId ? [...own, entry.receivedAtLocationId] : own;
 				},
 				missing: coded('return_not_found'),
 			},
@@ -224,6 +235,14 @@ export class PlaceResolvers {
 				locate: async (id) => found(await expenseBills.get(id), (bill) => one(bill.locationId)),
 				missing: coded('expense_bill_not_found'),
 			},
+			// A file belongs where the record it is brought in for does.
+			fileImport: {
+				locate: async (id) => {
+					const file = await fileImports.find(id);
+					return file ? this.byKind[IMPORT_PLACE[file.kind]].locate(file.placeId, {}) : undefined;
+				},
+				missing: coded('import_not_found'),
+			},
 			paymentVoucher: {
 				locate: async (id) => found(await paymentVouchers.get(id), (voucher) => one(voucher.locationId)),
 				missing: coded('payment_voucher_not_found'),
@@ -279,6 +298,10 @@ export class PlaceResolvers {
 			settlement: {
 				locate: async (id) => found(await settlements.get(id), (settlement) => one(settlement.locationId)),
 				missing: coded('settlement_not_found'),
+			},
+			paperBook: {
+				locate: async (id) => found(await paperBooks.get(id), (book) => one(book.locationId)),
+				missing: coded('paper_book_not_found'),
 			},
 		};
 	}

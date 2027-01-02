@@ -11,10 +11,9 @@ import { firstValueFrom, map } from 'rxjs';
 import {
 	GOV_CORRECTION_KEYS,
 	GovCorrectionsGateway,
-	govCorrectionProblemKey,
+	govCorrectionRefusal,
 } from '@core/accounts/gov-corrections.gateway';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
-import { apiProblem } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
@@ -428,9 +427,7 @@ export class GovCorrectionPage {
 			this.modal?.close();
 			await this.refresh();
 		} catch (error) {
-			const message = apiProblem(error, this.t('ord_action_failed'));
-			const key = govCorrectionProblemKey(message);
-			this.notifier.showError(key ? this.t(key) : message);
+			this.notifier.showError(govCorrectionRefusal(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}

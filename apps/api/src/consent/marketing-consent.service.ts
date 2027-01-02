@@ -38,11 +38,13 @@ import {
 	type OfferChange,
 	type OfferChangeResult,
 	type TermsAcceptanceRepository,
+	type TransactionContext,
 	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
 import { domainRefusal } from '../auth/domain-refusal';
 import { TokenHasher } from '../auth/token-hasher';
+import { codedRefusal } from '../common/coded-refusal';
 import { shopLink } from '../common/shop-link';
 import { APP_CONFIG, type AppConfig } from '../config/app-config';
 import {
@@ -68,6 +70,17 @@ export interface OfferRecipient {
 	destination: string;
 	/** The account, or null for a newsletter guest. */
 	customer: Customer | null;
+}
+
+/**
+ * A yes was given for an address the account does not have any more: it was changed since the person saw it, or at that
+ * very moment. Nothing is saved, and the new address's switch stays as it is.
+ */
+export class OfferAddressChangedError extends Error {
+	constructor() {
+		super('The account has another address by now');
+		this.name = 'OfferAddressChangedError';
+	}
 }
 
 const PAGE = 200;
@@ -127,19 +140,21 @@ export class MarketingConsentService {
 	/**
 	 * Reads the record, asks what changes and writes the record with its row, in one transaction. A first write that
 	 * loses the race for the person's record is applied once more to the record that won; a repeated request key means
-	 * the request was already saved, so nothing more is written (null).
+	 * the request was already saved, so nothing more is written (null). `also` is written in the same transaction. A yes
+	 * for an address the account does not have any more writes nothing either (`OfferAddressChangedError`).
 	 */
 	private async write(
 		load: () => Promise<MarketingConsent | null>,
 		create: (() => MarketingConsent) | null,
 		changeOf: (record: MarketingConsent) => OfferChange | null,
+		also?: (record: MarketingConsent, context: TransactionContext) => Promise<void>,
 	): Promise<OfferChangeResult | null> {
 		const attempt = () =>
-			this.transactions.withTransaction(async () => {
+			this.transactions.withTransaction(async (context) => {
 				const found = await load();
 				const record = found ?? create?.() ?? null;
 				if (!record) return null;
-				const change = changeOf(record);
+				const change = await this.forAddressesHeld(record, changeOf(record), context);
 				if (!change) return null;
 				const result = applyOfferChange(record, change, {
 					eventId: `mce_${randomUUID()}`,
@@ -147,6 +162,7 @@ export class MarketingConsentService {
 				});
 				if (!result) return null;
 				await this.records.save(result.record, result.event, !found);
+				await also?.(result.record, context);
 				return result;
 			});
 		try {
@@ -162,13 +178,42 @@ export class MarketingConsentService {
 		}
 	}
 
+	/**
+	 * A yes belongs to the address it was given for. The account is held for the step, so its email or mobile changing in
+	 * the same moment meets it, and whichever comes second sees the other: the change turns the switch off, or the yes
+	 * finds another address here. Turning off needs no address, and a guest's never changes.
+	 */
+	private async forAddressesHeld(
+		record: MarketingConsent,
+		change: OfferChange | null,
+		context: TransactionContext,
+	): Promise<OfferChange | null> {
+		if (change?.action !== 'on' || !change.channels.length || !record.customerId) return change;
+		const account = await this.customers.hold(record.customerId, context);
+		const channels = change.channels.filter(
+			(channel) => account && MarketingConsentService.addressOf(account, channel) === change.addresses[channel],
+		);
+		if (!channels.length) throw new OfferAddressChangedError();
+		return { ...change, channels };
+	}
+
+	/** What `write` saved, or `refusal` when the yes was for an address the account does not have any more. */
+	static async orRefusal<T>(saved: Promise<T>, refusal: () => Error): Promise<T> {
+		try {
+			return await saved;
+		} catch (error) {
+			throw error instanceof OfferAddressChangedError ? refusal() : error;
+		}
+	}
+
 	private newRecord(subject: { customerId: string } | { guestEmail: string }): () => MarketingConsent {
 		return () => emptyOfferRecord(subject, `mc_${randomUUID()}`, new Date().toISOString());
 	}
 
 	private async customer(customerId: string): Promise<Customer> {
 		const customer = await this.customers.findById(customerId);
-		if (!customer || customer.status === 'deleted') throw new NotFoundException('Customer not found');
+		if (!customer || customer.status === 'deleted')
+			throw new NotFoundException(codedRefusal('customer_not_found', 'Customer not found', 'customer'));
 		return customer;
 	}
 
@@ -207,7 +252,10 @@ export class MarketingConsentService {
 		return event?.source ?? null;
 	}
 
-	/** One switch, saved at once, in that row's words. */
+	/**
+	 * One switch, saved at once, in that row's words. Turned on for the address the row showed: when the account has
+	 * another by now, nothing is saved and the answer shows the switch for that one, as it stands.
+	 */
 	async setFromAccount(
 		customerId: string,
 		body: AccountOffersUpdateRequest,
@@ -221,14 +269,19 @@ export class MarketingConsentService {
 			meta.locale,
 			body.wording?.date,
 		);
-		await this.changeCustomer(customerId, () => ({
-			channels: [body.channel],
-			action: body.on ? 'on' : 'off',
-			source: 'account',
-			addresses: { [body.channel]: address },
-			wording,
-			...this.proof(meta, `account:${customerId}`),
-		}));
+		const seen = body.on && body.address !== undefined ? body.address : address;
+		try {
+			await this.changeCustomer(customerId, () => ({
+				channels: [body.channel],
+				action: body.on ? 'on' : 'off',
+				source: 'account',
+				addresses: { [body.channel]: seen },
+				wording,
+				...this.proof(meta, `account:${customerId}`),
+			}));
+		} catch (error) {
+			if (!(error instanceof OfferAddressChangedError)) throw error;
+		}
 		return this.accountView(customerId);
 	}
 
@@ -510,17 +563,20 @@ export class MarketingConsentService {
 			}
 		}
 		if (!back.length) throw stale();
-		const result = await this.write(
-			() => this.records.findById(record.id),
-			null,
-			(current) => ({
-				channels: back.filter((channel) => current[channel].eventId === link.eventId),
-				action: 'on',
-				source: 'link_undo',
-				addresses,
-				wording: this.wording('undo', meta.locale),
-				...this.proof(meta, `undo:${link.eventId}`),
-			}),
+		const result = await MarketingConsentService.orRefusal(
+			this.write(
+				() => this.records.findById(record.id),
+				null,
+				(current) => ({
+					channels: back.filter((channel) => current[channel].eventId === link.eventId),
+					action: 'on',
+					source: 'link_undo',
+					addresses,
+					wording: this.wording('undo', meta.locale),
+					...this.proof(meta, `undo:${link.eventId}`),
+				}),
+			),
+			stale,
 		);
 		return { restored: result?.event.channels ?? [] };
 	}
@@ -528,17 +584,20 @@ export class MarketingConsentService {
 	/** "Turn back on" for a link whose channel is already off: a new yes, in that button's words. */
 	async resume(token: string, meta: ConsentRequestMeta): Promise<OffersRestoreResult> {
 		const { link, record, address } = await this.openStop(token);
-		const result = await this.write(
-			() => this.records.findById(record.id),
-			null,
-			() => ({
-				channels: [link.channel],
-				action: 'on',
-				source: linkSource(link.channel),
-				addresses: { [link.channel]: address },
-				wording: this.wording('turn_back_on', meta.locale),
-				...this.proof(meta, `resume:${record.id}`),
-			}),
+		const result = await MarketingConsentService.orRefusal(
+			this.write(
+				() => this.records.findById(record.id),
+				null,
+				() => ({
+					channels: [link.channel],
+					action: 'on',
+					source: linkSource(link.channel),
+					addresses: { [link.channel]: address },
+					wording: this.wording('turn_back_on', meta.locale),
+					...this.proof(meta, `resume:${record.id}`),
+				}),
+			),
+			() => domainRefusal('offers_link_invalid', 'This link no longer works'),
 		);
 		return { restored: result?.event.channels ?? [] };
 	}
@@ -616,8 +675,9 @@ export class MarketingConsentService {
 		load: () => Promise<MarketingConsent | null>,
 		create: (() => MarketingConsent) | null,
 		changeOf: (record: MarketingConsent) => OfferChange | null,
+		also?: (record: MarketingConsent, context: TransactionContext) => Promise<void>,
 	): Promise<OfferChangeResult | null> {
-		return this.write(load, create, changeOf);
+		return this.write(load, create, changeOf, also);
 	}
 
 	/** A new record for a guest email or a customer, for the write path. */

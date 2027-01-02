@@ -333,9 +333,21 @@ describe('leaseScheduledHandlers', () => {
 		const frequent = MEDIA_SCHEDULES.filter((schedule) => !waitsForItsLease(schedule)).map(
 			(schedule) => schedule.scheduler,
 		);
-		expect(frequent.sort()).toEqual(['insights-refresh', 'page-go-live-waiting', 'search-outbox']);
+		expect(frequent.sort()).toEqual([
+			'attribute-changes',
+			'insights-refresh',
+			'page-go-live-waiting',
+			'search-outbox',
+		]);
 		expect(waiting).toEqual(
-			expect.arrayContaining(['media-gc', 'search-check', 'insights-nightly', 'spaces-check', 'weekly-insight']),
+			expect.arrayContaining([
+				'media-gc',
+				'search-check',
+				'insights-nightly',
+				'spaces-check',
+				'balance-check',
+				'weekly-insight',
+			]),
 		);
 		// A frequent one ends at once, with no pause.
 		const { port } = memoryLeases();

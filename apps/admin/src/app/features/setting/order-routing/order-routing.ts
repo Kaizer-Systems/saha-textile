@@ -3,6 +3,7 @@ import { Component, computed, effect, inject, signal, untracked } from '@angular
 import { RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { lostCodeOf } from '@saha-textile/http-transport';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
@@ -67,8 +68,8 @@ export class OrderRoutingPage {
 			if (orderRefusal(error).code === 'routing_changed') {
 				// Someone else saved meanwhile: the settings are read again (the form follows them) before the words.
 				await this.queryClient.invalidateQueries({ queryKey: KEY });
-				this.notifier.showError(this.transloco.translate('ships_from_routing_changed'));
-			} else this.notifier.showError(this.transloco.translate('routing_save_failed'));
+				this.notifier.showError(this.transloco.translate(lostCodeOf(error) ?? 'ships_from_routing_changed'));
+			} else this.notifier.showError(this.transloco.translate(lostCodeOf(error) ?? 'routing_save_failed'));
 		} finally {
 			this.saving.set(false);
 		}

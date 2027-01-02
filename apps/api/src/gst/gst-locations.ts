@@ -43,15 +43,21 @@ export class GstLocations {
 		return registration ? { id: registration.id, stateCode: registration.stateCode } : null;
 	}
 
+	/** Read one after the other: a transfer's or an invoice's step asks too, and a step takes one read at a time. */
+	private async read(): Promise<Pick<GstPlaces, 'all' | 'home'>> {
+		const all = await this.locations.list();
+		return { all, home: await this.home() };
+	}
+
 	/** Every location and which of them fall under a registration. */
 	async under(gstRegistrationId: string): Promise<GstPlaces> {
-		const [all, home] = await Promise.all([this.locations.list(), this.home()]);
+		const { all, home } = await this.read();
 		return { all, home, here: locationsUnder(gstRegistrationId, all, home) };
 	}
 
 	/** The registration a location's business falls under, or null when it falls under none (or is unknown). */
 	async registrationOf(locationId: string): Promise<string | null> {
-		const [all, home] = await Promise.all([this.locations.list(), this.home()]);
+		const { all, home } = await this.read();
 		const location = all.find((l) => l.id === locationId);
 		return location ? registrationOfLocation(location, home) : null;
 	}
@@ -64,7 +70,7 @@ export class GstLocations {
 	 * document (owner, 23 Dec 2026: one DC series, one DN series).
 	 */
 	async registrationIdAt(locationId: string): Promise<string | null> {
-		const [all, home] = await Promise.all([this.locations.list(), this.home()]);
+		const { all, home } = await this.read();
 		const location = all.find((l) => l.id === locationId);
 		return (location ? registrationOfLocation(location, home) : null) ?? home?.id ?? null;
 	}

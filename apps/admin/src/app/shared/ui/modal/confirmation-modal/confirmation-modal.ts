@@ -1,4 +1,4 @@
-import { Component, TemplateRef, inject, output, viewChild } from '@angular/core';
+import { Component, TemplateRef, inject, input, output, viewChild } from '@angular/core';
 
 import { TranslocoModule } from '@jsverse/transloco';
 import { ModalDismissReasons, NgbModal, NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
@@ -21,6 +21,9 @@ export class ConfirmationModal {
 	public userAction: ITableClickedAction;
 
 	readonly ConfirmationModal = viewChild<TemplateRef<unknown>>('confirmationModal');
+
+	/** What is asked, as a word key, where the general question doesn't say enough. */
+	readonly message = input('confirmation_massage');
 
 	readonly confirmed = output<ITableClickedAction>();
 

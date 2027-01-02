@@ -21,7 +21,7 @@
     },
     "./ist-time": {
       "types": "./dist/catalog/ist-time.d.ts",
-      "import": "./dist/esm/ist-time.js",
+      "import": "./dist/esm/catalog/ist-time.js",
       "default": "./dist/catalog/ist-time.js"
     },
     "./days": {
@@ -133,13 +133,18 @@
       "types": "./dist/date-rules/date-rules-entry.d.ts",
       "import": "./dist/esm/date-rules/date-rules/date-rules-entry.js",
       "default": "./dist/date-rules/date-rules-entry.js"
+    },
+    "./eway-limit": {
+      "types": "./dist/edocs/eway-limit-entry.d.ts",
+      "import": "./dist/esm/eway-limit/edocs/eway-limit-entry.js",
+      "default": "./dist/edocs/eway-limit-entry.js"
     }
   },
   "files": [
     "dist"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.json && tsc -p tsconfig.legacy-esm.json && tsc -p tsconfig.days-esm.json && tsc -p tsconfig.purchasing-esm.json && tsc -p tsconfig.shipping-esm.json && tsc -p tsconfig.commission-esm.json && tsc -p tsconfig.bundle-esm.json && tsc -p tsconfig.company-esm.json && tsc -p tsconfig.self-invoice-esm.json && tsc -p tsconfig.bank-statement-esm.json && tsc -p tsconfig.expense-bills-esm.json && tsc -p tsconfig.payroll-rules-esm.json && tsc -p tsconfig.gift-cards-esm.json && tsc -p tsconfig.countries-esm.json && tsc -p tsconfig.edit-tax-lines-esm.json && tsc -p tsconfig.access-esm.json && tsc -p tsconfig.order-rules-esm.json && tsc -p tsconfig.date-rules-esm.json",
+    "build": "tsc -p tsconfig.json && tsc -p tsconfig.legacy-esm.json && tsc -p tsconfig.days-esm.json && tsc -p tsconfig.purchasing-esm.json && tsc -p tsconfig.shipping-esm.json && tsc -p tsconfig.commission-esm.json && tsc -p tsconfig.bundle-esm.json && tsc -p tsconfig.company-esm.json && tsc -p tsconfig.self-invoice-esm.json && tsc -p tsconfig.bank-statement-esm.json && tsc -p tsconfig.expense-bills-esm.json && tsc -p tsconfig.payroll-rules-esm.json && tsc -p tsconfig.gift-cards-esm.json && tsc -p tsconfig.countries-esm.json && tsc -p tsconfig.edit-tax-lines-esm.json && tsc -p tsconfig.access-esm.json && tsc -p tsconfig.order-rules-esm.json && tsc -p tsconfig.date-rules-esm.json && tsc -p tsconfig.eway-limit-esm.json",
     "typecheck": "tsc --noEmit -p tsconfig.typecheck.json",
     "lint": "eslint .",
     "test": "vitest run"

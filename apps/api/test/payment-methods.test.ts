@@ -1,12 +1,15 @@
 import 'reflect-metadata';
 
 import type { PaymentMethodNode, PaymentMethodWrite } from '@saha-textile/contracts';
+import type { DateFacts } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
-import { PAYMENT_METHOD_REPOSITORY } from '../src/infra/tokens';
+import { PAYMENT_METHOD_REPOSITORY, TRANSACTION_MANAGER } from '../src/infra/tokens';
 import { LedgerModule } from '../src/ledger/ledger.module';
 import { LedgerService } from '../src/ledger/ledger.service';
 import { EVERYONE_SETS_UP, PaymentMethodsService, SEEDS } from '../src/payment-methods/payment-methods.service';
+import { dayChecks, dayRefusal } from './day-checks';
+import { inSteps, STEP } from './steps';
 
 /** Brief 26 revision 9: Settings › Payment methods, set up by staff (owner, 30 Nov 2026). */
 
@@ -28,6 +31,9 @@ function setup(
 		audit?: boolean;
 		saveError?: string;
 		groupMissing?: boolean;
+		/** The date rules, over these facts, and the last day a row took money. */
+		dates?: Partial<DateFacts>;
+		taken?: string;
 	} = {},
 ) {
 	let rows: PaymentMethodNode[] = options.rows ? [...options.rows] : [];
@@ -46,10 +52,12 @@ function setup(
 			rows = rows.map((r) => (r.id === row.id ? { ...row, version: version + 1 } : r));
 			return row;
 		}),
+		hold: vi.fn(async () => undefined),
 		remove: vi.fn(async (id: string) => {
 			rows = rows.filter((r) => r.id !== id);
 		}),
 		markUsed: vi.fn(async () => undefined),
+		lastTaken: vi.fn(async () => options.taken ?? null),
 	};
 	const banks = {
 		list: vi.fn(async () => [
@@ -73,7 +81,12 @@ function setup(
 		locations as never,
 		landing as never,
 		ledger as never,
+		inSteps,
 		(options.audit === false ? null : audit) as never,
+		null,
+		null,
+		null,
+		options.dates ? dayChecks(options.dates) : null,
 	);
 	return { service, repo, ledger, audit, current: () => rows };
 }
@@ -328,8 +341,27 @@ describe('where a payment’s money waits', () => {
 });
 
 describe('adding and changing rows', () => {
+	it('judges a new row again by the rows of its own step, and adds nothing when they have changed', async () => {
+		const { service, repo, audit } = await seeded();
+		const rows = await repo.list();
+		repo.list.mockResolvedValueOnce(rows).mockResolvedValueOnce(rows.filter(({ id }) => id !== 'pm_card'));
+		await expect(service.add(add({}), 'adm_1', NOW)).rejects.toThrow();
+		expect(repo.insert).toHaveBeenCalledOnce();
+		expect(audit.append).not.toHaveBeenCalled();
+	});
+
+	it('answers a save sent again with the tree, while the row it added is there', async () => {
+		const { service, repo, current } = await seeded();
+		await service.add(add({}), 'adm_1', NOW);
+		const pine = current().find(({ name }) => name.en === 'Pine Labs');
+		repo.get.mockResolvedValueOnce(pine).mockResolvedValueOnce(null);
+		const again = await service.added(String(pine?.id), EVERYONE_SETS_UP);
+		expect(again.rows.map(({ id }) => id)).toContain(pine?.id);
+		await expect(service.added(String(pine?.id), EVERYONE_SETS_UP)).rejects.toMatchObject({ status: 404 });
+	});
+
 	it('adds a provider with its bank at the end of its method, and logs it', async () => {
-		const { service, current, audit } = await seeded();
+		const { service, current, audit, repo } = await seeded();
 		await service.add(
 			add({ takenAt: { counter: true, recordPayment: true, businessReceipt: true } }),
 			'adm_1',
@@ -346,7 +378,10 @@ describe('adding and changing rows', () => {
 		expect(pine?.paysInto).toEqual([{ bankAccountId: 'bank_hdfc', from: '2026-11-30' }]);
 		expect(audit.append).toHaveBeenCalledWith(
 			expect.objectContaining({ action: 'paymentMethod.add', entityId: pine?.id }),
+			STEP,
 		);
+		// Its method is held for the step, so another change inside Card at the same moment comes after it.
+		expect(repo.hold.mock.calls).toEqual([['pm_card', STEP]]);
 		await service.add(
 			add({
 				parentId: null,
@@ -452,6 +487,29 @@ describe('adding and changing rows', () => {
 				NOW,
 			),
 		).rejects.toThrow('disk full');
+	});
+
+	it('takes a bank’s day only where the money already taken leaves it open, whatever a script sends', async () => {
+		const { service, current } = await seeded({ dates: { booksStartOn: '2026-04-01' }, taken: '2026-11-28' });
+		const bank = (from: string, version: number) =>
+			service.setBank('pm_card', { bankAccountId: 'bank_hdfc', from, version }, 'adm_1', NOW, EVERYONE_SETS_UP);
+		// Its first bank: any day from the books' start.
+		await expect(bank('2026-03-31', 0)).rejects.toMatchObject(dayRefusal('date_before_books'));
+		await bank('2026-11-01', 0);
+		await expect(bank('2026-11-27', 1)).rejects.toMatchObject(dayRefusal('date_before_event'));
+		await expect(bank('2027-12-01', 1)).rejects.toMatchObject(dayRefusal('date_beyond_horizon'));
+		await bank('2026-11-28', 1);
+		expect(
+			current()
+				.find((r) => r.id === 'pm_card')
+				?.paysInto.map(({ from }) => from),
+		).toEqual(['2026-11-01', '2026-11-28']);
+		const added = (from: string) =>
+			service.add(add({ firstBank: { bankAccountId: 'bank_hdfc', from } }), null, NOW);
+		await expect(added('2026-03-31')).rejects.toMatchObject({
+			response: { issues: [expect.objectContaining({ code: 'date_before_books', path: 'firstBank.from' })] },
+		});
+		await added('2026-12-05');
 	});
 
 	it('gives a row its own bank from a later day, and refuses what F2 rules out', async () => {
@@ -577,8 +635,9 @@ describe('wiring', () => {
 			expect.arrayContaining([
 				{ index: 0, param: PAYMENT_METHOD_REPOSITORY },
 				{ index: 4, param: LedgerService },
+				{ index: 5, param: TRANSACTION_MANAGER },
 			]),
 		);
-		expect(Reflect.getMetadata('optional:paramtypes', PaymentMethodsService)).toContain(5);
+		expect(Reflect.getMetadata('optional:paramtypes', PaymentMethodsService)).toContain(6);
 	});
 });

@@ -32,6 +32,8 @@ import { WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
 import { DateBox } from '@shared/ui/date-box/date-box';
 import { ExportMenu, captured, type CsvWriter, type ExportSource } from '@shared/ui/export-menu/export-menu';
 import { Pagination } from '@shared/ui/pagination/pagination';
+import { RangeBox } from '@shared/ui/range-box/range-box';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 
 import { AdjustPopup } from './adjust-popup';
 
@@ -87,6 +89,7 @@ export const rowFromAgeing = (row: AgeingRow): StockListRow => ({
 	imports: [
 		WholeNumbersPipe,
 		DateBox,
+		RangeBox,
 		FormsModule,
 		HasPermissionDirective,
 		PageWrapper,
@@ -99,6 +102,7 @@ export const rowFromAgeing = (row: AgeingRow): StockListRow => ({
 		StockQuantityPipe,
 		TranslocoModule,
 		ExportMenu,
+		ReadFailed,
 	],
 })
 export class Reports {
@@ -248,7 +252,9 @@ export class Reports {
 	exportAgeingSource(): () => Promise<ExportSource | null> {
 		return async () => {
 			const rows = await this.everyAgeingRow();
-			return captured(this.t('report_stock_ageing'), 'other', (save) => this.exportAgeing(rows, save));
+			return captured(this.t('report_stock_ageing'), 'other', (save) => this.exportAgeing(rows, save), {
+				narrowedBy: 'filters',
+			});
 		};
 	}
 
@@ -258,6 +264,7 @@ export class Reports {
 		return everyRow(
 			(page) => firstValueFrom(this.gateway.ageing({ ...(band !== null ? { band } : {}), page, pageSize: 100 })),
 			(row) => row.variantId,
+			{ waits: true },
 		);
 	}
 
@@ -310,6 +317,7 @@ export class Reports {
 				]),
 				[this.t('total'), data.totalUnits, data.totalValueINR, null, 100],
 			],
+			{ total: { sums: [1, 2] } },
 		);
 	}
 
@@ -351,6 +359,7 @@ export class Reports {
 				row.reverseCharge ? 'Y' : 'N',
 				row.entryNumber,
 			]),
+			rows.length ? { days: rows.map((row) => row.billDate), asked: monthRange(this.month()) } : {},
 		);
 	}
 
@@ -382,6 +391,7 @@ export class Reports {
 				row.leftINR,
 				row.days,
 			]),
+			{ days: data.rows.map((row) => row.billDate) },
 		);
 	}
 }

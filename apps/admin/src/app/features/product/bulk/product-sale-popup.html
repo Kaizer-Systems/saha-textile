@@ -14,24 +14,29 @@
 		<label
 			class="form-label-title col-sm-3 mb-0"
 			for="product_sale_event"
+			id="product_sale_event_label"
 		>
 			{{ 'sale' | transloco }}
 		</label>
 		<div class="col-sm-9">
-			<select
-				class="form-select"
+			<select2
+				class="custom-select keep-case"
 				id="product_sale_event"
+				ariaLabelledby="product_sale_event_label"
 				[value]="eventId()"
-				(change)="pickSale($any($event.target).value)"
+				(update)="pickSale($any($event.value))"
 			>
 				@for (sale of sales(); track sale.id) {
-				<option [value]="sale.id">
-					{{ sale.name }} · {{ 'event_status_' + sale.status | transloco }} @if (sale.endsAt) { · {{
-					'sale_ends_on' | transloco }} {{ sale.endsAt | date: 'd MMM, h:mm a' : '+0530' }} IST }
-				</option>
+				<ng-option
+					[value]="sale.id"
+					[label]="sale.name + ' · ' + ('event_status_' + sale.status | transloco) + (sale.endsAt ? ' · ' + ('sale_ends_on' | transloco) + ' ' + (sale.endsAt | date: 'd MMM, h:mm a' : '+0530') + ' IST' : '')"
+				/>
 				}
-				<option [value]="NEW_SALE">{{ 'sale_new_with_products' | transloco }}</option>
-			</select>
+				<ng-option
+					[value]="NEW_SALE"
+					[label]="'sale_new_with_products' | transloco"
+				/>
+			</select2>
 			@if (eventId() === NEW_SALE) {
 			<p class="help-text">{{ 'sale_new_help' | transloco }}</p>
 			} @else if (chosenSale()?.status === 'live') {
@@ -43,21 +48,32 @@
 		<label
 			class="form-label-title col-sm-3 mb-0"
 			for="product_sale_rule"
+			id="product_sale_rule_label"
 		>
 			{{ 'event_rule' | transloco }}
 		</label>
 		<div class="col-sm-9 d-flex align-items-center flex-wrap gap-2">
-			<select
-				class="form-select"
-				style="max-width: 220px"
+			<select2
+				class="custom-select keep-case"
 				id="product_sale_rule"
+				style="max-width: 220px"
+				ariaLabelledby="product_sale_rule_label"
 				[value]="kind()"
-				(change)="setKind($any($event.target).value)"
+				(update)="setKind($any($event.value))"
 			>
-				<option value="percent">{{ 'event_rule_percent' | transloco }}</option>
-				<option value="amount">{{ 'event_rule_amount' | transloco }}</option>
-				<option value="fixed">{{ 'event_rule_fixed' | transloco }}</option>
-			</select>
+				<ng-option
+					value="percent"
+					[label]="'event_rule_percent' | transloco"
+				/>
+				<ng-option
+					value="amount"
+					[label]="'event_rule_amount' | transloco"
+				/>
+				<ng-option
+					value="fixed"
+					[label]="'event_rule_fixed' | transloco"
+				/>
+			</select2>
 			@if (kind() !== 'fixed') {
 			<div class="input-group w-auto">
 				<span class="input-group-text">{{ kind() === 'percent' ? '%' : '₹' }}</span>
@@ -241,13 +257,13 @@
 			</tbody>
 		</table>
 	</div>
-	} @if (failed()) {
+	} @if (failed(); as why) {
 	<div
 		class="alert alert-warning d-flex align-items-start mt-3 mb-0 gap-2"
 		role="alert"
 	>
 		<i class="ri-error-warning-line mt-1"></i>
-		<div>{{ 'bulk_failed' | transloco }}</div>
+		<div>{{ why | transloco }}</div>
 	</div>
 	}
 </div>

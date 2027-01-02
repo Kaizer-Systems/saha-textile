@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { Gstr2bService } from '../src/gst/gstr2b.service';
 import { Gstr3bInputs } from '../src/gst/gstr3b-inputs';
-import type { LateInputClaim } from '../src/gst/late-input-claims';
+import { type LateInputClaim, LateInputClaims } from '../src/gst/late-input-claims';
 import { inputTaxDocuments, type TestInputTax } from './input-tax-documents';
 
 /** GSTR-3B's figures from the books and 2B (accounts brief G6): self-invoices, 2B credit, reversals, rule 37. */
@@ -348,8 +348,9 @@ describe('GSTR-3B’s figures from the books and 2B (G6)', () => {
 			rule37Reversals: [{ entryId: 'pe_due', dueOn: '2026-10-17', tax: { igst: 10_373, cgst: 0, sgst: 0 } }],
 			// No ISD distribution among the month's vouchers.
 			isdCredit: { igst: 0, cgst: 0, sgst: 0 },
-			// No self-invoice from a bill with blocked lines.
+			// No self-invoice from a bill with blocked lines, and none on the month's other bills.
 			blockedReverseCharge: { igst: 0, cgst: 0, sgst: 0 },
+			blockedOnBills: { igst: 0, cgst: 0, sgst: 0 },
 			// No bill of the month without tax (table 5).
 			inward: { gst: { inter: 0, intra: 0 }, nonGst: { inter: 0, intra: 0 } },
 			// The return's own list: each document's credit it moves.
@@ -490,6 +491,8 @@ describe('the GST audit fixes in 3B’s inputs (V-02, V-03, V-04, V-05, V-16, au
 			imports?: unknown[];
 			returns?: CreditByReturn[];
 			late?: LateInputClaim[];
+			/** The day a document's voucher went to, its own day's month being shut. */
+			moved?: Record<string, string>;
 			books?: Omit<TestInputTax, 'places'>;
 		} = {},
 	) {
@@ -514,7 +517,12 @@ describe('the GST audit fixes in 3B’s inputs (V-02, V-03, V-04, V-05, V-16, au
 			expenseBills as never,
 			{ forDocument: async (_kind: string, id: string) => options.vouchers?.[id] ?? [] } as never,
 			{ ruleSetEntries: async () => LAW } as never,
-			options.late ? { at: async () => options.late as LateInputClaim[] } : null,
+			options.late || options.moved
+				? {
+						at: async () => options.late ?? [],
+						movedFrom: async () => new Map(Object.entries(options.moved ?? {})),
+					}
+				: null,
 		);
 		return { inputs, expenseBills, gstr2b };
 	}
@@ -774,6 +782,52 @@ describe('the GST audit fixes in 3B’s inputs (V-02, V-03, V-04, V-05, V-16, au
 		});
 	});
 
+	it('counts a purchase whose month was shut in the year its entry went to, as the input ledgers have it', async () => {
+		// Goods of 29 March 2027, ₹40,000 and ₹2,000 GST; March's purchases locked, entered on 22 April.
+		const totals = { taxableINR: 40_000, igstINR: 0, cgstINR: 1_000, sgstINR: 1_000, totalINR: 42_000 };
+		const entries = [entry('pe_shut', { locationId: 'loc_bar', billDate: '2027-03-28', totals })];
+		const years = async (books: Pick<Parameters<typeof wide>[0] & object, 'late' | 'moved'>) => {
+			const { inputs } = wide({ entries, ...books });
+			const taken = async (from: string, to: string) =>
+				Object.fromEntries(await inputs.creditTaken('reg_wb', from, to));
+			return [await taken('2026-04-01', '2027-03-31'), await taken('2027-04-01', '2028-03-31')];
+		};
+		expect(await years({})).toEqual([{ '2027-03': 2_000_00 }, {}]);
+		// The entry went to 1 April, tax and all.
+		expect(await years({ moved: { pe_shut: '2027-04-01' } })).toEqual([{}, { '2027-04': 2_000_00 }]);
+		// February's goods booked on 1 March, whose return was filed: the tax went to April by a claim of its own.
+		const claim = { billId: 'pe_shut', sourceType: 'purchaseEntry', date: '2027-04-01' };
+		expect(await years({ late: [{ ...claim, tax: { igst: 0, cgst: 1_000_00, sgst: 1_000_00 } }] })).toEqual([
+			{},
+			{ '2027-04': 2_000_00 },
+		]);
+	});
+
+	it('finds the documents whose input tax moved with their entry, whatever else moved', async () => {
+		const voucher = (id: string | null, date: string, ledgerId: string) => ({
+			source: id && { type: 'purchaseEntry', id },
+			date,
+			lines: [{ ledgerId: 'led_stock' }, { ledgerId }],
+		});
+		const standingFrom = vi.fn(async () => [
+			voucher('pe_1', '2027-04-01', 'led_cgst'),
+			// Its tax waits on another ledger; its claim says when it was taken.
+			voucher('pe_2', '2027-03-01', 'led_wait'),
+			voucher(null, '2027-04-01', 'led_sgst'),
+		]);
+		const claims = (chart: unknown) =>
+			new LateInputClaims({ chart: async () => chart, standingFrom } as never).movedFrom('2026-04-01');
+		expect([...(await claims(CHART))]).toEqual([['pe_1', '2027-04-01']]);
+		expect(standingFrom).toHaveBeenCalledExactlyOnceWith(
+			expect.arrayContaining(['purchaseEntry', 'expenseBillCreditNote', 'stockTransfer']),
+			'2026-04-01',
+			'9999-12-31',
+			{ moved: true },
+		);
+		// Before the books are set up there are no input tax ledgers.
+		expect((await claims({ groups: [], ledgers: [] })).size).toBe(0);
+	});
+
 	it('claims a bill of March whose goods came in April in April, the month and the year the books took it', async () => {
 		// 28 March 2027, ₹40,000 with CGST and SGST ₹1,000 each; the goods came on 3 April.
 		const totals = { taxableINR: 40_000, igstINR: 0, cgstINR: 1_000, sgstINR: 1_000, totalINR: 42_000 };
@@ -796,6 +850,119 @@ describe('the GST audit fixes in 3B’s inputs (V-02, V-03, V-04, V-05, V-16, au
 		const after = [entry('pe_after', { ...bill, billDate: '2027-04-02', goodsReceivedOn: '2027-03-29' })];
 		expect(await year(after, '2026-04-01', '2027-03-31')).toEqual({ '2027-03': 2_000_00 });
 		expect(await year(after, '2027-04-01', '2028-03-31')).toEqual({});
+	});
+
+	describe('the GST of a supplier’s bill that is never credit (s.17(5); Circular 170/02/2022, para 4.3)', () => {
+		/** A hotel's bill of 20 May 2026 at 18%: a hall for ₹1,000 (credit) and the staff's dinner for ₹500 (blocked). */
+		const hotel = (over: Record<string, unknown> = {}) =>
+			expenseBill('eb_hotel', {
+				locationId: 'loc_bar',
+				billNumber: 'HY/9',
+				supplierGstin: RANG,
+				taxableINR: 1_500,
+				cgstINR: 90,
+				sgstINR: 90,
+				blockedTaxINR: 90,
+				totalINR: 1_770,
+				...over,
+			});
+		const heads = (cgst: number, sgst = cgst) => ({ igst: 0, cgst: cgst * 100, sgst: sgst * 100 });
+		/** The supplier reports one tax of ₹135 a half: 2B says nothing of what the buyer may claim. */
+		const inMay = line2b('HY/9', { date: '2026-05-20', taxable: 1_500_00, ...heads(135) });
+		const imports = [import2b('2026-05', [inMay])];
+		const collect = async (options: Parameters<typeof wide>[0], month: string) =>
+			wide(options).inputs.collect('reg_wb', month);
+		const year = async (options: Parameters<typeof wide>[0], from = '2026-04-01', to = '2027-03-31') => {
+			const { inputs } = wide(options);
+			return {
+				taken: Object.fromEntries(await inputs.creditTaken('reg_wb', from, to)),
+				reversed: await inputs.reversedFor('reg_wb', from, to),
+			};
+		};
+
+		it('is found on the bill’s 2B line and kept beside the claim, in the return’s list too', async () => {
+			const may = await collect({ expense: [hotel()], imports }, '2026-05');
+			expect([may.itc2b, may.blockedOnBills]).toEqual([heads(90), heads(45)]);
+			expect(may.credit).toMatchObject([
+				{ why: 'claimed', billId: 'eb_hotel', tax: heads(90) },
+				{ why: 'blocked', billId: 'eb_hotel', tax: heads(45) },
+			]);
+			// The year's tables 6 and 7 take it in and out, as the return's 4(A)(5) and 4(B)(1) do.
+			expect(await year({ expense: [hotel()] })).toEqual({ taken: { '2026-05': 270_00 }, reversed: heads(45) });
+		});
+
+		it('of a supplier’s credit note comes off both rows, and the note gives back only what was claimed', async () => {
+			// ₹200 off the hall and ₹300 off the dinner: ₹36 of tax that was claimed, ₹54 that never was.
+			const note = { id: 'ecn_1', number: 'CN/2', date: '2026-06-10', cgstINR: 18, sgstINR: 18, igstINR: 0 };
+			const expense = [hotel({ creditNotes: [{ ...note, blockedTaxINR: 54 }] })];
+			const theirs = line2b('CN/2', {
+				key: `${RANG}|credit|CN2`,
+				kind: 'credit',
+				date: '2026-06-10',
+				taxable: 500_00,
+				...heads(45),
+			});
+			const may = await collect({ expense: [hotel()], imports }, '2026-05');
+			const returns: CreditByReturn[] = [{ months: ['2026-05'], credit: may.credit }];
+			const june = await collect(
+				{ expense, imports: [...imports, import2b('2026-06', [theirs])], returns },
+				'2026-06',
+			);
+			expect([june.itc2b, june.blockedOnBills]).toEqual([heads(-18), heads(-27)]);
+			expect(june.credit.map(({ why, number }) => [why, number])).toEqual([
+				['note', 'CN/2'],
+				['note_blocked', 'CN/2'],
+			]);
+			expect(await year({ expense })).toEqual({
+				taken: { '2026-05': 270_00, '2026-06': -90_00 },
+				reversed: heads(18),
+			});
+			// The note is the next year's when it is dated there.
+			const later = [hotel({ creditNotes: [{ ...note, date: '2027-04-10', blockedTaxINR: 54 }] })];
+			expect(await year({ expense: later }, '2027-04-01', '2028-03-31')).toEqual({
+				taken: { '2027-04': -90_00 },
+				reversed: heads(-27),
+			});
+		});
+
+		it('of a bill booked late goes into the return its claim went to', async () => {
+			const claim = { billId: 'eb_hotel', sourceType: 'expenseBill', date: '2026-08-01', tax: heads(90) };
+			expect(await year({ expense: [hotel()], late: [claim as LateInputClaim] })).toEqual({
+				taken: { '2026-08': 270_00 },
+				reversed: heads(45),
+			});
+		});
+
+		it('of a bill with no credit at all, or paid from petty cash, stands in both rows alone', async () => {
+			const dinner = hotel({ taxableINR: 500, cgstINR: 0, sgstINR: 0, totalINR: 590 });
+			const its = import2b('2026-05', [{ ...inMay, taxable: 500_00, ...heads(45) }]);
+			const may = await collect({ expense: [dinner], imports: [its] }, '2026-05');
+			expect([may.itc2b, may.blockedOnBills]).toEqual([heads(0), heads(45)]);
+			const petty = {
+				id: 'pc_tea',
+				number: 'PC/26-27/000009',
+				date: '2026-05-21',
+				locationId: 'loc_bar',
+				gst: {
+					supplierGstin: RANG,
+					supplierName: 'Hotel Yamuna',
+					billNumber: 'HY/9',
+					billDate: '2026-05-20',
+					ratePercent: 18,
+					taxablePaise: 500_00,
+					cgstPaise: 45_00,
+					sgstPaise: 45_00,
+					igstPaise: 0,
+					showsOurGstin: true,
+					credit: 'blocked',
+				},
+			};
+			const books = { petty: [petty] };
+			const paid = await collect({ imports: [its], books }, '2026-05');
+			expect([paid.itc2b, paid.blockedOnBills]).toEqual([heads(0), heads(45)]);
+			expect(paid.credit).toMatchObject([{ why: 'blocked', billId: 'pc_tea' }]);
+			expect(await year({ books })).toEqual({ taken: { '2026-05': 90_00 }, reversed: heads(45) });
+		});
 	});
 
 	it('counts a bill booked late in the month its claim moved the credit to, once (A-21)', async () => {

@@ -3,14 +3,18 @@ import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
+import { istDay } from '@saha-textile/core-domain/days';
 import { firstValueFrom } from 'rxjs';
 
 import { PAYMENT_KIND_ICON } from '@core/accounts/payment-methods.gateway';
-import { counterProblemKey } from '@core/counter/counter-refusal';
+import { counterProblem } from '@core/counter/counter-refusal';
 import { CounterGateway } from '@core/counter/counter.gateway';
+import { dateText } from '@core/date-rules/date-text';
 import { money } from '@core/orders/order-format';
-import { apiIssueParams, apiProblem } from '@core/purchasing/purchasing-format';
+import { apiProblem } from '@core/purchasing/purchasing-format';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
+
+import { leafBooksText, leafReturnText, type LeafSold } from './leaf-words';
 
 import type {
 	CounterHere,
@@ -35,6 +39,8 @@ export interface CounterPaymentStart {
 	 * they couldn't be read: the popup keeps its fixed UPI, Cash and Card rows.
 	 */
 	methods?: PaymentMethodChoice[] | null;
+	/** Entered from a paper book: what was paid on the leaf's day, not now (date rules, version 2, picture 4). */
+	leaf?: LeafSold;
 }
 
 /** The kinds the counter takes. */
@@ -90,6 +96,29 @@ export class CounterPayment {
 	get locale(): string {
 		return this.transloco.getActiveLang();
 	}
+
+	/** A leaf's words: its number and day, and where the books and the return take it. Null for a sale made now. */
+	readonly leaf = computed(() => {
+		const leaf = this.data()?.leaf;
+		if (!leaf) return null;
+		const say = (key: string, params?: Record<string, string>) => this.transloco.translate(key, params);
+		return {
+			number: leaf.plan.number,
+			day: dateText(leaf.day),
+			// A leaf of today is paid into today's cash sheet, as any bill is.
+			earlier: leaf.day < istDay(new Date()),
+			books: leafBooksText(leaf, say),
+			gst: leafReturnText(leaf, say),
+		};
+	});
+
+	/** Cash goes on the till's open sheet; cash of an earlier leaf went in on its own day, whatever today's sheet is. */
+	readonly cashOpen = computed(() => !!this.data()?.store.sheetOpen || !!this.leaf()?.earlier);
+	/** Beside the cash: where it counts. */
+	readonly cashWhere = computed(() => {
+		if (this.leaf()?.earlier) return 'cp_pay_cash';
+		return this.cashOpen() ? 'counter_cash_where' : 'counter_cash_sheet_closed';
+	});
 
 	/** F3: the counter's rows, the methods taken at this store in their set order. */
 	readonly methodRows = computed(() => (this.data()?.methods ?? []).filter((m) => COUNTER_KINDS.includes(m.kind)));
@@ -158,7 +187,7 @@ export class CounterPayment {
 		if (!data || !typed || this.busy() || this.alreadyMade()) return false;
 		if (Math.abs(this.paidINR() - data.totalINR) > 0.005) return false;
 		if (!this.methodsReady()) return false;
-		return !typed.cash || (data.store.sheetOpen && typed.handed >= typed.cash);
+		return !typed.cash || (this.cashOpen() && (!!this.leaf() || typed.handed >= typed.cash));
 	});
 
 	/** F3/F6: every row with an amount can take it: not greyed, and its machine or QR code known. */
@@ -170,19 +199,19 @@ export class CounterPayment {
 		}),
 	);
 
-	/** Cash by default when the till's sheet is open, else UPI. */
+	/** Cash by default when the till's sheet is open, or was on an earlier leaf's day; else UPI. */
 	start(data: CounterPaymentStart): void {
 		this.data.set(data);
 		const total = data.totalINR.toFixed(2);
 		if (this.fromMethods()) {
 			const rows = this.methodRows();
-			const cash = data.store.sheetOpen ? rows.find((m) => m.kind === 'cash') : undefined;
+			const cash = this.cashOpen() ? rows.find((m) => m.kind === 'cash') : undefined;
 			const first = cash ?? rows.find((m) => m.kind !== 'cash' && !m.off);
 			if (first) this.setEntry(first.id, { amount: total });
 			if (cash) this.handed.set(total);
 			return;
 		}
-		if (data.store.sheetOpen) {
+		if (this.cashOpen()) {
 			this.cash.set(total);
 			this.handed.set(total);
 		} else this.upi.set(total);
@@ -235,7 +264,7 @@ export class CounterPayment {
 				this.gateway.sell({
 					...data.sale,
 					payments,
-					cashHandedINR: typed.cash > 0 ? typed.handed : 0,
+					cashHandedINR: typed.cash > 0 && !this.leaf() ? typed.handed : 0,
 					print: this.print(),
 				}),
 			);
@@ -243,7 +272,7 @@ export class CounterPayment {
 		} catch (error) {
 			const code = apiProblem(error, 'cash_failed');
 			this.alreadyMade.set(code === 'counter_sale_already_made');
-			this.problem.set(counterProblemKey(code, apiIssueParams(error)));
+			this.problem.set(counterProblem(error, (key, params) => this.transloco.translate(key, params)));
 		} finally {
 			this.busy.set(false);
 		}

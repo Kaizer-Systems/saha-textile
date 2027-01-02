@@ -72,6 +72,7 @@ import { EmailPicturesService } from './email-pictures.service';
 import { MediaReplaceService } from './media-replace.service';
 import { MediaZipsService } from './media-zips.service';
 import { NotPlaceBound } from '../locations/place.decorator';
+import { AddsOnce } from '../common/once/adds-once.decorator';
 
 export const actor = (principal: AuthenticatedPrincipal | undefined): string => {
 	if (!principal) throw new UnauthorizedException('Authentication required');
@@ -106,6 +107,12 @@ export class AdminMediaLibraryController {
 	}
 
 	@Post('zips')
+	@AddsOnce<AdminMediaLibraryController>(
+		'mediaZip',
+		({ zipsService }, { id, principal, body }) =>
+			zipsService.startedZip(actor(principal), id, body as MediaZipRequest),
+		{ apart: ['reservationId'] },
+	)
 	@RequirePermissions('attachment.index')
 	@ApiOperation({ operationId: 'createMediaZip', summary: 'Start a .zip: the worker writes it, kept 24 hours' })
 	createZip(
@@ -340,6 +347,7 @@ export class AdminMediaLibraryController {
 	}
 
 	@Post('folders')
+	@AddsOnce<AdminMediaLibraryController>('mediaFolder', ({ library }, { id }) => library.folderAdded(id))
 	@RequirePermissions('attachment.create')
 	@ApiOperation({ operationId: 'createMediaFolder', summary: 'A new folder; a taken name gets “(1)”' })
 	createFolder(

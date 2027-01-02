@@ -1,8 +1,20 @@
-import { expect, test } from '@playwright/test';
+import { expect, type Locator, test } from '@playwright/test';
 
-import { AdminApi, ensureShopMakesTaxInvoices, giveHsnAndCost } from './business-setup';
+import { AdminApi, ensureBooksTakeLastMonth, ensureShopMakesTaxInvoices, giveHsnAndCost } from './business-setup';
 import { withDatabase } from './database';
-import { calendar, dayCell, dayInWords, indianDay, openCalendar, pickDay, tamper } from './date-box';
+import {
+	calendar,
+	dayCell,
+	dayInWords,
+	indianDay,
+	openCalendar,
+	pickDay,
+	pickRange,
+	pickTimeBeside,
+	shownRange,
+	tamper,
+	tamperRange,
+} from './date-box';
 import { moveOrder, packFromNotes, placeOrder } from './order-steps';
 import { ADMIN, ADMIN_STATE, openDropdown } from './support';
 
@@ -30,7 +42,10 @@ test.describe('Date rules', () => {
 	test.beforeAll(async ({ browser }) => {
 		const context = await browser.newContext({ storageState: ADMIN_STATE });
 		try {
-			await ensureShopMakesTaxInvoices(new AdminApi(context.request));
+			const api = new AdminApi(context.request);
+			await ensureShopMakesTaxInvoices(api);
+			// A parcel left yesterday, and the order is three days old: also on the first of a month.
+			await ensureBooksTakeLastMonth(api);
 		} finally {
 			await context.close();
 		}
@@ -70,6 +85,7 @@ test.describe('Date rules', () => {
 
 		// Grey: tomorrow, and the day before the order. A press on a grey day says why, and picks nothing.
 		await openCalendar(page, shipped);
+		let greyPressed = 0;
 		for (const [day, why] of [
 			[indianDay(-4), /before/i],
 			[indianDay(1), /today/i],
@@ -77,6 +93,10 @@ test.describe('Date rules', () => {
 			const shut = await dayCell(page, day);
 			await expect(shut).toHaveClass(/disabled/);
 			await expect(shut).toHaveAttribute('aria-label', why);
+			// On the last day of a month tomorrow is on the next page, which can't be opened: its place stands empty, with
+			// nothing to press. So does the day before the order when that was placed on the first.
+			if (!(await shut.locator('.custom-day').count())) continue;
+			greyPressed += 1;
 			await shut.click({ force: true });
 			// The day's own reason stands in the calendar's line, in place of the limits.
 			const reason = await shut.locator('[title]').getAttribute('title');
@@ -84,6 +104,8 @@ test.describe('Date rules', () => {
 			await expect(calendar(page).locator('p[aria-live="polite"]')).toHaveText(reason as string);
 			await expect(shipped).toHaveValue(dayInWords(indianDay()));
 		}
+		// The order is three days old, so one of the two always stands in a month that opens.
+		expect(greyPressed).toBeGreaterThan(0);
 		// Esc shuts the calendar and leaves the pop-up open.
 		await page.keyboard.press('Escape');
 		await expect(calendar(page)).toHaveCount(0);
@@ -98,6 +120,8 @@ test.describe('Date rules', () => {
 			await shipped.press('ArrowDown');
 			await expect(focused).toHaveAttribute('aria-label', new RegExp(`^${dayInWords(indianDay(from))}`));
 			await page.keyboard.press(arrow);
+			// The day beside it may be on the next page.
+			await expect(focused).toHaveAttribute('aria-label', new RegExp(`^${dayInWords(indianDay(to))}`));
 			await page.keyboard.press('Enter');
 			await expect(calendar(page)).toHaveCount(0);
 			await expect(shipped).toHaveValue(dayInWords(indianDay(to)));
@@ -204,14 +228,19 @@ test.describe('Date rules', () => {
 			]);
 
 			await page.goto(`${ADMIN}/event/edit/${id}`);
-			const [starts, ends] = [page.locator('#starts_at'), page.locator('#ends_at')];
-			await expect(starts).toHaveValue(`${dayInWords(indianDay(-3))} · 11:00 am`);
-			await openCalendar(page, ends);
+			const [days, starts, ends] = ['#event_days', '#event_days_from_time', '#event_days_to_time'].map((id) =>
+				page.locator(id),
+			) as [Locator, Locator, Locator];
+			await expect(days).toHaveText(shownRange(indianDay(-3), indianDay(-2)));
+			await expect(starts.locator('.select2-selection__rendered')).toContainText('11:00 am');
+			await openCalendar(page, days);
 			await expect(await dayCell(page, indianDay(-1))).toHaveClass(/disabled/);
 			await page.keyboard.press('Escape');
-			await pickDay(page, ends, indianDay(3), '4:15 pm');
-			await pickDay(page, starts, indianDay(1), '11:00 am');
-			await tamper(page, '#starts_at', '2020-01-01T10:00');
+			// Other days keep the times: the start stays at eleven.
+			await pickRange(page, days, indianDay(1), indianDay(3));
+			await pickTimeBeside(page, ends, '4:15 pm');
+			// A shut day pressed on a changed page, and a box made to say other days: neither is what is saved.
+			await tamperRange(page, days, indianDay(-1), shownRange(indianDay(700), indianDay(900)));
 			// Save, then Publish from Review.
 			await page.locator('#event_btn').click();
 			await expect
@@ -240,59 +269,6 @@ test.describe('Date rules', () => {
 			expect((await move({})).status).toBeLessThan(300);
 		} finally {
 			await api.try('POST', `/admin/events/${id}/cancel`);
-		}
-	});
-
-	test('the company sets its own numbers on Settings › Date rules, and the calendars follow them', async ({
-		page,
-	}) => {
-		const api = new AdminApi(page.request);
-		const PATH = '/admin/settings/date-rules';
-		interface Saved {
-			settings: { horizonMonths: number; revision: number };
-			law: { youngestAge: number };
-		}
-		const lastDay = async () =>
-			(await api.ok<{ last: { on: string } }>('GET', '/admin/date-rules/bounds?field=saleEvent.endsAt')).last.on;
-		const before = await api.ok<Saved>('GET', PATH);
-		const months = before.settings.horizonMonths;
-		const ends = await lastDay();
-
-		await page.goto(`${ADMIN}/setting/date-rules`);
-		const horizon = page.locator('#date_set_horizonMonths');
-		const save = page.locator('#date_rules_save');
-		await expect(horizon).toHaveValue(String(months));
-		// What the law and the books fix has a lock and no box.
-		await expect(page.locator('#date_law_rows li')).toHaveCount(9);
-		await expect(page.locator('#date_law_rows input')).toHaveCount(0);
-
-		// Below the law's age: said at the box, and nothing can be saved.
-		const age = page.locator('#date_set_youngestAge');
-		await age.fill(String(before.law.youngestAge - 1));
-		await expect(save).toBeDisabled();
-		await age.fill(String(before.law.youngestAge));
-
-		try {
-			// Longer, never shorter: other specs plan their sales meanwhile.
-			await horizon.fill(String(months + 6));
-			await save.click();
-			await expect.poll(async () => (await api.ok<Saved>('GET', PATH)).settings.horizonMonths).toBe(months + 6);
-			await page.reload();
-			await expect(horizon).toHaveValue(String(months + 6));
-			expect((await lastDay()) > ends).toBe(true);
-
-			// A script that saves over it, or goes below the law, is refused by name.
-			const { updatedAt: _at, updatedBy: _by, ...own } = before.settings as Record<string, unknown>;
-			const old = await api.try('PUT', PATH, { ...own, countRollDays: null });
-			expect([old.status, issueOf(old)?.code]).toEqual([409, 'stale_revision']);
-			const now = (await api.ok<Saved>('GET', PATH)).settings.revision;
-			const young = { ...own, revision: now, countRollDays: null, youngestAge: before.law.youngestAge - 1 };
-			const low = await api.try('PUT', PATH, young);
-			expect([low.status, issueOf(low)?.code]).toEqual([400, 'age_below_law']);
-		} finally {
-			await horizon.fill(String(months));
-			await save.click();
-			await expect.poll(async () => (await api.ok<Saved>('GET', PATH)).settings.horizonMonths).toBe(months);
 		}
 	});
 });

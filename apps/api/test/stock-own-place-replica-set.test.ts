@@ -6,9 +6,10 @@ import {
 	TransferPackWrite,
 	TransferReceiveWrite,
 	TransferRequestWrite,
+	TransferUndoWrite,
 } from '@saha-textile/contracts';
 import { istDay } from '@saha-textile/core-domain';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
 import { LocationsService } from '../src/locations/locations.service';
@@ -32,6 +33,7 @@ import {
 } from './accuracy/boot';
 import { addCatalogue, CATALOGUE } from './accuracy/catalogue';
 import { oneStore } from './accuracy/one-store';
+import { sideBySide } from './accuracy/side-by-side';
 import { refusalsInWords } from './refusals-in-words';
 
 refusalsInWords('pur_problem_');
@@ -80,11 +82,12 @@ describe.skipIf(!canRun())('a place gives out only the pieces it has', () => {
 		asker = await addStaff(app, 'adm_asks', 'Store manager', ['stock.view', 'stock.adjust'], [warehouse, store]);
 		await addCatalogue();
 		await service(app, OpeningStockService).post(
-			[{ row: 1, sku: SAREE.sku, quantity: 200, unitCostINR: COST, receivedOn: '2026-04-01', note: '' }],
+			[{ row: 1, sku: SAREE.sku, quantity: 200, unitCostINR: COST, receivedOn: '2026-03-31', note: '' }],
 			`opening-${key()}`,
 			OWNER_ID,
 		);
 	}, 180_000);
+	afterEach(() => vi.restoreAllMocks());
 	afterAll(async () => {
 		await getMongoose().connection.dropDatabase();
 		await shutDown(app);
@@ -111,8 +114,8 @@ describe.skipIf(!canRun())('a place gives out only the pieces it has', () => {
 		expect(await layered()).toBe(onHand);
 		return onHand;
 	};
-	/** Sends pieces from the warehouse to the store and receives them there. */
-	const stockStore = async (quantity: number) => {
+	/** Sends pieces from the warehouse to the store: they are on their way. */
+	const dispatched = async (quantity: number) => {
 		const transfers = service(app, TransfersService);
 		const sent = await transfers.send(
 			TransferRequestWrite.parse({
@@ -122,7 +125,7 @@ describe.skipIf(!canRun())('a place gives out only the pieces it has', () => {
 			}),
 			owner,
 		);
-		const gone = await transfers.pack(
+		return transfers.pack(
 			sent.id,
 			TransferPackWrite.parse({
 				lines: sent.lines.map((line) => ({ lineId: line.lineId, packed: line.quantity })),
@@ -134,8 +137,12 @@ describe.skipIf(!canRun())('a place gives out only the pieces it has', () => {
 			}),
 			owner,
 		);
-		await transfers.receive(
-			sent.id,
+	};
+	/** Sends pieces from the warehouse to the store and receives them there. */
+	const stockStore = async (quantity: number) => {
+		const gone = await dispatched(quantity);
+		await service(app, TransfersService).receive(
+			gone.id,
 			TransferReceiveWrite.parse({
 				lines: gone.lines.map((line) => ({ lineId: line.lineId, arrived: line.quantity, damaged: 0 })),
 				version: gone.version,
@@ -167,6 +174,22 @@ describe.skipIf(!canRun())('a place gives out only the pieces it has', () => {
 		const { onHand } = await at(store);
 		if (onHand > 0) await change('remove', onHand, store);
 	};
+
+	it('takes a transfer on its way back whole, its step reading one thing at a time', async () => {
+		const [there, value] = [await at(warehouse), await books.trial(today())];
+		const gone = await dispatched(3);
+		expect(await at(warehouse)).toMatchObject({ onHand: there.onHand - 3 });
+		const together = sideBySide();
+		const undone = await service(app, TransfersService).undo(
+			gone.id,
+			TransferUndoWrite.parse({ how: 'never_left', reason: 'Put on the wrong van', version: gone.version }),
+			owner,
+		);
+		expect(together).toEqual([]);
+		expect(undone.status).toBe('cancelled');
+		expect([await at(warehouse), await books.trial(today())]).toEqual([there, value]);
+		await agrees();
+	});
 
 	it('refuses a write-off whose pieces have left the store, saying how many are there now', async () => {
 		await stockStore(2);

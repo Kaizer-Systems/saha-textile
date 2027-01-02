@@ -77,6 +77,18 @@ describe('the edit log rows (Q11)', () => {
 		]);
 	});
 
+	it('shows the amounts of a draft worked out again as money, with what they were', () => {
+		const diffs = [
+			{ field: 'taxable', before: 951.43, after: 951.42 },
+			{ field: 'total', before: 1_000, after: 999 },
+		];
+		const rows = editLogRows([entry('creditNote.save', { who: null, role: null, diffs })], t, inr);
+		expect(rows.map((r) => [r.who, r.field, r.before, r.after])).toEqual([
+			['log_system', 'log_field_taxable', '₹951.43', '₹951.42'],
+			['log_system', 'log_field_total', '₹1000', '₹999'],
+		]);
+	});
+
 	it('words drafts of each kind, issue, refusals, cancels, refunds, debit notes, locks and anything else', () => {
 		const rows = editLogRows(
 			[
@@ -130,6 +142,33 @@ describe('the edit log rows (Q11)', () => {
 			['log_took_over', '—', '—', '—', '—'],
 			['log_asked_release', '—', '—', '—', '—'],
 			['creditNote.delete', '—', '—', '—', '—'],
+		]);
+	});
+
+	it('says what an undone credit note took off the gift card again, and what was no longer there', () => {
+		const rows = editLogRows(
+			[
+				entry('debitNote.issue', {
+					metadata: { number: 'DN/1', reason: 'Filed', promoTakenBackINR: 500, promoNotTakenBackINR: 375 },
+				}),
+				entry('debitNote.issue', { metadata: { number: 'DN/2', reason: 'Filed', promoNotTakenBackINR: 875 } }),
+				entry('creditNote.cancel', { metadata: { reason: 'Wrong', promoTakenBackINR: 875 } }),
+			],
+			t,
+			inr,
+		);
+		expect(rows.map((r) => [r.what, r.field, r.after, r.why])).toEqual([
+			['log_debit_note', 'log_field_number', 'DN/1', 'Filed'],
+			[
+				'log_debit_note',
+				'log_field_promo',
+				'log_promoTakenBackINR{"amount":"₹500"} · log_promoNotTakenBackINR{"amount":"₹375"}',
+				'—',
+			],
+			['log_debit_note', 'log_field_number', 'DN/2', 'Filed'],
+			['log_debit_note', 'log_field_promo', 'log_promoNotTakenBackINR{"amount":"₹875"}', '—'],
+			['log_cancelled', '—', '—', 'Wrong'],
+			['log_cancelled', 'log_field_promo', 'log_promoTakenBackINR{"amount":"₹875"}', '—'],
 		]);
 	});
 
@@ -342,6 +381,14 @@ describe("the document History (B9-HIST: the voucher page's History on every doc
 			['ri-information-line', ['Meera → Sudip']],
 			['ri-information-line', []],
 			['ri-information-line', []],
+		]);
+	});
+
+	it('names the GST we bear on a commercial credit note, which lowers no output tax (date rules, QG)', () => {
+		const posted = { number: 'CC/1', stock: [], outputTaxINR: 0, gstBorneINR: 250, refund: 'due', totalINR: 5250 };
+		const rows = editLogRows([entry('creditNote.posted', { metadata: posted })], t, inr);
+		expect(rows.map((r) => r.after)).toEqual([
+			'log_posted_gst_borne{"amount":"₹250"} · log_posted_refund_due{"amount":"₹5250"}',
 		]);
 	});
 });

@@ -98,6 +98,15 @@ export function localMongoTarget(database, env = process.env, root = OWN_ROOT) {
 	};
 }
 
+/**
+ * Whether a run started in `root` would take the main folder's MongoDB without anybody having said so: `root` is a
+ * working copy, and the environment names no port. The shop on this Mac runs on that server, and a whole database suite
+ * slows it and fills its memory (2 Jan 2027).
+ */
+export function takesMainServerUnasked(env = process.env, root = OWN_ROOT, main = mainCheckout(root)) {
+	return main !== root && !env.MONGODB_PORT;
+}
+
 /** The three plain settings above only: NAME=value lines, quotes stripped. */
 function* parseEnvLines(text) {
 	for (const line of text.split('\n')) {

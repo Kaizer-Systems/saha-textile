@@ -75,45 +75,47 @@
 				<label
 					class="form-label-title"
 					for="pb_ink"
+					id="pb_ink_label"
 				>
 					{{ 'pb_ink' | transloco }}
 				</label>
-				<select
-					class="form-select"
+				<select2
+					class="custom-select keep-case"
 					id="pb_ink"
-					(change)="set('ink', $any($event.target).value)"
+					ariaLabelledby="pb_ink_label"
+					[value]="p.ink"
+					(update)="set('ink', $any($event.value))"
 				>
 					@for (option of inks; track option) {
-					<option
+					<ng-option
 						[value]="option"
-						[selected]="option === p.ink"
-					>
-						{{ 'pb_ink_' + option | transloco }}
-					</option>
+						[label]="'pb_ink_' + option | transloco"
+					/>
 					}
-				</select>
+				</select2>
 			</div>
 			<div class="col-6">
 				<label
 					class="form-label-title"
 					for="pb_backing"
+					id="pb_backing_label"
 				>
 					{{ 'pb_backing' | transloco }}
 				</label>
-				<select
-					class="form-select"
+				<select2
+					class="custom-select keep-case"
 					id="pb_backing"
-					(change)="set('backing', $any($event.target).value)"
+					ariaLabelledby="pb_backing_label"
+					[value]="p.backing"
+					(update)="set('backing', $any($event.value))"
 				>
 					@for (option of backings; track option) {
-					<option
+					<ng-option
 						[value]="option"
-						[selected]="option === p.backing"
-					>
-						{{ 'pb_backing_' + option | transloco }}
-					</option>
+						[label]="'pb_backing_' + option | transloco"
+					/>
 					}
-				</select>
+				</select2>
 			</div>
 		</div>
 		@if (fields().length && (mapViews().length || measuring() || unmeasurable())) {
@@ -265,41 +267,20 @@
 			</label>
 		</div>
 		}
-		<div class="row g-2 mt-2">
-			<div class="col-6">
-				<label
-					class="form-label-title"
-					for="pb_pic_from"
-				>
-					{{ 'pb_show_from' | transloco }}
-				</label>
-				<app-date-box
-					field="pageSection.from"
-					boxId="pb_pic_from"
-					[saved]="when('from', opened())"
-					[end]="when('until')"
-					[disabled]="readOnly()"
-					[value]="when('from')"
-					(valueChange)="setWhen('from', $event)"
-				/>
-			</div>
-			<div class="col-6">
-				<label
-					class="form-label-title"
-					for="pb_pic_until"
-				>
-					{{ 'pb_show_until' | transloco }}
-				</label>
-				<app-date-box
-					field="pageSection.until"
-					boxId="pb_pic_until"
-					[saved]="when('until', opened())"
-					[start]="when('from')"
-					[disabled]="readOnly()"
-					[value]="when('until')"
-					(valueChange)="setWhen('until', $event)"
-				/>
-			</div>
+		<div class="mt-2">
+			<app-range-box
+				fromField="pageSection.from"
+				toField="pageSection.until"
+				boxId="pb_pic_days"
+				[label]="'ins_dates' | transloco"
+				[noEnd]="true"
+				[disabled]="readOnly()"
+				[from]="when('from')"
+				[to]="when('until')"
+				[savedFrom]="when('from', opened())"
+				[savedTo]="when('until', opened())"
+				(changed)="setDays($event)"
+			/>
 		</div>
 	</fieldset>
 </div>

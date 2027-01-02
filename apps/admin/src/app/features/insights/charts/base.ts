@@ -48,9 +48,29 @@ export function escapeHtml(text: string): string {
 	);
 }
 
+/** What a bar or a slice is painted with: one colour, or a value's several in equal parts from left to right. */
+export type Paint =
+	string | { type: 'linear'; x: 0; y: 0; x2: 1; y2: 0; colorStops: { offset: number; color: string }[] };
+
+/** A colour row's own paint; null for a row without a colour of its own. */
+export function paintOf({ swatch, moreSwatches = [] }: { swatch?: string; moreSwatches?: string[] }): Paint | null {
+	if (!swatch || !moreSwatches.length) return swatch ?? null;
+	const colours = [swatch, ...moreSwatches];
+	const colorStops = colours.flatMap((color, at) => [
+		{ offset: at / colours.length, color },
+		{ offset: (at + 1) / colours.length, color },
+	]);
+	return { type: 'linear', x: 0, y: 0, x2: 1, y2: 0, colorStops };
+}
+
+const cssOf = (paint: Paint): string =>
+	typeof paint === 'string'
+		? paint
+		: `linear-gradient(90deg,${paint.colorStops.map(({ offset, color }) => `${color} ${offset * 100}%`).join(',')})`;
+
 /** A tooltip row: a short line of the series colour, the name, then the value. */
-export function tipRow(colour: string, name: string, value: string): string {
-	return `<div class="ins-tip-row"><span class="ins-tip-key" style="background:${colour}"></span><span>${escapeHtml(name)}</span><b>${escapeHtml(value)}</b></div>`;
+export function tipRow(paint: Paint, name: string, value: string): string {
+	return `<div class="ins-tip-row"><span class="ins-tip-key" style="background:${cssOf(paint)}"></span><span>${escapeHtml(name)}</span><b>${escapeHtml(value)}</b></div>`;
 }
 
 export function base(t: ChartTokens, option: Option): Option {

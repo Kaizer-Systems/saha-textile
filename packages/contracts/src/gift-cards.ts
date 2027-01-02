@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { PhoneNumber, PhoneNumberInput } from './address-book';
-import { Id, IsoDateTime, LocalizedText } from './common';
+import { filledFrom, Id, IsoDateTime, LocalizedText } from './common';
 import { IsoDate } from './purchasing';
 
 /**
@@ -76,6 +76,8 @@ export const GiftCardSettingsWrite = z
 			.max(8),
 		minINR: Rupees.refine((n) => n % 100 === 0, 'gift_card_hundreds'),
 		maxINR: Rupees.refine((n) => n % 100 === 0, 'gift_card_hundreds'),
+		/** The settings' `updatedAt` as the page was filled, null before the first Save; an older one is refused. */
+		expectedUpdatedAt: IsoDateTime.nullable(),
 	})
 	.refine((write) => write.minINR < write.maxINR, { message: 'gift_card_min_below_max', path: ['maxINR'] })
 	.refine((write) => write.amountsINR.every((n) => n >= write.minINR && n <= write.maxINR), {
@@ -137,6 +139,9 @@ export const GiftCardOccasionWrite = z.object({
 	live: z.boolean().default(false),
 });
 export type GiftCardOccasionWrite = z.infer<typeof GiftCardOccasionWrite>;
+/** `PUT /admin/gift-card-designs/occasions/:id`: the occasion, over the copy it was changed from. */
+export const GiftCardOccasionUpdate = GiftCardOccasionWrite.extend(filledFrom);
+export type GiftCardOccasionUpdate = z.infer<typeof GiftCardOccasionUpdate>;
 
 /** One size made once by the image worker, served from the CDN. */
 export const GiftCardArtSize = z.object({
@@ -184,18 +189,26 @@ export const GiftCardDesign = z.object({
 });
 export type GiftCardDesign = z.infer<typeof GiftCardDesign>;
 
-/** Add or change a design (the art goes through its own upload). */
+/** Add or change a design, with its new picture when it has one. */
 export const GiftCardDesignWrite = z.object({
 	occasionId: Id,
 	name: z.record(z.string(), z.string().trim().max(60)).default({}),
 	textTone: GiftCardTextTone,
 	wordsSide: GiftCardWordsSide.default('left'),
 	live: z.boolean().default(false),
+	/** The picture to make its new art of, put in storage before (`GiftCardArtUpload.key`). Without it the art stays. */
+	artKey: z.string().min(1).max(300).optional(),
 });
 export type GiftCardDesignWrite = z.infer<typeof GiftCardDesignWrite>;
+/** `PUT /admin/gift-card-designs/designs/:id`: the design, over the copy it was changed from. */
+export const GiftCardDesignUpdate = GiftCardDesignWrite.extend(filledFrom);
+export type GiftCardDesignUpdate = z.infer<typeof GiftCardDesignUpdate>;
 
-/** Drag to reorder: occasions, or one occasion's designs. */
-export const GiftCardOrderWrite = z.object({ ids: z.array(Id).min(1).max(200) });
+/** Drag to reorder: occasions, or one occasion's designs. `expectedIds`: the order they stood in before. */
+export const GiftCardOrderWrite = z.object({
+	ids: z.array(Id).min(1).max(200),
+	expectedIds: z.array(Id).min(1).max(200),
+});
 export type GiftCardOrderWrite = z.infer<typeof GiftCardOrderWrite>;
 
 /** The art's size: the shape of a bank card. */
@@ -207,7 +220,7 @@ export const GIFT_CARD_ART_MAX_BYTES = 10 * 1024 * 1024;
 export const GiftCardArtProblem = z.enum(['not_png_or_jpg', 'too_large', 'too_small', 'wrong_shape']);
 export type GiftCardArtProblem = z.infer<typeof GiftCardArtProblem>;
 
-/** Adding a design's picture: step 1 asks where to put it, step 2 has it checked and made into the design's new art. */
+/** A design's picture goes to storage first: this asks where. The design's save then names it (`artKey`). */
 export const GiftCardArtUploadWrite = z.object({ contentType: z.enum(['image/png', 'image/jpeg']) });
 export type GiftCardArtUploadWrite = z.infer<typeof GiftCardArtUploadWrite>;
 export const GiftCardArtUpload = z.object({
@@ -216,8 +229,6 @@ export const GiftCardArtUpload = z.object({
 	headers: z.record(z.string(), z.string()),
 });
 export type GiftCardArtUpload = z.infer<typeof GiftCardArtUpload>;
-export const GiftCardArtSaveWrite = z.object({ key: z.string().min(1).max(300) });
-export type GiftCardArtSaveWrite = z.infer<typeof GiftCardArtSaveWrite>;
 
 /** The gift card product's two levels, for the admin (screens to come). */
 export const AdminGiftCardDesigns = z.object({
@@ -257,8 +268,13 @@ export const ShopGiftCardPage = z.object({
 	validityMonths: GiftCardValidityMonths,
 	/** A card bought today is usable until this day. */
 	validUntil: IsoDate,
-	/** The last moment a card can be set to go: the end of the furthest day plans go to (Settings › Date rules). */
+	/**
+	 * The last moment a card can be set to go: the end of the day so many days ahead that gift cards may (core
+	 * `OWN_LIMITS.giftCardSent`), or of the furthest day plans go to where that is sooner (Settings › Date rules).
+	 */
 	sendUntil: IsoDateTime,
+	/** Those days ahead, for the calendar's line; null where the company's plans end sooner. */
+	sendWithinDays: z.number().int().positive().nullable(),
 	buyerRefundDays: z.number().int(),
 	occasions: z.array(ShopGiftCardOccasion),
 });
@@ -559,6 +575,8 @@ export const GiftCardEntry = z.object({
 	/** Who, in words, for "Added gift card from Rohan", "Sold to Ananya Das", "Added to Priya Sharma's account". */
 	party: z.string().nullable().default(null),
 	note: z.string().max(300).default(''),
+	/** Promotional money a debit note could not take back, because it was no longer on the card. */
+	notTakenINR: z.number().positive().optional(),
 	/** One entry per document and kind, so a retry never moves money twice. */
 	key: z.string().min(1).max(200),
 	at: IsoDateTime,
@@ -798,8 +816,9 @@ export type GiftCardRefundLot = z.infer<typeof GiftCardRefundLot>;
  * some of its pieces are cancelled, or pieces come back on a credit note that is refunded. It goes back to the same card
  * as a new promotional lot usable until the date of the lot it was drawn from, never a fresh one; when that date has
  * passed on the day, nothing usable can come back and it is kept as ended. Never money, so nothing is posted. Kept on the
- * order as issued on purpose: the day, the card and the date it went back with; only an undo of its credit note's refund
- * marks it later.
+ * order as issued on purpose: the day, the card and the date it went back with; only an undo of its credit note's refund,
+ * or of the note itself, marks it later. A debit note takes back what is still on the card: a part that was spent stays as
+ * a row of its own.
  */
 export const GiftCardPromoBack = z.object({
 	/** The promotional lot it was drawn from at checkout, and its card. */
@@ -815,19 +834,25 @@ export const GiftCardPromoBack = z.object({
 	lotId: Id.nullable(),
 	/** `pieces_left_out`: pieces a stock-out note left out, never supplied, whose held money went back. */
 	reason: z.enum(['order_cancelled', 'pieces_cancelled', 'credit_note', 'pieces_left_out']),
-	/** The document it went back for: the order, or the credit note whose refund gave it back. */
+	/**
+	 * The document it went back for: the order, or the credit note of its pieces. Cancelled pieces get theirs from the
+	 * cancel, named for their note; a note still a draft then has no number yet, and this keeps none.
+	 */
 	document: z
 		.object({ type: z.enum(['order', 'creditNote']), id: Id, number: z.string().nullable() })
 		.nullable()
 		.default(null),
 	/** A credit note's refund round (B7-ED5: the undos before it); 0 for every other give-back. */
 	round: z.number().int().nonnegative().default(0),
-	/** What the buyer paid for the pieces it was the share of, in rupees: credited and left-out pieces stay on the order. */
+	/**
+	 * What its pieces carried, as the order's lines measure it (core `promoMeasure`), in rupees: credited and left-out
+	 * pieces stay on the order.
+	 */
 	valueINR: z.number().nonnegative().default(0),
 	on: IsoDate,
 	at: IsoDateTime,
 	by: Id.nullable(),
-	/** B7-ED5: its credit note's refund was undone: taken back off the card (or, ended, simply undone). */
+	/** B7-ED5: its credit note or that note's refund was undone: taken back off the card (or, ended, simply undone). */
 	undoneAt: IsoDateTime.nullable().default(null),
 });
 export type GiftCardPromoBack = z.infer<typeof GiftCardPromoBack>;

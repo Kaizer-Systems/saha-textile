@@ -3,14 +3,18 @@ import { describe, expect, it, vi } from 'vitest';
 /** Every adapter and use case the worker composes is a stand-in: nothing reaches a database, queue or bucket. */
 const h = vi.hoisted(() => ({
 	started: [] as Array<{ handlers: Record<string, (job: never) => Promise<unknown>> }>,
-	pause: { media: vi.fn(async () => undefined), documents: vi.fn(async () => undefined) },
-	resume: { media: vi.fn(), documents: vi.fn() },
+	pause: {
+		media: vi.fn(async () => undefined),
+		documents: vi.fn(async () => undefined),
+		longDocuments: vi.fn(async () => undefined),
+	},
+	resume: { media: vi.fn(), documents: vi.fn(), longDocuments: vi.fn() },
 	documentFailed: [] as Array<(job: unknown, error: Error) => void>,
 	settings: {
 		get: vi.fn(async (): Promise<unknown> => ({ themeColor: '#417394' })),
 		set: vi.fn(async () => undefined),
 	},
-	audit: { append: vi.fn(async () => undefined) },
+	audit: { append: vi.fn(async (_line: unknown) => undefined) },
 	ledger: { release: vi.fn(async () => undefined) },
 	storage: {
 		getUrl: vi.fn((key: string) => `https://cdn.test/${key}`),
@@ -18,18 +22,23 @@ const h = vi.hoisted(() => ({
 		deleteMany: vi.fn(async () => undefined),
 	},
 	assets: {
-		referencedIds: vi.fn(async () => []),
+		listAfter: vi.fn(async () => []),
 		findManyByIds: vi.fn(async () => []),
 		whereUsed: vi.fn(async () => new Map()),
 		listStaleForRole: vi.fn(async () => []),
+		findById: vi.fn(async (): Promise<unknown> => null),
 	},
+	unusedUploads: vi.fn(async (_deps: object, _now: Date) => 0),
+	folders: { recount: vi.fn(async (_ids: string[]) => undefined), recountWrong: vi.fn(async () => 0) },
 	languagesList: vi.fn(async (): Promise<unknown[]> => []),
 	locales: null as null | (() => string[]),
 	jobs: { waiting: vi.fn(async () => 0), nightly: vi.fn(async () => ({ withProblems: 0, pruned: 0, warms: 0 })) },
+	balances: vi.fn(async (_figure: string): Promise<unknown> => ({ checked: 1, differences: [], next: null })),
 	fetchRatesIfDue: vi.fn(async (): Promise<unknown> => null),
 	runInsightsRefresh: vi.fn(async (): Promise<{ orders: number; rows: number } | null> => ({ orders: 0, rows: 0 })),
 	warmPage: vi.fn(async (): Promise<unknown> => ({ skipped: null, statuses: [200, 200] })),
 	websiteStock: vi.fn(async () => 0),
+	attributes: vi.fn(async (): Promise<{ products: number; failed: object[] }> => ({ products: 0, failed: [] })),
 	setStock: vi.fn(async () => ({
 		pieces: 0,
 		sets: 0,
@@ -51,7 +60,7 @@ const h = vi.hoisted(() => ({
 		}),
 		checkSpaces: vi.fn(async (deps: Record<string, (value?: unknown) => unknown>) => {
 			deps['listKeys']?.('media/');
-			deps['referencedIds']?.();
+			deps['listAfter']?.('');
 			deps['findManyByIds']?.([]);
 			deps['whereUsed']?.([]);
 			return { filesInSpaces: 3, missingCount: 1, unrecorded: { count: 2 } };
@@ -65,6 +74,15 @@ const h = vi.hoisted(() => ({
 				deps.publicUrl('media/a');
 				await deps.record('media.trash.purge', {});
 				return { files: 0, folders: 0 };
+			},
+		),
+		finishDeletion: vi.fn(
+			async (
+				deps: { record(action: string, metadata: object, by?: string | null): Promise<unknown> },
+				job: { action?: string; by?: string | null },
+			) => {
+				await deps.record(job.action ?? 'media.trash.purge', { files: 1 }, job.by);
+				return { photos: 1, files: 40 };
 			},
 		),
 		sweepUnfinishedUploads: vi.fn(
@@ -91,14 +109,22 @@ vi.mock('@saha-textile/adapters-queue-bullmq', async (original) => ({
 		h.started.push(input);
 		return { close: vi.fn(async () => undefined), pause: h.pause.media, resume: h.resume.media };
 	},
+	clearOldDocuments: async () => ({ events: 0, jobs: 0 }),
 	startDocumentWorker: () => ({
 		close: vi.fn(async () => undefined),
 		on: (_event: string, listener: (job: unknown, error: Error) => void) => void h.documentFailed.push(listener),
 		pause: h.pause.documents,
 		resume: h.resume.documents,
 	}),
+	startLongDocumentWorker: () => ({
+		close: vi.fn(async () => undefined),
+		on: (_event: string, listener: (job: unknown, error: Error) => void) => void h.documentFailed.push(listener),
+		pause: h.pause.longDocuments,
+		resume: h.resume.longDocuments,
+	}),
 }));
 vi.mock('@saha-textile/adapters-pdf-chromium', () => ({
+	containerMemory: () => null,
 	ChromiumDocumentRenderer: class {
 		close = vi.fn(async () => undefined);
 	},
@@ -154,8 +180,18 @@ vi.mock('@saha-textile/adapters-db-mongo', () => {
 			versions = async () => ({});
 		},
 		MongoMediaWaitingWorkRepository: plain,
+		MongoDatabaseRoom: plain,
+		MongoFileImportRepository: plain,
+		MongoFileImportRowRepository: plain,
+		MongoBillParcelsRepository: plain,
+		MongoBillParcelRowRepository: plain,
+		MongoShipmentRepository: plain,
+		MongoTaxInvoiceRepository: plain,
 		MongoAuditLogRepository: class {
 			append = h.audit.append;
+		},
+		MongoBalanceComparison: class {
+			page = h.balances;
 		},
 		MongoCommunicationSwitchRepository: plain,
 		MongoCurrencyRepository: plain,
@@ -167,15 +203,20 @@ vi.mock('@saha-textile/adapters-db-mongo', () => {
 			list = h.languagesList;
 		},
 		MongoMediaAssetRepository: class {
-			referencedIds = h.assets.referencedIds;
+			listAfter = h.assets.listAfter;
 			findManyByIds = h.assets.findManyByIds;
 			whereUsed = h.assets.whereUsed;
 			listStaleForRole = h.assets.listStaleForRole;
+			findById = h.assets.findById;
 		},
 		MongoMediaFavouriteRepository: plain,
-		MongoMediaFolderRepository: plain,
+		MongoMediaFolderRepository: class {
+			recount = h.folders.recount;
+			recountWrong = h.folders.recountWrong;
+		},
 		MongoMediaProfileRepository: plain,
 		MongoEmailPictureRepository: plain,
+		MongoGiftCardDesignRepository: plain,
 		MongoMediaRoleRepository: class {
 			list = async () => [];
 		},
@@ -214,6 +255,7 @@ vi.mock('@saha-textile/adapters-db-mongo', () => {
 		},
 		MongoStockMovement: plain,
 		MongoTransactionManager: plain,
+		MongoWaitingMessageRepository: plain,
 		MongoProductBundleRepository: plain,
 		MongoBundlePriceMethodRepository: plain,
 		MongoCategoryRepository: plain,
@@ -226,6 +268,8 @@ vi.mock('@saha-textile/core-domain', async (original) => ({
 	reconcileSeededRoles: async () => [],
 	brandStripLogo: async () => null,
 	processMediaAsset: h.use.processMediaAsset,
+	processMainPhoto: vi.fn(async (_deps: unknown, { assetId }: { assetId: string }) => `${assetId} is a main photo`),
+	giveNewName: vi.fn(async (_deps: unknown, { assetId }: { assetId: string }) => `${assetId} has its new name`),
 	replaceMediaAsset: vi.fn(async () => ({ status: 'replaced' })),
 	cutSwatch: h.use.cutSwatch,
 	dropUnusedCut: vi.fn(async () => 'dropped'),
@@ -234,6 +278,7 @@ vi.mock('@saha-textile/core-domain', async (original) => ({
 	sweepZips: h.use.sweepZips,
 	checkSpaces: h.use.checkSpaces,
 	sweepKeptFiles: h.use.sweepKeptFiles,
+	finishDeletion: h.use.finishDeletion,
 	purgeMediaTrash: h.use.purgeMediaTrash,
 	sweepUnfinishedUploads: h.use.sweepUnfinishedUploads,
 	measureWordSpots: vi.fn(async () => 'measured'),
@@ -255,7 +300,9 @@ vi.mock('../src/page-builder/page-go-live.worker', () => ({ composePageBuilderJo
 vi.mock('../src/fx/fx-fetch', () => ({ fetchRatesIfDue: h.fetchRatesIfDue }));
 vi.mock('../src/insights/insights-refresh', () => ({ runInsightsRefresh: h.runInsightsRefresh }));
 vi.mock('../src/page-builder/page-warm', () => ({ warmPage: h.warmPage }));
+vi.mock('../src/gift-cards/unused-uploads', () => ({ sweepUnusedUploads: h.unusedUploads }));
 vi.mock('../src/worker/website-stock-sync', () => ({ composeWebsiteStockSync: () => h.websiteStock }));
+vi.mock('../src/worker/attribute-follow', () => ({ composeAttributeFollow: () => h.attributes }));
 vi.mock('../src/worker/bundle-stock-sync', () => ({ composeBundleStockSync: () => h.setStock }));
 vi.mock('../src/infra/cluster/copy-name', async (original) => ({
 	...(await original<typeof import('../src/infra/cluster/copy-name')>()),
@@ -305,6 +352,9 @@ describe('the media worker’s jobs', () => {
 		expect(await run(all, 'process', { assetId: 'med_1' })).toBe('#417394');
 		h.settings.get.mockResolvedValueOnce(null);
 		expect(await run(all, 'reprocess', { assetId: 'med_1' })).toBeNull();
+		// A product's first photo is marked by the run that makes the sizes only such a photo has.
+		expect(await run(all, 'reprocess', { assetId: 'med_1', reason: 'primary' })).toBe('med_1 is a main photo');
+		expect(await run(all, 'reprocess', { assetId: 'med_1', reason: 'slug' })).toBe('med_1 has its new name');
 		await run(all, 'cut', { assetId: 'med_cut' });
 		expect(h.use.processMediaAsset).toHaveBeenLastCalledWith(expect.anything(), {
 			assetId: 'med_cut',
@@ -314,6 +364,19 @@ describe('the media worker’s jobs', () => {
 		expect(await run(all, 'drop-cut', { assetId: 'med_cut' })).toBe('dropped');
 		expect(await run(all, 'cut-sweep')).toBe(1);
 		expect(await run(all, 'word-spots', { assetId: 'med_1', versionId: 'ver_1' })).toEqual({ outcome: 'measured' });
+	});
+
+	it('counts a photo’s folder again once its sizes are made, and is done without it when that fails', async () => {
+		const all = await handlers();
+		await run(all, 'process', { assetId: 'med_gone' });
+		h.assets.findById.mockResolvedValueOnce({ folderId: null });
+		await run(all, 'reprocess', { assetId: 'med_loose' });
+		expect(h.folders.recount).not.toHaveBeenCalled();
+		h.assets.findById.mockResolvedValue({ folderId: 'fld_1' });
+		await run(all, 'replace', { assetId: 'med_1' });
+		expect(h.folders.recount).toHaveBeenCalledExactlyOnceWith(['fld_1']);
+		h.folders.recount.mockRejectedValueOnce(new Error('database down'));
+		expect(await run(all, 'process', { assetId: 'med_1' })).toBe('#417394');
 	});
 
 	it('settles waiting Go Lives, quietly when none went, and runs the nightly page check', async () => {
@@ -429,35 +492,120 @@ describe('the media worker’s jobs', () => {
 		expect(await run(all, 'kept-files-sweep')).toBe(0);
 		h.use.sweepKeptFiles.mockResolvedValueOnce(4);
 		expect(await run(all, 'kept-files-sweep')).toBe(4);
+		const deletion = {
+			type: 'delete-media',
+			photos: [{ id: 'med_1', trashedAt: 't', keys: ['k'], urls: [], emailPictures: [] }],
+		};
+		expect(await run(all, 'delete-media', deletion)).toEqual({ photos: 1, files: 40 });
+		expect(h.use.finishDeletion).toHaveBeenCalledWith(
+			expect.objectContaining({ storage: expect.anything(), cdn: expect.anything() }),
+			expect.objectContaining(deletion),
+		);
+		// What the worker finishes for a person stands under their name, its own work under nobody's.
+		expect(h.audit.append).toHaveBeenLastCalledWith(
+			expect.objectContaining({ actorUserId: null, audience: 'system', severity: 'info' }),
+		);
+		await run(all, 'delete-media', { ...deletion, action: 'media.delete_forever', by: 'adm_1' });
+		expect(h.audit.append).toHaveBeenLastCalledWith(
+			expect.objectContaining({
+				action: 'media.delete_forever',
+				actorUserId: 'adm_1',
+				audience: 'admin',
+				severity: 'warn',
+			}),
+		);
 		expect(await run(all, 'trash-purge')).toEqual({ files: 0, folders: 0 });
 		h.use.purgeMediaTrash.mockResolvedValueOnce({ files: 2, folders: 1 });
 		expect(await run(all, 'trash-purge')).toEqual({ files: 2, folders: 1 });
 		expect(await run(all, 'upload-sweep')).toEqual({ swept: 0 });
 		h.use.sweepUnfinishedUploads.mockResolvedValueOnce(3);
-		expect(await run(all, 'upload-sweep')).toEqual({ swept: 3 });
+		// The gift card pictures nobody saved go with them, over the same storage.
+		h.unusedUploads.mockResolvedValueOnce(2);
+		expect(await run(all, 'upload-sweep')).toEqual({ swept: 5 });
+		expect(h.unusedUploads).toHaveBeenLastCalledWith(
+			{
+				storage: expect.objectContaining({ listKeys: h.storage.listKeys }),
+				designs: {},
+				record: expect.any(Function),
+			},
+			expect.any(Date),
+		);
 		expect(h.audit.append).toHaveBeenCalled();
 	});
 
 	it('checks Spaces against the records and keeps the answer for the Media page', async () => {
 		const all = await handlers();
-		expect(await run(all, 'spaces-check')).toEqual({ missing: 1, unrecorded: 2 });
+		expect(await run(all, 'spaces-check')).toEqual({ missing: 1, unrecorded: 2, recounted: 0 });
+		h.folders.recountWrong.mockResolvedValueOnce(3);
+		expect(await run(all, 'spaces-check')).toMatchObject({ recounted: 3 });
 		expect(h.settings.set).toHaveBeenCalledWith(
 			'media_nightly_check',
 			expect.objectContaining({ missingCount: 1 }),
 		);
 	});
 
+	it('lets the products of changed attributes follow, and fails when some could not, after the others have', async () => {
+		const log = vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+		const all = await handlers();
+		log.mockClear();
+		expect(await run(all, 'attribute-changes')).toEqual({ products: 0, failed: [] });
+		expect(log).not.toHaveBeenCalled();
+		h.attributes.mockResolvedValueOnce({ products: 1_200, failed: [] });
+		await run(all, 'attribute-changes');
+		expect(log).toHaveBeenCalledExactlyOnceWith('Changed attributes: 1200 products follow them');
+		h.attributes.mockResolvedValueOnce({
+			products: 3,
+			failed: [
+				{ code: 'size', error: 'Error: connection lost' },
+				{ code: 'weave', error: 'Error: too long' },
+			],
+		});
+		await expect(run(all, 'attribute-changes')).rejects.toThrow(
+			'attribute size: Error: connection lost; attribute weave: Error: too long',
+		);
+		log.mockRestore();
+	});
+
+	it('says which balances aren’t what their entries add up to, and fails when one couldn’t be read', async () => {
+		const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+		const all = await handlers();
+		expect(await run(all, 'balance-check')).toMatch(
+			/^Every balance is what its entries add up to\. Looked at: stock 1, /,
+		);
+		expect(warn).not.toHaveBeenCalled();
+		h.balances.mockImplementation(async (figure) =>
+			figure === 'wallet'
+				? {
+						checked: 1,
+						differences: [{ name: 'Wallet of cus_1', says: 'keeps ₹5, its entries say ₹4' }],
+						next: null,
+					}
+				: { checked: 0, differences: [], next: null },
+		);
+		expect(await run(all, 'balance-check')).toMatch(/^1 to look at, nothing changed: Wallet of cus_1: keeps ₹5, /);
+		expect(warn.mock.calls).toEqual([['Balances check, wallet: Wallet of cus_1: keeps ₹5, its entries say ₹4']]);
+		h.balances.mockRejectedValueOnce(new Error('connection lost'));
+		await expect(run(all, 'balance-check')).rejects.toThrow(
+			'Not compared to the end: stock (connection lost). 1 to look at, nothing changed: Wallet of cus_1',
+		);
+		warn.mockRestore();
+	});
+
 	it('logs a business document that failed, with or without its job', async () => {
 		h.documentFailed.length = 0;
 		await handlers();
-		const [failed] = h.documentFailed;
-		expect(() => failed?.(undefined, new Error('chromium crashed'))).not.toThrow();
-		expect(() => failed?.({ id: 'doc_1' }, new Error('timeout'))).not.toThrow();
+		expect(h.documentFailed).toHaveLength(2);
+		for (const failed of h.documentFailed) {
+			expect(() => failed(undefined, new Error('chromium crashed'))).not.toThrow();
+			expect(() =>
+				failed({ id: 'doc_1', data: { kind: 'labels', html: '' } }, new Error('timeout')),
+			).not.toThrow();
+		}
 	});
 });
 
 describe('a held worker', () => {
-	it('takes no new job from either queue until put back, and stays ready', async () => {
+	it('takes no new job from any queue until put back, and stays ready', async () => {
 		const worker = await composeMediaWorker(config());
 		expect(worker.isHeld()).toBe(false);
 		worker.hold();
@@ -465,10 +613,12 @@ describe('a held worker', () => {
 		expect(worker.isReady()).toBe(true);
 		expect(h.pause.media).toHaveBeenCalledTimes(1);
 		expect(h.pause.documents).toHaveBeenCalledTimes(1);
+		expect(h.pause.longDocuments).toHaveBeenCalledTimes(1);
 		worker.resume();
 		expect(worker.isHeld()).toBe(false);
 		expect(h.resume.media).toHaveBeenCalledTimes(1);
 		expect(h.resume.documents).toHaveBeenCalledTimes(1);
+		expect(h.resume.longDocuments).toHaveBeenCalledTimes(1);
 		await worker.close(5);
 	});
 });

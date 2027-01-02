@@ -1,6 +1,6 @@
 import type { GstReturnCredit } from '@saha-textile/contracts';
 
-import { anyHead, eachHead, HEADS, nilHeads } from './credit-moves';
+import { anyHead, eachHead, HEADS, nilHeads, wholeTax } from './credit-moves';
 import type { BooksBill, TaxHeads } from './gstr2b-rules';
 
 /**
@@ -72,7 +72,7 @@ export function noteCandidates(input: {
 				...document,
 				billId: bill.entryId,
 				gone: false,
-				whole: most(bill, claimed, input.stated(document)),
+				whole: most(wholeTax(bill), claimed, input.stated(document)),
 				dropped: anyHead(dropped) ? [dropped] : [],
 			};
 		});

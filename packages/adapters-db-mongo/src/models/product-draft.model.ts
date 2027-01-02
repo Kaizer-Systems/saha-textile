@@ -9,6 +9,11 @@ export interface ProductDraftDoc {
 	productId: string | null;
 	title: string;
 	imageAssetId: string | null;
+	/**
+	 * Copied value: every photo the form holds, for "who names this photo?". Written by the draft's own save, from the
+	 * form it saves; the form keeps variant pictures under a key per variant, which no path can name.
+	 */
+	assetIds?: string[];
 	form: Record<string, unknown>;
 	changes: { path: string; from: unknown }[];
 	toFix: number;
@@ -26,6 +31,7 @@ const ProductDraftSchema = new Schema<ProductDraftDoc>(
 		productId: { type: String, default: null },
 		title: { type: String, default: '' },
 		imageAssetId: { type: String, default: null },
+		assetIds: { type: [String], default: undefined },
 		form: { type: Schema.Types.Mixed, default: {} },
 		changes: { type: Schema.Types.Mixed, default: [] },
 		toFix: { type: Number, default: 0 },

@@ -7,6 +7,7 @@ import { payslipData } from '../src/documents/payslip-print';
 import { BUILT_IN_PAYROLL_RULES, rulesOf } from '../src/payroll/payroll-rules.service';
 import { PayrollService } from '../src/payroll/payroll.service';
 import { applyEdits, byRulesOf, PayslipEditsService } from '../src/payroll/payslip-edits';
+import { editsAsRead } from './edit-as-read';
 
 /**
  * Payfix: an edited payslip keeps every line the run worked out for the person (arrears of a revision dated back, pay
@@ -141,18 +142,18 @@ function service() {
 		{} as never,
 		{ withTransaction: async <T>(work: (context: unknown) => Promise<T>) => work({}) } as never,
 		{ append: async () => undefined } as never,
-		{ forMonth: async () => RULES } as never,
+		{ forMonth: async () => RULES, usedBy: async () => RULES } as never,
 		{ list: async () => [{ id: 'loc_kolkata', stateCode: '19' }] } as never,
 		{ issue: async () => 'PS/26-27/000001' } as never,
 	);
 	const editor = new PayslipEditsService(
 		runs as never,
 		people as never,
-		{ forMonth: async () => RULES } as never,
+		{ forMonth: async () => RULES, usedBy: async () => RULES } as never,
 		{ append: vi.fn(async () => undefined) } as never,
 		{ accept: vi.fn() } as never,
 	);
-	return { payroll, editor };
+	return { payroll, editor: editsAsRead(editor, runs) };
 }
 
 const rowOf = (run: PayrollRun) => run.rows[0] as PayrollRow;
@@ -275,7 +276,15 @@ describe('an edited payslip keeps the run’s arrears, extra-day pay and welfare
 		// No scheme switched off in Settings › Features.
 		const off: ReadonlySet<SwitchedScheme> = new Set();
 		const { pay: rules, states, incomeTax } = RULES;
-		const ctx = { e: PRIYA, month: '2026-11', rules, stateRules: states[0] ?? null, off, incomeTax };
+		const ctx = {
+			e: PRIYA,
+			month: '2026-11',
+			rules,
+			pfCeilings: [],
+			stateRules: states[0] ?? null,
+			off,
+			incomeTax,
+		};
 		const row: PayrollRow = {
 			employeeId: 'emp_priya',
 			name: 'Priya Test',

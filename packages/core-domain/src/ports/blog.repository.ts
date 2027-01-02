@@ -40,6 +40,11 @@ export interface BlogTermRepository<T extends BlogCategory | BlogTag> {
 	findById(id: string): Promise<T | null>;
 	findBySlug(slug: string): Promise<T | null>;
 	findManyByIds(ids: readonly string[]): Promise<T[]>;
+	/**
+	 * Holds these terms in the running step, for a post that is about to name them: a term deleted at the same moment
+	 * meets the hold, so its delete finds the post. Answers the ones that are there.
+	 */
+	hold(ids: readonly string[]): Promise<string[]>;
 	save(term: T): Promise<T>;
 	remove(id: string): Promise<void>;
 }

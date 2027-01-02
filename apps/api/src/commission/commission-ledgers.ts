@@ -3,6 +3,7 @@ import { COMMISSION_LEDGERS, rolesOf } from '@saha-textile/core-domain';
 
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import type { LedgerService } from '../ledger/ledger.service';
+import { roleLedgerId } from '../ledger/ledgers-named';
 
 /** The two ledgers Sales commission posts to (decision S9): the expense, and what is owed until payroll pays it. */
 export interface CommissionLedgerIds {
@@ -12,8 +13,8 @@ export interface CommissionLedgerIds {
 
 /**
  * A commission ledger by its role, else by name in its group, made (with its role) when the chart doesn't have it, as
- * the payroll ledgers are (`payrollLedger`): the expense is found by role, so a ledger renamed on Accounts › Ledgers is
- * still the same one.
+ * the payroll ledgers are (`payrollLedger`): each is found by role, so a ledger renamed on Accounts › Ledgers is still
+ * the same one, and made under the role's fixed id, so two first uses at the same moment make one.
  */
 export async function commissionLedger(
 	ledger: Pick<LedgerService, 'chart' | 'addLedger'>,
@@ -28,7 +29,8 @@ export async function commissionLedger(
 	if (!holder) throw new BadRequestException(accountsRefusal('books_not_set_up'));
 	const found = chart.ledgers.find((l) => l.groupId === holder.id && l.name === name);
 	if (found) return found.id;
-	return (await ledger.addLedger({ name, groupId: holder.id, active: true, expectedUpdatedAt: null }, by, [role])).id;
+	const write = { name, groupId: holder.id, active: true, expectedUpdatedAt: null };
+	return (await ledger.addLedger(write, by, [role], roleLedgerId(role))).id;
 }
 
 /** Both ledgers, the expense first. */

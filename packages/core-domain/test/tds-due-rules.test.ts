@@ -15,6 +15,7 @@ import {
 	tdsReturnPeriods,
 	TDS_SECTIONS_V3,
 	TDS_SECTIONS_V4,
+	TDS_SECTIONS_V5,
 	yearEndLimitDay,
 } from '../src';
 
@@ -175,8 +176,10 @@ describe('RS-TDS v4: where the 2025 Act says each section', () => {
 		expect(
 			starterTemplates('2026-12-25T00:00:00.000Z')
 				.find((t) => t.code === 'RS-TDS')
-				?.versions.at(-1)?.content,
-		).toBe(TDS_SECTIONS_V4);
+				?.versions.slice(-2)
+				.map((v) => v.content),
+		).toEqual([TDS_SECTIONS_V4, TDS_SECTIONS_V5]);
+		expect(TDS_SECTIONS_V5.entries.every((e) => e.source.length <= 300)).toBe(true);
 	});
 });
 

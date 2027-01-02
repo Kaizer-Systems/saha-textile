@@ -108,6 +108,17 @@ describe('orders setup: the last cases', () => {
 		expect(() => controller.bulkSwitch({ action: 'delete', ids: ['cpn_1'] } as never)).toThrow(BadRequestException);
 	});
 
+	it('asks for the businesses a form has saved by their ids, and for the others by what is typed', async () => {
+		const businesses = { buyerNames: vi.fn(async () => []), searchBuyers: vi.fn(async () => []) };
+		const controller = new AdminBusinessesController(businesses as never, {} as never, null);
+		await controller.buyers({ ids: ['biz_1', 'biz_2'] });
+		expect(businesses.buyerNames).toHaveBeenCalledExactlyOnceWith(['biz_1', 'biz_2']);
+		expect(businesses.searchBuyers).not.toHaveBeenCalled();
+		await controller.buyers({ q: 'nila', limit: 5 });
+		expect(businesses.searchBuyers).toHaveBeenCalledExactlyOnceWith('nila', 5);
+		expect(businesses.buyerNames).toHaveBeenCalledOnce();
+	});
+
 	it('has no documents to print without the document service, and owes nothing on a side the business is not on', async () => {
 		const businesses = {
 			get: async (id: string) => ({ id, roles: { customer: null, supplier: false } }),
@@ -115,7 +126,7 @@ describe('orders setup: the last cases', () => {
 			payableINR: vi.fn(),
 			setOffOpen: async () => false,
 		};
-		const controller = new AdminBusinessesController(businesses as never, null);
+		const controller = new AdminBusinessesController(businesses as never, {} as never, null);
 		await expect(controller.documentPdf('biz_1', 'rcpt_1', {} as never)).rejects.toBeInstanceOf(NotFoundException);
 		expect(await controller.balances('biz_1')).toEqual({
 			theyOweUsINR: 0,

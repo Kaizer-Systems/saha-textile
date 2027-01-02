@@ -2,6 +2,7 @@ import { type Model, Schema, model, models } from 'mongoose';
 
 import { COLLECTION_NAMES } from '../collection-names';
 import { IS_TEXT } from './is-text';
+import { photoKey } from './photo-key';
 
 /**
  * Purchases and stock (purchases and stock brief, revision 2).
@@ -65,6 +66,7 @@ export const isGstinClash = (error: unknown): boolean => {
 SupplierSchema.index({ pan: 1 });
 SupplierSchema.index({ deletedAt: 1, active: 1, legalName: 1 });
 
+photoKey(SupplierSchema, 'setOff.mediaId');
 export const SupplierModel: Model<AggregateDoc> =
 	(models.Supplier as Model<AggregateDoc>) ?? model<AggregateDoc>('Supplier', SupplierSchema);
 
@@ -184,12 +186,18 @@ PurchaseInvoiceSchema.index({ status: 1, createdAt: -1, _id: -1 });
 PurchaseInvoiceSchema.index({ status: 1, paymentStatus: 1, dueOn: 1 });
 PurchaseInvoiceSchema.index({ 'lines.variantId': 1, postedAt: -1 });
 PurchaseInvoiceSchema.index({ supplierId: 1, billDate: -1 });
+/** The entries with items on the list to count again, read for the list and by each count posted: few ever have any. */
+PurchaseInvoiceSchema.index({ goodsReceivedOn: 1 }, { partialFilterExpression: { countAgain: { $exists: true } } });
+// The posted entries by either of their days: the GST credit of a period, and the days no rule would take.
+PurchaseInvoiceSchema.index({ status: 1, billDate: 1 });
+PurchaseInvoiceSchema.index({ status: 1, goodsReceivedOn: 1 });
 /** A-51: the entries still waiting on an order, asked before it is cancelled or closed short. */
 PurchaseInvoiceSchema.index(
 	{ purchaseOrderId: 1, status: 1 },
 	{ partialFilterExpression: { purchaseOrderId: IS_TEXT } },
 );
 
+photoKey(PurchaseInvoiceSchema, 'billAttachment.assetId', 'lines.damagePhotoAssetIds');
 export const PurchaseInvoiceModel: Model<AggregateDoc> =
 	(models.PurchaseInvoice as Model<AggregateDoc>) ?? model<AggregateDoc>('PurchaseInvoice', PurchaseInvoiceSchema);
 
@@ -201,6 +209,7 @@ const SupplierPaymentSchema = new Schema<AggregateDoc>(
 		amountINR: { type: Number, required: true },
 		paidOn: { type: String, required: true },
 		mode: { type: String },
+		proofAssetId: { type: String, default: null },
 		reversedAt: { type: String, default: null },
 	},
 	{ ...loose, collection: COLLECTION_NAMES.SupplierPayment },
@@ -210,6 +219,7 @@ SupplierPaymentSchema.index({ supplierId: 1, paidOn: 1 });
 // The cash paid on a day, for the limit on cash to one person (A-70).
 SupplierPaymentSchema.index({ mode: 1, paidOn: 1 });
 
+photoKey(SupplierPaymentSchema, 'proofAssetId');
 export const SupplierPaymentModel: Model<AggregateDoc> =
 	(models.SupplierPayment as Model<AggregateDoc>) ?? model<AggregateDoc>('SupplierPayment', SupplierPaymentSchema);
 
@@ -239,6 +249,7 @@ PurchaseReturnSchema.index({ supplierId: 1, createdAt: -1 });
 PurchaseReturnSchema.index({ createdAt: -1, _id: -1 });
 PurchaseReturnSchema.index({ status: 1, createdAt: -1, _id: -1 });
 
+photoKey(PurchaseReturnSchema, 'photoAssetIds', 'settlements.attachmentAssetId');
 export const PurchaseReturnModel: Model<AggregateDoc> =
 	(models.PurchaseReturn as Model<AggregateDoc>) ?? model<AggregateDoc>('PurchaseReturn', PurchaseReturnSchema);
 
@@ -358,6 +369,7 @@ StockAdjustmentSchema.index({ status: 1, requestedAt: -1, _id: -1 });
 StockAdjustmentSchema.index({ requestKey: 1 }, { unique: true, partialFilterExpression: { requestKey: IS_TEXT } });
 StockAdjustmentSchema.index({ variantId: 1, requestedAt: -1 });
 
+photoKey(StockAdjustmentSchema, 'photoAssetIds');
 export const StockAdjustmentModel: Model<AggregateDoc> =
 	(models.StockAdjustment as Model<AggregateDoc>) ?? model<AggregateDoc>('StockAdjustment', StockAdjustmentSchema);
 
@@ -374,6 +386,8 @@ const StockCountSchema = new Schema<AggregateDoc>(
 );
 StockCountSchema.index({ number: 1 }, { unique: true });
 StockCountSchema.index({ status: 1, startedAt: -1 });
+/** The counts posted from a day on, asked when a bill of goods that came before them is posted. */
+StockCountSchema.index({ status: 1, postedAt: 1 });
 
 export const StockCountModel: Model<AggregateDoc> =
 	(models.StockCount as Model<AggregateDoc>) ?? model<AggregateDoc>('StockCount', StockCountSchema);
@@ -385,6 +399,8 @@ const OpeningStockSchema = new Schema<AggregateDoc>(
 		number: { type: String, required: true },
 		postedAt: { type: String, required: true },
 		requestKey: { type: String, required: true },
+		// Declared so a filter on it is kept (strict queries drop undeclared paths).
+		on: { type: String, default: null },
 	},
 	{ ...loose, collection: COLLECTION_NAMES.OpeningStock },
 );
@@ -423,6 +439,8 @@ export const ShopDetailsModel: Model<AggregateDoc> =
 export interface SequenceDoc {
 	_id: string;
 	seq: number;
+	/** How often a save met this counter (`NumberAllocatorPort.meet`): it only has to change, and nothing reads it. */
+	met?: number;
 	opening?: {
 		series: string;
 		scope: string;
@@ -438,6 +456,7 @@ const SequenceSchema = new Schema<SequenceDoc>(
 	{
 		_id: { type: String, required: true },
 		seq: { type: Number, required: true },
+		met: Number,
 		opening: {
 			type: new Schema(
 				{

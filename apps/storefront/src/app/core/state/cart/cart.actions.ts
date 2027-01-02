@@ -10,13 +10,15 @@ export const CartActions = createActionGroup({
 	source: 'Cart',
 	events: {
 		'Get Cart Items': emptyProps(),
-		'Load Cart Success': props<{ items: ICart[]; total: number }>(),
+		'Load Cart Success': props<{ items: ICart[]; total: number; ofAccount?: boolean }>(),
 		'Add To Cart': props<{ payload: ICartAddOrUpdate }>(),
-		'Cart Line Added': props<{ items: ICart[]; total: number }>(),
+		'Cart Line Added': props<{ items: ICart[]; total: number; ofAccount?: boolean }>(),
 		'Update Cart': props<{ payload: ICartAddOrUpdate }>(),
 		'Edit Line': props<{ payload: ICartAddOrUpdate }>(),
 		'Delete Cart': props<{ id: string }>(),
 		'Close Sticky Cart': emptyProps(),
 		'Toggle Sidebar Cart': props<{ value: boolean }>(),
+		/** The session of the customer whose bag this is has ended. */
+		'Account Bag Left': emptyProps(),
 	},
 });

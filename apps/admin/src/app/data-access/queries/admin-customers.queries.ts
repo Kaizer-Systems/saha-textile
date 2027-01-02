@@ -4,6 +4,7 @@ import { injectQuery } from '@tanstack/angular-query-experimental';
 import { lastValueFrom } from 'rxjs';
 
 import { AdminCustomersGateway, type AdminCustomerListParams } from '@core/admin-customers/admin-customers.gateway';
+import { askAgain } from '@core/state/opened-record';
 
 /** Which population the CRM list shows: the live directory, or the recycle bin. */
 export type AdminCustomerListView = 'live' | 'deleted';
@@ -30,6 +31,7 @@ export function injectAdminCustomerQuery(customerId: () => string | null) {
 			if (!id) throw new Error('customerId is required');
 			return lastValueFrom(gateway.get(id));
 		},
+		retry: askAgain,
 		enabled: !!customerId(),
 	}));
 }

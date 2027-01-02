@@ -1,0 +1,134 @@
+@if (query.data(); as status) {
+<div
+	class="card"
+	id="co_turnover"
+>
+	<div class="card-body">
+		<div class="title-header option-title">
+			<h5>{{ 'co_turnover' | transloco }}</h5>
+		</div>
+		<p class="help-text">{{ 'co_turnover_intro' | transloco }}</p>
+		<div class="table-responsive datatable-wrapper border-table">
+			<table class="all-package theme-table no-footer table">
+				<thead>
+					<tr>
+						<th class="holds-label">{{ 'co_turnover_year' | transloco }}</th>
+						<th class="holds-money text-end">{{ 'co_turnover_business' | transloco }}</th>
+						<th class="holds-money text-end">{{ 'co_turnover_profession' | transloco }}</th>
+						<th class="holds-person">{{ 'co_turnover_who' | transloco }}</th>
+						@if (canEdit()) {
+						<th class="holds-actions">{{ 'actions' | transloco }}</th>
+						}
+					</tr>
+				</thead>
+				<tbody>
+					@for (row of rows(); track row.financialYear) {
+					<tr [id]="'co_turnover_' + row.financialYear">
+						<td class="text-nowrap">{{ row.financialYear }}</td>
+						@if (open(row)) {
+						<td>
+							<input
+								numbersOnly="2"
+								class="form-control text-end"
+								inputmode="decimal"
+								[id]="'co_turnover_business_' + row.financialYear"
+								[attr.aria-label]="('co_turnover_business' | transloco) + ' ' + row.financialYear"
+								[disabled]="saving()"
+								[ngModel]="of(row).business"
+								(ngModelChange)="type(row, { business: $event })"
+							/>
+						</td>
+						<td>
+							<input
+								numbersOnly="2"
+								class="form-control text-end"
+								inputmode="decimal"
+								[id]="'co_turnover_profession_' + row.financialYear"
+								[attr.aria-label]="('co_turnover_profession' | transloco) + ' ' + row.financialYear"
+								[disabled]="saving()"
+								[ngModel]="of(row).profession"
+								(ngModelChange)="type(row, { profession: $event })"
+							/>
+						</td>
+						} @else {
+						<td class="text-end">{{ row.record ? (row.record.businessINR | rupees) : '—' }}</td>
+						<td class="text-end">{{ row.record ? (row.record.professionINR | rupees) : '—' }}</td>
+						}
+						<td>
+							@if (row.record; as record) { @if (row.confirmedByName) { {{ row.confirmedByName }} · } {{
+							record.confirmedAt | shortDate }} } @else {
+							<span class="badge bg-light text-dark border">{{ 'co_turnover_waits' | transloco }}</span>
+							}
+						</td>
+						@if (canEdit()) {
+						<td>
+							@if (open(row)) {
+							<button
+								type="button"
+								class="btn btn-sm btn-theme"
+								[id]="'co_turnover_confirm_' + row.financialYear"
+								[disabled]="saving() || locked() || !ready(row)"
+								(click)="confirm(row)"
+							>
+								{{ 'co_turnover_confirm' | transloco }}
+							</button>
+							@if (row.record) {
+							<button
+								type="button"
+								class="btn btn-sm btn-outline mt-1"
+								[disabled]="saving()"
+								(click)="leave(row)"
+							>
+								{{ 'cancel' | transloco }}
+							</button>
+							} } @else {
+							<button
+								type="button"
+								class="btn btn-sm p-0"
+								[id]="'co_turnover_edit_' + row.financialYear"
+								[title]="'edit' | transloco"
+								[attr.aria-label]="'edit' | transloco"
+								(click)="edit(row)"
+							>
+								<i class="ri-pencil-line"></i>
+							</button>
+							}
+						</td>
+						}
+					</tr>
+					}
+				</tbody>
+			</table>
+		</div>
+		@if (canEdit() && nextEarlier()) {
+		<button
+			type="button"
+			class="btn btn-outline btn-sm mt-2"
+			id="co_turnover_earlier"
+			[disabled]="saving()"
+			(click)="addEarlier()"
+		>
+			{{ 'co_turnover_earlier' | transloco }}
+		</button>
+		} @if (locked()) {
+		<small
+			class="text-danger d-block mt-2"
+			id="co_turnover_locked"
+		>
+			{{ 'co_turnover_save_first' | transloco }}
+		</small>
+		}
+		<small class="help-text d-block mt-2">
+			{{ 'co_turnover_reads' | transloco: { year: status.readIn, last: status.financialYear } }}
+		</small>
+		@if (status.eInvoice; as asked) { @let said = eInvoice(asked);
+		<small
+			class="help-text d-block mt-2"
+			id="co_turnover_einvoice"
+		>
+			{{ said.key | transloco: said.params }}
+		</small>
+		}
+	</div>
+</div>
+}

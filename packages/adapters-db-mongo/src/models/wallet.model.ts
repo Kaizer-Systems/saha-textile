@@ -5,17 +5,29 @@ import type { AggregateDoc } from './purchasing.model';
 
 const loose = { strict: false, strictQuery: false, versionKey: false, timestamps: false } as const;
 
-/** One balance per customer, in paise (`_id` is the customer id); moved only together with an entry. */
+/**
+ * One balance per customer, in paise (`_id` is the customer id); moved only together with an entry. `turns` counts the
+ * steps that changed the wallet or judged by it: each writes it, so of two at the same moment one runs again.
+ */
 const CustomerWalletSchema = new Schema<AggregateDoc>(
-	{ _id: { type: String, required: true }, balancePaise: { type: Number, required: true } },
+	{ _id: { type: String, required: true }, balancePaise: { type: Number, required: true }, turns: { type: Number } },
 	{ ...loose, collection: COLLECTION_NAMES.CustomerWallet },
 );
 export const CustomerWalletModel: Model<AggregateDoc> =
 	(models.CustomerWallet as Model<AggregateDoc>) ?? model<AggregateDoc>('CustomerWallet', CustomerWalletSchema);
 
-/** Every entry that moved a wallet; one per document and kind (`key`). */
+/**
+ * Every entry that moved a wallet; one per document and kind (`key`). `turn` is the wallet's own count when it moved: the
+ * order of the balances, which `at` is not (a refund voucher's entry carries the voucher's time). `from` names the
+ * payments whose money it is, kept as issued on purpose.
+ */
 const WalletEntrySchema = new Schema<AggregateDoc>(
-	{ _id: { type: String, required: true }, customerId: { type: String, required: true } },
+	{
+		_id: { type: String, required: true },
+		customerId: { type: String, required: true },
+		turn: { type: Number },
+		from: { type: Schema.Types.Mixed },
+	},
 	{ ...loose, collection: COLLECTION_NAMES.WalletEntry },
 );
 WalletEntrySchema.index({ key: 1 }, { unique: true });

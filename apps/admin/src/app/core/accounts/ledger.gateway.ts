@@ -9,7 +9,6 @@ import type {
 	AccountGroup,
 	AccountGroupWrite,
 	AccountStatement,
-	ChartOfAccounts,
 	GstReturnFiling,
 	GstReturnFilingTakeBack,
 	GstReturnFilingWrite,
@@ -17,10 +16,13 @@ import type {
 	JournalVoucherWrite,
 	Ledger,
 	LedgerWrite,
+	OldDayRow,
+	OldDaySignOffWrite,
 	PeriodCheck,
 	PeriodGrid,
 	PeriodLock,
 	PeriodLockWrite,
+	PersonChart,
 	TrialBalanceView,
 	VoucherKind,
 	VoucherDetail,
@@ -46,6 +48,7 @@ export const LEDGER_KEYS = {
 	taxRate: (id: string, date: string) => ['accounts', 'voucher', id, 'tax-rate', date] as const,
 	drafts: ['accounts', 'drafts'] as const,
 	beforeBooks: (page: number) => ['accounts', 'before-books', page] as const,
+	oldDays: ['accounts', 'old-days'] as const,
 	draft: (id: string) => ['accounts', 'draft', id] as const,
 	periods: ['accounts', 'periods'] as const,
 	checks: (month: string) => ['accounts', 'periods', 'checks', month] as const,
@@ -57,8 +60,8 @@ export class LedgerGateway {
 	private readonly http = inject(HttpClient);
 	private readonly api = (path: string) => `${runtimeConfig.apiUrl}/admin/accounts${path}`;
 
-	chart(): Observable<ChartOfAccounts> {
-		return this.http.get<ChartOfAccounts>(this.api('/chart'));
+	chart(): Observable<PersonChart> {
+		return this.http.get<PersonChart>(this.api('/chart'));
 	}
 	balances(on: string): Observable<Record<string, number>> {
 		return this.http.get<Record<string, number>>(this.api('/balances'), { params: { on } });
@@ -98,6 +101,14 @@ export class LedgerGateway {
 	/** V-14: the entries dated before the books start that still stand, and the day the books start. */
 	vouchersBeforeBooks(page: number): Observable<VouchersBeforeBooks> {
 		return this.http.get<VouchersBeforeBooks>(this.api('/vouchers/before-books'), { ...QUIET, params: { page } });
+	}
+	/** What was saved before the date rules on a day they refuse, signed off or not. */
+	oldDays(): Observable<OldDayRow[]> {
+		return this.http.get<OldDayRow[]>(this.api('/old-days'), QUIET);
+	}
+	/** Signs one off with its reason; answers the list as it then is. */
+	signOffOldDay(body: OldDaySignOffWrite): Observable<OldDayRow[]> {
+		return this.http.post<OldDayRow[]>(this.api('/old-days/sign-off'), body, QUIET);
 	}
 	drafts(): Observable<VoucherDraft[]> {
 		return this.http.get<VoucherDraft[]>(this.api('/vouchers/drafts'));

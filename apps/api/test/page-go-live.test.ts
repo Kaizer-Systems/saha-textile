@@ -1,4 +1,10 @@
-import { type MediaAsset, PageSection, SECTION_DEFINITIONS, type SavedBlock } from '@saha-textile/contracts';
+import {
+	type GoLiveRequest,
+	type MediaAsset,
+	PageSection,
+	SECTION_DEFINITIONS,
+	type SavedBlock,
+} from '@saha-textile/contracts';
 import { SECTION_BUDGETS } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -8,6 +14,7 @@ import { GO_LIVE_PERMISSION, PageGoLiveService } from '../src/page-builder/page-
 import { dateRulesOver, refusedDay } from './date-rules-memory';
 import { memoryLayouts } from './page-builder-memory';
 import { refusalsInWords } from './refusals-in-words';
+import { mediaJobsInMemory } from './waiting-messages-copy';
 
 /** The refusal the admin words by its code. */
 const refused = (code: string, status = 404) => ({ status, response: { issues: [{ code }] } });
@@ -56,7 +63,7 @@ function harness(options: { superAdmin?: boolean; blocks?: SavedBlock[] } = {}) 
 	const store = memoryLayouts();
 	const photos = new Map<string, MediaAsset>([['med_ready', photo('med_ready', 'ready')]]);
 	const settings = new Map<string, unknown>();
-	const audit = { append: vi.fn(async () => undefined) };
+	const audit = { append: vi.fn(async (_line: unknown) => undefined) };
 	const queue = { enqueue: vi.fn(async () => undefined) };
 	const settingsRepo = {
 		get: vi.fn(async (key: string) =>
@@ -79,6 +86,10 @@ function harness(options: { superAdmin?: boolean; blocks?: SavedBlock[] } = {}) 
 		{ list: async () => [] } as never,
 		audit as never,
 		queue,
+		null,
+		null,
+		null,
+		mediaJobsInMemory(queue, {}).service,
 	);
 	const goLive = new PageGoLiveService(
 		store.repo,
@@ -255,7 +266,7 @@ describe('Go Live (E2, Q10 A)', () => {
 		expect(h.settings.get('storefront.pageBuilder')).toBeUndefined();
 		expect((await h.store.repo.revision(draft))?.wentLiveAt).toBe(T0.toISOString());
 		expect((await h.goLive.alerts(OWNER)).reviews).toEqual([]);
-		expect(h.audit.append).toHaveBeenCalledWith(
+		expect(h.audit.append.mock.calls.map(([line]) => line)).toContainEqual(
 			expect.objectContaining({ action: 'page_layout.go_live', entityId: id }),
 		);
 		// The shop draws it.
@@ -424,6 +435,45 @@ describe('Go Live (E2, Q10 A)', () => {
 	});
 });
 
+describe('the same Go Live pressed again', () => {
+	it('adds one switch to the schedule, and its hand-back; a changed one is a switch of its own', async () => {
+		const h = harness();
+		await h.filledSettings();
+		const today = await h.layout('Today’s home page', [letter]);
+		const now = { expectedDraftId: today.draft, from: null, until: null, handBackTo: null, whenReady: false };
+		await h.goLive.goLive('adm_1', today.id, now, OWNER, T0);
+		const second = await h.goLive.goLive('adm_1', today.id, now, OWNER, later(1));
+		expect(second.state).toBe('live');
+		expect(second.page.schedule).toHaveLength(1);
+		// One that was pressed a moment before, and saved after it, is the same switch too.
+		await h.goLive.goLive('adm_1', today.id, now, OWNER, later(-1));
+		expect((await h.builder.page('home', later(1))).schedule).toEqual(second.page.schedule);
+		const puja = await h.layout('Puja', [row('new'), letter]);
+		const planned = {
+			...now,
+			expectedDraftId: puja.draft,
+			from: later(60).toISOString(),
+			until: later(120).toISOString(),
+		};
+		const press = async (id: string, request: GoLiveRequest, minute: number) =>
+			(await h.goLive.goLive('adm_1', id, request, OWNER, later(minute))).page.schedule;
+		const first = await press(puja.id, planned, 2);
+		expect(first).toHaveLength(2);
+		expect(await press(puja.id, planned, 3)).toEqual(first);
+		// With a layout to hand back to, it says something new.
+		const handing = { ...planned, handBackTo: today.id };
+		const handed = await press(puja.id, handing, 4);
+		expect(handed.at(-1)).toMatchObject({ layoutId: today.id, revisionId: today.draft, until: null });
+		expect(await press(puja.id, handing, 5)).toEqual(handed);
+		// Another layout shows since, so going live again is a new switch.
+		await press(puja.id, { ...now, expectedDraftId: puja.draft }, 6);
+		expect((await press(today.id, now, 7)).at(-1)).toMatchObject({
+			layoutId: today.id,
+			from: later(7).toISOString(),
+		});
+	});
+});
+
 describe('Go Live by itself when pictures are ready (E5)', () => {
 	it('waits while a picture is being made, then goes live on the next settle; Wait takes it off', async () => {
 		const h = harness();
@@ -439,6 +489,9 @@ describe('Go Live by itself when pictures are ready (E5)', () => {
 		expect(waiting.page.waiting).toEqual([
 			{ layoutId: id, layoutName: 'New hero', from: T0.toISOString(), requestedAt: T0.toISOString() },
 		]);
+		// Asked again, it waits once.
+		await h.goLive.goLive('adm_1', id, { ...request, whenReady: true }, OWNER, later(1));
+		expect((await h.builder.page('home', later(1))).waiting).toHaveLength(1);
 		expect(await h.goLive.settleWaiting(later(1))).toBe(0);
 		h.photos.set('med_making', photo('med_making', 'ready'));
 		expect(await h.goLive.settleWaiting(later(2))).toBe(1);
@@ -509,9 +562,26 @@ describe('History, Put back and safe mode (E3, SG-15)', () => {
 			layoutName: 'Today’s home page',
 			revisionId: today.draft,
 		});
-		const after = await h.goLive.putBack('adm_1', 'home', later(7));
+		const offered = { revisionId: today.draft };
+		const after = await h.goLive.putBack('adm_1', 'home', offered, later(7));
 		expect(after.liveRevisionId).toBe(today.draft);
 		expect(after.putBack?.layoutId).toBe(puja.id);
+		// Pressed again after a lost answer: it shows already, and the other one does not come back.
+		const again = await h.goLive.putBack('adm_1', 'home', offered, later(8));
+		expect(again.schedule).toEqual(after.schedule);
+		// So does one that was pressed a moment before the first and saved after it.
+		const crossed = await h.goLive.putBack('adm_1', 'home', offered, later(6));
+		expect([crossed.liveRevisionId, crossed.schedule]).toEqual([today.draft, after.schedule]);
+		const lines = h.audit.append.mock.calls as unknown as [{ action: string }][];
+		expect(lines.filter(([line]) => line.action === 'page_layout.put_back')).toHaveLength(1);
+		// What a page opened before this one offered is not what showed before any more.
+		const winter = await h.layout('Winter', [row('new'), letter]);
+		await h.goLive.goLive('adm_1', winter.id, { ...base, expectedDraftId: winter.draft }, OWNER, later(9));
+		await expect(h.goLive.putBack('adm_2', 'home', { revisionId: puja.draft }, later(10))).rejects.toMatchObject(
+			refused('put_back_changed', 409),
+		);
+		// Nothing named: whatever showed before comes back.
+		expect((await h.goLive.putBack('adm_1', 'home', undefined, later(11))).liveRevisionId).toBe(today.draft);
 	});
 
 	it('lets only super admins put a page on the fixed code; Go Live does not undo it', async () => {
@@ -568,6 +638,11 @@ describe('export, import and sales by schedule (SG-22, SG-23)', () => {
 		const imported = await h.goLive.import('adm_1', 'home', file, later(1));
 		expect(imported.layout.id).not.toBe(id);
 		expect(imported.draft?.sections).toEqual([letter]);
+		// The same import sent again finds it, while the person may still build this page.
+		await expect(
+			h.builder.addedLayout(['theme_option.edit'], 'home', imported.layout.id, 'adm_1'),
+		).resolves.toMatchObject({ layout: { id: imported.layout.id } });
+		await expect(h.builder.addedLayout([], 'home', imported.layout.id)).rejects.toMatchObject({ status: 403 });
 		await expect(
 			h.goLive.import('adm_1', 'home', { ...file, pageType: 'about_us' }, later(2)),
 		).rejects.toMatchObject({
@@ -705,6 +780,8 @@ describe('who may change each page (SG-19)', () => {
 describe('cache warming at each switch (FX-8)', () => {
 	it('queues a warm now for a Go Live that shows at once, and one just after each later switch', async () => {
 		const queue = { enqueue: vi.fn(async () => undefined) };
+		const jobs = mediaJobsInMemory(queue, {});
+		const add = vi.spyOn(jobs.waiting.repository, 'add');
 		const store = memoryLayouts();
 		const builder = new PageBuilderService(
 			store.repo,
@@ -716,6 +793,10 @@ describe('cache warming at each switch (FX-8)', () => {
 			{ list: async () => [] } as never,
 			null,
 			queue as never,
+			null,
+			null,
+			null,
+			jobs.service,
 		);
 		await store.repo.goLive({
 			pageType: 'home',
@@ -729,12 +810,22 @@ describe('cache warming at each switch (FX-8)', () => {
 			},
 			at: T0.toISOString(),
 		});
-		expect(await builder.warmSwitches('home', T0, true)).toBe(3);
 		const calls = queue.enqueue.mock.calls as unknown as [{ at: string }, { delayMs: number }][];
-		expect(calls.map(([job, options]) => [job.at, options.delayMs])).toEqual([
-			[T0.toISOString(), 2_000],
+		const asked = () => calls.map(([job, options]) => [job.at, options.delayMs]);
+		const laterOnes = [
 			[later(60).toISOString(), 60 * 60_000 + 2_000],
 			[later(120).toISOString(), 120 * 60_000 + 2_000],
-		]);
+		];
+		vi.useFakeTimers({ now: T0, toFake: ['Date'] });
+		const rows = await builder.keepWarms('home', T0, true, { step: 'of the change' });
+		expect(add.mock.calls.map(([, , context]) => context)).toEqual(rows.map(() => ({ step: 'of the change' })));
+		expect(asked()).toEqual([]);
+		await builder.sendWarms(rows);
+		vi.useRealTimers();
+		expect(asked()).toEqual([[T0.toISOString(), 2_000], ...laterOnes]);
+		// The nightly check asks again for those still to come.
+		calls.length = 0;
+		expect(await builder.warmSwitches('home', T0)).toBe(2);
+		expect(asked()).toEqual(laterOnes);
 	});
 });

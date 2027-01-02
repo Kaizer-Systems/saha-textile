@@ -1,10 +1,14 @@
 import { HttpException, UnauthorizedException } from '@nestjs/common';
+import { LibphonenumberPhoneCodes } from '@saha-textile/adapters-geo';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AuthService } from '../src/auth/auth.service';
 import { pendingMessagesInMemory } from './pending-messages-copy';
 
-const harness = (overrides: { csrfSecret?: string; fixedCode?: string } = {}) => {
+/** What a step hands to the saves made in it. */
+const STEP = { step: 'one' };
+
+const harness = (overrides: { csrfSecret?: string; csrfSecretPrevious?: string; fixedCode?: string } = {}) => {
 	const authPort = {
 		verifyPassword: vi.fn(async () => true),
 		hashPassword: vi.fn(async () => 'hashed'),
@@ -14,18 +18,19 @@ const harness = (overrides: { csrfSecret?: string; fixedCode?: string } = {}) =>
 		findAuthStateByEmail: vi.fn(async () => 'by-email' as unknown),
 		findAuthStateById: vi.fn(async () => null as unknown),
 		setPasswordHash: vi.fn(async () => {}),
-		setStatus: vi.fn(async () => {}),
+		activatePending: vi.fn(async () => true),
 		markEmailVerified: vi.fn(async () => true),
 	};
 	const adminAuth = {
 		findAuthStateByIdentifier: vi.fn(async () => 'admin-state' as unknown),
 		findAuthStateById: vi.fn(async () => 'admin-state' as unknown),
 		setPasswordHash: vi.fn(async () => {}),
+		setPinRevalidationRequired: vi.fn(async () => {}),
 		clearPinLock: vi.fn(async () => {}),
 		reservePinAttempt: vi.fn(async () => 1 as number | null),
 	};
 	const customers = {
-		findById: vi.fn(async () => ({ id: 'cus_1', email: 'a@example.test', phone: '+91' }) as unknown),
+		findById: vi.fn(async () => ({ id: 'cus_1', email: 'a@example.test', phone: '+919830012345' }) as unknown),
 	};
 	const adminUsers = { findById: vi.fn(async () => ({ id: 'adm_1' }) as unknown) };
 	const otps = {
@@ -50,10 +55,12 @@ const harness = (overrides: { csrfSecret?: string; fixedCode?: string } = {}) =>
 	const notifications = { send: vi.fn(async () => ({ status: 'sent' })) };
 	const audit = { append: vi.fn(async (entry: { action: string }) => entry) };
 	const pendingMessages = pendingMessagesInMemory();
+	const transactions = { withTransaction: vi.fn(async (work: (context: object) => Promise<unknown>) => work(STEP)) };
+	const sessions = { revokeAllForUser: vi.fn(async () => 1) };
 	const service = new AuthService(
 		{
 			jwt: { refreshSecret: 'refresh-pepper' },
-			cookies: { csrfSecret: overrides.csrfSecret },
+			cookies: { csrfSecret: overrides.csrfSecret, csrfSecretPrevious: overrides.csrfSecretPrevious },
 			otp: { ttlSeconds: 600, maxAttempts: 2, localFixedCode: overrides.fixedCode },
 			auth: {},
 			media: { shopOrigin: 'https://shop.test/', adminOrigin: 'https://admin.test' },
@@ -69,6 +76,9 @@ const harness = (overrides: { csrfSecret?: string; fixedCode?: string } = {}) =>
 		rateLimits as never,
 		notifications as never,
 		pendingMessages.repository,
+		transactions as never,
+		sessions as never,
+		new LibphonenumberPhoneCodes(),
 		audit as never,
 	);
 	return {
@@ -85,6 +95,8 @@ const harness = (overrides: { csrfSecret?: string; fixedCode?: string } = {}) =>
 		rateLimits,
 		notifications,
 		pendingMessages,
+		transactions,
+		sessions,
 	};
 };
 
@@ -254,6 +266,63 @@ describe('one-time codes', () => {
 		);
 	});
 
+	/** What became of a sign-in code asked for with `typed`, by an active account that holds `phone`. */
+	const signInCode = async (typed: string, phone: string | null) => {
+		const asked = harness({ fixedCode: '123456' });
+		asked.customerAuth.findAuthStateByIdentifier.mockResolvedValue({ id: 'cus_1', status: 'active' });
+		asked.customers.findById.mockResolvedValue({ id: 'cus_1', email: 'a@example.test', phone });
+		await asked.service.queueSignInCode(typed);
+		await vi.waitFor(() => expect(asked.pendingMessages.rows.size).toBe(0));
+		const keptUnder = (asked.otps.upsertActive.mock.calls as unknown as [{ identifier: string }][])[0]?.[0];
+		const sent = (asked.notifications.send.mock.calls as unknown as [{ destination: string }][])[0]?.[0];
+		return { sentTo: sent?.destination ?? null, keptUnder: keptUnder?.identifier ?? null, asked };
+	};
+
+	it('sends a sign-in code to the number as the account holds it, and takes it however that number is typed', async () => {
+		const usual = await signInCode('+44 07700 900123', '+447700900123');
+		expect(usual.sentTo).toBe('+447700900123');
+		const savedAsTyped = await signInCode('+4407700900123', '+4407700900123');
+		expect(savedAsTyped.sentTo).toBe('+4407700900123');
+		const name = usual.asked.service.hash('+447700900123');
+		expect([usual.keptUnder, savedAsTyped.keptUnder]).toEqual([name, name]);
+		await savedAsTyped.asked.service.verifyOtp({
+			identifier: '+44 7700 900123',
+			purpose: 'login',
+			code: '123456',
+		});
+		expect(savedAsTyped.asked.otps.findActive).toHaveBeenLastCalledWith(name, 'login');
+		expect((await signInCode('a@example.test', null)).sentTo).toBe('a@example.test');
+	});
+
+	it('sends no sign-in code to a number the account left since it was found', async () => {
+		expect((await signInCode('+447700900123', '+447700900999')).sentTo).toBeNull();
+		expect((await signInCode('+447700900123', null)).sentTo).toBeNull();
+	});
+
+	it('counts one phone once, however it is typed', async () => {
+		const spellings = ['+447700900123', '+4407700900123', '+44 (0)7700 900-123', '+৪৪ ৭৭০০ ৯০০১২৩'];
+		expect(new Set(spellings.map((typed) => h.service.countedName(typed)))).toEqual(new Set(['447700900123']));
+		for (const destination of spellings) await h.service.reserveCodeSend({ destination, ip: '1.2.3.4' });
+		for (const identifier of spellings)
+			await h.service.tryOtp({ identifier, purpose: 'login', code: '111111', ip: '1.2.3.4' });
+		const keys = (h.rateLimits.take.mock.calls as unknown as [string][]).map(([key]) => key);
+		expect(new Set(keys.filter((key) => key.startsWith('identifier:')))).toEqual(
+			new Set(
+				['otp_request', 'otp_verify'].map((rule) => `identifier:${rule}:${h.service.hash('447700900123')}`),
+			),
+		);
+		// What can't be read as a number is counted as it was typed, and refused no earlier than one that can.
+		expect(h.service.countedName(' +12 ')).toBe('12');
+	});
+
+	it('saves the number read, and refuses at its box what is no number', () => {
+		expect(h.service.phoneToSave('+44 (0)7700 900-123', 'phone')).toBe('+447700900123');
+		const issue = expect.objectContaining({ code: 'phone_number_is_invalid', path: 'newPhone' });
+		expect(() => h.service.phoneToSave('+12', 'newPhone')).toThrow(
+			expect.objectContaining({ response: expect.objectContaining({ issues: [issue] }) }),
+		);
+	});
+
 	it('uses the fixed local code and no user', async () => {
 		const local = harness({ fixedCode: '123456' });
 		await local.service.issueOtp({ identifier: 'a', purpose: 'login', channel: 'email' });
@@ -327,6 +396,9 @@ describe('password reset', () => {
 		await vi.waitFor(() => expect(h.customerAuth.findAuthStateByIdentifier).toHaveBeenCalledTimes(before + 1));
 	};
 
+	/** The link of this token is on record. */
+	const sent = () => h.resets.findByHash.mockResolvedValue({ id: 'prt_1' });
+
 	it('starts only for an active account with an email', async () => {
 		await reset('a');
 		h.customerAuth.findAuthStateByIdentifier.mockResolvedValue({ status: 'disabled', email: 'a@example.test' });
@@ -350,24 +422,38 @@ describe('password reset', () => {
 	});
 
 	it('refuses a token it cannot use', async () => {
+		// One nobody sent costs no password hash.
+		expect(await h.service.completePasswordReset('unknown', ok, 'storefront')).toBeNull();
+		expect(h.authPort.hashPassword).not.toHaveBeenCalled();
+		sent();
 		expect(await h.service.completePasswordReset('t', ok, 'storefront')).toBeNull();
 		h.resets.consume.mockResolvedValue({ userId: 'cus_1', audience: 'storefront' });
 		expect(await h.service.completePasswordReset('t', ok, 'admin')).toBeNull();
+		expect(h.sessions.revokeAllForUser).not.toHaveBeenCalled();
 	});
 
-	it('sets the password for the right kind of account', async () => {
+	it('sets the password for the right kind of account, ends its sessions and holds back a staff PIN', async () => {
+		const at = expect.any(String);
+		sent();
 		h.resets.consume.mockResolvedValue({ userId: 'cus_1', audience: 'storefront' });
 		await h.service.completePasswordReset('t', ok, 'storefront');
-		expect(h.customerAuth.setPasswordHash).toHaveBeenCalledTimes(1);
+		expect(h.customerAuth.setPasswordHash).toHaveBeenCalledExactlyOnceWith('cus_1', 'hashed');
+		expect(h.adminAuth.setPinRevalidationRequired).not.toHaveBeenCalled();
 		h.resets.consume.mockResolvedValue({ userId: 'adm_1', audience: 'admin' });
 		await h.service.completePasswordReset('t', ok, 'admin');
-		expect(h.adminAuth.setPasswordHash).toHaveBeenCalledTimes(1);
+		expect(h.adminAuth.setPasswordHash).toHaveBeenCalledExactlyOnceWith('adm_1', 'hashed', STEP);
+		expect(h.adminAuth.setPinRevalidationRequired).toHaveBeenCalledExactlyOnceWith('adm_1', at);
+		expect(h.sessions.revokeAllForUser.mock.calls).toEqual([
+			['cus_1', 'password_changed', at],
+			['adm_1', 'password_changed', at],
+		]);
 	});
 
 	it.each(['storefront', 'admin'] as const)(
 		'sets no %s password from a link sent to an address left since',
 		async (audience) => {
 			const accounts = audience === 'admin' ? h.adminAuth : h.customerAuth;
+			sent();
 			h.resets.consume.mockResolvedValue({ userId: 'u_1', audience, sentTo: 'old@example.test' });
 			for (const holder of [null, { email: null }, { email: 'new@example.test' }]) {
 				accounts.findAuthStateById.mockResolvedValue(holder);
@@ -382,7 +468,10 @@ describe('password reset', () => {
 
 describe('activation', () => {
 	const ok = 'Strong-Pass-123!';
-	const token = () => h.resets.consume.mockResolvedValue({ userId: 'cus_1', audience: 'storefront' });
+	const token = () => {
+		h.resets.findByHash.mockResolvedValue({ id: 'prt_1' });
+		h.resets.consume.mockResolvedValue({ userId: 'cus_1', audience: 'storefront' });
+	};
 
 	it('refuses a bad token, and an account that is missing, deleted, switched off or locked', async () => {
 		expect(await h.service.activateCustomer('t', ok)).toBeNull();
@@ -392,7 +481,7 @@ describe('activation', () => {
 			h.customerAuth.findAuthStateById.mockResolvedValue({ status, email: 'a@example.test' });
 			expect(await h.service.activateCustomer('t', ok)).toBeNull();
 		}
-		expect(h.customerAuth.setStatus).not.toHaveBeenCalled();
+		expect(h.customerAuth.activatePending).not.toHaveBeenCalled();
 		expect(h.customerAuth.markEmailVerified).not.toHaveBeenCalled();
 	});
 
@@ -400,7 +489,7 @@ describe('activation', () => {
 		token();
 		h.customerAuth.findAuthStateById.mockResolvedValue({ status: 'pending', email: 'A@Example.test' });
 		expect(await h.service.activateCustomer('t', ok)).toEqual({ userId: 'cus_1' });
-		expect(h.customerAuth.setStatus).toHaveBeenCalledWith('cus_1', 'active');
+		expect(h.customerAuth.activatePending).toHaveBeenCalledWith('cus_1', expect.any(String));
 		expect(h.customerAuth.markEmailVerified).toHaveBeenCalledWith('cus_1', 'a@example.test');
 	});
 
@@ -408,7 +497,7 @@ describe('activation', () => {
 		token();
 		h.customerAuth.findAuthStateById.mockResolvedValue({ status: 'active', email: null });
 		await h.service.activateCustomer('t', ok);
-		expect(h.customerAuth.setStatus).not.toHaveBeenCalled();
+		expect(h.customerAuth.activatePending).not.toHaveBeenCalled();
 		expect(h.customerAuth.markEmailVerified).not.toHaveBeenCalled();
 	});
 });
@@ -505,7 +594,11 @@ describe('lookups', () => {
 		expect(await h.service.findAuthUserByEmail(' A@Example.test ')).toBe('by-email');
 		expect(h.customerAuth.findAuthStateByEmail).toHaveBeenCalledWith('a@example.test');
 		await h.service.findCustomerByIdentifier(' +91 ');
-		expect(h.customerAuth.findAuthStateByIdentifier).toHaveBeenCalledWith('+91');
+		expect(h.customerAuth.findAuthStateByIdentifier).toHaveBeenCalledWith('+91', '+91');
+		await h.service.findCustomerByIdentifier(' +44 07700 900123 ');
+		expect(h.customerAuth.findAuthStateByIdentifier).toHaveBeenLastCalledWith('+447700900123', '+44 07700 900123');
+		await h.service.findCustomerByIdentifier(' A@Example.test ');
+		expect(h.customerAuth.findAuthStateByIdentifier).toHaveBeenLastCalledWith('a@example.test', 'A@Example.test');
 		await h.service.findAuthUserByIdentifier(' Admin ');
 		expect(h.adminAuth.findAuthStateByIdentifier).toHaveBeenCalledWith('admin');
 	});
@@ -599,5 +692,17 @@ describe('step-up', () => {
 		}
 		expect(h.authPort.verifyPassword).not.toHaveBeenCalled();
 		expect(h.audit.append).toHaveBeenCalledTimes(1);
+	});
+});
+
+describe('the secret a message carries', () => {
+	it('is the same on every copy, and is found again after a planned key change', () => {
+		const before = harness({ csrfSecret: 'old key' }).service.messageSecrets('inv_1');
+		expect(before).toEqual([expect.stringMatching(/^[0-9a-f]{64}$/)]);
+		expect(harness({ csrfSecret: 'old key' }).service.messageSecrets('inv_1')).toEqual(before);
+		expect(harness({ csrfSecret: 'old key' }).service.messageSecrets('inv_2')).not.toEqual(before);
+		const after = harness({ csrfSecret: 'new key', csrfSecretPrevious: 'old key' }).service.messageSecrets('inv_1');
+		expect([after.length, after[1]]).toEqual([2, before[0]]);
+		expect(after[0]).not.toBe(before[0]);
 	});
 });

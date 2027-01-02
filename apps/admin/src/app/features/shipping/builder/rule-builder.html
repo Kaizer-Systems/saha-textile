@@ -296,17 +296,21 @@
 									}
 								</div>
 								<div class="srb-line">
-									<select
-										class="form-select"
-										[attr.aria-label]="'ship_loop' | transloco"
+									<select2
+										class="custom-select keep-case"
+										style="width: 190px"
+										[title]="'ship_loop' | transloco"
+										[value]="step.scope"
 										[disabled]="readOnly()"
-										[ngModel]="step.scope"
-										(ngModelChange)="setStep(i, { scope: $event })"
+										(update)="setStep(i, { scope: $any($event.value) })"
 									>
 										@for (scope of scopes; track scope) {
-										<option [ngValue]="scope">{{ 'ship_scope_' + scope | transloco }}</option>
+										<ng-option
+											[value]="scope"
+											[label]="'ship_scope_' + scope | transloco"
+										/>
 										}
-									</select>
+									</select2>
 									<span class="text-muted small">
 										{{ (stepReadsWeight(step) ? 'ship_scope_weight_help' : 'ship_scope_' +
 										step.scope + '_help') | transloco }}
@@ -334,19 +338,21 @@
 									<h6>{{ 'ship_combine_title_' + step.scope | transloco }}</h6>
 								</div>
 								<div class="srb-line">
-									<select
-										class="form-select"
-										[attr.aria-label]="'ship_combine_title_' + step.scope | transloco"
+									<select2
+										class="custom-select keep-case"
+										style="width: 220px"
+										[title]="'ship_combine_title_' + step.scope | transloco"
+										[value]="step.combine"
 										[disabled]="readOnly()"
-										[ngModel]="step.combine"
-										(ngModelChange)="setStep(i, { combine: $event })"
+										(update)="setStep(i, { combine: $any($event.value) })"
 									>
 										@for (choice of ['sum', 'highest', 'lowest']; track choice) {
-										<option [value]="choice">
-											{{ 'ship_combine_' + choice + '_' + step.scope | transloco }}
-										</option>
+										<ng-option
+											[value]="choice"
+											[label]="'ship_combine_' + choice + '_' + step.scope | transloco"
+										/>
 										}
-									</select>
+									</select2>
 									<span class="text-muted small">{{ otherCombines(step) }}</span>
 								</div>
 							</div>
@@ -602,6 +608,14 @@
 			</div>
 		</div>
 	</div>
+</div>
+} @else if (opened.missing()) {
+<div class="container-fluid">
+	<app-record-missing />
+</div>
+} @else if (query.isError()) {
+<div class="container-fluid">
+	<app-read-failed (again)="query.refetch()" />
 </div>
 } @else {
 <div class="container-fluid">

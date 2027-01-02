@@ -97,13 +97,17 @@ export function nextBoundary(event: ShopEvent): string | null {
 	return null;
 }
 
-/** What the clock should do to this event now: start it, end it, or nothing. */
-export function dueTransition(event: ShopEvent, now: Date): 'start' | 'end' | null {
+/**
+ * What the clock should do to this event now: start it, end it, go on with a launch whose server stopped before it had
+ * gone through its list, or nothing.
+ */
+export function dueTransition(event: ShopEvent, now: Date): 'start' | 'go_on' | 'end' | null {
 	const at = now.getTime();
 	if (event.status === 'scheduled' && event.startsAt && Date.parse(event.startsAt) <= at) return 'start';
 	if (event.status === 'live' && event.type === 'sale' && event.endsAt && endMoment(event.endsAt).getTime() <= at) {
 		return 'end';
 	}
+	if (event.status === 'live' && event.type === 'launch' && event.launchList && !event.launchReport) return 'go_on';
 	return null;
 }
 

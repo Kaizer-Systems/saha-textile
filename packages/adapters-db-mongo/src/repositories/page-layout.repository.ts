@@ -12,12 +12,15 @@ import {
 	type SavedBlock,
 	type ScheduleEntry,
 } from '@saha-textile/contracts';
-import type {
-	HeldLock,
-	PageLayoutRepository,
-	PreviewTokenRepository,
-	SavedBlockRepository,
+import {
+	type HeldLock,
+	linkedBlockIds,
+	type PageLayoutRepository,
+	type PreviewTokenRepository,
+	type SavedBlockRepository,
+	withLinkedBlocks,
 } from '@saha-textile/core-domain';
+import type { ClientSession } from 'mongoose';
 
 import {
 	BuilderPageModel,
@@ -31,6 +34,10 @@ import {
 	type PreviewCodeDoc,
 	type SavedBlockDoc,
 } from '../models/index';
+import { MongoTransactionManager, sessionFrom } from '../transaction-manager';
+import { MongoCategoryRepository } from './category.repository';
+import { rowIds } from './layouts-naming';
+import { MongoProductTagRepository } from './product-tag.repository';
 
 /** Every photo a section shows: each piece's pictures in every band, and their art per language. */
 export function sectionAssetIds(sections: readonly PageSection[]): string[] {
@@ -46,6 +53,21 @@ export function sectionAssetIds(sections: readonly PageSection[]): string[] {
 		}
 	}
 	return [...ids];
+}
+
+/**
+ * Holds the categories and product tags whose products these sections show, a linked one as its saved block stands now,
+ * in the step that saves them: one deleted at the same moment meets the hold, so its delete finds the row and is
+ * refused. One already gone holds nothing up: the builder says so beside the row.
+ */
+async function holdRowSources(sections: readonly PageSection[], session?: ClientSession): Promise<void> {
+	const blocks = await SavedBlockModel.find({ _id: { $in: linkedBlockIds(sections) } }, { section: 1 }, { session })
+		.lean<Array<Pick<SavedBlockDoc, '_id' | 'section'>>>()
+		.exec();
+	const linked = new Map(blocks.map((block) => [block._id, { section: block.section as PageSection }]));
+	const rows = [...sections, ...withLinkedBlocks(sections, linked)];
+	await new MongoCategoryRepository().hold(rowIds(rows, 'category'), { session });
+	await new MongoProductTagRepository().hold(rowIds(rows, 'tag'));
 }
 
 const iso = (date: Date | null | undefined): string | null => (date ? new Date(date).toISOString() : null);
@@ -71,6 +93,7 @@ const toPage = (doc: BuilderPageDoc): BuilderPage => ({
 	target: doc.target,
 	schedule: (doc.schedule ?? []).map(toEntry),
 	settings: PageSettings.parse(doc.settings ?? EMPTY_PAGE_SETTINGS),
+	settingsUpdatedAt: doc.settingsUpdatedAt ? new Date(doc.settingsUpdatedAt).toISOString() : null,
 	safeMode: doc.safeMode ? { by: doc.safeMode.by ?? null, at: new Date(doc.safeMode.at).toISOString() } : null,
 	// Stored as the contract validated them; a row that no longer parses is dropped rather than breaking the page.
 	pending: (doc.pending ?? []).flatMap((row) => {
@@ -119,12 +142,16 @@ const toRevision = (doc: LayoutRevisionDoc): LayoutRevision => ({
 /** Page Builder layouts, their append-only revisions and each page's schedule (Page Builder brief PG-4, FX-11). */
 export class MongoPageLayoutRepository implements PageLayoutRepository, PreviewTokenRepository {
 	async page(pageType: PageTypeKey, target: string): Promise<BuilderPage | null> {
-		const doc = await BuilderPageModel.findById(pageId(pageType, target)).lean<BuilderPageDoc>().exec();
+		const doc = await BuilderPageModel.findById(pageId(pageType, target))
+			.session(sessionFrom() ?? null)
+			.lean<BuilderPageDoc>()
+			.exec();
 		return doc ? toPage(doc) : null;
 	}
 
 	async layouts(pageType: PageTypeKey, target: string): Promise<PageLayout[]> {
 		const docs = await PageLayoutModel.find({ pageType, target })
+			.session(sessionFrom() ?? null)
 			.sort({ updatedAt: -1 })
 			.lean<PageLayoutDoc[]>()
 			.exec();
@@ -132,12 +159,18 @@ export class MongoPageLayoutRepository implements PageLayoutRepository, PreviewT
 	}
 
 	async layout(id: string): Promise<PageLayout | null> {
-		const doc = await PageLayoutModel.findById(id).lean<PageLayoutDoc>().exec();
+		const doc = await PageLayoutModel.findById(id)
+			.session(sessionFrom() ?? null)
+			.lean<PageLayoutDoc>()
+			.exec();
 		return doc ? toLayout(doc) : null;
 	}
 
 	async revision(id: string): Promise<LayoutRevision | null> {
-		const doc = await PageLayoutRevisionModel.findById(id).lean<LayoutRevisionDoc>().exec();
+		const doc = await PageLayoutRevisionModel.findById(id)
+			.session(sessionFrom() ?? null)
+			.lean<LayoutRevisionDoc>()
+			.exec();
 		return doc ? toRevision(doc) : null;
 	}
 
@@ -151,7 +184,7 @@ export class MongoPageLayoutRepository implements PageLayoutRepository, PreviewT
 	}
 
 	async createLayout(layout: PageLayout): Promise<void> {
-		await PageLayoutModel.create({
+		const doc = {
 			_id: layout.id,
 			pageType: layout.pageType,
 			target: layout.target,
@@ -163,7 +196,8 @@ export class MongoPageLayoutRepository implements PageLayoutRepository, PreviewT
 			createdAt: new Date(layout.createdAt),
 			updatedAt: new Date(layout.updatedAt),
 			updatedBy: layout.updatedBy,
-		});
+		};
+		await PageLayoutModel.create([doc], { session: sessionFrom() });
 	}
 
 	async renameLayout(
@@ -176,6 +210,7 @@ export class MongoPageLayoutRepository implements PageLayoutRepository, PreviewT
 		await PageLayoutModel.updateOne(
 			{ _id: id },
 			{ $set: { name, template, updatedBy: by, updatedAt: new Date(at) } },
+			{ session: sessionFrom() },
 		).exec();
 	}
 
@@ -186,41 +221,36 @@ export class MongoPageLayoutRepository implements PageLayoutRepository, PreviewT
 		by: string | null;
 		at: string;
 	}): Promise<LayoutRevision | null> {
-		const session = await PageLayoutModel.db.startSession();
-		try {
-			let written: LayoutRevisionDoc | null = null;
-			await session.withTransaction(async () => {
-				written = null;
-				const id = `rev_${randomUUID()}`;
-				// Only over the draft the editor started from: a save over a newer revision is refused.
-				const layout = await PageLayoutModel.findOneAndUpdate(
-					{ _id: input.layoutId, draftRevisionId: input.expectedDraftId },
-					{
-						$inc: { revisionCount: 1 },
-						$set: { draftRevisionId: id, updatedBy: input.by, updatedAt: new Date(input.at) },
-					},
-					{ new: true, session },
-				)
-					.lean<PageLayoutDoc>()
-					.exec();
-				if (!layout) return;
-				const doc: LayoutRevisionDoc = {
-					_id: id,
-					layoutId: input.layoutId,
-					number: layout.revisionCount,
-					sections: input.sections,
-					assetIds: sectionAssetIds(input.sections),
-					createdAt: new Date(input.at),
-					createdBy: input.by,
-					wentLiveAt: null,
-				};
-				await PageLayoutRevisionModel.create([doc], { session });
-				written = doc;
-			});
-			return written ? toRevision(written) : null;
-		} finally {
-			await session.endSession();
-		}
+		// Part of the step that adds the layout where there is one, else a step of its own.
+		return new MongoTransactionManager().withTransaction(async (context) => {
+			const session = sessionFrom(context);
+			const id = `rev_${randomUUID()}`;
+			// Only over the draft the editor started from: a save over a newer revision is refused.
+			const layout = await PageLayoutModel.findOneAndUpdate(
+				{ _id: input.layoutId, draftRevisionId: input.expectedDraftId },
+				{
+					$inc: { revisionCount: 1 },
+					$set: { draftRevisionId: id, updatedBy: input.by, updatedAt: new Date(input.at) },
+				},
+				{ new: true, session },
+			)
+				.lean<PageLayoutDoc>()
+				.exec();
+			if (!layout) return null;
+			const doc: LayoutRevisionDoc = {
+				_id: id,
+				layoutId: input.layoutId,
+				number: layout.revisionCount,
+				sections: input.sections,
+				assetIds: sectionAssetIds(input.sections),
+				createdAt: new Date(input.at),
+				createdBy: input.by,
+				wentLiveAt: null,
+			};
+			await holdRowSources(input.sections, session);
+			await PageLayoutRevisionModel.create([doc], { session });
+			return toRevision(doc);
+		});
 	}
 
 	async goLive(input: {
@@ -230,33 +260,43 @@ export class MongoPageLayoutRepository implements PageLayoutRepository, PreviewT
 		also?: ScheduleEntry[];
 		at: string;
 	}): Promise<void> {
-		const session = await PageLayoutModel.db.startSession();
-		try {
-			await session.withTransaction(async () => {
-				const at = new Date(input.at);
-				await BuilderPageModel.updateOne(
-					{ _id: pageId(input.pageType, input.target) },
-					{
-						$setOnInsert: { pageType: input.pageType, target: input.target },
-						$push: { schedule: { $each: [input.entry, ...(input.also ?? [])].map(fromEntry) } },
-						$set: { updatedAt: at },
-					},
-					{ upsert: true, session },
-				).exec();
-				await PageLayoutRevisionModel.updateOne(
-					{ _id: input.entry.revisionId, wentLiveAt: null },
-					{ $set: { wentLiveAt: at } },
-					{ session },
-				).exec();
-				await PageLayoutModel.updateOne(
-					{ _id: input.entry.layoutId },
-					{ $set: { lastLiveRevisionId: input.entry.revisionId, updatedAt: at } },
-					{ session },
-				).exec();
-			});
-		} finally {
-			await session.endSession();
-		}
+		// Part of the caller's step where there is one, else a step of its own.
+		await new MongoTransactionManager().withTransaction(async (context) => {
+			const session = sessionFrom(context);
+			const at = new Date(input.at);
+			const schedule = [input.entry, ...(input.also ?? [])];
+			// A version put back may be one that only History still held.
+			const revisions = await PageLayoutRevisionModel.find(
+				{ _id: { $in: schedule.map((entry) => entry.revisionId) } },
+				{ sections: 1 },
+				{ session },
+			)
+				.lean<Array<Pick<LayoutRevisionDoc, 'sections'>>>()
+				.exec();
+			await holdRowSources(
+				revisions.flatMap((revision) => revision.sections as PageSection[]),
+				session,
+			);
+			await BuilderPageModel.updateOne(
+				{ _id: pageId(input.pageType, input.target) },
+				{
+					$setOnInsert: { pageType: input.pageType, target: input.target },
+					$push: { schedule: { $each: schedule.map(fromEntry) } },
+					$set: { updatedAt: at },
+				},
+				{ upsert: true, session },
+			).exec();
+			await PageLayoutRevisionModel.updateOne(
+				{ _id: input.entry.revisionId, wentLiveAt: null },
+				{ $set: { wentLiveAt: at } },
+				{ session },
+			).exec();
+			await PageLayoutModel.updateOne(
+				{ _id: input.entry.layoutId },
+				{ $set: { lastLiveRevisionId: input.entry.revisionId, updatedAt: at } },
+				{ session },
+			).exec();
+		});
 	}
 
 	async lock(input: { layoutId: string; by: string; at: string; staleBefore: string }): Promise<HeldLock | null> {
@@ -305,7 +345,7 @@ export class MongoPageLayoutRepository implements PageLayoutRepository, PreviewT
 		const doc = await PageLayoutModel.findOneAndUpdate(
 			{ previewTokens: { $elemMatch: { hash: codeHash, kind: 'code', usedAt: null, expiresAt: { $gt: at } } } },
 			{ $set: { 'previewTokens.$.usedAt': at } },
-			{ projection: { _id: 1, previewTokens: { $elemMatch: { hash: codeHash } } } },
+			{ projection: { _id: 1, previewTokens: { $elemMatch: { hash: codeHash } } }, session: sessionFrom() },
 		)
 			.lean<Pick<PageLayoutDoc, '_id' | 'previewTokens'>>()
 			.exec();
@@ -378,6 +418,7 @@ export class MongoPageLayoutRepository implements PageLayoutRepository, PreviewT
 					},
 				},
 			},
+			{ session: sessionFrom() },
 		).exec();
 	}
 
@@ -386,7 +427,10 @@ export class MongoPageLayoutRepository implements PageLayoutRepository, PreviewT
 	}
 
 	async currentLock(layoutId: string, staleBefore: string): Promise<HeldLock | null> {
-		const doc = await PageLayoutModel.findById(layoutId, { lock: 1 }).lean<PageLayoutDoc>().exec();
+		const doc = await PageLayoutModel.findById(layoutId, { lock: 1 })
+			.session(sessionFrom() ?? null)
+			.lean<PageLayoutDoc>()
+			.exec();
 		if (!doc?.lock || new Date(doc.lock.heartbeatAt) < new Date(staleBefore)) return null;
 		return toLock(doc.lock);
 	}
@@ -396,9 +440,9 @@ export class MongoPageLayoutRepository implements PageLayoutRepository, PreviewT
 			{ _id: pageId(pageType, target) },
 			{
 				$setOnInsert: { pageType, target, schedule: [] },
-				$set: { settings, updatedAt: new Date(at) },
+				$set: { settings, settingsUpdatedAt: new Date(at), updatedAt: new Date(at) },
 			},
-			{ upsert: true },
+			{ upsert: true, session: sessionFrom() },
 		).exec();
 	}
 
@@ -409,7 +453,7 @@ export class MongoPageLayoutRepository implements PageLayoutRepository, PreviewT
 				$setOnInsert: { pageType, target },
 				$set: { schedule: schedule.map(fromEntry), updatedAt: new Date(at) },
 			},
-			{ upsert: true },
+			{ upsert: true, session: sessionFrom() },
 		).exec();
 	}
 
@@ -428,7 +472,7 @@ export class MongoPageLayoutRepository implements PageLayoutRepository, PreviewT
 					updatedAt: new Date(at),
 				},
 			},
-			{ upsert: true },
+			{ upsert: true, session: sessionFrom() },
 		).exec();
 	}
 
@@ -439,7 +483,7 @@ export class MongoPageLayoutRepository implements PageLayoutRepository, PreviewT
 				$setOnInsert: { pageType, target },
 				$set: { pending: pending.map((row) => PendingGoLive.parse(row)), updatedAt: new Date(at) },
 			},
-			{ upsert: true },
+			{ upsert: true, session: sessionFrom() },
 		).exec();
 	}
 
@@ -451,6 +495,7 @@ export class MongoPageLayoutRepository implements PageLayoutRepository, PreviewT
 					reviewRequest: request ? { by: request.by, at: new Date(request.at), note: request.note } : null,
 				},
 			},
+			{ session: sessionFrom() },
 		).exec();
 	}
 
@@ -524,28 +569,36 @@ export class MongoSavedBlockRepository implements SavedBlockRepository {
 	}
 
 	async find(id: string): Promise<SavedBlock | null> {
-		const doc = await SavedBlockModel.findById(id).lean<SavedBlockDoc>().exec();
+		const doc = await SavedBlockModel.findById(id)
+			.session(sessionFrom() ?? null)
+			.lean<SavedBlockDoc>()
+			.exec();
 		return doc ? toBlock(doc) : null;
 	}
 
 	async save(block: SavedBlock): Promise<void> {
-		await SavedBlockModel.updateOne(
-			{ _id: block.id },
-			{
-				$set: {
-					name: block.name,
-					section: block.section,
-					assetIds: sectionAssetIds([block.section]),
-					updatedAt: new Date(block.updatedAt),
-					updatedBy: block.updatedBy,
+		// Part of the step that adds the block where there is one, else a step of its own.
+		await new MongoTransactionManager().withTransaction(async (context) => {
+			const session = sessionFrom(context);
+			await holdRowSources([block.section], session);
+			await SavedBlockModel.updateOne(
+				{ _id: block.id },
+				{
+					$set: {
+						name: block.name,
+						section: block.section,
+						assetIds: sectionAssetIds([block.section]),
+						updatedAt: new Date(block.updatedAt),
+						updatedBy: block.updatedBy,
+					},
+					$setOnInsert: { createdAt: new Date(block.createdAt) },
 				},
-				$setOnInsert: { createdAt: new Date(block.createdAt) },
-			},
-			{ upsert: true },
-		).exec();
+				{ upsert: true, session },
+			).exec();
+		});
 	}
 
 	async remove(id: string): Promise<void> {
-		await SavedBlockModel.deleteOne({ _id: id }).exec();
+		await SavedBlockModel.deleteOne({ _id: id }, { session: sessionFrom() }).exec();
 	}
 }

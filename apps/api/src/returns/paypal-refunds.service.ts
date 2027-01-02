@@ -77,7 +77,7 @@ export class PaypalRefundsService {
 		@Inject(PAYPAL_REFUND_REPOSITORY) private readonly records: PaypalRefundRepository,
 		@Inject(ADMIN_ORDER_REPOSITORY) private readonly orders: Pick<AdminOrderRepository, 'findById'>,
 		@Inject(ORDER_PAYMENT_REPOSITORY)
-		private readonly payments: Pick<OrderPaymentRepository, 'listByOrder' | 'save'>,
+		private readonly payments: Pick<OrderPaymentRepository, 'listByOrder' | 'claimRefund' | 'settleRefund'>,
 		@Inject(CREDIT_NOTE_REPOSITORY) private readonly notes: Pick<CreditNoteRepository, 'get'>,
 		@Inject(REFUND_VOUCHER_REPOSITORY)
 		private readonly vouchers: Pick<RefundVoucherRepository, 'get' | 'listForOrder'>,
@@ -111,7 +111,7 @@ export class PaypalRefundsService {
 		if (!payment) throw refuse('paypal_refund_no_paypal_payment');
 		const owed = await this.owed(order, payment, write.against);
 		// Whoever records it posts by hand already, so nobody's rights change its day.
-		await this.dates?.check('paypalRefund.date', write.date, {
+		const stamp = await this.dates?.check('paypalRefund.date', write.date, {
 			person: null,
 			record: afterPaymentFacts(payment),
 			now,
@@ -147,6 +147,8 @@ export class PaypalRefundsService {
 					}).map((line) => ({ ...line, locationId: owed.locationId })),
 					source: { type: 'paypalRefund', id, number: write.transactionId },
 					idempotencyKey: `paypalRefund:${write.against.type}:${write.against.id}`,
+					stamp,
+					about: { party: order.buyer?.name, reason: write.reason },
 					// No person is waiting on this posting: when its month is shut it moves to the first open day by itself.
 					late: 'automatic',
 				},
@@ -181,6 +183,7 @@ export class PaypalRefundsService {
 							amountINR: owed.owedINR,
 							order: { id: orderId, number: order.orderNumber },
 							document: { type: 'paypalRefund', id, number: write.transactionId },
+							from: [{ paymentId: payment.id, amountINR: owed.owedINR }],
 							note: write.reason,
 							by: actorId,
 						},
@@ -193,14 +196,22 @@ export class PaypalRefundsService {
 							: error;
 					});
 			await owed.settle(record, actorId, context);
-			await this.log.append(actorId, 'paypalRefund.record', 'order', orderId, [], {
-				kind: record.kind,
-				transactionId: record.transactionId,
-				against: `${record.against.type}:${record.against.id}`,
-				number: record.against.number,
-				owedINR: record.owedINR,
-				rupeesDebitedINR: record.rupeesDebitedINR,
-			});
+			await this.log.append(
+				actorId,
+				'paypalRefund.record',
+				'order',
+				orderId,
+				[],
+				{
+					kind: record.kind,
+					transactionId: record.transactionId,
+					against: `${record.against.type}:${record.against.id}`,
+					number: record.against.number,
+					owedINR: record.owedINR,
+					rupeesDebitedINR: record.rupeesDebitedINR,
+				},
+				context,
+			);
 			return record;
 		});
 	}
@@ -232,6 +243,7 @@ export class PaypalRefundsService {
 			if (!note || note.orderId !== order.id || note.status !== 'issued' || note.debitNoteId)
 				throw refuse('paypal_refund_not_open');
 			refuseWhileRefundIsSent(note);
+			if (note.refund?.paidInPaypal) throw refuse('paypal_refund_recorded');
 			const due = note.refund?.status === 'due';
 			const wallet = note.refund?.method === 'wallet' ? note.refund : null;
 			if (!due && !wallet) throw refuse('paypal_refund_not_open');
@@ -251,7 +263,20 @@ export class PaypalRefundsService {
 				fromWallet: !due,
 				owedFrom: due ? { role: 'debtors_control' } : 'wallet',
 				settle: async (record, by, context) => {
-					if (!due) return;
+					if (!due) {
+						await this.creditNotes.walletPaidInPaypal(
+							note,
+							{
+								recordId: record.id,
+								transactionId: record.transactionId,
+								voucherId: record.voucherId,
+								amountINR: record.owedINR,
+								on: record.date,
+							},
+							context,
+						);
+						return;
+					}
 					const refund: CreditNoteRefund = {
 						status: 'paid',
 						// PayPal's own day, as the books have it: money that comes back later is never before it.
@@ -298,19 +323,25 @@ export class PaypalRefundsService {
 			};
 		}
 		// A cancelled order whose PayPal payment is still held (nothing given back on it yet): the customer's advance.
-		const left = refundLeft(payment, await this.vouchers.listForOrder(order.id)).inrPaise / 100;
-		if (against.id !== order.id || order.status !== 'cancelled' || payment.state !== 'received' || left <= 0)
+		const leftPaise = refundLeft(payment, await this.vouchers.listForOrder(order.id)).inrPaise;
+		if (against.id !== order.id || order.status !== 'cancelled' || payment.state !== 'received' || leftPaise <= 0)
 			throw refuse('paypal_refund_not_open');
 		const locationId = defaultStockLocation(await this.locations.list());
 		if (!locationId) throw new BadRequestException(accountsRefusal('books_need_a_location'));
 		return {
-			owedINR: left,
+			owedINR: leftPaise / 100,
 			number: order.orderNumber,
 			locationId,
 			fromWallet: false,
 			owedFrom: { role: 'customer_advances' },
 			settle: async (_record, _by, context) => {
-				await this.payments.save({ ...payment, state: 'refunded' }, context);
+				// The payment was read before this step, and a refund voucher may have taken from it since. So this takes its
+				// part of the payment's cap by the one guarded update, like every other refund: with less left than was owed
+				// a moment ago nothing is recorded, and the order is opened again with today's figures. The payment's
+				// refunded total then rises from the stored figure in this same transaction, never from the copy above.
+				if (!(await this.payments.claimRefund(payment.id, leftPaise, context)))
+					throw refuse('paypal_refund_not_open');
+				await this.payments.settleRefund(payment.id, leftPaise, context);
 			},
 		};
 	}

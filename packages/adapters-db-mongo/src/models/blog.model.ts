@@ -73,6 +73,8 @@ export interface BlogTermDoc {
 	description: Record<string, string>;
 	status: string;
 	displayOrder?: number;
+	/** Counts the saves of posts that name it, so that one meets a delete of the term at the same moment. */
+	claims?: number;
 	createdAt?: Date;
 	updatedAt?: Date;
 }
@@ -86,6 +88,7 @@ const termSchema = (collection: string, ordered: boolean) => {
 			description: { type: Schema.Types.Mixed, default: {} },
 			status: { type: String, enum: BlogStatus.options, default: 'draft' },
 			...(ordered ? { displayOrder: { type: Number, default: 0 } } : {}),
+			claims: { type: Number, default: 0 },
 		},
 		{ collection, timestamps: true, minimize: false },
 	);

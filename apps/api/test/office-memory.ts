@@ -15,13 +15,15 @@ import { AdminUsersService } from '../src/admin/admin-users.service';
 import { RolesService } from '../src/admin/roles.service';
 import { AdminInviteService } from '../src/auth/admin-invite.service';
 import type { AuthService } from '../src/auth/auth.service';
+import { waitingMessagesInMemory } from './waiting-messages-copy';
 
 /**
  * An office kept in memory: its people, roles, extra permissions, places, invitations and audit rows, behind the same
  * ports the database serves, with the real access, users, roles, places and staff ID services on top. One person in
  * each: `boss` (the Administrator), `keeper` (runs the store: products, orders and people), `packer` (orders only).
  */
-const AT = '2026-01-01T00:00:00.000Z';
+/** When every role and every account of the office was last saved: the copy a form was filled from. */
+export const AT = '2026-01-01T00:00:00.000Z';
 
 export interface Person {
 	id: string;
@@ -34,6 +36,8 @@ export interface Person {
 	staffId?: string | null;
 	permissionsVersion: number;
 	tokenVersion: number;
+	/** The account's last change; every write to it moves it on. */
+	updatedAt: string;
 }
 
 interface Held {
@@ -91,6 +95,7 @@ export function office() {
 			displayName: id,
 			permissionsVersion: 1,
 			tokenVersion: 1,
+			updatedAt: AT,
 			...over,
 		});
 		if (roleId) give(id, roleId);
@@ -144,13 +149,20 @@ export function office() {
 			return mine;
 		}),
 	};
-	const bump = (id: string, field: 'permissionsVersion' | 'tokenVersion') => {
+	/** A person about to be written to: every write is a later copy of the account. */
+	let writes = 0;
+	const written = (id: string) => {
 		const person = people.get(id) as Person;
-		person[field] += 1;
-		return person[field];
+		person.updatedAt = new Date(Date.parse(AT) + (writes += 1)).toISOString();
+		return person;
 	};
+	const bump = (id: string, field: 'permissionsVersion' | 'tokenVersion') => (written(id)[field] += 1);
 	const usersRepo = {
-		findStanding: vi.fn(async (id: string) => people.get(id) ?? null),
+		// A copy, as a database gives: a later write doesn't change what was read.
+		findStanding: vi.fn(async (id: string) => {
+			const person = people.get(id);
+			return person ? { firstName: null, surname: null, staffId: null, ...person } : null;
+		}),
 		findAuthStateById: vi.fn(async (id: string) => people.get(id) ?? null),
 		findAuthStateByIdentifier: vi.fn(
 			async (email: string) => [...people.values()].find((one) => one.email === email) ?? null,
@@ -161,9 +173,8 @@ export function office() {
 			bump(id, 'permissionsVersion');
 		}),
 		changeStatus: vi.fn(async (id: string, from: string, to: Person['status']) => {
-			const person = people.get(id) as Person;
-			if (person.status !== from) return false;
-			person.status = to;
+			if (people.get(id)?.status !== from) return false;
+			written(id).status = to;
 			return true;
 		}),
 		bumpPermissionsVersion: vi.fn(async (id: string) => bump(id, 'permissionsVersion')),
@@ -192,16 +203,16 @@ export function office() {
 			if (!person) return false;
 			// A new record, so what was read before keeps the old name.
 			people.set(id, { ...person, ...name });
+			written(id);
 			return true;
 		}),
 		setStaffId: vi.fn(async (id: string, staffId: string) => {
-			const person = people.get(id) as Person;
-			if (person.staffId) return false;
-			person.staffId = staffId;
+			if (people.get(id)?.staffId) return false;
+			written(id).staffId = staffId;
 			return true;
 		}),
 		create: vi.fn(async (person: Person) => {
-			people.set(person.id, { ...person, permissionsVersion: 1, tokenVersion: 1 });
+			people.set(person.id, { ...person, permissionsVersion: 1, tokenVersion: 1, updatedAt: AT });
 			return person;
 		}),
 	};
@@ -281,6 +292,7 @@ export function office() {
 		locationsRepo as never,
 	);
 	const staffIds = new StaffIdService(reservations as never);
+	const peoplePlaces = new PeoplePlacesService(locationsRepo as never, audit as never, transactions as never, access);
 	const users = new AdminUsersService(
 		rolesRepo as never,
 		assignmentsRepo as never,
@@ -294,6 +306,7 @@ export function office() {
 		transactions as never,
 		access,
 		staffIds,
+		peoplePlaces,
 		signals as never,
 	);
 	const rolesService = new RolesService(
@@ -304,7 +317,6 @@ export function office() {
 		transactions as never,
 		access,
 	);
-	const peoplePlaces = new PeoplePlacesService(locationsRepo as never, audit as never, transactions as never, access);
 
 	for (const role of [
 		roleOf({
@@ -402,6 +414,8 @@ export function invitations() {
 	const auth = {
 		normalizeEmail: (email: string) => email.trim().toLowerCase(),
 		hash: (value: string) => `hash(${value})`,
+		hashMatches: (value: string, stored: string) => stored === `hash(${value})`,
+		messageSecrets: vi.fn((id: string) => [`secret-of-${id}`]),
 		findByHash: (value: string, lookup: (hash: string) => unknown) => lookup(`hash(${value})`),
 		hashPassword: vi.fn(async (value: string) => `argon2(${value})`),
 		accountLink: (audience: string, page: string, token: string) =>
@@ -413,6 +427,7 @@ export function invitations() {
 			return { status: 'sent' as const, providerMessageId: 'p', outboxEntryId: 'o' };
 		}),
 	};
+	const waiting = waitingMessagesInMemory();
 	const service = new AdminInviteService(
 		auth as unknown as AuthService,
 		o.invitesRepo as never,
@@ -427,6 +442,7 @@ export function invitations() {
 		o.locationsRepo as never,
 		o.access,
 		o.staffIds,
+		waiting.service,
 	);
 	const ask = (over: object = {}) =>
 		({
@@ -436,9 +452,15 @@ export function invitations() {
 			roleId: 'r_packer',
 			...over,
 		}) as never;
-	const create = (over: object = {}, invitedByUserId = 'boss', requestId?: string) =>
+	/** The service's own answer, with what became of the email. */
+	const invite = (over: object = {}, invitedByUserId = 'boss', requestId?: string) =>
 		service.create({ request: ask(over), invitedByUserId, requestId });
+	/** The invitation as it is stored, which a test may change. */
+	const create = async (...asked: Parameters<typeof invite>) => {
+		const { id } = await invite(...asked);
+		return o.invites.find((row) => row.id === id) as AdminInvite;
+	};
 	const accept = (over: object = {}) =>
 		service.accept({ token: sent.at(-1)?.variables.token, password: INVITED_PASSWORD, ...over } as never);
-	return { ...o, service, auth, sent, create, accept };
+	return { ...o, service, auth, sent, invite, create, accept, waiting, notifications };
 }

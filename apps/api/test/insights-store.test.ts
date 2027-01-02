@@ -64,7 +64,7 @@ describe('access and settings', () => {
 		const { repo, service } = store();
 		const input = { ...SETTINGS, kindLevel: 2 };
 		expect(await service.saveSettings(OWNER, input)).toMatchObject({ kindLevel: 2, revision: 4 });
-		expect(repo.saveSettings).toHaveBeenCalledWith(input, 'Owner', NOW);
+		expect(repo.saveSettings).toHaveBeenCalledWith(input, 'Owner', NOW, undefined);
 		expect(repo.refresh).toHaveBeenCalledWith(expect.objectContaining({ mode: 'all' }));
 	});
 
@@ -151,6 +151,14 @@ describe('notes', () => {
 		expect(repo.addNote).toHaveBeenCalledWith(expect.objectContaining({ createdById: 'u-owner' }));
 	});
 
+	it('answers a second save of a note with it, marking whose it is', async () => {
+		const { service } = store(fakeRepo({ note: vi.fn(async () => note) }));
+		const { createdById: _maker, ...shown } = note;
+		expect(await service.noteAdded(OWNER, 'n1')).toEqual({ ...shown, mine: true });
+		expect(await service.noteAdded(MANAGER, 'n1')).toMatchObject({ mine: false });
+		await expect(store().service.noteAdded(OWNER, 'gone')).rejects.toBeInstanceOf(NotFoundException);
+	});
+
 	it('pins a note only to a day the charts can show: from the books’ first day to today in India', async () => {
 		const { repo, service } = store();
 		const sent = (day: string) => refusedDay(service.addNote(OWNER, { day, text: 'Sale started' }));
@@ -193,10 +201,24 @@ describe('charts', () => {
 
 	it('lists the charts the viewer may see', async () => {
 		const { service } = store(
-			fakeRepo({ charts: vi.fn(async () => [chart, { ...chart, id: 'c2', ownerId: 'u-other' }]) }),
+			fakeRepo({
+				charts: vi.fn(async () => [
+					{ ...chart, ownerName: 'Before' },
+					{ ...chart, id: 'c2', ownerId: 'u-other', ownerName: 'Gone since' },
+				]),
+			}),
 		);
 		expect((await service.charts(MANAGER)).items.map((item) => [item.id, item.mine])).toEqual([['c1', true]]);
-		expect((await service.charts(OWNER)).items).toHaveLength(2);
+		// Each maker by the name they have now; the one kept stands when the account is gone.
+		const names = (await service.charts(OWNER)).items.map((item) => item.ownerName);
+		expect(names).toEqual(['Manager', 'Gone since']);
+	});
+
+	it('answers a second save of a chart with it as it is now', async () => {
+		const { service } = store(fakeRepo({ chart: vi.fn(async () => chart) }));
+		expect(await service.chartAdded(MANAGER, 'c1')).toEqual({ ...chart, mine: true });
+		expect(await service.chartAdded(OWNER, 'c1')).toMatchObject({ mine: false });
+		await expect(store().service.chartAdded(OWNER, 'gone')).rejects.toBeInstanceOf(NotFoundException);
 	});
 
 	it('saves a new chart, refusing a cost figure without stock.cost', async () => {
@@ -316,13 +338,29 @@ describe('boards', () => {
 		revision: 2,
 	};
 
+	it('answers a second save of a board with it as it is now', async () => {
+		const { service } = store(fakeRepo({ board: vi.fn(async () => board) }));
+		expect(await service.boardAdded(MANAGER, 'b1')).toMatchObject({ id: 'b1', name: 'Monday', mine: true });
+		await expect(store().service.boardAdded(OWNER, 'gone')).rejects.toBeInstanceOf(NotFoundException);
+	});
+
 	it('lists boards with whether each is mine and my home', async () => {
 		const { service } = store(
-			fakeRepo({ boards: vi.fn(async () => [board, { ...board, id: 'b2', openTo: 'me', ownerId: 'u-y' }]) }),
+			fakeRepo({
+				boards: vi.fn(async () => [
+					{ ...board, ownerName: 'Before' },
+					{ ...board, id: 'b2', openTo: 'me', ownerId: 'u-y' },
+				]),
+			}),
 		);
 		expect(
-			(await service.boards(principal([], 'u-x'))).items.map((item) => [item.id, item.mine, item.home]),
-		).toEqual([['b1', false, true]]);
+			(await service.boards(principal([], 'u-x'))).items.map((item) => [
+				item.id,
+				item.mine,
+				item.home,
+				item.ownerName,
+			]),
+		).toEqual([['b1', false, true, 'Manager']]);
 	});
 
 	it('makes a board, home or not', async () => {

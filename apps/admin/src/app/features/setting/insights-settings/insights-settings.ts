@@ -3,9 +3,10 @@ import { Component, computed, effect, inject, signal, untracked, viewChildren } 
 import { toSignal } from '@angular/core/rxjs-interop';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
-import { INSIGHT_SEASON_MAX_DAYS } from '@saha-textile/contracts';
+import { INSIGHT_SEASON_MAX_DAYS } from '@saha-textile/contracts/values';
 import { addDays } from '@saha-textile/core-domain/purchasing';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { INSIGHTS_PAGES, pageProblem } from '@core/accounts/page-refusals';
@@ -17,8 +18,8 @@ import { INSIGHT_KEYS, InsightsGateway } from '@core/insights/insights.gateway';
 import { shortDateTime, ShortDateTimePipe } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
-import { DateBox } from '@shared/ui/date-box/date-box';
 import { LanguageSwitch } from '@shared/ui/language-switch/language-switch';
+import { RangeBox } from '@shared/ui/range-box/range-box';
 
 import type {
 	InsightAccessResponse,
@@ -66,7 +67,15 @@ export function settingsRequest(settings: InsightSettings): SaveInsightSettingsR
  */
 @Component({
 	selector: 'app-insights-settings',
-	imports: [TranslocoModule, PageWrapper, DateBox, LanguageSwitch, ShortDateTimePipe],
+	imports: [
+		TranslocoModule,
+		PageWrapper,
+		RangeBox,
+		LanguageSwitch,
+		ShortDateTimePipe,
+		Select2,
+		Select2OptionDirective,
+	],
 	templateUrl: './insights-settings.html',
 })
 export class InsightsSettingsPage {
@@ -110,17 +119,14 @@ export class InsightsSettingsPage {
 	);
 
 	/** The last day each season can have, by its first one. */
-	readonly longest = computed(() =>
-		(this.draft()?.seasons ?? []).map(({ from }) =>
-			from ? { last: [{ on: addDays(from, INSIGHT_SEASON_MAX_DAYS), why: 'too_long' as const }] } : {},
-		),
-	);
-	private readonly dateBoxes = viewChildren(DateBox);
+	readonly longest = (from: string) =>
+		from ? { last: [{ on: addDays(from, INSIGHT_SEASON_MAX_DAYS), why: 'too_long' as const }] } : {};
+	private readonly dayBoxes = viewChildren(RangeBox);
 	/** Each season has both its days and none of them is refused: otherwise the box says why and nothing is saved. */
 	readonly daysReady = computed(
 		() =>
 			(this.draft()?.seasons ?? []).every(({ from, to }) => from && to) &&
-			!this.dateBoxes().some((box) => box.invalid()),
+			!this.dayBoxes().some((box) => box.invalid()),
 	);
 
 	constructor() {

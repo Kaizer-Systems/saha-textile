@@ -1,8 +1,8 @@
 import { Component, computed, effect, inject, signal } from '@angular/core';
-import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { QueryClient } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 
 import {
 	injectShippingOverviewQuery,
@@ -34,7 +34,7 @@ const COURIERS = [
 @Component({
 	selector: 'app-shipping-couriers',
 	templateUrl: './couriers.html',
-	imports: [PageWrapper, FormFields, FormsModule, TranslocoModule],
+	imports: [PageWrapper, FormFields, TranslocoModule, Select2, Select2OptionDirective],
 })
 export class ShippingCouriers {
 	private readonly gateway = inject(ShippingGateway);

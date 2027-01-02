@@ -23,14 +23,21 @@ import { Principal } from '../auth/ownership';
 import { datePersonOf } from '../date-rules/date-person';
 import { mayPostWhenClosed } from '../ledger/may-post';
 import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
+import { AddsOnce } from '../common/once/adds-once.decorator';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
-import { creditNoteData, debitNoteData, debitNoteFormat, returnNoteData } from '../documents/credit-note-print';
-import { DocumentFormatsService } from '../documents/document-formats.service';
+import {
+	creditNoteData,
+	creditNoteFormat,
+	debitNoteData,
+	debitNoteFormat,
+	returnNoteData,
+} from '../documents/credit-note-print';
+import { DocumentFormatsService, issuedMoment } from '../documents/document-formats.service';
 import { EditLogService } from '../ledger/edit-log';
 import { API_TAGS } from '../openapi-tags';
 import { ReturnsService } from './returns.service';
 import { seeList } from '../locations/location-reach.guard';
-import { AtPlace, WithinReach } from '../locations/place.decorator';
+import { AtPlace, PlaceNamed, WithinReach } from '../locations/place.decorator';
 
 /** The order page's returns, price adjustments and undelivered parcels (accounts brief B1–B3, B10, B11). */
 @ApiTags(API_TAGS.orders)
@@ -56,6 +63,7 @@ export class ReturnsController {
 
 	@AtPlace('order', 'act')
 	@Post('orders/:id/returns')
+	@AddsOnce<ReturnsController>('orderReturn', ({ returns }, { id }) => returns.getReturn(id))
 	// Users and Roles round 2: returns and exchanges have their own permission.
 	@RequirePermissions('order.return')
 	@ApiOperation({ operationId: 'startReturn', summary: 'Start a return (nothing moves until its credit note)' })
@@ -69,6 +77,7 @@ export class ReturnsController {
 
 	@AtPlace('order', 'act')
 	@Post('orders/:id/price-adjustment')
+	@AddsOnce<ReturnsController>('creditNote', ({ returns }, { id }) => returns.creditNote(id))
 	// Users and Roles round 2: money off after the sale has its own permission.
 	@RequirePermissions('order.adjust')
 	@ApiOperation({ operationId: 'priceAdjustment', summary: 'A credit note draft for a price agreed lower' })
@@ -137,6 +146,7 @@ export class ReturnsController {
 			id: entry.id,
 			locationId: invoice.locationId,
 			registrationId: invoice.gstRegistrationId,
+			issuedAt: entry.createdAt,
 		});
 		const data = returnNoteData(entry, invoice, seller);
 		const pdf = await this.formats.renderActive('returnNote', data);
@@ -149,6 +159,8 @@ export class ReturnsController {
 	}
 
 	@AtPlace('orderReturn', 'act')
+	// A-73: the store the pieces were handed in at; whoever marks them Received there works there.
+	@PlaceNamed('act', 'body', 'atLocationId', { required: false })
 	@Post('returns/:id/step')
 	@HttpCode(200)
 	@RequirePermissions('order.return')
@@ -213,16 +225,18 @@ export class CreditNotesController {
 		@Res() reply: FastifyReply,
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
-		const note = await this.returns.creditNote(id);
+		// As its page shows it: a draft's kind is the one it would have today (date rules, QG).
+		const note = await this.returns.creditNoteView(id);
 		const seller = await this.formats.sellerOf({
 			doc: 'creditNote',
 			id: note.id,
 			locationId: note.locationId,
 			registrationId: note.gstRegistrationId,
-			issuedAt: note.createdAt,
+			issuedAt: issuedMoment(note),
+			day: note.date,
 		});
 		const data = creditNoteData(note, seller);
-		const pdf = await this.formats.renderActive('creditNote', data);
+		const pdf = await this.formats.renderActive(creditNoteFormat(note), data);
 		await this.returns.printed('creditNote', id, principal?.userId ?? null);
 		await this.sendPdf(reply, pdf, data.number);
 	}
@@ -258,9 +272,10 @@ export class CreditNotesController {
 			locationId: note.locationId,
 			registrationId: note.gstRegistrationId,
 			issuedAt: note.createdAt,
+			day: note.date,
 		});
-		const data = debitNoteData(note, seller);
-		// An extra charge prints on the Supplementary invoice format (picture 24), every other note on the Debit note one.
+		const data = debitNoteData(note, seller, await this.returns.paymentLineOf(note));
+		// An extra charge prints as a supplementary invoice (picture 24), one undoing a commercial note as a commercial note.
 		await this.sendPdf(reply, await this.formats.renderActive(debitNoteFormat(note), data), data.number);
 	}
 
@@ -330,7 +345,7 @@ export class CreditNotesController {
 		@Body(new ZodValidationPipe(CreditNoteIssue)) body: CreditNoteIssue,
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
-		return this.returns.issue(id, body.version, principal?.userId ?? null);
+		return this.returns.issue(id, body.version, principal?.userId ?? null, new Date(), body.commercial);
 	}
 
 	@AtPlace('creditNote', 'see')
@@ -380,7 +395,7 @@ export class CreditNotesController {
 		@Body(new ZodValidationPipe(CreditNoteRefundWrite)) body: CreditNoteRefundWrite,
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
-		return this.returns.refund(id, body, principal?.userId ?? null);
+		return this.returns.refund(id, body, principal?.userId ?? null, new Date(), principal);
 	}
 
 	@AtPlace('creditNote', 'see')
@@ -412,7 +427,14 @@ export class CreditNotesController {
 		@Body(new ZodValidationPipe(CreditNoteRefundUndoWrite)) body: CreditNoteRefundUndoWrite,
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
-		return this.returns.undoRefund(id, body, principal?.userId ?? null, new Date(), datePersonOf(principal));
+		return this.returns.undoRefund(
+			id,
+			body,
+			principal?.userId ?? null,
+			new Date(),
+			datePersonOf(principal),
+			principal,
+		);
 	}
 
 	@AtPlace('creditNote', 'act')
@@ -425,7 +447,14 @@ export class CreditNotesController {
 		@Body(new ZodValidationPipe(CourierClaimWrite)) body: CourierClaimWrite,
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
-		return this.returns.courierClaim(id, body, principal?.userId ?? null, new Date(), mayPostWhenClosed(principal));
+		return this.returns.courierClaim(
+			id,
+			body,
+			principal?.userId ?? null,
+			new Date(),
+			mayPostWhenClosed(principal),
+			principal,
+		);
 	}
 
 	@AtPlace('creditNote', 'act')

@@ -2,6 +2,7 @@ import { isPlatformBrowser } from '@angular/common';
 import { Component, PLATFORM_ID, effect, inject, untracked } from '@angular/core';
 import { RouterModule } from '@angular/router';
 
+import { injectKeyedLateWaitingQuery } from '@core/accounts/keyed-late.gateway';
 import { ActiveLanguages } from '@core/i18n/active-languages';
 import { injectInboxSummaryQuery } from '@core/mailboxes/mailbox.gateway';
 import { STOCK_ALERT_PERMISSIONS, injectStockAlertsQuery } from '@core/purchasing/stock.gateway';
@@ -39,6 +40,11 @@ export class Content {
 		STOCK_ALERT_PERMISSIONS.some((code) => this.authStore.permissions().includes(code)),
 	);
 
+	/** Entries keyed late still to look at, on Accounts › Keyed late. */
+	private readonly keyedLate = injectKeyedLateWaitingQuery(() =>
+		this.authStore.permissions().includes('accounts.index'),
+	);
+
 	public isBrowser: boolean;
 
 	constructor() {
@@ -71,6 +77,10 @@ export class Content {
 				this.menuStore.setGroupBadge(STOCK_MENU_ID, waiting);
 				this.menuStore.setBadge('/stock/approvals', waiting);
 			});
+		});
+		effect(() => {
+			const waiting = this.keyedLate.data()?.count ?? 0;
+			untracked(() => this.menuStore.setBadge('/accounts/keyed-late', waiting));
 		});
 	}
 }

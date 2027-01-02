@@ -4,7 +4,7 @@ import { TestBed } from '@angular/core/testing';
 
 import { TranslocoService } from '@jsverse/transloco';
 import { QueryClient } from '@tanstack/angular-query-experimental';
-import { of, throwError } from 'rxjs';
+import { type Observable, of, Subject, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { refusedStep, said } from '@core/accounts/refused-screen.testing';
@@ -21,7 +21,7 @@ import {
 	filterForm,
 	filterMatch,
 	filterWrite,
-	istDay,
+	firstDay,
 } from './mailbox-settings-form';
 
 interface Result {
@@ -91,8 +91,10 @@ const setup = () => {
 		mailboxSettings: vi.fn(() => of(settings())),
 		addFilter: vi.fn((..._args: unknown[]) => of(filter('f2'))),
 		deleteFilter: vi.fn((..._args: unknown[]) => of(undefined)),
-		saveVacation: vi.fn((..._args: unknown[]) => of(vacation)),
-		saveSignature: vi.fn((..._args: unknown[]) => of({})),
+		saveVacation: vi.fn((..._args: unknown[]): Observable<unknown> => of(vacation)),
+		saveSignature: vi.fn((_mailbox: string, { html }: { html: string }): Observable<unknown> =>
+			of({ address: 'care@shop.test', html, editable: true }),
+		),
 	};
 	const notifier = { showSuccess: vi.fn(), showError: vi.fn() };
 	const client = { invalidateQueries: vi.fn(async () => undefined) };
@@ -199,8 +201,8 @@ describe('filter form helpers (G1)', () => {
 		expect(lastDay(null)).toBe('');
 		expect(dayStart('')).toBeNull();
 		expect(dayEnd('')).toBeNull();
-		expect(istDay('2026-10-19T18:30:00.000Z')).toBe('2026-10-20');
-		expect(istDay(null)).toBe('');
+		expect(firstDay('2026-10-19T18:30:00.000Z')).toBe('2026-10-20');
+		expect(firstDay(null)).toBe('');
 	});
 });
 
@@ -276,15 +278,14 @@ describe('MailboxSettingsPanel (G1)', () => {
 		await page.saveVacation();
 		expect(page.problem()?.key).toBe('inbox_vacation_need_message');
 		page.editVacation('message', 'Closed for Puja');
-		page.setDay('startTime', '2026-10-25');
-		page.setDay('endTime', '2026-10-20');
+		page.setDays({ from: '2026-10-25', to: '2026-10-20' });
 		await page.saveVacation();
 		expect(page.problem()?.key).toBe('inbox_vacation_end_before_start');
-		page.setDay('endTime', '2026-10-28');
+		page.setDays({ from: '2026-10-25', to: '2026-10-28' });
 		await page.saveVacation();
 		expect(gateway.saveVacation).toHaveBeenCalledWith(
 			'mbx-care',
-			expect.objectContaining({ enabled: true, startTime: '2026-10-24T18:30:00.000Z' }),
+			expect.objectContaining({ enabled: true, startTime: '2026-10-24T18:30:00.000Z', asRead: vacation }),
 		);
 		gateway.saveVacation.mockReturnValueOnce(throwError(() => new Error('offline')));
 		await page.saveVacation();
@@ -298,7 +299,10 @@ describe('MailboxSettingsPanel (G1)', () => {
 		expect(editor).not.toBeNull();
 		editor?.commands.insertText(', Saha Textile').exec();
 		await page.saveSignature();
-		expect(gateway.saveSignature).toHaveBeenCalledWith('mbx-care', '<p>Team, Saha Textile</p>');
+		expect(gateway.saveSignature).toHaveBeenCalledWith('mbx-care', {
+			html: '<p>Team, Saha Textile</p>',
+			asRead: '<p>Team</p>',
+		});
 		expect(page.signaturePreview()).toBeNull();
 		load(settings({ signature: { address: 'care@shop.test', html: '<img src="x.png">', editable: false } }));
 		expect(page.editor()).toBeNull();
@@ -340,11 +344,14 @@ describe('MailboxSettingsPanel: a filter from the Inbox search, and every quiet 
 	});
 
 	it('reads nothing before the settings arrive, and keeps settings that arrived even after a failed re-read', async () => {
-		const { page, fixture, flush } = setup();
+		const { page, gateway, fixture, flush } = setup();
 		expect(page.vacation()).toBeNull();
 		page.editVacation('subject', 'Away');
 		expect(page.vacation()).toBeNull();
 		await page.saveVacation();
+		await page.saveSignature();
+		expect(gateway.saveVacation).not.toHaveBeenCalled();
+		expect(gateway.saveSignature).not.toHaveBeenCalled();
 		page.editFilter('from', 'x');
 		expect(page.filterEdit()).toBeNull();
 		await page.saveFilter();
@@ -370,5 +377,94 @@ describe('MailboxSettingsPanel: a filter from the Inbox search, and every quiet 
 		const sized = { contentDocument: { body: { offsetHeight: 120 } }, style: { height: '' } };
 		page.fitFrame({ target: sized } as unknown as Event);
 		expect(sized.style.height).toBe('120px');
+	});
+});
+
+describe('MailboxSettingsPanel: Gmail’s reply and signature have changed since the form read them', () => {
+	const THEIRS = { ...vacation, subject: 'Their words' };
+	const signed = (html: string) => ({ address: 'care@shop.test', html, editable: true });
+	const typeIn = (page: MailboxSettingsPanel, words: string) => page.editor()?.commands.insertText(words).exec();
+	const older = () => refused(409, 'stale_revision');
+
+	it('follows Gmail until something is typed; what was typed stays, and its save names the copy it was made from', async () => {
+		const { page, gateway, load } = setup();
+		load();
+		load(settings({ vacation: THEIRS, signature: signed('<p>Theirs</p>') }));
+		expect(page.vacation()).toEqual(THEIRS);
+		page.editVacation('subject', 'Mine');
+		typeIn(page, ' Mine');
+		const editor = page.editor();
+		load();
+		expect(page.vacation()?.subject).toBe('Mine');
+		expect(page.editor()).toBe(editor);
+		const spoken = speak();
+		gateway.saveVacation.mockReturnValueOnce(older());
+		await page.saveVacation();
+		expect(gateway.saveVacation).toHaveBeenCalledWith('mbx-care', { ...THEIRS, subject: 'Mine', asRead: THEIRS });
+		expect(page.problem()).toEqual({ key: 'ship_err_stale_revision', params: {} });
+		expect(page.vacation()?.subject).toBe('Mine');
+		gateway.saveSignature.mockReturnValueOnce(older());
+		await page.saveSignature();
+		expect(gateway.saveSignature).toHaveBeenCalledWith('mbx-care', {
+			html: '<p>Theirs Mine</p>',
+			asRead: '<p>Theirs</p>',
+		});
+		expect(page.problem()).toEqual({ key: 'ship_err_stale_revision', params: {} });
+		expect(page.editor()).toBe(editor);
+		spoken.mockRestore();
+	});
+
+	it('names what Gmail kept in the next save, also when something was typed while the first one was on its way', async () => {
+		const { page, gateway, load } = setup();
+		load();
+		const [reply, signature] = [new Subject<unknown>(), new Subject<unknown>()];
+		gateway.saveVacation.mockReturnValueOnce(reply);
+		page.editVacation('subject', 'Away ');
+		const first = page.saveVacation();
+		page.editVacation('message', 'Back on Monday');
+		reply.next({ ...vacation, subject: 'Away' });
+		reply.complete();
+		await first;
+		load(settings({ vacation: { ...vacation, subject: 'Away' } }));
+		expect(page.vacation()).toEqual({ ...vacation, subject: 'Away ', message: 'Back on Monday' });
+		await page.saveVacation();
+		expect(gateway.saveVacation).toHaveBeenLastCalledWith(
+			'mbx-care',
+			expect.objectContaining({ message: 'Back on Monday', asRead: { ...vacation, subject: 'Away' } }),
+		);
+
+		gateway.saveSignature.mockReturnValueOnce(signature);
+		typeIn(page, ' One');
+		const second = page.saveSignature();
+		typeIn(page, ' Two');
+		signature.next(signed('<p>Team&nbsp;One</p>'));
+		signature.complete();
+		await second;
+		load(settings({ signature: signed('<p>Team&nbsp;One</p>') }));
+		await page.saveSignature();
+		expect(gateway.saveSignature).toHaveBeenLastCalledWith('mbx-care', {
+			html: '<p>Team One Two</p>',
+			asRead: '<p>Team&nbsp;One</p>',
+		});
+	});
+
+	it('shows what Gmail kept once it is saved', async () => {
+		const { page, gateway, load } = setup();
+		load();
+		gateway.saveVacation.mockReturnValueOnce(of({ ...vacation, subject: 'Away' }));
+		page.editVacation('subject', 'Away ');
+		await page.saveVacation();
+		expect(page.vacation()?.subject).toBe('Away');
+		gateway.saveSignature.mockReturnValueOnce(of(signed('<p>Team <b>One</b></p>')));
+		typeIn(page, ' One');
+		const typed = page.editor();
+		await page.saveSignature();
+		load(settings({ signature: signed('<p>Team <b>One</b></p>') }));
+		expect(page.editor()).not.toBe(typed);
+		await page.saveSignature();
+		expect(gateway.saveSignature).toHaveBeenLastCalledWith('mbx-care', {
+			html: '<p>Team <b>One</b></p>',
+			asRead: '<p>Team <b>One</b></p>',
+		});
 	});
 });

@@ -3,7 +3,7 @@ title: Marketing consent
 description: How the shop collects, keeps and withdraws each person's consent to offers by email and SMS, the stop links in every offer, the newsletter for guests, activation of accounts staff create, and coupons only for people who get offers.
 status: implemented
 audience: [frontend, backend, operator]
-last_verified: '2026-12-26'
+last_verified: '2027-01-02'
 source_of_truth:
     - packages/contracts/src/marketing-consent.ts
     - packages/core-domain/src/consent
@@ -204,7 +204,10 @@ Activation links (one per channel, 48 hours) and "verify your email" links (24 h
 stop working, so a late tap is told `link_expired` rather than `link_invalid`; a spent link is `link_used`. Activating
 claims the link and ends the account's other activation links in one transaction, turns the account active only if it
 was waiting (an account staff blocked stays blocked), marks only the address the link came to as proven, and writes the
-terms row and, when ticked, both offer switches. Staff-created accounts always start waiting for activation.
+terms row, both offer switches when ticked, and the password when one was typed. Staff-created accounts always start
+waiting for activation. The account keeps the moment of it (`activatedAt`), and staff can't make an account active
+without it. When staff disable or lock an account, every link its customer still holds ends in the same step and reads
+`link_expired` ([Customers](/admin/customers#finished-signing-up)).
 
 ## Coupons
 
@@ -253,3 +256,9 @@ terms row and, when ticked, both offer switches. Staff-created accounts always s
 
 A changed email or mobile turns that channel's offers off in the same transaction as the change (the yes named the old
 address). A blocked or deleted account turns both off.
+
+A yes counts for the address it was given for. Account › Notifications sends the address its row shows, and a yes holds
+the customer's own row in its step, so an address changed at the same moment meets it: a yes saved first is turned off by
+the change, and one that comes second saves nothing. The row then shows the new address with its switch as it stands. An
+Undo is refused as `offers_undo_stale`, Turn back on as `offers_link_invalid`, a newsletter confirmation as
+`newsletter_link_invalid`, and the newsletter box of a signed-in customer as `offers_address_changed`.

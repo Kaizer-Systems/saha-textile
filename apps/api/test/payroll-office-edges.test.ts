@@ -10,6 +10,7 @@ import { cashPaymentsOf } from '../src/payroll/money-ledger';
 import { BUILT_IN_PAYROLL_RULES, PayrollRulesService, rulesOf } from '../src/payroll/payroll-rules.service';
 import { PayrollController } from '../src/payroll/payroll.controller';
 import { applyEdits, byRulesOf } from '../src/payroll/payslip-edits';
+import { inSteps } from './steps';
 
 /**
  * Payroll's smaller promises: which logins an employee can be linked to, cash refused where its checks are missing,
@@ -121,15 +122,17 @@ describe('a rules version saved before Sales commission was an earning', () => {
 			{ list: async () => stored } as never,
 			{ list: async () => [] } as never,
 			{ append: async () => undefined } as never,
+			inSteps,
 			null,
 			null,
 			null,
 			null,
-			{ limitOn: async () => 2_500 } as never,
+			{ limitOn: async () => 2_500, ruleSetEntries: async () => [] } as never,
 		);
 		const listed = await service.list();
 		expect(listed.map((v) => [v.id, v.earnings?.salesCommission.bonusWages])).toEqual([
 			['prs_built_in', SALES_COMMISSION_COUNTS_2026.bonusWages],
+			['prs_built_in_2026-09-17', SALES_COMMISSION_COUNTS_2026.bonusWages],
 			['prs_old', SALES_COMMISSION_COUNTS_2026.bonusWages],
 			['prs_own', true],
 		]);
@@ -168,6 +171,7 @@ describe('professional tax on an edited payslip with Sales commission', () => {
 		e: PERSON,
 		month: '2026-11',
 		rules: RULES.pay,
+		pfCeilings: [],
 		stateRules: RULES.states[0] ?? null,
 		off: new Set<never>(),
 		incomeTax: RULES.incomeTax,

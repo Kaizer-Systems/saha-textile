@@ -17,12 +17,16 @@ import {
 	profileDeleteRefusal,
 	profileKeyFromName,
 	reconcileBuiltInProfiles,
+	type TransactionContext,
+	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
+import { codedRefusal, refuseOlderCopy } from '../common/coded-refusal';
 import { StartupTasks } from '../infra/cluster/startup-tasks';
 import { domainRefusal } from '../auth/domain-refusal';
-import { AUDIT_LOG_REPOSITORY, MEDIA_PROFILE_REPOSITORY } from '../infra/tokens';
+import { AUDIT_LOG_REPOSITORY, MEDIA_PROFILE_REPOSITORY, TRANSACTION_MANAGER } from '../infra/tokens';
 import { PHOTO_LIMIT_WORDS } from './media-refusal';
+import { addingOnce } from '../common/once/adding-once';
 
 /** English fallbacks; Settings › Image profiles names each refusal in its own words. */
 const REFUSALS: Readonly<Record<ProfileRefusal, string>> = {
@@ -48,6 +52,8 @@ export class MediaProfilesService implements OnModuleInit {
 		@Inject(MEDIA_PROFILE_REPOSITORY) private readonly profiles: MediaProfileRepository,
 		@Inject(AUDIT_LOG_REPOSITORY) private readonly audit: Pick<AuditLogRepository, 'append'>,
 		@Optional() @Inject(StartupTasks) private readonly startup: StartupTasks | null = null,
+		/** Not optional where the app wires it. */
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort | null = null,
 	) {}
 
 	/** The built-in profiles are put back at every start in every copy: the same result twice (safeTwice keyed). */
@@ -85,41 +91,70 @@ export class MediaProfilesService implements OnModuleInit {
 		const key = profileKeyFromName(write.name, taken);
 		const made = newProfile(write, key);
 		if ('refusal' in made) throw domainRefusal(made.refusal, REFUSALS[made.refusal]);
-		await this.profiles.save(made.profile);
-		await this.record(actor, 'media.profile.create', key, { name: made.profile.name });
-		return made.profile;
+		const { profile } = made;
+		return addingOnce(
+			this.transactions,
+			'imageProfile',
+			async (context) => {
+				const saved = await this.profiles.save(profile);
+				await this.record(actor, 'media.profile.create', key, { name: profile.name }, context);
+				return saved;
+			},
+			() => ({ id: key }),
+		);
 	}
 
-	async update(actor: string, key: string, update: MediaProfileUpdate): Promise<MediaProfile> {
-		const current = await this.require(key);
-		const result = applyProfileUpdate(current, update);
-		if ('refusal' in result) throw domainRefusal(result.refusal, REFUSALS[result.refusal]);
-		if (!result.changed) return current;
-		await this.profiles.save(result.profile);
-		await this.record(actor, 'media.profile.update', key, {
-			fields: Object.keys(update),
-			version: result.profile.version,
-			...(update.enabled !== undefined ? { enabled: update.enabled } : {}),
+	update(actor: string, key: string, write: MediaProfileUpdate): Promise<MediaProfile> {
+		const { expectedUpdatedAt, ...update } = write;
+		// The list's Status switch sends that one choice alone: nothing older goes back with it.
+		const switched = Object.keys(update).every((field) => field === 'enabled');
+		return this.step(async (context) => {
+			const current = await this.require(key);
+			if (!switched) refuseOlderCopy(expectedUpdatedAt, current.updatedAt ?? null);
+			const result = applyProfileUpdate(current, update);
+			if ('refusal' in result) throw domainRefusal(result.refusal, REFUSALS[result.refusal]);
+			if (!result.changed) return current;
+			const saved = await this.profiles.save(result.profile);
+			const changed = {
+				fields: Object.keys(update),
+				version: result.profile.version,
+				...(update.enabled !== undefined ? { enabled: update.enabled } : {}),
+			};
+			await this.record(actor, 'media.profile.update', key, changed, context);
+			return saved;
 		});
-		return result.profile;
 	}
 
-	async remove(actor: string, key: string): Promise<void> {
-		const profile = await this.require(key);
-		const photos = (await this.profiles.countPhotosByProfile())[key] ?? 0;
-		const refusal = profileDeleteRefusal(profile, photos);
-		if (refusal) throw domainRefusal(refusal, REFUSALS[refusal]);
-		await this.profiles.delete(key);
-		await this.record(actor, 'media.profile.delete', key, { name: profile.name });
+	remove(actor: string, key: string): Promise<void> {
+		return this.step(async (context) => {
+			const profile = await this.require(key);
+			const photos = (await this.profiles.countPhotosByProfile())[key] ?? 0;
+			const refusal = profileDeleteRefusal(profile, photos);
+			if (refusal) throw domainRefusal(refusal, REFUSALS[refusal]);
+			await this.profiles.delete(key);
+			await this.record(actor, 'media.profile.delete', key, { name: profile.name }, context);
+		});
+	}
+
+	/** What is saved and its line in the edit log are one step. A service made by hand has no steps; the app wires them. */
+	private step<T>(work: (context?: TransactionContext) => Promise<T>): Promise<T> {
+		return this.transactions ? this.transactions.withTransaction(work) : work();
 	}
 
 	private async require(key: string): Promise<MediaProfile> {
 		const profile = await this.profiles.findByKey(key);
-		if (!profile) throw new NotFoundException('No such image profile');
+		if (!profile)
+			throw new NotFoundException(codedRefusal('image_profile_not_found', 'No such image profile', 'profile'));
 		return profile;
 	}
 
-	private async record(actorId: string, action: string, entityId: string, metadata: Record<string, unknown>) {
+	private async record(
+		actorId: string,
+		action: string,
+		entityId: string,
+		metadata: Record<string, unknown>,
+		context?: TransactionContext,
+	) {
 		const entry: AuditLog = {
 			id: `audit_${randomUUID()}`,
 			actorUserId: actorId,
@@ -137,6 +172,6 @@ export class MediaProfilesService implements OnModuleInit {
 			userAgentHash: null,
 			createdAt: new Date().toISOString(),
 		};
-		await this.audit.append(entry);
+		await this.audit.append(entry, context);
 	}
 }

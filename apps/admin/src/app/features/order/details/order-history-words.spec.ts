@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { flowHistoryLine, HISTORY_WORDS, type FlowHistoryTools } from './order-history-words';
+import { emailWent, flowHistoryLine, HISTORY_WORDS, type FlowHistoryTools } from './order-history-words';
 
 import type { OrderHistoryEntry } from '@saha-textile/contracts';
 
@@ -16,6 +16,26 @@ const tools: FlowHistoryTools = {
 const row = (kind: string, patch: Record<string, unknown> = {}) =>
 	({ id: 'h1', kind, from: null, to: null, detail: {}, messages: [], ...patch }) as unknown as OrderHistoryEntry;
 const words = (kind: string, patch: Record<string, unknown> = {}) => flowHistoryLine(row(kind, patch), tools);
+
+describe('what became of an entry’s email', () => {
+	it('is read from the newest entry asked for, and is not known without one', () => {
+		const told = (to: string, went?: string) =>
+			row('status', {
+				to,
+				messages: [
+					{ channel: 'sms', went: 'failed' },
+					{ channel: 'email', went },
+				],
+			});
+		const cancelled = (entry: OrderHistoryEntry) => entry.to === 'cancelled';
+		const history = [told('cancelled', 'failed'), told('cancelled', 'sent'), told('placed', 'waiting')];
+		expect(emailWent({ history }, cancelled)).toBe('sent');
+		expect(emailWent({ history: [told('cancelled')] }, cancelled)).toBeNull();
+		expect(emailWent({ history: [row('status', { to: 'cancelled' })] }, cancelled)).toBeNull();
+		expect(emailWent({ history: [] }, cancelled)).toBeNull();
+		expect(emailWent(null, cancelled)).toBeNull();
+	});
+});
 
 describe('the words of the order’s steps in History', () => {
 	it('says where the order goes from, both places when both are known', () => {
@@ -57,6 +77,14 @@ describe('the words of the order’s steps in History', () => {
 		expect(words('pieceCheck', { detail: { closed: true } })?.text).toBe('ord_hist_note_nothing()');
 	});
 
+	it('says which stock-out note was printed, as the approved picture words it', () => {
+		expect(words('notePrinted', { detail: { note: 'SN/26-27/000006' } })).toEqual({
+			lead: null,
+			text: 'ord_hist_note_printed(SN/26-27/000006)',
+		});
+		expect(words('notePrinted')?.text).toBe(HISTORY_WORDS.notePrinted);
+	});
+
 	it('says the tax invoice’s number, the note it came from, its total and what is held', () => {
 		expect(
 			words('invoice', {
@@ -94,6 +122,9 @@ describe('the words of the order’s steps in History', () => {
 
 	it('leaves every other kind to its own plain words', () => {
 		expect(words('comment')).toBeNull();
-		for (const [kind, key] of Object.entries(HISTORY_WORDS)) expect(key).toBe(`ord_history_${kind}`);
+		// The day asked for is named as on the order's own page.
+		const { shipOnOrAfter, ...others } = HISTORY_WORDS;
+		expect(shipOnOrAfter).toBe('ord_ship_after');
+		for (const [kind, key] of Object.entries(others)) expect(key).toBe(`ord_history_${kind}`);
 	});
 });

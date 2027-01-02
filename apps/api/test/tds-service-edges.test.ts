@@ -5,6 +5,8 @@ import {
 	TDS_CHALLAN_RULE_SET,
 	TDS_DUE_DATES,
 	TDS_DUE_RULE_SET,
+	TDS_FORM_SET,
+	TDS_FORMS,
 	TDS_SECTIONS_V3,
 	entriesInForce,
 } from '@saha-textile/core-domain';
@@ -73,6 +75,7 @@ function build(
 		insertDeduction: vi.fn(async () => undefined),
 		deductions: vi.fn(async () => [deduction()]),
 		challans: vi.fn(async (): Promise<TdsChallan[]> => options.challans ?? []),
+		filings: vi.fn(async () => []),
 		insertChallan: vi.fn(async (_challan: TdsChallan) => undefined),
 		undoChallan: vi.fn(async (id: string, undone: TdsChallan['undone']): Promise<TdsChallan | null> =>
 			kept({ id, undone }),
@@ -91,6 +94,7 @@ function build(
 		'RS-LIMITS': [],
 		[TDS_DUE_RULE_SET]: TDS_DUE_DATES.entries,
 		[TDS_CHALLAN_RULE_SET]: TDS_CHALLAN_LINES.entries,
+		[TDS_FORM_SET]: TDS_FORMS.entries,
 		...options.rules,
 	};
 	const templates = {
@@ -299,10 +303,18 @@ describe('a challan undone (NB-01)', () => {
 		);
 		expect(store.undoChallan).toHaveBeenCalledWith('tdc_1', stamp, { session: 'tx' });
 		expect(store.claimMonth).toHaveBeenCalledWith('2026-11', '393', { session: 'tx' });
-		expect(log.append).toHaveBeenCalledWith('adm_owner', 'tds.challan.undo', 'tdsChallan', 'tdc_1', [], {
-			reason: 'Wrong month',
-			on: '2026-12-07',
-		});
+		expect(log.append).toHaveBeenCalledWith(
+			'adm_owner',
+			'tds.challan.undo',
+			'tdsChallan',
+			'tdc_1',
+			[],
+			{
+				reason: 'Wrong month',
+				on: '2026-12-07',
+			},
+			{ session: 'tx' },
+		);
 	});
 
 	it('is India’s today when no day is given, and needs no entry of its own nor a known person', async () => {
@@ -353,18 +365,22 @@ describe('a challan undone (NB-01)', () => {
 describe('what the TDS page offers', () => {
 	it('this income-tax year’s return periods and last year’s, newest first, the running one marked', async () => {
 		const quarters = await build().service.quarters(NOW);
-		expect(quarters.map((q) => [q.quarter, q.from, q.to, q.current])).toEqual([
-			['2026-Q4', '2027-01-01', '2027-03-31', false],
-			['2026-Q3', '2026-10-01', '2026-12-31', true],
-			['2026-Q2', '2026-07-01', '2026-09-30', false],
-			['2026-Q1', '2026-04-01', '2026-06-30', false],
-			['2025-Q4', '2026-01-01', '2026-03-31', false],
-			['2025-Q3', '2025-10-01', '2025-12-31', false],
-			['2025-Q2', '2025-07-01', '2025-09-30', false],
-			['2025-Q1', '2025-04-01', '2025-06-30', false],
+		expect(quarters.map((q) => [q.quarter, q.from, q.to, q.current, q.form])).toEqual([
+			// What the return is called follows the Act the quarter's sums were paid or credited under.
+			['2026-Q4', '2027-01-01', '2027-03-31', false, '140'],
+			['2026-Q3', '2026-10-01', '2026-12-31', true, '140'],
+			['2026-Q2', '2026-07-01', '2026-09-30', false, '140'],
+			['2026-Q1', '2026-04-01', '2026-06-30', false, '140'],
+			['2025-Q4', '2026-01-01', '2026-03-31', false, '26Q'],
+			['2025-Q3', '2025-10-01', '2025-12-31', false, '26Q'],
+			['2025-Q2', '2025-07-01', '2025-09-30', false, '26Q'],
+			['2025-Q1', '2025-04-01', '2025-06-30', false, '26Q'],
 		]);
 		// Asked with no day, it is today's year.
 		expect((await build().service.quarters()).filter((q) => q.current)).toHaveLength(1);
+		// No name in the rules: the period is offered without one.
+		const unnamed = await build({ rules: { [TDS_FORM_SET]: [] } }).service.quarters(NOW);
+		expect(new Set(unnamed.map((q) => q.form))).toEqual(new Set([null]));
 	});
 
 	it('the interest on TDS paid or deducted late, or none where no rule is in force', async () => {

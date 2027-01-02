@@ -1,4 +1,4 @@
-import type { Location, LocationWrite, AdminUserLocations } from '@saha-textile/contracts';
+import type { Location, LocationUpdate, LocationWrite, AdminUserLocations } from '@saha-textile/contracts';
 import type { LocationRepository } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -399,6 +399,7 @@ describe('a change happens where its pieces are (§2)', () => {
 		// One held at Agartala: releasing it there is fine; the main warehouse holds none.
 		const there = await service(hold('loc_aga')).preview(write(), owner);
 		expect([there.refusal, there.onHandAfter, there.heldAfter]).toEqual([null, 3, 0]);
+		expect(there.freeAfter).toBe(3);
 		// A hold made before locations is the default location's: judged on the main warehouse's 5.
 		expect((await service(hold()).preview(write(), owner)).onHandAfter).toBe(5);
 		// A removal judged on Agartala's 3 pieces (one held): 3 can't come out of 2 free.
@@ -523,7 +524,7 @@ describe('stock moves and the website (§2, decision 4 Option A)', () => {
 			move: vi.fn(async () => ({ ledgerId: 'led', onHandAfter: 2, heldAfter: 0 })),
 			recountOffWebsite: vi.fn(async () => ({ variants: 0, productIds: [] })),
 		};
-		const products = { findById: vi.fn(), save: vi.fn() };
+		const products = { findById: vi.fn(), change: vi.fn() };
 		const back = new BackInStockMovement(inner as never, products as never, { listForProduct: vi.fn() } as never);
 		await back.move(move('loc_aga', { offWebsite: true }));
 		expect(products.findById).not.toHaveBeenCalled();
@@ -575,8 +576,8 @@ describe('locations: the header switch and the website’s stock (§2–3)', () 
 		findRegistrationByGstin: async () => null,
 	} as never;
 	const shop = { get: async () => null } as never;
-	const writeOf = (l: Location, over: Partial<LocationWrite> = {}): LocationWrite =>
-		({ ...l, expectedUpdatedAt: null, ...over }) as LocationWrite;
+	const writeOf = (l: Location, over: Partial<LocationWrite> = {}): LocationUpdate =>
+		({ ...l, expectedUpdatedAt: l.updatedAt, ...over }) as LocationUpdate;
 
 	function setup(o: { split?: boolean } = {}) {
 		const repo = new MemoryLocations();
@@ -620,10 +621,10 @@ describe('locations: the header switch and the website’s stock (§2–3)', () 
 
 	it('works the website’s stock out again when a location starts or stops counting there', async () => {
 		const on = setup();
-		await on.service.update('loc_aga', writeOf(AGARTALA, { shipsOnline: true }), 'adm_1');
+		const shipping = await on.service.update('loc_aga', writeOf(AGARTALA, { shipsOnline: true }), 'adm_1');
 		expect(on.recount).toHaveBeenCalledWith(['loc_closed']);
 		// A change that keeps it the same way (a phone number) works nothing out.
-		await on.service.update('loc_aga', writeOf(AGARTALA, { shipsOnline: true, phone: '0381 222' }), null);
+		await on.service.update('loc_aga', writeOf(shipping, { phone: '0381 222' }), null);
 		expect(on.recount).toHaveBeenCalledOnce();
 		// Switching the main warehouse off takes its stock off the website.
 		await on.service.setActive('loc_main', false, null);

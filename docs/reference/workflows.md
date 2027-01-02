@@ -3,7 +3,7 @@ title: GitHub workflows
 description: Reference of every GitHub Actions workflow in the repository, with what starts it, the form it shows, where it waits for approval and what it runs.
 status: implemented
 audience: [operator, backend]
-last_verified: '2026-12-26'
+last_verified: '2027-01-02'
 search_keywords: github actions workflows ci deploy publish images rotation scale traffic deploy tools geo refresh speed gate nightly two copies workflow_dispatch inputs environment approval concurrency schedule cron
 source_of_truth:
     - .github/workflows/ci.yml
@@ -48,7 +48,7 @@ The repository has eleven workflows in `.github/workflows/`. This page is the lo
 - **Actions are pinned.** Each third-party action is named by its full commit id.
 - **A server is reached only from an approved job.** Every job that reaches a server runs in the GitHub Environment of that name (`development`, `staging`, `production` or `tools`) and waits there for the environment's reviewer.
 - **No stored application secret.** A job that needs settings signs in to Infisical with its own identity token and reads only its environment's project. See [Secrets and configuration](../operations/secrets-and-configuration.md#signing-in).
-- **One at a time.** Each workflow has a queue (its concurrency group), listed under each workflow below. A waiting run is never cancelled, except in CI, where a newer push to the same branch replaces the older run.
+- **One at a time.** Each workflow that changes something has a queue (its concurrency group); the two speed checks only measure and have none. A run that has started is never cancelled, except in CI, where a newer push to the same branch replaces the older run.
 
 ## CI
 
@@ -62,7 +62,7 @@ Runs on every pull request into `main`, `dev` or `staging` and every push to `ma
 | Tests at 100% coverage                                             | `scripts/test-report/join-areas.mjs`: answers for the six areas and keeps their reports                     |
 | Production builds                                                  | `pnpm build:product-apps`                                                                                   |
 | Developer portal                                                   | `scripts/portal/build-site.mjs`, on the whole git history                                                   |
-| Browser tests on production builds                                 | `pnpm e2e:stack`, then `e2e/stack/dev-servers.mjs`                                                          |
+| Browser tests on production builds                                 | `pnpm e2e:stack`, then `e2e/stack/dev-servers.mjs`, then the words of every PDF                             |
 | Business flows with two of every part                              | `pnpm e2e:stack -- --two-copies`, then the two-search-copies test                                           |
 | Speed gate                                                         | `pnpm e2e:stack -- --speed`, in parallel parts. Pull requests only                                          |
 | Release Console                                                    | `pnpm check:console`, only when the console or shared set-up changed                                        |

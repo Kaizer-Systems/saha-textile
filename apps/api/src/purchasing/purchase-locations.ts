@@ -173,7 +173,7 @@ export class PurchaseLocations {
 	}
 
 	/** V-02 (P2): the registration goods received at a location fall under (see the class note), or null with none. */
-	private async registrationAt(location: Pick<Location, 'id'>): Promise<GstRegistration | null> {
+	async registrationAt(location: Pick<Location, 'id'>): Promise<GstRegistration | null> {
 		const id = await this.registrationIdAt(location);
 		return id ? this.company.getRegistration(id) : null;
 	}

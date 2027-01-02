@@ -10,8 +10,10 @@ import { lastValueFrom } from 'rxjs';
 
 import { PAGE_BUILDER_PAGES, pageProblem, pageWords } from '@core/accounts/page-refusals';
 import { ActiveLanguages } from '@core/i18n/active-languages';
+import { onceFor } from '@core/interceptors/once-saves';
 import { type AdminLayoutView, type PageSection, PageBuilderGateway } from '@core/page-builder/page-builder.gateway';
 import { apiIssueParams } from '@core/purchasing/purchasing-format';
+import { translateCount } from '@shared/pipes/language.pipes';
 import { LanguageSwitch } from '@shared/ui/language-switch/language-switch';
 
 import {
@@ -22,6 +24,7 @@ import {
 	newSection,
 	removeSection,
 	replaceSection,
+	rowNoteFor,
 } from './builder-state';
 import { PbAddSection, type PbAddChoice } from './pb-add-section';
 import { type GoLiveOutcome, PbGoLive } from './pb-go-live';
@@ -97,6 +100,8 @@ export class PbBuilder {
 	readonly savedSection = computed(
 		() => this.view()?.draft?.sections.find((section) => section.id === this.selectedId()) ?? null,
 	);
+	/** What the API said of the chosen product row. */
+	readonly selectedNote = computed(() => rowNoteFor(this.selected(), this.view()));
 	/** Someone else is editing (E4): look and preview only. */
 	readonly readOnly = computed(() => this.saveState() === 'locked');
 	/** The outline picture of the sections shown (hidden ones left out), as the layout cards draw it. */
@@ -221,6 +226,15 @@ export class PbBuilder {
 		});
 	}
 
+	/** Beneath a product row's name in the outline (FX-12): why the shop does not draw it, or how much of it is missing. */
+	rowNote(section: PageSection): string {
+		const note = rowNoteFor(section, this.view());
+		if (!note) return '';
+		return note.notDrawn
+			? this.transloco.translate(`pb_row_off_${note.notDrawn}`)
+			: translateCount(this.transloco, 'pb_row_missing', note.missing.length);
+	}
+
 	drop(event: CdkDragDrop<PageSection[]>): void {
 		if (event.previousIndex !== event.currentIndex) this.move(event.previousIndex, event.currentIndex);
 	}
@@ -249,7 +263,7 @@ export class PbBuilder {
 	async saveAsBlock(section: PageSection): Promise<void> {
 		const name = this.transloco.translate('pb_section_' + section.type);
 		try {
-			await lastValueFrom(this.gateway.createBlock({ name, section }));
+			await lastValueFrom(this.gateway.createBlock({ name, section }, onceFor(section.id)));
 			this.toastr.success(this.transloco.translate('pb_block_saved'));
 		} catch (error) {
 			this.toastr.error(pageProblem(error, this.transloco, PAGE_BUILDER_PAGES));

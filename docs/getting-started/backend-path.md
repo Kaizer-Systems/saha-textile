@@ -3,7 +3,7 @@ title: Backend path
 description: Reading path for API, contract, domain and adapter work.
 status: implemented
 audience: [backend]
-last_verified: '2026-12-26'
+last_verified: '2027-01-02'
 source_of_truth:
     - apps/api/src
     - packages/core-domain/src
@@ -68,6 +68,7 @@ The core domain must not import NestJS, Mongoose, provider SDKs, adapters or UI 
 - Test the use case and the adapter.
 - Document collections, indexes, side effects, retries and failure modes.
 - Cover negative authorization, idempotency and transactions where they apply.
+- Save everything one request saves in one transaction, once, and never over somebody else's change. `pnpm check:saves-whole`, `pnpm check:steps-read-inside` and `pnpm check:adds-once` reject the known faults; see [Transaction rules](/database/transactions-and-generation#transaction-rules) and [Saves that add something once](/backend/adds-once).
 - Keep legal values (rates, limits, dates, State codes) in dated rule data, never in code. `pnpm check:law-values` rejects a new one.
 - Take every day, month and hour from the shared helpers (`istDay`, `firstMomentAfter`, `addMonths`). `pnpm check:days` rejects another clock.
 - Write code that is right with two or more copies running. `pnpm check:single-copy` rejects the known single-copy shapes; see [Any number of copies](/maintenance/any-number-of-copies).

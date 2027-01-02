@@ -16,10 +16,20 @@ const docOf = (account: BankAccount) => {
 	return { _id: id, ...rest };
 };
 
+/** One account for an IFSC and number: a second one is refused by its code, and anything else passed on as it is. */
+const once = (error: unknown): never => {
+	if ((error as { code?: number }).code === 11000) throw new Error('bank_account_exists', { cause: error });
+	throw error;
+};
+
 /** Bank accounts in MongoDB (`bankAccounts`). */
 export class MongoBankRepository implements BankRepository {
-	async list(): Promise<BankAccount[]> {
-		const docs = await BankAccountModel.find({}).sort({ shortName: 1 }).lean<AggregateDoc[]>().exec();
+	async list(context?: TransactionContext): Promise<BankAccount[]> {
+		const docs = await BankAccountModel.find({})
+			.sort({ shortName: 1 })
+			.session(sessionFrom(context) ?? null)
+			.lean<AggregateDoc[]>()
+			.exec();
 		return docs.map(accountOf);
 	}
 
@@ -32,17 +42,16 @@ export class MongoBankRepository implements BankRepository {
 	}
 
 	async insert(account: BankAccount, context?: TransactionContext): Promise<void> {
-		await BankAccountModel.create([docOf(account)], { session: sessionFrom(context) }).catch((error: unknown) => {
-			if ((error as { code?: number }).code === 11000) throw new Error('bank_account_exists', { cause: error });
-			throw error;
-		});
+		await BankAccountModel.create([docOf(account)], { session: sessionFrom(context) }).catch(once);
 	}
 
 	async save(account: BankAccount, expectedVersion: number, context?: TransactionContext): Promise<BankAccount> {
 		const next = { ...account, version: expectedVersion + 1 };
 		const result = await BankAccountModel.replaceOne({ _id: account.id, version: expectedVersion }, docOf(next), {
 			session: sessionFrom(context),
-		}).exec();
+		})
+			.exec()
+			.catch(once);
 		if (result.matchedCount === 0) throw new Error('bank_account_changed');
 		return next;
 	}

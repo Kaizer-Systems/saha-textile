@@ -16,7 +16,7 @@ import { serverApiUrl } from '../api-url';
  *
  * The rules live in `storefrontAddress` (legacy resolver, then the locale law). This file only
  * adapts them to h3: page reads (GET/HEAD) only, and `/`'s answer varies by cookie, so it must
- * never be cached for someone else. A 410 keeps the status and renders the gone page.
+ * never be cached for someone else. A 410 keeps the status and renders the gone page, a 404 the not-found page.
  *
  * It reads the path the visitor ASKED for. In development Vite's SPA fallback has already
  * rewritten `req.url` to `/index.html` by the time middleware runs; the original survives on
@@ -52,16 +52,18 @@ export default defineEventHandler(async (event) => {
 	const redirect = storefrontAddress(path, getCookie(event, LOCALE_COOKIE));
 	if (!redirect) return;
 
-	if ('status' in redirect && redirect.status === 410 && !('location' in redirect)) {
-		// Before the catalogue has loaded this 410 may be wrong, so nothing may cache it.
+	if (!('location' in redirect)) {
+		const gone = redirect.status === 410;
+		// Before the catalogue has loaded a 410 may be wrong, and a product that is not found may be on the shop a moment
+		// later: nothing may cache either.
 		setResponseHeaders(event, {
-			'Cache-Control': legacyCatalogReady() ? 'public, max-age=3600' : 'no-store',
+			'Cache-Control': gone && legacyCatalogReady() ? 'public, max-age=3600' : 'no-store',
 			'X-Robots-Tag': 'noindex',
 		});
-		event.node.res.statusCode = 410;
-		const gone = `/${localeOfPath(path) ?? DEFAULT_LOCALE}/gone`;
-		event.node.req.url = gone;
-		if ('originalUrl' in req) req.originalUrl = gone;
+		event.node.res.statusCode = redirect.status;
+		const page = `/${localeOfPath(path) ?? DEFAULT_LOCALE}/${gone ? 'gone' : '404'}`;
+		event.node.req.url = page;
+		if ('originalUrl' in req) req.originalUrl = page;
 		return;
 	}
 
@@ -72,8 +74,6 @@ export default defineEventHandler(async (event) => {
 	if ('cacheSeconds' in redirect && typeof redirect.cacheSeconds === 'number') {
 		setResponseHeaders(event, { 'Cache-Control': `public, max-age=${redirect.cacheSeconds}` });
 	}
-	const location = redirect.location;
-	if (typeof location !== 'string') return;
-	await sendRedirect(event, location, redirect.status);
+	await sendRedirect(event, redirect.location, redirect.status);
 	return true;
 });

@@ -6,11 +6,20 @@ import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 import { of, throwError } from 'rxjs';
 import { expect, it, vi } from 'vitest';
 
-import { dayLimits, pickDay, refusedDay, saidBy, writeInto } from '@core/date-rules/day-limits.testing';
+import {
+	dayLimits,
+	pickDay,
+	pickRange,
+	rangeSaid,
+	refusedDay,
+	saidBy,
+	writeInto,
+} from '@core/date-rules/day-limits.testing';
 import { AdminDatePipe } from '@core/i18n/admin-date.pipe';
 import { type GoLiveView, PageBuilderGateway, type PageSection } from '@core/page-builder/page-builder.gateway';
 import { LanguageNamePipe, PluralPipe } from '@shared/pipes/language.pipes';
 import { DateBox } from '@shared/ui/date-box/date-box';
+import { RangeBox } from '@shared/ui/range-box/range-box';
 
 import { newSection, pictureFor } from './builder-state';
 import { PbGoLive } from './pb-go-live';
@@ -42,7 +51,7 @@ async function open<T>(component: Type<T>, gateway: object, start: (made: T) => 
 	});
 	TestBed.overrideComponent(component, {
 		set: {
-			imports: [TranslocoTestingModule, DateBox, AdminDatePipe, LanguageNamePipe, PluralPipe],
+			imports: [TranslocoTestingModule, DateBox, RangeBox, AdminDatePipe, LanguageNamePipe, PluralPipe],
 			schemas: [NO_ERRORS_SCHEMA],
 		},
 	});
@@ -61,7 +70,11 @@ async function open<T>(component: Type<T>, gateway: object, start: (made: T) => 
 		pickDay(box(id), at);
 		await shown();
 	};
-	return { made: fixture.componentInstance, modal, page, box, pick, shown, fixture };
+	const pickBoth = async (id: string, from: string, to: string) => {
+		pickRange(box(id), from, to);
+		await shown();
+	};
+	return { made: fixture.componentInstance, modal, page, box, pick, pickBoth, shown, fixture };
 }
 
 const view = (problems: GoLiveView['problems'] = []): GoLiveView => ({
@@ -173,47 +186,47 @@ it('says the API’s refusal of a time in the same words', async () => {
 
 it('a section shows from now on, and a day the draft was saved with may stay', async () => {
 	const section = { ...newSection('newsletter', []), from: GONE } as PageSection;
-	const { made, box, pick, shown, fixture } = await open(PbSectionForm, {}, (form) => form.tab.set('look'), {
+	const { made, box, pickBoth, shown, fixture } = await open(PbSectionForm, {}, (form) => form.tab.set('look'), {
 		section,
 		saved: section,
 		locale: 'en',
 	});
 	const sent: PageSection[] = [];
 	made.changed.subscribe((next) => sent.push(next));
-	expect(saidBy(box('pb_from'))).toEqual({ day: 'Sun, 1 Nov 2026 · 12:00 am', why: undefined });
-	writeInto(box('pb_until'), '2099-01-01T00:00');
-	await shown();
-	expect(sent).toEqual([]);
-	await pick('pb_until', '2027-01-31T23:59');
-	expect(sent.at(-1)?.until).toBe('2027-01-31T18:29:00.000Z');
+	expect(rangeSaid(box('pb_days'))).toEqual({
+		days: 'From 1 Nov 2026, no end',
+		times: ['00:00', ''],
+		why: undefined,
+	});
+	await pickBoth('pb_days', '2026-11-01T00:00', '2027-01-31T23:59');
+	expect(sent.at(-1)).toMatchObject({ from: GONE, until: '2027-01-31T18:29:00.000Z' });
 	// The same day in a section the draft doesn't have yet is a new one.
 	fixture.componentRef.setInput('saved', null);
 	await shown();
-	expect(saidBy(box('pb_from')).why).toContain('Show from 1 Nov 2026, 12:00 am has already passed.');
+	expect(rangeSaid(box('pb_days')).why).toContain('Show from 1 Nov 2026, 12:00 am has already passed.');
 	// Somebody else is editing: nothing can be picked.
 	fixture.componentRef.setInput('readOnly', true);
 	await shown();
-	expect(box('pb_from').disabled).toBe(true);
+	expect(box('pb_days').getAttribute('aria-disabled')).toBe('true');
 });
 
 it('a picture whose end is before its start isn’t handed back', async () => {
 	const picture = { ...pictureFor('med_1', null), from: GONE };
-	const { made, modal, page, box, pick } = await open(
+	const { made, modal, page, box, pickBoth } = await open(
 		PbPicture,
 		{ wordsMap: () => of({ bands: [] }) },
 		(popup) => popup.start(picture, 'en', false),
 		{},
 	);
 	const done = () => page.querySelector('#pb_picture_done') as HTMLButtonElement;
-	expect(saidBy(box('pb_pic_from')).why).toBeUndefined();
+	expect(rangeSaid(box('pb_pic_days')).why).toBeUndefined();
 	expect(done().disabled).toBe(false);
-	await pick('pb_pic_from', '2027-02-01T00:00');
-	await pick('pb_pic_until', '2027-01-31T23:59');
-	expect(saidBy(box('pb_pic_until')).why).toContain('is not after the start');
+	await pickBoth('pb_pic_days', '2027-02-01T00:00', '2027-01-31T23:59');
+	expect(rangeSaid(box('pb_pic_days')).why).toContain('is not before the end');
 	expect(done().disabled).toBe(true);
 	made.done();
 	expect(modal.close).not.toHaveBeenCalled();
-	await pick('pb_pic_until', '2027-02-28T23:59');
+	await pickBoth('pb_pic_days', '2027-02-01T00:00', '2027-02-28T23:59');
 	made.done();
 	expect(modal.close.mock.lastCall?.[0]).toMatchObject({
 		from: '2027-01-31T18:30:00.000Z',

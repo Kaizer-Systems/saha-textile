@@ -61,7 +61,9 @@ export class PenaltiesService {
 
 	/** The month's rules a person follows: their shift and their penalty set. */
 	async ruleOf(e: Employee, month: string): Promise<{ shift: Shift; set: PenaltySet | null }> {
-		const [{ states, shifts }, locations] = await Promise.all([this.rules.forMonth(month), this.locations.list()]);
+		// One after the other, here and in `taken`: a step that counts a locked month again reads them, one read at a time.
+		const { states, shifts } = await this.rules.forMonth(month);
+		const locations = await this.locations.list();
 		const stateCode = locations.find((l) => l.id === e.locationId)?.stateCode;
 		const state = states.find((s) => s.stateCode === stateCode);
 		return {
@@ -95,7 +97,8 @@ export class PenaltiesService {
 		month: string,
 		left: (leaveKey: string) => number | null,
 	): Promise<{ record: PenaltyMonth | null; leaveByType: Record<string, number>; withoutPay: number }> {
-		const [{ fired }, record] = await Promise.all([this.fired(e, month), this.store.get(e.id, month)]);
+		const { fired } = await this.fired(e, month);
+		const record = await this.store.get(e.id, month);
 		const applied = (record?.corrections ?? []).filter((c) => c.status === 'applied');
 		const settled = settlePenalties(penaltiesTaken(fired, applied), left);
 		return { record, ...settled };

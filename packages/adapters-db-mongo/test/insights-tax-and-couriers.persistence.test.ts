@@ -2,7 +2,7 @@ import { InsightSettings } from '@saha-textile/contracts';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { ExpenseBillModel } from '../src/models/bank.model';
-import { BillParcelsModel } from '../src/models/bill-parcels.model';
+import { BillParcelRowModel, BillParcelsModel } from '../src/models/bill-parcels.model';
 import { GstRegistrationModel } from '../src/models/company.model';
 import {
 	AnalyticsDailyAggregateModel,
@@ -215,11 +215,23 @@ describe.skipIf(!hasMongoEnv())('Insights: GST of a sale and the couriers’ bil
 			dims: { orderId, channel },
 			metrics: {},
 		});
-		const parcels = (id: string, expenseBillId: string, month: string, rows?: Doc[]): Doc => ({
-			_id: id,
-			expenseBillId,
+		const parcels = (id: string, month: string, over: Doc = {}): Doc => ({
+			_id: `link_${id}`,
+			expenseBillId: id,
+			mode: 'itemised',
+			listId: `list_${id}`,
 			month,
-			rows,
+			...over,
+		});
+		let rows = 0;
+		const billed = (expenseBillId: string, orderId: string | null, rupees: number, over: Doc = {}): Doc => ({
+			_id: `row_${(rows += 1)}`,
+			expenseBillId,
+			listId: `list_${expenseBillId}`,
+			place: rows,
+			orderId,
+			amountPaise: rupees * 100,
+			...over,
 		});
 		const slice = (from: string, to: string, filters = {}) => ({ range: { from, to }, filters });
 		expect(await insights.courierBilled(slice('2026-12-01', '2026-12-31'))).toEqual({ orders: 0, amount: 0 });
@@ -237,24 +249,37 @@ describe.skipIf(!hasMongoEnv())('Insights: GST of a sale and the couriers’ bil
 			{ _id: 'eb2', status: 'draft' },
 			{ _id: 'eb3', status: 'posted' },
 			{ _id: 'eb4', status: 'posted' },
+			{ _id: 'eb5', status: 'posted' },
+			{ _id: 'eb6', status: 'posted' },
 		);
 		await put(
 			BillParcelsModel,
-			// Parcels of order o1 on two posted bills, the second a later month's.
-			parcels('b1', 'eb1', '2026-12', [
-				{ orderId: 'o1', amountINR: 82.5 },
-				{ orderId: 'o1', amountINR: 17.5 },
-				{ orderId: 'o2', amountINR: 60 },
-				{ orderId: null, amountINR: 999 },
-			]),
-			parcels('b2', 'eb3', '2027-01', [
-				{ orderId: 'o1', amountINR: 40 },
-				{ orderId: 'o3', amountINR: 5 },
-			]),
-			// A bill not posted, one with no rows read yet, and a month before the orders shown.
-			parcels('b3', 'eb2', '2026-12', [{ orderId: 'o4', amountINR: 500 }]),
-			parcels('b4', 'eb4', '2026-12'),
-			parcels('b5', 'eb4', '2026-11', [{ orderId: 'o2', amountINR: 700 }]),
+			parcels('eb1', '2026-12'),
+			parcels('eb2', '2026-12'),
+			parcels('eb3', '2027-01'),
+			parcels('eb4', '2026-11'),
+			parcels('eb5', '2026-12', { listId: null }),
+			parcels('eb6', '2026-12', { mode: 'one_sum' }),
+		);
+		await put(
+			BillParcelRowModel,
+			// Parcels of order o1 on two posted bills, the second a later month's: ₹82.50 + ₹17.50 + ₹40.
+			billed('eb1', 'o1', 82.5),
+			billed('eb1', 'o1', 17.5),
+			billed('eb1', null, 999),
+			billed('eb3', 'o1', 40),
+			billed('eb3', 'o3', 5),
+			// A parcel picked by hand stands beside the list: ₹60 of order o2.
+			billed('eb1', 'o2', 60, { listId: null }),
+			// A bill not posted, a month before the orders shown, and a bill kept as one sum.
+			billed('eb2', 'o4', 500),
+			billed('eb4', 'o2', 700),
+			billed('eb6', 'o2', 800),
+			// Lists that don't count: one still being brought in, and one the bill has no list instead of.
+			billed('eb1', 'o4', 900, { listId: 'list_waiting' }),
+			billed('eb5', 'o4', 950),
+			// The list's amount couldn't be read: it is no amount, and no order of its own beside o1's.
+			billed('eb1', 'o1', 0, { amountPaise: null }),
 		);
 		expect(await insights.courierBilled(slice('2026-12-01', '2026-12-31'))).toEqual({ orders: 2, amount: 200 });
 		expect(await insights.courierBilled(slice('2026-12-01', '2026-12-31', { channel: 'counter' }))).toEqual({

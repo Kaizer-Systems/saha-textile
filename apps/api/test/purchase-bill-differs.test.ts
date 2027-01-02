@@ -102,7 +102,6 @@ const write = (lines: WriteLine[]): PurchaseEntryWrite =>
 	}) as PurchaseEntryWrite;
 
 const SETTINGS = {
-	booksClosedUpTo: null,
 	priceChangeWarnPct: 10,
 	marginFloorPct: 0,
 	stepRules: { checkByDifferentPerson: false, postByDifferentPerson: false, paymentByDifferentPerson: false },
@@ -161,7 +160,7 @@ function build(supplier: Record<string, unknown> = SUPPLIER) {
 		{ issue: async () => 'PE/26-27/000007' } as never,
 		{
 			findById: async (id: string) => ({ id, lifetimeUnitsReceived: 0, backInStockAt: null }),
-			save: async () => undefined,
+			addReceived: async () => undefined,
 		} as never,
 		builder,
 		support as never,

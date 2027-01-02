@@ -20,6 +20,8 @@ import { CustomValidators } from '@shared/validators/password-match';
 
 /** Owner lock: minimum 12 characters for storefront and admin alike. */
 const PASSWORD_MIN_LENGTH = 12;
+/** The longest password the API takes, a new one and the one in use alike. */
+const PASSWORD_MAX_LENGTH = 256;
 /** Owner lock: six-digit CSPRNG code, 10-minute expiry, five attempts. */
 const OTP_CODE_LENGTH = 6;
 
@@ -141,12 +143,21 @@ export class LoginMethods {
 				]),
 				// Mirrors the server policy so the failure is visible before a round trip. The
 				// server remains the authority — this validator is convenience only.
-				newPassword: new FormControl('', [Validators.minLength(PASSWORD_MIN_LENGTH)]),
+				newPassword: new FormControl('', [
+					Validators.minLength(PASSWORD_MIN_LENGTH),
+					Validators.maxLength(PASSWORD_MAX_LENGTH),
+				]),
 				confirmation: new FormControl(''),
 			},
 			{ validator: CustomValidators.MatchValidator('newPassword', 'confirmation') },
 		);
 		void this.load();
+	}
+
+	/** A password longer than the API takes: the line under its box says so in place of the shortest length. */
+	get passwordTooLong(): boolean {
+		const box = this.form.controls['newPassword'];
+		return box.touched && !!box.errors?.['maxlength'];
 	}
 
 	get passwordMatchError(): boolean {
@@ -218,7 +229,8 @@ export class LoginMethods {
 			return code.length === OTP_CODE_LENGTH ? { otpCode: code } : null;
 		}
 		const password = String(this.form.value.currentPassword ?? '');
-		return password.length > 0 ? { password } : null;
+		// No password is longer than the API takes, so a longer one is simply wrong and is never sent.
+		return password.length > 0 && password.length <= PASSWORD_MAX_LENGTH ? { password } : null;
 	}
 
 	async confirm(): Promise<void> {
@@ -232,7 +244,8 @@ export class LoginMethods {
 		if (action.kind === 'password') {
 			this.form.markAllAsTouched();
 			const newPassword = String(this.form.value.newPassword ?? '');
-			if (newPassword.length < PASSWORD_MIN_LENGTH || this.form.getError('mismatch')) return;
+			if (newPassword.length < PASSWORD_MIN_LENGTH || this.passwordTooLong || this.form.getError('mismatch'))
+				return;
 		}
 
 		this.busy.set(true);

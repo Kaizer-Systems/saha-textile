@@ -58,6 +58,8 @@ export const DateWhy = z.enum([
 	/** A plan can't start in the past. */
 	'before_now',
 	'beyond_horizon',
+	/** Further ahead than this one kind of day may lie, whatever the company plans: how far is on the limit (`ahead`). */
+	'beyond_own_limit',
 	/** What is entered a year at a time, once that year is known: further than the end of next year is a slip in typing. */
 	'beyond_next_year',
 	'under_age',
@@ -73,6 +75,10 @@ export const DateWhy = z.enum([
 	'not_ended',
 	/** A range longer than may be read at once. */
 	'too_long',
+	/** What covers a whole GST year ends on that year's last day alone. */
+	'not_year_end',
+	/** What is closed is closed a whole month at a time, so its day is a month's last. */
+	'not_month_end',
 ]);
 export type DateWhy = z.infer<typeof DateWhy>;
 
@@ -93,6 +99,8 @@ export const DateEvent = z.enum([
 	'cash_sheet',
 	/** The first day of the month whose tax a challan pays. */
 	'tax_month',
+	/** A customer deducted TDS from what they paid us. */
+	'deducted',
 	/** A customer's money was taken: the payment, or the card sales, that a payout pays. */
 	'taken',
 	/** The supplier's bill, by the day on it. */
@@ -105,6 +113,8 @@ export const DateEvent = z.enum([
 	'billed_month',
 	/** The day after the last day of what is filed or signed off: a return's month or quarter, a financial year. */
 	'period_over',
+	/** The return a correction puts right, or the correction before it, was filed. */
+	'return_filed',
 	/** The month before the one a GST return is for. */
 	'before_return',
 	/** An asset was put to use. */
@@ -169,6 +179,16 @@ export const DateEvent = z.enum([
 	'afterApprovedMonth',
 	/** The first day of the version of the payroll rules a holiday stands in. */
 	'rulesStart',
+	/** Money last went into the bank that another one now takes over from. */
+	'bank_money',
+	/** The bank was last changed. */
+	'bank_changed',
+	/** The day after the bank was last changed. */
+	'after_bank_changed',
+	/** The day after the last payment a machine or a QR code took at the place it leaves. */
+	'after_payment',
+	/** It last moved to another place. */
+	'moved',
 ]);
 export type DateEvent = z.infer<typeof DateEvent>;
 
@@ -222,6 +242,7 @@ export const BOOKS_DATE_FIELDS = [
 	'partyOpening.billDate',
 	'partyOpening.date',
 	'partyOpening.dueOn',
+	'openingStock.receivedOn',
 	'partyOpeningPayment.paidOn',
 	'bankTransfer.date',
 	'bankStatement.lineDate',
@@ -232,13 +253,22 @@ export const BOOKS_DATE_FIELDS = [
 	'cashSheet.depositDate',
 	'petty.billDate',
 	'expenseClaim.spentOn',
+	'tdsChallan.month',
 	'tdsChallan.paidOn',
+	'tdsReceivable.in26asOn',
+	'tdsFiling.filedOn',
 	'gstSetOff.paidOn',
 	'gstFiling.filedOn',
 	'gstOpening.lastPeriod',
 	'gstr2b.month',
+	'bookPeriod.month',
 	'yearClose.finalisedOn',
+	'gstRegistration.from',
+	'gstRegistration.lutValidTill',
 	'govCorrection.month',
+	'govCorrection.year',
+	'govCorrection.quarterYear',
+	'govCorrection.quarter',
 	'govCorrection.orderDate',
 	'govCorrection.appealOn',
 	'govCorrection.paidOn',
@@ -251,9 +281,16 @@ export const BOOKS_DATE_FIELDS = [
 	'depreciation.month',
 	'recurring.startOn',
 	'recurring.endOn',
+	'yearTurnover.financialYear',
 	'booksImport.startOn',
 	'booksView.asAt',
+	'booksView.month',
+	'purchaseDifference.billedOn',
 	'feeInvoiceList.month',
+	'inventory.booksClosedUpTo',
+	'gatewayBank.from',
+	'paymentMethod.bankFrom',
+	'paymentMethod.movesOn',
 	'stockReport.asOn',
 	'stockReport.month',
 	'ruleData.validFrom',
@@ -284,6 +321,8 @@ export const ORDER_PAPER_DATE_FIELDS = [
 	'shippingBill.date',
 	'refundUndo.cameBackOn',
 	'counterSummary.date',
+	/** The day written on a leaf of a paper invoice book, entered at the counter. */
+	'paperLeaf.day',
 ] as const;
 /** Stock moved between locations: when it is needed, its e-way bill's two times, and the carrier's money for lost pieces. */
 export const TRANSFER_DATE_FIELDS = [
@@ -312,6 +351,7 @@ export const PAY_CHANGE_DATE_FIELDS = ['payChange.from', 'payChange.joinedBefore
 export const PAYROLL_RULES_DATE_FIELDS = [
 	'payrollRules.from',
 	'payrollRules.wagesFrom',
+	'payrollRules.noticeDated',
 	'payrollRules.holiday',
 	'payrollRules.triedJoiningOn',
 ] as const;
@@ -377,8 +417,19 @@ export const COMMISSION_DATE_FIELDS = [
 	'commissionRule.soldOn',
 	'commissionRule.triedOn',
 ] as const;
-/** The company itself: the day its books start, the day a partners' deed is in force from, and a director's first day. */
-export const COMPANY_DATE_FIELDS = ['company.booksStartOn', 'company.deedFrom', 'company.directorSince'] as const;
+/**
+ * The company itself: the day its books start, the day a partners' deed is in force from, and a director's first day; and
+ * the day a name, an address or a number that papers carry changed: ours, a location's, a business's or an employee's.
+ */
+export const COMPANY_DATE_FIELDS = [
+	'company.booksStartOn',
+	'company.deedFrom',
+	'company.directorSince',
+	'company.detailsFrom',
+	'location.detailsFrom',
+	'business.detailsFrom',
+	'employee.detailsFrom',
+] as const;
 export const DATE_FIELD_IDS = [
 	...ORDER_DATE_FIELDS,
 	...SALE_EVENT_DATE_FIELDS,
@@ -406,6 +457,10 @@ export type DateFieldId = z.infer<typeof DateFieldId>;
 /** A day, a moment, a month or a year, as the field's grain writes it. */
 const DateValue = z.string().min(1).max(40);
 
+/** How far ahead of today a day may lie, by a rule of its own kind. */
+export const DateAhead = z.object({ count: z.number().int().positive(), unit: z.enum(['days', 'months']) });
+export type DateAhead = z.infer<typeof DateAhead>;
+
 /** The first or the last day that can be chosen, and the one reason it is. */
 export const DateLimit = z.object({
 	on: DateValue,
@@ -419,6 +474,8 @@ export const DateLimit = z.object({
 	stillFrom: DateValue.optional(),
 	/** `not_ended` only: a month or year opens on its own last day; left out, on the day after it. */
 	onLastDay: z.boolean().optional(),
+	/** `beyond_own_limit` only: how far ahead it is, for the calendar's line. */
+	ahead: DateAhead.optional(),
 });
 export type DateLimit = z.infer<typeof DateLimit>;
 
@@ -450,6 +507,8 @@ export const DateBounds = z.object({
 	last: DateLimit.nullable(),
 	shut: z.array(DateStretch),
 	posts: z.array(DatePosting),
+	/** A day before this one is taken with a reason: a claim older than the claim limit, entered for somebody else. */
+	needsReason: z.object({ before: DateValue, days: z.number().int() }).optional(),
 });
 export type DateBounds = z.infer<typeof DateBounds>;
 

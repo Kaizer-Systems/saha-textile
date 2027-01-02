@@ -40,7 +40,9 @@ export function reasonText({ why, on, event, about = on }: DateReason, say: Say)
 		year: yearText(about, on),
 		event: event ? say(`date_event_${event}`) : '',
 	};
-	return wordsOr(say, `date_why_${why}`, params, () => dateText(on));
+	// A start that is something that happened is named as any other thing a day follows.
+	const words = why === 'before_start' && event ? 'before_event' : why;
+	return wordsOr(say, `date_why_${words}`, params, () => dateText(on));
 }
 
 /** "No day can be chosen now: April 2026 is locked." */
@@ -92,6 +94,8 @@ export function limitsLine(
 	const opened = firstOpenDay(bounds);
 	const first = opened?.limit ?? bounds.first;
 	const from = (limit: DateLimit) => {
+		// Where only a month's last day counts, the days before the first one are not shut by anything.
+		if (opened?.reason.why === 'not_month_end') return say('date_from_not_month_end');
 		if (opened) return say('date_from_shut', { reason: reasonText(opened.reason, say) });
 		return limit.event
 			? say(`date_event_${limit.event}`)
@@ -109,11 +113,15 @@ export function limitsLine(
 	};
 	const day = (limit: DateLimit) => dateText(dayOf(limit.on));
 	const is = (reason: string) => say('date_line_is', { reason });
-	const horizon = () => say('date_line_horizon', { months: String(view.horizonMonths) });
+	/** How far ahead the last day is: the company's plans, or a limit of the field's own. */
+	const reach = ({ why, ahead }: DateLimit): string | null => {
+		if (ahead) return say(`date_line_ahead_${ahead.unit}`, { count: String(ahead.count) });
+		return why === 'beyond_horizon' ? say('date_line_horizon', { months: String(view.horizonMonths) }) : null;
+	};
 	if (first && last) {
 		const plan = { before_now: 'date_line_from_now', before_start: 'date_line_from_start' } as const;
-		if (last.why === 'beyond_horizon' && first.why in plan)
-			return { strong: say(plan[first.why as keyof typeof plan], { last: day(last) }), rest: horizon() };
+		const rest = first.why in plan ? reach(last) : null;
+		if (rest) return { strong: say(plan[first.why as keyof typeof plan], { last: day(last) }), rest };
 		return {
 			strong: `${spanText(dayOf(first.on), dayOf(last.on))}:`,
 			rest: say('date_line_between', { from: from(first), to: to(last) }),

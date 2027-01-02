@@ -9,13 +9,14 @@ import { gstStateName } from '@saha-textile/core-domain/company';
 import { todayInIndia } from '@saha-textile/core-domain/days';
 import { selfInvoiceTax } from '@saha-textile/core-domain/self-invoice';
 import { injectQuery } from '@tanstack/angular-query-experimental';
-import { Select2, type Select2Data, type Select2UpdateEvent } from 'ng-select2-component';
-import { firstValueFrom, map } from 'rxjs';
+import { Select2, type Select2Data, Select2OptionDirective, type Select2UpdateEvent } from 'ng-select2-component';
+import { firstValueFrom, map, type Observable } from 'rxjs';
 
 import { SELF_INVOICE_KEYS, SelfInvoicesGateway } from '@core/accounts/self-invoices.gateway';
 import { SELF_INVOICE, purchaseRefusal } from '@core/purchasing/purchase-refusal';
 import { apiIssueParams, apiIssues, shortDate } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
+import { askAgain, openedByQuery } from '@core/state/opened-record';
 import { NotificationService } from '@data-access/services/notification.service';
 import { monthLabel } from '@features/payroll/payroll-format';
 import { parseRupees } from '@features/purchasing/shared/payment-popup';
@@ -24,6 +25,8 @@ import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { ActsAtDirective } from '@shared/directives/acts-at.directive';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { DateBox } from '@shared/ui/date-box/date-box';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
+import { RecordMissing } from '@shared/ui/record-missing/record-missing';
 import { injectLocationReach } from '@shared/util/location-reach';
 
 import { rupees } from './ledger-helpers';
@@ -46,7 +49,18 @@ const daysFrom = (from: string, to: string) =>
  */
 @Component({
 	selector: 'app-self-invoice-form',
-	imports: [ActsAtDirective, DateBox, NumberDirective, PageWrapper, Select2, TranslocoModule, FormsModule],
+	imports: [
+		ActsAtDirective,
+		DateBox,
+		NumberDirective,
+		PageWrapper,
+		ReadFailed,
+		RecordMissing,
+		Select2,
+		Select2OptionDirective,
+		TranslocoModule,
+		FormsModule,
+	],
 	templateUrl: './self-invoice-form.html',
 })
 export class SelfInvoiceFormPage {
@@ -91,7 +105,10 @@ export class SelfInvoiceFormPage {
 		queryKey: SELF_INVOICE_KEYS.one(this.id()),
 		queryFn: () => firstValueFrom(this.gateway.get(this.id())),
 		enabled: !!this.id(),
+		retry: askAgain,
 	}));
+	/** The draft in the address: what is typed before it is read would be saved, or issued, in its place. */
+	readonly opened = openedByQuery(() => !!this.id(), this.draft);
 	readonly options = injectQuery(() => ({
 		queryKey: SELF_INVOICE_KEYS.form(this.receivedOn(), this.locationId()),
 		queryFn: () => firstValueFrom(this.gateway.form(this.receivedOn(), this.locationId())),
@@ -149,6 +166,7 @@ export class SelfInvoiceFormPage {
 	readonly ready = computed(
 		() =>
 			this.canPost() &&
+			!this.opened.waiting() &&
 			!this.busy() &&
 			!!this.locationId() &&
 			!!this.supplier() &&
@@ -211,33 +229,53 @@ export class SelfInvoiceFormPage {
 	}
 
 	/**
-	 * Issues the draft. When another self-invoice of the same supplier, rule and month is already issued, the pop-up
-	 * names it and asks why this is a supply of its own; the reason goes with the issue. Null when it was closed: the
-	 * draft stays saved, not issued.
+	 * Issues it. When another self-invoice of the same supplier, rule and month is already issued, the pop-up names it and
+	 * asks why this is a supply of its own; the reason goes with the issue. Null when it was closed: nothing is issued.
 	 */
-	private async issueOrSayWhy(saved: SelfInvoice): Promise<SelfInvoice | null> {
+	private async issueOrSayWhy(
+		supply: { supplier: string; what: string; month: string },
+		issue: (sameMonthReason?: string) => Observable<SelfInvoice>,
+	): Promise<SelfInvoice | null> {
 		try {
-			return await firstValueFrom(this.gateway.issue(saved.id, saved.version));
+			return await firstValueFrom(issue());
 		} catch (error) {
 			if (apiIssues(error)[0]?.code !== 'self_invoice_same_month') throw error;
 			return (await askReason(this.modals, {
 				title: 'si_same_title',
 				body: 'si_same_body',
 				params: {
+					...supply,
 					number: apiIssueParams(error)['number'],
-					supplier: saved.supplierName,
-					what: saved.rule.name,
-					month: monthLabel(saved.forMonth, this.transloco.getActiveLang()),
+					month: monthLabel(supply.month, this.transloco.getActiveLang()),
 				},
 				label: 'reason',
 				help: 'si_same_help',
 				confirm: 'si_same_confirm',
 				act: (reason) =>
-					firstValueFrom(this.gateway.issue(saved.id, saved.version, reason)).catch((again: unknown) => {
+					firstValueFrom(issue(reason)).catch((again: unknown) => {
 						throw { error: { message: this.problem(again) } };
 					}),
 			})) as SelfInvoice | null;
 		}
+	}
+
+	private async issueDraft(): Promise<SelfInvoice | null> {
+		const { id, version, supplierName, rule, forMonth } = await this.persist();
+		return this.issueOrSayWhy({ supplier: supplierName, what: rule.name, month: forMonth }, (reason) =>
+			this.gateway.issue(id, version, reason),
+		);
+	}
+
+	private issueNew(): Promise<SelfInvoice | null> {
+		const write = this.write();
+		const supply = {
+			supplier: this.supplier()?.name ?? '',
+			what: this.choice()?.name ?? '',
+			month: write.forMonth,
+		};
+		return this.issueOrSayWhy(supply, (sameMonthReason) =>
+			this.gateway.createIssued(sameMonthReason ? { ...write, sameMonthReason } : write),
+		);
 	}
 
 	save(): Promise<void> {
@@ -248,14 +286,11 @@ export class SelfInvoiceFormPage {
 		});
 	}
 
+	/** A draft opened again is saved, then issued. A new one is made and issued in one step: refused, it leaves no draft. */
 	issue(): Promise<void> {
 		return this.run(async () => {
-			const saved = await this.persist();
-			const issued = await this.issueOrSayWhy(saved);
-			if (!issued) {
-				if (!this.id()) await this.router.navigate(['/accounts/self-invoices', saved.id, 'edit']);
-				return;
-			}
+			const issued = await (this.id() ? this.issueDraft() : this.issueNew());
+			if (!issued) return;
 			this.notifier.showSuccess(this.transloco.translate('si_issued', { number: issued.number }));
 			await this.router.navigate(['/accounts/self-invoices', issued.id]);
 		});

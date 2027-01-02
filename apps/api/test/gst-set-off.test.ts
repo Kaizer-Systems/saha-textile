@@ -105,7 +105,7 @@ function build(options: { draft?: GstReturnDraft; locations?: unknown[]; saveFai
 		ensureRoleLedger: vi.fn(async (role: string) => `led_${role}`),
 	};
 	const drafts = {
-		save: vi.fn(async (next: GstReturnDraft, expectedVersion: number) => {
+		save: vi.fn(async (next: GstReturnDraft, expectedVersion: number, _context: unknown) => {
 			if (options.saveFails !== undefined) throw options.saveFails;
 			return { ...next, version: expectedVersion + 1 };
 		}),
@@ -142,6 +142,8 @@ describe('posting a GSTR-3B’s set-off and challan (Q7)', () => {
 				narration: `GST set-off, GSTR-3B 2026-11 · ${GSTIN} (s.49, rule 88A)`,
 				source: { type: 'gstSetOff', id: 'gsr_3b', number: null },
 				idempotencyKey: 'gstSetOff:gsr_3b',
+				// One day was typed for both entries: the challan's says it.
+				stamp: null,
 				mayPostWhenClosed: false,
 				lines: [
 					{ ledger: { role: 'output_cgst' }, locationId: 'loc_bar', debitPaise: 900 },
@@ -161,6 +163,7 @@ describe('posting a GSTR-3B’s set-off and challan (Q7)', () => {
 				narration: `GST challan CPIN26120001 (PMT-06), GSTR-3B 2026-11 · ${GSTIN}`,
 				source: { type: 'gstChallan', id: 'gsr_3b', number: 'CPIN26120001' },
 				idempotencyKey: 'gstChallan:gsr_3b',
+				stamp: { date: '2026-12-18', keyedLate: 0, kind: 'money' },
 				mayPostWhenClosed: false,
 				lines: [
 					{ ledger: { role: 'output_cgst' }, locationId: 'loc_bar', debitPaise: 1_600 },
@@ -172,7 +175,10 @@ describe('posting a GSTR-3B’s set-off and challan (Q7)', () => {
 			{ session: 'tx' },
 			'adm_ca',
 		]);
-		expect(drafts.save).toHaveBeenCalledWith(expect.objectContaining({ status: 'approved' }), 3);
+		// The draft is saved in the step of the entries.
+		expect(drafts.save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ status: 'approved' }), 3, {
+			session: 'tx',
+		});
 		expect(saved).toMatchObject({
 			status: 'approved',
 			arn: null,
@@ -201,7 +207,10 @@ describe('posting a GSTR-3B’s set-off and challan (Q7)', () => {
 		const creditOnly = build({ draft: draft({ setOff: setOffOf(heads(0, 500, 500), heads(0, 900, 900)) }) });
 		const journalOnly = await creditOnly.service.post('gsr_3b', write(), undefined);
 		expect(creditOnly.ledger.post).toHaveBeenCalledTimes(1);
-		expect(creditOnly.ledger.post.mock.calls[0]?.[0]).toMatchObject({ kind: 'journal' });
+		expect(creditOnly.ledger.post.mock.calls[0]?.[0]).toMatchObject({
+			kind: 'journal',
+			stamp: { date: '2026-12-18', keyedLate: 0, kind: 'money' },
+		});
 		expect(creditOnly.ledger.post.mock.calls[0]?.[2]).toBeNull();
 		expect(journalOnly).toMatchObject({
 			setOffVoucherId: 'jv_1',

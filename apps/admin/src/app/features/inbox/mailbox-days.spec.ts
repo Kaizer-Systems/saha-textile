@@ -6,15 +6,15 @@ import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-exper
 import { of, throwError } from 'rxjs';
 import { expect, it, vi } from 'vitest';
 
-import { dayLimits, pickDay, refusedDay, saidBy, writeInto } from '@core/date-rules/day-limits.testing';
+import { dayLimits, pickRange, rangeSaid, refusedDay } from '@core/date-rules/day-limits.testing';
 import { MailboxGateway } from '@core/mailboxes/mailbox.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
-import { DateBox } from '@shared/ui/date-box/date-box';
+import { RangeBox } from '@shared/ui/range-box/range-box';
 
 import { MailboxSettingsPanel } from './mailbox-settings';
 import en from '../../../../public/assets/i18n/en.json';
 
-import type { MailboxVacation } from '@saha-textile/contracts';
+import type { MailboxVacation, MailboxVacationWrite } from '@saha-textile/contracts';
 
 /** The first and last day of a mailbox's automatic reply (date rules, Part 9). */
 
@@ -41,7 +41,7 @@ async function open(vacation: MailboxVacation) {
 		mailboxSettings: vi.fn(() =>
 			of({ filters: [], vacation, signature: { address: 'care@shop.test', html: '', editable: false } }),
 		),
-		saveVacation: vi.fn((_mailbox: string, reply: MailboxVacation) => of(reply)),
+		saveVacation: vi.fn((_mailbox: string, { asRead: _read, ...reply }: MailboxVacationWrite) => of(reply)),
 	};
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
@@ -63,7 +63,7 @@ async function open(vacation: MailboxVacation) {
 		],
 	});
 	TestBed.overrideComponent(MailboxSettingsPanel, {
-		set: { imports: [TranslocoTestingModule, DateBox], schemas: [NO_ERRORS_SCHEMA] },
+		set: { imports: [TranslocoTestingModule, RangeBox], schemas: [NO_ERRORS_SCHEMA] },
 	});
 	const fixture = TestBed.createComponent(MailboxSettingsPanel);
 	fixture.componentRef.setInput('mailboxId', 'mbx-care');
@@ -79,9 +79,9 @@ async function open(vacation: MailboxVacation) {
 	};
 	await shown();
 	const el = fixture.nativeElement as HTMLElement;
-	const box = (end: 'first' | 'last') => el.querySelector(`#inbox_vacation_${end}`) as HTMLInputElement;
-	const pick = async (end: 'first' | 'last', day: string) => {
-		pickDay(box(end), day);
+	const box = () => el.querySelector('#inbox_vacation_days') as HTMLElement;
+	const pick = async (from: string, to = '') => {
+		pickRange(box(), from, to);
 		await shown();
 	};
 	const turn = async (on: boolean) => {
@@ -95,40 +95,40 @@ async function open(vacation: MailboxVacation) {
 	return { gateway, box, pick, turn, save, said: () => el.querySelector('.alert-warning')?.textContent?.trim() };
 }
 
-it('a reply switched on has picked days that work: a last day still to come, after the first', async () => {
+it('a reply switched on has picked days that work: from today on, the last not before the first', async () => {
 	const { gateway, box, pick, turn, save } = await open(REPLY);
-	expect([box('first').type, box('first').readOnly]).toEqual(['text', true]);
-	writeInto(box('last'), '2099-01-01');
-	await pick('last', '2026-12-25');
+	expect([box().tagName, rangeSaid(box())]).toEqual([
+		'A',
+		{ days: 'Start date → End date', times: [], why: undefined },
+	]);
+	await pick('2026-12-20', '2026-12-25');
 	// While it is off nobody is answered, so its days may be anything.
-	expect(saidBy(box('last')).why).toBeUndefined();
+	expect(rangeSaid(box()).why).toBeUndefined();
 	await turn(true);
-	expect(saidBy(box('last')).why).toContain('Last day 25 Dec 2026 has already passed.');
+	expect(rangeSaid(box()).why).toContain('First day 20 Dec 2026 has already passed.');
 	await save();
 	expect(gateway.saveVacation).not.toHaveBeenCalled();
-	await pick('first', '2026-12-31');
-	await pick('last', '2026-12-30');
-	expect(saidBy(box('last')).why).toContain('Last day 30 Dec 2026 is not after the start (31 Dec 2026).');
-	await pick('last', '2026-12-31');
-	expect(saidBy(box('last')).why).toBeUndefined();
+	await pick('2026-12-31', '2026-12-30');
+	expect(rangeSaid(box()).why).toContain('First day 31 Dec 2026 is not before the end (30 Dec 2026).');
+	await pick('2026-12-31', '2026-12-31');
+	expect(rangeSaid(box()).why).toBeUndefined();
 	await save();
 	expect(gateway.saveVacation).toHaveBeenCalledWith('mbx-care', {
 		...REPLY,
 		enabled: true,
 		startTime: '2026-12-30T18:30:00.000Z',
 		endTime: '2026-12-31T18:30:00.000Z',
+		asRead: REPLY,
 	});
 });
 
 it('one that is on keeps the days it is on with, and can always be switched off', async () => {
 	const { gateway, box, pick, turn, save } = await open(ON);
-	expect([saidBy(box('first')), saidBy(box('last'))]).toEqual([
-		{ day: 'Sun, 20 Dec 2026', why: undefined },
-		{ day: 'Mon, 28 Dec 2026', why: undefined },
-	]);
+	expect(rangeSaid(box())).toEqual({ days: '20 Dec – 28 Dec 2026', times: [], why: undefined });
 	await save();
-	expect(gateway.saveVacation).toHaveBeenLastCalledWith('mbx-care', ON);
-	await pick('last', '2026-12-24');
+	expect(gateway.saveVacation).toHaveBeenLastCalledWith('mbx-care', { ...ON, asRead: ON });
+	await pick('2026-12-20', '2026-12-24');
+	expect(rangeSaid(box()).why).toContain('Last day 24 Dec 2026 has already passed.');
 	await save();
 	expect(gateway.saveVacation).toHaveBeenCalledTimes(1);
 	await turn(false);
@@ -137,6 +137,7 @@ it('one that is on keeps the days it is on with, and can always be switched off'
 		...ON,
 		enabled: false,
 		endTime: '2026-12-24T18:30:00.000Z',
+		asRead: ON,
 	});
 });
 

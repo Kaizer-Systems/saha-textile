@@ -790,6 +790,56 @@ describe('the Media page: the last cases', () => {
 		expect(page.chosenCount()).toBe(0);
 	});
 
+	describe('restoring a file whose folder lies inside one in Trash (A19)', () => {
+		const trash = {
+			params: { view: 'trash' },
+			browse: { folder: null, folders: [folder('fld_top', { name: 'Sarees', location: '' })], files: [] },
+		};
+		const tree = (...rows: [id: string, parentId: string | null, name: string][]) => ({
+			tree: vi.fn(() =>
+				of({ folders: rows.map(([id, parentId, name]) => ({ id, parentId, name, files: 1, bytes: 1 })) }),
+			),
+		});
+		const item = { type: 'file' as const, id: 'med_1', name: 'red.jpg', folderId: 'fld_red' };
+
+		it('asks where it should go, and names the way to its folder', async () => {
+			const { page, gateway } = setup({
+				...trash,
+				answers: [new Error('closed')],
+				gateway: tree(['fld_red', 'fld_silk', 'Red'], ['fld_silk', 'fld_top', 'Silk']),
+			});
+			await loaded(page);
+			await page.restoreItem(item);
+			expect(page.ask()).toMatchObject({ kind: 'restore', folderName: 'Sarees › Silk › Red' });
+			expect(gateway.restore).not.toHaveBeenCalled();
+		});
+
+		it('asks nothing when no folder above it is in Trash, one is gone, or two hold each other', async () => {
+			for (const rows of [
+				tree(['fld_red', 'fld_silk', 'Red'], ['fld_silk', null, 'Silk']),
+				tree(['fld_red', 'fld_gone', 'Red']),
+				tree(['fld_red', 'fld_silk', 'Red'], ['fld_silk', 'fld_red', 'Silk']),
+			]) {
+				const { page, gateway, modals } = setup({ ...trash, gateway: rows });
+				await loaded(page);
+				await page.restoreItem(item);
+				expect(modals.open).not.toHaveBeenCalled();
+				expect(gateway.restore).toHaveBeenCalledWith({
+					fileIds: ['med_1'],
+					folderIds: [],
+					whenFolderGone: 'restore_folder',
+				});
+			}
+		});
+
+		it('leaves the folders to the API while neither the list nor the tree is there', async () => {
+			const { page, gateway, modals } = setup({ params: { view: 'trash' }, browse: 'never', tree: 'never' });
+			await page.restoreItem(item);
+			expect(modals.open).not.toHaveBeenCalled();
+			expect(gateway.restore).toHaveBeenCalledTimes(1);
+		});
+	});
+
 	describe('Move to Trash (A25, A26)', () => {
 		it('from Clean up; nothing picked does nothing; a failed check stops', async () => {
 			const { page, gateway, notifications } = setup({
@@ -833,6 +883,25 @@ describe('the Media page: the last cases', () => {
 			});
 			expect(notifications.showError).toHaveBeenCalledWith(expect.stringContaining('fm_kept_in_use'));
 			expect(toastr.success).not.toHaveBeenCalled();
+		});
+
+		it('sends upper folders first, so what lies in a folder goes with it and not in a part before it', async () => {
+			const inner = Array.from({ length: 50 }, (_, at) =>
+				folder(`fld_in${at}`, { ancestors: ['fld_b', 'fld_top'] }),
+			);
+			const { page, gateway } = setup({
+				answers: [true],
+				browse: { folders: [...inner, folder('fld_top')], files: [] },
+			});
+			await ready(page);
+			pickOnly(page, [...inner.map((row) => row.id), 'fld_top'], []);
+			await page.trashChosen(false);
+			const parts = (gateway.trash.mock.calls as unknown as [{ folderIds: string[] }][]).map(
+				([part]) => part.folderIds,
+			);
+			expect(parts.map((part) => part.length)).toEqual([50, 1]);
+			expect(parts[0]?.slice(0, 2)).toEqual(['fld_top', 'fld_in0']);
+			expect(parts[1]).toEqual(['fld_in49']);
 		});
 
 		it('a failure moves nothing and clears no picks', async () => {
@@ -943,10 +1012,11 @@ describe('the Media page: the last cases', () => {
 		});
 
 		it('Empty Trash: nothing there, the question closed, and a failure', async () => {
-			const empty = setup({ params: { view: 'trash' }, browse: { folders: [], files: [] } });
+			const empty = setup({ params: { view: 'trash' }, browse: { folders: [], files: [], total: 0 } });
 			await loaded(empty.page);
 			await empty.page.emptyTrash();
 			expect(empty.modals.open).not.toHaveBeenCalled();
+			expect(empty.notifications.showError).not.toHaveBeenCalled();
 			const closed = setup({ params: { view: 'trash' }, answers: [new Error('closed')] });
 			await loaded(closed.page);
 			await closed.page.emptyTrash();
@@ -960,6 +1030,51 @@ describe('the Media page: the last cases', () => {
 			await failing.page.emptyTrash();
 			expect(failing.notifications.showSuccess).not.toHaveBeenCalled();
 			expect(failing.notifications.showError).toHaveBeenCalledWith('fm_action_failed');
+		});
+
+		it('says what went, and what stayed because something uses it', async () => {
+			const used = (id: string) => ({
+				id,
+				name: `${id}.jpg`,
+				usedOn: ['page · Home'],
+				bytes: 1,
+				thumbnailUrl: null,
+			});
+			const says = async (answer: object, press: 'deleteItem' | 'emptyTrash') => {
+				const { page, notifications } = setup({
+					params: { view: 'trash' },
+					answers: [true],
+					gateway: { deleteForever: vi.fn(() => of({ undoId: null, ...answer })) },
+				});
+				await loaded(page);
+				await (press === 'emptyTrash'
+					? page.emptyTrash()
+					: page.deleteItem({ type: 'file', id: 'med_1' } as never));
+				return [notifications.showSuccess.mock.calls.flat(), notifications.showError.mock.calls.flat()];
+			};
+			for (const press of ['deleteItem', 'emptyTrash'] as const) {
+				expect(await says({ done: 1, inUse: [] }, press)).toEqual([['fm_deleted_for_good'], []]);
+				expect(await says({ done: 0, inUse: [used('med_1')] }, press)).toEqual([
+					[],
+					['fm_kept_in_use_other {"count":"1"}'],
+				]);
+				expect(await says({ done: 2, inUse: [used('med_1'), used('med_2')] }, press)).toEqual([
+					['fm_deleted_for_good'],
+					['fm_kept_in_use_other {"count":"2"}'],
+				]);
+			}
+		});
+
+		it('says only that it failed when a delete is refused', async () => {
+			const { page, notifications } = setup({
+				params: { view: 'trash' },
+				answers: [true],
+				gateway: { deleteForever: vi.fn(() => throwError(() => new Error('down'))) },
+			});
+			await loaded(page);
+			await page.deleteItem({ type: 'file', id: 'med_1' } as never);
+			expect(notifications.showSuccess).not.toHaveBeenCalled();
+			expect(notifications.showError).toHaveBeenCalledTimes(1);
 		});
 
 		it('asks nothing without its popup, so nothing is deleted', async () => {

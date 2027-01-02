@@ -25,14 +25,15 @@ export class FaqService {
 					scope: FaqScope;
 					categoryIds: string[];
 					productIds: string[];
+					updatedAt?: string;
 				}>;
 				total: number;
 			}>(`${environment.apiUrl}/admin/catalog/faq`, { params: payload, withCredentials: true })
 			.pipe(
 				map((page) => ({
-					data: page.items.map((row, index) => ({
-						id: index + 1,
-						faqId: row.id,
+					data: page.items.map((row) => ({
+						// The question's own id, never its place in the list: that moves when another one is added or deleted.
+						id: row.id,
 						title: row.question.en,
 						description: row.answer.en,
 						titleBn: row.question.bn ?? '',
@@ -42,14 +43,17 @@ export class FaqService {
 						scope: row.scope,
 						categoryIds: row.categoryIds,
 						productIds: row.productIds,
+						updatedAt: row.updatedAt,
 					})),
 					total: page.total,
 				})),
 			);
 	}
 
+	/** Adds an entry, or saves one (`id`) over the copy it was made from (`updatedAt`). */
 	save(row: {
-		faqId?: string;
+		id?: string;
+		updatedAt?: string;
 		title: string;
 		description: string;
 		titleBn?: string;
@@ -59,10 +63,11 @@ export class FaqService {
 		categoryIds?: string[];
 		productIds?: string[];
 	}) {
+		const faqs = `${environment.apiUrl}/admin/catalog/faq`;
 		return this.http.post(
-			`${environment.apiUrl}/admin/catalog/faq`,
+			row.id ? `${faqs}/${encodeURIComponent(row.id)}` : faqs,
 			{
-				id: row.faqId,
+				...(row.id ? { expectedUpdatedAt: row.updatedAt ?? null } : {}),
 				question: { en: row.title, bn: row.titleBn || undefined },
 				answer: { en: row.description, bn: row.descriptionBn || undefined },
 				scope: row.scope ?? 'global',
@@ -74,8 +79,8 @@ export class FaqService {
 		);
 	}
 
-	remove(faqId: string | undefined) {
-		return this.http.delete(`${environment.apiUrl}/admin/catalog/faq/${encodeURIComponent(faqId ?? '')}`, {
+	remove(id: string) {
+		return this.http.delete(`${environment.apiUrl}/admin/catalog/faq/${encodeURIComponent(id)}`, {
 			withCredentials: true,
 		});
 	}

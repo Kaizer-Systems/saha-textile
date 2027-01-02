@@ -7,16 +7,16 @@ import { Select2 } from 'ng-select2-component';
 import { of, throwError } from 'rxjs';
 import { expect, it, vi } from 'vitest';
 
-import { dayLimits, pickDay, refusedDay, saidBy, writeInto } from '@core/date-rules/day-limits.testing';
+import { dayLimits, pickRange, rangeSaid, refusedDay } from '@core/date-rules/day-limits.testing';
 import { ContentBlocksGateway } from '@core/media/content-blocks.gateway';
 import { MediaGateway } from '@core/media/media.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
-import { DateBox } from '@shared/ui/date-box/date-box';
+import { RangeBox } from '@shared/ui/range-box/range-box';
 
 import { BannerSlotForm } from './banner-slot-form';
 import en from '../../../../../public/assets/i18n/en.json';
 
-/** When a banner shows (date rules, Part 9): picked, from now on, the end after the start. */
+/** When a banner shows (date rules, Part 9): picked, from now on, the end after the start, in one box. */
 
 const TODAY = '2026-12-26';
 const banner = {
@@ -54,7 +54,7 @@ async function open(existing: object | null) {
 	});
 	TestBed.overrideComponent(BannerSlotForm, {
 		set: {
-			imports: [TranslocoTestingModule, ReactiveFormsModule, Select2, DateBox],
+			imports: [TranslocoTestingModule, ReactiveFormsModule, Select2, RangeBox],
 			schemas: [NO_ERRORS_SCHEMA],
 		},
 	});
@@ -67,24 +67,18 @@ async function open(existing: object | null) {
 		fixture.detectChanges();
 	};
 	await shown();
-	const box = (end: 'starts' | 'ends') =>
-		(fixture.nativeElement as HTMLElement).querySelector(`#main_${end}`) as HTMLInputElement;
-	const pick = async (end: 'starts' | 'ends', at: string) => {
-		pickDay(box(end), at);
+	const box = () => (fixture.nativeElement as HTMLElement).querySelector('#main_days') as HTMLElement;
+	const pick = async (from: string, to = '') => {
+		pickRange(box(), from, to);
 		await shown();
 	};
-	return { form: fixture.componentInstance, gateway, notifier, box, pick, shown };
+	return { form: fixture.componentInstance, gateway, notifier, box, pick };
 }
 
-it('keeps the days it was saved with, to the second, and a day written into the page changes nothing', async () => {
-	const { form, gateway, box, shown } = await open(banner);
-	expect(saidBy(box('starts'))).toEqual({ day: 'Sun, 1 Nov 2026 · 12:00 am', why: undefined });
-	expect(saidBy(box('ends'))).toEqual({ day: 'Thu, 31 Dec 2026 · 11:59 pm', why: undefined });
-	for (const end of ['starts', 'ends'] as const) {
-		expect([box(end).type, box(end).readOnly]).toEqual(['text', true]);
-		writeInto(box(end), '2099-01-01T00:00');
-	}
-	await shown();
+it('keeps the days it was saved with, to the second', async () => {
+	const { form, gateway, box } = await open(banner);
+	expect(rangeSaid(box())).toEqual({ days: '1 Nov – 31 Dec 2026', times: ['00:00', '23:59'], why: undefined });
+	expect(box().tagName).toBe('A');
 	await form.save();
 	expect(gateway.save.mock.lastCall?.[0]).toMatchObject({ startsAt: banner.startsAt, endsAt: banner.endsAt });
 });
@@ -92,15 +86,16 @@ it('keeps the days it was saved with, to the second, and a day written into the 
 it('shows from now on and ends after its start, or it isn’t sent', async () => {
 	const { form, gateway, box, pick } = await open(null);
 	form.form.patchValue({ desktop: 'd1' });
-	await pick('starts', '2026-12-01T00:00');
-	expect(saidBy(box('starts')).why).toContain('Show from 1 Dec 2026, 12:00 am has already passed.');
+	expect(form.form.dirty).toBe(false);
+	await pick('2026-12-01T00:00', '2027-01-31T23:59');
+	expect(form.form.dirty).toBe(true);
+	expect(rangeSaid(box()).why).toContain('Show from 1 Dec 2026, 12:00 am has already passed.');
 	await form.save();
-	await pick('starts', '2027-01-01T00:00');
-	await pick('ends', '2026-12-31T23:59');
-	expect(saidBy(box('ends')).why).toContain('Show until 31 Dec 2026, 11:59 pm is not after the start');
+	await pick('2027-01-01T00:00', '2026-12-31T23:59');
+	expect(rangeSaid(box()).why).toContain('Show from 1 Jan 2027, 12:00 am is not before the end');
 	await form.save();
 	expect(gateway.save).not.toHaveBeenCalled();
-	await pick('ends', '2027-01-31T23:59');
+	await pick('2027-01-01T00:00', '2027-01-31T23:59');
 	await form.save();
 	expect(gateway.save.mock.lastCall?.[0]).toMatchObject({
 		startsAt: '2026-12-31T18:30:00.000Z',

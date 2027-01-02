@@ -3,6 +3,7 @@ import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { money } from '@core/orders/order-format';
@@ -34,7 +35,7 @@ export type SendRoute = 'challan' | 'cgst_sgst' | 'igst' | 'sender_unregistered'
 @Component({
 	selector: 'app-request-popup',
 	templateUrl: './request-popup.html',
-	imports: [DateBox, NumberDirective, TranslocoModule, FormsModule],
+	imports: [DateBox, NumberDirective, TranslocoModule, FormsModule, Select2, Select2OptionDirective],
 })
 export class RequestPopup {
 	readonly modal = inject(NgbActiveModal);
@@ -131,7 +132,9 @@ export class RequestPopup {
 	}
 
 	text(quantity: number): string {
-		return quantityText(quantity, this.item()?.soldBy ?? 'piece');
+		return quantityText(quantity, this.item()?.soldBy ?? 'piece', (key, params) =>
+			this.transloco.translate(key, params),
+		);
 	}
 
 	async send(): Promise<void> {

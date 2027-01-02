@@ -181,6 +181,8 @@ export type CartViewLine = z.infer<typeof CartViewLine>;
 /** The shopper's cart. `id` is null until something is added. */
 export const CartView = z.object({
 	id: Id.nullable(),
+	/** A signed-in customer's bag, not a guest's: a browser that keeps a copy of it drops it when their session is over. */
+	ofAccount: z.boolean().optional(),
 	currency: z.string().length(3),
 	lines: z.array(CartViewLine),
 	subtotalINR: money,

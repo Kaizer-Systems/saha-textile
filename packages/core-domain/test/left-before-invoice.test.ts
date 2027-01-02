@@ -14,6 +14,7 @@ describe('a parcel that left before its invoice', () => {
 		// The third saree went in another parcel: its 47.62 is not this one's.
 		expect(leftBeforeInvoice(parcel, [invoice('INV/7', '2026-05-07', [line('a'), line('b'), line('c')])])).toEqual({
 			invoices: 'INV/7 (2026-05-07)',
+			later: [{ number: 'INV/7', date: '2026-05-07' }],
 			taxINR: 95.24,
 		});
 	});
@@ -25,7 +26,14 @@ describe('a parcel that left before its invoice', () => {
 				invoice('INV/6', '2026-05-06', [line('a')]),
 				invoice('INV/7', '2026-05-07', [line('b', { cgstINR: 0, sgstINR: 0, igstINR: 47.62 })]),
 			]),
-		).toEqual({ invoices: 'INV/6 (2026-05-06), INV/7 (2026-05-07)', taxINR: 95.24 });
+		).toEqual({
+			invoices: 'INV/6 (2026-05-06), INV/7 (2026-05-07)',
+			later: [
+				{ number: 'INV/6', date: '2026-05-06' },
+				{ number: 'INV/7', date: '2026-05-07' },
+			],
+			taxINR: 95.24,
+		});
 	});
 
 	it('is none when the invoice came first or the same day, or holds none of its pieces', () => {

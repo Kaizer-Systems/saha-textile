@@ -16,6 +16,7 @@ import {
 	type MediaFolderDoc,
 	type MediaShareLinkDoc,
 } from '../models/index';
+import { MongoTransactionManager, sessionFrom } from '../transaction-manager';
 
 const iso = (value?: Date | null): string | null => (value ? new Date(value).toISOString() : null);
 const date = (value: string | null | undefined): Date | null => (value ? new Date(value) : null);
@@ -43,14 +44,27 @@ export const assetBytesExpression = {
 	],
 };
 
+type FolderFigures = Pick<MediaFolderDoc, 'files' | 'bytes'>;
+type FolderPlace = Pick<MediaFolderDoc, '_id' | 'parentId' | 'ancestors' | 'trashedAt' | 'files' | 'bytes'>;
+
+/** The deepest first, so that a folder is worked out after every folder in it. */
+const deepestFirst = <T extends Pick<MediaFolderDoc, 'ancestors'>>(folders: T[]): T[] =>
+	folders.sort((a, b) => b.ancestors.length - a.ancestors.length);
+
 export class MongoMediaFolderRepository implements MediaFolderRepository {
+	private readonly transactions = new MongoTransactionManager();
+
 	async findById(id: string): Promise<MediaFolder | null> {
-		const doc = await MediaFolderModel.findById(id).lean<MediaFolderDoc>().exec();
+		const doc = await MediaFolderModel.findById(id)
+			.session(sessionFrom() ?? null)
+			.lean<MediaFolderDoc>()
+			.exec();
 		return doc ? toFolder(doc) : null;
 	}
 
 	async findManyByIds(ids: readonly string[]): Promise<MediaFolder[]> {
 		const docs = await MediaFolderModel.find({ _id: { $in: [...ids] } })
+			.session(sessionFrom() ?? null)
 			.lean<MediaFolderDoc[]>()
 			.exec();
 		return docs.map(toFolder);
@@ -60,6 +74,7 @@ export class MongoMediaFolderRepository implements MediaFolderRepository {
 		const docs = await MediaFolderModel.find({ parentId, trashedAt: options.trashed ? { $ne: null } : null })
 			.collation({ locale: 'en', strength: 2 })
 			.sort({ name: 1 })
+			.session(sessionFrom() ?? null)
 			.lean<MediaFolderDoc[]>()
 			.exec();
 		return docs.map(toFolder);
@@ -76,6 +91,7 @@ export class MongoMediaFolderRepository implements MediaFolderRepository {
 
 	async listSubtree(id: string): Promise<MediaFolder[]> {
 		const docs = await MediaFolderModel.find({ $or: [{ _id: id }, { ancestors: id }] })
+			.session(sessionFrom() ?? null)
 			.lean<MediaFolderDoc[]>()
 			.exec();
 		return docs.map(toFolder);
@@ -95,22 +111,27 @@ export class MongoMediaFolderRepository implements MediaFolderRepository {
 		await MediaFolderModel.updateOne(
 			{ _id: id },
 			{ $set: { ...rest, trashedAt: date(trashedAt) } },
-			{ upsert: true },
+			{ upsert: true, session: sessionFrom() },
 		).exec();
 		return (await this.findById(id)) as MediaFolder;
 	}
 
 	async move(id: string, parentId: string | null, ancestors: readonly string[]): Promise<void> {
-		const folder = await MediaFolderModel.findById(id).lean<MediaFolderDoc>().exec();
+		const session = sessionFrom() ?? null;
+		const folder = await MediaFolderModel.findById(id).session(session).lean<MediaFolderDoc>().exec();
 		if (!folder) return;
 		const before = [...(folder.ancestors ?? []), id];
 		const after = [...ancestors, id];
-		await MediaFolderModel.updateOne({ _id: id }, { $set: { parentId, ancestors: [...ancestors] } }).exec();
+		await MediaFolderModel.updateOne({ _id: id }, { $set: { parentId, ancestors: [...ancestors] } })
+			.session(session)
+			.exec();
 		// Everything inside keeps its own part of the path below this folder.
-		const inside = await MediaFolderModel.find({ ancestors: id }).lean<MediaFolderDoc[]>().exec();
+		const inside = await MediaFolderModel.find({ ancestors: id }).session(session).lean<MediaFolderDoc[]>().exec();
 		for (const child of inside) {
 			const own = child.ancestors.slice(before.length);
-			await MediaFolderModel.updateOne({ _id: child._id }, { $set: { ancestors: [...after, ...own] } }).exec();
+			await MediaFolderModel.updateOne({ _id: child._id }, { $set: { ancestors: [...after, ...own] } })
+				.session(session)
+				.exec();
 		}
 	}
 
@@ -123,34 +144,75 @@ export class MongoMediaFolderRepository implements MediaFolderRepository {
 			await MediaFolderModel.updateOne(
 				{ _id: id },
 				{ $set: at ? { trashedAt: new Date(at), trashedFrom: from.get(id) ?? null } : { trashedAt: null } },
+				{ session: sessionFrom() },
 			).exec();
 		}
 	}
 
 	async hardDelete(ids: readonly string[]): Promise<void> {
-		await MediaFolderModel.deleteMany({ _id: { $in: [...ids] } }).exec();
+		await MediaFolderModel.deleteMany({ _id: { $in: [...ids] } }, { session: sessionFrom() }).exec();
 	}
 
+	/**
+	 * One step, the caller's or one of its own: of two changes at one moment the later one counts what the first saved.
+	 * A folder holds its own files and what the folders in it hold, so only the files of the folders named here and of
+	 * those above them are read.
+	 */
 	async recount(ids: readonly string[]): Promise<void> {
-		const folders = await MediaFolderModel.find({ _id: { $in: [...ids] } })
-			.lean<MediaFolderDoc[]>()
+		await this.transactions.withTransaction(async (context) => {
+			const session = sessionFrom(context);
+			const asked = await this.findManyByIds(ids);
+			const folders = await this.findManyByIds([
+				...new Set(asked.flatMap((folder) => [folder.id, ...folder.ancestors])),
+			]);
+			for (const { id } of deepestFirst(folders)) {
+				const files = await MediaAssetModel.aggregate<FolderFigures>(
+					[
+						{ $match: { folderId: id, trashedAt: null, deletedAt: null } },
+						{ $group: { _id: null, files: { $sum: 1 }, bytes: { $sum: assetBytesExpression } } },
+					],
+					{ session },
+				).exec();
+				const inside = await MediaFolderModel.find({ parentId: id, trashedAt: null }, null, { session })
+					.select({ files: 1, bytes: 1 })
+					.lean<FolderFigures[]>()
+					.exec();
+				const held = [...files, ...inside];
+				await MediaFolderModel.updateOne(
+					{ _id: id },
+					{
+						$set: {
+							files: held.reduce((sum, part) => sum + part.files, 0),
+							bytes: held.reduce((sum, part) => sum + part.bytes, 0),
+						},
+					},
+					{ session },
+				).exec();
+			}
+		});
+	}
+
+	async recountWrong(): Promise<number> {
+		const own = await MediaAssetModel.aggregate<FolderFigures & { _id: string }>([
+			{ $match: { folderId: { $type: 'string' }, trashedAt: null, deletedAt: null } },
+			{ $group: { _id: '$folderId', files: { $sum: 1 }, bytes: { $sum: assetBytesExpression } } },
+		]).exec();
+		const folders = await MediaFolderModel.find({})
+			.select({ parentId: 1, ancestors: 1, trashedAt: 1, files: 1, bytes: 1 })
+			.lean<FolderPlace[]>()
 			.exec();
-		const touched = new Set<string>();
-		for (const folder of folders) for (const id of [folder._id, ...(folder.ancestors ?? [])]) touched.add(id);
-		for (const id of touched) {
-			const subtree = await MediaFolderModel.find({ $or: [{ _id: id }, { ancestors: id }], trashedAt: null })
-				.select({ _id: 1 })
-				.lean<{ _id: string }[]>()
-				.exec();
-			const [totals] = await MediaAssetModel.aggregate<{ files: number; bytes: number }>([
-				{ $match: { folderId: { $in: subtree.map((row) => row._id) }, trashedAt: null, deletedAt: null } },
-				{ $group: { _id: null, files: { $sum: 1 }, bytes: { $sum: assetBytesExpression } } },
-			]).exec();
-			await MediaFolderModel.updateOne(
-				{ _id: id },
-				{ $set: { files: totals?.files ?? 0, bytes: totals?.bytes ?? 0 } },
-			).exec();
+		const held = new Map(own.map(({ _id, files, bytes }) => [_id, { files, bytes }]));
+		const wrong: string[] = [];
+		for (const { _id, parentId, trashedAt, files, bytes } of deepestFirst(folders)) {
+			const real = held.get(_id) ?? { files: 0, bytes: 0 };
+			if (files !== real.files || bytes !== real.bytes) wrong.push(_id);
+			if (!parentId || trashedAt) continue;
+			const above = held.get(parentId) ?? { files: 0, bytes: 0 };
+			held.set(parentId, { files: above.files + real.files, bytes: above.bytes + real.bytes });
 		}
+		// Each in a short step of its own, so that nobody who moves a file waits for all of them.
+		for (const id of wrong) await this.recount([id]);
+		return wrong.length;
 	}
 }
 
@@ -184,7 +246,10 @@ export class MongoMediaFavouriteRepository implements MediaFavouriteRepository {
 	}
 
 	async removeTargets(type: 'folder' | 'file', ids: readonly string[]): Promise<void> {
-		await MediaFavouriteModel.deleteMany({ targetType: type, targetId: { $in: [...ids] } }).exec();
+		await MediaFavouriteModel.deleteMany(
+			{ targetType: type, targetId: { $in: [...ids] } },
+			{ session: sessionFrom() },
+		).exec();
 	}
 }
 
@@ -208,25 +273,34 @@ const toLink = (doc: MediaShareLinkDoc): ShareLink =>
 export class MongoShareLinkRepository implements ShareLinkRepository {
 	async create(link: ShareLink): Promise<ShareLink> {
 		const parsed = ShareLink.parse(link);
-		await MediaShareLinkModel.create({
-			_id: parsed.id,
-			assetId: parsed.assetId,
-			codeHash: parsed.codeHash,
-			codeEnd: parsed.codeEnd,
-			who: parsed.who,
-			expiresAt: date(parsed.expiresAt),
-			passwordHash: parsed.passwordHash,
-			stoppedAt: date(parsed.stoppedAt),
-			stoppedBecause: parsed.stoppedBecause,
-			opens: parsed.opens,
-			lastOpenedAt: date(parsed.lastOpenedAt),
-			createdBy: parsed.createdBy,
-		});
+		await MediaShareLinkModel.create(
+			[
+				{
+					_id: parsed.id,
+					assetId: parsed.assetId,
+					codeHash: parsed.codeHash,
+					codeEnd: parsed.codeEnd,
+					who: parsed.who,
+					expiresAt: date(parsed.expiresAt),
+					passwordHash: parsed.passwordHash,
+					stoppedAt: date(parsed.stoppedAt),
+					stoppedBecause: parsed.stoppedBecause,
+					opens: parsed.opens,
+					lastOpenedAt: date(parsed.lastOpenedAt),
+					createdBy: parsed.createdBy,
+				},
+			],
+			{ session: sessionFrom() },
+		);
 		return (await this.findById(parsed.id)) as ShareLink;
 	}
 
 	async findById(id: string): Promise<ShareLink | null> {
-		const doc = await MediaShareLinkModel.findById(id).select('+passwordHash').lean<MediaShareLinkDoc>().exec();
+		const doc = await MediaShareLinkModel.findById(id)
+			.select('+passwordHash')
+			.session(sessionFrom() ?? null)
+			.lean<MediaShareLinkDoc>()
+			.exec();
 		return doc ? toLink(doc) : null;
 	}
 
@@ -251,6 +325,7 @@ export class MongoShareLinkRepository implements ShareLinkRepository {
 		const result = await MediaShareLinkModel.updateOne(
 			{ _id: id, stoppedAt: null },
 			{ $set: { stoppedAt: new Date(at), stoppedBecause: 'stopped' } },
+			{ session: sessionFrom() },
 		).exec();
 		return result.modifiedCount === 1;
 	}
@@ -259,6 +334,7 @@ export class MongoShareLinkRepository implements ShareLinkRepository {
 		const result = await MediaShareLinkModel.updateOne(
 			{ _id: id, stoppedAt: null },
 			{ $set: { expiresAt: date(expiresAt) } },
+			{ session: sessionFrom() },
 		).exec();
 		return result.matchedCount === 1;
 	}
@@ -274,13 +350,17 @@ export class MongoShareLinkRepository implements ShareLinkRepository {
 		const result = await MediaShareLinkModel.updateMany(
 			{ assetId: { $in: [...assetIds] }, stoppedAt: null },
 			{ $set: { stoppedAt: new Date(at), stoppedBecause: 'trash' } },
+			{ session: sessionFrom() },
 		).exec();
 		return result.modifiedCount;
 	}
 
 	async removeForAssets(assetIds: readonly string[]): Promise<number> {
 		if (!assetIds.length) return 0;
-		const result = await MediaShareLinkModel.deleteMany({ assetId: { $in: [...assetIds] } }).exec();
+		const result = await MediaShareLinkModel.deleteMany(
+			{ assetId: { $in: [...assetIds] } },
+			{ session: sessionFrom() },
+		).exec();
 		return result.deletedCount;
 	}
 }
@@ -290,12 +370,12 @@ export class MongoStorageLedgerRepository implements StorageLedgerRepository {
 		await StorageReservationModel.updateOne(
 			{ _id: input.id },
 			{ $set: { userId: input.userId, bytes: input.bytes, expiresAt: new Date(input.expiresAt) } },
-			{ upsert: true },
+			{ upsert: true, session: sessionFrom() },
 		).exec();
 	}
 
 	async release(id: string): Promise<void> {
-		await StorageReservationModel.deleteOne({ _id: id }).exec();
+		await StorageReservationModel.deleteOne({ _id: id }, { session: sessionFrom() }).exec();
 	}
 
 	async reservedBytes(now: string, exceptId?: string): Promise<number> {

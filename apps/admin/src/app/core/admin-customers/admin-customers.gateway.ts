@@ -1,4 +1,8 @@
+import type { HttpContext } from '@angular/common/http';
+
 import { Observable } from 'rxjs';
+
+import type { SavedAddressWrite } from '@saha-textile/contracts';
 
 export type CustomerStatus = 'active' | 'pending' | 'disabled' | 'locked' | 'deleted';
 
@@ -26,6 +30,8 @@ export interface AdminCustomer {
 	phoneVerified: boolean;
 	displayName?: string;
 	status: CustomerStatus;
+	/** When the customer finished signing up themselves; without it staff can't make the account active. */
+	activatedAt?: string | null;
 	addresses: CustomerAddress[];
 	createdAt?: string;
 	updatedAt?: string;
@@ -55,11 +61,14 @@ export interface CreateCustomerInput {
 	displayName: string;
 	email: string;
 	phone: string;
-	status?: Exclude<CustomerStatus, 'deleted'>;
 	activationChannels: NotificationChannel[];
+	/** The addresses typed with a new customer: saved with them in one step, or not at all. */
+	addresses?: SavedAddressWrite[];
 }
 
 export interface UpdateCustomerInput {
+	/** `updatedAt` of the customer the form was filled from: a save over somebody else's newer one is refused. */
+	expectedUpdatedAt: string | null;
 	displayName?: string;
 	email?: string;
 	phone?: string;
@@ -94,6 +103,8 @@ export interface UpdateCustomerAddressInput {
 
 export interface ResendCustomerActivationInput {
 	activationChannels: NotificationChannel[];
+	/** `updatedAt` of the customer as staff saw them: an account somebody else disabled since is not put back to waiting. */
+	expectedUpdatedAt: string | null;
 }
 
 export interface CustomerOrder {
@@ -135,7 +146,8 @@ export abstract class AdminCustomersGateway {
 
 	abstract get(customerId: string): Observable<AdminCustomer>;
 
-	abstract create(input: CreateCustomerInput): Observable<AdminCustomer>;
+	/** `context`: what the form says of this save when it sends more than one (`once-saves.ts`). */
+	abstract create(input: CreateCustomerInput, context?: HttpContext): Observable<AdminCustomer>;
 
 	abstract update(customerId: string, input: UpdateCustomerInput): Observable<AdminCustomer>;
 
@@ -149,7 +161,11 @@ export abstract class AdminCustomersGateway {
 
 	abstract resendActivation(customerId: string, input: ResendCustomerActivationInput): Observable<AdminCustomer>;
 
-	abstract addAddress(customerId: string, input: CreateCustomerAddressInput): Observable<AdminCustomer>;
+	abstract addAddress(
+		customerId: string,
+		input: CreateCustomerAddressInput,
+		context?: HttpContext,
+	): Observable<AdminCustomer>;
 
 	abstract updateAddress(
 		customerId: string,

@@ -1,13 +1,20 @@
 import 'reflect-metadata';
 
 import { Logger } from '@nestjs/common';
-import { type InvoiceReminder, type Order, OrderSettings, type TaxInvoice } from '@saha-textile/contracts';
+import {
+	type InvoiceReminder,
+	type MessageOutboxStatus,
+	type Order,
+	OrderSettings,
+	type TaxInvoice,
+} from '@saha-textile/contracts';
 import type { NotificationMessage, NotificationStop } from '@saha-textile/core-domain';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { CreditRemindersService } from '../src/admin-orders/credit-reminders.service';
 import { hashPayToken, PayLinks } from '../src/admin-orders/pay-links';
 import { refusalsInWords } from './refusals-in-words';
+import { waitingMessagesInMemory, wholeRound } from './waiting-messages-copy';
 
 refusalsInWords('ord_problem_', 'ord_request_problem_', 'ord_close_problem_', 'ord_rupees_problem_', 'undo_problem_');
 
@@ -66,6 +73,8 @@ interface Given {
 	channelOn?: boolean;
 	answer?: string | Error;
 	claimed?: boolean;
+	/** What the send record says of a message when a claim left behind is looked at; nothing when it never went. */
+	became?: MessageOutboxStatus;
 	template?: { emailTemplateId: string | null } | null;
 	pdf?: 'made' | 'none' | Error | string;
 	business?: unknown;
@@ -77,6 +86,8 @@ function build(given: Given = {}) {
 	const sent: NotificationMessage[] = [];
 	const claims: InvoiceReminder[] = [];
 	const released: string[] = [];
+	const asked: string[] = [];
+	const waiting = waitingMessagesInMemory();
 	const { pdf = 'made', answer = 'sent' } = given;
 	const service = new CreditRemindersService(
 		{
@@ -85,7 +96,7 @@ function build(given: Given = {}) {
 				claims.push(reminder);
 				return true;
 			},
-			releaseReminder: async (_id, key) => void released.push(key),
+			releaseReminder: async (_id, { key, sentOn }) => void released.push(`${key} ${sentOn}`),
 		},
 		{ get: async () => OrderSettings.parse({}) },
 		{ findById: async () => (given.business ?? null) as never },
@@ -108,6 +119,14 @@ function build(given: Given = {}) {
 			...config,
 			media: { shopOrigin: 'shopOrigin' in given ? given.shopOrigin : config.media.shopOrigin },
 		} as never,
+		{ withTransaction: (work) => work({} as never) },
+		waiting.service,
+		{
+			statusesOf: async (keys) => {
+				asked.push(...keys);
+				return given.became ? { [String(keys[0])]: given.became } : {};
+			},
+		},
 		pdf === 'none'
 			? undefined
 			: ({
@@ -117,7 +136,7 @@ function build(given: Given = {}) {
 					},
 				} as never),
 	);
-	return { service, sent, claims, released };
+	return { service, sent, claims, released, waiting, asked };
 }
 
 const reminder = { key: 'before:7', stage: 'before' as const, on: '2027-01-14' };
@@ -141,7 +160,7 @@ beforeEach(() => {
 
 describe('a payment reminder', () => {
 	it('goes to the buyer with the invoice attached, says what is due, and is kept on the invoice', async () => {
-		const { outcome, sent, claims, released } = remind(
+		const { outcome, sent, claims, released, waiting } = remind(
 			{},
 			order({ userId: 'cus_1' }),
 			new Date('2027-01-18T06:00:00.000Z'),
@@ -153,7 +172,7 @@ describe('a payment reminder', () => {
 				templateKey: 'payment_reminder',
 				destination: 'rina@example.test',
 				userId: 'cus_1',
-				idempotencyKey: 'invoice:inv_1:payment_reminder:before:7:2027-01-18',
+				idempotencyKey: 'order:ord_1:payment_reminder:email:inv_1:before:7:2027-01-18',
 				variables: {
 					name: 'Rina Das',
 					invoice_number: 'TI/26-27/000006',
@@ -170,7 +189,7 @@ describe('a payment reminder', () => {
 			},
 		]);
 		expect(claims).toMatchObject([{ key: 'before:7', sentOn: '2027-01-18', to: 'rina@example.test', by: null }]);
-		expect(released).toEqual([]);
+		expect([released, waiting.rows.size]).toEqual([[], 0]);
 	});
 
 	it('goes to a business’s accounts contact, else its first contact with an email, else the order’s address', async () => {
@@ -236,9 +255,9 @@ describe('a payment reminder', () => {
 
 	it('gives the day back when the email did not go, and says why', async () => {
 		const back = async (given: Given) => {
-			const { outcome, released } = remind(given);
+			const { outcome, released, waiting } = remind(given);
 			const answer = await outcome;
-			expect(released).toEqual(['before:7']);
+			expect([released, waiting.rows.size]).toEqual([[`before:7 ${TODAY}`], 0]);
 			return answer;
 		};
 		expect(await back({ answer: 'suppressed_plan_limit' })).toBe('cannot_send');
@@ -248,12 +267,41 @@ describe('a payment reminder', () => {
 		expect(await back({ answer: 'failed', template: { emailTemplateId: null } })).toBe('template_off');
 		expect(await back({ answer: 'suppressed_no_consent' })).toBe('template_off');
 		expect(await back({ answer: new Error('MSG91 did not answer') })).toBe('failed');
+		// An earlier try has no answer yet, or came back from the buyer's mail server: it is never said to be sent.
+		const template = { emailTemplateId: 'saha_textile_email_payment_reminder' };
+		expect(await back({ answer: 'queued', template })).toBe('failed');
+		expect(await back({ answer: 'undelivered', template })).toBe('failed');
+	});
+
+	it('is sent when an earlier try under the same key had gone', async () => {
+		await expect(remind({ answer: 'delivered' }).outcome).resolves.toBe('sent');
 	});
 
 	it('sends nothing when another message took the invoice’s day', async () => {
-		const { outcome, sent, released } = remind({ claimed: false });
+		const { outcome, sent, released, waiting } = remind({ claimed: false });
 		await expect(outcome).resolves.toBe('already_sent');
-		expect([sent, released]).toEqual([[], []]);
+		expect([sent, released, waiting.rows.size]).toEqual([[], [], 0]);
+	});
+
+	it('gives back a claim whose server stopped, unless its email went', async () => {
+		const left = async (became?: MessageOutboxStatus) => {
+			const { waiting, released, sent, asked } = build({ became });
+			const sentAs = `order:ord_1:payment_reminder:email:inv_1:before:7:${TODAY}`;
+			const about = { key: 'before:7', sentOn: TODAY, sentAs };
+			const id = `order:ord_1:payment_reminder:inv_1:before:7:${TODAY}`;
+			await waiting.repository.add(
+				{ id, kind: 'invoice', recordId: 'inv_1', about },
+				{ sendWithinMs: 60_000, holdMs: 0 },
+				{} as never,
+			);
+			await waiting.service.round(wholeRound);
+			expect([sent, waiting.rows.size, asked]).toEqual([[], 0, [sentAs]]);
+			return released;
+		};
+		expect(await left('sent')).toEqual([]);
+		expect(await left('delivered')).toEqual([]);
+		for (const became of [undefined, 'queued', 'failed', 'suppressed_plan_limit'] as const)
+			expect(await left(became)).toEqual([`before:7 ${TODAY}`]);
 	});
 });
 
@@ -265,7 +313,7 @@ describe('"Send tax invoice"', () => {
 		expect(claims).toMatchObject([{ key: 'first', stage: 'first', on: TODAY, sentOn: TODAY, by: 'adm_1' }]);
 		expect(sent[0]).toMatchObject({
 			templateKey: 'tax_invoice',
-			idempotencyKey: `invoice:inv_1:tax_invoice:first:${TODAY}`,
+			idempotencyKey: `order:ord_1:tax_invoice:email:inv_1:first:${TODAY}`,
 			variables: {
 				is_unpaid: false,
 				amount: '',

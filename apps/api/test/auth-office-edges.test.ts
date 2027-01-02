@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { LibphonenumberPhoneCodes } from '@saha-textile/adapters-geo';
 import { AccountMessageRound } from '../src/auth/account-message-round';
 import { AuthService } from '../src/auth/auth.service';
 import { pendingMessagesInMemory } from './pending-messages-copy';
@@ -66,6 +67,9 @@ const harness = (refreshSecret = 'refresh-pepper', messages = pendingMessagesInM
 		rateLimits as never,
 		notifications as never,
 		messages.repository,
+		{} as never,
+		{} as never,
+		new LibphonenumberPhoneCodes(),
 		null,
 	);
 	const logger = { warn: vi.fn(), error: vi.fn() };

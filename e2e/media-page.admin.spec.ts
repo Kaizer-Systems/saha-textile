@@ -203,6 +203,8 @@ test.describe('Media page (step 1)', () => {
 		await shot(page, 'a30-zip-box');
 		await page.locator('#fm_zip_box_cancel').click();
 		await expect(box).toHaveCount(0, { timeout: 10_000 });
+		// A status read may still be on its way; the page closing under it failed a case that had passed (CI, 2 Jan).
+		await page.unrouteAll({ behavior: 'ignoreErrors' });
 	});
 
 	test('photo types the browser cannot draw: a PSD with no type and an SVG are photos, measured from their header (step 5)', async ({
@@ -318,8 +320,8 @@ test.describe('Media page (step 1)', () => {
 		await page.locator('#fm_rpl_go').click();
 		// A version of the photo is still being made (held so above): Replace waits, and the progress popup and the tray
 		// say why; the old photo stays.
-		await expect(page.locator('#fm_replace_progress')).toContainText('versions are made');
-		await expect(page.locator('.fm-tray')).toContainText('versions are made');
+		await expect(page.locator('#fm_replace_progress')).toContainText('versions are still being made');
+		await expect(page.locator('.fm-tray')).toContainText('versions are still being made');
 		await shot(page, 'c08-refused');
 		await page.locator('#fm_rpp_close').click();
 	});
@@ -349,7 +351,7 @@ test.describe('Media page (step 1)', () => {
 		await page.locator('#fm_anyway_go').click();
 		// Not used on the website here, so no B13; the Replace starts. A version of the photo is still being made (as in
 		// the test before), so the tray says the Replace waits; nothing new is uploaded.
-		await expect(page.locator('.fm-tray')).toContainText('versions are made');
+		await expect(page.locator('.fm-tray')).toContainText('versions are still being made');
 		await expect(row(page, 'product-sample (1).png')).toHaveCount(0);
 	});
 

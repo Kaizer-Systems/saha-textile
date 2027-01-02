@@ -28,6 +28,8 @@ import {
 } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
+import { addingOnce } from '../common/once/adding-once';
+import { CashPayments } from '../cash/cash-payments';
 import { CashReceiptLimit } from '../cash/cash-receipt-limit';
 import { datePersonOf } from '../date-rules/date-person';
 import { DateRulesService } from '../date-rules/date-rules.service';
@@ -64,6 +66,7 @@ export class TransferClaimsService {
 		@Inject(LocationsService) private readonly reach: Pick<LocationsService, 'scope'>,
 		@Inject(CashReceiptLimit) private readonly cash: Pick<CashReceiptLimit, 'refuseOver'>,
 		@Inject(DateRulesService) private readonly dates: Pick<DateRulesService, 'check'>,
+		@Inject(CashPayments) private readonly boxes: Pick<CashPayments, 'leaves'>,
 	) {}
 
 	/** The transfer as it stands, for a step on its claim by this person. */
@@ -82,14 +85,21 @@ export class TransferClaimsService {
 		return transfer;
 	}
 
-	/** Which of these ledgers are cash; the ledger the money lands in must be cash or a bank. */
-	private async landing(ledgerId: string): Promise<{ cash: (id: string | null) => boolean }> {
+	/**
+	 * Which of these ledgers are cash; the ledger the money lands in must be cash or a bank, and a cash box only one of a
+	 * location the person works at (R4-18).
+	 */
+	private async landing(
+		ledgerId: string,
+		principal: AuthenticatedPrincipal | undefined,
+	): Promise<{ cash: (id: string | null) => boolean }> {
 		const chart = await this.ledger.chart();
 		const classOf = (id: string | null) => {
 			const ledger = chart.ledgers.find((row) => row.id === id);
 			return ledger ? ledgerClass(ledger, chart.groups) : 'other';
 		};
 		if (classOf(ledgerId) === 'other') throw refuse('transfer_claim_needs_cash_or_bank');
+		if (classOf(ledgerId) === 'cash') await this.boxes.leaves(ledgerId, principal);
 		return { cash: (id) => classOf(id) === 'cash' };
 	}
 
@@ -105,12 +115,12 @@ export class TransferClaimsService {
 	): Promise<StockTransfer> {
 		const amountINR = roundMoney(write.amountINR);
 		if (amountINR <= 0) throw refuse('transfer_claim_amount');
-		const { cash } = await this.landing(write.ledgerId);
-		return this.tx.withTransaction(async (context) => {
+		const { cash } = await this.landing(write.ledgerId, principal);
+		const pay = async (context: TransactionContext): Promise<StockTransfer> => {
 			const transfer = await this.claimed(id, write.version, principal, context);
 			const problem = carrierClaimProblem(carrierClaimOf(transfer), amountINR);
 			if (problem) throw refuse(problem);
-			await this.dates.check('transfer.claimReceivedOn', write.receivedOn, {
+			const stamp = await this.dates.check('transfer.claimReceivedOn', write.receivedOn, {
 				person: datePersonOf(principal),
 				record: carrierClaimFacts(transfer),
 				now,
@@ -150,6 +160,7 @@ export class TransferClaimsService {
 					source: { type: 'stockTransfer', id: transfer.id, number: transfer.number },
 					idempotencyKey: claimEntryKey(transfer.id, entryId),
 					mayPostWhenClosed: mayPostWhenClosed(principal),
+					stamp,
 					...(write.bookOn ? { late: { bookOn: write.bookOn } } : {}),
 				},
 				context,
@@ -172,7 +183,8 @@ export class TransferClaimsService {
 				},
 				context,
 			);
-		});
+		};
+		return addingOnce(this.tx, 'transferClaimPayment', pay, (transfer) => ({ id: transfer.id }));
 	}
 
 	/** "Write off the rest": what is still open leaves the claim for Transit loss, today. */

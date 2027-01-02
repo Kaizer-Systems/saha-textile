@@ -17,6 +17,7 @@ import { ProductTags, type ProductTagTableRow, useFromRefusal } from './product-
 
 const sale = { kind: 'sale', id: 'evt_1', name: 'Durga Puja <Sale>' };
 const coupon = { kind: 'coupon', id: 'cpn_1', name: 'PUJA10' };
+const layout = { kind: 'page', id: 'lay_1', name: 'Winter <weddings>', pageType: 'home' };
 const tag = (id: string, name: string, over: object = {}) => ({
 	id,
 	name,
@@ -216,6 +217,28 @@ describe('deleting tags', () => {
 		expect(toasts.showSuccess.mock.calls).toEqual([['tag_was_deleted(Linen)']]);
 		expect(page.refused()).toEqual([{ tag: 'Puja', use: coupon }]);
 		expect(router.navigate.mock.calls).toEqual([[['/coupon/edit', 'cpn_1']]]);
+	});
+
+	it('names the page and the layout whose product row uses a tag, and opens that layout', async () => {
+		const linen = tag('tag_4', 'Linen', { usedIn: [layout] });
+		const { page, rows, tags, router, asked, act } = await open([true, true, true], [linen, puja]);
+		expect(rows()[0]?.usedIn).toBe('tag_use_page: pb_page_home › Winter &lt;weddings&gt;');
+		await act('remove', rows()[0]);
+		expect([asked(), tags.remove.mock.calls]).toEqual([['tag_in_use_title'], []]);
+		expect(page.refused()).toEqual([{ tag: 'Linen', use: layout }]);
+		expect(page.useName(page.refused()[0]!.use)).toBe('pb_page_home › Winter <weddings>');
+		expect(page.openPermission[page.refused()[0]!.use.kind]).toBe('theme_option.index');
+
+		// A row that named it meanwhile: the refusal says the same.
+		tags.remove.mockReturnValueOnce(
+			throwError(() =>
+				inUse({ kind: 'page', useId: 'lay_1', use: 'Winter <weddings>', pageType: 'home' }),
+			) as never,
+		);
+		await act('remove', rows()[1]);
+		expect(page.refused()).toEqual([{ tag: 'Puja', use: layout }]);
+		const there = [['/page-builder', 'home', 'layouts', 'lay_1']];
+		expect(router.navigate.mock.calls).toEqual([there, there]);
 	});
 
 	it('says what went wrong with any other failure, and opens nothing', async () => {

@@ -297,12 +297,10 @@ accept-invitation page and the browser PIN proof.
 
 #### Open items carried into this chunk
 
-- **Admin CRM customer → Orders tab paging (found 2026-11-03).**
-  `AdminCustomersService.listOrders` fetches ONE page from `OrderRepository.listByUser`, then
-  applies the search and date filters in memory and reports `total`/`totalPages` from that
-  filtered page. Past the first page, totals, search and date filters are wrong. Fix by moving
-  `q`/`startDate`/`endDate` into the repository query (index-backed) and returning the
-  repository's own count. Owner: do it here, when real orders exist to page through.
+- **Admin CRM customer → Orders tab paging (found 2026-11-03; built).**
+  `AdminCustomersService.listOrders` hands the page, `q`, `startDate` and `endDate` to
+  `OrderRepository.listByUser`, which filters, pages and counts in the database. Totals, search
+  and dates hold on every page.
 - **Coupons on sale items (launch and sale events, 2026-11-09; answered 2026-11-20).** `DEC-PROMO-STACK` is
   answered (owner log § orders brief answers): a coupon skips lines whose price comes from a running sale
   (`SalePriceBook`) unless that coupon is set to include sale items; coupons that allow stacking combine.
@@ -568,6 +566,10 @@ The full design and build order are in `production-deployment-plan.mdx`.
   `www.sahatextile.com/Handloom_Cotton?page=2` from an older site, which now answers 404. Use
   Search Console's indexed list and clicks to decide each address. Nothing here takes effect before
   launch. The 33 unresolved addresses and the first proposal are in the 2026-11-07 notes.
+  Old product addresses have the same shape as ours (`/product/<slug>/`), so since 88e973ac2 they
+  answer 404 instead of 410 and each needs a 410 row: 10 are prepared and wait for approval, the 8
+  test entries in the old shop's product sitemap on 2027-01-02 and 2 product pages read on
+  2026-06-28, when that sitemap listed 23 (the other names were not kept).
 
 #### Open items carried into this chunk (2026-11-03)
 

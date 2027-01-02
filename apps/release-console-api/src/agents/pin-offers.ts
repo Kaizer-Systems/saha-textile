@@ -59,14 +59,7 @@ export class PinOffers {
 			throw new BadRequestException(`${repo.name} has no environment ${request.environment}.`);
 		const waiting = [...this.offers.values()].filter((o) => o.state === 'waiting');
 		// Map order is the order they were made: the oldest waiting offer ends first.
-		for (const old of waiting.slice(0, Math.max(0, waiting.length - OFFERS_WAITING + 1))) {
-			this.offers.delete(old.id);
-			this.store.audit(
-				null,
-				'agent-key-offer-ended',
-				`${old.request.environment}/${old.request.server} · ${old.fingerprint} · ended by a newer offer`,
-			);
-		}
+		const ended = waiting.slice(0, Math.max(0, waiting.length - OFFERS_WAITING + 1));
 		const id = randomBytes(24).toString('hex');
 		const offer: Offer = {
 			id,
@@ -75,12 +68,21 @@ export class PinOffers {
 			madeAt: now,
 			state: 'waiting',
 		};
+		this.store.step(() => {
+			for (const old of ended)
+				this.store.audit(
+					null,
+					'agent-key-offer-ended',
+					`${old.request.environment}/${old.request.server} · ${old.fingerprint} · ended by a newer offer`,
+				);
+			this.store.audit(
+				null,
+				'agent-key-offered',
+				`${request.environment}/${request.server} · ${offer.fingerprint} · made on ${request.madeOn}`,
+			);
+		});
+		for (const old of ended) this.offers.delete(old.id);
 		this.offers.set(id, offer);
-		this.store.audit(
-			null,
-			'agent-key-offered',
-			`${request.environment}/${request.server} · ${offer.fingerprint} · made on ${request.madeOn}`,
-		);
 		return { id, fingerprint: offer.fingerprint, expiresAt: this.expiry(offer) };
 	}
 
@@ -115,20 +117,22 @@ export class PinOffers {
 	/** Pins the offered public half (the caller checked the device first); the agent's old key stops working. */
 	pin(id: string, now = Date.now()): PinOffer {
 		const o = this.waiting(id, now);
-		this.agents.pin(o.request.environment, o.request.server, o.request.publicKey, now);
+		this.store.step(() => {
+			this.agents.pin(o.request.environment, o.request.server, o.request.publicKey, now);
+			this.store.audit(
+				null,
+				'agent-enrolled',
+				`${o.request.environment}/${o.request.server} · ${o.fingerprint} · key made on ${o.request.madeOn}, saved in Infisical ${o.request.savedIn}`,
+			);
+		});
 		o.state = 'pinned';
-		this.store.audit(
-			null,
-			'agent-enrolled',
-			`${o.request.environment}/${o.request.server} · ${o.fingerprint} · key made on ${o.request.madeOn}, saved in Infisical ${o.request.savedIn}`,
-		);
 		return this.shown(o);
 	}
 
 	refuse(id: string, now = Date.now()): void {
 		const o = this.waiting(id, now);
-		o.state = 'refused';
 		this.store.audit(null, 'agent-key-refused', `${o.request.environment}/${o.request.server} · ${o.fingerprint}`);
+		o.state = 'refused';
 	}
 
 	/** An offer still waiting for its device check; a pinned, refused or expired one is never used again. */

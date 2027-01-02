@@ -1,8 +1,8 @@
 import { z } from 'zod';
 
-import { Id, IsoDateTime } from './common';
+import { Id, IsoDate, IsoDateTime } from './common';
+import { DetailChange, DetailRow } from './dated-details';
 import { Gstin, GstStateCode, Pan, UdyamNumber } from './gst';
-import { IsoDate } from './purchasing';
 
 /**
  * Company setup (accounts brief sections J and CT, addendum AD4–AD6; owner-approved 2026-11-23).
@@ -146,11 +146,43 @@ export type YearTurnoverWrite = z.infer<typeof YearTurnoverWrite>;
 export const TurnoverQuery = z.object({ day: IsoDate.optional() });
 export type TurnoverQuery = z.infer<typeof TurnoverQuery>;
 
+/** SA-02: a year's row on Settings › Company, with its figures and who confirmed them, or none yet. */
+export const TurnoverRow = z.object({
+	financialYear: FinancialYearLabel,
+	record: YearTurnover.nullable(),
+	/** The name today of who confirmed it, read each time; null when nobody did or the person can't be read. */
+	confirmedByName: z.string().nullable(),
+});
+export type TurnoverRow = z.infer<typeof TurnoverRow>;
+
+/**
+ * SA-02: whether the confirmed turnovers ask for e-invoices on a day, by the limit in force on it. `needed` once a year is
+ * above the limit; not needed once every year since the limit's first one is confirmed and none is; until then nobody
+ * can say, and `missingYears` names the years nobody confirmed, oldest first. No e-invoice is made before it is needed.
+ */
+export const EInvoiceByTurnover = z.object({
+	needed: z.boolean(),
+	limitINR: Money,
+	since: FinancialYearLabel,
+	missingYears: z.array(FinancialYearLabel),
+});
+export type EInvoiceByTurnover = z.infer<typeof EInvoiceByTurnover>;
+
 /** MC-01: the year a day's TDS duty reads (the one before the day's year), with its confirmed turnover if any. */
 export const TurnoverStatus = z.object({
 	financialYear: FinancialYearLabel,
 	record: YearTurnover.nullable(),
 	years: z.array(YearTurnover),
+	/** The day's own year, whose TDS duty reads `financialYear`. */
+	readIn: FinancialYearLabel,
+	/** SA-02: a row for each year from the one before the books start (an older confirmed one first) to `financialYear`, newest first. */
+	rows: z.array(TurnoverRow),
+	/** SA-02: the years before the last of `rows` that can be added, newest first, back to the first year of GST. */
+	earlier: z.array(FinancialYearLabel),
+	/** What the years say about e-invoices on the day; null when no limit is in force or none of its years is over. */
+	eInvoice: EInvoiceByTurnover.nullable(),
+	/** The company profile's last save, which a confirmation is checked against; null before the company is set up. */
+	updatedAt: IsoDateTime.nullable(),
 });
 export type TurnoverStatus = z.infer<typeof TurnoverStatus>;
 
@@ -176,11 +208,24 @@ export const AssetFirstMonthWrite = AssetFirstMonthChoice.pick({ from: true, bas
 });
 export type AssetFirstMonthWrite = z.infer<typeof AssetFirstMonthWrite>;
 
+/** The company's names and PAN as they hold from a day. */
+export const CompanyNames = DetailRow.extend({
+	legalName: z.string(),
+	tradeName: z.string(),
+	pan: Pan.nullable(),
+});
+export type CompanyNames = z.infer<typeof CompanyNames>;
+
 export const CompanyProfile = z.object({
 	kind: BusinessKind.default('private_limited'),
 	legalName: z.string().trim().max(200).default(''),
 	tradeName: z.string().trim().max(200).default(''),
 	pan: Pan.nullable().default(null),
+	/**
+	 * The names and the PAN by the day they hold from, in the order they were written down; absent until the first change
+	 * of a name that papers carry. The three fields above are always today's.
+	 */
+	names: z.array(CompanyNames).optional(),
 	tan: Tan.nullable().default(null),
 	cin: Cin.nullable().default(null),
 	llpin: Llpin.nullable().default(null),
@@ -227,10 +272,11 @@ export const CompanyProfile = z.object({
 	updatedBy: Id.nullable().default(null),
 });
 export type CompanyProfile = z.infer<typeof CompanyProfile>;
-/** What Settings › Company saves; who confirmed the books start and the yearly turnovers are kept by their own steps. */
+/** What Settings › Company saves; the names over time, who confirmed the books start and the yearly turnovers have steps of their own. */
 export const CompanyProfileWrite = CompanyProfile.omit({
 	updatedAt: true,
 	updatedBy: true,
+	names: true,
 	booksStartConfirmedAt: true,
 	booksStartConfirmedBy: true,
 	yearTurnovers: true,
@@ -238,8 +284,38 @@ export const CompanyProfileWrite = CompanyProfile.omit({
 });
 export type CompanyProfileWrite = z.infer<typeof CompanyProfileWrite>;
 
-export const CompanyProfileSave = z.object({ profile: CompanyProfileWrite, expectedUpdatedAt: z.string().nullable() });
+export const CompanyProfileSave = z.object({
+	profile: CompanyProfileWrite,
+	expectedUpdatedAt: z.string().nullable(),
+	/** What kind of change a new name or PAN is; asked when papers carry the old one. */
+	change: DetailChange.nullable().optional(),
+});
 export type CompanyProfileSave = z.infer<typeof CompanyProfileSave>;
+
+/** The company's names and PAN over time, as Settings › Company lists them under the present ones: the newest on top. */
+export const CompanyNamesOverTime = z.object({
+	/** Since when the present legal name holds; null when it was there from the start. */
+	since: IsoDate.nullable(),
+	rows: z.array(
+		z.object({
+			id: Id,
+			/** What changed, as it was then: the legal name, the trade name or the PAN. */
+			names: z.array(z.string()),
+			from: IsoDate.nullable(),
+			to: IsoDate.nullable(),
+			/** It holds from a day to come: it can still be taken back. */
+			next: z.boolean(),
+			/** Who wrote the change down, by name, and when. */
+			by: z.string().nullable(),
+			at: IsoDateTime,
+		}),
+	),
+});
+export type CompanyNamesOverTime = z.infer<typeof CompanyNamesOverTime>;
+
+/** Takes back names whose day hasn't come, over the profile that was read. */
+export const CompanyNamesUndo = z.object({ expectedUpdatedAt: z.string().nullable() });
+export type CompanyNamesUndo = z.infer<typeof CompanyNamesUndo>;
 
 /**
  * DT-03: the books start day as it stands, and for a company with no day yet the one proposed from its books: the day
@@ -310,6 +386,45 @@ export const GstRegistrationTerms = z.object({
 });
 export type GstRegistrationTerms = z.infer<typeof GstRegistrationTerms>;
 
+/** SA-18: what a registration's form asks the checks for: the turnover typed, the GSTIN's State and the terms' first day. */
+export const RegistrationChecksQuery = z.object({
+	turnover: z.coerce.number().nonnegative(),
+	/** The GSTIN's first two digits; left out until they are typed. */
+	state: z
+		.string()
+		.regex(/^\d{2}$/)
+		.optional(),
+	day: IsoDate,
+});
+export type RegistrationChecksQuery = z.infer<typeof RegistrationChecksQuery>;
+
+const RegistrationCheck = z.object({
+	/** The limit's key in the limits rule set. */
+	key: z.string(),
+	holds: z.boolean(),
+	/** The limit it was worked out with; null when none is in force on the day, and then it doesn't hold. */
+	limitINR: Money.nullable(),
+	name: z.string().nullable(),
+});
+
+/** SA-18: what last year's turnover sets for a registration, by the limits the company has installed. */
+export const RegistrationChecks = z.object({
+	day: IsoDate,
+	/** The installed limits rule set; null when the company has none, and the limits are those the app came with. */
+	set: z.object({ code: z.string(), version: z.number().int().positive() }).nullable(),
+	/** Some of the limits below are not in the installed version at all yet, so they are the newest the app came with. */
+	someNewer: z.boolean(),
+	eInvoice: RegistrationCheck,
+	eInvoiceThirtyDays: RegistrationCheck,
+	annualReturn: RegistrationCheck,
+	reconciliationStatement: RegistrationCheck,
+	quarterly: RegistrationCheck,
+	/** `lowerINR`: the limit of the States with a lower one, when the State asked about isn't one of them. */
+	composition: RegistrationCheck.extend({ lowerINR: Money.nullable() }),
+	hsnDigits: z.union([z.literal(4), z.literal(6)]),
+});
+export type RegistrationChecks = z.infer<typeof RegistrationChecks>;
+
 /**
  * A letter of undertaking for exports (decision 7, locations and money brief §6): its ARN and the last day it covers,
  * furnished once a financial year per GSTIN. While one is in force an export invoice goes out under it, without IGST.
@@ -353,12 +468,18 @@ export const GstOpeningCredit = z.object({
 });
 export type GstOpeningCredit = z.infer<typeof GstOpeningCredit>;
 
+/** The names on a registration as they hold from a day. */
+export const RegistrationNames = DetailRow.extend({ legalName: z.string(), tradeName: z.string() });
+export type RegistrationNames = z.infer<typeof RegistrationNames>;
+
 export const GstRegistration = z.object({
 	id: Id,
 	gstin: Gstin,
 	stateCode: GstStateCode,
 	legalName: z.string().trim().max(200).default(''),
 	tradeName: z.string().trim().max(200).default(''),
+	/** The two names by the day they hold from; absent until the first change of a name that papers carry. */
+	names: z.array(RegistrationNames).optional(),
 	/** Newest first; never edited once a period under them is filed (a change adds a version). */
 	terms: z.array(GstRegistrationTerms).min(1),
 	active: z.boolean().default(true),
@@ -379,8 +500,14 @@ export const GstRegistrationWrite = z.object({
 	active: z.boolean().default(true),
 	/** Sent only while export is on: a LUT, or null to clear it; left out, the registration keeps the one it has. */
 	lut: GstLut.nullable().optional(),
+	/** What kind of change a new name is; asked when papers carry the old one. */
+	change: DetailChange.nullable().optional(),
 });
 export type GstRegistrationWrite = z.infer<typeof GstRegistrationWrite>;
+
+/** `PUT /admin/company/registrations/:id`: with the `updatedAt` of the registration the form was filled from. */
+export const GstRegistrationUpdate = GstRegistrationWrite.extend({ expectedUpdatedAt: IsoDateTime });
+export type GstRegistrationUpdate = z.infer<typeof GstRegistrationUpdate>;
 
 /** Feature switches (section J3). Off: screens, menus and report columns hide, and nothing posts. */
 export const FeatureKey = z.enum([

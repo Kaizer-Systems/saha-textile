@@ -247,7 +247,8 @@ export interface RuleUseSource {
 /**
  * F-01: what a candidate version of a rule set would change: each document that read the set is looked up again in the
  * candidate by its own day and the key and code it used; a document whose entry would give other figures (or none) is
- * listed when its period is open, and counted as kept when its period is filed or locked. Nothing is recomputed.
+ * listed when its period is open, and counted as kept when its period is filed or locked, once however many of the set's
+ * entries it read. Nothing is recomputed.
  */
 export function ruleImpact(input: {
 	setCode: string;
@@ -261,7 +262,7 @@ export function ruleImpact(input: {
 	lockedMonths: ReadonlySet<string>;
 }): RuleImpact {
 	const documents: RuleImpactRow[] = [];
-	let keptLocked = 0;
+	const kept = new Set<string>();
 	for (const use of input.uses) {
 		if (use.ref.setCode !== input.setCode) continue;
 		const used = entryOfRef(input.versions.get(use.ref.version) ?? [], use.ref);
@@ -270,7 +271,7 @@ export function ruleImpact(input: {
 		);
 		if (used && next && sameFigures(used, next)) continue;
 		if (use.locked || input.lockedMonths.has(use.date.slice(0, 7))) {
-			keptLocked += 1;
+			kept.add(`${use.documentType}:${use.documentId}`);
 			continue;
 		}
 		documents.push({
@@ -283,5 +284,5 @@ export function ruleImpact(input: {
 		});
 	}
 	documents.sort((a, b) => a.date.localeCompare(b.date) || a.documentId.localeCompare(b.documentId));
-	return { setCode: input.setCode, version: input.version, documents, keptLocked };
+	return { setCode: input.setCode, version: input.version, documents, keptLocked: kept.size };
 }

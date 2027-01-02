@@ -4,6 +4,7 @@ import {
 	daysWithoutAnswer,
 	refundEvent,
 	refundReaskDue,
+	refundUnfinished,
 	refundVoucherActions,
 	waitsForGateway,
 } from '../src/orders/refund-steps';
@@ -52,6 +53,14 @@ describe('a refund waiting for its gateway', () => {
 		const unsent = { ...voucher, status: 'to_send' as const };
 		expect([refundReaskDue(unsent, now, 10), refundReaskDue(unsent, now, 11)]).toEqual([true, false]);
 		expect(refundReaskDue({ ...voucher, status: 'refunded' }, now, 0)).toBe(false);
+	});
+
+	it('is gone on with too when it was saved to send and never sent, whichever way its money goes', () => {
+		const stopped = { ...voucher, how: 'wallet' as const, status: 'to_send' as const };
+		expect(refundUnfinished(stopped)).toBe(true);
+		expect([refundReaskDue(stopped, now, 10), refundReaskDue(stopped, now, 11)]).toEqual([true, false]);
+		expect(refundUnfinished({ ...stopped, status: 'refunded' })).toBe(false);
+		expect(refundUnfinished(voucher)).toBe(true);
 	});
 
 	it('counts whole days without an answer, never less than none', () => {

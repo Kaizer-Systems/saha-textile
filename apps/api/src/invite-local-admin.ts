@@ -9,6 +9,7 @@ import {
 	MongoAdminUserRoleAssignmentRepository,
 	MongoAuditLogRepository,
 	MongoAuthRateLimitRepository,
+	MongoAuthSessionRepository,
 	MongoCustomerAuthRepository,
 	MongoCustomerRepository,
 	MongoEmailVerificationTokenRepository,
@@ -19,9 +20,11 @@ import {
 	MongoRoleRepository,
 	MongoStaffIdReservationRepository,
 	MongoTransactionManager,
+	MongoWaitingMessageRepository,
 	connectMongo,
 	disconnectMongo,
 } from '@saha-textile/adapters-db-mongo';
+import { LibphonenumberPhoneCodes } from '@saha-textile/adapters-geo';
 import { AdminRole } from '@saha-textile/contracts';
 import {
 	isAdministratorRole,
@@ -36,6 +39,7 @@ import { AdminInviteService } from './auth/admin-invite.service';
 import { AuthService } from './auth/auth.service';
 import { loadConfig } from './config/app-config';
 import { Argon2JwtAuth } from './infra/argon2-jwt.auth';
+import { WaitingMessages } from './infra/waiting-messages';
 
 /**
  * LOCAL-ONLY: creates an admin invitation and prints its accept link once.
@@ -129,6 +133,9 @@ async function main(): Promise<void> {
 			new MongoAuthRateLimitRepository(),
 			notifications,
 			new MongoPendingAccountMessageRepository(),
+			new MongoTransactionManager(),
+			new MongoAuthSessionRepository(),
+			new LibphonenumberPhoneCodes(),
 		);
 		const roles = new MongoRoleRepository();
 		const assignments = new MongoAdminUserRoleAssignmentRepository();
@@ -150,6 +157,7 @@ async function main(): Promise<void> {
 			locations,
 			access,
 			new StaffIdService(new MongoStaffIdReservationRepository()),
+			new WaitingMessages(new MongoWaitingMessageRepository()),
 		);
 
 		const all = await roles.listAll();

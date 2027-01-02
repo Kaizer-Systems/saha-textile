@@ -11,6 +11,7 @@ import { lastValueFrom } from 'rxjs';
 
 import { PAGE_BUILDER_PAGES, pageProblem, pageWords } from '@core/accounts/page-refusals';
 import { AdminDatePipe } from '@core/i18n/admin-date.pipe';
+import { onceFor } from '@core/interceptors/once-saves';
 import {
 	type AdminBuilderPage,
 	type AdminLayoutRow,
@@ -187,7 +188,8 @@ export class PageBuilderHome {
 		if (!chosen) return;
 		try {
 			const file = JSON.parse(await chosen.text()) as LayoutExport;
-			await lastValueFrom(this.gateway.importLayout(this.pageType, file));
+			// This page stays open over every file: the next one is another layout, not this one changed.
+			await lastValueFrom(this.gateway.importLayout(this.pageType, file, onceFor(chosen.name)));
 			this.toastr.success(this.transloco.translate('pb_imported'));
 			this.load();
 		} catch (error) {
@@ -207,7 +209,7 @@ export class PageBuilderHome {
 		const calls = {
 			cancel_switch: () => this.gateway.cancelSwitch(type, action.data as { revisionId: string; from: string }),
 			cancel_waiting: () => this.gateway.cancelWaiting(type, action.data as string),
-			put_back: () => this.gateway.putBack(type),
+			put_back: () => this.gateway.putBack(type, action.data as string),
 			safe_on: () => this.gateway.safeMode(type, true),
 			safe_off: () => this.gateway.safeMode(type, false),
 		} as const;
@@ -236,13 +238,17 @@ export class PageBuilderHome {
 	async duplicate(row: AdminLayoutRow): Promise<void> {
 		try {
 			await lastValueFrom(
-				this.gateway.createLayout(this.pageType, {
-					name: this.transloco.translate('pb_copy_name', { name: row.layout.name }),
-					start: 'copy',
-					copyOf: row.layout.id,
-					template: null,
-					bringPictures: true,
-				}),
+				this.gateway.createLayout(
+					this.pageType,
+					{
+						name: this.transloco.translate('pb_copy_name', { name: row.layout.name }),
+						start: 'copy',
+						copyOf: row.layout.id,
+						template: null,
+						bringPictures: true,
+					},
+					onceFor(row.layout.id),
+				),
 			);
 			this.toastr.success(this.transloco.translate('pb_layout_created'));
 			this.load();

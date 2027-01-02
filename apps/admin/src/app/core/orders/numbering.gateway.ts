@@ -1,6 +1,8 @@
 import { HttpClient } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 
+import { lostCodeOf } from '@saha-textile/http-transport';
+
 import { runtimeConfig } from '@core/config/runtime-config';
 
 import type {
@@ -88,8 +90,10 @@ const KNOWN_REFUSALS = new Set([
 	'series_already_issued',
 ]);
 
-/** A refused numbering call as a translation key with its values. */
+/** A failed numbering call as a translation key with its values. */
 export function numberingProblem(error: unknown): { key: string; params: Record<string, string | number> } {
+	const lost = lostCodeOf(error);
+	if (lost) return { key: lost, params: {} };
 	const refusal = firstRefusal(error);
 	return refusal && KNOWN_REFUSALS.has(refusal.code)
 		? { key: `doc_numbering_err_${refusal.code}`, params: refusal.params }

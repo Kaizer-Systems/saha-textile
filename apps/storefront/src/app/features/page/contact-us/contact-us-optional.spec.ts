@@ -62,6 +62,21 @@ describe('ContactUs', () => {
 		return { form, siteConfig, seo, contact, modals, notifications };
 	};
 
+	it('says that a message came the first time when it was changed after the answer got lost', () => {
+		const { form, contact, notifications } = render();
+		form.form.patchValue({
+			name: 'Asha Roy',
+			email: 'asha@example.test',
+			subject: 'Saree query',
+			message: 'Do you have this in red?',
+		});
+		form.submit();
+		const issues = [{ path: ['request'], code: 'once_saved_already_unnumbered', message: 'm' }];
+		contact.answer.error({ error: { error: { issues } } });
+		expect(notifications.showError).toHaveBeenCalledWith('t:refused_once_saved_already_unnumbered');
+		expect(form.sending()).toBe(false);
+	});
+
 	it('sends a cleared phone and the hidden box as empty text', () => {
 		const { form, contact } = render();
 		form.form.patchValue({

@@ -1,7 +1,10 @@
 import { HttpException } from '@nestjs/common';
+import { REQUEST_LIMIT_HEADERS } from '@saha-textile/contracts';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AppModule } from '../src/app.module';
+import { SessionRefusal } from '../src/auth/session-refusal';
+import { SessionService } from '../src/auth/session.service';
 import { buildAdapter, createApp } from '../src/bootstrap';
 import { loadConfig } from '../src/config/app-config';
 import { ConfigModule } from '../src/config/config.module';
@@ -19,9 +22,10 @@ import {
 	INR_PAYMENT_GATEWAY,
 } from '../src/infra/tokens';
 
-const { app, registered, hooks, connect, disconnect } = vi.hoisted(() => {
+const { app, registered, hooks, cors, connect, disconnect } = vi.hoisted(() => {
 	const registered: Array<[unknown, Record<string, (...args: never[]) => unknown>]> = [];
 	const hooks: Array<[string, (...args: unknown[]) => void]> = [];
+	const cors: Array<Record<string, unknown>> = [];
 	const app = {
 		getHttpAdapter: () => ({
 			getInstance: () => ({
@@ -31,14 +35,14 @@ const { app, registered, hooks, connect, disconnect } = vi.hoisted(() => {
 		register: async (plugin: unknown, options: Record<string, (...args: never[]) => unknown>) => {
 			registered.push([plugin, options]);
 		},
-		enableCors: () => {},
+		enableCors: (options: Record<string, unknown>) => void cors.push(options),
 		useLogger: () => {},
 		useGlobalFilters: () => {},
 		enableShutdownHooks: () => {},
 		// The drain state the readiness hook reads (infra/cluster/draining.ts).
 		get: () => ({ isDraining: () => false }),
 	};
-	return { app, registered, hooks, connect: { fn: async () => {} }, disconnect: { fn: async () => {} } };
+	return { app, registered, hooks, cors, connect: { fn: async () => {} }, disconnect: { fn: async () => {} } };
 });
 
 vi.mock('@nestjs/core', async (original) => ({
@@ -166,6 +170,14 @@ describe('createApp', () => {
 		store.disconnect();
 	});
 
+	it('lets the browser of another origin read the request id and what the request limit says', async () => {
+		await createApp(config);
+		expect(cors.at(-1)).toMatchObject({
+			credentials: true,
+			exposedHeaders: ['x-request-id', ...Object.values(REQUEST_LIMIT_HEADERS)],
+		});
+	});
+
 	it('echoes the request id on every reply, and keeps every reply out of search engines', async () => {
 		await createApp(config);
 		const reply = { header: vi.fn() };
@@ -174,6 +186,32 @@ describe('createApp', () => {
 		expect(reply.header).toHaveBeenCalledWith(expect.any(String), 'r1');
 		expect(reply.header).toHaveBeenCalledWith('X-Robots-Tag', 'noindex, nofollow');
 		expect(done).toHaveBeenCalledTimes(1);
+	});
+
+	it('reads a large request only from somebody signed in to the admin', async () => {
+		hooks.length = 0;
+		await createApp(config);
+		const sessions = {
+			resolveLiveSessionFromRequest: vi.fn(async ({ cookieAudience, cookies }: Record<string, unknown>) =>
+				cookieAudience === 'admin' && cookies ? { id: 'ses_1' } : null,
+			),
+		};
+		const get = vi.spyOn(app, 'get').mockReturnValue(sessions as never);
+		const route = { config: { bodyLimit: 5_000 }, handler: vi.fn() } as unknown as {
+			bodyLimit?: number;
+			preParsing(request: unknown, reply: unknown): Promise<void>;
+		};
+		for (const [name, hook] of hooks) if (name === 'onRoute') hook(route);
+		expect(route.bodyLimit).toBe(5_000);
+		const asked = (cookies?: object) =>
+			route.preParsing(
+				{ headers: { 'content-length': '2000' }, server: { initialConfig: { bodyLimit: 1_000 } }, cookies },
+				{ raw: { once: vi.fn() } },
+			);
+		await expect(asked()).rejects.toBeInstanceOf(SessionRefusal);
+		await expect(asked({ st_admin_access: 'a' })).resolves.toBeUndefined();
+		expect(get).toHaveBeenCalledWith(SessionService);
+		get.mockRestore();
 	});
 });
 

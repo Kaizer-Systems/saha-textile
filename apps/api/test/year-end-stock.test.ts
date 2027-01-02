@@ -324,6 +324,7 @@ describe('the year end nearest a count (A-27, V-17)', () => {
 		expect(await service.nearestYearEnd('2027-04-20')).toEqual({
 			year: '2026-27',
 			yearEnd: '2027-03-31',
+			newYear: '2027-28',
 			days: 20,
 			within: true,
 			closed: true,

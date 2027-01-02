@@ -18,6 +18,7 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal, NgbOffcanvas, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
 import { todayInIndia, monthEnd, monthPlus } from '@saha-textile/core-domain/days';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { ATTENDANCE_KEYS, AttendanceGateway } from '@core/accounts/attendance.gateway';
@@ -136,7 +137,7 @@ export interface AskForm {
  */
 @Component({
 	selector: 'app-person-calendar',
-	imports: [TranslocoModule, FormsModule, RouterLink, CalLegend, TimeBox],
+	imports: [TranslocoModule, FormsModule, RouterLink, CalLegend, TimeBox, Select2, Select2OptionDirective],
 	templateUrl: './person-calendar.html',
 })
 export class PersonCalendar {

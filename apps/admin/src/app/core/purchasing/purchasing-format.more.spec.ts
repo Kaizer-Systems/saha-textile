@@ -17,6 +17,7 @@ import {
 	quantity,
 	shortDate,
 	shortDateTime,
+	signedRupees,
 	toUnits,
 } from './purchasing-format';
 
@@ -36,6 +37,10 @@ describe('purchasing words and numbers', () => {
 		]);
 	});
 
+	it('writes an amount below nil with its minus sign before the rupee sign', () => {
+		expect([-96.5, -2_40_318, 0, 168].map(signedRupees)).toEqual(['−₹96.50', '−₹2,40,318', '₹0', '₹168']);
+	});
+
 	it('turns typed metres into tenths and back, and leaves pieces whole', () => {
 		expect([toUnits(2.55, 'metre'), toUnits(3.4, 'piece'), fromUnits(25, 'metre'), fromUnits(3, 'piece')]).toEqual([
 			26, 3, 2.5, 3,
@@ -50,6 +55,12 @@ describe('purchasing words and numbers', () => {
 			'—',
 		]);
 		expect(shortDateTime('2026-11-12T10:42:00.000Z')).toMatch(/12 Nov 2026, 4:12 pm/i);
+	});
+
+	it('writes a day there isn’t as it was saved, where a browser would read the next month’s first', () => {
+		expect(
+			['2026-06-31', '2026-02-30', '2026-06-30', '2026-06-41', '2026-13-31'].map((day) => shortDate(day)),
+		).toEqual(['31 Jun 2026', '30 Feb 2026', '30 Jun 2026', '41 Jun 2026', '—']);
 	});
 
 	it('draws an item with its picture and note, or its first letter, or a dot for no name', () => {

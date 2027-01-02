@@ -185,7 +185,7 @@ describe('Dashboard data', () => {
 		expect(page.reviews()).toEqual([]);
 		expect(page.orderTableConfig().data).toEqual([]);
 		expect(page.productStockTableConfig().data).toEqual([]);
-		expect(page.activeStores()).toBe(0);
+		expect(page.activeStores()).toBeUndefined();
 		expect(await firstValueFrom(page.category$)).toEqual([]);
 	});
 

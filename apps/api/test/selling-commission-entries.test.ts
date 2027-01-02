@@ -11,7 +11,7 @@ import { describe, expect, it } from 'vitest';
 
 import { CommissionEntriesService } from '../src/commission/commission-entries.service';
 import { commissionLedgers } from '../src/commission/commission-ledgers';
-import { commissionSaleOf, earnedEntries, piecesGone } from '../src/commission/commission-sale';
+import { commissionSaleOf, earnedEntries } from '../src/commission/commission-sale';
 import { CommissionMemory, ONE_PERCENT, entry, person, ruleSet, takeBack, version } from './selling-commission-memory';
 
 /**
@@ -207,16 +207,6 @@ describe('a bill’s lines and what they earn', () => {
 		expect(
 			commissionSaleOf({ invoice: INVOICE, order: plain, employeeId: 'emp_sohini', facts: FACTS }).lines,
 		).toHaveLength(1);
-	});
-
-	it('counts pieces gone from the notes in force only, never a note’s delivery charge as a piece', () => {
-		const [piece] = creditNote().lines as [CreditNote['lines'][number]];
-		const gone = piecesGone([
-			creditNote({ lines: [piece, { ...piece, lineId: 'delivery', delivery: true }] }),
-			creditNote({ id: 'cn_2', status: 'cancelled' }),
-			creditNote({ id: 'cn_3', debitNoteId: 'dn_1' }),
-		]);
-		expect([...gone]).toEqual([['a', 1]]);
 	});
 
 	it('earns nothing, yet keeps the lines, when an exception says no commission or no version covers the day', async () => {

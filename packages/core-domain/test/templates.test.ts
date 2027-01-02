@@ -1,6 +1,7 @@
 import type { AccountsTemplate, ChartTemplateContent } from '@saha-textile/contracts';
 import { describe, expect, it } from 'vitest';
 
+import { CREDIT_NOTE_GST_BORNE } from '../src/invoicing/credit-note-rules';
 import { defaultChart } from '../src/ledger/chart';
 import {
 	entriesOn,
@@ -8,6 +9,7 @@ import {
 	latestVersion,
 	lockState,
 	mergeCharts,
+	publishProblems,
 	starterChanges,
 	unlockedFor,
 	versionOn,
@@ -92,6 +94,7 @@ describe('accounts templates (T2)', () => {
 			'RS-GSTR1-DOCS',
 			'RS-GST-RETURNS',
 			'RS-TDS-CHALLANS',
+			'RS-TDS-FORMS',
 			'RP-NCE-PL',
 			'RP-NCE-BS-PROP',
 			'RP-NCE-BS-FIRM',
@@ -161,6 +164,20 @@ describe('accounts templates (T2)', () => {
 		]);
 	});
 
+	it('gives every kind a ledger for each role the documents post to, the GST borne on late credit notes too', () => {
+		const templates = starterTemplates('2026-12-26T00:00:00.000Z');
+		const common = latestVersion(byKey(templates, 'CH-COMMON')).content as ChartTemplateContent;
+		expect(common.ledgers.find((l) => l.roles.includes(CREDIT_NOTE_GST_BORNE.role))).toMatchObject({
+			name: CREDIT_NOTE_GST_BORNE.name,
+			groupKey: CREDIT_NOTE_GST_BORNE.groupKey,
+		});
+		for (const template of templates.filter((t) => t.kind === 'chart')) {
+			const { content } = latestVersion(template);
+			const draft = { validFrom: '2027-01-01', source: '', notes: '', content, savedAt: '', savedBy: null };
+			expect(publishProblems({ ...template, draft }, templates), template.code).toEqual([]);
+		}
+	});
+
 	it('adds missing starter templates and newer starter versions, never over a person’s own versions', () => {
 		const at = '2026-11-25T00:00:00.000Z';
 		const starters = starterTemplates(at);
@@ -197,6 +214,7 @@ describe('accounts templates (T2)', () => {
 			'RS-GSTR1-DOCS',
 			'RS-GST-RETURNS',
 			'RS-TDS-CHALLANS',
+			'RS-TDS-FORMS',
 			'RP-NCE-PL',
 			'RP-NCE-BS-PROP',
 			'RP-NCE-BS-FIRM',
@@ -208,7 +226,7 @@ describe('accounts templates (T2)', () => {
 		]);
 		expect(
 			updates.map((u) => [u.template.code, u.template.versions.map((v) => v.version), u.expectedUpdatedAt]),
-		).toEqual([['CH-COMMON', [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14], 'old']]);
+		).toEqual([['CH-COMMON', [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15], 'old']]);
 		expect(updates[0]?.template.updatedAt).toBe(at);
 	});
 
@@ -252,17 +270,18 @@ describe('what a kind opens (AT1)', () => {
 		};
 		const opens = whatOpens([...templates, report], 'proprietorship', '2026-11-24');
 		expect(opens.charts).toEqual([
-			{ code: 'CH-COMMON', name: 'Shared chart', version: 14 },
+			{ code: 'CH-COMMON', name: 'Shared chart', version: 15 },
 			{ code: 'CH-PROP', name: "Proprietor's capital and drawings", version: 3 },
 		]);
 		expect(opens.taxRules).toEqual([
-			{ code: 'RS-RCM', name: 'Reverse-charge list', version: 3, entries: 6 },
+			{ code: 'RS-RCM', name: 'Reverse-charge list', version: 4, entries: 6 },
 			// A proprietor deducts as an individual: each section's individual entry, no 194T (MC-01).
-			{ code: 'RS-TDS', name: 'TDS sections', version: 4, entries: 18 },
+			// The last is the one only an e-commerce operator deducts under, from the company.
+			{ code: 'RS-TDS', name: 'TDS sections', version: 5, entries: 19 },
 			{ code: 'RS-LIMITS', name: 'Limits', version: 3, entries: 18 },
 			{ code: 'RS-TDS-DUE', name: 'TDS and TAN due dates', version: 2, entries: 6 },
-			{ code: 'RS-DUE', name: 'GST return due dates', version: 2, entries: 11 },
-			{ code: 'RS-GST', name: 'GST law values', version: 2, entries: 38 },
+			{ code: 'RS-DUE', name: 'GST return due dates', version: 3, entries: 11 },
+			{ code: 'RS-GST', name: 'GST law values', version: 3, entries: 40 },
 			{ code: 'RS-HSN-RATES', name: 'GST rates by HSN', version: 1, entries: 19 },
 			{ code: 'RS-STOCK', name: 'Stock count defaults', version: 1, entries: 2 },
 			// A proprietor's books year is its own: the company row is not for it.
@@ -275,10 +294,10 @@ describe('what a kind opens (AT1)', () => {
 			},
 			// The two days, two sizes, traders left out, and the 2025 Act's section: the 1961 Act's ended on 31 March.
 			{ code: 'RS-MSME', name: 'Paying small suppliers in time', version: 1, entries: 6 },
-			{ code: 'RS-YEARS', name: 'Law years and dates', version: 2, entries: 3 },
-			// The Code on Wages' values begin on 21 Nov 2025: on 24 Nov 2026 all five labour values are in force.
-			{ code: 'RS-LABOUR', name: 'Labour law values', version: 1, entries: 5 },
-			{ code: 'RS-DOC-FIELDS', name: 'Document lines', version: 1, entries: 5 },
+			{ code: 'RS-YEARS', name: 'Law years and dates', version: 3, entries: 4 },
+			// Every labour value, the pension scheme's three with them, is in force on 24 Nov 2026.
+			{ code: 'RS-LABOUR', name: 'Labour law values', version: 2, entries: 8 },
+			{ code: 'RS-DOC-FIELDS', name: 'Document lines', version: 2, entries: 5 },
 			{
 				code: 'RS-GSTR1-DOCS',
 				name: 'GSTR-1 documents issued: the row of each paper',
@@ -287,6 +306,7 @@ describe('what a kind opens (AT1)', () => {
 			},
 			{ code: 'RS-GST-RETURNS', name: 'GST return rules', version: 1, entries: 10 },
 			{ code: 'RS-TDS-CHALLANS', name: 'TDS challans: section codes and payees', version: 1, entries: 15 },
+			{ code: 'RS-TDS-FORMS', name: 'TDS statements: the forms’ names', version: 1, entries: 6 },
 		]);
 		expect(opens.reports.map((r) => r.code)).toEqual(['RP-NCE-PL', 'RP-NCE-BS-PROP', 'RP-NCE-BS']);
 		// RS-CARO is for companies only, RS-PARTNERS for firms and LLPs.

@@ -9,6 +9,7 @@ import { ASSET_KEYS, AssetsGateway } from '@core/accounts/assets.gateway';
 import { shortDate } from '@core/purchasing/purchasing-format';
 import { rupees } from '@features/accounts/ledger-helpers';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 
 import { RegisterTie } from './register-tie';
 
@@ -27,7 +28,7 @@ type AssetChip = FixedAsset['status'];
  */
 @Component({
 	selector: 'app-assets-register',
-	imports: [PageWrapper, RegisterTie, TranslocoModule, RouterLink],
+	imports: [PageWrapper, RegisterTie, TranslocoModule, RouterLink, ReadFailed],
 	templateUrl: './assets-register.html',
 })
 export class AssetsRegisterPage {
@@ -42,13 +43,14 @@ export class AssetsRegisterPage {
 	}));
 	readonly rows = computed(() => (this.assets.data() ?? []).filter((a) => a.status === this.chip()));
 	private readonly counts = computed(() => {
-		const count = (status: AssetChip) => (this.assets.data() ?? []).filter((a) => a.status === status).length;
+		const assets = this.assets.data();
+		const count = (status: AssetChip) => assets?.filter((a) => a.status === status).length;
 		return { active: count('active'), disposed: count('disposed'), cancelled: count('cancelled') };
 	});
 	readonly chips = computed(() =>
 		(['active', 'disposed', 'cancelled'] as const)
 			.map((key) => ({ key, count: this.counts()[key] }))
-			.filter((chip) => chip.key !== 'cancelled' || chip.count > 0),
+			.filter((chip) => chip.key !== 'cancelled' || !!chip.count),
 	);
 
 	day(date: string): string {

@@ -3,7 +3,7 @@ title: Environment variables
 description: Reference of every setting the API, worker, storefront server, browser apps, deploy scripts, Release Console and developer tools read, with what each is for, who reads it and whether a deploy may run without it.
 status: implemented
 audience: [operator, backend, frontend]
-last_verified: '2026-12-26'
+last_verified: '2027-01-02'
 search_keywords: environment variables settings env reference api.env release.env NODE_ENV DEPLOY_ENV JWT CSRF MONGODB REDIS MEILISEARCH SPACES MSG91 CCAVENUE PAYPAL OPS_TOKEN SHOP_SERVER_TOKEN ST_PAGE_QUEUE config.json backup.env required optional default
 source_of_truth:
     - apps/api/src/config/app-config.ts
@@ -151,7 +151,7 @@ On a server the deploy works `MEILISEARCH_API_KEY` out from the search server's 
 | `SPACES_REGION`            | The bucket's region                                                                                       | `sgp1`                  | Yes                |
 | `SPACES_ENDPOINT`          | The storage endpoint, without the bucket                                                                  | Derived from the region | Yes                |
 | `SPACES_CDN_URL`           | The `https` CDN address that serves media, with the bucket                                                | Unset                   | No                 |
-| `MEDIA_WORKER_CONCURRENCY` | Media jobs one worker runs at once (1 to 8)                                                               | `2`                     | Yes                |
+| `MEDIA_WORKER_CONCURRENCY` | Media jobs one worker holds at once (1 to 8); photos among them wait for memory                           | `2`                     | Yes                |
 | `MEDIA_GC_LIVE`            | `true` lets the daily media clean-up delete. Otherwise it is a dry run that records what it would delete  | `false`                 | Yes                |
 | `CLOUDFLARE_ZONE_ID`       | The zone whose CDN cache is purged when media changes. Also the zone of the server rotation's DNS records | Unset                   | Yes                |
 | `CLOUDFLARE_PURGE_TOKEN`   | The token for those purges. Without the pair, purges are logged and not sent                              | Unset                   | Yes                |
@@ -205,17 +205,21 @@ Without its settings a gateway is off: the API starts, and a payment call answer
 
 ### Mailboxes in the admin
 
-| Name                         | Purpose                                                                                       | Default           | Deploy without it? |
-| ---------------------------- | --------------------------------------------------------------------------------------------- | ----------------- | ------------------ |
-| `GOOGLE_MAIL_CLIENT_ID`      | The Google client that connects Gmail mailboxes                                               | Unset             | Yes                |
-| `GOOGLE_MAIL_CLIENT_SECRET`  | That client's secret                                                                          | Unset             | Yes                |
-| `GOOGLE_MAIL_REDIRECT_URI`   | The API's mailbox callback address, as registered on the client                               | Unset             | Yes                |
-| `MAILBOX_TOKEN_KEY`          | Seals the stored mailbox tokens (32 bytes, base64)                                            | Unset             | Yes                |
-| `MAILBOX_TOKEN_KEY_PREVIOUS` | The key before a planned change. A token sealed with it is moved to the current key when read | Unset             | Yes                |
-| `ADMIN_APP_URL`              | Where the browser returns after Google's sign-in. Must equal `ADMIN_URL`                      | Unset             | Yes                |
-| `MAILBOX_DOMAIN`             | The mail domain of the mailboxes                                                              | `sahatextile.com` | Yes                |
+| Name                         | Purpose                                                                                                                       | Default           | Deploy without it? |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | ----------------- | ------------------ |
+| `GOOGLE_MAIL_CLIENT_ID`      | The Google client that connects Gmail mailboxes                                                                               | Unset             | Yes                |
+| `GOOGLE_MAIL_CLIENT_SECRET`  | That client's secret                                                                                                          | Unset             | Yes                |
+| `GOOGLE_MAIL_REDIRECT_URI`   | The API's mailbox callback address, as registered on the client                                                               | Unset             | Yes                |
+| `MAILBOX_TOKEN_KEY`          | Seals the stored mailbox tokens (32 bytes, base64)                                                                            | Unset             | Yes                |
+| `MAILBOX_TOKEN_KEY_PREVIOUS` | The key before a planned change. A token sealed with it is moved to the current key when read                                 | Unset             | Yes                |
+| `ADMIN_APP_URL`              | Where the browser returns after Google's sign-in. Must equal `ADMIN_URL`                                                      | Unset             | Yes                |
+| `MAILBOX_DOMAIN`             | The mail domain of the mailboxes                                                                                              | `sahatextile.com` | Yes                |
+| `GOOGLE_CONTACT_MAIL_KEY`    | The key that places Contact Us messages in Gmail: the service account's JSON key file as one base64 line (`base64 -i <file>`) | Unset             | Yes                |
+| `CONTACT_MAIL_ADDRESS`       | Where those messages go while no mailbox is chosen in Settings › Mailboxes. On `MAILBOX_DOMAIN`                               | Unset             | Yes                |
 
-Without the five mailbox settings the mailbox screens answer that mailboxes are not set up, and Contact Us messages wait in the database.
+Without the five settings of the Google client the mailbox screens answer that mailboxes are not set up. Without the last two, Contact Us messages reach only a connected mailbox and wait in the database until there is one. The service account's client id is allowed for `https://www.googleapis.com/auth/gmail.insert` alone in the Google Workspace admin console, under domain-wide delegation. Development, staging and production each have an account and a key of their own, and share the address: every environment but production marks the subject. A developer machine uses development's key, so a form message sent there reaches the real Inbox, marked `[Dev]`. The automated tests start with both names blank.
+
+Fill both names of an environment together, in `/api` of its project: the API refuses to start with only one. A release refuses a filled name that its `docker/infisical/variable-names.json` does not list, so an environment that holds the two takes only releases whose code knows them.
 
 ### Sealing keys
 
@@ -248,7 +252,7 @@ Each server also receives `OPS_TOKEN` in `secrets/ops-lock.env` for the environm
 | `PDF_CHROMIUM_CHANNEL`    | An installed browser to draw with, such as `chrome`            | Unset   | Yes                |
 | `PDF_CHROMIUM_EXECUTABLE` | The path of the Chromium binary, as in the image               | Unset   | Yes                |
 | `PDF_CHROMIUM_NO_SANDBOX` | `true` runs Chromium without its sandbox, as a container needs | `false` | Yes                |
-| `PDF_RENDER_TIMEOUT_MS`   | The longest one document may take (2000 to 120000)             | `30000` | Yes                |
+| `PDF_RENDER_TIMEOUT_MS`   | The longest one document may be drawn, in ms (2000 to 120000)  | `30000` | Yes                |
 
 ### The API sandbox
 
@@ -257,7 +261,7 @@ Each server also receives `OPS_TOKEN` in `secrets/ops-lock.env` for the environm
 | `SANDBOX_MODE`          | `true` makes this process the sandbox copy of the API, on demo data, with every outside service replaced | Yes                |
 | `SANDBOX_SNAPSHOT_FILE` | The saved demo copy that a reset puts back                                                               | Yes                |
 
-Both stay blank in every project's `/api`. The sandbox has its own settings; see [API sandbox](../api/sandbox.md). In sandbox mode the API refuses to start unless the database's name ends in `_sandbox`, on a production server, without the snapshot file, with `MSG91_AUTH_KEY`, `GOOGLE_MAIL_CLIENT_SECRET`, `CLOUDFLARE_PURGE_TOKEN` or `RESEND_API_KEY` set, with `PAYPAL_ENV=live`, or with a CCAvenue host that is not a test host.
+Both stay blank in every project's `/api`. The sandbox has its own settings; see [API sandbox](../api/sandbox.md). In sandbox mode the API refuses to start unless the database's name ends in `_sandbox`, on a production server, without the snapshot file, with `MSG91_AUTH_KEY`, `GOOGLE_MAIL_CLIENT_SECRET`, `GOOGLE_CONTACT_MAIL_KEY`, `CLOUDFLARE_PURGE_TOKEN` or `RESEND_API_KEY` set, with `PAYPAL_ENV=live`, or with a CCAvenue host that is not a test host.
 
 ### Developer machine only
 
@@ -292,6 +296,7 @@ A group set by half stops the start, with a message that names what is missing.
 | `SPACES_KEY`, `SPACES_SECRET`, `SPACES_BUCKET`                                                                         | All three or none         |
 | `CCAVENUE_MERCHANT_ID`, `CCAVENUE_ACCESS_CODE`, `CCAVENUE_WORKING_KEY`, `CCAVENUE_RETURN_URL`                          | All four or none          |
 | `GOOGLE_MAIL_CLIENT_ID`, `GOOGLE_MAIL_CLIENT_SECRET`, `GOOGLE_MAIL_REDIRECT_URI`, `MAILBOX_TOKEN_KEY`, `ADMIN_APP_URL` | All five or none          |
+| `GOOGLE_CONTACT_MAIL_KEY`, `CONTACT_MAIL_ADDRESS`                                                                      | Both or neither           |
 | `CLOUDFLARE_ZONE_ID`, `CLOUDFLARE_PURGE_TOKEN`                                                                         | Both or neither           |
 | `REDIS_SENTINELS`, `REDIS_MASTER_NAME`                                                                                 | Both or neither           |
 | `MONGODB_USERNAME`, `MONGODB_PASSWORD`                                                                                 | Both or neither           |
@@ -531,25 +536,26 @@ The console's keys live in the `tools` project. On a Mac `pnpm console:env` writ
 
 Set these in the terminal that runs the command. None is stored in Infisical, and none belongs on a server.
 
-| Name                                                                                                                                                                | Read by                                        | Purpose                                                                                                  |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| `E2E_BASE_URL`, `E2E_API_URL`, `E2E_ADMIN_URL`                                                                                                                      | `pnpm e2e`                                     | The shop, API and admin the browser tests run against. Default: the local addresses                      |
-| `E2E_DATABASE`                                                                                                                                                      | `pnpm e2e`, `pnpm e2e:stack`                   | The test database. Must end in `_e2e`. Default `saha_textile_e2e`                                        |
-| `E2E_ADMIN_EMAIL`, `E2E_ADMIN_PASSWORD`                                                                                                                             | The admin browser tests                        | The test administrator's sign-in. `pnpm e2e:stack` makes and sets it                                     |
-| `E2E_API_COPIES`, `E2E_GATEWAY_SIMULATOR_URL`                                                                                                                       | The race tests                                 | Each API copy's own address, and the gateway simulator's. `pnpm e2e:stack -- --two-copies` sets them     |
-| `E2E_STACK_LOGS`                                                                                                                                                    | `pnpm e2e:stack`                               | A folder for what each part of the stack prints, a file each. Unset: thrown away                         |
-| `SPEED_GATE_ENFORCE`                                                                                                                                                | `pnpm e2e:stack -- --speed`                    | `true` makes a score below the floor fail                                                                |
-| `SPEED_GATE_PAGES`, `SPEED_GATE_LAYOUTS`, `SPEED_GATE_FULL`, `SPEED_GATE_LAYOUT_CASES`, `SPEED_GATE_PART`, `SPEED_GATE_PARTS`, `SPEED_GATE_RUNS`                    | `scripts/speed-gate.mjs`                       | Which pages, layouts and sizes the speed gate measures, and how many runs                                |
-| `PSI_API_KEY`                                                                                                                                                       | `scripts/psi-check.mjs`                        | Raises Google's rate limit for the PageSpeed Insights check                                              |
-| `RUN_DB_IT`                                                                                                                                                         | The API's and the Mongo adapter's tests        | `1` runs the suites that need a database. Refused on a database that is not a test database              |
-| `ACCOUNTS_E2E_API_DIST`, `ACCOUNTS_E2E_PASSWORD_FILE`, `ACCOUNTS_E2E_PORT`, `ACCOUNTS_E2E_KIND`, `ACCOUNTS_E2E_REPORT`                                              | `scripts/accounts-e2e/run.mjs`                 | The full accounts run's API build, port, kind of business and report file                                |
-| `DATA_GOV_IN_API_KEY`                                                                                                                                               | `scripts/geo`                                  | Reads India Post's PIN directory. In CI it is a repository secret                                        |
-| `SERVER_ADMIN_SSH_KEY_FILE`, `SERVER_DEPLOY_SSH_KEY_FILE`, `SERVER_OBSERVER_SSH_KEY_FILE`, `SERVER_ADMIN_PASSWORD_HASH`, `SERVER_TUNNEL_TOKEN`, `SERVER_ADMIN_USER` | `pnpm server:create`, `pnpm layout:first-boot` | A server's first-boot values: public keys, the admin password's hash and the tunnel token                |
-| `TOOLS_TUNNEL_TOKEN`, `TOOLS_ADMIN_PASSWORD_HASH`, `TOOLS_ADMIN_SSH_KEY_FILE`, `TOOLS_ADMIN_USER`, `TOOLS_VOLUME_NAME`                                              | `pnpm console:first-boot`                      | The same for the tools server                                                                            |
-| `CONSOLE_PORT`                                                                                                                                                      | `pnpm console:up`                              | The port the console is published on. Default `4400`                                                     |
-| `CF_ACCESS_CLIENT_ID`, `CF_ACCESS_CLIENT_SECRET`                                                                                                                    | `pnpm console:move`                            | A service token for a console behind Cloudflare Access                                                   |
-| `MONGO_HOST_PORT`, `MONGO_AUTH`                                                                                                                                     | `pnpm mongo:up`                                | The local MongoDB's host port, and `on` to require logins. Kept in the Docker folder's own settings file |
-| `REDIS_HOST_PORT`, `REDIS_AUTH`                                                                                                                                     | `pnpm redis:up`                                | The same for the local Redis                                                                             |
+| Name                                                                                                                                                                | Read by                                        | Purpose                                                                                                                                  |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `E2E_BASE_URL`, `E2E_API_URL`, `E2E_ADMIN_URL`                                                                                                                      | `pnpm e2e`                                     | The shop, API and admin the browser tests run against. Default: the local addresses                                                      |
+| `E2E_DATABASE`                                                                                                                                                      | `pnpm e2e`, `pnpm e2e:stack`                   | The test database. Must end in `_e2e`. Default `saha_textile_e2e`                                                                        |
+| `E2E_ADMIN_EMAIL`, `E2E_ADMIN_PASSWORD`                                                                                                                             | The admin browser tests                        | The test administrator's sign-in. `pnpm e2e:stack` makes and sets it                                                                     |
+| `E2E_API_COPIES`, `E2E_GATEWAY_SIMULATOR_URL`                                                                                                                       | The race tests                                 | Each API copy's own address, and the gateway simulator's. `pnpm e2e:stack -- --two-copies` sets them                                     |
+| `E2E_STACK_LOGS`                                                                                                                                                    | `pnpm e2e:stack`                               | A folder for what each part of the stack prints, a file each. Unset: thrown away                                                         |
+| `SPEED_GATE_ENFORCE`                                                                                                                                                | `pnpm e2e:stack -- --speed`                    | `true` makes a score below the floor fail                                                                                                |
+| `SPEED_GATE_PAGES`, `SPEED_GATE_LAYOUTS`, `SPEED_GATE_FULL`, `SPEED_GATE_LAYOUT_CASES`, `SPEED_GATE_PART`, `SPEED_GATE_PARTS`, `SPEED_GATE_RUNS`                    | `scripts/speed-gate.mjs`                       | Which pages, layouts and sizes the speed gate measures, and how many runs                                                                |
+| `PSI_API_KEY`                                                                                                                                                       | `scripts/psi-check.mjs`                        | Raises Google's rate limit for the PageSpeed Insights check                                                                              |
+| `RUN_DB_IT`                                                                                                                                                         | The API's and the Mongo adapter's tests        | `1` runs the suites that need a database. Refused on a database that is not a test database                                              |
+| `MONGODB_HOST`, `MONGODB_PORT`                                                                                                                                      | `pnpm coverage`                                | The MongoDB its database suites run on. In a working copy (a Git worktree) the port has to be named; without it those suites are refused |
+| `ACCOUNTS_E2E_API_DIST`, `ACCOUNTS_E2E_PASSWORD_FILE`, `ACCOUNTS_E2E_PORT`, `ACCOUNTS_E2E_KIND`, `ACCOUNTS_E2E_REPORT`                                              | `scripts/accounts-e2e/run.mjs`                 | The full accounts run's API build, port, kind of business and report file                                                                |
+| `DATA_GOV_IN_API_KEY`                                                                                                                                               | `scripts/geo`                                  | Reads India Post's PIN directory. In CI it is a repository secret                                                                        |
+| `SERVER_ADMIN_SSH_KEY_FILE`, `SERVER_DEPLOY_SSH_KEY_FILE`, `SERVER_OBSERVER_SSH_KEY_FILE`, `SERVER_ADMIN_PASSWORD_HASH`, `SERVER_TUNNEL_TOKEN`, `SERVER_ADMIN_USER` | `pnpm server:create`, `pnpm layout:first-boot` | A server's first-boot values: public keys, the admin password's hash and the tunnel token                                                |
+| `TOOLS_TUNNEL_TOKEN`, `TOOLS_ADMIN_PASSWORD_HASH`, `TOOLS_ADMIN_SSH_KEY_FILE`, `TOOLS_ADMIN_USER`, `TOOLS_VOLUME_NAME`                                              | `pnpm console:first-boot`                      | The same for the tools server                                                                                                            |
+| `CONSOLE_PORT`                                                                                                                                                      | `pnpm console:up`                              | The port the console is published on. Default `4400`                                                                                     |
+| `CF_ACCESS_CLIENT_ID`, `CF_ACCESS_CLIENT_SECRET`                                                                                                                    | `pnpm console:move`                            | A service token for a console behind Cloudflare Access                                                                                   |
+| `MONGO_HOST_PORT`, `MONGO_AUTH`                                                                                                                                     | `pnpm mongo:up`                                | The local MongoDB's host port, and `on` to require logins. Kept in the Docker folder's own settings file                                 |
+| `REDIS_HOST_PORT`, `REDIS_AUTH`                                                                                                                                     | `pnpm redis:up`                                | The same for the local Redis                                                                                                             |
 
 ## Related pages
 

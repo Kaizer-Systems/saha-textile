@@ -23,7 +23,7 @@ import {
 	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
-import { codedRefusal } from '../common/coded-refusal';
+import { codedRefusal, refuseOlderCopy } from '../common/coded-refusal';
 import { AccessService, onceMoreIfGiven, refuseGrant } from '../access/access.service';
 import { domainRefusal } from '../auth/domain-refusal';
 import {
@@ -77,7 +77,7 @@ export class RolesService {
 
 	async get(roleId: string): Promise<Role> {
 		const role = await this.roles.findById(roleId);
-		if (!role) throw new NotFoundException('Role not found');
+		if (!role) throw new NotFoundException(codedRefusal('role_not_found', 'Role not found', 'role'));
 		return role;
 	}
 
@@ -141,7 +141,9 @@ export class RolesService {
 			this.transactions.withTransaction(async (context) => {
 				const giver = await this.giver(actorUserId, context);
 				const before = await this.roles.findById(roleId, context);
-				if (!before) throw new NotFoundException('Role not found');
+				if (!before) throw new NotFoundException(codedRefusal('role_not_found', 'Role not found', 'role'));
+				// Before what it may give: an older form still holds what was taken away, which nobody is adding.
+				refuseOlderCopy(request.expectedUpdatedAt, before.updatedAt);
 				const refusal = mayWriteRole(
 					giver,
 					before,
@@ -159,7 +161,7 @@ export class RolesService {
 					},
 					context,
 				);
-				if (!updated) throw new NotFoundException('Role not found');
+				if (!updated) throw new NotFoundException(codedRefusal('role_not_found', 'Role not found', 'role'));
 
 				const permissionsChanged =
 					request.permissions !== undefined && !sameCodes(before.permissions, updated.permissions);
@@ -209,7 +211,7 @@ export class RolesService {
 		return this.transactions.withTransaction(async (context) => {
 			const giver = await this.giver(actorUserId, context);
 			const role = await this.roles.findById(roleId, context);
-			if (!role) throw new NotFoundException('Role not found');
+			if (!role) throw new NotFoundException(codedRefusal('role_not_found', 'Role not found', 'role'));
 			// The same rule as an edit that adds nothing: system roles are closed, and a role above the actor's own level is
 			// not theirs to remove.
 			const refusal = mayWriteRole(
@@ -229,7 +231,7 @@ export class RolesService {
 				);
 			}
 			const deleted = await this.roles.deleteById(roleId, context);
-			if (!deleted) throw new NotFoundException('Role not found');
+			if (!deleted) throw new NotFoundException(codedRefusal('role_not_found', 'Role not found', 'role'));
 
 			await this.audit.append(
 				this.entry(actorUserId, 'admin.role.delete', role, requestId, [

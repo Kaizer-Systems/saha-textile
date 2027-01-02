@@ -7,6 +7,7 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
 import { dayAfter, monthEnd } from '@saha-textile/core-domain/days';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom, map } from 'rxjs';
 
 import { BANK_KEYS, BanksGateway } from '@core/accounts/banks.gateway';
@@ -16,6 +17,7 @@ import { dateWords } from '@core/i18n/date-language';
 import { saveBlob, shortDate } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { sendOrBookOn } from '@features/accounts/book-on';
 import { askUndo } from '@features/accounts/document-undo';
 import { rupees } from '@features/accounts/ledger-helpers';
 import { FmPicker, type FmPicked } from '@features/media/file-manager/fm-picker';
@@ -64,7 +66,15 @@ export function signedRupees(inr: number): string {
  */
 @Component({
 	selector: 'app-gstr1-page',
-	imports: [DateBox, PageWrapper, TranslocoModule, FormsModule, HasPermissionDirective],
+	imports: [
+		DateBox,
+		PageWrapper,
+		TranslocoModule,
+		FormsModule,
+		HasPermissionDirective,
+		Select2,
+		Select2OptionDirective,
+	],
 	templateUrl: './gstr1-page.html',
 })
 export class Gstr1Page {
@@ -278,13 +288,16 @@ export class Gstr1Page {
 	async pay(draft: GstReturnDraft): Promise<void> {
 		const ok = await this.run(
 			() =>
-				firstValueFrom(
-					this.gateway.postSetOff(draft.id, {
-						bankAccountId: this.payFrom(),
-						paidOn: this.paidOn(),
-						challan: this.challan(),
-						version: draft.version,
-					}),
+				sendOrBookOn(this.modals, (bookOn) =>
+					firstValueFrom(
+						this.gateway.postSetOff(draft.id, {
+							bankAccountId: this.payFrom(),
+							paidOn: this.paidOn(),
+							challan: this.challan(),
+							version: draft.version,
+							...(bookOn ? { bookOn } : {}),
+						}),
+					),
 				),
 			'gst_payment_posted',
 		);

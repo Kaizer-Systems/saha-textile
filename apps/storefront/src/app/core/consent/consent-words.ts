@@ -33,9 +33,11 @@ export function newRequestKey(): string {
 /** The account-link refusals the shop says in a toast: used, expired, not valid (`AccountLinkErrorCode`). */
 export const ACCOUNT_LINK_REFUSALS: readonly string[] = ['link_used', 'link_expired', 'link_invalid'];
 
-/** The toast's words for an account link that did nothing: its own reason, or the general one. */
+/** The toast's words for an account link that did nothing: its own reason, that no answer came, or the general one. */
 export function accountLinkWords(code: string): string {
-	return ACCOUNT_LINK_REFUSALS.includes(code) ? code : 'something_went_wrong_please_try_again';
+	return ACCOUNT_LINK_REFUSALS.includes(code) || code === 'no_answer_again'
+		? code
+		: 'something_went_wrong_please_try_again';
 }
 
 /** A translator: a key and its values in, the words out (Transloco's `translate`). */

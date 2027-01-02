@@ -86,34 +86,38 @@ export class CashMovesService {
 		const decided = { ...request, decidedBy: access.userId, decidedAt: now.toISOString() };
 		if (!approve) {
 			if (!reason.trim()) throw refuse('cash_move_reason_needed');
-			const saved = await this.saved(
-				this.store.save({ ...decided, status: 'rejected', reason: reason.trim() }, request.version),
-			);
-			await this.log.append(access.userId, 'cash.move.reject', 'cashMove', id, [
-				{ field: 'status', before: 'waiting', after: 'rejected' },
-			]);
-			return saved;
+			return this.tx.withTransaction(async (context) => {
+				const rejected = await this.saved(
+					this.store.save(
+						{ ...decided, status: 'rejected', reason: reason.trim() },
+						request.version,
+						context,
+					),
+				);
+				await this.logAnswer(access.userId, id, 'rejected', context);
+				return rejected;
+			});
 		}
 		if (request.kind === 'box_move') {
 			// A-67: the box must still hold it, beside the other moves approved from it and on their way. The box's turn
 			// and the approval are one transaction, so two approvals at once cannot both take the same cash.
-			const saved = await this.tx.withTransaction(async (context) => {
+			return this.tx.withTransaction(async (context) => {
 				await this.stillWaiting(request, context);
 				await this.cash.takeFromBox(box, request.amountPaise, access, context, {
 					waiting: false,
 					except: request.id,
 				});
-				return this.saved(this.store.save({ ...decided, status: 'approved' }, request.version, context));
+				const moved = await this.saved(
+					this.store.save({ ...decided, status: 'approved' }, request.version, context),
+				);
+				await this.logAnswer(access.userId, id, 'approved', context);
+				return moved;
 			});
-			await this.log.append(access.userId, 'cash.move.approve', 'cashMove', id, [
-				{ field: 'status', before: 'waiting', after: 'approved' },
-			]);
-			return saved;
 		}
 		// A deposit goes only to a bank still linked to the box's location.
 		if (!(await this.cash.banksHere(box)).some((b) => b.id === request.toId))
 			throw refuse('cash_bank_not_linked_here');
-		const saved = await this.tx.withTransaction(async (context) => {
+		return this.tx.withTransaction(async (context) => {
 			await this.stillWaiting(request, context);
 			await this.cash.takeFromBox(box, request.amountPaise, access, context, {
 				waiting: false,
@@ -136,14 +140,30 @@ export class CashMovesService {
 					context,
 				},
 			);
-			return this.saved(
+			const deposited = await this.saved(
 				this.store.save({ ...decided, status: 'approved', voucherId: voucher.id }, request.version, context),
 			);
+			await this.logAnswer(access.userId, id, 'approved', context);
+			return deposited;
 		});
-		await this.log.append(access.userId, 'cash.move.approve', 'cashMove', id, [
-			{ field: 'status', before: 'waiting', after: 'approved' },
-		]);
-		return saved;
+	}
+
+	/** The edit log's line of an answer, saved in its transaction: both are kept, or neither is. */
+	private logAnswer(
+		by: string | null,
+		id: string,
+		answer: 'approved' | 'rejected',
+		context: TransactionContext,
+	): Promise<void> {
+		return this.log.append(
+			by,
+			answer === 'approved' ? 'cash.move.approve' : 'cash.move.reject',
+			'cashMove',
+			id,
+			[{ field: 'status', before: 'waiting', after: answer }],
+			{},
+			context,
+		);
 	}
 
 	/** B5: the receiving location counts what arrived; the move posts then, a shortfall to cash short and over. */
@@ -167,7 +187,7 @@ export class CashMovesService {
 			{ id: to.ledgerId },
 		);
 		if (typeof lines === 'string') throw refuse(lines);
-		const saved = await this.tx.withTransaction(async (context) => {
+		return this.tx.withTransaction(async (context) => {
 			const voucher = await this.ledger.post(
 				{
 					kind: 'contra',
@@ -187,7 +207,7 @@ export class CashMovesService {
 				context,
 				access.userId,
 			);
-			return this.saved(
+			const received = await this.saved(
 				this.store.save(
 					{
 						...request,
@@ -201,11 +221,17 @@ export class CashMovesService {
 					context,
 				),
 			);
+			await this.log.append(
+				access.userId,
+				'cash.move.receive',
+				'cashMove',
+				id,
+				[{ field: 'received', before: request.amountPaise / 100, after: write.receivedPaise / 100 }],
+				{},
+				context,
+			);
+			return received;
 		});
-		await this.log.append(access.userId, 'cash.move.receive', 'cashMove', id, [
-			{ field: 'received', before: request.amountPaise / 100, after: write.receivedPaise / 100 },
-		]);
-		return saved;
 	}
 
 	/** V-10: the bank accounts the books show below what they may hold, for the worklist. */

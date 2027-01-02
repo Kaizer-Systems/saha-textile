@@ -41,6 +41,8 @@ export interface WaitingMediaReplace {
 	readonly changedAt: string;
 	/** When the Replace was asked for. */
 	readonly startedAt: string;
+	/** How often it was put back before, each time because a worker stopped in the middle of it. */
+	readonly stops: number;
 }
 
 /** The records that say media work is waiting (MongoDB), read in small batches, oldest first. */
@@ -49,13 +51,21 @@ export interface MediaWaitingWorkPort {
 	queuedAssets(before: string, limit: number): Promise<WaitingMediaAsset[]>;
 	/** Photos and cuts a worker took (`processing`) and never finished, unchanged since before `before`. */
 	processingAssets(before: string, limit: number): Promise<WaitingMediaAsset[]>;
+	/**
+	 * Photos and cuts that are ready but have a version waiting to be made (asked for on a photo that has others, or a cut
+	 * whose photo was replaced), unchanged since before `before`.
+	 */
+	versionsWaiting(before: string, limit: number): Promise<WaitingMediaAsset[]>;
 	/** Back to `queued`, if still `processing` and unchanged since `changedAt`. False when something moved it. */
 	requeueProcessing(assetId: string, changedAt: string): Promise<boolean>;
-	/** Ends it as `failed` with `reason`, if still `processing` and unchanged since `changedAt`. */
+	/**
+	 * Ends it with `reason`, if it isn't ready and unchanged since `changedAt`: the versions being made as `failed`, and the photo
+	 * too, unless it was ready before: that one is ready again, with the pictures it had.
+	 */
 	failProcessing(assetId: string, changedAt: string, reason: string): Promise<boolean>;
 	/** Replaces waiting or being made, unchanged since before `before`. */
 	replacingAssets(before: string, limit: number): Promise<WaitingMediaReplace[]>;
-	/** Back to `queued`, if still `making` and unchanged since `changedAt`. */
+	/** Back to `queued`, with one stop more, if still `making` and unchanged since `changedAt`. */
 	requeueReplace(assetId: string, changedAt: string): Promise<boolean>;
 	/** Ends a Replace being made as `failed` with `reason`, if still `making` and unchanged since `changedAt`. */
 	failReplace(assetId: string, changedAt: string, reason: string): Promise<boolean>;

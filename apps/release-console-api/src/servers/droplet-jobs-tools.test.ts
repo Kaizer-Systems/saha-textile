@@ -66,7 +66,11 @@ function setup(
 		valueOf: async (ref: { id: string }) => `example-${ref.id}-key`,
 		setSshEmails: () => project,
 	} as unknown as ProjectsService;
-	const jobs = new DropletJobs(projects, { audit } as unknown as ConsoleStore, {} as RunnerClient);
+	const jobs = new DropletJobs(
+		projects,
+		{ audit, step: (work: () => unknown) => work() } as unknown as ConsoleStore,
+		{} as RunnerClient,
+	);
 	const calls: Calls = { created: [], volumes: [], firewalls: [], helper: [], assigned: [], deleted: [], apps: [] };
 	const statuses = [...(over.statuses ?? ['active'])];
 	const links = [...(over.links ?? [2])];
@@ -368,5 +372,13 @@ describe('Create droplet › the console’s own server (tools brief)', () => {
 		await expect(go(setup({ droplets: [77] }).jobs)).rejects.toThrow(
 			'A droplet named saha-textile-tools exists already; the console makes no second one.',
 		);
+	});
+
+	it('makes one server when Create is pressed twice', async () => {
+		const { jobs, calls } = setup();
+		const [first, second] = await Promise.all([go(jobs), go(jobs)]);
+		expect(second.id).toBe(first.id);
+		await done(jobs, first.id);
+		expect(calls.created).toHaveLength(1);
 	});
 });

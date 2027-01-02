@@ -1,4 +1,4 @@
-import { firstMomentAfter, firstMomentOf, istDay as indiaDay, lastDayOf } from '@saha-textile/core-domain/days';
+import { firstMomentAfter, firstMomentOf, istDay, lastDayOf } from '@saha-textile/core-domain/days';
 
 import type { MailboxFilter, MailboxFilterWrite } from '@saha-textile/contracts';
 
@@ -122,8 +122,8 @@ export function filterMatch(filter: MailboxFilter): string {
 }
 
 /** A moment as its India-time day, as a date box holds it (`2026-10-20`); empty for none. */
-export function istDay(iso: string | null): string {
-	return iso ? indiaDay(iso) : '';
+export function firstDay(iso: string | null): string {
+	return iso ? istDay(iso) : '';
 }
 
 /** An automatic reply's first day as the moment it starts; null for no day. */

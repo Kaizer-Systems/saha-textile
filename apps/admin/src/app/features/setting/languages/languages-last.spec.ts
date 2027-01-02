@@ -182,7 +182,7 @@ describe('LanguagesSettings: the last cases', () => {
 		expect(view.addable()).toEqual([]);
 		expect(view.shipped('bn')).toBeUndefined();
 		view.openAdd();
-		expect(view.addControl.value).toBe('');
+		expect(view.adding()).toBe('');
 		view.add();
 		expect(gateway.add).not.toHaveBeenCalled();
 	});
@@ -193,7 +193,7 @@ describe('LanguagesSettings: the last cases', () => {
 		});
 		expect(view.shipped('ta')?.inBoth).toBe(false);
 		view.openAdd();
-		expect(view.addControl.value).toBe('');
+		expect(view.adding()).toBe('');
 	});
 
 	it('opens nothing for a bell reminder whose language is gone', async () => {
@@ -251,7 +251,10 @@ describe('LanguagesSettings: the last cases', () => {
 		failed.gateway.todo.mockReturnValueOnce(throwError(() => new Error('down')));
 		failed.view.openTodo(at('hi'));
 		await flush();
-		expect(failed.view.error()).toBe('lang_error_not_saved');
+		expect([failed.view.todoFailed(), failed.view.error()]).toEqual([
+			'something_went_wrong_please_try_again',
+			null,
+		]);
 	});
 
 	it('names each refusal as a toast outside a popup: a network fault, an unknown language, a rule it has no words for', async () => {

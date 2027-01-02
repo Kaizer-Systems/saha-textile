@@ -1,8 +1,18 @@
 import { expect, test, type Page } from '@playwright/test';
 
-import { AdminApi, ensureShopMakesTaxInvoices, giveHsnAndCost, type Json } from './business-setup';
+import { AdminApi, ensureLocation, ensureShopMakesTaxInvoices, giveHsnAndCost, type Json } from './business-setup';
 import { withDatabase } from './database';
-import { calendar, dayCell, dayInWords, indianDay, openCalendar, pickDay, tamper } from './date-box';
+import {
+	calendar,
+	dayCell,
+	dayInWords,
+	expectWhole,
+	indianDay,
+	openCalendar,
+	pickDay,
+	shownDay,
+	tamper,
+} from './date-box';
 import { ADMIN, ADMIN_STATE } from './support';
 
 /**
@@ -92,7 +102,7 @@ test.describe('The times of an e-way bill', () => {
 			const from = (Array.isArray(rows) ? rows : rows.items).find(
 				(row) => row['warehouse'] && row['shipsOnline'],
 			);
-			const to = await api.ok('POST', '/admin/locations', {
+			const to = await ensureLocation(api, {
 				name: 'Behala e2e',
 				shortCode: 'BHE2E',
 				warehouse: true,
@@ -104,7 +114,7 @@ test.describe('The times of an e-way bill', () => {
 				stateCode: '19',
 				gstRegistrationId: from?.['gstRegistrationId'],
 			});
-			places = { from: String(from?.id), to: String(to.id), variantId: String(variant?._id) };
+			places = { from: String(from?.id), to, variantId: String(variant?._id) };
 		} finally {
 			await context.close();
 		}
@@ -128,6 +138,14 @@ test.describe('The times of an e-way bill', () => {
 
 		await pickDay(page, made, indianDay(-1), '10:07 am');
 		await pickDay(page, page.locator('#tr_eway_valid'), indianDay(2), '11:59 pm');
+		// The day, its year and its time are readable whole beside the menu, on a tablet and on a phone.
+		const size = page.viewportSize();
+		for (const width of [1440, 820, 390]) {
+			await page.setViewportSize({ width, height: 900 });
+			for (const box of ['#tr_eway_made', '#tr_eway_valid']) await expectWhole(page.locator(box));
+			await expect(made).toHaveValue(shownDay(indianDay(-1), '10:07 am'));
+		}
+		if (size) await page.setViewportSize(size);
 		for (const box of ['#tr_eway_made', '#tr_eway_valid']) await tamper(page, box, nextYear());
 		expect(await saved(page, '#tr_save', /\/transfers\/[^/]+\/pack$/)).toMatchObject({
 			ewayBillMadeAt: inIndia(indianDay(-1), '10:07'),
@@ -143,7 +161,7 @@ test.describe('The times of an e-way bill', () => {
 		await pickDay(page, page.locator('#tr_eway_valid'), indianDay(-1), '10:07 am');
 		await expect(page.locator('#tr_save')).toBeEnabled();
 		await pickDay(page, page.locator('#tr_eway_made'), indianDay(-1), '10:08 am');
-		await expect(page.locator('#tr_eway_valid_note')).toContainText('is not after the start');
+		await expect(page.locator('#tr_eway_valid_note')).toContainText('is not after the e-way bill was made');
 		await expect(page.locator('#tr_save')).toBeDisabled();
 	});
 
@@ -176,7 +194,7 @@ test.describe('The times of an e-way bill', () => {
 		const made = page.locator('#tr_eway_made');
 		await openCalendar(page, made);
 		await calendar(page).getByRole('button', { name: /^Now/ }).click();
-		await expect(made).toHaveValue(new RegExp(`^${dayInWords(indianDay())} · `));
+		await expect(made).toHaveValue(shownDay(indianDay(), '\\d+:\\d\\d [ap]m'));
 		const { ewayBillMadeAt } = await saved(page, '#tr_save', /\/transfers\/[^/]+\/pack$/);
 		expect(Math.abs(Date.parse(String(ewayBillMadeAt)) - Date.now())).toBeLessThan(5 * 60_000);
 	});

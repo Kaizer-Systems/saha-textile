@@ -31,6 +31,7 @@ const WORDS = {
 	location_problem_shift_in_use: 'Shift {{shift}} is still worked by {{people}}',
 	location_problem_short_code_taken: 'That short code is taken',
 	location_save_failed: 'Could not save',
+	bank_problem_bank_account_not_found: 'That bank account no longer exists.',
 };
 
 const settle = async (fixture: { whenStable: () => Promise<unknown>; detectChanges: () => void }) => {
@@ -96,14 +97,13 @@ async function locationForm(options: Options = {}) {
 	const notifier = { showSuccess: vi.fn(), showError: vi.fn() };
 	const locations = {
 		list: vi.fn(() => of([place()])),
-		create: vi.fn(() => of({ id: 'loc_new' })),
-		save: vi.fn((saveId: string) => of({ id: saveId })),
+		create: vi.fn((_body: unknown) => of({ id: 'loc_new' })),
+		save: vi.fn((saveId: string, _body: unknown) => of({ id: saveId })),
 		setActive: vi.fn(() => of({})),
 		...options.gateway,
 	};
 	const banks = {
 		list: vi.fn(() => of(options.banks === undefined ? BANKS : options.banks)),
-		linkLocation: vi.fn(() => of([])),
 	};
 	TestBed.configureTestingModule({
 		imports: [
@@ -180,23 +180,25 @@ describe('the bank accounts used at a location (B7)', () => {
 		}
 	});
 
-	it('ticks and unticks, then links exactly those once the location is saved, and reads the accounts again', async () => {
-		const { fixture, page, tick, locations, banks, invalidate, notifier, navigate } = await locationForm();
+	it('ticks and unticks, then saves exactly those with the location, and reads the accounts again', async () => {
+		const { fixture, page, tick, locations, invalidate, notifier, navigate } = await locationForm();
 		tick('b2')?.click();
 		await settle(fixture);
-		expect(page.bankTicks()).toEqual(['b1', 'b2']);
+		expect([page.bankTicks(), page.ticked()]).toEqual([{ b2: true }, ['b1', 'b2']]);
 		tick('b1')?.click();
 		await settle(fixture);
 		expect([page.bankTicks(), page.ticked(), tick('b1')?.checked, tick('b2')?.checked]).toEqual([
-			['b2'],
+			{ b2: true, b1: false },
 			['b2'],
 			false,
 			true,
 		]);
 		(fixture.nativeElement.querySelector('#location_save') as HTMLButtonElement).click();
 		await settle(fixture);
-		expect(locations.save.mock.calls[0]?.[0]).toBe('loc_b');
-		expect(banks.linkLocation.mock.calls).toEqual([['loc_b', ['b2']]]);
+		// Only what was turned here is sent: b3, switched off and used here, stays as it is.
+		expect(locations.save.mock.calls).toEqual([
+			['loc_b', expect.objectContaining({ name: 'Barasat', banks: { ticked: ['b2'], unticked: ['b1'] } })],
+		]);
 		expect(invalidate.mock.calls.map(([filters]) => filters?.queryKey)).toEqual([BANK_KEYS.all, ['locations']]);
 		expect([notifier.showSuccess.mock.calls, navigate.mock.calls]).toEqual([
 			[['location_saved']],
@@ -204,22 +206,67 @@ describe('the bank accounts used at a location (B7)', () => {
 		]);
 	});
 
-	it('links a new location’s accounts under the id it was saved as', async () => {
-		const { page, locations, banks } = await locationForm({ id: 'new' });
+	it('saves a new location and the accounts ticked with it in one request', async () => {
+		const { page, locations } = await locationForm({ id: 'new' });
 		page.form.update((f) => ({ ...f, name: 'Lake Mall', shortCode: 'LKM' }));
 		page.tickBank('b2', true);
 		await page.save();
-		expect([locations.create.mock.calls.length, banks.linkLocation.mock.calls]).toEqual([1, [['loc_new', ['b2']]]]);
+		expect(locations.create.mock.calls).toEqual([
+			[expect.objectContaining({ name: 'Lake Mall', banks: { ticked: ['b2'], unticked: [] } })],
+		]);
 	});
 
-	it('links nothing when no tick changed, or for someone who may not change the accounts', async () => {
+	it('keeps what was typed and ticked when an account is refused, says why, and sends both again', async () => {
+		const save = vi.fn((_id: string, _body: unknown) => of({ id: 'loc_b' }));
+		save.mockReturnValueOnce(throwError(() => refusedStep('bank_account_not_found')) as never);
+		const { page, notifier, navigate } = await locationForm({ gateway: { save } });
+		page.set('phone', '033 4000 1234');
+		page.tickBank('b2', true);
+		await page.save();
+		expect(notifier.showError.mock.calls).toEqual([['That bank account no longer exists.']]);
+		expect([page.ticked(), page.form().phone, navigate.mock.calls.length]).toEqual([
+			['b1', 'b2'],
+			'033 4000 1234',
+			0,
+		]);
+		await page.save();
+		const sent = {
+			phone: '033 4000 1234',
+			expectedUpdatedAt: '2026-11-20T00:00:00.000Z',
+			banks: { ticked: ['b2'], unticked: [] },
+		};
+		expect(save.mock.calls).toEqual(Array(2).fill(['loc_b', expect.objectContaining(sent)]));
+		expect(navigate).toHaveBeenCalledOnce();
+	});
+
+	it('greys the ticks, with the reason, for somebody who does not work at the location', async () => {
+		const here = { id: 'loc_b', name: 'Barasat', shortCode: 'BRS' };
+		const pressed = async (id: string | null, chip: object) => {
+			const { fixture, page, tick } = await locationForm({ id, gateway: { chip: () => of(chip) } });
+			tick('b2')?.click();
+			await settle(fixture);
+			const box = tick('b2')?.closest('[aria-disabled]');
+			return [box?.getAttribute('title') ?? null, tick('b2')?.checked, page.bankTicks()];
+		};
+		const greyed = ['location_problem_location_out_of_scope', false, {}];
+		const turned = [null, true, { b2: true }];
+		expect(await pressed('loc_b', { choices: [here], maySeeAll: false })).toEqual(turned);
+		expect(await pressed('loc_b', { choices: [{ ...here, id: 'loc_g' }], maySeeAll: false })).toEqual(greyed);
+		// Nobody works at a new location yet but somebody who works at every one.
+		expect(await pressed(null, { choices: [here], maySeeAll: false })).toEqual(greyed);
+		expect(await pressed(null, { choices: [here], maySeeAll: true })).toEqual(turned);
+	});
+
+	it('sends no accounts when no tick changed, or for someone who may not change them', async () => {
 		const untouched = await locationForm();
 		await untouched.page.save();
-		expect([untouched.locations.save.mock.calls.length, untouched.banks.linkLocation.mock.calls]).toEqual([1, []]);
+		expect(untouched.locations.save.mock.calls[0]?.[1]).not.toHaveProperty('banks');
+		expect(untouched.invalidate.mock.calls.map(([filters]) => filters?.queryKey)).toEqual([['locations']]);
 		const other = await locationForm({ permissions: ['setting.index', 'location.edit'] });
 		other.page.tickBank('b1', true);
 		await other.page.save();
-		expect([other.page.bankTicks(), other.banks.linkLocation.mock.calls]).toEqual([['b1'], []]);
+		expect(other.page.bankTicks()).toEqual({ b1: true });
+		expect(other.locations.save.mock.calls[0]?.[1]).not.toHaveProperty('banks');
 	});
 });
 
@@ -245,16 +292,15 @@ describe('a location’s refusals in words (B8)', () => {
 	});
 
 	it('says why a save was refused', async () => {
-		const { page, notifier, banks } = await locationForm({
+		const { page, notifier } = await locationForm({
 			gateway: {
 				save: vi.fn(() => throwError(() => refusedStep('shift_in_use', { shift: 'S1', people: 'Priya Sen' }))),
 			},
 		});
 		page.tickBank('b2', true);
 		await page.save();
-		expect([notifier.showError.mock.calls, banks.linkLocation.mock.calls, page.saving()]).toEqual([
+		expect([notifier.showError.mock.calls, page.saving()]).toEqual([
 			[['Shift S1 is still worked by Priya Sen']],
-			[],
 			false,
 		]);
 	});

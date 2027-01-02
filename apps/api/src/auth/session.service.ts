@@ -15,6 +15,8 @@ import type {
 	AuthPort,
 	AuthSessionRepository,
 	CustomerAuthRepository,
+	TransactionContext,
+	TransactionManagerPort,
 } from '@saha-textile/core-domain';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 
@@ -29,12 +31,23 @@ import {
 	AUTH_PORT,
 	AUTH_SESSION_REPOSITORY,
 	CUSTOMER_AUTH_REPOSITORY,
+	TRANSACTION_MANAGER,
 } from '../infra/tokens';
 
 /** Result of establishing or refreshing a session. Tokens go to COOKIES, never a body. */
 export interface EstablishedSession {
 	session: AuthSession;
 	csrfToken: string;
+}
+
+/**
+ * How many seconds a browser keeps the cookies of a session. `undefined` rather than a number makes them SESSION
+ * cookies — no `Max-Age`, no `Expires` — so the browser drops them when it closes. That is the visible half of
+ * "remember me"; the server-side idle TTL is the half that actually matters.
+ */
+export function sessionCookieSeconds(session: Pick<AuthSession, 'persistent' | 'expiresAt'>): number | undefined {
+	if (!session.persistent) return undefined;
+	return Math.max(1, Math.floor((new Date(session.expiresAt).getTime() - Date.now()) / 1000));
 }
 
 interface SessionUser {
@@ -122,6 +135,7 @@ export class SessionService {
 		@Inject(AUTH_SESSION_REPOSITORY) private readonly sessions: AuthSessionRepository,
 		@Inject(CUSTOMER_AUTH_REPOSITORY) private readonly customerAuth: CustomerAuthRepository,
 		@Inject(ADMIN_USER_AUTH_REPOSITORY) private readonly adminAuth: AdminUserAuthRepository,
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
 	) {}
 
 	/**
@@ -279,6 +293,11 @@ export class SessionService {
 	 * Issues a brand-new session: a fresh refresh family, a session-bound CSRF secret, and
 	 * cookies. This is the ONLY place a session is born, so audience, lifetimes, and cookie
 	 * attributes cannot drift between login paths.
+	 *
+	 * The session is saved in a step that looks at the account again and holds it (`holdForSignIn`): an account that was
+	 * switched off or deleted, or got a new password, since `input.user` was read opens no session. Whoever changed it
+	 * ended the sessions there were, so one saved a moment later would outlive the change. It is refused as a wrong
+	 * password is, whatever the way in.
 	 */
 	async establish(input: {
 		user: SessionUser;
@@ -291,13 +310,15 @@ export class SessionService {
 		 * cookie rather than a month on someone else's machine.
 		 */
 		persistent?: boolean;
+		/** What the sign-in also writes, saved with the session or not at all. */
+		alongside?: () => Promise<void>;
 	}): Promise<EstablishedSession> {
 		const nowMs = Date.now();
 		const persistent = input.persistent ?? false;
 		const refreshToken = this.opaqueToken();
 		const csrfToken = this.opaqueToken();
 
-		const session: AuthSession = {
+		const wanted: AuthSession = {
 			id: `sess_${randomUUID()}`,
 			userId: input.user.id,
 			audience: input.audience,
@@ -331,9 +352,29 @@ export class SessionService {
 			lockedAt: null,
 		};
 
-		await this.sessions.create(session);
-		await this.writeCookies({ session, refreshToken, csrfToken, user: input.user, reply: input.reply });
-		return { session, csrfToken };
+		const opened = await this.transactions.withTransaction(async (context) => {
+			const user = await this.asProved(input.user, input.audience, context);
+			if (!user) return null;
+			const session = await this.sessions.create({ ...wanted, roleAtLogin: user.role });
+			await input.alongside?.();
+			return { session, user };
+		});
+		if (!opened) throw new UnauthorizedException('Invalid credentials');
+		await this.writeCookies({ ...opened, refreshToken, csrfToken, reply: input.reply });
+		return { session: opened.session, csrfToken };
+	}
+
+	/** The account of a sign-in as it is now, held for the running step; null when the proof no longer counts. */
+	private async asProved(
+		user: SessionUser,
+		audience: SessionAudience,
+		context: TransactionContext,
+	): Promise<SessionUser | null> {
+		if (audience === 'admin') {
+			const held = await this.adminAuth.holdForSignIn(user.id, user.tokenVersion, context);
+			return held && { ...user, ...held };
+		}
+		return (await this.customerAuth.holdForSignIn(user.id, user.tokenVersion, context)) ? user : null;
 	}
 
 	/**
@@ -386,7 +427,7 @@ export class SessionService {
 		this.logger.warn(
 			`Refresh token reuse detected for session ${compromised.id}; revoked ${revoked} session(s) in family ${compromised.refreshFamilyId}`,
 		);
-		this.clearCookies(reply);
+		this.clearEndedSession(reply);
 		return true;
 	}
 
@@ -412,14 +453,14 @@ export class SessionService {
 		const current = hit?.session;
 		const presentedHash = hit?.hash ?? this.hash(presented);
 		if (!current || current.revokedAt || current.audience !== input.audience) {
-			this.clearCookies(input.reply);
+			this.clearEndedSession(input.reply);
 			throw new UnauthorizedException('Invalid session');
 		}
 
 		const nowMs = Date.now();
 		if (new Date(current.absoluteExpiresAt).getTime() <= nowMs || new Date(current.expiresAt).getTime() <= nowMs) {
 			await this.sessions.revoke(current.id, 'logout', new Date(nowMs).toISOString());
-			this.clearCookies(input.reply);
+			this.clearEndedSession(input.reply);
 			throw new UnauthorizedException('Session expired');
 		}
 
@@ -441,7 +482,7 @@ export class SessionService {
 		if (!rotated) {
 			// Lost the race: another request already rotated this token, so this one is a replay.
 			await this.sessions.revokeFamily(current.refreshFamilyId, 'reuse_detected', new Date(nowMs).toISOString());
-			this.clearCookies(input.reply);
+			this.clearEndedSession(input.reply);
 			throw new UnauthorizedException('Session revoked');
 		}
 
@@ -453,7 +494,7 @@ export class SessionService {
 		const sessionUser = await this.sessionUserForAudience(rotated.userId, rotated.audience);
 		if (!sessionUser) {
 			await this.sessions.revokeAllForUser(rotated.userId, 'disabled_user', new Date(nowMs).toISOString());
-			this.clearCookies(input.reply);
+			this.clearEndedSession(input.reply);
 			throw new UnauthorizedException('Account is not active');
 		}
 
@@ -593,13 +634,8 @@ export class SessionService {
 	 * not do is sign the person using it out — that would leave them re-authenticating on a
 	 * device they already trust while whatever prompted the panic is still live elsewhere.
 	 */
-	async revokeOtherSessions(principal: AuthenticatedPrincipal): Promise<number> {
-		const sessions = await this.sessions.listActiveForUser(principal.userId, principal.audience);
-		const others = sessions.filter((session) => session.id !== principal.sessionId);
-		const at = new Date().toISOString();
-
-		for (const session of others) await this.sessions.revoke(session.id, 'logout_all', at);
-		return others.length;
+	revokeOtherSessions({ sessionId, userId, audience }: AuthenticatedPrincipal): Promise<number> {
+		return this.sessions.revokeOthers({ id: sessionId, userId, audience }, 'logout_all', new Date().toISOString());
 	}
 
 	/**
@@ -691,19 +727,24 @@ export class SessionService {
 		const accessToken = await this.auth.signAccessToken(
 			claims as unknown as Parameters<AuthPort['signAccessToken']>[0],
 		);
-		/**
-		 * `undefined` rather than a number makes these SESSION cookies — no `Max-Age`, no
-		 * `Expires` — so the browser drops them when it closes. That is the visible half of
-		 * "remember me"; the server-side idle TTL above is the half that actually matters.
-		 */
-		const maxAgeSeconds = input.session.persistent
-			? Math.max(1, Math.floor((new Date(input.session.expiresAt).getTime() - Date.now()) / 1000))
-			: undefined;
+		const maxAgeSeconds = sessionCookieSeconds(input.session);
 
 		void input.reply
 			.setCookie(names.access, accessToken, sessionCookieOptions(this.config, maxAgeSeconds))
 			.setCookie(names.refresh, input.refreshToken, sessionCookieOptions(this.config, maxAgeSeconds))
 			.setCookie(names.csrf, input.csrfToken, csrfCookieOptions(this.config));
+	}
+
+	/**
+	 * What a browser loses when its renewal finds the session ended: the session's own cookies, and with a shop session
+	 * the guest's bag that could not join the account (`st_guest`). That bag may name the person a gift card is for, with
+	 * their email and mobile, so it never waits there for whoever uses the browser next. Only an answer of the store
+	 * that the session is over comes here: a store that did not answer throws before it, and clears nothing.
+	 */
+	private clearEndedSession(reply: FastifyReply): void {
+		this.clearCookies(reply);
+		if (requestCookieAudience(reply.request) !== 'storefront') return;
+		void reply.setCookie(cookieNames(this.config).guest, '', sessionCookieOptions(this.config, 0));
 	}
 
 	clearCookies(reply: FastifyReply): void {

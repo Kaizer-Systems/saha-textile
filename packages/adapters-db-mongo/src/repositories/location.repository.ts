@@ -1,12 +1,17 @@
 import { randomUUID } from 'node:crypto';
 
-import { Location, AdminUserLocations } from '@saha-textile/contracts';
+import { Location, AdminUserLocations, type LocationPlace } from '@saha-textile/contracts';
 import {
+	type DetailMoment,
+	detailFields,
+	detailOn,
+	istDay,
 	type LocationRepository,
 	StaleVersionError,
 	type TransactionContext,
 	type WebsiteStockQueue,
 	type WebsiteStockRecount,
+	withDetailsOf,
 } from '@saha-textile/core-domain';
 
 import { LocationModel, AdminUserLocationsModel, LocationVersionModel } from '../models/locations.model';
@@ -22,6 +27,20 @@ const strip = (doc: AggregateDoc): Record<string, unknown> => {
 	return rest;
 };
 
+/** A location with the name, address and registration that hold today: a move written down for a later day takes over by itself. */
+const locationOf = (doc: AggregateDoc): Location => {
+	const location = Location.parse({ ...strip(doc), id: doc._id });
+	return withDetailsOf(location, location.places, new Date());
+};
+
+/** What a read that only names locations asks for, and the name each has today. */
+export const LOCATION_NAME_FIELDS = { name: 1, shortCode: 1, places: 1 } as const;
+export type NamedLocation = { _id: string; name?: string; shortCode: string; places?: LocationPlace[] };
+export const nameOfLocation = (location: NamedLocation): string => {
+	const { name, shortCode } = withDetailsOf(location, location.places, new Date());
+	return name ?? shortCode;
+};
+
 export class MongoLocationRepository implements LocationRepository, WebsiteStockQueue {
 	async list(context?: TransactionContext): Promise<Location[]> {
 		const docs = await LocationModel.find({})
@@ -29,32 +48,38 @@ export class MongoLocationRepository implements LocationRepository, WebsiteStock
 			.session(within(context) ?? null)
 			.lean<AggregateDoc[]>()
 			.exec();
-		return docs.map((doc) => Location.parse({ ...strip(doc), id: doc._id }));
+		return docs.map(locationOf);
 	}
 
-	async get(id: string): Promise<Location | null> {
-		const doc = await LocationModel.findById(id).lean<AggregateDoc>().exec();
-		return doc ? Location.parse({ ...strip(doc), id: doc._id }) : null;
+	async get(id: string, context?: TransactionContext): Promise<Location | null> {
+		const doc = await LocationModel.findById(id)
+			.session(within(context) ?? null)
+			.lean<AggregateDoc>()
+			.exec();
+		return doc ? locationOf(doc) : null;
 	}
 
 	async save(
 		location: Location,
 		expectedUpdatedAt: string | null,
 		options: { recountWebsiteStock?: boolean } = {},
+		context?: TransactionContext,
 	): Promise<void> {
 		const { id, ...rest } = location;
+		const session = within(context);
 		try {
 			if (expectedUpdatedAt === null) {
-				await LocationModel.create({ _id: id, ...rest });
-				await this.keepVersion(location);
+				await LocationModel.create([{ _id: id, ...rest }], { session });
+				await this.keepVersion(location, session);
 				return;
 			}
 			const result = await LocationModel.updateOne(
 				{ _id: id, updatedAt: expectedUpdatedAt },
 				{ $set: { ...rest, ...(options.recountWebsiteStock ? { websiteRecount: randomUUID() } : {}) } },
+				{ session },
 			).exec();
 			if (result.matchedCount === 1) {
-				await this.keepVersion(location);
+				await this.keepVersion(location, session);
 				return;
 			}
 		} catch (error) {
@@ -127,32 +152,43 @@ export class MongoLocationRepository implements LocationRepository, WebsiteStock
 	}
 
 	/** One field. A person with no places record yet gets one holding only the choice. */
-	async setChip(userId: string, currentLocationId: string | null, at: string): Promise<void> {
+	async setChip(userId: string, currentLocationId: string | null): Promise<void> {
 		await AdminUserLocationsModel.updateOne(
 			{ _id: userId },
-			{ $set: { currentLocationId, updatedAt: at } },
+			{ $set: { currentLocationId } },
 			{ upsert: true },
 		).exec();
 	}
 
 	/** §9b: this save as a version, from its `updatedAt` (saving the same moment twice keeps one). */
-	private async keepVersion(location: Location): Promise<void> {
+	private async keepVersion(location: Location, session: ReturnType<typeof within>): Promise<void> {
 		const { id, ...rest } = location;
 		await LocationVersionModel.updateOne(
 			{ _id: `${id}@${location.updatedAt}` },
 			{ $set: { ...rest, locationId: id, from: location.updatedAt } },
-			{ upsert: true },
+			{ upsert: true, session },
 		).exec();
 	}
 
-	async versionAt(id: string, at: string): Promise<Location | null> {
-		const doc = await LocationVersionModel.findOne({ locationId: id, from: { $lte: at } })
-			.sort({ from: -1 })
-			.lean<AggregateDoc>()
-			.exec();
-		if (!doc) return null;
-		const { locationId: _l, from: _f, ...rest } = strip(doc);
-		return Location.parse({ ...rest, id });
+	async versionAt(
+		id: string,
+		at: string,
+		when: DetailMoment = { day: istDay(at), known: at },
+	): Promise<Location | null> {
+		const [doc, live] = await Promise.all([
+			LocationVersionModel.findOne({ locationId: id, from: { $lte: at } })
+				.sort({ from: -1 })
+				.lean<AggregateDoc>()
+				.exec(),
+			this.get(id),
+		]);
+		const { locationId: _l, from: _f, ...rest } = doc ? strip(doc) : {};
+		const version = doc ? Location.parse({ ...rest, id }) : null;
+		const place = detailOn(live?.places ?? [], when);
+		// Before the first change of its place was written down, the versions alone say where it stood.
+		const unknown = place?.kind === 'first' && place.recordedAt > when.known;
+		if (!live || !place || (version && unknown)) return version;
+		return { ...(version ?? live), ...detailFields(place) };
 	}
 
 	async allAdminUserLocations(): Promise<AdminUserLocations[]> {

@@ -3,6 +3,7 @@ import { WEST_BENGAL_LEAVE } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { BUILT_IN_PAYROLL_RULES, PayrollRulesService } from '../src/payroll/payroll-rules.service';
+import { inSteps } from './steps';
 
 /**
  * Brief 26 B8: a new payroll rules version may not switch off a leave type, or drop a penalty rule set, that something
@@ -87,6 +88,7 @@ function build(
 		store as never,
 		{ list: async () => [] } as never,
 		{ append: async () => undefined } as never,
+		inSteps,
 		options.people === null ? null : ({ list: async () => options.people ?? [] } as never),
 		options.locations === false
 			? null
@@ -99,7 +101,7 @@ function build(
 		options.calendar === null ? null : (calendar as never),
 		null,
 		// RS-LIMITS' yearly most for professional tax.
-		{ limitOn: async () => 2_500 } as never,
+		{ limitOn: async () => 2_500, ruleSetEntries: async () => [] } as never,
 	);
 	return { service, store, calendar };
 }

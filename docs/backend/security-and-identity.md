@@ -5,7 +5,7 @@ description: Authentication, cookie sessions, CSRF, authorization and identity f
 search_keywords: 'cookies csrf st_access st_refresh st_admin_access otp msg91 jwt session bola audiences pin'
 status: implemented
 audience: [beginner, backend, frontend, operator]
-last_verified: '2026-12-26'
+last_verified: '2027-01-02'
 source_of_truth:
     - apps/api/src/auth
     - apps/api/src/admin
@@ -123,6 +123,12 @@ Access tokens last 15 minutes by default. Without "remember me", cookies have no
 
 The device list (`GET /auth/{audience}/sessions`) shows a label, country and timestamps. It leaves out every token hash and the device hashes.
 
+### A sign-in while the account changes
+
+A new password, a switch-off and a deletion end every session there is. A sign-in whose password, PIN, code or provider was checked a moment earlier must not add one after that, so `SessionService.establish` saves the session in a transaction that begins with `holdForSignIn`: the account must still be active and hold the `tokenVersion` the proof was checked against, and its own row is written. The transaction that changes the account writes that row too, so one of the two runs again and sees the other. The sign-in is then refused as a wrong password is. Several sign-ins to one account at the same moment all succeed; each waits for the one before it.
+
+Refreshing needs no such hold. Rotation and the end of a session write the same session row, so a session that was ended is not rotated.
+
 ### Refresh rotation
 
 Refresh tokens are 256-bit opaque values stored as hashes. Each refresh issues a new token and CSRF value, and stores the previous hash. Presenting a previous token proves a leak, so `RefreshReuseGuard` revokes the whole token family, ahead of the CSRF check. Two concurrent refreshes are safe: one wins, and the loser counts as reuse.
@@ -131,9 +137,9 @@ Refresh tokens are 256-bit opaque values stored as hashes. Each refresh issues a
 
 `GET /auth/storefront/me` is an identity probe. A guest with no session cookies receives 200 with `{ user: null }`. An expired access cookie with a live refresh cookie returns 401 `session_expired`, so the browser rotates the session.
 
-A public route that binds what it reads or writes to the signed-in person carries `@BindsToPerson()` beside `@Public()`: the bag (`CartController`), the cookie choices (`GET` and `POST /privacy/consent`), a product question (`POST /catalog/questions`) and the newsletter box (`POST /newsletter/subscribe`). On such a route, a request that holds a refresh cookie but no usable access token is refused with 401 `session_expired`, as a protected route would refuse it, so the browser rotates the session and asks again as the person. A request with no refresh cookie is a guest. A session that has really ended passes as a guest too: the API clears its cookies when it refuses the rotation, and the shop's interceptor then asks once more as that guest (`replayAsGuest`). Server rendering sends no cookies to the API, and the shop reads the bag in the browser only.
+A public route that binds what it reads or writes to the signed-in person carries `@BindsToPerson()` beside `@Public()`: the bag (`CartController`), the cookie choices (`GET` and `POST /privacy/consent`), a product question (`POST /catalog/questions`) and the newsletter box (`POST /newsletter/subscribe`). On such a route, a request that holds a refresh cookie but no usable access token is refused with 401 `session_expired`, as a protected route would refuse it, so the browser rotates the session and asks again as the person. A request with no refresh cookie is a guest. A session that has ended is refused the same way: the API clears its cookies, and a guest bag left beside them, when it refuses the rotation, and the shop's interceptor then asks once more as a guest (`replayAsGuest`). Server rendering sends no cookies to the API, and the shop reads the bag in the browser only.
 
-`POST /auth/storefront/refresh` joins the browser's guest bag into the account's bag, as signing in does (`CartService.mergeGuestCartForUser`). The guest bag is claimed and its lines added in one step in the store, so two tabs or two API copies rotating together add its lines once.
+`POST /auth/storefront/refresh` joins the browser's guest bag into the account's bag, as signing in does (`CartService.mergeGuestCartForUser`). The guest bag is claimed and its lines added in one step in the store, so two tabs or two API copies rotating together add its lines once. The `st_guest` cookie is cleared only after the join has been answered: after a failed one the browser keeps it, at most as long as the session's own cookies, and the next refresh or `GET /cart/current` joins the bag. `POST /auth/storefront/logout`, a password reset and ending this browser's own session join a bag that still waits first, and clear the cookie even when the join fails. A refused refresh clears it with the session's cookies, and a sign-in beside an earlier session's refresh cookie joins it only for the same customer, so the bag never reaches the next person on that browser. A store that does not answer clears nothing.
 
 ## CSRF rule
 
@@ -228,6 +234,20 @@ The finalise request carries no email, phone or provider id. The server uses the
 
 One browser has one sign-up open, however many tabs it has. `signup/start` goes on with the open record (`PendingSignupRepository.open`): only an email or phone that differs is written, and only that one is verified again, while the same one keeps its proof, its counted sends and its wait. A field that is proved is sent no further code. A Google or Facebook round trip begins a record of its own, and so does a form that names another email than the provider gave.
 
+### One phone, one number
+
+An account's phone is the number read from what somebody typed beside the country they picked, never the text itself. `PhoneReadingPort.numberOf` (`packages/core-domain/src/ports/countries-not-offered.port.ts`) is the one place that reads it, with each country's own rules from libphonenumber: `+44 07700 900123` is `+447700900123`, while a 0 that belongs to the number stays (`+225 07 12 34 56 78`). A number read again stays the same.
+
+| Who asks                                                      | What they do with the number                                                                                                               |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| Sign-up, a changed phone, staff adding or changing a customer | Save it. A text that can't be read as a number is refused at its box with `phone_number_is_invalid` (`apps/api/src/auth/account-phone.ts`) |
+| Sign-in by password or code, forgotten password               | Look for the account by it and, in the same query, by the text as typed                                                                    |
+| Every limit and every code (`AuthService.countedName`)        | Count and keep them under it, so a second spelling gives no more tries, codes or links                                                     |
+
+The counter reads a bill's phone in the same way, but links the bill only to the account whose phone is exactly the one sent ([The buyer's phone](../accounts/counter.md#the-buyers-phone)).
+
+An account saved before numbers were read may hold the text (`+4407700900123`). It is found when its number is typed the same way, and is left as it is; the account that holds the number itself is opened first. The unique index compares texts, so it can't tell that two spellings are one phone: new saves keep them apart by saving the number alone.
+
 ### Provider tokens
 
 An identity is the provider plus its stable subject, never the email. Each round trip uses single-use state, stored as a hash.
@@ -252,9 +272,10 @@ Meta proves nothing about its address, so a Facebook signup finds out through th
 - Login, registration, one-time-code and forgot-password screens are for guests only.
 - Connecting or disconnecting a provider, setting a password and changing contact details need a step-up proof: the password if one exists, otherwise a one-time code, which is good only for the account it was sent for. One try is taken from the account's budget (`step_up`) before the password or the code is looked at. A refused proof is audited as `customer.step_up.refused`; a spent budget answers 429.
 - The last way into an account cannot be removed. The refusal code is `last_credential`.
-- A contact change keeps the old value until the new one is proven. Starting a change to a taken value looks the same as any other start, and no code is delivered. Confirmation spends the change only while its record still holds the value the code proved, moves the account only from the address the change was started from, ends the links and codes sent before it, and writes the audit record, in one transaction. A race returns `contact_in_use`. A code for a new address counts against that address as well as the account that asks.
+- A contact change keeps the old value until the new one is proven. Starting a change to a taken value looks the same as any other start, and no code is delivered. Confirmation spends the change only while its record still holds the value the code proved, moves the account only from the address the change was started from, ends the links and codes sent before it, signs the other devices out, and writes the audit record, in one transaction. A race returns `contact_in_use`. A code for a new address counts against that address as well as the account that asks.
 - An activation, password-reset or email-verification link stores the address it was sent to, kept as issued. It works only while the account still holds that address; otherwise it answers as a link that isn't valid, on reading and on use. A reset link works only on the page of the app it was made for: a staff link sets nothing through the shop.
-- Staff change a customer's sign-in email or mobile through `PATCH /admin/customers/:customerId` (`customer.update`), with `CustomerLifecycleService.changeSignInAddress`. Whoever holds the new address can sign in with a code sent to it, so the step is treated as handing the account over. One guarded write moves the value, clears its verified flag and raises `tokenVersion`, and the `customer.contact.change` audit record (staff member, old value, new value) commits with it in one transaction. The write happens only while the row still holds the value read, so two saves at once change it once, write one record and send one warning. Sessions, unused links, open codes and a contact change in flight end before the write and again after it. Offers to the changed channel stop. The old email and mobile get the `contact_change_requested` warning, which shows only part of the new value (`apps/api/src/storefront/contact-change-warnings.ts`, the rule a customer's own change uses). A mobile sent in another format with the same digits is no change. Another customer holding the value is refused with `customer_identifier_taken`; with no message sender wired, the change is refused with `customer_contact_change_unavailable`. The directory's own update (`AdminCustomersService.update`) writes only the name and the status.
+- Staff change a customer's sign-in email or mobile through `PATCH /admin/customers/:customerId` (`customer.update`), with `CustomerLifecycleService.changeSignInAddress`. Whoever holds the new address can sign in with a code sent to it, so the step is treated as handing the account over. One guarded write moves the value, clears its verified flag and raises `tokenVersion`, and the `customer.contact.change` audit record (staff member, old value, new value) commits with it in one transaction. The write happens only while the row still holds the value read, so two saves at once change it once, write one record and send one warning. Sessions, unused links, open codes and a contact change in flight end in the same transaction, and offers to the changed channel stop; what was started while it ran ends right after it. The old email and mobile get the `contact_change_requested` warning, which shows only part of the new value (`apps/api/src/storefront/contact-change-warnings.ts`, the rule a customer's own change uses). A mobile sent in another format with the same digits is no change. Another customer holding the value is refused with `customer_identifier_taken`; with no message sender wired, the change is refused with `customer_contact_change_unavailable`. The directory's own update (`AdminCustomersService.update`) writes only the name and the status, in the same transaction: a refusal of either leaves the whole form unsaved. A form filled before somebody else's save is refused with `stale_revision`.
+- A change of who can sign in is one transaction, so a server that stops half way leaves the account as it was. A password reset spends its link, sets the password, holds back a staff PIN and ends every session together (`AuthService.completePasswordReset`); the link of a reset that stopped still works. The same holds for a shopper's new password with the other devices signed out, an activation with the password typed on it, a verified email with its link, a switched-off staff account and a deleted customer. Sessions are read from the database on every request and no copy keeps one of its own, so ending them inside the transaction is enough (`apps/api/test/whole-sign-in-replica-set.test.ts`).
 - `signup`, `step-up` and contact-change refusals use stable codes, shown by the screen that asked rather than as a toast.
 
 ### Account deletion and restore
@@ -267,27 +288,29 @@ Operators delete and restore customers from the CRM (`CustomerLifecycleService`,
 | `GET /admin/customers/deleted`              | `customer.restore` | Lists deleted customers; the live list refuses `status=deleted` |
 | `POST /admin/customers/:customerId/restore` | `customer.restore` | Restores the customer to the status they had before the delete  |
 
-A soft delete commits three writes in one transaction:
+A delete is refused with `customer_wallet_has_money` while the customer's wallet holds money, and with `customer_orders_open` and the order numbers while an order of theirs isn't finished or has money held or still to go back. A business account's orders don't count: they are not the person's.
+
+A soft delete is one transaction. It makes three changes:
 
 1. The row is set to `deleted`. Its previous status goes into `statusBeforeDelete`, the time into `deletedAt`, and `tokenVersion` increases, so every access token already issued fails on its next request.
 2. Every `authIdentities` row the customer holds for `google` or `facebook` is removed (`AuthIdentityRepository.releaseForSubject`). The pair (provider, subject) is unique, so removing the row lets the same provider account sign up again. Password identities are not affected.
 3. A `customer.delete` audit record is written with a `status` diff, an `identities` diff, and `metadata.releasedIdentities` listing each removed link's provider, subject and link time. The provider email is not copied into the record.
 
-After the commit, the service revokes what could still reach the account. Each step is idempotent, and the status and token version already block the account if one fails:
+It closes the customer's marketing consent, and in the same transaction it ends what could still reach the account:
 
 - All sessions, with reason `admin_action`.
 - Unused activation, password-reset and email-verification links.
-- Open one-time codes for the customer's id, email and phone, plus the new value of a contact change in flight. Codes are marked consumed and blocked, which also frees the one-active-code slot for that address.
+- Open one-time codes sent for the customer's id, whichever address they went to, the new address of a contact change in flight included. Codes are marked consumed and blocked, which also frees the one-active-code slot for that address.
 - The pending contact change itself.
 
 A restore puts back the status recorded at delete time. A deleted customer with no recorded status comes back `disabled`. Released Google and Facebook links do not come back: the customer reconnects them from the account page. Email, phone and password stay on the row and return with it.
 
-A restore is refused with `customer_identifier_taken` when another live customer holds the email or phone. The message names which one. The service checks first for a clear answer, and the unique index decides a race between the check and the write. The restore and its `customer.restore` audit record commit together. Both audit actions use the `financial_security` tier.
+A restore is refused with `customer_restore_email_taken` or `customer_restore_phone_taken` when another live customer holds the email or phone. The service checks first for a clear answer, and the unique index decides a race between the check and the write. The restore and its `customer.restore` audit record commit together. Both audit actions use the `financial_security` tier.
 
 ## Admin identity
 
 - Operators sign in with a password or a six-digit PIN, using their email, their staff ID or, on an account that has one, a username. A staff ID with a PIN works only in a browser that has signed in as that person before; in any other browser the password is asked for. The browser shows it with the `st_admin_known` cookie, set at each successful sign-in: the person's id, a random id of this browser for that person, and a keyed hash of the two (`apps/api/src/auth/known-device.ts`). There is no self-registration and no social sign-in.
-- An operator account comes from an invite, valid for seven days, or from the first-administrator command.
+- An operator account comes from an invite, valid for seven days, or from the first-administrator command. The invitation's email and the warning of a new sign-in address go out even when the server stops right after saving; see [Messages that follow a change](./notifications.md#messages-that-follow-a-change).
 - Account Security at `/account` manages the PIN, password and sessions.
 - Five failed PIN attempts lock PIN use for 15 minutes. Password sign-in stays available. Each attempt is counted by one atomic write before the PIN is checked, so guesses sent together are checked five times between them.
 - A browser that has signed in as a person before has counts of its own for that person, by the same numbers: ten passwords in 15 minutes (`admin_known_device`) and five PINs, then a 15-minute lock (`admin_known_device_pin`, `admin_known_device_pin_lock`). Guesses made anywhere else, or by others on the same network, never use them up, so they cannot keep the person out. Every other browser shares the account's own count and PIN lock. In such a browser a right PIN clears the browser's own count and leaves the shared PIN lock; a right password lifts both.
@@ -405,7 +428,7 @@ Every identifier-scoped count is one atomic step in that store (`AuthRateLimitRe
 | Action                                                       | Counted against                                | When                                                                                                                                                      |
 | ------------------------------------------------------------ | ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `storefront_login`                                           | The account, whichever of its names was typed  | Reserved before the password is checked; a spent budget answers as a wrong password, after the same hash; a right password clears the account's budget    |
-| `otp_verify`                                                 | The email or number typed                      | Reserved before the code is looked at; a spent budget answers as a wrong code and the code's own tries are not used; a right code clears the budget       |
+| `otp_verify`                                                 | The email, or the number read from the text    | Reserved before the code is looked at; a spent budget answers as a wrong code and the code's own tries are not used; a right code clears the budget       |
 | `share_password`                                             | The share link                                 | Reserved before the password is checked; a right password gives back the one it took (`giveBack`), never the whole budget, because the password is shared |
 | `admin_login`                                                | The operator account, whichever name was typed | Reserved before the password is checked; a right password clears the budget                                                                               |
 | `admin_known_device`, `admin_known_device_pin`               | The operator account and this browser          | Reserved before the password or PIN is checked, in a browser that has signed in as the person; a right one clears it                                      |
@@ -417,6 +440,8 @@ Every identifier-scoped count is one atomic step in that store (`AuthRateLimitRe
 The address scope of a failure-counted action is counted after a failure, so honest sign-ins behind a shared address never spend it; requests in flight together can pass that check before their failures are counted, which bounds the overshoot by the requests in flight.
 
 The general request limit (`RATE_LIMIT_MAX` requests per `RATE_LIMIT_WINDOW` and client address, `apps/api/src/common/request-limit.ts`) covers every request except public reads, the two delivery-report addresses, which count their own calls, and [the servers' own calls](#the-servers-own-calls). `@fastify/rate-limit` counts it in Redis under `saha-textile:rate-limit:`, so the limit holds across all API copies instead of multiplying with them. The Redis client (`createRedisClient(…, 'rate-limit')`, which follows the Sentinels when the layout lists them) opens when the server is ready. It gives up at once while Redis is away, and after half a second when Redis is connected but silent (its server is frozen), and the limiter then lets the request through uncounted (`skipOnError`). A count given up on is not sent again on the next connection. A Redis outage never blocks shoppers. The log says so at most once a minute.
+
+Every counted answer says how many calls the address has, how many are left and in how many seconds the count begins anew, and a refusal (429) after how many seconds to call again (`REQUEST_LIMIT_HEADERS` in `packages/contracts/src/values.ts`). CORS lets the browser apps read these headers, and a long export in the admin [keeps to half of the calls](../admin/exports.md#a-list-too-long-for-one-file) by them.
 
 The delivery-report addresses (`DeliveryReportTokenGuard`) hold two counts in the same Redis. Every call takes a place in its client address's count, `RATE_LIMIT_MAX` a minute, before its key is compared: a caller past it is refused whatever key it sends, so more guesses learn nothing. A missing or wrong key keeps the place; the right key gives it back and draws on a budget of its own, `DELIVERY_REPORT_RATE_LIMIT_MAX` a minute.
 
@@ -434,6 +459,8 @@ Nobody else gains a request by this. A visitor on `/ops` without a key is counte
 ## Mailbox tokens
 
 A connected Gmail mailbox's refresh token is encrypted with `MAILBOX_TOKEN_KEY` before it is stored, and it never appears in a request, a response or a log. Only mailboxes on `MAILBOX_DOMAIN` can be connected. An operator opens a mailbox only when its access list names them; `mailbox.manage` changes those lists.
+
+Contact Us messages are placed in Gmail by a service account of the Google Workspace (`GOOGLE_CONTACT_MAIL_KEY`). It acts for any mailbox of the domain, with one right: `gmail.insert`, which adds mail and can't read, send, label or delete any. The key is read once at start into a key object, so printed settings show no part of it, and a key that can't be read is refused without a word of its content. Each environment has its own account and key.
 
 ## Key rotation
 

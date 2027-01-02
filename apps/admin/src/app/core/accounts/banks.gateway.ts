@@ -1,7 +1,8 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpContext } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 
 import { runtimeConfig } from '@core/config/runtime-config';
+import { QUIET_ERRORS } from '@core/interceptors/request-flags';
 
 import type {
 	BankAccount,
@@ -13,6 +14,7 @@ import type {
 	BankLayout,
 	BankLayoutWrite,
 	BankLine,
+	BankLineLink,
 	BankLinePage,
 	BankLineQuery,
 	BankTransferWrite,
@@ -23,7 +25,7 @@ import type {
 	IfscLookup,
 	JournalVoucher,
 	MatchRule,
-	MatchRuleWrite,
+	MatchRuleSave,
 	ReconcilePeriod,
 	ReconcileQuery,
 	ReconcileView,
@@ -32,6 +34,9 @@ import type {
 	StatementSaveWrite,
 } from '@saha-textile/contracts';
 import type { Observable } from 'rxjs';
+
+/** The page says why it was refused in its own place (it may offer another day first), so no general message is shown. */
+const QUIET = { context: new HttpContext().set(QUIET_ERRORS, true) };
 
 export const BANK_KEYS = {
 	all: ['banks'] as const,
@@ -83,12 +88,7 @@ export class BanksGateway {
 
 	/** Brief 26 B6: money moved between two bank accounts, posted as one contra. */
 	transfer(write: BankTransferWrite): Observable<JournalVoucher> {
-		return this.http.post<JournalVoucher>(this.api('/transfer'), write);
-	}
-
-	/** B7: exactly these bank accounts are used at the location (from its form). */
-	linkLocation(locationId: string, bankIds: readonly string[]): Observable<BankAccount[]> {
-		return this.http.put<BankAccount[]>(this.api(`/location/${encodeURIComponent(locationId)}`), { bankIds });
+		return this.http.post<JournalVoucher>(this.api('/transfer'), write, QUIET);
 	}
 
 	layouts(): Observable<BankLayout[]> {
@@ -96,7 +96,7 @@ export class BanksGateway {
 	}
 
 	saveLayout(write: BankLayoutWrite): Observable<BankLayout> {
-		return this.http.put<BankLayout>(this.api('/layouts'), write);
+		return this.http.put<BankLayout>(this.api('/layouts'), write, QUIET);
 	}
 
 	preview(id: string, write: StatementPreviewWrite): Observable<StatementPreview> {
@@ -143,9 +143,12 @@ export class BanksGateway {
 		return this.http.post<BankLine>(this.line(id, lineId, 'reject'), period);
 	}
 
-	/** BA8: link a line to entries; or, for money going out, make the entry of money paid to a gateway (revision 8, E5). */
-	link(id: string, lineId: string, voucherIds: readonly string[], topUp: string | null = null): Observable<BankLine> {
-		return this.http.post<BankLine>(this.line(id, lineId, 'link'), { voucherIds, topUp });
+	/**
+	 * BA8: link a line to entries; or, for money going out, make the entry of money paid to a gateway (revision 8, E5). A
+	 * suggestion the line has in the period is turned down in the same save (`instead`).
+	 */
+	link(id: string, lineId: string, write: BankLineLink): Observable<BankLine> {
+		return this.http.post<BankLine>(this.line(id, lineId, 'link'), write);
 	}
 
 	unmatch(id: string, lineId: string): Observable<BankLine> {
@@ -160,8 +163,8 @@ export class BanksGateway {
 		return this.http.get<MatchRule[]>(this.api('/matching-rules'));
 	}
 
-	saveRule(write: MatchRuleWrite): Observable<MatchRule> {
-		return this.http.put<MatchRule>(this.api('/matching-rules'), write);
+	saveRule(write: MatchRuleSave): Observable<MatchRule> {
+		return this.http.put<MatchRule>(this.api('/matching-rules'), write, QUIET);
 	}
 
 	brs(id: string, asAt: string): Observable<Brs> {

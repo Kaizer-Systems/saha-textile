@@ -8,6 +8,7 @@ import type {
 } from '@saha-textile/core-domain';
 
 import { ServerWatchModel, type ServerWatchDoc } from '../models/server-watch.model';
+import { sessionFrom } from '../transaction-manager';
 
 /**
  * The watchers' shared record in MongoDB (`serverWatches`): each write stamps the database's time (`$$NOW`), and a read
@@ -65,7 +66,7 @@ export class MongoServerWatchRepository implements ServerWatchPort {
 		await ServerWatchModel.updateOne(
 			{ _id: `rotation:${server}` },
 			[{ $set: { kind: 'rotation', server, state, by, at: '$$NOW' } }],
-			{ upsert: true, updatePipeline: true },
+			{ upsert: true, updatePipeline: true, session: sessionFrom() },
 		).exec();
 	}
 }

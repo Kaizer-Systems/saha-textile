@@ -3,7 +3,7 @@ title: Receive a purchase and pay the supplier
 description: Add a supplier, order goods, enter the supplier's bill, count what arrived, post it to stock, print labels, pay the bill with TDS where it applies, and send back what was damaged or short.
 status: implemented
 audience: [beginner, operator]
-last_verified: '2026-12-26'
+last_verified: '2027-01-02'
 search_keywords: supplier purchase order purchase entry supplier bill their bill no goods received check goods good damaged missing short supplied post to stock barcode labels record payment payment voucher tds deduct purchase return debit note settle credit note void
 source_of_truth:
     - apps/admin/src/app/features/purchasing/supplier
@@ -75,20 +75,20 @@ When the goods arrive, open the order and press **Receive goods**. A purchase en
 1. Open **Purchases › Purchase entries** and press **New purchase entry**. To start from an order, use **Receive goods** on the order instead.
 2. Fill in the top of the entry:
 
-    | Field                   | What to type                                                                                                                                                |
-    | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-    | **Purchase order**      | The order these goods came against, or **None (bought without an order)**.                                                                                  |
-    | **Supplier**            | The supplier. The line under it shows their GSTIN, State and the tax their bills carry.                                                                     |
-    | **Their bill no.**      | The number printed on the supplier's bill. A number already entered for this supplier, on a purchase entry, an expense bill or a petty cash bill, is named. |
-    | **Bill date**           | The date printed on the bill.                                                                                                                               |
-    | **Goods received on**   | The day the goods arrived. Stock and cost start from this date, and the bill's GST is claimed from the later of it and the bill date.                       |
-    | **Received at**         | The location the goods came in at. The stock goes there.                                                                                                    |
-    | **Prices on the bill**  | **Before GST (tax added below)** or **Including GST**, as the bill prints them.                                                                             |
-    | **Freight on the bill** | Any freight charged. It is shared across the lines by value and becomes part of each piece's cost.                                                          |
-    | **Bill total printed**  | The total typed from the paper. It must match the lines, with a round-off of up to ₹1.                                                                      |
-    | **Copy of the bill**    | A photo or PDF of the bill. It is kept in **Media**, under Documents › Purchase bills.                                                                      |
+    | Field                   | What to type                                                                                                                                                                                                                                                                                    |
+    | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+    | **Purchase order**      | The order these goods came against, or **None (bought without an order)**.                                                                                                                                                                                                                      |
+    | **Supplier**            | The supplier. The line under it shows their GSTIN, State and the tax their bills carry.                                                                                                                                                                                                         |
+    | **Their bill no.**      | The number printed on the supplier's bill. A number already entered for this supplier, on a purchase entry, an expense bill or a petty cash bill, is named.                                                                                                                                     |
+    | **Bill date**           | The date printed on the bill.                                                                                                                                                                                                                                                                   |
+    | **Goods received on**   | The day the goods arrived: any day from the start of your books to today. Stock and cost start from this date, and the bill's GST is claimed from the later of it and the bill date. Two small lines under the box say the bill's day in the books and the return its GST credit is claimed in. |
+    | **Received at**         | The location the goods came in at. The stock goes there.                                                                                                                                                                                                                                        |
+    | **Prices on the bill**  | **Before GST (tax added below)** or **Including GST**, as the bill prints them.                                                                                                                                                                                                                 |
+    | **Freight on the bill** | Any freight charged. It is shared across the lines by value and becomes part of each piece's cost.                                                                                                                                                                                              |
+    | **Bill total printed**  | The total typed from the paper. It must match the lines, with a round-off of up to ₹1.                                                                                                                                                                                                          |
+    | **Copy of the bill**    | A photo or PDF of the bill. It is kept in **Media**, under Documents › Purchase bills.                                                                                                                                                                                                          |
 
-3. Add the lines. Scan a barcode, search by name, SKU or the supplier's own item code, or press **Import lines** to load them from a spreadsheet. An item with several colours or designs asks for the quantities of each.
+3. Add the lines. Scan a barcode, search by name, SKU or the supplier's own item code, or press **Import lines** to load them from a spreadsheet. A row whose quantity, price or GST % can't be read is named and not added; a GST % left blank comes from the item's HSN. An item with several colours or designs asks for the quantities of each.
 4. On each line check **HSN and GST on bill**, **Qty** and **Unit price (bill)**. Tick **Free on this bill** for a piece the supplier sent at no charge. The line shows the **Selling price** and, for people who may see cost, **Into stock at** (the cost with its share of freight) and the **Margin**.
 5. For a design that is not in the catalogue, choose **Not in the catalogue? Make a draft product** in the search list. Give the name, category, selling price and MRP, and press **Make draft and add line**. The product joins the catalogue as a draft with this stock; its photos and descriptions are added later in the product form. This needs the permissions to add products and change prices as well.
 6. Press **Save draft**.
@@ -129,7 +129,15 @@ The entry's status becomes **Goods checked**. Damaged, wrong and missing pieces 
 
 In one step the software gives the entry its number, adds the good pieces to stock at **Received at** from the **Goods received on** date, records each piece's cost with its share of freight, records the bill in the books as money owed to the supplier with its due date, and makes the return and debit-note drafts.
 
+Goods that came longer ago than you may date an entry (**Settings › Date rules**, 7 days to start with) are not posted by you. The refusal says the first day you may use and who may post an older one. The entry stays as you saved it, on its true day, and that person posts it.
+
 A posted entry is locked. A mistake found later is put right with a purchase return or a stock adjustment, never by editing the entry.
+
+**When the goods were counted before the bill was entered.** A stock count posted after the goods came may have them already, as pieces found over. The confirmation then says so under **Stock count**:
+
+- **Not again: … are in stock since the count**: the bill takes the place of the pieces the count found over. They are counted once, at the bill's cost, and the count's gain on them is turned back.
+- **The count … didn't see these**: the pieces come into stock, nothing is written off, and the item goes on **Items to count again** under **Stock › Stock counts**.
+- **Were these … counted?** is asked when the goods came on the day of the count itself. Press **Yes, counted** when they were on the shelf while counting, or **No, came after**.
 
 ### Print barcode labels
 
@@ -140,7 +148,7 @@ On the posted entry, press **Print barcode labels**. The label sheet lists every
 1. Open the posted entry and press **Record payment**. The same button is on the supplier's page, where it asks which **Bill** to pay.
 2. The pop-up shows **Bill total**, **Paid so far** and **Left to pay**. For a micro or small supplier it also shows the last day the law gives to pay the bill.
 3. Type the **Amount**. A part payment is fine; the entry shows Part paid until the rest is in.
-4. Set **Paid on**. It cannot be after today or before the books start.
+4. Set **Paid on**. It cannot be after today or before the books start. A day before the goods came is fine: the books hold the money as an advance to the supplier until that day.
 5. Choose **How**: **Bank transfer (NEFT / RTGS / IMPS)**, **UPI**, **Cheque** or **Cash**.
 6. Choose the bank or cash ledger it is **Paid from**.
 7. Type the **Reference**: the UTR, the UPI reference or the cheque number. Never a bank account number.
@@ -184,7 +192,7 @@ A draft made for damaged, wrong or missing pieces can't be deleted, because the 
 | "Regular and Composition suppliers need a GSTIN."                                         | The supplier's registration type needs a GSTIN.                                  | Type the GSTIN, or choose Unregistered.                                |
 | "This GSTIN is already saved as …"                                                        | Another supplier record has the same GSTIN.                                      | Open that supplier and use it.                                         |
 | "This supplier bill is already entered as …"                                              | The same bill stands as another purchase entry, expense bill or petty cash bill. | Open that document; cancel or void the wrong one first.                |
-| "A purchase entry still waits on … Post it or delete it before you cancel the order."     | A draft or checked entry names the purchase order.                               | Post that entry, or delete it, then cancel or close the order.         |
+| "A purchase entry still waits on … Post it or delete it first."                           | A draft or checked entry names the purchase order.                               | Post that entry, or delete it, then cancel or close the order.         |
 | "… is not waiting for goods: it was cancelled or closed short."                           | The entry's purchase order was cancelled or closed short.                        | Edit the entry, set **Purchase order** to None, and post.              |
 | "This bill comes to more than the books hold on one entry …"                              | A quantity or price is far too large.                                            | Check each line's quantity and price.                                  |
 | "No mailbox you can send from. Connect one in Settings › Mailboxes, or download the PDF." | You have no mailbox to send a purchase order from.                               | Download the PDF and send it yourself.                                 |

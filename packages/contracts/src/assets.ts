@@ -31,7 +31,8 @@ export const AssetAcquisition = z.discriminatedUnion('kind', [
 export type AssetAcquisition = z.infer<typeof AssetAcquisition>;
 
 export const FixedAssetWrite = z.object({
-	name: z.string().trim().min(2).max(120),
+	/** As long as an expense bill's line may be: equipment on a bill takes its line's words. */
+	name: z.string().trim().min(1).max(200),
 	categoryKey: z.string().trim().min(2).max(40),
 	locationId: Id,
 	costINR: EnteredINR.positive().max(100_000_000_000),
@@ -42,8 +43,8 @@ export const FixedAssetWrite = z.object({
 	run: z.enum(['monthly', 'yearly']).default('monthly'),
 	taxRatePct: z.number().min(0).max(100),
 	inputGst: z.enum(['claimed', 'blocked']).default('claimed'),
-	/** Where it came from, as the owner wrote it (a purchase entry and line, a bill). */
-	reference: z.string().trim().max(120).default(''),
+	/** Where it came from, as the owner wrote it (a purchase entry and line, a bill), or a bill's number and supplier. */
+	reference: z.string().trim().max(260).default(''),
 	/**
 	 * V-14 (CA round 4 K1.1 a): an asset used before the books start comes in at its original cost and date with the
 	 * depreciation the earlier books charged up to the books' eve; these books depreciate it from their first month.

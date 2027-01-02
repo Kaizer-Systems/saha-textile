@@ -2,6 +2,7 @@ import { Component, computed, inject, signal } from '@angular/core';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
+import { lostCodeOf } from '@saha-textile/http-transport';
 import { Select2, Select2Data, Select2UpdateEvent } from 'ng-select2-component';
 
 import { goLiveLabels } from '@core/catalog/go-live-report';
@@ -49,7 +50,8 @@ export class ProductBulkPopup {
 
 	readonly ask = signal<ProductBulkAsk | null>(null);
 	readonly busy = signal(false);
-	readonly failed = signal(false);
+	/** Why it stays open. Only an answer says that nothing changed: without one the change may have been made. */
+	readonly failed = signal<string | null>(null);
 	/** Discontinue: old links show "gone" (null) or go to one live page. */
 	readonly linkChoice = signal<'gone' | 'page'>('gone');
 	readonly replacement = signal<string | null>(null);
@@ -106,12 +108,12 @@ export class ProductBulkPopup {
 		const ask = this.ask();
 		if (!ask || !this.canConfirm()) return;
 		this.busy.set(true);
-		this.failed.set(false);
+		this.failed.set(null);
 		try {
 			const path = ask.action === 'discontinue' && this.linkChoice() === 'page' ? this.replacement() : null;
 			this.modal.close(await ask.act(path));
-		} catch {
-			this.failed.set(true);
+		} catch (error) {
+			this.failed.set(lostCodeOf(error) ?? 'bulk_failed');
 		} finally {
 			this.busy.set(false);
 		}

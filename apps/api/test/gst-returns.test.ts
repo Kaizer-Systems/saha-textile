@@ -13,6 +13,7 @@ import { GstByMonthService } from '../src/gst/gst-by-month.service';
 import { GstLocations } from '../src/gst/gst-locations';
 import { GstHsnRatesController, GstRatesController } from '../src/gst/gst-rates.controller';
 import { GstReturnsController } from '../src/gst/gst-returns.controller';
+import { GstReturnTurns } from '../src/gst/gst-return-turns';
 import { GstReturnsService } from '../src/gst/gst-returns.service';
 import { GstSchemesService } from '../src/gst/gst-schemes.service';
 import { GstModule } from '../src/gst/gst.module';
@@ -22,6 +23,7 @@ import { GstBillCreditController } from '../src/gst/gst-bill-credit.controller';
 import { Gstr2bService } from '../src/gst/gstr2b.service';
 import { type Gstr3bBooks, Gstr3bInputs } from '../src/gst/gstr3b-inputs';
 import { IssuedPapers } from '../src/gst/issued-papers';
+import { PaperMonths } from '../src/gst/paper-months';
 import { LateInputClaims } from '../src/gst/late-input-claims';
 import { OpeningGstCredit } from '../src/gst/opening-gst-credit';
 import { InputTaxDocuments } from '../src/gst/input-tax-documents';
@@ -52,8 +54,8 @@ const terms = (from: string, over: Record<string, unknown> = {}) => ({
 });
 const REGISTRATIONS: Record<string, unknown> = {
 	reg_wb: { id: 'reg_wb', gstin: GSTIN, stateCode: '19', legalName: 'K.R. Marketing', terms: [terms('2026-04-01')] },
-	// Registered from December: November has no terms of its own.
-	reg_late: { id: 'reg_late', gstin: '19AABCG1234A1Z5', stateCode: '19', terms: [terms('2026-12-01')] },
+	// Registered in the middle of November: that month's first day has no terms of its own.
+	reg_late: { id: 'reg_late', gstin: '19AABCG1234A1Z5', stateCode: '19', terms: [terms('2026-11-15')] },
 	// Monthly from January, then QRMP from July with no annual return.
 	reg_qrmp: {
 		id: 'reg_qrmp',
@@ -336,6 +338,24 @@ describe('preparing GSTR-1 from the books (G4)', () => {
 		await expect(service.prepare(prepare(), accountant, now)).rejects.toMatchObject(refusal('gst_return_filed'));
 	});
 
+	it('refuses a month still to come, or before the GSTIN was registered; a running quarter can be looked at', async () => {
+		const { service, drafts } = build();
+		const months = [
+			[{ month: '2026-12' }, 'gst_period_not_begun:2026-12'],
+			[{ month: '2031-05', returnType: 'GSTR-3B' }, 'gst_period_not_begun:2031-05'],
+			[{ month: '2026-03' }, 'gst_period_before_registration:2026-04'],
+			// A quarterly return is named by its last month: January to March have not begun.
+			[{ gstRegistrationId: 'reg_qrmp', month: '2027-03' }, 'gst_period_not_begun:2027-01'],
+		] as const;
+		for (const [over, code] of months)
+			await expect(service.prepare(prepare(over), accountant, now)).rejects.toMatchObject(refusal(code));
+		expect(drafts.save).not.toHaveBeenCalled();
+		// November on the 28th, and the October to December quarter.
+		await service.prepare(prepare(), accountant, now);
+		await service.prepare(prepare({ gstRegistrationId: 'reg_qrmp', month: '2026-12' }), accountant, now);
+		expect(drafts.save).toHaveBeenCalledTimes(2);
+	});
+
 	it('refuses again once the draft is approved or filed', async () => {
 		for (const status of ['approved', 'filed'] as const) {
 			const { service } = build({ drafts: [draft('gsr_1', { status })] });
@@ -363,11 +383,15 @@ describe('preparing GSTR-1 from the books (G4)', () => {
 			originals: [original],
 		});
 		const prepared = await service.prepare(prepare(), accountant, now);
-		expect(invoices.listForGstin).toHaveBeenCalledWith(GSTIN, '2026-11-01', '2026-11-30');
+		expect(invoices.listForGstin).toHaveBeenCalledWith(GSTIN, '2026-11-01', '2026-11-30', {
+			take: 'reportedIn',
+			months: ['2026-11'],
+		});
 		expect(credit.listForGstin).toHaveBeenCalledWith(GSTIN, '2026-11-01', '2026-11-30');
 		expect(debit.listForGstin).toHaveBeenCalledWith(GSTIN, '2026-11-01', '2026-11-30');
 		expect(invoices.get.mock.calls.map(([id]) => id)).toEqual(['ti_1', 'ti_gone']);
-		expect(drafts.save).toHaveBeenCalledWith(expect.objectContaining({ status: 'prepared' }), null);
+		// A new draft, saved by itself.
+		expect(drafts.save).toHaveBeenCalledWith(expect.objectContaining({ status: 'prepared' }), null, undefined);
 		expect(prepared).toMatchObject({
 			gstRegistrationId: 'reg_wb',
 			gstin: GSTIN,
@@ -436,6 +460,53 @@ describe('preparing GSTR-1 from the books (G4)', () => {
 		]);
 	});
 
+	it('reports a branch invoice at the rates its paper kept, whatever the rate list says since', async () => {
+		const line = { sku: 'SAREE-1', title: 'Tant saree', hsn: '50072090', quantity: 2, valueINR: 6_000 };
+		const { service } = build({
+			branches: [
+				{
+					id: 'tr_9',
+					number: 'TR-9',
+					fromLocationId: 'loc_kolkata',
+					updatedAt: at,
+					lines: [
+						{ ...line, lineId: 'l1' },
+						{ ...line, lineId: 'l2', valueINR: 1_000 },
+					],
+					branchInvoice: {
+						number: 'TI/26-27/000109',
+						date: '2026-11-12',
+						fromGstin: GSTIN,
+						toGstin: '21DBYPS6736R1ZX',
+						taxableINR: 7_000,
+						igstINR: 770,
+						cgstINR: 0,
+						sgstINR: 0,
+						totalINR: 7_770,
+						// The list these tests read says 5%.
+						lines: [
+							{ lineId: 'l2', ratePercent: 5, igstINR: 50, cgstINR: 0, sgstINR: 0 },
+							{ lineId: 'l1', ratePercent: 12, igstINR: 720, cgstINR: 0, sgstINR: 0 },
+						],
+					},
+				},
+			],
+		});
+		const prepared = await service.prepare(prepare(), accountant, now);
+		const [buyer] = (
+			prepared.portal as {
+				b2b: { inv: { val: number; itms: { itm_det: Record<string, number> }[] }[] }[];
+			}
+		).b2b;
+		expect(buyer?.inv[0]?.val).toBe(7_770);
+		expect(buyer?.inv[0]?.itms.map(({ itm_det: d }) => [d['rt'], d['txval'], d['iamt']])).toEqual(
+			expect.arrayContaining([
+				[5, 1_000, 50],
+				[12, 6_000, 720],
+			]),
+		);
+	});
+
 	it('asks for 4-digit HSN when the registration has no terms for the month', async () => {
 		const short = invoice('ti_1', 'TI/26-27/000001', { lines: [line({ hsn: '5007' })] });
 		const late = await build({ invoices: [short] }).service.prepare(
@@ -454,7 +525,10 @@ describe('preparing GSTR-1 from the books (G4)', () => {
 			drafts: [draft('gsr_1', { status: 'checked', checkedBy: 'adm_acc', checkedAt: at, version: 3 })],
 		});
 		const again = await service.prepare(prepare(), undefined);
-		expect(drafts.save).toHaveBeenCalledWith(expect.objectContaining({ id: 'gsr_1', version: 3 }), 3);
+		expect(drafts.save.mock.calls[0]?.slice(0, 2)).toEqual([
+			expect.objectContaining({ id: 'gsr_1', version: 3 }),
+			3,
+		]);
 		expect(again).toMatchObject({
 			id: 'gsr_1',
 			status: 'prepared',
@@ -521,7 +595,11 @@ describe('preparing GSTR-3B from the filed GSTR-1, the books and 2B (G6)', () =>
 			accountant,
 			now,
 		);
-		expect(invoices.listForGstin).toHaveBeenCalledTimes(1);
+		// GSTR-1's own read of the month, then only the papers another return took.
+		expect(invoices.listForGstin.mock.calls.map((call) => (call as unknown[])[3])).toEqual([
+			{ take: 'reportedIn', months: ['2026-11'] },
+			{ take: 'moved', months: ['2026-11'] },
+		]);
 		expect(inputs.collect).toHaveBeenCalledWith('reg_wb', '2026-11');
 		expect(gstr3b).toMatchObject({
 			returnType: 'GSTR-3B',
@@ -570,7 +648,10 @@ describe('preparing GSTR-3B from the filed GSTR-1, the books and 2B (G6)', () =>
 			invoices: [invoice('ti_1', 'TI/26-27/000001')],
 		});
 		const gstr3b = await service.prepare(prepare({ returnType: 'GSTR-3B', adjustments: [] }), accountant, now);
-		expect(invoices.listForGstin).toHaveBeenCalledWith(GSTIN, '2026-11-01', '2026-11-30');
+		expect(invoices.listForGstin).toHaveBeenCalledWith(GSTIN, '2026-11-01', '2026-11-30', {
+			take: 'reportedIn',
+			months: ['2026-11'],
+		});
 		expect(gstr3b.summary.find((row) => row.table === '3.1a')).toMatchObject({ records: 1, tax: 50 });
 		// No 2B imported for the month yet.
 		expect(gstr3b.problems).toEqual([{ table: '4A', problem: 'gstr2b_missing', document: '2026-11' }]);
@@ -699,6 +780,21 @@ describe('a return filed outside the app (R2-05)', () => {
 		store.delete('gsr_nov');
 		store.set('gsr_oct', { ...(store.get('gsr_oct') as GstReturnDraft), setOffVoucherId: 'jv_1' });
 		await expect(service.filedOutside(october(), ca, now)).rejects.toMatchObject(refusal('gst_return_approved'));
+	});
+
+	it('agrees with its bills when tax that is never credit was taken back for good, or left out (s.17(5))', async () => {
+		// The 2B gives ₹32 a head to claim and ₹4 a head on the staff's dinner.
+		const credit = [bill(32), { ...bill(4), why: 'blocked' as const }];
+		const drafts = [three('gsr_sep', '2026-09', { setOff: setOffOf(each(3)) as never })];
+		const waits = async (over: Record<string, unknown>) =>
+			(await build({ drafts, profile, books: { ...books, credit } }).service.filedOutside(october(over), ca, now))
+				.waiting;
+		expect(await waits({ credit: each(36), reversedForGood: each(4) })).toEqual([]);
+		expect(await waits({})).toEqual([]);
+		// Claimed and never taken back: ₹4 a head too much.
+		expect(await waits({ credit: each(36), carried: each(14) })).toMatchObject([
+			{ why: 'credit_not_as_filed', tax: each(4) },
+		]);
 	});
 
 	it('is refused for a running month, out of order, already filed, approved here, or with figures that don’t add up', async () => {
@@ -1051,6 +1147,21 @@ describe('the returns calendar (G3)', () => {
 		],
 	};
 
+	it('names a return kept with an ARN the portal never gives, whichever returns are shown (SA-28)', async () => {
+		const filings = [
+			...options.filings,
+			{ gstRegistrationId: 'reg_qrmp', returnType: 'GSTR-3B', month: '2026-06', arn: 'on paper' },
+			{ gstRegistrationId: 'reg_wb', returnType: 'GSTR-3B', month: '2026-06', arn: '?' },
+		];
+		const wrong = [{ returnType: 'GSTR-3B', month: '2026-06', arn: 'on paper' }];
+		expect((await calendarOf('due', { filings })).wrongArns).toEqual(wrong);
+		const filed = await calendarOf('filed', { filings });
+		expect(filed.wrongArns).toEqual(wrong);
+		// It is still a filed return, with the ARN as kept.
+		expect(filed.rows.map((r) => [r.returnType, r.arn])).toContainEqual(['GSTR-3B', 'on paper']);
+		expect((await calendarOf('all', options)).wrongArns).toEqual([]);
+	});
+
 	it('shows a GSTR-9 marked filed with its ARN, by its year’s last month and its own GSTIN (audit 2 C-07)', async () => {
 		const gstr9 = (gstRegistrationId: string, month: string, returnType = 'GSTR-9') => ({
 			gstRegistrationId,
@@ -1191,6 +1302,7 @@ describe('the GST return routes', () => {
 			['accounts.post'],
 		]);
 		expect(Reflect.getMetadata('providers', GstModule)).toEqual([
+			GstReturnTurns,
 			GstReturnsService,
 			GstSchemesService,
 			CreditReturns,
@@ -1203,6 +1315,7 @@ describe('the GST return routes', () => {
 			GstLocations,
 			IssuedPapers,
 			AssetSales,
+			PaperMonths,
 		]);
 		expect(Reflect.getMetadata('controllers', GstModule)).toEqual([
 			GstReturnsController,

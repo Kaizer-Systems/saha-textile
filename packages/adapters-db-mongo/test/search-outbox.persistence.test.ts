@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
 
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { connectMongo, disconnectMongo } from '../src/connection';
-import { SearchCheckModel, SearchOutboxModel } from '../src/models/index';
+import { SearchCheckModel, SearchOutboxModel, SearchRequestListModel } from '../src/models/index';
 import { MongoSearchOutboxRepository } from '../src/repositories/search-outbox.repository';
 import { MongoTransactionManager } from '../src/transaction-manager';
 import { hasMongoEnv } from './mongo-test-env';
@@ -21,6 +21,7 @@ describe.skipIf(!hasMongoEnv())('search change queue (integration)', () => {
 
 	afterAll(async () => {
 		await SearchOutboxModel.deleteMany({ _id: { $regex: `^${prefix}` } });
+		await SearchRequestListModel.deleteMany({});
 		await SearchCheckModel.deleteMany({ _id: { $in: checkIds } });
 		await disconnectMongo();
 	});
@@ -149,6 +150,106 @@ describe.skipIf(!hasMongoEnv())('search change queue (integration)', () => {
 			}),
 		).rejects.toThrow('save failed');
 		expect(await SearchOutboxModel.findById(id('rolled-back')).lean()).toBeNull();
+	});
+
+	describe('a large ask', () => {
+		const many = (name: string, count: number) =>
+			Array.from({ length: count }, (_, at) => id(`${name}_${String(at).padStart(5, '0')}`));
+		const rowsOf = (name: string) => SearchOutboxModel.find({ _id: { $regex: `^${id(name)}_` } }).lean();
+		const lists = () => SearchRequestListModel.find().sort({ askedAt: 1 }).lean();
+
+		afterEach(async () => {
+			vi.restoreAllMocks();
+			await SearchRequestListModel.deleteMany({});
+		});
+
+		it('is saved as lists of its products in the step of the change, a small one as their rows', async () => {
+			const transactions = new MongoTransactionManager();
+			const ask = (ids: string[], stop = false) =>
+				transactions.withTransaction(async () => {
+					await outbox.request(ids, new Date(5_000));
+					if (stop) throw new Error('save failed');
+				});
+			await ask(many('small', 500));
+			expect([(await rowsOf('small')).length, (await lists()).length]).toEqual([500, 0]);
+			await expect(ask(many('big', 5_001), true)).rejects.toThrow('save failed');
+			expect(await lists()).toEqual([]);
+			await ask(many('big', 5_001));
+			expect(await rowsOf('big')).toEqual([]);
+			expect((await lists()).map((list) => [list.productIds.length, list.askedAt])).toEqual(
+				expect.arrayContaining([
+					[5_000, new Date(5_000)],
+					[1, new Date(5_000)],
+				]),
+			);
+			expect((await lists()).flatMap((list) => list.productIds).sort()).toEqual(many('big', 5_001));
+		});
+
+		it('becomes rows of the moment they are written, and its lists go', async () => {
+			await outbox.request(many('rows', 1_200), new Date(5_000));
+			let clock = 100_000;
+			await expect(outbox.writeLists(() => new Date((clock += 1_000)))).resolves.toBe(1_200);
+			const rows = await rowsOf('rows');
+			expect(rows).toHaveLength(1_200);
+			// 500 at a time, each time by the clock.
+			expect([...new Set(rows.map((row) => row.changedAt.getTime()))].sort()).toEqual([
+				101_000, 102_000, 103_000,
+			]);
+			expect(rows.every((row) => row.doneAt === null && row.attempts === 0)).toBe(true);
+			expect(await lists()).toEqual([]);
+			await expect(outbox.writeLists(() => new Date())).resolves.toBe(0);
+		});
+
+		it('is written again from its list after a stop part-way, and loses nothing', async () => {
+			await outbox.request(many('stop', 1_200), new Date(5_000));
+			const write = SearchOutboxModel.bulkWrite.bind(SearchOutboxModel);
+			const stopped = vi.spyOn(SearchOutboxModel, 'bulkWrite');
+			stopped.mockImplementationOnce(write as never).mockRejectedValueOnce(new Error('the server stops'));
+			await expect(outbox.writeLists(() => new Date(6_000))).rejects.toThrow('the server stops');
+			expect([(await rowsOf('stop')).length, (await lists()).length]).toEqual([500, 1]);
+			// One of those already written went to search meanwhile: it is sent once more, nothing else.
+			const [first] = many('stop', 1);
+			await outbox.markDone([{ productId: first as string, changedAt: new Date(6_000) }], new Date(6_500));
+			await expect(outbox.writeLists(() => new Date(7_000))).resolves.toBe(1_200);
+			const rows = await rowsOf('stop');
+			expect(rows).toHaveLength(1_200);
+			expect(rows.every((row) => row.changedAt.getTime() === 7_000 && row.doneAt === null)).toBe(true);
+			expect(await lists()).toEqual([]);
+		});
+
+		it('is taken by two workers at once without an error, and each product waits once', async () => {
+			for (const round of [1, 2, 3]) {
+				await outbox.request(many(`two${round}`, 1_200), new Date(5_000));
+				await Promise.all([outbox.writeLists(() => new Date()), outbox.writeLists(() => new Date())]);
+				const rows = await rowsOf(`two${round}`);
+				expect(rows).toHaveLength(1_200);
+				expect(rows.every((row) => row.doneAt === null)).toBe(true);
+				expect(await lists()).toEqual([]);
+			}
+		});
+
+		it('counts as waiting from the moment of the ask, for every copy', async () => {
+			const [stats, lag] = [await outbox.stats(), await outbox.copyLag([`${prefix}copy-q`])];
+			const copy = lag[`${prefix}copy-q`];
+			await outbox.request(many('lag', 700), new Date(Date.UTC(2099, 0, 1)));
+			expect(await outbox.stats()).toEqual({ ...stats, waiting: stats.waiting + 700 });
+			// Older than any row that waits.
+			await outbox.request(many('lag', 600), new Date(1));
+			expect(await outbox.stats()).toEqual({
+				waiting: stats.waiting + 1_300,
+				failing: stats.failing,
+				oldestWaitingAt: new Date(1),
+			});
+			expect(await outbox.copyLag([`${prefix}copy-q`])).toEqual({
+				[`${prefix}copy-q`]: { waiting: (copy?.waiting ?? 0) + 1_300, oldestWaitingAt: new Date(1) },
+			});
+			// Nothing else waits: the figure is the list's own.
+			vi.spyOn(SearchOutboxModel, 'countDocuments').mockReturnValue({ exec: async () => 0 } as never);
+			vi.spyOn(SearchOutboxModel, 'findOne').mockReturnValue({
+				sort: () => ({ lean: () => ({ exec: async () => null }) }),
+			} as never);
+			expect(await outbox.stats()).toEqual({ waiting: 1_300, failing: 0, oldestWaitingAt: new Date(1) });
+		});
 	});
 
 	it('records each nightly check and returns the latest', async () => {

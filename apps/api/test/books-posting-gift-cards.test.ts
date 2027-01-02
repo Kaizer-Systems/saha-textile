@@ -15,6 +15,7 @@ function setup(options: { notSetUp?: boolean; cards?: boolean } = {}) {
 			number: 'JV/1',
 		})),
 		voucherByKey: vi.fn(async (key: string) => vouchers.get(key) ?? null),
+		vouchersOfSource: vi.fn(async (_type: string, _id: string, _context: unknown): Promise<unknown[]> => []),
 		ensureRoleLedger: vi.fn(async (role: string) => `led_${role}`),
 		chart: vi.fn(async () => ({ ledgers: [{ id: 'led_adv', systemKey: 'customer_advances', active: true }] })),
 	};
@@ -36,7 +37,7 @@ function setup(options: { notSetUp?: boolean; cards?: boolean } = {}) {
 		undefined,
 		(options.cards === false ? undefined : { cardsForOrder: async () => [{ id: 'gc_1' }] }) as never,
 	);
-	return { service, ledger };
+	return { service, ledger, vouchers };
 }
 
 const card = { id: 'gc_1', last4: '7Q4R', amountINR: 5_000, orderNumber: 'ST-1' };
@@ -93,6 +94,29 @@ describe('gift cards in the books', () => {
 			{},
 			null,
 		);
+	});
+
+	it('gives what lapses later for the same day a journal of its own, and never takes an earlier one for it', async () => {
+		const { service, ledger, vouchers } = setup();
+		const step = {} as never;
+		const lapse = () => service.giftCardsLapsed('2027-01-10', 30_000, { id: 'led_gc' }, step);
+		ledger.vouchersOfSource.mockResolvedValue([{ id: 'jv_1' }]);
+		await lapse();
+		expect(ledger.vouchersOfSource).toHaveBeenCalledWith('giftCardLapse', '2027-01-10', step);
+		expect(ledger.post).toHaveBeenLastCalledWith(
+			expect.objectContaining({
+				date: '2027-01-10',
+				source: { type: 'giftCardLapse', id: '2027-01-10', number: '2027-01-10' },
+				idempotencyKey: 'giftCardLapse:2027-01-10:2',
+			}),
+			step,
+			null,
+		);
+		// Its key known already: the emptied lots would be without a journal, so the step is refused.
+		ledger.post.mockClear();
+		vouchers.set('giftCardLapse:2027-01-10:2', { lines: [] });
+		await expect(lapse()).rejects.toThrow('gift_card_lapse_key_taken:giftCardLapse:2027-01-10:2');
+		expect(ledger.post).not.toHaveBeenCalled();
 	});
 
 	it('posts nothing before the books are set up', async () => {

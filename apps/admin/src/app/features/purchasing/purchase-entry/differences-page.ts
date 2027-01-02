@@ -1,16 +1,17 @@
-import { Component, inject, signal } from '@angular/core';
-import { FormsModule } from '@angular/forms';
+import { Component, inject } from '@angular/core';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
-import { todayInIndia } from '@saha-textile/core-domain/days';
 import { financialYearOfDay } from '@saha-textile/core-domain/purchasing';
 import { injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
 import { yearStartMonth } from '@core/accounts/company-year';
+import { injectOpeningRange } from '@core/date-rules/opening-range';
 import { downloadCsv } from '@core/purchasing/purchasing-format';
 import { PurchasingGateway } from '@core/purchasing/purchasing.gateway';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { RangeBox } from '@shared/ui/range-box/range-box';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 
 export function yearStart(day: string, startMonth = yearStartMonth()): string {
 	return financialYearOfDay(day, startMonth).from;
@@ -22,15 +23,19 @@ export function yearStart(day: string, startMonth = yearStartMonth()): string {
  */
 @Component({
 	selector: 'app-purchase-differences',
-	imports: [PageWrapper, TranslocoModule, FormsModule],
+	imports: [RangeBox, PageWrapper, ReadFailed, TranslocoModule],
 	templateUrl: './differences-page.html',
 })
 export class DifferencesPage {
 	private readonly gateway = inject(PurchasingGateway);
 	private readonly transloco = inject(TranslocoService);
 
-	readonly to = signal(todayInIndia());
-	readonly from = signal(yearStart(todayInIndia()));
+	private readonly opening = injectOpeningRange('purchaseDifference.billedOn', (today) => ({
+		from: yearStart(today),
+		to: today,
+	}));
+	readonly from = this.opening.from;
+	readonly to = this.opening.to;
 	readonly rows = injectQuery(() => {
 		const query = { from: this.from(), to: this.to() };
 		return {

@@ -24,6 +24,17 @@ describe('cartReducer', () => {
 		expect(state.total).toBe(0);
 	});
 
+	it('knows whose bag it shows, and lets a customer’s go with the lines, the total and the drawers', () => {
+		const answer = { items: [item], total: 200 };
+		const theirs = cartReducer(initialCartState, CartActions.cartLineAdded({ ...answer, ofAccount: true }));
+		expect(theirs.ofAccount).toBe(true);
+		expect(cartReducer(theirs, CartActions.loadCartSuccess(answer)).ofAccount).toBe(false);
+		expect(
+			cartReducer(initialCartState, CartActions.loadCartSuccess({ ...answer, ofAccount: true })).ofAccount,
+		).toBe(true);
+		expect(cartReducer(theirs, CartActions.accountBagLeft())).toEqual(initialCartState);
+	});
+
 	it('opens the drawers on an add', () => {
 		const state = cartReducer(initialCartState, CartActions.cartLineAdded({ items: [item], total: 200 }));
 		expect(state).toMatchObject({ total: 200, stickyCartOpen: true, sidebarCartOpen: true });

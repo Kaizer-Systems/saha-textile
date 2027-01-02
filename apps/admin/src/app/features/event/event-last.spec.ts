@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ActiveLanguages } from '@core/i18n/active-languages';
 import { MediaGateway } from '@core/media/media.gateway';
+import { namesKnown } from '@core/picks/pick-names.testing';
 import { NotificationService } from '@data-access/services/notification.service';
 import { ProductService } from '@data-access/services/product.service';
 import { ShopEventService } from '@data-access/services/shop-event.service';
@@ -133,7 +134,7 @@ function setup(params: Record<string, string> = { id: 'evt_1' }, start = shopEve
 			{ provide: PLATFORM_ID, useValue: platform },
 		],
 	});
-	TestBed.overrideComponent(FormEvent, { set: { imports: [], template: '' } });
+	TestBed.overrideComponent(FormEvent, { set: { imports: [], template: '', providers: [namesKnown()] } });
 	const fixture = TestBed.createComponent(FormEvent);
 	const c = fixture.componentInstance;
 	const confirm = { openModal: vi.fn(async () => undefined) };

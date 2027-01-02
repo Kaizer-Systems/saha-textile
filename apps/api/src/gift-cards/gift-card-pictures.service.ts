@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import {
 	BadRequestException,
+	HttpException,
 	Inject,
 	Injectable,
 	NotFoundException,
@@ -13,20 +14,27 @@ import {
 	GIFT_CARD_ART_MAX_BYTES,
 	GIFT_CARD_ART_WIDTH,
 	type GiftCard,
-	type GiftCardArt,
 	type GiftCardArtProblem,
 	type GiftCardArtSize,
 	type GiftCardArtUpload,
 	type GiftCardDesign,
+	type GiftCardDesignUpdate,
+	type GiftCardDesignWrite,
 	type GiftCardStatementFile,
 } from '@saha-textile/contracts';
-import type { GiftCardArtPort, GiftCardRepository, StoragePort } from '@saha-textile/core-domain';
+import {
+	type GiftCardArtFacts,
+	type GiftCardArtPort,
+	type GiftCardRepository,
+	MEDIA_INGEST_POLICY,
+	type StoragePort,
+} from '@saha-textile/core-domain';
 
-import { codedRefusal } from '../common/coded-refusal';
+import { codedRefusal, refuseOlderCopy } from '../common/coded-refusal';
 import { DocumentFormatsService } from '../documents/document-formats.service';
 import { GIFT_CARD_REPOSITORY, STORAGE_PORT } from '../infra/tokens';
 import { everyPage } from '../common/every-page';
-import { GiftCardCatalogueService } from './gift-card-catalogue.service';
+import { GiftCardCatalogueService, type MadeArt, newDesignId } from './gift-card-catalogue.service';
 import type { GiftCardCodes } from './gift-card-codes';
 import {
 	CARD_PICTURE,
@@ -37,11 +45,42 @@ import {
 	statementWorkbook,
 } from './gift-card-files';
 import { GIFT_CARD_ART, GIFT_CARD_CODES } from './gift-card-tokens';
+import { GIFT_CARD_UPLOADS, tooOldToSave } from './unused-uploads';
 
 /** The shapes a design's art may take: the card's 1.585 : 1, within 1%. */
 const SHAPE = GIFT_CARD_ART_WIDTH / GIFT_CARD_ART_HEIGHT;
 const SIZE_WIDTHS = [1024, 512, 256] as const;
 const IMMUTABLE = 'public, max-age=31536000, immutable';
+const MOST_PIXELS = MEDIA_INGEST_POLICY.maxMegapixels * 1_000_000;
+/**
+ * The most a picture written in passes may be when it is unpacked: whole, in the API's own memory, while it serves the shop. That
+ * is 16 megapixels of a JPEG as cameras write it, 8 of one saved with all its colour, or 12 of a PNG with transparency. One of 50
+ * megapixels ended an API of 512 MB, though its file had 1 MB, and one of 16 with all its colour an API of 384 MB (measured on
+ * 31 Dec 2026).
+ */
+const MOST_UNPACKED_BYTES = 48_000_000;
+/** How long the shop's server waits for a sent card (`gift-card-files.ts` there); after that nobody reads the answer. */
+const READER_WAITS_MS = 15_000;
+
+/** What the next one in a row waits for: that the one before is over, never what it made, which would stay in memory with it. */
+const over = (made: Promise<unknown>): Promise<unknown> => {
+	const nothing = () => undefined;
+	return made.then(nothing, nothing);
+};
+
+/** An upload the save can't use: it never was one, it never arrived, or it is about to be swept. */
+const uploadUnknown = () =>
+	new BadRequestException(
+		codedRefusal('gift_card_art_upload_unknown', 'That is no picture uploaded for a design', 'artKey'),
+	);
+
+/** The picture a save brings: the design it is for, the upload it is made of, who saves it and when. */
+interface PictureFor {
+	id: string;
+	artKey: string;
+	by: string | null;
+	now: Date;
+}
 
 /** What a picture's check found, with the figures the admin's plain fix names. */
 export interface ArtCheck {
@@ -52,12 +91,16 @@ export interface ArtCheck {
 
 /**
  * The checks a design's picture must pass (brief "Designs" step 3): a real PNG or JPG, at most 10 MB, at least 2048 wide,
- * and the card's shape within 1%.
+ * and the card's shape within 1%. And no more pixels than the API can unpack.
  */
-export function checkArt(facts: { width: number; height: number; format: string }, bytes: number): ArtCheck {
+export function checkArt(facts: GiftCardArtFacts, bytes: number): ArtCheck {
 	const own = { width: facts.width, height: facts.height };
-	if (facts.format !== 'png' && facts.format !== 'jpeg') return { problem: 'not_png_or_jpg', ...own };
-	if (bytes > GIFT_CARD_ART_MAX_BYTES) return { problem: 'too_large', ...own };
+	if (facts.format === 'other') return { problem: 'not_png_or_jpg', ...own };
+	const tooLarge =
+		bytes > GIFT_CARD_ART_MAX_BYTES ||
+		facts.width * facts.height > MOST_PIXELS ||
+		facts.unpackedBytes > MOST_UNPACKED_BYTES;
+	if (tooLarge) return { problem: 'too_large', ...own };
 	if (Math.abs(facts.width / facts.height / SHAPE - 1) > 0.01) return { problem: 'wrong_shape', ...own };
 	if (facts.width < GIFT_CARD_ART_WIDTH) return { problem: 'too_small', ...own };
 	return { problem: null, ...own };
@@ -77,6 +120,13 @@ export interface GiftCardFile {
  */
 @Injectable()
 export class GiftCardPicturesService {
+	/** The picture being made now, for the next one to wait for: each takes this container's own memory. */
+	private making: Promise<unknown> = Promise.resolve();
+	/** The sent card being put together now, for an email or an A5 print. Not in the row above: a design's sizes can take longer than its reader waits. */
+	private composing: Promise<unknown> = Promise.resolve();
+	/** The A5 print being made now. The emails' pictures don't wait for it: the worker that draws it may have a long paper first. */
+	private printing: Promise<unknown> = Promise.resolve();
+
 	constructor(
 		@Inject(GIFT_CARD_REPOSITORY)
 		private readonly cards: Pick<GiftCardRepository, 'getCard' | 'sealedCode' | 'entriesOfCustomer'>,
@@ -97,11 +147,10 @@ export class GiftCardPicturesService {
 
 	/* ------------------------------------------------------------------ a design's art */
 
-	/** Step 1: where the browser puts the picture (private, for 10 minutes), before it is checked. */
-	async artUpload(designId: string, contentType: string): Promise<GiftCardArtUpload> {
-		await this.catalogue.design(designId);
+	/** Where the browser puts a design's picture (private, for 10 minutes) before the design's save names it. */
+	async artUpload(contentType: string): Promise<GiftCardArtUpload> {
 		const { storage } = this.tools();
-		const key = `gift-cards/uploads/${designId}/${randomUUID()}`;
+		const key = `${GIFT_CARD_UPLOADS}${randomUUID()}`;
 		const signed = await storage.createSignedUploadUrl({
 			key,
 			contentType,
@@ -111,61 +160,139 @@ export class GiftCardPicturesService {
 		return { key, url: signed.url, headers: signed.headers ?? {} };
 	}
 
+	/** Adds a design and its picture in one save. */
+	async addDesign(
+		{ artKey, ...write }: GiftCardDesignWrite,
+		by: string | null,
+		now = new Date(),
+	): Promise<GiftCardDesign> {
+		if (!artKey) return this.catalogue.addDesign(write, by, now);
+		const id = newDesignId();
+		return this.saveWithArt(
+			{ id, artKey, by, now },
+			() => this.catalogue.occasion(write.occasionId),
+			(art) => this.catalogue.addDesign(write, by, now, { id, art }),
+		);
+	}
+
+	/** Changes a design, with its new picture when it has one, in one save. Cards already sold keep the version they were bought with. */
+	async updateDesign(
+		id: string,
+		{ artKey, ...write }: GiftCardDesignUpdate,
+		by: string | null,
+		now = new Date(),
+	): Promise<GiftCardDesign> {
+		if (!artKey) return this.catalogue.updateDesign(id, write, by, now);
+		return this.saveWithArt(
+			{ id, artKey, by, now },
+			async () => refuseOlderCopy(write.expectedUpdatedAt, (await this.catalogue.design(id)).updatedAt),
+			(art) => this.catalogue.updateDesign(id, write, by, now, art),
+		);
+	}
+
 	/**
-	 * Step 2: the uploaded picture checked (refused with its plain fix), its master kept at 2048 × 1292 at full quality
-	 * (scaled down when larger, never recompressed beyond that), its sizes made, and the design given the new version.
-	 * Cards already sold keep the version they were bought with.
+	 * A design's save with the picture uploaded for it. Storage can't be part of the database step, so the picture is made
+	 * first, under an address of its own, and the step that saves the design names it. `check` is asked before the work: a
+	 * save that will be refused makes no picture. What was made for a save that failed is deleted again.
+	 *
+	 * One picture is made at a time, the others wait: three ordinary ones at once ended an API of 384 MB.
 	 */
-	async artSave(designId: string, key: string, by: string | null, now = new Date()): Promise<GiftCardDesign> {
-		const design = await this.catalogue.design(designId);
-		if (!key.startsWith(`gift-cards/uploads/${designId}/`))
-			throw new BadRequestException(
-				codedRefusal('gift_card_art_upload_unknown', 'That upload is not this design’s', 'key'),
-			);
-		const { art, storage } = this.tools();
-		const original = await storage.download(key);
-		const facts = await art.inspect(original).catch(() => ({ width: 0, height: 0, format: 'other' as const }));
-		const check = checkArt(facts, original.byteLength);
-		if (check.problem)
-			throw new BadRequestException(
-				codedRefusal(check.problem, 'This picture can’t be a gift card', 'file', {
-					width: check.width,
-					height: check.height,
-					needWidth: GIFT_CARD_ART_WIDTH,
-					needHeight: GIFT_CARD_ART_HEIGHT,
-				}),
-			);
-		const version = Math.max(0, ...[design.art, ...design.history].map((a) => a?.version ?? 0)) + 1;
-		const prefix = `gift-cards/designs/${design.id}/v${version}`;
-		const extension = facts.format === 'png' ? 'png' : 'jpg';
-		const originalKey = `${prefix}/original.${extension}`;
-		await storage.upload({
-			key: originalKey,
-			body: original,
-			contentType: facts.format === 'png' ? 'image/png' : 'image/jpeg',
-			visibility: 'private',
-			cacheControl: IMMUTABLE,
+	private async saveWithArt(
+		picture: PictureFor,
+		check: () => Promise<unknown>,
+		save: (art: MadeArt) => Promise<GiftCardDesign>,
+	): Promise<GiftCardDesign> {
+		const { artKey, id, now } = picture;
+		if (!artKey.startsWith(GIFT_CARD_UPLOADS)) throw uploadUnknown();
+		const { storage } = this.tools();
+		// The size is asked first: the signed address takes a file of any size, and one of 100 MB doesn't fit in the API's memory.
+		let arrived = false;
+		for await (const { bytes, storedAt } of storage.listKeys(artKey)) {
+			if (bytes > GIFT_CARD_ART_MAX_BYTES) this.refuse({ problem: 'too_large', width: 0, height: 0 });
+			if (tooOldToSave(storedAt, now)) throw uploadUnknown();
+			arrived = true;
+		}
+		const made = this.making.then(async () => {
+			await check();
+			const files: string[] = [];
+			try {
+				const saved = await save(await this.make(picture, files));
+				// Saved is saved: an upload that stays is private, and swept a day later.
+				await storage.delete(artKey).catch(() => undefined);
+				return saved;
+			} catch (error) {
+				await this.forget(id, files);
+				// Pressed twice, the first save may have used the upload meanwhile: the answer is then that this one comes from an older copy.
+				if (error instanceof HttpException) throw error;
+				await check();
+				throw arrived ? error : uploadUnknown();
+			}
 		});
-		const master = await art.master(original, GIFT_CARD_ART_WIDTH, GIFT_CARD_ART_HEIGHT);
-		const masterKey = `${prefix}/master.png`;
-		await storage.upload({ key: masterKey, body: master, contentType: 'image/png', cacheControl: IMMUTABLE });
-		const sizes: GiftCardArtSize[] = [];
-		const make = async (width: number, format: 'avif' | 'webp' | 'jpeg') => {
-			const sizeKey = `${prefix}/${width}.${format === 'jpeg' ? 'jpg' : format}`;
+		this.making = over(made);
+		return made;
+	}
+
+	/** Deletes the files made for a save that failed. They stay if the design names them after all, or can't be asked: only the answer was lost then. */
+	private async forget(designId: string, files: readonly string[]): Promise<void> {
+		const unnamed = await this.catalogue.design(designId).then(
+			({ art, history }) => ![art, ...history].some((version) => version && files.includes(version.assetId)),
+			(error: unknown) => error instanceof NotFoundException,
+		);
+		if (unnamed)
+			await this.tools()
+				.storage.deleteMany(files)
+				.catch(() => undefined);
+	}
+
+	private refuse({ problem, width, height }: ArtCheck & { problem: GiftCardArtProblem }): never {
+		throw new BadRequestException(
+			codedRefusal(problem, 'This picture can’t be a gift card', 'file', {
+				width,
+				height,
+				needWidth: GIFT_CARD_ART_WIDTH,
+				needHeight: GIFT_CARD_ART_HEIGHT,
+			}),
+		);
+	}
+
+	/**
+	 * The uploaded picture checked (refused with its plain fix), its master kept at 2048 × 1292 at full quality (scaled down
+	 * when larger, never recompressed beyond that) and its sizes made. `files` is told of each file before it is written.
+	 */
+	private async make({ id, artKey, by, now }: PictureFor, files: string[]): Promise<MadeArt> {
+		const { art, storage } = this.tools();
+		const original = await storage.download(artKey);
+		const facts = await art
+			.inspect(original)
+			.catch(() => ({ width: 0, height: 0, format: 'other' as const, unpackedBytes: 0 }));
+		const { problem, ...own } = checkArt(facts, original.byteLength);
+		if (problem) this.refuse({ problem, ...own });
+		// An address no other picture has: two copies of the API can make one for the same design at the same moment.
+		const folder = `gift-cards/designs/${id}/${randomUUID()}`;
+		const keep = async (name: string, body: Uint8Array, format: string, visibility?: 'private') => {
+			const key = `${folder}/${name}.${format === 'jpeg' ? 'jpg' : format}`;
+			files.push(key);
 			await storage.upload({
-				key: sizeKey,
-				body: await art.size(master, width, format),
+				key,
+				body,
 				contentType: `image/${format}`,
+				...(visibility && { visibility }),
 				cacheControl: IMMUTABLE,
 			});
-			sizes.push({ width, format, key: sizeKey, url: storage.getUrl(sizeKey) });
+			return key;
+		};
+		const assetId = await keep('original', original, facts.format, 'private');
+		const master = await art.master(original, GIFT_CARD_ART_WIDTH, GIFT_CARD_ART_HEIGHT);
+		const masterKey = await keep('master', master, 'png');
+		const sizes: GiftCardArtSize[] = [];
+		const make = async (width: number, format: 'avif' | 'webp' | 'jpeg') => {
+			const key = await keep(String(width), await art.size(master, width, format), format);
+			sizes.push({ width, format, key, url: storage.getUrl(key) });
 		};
 		for (const width of SIZE_WIDTHS) for (const format of ['avif', 'webp'] as const) await make(width, format);
 		await make(CARD_PICTURE.width, 'jpeg');
-		await storage.delete(key);
-		const next: GiftCardArt = {
-			version,
-			assetId: originalKey,
+		return {
+			assetId,
 			masterKey,
 			width: GIFT_CARD_ART_WIDTH,
 			height: GIFT_CARD_ART_HEIGHT,
@@ -173,12 +300,6 @@ export class GiftCardPicturesService {
 			at: now.toISOString(),
 			by,
 		};
-		return this.catalogue.saveDesign({
-			...design,
-			art: next,
-			history: design.art ? [design.art, ...design.history] : design.history,
-			updatedAt: now.toISOString(),
-		});
 	}
 
 	/* ------------------------------------------------------------------ a sent card */
@@ -199,7 +320,29 @@ export class GiftCardPicturesService {
 		return this.compose(card, code);
 	}
 
-	private async compose(card: GiftCard, code: string): Promise<Uint8Array> {
+	/**
+	 * One card is put together at a time, the others wait: a festival's emails are opened at the same moment, each card takes
+	 * about 45 MB, and twenty at once ended an API of 512 MB (measured on 31 Dec 2026).
+	 */
+	private compose(card: GiftCard, code: string): Promise<Uint8Array> {
+		const asked = Date.now();
+		const made = this.composing.then(() => {
+			this.refuseUnread(asked);
+			return this.putTogether(card, code);
+		});
+		this.composing = over(made);
+		return made;
+	}
+
+	/** A card whose reader has gone isn't made any more: the ones behind it still have theirs. */
+	private refuseUnread(asked: number): void {
+		if (Date.now() - asked > READER_WAITS_MS)
+			throw new ServiceUnavailableException(
+				codedRefusal('gift_card_pictures_unavailable', 'Too many cards at once', 'request'),
+			);
+	}
+
+	private async putTogether(card: GiftCard, code: string): Promise<Uint8Array> {
 		const { art, storage } = this.tools();
 		const design = card.designId ? await this.catalogue.design(card.designId).catch(() => null) : null;
 		const version = [design?.art, ...(design?.history ?? [])].find((a) => a?.version === card.designVersion);
@@ -218,12 +361,26 @@ export class GiftCardPicturesService {
 		});
 	}
 
-	/** Give it yourself: the printable A5 card, with the code as text and how to add it. */
+	/**
+	 * Give it yourself: the printable A5 card, with the code as text and how to add it. One at a time as well: its page holds the
+	 * picture as text until the worker has drawn it, and five at once ended an API of 512 MB (measured on 31 Dec 2026).
+	 */
 	async printable(link: string): Promise<Uint8Array> {
 		const { card, code } = await this.opened(link);
+		const asked = Date.now();
+		const made = this.printing.then(() => {
+			this.refuseUnread(asked);
+			return this.print(card, code);
+		});
+		this.printing = over(made);
+		return made;
+	}
+
+	private async print(card: GiftCard, code: string): Promise<Uint8Array> {
 		const picture = await this.compose(card, code);
 		return this.documents.renderPage({
 			html: (fontFaces) => printableCardHtml(card, code, picture, fontFaces),
+			kind: 'giftCard',
 			title: 'Saha Textile gift card',
 			author: 'Saha Textile',
 			landscape: false,
@@ -256,6 +413,7 @@ export class GiftCardPicturesService {
 			contentType: 'application/pdf',
 			data: await this.documents.renderPage({
 				html: (fontFaces) => statementHtml(name, items, fontFaces),
+				kind: 'giftCardStatement',
 				title: 'Gift card statement',
 				author: 'Saha Textile',
 				landscape: false,

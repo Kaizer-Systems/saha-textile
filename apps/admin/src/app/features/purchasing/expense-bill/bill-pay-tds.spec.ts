@@ -20,6 +20,7 @@ import { ExpenseBillsGateway } from '@core/purchasing/expense-bills.gateway';
 import { PurchasingGateway } from '@core/purchasing/purchasing.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { choose } from '@shared/ui/select/select.testing';
 
 import { ExpenseBillFormPage } from './bill-form';
 
@@ -115,6 +116,7 @@ async function payBill(answer: ExpenseBill | null = bill()) {
 				provide: ActivatedRoute,
 				useValue: {
 					paramMap: of(convertToParamMap({ id: 'eb_1' })),
+					queryParamMap: of(convertToParamMap({})),
 					snapshot: { queryParamMap: convertToParamMap({}) },
 				},
 			},
@@ -183,9 +185,7 @@ async function payBill(answer: ExpenseBill | null = bill()) {
 	const deduct = async () => {
 		modal('#tds_on')?.click();
 		await redraw();
-		const section = modal<HTMLSelectElement>('#tds_section') as HTMLSelectElement;
-		section.value = 'rent';
-		section.dispatchEvent(new Event('change'));
+		choose(modal('#tds_section'), 'rent');
 		await redraw();
 	};
 	return { fixture, page: fixture.componentInstance, tds, pay, modal, openPay, deduct, redraw };
@@ -248,9 +248,7 @@ describe('TDS when paying an expense bill (B2)', () => {
 		await openPay();
 		await deduct();
 		// No section picked: no TDS, and the whole is paid again.
-		const section = modal<HTMLSelectElement>('#tds_section') as HTMLSelectElement;
-		section.value = '';
-		section.dispatchEvent(new Event('change'));
+		choose(modal('#tds_section'), '');
 		await redraw();
 		expect([page.tds(), page.amount()]).toEqual([null, '59000']);
 		// Still ticked: nothing is paid until a section is picked, or the tick is taken off.
@@ -261,8 +259,7 @@ describe('TDS when paying an expense bill (B2)', () => {
 		modal('#tds_on')?.click();
 		await redraw();
 		expect([page.tdsWait(), page.canConfirm()]).toEqual(['pick', false]);
-		section.value = 'rent';
-		section.dispatchEvent(new Event('change'));
+		choose(modal('#tds_section'), 'rent');
 		await redraw();
 		expect(page.tds()).not.toBeNull();
 		page.tdsWait.set('pick');

@@ -10,6 +10,7 @@ import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-exper
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
+import { speak } from '@core/accounts/cash-short.testing';
 import { GstReturnsGateway } from '@core/accounts/gst-returns.gateway';
 import { CompanyGateway } from '@core/company/company.gateway';
 import { pickDay } from '@core/date-rules/day-limits.testing';
@@ -17,6 +18,7 @@ import { dayRefused } from '@core/date-rules/day-refused.testing';
 import { dayRules } from '@core/date-rules/day-rules.testing';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { choose } from '@shared/ui/select/select.testing';
 
 import { GSTR2B_CHIPS, GSTR2B_MAX_BYTES, GSTR2B_PILL, Gstr2bPage, lastMonth, sideText } from './gstr2b-page';
 
@@ -186,9 +188,8 @@ describe('the GSTR-2B page (G5)', () => {
 		(el(harness.fixture, '#gstr2b_chip_note') as HTMLButtonElement).click();
 		await settle(harness.fixture);
 		expect(twoB).toHaveBeenLastCalledWith({ gstRegistrationId: 'r1', month: '2026-10', chip: 'note' });
-		const gstin = el(harness.fixture, '#gstr2b_registration') as HTMLSelectElement;
-		gstin.value = 'r2';
-		gstin.dispatchEvent(new Event('change'));
+		const gstin = el(harness.fixture, '#gstr2b_registration') as HTMLElement;
+		choose(gstin, 'r2');
 		await settle(harness.fixture);
 		expect(twoB).toHaveBeenLastCalledWith({ gstRegistrationId: 'r2', month: '2026-10', chip: 'note' });
 		const calls = twoB.mock.calls.length;
@@ -248,6 +249,18 @@ describe('the GSTR-2B page (G5)', () => {
 		await expect(harness.page.decide(ROWS[1] as never, 'accept')).resolves.toBe(false);
 		expect(harness.notifier.showError).toHaveBeenCalledWith('gst_problem_gstr2b_changed');
 		expect(harness.page.busy()).toBe(false);
+	});
+
+	it('says of a bill whose goods came later which month’s return has its credit', async () => {
+		const waits = line('k1', { action: 'pending', date: '2026-10-28', creditFrom: '2026-11-03' });
+		const harness = mount({ twoB: vi.fn(() => of(view({ rows: [waits, line('k2')] }))) });
+		speak('en');
+		await onOctober(harness);
+		const said = all(harness.fixture, 'tbody tr').map((row) =>
+			[...row.querySelectorAll('small')].map((small) => small.textContent?.replace(/\s+/g, ' ').trim()),
+		);
+		expect(said[0]).toContain("Its goods came on 3 Nov 2026: its credit is in November 2026's return.");
+		expect(said[1]?.join(' ')).not.toContain('Its goods came');
 	});
 
 	it('asks which bill a supplier’s note is on, and records the answer with the note as accepted', async () => {

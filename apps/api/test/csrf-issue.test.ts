@@ -59,7 +59,14 @@ describe('GET /auth/csrf policy B — preserve active session token', () => {
 				aud: 'storefront',
 			})),
 		};
-		const service = new SessionService(config, auth as never, sessions as never, {} as never, {} as never);
+		const service = new SessionService(
+			config,
+			auth as never,
+			sessions as never,
+			{} as never,
+			{} as never,
+			{} as never,
+		);
 		const setCookie = vi.fn().mockReturnThis();
 		const header = vi.fn().mockReturnThis();
 		const reply = { setCookie, header } as never;
@@ -90,7 +97,14 @@ describe('GET /auth/csrf policy B — preserve active session token', () => {
 				aud: 'storefront',
 			})),
 		};
-		const service = new SessionService(config, auth as never, sessions as never, {} as never, {} as never);
+		const service = new SessionService(
+			config,
+			auth as never,
+			sessions as never,
+			{} as never,
+			{} as never,
+			{} as never,
+		);
 		const setCookie = vi.fn().mockReturnThis();
 		const header = vi.fn().mockReturnThis();
 		const reply = { setCookie, header } as never;
@@ -111,7 +125,14 @@ describe('GET /auth/csrf policy B — preserve active session token', () => {
 			updateCsrfSecretHash: vi.fn(),
 		};
 		const auth = { verifyToken: vi.fn() };
-		const service = new SessionService(config, auth as never, sessions as never, {} as never, {} as never);
+		const service = new SessionService(
+			config,
+			auth as never,
+			sessions as never,
+			{} as never,
+			{} as never,
+			{} as never,
+		);
 		const setCookie = vi.fn().mockReturnThis();
 		const header = vi.fn().mockReturnThis();
 		const reply = { setCookie, header } as never;

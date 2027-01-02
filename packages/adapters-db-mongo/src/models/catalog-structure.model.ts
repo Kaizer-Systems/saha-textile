@@ -124,6 +124,8 @@ export interface AttributeDefinitionDoc {
 	valueType: string;
 	terms: unknown[];
 	filterConfig?: Record<string, unknown>;
+	/** Counts the products that came to offer it (`hold`); its only use is to make a save or a delete at the same moment run again. */
+	claims?: number;
 	createdAt?: Date;
 	updatedAt?: Date;
 }
@@ -146,6 +148,7 @@ const AttributeDefinitionSchema = new Schema<AttributeDefinitionDoc>(
 		valueType: { type: String, enum: AttributeValueType.options, default: 'term' },
 		terms: { type: [Schema.Types.Mixed], default: [] },
 		filterConfig: { type: Schema.Types.Mixed },
+		claims: { type: Number, default: 0 },
 	},
 	{ collection: 'attributeDefinitions', timestamps: true },
 );

@@ -18,6 +18,7 @@ import { BusinessForm } from './business-form';
 import { toBusinessRow } from './business-list';
 import { BusinessPage, statementCsv } from './business-page';
 import { BusinessReceiptPopup } from './business-receipt-popup';
+import { customerTdsSections } from './customer-tds.testing';
 
 import type { Business, BusinessListRow, LedgerStatementRow } from '@saha-textile/contracts';
 
@@ -144,9 +145,9 @@ interface Setup {
 function services(options: Setup = {}) {
 	const gateway = {
 		get: vi.fn(() => of(business())),
-		save: vi.fn((_id: string | null, _body: unknown) => of(business({ id: 'biz_9' }))),
+		save: vi.fn((_id: string, _body: unknown) => of(business({ id: 'biz_9' }))),
+		create: vi.fn((_body: unknown) => of(business({ id: 'biz_9' }))),
 		setStanding: vi.fn((_id: string, _body: unknown) => of(business())),
-		setSetOff: vi.fn((_id: string, _body: unknown) => of(business())),
 		addAddress: vi.fn((_id: string, _body: unknown) => of(business({ addresses: [{ id: 'adr_1' }], revision: 5 }))),
 		replaceAddress: vi.fn(() => of(business({ addresses: [{ id: 'adr_1' }], revision: 6 }))),
 		removeAddress: vi.fn(() => of(business({ addresses: [], revision: 7 }))),
@@ -183,11 +184,15 @@ function services(options: Setup = {}) {
 		{ provide: NgbModal, useValue: modals },
 		{ provide: NgbActiveModal, useValue: activeModal },
 		{ provide: QueryClient, useValue: queryClient },
-		{ provide: TranslocoService, useValue: { translate: t, getActiveLang: () => 'en' } },
+		{
+			provide: TranslocoService,
+			useValue: { translate: t, getActiveLang: () => 'en', selectTranslation: () => of({}) },
+		},
 		{
 			provide: AuthStore,
 			useValue: {
-				permissions: () => options.permissions ?? ['business.assign', 'business.credit', 'business.settle'],
+				permissions: () =>
+					options.permissions ?? ['business.assign', 'business.credit', 'business.hold', 'business.settle'],
 			},
 		},
 		{ provide: ActivatedRoute, useValue: { snapshot: { paramMap: params }, paramMap: of(params) } },
@@ -256,8 +261,8 @@ describe('business screens: the last cases', () => {
 			sellsToUs: true,
 		});
 		await c.save();
-		expect(gateway.save).toHaveBeenCalledTimes(1);
-		expect(gateway.setSetOff).not.toHaveBeenCalled();
+		expect(gateway.create).toHaveBeenCalledTimes(1);
+		expect(gateway.create.mock.lastCall?.[0]).not.toHaveProperty('setOff');
 		expect(notifier.showSuccess).toHaveBeenCalledWith('biz_created');
 	});
 
@@ -310,7 +315,7 @@ describe('business screens: the last cases', () => {
 	it('receipt: an amount that is not a number counts as nothing', async () => {
 		const s = services();
 		TestBed.resetTestingModule();
-		TestBed.configureTestingModule({ providers: s.providers });
+		TestBed.configureTestingModule({ providers: [s.providers, customerTdsSections()] });
 		TestBed.overrideComponent(BusinessReceiptPopup, { set: { imports: [], template: '' } });
 		const c = TestBed.createComponent(BusinessReceiptPopup).componentInstance;
 		c.setAmount('abc');

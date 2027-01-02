@@ -4,21 +4,16 @@
 	[title]="'pe_diff_title'"
 >
 	<div class="d-flex align-items-center justify-content-end mb-3 flex-wrap gap-2">
-		<input
-			class="form-control w-auto"
-			id="pe_diff_from"
-			type="date"
-			[attr.aria-label]="'gst_from' | transloco"
-			[ngModel]="from()"
-			(ngModelChange)="from.set($event)"
-		/>
-		<input
-			class="form-control w-auto"
-			id="pe_diff_to"
-			type="date"
-			[attr.aria-label]="'gst_to' | transloco"
-			[ngModel]="to()"
-			(ngModelChange)="to.set($event)"
+		<app-range-box
+			style="width: 260px"
+			boxId="pe_diff_days"
+			fromField="purchaseDifference.billedOn"
+			toField="purchaseDifference.billedOn"
+			[label]="'export_period' | transloco"
+			[labelled]="false"
+			[required]="true"
+			[(from)]="from"
+			[(to)]="to"
 		/>
 		<button
 			type="button"
@@ -31,6 +26,9 @@
 			{{ 'export' | transloco }}
 		</button>
 	</div>
+	@if (rows.isLoadingError()) {
+	<app-read-failed (again)="rows.refetch()" />
+	} @else {
 	<div class="table-responsive datatable-wrapper border-table">
 		<table
 			class="all-package theme-table no-footer table"
@@ -86,7 +84,7 @@
 					</td>
 					<td>{{ r.differReason ?? '—' }}</td>
 				</tr>
-				} @empty {
+				} @empty { @if (rows.data()) {
 				<tr>
 					<td
 						colspan="6"
@@ -95,9 +93,10 @@
 						{{ 'pe_diff_none' | transloco }}
 					</td>
 				</tr>
-				}
+				} }
 			</tbody>
 		</table>
 	</div>
+	}
 	<small class="help-text d-block">{{ 'pe_diff_help' | transloco }}</small>
 </app-page-wrapper>

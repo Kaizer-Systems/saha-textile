@@ -9,6 +9,7 @@ import { injectMissingLanguage } from '@core/i18n/missing-language';
 import { Params } from '@data-access/interfaces/core.interface';
 import { ITableClickedAction, ITableConfig } from '@data-access/interfaces/table.interface';
 import { injectShopEventsQuery } from '@data-access/queries/shop-event.queries';
+import { codedRefusalKey } from '@data-access/services/error.service';
 import { NotificationService } from '@data-access/services/notification.service';
 import { EVENT_STATUS_PILL, IShopEventRow, ShopEventService } from '@data-access/services/shop-event.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
@@ -51,7 +52,7 @@ export class Events {
 			{ title: 'No.', dataField: 'no', holds: 'count', type: 'no' },
 			{ title: 'name', dataField: 'name', holds: 'name', sortable: true },
 			{ title: 'type', dataField: 'type_label', holds: 'label' },
-			{ title: 'status', dataField: 'status_pill', holds: 'pill' },
+			{ title: 'status', dataField: 'status_pill', holds: 'pill', html: true },
 			{ title: 'starts_at_ist', dataField: 'starts_at', holds: 'date', sortable: true, sort_direction: 'desc' },
 			{ title: 'ends_at_ist', dataField: 'ends_at', holds: 'date', sortable: true },
 		],
@@ -121,7 +122,10 @@ export class Events {
 				this.notifier.showSuccess(this.transloco.translate('event_deleted'));
 				void this.queryClient.invalidateQueries({ queryKey: ['shop-events'] });
 			},
-			error: () => this.notifier.showError(this.transloco.translate('event_rejected')),
+			error: (error: unknown) => {
+				// The notice of the failed call says a reason that has words.
+				if (!codedRefusalKey(error)) this.notifier.showError(this.transloco.translate('event_rejected'));
+			},
 		});
 	}
 }

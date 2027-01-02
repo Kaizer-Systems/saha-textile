@@ -26,5 +26,8 @@ export * from './salary-revision';
 export { wasGiven } from './staff-advance';
 export * from './employee-days';
 export * from './payslip-edits';
+export { pfCeilingParts, pfMonthOf } from './pf-shares';
+export { pfCeilingSince } from './pf-members';
+export { birthDateNeeded } from './pension-scheme';
 export { ptPersonOf, statePt, stateRulesFor, type StateRules } from './state-rules';
 export { rupeesInWords } from '../documents/words';

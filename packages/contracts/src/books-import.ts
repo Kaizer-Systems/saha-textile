@@ -26,6 +26,14 @@ export type ImportStart = z.infer<typeof ImportStart>;
 export const IMPORT_TEXT_MAX_CHARS = IMPORT_FILE_MAX_BYTES;
 export const IMPORT_BODY_MAX_BYTES = 12 * 1024 * 1024;
 
+/**
+ * The most rows one import takes. It is brought in in one transaction, whole or not at all, and MongoDB keeps everything a
+ * transaction writes in its cache until it is saved: for a new ledger that is the ledger, its line in the journal and its
+ * line in the edit log. The database of a 4 GB server has a cache of 0.5 GB. Measured there: 10,000 new ledgers with long
+ * names go in, 15,000 are refused.
+ */
+export const IMPORT_ROWS_MAX = 10_000;
+
 /** W1: the file read, and the day the books start (balances are as at the day before). */
 export const ImportInput = z.object({
 	source: ImportSource,
@@ -74,7 +82,7 @@ export const ImportBringIn = ImportInput.extend({
 				groupKey: z.string().nullable().default(null),
 			}),
 		)
-		.max(5_000)
+		.max(IMPORT_ROWS_MAX)
 		.default([]),
 });
 export type ImportBringIn = z.infer<typeof ImportBringIn>;

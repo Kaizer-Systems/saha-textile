@@ -161,6 +161,9 @@ describe('catalogue view logic', () => {
 		expect(typeWords(field('orderId', { pointsAt: ['orders'] }))).toBe('id');
 		expect(typeWords(field('count', { type: 'Number', default: 0 }))).toBe('number · default 0');
 		expect(typeWords(field('note', { default: null }))).toBe('string');
+		expect(
+			typeWords(field('designName', { copied: ['copied from giftCardDesigns.name, kept as it was that day'] })),
+		).toBe('string · copied from giftCardDesigns.name, kept as it was that day');
 		expect(typeWords(field('id', { default: '<generated>' }))).toBe('string · filled in automatically');
 		expect(typeWords(field('hash', { sensitive: true }))).toBe('string · not returned unless asked for');
 		expect(typeWords(field('blob', { type: 'Buffer' }))).toBe('binary');

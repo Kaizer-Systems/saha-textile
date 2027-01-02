@@ -10,6 +10,7 @@ import {
 	type GstPostingRow,
 	type BankRepository,
 	type GstReturnDraftRepository,
+	type TransactionContext,
 	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
@@ -19,7 +20,7 @@ import { DateRulesService } from '../date-rules/date-rules.service';
 import { taxPaidFacts } from '../date-rules/records-books';
 import { BANK_REPOSITORY, GST_RETURN_DRAFT_REPOSITORY, TRANSACTION_MANAGER } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
-import { LedgerService } from '../ledger/ledger.service';
+import { LedgerService, type PostingRequest } from '../ledger/ledger.service';
 import { GstLocations } from './gst-locations';
 import { GstReturnsService } from './gst-returns.service';
 
@@ -32,10 +33,19 @@ const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
 const postingKey = (type: string, draft: Pick<GstReturnDraft, 'id' | 'postingRun'>): string =>
 	draft.postingRun ? `${type}:${draft.id}:${draft.postingRun}` : `${type}:${draft.id}`;
 
+/** A return as its draft is stored: approved; whether it is filed, when and under which ARN is read from the filing. */
+const unfiled = (draft: GstReturnDraft): GstReturnDraft => ({
+	...draft,
+	status: draft.status === 'filed' ? 'approved' : draft.status,
+	arn: null,
+	filedOn: null,
+});
+
 /**
  * Q7 Post the set-off (accounts brief): once the CA has approved a GSTR-3B, the set-off is posted as a journal (output
  * tax against the credit used) and the challan's payment from a bank account (the cash and the reverse-charge tax), in
- * one transaction, each once. The draft keeps both vouchers and the challan.
+ * one transaction, each once. The draft keeps both vouchers and the challan, saved in that same transaction: a return
+ * whose entries stand in the books always says so.
  */
 @Injectable()
 export class GstSetOffService {
@@ -151,7 +161,7 @@ export class GstSetOffService {
 		if (draft.status !== 'approved' && draft.status !== 'filed') throw refuse('gst_set_off_not_approved');
 		if (draft.setOffVoucherId || draft.challanVoucherId) throw refuse('gst_set_off_posted');
 		if (draft.version !== write.version) throw new ConflictException(accountsRefusal('gst_draft_changed'));
-		await checkDay(this.dates, 'gstSetOff.paidOn', write.paidOn, principal, {
+		const stamp = await checkDay(this.dates, 'gstSetOff.paidOn', write.paidOn, principal, {
 			record: taxPaidFacts(draft.month),
 			now,
 		});
@@ -171,7 +181,15 @@ export class GstSetOffService {
 				locationId,
 				...amounts,
 			}));
-		const posted = await this.transactions.withTransaction(async (context) => {
+		return this.transactions.withTransaction(async (context) => {
+			// A shut month: the first entry goes on the very day the person accepted, the return's others move with it.
+			let first = true;
+			const late = (): Pick<PostingRequest, 'late'> => {
+				if (!write.bookOn) return {};
+				const how = first ? { bookOn: write.bookOn } : ('automatic' as const);
+				first = false;
+				return { late: how };
+			};
 			const booked = expense.length
 				? await this.ledger.post(
 						{
@@ -181,6 +199,7 @@ export class GstSetOffService {
 							source: { type: 'compositionTax', id: draft.id, number: null },
 							idempotencyKey: postingKey('compositionTax', draft),
 							mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
+							...late(),
 							lines: lines(expense),
 						},
 						context,
@@ -195,7 +214,10 @@ export class GstSetOffService {
 							narration: `GST set-off, ${what} (s.49, rule 88A)`,
 							source: { type: 'gstSetOff', id: draft.id, number: null },
 							idempotencyKey: postingKey('gstSetOff', draft),
+							// One day was typed for both: the challan's line says it, or this one's when no cash is paid.
+							stamp: cashPaise ? null : stamp,
 							mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
+							...late(),
 							lines: lines(journal),
 						},
 						context,
@@ -210,7 +232,9 @@ export class GstSetOffService {
 							narration: `GST challan ${write.challan} (PMT-06), ${what}`,
 							source: { type: 'gstChallan', id: draft.id, number: write.challan },
 							idempotencyKey: postingKey('gstChallan', draft),
+							stamp,
 							mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
+							...late(),
 							lines: [
 								...lines(challan),
 								{ ledger: { id: bank.ledgerId }, locationId, creditPaise: cashPaise },
@@ -220,30 +244,31 @@ export class GstSetOffService {
 						by,
 					)
 				: null;
-			return { setOff, paid, booked };
-		});
-		try {
-			return await this.drafts.save(
+			return this.keep(
 				{
-					...draft,
-					// The draft is stored as approved; filed is read from the filing.
-					status: draft.status === 'filed' ? 'approved' : draft.status,
-					arn: null,
-					filedOn: null,
-					setOffVoucherId: posted.setOff?.id ?? null,
-					challanVoucherId: posted.paid?.id ?? null,
-					expenseVoucherId: posted.booked?.id ?? null,
+					...unfiled(draft),
+					setOffVoucherId: setOff?.id ?? null,
+					challanVoucherId: paid?.id ?? null,
+					expenseVoucherId: booked?.id ?? null,
 					challan: {
 						number: write.challan,
 						paidOn: write.paidOn,
 						bankAccountId: bank.id,
 						amountPaise: cashPaise,
-						setOffNumber: posted.setOff?.number ?? null,
-						challanNumber: posted.paid?.number ?? null,
+						setOffNumber: setOff?.number ?? null,
+						challanNumber: paid?.number ?? null,
 					},
 				},
 				write.version,
+				context,
 			);
+		});
+	}
+
+	/** The draft over the version read, in the step of its postings: refused, the step's entries are undone with it. */
+	private async keep(draft: GstReturnDraft, version: number, context: TransactionContext): Promise<GstReturnDraft> {
+		try {
+			return await this.drafts.save(draft, version, context);
 		} catch (error) {
 			if (error instanceof Error && error.message === 'gst_draft_changed')
 				throw new ConflictException(accountsRefusal('gst_draft_changed'));
@@ -260,10 +285,9 @@ export class GstSetOffService {
 	 * (`gst_deposit_used`). Never while an accepted bank line is matched to the challan's payment
 	 * (`undo_bank_matched`), nor dated after today.
 	 *
-	 * In one transaction every standing entry is turned round (`reverseByKey`, keyed, so a second run posts nothing);
-	 * the draft is then saved with its vouchers and challan cleared and its run moved on, over the version read, so
-	 * the return can be posted again under new keys. A failure between the two is put right by pressing again: the
-	 * entries already turned round are not turned round twice.
+	 * In one transaction every standing entry is turned round (`reverseByKey`, keyed, so a second run posts nothing) and
+	 * the draft is saved with its vouchers and challan cleared and its run moved on, over the version read, so the
+	 * return can be posted again under new keys.
 	 */
 	async undo(
 		id: string,
@@ -288,17 +312,15 @@ export class GstSetOffService {
 		const hold = await this.ledger.undoHold(keys, on, istDay(now));
 		if (hold) throw refuse(hold);
 		const by = principal?.userId ?? null;
-		const reversal = await this.transactions.withTransaction((context) =>
-			this.ledger.undoByKeys(
+		return this.transactions.withTransaction(async (context) => {
+			const reversal = await this.ledger.undoByKeys(
 				keys,
 				{ on, reason: write.reason },
 				context,
 				by,
 				!!principal?.permissions.includes('accounts.lock'),
-			),
-		);
-		try {
-			return await this.drafts.save(
+			);
+			return this.keep(
 				{
 					...draft,
 					setOffVoucherId: null,
@@ -313,12 +335,9 @@ export class GstSetOffService {
 					],
 				},
 				write.version,
+				context,
 			);
-		} catch (error) {
-			if (error instanceof Error && error.message === 'gst_draft_changed')
-				throw new ConflictException(accountsRefusal('gst_draft_changed'));
-			throw error;
-		}
+		});
 	}
 
 	/**
@@ -352,8 +371,8 @@ export class GstSetOffService {
 			}
 		}
 		if (!lines.length) throw refuse('gst_set_off_nothing');
-		const voucher = await this.transactions.withTransaction((context) =>
-			this.ledger.post(
+		return this.transactions.withTransaction(async (context) => {
+			const voucher = await this.ledger.post(
 				{
 					kind: 'journal',
 					date: monthEnd(draft.month),
@@ -365,23 +384,8 @@ export class GstSetOffService {
 				},
 				context,
 				by,
-			),
-		);
-		try {
-			return await this.drafts.save(
-				{
-					...draft,
-					status: draft.status === 'filed' ? 'approved' : draft.status,
-					arn: null,
-					filedOn: null,
-					distributionVoucherId: voucher.id,
-				},
-				write.version,
 			);
-		} catch (error) {
-			if (error instanceof Error && error.message === 'gst_draft_changed')
-				throw new ConflictException(accountsRefusal('gst_draft_changed'));
-			throw error;
-		}
+			return this.keep({ ...unfiled(draft), distributionVoucherId: voucher.id }, write.version, context);
+		});
 	}
 }

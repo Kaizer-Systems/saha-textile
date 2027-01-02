@@ -107,8 +107,12 @@ export const CashBoxWrite = z.object({
 });
 export type CashBoxWrite = z.infer<typeof CashBoxWrite>;
 
-/** O1 Save: the boxes, the notes and coins, and the rules, in one go. */
+/**
+ * O1 Save: the boxes, the notes and coins, and the rules, in one go. `expectedUpdatedAt` is the `settings.updatedAt` of
+ * the page this was made from, null while nobody has saved it: refused when somebody saved it since.
+ */
 export const CashSettingsWrite = z.object({
+	expectedUpdatedAt: IsoDateTime.nullable(),
 	boxes: z.array(CashBoxWrite).max(200),
 	denominations: z.array(Denomination).min(1).max(30),
 	rules: CashRules,
@@ -197,8 +201,35 @@ export const CashSettlement = z.object({
 	/** Excess in suspense: the day it becomes other income, and that voucher once made. */
 	suspenseUntil: IsoDate.nullable(),
 	releaseVoucherId: Id.nullable(),
+	/**
+	 * What of the difference it answers for now (negative = short): less than at first once a late entry of the sheet's
+	 * day explained a part and that part was turned back. Absent: all the sheet closed with.
+	 */
+	answersPaise: SignedPaise.optional(),
 });
 export type CashSettlement = z.infer<typeof CashSettlement>;
+
+/**
+ * An entry of the sheet's day made after the sheet was closed (developer, 26 Dec 2026): it explains a part of what the
+ * count found short or over. The counted cash never changes. The entry's number and words are kept as issued on
+ * purpose; an entry undone takes its row off and an edited one puts its new version in its place, both in the voucher's
+ * own transaction.
+ */
+export const CashExplained = z.object({
+	voucherId: Id,
+	ref: z.string().max(60),
+	what: z.string().max(200),
+	inPaise: Paise,
+	outPaise: Paise,
+	enteredOn: IsoDate,
+	by: Id.nullable(),
+	/** Why it was entered although it didn't fit what was short or over; null for one that fitted. */
+	reason: z.string().max(300).nullable(),
+});
+export type CashExplained = z.infer<typeof CashExplained>;
+
+/** Why a late entry doesn't fit the closed sheet, from a person who may manage cash; sent in `CASH_SHEET_REASON_HEADER`. */
+export const CashSheetReason = z.string().trim().min(3).max(300);
 
 export const CashSheet = z.object({
 	id: Id,
@@ -223,6 +254,10 @@ export const CashSheet = z.object({
 	/** Counted less expected at close: negative = short. */
 	differencePaise: SignedPaise.nullable(),
 	settlement: CashSettlement.nullable(),
+	/** Late entries of its day, in the order they were made. */
+	explained: z.array(CashExplained).optional(),
+	/** Settlements before the last one: a late entry opened a difference again, and a manager settled that too. */
+	earlierSettlements: z.array(CashSettlement).optional(),
 	version: z.number().int().nonnegative(),
 	updatedAt: IsoDateTime,
 });
@@ -262,6 +297,8 @@ export const CashSheetLine = z.object({
 	voucherId: Id,
 	/** Added by a manager settling a difference on an earlier sheet (O8). */
 	addedOnReview: z.boolean(),
+	/** The day it was entered, when that was after this sheet was closed. */
+	enteredOn: IsoDate.optional(),
 });
 export type CashSheetLine = z.infer<typeof CashSheetLine>;
 
@@ -278,6 +315,8 @@ export const CashSheetRow = z.object({
 	/** The running expected after this row (a carried row: its own amount); managers only. */
 	expectedPaise: SignedPaise.nullable(),
 	addedOnReview: z.boolean(),
+	/** The day it was entered, when that was after the sheet was closed. */
+	enteredOn: IsoDate.optional(),
 });
 export type CashSheetRow = z.infer<typeof CashSheetRow>;
 
@@ -349,6 +388,9 @@ export const CashSheetView = z.object({
 	waiting: z.array(CashMoveRequest).default([]),
 	/** B5: cash approved to come into this box, to count and confirm. */
 	arriving: z.array(CashMoveRequest).default([]),
+	/** Managers only: what is still to be settled of a closed sheet's difference, and the late entries that explain it. */
+	leftPaise: SignedPaise.nullable().default(null),
+	explained: z.array(CashExplained.omit({ by: true }).extend({ byName: z.string().nullable() })).default([]),
 });
 export type CashSheetView = z.infer<typeof CashSheetView>;
 
@@ -411,6 +453,12 @@ export const CashSettleWrite = z.object({
 	policeReport: z.string().trim().max(60).nullable().default(null),
 	insured: z.boolean().default(false),
 	noteDetails: z.string().trim().max(300).nullable().default(null),
+	/**
+	 * The first open day the person accepted ("Book it on <day>?") when what is settled happened in a month shut for the
+	 * books. The sheet and the deposit keep their days; only the entry takes this one. Left out, a shut month refuses it
+	 * with the day to offer.
+	 */
+	bookOn: IsoDate.nullable().optional(),
 	version: z.number().int().nonnegative(),
 });
 export type CashSettleWrite = z.infer<typeof CashSettleWrite>;
@@ -625,6 +673,8 @@ export const ExpenseClaim = z.object({
 	billMediaId: Id.nullable(),
 	billName: z.string().nullable(),
 	spentOn: IsoDate,
+	/** Why it is claimed late: older than the claim limit, entered by a manager. Null or absent within the limit. */
+	lateReason: z.string().max(300).nullable().optional(),
 	status: ExpenseClaimStatus,
 	payBack: ClaimPayBack.nullable(),
 	/** Petty: the box it is paid from; bank: the bank ledger; salary: the payroll month (YYYY-MM). */
@@ -658,6 +708,8 @@ export const ExpenseClaimWrite = z.object({
 	whatFor: z.string().trim().min(1).max(300),
 	billMediaId: Id.nullable().default(null),
 	spentOn: IsoDate,
+	/** Asked of a manager who claims for somebody else for a day older than the claim limit. */
+	lateReason: z.string().trim().min(3).max(300).nullable().default(null),
 });
 export type ExpenseClaimWrite = z.infer<typeof ExpenseClaimWrite>;
 

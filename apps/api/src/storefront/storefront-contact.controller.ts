@@ -159,9 +159,9 @@ export class StorefrontContactController {
 		if (!principal) throw new UnauthorizedException('Authentication required');
 		const limit = await this.auth.checkRateLimit('otp_verify', { ip: request.ip });
 		if (!limit.allowed) throw tooManyRequests(limit, reply);
-		const customer = await this.contact.confirm(principal.userId, body.code, request.ip);
-		await this.sessions.revokeOtherSessions(principal);
-		return customer;
+		return this.contact.confirm(principal.userId, body.code, request.ip, () =>
+			this.sessions.revokeOtherSessions(principal),
+		);
 	}
 
 	@Delete()

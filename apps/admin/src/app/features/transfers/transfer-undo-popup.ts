@@ -45,7 +45,12 @@ export class TransferUndoPopup {
 	readonly day = computed(() => (this.how() === 'never_left' ? todayInIndia() : this.cameBackOn()));
 	/** "+2 ST-SEM-3001-3001-base", one per line. */
 	readonly items = computed(() =>
-		(this.transfer()?.lines ?? []).map((l) => `+${quantityText(l.quantity, l.soldBy)} ${l.sku}`).join(', '),
+		(this.transfer()?.lines ?? [])
+			.map(
+				(l) =>
+					`+${quantityText(l.quantity, l.soldBy, (key, params) => this.transloco.translate(key, params))} ${l.sku}`,
+			)
+			.join(', '),
 	);
 	readonly ready = computed(
 		() => !this.busy() && !!this.checks()?.allowed && this.reason().trim().length >= 3 && !!this.day(),
@@ -81,11 +86,11 @@ export class TransferUndoPopup {
 		return shortDateTime(iso);
 	}
 
-	/** The words of the e-way bill check: none (not needed under the limit, or simply none), live, or too old. */
+	/** The words of the e-way bill check: none (not needed up to the limit, or simply none), live, or too old. */
 	ewayWords(t: TransferView, c: TransferUndoChecks): { key: string; params: Record<string, string> } {
 		if (c.eway === 'live') return { key: 'tr_undo_eway_live', params: { until: this.when(c.ewayCancelUntil) } };
 		if (c.eway === 'too_old') return { key: 'tr_undo_eway_too_old', params: {} };
-		return t.ewayBillFromINR !== null && t.valueINR < t.ewayBillFromINR
+		return t.ewayBillFromINR !== null && !t.ewayBillNeeded
 			? { key: 'tr_undo_eway_none_under', params: { from: this.rupees(t.ewayBillFromINR) } }
 			: { key: 'tr_undo_eway_none', params: {} };
 	}

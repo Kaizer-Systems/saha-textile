@@ -1,11 +1,11 @@
-import { HttpClient, HttpParams } from '@angular/common/http';
+import { HttpClient, type HttpContext, HttpParams } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 
 import { firstValueFrom, of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
-import { QUIET_ERRORS } from '@core/interceptors/request-flags';
 import { NO_PAGE_COVER } from '@core/interceptors/loader.interceptor';
+import { ONCE_ITEM, QUIET_ERRORS } from '@core/interceptors/request-flags';
 
 import {
 	DRAFT_STORE_PREFIX,
@@ -84,7 +84,7 @@ describe('MailboxGateway', () => {
 		await firstValueFrom(gateway.threads('m1', 'inbox'));
 		await firstValueFrom(gateway.threads('m1', 'all', 'from:rina', 'p2'));
 		await firstValueFrom(gateway.thread('m1', 't/1'));
-		await firstValueFrom(gateway.send('m1', { from: 'a@shop.test' } as never));
+		await firstValueFrom(gateway.send('m1', { from: 'a@shop.test' } as never, 'box-1'));
 		await firstValueFrom(gateway.modify('m1', 't1', 'archive'));
 		const params = http.get.mock.calls.map((call) =>
 			(call[1] as { params?: HttpParams } | undefined)?.params?.toString(),
@@ -95,6 +95,9 @@ describe('MailboxGateway', () => {
 			'https://api.test/admin/inbox/m1/send',
 			'https://api.test/admin/inbox/m1/threads/t1/modify',
 		]);
+		// Every try of one compose box is the same message.
+		const { context } = http.post.mock.calls[0]?.[2] as unknown as { context: HttpContext };
+		expect([context.get(ONCE_ITEM), context.get(QUIET_ERRORS)]).toEqual(['box-1', true]);
 		expect(gateway.attachmentUrl('m1', 'msg', 'att', 'bill 1.pdf')).toBe(
 			'https://api.test/admin/inbox/m1/messages/msg/attachments/att?name=bill%201.pdf',
 		);
@@ -142,13 +145,13 @@ describe('MailboxGateway', () => {
 		);
 		await firstValueFrom(gateway.deleteFilter('m1', 'f/1'));
 		await firstValueFrom(gateway.saveVacation('m1', {} as never));
-		await firstValueFrom(gateway.saveSignature('m1', '<p>x</p>'));
+		await firstValueFrom(gateway.saveSignature('m1', { html: '<p>x</p>', asRead: '' }));
 		expect(http.get.mock.calls[0]?.[0]).toBe('https://api.test/admin/inbox/m1/settings');
 		expect(http.post.mock.calls[0]?.[0]).toBe('https://api.test/admin/inbox/m1/settings/filters');
 		expect(http.delete.mock.calls[0]?.[0]).toBe('https://api.test/admin/inbox/m1/settings/filters/f%2F1');
 		expect(http.put.mock.calls.map((call) => [call[0], call[1]])).toEqual([
 			['https://api.test/admin/inbox/m1/settings/vacation', {}],
-			['https://api.test/admin/inbox/m1/settings/signature', { html: '<p>x</p>' }],
+			['https://api.test/admin/inbox/m1/settings/signature', { html: '<p>x</p>', asRead: '' }],
 		]);
 	});
 
@@ -157,7 +160,7 @@ describe('MailboxGateway', () => {
 		const write = { title: 't', body: 'b' };
 		await firstValueFrom(gateway.savedReplies('m1'));
 		await firstValueFrom(gateway.createSavedReply('m1', { ...write, scope: 'personal' }));
-		await firstValueFrom(gateway.updateSavedReply('m1', 'r/1', write));
+		await firstValueFrom(gateway.updateSavedReply('m1', 'r/1', { ...write, expectedUpdatedAt: null }));
 		await firstValueFrom(gateway.deleteSavedReply('m1', 'r1'));
 		expect(http.get.mock.calls[0]?.[0]).toBe('https://api.test/admin/inbox/m1/saved-replies');
 		expect(http.post.mock.calls[0]?.[0]).toBe('https://api.test/admin/inbox/m1/saved-replies');
@@ -167,7 +170,9 @@ describe('MailboxGateway', () => {
 
 	it('reads the overview and the unread counts through their queries, the counts every minute', async () => {
 		const { gateway } = setup();
-		vi.spyOn(gateway, 'overview').mockReturnValue(of({ configured: true, domain: 'shop.test', rows: [] }));
+		vi.spyOn(gateway, 'overview').mockReturnValue(
+			of({ configured: true, domain: 'shop.test', contactAddress: null, rows: [] }),
+		);
 		vi.spyOn(gateway, 'summary').mockReturnValue(of([]));
 		captured.options = [];
 		TestBed.runInInjectionContext(() => {

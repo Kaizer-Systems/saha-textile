@@ -1,4 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
+import type { ChartOfAccounts } from '@saha-textile/contracts';
 import {
 	GST_INPUT_AWAITING_CLAIM,
 	resolveRole,
@@ -19,6 +20,16 @@ export interface LateInputClaim {
 	tax: TaxHeads;
 }
 
+/** The documents whose own voucher puts a supplier's input tax in the books, and an expense bill's credit notes. */
+const BOOKED = [
+	'purchaseEntry',
+	'expenseBill',
+	'expenseBillCreditNote',
+	'feeInvoice',
+	'pettyExpense',
+	'stockTransfer',
+] as const;
+
 /**
  * The credit of bills booked late (audit A-21; owner, 23 Dec 2026). A bill dated in a month whose return is filed
  * posts on its true day with its input tax on "GST input awaiting claim"; a second voucher (`<key>:claim`) moves the
@@ -32,8 +43,41 @@ export interface LateInputClaim {
 export class LateInputClaims {
 	constructor(
 		@Inject(GENERAL_LEDGER_REPOSITORY)
-		private readonly ledger: Pick<GeneralLedgerRepository, 'chart' | 'statementLines' | 'getVoucher'>,
+		private readonly ledger: Pick<
+			GeneralLedgerRepository,
+			'chart' | 'statementLines' | 'getVoucher' | 'standingFrom'
+		>,
 	) {}
+
+	/** The chart's input tax ledger of each head; null before the books have them. */
+	private headsOf(chart: ChartOfAccounts): Record<keyof TaxHeads, string> | null {
+		try {
+			return {
+				igst: resolveRole(chart.ledgers, 'input_igst').id,
+				cgst: resolveRole(chart.ledgers, 'input_cgst').id,
+				sgst: resolveRole(chart.ledgers, 'input_sgst').id,
+			};
+		} catch {
+			return null;
+		}
+	}
+
+	/**
+	 * The day the books took the input tax of a document whose voucher moved off its own day, its month being shut (core
+	 * `lateDocumentPlan`), by the document: vouchers dated `from` or later that still stand. The books have that credit
+	 * in the voucher's month and year. Tax that went on to the waiting ledger instead is `at`'s.
+	 */
+	async movedFrom(from: string): Promise<ReadonlyMap<string, string>> {
+		const heads = this.headsOf(await this.ledger.chart());
+		if (!heads) return new Map();
+		const input = new Set(Object.values(heads));
+		const vouchers = await this.ledger.standingFrom(BOOKED, from, '9999-12-31', { moved: true });
+		return new Map(
+			vouchers.flatMap(({ source, date, lines }) =>
+				source && lines.some(({ ledgerId }) => input.has(ledgerId)) ? [[source.id, date] as const] : [],
+			),
+		);
+	}
 
 	/** Every standing claim at these locations (a claim turned round with its bill's undo no longer counts). */
 	async at(here: ReadonlySet<string>): Promise<LateInputClaim[]> {
@@ -41,16 +85,8 @@ export class LateInputClaims {
 		const chart = await this.ledger.chart();
 		const waiting = chart.ledgers.find((l) => rolesOf(l).includes(GST_INPUT_AWAITING_CLAIM.role));
 		if (!waiting) return [];
-		let ids: Record<keyof TaxHeads, string>;
-		try {
-			ids = {
-				igst: resolveRole(chart.ledgers, 'input_igst').id,
-				cgst: resolveRole(chart.ledgers, 'input_cgst').id,
-				sgst: resolveRole(chart.ledgers, 'input_sgst').id,
-			};
-		} catch {
-			return [];
-		}
+		const ids = this.headsOf(chart);
+		if (!ids) return [];
 		const lines = await this.ledger.statementLines(waiting.id, '0000-01-01', '9999-12-31', {
 			every: false,
 			ids: [...here],

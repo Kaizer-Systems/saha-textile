@@ -3,13 +3,15 @@ import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
-import { todayInIndia } from '@saha-textile/core-domain/days';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
+import { LEDGER_KEYS } from '@core/accounts/ledger.gateway';
+import { lockRefusal } from '@core/accounts/lock-refusal';
 import { AdminRolesGateway } from '@core/admin-roles/admin-roles.gateway';
 import { purchaseRefusal } from '@core/purchasing/purchase-refusal';
-import { ShortDateTimePipe } from '@core/purchasing/purchasing-format';
+import { apiProblem, shortDate, ShortDateTimePipe } from '@core/purchasing/purchasing-format';
 import { STOCK_KEYS, StockGateway } from '@core/purchasing/stock.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -17,6 +19,7 @@ import { askConfirm } from '@features/purchasing/shared/popups';
 import { injectPurchasePlaces } from '@features/purchasing/shared/purchase-places';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
+import { DateBox } from '@shared/ui/date-box/date-box';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
 
 import type { InventorySettingsView, InventorySettingsWrite, PurchaseStep } from '@saha-textile/contracts';
@@ -83,7 +86,7 @@ export function settingNumber(text: string, limit: { min: number; max: number; w
 }
 
 /**
- * Books closed earlier than before (or cleared) re-opens filed days: ask first. Moving it later
+ * Books closed earlier than before (or cleared) opens locked months again: ask first. Moving it later
  * or setting it for the first time needs no question.
  */
 export function reopensBooks(before: string | null, after: string | null): boolean {
@@ -99,7 +102,17 @@ export function reopensBooks(before: string | null, after: string | null): boole
 @Component({
 	selector: 'app-purchase-settings',
 	templateUrl: './purchase-settings.html',
-	imports: [FormFields, FormsModule, HasPermissionDirective, PageWrapper, ShortDateTimePipe, TranslocoModule],
+	imports: [
+		DateBox,
+		FormFields,
+		FormsModule,
+		HasPermissionDirective,
+		PageWrapper,
+		Select2,
+		Select2OptionDirective,
+		ShortDateTimePipe,
+		TranslocoModule,
+	],
 })
 export class PurchaseSettings {
 	private readonly gateway = inject(StockGateway);
@@ -112,9 +125,6 @@ export class PurchaseSettings {
 
 	readonly steps = PURCHASE_STEPS;
 	readonly limits = NUMBER_LIMITS;
-	get today(): string {
-		return todayInIndia();
-	}
 
 	readonly query = injectQuery(() => ({
 		queryKey: STOCK_KEYS.settings,
@@ -181,11 +191,6 @@ export class PurchaseSettings {
 		);
 	});
 
-	readonly booksInFuture = computed(() => {
-		const date = this.form()?.booksClosedUpTo ?? null;
-		return !!date && date > this.today;
-	});
-
 	setRole(step: PurchaseStep, roleId: string): void {
 		this.form.update((form) =>
 			form ? { ...form, stepRules: { ...form.stepRules, [`${step}RoleId`]: roleId || null } } : form,
@@ -221,15 +226,15 @@ export class PurchaseSettings {
 	async save(): Promise<void> {
 		const form = this.form();
 		const saved = this.query.data();
-		if (!form || !saved || this.busy() || this.invalid().length || this.booksInFuture()) return;
-		const before = saved.booksClosedUpTo ?? null;
-		const after = form.booksClosedUpTo ?? null;
+		if (!form || !saved || this.busy() || this.invalid().length) return;
+		const before = form.booksClosedSeen ?? null;
+		const after = form.booksClosedUpTo;
 		if (this.canChangeSteps() && reopensBooks(before, after)) {
 			const yes = await askConfirm(this.modals, {
 				icon: 'ri-lock-unlock-line',
 				title: 'books_reopen_title',
 				body: after ? 'books_reopen_body' : 'books_reopen_body_all',
-				params: { from: before, to: after ?? '' },
+				params: { from: shortDate(before), to: shortDate(after) },
 				yes: 'books_reopen_yes',
 			});
 			if (!yes) return;
@@ -249,9 +254,16 @@ export class PurchaseSettings {
 			const next = await firstValueFrom(this.gateway.saveSettings(body));
 			this.queryClient.setQueryData(STOCK_KEYS.settings, next);
 			this.fill(next);
+			// The box sets the month locks: Accounts › Periods and locks reads them again.
+			if (before !== after) await this.queryClient.invalidateQueries({ queryKey: LEDGER_KEYS.periods });
 			this.notifier.showSuccess(this.transloco.translate('settings_saved'));
 		} catch (error) {
-			this.error.set(purchaseRefusal(error, this.transloco));
+			this.error.set(lockRefusal(error, this.transloco) ?? purchaseRefusal(error, this.transloco));
+			// A lock was changed on Accounts › Periods and locks meanwhile: the page shows what stands now.
+			if (apiProblem(error, '') === 'period_lock_changed') {
+				const { data } = await this.query.refetch();
+				if (data) this.fill(data);
+			}
 		} finally {
 			this.busy.set(false);
 		}
@@ -264,6 +276,7 @@ export class PurchaseSettings {
 			marginFloorPct: data.marginFloorPct,
 			heldReminderDays: data.heldReminderDays,
 			booksClosedUpTo: data.booksClosedUpTo,
+			booksClosedSeen: data.booksClosedUpTo,
 			unpaidAlertDays: data.unpaidAlertDays,
 			defaultPaymentTermsDays: data.defaultPaymentTermsDays,
 			defaultDeliverTo: data.defaultDeliverTo,

@@ -2,6 +2,8 @@ import { ProductDraft } from '@saha-textile/contracts';
 import type { Paginated, ProductDraftFilter, ProductDraftRepository } from '@saha-textile/core-domain';
 
 import { ProductDraftModel, type ProductDraftDoc } from '../models/index';
+import { photoIdsIn } from '../photo-ids';
+import { sessionFrom } from '../transaction-manager';
 
 const iso = (value: Date | null | undefined): string | null => (value ? new Date(value).toISOString() : null);
 
@@ -64,22 +66,27 @@ export class MongoProductDraftRepository implements ProductDraftRepository {
 		const { id, ...rest } = draft;
 		const doc = {
 			...rest,
+			assetIds: photoIdsIn(draft.form),
 			baseSavedAt: draft.baseSavedAt ? new Date(draft.baseSavedAt) : null,
 			createdAt: new Date(draft.createdAt),
 			updatedAt: new Date(draft.updatedAt),
 		};
-		const saved = await ProductDraftModel.findOneAndUpdate({ _id: id }, { $set: doc }, { upsert: true, new: true })
+		const saved = await ProductDraftModel.findOneAndUpdate(
+			{ _id: id },
+			{ $set: doc },
+			{ upsert: true, new: true, session: sessionFrom() },
+		)
 			.lean<ProductDraftDoc>()
 			.exec();
 		return toDraft(saved as ProductDraftDoc);
 	}
 
 	async remove(id: string): Promise<void> {
-		await ProductDraftModel.deleteOne({ _id: id }).exec();
+		await ProductDraftModel.deleteOne({ _id: id }, { session: sessionFrom() }).exec();
 	}
 
 	async removeForProduct(productId: string): Promise<number> {
-		const result = await ProductDraftModel.deleteMany({ productId }).exec();
+		const result = await ProductDraftModel.deleteMany({ productId }, { session: sessionFrom() }).exec();
 		// Never-run line removed: the driver always reports how many it deleted.
 		return result.deletedCount;
 	}

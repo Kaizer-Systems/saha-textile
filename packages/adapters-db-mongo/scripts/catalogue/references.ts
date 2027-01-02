@@ -72,6 +72,7 @@ export const FIELD_LINKS: Readonly<Record<string, FieldLink>> = {
 	'emailVerificationTokens.userId': customers,
 	'expenseClaims.staffUserId': staff,
 	'feeInvoices.methodRowId': { to: ['paymentMethods'] },
+	'fileImportRows.importId': { to: ['fileImports'] },
 	'giftCardDesigns.occasionId': { to: ['giftCardOccasions'] },
 	'locationVersions.locationId': { to: ['locations'] },
 	'giftCardEntries.cardId': { to: ['giftCards'] },
@@ -109,6 +110,8 @@ export const FIELD_LINKS: Readonly<Record<string, FieldLink>> = {
 	'notificationTemplates.emailTemplateId': { outside: 'an MSG91 email template' },
 	'orders.userId': customers,
 	'otpChallenges.userId': customers,
+	'paperLeaves.bookId': { to: ['paperBooks'] },
+	'paperLeaves.invoiceId': { to: ['taxInvoices'] },
 	'partyOpenings.businessId': { to: ['suppliers'] },
 	'passwordCredentials.subjectId': anyone,
 	'passwordResetTokens.userId': customers,
@@ -140,6 +143,7 @@ export const FIELD_LINKS: Readonly<Record<string, FieldLink>> = {
 	'supplierBillKeys.holderParentId': { dependsOn: 'holderKind' },
 	'supplierPayments.purchaseEntryId': { to: ['purchaseInvoices'] },
 	'tdsDeductions.challanId': { to: ['tdsChallans'] },
+	'waitingMessages.recordId': { dependsOn: 'kind' },
 };
 
 /** What the catalogue shows in a field's "Points at" cell. */

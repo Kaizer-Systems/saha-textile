@@ -115,7 +115,7 @@ describe('BrandLoaders (loader brief version 3, owner 1 Dec 2026)', () => {
 
 	it('gives the API’s own reason for a refused file, else a general one', async () => {
 		const refused = (code: unknown) =>
-			new HttpErrorResponse({ status: 400, error: { issues: [{ path: 'data', code }] } });
+			new HttpErrorResponse({ status: 400, error: { error: { issues: [{ path: ['data'], code }] } } });
 		for (const [error, words] of [
 			[refused('loader_file_not_svg'), 't:loader_file_not_svg'],
 			[refused('not_a_brand_image'), 't:loader_upload_failed'],

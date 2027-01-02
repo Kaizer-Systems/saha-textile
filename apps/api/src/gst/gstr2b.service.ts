@@ -25,6 +25,7 @@ import {
 	match2b,
 	mayStayPending,
 	noteNumberKey,
+	PaperAmountError,
 	parseGstr2b,
 	schemeOn,
 	supplierNotePairs,
@@ -62,7 +63,8 @@ import { billsReadFrom, CreditReturns } from './credit-returns';
 import { gstLaw, gstReturnRules } from './gst-law-entries';
 import { InputTaxDocuments, type InputTaxDocument } from './input-tax-documents';
 
-const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
+const refuse = (code: string, params?: Record<string, string>) =>
+	new BadRequestException(accountsRefusal(code, params));
 
 /** A month's match with what it was worked out from. */
 interface MonthMatch {
@@ -148,12 +150,12 @@ export class Gstr2bService {
 
 	/**
 	 * Our documents whose bills may show in a 2B up to the month (`InputTaxDocuments`): dated by the month's end, as far
-	 * back as credit may still be claimed. An expense bill counts with its claimable tax only, so accepting its line never
-	 * claims the blocked part. A bill under reverse charge is looked for too, marked, with all the tax we pay on it: its
-	 * line then finds it and claims nothing (NB-09; left out, the line would ask for a bill we have). A bill one of the
-	 * GSTIN's returns claimed stays with it when its location moves to another GSTIN: it is not cancelled. Which of them a
-	 * month may still claim, from which month on (the later of the bill's day and the goods', `BooksBill.creditFrom`), and
-	 * which earlier returns did, core `match2b` works out.
+	 * back as credit may still be claimed. An expense bill's blocked part is kept apart, so its line is compared with all
+	 * of its tax and never claims that part. A bill under reverse charge is looked for too, marked, with all the tax we
+	 * pay on it: its line then finds it and claims nothing (NB-09; left out, the line would ask for a bill we have). A bill
+	 * one of the GSTIN's returns claimed stays with it when its location moves to another GSTIN: it is not cancelled. Which
+	 * of them a month may still claim, from which month on (the later of the bill's day and the goods',
+	 * `BooksBill.creditFrom`), and which earlier returns did, core `match2b` works out.
 	 */
 	private documentsUpTo(
 		gstRegistrationId: string,
@@ -205,6 +207,7 @@ export class Gstr2bService {
 				returns,
 				unpaid,
 				noteBill: new Map([...pairs].map(([key, pair]) => [key, pair.entryId])),
+				noteBlocked: new Map([...pairs].flatMap(([key, { blocked }]) => (blocked ? [[key, blocked]] : []))),
 				law,
 				rules,
 			});
@@ -277,9 +280,10 @@ export class Gstr2bService {
 			rows: matched.rows.map((row) => {
 				const pair =
 					row.kind === 'invoice' ? undefined : pairs.get(noteNumberKey(row.supplierGstin, row.number));
-				return pair
-					? { ...row, pair: { ...pair, claimed: matched.claimedBefore.get(pair.entryId) ?? null } }
-					: row;
+				if (!pair) return row;
+				// The part of the note that is never credit stands on the row itself.
+				const { blocked: _onRow, ...bill } = pair;
+				return { ...row, pair: { ...bill, claimed: matched.claimedBefore.get(pair.entryId) ?? null } };
 			}),
 		};
 	}
@@ -341,8 +345,8 @@ export class Gstr2bService {
 		try {
 			parsed = parseGstr2b(write.file);
 		} catch (error) {
-			// parseGstr2b refuses a file only with an Error naming what it couldn't read.
-			throw refuse((error as Error).message);
+			// parseGstr2b refuses a file only with an Error naming what it couldn't read, and the paper when it knows which.
+			throw refuse((error as Error).message, error instanceof PaperAmountError ? error.paper : undefined);
 		}
 		if (parsed.gstin !== registration.gstin) throw refuse('gstr2b_other_gstin');
 		await checkDay(this.dates, 'gstr2b.month', parsed.month, principal, { now, path: 'month' });

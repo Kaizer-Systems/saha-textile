@@ -4,7 +4,7 @@ wide: true
 description: How staff moderate product reviews and questions, write FAQ entries, and set the home page hero layout, promo banners and newsletter popup image.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-26'
+last_verified: '2027-01-02'
 source_of_truth:
     - apps/admin/src/app/features/review
     - apps/admin/src/app/features/faq
@@ -30,14 +30,14 @@ Four sidebar pages shape what shoppers read on the storefront: **Reviews**, **FA
 
 ## Reviews
 
-**Reviews** (`/review`, `review.index`) is the moderation queue for customer reviews. A review comes from a signed-in customer with a verified purchase; it carries a star rating, text and optional photos, and stays hidden until a moderator decides.
+**Reviews** (`/review`, `review.index`) is the moderation queue for customer reviews. A review comes from a signed-in customer with a verified purchase: an order that was delivered and brought them the product. A product that the stock-out note left out of the order whole was never delivered, so that order does not count; one left out in part does. A review carries a star rating, text and optional photos, and stays hidden until a moderator decides.
 
 The table shows **Consumer Name**, **Product Name**, **Review** (title and text), **Rating**, **Status** (`pending`, `approved` or `rejected`), **Photos** (a count), the first photo and **Created At**. Row actions:
 
 - **Photos** (`review.index`) opens **Review photos**, every photo of the review. Pending photos are shown through short-lived signed links.
 - **Approve** and **Reject** (`review.edit`).
 
-Approving publishes the review's photos. Rejecting discards them and clears the review's photo list. In both cases the decision and the product's rating aggregate are saved in one transaction, so the public rating always matches the approved reviews behind it. Only approved reviews count towards ratings and the shop's review data.
+Approving publishes the review's photos. Rejecting discards them and clears the review's photo list. In both cases the decision, the product's rating aggregate, the request to refresh the product in search and the audit line (`review.approve` or `review.reject`, with who decided and the status, note and number of photos before and after) are saved in one transaction, so the public rating always matches the approved reviews behind it, and the shop's star filter follows within the worker's next pass. Only approved reviews count towards ratings and the shop's review data.
 
 | Method and path                            | Permission     | Purpose                                                                                     |
 | ------------------------------------------ | -------------- | ------------------------------------------------------------------------------------------- |
@@ -52,7 +52,7 @@ Reviews live in `reviews`, the aggregate in `ratingAggregates`.
 
 Row actions:
 
-- **Answer** (`question_and_answer.edit`) opens a box headed by **Write the answer the customer will see**. Saving publishes the question with its answer. The first answer also emails the asker (**Answer published. The customer has been emailed.**); correcting an answer later stays quiet (**Answer updated.**). The email names the product and the question and links to the product page in English; when the product has been deleted since the question was asked, no email goes.
+- **Answer** (`question_and_answer.edit`) opens a box headed by **Write the answer the customer will see**. Saving publishes the question with its answer. The first answer also emails the asker (**Answer published. The customer has been emailed.**); correcting an answer later stays quiet (**Answer updated.**). When the email did not go, the screen says **Answered** and, below it, **Email: Failed** (MSG91 refused it) or **Email: Waiting** (it goes by itself); one that a switch holds back shows **Answered** alone. The email names the product and the question and links to the product page in English; when the product has been deleted since the question was asked, no email goes.
 - **Reject** (`question_and_answer.edit`, with a confirmation) hides the question for good.
 - **Delete** (`question_and_answer.destroy`).
 
@@ -69,7 +69,9 @@ The list accepts `status`, `search`, `page` and `pageSize` (at most 100, default
 
 ## FAQ's
 
-**FAQ's** (`/faq`, `faq.index`) lists entries with **Title**, **Created At** and a **Status** switch, with **Edit** (`faq.edit`) and **Delete** (`faq.destroy`). **Add FAQ's** opens the form. The create page asks for `faq.create` and the edit page for `faq.edit`; saving either goes through `POST /admin/catalog/faq`, which opens for `faq.create` or `faq.edit` and asks for the one its entry needs: `faq.create` for an entry not stored yet, `faq.edit` for a stored one.
+**FAQ's** (`/faq`, `faq.index`) lists entries with **Title**, **Created At** and a **Status** switch, with **Edit** (`faq.edit`) and **Delete** (`faq.destroy`). **Add FAQ's** opens the form. The create page and its save ask for `faq.create`; the edit page, its save and the Status switch ask for `faq.edit`. Add pressed twice, or again after a lost answer, adds one entry.
+
+The edit page's address (`/faq/edit/:id`) holds the entry's own id, and so do the rows ticked for **Delete**: both stay on the same entry when others are added or deleted. An address whose entry was deleted shows “That couldn’t be found. It may have been deleted.” in place of the form.
 
 The form has **Title** (the question), **Description** (the answer), **Scope**, **Categories** and **Products** (shown as the scope needs them) and **Status**. Text is written per language with the Language switch.
 
@@ -84,13 +86,16 @@ A product page shows its own questions first, then those of its categories, when
 
 An entry is `draft` or `live`. The API refuses to save a `live` entry unless the question and the answer are written in both English and বাংলা. The status switch in the list saves the entry again with the new status.
 
-| Method and path                 | Permission                 |
-| ------------------------------- | -------------------------- |
-| `GET /admin/catalog/faq`        | `faq.index`                |
-| `POST /admin/catalog/faq`       | `faq.create` or `faq.edit` |
-| `DELETE /admin/catalog/faq/:id` | `faq.destroy`              |
+A form filled before somebody else saved the entry is refused (`409 stale_revision`): the page says "Someone else saved this first. Reload to see their changes." and keeps what was typed. A Status switch pressed on an older list is refused in the same way, and the list reads the entries again.
 
-`POST` creates when the body has no `id` and replaces when it does. The list reads up to 200 entries. Entries live in `faqEntries`; the public `GET /catalog/faq?productId=&categoryId=` returns live entries for one page. Saves are audited (`catalog.faq.save`, `catalog.faq.remove`).
+| Method and path                 | Permission    |
+| ------------------------------- | ------------- |
+| `GET /admin/catalog/faq`        | `faq.index`   |
+| `POST /admin/catalog/faq`       | `faq.create`  |
+| `POST /admin/catalog/faq/:id`   | `faq.edit`    |
+| `DELETE /admin/catalog/faq/:id` | `faq.destroy` |
+
+`POST /admin/catalog/faq` gives the entry its id. `POST /admin/catalog/faq/:id` replaces the entry and names the copy the form was filled from (`expectedUpdatedAt`); a `displayOrder` left out keeps the entry's place. The list reads every entry. Entries live in `faqEntries`; the public `GET /catalog/faq?productId=&categoryId=` returns live entries for one page. Saves are audited (`catalog.faq.save`, `catalog.faq.remove`).
 
 ## Home banners
 
@@ -115,7 +120,7 @@ Each banner form holds:
 - **Image contains text**. Off is recommended: upload a photo without text and type the heading, so it can be translated and stays readable. On means the words are part of the image, and a different image can be set per language.
 - **Heading**, **Subheading**, **Button label** and **Alt text** for each active language. When the image contains words, the alt text repeats them.
 - **Link** and **Opens another website**.
-- **Show from** and **Show until**, both in India's time and picked in the calendar: from now on, the end after the start. A saved start that has passed may stay.
+- **Dates**: the first and the last day it shows, in one box with their times, in India's time. From now on, the end after the start; **No end** keeps it showing. A saved start that has passed may stay.
 - **Status**: **Draft**, **Live** or **Archived**.
 - **Save** and **Delete**.
 
@@ -127,7 +132,7 @@ Each banner form holds:
 | `GET /admin/settings/home-hero`        | `theme_option.index` |
 | `PUT /admin/settings/home-hero`        | `theme_option.edit`  |
 
-A banner is saved by its position and slot, so saving a slot replaces what was there. The home page's banners have owner type `home` (positions `hero` and `promo_wide`); the popup has owner type `global` (position `newsletter_popup`). Banners live in `contentBlocks` and the hero layout in `siteSettings`. The slots of every position, and the widest size each needs, are in `packages/contracts/src/content-block.ts` (`BANNER_POSITION_SLOTS`, `BANNER_MAX_DISPLAY_WIDTH`). When Settings › Languages links here with a missing language, only the banners lacking that language are shown.
+A banner is saved by its position and slot, so saving a slot replaces what was there. A form filled before somebody else saved that slot is refused (`409 stale_revision`): the page says "Someone else saved this first. Reload to see their changes." and keeps what was typed. The home page's banners have owner type `home` (positions `hero` and `promo_wide`); the popup has owner type `global` (position `newsletter_popup`). Banners live in `contentBlocks` and the hero layout in `siteSettings`. The slots of every position, and the widest size each needs, are in `packages/contracts/src/content-block.ts` (`BANNER_POSITION_SLOTS`, `BANNER_MAX_DISPLAY_WIDTH`). When Settings › Languages links here with a missing language, only the banners lacking that language are shown.
 
 ## Limitations
 

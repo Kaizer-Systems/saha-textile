@@ -1,18 +1,18 @@
-import { AsyncPipe } from '@angular/common';
-import { Component, inject } from '@angular/core';
-import { toObservable } from '@angular/core/rxjs-interop';
+import { Component, computed, inject } from '@angular/core';
 
-import { Observable } from 'rxjs';
+import { todayInIndia } from '@saha-textile/core-domain/days';
 
 import { SettingStore } from '@core/state/setting.store';
-import { IValues } from '@data-access/interfaces/setting.interface';
 
 @Component({
 	selector: 'app-footer',
 	templateUrl: './footer.html',
 	styleUrls: ['./footer.scss'],
-	imports: [AsyncPipe],
 })
 export class Footer {
-	setting$: Observable<IValues | null> = toObservable(inject(SettingStore).setting);
+	private readonly setting = inject(SettingStore).setting;
+	/** The settings' line. `{{year}}` in it is the running year, India's. */
+	readonly copyright = computed(() =>
+		(this.setting()?.general?.copyright || '© Pixelstrap').replace('{{year}}', todayInIndia().slice(0, 4)),
+	);
 }

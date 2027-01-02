@@ -16,12 +16,14 @@ import {
 	saveBlob,
 } from '@core/purchasing/purchasing-format';
 import { PURCHASING_KEYS, PurchasingGateway } from '@core/purchasing/purchasing.gateway';
+import { nobodyHasIt } from '@core/state/opened-record';
 import { NotificationService } from '@data-access/services/notification.service';
 import { inSentence } from '@features/accounts/voucher-view';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { ActsAtDirective } from '@shared/directives/acts-at.directive';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 
 import { ReturnSend } from './return-send';
 import { ReturnUndoPopup } from './return-undo-popup';
@@ -58,9 +60,11 @@ export const returnStep = (doc: Pick<PurchaseReturn, 'status' | 'writeOff' | 'ca
 		ShortDateTimePipe,
 		StockQuantityPipe,
 		TranslocoModule,
+		ReadFailed,
 	],
 })
 export class ReturnView {
+	readonly nobodyHasIt = nobodyHasIt;
 	private readonly route = inject(ActivatedRoute);
 	private readonly router = inject(Router);
 	private readonly gateway = inject(PurchasingGateway);

@@ -1,10 +1,13 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
 import { CurrencyPipe } from '@angular/common';
 import { Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { FormControl } from '@angular/forms';
 import { Router } from '@angular/router';
 
-import { TranslocoTestingModule } from '@jsverse/transloco';
+import { type Translation, TranslocoService, TranslocoTestingModule } from '@jsverse/transloco';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { Subject, of, throwError, type Observable } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -282,6 +285,21 @@ describe('search suggestion box', () => {
 			expect(el.querySelector('.suggest-message')?.textContent).toContain('search_unavailable'),
 		);
 		expect(rows()).toEqual([]);
+	});
+
+	it.each(['en', 'bn'])('says it in the shop’s own words when the index is down, in %s', async (lang) => {
+		const refused = { status: 503, error: { error: { issues: [{ path: 'q', code: 'search_unavailable' }] } } };
+		const { type, el } = render({ search: () => throwError(() => refused) });
+		const words = JSON.parse(readFileSync(resolve(`public/assets/i18n/${lang}.json`), 'utf8')) as Translation;
+		const transloco = TestBed.inject(TranslocoService);
+		// Named as the shop names its languages (`provideLocaleRouting`); one it wasn't told of is taken for a part's name.
+		transloco.setAvailableLangs(['en', 'bn']);
+		transloco.setTranslation(words, lang);
+		transloco.setActiveLang(lang);
+		type('silk');
+		await vi.waitFor(() =>
+			expect(el.querySelector('.suggest-message')?.textContent).toBe(words['search_unavailable']),
+		);
 	});
 
 	it('keeps the empty-field list up until the first answer lands', async () => {

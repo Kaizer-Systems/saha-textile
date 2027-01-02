@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { PERMISSIONS_KEY } from '../src/auth/session.guard';
 import { TdsController } from '../src/ledger/tds.controller';
 import { TdsService } from '../src/ledger/tds.service';
+import { TdsFilingService } from '../src/ledger/tds-filing.service';
 
 /** Accounts › TDS payable: what each route asks of the person, and what the pay pop-ups are told. */
 
@@ -32,8 +33,14 @@ function setup() {
 		undoChallan: vi.fn(async () => 'undone'),
 		interestRates: vi.fn(async () => 'rates'),
 		quarters: vi.fn(async () => 'quarters'),
+		sectionsFromUs: vi.fn(async () => 'sections'),
 	};
-	return { service, controller: new TdsController(service as unknown as TdsService) };
+	const filing = { state: vi.fn(async () => 'state'), mark: vi.fn(async () => 'marked') };
+	return {
+		service,
+		filing,
+		controller: new TdsController(service as unknown as TdsService, filing as unknown as TdsFilingService),
+	};
 }
 const asks = (route: keyof TdsController) =>
 	new Reflector().get<string[]>(PERMISSIONS_KEY, TdsController.prototype[route] as never);
@@ -55,6 +62,13 @@ describe('the TDS routes', () => {
 		expect(asks('quote')).toEqual([['accounts.index', 'purchase.payment']]);
 	});
 
+	it('gives the sections a customer can have deducted under on a day to whoever may record what they paid', async () => {
+		const { controller, service } = setup();
+		expect(await controller.fromUs({ day: '2026-03-31' })).toBe('sections');
+		expect(service.sectionsFromUs).toHaveBeenCalledWith('2026-03-31');
+		expect(asks('fromUs')).toEqual([['accounts.index', 'order.payment', 'business.settle']]);
+	});
+
 	it('undoes a challan for someone who may enter in the books', async () => {
 		const { controller, service } = setup();
 		const by = { userId: 'adm_1', permissions: ['accounts.edit'] } as never;
@@ -62,6 +76,19 @@ describe('the TDS routes', () => {
 		expect(await controller.undoChallan('ch_1', body, by)).toBe('undone');
 		expect(service.undoChallan).toHaveBeenCalledWith('ch_1', body, by);
 		expect(asks('undoChallan')).toEqual(['accounts.edit']);
+	});
+
+	it('shows a quarter’s filing to those who read the accounts, and marks it for someone who may enter in them', async () => {
+		const { controller, filing } = setup();
+		const by = { userId: 'adm_1', permissions: ['accounts.edit'] } as never;
+		const query = { quarter: '2026-Q3', on: '2027-01-25' };
+		expect(await controller.filed(query)).toBe('state');
+		expect(filing.state).toHaveBeenCalledWith(query);
+		const body = { quarter: '2026-Q3', receipt: '123456789012345' } as never;
+		expect(await controller.markFiled(body, by)).toBe('marked');
+		expect(filing.mark).toHaveBeenCalledWith(body, by);
+		expect(asks('filed')).toEqual(['accounts.index']);
+		expect(asks('markFiled')).toEqual(['accounts.edit']);
 	});
 
 	it('gives the late-interest rates of a day and the return periods to those who read the accounts', async () => {

@@ -5,6 +5,8 @@ import { refusalsInWords } from './refusals-in-words';
 
 refusalsInWords('pur_problem_');
 
+const TX = { session: 'tx' };
+
 const fact = (over: Record<string, unknown> = {}) => ({
 	variantId: 'v1',
 	productId: 'p1',
@@ -34,6 +36,7 @@ interface Parts {
 	takenSkus?: Set<string>;
 	takenSlugs?: Set<string>;
 	outbox?: () => Promise<void>;
+	deletedMeanwhile?: boolean;
 }
 
 function build(parts: Parts = {}) {
@@ -64,6 +67,8 @@ function build(parts: Parts = {}) {
 		thumbnails: async () => new Map([['img_1', 'https://cdn.test/img_1.webp']]),
 		record: vi.fn(async () => undefined),
 		nameOf: async () => 'Rina',
+		inTransaction: async <T>(work: (context: object) => Promise<T>) => work(TX),
+		adding: async <T>(_kind: string, work: (context: object) => Promise<T>) => work(TX),
 	};
 	const service = new PurchaseItemsService(
 		stock as never,
@@ -73,6 +78,7 @@ function build(parts: Parts = {}) {
 		variants as never,
 		{
 			findById: async () => ('category' in parts ? parts.category : { hsnCode: '5007', returnable: true }),
+			hold: async (ids: readonly string[]) => (parts.deletedMeanwhile ? [] : [...ids]),
 		} as never,
 		support as never,
 		{ request: vi.fn(parts.outbox ?? (async () => undefined)) } as never,
@@ -189,6 +195,8 @@ describe('purchase items: spreadsheet import (p13)', () => {
 				row(8, '', 0, 1),
 				row(9, 'FAB-1', 2.55, 30),
 				row(10, 'DIS-1', 1, 100),
+				{ ...row(11, 'NEW-3', 1, 100), gstRatePct: -1 },
+				{ ...row(12, 'NEW-4', 1, 100), gstRatePct: null },
 			],
 		} as never);
 		expect(result.rows.map((r) => [r.row, r.result, r.problem, r.quantity])).toEqual([
@@ -202,8 +210,10 @@ describe('purchase items: spreadsheet import (p13)', () => {
 			[8, 'problem', 'quantity_below_one', 0],
 			[9, 'problem', 'quantity_below_one', 26],
 			[10, 'problem', 'blocked_product', 1],
+			[11, 'problem', 'gst_rate_invalid', 1],
+			[12, 'needs_product', null, 1],
 		]);
-		expect(result.counts).toEqual({ ready: 2, needsProduct: 1, problems: 7 });
+		expect(result.counts).toEqual({ ready: 2, needsProduct: 2, problems: 8 });
 	});
 
 	it('refuses a price that is not a number', async () => {
@@ -260,7 +270,6 @@ describe('purchase items: draft product from a bill line (p05)', () => {
 			skus: ['ST-0009'],
 			takenSkus: new Set(['ST-0010']),
 			takenSlugs: new Set(['peacock-baluchari', 'peacock-baluchari-2']),
-			outbox: async () => Promise.reject(new Error('queue down')),
 		});
 		const option = await service.createDraftProduct(
 			body({ mrpINR: 1200, supplierId: 'sup_1', supplierItemCode: 'BL-1' }) as never,
@@ -276,9 +285,10 @@ describe('purchase items: draft product from a bill line (p05)', () => {
 			compareAtPriceINR: 1200,
 			salePriceINR: 1000,
 		});
-		expect(itemCodes.remember).toHaveBeenCalledWith('sup_1', 'BL-1', expect.stringMatching(/^var_/));
+		expect(itemCodes.remember).toHaveBeenCalledWith('sup_1', 'BL-1', expect.stringMatching(/^var_/), TX);
 		expect(support.record).toHaveBeenCalledWith(
 			expect.objectContaining({ text: expect.stringContaining('(HSN 5007 from the category)') }),
+			TX,
 		);
 		expect(option?.supplierItemCode).toBe('BL-22');
 	});
@@ -294,11 +304,22 @@ describe('purchase items: draft product from a bill line (p05)', () => {
 		expect(itemCodes.remember).not.toHaveBeenCalled();
 		expect(support.record).toHaveBeenCalledWith(
 			expect.objectContaining({ text: expect.stringContaining('(HSN not set from the category)') }),
+			TX,
 		);
 		const plain = build({ skus: ['ST-0001'] });
 		await plain.service.createDraftProduct(body({ supplierId: 'sup_1' }) as never, null);
 		expect(plain.variants.save.mock.calls[0]?.[0]).toMatchObject({ priceINR: 1000, compareAtPriceINR: null });
 		expect(plain.itemCodes.remember).not.toHaveBeenCalled();
+	});
+
+	it('keeps nothing of a draft whose category was deleted meanwhile', async () => {
+		const { service, products, support } = build({ skus: ['ST-0001'], deletedMeanwhile: true });
+		await expect(service.createDraftProduct(body() as never, null)).rejects.toThrow('Category not found');
+		expect(products.save).not.toHaveBeenCalled();
+		expect(support.record).not.toHaveBeenCalled();
+		// Asked in the same step: without its request to the search the draft isn't saved either.
+		const unasked = build({ skus: ['ST-0001'], outbox: async () => Promise.reject(new Error('queue down')) });
+		await expect(unasked.service.createDraftProduct(body() as never, null)).rejects.toThrow('queue down');
 	});
 
 	it('gives up after fifty taken SKUs, and says the product is missing if it can’t be read back', async () => {

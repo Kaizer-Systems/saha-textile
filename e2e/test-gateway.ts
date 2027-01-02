@@ -41,6 +41,21 @@ export async function payRequest(gateway: 'ccavenue' | 'paypal', gatewayRequestI
 	expect(paid.status, await paid.text()).toBe(200);
 }
 
+/** The buyer disputes a PayPal payment, by its reference, and PayPal's notice of it reaches the API; the case's number. */
+export async function disputeAtPaypal(paymentReference: string): Promise<string> {
+	const told = await fetch(`${TEST_GATEWAY}/simulator/paypal/disputes`, {
+		method: 'POST',
+		headers: { 'content-type': 'application/json' },
+		body: JSON.stringify({ captureId: paymentReference, webhook: true }),
+	});
+	const { dispute, webhook } = (await told.json()) as {
+		dispute?: { dispute_id: string };
+		webhook?: { status: number };
+	};
+	expect([told.status, webhook?.status], 'the API takes the notice').toEqual([201, 200]);
+	return dispute?.dispute_id ?? '';
+}
+
 /** Pays on the test gateway's page the shop sent the browser to; the browser then comes back to the shop. */
 export async function payAtTestGateway(page: Page): Promise<void> {
 	await expect(page).toHaveURL(/^https:\/\/[a-z]+\.ccavenue\.com\//);

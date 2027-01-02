@@ -26,7 +26,10 @@ import type { TransactionContext } from './transaction-manager.port';
  */
 export interface AuditLogRepository {
 	append(entry: AuditLog, context?: TransactionContext): Promise<AuditLog>;
+	/** Several rows of one step, in one go. */
+	appendAll(entries: readonly AuditLog[], context: TransactionContext): Promise<void>;
 	list(query: AuditLogListQuery): Promise<Paginated<AuditLog>>;
+	findById(id: string): Promise<AuditLog | null>;
 	/** Retention job: removes rows of one tier older than the cutoff. */
 	purgeOlderThan(input: { retentionTier: AuditLog['retentionTier']; before: string }): Promise<number>;
 }
@@ -77,6 +80,7 @@ export interface NotificationSettingsRepository {
 	saveChoices(
 		row: Pick<NotificationChannelSettings, 'channel' | 'category'>,
 		choices: Partial<NotificationPlanChoices>,
+		context?: TransactionContext,
 	): Promise<NotificationChannelSettings | null>;
 	/**
 	 * Starts a plan's next period, only while the row still carries the start it was read with: the count goes back to
@@ -118,14 +122,32 @@ export interface NotificationSettingsRepository {
  */
 export interface NotificationTemplateRepository {
 	/** The message's row on one channel; a send reads the row of the channel it goes by. */
-	findByKey(key: string, channel: NotificationChannel): Promise<NotificationTemplate | null>;
+	findByKey(
+		key: string,
+		channel: NotificationChannel,
+		context?: TransactionContext,
+	): Promise<NotificationTemplate | null>;
 	list(): Promise<NotificationTemplate[]>;
 	/**
 	 * Writes the row of the template's message and channel (a new row takes the template's id; a stored row keeps its
 	 * own), inside the transaction when one is given, and returns the row as stored.
 	 */
 	upsert(template: NotificationTemplate, context?: TransactionContext): Promise<NotificationTemplate>;
+	/**
+	 * Writes on the row of a message and channel only what a form changes, so what another person saved on it meanwhile
+	 * stays. A message with no row on that channel gets one under `row.id`, as a draft without the IDs not named.
+	 * Returns the row as stored.
+	 */
+	saveChanges(
+		row: Pick<NotificationTemplate, 'id' | 'key' | 'channel'>,
+		changes: NotificationTemplateChanges,
+		context?: TransactionContext,
+	): Promise<NotificationTemplate>;
 }
+
+/** What a form changes of a message's row: its name and category always, anything else only when it carries it. */
+export type NotificationTemplateChanges = Pick<NotificationTemplate, 'category' | 'name'> &
+	Partial<Omit<NotificationTemplate, 'id' | 'key' | 'channel' | 'createdAt' | 'updatedAt'>>;
 
 export interface MessageOutboxFilter extends PageQuery {
 	channel?: NotificationChannel;
@@ -158,6 +180,14 @@ export interface MessageOutboxRepository {
 		sentAt?: string | null;
 	}): Promise<void>;
 	list(filter: MessageOutboxFilter): Promise<Paginated<MessageOutboxEntry>>;
+}
+
+/**
+ * Reads what became of messages by the keys they were sent under; a key nothing was sent under is left out. Its own
+ * port, apart from `MessageOutboxRepository`, as what sends messages does not have to know of it.
+ */
+export interface MessageOutcomes {
+	statusesOf(idempotencyKeys: readonly string[]): Promise<Record<string, MessageOutboxEntry['status']>>;
 }
 
 /** What one delivery report did: changed the message's row, found it already there, or named no message sent. */

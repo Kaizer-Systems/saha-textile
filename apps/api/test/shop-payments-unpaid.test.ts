@@ -324,6 +324,15 @@ describe('a payment that comes in after the not-paid cancel (OD1)', () => {
 			{ kind: 'payment', messages: [], detail: { outcome: 'accepted', gateway: 'ccavenue', amountINR: 20_000 } },
 		]);
 		expect(h.calls.told).toEqual(['order_refunded_sold_out']);
+		// Written down in the step that made the refund.
+		expect(h.calls.waiting).toEqual([
+			{
+				template: 'order_refunded_sold_out',
+				place: expect.stringMatching(/^refund:/),
+				attemptId: expect.any(String),
+				refundVoucherId: expect.any(String),
+			},
+		]);
 	});
 
 	it('records the payment on an order placed meanwhile, without keeping its pieces twice', async () => {

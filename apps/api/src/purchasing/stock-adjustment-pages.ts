@@ -177,6 +177,11 @@ export class StockAdjustmentPages {
 				// Audit 2 B-14: taken first, so two presses at the same moment can't both put the pieces back.
 				if (!(await this.requests.claim(original.id, 'unreversed', context)))
 					throw refuse('adjustment_already_reversed', 'This adjustment is already reversed.');
+				// Taken before the stock moves, as an adjustment's own: its row in the stock ledger carries it.
+				const reversalNumber = await this.books.number(context, now, {
+					holder: { kind: 'stockAdjustment', id: reversalId },
+					by: actor,
+				});
 				const done = await this.writer.apply(
 					{
 						variantId: fact.variantId,
@@ -188,18 +193,26 @@ export class StockAdjustmentPages {
 						note: reason,
 						referenceType: 'stock_adjustment',
 						referenceId: reversalId,
-						referenceNumber: null,
+						referenceNumber: reversalNumber,
 						actor,
 						approver: actor,
 						source: 'manual_adjustment',
 						// Written-off pieces come back at the cost they left at, so stock value and the books agree.
 						unitCostINR: action === 'add' ? (original.valueAtCostINR ?? 0) / original.quantity : null,
+						// Pieces it added leave the layer it made, at the value they came in at: the voucher is turned round at it.
+						madeBy: action === 'remove' ? number : null,
 						// §1: back where the original changed the stock.
 						locationId: original.locationId ?? null,
 					},
 					context,
 				);
-				const posted = await this.books.reversed({ id: original.id, number }, reversalId, context, actor, now);
+				const journalNumber = await this.books.reversed(
+					{ id: original.id, number },
+					{ id: reversalId, number: reversalNumber },
+					context,
+					actor,
+					now,
+				);
 				const next: AdjustmentRequest = {
 					...original,
 					id: reversalId,
@@ -217,10 +230,10 @@ export class StockAdjustmentPages {
 					decidedAt: at,
 					rejectReason: null,
 					selfApproved: true,
-					number: posted.number,
+					number: reversalNumber,
 					outcome: null,
 					itcReversedINR: null,
-					journalNumber: posted.journalNumber,
+					journalNumber,
 					locationId: done.locationId,
 					reverses: original.id,
 					reversedBy: null,
@@ -235,8 +248,8 @@ export class StockAdjustmentPages {
 						action: 'stock.adjustment.reverse',
 						entityType: 'stock_adjustment',
 						entityId: original.id,
-						text: `${name} reversed ${number} with ${posted.number} (${action === 'add' ? '+' : '−'}${formatQuantity(original.quantity, fact.soldBy)} × ${fact.sku}): ${reason}.`,
-						facts: { number, reversal: posted.number, journal: posted.journalNumber },
+						text: `${name} reversed ${number} with ${reversalNumber} (${action === 'add' ? '+' : '−'}${formatQuantity(original.quantity, fact.soldBy)} × ${fact.sku}): ${reason}.`,
+						facts: { number, reversal: reversalNumber, journal: journalNumber },
 					},
 					context,
 				);
@@ -261,7 +274,8 @@ export class StockAdjustmentPages {
 			doc: 'stockAdjustment',
 			id: adjustment.id,
 			locationId: adjustment.locationId ?? null,
-			issuedAt: adjustment.decidedAt ?? adjustment.requestedAt,
+			// Still asked for, or refused: the stock hasn't changed, so this is no paper of its own yet.
+			issuedAt: adjustment.status === 'applied' ? (adjustment.decidedAt ?? adjustment.requestedAt) : null,
 		});
 		const number = adjustment.number ?? adjustment.id;
 		return {

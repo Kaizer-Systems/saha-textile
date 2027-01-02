@@ -71,6 +71,7 @@ describe('MediaDetailsModal', () => {
 			slug: 'red-saree',
 			alt: { en: 'Red saree', bn: 'লাল শাড়ি' },
 			caption: { en: '', bn: '' },
+			asRead: { slug: 'red-saree', alt: { en: 'Red saree' }, caption: {} },
 		});
 		expect(close).toHaveBeenCalledWith('saved');
 		expect(saved).toEqual(['med_1']);
@@ -89,13 +90,37 @@ describe('MediaDetailsModal', () => {
 	});
 
 	it('says so when the photo is busy and the new name has to wait', async () => {
-		const busy = new HttpErrorResponse({ status: 400, error: { issues: [{ code: 'rename_waits' }] } });
+		const busy = new HttpErrorResponse({ status: 400, error: { error: { issues: [{ code: 'rename_waits' }] } } });
 		const { modal, notifier, uploads } = render(() => throwError(() => busy) as never);
 		await modal.openModal('med_1');
 		modal.setSlug('Red Silk Saree');
 		await modal.save({ close: vi.fn() } as never);
 		expect(notifier.showError).toHaveBeenCalledWith('file_name_rename_waits');
 		expect(uploads.followRename).not.toHaveBeenCalled();
+	});
+
+	it('keeps what was typed, and says so, when somebody else saved the image first', async () => {
+		const issues = [{ path: ['expectedUpdatedAt'], code: 'stale_revision' }];
+		const older = new HttpErrorResponse({ status: 409, error: { error: { issues } } });
+		const { modal, notifier } = render(() => throwError(() => older) as never);
+		await modal.openModal('med_1');
+		modal.form.controls.alt.setValue('Red silk saree');
+		const close = vi.fn();
+		await modal.save({ close } as never);
+		expect(notifier.showError).toHaveBeenCalledWith('ship_err_stale_revision');
+		expect(close).not.toHaveBeenCalled();
+		expect(modal.form.controls.alt.value).toBe('Red silk saree');
+	});
+
+	it('says a picture somebody deleted meanwhile is gone', async () => {
+		const gone = new HttpErrorResponse({
+			status: 404,
+			error: { error: { issues: [{ code: 'media_file_not_found', message: 'File not found' }] } },
+		});
+		const { modal, notifier } = render(() => throwError(() => gone) as never);
+		await modal.openModal('med_1');
+		await modal.save({ close: vi.fn() } as never);
+		expect(notifier.showError).toHaveBeenCalledWith('refused_media_file_not_found');
 	});
 
 	it('refuses an empty file name, and reports a refused save', async () => {

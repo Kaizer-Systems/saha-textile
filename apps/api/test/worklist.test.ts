@@ -2,6 +2,7 @@ import { WEST_BENGAL_LEAVE } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { WorklistController, WorklistService } from '../src/payroll/worklist';
+import { inSteps, STEP } from './steps';
 
 /** Brief 26 WL1, WL2, PE5: every item waiting on a person, from its own place, and ✓ ✕ for yes-or-no ones. */
 const code = (error: unknown) => (error as { response?: { message?: string } }).response?.message;
@@ -116,6 +117,7 @@ function build() {
 			}),
 		} as never,
 		audit as never,
+		inSteps,
 	);
 	return { service, attendance, saved, audit };
 }
@@ -210,7 +212,10 @@ describe('opening leave above a cap (WL2)', () => {
 		const { service, saved, audit } = build();
 		await service.answer(everyone, 'opening_leave_over_cap:suresh_EL', true);
 		expect(saved[0]).toMatchObject({ id: 'suresh', openingLeaveAccepted: ['EL'] });
-		expect(audit.append).toHaveBeenCalledWith(expect.objectContaining({ action: 'payroll.opening_leave.accept' }));
+		expect(audit.append).toHaveBeenCalledWith(
+			expect.objectContaining({ action: 'payroll.opening_leave.accept' }),
+			STEP,
+		);
 		await expect(service.answer(everyone, 'opening_leave_over_cap:suresh_EL', false)).rejects.toSatisfy(
 			(e) => code(e) === 'worklist_correct_on_page',
 		);

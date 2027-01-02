@@ -3,7 +3,7 @@ title: Create order
 description: Orders › Create order in the admin, covering the buyer, the product cards and their stock, the cart, the checkout with addresses, coupons, wallet, held money, the payment cards and the order date, what Place order checks and writes, open orders, and the routes, settings and refusals behind the screen.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-26'
+last_verified: '2027-01-02'
 search_keywords: create order admin order cart product cards zone price variant set bundle metre checkout delivery address billing address Indian invoice address coupon wallet held money payment link UPI card bank transfer cash on delivery on account keep the order open order date keyed later orderedOn place order idempotency credit limit override cart_problems method_off checkout_amount_changed
 source_of_truth:
     - packages/contracts/src/order-admin.ts
@@ -74,7 +74,7 @@ The cart lists each line with its picture, options, add-ons such as stitching at
 
 The totals show **Subtotal**, **Shipping** ("At checkout") and **GST** ("Included": prices include GST). **Proceed to Checkout** stays off until a buyer is chosen.
 
-The order being built is kept for the browser tab, so going to the checkout and back, or reloading, keeps it. Prices are never kept: the server prices the cart on every change (`POST /admin/orders/cart`).
+The order being built is kept for the browser tab, so going to the checkout and back, or reloading, keeps it. Prices are never kept: the server prices the cart on every change (`POST /admin/orders/cart`). When it can't, the totals are dashes and the cart shows the server's reason above them, or **Try again** when there is none.
 
 A line the server cannot sell carries a `problem`:
 
@@ -90,7 +90,7 @@ A line the server cannot sell carries a `problem`:
 `/order/checkout` asks the server for a quote on every change (`POST /admin/orders/checkout/quote`) and shows its answer.
 
 1. **Buyer.** The chosen buyer, with **Change**. A business shows its standing: with credit on hold it can still order and pay by link, UPI, bank transfer or cash; a blocked business cannot order at all.
-2. **Delivery address.** Pick one of the buyer's saved addresses (`GET /admin/orders/buyer-addresses`), or **Add new** and type one with the country's own rules (the State list, the phone code, what the postal code is called; in India the PIN code fills the city and State). A new address is saved to a customer's addresses only when **Save to their addresses** is ticked and named.
+2. **Delivery address.** Pick one of the buyer's saved addresses (`GET /admin/orders/buyer-addresses`), or **Add new** and type one with the country's own rules (the State list, the phone code, what the postal code is called; in India the PIN code fills the city and State). A new address is saved to a customer's addresses only when **Save to the customer's addresses** is ticked and named.
 3. **Billing address.** **Same as delivery address** unless unticked. A business's GST invoice carries its legal name and GSTIN.
 4. **Indian invoice address** (optional). Shown when both addresses are outside India and the shop does not export. Left empty, the order says "Invoice address needed" and cannot be packed until staff add it on the order page.
 5. **Delivery.** The shipping charge with the reason and the rule set that priced it ("Priced by … version 3."). A piece that cannot go to the address names itself and stops Place order.
@@ -200,8 +200,8 @@ All routes need `order.create` unless said otherwise. Routes that price or read 
 
 | Method and path                               | Place mark             | What it does                                                                                                                       |
 | --------------------------------------------- | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /admin/orders/customers`                 | Not place-bound        | Shop customers by name, phone or email (`q`, `limit` up to 25).                                                                    |
-| `GET /admin/businesses/buyers`                | Not place-bound        | Businesses that buy from the shop, by name, phone or GSTIN.                                                                        |
+| `GET /admin/orders/customers`                 | Not place-bound        | Shop customers by name, phone or email (`q`, `limit` up to 25), or the names of up to 50 saved ones (`ids`).                       |
+| `GET /admin/businesses/buyers`                | Not place-bound        | Businesses that buy from the shop, by name, phone or GSTIN (`q`, `limit` up to 25), or the names of up to 50 saved ones (`ids`).   |
 | `GET /admin/orders/cards`                     | Named, `act`, optional | Product cards priced for the buyer (`q`, `categoryId`, `businessId`, `currency`, `page`, `pageSize` up to 60, `at` for a counter). |
 | `GET /admin/orders/cards/:productId/variants` | Named, `act`, optional | A product's variants priced for the buyer.                                                                                         |
 | `GET /admin/orders/cards/:productId/stock`    | Named, `act`, optional | The card's stock in every location.                                                                                                |

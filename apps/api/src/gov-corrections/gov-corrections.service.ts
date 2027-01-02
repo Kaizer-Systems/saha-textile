@@ -9,6 +9,8 @@ import {
 	NotFoundException,
 } from '@nestjs/common';
 import {
+	type DateFieldId,
+	type DateStamp,
 	GovCorrection,
 	type GovCorrectionDecision,
 	type GovCorrectionDecisionWrite,
@@ -62,9 +64,9 @@ import {
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { yearStartMonthOf } from '../common/company-year';
+import { addingOnce } from '../common/once/adding-once';
 import { checkDay, type DayChecks } from '../date-rules/check-day';
 import { DateRulesService } from '../date-rules/date-rules.service';
-import { stamped } from '../date-rules/date-stamp';
 import { appealFacts, decidedFacts, demandPaidFacts, orderedFacts } from '../date-rules/records-books';
 import {
 	AUDIT_LOG_REPOSITORY,
@@ -74,7 +76,7 @@ import {
 	TRANSACTION_MANAGER,
 	YEAR_CLOSE_REPOSITORY,
 } from '../infra/tokens';
-import { accountsRefusal } from '../ledger/accounts-refusal';
+import { accountsRefusal, refusedAs } from '../ledger/accounts-refusal';
 import { EditLogService } from '../ledger/edit-log';
 import { LedgerService } from '../ledger/ledger.service';
 import { mayPostWhenClosed } from '../ledger/may-post';
@@ -119,6 +121,13 @@ const FIELDS: [string, (c: Fields) => unknown][] = [
 	['locationId', (c) => c.locationId],
 ];
 
+/** The date rule each kind of period goes by. */
+const PERIOD_RULE = {
+	year: 'govCorrection.year',
+	quarter: 'govCorrection.quarterYear',
+	month: 'govCorrection.month',
+} as const satisfies Record<GovCorrection['period']['kind'], DateFieldId>;
+
 /**
  * Accounts › Government corrections (brief "Refunds, fees and draft entries" round 3, E7/E7b/E9/E10, approved 19 Dec
  * 2026). Recording a correction numbers it from its own series (GC/); Add a payment posts in the open year on the
@@ -144,7 +153,7 @@ export class GovCorrectionsService {
 		@Inject(DateRulesService) private readonly dates: DayChecks | null = null,
 	) {}
 
-	/** The month, the order's day and the appeal's day as written; one already saved stays. */
+	/** The period, the order's day and the appeal's day as written; one already saved stays. */
 	private async checkDays(
 		write: Pick<GovCorrection, 'period' | 'order' | 'appeal'>,
 		before: GovCorrection | null,
@@ -152,18 +161,28 @@ export class GovCorrectionsService {
 		now: Date,
 	): Promise<void> {
 		const { period, order, appeal } = write;
-		if (period.kind === 'month')
-			await checkDay(this.dates, 'govCorrection.month', period.month, principal, {
+		const startMonth = yearStartMonthOf(await this.company.getProfile());
+		const saved = before?.period.kind === period.kind ? before.period : null;
+		const named = (of: GovCorrection['period']) => (of.kind === 'month' ? of.month : of.year);
+		await checkDay(this.dates, PERIOD_RULE[period.kind], named(period), principal, {
+			now,
+			saved: saved && named(saved),
+			path: period.kind === 'month' ? 'period.month' : 'period.year',
+		});
+		// A quarter goes by its last month: it is over once that one is.
+		const lastMonth = (of: GovCorrection['period']) => periodEnd(of, startMonth).slice(0, 7);
+		if (period.kind === 'quarter')
+			await checkDay(this.dates, 'govCorrection.quarter', lastMonth(period), principal, {
 				now,
-				saved: before?.period.kind === 'month' ? before.period.month : null,
-				path: 'period.month',
+				saved: saved && lastMonth(saved),
+				path: 'period.quarter',
 			});
 		// Only an order can be appealed (`gc_appeal_needs_order`).
 		if (!order) return;
 		await checkDay(this.dates, 'govCorrection.orderDate', order.date, principal, {
 			now,
 			saved: before?.order?.date,
-			record: orderedFacts(periodEnd(period, yearStartMonthOf(await this.company.getProfile()))),
+			record: orderedFacts(periodEnd(period, startMonth)),
 			path: 'order.date',
 		});
 		if (appeal)
@@ -186,8 +205,13 @@ export class GovCorrectionsService {
 
 	private async found(id: string): Promise<GovCorrection> {
 		const correction = await this.register.get(id);
-		if (!correction) throw new NotFoundException('gov_correction_not_found');
+		if (!correction) throw new NotFoundException(accountsRefusal('gov_correction_not_found'));
 		return correction;
+	}
+
+	/** One correction as the list shows it: the second answer to one that was added, or to a payment of it. */
+	async row(id: string): Promise<GovCorrectionRow> {
+		return rowOf(await this.found(id));
 	}
 
 	/** One correction's page: whether its year is finalised or closed, its entries with names, and its history. */
@@ -315,9 +339,7 @@ export class GovCorrectionsService {
 	}
 
 	private async save(correction: GovCorrection, expected: number, context: TransactionContext) {
-		return this.register.save(correction, expected, context).catch((error: Error) => {
-			throw new ConflictException(accountsRefusal(error.message));
-		});
+		return this.register.save(correction, expected, context).catch(refusedAs('gov_correction_changed'));
 	}
 
 	/** Add a correction: numbered from its own series and recorded with its history rows, all or nothing. */
@@ -334,7 +356,7 @@ export class GovCorrectionsService {
 		await this.checkLocation(write.locationId, principal);
 		const actor = actorOf(principal);
 		const at = now.toISOString();
-		return this.tx.withTransaction(async (context) => {
+		const adding = async (context: TransactionContext): Promise<GovCorrectionRow> => {
 			const correctionId = `gc_${randomUUID()}`;
 			const number = await this.numbers.issue(
 				'govCorrection',
@@ -364,7 +386,8 @@ export class GovCorrectionsService {
 			});
 			await this.statusRow(context, actor, correction, today);
 			return rowOf(correction);
-		});
+		};
+		return addingOnce(this.tx, 'govCorrection', adding, ({ id, number }) => ({ id, number }));
 	}
 
 	/** Change a correction (the version read): each field changed is in its history, and a status set writes its own row. */
@@ -435,7 +458,14 @@ export class GovCorrectionsService {
 	/** Posts a step's lines at the correction's location, in its transaction; the lines as posted, with their ledgers. */
 	private async post(
 		correction: GovCorrection,
-		step: { date: string; narration: string; key: string; lines: readonly GovCorrectionPostingLine[] },
+		step: {
+			date: string;
+			narration: string;
+			key: string;
+			lines: readonly GovCorrectionPostingLine[];
+			/** The day typed and how late, of a payment. */
+			stamp?: DateStamp | null;
+		},
 		context: TransactionContext,
 		actor: string | null,
 		/** A-22: the signed-in person may post into a month closed for staff. */
@@ -454,6 +484,7 @@ export class GovCorrectionsService {
 				})),
 				source: { type: ENTITY, id: correction.id, number: correction.number },
 				idempotencyKey: `${ENTITY}:${correction.id}:${step.key}`,
+				stamp: step.stamp ?? null,
 				mayPostWhenClosed: mayPost,
 			},
 			context,
@@ -503,10 +534,10 @@ export class GovCorrectionsService {
 		await this.ensureLedgers(lines, actor);
 		const paymentId = `gcp_${randomUUID()}`;
 		const narration = correctionNarration(correction, { kind: write.kind, against });
-		return this.tx.withTransaction(async (context) => {
+		const paying = async (context: TransactionContext): Promise<GovCorrectionRow> => {
 			const posted = await this.post(
 				correction,
-				{ date: write.paidOn, narration, key: paymentId, lines },
+				{ date: write.paidOn, narration, key: paymentId, lines, stamp },
 				context,
 				actor,
 				mayPostWhenClosed(principal),
@@ -542,21 +573,19 @@ export class GovCorrectionsService {
 				saved.status === correction.status
 					? []
 					: [{ field: 'status', before: correction.status, after: saved.status }],
-				stamped(
-					{
-						kind: write.kind,
-						against,
-						on: write.paidOn,
-						challan: write.challan,
-						totalPaise: splitTotal(write.split),
-						refundInterestPaise: write.refundInterestPaise,
-						journalNumber: posted.voucher.number,
-					},
-					stamp,
-				),
+				{
+					kind: write.kind,
+					against,
+					on: write.paidOn,
+					challan: write.challan,
+					totalPaise: splitTotal(write.split),
+					refundInterestPaise: write.refundInterestPaise,
+					journalNumber: posted.voucher.number,
+				},
 			);
 			return rowOf(saved);
-		});
+		};
+		return addingOnce(this.tx, 'govCorrectionPayment', paying, () => ({ id: paymentId }));
 	}
 
 	/**

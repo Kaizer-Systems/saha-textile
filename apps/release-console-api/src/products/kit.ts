@@ -24,6 +24,7 @@ import type {
 import { indiaIso } from '@saha-textile/release-console-contracts';
 
 import type { CheckHistory } from '../families/check-history.js';
+import { KeptAnswers } from '../kept-answers.js';
 import type { OpsKind } from '../projects/vendor-reads.service.js';
 import { ACCOUNT_REFUSAL } from '../vendors/digitalocean.adapter.js';
 import { VendorError, getJson, sendJson } from '../vendors/http.js';
@@ -120,14 +121,17 @@ export interface ProductScreen {
 
 /* ----- a short cache, so a screen's tabs and a quick revisit do not wait on the vendor again ----- */
 
-const CACHE_MS = 20_000;
-const cache = new Map<string, { at: number; body: Promise<unknown> }>();
+/**
+ * How many reads are kept at most: a screen with its tabs makes a few dozen. The curves name the second they were asked
+ * for in their address, so no look finds the ones of the look before: they are let go once they are past their time.
+ */
+const CACHE_MOST = 200;
+const cache = new KeptAnswers<Promise<unknown>>(CACHE_MOST, 20_000);
 const keyTag = (key: string) => createHash('sha256').update(key).digest('hex').slice(0, 12);
 
 /** Forgets every cached read made with this key (after a change). */
 export function forget(key: string): void {
-	const tag = keyTag(key);
-	for (const k of cache.keys()) if (k.startsWith(tag)) cache.delete(k);
+	cache.forget(keyTag(key));
 }
 
 /** Which Cloudflare token permission a refused path needs, in Cloudflare's own words. */
@@ -165,16 +169,16 @@ function vendorMessage(vendor: string, url: string, status: number, body: unknow
 }
 
 /** GET a vendor URL, cached for a few seconds per key. Throws VendorError with plain words. */
-export async function read(vendor: string, url: string, key: string, ttl = CACHE_MS): Promise<unknown> {
+export async function read(vendor: string, url: string, key: string, ttl?: number): Promise<unknown> {
 	const k = `${keyTag(key)} ${url}`;
-	const hit = cache.get(k);
-	if (hit && Date.now() - hit.at < ttl) return hit.body;
+	const hit = cache.get(k, ttl);
+	if (hit) return hit;
 	const body = getJson(url, key).then((a) => {
 		if (a.status >= 400) throw new VendorError(vendorMessage(vendor, url, a.status, a.body), a.status);
 		return a.body;
 	});
-	cache.set(k, { at: Date.now(), body });
-	body.catch(() => cache.delete(k));
+	cache.set(k, body);
+	body.catch(() => cache.drop(k, body));
 	return body;
 }
 

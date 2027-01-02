@@ -78,6 +78,13 @@ const number = (text: string | undefined): number => {
 	return cleaned === '' ? Number.NaN : Number(cleaned);
 };
 
+/** The row's GST rate: null when it gives none (the item's HSN says it then), -1 when it can't be read. */
+const gstRate = (text: string | undefined): number | null => {
+	if (!text?.trim()) return null;
+	const rate = number(text);
+	return Number.isFinite(rate) ? rate : -1;
+};
+
 /** Sheet rows → import rows, numbered as the spreadsheet numbers them (the heading is row 1). */
 export function importRows(table: readonly string[][]): { rows: PurchaseImportRow[]; problem: string | null } {
 	const [heading, ...body] = table;
@@ -88,7 +95,6 @@ export function importRows(table: readonly string[][]): { rows: PurchaseImportRo
 	body.forEach((cells, index) => {
 		const code = (cells[columns.code] ?? '').trim();
 		if (!code) return;
-		const gst = columns.gst === undefined ? Number.NaN : number(cells[columns.gst]);
 		const quantity = number(cells[columns.quantity]);
 		const price = number(cells[columns.price]);
 		rows.push({
@@ -98,7 +104,7 @@ export function importRows(table: readonly string[][]): { rows: PurchaseImportRo
 			quantity: Number.isFinite(quantity) ? quantity : 0,
 			unitPriceINR: Number.isFinite(price) ? price : -1,
 			hsn: columns.hsn === undefined ? '' : (cells[columns.hsn] ?? '').trim(),
-			gstRatePct: Number.isFinite(gst) ? gst : null,
+			gstRatePct: columns.gst === undefined ? null : gstRate(cells[columns.gst]),
 		});
 	});
 	return { rows, problem: rows.length ? null : 'import_empty' };

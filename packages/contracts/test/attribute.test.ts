@@ -81,6 +81,22 @@ describe('AttributeDefinitionTerm', () => {
 		expect(AttributeDefinitionTerm.safeParse({ ...base, hex: '#000000' }).success).toBe(true);
 		expect(AttributeDefinitionTerm.safeParse({ ...base, slug: 'Black Silk' }).success).toBe(false);
 	});
+
+	it('takes one to three further colours after the first, each colour once', () => {
+		const base = { code: 'black-green', label: { en: 'Black and green' }, slug: 'black-green' };
+		const read = (colours: object) => AttributeDefinitionTerm.safeParse({ ...base, ...colours });
+		const [green, red, white, blue] = ['#2e7d32', '#c62828', '#ffffff', '#1f4e96'];
+		expect(read({ hex: '#000000' }).data).not.toHaveProperty('moreHex');
+		expect(read({ hex: '#000000', moreHex: [green] }).data).toMatchObject({ hex: '#000000', moreHex: [green] });
+		expect(read({ hex: '#000000', moreHex: [green, red, white] }).success).toBe(true);
+		expect(read({ hex: '#000000', moreHex: [green, red, white, blue] }).success).toBe(false);
+		expect(read({ hex: '#000000', moreHex: [] }).success).toBe(false);
+		expect(read({ hex: '#000000', moreHex: ['green'] }).success).toBe(false);
+		const wrong = (colours: object) => read(colours).error?.issues.map((issue) => issue.path[0]);
+		expect(wrong({ moreHex: [green] })).toEqual(['hex']);
+		expect(wrong({ hex: '#2E7D32', moreHex: [green] })).toEqual(['moreHex']);
+		expect(wrong({ hex: '#000000', moreHex: [red, red] })).toEqual(['moreHex']);
+	});
 });
 
 describe('AttributeDefinition', () => {

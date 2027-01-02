@@ -4,7 +4,8 @@ import type { AdminOrderRepository, EDocRepository } from '@saha-textile/core-do
 import { renderSVG } from 'uqr';
 
 import { DocumentFormatsService } from '../documents/document-formats.service';
-import { creditPaymentLine, type InvoiceEDocs, taxInvoiceData } from '../documents/tax-invoice-print';
+import { invoicePaymentLine } from '../documents/payment-line';
+import { type InvoiceEDocs, taxInvoiceData } from '../documents/tax-invoice-print';
 import { ADMIN_ORDER_REPOSITORY, EDOC_REPOSITORY } from '../infra/tokens';
 
 /**
@@ -40,6 +41,7 @@ export class InvoicePdfService {
 			locationId: invoice.locationId,
 			registrationId: invoice.gstRegistrationId,
 			issuedAt: invoice.createdAt,
+			day: invoice.date,
 		});
 		const band: InvoiceEDocs | null = eInvoice?.irn
 			? {
@@ -56,9 +58,9 @@ export class InvoicePdfService {
 		// Printed as the bill keeps it: the salesman's name of the day the bill was made (kept as issued on purpose).
 		const order = await this.orders?.findById(orderId);
 		const salesman = order?.salesman?.name ?? null;
-		// Picture 22: an invoice on credit says "Not paid yet" with its due day while its order still has money due
-		// (the order's own summary, kept in step with every payment); once nothing is due the line is left out.
-		const payment = invoice.credit && (order?.balance?.dueINR ?? 0) > 0 ? creditPaymentLine(invoice.credit) : null;
+		// How it was paid, as the invoice keeps it. Picture 22: one on credit says "Not paid yet" with its due day while its
+		// order still has money due (the order's own summary, kept in step with every payment).
+		const payment = invoicePaymentLine(invoice, order?.balance?.dueINR ?? 0);
 		const print = (copy: InvoiceCopy) => taxInvoiceData(invoice, seller, copy, band, salesman, payment);
 		const pdf = await this.formats.renderActiveCopies('taxInvoice', [print(first), ...others.map(print)]);
 		const copy = others.length ? 'all copies' : first;

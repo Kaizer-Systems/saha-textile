@@ -3,10 +3,13 @@
 	[title]="'payroll_increments'"
 >
 	<div class="d-flex align-items-center justify-content-between mb-3 flex-wrap gap-2">
-		<small class="text-muted">{{ 'inc_sub' | transloco: { n: people().length, date: fromWords() } }}</small>
+		<small class="text-muted">
+			{{ 'inc_sub' | transloco: { n: peopleKnown() ? people().length : '—', date: fromWords() } }}
+		</small>
 		<div class="d-flex align-items-center flex-wrap gap-2">
 			<app-export-menu
 				id="inc_export"
+				[disabled]="!current()"
 				[source]="exportSource"
 			/>
 			<button
@@ -21,44 +24,68 @@
 			</button>
 		</div>
 	</div>
+	@if (noticeWords(); as n) {
+	<div
+		class="alert alert-info py-2"
+		id="inc_notice"
+	>
+		{{ n.key | transloco: n.words }} @if (n.byHand) { {{ 'inc_notice_by_hand' | transloco: { names: n.byHand } }} }
+	</div>
+	}
 	<div class="row g-3 theme-form theme-form-2 mb-3">
 		<div class="col-md-6 col-xl-3">
 			<label
 				class="form-label-title"
 				for="inc_store"
+				id="inc_store_label"
 			>
 				{{ 'location' | transloco }}
 			</label>
-			<select
-				class="form-select"
+			<select2
+				class="custom-select keep-case"
 				id="inc_store"
-				[ngModel]="store()"
-				(ngModelChange)="store.set($event)"
+				ariaLabelledby="inc_store_label"
+				[value]="store()"
+				(update)="store.set($any($event.value))"
 			>
-				<option value="">{{ 'inc_all_stores' | transloco }}</option>
+				<ng-option
+					value=""
+					[label]="'inc_all_stores' | transloco"
+				/>
 				@for (l of locations.data() ?? []; track l.id) {
-				<option [value]="l.id">{{ l.name }}</option>
+				<ng-option
+					[value]="l.id"
+					[label]="l.name"
+				/>
 				}
-			</select>
+			</select2>
 		</div>
 		<div class="col-md-6 col-xl-3">
 			<label
 				class="form-label-title"
 				for="inc_department"
+				id="inc_department_label"
 			>
 				{{ 'inc_department' | transloco }}
 			</label>
-			<select
-				class="form-select"
+			<select2
+				class="custom-select keep-case"
 				id="inc_department"
-				[ngModel]="department()"
-				(ngModelChange)="department.set($event)"
+				ariaLabelledby="inc_department_label"
+				[value]="department()"
+				(update)="department.set($any($event.value))"
 			>
-				<option value="">{{ 'inc_all_departments' | transloco }}</option>
+				<ng-option
+					value=""
+					[label]="'inc_all_departments' | transloco"
+				/>
 				@for (d of departments(); track d) {
-				<option [value]="d">{{ d }}</option>
+				<ng-option
+					[value]="d"
+					[label]="d"
+				/>
 				}
-			</select>
+			</select2>
 		</div>
 		<div class="col-md-6 col-xl-3">
 			<label
@@ -109,38 +136,57 @@
 			<label
 				class="form-label-title"
 				for="inc_plan_pick"
+				id="inc_plan_pick_label"
 			>
 				{{ 'inc_saved_plans' | transloco }}
 			</label>
-			<select
-				class="form-select"
+			<select2
+				class="custom-select keep-case"
 				id="inc_plan_pick"
-				[ngModel]="''"
-				(ngModelChange)="usePlan($event)"
+				ariaLabelledby="inc_plan_pick_label"
+				[value]="''"
+				(update)="usePlan($any($event.value))"
 			>
-				<option value="">—</option>
+				<ng-option
+					value=""
+					label="—"
+				/>
 				@for (p of plans.data() ?? []; track p.id) {
-				<option [value]="p.id">{{ p.name }}</option>
+				<ng-option
+					[value]="p.id"
+					[label]="p.name"
+				/>
 				}
-			</select>
+			</select2>
 		</div>
 		<div class="col-md-3">
 			<label
 				class="form-label-title"
 				for="inc_kind"
+				id="inc_kind_label"
 			>
 				{{ 'inc_plan' | transloco }}
 			</label>
-			<select
-				class="form-select"
+			<select2
+				class="custom-select keep-case"
 				id="inc_kind"
-				[ngModel]="kind()"
-				(ngModelChange)="kind.set($event)"
+				ariaLabelledby="inc_kind_label"
+				[value]="kind()"
+				(update)="setKind($any($event.value))"
 			>
-				<option value="rating">{{ 'inc_kind_rating' | transloco }}</option>
-				<option value="percent">{{ 'inc_kind_percent' | transloco }}</option>
-				<option value="amount">{{ 'inc_kind_amount' | transloco }}</option>
-			</select>
+				<ng-option
+					value="rating"
+					[label]="'inc_kind_rating' | transloco"
+				/>
+				<ng-option
+					value="percent"
+					[label]="'inc_kind_percent' | transloco"
+				/>
+				<ng-option
+					value="amount"
+					[label]="'inc_kind_amount' | transloco"
+				/>
+			</select2>
 		</div>
 		@if (kind() === 'percent') {
 		<div class="col-md-2">
@@ -155,7 +201,7 @@
 				type="number"
 				id="inc_pct"
 				[ngModel]="pct()"
-				(ngModelChange)="pct.set(+$event)"
+				(ngModelChange)="setPlanPct($event)"
 			/>
 		</div>
 		} @if (kind() === 'amount') {
@@ -249,7 +295,9 @@
 			{{ 'inc_band_add' | transloco }}
 		</button>
 	</div>
-	}
+	} @if (unread(); as failed) {
+	<app-read-failed (again)="failed.refetch()" />
+	} @else {
 	<div
 		class="table-responsive datatable-wrapper border-table"
 		[class.opacity-50]="!current()"
@@ -289,6 +337,9 @@
 						>
 							{{ e.name }}
 						</span>
+						@if (ownStart(e.id); as own) {
+						<small class="text-muted d-block">{{ 'wn_starts' | transloco: { date: day(own) } }}</small>
+						}
 					</td>
 					<td>
 						@if (kind() === 'rating') {
@@ -338,7 +389,7 @@
 						</button>
 					</td>
 				</tr>
-				} @empty {
+				} @empty { @if (peopleKnown()) {
 				<tr>
 					<td
 						colspan="9"
@@ -347,7 +398,7 @@
 						{{ 'payroll_no_employees' | transloco }}
 					</td>
 				</tr>
-				}
+				} }
 			</tbody>
 			<tfoot>
 				<tr>
@@ -355,7 +406,7 @@
 					<td colspan="7">
 						<span class="d-flex justify-content-between gap-2">
 							{{ 'inc_year_cost' | transloco: { n: chosen().length } }}
-							<b id="inc_year_cost">{{ yearCost().toLocaleString('en-IN') }}</b>
+							<b id="inc_year_cost">{{ yearCost()?.toLocaleString('en-IN') ?? '—' }}</b>
 						</span>
 					</td>
 					<td colspan="2"></td>
@@ -363,5 +414,6 @@
 			</tfoot>
 		</table>
 	</div>
+	}
 	<small class="text-muted d-block mt-2">{{ 'inc_note' | transloco }}</small>
 </app-page-wrapper>

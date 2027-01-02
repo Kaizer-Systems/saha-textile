@@ -9,15 +9,19 @@ import {
 	HEALTH_126_2026,
 	RENT_CITIES_2026,
 	adolescentUnder,
+	ageOnDay,
+	birthDateNeeded,
 	creditSoFar,
 	employeeDays,
 	healthByGroup,
 	leaveYearOn,
+	pfCeilingSince,
+	reachedAge,
 	ruleFor,
 	type LeaveType as CoreLeaveType,
 } from '@saha-textile/core-domain/payroll-rules';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
-import { Select2, type Select2Option } from 'ng-select2-component';
+import { Select2, type Select2Option, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { PAYROLL_KEYS, PayrollGateway } from '@core/accounts/payroll.gateway';
@@ -27,9 +31,11 @@ import { saveBlob, shortDate } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { rupees } from '@features/accounts/ledger-helpers';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { DetailChanges } from '@shared/components/detail-change/detail-changes';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { TitleCaseDirective } from '@shared/directives/title-case.directive';
 import { DateBox } from '@shared/ui/date-box/date-box';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 import { TimeBox } from '@shared/ui/time-box/time-box';
 
 import { currentMonth } from './attendance-page';
@@ -169,6 +175,8 @@ export function employeeWrite(e: EmployeeView): EmployeeWriteInput {
 		bankAccount: e.bankAccount,
 		ifsc: e.ifsc,
 		pfOn: e.pfOn,
+		...(e.inPensionScheme === undefined ? {} : { inPensionScheme: e.inPensionScheme }),
+		...(e.pensionPutOff === undefined ? {} : { pensionPutOff: e.pensionPutOff }),
 		esiOn: e.esiOn,
 		structure: { ...e.structure },
 		advanceDueINR: e.advanceDueINR,
@@ -209,9 +217,11 @@ export function employeeWrite(e: EmployeeView): EmployeeWriteInput {
 		HasPermissionDirective,
 		TitleCaseDirective,
 		Select2,
+		Select2OptionDirective,
 		OpeningPayTable,
 		DateBox,
 		TimeBox,
+		ReadFailed,
 	],
 	templateUrl: './employees-page.html',
 })
@@ -220,6 +230,7 @@ export class EmployeesPage {
 	private readonly locationsGateway = inject(LocationsGateway);
 	private readonly dateRules = inject(DateRulesGateway);
 	private readonly modals = inject(NgbModal);
+	private readonly changes = inject(DetailChanges);
 	private readonly transloco = inject(TranslocoService);
 	private readonly notifier = inject(NotificationService);
 	private readonly queries = inject(QueryClient);
@@ -422,6 +433,26 @@ export class EmployeesPage {
 
 	readonly weekdays = [0, 1, 2, 3, 4, 5, 6] as const;
 	private readonly rulesToday = computed(() => inForce(this.rules.data() ?? [], todayInIndia()));
+	/**
+	 * What the sentences about the pension scheme name: the ages of the labour law's dated values, the PF ceiling and the
+	 * day it came by the payroll rules, and whether the tick for a pension put off is asked: of somebody who has reached
+	 * the scheme's age, while the law lets anybody put it off. Null until a rule names the scheme's age.
+	 */
+	readonly pensionLaw = computed(() => {
+		const today = this.today();
+		const ages = this.dayRules.data();
+		const ceiling = pfCeilingSince(this.rules.data() ?? [], today);
+		const age = ages ? ageOnDay(ages.pensionUntil, today) : null;
+		if (!ages || !ceiling || age === null) return null;
+		const last = ageOnDay(ages.pensionPutOffUntil, today);
+		return {
+			age,
+			last,
+			putOff: last !== null && reachedAge(this.formDays().dateOfBirth, age, today),
+			day: shortDate(ceiling.from),
+			cap: `₹${(ceiling.capPaise / 100).toLocaleString('en-IN')}`,
+		};
+	});
 	/** PN2: the shift of the store the person works at (the default one until it is set). */
 	readonly storeShift = computed(() => {
 		const locationId = this.form().locationId;
@@ -647,6 +678,7 @@ export class EmployeesPage {
 
 	open(template: TemplateRef<unknown>, employee: EmployeeView | null): void {
 		this.editing.set(employee);
+		this.bornAsked.set(false);
 		this.taxView.set(null);
 		if (employee) {
 			this.form.set(employeeWrite(employee));
@@ -830,15 +862,40 @@ export class EmployeesPage {
 		};
 	}
 
+	/** Save was pressed without the birth date the pay run needs to end the pension share. */
+	private readonly bornAsked = signal(false);
+	readonly bornNeeded = computed(() => this.bornAsked() && birthDateNeeded(this.form()));
+
 	async save(): Promise<void> {
+		if (birthDateNeeded(this.form())) {
+			this.bornAsked.set(true);
+			document.getElementById('emp_dob')?.focus();
+			return;
+		}
 		this.busy.set(true);
 		try {
 			const editing = this.editing();
-			if (editing)
-				await firstValueFrom(
-					this.gateway.updateEmployee(editing.id, { ...this.withOpening(), version: editing.version }),
-				);
-			else await firstValueFrom(this.gateway.createEmployee(this.withOpening()));
+			const write = this.withOpening();
+			const done = editing
+				? await this.changes.save(
+						{
+							subject: { kind: 'employee', id: editing.id },
+							was: { name: editing.name },
+							is: { name: write.name },
+						},
+						(change) =>
+							firstValueFrom(
+								this.gateway.updateEmployee(editing.id, {
+									...write,
+									version: editing.version,
+									...(change ? { change } : {}),
+								}),
+							),
+						// The window takes the form's place, and Cancel leads back to it.
+						this.modal ?? undefined,
+					)
+				: await firstValueFrom(this.gateway.createEmployee(write));
+			if (!done) return;
 			this.notifier.showSuccess(this.transloco.translate('payroll_employee_saved'));
 			await this.queries.invalidateQueries({ queryKey: PAYROLL_KEYS.all });
 			this.modal?.close();

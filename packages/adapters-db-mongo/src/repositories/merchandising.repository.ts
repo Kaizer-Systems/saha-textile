@@ -136,6 +136,13 @@ export class MongoProductVariantRepository implements ProductVariantRepository {
 		return docs.map(toVariant);
 	}
 
+	async listInStep(productId: string, context: TransactionContext): Promise<ProductVariant[]> {
+		const docs = await ProductVariantModel.find({ productId }, null, { session: sessionFrom(context) })
+			.lean<ProductVariantDoc[]>()
+			.exec();
+		return docs.map(toVariant);
+	}
+
 	async listForProducts(
 		productIds: readonly string[],
 		audience: CatalogAudience = 'public',
@@ -203,6 +210,10 @@ export class MongoProductVariantRepository implements ProductVariantRepository {
 	async deleteById(variantId: string, context?: TransactionContext): Promise<void> {
 		await ProductVariantModel.deleteOne({ _id: variantId }, { session: sessionFrom(context) }).exec();
 	}
+
+	async deleteForProduct(productId: string, context?: TransactionContext): Promise<void> {
+		await ProductVariantModel.deleteMany({ productId }, { session: sessionFrom(context) }).exec();
+	}
 }
 
 const toBundle = (doc: ProductBundleDoc): ProductBundle =>
@@ -229,6 +240,7 @@ const memberIdsOf = (bundle: ProductBundle): string[] => [
 export class MongoProductBundleRepository implements ProductBundleRepository {
 	async findByProductId(productId: string, audience: CatalogAudience = 'public'): Promise<ProductBundle | null> {
 		const doc = await ProductBundleModel.findOne({ productId, ...statusClause(audience) })
+			.session(sessionFrom() ?? null)
 			.lean<ProductBundleDoc>()
 			.exec();
 		return doc ? toBundle(doc) : null;
@@ -258,7 +270,9 @@ export class MongoProductBundleRepository implements ProductBundleRepository {
 	}
 
 	async countUsingMethod(methodId: string): Promise<number> {
-		return ProductBundleModel.countDocuments({ methodId }).exec();
+		return ProductBundleModel.countDocuments({ methodId })
+			.session(sessionFrom() ?? null)
+			.exec();
 	}
 
 	/**
@@ -283,6 +297,14 @@ export class MongoProductBundleRepository implements ProductBundleRepository {
 			{ upsert: true, setDefaultsOnInsert: true, session: sessionFrom(context) },
 		).exec();
 		return bundle;
+	}
+
+	async putLive(bundleId: string, context?: TransactionContext): Promise<void> {
+		await ProductBundleModel.updateOne(
+			{ _id: bundleId },
+			{ $set: { status: 'live' } },
+			{ session: sessionFrom(context) },
+		).exec();
 	}
 
 	async readForStock(productId: string): Promise<{ bundle: ProductBundle; stockRevision: number } | null> {
@@ -336,7 +358,10 @@ export class MongoBundlePriceMethodRepository implements BundlePriceMethodReposi
 	}
 
 	async findById(id: string): Promise<BundlePriceMethod | null> {
-		const doc = await BundlePriceMethodModel.findById(id).lean<BundlePriceMethodDoc>().exec();
+		const doc = await BundlePriceMethodModel.findById(id)
+			.session(sessionFrom() ?? null)
+			.lean<BundlePriceMethodDoc>()
+			.exec();
 		return doc ? toMethod(doc) : null;
 	}
 
@@ -350,13 +375,23 @@ export class MongoBundlePriceMethodRepository implements BundlePriceMethodReposi
 		await BundlePriceMethodModel.findByIdAndUpdate(
 			id,
 			{ $set: rest },
-			{ upsert: true, setDefaultsOnInsert: true },
+			{ upsert: true, setDefaultsOnInsert: true, session: sessionFrom() },
 		).exec();
 		return method;
 	}
 
+	async hold(id: string): Promise<boolean> {
+		// Nothing of the method itself changed, so the time of its last change stays.
+		const held = await BundlePriceMethodModel.updateOne(
+			{ _id: id },
+			{ $inc: { claims: 1 } },
+			{ session: sessionFrom(), timestamps: false },
+		).exec();
+		return held.matchedCount > 0;
+	}
+
 	async deleteById(id: string): Promise<void> {
-		await BundlePriceMethodModel.deleteOne({ _id: id }).exec();
+		await BundlePriceMethodModel.deleteOne({ _id: id }, { session: sessionFrom() }).exec();
 	}
 }
 
@@ -396,6 +431,7 @@ export class MongoProductRelationRepository implements ProductRelationRepository
 		const docs = await ProductRelationModel.find(query)
 			.sort({ rank: 1 })
 			.limit(filter.pageSize && filter.pageSize > 0 ? filter.pageSize : 24)
+			.session(sessionFrom() ?? null)
 			.lean<ProductRelationDoc[]>()
 			.exec();
 		return docs.map(toRelation);

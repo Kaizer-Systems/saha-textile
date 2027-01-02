@@ -7,6 +7,8 @@ import {
 	WORKER_STOPPED,
 	ZIP_KEEP_HOURS,
 	reconcileMediaJobs,
+	settleFailedPhoto,
+	type MediaAssetRepository,
 	type MediaJob,
 	type MediaJobPresencePort,
 	type MediaWaitingWorkPort,
@@ -35,6 +37,7 @@ const asset = (over: Partial<WaitingMediaAsset> = {}): WaitingMediaAsset => ({
 function setup(input: {
 	queued?: WaitingMediaAsset[];
 	processing?: WaitingMediaAsset[];
+	versions?: WaitingMediaAsset[];
 	replacing?: WaitingMediaReplace[];
 	zips?: string[];
 	jobs?: Record<string, QueuedJobState>;
@@ -43,6 +46,7 @@ function setup(input: {
 	const waiting = {
 		queuedAssets: vi.fn(async () => input.queued ?? []),
 		processingAssets: vi.fn(async () => input.processing ?? []),
+		versionsWaiting: vi.fn(async () => input.versions ?? []),
 		requeueProcessing: vi.fn(async () => input.moved ?? true),
 		failProcessing: vi.fn(async () => input.moved ?? true),
 		replacingAssets: vi.fn(async () => input.replacing ?? []),
@@ -73,6 +77,7 @@ describe('reconcileMediaJobs', () => {
 		const before = ago(LOST_JOB_GRACE_MS);
 		expect(t.waiting.queuedAssets).toHaveBeenCalledWith(before, 100);
 		expect(t.waiting.processingAssets).toHaveBeenCalledWith(before, 100);
+		expect(t.waiting.versionsWaiting).toHaveBeenCalledWith(before, 100);
 		expect(t.waiting.replacingAssets).toHaveBeenCalledWith(before, 100);
 		expect(t.waiting.zipsBeingMade).toHaveBeenCalledWith(ago(ZIP_KEEP_HOURS * 3_600_000), before, 100);
 		await t.run(7);
@@ -160,12 +165,36 @@ describe('reconcileMediaJobs', () => {
 		});
 	});
 
+	describe('versions waiting on a photo that is ready', () => {
+		it('queues the job that makes them again, and the cut of a photo that was replaced', async () => {
+			const t = setup({ versions: [asset(), asset({ assetId: 'c1', cut: true })] });
+			expect(await t.run()).toEqual({ remade: 2, requeued: 0, failed: 0 });
+			expect(t.jobs.remake.mock.calls).toEqual([
+				[{ type: 'reprocess', assetId: 'a1', reason: 'versions' }],
+				[{ type: 'cut', assetId: 'c1' }],
+			]);
+		});
+
+		it('leaves them to any job that holds the photo, and after a run that saw them and left them', async () => {
+			const t = setup({
+				versions: [asset(), asset({ assetId: 'a2' })],
+				jobs: {
+					'reprocess-a1-slug': { state: 'live' },
+					'reprocess-a2-versions': { state: 'finished', finishedAt: ago(9 * 60_000) },
+				},
+			});
+			expect(await t.run()).toEqual({ remade: 0, requeued: 0, failed: 0 });
+			expect(t.jobs.remake).not.toHaveBeenCalled();
+		});
+	});
+
 	describe('Replaces', () => {
 		const replace = (over: Partial<WaitingMediaReplace> = {}): WaitingMediaReplace => ({
 			assetId: 'a1',
 			phase: 'queued',
 			changedAt: ago(10 * 60_000),
 			startedAt: ago(10 * 60_000),
+			stops: 0,
 			...over,
 		});
 
@@ -200,6 +229,13 @@ describe('reconcileMediaJobs', () => {
 			expect(t.jobs.remake).toHaveBeenCalledWith({ type: 'replace', assetId: 'a1' });
 		});
 
+		it('ends a Replace whose worker stopped as often as a photo’s may, also within the hour', async () => {
+			const last = replace({ phase: 'making', stops: LOST_JOB_MAX_TAKES - 1 });
+			const t = setup({ replacing: [replace({ phase: 'making', stops: LOST_JOB_MAX_TAKES - 2 }), last] });
+			expect(await t.run()).toEqual({ remade: 0, requeued: 1, failed: 1 });
+			expect(t.waiting.failReplace).toHaveBeenCalledWith('a1', last.changedAt, WORKER_STOPPED);
+		});
+
 		it('queues nothing when the Replace moved meanwhile', async () => {
 			const t = setup({ replacing: [replace({ phase: 'making' })], moved: false });
 			expect(await t.run()).toEqual({ remade: 0, requeued: 0, failed: 0 });
@@ -224,5 +260,46 @@ describe('reconcileMediaJobs', () => {
 			expect(await t.run()).toEqual({ remade: 1, requeued: 0, failed: 0 });
 			expect(t.jobs.remake).toHaveBeenCalledWith({ type: 'zip', zipId: 'z1' });
 		});
+	});
+});
+
+describe('settleFailedPhoto: a photo whose job failed for good', () => {
+	const settle = async (photo: Record<string, unknown> | null, moved = true) => {
+		const failProcessing = vi.fn(async () => moved);
+		const assets = { findById: async () => photo } as unknown as Pick<MediaAssetRepository, 'findById'>;
+		const settled = await settleFailedPhoto({ assets, waiting: { failProcessing } }, 'a1', 'storage away');
+		return { settled, asked: failProcessing.mock.calls };
+	};
+	const failed = { updatedAt: ago(1), derivatives: [], processing: { state: 'failed', processedAt: null } };
+	const making = [{ state: 'making' }];
+	const cut = {
+		...failed,
+		processing: { ...failed.processing, state: 'queued' },
+		cutFrom: { assetId: 'a0' },
+		versions: making,
+	};
+
+	it.each([
+		['with a version being made', { ...failed, versions: making }],
+		['that had its pictures', { ...failed, derivatives: [{ role: 'card' }] }],
+		['that is a cut still waiting for its square', cut],
+	])('ends one %s, unless something moved it', async (_which, photo) => {
+		expect(await settle(photo)).toEqual({ settled: true, asked: [['a1', ago(1), 'storage away']] });
+		expect((await settle(photo, false)).settled).toBe(false);
+	});
+
+	it.each([
+		['is gone', null],
+		['has no time of its last change', { ...failed, versions: making, updatedAt: undefined }],
+		['is ready', { ...failed, processing: { state: 'ready', processedAt: ago(1) }, versions: making }],
+		[
+			'a worker still holds',
+			{ ...failed, processing: { state: 'processing', processedAt: null }, versions: making },
+		],
+		['waits for its first turn', { ...cut, cutFrom: null }],
+		['failed at once, with nothing being made', { ...failed, versions: [{ state: 'failed' }] }],
+		['failed at once and never had versions', failed],
+	])('leaves one alone that %s', async (_which, photo) => {
+		expect(await settle(photo)).toEqual({ settled: false, asked: [] });
 	});
 });

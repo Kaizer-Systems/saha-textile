@@ -5,6 +5,7 @@ import { TestBed } from '@angular/core/testing';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { runtimeConfig } from '@core/config/runtime-config';
+import { ONCE_ITEM, QUIET_ERRORS } from '@core/interceptors/request-flags';
 
 import { INSIGHT_KEYS, insightParams, InsightsGateway } from './insights.gateway';
 
@@ -106,6 +107,9 @@ describe('InsightsGateway', () => {
 		gateway.addNote({ day: '2026-11-29', text: 'Puja rush' }).subscribe();
 		const add = expectCall('POST', api('notes'));
 		expect(add.request.body).toEqual({ day: '2026-11-29', text: 'Puja rush' });
+		// Another day's note, sent after an answer got lost, is another note.
+		expect(add.request.context.get(ONCE_ITEM)).toBe('2026-11-29');
+		expect(add.request.context.get(QUIET_ERRORS)).toBe(true);
 		add.flush({});
 
 		gateway.deleteNote('n 1/2').subscribe();
@@ -132,8 +136,20 @@ describe('InsightsGateway', () => {
 		gateway.boards().subscribe();
 		expectCall('GET', api('boards')).flush({ items: [] });
 
-		gateway.saveBoard(null, { name: 'Mine' } as never).subscribe();
-		expectCall('POST', api('boards')).flush({});
+		const cards = (stamp: string) => [
+			{ id: `card-${stamp}-0`, widget: 'E2', chartId: null, size: 'm' },
+			{ id: `card-${stamp}-1`, widget: null, chartId: 'chart_1', size: 'l' },
+		];
+		const sent = (stamp: string) => {
+			gateway.saveBoard(null, { name: 'Mine', cards: cards(stamp) } as never).subscribe();
+			const { request, flush } = expectCall('POST', api('boards'));
+			return { body: request.body as unknown, named: request.context.get(ONCE_ITEM), flush };
+		};
+		// The same press sent again: the page has made other ids for its cards meanwhile.
+		const [first, again] = [sent('mb1'), sent('mb2')];
+		expect(first.named).toBe('E2 chart_1');
+		expect(again).toMatchObject({ body: first.body, named: first.named });
+		expect(first.body).toMatchObject({ name: 'Mine', cards: [{ id: 'card-1', widget: 'E2' }, { id: 'card-2' }] });
 
 		gateway.saveBoard('b 1', { name: 'Shared' } as never).subscribe();
 		expectCall('PUT', api('boards/b%201')).flush({});

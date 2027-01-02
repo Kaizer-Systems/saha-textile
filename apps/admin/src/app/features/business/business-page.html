@@ -129,12 +129,14 @@
 							>
 								<div
 									class="progress-bar bg-warning"
-									[style.width.%]="usedPercent()"
+									[style.width.%]="usedPercent() ?? 0"
 								></div>
 							</div>
 						</div>
 					</div>
-					@if (receivable.data(); as statement) {
+					@if (customerUnread()) {
+					<app-read-failed (again)="unread()?.refetch()" />
+					} @if (receivable.data(); as statement) {
 					<div class="table-responsive datatable-wrapper border-table">
 						<table class="all-package theme-table no-footer table">
 							<thead>
@@ -243,6 +245,9 @@
 					</div>
 					} } } } @case ('supplier') {
 					<p class="small text-muted">{{ 'biz_supplier_statement_note' | transloco }}</p>
+					@if (supplierUnread()) {
+					<app-read-failed (again)="unread()?.refetch()" />
+					} @if (!supplierSummary.isLoadingError()) {
 					<div class="table-responsive datatable-wrapper border-table">
 						<table class="all-package theme-table no-footer table">
 							<thead>
@@ -290,7 +295,7 @@
 										} @else { {{ row.balanceINR | rupees }} }
 									</td>
 								</tr>
-								} @empty {
+								} @empty { @if (supplierSummary.data()) {
 								<tr>
 									<td colspan="6">
 										<div class="no-data-added">
@@ -298,11 +303,11 @@
 										</div>
 									</td>
 								</tr>
-								}
+								} }
 							</tbody>
 						</table>
 					</div>
-					@if (supplierEntries().length) {
+					} @if (supplierEntries().length) {
 					<p class="small text-muted mt-3 mb-2">{{ 'biz_setoff_same_entry_supplier' | transloco }}</p>
 					<div class="table-responsive datatable-wrapper border-table">
 						<table class="all-package theme-table no-footer table">
@@ -326,7 +331,9 @@
 							</tbody>
 						</table>
 					</div>
-					} } @case ('activity') {
+					} } @case ('activity') { @if (activityUnread()) {
+					<app-read-failed (again)="unread()?.refetch()" />
+					} @if (!activityUnread() || activity().length) {
 					<div class="table-responsive datatable-wrapper border-table">
 						<table class="all-package theme-table no-footer table">
 							<thead>
@@ -345,7 +352,7 @@
 									<td>{{ documentWords(row) }}</td>
 									<td class="text-end">{{ row.amountINR | rupees }}</td>
 								</tr>
-								} @empty {
+								} @empty { @if (!receivable.isLoading() && !payable.isLoading()) {
 								<tr>
 									<td
 										colspan="4"
@@ -354,11 +361,11 @@
 										{{ 'biz_no_activity' | transloco }}
 									</td>
 								</tr>
-								}
+								} }
 							</tbody>
 						</table>
 					</div>
-					} }
+					} } }
 				</div>
 			</div>
 			<!-- Order to Invoice round 4 (picture 31): money held for the business, under the tabs, only while held. -->
@@ -383,7 +390,7 @@
 								<label>{{ 'biz_they_owe_us' | transloco }}:</label>
 								<h4>{{ owesUs() | rupees }} ({{ 'biz_side_customer' | transloco }})</h4>
 							</li>
-							} @if (unspent() > 0) {
+							} @if (unspent() !== 0) {
 							<li>
 								<label>{{ 'ahead_on_account' | transloco }}:</label>
 								<h4 id="biz_account_money">{{ unspent() | rupees }}</h4>
@@ -420,6 +427,7 @@
 						</button>
 						<app-export-menu
 							id="biz_supplier_statement_export"
+							[disabled]="!supplierSummary.data()"
 							[source]="supplierStatementSource"
 						/>
 					</div>
@@ -454,7 +462,7 @@
 							[disabled]="!receivable.data()"
 							[source]="statementSource"
 						/>
-						@if (unspent() > 0 && accountMoney.data()?.papers?.length) {
+						@if (unspent() && accountMoney.data()?.papers?.length) {
 						<button
 							type="button"
 							class="btn btn-outline"
@@ -502,6 +510,10 @@
 			}
 		</div>
 	</div>
+</div>
+} @else if (query.isError() && !nobodyHasIt(query.error())) {
+<div class="container-fluid">
+	<app-read-failed (again)="query.refetch()" />
 </div>
 } @else {
 <div class="container-fluid">

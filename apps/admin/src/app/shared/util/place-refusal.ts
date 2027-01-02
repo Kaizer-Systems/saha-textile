@@ -27,8 +27,10 @@ const PLACED_RECORD_WORDS: Readonly<Record<string, string>> = {
 	expense_claim_not_found: 'location_problem_not_found',
 	fixed_asset_not_found: 'location_problem_not_found',
 	gov_correction_not_found: 'location_problem_not_found',
+	import_not_found: 'location_problem_not_found',
 	invoice_not_found: 'location_problem_not_found',
 	order_missing: 'location_problem_not_found',
+	paper_book_not_found: 'location_problem_not_found',
 	payment_dispute_not_found: 'location_problem_not_found',
 	payment_voucher_not_found: 'location_problem_not_found',
 	refund_voucher_not_found: 'location_problem_not_found',
@@ -43,10 +45,23 @@ const PLACED_RECORD_WORDS: Readonly<Record<string, string>> = {
 /** A figure of the whole company, refused to someone without every location: the same code, marked `every`. */
 const EVERY_LOCATION_WORDS = 'location_problem_every_location_needed';
 
+/**
+ * The cash box of a location the person doesn't work at, paid out of or into: the same code, marked `cashBox`. It is the
+ * box that is out of reach, not the record, so the words ask for another one (audit R4-18).
+ */
+export function cashBoxRefusalKey(error: unknown): string | null {
+	const issue = apiIssues(error)[0];
+	return issue?.code === 'location_out_of_scope' && issue.params?.['cashBox']
+		? 'payroll_problem_location_out_of_scope'
+		: null;
+}
+
 /** The word key of a failed call the place guard refused, by the code of its first issue; null for anything else. */
 export function placeRefusalKey(error: unknown): string | null {
 	const issue = apiIssues(error)[0];
 	if (issue?.code === 'location_out_of_scope' && issue.params?.['every']) return EVERY_LOCATION_WORDS;
+	const box = cashBoxRefusalKey(error);
+	if (box) return box;
 	return PLACE_REFUSAL_WORDS[issue?.code ?? ''] ?? null;
 }
 

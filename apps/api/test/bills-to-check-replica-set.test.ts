@@ -1,11 +1,11 @@
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import {
+	BillParcelsModel,
 	DATA_MIGRATIONS,
-	MongoBillParcelsRepository,
 	MongoCashRepository,
 	MongoExpenseBillRepository,
 } from '@saha-textile/adapters-db-mongo';
-import { BillParcels, ExpenseBillWrite, JournalVoucherWrite, PettyExpense } from '@saha-textile/contracts';
+import { ExpenseBillWrite, JournalVoucherWrite, PettyExpense } from '@saha-textile/contracts';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { ExpenseBillsService } from '../src/expense-bills/expense-bills';
@@ -85,22 +85,20 @@ describe.skipIf(!canRun())('the steps that list what the forms now ask', () => {
 			await unasked(courier, 'QC/1', 'Audit fees', 'Parcels, first list'),
 			await unasked(courier, 'QC/2', 'Audit fees', 'Parcels, second list'),
 		];
-		const links = new MongoBillParcelsRepository();
+		// Their links as they stood when this step was written: the rows inside them. Step 0152, a later one, moves these.
 		for (const bill of [first, second])
-			await links.save(
-				BillParcels.parse({
-					id: `link_${bill.id}`,
-					expenseBillId: bill.id,
-					supplierId: courier,
-					month: DAY.slice(0, 7),
-					mode: 'itemised',
-					rows: [{ trackingNumber: 'AWB900', amountINR: 90, shipmentId: 'shp_900' }],
-					version: 0,
-					updatedAt: new Date().toISOString(),
-					updatedBy: null,
-				}),
-				null,
-			);
+			await BillParcelsModel.create({
+				_id: `link_${bill.id}`,
+				expenseBillId: bill.id,
+				supplierId: courier,
+				month: DAY.slice(0, 7),
+				mode: 'itemised',
+				source: null,
+				rows: [{ trackingNumber: 'AWB900', amountINR: 90, shipmentId: 'shp_900' }],
+				version: 0,
+				updatedAt: new Date().toISOString(),
+				updatedBy: null,
+			});
 		const cash = new MongoCashRepository();
 		const petty = (number: string, head: string, credit?: 'claim') =>
 			cash.insertPetty(

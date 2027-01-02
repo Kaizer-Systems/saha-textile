@@ -188,17 +188,20 @@
 				</table>
 			</div>
 			<div class="d-flex mb-4 flex-wrap gap-2">
-				<select
-					class="form-select form-select-sm w-auto"
+				<select2
+					class="custom-select min-w-cls keep-case"
 					id="pe_add_earning_kind"
-					[attr.aria-label]="'pe_add_line' | transloco"
-					[ngModel]="newKind()"
-					(ngModelChange)="newKind.set($event)"
+					[title]="'pe_add_line' | transloco"
+					[value]="newKind()"
+					(update)="newKind.set($any($event.value))"
 				>
 					@for (k of earningKinds; track k) {
-					<option [value]="k">{{ 'pe_kind_' + k | transloco }}</option>
+					<ng-option
+						[value]="k"
+						[label]="'pe_kind_' + k | transloco"
+					/>
 					}
-				</select>
+				</select2>
 				<button
 					type="button"
 					class="btn btn-sm btn-outline"
@@ -348,17 +351,20 @@
 				</table>
 			</div>
 			<div class="d-flex flex-wrap gap-2">
-				<select
-					class="form-select form-select-sm w-auto"
+				<select2
+					class="custom-select min-w-cls keep-case"
 					id="pe_add_deduction_kind"
-					[attr.aria-label]="'pe_add_line' | transloco"
-					[ngModel]="newDeductionKind()"
-					(ngModelChange)="newDeductionKind.set($event)"
+					[title]="'pe_add_line' | transloco"
+					[value]="newDeductionKind()"
+					(update)="newDeductionKind.set($any($event.value))"
 				>
 					@for (k of deductionKinds; track k) {
-					<option [value]="k">{{ 'pe_kind_' + k | transloco }}</option>
+					<ng-option
+						[value]="k"
+						[label]="'pe_kind_' + k | transloco"
+					/>
 					}
-				</select>
+				</select2>
 				<button
 					type="button"
 					class="btn btn-sm btn-outline"
@@ -419,16 +425,18 @@
 			</div>
 			}
 			<h6>{{ 'inc_checks' | transloco }}</h6>
-			@for (c of checks(); track $index) {
+			@if (unread(); as failed) {
+			<app-read-failed (again)="failed.refetch()" />
+			} @for (c of checks(); track $index) {
 			<div
 				[class]="'alert py-2 mb-2 ' + (c.blocking ? 'alert-danger' : 'alert-warning')"
 				[id]="'pe_check_' + c.code + (c.line ? '_' + c.line : '')"
 			>
 				{{ 'pe_check_' + c.code | transloco: { line: c.line ? (lineWord(c.line) | transloco) : '' } }}
 			</div>
-			} @empty {
+			} @empty { @if (l) {
 			<p class="text-muted">{{ 'pe_checks_none' | transloco }}</p>
-			}
+			} }
 		</div>
 	</div>
 </app-page-wrapper>

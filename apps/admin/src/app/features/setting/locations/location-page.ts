@@ -13,11 +13,13 @@ import { everyItem } from '@core/lists/every-row';
 import { LOCATION_KEYS, LocationsGateway } from '@core/locations/locations.gateway';
 import { shortDate, ShortDatePipe } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
+import { nobodyHasIt } from '@core/state/opened-record';
 import { NotificationService } from '@data-access/services/notification.service';
 import { accountsRange } from '@features/accounts/accounts-period';
 import { rupees } from '@features/accounts/ledger-helpers';
 import { indent, statementFigure } from '@features/accounts/reports/statement-page';
 import { Pagination } from '@shared/ui/pagination/pagination';
+import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 
 import { locationProblemText } from './location-problems';
 
@@ -35,10 +37,11 @@ export type LocationTab = (typeof LOCATION_TABS)[number];
  */
 @Component({
 	selector: 'app-location-page',
-	imports: [TranslocoModule, RouterLink, FormsModule, Pagination, ShortDatePipe],
+	imports: [TranslocoModule, RouterLink, FormsModule, Pagination, ShortDatePipe, ReadFailed],
 	templateUrl: './location-page.html',
 })
 export class LocationPageView {
+	readonly nobodyHasIt = nobodyHasIt;
 	private readonly gateway = inject(LocationsGateway);
 	private readonly cash = inject(CashGateway);
 	private readonly reports = inject(ReportsGateway);

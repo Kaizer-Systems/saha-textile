@@ -20,6 +20,7 @@
 	</div>
 	<app-table
 		[tableConfig]="tableConfig()"
+		[reading]="list"
 		[searchPlaceholder]="'cash_petty_search'"
 		(tableChanged)="onTableChange($event)"
 	>
@@ -34,18 +35,24 @@
 				[hint]="hint"
 				(picked)="setPeriod($event)"
 			/>
-			<select
-				class="form-select form-select-sm w-auto"
+			<select2
+				class="custom-select min-w-cls keep-case"
 				id="petty_box_filter"
-				[attr.aria-label]="'cash_every_box' | transloco"
-				[ngModel]="boxId() ?? ''"
-				(ngModelChange)="setBox($event)"
+				[title]="'cash_every_box' | transloco"
+				[value]="boxId() ?? ''"
+				(update)="setBox($any($event.value))"
 			>
-				<option value="">{{ 'cash_every_box' | transloco }}</option>
+				<ng-option
+					value=""
+					[label]="'cash_every_box' | transloco"
+				/>
 				@for (b of choices.data()?.boxes ?? []; track b.id) {
-				<option [value]="b.id">{{ b.name }}</option>
+				<ng-option
+					[value]="b.id"
+					[label]="b.name"
+				/>
 				}
-			</select>
+			</select2>
 			@if (list.data(); as page) {
 			<span
 				class="small text-muted"
@@ -107,20 +114,28 @@
 					<label
 						class="form-label-title"
 						for="refill_from"
+						id="refill_from_label"
 					>
 						{{ 'cash_refill_from' | transloco }}
 					</label>
-					<select
-						class="form-select"
+					<select2
+						class="custom-select keep-case"
 						id="refill_from"
-						[ngModel]="from()"
-						(ngModelChange)="from.set($event)"
+						ariaLabelledby="refill_from_label"
+						[value]="from()"
+						(update)="from.set($any($event.value))"
 					>
-						<option value="">—</option>
+						<ng-option
+							value=""
+							label="—"
+						/>
 						@for (b of choices.data()?.banks ?? []; track b.id) {
-						<option [value]="b.id">{{ 'cash_bank_withdrawal_of' | transloco: { bank: b.name } }}</option>
+						<ng-option
+							[value]="b.id"
+							[label]="'cash_bank_withdrawal_of' | transloco: { bank: b.name }"
+						/>
 						}
-					</select>
+					</select2>
 				</div>
 				<div class="col-md-6">
 					<label

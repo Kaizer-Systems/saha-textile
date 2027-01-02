@@ -1,5 +1,5 @@
 import { ContactMessage, Mailbox } from '@saha-textile/contracts';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { connectMongo, disconnectMongo } from '../src/connection';
 import {
@@ -80,6 +80,29 @@ describe.runIf(hasMongoEnv())('mailbox persistence (rs0)', () => {
 		expect(mine.map((row) => row.status)).toEqual(['needs_reconnect']);
 	});
 
+	it('changes only what Google said of a mailbox, and only while it is connected as it was read', async () => {
+		const read = await mailboxes.save(mailbox('news'));
+		const sendAs = [
+			{ address: `${prefix}news@shop.test`, displayName: 'News', signature: '<p>x</p>', isPrimary: true },
+		];
+		expect(await mailboxes.change(read, { sendAs })).toMatchObject({
+			status: 'connected',
+			lastSyncAt: null,
+			sendAs,
+		});
+		const checked = '2026-11-09T11:00:00.000Z';
+		expect(await mailboxes.change(read, { lastSyncAt: checked })).toMatchObject({ lastSyncAt: checked, sendAs });
+		expect(await mailboxes.change(read, { status: 'needs_reconnect' })).toMatchObject({ lastSyncAt: checked });
+		// Another state, or another sign-in, than the one it was read with: it stays as it is.
+		expect(await mailboxes.change(read, { sendAs: [] })).toBeNull();
+		const again = await mailboxes.save({ ...read, sendAs, connectedAt: '2026-11-10T10:00:00.000Z' });
+		expect(await mailboxes.change(read, { status: 'needs_reconnect' })).toBeNull();
+		expect(await mailboxes.findById(read.id)).toMatchObject({
+			status: 'connected',
+			connectedAt: again.connectedAt,
+		});
+	});
+
 	it('keeps the refresh token encrypted, out of ordinary reads, and readable with the key only', async () => {
 		await mailboxes.save(mailbox('tokens'));
 		const id = `${prefix}tokens`;
@@ -106,7 +129,18 @@ describe.runIf(hasMongoEnv())('mailbox persistence (rs0)', () => {
 		// Stored again under the new key: the new key alone now opens it, the old one no longer does.
 		expect(await new MongoMailboxTokenStore(newKey).get(id)).toBe('1//grace-token');
 		expect(await tokens.get(id)).toBeNull();
-		await tokens.remove(id);
+		// Forgotten while it was being read: it does not come back under the new key.
+		await tokens.put(id, '1//grace-token');
+		const real = MailboxModel.updateOne.bind(MailboxModel);
+		const late = vi.spyOn(MailboxModel, 'updateOne').mockImplementationOnce(((...args: unknown[]) => ({
+			exec: async () => {
+				await real({ _id: id }, { $set: { token: null } }).exec();
+				return (real as (...given: unknown[]) => { exec: () => Promise<unknown> })(...args).exec();
+			},
+		})) as never);
+		expect(await rotated.get(id)).toBe('1//grace-token');
+		late.mockRestore();
+		expect(await rotated.get(id)).toBeNull();
 	});
 
 	it("replaces a mailbox's access list as a whole, only from the version it was read at", async () => {
@@ -178,8 +212,69 @@ describe.runIf(hasMongoEnv())('mailbox persistence (rs0)', () => {
 		expect(await messages.findById(`${prefix}none`)).toBeNull();
 		expect((await messages.findRecentByHash(`${prefix}hash-q`, '2026-11-09T00:00:00.000Z'))?.id).toBe(queued.id);
 		expect(await messages.findRecentByHash(`${prefix}hash-q`, '2026-11-09T10:00:00.000Z')).toBeNull();
-		const pending = (await messages.listPending(500)).filter((row) => row.id.startsWith(prefix));
-		expect(pending.map((row) => row.id)).toEqual([`${prefix}q`, `${prefix}f`]);
+		// They take turns: never tried first, in the order they came, then the one tried longest ago.
+		const tried = (name: string, triedAt: string) =>
+			messages.save({ ...message(name, '2026-11-01T09:00:00.000Z', 'failed'), triedAt });
+		expect((await tried('t2', '2026-11-09T10:05:00.000Z')).triedAt).toBe('2026-11-09T10:05:00.000Z');
+		await tried('t1', '2026-11-09T10:00:00.000Z');
+		const due = async (since: string, limit = 500) =>
+			(await messages.listPending(since, limit)).map((row) => row.id).filter((id) => id.startsWith(prefix));
+		const waiting = [`${prefix}q`, `${prefix}f`];
+		expect(await due('2026-11-09T10:05:00.001Z')).toEqual([...waiting, `${prefix}t1`, `${prefix}t2`]);
+		expect(await due('2026-11-09T10:05:00.000Z')).toEqual([...waiting, `${prefix}t1`]);
+		expect(await due('2026-11-09T10:00:00.000Z', 1)).toEqual([`${prefix}q`]);
+		// One kept before the try was written down.
+		await ContactMessageModel.collection.updateOne(
+			{ _id: `${prefix}q` as never },
+			{ $unset: { triedAt: '', leavingSaidAt: '' } },
+		);
+		expect(await messages.findById(`${prefix}q`)).toMatchObject({ triedAt: null, leavingSaidAt: null });
+		expect(await due('2026-11-09T10:00:00.000Z')).toEqual(waiting);
+	});
+
+	it('counts what has not arrived, with what the newest try ended with, and names what is deleted soon once', async () => {
+		await ContactMessageModel.deleteMany({});
+		expect(await messages.waiting()).toEqual({ count: 0, lastError: null });
+		const day = 24 * 60 * 60 * 1000;
+		const keptDays = CONTACT_MESSAGE_RETENTION_SECONDS / (24 * 60 * 60);
+		const aged = (name: string, days: number, over: Partial<ContactMessage> = {}) =>
+			messages.save(
+				ContactMessage.parse({
+					id: `${prefix}${name}`,
+					name: 'Rina',
+					email: 'rina@x.test',
+					subject: 'Blouse',
+					message: 'Hello there',
+					locale: 'en',
+					status: 'queued',
+					contentHash: `${prefix}aged-${name}`,
+					createdAt: new Date(Date.now() - days * day).toISOString(),
+					...over,
+				}),
+			);
+		await aged('young', keptDays - 8);
+		const soon = await aged('soon', keptDays - 6, {
+			status: 'failed',
+			triedAt: '2026-11-09T10:00:00.000Z',
+			lastError: 'Gmail 500',
+		});
+		const sooner = await aged('sooner', keptDays - 1, {
+			status: 'sending',
+			triedAt: '2026-11-09T10:05:00.000Z',
+			lastError: 'Gmail 503',
+		});
+		await aged('there', keptDays - 1, { status: 'delivered', gmailMessageId: `${prefix}g-there` });
+		expect(await messages.waiting()).toEqual({ count: 3, lastError: 'Gmail 503' });
+		const leaving = ({ id, createdAt }: ContactMessage) => ({
+			id,
+			createdAt,
+			leavesAt: new Date(Date.parse(createdAt) + keptDays * day).toISOString(),
+		});
+		expect(await messages.listLeaving(7 * day, 1)).toEqual([leaving(sooner)]);
+		expect(await messages.listLeaving(7 * day, 20)).toEqual([leaving(sooner), leaving(soon)]);
+		await messages.saidLeaving([sooner.id]);
+		expect((await messages.findById(sooner.id))?.leavingSaidAt).not.toBeNull();
+		expect(await messages.listLeaving(7 * day, 20)).toEqual([leaving(soon)]);
 	});
 
 	describe('delivery claims (any number of API copies)', () => {
@@ -198,6 +293,9 @@ describe.runIf(hasMongoEnv())('mailbox persistence (rs0)', () => {
 				}),
 			);
 
+		const due = async (id: string) =>
+			(await messages.listPending('2100-01-01T00:00:00.000Z', 500)).some((row) => row.id === id);
+
 		it('gives a message to exactly one of two copies claiming it at once', async () => {
 			const message = await queued('race');
 			const results = await Promise.all([
@@ -214,7 +312,8 @@ describe.runIf(hasMongoEnv())('mailbox persistence (rs0)', () => {
 			const until = new Date(stored?.claimUntil ?? 0).getTime();
 			expect(until).toBeGreaterThan(Date.now() + 60_000);
 			expect(until).toBeLessThan(Date.now() + 180_000);
-			expect((await messages.listPending(500)).some((row) => row.id === message.id)).toBe(false);
+			expect(Math.abs(new Date(stored?.triedAt ?? 0).getTime() - Date.now())).toBeLessThan(60_000);
+			expect(await due(message.id)).toBe(false);
 		});
 
 		it('lets only the holder settle, and lets another copy take over once the hold runs out', async () => {
@@ -228,7 +327,7 @@ describe.runIf(hasMongoEnv())('mailbox persistence (rs0)', () => {
 				{ _id: message.id },
 				{ $set: { claimUntil: new Date(Date.now() - 1_000) } },
 			);
-			expect((await messages.listPending(500)).some((row) => row.id === message.id)).toBe(true);
+			expect(await due(message.id)).toBe(true);
 			const taken = await messages.claim(message.id, 'copy-b', 120_000);
 			expect(taken?.previous).toBe('sending');
 			expect(taken?.message.claimedBy).toBe('copy-b');

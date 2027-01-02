@@ -4,7 +4,7 @@ wide: true
 description: Settings › Notification settings and Settings › Communications as one subject, covering the messages the shop sends, the template of each message on each channel, the three levels of switch, the plan limit, and what decides whether one message goes.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-26'
+last_verified: '2027-01-02'
 search_keywords: notifications notification settings communications email sms whatsapp msg91 template dlt template id kill switch channel transactional marketing plan limit message outbox suppressed
 source_of_truth:
     - apps/admin/src/app/features/setting/notification-settings
@@ -85,7 +85,7 @@ One row per message, grouped as **Account**, **Orders**, **Shop** and **Offers**
 
 ### Add or edit a message
 
-The form saves one message with all its channels in one step.
+The form saves one message with all its channels in one step. It writes the boxes of this form and nothing else of the message, and is refused when somebody else saved the message since the form was filled ([API](#api)).
 
 | Field                                   | Rule                                                                                                                                 |
 | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
@@ -169,6 +169,8 @@ A message saved under a key that is not in this list appears after them: under O
 | `PUT`        | `/admin/notifications/templates` | `setting.edit`                  | Saves one row, for one message and channel                                                    |
 | `PUT`        | `/admin/notifications/messages`  | `setting.edit`                  | Saves one message with its SMS, email and WhatsApp rows, as the form does                     |
 | `GET`, `PUT` | `/admin/communications`          | `setting.index`, `setting.edit` | The message switches; see [Communications](./communications.md)                               |
+
+Both `PUT` routes name the copy their form was filled from (`expectedUpdatedAt`) and refuse an older one with `409 stale_revision`: the page says "Someone else saved this first. Reload to see their changes." and keeps what was typed. A new message under a key that is already in the list is refused the same way.
 
 The shapes are in `packages/contracts/src/notification.ts`. The settings are the whole company's and are the same at every location.
 

@@ -1,0 +1,1057 @@
+{
+	"about": "What `pnpm check:saves-whole` finds and why it may stay. `byItself`: a save that stands for itself, so it counts for nobody who calls it. `several` and `each`: places where a stop between two saves loses nothing, each with its reason. `toDo`: the places older than the check, by the part of the code whose work they are, with how often each saves. That list only gets shorter: nothing new is added to it.",
+	"byItself": [
+		{
+			"in": ["AccountsTemplatesService.recordInstall"],
+			"reason": "A rule set that is read for the first time is marked as installed. After a stop the next reading marks it."
+		},
+		{
+			"in": ["PaymentMethodsService.rows"],
+			"reason": "The built-in ways of paying are written at the first reading of the list. After a stop the next reading writes them."
+		},
+		{
+			"in": ["LedgerService.ensureRoleLedger"],
+			"reason": "A ledger is opened the first time it is needed. It stays empty after a stop, and the next save finds it."
+		},
+		{
+			"in": ["MongoStockMovement.placeUnlocatedStock"],
+			"reason": "Stock saved before there were places gets its place, one upsert per piece. Run again, it only fills what is missing."
+		},
+		{
+			"in": ["MongoDocumentIssuerRepository.keep"],
+			"reason": "Kept under a key made of its own contents and never changed. One nobody points at is found by the next paper with the same details."
+		},
+		{
+			"in": ["MailboxBookkeeping.guard", "MongoMailboxTokenStore.get"],
+			"reason": "Google has withdrawn the mailbox's access, and the mailbox says so whatever becomes of the request."
+		},
+		{
+			"in": [
+				"MongoAuthRateLimitRepository.take",
+				"MongoAuthRateLimitRepository.reset",
+				"MongoAuthRateLimitRepository.giveBack",
+				"MongoAuthRateLimitRepository.hit"
+			],
+			"reason": "A try is counted whatever becomes of the request, so that a refused one counts too."
+		},
+		{
+			"in": [
+				"MongoJobLeaseRepository.acquire",
+				"MongoJobLeaseRepository.release",
+				"MongoJobRunRepository.record",
+				"MongoJobRunRepository.cutShort"
+			],
+			"reason": "The turn of a timed job between the copies of a server. It runs out by itself after a stop."
+		},
+		{
+			"in": ["MongoChangeSignalRepository.bump"],
+			"reason": "Tells the other copies to read again. After a stop their caches run out by themselves."
+		},
+		{
+			"in": ["MongoSandboxStore.recordOutbox"],
+			"reason": "The practice shop keeps what it would have sent. No real message and no real record depends on it."
+		},
+		{
+			"in": ["MongoEDocRepository.logCall", "MongoEDocSessionStore.put"],
+			"reason": "What was asked of the e-invoice portal, and the session it gave, are kept whatever becomes of the save."
+		},
+		{
+			"in": ["MongoSearchAnalyticsRepository.recordQuery", "MongoSearchAnalyticsRepository.recordResultClick"],
+			"reason": "Counts of what was searched for. One count less after a stop changes no record."
+		},
+		{
+			"in": [
+				"MongoNotificationSettingsRepository.addMissingSettings",
+				"MongoNotificationSettingsRepository.incrementUsage",
+				"MongoNotificationSettingsRepository.releaseUsage"
+			],
+			"reason": "The month's count of messages stands by itself: a message that went out counts whatever is saved after it."
+		},
+		{
+			"in": ["DocumentFormatsService.ensureFormats"],
+			"reason": "The ready-made format of a paper is written at its first use. After a stop the next use writes what is missing."
+		},
+		{
+			"in": ["MongoEDocKeyStore.get"],
+			"reason": "A key opened with the older secret is sealed again under today's. After a stop the next reading does it."
+		},
+		{
+			"in": ["MongoOtpChallengeRepository.incrementAttempts", "MongoAdminUserAuthRepository.reservePinAttempt"],
+			"reason": "A wrong code or PIN is counted before it is compared, whatever becomes of the request."
+		},
+		{
+			"in": ["MongoAuthSessionRepository.updateDeviceLabel"],
+			"reason": "The name a session shows for its device. Without it the list shows the session under its older name."
+		},
+		{
+			"in": ["MongoLanguageRepository.seedIfEmpty"],
+			"reason": "The languages of a new shop, one upsert each. A second run writes only what is missing."
+		},
+		{
+			"in": ["CatalogService.sendToSearch"],
+			"reason": "Search is asked at once, right after the step that put these products in the search queue. After a stop, or when search refuses, the worker finds them there."
+		},
+		{
+			"in": ["payrollLedger", "commissionLedger"],
+			"reason": "A ledger is opened the first time it is needed. It stays empty after a stop, and the next save finds it."
+		},
+		{
+			"in": ["MongoMediaAssetRepository.holdFiles", "MongoMediaAssetRepository.releaseFiles"],
+			"reason": "While a worker deletes files of a photo, no run makes pictures that could need them. The hold runs out by itself after two minutes."
+		},
+		{
+			"in": ["MongoMediaAssetRepository.dropKept"],
+			"reason": "Forgets the files whose deletion was asked for. After a stop they stay on the photo's list, and the daily sweep asks for them again."
+		},
+		{
+			"in": ["MongoStorageLedgerRepository.reserve", "MongoStorageLedgerRepository.release"],
+			"reason": "Room held for a file on its way into storage. It runs out by itself: after an hour for an upload, with its file for a .zip download."
+		}
+	],
+	"several": [
+		{
+			"in": ["AdminAuthController.open"],
+			"reason": "Both are handed to `SessionService.establish` as `alongside`, which runs them inside the step that saves the session."
+		},
+		{
+			"in": ["BundleStockService.refreshBundle"],
+			"reason": "One try, and another only when the first saved nothing because the set or a piece moved meanwhile. A stop leaves the set's request in the queue."
+		},
+		{
+			"in": ["processMainPhoto"],
+			"reason": "The mark alone changes nothing on the shop. After a stop the queue runs the same job again, which marks the photo again and makes the sizes."
+		},
+		{
+			"in": ["AdminAuthController.pinLogin", "AdminAuthController.resume"],
+			"reason": "The right PIN's count is given back first, or the lock comes off the screen. After a stop the person types it again, and nothing else has changed."
+		},
+		{
+			"in": ["StaffIdService.reserve"],
+			"reason": "Each try is one claim of a number, and the next is made only when somebody else had it."
+		},
+		{
+			"in": ["AdminInviteService.create", "AdminInviteService.resend"],
+			"reason": "The staff ID is claimed first, so that the email can show it: after a stop that number stays unused and the next try draws another. The invitation, its line in the edit log and its email are one step, and the round sends the email of a server that stopped."
+		},
+		{
+			"in": ["AuthService.issueOtp", "AuthService.issueEmailVerification", "SignupService.requestOtp"],
+			"reason": "The code or the link is kept before it is sent, so that what arrives always works. After a stop the person asks again, and the newer one counts."
+		},
+		{
+			"in": [
+				"AuthService.sendPendingMessages",
+				"AuthService.sendPending",
+				"AuthService.sendSignInCode",
+				"AuthService.issueResetToken"
+			],
+			"reason": "The message was written down when it was asked for and is held by one server at a time. After a stop another one makes the same code or link from the row, sends it under the row's own key, once, and takes the row off."
+		},
+		{
+			"in": [
+				"AuthService.assertStepUp",
+				"AuthService.stepUpCodeFits",
+				"SignupService.verifyOtp",
+				"StorefrontAuthController.connectIdentity",
+				"StorefrontAuthController.disconnectIdentity",
+				"StorefrontAuthController.setPassword"
+			],
+			"reason": "The code is spent before what it proves, so that it never proves anything twice. After a stop the change isn't made, and the person asks for a new code."
+		},
+		{
+			"in": ["SessionService.refresh"],
+			"reason": "A token used twice ends its sessions and is refused there. Another one is exchanged, and only when somebody was faster are the sessions ended. A stop before the answer leaves the browser with the exchanged one, and the person signs in again."
+		},
+		{
+			"in": ["SignupService.start"],
+			"reason": "Each box of the form is its own value, and the form sends both again when it is pressed again."
+		},
+		{
+			"in": [
+				"StorefrontAuthController.login",
+				"StorefrontAuthController.verifyOtp",
+				"StorefrontAuthController.refresh",
+				"StorefrontAuthController.signInFromSignup",
+				"StorefrontAuthController.completeOAuth",
+				"StorefrontAuthController.finaliseSignup"
+			],
+			"reason": "The bag of a guest joins the account's after the sign-in. After a stop the browser still has the bag, and the next sign-in or renewal of the session joins it, once."
+		},
+		{
+			"in": ["StorefrontAuthController.activate", "StorefrontAuthController.verifyEmail"],
+			"reason": "The account is turned on, or its email proved, in one step. The sign-in after it is a convenience: after a stop the person signs in by themselves."
+		},
+		{
+			"in": ["TokenHasher.find"],
+			"reason": "It saves nothing itself: what it is given is looked up, or spent, under the key of today, and under the one before it only when nothing was found."
+		},
+		{
+			"in": ["AdminCustomersService.resendActivation"],
+			"reason": "The links and their messages are one step. Sending them comes after it, each under its own key; a server that stops before or between them leaves them on the list, and the round sends them."
+		},
+		{
+			"in": ["sendAndTell"],
+			"reason": "The change and the request for its message are one step. The message goes after it under its own key and is then taken off the list; a server that stops between the two leaves it on the list, and the round finds it sent and takes it off."
+		},
+		{
+			"in": ["TaxonomyService.saveAttribute"],
+			"reason": "The attribute, its line in the edit log and what its products have to follow are one step. What comes after it only hurries that on: the first part of the products is a step of its own with the request for their search entries, and the worker does all that is left after a stop."
+		},
+		{
+			"in": ["copyYouTubePosters"],
+			"reason": "The posters' old files are listed in the same save that shows the new ones. Once they are deleted the list is emptied; after a stop the next refresh finds it."
+		},
+		{
+			"in": ["FeeInvoicesService.match", "FeeInvoicesService.toBePaid"],
+			"reason": "The bill for charges still to be paid is made and noted on the fee invoice in one save, then posted, then the invoice is matched. After a stop the invoice still says it waits for Match, and Match goes on with the bill it holds: it never makes a second one."
+		},
+		{
+			"in": ["PayrollService.step", "PayrollService.keepAnswered"],
+			"reason": "The month is posted, or paid, in one save. The pay that Publish was told to keep follows person by person, and only then are their names taken off the run. After a stop the names still stand on it, and Mark paid keeps what is left."
+		},
+		{
+			"in": ["AdminUsersService.save"],
+			"reason": "All that Edit User saves is the one step. What is claimed before it is only a free number for a staff ID, for an account that has none: after a stop or a refusal it is given to nobody, and the next press claims another."
+		},
+		{
+			"in": ["MediaReplaceService.refresh", "MediaReplaceService.eachOlder"],
+			"reason": "The line is written first, then each photo is started by itself. After a stop the same press starts those that are left. Counting them for the preview saves nothing."
+		},
+		{
+			"in": ["MediaService.updateText"],
+			"reason": "One save, in the step of the new name where the photo has versions, and else in one of its own."
+		},
+		{
+			"in": ["refreshYouTubeFeed"],
+			"reason": "The channel that was found is kept by itself, so that it is asked for once. The videos are one save after it, and a fetch that fails saves only why."
+		},
+		{
+			"in": ["processMediaAsset", "replaceMediaAsset"],
+			"reason": "A worker takes the photo, makes its pictures, then saves them in one. After a stop the round finds a photo that was taken and never finished, and has it made again."
+		},
+		{
+			"in": ["makeVersions", "renderPhoto"],
+			"reason": "Each file is put on the photo's list of files to delete just before it is uploaded, and the one save at the end takes them off. After a stop the list names every file that is left: the next run makes them again, or the daily sweep deletes them."
+		},
+		{
+			"in": ["buildZip"],
+			"reason": "A download says how far it is while it is being made. After a stop the round has it made again, and the hourly sweep removes the file of one that never was."
+		},
+		{
+			"in": ["reconcileMediaJobs"],
+			"reason": "Each record is put back by itself, and only while it stands as it was read. After a stop the next round finds the rest."
+		},
+		{
+			"in": ["runMediaGarbageCollection"],
+			"reason": "Twenty photos at a time are one step with their line. After a stop the next night goes on with the rest."
+		},
+		{
+			"in": ["checkProductVideos"],
+			"reason": "The videos YouTube no longer plays are marked in one save, those it plays again in another. The next check marks what a stop has left."
+		},
+		{
+			"in": ["reconcileSeededRoles"],
+			"reason": "Each built-in picture size is one save. After a stop the next start of the worker writes those that are missing."
+		},
+		{
+			"in": ["composeMediaWorker"],
+			"reason": "Each is a job of its own, with its own saves. The files in a folder are counted again after a photo, and the night corrects a count that a stop has left wrong."
+		},
+		{
+			"in": ["composeWebsiteStockSync"],
+			"reason": "The stock kept off the website is worked out first, then the request ends. After a stop the request is still there, and the next pass works it out again."
+		},
+		{
+			"in": ["MongoPageLayoutRepository.lock"],
+			"reason": "Each try is made only when the one before it found nothing to change, so one of the two writes."
+		},
+		{
+			"in": ["composePageBuilderJobs"],
+			"reason": "The night's checks, the old versions and the jobs that warm a page don't depend on each other. After a stop the next night does them again."
+		},
+		{
+			"in": ["ContactMessagesService.submit"],
+			"reason": "The message is saved first, whole. Its delivery begins after the answer, and the next round takes up what a stop leaves."
+		},
+		{
+			"in": ["ContactMessagesService.deliver"],
+			"reason": "The message is claimed, Gmail is asked, and its answer is saved in one step. After a stop the hold runs out, and the next try looks for the message in a connected mailbox first. Where nobody can look, the same mail is placed again, with the same Message-ID."
+		},
+		{
+			"in": ["ContactMessagesService.sweep"],
+			"reason": "Each message is delivered by itself, under its own hold. After a stop the next round takes the rest."
+		},
+		{
+			"in": ["ContactMessagesService.onModuleInit"],
+			"reason": "The round delivers, then the log names the messages that are deleted soon, and they are marked as named. Neither needs the other. After a stop the next round does the rest; a message named but not marked is named once more."
+		},
+		{
+			"in": ["InboxService.dispatchDue"],
+			"reason": "Each message is claimed, sent or looked up, and marked by itself. After a stop it reads as being sent, and the next rounds look it up in Sent before anything goes again."
+		},
+		{
+			"in": ["MailboxesAdminService.completeSignIn"],
+			"reason": "A sign-in at Google is used up by itself, whatever follows, so that it works once. The mailbox, its key and the line are one step. After a stop the person signs in again."
+		},
+		{
+			"in": ["MailboxesAdminService.disconnect"],
+			"reason": "The mailbox is switched off in one step, then Google is asked, then its answer is saved in another. Until then the withdrawal reads as failed and can be tried again."
+		},
+		{
+			"in": ["SettlementsService.matchWaiting"],
+			"reason": "Each payout row that waits in Suspense is cleared in a whole step of its own, with its entry and its line in the edit log. After a stop the next hour finds the rows that still wait."
+		},
+		{
+			"in": ["seedDatabase", "seedFirstRun", "writeCatalogue", "upsertChanged"],
+			"reason": "The rows a new database begins with, each written only where it is missing or different, so running it again writes what a stop left out."
+		},
+		{
+			"in": ["StockCountsService.post"],
+			"reason": "What is saved first, on a count that is still under review, is the answer to which year its differences belong to and why lines were left uncounted. It moves no stock, and pressing Post again asks for the answer and saves it anew."
+		},
+		{
+			"in": ["renameAdminUserPermissions"],
+			"reason": "A command run by hand that gives retired permission codes their new name, one record at a time: it only takes those that still hold an old code, so running it again does what a stop left out."
+		},
+		{
+			"in": [
+				"AdminCustomersService.create",
+				"AdminCustomersService.resendActivation",
+				"GiftCardsService.resend",
+				"GiftCardsService.resent",
+				"PaymentRequestsService.sendMessage",
+				"PaymentRequestsService.messageSent"
+			],
+			"reason": "The message waits in a row of its own, written in the step that saves what it speaks of, and goes after it. After a stop the round of waiting messages sends it under the same key and closes the row."
+		},
+		{
+			"in": ["InboxService.dispatchDue"],
+			"reason": "Each message that waits is claimed, sent and marked in steps of its own. After a stop the next round asks Gmail what became of it before it sends anything."
+		},
+		{
+			"in": ["PurchaseOrdersService.send"],
+			"reason": "The order says it was sent, and keeps its mail as a row, in one step; the mail goes after it. After a stop the mailbox's round finds the row and sends it, or takes back what the order says."
+		},
+		{
+			"in": ["CartService.mergeGuestCartForUser"],
+			"reason": "A guest's bag that was found under the older key is kept under today's in one step, then joins the account's in another. After a stop the next sign-in or renewal finds it under today's key and joins it, once."
+		},
+		{
+			"in": ["CartLinesService.update"],
+			"reason": "The change is one step. It begins again only when somebody changed the line's choices while it was being priced, and then nothing had been saved."
+		},
+		{
+			"in": ["EventClock.start"],
+			"reason": "The start, its line and the request for search are one step. What follows saves nothing of the event: every copy reads the sale prices again, by itself within a minute, and the indexer does what the step asked for."
+		},
+		{
+			"in": ["EventClock.startLaunch"],
+			"reason": "The start and its list of items are one step. The list is gone through after it, and a stop leaves it to the clock's next run."
+		},
+		{
+			"in": ["EventClock.goOn"],
+			"reason": "A launch's products, each in the step that notes it on the launch, then the report. A stop leaves the rest of the list to the clock's next run."
+		},
+		{
+			"in": ["EventMessageJob.sendOne", "EventMessenger.announce", "EventMessenger.batchSms"],
+			"reason": "Each message goes under the event's and the person's key. A run that stops leaves the event waiting, the next one goes through the whole list again and nobody gets a message twice. The list being done is noted with its line in one step."
+		},
+		{
+			"in": [
+				"EventsAdminService.cancel",
+				"EventsAdminService.endNow",
+				"EventsAdminService.publish",
+				"EventsAdminService.unpublish",
+				"EventsAdminService.update"
+			],
+			"reason": "The step and its line are one. The clock is told after it; after a stop its run within a minute acts on the same event, and every copy reads the sale prices again by itself."
+		},
+		{
+			"in": ["HeldOfferSmsJob.release", "HeldOfferSmsJob.releaseOne"],
+			"reason": "Each held SMS is taken by one run, sent under its own key and then marked. After a stop the next run takes it over once its time is up, and the outbox knows by the key whether it went."
+		},
+		{
+			"in": ["SmsSendWindowSetup.loadZones", "SmsSendWindowSetup.seedHours"],
+			"reason": "Written at every start, only the countries, hours and holidays that are missing or of older data. The next start writes what a stopped one left."
+		},
+		{
+			"in": ["NewsletterService.subscribe"],
+			"reason": "One of these saves runs in a request: the switch of an account, or a guest's request with its email written down beside it, or the same request again. The email goes after it, under the request's key."
+		},
+		{
+			"in": ["ContentService.answer"],
+			"reason": "The answer, its line and its email are one step. The email is sent after it, and the minute's round sends one that a stop left."
+		},
+		{
+			"in": ["ContactChangeService.confirm"],
+			"reason": "The code is checked and used up first, as a wrong one must count. The change itself is one step, and after a stop the person asks for a new code."
+		},
+		{
+			"in": ["ContactChangeService.start", "ContactChangeService.send"],
+			"reason": "The warning to the old address is written down with the change and goes once. One press claims the send before its code is made, and after a stop Send again makes a new one."
+		},
+		{
+			"in": ["LanguagesService.change"],
+			"reason": "An erase takes a language's words out before the language says so, so that a stopped one can be pressed again. Everything else is one step."
+		},
+		{
+			"in": ["AccountsTemplatesService.ensureLibrary"],
+			"reason": "Each starter document is written when it is missing or older than the release's, one at a time. The next start writes what a stopped one left."
+		},
+		{
+			"in": ["InsightsStoreService.saveSettings"],
+			"reason": "The settings and the request to write every row again are one step. The refresh after it is the same work done at once, and after a stop the run within two minutes does it."
+		},
+		{
+			"in": ["MongoInsightsRepository.refresh", "MongoInsightsRepository.listOrders"],
+			"reason": "Rows worked out from the orders. What is to be written again stands on a list, an order leaves it with its rows, and a stop leaves the rest to the next refresh."
+		},
+		{
+			"in": ["loadPostalPlaces", "MongoPostalPlaceRepository.replaceCountry", "recordPostalPlacesLoaded"],
+			"reason": "A release step's own load of the postal places, country by country. Its version is noted as loaded at the end, so the next release loads it again after a stop."
+		},
+		{
+			"in": [
+				"MongoAdminUserAuthRepository.setPasswordHash",
+				"MongoAdminUserAuthRepository.recordSuccessfulLogin",
+				"MongoCustomerAuthRepository.setPasswordHash"
+			],
+			"reason": "Everybody who calls it holds the step: an invitation, a reset link, a sign-up, an activation, a changed password, a sign-in. The sandbox gives its demo people a password nobody knows."
+		},
+		{
+			"in": [
+				"MongoCommissionRepository.createPremadeIfMissing",
+				"MongoShippingRuleRepository.createPremadeIfMissing",
+				"MongoStockMovement.placeUnlocatedStock"
+			],
+			"reason": "A start-up or release step's own rows, each written only where it is missing, so the next start or release adds what a stop left out."
+		},
+		{
+			"in": ["MongoCountryTimeZonesRepository.refreshFromTz"],
+			"reason": "The zones of each country from the tz data, each row replaced only by a newer version. They are checked at every start, so the next one does what a stop left out."
+		},
+		{
+			"in": ["MongoCriticalCssStore.addSample"],
+			"reason": "One write per try: a sample that met another copy's save is read and added again."
+		},
+		{
+			"in": ["MongoLanguageCoverageRepository.erase"],
+			"reason": "Erasing a language's words goes through every collection, each document by itself. The language is marked erased after the last one, so an erase that stopped is pressed again and goes on."
+		},
+		{
+			"in": ["MongoPendingSignupRepository.open"],
+			"reason": "The record past its time goes first and is nobody's sign-up any more; what is opened is one write on the browser's key."
+		},
+		{
+			"in": ["MongoSearchAnalyticsRepository.recordQuery", "MongoSearchAnalyticsRepository.recordResultClick"],
+			"reason": "Two counts of a search for the statistics, the day's and the total of all days. Neither is worked out from the other, and after a stop one of them lacks one search."
+		},
+		{
+			"in": [
+				"MongoSearchOutboxRepository.markCopyRebuilt",
+				"MongoSearchOutboxRepository.markDone",
+				"checkSearchIndex",
+				"drainSearchOutbox",
+				"flushSearchChanges",
+				"requestSearchSync"
+			],
+			"reason": "The search queue. A change is marked done only after search took it, so what a stop leaves unmarked goes there again, and the same entry twice changes nothing."
+		},
+		{
+			"in": ["MongoSearchOutboxRepository.markFailed"],
+			"reason": "The failed try is counted first. After a stop the change keeps its earlier time and is tried sooner."
+		},
+		{
+			"in": ["MongoSearchOutboxRepository.writeLists"],
+			"reason": "The list goes only after every row it asks for is written, and a row written twice is one row."
+		},
+		{
+			"in": ["MongoStockAlertRepository.markSent", "deliverOne", "deliverStockAlerts"],
+			"reason": "The sent row is written first, under the request's own id, and the request goes after it. After a stop the next run gets the same answer from the outbox, sends nothing and takes the request off."
+		},
+		{
+			"in": ["MongoSupplierBillRegister.hold"],
+			"reason": "Each caller holds the step. The migration that fills the register runs again until it is marked done, and a document that holds its keys stays as it is."
+		},
+		{
+			"in": ["withOrderListed"],
+			"reason": "The write and the order's place on the list for Insights are one step, in the caller's transaction or one of its own."
+		},
+		{
+			"in": ["MongoSandboxStore.restore", "SandboxService.nightly", "SandboxService.resetNow"],
+			"reason": "The sandbox's own demo data, never the shop's. The whole copy is put back, more than one transaction takes; a reset that stopped is pressed again or done at 03:00. Its line comes after it, because a reset empties the log too."
+		},
+		{
+			"in": ["SandboxService.signInAs", "SandboxService.staff"],
+			"reason": "Demo people of the sandbox. Each part is made where it is missing, so the next click makes what a stop left out."
+		},
+		{
+			"in": ["PagePreviewService.exchange"],
+			"reason": "The code is used up with the session it opens, in one step. A bundle's code opens nothing that is stored."
+		},
+		{
+			"in": ["dataMigrationsStep"],
+			"reason": "A migration is claimed before it begins and marked done after it. A release that finds one left running stops and says what to check, and a failed one runs again at the next release."
+		},
+		{
+			"in": ["LocationsService.keep"],
+			"reason": "The location is saved with the request to count the website's stock again. The count here only makes the shop right at once; the worker's ends the request."
+		},
+		{
+			"in": ["main", "upload"],
+			"reason": "A developer's tool for the local or the browser-test database, never a shop's. It is run again, and what is there already is left as it is."
+		},
+		{
+			"in": ["catchUpSearch", "drainSearchQueue", "prepareSearchIndex"],
+			"reason": "The worker's work on the search index, which is made from the database. A change is marked done after search took it, so what a stop left goes again."
+		},
+		{
+			"in": [
+				"bringAccountsToTheirOrdersMoney",
+				"bringOpenedOrdersToTheirOwnFigures",
+				"carryPermissionSplits",
+				"chargeOnAccountOrdersFromInvoices",
+				"countVouchersPerRegistration",
+				"fillIssuedNumbers",
+				"fillMsg91SmsTemplateIds",
+				"followFirstSendForPaymentReminders",
+				"givePurchaseReturnsTheirOwnSeries",
+				"giveStaffIdsToAccounts",
+				"holdOrdersOfOpenDisputes",
+				"keepLastPricesPaid",
+				"keepPurchaseNumberSeries",
+				"markParcelsThatCameBackOrWereLost",
+				"moveOwnPermissionListsToExtras",
+				"moveStatementsIntoFormats",
+				"placePurchasesAtDefaultLocation",
+				"prepareOrdersBusinessesAndZones",
+				"preparePeopleForUsersAndRoles",
+				"prepareRolesForUsersAndRoles",
+				"printDocumentsAtTheirLocation",
+				"refundVouchersPerEvent",
+				"seedProfilesAndNameVersions",
+				"settleOfferSmsHours",
+				"splitMessageTemplatesByChannel",
+				"stampLinesWithTheirRegistration",
+				"updateWalletRefundPolicy"
+			],
+			"reason": "A release step, run again after a stop or a refusal. Each record is written by itself, and only while it still needs it, so the next run does what was left."
+		},
+		{
+			"in": ["keepOnlyWaitingStockAlerts"],
+			"reason": "The requests already emailed are copied to the sent list first and taken off the waiting one after. A copy that is there is kept, so the next run ends what a stop left."
+		},
+		{
+			"in": ["Msg91NotificationAdapter.send"],
+			"reason": "The message is claimed first: its row in the message outbox, held by its key, is saved before MSG91 is called, so two copies send one message. The plan's place is taken next and given back when MSG91 didn't take the message. What MSG91 answered is saved on the row after it. Another system can't be called inside a step; stopped in between, its place in the plan stays taken."
+		},
+		{
+			"in": ["CustomerLifecycleService.changeSignInAddress", "CustomerLifecycleService.revokeAccess"],
+			"reason": "The change of the address, the rest of the form, its line, the warning and the end of every session, link and code are one step. Access is ended once more after it, for what was started meanwhile, and the warning is then sent; a second time changes nothing."
+		},
+		{
+			"in": ["WaitingMessages.givenUp", "WaitingMessages.round"],
+			"reason": "One message, one save: put off, taken off the list, or its stop counted. After too many stops it is taken off, or marked as stuck, in a save of its own: stopped in between, the next round counts once more and does that. The message's own key in the message outbox stops a second sending."
+		},
+		{
+			"in": ["savedUnlessMoved"],
+			"reason": "Each try is one step of its own: the turns and the save together, or nothing of either when another save took a turn meanwhile."
+		},
+		{
+			"in": ["YearCloseService.postClosing"],
+			"reason": "The step is claimed first, by the record saved with the next run while its revision is still the one read. The entries turned round, both new entries and the record are then one step. A claim without its entries posts nothing; pressed again, the next run posts them."
+		},
+		{
+			"in": ["CounterSalesService.make"],
+			"reason": "The whole sale is one step. Only when that step was undone because its order number is taken is the number skipped, in a save of its own, and the sale made again with the next one. An order number may have gaps."
+		},
+		{
+			"in": ["GiftCardNotices.sendCard"],
+			"reason": "The card's email, then its SMS: each goes once by its own key in the message outbox. Nothing of ours is saved here; the caller marks the card once its email has gone."
+		},
+		{
+			"in": ["GiftCardsService.remindOne"],
+			"reason": "The reminder goes first, once by the lot's and the round's own key, and the lot is marked after it, or the reason it didn't go is kept. Stopped in between, the next round asks again, and the key stops a second message."
+		},
+		{
+			"in": ["GiftCardsService.issueForOrder"],
+			"reason": "The order is claimed first, for a few minutes, and the claim is given back at the end. Left behind by a stopped server it ends by itself, and the next round issues what is missing."
+		},
+		{
+			"in": ["GiftCardsService.sweep"],
+			"reason": "The round's parts save by themselves, each card, order, day or lot in a step of its own, and the next round finds again what a stopped one left."
+		},
+		{
+			"in": ["CreditRemindersService.sendClaimed"],
+			"reason": "The invoice's claim and its row on the waiting list are one step. The email goes after it under its own key, a claim whose email did not go is given back, and a copy that stops in between leaves the row: the round asks the send record and gives the claim back unless the email went."
+		},
+		{
+			"in": ["CreditReminderRound.sweep"],
+			"reason": "One invoice at a time, each finished by its own write or its own claim. After a stop the next round reads the rest again, and an invoice marked as settled is read again once its money is taken back."
+		},
+		{
+			"in": ["PaymentRequestSweep.sweep"],
+			"reason": "One request at a time. Each is asked about at its gateway and ends in a step of its own with its order; one left over by a stop is read again by the next round."
+		},
+		{
+			"in": ["OrderNoticesService.send"],
+			"reason": "The order's messages go one by one, each under its own key, and stay on the waiting list until all are done. A stop leaves the rest to the round."
+		},
+		{
+			"in": [
+				"PaymentRequestsService.ask",
+				"PaymentRequestsService.create",
+				"PaymentRequestsService.finish",
+				"PaymentRequestsService.settleMaking"
+			],
+			"reason": "The request is saved as being made before its gateway is asked, with the moment it is looked up again. What the gateway made is then kept, and the order changed, in one step. A stop in between leaves the saved request to the round, which finds the gateway's by our number and makes it the order's or stops it."
+		},
+		{
+			"in": ["PaymentRequestsService.stopAtGateway", "PaymentRequestsService.askAgain"],
+			"reason": "A link that no longer counts has ended in the step that replaced it, with the moment its gateway is asked again. Stopping it at the gateway follows, one link at a time, and the round repeats what a stop leaves over."
+		},
+		{
+			"in": ["PaymentRequestsService.apply"],
+			"reason": "The payments, the request, the order, the late refund's voucher and the messages' rows are one step. What follows repeats itself: the messages wait on their list, and the refund round sends a voucher that was not answered."
+		},
+		{
+			"in": ["PaymentRequestsService.sendRefund"],
+			"reason": "The voucher holds what went back and is sent again by the refund round under its own reference; the message waits on its list. A stop in between leaves out only the order's history line, which a refund the gateway answers later does not have either."
+		},
+		{
+			"in": ["PaymentRequestsService.cancel"],
+			"reason": "One copy claims the cancel, which runs out by itself. The gateway cancels first; the request and its order follow in one step. Pressed again after a stop, a request the gateway holds as over ends here as well."
+		},
+		{
+			"in": ["RupeeOrderService.switch"],
+			"reason": "The first order is cancelled and the new one made under its key in one step, with the moment the old links are asked about again. Stopping those links at their gateway follows, and the round repeats it after a stop."
+		},
+		{
+			"in": ["PayPageWalletService.pay", "PayPageWalletService.payOnce"],
+			"reason": "The link is claimed on the database's clock and the claim runs out by itself. The rest to pay is saved as being made before its gateway is asked; the wallet's money, the link's end and the order are one step; the receipt waits on its list and the round stops the old link. Pressed again, a payment already made is answered as made."
+		},
+		{
+			"in": ["AdminOrderCreateService.create"],
+			"reason": "The order, its payment, the address saved with it and the row of its message are one step. The message goes after it, and the 5-minute round sends what a stop leaves. Before the step is tried again for a number that is taken, the counter is moved past that number: a step by itself, and harmless alone."
+		},
+		{
+			"in": [
+				"AdminOrdersService.addParcel",
+				"AdminOrdersService.cancelWaiting",
+				"AdminOrdersService.changeStatus",
+				"AdminOrdersService.markReceived",
+				"AdminOrdersService.moveParcel",
+				"AdminOrdersService.recordPayment",
+				"BusinessReceiptsService.record",
+				"OpenOrdersService.close"
+			],
+			"reason": "What the press changes is one step: the parcels, the payment and its voucher, the pieces' places, the order, its log lines and the row of its message. The message goes after it, and the 5-minute round sends what a stop leaves, once."
+		},
+		{
+			"in": ["AdminOrdersService.raise"],
+			"reason": "The portal needs the tax invoice's number, so the invoice is issued first, in a step of its own that a second press finds. The portal keeps one IRN for an invoice: when the save after its answer is refused or the server stops, the next press is told it is registered already, and the same IRN is fetched and saved with its record. An e-way bill is typed by hand here."
+		},
+		{
+			"in": [
+				"GiftCardBuyerRefundService.refund",
+				"RefundVouchersService.cancelAndRefund",
+				"RefundVouchersService.cancelWaitingPieces",
+				"RefundVouchersService.giveBackLeft",
+				"RefundVouchersService.sendAll"
+			],
+			"reason": "The refund vouchers are saved \"to send\" in the step of what they are for, with each payment's cap. Each is then sent by itself: its gateway is asked with the voucher's own reference, and the answer moves the money, the books and the order in one step. What a stop leaves, `refund-reask-round` goes on with from the voucher's row, once."
+		},
+		{
+			"in": ["ReturnsService.refund", "ReturnsService.refundEach"],
+			"reason": "The refund takes its share of each payment and is marked as being sent in one step, before a gateway is asked with the refund's own reference. The answer posts it, moves the money, and marks the note, the order and the return in one step. After a stop in between the note says it is being sent, and the same refund pressed again goes on with it."
+		},
+		{
+			"in": ["ReturnsService.cancel"],
+			"reason": "A cancel that is refused leaves its line, saved by itself because nothing else is. One that may go ahead is one step with its own line."
+		},
+		{
+			"in": ["ShopPaymentsService.placeWhenNothingDue", "ShopPaymentsService.afterPlaced"],
+			"reason": "The order is placed in one step, its bag emptied in it, and its message waits in it. Its gift cards are issued and the message sent after it, by the one call that placed it; what a stop leaves, the gift cards' round and the messages' round do."
+		},
+		{
+			"in": ["ShopPaymentsService.record"],
+			"reason": "The attempt, the payment, its voucher in the books and the order are one step, run again when somebody saved the order at that moment. The gift cards and the message follow as after every order that is placed."
+		},
+		{
+			"in": ["ShopPaymentsService.start"],
+			"reason": "The attempt is claimed before the gateway is asked with its id, and the gateway's answer is saved on it. A server that stops in between leaves it waiting: Pay starts another after a minute, and the payment round asks the gateway about the first."
+		},
+		{
+			"in": ["ShopPaymentsService.unpaid"],
+			"reason": "The answer is one step: the attempt, the message that waits, the pieces and coupon uses that go back and the flag. Only the sending follows, which the messages' round does after a stop."
+		},
+		{
+			"in": ["ShopPaymentsService.refund"],
+			"reason": "The payment is recorded first, so the money is on the order whatever follows. Then the attempt, the cancelled order, the voucher with the payment's cap and the message are one step, and only after it is the gateway asked, with the voucher's reference. A stop before that step leaves the attempt waiting, and the payment round comes back to it; a stop after it leaves the voucher, which `refund-reask-round` goes on with."
+		},
+		{
+			"in": ["ShopPaymentsService.sweep"],
+			"reason": "Each attempt and each order is a piece of work of its own, saved whole by itself; a failure on one never stops the rest, and the next round finds what is left."
+		},
+		{
+			"in": ["ShopPaymentsService.cancelUnpaid"],
+			"reason": "Either the order is flagged for staff, or it is cancelled in one step; never both."
+		},
+		{
+			"in": ["ShopPaymentsService.leftForAnotherCurrency", "ShopCheckoutService.firstFree"],
+			"reason": "What is saved here are gateways' answers about the shopper's earlier orders, each whole by itself. The orders are cancelled in the new order's own step."
+		},
+		{
+			"in": ["lookAgain"],
+			"reason": "Only looks, again and again, at what another press has saved."
+		},
+		{
+			"in": ["ShopCheckoutService.create"],
+			"reason": "The order is one step: its number, the earlier orders it replaces, its pieces, its key, what the balances pay, the saved addresses and its coupon uses. Before it come only the bag's own repair and gateways' answers about earlier orders; between two tries, the next free order number is moved past one that is taken."
+		},
+		{
+			"in": ["ShopCheckoutService.place"],
+			"reason": "The order is made, or held again, in one step; placing it when nothing is due, and claiming a payment, are the next. Pay pressed again finds the order by its keys and goes on from there, and the payment round does so at the end of its hold."
+		},
+		{
+			"in": ["ShopCheckoutService.reuse"],
+			"reason": "The order's hold is one step: the orders it replaces, its pieces and its coupon uses. Before it comes only the bag's own repair, as the page shows it."
+		},
+		{
+			"in": ["ShopCheckoutService.takingOver"],
+			"reason": "Runs one step again with what was short. In between are saved only the bag's own repair and gateways' answers about the shopper's earlier orders, each whole by itself."
+		},
+		{
+			"in": ["StorefrontAuthController.signInFromLink"],
+			"reason": "The bag of a guest joins the account's after the sign-in. After a stop the browser still has the bag, and the next sign-in or renewal of the session joins it, once."
+		},
+		{
+			"in": ["CartController.current"],
+			"reason": "The bag that still waits joins the account in one step of the store. What follows reads the bag; all it may save is a guest's bag under the newer key, which the next request does too."
+		},
+		{
+			"in": ["FileImportDesk.start"],
+			"reason": "The import is claimed in one step, then the storage is asked for an upload, then the upload's number is kept. After a stop the same file sent again finds the import and begins its upload."
+		},
+		{
+			"in": ["FileImportDesk.press", "FileImportDesk.undo"],
+			"reason": "One change is saved. When somebody else changed the import in between, nothing was saved and it is read and tried again."
+		},
+		{
+			"in": ["FileImportDesk.lastStep"],
+			"reason": "The second save is made only when the first was refused and left nothing. After a stop the next round asks for the last step again and is refused again."
+		},
+		{
+			"in": ["Round.run"],
+			"reason": "One batch is one step with the import's own record. After a stop the next round goes on from that record."
+		}
+	],
+	"each": [
+		{
+			"in": ["counterSalesSayPaid"],
+			"reason": "Each order is put right by itself, in one save that holds only while it still says that nothing was paid. After a stop the next run finds the orders that are left."
+		},
+		{
+			"in": ["markCustomersWhoFinished"],
+			"reason": "Each account gets the moment its customer finished, by itself and only while it has none. After a stop the next run finds the accounts that are left."
+		},
+		{
+			"in": ["listPhotosOfDrafts"],
+			"reason": "Each draft gets the list of its own photos, in one save that holds only while nobody has saved the draft since it was read. After a stop the next run finds the drafts that are left."
+		},
+		{
+			"in": ["MongoMediaFolderRepository.recountWrong"],
+			"reason": "Each wrong folder is counted again in a short step of its own, so that nobody who moves a file waits for all of them. After a stop the next night finds the folders that are left."
+		},
+		{
+			"in": [
+				"ProductBulkService.each",
+				"ProductBulkService.goLive",
+				"ProductBulkService.takeOff",
+				"ProductBulkService.discontinue",
+				"ProductBulkService.duplicate",
+				"ProductBulkService.delete"
+			],
+			"reason": "Each product is changed in a step of its own, with its line in the edit log, and the answer says what became of each. After a stop the products done show it: pressing again skips them, and a copy is made once under its key."
+		},
+		{
+			"in": ["SearchTermsService.setStatus"],
+			"reason": "Each word is switched in a step of its own, with its line in the edit log and its products in the search queue. After a stop the words done show it, and pressing again leaves them alone."
+		},
+		{
+			"in": ["ContactChangeNotices.warn"],
+			"reason": "Each warning goes out under its own key, and the row stays until all of them have gone. After a stop another server sends those that are left."
+		},
+		{
+			"in": ["ActivationLinks.send"],
+			"reason": "Each activation link's message is its own row, written with the link in one step and sent under its own key. A server that stops between two of them leaves the rest on the list, and the round sends each of those once."
+		},
+		{
+			"in": ["followAttributeChanges"],
+			"reason": "Each part of an attribute's products is a step of its own, which also notes how far the change has come, so that a product somebody saves never waits for thousands of others. After a stop the next run goes on from there."
+		},
+		{
+			"in": ["ReconcileService.acceptSure", "ReconcileService.confirmMany"],
+			"reason": "Each line of the statement is matched in one save of its own, and one that somebody matched meanwhile is left as they matched it. After a stop the lines that are left stand on the page for the next press."
+		},
+		{
+			"in": ["CashService.releaseSuspense"],
+			"reason": "Each cash sheet moves its excess to other income in a step of its own, under a key of its own, so that one that can't go holds up no other. After a stop the next run finds the sheets that are left."
+		},
+		{
+			"in": ["LocationsService.followNamesOnTheirDay"],
+			"reason": "Each location whose new name begins that day takes the ledgers of its cash boxes along in a step of its own. After a stop the next run finds the locations that are left."
+		},
+		{
+			"in": ["LedgerService.runDueReversals"],
+			"reason": "Each entry that is due is turned round in one save of its own, so that one the books refuse holds up no other. After a stop the next run finds the entries that are left."
+		},
+		{
+			"in": ["PayslipEditsService.keep"],
+			"reason": "Each person's pay is kept in one save of their own, and the answer says for each whether it was. Sent again, those who are done are found by the form's key. What Publish was told to keep stands on the run until all of it is done, and Mark paid does what a stop left."
+		},
+		{
+			"in": ["deleteMediaForever"],
+			"reason": "A hundred photos at a time, each hundred in one step with its line and the request for its files. A stop leaves a photo whole in Trash, or gone with its files asked for; pressed again, the rest follows."
+		},
+		{
+			"in": ["MediaLibraryService.addVersions"],
+			"reason": "Each photo gets its versions in one step with its line. After a stop the photos that are left have no such versions, and the same press makes them."
+		},
+		{
+			"in": ["buildZip", "sweepZips"],
+			"reason": "How far a download is, saved while it is being made, and the file of an older one deleted before its record says so. After a stop the next hour finds it."
+		},
+		{
+			"in": ["sweepUnusedCuts"],
+			"reason": "Each cut that nothing uses goes by itself, its files asked for before its record is removed. After a stop the next day finds the rest."
+		},
+		{
+			"in": ["drainStockMoved"],
+			"reason": "A set's stock is saved first, then the request of its piece ends. After a stop the request is still there, and the next pass does it again."
+		},
+		{
+			"in": ["MongoPageLayoutRepository.prune"],
+			"reason": "Each layout's old versions go by themselves, in one delete. After a stop the next night removes the rest."
+		},
+		{
+			"in": ["seedLegalPages"],
+			"reason": "Each page is written once, and only where it is missing. After a stop the next release writes the rest."
+		},
+		{
+			"in": ["PageGoLiveService.settleWaiting"],
+			"reason": "Each waiting Go Live leaves the list in a step of its own, with what becomes of it. After a stop the next minute takes the rest."
+		},
+		{
+			"in": ["InboxService.summary"],
+			"reason": "Each mailbox keeps by itself when its mail was last counted. After a stop the next count writes it."
+		},
+		{
+			"in": ["RecurringService.makeDue"],
+			"reason": "Each entry makes the draft of its day and moves to the next one in one save of its own, so that one the books refuse holds up no other. After a stop the next run finds the entries that are due."
+		},
+		{
+			"in": ["EventClock.pass", "EventClock.tick"],
+			"reason": "Each event that is due starts, goes on or ends in a step of its own. A stop leaves the rest to the next run."
+		},
+		{
+			"in": ["EventMessageJob.send"],
+			"reason": "One event's message after another. One that fails waits for the next run, and the others still go."
+		},
+		{
+			"in": ["EventMessenger.test"],
+			"reason": "A test email to the person who asked for it, in each language. It saves nothing of the event."
+		},
+		{
+			"in": ["DeliveryReportsService.receive"],
+			"reason": "Each report is one write on the message it names, and the same report again says the same."
+		},
+		{
+			"in": ["DisputeCheck.check", "RefundReask.sweep"],
+			"reason": "One dispute, or one waiting refund, after another, each in its own step. One that fails is tried again by the next round."
+		},
+		{
+			"in": ["DocumentFormatsService.ensureFormats"],
+			"reason": "The standard formats that are missing, one insert each under a fixed id. Whoever opens the page next writes what a stopped run left."
+		},
+		{
+			"in": ["PayrollDraftsService.makeDue"],
+			"reason": "Each month's draft is one step, made once. The next run makes the months a stopped one left."
+		},
+		{
+			"in": ["MongoInsightsRepository.rewriteListed"],
+			"reason": "Rows worked out from the orders. What is to be written again stands on a list, an order leaves it with its rows, and a stop leaves the rest to the next refresh."
+		},
+		{
+			"in": ["MongoCountryNotOfferedRepository.refreshCopies"],
+			"reason": "A country's name and calling code as the country list has them, each row by itself. The start-up check compares them all again."
+		},
+		{
+			"in": ["MongoMailboxOutboxRepository.claimDue"],
+			"reason": "Each message is claimed by itself, and one claimed by a server that stopped is given back."
+		},
+		{
+			"in": ["SandboxService.signOutEverywhere"],
+			"reason": "The browser's two sessions, admin and shop, each ended by itself."
+		},
+		{
+			"in": ["logTwice", "refundMoneyCheckStep"],
+			"reason": "Only lines in the edit log, one for each order or line a person has to look at. Nothing else is saved, and every release lists them again."
+		},
+		{
+			"in": ["couponCountsStep", "openingStockDayStep"],
+			"reason": "Each opening load or coupon is put right with its line in one step, and one that is right is left out of the next run."
+		},
+		{
+			"in": ["ensureSystemRoles"],
+			"reason": "The rows a new database begins with, each written only where it is missing or different, so running it again writes what a stop left out."
+		},
+		{
+			"in": ["TemplateInstallsService.applyRelease"],
+			"reason": "Each change of the plan is one step with its line. The plan is made again from the books at every release, so the next one does what a stop left."
+		},
+		{
+			"in": ["NotificationPlanRound.run"],
+			"reason": "Each channel's count is one conditional write, and turning a channel off is one step with its line. The next round goes on with the channels that are left."
+		},
+		{
+			"in": ["LocationsService.ensureSeeded"],
+			"reason": "The first location is one record, once by its short code, which is unique, and every first read asks for it again."
+		},
+		{
+			"in": ["main", "clean"],
+			"reason": "A developer's tool for the local or the browser-test database, never a shop's. It is run again, and what is there already is left as it is."
+		},
+		{
+			"in": ["nightlySearchCheck"],
+			"reason": "The nightly check asks for each difference it finds, and the next night finds what is left."
+		},
+		{
+			"in": [
+				"addProfileSizes",
+				"addReceiptTdsRows",
+				"addReceiptTdsRowsLeftOut",
+				"addSalesmanToStarterTaxInvoices",
+				"approveEmailsMsg91Approved",
+				"cancelVouchersOfReversedPayments",
+				"convertBundlesToLevels",
+				"couponUsesFollowTheirOrders",
+				"fillCinKeys",
+				"fillCounterBillLineCategories",
+				"fillInvoiceCreditDueDays",
+				"fillSearchWordNameKeys",
+				"fillSupplierBillRegister",
+				"fitStarterTemplateSources",
+				"giveFixedAssetLedgersTheirRoles",
+				"givePayoutsTheirReferences",
+				"givePayrollExpenseRoles",
+				"insertStartingRoles",
+				"keepBonusesPaidInOneEntry",
+				"keepPayPalFeeAndExchangeApart",
+				"keepSuppliersOnPapers",
+				"keepWhatCreditNoteRefundsGaveBack",
+				"keepWhatReturnsClaimed",
+				"keyPurchaseBillsByYear",
+				"linkTransferredPieces",
+				"listCountriesNotOnMsg91",
+				"makeSuppliersBusinesses",
+				"moveStuckRecurringEntriesOn",
+				"readCounterPhonesAsNumbers",
+				"replaceResubmittedSmsTemplateIds",
+				"reportChallansInNoReturn",
+				"seedBundlePriceMethods",
+				"seedDocumentFormatsStep",
+				"seedPremadeCommissionRuleSets",
+				"seedPremadeShippingRuleSets",
+				"seedRegistrationCounters",
+				"takeBackChargesOfOrdersNotOnAccount",
+				"takeLevelsFromRoles",
+				"takePayPalShareOutOfPolicies",
+				"tieTdsDeductions",
+				"upgradeDocumentFormatsForSignatures",
+				"writeLaunchCurrencySymbols"
+			],
+			"reason": "A release step, run again after a stop or a refusal. Each record is written by itself, and only while it still needs it, so the next run does what was left."
+		},
+		{
+			"in": ["listSetOffsOutsideBooks"],
+			"reason": "A release step that only writes down what it found. Run again after a stop, it may list a set-off twice in the log, and changes nothing else."
+		},
+		{
+			"in": ["giveSeeWithExtras", "withdrawInvitesWithoutRole"],
+			"reason": "A release step: each person or invitation is one step with its line in the edit log. Run again after a stop, it does what was left."
+		},
+		{
+			"in": [
+				"IncrementsService.accept",
+				"SettlementsService.import",
+				"BooksCatchUpService.releaseReceiptTdsLegs"
+			],
+			"reason": "Each row, payout or receipt is one step of its own, with a key or a guard against a second time. A refused one is named and stops none of the others; sent again, those already saved are left as they are."
+		},
+		{
+			"in": ["GiftCardNotices.deliver"],
+			"reason": "Each message goes by itself, once by its own key in the message outbox. One that fails stops none of the others."
+		},
+		{
+			"in": ["GiftCardsService.closeOrders"],
+			"reason": "Each order is one step of its own. The next round asks again for one that was missed."
+		},
+		{
+			"in": ["GiftCardsService.remind"],
+			"reason": "Each lot is reminded by itself and marked by itself, so a stopped round goes on with the lots not marked yet."
+		},
+		{
+			"in": ["GiftCardsService.lapse"],
+			"reason": "Each last day is one step: its lots emptied, their lines and the day's journal. A round that stops goes on with the days that are left."
+		},
+		{
+			"in": ["OrderNoticesService.deliver"],
+			"reason": "One message for each way to reach the buyer, each under its own key in the send record: sent again after a stop, the ones that went are not sent twice."
+		},
+		{
+			"in": ["ShopPaymentsService.judge"],
+			"reason": "Each attempt's answer from its gateway is saved whole by itself: it is true whatever becomes of the order that is judged."
+		},
+		{
+			"in": ["WaitingMediaJobs.keep"],
+			"reason": "Every save that asks for work hands in the context of its own step, so its rows are written down all together or not at all. Only a service made by hand in a test has no step to hand in."
+		},
+		{
+			"in": ["FileImportRounds.lastSteps", "FileImportRounds.forgotten"],
+			"reason": "Each import is a matter of its own, in one step. After a stop the next round finds the ones that are left."
+		},
+		{
+			"in": ["giveParcelRowsRecords"],
+			"reason": "The rows of one bill and the mark that they were moved are one step. After a stop the release step runs again and finds the bills that are left; until then a bill's rows stand in its link, where they were."
+		}
+	],
+	"toDo": {
+		"api/gift-cards": {
+			"several": {
+				"GiftCardsService.issueClaimed": 4,
+				"GiftCardsService.send": 4
+			},
+			"each": []
+		},
+		"api/ledger": {
+			"several": {
+				"BooksImportService.bringIn": 2
+			},
+			"each": []
+		},
+		"api/stock-out-notes": {
+			"several": {
+				"StockOutNotesService.check": 2,
+				"StockOutNotesService.print": 2,
+				"StockOutNotesService.sync": 2
+			},
+			"each": []
+		},
+		"store/repositories": {
+			"several": {
+				"MongoInventoryRepository.applyDelta": 2
+			},
+			"each": []
+		}
+	}
+}

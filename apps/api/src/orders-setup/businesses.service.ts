@@ -124,6 +124,8 @@ export function tdsDeductedEntry(
 const typedGst = ({ kind, gstin, pan, stateCode }: BusinessWrite) => ({ kind, gstin, pan, stateCode });
 
 const SAVED_FIRST = 'Someone else saved this business first';
+/** What the orders of a business without a contact have on them. */
+const NO_CONTACT = { email: null, mobile: null };
 
 @Injectable()
 export class BusinessesService {
@@ -489,7 +491,7 @@ export class BusinessesService {
 			if (renamed) await this.orders?.addBuyerSearchName({ businessId: id }, next.legalName, context);
 			// Messages about orders still under way go to the contact the business has now.
 			const [then, now] = [accountsContact(current), accountsContact(done)];
-			if (then && now) await this.orders?.moveBuyerContact(id, then, now, context);
+			if (now) await this.orders?.moveBuyerContact(id, then ?? NO_CONTACT, now, context);
 			await auditOrdersChange(
 				this.audit,
 				actor,

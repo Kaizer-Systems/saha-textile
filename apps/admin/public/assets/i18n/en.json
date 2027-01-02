@@ -15507,6 +15507,7 @@
 	"wl_open": "Open",
 	"wl_none": "Nothing waits on you.",
 	"wl_note": "✓ approves at once; ✕ asks for a reason. Open lands on the item's own page. Done rows leave the list; the first to act closes a row for everyone.",
+	"wl_note_customer_not_warned": "A customer we could not tell stays here until a message goes, the change is taken back, the account is closed or {{days}} days have passed. A phone call to them is not known here.",
 	"wl_what_attendance_change": "{{name}}, {{day}}: {{from}} → {{to}}",
 	"wl_what_leave_asked": "{{name}}, {{leave}} on {{day}}",
 	"wl_what_leave_asked_days": "{{name}}, {{leave}} for {{days}} days: {{day}}",

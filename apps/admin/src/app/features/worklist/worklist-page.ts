@@ -84,6 +84,9 @@ export class WorklistPage {
 		),
 	);
 
+	/** A customer nobody told: the note under the list then says when such a row goes, as a phone call isn't known here. */
+	readonly untold = computed(() => this.rows().find((r) => r.kind === 'customer_not_warned'));
+
 	/** N1: a tab's count ('' for All); none until the rows are read. */
 	countIn(area: (typeof WORKLIST_AREAS)[number] | ''): number | undefined {
 		return this.reading()

@@ -161,5 +161,7 @@
 		</table>
 	</div>
 	}
-	<small class="text-muted d-block mt-2">{{ 'wl_note' | transloco }}</small>
+	<small class="text-muted d-block mt-2">
+		{{ 'wl_note' | transloco }} @if (untold(); as r) { {{ 'wl_note_customer_not_warned' | transloco: r.params }} }
+	</small>
 </app-page-wrapper>

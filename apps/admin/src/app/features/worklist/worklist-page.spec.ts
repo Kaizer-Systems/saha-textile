@@ -107,6 +107,8 @@ async function worklist(options: Options = {}) {
 						payroll_problem_failed: 'That didn’t go through. Try again.',
 						accounts_problem_period_locked: 'That month is locked.',
 						cash_problem_cash_move_self_approval: 'Someone else has to approve it.',
+						wl_note: 'Done rows leave the list.',
+						wl_note_customer_not_warned: 'It stays for {{ days }} days.',
 						wl_what_leave_asked: '{{ name }}, {{ leave }} on {{ day }}',
 						wl_what_leave_asked_days: '{{ name }} asks for {{ days }} days: {{ day }}',
 						wl_what_leave_asked_half: '{{ name }}, half a day of {{ leave }} on {{ day }}',
@@ -197,6 +199,25 @@ describe('a small supplier’s bill to pay by its last legal day', () => {
 		const { page } = await worklist({ rows: [bill(0)] });
 		expect(page.what(bill(0))).toBe('Nadia Weavers, bill NW-12: ₹47,200 by 16 Nov 2026');
 		expect(page.what(bill(4))).toBe('Nadia Weavers, bill NW-12: ₹47,200 was due by 16 Nov 2026');
+	});
+});
+
+describe('the note under the list', () => {
+	it('says when the row of a customer nobody told goes, while there is one', async () => {
+		const note = (rows: WorklistRow[]) => worklist({ rows }).then(({ find }) => text(find('small.mt-2')));
+		const untold: WorklistRow = {
+			id: 'customer_not_warned:contact_change:1',
+			kind: 'customer_not_warned',
+			needs: 'check',
+			area: 'access',
+			params: { name: 'Maya Sen', what: 'phone', days: 14 },
+			askedBy: null,
+			since: '2026-11-25T05:30:00.000Z',
+			open: { path: ['/customer/edit', 'cus_1'], query: {} },
+			answerable: false,
+		};
+		expect(await note(ROWS)).toBe('Done rows leave the list.');
+		expect(await note([untold])).toBe('Done rows leave the list. It stays for 14 days.');
 	});
 });
 

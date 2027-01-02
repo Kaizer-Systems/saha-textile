@@ -36,10 +36,10 @@ interface ContactMove {
  * change was taken back, or once the account is closed.
  *
  * It is the one message that reaches somebody whose account is being taken over. So when no channel took it, it is tried
- * again, after a few tries once a day, for as long as it is of use (`WARNED_FOR_MS`).
+ * again, after a few tries once a day, for as long as it is of use (`WARNED_FOR_DAYS`).
  */
 /** Two weeks after a change its owner has noticed it, or asked us: a warning is of no use any more. */
-const WARNED_FOR_MS = 14 * 24 * 60 * 60_000;
+const WARNED_FOR_DAYS = 14;
 
 /** As many rows on the Worklist at most; a longer list says the same thing. */
 const MOST_ROWS = 50;
@@ -54,7 +54,7 @@ export class ContactChangeNotices {
 		private readonly pending: Pick<PendingContactChangeRepository, 'findByCustomerId'>,
 		@Inject(AUDIT_LOG_REPOSITORY) private readonly audit: Pick<AuditLogRepository, 'findById'>,
 	) {
-		waiting.onSend('contact_change', (message) => this.warn(message), WARNED_FOR_MS);
+		waiting.onSend('contact_change', (message) => this.warn(message), WARNED_FOR_DAYS * 24 * 60 * 60_000);
 	}
 
 	/** The warning of a change the customer asked for. A record keeps its id when it is started again, not its last moment. */
@@ -113,6 +113,7 @@ export class ContactChangeNotices {
 						params: {
 							name: customer.displayName ?? customer.email ?? customer.phone ?? '',
 							what: second ? 'both' : first.field,
+							days: WARNED_FOR_DAYS,
 						},
 						askedBy: null,
 						since,

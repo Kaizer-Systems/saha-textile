@@ -844,7 +844,7 @@ describe('a warning the server stopped before sending', () => {
 					kind: 'customer_not_warned',
 					needs: 'check',
 					area: 'access',
-					params: { name: h.row.displayName ?? 'new@example.test', what: 'email' },
+					params: { name: h.row.displayName ?? 'new@example.test', what: 'email', days: 14 },
 					askedBy: null,
 					since: '2027-01-02T06:00:00.000Z',
 					open: { path: ['/customer/edit', CUSTOMER_ID], query: {} },

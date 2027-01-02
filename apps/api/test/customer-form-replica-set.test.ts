@@ -181,7 +181,8 @@ describe.runIf(hasMongoEnv())('a customer two members of staff have open (rs0)',
 
 		expect(await stored(opened.id)).toEqual(['Ananya Das', opened.email, corrected, 'active']);
 		expect(await lines(opened.id)).toEqual(['customer.contact.change']);
-		expect(sent).toHaveLength(1);
+		// The warning of the one change that was saved, to the email and the mobile of before.
+		expect(sent.map(({ channel }) => channel).sort()).toEqual(['email', 'sms']);
 		// Opened again, the second one's name goes in beside the first one's mobile.
 		await copy().save(opened.id, form(await copy().open(opened.id), { displayName: 'Ananya Dutta' }));
 		expect(await stored(opened.id)).toEqual(['Ananya Dutta', opened.email, corrected, 'active']);

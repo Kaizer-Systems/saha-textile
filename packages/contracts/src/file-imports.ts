@@ -48,12 +48,26 @@ export type FileLetters = z.infer<typeof FileLetters>;
 export const ExactSum = z.string().regex(/^-?\d+$/);
 export type ExactSum = z.infer<typeof ExactSum>;
 
+/**
+ * What kind of thing stands in a cell, as far as its signs show: a few digits, an amount with its decimals or commas, a long
+ * number that names something, a day, words, or words and digits in one.
+ */
+export const FileCellSort = z.enum(['digits', 'amount', 'long', 'day', 'words', 'mixed']);
+export type FileCellSort = z.infer<typeof FileCellSort>;
+
 /** What the start of the file says about the rest. */
 export const FileImportHead = z.object({
 	letters: FileLetters,
 	separator: z.enum([',', ';', '\t']),
 	/** The heading row's cells, as the file writes them. */
 	heading: z.array(z.string()),
+	/**
+	 * What the first rows hold under each heading, column by column: none where they have nothing there. A row with too few
+	 * cells is measured by it, since a cell may be missing in its middle.
+	 */
+	sorts: z.array(z.array(FileCellSort)),
+	/** The columns that nearly every one of the first rows fills. */
+	filled: z.array(z.number().int().nonnegative()),
 	/** Where the first row under the heading begins. */
 	byte: z.number().int().nonnegative(),
 	/** Its line, and its number as a spreadsheet shows it: there a cell over two lines is still one row. */

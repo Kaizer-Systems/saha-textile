@@ -664,7 +664,8 @@ describe('a file that can’t be brought in as it is', () => {
 			[mark('stray_quote', '12" wide,5.00,x', null)],
 			[mark('perhaps_several', '"Anu,5.00,x\nRam 12",6.00,y', null)],
 			[mark('letters_damaged', 'Ni\uFFFDla', 'Ni\uFFFDla')],
-			[mark('letters_damaged', 'Ge\u0007eta', 'Ge\u0007eta')],
+			// It has no note, and nearly every other row has one.
+			[mark('cells_fewer', 'Ge\u0007eta,8.00', null), mark('letters_damaged', 'Ge\u0007eta', 'Ge\u0007eta')],
 			[mark('cells_differ', 'Nila,1,250.00,x', null, true)],
 			[],
 			// It has all its cells, so it isn't the place where the file breaks off; but it may be cut.
@@ -678,7 +679,14 @@ describe('a file that can’t be brought in as it is', () => {
 			state: 'brought_in',
 			rows: 7,
 			sums: { amount: '3500' },
-			marks: { stray_quote: 1, perhaps_several: 1, letters_damaged: 2, cells_differ: 2, last_row_open: 1 },
+			marks: {
+				stray_quote: 1,
+				perhaps_several: 1,
+				cells_fewer: 1,
+				letters_damaged: 2,
+				cells_differ: 2,
+				last_row_open: 1,
+			},
 		});
 		expect(picked.faults).toEqual([]);
 		// A kind that asks for no columns reads them all.
@@ -693,8 +701,43 @@ describe('a file that can’t be brought in as it is', () => {
 		await short.goOn(id, worker, 'placing');
 		expect(short.database.rowsOf(id).map(({ marks }) => marks.map(({ code: what }) => what))).toEqual([
 			[],
-			['amount_unreadable'],
+			// Every other row has an amount.
+			['amount_unreadable', 'cells_fewer'],
 		]);
+	});
+
+	it('takes no row in under the wrong headings where a cell was left out of its middle', async () => {
+		const world = made({ asksForColumns: true });
+		const worker = world.worker();
+		const rows = [
+			'Anu,5.00,0.90,late',
+			'Ram,6.00,1.08,',
+			'Ila,7.00,1.26',
+			'8.00,1.44,late',
+			'Gita,9.00',
+			'Mou,10.00,1.80,',
+		];
+		const id = await world.brought(fileOf(`Name,Amount,Tax,Note\n${rows.join('\n')}\n`), worker);
+		world.database.truth.delete(id);
+		const placing = await world.goOn(id, worker, 'placing');
+		// 8.00 stands under "Name", so 1.44 is no amount of it. In the row after it every cell fits, but the tax is missing.
+		expect(
+			world.database.rowsOf(id).map(({ marks, needs }) => [marks.map(({ code: what }) => what), needs]),
+		).toEqual([
+			[[], false],
+			[[], false],
+			[[], false],
+			[['cells_differ'], true],
+			[['cells_fewer'], false],
+			[[], false],
+		]);
+		expect(placing).toMatchObject({
+			head: { sorts: [['words'], ['amount'], ['amount'], ['words']], filled: [0, 1, 2] },
+			sums: { amount: '3700' },
+			open: 1,
+		});
+		expect(await world.goOn(id, worker)).toMatchObject({ state: 'brought_in', rows: 6 });
+		expect(world.faults).toEqual([]);
 	});
 
 	it('stops at a start that isn’t a list, at a list without rows, and where its kind finds the whole wrong', async () => {

@@ -1,14 +1,19 @@
 import { describe, expect, it } from 'vitest';
 
-import { LONGEST_ROW_BYTES, RowReader, type RawRow, type RowShape } from '../src/index';
+import { LONGEST_ROW_BYTES, readHead, RowReader, type RawRow, type RowShape } from '../src/index';
 import { chance, inBytes, readLetters } from './file-import-made-files';
 
 const START = { byte: 0, line: 1, number: 1 };
 /** What to read: how many cells the heading has (null while that isn't known), and how many of the first ones have a name. */
-type Over = Partial<Pick<RowShape, 'letters' | 'separator'>> & { width?: number | null; named?: number };
+type Over = Partial<Pick<RowShape, 'letters' | 'separator' | 'sorts' | 'filled'>> & {
+	width?: number | null;
+	named?: number;
+};
 const shape = ({ width = null, named = width ?? 0, ...over }: Over): RowShape => ({
 	letters: 'utf-8',
 	separator: ',',
+	sorts: [],
+	filled: [],
 	heading: width === null ? null : Array.from({ length: width }, (_, at) => (at < named ? `Heading ${at}` : ' ')),
 	...over,
 });
@@ -452,6 +457,137 @@ describe('the rows of a file as it arrives', () => {
 				came.set(wrong, (came.get(wrong) ?? 0) + 1);
 			}
 			for (const what of [...WRONGS, 'within', 'beside']) expect(came.get(what), what).toBeGreaterThan(100);
+		});
+	});
+
+	describe('over rows of which one has a cell left out', () => {
+		const NUMBER = ['SR1001', 'D-77120', '410020034005', 'X9'];
+		const NAME = ['Nila Sen', 'Ask Gopal', 'তাঁত ঘর', 'Sari, red', 'two\nlines'];
+		const WEIGHT = ['1', '2.5', '0.5', '12'];
+		const CHARGE = ['250.00', '90', '1,080.50', '-45.00'];
+		const DAY = ['02/01/2027', '3 Jan 2027', '2027-01-04'];
+		const NOTE = ['', '', 'late', 'left at 12 Park St'];
+		/** Each list by its columns. `limit`: neighbours hold the same sort and the last one is often empty. */
+		const LISTS = {
+			unlike: [NUMBER, NAME, CHARGE, DAY, NOTE],
+			'last one filled': [NUMBER, WEIGHT, CHARGE, WEIGHT, CHARGE],
+			limit: [NUMBER, WEIGHT, CHARGE, CHARGE, ['', '', '5.00']],
+		};
+		const quoted = (cell: string) => (/[",\n]/.test(cell) ? `"${cell.replaceAll('"', '""')}"` : cell);
+
+		/** A file whose maker knows each row. Empty last cells are left out as its program likes it; one cell of one row is gone. */
+		const made = (start: number, columns: readonly (readonly string[])[]) => {
+			const next = chance(start);
+			const rows = Array.from({ length: 6 + next(20) }, () =>
+				columns.map((cells) => cells[next(cells.length)] as string),
+			);
+			const bad = 4 + next(rows.length - 4);
+			const gone = next(columns.length);
+			const leavesOut = next(3);
+			let line = 2;
+			const truth: { line: number; cells: string[] }[] = [];
+			const texts = rows.map((cells, at) => {
+				// The first rows have all their cells, as in a file from Excel, where the heading goes to the last column.
+				const shorter = at > 3 && (leavesOut === 2 || (leavesOut === 1 && next(2) === 0));
+				const meant = cells.map((cell, column) => (at === bad && column === gone ? '' : cell));
+				const written = cells.filter((_, column) => at !== bad || column !== gone);
+				while (shorter && written.at(-1) === '') written.pop();
+				truth.push({ line, cells: meant });
+				const text = written.map(quoted).join(',');
+				line += text.split('\n').length;
+				return text;
+			});
+			const heading = columns.map((_, at) => `Heading ${at}`).join(',');
+			return { text: `${heading}\n${texts.join('\n')}\n`, truth, bad, gone, width: columns.length };
+		};
+		const readAsFile = (text: string) => {
+			const bytes = inBytes(text, 'utf-8');
+			const head = readHead(bytes, true, readLetters);
+			if (typeof head === 'string') throw new Error(head);
+			const reader = new RowReader(head, readLetters, head);
+			return [...reader.push(bytes.slice(head.byte)), ...reader.end()];
+		};
+
+		it('takes none in under the wrong heading without a word, and stops none that is right', () => {
+			const came = new Map<string, number>();
+			const count = (what: string) => came.set(what, (came.get(what) ?? 0) + 1);
+			for (const [list, columns] of Object.entries(LISTS))
+				for (let start = 1; start <= 4_000; start += 1) {
+					const { text, truth, bad, gone, width } = made(start, columns);
+					const at = `${list} ${start}, cell ${gone + 1} of row ${bad + 1}: ${JSON.stringify(text)}`;
+					const rows = readAsFile(text);
+					/** Under each heading what stands there, an empty cell where the row ends before it. */
+					const placed = ({ cells }: RawRow) =>
+						Array.from({ length: width }, (_, column) => cells[column] ?? '');
+					const wrong = truth[bad] as (typeof truth)[number];
+					for (const { line, cells } of truth) {
+						if (line === wrong.line) continue;
+						const as = rows.find((one) => one.line === line) as RawRow;
+						expect([as?.fault, as && placed(as)], at).toEqual([null, cells]);
+					}
+					const others = new Set(truth.filter((one) => one !== wrong).map(({ line }) => line));
+					// What came of the row with the cell left out: itself, or its first line and the rest of it.
+					const ofIt = rows.filter(({ line }) => !others.has(line));
+					expect(ofIt.length, at).toBeGreaterThan(0);
+					const silent = ofIt.filter(({ fault, doubt }) => !fault && !doubt);
+					const shifted = silent.filter((one) => placed(one).join('|') !== wrong.cells.join('|'));
+					if (list !== 'limit') expect(shifted, at).toEqual([]);
+					if (shifted.length) count(`${list}: silent`);
+					else if (silent.length) count(`${list}: nothing moved`);
+					else count(`${list}: ${ofIt[0]?.fault ? 'stopped' : 'marked'}`);
+				}
+			// Every way it can end came up often, and the limit that is written down is a real one.
+			for (const what of [
+				'unlike: stopped',
+				'unlike: marked',
+				'unlike: nothing moved',
+				'last one filled: marked',
+			])
+				expect(came.get(what), what).toBeGreaterThan(100);
+			expect(came.get('limit: silent')).toBeGreaterThan(100);
+		});
+
+		it('says what it found, and takes a row apart only where each cell fits', () => {
+			const rows = [
+				'AWB,Consignee,Charge,Tax,Note',
+				'SR1,Nila,250.00,45.00,',
+				'SR2,Anu,90.00,16.20,late',
+				// Empty last cells left out, as Excel does.
+				'SR3,Ram,80.00,14.40',
+				// No name: the charge stands under it, and the tax under the charge.
+				'SR4,250.00,45.00',
+				// A name where the charge belongs.
+				'SR5,,Gita,80.00',
+				// Every cell fits, but the tax is missing that every other row has.
+				'SR6,Mou,70.00',
+				'SR7,Ila,60.00,10.80',
+				'',
+			];
+			const seen = readAsFile(rows.join('\n')).map(({ cells, fault, doubt, said }) => [
+				fault ?? doubt,
+				cells.length,
+				said,
+			]);
+			expect(seen).toEqual([
+				[null, 5, ''],
+				[null, 5, ''],
+				[null, 4, ''],
+				['cells_differ', 0, 'SR4,250.00,45.00'],
+				['cells_differ', 0, 'SR5,,Gita,80.00'],
+				['cells_fewer', 3, 'SR6,Mou,70.00'],
+				[null, 4, ''],
+			]);
+		});
+
+		it('leaves a row the file breaks off in to whoever reads the whole file', () => {
+			const over = { width: 3, sorts: [['words' as const], ['amount' as const], []], filled: [0, 1] };
+			expect(rowsOf('Nila,late', over)).toMatchObject([{ fault: null, cutOff: true, cells: ['Nila', 'late'] }]);
+			expect(rowsOf('Nila,late\n', over)).toMatchObject([{ fault: 'cells_differ', cutOff: false }]);
+			// Over several lines its first line alone is given up, as with every quote that may be a stray one.
+			expect(rowsOf('"Nila\nSen",late\n', over)).toMatchObject([
+				{ fault: 'quote_open', said: '"Nila' },
+				{ fault: 'cells_differ', said: 'Sen",late' },
+			]);
 		});
 	});
 });

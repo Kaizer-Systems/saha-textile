@@ -11,7 +11,8 @@ const LIST = 'AWB No,Weight,Freight\nSR1001,0.5,"1,080.00"\nSR1002,1,90\n';
 describe('the start of a file', () => {
 	it('names the alphabet, what parts the cells, the heading and where the rows begin', () => {
 		const heading = ['AWB No', 'Weight', 'Freight'];
-		const rows = { line: 2, number: 2, heading };
+		const sorts = [['mixed'], ['amount', 'digits'], ['amount', 'digits']];
+		const rows = { line: 2, number: 2, heading, sorts, filled: [0, 1, 2] };
 		expect(head(LIST)).toEqual({ ...rows, letters: 'utf-8', separator: ',', byte: 22 });
 		expect(head(LIST, 'utf-8', [0xef, 0xbb, 0xbf])).toEqual({
 			...rows,
@@ -45,6 +46,23 @@ describe('the start of a file', () => {
 		expect(head(LIST.slice(0, 40), 'utf-8', [], false)).toMatchObject({ byte: 22 });
 		expect(head('AWB No,Wei', 'utf-8', [], false)).toBe('file_without_heading');
 		expect(head('AWB No,Weight')).toMatchObject({ heading: ['AWB No', 'Weight'], byte: 13 });
+	});
+
+	it('shows what each column holds, up to the last one with a name', () => {
+		const text = `Freight for November\nAWB,Name,Freight,Day,Note,\n${[
+			'SR1,Nila,90,02/01/2027,,',
+			// More cells than names, and a blank row: neither says anything of a column.
+			'SR2,Anu,1,250.00,02/01/2027,,late',
+			',,,,,',
+			'410020034005,Ram,"1,080.00",3 Jan 2027,,',
+			'SR4,Gita,80',
+		].join('\n')}\n`;
+		expect(head(text)).toMatchObject({
+			heading: ['AWB', 'Name', 'Freight', 'Day', 'Note', ''],
+			sorts: [['long', 'mixed'], ['words'], ['amount', 'digits'], ['day'], []],
+			filled: [0, 1, 2, 3],
+		});
+		expect(head('AWB,Freight\n')).toMatchObject({ sorts: [[], []], filled: [] });
 	});
 
 	it('refuses a file most of whose rows have more cells than its heading names', () => {

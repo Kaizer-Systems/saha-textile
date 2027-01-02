@@ -1,6 +1,7 @@
 import type { FileImportHead, FileLetters } from '@saha-textile/contracts';
 
-import { isWider, RowReader, type RawRow, type ReadLetters } from './raw-rows';
+import { columnHabits } from './cell-sorts';
+import { isWider, lastFilled, RowReader, type RawRow, type ReadLetters } from './raw-rows';
 
 /** How much of a file is read to see what it is: its alphabet, what parts its cells, and its heading. */
 export const HEAD_BYTES = 256 * 1024;
@@ -62,6 +63,8 @@ const filled = (row: RawRow) => row.cells.filter((cell) => cell.trim()).length;
  * Where most of the rows under it have more cells than it names, the file is refused: a column has no name, or its amounts
  * have a comma and no quotes, and which of the two can't be told. Where only some have, each of those is a row nobody can
  * take apart (`cells_differ`).
+ *
+ * The rows under the heading also show what each column holds, which a row with too few cells is measured by.
  */
 export function readHead(bytes: Uint8Array, whole: boolean, read: ReadLetters): FileImportHead | HeadRefusal {
 	const other = SOMETHING_ELSE.find(([, mark]) => beginsWith(bytes, mark));
@@ -71,7 +74,8 @@ export function readHead(bytes: Uint8Array, whole: boolean, read: ReadLetters): 
 	const { letters, begins } = text;
 	let best: { row: RawRow; separator: FileImportHead['separator']; under: RawRow[] } | null = null;
 	for (const separator of [',', ';', '\t'] as const) {
-		const reader = new RowReader({ letters, separator, heading: null }, read, { byte: begins, line: 1, number: 1 });
+		const shape = { letters, separator, heading: null, sorts: [], filled: [] };
+		const reader = new RowReader(shape, read, { byte: begins, line: 1, number: 1 });
 		const rows = reader.push(bytes.subarray(begins));
 		if (whole) rows.push(...reader.end());
 		const first = rows.slice(0, ROWS_LOOKED_AT);
@@ -83,6 +87,15 @@ export function readHead(bytes: Uint8Array, whole: boolean, read: ReadLetters): 
 	if (!best) return whole && !read(bytes.subarray(begins), letters).trim() ? 'file_empty' : 'file_without_heading';
 	const { row, separator, under } = best;
 	const heading = row.cells.map((cell) => cell.trim());
-	if (under.filter(({ cells }) => isWider(cells, heading)).length * 2 > under.length) return 'file_rows_too_wide';
-	return { letters, separator, heading, byte: row.to, line: row.line + row.lines, number: row.number + 1 };
+	const fitting = under.map(({ cells }) => cells).filter((cells) => !isWider(cells, heading));
+	if (fitting.length * 2 < under.length) return 'file_rows_too_wide';
+	return {
+		letters,
+		separator,
+		heading,
+		...columnHabits(fitting, lastFilled(heading), heading.length),
+		byte: row.to,
+		line: row.line + row.lines,
+		number: row.number + 1,
+	};
 }

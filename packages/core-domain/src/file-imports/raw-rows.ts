@@ -1,5 +1,7 @@
 import type { FileImportHead, FileLetters } from '@saha-textile/contracts';
 
+import { fitsItsColumns, lacksAFilledOne } from './cell-sorts';
+
 /** The longest one row of a file may be. It bounds what is held in the memory, not how many rows there are. */
 export const LONGEST_ROW_BYTES = 1024 * 1024;
 
@@ -27,24 +29,28 @@ export interface RawRow {
 	/**
 	 * `quote_open`: a quote begins in it that nobody closes, so its cells can't be told from the rows after it. It is one
 	 * line then, and the next row begins right after it. `too_long`: longer than a row can be. `cells_differ`: it has more
-	 * cells than the heading names, or fewer and a quote where none may stand, so nobody can tell which cell belongs under
-	 * which heading: "1,250.00" without its quotes is a 1 and a 250.00.
+	 * cells than the heading names, or fewer and a quote where none may stand or a cell of another sort than its column holds,
+	 * so nobody can tell which cell belongs under which heading: "1,250.00" without its quotes is a 1 and a 250.00, and where
+	 * a name was left out the amount stands under "Name".
 	 */
 	readonly fault: 'quote_open' | 'too_long' | 'cells_differ' | null;
 	/**
 	 * It has its cells, but may have been meant otherwise. `perhaps_several`: it goes over several lines and each of them
 	 * alone has as many cells, so two stray quotes may have joined several rows. `stray_quote`: a quote stands where none may,
-	 * within a cell without quotes or with something behind it; that cell is taken as it is written.
+	 * within a cell without quotes or with something behind it; that cell is taken as it is written. `cells_fewer`: it has too
+	 * few cells and nothing in a column that nearly every row fills, so one may be missing in its middle.
 	 */
-	readonly doubt: 'perhaps_several' | 'stray_quote' | null;
+	readonly doubt: 'perhaps_several' | 'stray_quote' | 'cells_fewer' | null;
 	/** The start of what the file says, for the list, where there is a fault or a doubt. */
 	readonly said: string;
 	/** The file ends in it, without a line end. */
 	readonly cutOff: boolean;
 }
 
-/** What to read: the alphabet, what parts the cells, and the heading (null while it isn't known). */
-export type RowShape = Pick<FileImportHead, 'letters' | 'separator'> & { readonly heading: readonly string[] | null };
+/** What to read: the alphabet, what parts the cells, the heading (null while it isn't known) and what its columns hold. */
+export type RowShape = Pick<FileImportHead, 'letters' | 'separator' | 'sorts' | 'filled'> & {
+	readonly heading: readonly string[] | null;
+};
 
 /** How much of a row that can't be taken apart is shown. */
 const SAID_BYTES = 400;
@@ -64,7 +70,7 @@ type At = 'start' | 'plain' | 'quoted' | 'afterQuote' | 'closed';
 const unquoted = (cell: string) => cell.slice(cell.indexOf('"') + 1, cell.lastIndexOf('"')).replaceAll('""', '"');
 
 /** Up to which cell there is something in them: 0 for a blank row. */
-const lastFilled = (cells: readonly string[]) => cells.findLastIndex((cell) => cell.trim()) + 1;
+export const lastFilled = (cells: readonly string[]) => cells.findLastIndex((cell) => cell.trim()) + 1;
 
 /**
  * Whether a row has more cells than its heading names: one too many, even an empty one, as in `T1,1,250.00,` under three
@@ -87,7 +93,9 @@ export function isWider(cells: readonly string[], heading: readonly string[]): b
  * stand. Then the row's first line alone is given up, and the next row begins after it. Where none of the three shows,
  * `doubt` says what a person should look at.
  *
- * A row may have fewer cells than the heading and no fault: Excel leaves the separators of empty last cells out.
+ * A row may have fewer cells than the heading and no fault: Excel leaves the separators of empty last cells out. But a cell
+ * may as well be missing in its middle, and then each one after it stands under the wrong heading. So such a row is measured
+ * by what its columns hold: one cell that is of another sort, and the row isn't taken apart.
  */
 export class RowReader {
 	private held: Uint8Array = new Uint8Array(0);
@@ -278,15 +286,17 @@ export class RowReader {
 		const width = heading.length;
 		const short = cells.length < width;
 		// One line the file breaks off in is another matter: whoever reads the whole file sees that.
-		const shifted = breaks ? stray || (short && alone.some((own) => own >= width)) : stray && short && !cutOff;
-		if (shifted || isWider(cells, heading)) {
+		const joined = breaks > 0 && (stray || (short && alone.some((own) => own >= width)));
+		const shifted = short && !cutOff && (stray || !fitsItsColumns(cells, this.shape));
+		if (joined || shifted || isWider(cells, heading)) {
 			if (breaks) return this.giveUp(from);
 			const said = this.said(from, to);
 			return this.done(first, to, 1, { cells: [], fault: 'cells_differ', said, cutOff });
 		}
 		// In a list of one column each line is a whole row, which says nothing there.
 		const several = breaks > 0 && width > 1 && alone.every((own) => own >= Math.max(2, cells.length));
-		const doubt = several ? 'perhaps_several' : stray ? 'stray_quote' : null;
+		const fewer = short && lacksAFilledOne(cells, this.shape) ? 'cells_fewer' : null;
+		const doubt = several ? 'perhaps_several' : stray ? 'stray_quote' : fewer;
 		const said = doubt ? this.said(from, to) : '';
 		return this.done(first, to, breaks + 1, { cells, fault: null, said, cutOff }, doubt);
 	}

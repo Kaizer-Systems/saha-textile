@@ -447,6 +447,8 @@ describe.skipIf(!hasMongoEnv())('files brought in (integration, rs0)', { timeout
 				letters: 'utf-8' as const,
 				separator: ',' as const,
 				heading: ['a'],
+				sorts: [['words' as const]],
+				filled: [0],
 				byte: 2,
 				line: 2,
 				number: 2,

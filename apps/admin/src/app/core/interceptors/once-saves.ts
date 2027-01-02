@@ -8,8 +8,7 @@ import { ONCE_ITEM, ONCE_STEP } from './request-flags';
  */
 
 /**
- * Several saves to one address, each a save of its own: a request to each of several stores, the addresses typed on a new
- * customer. `nameOf` names an item by what stays the same while the form is open (the store's id, the row's own key), never
+ * Several saves to one address, each a save of its own: a request to each of several stores. `nameOf` names an item by what stays the same while the form is open (the store's id, the row's own key), never
  * by its place in the list. An item that failed is sent again under its name and is found if it had been saved after all;
  * the others are not sent again, or are found too when they are steps (`onceStep`).
  */
@@ -32,7 +31,7 @@ export function eachOnce<Item, Sent>(
 export const onceFor = (name: string, context = new HttpContext()): HttpContext => context.set(ONCE_ITEM, name);
 
 /**
- * One step of a save that goes on after it: a new customer, then the addresses typed with it. When a later step fails and
+ * One step of a save that goes on after it: a new product, then the rest of its form. When a later step fails and
  * Save is pressed again, the page begins at the first one, which must then be found and not added a second time.
  */
 export const onceStep = (context = new HttpContext()): HttpContext => context.set(ONCE_STEP, true);

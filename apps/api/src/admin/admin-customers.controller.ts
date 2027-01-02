@@ -1,4 +1,16 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, Query, Req, UnauthorizedException } from '@nestjs/common';
+import {
+	Body,
+	Controller,
+	Delete,
+	ForbiddenException,
+	Get,
+	Param,
+	Patch,
+	Post,
+	Query,
+	Req,
+	UnauthorizedException,
+} from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
 	CreateCustomerRequest,
@@ -21,7 +33,7 @@ import { type AuthenticatedPrincipal, Audience, RequirePermissions } from '../au
 import { AddsOnce } from '../common/once/adds-once.decorator';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
-import { AdminCustomersService } from './admin-customers.service';
+import { AdminCustomersService, type TypedAddresses } from './admin-customers.service';
 import { CustomerLifecycleService, type LifecycleActor } from './customer-lifecycle.service';
 import { NotPlaceBound } from '../locations/place.decorator';
 
@@ -75,10 +87,25 @@ export class AdminCustomersController {
 	@RequirePermissions('customer.create')
 	@ApiOperation({
 		operationId: 'createCustomer',
-		summary: 'Create a customer without password; mint activation on selected channels',
+		summary: 'Create a customer without password, with any addresses typed; mint activation on selected channels',
 	})
-	create(@Body(new ZodValidationPipe(CreateCustomerRequest)) body: CreateCustomerRequest): Promise<Customer> {
-		return this.customers.create(body);
+	async create(
+		@Body(new ZodValidationPipe(CreateCustomerRequest)) body: CreateCustomerRequest,
+		@Principal() principal?: AuthenticatedPrincipal,
+	): Promise<Customer> {
+		return this.customers.create(body, await this.typedWith(body.addresses ?? [], principal));
+	}
+
+	/** Addresses typed with a new customer ask for the permission, and pass the checks, of one added to a saved customer. */
+	private async typedWith(
+		typed: readonly SavedAddressWrite[],
+		principal: AuthenticatedPrincipal | undefined,
+	): Promise<TypedAddresses | null> {
+		if (!typed.length) return null;
+		if (!principal) throw new UnauthorizedException('Authentication required');
+		if (!principal.permissions.includes('customer.update'))
+			throw new ForbiddenException('Insufficient permissions');
+		return { addresses: await this.book.checkedList(typed), staff: principal.userId };
 	}
 
 	@Get(':customerId')

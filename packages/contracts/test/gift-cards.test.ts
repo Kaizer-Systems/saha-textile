@@ -7,6 +7,7 @@ import {
 	CheckoutRequest,
 	GiftCardAddWrite,
 	GiftCardChoice,
+	GiftCardDesignUpdate,
 	GiftCardDesignWrite,
 	GiftCardOccasionWrite,
 	GiftCardSeason,
@@ -87,6 +88,15 @@ describe('gift card occasions and their designs (owner, 7 Dec 2026)', () => {
 			live: false,
 		});
 		expect(GiftCardDesignWrite.safeParse({ textTone: 'light' }).success).toBe(false);
+	});
+
+	it('takes a design’s picture with its save, and a change only from the copy it was made from', () => {
+		const write = { occasionId: 'go_puja', textTone: 'light', artKey: 'gift-cards/uploads/1' };
+		expect(GiftCardDesignWrite.parse(write).artKey).toBe('gift-cards/uploads/1');
+		expect(GiftCardDesignWrite.safeParse({ ...write, artKey: '' }).success).toBe(false);
+		expect(GiftCardDesignUpdate.safeParse(write).success).toBe(false);
+		const expectedUpdatedAt = '2027-01-02T04:30:00.000Z';
+		expect(GiftCardDesignUpdate.parse({ ...write, expectedUpdatedAt })).toMatchObject({ expectedUpdatedAt });
 	});
 });
 

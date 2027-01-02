@@ -12,7 +12,7 @@ import { GIFT_CARD_REFUSALS, refusedGiftCard } from '@core/gift-cards/gift-card-
 import { GiftCardsGateway } from '@core/gift-cards/gift-cards.gateway';
 import { ActiveLanguages } from '@core/i18n/active-languages';
 
-import { DesignPopup, saveDesignArt } from './design-popup';
+import { DesignPopup } from './design-popup';
 
 import type { GiftCardDesign, GiftCardOccasion } from '@saha-textile/contracts';
 
@@ -49,9 +49,7 @@ function render(languages?: string[]) {
 	const gateway = {
 		addDesign: vi.fn(() => of({ id: 'd9' })),
 		saveDesign: vi.fn(() => of({ id: 'd1' })),
-		artUpload: vi.fn(() => of({ url: 'https://storage.test/k', key: 'k', headers: {} })),
-		putFile: vi.fn(async () => undefined),
-		artSave: vi.fn(() => of({ id: 'd9', art: {} })),
+		storeArt: vi.fn(async () => 'k'),
 	};
 	const reader = { read: vi.fn(async () => reading()), template: vi.fn(async () => new Blob(['png'])) };
 	const queries = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
@@ -92,14 +90,6 @@ function render(languages?: string[]) {
 describe('Add a design', () => {
 	beforeAll(() => {
 		Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:template'), revokeObjectURL: vi.fn() });
-	});
-
-	it('saves a picture: the signed upload, the file, then the check', async () => {
-		const { gateway, file } = render();
-		await saveDesignArt(gateway as unknown as GiftCardsGateway, 'd9', file, 'image/png');
-		expect(gateway.artUpload).toHaveBeenCalledWith('d9', 'image/png');
-		expect(gateway.putFile).toHaveBeenCalledWith({ url: 'https://storage.test/k', key: 'k', headers: {} }, file);
-		expect(gateway.artSave).toHaveBeenCalledWith('d9', 'k');
 	});
 
 	it('opens on the occasion it is added to, or on the design being changed', () => {
@@ -186,7 +176,7 @@ describe('Add a design', () => {
 		click.mockRestore();
 	});
 
-	it('adds a design with its names and art, and changes one keeping its art', async () => {
+	it('adds a design with its names and art in one save, and changes one keeping its art', async () => {
 		const { popup, gateway, modal, file } = render();
 		popup.prepare(occasions, 'o1', null);
 		popup.setName('  Durga Puja 2 ');
@@ -200,9 +190,10 @@ describe('Add a design', () => {
 			textTone: 'light',
 			wordsSide: 'left',
 			live: true,
+			artKey: 'k',
 		});
-		expect(gateway.artUpload).toHaveBeenCalledWith('d9', 'image/png');
-		expect(modal.close).toHaveBeenCalledWith({ id: 'd9', art: {} });
+		expect(gateway.storeArt).toHaveBeenCalledWith(file, 'image/png');
+		expect(modal.close).toHaveBeenCalledWith({ id: 'd9' });
 		const edit = render();
 		edit.popup.prepare(occasions, 'o1', design);
 		await edit.popup.save();
@@ -210,8 +201,23 @@ describe('Add a design', () => {
 			'd1',
 			expect.objectContaining({ occasionId: 'o2', wordsSide: 'left', expectedUpdatedAt: design.updatedAt }),
 		);
-		expect(edit.gateway.artUpload).not.toHaveBeenCalled();
+		expect(edit.gateway.storeArt).not.toHaveBeenCalled();
 		expect(edit.modal.close).toHaveBeenCalledWith({ id: 'd1' });
+	});
+
+	it('changes a design and its picture in one save, and says so when somebody else saved it first', async () => {
+		const { popup, gateway, modal, file } = render();
+		popup.prepare(occasions, 'o1', design);
+		await popup.choose(file);
+		const older = { error: { error: { issues: [{ path: 'expectedUpdatedAt', code: 'stale_revision' }] } } };
+		gateway.saveDesign.mockReturnValueOnce(throwError(() => older));
+		popup.setName('Wedding 3');
+		await popup.save();
+		const sent = expect.objectContaining({ artKey: 'k', expectedUpdatedAt: design.updatedAt });
+		expect(gateway.saveDesign).toHaveBeenCalledExactlyOnceWith('d1', sent);
+		expect(popup.problem()).toBe('Someone else saved this first. Reload to see their changes.');
+		expect(modal.close).not.toHaveBeenCalled();
+		expect([popup.name(), popup.file()]).toEqual(['Wedding 3', file]);
 	});
 
 	it('says plainly when the server refuses the picture’s shape, else why it failed', async () => {
@@ -222,19 +228,22 @@ describe('Add a design', () => {
 		const shape = GIFT_CARD_REFUSALS.en['gd_refused_shape']
 			?.replace('{{width}}', '2000')
 			.replace('{{height}}', '1262');
-		gateway.artSave.mockReturnValueOnce(throwError(() => refusedGiftCard('wrong_shape', size)));
+		gateway.addDesign.mockReturnValueOnce(throwError(() => refusedGiftCard('wrong_shape', size)));
 		await popup.save();
 		expect(popup.problem()).toBe(shape);
-		gateway.artSave.mockReturnValueOnce(throwError(() => refusedGiftCard('too_small', size)));
+		gateway.addDesign.mockReturnValueOnce(throwError(() => refusedGiftCard('too_small', size)));
 		await popup.save();
 		expect(popup.problem()).toBe(shape);
-		gateway.artSave.mockReturnValueOnce(throwError(() => refusedGiftCard('too_large', size)));
+		gateway.addDesign.mockReturnValueOnce(throwError(() => refusedGiftCard('too_large', size)));
 		await popup.save();
 		expect(popup.problem()).toBe('This picture is too large. Save it smaller and choose it again.');
 		gateway.addDesign.mockReturnValueOnce(throwError(() => refusedGiftCard('gift_card_occasion_not_found')));
 		await popup.save();
 		expect(popup.problem()).toBe('This occasion can’t be found any more. Reload the page.');
-		popup.reading.set(null);
+		gateway.storeArt.mockRejectedValueOnce(new Error('gift_card_art_upload_failed'));
+		await popup.save();
+		expect(popup.problem()).toBe('gd_save_failed');
+		expect(gateway.addDesign).toHaveBeenCalledTimes(4);
 		gateway.addDesign.mockReturnValueOnce(throwError(() => new Error('down')));
 		await popup.save();
 		expect(popup.problem()).toBe('gd_save_failed');

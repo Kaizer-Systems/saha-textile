@@ -60,20 +60,21 @@ Both rules live in `packages/core-domain/src/catalog/title-case.ts`, a browser-s
 
 ## Saved addresses
 
-`AddressBookService` (`apps/api/src/addresses`) holds the checks. Every write runs the same rules, and a failed check answers 400 with one issue per field (`path` is the field, `code` is the problem, for example `pin_state_mismatch` or `mobile_india_ten_digits`; the full list is `AddressProblem` in `packages/contracts/src/address-book.ts`). The State's name and GST code come from the country data, never from the form.
+`AddressBookService` (`apps/api/src/addresses`) holds the checks. Every write runs the same rules, and a failed check answers 400 with one issue per field (`path` is the field, under the address's place in the list where several are sent, as in `addresses.1.postalCode`; `code` is the problem, for example `pin_state_mismatch` or `mobile_india_ten_digits`; the full list is `AddressProblem` in `packages/contracts/src/address-book.ts`). The admin has a sentence for each of them in both languages (`apps/admin/src/app/shared/util/address-refusal.ts`): under the box in the address form, and with the box's name where the form isn't on the page. The State's name and GST code come from the country data, never from the form.
 
-| Route                                                      | Who                          | What                                                      |
-| ---------------------------------------------------------- | ---------------------------- | --------------------------------------------------------- |
-| `POST /storefront/account/address-book`                    | The signed-in customer       | Saves a named address (`label`, `isDefault`).             |
-| `PUT /storefront/account/address-book/:addressId`          | The signed-in customer       | Replaces every field of one saved address, checked again. |
-| `GET`, `DELETE /storefront/account/addresses[/:addressId]` | The signed-in customer       | Lists and removes saved addresses.                        |
-| `POST /storefront/account/addresses`                       | The signed-in customer       | Saves a named address, with the same checks.              |
-| `PATCH /storefront/account/addresses/:addressId`           | The signed-in customer       | Changes some fields; the whole address is checked again.  |
-| `POST /admin/customers/:customerId/address-book`           | Staff with `customer.update` | Adds an address to a customer, with the same checks.      |
-| `PUT /admin/customers/:customerId/address-book/:addressId` | Staff with `customer.update` | Replaces one, unless that customer was saved since.       |
-| `POST /admin/customers/:customerId/addresses`              | Staff with `customer.update` | Adds an address to a customer, with the same checks.      |
-| `PATCH /admin/customers/:customerId/addresses/:addressId`  | Staff with `customer.update` | Changes some fields; the whole address is checked again.  |
-| `DELETE /admin/customers/:customerId/addresses/:addressId` | Staff with `customer.update` | Removes one of a customer's addresses.                    |
+| Route                                                      | Who                                                | What                                                                                    |
+| ---------------------------------------------------------- | -------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| `POST /storefront/account/address-book`                    | The signed-in customer                             | Saves a named address (`label`, `isDefault`).                                           |
+| `PUT /storefront/account/address-book/:addressId`          | The signed-in customer                             | Replaces every field of one saved address, checked again.                               |
+| `GET`, `DELETE /storefront/account/addresses[/:addressId]` | The signed-in customer                             | Lists and removes saved addresses.                                                      |
+| `POST /storefront/account/addresses`                       | The signed-in customer                             | Saves a named address, with the same checks.                                            |
+| `PATCH /storefront/account/addresses/:addressId`           | The signed-in customer                             | Changes some fields; the whole address is checked again.                                |
+| `POST /admin/customers`                                    | Staff with `customer.create` and `customer.update` | Adds a customer with the addresses typed (`addresses`): all of it is saved, or nothing. |
+| `POST /admin/customers/:customerId/address-book`           | Staff with `customer.update`                       | Adds an address to a customer, with the same checks.                                    |
+| `PUT /admin/customers/:customerId/address-book/:addressId` | Staff with `customer.update`                       | Replaces one, unless that customer was saved since.                                     |
+| `POST /admin/customers/:customerId/addresses`              | Staff with `customer.update`                       | Adds an address to a customer, with the same checks.                                    |
+| `PATCH /admin/customers/:customerId/addresses/:addressId`  | Staff with `customer.update`                       | Changes some fields; the whole address is checked again.                                |
+| `DELETE /admin/customers/:customerId/addresses/:addressId` | Staff with `customer.update`                       | Removes one of a customer's addresses.                                                  |
 
 There is no customer id in the shop routes: the session names the account, so a caller cannot reach another customer's addresses.
 

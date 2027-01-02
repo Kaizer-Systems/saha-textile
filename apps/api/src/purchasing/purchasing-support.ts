@@ -363,6 +363,17 @@ export class PurchasingSupport {
 		return this.transactions.withTransaction(work);
 	}
 
+	/** A document saved over the version that was read, and its line in the edit log: one step, so neither is there alone. */
+	savedWithLine(save: (context: TransactionContext) => Promise<number>, line: AuditInput): Promise<number> {
+		return this.guardStale(() =>
+			this.inTransaction(async (context) => {
+				const version = await save(context);
+				await this.record(line, context);
+				return version;
+			}),
+		);
+	}
+
 	/** The step that adds a record, once for one opening of the form it came from (`addingOnce`). */
 	adding<T>(
 		kind: OnceKind,

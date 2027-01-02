@@ -1,9 +1,8 @@
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { AdminUserModel, getMongoose, SYSTEM_ROLE_IDS } from '@saha-textile/adapters-db-mongo';
-import type { AdminUserLocations, BellLine, EveryPlace } from '@saha-textile/contracts';
+import type { BellLine, EveryPlace } from '@saha-textile/contracts';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
-import { refuseOlderCopy } from '../src/common/coded-refusal';
 import { addStaff, canRun, OWNER_ID, shutDown } from './accuracy/boot';
 import { ask, copiesOn, GUEST, signIn, type SignedIn } from './accuracy/over-http';
 
@@ -30,7 +29,7 @@ describe.skipIf(!canRun())('what was read in the bell, over HTTP', { timeout: 90
 	/** The account as it is stored, without what was read in the bell. */
 	const account = async () => {
 		const { bellRead: _, ...rest } = (await AdminUserModel.findById(RINA).lean<Record<string, unknown>>()) ?? {};
-		return rest as { updatedAt: Date };
+		return rest;
 	};
 
 	beforeAll(async () => {
@@ -97,26 +96,25 @@ describe.skipIf(!canRun())('what was read in the bell, over HTTP', { timeout: 90
 
 		const now = { page: await page(), account: await account() };
 		expect(now).toEqual(opened);
-		// A save that names the copy its form was filled from is refused by this day alone, and it is the same.
-		expect(() =>
-			refuseOlderCopy(opened.account.updatedAt.toISOString(), now.account.updatedAt.toISOString()),
-		).not.toThrow();
-		const role = { url: `/admin/users/${RINA}/role`, body: { roleId: SYSTEM_ROLE_IDS.staff } };
-		const { updatedAt: expectedUpdatedAt } = opened.page[1]?.body as AdminUserLocations;
-		const places = (everyPlace: EveryPlace) => ({
-			url: `/admin/locations/users/${RINA}`,
-			body: { worksAt: [], everyPlace, expectedUpdatedAt },
-		});
-		const save = (sent: { url: string; body: unknown }) =>
-			ask(on(0), owner as SignedIn, { method: 'PUT', ...sent });
-		expect((await save(role)).status).toBe(200);
-		expect((await save(places('look'))).status).toBe(200);
+		// Edit user's Save names both copies its form was filled from: the account's own and the locations'.
+		const [person, places] = opened.page.map(({ body }) => body as { updatedAt: string | null });
+		const save = (everyPlace: EveryPlace) =>
+			ask(on(0), owner as SignedIn, {
+				method: 'PUT',
+				url: `/admin/users/${RINA}`,
+				body: {
+					expectedUpdatedAt: person?.updatedAt,
+					roleId: SYSTEM_ROLE_IDS.staff,
+					places: { worksAt: [], everyPlace, expectedUpdatedAt: places?.updatedAt },
+				},
+			});
+		expect((await save('look')).status).toBe(200);
 		expect((await page()).map(({ body }) => body)).toMatchObject([
 			{ roles: [{ roleId: SYSTEM_ROLE_IDS.staff }] },
 			{ everyPlace: 'look' },
 		]);
-		// Somebody else's save does make the opened page an older copy.
-		expect(await save(places('none'))).toMatchObject({ status: 409, refusal: { code: 'stale_revision' } });
+		// That save, unlike a mark, does make the opened page an older copy.
+		expect(await save('none')).toMatchObject({ status: 409, refusal: { code: 'stale_revision' } });
 		// New rights end Rina's open session; signed in again, the bell still knows what they read.
 		expect(await reads()).toMatchObject({ status: 401, body: { error: { reason: 'permissions_changed' } } });
 		rina = await signIn(on(0), RINA);

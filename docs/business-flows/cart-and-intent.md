@@ -76,6 +76,8 @@ A set (bundle) is a line whose chosen pieces, free items and extras show beneath
 
 A gift card is a line of its own every time, one card a line, because each card goes to its own person. The API checks and prices it by the gift card rules (the sale is on, the design is live, the amount is in whole hundreds within the range), refuses an incomplete choice with `gift_card_line_invalid` and a quantity other than one with `gift_card_one_per_line`, and shows the line as `unavailable` once its design or the sale stops. A gift card line is changed by removing it and choosing again on the gift card page. See [Gift cards](/business-flows/gift-cards).
 
+A change the API refuses leaves the cart as it was, and the notice says what to do about it, in the shopper's language: lower the number (`too_many_pieces`, with the most a line holds), choose the cut again (`below_shortest_cut`, with the shortest one), or open the product and choose a size, an option, the free item, the measurements or the set's pieces again. It names the product where the refusal does (`params.name`). The words are found by the code, in `apps/storefront/src/app/shared/util/said-refusals.ts`; a failure with no reason keeps "Your cart could not be updated. Please try again."
+
 A priced line names the running sale event that set its price (`sale`), and a set's piece the sale that lowered its share; the order line keeps that name when the order is placed. No sale, no name.
 
 A line of a made-to-order product reads `madeToOrder` in the priced cart, from the product's own switch each time the cart is priced; checkout marks the order line with it.

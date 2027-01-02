@@ -135,7 +135,7 @@ Repeated templates track stable entity ids. Presentation-only lists with no uniq
 
 ## Errors: screen-owned refusals versus toasts
 
-`GlobalErrorHandlerInterceptor` shows a toast for unexpected failures, but not for a domain refusal. A domain refusal is an API error whose issues all have `path: ['request']` and a stable `code`, such as `otp_invalid`, `signup_identifier_taken` or `last_credential`. `isDomainRefusal` from `@saha-textile/http-transport` recognises it. The screen that made the request shows the code as a translated sentence beside the control. Field validation issues and transport failures keep their toast.
+`GlobalErrorHandlerInterceptor` shows a toast for unexpected failures, but not for a domain refusal. A domain refusal is an API error whose issues all have `path: ['request']` and a stable `code`, such as `otp_invalid`, `signup_identifier_taken` or `last_credential`. `isDomainRefusal` from `@saha-textile/http-transport` recognises it. Every other refusal is looked up in `shared/util/said-refusals.ts` first (`saidRefusal`): a code with words of its own is said by them, in the toast, the cart's notice, the address pop-up and the checkout alike, and a code without keeps the general message. The screen that made the request shows the code as a translated sentence beside the control. Field validation issues and transport failures keep their toast.
 
 ## Cache ownership rules
 

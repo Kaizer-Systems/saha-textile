@@ -347,7 +347,7 @@ describe.skipIf(!canRun())('a save of the Media page is whole, and there once', 
 		[
 			'a new web file name on a photo without versions',
 			'media.asset.text.update',
-			() => file('med_1', { versions: [] }),
+			() => file('med_1', { versions: [], derivatives: [] }),
 			() => media.updateText(ACTOR, 'med_1', banarasi),
 		],
 		[

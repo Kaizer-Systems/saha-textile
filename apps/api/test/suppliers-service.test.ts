@@ -99,7 +99,12 @@ function setup(options: { hasDocuments?: boolean; home?: string | null } = {}) {
 			supplier('sup_nogst', { gstin: null }),
 			supplier('sup_self', { gstin: SAME_PAN }),
 		],
-		save: vi.fn(async (s: unknown) => void saved.push(s)),
+		// As the store does: a save over another revision than the one that stands is refused.
+		save: vi.fn(async (s: { id: string }, _context?: unknown, revision = 0): Promise<void> => {
+			const stands = (await repo.findById.mock.results.at(-1)?.value) as { revision?: number } | undefined;
+			if ((stands?.revision ?? 0) !== revision) throw new StaleRevisionError('supplier', s.id);
+			saved.push(s);
+		}),
 		hasDocuments: async () => options.hasDocuments ?? false,
 		softDelete: vi.fn(async () => undefined),
 	};

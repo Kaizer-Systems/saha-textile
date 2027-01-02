@@ -6,6 +6,7 @@ import { DocumentFormatsService } from '../documents/document-formats.service';
 import { openingStockData, stockCountData } from '../documents/record-prints';
 import { OPENING_STOCK_REPOSITORY, STOCK_READ_REPOSITORY } from '../infra/tokens';
 import { canSeeCost, missing } from './purchasing-support';
+import { openingItemOf } from './opening-stock.service';
 import { StockCountsService } from './stock-counts.service';
 
 const fileName = (kind: string, number: string) => `${kind}-${number.replace(/[^A-Za-z0-9-]+/g, '-')}.pdf`;
@@ -40,16 +41,14 @@ export class StockPrints {
 	async openingStock(id: string, principal: AuthenticatedPrincipal | undefined) {
 		const load = (await this.loads.list()).find((row) => row.id === id);
 		if (!load) throw missing('Opening stock');
-		const facts = await this.stock.bySku(load.rows.map((row) => row.sku));
+		// The items as the load kept them; a load from before it kept them says what they are called today.
+		const items = new Map(load.rows.flatMap(({ sku, item }) => (item ? [[sku, item] as const] : [])));
+		const today = await this.stock.bySku(load.rows.flatMap(({ sku, item }) => (item ? [] : [sku])));
+		for (const [sku, fact] of today) items.set(sku, openingItemOf(fact));
 		const titles = new Map(
-			[...facts].map(([sku, fact]) => [
+			[...items].map(([sku, { title, optionsLabel, soldBy }]) => [
 				sku,
-				{
-					title: [fact.title['en'] ?? Object.values(fact.title)[0] ?? sku, fact.optionsLabel]
-						.filter(Boolean)
-						.join(' · '),
-					soldBy: fact.soldBy,
-				},
+				{ title: [title, optionsLabel].filter(Boolean).join(' · '), soldBy },
 			]),
 		);
 		const seller = await this.formats.sellerOf({

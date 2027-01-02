@@ -226,6 +226,11 @@ export const COPIED_VALUES: Readonly<Record<string, CopiedValue>> = {
 	'purchaseOrders.shopSnapshot': asIssued('shopDetails', `${API}/purchasing/purchase-orders.service.ts`),
 	'purchaseOrders.supplierName': asIssued('suppliers.legalName', `${API}/purchasing/purchase-orders.service.ts`),
 	'purchaseOrders.supplierOnPaper': asIssued('suppliers', `${API}/purchasing/purchase-orders.service.ts`),
+	// Its rows' `item`: what the posted paper calls each of them.
+	openingStocks: asIssued(
+		'products.title, productVariants.optionSelections, products.soldBy',
+		`${API}/purchasing/opening-stock.service.ts`,
+	),
 	'purchaseInvoices.lines': asIssued(
 		'products.title, productVariants.sku',
 		`${API}/purchasing/purchase-entry-builder.ts`,

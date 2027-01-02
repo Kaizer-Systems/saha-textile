@@ -681,6 +681,8 @@ It also never starts for a product's first stock (no units received before) or f
 - **A closed or signed-off first year** takes no more opening stock. Month locks don't stop a load. A load posted while the year is being closed is counted in what the close checked, or is refused.
 - **Loads keyed before loads had a day of their own** stand on their keying day until a person runs the [opening stock release step](../deployment/release-steps.md#opening-stocks-day).
 
+**Its paper** names each item as it was when the load was posted: the title, the options and the unit are kept on the load's rows (`rows.item`), so a product renamed or sold by another unit later changes no posted paper. A load from before they were kept prints what its items are called today.
+
 Posting moves stock only: it makes no voucher. The load is placed at the default stock location, on its cost layers and its moves alike. Layers and moves saved with no location are placed at the default stock location by migration 0023 and again by the first stock move after every API start (`LocationStockMovement`, `placeUnlocatedStock`), so none stays unplaced.
 
 **Opening stock in the books.** The load's pieces and cost layers come from this page; their value reaches the books only through the opening balances (Accounts › Bring your books in), keyed apart. `GET /admin/opening-stock/books` (`stock.opening` and `stock.cost`) ties the two: every posted load at cost against Stock in hand (every ledger under the Stock-in-hand group) at the end of the day before the books start (`booksStartOn`), with the difference and whether they agree to the paisa. Without a start day nothing is compared.

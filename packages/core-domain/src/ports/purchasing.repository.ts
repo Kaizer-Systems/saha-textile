@@ -412,6 +412,13 @@ export interface CountedLine {
 	line: StockCountLine;
 }
 
+/** What an opening-stock paper says of an item: its title, its options and the unit it is counted in. */
+export interface OpeningStockItem {
+	title: string;
+	optionsLabel: string;
+	soldBy: 'piece' | 'metre';
+}
+
 /** One posted opening-stock load (o01): every row with its cost, kept for audit. */
 export interface OpeningStockRecord {
 	id: string;
@@ -436,6 +443,11 @@ export interface OpeningStockRecord {
 		receivedOn: string | null;
 		layerId: string;
 		note: string;
+		/**
+		 * Copied value, kept as issued on purpose: written with the load in its own step, so a product renamed or sold by
+		 * another unit later changes no posted paper. Absent on a load from before it was kept, which prints today's.
+		 */
+		item?: OpeningStockItem;
 	}>;
 	totalUnits: number;
 	totalValueINR: number;

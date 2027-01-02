@@ -27,12 +27,17 @@ const load = {
 const prints = (loads: unknown[] = [load]) =>
 	new StockPrints(
 		{
-			bySku: async () =>
-				new Map([
-					['SAR-1', { title: { en: 'Baluchari' }, optionsLabel: 'maroon', soldBy: 'piece' }],
-					['SAR-2', { title: { bn: 'বালুচরী' }, optionsLabel: '', soldBy: 'piece' }],
-					['SAR-3', { title: {}, optionsLabel: '', soldBy: 'metre' }],
-				]),
+			bySku: async (skus: string[]) =>
+				new Map(
+					[
+						[
+							'SAR-1',
+							{ sku: 'SAR-1', title: { en: 'Baluchari' }, optionsLabel: 'maroon', soldBy: 'piece' },
+						],
+						['SAR-2', { sku: 'SAR-2', title: { bn: 'বালুচরী' }, optionsLabel: '', soldBy: 'piece' }],
+						['SAR-3', { sku: 'SAR-3', title: {}, optionsLabel: '', soldBy: 'metre' }],
+					].filter(([sku]) => skus.includes(sku as string)) as never,
+				),
 		} as never,
 		{ list: async () => loads } as never,
 		{ get: async () => count } as never,
@@ -86,6 +91,18 @@ describe('stock prints', () => {
 		);
 		await prints().openingStock('os_1', undefined);
 		expect(vi.mocked(openingStockData).mock.lastCall?.[2]).toBe(false);
+	});
+
+	it('names an item as the load kept it, and asks today only for one from before it was kept', async () => {
+		const item = { title: 'Baluchari, as it was', optionsLabel: 'red', soldBy: 'metre' };
+		const kept = { ...load, rows: [{ sku: 'SAR-1', item }, { sku: 'SAR-2' }] };
+		await prints([kept]).openingStock('os_1', undefined);
+		expect(vi.mocked(openingStockData).mock.lastCall?.[1]).toEqual(
+			new Map([
+				['SAR-1', { title: 'Baluchari, as it was · red', soldBy: 'metre' }],
+				['SAR-2', { title: 'বালুচরী', soldBy: 'piece' }],
+			]),
+		);
 	});
 
 	it('says a load it can’t find is missing', async () => {

@@ -23,6 +23,7 @@ import type {
 } from '@saha-textile/core-domain';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { AccountsTemplatesService } from '../src/accounts-templates/accounts-templates.service';
 import { AuditLogsService } from '../src/admin/audit-logs.service';
 import { CompanyService } from '../src/company/company.service';
 import { DocumentFormatsService } from '../src/documents/document-formats.service';
@@ -35,9 +36,10 @@ import {
 	NUMBER_ALLOCATOR,
 	TRANSACTION_MANAGER,
 } from '../src/infra/tokens';
+import { CompanyWithBooksService } from '../src/ledger/company-with-books';
 import { LocationsService } from '../src/locations/locations.service';
 import { DocumentNumbersService } from '../src/orders-setup/document-numbers.service';
-import { bootOn, canRun, gstin, OWNER_ID, refusal, service, shutDown } from './accuracy/boot';
+import { bootOn, canRun, gstin, OWNER_ID, owner, refusal, service, shutDown } from './accuracy/boot';
 import { meanwhile } from './accuracy/meanwhile';
 
 /**
@@ -76,16 +78,18 @@ describe.skipIf(!canRun())('a detail that papers carry', { timeout: 60_000 }, ()
 	});
 	afterAll(() => shutDown(undefined));
 
+	const named = (legalName: string) =>
+		CompanyProfileWrite.parse({
+			kind: 'proprietorship',
+			legalName,
+			tradeName: 'Saha Textile',
+			pan: PAN,
+			booksStartOn: '2026-04-01',
+			proprietor: { name: 'Rina Das', pan: PAN, openingCapitalINR: 0 },
+		});
 	const saveName = async (legalName: string, change: object | null, readAt?: string | null) =>
 		company().saveProfile(
-			CompanyProfileWrite.parse({
-				kind: 'proprietorship',
-				legalName,
-				tradeName: 'Saha Textile',
-				pan: PAN,
-				booksStartOn: '2026-04-01',
-				proprietor: { name: 'Rina Das', pan: PAN, openingCapitalINR: 0 },
-			}),
+			named(legalName),
 			OWNER_ID,
 			true,
 			readAt === undefined ? (await company().profile()).updatedAt : readAt,
@@ -153,6 +157,24 @@ describe.skipIf(!canRun())('a detail that papers carry', { timeout: 60_000 }, ()
 		});
 		expect((await printed('INV-1', '2026-12-01T06:00:00.000Z')).name).toBe(OLD);
 		expect((await printed('INV-2', '2026-12-20T07:00:00.000Z')).name).toBe(NEW);
+	});
+
+	it('asks as well when the company is saved with its books, which are set up once it is answered', async () => {
+		await issue('INV-1');
+		at('2026-12-20T06:00:00.000Z');
+		const { updatedAt: expectedUpdatedAt } = await company().profile();
+		const withBooks = (change?: object) =>
+			service(app, CompanyWithBooksService).save(
+				{ profile: named(NEW), expectedUpdatedAt, ...(change ? { change: DetailChange.parse(change) } : {}) },
+				owner,
+			);
+		const setUp = () => service(app, AccountsTemplatesService).booksSetUp();
+		expect(await refusal(withBooks())).toBe('detail_change_needed');
+		expect([(await company().profile()).legalName, await setUp()]).toEqual([OLD, false]);
+		const saved = await withBooks({ kind: 'day', on: '2026-12-20' });
+		expect(saved).toMatchObject({ legalName: NEW, names: [{ legalName: OLD }, { legalName: NEW }] });
+		expect([await company().profile(), await setUp()]).toEqual([saved, true]);
+		expect((await printed('INV-1', '2026-12-01T06:00:00.000Z')).name).toBe(OLD);
 	});
 
 	it('is saved once when Save is pressed twice at the same moment', async () => {

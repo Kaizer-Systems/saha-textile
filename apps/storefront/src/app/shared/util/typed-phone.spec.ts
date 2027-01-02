@@ -47,11 +47,13 @@ describe('typedPhone', () => {
 });
 
 describe('typedPhoneValidator', () => {
-	const form = (code: string | null, phone: string) =>
-		new FormGroup({
-			country_code: new FormControl(code),
-			phone: new FormControl(phone, [Validators.required, typedPhoneValidator]),
-		}).controls.phone.errors;
+	/** What is wrong with the box once something is typed in it, beside its picker. */
+	const form = (code: string | null, phone: string) => {
+		const box = new FormControl('', [Validators.required, typedPhoneValidator]);
+		new FormGroup({ country_code: new FormControl(code), phone: box });
+		box.setValue(phone);
+		return box.errors;
+	};
 
 	it('leaves an empty box to the rule that asks for one, and passes a number it can read', () => {
 		expect(form('91', '')).toEqual({ required: true });

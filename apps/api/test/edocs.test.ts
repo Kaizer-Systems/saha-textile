@@ -213,7 +213,20 @@ describe('e-invoice and e-way bill settings (addendum 2)', () => {
 			gstin: GSTIN,
 			keysAvailable: true,
 			settings: { eInvoicePath: 'manual', eWayBillPath: 'manual', eWayBillThresholdINR: 50_000 },
+			eInvoiceLimit: { limitINR: 50_000_000, since: '2017-18' },
 		});
+	});
+
+	it('names no turnover limit where no rule gives one', async () => {
+		const shop = { get: async () => null };
+		const bare = new EDocsService(
+			{} as never,
+			{ available: true } as never,
+			shop as never,
+			{} as never,
+			{} as never,
+		);
+		expect(await bare.view()).toEqual({ gstin: null, settings: null, eInvoiceLimit: null, keysAvailable: true });
 	});
 
 	it('refuses an automatic path until its keys pass Test (AE1), then switches it on', async () => {
@@ -436,6 +449,9 @@ describe('e-invoice and e-way bill settings (addendum 2)', () => {
 			applies: true,
 			reportWithinDays: null,
 			turnoverConfirmed: true,
+			limitINR: 50_000_000,
+			since: '2017-18',
+			missingYears: [],
 		});
 		// No rule data or company to read, or no profile saved yet: the law can't be read as applying.
 		const unread = new EDocsService({} as never, {} as never, {} as never, {} as never, {} as never);
@@ -443,6 +459,9 @@ describe('e-invoice and e-way bill settings (addendum 2)', () => {
 			applies: false,
 			reportWithinDays: null,
 			turnoverConfirmed: false,
+			limitINR: null,
+			since: null,
+			missingYears: [],
 		});
 		const noProfile = new EDocsService(
 			{} as never,

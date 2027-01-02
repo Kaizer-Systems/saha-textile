@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import type { Employee, PayrollRow, PayrollRun } from '@saha-textile/contracts';
-import { TDS_DUE_DATES } from '@saha-textile/core-domain';
+import { TDS_DUE_DATES, TDS_FORM_SET, TDS_FORMS } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { BUILT_IN_PAYROLL_RULES, rulesOf } from '../src/payroll/payroll-rules.service';
@@ -142,6 +142,7 @@ function build(
 		shop?: unknown;
 		insertFails?: unknown;
 		dueRules?: unknown[];
+		forms?: unknown[];
 		noRules?: boolean;
 		rules?: ReturnType<typeof rulesOf>;
 	} = {},
@@ -185,7 +186,14 @@ function build(
 		advances as never,
 		formats as never,
 		null,
-		options.noRules ? null : ({ ruleSetEntries: async () => options.dueRules ?? TDS_DUE_DATES.entries } as never),
+		options.noRules
+			? null
+			: ({
+					ruleSetEntries: async (set: string) =>
+						set === TDS_FORM_SET
+							? (options.forms ?? TDS_FORMS.entries)
+							: (options.dueRules ?? TDS_DUE_DATES.entries),
+				} as never),
 		null,
 		dateRulesOver(),
 	);
@@ -438,7 +446,7 @@ describe('the statutory returns (S7)', () => {
 		expect(pick('tds', '2026-07')).not.toHaveProperty('paidOn');
 	});
 
-	it('refuses the 24Q rows without the TDS due-date rules, or when a quarter’s last month has no return day (owner lock)', async () => {
+	it('refuses the salary TDS rows without the TDS due-date rules, or when a quarter’s last month has no return day (owner lock)', async () => {
 		const at = new Date('2027-01-15T06:00:00.000Z');
 		const message = (e: unknown) => (e as { response: { message: string } }).response.message;
 		// An older composition with no rule sets at all.
@@ -454,7 +462,7 @@ describe('the statutory returns (S7)', () => {
 		);
 	});
 
-	it('lists no 24Q and reads no rules while no payroll is posted', async () => {
+	it('lists no salary TDS return and reads no rules while no payroll is posted', async () => {
 		expect(await build({ runs: [], noRules: true }).service.returns(new Date('2027-01-15T06:00:00.000Z'))).toEqual(
 			[],
 		);
@@ -466,6 +474,10 @@ describe('the statutory returns (S7)', () => {
 		expect(returns.find((r) => r.kind === 'tds' && r.period === '2026-10')?.status).toBe('ready');
 		const before = await build().service.returns(new Date('2026-12-31T06:00:00.000Z'));
 		expect(before.find((r) => r.kind === 'tds' && r.period === '2026-10')?.status).toBe('later');
+		// It carries the name its rules give it for the quarter, and none where they give none.
+		expect(before.filter((r) => r.form).map((r) => [r.kind, r.form])).toEqual([['tds', '138']]);
+		const unnamed = await build({ forms: [] }).service.returns(new Date('2026-12-31T06:00:00.000Z'));
+		expect(unnamed.find((r) => r.kind === 'tds')).not.toHaveProperty('form');
 		expect((await build().service.returns()).length).toBeGreaterThan(0);
 	});
 });
@@ -473,7 +485,11 @@ describe('the statutory returns (S7)', () => {
 describe('the portal files (S7)', () => {
 	it('writes the quarter’s TDS statement from the posted months, in month order', async () => {
 		const file = await build().service.file('tds', '2026-11');
-		expect(file.fileName).toBe('24Q-2026-10-to-2026-12.csv');
+		expect(file.fileName).toBe('Form-138-2026-10-to-2026-12.csv');
+		// No name in the rules: the file says what it is.
+		expect((await build({ forms: [] }).service.file('tds', '2026-11')).fileName).toBe(
+			'Salary-TDS-2026-10-to-2026-12.csv',
+		);
 		expect(file.text.split('\n')).toEqual([
 			'PAN,Employee,Month,Paid on,Salary paid,TDS deducted',
 			',Priya,2026-11,2026-12-01,17400,50',

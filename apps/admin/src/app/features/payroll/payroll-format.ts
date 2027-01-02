@@ -42,6 +42,15 @@ export function periodLabel(r: Pick<StatutoryReturn, 'period' | 'periodTo'>, lan
 		: `${monthLabel(r.period, lang)} – ${monthLabel(r.periodTo, lang)}`;
 }
 
+/** A return's name, with the form the law names it by for its period when it has one: "TDS on salary · Form 138". */
+export function returnName(
+	r: { kind: string; form?: string | undefined },
+	transloco: Pick<TranslocoService, 'translate'>,
+): string {
+	const name = transloco.translate(`payroll_return_${r.kind}`);
+	return r.form ? `${name} · ${transloco.translate('tds_form', { form: r.form })}` : name;
+}
+
 /**
  * Why a payroll step was refused, in words, with the figures the answer names: an amount in rupees, a month by name. A
  * day the date rules refuse is said as every other date is, with the days that would work, and a refusal of the books

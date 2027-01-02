@@ -27,6 +27,7 @@ import {
 	RECORDS_KEPT_SETS,
 	recordsKeptFrom,
 	type TransactionManagerPort,
+	turnoverTotals,
 } from '@saha-textile/core-domain';
 
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
@@ -94,10 +95,7 @@ export class DateRulesSettingsService {
 				entries,
 				today,
 				profile?.booksStartOn ?? (await this.books.booksStart()).proposed,
-				(profile?.yearTurnovers ?? []).map(({ financialYear, businessINR, professionINR }) => ({
-					financialYear,
-					turnoverINR: businessINR + professionINR,
-				})),
+				turnoverTotals(profile),
 			),
 			updatedByName: (updatedBy && (await adminNames(this.admins, [updatedBy])).get(updatedBy)) || null,
 		};

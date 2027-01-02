@@ -24,6 +24,8 @@ import type { Observable } from 'rxjs';
 export interface EDocSettingsView {
 	gstin: string | null;
 	settings: EDocSettings | null;
+	/** The turnover above which e-invoices are asked for today and the first year that counts (RS-LIMITS, RS-YEARS). */
+	eInvoiceLimit: { limitINR: number; since: string } | null;
 	keysAvailable: boolean;
 }
 

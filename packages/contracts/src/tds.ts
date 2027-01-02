@@ -262,6 +262,8 @@ export const TdsQuarter = z.object({
 	from: IsoDate,
 	to: IsoDate,
 	current: z.boolean(),
+	/** The period's return as the law names it for those days ("26Q", "140": RS-TDS-FORMS); null where no entry does. */
+	form: z.string().nullable(),
 });
 export type TdsQuarter = z.infer<typeof TdsQuarter>;
 

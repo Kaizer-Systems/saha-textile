@@ -241,7 +241,7 @@ The row keeps the working the month used (`tax`): the regime, the year's salary,
 
 Posting a run credits the month's TDS to TDS payable: each payslip's TDS line and any **Tax adjustment** added to it ([a tax adjustment is income tax](./payroll-runs-and-payslips.md#editing-payslips)). The money is paid by challan on Accounts › TDS payable, which lists the posted runs' salary TDS beside the other deductions ([TDS payable and challans](../accounts/tds.md#tds-payable-and-challans)).
 
-The return of TDS on salary (24Q) is one per return period. The periods and the return's due day come from the TDS due-date rules (`RS-TDS-DUE`, its `TDS-RETURN` entries; see [Tax rule sets](../accounts/tax-rule-sets.md#rs-tds-due-tds-and-tan-due-dates)), read for the period's last month; with the rule set not installed, the returns list is refused with `tds_due_dates_not_installed`. A period's return is **Ready** once its last month is over. Its file (`24Q-<from>-to-<to>.csv`) lists, per person and month with TDS: PAN, Employee, Month, Paid on, Salary paid (with a bonus paid in the month) and TDS deducted.
+The return of TDS on salary is one per return period. What it is called follows the law in force for the period's last day (`RS-TDS-FORMS`): Form 138 from April 2026, Form 24Q before; the list shows it beside the return's name. The periods and the return's due day come from the TDS due-date rules (`RS-TDS-DUE`, its `TDS-RETURN` entries; see [Tax rule sets](../accounts/tax-rule-sets.md#rs-tds-due-tds-and-tan-due-dates)), read for the period's last month; with the rule set not installed, the returns list is refused with `tds_due_dates_not_installed`. A period's return is **Ready** once its last month is over. Its file (`Form-<form>-<from>-to-<to>.csv`) lists, per person and month with TDS: PAN, Employee, Month, Paid on, Salary paid (with a bonus paid in the month) and TDS deducted.
 
 ## Form 16 Part B
 
@@ -255,7 +255,7 @@ The return of TDS on salary (24Q) is one per return period. The periods and the 
 - the TDS of each return period of the year, and an earlier employer's;
 - what is still payable, or was deducted above the tax.
 
-It is worked from the payroll as posted and the pay brought in from before the books start: every month's actual pay, and the year's tax as the last month's run works it. Part B names the deductor's TAN, so it is refused while the company has none (`form16_tan_missing`); a year whose last month is not posted is refused with `form16_not_ready` (404). Part A comes from the TRACES portal once the 24Q is filed; the two are given to the employee together.
+It is worked from the payroll as posted and the pay brought in from before the books start: every month's actual pay, and the year's tax as the last month's run works it. Part B names the deductor's TAN, so it is refused while the company has none (`form16_tan_missing`); a year whose last month is not posted is refused with `form16_not_ready` (404). Part A comes from the TRACES portal once the quarter's TDS return is filed; the two are given to the employee together.
 
 ## The returns
 
@@ -267,7 +267,7 @@ Payroll › Statutory returns lists every return that follows from a posted or p
 | ESI contribution (`esi`)    | Month           | Both ESI shares                                     | ESIC upload   |
 | Professional tax (`pt`)     | Month and State | The professional tax of the State's people          | Return data   |
 | Labour welfare fund (`lwf`) | Month and State | Both welfare fund shares of the State's people      | Return data   |
-| TDS on salary, 24Q (`tds`)  | Return period   | The TDS of the period's runs                        | FVU data      |
+| TDS on salary (`tds`)       | Return period   | The TDS of the period's runs                        | FVU data      |
 
 A monthly return with nothing to pay is left out. Each row shows what it is for, its due day, the amount, a link that downloads its file (`GET /admin/payroll/statutory/:kind/:period/file`, with `?state=` for a State's return) and its status:
 
@@ -285,7 +285,7 @@ A monthly return with nothing to pay is left out. Each row shows what it is for,
 | ESI                 | The rules' ESI due day of the following month    | The 15th          |
 | Professional tax    | The State set's due day of the following month   | West Bengal: 21st |
 | Labour welfare fund | The State set's due day of the following month   | West Bengal: 15th |
-| TDS on salary (24Q) | The day `RS-TDS-DUE` gives for the return period |                   |
+| TDS on salary       | The day `RS-TDS-DUE` gives for the return period |                   |
 
 A due day that the following month does not have falls on that month's last day.
 
@@ -372,7 +372,7 @@ Records: `statutoryFilings` (one per return marked filed, with the State for pro
 ## Limitations
 
 - The statutory dues list (`GET /admin/accounts/statutory-dues`) is shown on Accounts › Reports › Statutory dues, not on a payroll page.
-- The salary TDS file is the return's data as CSV, for the person who prepares the 24Q in the tax department's utility. It is not the utility's own file.
+- The salary TDS file is the return's data as CSV, for the person who prepares the return in the tax department's utility. It is not the utility's own file.
 - Gratuity is provided, not paid: no route pays a leaver's gratuity or uses up the provision.
 - The form number printed on Form 16 Part B under the Income-tax Rules 2026 is not confirmed with the company's chartered accountant.
 - The returns list reads every posted run each time; it has no paging.

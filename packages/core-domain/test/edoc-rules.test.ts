@@ -171,12 +171,36 @@ describe('what the law asks of e-invoices on a day (owner lock: PAN turnover aga
 			applies: true,
 			reportWithinDays: null,
 			turnoverConfirmed: true,
+			limitINR: 5 * crore,
+			since: '2017-18',
+			missingYears: [],
 		});
 		// The same ₹8 crore was below the ₹10 crore limit in force on 15 July 2023.
 		expect(duty('2023-07-15', [{ financialYear: '2022-23', turnoverINR: 8 * crore }]).applies).toBe(false);
 		// Only years before the day's year count; none confirmed: the law can't be read as applying.
 		expect(duty('2024-06-01', [{ financialYear: '2024-25', turnoverINR: 80 * crore }]).applies).toBe(false);
-		expect(duty('2024-06-01', [])).toEqual({ applies: false, reportWithinDays: null, turnoverConfirmed: false });
+		expect(duty('2024-06-01', [])).toMatchObject({
+			applies: false,
+			reportWithinDays: null,
+			turnoverConfirmed: false,
+		});
+	});
+
+	it('is known not to apply only once every year since GST began is confirmed (SA-02)', () => {
+		const years = ['2017-18', '2018-19', '2019-20', '2020-21', '2021-22', '2022-23'];
+		const under = (labels: string[]) => labels.map((financialYear) => ({ financialYear, turnoverINR: crore }));
+		const asked = (labels: string[], day = '2023-09-01') => duty(day, under(labels));
+		// None, one or some: the years nobody confirmed are named, oldest first, and nothing is asked for.
+		expect(asked([])).toMatchObject({ applies: false, turnoverConfirmed: false, missingYears: years });
+		expect(asked(['2022-23'])).toMatchObject({ applies: false, missingYears: years.slice(0, -1) });
+		expect(asked(['2022-23', '2018-19']).missingYears).toEqual(['2017-18', '2019-20', '2020-21', '2021-22']);
+		expect(asked(years)).toMatchObject({ applies: false, limitINR: 5 * crore, since: '2017-18', missingYears: [] });
+		// One above the limit settles it, whatever the others are.
+		const above = { financialYear: '2019-20', turnoverINR: 6 * crore };
+		expect(duty('2023-09-01', [above])).toMatchObject({ applies: true, missingYears: [] });
+		// Before the first limit nothing was asked of anybody, and in GST's first year none of its years is over.
+		expect(asked([], '2020-09-30')).toMatchObject({ applies: false, limitINR: null, missingYears: [] });
+		expect(asked([], '2018-03-31')).toMatchObject({ applies: false, since: null, missingYears: [] });
 	});
 
 	it('asks for reporting within the days in force when the turnover meets the 30-day limit of the day', () => {
@@ -227,6 +251,12 @@ describe('checks before sending', () => {
 		expect(eInvoiceProblems(sale(), { ...at, lawApplies: false, turnoverConfirmed: false })).toEqual([
 			'einvoice_turnover_unconfirmed',
 		]);
+		// Nor while some years are not confirmed and the others are all under the limit.
+		const some = { ...at, lawApplies: false, turnoverConfirmed: true };
+		expect(eInvoiceProblems(sale(), { ...some, missingYears: ['2017-18'] })).toEqual([
+			'einvoice_turnover_incomplete',
+		]);
+		expect(eInvoiceProblems(sale(), { ...some, missingYears: [] })).toEqual(['einvoice_not_enabled']);
 		// The portal enabled the GSTIN later than the document: the later governs.
 		expect(eInvoiceProblems(sale(), { ...at, enabledFrom: '2026-12-01' })).toContain('einvoice_not_enabled');
 		const b2c = { ...sale(), buyer: { ...sale().buyer, gstin: null } };

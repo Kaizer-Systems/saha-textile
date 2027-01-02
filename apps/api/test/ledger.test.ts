@@ -333,6 +333,7 @@ describe('general ledger (accounts brief Q, T, D10)', () => {
 				'RS-TDS',
 				'RS-TDS-CHALLANS',
 				'RS-TDS-DUE',
+				'RS-TDS-FORMS',
 				'RS-YEARS',
 				'CH-PVT',
 				'RP-SCH3-BS',

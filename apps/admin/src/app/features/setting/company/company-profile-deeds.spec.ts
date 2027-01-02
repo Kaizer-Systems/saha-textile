@@ -116,7 +116,15 @@ function setup(current: CompanyProfile | null, permissions = ['setting.index', '
 		profile: vi.fn(() => (current ? of(current) : NEVER)),
 		booksStart: vi.fn(() => of(start)),
 		turnover: () =>
-			of({ financialYear: '2025-26', readIn: '2026-27', record: null, years: [], rows: [], updatedAt: null }),
+			of({
+				financialYear: '2025-26',
+				readIn: '2026-27',
+				record: null,
+				years: [],
+				rows: [],
+				earlier: [],
+				updatedAt: null,
+			}),
 		saveProfile: vi.fn(() => of(current)),
 	};
 	const templates = {

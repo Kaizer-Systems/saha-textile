@@ -11,6 +11,7 @@ import {
 	RuleImpactAnswer,
 	TaxRuleEntry,
 	TaxRuleSetContent,
+	TemplateDraftWrite,
 	TemplatePublished,
 	TurnoverStatus,
 	YearTurnover,
@@ -54,10 +55,19 @@ describe('rule entries (F-01, MC-01)', () => {
 		expect(TaxRuleEntry.parse({ ...base, tds: { test: other, form: '26QC', tanNeeded: false } }).tds?.form).toBe(
 			'26QC',
 		);
-		expect(
-			TaxRuleEntry.safeParse({ ...base, tds: { test: { test: 'prev_year_turnover_above', limits: [] } } })
-				.success,
-		).toBe(false);
+		// A turnover test with no limit named is refused in the words of the rule editor: an entry needs its limit.
+		const noLimit = { test: { test: 'prev_year_turnover_above', limits: [] } };
+		const content = { kind: 'taxRules', list: 'tds', entries: [{ ...base, tds: noLimit }] };
+		const draft = {
+			content,
+			validFrom: '2027-01-02',
+			source: '',
+			notes: '',
+			expectedUpdatedAt: '2027-01-02T00:00:00.000Z',
+		};
+		expect(TemplateDraftWrite.safeParse(draft).error?.issues.map((issue) => issue.message)).toEqual([
+			'template_entry_limit',
+		]);
 		expect(TaxRuleEntry.safeParse({ ...base, tds: { deductors: ['trust'] } }).success).toBe(false);
 	});
 
@@ -137,7 +147,10 @@ describe('company records (MC-01, DT-03)', () => {
 			note: '',
 			expectedUpdatedAt: null,
 		});
+		const eInvoice = { needed: false, limitINR: 50_000_000, since: '2017-18', missingYears: ['2017-18'] };
 		const status = TurnoverStatus.parse({
+			eInvoice,
+			earlier: ['2024-25'],
 			financialYear: '2025-26',
 			record: null,
 			years: [],
@@ -146,6 +159,7 @@ describe('company records (MC-01, DT-03)', () => {
 			updatedAt: null,
 		});
 		expect([status.record, status.rows.length, status.updatedAt]).toEqual([null, 1, null]);
+		expect([status.eInvoice, status.earlier]).toEqual([eInvoice, ['2024-25']]);
 	});
 
 	it('asks what a turnover sets for a registration with the figures of the form (SA-18)', () => {

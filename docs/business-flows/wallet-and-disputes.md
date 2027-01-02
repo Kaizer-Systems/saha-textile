@@ -3,7 +3,7 @@ title: Customer wallet, refund rules and payment disputes
 description: How a customer's wallet is filled and spent, where each refund goes, when the PayPal mark-up goes back, how a refund is set off against a business customer's unpaid invoices, and how PayPal disputes are recorded.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 source_of_truth:
     - apps/api/src/wallet/wallet.controller.ts
     - apps/api/src/wallet/wallet.service.ts
@@ -51,7 +51,7 @@ A wallet belongs to the customer account: a person's account, or a business acco
 
 Each entry names its document (`refundVoucher`, `creditNote`, `payment`, `paypalRefund` or `paymentDispute`), the order and the balance after it. An entry that brings a refund in, or takes one out again, also names the payments whose money it is, each with its part (`from`); no screen shows them. An entry with no `from` is read by its refund voucher's payment, or whole for a credit note.
 
-**What goes to the wallet.** `refundsToWallet` is true for a payment taken through PayPal and for the wallet's own share of an order. PayPal payments are never refunded back through PayPal automatically. Rupee payments by card, UPI, bank transfer or cash go back the way they came, or by a bank transfer typed in by staff, unless the buyer asks for their wallet: staff then record how the buyer asked and their words (`buyerAsked`), and `walletRefundAllowed` lets the rupee share go to the wallet ([Refund vouchers](/accounts/refund-vouchers#rupee-money-to-the-wallet-when-the-buyer-asks)). An order paid more than one way is refunded in proportion: each share goes back to where it came from.
+**What goes to the wallet.** `refundsToWallet` is true for a payment taken through PayPal and for the wallet's own share of an order. PayPal payments are never refunded back through PayPal automatically. Rupee payments by card, UPI, bank transfer or cash go back the way they came, or by a bank transfer typed in by staff, unless the buyer asks for their wallet: staff then record how the buyer asked and their words (`buyerAsked`), and `walletRefundAllowed` lets the rupee share go to the wallet ([Refund vouchers](/accounts/refund-vouchers#rupee-money-to-the-wallet-when-the-buyer-asks)). An order paid more than one way is refunded in proportion: each share goes back to where it came from. On a credit note, a payment that has less left than its share gives back what it has, and the others give the rest (`creditNoteRefundShares`).
 
 **Routes**
 

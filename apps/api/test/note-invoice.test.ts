@@ -185,6 +185,7 @@ function setup(options: Setup = {}) {
 					shippingINR: o.balance?.shippingINR ?? 0,
 					payments: [{ id: 'pay_1', amountINR: o.balance?.paidINR ?? 0, state: 'received' }],
 				}),
+				creditNotes: [],
 			}),
 			summary: async () => ({}),
 		} as never,

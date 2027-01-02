@@ -35,7 +35,7 @@ import { clusterHarness } from './cluster-harness';
  *
  *   MONGODB_URI=... MONGODB_DB_NAME=saha_textile_mail_whole_test RUN_DB_IT=1 pnpm --filter @saha-textile/api exec vitest run test/mail-saved-whole-replica-set.test.ts
  */
-const DATABASE = process.env.MONGODB_DB_NAME ?? 'saha_textile_mail_whole_test';
+const DATABASE = 'saha_textile_mail_whole_test';
 const ACTOR = 'adm_1';
 const CARE = 'mbx_care';
 const KEY = Buffer.alloc(32, 9);

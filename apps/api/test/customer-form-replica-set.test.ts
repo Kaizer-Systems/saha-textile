@@ -37,6 +37,8 @@ import { ContactChangeNotices } from '../src/auth/contact-change-notices';
 import { SettingsLog } from '../src/infra/settings-log';
 import { WaitingMessages } from '../src/infra/waiting-messages';
 
+process.env.MONGODB_DB_NAME = 'saha_textile_customer_form_test';
+
 vi.setConfig({ testTimeout: 240_000, hookTimeout: 180_000 });
 
 function hasMongoEnv(): boolean {

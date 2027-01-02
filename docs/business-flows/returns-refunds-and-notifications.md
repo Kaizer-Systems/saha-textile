@@ -4,7 +4,7 @@ wide: true
 description: Item return, financial reversal, shipment consequences, and multi-channel communication boundaries.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 source_of_truth:
     - apps/storefront/src/app/shared/ui/modal/refund-modal
     - apps/admin/src/app/features/refund
@@ -125,15 +125,19 @@ Every part of a request is checked before anything changes: each payment's way, 
 
 Money goes back in the currency and amount the buyer paid, through the gateway that took it. A payment taken through PayPal is the exception: its refund goes to the customer's wallet, in rupees ([What goes to the wallet](/business-flows/wallet-and-disputes)). Through a gateway:
 
-| Refund path                                                          | Amount sent to the gateway                                                                                                                           |
-| -------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Shop automatic refund (sold out before payment, paid after a cancel) | The payment attempt's own currency and amount.                                                                                                       |
-| Cancel and refund (refund voucher)                                   | The whole payment, in its own currency.                                                                                                              |
-| Credit note Refund now                                               | The same share of the payment as the note's rupees are of the payment's rupees (`refundInPaymentCurrency`); a whole refund is exactly what was paid. |
+| Refund path                                                                      | Amount sent to the gateway                                                                                                                                                     |
+| -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Shop automatic refund (sold out before payment, paid after a cancel)             | The payment attempt's own currency and amount.                                                                                                                                 |
+| Cancel and refund (refund voucher)                                               | What is left of the payment, in its own currency: the whole of it when nothing went back before.                                                                               |
+| A part of a payment (a voucher for cancelled pieces, a credit note's Refund now) | The same share of the payment as the part's rupees are of the payment's rupees; the part that takes its last rupees takes all that is left of its own currency (`refundPart`). |
 
-A credit note refund records the payment, the currency and the amount it sent. It is refused with
-`credit_note_refund_more_than_payment` when it is more than is left on that payment after earlier refunds; the rest is
-paid by hand. A refund through the gateway in a foreign currency is not posted with an exchange difference.
+So the parts of one payment together give back exactly what was paid, to the cent, whether refund vouchers or credit
+notes gave them back. A credit note refund records the payment, the currency and the amount it sent. The amount is
+worked out in the step that claims the payment and is kept with the claim (`claims[].amountMinor`), so a refund asked
+again asks for the same amount, and two parts refunded at the same moment are never both counted as the first. What one
+payment has no room left for goes to the order's other payments (`creditNoteRefundShares`). A part that is still more than
+is left on its payment after earlier refunds is refused with `credit_note_refund_more_than_payment`, and is paid by hand.
+A refund through the gateway in a foreign currency is not posted with an exchange difference.
 
 ## Notifications
 

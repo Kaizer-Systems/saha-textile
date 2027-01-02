@@ -1,4 +1,4 @@
-import { Body, Controller, Injectable, Put } from '@nestjs/common';
+import { Body, Controller, Inject, Injectable, Put } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { type CompanyProfile, CompanyProfileSave } from '@saha-textile/contracts';
 
@@ -15,8 +15,8 @@ import { LedgerService } from './ledger.service';
 @Injectable()
 export class CompanyWithBooksService {
 	constructor(
-		private readonly company: CompanyService,
-		private readonly ledger: LedgerService,
+		@Inject(CompanyService) private readonly company: Pick<CompanyService, 'profileToSave'>,
+		@Inject(LedgerService) private readonly ledger: Pick<LedgerService, 'saveWithBooks'>,
 	) {}
 
 	/** Saved only over the copy the form was filled from, so the same form sent twice is saved once. */

@@ -1,4 +1,11 @@
-import type { OrderPayment, RefundVoucher, RefundVoucherStatus, RefundWayHow } from '@saha-textile/contracts';
+import type {
+	CreditNote,
+	CreditNoteRefundClaim,
+	OrderPayment,
+	RefundVoucher,
+	RefundVoucherStatus,
+	RefundWayHow,
+} from '@saha-textile/contracts';
 
 const paise = (rupees: number): number => Math.round(rupees * 100);
 
@@ -80,39 +87,95 @@ export function refundVoucherPosting(
  * FX8 (owner, 27 Nov: "What they paid"): money goes back in the currency the payment came in. A refund of the whole
  * payment returns exactly what was paid; a part returns the same share of it (the rupees refunded over the rupees the
  * payment counted for), never a fresh conversion at today's rate. We absorb any difference in rupees (A2.5 books it).
- * `fits` is false when the rupees are more than the payment counted for, or the amount is more than is still left on
- * the payment after its earlier refunds: the rest is paid another way, never by stretching this payment.
+ * This is a part by itself; what a refund really gives also minds what is left on the payment (`refundPart`).
  */
 export function refundInPaymentCurrency(
 	payment: Pick<OrderPayment, 'currency' | 'amount' | 'amountINR'>,
 	refundINR: number,
-	alreadyRefundedMinor = 0,
-): { currency: string; amountMinor: number; fits: boolean } {
+): { currency: string; amountMinor: number } {
 	const paidMinor = paise(payment.amount);
 	const whole = refundINR >= payment.amountINR;
 	const amountMinor = whole ? paidMinor : Math.round((refundINR / payment.amountINR) * paidMinor);
-	const fits = paise(refundINR) <= paise(payment.amountINR) && amountMinor <= paidMinor - alreadyRefundedMinor;
-	return { currency: payment.currency, amountMinor, fits };
+	return { currency: payment.currency, amountMinor };
 }
 
+/** What a refund took of a payment: a refund voucher as it stands, or a credit note's part of it (`creditNotesTook`). */
+export type RefundTaken = Pick<RefundVoucher, 'paymentId' | 'amountINR' | 'amount'> & { chargeINR?: number };
+
 /**
- * OD11 Q2: what is still left to give back on one payment after the vouchers already made on it, in rupees and in the
+ * OD11 Q2: what is still left to give back on one payment after the refunds already made on it, in rupees and in the
  * payment's own currency (minor units), and how many there were. A part refund (pieces cancelled) leaves the rest;
  * cancelling the order later gives back only what is left, never the whole payment again.
  */
 export function refundLeft(
 	payment: Pick<OrderPayment, 'id' | 'amountINR' | 'amount'>,
-	vouchers: readonly (Pick<RefundVoucher, 'paymentId' | 'amountINR' | 'amount'> & { chargeINR?: number })[],
+	refunds: readonly RefundTaken[],
 ): { inrPaise: number; minor: number; count: number } {
-	const own = vouchers.filter((voucher) => voucher.paymentId === payment.id);
+	const own = refunds.filter((refund) => refund.paymentId === payment.id);
 	// A cancelled PayPal order's kept charge (owner, 29 Nov) is settled too: it never comes back later.
 	return {
 		inrPaise:
 			paise(payment.amountINR) -
-			own.reduce((sum, voucher) => sum + paise(voucher.amountINR) + paise(voucher.chargeINR ?? 0), 0),
-		minor: paise(payment.amount) - own.reduce((sum, voucher) => sum + paise(voucher.amount), 0),
+			own.reduce((sum, refund) => sum + paise(refund.amountINR) + paise(refund.chargeINR ?? 0), 0),
+		minor: paise(payment.amount) - own.reduce((sum, refund) => sum + paise(refund.amount), 0),
 		count: own.length,
 	};
+}
+
+/**
+ * What a credit note's refund takes of a payment in the payment's own currency (minor units): what its gateway is asked
+ * for, as the claim keeps it; a part that goes another way (the wallet, a card machine) counts as its share.
+ */
+export function claimMinor(
+	payment: Pick<OrderPayment, 'currency' | 'amount' | 'amountINR'>,
+	claim: Pick<CreditNoteRefundClaim, 'paise' | 'amountMinor'>,
+): number {
+	return claim.amountMinor ?? refundInPaymentCurrency(payment, claim.paise / 100).amountMinor;
+}
+
+/**
+ * What credit notes' refunds have taken of one payment, as `refundLeft` counts it. A refund made or being sent says in
+ * its claims how much it took of each payment; a refund undone holds none, so it takes nothing. A refund made before
+ * claims were kept says what it gave back in the payment's own currency: its rupees are the same share of the payment's.
+ */
+export function creditNotesTook(
+	payment: Pick<OrderPayment, 'id' | 'currency' | 'amount' | 'amountINR'>,
+	notes: readonly Pick<CreditNote, 'refund'>[],
+): RefundTaken[] {
+	return notes.flatMap(({ refund }): RefundTaken[] => {
+		if (!refund) return [];
+		const claims = refund.sending?.claims ?? refund.claims;
+		if (claims)
+			return claims
+				.filter((claim) => claim.paymentId === payment.id)
+				.map((claim) => ({
+					paymentId: payment.id,
+					amountINR: claim.paise / 100,
+					amount: claimMinor(payment, claim) / 100,
+				}));
+		return (refund.parts ?? [refund]).flatMap(({ paymentId, amount }) =>
+			paymentId === payment.id && amount !== null
+				? [{ paymentId, amountINR: paise((amount / payment.amount) * payment.amountINR) / 100, amount }]
+				: [],
+		);
+	});
+}
+
+/**
+ * One part of a payment given back, in the payment's own currency (FX8). The part that takes all the rupees still left
+ * on the payment takes all that is left of its own currency too, so the parts together give back exactly what was paid;
+ * any other part is its share of what was paid, never more than is left. Refund vouchers and credit notes' refunds both
+ * work by this. `fits` is false when the payment has fewer rupees left, or nothing of its own currency: the rest is paid
+ * another way, never by stretching this payment.
+ */
+export function refundPart(
+	payment: Pick<OrderPayment, 'currency' | 'amount' | 'amountINR'>,
+	refundPaise: number,
+	left: Pick<ReturnType<typeof refundLeft>, 'inrPaise' | 'minor'>,
+): { currency: string; amountMinor: number; fits: boolean } {
+	const share = refundInPaymentCurrency(payment, refundPaise / 100).amountMinor;
+	const amountMinor = Math.max(0, refundPaise >= left.inrPaise ? left.minor : Math.min(share, left.minor));
+	return { currency: payment.currency, amountMinor, fits: refundPaise <= left.inrPaise && amountMinor > 0 };
 }
 
 /**

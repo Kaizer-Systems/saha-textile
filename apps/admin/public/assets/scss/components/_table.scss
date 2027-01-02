@@ -612,6 +612,22 @@ app-credit-note-page .theme-table.table-sm {
 	}
 }
 
+// Accounts' own lists of eleven columns (the day book, the refund vouchers): a status of many words, as "Waiting for the
+// gateway", stays on one line, so the names, the reasons and the buttons may be narrower where the row needs the room.
+app-accounts-list-page .theme-table > thead:has(> tr > th:nth-child(11)) > tr > th {
+	&.holds-name {
+		min-width: 110px;
+	}
+
+	&:is(.holds-person, .holds-text) {
+		min-width: 84px;
+	}
+
+	&.holds-actions {
+		min-width: 44px;
+	}
+}
+
 // A table wider than its place on a tablet or a phone (`RowCards`): each row is a card as the shared list draws them,
 // the row's name on top and every other column under its own heading.
 .theme-table.row-cards {

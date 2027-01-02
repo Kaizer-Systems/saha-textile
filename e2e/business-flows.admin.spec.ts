@@ -4,6 +4,8 @@ import { todayInIndia } from '../packages/core-domain/src/days/days';
 
 import {
 	AdminApi as Api,
+	ensureBooksTakeLastMonth,
+	ensureMoneyLands,
 	ensurePounds,
 	ensureSahaTextileShipping,
 	ensureShopMakesTaxInvoices,
@@ -218,6 +220,9 @@ test.describe('The whole business, end to end', () => {
 		// (the demo catalogue has none). Its cost stays the one its purchase below records.
 		await ensureShopMakesTaxInvoices(api);
 		await giveHsn([PRODUCT]);
+		// The books are set up by whichever spec comes first; from then on money that arrives needs the account it came to.
+		await ensureBooksTakeLastMonth(api);
+		await ensureMoneyLands(api);
 	});
 
 	test('buying: a purchase order, goods received and checked, posted with its cost, paid, and a damaged piece returned', async ({
@@ -246,8 +251,10 @@ test.describe('The whole business, end to end', () => {
 			notes: '',
 			active: true,
 		});
-		// §1 (7 Dec 2026): Deliver to is one of the business's locations that hold stock.
-		const [place] = await api.ok<Array<{ id: string; isDefault: boolean }>>('GET', '/admin/purchases/places');
+		// §1 (7 Dec 2026): Deliver to is one of the business's locations that hold stock. The pieces go to the one the
+		// website sells from: another spec's place may come first in the list, and its stock is for no online order.
+		const places = await api.ok<Array<{ id: string; isDefault: boolean }>>('GET', '/admin/purchases/places');
+		const place = places.find((row) => row.isDefault);
 		const order = await api.ok('POST', '/admin/purchase-orders', {
 			supplierId: supplier.id,
 			expectedBy: today,

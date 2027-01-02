@@ -28,7 +28,7 @@ import { saveAttributeAsItIs } from './attribute-as-it-is';
  *
  *   RUN_DB_IT=1 with a MONGODB_URI, then pnpm --filter @saha-textile/api exec vitest run test/attribute-any-size-replica-set.test.ts
  */
-const DATABASE = process.env.MONGODB_DB_NAME ?? 'saha_textile_attribute_size_test';
+const DATABASE = 'saha_textile_attribute_size_test';
 const ALL = ATTRIBUTE_PRODUCTS_AT_ONCE * 2 + 200;
 const idOf = (at: number) => `p_${String(at).padStart(5, '0')}`;
 const LAST = idOf(ALL - 1);

@@ -25,7 +25,7 @@ import { Bank, paymentsCopy } from './payments-copy';
  *
  *   MONGODB_URI=... MONGODB_DB_NAME=saha_textile_late_answer_test RUN_DB_IT=1 pnpm --filter @saha-textile/api exec vitest run test/late-payment-answer-replica-set.test.ts
  */
-process.env.MONGODB_DB_NAME ??= 'saha_textile_late_answer_test';
+process.env.MONGODB_DB_NAME = 'saha_textile_late_answer_test';
 
 function hasMongoEnv(): boolean {
 	if (process.env.RUN_DB_IT !== '1') return false;

@@ -186,8 +186,8 @@ export class CounterExchangeService {
 			const draft = await this.returns.fromReturn(entry.id, actorId, now);
 			const note = await this.returns.issue(draft.id, draft.version, actorId, now);
 			const backINR = note.totalINR;
-			// Within the rupee a credit note's round-off may move it.
-			if (Math.abs(backINR - write.expectedBackINR) > 1)
+			// The pieces' own worth, before the note's Round off: that may also put right what the notes before it rounded.
+			if (Math.abs(round2(backINR - note.roundOffINR) - write.expectedBackINR) > 1)
 				throw new ConflictException(accountsRefusal('counter_price_changed'));
 			const outINR = write.out.length ? write.expectedOutINR : 0;
 			const differenceINR = round2(outINR - backINR);

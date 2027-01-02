@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import {
+	AuditLogModel,
 	MongoEmailPictureRepository,
 	MongoMediaAssetRepository,
 	MongoMediaProfileRepository,
@@ -32,6 +33,7 @@ import { MediaReplaceService } from '../src/media/media-replace.service';
 import { MediaZipsService } from '../src/media/media-zips.service';
 import { MediaService } from '../src/media/media.service';
 import { ReviewsService } from '../src/media/reviews.service';
+import { YouTubeService } from '../src/media/youtube.service';
 import { PageBuilderService } from '../src/page-builder/page-builder.service';
 import { PageGoLiveService } from '../src/page-builder/page-go-live.service';
 import { bootOn, canRun, owner, OWNER_ID, service, shutDown } from './accuracy/boot';
@@ -269,6 +271,21 @@ describe.skipIf(!canRun() || process.env.RUN_REDIS_IT !== '1')(
 				{ type: 'replace', assetId: cropped },
 			];
 			for (const job of jobs) expect(await second.jobState(job)).toEqual({ state: 'live' });
+		});
+
+		it('refuses what saves nothing after one wait, and leaves no line of it in the edit log', async () => {
+			const id = await photo();
+			await redis.shut();
+			await quickly(() => expect(service(app, YouTubeService).refreshNow()).rejects.toThrow('Redis'));
+			await quickly(() => expect(service(app, MediaService).reprocess(OWNER_ID, id)).rejects.toThrow('Redis'));
+			const lines = () => AuditLogModel.countDocuments({ action: 'media.asset.reprocess', entityId: id });
+			expect(await lines()).toBe(0);
+			await redis.openAgain();
+			await vi.waitFor(() => service(app, MediaService).reprocess(OWNER_ID, id), {
+				timeout: 60_000,
+				interval: 500,
+			});
+			expect(await lines()).toBe(1);
 		});
 
 		it('keeps what no record tells of beside the save, and a second time it does nothing', async () => {

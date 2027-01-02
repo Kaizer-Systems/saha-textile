@@ -3,8 +3,8 @@ import { DOCUMENT, Injectable, effect, inject, signal } from '@angular/core';
 import { type AgentsView, IDLE_HEADER, agentsViewSchema } from '@saha-textile/release-console-contracts';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
 
-import { CONSOLE_API, ConsoleApi } from './console-api';
-import { ConsoleLink, backoff, consoleSilent } from './console-link';
+import { CONSOLE_API, ConsoleApi, consoleSilent } from './console-api';
+import { ConsoleLink, backoff } from './console-link';
 import { Presence } from './presence';
 import { ConsoleSession } from './session';
 

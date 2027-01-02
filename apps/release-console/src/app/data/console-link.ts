@@ -3,7 +3,7 @@ import { DOCUMENT, DestroyRef, Injectable, computed, inject, signal } from '@ang
 import { indiaClock } from '@saha-textile/release-console-contracts';
 import { QueryClient, onlineManager } from '@tanstack/angular-query-experimental';
 
-import { CONSOLE_API } from './console-api';
+import { CONSOLE_API, consoleSilent } from './console-api';
 
 /** How long to wait before the next try after `failures` failed ones in a row: 1 s, 2 s, 4 s … at most 30 s. */
 export function backoff(failures: number): number {
@@ -14,16 +14,6 @@ export function backoff(failures: number): number {
 export const LINK_EVERY_MS = 10_000;
 /** A question the console has not answered in this long counts as no answer. */
 export const LINK_TIMEOUT_MS = 8_000;
-
-/**
- * Whether an answer means the console itself did not answer: the request never reached it (the network, a timeout), or
- * the gateway in front of it (Cloudflare's tunnel) said so with a 502, 503, 504 or 52x/530 of its own.
- */
-export function consoleSilent(answer: { status: number } | null): boolean {
-	if (answer === null) return true;
-	const s = answer.status;
-	return s === 502 || s === 503 || s === 504 || (s >= 520 && s <= 530);
-}
 
 /**
  * Whether the console's server answered with Cloudflare Access instead of the console: its sign-in has ended (Access

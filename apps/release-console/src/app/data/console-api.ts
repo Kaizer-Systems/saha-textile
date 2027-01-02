@@ -394,6 +394,37 @@ export class ApiError extends Error {
 
 type Method = 'GET' | 'POST' | 'PUT' | 'DELETE';
 
+/** The reason in a refusal's JSON body; null when the body is something else. */
+function messageIn(text: string): string | null {
+	try {
+		const detail: unknown = JSON.parse(text);
+		const message = detail && typeof detail === 'object' ? (detail as Record<string, unknown>)['message'] : null;
+		return typeof message === 'string' ? message : null;
+	} catch {
+		return null;
+	}
+}
+
+/**
+ * Whether an answer means the console itself did not answer: the request never reached it (the network, a timeout), or
+ * the gateway in front of it (Cloudflare's tunnel) said so with a 502, 503, 504 or 52x/530 of its own.
+ */
+export function consoleSilent(answer: { status: number } | null): boolean {
+	if (answer === null) return true;
+	const s = answer.status;
+	return s === 502 || s === 503 || s === 504 || (s >= 520 && s <= 530);
+}
+
+/**
+ * What a call says that got no answer, instead of the browser's own words ("Failed to fetch"). A change may have gone
+ * through all the same, so its page is looked at first; a read and a sign-in are simply tried again.
+ */
+export function unanswered(method: Method, path: string): string {
+	return method === 'GET' || path.startsWith('/api/lock/')
+		? 'The console API did not answer. Try again.'
+		: 'The console API did not answer. See whether it went through before you try again.';
+}
+
 /** A project setting's device check on the console's server (owner msg 66); on the Mac there is none. */
 export interface SettingCheck {
 	pin?: string;
@@ -428,22 +459,36 @@ export class ConsoleApi {
 		if (body !== undefined) headers['content-type'] = 'application/json';
 		const confirm = method === 'GET' ? undefined : this.cloudTokens.get(method, path);
 		if (confirm) headers[CLOUD_CONFIRM_HEADER] = confirm;
+		const silence = () => new ApiError(unanswered(method, path), 0);
 		const res = await fetch(`${CONSOLE_API}${path}`, {
 			method,
 			headers,
 			body: body === undefined ? undefined : JSON.stringify(body),
 			signal: AbortSignal.timeout(timeout),
+		}).catch(() => {
+			throw silence();
 		});
 		if (res.status === 401 && !path.startsWith('/api/lock/')) this.ended(token);
-		if (!res.ok) {
-			const detail: unknown = await res.json().catch(() => null);
-			const message =
-				detail && typeof detail === 'object' ? (detail as Record<string, unknown>)['message'] : null;
-			throw new ApiError(typeof message === 'string' ? message : `${path} answered ${res.status}`, res.status);
-		}
+		if (!res.ok) throw await this.refusal(method, path, res);
 		// A cloud change went through: its token is spent.
 		if (confirm) this.cloudTokens.drop(method, path);
-		return schema.parse(await res.json());
+		// An answer cut off on its way, or a page that isn't the console's.
+		const answer: unknown = await res.json().catch(() => {
+			throw silence();
+		});
+		return schema.parse(answer);
+	}
+
+	/**
+	 * Why a call was refused: the console's own words, or that it did not answer when the gateway in front says so. A
+	 * file's route (`plain`) writes its reason as plain text.
+	 */
+	private async refusal(method: Method, path: string, res: Response, plain = false): Promise<ApiError> {
+		const text = await res.text().catch(() => '');
+		const own = messageIn(text);
+		if (own !== null) return new ApiError(own, res.status);
+		if (consoleSilent(res)) return new ApiError(unanswered(method, path), res.status);
+		return new ApiError(plain && text ? text : `${path} answered ${res.status}`, res.status);
 	}
 
 	/* lock */
@@ -738,13 +783,16 @@ export class ConsoleApi {
 	}
 	private async bytes(path: string): Promise<Blob> {
 		const token = this.session.token();
+		const silence = () => {
+			throw new ApiError(unanswered('GET', path), 0);
+		};
 		const res = await fetch(`${CONSOLE_API}${path}`, {
 			headers: this.asker(token),
 			signal: AbortSignal.timeout(300_000),
-		});
+		}).catch(silence);
 		if (res.status === 401) this.ended(token);
-		if (!res.ok) throw new ApiError(await res.text(), res.status);
-		return res.blob();
+		if (!res.ok) throw await this.refusal('GET', path, res, true);
+		return res.blob().catch(silence);
 	}
 	/** The console API's liveness, with the fingerprint of the app it serves (newer-version notice). */
 	health(): Promise<ConsoleApiHealth> {

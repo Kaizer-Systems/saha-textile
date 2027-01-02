@@ -63,6 +63,9 @@ export default defineConfig(() => ({
 	optimizeDeps: { include: ['@saha-textile/release-console-contracts'] },
 	plugins: [angular({ tsconfig: 'tsconfig.app.json' }), serviceWorker()],
 	test: {
+		// GitHub's four cores, counting coverage, need several times what a desk computer needs: a case of two seconds here ran
+		// out of the usual five there. A case that hangs is still stopped.
+		testTimeout: 15_000,
 		globals: true,
 		environment: 'jsdom',
 		setupFiles: ['src/test-setup.ts'],

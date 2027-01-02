@@ -193,6 +193,11 @@ describe('Settings › Company (accounts brief J, CT, G1–G2)', () => {
 		await expect(
 			service.saveFeatures({ locations: false }, 'u1', true, null, { locations: 3 }),
 		).rejects.toMatchObject({ response: { message: 'feature_in_use:locations' } });
+		// The page opened again is given the same count the refusal went by.
+		expect((await service.features({ locations: 3 })).rows.find((row) => row.key === 'locations')).toMatchObject({
+			on: true,
+			inUse: 3,
+		});
 	});
 
 	it('logs who turned a switch from what to what, and logs nothing when nothing changed (W24)', async () => {

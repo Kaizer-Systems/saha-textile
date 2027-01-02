@@ -380,7 +380,11 @@ export class FormAttribute {
 			this.notifier.showError(this.transloco.translate('colour_twice'));
 			return;
 		}
-		this.setColours(index, term, colours.with(at, box.value));
+		this.setColours(
+			index,
+			term,
+			colours.map((hex, place) => (place === at ? box.value : hex)),
+		);
 	}
 
 	/** "+": one more colour in the same circle, at first the next named one that the value doesn't have. */

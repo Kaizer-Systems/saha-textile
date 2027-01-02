@@ -514,11 +514,10 @@ test.describe('Money screens', () => {
 			await expect(page.locator('#emp_template')).toHaveCount(0);
 			await readsRight(page);
 
-			// The box opened by hand in the page, or the same change sent by a script: refused, and nothing is saved.
+			// Opened by hand in the page, the box is shut again at once. The same change sent by a script is refused, and
+			// nothing is saved.
 			await basic.evaluate((box: HTMLInputElement) => box.removeAttribute('disabled'));
-			await basic.fill('15000');
-			await page.locator('#emp_save').click();
-			await expect(page.locator('body')).toContainText('payroll is already approved on this pay');
+			await expect(basic).toBeDisabled();
 			const sent = await api.try('PUT', `/admin/payroll/employees/${person}`, {
 				...record(before),
 				structure: { ...(before['structure'] as Json), basic: 15_000 },
@@ -533,10 +532,7 @@ test.describe('Money screens', () => {
 			await page.locator('#emp_pay_revise').click();
 			await expect(page.locator('#rev_title')).toContainText('Mala Dey');
 			await expect(page.locator('#rev_why')).toBeVisible();
-			expect(behind).toEqual({
-				errors: [],
-				refused: [`400 PUT /admin/payroll/employees/${person}`],
-			});
+			expect(behind).toEqual({ errors: [], refused: [] });
 		});
 
 		await test.step('a rise inside a month says the whole month is paid on it; a cut starts on the 1st', async () => {

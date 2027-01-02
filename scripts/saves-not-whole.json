@@ -325,6 +325,30 @@
 		{
 			"in": ["SmsSendWindowSetup.loadZones", "SmsSendWindowSetup.seedHours"],
 			"reason": "Written at every start, only the countries, hours and holidays that are missing or of older data. The next start writes what a stopped one left."
+		},
+		{
+			"in": ["NewsletterService.subscribe"],
+			"reason": "One of these saves runs in a request: the switch of an account, or a guest's request with its email written down beside it, or the same request again. The email goes after it, under the request's key."
+		},
+		{
+			"in": ["ContentService.answer"],
+			"reason": "The answer, its line and its email are one step. The email is sent after it, and the minute's round sends one that a stop left."
+		},
+		{
+			"in": ["ContactChangeService.confirm"],
+			"reason": "The code is checked and used up first, as a wrong one must count. The change itself is one step, and after a stop the person asks for a new code."
+		},
+		{
+			"in": ["ContactChangeService.start", "ContactChangeService.send"],
+			"reason": "The warning to the old address is written down with the change and goes once. One press claims the send before its code is made, and after a stop Send again makes a new one."
+		},
+		{
+			"in": ["LanguagesService.change"],
+			"reason": "An erase takes a language's words out before the language says so, so that a stopped one can be pressed again. Everything else is one step."
+		},
+		{
+			"in": ["AccountsTemplatesService.ensureLibrary"],
+			"reason": "Each starter document is written when it is missing or older than the release's, one at a time. The next start writes what a stopped one left."
 		}
 	],
 	"each": [
@@ -430,6 +454,26 @@
 		{
 			"in": ["EventMessenger.test"],
 			"reason": "A test email to the person who asked for it, in each language. It saves nothing of the event."
+		},
+		{
+			"in": ["DeliveryReportsService.receive"],
+			"reason": "Each report is one write on the message it names, and the same report again says the same."
+		},
+		{
+			"in": ["DisputeCheck.check", "RefundReask.sweep"],
+			"reason": "One dispute, or one waiting refund, after another, each in its own step. One that fails is tried again by the next round."
+		},
+		{
+			"in": ["DocumentFormatsService.ensureFormats"],
+			"reason": "The standard formats that are missing, one insert each under a fixed id. Whoever opens the page next writes what a stopped run left."
+		},
+		{
+			"in": ["RecurringService.makeDue"],
+			"reason": "Each entry's draft and its next day are one step, and a day is drafted once. The next run goes on with the entries a stopped one left."
+		},
+		{
+			"in": ["PayrollDraftsService.makeDue"],
+			"reason": "Each month's draft is one step, made once. The next run makes the months a stopped one left."
 		}
 	],
 	"toDo": {
@@ -440,9 +484,7 @@
 			"each": []
 		},
 		"api/accounts-templates": {
-			"several": {
-				"AccountsTemplatesService.ensureLibrary": 2
-			},
+			"several": {},
 			"each": ["TemplateInstallsService.applyRelease"]
 		},
 		"api/admin": {
@@ -485,19 +527,9 @@
 			},
 			"each": ["AdminOrderCreateService.saveNewAddresses", "OrderNoticesService.deliver"]
 		},
-		"api/assets": {
-			"several": {},
-			"each": ["RecurringService.makeDue"]
-		},
 		"api/banks": {
 			"several": {},
 			"each": ["SettlementsService.import"]
-		},
-		"api/catalog": {
-			"several": {
-				"ContentService.answer": 2
-			},
-			"each": []
 		},
 		"api/commands": {
 			"several": {
@@ -505,12 +537,6 @@
 				"upload": 2
 			},
 			"each": ["clean", "main"]
-		},
-		"api/consent": {
-			"several": {
-				"NewsletterService.subscribe": 3
-			},
-			"each": []
 		},
 		"api/counter": {
 			"several": {
@@ -521,24 +547,6 @@
 		"api/delivery-bills": {
 			"several": {
 				"DeliveryBillsService.upload": 2
-			},
-			"each": []
-		},
-		"api/delivery-reports": {
-			"several": {},
-			"each": ["DeliveryReportsService.receive"]
-		},
-		"api/disputes": {
-			"several": {},
-			"each": ["DisputeCheck.check", "RefundReask.sweep"]
-		},
-		"api/documents": {
-			"several": {},
-			"each": ["DocumentFormatsService.ensureFormats"]
-		},
-		"api/fx": {
-			"several": {
-				"PaymentRoutingService.save": 2
 			},
 			"each": []
 		},
@@ -575,12 +583,6 @@
 			},
 			"each": []
 		},
-		"api/languages": {
-			"several": {
-				"LanguagesService.change": 2
-			},
-			"each": []
-		},
 		"api/ledger": {
 			"several": {
 				"BooksImportService.bringIn": 2,
@@ -596,13 +598,13 @@
 		},
 		"api/page-builder": {
 			"several": {
-				"PagePreviewService.exchange": 3
+				"PagePreviewService.exchange": 2
 			},
 			"each": []
 		},
 		"api/payroll": {
 			"several": {},
-			"each": ["IncrementsService.accept", "PayrollDraftsService.makeDue", "WorklistService.answer"]
+			"each": ["IncrementsService.accept", "WorklistService.answer"]
 		},
 		"api/purchasing": {
 			"several": {
@@ -681,14 +683,6 @@
 				"StockOutNotesService.check": 2,
 				"StockOutNotesService.print": 2,
 				"StockOutNotesService.sync": 2
-			},
-			"each": []
-		},
-		"api/storefront": {
-			"several": {
-				"ContactChangeService.confirm": 2,
-				"ContactChangeService.send": 3,
-				"ContactChangeService.start": 3
 			},
 			"each": []
 		},

@@ -10,6 +10,7 @@ import { forgetLogs } from './layout-github.js';
 import { MINUTE_MS, MoveWatch, PAUSED_SECONDS, WATCH_TICK_MS } from './move-watch.js';
 import { addJobs, envKey, jobsSince, movesNow, watchOf } from './move-watch-store.js';
 import { ConsoleStore } from '../store/console-store.js';
+import { rowsOf } from '../store/whole.fixture.js';
 
 import type { LayoutHttp } from './layout-github.js';
 import type { LayoutsService } from './layouts.service.js';
@@ -473,6 +474,34 @@ describe('the move watch (round-7 brief part C)', () => {
 		expect(stuck.store.auditEntries(null, 1)[0]?.detail).toMatch(
 			/job failures up, but the run could not be stopped, so it is tried again in a minute: GitHub answered 500 when asked to stop the move\./,
 		);
+	});
+
+	it('keeps the reading, its line and its push together, or nothing of them', async () => {
+		const now = SWITCHED + 13 * MIN;
+		const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+		const worse = (cancel: number, minute: number) => () => {
+			warn.mockClear();
+			const { watch, store, events } = setup({ runs: [runWith(7, 'redis', WATCHING)], cancel });
+			for (const r of [...YOUNG, reading(now, 41, 7, 73)]) addJobs(store.db(), STAGING, r);
+			// The push is written in the same step (PushEvents.note); here it is one more row.
+			events.note.mockImplementation(() => {
+				store.audit(null, 'told', '');
+				return true;
+			});
+			const run = async () => {
+				await watch.tick(SWITCHED + minute * MIN);
+				const [said] = warn.mock.calls;
+				// A look never throws: what it logged is what stopped it, and then nothing is sent.
+				if (said) expect(events.flush).not.toHaveBeenCalled();
+				if (said) throw new Error(String(said[0]).replace("The move watch's look failed: ", ''));
+			};
+			return { store, run };
+		};
+		expect(await rowsOf(worse(202, 13))).toBeGreaterThan(2);
+		// The run could not be stopped, it had just ended, and the watch's last minute.
+		expect(await rowsOf(worse(500, 13))).toBeGreaterThan(1);
+		expect(await rowsOf(worse(409, 13))).toBeGreaterThan(2);
+		expect(await rowsOf(worse(202, 29))).toBeGreaterThan(2);
 	});
 
 	it('looks at environments with no move every 5 minutes, and lets a GitHub that does not answer go', async () => {

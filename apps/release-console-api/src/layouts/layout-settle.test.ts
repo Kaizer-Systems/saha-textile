@@ -34,9 +34,10 @@ describe('watching saved layouts’ deploys', () => {
 		};
 		const layouts = {
 			waitingFollowUps: vi.fn(() => rows),
-			followUp: vi.fn(async (row: { id: string }) =>
-				row.id === 'd' ? Promise.reject(new Error('odd')) : results[row.id],
-			),
+			followUp: vi.fn(async (row: { id: string }, tell: (out: unknown) => void) => {
+				if (row.id === 'd') throw new Error('odd');
+				if (results[row.id]) tell(results[row.id]);
+			}),
 		};
 		const events = { note: vi.fn() };
 		const watch = new LayoutSettle(layouts as never, events as never);

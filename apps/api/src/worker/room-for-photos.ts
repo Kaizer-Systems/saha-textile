@@ -110,6 +110,9 @@ export class Room {
 	}
 }
 
+/** Lets other work of the worker in beside the photos, for as many bytes as it takes at most. */
+export type Beside = <Result>(bytes: number, work: () => Promise<Result>) => Promise<Result>;
+
 /**
  * The jobs that open a photo, each let in when its photo fits beside those being made. Two photos of 100 MB at once left a worker
  * of 1 GB 24 MB, and the invoice after them stood still; two ordinary ones go side by side as before. How many do follows from the
@@ -121,9 +124,10 @@ export function photosThatFit(
 	assets: Pick<MediaAssetRepository, 'findById'>,
 	storage: Pick<StoragePort, 'listKeys' | 'readStream'>,
 	memory: Pick<ContainerMemory, 'mark'> | null,
-): { handlers: MediaJobHandlers; others?: OtherWork } {
-	if (!memory) return { handlers };
+): { handlers: MediaJobHandlers; others?: OtherWork; beside: Beside } {
+	if (!memory) return { handlers, beside: (_bytes, work) => work() };
 	const room = new Room(memory.mark - THE_WORKER_ITSELF);
+	let besideThem = 0;
 	// Counted while they run and not while they wait here: a paper would wait for a photo that waits for it.
 	const { handlers: counted, atWork } = countedJobs(handlers);
 	// A photo whose start can't be read now counts as the largest: the job itself says what is wrong with it.
@@ -165,6 +169,19 @@ export function photosThatFit(
 	};
 	return {
 		handlers: fitting,
-		others: { atWork, leavesNoRoom: () => room.leavesNoRoom(), holdBack: (what) => room.holdBack(what) },
+		others: {
+			atWork: () => atWork() || besideThem > 0,
+			leavesNoRoom: () => room.leavesNoRoom(),
+			holdBack: (what) => room.holdBack(what),
+		},
+		beside: (bytes, work) =>
+			room.with(bytes, async () => {
+				besideThem += 1;
+				try {
+					return await work();
+				} finally {
+					besideThem -= 1;
+				}
+			}),
 	};
 }

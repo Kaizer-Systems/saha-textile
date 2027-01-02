@@ -29,6 +29,14 @@ export interface SignedUpload {
 	fields?: Record<string, string>;
 }
 
+/** A stored file is another one than the reader began with, or it is gone. */
+export class StoredFileChangedError extends Error {
+	constructor(readonly key: string) {
+		super(`The stored file ${key} is no longer as it was`);
+		this.name = 'StoredFileChangedError';
+	}
+}
+
 /** Object storage port (implemented by the DigitalOcean Spaces adapter). */
 export interface StoragePort {
 	/**
@@ -87,10 +95,19 @@ export interface StoragePort {
 	}): Promise<{ partNumber: number; etag: string; size: number }[]>;
 	completeMultipartUpload(input: { key: string; uploadId: string }): Promise<void>;
 	abortMultipartUpload(input: { key: string; uploadId: string }): Promise<void>;
+	/** Stops every multipart upload begun for a key, also one whose id nobody kept because whoever began it ended. */
+	stopUploads(key: string): Promise<void>;
 	/** Every stored file under a prefix, page by page (the nightly Spaces check, media step 5). `storedAt`: when storage received it, where storage says. */
 	listKeys(prefix: string): AsyncIterable<{ key: string; bytes: number; storedAt?: Date }>;
 	/** An object's bytes as they arrive, for files too big to hold whole (the .zip job, media step 5). */
 	readStream(key: string): AsyncIterable<Uint8Array>;
+	/** How large a file is and the storage's own mark for what is in it; null when there is none. */
+	look(key: string): Promise<{ bytes: number; etag: string } | null>;
+	/**
+	 * A file's bytes from a given one on, as they arrive, and only while it is still the one with that mark: another one, or
+	 * none, is refused with `StoredFileChangedError`. So reading a file of any size goes on where it stopped.
+	 */
+	readFrom(input: { key: string; from: number; etag: string }): AsyncIterable<Uint8Array>;
 	/**
 	 * Stores bytes as they are made, in parts, private (the .zip job): nothing is held whole in memory. A failure or
 	 * `signal` abort leaves nothing stored. Answers how many bytes were stored.

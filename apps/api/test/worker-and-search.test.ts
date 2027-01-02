@@ -15,6 +15,8 @@ import { WORKER_DRAIN_MS, composeMediaWorker } from '../src/worker/media-worker'
 import { SAFETY_NET_EVERY_MS } from '../src/worker/timed-jobs';
 
 const hoisted = vi.hoisted(() => ({
+	nextFile: vi.fn(async (): Promise<unknown> => null),
+	changeFile: vi.fn(async (_id: string, _from: unknown, _to: object): Promise<unknown> => null),
 	bump: vi.fn(async (_topic: string) => 1),
 	started: [] as Array<{
 		handlers: Record<string, (job: never) => Promise<unknown>>;
@@ -191,6 +193,13 @@ vi.mock('@saha-textile/adapters-db-mongo', () => {
 		},
 		MongoStockMovement: plain,
 		MongoTransactionManager: plain,
+		MongoDatabaseRoom: plain,
+		MongoFileImportRowRepository: plain,
+		// A file to go on with, as often as the worker asks; none by itself.
+		MongoFileImportRepository: class {
+			nextForWork = hoisted.nextFile;
+			change = hoisted.changeFile;
+		},
 		MongoShopEventRepository: plain,
 		MongoCategoryRepository: plain,
 		MongoProductBundleRepository: plain,
@@ -828,6 +837,37 @@ describe('the worker with many copies', () => {
 		expect(deps?.now()).toBeInstanceOf(Date);
 		hoisted.reconcileJobs.mockResolvedValueOnce({ remade: 2, requeued: 1, failed: 0 });
 		expect(await net?.run(jobContext)).toBe('Safety net: 2 jobs queued again, 1 put back, 0 ended as failed');
+	});
+
+	it('goes on with files that are brought in every two seconds, and says which one fails', async () => {
+		const registered: JobDefinition[] = [];
+		const register = vi.spyOn(ScheduledJobs.prototype, 'register').mockImplementation((job) => {
+			registered.push(job);
+		});
+		const { Logger } = await import('@nestjs/common');
+		const warn = vi.spyOn(Logger.prototype, 'warn');
+		await started();
+		register.mockRestore();
+		const files = registered.find(({ name }) => name === 'worker-file-imports');
+		expect(files).toMatchObject({ every: 2_000, leaseMs: 30_000, record: 'work-only' });
+		const at = { byte: 0, line: 1, number: 1, row: 4 };
+		const file = {
+			id: 'imp_1',
+			kind: 'unknown',
+			state: 'removing',
+			run: 3,
+			begun: 0,
+			singlyTo: 0,
+			at,
+			waiting: null,
+		};
+		hoisted.nextFile.mockResolvedValueOnce(file);
+		hoisted.changeFile.mockImplementation(async (_id, _from, to) => ({ ...file, ...to }));
+		expect(await files?.run(jobContext)).toBeUndefined();
+		expect(warn).toHaveBeenCalledWith('File imp_1, at row 4: Error: No import of the kind unknown is known here');
+		// It is tried again in a while.
+		expect(hoisted.changeFile.mock.lastCall?.[2]).toMatchObject({ waiting: { for: 'again', times: 1 } });
+		warn.mockRestore();
 	});
 
 	it('runs a recurring job under its lease and warns when its run cannot be recorded', async () => {

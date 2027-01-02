@@ -398,6 +398,14 @@ file ^assets/
 file ^(expense-bills|delivery-bills|self-invoices)/
 -->
 
+## Admin accounts: files brought in routes
+
+<!-- routes
+file ^file-imports/
+-->
+
+[Files of any size](/backend/file-imports): the record a file is for begins its import on a route of its own, and these routes serve every kind from then on.
+
 ## Admin accounts: GST and TDS routes
 
 <!-- routes

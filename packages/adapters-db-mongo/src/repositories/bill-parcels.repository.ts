@@ -256,8 +256,8 @@ export class MongoBillParcelRowRepository implements BillParcelRowRepository {
 	}
 
 	async find(of: StandingParcels, id: string, context: TransactionContext): Promise<KeptParcelRow | null> {
-		const doc = await BillParcelRowModel.findOne({ _id: id, ...standing(of) })
-			.session(sessionFrom(context) ?? null)
+		const session = sessionFrom(context);
+		const doc = await BillParcelRowModel.findOne({ _id: id, ...standing(of) }, null, { session })
 			.lean<AggregateDoc>()
 			.exec();
 		return doc ? rowOf(doc) : null;
@@ -268,13 +268,14 @@ export class MongoBillParcelRowRepository implements BillParcelRowRepository {
 		shipmentIds: readonly string[],
 		context: TransactionContext,
 	): Promise<KeptParcelRow[]> {
-		const first = await BillParcelRowModel.aggregate<{ row: AggregateDoc }>([
-			{ $match: { ...standing(of), shipmentId: { $in: [...shipmentIds] } } },
-			{ $sort: IN_ORDER },
-			{ $group: { _id: '$shipmentId', row: { $first: '$$ROOT' } } },
-		])
-			.session(sessionFrom(context) ?? null)
-			.exec();
+		const first = await BillParcelRowModel.aggregate<{ row: AggregateDoc }>(
+			[
+				{ $match: { ...standing(of), shipmentId: { $in: [...shipmentIds] } } },
+				{ $sort: IN_ORDER },
+				{ $group: { _id: '$shipmentId', row: { $first: '$$ROOT' } } },
+			],
+			{ session: sessionFrom(context) },
+		).exec();
 		return first.map(({ row }) => rowOf(row));
 	}
 
@@ -308,16 +309,10 @@ export class MongoBillParcelRowRepository implements BillParcelRowRepository {
 			return;
 		}
 		// `distinct` counts a row without a parcel as one more value, and two rows without one aren't the same parcel.
-		const parcels = await BillParcelRowModel.distinct('shipmentId', { ...picked, shipmentId: { $ne: null } })
-			.session(session ?? null)
-			.exec();
-		const listed = await BillParcelRowModel.distinct('shipmentId', {
-			expenseBillId,
-			listId: onList,
-			shipmentId: { $in: parcels },
-		})
-			.session(session ?? null)
-			.exec();
+		const withParcel = { ...picked, shipmentId: { $ne: null } };
+		const parcels = await BillParcelRowModel.distinct('shipmentId', withParcel, { session }).exec();
+		const onBoth = { expenseBillId, listId: onList, shipmentId: { $in: parcels } };
+		const listed = await BillParcelRowModel.distinct('shipmentId', onBoth, { session }).exec();
 		await BillParcelRowModel.deleteMany({ ...picked, shipmentId: { $in: listed } }, { session }).exec();
 	}
 }

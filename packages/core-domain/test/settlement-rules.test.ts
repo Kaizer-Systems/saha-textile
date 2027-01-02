@@ -339,11 +339,9 @@ describe('a payout row that matches no payment (A-11)', () => {
 		]);
 	});
 
-	it('has a ledger made at first use, which no other document waits for', () => {
+	it('has a ledger made at first use, which no published chart has to hold', () => {
 		expect(PAYOUTS_NOT_MATCHED.group).toBe('suspense_account');
 		expect(FIRST_USE_ROLES.has(PAYOUTS_NOT_MATCHED.role)).toBe(true);
-		expect(ROLE_REGISTRY.find((role) => role.key === PAYOUTS_NOT_MATCHED.role)?.neededBy).toEqual([
-			'settlementMatch',
-		]);
+		expect(ROLE_REGISTRY.map((role) => role.key)).not.toContain(PAYOUTS_NOT_MATCHED.role);
 	});
 });

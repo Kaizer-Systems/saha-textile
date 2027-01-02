@@ -264,6 +264,14 @@ html.dark .alert-danger {
 	color: #ffb4ab;
 }
 
+// A pop-up list (the phone buy bar's colours, "Share it"): its words are light in dark mode, so its ground is the dark
+// card's (developer, 2 Jan 2027). The arrow follows, because Bootstrap draws it from the same colours.
+html.dark .popover {
+	--bs-popover-bg: var(--st-surface);
+	--bs-popover-body-color: var(--st-text);
+	--bs-popover-border-color: var(--st-border-strong);
+}
+
 // Toasts in dark mode: a white card with a coloured edge (see base/_reset.scss).
 html.dark #toast-container {
 	> .ngx-toastr {

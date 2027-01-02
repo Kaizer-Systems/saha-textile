@@ -68,7 +68,7 @@ describe.skipIf(!canRun())('gift card money past its last day', { timeout: 240_0
 	const left = async (lot: GiftCardLot) => (await cards.getLot(lot.id))?.leftINR;
 	/** What the books owe on gift cards, which is always what the cards hold; the promotions' own money is in neither. */
 	const owed = async (): Promise<number> => {
-		const inTheBooks = -((await books.trial(istDay(new Date())))['Gift cards outstanding'] ?? 0);
+		const inTheBooks = 0 - ((await books.trial(istDay(new Date())))['Gift cards outstanding'] ?? 0);
 		const lots = await GiftCardLotModel.find({ kind: { $ne: 'promotional' } }).lean();
 		expect(inTheBooks).toBe(lots.reduce((sum, lot) => sum + Number(lot['leftPaise']), 0));
 		return inTheBooks;

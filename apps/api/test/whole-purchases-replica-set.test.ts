@@ -2,6 +2,7 @@ import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import {
 	AuditLogModel,
 	getMongoose,
+	LocationModel,
 	MongoPurchaseReturnRepository,
 	MongoSearchOutboxRepository,
 	ProductModel,
@@ -82,6 +83,8 @@ describe.skipIf(!canRun())('what a purchase changes is one step', { timeout: 120
 	beforeAll(async () => {
 		app = await bootOn(DATABASE);
 		({ storeId: locationId } = await oneStore(app, '2026-04-01'));
+		// The website sells what the store holds: goods at a place off it bring no product back in stock.
+		await LocationModel.updateOne({ _id: locationId }, { $set: { shipsOnline: true } });
 		await addCatalogue();
 		const pan = 'AAACP1234A';
 		supplierId = (await supplierOf(app, 'Phulia Weavers', { kind: 'regular', gstin: gstin('19', pan), pan })).id;

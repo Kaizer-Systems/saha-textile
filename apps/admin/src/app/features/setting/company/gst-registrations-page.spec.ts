@@ -351,6 +351,8 @@ describe('adding and editing a registration (G1, G2)', () => {
 		await page.save();
 		expect(shopDetailsImpact).toHaveBeenCalledWith(another);
 		expect(calls.saveRegistration).toHaveBeenCalledWith('reg_1', expect.objectContaining({ gstin: another }));
+		// The saved form closes, and the next one opens with a day of its own.
+		await settle(fixture);
 		// Under another registration the shop's own GSTIN stays: nothing is asked.
 		page.edit(other);
 		await settle(fixture);

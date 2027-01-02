@@ -133,7 +133,8 @@ describe('MediaProfilesService: adding, editing and deleting (F01–F03, step 2c
 		// The line names what was changed, not the copy.
 		expect(log.append).toHaveBeenCalledExactlyOnceWith(
 			expect.objectContaining({ metadata: expect.objectContaining({ fields: ['enabled'] }) }),
-			{},
+			// Made by hand here, without a step.
+			undefined,
 		);
 	});
 

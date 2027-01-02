@@ -145,6 +145,7 @@ import {
 } from '@saha-textile/core-domain';
 
 import { EDocsService, type EWayBillChange } from '../edocs/edocs.service';
+import { type PaidNow, paidNow } from '../documents/payment-line';
 import { BooksDocumentsService } from '../invoicing/books-documents.service';
 import { PaymentMethodsService } from '../payment-methods/payment-methods.service';
 import { AccountHoldService } from '../invoicing/account-hold.service';
@@ -978,11 +979,13 @@ export class AdminOrdersService implements OnModuleInit {
 		const held = disputeHoldReason({ ...order, ...live });
 		const invoicedINR = await this.invoicedTotal(id);
 		const payLinks = this.payLinkConfig ? new PayLinks(this.payLinkConfig) : null;
+		const history = await this.historyWithPrints(order);
 		return {
 			// "On the invoice" is what the issued tax invoices state, added here so no screen adds invoices up itself.
 			order: {
 				...((await this.pictures?.today(order)) ?? order),
 				...live,
+				history,
 				balance: live.balance && invoicedINR !== null ? { ...live.balance, invoicedINR } : live.balance,
 				history: (await this.notices?.withOutcomes(order)) ?? order.history,
 			},
@@ -1019,7 +1022,7 @@ export class AdminOrdersService implements OnModuleInit {
 			courierNames,
 			staff: await this.staffNames([
 				order.createdBy,
-				...order.history.map((entry) => entry.by),
+				...history.map((entry) => entry.by),
 				...payments.map((payment) => payment.recordedBy),
 				...requests.map((request) => request.createdBy),
 				...moneyStaff,
@@ -1045,6 +1048,23 @@ export class AdminOrdersService implements OnModuleInit {
 				: {}),
 			...(moneyUsed.length ? { moneyUsed } : {}),
 		};
+	}
+
+	/**
+	 * Picture 5: the order's history with each stock-out note's first print in its place by time, by whom and when. It
+	 * is read from the note at each request and never copied to the order. A note keeps its first print only, so one
+	 * printed or opened again adds no second row.
+	 */
+	private async historyWithPrints(order: Order): Promise<OrderHistoryEntry[]> {
+		const history = [...order.history];
+		for (const { number, printedAt, printedBy } of (await this.stockOutNotes?.forOrder(order.id)) ?? []) {
+			if (!printedAt) continue;
+			const row = historyEntry({ id: printedBy, name: null }, printedAt, 'notePrinted', {
+				detail: { note: number },
+			});
+			history.splice(history.findLastIndex((entry) => entry.at <= printedAt) + 1, 0, row);
+		}
+		return history;
 	}
 
 	/**
@@ -1167,6 +1187,11 @@ export class AdminOrdersService implements OnModuleInit {
 			heldUsedINR: round2((order.moneyLeft?.usedOn ?? []).reduce((sum, used) => sum + used.amountINR, 0)),
 		});
 		return { money, payments, vouchers };
+	}
+
+	/** How an order has been paid, for the Payment line of a paper made in this step: read when the paper asks for it. */
+	private paid(order: Order): PaidNow {
+		return async () => paidNow(order, await this.moneyOf(order));
 	}
 
 	/**
@@ -1837,7 +1862,7 @@ export class AdminOrdersService implements OnModuleInit {
 		if (disputeHoldReason(order) && !(await this.issuedInvoice(id)))
 			throw new ConflictException(accountsRefusal('order_held_by_dispute'));
 		// The portal needs the tax invoice's number: on a packed order it is issued now (D1, EI5B).
-		await this.invoicesSvc?.issueBeforeDispatch(order, actor.id ?? null, now.toISOString());
+		await this.invoicesSvc?.issueBeforeDispatch(order, actor.id ?? null, now.toISOString(), this.paid(order));
 		const port = kind === 'eInvoice' ? this.eInvoice : this.eWayBill;
 		// OS-11: the invoice named when the details are typed by hand next, also after a refusal.
 		const waiting =
@@ -2509,6 +2534,7 @@ export class AdminOrdersService implements OnModuleInit {
 				at,
 				extraDeliveryINR: unbilled.reduce((sum, parcel) => sum + parcel.extraDeliveryINR, 0),
 				sellNow: leaving.flatMap((line) => (line.lineId ? [line.lineId] : [])),
+				paid: this.paid(order),
 			},
 			context,
 		);
@@ -2587,6 +2613,7 @@ export class AdminOrdersService implements OnModuleInit {
 			context,
 			// OS-16: a supplementary invoice is dated the day it is made, never the shipped day typed.
 			new Date(at),
+			this.paid(order),
 		);
 		// Picture 17: "Billed on supplementary invoice DN/…, for tax invoice TI/…" (numbers kept as issued on purpose).
 		return { kind: 'debitNote', id: note.id, number: note.number, invoiceNumber: holding.number };

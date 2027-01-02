@@ -77,6 +77,14 @@ describe('the words of the order’s steps in History', () => {
 		expect(words('pieceCheck', { detail: { closed: true } })?.text).toBe('ord_hist_note_nothing()');
 	});
 
+	it('says which stock-out note was printed, as the approved picture words it', () => {
+		expect(words('notePrinted', { detail: { note: 'SN/26-27/000006' } })).toEqual({
+			lead: null,
+			text: 'ord_hist_note_printed(SN/26-27/000006)',
+		});
+		expect(words('notePrinted')?.text).toBe(HISTORY_WORDS.notePrinted);
+	});
+
 	it('says the tax invoice’s number, the note it came from, its total and what is held', () => {
 		expect(
 			words('invoice', {

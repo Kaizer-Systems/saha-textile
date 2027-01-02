@@ -259,6 +259,10 @@ describe('note prints (Rule 53)', () => {
 			reverseCharge: 'No',
 			amountInWords: 'Rupees Eighty Only',
 		});
+		// Picture 24: once its charge is paid, the paper says how; no other debit note has the line.
+		const paid = 'Paid · UPI · ref 425519904417';
+		expect(debitNoteData(charge, seller, paid).values).toEqual({ ...extra.values, payment: paid });
+		expect(debitNoteData(debit, seller, paid).values).not.toHaveProperty('payment');
 		expect(extra.parties['billTo']).toEqual({
 			heading: 'Billed to',
 			lines: ['Kaberi Dutta', '9 Salt Lake Sector I, Kolkata, 700064', 'West Bengal (19)'],

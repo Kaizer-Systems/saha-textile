@@ -68,6 +68,7 @@ import {
 } from '../infra/tokens';
 import { shippingSettingsOf } from '../shipping/home-country';
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
+import type { PaidNow } from '../documents/payment-line';
 import { hsnRates } from '../gst/gst-law-entries';
 import { GstLocations } from '../gst/gst-locations';
 import { accountsRefusal } from '../ledger/accounts-refusal';
@@ -91,6 +92,8 @@ export interface DispatchInput {
 	 * note). Left out: every line of the parcel not on an invoice yet, as before stock-out notes.
 	 */
 	sellNow?: readonly string[];
+	/** How the order has been paid, read only when an invoice is made here. */
+	paid?: PaidNow;
 }
 
 /** A sale written on a leaf of a paper book: the invoice is that paper, so its number and its day are the paper's own. */
@@ -330,6 +333,7 @@ export class InvoicesService {
 			input.at,
 			context,
 			input.extraDeliveryINR ?? 0,
+			{ paid: input.paid },
 		);
 	}
 
@@ -338,7 +342,7 @@ export class InvoicesService {
 	 * the tax invoice's number, so the invoice is issued now and Shipped ties it to the parcel. Null while the
 	 * switch is off or the order isn't packed yet; an invoice already waiting is returned as it is.
 	 */
-	async issueBeforeDispatch(order: Order, actorId: string | null, at = new Date().toISOString()) {
+	async issueBeforeDispatch(order: Order, actorId: string | null, at = new Date().toISOString(), paid?: PaidNow) {
 		if (!(await this.enabled()) || order.status !== 'packed') return null;
 		const issued = (await this.invoices.listForOrder(order.id)).filter((i) => i.status === 'issued');
 		const waiting = issued.find((i) => !i.shipmentId);
@@ -348,7 +352,9 @@ export class InvoicesService {
 			line.lineId && line.role !== 'bundle' && !invoiced.has(line.lineId) ? [line.lineId] : [],
 		);
 		if (!lineIds.length) return null;
-		return this.tx.withTransaction((context) => this.issue(order, lineIds, null, actorId, at, context));
+		return this.tx.withTransaction((context) =>
+			this.issue(order, lineIds, null, actorId, at, context, 0, { paid }),
+		);
 	}
 
 	/**
@@ -358,7 +364,7 @@ export class InvoicesService {
 	 */
 	async issueFromNote(
 		order: Order,
-		place: { locationId: string; quantities: ReadonlyMap<string, number> },
+		place: { locationId: string; quantities: ReadonlyMap<string, number>; paid?: PaidNow },
 		actorId: string | null,
 		at: string,
 		context: TransactionContext,
@@ -378,10 +384,12 @@ export class InvoicesService {
 		context: TransactionContext,
 		/** The leaf the sale was written on; left out, the invoice takes the next number of its series, today. */
 		paper: PaperInvoice | null = null,
+		/** The bill's own payments: they are saved after it, in the same step. */
+		paid?: PaidNow,
 	): Promise<TaxInvoice> {
 		if (!(await this.enabled())) throw new BadRequestException(accountsRefusal('tax_invoices_off'));
 		const lineIds = order.lines.flatMap((line) => (line.lineId && line.role !== 'bundle' ? [line.lineId] : []));
-		return this.issue(order, lineIds, null, actorId, at, context, 0, { paper });
+		return this.issue(order, lineIds, null, actorId, at, context, 0, { paper, paid });
 	}
 
 	/**
@@ -486,8 +494,14 @@ export class InvoicesService {
 		extraDeliveryINR = 0,
 		{
 			paper = null,
+			paid,
 			...place
-		}: { locationId?: string; quantities?: ReadonlyMap<string, number>; paper?: PaperInvoice | null } = {},
+		}: {
+			locationId?: string;
+			quantities?: ReadonlyMap<string, number>;
+			paper?: PaperInvoice | null;
+			paid?: PaidNow | undefined;
+		} = {},
 	): Promise<TaxInvoice> {
 		const shipped = order.lines.flatMap((line) =>
 			line.lineId && lineIds.includes(line.lineId) && line.role !== 'bundle'
@@ -640,6 +654,8 @@ export class InvoicesService {
 			...(exported ? { export: exported } : {}),
 			// Copied values, kept as issued on purpose: the credit days and the due day of the day the invoice is made.
 			...(credit ? { credit } : {}),
+			// Copied values, kept as issued on purpose: how the order had been paid when the invoice was made.
+			...(paid ? { paid: await paid() } : {}),
 			// Copied values, kept as issued on purpose: a filing taken back afterwards never moves the invoice.
 			...paper?.months,
 			voucherId: voucher?.id ?? null,

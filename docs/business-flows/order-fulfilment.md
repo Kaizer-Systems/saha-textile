@@ -121,7 +121,7 @@ The note follows the order. When the order stops going from a place, that place'
 
 ### Checking a piece
 
-Staff print the note (`GET …/stock-out-notes/:noteId/pdf`) or mark the first piece. Either moves a Placed order to Processing. Then each piece is taken off the shelf and marked (`PUT …/rows/:rowId`).
+Staff print the note (`GET …/stock-out-notes/:noteId/pdf`) or mark the first piece. Either moves a Placed order to Processing. The note keeps who printed it first and when, and the order's History shows it. Then each piece is taken off the shelf and marked (`PUT …/rows/:rowId`).
 
 | Mark         | Needs                                                                                                                                                                                               |
 | ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -431,7 +431,7 @@ The admin words each refusal in English and Bengali, and Make the tax invoice li
 
 - **A new reason a piece can't go**: add it to `StockOutReason` in the contract, to `cantGoStock` (what its stock does), to the words in `piece-holds.ts` and to both languages of the admin.
 - **A new status rule**: add the reason to `StatusBlockReason` and the check to `blockFor` in the status machine. The menu shows whatever the machine answers.
-- **A new History kind**: add it to `OrderHistoryEntry.kind`. The order page's words are a map over that list, so a kind without words does not compile.
+- **A new History kind**: add it to `OrderHistoryEntry.kind`. The order page's words are a map over that list, so a kind without words does not compile. A step another record already keeps with its person and time, such as a stock-out note's first print, is read from that record (`historyWithPrints` in `admin-orders.service.ts`) and not stored on the order again.
 - **A new step on the order**: give its route a place mark and, when it touches one place's part, check that place in the service.
 
 ## Limitations

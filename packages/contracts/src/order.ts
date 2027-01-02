@@ -400,6 +400,11 @@ export const OrderHistoryEntry = z.object({
 		'shipsFrom',
 		/** A piece on a stock-out note couldn't go: left out, or another one of the same sent. */
 		'pieceCheck',
+		/**
+		 * A stock-out note was printed for the first time. Never stored on the order: the order page's answer reads it
+		 * from the note itself (`printedAt`, `printedBy`), so it always says what the note says.
+		 */
+		'notePrinted',
 		/** A place's stock-out note became its tax invoice. */
 		'invoice',
 		/** Money held for left-out pieces was given back or used on another order. */

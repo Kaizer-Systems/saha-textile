@@ -101,7 +101,7 @@ function build(
 		debitNote?: { id: string; number?: string };
 	} = {},
 ) {
-	const dispatched: { extraDeliveryINR?: number }[] = [];
+	const dispatched: { extraDeliveryINR?: number; paid?: () => Promise<unknown> }[] = [];
 	const debitNotes: unknown[][] = [];
 	let stored = order(options.status);
 	if (options.withCoupon)
@@ -185,7 +185,11 @@ function build(
 			? {
 					enabled: async () => true,
 					// The invoice of the parcel's own lines, dated the day it is made.
-					issueAtDispatch: async (input: { extraDeliveryINR?: number; lineIds: string[] }) => (
+					issueAtDispatch: async (input: {
+						extraDeliveryINR?: number;
+						lineIds: string[];
+						paid?: () => Promise<unknown>;
+					}) => (
 						dispatched.push(input),
 						{ date: '2026-11-28', lines: input.lineIds.map(untaxed), ...options.invoice }
 					),
@@ -368,9 +372,16 @@ describe('the first parcel', () => {
 				'adm_1',
 				expect.anything(),
 				expect.any(Date),
+				expect.any(Function),
 			],
 		]);
 		expect(made.shipments[0]).toMatchObject({ extraBilledBy: { kind: 'debitNote', id: 'dn_1' } });
+		// The parcel's invoice and the note are each told how the order has been paid, read when they ask: the charge set
+		// on the first parcel is owed by the time the second one bills it.
+		const told = [made.dispatched[0]?.paid, made.debitNotes[0]?.at(-1)] as (() => Promise<unknown>)[];
+		const payments = [{ method: 'upi', amountINR: 5_000 }];
+		expect(await told[0]?.()).toMatchObject({ payments, dueINR: 0 });
+		expect(await told[1]?.()).toMatchObject({ payments, dueINR: 150 });
 		// No issued invoice holds the parcel's pieces: nothing to note against, so it stays unbilled.
 		const none = build({ invoice: { id: 'ti_8', extraDeliveryINR: 0 }, heldInvoices: [] });
 		await toShipped(none.service, { lineIds: ['a'], extraDeliveryINR: 150 });

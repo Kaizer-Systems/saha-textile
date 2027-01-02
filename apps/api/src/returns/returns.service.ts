@@ -202,6 +202,7 @@ import {
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
 import { REASON_WORDS } from '../documents/credit-note-print';
+import { notePaymentLine } from '../documents/payment-line';
 import { LedgerService } from '../ledger/ledger.service';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
 import { WalletService } from '../wallet/wallet.service';
@@ -1423,6 +1424,11 @@ export class ReturnsService {
 		const note = await this.debits.get(id);
 		if (!note) throw new NotFoundException(accountsRefusal('debit_note_not_found'));
 		return note;
+	}
+
+	/** Picture 24: how a supplementary invoice's charge was paid, read as it prints; null on every other debit note. */
+	paymentLineOf(note: DebitNote): Promise<string | null> {
+		return notePaymentLine(note, { orders: this.orders, payments: this.payments });
 	}
 
 	listCreditNotes(query: Parameters<CreditNoteRepository['list']>[0]) {

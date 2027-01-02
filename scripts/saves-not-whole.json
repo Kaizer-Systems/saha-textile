@@ -597,6 +597,23 @@
 		{
 			"in": ["AdminOrderCreateService.create"],
 			"reason": "The order, its payment, the address saved with it and the row of its message are one step. The message goes after it, and the 5-minute round sends what a stop leaves. Before the step is tried again for a number that is taken, the counter is moved past that number: a step by itself, and harmless alone."
+		},
+		{
+			"in": [
+				"AdminOrdersService.addParcel",
+				"AdminOrdersService.cancelWaiting",
+				"AdminOrdersService.changeStatus",
+				"AdminOrdersService.markReceived",
+				"AdminOrdersService.moveParcel",
+				"AdminOrdersService.recordPayment",
+				"BusinessReceiptsService.record",
+				"OpenOrdersService.close"
+			],
+			"reason": "What the press changes is one step: the parcels, the payment and its voucher, the pieces' places, the order, its log lines and the row of its message. The message goes after it, and the 5-minute round sends what a stop leaves, once."
+		},
+		{
+			"in": ["AdminOrdersService.raise"],
+			"reason": "The portal needs the tax invoice's number, so the invoice is issued first, in a step of its own that a second press finds. The portal keeps one IRN for an invoice: when the save after its answer is refused or the server stops, the next press is told it is registered already, and the same IRN is fetched and saved with its record. An e-way bill is typed by hand here."
 		}
 	],
 	"each": [
@@ -858,15 +875,6 @@
 	"toDo": {
 		"api/admin-orders": {
 			"several": {
-				"AdminOrdersService.addParcel": 2,
-				"AdminOrdersService.cancelWaiting": 2,
-				"AdminOrdersService.changeStatus": 2,
-				"AdminOrdersService.markReceived": 3,
-				"AdminOrdersService.moveParcel": 2,
-				"AdminOrdersService.raise": 2,
-				"AdminOrdersService.recordPayment": 3,
-				"BusinessReceiptsService.record": 2,
-				"OpenOrdersService.close": 2,
 				"PaymentRequestsService.sendMessage": 3
 			},
 			"each": []

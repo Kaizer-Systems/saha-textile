@@ -59,6 +59,16 @@ describe('GlobalErrorHandlerInterceptor', () => {
 		vi.restoreAllMocks();
 	});
 
+	it('says that no answer came, and nothing of a call the page ended or that ended because the person left', async () => {
+		const ended = run(new HttpErrorResponse({ status: 0 }));
+		await expect(firstValueFrom(ended.stream)).rejects.toMatchObject({ status: 0 });
+		expect(ended.notifier.showError).not.toHaveBeenCalled();
+		const lost = run(Object.assign(new HttpErrorResponse({ status: 0 }), { lostCode: 'no_answer_save' }));
+		await expect(firstValueFrom(lost.stream)).rejects.toMatchObject({ status: 0, lostCode: 'no_answer_save' });
+		expect(lost.notifier.showError).toHaveBeenCalledWith('Readable');
+		vi.restoreAllMocks();
+	});
+
 	it('leaves a refused CSRF token to the auth interceptor, and speaks for the replay', async () => {
 		const refused = () =>
 			new HttpErrorResponse({

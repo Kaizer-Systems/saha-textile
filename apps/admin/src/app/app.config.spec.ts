@@ -18,6 +18,7 @@ import { CashSheetReasonInterceptor } from '@core/interceptors/cash-sheet-reason
 import { ClientBuildInterceptor } from '@core/interceptors/client-build.interceptor';
 import { GlobalErrorHandlerInterceptor } from '@core/interceptors/global-error-handler.interceptor';
 import { LoaderInterceptor } from '@core/interceptors/loader.interceptor';
+import { LostAnswerInterceptor } from '@core/interceptors/lost-answer.interceptor';
 import { OnceKeyInterceptor } from '@core/interceptors/once-key.interceptor';
 import { RefusalBodyInterceptor } from '@core/interceptors/refusal-body.interceptor';
 import { IndiaCalendar } from '@shared/ui/date-box/india-calendar';
@@ -51,7 +52,7 @@ describe('the admin’s providers', () => {
 		expect(TestBed.inject(AdminRolesGateway)).toBeInstanceOf(HttpAdminRolesGateway);
 	});
 
-	it('handle a request in order: the form’s key, the session, the build, a refusal, a closed cash sheet’s reason, the loader, a refused download’s reason', () => {
+	it('handle a request in order: the form’s key, the session, the build, a refusal, a closed cash sheet’s reason, the loader, no answer at all, a refused download’s reason', () => {
 		expect(TestBed.inject(HTTP_INTERCEPTORS).map((interceptor) => interceptor.constructor)).toEqual([
 			// First, so that what the others send again is the same save and carries the same key.
 			OnceKeyInterceptor,
@@ -61,6 +62,8 @@ describe('the admin’s providers', () => {
 			// After the one that shows refusals, so that a refusal it asks about and answers is never shown.
 			CashSheetReasonInterceptor,
 			LoaderInterceptor,
+			// Before the others see the failure: what it means to the person stands beside it.
+			LostAnswerInterceptor,
 			// Last, so that the others already find the reason of a refused download read out of the file it came as.
 			RefusalBodyInterceptor,
 		]);

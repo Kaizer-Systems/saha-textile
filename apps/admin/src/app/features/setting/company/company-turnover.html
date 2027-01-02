@@ -22,7 +22,7 @@
 					</tr>
 				</thead>
 				<tbody>
-					@for (row of status.rows; track row.financialYear) {
+					@for (row of rows(); track row.financialYear) {
 					<tr [id]="'co_turnover_' + row.financialYear">
 						<td class="text-nowrap">{{ row.financialYear }}</td>
 						@if (open(row)) {
@@ -100,7 +100,17 @@
 				</tbody>
 			</table>
 		</div>
-		@if (locked()) {
+		@if (canEdit() && nextEarlier()) {
+		<button
+			type="button"
+			class="btn btn-outline btn-sm mt-2"
+			id="co_turnover_earlier"
+			[disabled]="saving()"
+			(click)="addEarlier()"
+		>
+			{{ 'co_turnover_earlier' | transloco }}
+		</button>
+		} @if (locked()) {
 		<small
 			class="text-danger d-block mt-2"
 			id="co_turnover_locked"

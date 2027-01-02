@@ -140,6 +140,7 @@ describe('company records (MC-01, DT-03)', () => {
 		const eInvoice = { needed: false, limitINR: 50_000_000, since: '2017-18', missingYears: ['2017-18'] };
 		const status = TurnoverStatus.parse({
 			eInvoice,
+			earlier: ['2024-25'],
 			financialYear: '2025-26',
 			record: null,
 			years: [],
@@ -148,7 +149,7 @@ describe('company records (MC-01, DT-03)', () => {
 			updatedAt: null,
 		});
 		expect([status.record, status.rows.length, status.updatedAt]).toEqual([null, 1, null]);
-		expect(status.eInvoice).toEqual(eInvoice);
+		expect([status.eInvoice, status.earlier]).toEqual([eInvoice, ['2024-25']]);
 	});
 
 	it('asks what a turnover sets for a registration with the figures of the form (SA-18)', () => {

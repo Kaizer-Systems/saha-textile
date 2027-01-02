@@ -177,6 +177,8 @@ export const TurnoverStatus = z.object({
 	readIn: FinancialYearLabel,
 	/** SA-02: a row for each year from the one before the books start (an older confirmed one first) to `financialYear`, newest first. */
 	rows: z.array(TurnoverRow),
+	/** SA-02: the years before the last of `rows` that can be added, newest first, back to the first year of GST. */
+	earlier: z.array(FinancialYearLabel),
 	/** What the years say about e-invoices on the day; null when no limit is in force or none of its years is over. */
 	eInvoice: EInvoiceByTurnover.nullable(),
 	/** The company profile's last save, which a confirmation is checked against; null before the company is set up. */

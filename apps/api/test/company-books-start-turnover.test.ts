@@ -535,6 +535,7 @@ describe('last year’s turnover for the whole PAN (MC-01)', () => {
 			years: [],
 			readIn: '2026-27',
 			rows: [{ financialYear: '2025-26', record: null, confirmedByName: null }],
+			earlier: ['2024-25', '2023-24', '2022-23', '2021-22', '2020-21', '2019-20', '2018-19', '2017-18'],
 			eInvoice: null,
 			updatedAt: null,
 		});
@@ -581,6 +582,15 @@ describe('the rows of Turnover by year (SA-02)', () => {
 		]);
 		expect(await shown({ booksStartOn: '2027-04-01' })).toEqual([['2025-26', null, null]]);
 		expect(await shown({})).toEqual([['2025-26', null, null]]);
+	});
+
+	it('leave the years before them to be added, newest first, back to the first year of GST', async () => {
+		const earlier = async (saved: Partial<CompanyProfile>) =>
+			(await setup([], saved).service.turnoverStatus('2027-01-02')).earlier;
+		expect(await earlier({ booksStartOn: '2021-04-01' })).toEqual(['2019-20', '2018-19', '2017-18']);
+		// One added and confirmed moves the rows back to it, with the years between still to be confirmed.
+		expect(await earlier({ yearTurnovers: [record('2018-19', null)] })).toEqual(['2017-18']);
+		expect(await earlier({ booksStartOn: '2017-07-01' })).toEqual([]);
 	});
 
 	it('say which year’s TDS reads the last one, and the company’s last save', async () => {

@@ -9888,6 +9888,7 @@
 	"co_turnover_einvoice_unknown": "E-invoices: the app can’t tell yet. They are needed once any year since {{since}} is above {{limit}}. No confirmed year is. Not confirmed: {{years}}. Until it can tell, the app makes none.",
 	"co_turnover_einvoice_not_needed": "E-invoices: not needed. No year since {{since}} is above {{limit}}.",
 	"co_turnover_span": "{{from}} to {{to}}",
+	"co_turnover_earlier": "Add an earlier year",
 	"co_home_currency": "Home currency",
 	"co_inr": "Indian rupee (₹)",
 	"co_owners_proprietorship": "The proprietor",

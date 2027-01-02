@@ -37,6 +37,8 @@ function yearsSaid(years: readonly string[], span: (from: string, to: string) =>
 interface Typed {
 	business: string;
 	profession: string;
+	/** The copy the boxes were opened on: the company's `updatedAt`, and when the year was confirmed in it, if it was. */
+	openedOn: { updatedAt: string | null; confirmedAt: string | null };
 }
 
 /**
@@ -44,7 +46,8 @@ interface Typed {
  * and profession apart, and who confirmed it and when. A year with no figure yet has its two boxes and Confirm; a
  * confirmed one is corrected with the pencil and confirmed again. Last year's figure decides this year's TDS; whether
  * e-invoices are needed goes by every year since GST began, so the card names the ones nobody confirmed while no other
- * year settles it. A confirmation saves the company's own record, so it waits while the page above holds something not
+ * year settles it. "Add an earlier year" puts a year before those shown at the bottom, back to GST's first; it is on this
+ * page only until it is confirmed. A confirmation saves the company's own record, so it waits while the page above holds something not
  * saved yet (`locked`): the page reads itself again after it.
  */
 @Component({
@@ -71,6 +74,19 @@ export class CompanyTurnover {
 	/** The confirmed years being corrected. */
 	readonly editing = signal<ReadonlySet<string>>(new Set());
 	readonly saving = signal(false);
+	/** The oldest year added to the table and not confirmed yet; the ones between it and the last row stand there too. */
+	private readonly addedTo = signal<string | null>(null);
+	readonly rows = computed<TurnoverRow[]>(() => {
+		const { rows = [], earlier = [] } = this.query.data() ?? {};
+		const to = this.addedTo();
+		const added = to === null ? [] : earlier.filter((year) => year >= to);
+		return [...rows, ...added.map((financialYear) => ({ financialYear, record: null, confirmedByName: null }))];
+	});
+	/** The next year "Add an earlier year" puts below the last one; none once GST's first year stands there. */
+	readonly nextEarlier = computed(() => {
+		const to = this.addedTo();
+		return this.query.data()?.earlier.find((year) => to === null || year < to) ?? null;
+	});
 
 	constructor() {
 		// The worklist's row lands on this card.
@@ -106,11 +122,19 @@ export class CompanyTurnover {
 		return this.canEdit() && (!row.record || this.editing().has(row.financialYear));
 	}
 
-	of({ financialYear }: TurnoverRow): Typed {
-		return this.typed().get(financialYear) ?? { business: '', profession: '0' };
+	addEarlier(): void {
+		this.addedTo.update((to) => this.nextEarlier() ?? to);
 	}
 
-	type(row: TurnoverRow, change: Partial<Typed>): void {
+	of({ financialYear, record }: TurnoverRow): Typed {
+		const openedOn = {
+			updatedAt: this.query.data()?.updatedAt ?? null,
+			confirmedAt: record?.confirmedAt ?? null,
+		};
+		return this.typed().get(financialYear) ?? { business: '', profession: '0', openedOn };
+	}
+
+	type(row: TurnoverRow, change: Partial<Omit<Typed, 'openedOn'>>): void {
 		this.typed.update((map) => new Map(map).set(row.financialYear, { ...this.of(row), ...change }));
 	}
 
@@ -136,7 +160,10 @@ export class CompanyTurnover {
 	async confirm(row: TurnoverRow): Promise<void> {
 		const status = this.query.data();
 		if (!status || this.saving() || this.locked() || !this.open(row) || !this.ready(row)) return;
-		const { business, profession } = this.of(row);
+		const { business, profession, openedOn } = this.of(row);
+		// Another year's confirmation leaves these boxes as good as they were; a newer figure for this year doesn't, and
+		// the API refuses them by the copy they were opened on.
+		const same = (row.record?.confirmedAt ?? null) === openedOn.confirmedAt;
 		this.saving.set(true);
 		try {
 			await firstValueFrom(
@@ -145,7 +172,7 @@ export class CompanyTurnover {
 					businessINR: Number(business),
 					professionINR: Number(profession),
 					note: row.record?.note ?? '',
-					expectedUpdatedAt: status.updatedAt,
+					expectedUpdatedAt: same ? status.updatedAt : openedOn.updatedAt,
 				}),
 			);
 			// This card's own query sits under the profile's key, so both are read again.

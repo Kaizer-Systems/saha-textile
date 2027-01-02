@@ -57,6 +57,7 @@ import {
 	eInvoiceDuty,
 	entryInForce,
 	financialYearOfDay,
+	gstYearsBefore,
 	istDay,
 	kindEffects,
 	kindStays,
@@ -376,12 +377,14 @@ export class CompanyService implements OnModuleInit {
 		const startMonth = yearStartMonthOf(profile);
 		const financialYear = precedingFinancialYear(day, startMonth);
 		const years = profile?.yearTurnovers ?? [];
+		const shown = turnoverYears(profile ?? { booksStartOn: null }, day, startMonth);
+		const law = await gstLaw(this.templates);
 		// The same reading the order page's e-invoices go by (`EDocsService.eInvoiceDuty`).
 		const { applies, limitINR, since, missingYears } = eInvoiceDuty({
 			day,
 			turnovers: turnoverTotals(profile),
 			limits: await this.templates.ruleSetEntries('RS-LIMITS'),
-			law: await gstLaw(this.templates),
+			law,
 		});
 		const names = await adminNames(
 			this.admins,
@@ -392,7 +395,7 @@ export class CompanyService implements OnModuleInit {
 			record: profile ? turnoverOf(profile, financialYear) : null,
 			years,
 			readIn: financialYearOfDay(day, startMonth).label,
-			rows: turnoverYears(profile ?? { booksStartOn: null }, day, startMonth).map((year) => {
+			rows: shown.map((year) => {
 				const record = turnoverOf({ yearTurnovers: years }, year);
 				return {
 					financialYear: year,
@@ -400,6 +403,9 @@ export class CompanyService implements OnModuleInit {
 					confirmedByName: (record?.confirmedBy && names.get(record.confirmedBy)) || null,
 				};
 			}),
+			earlier: gstYearsBefore(law, day)
+				.filter((year) => year < (shown.at(-1) as string))
+				.reverse(),
 			eInvoice: limitINR === null || since === null ? null : { needed: applies, limitINR, since, missingYears },
 			updatedAt: profile?.updatedAt ?? null,
 		};

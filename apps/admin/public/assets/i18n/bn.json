@@ -9888,6 +9888,7 @@
 	"co_turnover_einvoice_unknown": "ই-ইনভয়েস: অ্যাপ এখনও বলতে পারছে না। {{since}} থেকে কোনো বছরের টার্নওভার {{limit}} পেরোলে ই-ইনভয়েস লাগে। নিশ্চিত করা কোনো বছর তা পেরোয়নি। নিশ্চিত নয়: {{years}}। বলতে না পারা পর্যন্ত অ্যাপ ই-ইনভয়েস বানায় না।",
 	"co_turnover_einvoice_not_needed": "ই-ইনভয়েস: লাগবে না। {{since}} থেকে কোনো বছরের টার্নওভার {{limit}} পেরোয়নি।",
 	"co_turnover_span": "{{from}} থেকে {{to}}",
+	"co_turnover_earlier": "আরও আগের বছর যোগ করুন",
 	"co_home_currency": "মূল মুদ্রা",
 	"co_inr": "ভারতীয় টাকা (₹)",
 	"co_owners_proprietorship": "মালিক",

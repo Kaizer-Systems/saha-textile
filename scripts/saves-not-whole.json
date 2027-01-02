@@ -775,7 +775,7 @@
 		},
 		{
 			"in": ["deleteMediaForever"],
-			"reason": "A hundred photos at a time, each in one step with their line, after the job that deletes their files is in the queue. A stop leaves a photo whole in Trash, or its job does the rest."
+			"reason": "A hundred photos at a time, each hundred in one step with its line and the request for its files. A stop leaves a photo whole in Trash, or gone with its files asked for; pressed again, the rest follows."
 		},
 		{
 			"in": ["MediaLibraryService.addVersions"],

@@ -126,14 +126,18 @@ describe.skipIf(!canRun())('what a purchase changes is one step', { timeout: 120
 		expect(await dayBack()).toBe(posted.postedAt);
 	});
 
-	it('a bill voided: the goods taken out again, and the search', async () => {
+	it('a bill voided: the goods taken out again, off what the product has received too, and the search', async () => {
+		const received = async () => (await ProductModel.findById(banarasi.productId).lean())?.lifetimeUnitsReceived;
+		expect(await received()).toBe(0);
 		const entry = await bought(banarasi.variantId, 3);
+		expect(await received()).toBe(3);
 		const undo = () => entries().void(entry.id, { reason: 'Typed twice' }, OWNER_ID);
 		await SearchOutboxModel.deleteMany({});
 		await nothingOfItStays(AT_THE_SEARCH, undo);
 		expect(await undo()).toMatchObject({ status: 'void' });
 		expect(await waiting()).toEqual([banarasi.productId]);
 		expect(await refusal(undo())).toBe('void_posted_only');
+		expect(await received()).toBe(0);
 	});
 
 	it('a return sent to the supplier, and taken back: the pieces, the books and the search', async () => {

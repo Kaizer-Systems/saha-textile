@@ -164,6 +164,13 @@ interface Arriving {
 	back: Product | null;
 }
 
+/** The good pieces of a bill, product by product: what its posting counts as received, and its void takes off again. */
+function acceptedByProduct(lines: readonly Pick<PurchaseEntry['lines'][number], 'productId' | 'accepted'>[]) {
+	const units = new Map<string, number>();
+	for (const { productId, accepted } of lines) units.set(productId, (units.get(productId) ?? 0) + (accepted ?? 0));
+	return units;
+}
+
 /**
  * Purchase entries: a supplier's bill from typing to stock (p01–p13). Nothing touches stock until
  * Posted; posting writes stock, FIFO cost layers, the payable, order receipts, return drafts and
@@ -792,12 +799,8 @@ export class PurchaseEntriesService {
 
 		// One row per product on the entry. The back-in-stock badge of one that was sold out starts (14-day rule).
 		const arriving: Arriving[] = [];
-		for (const productId of new Set(lines.map((line) => line.productId)))
-			arriving.push({
-				productId,
-				units: lines.reduce((sum, line) => sum + (line.productId === productId ? line.accepted : 0), 0),
-				back: await this.mayComeBack(productId),
-			});
+		for (const [productId, units] of acceptedByProduct(lines))
+			arriving.push({ productId, units, back: await this.mayComeBack(productId) });
 
 		const today = this.support.today();
 		const now = new Date().toISOString();
@@ -1244,6 +1247,9 @@ export class PurchaseEntriesService {
 				// A voided entry frees its bill in the register, in the void's own transaction: the bill can be entered again.
 				await this.register.release({ kind: 'purchaseEntry', id: entry.id }, context);
 				await this.books.purchaseEntryVoided(next, context, actor);
+				// The bill entered again counts them anew: without this, one piece would pass for the second it ever received.
+				for (const [productId, units] of acceptedByProduct(entry.lines))
+					await this.products.addReceived(productId, -units, context);
 				const skus = new Set(layerRows.map((layer) => layer.variantId)).size;
 				const units = describeUnits(
 					layerRows.map((layer) => ({

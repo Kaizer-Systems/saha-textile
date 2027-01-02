@@ -1214,7 +1214,7 @@ describe('voiding', () => {
 			},
 		];
 		const entry = posted({ purchaseOrderId: 'po_1' });
-		const { service, moves, orderSaves, removedReturns, books, audit, outbox } = setupEntries({
+		const { service, moves, orderSaves, removedReturns, books, audit, outbox, received } = setupEntries({
 			entries: [entry],
 			orders,
 			layers: [
@@ -1258,6 +1258,7 @@ describe('voiding', () => {
 		expect((orderSaves[0]?.['lines'] as Row[])[1]).toMatchObject({ receivedQuantity: 0, receivedOn: [] });
 		// In the void's own step.
 		expect(removedReturns).toEqual([['pr_d', {}]]);
+		expect(received).toEqual([['p1', -10, {}]]);
 		expect(books.purchaseEntryVoided).toHaveBeenCalledWith(
 			expect.objectContaining({ status: 'void' }),
 			{},

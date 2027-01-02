@@ -1324,7 +1324,7 @@ describe('undoing an issued credit note (B8, B9)', () => {
 
 	it('undoes a note with a debit note this month, pieces out again, once', async () => {
 		const made = setup();
-		const { draft } = await checkedDraft(made);
+		const { asked, draft } = await checkedDraft(made);
 		const issued = await made.service.issue(draft.id, 0, null, NOW);
 		const debit = await made.service.debitNote(
 			issued.id,
@@ -1347,6 +1347,11 @@ describe('undoing an issued credit note (B8, B9)', () => {
 		);
 		expect(await made.service.debitNoteById(debit.id)).toEqual(debit);
 		await expect(made.service.debitNoteById('dn_x')).rejects.toBeInstanceOf(NotFoundException);
+		// Its return is Checked again with no note, as a cancel leaves it, and the same pieces get a note of their own.
+		expect(await made.service.getReturn(asked.id)).toMatchObject({ status: 'checked', creditNoteId: null });
+		const again = await made.service.fromReturn(asked.id, null, NOW);
+		expect(again).toMatchObject({ status: 'draft', returnId: asked.id, totalINR: 4_680 });
+		expect(again.id).not.toBe(issued.id);
 		const price = await made.service.priceAdjustment(
 			'ord_1',
 			{ lines: [{ lineId: 'b', lowerByINR: 50 }], reason: 'x', refundTo: 'original_payment' },
@@ -3039,7 +3044,7 @@ describe('the edit log, prints and the order’s documents (Q11, B1, B3)', () =>
 			['receipt', 'RC/26-27/000011', 14_040, null],
 			['packingSlip', 'P1', null, null],
 			['packingSlip', 'P2', null, null],
-			['return', 'ST-2611-482190/R1', 4_680, 'credit_note'],
+			['return', 'ST-2611-482190/R1', 4_680, 'checked'],
 			['creditNote', 'CN/26-27/000001', 4_680, null],
 			['creditNote', null, 100, 'draft'],
 			['debitNote', debit.number, 4_680, null],

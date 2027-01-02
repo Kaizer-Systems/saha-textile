@@ -142,8 +142,10 @@ CGST Act s.34(2) lets a credit note lower GST until a last day. A note issued af
 
 ## Undoing a credit note
 
-- **Cancel**: a super admin only, while the note's month isn't marked filed for its GSTIN, its books are open, and no refund has been paid. Everything is reversed (pieces out, their cost layer and hold, the opposite posting on the note's date) and the return goes back to Checked. The number stays, marked cancelled.
+- **Cancel**: a super admin only, while the note's month isn't marked filed for its GSTIN, its books are open, and no refund has been paid. Everything is reversed (pieces out, their cost layer and hold, the opposite posting on the note's date). The number stays, marked cancelled.
 - **Debit note**: once the month is filed or closed, a `DN/` note in the current month undoes it: the opposite posting, and the pieces out of stock again. Money already given back on the note is owed again: the order shows it as due, and the pop-up says so first.
+
+Either way the return goes back to Checked with no credit note on it, in the same transaction, so its pieces can be credited again. The next note is judged by its own day: after the last day to lower GST it is a commercial one, whatever the first one was.
 
 Either way the pieces come out of the place the note put them back at. A damaged piece still on its hold leaves with the hold; one let go since is a free piece and leaves as one. When they are not free there (sold, kept for an order, moved or set aside), the undo is refused by name (`credit_note_pieces_gone`).
 

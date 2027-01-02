@@ -1869,14 +1869,21 @@ export class ReturnsService {
 			await this.moneyFollows(next, actorId, now, context);
 			// S7: the sale stands again, so the commission this note took back is given back.
 			await this.commission?.restore(next, actorId, now, context);
-			if (note.returnId) {
-				const entry = await this.returns.get(note.returnId, context);
-				if (entry)
-					await this.saveReturn(entry, { status: 'checked', creditNoteId: null }, actorId, now, context);
-			}
+			await this.returnToChecked(note, actorId, now, context);
 			await this.log(actorId, 'creditNote.cancel', 'creditNote', id, { reason: write.reason }, context);
 			return next;
 		});
+	}
+
+	/** A note's return once the note is undone: Checked again with no note, so its pieces can be credited again. */
+	private async returnToChecked(
+		note: CreditNote,
+		actorId: string | null,
+		now: Date,
+		context: TransactionContext,
+	): Promise<void> {
+		const entry = note.returnId ? await this.returns.get(note.returnId, context) : null;
+		if (entry) await this.saveReturn(entry, { status: 'checked', creditNoteId: null }, actorId, now, context);
 	}
 
 	/** B7-ED5: what a paid refund is made of: its ways, its entries, its wallet share with the PayPal mark-up. */
@@ -2365,6 +2372,7 @@ export class ReturnsService {
 			await this.moneyFollows(undone, actorId, now, context);
 			// S7: a debit note undoes the credit note, so the commission that note took back is given back.
 			await this.commission?.restore(note, actorId, now, context);
+			await this.returnToChecked(note, actorId, now, context);
 			await this.log(
 				actorId,
 				'debitNote.issue',

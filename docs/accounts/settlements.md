@@ -3,7 +3,7 @@ title: Settlements
 description: 'Payouts from payment gateways and card machines and cash-on-delivery remittances from couriers: importing a payout file, matching its rows to payments, what each payout posts, charges and their GST, money kept back, refunds taken out of a payout, the clearing ledgers and monthly fee invoices.'
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 search_keywords: settlements payout gateway payout card machine payout courier COD remittance UTR import payout file CSV match order payment clearing ledger gateway clearing UPI and card clearing cash on delivery with couriers charges TDR MDR GST on charges kept back refund taken expected difference unsettled fee invoice match terminal ID card type
 source_of_truth:
     - packages/contracts/src/settlements.ts
@@ -338,17 +338,18 @@ An undone payout counts nowhere: not as paying a payment, not in what a month's 
 
 ## API
 
-| Method | Path                                     | Permission       | Does                                                  |
-| ------ | ---------------------------------------- | ---------------- | ----------------------------------------------------- |
-| GET    | `/admin/accounts/settlements`            | `accounts.index` | A kind's payouts in a period, counts, and `unsettled` |
-| GET    | `/admin/accounts/settlements/:id`        | `accounts.index` | One payout with its rows                              |
-| POST   | `/admin/accounts/settlements/preview`    | `accounts.edit`  | The file's payouts with rows matched; saves nothing   |
-| POST   | `/admin/accounts/settlements`            | `accounts.edit`  | Import: save and post each payout not imported before |
-| POST   | `/admin/accounts/settlements/:id/undo`   | `accounts.edit`  | Undo one imported payout, with a reason               |
-| GET    | `/admin/accounts/fee-invoices?month=`    | `accounts.index` | Fee invoices of a month, or all                       |
-| GET    | `/admin/accounts/fee-invoices/booked`    | `accounts.index` | What a provider's month of payouts booked             |
-| POST   | `/admin/accounts/fee-invoices`           | `accounts.edit`  | Save a fee invoice as typed                           |
-| POST   | `/admin/accounts/fee-invoices/:id/match` | `accounts.edit`  | Match: post what the invoice still has to             |
+| Method | Path                                       | Permission       | Does                                                  |
+| ------ | ------------------------------------------ | ---------------- | ----------------------------------------------------- |
+| GET    | `/admin/accounts/settlements`              | `accounts.index` | A kind's payouts in a period, counts, and `unsettled` |
+| GET    | `/admin/accounts/settlements/:id`          | `accounts.index` | One payout with its rows                              |
+| POST   | `/admin/accounts/settlements/preview`      | `accounts.edit`  | The file's payouts with rows matched; saves nothing   |
+| POST   | `/admin/accounts/settlements`              | `accounts.edit`  | Import: save and post each payout not imported before |
+| POST   | `/admin/accounts/settlements/:id/undo`     | `accounts.edit`  | Undo one imported payout, with a reason               |
+| GET    | `/admin/accounts/fee-invoices?month=`      | `accounts.index` | Fee invoices of a month, or all                       |
+| GET    | `/admin/accounts/fee-invoices/booked`      | `accounts.index` | What a provider's month of payouts booked             |
+| POST   | `/admin/accounts/fee-invoices`             | `accounts.edit`  | Save a fee invoice as typed                           |
+| POST   | `/admin/accounts/fee-invoices/:id/match`   | `accounts.edit`  | Match: post what the invoice still has to             |
+| POST   | `/admin/accounts/fee-invoices/:id/unmatch` | `accounts.edit`  | Undo the match, with a reason                         |
 
 The list covers every location's payouts and needs every location. A payout's own page follows its location. Preview and import need the person to work at the bank account's locations and at the `locationId` named ([the place guard](../backend/security-and-identity.md)). Saving and matching a fee invoice need every location.
 

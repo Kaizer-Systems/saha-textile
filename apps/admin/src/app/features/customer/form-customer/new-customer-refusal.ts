@@ -1,5 +1,5 @@
-import { type RefusedBox, refusedBoxes } from '@shared/util/address-refusal';
-import { refusedParts } from '@shared/util/said-refusals';
+import { type RefusedBox, refusedRows } from '@shared/util/address-refusal';
+import { refusedField } from '@shared/util/said-refusals';
 
 import type { TranslocoService } from '@jsverse/transloco';
 
@@ -20,13 +20,8 @@ export function newCustomerRefusal(
 	transloco: Pick<TranslocoService, 'translate'>,
 	said: string,
 ): NewCustomerRefusal {
-	const parts = refusedParts(error);
-	const [field] = parts[0]?.path ?? [];
-	if (field !== 'addresses') return { notice: said, at: field ? { [field]: said } : {}, addresses: {} };
-	const wrongIn = (index: number) => refusedBoxes(parts.filter(({ path }) => path[1] === String(index)));
-	return {
-		notice: transloco.translate('cust_address_not_saved'),
-		at: {},
-		addresses: Object.fromEntries(rows.map(({ id }, index) => [id, wrongIn(index)])),
-	};
+	const addresses = refusedRows(error, rows);
+	if (addresses) return { notice: transloco.translate('cust_address_not_saved'), at: {}, addresses };
+	const field = refusedField(error);
+	return { notice: said, at: field ? { [field]: said } : {}, addresses: {} };
 }

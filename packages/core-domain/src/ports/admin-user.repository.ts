@@ -25,7 +25,7 @@ export interface AdminUserRepository {
 	/** Paginated operator directory for `GET /admin/users`. */
 	list(query: AdminUserListFilter): Promise<Paginated<AdminUser>>;
 	/** Names of these people, for "given by" and audit lines. */
-	namesOf(ids: readonly string[]): Promise<Map<string, string>>;
+	namesOf(ids: readonly string[], context?: TransactionContext): Promise<Map<string, string>>;
 	/**
 	 * Writes the whole account from the copy given. Only for making an account that does not exist yet from a script
 	 * (the first Administrator, local test accounts): a save of an account read earlier would write back its status and

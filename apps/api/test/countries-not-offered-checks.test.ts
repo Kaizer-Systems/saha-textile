@@ -6,6 +6,7 @@ import { AddressBookService } from '../src/addresses/address-book.service';
 import { BusinessAddressesService } from '../src/admin-orders/business-addresses.service';
 import { AdminCustomersService } from '../src/admin/admin-customers.service';
 import { CustomerLifecycleService } from '../src/admin/customer-lifecycle.service';
+import { phoneToSave } from '../src/auth/account-phone';
 import { SignupService } from '../src/auth/signup.service';
 import { CountryOffer } from '../src/countries/country-offer';
 import { GiftCardCatalogueService } from '../src/gift-cards/gift-card-catalogue.service';
@@ -129,10 +130,10 @@ describe('addresses', () => {
 		);
 		await expect(service.add('biz_1', typed('SM') as never)).rejects.toMatchObject(refused('countryCode'));
 		await expect(
-			service.replace('biz_1', 'adr_1', { ...typed('SM'), line1: '2 Via Piana' } as never),
+			service.replace('biz_1', 'adr_1', { ...typed('SM'), line1: '2 Via Piana', revision: 1 } as never),
 		).rejects.toMatchObject(refused('countryCode'));
 		expect(save).not.toHaveBeenCalled();
-		await service.replace('biz_1', 'adr_1', typed('IT') as never);
+		await service.replace('biz_1', 'adr_1', { ...typed('IT'), revision: 1 } as never);
 		expect(save).toHaveBeenCalledTimes(1);
 	});
 
@@ -177,6 +178,7 @@ describe('sign-up', () => {
 		};
 		const auth = {
 			normalizeEmail: (email: string) => email,
+			phoneToSave: (typed: string, path: string) => phoneToSave(new LibphonenumberPhoneCodes(), typed, path),
 			reserveCodeSend: vi.fn(async () => ({ decision: { allowed: true }, giveBack: async () => undefined })),
 			issueOtp: vi.fn(async () => 'sent'),
 		};
@@ -229,7 +231,16 @@ describe('sign-up', () => {
 
 describe('customers and businesses', () => {
 	it('refuses Add customer with a mobile there', async () => {
-		const service = new AdminCustomersService(none, none, none, none, null, null, offer);
+		const service = new AdminCustomersService(
+			none,
+			none,
+			none,
+			none,
+			new LibphonenumberPhoneCodes(),
+			null,
+			null,
+			offer,
+		);
 		const add = (phone: string) =>
 			service.create({
 				email: 'maria@example.test',
@@ -257,6 +268,7 @@ describe('customers and businesses', () => {
 				{ revokeOpenFor: async () => 0 } as never,
 				{ findByCustomerId: async () => null, deleteByCustomerId: async () => true } as never,
 				none,
+				new LibphonenumberPhoneCodes(),
 				null,
 				{ send: vi.fn() } as never,
 				offer,
@@ -285,6 +297,7 @@ describe('customers and businesses', () => {
 			{
 				assertStepUp: async () => undefined,
 				publicCustomer: async () => ({ email: 'maria@example.test', phone: '+37866660000' }),
+				phoneToSave: (typed: string) => typed,
 			} as never,
 			null,
 			offer,
@@ -312,7 +325,11 @@ describe('customers and businesses', () => {
 
 	it('refuses a new supplier there, and keeps one saved there earlier', async () => {
 		const supplier = (countryCode?: string) =>
-			({ legalName: 'Tessuti', ...(countryCode ? { abroad: { countryCode } } : {}) }) as SupplierWrite;
+			({
+				legalName: 'Tessuti',
+				revision: 0,
+				...(countryCode ? { abroad: { countryCode } } : {}),
+			}) as SupplierWrite;
 		const service = (saved: object | null) =>
 			new SuppliersService(
 				{ findById: async () => saved } as never,
@@ -368,7 +385,7 @@ describe('customers and businesses', () => {
 			refused('abroad.countryCode'),
 		);
 		await expect(
-			service({ id: 'biz_1', roles: { supplier: false, customer: null } }).update(
+			service({ id: 'biz_1', roles: { supplier: false, customer: null }, revision: 1 }).update(
 				'biz_1',
 				business,
 				null,
@@ -377,7 +394,8 @@ describe('customers and businesses', () => {
 			),
 		).rejects.toMatchObject(refused('abroad.countryCode'));
 		const zoned = { ...business, customer: { zoneId: 'zone_w' } } as unknown as BusinessWrite;
-		const there = { id: 'biz_1', roles: { supplier: false, customer: null }, abroad: { countryCode: 'SM' } };
+		const roles = { supplier: false, customer: null };
+		const there = { id: 'biz_1', roles, abroad: { countryCode: 'SM' }, revision: 1 };
 		await expect(service(there).update('biz_1', zoned, null, true, true)).rejects.toThrow('past the check');
 	});
 });

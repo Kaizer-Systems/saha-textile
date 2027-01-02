@@ -1579,6 +1579,7 @@ describe('payment dispute routes', () => {
 			},
 		};
 		const order = { orderNumber: 'ST-2611-881068', addresses: null, buyer: { name: 'Kavya Sharma' } };
+		const recordedAt = '2027-01-04T06:00:00.000Z';
 		const service = {
 			recoveryReceipt: async (id: string, index: number) => {
 				if (index > 0) throw new NotFoundException({ code: 'receipt_not_issued' });
@@ -1587,7 +1588,7 @@ describe('payment dispute routes', () => {
 					payment: {
 						receiptNumber: 'RC/26-27/000502',
 						receivedOn: '2027-01-04',
-						recordedAt: '2027-01-04T06:00:00.000Z',
+						recordedAt,
 						amountINR: 2_200,
 						method: 'upi',
 						reference: '600412873310',
@@ -1605,10 +1606,20 @@ describe('payment dispute routes', () => {
 		const controller = new PaymentDisputesController(service as never, formats as never);
 		await controller.receipt('pdp_1', '0', reply as never);
 		// Locations brief §9b: the order's ship-from location (none recorded: the default one).
-		expect(formats.sellerOf).toHaveBeenLastCalledWith({ doc: 'receipt', id: 'pdp_1:0', locationId: null });
+		expect(formats.sellerOf).toHaveBeenLastCalledWith({
+			doc: 'receipt',
+			id: 'pdp_1:0',
+			locationId: null,
+			issuedAt: recordedAt,
+		});
 		Object.assign(order, { shipsFromLocationId: 'loc_mad' });
 		await controller.receipt('pdp_1', '0', reply as never);
-		expect(formats.sellerOf).toHaveBeenLastCalledWith({ doc: 'receipt', id: 'pdp_1:0', locationId: 'loc_mad' });
+		expect(formats.sellerOf).toHaveBeenLastCalledWith({
+			doc: 'receipt',
+			id: 'pdp_1:0',
+			locationId: 'loc_mad',
+			issuedAt: recordedAt,
+		});
 		expect(rendered[0]).toEqual([
 			'receipt',
 			expect.objectContaining({

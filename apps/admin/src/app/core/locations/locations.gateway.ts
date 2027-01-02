@@ -1,9 +1,7 @@
-import { HttpClient, HttpContext } from '@angular/common/http';
+import { HttpClient } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 
 import { runtimeConfig } from '@core/config/runtime-config';
-import { onceStep } from '@core/interceptors/once-saves';
-import { QUIET_ERRORS } from '@core/interceptors/request-flags';
 
 import { QUIET } from '../purchasing/purchasing.gateway';
 
@@ -57,10 +55,9 @@ export class LocationsGateway {
 	list(): Observable<LocationRow[]> {
 		return this.http.get<LocationRow[]>(this.api('/locations'));
 	}
-	/** A step: the form ticks the location's bank accounts after it, and Save pressed again goes on from there. */
+	/** With the bank accounts ticked on its form (`banks`), as `save`: all of it is saved, or nothing. */
 	create(body: LocationWrite): Observable<Location> {
-		const quiet = new HttpContext().set(QUIET_ERRORS, true);
-		return this.http.post<Location>(this.api('/locations'), body, { context: onceStep(quiet) });
+		return this.http.post<Location>(this.api('/locations'), body, QUIET);
 	}
 	save(id: string, body: LocationWrite): Observable<Location> {
 		return this.http.put<Location>(this.api(`/locations/${encodeURIComponent(id)}`), body, QUIET);

@@ -35,31 +35,31 @@ export interface Told {
 	name: string;
 }
 
+/** Makes the table; one made before `held` existed gains it (round-7 brief G-06). */
+function make(db: DatabaseSync): void {
+	db.exec(TABLE);
+	const columns = db.prepare('PRAGMA table_info(push_deliveries)').all() as { name: string }[];
+	if (!columns.some((c) => c.name === 'held')) db.exec('ALTER TABLE push_deliveries ADD COLUMN held TEXT');
+}
+
 /** What the push service and the Acknowledge buttons record, and what the alerts' timelines read. */
 export class Deliveries {
-	private ready: DatabaseSync | null = null;
-
 	constructor(private readonly store: ConsoleStore) {}
 
 	private db(): DatabaseSync {
-		const db = this.store.db();
-		if (this.ready !== db) {
-			db.exec(TABLE);
-			// A table made before `held` existed gains it (round-7 brief G-06).
-			const columns = db.prepare('PRAGMA table_info(push_deliveries)').all() as { name: string }[];
-			if (!columns.some((c) => c.name === 'held')) db.exec('ALTER TABLE push_deliveries ADD COLUMN held TEXT');
-			this.ready = db;
-		}
-		return db;
+		return this.store.tables('push-deliveries', make);
 	}
 
-	private row(alert: number, d: Told): void {
-		this.db()
-			.prepare(
+	/** The alert's row for the device, and what is noted on it, as one. */
+	private row(alert: number, d: Told, note: (db: DatabaseSync) => void): void {
+		const db = this.db();
+		this.store.step(() => {
+			db.prepare(
 				`INSERT INTO push_deliveries (alert, device, name) VALUES (?, ?, ?)
 				 ON CONFLICT (alert, device) DO UPDATE SET name = excluded.name`,
-			)
-			.run(alert, d.id, d.name);
+			).run(alert, d.id, d.name);
+			note(db);
+		});
 	}
 
 	/**
@@ -67,12 +67,13 @@ export class Deliveries {
 	 * for quiet hours that goes out now is no longer held.
 	 */
 	sent(alert: number, d: Told, at: string): void {
-		this.row(alert, d);
-		this.db()
-			.prepare(
-				'UPDATE push_deliveries SET sent_at = COALESCE(sent_at, ?), held = NULL WHERE alert = ? AND device = ?',
-			)
-			.run(at, alert, d.id);
+		this.row(alert, d, (db) =>
+			db
+				.prepare(
+					'UPDATE push_deliveries SET sent_at = COALESCE(sent_at, ?), held = NULL WHERE alert = ? AND device = ?',
+				)
+				.run(at, alert, d.id),
+		);
 	}
 
 	/**
@@ -89,20 +90,21 @@ export class Deliveries {
 			).run(alert, d.id);
 			return;
 		}
-		db.prepare(
-			'INSERT INTO push_deliveries (alert, device, name) VALUES (?, ?, ?) ON CONFLICT (alert, device) DO NOTHING',
-		).run(alert, d.id, d.name);
-		db.prepare(
-			'UPDATE push_deliveries SET held = ? WHERE alert = ? AND device = ? AND sent_at IS NULL AND held IS NOT ?',
-		).run(why, alert, d.id, why);
+		this.store.step(() => {
+			db.prepare(
+				'INSERT INTO push_deliveries (alert, device, name) VALUES (?, ?, ?) ON CONFLICT (alert, device) DO NOTHING',
+			).run(alert, d.id, d.name);
+			db.prepare(
+				'UPDATE push_deliveries SET held = ? WHERE alert = ? AND device = ? AND sent_at IS NULL AND held IS NOT ?',
+			).run(why, alert, d.id, why);
+		});
 	}
 
 	/** Its notification removed from that device when the alert ended. */
 	cleared(alert: number, d: Told, at: string): void {
-		this.row(alert, d);
-		this.db()
-			.prepare('UPDATE push_deliveries SET cleared_at = ? WHERE alert = ? AND device = ?')
-			.run(at, alert, d.id);
+		this.row(alert, d, (db) =>
+			db.prepare('UPDATE push_deliveries SET cleared_at = ? WHERE alert = ? AND device = ?').run(at, alert, d.id),
+		);
 	}
 
 	/**
@@ -110,13 +112,14 @@ export class Deliveries {
 	 * runs, so no method is named (null). The first acknowledgement counts.
 	 */
 	acknowledged(alert: number, d: Told, method: string | null, at: string): void {
-		this.row(alert, d);
-		this.db()
-			.prepare(
-				`UPDATE push_deliveries SET acknowledged_at = COALESCE(acknowledged_at, ?),
-				 method = CASE WHEN acknowledged_at IS NULL THEN ? ELSE method END WHERE alert = ? AND device = ?`,
-			)
-			.run(at, method, alert, d.id);
+		this.row(alert, d, (db) =>
+			db
+				.prepare(
+					`UPDATE push_deliveries SET acknowledged_at = COALESCE(acknowledged_at, ?),
+					 method = CASE WHEN acknowledged_at IS NULL THEN ? ELSE method END WHERE alert = ? AND device = ?`,
+				)
+				.run(at, method, alert, d.id),
+		);
 	}
 
 	/** The deliveries of these alerts, each list in the order the devices were told; rows of gone alerts are dropped. */

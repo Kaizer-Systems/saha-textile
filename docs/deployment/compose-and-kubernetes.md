@@ -3,7 +3,7 @@ title: Compose and Kubernetes
 description: How the Docker Compose deployment relates to Kubernetes, what single-node Kubernetes would and would not add, and when a move makes sense.
 status: implemented
 audience: [operator, backend]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 source_of_truth:
     - docker/production/compose.yaml
     - docker/production/bin/lib.sh
@@ -70,7 +70,7 @@ flowchart LR
 `docker/production/layouts/<env>.yaml` places each part (shop, admin, api, worker, mongo, redis, search, portal, console) on a named server. Without a file every part runs on the environment's one server, and the generated Compose file is byte-identical to `docker/production/compose.yaml`.
 
 - `node scripts/deploy/plan-layout.mjs plan <env>` prints where each part runs, the deploy order, what changes and the guideline checks. A check either stops or warns; a warning is accepted in writing in the file's `accepted:` list, and an accepted warning that has stopped firing must be removed.
-- `copies:` sets how many copies of each part run. Without it the shop and the API run two each and every other part one. The shop, admin, API and worker take 1 to 4; MongoDB takes 1, 3 or 5 members, each on a server of its own; Meilisearch takes 1 to 3 copies, each on a server of its own; Redis takes a main copy and up to three standbys on other servers, with three Sentinels on three servers. Each part's memory is fitted to its server's size, and a count that does not fit is refused: the plan stops when a server cannot hold its parts.
+- `copies:` sets how many copies of each part run. Without it every part runs one copy, and the shop and the API two each where the server has room for them (8 GB has, 4 GB has not). The shop, admin, API and worker take 1 to 4; MongoDB takes 1, 3 or 5 members, each on a server of its own; Meilisearch takes 1 to 3 copies, each on a server of its own; Redis takes a main copy and up to three standbys on other servers, with three Sentinels on three servers. Each part's memory is fitted to its server's size, and a count that does not fit is refused: the plan stops when a server cannot hold its parts.
 - The shop, the admin, the API and the worker may each be listed on several servers. Each server's edge sends requests to its own copies first and keeps the other servers' copies as backup.
 - The `scaling:` block says, for each part that runs in copies, whether the [server scaler](./server-scaler.md) changes its count by itself, between which counts and on which lines. In production the shop and the API scale by themselves from 2 to 3 copies. The Scale workflow (`.github/workflows/scale.yml`, `scripts/deploy/scale-part.sh`) changes a part's copies without a deploy, and the next deploy keeps the count. The Traffic workflow (`.github/workflows/traffic.yml`, `scripts/deploy/traffic-copy.sh`) takes one copy out of traffic and puts it back.
 - With more than one server, parts reach each other by fixed `<part>.<env>.internal` names through each server's link (a small Nginx container), TLS both ways with certificates from the environment's own certificate authority (`scripts/deploy/internal-tls.sh`). Data ports are open on the private address only. A link finds this server's own parts by Docker's DNS, a public part through the same list of copies as the edge; like the edge it asks for a name again a second after an answer it could not use (`resolver_timeout 1s`).

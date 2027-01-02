@@ -27,6 +27,7 @@ import {
 import {
 	CARO_LIMITS,
 	DOCUMENT_FIELDS,
+	DOCUMENT_FIELDS_V2,
 	GST_LAW,
 	GST_LAW_V2,
 	GST_LAW_V3,
@@ -836,6 +837,12 @@ export function starterTemplates(now: string): AccountsTemplate[] {
 		]),
 		template('RS-DOC-FIELDS', 'taxRules', 'Document lines', { all: true, kinds: [] }, [
 			version(1, DOCUMENT_FIELDS, 'CGST Rules 2017 rule 46; to be confirmed by the CA.', PUBLISHED_ON),
+			version(
+				2,
+				DOCUMENT_FIELDS_V2,
+				'Adds the former name a company prints beside its new one for two years on letters, bills and notices (Companies Act 2013 s.12(3)); to be confirmed by the CA.',
+				'2027-01-02',
+			),
 		]),
 		// Numbering review, 23 Dec 2026 (N5): which numbered paper GSTR-1 table 13 lists in which row.
 		template(

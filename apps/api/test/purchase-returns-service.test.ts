@@ -1031,6 +1031,22 @@ describe('the supplier and the reason a return keeps', () => {
 		expect(await gone.service.send('pr_1', send, 'adm_b')).toMatchObject({ status: 'sent', supplierOnPaper: null });
 	});
 
+	it('goes out with the details from before when it was left out of their change', async () => {
+		const before = { legalName: 'Bose Textiles', copied: 'beforeChange' };
+		const { service } = setup({ returns: [returnOf({ supplierOnPaper: before })] });
+		// Saving the draft again keeps them on it.
+		expect(await service.update('pr_1', write(), 'adm_b')).toMatchObject({ supplierOnPaper: before });
+		expect(await service.send('pr_1', send, 'adm_b')).toMatchObject({ supplierOnPaper: before });
+	});
+
+	it('goes out under the new name where it took their change', async () => {
+		const { service } = setup({ returns: [returnOf({ supplierName: 'Bose Textiles Pvt Ltd' })] });
+		expect(await service.send('pr_1', send, 'adm_b')).toMatchObject({
+			supplierName: 'Bose Textiles Pvt Ltd',
+			supplierOnPaper: { legalName: 'Bose Textiles Pvt Ltd', copied: 'atIssue' },
+		});
+	});
+
 	it('stays short supplied on a draft the goods check made for pieces that never came', async () => {
 		const short = returnOf({ kind: 'short_supply', origin: 'goods_check', reason: 'short_supplied' });
 		const { service } = setup({ returns: [short] });

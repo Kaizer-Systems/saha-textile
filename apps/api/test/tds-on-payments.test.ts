@@ -47,6 +47,7 @@ describe('a self-invoice paid with TDS (B2)', () => {
 				ledgers: [{ id: 'led_hdfc', groupId: 'g_bank', active: true }],
 			}),
 			post: vi.fn(async (_request: unknown, _context: unknown, _by: string | null) => ({ id: 'jv_pay' })),
+			ledgerName: async (id: string | null) => (id ? `${id} by name` : null),
 		};
 		const unused = {} as never;
 		const service = new SelfInvoicesService(

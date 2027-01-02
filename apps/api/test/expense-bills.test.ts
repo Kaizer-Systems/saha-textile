@@ -169,6 +169,7 @@ function build(options: Options = {}) {
 		voucherByKey: vi.fn(async (_key: string, _context?: unknown) => null),
 		ensureRoleLedger: vi.fn(async (role: string) => `led_${role}`),
 		chart: async () => options.chart ?? CHART,
+		ledgerName: vi.fn(async (id: string | null, _context?: unknown) => (id ? `${id} by name` : null)),
 	};
 	const company = { listRegistrations: vi.fn(async () => REGISTRATIONS) };
 	const vouchers = {
@@ -568,7 +569,7 @@ describe('paying a bill (EB2)', () => {
 		expect(ledger.post).toHaveBeenCalledWith(
 			{
 				date: '2026-11-24',
-				narration: 'Supplier payment SP/26-27/000011 · Kolkata Rentals · EB/26-27/000003',
+				narration: 'Supplier payment SP/26-27/000011 · Kolkata Rentals Pvt Ltd · EB/26-27/000003',
 				lines: [
 					{ ledger: { role: 'creditors_control' }, debitPaise: 13_600_00, locationId: 'loc_bar' },
 					{ ledger: { id: 'led_hdfc' }, creditPaise: 13_600_00, locationId: 'loc_bar' },
@@ -577,7 +578,7 @@ describe('paying a bill (EB2)', () => {
 				idempotencyKey: `paymentVoucher:${voucher.id}`,
 				// Paid the day before it was entered: the books' own line of the log says so.
 				stamp: { date: '2026-11-24', keyedLate: 1, kind: 'money' },
-				about: { party: 'Kolkata Rentals' },
+				about: { party: 'Kolkata Rentals Pvt Ltd' },
 				mayPostWhenClosed: false,
 			},
 			{ session: 'tx' },
@@ -587,13 +588,15 @@ describe('paying a bill (EB2)', () => {
 			number: 'SP/26-27/000011',
 			date: '2026-11-24',
 			supplierId: 'sup_wb',
-			payeeName: 'Kolkata Rentals',
+			// The supplier's own name, not the short one the bill goes by.
+			payeeName: 'Kolkata Rentals Pvt Ltd',
 			payeeAddress: '12 Park Street, Kolkata 700016',
 			against: { kind: 'expenseBill', id: 'eb_1', number: 'EB/26-27/000003', detail: 'Shop rent, November' },
 			amountINR: 13_600,
 			mode: 'bank_transfer',
 			reference: 'UTR 123',
 			paidFromLedgerId: 'led_hdfc',
+			paidFromName: 'led_hdfc by name',
 			reverseChargeTaxINR: null,
 			supplierPaymentId: null,
 			journalVoucherId: 'jv_9',
@@ -603,6 +606,7 @@ describe('paying a bill (EB2)', () => {
 			status: 'paid',
 		});
 		expect(vouchers.insert).toHaveBeenCalledWith(voucher, { session: 'tx' });
+		expect(ledger.ledgerName.mock.calls).toEqual([['led_hdfc', { session: 'tx' }]]);
 		// Paid in full: ₹10,000 before and the ₹13,600 left.
 		expect(paid).toMatchObject({
 			paidINR: 23_600,
@@ -634,7 +638,7 @@ describe('paying a bill (EB2)', () => {
 			lines: [{ ledger: { role: 'creditors_control' } }, { ledger: { role: 'cash' }, creditPaise: 500_00 }],
 		});
 		expect(ledger.post.mock.calls[0]?.[2]).toBeNull();
-		expect(voucher).toMatchObject({ paidFromLedgerId: null, createdBy: null });
+		expect(voucher).toMatchObject({ paidFromLedgerId: null, paidFromName: null, createdBy: null });
 	});
 
 	it('pays from the bank picked among several, and names a bill without its number by the supplier’s', async () => {
@@ -652,10 +656,10 @@ describe('paying a bill (EB2)', () => {
 		expect(log.append.mock.calls[0]?.[5]).toMatchObject({ number: 'SP/26-27/000011', against: 'KR/1123' });
 	});
 
-	it('leaves the address blank for a supplier no longer on the books, and pays today when no day is given', async () => {
+	it('takes the bill’s name and no address for a supplier no longer on the books, and pays today when no day is given', async () => {
 		const { service } = build({ stored: POSTED({ supplierId: 'sup_gone' }), chart: ONE_BANK });
 		const { voucher } = await service.pay('eb_1', pay({ amountINR: 100 }), ca);
-		expect(voucher.payeeAddress).toBe('');
+		expect(voucher).toMatchObject({ payeeName: 'Kolkata Rentals', payeeAddress: '' });
 	});
 
 	it('needs a bank ledger to pay from, and a pick when there are several', async () => {

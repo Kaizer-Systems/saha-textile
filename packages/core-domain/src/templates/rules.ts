@@ -198,13 +198,17 @@ function listProblems(entry: TaxRuleEntry, list: TaxRuleSetContent['list'], limi
 		problems.push(`template_entry_due:${entry.key}`);
 	// TDS terms sit only on TDS entries (an older TDS entry without them deducts for every class, always).
 	if (entry.tds && list !== 'tds') problems.push(`template_entry_tds:${entry.key}`);
+	// A former name is printed on the papers the entry names, for as long as it says.
+	const former = entry.field?.line === 'formerName' ? entry.field : null;
 	if (list === 'documentFields' ? !entry.field : !!entry.field) problems.push(`template_entry_field:${entry.key}`);
+	else if (former && !(former.papers && entry.count)) problems.push(`template_entry_field:${entry.key}`);
 	if (list === 'hsnRates' ? !/^\d{2,8}$/.test(entry.code) : !!entry.hsnRate)
 		problems.push(`template_entry_hsn:${entry.key}`);
 	// A price band that ends where it starts, or below, holds for no price at all (RS-HSN-RATES).
 	const { aboveINR = null, upToINR = null } = entry.hsnRate ?? {};
 	if (aboveINR !== null && upToINR !== null && aboveINR >= upToINR) problems.push(`template_entry_band:${entry.key}`);
-	if ((entry.days || entry.window || entry.count || entry.month || entry.tableRow) && list !== 'lawValues')
+	const counted = entry.count && !former;
+	if ((entry.days || entry.window || counted || entry.month || entry.tableRow) && list !== 'lawValues')
 		problems.push(`template_entry_value:${entry.key}`);
 	const test = entry.tds?.test;
 	if (test?.test === 'prev_year_turnover_above' && test.limits.some((key) => !limits().has(key)))

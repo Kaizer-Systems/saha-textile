@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { Id, IsoDateTime } from './common';
 import { BusinessKind, GstTaxpayerKind } from './company';
+import { DocumentKind } from './document-formats';
 import { AccountNature, RoleKey } from './ledger';
 import { IsoDate } from './purchasing';
 
@@ -110,11 +111,25 @@ export type TdsTerms = z.infer<typeof TdsTerms>;
 /**
  * RS-DOC-FIELDS: how a seller line prints on a family of documents (`gst`: every GST document, tax invoice, bill of
  * supply, credit and debit notes). `locked`: always printed, the format builder cannot untick it (rule 46); `ticked`: on
- * in the starter format, a person may untick it. The lines are the document specs' seller lines.
+ * in the starter format, a person may untick it. The lines are the document specs' seller lines, and `formerName`: the name
+ * a company had before, under the present one, for as long as the entry's `count` says (Companies Act 2013 s.12(3)).
+ * `documents: 'named'` is for the papers in `papers` alone.
  */
 export const DocumentFieldRule = z.object({
-	documents: z.enum(['gst']),
-	line: z.enum(['legalName', 'name', 'address', 'state', 'gstin', 'phone', 'email', 'shopsEstablishment', 'pan']),
+	documents: z.enum(['gst', 'named']),
+	papers: z.array(DocumentKind).min(1).max(40).optional(),
+	line: z.enum([
+		'legalName',
+		'name',
+		'address',
+		'state',
+		'gstin',
+		'phone',
+		'email',
+		'shopsEstablishment',
+		'pan',
+		'formerName',
+	]),
 	print: z.enum(['locked', 'ticked']),
 });
 export type DocumentFieldRule = z.infer<typeof DocumentFieldRule>;

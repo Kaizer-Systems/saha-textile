@@ -177,6 +177,7 @@ export class PaymentDisputesController {
 			doc: 'receipt',
 			id: `${id}:${at}`,
 			locationId: order.shipsFromLocationId ?? null,
+			issuedAt: payment.recordedAt,
 		});
 		// A recovery's number is held by its dispute in the register, which says the paper (a money receipt) and its day.
 		const issued = await this.formats.issuedReceipt(payment.receiptNumber, id);

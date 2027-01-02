@@ -1,6 +1,13 @@
+import type { DocumentBlock } from '@saha-textile/contracts';
 import { describe, expect, it } from 'vitest';
 
-import { SIGNATURE_MAX_BYTES, pngSize, signatureAt, signatureRefusal } from '../src/documents/index';
+import {
+	SIGNATURE_MAX_BYTES,
+	pngSize,
+	signatureAt,
+	signatureRefusal,
+	signaturesOnSwitch,
+} from '../src/documents/index';
 
 /** PD6 (payroll documents brief, approved 2 Dec 2026): a saved signature's file, and which one a document prints. */
 describe('saved signatures', () => {
@@ -46,5 +53,61 @@ describe('saved signatures', () => {
 		expect(signatureAt(block)).toBe('dsg_new');
 		expect(signatureAt({ signatureId: 'dsg_a' }, '2026-10-01T10:00:00.000Z')).toBe('dsg_a');
 		expect(signatureAt({})).toBeNull();
+	});
+
+	describe('on a format that is switched on', () => {
+		const NOW = '2027-01-05T06:00:00.000Z';
+		const sign = (over: Partial<DocumentBlock> = {}): DocumentBlock =>
+			({ id: 'b_sign', type: 'signature', fields: ['signatory'], ...over }) as DocumentBlock;
+		const note = { id: 'b_note', type: 'note', fields: [] } as unknown as DocumentBlock;
+		const signer = (blocks: DocumentBlock[] | null) =>
+			(blocks ?? []).find((block) => block.type === 'signature') as DocumentBlock;
+
+		it('keeps the signatures the document was issued with until now, then signs with its own', () => {
+			const off = [
+				note,
+				sign({
+					id: 'b_old',
+					signatureId: 'dsg_b',
+					signatureHistory: [
+						{ id: 'dsg_a', from: '2026-11-01T00:00:00.000Z' },
+						{ id: 'dsg_b', from: '2026-12-01T00:00:00.000Z' },
+					],
+				}),
+			];
+			// A copy's own history began on the day of the copy: the papers before it were signed on the other format.
+			const on = [
+				sign({ signatureId: 'dsg_c', signatureHistory: [{ id: 'dsg_c', from: '2027-01-02T00:00:00.000Z' }] }),
+				note,
+			];
+			const switched = signaturesOnSwitch(off, on, NOW);
+			expect(switched?.[1]).toBe(note);
+			expect(signer(switched).signatureId).toBe('dsg_c');
+			expect(signatureAt(signer(switched), '2026-11-15T10:00:00.000Z')).toBe('dsg_a');
+			expect(signatureAt(signer(switched), '2026-12-15T10:00:00.000Z')).toBe('dsg_b');
+			expect(signatureAt(signer(switched), '2027-01-03T10:00:00.000Z')).toBe('dsg_b');
+			expect(signatureAt(signer(switched), '2027-01-06T10:00:00.000Z')).toBe('dsg_c');
+		});
+
+		it('keeps a signature stamped before histories were kept, and the blank line of a format without one', () => {
+			const stamped = signaturesOnSwitch([sign({ signatureId: 'dsg_a' })], [sign()], NOW);
+			expect(signatureAt(signer(stamped), '2026-06-01T00:00:00.000Z')).toBe('dsg_a');
+			expect(signatureAt(signer(stamped), '2027-02-01T00:00:00.000Z')).toBeNull();
+			const unsigned = signaturesOnSwitch([note], [sign({ signatureId: 'dsg_c' })], NOW);
+			expect(signatureAt(signer(unsigned), '2026-06-01T00:00:00.000Z')).toBeNull();
+			expect(signatureAt(signer(unsigned), '2027-02-01T00:00:00.000Z')).toBe('dsg_c');
+		});
+
+		it('reads the block that prints, and changes nothing where nobody ever signed or nothing is signed now', () => {
+			const hidden = sign({ id: 'b_hidden', hidden: true, signatureId: 'dsg_x' });
+			const shown = sign({ signatureId: 'dsg_a' });
+			const switched = signaturesOnSwitch([hidden, shown], [hidden, shown], NOW);
+			expect(switched?.[0]).toBe(hidden);
+			expect(switched?.[1]?.signatureHistory?.map(({ id }) => id)).toEqual(['dsg_a', 'dsg_a']);
+			// A hidden one keeps them too, so they are there when it is shown again.
+			expect(signer(signaturesOnSwitch([shown], [hidden], NOW)).signatureHistory).toHaveLength(2);
+			expect(signaturesOnSwitch([sign()], [sign()], NOW)).toBeNull();
+			expect(signaturesOnSwitch([shown], [note], NOW)).toBeNull();
+		});
 	});
 });

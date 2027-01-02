@@ -161,6 +161,7 @@ export const EDOC_KEY_STORE = Symbol('EDocKeyStore');
 export const LOCATION_REPOSITORY = Symbol('LocationRepository');
 /** Brief 26 B8: what is still open or held at a location. */
 export const LOCATION_USE = Symbol('LocationUsePort');
+export const DETAIL_PAPERS = Symbol('DetailPapersPort');
 /** Accounts brief J3: how many records use each feature switch. */
 export const FEATURE_USE = Symbol('FeatureUsePort');
 /** The general ledger (accounts brief Q, T, D10). */
@@ -213,6 +214,8 @@ export const PAYMENT_METHOD_REPOSITORY = Symbol('PaymentMethodRepository');
 /** The paper invoice books and their leaves (date rules, version 2, 26 Dec 2026). */
 export const PAPER_BOOK_REPOSITORY = Symbol('PaperBookRepository');
 export const ONCE_KEY_REPOSITORY = Symbol('OnceKeyRepository');
+export const FILE_IMPORT_REPOSITORY = Symbol('FileImportRepository');
+export const FILE_IMPORT_ROW_REPOSITORY = Symbol('FileImportRowRepository');
 export const BANK_STATEMENT_REPOSITORY = Symbol('BankStatementRepository');
 export const SETTLEMENT_REPOSITORY = Symbol('SettlementRepository');
 export const GST_RETURN_DRAFT_REPOSITORY = Symbol('GstReturnDraftRepository');

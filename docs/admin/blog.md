@@ -4,7 +4,7 @@ wide: true
 description: The Blog screens of the admin, with the post list and its actions, the post form field by field, blog categories and tags, the permissions each screen asks for and the routes behind them.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 search_keywords: blog posts all blogs add blog cover image summary article publish date sticky featured author go live take off shop blog categories blog tags
 source_of_truth:
     - apps/admin/src/app/features/blog
@@ -61,7 +61,7 @@ Every action on ticked posts asks for confirmation first. Ticks stay through sea
 | **Meta Description**                                   | Yes          | Empty: the summary                                                                                                                                                                           |
 | **Meta Image**                                         | No           | The picture link previews show. Empty: the cover.                                                                                                                                            |
 
-**Save Blog** or **Update Blog** stores the post without changing whether it is live. A form that was filled before somebody else saved the post, put it live or took it off the shop is not saved over it: the page says "Someone else saved this first. Reload to see their changes." and keeps what was typed. **Go Live** on a saved draft runs the check; while anything is missing the form lists it under "This cannot go live yet:", and each line names the field and the language.
+**Save Blog** or **Update Blog** stores the post without changing whether it is live. A form that was filled before somebody else saved the post, put it live or took it off the shop is not saved over it: the page says "Someone else saved this first. Reload to see their changes." and keeps what was typed. The same goes for a cover word that somebody else has changed on the picture since. **Go Live** on a saved draft runs the check; while anything is missing the form lists it under "This cannot go live yet:", and each line names the field and the language.
 
 ## Categories and tags
 

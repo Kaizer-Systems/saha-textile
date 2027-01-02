@@ -49,7 +49,7 @@ Create order shows the **Sold at the counter** switch on top only to a person wh
 
 ## The buyer's phone
 
-The bill keeps the phone as a number with its country's calling code, as every order does. Ten digits, or ten after a 0 or 91, are an Indian number; any other number is typed with a + and its country's code (`+44 7700 900123`). Spaces, dashes, brackets and Bengali digits are read. A phone that can't be read is refused, in **+ Add customer** and again by the sale (`counter_phone_unreadable`), saying what is expected.
+The bill keeps the phone as a number with its country's calling code, as every order does. Ten digits, or ten after a 0 or 91, are an Indian number; any other number is typed with a + and its country's code (`+44 7700 900123`), with or without the 0 dialled at home. Spaces, dashes, brackets and Bengali digits are read. A phone that can't be read is refused, in **+ Add customer** and again by the sale (`counter_phone_unreadable`), saying what is expected.
 
 | Case                                | What the bill keeps                                                                                                                                                                                                                           |
 | ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

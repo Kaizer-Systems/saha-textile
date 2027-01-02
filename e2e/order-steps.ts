@@ -2,7 +2,7 @@ import { expect, type Locator, type Page } from '@playwright/test';
 
 import { type AdminApi, indianToday, type Json, UPI_METHOD } from './business-setup';
 import { withDatabase } from './database';
-import { ADMIN, pickFrom, typeInPicker } from './support';
+import { ADMIN, openDropdown, pickFrom, typeInPicker } from './support';
 
 /**
  * An order worked through the admin API, for the specs that look at what comes after: placed for one piece, packed from
@@ -117,6 +117,23 @@ export async function takeByUpi(on: Page | Locator, form: 'pay_ck' | 'pay' | 're
 }
 
 /**
+ * The buyer's list on Create order. It has no name of its own, so it is found by the field it stands in, whose label
+ * offers "Add customer" or "Add business"; the currency stands beside it as the same kind of list.
+ */
+export const buyerList = (page: Page): Locator =>
+	page
+		.locator('app-order-buyer-card .col-xl-4', { has: page.locator('#order_add_customer, #order_add_business') })
+		.locator('select2');
+
+/** Picks the buyer on Create order by email, from the row that shows `shown`. A closed list keeps its search box too. */
+export async function pickBuyer(page: Page, email: string, shown = email): Promise<void> {
+	const buyers = buyerList(page);
+	await openDropdown(buyers);
+	await typeInPicker(page, email, buyers.locator('.select2-search__field'));
+	await buyers.locator('.select2-results__option', { hasText: shown }).click();
+}
+
+/**
  * Create order on its screens, up to its last button: one piece for a seeded shopper, paid in full by UPI. Hands back
  * the button that places it.
  */
@@ -124,9 +141,7 @@ export async function checkoutByUpi(page: Page, customerId: string, reference: s
 	await page.goto(`${ADMIN}/order/create`);
 	await page.waitForLoadState('networkidle');
 	const buyer = await withDatabase((db) => db.collection('customers').findOne({ _id: customerId as never }));
-	await page.locator('app-order-buyer-card .select2-selection').click();
-	await typeInPicker(page, String(buyer?.['email']));
-	await page.locator('.select2-results__option', { hasText: String(buyer?.['email']) }).click();
+	await pickBuyer(page, String(buyer?.['email']));
 	await page.locator('app-order-product-card button.add-button:not([disabled])').first().click();
 	await expect(page.locator('.cart-listing li')).toHaveCount(1);
 	await page.locator('a.payment-btn', { hasText: /checkout/i }).click();

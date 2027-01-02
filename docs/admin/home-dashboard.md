@@ -4,7 +4,7 @@ wide: true
 description: How the admin home page reads its figures, how each widget is authorized, and the rules behind periods and stock states.
 status: implemented
 audience: [frontend, backend, operator]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 source_of_truth:
     - apps/admin/src/app/features/dashboard
     - apps/admin/src/app/shared/ui/period-picker
@@ -113,6 +113,7 @@ The picker is `app-period-picker` in `shared/ui/period-picker`, shared by the ho
 | `displayMonths` | How many months the custom range calendar shows side by side (one by default).                                                                                          |
 | `placement`     | Where the menu opens (below, then above, by default).                                                                                                                   |
 | `single`        | One click picks the day.                                                                                                                                                |
+| `ends`          | The limits of each end, when the calendar is the one of `app-range-box`; see [the calendars](./date-rules.md#the-calendars).                                            |
 | `rangeOnAnchor` | False keeps "Custom range…" on the link after dates are picked, for a page that shows the dates itself (the order globe card).                                          |
 
 The attendance calendars' Custom button shows two months and opens its menu below it, running right over the calendar where it fits.
@@ -121,7 +122,7 @@ Custom range shows one box and the calendar inside the menu. The first click set
 
 ### Stock states
 
-`dashboardStockState` gives each variant one state, using the same rule as the storefront's Low stock badge:
+`dashboardStockState` gives each variant one state, using the same rule as the storefront's Low stock badge. The quantity is the pieces free to sell: in stock, less held, less kept for orders.
 
 1. A quantity of zero or less is **Out of stock**.
 2. Otherwise the threshold is the variant's `lowStockThreshold`, else the product's, else `SHOP_LOW_STOCK_THRESHOLD` (2).

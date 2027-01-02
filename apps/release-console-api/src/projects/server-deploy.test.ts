@@ -37,7 +37,7 @@ function controller(pinOk = true) {
 			if (!pinOk) throw new ForbiddenException('Wrong PIN or password.');
 		}),
 	};
-	const store = { audit: vi.fn() };
+	const store = { audit: vi.fn(), step: (work: () => unknown) => work() };
 	return {
 		c: new ServerDeployController(projects as never, lock as never, store as never),
 		lock,

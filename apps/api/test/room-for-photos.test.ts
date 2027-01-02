@@ -112,7 +112,7 @@ function bench(memory: { mark: number } | null) {
 		).finally(() => said.push(`${name} over`));
 		return name;
 	});
-	const { handlers, others } = photosThatFit(
+	const { handlers, others, beside } = photosThatFit(
 		new Proxy({} as MediaJobHandlers, {
 			get: () => run,
 			ownKeys: () => ['process', 'reprocess', 'replace', 'cut', 'search-outbox'],
@@ -128,7 +128,7 @@ function bench(memory: { mark: number } | null) {
 		ends.get(name)?.(failed);
 		await settled();
 	};
-	return { said, start, end, settled, others };
+	return { said, start, end, settled, others, beside };
 }
 
 describe('photos are let in as they fit in the worker’s memory', () => {
@@ -358,6 +358,41 @@ describe('photos and papers in the same memory', () => {
 		done?.();
 		await settled();
 		expect(said.at(-1)).toBe('phone2');
+	});
+
+	it('lets other work in beside the photos as it fits, and counts it as work', async () => {
+		const { said, start, end, settled, others, beside } = bench(ONE_GB);
+		let over = (): void => undefined;
+		const file = () =>
+			beside(30 * MB, async () => {
+				said.push('file');
+				await new Promise<void>((resolve) => (over = resolve));
+				said.push('file over');
+				return 'read';
+			});
+		const first = file();
+		await settled();
+		expect(others?.atWork()).toBe(true);
+		// A photo whose worker stopped once needs all of the room: it waits for the file, and the next file for the photo.
+		void start(job('process', 'stopped'));
+		// It stands in the line once its record was read.
+		await settled();
+		const second = file();
+		await settled();
+		expect(said).toEqual(['file']);
+		over();
+		expect(await first).toBe('read');
+		await settled();
+		expect(said).toEqual(['file', 'file over', 'stopped']);
+		await end('stopped');
+		expect(said.at(-1)).toBe('file');
+		over();
+		await second;
+		expect(others?.atWork()).toBe(false);
+	});
+
+	it('lets a file in at once where there is no limit', async () => {
+		expect(await bench(null).beside(30 * MB, async () => 'read')).toBe('read');
 	});
 
 	it('has node clear away what a photo left before anything else takes its room, also when it failed', async () => {

@@ -1,5 +1,6 @@
 import { NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { ROUTE_ARGS_METADATA } from '@nestjs/common/constants';
+import { LibphonenumberPhoneCodes } from '@saha-textile/adapters-geo';
 import { DuplicateIdentifierError, OAuthProviderUnavailableError } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -157,6 +158,7 @@ describe('CustomerLifecycleService edges', () => {
 			{ revokeOpenFor: vi.fn(async () => 0) } as never,
 			{ findByCustomerId: vi.fn(async () => null), deleteByCustomerId: vi.fn(async () => true) } as never,
 			audit as never,
+			new LibphonenumberPhoneCodes(),
 		);
 		return { service, customers, audit };
 	};

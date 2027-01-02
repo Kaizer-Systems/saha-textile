@@ -1220,6 +1220,7 @@ export class LayoutScreen {
 	protected readonly draft = signal<LayoutPlanAnswer | null>(null);
 	protected readonly answer = computed(() => this.draft() ?? this.data()?.plan ?? null);
 	protected readonly said = signal<Said | null>(null);
+	protected readonly planning = signal(false);
 	protected readonly refused = signal<string | null>(null);
 	protected readonly accepting = signal(false);
 	protected readonly moving = signal<{ server: string; part: string | null } | null>(null);
@@ -1333,7 +1334,13 @@ export class LayoutScreen {
 		usePageActions((): TitleButton[] =>
 			this.data()
 				? [
-						{ t: 'Plan only', icon: 'tabler/list-check', title: true, run: () => void this.planOnly() },
+						{
+							t: 'Plan only',
+							icon: 'tabler/list-check',
+							title: true,
+							disabled: this.planning(),
+							run: () => void this.planOnly(),
+						},
 						{
 							t: 'Save layout · device check',
 							primary: true,
@@ -1582,10 +1589,15 @@ export class LayoutScreen {
 	};
 
 	protected async planOnly(): Promise<void> {
+		// Each request starts a run of its own on GitHub.
+		if (this.planning()) return;
+		this.planning.set(true);
 		try {
 			await this.done(await this.api.planOnlyLayout(this.p(), this.r(), this.env()));
 		} catch (err) {
 			this.said.set({ tone: 'r', t: (err as Error).message, url: null });
+		} finally {
+			this.planning.set(false);
 		}
 	}
 

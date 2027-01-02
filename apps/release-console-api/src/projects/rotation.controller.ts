@@ -77,12 +77,14 @@ export class RotationController {
 		if (confirm.trim() !== e.name) throw new HelperError(`Type ${e.name} to confirm.`, 400);
 		this.lock.confirm(sessionOf(req), pin, `rotate secrets of ${e.name}`);
 		const result = await this.run({ tier, ids, grace });
-		const next = this.projects.setRotation(p, r, env, afterRotate(this.projects.rotation(p, r, env), ids, result));
-		this.store.audit(
-			p,
-			'secrets-rotated',
-			`${e.label} · ${grace ? 'on a schedule' : 'after a leak'} · ${result.changed.join(', ') || 'nothing changed'}${result.movedToPrevious.length ? ` · kept as previous: ${result.movedToPrevious.join(', ')}` : ''}`,
-		);
+		const next = this.store.step(() => {
+			this.store.audit(
+				p,
+				'secrets-rotated',
+				`${e.label} · ${grace ? 'on a schedule' : 'after a leak'} · ${result.changed.join(', ') || 'nothing changed'}${result.movedToPrevious.length ? ` · kept as previous: ${result.movedToPrevious.join(', ')}` : ''}`,
+			);
+			return this.projects.setRotation(p, r, env, afterRotate(this.projects.rotation(p, r, env), ids, result));
+		});
 		return { environment: env, tier, state: next, graceDaysLeft: graceDaysLeft(next) };
 	}
 
@@ -101,13 +103,15 @@ export class RotationController {
 		if (!tier) throw new HelperError(`${e.label} has no server tier in Infisical.`, 409);
 		this.lock.confirm(sessionOf(req), pin, `remove the old keys of ${e.name}`);
 		const result = await this.run({ tier, clearPrevious: true });
-		const before = this.projects.rotation(p, r, env);
-		const next = this.projects.setRotation(p, r, env, { ...before, graceAt: null, graceNames: [] });
-		this.store.audit(
-			p,
-			'secrets-previous-removed',
-			`${e.label} · ${result.clearedPrevious.join(', ') || 'none were kept'}`,
-		);
+		const next = this.store.step(() => {
+			this.store.audit(
+				p,
+				'secrets-previous-removed',
+				`${e.label} · ${result.clearedPrevious.join(', ') || 'none were kept'}`,
+			);
+			const before = this.projects.rotation(p, r, env);
+			return this.projects.setRotation(p, r, env, { ...before, graceAt: null, graceNames: [] });
+		});
 		return { environment: env, tier, state: next, graceDaysLeft: null };
 	}
 

@@ -3,6 +3,7 @@ import {
 	CreditNoteLine,
 	DEFAULT_INSIGHT_DEMAND_WEIGHTS,
 	type I18nString,
+	type LocationPlace,
 	type InsightBoard,
 	type InsightBuilderDimension,
 	type InsightConditionGroup,
@@ -64,6 +65,7 @@ import {
 	type SaleTaxRegistration,
 	type SaleTaxSetup,
 	type TransactionContext,
+	withDetailsOf,
 } from '@saha-textile/core-domain';
 
 import { toOrder } from '../mappers';
@@ -98,7 +100,6 @@ import {
 	SearchQueryAggregateModel,
 	SentStockAlertModel,
 	ShipmentModel,
-	ShopDetailsModel,
 	ShopEventModel,
 	StockAlertModel,
 	SupplierModel,
@@ -112,6 +113,8 @@ import { MongoAccountsTemplateRepository, MongoTemplateInstallRepository } from 
 import { orderChanged } from './insight-order-changes';
 import { readCustomerMapFacts } from './insights-customer-map';
 import { globeContext } from './insights-globe.repository';
+import { LOCATION_NAME_FIELDS, type NamedLocation, nameOfLocation } from './location.repository';
+import { MongoShopDetailsRepository } from './purchasing.repository';
 import { MongoShippingRuleRepository } from './shipping.repository';
 
 /** A read or write joins a transaction only when the caller hands its context over (see `role.repository.ts`). */
@@ -699,18 +702,29 @@ export class MongoInsightsRepository implements InsightsRepository {
 			// Only the fields the rule reads, so one incomplete record never stops every row from being made again.
 			LocationModel.find(
 				{},
-				{ stateCode: 1, gstRegistrationId: 1, active: 1, warehouse: 1, shipsOnline: 1, createdAt: 1 },
+				{
+					stateCode: 1,
+					gstRegistrationId: 1,
+					active: 1,
+					warehouse: 1,
+					shipsOnline: 1,
+					createdAt: 1,
+					places: 1,
+				},
 			)
-				.lean<Array<Omit<SaleTaxLocation, 'id'> & { _id: string }>>()
+				.lean<Array<Omit<SaleTaxLocation, 'id'> & { _id: string; places?: LocationPlace[] }>>()
 				.exec(),
 			GstRegistrationModel.find({}, { gstin: 1, stateCode: 1, terms: 1, lut: 1 })
 				.lean<Array<Omit<SaleTaxRegistration, 'id'> & { _id: string }>>()
 				.exec(),
-			ShopDetailsModel.findById('shop', { gstin: 1 }).lean<{ gstin?: string }>().exec(),
+			new MongoShopDetailsRepository().get(),
 			new MongoShippingRuleRepository().getSettings(),
 		]);
 		return saleTaxSetup({
-			locations: locations.map(({ _id, ...location }) => ({ ...location, id: _id })),
+			locations: locations.map(({ _id, places, ...location }) => ({
+				...withDetailsOf(location, places, new Date()),
+				id: _id,
+			})),
 			registrations: registrations.map(({ _id, ...registration }) => ({ ...registration, id: _id })),
 			shopGstin: shop?.gstin,
 			shipping,
@@ -1389,10 +1403,10 @@ export class MongoInsightsRepository implements InsightsRepository {
 				return Object.fromEntries(rows.filter((row) => row.name).map((row) => [row._id, row.name as string]));
 			}
 			case 'location': {
-				const docs = await LocationModel.find({ _id: { $in: list } }, { name: 1, shortCode: 1 })
-					.lean<Array<{ _id: string; name?: string; shortCode: string }>>()
+				const docs = await LocationModel.find({ _id: { $in: list } }, LOCATION_NAME_FIELDS)
+					.lean<NamedLocation[]>()
 					.exec();
-				return Object.fromEntries(docs.map((doc) => [doc._id, doc.name ?? doc.shortCode]));
+				return Object.fromEntries(docs.map((doc) => [doc._id, nameOfLocation(doc)]));
 			}
 			case 'ledger': {
 				const docs = await LedgerModel.find({ _id: { $in: list } }, { name: 1 })
@@ -2093,9 +2107,7 @@ export class MongoInsightsRepository implements InsightsRepository {
 			)
 				.lean<Array<{ _id: string; supplierId: string }>>()
 				.exec(),
-			LocationModel.find({}, { name: 1, shortCode: 1 })
-				.lean<Array<{ _id: string; name?: string; shortCode: string }>>()
-				.exec(),
+			LocationModel.find({}, LOCATION_NAME_FIELDS).lean<NamedLocation[]>().exec(),
 		]);
 		const variantById = new Map(variants.map((variant) => [variant._id, variant]));
 		const products = await ProductModel.find(
@@ -2107,7 +2119,7 @@ export class MongoInsightsRepository implements InsightsRepository {
 		const productById = new Map(products.map((product) => [product._id, product]));
 		const supplierOfInvoice = new Map(invoices.map((invoice) => [invoice._id, invoice.supplierId]));
 		const suppliers = await this.supplierNames([...new Set(supplierOfInvoice.values())]);
-		const placeName = new Map(places.map((place) => [place._id, place.name ?? place.shortCode]));
+		const placeName = new Map(places.map((place) => [place._id, nameOfLocation(place)]));
 		return layers.map((layer) => {
 			const variant = variantById.get(layer.variantId);
 			const productId = variant?.productId ?? null;

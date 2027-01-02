@@ -24,7 +24,6 @@ import type {
 	DraftsConfirm,
 	IfscLookup,
 	JournalVoucher,
-	LocationBanksWrite,
 	MatchRule,
 	MatchRuleSave,
 	ReconcilePeriod,
@@ -90,11 +89,6 @@ export class BanksGateway {
 	/** Brief 26 B6: money moved between two bank accounts, posted as one contra. */
 	transfer(write: BankTransferWrite): Observable<JournalVoucher> {
 		return this.http.post<JournalVoucher>(this.api('/transfer'), write, QUIET);
-	}
-
-	/** B7: the bank accounts ticked and unticked at the location (from its form). */
-	linkLocation(locationId: string, body: LocationBanksWrite): Observable<BankAccount[]> {
-		return this.http.put<BankAccount[]>(this.api(`/location/${encodeURIComponent(locationId)}`), body, QUIET);
 	}
 
 	layouts(): Observable<BankLayout[]> {

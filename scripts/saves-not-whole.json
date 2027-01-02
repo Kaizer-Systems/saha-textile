@@ -715,6 +715,22 @@
 		{
 			"in": ["CartController.current"],
 			"reason": "The bag that still waits joins the account in one step of the store. What follows reads the bag; all it may save is a guest's bag under the newer key, which the next request does too."
+		},
+		{
+			"in": ["FileImportDesk.start"],
+			"reason": "The import is claimed in one step, then the storage is asked for an upload, then the upload's number is kept. After a stop the same file sent again finds the import and begins its upload."
+		},
+		{
+			"in": ["FileImportDesk.press", "FileImportDesk.undo"],
+			"reason": "One change is saved. When somebody else changed the import in between, nothing was saved and it is read and tried again."
+		},
+		{
+			"in": ["FileImportDesk.lastStep"],
+			"reason": "The second save is made only when the first was refused and left nothing. After a stop the next round asks for the last step again and is refused again."
+		},
+		{
+			"in": ["Round.run"],
+			"reason": "One batch is one step with the import's own record. After a stop the next round goes on from that record."
 		}
 	],
 	"each": [
@@ -764,6 +780,10 @@
 		{
 			"in": ["CashService.releaseSuspense"],
 			"reason": "Each cash sheet moves its excess to other income in a step of its own, under a key of its own, so that one that can't go holds up no other. After a stop the next run finds the sheets that are left."
+		},
+		{
+			"in": ["LocationsService.followNamesOnTheirDay"],
+			"reason": "Each location whose new name begins that day takes the ledgers of its cash boxes along in a step of its own. After a stop the next run finds the locations that are left."
 		},
 		{
 			"in": ["LedgerService.runDueReversals"],
@@ -979,6 +999,10 @@
 		{
 			"in": ["ShopPaymentsService.judge"],
 			"reason": "Each attempt's answer from its gateway is saved whole by itself: it is true whatever becomes of the order that is judged."
+		},
+		{
+			"in": ["FileImportRounds.lastSteps", "FileImportRounds.forgotten"],
+			"reason": "Each import is a matter of its own, in one step. After a stop the next round finds the ones that are left."
 		}
 	],
 	"toDo": {

@@ -66,7 +66,6 @@ describe('money moved between two banks in a shut month', () => {
 			{ list: async () => [SHOP] } as never,
 			bench.service,
 			{} as never,
-			{} as never,
 		);
 		return { bench, service };
 	};

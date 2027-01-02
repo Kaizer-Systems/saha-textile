@@ -199,6 +199,7 @@ describe('a payslip with sales commission and an expense claim (d3)', () => {
 			uan: '100200300400',
 			esiNumber: '3100000001',
 			bankAccount: '000012345678',
+			ifsc: 'HDFC0000123',
 			dateOfBirth: null,
 			structure: { basic: 20_000, da: 0, hra: 0, special: 0, conveyance: 0, other: 0 },
 		},

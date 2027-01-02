@@ -27,6 +27,14 @@ export const TIMED_JOB_WORDS: Readonly<Record<string, TimedJobWords>> = {
 		title: 'Payment links past their date',
 		about: 'Marks a payment link as expired at its time, after asking PayPal whether it was paid',
 	},
+	'file-import-last-steps': {
+		title: 'The last step of a file brought in',
+		about: 'Lets a file count once all of its rows are written and checked',
+	},
+	'file-import-forgotten': {
+		title: 'Files never sent to the end',
+		about: 'Gives up a file whose sending nobody went on with for a day',
+	},
 	'refund-reask-round': {
 		title: 'Refunds waiting for the gateway',
 		about: 'Asks CCAvenue again about refunds it has not answered, and saves each answer on its refund voucher',
@@ -79,6 +87,10 @@ export const TIMED_JOB_WORDS: Readonly<Record<string, TimedJobWords>> = {
 		title: 'Names of the countries we don’t offer',
 		about: 'Brings the names and calling codes on Settings › Countries we don’t offer up to date with the shop’s country data',
 	},
+	'details-on-their-day': {
+		title: 'Names that begin on a later day',
+		about: 'Gives the ledgers of a location’s cash boxes the location’s new name once the day it holds from has come',
+	},
 	'voucher-reversals': {
 		title: 'Planned reversals',
 		about: 'Posts the opposite entry of each voucher with a “Reverse on” day once that day has come',
@@ -115,6 +127,10 @@ export const TIMED_JOB_WORDS: Readonly<Record<string, TimedJobWords>> = {
 	'worker-safety-net': {
 		title: 'Photos and jobs left behind',
 		about: 'Queues photos and videos again when their job was lost, and puts back any schedule Redis lost',
+	},
+	'worker-file-imports': {
+		title: 'Files brought in',
+		about: 'Reads files that are brought in, batch by batch, writes their rows and checks them against the file',
 	},
 	'worker-fx-fetch-due': {
 		title: 'Exchange rates',

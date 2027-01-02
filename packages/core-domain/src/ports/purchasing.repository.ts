@@ -138,7 +138,8 @@ export interface SupplierRepository {
 	hasDealings(id: string, context?: TransactionContext): Promise<boolean>;
 	/** Raises `GstinTakenError` when another party holds the GSTIN (the index decides between two saves at once). */
 	/** Never writes `prepaidUses`: a form open since before a use would put the old list back (`addPrepaidUse`). */
-	save(supplier: Supplier, context?: TransactionContext): Promise<void>;
+	/** With `expectedRevision`, raises `StaleRevisionError` when either form saved the party since that copy was read. */
+	save(supplier: Supplier, context?: TransactionContext, expectedRevision?: number): Promise<void>;
 	/**
 	 * Takes the supplier's money paid ahead (advances, prepaid recharges) for this transaction: a write on the one record
 	 * every use of it shares. A second transaction doing the same waits, starts again and reads what the first one left,
@@ -417,6 +418,13 @@ export interface CountedLine {
 	line: StockCountLine;
 }
 
+/** What an opening-stock paper says of an item: its title, its options and the unit it is counted in. */
+export interface OpeningStockItem {
+	title: string;
+	optionsLabel: string;
+	soldBy: 'piece' | 'metre';
+}
+
 /** One posted opening-stock load (o01): every row with its cost, kept for audit. */
 export interface OpeningStockRecord {
 	id: string;
@@ -441,6 +449,11 @@ export interface OpeningStockRecord {
 		receivedOn: string | null;
 		layerId: string;
 		note: string;
+		/**
+		 * Copied value, kept as issued on purpose: written with the load in its own step, so a product renamed or sold by
+		 * another unit later changes no posted paper. Absent on a load from before it was kept, which prints today's.
+		 */
+		item?: OpeningStockItem;
 	}>;
 	totalUnits: number;
 	totalValueINR: number;
@@ -525,6 +538,13 @@ export interface NumberAllocatorPort {
 	 * next count prints is already an order's. Never for a GST series, whose numbers run without a gap.
 	 */
 	skip(key: NumberSeriesKey): Promise<void>;
+	/**
+	 * Meets whoever is issuing a number of these counters at this moment, without taking one: of the two steps, the one
+	 * that saves later runs again and sees what the other saved. For a save that has just found no paper and goes on as if
+	 * there were none. No count moves, and a counter that wasn't there isn't there afterwards. Refuses to run outside a
+	 * transaction.
+	 */
+	meet(keys: readonly NumberSeriesKey[], context: TransactionContext): Promise<void>;
 	/** The count the next document would get, without taking it (the post confirmation, p09). */
 	peek(key: NumberSeriesKey): Promise<number>;
 	/**
@@ -588,13 +608,19 @@ export interface InventorySettingsRepository {
 }
 
 /**
- * Settings › Shop details (R3-1): one record for the shop. `get` is null until the first save.
- * `save` writes only over the copy the editor read (`expectedUpdatedAt`, null for the first save)
- * and throws `StaleVersionError` naming the newer copy otherwise.
+ * Settings › Shop details (R3-1): one record for the shop. `get` gives each detail from the place it is typed in (core
+ * `shopDetailsNow`), and null while none of them has any. `save` writes what it is given and nothing else, only over the
+ * copy the editor read (`expectedUpdatedAt`, null for the first save), and throws `StaleVersionError` naming the newer
+ * copy otherwise. `nameHome` says which registration is the home one, whatever GSTIN it has later.
  */
 export interface ShopDetailsRepository {
 	get(context?: TransactionContext): Promise<ShopDetails | null>;
-	save(details: ShopDetails, expectedUpdatedAt: string | null, context?: TransactionContext): Promise<void>;
+	save(
+		details: Partial<ShopDetails> & Pick<ShopDetails, 'updatedAt' | 'updatedBy'>,
+		expectedUpdatedAt: string | null,
+		context?: TransactionContext,
+	): Promise<void>;
+	nameHome(registrationId: string, context?: TransactionContext): Promise<void>;
 }
 
 /**

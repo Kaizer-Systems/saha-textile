@@ -978,6 +978,7 @@ export function previewDocument(doc: DocumentKind): DocumentData {
 					uan: '101234567890',
 					esiNumber: '3112345678',
 					bankAccount: '50100123454821',
+					ifsc: 'HDFC0000123',
 					dateOfBirth: null,
 					structure: { basic: 7_200, da: 900, hra: 3_600, conveyance: 1_600, special: 4_700, other: 0 },
 				},

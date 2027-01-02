@@ -139,7 +139,7 @@ export class SshListController {
 	): Promise<{ emails: string[]; hosts: string[] }> {
 		const input = parseBody(setSshEmailsSchema, body);
 		this.lock.confirm(sessionOf(req), input.pin, 'change who may sign in over SSH');
-		const project = this.projects.setSshEmails(p, input.emails);
+		const project = this.projects.setSshEmails(p, input.emails, input.was);
 		return { emails: project.sshEmails, hosts: await this.jobs.updateSshList(p) };
 	}
 }

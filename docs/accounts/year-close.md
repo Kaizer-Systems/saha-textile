@@ -3,7 +3,7 @@ title: Year close
 description: The ten checks before a financial year closes, the closing entries, where the year's profit goes for each kind of business (including a firm's sharing as the deed says), how a closed year is reopened or marked finalised, and how reports read the years after.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 search_keywords: year close reopen closed year second person approve request lapse finalised finalise accounts approved audited income-tax return filed years close in order history capital account opening capital brought in closing entries profit and loss appropriation partners deed interest on capital remuneration 40(b) 194T TDS capital drawings general reserve retained profit balance sheet
 source_of_truth:
     - packages/contracts/src/ledger.ts
@@ -242,7 +242,7 @@ A business that has closed an earlier year keeps "keep in profit and loss" until
 otherwise the default is the kind's usual one (capital for a proprietor, the deed for a firm or LLP, keep for a company).
 Dividends are not posted at close.
 
-The choice posts its own voucher, dated 31 March, before the closing entries (source `profitShare`). Unlike the
+The choice posts its own voucher, dated the year's last day, before the closing entries (source `profitShare`). Unlike the
 closing entries it counts in every balance: capital, partners' current accounts, general reserve and TDS payable
 move for real. Changing the choice, or anything the sharing reads, marks the closing entries out of date; posting
 them again reverses both vouchers and posts both afresh.
@@ -315,7 +315,7 @@ are, so the day never shows the year's income and expense beside a capital that 
 
 Reports › Balance sheet reads the owners' funds as a capital account (`capitalAccount` on the statement, worked out by core `capitalAccountColumns`), so the year's result never shows as a separate row under a capital that already holds it.
 
-- **Proprietor:** the Owner's funds line takes the place of the "Profit (loss) for the year" line beneath it, and its note is the capital account: As on 1 April, Add: capital brought in, Add: profit or Less: loss for the year, Less: drawings, and Other entries only when something else touched the capital account. They add up to the Owner's funds line (see [Financial statements](./financial-statements.md)).
+- **Proprietor:** the Owner's funds line takes the place of the "Profit (loss) for the year" line beneath it, and its note is the capital account: As on the year's first day, Add: capital brought in, Add: profit or Less: loss for the year, Less: drawings, and Other entries only when something else touched the capital account. They add up to the Owner's funds line (see [Financial statements](./financial-statements.md)).
 - **Firm or LLP:** after the statement, a table with a column for each partner's capital and current account that holds or moved anything: opening, capital brought in, the year's share less TDS (the year close's sharing voucher), drawings and the balance on the day.
 - How it's read: the year's entries on those ledgers at the locations in view (`LedgerService.entries`), leaving out the year close's sharing and closing vouchers; credits to capital are brought in, debits to drawings are drawings, and the profit is the year's income less expense. Companies show share capital as it is.
 - The statement's PDF and Excel files carry the same note.

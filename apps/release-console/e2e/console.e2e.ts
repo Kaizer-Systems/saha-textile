@@ -4324,7 +4324,15 @@ test('on the console’s server a project setting asks the device check in its o
 	await page.screenshot({ path: info.outputPath('setting-device-check.png') });
 	await save.click();
 	await expect(box).toBeHidden();
-	await expect.poll(() => sent).toEqual([expect.objectContaining({ id: 'saha-textile', pin: PIN })]);
+	await expect
+		.poll(() => sent)
+		.toEqual([
+			expect.objectContaining({
+				id: 'saha-textile',
+				was: expect.objectContaining({ id: 'saha-textile' }),
+				pin: PIN,
+			}),
+		]);
 	await expect(page.getByText('saha-textile saved.')).toBeVisible();
 });
 

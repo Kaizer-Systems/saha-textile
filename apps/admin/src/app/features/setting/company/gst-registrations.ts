@@ -3,6 +3,7 @@ import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import {
 	type GstRegistration,
 	type GstRegistrationTerms,
@@ -20,10 +21,13 @@ import { COMPANY_KEYS, CompanyGateway } from '@core/company/company.gateway';
 import { limitSaid } from '@core/company/limit-said';
 import { dateRefusal } from '@core/date-rules/date-refusal';
 import { apiIssueParams, apiProblem, shortDate } from '@core/purchasing/purchasing-format';
+import { StockGateway } from '@core/purchasing/stock.gateway';
 import { SHIPPING_KEY, ShippingGateway } from '@core/shipping/shipping.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { askConfirm } from '@features/purchasing/shared/popups';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { DetailChanges } from '@shared/components/detail-change/detail-changes';
 import { TitleCaseDirective } from '@shared/directives/title-case.directive';
 import { WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
 import { DateBox } from '@shared/ui/date-box/date-box';
@@ -31,10 +35,15 @@ import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 import { saidRefusalKey } from '@shared/util/said-refusals';
 import { revealOpened } from '@shared/utils/reveal-opened';
 
+import { homeGstinAsk, movesHomeGstin } from './home-gstin-ask';
+
+import type { DetailQuestion } from '@shared/components/detail-change/detail-question';
+
 /** The refusals of a save with words of their own. */
 const REGISTRATION_REFUSALS: readonly string[] = [
 	'gst_registration_changed',
 	'gst_registration_not_found',
+	'gst_registration_gstin_on_papers',
 	'gstin_already_registered',
 	'company_edit_needed',
 ];
@@ -88,10 +97,12 @@ interface Draft {
 })
 export class GstRegistrationsSettings {
 	private readonly gateway = inject(CompanyGateway);
+	private readonly changes = inject(DetailChanges);
 	private readonly queryClient = inject(QueryClient);
 	private readonly notifier = inject(NotificationService);
 	private readonly transloco = inject(TranslocoService);
 	private readonly auth = inject(AuthStore);
+	private readonly modals = inject(NgbModal);
 	/** The shipping settings are read only by those who may see them, so the gateway is asked for then. */
 	private readonly injector = inject(Injector);
 
@@ -277,6 +288,34 @@ export class GstRegistrationsSettings {
 		};
 	}
 
+	/** Its names before and after, for the window that asks what kind of change a new one is. */
+	private question(id: string, { legalName, tradeName }: { legalName: string; tradeName: string }): DetailQuestion {
+		const before = this.query.data()?.find((registration) => registration.id === id);
+		return {
+			subject: { kind: 'registration', id },
+			was: { name: before?.legalName, tradeName: before?.tradeName },
+			is: { name: legalName, tradeName },
+		};
+	}
+
+	/**
+	 * S2 A, X04B: the home registration's GSTIN is the shop's, and its State decides the tax on every purchase. Another
+	 * one asks first, with the suppliers it moves; a first one, or one that stays, doesn't. A form made from an older copy
+	 * is refused before that: nobody answers for a change that can't be saved.
+	 */
+	private async homeGstinAgreed({ id, updatedAt }: Draft, gstin: string): Promise<boolean> {
+		const stock = this.injector.get(StockGateway);
+		const shop = await firstValueFrom(stock.shopDetails());
+		if (!movesHomeGstin(shop, id, gstin)) return true;
+		const now = id ? (await firstValueFrom(this.gateway.registrations())).find((row) => row.id === id) : null;
+		if (now && now.updatedAt !== updatedAt) {
+			this.notifier.showError(this.transloco.translate('ship_err_stale_revision'));
+			return false;
+		}
+		const impact = await firstValueFrom(stock.shopDetailsImpact(gstin));
+		return askConfirm(this.modals, homeGstinAsk(shop, impact, gstin, this.transloco));
+	}
+
 	async save(): Promise<void> {
 		const draft = this.draft();
 		if (!draft || !this.canEdit() || this.gstinCheck() || this.problems().length || this.lutProblem()) return;
@@ -312,11 +351,20 @@ export class GstRegistrationsSettings {
 						}
 					: {}),
 			};
-			await firstValueFrom(
-				draft.id
-					? this.gateway.saveRegistration(draft.id, { ...body, expectedUpdatedAt: draft.updatedAt })
-					: this.gateway.addRegistration(body),
-			);
+			if (!(await this.homeGstinAgreed(draft, body.gstin))) return;
+			const done = draft.id
+				? await this.changes.save(this.question(draft.id, body), (change) =>
+						firstValueFrom(
+							this.gateway.saveRegistration(draft.id as string, {
+								...body,
+								expectedUpdatedAt: draft.updatedAt,
+								...(change ? { change } : {}),
+							}),
+						),
+					)
+				: await firstValueFrom(this.gateway.addRegistration(body));
+			// The window was left: the form stands as it was typed.
+			if (!done) return;
 			this.draft.set(null);
 			await this.queryClient.invalidateQueries({ queryKey: COMPANY_KEYS.registrations });
 			this.notifier.showSuccess(this.transloco.translate('gst_registration_saved'));

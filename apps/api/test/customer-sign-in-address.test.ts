@@ -1,3 +1,4 @@
+import { LibphonenumberPhoneCodes } from '@saha-textile/adapters-geo';
 import type { AuditLog, Customer } from '@saha-textile/contracts';
 import { DuplicateIdentifierError, type SignInAddressChange } from '@saha-textile/core-domain';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -76,6 +77,7 @@ describe('a customer’s sign-in address changed by staff', () => {
 			otps as never,
 			pending as never,
 			audit as never,
+			new LibphonenumberPhoneCodes(),
 			(wired.consents === undefined ? consents : wired.consents) as never,
 			(wired.notices === undefined ? notices : wired.notices) as never,
 			(wired.countries === undefined ? countries : wired.countries) as never,
@@ -91,6 +93,21 @@ describe('a customer’s sign-in address changed by staff', () => {
 		vi.clearAllMocks();
 		steps.length = 0;
 		({ waiting, notices } = contactNoticesInMemory({ notifications, customers, audit }));
+	});
+
+	it('saves a mobile as the number read from it, and refuses one that can’t be read', async () => {
+		await service().changeSignInAddress('cus_1', { phone: '+44 07700 900123' }, ACTOR);
+		expect(customers.changeSignInAddress.mock.lastCall?.[1]).toEqual({
+			phone: { from: '+91 98300 12345', to: '+447700900123' },
+		});
+		customers.findById.mockResolvedValueOnce(held({ phone: null }));
+		await service().changeSignInAddress('cus_1', { phone: '+4407700900123' }, ACTOR);
+		expect(customers.changeSignInAddress.mock.lastCall?.[1]).toMatchObject({ phone: { to: '+447700900123' } });
+		for (const phone of ['+12', ' '])
+			expect(await codeOf(service().changeSignInAddress('cus_1', { phone }, ACTOR))).toBe(
+				'phone_number_is_invalid',
+			);
+		expect(customers.changeSignInAddress).toHaveBeenCalledTimes(2);
 	});
 
 	it('writes both with one record, ends every way in with it and after it, stops offers there and warns the old details', async () => {
@@ -166,6 +183,10 @@ describe('a customer’s sign-in address changed by staff', () => {
 	it('does nothing for the same details written another way', async () => {
 		const same = { email: 'OLD@example.test', phone: '+919830012345' };
 		expect(await service().changeSignInAddress('cus_1', same, ACTOR)).toEqual(held());
+		// Nor is one saved as it was typed, with the 0 dialled at home: a changed name signs nobody out.
+		const british = held({ phone: '+4407700900123' });
+		customers.findById.mockResolvedValueOnce(british);
+		expect(await service().changeSignInAddress('cus_1', { phone: '+447700900123' }, ACTOR)).toEqual(british);
 		expect(await service().changeSignInAddress('cus_1', {}, ACTOR)).toEqual(held());
 		expect(sessions.revokeAllForUser).not.toHaveBeenCalled();
 	});

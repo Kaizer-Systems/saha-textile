@@ -264,10 +264,10 @@ describe('projects and key links', () => {
 			slotId: 'digitalocean',
 			keyIds: ['do-read'],
 		});
-		await projects.removeKey('saha-textile', 'do-read');
+		projects.removeKey('saha-textile', 'do-read');
 		expect(projects.project('saha-textile').repositories[0]?.cloud[0]?.keyIds).toEqual([]);
 		expect(readFileSync(keysFile, 'utf8')).toContain('CONSOLE_DO_READ_TOKEN');
-		await projects.remove('saha-textile');
+		projects.remove('saha-textile');
 		expect(projects.view().projects).toEqual([]);
 	});
 

@@ -417,8 +417,19 @@ export const COMMISSION_DATE_FIELDS = [
 	'commissionRule.soldOn',
 	'commissionRule.triedOn',
 ] as const;
-/** The company itself: the day its books start, the day a partners' deed is in force from, and a director's first day. */
-export const COMPANY_DATE_FIELDS = ['company.booksStartOn', 'company.deedFrom', 'company.directorSince'] as const;
+/**
+ * The company itself: the day its books start, the day a partners' deed is in force from, and a director's first day; and
+ * the day a name, an address or a number that papers carry changed: ours, a location's, a business's or an employee's.
+ */
+export const COMPANY_DATE_FIELDS = [
+	'company.booksStartOn',
+	'company.deedFrom',
+	'company.directorSince',
+	'company.detailsFrom',
+	'location.detailsFrom',
+	'business.detailsFrom',
+	'employee.detailsFrom',
+] as const;
 export const DATE_FIELD_IDS = [
 	...ORDER_DATE_FIELDS,
 	...SALE_EVENT_DATE_FIELDS,

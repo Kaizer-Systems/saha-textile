@@ -32,7 +32,10 @@ export interface DocumentData {
 	 * print as the format's brand block ticks them (PD5).
 	 */
 	seller: { name: string; lines: string[]; phone?: string; email?: string; issuer?: DocumentIssuer };
-	/** PD6: when the document was issued, so a reprint keeps the signature it was issued with; none prints today's. */
+	/**
+	 * PD6: when the document was issued, so a reprint keeps the signature it was issued with. Without it a paper signs as on
+	 * the day its seller's details are from (`seller.issuer.asOf`), which is its own day too.
+	 */
 	issuedAt?: string;
 	/** Field → text, for the title (`copyLabel`), facts, e-invoice, e-way bill, payment and note blocks. */
 	values: Record<string, string>;

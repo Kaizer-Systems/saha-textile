@@ -7,7 +7,7 @@ import { BooksStartReader } from '../company/books-start';
 import { APP_CONFIG } from '../config/app-config';
 import { GstLocations } from '../gst/gst-locations';
 import { EDOC_REPOSITORY, EMPLOYEE_REPOSITORY, PAYROLL_ADVANCE_REPOSITORY } from '../infra/tokens';
-import { LocationsModule } from '../locations/locations.module';
+import { PlacesModule } from '../locations/places.module';
 import { employeeStoreFor } from '../payroll/employee-store';
 import { BooksViewDays } from './books-view-days';
 import { DateFactsReader } from './date-facts';
@@ -37,7 +37,7 @@ import { ShopPlanDateRecords } from './records-shop-plans';
  * ask about a template's own days, stand on a module apart.
  */
 @Module({
-	imports: [AuthModule, AccountsTemplatesModule, LocationsModule],
+	imports: [AuthModule, AccountsTemplatesModule, PlacesModule],
 	controllers: [DateRulesController, DateRulesSettingsController, EmployeeDayRulesController],
 	providers: [
 		// The e-way bills' own days are read; EDocsModule takes dates, so it can't be imported here.

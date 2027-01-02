@@ -44,6 +44,7 @@ import { LanguagesModule } from './languages/languages.module';
 import { WalletModule } from './wallet/wallet.module';
 import { GiftCardsModule } from './gift-cards/gift-cards.module';
 import { DeliveryBillsModule } from './delivery-bills/delivery-bills.module';
+import { FileImportsModule } from './file-imports/file-imports.module';
 import { DisputesModule } from './disputes/disputes.module';
 import { WishlistModule } from './wishlist/wishlist.module';
 import { CartLinesModule } from './cart/cart-lines.module';
@@ -164,6 +165,7 @@ export class AppModule {
 				GiftCardsModule,
 				DisputesModule,
 				DeliveryBillsModule,
+				FileImportsModule,
 				LanguagesModule,
 				CountriesModule,
 				OpsModule,

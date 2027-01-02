@@ -131,7 +131,8 @@ describe.skipIf(!canRun())('saves of the pages, stores and payment methods', { t
 				.toSorted(),
 		).toEqual(ids.toSorted());
 		// The list is put in another order while one of them is saved again: neither takes the other back.
-		const [first, last] = ids as [string, string];
+		// Either of the two may have been added first.
+		const [first, last] = (await stores.list()).slice(-2).map(({ id }) => id) as [string, string];
 		const order = [last, first];
 		const { updatedAt: expectedUpdatedAt } = (await stores.findById(first))!;
 		const both = await raceAtOnce(2, (at) =>

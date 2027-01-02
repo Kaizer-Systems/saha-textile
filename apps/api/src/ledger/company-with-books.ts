@@ -23,7 +23,14 @@ export class CompanyWithBooksService {
 	save(write: CompanyProfileSave, principal: AuthenticatedPrincipal | undefined): Promise<CompanyProfile> {
 		const by = principal?.userId ?? null;
 		return this.ledger.saveWithBooks(
-			() => this.company.profileToSave(write.profile, by, canEdit(principal), write.expectedUpdatedAt),
+			() =>
+				this.company.profileToSave(
+					write.profile,
+					by,
+					canEdit(principal),
+					write.expectedUpdatedAt,
+					write.change,
+				),
 			by,
 		);
 	}

@@ -1,5 +1,16 @@
 import { NgTemplateOutlet } from '@angular/common';
-import { Component, DestroyRef, computed, effect, inject, input, output, signal, viewChildren } from '@angular/core';
+import {
+	Component,
+	DestroyRef,
+	computed,
+	effect,
+	inject,
+	input,
+	output,
+	signal,
+	untracked,
+	viewChildren,
+} from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { FormArray, FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
@@ -8,7 +19,18 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient } from '@tanstack/angular-query-experimental';
 import { Select2, Select2OptionDirective } from 'ng-select2-component';
-import { Subject, catchError, debounceTime, distinctUntilChanged, firstValueFrom, map, of, switchMap, tap } from 'rxjs';
+import {
+	type Observable,
+	Subject,
+	catchError,
+	debounceTime,
+	distinctUntilChanged,
+	firstValueFrom,
+	map,
+	of,
+	switchMap,
+	tap,
+} from 'rxjs';
 
 import { refusalCode } from '@core/accounts/books-refusal';
 import { SETUP_PAGES, pageProblem } from '@core/accounts/page-refusals';
@@ -18,11 +40,11 @@ import {
 	injectSetOffSwitchQuery,
 	injectZoneChoicesQuery,
 } from '@core/business/businesses.gateway';
-import { eachOnce, onceStep } from '@core/interceptors/once-saves';
 import { orderProblem } from '@core/orders/order-refusal';
 import { apiIssues } from '@core/purchasing/purchasing-format';
 import { PURCHASING_KEYS, PurchasingGateway } from '@core/purchasing/purchasing.gateway';
 import { injectShopDetailsQuery } from '@core/purchasing/stock.gateway';
+import { staleSave } from '@core/shipping/shipping.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { OpenedRecord } from '@core/state/opened-record';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -34,9 +56,11 @@ import {
 	type CustomerAddressRow,
 } from '@features/customer/form-customer/customer-address-popup';
 import { FmPicker, type FmPicked } from '@features/media/file-manager/fm-picker';
+import { OrderSending } from '@features/purchasing/purchase-order/order-sending';
 import { askConfirm, askReason } from '@features/purchasing/shared/popups';
 import { cleanGstin, gstinVerdict } from '@features/purchasing/supplier/supplier-form';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { DetailChanges } from '@shared/components/detail-change/detail-changes';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { TitleCaseDirective } from '@shared/directives/title-case.directive';
@@ -45,6 +69,8 @@ import { FormFields } from '@shared/ui/form-fields/form-fields';
 import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 import { RecordMissing } from '@shared/ui/record-missing/record-missing';
 import { translatedOptions } from '@shared/ui/select/translated-options';
+import { type AddressCardLine, refusedOnLine, type RefusedBox, refusedRows } from '@shared/util/address-refusal';
+import { refusedParts } from '@shared/util/said-refusals';
 
 import { setOffProblem } from './business-setoff-words';
 
@@ -53,6 +79,7 @@ import type {
 	SetOffSetting,
 	Business,
 	BusinessStanding,
+	BusinessCreate,
 	BusinessType,
 	BusinessWrite,
 	SupplierAbroad,
@@ -83,7 +110,7 @@ interface DraftAddress {
  * Add or edit a business (bz02): the supplier form's fields and GSTIN check, plus the customer side
  * (credit limit, credit days, zone and standing) and contacts, the accounts contact getting payment
  * links and statements. Zone and credit save only for staff with their permissions; a standing
- * change asks for a reason and is saved through its own route.
+ * change asks for a reason. Save sends everything the form holds in one request, saved whole or not at all.
  *
  * The same form adds a business in a pop-up (`inPopup`, `BusinessFormPopup`; owner, 23 Dec 2026: "add a business is
  * allowed as a popup ... without leaving the order screen"): without the page around it, Save hands the new business
@@ -119,6 +146,8 @@ export class BusinessForm {
 	private readonly queryClient = inject(QueryClient);
 	private readonly destroyRef = inject(DestroyRef);
 	private readonly modals = inject(NgbModal);
+	private readonly changes = inject(DetailChanges);
+	private readonly sending = inject(OrderSending);
 	private readonly auth = inject(AuthStore);
 
 	readonly id = signal<string | null>(this.route.snapshot.paramMap.get('id'));
@@ -148,6 +177,7 @@ export class BusinessForm {
 	readonly mayAssignZone = computed(() => this.auth.permissions().includes('business.assign'));
 	/** As the API saves them: with `business.credit` (`business.approve` lets one order over the limit, nothing more). */
 	readonly maySetCredit = computed(() => this.auth.permissions().includes('business.credit'));
+	readonly maySetStanding = computed(() => this.auth.permissions().includes('business.hold'));
 	readonly zones = injectZoneChoicesQuery(() => this.mayAssignZone());
 	readonly zoneRows = computed(() =>
 		[...(this.zones.data() ?? [])].sort((a, b) => (a.system ? -1 : b.system ? 1 : a.name.localeCompare(b.name))),
@@ -185,11 +215,15 @@ export class BusinessForm {
 	});
 
 	/**
-	 * What the State and zone lists show. Their rows are read from the API, and a theme dropdown bound to the form
-	 * itself empties a value whose row hasn't come yet, so they show the form's value and change it when one is picked.
+	 * What the State, zone and standing lists show: the form's value, which they change when a row is picked. The rows of
+	 * the first two are read from the API, and a theme dropdown bound to the form itself empties a value whose row hasn't
+	 * come yet. Zone and standing are greyed for who may not change them, and one bound to the form isn't drawn grey.
 	 */
 	readonly stateCode = toSignal(this.form.controls.stateCode.valueChanges, { initialValue: '' });
 	readonly zoneId = toSignal(this.form.controls.zoneId.valueChanges, { initialValue: RETAIL_ZONE });
+	readonly standing = toSignal(this.form.controls.standing.valueChanges, {
+		initialValue: this.form.controls.standing.value,
+	});
 
 	readonly gstinValue = signal('');
 	readonly check = signal<SupplierGstinCheck | 'failed' | null>(null);
@@ -199,7 +233,10 @@ export class BusinessForm {
 		if (verdict.kind !== 'ok') return '';
 		return this.states().find((state) => state.code === verdict.stateCode)?.name ?? verdict.stateCode;
 	});
+	/** Why each box was refused, by where the save keeps it (`customer.zoneId`), until something on the form is changed. */
 	readonly serverErrors = signal<Record<string, string>>({});
+	/** The refused boxes of each delivery address typed with a new business, by its card. */
+	private readonly refusedAddresses = signal<Record<string, RefusedBox[]>>({});
 	readonly saving = signal(false);
 	private readonly gstinTyped = new Subject<string>();
 	private loaded: Business | null = null;
@@ -240,6 +277,16 @@ export class BusinessForm {
 			const home = this.shop.data()?.homeStateCode;
 			const { stateCode } = this.form.controls;
 			if (home && !this.id() && !stateCode.value) stateCode.setValue(home);
+		});
+		const changed = () => {
+			this.serverErrors.set({});
+			this.refusedAddresses.set({});
+		};
+		this.form.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(changed);
+		effect(() => {
+			this.setOffSetting();
+			this.draftAddresses();
+			untracked(changed);
 		});
 		void this.load();
 	}
@@ -400,8 +447,16 @@ export class BusinessForm {
 		return phoneTextOf(row);
 	}
 
+	/** Why the address's card was refused, at each of its lines. */
+	refusedOn(row: CustomerAddressRow, line: AddressCardLine): string[] {
+		return refusedOnLine(this.refusedAddresses()[row.id] ?? [], line, row, this.transloco);
+	}
+
 	/** Add a delivery address (bz02): the shared address popup, with the country rules. */
 	async openAddress(row: CustomerAddressRow | null = null): Promise<void> {
+		const id = this.id();
+		// Nothing is saved before the business is read.
+		if (id && !this.loaded) return;
 		const popup = this.modals.open(CustomerAddressPopup, {
 			centered: true,
 			size: 'lg',
@@ -413,10 +468,24 @@ export class BusinessForm {
 			customerName: this.form.controls.tradeName.value || this.form.controls.legalName.value,
 			...(row ? { row } : {}),
 			firstAddress: !this.addressRows().length,
+			refused: row ? this.refusedAddresses()[row.id] : [],
+			// Saved from the window itself, which stays open with what was typed when the save is refused.
+			...(id
+				? {
+						own: {
+							save: (address: SavedAddressWrite) =>
+								this.keepAddress((revision) =>
+									row
+										? this.gateway.replaceAddress(id, row.id, { ...address, revision })
+										: this.gateway.addAddress(id, { ...address, revision }),
+								),
+							said: (error: unknown) => this.addressProblem(error),
+						},
+					}
+				: {}),
 		});
 		const body = (await popup.result.catch(() => null)) as SavedAddressWrite | null;
 		if (!body) return;
-		const id = this.id();
 		if (!id) {
 			const typed: DraftAddress = { id: row?.id ?? `draft_${crypto.randomUUID()}`, body };
 			this.draftAddresses.update((rows) => {
@@ -429,16 +498,24 @@ export class BusinessForm {
 			});
 			return;
 		}
-		try {
-			const saved = await firstValueFrom(
-				row ? this.gateway.replaceAddress(id, row.id, body) : this.gateway.addAddress(id, body),
-			);
-			this.addresses.set(saved.addresses as unknown as CustomerAddressRow[]);
-			if (this.loaded) this.loaded = { ...this.loaded, revision: saved.revision };
-			this.notifier.showSuccess(this.transloco.translate('cust_address_saved'));
-		} catch (error) {
-			this.notifier.showError(orderProblem(error, this.transloco));
-		}
+		this.notifier.showSuccess(this.transloco.translate('cust_address_saved'));
+	}
+
+	/**
+	 * An address saved, or taken off, on the business as this form opened it; refused when somebody saved it since. The
+	 * form goes on from its own save, never from a newer one: Save would write that one's old details back.
+	 */
+	private async keepAddress(send: (revision: number) => Observable<Business>): Promise<void> {
+		const held = this.loaded as Business;
+		const saved = await firstValueFrom(send(held.revision));
+		this.addresses.set(saved.addresses as unknown as CustomerAddressRow[]);
+		this.loaded = { ...held, revision: held.revision + 1 };
+	}
+
+	private addressProblem(error: unknown): string {
+		return staleSave(error)
+			? this.transloco.translate('ship_err_stale_revision')
+			: orderProblem(error, this.transloco);
 	}
 
 	async removeAddress(row: CustomerAddressRow): Promise<void> {
@@ -457,11 +534,9 @@ export class BusinessForm {
 		});
 		if (!yes) return;
 		try {
-			const saved = await firstValueFrom(this.gateway.removeAddress(id, row.id));
-			this.addresses.set(saved.addresses as unknown as CustomerAddressRow[]);
-			if (this.loaded) this.loaded = { ...this.loaded, revision: saved.revision };
+			await this.keepAddress((revision) => this.gateway.removeAddress(id, row.id, revision));
 		} catch (error) {
-			this.notifier.showError(orderProblem(error, this.transloco));
+			this.notifier.showError(this.addressProblem(error));
 		}
 	}
 
@@ -575,11 +650,6 @@ export class BusinessForm {
 		};
 	}
 
-	/** What a step saved is what the form is over now: pressed again after a later step failed, it is no older copy. */
-	private standsOn(saved: Business): void {
-		if (this.loaded) this.loaded = saved;
-	}
-
 	async save(): Promise<void> {
 		this.form.markAllAsTouched();
 		if (!this.canSave()) return;
@@ -590,7 +660,7 @@ export class BusinessForm {
 		const standing = this.form.controls.standing.value;
 		const before = this.loaded?.roles.customer?.standing ?? 'active';
 		let reason: string | null = null;
-		if (this.form.controls.buysFromUs.value && standing !== before) {
+		if (this.maySetStanding() && this.form.controls.buysFromUs.value && standing !== before) {
 			const answer = await askReason(this.modals, {
 				title: 'biz_standing_change',
 				body: 'biz_standing_change_body',
@@ -605,52 +675,83 @@ export class BusinessForm {
 		this.saving.set(true);
 		this.serverErrors.set({});
 		try {
-			// Pressed again after a later step failed, the business and the addresses that went are found, not added again.
-			let saved = await firstValueFrom(this.gateway.save(this.id(), this.body(), onceStep()));
-			this.standsOn(saved);
-			if (reason) {
-				saved = await firstValueFrom(this.gateway.setStanding(saved.id, { standing, reason }));
-				this.standsOn(saved);
-			}
-			if (newSetOff) {
-				const { id, revision } = saved;
-				saved = await firstValueFrom(this.gateway.setSetOff(id, { ...newSetOff, revision }));
-			}
-			// A new business: the delivery addresses typed before it existed are saved now (bz02).
-			if (!this.id()) {
-				const { id } = saved;
-				const additions = eachOnce(
-					this.draftAddresses(),
-					(address) => address.id,
-					({ body }, context) => this.gateway.addAddress(id, body, onceStep(context)),
-				);
-				for (const addition of additions) saved = await firstValueFrom(addition);
-			}
+			const [id, held] = [this.id(), this.loaded];
+			const body = {
+				...this.body(),
+				...(reason ? { standing: { standing, reason } } : {}),
+				...(newSetOff ? { setOff: newSetOff } : {}),
+			};
+			const done =
+				id && held
+					? await this.changes.save(
+							{
+								subject: { kind: 'business', id },
+								was: this.partsOf(held),
+								is: this.partsOf(body),
+								stateCode: body.stateCode,
+								registered: !!body.gstin,
+							},
+							(change) =>
+								firstValueFrom(this.gateway.save(id, { ...body, ...(change ? { change } : {}) })),
+						)
+					: { saved: await firstValueFrom(this.gateway.create(this.withAddresses(body))), change: null };
+			// The window was left: the form stands as it was typed.
+			if (!done) return;
+			const { saved, change } = done;
 			void this.queryClient.invalidateQueries({ queryKey: [...BUSINESSES_KEY] });
 			void this.queryClient.invalidateQueries({ queryKey: PURCHASING_KEYS.suppliers });
 			this.notifier.showSuccess(this.transloco.translate(this.id() ? 'biz_updated' : 'biz_created'));
+			await this.sending.again(change?.sendAgain ?? []);
 			if (this.inPopup()) this.saved.emit(saved);
 			else void this.router.navigate(['/businesses', saved.id]);
 		} catch (error) {
-			const errors: Record<string, string> = {};
-			for (const issue of apiIssues(error)) {
-				const field = issue.code.startsWith('gstin') ? 'gstin' : (issue.target ?? issue.code);
-				errors[field] = pageProblem(
-					{ error: { issues: [{ ...issue, path: [issue.code] }] } },
-					this.transloco,
-					SETUP_PAGES,
-				);
-			}
-			this.serverErrors.set(errors);
-			// The set-off setting is saved after the business: its refusal has words of its own.
-			this.notifier.showError(
-				refusalCode(error).startsWith('setoff_')
-					? setOffProblem(this.transloco, error)
-					: pageProblem(error, this.transloco, SETUP_PAGES),
-			);
+			this.refused(error);
 		} finally {
 			this.saving.set(false);
 		}
+	}
+
+	/** A new business goes with the delivery addresses typed on its form (bz02). */
+	private withAddresses(body: BusinessWrite): BusinessCreate {
+		const addresses = this.draftAddresses().map((address) => address.body);
+		return addresses.length ? { ...body, addresses } : body;
+	}
+
+	/** Says why nothing was saved: in the notice, and at each box or address's card the refusal names. */
+	private refused(error: unknown): void {
+		const addresses = refusedRows(error, this.draftAddresses());
+		if (addresses) {
+			this.refusedAddresses.set(addresses);
+			this.notifier.showError(this.transloco.translate('cust_address_not_saved'));
+			return;
+		}
+		// A refusal of the set-off setting has words of its own.
+		const said = (one: unknown) =>
+			refusalCode(one).startsWith('setoff_')
+				? setOffProblem(this.transloco, one)
+				: pageProblem(one, this.transloco, SETUP_PAGES);
+		const issues = apiIssues(error);
+		const errors: Record<string, string> = {};
+		for (const [at, { path, code }] of refusedParts(error).entries()) {
+			const box = code.startsWith('gstin') ? 'gstin' : path.join('.');
+			errors[box] ??= said({ error: { issues: [{ ...issues[at], path }] } });
+		}
+		this.serverErrors.set(errors);
+		this.notifier.showError(said(error));
+	}
+
+	/** What papers carry of a business. */
+	private partsOf(
+		business: Pick<Business | BusinessWrite, 'legalName' | 'gstin' | 'pan' | 'stateCode' | 'registeredAddress'>,
+	) {
+		const { line, city, pin } = business.registeredAddress;
+		return {
+			name: business.legalName,
+			gstin: business.gstin,
+			pan: business.pan,
+			address: `${line}, ${city} ${pin}`,
+			state: this.states().find(({ code }) => code === business.stateCode)?.name ?? business.stateCode,
+		};
 	}
 
 	cancel(): void {

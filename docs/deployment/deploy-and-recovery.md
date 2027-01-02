@@ -92,7 +92,7 @@ The deploy workflow ships the release folder through the Cloudflare tunnel to th
 12. Install the release's certificates, when it carries any, keeping the server's own copies until the release is live.
 13. Swap the apps side by side.
 14. Install the back-in-a-moment pages, with the shop's name and logo.
-15. Check that MongoDB and Redis are up (search may read `degraded`), that both `config.json` files parse and name the right API, and that the admin's `config.json` names this environment's map files.
+15. Check that MongoDB and Redis are up (a part the API works without may read `degraded`: search, or PayPal after a refused sign-in), that both `config.json` files parse and name the right API, and that the admin's `config.json` names this environment's map files.
 16. Bring the `deploy` and `observer` users' commands (`bin/receive-release.sh`, `bin/observe.sh`) up to date when the release changes them, then mark the release as current.
 17. Start or update the Release Console's server agent from `agent/`, or stop it when the release carries none. This step never fails a deploy: a problem with the agent is one `WARNING:` line naming settings only, and the release stays live. `--check-only` checks `agent/` the same way.
 18. Bring the server's scaler up to date: its scaling rules from the layout (`scaler/host/layout.json`), its settings file readable by its own user, and its host helper (`saha-textile-scaler-host.service`) started again on the release's script. This step never fails a deploy: a problem is one `WARNING:` line.
@@ -298,6 +298,17 @@ A person sees it in three places:
 - the restarts on the container's page under Fleet, or on the server `docker inspect --format '{{.RestartCount}}' <container>`;
 - one line in the container's log: "No answer from the worker for 8 checks in a row: it is told to stop, and ended if it does not, so that it starts again".
 
+## When the disk is full
+
+The database, Redis, the search, the images of the last three releases and the containers' logs share the server's disk. MongoDB ends itself when it can't write its journal, and its start needs a little room as well, so Docker may start it again and again without success. The Release Console warns at 85 % and again at 95 %: act at the first warning.
+
+1. See what takes the room: `df -h /` and `docker system df`.
+2. Make room with what can be made again, in this order: `journalctl --vacuum-size=200M` (the system's logs), `docker image prune` (images without a name), then the images of the oldest release that `docker image ls` shows. A rollback to that release is not possible afterwards.
+3. Look whether a large file is being brought in, and give it up when the room is needed for something else. The import waits by itself before the disk gets short, and giving up takes away what it wrote ([Files of any size](../backend/file-imports.md#the-disk)).
+4. When that isn't enough, make the disk larger in DigitalOcean. A disk can't be made smaller again.
+
+Never delete, move or shorten a file in the database's volume by hand, the journal least of all: it holds what was confirmed last. Once there is room, MongoDB starts by itself and goes on from its journal, as after a power cut. That was not tried on a full disk, neither by us nor in MongoDB's own tests, so compare the last orders and entries with the payments and papers of that time. Where something is missing, [restore](#restore) the last backup.
+
 ## Back-in-a-moment pages
 
 A reboot or a crash can stop an app for a moment. Nginx then answers with that app's own page as a 503 with `Retry-After: 15`, in English or Bengali, and the page refreshes itself every 15 seconds.
@@ -406,8 +417,8 @@ It refuses without the confirmation. It reads the whole copy before it touches a
 
 | What                    | How                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CPU, memory, disk, load | DigitalOcean metrics agent and alert policies, emailed                                                                                                                                                                                                                                                                                                                                                                                   |
-| The shop from outside   | One DigitalOcean Uptime check on the storefront                                                                                                                                                                                                                                                                                                                                                                                          |
+| CPU, memory, disk, load | DigitalOcean metrics agent and alert policies, emailed. No script makes them: they are set by hand in the account before launch                                                                                                                                                                                                                                                                                                          |
+| The shop from outside   | One DigitalOcean Uptime check on the storefront, set by hand as well                                                                                                                                                                                                                                                                                                                                                                     |
 | Backups                 | The two status files of the nightly backup, sent by the server agent to the Release Console, which raises a "backup failed" alert for a failure under a day old ([Knowing a backup worked](../operations/backups-and-restore.md#knowing-a-backup-worked)). A backup that is too old, or was never made, is a failure too: the server's ten-minute timer writes it to the same file (`bin/backup-check.sh`, limit `BACKUP_MAX_AGE_HOURS`) |
 | Logs                    | Docker's own logs on the droplet, read over SSH; `bin/observe.sh` masks each line it gives out                                                                                                                                                                                                                                                                                                                                           |
 

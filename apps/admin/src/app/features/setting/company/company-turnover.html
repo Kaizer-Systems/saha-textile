@@ -24,7 +24,7 @@
 				<tbody>
 					@for (row of status.rows; track row.financialYear) {
 					<tr [id]="'co_turnover_' + row.financialYear">
-						<td>{{ row.financialYear }}</td>
+						<td class="text-nowrap">{{ row.financialYear }}</td>
 						@if (open(row)) {
 						<td>
 							<input

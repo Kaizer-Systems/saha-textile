@@ -117,7 +117,9 @@ describe.skipIf(!canRun())('what was read in the bell, over HTTP', { timeout: 90
 		]);
 		// Somebody else's save does make the opened page an older copy.
 		expect(await save(places('none'))).toMatchObject({ status: 409, refusal: { code: 'stale_revision' } });
-		// And the save left what was read as it was.
+		// New rights end Rina's open session; signed in again, the bell still knows what they read.
+		expect(await reads()).toMatchObject({ status: 401, body: { error: { reason: 'permissions_changed' } } });
+		rina = await signIn(on(0), RINA);
 		expect(await reads()).toMatchObject({ body: { lines: [line('worklist', 18), line('storage', 91)] } });
 	});
 });

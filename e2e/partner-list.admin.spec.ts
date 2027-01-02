@@ -166,16 +166,31 @@ test.describe('A delivery partner’s list', () => {
 		const comesIn = popup(page).locator('#bp_comes_in');
 		await expect(popup(page)).toContainText('The amounts read from the file add up to ₹445.76.');
 		await expect(comesIn).toContainText('₹494.76: ₹505.24 less than the bill’s ₹1,000 before GST');
-		for (const [row, amount] of [
-			[1, '100'],
-			[3, '405.24'],
-		] as const) {
-			await marked(page, row).getByTitle('Edit').click();
-			await marked(page, row).locator('input').fill(amount);
-			await marked(page, row).locator('input').press('Tab');
-			await marked(page, row).locator('select').press('Tab');
-			await expect(marked(page, row).locator('input')).toHaveCount(0);
-		}
+		await marked(page, 3).getByTitle('Edit').click();
+		await marked(page, 3).locator('input').fill('405.24');
+		await marked(page, 3).locator('input').press('Tab');
+		await marked(page, 3).locator('select').press('Tab');
+		await expect(marked(page, 3).locator('input')).toHaveCount(0);
+
+		// Somebody else types an amount for the same row meanwhile: theirs is shown, and a second press is for that one.
+		const typed = marked(page, 1).locator('input');
+		await marked(page, 1).getByTitle('Edit').click();
+		await typed.fill('100');
+		const { importing } = await api.ok<{ importing: { id: string } }>(
+			'GET',
+			`/admin/expense-bills/${billId}/parcels`,
+		);
+		await api.ok('POST', `/admin/file-imports/${importing.id}/rows/3/answer`, {
+			says: { amountINR: 90 },
+			expectedUpdatedAt: null,
+		});
+		await typed.press('Enter');
+		await expect(marked(page, 1)).toContainText('Somebody changed this import first.');
+		await expect(marked(page, 1)).toContainText('₹90');
+		await expect(typed).toHaveValue('100');
+		await typed.press('Enter');
+		await expect(typed).toHaveCount(0);
+		await expect(marked(page, 1)).toContainText('₹100');
 		expect(await wordKeysOn(page)).toEqual([]);
 		await expect(popup(page)).toContainText('The amounts read from the file add up to ₹445.76.');
 		await expect(comesIn).toContainText('₹1,000 + GST ₹180 = ₹1,180, the bill’s total ✓');

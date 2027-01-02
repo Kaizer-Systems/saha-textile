@@ -69,6 +69,11 @@ const voucherOf = (doc: AggregateDoc): JournalVoucher => JournalVoucher.parse({ 
 /** Every location, or exactly these: an empty list matches nothing (audit IB-1). */
 const locationFilter = (set: PlaceSet) => (set.every ? {} : { locationId: { $in: [...set.ids] } });
 
+const chartOf = (groups: readonly AggregateDoc[], ledgers: readonly AggregateDoc[]): ChartOfAccounts => ({
+	groups: groups.map((doc) => AccountGroup.parse({ ...strip(doc), id: doc._id })),
+	ledgers: ledgers.map((doc) => Ledger.parse({ ...strip(doc), id: doc._id })),
+});
+
 /**
  * The general ledger in Mongo (accounts brief Q, T). A voucher and its line rows are written in the caller's
  * session, so a document and its posting commit together; posted rows are never updated except the reversal link and the
@@ -80,10 +85,18 @@ export class MongoGeneralLedgerRepository implements GeneralLedgerRepository {
 			AccountGroupModel.find({}).sort({ order: 1, name: 1 }).lean<AggregateDoc[]>().exec(),
 			LedgerModel.find({}).sort({ name: 1 }).lean<AggregateDoc[]>().exec(),
 		]);
-		return {
-			groups: groups.map((doc) => AccountGroup.parse({ ...strip(doc), id: doc._id })),
-			ledgers: ledgers.map((doc) => Ledger.parse({ ...strip(doc), id: doc._id })),
-		};
+		return chartOf(groups, ledgers);
+	}
+
+	async chartIn(context: TransactionContext): Promise<ChartOfAccounts> {
+		const session = sessionFrom(context);
+		// A step's session takes one read at a time.
+		const groups = await AccountGroupModel.find({}, null, { session })
+			.sort({ order: 1, name: 1 })
+			.lean<AggregateDoc[]>()
+			.exec();
+		const ledgers = await LedgerModel.find({}, null, { session }).sort({ name: 1 }).lean<AggregateDoc[]>().exec();
+		return chartOf(groups, ledgers);
 	}
 
 	async seedChart(chart: ChartOfAccounts): Promise<boolean> {

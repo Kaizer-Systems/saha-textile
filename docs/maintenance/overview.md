@@ -3,7 +3,7 @@ title: Maintenance overview
 description: Routine maintenance for dependencies, schemas, permissions and translations.
 status: implemented
 audience: [frontend, backend, operator]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 source_of_truth:
     - package.json
     - apps/api/package.json
@@ -147,7 +147,11 @@ Say in the reason what a server that stops between the two saves leaves behind, 
 
 ## Security
 
-- Run `pnpm audit` regularly.
+- Run `pnpm audit` regularly, and `pnpm audit --prod` for what ships. Read the release notes for a change of behaviour, then take the fixed version by the first of these that works:
+    1. A package the repository asks for itself: raise it in that `package.json`.
+    2. A package that comes through another one and whose asker allows the fixed version: `pnpm update -r --depth Infinity --no-save <package>` changes the lock file alone.
+    3. An asker that still names the old version: raise the asker, or else name the fixed version under `overrides` in `pnpm-workspace.yaml` with its reason, and take the entry out once the asker moves on.
+- pnpm takes no version younger than a day, so that a harmful release is found before it is installed. Leave that setting alone; a fix that is hours old waits.
 - Rotate secrets through Infisical and a deploy with `rotate`, and at once after a suspected leak. See [Deploy and recovery](/deployment/deploy-and-recovery#secrets).
 - Keep Docker base images pinned.
 

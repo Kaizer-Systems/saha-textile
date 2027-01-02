@@ -307,21 +307,19 @@ export class ReconcilePage {
 		if (ok) this.notifier.showSuccess(this.transloco.translate('bank_accepted_n', { count }));
 	}
 
-	/** BA8: a suggestion is turned down first, then the line is linked to the entries picked. */
+	/** BA8: the line is linked to the entries picked, and its suggestion turned down with it; closed, nothing changes. */
 	async relink(row: ReconcileRow): Promise<void> {
-		let removed: string | null = null;
-		if (row.match) {
-			removed = this.matchText(row);
-			const ok = await this.run(() => firstValueFrom(this.gateway.reject(this.id(), row.id, this.range())), null);
-			if (!ok) return;
-		}
 		const popup = this.modals.open(LinkPopup, {
 			centered: true,
 			size: 'lg',
 			windowClass: 'theme-modal',
 			ariaLabelledBy: 'bank_link_title',
 		});
-		(popup.componentInstance as LinkPopup).start({ bankAccountId: this.id(), line: row, removed });
+		(popup.componentInstance as LinkPopup).start({
+			bankAccountId: this.id(),
+			line: row,
+			suggested: row.match ? { match: this.matchText(row), period: this.range() } : null,
+		});
 		const linked = await popup.result.catch(() => false);
 		if (linked) await this.queries.invalidateQueries({ queryKey: BANK_KEYS.all });
 	}

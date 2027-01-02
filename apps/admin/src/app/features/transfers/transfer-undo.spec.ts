@@ -10,6 +10,7 @@ import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-exper
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
+import { shippedWords } from '@core/accounts/shipped-words.testing';
 import { runtimeConfig } from '@core/config/runtime-config';
 import { AuthStore } from '@core/state/auth.store';
 import { TransfersGateway, transferProblemKey } from '@core/transfers/transfers.gateway';
@@ -51,7 +52,7 @@ function mount<T>(component: Type<T>, gateway: Record<string, unknown>, options:
 		imports: [
 			component,
 			TranslocoTestingModule.forRoot({
-				langs: { en: {} },
+				langs: { en: shippedWords('en', /^unit_metres$/) },
 				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
 				preloadLangs: true,
 			}),

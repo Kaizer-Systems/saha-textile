@@ -21,6 +21,7 @@ import {
 	SelfInvoiceCancel,
 	SelfInvoiceFormQuery,
 	SelfInvoiceIssue,
+	SelfInvoiceIssueNew,
 	SelfInvoiceListQuery,
 	SelfInvoicePayWrite,
 	SelfInvoiceWrite,
@@ -95,6 +96,21 @@ export class SelfInvoicesController {
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
 		return this.selfInvoices.create(body, principal);
+	}
+
+	@PlaceNamed('act', 'body', 'locationId')
+	@Post('issue')
+	@AddsOnce<SelfInvoicesController>('selfInvoice', ({ selfInvoices }, { id }) => selfInvoices.get(id))
+	@RequirePermissions('accounts.post')
+	@ApiOperation({
+		operationId: 'issueNewSelfInvoice',
+		summary: 'Make a self-invoice and issue it in one step (SI number and posting)',
+	})
+	createIssued(
+		@Body(new ZodValidationPipe(SelfInvoiceIssueNew)) body: SelfInvoiceIssueNew,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.selfInvoices.createIssued(body, principal);
 	}
 
 	@AtPlace('selfInvoice', 'see')

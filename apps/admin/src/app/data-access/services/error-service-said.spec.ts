@@ -4,6 +4,7 @@ import { TranslocoTestingModule } from '@jsverse/transloco';
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { refusedByCode, refusedStep } from '@core/accounts/refused-screen.testing';
+import { refusedAt } from '@shared/util/address-refusal.testing';
 import { SAID_REFUSALS } from '@shared/util/said-refusals';
 
 import { ErrorService, codedRefusalKey } from './error.service';
@@ -48,6 +49,13 @@ describe('the error notice of a refusal every page says the same way', () => {
 		const words = sentence.replace(/\{\{(\w+)\}\}/g, '‹$1›');
 		expect(service.getClientErrorMessage(refusedStep(code, params))).toBe(words);
 		expect(service.getClientErrorMessage(refusedByCode(code, params))).toBe(words);
+	});
+
+	it('says which box of an address is wrong, and why, never a raw code', () => {
+		const wrong = refusedAt(['mobile', 'mobile_invalid'], ['postalCode', 'pin_unknown']);
+		expect(service.getClientErrorMessage(wrong)).toBe(
+			`${bn.addr_mobile}: ${bn.addr_problem_number} · ${bn.addr_postal_pin}: ${bn.ord_pin_unknown}`,
+		);
 	});
 
 	it('tells a page with a notice of its own that the reason is said already', () => {

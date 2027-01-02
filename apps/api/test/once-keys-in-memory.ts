@@ -50,4 +50,8 @@ export class OnceKeysInMemory implements OnceKeyRepository, TransactionManagerPo
 		if (written?.by !== by) throw new Error('the key is noted in another step than it was written in');
 		written.row = { ...written.row, added };
 	}
+
+	async forget(of: OnceKeyOf): Promise<void> {
+		this.rows.delete(nameOf(of));
+	}
 }

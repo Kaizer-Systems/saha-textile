@@ -55,6 +55,11 @@ const preparedSql = (node, symbolAt) => {
 		.join(';');
 };
 
+/** Whether a name stands for a model or a collection of the database: by what it is called, or by its type. */
+const isOfTheDatabase = (name, checker) =>
+	/(model|collection)\b/i.test(name.getText()) ||
+	['Model', 'Collection'].includes(checker.getTypeAtLocation(name).symbol?.name);
+
 /**
  * A code read together: its folders, whose compiler settings it has, which of its calls is a query of its database
  * (`reads` or `writes`, null for any other call), and which puts all that is saved in it into one step.
@@ -62,13 +67,11 @@ const preparedSql = (node, symbolAt) => {
 export const SHOP = {
 	folders: [API, CORE, STORE],
 	settings: 'apps/api/tsconfig.json',
-	queryOf(call, { fileOf }) {
+	queryOf(call, { fileOf, checker }) {
 		if (!fileOf(call).startsWith(`${STORE}/`) || !ts.isPropertyAccessExpression(call.expression)) return null;
 		const method = call.expression.name.text;
 		const kind = WRITES.has(method) ? 'writes' : READS.has(method) ? 'reads' : null;
-		return kind && /Model\b|[cC]ollection\b|^this\.model\b/.test(call.expression.expression.getText())
-			? kind
-			: null;
+		return kind && isOfTheDatabase(call.expression.expression, checker) ? kind : null;
 	},
 	isStep: (call) => ts.isPropertyAccessExpression(call.expression) && call.expression.name.text === 'withTransaction',
 };
@@ -229,7 +232,7 @@ export function readCode(root = ROOT, code = SHOP) {
 		callers,
 		functionIn,
 		handedIn,
-		queryOf: (call) => code.queryOf(call, { fileOf, symbolAt }),
+		queryOf: (call) => code.queryOf(call, { fileOf, symbolAt, checker }),
 		isStep: (call) => code.isStep(call, targets.get(call)),
 	};
 }

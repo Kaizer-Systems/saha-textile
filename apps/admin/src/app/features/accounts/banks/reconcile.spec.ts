@@ -295,30 +295,24 @@ describe('the reconcile page (BA7)', () => {
 		expect(notifier.showSuccess).not.toHaveBeenCalled();
 	});
 
-	it('links a line elsewhere: a suggestion is turned down first, and a line with none opens the search at once', async () => {
-		const g = gateway({
-			reject: vi
-				.fn()
-				.mockReturnValueOnce(of({}))
-				.mockReturnValueOnce(throwError(() => new Error('x'))),
-		});
+	it('opens the search to link a line elsewhere, and turns nothing down itself: closed, nothing has changed', async () => {
+		const g = gateway({ reject: vi.fn(() => of({})) });
 		const harness = mount(ReconcilePage, g);
 		await settle(harness.fixture);
 		await harness.page.relink(ROWS[1] as never);
 		expect(harness.opened[0]?.componentInstance.start).toHaveBeenCalledWith({
 			bankAccountId: 'bank_1',
 			line: ROWS[1],
-			removed: 'RC/26-27/000016 · Payment received',
+			suggested: { match: 'RC/26-27/000016 · Payment received', period: harness.page.range() },
 		});
 		const closed = Promise.reject(new Error('closed'));
 		void closed.catch(() => undefined);
 		harness.closeWith(closed);
 		await harness.page.relink(ROWS[4] as never);
 		expect(harness.opened[1]?.componentInstance.start).toHaveBeenCalledWith(
-			expect.objectContaining({ removed: null }),
+			expect.objectContaining({ suggested: null }),
 		);
-		await harness.page.relink(ROWS[1] as never);
-		expect(harness.opened).toHaveLength(2);
+		expect(g.reject).not.toHaveBeenCalled();
 	});
 
 	it('works with no account read yet', async () => {
@@ -331,6 +325,7 @@ describe('the reconcile page (BA7)', () => {
 });
 
 describe('the link popup (BA8)', () => {
+	const PERIOD = { from: '2026-11-01', to: '2026-11-30' };
 	const entries = [
 		{
 			voucherId: 'jv_a',
@@ -362,7 +357,7 @@ describe('the link popup (BA8)', () => {
 		page.start({
 			bankAccountId: 'bank_1',
 			line: { id: 'l_w', date: '2026-11-27', description: 'IMPS CR WEAVE ST', inPaise: 600_000, outPaise: 0 },
-			removed: 'Weave Studio · TI/26-27/000140',
+			suggested: { match: 'Weave Studio · TI/26-27/000140', period: PERIOD },
 		});
 		await settle(fixture);
 		expect(fixture.nativeElement.textContent).toContain('bank_link_removed');
@@ -384,7 +379,9 @@ describe('the link popup (BA8)', () => {
 			params: { amount: '₹4,000.00' },
 		});
 		await page.link();
-		expect(link).toHaveBeenLastCalledWith('bank_1', 'l_w', ['jv_a', 'jv_b'], null);
+		// The suggestion is turned down in the save that links the line, and sent the same when the first was refused.
+		const write = { voucherIds: ['jv_a', 'jv_b'], topUp: null, instead: PERIOD };
+		expect(link.mock.calls).toEqual(Array(2).fill(['bank_1', 'l_w', write]));
 		expect(TestBed.inject(NgbActiveModal).close).toHaveBeenCalledWith(true);
 		expect(page.day('2026-11-27')).toBe('27 Nov 2026');
 	});
@@ -395,7 +392,7 @@ describe('the link popup (BA8)', () => {
 		page.start({
 			bankAccountId: 'bank_1',
 			line: { id: 'l', date: '2026-11-27', description: 'X', inPaise: 0, outPaise: 100 },
-			removed: null,
+			suggested: null,
 		});
 		await settle(fixture);
 		expect(fixture.nativeElement.textContent).toContain('bank_link_none');
@@ -625,13 +622,13 @@ describe('naming the gateway money is paid to (brief 26 revision 8, E5)', () => 
 				inPaise: 0,
 				outPaise: 105_000,
 			},
-			removed: null,
+			suggested: null,
 		});
 		expect([page.outgoing(), page.ready()]).toEqual([true, false]);
 		page.topUp.set('paypal');
 		expect(page.ready()).toBe(true);
 		await page.link();
-		expect(link).toHaveBeenLastCalledWith('bank_1', 'l_pp', [], 'paypal');
+		expect(link).toHaveBeenLastCalledWith('bank_1', 'l_pp', { voucherIds: [], topUp: 'paypal' });
 		expect([page.gateways, page.names['paypal']]).toEqual([['ccavenue', 'paypal'], 'PayPal']);
 	});
 });

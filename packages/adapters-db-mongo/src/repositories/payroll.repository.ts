@@ -543,23 +543,31 @@ export class MongoSalaryTemplateRepository implements SalaryTemplateRepository {
 		return docs.map(({ _id, ...rest }) => SalaryTemplate.parse({ ...rest, id: _id }));
 	}
 
-	async get(id: string): Promise<SalaryTemplate | null> {
-		const doc = await SalaryTemplateModel.findById(id).lean<AggregateDoc>().exec();
+	async get(id: string, context?: TransactionContext): Promise<SalaryTemplate | null> {
+		const doc = await SalaryTemplateModel.findById(id)
+			.session(sessionFrom(context) ?? null)
+			.lean<AggregateDoc>()
+			.exec();
 		if (!doc) return null;
 		const { _id, ...rest } = doc;
 		return SalaryTemplate.parse({ ...rest, id: _id });
 	}
 
-	async insert(template: SalaryTemplate): Promise<void> {
+	async insert(template: SalaryTemplate, context?: TransactionContext): Promise<void> {
 		const { id, ...rest } = template;
-		await SalaryTemplateModel.create([{ _id: id, ...rest }], { session: sessionFrom() });
+		await SalaryTemplateModel.create([{ _id: id, ...rest }], { session: sessionFrom(context) });
 	}
 
-	async save(template: SalaryTemplate, expectedVersion: number): Promise<SalaryTemplate> {
+	async save(
+		template: SalaryTemplate,
+		expectedVersion: number,
+		context?: TransactionContext,
+	): Promise<SalaryTemplate> {
 		const { id, ...rest } = template;
 		const result = await SalaryTemplateModel.updateOne(
 			{ _id: id, version: expectedVersion },
 			{ $set: { ...rest, version: expectedVersion + 1 } },
+			{ session: sessionFrom(context) },
 		).exec();
 		if (!result.matchedCount) throw new Error('salary_template_changed');
 		return { ...template, version: expectedVersion + 1 };

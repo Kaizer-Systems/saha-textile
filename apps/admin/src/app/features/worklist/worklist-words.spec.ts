@@ -138,7 +138,7 @@ describe('a row from the go-live check', () => {
 
 	it('names the year whose turnover nobody has confirmed', () => {
 		expect(page.what(row('setup', { check: 'turnover_not_confirmed', year: '2025-26' }))).toBe(
-			'Turnover: confirm 2025-26’s turnover for your PAN. It decides whether you must deduct TDS this year, and whether e-invoices are needed.',
+			'Turnover: confirm 2025-26’s turnover for your PAN. It decides whether you must deduct TDS this year, and counts towards whether e-invoices are needed.',
 		);
 	});
 

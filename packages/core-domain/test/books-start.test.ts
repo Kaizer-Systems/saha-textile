@@ -9,6 +9,7 @@ import {
 	precedingFinancialYear,
 	proposeBooksStart,
 	turnoverOf,
+	turnoverTotals,
 	turnoverYears,
 	withTurnover,
 	yearStartOf,
@@ -109,6 +110,12 @@ describe('last year’s turnover (MC-01)', () => {
 		expect(precedingFinancialYear('2026-03-31', 4)).toBe('2024-25');
 		expect(precedingFinancialYear('2000-01-15', 4)).toBe('1998-99');
 		expect(precedingFinancialYear('2026-07-01', 1)).toBe('2025');
+	});
+
+	it('adds business and profession up for a limit on the whole turnover', () => {
+		const both = { ...record('2025-26', 2), professionINR: 3 };
+		expect(turnoverTotals({ yearTurnovers: [both] })).toEqual([{ financialYear: '2025-26', turnoverINR: 5 }]);
+		expect([turnoverTotals({}), turnoverTotals(null)]).toEqual([[], []]);
 	});
 
 	it('keeps one figure a year, newest year first, a later confirmation replacing the earlier', () => {

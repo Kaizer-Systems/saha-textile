@@ -193,8 +193,8 @@
 			"reason": "The links and their messages are one step. Sending them comes after it, each under its own key; a server that stops before or between them leaves them on the list, and the round sends them."
 		},
 		{
-			"in": ["ContentService.emailNow"],
-			"reason": "The answer and the request for its email are one step. The email goes after it under its own key (question-answer and the question's id) and is then taken off the list; a server that stops between the two leaves it on the list, and the round finds it sent and takes it off."
+			"in": ["sendAndTell"],
+			"reason": "The change and the request for its message are one step. The message goes after it under its own key and is then taken off the list; a server that stops between the two leaves it on the list, and the round finds it sent and takes it off."
 		},
 		{
 			"in": ["TaxonomyService.saveAttribute"],
@@ -211,6 +211,10 @@
 		{
 			"in": ["PayrollService.step", "PayrollService.keepAnswered"],
 			"reason": "The month is posted, or paid, in one save. The pay that Publish was told to keep follows person by person, and only then are their names taken off the run. After a stop the names still stand on it, and Mark paid keeps what is left."
+		},
+		{
+			"in": ["AdminUsersService.save"],
+			"reason": "All that Edit User saves is the one step. What is claimed before it is only a free number for a staff ID, for an account that has none: after a stop or a refusal it is given to nobody, and the next press claims another."
 		},
 		{
 			"in": ["MediaReplaceService.refresh", "MediaReplaceService.eachOlder"],
@@ -283,6 +287,41 @@
 		{
 			"in": ["MailboxesAdminService.disconnect"],
 			"reason": "The mailbox is switched off in one step, then Google is asked, then its answer is saved in another. Until then the withdrawal reads as failed and can be tried again."
+		},
+		{
+			"in": ["SettlementsService.matchWaiting"],
+			"reason": "Each payout row that waits in Suspense is cleared in a whole step of its own, with its entry and its line in the edit log. After a stop the next hour finds the rows that still wait."
+		},
+		{
+			"in": ["seedDatabase", "seedFirstRun", "writeCatalogue", "upsertChanged"],
+			"reason": "The rows a new database begins with, each written only where it is missing or different, so running it again writes what a stop left out."
+		},
+		{
+			"in": ["StockCountsService.post"],
+			"reason": "What is saved first, on a count that is still under review, is the answer to which year its differences belong to and why lines were left uncounted. It moves no stock, and pressing Post again asks for the answer and saves it anew."
+		},
+		{
+			"in": ["renameAdminUserPermissions"],
+			"reason": "A command run by hand that gives retired permission codes their new name, one record at a time: it only takes those that still hold an old code, so running it again does what a stop left out."
+		},
+		{
+			"in": [
+				"AdminCustomersService.create",
+				"AdminCustomersService.resendActivation",
+				"GiftCardsService.resend",
+				"GiftCardsService.resent",
+				"PaymentRequestsService.sendMessage",
+				"PaymentRequestsService.messageSent"
+			],
+			"reason": "The message waits in a row of its own, written in the step that saves what it speaks of, and goes after it. After a stop the round of waiting messages sends it under the same key and closes the row."
+		},
+		{
+			"in": ["InboxService.dispatchDue"],
+			"reason": "Each message that waits is claimed, sent and marked in steps of its own. After a stop the next round asks Gmail what became of it before it sends anything."
+		},
+		{
+			"in": ["PurchaseOrdersService.send"],
+			"reason": "The order says it was sent, and keeps its mail as a row, in one step; the mail goes after it. After a stop the mailbox's round finds the row and sends it, or takes back what the order says."
 		}
 	],
 	"each": [
@@ -380,6 +419,10 @@
 		{
 			"in": ["InboxService.summary"],
 			"reason": "Each mailbox keeps by itself when its mail was last counted. After a stop the next count writes it."
+		},
+		{
+			"in": ["RecurringService.makeDue"],
+			"reason": "Each entry makes the draft of its day and moves to the next one in one save of its own, so that one the books refuse holds up no other. After a stop the next run finds the entries that are due."
 		}
 	],
 	"toDo": {
@@ -397,9 +440,6 @@
 		},
 		"api/admin": {
 			"several": {
-				"AdminCustomersService.create": 2,
-				"AdminUsersService.giveStaffId": 2,
-				"AdminUsersService.setName": 2,
 				"CustomerLifecycleService.changeSignInAddress": 3,
 				"CustomerLifecycleService.revokeAccess": 5
 			},
@@ -407,7 +447,7 @@
 		},
 		"api/admin-orders": {
 			"several": {
-				"AdminOrderCreateService.create": 3,
+				"AdminOrderCreateService.create": 2,
 				"AdminOrdersService.addParcel": 2,
 				"AdminOrdersService.cancelWaiting": 2,
 				"AdminOrdersService.changeStatus": 2,
@@ -427,17 +467,12 @@
 				"PaymentRequestsService.cancel": 3,
 				"PaymentRequestsService.create": 2,
 				"PaymentRequestsService.finish": 2,
-				"PaymentRequestsService.sendMessage": 3,
 				"PaymentRequestsService.sendRefund": 2,
 				"PaymentRequestsService.settleMaking": 2,
 				"PaymentRequestsService.stopAtGateway": 2,
 				"RupeeOrderService.switch": 3
 			},
-			"each": ["AdminOrderCreateService.saveNewAddresses", "OrderNoticesService.deliver"]
-		},
-		"api/assets": {
-			"several": {},
-			"each": ["RecurringService.makeDue"]
+			"each": ["OrderNoticesService.deliver"]
 		},
 		"api/banks": {
 			"several": {},
@@ -528,7 +563,6 @@
 				"GiftCardsService.issueClaimed": 4,
 				"GiftCardsService.issueForOrder": 3,
 				"GiftCardsService.remindOne": 2,
-				"GiftCardsService.resend": 2,
 				"GiftCardsService.send": 4,
 				"GiftCardsService.sweep": 6
 			},
@@ -590,8 +624,6 @@
 				"PurchaseEntriesService.post": 2,
 				"PurchaseEntriesService.void": 2,
 				"PurchaseItemsService.createDraftProduct": 2,
-				"PurchaseOrdersService.remove": 2,
-				"PurchaseOrdersService.send": 2,
 				"PurchaseReturnUndoService.undo": 2,
 				"PurchaseReturnsService.remove": 2,
 				"PurchaseReturnsService.send": 2,
@@ -637,7 +669,7 @@
 			"several": {
 				"PayPageWalletService.pay": 3,
 				"PayPageWalletService.payOnce": 5,
-				"ShopCheckoutService.create": 4,
+				"ShopCheckoutService.create": 3,
 				"ShopCheckoutService.firstFree": 2,
 				"ShopCheckoutService.place": 4,
 				"ShopCheckoutService.reuse": 2,
@@ -669,12 +701,6 @@
 				"ContactChangeService.confirm": 2,
 				"ContactChangeService.send": 3,
 				"ContactChangeService.start": 3
-			},
-			"each": []
-		},
-		"api/transfers": {
-			"several": {
-				"TransfersService.eWayBillChanged": 2
 			},
 			"each": []
 		},
@@ -816,11 +842,7 @@
 			]
 		},
 		"store/seed": {
-			"several": {
-				"seedDatabase": 4,
-				"seedFirstRun": 3,
-				"writeCatalogue": 3
-			},
+			"several": {},
 			"each": ["ensureSystemRoles"]
 		}
 	}

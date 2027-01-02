@@ -447,7 +447,7 @@ describe.skipIf(!canRun())('the edit log of the settings', { timeout: 60_000 }, 
 			GiftCardDesignWrite.parse({ occasionId: puja.id, name: { en: name }, textTone: 'light', live: true });
 		const red = await gifts().addDesign(designOf('Red'), OWNER_ID);
 		const gold = await gifts().addDesign(designOf('Gold'), OWNER_ID);
-		const art = GiftCardArt.parse({
+		const { version: _given, ...art } = GiftCardArt.parse({
 			version: 1,
 			assetId: 'med_art',
 			masterKey: 'gift-cards/art/1',
@@ -455,21 +455,29 @@ describe.skipIf(!canRun())('the edit log of the settings', { timeout: 60_000 }, 
 			height: 1292,
 			at: '2026-12-31T00:00:00.000Z',
 		});
-		// Its name is changed while its picture is being made: both stay.
-		const [change] = await added('gift_card_design', () =>
-			gifts().updateDesign(red.id, { ...designOf('Crimson'), expectedUpdatedAt: red.updatedAt }, OWNER_ID),
+		/** The design's form, filled from what is stored now, with a new picture. */
+		const change = async (name: string) => {
+			const { updatedAt } = await gifts().design(red.id);
+			const write = { ...designOf(name), expectedUpdatedAt: updatedAt };
+			return gifts().updateDesign(red.id, write, OWNER_ID, new Date(), art);
+		};
+		const [line, ...more] = await added('gift_card_design', () => change('Crimson'));
+		expect(more).toEqual([]);
+		expect(line).toMatchObject({ action: 'settings.gift_card_design.update', metadata: { name: 'Crimson' } });
+		expect(line?.diffs).toHaveLength(2);
+		expect(line?.diffs).toEqual(
+			expect.arrayContaining([
+				{ field: 'name.en', before: 'Red', after: 'Crimson' },
+				{ field: 'art', before: null, after: 1 },
+			]),
 		);
-		expect(change?.diffs).toEqual([{ field: 'name.en', before: 'Red', after: 'Crimson' }]);
-		const [picture] = await added('gift_card_design', () => gifts().saveArt(red.id, art, OWNER_ID));
-		expect(picture).toMatchObject({
-			action: 'settings.gift_card_design.picture',
-			metadata: { name: 'Crimson' },
-			diffs: [{ field: 'art', before: null, after: 1 }],
-		});
-		expect(await gifts().design(red.id)).toMatchObject({ name: { en: 'Crimson' }, art: { version: 1 } });
 		trailAway();
-		await expect(gifts().saveArt(red.id, { ...art, version: 2 }, OWNER_ID)).rejects.toThrow('the server stopped');
-		expect(await gifts().design(red.id)).toMatchObject({ art: { version: 1 }, history: [] });
+		await expect(change('Scarlet')).rejects.toThrow('the server stopped');
+		expect(await gifts().design(red.id)).toMatchObject({
+			name: { en: 'Crimson' },
+			art: { version: 1 },
+			history: [],
+		});
 		const swapped = { ids: [gold.id, red.id], expectedIds: [red.id, gold.id] };
 		const [placed] = await added('gift_card_design', () => gifts().reorderDesigns(swapped, OWNER_ID));
 		expect(placed?.diffs).toEqual([{ field: 'order', before: ['Crimson', 'Gold'], after: ['Gold', 'Crimson'] }]);

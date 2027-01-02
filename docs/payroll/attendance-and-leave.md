@@ -309,6 +309,8 @@ Weekly offs, holidays and closures inside the days picked are skipped, unless th
 
 Each day counted is saved as its own record, a half day with its half (`halfOf`), all with the same asker and moment, so the worklist and the form show them as one request. A request is at most 92 days.
 
+**Two requests at the same moment.** Requests for one person take turns (`CashRepository.takeTurns`, one small row a person). Each reads the balance and the days in its own turn, takes the turn of every month it runs through, as the [month's lock](#locking-the-month) does, and saves every day of the request in the same transaction, with its line in the edit log. Of two requests that are too many together, the second is refused (`leave_not_enough`), from whichever form and person they come.
+
 **Withdrawing.** A waiting request is withdrawn whole, by whoever asked for it and nobody else (`DELETE /admin/attendance/me/leave/requests/:day`, or `…/leave/:employeeId/requests/:day`). Any of its days names it.
 
 From the calendars the same form opens in a panel with the days filled in: from days picked on a person's calendar, and from a drag along a person's row on the week roster.

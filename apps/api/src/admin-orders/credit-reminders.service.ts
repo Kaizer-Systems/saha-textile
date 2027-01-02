@@ -1,5 +1,11 @@
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
-import type { AdminOrderDetail, InvoiceReminder, Order, TaxInvoice } from '@saha-textile/contracts';
+import {
+	type AdminOrderDetail,
+	type InvoiceReminder,
+	messageWent,
+	type Order,
+	type TaxInvoice,
+} from '@saha-textile/contracts';
 import {
 	FIRST_SEND_KEY,
 	firstSentOn,
@@ -68,7 +74,10 @@ export type InvoiceSendOutcome =
 	| 'no_email'
 	/** The invoice's PDF could not be made, so there was nothing to attach. */
 	| 'no_file'
-	/** The provider did not take it: the claim was given back, so it can be tried again. */
+	/**
+	 * The provider did not take it, or an earlier try under its key has no answer yet: the claim was given back, so it can
+	 * be tried again in a little while.
+	 */
 	| 'failed';
 
 /** The outcomes that stop every message of the kind, whoever it is for: the timed round stops at the first. */
@@ -222,7 +231,7 @@ export class CreditRemindersService {
 	/** How a send ended. A failed one says whether its template is missing: the provider's answer does not. */
 	private async outcomeOf(kind: NotificationKind, status: NotificationResult['status']): Promise<InvoiceSendOutcome> {
 		if (isStop(status)) return STOPPED[status];
-		if (status !== 'failed' && status !== 'suppressed_no_consent') return 'sent';
+		if (messageWent(status) === 'sent') return 'sent';
 		const template = await this.templates.findByKey(kind.templateKey, kind.channel);
 		return template?.emailTemplateId ? 'failed' : 'template_off';
 	}

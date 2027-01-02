@@ -10,6 +10,7 @@ import {
 	EDocKeysWrite,
 	type GstRegistration,
 	GstRegistrationWrite,
+	JournalVoucherWrite,
 	type Ledger,
 	type Location,
 	LocationUpdate,
@@ -39,7 +40,7 @@ import { LocationsService } from '../src/locations/locations.service';
 import { PurchaseOrdersService } from '../src/purchasing/purchase-orders.service';
 import { PurchaseReturnsService } from '../src/purchasing/purchase-returns.service';
 import { ShippingAdminService } from '../src/shipping/shipping-admin.service';
-import { bootOn, canRun, OWNER_ID, owner, service, shutDown } from './accuracy/boot';
+import { bootOn, canRun, key, OWNER_ID, owner, refusal, rs, service, shutDown } from './accuracy/boot';
 import { buy } from './accuracy/buying';
 import { addCatalogue, CATALOGUE } from './accuracy/catalogue';
 import { oneWithItsLine } from './accuracy/line-with-step';
@@ -50,7 +51,7 @@ import { oneStore, supplierOf } from './accuracy/one-store';
  * Two people have one form open: a GST registration, a path's keys, a bank matching rule, a statement layout, an exception
  * of commission or of delivery, a ledger, a location, a purchase order and a purchase return. A save goes through only over
  * the copy its form was filled from, on the whole API and the replica set. A location's bank accounts are ticks of their
- * own, so both people's stand.
+ * own, so both people's stand; a bank line linked elsewhere loses its suggestion in the same step.
  *
  *   RUN_DB_IT=1 with a MONGODB_URI, then pnpm --filter @saha-textile/api exec vitest run test/forms-with-their-copy-replica-set.test.ts
  */
@@ -383,5 +384,75 @@ describe.skipIf(!canRun())('a form two people have open', { timeout: 120_000 }, 
 		);
 		expect(await used()).toEqual([second.id]);
 		expect([line.entityId, line.metadata]).toEqual([bank.id, { name: bank.shortName, locationId: storeId }]);
+	});
+
+	it('links a bank line elsewhere and turns its suggestion down in one step, or neither', async () => {
+		const [bank] = (await banks().list(owner)).items;
+		if (!bank) throw new Error('the store has a bank account');
+		const [today, sums] = [istDay(new Date()), [1_500, 2_500] as const];
+		const period = { from: today, to: today };
+		const capital = (await ledgers()).find(({ name }) => /capital/i.test(name))?.id as string;
+		const received = async (rupees: number, narration: string) => {
+			const write = JournalVoucherWrite.parse({
+				idempotencyKey: key(),
+				kind: 'receipt',
+				date: today,
+				narration,
+				lines: [
+					{ ledgerId: bank.ledgerId, locationId: storeId, debitPaise: rs(rupees) },
+					{ ledgerId: capital, locationId: storeId, creditPaise: rs(rupees) },
+				],
+			});
+			return (await ledger().postByHand(write, owner)).id;
+		};
+		const suggested = [await received(1_500, 'Boutique Nila'), await received(2_500, 'Boutique Nila')];
+		const other = [await received(1_500, 'Cash deposited'), await received(2_500, 'Cash deposited')];
+		await statements().save(
+			bank.id,
+			{
+				fileName: 'bank.csv',
+				openingPaise: 0,
+				closingPaise: rs(4_000),
+				lines: sums.map((rupees) => ({
+					date: today,
+					description: 'NEFT CR BOUTIQUE NILA',
+					reference: '',
+					outPaise: 0,
+					inPaise: rs(rupees),
+					balancePaise: null,
+				})),
+			},
+			owner,
+		);
+		const shown = async () => (await rules().view(bank.id, { ...period, tab: 'suggested' })).items;
+		const rows = (await shown()).toSorted((a, b) => a.inPaise - b.inPaise);
+		expect(rows.map((row) => row.match?.voucherIds)).toEqual(suggested.map((id) => [id]));
+		const elsewhere = (at: 0 | 1) =>
+			rules().link(
+				bank.id,
+				rows[at]?.id as string,
+				{ voucherIds: [other[at] as string], topUp: null, instead: period },
+				owner,
+			);
+		const turnedDown = () => AuditLogModel.countDocuments({ action: 'bank.line.reject' });
+
+		// Its last part refused, the line keeps its suggestion and nothing is linked.
+		const had = await turnedDown();
+		const { done } = await oneWithItsLine('bank.line.accept', () => elsewhere(0));
+		expect(done).toMatchObject({
+			status: 'accepted',
+			match: { voucherIds: [other[0]], why: 'linked' },
+			rejectedKeys: [suggested[0]],
+		});
+		expect([await turnedDown(), (await shown()).map(({ id }) => id)]).toEqual([had + 1, [rows[1]?.id]]);
+
+		// Pressed twice at the same moment: linked once, and its suggestion turned down once.
+		const presses = await raceAtOnce(2, () => elsewhere(1));
+		expect(presses.filter(({ ok }) => ok)).toHaveLength(1);
+		const [refused] = presses.flatMap((one) => (one.ok ? [] : [one.error]));
+		expect(await refusal(Promise.reject(refused))).toBe('bank_line_already_matched');
+		expect([await turnedDown(), await shown()]).toEqual([had + 2, []]);
+		const linked = (await rules().view(bank.id, { ...period, tab: 'accepted' })).items;
+		expect(linked.find(({ id }) => id === rows[1]?.id)?.rejectedKeys).toEqual([suggested[1]]);
 	});
 });

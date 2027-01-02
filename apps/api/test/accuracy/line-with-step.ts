@@ -1,5 +1,6 @@
 import {
 	AuditLogModel,
+	CashTurnModel,
 	ChangeSignalModel,
 	getMongoose,
 	MongoAuditLogRepository,
@@ -13,10 +14,11 @@ const append = MongoAuditLogRepository.prototype.append;
 /**
  * Every document of the database but the edit log's, by collection and id, each as text. The change signals are left out
  * as well: they keep nothing, they only tell the other copies to read a list again, and one raised for a step that is then
- * refused makes them read what they had.
+ * refused makes them read what they had. So are the turns of the cash days: a row of a day long past runs out by itself,
+ * at any moment.
  */
 async function everything(): Promise<Map<string, string>> {
-	const apart = [AuditLogModel, ChangeSignalModel].map((model) => model.collection.collectionName);
+	const apart = [AuditLogModel, CashTurnModel, ChangeSignalModel].map((model) => model.collection.collectionName);
 	const kept = new Map<string, string>();
 	for (const collection of (await getMongoose().connection.db?.collections()) ?? []) {
 		if (apart.includes(collection.collectionName)) continue;

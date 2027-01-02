@@ -18,6 +18,7 @@ import {
 	VouchersBeforeBooksQuery,
 	VoucherReverse,
 	VoucherTaxRateQuery,
+	type PersonChart,
 } from '@saha-textile/contracts';
 import type { z } from 'zod';
 
@@ -54,8 +55,10 @@ export class LedgerController {
 		'refund.action',
 	])
 	@ApiOperation({ operationId: 'chartOfAccounts', summary: 'Groups and ledgers, made for the kind of business' })
-	chart(@Principal() principal?: AuthenticatedPrincipal) {
-		return seesBooks(principal) ? this.ledger.chart() : this.ledger.payingChart();
+	async chart(@Principal() principal?: AuthenticatedPrincipal): Promise<PersonChart> {
+		const chart = await (seesBooks(principal) ? this.ledger.chart() : this.ledger.payingChart());
+		// R4-18: a pop-up that pays money back lists no cash box of a location the person doesn't work at.
+		return { ...chart, othersCashBoxes: await this.ledger.othersCashBoxes(principal) };
 	}
 
 	@EveryPlaceOnly('act')

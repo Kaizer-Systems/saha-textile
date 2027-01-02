@@ -190,7 +190,9 @@ export class TransferPage {
 	}
 
 	text(quantity: number | null, soldBy: 'piece' | 'metre'): string {
-		return quantity === null ? '—' : quantityText(quantity, soldBy);
+		return quantity === null
+			? '—'
+			: quantityText(quantity, soldBy, (key, params) => this.transloco.translate(key, params));
 	}
 
 	/** Revision 6, C1: the first step of a transfer the sender started reads "Sent", not "Requested". */
@@ -214,7 +216,7 @@ export class TransferPage {
 	lostText(t: TransferView): string {
 		return t.lines
 			.filter((l) => Number(l.arrived) < l.quantity)
-			.map((l) => `${quantityText(l.quantity - Number(l.arrived), l.soldBy)} ${l.title}`)
+			.map((l) => `${this.text(l.quantity - Number(l.arrived), l.soldBy)} ${l.title}`)
 			.join(', ');
 	}
 

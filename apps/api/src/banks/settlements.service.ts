@@ -36,6 +36,7 @@ import {
 	instrumentsOf,
 	defaultStockLocation,
 	istDay,
+	EVERY_PLACE,
 	ledgerClass,
 	payoutExpectation,
 	payoutHolds,
@@ -43,15 +44,20 @@ import {
 	payoutPayer,
 	payoutProblem,
 	payoutsOf,
+	PAYOUTS_NOT_MATCHED,
 	receiptLanding,
 	rowsPaidBeyond,
 	settlementRows,
 	stillWaiting,
+	stillWaitingPaise,
+	waitingClearedPosting,
+	waitingPaise,
 	machineRowExpected,
 	machineWayOf,
 	methodChargeFor,
 	usedAtOf,
 	addDays,
+	type GeneralLedgerRepository,
 	type LedgerRef,
 	type AdminOrderRepository,
 	type AuditLogRepository,
@@ -79,6 +85,7 @@ import {
 	BANK_REPOSITORY,
 	CREDIT_NOTE_REPOSITORY,
 	LOCATION_REPOSITORY,
+	GENERAL_LEDGER_REPOSITORY,
 	MONEY_LANDING_REPOSITORY,
 	ORDER_PAYMENT_REPOSITORY,
 	REFUND_VOUCHER_REPOSITORY,
@@ -142,6 +149,24 @@ export function refundRounds(
 /** F1: the books entry a refund posted, by its document (a credit note's round in its id, `creditNoteRefund:<id>~<n>`). */
 const refundKey = (document: SettlementRefundDocument): string =>
 	document.type === 'refundVoucher' ? `refundVoucher:${document.id}` : `creditNoteRefund:${document.id}`;
+
+/**
+ * A-11: a row as its payout keeps it: one matched to no payment carries what of it waits in Suspense until its payment
+ * is found (`matchWaiting`).
+ */
+const keptRow = (kind: SettlementKind, row: SettlementRow): SettlementRow => {
+	const paise = waitingPaise(kind, row);
+	return paise ? { ...row, waiting: { paise, cleared: null } } : row;
+};
+
+/** A-11: the books entry that took one waiting row out of Suspense, once for each row of a payout. */
+const clearedKey = (id: string, index: number): string => `settlement:${id}:row${index}`;
+
+/** What one look for the payments of waiting rows did: the rows cleared, and those their entry was refused for. */
+export interface WaitingMatched {
+	cleared: number;
+	refused: { reference: string; why: string }[];
+}
 
 /** C-13: how a payout of a file that pays a payment beyond what is left of it is known: by all that was shown of it. */
 const acceptOf = (payoutReference: string, beyond: readonly unknown[]): string | null =>
@@ -210,6 +235,8 @@ export class SettlementsService {
 		private readonly creditNotes: Pick<CreditNoteRepository, 'listForOrder'> | null = null,
 		/** The date rules: neither a payout nor a sale it pays is dated after today. */
 		@Inject(DateRulesService) private readonly dates: DayChecks | null = null,
+		/** A-11: what Suspense holds, before a row that waited in it is cleared. */
+		@Inject(GENERAL_LEDGER_REPOSITORY) private readonly journal: Pick<GeneralLedgerRepository, 'balancesAt'>,
 	) {}
 
 	/** Whose payout file it is: its gateway, its row in Settings › Payment methods and its name (core `payoutPayer`). */
@@ -476,6 +503,7 @@ export class SettlementsService {
 	 * debit), else the gateway's own clearing once it has a bank, else Where money lands. What a row kept back is not
 	 * cleared again (revision 7, D2). A payment that landed in a bank or cash ledger never reaches here (F-23, P7). F1:
 	 * a refund the gateway took out of the payout is cleared that much less from the ledger its refund was paid from.
+	 * A-11: a row matched to no payment clears nothing: nobody knows whose money it is, so it waits in Suspense.
 	 */
 	private async clearingOf(
 		payer: PayoutPayer,
@@ -487,11 +515,17 @@ export class SettlementsService {
 	): Promise<{ ledger: LedgerRef; paise: number }[]> {
 		const own = payer.gateway ? await this.books.gatewayClearing(payer.gateway, by) : null;
 		const otherwise = courier ?? own ?? (receiptLanding('gateway', landing) as LedgerRef);
+		const suspense: LedgerRef | null = rows.some((row) => row.waiting)
+			? { id: await this.suspenseLedger(by) }
+			: null;
 		const byLedger = new Map<string, { ledger: LedgerRef; paise: number }>();
 		for (const row of rows) {
 			const landed = row.paymentId ? await this.landedOf(row.paymentId) : null;
 			// F1: a refund taken comes off the ledger its refund was paid from.
-			const ledger: LedgerRef = (await this.refundLedger(row)) ?? (landed ? { id: landed } : otherwise);
+			const ledger: LedgerRef =
+				row.waiting && suspense
+					? suspense
+					: ((await this.refundLedger(row)) ?? (landed ? { id: landed } : otherwise));
 			const key = JSON.stringify(ledger);
 			const found = byLedger.get(key) ?? { ledger, paise: 0 };
 			found.paise += row.grossPaise - row.keptBackPaise - (row.refundPaise ?? 0);
@@ -589,7 +623,7 @@ export class SettlementsService {
 	 * sales from the shared clearing and its refunds from where they were paid (F1); else one landing.
 	 */
 	private async clearingFor(
-		write: SettlementImportWrite,
+		write: Pick<SettlementImportWrite, 'kind' | 'methodRowId'>,
 		payer: PayoutPayer,
 		rows: readonly SettlementRow[],
 		landing: MoneyLanding,
@@ -598,9 +632,12 @@ export class SettlementsService {
 		if (write.kind === 'gateway') return this.clearingOf(payer, rows, landing, by);
 		if (write.kind === 'card_machine' && (write.methodRowId || rows.some((row) => row.refundDocument)))
 			return this.machineClearing(rows, by);
-		if (!write.methodRowId) return [];
-		const courier = (await this.paymentMethods?.clearingFor(write.methodRowId, by)) ?? null;
-		return courier ? this.clearingOf(payer, rows, landing, by, courier) : [];
+		const own = write.methodRowId ? await this.paymentMethods?.clearingFor(write.methodRowId, by) : null;
+		if (own) return this.clearingOf(payer, rows, landing, by, own);
+		// A-11: a courier with no clearing of its own: its money comes from one landing, but for what waits in Suspense.
+		return rows.some((row) => row.waiting)
+			? this.clearingOf(payer, rows, landing, by, receiptLanding('cashOnDelivery', landing))
+			: [];
 	}
 
 	/** What one payout of the file will hold once saved (core `payoutHolds`). */
@@ -791,9 +828,10 @@ export class SettlementsService {
 		for (const payout of fresh) {
 			const id = `stl_${randomUUID()}`;
 			// What was shown stays out of the books: it is worked out again whenever it is asked.
-			const rows: SettlementRow[] = payout.rows.map(({ beyond: _beyond, ...row }) => row);
+			const rows = payout.rows.map(({ beyond: _beyond, ...row }) => keptRow(write.kind, row));
+			const waiting = stillWaitingPaise(rows);
 			const pays = [...new Set(rows.flatMap((row) => row.paymentId ?? []))];
-			const clearing = posts ? await this.clearingFor(write, payer, payout.rows, landing, by) : [];
+			const clearing = posts ? await this.clearingFor(write, payer, rows, landing, by) : [];
 			const settlement = await this.onceOnly(async (context) => {
 				await this.payments.claimForPayout(pays, context);
 				// Read again where it is written: another import of the same file may have finished since the check.
@@ -851,6 +889,7 @@ export class SettlementsService {
 					differencePaise: payout.differencePaise,
 					differingRows: payout.differingRows,
 					matched: payout.matched,
+					...(waiting ? { waitingPaise: waiting } : {}),
 					locationId: write.locationId,
 					...(payer.methodRowId ? { methodRowId: payer.methodRowId } : {}),
 					voucherId: voucher?.id ?? null,
@@ -876,6 +915,7 @@ export class SettlementsService {
 							payoutReference: payout.payoutReference,
 							netPaise: payout.netPaise,
 							matched: `${payout.matched} of ${payout.rows.length}`,
+							...(waiting ? { waitingPaise: waiting } : {}),
 							// C-13: the orders whose payment the person chose to book beyond what was left of it.
 							...(payout.accept
 								? {
@@ -905,6 +945,173 @@ export class SettlementsService {
 			unmatched: unmatched.map((p) => p.payoutReference),
 			paidBefore,
 		};
+	}
+
+	/** A-11: the ledger unmatched rows wait in, made the first time one is booked. */
+	private suspenseLedger(by: string | null): Promise<string> {
+		const { role, name, group } = PAYOUTS_NOT_MATCHED;
+		return this.ledger.ensureRoleLedger(role, name, group, by);
+	}
+
+	/**
+	 * A-11: whether Suspense holds as much as its rows say still waits. It holds less once a person moved some of it out
+	 * with an entry of their own (or by editing a payout's): clearing a row then could move the same money twice.
+	 */
+	private async holdsAllWaiting(payouts: readonly Settlement[], day: string): Promise<boolean> {
+		const waits = payouts.reduce((sum, { voucherId, rows }) => sum + (voucherId ? stillWaitingPaise(rows) : 0), 0);
+		if (!waits) return true;
+		const ledgerId = await this.suspenseLedger(null);
+		return -((await this.journal.balancesAt(day, EVERY_PLACE))[ledgerId] ?? 0) >= waits;
+	}
+
+	/**
+	 * A-11: looks again for the payments of the rows that wait in Suspense, as the import looked (the hourly job
+	 * `payout-row-match`): a payment recorded after its payout came in is found then. A payment that landed straight in a
+	 * bank or cash ledger, or that payouts have paid in full already, clears nothing: its row goes on waiting. A row whose
+	 * entry is refused is named, and the others go on. Nothing is cleared while Suspense holds less than waits in it.
+	 */
+	async matchWaiting(now = new Date(), signal?: AbortSignal): Promise<WaitingMatched> {
+		const done: WaitingMatched = { cleared: 0, refused: [] };
+		const waiting = await this.repo.waiting();
+		if (!(await this.holdsAllWaiting(waiting, istDay(now)))) {
+			const why = 'holds less than its rows, so a person moved money out of it';
+			return { cleared: 0, refused: [{ reference: PAYOUTS_NOT_MATCHED.name, why }] };
+		}
+		const landing = await this.landing.get();
+		const chart = this.chartOnce();
+		for (const payout of waiting) {
+			const payer = await this.payerOf(payout);
+			for (const [index, row] of payout.rows.entries()) {
+				if (signal?.aborted) return done;
+				if (!row.waiting || row.waiting.cleared) continue;
+				const { payoutReference, date } = payout;
+				try {
+					const found = await this.matchRow(payout.kind, payer, { ...row, payoutReference, date }, chart);
+					if (found.paymentId && !(await this.inHand(found.paymentId, chart)))
+						done.cleared += (await this.clearRow(payout, index, found, payer, landing, now)) ? 1 : 0;
+				} catch (error) {
+					done.refused.push({ reference: row.reference, why: (error as Error).message });
+				}
+			}
+		}
+		return done;
+	}
+
+	/**
+	 * A-11: one waiting row's payment was found. One step takes its money out of Suspense, off the clearing that payment
+	 * waited in, and saves the row as matched, over the payout read in that step: the entry has one key for each row, so
+	 * two copies, or an undo of the payout at the same moment, never clear it twice. The entry is dated the day the
+	 * payment was found, at the place the payout is booked at; the payout's own entry never changes.
+	 */
+	private async clearRow(
+		read: Settlement,
+		index: number,
+		found: SettlementRow,
+		payer: PayoutPayer,
+		landing: MoneyLanding,
+		now: Date,
+	): Promise<boolean> {
+		const payment = (await this.payments.findById(found.paymentId as string)) as OrderPayment;
+		const [from] = await this.clearingFor(read, payer, [found], landing, null);
+		const clearing = from?.ledger ?? (receiptLanding('cashOnDelivery', landing) as LedgerRef);
+		const booked = read.voucherId ? await this.ledger.voucher(read.voucherId) : null;
+		const [on, at] = [istDay(now), now.toISOString()];
+		return this.tx.withTransaction(async (context) => {
+			await this.payments.claimForPayout([payment.id], context);
+			const payout = await this.repo.get(read.id, context);
+			const row = payout?.rows[index];
+			if (!payout || payout.undone || !row?.waiting || row.waiting.cleared) return false;
+			const { paise } = row.waiting;
+			// C-13: payouts have paid all of this payment already: a person says what this row is.
+			const [beyond] = await this.beyondOf(
+				[{ payoutReference: payout.payoutReference, date: payout.date, rows: [found] }],
+				payer,
+				new Map([[payment.id, payment]]),
+				context,
+			);
+			if (beyond?.[0]) return false;
+			const voucher = booked
+				? await this.ledger.post(
+						{
+							kind: 'journal',
+							date: on,
+							narration: `Payout ${payout.payoutReference}: ${row.reference} is order ${found.orderNumber ?? found.orderId}`,
+							source: { type: 'settlement', id: payout.id, number: payout.payoutReference },
+							idempotencyKey: clearedKey(payout.id, index),
+							// No person is waiting on this posting: when its month is shut it moves to the first open day by itself.
+							late: 'automatic',
+							lines: waitingClearedPosting(paise, clearing).map((line) => ({
+								...line,
+								locationId: (booked.lines[0] as { locationId: string }).locationId,
+							})),
+						},
+						context,
+						null,
+					)
+				: null;
+			const { orderId, orderNumber, paymentId, expectedChargesPaise } = found;
+			// A shut month moves the entry to its first open day.
+			const cleared = { on: voucher?.date ?? on, at, voucherId: voucher?.id ?? null };
+			const rows = payout.rows.map((one, i) =>
+				i === index
+					? { ...one, orderId, orderNumber, paymentId, expectedChargesPaise, waiting: { paise, cleared } }
+					: one,
+			);
+			const next: Settlement = {
+				...payout,
+				rows,
+				...payoutExpectation(rows),
+				matched: payout.matched + 1,
+				waitingPaise: stillWaitingPaise(rows),
+			};
+			if (!(await this.repo.saveCleared(next, stillWaitingPaise(payout.rows), context)))
+				throw new Error('The payout changed at the same moment');
+			await this.audit.append(
+				{
+					id: `aud_${randomUUID()}`,
+					actorUserId: null,
+					targetUserId: null,
+					audience: 'admin',
+					action: 'settlement.rowMatched',
+					entityType: 'settlement',
+					entityId: payout.id,
+					severity: 'info',
+					retentionTier: 'books',
+					diffs: [],
+					metadata: {
+						payoutReference: payout.payoutReference,
+						reference: row.reference,
+						order: orderNumber ?? (orderId as string),
+						paise,
+					},
+					requestId: null,
+					ipHash: null,
+					userAgentHash: null,
+					createdAt: at,
+				},
+				context,
+			);
+			return true;
+		});
+	}
+
+	/**
+	 * A-11: with the payout undone, each row of it that was cleared out of Suspense goes back too, read in the undo's own
+	 * step so that a row cleared a moment before is not missed; never on a day before its own entry.
+	 */
+	private async undoCleared(
+		id: string,
+		write: { on: string; reason: string },
+		context: TransactionContext,
+		by: string | null,
+		mayPostWhenClosed: boolean,
+	): Promise<void> {
+		const payout = await this.repo.get(id, context);
+		for (const [index, { waiting }] of (payout?.rows ?? []).entries()) {
+			if (!waiting?.cleared?.voucherId) continue;
+			const on = write.on > waiting.cleared.on ? write.on : waiting.cleared.on;
+			await this.ledger.undoByKeys([clearedKey(id, index)], { ...write, on }, context, by, mayPostWhenClosed);
+		}
 	}
 
 	/** The key of the payout's entry that stands (its latest version, when it was edited on the voucher page). */
@@ -942,13 +1149,10 @@ export class SettlementsService {
 		const by = principal?.userId ?? null;
 		try {
 			await this.tx.withTransaction(async (context) => {
-				const reversal = await this.ledger.undoByKeys(
-					keys,
-					{ on, reason: `Payout ${settlement.payoutReference} undone: ${write.reason}` },
-					context,
-					by,
-					!!principal?.permissions.includes('accounts.lock'),
-				);
+				const why = { on, reason: `Payout ${settlement.payoutReference} undone: ${write.reason}` };
+				const closedToo = !!principal?.permissions.includes('accounts.lock');
+				await this.undoCleared(id, why, context, by, closedToo);
+				const reversal = await this.ledger.undoByKeys(keys, why, context, by, closedToo);
 				const undone = { on, reason: write.reason, at: now.toISOString(), by, voucherId: reversal?.id ?? null };
 				// Somebody undid it at the same moment: this transaction is dropped whole and theirs stands.
 				if (!(await this.repo.markUndone(id, undone, context)))

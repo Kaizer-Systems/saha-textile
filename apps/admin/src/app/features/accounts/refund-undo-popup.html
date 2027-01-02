@@ -11,8 +11,7 @@
 <div class="modal-body theme-form theme-form-2">
 	<div class="alert alert-info py-2">
 		{{ (fromName() ? 'cn_undo_info_from' : 'cn_undo_info') | transloco: { amount: inr(movedINR()), buyer:
-		n.buyer.name, day: dayShown(n.refund?.paidAt ?? ''), way: way(), from: fromName(), reference:
-		n.refund?.reference ?? '—' } }}
+		n.buyer.name, day: dayShown(went().day ?? ''), way: way(), from: fromName(), reference: went().reference } }}
 	</div>
 	@if (checks(); as c) {
 	<div class="table-responsive datatable-wrapper border-table mb-3">

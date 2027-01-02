@@ -25,6 +25,8 @@ import type { PlaceSet } from '../locations/location-rules';
  */
 export interface GeneralLedgerRepository {
 	chart(): Promise<ChartOfAccounts>;
+	/** The chart as the step of `context` sees it: what the step itself added to it included. */
+	chartIn(context: TransactionContext): Promise<ChartOfAccounts>;
 	/** First run only: writes the starting chart when there is none (a second call changes nothing). */
 	seedChart(chart: ChartOfAccounts): Promise<boolean>;
 	saveGroup(group: AccountGroup, context?: TransactionContext): Promise<void>;

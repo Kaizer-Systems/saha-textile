@@ -45,7 +45,12 @@ export class TransferUndoPopup {
 	readonly day = computed(() => (this.how() === 'never_left' ? todayInIndia() : this.cameBackOn()));
 	/** "+2 ST-SEM-3001-3001-base", one per line. */
 	readonly items = computed(() =>
-		(this.transfer()?.lines ?? []).map((l) => `+${quantityText(l.quantity, l.soldBy)} ${l.sku}`).join(', '),
+		(this.transfer()?.lines ?? [])
+			.map(
+				(l) =>
+					`+${quantityText(l.quantity, l.soldBy, (key, params) => this.transloco.translate(key, params))} ${l.sku}`,
+			)
+			.join(', '),
 	);
 	readonly ready = computed(
 		() => !this.busy() && !!this.checks()?.allowed && this.reason().trim().length >= 3 && !!this.day(),

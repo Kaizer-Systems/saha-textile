@@ -1259,9 +1259,18 @@ describe('the order page: actions', () => {
 	});
 
 	it('ship on or after: saved as it is picked or cleared, and back to the order’s own day when refused', async () => {
-		const set = { kind: 'shipOnOrAfter', at: '2026-05-08T05:00:00.000Z', by: 'adm_1', to: '2026-05-12' };
+		const set = {
+			kind: 'shipOnOrAfter',
+			at: '2026-05-08T05:00:00.000Z',
+			by: 'adm_1',
+			to: '2026-05-12',
+			messages: [],
+		};
 		const planned = detail(
-			{ shipOnOrAfter: '2026-05-12', history: [set, { kind: 'comment', at: '2026-05-08T05:01:00.000Z' }] },
+			{
+				shipOnOrAfter: '2026-05-12',
+				history: [set, { kind: 'comment', at: '2026-05-08T05:01:00.000Z', messages: [] }],
+			},
 			{ shipAfter: { day: '2026-05-12', ahead: true }, staff: { adm_1: 'Moulik Patra' } },
 		);
 		const { page, gateway, notifier } = render({ permissions: ['order.edit'] });
@@ -1298,7 +1307,7 @@ describe('the order page: actions', () => {
 		data.set(detail());
 		const { page } = render();
 		const line = (to: string | null) =>
-			page.historyLine({ kind: 'shipOnOrAfter', at: '2026-05-08T05:00:00.000Z', to } as never);
+			page.historyLine({ kind: 'shipOnOrAfter', at: '2026-05-08T05:00:00.000Z', to, messages: [] } as never);
 		expect(line('2026-05-12')).toMatchObject({ lead: 'ord_ship_after', text: '12 May 2026' });
 		expect(line(null)).toMatchObject({ lead: 'ord_ship_after', text: 'ord_hist_ship_after_cleared' });
 	});
@@ -1426,9 +1435,34 @@ describe('the order page: actions', () => {
 			of({ recorded: true, payment: { amountINR: 900, reference: null } }) as never,
 		);
 		await page.checkRequest(request());
+		// No email went with it, so the toast does not say that the customer was emailed.
+		expect(notifier.showSuccess).toHaveBeenLastCalledWith('ord_request_paid_toast');
+		const placed = (went: string) =>
+			detail({
+				history: [
+					{ kind: 'payment', to: null, messages: [] },
+					{
+						kind: 'status',
+						to: 'placed',
+						messages: [{ channel: 'email', template: 'order_confirmed', went }],
+					},
+				],
+			});
+		const paid = async (went: string) => {
+			data.set(placed(went));
+			gateway.checkRequest.mockReturnValueOnce(
+				of({ recorded: true, payment: { amountINR: 900, reference: null } }) as never,
+			);
+			await page.checkRequest(request());
+		};
+		await paid('sent');
 		expect(notifier.showSuccess).toHaveBeenLastCalledWith(
 			'ord_request_paid_detail_toast(₹900|ord_req_gateway_ccavenue|—)',
 		);
+		await paid('waiting');
+		expect(notifier.showSuccess).toHaveBeenLastCalledWith('ord_request_paid_toast · email: cofr_state_waiting');
+		await paid('failed');
+		expect(notifier.showWarning).toHaveBeenLastCalledWith('ord_request_paid_toast · email: ord_request_failed');
 		gateway.checkRequest.mockReturnValueOnce(of({ recorded: true, payment: null }) as never);
 		await page.checkRequest(request());
 		expect(notifier.showSuccess).toHaveBeenLastCalledWith('ord_request_paid_toast');
@@ -1630,6 +1664,28 @@ describe('the order page: split shipments (OD11, brief approved 28 Nov)', () => 
 		expect(page.canCancelWaiting()).toBe(false);
 		data.set(undefined);
 		expect([page.canCancelWaiting(), page.waitingPieces()]).toEqual([false, null]);
+	});
+
+	it('says where each parcel left from, once they left from more than one place (picture 9)', () => {
+		const from = (fromByShipment?: Record<string, string[]>) => {
+			data.set(detail({}, { shipments: [ship('p1'), ship('p2')], parcels: { fromByShipment } }));
+			const { page } = render();
+			return [page.fromColumn(), page.parcelFrom(ship('p1') as never), page.parcelFrom(ship('p2') as never)];
+		};
+		expect(from()).toEqual([false, null, null]);
+		expect(from({ p1: ['Barasat warehouse'], p2: ['Madhyamgram shop'] })).toEqual([
+			true,
+			'Barasat warehouse',
+			'Madhyamgram shop',
+		]);
+		// A parcel with a piece of each place names both; one whose place isn't known has no name.
+		expect(from({ p1: ['Barasat warehouse', 'Madhyamgram shop'] })).toEqual([
+			true,
+			'Barasat warehouse, Madhyamgram shop',
+			null,
+		]);
+		data.set(detail());
+		expect(render().page.fromColumn()).toBe(false);
 	});
 
 	it('hands Start a return the received rupee payments and whether a wallet can take them (owner, 7 Dec 2026)', () => {

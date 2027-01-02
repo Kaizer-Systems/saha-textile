@@ -46,6 +46,23 @@ export const leftOutOf = (line: Pick<OrderLine, 'leftOut'>): number =>
 	(line.leftOut ?? []).reduce((sum, piece) => sum + piece.quantity, 0);
 
 /**
+ * Whether a delivered order brought its buyer this product: one of its lines still had a piece after the stock-out notes.
+ * Nothing is ever left out of a set's own line, so a set counts by its pieces.
+ */
+export const orderBrought = (
+	lines: readonly Pick<OrderLine, 'productId' | 'lineId' | 'parentLineId' | 'role' | 'quantity' | 'leftOut'>[],
+	productId: string,
+): boolean =>
+	lines
+		.filter((line) => line.productId === productId)
+		.flatMap((line) =>
+			line.role === 'bundle'
+				? lines.filter((row) => row.role === 'piece' && row.parentLineId === line.lineId)
+				: [line],
+		)
+		.some((line) => leftOutOf(line) < line.quantity);
+
+/**
  * A line whose pieces are all decided: on a tax invoice (its good pieces; the rest were left out on that same note), or
  * every one of them left out. Nothing more is checked, moved or invoiced for it.
  */
@@ -158,7 +175,7 @@ export function noteReady(rows: readonly Pick<StockOutRow, 'check' | 'reason' | 
 	);
 }
 
-/** What the stock does with a piece that can't go: held (as damaged, or for a check), or taken off as missing. */
+/** What the stock does with a piece that can't go: held as damaged, held for a check, or held as missing. */
 export function cantGoStock(reason: StockOutReason): 'hold_damaged' | 'hold_check' | 'remove_missing' {
 	if (reason === 'missing' || reason === 'wrong_item') return 'remove_missing';
 	if (reason === 'other') return 'hold_check';
@@ -167,8 +184,8 @@ export function cantGoStock(reason: StockOutReason): 'hold_damaged' | 'hold_chec
 
 /**
  * The pieces of a note that can't go, by what happens to their stock (`cantGoStock`): held as damaged, held to be
- * checked, or taken off stock as missing. A piece replaced by another of the same counts too: the bad one is still
- * held or taken off. "Make the tax invoice" says it in its Stock line.
+ * checked, or held as missing. A piece replaced by another of the same counts too: the bad one is still held. "Make
+ * the tax invoice" says it in its Stock line.
  */
 export function noteHeldAs(rows: readonly Pick<StockOutRow, 'check' | 'reason' | 'quantity'>[]): {
 	damaged: number;

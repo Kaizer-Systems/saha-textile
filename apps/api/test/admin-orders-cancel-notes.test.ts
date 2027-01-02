@@ -134,7 +134,9 @@ describe('a cancelled order keeps no open stock-out note', () => {
 	it('leaves the notes alone on any other step', async () => {
 		const h = harness([note()], undefined, 'placed');
 		await h.service.changeStatus('ord_1', { ...(cancel as object), to: 'processing' } as never, actor, NOW);
-		expect(h.repo?.forOrder).not.toHaveBeenCalled();
+		// Read once for the History of the answer, never in the step, and never saved.
+		expect(h.repo?.forOrder).not.toHaveBeenCalledWith('ord_1', { tx: 1 });
+		expect(h.repo?.save).not.toHaveBeenCalled();
 	});
 
 	it('cancels as before where no note can be read', async () => {

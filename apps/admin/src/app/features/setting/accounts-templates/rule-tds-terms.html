@@ -54,6 +54,14 @@
 			}
 		</select>
 	</div>
+	<div
+		class="col-md-6 align-self-end"
+		id="rs_limits_named"
+	>
+		@for (name of limitNames(); track $index) {
+		<small class="text-muted d-block">{{ name }}</small>
+		}
+	</div>
 	} @if (t.test.test === 'not_liable_under') {
 	<div
 		class="col-12"
@@ -74,7 +82,7 @@
 		}
 	</div>
 	}
-	<div class="col-md-3">
+	<div class="col-md-6">
 		<label
 			class="form-label-title"
 			for="rs_statement"
@@ -89,11 +97,11 @@
 			(ngModelChange)="set({ form: $event })"
 		>
 			@for (form of forms; track form) {
-			<option [value]="form">{{ form }}</option>
+			<option [value]="form">{{ formName(form) }}</option>
 			}
 		</select>
 	</div>
-	<div class="col-md-3 align-self-end">
+	<div class="col-md-6 align-self-end">
 		<label>
 			<input
 				type="checkbox"

@@ -5,13 +5,12 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { lengthText } from '@core/catalog/metre-length';
 import { intlLocale } from '@core/i18n/locale';
 import { IProduct, IVariation } from '@data-access/interfaces/product.interface';
-import { TitleCasePipe } from '@shared/pipes/title-case.pipe';
 
 @Component({
 	selector: 'app-product-information',
 	templateUrl: './product-information.html',
 	styleUrls: ['./product-information.scss'],
-	imports: [TitleCasePipe, TranslocoModule],
+	imports: [TranslocoModule],
 })
 export class ProductInformation {
 	private transloco = inject(TranslocoService);
@@ -27,8 +26,9 @@ export class ProductInformation {
 		return lengthText(value, this.transloco.translate('unit_m'));
 	}
 
-	/** 5.5 m in every language: Bengali keeps English digits (BN-3). */
+	/** "5.5 m", in Bengali "5.5 মি.": Bengali keeps English digits (BN-3). */
 	metres(value: number): string {
-		return `${new Intl.NumberFormat(intlLocale(this.transloco.getActiveLang())).format(value)} m`;
+		const digits = new Intl.NumberFormat(intlLocale(this.transloco.getActiveLang())).format(value);
+		return `${digits} ${this.transloco.translate('unit_m')}`;
 	}
 }

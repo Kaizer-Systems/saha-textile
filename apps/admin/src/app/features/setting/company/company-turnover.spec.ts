@@ -4,7 +4,7 @@ import { ActivatedRoute, convertToParamMap } from '@angular/router';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { provideTanStackQuery, QueryClient } from '@tanstack/angular-query-experimental';
-import { of, throwError } from 'rxjs';
+import { NEVER, of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { speak } from '@core/accounts/cash-short.testing';
@@ -16,7 +16,7 @@ import { NotificationService } from '@data-access/services/notification.service'
 
 import { CompanyTurnover } from './company-turnover';
 
-import type { TurnoverStatus } from '@saha-textile/contracts';
+import type { EInvoiceByTurnover, TurnoverRow, TurnoverStatus } from '@saha-textile/contracts';
 
 /** Settings › Company › Turnover by year: who confirmed each year, and a year confirmed or put right, in its real words. */
 
@@ -40,6 +40,13 @@ const STATUS: TurnoverStatus = {
 		{ financialYear: '2025-26', record: null, confirmedByName: null },
 		{ financialYear: '2024-25', record: MITA, confirmedByName: 'Mita' },
 	],
+	earlier: ['2023-24', '2022-23'],
+	eInvoice: {
+		needed: false,
+		limitINR: 5_00_00_000,
+		since: '2017-18',
+		missingYears: ['2017-18', '2018-19', '2025-26'],
+	},
 	updatedAt: '2026-12-01T00:00:00.000Z',
 };
 
@@ -89,24 +96,75 @@ async function open({ status = STATUS, lang = 'en', canEdit = true, opened }: Op
 		await settle();
 	};
 	const text = (node: Element | null) => node?.textContent?.replace(/\s+/g, ' ').trim() ?? null;
+	const years = () => [...page.querySelectorAll('tbody tr td:first-child')].map(text);
+	/** The card read again, as after a confirmation or when the page comes back into view. */
+	const reads = async (next: Partial<TurnoverStatus>) => {
+		gateway.turnover.mockReturnValue(of({ ...status, ...next }));
+		await fixture.componentInstance.query.refetch();
+		await settle();
+	};
 	const words = (selector: string) => text(page.querySelector(selector));
 	const cells = (year: string) => [...page.querySelectorAll(`#co_turnover_${year} td`)].slice(0, 4).map(text);
-	return { c: fixture.componentInstance, fixture, page, gateway, notifier, at, type, press, words, cells, settle };
+	const all = { c: fixture.componentInstance, fixture, page, gateway, notifier };
+	return { ...all, at, type, press, words, cells, years, reads, settle };
 }
 
 beforeEach(() => h.reveal.mockClear());
 afterEach(() => setDateLanguage('en'));
 
 describe('Turnover by year', () => {
+	it('adds no year before GST’s first, however often the button is pressed before it goes away', async () => {
+		const { c, years, settle } = await open();
+		for (let press = 0; press < 3; press += 1) c.addEarlier();
+		await settle();
+		expect(years()).toEqual(['2025-26', '2024-25', '2023-24', '2022-23']);
+		expect(c.nextEarlier()).toBeNull();
+	});
+
+	it('has no year to show, add or send while the card is still being read', async () => {
+		const { c, fixture, gateway, page } = await open();
+		gateway.turnover.mockReturnValue(NEVER);
+		TestBed.inject(QueryClient).clear();
+		const unread = TestBed.createComponent(CompanyTurnover);
+		unread.detectChanges();
+		expect([unread.componentInstance.rows(), unread.componentInstance.nextEarlier()]).toEqual([[], null]);
+		const [row] = c.rows() as [TurnoverRow];
+		expect(unread.componentInstance.of(row).openedOn.updatedAt).toBeNull();
+		expect((unread.nativeElement as HTMLElement).querySelector('tbody')).toBeNull();
+		expect(page.querySelector('tbody')).not.toBeNull();
+		fixture.destroy();
+	});
+
 	it('shows a row a year with who confirmed it, and which year this year’s TDS reads', async () => {
 		const { words, cells, page } = await open();
 		expect(cells('2024-25')).toEqual(['2024-25', '₹48,75,000', '₹0', 'Mita · 5 Apr 2025']);
 		expect(cells('2025-26')[3]).toBe('Not confirmed');
-		expect(words('#co_turnover small.help-text')).toMatch(
-			/^For TDS in 2026-27 the app reads 2025-26\. .*e-invoices/,
-		);
+		expect(words('#co_turnover small.help-text')).toBe('For TDS in 2026-27 the app reads 2025-26.');
 		expect(page.querySelector('#co_turnover_locked')).toBeNull();
 		expect(h.reveal).not.toHaveBeenCalled();
+	});
+
+	it('says whether e-invoices are needed, and names the years missing while it can’t be told', async () => {
+		const say = async (eInvoice: Partial<EInvoiceByTurnover> | null, lang: 'en' | 'bn' = 'en') => {
+			const asked = eInvoice && { ...(STATUS.eInvoice as EInvoiceByTurnover), ...eInvoice };
+			return (await open({ status: { ...STATUS, eInvoice: asked }, lang })).words('#co_turnover_einvoice');
+		};
+		expect(await say({})).toBe(
+			'E-invoices: the app can’t tell yet. They are needed once any year since 2017-18 is above ₹5 crore. No confirmed year is. Not confirmed: 2017-18 to 2018-19 and 2025-26. Until it can tell, the app makes none.',
+		);
+		expect(await say({ missingYears: ['2024-25'] }, 'bn')).toBe(
+			'ই-ইনভয়েস: অ্যাপ এখনও বলতে পারছে না। 2017-18 থেকে কোনো বছরের টার্নওভার ₹5 কোটি পেরোলে ই-ইনভয়েস লাগে। নিশ্চিত করা কোনো বছর তা পেরোয়নি। নিশ্চিত নয়: 2024-25। বলতে না পারা পর্যন্ত অ্যাপ ই-ইনভয়েস বানায় না।',
+		);
+		expect(await say({ needed: true, missingYears: [] })).toBe(
+			'E-invoices: needed. A confirmed year is above ₹5 crore, the limit for any year since 2017-18.',
+		);
+		expect(await say({ missingYears: [] })).toBe(
+			'E-invoices: not needed. No year since 2017-18 is above ₹5 crore.',
+		);
+		expect(await say(null)).toBeNull();
+		// Only said: nothing red, and nothing waits for it.
+		const { at } = await open();
+		expect(at('co_turnover_einvoice').className).toBe('help-text d-block mt-2');
 	});
 
 	it('confirms the year that has no figure, once both boxes hold one, and reads the card again', async () => {
@@ -147,6 +205,53 @@ describe('Turnover by year', () => {
 		// A year with no figure yet has nothing to correct.
 		c.edit(STATUS.rows[0] as never);
 		expect(c.editing().size).toBe(0);
+	});
+
+	it('adds earlier years one by one, and confirms them like the others', async () => {
+		const { at, years, press, type, cells, gateway, reads } = await open();
+		expect(years()).toEqual(['2025-26', '2024-25']);
+		await press('co_turnover_earlier');
+		expect(years()).toEqual(['2025-26', '2024-25', '2023-24']);
+		expect(cells('2023-24')[3]).toBe('Not confirmed');
+		await press('co_turnover_earlier');
+		expect(years()).toEqual(['2025-26', '2024-25', '2023-24', '2022-23']);
+		// GST's first year stands there: none is left to add.
+		expect(at('co_turnover_earlier')).toBeNull();
+		await type('co_turnover_business_2022-23', '3100000');
+		await press('co_turnover_confirm_2022-23');
+		expect(gateway.confirmTurnover).toHaveBeenCalledExactlyOnceWith({
+			financialYear: '2022-23',
+			businessINR: 3_100_000,
+			professionINR: 0,
+			note: '',
+			expectedUpdatedAt: STATUS.updatedAt,
+		});
+		// The answer has its row now, with the year between: each stands there once.
+		const older = { ...MITA, financialYear: '2022-23', businessINR: 3_100_000 };
+		const between = { financialYear: '2023-24', record: null, confirmedByName: null };
+		const confirmed = { financialYear: '2022-23', record: older, confirmedByName: 'Mita' };
+		await reads({ rows: [...STATUS.rows, between, confirmed], earlier: [] });
+		expect(years()).toEqual(['2025-26', '2024-25', '2023-24', '2022-23']);
+		expect(cells('2022-23')[1]).toBe('₹31,00,000');
+	});
+
+	it('names the copy the boxes were opened on once somebody else gave this year a newer figure', async () => {
+		const { type, press, gateway, reads } = await open();
+		const sent = () =>
+			(gateway.confirmTurnover.mock.lastCall?.[0] as { expectedUpdatedAt: string }).expectedUpdatedAt;
+		await type('co_turnover_business_2025-26', '7');
+		await press('co_turnover_edit_2024-25');
+		await type('co_turnover_business_2024-25', '4900000');
+		// Something else of the company was saved: the boxes are as good as they were.
+		const [first, last] = STATUS.rows as [TurnoverRow, TurnoverRow];
+		await reads({ updatedAt: '2026-12-02T00:00:00.000Z' });
+		await press('co_turnover_confirm_2025-26');
+		expect(sent()).toBe('2026-12-02T00:00:00.000Z');
+		// This year's own figure was: the copy they were opened on is named, which the API refuses.
+		const theirs = { ...MITA, businessINR: 5_000_000, confirmedAt: '2026-12-03T00:00:00.000Z' };
+		await reads({ rows: [first, { ...last, record: theirs }], updatedAt: '2026-12-03T00:00:00.000Z' });
+		await press('co_turnover_confirm_2024-25');
+		expect(sent()).toBe(STATUS.updatedAt);
 	});
 
 	it('waits while the page holds something not saved, and says so', async () => {

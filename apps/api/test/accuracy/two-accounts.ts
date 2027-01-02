@@ -263,9 +263,14 @@ export class TwoAccounts {
 		if (invoiced) await this.invoice(id);
 	}
 
-	async invoice(id: string) {
+	/** Packed, as the packing bench leaves it. */
+	async packed(id: string) {
 		this.minute();
 		await OrderModel.updateOne({ _id: id }, { $set: { status: 'packed' } });
+	}
+
+	async invoice(id: string) {
+		await this.packed(id);
 		await service(this.app, InvoicesService).issueBeforeDispatch(await this.orderNow(id), OWNER_ID);
 	}
 

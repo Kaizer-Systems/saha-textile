@@ -17,6 +17,7 @@ import { orderCallWords } from '@core/orders/order-refusal';
 import { billSeenKey } from '@core/purchasing/bill-seen';
 import { purchaseCallWords } from '@core/purchasing/purchase-refusal';
 import { apiIssueParams, apiIssues } from '@core/purchasing/purchasing-format';
+import { addressRefusalWords } from '@shared/util/address-refusal';
 import { countryName } from '@shared/util/country-names';
 import { placedRecordKey, placeRefusalKey } from '@shared/util/place-refusal';
 import { saidRefusalKey } from '@shared/util/said-refusals';
@@ -124,6 +125,9 @@ export class ErrorService {
 		// needs every location, a product price or live state they may not change) is shown in the reader's language.
 		const coded = firstWordsKey(error);
 		if (transloco && coded) return transloco.translate(coded, refusalWords(error, transloco));
+		// An address says which of its boxes is wrong, and why.
+		const address = transloco && addressRefusalWords(error, transloco);
+		if (address) return address;
 		const message = readApiErrorMessage(error);
 		if (!message) return transloco?.translate(failed) ?? 'Something went wrong. Please try again.';
 		if (!transloco) return message;

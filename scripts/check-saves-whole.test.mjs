@@ -56,6 +56,21 @@ const STORE = `
 		}
 	}`;
 
+/** A store whose saves go through a helper that is handed the model, called a model or only typed as one. */
+const HANDED_ON = `
+	import type { TransactionContext } from '@saha-textile/core-domain';
+	declare const TagModel: any;
+	declare const sessionFrom: (context?: TransactionContext) => unknown;
+	interface Model { updateOne(...given: unknown[]): Promise<unknown> }
+	const versioned = (model: any, id: string, context?: TransactionContext) =>
+		model.updateOne({ id }, { $inc: { version: 1 } }, { session: sessionFrom(context) });
+	const ranked = (target: Model, id: string, context?: TransactionContext) =>
+		target.updateOne({ id }, { $inc: { rank: 1 } }, { session: sessionFrom(context) });
+	export class MongoTagRepository {
+		async label(id: string, context?: TransactionContext) { await versioned(TagModel, id, context); }
+		async rank(id: string, context?: TransactionContext) { await ranked(TagModel, id, context); }
+	}`;
+
 /** A repository of the test's own, with this service in its API, and with what else is given. */
 function repository(service, list, more = {}) {
 	const root = mkdtempSync(join(tmpdir(), 'saves-whole-'));
@@ -102,6 +117,28 @@ describe('what is found', () => {
 		assert.deepEqual(brief(`async take(id: string) { await this.box.save(id); await this.log.append(id); }`), [
 			`several BoxService.take: ${SAVE} + ${LINE}`,
 		]);
+	});
+
+	test('a save through a helper that is handed the model, known by its name or by its type', () => {
+		const tags = 'packages/adapters-db-mongo/src/tags.ts';
+		const root = repository(
+			`import { MongoTagRepository } from '../../../${tags.replace('.ts', '')}';
+			export class TagService {
+				constructor(private readonly tags: MongoTagRepository, private readonly log: LogPort) {}
+				async name(id: string) { await this.tags.label(id); await this.log.append(id); }
+				async place(id: string) { await this.tags.rank(id); await this.log.append(id); }
+			}`,
+			null,
+			{ [tags]: HANDED_ON },
+		);
+		const found = readSaves(root).places.filter(({ by }) => by.startsWith('TagService'));
+		assert.deepEqual(
+			found.map(({ by, saves }) => `${by}: ${saves.map(({ what }) => what).join(' + ')}`),
+			[
+				`TagService.name: MongoTagRepository.label + ${LINE}`,
+				`TagService.place: MongoTagRepository.rank + ${LINE}`,
+			],
+		);
 	});
 
 	test('a line after the step that saved', () => {

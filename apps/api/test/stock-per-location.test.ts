@@ -399,6 +399,7 @@ describe('a change happens where its pieces are (§2)', () => {
 		// One held at Agartala: releasing it there is fine; the main warehouse holds none.
 		const there = await service(hold('loc_aga')).preview(write(), owner);
 		expect([there.refusal, there.onHandAfter, there.heldAfter]).toEqual([null, 3, 0]);
+		expect(there.freeAfter).toBe(3);
 		// A hold made before locations is the default location's: judged on the main warehouse's 5.
 		expect((await service(hold()).preview(write(), owner)).onHandAfter).toBe(5);
 		// A removal judged on Agartala's 3 pieces (one held): 3 can't come out of 2 free.

@@ -23,7 +23,7 @@ import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { CASH_REPOSITORY, SUPPLIER_REPOSITORY } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { LedgerService } from '../ledger/ledger.service';
-import { ledgersUnder } from './cash-books';
+import { ledgersUnder, othersBoxLedgers } from './cash-books';
 import { CashService } from './cash.service';
 
 const paise = (inr: number): number => Math.round(inr * 100);
@@ -76,12 +76,9 @@ export class CashPayments {
 		if (!ledgerId) return { role: 'cash' };
 		if (!ledgersUnder(await this.ledger.chart(), 'cash_in_hand').some((ledger) => ledger.id === ledgerId))
 			throw refuse('payment_needs_a_cash_ledger');
-		const box = (await this.repo.boxes()).find((row) => row.ledgerId === ledgerId);
-		if (box) {
-			const access = await this.cash.access(principal);
-			if (!access.all && !access.locationIds.includes(box.locationId))
-				throw new ForbiddenException(accountsRefusal('location_out_of_scope'));
-		}
+		const { all, locationIds } = await this.cash.access(principal);
+		if (othersBoxLedgers(await this.repo.boxes(), { all, ids: locationIds }).includes(ledgerId))
+			throw new ForbiddenException(accountsRefusal('location_out_of_scope'));
 		return { id: ledgerId };
 	}
 

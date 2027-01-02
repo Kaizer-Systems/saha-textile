@@ -169,18 +169,23 @@ export class TransfersService implements OnModuleInit {
 	 * that saves the bill's record.
 	 */
 	async eWayBillChanged(change: EWayBillChange): Promise<void> {
-		const transfer = change.transferId ? await this.repo.get(change.transferId) : null;
-		if (!transfer) return;
-		const saved = await this.repo.save(
-			{
-				...transfer,
-				ewayBillNumber: change.action === 'cancel' ? null : change.ewbNumber,
-				vehicle: (change.action !== 'cancel' && change.vehicleOrDocumentNo) || transfer.vehicle,
-				updatedAt: change.at,
-			},
-			transfer.version,
-		);
-		await this.log(change.by, `transfer.eway_bill_${change.action}`, saved);
+		const { transferId } = change;
+		if (!transferId) return;
+		await this.tx.withTransaction(async (context) => {
+			const transfer = await this.repo.get(transferId, context);
+			if (!transfer) return;
+			const saved = await this.repo.save(
+				{
+					...transfer,
+					ewayBillNumber: change.action === 'cancel' ? null : change.ewbNumber,
+					vehicle: (change.action !== 'cancel' && change.vehicleOrDocumentNo) || transfer.vehicle,
+					updatedAt: change.at,
+				},
+				transfer.version,
+				context,
+			);
+			await this.log(change.by, `transfer.eway_bill_${change.action}`, saved, context);
+		});
 	}
 
 	private async scope(principal: AuthenticatedPrincipal | undefined): Promise<Scope> {
@@ -296,7 +301,8 @@ export class TransfersService implements OnModuleInit {
 		scope: Scope,
 		now: Date,
 		startedBy: StockTransfer['startedBy'],
-		backOf: StockTransfer | null = null,
+		/** For a transfer back: judges it in the step that sends it, and answers with the transfer it sends back. */
+		sentBack: ((context: TransactionContext) => Promise<StockTransfer>) | null = null,
 	): Promise<StockTransfer> {
 		if (write.fromLocationId === write.toLocationId) throw refuse('transfer_same_location');
 		const all = await this.locations.list();
@@ -332,6 +338,7 @@ export class TransfersService implements OnModuleInit {
 		if (write.forOrderId && !order) throw refuse('transfer_order_unknown');
 		const at = now.toISOString();
 		const save = async (context: TransactionContext): Promise<StockTransfer> => {
+			const backOf = sentBack ? await sentBack(context) : null;
 			const transferId = `tr_${randomUUID()}`;
 			const transfer: StockTransfer = {
 				id: transferId,
@@ -384,14 +391,13 @@ export class TransfersService implements OnModuleInit {
 			await this.repo.insert(sent, context);
 			await this.log(scope.userId, 'transfer.send', sent, context);
 			if (backOf) {
-				const original = await this.get(backOf.id, context);
 				const linked = await this.repo.save(
 					{
-						...original,
-						sentBackBy: [...original.sentBackBy, { id: sent.id, number: sent.number }],
+						...backOf,
+						sentBackBy: [...backOf.sentBackBy, { id: sent.id, number: sent.number }],
 						updatedAt: at,
 					},
-					original.version,
+					backOf.version,
 					context,
 				);
 				await this.log(scope.userId, 'transfer.sent_back', linked, context);
@@ -743,7 +749,8 @@ export class TransfersService implements OnModuleInit {
 	 * (kept at once, packed, dispatched and received like any other), each line no more than came there less what was
 	 * sent back already, and no more than is free there now (Send stock refuses that itself). Linked both ways.
 	 * Round 10: nor more than the receiver's cost layers carry, refused as Dispatch would refuse it
-	 * (`cost_layers_missing`), so a transfer back is never kept that can never leave.
+	 * (`cost_layers_missing`), so a transfer back is never kept that can never leave. All of it is judged in the step that
+	 * sends it, which also writes the original: of two sent back at once, the second counts the first.
 	 */
 	async sendBack(
 		id: string,
@@ -755,20 +762,15 @@ export class TransfersService implements OnModuleInit {
 		const original = await this.get(id);
 		if (!this.inReach(scope, original.toLocationId))
 			throw new ForbiddenException(accountsRefusal('location_out_of_scope'));
-		if (original.status !== 'received' && original.status !== 'received_short')
-			throw conflict('transfer_back_not_received');
-		const [already, fallback] = await Promise.all([this.sentBackAlready(original), this.defaultLocation()]);
-		const lines: TransferRequestWrite['lines'] = [];
-		for (const asked of write.lines) {
-			const line = original.lines.find((l) => l.lineId === asked.lineId);
+		// What a transfer's lines are of never changes, so they are read before the step.
+		const asked = write.lines.map(({ lineId, quantity }) => {
+			const line = original.lines.find((l) => l.lineId === lineId);
 			if (!line) throw refuse('transfer_item_unknown');
-			if (asked.quantity > (line.arrived ?? 0) - (already.get(line.variantId) ?? 0))
-				throw refuse(`transfer_back_too_many:${line.sku}`);
-			const open = await this.layersAt(line.variantId, original.toLocationId, fallback);
-			if (fifoDraw(open, asked.quantity, line.soldBy).uncosted > 0)
-				throw conflict(`cost_layers_missing:${line.sku}`);
-			if (asked.quantity > 0) lines.push({ variantId: line.variantId, quantity: asked.quantity });
-		}
+			return { ...line, quantity };
+		});
+		const lines = asked
+			.filter(({ quantity }) => quantity > 0)
+			.map(({ variantId, quantity }) => ({ variantId, quantity }));
 		if (!lines.length) throw refuse('transfer_back_nothing');
 		return this.start(
 			{
@@ -782,8 +784,28 @@ export class TransfersService implements OnModuleInit {
 			scope,
 			now,
 			'sender',
-			original,
+			(context) => this.mayGoBack(id, asked, context),
 		);
+	}
+
+	/** The transfer as it is in the step that sends pieces of it back, once it has that many left to send. */
+	private async mayGoBack(
+		id: string,
+		asked: readonly Pick<TransferLine, 'lineId' | 'variantId' | 'sku' | 'soldBy' | 'quantity'>[],
+		context: TransactionContext,
+	): Promise<StockTransfer> {
+		const original = await this.get(id, context);
+		if (original.status !== 'received' && original.status !== 'received_short')
+			throw conflict('transfer_back_not_received');
+		const already = await this.sentBackAlready(original, context);
+		const fallback = await this.defaultLocation();
+		for (const { lineId, variantId, sku, soldBy, quantity } of asked) {
+			const arrived = original.lines.find((line) => line.lineId === lineId)?.arrived ?? 0;
+			if (quantity > arrived - (already.get(variantId) ?? 0)) throw refuse(`transfer_back_too_many:${sku}`);
+			const open = await this.layersAt(variantId, original.toLocationId, fallback, context);
+			if (fifoDraw(open, quantity, soldBy).uncosted > 0) throw conflict(`cost_layers_missing:${sku}`);
+		}
+		return original;
 	}
 
 	/** The sender's open layers for a variant: its own, or those with no location when it is the default one. */

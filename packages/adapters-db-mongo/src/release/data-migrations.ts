@@ -96,6 +96,7 @@ import { stampLinesWithTheirRegistration } from '../migrations/line-registration
 import { keepOnlyWaitingStockAlerts } from '../migrations/stock-alerts-waiting-only';
 import { readCounterPhonesAsNumbers } from '../migrations/counter-phones-as-numbers';
 import { counterSalesSayPaid } from '../migrations/counter-sales-say-paid';
+import { listPhotosOfDrafts } from '../migrations/photos-of-product-drafts';
 import { putCategoryPlacesRight } from '../migrations/category-places';
 import { reportChallansInNoReturn } from '../migrations/challans-in-no-return';
 import { nameShopDetailsPlaces } from '../migrations/shop-details-from-their-places';
@@ -913,5 +914,12 @@ export const DATA_MIGRATIONS: readonly DataMigration[] = [
 			'Shop details (2 Jan 2027): the names, the GSTIN and the address on Settings › Shop details were typed a second time there, beside Settings › Company, the GST registrations and the locations, and papers could print the older of the two. Only the phone and the email are typed there now; the rest is read where it is typed. This step writes down by their ids the home registration and the location that is the principal place of business, found as before by the GSTIN and the PIN code typed there, so they stay the same when either changes. What was typed there stays on the record for a rollback; a detail that reads otherwise in its own place is named here for a person, since papers made from now on carry that one. No paper, registration, location, supplier or tax type changes. Safe to run twice: a record that names both is left alone',
 		half: 'expand',
 		up: () => nameShopDetailsPlaces(),
+	},
+	{
+		id: '0159-photos-of-product-drafts',
+		description:
+			'Product drafts (2 Jan 2027): a draft keeps the form as it is, with the pictures of its variants in places no lookup could name, so Media said that such a photo is used nowhere, and it could go to the Trash and be deleted for good. A draft lists the photos it holds beside its form now, in the same save. This step writes the list for the drafts saved before. Nothing else of a draft changes, not even the day it was saved, and no photo is touched: one that lies in the Trash already stays there and is no longer deleted for good while a draft names it. Safe to run twice: a list that is right is left alone',
+		half: 'expand',
+		up: () => listPhotosOfDrafts(),
 	},
 ];

@@ -291,6 +291,10 @@
 			"reason": "Each order is put right by itself, in one save that holds only while it still says that nothing was paid. After a stop the next run finds the orders that are left."
 		},
 		{
+			"in": ["listPhotosOfDrafts"],
+			"reason": "Each draft gets the list of its own photos, in one save that holds only while nobody has saved the draft since it was read. After a stop the next run finds the drafts that are left."
+		},
+		{
 			"in": ["MongoMediaFolderRepository.recountWrong"],
 			"reason": "Each wrong folder is counted again in a short step of its own, so that nobody who moves a file waits for all of them. After a stop the next night finds the folders that are left."
 		},

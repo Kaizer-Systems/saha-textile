@@ -2,6 +2,7 @@ import { type Model, Schema, model, models } from 'mongoose';
 
 import { COLLECTION_NAMES } from '../collection-names';
 import type { AggregateDoc } from './purchasing.model';
+import { photoKey } from './photo-key';
 
 /** The one open note per order and place (Order to Invoice brief); listed in `once-per.ts`. */
 export const OPEN_NOTE_KEY = {
@@ -28,5 +29,6 @@ StockOutNoteSchema.index(OPEN_NOTE_KEY.key, {
 StockOutNoteSchema.index({ orderId: 1, createdAt: 1 });
 // "Being checked" on the stock list: the open notes at a place.
 StockOutNoteSchema.index({ status: 1, locationId: 1 });
+photoKey(StockOutNoteSchema, 'rows.photoAssetIds');
 export const StockOutNoteModel: Model<AggregateDoc> =
 	(models['StockOutNote'] as Model<AggregateDoc>) ?? model<AggregateDoc>('StockOutNote', StockOutNoteSchema);

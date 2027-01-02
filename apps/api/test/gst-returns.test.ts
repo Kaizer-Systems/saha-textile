@@ -1100,6 +1100,21 @@ describe('the returns calendar (G3)', () => {
 		],
 	};
 
+	it('names a return kept with an ARN the portal never gives, whichever returns are shown (SA-28)', async () => {
+		const filings = [
+			...options.filings,
+			{ gstRegistrationId: 'reg_qrmp', returnType: 'GSTR-3B', month: '2026-06', arn: 'on paper' },
+			{ gstRegistrationId: 'reg_wb', returnType: 'GSTR-3B', month: '2026-06', arn: '?' },
+		];
+		const wrong = [{ returnType: 'GSTR-3B', month: '2026-06', arn: 'on paper' }];
+		expect((await calendarOf('due', { filings })).wrongArns).toEqual(wrong);
+		const filed = await calendarOf('filed', { filings });
+		expect(filed.wrongArns).toEqual(wrong);
+		// It is still a filed return, with the ARN as kept.
+		expect(filed.rows.map((r) => [r.returnType, r.arn])).toContainEqual(['GSTR-3B', 'on paper']);
+		expect((await calendarOf('all', options)).wrongArns).toEqual([]);
+	});
+
 	it('shows a GSTR-9 marked filed with its ARN, by its year’s last month and its own GSTIN (audit 2 C-07)', async () => {
 		const gstr9 = (gstRegistrationId: string, month: string, returnType = 'GSTR-9') => ({
 			gstRegistrationId,

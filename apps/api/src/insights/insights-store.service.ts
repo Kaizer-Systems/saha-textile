@@ -212,13 +212,27 @@ export class InsightsStoreService {
 		if (input.spec.source === 'costs') this.ctx.need(viewer, 'accounts.index');
 	}
 
+	private async chartsFor(
+		charts: readonly Omit<InsightSavedChart, 'mine'>[],
+		viewer: InsightViewer,
+	): Promise<InsightSavedChart[]> {
+		const named = await this.ctx.owned(charts);
+		return named.map((chart) => ({ ...chart, mine: chart.ownerId === viewer.userId }));
+	}
+
+	private async chartFor(chart: Omit<InsightSavedChart, 'mine'>, viewer: InsightViewer): Promise<InsightSavedChart> {
+		const [shown] = await this.chartsFor([chart], viewer);
+		return shown as InsightSavedChart;
+	}
+
 	async charts(principal: AuthenticatedPrincipal | undefined): Promise<InsightChartsResponse> {
 		const viewer = await this.ctx.viewer(principal);
 		const charts = await this.repo.charts();
 		return {
-			items: charts
-				.filter((chart) => canSee(chart, viewer))
-				.map((chart) => ({ ...chart, mine: chart.ownerId === viewer.userId })),
+			items: await this.chartsFor(
+				charts.filter((chart) => canSee(chart, viewer)),
+				viewer,
+			),
 		};
 	}
 
@@ -246,8 +260,7 @@ export class InsightsStoreService {
 	/** One saved chart, as the list shows it: the second answer to a save of it. */
 	async chartAdded(principal: AuthenticatedPrincipal | undefined, id: string): Promise<InsightSavedChart> {
 		const viewer = await this.ctx.viewer(principal);
-		const chart = stillThere(await this.repo.chart(id));
-		return { ...chart, mine: chart.ownerId === viewer.userId };
+		return this.chartFor(stillThere(await this.repo.chart(id)), viewer);
 	}
 
 	async updateChart(
@@ -264,7 +277,7 @@ export class InsightsStoreService {
 		const saved = await this.save(() =>
 			this.repo.saveChart(id, input, { id: viewer.userId, name: viewer.name }, this.ctx.now()),
 		);
-		return { ...saved, mine: saved.ownerId === viewer.userId };
+		return this.chartFor(saved, viewer);
 	}
 
 	async deleteChart(principal: AuthenticatedPrincipal | undefined, id: string): Promise<void> {
@@ -278,18 +291,35 @@ export class InsightsStoreService {
 
 	/* ------------------------------------------------------------ boards ---- */
 
-	private boardFor(
+	private async boardsFor(
+		boards: readonly (Omit<InsightBoard, 'mine' | 'home'> & { homeFor: string[] })[],
+		viewer: InsightViewer,
+	): Promise<InsightBoard[]> {
+		const named = await this.ctx.owned(boards);
+		return named.map(({ homeFor, ...board }) => ({
+			...board,
+			mine: board.ownerId === viewer.userId,
+			home: homeFor.includes(viewer.userId),
+		}));
+	}
+
+	private async boardFor(
 		board: Omit<InsightBoard, 'mine' | 'home'> & { homeFor: string[] },
 		viewer: InsightViewer,
-	): InsightBoard {
-		const { homeFor, ...rest } = board;
-		return { ...rest, mine: board.ownerId === viewer.userId, home: homeFor.includes(viewer.userId) };
+	): Promise<InsightBoard> {
+		const [shown] = await this.boardsFor([board], viewer);
+		return shown as InsightBoard;
 	}
 
 	async boards(principal: AuthenticatedPrincipal | undefined): Promise<InsightBoardsResponse> {
 		const viewer = await this.ctx.viewer(principal);
 		const boards = await this.repo.boards();
-		return { items: boards.filter((board) => canSee(board, viewer)).map((board) => this.boardFor(board, viewer)) };
+		return {
+			items: await this.boardsFor(
+				boards.filter((board) => canSee(board, viewer)),
+				viewer,
+			),
+		};
 	}
 
 	async createBoard(

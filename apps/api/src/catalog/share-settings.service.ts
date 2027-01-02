@@ -28,9 +28,9 @@ export class ShareSettingsService {
 		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort = STEPS_BY_HAND,
 	) {}
 
-	async get(): Promise<StorefrontShareSettings> {
-		const stored = StorefrontShareSettings.parse((await this.settings.get('storefront.share')) ?? {});
-		const brand = await this.brand();
+	async get(context?: TransactionContext): Promise<StorefrontShareSettings> {
+		const stored = StorefrontShareSettings.parse((await this.settings.get('storefront.share', context)) ?? {});
+		const brand = await this.brand(context);
 		// A handle saved here before it moved to the Brand Kit still counts until the Brand Kit has one.
 		return { ...stored, xHandle: xHandleFromUrl(brand.socials.x) || stored.xHandle };
 	}

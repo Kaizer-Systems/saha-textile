@@ -75,7 +75,7 @@ describe.skipIf(!hasMongoEnv())('locations, places and shortfalls (integration, 
 			maySwitch: true,
 			updatedAt: AT,
 		};
-		await places.setChip('u1', 'loc_mh', AT);
+		await places.setChip('u1', 'loc_mh');
 		expect(await places.adminUserLocations('u1')).toEqual({
 			userId: 'u1',
 			worksAt: [],
@@ -84,7 +84,7 @@ describe.skipIf(!hasMongoEnv())('locations, places and shortfalls (integration, 
 			maySwitch: false,
 			maySeeAll: false,
 			currentLocationId: 'loc_mh',
-			updatedAt: AT,
+			updatedAt: null,
 		});
 		await transactions.withTransaction((context) =>
 			places.saveAdminUserPlaces('u1', given, { resetChip: false }, context),
@@ -97,11 +97,11 @@ describe.skipIf(!hasMongoEnv())('locations, places and shortfalls (integration, 
 			maySwitch: true,
 			currentLocationId: 'loc_mh',
 		});
-		await places.setChip('u1', 'loc_wb', LATER);
+		await places.setChip('u1', 'loc_wb');
 		expect(await places.adminUserLocations('u1')).toMatchObject({
 			worksAt: ['loc_wb'],
 			currentLocationId: 'loc_wb',
-			updatedAt: LATER,
+			updatedAt: AT,
 		});
 		await places.saveAdminUserPlaces('u1', { ...given, worksAt: ['loc_mh'] }, { resetChip: true });
 		await places.saveAdminUserPlaces('u2', given, { resetChip: false });

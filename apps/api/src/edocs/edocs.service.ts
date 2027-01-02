@@ -32,6 +32,7 @@ import {
 
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
+import { refuseOlderCopy } from '../common/coded-refusal';
 import { checkDay, type DayChecks } from '../date-rules/check-day';
 import { DateRulesService } from '../date-rules/date-rules.service';
 import { gstLaw } from '../gst/gst-law-entries';
@@ -128,8 +129,9 @@ export class EDocsService {
 	 * Company › Turnover) against RS-LIMITS' dated e-invoice limits, and RS-GST's reporting days. With no rule data or
 	 * company to read, the law can't be read as applying.
 	 */
-	async eInvoiceDuty(day: string): Promise<{ applies: boolean; reportWithinDays: number | null }> {
-		if (!this.templates || !this.company) return { applies: false, reportWithinDays: null };
+	async eInvoiceDuty(day: string): Promise<ReturnType<typeof eInvoiceDuty>> {
+		if (!this.templates || !this.company)
+			return { applies: false, reportWithinDays: null, turnoverConfirmed: false };
 		const [limits, law, profile] = await Promise.all([
 			this.templates.ruleSetEntries('RS-LIMITS'),
 			gstLaw(this.templates),
@@ -256,6 +258,9 @@ export class EDocsService {
 		await this.edits.step(
 			{ action: 'settings.edocs.keys_save', entityType: 'edoc_keys', by, retentionTier: 'books' },
 			async (context) => {
+				const previous =
+					(await this.settingsFor(gstin, context)).keys.find((k) => k.path === write.path) ?? null;
+				refuseOlderCopy(write.expectedUpdatedAt, previous?.savedAt ?? null);
 				const stored = await this.keys.get(gstin, write.path, context);
 				const secrets: EDocSecrets = {
 					password: write.password || stored?.password || null,
@@ -271,8 +276,6 @@ export class EDocsService {
 				)
 					throw new BadRequestException(accountsRefusal('edoc_keys_incomplete'));
 				await this.keys.put(gstin, write.path, secrets, context);
-				const previous =
-					(await this.settingsFor(gstin, context)).keys.find((k) => k.path === write.path) ?? null;
 				const view: EDocKeysView = {
 					path: write.path,
 					provider: write.provider,
@@ -287,6 +290,7 @@ export class EDocsService {
 					testedAt: null,
 					testOk: null,
 					testMessage: null,
+					savedAt: new Date().toISOString(),
 				};
 				await this.replaceKeysView(gstin, write.path, view, false, context);
 				return {

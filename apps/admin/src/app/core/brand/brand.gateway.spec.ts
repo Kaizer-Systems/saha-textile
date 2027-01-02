@@ -32,7 +32,7 @@ describe('BrandGateway', () => {
 		expect(http.get).toHaveBeenLastCalledWith('https://api.test/admin/settings/brand');
 		await firstValueFrom(
 			// Every Brand Kit field, from the contract's own defaults (tests may import values).
-			gateway.save(BrandSettings.parse({ shopName: 'S' })),
+			gateway.save({ ...BrandSettings.parse({ shopName: 'S' }), expectedUpdatedAt: null }),
 		);
 		expect(http.put).toHaveBeenCalledOnce();
 	});

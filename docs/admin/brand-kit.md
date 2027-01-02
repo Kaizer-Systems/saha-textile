@@ -22,7 +22,7 @@ source_of_truth:
 
 Settings › Brand Kit (`/setting/brand`) holds everything that names and draws the shop: its name, logos, browser icons, link preview picture, social profiles, app store links, colours and loading animations. It is one stored value, `brand` in site settings, validated by `BrandSettings` in `packages/contracts/src/site-settings.ts`. Pictures go through the media pipeline, so another shop built from this code uploads its own after deployment.
 
-Reading needs `setting.index`; saving needs `setting.edit`. The routes are `GET` and `PUT /admin/settings/brand`, `POST /admin/settings/brand/app-link` and `POST /admin/settings/brand/loader-files`. `GET` returns `BrandKitView`: the stored value plus `loaderUrls`, the CDN address of each loader file for the previews. The page saves the kit whole, so **Save** stays off until the stored kit has been read. A picture that can't be loaded keeps its place in the kit and shows the library's placeholder.
+Reading needs `setting.index`; saving needs `setting.edit`. The routes are `GET` and `PUT /admin/settings/brand`, `POST /admin/settings/brand/app-link` and `POST /admin/settings/brand/loader-files`. `GET` returns `BrandKitView`: the stored value, `loaderUrls`, the CDN address of each loader file for the previews, and `updatedAt`, when the kit was last saved. The page saves the kit whole, so **Save** stays off until the stored kit has been read. A picture that can't be loaded keeps its place in the kit and shows the library's placeholder.
 
 ## Logo sets
 
@@ -86,8 +86,9 @@ Charts read the colour at run time through `themeColor()`.
 
 Save sends the whole value, so it stays off until the kit is read; when the reading failed, reload the page. A logo whose picture can't be read keeps a placeholder tile, and its picture, until someone takes it off. The API refuses any picture that has no ready logo or browser icon version (`not_a_brand_image`), drops stored versions of pictures the kit does not point at, then stores the value. Each API copy keeps the shop's view of the kit in memory: the save bumps the change record `brand`, and every copy builds its view again on its next read. A changed computer logo redraws the logo strip on existing product link previews in the background. Every screen reading `['brand']` reloads after a save.
 
+A save goes through only from the kit the page was filled from: it names that kit's `updatedAt` (`expectedUpdatedAt`, null before the first save), and an older one is refused with "Someone else saved this first. Reload to see their changes."; what was typed stays. A save under Storefront settings that changes the X account changes the kit, so it counts as a newer one. The answer carries the new `updatedAt`, which the page's next save names.
+
 ## Limitations
 
 - An API copy that misses the change signal serves the earlier Brand Kit for up to 60 seconds (`BRAND_MAX_AGE_MS`).
-- Saving the X account from Brand Kit and from Sharing in two open tabs keeps the last save.
 - The shop's own theme colour is set in the shop theme, not here.

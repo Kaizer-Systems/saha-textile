@@ -134,6 +134,8 @@ const present = (over: Partial<DayChange> = {}): DayChange => ({
 	reason: 'Checked on the camera',
 	...over,
 });
+/** The change over a day not kept yet. */
+const first = (sent: DayChange) => ({ ...sent, version: null });
 const off = present({ status: 'leave', leaveKey: 'CL', reason: 'Wedding' });
 
 describe('a change to a day (date rules)', () => {
@@ -167,7 +169,7 @@ describe('a change to a day (date rules)', () => {
 	it('for someone else: 30 days back for a manager, as far as they were employed for an accountant', async () => {
 		const { attendance } = build();
 		const change = (who: never, id: string, day: string, sent = present()) =>
-			refusedDay(attendance.change(who, id, day, sent, NOW));
+			refusedDay(attendance.change(who, id, day, first(sent), NOW));
 		for (const who of [manager, deputy])
 			expect(await change(who, 'rina', '2026-11-01')).toMatchObject({
 				code: 'date_past_role_limit',
@@ -182,9 +184,9 @@ describe('a change to a day (date rules)', () => {
 	});
 
 	it('ahead goes a day off only, up to a year and to the last working day', async () => {
-		const { attendance } = build();
+		/** Each on a day nobody has saved yet. */
 		const change = (id: string, day: string, sent: DayChange) =>
-			refusedDay(attendance.change(accountant, id, day, sent, NOW));
+			refusedDay(build().attendance.change(accountant, id, day, first(sent), NOW));
 		expect(await change('rina', '2026-12-03', present())).toMatchObject({ code: 'date_after_today' });
 		expect(await change('rina', '2026-12-03', present({ status: 'absent' }))).toMatchObject({
 			code: 'date_after_today',
@@ -210,13 +212,13 @@ describe('a change to a day (date rules)', () => {
 			accountant,
 			'rina',
 			'2026-12-01',
-			times(at('2026-12-01', '22:00'), at('2026-12-01', '06:00')),
+			first(times(at('2026-12-01', '22:00'), at('2026-12-01', '06:00'))),
 			NOW,
 		);
 		expect(night).toMatchObject({ inAt: at('2026-12-01', '22:00'), outAt: at('2026-12-02', '06:00') });
 		expect(
 			await code(
-				attendance.change(accountant, 'rina', '2026-12-01', times(at('2026-11-30', '10:00'), null), NOW),
+				attendance.change(accountant, 'rina', '2026-12-01', first(times(at('2026-11-30', '10:00'), null)), NOW),
 			),
 		).toBe('attendance_times_other_day');
 		expect(
@@ -225,7 +227,7 @@ describe('a change to a day (date rules)', () => {
 					accountant,
 					'rina',
 					'2026-12-02',
-					times(at('2026-12-02', '10:00'), at('2026-12-02', '19:00')),
+					first(times(at('2026-12-02', '10:00'), at('2026-12-02', '19:00'))),
 					NOW,
 				),
 			),

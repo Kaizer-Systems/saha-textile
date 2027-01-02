@@ -294,13 +294,13 @@ describe('paying a bill from abroad (H2)', () => {
 		expect([page.payForeign(), page.foreignPaid(), page.amount()]).toEqual([true, '48', '4041.6']);
 		page.amount.set('4034.40');
 		page.paidOn.set('2026-12-20');
-		expect([page.foreignSettles(), page.chargedRate(), page.exchange(), page.canConfirm()]).toEqual([
-			4_041.6,
-			84.05,
-			7.2,
-			true,
-		]);
+		expect([page.foreignSettles(), page.chargedRate(), page.exchange()]).toEqual([4_041.6, 84.05, 7.2]);
+		// Confirm waits for the answer to the remittance rules; spaces are none.
+		expect(page.canConfirm()).toBe(false);
+		page.form15caAck.set('  ');
+		expect(page.canConfirm()).toBe(false);
 		page.form15caAck.set(' 123456789012345 ');
+		expect(page.canConfirm()).toBe(true);
 		await page.pay(posted);
 		expect(pay).toHaveBeenCalledWith(
 			'eb_do',
@@ -330,15 +330,37 @@ describe('paying a bill from abroad (H2)', () => {
 		expect([page.canConfirm(), page.chargedRate()]).toEqual([false, null]);
 	});
 
-	it('pays a bill in rupees as before, with no foreign amount', async () => {
+	it('asks for the same answer on a bill in rupees from abroad, by the supplier’s country, and offers no TDS (SA-07)', async () => {
+		pay.mockClear();
+		const rupees = { ...posted, currency: undefined, rateINR: undefined, supplierAbroad: true } as ExpenseBill;
+		// The supplier was renamed since, so the list searched by the bill's name does not hold it: the bill's read says it.
+		const { fixture, page } = mount({ id: 'eb_do', bill: rupees });
+		fixture.detectChanges();
+		await flush();
+		await page.openPay({} as never);
+		page.paidOn.set('2026-12-20');
+		expect([page.payForeign(), page.payAbroad(), page.canConfirm()]).toEqual([false, true, false]);
+		page.keep15cb([{ assetId: 'med_15cb', name: '15CB.pdf' }]);
+		expect(page.canConfirm()).toBe(true);
+		await page.pay(rupees);
+		expect(pay.mock.calls[0]?.[1]).toMatchObject({
+			amountINR: 4_041.6,
+			tds: null,
+			remittance: { form15caAck: null, form15cbMediaId: 'med_15cb', notNeeded: false },
+		});
+		expect(pay.mock.calls[0]?.[1]).not.toHaveProperty('foreignAmount');
+	});
+
+	it('pays a bill in rupees to a supplier in India as before, with no foreign amount and nothing asked', async () => {
 		pay.mockClear();
 		const rupees = { ...posted, currency: undefined, rateINR: undefined } as ExpenseBill;
 		const { fixture, page } = mount({ id: 'eb_do', bill: rupees, suppliers: [DO] });
 		fixture.detectChanges();
 		await flush();
 		await page.openPay({} as never);
-		expect([page.payForeign(), page.foreignPaid()]).toEqual([false, '']);
+		expect([page.payForeign(), page.payAbroad(), page.foreignPaid()]).toEqual([false, false, '']);
 		await page.pay(rupees);
 		expect(pay.mock.calls[0]?.[1]).not.toHaveProperty('foreignAmount');
+		expect(pay.mock.calls[0]?.[1]).not.toHaveProperty('remittance');
 	});
 });

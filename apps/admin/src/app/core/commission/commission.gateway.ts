@@ -17,6 +17,7 @@ import type {
 	AdminCommissionRuleSetRow,
 	AdminCommissionWhere,
 	CommissionException,
+	CommissionExceptionUpdate,
 	CommissionExceptionWrite,
 	CommissionMonthView,
 	CommissionRuleSetActivate,
@@ -114,9 +115,15 @@ export class CommissionGateway {
 		return this.http.put<AdminCommissionWhere>(this.base('/shops'), body, PAGE_EXPLAINS_ERRORS);
 	}
 
-	saveException(id: string | null, body: CommissionExceptionWrite): Observable<CommissionException> {
+	/** `updatedAt`: of the exception the pop-up was filled from, which the change is saved over. */
+	saveException(
+		id: string | null,
+		body: CommissionExceptionWrite,
+		updatedAt: string | null,
+	): Observable<CommissionException> {
+		const changed: CommissionExceptionUpdate = { ...body, expectedUpdatedAt: updatedAt };
 		return id
-			? this.http.put<CommissionException>(this.base(`/exceptions/${this.id(id)}`), body, PAGE_EXPLAINS_ERRORS)
+			? this.http.put<CommissionException>(this.base(`/exceptions/${this.id(id)}`), changed, PAGE_EXPLAINS_ERRORS)
 			: this.http.post<CommissionException>(this.base('/exceptions'), body, PAGE_EXPLAINS_ERRORS);
 	}
 

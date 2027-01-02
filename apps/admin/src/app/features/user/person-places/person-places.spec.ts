@@ -25,6 +25,7 @@ const saved = (over: object = {}) => ({
 	looksAt: ['mad'],
 	homeLocationId: null,
 	everyPlace: 'none',
+	updatedAt: '2026-12-30T06:00:00.000Z',
 	...over,
 });
 const giver = (over: Partial<SignedInGiver> = {}): SignedInGiver => ({
@@ -162,8 +163,45 @@ describe('the locations of someone already here', () => {
 			looksAt: ['mad'],
 			homeLocationId: 'bar',
 			everyPlace: 'none',
+			expectedUpdatedAt: '2026-12-30T06:00:00.000Z',
 		});
 		expect(refreshed).toHaveBeenCalledWith({ queryKey: ['locations'] });
+	});
+
+	it('names the copy its marks came from: its own save goes on from the answer, somebody else’s change is not hidden', async () => {
+		const later = (at: number) => `2026-12-30T07:00:0${at}.000Z`;
+		const { c, gateway, settle } = await open({
+			userId: 'u1',
+			save: () => of(saved({ worksAt: ['bar', 'god'], updatedAt: later(1) })),
+		});
+		const named = () =>
+			(gateway.saveAdminUserLocations.mock.lastCall?.[1] as { expectedUpdatedAt: string }).expectedUpdatedAt;
+		c.mark('god', 'work');
+		gateway.adminUserLocations.mockReturnValue(of(saved({ worksAt: ['bar', 'god'], updatedAt: later(1) })));
+		await c.save();
+		await settle();
+		c.mark('mad', 'none');
+		await c.save();
+		expect(named()).toBe(later(1));
+
+		// Somebody else took a location away while a mark here waits to be saved: the mark stays, the old copy is named.
+		c.mark('mad', 'work');
+		gateway.adminUserLocations.mockReturnValue(of(saved({ worksAt: [], looksAt: [], updatedAt: later(2) })));
+		await c.saved.refetch();
+		await settle();
+		expect(c.markOf('mad')).toBe('work');
+		await c.save();
+		expect(named()).toBe(later(1));
+	});
+
+	it('follows the locations as they are read again while nothing is marked', async () => {
+		const { c, gateway, settle } = await open({ userId: 'u1' });
+		gateway.adminUserLocations.mockReturnValue(
+			of(saved({ worksAt: ['god'], updatedAt: '2026-12-30T08:00:00.000Z' })),
+		);
+		await c.saved.refetch();
+		await settle();
+		expect([c.markOf('bar'), c.markOf('god'), c.dirty()]).toEqual(['none', 'work', false]);
 	});
 
 	it('hands a refusal to the page, which words it', async () => {

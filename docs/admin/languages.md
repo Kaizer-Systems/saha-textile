@@ -74,7 +74,7 @@ When the list can't be read, its pop-up says so, with **Try again**. No change w
 
 One list in the database adapter, `LOCALIZED_TEXT_REGISTRY`, names every stored per-language field with its rule. The same list counts the to-dos, filters a list page (`?missing=xx`), counts the items that hold a language's text, and erases it. A schema-walking test fails when a model gains a free-form field that is neither in the list nor named as not text.
 
-Photos count when something the shop shows uses them (`MEDIA_OWNER_REGISTRY` with each owner's live state); unused photos in Media never count. Messages (email, SMS, WhatsApp) fall back to English and never block a language.
+Photos count when something the shop shows uses them (`MEDIA_OWNER_REGISTRY` with each owner's live state); unused photos in Media, papers kept with a payment, a bill or a voucher, photos only a product draft holds, and the logos of the Brand Kit never count. Messages (email, SMS, WhatsApp) fall back to English and never block a language.
 
 ## Filtered lists
 

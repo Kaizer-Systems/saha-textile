@@ -61,6 +61,8 @@ Each value has:
 
 **Add Value** adds a row.
 
+The form is saved from the attribute it was filled from. When somebody else has saved that attribute since, the save answers "Someone else saved this first. Reload to see their changes." and changes neither the attribute nor a product; what was typed stays on the form. A new attribute whose name gives a code that is in use is refused the same way, so it never takes the place of the one there is.
+
 ## What a save does to products
 
 - The attribute's name and each value's name, in every language, are copied onto every product that uses them.

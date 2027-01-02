@@ -131,7 +131,7 @@ On top, the employer pays PF ₹1,344 (₹933 of it to the pension scheme), ESI 
 
 **Edit** on a row of a draft opens `/payroll/runs/:month/payslips/:employeeId/edit` (`payroll.edit`). Every line can be changed and lines added; the page works the payslip out again as you type, with the same function the server uses (`payslipFromLines`), and shows **By the rules** beside **This payslip**.
 
-What can be changed (`PUT /admin/payroll/runs/:month/rows/:employeeId/edits`, body `PayslipEditsInput`):
+What can be changed (`PUT /admin/payroll/runs/:month/rows/:employeeId/edits`, body `PayslipEditsWrite`: the edits, and the `version` of the run the page read):
 
 - **A head typed over** (`heads`), in paise for this payslip.
 - **A deduction typed over** (`deductions`): PF, ESI, professional tax, income tax (TDS), the advance recovery.
@@ -158,6 +158,7 @@ What follows from an edit:
 - **The payslip by the rules is kept** on the row (`byRules`) the first time it is edited. Undoing every edit gives the run's figures back, and **Back to the rules** restores a line.
 - **The employer's EPF charges** are worked out again for the run.
 - Each save writes `payroll.payslip.edit` to the audit trail: who, the lines changed, the reasons, the net before and after.
+- A save over a run that somebody else has changed since the page read it is refused (`payroll_run_changed`), and what was typed stays on the page.
 
 **A tax adjustment is income tax.** A line added as **Tax adjustment** is tax taken from the person beside the TDS line (`incomeTaxDeducted` in `packages/core-domain/src/payroll/payslip-edits.ts`). It stays a line of its own on the payslip, and everywhere else it counts with the TDS: Post credits it to TDS payable, the year's working counts it as tax already deducted (so later months deduct less), and it is in the month's salary TDS on Accounts › TDS payable, in the salary TDS return and in Form 16.
 

@@ -21,7 +21,8 @@ import {
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
 	BiometricUploadWrite,
-	DayChange,
+	type DayChange,
+	DayChangeWrite,
 	IsoDate,
 	CalendarDayWrite,
 	LeaveAsk,
@@ -1194,7 +1195,7 @@ export class AttendanceDaysService {
 		principal: AuthenticatedPrincipal | undefined,
 		employeeId: string,
 		day: string,
-		sent: DayChange,
+		{ version, ...sent }: DayChangeWrite,
 		now = new Date(),
 	): Promise<AttendanceDay> {
 		const e = (await this.employees.list()).find((x) => x.id === employeeId);
@@ -1204,6 +1205,8 @@ export class AttendanceDaysService {
 		await this.judge(field, principal, e, day, now);
 		const change = this.typed(day, sent, now);
 		const saved = await this.days.get(employeeId, day);
+		if ((saved?.version ?? null) !== version)
+			throw new ConflictException(accountsRefusal('attendance_day_changed'));
 		const base = saved ?? blankDay(e, day);
 		const shift = (await this.monthContext(monthOf(day))).shiftFor(e);
 		const direct = this.atOnce(who, e);
@@ -1212,7 +1215,7 @@ export class AttendanceDaysService {
 			: { ...base, pending: { ...change, askedBy: who.userId, askedAt: now.toISOString() } };
 		return this.inStep(async (step) => {
 			const locked = await this.lockedFor(who, monthOf(day), step, direct);
-			const done = await this.saveOrConflict(next, saved ? saved.version : null, step);
+			const done = await this.saveOrConflict(next, version, step);
 			if (locked) await this.recount(locked, [e], step);
 			await this.log(
 				who.userId,
@@ -1872,7 +1875,7 @@ export class AttendanceDaysController {
 	@ApiOperation({ operationId: 'attendanceChange', summary: 'Change a day, or ask for the change (AT3)' })
 	change(
 		@Param(new ZodValidationPipe(AttendanceDayParams)) p: z.infer<typeof AttendanceDayParams>,
-		@Body(new ZodValidationPipe(DayChange)) body: DayChange,
+		@Body(new ZodValidationPipe(DayChangeWrite)) body: DayChangeWrite,
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
 		return this.attendance.change(principal, p.employeeId, p.day, body);

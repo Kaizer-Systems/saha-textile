@@ -131,6 +131,7 @@ function setup(options: SetupOptions = {}) {
 					[...store.keys()].slice(0, 1).map((id) => [id, { lastDate: '2026-11-28', toMatch: 6 }]),
 				),
 		} as never,
+		{ append: async () => undefined },
 		null,
 		dayChecks(),
 	);

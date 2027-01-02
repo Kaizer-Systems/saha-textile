@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 import { BUILT_IN_PAYROLL_RULES, rulesOf } from '../src/payroll/payroll-rules.service';
 import { PayslipEditsService } from '../src/payroll/payslip-edits';
+import { editsAsRead } from './edit-as-read';
 import { AT, HEAD, countedBooks, memoryStores, payrollDesk, person, sheetOf, step } from './payroll-desk';
 
 /**
@@ -140,7 +141,7 @@ describe('income tax on a payslip edited on the draft', () => {
 			{ accept: async () => undefined } as never,
 		);
 		const march = async (write: PayslipEditsInput) => {
-			const run = await edits.edit(last, ANITA.id, write, HEAD, NOW);
+			const run = await editsAsRead(edits, stores.runs).edit(last, ANITA.id, write, HEAD, NOW);
 			return run.rows[0];
 		};
 		return { ...made, march, plain: (await stores.runs.get(last))?.rows[0] };

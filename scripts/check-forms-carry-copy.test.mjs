@@ -125,6 +125,8 @@ describe('the copy a save takes', () => {
 		['z.object({ ...Unknown.shape, version: z.number() })', ASKED],
 		['Named.extend({ note: z.string() }).refine((one) => one.note, { message: "note_needed" })', ASKED],
 		['SupplierName.extend({ version: z.number() }).superRefine(check)', ASKED],
+		['z.object({ version: z.number().optional() }).extend({ version: z.number() })', ASKED],
+		['Named.extend({ version: z.number().optional() })', LEFT_OUT],
 		['Named.partial()', LEFT_OUT],
 		['Named.omit({ version: true })', null],
 		['Named.omit({ name: true })', ASKED],

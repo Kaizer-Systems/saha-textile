@@ -520,6 +520,8 @@ Adjust stock takes pieces out, adds them, or holds and releases them. A write-of
 
 A count's Missing, Found and Net boxes (`StockCount.totals`), the counts in Approvals and the count's approval request (`countSummary`) keep pieces and fabric apart, since a piece and a tenth of a metre never add up: `missingPieces` and `missingTenths`, `foundPieces` and `foundTenths`, `netPieces` and `netTenths` (in the request, `missing` and `found` are pieces, beside `missingTenths` and `foundTenths`). The screens word them by what differs: pieces only ("4"), in metres when only fabric does ("1.5 m"), and side by side when both do ("4 pieces and 1.5 m"). Money is the one total across both. A count's page works its totals out again from its lines, so a count whose stored totals do not split pieces from fabric reads correctly; its posting in the books goes line by line as an `SA/…` stock adjustment (see Stock adjustments).
 
+The line above the review calls a match only an item that was counted and did not differ. With items left uncounted it says how many were counted, how many were not, how many match and how many differ.
+
 ## Stock counts by location
 
 A count names where it is taken (`StockCount.locationId`): its expected quantities are that location's
@@ -574,19 +576,33 @@ A count's own entries are turned round only by the count, never one by one on th
 
 ## Stock counts at the year end
 
-- **The empty lines at once**: `POST /admin/stock-counts/:id/zero-lines` counts every line not counted that the
+- **None found for the rest**: `POST /admin/stock-counts/:id/zero-lines` counts every line not counted that the
   books expect nothing on as nought, in one logged step, by the person doing it (`zeroLinesConfirmed`: who, when, how
   many). Lines with stock in the books, below nought too, still need counting; with nothing left to confirm it is
-  refused `no_empty_lines`. A count of a large catalogue therefore needs no nought typed on each empty line. The admin has no button for it.
+  refused `no_empty_lines`. A count of a large catalogue therefore needs no nought typed on each empty line. The open
+  count answers how many such lines are left (`emptyLines`, a number only, so a blind count gives nothing away by item).
+  The count page shows the button **None found for the rest** while there are any, asks first with that number, and then
+  says under the progress bar how many were counted so, by whom and when.
 - **Lines not counted**: Finish and Post answer `warning` (`lines_uncounted` with the number). On a count of
   everything near an open year's end (within the distance, see [Year close](../accounts/year-close.md#the-year-end-stock))
   they need a reason (`reason`, refused `count_uncounted_reason` without one), kept as `uncountedReason`; a reason
   given at Finish serves at Post. A count with stocked lines not counted never settles a warehouse at the year end.
+  **Done counting** with items left uncounted says how many, and that their stock stays as the books have it, then asks
+  why: needed on such a year-end count, optional on any other. The review shows the reason with who gave it and when
+  (`uncountedGiven`).
+- **What the page asks by**: until it is posted, a count answers `nearYearEnd`, the end of the open year it was taken
+  near: the year, its last day, the year after it, how many days between, whether that is within the distance, and
+  whether uncounted lines need a reason. It is worked out on each read and never kept.
 - **A count after a year's end**: when the count was taken after the end of a year that is still open, Post
   chooses where its differences go (`differencesTo`): the closing year, dated its last day (the default within the
   distance), or the new year. A reason (`yearEndReason`) is needed for the new year within the distance and for the
   closing year beyond it; a choice for any other count is refused `count_not_after_year_end`. The count keeps the choice
-  (`yearEnd`: the year, its last day, the choice, the reason, who and when).
+  (`yearEnd`: the year, its last day, the year after it, the choice, the reason, who and when). **Approve and post** asks
+  it in a pop-up when the count has differences, with the usual choice picked and a reason box for the other one. The
+  posted count says where they went.
+- **One step each**: "None found for the rest", Done counting and Count again each read the count, save it and write
+  their log line in one transaction. Pressed twice they are done once, and a figure somebody saves at the same moment is
+  kept or refused, never lost (`stock-count-steps-replica-set.test.ts`).
 - **Booked to the closing year**: the stock moves when the count posts, and the books are dated the year's last day:
   the `SA/…` number from that year's series and each item's stock voucher as a year-end adjustment, which may go into a
   month locked or closed for ordinary entries when the person posting holds `accounts.lock` (`yearEnd.mayPostLocked`).

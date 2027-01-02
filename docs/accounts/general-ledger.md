@@ -222,7 +222,7 @@ may go into a month locked or closed for ordinary entries (`PostingRequest.yearE
 person holding `accounts.lock` while the year is open). They carry no GST: the input tax taken back posts on its own
 in the first open GST month.
 
-**Save draft** keeps a half-filled voucher with no number (`voucherDrafts`); it shows as Draft in its kind's tab of Accounts › Vouchers ([Accounts menu, lists and Overview](./accounts-lists.md)) and opens again from there, and posting it removes the draft in the same transaction. Each save is one step with its line in the edit log (`accounts.draft.add`, `.change`, `.delete`), which says what changed; one that changed nothing leaves no line, and a draft made by the job has nobody as its maker. Until the saved draft is read into the form, neither **Post** nor **Save draft** works. Files from the Media Library attach to a voucher (`attachments`, by asset id and name); the voucher page links to each one.
+**Save draft** keeps a half-filled voucher with no number (`voucherDrafts`); it shows as Draft in its kind's tab of Accounts › Vouchers ([Accounts menu, lists and Overview](./accounts-lists.md)) and opens again from there, and posting it removes the draft in the same transaction. Each save is one step with its line in the edit log (`accounts.draft.add`, `.change`, `.delete`), which says what changed; one that changed nothing leaves no line, and a draft made by the job has nobody as its maker. A draft names who made it as that person is called now, and by the name kept with it once the account is gone. Until the saved draft is read into the form, neither **Post** nor **Save draft** works. Files from the Media Library attach to a voucher (`attachments`, by asset id and name); the voucher page links to each one.
 
 **Rent and recurring entries** make their drafts from the hourly timed job `recurring-entries` (`apps/api/src/assets/recurring.service.ts`), which one API copy runs at a time under a lease. Each due entry gets one draft per day, however many API copies run the job. The draft and the entry's move to its next day are saved in one transaction. The entry's save checks the version it read (`recurring_entry_changed`). The draft carries the key `recurring:<entryId>:<day>` in `voucherDrafts.key`, which has a unique index over the drafts that have one (`duplicate_draft_key`). When two runs meet, the one that loses saves nothing and logs that the day was already handled. A run that stops between the two writes leaves neither. Drafts written by hand have no key, and a draft keeps its key through later edits.
 
@@ -278,7 +278,7 @@ A payment on an order records how the money moved (gateway, UPI, bank transfer, 
 | `paidByBank`        | supplier payments by bank transfer, UPI or cheque that name no bank | bank ledgers | refused: no bank account set |
 | `paidInCash`        | supplier payments in cash                                           | cash ledgers | the `cash` role              |
 
-Saving checks that each chosen ledger is active and of the right kind (`money_landing_wrong_ledger:<field>`), and refuses a save over someone else's newer one (`money_landing_changed`).
+Saving checks that each chosen ledger is active and of the right kind (`money_landing_wrong_ledger:<field>`). The save names the setting the card was filled from (`expectedUpdatedAt`, null before the first save) and is refused when someone else has saved since (`money_landing_changed`); what was chosen stays on the card.
 
 The posting rules that read it live in `packages/core-domain/src/ledger/money-postings.ts`:
 

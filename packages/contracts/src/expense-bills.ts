@@ -206,8 +206,15 @@ export type ExpenseBill = z.infer<typeof ExpenseBill>;
 export const ExpenseBillBooked = z.object({ on: IsoDate, inputTaxClaimedOn: IsoDate.nullable() });
 export type ExpenseBillBooked = z.infer<typeof ExpenseBillBooked>;
 
-/** One bill as its page reads it: the bill, and where a late one was booked. */
-export const ExpenseBillRead = ExpenseBill.extend({ booked: ExpenseBillBooked.nullable().default(null) });
+/** One bill as its page reads it: the bill, where a late one was booked, and whether paying it sends money abroad. */
+export const ExpenseBillRead = ExpenseBill.extend({
+	booked: ExpenseBillBooked.nullable().default(null),
+	/**
+	 * F-12: the supplier is outside India as its record stands today, whatever currency it bills in: the payment then
+	 * says how the remittance rules were met, and carries no TDS. Read from the supplier each time, never kept on the bill.
+	 */
+	supplierAbroad: z.boolean().default(false),
+});
 export type ExpenseBillRead = z.infer<typeof ExpenseBillRead>;
 
 /** What the expense bill form offers: where a bill can be billed to (with its GSTIN), and the expense ledgers. */

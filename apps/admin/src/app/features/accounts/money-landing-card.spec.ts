@@ -5,7 +5,7 @@ import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-exper
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
-import { MoneyLandingGateway } from '@core/accounts/money-landing.gateway';
+import { MONEY_LANDING_KEY, MoneyLandingGateway } from '@core/accounts/money-landing.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { LANDING_FIELDS, MoneyLandingCard } from './money-landing-card';
@@ -43,11 +43,12 @@ function setup(saveFails?: unknown) {
 		get: vi.fn(() => of(landing)),
 		save: vi.fn(() => (saveFails ? throwError(() => saveFails) : of(landing))),
 	};
+	const queries = new QueryClient();
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
 		imports: [MoneyLandingCard, TranslocoTestingModule.forRoot({ langs: { en: {} } })],
 		providers: [
-			provideTanStackQuery(new QueryClient()),
+			provideTanStackQuery(queries),
 			{ provide: MoneyLandingGateway, useValue: gateway },
 			{ provide: NotificationService, useValue: notifier },
 		],
@@ -55,7 +56,7 @@ function setup(saveFails?: unknown) {
 	const fixture = TestBed.createComponent(MoneyLandingCard);
 	fixture.componentRef.setInput('chart', chart);
 	fixture.componentRef.setInput('canEdit', true);
-	return { fixture, card: fixture.componentInstance, gateway, notifier };
+	return { fixture, card: fixture.componentInstance, gateway, notifier, queries };
 }
 
 const refused = (message: string) => ({ error: { error: { issues: [{ code: message, message }] } } });
@@ -91,7 +92,9 @@ describe('where money lands card', () => {
 		fixture.detectChanges();
 		await vi.waitFor(() => expect(card.form()).not.toBeNull());
 		await card.save();
-		expect(gateway.save).toHaveBeenCalledWith(expect.objectContaining({ receivedByBank: 'led_hdfc' }));
+		expect(gateway.save).toHaveBeenCalledWith(
+			expect.objectContaining({ receivedByBank: 'led_hdfc', expectedUpdatedAt: landing.updatedAt }),
+		);
 		expect(notifier.showSuccess).toHaveBeenCalledWith(expect.stringContaining('ml_saved'));
 		expect(card.busy()).toBe(false);
 
@@ -109,5 +112,32 @@ describe('where money lands card', () => {
 			expect(failing.notifier.showError).toHaveBeenCalledWith(expect.stringContaining(words));
 			expect(failing.card.busy()).toBe(false);
 		}
+	});
+
+	it('names the setting its answer gave on the next save, and keeps what was chosen when somebody else saved first', async () => {
+		const { fixture, card, gateway, notifier, queries } = setup();
+		fixture.detectChanges();
+		await vi.waitFor(() => expect(card.form()).not.toBeNull());
+		card.set('paidInCash', 'led_cash');
+		const own = { ...landing, paidInCash: 'led_cash', updatedAt: '2026-11-24T05:00:00.000Z' };
+		gateway.save.mockReturnValueOnce(of(own));
+		gateway.get.mockReturnValue(of(own));
+		await card.save();
+		card.set('paidInCash', '');
+		// Somebody else's save is read while this card holds what was chosen.
+		queries.setQueryData(MONEY_LANDING_KEY, {
+			...own,
+			paidByBank: null,
+			updatedAt: '2026-11-24T06:00:00.000Z',
+		});
+		await vi.waitFor(() => expect(card.landing.data()?.paidByBank).toBeNull());
+		fixture.detectChanges();
+		gateway.save.mockReturnValueOnce(throwError(() => refused('money_landing_changed')));
+		await card.save();
+		expect(gateway.save).toHaveBeenLastCalledWith(
+			expect.objectContaining({ paidInCash: null, paidByBank: 'led_hdfc', expectedUpdatedAt: own.updatedAt }),
+		);
+		expect(card.form()).toMatchObject({ paidInCash: null, paidByBank: 'led_hdfc' });
+		expect(notifier.showError).toHaveBeenCalledWith(expect.stringContaining('ml_changed'));
 	});
 });

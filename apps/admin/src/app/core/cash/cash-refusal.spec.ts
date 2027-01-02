@@ -79,6 +79,14 @@ describe('the words of a cash refusal', () => {
 		});
 	});
 
+	it('says it as every page does when somebody else saved first', () => {
+		const older = { code: 'stale_revision', message: 'Someone else saved this first', path: ['expectedUpdatedAt'] };
+		expect(cashProblem({ error: { error: { issues: [older] } } }, transloco)).toEqual({
+			key: 'ship_err_stale_revision',
+			params: {},
+		});
+	});
+
 	it('reads the request: its code, the code beside a sentence, else what the API said', () => {
 		expect(
 			cashProblem(refusal('cash_box_below_zero', undefined, { box: 'Till', shortINR: 300 }), transloco),

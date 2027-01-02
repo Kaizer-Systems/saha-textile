@@ -76,7 +76,10 @@ describe.skipIf(!canRun())('saves of the attendance, payroll and commission page
 		await attendance.lock(owner, PAID);
 		await payroll().prepare(PAID);
 		const edits = PayslipEditsInput.parse({ heads: { basic: 16_000_00 }, reasons: { basic: 'Agreed' } });
-		for (const id of edited) await service(copies[0], PayslipEditsService).edit(PAID, id, edits, owner);
+		for (const id of edited) {
+			const { version } = (await payroll().getRun(PAID)) as { version: number };
+			await service(copies[0], PayslipEditsService).edit(PAID, id, { ...edits, version }, owner);
+		}
 		for (const to of ['approved', 'posted'] as const) {
 			const run = (await payroll().getRun(PAID)) as { version: number };
 			await payroll().step(PAID, { to, bankLedgerId: null, paidOn: null, version: run.version }, owner);

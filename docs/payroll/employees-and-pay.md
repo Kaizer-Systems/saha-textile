@@ -298,7 +298,7 @@ Payroll › Increments revises many people from one day for one reason.
 
 Each row is saved exactly as a single revision would be, with the CTC kept fixed and no agreement ticked, so a decrease is refused on its row. A refused row keeps its refusal and the others go on. The same cycle sent again finds the rows it had saved and saves the others; a row changed in between is told that it was saved the first time. A cycle takes one extra-day arrears choice for all its rows. A cycle holds at most 500 rows. A row may start on a day of its own (`from` on the row) instead of the cycle's.
 
-A **plan** saves the way of raising under a name: its kind (`rating`, `percent` or `amount`), the rating bands, the percentage or the amount. A plan's id is made from its name, so saving the same name again replaces it.
+A **plan** saves the way of raising under a name: its kind (`rating`, `percent` or `amount`), the rating bands, the percentage or the amount. A plan's id is made from its name, so saving the same name again replaces it. The save names the copy of the plan the page has (`expectedUpdatedAt`, null for a new name) and is refused when someone else has saved that name since (`stale_revision`); what is on screen stays.
 
 ## A minimum-wage notice
 

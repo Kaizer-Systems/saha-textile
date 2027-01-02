@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { ForbiddenException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { AdminUserLocations, type AdminUserLocationsWrite } from '@saha-textile/contracts';
+import { AdminUserLocations, type AdminUserLocationsUpdate } from '@saha-textile/contracts';
 import {
 	type AuditLogRepository,
 	everyPlaceOf,
@@ -14,7 +14,7 @@ import {
 	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
-import { codedRefusal } from '../common/coded-refusal';
+import { codedRefusal, refuseOlderCopy } from '../common/coded-refusal';
 import { AUDIT_LOG_REPOSITORY, LOCATION_REPOSITORY, TRANSACTION_MANAGER } from '../infra/tokens';
 import { AccessService, refuseGrant } from './access.service';
 
@@ -51,7 +51,7 @@ export class PeoplePlacesService {
 	async save(
 		actorUserId: string,
 		userId: string,
-		write: AdminUserLocationsWrite,
+		write: AdminUserLocationsUpdate,
 		requestId: string | null,
 	): Promise<AdminUserLocations> {
 		await this.transactions.withTransaction(async (context) => {
@@ -79,9 +79,6 @@ export class PeoplePlacesService {
 					write.everyPlace ??
 					(write.maySeeAll === undefined ? everyPlaceOf(before) : write.maySeeAll ? 'work' : 'none'),
 			};
-			const refused = placesRefusal({ administrator: actor.administrator, reach }, before, after, activeIds);
-			if (refused) refuseGrant(refused);
-
 			const was: PlacesWrite = {
 				worksAt: before?.worksAt ?? [],
 				looksAt: before?.looksAt ?? [],
@@ -94,6 +91,10 @@ export class PeoplePlacesService {
 				sameList(was.looksAt, after.looksAt) &&
 				was.homeLocationId === after.homeLocationId &&
 				was.everyPlace === after.everyPlace;
+			// A card filled from older places is refused, so what somebody else gave or took away meanwhile stands.
+			if (!unchanged) refuseOlderCopy(write.expectedUpdatedAt, before?.updatedAt ?? null);
+			const refused = placesRefusal({ administrator: actor.administrator, reach }, before, after, activeIds);
+			if (refused) refuseGrant(refused);
 			// Saving the same card twice writes nothing the second time: one change, one audit row.
 			if (unchanged) return;
 

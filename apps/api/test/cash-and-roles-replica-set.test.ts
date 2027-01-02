@@ -46,7 +46,7 @@ describe.skipIf(!canRun())('two people at the same moment', { timeout: 60_000 },
 		app = await bootOn(DATABASE);
 		({ storeId, bankId } = await oneStore(app, '2026-04-01'));
 		const cash = service(app, CashService);
-		const { denominations, rules } = (await cash.settingsView()).settings;
+		const { denominations, rules, updatedAt: expectedUpdatedAt } = (await cash.settingsView()).settings;
 		const box = {
 			name: 'Counter till',
 			locationId: storeId,
@@ -56,7 +56,7 @@ describe.skipIf(!canRun())('two people at the same moment', { timeout: 60_000 },
 			reviewedBy: 'location_manager',
 		};
 		const saved = await cash.saveSettings(
-			CashSettingsWrite.parse({ boxes: [box], denominations, rules }),
+			CashSettingsWrite.parse({ boxes: [box], denominations, rules, expectedUpdatedAt }),
 			OWNER_ID,
 		);
 		till = saved.boxes[0] as CashBox;

@@ -16,6 +16,7 @@ import type {
 	AdminShippingRuleSetDetail,
 	AdminShippingRuleSetRow,
 	ShippingException,
+	ShippingExceptionUpdate,
 	ShippingExceptionWrite,
 	ShippingRuleSetActivate,
 	ShippingRuleSetActivateResult,
@@ -117,10 +118,16 @@ export class ShippingGateway {
 		return this.http.get<ShippingException[]>(this.base('/exceptions'));
 	}
 
-	saveException(id: string | null, body: ShippingExceptionWrite): Observable<ShippingException> {
+	/** `updatedAt`: of the exception the pop-up was filled from, which the change is saved over. */
+	saveException(
+		id: string | null,
+		body: ShippingExceptionWrite,
+		updatedAt: string | null,
+	): Observable<ShippingException> {
+		const changed: ShippingExceptionUpdate = { ...body, expectedUpdatedAt: updatedAt };
 		return this.http.post<ShippingException>(
 			this.base(id ? `/exceptions/${this.id(id)}` : '/exceptions'),
-			body,
+			id ? changed : body,
 			PAGE_EXPLAINS_ERRORS,
 		);
 	}

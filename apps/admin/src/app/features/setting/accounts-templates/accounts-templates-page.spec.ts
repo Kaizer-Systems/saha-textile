@@ -98,6 +98,10 @@ function setup(options: { permissions?: string[]; fail?: unknown; updateFails?: 
 						au_kept_name: 'Kept: {{ours}} instead of {{theirs}}',
 						au_kept_role: 'Kept: {{label}} to {{ours}} instead of {{theirs}}',
 						au_installed: '{{code}} v{{version}} installed',
+						au_install: 'Install from {{date}}',
+						au_install_version: 'Install v{{version}}',
+						at_version_from: 'v{{version}} · from {{date}}',
+						at_version_published: 'v{{version}} · published on {{date}}',
 					},
 				},
 				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
@@ -270,11 +274,36 @@ describe('Update available (AT7)', () => {
 		expect(page.keptWords(update.kept[0] as never)).toBe('Kept: Overheads instead of Indirect expenses');
 		expect(page.keptWords(update.kept[1] as never)).toBe('Kept: Shop rent to Shop rent (Barasat) instead of Rent');
 		expect(fixture.nativeElement.textContent).toContain('Legal fees');
+		const el = fixture.nativeElement as HTMLElement;
+		expect(el.querySelector('#au_install')?.textContent?.trim()).toBe('Install from 1 Dec 2026');
+		expect(el.querySelector('app-rule-impact')).toBeNull();
 		await page.install(update as never);
 		expect(gateway.install).toHaveBeenCalledWith('CH-COMMON', 2);
 		expect(notifier.showSuccess).toHaveBeenCalledWith('CH-COMMON v2 installed');
 		expect([page.updating(), page.installing()]).toEqual([null, false]);
 		expect(page.updateProblem()).toBeNull();
+	});
+
+	it('offers a rule set’s newer version by its number, with the documents it would change', async () => {
+		const impact = { setCode: 'RS-RCM', version: 2, documents: [], keptLocked: 0, listed: false };
+		const { fixture, page, gateway } = setup();
+		gateway.update.mockReturnValue(of({ ...update, code: 'RS-RCM', kind: 'taxRules', impact } as never));
+		fixture.detectChanges();
+		await vi.waitFor(() => expect(page.rows()).toHaveLength(5));
+		fixture.detectChanges();
+		const el = fixture.nativeElement as HTMLElement;
+		const versions = [...el.querySelectorAll('tbody tr')].map((tr) =>
+			(tr.querySelectorAll('td')[4]?.textContent ?? '').replace(/\s+/g, ' ').trim(),
+		);
+		// SA-03: a rule set's version is the day it was published; a chart's applies from its day.
+		expect(versions[0]).toMatch(/^v2 · from 1 Apr 2026/);
+		expect(versions[3]).toMatch(/^v2 · published on 1 Apr 2026/);
+		page.updating.set('RS-RCM');
+		fixture.detectChanges();
+		await vi.waitFor(() => expect(page.update.data()).toBeTruthy());
+		fixture.detectChanges();
+		expect(el.querySelector('#au_install')?.textContent?.trim()).toBe('Install v2');
+		expect(el.querySelector('#au_impact_none')?.textContent?.trim()).toBe('au_impact_not_listed');
 	});
 
 	it('says why an update could not be read or installed', async () => {

@@ -13,7 +13,7 @@ import {
 	DraftsConfirm,
 	IfscQuery,
 	LocationBanksWrite,
-	MatchRuleWrite,
+	MatchRuleSave,
 	ReconcilePeriod,
 	ReconcileQuery,
 	StatementPreviewWrite,
@@ -62,7 +62,7 @@ export class BanksController {
 	@RequirePermissions('accounts.edit')
 	@ApiOperation({ operationId: 'bankMatchRuleSave', summary: 'Add or change a matching rule' })
 	saveMatchRule(
-		@Body(new ZodValidationPipe(MatchRuleWrite)) body: MatchRuleWrite,
+		@Body(new ZodValidationPipe(MatchRuleSave)) body: MatchRuleSave,
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
 		return this.reconcile.saveRule(body, principal);
@@ -211,8 +211,11 @@ export class BanksController {
 	})
 	@RequirePermissions('accounts.edit')
 	@ApiOperation({ operationId: 'bankLayoutSave', summary: 'Save a statement layout, once per bank' })
-	saveLayout(@Body(new ZodValidationPipe(BankLayoutWrite)) body: BankLayoutWrite) {
-		return this.statements.saveLayout(body);
+	saveLayout(
+		@Body(new ZodValidationPipe(BankLayoutWrite)) body: BankLayoutWrite,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.statements.saveLayout(body, principal);
 	}
 
 	@AtPlace('bankAccount', 'see')
@@ -329,6 +332,6 @@ export class BanksController {
 		@Body(new ZodValidationPipe(LocationBanksWrite)) body: LocationBanksWrite,
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
-		return this.banks.linkLocation(locationId, body.bankIds, principal);
+		return this.banks.linkLocation(locationId, body, principal);
 	}
 }

@@ -29,11 +29,11 @@ export function injectSearchTermQuery(id: () => string | undefined) {
 	}));
 }
 
-/** Storefront settings › Search. */
-export function injectStorefrontSearchSettingsQuery() {
+/** Store Front › Storefront settings, its three tabs in one reading. */
+export function injectStorefrontSettingsQuery() {
 	const service = inject(SearchTermService);
 	return injectQuery(() => ({
-		queryKey: ['storefront-settings', 'search'],
-		queryFn: () => firstValueFrom(service.getSearchSettings()),
+		queryKey: ['storefront-settings'],
+		queryFn: () => firstValueFrom(service.storefrontSettings()),
 	}));
 }

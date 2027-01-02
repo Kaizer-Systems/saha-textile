@@ -527,7 +527,7 @@ describe('exceptions', () => {
 		).rejects.toBeInstanceOf(BadRequestException);
 		const saved = await service.saveException(null, write, 'admin-1');
 		expect(saved).toMatchObject({ international: { kind: 'cantShip' }, updatedBy: 'admin-1' });
-		await service.saveException(saved.id, { ...write, note: 'Too heavy abroad' }, 'admin-1');
+		await service.saveException(saved.id, { ...write, note: 'Too heavy abroad' }, 'admin-1', saved.updatedAt);
 		expect((await service.listExceptions())[0]?.note).toBe('Too heavy abroad');
 		// The second answer to the save that made it.
 		expect(await service.exception(saved.id)).toMatchObject({ id: saved.id, note: 'Too heavy abroad' });

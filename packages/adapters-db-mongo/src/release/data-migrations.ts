@@ -96,6 +96,7 @@ import { stampLinesWithTheirRegistration } from '../migrations/line-registration
 import { keepOnlyWaitingStockAlerts } from '../migrations/stock-alerts-waiting-only';
 import { readCounterPhonesAsNumbers } from '../migrations/counter-phones-as-numbers';
 import { counterSalesSayPaid } from '../migrations/counter-sales-say-paid';
+import { listPhotosOfDrafts } from '../migrations/photos-of-product-drafts';
 import { putCategoryPlacesRight } from '../migrations/category-places';
 import { reportChallansInNoReturn } from '../migrations/challans-in-no-return';
 import { listAdvancesOffTheirEntries } from '../migrations/staff-advances-off-their-entries';
@@ -905,5 +906,12 @@ export const DATA_MIGRATIONS: readonly DataMigration[] = [
 			'Counter sales (31 Dec 2026): the order of a sale at the till said "paid 0" and its whole total as due, beside its status "Paid", because its summary was worked out without its payments. The till works it out with them now. This step puts the orders already stored right: paid is the total and nothing is due, wherever the payments that came in come to the total. A sale with a return or a refund had its summary worked out again from the payments and is left alone. One whose payments don’t come to its total is named for a person. No payment, invoice, voucher, stock or day changes. Safe to run twice: an order that says it is paid is left alone',
 		half: 'expand',
 		up: () => counterSalesSayPaid(),
+	},
+	{
+		id: '0159-photos-of-product-drafts',
+		description:
+			'Product drafts (2 Jan 2027): a draft keeps the form as it is, with the pictures of its variants in places no lookup could name, so Media said that such a photo is used nowhere, and it could go to the Trash and be deleted for good. A draft lists the photos it holds beside its form now, in the same save. This step writes the list for the drafts saved before. Nothing else of a draft changes, not even the day it was saved, and no photo is touched: one that lies in the Trash already stays there and is no longer deleted for good while a draft names it. Safe to run twice: a list that is right is left alone',
+		half: 'expand',
+		up: () => listPhotosOfDrafts(),
 	},
 ];

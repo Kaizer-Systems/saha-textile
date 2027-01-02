@@ -130,6 +130,10 @@ export const LocationWrite = Location.omit({ id: true, createdAt: true, updatedA
 });
 export type LocationWrite = z.infer<typeof LocationWrite>;
 
+/** `PUT /admin/locations/:id`: with the `updatedAt` of the location it was filled from. */
+export const LocationUpdate = LocationWrite.extend({ expectedUpdatedAt: IsoDateTime });
+export type LocationUpdate = z.infer<typeof LocationUpdate>;
+
 export const LocationActiveWrite = z.object({ active: z.boolean() });
 export type LocationActiveWrite = z.infer<typeof LocationActiveWrite>;
 
@@ -184,6 +188,15 @@ export const AdminUserLocationsWrite = z
 		message: 'place_marked_twice',
 	});
 export type AdminUserLocationsWrite = z.infer<typeof AdminUserLocationsWrite>;
+
+/**
+ * `PUT /admin/locations/users/:userId`: with the `updatedAt` of the person's locations the card was filled from, null
+ * for someone who had none yet. An invitation carries places without it: nobody has saved any for that person.
+ */
+export const AdminUserLocationsUpdate = AdminUserLocationsWrite.safeExtend({
+	expectedUpdatedAt: IsoDateTime.nullable(),
+});
+export type AdminUserLocationsUpdate = z.infer<typeof AdminUserLocationsUpdate>;
 
 /** The location chip (L2, L3): what the signed-in user is looking at and what they may pick. */
 export const LocationChip = z.object({

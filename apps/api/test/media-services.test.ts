@@ -39,6 +39,7 @@ const asset = (overrides: Record<string, unknown> = {}) =>
 		width: 300,
 		height: 400,
 		derivatives: [],
+		renditions: [],
 		visibility: 'public',
 		processing: { state: 'ready', attempts: 1, error: null, processedAt: null },
 		warnings: [],
@@ -823,7 +824,7 @@ describe('ReviewsService', () => {
 		const [thumb, original] = [derivative('review_thumb'), 'media/m2/original.jpg'];
 		const photo = asset({ id: 'm2', purpose: 'review', originalStorageKey: original, derivatives: [thumb] });
 		made.assets.findManyByIds.mockResolvedValue([photo]);
-		const files = { keys: [thumb.storageKey, original], urls: [`https://cdn.test/${thumb.storageKey}`] };
+		const files = { keys: [original, thumb.storageKey], urls: [`https://cdn.test/${thumb.storageKey}`] };
 		made.queue.enqueue.mockRejectedValueOnce(new Error('Redis is away'));
 		made.reviews.recomputeAggregate.mockImplementationOnce(async () => {
 			// Still in the step: written down, and the queue has not been asked.

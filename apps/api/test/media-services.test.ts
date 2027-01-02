@@ -784,6 +784,13 @@ describe('ReviewsService', () => {
 			response: { issues: [{ code: 'review_not_found' }] },
 		});
 		expect(vanished.reviews.recomputeAggregate).not.toHaveBeenCalled();
+		// Deleted between the two readings: there is nothing left of it to refuse, and no photo is touched.
+		const deleted = build({ moderated: null });
+		deleted.reviews.findById.mockResolvedValueOnce(review).mockResolvedValue(null);
+		await expect(deleted.service.moderate('a1', 'r1', { decision: 'reject' } as never)).rejects.toMatchObject({
+			response: { issues: [{ code: 'review_not_found' }] },
+		});
+		expect(deleted.assets.findManyByIds).toHaveBeenCalledExactlyOnceWith([]);
 	});
 });
 

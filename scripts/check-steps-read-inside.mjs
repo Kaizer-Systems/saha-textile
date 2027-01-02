@@ -10,12 +10,15 @@
  *
  * This check starts at every `withTransaction` of the API and follows the calls, through services, the core's ports and
  * the functions handed on, to the store methods of `packages/adapters-db-mongo`. It lists each place in a step that
- * calls a store method whose query carries no session, and each that sends two queries on the session at once:
+ * calls a store method whose query carries no session, each that sends two queries on the session at once, and each that
+ * hands over waiting work too early:
  *
  *   reads     the rows are read outside the step
  *   writes    the rows are saved outside the step, and again each time the step runs again
  *   together  a `Promise.all` or `allSettled` of which two parts, or each row of a list, ask with the step's session: it
  *             takes one operation at a time, and MongoDB promises nothing for two
+ *   sends     `WaitingMessages.send` runs in the step: what it asks for is under way before the step is saved, also when
+ *             the step is undone, and once more when the step runs again
  *
  * What to do about a finding: put the step on the store method's query, `.session(sessionFrom(context) ?? null)` on a
  * read and `{ session: sessionFrom(context) }` on a write (`sessionFrom` finds the running step by itself when no context
@@ -27,7 +30,7 @@
  * A place where it is right as it is stands in `scripts/reads-outside-steps.json` with its reason: `everywhere` for facts
  * no step decides against somebody else (who is asking, a setting, the company's details), `places` for a store method
  * that may be called outside the step only where it is named, `together` for a place whose parts never meet on the
- * session. An entry that nothing matches any more fails too.
+ * session. An entry that nothing matches any more fails too. For work handed over in a step there is no reason.
  *
  *   pnpm check:steps-read-inside                    exits 1 on a finding the list doesn't hold (in `pnpm lint`)
  *   node scripts/check-steps-read-inside.mjs --all  every place found, listed or not, as JSON
@@ -40,6 +43,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { each, isFunction, placeOf, readCode, ROOT, STORE, ts } from './code-calls.mjs';
+import { SEND } from './kept-rows.mjs';
 
 export const LIST = 'scripts/reads-outside-steps.json';
 
@@ -186,6 +190,19 @@ export function placesOutside(root = ROOT) {
 			}
 		});
 
+	for (const fn of inside.keys())
+		each(fn.body, (call) => {
+			if (!ts.isCallExpression(call) || !targets.get(call).some((target) => placeOf(target) === SEND)) return;
+			const by = placeOf(call);
+			found.set(`sends ${by}`, {
+				kind: 'sends',
+				store: SEND,
+				by,
+				at: `${fileOf(call)}:${lineOf(call)}`,
+				way: wayTo(fn),
+			});
+		});
+
 	// Each function that asks with the step's session, itself or through what it calls, with the query it reaches first.
 	const joins = new Map();
 	const upwards = [...carried].map((call) => [call, placeOf(call)]);
@@ -235,6 +252,7 @@ export function placesOutside(root = ROOT) {
 export function compare(places, { everywhere = [], places: named = [], together = [] }) {
 	const used = new Set();
 	const listed = ({ kind, store, by }) => {
+		if (kind === 'sends') return false;
 		if (kind === 'together') {
 			used.add(`together|${by}`);
 			return together.some((entry) => entry.in.includes(by));
@@ -268,6 +286,8 @@ const SAYS = {
 		`${place.by} saves with ${place.store} outside the step it runs in: it stays when the step is undone, and is saved again when the step runs again.`,
 	together: (place) =>
 		`${place.by} asks for ${place.store} side by side in a step, whose session takes one at a time.`,
+	sends: (place) =>
+		`${place.by} hands over waiting work (${place.store}) inside a step: it is under way before the step is saved, also when the step is undone. Call it after the step.`,
 };
 
 /** The words for a finding. */

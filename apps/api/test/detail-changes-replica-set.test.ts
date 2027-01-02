@@ -165,7 +165,8 @@ describe.skipIf(!canRun())('a detail that papers carry', { timeout: 60_000 }, ()
 		const issuedAt = '2026-12-01T06:00:00.000Z';
 		const printing = meanwhile(papers(), 'notHandedOut', 'before', () => printed('INV-2', issuedAt));
 		expect(await refusal(saveName(NEW, slip))).toBe('detail_paper_handed_out');
-		expect(printing.calls()).toBe(1);
+		// The print wrote the row the slip was about to write, so the database ran the step once more, which saw it.
+		expect(printing.calls()).toBe(2);
 		expect((await company().profile()).names).toBeUndefined();
 		// The other one hasn't been printed yet.
 		await saveName(NEW, { ...slip, putRight: ['taxInvoice:INV-1'] });

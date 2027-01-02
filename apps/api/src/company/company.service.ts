@@ -559,26 +559,28 @@ export class CompanyService implements OnModuleInit {
 			await checkDay(this.dates, field, value, undefined, { now, ...how });
 		// F1: the company's own record keeps an edit log, as the books do (8 years).
 		const present = before ?? (await this.profile());
-		const names = async (context?: TransactionContext) => {
-			if (!this.details) return null;
-			// An older form is refused before anything is asked about papers: the answer could not be saved.
+		const sameCopy = async (context?: TransactionContext) => {
 			if (((await this.repository.getProfile(context))?.updatedAt ?? null) !== expectedUpdatedAt)
 				throw new ConflictException(accountsRefusal('company_profile_changed'));
-			return this.details.keep(
-				{
-					subject: { kind: 'company', id: 'company' },
-					rows: before?.names,
-					present: companyNames(present),
-					next: companyNames(next),
-					madeAt: present.updatedAt ?? at,
-					change,
-					by: actorId,
-					now,
-				},
-				context,
-			);
 		};
-		return this.saveWithStart('company.profile.save', before, next, expectedUpdatedAt, actorId, names);
+		return this.saveWithStart('company.profile.save', before, next, expectedUpdatedAt, actorId, async (context) =>
+			this.details
+				? this.details.keep(
+						{
+							subject: { kind: 'company', id: 'company' },
+							rows: before?.names,
+							present: companyNames(present),
+							next: companyNames(next),
+							madeAt: present.updatedAt ?? at,
+							change,
+							by: actorId,
+							now,
+							sameCopy,
+						},
+						context,
+					)
+				: null,
+		);
 	}
 
 	/** The names and the PAN over time, each change with who wrote it down and when. */
@@ -703,13 +705,17 @@ export class CompanyService implements OnModuleInit {
 		let saved = next;
 		await this.step(async (context) => {
 			const subject = { kind: 'registration' as const, id: next.id };
-			// Saved by somebody since it was read above: said before anything is asked about papers.
-			const stored = existing && (await this.repository.getRegistration(existing.id, context));
-			if (stored?.updatedAt !== existing?.updatedAt)
-				throw new ConflictException(accountsRefusal('gst_registration_changed'));
+			// Saved by somebody since it was read above: said before anything is said or asked about papers.
+			const sameRegistration = async () => {
+				const stored = await this.repository.getRegistration(next.id, context);
+				if (stored?.updatedAt !== existing?.updatedAt)
+					throw new ConflictException(accountsRefusal('gst_registration_changed'));
+			};
 			// Another GSTIN is another registration: what was issued under this one stays found by it.
-			if (existing && existing.gstin !== next.gstin && (await this.details?.onPapers(subject, context)))
+			if (existing && existing.gstin !== next.gstin && (await this.details?.onPapers(subject, context))) {
+				await sameRegistration();
 				throw new ConflictException(accountsRefusal('gst_registration_gstin_on_papers'));
+			}
 			const names =
 				existing && this.details
 					? await this.details.keep(
@@ -722,6 +728,7 @@ export class CompanyService implements OnModuleInit {
 								change: write.change,
 								by: actorId,
 								now: at,
+								sameCopy: sameRegistration,
 							},
 							context,
 						)

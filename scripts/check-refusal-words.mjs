@@ -551,7 +551,7 @@ export const SCREENS = [
 	{ file: 'company/company.service.ts', by: ['saveAssetFirstMonth'], prefix: 'assets_problem_' },
 	{
 		file: 'company/company.service.ts',
-		by: ['saveRegistration'],
+		by: ['sameRegistration', 'saveRegistration'],
 		prefix: 'co_problem_',
 		listed: [`${ADMIN}/features/setting/company/gst-registrations.ts`, 'REGISTRATION_REFUSALS'],
 	},

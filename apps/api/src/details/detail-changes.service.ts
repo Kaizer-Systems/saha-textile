@@ -90,6 +90,12 @@ export interface DetailSave<Row extends DetailRow> {
 	change: DetailChange | null | undefined;
 	by: string | null;
 	now: Date;
+	/**
+	 * Refuses a form filled from an older copy, before anything is asked: its answer could not be saved. It is called once
+	 * the papers were looked up, never before: a step sees the database as it stood at the step's first read, and a paper
+	 * issued while the form is being saved must still be seen.
+	 */
+	sameCopy?: (context?: TransactionContext) => Promise<void>;
 }
 
 /** A save of a business or of a supplier: one record, whichever form saves it. */
@@ -177,6 +183,7 @@ export class DetailChangesService {
 			return { rows: rows?.length ? [...rows] : undefined, shown: next, diffs: [], said: {} };
 		const of = await this.papersOf(subject, context);
 		const issued = await this.papers.carried(of, null, context);
+		await save.sameCopy?.(context);
 		const change = save.change ?? null;
 		if (change) await this.check(of, issued, { ...save, change }, context);
 		else if (issued || (of.kind === 'party' && (await this.work.any(of.id, context))))

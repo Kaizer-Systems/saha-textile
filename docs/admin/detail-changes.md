@@ -71,7 +71,7 @@ Whoever may edit the record answers the window. An Administrator and a written r
 
 ### What one save writes
 
-One step writes the record with its new row, the ticked orders and drafts, and the line of the edit log: each detail from what to what, the kind of change, the day, the reason, and the numbers of the orders that took it, that kept the old one and that are to be sent again. The papers are counted again inside that step, so a paper handed out while the window was open is refused (`detail_paper_handed_out`) instead of changed. A form made from an older copy is refused before anything is written, and no row comes of it.
+One step writes the record with its new row, the ticked orders and drafts, and the line of the edit log: each detail from what to what, the kind of change, the day, the reason, and the numbers of the orders that took it, that kept the old one and that are to be sent again. The papers are counted again inside that step, so a paper handed out while the window was open is refused (`detail_paper_handed_out`) instead of changed. A form made from an older copy is refused before the question is asked and before anything is written, and no row comes of it. The step looks for the papers first and compares the copy after it: a step sees the database as it stood at its first read, so a first paper issued while the form is being saved is still found.
 
 A change for a day to come can be taken back until that day, with **Undo** on **Settings › Company** (`POST /admin/company/names/:rowId/undo`). Once its day has come papers may carry it, so it can't be undone (`detail_has_begun`); the right name is then saved as another change.
 

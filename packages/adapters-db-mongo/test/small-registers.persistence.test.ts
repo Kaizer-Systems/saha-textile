@@ -129,6 +129,12 @@ describe.skipIf(!hasMongoEnv())('queues and registers (integration, rs0)', () =>
 			});
 		});
 
+		it('gives the names of the files that go as they were written down', async () => {
+			const files = { keys: ['media/med_1/$a.webp'], urls: ['https://cdn.example.test/media/med_1/a.webp'] };
+			await keep(message('m1', { kind: 'media_job', files }), { ...times, holdMs: 0 });
+			expect(await messages.claimNext(['media_job'], MINUTE)).toMatchObject({ id: 'm1', files });
+		});
+
 		it('gives the one that waited longest to one asker, of the kinds asked for and still in time', async () => {
 			const row = (id: string, held: number, by: number, kind = 'order'): Doc => ({
 				_id: id,

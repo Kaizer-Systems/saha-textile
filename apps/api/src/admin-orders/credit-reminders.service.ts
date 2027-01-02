@@ -23,6 +23,8 @@ import {
 	type NotificationTemplateRepository,
 	type NotificationVariable,
 	type OrderMoney,
+	type OrderNoticeChannel,
+	orderNoticeKey,
 	type OrderSettingsRepository,
 	type PaymentRequestRepository,
 	type ReminderDue,
@@ -47,7 +49,7 @@ import {
 } from '../infra/tokens';
 import { type WaitingMessageOutcome, WaitingMessages } from '../infra/waiting-messages';
 import { InvoicePdfService } from '../invoicing/invoice-pdf.service';
-import { noticeMoney } from './order-notices.service';
+import { noticeMoney, noticeWaitingId } from './order-notices.service';
 import { payLinkToSend, PayLinks } from './pay-links';
 
 /** The reminder's message: its template, and the row that switches it in Settings › Communications. */
@@ -108,10 +110,10 @@ const isStop = (status: string): status is NotificationStop => Object.hasOwn(STO
  * Communications (`tax_invoice` and `payment_reminder`, both on from the start: owner, 25 Dec 2026). Right with two copies,
  * a double press and a retry: the message is first claimed on the invoice by one guarded write (`claimReminder`: one
  * message per key and one a day for an invoice), and only the caller that got the claim sends; the send itself carries
- * the same key and day (`idempotencyKey`), so the outbox keeps one message. A message that did not go gives the claim
- * back, whatever stopped it: a server that stops in between leaves the claim on the waiting list, and another one gives
- * it back (`settleLeft`). While the message is switched off nothing is claimed, so switching it on later still
- * sends the reminder whose days it is in.
+ * the same key and day (`orderNoticeKey`, as every message of an order), so the outbox keeps one message. A message
+ * that did not go gives the claim back, whatever stopped it: a server that stops in between leaves the claim on the
+ * waiting list, and another one gives it back (`settleLeft`). While the message is switched off nothing is claimed, so
+ * switching it on later still sends the reminder whose days it is in.
  */
 @Injectable()
 export class CreditRemindersService {
@@ -254,7 +256,7 @@ export class CreditRemindersService {
 	 * held, so a second press works nothing out.
 	 */
 	private async sendClaimed(
-		kind: NotificationKind,
+		kind: NotificationKind & { channel: OrderNoticeChannel },
 		order: Order,
 		invoice: TaxInvoice,
 		message: InvoiceReminder & { to: string; sentOn: string },
@@ -262,10 +264,13 @@ export class CreditRemindersService {
 		variables: () => Promise<Record<string, NotificationVariable>>,
 	): Promise<InvoiceSendOutcome> {
 		const { key, sentOn } = message;
-		const id = `invoice:${invoice.id}:${kind.templateKey}:${key}:${sentOn}`;
+		const place = `${invoice.id}:${key}:${sentOn}`;
+		const id = noticeWaitingId(order.id, kind.templateKey, place);
+		const sentAs = orderNoticeKey(order.id, { channel: kind.channel, template: kind.templateKey, place });
 		const claimed = await this.transactions.withTransaction(async (context) => {
 			if (!(await this.invoices.claimReminder(invoice.id, message, context))) return false;
-			await this.waiting.keep({ id, kind: 'invoice', recordId: invoice.id, about: { key, sentOn } }, context);
+			const about = { key, sentOn, sentAs };
+			await this.waiting.keep({ id, kind: 'invoice', recordId: invoice.id, about }, context);
 			return true;
 		});
 		if (!claimed) return 'already_sent';
@@ -276,7 +281,7 @@ export class CreditRemindersService {
 				destination: message.to,
 				variables: await variables(),
 				...(order.userId ? { userId: order.userId } : {}),
-				idempotencyKey: id,
+				idempotencyKey: sentAs,
 				attachments: [file],
 			});
 			outcome = await this.outcomeOf(kind, result.status);
@@ -293,8 +298,9 @@ export class CreditRemindersService {
 	 * given back, so the invoice says again that it was not sent, a reminder goes with the next round, and the button
 	 * sends it at once. Nothing is sent from here: what is due and the sending hours are the round's to look at again.
 	 */
-	private async settleLeft({ id, recordId, about }: WaitingMessage): Promise<WaitingMessageOutcome> {
-		const { [id]: status } = await this.outcomes.statusesOf([id]);
+	private async settleLeft({ recordId, about }: WaitingMessage): Promise<WaitingMessageOutcome> {
+		const sentAs = String(about['sentAs']);
+		const { [sentAs]: status } = await this.outcomes.statusesOf([sentAs]);
 		if (!status || messageWent(status) !== 'sent')
 			await this.invoices.releaseReminder(recordId, {
 				key: String(about['key']),

@@ -19,7 +19,7 @@ import { waitingMessagesInMemory } from './waiting-messages-copy';
 export interface Mailed {
 	template: string;
 	invoice: string;
-	/** The invoice's id, the message's key and its India day, as the send key carries them. */
+	/** The send key: the order's id, the template, and the invoice's id with the message's key and its India day. */
 	key: string;
 }
 

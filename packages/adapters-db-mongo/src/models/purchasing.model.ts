@@ -209,6 +209,7 @@ const SupplierPaymentSchema = new Schema<AggregateDoc>(
 		amountINR: { type: Number, required: true },
 		paidOn: { type: String, required: true },
 		mode: { type: String },
+		proofAssetId: { type: String },
 		reversedAt: { type: String, default: null },
 	},
 	{ ...loose, collection: COLLECTION_NAMES.SupplierPayment },

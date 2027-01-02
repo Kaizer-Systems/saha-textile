@@ -109,7 +109,6 @@ const NOT_A_PLACE: Readonly<Record<string, readonly string[]>> = {
 		'StoreLocationWrite.photoAssetIds',
 		'ShopEventWrite.popupAssetIds',
 		'ShopEventCreate.popupAssetIds',
-		'ShopEventUpdate.popupAssetIds',
 		'SetOffSettingWrite.mediaId',
 		'SetOffWrite.basis.mediaId',
 		'ManualPaymentWrite.proofMediaId',
@@ -141,6 +140,7 @@ const NOT_A_PLACE: Readonly<Record<string, readonly string[]>> = {
 		'LayoutProblemView.assetId',
 		'WordsMapBand.assetId',
 		'AdminSearchTermProduct.image',
+		'AdminCartLine.imageAssetId',
 		'VoucherDetail.attachmentLinks.assetId',
 		'AttachmentLink.assetId',
 		'PettyList.items.billMediaId',
@@ -264,9 +264,17 @@ describe('media owner registry', () => {
 				if (!registered.has(place) && !stands(`${name}.${field.path}`)) missing.push(`${name}.${field.path}`);
 			}
 		}
+		/** `…Update` is its `…Write` with the copy it was filled from: the same fields, so what is said of the one holds. */
+		const writes = new Map(CONTRACTS);
+		const asItsWrite = (name: string, path: string): boolean => {
+			const [update, write] = [name, name.replace(/Update$/, 'Write')].map(
+				(one) => (writes.get(one) as { shape?: Record<string, unknown> } | undefined)?.shape?.[path],
+			);
+			return name.endsWith('Update') && !!write && update === write;
+		};
 		for (const [name, contract] of CONTRACTS)
 			for (const field of photoFields(contract)) {
-				if (!sayFor(field)) continue;
+				if (!sayFor(field) || asItsWrite(name, field.path)) continue;
 				const own = names.get(field.declaredIn);
 				const said = own ? `${own}.${field.path.split('.').at(-1) as string}` : `${name}.${field.path}`;
 				if (!stands(said)) missing.push(said);

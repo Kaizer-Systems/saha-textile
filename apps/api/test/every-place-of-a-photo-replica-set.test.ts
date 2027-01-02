@@ -108,7 +108,7 @@ describe.skipIf(!canRun())('a file any record names stays (rs0)', { timeout: 60_
 
 	it('the Unused view and Clean up offer none of them', async () => {
 		const unused = await library.browse(ACTOR, MediaBrowseQuery.parse({ used: 'out' }));
-		expect(unused.items.map((row) => row.id)).toEqual([]);
+		expect(unused.files.map((row) => row.id)).toEqual([]);
 		for (const list of ['unused', 'largest'] as const) {
 			const offered = await library.cleanUp(ACTOR, MediaCleanUpQuery.parse({ list }));
 			expect(offered.counts).toMatchObject({ unused: 0, largest: 0 });

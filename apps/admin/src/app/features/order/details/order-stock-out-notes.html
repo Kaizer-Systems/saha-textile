@@ -85,7 +85,7 @@
 				<button
 					type="button"
 					class="btn btn-theme btn-sm"
-					[disabled]="saving() || busy() === 'close:' + note.id"
+					[disabled]="saving() || !!busy()"
 					(click)="close(note)"
 				>
 					{{ 'sn_close_note' | transloco }}
@@ -94,7 +94,7 @@
 				<button
 					type="button"
 					class="btn btn-theme btn-sm"
-					[disabled]="!note.ready || saving() || invoicesOff()"
+					[disabled]="!note.ready || saving() || !!busy() || invoicesOff()"
 					(click)="makeInvoice.emit(note)"
 				>
 					{{ 'sn_make_invoice' | transloco }}

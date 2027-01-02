@@ -735,7 +735,7 @@
 							</label>
 							<div class="d-flex gap-2">
 								<select2
-									class="custom-select keep-case"
+									class="custom-select keep-case w-100"
 									id="pr_leave_valid"
 									ariaLabelledby="pr_leave_valid_label"
 									[value]="r.validity.kind"
@@ -1398,7 +1398,7 @@
 													/>
 													<span>{{ 'pn_such_days' | transloco }}</span>
 													<select2
-														class="custom-select keep-case"
+														class="custom-select min-w-cls keep-case"
 														[id]="'pr_pn_window_' + i + '_' + j"
 														[title]="'pn_window' | transloco"
 														[value]="step.window.kind"
@@ -1424,7 +1424,7 @@
 													}
 													<span>{{ 'pn_then' | transloco }}</span>
 													<select2
-														class="custom-select keep-case"
+														class="custom-select min-w-cls keep-case"
 														[id]="'pr_pn_action_' + i + '_' + j"
 														[title]="'pn_then' | transloco"
 														[value]="step.action.kind"
@@ -1517,7 +1517,7 @@
 												@for (c of rule.when; track $index; let k = $index) {
 												<div class="d-flex mb-2 flex-wrap gap-2">
 													<select2
-														class="custom-select keep-case"
+														class="custom-select min-w-cls keep-case"
 														[id]="'pr_pn_cond_field_' + i + '_' + k"
 														[title]="'pn_and' | transloco"
 														[value]="c.field"

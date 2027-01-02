@@ -36,17 +36,23 @@ shown = matching(chip);
 	</button>
 	<div ngbDropdownMenu>
 		@if (shown.searched) {
-		<div class="px-2 pb-2">
-			<input
-				#find
-				type="search"
-				class="form-control form-control-sm"
-				autocomplete="off"
-				[placeholder]="'location_search' | transloco"
-				[attr.aria-label]="'location_search' | transloco"
-				[value]="words()"
-				(input)="words.set(find.value)"
-			/>
+		<div class="p-2">
+			<div class="fm-search">
+				<i
+					class="ri-search-line"
+					aria-hidden="true"
+				></i>
+				<input
+					#find
+					type="search"
+					class="form-control form-control-sm"
+					autocomplete="off"
+					[placeholder]="'location_search' | transloco"
+					[attr.aria-label]="'location_search' | transloco"
+					[value]="words()"
+					(input)="words.set(find.value)"
+				/>
+			</div>
 		</div>
 		}
 		<!-- "All my locations" (every location, for someone who has each): the pill only narrows what the lists show. -->
@@ -130,7 +136,7 @@ shown = matching(chip);
 		</div>
 		@if (shown.searched) {
 		<hr class="my-1" />
-		<p class="small mb-0 px-3">{{ 'location_count_hint' | transloco: { n: shown.total } }}</p>
+		<p class="small mb-0 px-3 pb-1 text-nowrap">{{ 'location_count_hint' | transloco: { n: shown.total } }}</p>
 		}
 	</div>
 </div>

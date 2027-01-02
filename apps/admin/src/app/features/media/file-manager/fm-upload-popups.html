@@ -816,17 +816,23 @@
 				ngbDropdownMenu
 				class="fm-profile-menu"
 			>
-				<div class="px-3 pb-2">
-					<input
-						#profileFind
-						type="search"
-						class="form-control form-control-sm"
-						autocomplete="off"
-						[placeholder]="'fm_search_profiles' | transloco"
-						[attr.aria-label]="'fm_search_profiles' | transloco"
-						[value]="profileWords()"
-						(input)="profileWords.set(profileFind.value)"
-					/>
+				<div class="px-3 py-2">
+					<div class="fm-search">
+						<i
+							class="ri-search-line"
+							aria-hidden="true"
+						></i>
+						<input
+							#profileFind
+							type="search"
+							class="form-control form-control-sm"
+							autocomplete="off"
+							[placeholder]="'fm_search_profiles' | transloco"
+							[attr.aria-label]="'fm_search_profiles' | transloco"
+							[value]="profileWords()"
+							(input)="profileWords.set(profileFind.value)"
+						/>
+					</div>
 				</div>
 				<div
 					class="overflow-auto"
@@ -860,7 +866,7 @@
 					<p class="mb-0 px-3 py-1">{{ 'no_data_found' | transloco }}</p>
 					}
 				</div>
-				<p class="small border-top mb-0 px-3 pt-2 text-center">
+				<p class="small border-top mb-0 px-3 py-2 text-center">
 					{{ 'fm_profiles_foot' | plural: flow.profiles().length : { chosen: labels.length } }}
 				</p>
 			</div>

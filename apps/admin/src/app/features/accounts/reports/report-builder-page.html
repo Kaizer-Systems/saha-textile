@@ -145,7 +145,7 @@
 					<div class="d-flex align-items-center mb-2 flex-wrap gap-2">
 						<span>{{ 'report_keep_rows' | transloco }}</span>
 						<select2
-							class="custom-select keep-case"
+							class="custom-select min-w-cls keep-case"
 							id="report_match"
 							[title]="'report_keep_rows' | transloco"
 							[value]="match()"
@@ -176,7 +176,7 @@
 							}
 						</select2>
 						<select2
-							class="custom-select keep-case"
+							class="custom-select min-w-cls keep-case"
 							[title]="'report_filter_op' | transloco"
 							[value]="f.op"
 							(update)="setFilter(i, { op: $any($event.value) })"
@@ -231,7 +231,7 @@
 					>
 						<div class="d-flex align-items-center mb-2 flex-wrap gap-2">
 							<select2
-								class="custom-select keep-case"
+								class="custom-select min-w-cls keep-case"
 								[title]="'report_group' | transloco"
 								[value]="g.match"
 								(update)="setGroupMatch(gi, $any($event.value))"
@@ -269,7 +269,7 @@
 								}
 							</select2>
 							<select2
-								class="custom-select keep-case"
+								class="custom-select min-w-cls keep-case"
 								[title]="'report_filter_op' | transloco"
 								[value]="f.op"
 								(update)="setGroupFilter(gi, i, { op: $any($event.value) })"
@@ -444,7 +444,7 @@
 									{{ label(c) }}
 								</label>
 								<select2
-									class="custom-select keep-case"
+									class="custom-select keep-case w-50"
 									[id]="'report_agg_' + c"
 									[ariaLabelledby]="'report_agg_' + c + '_label'"
 									[value]="shownAggregate(c)"
@@ -485,7 +485,7 @@
 							<span class="form-label-title d-block mt-2">{{ 'report_sort' | transloco }}</span>
 							<div class="d-flex gap-2">
 								<select2
-									class="custom-select keep-case"
+									class="custom-select keep-case w-100"
 									[title]="'report_sort' | transloco"
 									[value]="sort()?.field ?? ''"
 									(update)="setSort($any($event.value), sort()?.direction ?? 'desc')"
@@ -502,7 +502,7 @@
 									}
 								</select2>
 								<select2
-									class="custom-select keep-case"
+									class="custom-select keep-case w-100"
 									[title]="'report_sort_direction' | transloco"
 									[value]="sort()?.direction ?? 'desc'"
 									[disabled]="!sort()"

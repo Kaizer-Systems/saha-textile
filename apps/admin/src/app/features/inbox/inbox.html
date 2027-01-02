@@ -161,7 +161,7 @@
 					<span>{{ 'inbox_search_size' | transloco }}</span>
 					<div class="d-flex gap-2">
 						<select2
-							class="custom-select keep-case"
+							class="custom-select keep-case w-100"
 							id="inbox_search_size_op"
 							[title]="'inbox_search_size' | transloco"
 							[value]="f.sizeOp"
@@ -186,7 +186,7 @@
 							(input)="setSearchField('size', $any($event.target).value)"
 						/>
 						<select2
-							class="custom-select keep-case inbox-unit"
+							class="custom-select keep-case inbox-unit w-100"
 							id="inbox_search_size_unit"
 							[title]="'inbox_search_size' | transloco"
 							[value]="f.sizeUnit"

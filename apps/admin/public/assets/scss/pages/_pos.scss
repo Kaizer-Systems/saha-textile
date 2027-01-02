@@ -1277,6 +1277,7 @@ app-order-buyer-card {
 		height: 29px !important;
 		line-height: 29px !important;
 		padding: 0 !important;
+		margin: 0 !important; // the room for the × and the arrow is in the line below
 
 		> span:first-child {
 			display: block !important;

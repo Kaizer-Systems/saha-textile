@@ -41,6 +41,10 @@ import { hasMongoEnv, runPrefix } from './mongo-test-env';
  */
 const GB = 1024 ** 3;
 
+it('doesn’t know how full the disk is without a connection', async () => {
+	expect(await new MongoDatabaseRoom().room()).toBeNull();
+});
+
 describe.skipIf(!hasMongoEnv())('files brought in (integration, rs0)', { timeout: 240_000 }, () => {
 	const run = runPrefix('imp');
 	const imports = new MongoFileImportRepository();
@@ -514,6 +518,9 @@ describe.skipIf(!hasMongoEnv())('files brought in (integration, rs0)', { timeout
 			expect((await imports.nextForWork(at(2)))?.id).toBe(file.id);
 			await imports.change(file.id, { state: 'given_up', run: file.run }, { tidied: true });
 			expect((await imports.nextForWork(at(2)))?.id).not.toBe(file.id);
+			// In this test database every import is this file's own, and those before have ended.
+			await FileImportModel.updateMany({ tidied: false }, { tidied: true });
+			expect(await imports.nextForWork(at(2))).toBeNull();
 		});
 
 		it('tells a person of their own that wait, stopped or ended, and of every one that waits for room', async () => {

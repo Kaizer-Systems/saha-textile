@@ -121,6 +121,7 @@ function build(parts: Parts = {}) {
 		}),
 		remove: vi.fn(async () => undefined),
 	};
+	const record = vi.fn(async (_entry: unknown) => undefined);
 	const support = {
 		today: () => TODAY,
 		settings: async () => ({
@@ -128,12 +129,17 @@ function build(parts: Parts = {}) {
 			defaultDeliverTo: '',
 			...parts.settings,
 		}),
-		record: vi.fn(async () => undefined),
+		record,
 		nameOf: async () => 'Rina',
 		guardStale: async <T>(work: () => Promise<T>) => work(),
 		// An order's number is taken in the transaction that saves it.
 		inTransaction: async <T>(work: (context: unknown) => Promise<T>) => work({ session: 'tx' }),
 		adding: async <T>(_kind: string, work: (context: unknown) => Promise<T>) => work({ session: 'tx' }),
+		savedWithLine: async (step: (context: unknown) => Promise<number>, entry: unknown) => {
+			const version = await step({ session: 'tx' });
+			await record(entry);
+			return version;
+		},
 		shopDetails: async () => ({ legalName: 'Saha Textile', gstin: null, address: 'Kolkata' }),
 		activity: vi.fn(async () => [{ id: 'a1' }]),
 	};

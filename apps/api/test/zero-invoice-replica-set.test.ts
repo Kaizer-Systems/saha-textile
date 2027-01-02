@@ -9,6 +9,8 @@ import {
 	LocationModel,
 	LocationStockModel,
 	MongoAdminOrderRepository,
+	MongoCompanyRepository,
+	MongoGstReturnRepository,
 	MongoProductRepository,
 	MongoProductVariantRepository,
 	MongoShippingRuleRepository,
@@ -16,6 +18,7 @@ import {
 import {
 	CheckoutRequest,
 	CouponWrite,
+	GstReturnFiling,
 	GstReturnPrepare,
 	MoneyLandingWrite,
 	type Order,
@@ -24,12 +27,13 @@ import {
 	ProductVariant,
 	PromotionalGiftCardWrite,
 	ShippingSettings,
+	ShipsFromWrite,
 	StatusChangeWrite,
 	StockOutRowWrite,
 	type TaxInvoice,
 } from '@saha-textile/contracts';
-import { addDays, istDay } from '@saha-textile/core-domain';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { addDays, financialYearOfDay, financialYearSpan, istDay, monthEnd } from '@saha-textile/core-domain';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { AdminOrdersService } from '../src/admin-orders/admin-orders.service';
 import { CartLinesService } from '../src/cart/cart-lines.service';
@@ -38,14 +42,16 @@ import { GiftCardsService } from '../src/gift-cards/gift-cards.service';
 import { GstReturnsService } from '../src/gst/gst-returns.service';
 import { InvoicesService } from '../src/invoicing/invoices.service';
 import { MoneyLandingService } from '../src/ledger/money-landing';
+import { YearCloseService } from '../src/ledger/year-close';
 import { CouponsService } from '../src/orders-setup/coupons.service';
 import { OpeningStockService } from '../src/purchasing/opening-stock.service';
 import { CustomerMoneyService } from '../src/reports/customer-money.service';
+import { OrderShipsFromService } from '../src/routing/order-ships-from.service';
 import { ShopCheckoutService } from '../src/shop-checkout/shop-checkout.service';
 import { NoteInvoiceService } from '../src/stock-out-notes/note-invoice.service';
 import { StockOutNotesService } from '../src/stock-out-notes/stock-out-notes.service';
 import { WalletService } from '../src/wallet/wallet.service';
-import { bootOn, canRun, gstin, key, owner, OWNER_ID, service, shutDown } from './accuracy/boot';
+import { bootOn, canRun, gstin, key, owner, OWNER_ID, rs, service, shutDown } from './accuracy/boot';
 import { buy } from './accuracy/buying';
 import { addPlace } from './accuracy/moving';
 import { oneStore, supplierOf } from './accuracy/one-store';
@@ -55,7 +61,7 @@ import { payAsShown } from './pay-as-shown';
  * Goods a coupon or promotional gift card money pays in full, on the whole API and a real replica set, from the shop's
  * bag to the parcel leaving: the tax invoice is for ₹0, its entry holds only what really moves (the goods' cost, the
  * delivery when it is paid), and without anything to move there is no entry. What reads the invoices and the books
- * afterwards finds nothing missing.
+ * afterwards finds nothing missing, the year's closing included.
  *
  *   RUN_DB_IT=1 with a MONGODB_URI, then pnpm --filter @saha-textile/api exec vitest run test/zero-invoice-replica-set.test.ts
  */
@@ -65,6 +71,8 @@ const ACTOR = { id: OWNER_ID, name: 'Owner' } as never;
 const PRICE = { p_saree: 2_000, p_shawl: 1_500, p_blouse: 1_200 } as const;
 type Goods = keyof typeof PRICE;
 const TODAY = istDay(new Date());
+/** The financial year the cases fall in, whichever day they run on: the books start with it. */
+const YEAR = financialYearOfDay(TODAY, 4);
 const shopper = { userId: 'cus_1', sessionId: 's', audience: 'storefront', role: null, permissions: [] } as never;
 const address = {
 	fullName: 'Amelia Shaw',
@@ -81,6 +89,8 @@ describe.skipIf(!canRun())('goods a discount pays in full', { timeout: 120_000 }
 	let app: NestFastifyApplication;
 	let store = '';
 	let barasat = '';
+	/** The tax invoice with nothing to post. */
+	let noEntry: TaxInvoice;
 	const at = <T>(type: abstract new (...args: never[]) => T): T => service(app, type);
 	const stored = async (id: string) => (await new MongoAdminOrderRepository().findById(id)) as Order;
 	const onHand = async (goods: Goods, place: string) =>
@@ -103,7 +113,7 @@ describe.skipIf(!canRun())('goods a discount pays in full', { timeout: 120_000 }
 		process.env.GEO_DATA_DIR = resolve(__dirname, '../../../e2e/fixtures/geo');
 		app = await bootOn(DATABASE);
 		for (const step of ['0008', '0013']) await DATA_MIGRATIONS.find((row) => row.id.startsWith(step))?.up();
-		const shop = await oneStore(app, '2026-04-01');
+		const shop = await oneStore(app, YEAR.from);
 		store = shop.storeId;
 		barasat = await addPlace(app, 'Barasat warehouse', 'BAR');
 		// Both ship what the website sells, so an order can go from two places.
@@ -189,6 +199,7 @@ describe.skipIf(!canRun())('goods a discount pays in full', { timeout: 120_000 }
 		);
 	}, 240_000);
 	afterAll(async () => {
+		vi.useRealTimers();
 		if (app) await getMongoose().connection.dropDatabase();
 		await shutDown(app);
 	});
@@ -295,10 +306,17 @@ describe.skipIf(!canRun())('goods a discount pays in full', { timeout: 120_000 }
 
 	it('leaves without an entry when the cost of its goods is not known', async () => {
 		const order = await bought(['p_blouse'], { couponCodes: ['ALLOFIT'] });
-		const invoice = only(await leaves(order));
-		expect(invoice).toMatchObject({ totalINR: 0, voucherId: null });
-		expect(invoice.number).toMatch(/\d+$/);
-		expect(await entry(invoice)).toBeNull();
+		// No stock says where a made-to-order piece goes from, so staff give its order a place.
+		expect(order.shipsFromLocationId ?? null).toBeNull();
+		await at(OrderShipsFromService).assign(
+			order.id,
+			ShipsFromWrite.parse({ locationId: store, revision: order.revision }),
+			owner,
+		);
+		noEntry = only(await leaves(order));
+		expect(noEntry).toMatchObject({ totalINR: 0, voucherId: null });
+		expect(noEntry.number).toMatch(/\d+$/);
+		expect(await entry(noEntry)).toBeNull();
 	});
 
 	it('leaves when promotional gift card money covers the goods, the delivery free or paid', async () => {
@@ -367,5 +385,58 @@ describe.skipIf(!canRun())('goods a discount pays in full', { timeout: 120_000 }
 		});
 		const { totals } = await at(CustomerMoneyService).report(owner);
 		expect(totals).toMatchObject({ paidNotInvoiced: 0, held: 0 });
+	});
+
+	it('stands in a month filed and a year closed, and both read as they did before', async () => {
+		vi.useFakeTimers({ toFake: ['Date'] });
+		vi.setSystemTime(new Date(`${addDays(YEAR.to, 20)}T06:00:00.000Z`));
+		const month = TODAY.slice(0, 7);
+		const filed = new MongoGstReturnRepository();
+		const file = (returnType: 'GSTR-1' | 'GSTR-3B', of: string) =>
+			filed.insert(
+				GstReturnFiling.parse({
+					gstRegistrationId: 'gst_one',
+					gstin: noEntry.gstin,
+					returnType,
+					month: of,
+					arn: `AA19${of.replace('-', '')}1234567`,
+					filedOn: istDay(new Date()),
+					at: new Date().toISOString(),
+				}),
+			);
+		const { months } = financialYearSpan(YEAR.label, 4);
+		for (const of of months) {
+			if (of !== month) await file('GSTR-1', of);
+			await file('GSTR-3B', of);
+		}
+		// The month's own GSTR-1: worked out, checked and approved as the accountants do, then filed.
+		const returns = at(GstReturnsService);
+		const asked = GstReturnPrepare.parse({ gstRegistrationId: 'gst_one', returnType: 'GSTR-1', month });
+		let draft = await returns.prepare(asked, owner);
+		for (const to of ['checked', 'approved'] as const)
+			draft = await returns.step(draft.id, { to, version: draft.version }, owner);
+		await file('GSTR-1', month);
+
+		const years = at(YearCloseService);
+		await years.stockNotCounted(YEAR.label, { locationId: null, reason: 'Counted at the start only' }, owner);
+		const [bank] = (await years.view(YEAR.label)).banks;
+		await years.confirmBank(YEAR.label, bank?.bankAccountId as string, { statementBalanceINR: 0 }, owner);
+		const { revision } = await years.view(YEAR.label);
+		const { checks } = await years.confirm(
+			YEAR.label,
+			{ profitChoice: null, accruals: true, suspenseNote: 'Looked into', revision },
+			owner,
+		);
+		expect(checks.filter(({ state }) => state === 'attention').map((check) => check.key)).toEqual(['closing']);
+		// Sold for ₹95.24 (the delivery) what cost ₹2,800: four sarees at ₹600 and a shawl at ₹400.
+		expect(await years.postClosing(YEAR.label, owner)).toMatchObject({ profitPaise: rs(95.24 - 2_800) });
+		expect((await years.close(YEAR.label, owner)).closedAt).not.toBeNull();
+
+		// The invoice's page finds nothing missing (`entry`), and the month's return gives the same figures as filed.
+		expect(await entry(noEntry)).toBeNull();
+		const registration = await new MongoCompanyRepository().getRegistration('gst_one');
+		const again = await returns.gstr1Between(registration as never, `${month}-01`, monthEnd(month), month);
+		expect(again.portal).toEqual(draft.portal);
+		expect(again.problems).toEqual([]);
 	});
 });

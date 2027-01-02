@@ -317,6 +317,18 @@ describe.skipIf(!hasMongoEnv())('dashboard repository (integration, rs0)', () =>
 			]);
 		});
 
+		it('counts what is free to sell, without the pieces held and kept for orders', async () => {
+			await insertRaw(ProductModel, product('k1', 'live', { categoryIds: [`${P}kept`] }));
+			const stock = { tracked: true, quantity: 5, held: 1, reserved: 3, lowStockThreshold: null };
+			await insertRaw(ProductVariantModel, variant('k5', 'k1', 5, { stock }));
+			await insertRaw(ProductVariantModel, variant('k2', 'k1', 2));
+			const rows = await repo.lowestStock({ limit: 8, categoryId: `${P}kept` });
+			expect(rows.map((row) => [row.variantId, row.quantity])).toEqual([
+				[`${P}k5`, 1],
+				[`${P}k2`, 2],
+			]);
+		});
+
 		it('narrows to a category', async () => {
 			const rows = await repo.lowestStock({ limit: 8, categoryId: `${P}other` });
 			expect(rows.map((row) => row.variantId)).toEqual([`${P}other`]);

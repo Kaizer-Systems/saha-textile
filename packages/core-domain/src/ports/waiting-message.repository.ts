@@ -76,8 +76,11 @@ export interface WaitingMessageRepository {
 		holdMs: number,
 		which?: { seen: boolean },
 	): Promise<WaitingMessage | null>;
-	/** Not now: looked at again after `ms`. */
-	putOff(id: string, ms: number, request?: string): Promise<void>;
+	/**
+	 * Not now, as what it tells has no answer yet: looked at again after `ms`. With `sendWithinMs` the time it has for
+	 * being sent begins anew, so it stays for as long as the answer takes.
+	 */
+	putOff(id: string, ms: number, more?: { sendWithinMs?: number; request?: string }): Promise<void>;
 	/** This copy could not finish it. Answers how often that happened, this time included. */
 	couldNot(id: string, request?: string): Promise<number>;
 	/** Somebody else has the work and takes the row off when it is done: looked at again after `ms`, behind the new ones. */

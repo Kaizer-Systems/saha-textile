@@ -256,7 +256,7 @@ The round looks at the record first and sends only what is still true:
 
 An email about a tax invoice is marked on the invoice before it goes (`claimReminder`), which is what keeps the invoice to one message a day. Its row is there for that mark: when the server stopped, the round asks the outbox what became of the email. One that went leaves the mark; any other takes it off, so the order page says again that the invoice was not sent, the button sends it, and a reminder goes with the next round of `credit-reminder-round`.
 
-A message is tried once, as before. One that a switch stops, or that MSG91 refuses, ends in the outbox with that status and its row is deleted. Only a fault on our own side (the database did not answer) is tried again, up to five times; a row is deleted after three days whatever happened.
+A message is tried once, as before. One that a switch stops, or that MSG91 refuses, ends in the outbox with that status and its row is deleted. Only a fault on our own side (the database did not answer) is tried again, up to five times; a row is deleted after three days whatever happened. Those days begin anew each time a message is put off because what it tells has no answer yet: a refund the gateway answers after a week is told then.
 
 The list also holds work for the image worker that follows a save (`media_job`, [While Redis is away](queues-and-worker.md#while-redis-is-away)). Such a row names the photo or the page and the job. Redis not answering is no fault of its own, so it waits until Redis is back. It has no end date: the image worker takes the row off once the work is done.
 

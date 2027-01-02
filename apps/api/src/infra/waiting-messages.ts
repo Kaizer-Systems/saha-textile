@@ -22,7 +22,10 @@ const HOLD_MS = MINUTE;
 /** A message is looked at again after this long when what it tells has no answer yet (a refund at its gateway). */
 const LATER_MS = 5 * MINUTE;
 
-/** Later than three days a message tells nobody anything they don't know: MongoDB takes it off. A job is of use longer. */
+/**
+ * Later than three days a message tells nobody anything they don't know: MongoDB takes it off. One that waits for an
+ * answer has them from that answer on, and a job has no end.
+ */
 const SEND_WITHIN_MS = 3 * 24 * 60 * MINUTE;
 
 /** A message this copy and others could not finish so often is taken off: something about it is wrong. */
@@ -146,7 +149,9 @@ export class WaitingMessages implements OnModuleInit {
 		const { id, request } = message;
 		try {
 			const outcome = await this.senderOf(message.kind)(message);
-			if (outcome === 'later') await this.messages.putOff(id, LATER_MS, request);
+			// Its time to be sent starts once there is something to tell: a gateway may take a week over a refund.
+			if (outcome === 'later')
+				await this.messages.putOff(id, LATER_MS, request ? { request } : { sendWithinMs: SEND_WITHIN_MS });
 			else if (outcome === 'done') await this.messages.remove(id, request);
 			else if (outcome !== 'held' && request) await this.messages.lookAgain({ id, request }, outcome.lookAgainMs);
 			return outcome;

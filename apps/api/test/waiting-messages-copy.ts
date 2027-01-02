@@ -8,27 +8,35 @@ import { WaitingMessages } from '../src/infra/waiting-messages';
 
 /** The messages that follow a change, kept in memory: what one API copy and one database do, for tests without one. */
 export function waitingMessagesInMemory() {
-	type Row = WaitingMessage & { heldUntil: number; stops: number; seen?: boolean; stuck?: string };
+	type Row = WaitingMessage & { sendBy?: number; heldUntil: number; stops: number; seen?: boolean; stuck?: string };
 	const rows = new Map<string, Row>();
 	/** The row, while it stands for this request. */
 	const rowOf = (id: string, request?: string) => {
 		const row = rows.get(id);
 		return !request || row?.request === request ? row : undefined;
 	};
+	/** A row without an end may always go. */
+	const mayStillGo = ({ sendBy = Infinity }: Row) => sendBy > Date.now();
 	const until = (row: Row | undefined, ms: number, more: Partial<Row> = {}) =>
 		void (row && Object.assign(row, { heldUntil: Date.now() + ms, ...more }));
 	const repository: WaitingMessageRepository = {
-		add: async (message, { holdMs }) =>
-			void rows.set(message.id, { ...message, heldUntil: Date.now() + holdMs, stops: 0 }),
+		add: async (message, { sendWithinMs, holdMs }) => {
+			const now = Date.now();
+			const end = sendWithinMs === null ? {} : { sendBy: now + sendWithinMs };
+			rows.set(message.id, { ...message, ...end, heldUntil: now + holdMs, stops: 0 });
+		},
 		claimNext: async (kinds, holdMs, { seen } = { seen: false }) => {
 			const now = Date.now();
 			const row = [...rows.values()].find(
-				(one) => kinds.includes(one.kind) && !!one.seen === seen && one.heldUntil <= now,
+				(one) => kinds.includes(one.kind) && !!one.seen === seen && one.heldUntil <= now && mayStillGo(one),
 			);
 			until(row, holdMs);
 			return row ?? null;
 		},
-		putOff: async (id, ms, request) => until(rowOf(id, request), ms),
+		putOff: async (id, ms, { sendWithinMs, request } = {}) => {
+			const row = rowOf(id, request);
+			until(row, ms, row && sendWithinMs ? { sendBy: Math.max(row.sendBy ?? 0, Date.now() + sendWithinMs) } : {});
+		},
 		couldNot: async (id, request) => {
 			const row = rowOf(id, request);
 			if (row) row.stops += 1;
@@ -37,7 +45,7 @@ export function waitingMessagesInMemory() {
 		lookAgain: async ({ id, request }, ms) => until(rowOf(id, request), ms, { seen: true }),
 		stuck: async ({ id, request }, reason, ms) => until(rowOf(id, request), ms, { seen: true, stuck: reason }),
 		remove: async (id, request) => void (rowOf(id, request) && rows.delete(id)),
-		stillWaiting: async (ids) => ids.filter((id) => rows.has(id)),
+		stillWaiting: async (ids) => ids.filter((id) => rows.has(id) && mayStillGo(rows.get(id) as Row)),
 	};
 	return { rows, repository, service: new WaitingMessages(repository) };
 }

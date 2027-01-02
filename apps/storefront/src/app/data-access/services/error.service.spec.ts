@@ -5,7 +5,7 @@ import { TestBed } from '@angular/core/testing';
 import { TranslocoService } from '@jsverse/transloco';
 import { describe, expect, it, vi } from 'vitest';
 
-import { spoken } from '@shared/util/said-refusals.testing';
+import { spoken } from '@shared/util/shop-refusals.testing';
 
 import { ErrorService } from './error.service';
 import bn from '../../../../public/assets/i18n/bn.json';

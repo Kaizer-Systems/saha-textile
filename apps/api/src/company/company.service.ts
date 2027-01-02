@@ -67,6 +67,7 @@ import {
 } from '@saha-textile/core-domain';
 
 import { AccessService } from '../access/access.service';
+import { refuseOlderCopy } from '../common/coded-refusal';
 import { yearStartMonthOf } from '../common/company-year';
 import { StartupTasks } from '../infra/cluster/startup-tasks';
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
@@ -507,6 +508,8 @@ export class CompanyService implements OnModuleInit {
 		canEdit: boolean,
 		newId: () => string,
 		actorId: string | null = null,
+		/** The `updatedAt` of the registration the form was filled from; one that is added has none. */
+		expectedUpdatedAt: string | null = null,
 	): Promise<GstRegistration> {
 		if (!canEdit) throw new ForbiddenException(accountsRefusal('company_edit_needed'));
 		const stateCode = write.gstin.slice(0, 2);
@@ -521,6 +524,8 @@ export class CompanyService implements OnModuleInit {
 			: await this.repository.findRegistrationByGstin(write.gstin);
 		if (id && !existing) throw new NotFoundException(accountsRefusal('gst_registration_not_found'));
 		if (!id && existing) throw new BadRequestException(accountsRefusal('gstin_already_registered'));
+		// It is written only over the registration read here, so an older form is refused also when both save at once.
+		refuseOlderCopy(expectedUpdatedAt, existing?.updatedAt ?? null);
 		// The same terms sent again, with a new trade name or LUT, start nothing.
 		const same = existing?.terms.find((terms) => terms.from === write.terms.from);
 		if (!isDeepStrictEqual(same, write.terms))

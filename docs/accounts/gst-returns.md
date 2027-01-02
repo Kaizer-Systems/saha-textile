@@ -119,7 +119,7 @@ they follow. The amounts are the ones the sale was posted with; none is worked o
 
 The LUT for exports is kept on the GST registration (Settings › GST registrations: ARN and valid till, furnished once a
 financial year, so it is valid till the last day of this GST year or the next). The fields show only while export is on; a save that leaves them out keeps the LUT the registration
-has.
+has. Of two people who open one registration, the second to save is refused and keeps what was typed.
 
 **GSTR-3B** needs the month's GSTR-1 filed first. It takes outward supplies from the filed GSTR-1, reverse-charge tax
 from self-invoices, credit from the imported GSTR-2B's accepted lines, credit the books took back, rule 37 reversals

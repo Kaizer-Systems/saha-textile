@@ -4,7 +4,7 @@ import type { TransactionContext } from './transaction-manager.port';
 
 /** Bank statements (accounts brief BA4–BA7): saved layouts, imported lines, and each import. */
 export interface BankStatementRepository {
-	layouts(): Promise<BankLayout[]>;
+	layouts(context?: TransactionContext): Promise<BankLayout[]>;
 	saveLayout(layout: BankLayout, context?: TransactionContext): Promise<void>;
 	insertLines(lines: readonly BankLine[], context?: TransactionContext): Promise<void>;
 	insertImport(entry: BankImport, context?: TransactionContext): Promise<void>;

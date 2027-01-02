@@ -34,6 +34,8 @@ import type {
 /** The exception popup as edited (brief as02). */
 interface ExceptionDraft {
 	id: string | null;
+	/** Of the exception the pop-up was filled from; null for a new one. */
+	updatedAt: string | null;
 	kind: 'category' | 'product';
 	categoryId: string;
 	includeSubcategories: boolean;
@@ -167,6 +169,7 @@ export class WhereRulesApply {
 			exception
 				? {
 						id: exception.id,
+						updatedAt: exception.updatedAt ?? null,
 						kind: exception.target.kind,
 						categoryId: exception.target.kind === 'category' ? exception.target.categoryId : '',
 						includeSubcategories:
@@ -186,6 +189,7 @@ export class WhereRulesApply {
 					}
 				: {
 						id: null,
+						updatedAt: null,
 						kind: 'category',
 						categoryId: '',
 						includeSubcategories: true,
@@ -249,7 +253,7 @@ export class WhereRulesApply {
 			note: draft.note.trim(),
 		};
 		this.saving.set(true);
-		this.gateway.saveException(draft.id, body).subscribe({
+		this.gateway.saveException(draft.id, body, draft.updatedAt).subscribe({
 			next: () => {
 				this.openPopup?.close();
 				this.saved('ship_exception_saved');

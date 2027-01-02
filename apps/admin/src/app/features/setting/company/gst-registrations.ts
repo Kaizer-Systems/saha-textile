@@ -24,6 +24,7 @@ import { TitleCaseDirective } from '@shared/directives/title-case.directive';
 import { WholeNumbersPipe } from '@shared/pipes/whole-numbers.pipe';
 import { DateBox } from '@shared/ui/date-box/date-box';
 import { ReadFailed } from '@shared/ui/read-failed/read-failed';
+import { saidRefusalKey } from '@shared/util/said-refusals';
 import { revealOpened } from '@shared/utils/reveal-opened';
 
 /** The refusals of a save with words of their own. */
@@ -36,6 +37,8 @@ const REGISTRATION_REFUSALS: readonly string[] = [
 
 interface Draft {
 	id: string | null;
+	/** The registration's `updatedAt` as the form was filled from it: its save names that copy. Empty for a new one. */
+	updatedAt: string;
 	gstin: string;
 	legalName: string;
 	tradeName: string;
@@ -130,6 +133,7 @@ export class GstRegistrationsSettings {
 	add(): void {
 		this.draft.set({
 			id: null,
+			updatedAt: '',
 			gstin: '',
 			legalName: '',
 			tradeName: '',
@@ -151,6 +155,7 @@ export class GstRegistrationsSettings {
 		if (!terms) return;
 		this.draft.set({
 			id: registration.id,
+			updatedAt: registration.updatedAt,
 			gstin: registration.gstin,
 			legalName: registration.legalName,
 			tradeName: registration.tradeName,
@@ -218,7 +223,9 @@ export class GstRegistrationsSettings {
 		};
 		try {
 			await firstValueFrom(
-				draft.id ? this.gateway.saveRegistration(draft.id, body) : this.gateway.addRegistration(body),
+				draft.id
+					? this.gateway.saveRegistration(draft.id, { ...body, expectedUpdatedAt: draft.updatedAt })
+					: this.gateway.addRegistration(body),
 			);
 			this.draft.set(null);
 			await this.queryClient.invalidateQueries({ queryKey: COMPANY_KEYS.registrations });
@@ -228,7 +235,11 @@ export class GstRegistrationsSettings {
 			const code = apiProblem(error, '');
 			this.notifier.showError(
 				dateRefusal(error, say) ??
-					say(REGISTRATION_REFUSALS.includes(code) ? `co_problem_${code}` : 'gst_registration_save_failed'),
+					say(
+						REGISTRATION_REFUSALS.includes(code)
+							? `co_problem_${code}`
+							: (saidRefusalKey(error) ?? 'gst_registration_save_failed'),
+					),
 			);
 		} finally {
 			this.saving.set(false);

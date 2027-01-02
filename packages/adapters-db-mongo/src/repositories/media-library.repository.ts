@@ -160,21 +160,21 @@ export class MongoMediaFolderRepository implements MediaFolderRepository {
 	 */
 	async recount(ids: readonly string[]): Promise<void> {
 		await this.transactions.withTransaction(async (context) => {
-			const session = sessionFrom(context) ?? null;
+			const session = sessionFrom(context);
 			const asked = await this.findManyByIds(ids);
 			const folders = await this.findManyByIds([
 				...new Set(asked.flatMap((folder) => [folder.id, ...folder.ancestors])),
 			]);
 			for (const { id } of deepestFirst(folders)) {
-				const files = await MediaAssetModel.aggregate<FolderFigures>([
-					{ $match: { folderId: id, trashedAt: null, deletedAt: null } },
-					{ $group: { _id: null, files: { $sum: 1 }, bytes: { $sum: assetBytesExpression } } },
-				])
-					.session(session)
-					.exec();
-				const inside = await MediaFolderModel.find({ parentId: id, trashedAt: null })
+				const files = await MediaAssetModel.aggregate<FolderFigures>(
+					[
+						{ $match: { folderId: id, trashedAt: null, deletedAt: null } },
+						{ $group: { _id: null, files: { $sum: 1 }, bytes: { $sum: assetBytesExpression } } },
+					],
+					{ session },
+				).exec();
+				const inside = await MediaFolderModel.find({ parentId: id, trashedAt: null }, null, { session })
 					.select({ files: 1, bytes: 1 })
-					.session(session)
 					.lean<FolderFigures[]>()
 					.exec();
 				const held = [...files, ...inside];
@@ -186,9 +186,8 @@ export class MongoMediaFolderRepository implements MediaFolderRepository {
 							bytes: held.reduce((sum, part) => sum + part.bytes, 0),
 						},
 					},
-				)
-					.session(session)
-					.exec();
+					{ session },
+				).exec();
 			}
 		});
 	}

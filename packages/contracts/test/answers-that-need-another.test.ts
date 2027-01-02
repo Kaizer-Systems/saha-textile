@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+	AdminUserLocationsUpdate,
 	AdminUserLocationsWrite,
 	bankInvoiceOf,
 	bankOfFeeInvoice,
@@ -70,6 +71,13 @@ describe('extra permissions and places of work', () => {
 		expect(
 			problemsOf(AdminUserLocationsWrite.safeParse({ worksAt: ['loc_1', 'loc_2'], looksAt: ['loc_2'] })),
 		).toEqual([['place_marked_twice', '']]);
+		// A person's own card names the copy it was filled from too, and keeps the rule above.
+		const card = { worksAt: ['loc_1'], expectedUpdatedAt: null };
+		expect(AdminUserLocationsUpdate.parse(card).expectedUpdatedAt).toBeNull();
+		expect(problemsOf(AdminUserLocationsUpdate.safeParse({ ...card, looksAt: ['loc_1'] }))).toEqual([
+			['place_marked_twice', ''],
+		]);
+		expect(AdminUserLocationsUpdate.safeParse({ worksAt: ['loc_1'] }).success).toBe(false);
 	});
 });
 

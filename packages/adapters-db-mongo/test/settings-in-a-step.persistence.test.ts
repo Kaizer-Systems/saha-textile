@@ -49,6 +49,10 @@ describe.skipIf(!hasMongoEnv())('settings saved in a step (integration, rs0)', (
 			await repo.set('orders.routing', value, step);
 			expect(await repo.get('orders.routing', step)).toEqual(value);
 			expect(await repo.get('orders.routing')).not.toEqual(value);
+			// With the moment of this save, which nobody outside the step sees yet.
+			const mine = await repo.stored('orders.routing', step);
+			expect(mine).toEqual({ value, updatedAt: expect.stringMatching(/^\d{4}-.*Z$/) });
+			expect((await repo.stored('orders.routing')).updatedAt).not.toBe(mine.updatedAt);
 		});
 		expect(await repo.get('orders.routing')).not.toEqual(value);
 	});

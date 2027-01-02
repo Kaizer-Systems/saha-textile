@@ -187,7 +187,12 @@ describe('adding and editing a registration (G1, G2)', () => {
 		await settle(fixture);
 		expect(calls.saveRegistration).toHaveBeenCalledWith(
 			'reg_1',
-			expect.objectContaining({ gstin: BENGAL, tradeName: 'Saha Textile Barasat', active: true }),
+			expect.objectContaining({
+				gstin: BENGAL,
+				tradeName: 'Saha Textile Barasat',
+				active: true,
+				expectedUpdatedAt: IN_FORCE.updatedAt,
+			}),
 		);
 		expect(invalidate).toHaveBeenCalledWith({ queryKey: expect.arrayContaining(['company']) });
 		expect(notifier.showSuccess).toHaveBeenCalledWith('gst_registration_saved');
@@ -255,6 +260,9 @@ describe('adding and editing a registration (G1, G2)', () => {
 		el<HTMLButtonElement>(fixture, '#gst_save')?.click();
 		await settle(fixture);
 		expect(calls.addRegistration).toHaveBeenCalledWith(
+			expect.not.objectContaining({ expectedUpdatedAt: expect.anything() }),
+		);
+		expect(calls.addRegistration).toHaveBeenCalledWith(
 			expect.objectContaining({
 				legalName: 'K.R. Marketing',
 				terms: expect.objectContaining({
@@ -282,6 +290,20 @@ describe('adding and editing a registration (G1, G2)', () => {
 		await page.save();
 		expect(notifier.showError).toHaveBeenCalledWith(`co_problem_${code}`);
 		expect(page.draft()?.id).toBe('reg_1');
+	});
+
+	it('keeps what was typed and says so, when somebody else saved the registration since it was opened', async () => {
+		const issues = [
+			{ code: 'stale_revision', path: ['expectedUpdatedAt'], message: 'Someone else saved this first' },
+		];
+		const saveRegistration = vi.fn((..._sent: unknown[]) => throwError(() => ({ error: { error: { issues } } })));
+		const { fixture, page, notifier } = await opened({ gateway: { saveRegistration } });
+		page.edit(IN_FORCE);
+		await settle(fixture);
+		page.patch({ tradeName: 'Typed' });
+		await page.save();
+		expect(notifier.showError).toHaveBeenCalledWith('ship_err_stale_revision');
+		expect(page.draft()).toMatchObject({ id: 'reg_1', tradeName: 'Typed', updatedAt: IN_FORCE.updatedAt });
 	});
 
 	it('says which day was refused when the API refuses one', async () => {

@@ -110,7 +110,7 @@ export function draftFromGmail(saved: InboxDraft): Draft {
 	};
 }
 
-/** The autosave body. `overwrite` (Keep mine) leaves the version out, so the API saves over theirs. */
+/** The autosave body, with the version it was filled from. `overwrite` (Keep mine) names none, which saves over theirs. */
 export async function draftWrite(draft: Draft, files: readonly File[], overwrite = false): Promise<InboxDraftWrite> {
 	const request = await sendRequest(draft, files);
 	return {
@@ -126,7 +126,7 @@ export async function draftWrite(draft: Draft, files: readonly File[], overwrite
 		quoteMessageId: request.quoteMessageId,
 		forwardAttachmentsFrom: request.forwardAttachmentsFrom,
 		attachments: request.attachments,
-		...(draft.version && !overwrite ? { version: draft.version } : {}),
+		version: overwrite ? null : draft.version,
 		keepAttachments: Boolean(draft.savedFiles?.length),
 	};
 }

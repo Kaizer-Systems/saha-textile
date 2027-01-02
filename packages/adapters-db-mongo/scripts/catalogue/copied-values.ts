@@ -45,18 +45,11 @@ export const COPIED_VALUES: Readonly<Record<string, CopiedValue>> = {
 		'adminUsers.displayName',
 		`${API}/documents/document-signatures.service.ts`,
 	),
-	'insightCharts.ownerName': open('adminUsers.displayName', `${STORE}/insights.repository.ts`, 'Shows the old name.'),
-	'insightBoards.ownerName': open('adminUsers.displayName', `${STORE}/insights.repository.ts`, 'Shows the old name.'),
-	'reportDefinitions.createdByName': open(
-		'adminUsers.displayName',
-		`${API}/reports/report-builder.service.ts`,
-		'Shows the old name.',
-	),
-	'voucherDrafts.createdByName': open(
-		'adminUsers.displayName',
-		`${API}/ledger/ledger.service.ts`,
-		'Shows the old name.',
-	),
+	// The four below are never shown while the account is there: the pages read the name it has now (`adminNames`).
+	'insightCharts.ownerName': asIssued('adminUsers.displayName', `${STORE}/insights.repository.ts`),
+	'insightBoards.ownerName': asIssued('adminUsers.displayName', `${STORE}/insights.repository.ts`),
+	'reportDefinitions.createdByName': asIssued('adminUsers.displayName', `${API}/reports/report-builder.service.ts`),
+	'voucherDrafts.createdByName': asIssued('adminUsers.displayName', `${API}/ledger/ledger.service.ts`),
 	'oldDaySignOffs.byName': asIssued('adminUsers.displayName', `${API}/cash/cash.service.ts`),
 	'employees.salaryHistory.acceptedByName': asIssued('adminUsers.displayName', `${API}/payroll/salary-revisions.ts`),
 
@@ -317,11 +310,7 @@ export const COPIED_VALUES: Readonly<Record<string, CopiedValue>> = {
 		`${API}/ledger/ledger.service.ts`,
 	),
 	ledgerEntries: asIssued('orders.orderNumber, expenseBills.number', `${API}/ledger/books-posting.ts`),
-	'ledgers.name': open(
-		'bankAccounts.shortName, cashBoxes.name',
-		`${API}/cash/cash.service.ts`,
-		'A renamed location keeps its old name in the box’s ledger until Cash settings are saved.',
-	),
+	'ledgers.name': sameStep('bankAccounts.shortName, cashBoxes.name, locations.name', `${API}/cash/cash.service.ts`),
 	tdsDeductions: asIssued('suppliers.legalName', `${API}/ledger/tds.service.ts`),
 	tdsReceivables: asIssued('businesses.legalName', `${API}/ledger/tds.service.ts`),
 	'tdsFilings.returns': asIssued('adminUsers.displayName', `${API}/ledger/tds-filing.service.ts`),

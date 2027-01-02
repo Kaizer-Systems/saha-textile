@@ -326,9 +326,10 @@ describe('the bank gateway’s transfer and location links (B6, B7)', () => {
 		const post = http.expectOne((req) => req.method === 'POST' && req.urlWithParams === `${api}/transfer`);
 		expect(post.request.body).toEqual(write);
 		post.flush({});
-		gateway.linkLocation('loc/b', ['b1', 'b2']).subscribe();
+		const turned = { ticked: ['b1'], unticked: ['b2'] };
+		gateway.linkLocation('loc/b', turned).subscribe();
 		const put = http.expectOne((req) => req.method === 'PUT' && req.urlWithParams === `${api}/location/loc%2Fb`);
-		expect(put.request.body).toEqual({ bankIds: ['b1', 'b2'] });
+		expect(put.request.body).toEqual(turned);
 		put.flush([]);
 		http.verify();
 	});

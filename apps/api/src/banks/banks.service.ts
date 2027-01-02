@@ -20,6 +20,7 @@ import {
 	type IfscLookup,
 	type JournalVoucher,
 	type Location,
+	type LocationBanksWrite,
 	type MoneyLanding,
 } from '@saha-textile/contracts';
 import {
@@ -342,23 +343,27 @@ export class BanksService {
 		});
 	}
 
-	/** B7: the location form's "Bank accounts": exactly these accounts are used at the location, the rest are not. */
+	/**
+	 * B7: the location form's "Bank accounts": the accounts ticked are used at the location, those unticked no longer.
+	 * Only the ticks the person changed are sent, and the accounts are read in the step, so an account somebody else
+	 * added to the location or took off it meanwhile stays as they left it.
+	 */
 	async linkLocation(
 		locationId: string,
-		bankIds: readonly string[],
+		{ ticked, unticked }: LocationBanksWrite,
 		principal: AuthenticatedPrincipal | undefined,
 		now = new Date(),
 	): Promise<BankAccount[]> {
 		if (!(await this.locations.list()).some((l) => l.id === locationId)) throw refuse('location_unknown');
-		const accounts = await this.repo.list();
-		const wanted = new Set(bankIds);
-		if ([...wanted].some((id) => !accounts.some((a) => a.id === id))) throw refuse('bank_account_not_found');
 		const by = principal?.userId ?? null;
 		return this.tx.withTransaction(async (context) => {
+			const accounts = await this.repo.list(context);
+			if ([...ticked, ...unticked].some((id) => !accounts.some((a) => a.id === id)))
+				throw refuse('bank_account_not_found');
 			const saved: BankAccount[] = [];
 			for (const account of accounts) {
 				const has = account.locationIds.includes(locationId);
-				if (has === wanted.has(account.id)) continue;
+				if (!(has ? unticked : ticked).includes(account.id)) continue;
 				const locationIds = has
 					? account.locationIds.filter((id) => id !== locationId)
 					: [...account.locationIds, locationId];

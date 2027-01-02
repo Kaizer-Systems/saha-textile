@@ -122,6 +122,7 @@ describe.skipIf(!canRun())('the phone number on a counter bill', { timeout: 120_
 				],
 				denominations: settings.denominations,
 				rules: settings.rules,
+				expectedUpdatedAt: settings.updatedAt,
 			}),
 			OWNER_ID,
 		);

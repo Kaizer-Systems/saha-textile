@@ -15,6 +15,7 @@ import type {
 	FeatureRow,
 	FeatureSwitches,
 	GstRegistration,
+	GstRegistrationUpdate,
 	GstRegistrationWrite,
 } from '@saha-textile/contracts';
 import type { Observable } from 'rxjs';
@@ -59,7 +60,7 @@ export class CompanyGateway {
 	addRegistration(body: GstRegistrationWrite): Observable<GstRegistration> {
 		return this.http.post<GstRegistration>(this.api('/registrations'), body, QUIET);
 	}
-	saveRegistration(id: string, body: GstRegistrationWrite): Observable<GstRegistration> {
+	saveRegistration(id: string, body: GstRegistrationUpdate): Observable<GstRegistration> {
 		return this.http.put<GstRegistration>(this.api(`/registrations/${encodeURIComponent(id)}`), body, QUIET);
 	}
 	features(): Observable<{ rows: FeatureRow[]; updatedAt: string | null }> {

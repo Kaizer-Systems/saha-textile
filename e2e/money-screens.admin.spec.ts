@@ -168,6 +168,7 @@ async function dayTill(api: AdminApi, locationId: string, name: string): Promise
 	const { boxes } = await api.ok<{ boxes: (Json & { id: string })[] }>('PUT', '/admin/cash/settings', {
 		denominations: before.settings['denominations'],
 		rules: before.settings['rules'],
+		expectedUpdatedAt: before.settings['updatedAt'],
 		boxes: [
 			...before.boxes,
 			{

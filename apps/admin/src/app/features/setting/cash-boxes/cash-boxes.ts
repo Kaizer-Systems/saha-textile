@@ -16,8 +16,9 @@ import { rupees } from '@features/accounts/ledger-helpers';
 import { paiseOf } from '@features/cash/cash-format';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { ReadFailed } from '@shared/ui/read-failed/read-failed';
+import { MadeFrom } from '@shared/util/made-from';
 
-import type { CashBoxWrite, CashRules, Denomination } from '@saha-textile/contracts';
+import type { CashBoxWrite, CashRules, CashSettingsView, Denomination } from '@saha-textile/contracts';
 
 type BoxRow = CashBoxWrite & { key: string };
 
@@ -32,6 +33,28 @@ const blankBox = (): BoxRow => ({
 	reviewedBy: 'location_manager',
 	active: true,
 });
+
+/** Everything the page holds and saves. */
+interface CashPage {
+	boxes: BoxRow[];
+	denominations: Denomination[];
+	bill: string;
+	days: number;
+	autoAccept: string;
+}
+
+const pageOf = ({ boxes, settings: { denominations, rules } }: CashSettingsView): CashPage => ({
+	boxes: boxes.map(({ id, name, locationId, kind, floatPaise, countedBy, reviewedBy, active }) => ({
+		...{ key: id, name, locationId, kind, floatPaise, countedBy, reviewedBy, active },
+	})),
+	denominations: denominations.map((d) => ({ ...d })),
+	bill: String(rules.billPhotoOverPaise / 100),
+	days: rules.suspenseDays,
+	autoAccept: String(rules.autoAcceptUpToPaise / 100),
+});
+
+/** The settings as the copy a save names: the one row of its kind, whose `updatedAt` every save moves. */
+const copyOf = ({ settings: { updatedAt } }: CashSettingsView) => ({ id: 'cash', updatedAt });
 
 /**
  * Settings › Cash boxes (accounts brief O1): each location's boxes with their float, who counts and who reviews; the
@@ -63,6 +86,9 @@ export class CashBoxesSettings {
 	readonly float = signal('');
 	readonly busy = signal(false);
 	private modal: NgbModalRef | null = null;
+	/** The box as the pop-up was opened with it. */
+	private opened = this.editing();
+	private readonly madeFrom = new MadeFrom<CashPage>();
 
 	readonly settings = injectQuery(() => ({
 		queryKey: CASH_KEYS.settings,
@@ -79,13 +105,25 @@ export class CashBoxesSettings {
 			const view = this.settings.data();
 			if (!view) return;
 			untracked(() => {
-				this.boxes.set(view.boxes.map((b) => ({ ...b, key: b.id })));
-				this.denominations.set(view.settings.denominations.map((d) => ({ ...d })));
-				this.bill.set(String(view.settings.rules.billPhotoOverPaise / 100));
-				this.days.set(view.settings.rules.suspenseDays);
-				this.autoAccept.set(String(view.settings.rules.autoAcceptUpToPaise / 100));
+				const page = pageOf(view);
+				if (!this.madeFrom.fillsWith(copyOf(view), page, this.shown())) return;
+				this.boxes.set(page.boxes);
+				this.denominations.set(page.denominations);
+				this.bill.set(page.bill);
+				this.days.set(page.days);
+				this.autoAccept.set(page.autoAccept);
 			});
 		});
+	}
+
+	private shown(): CashPage {
+		return {
+			boxes: this.boxes(),
+			denominations: this.denominations(),
+			bill: this.bill(),
+			days: this.days(),
+			autoAccept: this.autoAccept(),
+		};
 	}
 
 	toggle(index: number, on: boolean): void {
@@ -94,6 +132,7 @@ export class CashBoxesSettings {
 
 	editBox(template: TemplateRef<unknown>, row: BoxRow | null): void {
 		const start = row ? { ...row } : { ...blankBox(), locationId: this.locations.data()?.[0]?.id ?? '' };
+		this.opened = start;
 		this.editing.set(start);
 		this.float.set(String(start.floatPaise / 100));
 		this.modal = this.modals.open(template, { centered: true });
@@ -103,12 +142,21 @@ export class CashBoxesSettings {
 		this.editing.update((row) => ({ ...row, ...change }));
 	}
 
-	/** The pop-up's Done: the box joins the list, saved with the page. */
+	/**
+	 * The pop-up's Done: the box joins the list, saved with the page. Of a box already there only what was changed in the
+	 * pop-up goes in: the page may have been read again under it, with what somebody else saved of that box.
+	 */
 	keepBox(): void {
 		const row = { ...this.editing(), floatPaise: paiseOf(this.float()) ?? 0 };
 		if (!row.name.trim() || !row.locationId) return;
+		const opened = this.opened;
+		const changed = Object.fromEntries(
+			Object.entries(row).filter(([field, value]) => value !== opened[field as keyof BoxRow]),
+		);
 		this.boxes.update((list) =>
-			list.some((b) => b.key === row.key) ? list.map((b) => (b.key === row.key ? row : b)) : [...list, row],
+			list.some((b) => b.key === row.key)
+				? list.map((b) => (b.key === row.key ? { ...b, ...changed } : b))
+				: [...list, row],
 		);
 		this.modal?.close();
 	}
@@ -123,9 +171,11 @@ export class CashBoxesSettings {
 
 	async save(): Promise<void> {
 		this.busy.set(true);
+		const sent = this.shown();
 		try {
-			await firstValueFrom(
+			const saved = await firstValueFrom(
 				this.gateway.saveSettings({
+					expectedUpdatedAt: this.madeFrom.expectedUpdatedAt,
 					boxes: this.boxes().map(({ key, ...box }) => ({
 						...box,
 						...(key.startsWith('new_') ? {} : { id: key }),
@@ -134,6 +184,7 @@ export class CashBoxesSettings {
 					rules: this.rules(),
 				}),
 			);
+			this.madeFrom.saved(copyOf(saved), sent);
 			this.notifier.showSuccess(this.transloco.translate('cash_settings_saved'));
 			await this.queryClient.invalidateQueries({ queryKey: CASH_KEYS.all });
 		} catch (error) {

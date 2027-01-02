@@ -8,6 +8,7 @@ import type {
 	PurchaseReturnListResponse,
 	PurchaseReturnSend,
 	PurchaseReturnSettle,
+	PurchaseReturnUpdate,
 	PurchaseReturnWrite,
 	ReturnableLine,
 	ReturnCreditNoteQuery,
@@ -446,7 +447,7 @@ export class PurchaseReturnsService {
 
 	async update(
 		id: string,
-		write: PurchaseReturnWrite,
+		write: PurchaseReturnUpdate,
 		actor: string | null,
 		principal: AuthenticatedPrincipal | null = null,
 	): Promise<PurchaseReturn> {
@@ -458,7 +459,7 @@ export class PurchaseReturnsService {
 		const doc = keptOutAtCheck(existing)
 			? this.checkedEdit(write, existing, actor)
 			: await this.build(write, existing, actor, principal);
-		const version = await this.support.guardStale(() => this.returns.save(doc, write.version ?? existing.version));
+		const version = await this.support.guardStale(() => this.returns.save(doc, write.version));
 		return { ...doc, version };
 	}
 

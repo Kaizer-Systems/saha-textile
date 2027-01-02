@@ -394,7 +394,7 @@ The answer is a `ReportTable`: `columns` (key and type), `rows`, `totals`, `coun
 
 ## Collections
 
-Saved reports are kept in `reportDefinitions`, one document per report with its `spec`, folder, sharing and a `version` that guards against two people saving at once. Nothing else on this page is stored: every report is worked out from the books when it is asked for.
+Saved reports are kept in `reportDefinitions`, one document per report with its `spec`, folder, sharing and a `version` that guards against two people saving at once. Its maker is named as they are called now; the name kept with it shows only once the account is gone. Nothing else on this page is stored: every report is worked out from the books when it is asked for.
 
 ## Extending
 

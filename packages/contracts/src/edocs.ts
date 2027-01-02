@@ -53,6 +53,11 @@ export const EDocKeysView = z.object({
 	testedAt: IsoDateTime.nullable().default(null),
 	testOk: z.boolean().nullable().default(null),
 	testMessage: z.string().nullable().default(null),
+	/**
+	 * When these keys were saved (Test leaves it as it is): the copy a form of them names. Null for keys saved before it
+	 * was kept.
+	 */
+	savedAt: IsoDateTime.nullable().default(null),
 });
 export type EDocKeysView = z.infer<typeof EDocKeysView>;
 
@@ -71,6 +76,8 @@ export const EDocKeysWrite = z.object({
 	clientSecret: z.string().max(500).optional(),
 	/** The government public key (PEM) used to encrypt the sign-in; public, not a secret. */
 	publicKeyPem: z.string().max(5000).optional(),
+	/** The keys' `savedAt` as the form was filled from them; null for a path that had none. */
+	expectedUpdatedAt: IsoDateTime.nullable(),
 });
 export type EDocKeysWrite = z.infer<typeof EDocKeysWrite>;
 

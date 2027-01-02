@@ -1,7 +1,7 @@
+import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
-import { NgTemplateOutlet } from '@angular/common';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
@@ -20,8 +20,21 @@ import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { FormFields } from '@shared/ui/form-fields/form-fields';
+import { MadeFrom } from '@shared/util/made-from';
+import { saidRefusalKey } from '@shared/util/said-refusals';
 
-import type { GiftCardSettingsWrite, GiftCardValidityMonths } from '@saha-textile/contracts';
+import type { GiftCardSettings, GiftCardSettingsWrite, GiftCardValidityMonths } from '@saha-textile/contracts';
+
+type Values = Omit<GiftCardSettingsWrite, 'expectedUpdatedAt'>;
+
+/** What the form shows for these settings. */
+const valuesOf = ({ sellOnWebsite, validityMonths, amountsINR, minINR, maxINR }: GiftCardSettings): Values => ({
+	sellOnWebsite,
+	validityMonths,
+	amountsINR: [...amountsINR],
+	minINR,
+	maxINR,
+});
 
 /** "2,500", "₹2,500", "2500" → 2500; null when it isn't a whole number. */
 export function amountOf(typed: string): number | null {
@@ -73,6 +86,8 @@ export class GiftCardSettingsPage {
 	readonly maxINR = signal(50_000);
 	readonly busy = signal(false);
 	readonly problem = signal('');
+	/** The settings the form was filled from: its save names them, so somebody else's newer Save is never written over. */
+	private readonly made = new MadeFrom<Values>();
 
 	/** The occasions' names in the admin's language, for the Designs row. */
 	readonly occasions = computed(() =>
@@ -84,6 +99,8 @@ export class GiftCardSettingsPage {
 			const saved = this.settings.data();
 			if (!saved) return;
 			untracked(() => {
+				if (!this.made.fillsWith({ id: 'settings', updatedAt: saved.updatedAt }, valuesOf(saved), this.shown()))
+					return;
 				this.sell.set(saved.sellOnWebsite);
 				this.months.set(saved.validityMonths);
 				this.amounts.set(saved.amountsINR);
@@ -91,6 +108,17 @@ export class GiftCardSettingsPage {
 				this.maxINR.set(saved.maxINR);
 			});
 		});
+	}
+
+	/** What the form shows, as its save sends it. */
+	private shown(): Values {
+		return {
+			sellOnWebsite: this.sell(),
+			validityMonths: this.months(),
+			amountsINR: [...this.amounts()],
+			minINR: this.minINR(),
+			maxINR: this.maxINR(),
+		};
 	}
 
 	/** "₹2,500", as a chip shows it. */
@@ -113,21 +141,21 @@ export class GiftCardSettingsPage {
 	}
 
 	async save(): Promise<void> {
-		const write: GiftCardSettingsWrite = {
-			sellOnWebsite: this.sell(),
-			validityMonths: this.months(),
-			amountsINR: [...this.amounts()],
-			minINR: this.minINR(),
-			maxINR: this.maxINR(),
-		};
+		const sent = this.shown();
 		this.busy.set(true);
 		this.problem.set('');
 		try {
-			await firstValueFrom(this.gateway.saveSettings(write));
+			const saved = await firstValueFrom(
+				this.gateway.saveSettings({ ...sent, expectedUpdatedAt: this.made.expectedUpdatedAt }),
+			);
+			this.made.saved({ id: 'settings', updatedAt: saved.updatedAt }, sent);
 			this.notifier.showSuccess(this.transloco.translate('gc_settings_saved'));
 			await this.queryClient.invalidateQueries({ queryKey: GIFT_CARD_KEYS.settings });
 		} catch (error) {
-			this.problem.set(giftCardRefusal(error, this.transloco) ?? this.transloco.translate('gc_settings_failed'));
+			this.problem.set(
+				giftCardRefusal(error, this.transloco) ??
+					this.transloco.translate(saidRefusalKey(error) ?? 'gc_settings_failed'),
+			);
 		} finally {
 			this.busy.set(false);
 		}

@@ -1,5 +1,5 @@
 import { SITE_SETTING_SCHEMAS, type SiteSettingKey, type SiteSettingValue } from '@saha-textile/contracts';
-import type { SiteSettingsRepository, TransactionContext } from '@saha-textile/core-domain';
+import type { SiteSettingsRepository, StoredSetting, TransactionContext } from '@saha-textile/core-domain';
 
 import { SiteSettingModel, type SiteSettingDoc } from '../models/index';
 import { sessionFrom } from '../transaction-manager';
@@ -14,13 +14,20 @@ const within = (context?: TransactionContext) => (context ? sessionFrom(context)
  */
 export class MongoSiteSettingsRepository implements SiteSettingsRepository {
 	async get<K extends SiteSettingKey>(key: K, context?: TransactionContext): Promise<SiteSettingValue<K> | null> {
+		return (await this.stored(key, context)).value;
+	}
+
+	async stored<K extends SiteSettingKey>(key: K, context?: TransactionContext): Promise<StoredSetting<K>> {
 		const doc = await SiteSettingModel.findById(key)
 			.session(within(context) ?? null)
 			.lean<SiteSettingDoc>()
 			.exec();
-		if (!doc) return null;
+		if (!doc) return { value: null, updatedAt: null };
 		const parsed = SITE_SETTING_SCHEMAS[key].safeParse(doc.value);
-		return parsed.success ? (parsed.data as SiteSettingValue<K>) : null;
+		return {
+			value: parsed.success ? (parsed.data as SiteSettingValue<K>) : null,
+			updatedAt: doc.updatedAt?.toISOString() ?? null,
+		};
 	}
 
 	async set<K extends SiteSettingKey>(

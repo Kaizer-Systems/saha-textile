@@ -198,6 +198,8 @@ describe('an open order whose business changed its details', () => {
 			{ ...elsewhere, ...person },
 			held({ ...person, line2: 'Second floor' }),
 			held({ ...person, city: 'Howrah' }),
+			// A row from before the postal code was kept.
+			held({ ...person, postalCode: undefined }),
 		]) {
 			const before = order({ billing: other, delivery: other, billingSameAsDelivery: true });
 			expect(orderForBuyer(before, was, is, AT).addresses).toEqual(before.addresses);

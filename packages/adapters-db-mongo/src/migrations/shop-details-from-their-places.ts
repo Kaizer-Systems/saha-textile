@@ -6,7 +6,7 @@ import { LOCATION_NAME_FIELDS, type NamedLocation, nameOfLocation } from '../rep
 import { MongoShopDetailsRepository } from '../repositories/purchasing.repository';
 
 /** Spelling aside: an address typed twice seldom has the same commas and capitals. */
-const bare = (text: string | undefined) => (text ?? '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+const bare = (text: string | null | undefined) => (text ?? '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
 
 /**
  * Migration 0158 ("When a detail changes", approved 31 Dec 2026). Settings › Shop details shows the names typed in
@@ -33,7 +33,7 @@ export async function nameShopDetailsPlaces(): Promise<string> {
 		? await LocationModel.findById(now.locationId, LOCATION_NAME_FIELDS).lean<NamedLocation>().exec()
 		: null;
 	const other = (['legalName', 'tradeName', 'gstin', 'address', 'city', 'pin'] as const).filter(
-		(field) => bare(typed[field] ?? '') && bare(typed[field] ?? '') !== bare(now[field] ?? ''),
+		(field) => bare(typed[field]) && bare(typed[field]) !== bare(now[field]),
 	);
 	return (
 		`named ${Object.keys(named).length} of 2: the home registration ${now.gstin ?? '(none)'}, the principal place ${place ? nameOfLocation(place) : '(none)'}; ` +

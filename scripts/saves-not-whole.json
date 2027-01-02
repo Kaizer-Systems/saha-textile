@@ -528,6 +528,14 @@
 		{
 			"in": ["TransfersService.eWayBillChanged"],
 			"reason": "Both saves are made in the step that saves the e-way bill's record: EWayBillActionsService.saved calls this through EDocsService.eWayBillChanged, and nobody else does."
+		},
+		{
+			"in": ["GiftCardNotices.sendCard"],
+			"reason": "The card's email, then its SMS: each goes once by its own key in the message outbox. Nothing of ours is saved here; the caller marks the card once its email has gone."
+		},
+		{
+			"in": ["GiftCardsService.remindOne"],
+			"reason": "The reminder goes first, once by the lot's and the round's own key, and the lot is marked after it, or the reason it didn't go is kept. Stopped in between, the next round asks again, and the key stops a second message."
 		}
 	],
 	"each": [
@@ -764,6 +772,18 @@
 				"BooksCatchUpService.releaseReceiptTdsLegs"
 			],
 			"reason": "Each row, payout or receipt is one step of its own, with a key or a guard against a second time. A refused one is named and stops none of the others; sent again, those already saved are left as they are."
+		},
+		{
+			"in": ["GiftCardNotices.deliver"],
+			"reason": "Each message goes by itself, once by its own key in the message outbox. One that fails stops none of the others."
+		},
+		{
+			"in": ["GiftCardsService.closeOrders"],
+			"reason": "Each order is one step of its own. The next round asks again for one that was missed."
+		},
+		{
+			"in": ["GiftCardsService.remind"],
+			"reason": "Each lot is reminded by itself and marked by itself, so a stopped round goes on with the lots not marked yet."
 		}
 	],
 	"toDo": {
@@ -805,20 +825,13 @@
 		},
 		"api/gift-cards": {
 			"several": {
-				"GiftCardNotices.sendCard": 2,
 				"GiftCardsService.issueClaimed": 4,
 				"GiftCardsService.issueForOrder": 3,
-				"GiftCardsService.remindOne": 2,
 				"GiftCardsService.resend": 2,
 				"GiftCardsService.send": 4,
 				"GiftCardsService.sweep": 6
 			},
-			"each": [
-				"GiftCardNotices.deliver",
-				"GiftCardsService.closeOrders",
-				"GiftCardsService.lapse",
-				"GiftCardsService.remind"
-			]
+			"each": ["GiftCardsService.lapse"]
 		},
 		"api/ledger": {
 			"several": {

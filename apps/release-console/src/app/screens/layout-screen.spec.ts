@@ -331,7 +331,7 @@ describe('Run › Layout', () => {
 		expect(t).toContain('Remove old copy · PIN');
 		const titles = page.actions() as TitleButton[];
 		expect(titles.map((a) => [a.t, a.icon, a.title, a.disabled])).toEqual([
-			['Plan only', 'tabler/list-check', true, undefined],
+			['Plan only', 'tabler/list-check', true, false],
 			['Save layout · device check', undefined, true, false],
 		]);
 		titles[0]?.run();
@@ -497,6 +497,17 @@ describe('Run › Layout', () => {
 		await warned.c.planOnly();
 		await warned.render();
 		expect(warned.c.said()).toEqual({ tone: 'r', t: 'deploy.yml does not take plan_only yet.', url: null });
+	});
+
+	it('starts one plan when Plan only is pressed twice, and its button is off until GitHub answers', async () => {
+		const { page, api, render } = await make();
+		const plan = () => (page.actions() as TitleButton[])[0] as TitleButton;
+		plan().run();
+		plan().run();
+		expect(plan().disabled).toBe(true);
+		await render();
+		expect(api.planOnlyLayout).toHaveBeenCalledOnce();
+		expect(plan().disabled).toBe(false);
 	});
 
 	it('follows a move under way and stops it before its switch (D6)', async () => {

@@ -297,6 +297,15 @@ describe('repository editor: one repository at a time', () => {
 		expect(api.repositoryFile.mock.calls.length).toBe(calls);
 		expect(api.addRepository).toHaveBeenLastCalledWith('proj_1', expect.objectContaining({ menus: [] }), {});
 	});
+
+	it('keeps Add off while the repository’s own file is read', async () => {
+		const { c } = make();
+		expect(c.busy()).toBe(false);
+		const adding = c.add(box('own/new'), box(''));
+		expect(c.busy()).toBe(true);
+		await adding;
+		expect(c.busy()).toBe(false);
+	});
 });
 
 describe('repository editor: the list of repositories', () => {

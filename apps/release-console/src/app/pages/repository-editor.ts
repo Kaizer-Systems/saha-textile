@@ -832,7 +832,10 @@ export class RepositoryEditor {
 		const vendor = this.newVendor();
 		let menus: string[] = [];
 		if (vendor === 'github') {
+			// Off from the first press on: the repository's own file is read before the question, and takes a moment.
+			this.busy.set(true);
 			const file = await this.api.repositoryFile({ vendor, repository }).catch(() => null);
+			this.busy.set(false);
 			if (file?.state === 'ok') menus = file.data.menus.filter((m) => !!CONSOLE_MENU.screens[m]);
 		}
 		const repo = newRepository(first, vendor, repository, role.value.trim(), menus);

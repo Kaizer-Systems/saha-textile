@@ -317,6 +317,24 @@ describe('the project page', () => {
 		expect(none.api.removeProject).not.toHaveBeenCalled();
 	});
 
+	it('asks for the removal once when Remove is pressed twice, and its button is off meanwhile', async () => {
+		const { c, api, fixture } = make({ page: 'settings', tab: 'remove' }, { drawn: true });
+		const button = () =>
+			(fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>('button[type="submit"]');
+		let answer = (): void => undefined;
+		api.removeProject.mockImplementationOnce(() => new Promise((done) => (answer = () => done(undefined))));
+		const first = c.remove(submit(), 'Saha Textile');
+		await vi.waitFor(() => expect(api.removeProject).toHaveBeenCalledOnce());
+		fixture.detectChanges();
+		expect(button()?.disabled).toBe(true);
+		await c.remove(submit(), 'Saha Textile');
+		answer();
+		await first;
+		fixture.detectChanges();
+		expect(api.removeProject).toHaveBeenCalledOnce();
+		expect(button()?.disabled).toBe(false);
+	});
+
 	it('says a repository without an edge has none, and an Attention it could not read has no rows', async () => {
 		const plain = { ...BARE, edge: [] };
 		const { c } = make({ page: 'repositories' }, { project: { ...PROJECT, repositories: [plain] } });

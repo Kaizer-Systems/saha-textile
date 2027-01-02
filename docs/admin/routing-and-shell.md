@@ -86,7 +86,7 @@ The rules:
 - After 15 minutes of inactivity the shell opens the idle lock, which accepts the PIN when configured, otherwise the password, through `POST /auth/admin/resume`. Tries there are counted for this browser and the person, and each refused one is in the audit log. The server holds the lock, so a reload or a new tab shows it again (`/me` returns `session.locked`); see [Admin idle lock](/backend/security-and-identity#admin-idle-lock).
 - `UnsavedChanges` (started in `app.ts`) makes a reload or tab close with unsaved form work ask the browser's "Leave site?" question, locked or not.
 - `closePopupsOnHistory` (also started in `app.ts`) closes a pop-up left open when the browser's Back or Forward button changes the page.
-- The sidebar menu comes from `shared/data/menu.ts`; each group and item names the permissions that show it, and groups such as Stock carry a count badge loaded by `MenuStore`. The group holding the open page stays open with the page's entry marked: the entry whose path is the whole address or its longest leading part (`menuTrail` in `layout/sidebar/sidebar.ts`), whatever the page keeps in its query.
+- The sidebar menu comes from `shared/data/menu.ts`; each group and item names the permissions that show it, a page of whole-company figures shows only to someone who sees every location, and groups such as Stock carry a count badge loaded by `MenuStore`. The group holding the open page stays open with the page's entry marked: the entry whose path is the whole address or its longest leading part (`menuTrail` in `layout/sidebar/sidebar.ts`), whatever the page keeps in its query.
 
 ### Invitation acceptance
 

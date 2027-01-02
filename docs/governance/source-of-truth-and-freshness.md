@@ -3,7 +3,7 @@ title: Source of truth and freshness
 description: Authority, conflict resolution and review timing for portal content.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 source_of_truth:
     - AGENTS.md
     - docs/engineering-live-context/owner-decisions-log.mdx
@@ -70,6 +70,7 @@ The `last_verified` date records a review. It is meaningful only if someone comp
 3. A working-tree change counts as today in India.
 4. A page fails when `last_verified` is older than any declared source.
 5. Internal routes, anchors and links to the portal's own files are checked in the same run.
+6. Project-tracking wording fails in the same run ([Words to avoid](./contribution-standard.md#words-to-avoid)).
 
 A directory source means any change below it requires review. Prefer exact files when a page depends on a narrow area. Compare the page with the changed source before you advance `last_verified`.
 

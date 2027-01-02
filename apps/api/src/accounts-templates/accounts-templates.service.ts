@@ -791,6 +791,9 @@ export class AccountsTemplatesService {
 		now = new Date(),
 	): Promise<TemplatePublished> {
 		const template = await this.get(code);
+		// Somebody else's newer draft is said first: its problems are not the ones of the draft this person has open.
+		if (template.updatedAt !== write.expectedUpdatedAt)
+			throw new ConflictException(accountsRefusal('template_changed'));
 		const problems = publishProblems(template, await this.templates.list());
 		if (problems.length)
 			throw new BadRequestException({

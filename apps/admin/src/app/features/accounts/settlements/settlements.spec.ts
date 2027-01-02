@@ -20,6 +20,7 @@ import { LocationsGateway } from '@core/locations/locations.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { accountsRange } from '@features/accounts/accounts-period';
+import { optionsOf } from '@shared/ui/select/select.testing';
 
 import { payoutDifference } from './payout-difference';
 import { SettlementImportPopup } from './settlement-import-popup';
@@ -27,7 +28,6 @@ import { SettlementView } from './settlement-view';
 import { SETTLEMENT_TABS, SettlementsPage } from './settlements-page';
 
 import type { ReasonAsk } from '@features/purchasing/shared/reason-popup';
-import { choose, optionsOf } from '@shared/ui/select/select.testing';
 
 /** Settlements (accounts brief Q10): the page, a payout's view and importing a payout file. */
 

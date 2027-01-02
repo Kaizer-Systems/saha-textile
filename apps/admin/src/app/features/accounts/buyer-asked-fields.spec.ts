@@ -3,9 +3,9 @@ import { TestBed } from '@angular/core/testing';
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { describe, expect, it } from 'vitest';
 
-import { BuyerAskedFields } from './buyer-asked-fields';
-
 import { choose, optionsOf } from '@shared/ui/select/select.testing';
+
+import { BuyerAskedFields } from './buyer-asked-fields';
 
 /** Owner, 7 Dec 2026: "How the buyer asked" and "Their words" under the wallet choice, as drawn. */
 describe('the buyer’s request fields', () => {

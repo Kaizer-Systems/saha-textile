@@ -25,6 +25,7 @@ import { LocationsGateway } from '@core/locations/locations.gateway';
 import { ExpenseBillsGateway } from '@core/purchasing/expense-bills.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { choose, isList, optionsOf } from '@shared/ui/select/select.testing';
 
 import { AssetFormPage, assetCostLedgers, monthlySlm, payingLedgers } from './asset-form';
 import { AssetsRegisterPage, bookValue } from './assets-register';
@@ -32,7 +33,6 @@ import { DepreciationPage } from './depreciation-page';
 import { firstMonthOn } from './first-month-policy';
 
 import type { ReasonAsk } from '@features/purchasing/shared/reason-popup';
-import { choose, isList, optionsOf } from '@shared/ui/select/select.testing';
 
 /** Fixed assets (accounts brief R1–R4): the register, adding and changing an asset, and the month's depreciation. */
 

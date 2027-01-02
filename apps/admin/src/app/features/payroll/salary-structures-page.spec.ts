@@ -10,7 +10,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { PayrollGateway } from '@core/accounts/payroll.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
-import { choose, isList, optionsOf } from '@shared/ui/select/select.testing';
+import { choose, isList } from '@shared/ui/select/select.testing';
 
 import { PAYROLL_REFUSALS } from './payroll-refusals.testing';
 import { SALARY_HEADS, SalaryStructuresPage, freeHeads, starterComponents } from './salary-structures-page';

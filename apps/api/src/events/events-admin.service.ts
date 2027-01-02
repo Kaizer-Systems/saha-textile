@@ -458,8 +458,7 @@ export class EventsAdminService {
 			throw new BadRequestException(
 				codedRefusal('no_email_for_test', 'Your account has no email to send a test to', 'email'),
 			);
-		await this.messenger.test(await this.detail(id), email);
-		return { sent: true };
+		return { sent: await this.messenger.test(await this.detail(id), email) };
 	}
 
 	private async record(

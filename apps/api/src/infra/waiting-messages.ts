@@ -1,4 +1,5 @@
 import { Inject, Injectable, Logger, type OnModuleInit, Optional } from '@nestjs/common';
+import { type MessageOutboxStatus, type MessageWent, messageWent } from '@saha-textile/contracts';
 import type {
 	TransactionContext,
 	WaitingMessage,
@@ -131,6 +132,28 @@ export class WaitingMessages implements OnModuleInit {
 		} catch {
 			return false;
 		}
+	}
+}
+
+/**
+ * Sends a message right after its step, as `WaitingMessages.send` does, and answers what became of it, for the person
+ * who pressed. `deliver` sends it and answers the sender's status, or null when there was nothing to send. What the
+ * message follows stands whatever happens here: a fault of our own leaves it on the list for the round, so it is
+ * `waiting` and not failed.
+ */
+export async function sendAndTell(
+	waiting: Pick<WaitingMessages, 'done'> | null,
+	{ id }: Pick<WaitingMessage, 'id'>,
+	deliver: () => Promise<MessageOutboxStatus | null>,
+): Promise<MessageWent> {
+	try {
+		const status = await deliver();
+		const went = status ? messageWent(status) : 'not_sent';
+		if (went !== 'waiting') await waiting?.done(id);
+		return went;
+	} catch (error) {
+		new Logger('WaitingMessages').warn(`${id} could not be sent right after its step: ${reasonOf(error)}`);
+		return waiting ? 'waiting' : 'failed';
 	}
 }
 

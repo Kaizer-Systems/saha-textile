@@ -146,6 +146,7 @@ import { hsnRates } from '../gst/gst-law-entries';
 import { GstLocations } from '../gst/gst-locations';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { payingChart } from '../cash/cash-books';
+import { adminNames } from '../common/admin-names';
 import { yearStartMonthOf } from '../common/company-year';
 import { checkDay, type DayChecks } from '../date-rules/check-day';
 import { DateRulesService } from '../date-rules/date-rules.service';
@@ -791,7 +792,8 @@ export class LedgerService {
 
 	/**
 	 * Rename, move or switch off a ledger; a system ledger keeps its group, and a used one is never removed. With the step
-	 * of a bank account or a cash box (`context`), whose name its ledger carries, both are saved or neither.
+	 * of a bank account or a cash box (`context`), whose name its ledger carries, both are saved or neither. A form names
+	 * the copy it was filled from (`LedgerUpdate`); null is a step of the app's own, over the ledger as it reads it.
 	 */
 	async saveLedger(id: string, write: LedgerWrite, by: string | null, context?: TransactionContext): Promise<Ledger> {
 		const chart = await this.chart();
@@ -1241,8 +1243,23 @@ export class LedgerService {
 	}
 
 	/** Q3 Save draft: kept with no number; anyone who may post can open and finish it. */
-	drafts(): Promise<VoucherDraft[]> {
-		return this.books.listDrafts();
+	async drafts(): Promise<VoucherDraft[]> {
+		return this.madeBy(await this.books.listDrafts());
+	}
+
+	/**
+	 * Drafts with the name their maker has now. Copied value: the name kept with each is the one of its last save, and
+	 * stands only when the account is gone.
+	 */
+	private async madeBy(drafts: readonly VoucherDraft[]): Promise<VoucherDraft[]> {
+		const names = await adminNames(
+			this.admins,
+			drafts.map((draft) => draft.createdBy),
+		);
+		return drafts.map((draft) => ({
+			...draft,
+			createdByName: names.get(draft.createdBy ?? '') ?? draft.createdByName,
+		}));
 	}
 
 	async draft(id: string): Promise<VoucherDraft> {
@@ -1251,7 +1268,8 @@ export class LedgerService {
 		// B-21: a draft that was posted is no draft any more; an old link or screen is told what it became.
 		if (draft.postedVoucherId)
 			throw new ConflictException(accountsRefusal('draft_already_posted', { number: draft.postedNumber ?? '' }));
-		return draft;
+		const [shown] = await this.madeBy([draft]);
+		return shown as VoucherDraft;
 	}
 
 	/**

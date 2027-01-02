@@ -5,13 +5,14 @@ const same = (one: unknown, other: unknown): boolean => JSON.stringify(one) === 
  * The copy of a record that a form was made from, which its save names (`expectedUpdatedAt`): the API refuses an older one
  * (`refuseOlderCopy`), so nobody writes over what somebody else has saved meanwhile. The record is read again while the
  * form is open, after a save of another part of the page or when the window comes back to the front, and this decides what
- * that does to the form (docs/backend/adds-once.md, "A save that writes over a record").
+ * that does to the form (docs/backend/adds-once.md, "A save that writes over a record"). A record that counts its saves
+ * gives that number for `updatedAt`.
  */
-export class MadeFrom<Values> {
-	private copy: { id: string; updatedAt: string | null; values: Values } | null = null;
+export class MadeFrom<Values, Copy extends string | number = string> {
+	private copy: { id: string; updatedAt: Copy | null; values: Values } | null = null;
 
 	/** What the save sends. Null for a record nobody has saved yet. */
-	get expectedUpdatedAt(): string | null {
+	get expectedUpdatedAt(): Copy | null {
 		return this.copy?.updatedAt ?? null;
 	}
 
@@ -31,7 +32,7 @@ export class MadeFrom<Values> {
 	 * filled the same with it (another part of the record changed), or it holds what the form shows. In any other case the
 	 * save names the old one, and is refused.
 	 */
-	fillsWith(record: { id: string; updatedAt?: string | null }, values: Values, shown: Values): boolean {
+	fillsWith(record: { id: string; updatedAt?: Copy | null }, values: Values, shown: Values): boolean {
 		const unchanged = this.copy?.id !== record.id || same(shown, this.copy.values);
 		if (unchanged || same(values, this.copy?.values) || same(values, shown)) this.saved(record, values);
 		return unchanged;
@@ -42,7 +43,7 @@ export class MadeFrom<Values> {
 	 * it was sent. The next save names this copy. What the record then reads as (an email in small letters) fills the form,
 	 * unless something was typed since.
 	 */
-	saved(record: { id: string; updatedAt?: string | null }, sent: Values): void {
+	saved(record: { id: string; updatedAt?: Copy | null }, sent: Values): void {
 		this.copy = { id: record.id, updatedAt: record.updatedAt ?? null, values: sent };
 	}
 }

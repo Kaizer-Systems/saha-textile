@@ -76,6 +76,8 @@ The software installs the chart of accounts for that kind of business and record
 
 Choose the kind with care. Once the books are set up it never changes: a business that becomes another kind closes these books and starts the new company in a new system, with its own books. A slip can only be put right before anything stands in the books.
 
+Then confirm last year's turnover. The card **Turnover by year** has a row for each year from the one before the books start to the year just ended. Type each year's turnover for the whole PAN, business and profession apart, as the CA works it out for the income-tax return, and press **Confirm**. It decides whether TDS has to be deducted this year and whether e-invoices are needed: until it is confirmed, TDS is taken as required and no e-invoice is made. Every April the year just ended is asked for on the Worklist.
+
 The company cannot be set up without **Books start on**, and step 8 must name the same day. Only the Administrator can move a day already set to an earlier one, and no one can move it later than the first entry in the books.
 
 ## Step 2: GST registrations
@@ -86,7 +88,7 @@ One registration covers every place of business in its State. Add each GSTIN the
 2. Type the **GSTIN**, the **Legal name** and the **Trade name**.
 3. Choose the **Kind of taxpayer**, and under **Returns** choose **Monthly: GSTR-1 and GSTR-3B every month** or **Quarterly (QRMP): returns each quarter, payment monthly**.
 4. Set **From**, the day these terms start, and type **Last year's turnover**. A composition taxpayer also sets the **Composition rate**.
-5. Read the lines under the form. They say what follows from the turnover: whether e-invoices apply, how many HSN digits invoices need, and whether the annual return and quarterly filing apply.
+5. Read the lines under the form. They say what follows from the turnover, each with the limit it was compared with: whether e-invoices apply, how many HSN digits invoices need, and whether the annual return, quarterly filing and composition apply. The limits are those of the installed rule set on the **From** day, and the last line names its version.
 6. Press **Save**.
 
 Terms are dated. When the business moves from quarterly to monthly filing, add the new terms with their own **From** date; earlier periods keep the terms they were filed under.
@@ -199,6 +201,7 @@ The software keeps its own list of what is still missing.
     | The row says                                              | Fix it on                            |
     | --------------------------------------------------------- | ------------------------------------ |
     | The day the books start is not set, or not confirmed      | **Settings › Company**               |
+    | Last year's turnover is not confirmed                     | **Settings › Company**               |
     | A location has no bank account linked                     | **Settings › Locations**             |
     | A store has no GST registration picked, so it cannot bill | **Settings › Locations**             |
     | A payment method has no bank account to pay into          | **Settings › Payment methods**       |

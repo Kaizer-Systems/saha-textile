@@ -25,5 +25,12 @@ export async function homeStateTo(app: NestFastifyApplication, state: '19' | '27
 			() => BESIDE,
 			OWNER_ID,
 		);
-	await company.saveRegistration(home.id, write({ active: state === '19' }), true, () => home.id, OWNER_ID);
+	await company.saveRegistration(
+		home.id,
+		write({ active: state === '19' }),
+		true,
+		() => home.id,
+		OWNER_ID,
+		home.updatedAt,
+	);
 }

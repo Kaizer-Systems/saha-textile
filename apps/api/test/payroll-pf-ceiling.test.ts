@@ -13,6 +13,7 @@ import {
 } from '../src/payroll/payroll-rules.service';
 import { PayslipEditsService } from '../src/payroll/payslip-edits';
 import { dateRulesOver } from './date-rules-memory';
+import { editsAsRead } from './edit-as-read';
 import { AT, countedBooks, memoryStores, NOW, payrollDesk, person, sheetOf, step } from './payroll-desk';
 import { inSteps } from './steps';
 
@@ -199,13 +200,14 @@ describe('a run of September 2026', () => {
 		const versions = versionsOver();
 		const { desk, stores } = setup([ASHA, BINU], versions);
 		const prepared = await desk.prepare('2026-09', NOW);
-		const editor = new PayslipEditsService(
+		const service = new PayslipEditsService(
 			stores.runs as never,
 			stores.employees as never,
 			versions as never,
 			{ append: async () => undefined } as never,
 			{ accept: async () => ({}) } as never,
 		);
+		const editor = editsAsRead(service, stores.runs);
 		const head = (paise: number) =>
 			PayslipEditsInput.parse({ heads: { basic: paise }, reasons: { basic: 'Agreed' } });
 		// (15,000 × 16 + 18,000 × 14) ÷ 30 = ₹16,400.

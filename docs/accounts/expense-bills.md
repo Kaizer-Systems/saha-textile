@@ -116,8 +116,10 @@ ours to pay under reverse charge, always IGST:
   supplier is settled at the bill's rate, the card or bank credited what it charged, and the difference posted to
   Exchange gain or loss; the voucher keeps the currency, amount and rate charged (`foreign`), the gain or loss
   (`exchangeINR`) and Form 15CA's acknowledgement or the 15CB certificate, or that neither was needed (`remittance`).
-  Every payment to a supplier abroad records one of the three (`remittanceAnswered`); with none it is refused
-  (`expense_bill_remittance_needed`). TDS under s.195 is not deducted: a payment in the bill's currency that carries
+  Every payment to a supplier abroad records one of the three (`remittanceAnswered`), whatever currency the bill is in;
+  with none it is refused (`expense_bill_remittance_needed`). The pay pop-up asks by the supplier's country: the bill's
+  read says whether its supplier is outside India (`supplierAbroad`, read from the supplier's record and never kept on
+  the bill), and Confirm waits for one of the three. TDS under s.195 is not deducted: a payment in the bill's currency that carries
   TDS is refused (`expense_bill_tds_abroad_waits`), and so is one in rupees (`tds_supplier_abroad`).
 
 ## Paying

@@ -6,20 +6,16 @@ import { AdminContentController } from '../src/media/admin-content.controller';
 
 const asks = (handler: object): unknown => Reflect.getMetadata(PERMISSIONS_KEY, handler);
 
-/** Store Front › Storefront settings is one page with one Save: all three of its tabs ask for the page's own permissions. */
-describe('what the tabs of Storefront settings ask for', () => {
+/** Store Front › Storefront settings is one page with one Save: it and its YouTube tab's own requests ask for the page's permissions. */
+describe('what Storefront settings asks for', () => {
 	const settings = AdminStorefrontSettingsController.prototype;
 	const content = AdminContentController.prototype;
 
-	it('reads Search, YouTube and Sharing with the permission that opens the page', () => {
-		expect([settings.search, content.settings, content.status, settings.sharing].map(asks)).toEqual(
-			Array.from({ length: 4 }, () => ['theme_option.index']),
-		);
+	it('reads its tabs, and when the videos came in, with the permission that opens the page', () => {
+		expect([settings.view, content.status].map(asks)).toEqual([['theme_option.index'], ['theme_option.index']]);
 	});
 
-	it('saves the three, and refreshes the videos, with the permission that shows Save', () => {
-		expect([settings.saveSearch, content.updateSettings, content.refresh, settings.saveSharing].map(asks)).toEqual(
-			Array.from({ length: 4 }, () => ['theme_option.edit']),
-		);
+	it('saves its tabs, and refreshes the videos, with the permission that shows Save', () => {
+		expect([settings.save, content.refresh].map(asks)).toEqual([['theme_option.edit'], ['theme_option.edit']]);
 	});
 });

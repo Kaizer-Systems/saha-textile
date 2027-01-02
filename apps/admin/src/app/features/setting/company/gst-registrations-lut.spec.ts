@@ -17,8 +17,9 @@ import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { GstRegistrationsSettings } from './gst-registrations';
+import { checksAnswer } from './registration-checks.testing';
 
-import type { GstRegistration } from '@saha-textile/contracts';
+import type { GstRegistration, RegistrationChecksQuery } from '@saha-textile/contracts';
 
 /**
  * The LUT for exports on a GST registration (locations and money brief §6, decision 7): typed once a year, shown only
@@ -63,6 +64,7 @@ const settle = async (fixture: { whenStable: () => Promise<unknown>; detectChang
 function mount(policy: string, permissions = ['setting.index', 'company.edit', 'shipping.index']) {
 	const gateway = {
 		registrations: vi.fn(() => of([{ ...REG, lut: LUT }])),
+		registrationChecks: vi.fn((asked: RegistrationChecksQuery) => of(checksAnswer(asked))),
 		addRegistration: vi.fn(() => of(REG)),
 		saveRegistration: vi.fn((..._args: [string, Record<string, unknown>]) => of(REG)),
 	};

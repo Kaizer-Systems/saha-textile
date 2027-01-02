@@ -12,17 +12,27 @@ import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { GstRegistrationsSettings } from './gst-registrations';
+import { checksAnswer } from './registration-checks.testing';
+
+import type { RegistrationChecksQuery } from '@saha-textile/contracts';
 
 const GSTIN = `19AAPFU0939F1Z${gstinCheckCharacter('19AAPFU0939F1Z')}`;
 
 function setup() {
 	const gateway = {
 		registrations: vi.fn(() => of([])),
+		registrationChecks: vi.fn((asked: RegistrationChecksQuery) => of(checksAnswer(asked))),
 		addRegistration: vi.fn(() => of({})),
 		saveRegistration: vi.fn(() => of({})),
 	};
 	TestBed.configureTestingModule({
-		imports: [TranslocoTestingModule.forRoot({ langs: { en: {} } })],
+		imports: [
+			TranslocoTestingModule.forRoot({
+				langs: { en: { inr_crore: '₹{{n}} crore' } },
+				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
+				preloadLangs: true,
+			}),
+		],
 		providers: [
 			provideTanStackQuery(new QueryClient()),
 			{ provide: CompanyGateway, useValue: gateway },
@@ -44,14 +54,21 @@ describe('Settings › GST registrations (accounts brief J2, G1, G2)', () => {
 		page.patch({ gstin: GSTIN, scheme: 'qrmp', lastYearTurnoverINR: 60_000_000, from: '2026-12-01' });
 		expect(page.gstinCheck()).toBeNull();
 		expect(page.stateName()).toBe('West Bengal');
-		expect(page.problems()).toEqual(['qrmp_over_limit']);
+		await vi.waitFor(() => {
+			TestBed.tick();
+			expect(page.problems()).toEqual([{ code: 'qrmp_over_limit', limit: '₹5 crore' }]);
+		});
 		await page.save();
 		expect(gateway.addRegistration).not.toHaveBeenCalled();
 		page.patch({ scheme: 'monthly', from: '' });
 		await page.save();
 		expect(gateway.addRegistration).not.toHaveBeenCalled();
 		page.patch({ from: '2026-12-01' });
-		expect(page.checks()).toMatchObject({ eInvoice: true, hsnDigits: 6, reconciliationStatement: true });
+		expect(page.checks()).toMatchObject({
+			eInvoice: { holds: true },
+			hsnDigits: 6,
+			reconciliationStatement: { holds: true },
+		});
 		await page.save();
 		expect(gateway.addRegistration).toHaveBeenCalledWith(
 			expect.objectContaining({

@@ -90,7 +90,7 @@ source_of_truth:
 
 # API route inventory
 
-This page lists every route the API exposes: 1401 routes in 57 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
+This page lists every route the API exposes: 1398 routes in 57 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
 
 The tables are generated from the controllers in `apps/api/src`: each route's method and path come from its `@Controller` and method decorators, its access from `@Public()`, `@Audience()`, `@RequirePermissions()`, `@RequireRoles()` and `@ResolvePermissions()`, and its purpose from the `@ApiOperation` summary. Every route comes from a controller; none is registered another way.
 
@@ -458,10 +458,8 @@ Products, bundles, taxonomy, add-on templates, redirects, search terms, FAQ and 
 | `POST`   | `/admin/search-terms`                              | `search_term.create`                                              | Add a search word                                                                                       |
 | `POST`   | `/admin/search-terms/:id`                          | `search_term.edit`                                                | Save a search word                                                                                      |
 | `DELETE` | `/admin/search-terms/:id`                          | `search_term.destroy`                                             | Delete a search word                                                                                    |
-| `GET`    | `/admin/storefront-settings/search`                | `theme_option.index`                                              | Which categories show first in search                                                                   |
-| `PUT`    | `/admin/storefront-settings/search`                | `theme_option.edit`                                               | Save Search; the shop is re-indexed in the background                                                   |
-| `GET`    | `/admin/storefront-settings/share`                 | `theme_option.index`                                              | The share menu's shop-wide choices                                                                      |
-| `PUT`    | `/admin/storefront-settings/share`                 | `theme_option.edit`                                               | Save Sharing                                                                                            |
+| `GET`    | `/admin/storefront-settings`                       | `theme_option.index`                                              | The Search, YouTube and Sharing tabs                                                                    |
+| `PUT`    | `/admin/storefront-settings`                       | `theme_option.edit`                                               | Save the three tabs in one; a new Show first list re-indexes the shop in the background                 |
 | `GET`    | `/admin/catalog/categories`                        | `category.index` or `product.index`                               | Every category with its address and product count                                                       |
 | `POST`   | `/admin/catalog/categories`                        | `category.create`                                                 | Add a category                                                                                          |
 | `GET`    | `/admin/catalog/categories/:id/hsn-impact`         | `category.edit`                                                   | Products that follow the category HSN, and those with their own                                         |
@@ -504,10 +502,8 @@ Banners, Brand Kit, home hero, YouTube rail, the image size ladder and profiles,
 | `GET`    | `/admin/settings/home-hero`           | `theme_option.index` | The selected home hero layout                                                             |
 | `PUT`    | `/admin/settings/home-hero`           | `theme_option.edit`  | Select the home hero layout                                                               |
 | `POST`   | `/admin/youtube/validate`             | `product.edit`       | Normalise a pasted YouTube link and confirm the video                                     |
-| `GET`    | `/admin/youtube/settings`             | `theme_option.index` | YouTube rail settings                                                                     |
 | `GET`    | `/admin/youtube/status`               | `theme_option.index` | When the YouTube cache was last refreshed, and its last error                             |
 | `POST`   | `/admin/youtube/refresh`              | `theme_option.edit`  | Run the daily YouTube refresh now                                                         |
-| `PUT`    | `/admin/youtube/settings`             | `theme_option.edit`  | Edit the rail: handle, display count, placements                                          |
 | `GET`    | `/admin/media/profiles`               | `attachment.index`   | Image profiles, built-in first, each with how many photos hold a version of it            |
 | `GET`    | `/admin/media/profiles/:key`          | `attachment.index`   | One image profile with its photo count                                                    |
 | `POST`   | `/admin/media/profiles`               | `setting.edit`       | Add an image profile; its key is made from the name                                       |
@@ -1224,6 +1220,7 @@ The books: accounts, journals, periods, imports, year close, account templates a
 | `PUT`    | `/admin/company/turnover`                                       | `setting.index`                                                                                          | Confirm a year's turnover for the whole PAN, business and profession                               |
 | `PUT`    | `/admin/company/asset-first-month`                              | `setting.index` or `accounts.index`                                                                      | How an asset's first month of use is depreciated, from a day on                                    |
 | `GET`    | `/admin/company/registrations`                                  | `setting.index` or `accounts.index`                                                                      | Every GSTIN with its dated terms                                                                   |
+| `GET`    | `/admin/company/registration-checks`                            | `setting.index`                                                                                          | What a turnover sets for a GST registration on a day, by the installed limits                      |
 | `POST`   | `/admin/company/registrations`                                  | `setting.index`                                                                                          | Add a GSTIN                                                                                        |
 | `PUT`    | `/admin/company/registrations/:id`                              | `setting.index`                                                                                          | Add dated terms or change names; earlier terms stay                                                |
 | `GET`    | `/admin/company/features`                                       | `setting.index`                                                                                          | Each feature switch with what uses it                                                              |

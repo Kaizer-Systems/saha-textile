@@ -1,0 +1,95 @@
+@if (ask(); as asking) {
+<div class="modal-header">
+	<h2 id="count_year_title">{{ (asking.approves ? 'count_year_title' : 'count_year_title_request') | transloco }}</h2>
+	<button
+		type="button"
+		class="btn btn-close"
+		[title]="'close' | transloco"
+		(click)="modal.dismiss()"
+	>
+		<i class="ri-close-line"></i>
+	</button>
+</div>
+<div class="modal-body theme-form theme-form-2">
+	<p>
+		{{ 'count_year_body' | plural: asking.near.days : { day: (asking.countedOn | shortDate), yearEnd:
+		(asking.near.yearEnd | shortDate) } }}
+	</p>
+	@for (choice of choices; track choice) {
+	<div class="form-check mb-2">
+		<input
+			class="form-check-input"
+			type="radio"
+			name="count_year"
+			[id]="'count_year_' + choice"
+			[checked]="to() === choice"
+			(change)="to.set(choice)"
+		/>
+		<label
+			class="form-check-label"
+			[for]="'count_year_' + choice"
+		>
+			<b>
+				{{ 'count_year_to_' + choice | transloco: { year: choice === 'new_year' ? asking.near.newYear :
+				asking.near.year, yearEnd: (asking.near.yearEnd | shortDate) } }}
+			</b>
+			<small class="d-block text-muted">
+				{{ 'count_year_to_' + choice + '_help' | transloco: { yearEnd: (asking.near.yearEnd | shortDate) } }}
+				@if (choice !== usual()) { {{ 'count_year_needs_reason' | transloco }} }
+			</small>
+		</label>
+	</div>
+	} @if (to() !== usual()) {
+	<div class="row align-items-start g-2 mb-2">
+		<label
+			class="form-label-title col-sm-3 mb-0"
+			for="count_year_reason"
+		>
+			{{ 'count_year_why_' + to() | transloco }}
+			<span class="theme-color required-dot ms-2">*</span>
+		</label>
+		<div class="col-sm-9">
+			<textarea
+				class="form-control"
+				id="count_year_reason"
+				rows="3"
+				maxlength="500"
+				[value]="reason()"
+				(input)="reason.set($any($event.target).value)"
+			></textarea>
+		</div>
+	</div>
+	}
+	<p class="help-text mb-0">{{ 'count_year_input_tax' | transloco }}</p>
+	@if (error(); as problem) {
+	<div
+		class="alert alert-warning d-flex align-items-start mt-3 mb-0 gap-2"
+		role="alert"
+	>
+		<i class="ri-error-warning-line mt-1"></i>
+		<div>{{ problem }}</div>
+	</div>
+	}
+</div>
+<div class="modal-footer">
+	<div class="left-part"></div>
+	<div class="right-part d-flex gap-2">
+		<button
+			type="button"
+			class="btn btn-outline"
+			(click)="modal.dismiss()"
+		>
+			{{ 'cancel' | transloco }}
+		</button>
+		<button
+			type="button"
+			class="btn btn-theme"
+			id="count_year_confirm"
+			[disabled]="!canConfirm()"
+			(click)="confirm()"
+		>
+			{{ (asking.approves ? 'approve_and_post' : 'post_for_approval') | transloco }}
+		</button>
+	</div>
+</div>
+}

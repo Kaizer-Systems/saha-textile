@@ -298,7 +298,8 @@ describe('bank statement lines: what reconciling added', () => {
 		).toBeNull();
 		refused(BankLayout.safeParse({ ...layout, columns: { ...layout.columns, valueDate: 61 } }).success);
 		refused(BankLayout.safeParse({ ...layout, columns: { ...layout.columns, valueDate: -1 } }).success);
-		const { id: _id, updatedAt: _updatedAt, ...write } = layout;
+		const { id: _id, updatedAt: expectedUpdatedAt, ...kept } = layout;
+		const write = { ...kept, expectedUpdatedAt };
 		expect(BankLayoutWrite.parse({ ...write, columns: { ...write.columns, valueDate: 3 } }).columns.valueDate).toBe(
 			3,
 		);

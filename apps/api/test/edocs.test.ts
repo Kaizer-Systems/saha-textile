@@ -216,6 +216,7 @@ const irisKeys = {
 	clientId: 'client-1234',
 	clientSecret: 'secret',
 	publicKeyPem: '-----BEGIN PUBLIC KEY-----x-----END PUBLIC KEY-----',
+	expectedUpdatedAt: null,
 };
 
 describe('e-invoice and e-way bill settings (addendum 2)', () => {
@@ -256,9 +257,20 @@ describe('e-invoice and e-way bill settings (addendum 2)', () => {
 
 	it('keeps stored secrets when blanks are sent, and needs the public key for a direct path', async () => {
 		const { service, keys } = setup();
-		await service.saveKeys(irisKeys, 'usr_1');
-		await service.saveKeys({ ...irisKeys, password: '', clientSecret: undefined }, 'usr_1');
+		const first = (await service.saveKeys(irisKeys, 'usr_1')).settings?.keys[0]?.savedAt as string;
+		await service.saveKeys(
+			{ ...irisKeys, password: '', clientSecret: undefined, expectedUpdatedAt: first },
+			'usr_1',
+		);
 		expect(await keys.get(GSTIN, 'irpDirect')).toMatchObject({ password: 'pw', clientSecret: 'secret' });
+		// Keys typed on a form opened before they were first saved are refused, and the refusal names none of them.
+		const older = await service
+			.saveKeys({ ...irisKeys, password: 'older-pass' }, 'usr_1')
+			.catch((error: unknown) => error);
+		expect(older).toMatchObject({ status: 409, response: { issues: [{ code: 'stale_revision' }] } });
+		for (const value of ['older-pass', 'client-1234', 'secret', 'api-user', 'PUBLIC KEY'])
+			expect(JSON.stringify((older as ConflictException).getResponse())).not.toContain(value);
+		expect(await keys.get(GSTIN, 'irpDirect')).toMatchObject({ password: 'pw' });
 		const { service: fresh } = setup();
 		await expect(fresh.saveKeys({ ...irisKeys, publicKeyPem: undefined }, 'usr_1')).rejects.toBeInstanceOf(
 			BadRequestException,
@@ -273,7 +285,7 @@ describe('e-invoice and e-way bill settings (addendum 2)', () => {
 
 	it('is a conflict in words when somebody saved since the page was read, whatever was pressed', async () => {
 		const { service, repo } = setup();
-		await service.saveKeys(irisKeys, 'usr_1');
+		const savedAt = (await service.saveKeys(irisKeys, 'usr_1')).settings?.keys[0]?.savedAt as string;
 		const newer = new StaleVersionError('edoc_settings', GSTIN, {
 			version: 2,
 			updatedAt: '2026-12-26T04:30:00.000Z',
@@ -289,7 +301,7 @@ describe('e-invoice and e-way bill settings (addendum 2)', () => {
 		};
 		const presses = [
 			() => service.saveSettings(write, '2026-12-01T04:30:00.000Z', 'usr_1'),
-			() => service.saveKeys(irisKeys, 'usr_1'),
+			() => service.saveKeys({ ...irisKeys, expectedUpdatedAt: savedAt }, 'usr_1'),
 			() => service.test('irpDirect', 'usr_1'),
 			() => service.removeKeys('irpDirect', 'usr_1'),
 		];
@@ -434,10 +446,18 @@ describe('e-invoice and e-way bill settings (addendum 2)', () => {
 		// Above it, the law alone decides while no portal date is recorded.
 		const { service } = setup();
 		expect(await service.eInvoiceEnabled('2026-11-23')).toBe(true);
-		expect(await service.eInvoiceDuty('2026-11-23')).toEqual({ applies: true, reportWithinDays: null });
+		expect(await service.eInvoiceDuty('2026-11-23')).toEqual({
+			applies: true,
+			reportWithinDays: null,
+			turnoverConfirmed: true,
+		});
 		// No rule data or company to read, or no profile saved yet: the law can't be read as applying.
 		const unread = new EDocsService({} as never, {} as never, {} as never, {} as never, {} as never);
-		expect(await unread.eInvoiceDuty('2026-11-23')).toEqual({ applies: false, reportWithinDays: null });
+		expect(await unread.eInvoiceDuty('2026-11-23')).toEqual({
+			applies: false,
+			reportWithinDays: null,
+			turnoverConfirmed: false,
+		});
 		const noProfile = new EDocsService(
 			{} as never,
 			{} as never,

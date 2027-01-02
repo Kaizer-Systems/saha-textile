@@ -95,8 +95,9 @@ describe.skipIf(!canRun())('a party and its line in the edit log', { timeout: 12
 				shop.businesses.setZone(id, 'zone_retail', OWNER_ID),
 			);
 			expect(zone.line.metadata).toEqual({ from: 'zone_retail', to: 'zone_retail' });
+			const { revision } = await shop.businesses.get(id);
 			const setOff = await oneWithItsLine('business.setoff_setting', () =>
-				shop.businesses.setSetOff(id, { mode: 'never' } as never, OWNER_ID),
+				shop.businesses.setSetOff(id, { mode: 'never', revision }, OWNER_ID),
 			);
 			expect(setOff.line.diffs).toContainEqual({ field: 'setOff.mode', before: 'agreement', after: 'never' });
 		});

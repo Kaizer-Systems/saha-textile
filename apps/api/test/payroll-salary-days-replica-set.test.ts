@@ -2,10 +2,11 @@ import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { getMongoose } from '@saha-textile/adapters-db-mongo';
 import {
 	BankLineLink,
-	DayChange,
+	DayChangeWrite,
 	EmployeeEdit,
 	EmployeeWrite,
 	JournalVoucherWrite,
+	LocationUpdate,
 	LocationWrite,
 } from '@saha-textile/contracts';
 import type { EmployeeRepository, PayrollRunRepository } from '@saha-textile/core-domain';
@@ -80,7 +81,12 @@ describe.skipIf(!canRun())('the days salaries are booked and paid on', { timeout
 				});
 	};
 	const sunday31 = (change: object) =>
-		attendance().change(owner, ids.bina, '2027-01-31', DayChange.parse({ reason: 'Asked for it', ...change }));
+		attendance().change(
+			owner,
+			ids.bina,
+			'2027-01-31',
+			DayChangeWrite.parse({ reason: 'Asked for it', version: null, ...change }),
+		);
 	const vouchers = () => getMongoose().connection.collection('journalVouchers').countDocuments();
 	/** The books after so many months of salaries, `owed` of them not paid yet. */
 	const after = (months: number, owed = 0) => ({
@@ -113,7 +119,11 @@ describe.skipIf(!canRun())('the days salaries are booked and paid on', { timeout
 			ALL_WEEK.map((day) => ({ day, open: !closed.includes(day), from: '10:00', to: '19:00' }));
 		const locations = service(app, LocationsService);
 		const first = (await locations.list(owner)).find(({ id }) => id === made.storeId);
-		await locations.update(made.storeId, LocationWrite.parse({ ...first, hours: hours([0]) }), OWNER_ID);
+		await locations.update(
+			made.storeId,
+			LocationUpdate.parse({ ...first, hours: hours([0]), expectedUpdatedAt: first?.updatedAt }),
+			OWNER_ID,
+		);
 		const second = await locations.create(
 			LocationWrite.parse({
 				name: 'Second store',
@@ -189,7 +199,7 @@ describe.skipIf(!canRun())('the days salaries are booked and paid on', { timeout
 	});
 
 	it('is booked and paid that Saturday once the Sunday is a day off for both', async () => {
-		await sunday31({ status: 'weekly_off' });
+		await sunday31({ status: 'weekly_off', version: 0 });
 		await payroll().prepare('2027-01');
 		expect((await run('2027-01')).postHold).toBeNull();
 		await publish('2027-01');

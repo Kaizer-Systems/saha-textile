@@ -518,6 +518,10 @@ export const DayChange = z.object({
 });
 export type DayChange = z.infer<typeof DayChange>;
 
+/** AT3: a day's change as the grid sends it, over the day it showed: null for a day not kept yet. An older one is refused. */
+export const DayChangeWrite = DayChange.extend({ version: z.number().int().nonnegative().nullable() });
+export type DayChangeWrite = z.infer<typeof DayChangeWrite>;
+
 /**
  * AT1-AT3: one person's day. Marked by the person (in and out, the server's time) or set by someone with the right
  * to; a manager's change waits as `pending` until someone with "Approve attendance changes" approves it.
@@ -747,7 +751,10 @@ export const PayslipEditsInput = z.object({
 	reasons: z.record(z.string(), z.string().trim().max(300)).default({}),
 });
 export type PayslipEditsInput = z.infer<typeof PayslipEditsInput>;
-export type PayslipEditsInputValue = z.input<typeof PayslipEditsInput>;
+/** PE2: the edits as the page sends them, over the run as it read it: an older one is refused. */
+export const PayslipEditsWrite = PayslipEditsInput.extend({ version: z.number().int().nonnegative() });
+export type PayslipEditsWrite = z.infer<typeof PayslipEditsWrite>;
+export type PayslipEditsWriteInput = z.input<typeof PayslipEditsWrite>;
 
 /** PE4: the people whose edited figures on a published run become their salary. */
 export const PayslipKeepFiguresRequest = z.object({ employeeIds: z.array(z.string().min(1)).min(1).max(500) });
@@ -2161,8 +2168,7 @@ export type SalaryRevisionPreview = z.infer<typeof SalaryRevisionPreview>;
 
 const IncrementPct = z.number().min(-90).max(500);
 
-/** SR3: a plan for an increment cycle, saved by name and reused: by rating band, the same %, or the same amount. */
-export const IncrementPlanWrite = z.object({
+const IncrementPlanFields = z.object({
 	name: z.string().trim().min(2).max(80),
 	kind: z.enum(['rating', 'percent', 'amount']),
 	bands: z
@@ -2173,10 +2179,16 @@ export const IncrementPlanWrite = z.object({
 	pct: IncrementPct.default(0),
 	amountMonthINR: z.number().min(-10_000_000).max(10_000_000).default(0),
 });
+
+/** SR3: a plan for an increment cycle, saved by name and reused: by rating band, the same %, or the same amount. */
+export const IncrementPlanWrite = IncrementPlanFields.extend({
+	/** The `updatedAt` of the plan of this name as the page has it, null for a new name; an older one is refused. */
+	expectedUpdatedAt: IsoDateTime.nullable(),
+});
 export type IncrementPlanWrite = z.infer<typeof IncrementPlanWrite>;
 export type IncrementPlanWriteInput = z.input<typeof IncrementPlanWrite>;
 
-export const IncrementPlan = IncrementPlanWrite.extend({ id: Id, updatedAt: IsoDateTime });
+export const IncrementPlan = IncrementPlanFields.extend({ id: Id, updatedAt: IsoDateTime });
 export type IncrementPlan = z.infer<typeof IncrementPlan>;
 
 /** SR3: the rows of a cycle, each a revision the same as SR2's, from one day and for one reason. */

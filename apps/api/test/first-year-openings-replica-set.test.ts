@@ -126,7 +126,11 @@ describe.skipIf(!canRun())('the first year closed while what stood before it is 
 			}),
 			owner,
 		);
-		await years().confirm(YEAR, { profitChoice: null, accruals: true, suspenseNote: 'Looked into' }, owner);
+		await years().confirm(
+			YEAR,
+			{ profitChoice: null, accruals: true, suspenseNote: 'Looked into', revision: 0 },
+			owner,
+		);
 		await years().stockNotCounted(YEAR, { locationId: null, reason: 'Counted at the start only' }, owner);
 	}, 240_000);
 

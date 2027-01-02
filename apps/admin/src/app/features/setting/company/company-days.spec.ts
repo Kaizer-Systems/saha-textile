@@ -54,6 +54,8 @@ async function open(
 		profile: () => (how.reading ? NEVER : of(profile)),
 		names: () => of({ since: null, rows: [] }),
 		booksStart: () => of(STARTED),
+		turnover: () =>
+			of({ financialYear: '2025-26', readIn: '2026-27', record: null, years: [], rows: [], updatedAt: null }),
 		saveProfile: save,
 	};
 	const opens = { charts: [], taxRules: [], reports: [], locked: 0, booksSetUp: true };

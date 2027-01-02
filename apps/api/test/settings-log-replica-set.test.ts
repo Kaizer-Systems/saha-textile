@@ -13,6 +13,7 @@ import {
 	GiftCardOccasionWrite,
 	GiftCardSettingsWrite,
 	HomeHeroLayout,
+	LocationUpdate,
 	LocationWrite,
 	OrderRoutingSettingsWrite,
 } from '@saha-textile/contracts';
@@ -127,9 +128,9 @@ describe.skipIf(!canRun())('the edit log of the settings', { timeout: 60_000 }, 
 			field: 'socials.instagram',
 			value: (n) => `https://instagram.com/shop${n}`,
 			save: async (n) => {
-				const kit = await brand().settingsValue();
+				const { loaderUrls: _urls, updatedAt, ...kit } = await brand().adminView();
 				const socials = { ...kit.socials, instagram: `https://instagram.com/shop${n}` };
-				return brand().save({ ...kit, socials }, OWNER_ID);
+				return brand().save({ ...kit, socials, expectedUpdatedAt: updatedAt }, OWNER_ID);
 			},
 			now: async () => (await brand().settingsValue()).socials.instagram,
 		},
@@ -152,7 +153,7 @@ describe.skipIf(!canRun())('the edit log of the settings', { timeout: 60_000 }, 
 			value: (n) => `Shop ${n}`,
 			save: async (n) => {
 				const { updatedAt, ...now } = (await store()) as { name: string; updatedAt?: string };
-				const write = LocationWrite.parse({ ...now, name: `Shop ${n}`, expectedUpdatedAt: updatedAt });
+				const write = LocationUpdate.parse({ ...now, name: `Shop ${n}`, expectedUpdatedAt: updatedAt });
 				return places().update(storeId, write, OWNER_ID);
 			},
 			now: async () => (await store()).name,
@@ -192,7 +193,11 @@ describe.skipIf(!canRun())('the edit log of the settings', { timeout: 60_000 }, 
 			save: async (n) => {
 				const now = await gifts().settings();
 				return gifts().saveSettings(
-					GiftCardSettingsWrite.parse({ ...now, maxINR: 60_000 + 100 * n }),
+					GiftCardSettingsWrite.parse({
+						...now,
+						maxINR: 60_000 + 100 * n,
+						expectedUpdatedAt: now.updatedAt,
+					}),
 					OWNER_ID,
 				);
 			},
@@ -294,8 +299,10 @@ describe.skipIf(!canRun())('the edit log of the settings', { timeout: 60_000 }, 
 	const keysRow = async () => getMongoose().connection.collection('edocKeys').findOne({});
 
 	it('names the portals’ keys and never shows one', async () => {
-		const save = (over: Partial<typeof KEYS>) =>
-			edocs().saveKeys(EDocKeysWrite.parse({ ...KEYS, ...over }), OWNER_ID);
+		const save = async (over: Partial<typeof KEYS>) => {
+			const expectedUpdatedAt = (await edocs().view()).settings?.keys[0]?.savedAt ?? null;
+			return edocs().saveKeys(EDocKeysWrite.parse({ ...KEYS, ...over, expectedUpdatedAt }), OWNER_ID);
+		};
 		const [first] = await added('edoc_keys', () => save({}));
 		expect(first).toMatchObject({
 			action: 'settings.edocs.keys_save',

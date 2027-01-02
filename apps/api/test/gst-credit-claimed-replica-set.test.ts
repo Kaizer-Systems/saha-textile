@@ -148,6 +148,7 @@ describe.skipIf(!canRun())('what a GSTR-3B claimed on each bill', { timeout: 60_
 				lastPeriod: null,
 				credit: { igst: 0, cgst: 0, sgst: 0 },
 				toReclaim: { igst: 0, cgst: 0, sgst: 0 },
+				expectedUpdatedAt: null,
 			}),
 			owner,
 		);

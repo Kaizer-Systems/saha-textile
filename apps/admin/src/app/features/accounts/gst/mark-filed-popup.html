@@ -69,6 +69,18 @@
 	}
 	<b class="d-block small mt-3">{{ 'accounts_what_changes' | transloco }}</b>
 	<ul class="list-unstyled small mb-0">
+		@if (a.returnType === 'GSTR-9') {
+		<li class="border-bottom py-2">
+			<i class="ri-time-line me-1"></i>
+			<b>{{ 'gstr9_change_credit' | transloco }}</b>
+			<div class="text-muted">{{ 'gstr9_change_credit_body' | transloco: { year: a.monthName } }}</div>
+		</li>
+		<li class="border-bottom py-2">
+			<i class="ri-lock-unlock-line me-1"></i>
+			<b>{{ 'gstr9_change_no_lock' | transloco }}</b>
+			<div class="text-muted">{{ 'gstr9_change_no_lock_body' | transloco }}</div>
+		</li>
+		} @else {
 		<li class="border-bottom py-2">
 			<i class="ri-lock-line me-1"></i>
 			<b>{{ 'accounts_gst_change_lock' | transloco }}</b>
@@ -79,6 +91,7 @@
 			<b>{{ 'gst_change_snapshot' | transloco }}</b>
 			<div class="text-muted">{{ 'gst_change_snapshot_body' | transloco }}</div>
 		</li>
+		}
 		<li class="border-bottom py-2">
 			<i class="ri-history-line me-1"></i>
 			<b>{{ 'accounts_gst_change_log' | transloco }}</b>
@@ -101,7 +114,7 @@
 		[disabled]="busy() || arn().trim().length < 10 || !filedOn() || filedDay.invalid()"
 		(click)="filedDay.invalid() || save()"
 	>
-		{{ 'accounts_mark_filed_lock' | transloco }}
+		{{ (a.returnType === 'GSTR-9' ? 'gst_mark_filed' : 'accounts_mark_filed_lock') | transloco }}
 	</button>
 </div>
 }

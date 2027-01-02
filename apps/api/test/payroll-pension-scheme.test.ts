@@ -7,6 +7,7 @@ import { PayrollReturnsService } from '../src/payroll/payroll-returns.service';
 import { PayrollRulesService } from '../src/payroll/payroll-rules.service';
 import { PayslipEditsService } from '../src/payroll/payslip-edits';
 import { dateRulesOver } from './date-rules-memory';
+import { editsAsRead } from './edit-as-read';
 import { countedBooks, memoryStores, NOW, payrollDesk, person, sheetOf, step } from './payroll-desk';
 import { inSteps } from './steps';
 
@@ -68,7 +69,13 @@ function setup(people: Employee[], months = ['2026-09', '2026-10'], law: TaxRule
 		{ append: async () => undefined } as never,
 		{ accept: async () => ({}) } as never,
 	);
-	return { stores, books, desk: payrollDesk({ stores, books, versions }), returns, editor };
+	return {
+		stores,
+		books,
+		desk: payrollDesk({ stores, books, versions }),
+		returns,
+		editor: editsAsRead(editor, stores.runs),
+	};
 }
 const rowIn = (run: PayrollRun, id: string) => run.rows.find((row) => row.employeeId === id) as PayrollRow;
 /** The PF of a row in rupees: the employee's share, the employer's, and the pension scheme's of it. */

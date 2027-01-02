@@ -259,7 +259,11 @@ describe.skipIf(!canRun())('entries of more lines than anybody types', { timeout
 	it('closes a year in which more ledgers were used than anybody types', async () => {
 		await spend(used, '2027-03-10');
 		const years = service(app, YearCloseService);
-		await years.confirm('2026-27', { profitChoice: null, accruals: true, suspenseNote: 'Looked into' }, owner);
+		await years.confirm(
+			'2026-27',
+			{ profitChoice: null, accruals: true, suspenseNote: 'Looked into', revision: 0 },
+			owner,
+		);
 		await years.stockNotCounted('2026-27', { locationId: null, reason: 'None kept' }, owner);
 		await years.postClosing('2026-27', owner);
 		const [voucher] = await ledger().vouchersOfSource('yearClose', '2026-27');

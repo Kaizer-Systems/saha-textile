@@ -326,6 +326,7 @@ describe.skipIf(!canRun())('the offline partnership: a year of books', () => {
 				receivedByBank: books.ledgerId('HDFC current account'),
 				paidByBank: books.ledgerId('HDFC current account'),
 				paidInCash: books.ledgerId('Cash'),
+				expectedUpdatedAt: null,
 			}),
 			OWNER_ID,
 		);
@@ -540,6 +541,7 @@ describe.skipIf(!canRun())('the offline partnership: a year of books', () => {
 				lastPeriod: null,
 				credit: none,
 				toReclaim: none,
+				expectedUpdatedAt: null,
 			}),
 			owner,
 		);
@@ -645,7 +647,13 @@ describe.skipIf(!canRun())('the offline partnership: a year of books', () => {
 		clock(YEAR_END);
 		const years = service(app, YearCloseService);
 		const after = new Date('2027-04-20T06:00:00Z');
-		await years.confirm('2026-27', { profitChoice: null, accruals: true, suspenseNote: null }, owner, after);
+		const { revision } = await years.view('2026-27');
+		await years.confirm(
+			'2026-27',
+			{ profitChoice: null, accruals: true, suspenseNote: null, revision },
+			owner,
+			after,
+		);
 		const view = await years.view('2026-27');
 		expect(view.checks.filter((check) => check.state === 'attention').map((check) => check.key)).toEqual([
 			'closing',

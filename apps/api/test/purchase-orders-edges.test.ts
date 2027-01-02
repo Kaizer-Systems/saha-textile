@@ -93,6 +93,7 @@ const write = (over: Record<string, unknown> = {}) => ({
 	noteToSupplier: null,
 	internalNote: null,
 	lines: [{ variantId: 'v1', quantity: 2, agreedPriceINR: 1000, gstRatePct: 5 }],
+	version: 3,
 	...over,
 });
 
@@ -251,7 +252,7 @@ describe('purchase orders: changing a draft', () => {
 		).rejects.toMatchObject({ response: { message: 'supplier_fixed' } });
 	});
 
-	it('keeps a line’s id, what it received and its backorders; saves at the form’s version or the order’s', async () => {
+	it('keeps a line’s id, what it received and its backorders; saves over the version the form loaded', async () => {
 		const { service, orders } = build({ supplierFound: null });
 		const saved = await service.update(
 			'po_1',

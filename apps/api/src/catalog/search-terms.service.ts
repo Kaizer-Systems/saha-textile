@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 
 import {
 	BadRequestException,
@@ -62,6 +63,12 @@ const PAGE = 200;
 const SHARED_SHOWN = 5;
 /** How often a bulk status change is tried again on a word someone else is saving at the same moment. */
 const STATUS_TRIES = 3;
+
+/** A changed "Show first" list, and the products whose order follows it. */
+interface NewShowFirst {
+	settings: StorefrontSearchSettings;
+	products: string[];
+}
 
 /** A Live save that would leave a gap: nothing is saved, and the gaps travel as field issues. */
 const gapRefusal = (gaps: GoLiveResult['gaps']): BadRequestException =>
@@ -249,39 +256,42 @@ export class SearchTermsService {
 
 	// ── Storefront settings › Search ───────────────────────────────────────────
 
-	getSearchSettings(): Promise<StorefrontSearchSettings> {
-		return this.vocabulary.showFirstSettings();
+	getSearchSettings(context?: TransactionContext): Promise<StorefrontSearchSettings> {
+		return this.vocabulary.showFirstSettings(context);
 	}
 
-	async saveSearchSettings(
-		body: StorefrontSearchSettings,
-		actorUserId: string | null,
-	): Promise<StorefrontSearchSettings> {
+	/**
+	 * What a changed "Show first" saves, made ready before its step, which stays short: the list with the categories there
+	 * are, and every product on the shop, since the order of any of them can change. Null when the list stays as it is.
+	 */
+	async newShowFirst(asked: StorefrontSearchSettings): Promise<NewShowFirst | null> {
 		const stored = await this.vocabulary.showFirstSettings();
 		const settings = StorefrontSearchSettings.parse({
-			showFirstCategoryIds: await this.knownCategories(body.showFirstCategoryIds, stored.showFirstCategoryIds),
+			showFirstCategoryIds: await this.knownCategories(asked.showFirstCategoryIds, stored.showFirstCategoryIds),
 		});
-		// The order of every product on the shop can change, so every one is queued.
-		const products = await this.onShop(null);
-		await this.step((context) =>
-			this.picked.holding(
-				settings.showFirstCategoryIds,
-				() => pickedCategoryGone('categoryIds'),
-				async () => {
-					await this.settings.set('storefront.search', settings, context);
-					await this.askForSearch(products);
-					await this.record(
-						actorUserId,
-						'storefront.settings.search',
-						'storefront.search',
-						settings,
-						context,
-					);
-				},
-			),
+		return isDeepStrictEqual(settings, stored) ? null : { settings, products: await this.onShop(null) };
+	}
+
+	/** Saves it in the caller's step, with its line in the edit log and its products asked for. */
+	async saveShowFirst(
+		{ settings, products }: NewShowFirst,
+		actorUserId: string | null,
+		context: TransactionContext,
+	): Promise<void> {
+		await this.picked.holding(
+			settings.showFirstCategoryIds,
+			() => pickedCategoryGone('categoryIds'),
+			async () => {
+				await this.settings.set('storefront.search', settings, context);
+				await this.askForSearch(products);
+				await this.record(actorUserId, 'storefront.settings.search', 'storefront.search', settings, context);
+			},
 		);
+	}
+
+	/** After its step: every copy of the API reads the words and the order again. */
+	showFirstSaved(): void {
 		this.vocabulary.invalidate();
-		return settings;
 	}
 
 	// ── Index upkeep ───────────────────────────────────────────────────────────

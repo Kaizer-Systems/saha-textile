@@ -18,7 +18,7 @@ import { HasPermissionDirective } from '@shared/directives/has-permission.direct
 import { StorefrontSetting } from './storefront-setting';
 
 vi.mock('@data-access/queries/search-term.queries', () => ({
-	injectStorefrontSearchSettingsQuery: () => ({ data: () => undefined }),
+	injectStorefrontSettingsQuery: () => ({ data: () => undefined, error: () => null }),
 }));
 vi.mock('@data-access/queries/category.queries', () => ({
 	injectCategoriesQuery: (params: () => unknown) => (params(), { data: () => undefined }),
@@ -31,24 +31,8 @@ function render(open: { template: true; held: string[] } | null = null) {
 		imports: open ? [TranslocoTestingModule.forRoot({ langs: { en: {} } })] : [],
 		providers: [
 			{ provide: ActivatedRoute, useValue: { queryParamMap: query } },
-			{
-				provide: SearchTermService,
-				useValue: { getShareSettings: () => of({ xHandle: '', hashtags: true, apps: ['whatsapp'] }) },
-			},
-			{
-				provide: YouTubeGateway,
-				useValue: {
-					settings: () =>
-						of({
-							channelHandle: '',
-							channelId: null,
-							uploadsPlaylistId: null,
-							displayCount: 8,
-							railPlacements: [],
-						}),
-					status: () => of(null),
-				},
-			},
+			{ provide: SearchTermService, useValue: {} },
+			{ provide: YouTubeGateway, useValue: { status: () => of(null) } },
 			{ provide: NotificationService, useValue: { showSuccess: vi.fn(), showError: vi.fn() } },
 			...(open ? [] : [{ provide: TranslocoService, useValue: { translate: (key: string) => key } }]),
 			{ provide: QueryClient, useValue: { invalidateQueries: vi.fn() } },

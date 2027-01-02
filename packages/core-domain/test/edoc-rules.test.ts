@@ -170,19 +170,20 @@ describe('what the law asks of e-invoices on a day (owner lock: PAN turnover aga
 		expect(duty('2024-06-01', [{ financialYear: '2023-24', turnoverINR: 8 * crore }])).toEqual({
 			applies: true,
 			reportWithinDays: null,
+			turnoverConfirmed: true,
 		});
 		// The same ₹8 crore was below the ₹10 crore limit in force on 15 July 2023.
 		expect(duty('2023-07-15', [{ financialYear: '2022-23', turnoverINR: 8 * crore }]).applies).toBe(false);
 		// Only years before the day's year count; none confirmed: the law can't be read as applying.
 		expect(duty('2024-06-01', [{ financialYear: '2024-25', turnoverINR: 80 * crore }]).applies).toBe(false);
-		expect(duty('2024-06-01', [])).toEqual({ applies: false, reportWithinDays: null });
+		expect(duty('2024-06-01', [])).toEqual({ applies: false, reportWithinDays: null, turnoverConfirmed: false });
 	});
 
 	it('asks for reporting within the days in force when the turnover meets the 30-day limit of the day', () => {
 		// ₹12 crore: not ₹100 crore before 1 April 2025, ₹10 crore and more from then.
 		const twelve = [{ financialYear: '2023-24', turnoverINR: 12 * crore }];
-		expect(duty('2025-03-31', twelve)).toEqual({ applies: true, reportWithinDays: null });
-		expect(duty('2025-04-01', twelve)).toEqual({ applies: true, reportWithinDays: 30 });
+		expect(duty('2025-03-31', twelve)).toMatchObject({ applies: true, reportWithinDays: null });
+		expect(duty('2025-04-01', twelve)).toMatchObject({ applies: true, reportWithinDays: 30 });
 		// Before GST's years (no RS-YEARS entry), nothing applies.
 		expect(duty('2017-06-30', twelve).applies).toBe(false);
 	});
@@ -219,6 +220,13 @@ describe('checks before sending', () => {
 	it('refuses where the law does not ask for e-invoices or before the portal enabled the GSTIN, and a shopper without a GSTIN', () => {
 		const at = { lawApplies: true, enabledFrom: null, reportWithinDays: null, todayIst: '2026-11-23' };
 		expect(eInvoiceProblems(sale(), { ...at, lawApplies: false })).toContain('einvoice_not_enabled');
+		expect(eInvoiceProblems(sale(), { ...at, lawApplies: false, turnoverConfirmed: true })).toEqual([
+			'einvoice_not_enabled',
+		]);
+		// NB-40: with no year's turnover confirmed nobody can say the law doesn't apply.
+		expect(eInvoiceProblems(sale(), { ...at, lawApplies: false, turnoverConfirmed: false })).toEqual([
+			'einvoice_turnover_unconfirmed',
+		]);
 		// The portal enabled the GSTIN later than the document: the later governs.
 		expect(eInvoiceProblems(sale(), { ...at, enabledFrom: '2026-12-01' })).toContain('einvoice_not_enabled');
 		const b2c = { ...sale(), buyer: { ...sale().buyer, gstin: null } };

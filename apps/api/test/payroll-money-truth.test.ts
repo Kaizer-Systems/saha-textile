@@ -8,6 +8,7 @@ import { BUILT_IN_PAYROLL_RULES, rulesOf } from '../src/payroll/payroll-rules.se
 import { PayrollService, yearToDate } from '../src/payroll/payroll.service';
 import { PayslipEditsService } from '../src/payroll/payslip-edits';
 import { dateRulesOver, refusedDay } from './date-rules-memory';
+import { editsAsRead } from './edit-as-read';
 
 /**
  * Payroll money, amount by amount: what a payslip edited on a draft deducts against what the run deducts for the same
@@ -157,7 +158,7 @@ function build(options: { state: object; switches?: Record<string, boolean>; ear
 		{ accept: async () => ({}) } as never,
 		company as never,
 	);
-	return { payroll, editor, store, company };
+	return { payroll, editor: editsAsRead(editor, runs), store, company };
 }
 
 const figures = (row: PayrollRow) => ({
@@ -640,7 +641,7 @@ describe('a "Tax adjustment" added to a payslip is income tax: it posts to TDS p
 			{ append: async () => undefined } as never,
 			{ accept: async () => ({}) } as never,
 		);
-		return { payroll, editor, posted, store };
+		return { payroll, editor: editsAsRead(editor, runs), posted, store };
 	}
 	const boss = { userId: 'adm_ca', permissions: ['payroll.approve', 'payroll.post'] } as never;
 	const credit = (voucher: Posted, ledgerId: string) =>

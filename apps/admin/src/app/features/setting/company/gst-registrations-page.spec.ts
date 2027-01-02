@@ -8,6 +8,7 @@ import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-exper
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
+import { shippedWords } from '@core/accounts/shipped-words.testing';
 import { CompanyGateway } from '@core/company/company.gateway';
 import { pickDay } from '@core/date-rules/day-limits.testing';
 import { dayRules } from '@core/date-rules/day-rules.testing';
@@ -16,9 +17,10 @@ import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { DetailChanges } from '@shared/components/detail-change/detail-changes';
 
-import { GstRegistrationsSettings } from './gst-registrations';
+import { GstRegistrationsSettings, limitSaid } from './gst-registrations';
+import { checksAnswer } from './registration-checks.testing';
 
-import type { GstRegistration, GstRegistrationTerms } from '@saha-textile/contracts';
+import type { GstRegistration, GstRegistrationTerms, RegistrationChecksQuery } from '@saha-textile/contracts';
 
 /** The answer to "Change the shop's GSTIN?". */
 const h = vi.hoisted(() => ({ askConfirm: vi.fn(async () => true) }));
@@ -78,6 +80,7 @@ function mount(
 		permissions?: string[];
 		gateway?: Record<string, unknown>;
 		stock?: Record<string, unknown>;
+		words?: Record<string, string>;
 	} = {},
 ) {
 	TestBed.resetTestingModule();
@@ -86,6 +89,7 @@ function mount(
 	const invalidate = vi.spyOn(queries, 'invalidateQueries');
 	const calls = {
 		registrations: vi.fn(() => of(options.list ?? [IN_FORCE, LATER, NO_TERMS])),
+		registrationChecks: vi.fn((asked: RegistrationChecksQuery) => of(checksAnswer(asked))),
 		addRegistration: vi.fn(() => of(IN_FORCE)),
 		saveRegistration: vi.fn(() => of(IN_FORCE)),
 		...options.gateway,
@@ -94,7 +98,7 @@ function mount(
 		imports: [
 			GstRegistrationsSettings,
 			TranslocoTestingModule.forRoot({
-				langs: { en: {} },
+				langs: { en: options.words ?? {} },
 				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
 				preloadLangs: true,
 			}),
@@ -184,6 +188,7 @@ describe('the GST registrations list (J2)', () => {
 			null,
 			[],
 		]);
+		expect(page.checkLines()).toEqual([]);
 		await page.save();
 		expect(calls.addRegistration).not.toHaveBeenCalled();
 	});
@@ -198,7 +203,10 @@ describe('adding and editing a registration (G1, G2)', () => {
 		expect(page.draft()?.from).toBe(TODAY);
 		expect(el(fixture, '#gst_add')).toBeNull();
 		expect(el(fixture, '#gst_form small.help-text')?.textContent).toContain('West Bengal');
-		expect([...(el(fixture, '#gst_checks')?.querySelectorAll('li') ?? [])]).toHaveLength(6);
+		await vi.waitFor(() => {
+			fixture.detectChanges();
+			expect([...(el(fixture, '#gst_checks')?.querySelectorAll('li') ?? [])]).toHaveLength(6);
+		});
 		await enter(fixture, el(fixture, '#gst_trade'), 'Saha Textile Barasat');
 		el<HTMLButtonElement>(fixture, '#gst_save')?.click();
 		await settle(fixture);
@@ -208,8 +216,7 @@ describe('adding and editing a registration (G1, G2)', () => {
 				gstin: BENGAL,
 				tradeName: 'Saha Textile Barasat',
 				active: true,
-				// The copy it was read from: somebody else's save in between is never written over.
-				expectedUpdatedAt: '2025-04-01T00:00:00.000Z',
+				expectedUpdatedAt: IN_FORCE.updatedAt,
 			}),
 		);
 		expect(invalidate).toHaveBeenCalledWith({ queryKey: expect.arrayContaining(['company']) });
@@ -283,12 +290,12 @@ describe('adding and editing a registration (G1, G2)', () => {
 		await enter(fixture, el(fixture, '#gst_scheme'), 'qrmp');
 		await enter(fixture, el(fixture, '#gst_kind'), 'composition');
 		expect(el(fixture, '#gst_rate')).not.toBeNull();
-		expect(page.problems()).toContain('composition_rate_needed');
+		expect(page.problems().map(({ code }) => code)).toContain('composition_rate_needed');
 		await enter(fixture, el(fixture, '#gst_rate'), '1');
 		expect(page.draft()?.compositionRatePercent).toBe(1);
 		await enter(fixture, el(fixture, '#gst_rate'), '');
 		expect(page.draft()?.compositionRatePercent).toBeNull();
-		expect(page.problems()).toContain('composition_rate_needed');
+		expect(page.problems().map(({ code }) => code)).toContain('composition_rate_needed');
 		await enter(fixture, el(fixture, '#gst_kind'), 'isd');
 		expect(el(fixture, '#gst_rate')).toBeNull();
 		expect(el<HTMLSelectElement>(fixture, '#gst_scheme')?.disabled).toBe(true);
@@ -298,6 +305,9 @@ describe('adding and editing a registration (G1, G2)', () => {
 		await enter(fixture, el(fixture, '#gst_legal'), 'K.R. Marketing');
 		el<HTMLButtonElement>(fixture, '#gst_save')?.click();
 		await settle(fixture);
+		expect(calls.addRegistration).toHaveBeenCalledWith(
+			expect.not.objectContaining({ expectedUpdatedAt: expect.anything() }),
+		);
 		expect(calls.addRegistration).toHaveBeenCalledWith(
 			expect.objectContaining({
 				legalName: 'K.R. Marketing',
@@ -360,6 +370,20 @@ describe('adding and editing a registration (G1, G2)', () => {
 		expect([ask.mock.calls.length, calls.saveRegistration.mock.calls.length]).toEqual([2, 2]);
 	});
 
+	it('keeps what was typed and says so, when somebody else saved the registration since it was opened', async () => {
+		const issues = [
+			{ code: 'stale_revision', path: ['expectedUpdatedAt'], message: 'Someone else saved this first' },
+		];
+		const saveRegistration = vi.fn((..._sent: unknown[]) => throwError(() => ({ error: { error: { issues } } })));
+		const { fixture, page, notifier } = await opened({ gateway: { saveRegistration } });
+		page.edit(IN_FORCE);
+		await settle(fixture);
+		page.patch({ tradeName: 'Typed' });
+		await page.save();
+		expect(notifier.showError).toHaveBeenCalledWith('ship_err_stale_revision');
+		expect(page.draft()).toMatchObject({ id: 'reg_1', tradeName: 'Typed', updatedAt: IN_FORCE.updatedAt });
+	});
+
 	it('says which day was refused when the API refuses one', async () => {
 		const refusal = {
 			code: 'date_gst_filed',
@@ -397,5 +421,142 @@ describe('adding and editing a registration (G1, G2)', () => {
 			) as HTMLButtonElement
 		).click();
 		expect(page.draft()).toBeNull();
+	});
+});
+
+describe('what the turnover sets, by the limits the company has installed (SA-18)', () => {
+	const words = shippedWords('en', /^(gst_check|gst_problem_|inr_|yes$|no$)/);
+	const clean = (node: Element | null | undefined) => (node?.textContent ?? '').replace(/\s+/g, ' ').trim();
+	const lines = (fixture: { nativeElement: HTMLElement }) =>
+		[...fixture.nativeElement.querySelectorAll('#gst_checks li')].map(clean);
+	/** Edit on the Kolkata GSTIN, its terms from 8 May 2026, with a turnover typed and the answer on screen. */
+	const typed = async (turnoverINR: number, options: Parameters<typeof mount>[0] = {}) => {
+		const harness = await opened({ ...options, words });
+		harness.page.edit(IN_FORCE);
+		harness.page.patch({ from: '2026-05-08', lastYearTurnoverINR: turnoverINR });
+		await vi.waitFor(() => {
+			harness.fixture.detectChanges();
+			expect(harness.page.checksQuery.isPlaceholderData() || harness.page.checksQuery.isPending()).toBe(false);
+			expect(harness.calls.registrationChecks.mock.lastCall?.[0]).toMatchObject({ turnover: turnoverINR });
+		});
+		harness.fixture.detectChanges();
+		return harness;
+	};
+
+	it('names the limit of each check, the installed set and the day', async () => {
+		const { fixture, calls } = await typed(62_40_000);
+		expect(calls.registrationChecks).toHaveBeenLastCalledWith({
+			turnover: 62_40_000,
+			state: '19',
+			day: '2026-05-08',
+		});
+		expect(lines(fixture)).toEqual([
+			'E-invoice (IRN) on business sales: No · above ₹5 crore in any year since GST began',
+			'HSN digits on invoices: 6',
+			'GSTR-9 annual return: No · above ₹2 crore',
+			'GSTR-9C reconciliation: No · above ₹5 crore',
+			'Quarterly returns allowed: Yes · up to ₹5 crore',
+			'Composition allowed: Yes · up to ₹1.5 crore (₹75 lakh in a special-category State)',
+		]);
+		expect(clean(el(fixture, '#gst_checks_set'))).toBe(
+			'Worked out with your installed limits (RS-LIMITS v5), as in force on 8 May 2026.',
+		);
+		expect(el(fixture, '#gst_checks li span')?.title).toContain('E-invoice');
+	});
+
+	it('says the lower limit alone in a State that has one, and no limit where none is in force', async () => {
+		const sikkim = { ...IN_FORCE, gstin: gstin('11AAPFU0939F1Z'), stateCode: '11' };
+		const registrationChecks = vi.fn((asked: RegistrationChecksQuery) => {
+			const answer = checksAnswer({ ...asked, state: '11' });
+			const none = { key: 'gstr9_turnover', holds: false, limitINR: null, name: null };
+			return of({ ...answer, someNewer: true, annualReturn: none });
+		});
+		const { fixture } = await typed(80_00_000, { list: [sikkim], gateway: { registrationChecks } });
+		expect(lines(fixture)[5]).toBe('Composition allowed: No · up to ₹75 lakh');
+		expect(lines(fixture)[2]).toBe('GSTR-9 annual return: No');
+		expect(clean(el(fixture, '#gst_checks_set'))).toContain('Some of these limits are not in that version yet');
+	});
+
+	it('says nothing of an installed set the company does not have', async () => {
+		const registrationChecks = vi.fn((asked: RegistrationChecksQuery) => of(checksAnswer(asked, { set: null })));
+		const { fixture } = await typed(1_00_00_000, { gateway: { registrationChecks } });
+		expect(lines(fixture)).toHaveLength(6);
+		expect(el(fixture, '#gst_checks_set')).toBeNull();
+	});
+
+	it('refuses quarterly returns above the limit in its own words, and saves nothing then', async () => {
+		const { fixture, page, calls } = await typed(6_00_00_000);
+		page.patch({ scheme: 'qrmp' });
+		fixture.detectChanges();
+		expect(clean(el(fixture, '#gst_form .alert-danger'))).toBe(
+			'Quarterly returns are only for turnover up to ₹5 crore.',
+		);
+		await page.save();
+		expect(calls.saveRegistration).not.toHaveBeenCalled();
+	});
+
+	it('saves what the API worked out for the figures as they stand, even typed a moment ago', async () => {
+		const { page, calls } = await typed(1_00_00_000);
+		page.patch({ lastYearTurnoverINR: 6_00_00_000 });
+		await page.save();
+		expect(calls.saveRegistration).toHaveBeenCalledWith(
+			'reg_1',
+			expect.objectContaining({
+				terms: expect.objectContaining({
+					lastYearTurnoverINR: 6_00_00_000,
+					eInvoice: true,
+					annualReturn: true,
+					reconciliationStatement: true,
+					hsnDigits: 6,
+				}),
+			}),
+		);
+		// Quarterly picked, and the turnover raised over its limit, in the same moment: the answer stops the save.
+		const late = await typed(1_00_00_000);
+		late.page.patch({ scheme: 'qrmp', lastYearTurnoverINR: 6_00_00_000 });
+		await late.page.save();
+		expect(late.calls.saveRegistration).not.toHaveBeenCalled();
+		expect(late.page.saving()).toBe(false);
+		expect(late.page.draft()).not.toBeNull();
+	});
+
+	it('says so when the checks can’t be read, reads them again when asked, and keeps the form at a save', async () => {
+		const registrationChecks = vi.fn(() => throwError(() => new Error('down')));
+		const { fixture, page, notifier, calls } = await opened({ gateway: { registrationChecks }, words });
+		page.edit(IN_FORCE);
+		page.patch({ from: '2026-05-08' });
+		await vi.waitFor(() => {
+			fixture.detectChanges();
+			expect(el(fixture, '#gst_form app-read-failed')).not.toBeNull();
+		});
+		const asked = registrationChecks.mock.calls.length;
+		el(fixture, '#gst_form app-read-failed button')?.click();
+		await settle(fixture);
+		expect(registrationChecks.mock.calls.length).toBeGreaterThan(asked);
+		await page.save();
+		expect(notifier.showError).toHaveBeenCalledWith('gst_registration_save_failed');
+		expect(calls.saveRegistration).not.toHaveBeenCalled();
+	});
+
+	it('counts an empty or negative turnover as none, and asks without a State until the GSTIN has one', async () => {
+		const { fixture, page, calls } = await opened();
+		expect([page.turnoverTyped(null), page.turnoverTyped(-5), page.turnoverTyped('7')]).toEqual([0, 0, 7]);
+		page.add();
+		page.patch({ from: '2026-05-08' });
+		await vi.waitFor(() => {
+			fixture.detectChanges();
+			expect(calls.registrationChecks).toHaveBeenCalledWith({ turnover: 0, day: '2026-05-08' });
+		});
+	});
+
+	it('says a limit in crore or lakh, and in full when it is neither', () => {
+		const say = (key: string, { n }: { n: number }) => `${key} ${n}`;
+		expect([5_00_00_000, 1_50_00_000, 75_00_000, 1_23_45_678, 50_000].map((inr) => limitSaid(inr, say))).toEqual([
+			'inr_crore 5',
+			'inr_crore 1.5',
+			'inr_lakh 75',
+			'₹1,23,45,678',
+			'₹50,000',
+		]);
 	});
 });

@@ -5,6 +5,7 @@ import {
 	PurchaseOrderClose,
 	PurchaseOrderListQuery,
 	PurchaseOrderSend,
+	PurchaseOrderUpdate,
 	PurchaseOrderWrite,
 	PurchaseReceiveDraft,
 	PurchaseOrderListResponse,
@@ -128,7 +129,7 @@ export class PurchaseOrdersController {
 	@ApiOperation({ operationId: 'updatePurchaseOrder', summary: 'Change a draft order' })
 	update(
 		@Param('id') id: string,
-		@Body(new ZodValidationPipe(PurchaseOrderWrite)) body: PurchaseOrderWrite,
+		@Body(new ZodValidationPipe(PurchaseOrderUpdate)) body: PurchaseOrderUpdate,
 		@Principal() principal: AuthenticatedPrincipal | undefined,
 	) {
 		return this.orders.update(id, body, actorOf(principal), principal ?? null);

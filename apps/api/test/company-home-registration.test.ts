@@ -40,7 +40,7 @@ function setup({ wired = true } = {}) {
 		{ append: async (row) => row },
 		...([null, null, null, null, null, null, null, null, null] as const),
 		wired ? ({ withTransaction: async (work: (step: unknown) => Promise<unknown>) => work(STEP) } as never) : null,
-		null,
+		...([null, null] as const),
 		wired ? { follow } : null,
 	);
 	const save = (id: string, state: string, active = true) =>
@@ -54,6 +54,7 @@ function setup({ wired = true } = {}) {
 			true,
 			() => id,
 			'adm_1',
+			rows.get(id)?.updatedAt ?? null,
 		);
 	return { save, nameHome, follow };
 }

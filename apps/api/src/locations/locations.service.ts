@@ -18,6 +18,7 @@ import {
 	type LocationPlace,
 	type LocationStockHere,
 	type LocationStockHereQuery,
+	type LocationUpdate,
 	type LocationWrite,
 	AdminUserLocations,
 } from '@saha-textile/contracts';
@@ -33,6 +34,7 @@ import {
 	type CompanyRepository,
 	type EmployeeRepository,
 	firstLocationFromShop,
+	type GeneralLedgerRepository,
 	istDay,
 	locationInUse,
 	locationsNeedingBank,
@@ -57,6 +59,7 @@ import {
 import { codedRefusal, namesInWords } from '../common/coded-refusal';
 import { AccessService } from '../access/access.service';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
+import { boxLedgersBehind, placeNameTurn } from '../cash/box-ledgers';
 import {
 	ADMIN_USER_REPOSITORY,
 	ADMIN_USER_ROLE_ASSIGNMENT_REPOSITORY,
@@ -64,6 +67,7 @@ import {
 	CASH_REPOSITORY,
 	COMPANY_REPOSITORY,
 	EMPLOYEE_REPOSITORY,
+	GENERAL_LEDGER_REPOSITORY,
 	LOCATION_REPOSITORY,
 	LOCATION_USE,
 	ROLE_REPOSITORY,
@@ -159,7 +163,9 @@ export class LocationsService {
 		/** Brief 26 B7, B8: what is still open at a location, and the bank accounts and cash boxes at each. */
 		@Optional() @Inject(LOCATION_USE) private readonly use: LocationUsePort | null = null,
 		@Optional() @Inject(BANK_REPOSITORY) private readonly banks: Pick<BankRepository, 'list'> | null = null,
-		@Optional() @Inject(CASH_REPOSITORY) private readonly cash: Pick<CashRepository, 'boxes'> | null = null,
+		@Optional()
+		@Inject(CASH_REPOSITORY)
+		private readonly cash: Pick<CashRepository, 'boxes' | 'takeTurns'> | null = null,
 		@Optional()
 		@Inject(EMPLOYEE_REPOSITORY)
 		private readonly employees: Pick<EmployeeRepository, 'list'> | null = null,
@@ -189,6 +195,9 @@ export class LocationsService {
 		@Inject(SettingsLog) private readonly log: SettingsSteps = NO_SETTINGS_LOG,
 		/** Not optional where the app wires it. */
 		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort | null = null,
+		/** The ledgers of its cash boxes, which carry a location's name. */
+		@Inject(GENERAL_LEDGER_REPOSITORY)
+		private readonly books: Pick<GeneralLedgerRepository, 'ledgersOf' | 'changeLedger'> | null = null,
 		/** What a changed name or address must answer once papers carry the old one. Not optional where the app wires it. */
 		@Inject(DetailChangesService) private readonly details: Pick<DetailChangesService, 'keep'> | null = null,
 	) {}
@@ -249,6 +258,7 @@ export class LocationsService {
 					: after;
 				// Refused when somebody saved it since `before` was read, so what changed is what is said here.
 				await this.repo.save(next, expectedUpdatedAt, { recountWebsiteStock: recount }, context);
+				if (before.name !== next.name) await this.nameBoxLedgers(next, by, context);
 				return this.logged(before, next, place);
 			})
 			.catch(lostTheRace);
@@ -287,6 +297,34 @@ export class LocationsService {
 			},
 			context,
 		);
+	}
+
+	/**
+	 * Copied value: the ledger of a cash box is named after the box and its location, so a renamed location renames the
+	 * ledgers of its boxes in its own step, each with its line in the edit log. Papers printed before keep the name of
+	 * their day.
+	 */
+	private async nameBoxLedgers(
+		location: Location,
+		by: string | null,
+		context: TransactionContext | undefined,
+	): Promise<void> {
+		if (!this.cash || !this.books || !context) return;
+		const books = this.books;
+		await this.cash.takeTurns([placeNameTurn(location.id)], null, context);
+		const boxes = (await this.cash.boxes(context)).filter(({ locationId }) => locationId === location.id);
+		const ledgers = await books.ledgersOf(
+			boxes.map(({ ledgerId }) => ledgerId),
+			context,
+		);
+		const line = { action: 'accounts.ledger.update', entityType: 'ledger', retentionTier: 'books', by } as const;
+		for (const { ledger, name } of boxLedgersBehind(boxes, [location], ledgers)) {
+			const next = { ...ledger, name, updatedAt: location.updatedAt, updatedBy: by };
+			await this.log.step(line, async () => {
+				await books.changeLedger(next, ledger.updatedAt, context);
+				return { result: undefined, entityId: ledger.id, diffs: changedFields(ledger, next) };
+			});
+		}
 	}
 
 	/**
@@ -599,14 +637,14 @@ export class LocationsService {
 		return stillThere(await this.repo.get(id));
 	}
 
-	async update(id: string, write: LocationWrite, by: string | null): Promise<Location> {
+	async update(id: string, write: LocationUpdate, by: string | null): Promise<Location> {
 		const current = await this.repo.get(id);
 		if (!current) throw notHere();
-		const { expectedUpdatedAt, change, ...rest } = await this.check(write, id);
+		const { expectedUpdatedAt: _named, change, ...rest } = await this.check(write, id);
 		if (current.active && !rest.active) await this.mayStop(id);
 		await this.shiftsKept(id, current, rest);
 		const next = Location.parse({ ...current, ...rest, id, updatedAt: new Date().toISOString(), updatedBy: by });
-		return this.keep(current, next, expectedUpdatedAt ?? current.updatedAt, by, change);
+		return this.keep(current, next, write.expectedUpdatedAt, by, change);
 	}
 
 	/** Never deleted once used: switched off or on (K2 rules); off only once nothing is open or held there (B8). */
@@ -677,7 +715,7 @@ export class LocationsService {
 			throw notYours();
 		// Only the pill's choice is written. Rewriting the whole record from the copy read above could put back
 		// locations an Administrator took away in between.
-		await this.repo.setChip(principal.userId, locationId, new Date().toISOString());
+		await this.repo.setChip(principal.userId, locationId);
 		return this.chip(principal);
 	}
 }

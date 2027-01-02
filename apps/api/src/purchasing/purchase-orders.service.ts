@@ -6,6 +6,7 @@ import type {
 	PurchaseOrderListQuery,
 	PurchaseOrderListResponse,
 	PurchaseOrderSend,
+	PurchaseOrderUpdate,
 	PurchaseOrderWrite,
 	PurchaseReceiveDraft,
 	Supplier,
@@ -317,7 +318,7 @@ export class PurchaseOrdersService {
 
 	async update(
 		id: string,
-		write: PurchaseOrderWrite,
+		write: PurchaseOrderUpdate,
 		actor: string | null,
 		principal: AuthenticatedPrincipal | null = null,
 	): Promise<PurchaseOrder> {
@@ -351,7 +352,7 @@ export class PurchaseOrdersService {
 			updatedAt: new Date().toISOString(),
 			updatedBy: actor,
 		};
-		const version = await this.support.guardStale(() => this.orders.save(next, write.version ?? order.version));
+		const version = await this.support.guardStale(() => this.orders.save(next, write.version));
 		return { ...next, version };
 	}
 

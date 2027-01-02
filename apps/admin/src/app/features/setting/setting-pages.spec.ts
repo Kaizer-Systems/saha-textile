@@ -333,9 +333,20 @@ describe('An admin user’s locations (L1)', () => {
 		c.toggle('loc_3', false);
 	});
 
-	it('saves where the person works, and says when it could not', async () => {
+	it('saves where the person works once that is read, and says when it could not', async () => {
+		const unread = make(AdminUserLocationsCard, { id: 'adm_2' });
+		expect(unread.c.active()).toEqual([]);
+		await unread.c.save();
+		expect(gateway.saveAdminUserLocations).not.toHaveBeenCalled();
+		const updatedAt = '2026-11-23T00:00:00.000Z';
+		put(LOCATION_KEYS.user('adm_2'), {
+			worksAt: [],
+			homeLocationId: null,
+			maySwitch: false,
+			maySeeAll: false,
+			updatedAt,
+		});
 		const { c } = make(AdminUserLocationsCard, { id: 'adm_2' });
-		expect(c.active()).toEqual([]);
 		c.toggle('loc_1', true);
 		await c.save();
 		expect(gateway.saveAdminUserLocations).toHaveBeenCalledWith('adm_2', {
@@ -343,6 +354,7 @@ describe('An admin user’s locations (L1)', () => {
 			homeLocationId: 'loc_1',
 			maySwitch: false,
 			maySeeAll: false,
+			expectedUpdatedAt: updatedAt,
 		});
 		expect(notifier.showSuccess).toHaveBeenCalledWith('user_loc_saved');
 		gateway.saveAdminUserLocations.mockReturnValueOnce(throwError(() => new Error('down')));

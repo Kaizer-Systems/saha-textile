@@ -112,7 +112,8 @@ export interface WageNoticeRepository {
 /** Brief 26 SR3: increment plans, saved by name and reused (one per id). */
 export interface IncrementPlanRepository {
 	list(): Promise<IncrementPlan[]>;
-	save(plan: IncrementPlan): Promise<IncrementPlan>;
+	get(id: string, context?: TransactionContext): Promise<IncrementPlan | null>;
+	save(plan: IncrementPlan, context?: TransactionContext): Promise<IncrementPlan>;
 	delete(id: string): Promise<void>;
 }
 

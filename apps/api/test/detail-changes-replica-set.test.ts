@@ -219,13 +219,15 @@ describe.skipIf(!canRun())('a detail that papers carry', { timeout: 60_000 }, ()
 		reconciliationStatement: false,
 		hsnDigits: 4,
 	};
-	const register = (id: string | null, write: object) =>
+	/** Saves the registration from the copy named, or from the one it has now. */
+	const register = async (id: string | null, write: object, from?: string) =>
 		company().saveRegistration(
 			id,
 			GstRegistrationWrite.parse({ gstin: gstin('19', PAN), legalName: OLD, terms, ...write }),
 			true,
 			() => 'gst_1',
 			OWNER_ID,
+			from ?? (await company().registrations()).find((row) => row.id === id)?.updatedAt ?? null,
 		);
 	const open = (write: object) =>
 		LocationWrite.parse({
@@ -251,7 +253,7 @@ describe.skipIf(!canRun())('a detail that papers carry', { timeout: 60_000 }, ()
 		at('2026-12-20T06:00:00.000Z');
 		expect(await refusal(register('gst_1', { gstin: other }))).toBe('gst_registration_gstin_on_papers');
 		const change = { kind: 'day', on: '2026-12-20' };
-		const twice = await both(() => register('gst_1', { legalName: NEW, change, expectedUpdatedAt: updatedAt }));
+		const twice = await both(() => register('gst_1', { legalName: NEW, change }, updatedAt));
 		expect(twice).toEqual({ won: 1, lost: 'gst_registration_changed' });
 		const store = app.get<CompanyRepository>(COMPANY_REPOSITORY, { strict: false });
 		expect(await store.getRegistration('gst_1')).toMatchObject({

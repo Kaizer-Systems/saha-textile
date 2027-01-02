@@ -63,9 +63,17 @@ describe.skipIf(!canRun())('each detail of the business in one place', { timeout
 		const held = await home();
 		const write = GstRegistrationWrite.parse({
 			...held,
-			...{ gstin: value, terms: held.terms[0], expectedUpdatedAt: held.updatedAt },
+			...{ gstin: value, terms: held.terms[0] },
 		});
-		return () => service(app, CompanyService).saveRegistration(held.id, write, true, () => held.id, OWNER_ID);
+		return () =>
+			service(app, CompanyService).saveRegistration(
+				held.id,
+				write,
+				true,
+				() => held.id,
+				OWNER_ID,
+				held.updatedAt,
+			);
 	};
 	const taxType = async () => (await service(app, SuppliersService).get(supplierId)).taxType;
 

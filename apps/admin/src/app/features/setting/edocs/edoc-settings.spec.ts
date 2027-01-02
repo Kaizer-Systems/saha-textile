@@ -90,6 +90,7 @@ describe('Settings › E-invoice and e-way bill (addendum 2)', () => {
 					hasPassword: true,
 					hasPublicKey: true,
 					passwordSetOn: null,
+					savedAt: null,
 					testedAt: '2026-11-23T10:00:00.000Z',
 					testOk: true,
 					testMessage: null,
@@ -124,6 +125,7 @@ describe('Settings › E-invoice and e-way bill (addendum 2)', () => {
 			baseUrl: 'https://sandbox.einvoice6.gst.gov.in',
 			userName: 'api-user',
 			password: 'pw',
+			expectedUpdatedAt: null,
 		});
 		expect(page.password()).toBe('');
 	});

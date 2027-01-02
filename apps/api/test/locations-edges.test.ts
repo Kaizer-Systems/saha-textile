@@ -1,5 +1,5 @@
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
-import type { AdminUserLocations, Location, LocationWrite } from '@saha-textile/contracts';
+import type { AdminUserLocations, Location, LocationUpdate, LocationWrite } from '@saha-textile/contracts';
 import {
 	type CompanyRepository,
 	type LocationRepository,
@@ -111,6 +111,11 @@ const write = (patch: Partial<LocationWrite> = {}): LocationWrite => ({
 	expectedUpdatedAt: null,
 	...patch,
 });
+/** A change over the copy the form was filled from. */
+const over = ({ updatedAt }: Location, patch: Partial<LocationWrite> = {}): LocationUpdate => ({
+	...write(patch),
+	expectedUpdatedAt: updatedAt,
+});
 const staff = { userId: 'usr_staff', sessionId: 's', audience: 'admin', role: 'admin', permissions: [] } as never;
 const roles = { findByKey: async () => null } as never;
 const assignments = { findActive: async () => null } as never;
@@ -175,15 +180,18 @@ describe('locations: the remaining cases', () => {
 		await expect(service(broken, details).list(undefined)).rejects.toThrow('database down');
 	});
 
-	it('updates a location over the copy read, or the stored one, and switches it off; unknown ones are refused', async () => {
+	it('updates a location over the copy read, and switches it off; unknown ones are refused', async () => {
 		const repo = new MemoryLocations();
 		const svc = service(repo);
 		const made = await svc.create(write(), 'adm');
-		const renamed = await svc.update(made.id, write({ name: 'Renamed', expectedUpdatedAt: made.updatedAt }), 'adm');
+		const renamed = await svc.update(made.id, over(made, { name: 'Renamed' }), 'adm');
 		expect(renamed.name).toBe('Renamed');
-		expect((await svc.update(made.id, write({ name: 'Again' }), null)).name).toBe('Again');
+		expect((await svc.update(made.id, over(renamed, { name: 'Again' }), null)).name).toBe('Again');
 		expect((await svc.setActive(made.id, false, 'adm')).active).toBe(false);
-		for (const step of [() => svc.update('loc_none', write(), null), () => svc.setActive('loc_none', true, null)]) {
+		for (const step of [
+			() => svc.update('loc_none', over(made), null),
+			() => svc.setActive('loc_none', true, null),
+		]) {
 			const refused = await step().catch((error: unknown) => error);
 			expect(refused).toBeInstanceOf(NotFoundException);
 			expect(refused).toMatchObject({ response: { issues: [{ code: 'location_not_found' }] } });
@@ -195,18 +203,18 @@ describe('locations: the remaining cases', () => {
 		const svc = service(repo);
 		const made = await svc.create(write(), 'adm');
 		repo.saveError = new Error('short_code_taken');
-		await expect(svc.update(made.id, write({ shortCode: 'XYZ' }), 'adm')).rejects.toMatchObject({
+		await expect(svc.update(made.id, over(made, { shortCode: 'XYZ' }), 'adm')).rejects.toMatchObject({
 			status: 400,
 			response: { issues: [{ code: 'short_code_taken' }] },
 		});
 		// Opened in two tabs: the second save is told that the first one went through, never "something went wrong".
 		repo.saveError = new StaleVersionError('location', made.id, { version: 0, updatedAt: '', updatedBy: null });
-		await expect(svc.update(made.id, write({ name: 'Second tab' }), 'adm')).rejects.toMatchObject({
+		await expect(svc.update(made.id, over(made, { name: 'Second tab' }), 'adm')).rejects.toMatchObject({
 			status: 409,
 			response: { issues: [{ code: 'stale_revision' }] },
 		});
 		repo.saveError = new Error('database down');
-		await expect(svc.update(made.id, write({ shortCode: 'XYZ' }), 'adm')).rejects.toThrow('database down');
+		await expect(svc.update(made.id, over(made, { shortCode: 'XYZ' }), 'adm')).rejects.toThrow('database down');
 	});
 
 	it('refuses an unknown registration, and lets a save failure other than a taken code through', async () => {

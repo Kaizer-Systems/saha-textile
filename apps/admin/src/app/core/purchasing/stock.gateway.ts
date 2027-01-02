@@ -30,6 +30,8 @@ import type {
 	StockAdjustmentWrite,
 	StockCount,
 	StockCountEntry,
+	StockCountFinish,
+	StockCountPost,
 	StockCountListQuery,
 	StockCountStart,
 	StockHold,
@@ -250,8 +252,12 @@ export class StockGateway {
 	enterCounts(id: string, body: StockCountEntry): Observable<StockCount> {
 		return this.http.post<StockCount>(this.api(`stock-counts/${this.id(id)}/entries`), body, QUIET);
 	}
-	finishCount(id: string): Observable<StockCount> {
-		return this.http.post<StockCount>(this.api(`stock-counts/${this.id(id)}/finish`), {}, QUIET);
+	/** SB-04: every line not counted yet that the books expect nothing on, counted as nought. */
+	noneFoundForRest(id: string): Observable<StockCount> {
+		return this.http.post<StockCount>(this.api(`stock-counts/${this.id(id)}/zero-lines`), {}, QUIET);
+	}
+	finishCount(id: string, body: StockCountFinish = {}): Observable<StockCount> {
+		return this.http.post<StockCount>(this.api(`stock-counts/${this.id(id)}/finish`), body, QUIET);
 	}
 	/** Items to count again: goods that came before a count that didn't see them. */
 	toCountAgain(): Observable<CountAgainItem[]> {
@@ -260,8 +266,8 @@ export class StockGateway {
 	recount(id: string, variantIds: readonly string[]): Observable<StockCount> {
 		return this.http.post<StockCount>(this.api(`stock-counts/${this.id(id)}/recount`), { variantIds }, QUIET);
 	}
-	postCount(id: string): Observable<StockCount> {
-		return this.http.post<StockCount>(this.api(`stock-counts/${this.id(id)}/post`), {}, QUIET);
+	postCount(id: string, body: StockCountPost = {}): Observable<StockCount> {
+		return this.http.post<StockCount>(this.api(`stock-counts/${this.id(id)}/post`), body, QUIET);
 	}
 
 	/* opening stock */

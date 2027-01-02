@@ -573,9 +573,18 @@ export class MongoIncrementPlanRepository implements IncrementPlanRepository {
 		return docs.map(({ _id, ...rest }) => IncrementPlan.parse({ ...rest, id: _id }));
 	}
 
-	async save(plan: IncrementPlan): Promise<IncrementPlan> {
+	async get(id: string, context?: TransactionContext): Promise<IncrementPlan | null> {
+		const doc = await IncrementPlanModel.findById(id)
+			.session(sessionFrom(context) ?? null)
+			.lean<AggregateDoc>()
+			.exec();
+		return doc ? IncrementPlan.parse({ ...doc, id }) : null;
+	}
+
+	async save(plan: IncrementPlan, context?: TransactionContext): Promise<IncrementPlan> {
 		const { id, ...rest } = plan;
-		await IncrementPlanModel.updateOne({ _id: id }, { $set: rest }, { upsert: true }).exec();
+		const session = sessionFrom(context);
+		await IncrementPlanModel.updateOne({ _id: id }, { $set: rest }, { upsert: true, session }).exec();
 		return plan;
 	}
 

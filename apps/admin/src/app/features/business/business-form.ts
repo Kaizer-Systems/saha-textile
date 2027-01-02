@@ -62,7 +62,7 @@ import { setOffProblem } from './business-setoff-words';
 
 import type {
 	SavedAddressWrite,
-	SetOffSettingWrite,
+	SetOffSetting,
 	Business,
 	BusinessStanding,
 	BusinessType,
@@ -335,8 +335,8 @@ export class BusinessForm {
 		return buysFromUs && sellsToUs && this.auth.permissions().includes('business.settle');
 	}
 
-	/** The setting as the API takes it, or null while an agreement is missing a part. */
-	setOffSetting(): SetOffSettingWrite | null {
+	/** The setting as it is picked, or null while an agreement is missing a part. */
+	setOffSetting(): SetOffSetting | null {
 		if (this.setOffMode() === 'never') return { mode: 'never' };
 		const copy = this.setOffCopy();
 		if (!this.setOffReference().trim() || !this.setOffSignedOn() || !copy) return null;
@@ -350,7 +350,7 @@ export class BusinessForm {
 	}
 
 	/** Whether the set-off section was changed from what is saved. */
-	private setOffChanged(next: SetOffSettingWrite): boolean {
+	private setOffChanged(next: SetOffSetting): boolean {
 		return JSON.stringify(next) !== JSON.stringify(this.loaded?.setOff ?? { mode: 'never' });
 	}
 
@@ -587,12 +587,18 @@ export class BusinessForm {
 		};
 	}
 
+	/** What a step saved is what the form is over now: pressed again after a later step failed, it is no older copy. */
+	private standsOn(saved: Business): void {
+		if (this.loaded) this.loaded = saved;
+	}
+
 	async save(): Promise<void> {
 		this.form.markAllAsTouched();
 		if (!this.canSave()) return;
 		const setOff = this.setOffAsked() ? this.setOffSetting() : undefined;
 		this.setOffTried.set(setOff === null);
 		if (setOff === null) return;
+		const newSetOff = setOff && this.setOffChanged(setOff) ? setOff : null;
 		const standing = this.form.controls.standing.value;
 		const before = this.loaded?.roles.customer?.standing ?? 'active';
 		let reason: string | null = null;
@@ -631,11 +637,14 @@ export class BusinessForm {
 			if (!done) return;
 			let { saved } = done;
 			const { change } = done;
-			// Should a step below fail, Save pressed again starts from what is saved by now.
-			if (held) this.loaded = { ...held, revision: saved.revision };
-			if (reason) saved = await firstValueFrom(this.gateway.setStanding(saved.id, { standing, reason }));
-			if (setOff && this.setOffChanged(setOff)) {
-				saved = await firstValueFrom(this.gateway.setSetOff(saved.id, setOff));
+			this.standsOn(saved);
+			if (reason) {
+				saved = await firstValueFrom(this.gateway.setStanding(saved.id, { standing, reason }));
+				this.standsOn(saved);
+			}
+			if (newSetOff) {
+				const { revision } = saved;
+				saved = await firstValueFrom(this.gateway.setSetOff(saved.id, { ...newSetOff, revision }));
 			}
 			// A new business: the delivery addresses typed before it existed are saved now (bz02).
 			if (!this.id()) {

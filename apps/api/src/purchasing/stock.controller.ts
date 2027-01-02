@@ -364,7 +364,7 @@ export class StockCountsController {
 		@Body(new ZodValidationPipe(StockCountRecount)) body: StockCountRecount,
 		@Principal() principal: AuthenticatedPrincipal | undefined,
 	) {
-		return this.counts.recount(id, body.variantIds, actorOf(principal));
+		return this.counts.recount(id, body.variantIds, actorOf(principal), principal);
 	}
 
 	@AtPlace('stockCount', 'actEvery')

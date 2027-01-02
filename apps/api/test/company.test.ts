@@ -126,6 +126,8 @@ describe('Settings › Company (accounts brief J, CT, G1–G2)', () => {
 			},
 			true,
 			() => added.id,
+			null,
+			added.updatedAt,
 		);
 		expect(later.terms.map((t) => [t.from, t.scheme])).toEqual([
 			['2026-10-01', 'qrmp'],
@@ -158,6 +160,8 @@ describe('Settings › Company (accounts brief J, CT, G1–G2)', () => {
 				{ gstin: GSTIN, legalName: '', tradeName, terms: { ...terms, ...change }, active: true },
 				true,
 				() => 'gst_1',
+				null,
+				id && (repo.regs.get(id)?.updatedAt ?? null),
 			);
 		// A new GSTIN filed nothing here, whatever another one did.
 		await save(null);
@@ -289,8 +293,10 @@ describe('Settings › Company (accounts brief J, CT, G1–G2)', () => {
 			refused('gst_registration_not_found'),
 		);
 		const added = await service.saveRegistration(null, write, true, () => 'gst_1');
-		for (const from of ['2026-07-01', '2026-01-01'])
-			await service.saveRegistration(added.id, { ...write, terms: { ...terms, from } }, true, () => added.id);
+		const now = () => repo.regs.get(added.id)?.updatedAt ?? null;
+		const save = (body: Parameters<CompanyService['saveRegistration']>[1], copy = now()) =>
+			service.saveRegistration(added.id, body, true, () => added.id, null, copy);
+		for (const from of ['2026-07-01', '2026-01-01']) await save({ ...write, terms: { ...terms, from } });
 		expect((await service.registrations())[0]?.terms.map((t) => t.from)).toEqual([
 			'2026-07-01',
 			'2026-04-01',
@@ -299,8 +305,14 @@ describe('Settings › Company (accounts brief J, CT, G1–G2)', () => {
 		// Audit V-01: the credit brought forward is recorded from the GST returns, and a save here keeps it.
 		const openingCredit = { month: '2026-03', cgstINR: 100, sgstINR: 100, igstINR: 0 } as never;
 		repo.regs.set(added.id, { ...(repo.regs.get(added.id) as GstRegistration), openingCredit });
-		const kept = await service.saveRegistration(added.id, write, true, () => added.id);
-		expect(kept.openingCredit).toEqual(openingCredit);
+		expect((await save(write)).openingCredit).toEqual(openingCredit);
+		// A form filled from an older copy is refused, and the refusal tells nothing of the registration.
+		for (const copy of ['2026-04-01T00:00:00.000Z', null]) {
+			const error = await save({ ...write, tradeName: 'Old' }, copy).catch((refused: unknown) => refused);
+			expect(error).toMatchObject(refused('stale_revision'));
+			expect(JSON.stringify((error as { response: unknown }).response)).not.toContain(GSTIN);
+		}
+		expect((await service.registrations())[0]?.tradeName).toBe('');
 		expect((await service.features()).updatedAt).toBeNull();
 		await expect(service.saveFeatures({}, 'u1', false, null)).rejects.toBeInstanceOf(ForbiddenException);
 	});

@@ -202,7 +202,7 @@
 			*hasPermission="'setting.edit'"
 			[id]="'save_brand_btn'"
 			[class]="'btn btn-theme ms-auto mt-4'"
-			[disabled]="opened.waiting()"
+			[disabled]="opened.waiting() || saving()"
 		>
 			{{ 'save' | transloco }}
 		</app-button>

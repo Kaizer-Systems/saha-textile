@@ -1,12 +1,4 @@
-import type {
-	PayrollRun,
-	RemittanceRecord,
-	TaxRuleEntry,
-	TdsChallan,
-	TdsChoice,
-	TdsDeduction,
-	TdsQuote,
-} from '@saha-textile/contracts';
+import type { PayrollRun, TaxRuleEntry, TdsChallan, TdsChoice, TdsDeduction, TdsQuote } from '@saha-textile/contracts';
 
 import { monthPlus } from '../days/days';
 import { incomeTaxDeducted } from '../payroll/payslip-edits';
@@ -303,13 +295,4 @@ function rowTies(
 		ties.push({ deductionId: d.id, challanId: (paying[at] as { id: string }).id });
 	}
 	return ties;
-}
-
-/**
- * Audit fix F-12 (12 Dec 2026): money paid to a supplier abroad keeps its answer to the remittance rules (s.195 with
- * rule 37BB): Form 15CA's acknowledgement, the CA's 15CB certificate, or that neither was needed (an exempt purpose, a
- * card payment). Which one applies is the CA's answer to D12.8; that one is recorded is not a choice.
- */
-export function remittanceAnswered(record: RemittanceRecord | null | undefined): boolean {
-	return !!record && (record.notNeeded || !!record.form15caAck?.trim() || !!record.form15cbMediaId);
 }

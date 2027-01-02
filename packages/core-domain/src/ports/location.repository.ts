@@ -36,9 +36,10 @@ export interface LocationRepository {
 	): Promise<void>;
 	/**
 	 * Writes the pill's choice and nothing else. A pill click that rewrote the whole record from a copy read earlier
-	 * could put back locations an Administrator had just taken away.
+	 * could put back locations an Administrator had just taken away. `updatedAt` is the copy a card of the person's
+	 * locations was filled from, so a pill moved meanwhile leaves it alone.
 	 */
-	setChip(userId: string, currentLocationId: string | null, at: string): Promise<void>;
+	setChip(userId: string, currentLocationId: string | null): Promise<void>;
 	/** Everyone's assignments, for the locations list's "people at each". */
 	allAdminUserLocations(): Promise<AdminUserLocations[]>;
 	/**

@@ -15,7 +15,7 @@ import {
 import {
 	BiometricUploadWrite,
 	type CalendarDayWrite,
-	DayChange,
+	DayChangeWrite,
 	EmployeeWrite,
 	LeaveAsk,
 	LeaveRequestWrite,
@@ -63,8 +63,9 @@ const PENALTIES = {
 		},
 	],
 };
-const said = (status: 'present' | 'absent', reason: string) =>
-	DayChange.parse({ status, leaveKey: null, inAt: null, outAt: null, reason });
+/** Said of a day that was marked once, or of one not kept yet (null). */
+const said = (status: 'present' | 'absent', reason: string, version: number | null = 0) =>
+	DayChangeWrite.parse({ status, leaveKey: null, inAt: null, outAt: null, reason, version });
 
 describe.skipIf(!canRun())('attendance and its line in the edit log', { timeout: 120_000 }, () => {
 	let app: NestFastifyApplication;
@@ -365,14 +366,14 @@ describe.skipIf(!canRun())('attendance and its line in the edit log', { timeout:
 		// Asked for twice at the same moment: one request and one line.
 		const day = '2026-12-01';
 		const lines = () => AuditLogModel.countDocuments({ action: 'attendance.day.ask', entityId: `${mina}_${day}` });
-		const ask = (status: 'present' | 'absent') =>
-			attendance().change(editor, mina, day, said(status, 'Forgot to mark'));
-		const twice = await Promise.allSettled([ask('present'), ask('present')]);
+		const ask = (status: 'present' | 'absent', version: number | null) =>
+			attendance().change(editor, mina, day, said(status, 'Forgot to mark', version));
+		const twice = await Promise.allSettled([ask('present', null), ask('present', null)]);
 		expect(twice.map((one) => one.status).sort()).toEqual(['fulfilled', 'rejected']);
 		expect([await lines(), (await days.get(mina, day))?.version]).toEqual([1, 0]);
 
 		// Answered while it is asked for anew: whichever is saved first stands, and the other is refused.
-		const beside = await Promise.allSettled([attendance().decide(owner, mina, day, true), ask('absent')]);
+		const beside = await Promise.allSettled([attendance().decide(owner, mina, day, true), ask('absent', 0)]);
 		expect(beside.map((one) => one.status).sort()).toEqual(['fulfilled', 'rejected']);
 		const answered = beside[0].status === 'fulfilled';
 		expect(await days.get(mina, day)).toMatchObject(

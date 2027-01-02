@@ -91,6 +91,8 @@ const KEYS = {
 	clientId: 'client-1234',
 	clientSecret: 'secret',
 	publicKeyPem: '-----BEGIN PUBLIC KEY-----x-----END PUBLIC KEY-----',
+	// Every path here starts without keys.
+	expectedUpdatedAt: null,
 };
 
 interface Options {
@@ -103,7 +105,9 @@ interface Options {
 	byDocument?: () => Promise<EInvoiceResult | null>;
 	invoices?: TaxInvoice[];
 	/** The company's 2025-26 PAN turnover (e-invoicing applies above RS-LIMITS' limit). */
-	turnoverINR?: number;
+	/** Null: nobody confirmed a turnover. */
+	turnoverINR?: number | null;
+	locations?: unknown[];
 	/** What the printed invoice names as its seller, and whether every record behind it could be read. */
 	paper?: Partial<DocumentIssuer>;
 	paperWhole?: boolean;
@@ -180,7 +184,9 @@ function setup(options: Options = {}) {
 		orderRepo,
 		factory,
 		EINVOICE_LAW as never,
-		companyWithTurnover(options.turnoverINR) as never,
+		(options.turnoverINR === null
+			? { getProfile: async () => ({}) }
+			: companyWithTurnover(options.turnoverINR)) as never,
 	);
 	const detailsOf = vi.fn(async () => ({
 		whole: options.paperWhole ?? true,
@@ -464,6 +470,15 @@ describe('Generate on the order page through an automatic path (D1, AE7)', () =>
 		await connect('irpDirect', null);
 		expect(await bridge.raise(order(), 'eInvoice')).toEqual({ kind: 'refused', message: 'einvoice_not_enabled' });
 		expect(calls.at(-1)).toMatchObject({ code: 'einvoice_not_enabled' });
+	});
+
+	it('says that nobody confirmed a turnover, never that the law asks for none (NB-40)', async () => {
+		const { bridge, connect } = setup({ invoices: [INVOICE], turnoverINR: null });
+		await connect('irpDirect', null);
+		expect(await bridge.raise(order(), 'eInvoice')).toEqual({
+			kind: 'refused',
+			message: 'einvoice_turnover_unconfirmed',
+		});
 	});
 
 	it('falls back to by hand when the IRP doesn’t answer, or its earlier IRN can’t be fetched', async () => {

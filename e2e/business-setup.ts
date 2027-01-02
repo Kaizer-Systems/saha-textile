@@ -283,7 +283,11 @@ export const ensureBooksTakeLastMonth = (api: AdminApi): Promise<void> =>
 
 /** The bank account the shop's money comes to and is paid from, where nobody has set one: the first of its accounts. */
 export async function ensureMoneyLands(api: AdminApi): Promise<void> {
-	const { updatedAt: _at, updatedBy: _by, ...landing } = await api.ok<Json>('GET', '/admin/accounts/money-landing');
+	const {
+		updatedAt: expectedUpdatedAt,
+		updatedBy: _by,
+		...landing
+	} = await api.ok<Json>('GET', '/admin/accounts/money-landing');
 	if (landing['receivedByBank'] && landing['paidByBank']) return;
 	const { items } = await api.ok<{ items: Json[] }>('GET', '/admin/accounts/banks');
 	const bank = items[0]?.['ledgerId'] ?? items[0]?.id;
@@ -292,6 +296,7 @@ export async function ensureMoneyLands(api: AdminApi): Promise<void> {
 		...landing,
 		receivedByBank: landing['receivedByBank'] ?? bank,
 		paidByBank: landing['paidByBank'] ?? bank,
+		expectedUpdatedAt,
 	});
 }
 

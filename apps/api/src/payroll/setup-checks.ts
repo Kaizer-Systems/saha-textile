@@ -11,9 +11,11 @@ import {
 	pfCeilingSince,
 	pfHeadsOf,
 	pfToJoin,
+	precedingFinancialYear,
 	rowsNeedingBank,
 	setupItems,
 	structureOn,
+	turnoverOf,
 	type BankRepository,
 	type CashRepository,
 	type CommunicationSwitchRepository,
@@ -31,6 +33,7 @@ import {
 	istDay,
 } from '@saha-textile/core-domain';
 
+import { yearStartMonthOf } from '../common/company-year';
 import { APP_CONFIG, type AppConfig } from '../config/app-config';
 import { gatewayKeysOf, INR_GATEWAY_NAME } from '../infra/payment-gateway-factory';
 import {
@@ -69,6 +72,7 @@ const OPENS: Record<SetupItem['check'], (item: SetupItem) => string[]> = {
 	opening_numbers_not_confirmed: () => ['/setting/document-numbering'],
 	books_start_not_set: () => ['/setting/company'],
 	books_start_not_confirmed: () => ['/setting/company'],
+	turnover_not_confirmed: () => ['/setting/company'],
 	opening_pay_missing: () => ['/payroll/employees'],
 	tax_invoices_off: () => ['/setting/features'],
 	order_settings_unreadable: () => ['/setting'],
@@ -85,6 +89,8 @@ const QUERIES: Partial<Record<SetupItem['check'], (item: SetupItem) => Record<st
 	gateway_bank_missing: PAYMENT_TAB,
 	// Revision 9 (F6): Settings › Payment methods with that row's card open.
 	payment_method_bank_missing: (item) => ({ open: item.recordId as string }),
+	// SA-02: Settings › Company at its Turnover by year card.
+	turnover_not_confirmed: () => ({ open: 'turnover' }),
 };
 
 /**
@@ -93,7 +99,7 @@ const QUERIES: Partial<Record<SetupItem['check'], (item: SetupItem) => Record<st
  * staff in a State with no payroll rules, payment keys and message sending not set, PF and ESI numbers missing, the
  * go-live question on document numbers (opening numbers confirmed, or every series starts at 1) not yet answered, the
  * day the books start not set or not confirmed by a person, the pay of this year's months before the books start not
- * brought in for someone, the people a new PF wage ceiling puts in PF or its pension scheme whose tick is off, Tax invoices
+ * brought in for someone, last year's turnover not confirmed, the people a new PF wage ceiling puts in PF or its pension scheme whose tick is off, Tax invoices
  * still switched off in a shop that has an
  * active GST registration (owner, 23 Dec 2026), the messages with no approved template or MSG91 id, by channel, and
  * saved order settings that cannot be read.
@@ -204,6 +210,17 @@ export class SetupChecksService {
 	}
 
 	/**
+	 * The financial year just ended, while its turnover is not confirmed: the year today's TDS duty reads. Undefined once
+	 * it is, where it is not asked, and for a company not set up yet, which can't confirm one (its own row says so).
+	 */
+	private async turnoverToConfirm(today: string): Promise<string | undefined> {
+		const profile = await this.company?.getProfile();
+		if (!profile) return undefined;
+		const year = precedingFinancialYear(today, yearStartMonthOf(profile));
+		return turnoverOf(profile, year) ? undefined : year;
+	}
+
+	/**
 	 * Whether the go-live question on document numbers is answered; undefined where it is not asked (built by hand
 	 * without the settings). Settings that cannot be read are not confirmed: the row sends the Administrator there.
 	 */
@@ -240,6 +257,7 @@ export class SetupChecksService {
 		const openingNumbersConfirmed = await this.openingNumbersConfirmed();
 		const taxInvoices = await this.taxInvoices();
 		const booksStart = await this.booksStart();
+		const turnoverToConfirm = await this.turnoverToConfirm(today);
 		const pfCeiling = await this.pfCeiling(onBooks, rules, today);
 		const notReady = await this.messagesNotReady();
 		const unreadable = (await this.orderSettings?.read())?.unreadable;
@@ -270,6 +288,7 @@ export class SetupChecksService {
 			...(taxInvoices === undefined ? {} : { taxInvoices }),
 			...(unreadable === undefined ? {} : { orderSettingsUnreadable: unreadable }),
 			...(booksStart === undefined ? {} : { booksStart }),
+			...(turnoverToConfirm === undefined ? {} : { turnoverToConfirm }),
 			...(askPay ? { openingPayMissing: { count: payMissing, year: before.year as string } } : {}),
 		});
 	}

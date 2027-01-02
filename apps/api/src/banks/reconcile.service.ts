@@ -26,6 +26,7 @@ import type {
 	JournalVoucher,
 	Location,
 	MatchRule,
+	MatchRuleSave,
 	MatchRuleWrite,
 	PaymentGatewayId,
 	ReconcileDraft,
@@ -79,7 +80,7 @@ import {
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
 import { AccountsTemplatesService } from '../accounts-templates/accounts-templates.service';
-import { codedRefusal } from '../common/coded-refusal';
+import { codedRefusal, refuseOlderCopy } from '../common/coded-refusal';
 import { BooksViewDays } from '../date-rules/books-view-days';
 import { hsnRates, gstLaw } from '../gst/gst-law-entries';
 import { accountsRefusal } from '../ledger/accounts-refusal';
@@ -301,7 +302,7 @@ export class ReconcileService implements OnModuleInit {
 	 * The rules are read in the step that saves the rule with its line in the edit log.
 	 */
 	async saveRule(
-		write: MatchRuleWrite,
+		{ expectedUpdatedAt, ...write }: MatchRuleSave,
 		principal: AuthenticatedPrincipal | undefined,
 		now = new Date(),
 	): Promise<MatchRule> {
@@ -309,13 +310,14 @@ export class ReconcileService implements OnModuleInit {
 		return addingOnce(
 			this.tx,
 			'bankMatchRule',
-			(context) => this.keepRule(write, principal?.userId ?? null, now, context),
+			(context) => this.keepRule(write, expectedUpdatedAt, principal?.userId ?? null, now, context),
 			({ id }) => ({ id }),
 		);
 	}
 
 	private async keepRule(
 		write: MatchRuleWrite,
+		expectedUpdatedAt: string | null,
 		by: string | null,
 		now: Date,
 		context: TransactionContext,
@@ -323,6 +325,7 @@ export class ReconcileService implements OnModuleInit {
 		const all = await this.rules(context);
 		const existing = write.id ? all.find((r) => r.id === write.id) : undefined;
 		if (write.id && !existing) throw refuse('match_rule_unknown');
+		refuseOlderCopy(expectedUpdatedAt, existing?.updatedAt ?? null);
 		const at = now.toISOString();
 		const rule: MatchRule = existing?.builtIn
 			? { ...existing, on: write.on, words: write.words, gstPercent: write.gstPercent, updatedAt: at }

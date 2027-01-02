@@ -41,6 +41,8 @@ describe.skipIf(!hasMongoEnv())('increment plans store (integration, rs0)', () =
 		expect((await mine()).map((p) => p.name)).toEqual(['Managers 2027', 'Store staff 2027']);
 		await repo.save({ ...plan('a', 'Managers 2027'), bands: [{ rating: 'A', pct: 10 }] });
 		expect((await mine()).find((p) => p.id === `${P}a`)?.bands).toEqual([{ rating: 'A', pct: 10 }]);
+		expect(await repo.get(`${P}b`)).toEqual(plan('b', 'Store staff 2027'));
+		expect(await repo.get(`${P}none`)).toBeNull();
 		await repo.delete(`${P}b`);
 		expect((await mine()).map((p) => p.name)).toEqual(['Managers 2027']);
 	});

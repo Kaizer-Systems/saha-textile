@@ -153,7 +153,7 @@ describe.skipIf(!canRun())('an entry and the shutting of its month at the same m
 
 	it('never closes a year on figures an entry has moved since they were checked', async () => {
 		await typed('2027-03-10', 10_000);
-		await years().confirm(YEAR, { profitChoice: null, accruals: true, suspenseNote: null }, owner);
+		await years().confirm(YEAR, { profitChoice: null, accruals: true, suspenseNote: null, revision: 0 }, owner);
 		await years().stockNotCounted(YEAR, { locationId: null, reason: 'No stock was kept that year' }, owner);
 		const open = (await years().view(YEAR)).checks.filter(({ state }) => state === 'attention');
 		expect(open.map(({ key }) => key)).toEqual(['closing']);

@@ -551,6 +551,10 @@ export const PurchaseOrderWrite = z.object({
 });
 export type PurchaseOrderWrite = z.infer<typeof PurchaseOrderWrite>;
 
+/** `PUT /admin/purchase-orders/:id`: a change always names the version the form loaded. */
+export const PurchaseOrderUpdate = PurchaseOrderWrite.extend({ version: z.number().int() });
+export type PurchaseOrderUpdate = z.infer<typeof PurchaseOrderUpdate>;
+
 export const PurchaseOrderSend = z.object({
 	via: z.enum(['email', 'pdf']),
 	mailboxId: Id.optional(),
@@ -1488,6 +1492,10 @@ export const PurchaseReturnWrite = z.object({
 	version: z.number().int().optional(),
 });
 export type PurchaseReturnWrite = z.infer<typeof PurchaseReturnWrite>;
+
+/** `PUT /admin/purchase-returns/:id`: a change always names the version the form loaded. */
+export const PurchaseReturnUpdate = PurchaseReturnWrite.extend({ version: z.number().int() });
+export type PurchaseReturnUpdate = z.infer<typeof PurchaseReturnUpdate>;
 
 export const PurchaseReturnSend = z.object({
 	courier: OptionalText(80),

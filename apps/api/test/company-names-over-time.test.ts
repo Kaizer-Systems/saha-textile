@@ -20,8 +20,8 @@ function routes(names: CompanyNames[] | undefined, people: Record<string, string
 		{} as never,
 		{} as never,
 		{} as never,
-		...([null, null, null, null, null, null, null, null, null, null, null, null] as const),
-		people ? { namesOf } : null,
+		...([null, null, null, null, null, null, null, null, null, null] as const),
+		people ? { namesOf, findById: async () => null } : null,
 	);
 	return { controller: new CompanyController(service), namesOf };
 }

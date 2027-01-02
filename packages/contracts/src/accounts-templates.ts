@@ -646,12 +646,30 @@ export const RuleImpact = z.object({
 });
 export type RuleImpact = z.infer<typeof RuleImpact>;
 
+/** SA-04: an impact as the screens list it, each entry with the name its version gives it. */
+export const RuleImpactAnswer = RuleImpact.extend({
+	documents: z.array(
+		RuleImpactRow.extend({
+			/** Null when the version no longer has the entry the document names. */
+			usedName: z.string().nullable(),
+			/** Null when the newer version gives the document no entry. */
+			wouldUseName: z.string().nullable(),
+		}),
+	),
+	/**
+	 * Whether every area that reads the rule set reports its documents. When not, an empty list says nothing about the
+	 * documents, and the screens say that instead of "none".
+	 */
+	listed: z.boolean(),
+});
+export type RuleImpactAnswer = z.infer<typeof RuleImpactAnswer>;
+
 /** F-01: which version's impact to read (none: the draft as it would publish). */
 export const RuleImpactQuery = z.object({ version: z.coerce.number().int().positive().optional() });
 export type RuleImpactQuery = z.infer<typeof RuleImpactQuery>;
 
 /** AT3 Publish's answer: the template, and for a tax rule set what the new version would change (F-01). */
-export const TemplatePublished = AccountsTemplate.extend({ impact: RuleImpact.nullable() });
+export const TemplatePublished = AccountsTemplate.extend({ impact: RuleImpactAnswer.nullable() });
 export type TemplatePublished = z.infer<typeof TemplatePublished>;
 
 /** AT3 "Changes from vN": keys added, removed and renamed between the newest version and the draft. */
@@ -746,7 +764,7 @@ export const TemplateUpdate = z.object({
 	changes: TemplateChanges,
 	kept: z.array(KeptChange),
 	/** RI: for a tax rule set, the documents of still-open periods it would change, shown before Install; else null. */
-	impact: RuleImpact.nullable(),
+	impact: RuleImpactAnswer.nullable(),
 	/** RI: what a release recorded when it left this version waiting, and a person's "Not now" on it. */
 	waiting: TemplateWaiting.nullable(),
 	notNow: TemplateNotNow.nullable(),

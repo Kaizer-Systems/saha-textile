@@ -33,6 +33,8 @@ import { TitleCaseDirective } from '@shared/directives/title-case.directive';
 import { DateBox } from '@shared/ui/date-box/date-box';
 import { MadeFrom } from '@shared/util/made-from';
 
+import { CompanyTurnover } from './company-turnover';
+
 import type {
 	BusinessKind,
 	CompanyProfile,
@@ -79,7 +81,10 @@ const typedOn = (profile: CompanyProfile): Partial<CompanyProfile> => ({
  */
 @Component({
 	selector: 'app-company-profile',
-	imports: [PageWrapper, TranslocoModule, FormsModule, TitleCaseDirective, DateBox, ShortDatePipe, ShortDateTimePipe],
+	imports: [
+		...[PageWrapper, TranslocoModule, FormsModule, TitleCaseDirective, DateBox, ShortDatePipe, ShortDateTimePipe],
+		CompanyTurnover,
+	],
 	templateUrl: './company-profile.html',
 })
 export class CompanyProfileSettings {

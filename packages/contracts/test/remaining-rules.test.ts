@@ -85,6 +85,7 @@ describe('the books and e-documents', () => {
 			environment: 'sandbox',
 			baseUrl: 'https://sandbox.example.com',
 			userName: 'kolkata-shop',
+			expectedUpdatedAt: null,
 		};
 		expect(problems(EDocKeysWrite, keys)).toEqual([]);
 		expect(problems(EDocKeysWrite, { ...keys, baseUrl: 'http://sandbox.example.com' })).toEqual(['https_needed']);

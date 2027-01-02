@@ -6,7 +6,14 @@ import {
 	type OrderReturn,
 	TaxInvoice,
 } from '@saha-textile/contracts';
-import { FAULT_RETURN_REASONS, GST_LAW, LAW_YEARS, StockMovementRefusedError } from '@saha-textile/core-domain';
+import {
+	FAULT_RETURN_REASONS,
+	GST_LAW,
+	LAW_YEARS,
+	splitTax,
+	StockMovementRefusedError,
+	wholeRupees,
+} from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { ReturnsService } from '../src/returns/returns.service';
@@ -1239,6 +1246,55 @@ describe('issuing a credit note (B4 → B5)', () => {
 			made.service.check(asked.id, { lines: [{ lineId: 'a', outcome: 'restock', note: '' }] }, 'adm_1', later(3)),
 		).rejects.toThrow('db_down');
 	});
+
+	/** Two sarees at this price on one line of a tax invoice, with nothing else on it. */
+	const twoAt = (priceINR: number) => {
+		const split = splitTax(2 * priceINR, 5, false);
+		const { totalINR, ...tax } = split;
+		const sold = { ...invoice().lines[0]!, unitPriceINR: priceINR, ...split };
+		return { sold, made: setup({ invoices: [invoice({ lines: [sold], ...tax, ...wholeRupees(totalINR) })] }) };
+	};
+
+	it.each([999, 1_650, 2_500, 3_300])(
+		'credits the second of two equal pieces at ₹%d, whose halves of taxable value and GST come to a paisa more',
+		async (priceINR) => {
+			const { sold, made } = twoAt(priceINR);
+			for (const piece of ['first', 'last']) {
+				const { draft } = await checkedDraft(made);
+				const issued = await made.service.issue(draft.id, 0, null, NOW);
+				expect([piece, issued.status, issued.lines[0]?.totalINR, issued.totalINR]).toEqual([
+					piece,
+					'issued',
+					priceINR,
+					priceINR,
+				]);
+			}
+			// The line is given back to the last paisa in every column, and there is no third piece.
+			const back = (column: 'taxableINR' | 'cgstINR' | 'sgstINR' | 'totalINR') =>
+				made.notes.reduce((sum, note) => sum + Math.round((note.lines[0]?.[column] ?? 0) * 100), 0) / 100;
+			expect([back('taxableINR'), back('cgstINR'), back('sgstINR'), back('totalINR')]).toEqual([
+				sold.taxableINR,
+				sold.cgstINR,
+				sold.sgstINR,
+				sold.totalINR,
+			]);
+			await expect(checkedDraft(made)).rejects.toThrow('return_too_many:BAN-3');
+		},
+	);
+
+	it.each([999, 1_650, 2_500, 3_300])(
+		'issues both of two drafts at ₹%d a piece that were written before either was issued',
+		async (priceINR) => {
+			const { made } = twoAt(priceINR);
+			const { draft: first } = await checkedDraft(made);
+			const { draft: second } = await checkedDraft(made);
+			for (const { id } of [first, second])
+				expect(await made.service.issue(id, 0, null, NOW)).toMatchObject({
+					status: 'issued',
+					totalINR: priceINR,
+				});
+		},
+	);
 
 	it('refuses an issued note, a stale version, a lost note, more than the invoice, and a piece with no stock record', async () => {
 		const made = setup();

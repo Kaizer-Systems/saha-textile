@@ -71,6 +71,7 @@ import {
 	creditNoteProblems,
 	creditNoteStands,
 	CREDIT_NOTE_GST_BORNE,
+	creditedByLines,
 	invoiceLeft,
 	isCommercialNote,
 	noteGstINR,
@@ -966,9 +967,7 @@ export class ReturnsService {
 			creditedINR: credited.money,
 			// OS-15: lines are compared with the invoice's lines to the paisa, so an invoice rounded down to the rupee
 			// can be credited in full.
-			creditedExactINR: roundMoney(
-				invoice.totalINR - invoice.roundOffINR - invoiceLeft(invoice, credited.notes).leftExactINR,
-			),
+			creditedExactINR: creditedByLines(credited.notes),
 			creditedPieces: credited.pieces,
 			kind: note.kind,
 		});

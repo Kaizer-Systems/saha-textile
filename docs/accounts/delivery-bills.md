@@ -3,7 +3,7 @@ title: Delivery partners' bills and month-end shipping
 description: A delivery partner's posted bill linked to our parcels (by its list, by hand, or kept as one sum), and the month's shipping charged on our invoices against what partners billed.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 search_keywords: delivery partner courier bill parcels tracking number match one sum month-end shipping charged paid input GST output GST delivers our parcels RTO weight difference
 source_of_truth:
     - packages/contracts/src/delivery-bills.ts
@@ -44,7 +44,7 @@ Every change is versioned (`bill_parcels_changed` when someone saved first) and 
 
 ## A partner's list
 
-1. **Choose the file.** It is sent in parts. The pop-up can be closed once it is sent, and the bell says when the import needs somebody. Opened again, by whoever works on the bill, the pop-up shows where the list stands.
+1. **Choose the file.** It is sent in parts. The pop-up can be closed at any time; only the browser tab has to stay open until the file is sent. The bell then says when the import needs somebody. Opened again, by whoever works on the bill, the pop-up shows where the list stands.
 2. **Pick the columns** that hold the tracking number and the amount before GST. The partner's headings are remembered (`deliveryListColumns`) and offered for its next list.
 3. **Every row is read and matched** to our parcel by tracking number. Case, spaces, dashes and a spreadsheet's leading apostrophe don't count. Of two parcels with one number it is the one sent last.
 4. **Look at the marked rows.** A row without a tracking number, without an amount or with one that can't be read comes in as well, so the card adds up what the list says. It is marked, and its amount can be typed here. An amount with more than two decimals is rounded to the paisa and marked. A row with fewer cells than the others is marked when its cells fit the headings. Only a row whose cells can't be told apart has to be answered: one with a quote nobody closes, one over 1 MB long, or one whose cells don't fit the headings, such as 1,250.00 without quotes or a name left out before the charge. When somebody else typed an amount for the same row after you opened it, yours isn't saved: theirs is shown beside your box with their name, and pressing again saves yours in its place.

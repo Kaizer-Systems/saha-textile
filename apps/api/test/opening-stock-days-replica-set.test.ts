@@ -137,7 +137,7 @@ describe.skipIf(!canRun())('opening stock and the day the books start', () => {
 		const kept = await loads.findOne({ 'rows.variantId': tant.variantId });
 		await loads.updateOne({ _id: kept?._id }, { $unset: { 'rows.$[].item': '' } });
 		expect(cells(await printed())).toEqual([
-			['Tant saree, new name · base', '1 m'],
+			['Tant saree, new name · base', '1.0 m'],
 			['Banarasi Katan Silk Saree · base', '10'],
 		]);
 		await loads.replaceOne({ _id: kept?._id }, kept ?? {});

@@ -21,6 +21,12 @@ const MONEY_SCREENS =
 	/[\\/](books-dates|business-set-off|date-settings|eway-times|money-screens|opening-stock|party-money|tds-payments)\.admin\.spec\.ts$/;
 
 /**
+ * Adds more products than the product list shows on its first page, newest first, and deletes them again: it runs in its
+ * own project (`admin-many-products`), beside no spec that opens the list.
+ */
+const MANY_PRODUCTS = /many-products\.admin\.spec\.ts$/;
+
+/**
  * Pays at the test gateway in every case, so it is listed only when the gateway simulator runs: in the gateway round of
  * `pnpm e2e:stack`, which names it in E2E_GATEWAY_SIMULATOR_URL.
  */
@@ -72,6 +78,7 @@ export default defineConfig({
 			testIgnore: [
 				/dark-mode\.admin\.spec\.ts/,
 				/shop-details\.admin\.spec\.ts/,
+				MANY_PRODUCTS,
 				MONEY_SCREENS,
 				TAX_INVOICES,
 				...NEEDS_GATEWAY,
@@ -95,6 +102,18 @@ export default defineConfig({
 				storageState: 'node_modules/.cache/playwright/admin-state.json',
 			},
 		},
+		// An attribute on more products than follow it in one step, which the running worker then finishes. It opens no
+		// page the shop-details spec changes, so the two run side by side.
+		{
+			name: 'admin-many-products',
+			testMatch: MANY_PRODUCTS,
+			dependencies: ['admin'],
+			use: {
+				...devices['Desktop Chrome'],
+				channel: 'chrome',
+				storageState: 'node_modules/.cache/playwright/admin-state.json',
+			},
+		},
 		// Create order to Delivered on the real screens, as the Order to Invoice flow goes: each piece checked on its
 		// stock-out note, the note's tax invoice making the order Packed. As test data these specs give the pieces they
 		// sell an older cost, which the business flows must not meet (they check that their saree leaves stock at the
@@ -104,7 +123,7 @@ export default defineConfig({
 		{
 			name: 'admin-tax-invoices',
 			testMatch: TAX_INVOICES,
-			dependencies: ['admin-shop-details'],
+			dependencies: ['admin-shop-details', 'admin-many-products'],
 			workers: 1,
 			use: {
 				...devices['Desktop Chrome'],
@@ -135,6 +154,7 @@ export default defineConfig({
 			dependencies: [
 				'admin',
 				'admin-shop-details',
+				'admin-many-products',
 				'admin-tax-invoices',
 				'admin-money-screens',
 				'desktop',

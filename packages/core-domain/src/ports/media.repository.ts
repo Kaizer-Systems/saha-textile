@@ -83,6 +83,14 @@ export interface MediaAssetRepository {
 	 */
 	claimForProcessing(assetId: string, options?: { allowReady?: boolean }): Promise<MediaAsset | null>;
 	/**
+	 * Says that stored files of these photos are about to be deleted, for at most `ms` by the database's clock. A run that
+	 * starts to make a photo's pictures meanwhile (`claimForProcessing`, `moveReplace` to `making`) gets its photo only once
+	 * that is over, so nothing is written to an address that is being deleted. Answers the name to end it with.
+	 */
+	holdFiles(assetIds: readonly string[], ms: number): Promise<string>;
+	/** Ends one hold; those of other deletions of the same photos stay. */
+	releaseFiles(assetIds: readonly string[], hold: string): Promise<void>;
+	/**
 	 * Records a versions run (media step 2b) without overwriting what changed meanwhile: sets the photo's facts and
 	 * processing state, adds the new files, and replaces only the versions this run made, so a version asked for
 	 * during the run stays asked for. Returns the photo as stored afterwards.
@@ -107,18 +115,21 @@ export interface MediaAssetRepository {
 		retry: readonly MediaVersion[];
 	}): Promise<MediaAsset | null>;
 	/**
-	 * Takes one version and its files off a photo, only while that version is not being made. Returns the photo as it
-	 * was before, so the caller can delete the version's stored files; null when there was nothing to remove.
+	 * Takes one version and its files off a photo, only while neither that version nor a Replace of the photo is being
+	 * made. In the same write the files go among the photo's kept files, due at `now`. Returns the photo as it is then;
+	 * null when there was nothing to remove.
 	 */
-	removeVersion(assetId: string, versionId: string): Promise<MediaAsset | null>;
+	removeVersion(assetId: string, versionId: string, now: string): Promise<MediaAsset | null>;
 	/**
 	 * Replace (media step 3b): records a new original on its way in, only while no other Replace runs and no version
 	 * is being made. Null when that isn't so.
 	 */
 	startReplace(assetId: string, replacing: MediaReplacement): Promise<MediaAsset | null>;
 	/**
-	 * Moves a Replace on, only from one of the phases given: changes some of its fields, or clears it (null). Answers
-	 * the photo afterwards, or null when the Replace wasn't in one of those phases.
+	 * Moves a Replace on, only from one of the phases given: changes some of its fields, or clears it (null). Clearing one
+	 * puts its new photo's file among the kept files, due at once, in the same write; the photo's own original, which a
+	 * focal point, a new name and a refresh run on, is never put there. Answers the photo afterwards, or null when the
+	 * Replace wasn't in one of those phases.
 	 */
 	moveReplace(
 		assetId: string,
@@ -168,8 +179,11 @@ export interface MediaAssetRepository {
 	softDelete(assetId: string, at: string): Promise<void>;
 	/** Clears a soft delete when an asset gains an owner again inside its grace period. */
 	restore(assetId: string): Promise<void>;
-	/** Hard delete — only for a GC'd orphan or an explicit privacy/legal purge. */
-	hardDelete(assetId: string): Promise<void>;
+	/**
+	 * Hard delete — only for a GC'd orphan or an explicit privacy/legal purge. With `from`, only while the photo or file is in
+	 * one of those states; false when there was nothing to delete.
+	 */
+	hardDelete(assetId: string, from?: readonly MediaAsset['processing']['state'][]): Promise<boolean>;
 	/** Hard delete of these, each only while it is in Trash since that moment: one put back meanwhile stays. */
 	hardDeleteTrashed(photos: ReadonlyArray<{ id: string; trashedAt: string }>): Promise<void>;
 }

@@ -11,6 +11,7 @@ import {
 	MongoRoleRepository,
 	MongoSavedBlockRepository,
 	MongoSiteSettingsRepository,
+	MongoTransactionManager,
 } from '@saha-textile/adapters-db-mongo';
 import { LAYOUT_HISTORY } from '@saha-textile/contracts';
 import { type MediaJobQueuePort, type StoragePort, registeredPageTypes } from '@saha-textile/core-domain';
@@ -41,6 +42,9 @@ export function composePageBuilderJobs(
 		new MongoContentBlockRepository(),
 		new MongoAuditLogRepository(),
 		queue,
+		null,
+		null,
+		new MongoTransactionManager(),
 	);
 	const goLive = new PageGoLiveService(
 		layouts,

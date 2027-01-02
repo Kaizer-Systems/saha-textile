@@ -246,6 +246,8 @@ describe('deleting media for good: the remaining cases', () => {
 		expect(d.queue.enqueue).toHaveBeenCalledWith({
 			type: 'delete-media',
 			photos: [{ id: 'med_m', trashedAt: expect.any(String), keys: [], urls: [], emailPictures: noted }],
+			action: 'media.delete_forever',
+			by: null,
 		});
 		expect(d.files.trashedIn).not.toHaveBeenCalled();
 		// A script has no place for them.
@@ -277,7 +279,7 @@ describe('deleting media for good: the remaining cases', () => {
 		const swept = await sweepUnfinishedUploads(
 			{
 				files: { listUnfinishedBefore: async () => [photo('med_u', { originalStorageKey: null } as never)] },
-				assets: { hardDelete: vi.fn() },
+				assets: { hardDelete: vi.fn(async () => true) },
 				queue,
 				release: vi.fn(),
 				record: vi.fn(),

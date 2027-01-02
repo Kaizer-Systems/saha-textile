@@ -199,9 +199,13 @@ describe.skipIf(!canRun())('a setting and its line in the edit log', { timeout: 
 			});
 		const made = await oneWithItsLine('store_location.create', () => stores.create(write('Barasat'), OWNER_ID));
 		const { id } = made.done;
-		await oneWithItsLine('store_location.update', () => stores.update(id, write('Barasat 2'), OWNER_ID));
+		const { updatedAt = null } = (await stores.detail(id)).store;
+		const change = { ...write('Barasat 2'), expectedUpdatedAt: updatedAt };
+		await oneWithItsLine('store_location.update', () => stores.update(id, change, OWNER_ID));
 		const other = await stores.create(write('Hatibagan'), OWNER_ID);
-		const moved = await oneWithItsLine('store_location.reorder', () => stores.reorder([other.id, id], OWNER_ID));
+		const moved = await oneWithItsLine('store_location.reorder', () =>
+			stores.reorder({ ids: [other.id, id], expectedIds: [id, other.id] }, OWNER_ID),
+		);
 		expect(moved.line.metadata).toEqual({ ids: [other.id, id] });
 		expect((await stores.list()).map(({ store }) => store.id)).toEqual([other.id, id]);
 		const shown = await oneWithItsLine('store_location.activate', () => stores.setActive(id, true, OWNER_ID));

@@ -77,7 +77,7 @@ describe.skipIf(!hasMongoEnv())('once per item, raced by two API copies on the r
 			return new ContactMessagesService(
 				new MongoContactMessageRepository(),
 				gmail,
-				{ findById: async () => mailbox, save: async () => mailbox } as never,
+				{ findById: async () => mailbox, change: async () => mailbox } as never,
 				{ get: async () => 'r1' } as never,
 				{ get: async () => ({ mailboxId: 'care' }) } as never,
 				{ mail: { tokenKey: undefined } } as never,

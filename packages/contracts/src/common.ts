@@ -211,6 +211,12 @@ export const IsoDateTime = z
 	.describe('ISO 8601 datetime string');
 export type IsoDateTime = z.infer<typeof IsoDateTime>;
 
+/**
+ * What a save over a record names: `updatedAt` of the copy its form was filled from, null when nobody had saved one yet.
+ * The API refuses an older copy, so nobody writes over what somebody else has saved meanwhile.
+ */
+export const filledFrom = { expectedUpdatedAt: IsoDateTime.nullable() };
+
 /** SEO metadata block (localized title/description, optional). */
 export const SeoMeta = z.object({
 	title: LocalizedText.optional(),

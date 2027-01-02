@@ -143,11 +143,6 @@ function setup(options: Setup = {}) {
 		changeProduct: changeThrough((row: Product) => save(row)),
 	};
 	const save = vi.fn(async (row: unknown) => row);
-	const products = {
-		findById: vi.fn(async (id: string) => rows.find((row) => row.id === id) ?? null),
-		save,
-		change: changeThrough(save),
-	};
 	const bundles = {
 		findByProductId: vi.fn(async () => options.bundle ?? null),
 		countUsingMethod: vi.fn(async () => 0),
@@ -184,14 +179,13 @@ function setup(options: Setup = {}) {
 			: { findById: vi.fn(async (id: string) => (id === 'evt_diwali' ? { name: 'Diwali sale' } : null)) };
 	const service = new BundleAdminService(
 		catalog as never,
-		products as never,
 		bundles as never,
 		methods as never,
 		reader as never,
 		hsnRateTemplates,
 		events as never,
 	);
-	return { service, catalog, products, bundles, methods, reader, cards };
+	return { service, catalog, save, bundles, methods, reader, cards };
 }
 
 describe('bundle builder page', () => {
@@ -375,33 +369,6 @@ describe('bundle draft preview', () => {
 	});
 });
 
-describe('bundle photos on its product', () => {
-	it('does nothing without the product or its set, or when the photos already match', async () => {
-		const missing = setup({ rows: [] });
-		await missing.service.syncPhotos('prd_b');
-		expect(missing.reader.resolve).not.toHaveBeenCalled();
-		const noSet = setup();
-		await noSet.service.syncPhotos('prd_b');
-		expect(noSet.reader.resolve).not.toHaveBeenCalled();
-		const same = setup({
-			rows: [product({ media: { gallery: ['ast_1'], compound: [], altOverrides: {} } })],
-			bundle: bundleRow(),
-			resolved: () => ({ levels: [level('g', [item({ imageAssetId: 'ast_1' })])] }),
-		});
-		await same.service.syncPhotos('prd_b');
-		expect(same.products.save).not.toHaveBeenCalled();
-	});
-
-	it('links the pieces’ photos into the bundle’s simple gallery', async () => {
-		const { service, products } = setup({
-			bundle: bundleRow(),
-			resolved: () => ({ levels: [level('g', [item({ imageAssetId: 'ast_1' })])] }),
-		});
-		await service.syncPhotos('prd_b');
-		expect(products.save.mock.calls[0]?.[0]).toMatchObject({ imageMode: 'simple', media: { gallery: ['ast_1'] } });
-	});
-});
-
 describe('bundle details', () => {
 	const details = (over: Record<string, unknown> = {}) =>
 		({
@@ -430,11 +397,11 @@ describe('bundle details', () => {
 	});
 
 	it('saves the tabs, the FAQ and the search entry', async () => {
-		const { service, products, catalog } = setup({
+		const { service, save, catalog } = setup({
 			rows: [product({ seo: { title: { en: 'Old' }, description: {} } })],
 		});
 		expect(await service.saveDetails('kit', details(), 'adm_1')).toEqual({ id: 'prd_b', slug: 'kit' });
-		expect(products.save.mock.calls[0]?.[0]).toMatchObject({
+		expect(save.mock.calls[0]?.[0]).toMatchObject({
 			title: { en: 'Wedding set', bn: 'বিয়ের সেট' },
 			description: { en: '', bn: 'Texte' },
 			showOnShop: false,
@@ -459,7 +426,7 @@ describe('bundle details', () => {
 		);
 		const plain = setup();
 		await plain.service.saveDetails('kit', details({ description: { en: 'Set', bn: 'সেট' } }), null);
-		expect(plain.products.save.mock.calls[0]?.[0]).toMatchObject({ description: { en: 'Set', bn: 'সেট' } });
+		expect(plain.save.mock.calls[0]?.[0]).toMatchObject({ description: { en: 'Set', bn: 'সেট' } });
 	});
 });
 

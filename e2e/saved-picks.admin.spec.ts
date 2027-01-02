@@ -148,6 +148,8 @@ for (const [screen, viewport] of Object.entries(SCREENS))
 		});
 
 		test('a product keeps what it is offered with', async ({ page }) => {
+			// Three pickers, each searched, on the longest form there is: on CI's machine about a minute.
+			test.setTimeout(120_000);
 			const path = `/admin/catalog/products/${ids.form}`;
 			const lists = ['relatedProductIds', 'upsellProductIds', 'crossSellProductIds'] as const;
 			const form = await api.ok('GET', path);
@@ -404,7 +406,7 @@ for (const [screen, viewport] of Object.entries(SCREENS))
 				const row = page.locator('tbody tr, #table_cards > *', { hasText: text.en });
 				await row.locator('[title="Edit"]').click();
 				await pickOneMore(page, 'productIds');
-				await save(page, '#faq_btn button, button#faq_btn', '/admin/catalog/faq');
+				await save(page, '#faq_btn button, button#faq_btn', `/admin/catalog/faq/${id}`);
 			});
 			const saved = await withDatabase((db) => db.collection('faqEntries').findOne({ _id: id as never }));
 			expect(saved?.['productIds']).toEqual([ids.kept, ids.gone, ids.more]);

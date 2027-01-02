@@ -40,6 +40,7 @@ const design = {
 	textTone: 'dark',
 	live: false,
 	art: { sizes: [] },
+	updatedAt: '2027-01-01T04:30:00.000Z',
 } as unknown as GiftCardDesign;
 
 function render(languages?: string[]) {
@@ -207,7 +208,7 @@ describe('Add a design', () => {
 		await edit.popup.save();
 		expect(edit.gateway.saveDesign).toHaveBeenCalledWith(
 			'd1',
-			expect.objectContaining({ occasionId: 'o2', wordsSide: 'left' }),
+			expect.objectContaining({ occasionId: 'o2', wordsSide: 'left', expectedUpdatedAt: design.updatedAt }),
 		);
 		expect(edit.gateway.artUpload).not.toHaveBeenCalled();
 		expect(edit.modal.close).toHaveBeenCalledWith({ id: 'd1' });
@@ -238,6 +239,20 @@ describe('Add a design', () => {
 		await popup.save();
 		expect(popup.problem()).toBe('gd_save_failed');
 		expect(popup.busy()).toBe(false);
+	});
+
+	it('sends a change again from the copy it saved, when only its picture failed', async () => {
+		const { popup, gateway, modal, file } = render();
+		popup.prepare(occasions, 'o1', design);
+		await popup.choose(file);
+		gateway.saveDesign.mockReturnValueOnce(of({ ...design, updatedAt: '2027-01-02T04:30:00.000Z' }));
+		gateway.artSave.mockReturnValueOnce(throwError(() => new Error('down')));
+		await popup.save();
+		expect(popup.problem()).toBe('gd_save_failed');
+		await popup.save();
+		const again = expect.objectContaining({ expectedUpdatedAt: '2027-01-02T04:30:00.000Z' });
+		expect(gateway.saveDesign).toHaveBeenLastCalledWith('d1', again);
+		expect(modal.close).toHaveBeenCalledOnce();
 	});
 
 	it('keeps a design’s words side, right when it says so (gift card face brief)', async () => {

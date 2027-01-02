@@ -21,7 +21,7 @@ import {
 	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
-import { codedRefusal } from '../common/coded-refusal';
+import { codedRefusal, refuseOlderCopy } from '../common/coded-refusal';
 import { StartupTasks } from '../infra/cluster/startup-tasks';
 import { domainRefusal } from '../auth/domain-refusal';
 import { AUDIT_LOG_REPOSITORY, MEDIA_PROFILE_REPOSITORY, TRANSACTION_MANAGER } from '../infra/tokens';
@@ -96,35 +96,49 @@ export class MediaProfilesService implements OnModuleInit {
 			this.transactions,
 			'imageProfile',
 			async (context) => {
-				await this.profiles.save(profile);
+				const saved = await this.profiles.save(profile);
 				await this.record(actor, 'media.profile.create', key, { name: profile.name }, context);
-				return profile;
+				return saved;
 			},
 			() => ({ id: key }),
 		);
 	}
 
-	async update(actor: string, key: string, update: MediaProfileUpdate): Promise<MediaProfile> {
-		const current = await this.require(key);
-		const result = applyProfileUpdate(current, update);
-		if ('refusal' in result) throw domainRefusal(result.refusal, REFUSALS[result.refusal]);
-		if (!result.changed) return current;
-		await this.profiles.save(result.profile);
-		await this.record(actor, 'media.profile.update', key, {
-			fields: Object.keys(update),
-			version: result.profile.version,
-			...(update.enabled !== undefined ? { enabled: update.enabled } : {}),
+	update(actor: string, key: string, write: MediaProfileUpdate): Promise<MediaProfile> {
+		const { expectedUpdatedAt, ...update } = write;
+		// The list's Status switch sends that one choice alone: nothing older goes back with it.
+		const switched = Object.keys(update).every((field) => field === 'enabled');
+		return this.step(async (context) => {
+			const current = await this.require(key);
+			if (!switched) refuseOlderCopy(expectedUpdatedAt, current.updatedAt ?? null);
+			const result = applyProfileUpdate(current, update);
+			if ('refusal' in result) throw domainRefusal(result.refusal, REFUSALS[result.refusal]);
+			if (!result.changed) return current;
+			const saved = await this.profiles.save(result.profile);
+			const changed = {
+				fields: Object.keys(update),
+				version: result.profile.version,
+				...(update.enabled !== undefined ? { enabled: update.enabled } : {}),
+			};
+			await this.record(actor, 'media.profile.update', key, changed, context);
+			return saved;
 		});
-		return result.profile;
 	}
 
-	async remove(actor: string, key: string): Promise<void> {
-		const profile = await this.require(key);
-		const photos = (await this.profiles.countPhotosByProfile())[key] ?? 0;
-		const refusal = profileDeleteRefusal(profile, photos);
-		if (refusal) throw domainRefusal(refusal, REFUSALS[refusal]);
-		await this.profiles.delete(key);
-		await this.record(actor, 'media.profile.delete', key, { name: profile.name });
+	remove(actor: string, key: string): Promise<void> {
+		return this.step(async (context) => {
+			const profile = await this.require(key);
+			const photos = (await this.profiles.countPhotosByProfile())[key] ?? 0;
+			const refusal = profileDeleteRefusal(profile, photos);
+			if (refusal) throw domainRefusal(refusal, REFUSALS[refusal]);
+			await this.profiles.delete(key);
+			await this.record(actor, 'media.profile.delete', key, { name: profile.name }, context);
+		});
+	}
+
+	/** What is saved and its line in the edit log are one step. A service made by hand has no steps; the app wires them. */
+	private step<T>(work: (context?: TransactionContext) => Promise<T>): Promise<T> {
+		return this.transactions ? this.transactions.withTransaction(work) : work();
 	}
 
 	private async require(key: string): Promise<MediaProfile> {

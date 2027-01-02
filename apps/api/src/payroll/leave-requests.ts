@@ -58,6 +58,7 @@ import { accountsRefusal } from '../ledger/accounts-refusal';
 import { API_TAGS } from '../openapi-tags';
 import { AttendanceDaysService, blankDay, changedDay, isLeave } from './attendance-days';
 import { monthsOf } from './attendance-calendars';
+import { isOwnRecord } from './own-record';
 import { AtPlace, NotPlaceBound } from '../locations/place.decorator';
 import { AddsOnce } from '../common/once/adds-once.decorator';
 
@@ -134,7 +135,7 @@ export class LeaveRequestsService {
 		const e = (await this.employees.list()).find((x) => x.id === employeeId && (!x.leftOn || x.leftOn >= today));
 		if (!e) throw new NotFoundException(accountsRefusal('employee_not_found'));
 		const who = await this.attendance.inScope(principal, e.locationId);
-		return { e, viewer: who.userId, direct: who.permissions.includes('attendance.edit') };
+		return { e, viewer: who.userId, direct: this.attendance.atOnce(who, e), own: isOwnRecord(who, e) };
 	}
 
 	/** Whose form it is, who reads it, and what their Save does. */
@@ -147,7 +148,8 @@ export class LeaveRequestsService {
 			const { e, userId } = await this.attendance.me(principal, now);
 			return { e, viewer: userId, outcome: 'self' };
 		}
-		const { e, viewer, direct } = await this.someone(principal, employeeId, now);
+		const { e, viewer, direct, own } = await this.someone(principal, employeeId, now);
+		if (own) return { e, viewer, outcome: 'self' };
 		return { e, viewer, outcome: direct ? 'direct' : 'worklist' };
 	}
 
@@ -173,7 +175,7 @@ export class LeaveRequestsService {
 			today,
 			open: await this.attendance.openDays(leaveField(outcome === 'self'), principal, e, now),
 			outcome,
-			approvers: await this.approvers(e.locationId, outcome === 'direct' ? null : viewer),
+			approvers: await this.approvers(e, outcome === 'direct' ? null : viewer),
 			types: leave.map(({ type, rule, taken, waiting, left }) => ({
 				key: type.key,
 				name: type.name,
@@ -194,14 +196,16 @@ export class LeaveRequestsService {
 
 	/**
 	 * Who answers a request at a location: the people whose role may approve attendance and who work there, else
-	 * those who see every location (an administrator, or someone set to see all); never the person asking. Named as
-	 * Users names them, with the role that lets them.
+	 * those who see every location (an administrator, or someone set to see all); never the person asking, nor the
+	 * one whose leave it is. Named as Users names them, with the role that lets them.
 	 */
-	private async approvers(locationId: string, asker: string | null): Promise<LeaveFormView['approvers']> {
+	private async approvers(e: Employee, asker: string | null): Promise<LeaveFormView['approvers']> {
 		const { access, users } = this;
 		if (!access || !users) return [];
 		// Whoever holds Approve attendance in effect, by their role or as an extra permission (`AccessService`).
-		const holding = (await access.holdersOf('attendance.approve')).filter((holder) => holder.userId !== asker);
+		const holding = (await access.holdersOf('attendance.approve')).filter(
+			(holder) => holder.userId !== asker && !isOwnRecord(holder, e),
+		);
 		const roleOf = new Map(holding.map((holder) => [holder.userId, holder.roleLabel ?? '']));
 		const administrators = new Set(holding.filter((holder) => holder.administrator).map((holder) => holder.userId));
 		const holders = [...roleOf.keys()];
@@ -209,7 +213,7 @@ export class LeaveRequestsService {
 		const at = (userId: string) => places.find((p) => p.userId === userId);
 		// Looking adds no approver: only an Administrator, or someone who WORKS at every location, answers for all.
 		const all = (id: string) => administrators.has(id) || everyPlaceOf(at(id)) === 'work';
-		const local = holders.filter((id) => !all(id) && !!at(id)?.worksAt.includes(locationId));
+		const local = holders.filter((id) => !all(id) && !!at(id)?.worksAt.includes(e.locationId));
 		const chosen = local.length ? local : holders.filter(all);
 		const named = await Promise.all(chosen.map(async (id) => ({ id, user: await users.findById(id) })));
 		return named
@@ -227,15 +231,15 @@ export class LeaveRequestsService {
 		return this.request(principal, { e, userId, self: true, direct: false }, write, now);
 	}
 
-	/** Leave for someone else: at once for those who may change days, else it waits on the worklist. */
+	/** Leave for someone else: at once for those who may change days, else, or for oneself, it waits on the worklist. */
 	async askFor(
 		principal: AuthenticatedPrincipal | undefined,
 		employeeId: string,
 		write: LeaveRequestWrite,
 		now = new Date(),
 	) {
-		const { e, viewer, direct } = await this.someone(principal, employeeId, now);
-		return this.request(principal, { e, userId: viewer, self: false, direct }, write, now);
+		const { e, viewer, direct, own } = await this.someone(principal, employeeId, now);
+		return this.request(principal, { e, userId: viewer, self: own, direct }, write, now);
 	}
 
 	/** Every rule the form shows, checked again here, then each day counted kept (or asked for) as one request. */
@@ -319,6 +323,7 @@ export class LeaveRequestsService {
 			});
 		}
 		return this.attendance.requestOnce(async (step) => {
+			await this.attendance.stillOpen([...new Set(next.map(({ day }) => day.day.slice(0, 7)))], step);
 			const done = await this.attendance.saveDays(next, step);
 			await this.attendance.log(
 				userId,

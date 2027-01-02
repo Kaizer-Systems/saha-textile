@@ -726,6 +726,25 @@ describe('Payroll › Attendance (AT2, AT3)', PAGE_RENDERS, () => {
 		expect(page.busy()).toBe(false);
 	});
 
+	it('asks for a change to the reader’s own day, though they may edit, and opens none of them once locked', async () => {
+		const people = [{ ...ASHA, own: true }, RAFIQ];
+		const { page, find, redraw, notifier } = await attendance({ grid: grid({ people }) });
+		find<HTMLButtonElement>('#att_cell_emp_1_2026-11-03')?.click();
+		await redraw();
+		expect([text(inModal('.alert-warning')), text(inModal('#att_day_save'))]).toEqual([
+			'att_ask_note',
+			'att_ask_change',
+		]);
+		page.setForm({ reason: 'Was at the bank for the shop' });
+		await page.saveDay();
+		expect(notifier.showSuccess).toHaveBeenCalledWith('att_change_asked');
+		const locked = await attendance({ grid: grid({ people, lockedAt: '2026-12-01T06:00:00.000Z' }) });
+		for (const id of ['emp_1', 'emp_2']) locked.find<HTMLButtonElement>(`#att_cell_${id}_2026-11-03`)?.click();
+		await locked.redraw();
+		expect(locked.refs.length).toBe(1);
+		expect(locked.page.form()?.person.employeeId).toBe('emp_2');
+	});
+
 	it('saves nothing with no day open, and saves a day set without its pop-up', async () => {
 		const { page, gateway, notifier } = await attendance();
 		page.setForm({ reason: 'Nothing open' });

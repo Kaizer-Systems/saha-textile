@@ -35,6 +35,7 @@ import { SearchVocabularyService } from './search-vocabulary.service';
 import { StockAlertsController } from './stock-alerts.controller';
 import { StorefrontCatalogController } from './storefront-catalog.controller';
 import { ShareSettingsService } from './share-settings.service';
+import { ShopAddresses } from './shop-addresses.service';
 import { TaxonomyService } from './taxonomy.service';
 
 @Module({
@@ -82,8 +83,10 @@ import { TaxonomyService } from './taxonomy.service';
 		SearchTermsService,
 		SearchVocabularyService,
 		ShareSettingsService,
+		ShopAddresses,
 	],
 	// HsnRateCheck: the Worklist's live products whose HSN has no GST rate.
+	// ShopAddresses: the counts of Settings › Languages.
 	exports: [
 		CatalogPublicService,
 		CatalogRateLimit,
@@ -91,6 +94,7 @@ import { TaxonomyService } from './taxonomy.service';
 		HsnRateCheck,
 		PickedCategories,
 		ProductBuilderService,
+		ShopAddresses,
 	],
 })
 export class CatalogModule {}

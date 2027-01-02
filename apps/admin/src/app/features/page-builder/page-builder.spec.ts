@@ -51,6 +51,7 @@ const page: AdminBuilderPage = {
 	],
 	templates: [],
 	settings: { title: {}, description: {}, heading: {}, headingShown: false, shareImage: null },
+	settingsUpdatedAt: null,
 	settingsGaps: { bn: ['title', 'description', 'heading'] },
 	shareImageUrl: null,
 	builderOn: true,
@@ -277,6 +278,7 @@ describe('Page settings (P3, SG-6, SG-7)', () => {
 			headingShown: false,
 			shareImage: { assetId: 'med_share', versionId: 'link_preview.blur' },
 		},
+		settingsUpdatedAt: '2027-01-01T04:30:00.000Z',
 		settingsGaps: {},
 		shareImageUrl: 'https://cdn/share.jpg',
 	};
@@ -309,6 +311,7 @@ describe('Page settings (P3, SG-6, SG-7)', () => {
 				title: saved.settings.title,
 				headingShown: false,
 				shareImage: { assetId: 'med_new', versionId: 'link_preview.as_is' },
+				expectedUpdatedAt: saved.settingsUpdatedAt,
 			}),
 		);
 		expect(settings.refused()).toEqual([{ locale: 'bn', field: 'heading' }]);

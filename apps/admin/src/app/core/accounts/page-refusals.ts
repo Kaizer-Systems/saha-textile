@@ -42,6 +42,7 @@ export const LOCATIONS_NAMED: Readonly<Record<string, string>> = {
 export const PAGE_BUILDER_NAMED: Readonly<Record<string, string>> = {
 	ends_before_start: 'pb_go_live_ends_before_start',
 	hand_back_refused: 'pb_go_live_hand_back',
+	stale_revision: 'ship_err_stale_revision',
 	starts_in_past: 'pb_go_live_starts_in_past',
 };
 
@@ -82,6 +83,7 @@ export const MAILBOXES_NAMED: Readonly<Record<string, string>> = {
 	mailbox_right_missing_settings: 'inbox_settings_no_right',
 	message_needed: 'inbox_vacation_need_message',
 	signature_has_pictures: 'inbox_signature_pictures',
+	stale_revision: 'ship_err_stale_revision',
 	too_many_saved_replies: 'inbox_reply_too_many',
 };
 

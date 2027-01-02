@@ -16,6 +16,15 @@ describe('the refusals every page says the same way', () => {
 		expect(saidRefusalKey(checked)).toBe('refused_store_pin_code_wrong');
 	});
 
+	it('says that someone else saved first when a form was made from an older copy', () => {
+		const older = { code: 'stale_revision', message: 'In English', path: ['expectedUpdatedAt'] };
+		expect(saidRefusalKey({ error: { error: { issues: [older] } } })).toBe('ship_err_stale_revision');
+		// A page that sends a revision number keeps its own words.
+		expect(saidRefusalKey({ error: { error: { issues: [{ ...older, path: ['revision'] }] } } })).toBeNull();
+		expect(saidRefusalKey({ error: { issues: [older] } })).toBeNull();
+		expect([en, bn].every((words) => words.ship_err_stale_revision.length > 0)).toBe(true);
+	});
+
 	it('leaves any other failure to its own words', () => {
 		expect(saidRefusalKey(refused('stale_revision'))).toBeNull();
 		expect(saidRefusalKey(new Error('down'))).toBeNull();

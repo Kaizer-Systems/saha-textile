@@ -28,6 +28,7 @@ import {
 	type CashSheet,
 	type CashSheetList,
 	type CashSheetListQuery,
+	type ChartOfAccounts,
 	type CashSheetView,
 	type DateStamp,
 	type CashCountWrite,
@@ -91,6 +92,7 @@ import {
 	LOCATION_REPOSITORY,
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
+import { errorText } from '../infra/cluster/cluster-config';
 import { defineJob, ScheduledJobs } from '../infra/cluster/scheduled-jobs';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { EditLogService } from '../ledger/edit-log';
@@ -155,7 +157,7 @@ export class CashService implements OnModuleInit {
 		@Inject(ADMIN_USER_REPOSITORY) private readonly admins: Pick<AdminUserRepository, 'findById' | 'list'>,
 		@Inject(LOCATION_REPOSITORY) private readonly locationRepo: Pick<LocationRepository, 'list'>,
 		@Inject(GENERAL_LEDGER_REPOSITORY)
-		private readonly books: Pick<GeneralLedgerRepository, 'balanceBefore' | 'ledgerInUse'>,
+		private readonly books: Pick<GeneralLedgerRepository, 'balanceBefore' | 'ledgersIn' | 'ledgerInUse'>,
 		private readonly ledger: LedgerService,
 		private readonly locations: LocationsService,
 		private readonly log: EditLogService,
@@ -208,7 +210,13 @@ export class CashService implements OnModuleInit {
 				name: 'cash-suspense',
 				every: CASH_SWEEP_MS,
 				leaseMs: 10 * 60_000,
-				run: async () => `${await this.releaseSuspense()} released to other income`,
+				run: async () => {
+					const { released, failed } = await this.releaseSuspense();
+					const said = `${released} released to other income`;
+					// The round counts as failed, and its line names each sheet that stayed, for whoever looks at the job.
+					if (failed.length) throw new Error(`${said}; not released: ${failed.join('; ')}`);
+					return said;
+				},
 			}),
 		);
 	}
@@ -385,12 +393,26 @@ export class CashService implements OnModuleInit {
 	async saveSettings(write: CashSettingsWrite, by: string | null, now = new Date()): Promise<CashSettingsView> {
 		if (!write.denominations.some((d) => d.on)) throw refuse('cash_no_denomination_on');
 		const at = now.toISOString();
-		const [chart, existing, places] = await Promise.all([
-			this.ledger.chart(),
-			this.repo.boxes(),
-			this.locationRepo.list(),
-		]);
+		const [chart, places] = await Promise.all([this.ledger.chart(), this.locationRepo.list()]);
 		const placeName = new Map(places.map((p) => [p.id, p.name]));
+		await addingOnce(
+			this.tx,
+			'cashBox',
+			(context) => this.keepSettings(write, { chart, placeName }, by, at, context),
+			(added) => added.map(({ id }) => ({ id })),
+		);
+		return this.settingsView();
+	}
+
+	/** The save's one step; the boxes it added. */
+	private async keepSettings(
+		write: CashSettingsWrite,
+		{ chart, placeName }: { chart: ChartOfAccounts; placeName: ReadonlyMap<string, string> },
+		by: string | null,
+		at: string,
+		context: TransactionContext,
+	): Promise<CashBox[]> {
+		const existing = await this.repo.boxes(context);
 		const rows = write.boxes.map((row) => {
 			const place = placeName.get(row.locationId);
 			if (!place) throw refuse('location_unknown');
@@ -398,57 +420,58 @@ export class CashService implements OnModuleInit {
 			if (row.id && !before) throw new NotFoundException(accountsRefusal('cash_box_not_found'));
 			return { row, before, ledgerName: `${row.name} · ${place}` };
 		});
-		const groupId = cashGroup(chart)?.id;
+		const group = cashGroup(chart);
 		const taken = new Set(existing.map((b) => b.ledgerId));
-		const boxes: { box: CashBox; before?: CashBox; ledgerName: string }[] = [];
+		const added: CashBox[] = [];
 		for (const { row, before, ledgerName } of rows) {
-			if (before) {
-				boxes.push({ box: CashBox.parse({ ...before, ...row, updatedAt: at }), before, ledgerName });
+			if (!before) {
+				if (!group) throw refuse('voucher_problem:role_not_mapped:cash_in_hand');
+				const own = { name: ledgerName, group, active: true };
+				const { id: ledgerId } = await ledgerOfItsOwn(this.ledger, this.books, own, taken, by, context);
+				taken.add(ledgerId);
+				const box = CashBox.parse({
+					...row,
+					id: `box_${randomUUID()}`,
+					ledgerId,
+					createdAt: at,
+					updatedAt: at,
+				});
+				await this.repo.saveBox(box, context);
+				added.push(box);
 				continue;
 			}
-			if (!groupId) throw refuse('voucher_problem:role_not_mapped:cash_in_hand');
-			const own = { name: ledgerName, groupId, active: true };
-			const ledgerId = await ledgerOfItsOwn(this.ledger, this.books, own, taken, by);
-			taken.add(ledgerId);
-			const id = `box_${randomUUID()}`;
-			boxes.push({ box: CashBox.parse({ ...row, id, ledgerId, createdAt: at, updatedAt: at }), ledgerName });
-		}
-		await this.tx.withTransaction(async (context) => {
-			for (const { box, before } of boxes) {
-				if (before && before.locationId !== box.locationId) {
-					// Of a move and a sheet being opened at that moment, the second sees what the first saved.
-					await this.takeBox(box, context);
-					if (await this.repo.openSheet(box.id, context)) throw conflict('cash_box_has_open_sheet');
-				}
-				await this.repo.saveBox(box, context);
+			const box = CashBox.parse({ ...before, ...row, updatedAt: at });
+			if (before.locationId !== box.locationId) {
+				// Of a move and a sheet being opened at that moment, the second sees what the first saved.
+				await this.takeBox(box, context);
+				if (await this.repo.openSheet(box.id, context)) throw conflict('cash_box_has_open_sheet');
 			}
-			const { rules } = await this.settings(context);
-			await this.repo.saveSettings(
-				{ denominations: write.denominations, rules: write.rules, updatedAt: at },
-				context,
-			);
-			await this.log.append(
-				by,
-				'cash.settings.save',
-				'cashSettings',
-				'cash',
-				[{ field: 'rules', before: JSON.stringify(rules), after: JSON.stringify(write.rules) }],
-				{},
-				context,
-			);
+			await this.repo.saveBox(box, context);
 			// Copied value: a box's ledger takes its name and whether it is active in the box's own step.
-			for (const { box, before, ledgerName } of boxes) {
-				const ledger = before && chart.ledgers.find((l) => l.id === box.ledgerId);
-				if (ledger && (ledger.name !== ledgerName || ledger.active !== box.active))
-					await this.ledger.saveLedger(
-						ledger.id,
-						{ name: ledgerName, groupId: ledger.groupId, active: box.active, expectedUpdatedAt: null },
-						by,
-						context,
-					);
-			}
-		});
-		return this.settingsView();
+			const ledger = chart.ledgers.find((l) => l.id === box.ledgerId);
+			if (ledger && (ledger.name !== ledgerName || ledger.active !== box.active))
+				await this.ledger.saveLedger(
+					ledger.id,
+					{ name: ledgerName, groupId: ledger.groupId, active: box.active, expectedUpdatedAt: null },
+					by,
+					context,
+				);
+		}
+		const { rules } = await this.settings(context);
+		await this.repo.saveSettings(
+			{ denominations: write.denominations, rules: write.rules, updatedAt: at },
+			context,
+		);
+		await this.log.append(
+			by,
+			'cash.settings.save',
+			'cashSettings',
+			'cash',
+			[{ field: 'rules', before: JSON.stringify(rules), after: JSON.stringify(write.rules) }],
+			{},
+			context,
+		);
+		return added;
 	}
 
 	/* ------------------------------------------------------------------ today's sheet (O2, O3, O9, O14) */
@@ -1313,50 +1336,69 @@ export class CashService implements OnModuleInit {
 		return this.viewOf(settled, box, access);
 	}
 
-	/** An excess held in suspense becomes other income once its days are up; safe to run again. */
-	async releaseSuspense(now = new Date()): Promise<number> {
+	/**
+	 * An excess held in suspense becomes other income once its days are up; safe to run again. Each sheet is its own step:
+	 * one that can't go (a locked month, a ledger that is missing) is named in the answer and waits for the next round,
+	 * and the others go.
+	 */
+	async releaseSuspense(now = new Date()): Promise<{ released: number; failed: string[] }> {
 		const today = istDay(now);
-		const due = await this.repo.suspenseDue(today);
-		for (const sheet of due) {
-			const box = await this.repo.box(sheet.boxId);
+		const answer = { released: 0, failed: [] as string[] };
+		for (const { id, boxId, date } of await this.repo.suspenseDue(today)) {
+			const box = await this.repo.box(boxId);
 			if (!box) continue;
-			await this.tx.withTransaction(async (context) => {
-				/** The sheet's settlements again, the last one apart, as the sheet keeps them. */
-				let kept: Pick<CashSheet, 'settlement' | 'earlierSettlements'> = { settlement: null };
-				const keep = (settlement: CashSettlement) =>
-					(kept = { settlement, earlierSettlements: settlementsOf(kept) });
-				for (const settlement of settlementsOf(sheet)) {
-					if (!suspenseEnded(settlement, today)) {
-						keep(settlement);
-						continue;
-					}
-					const voucher = await this.post(
-						{ date: today, lines: suspenseRelease(settlementAnswers(sheet, settlement)) },
-						box,
-						{
-							narration: `Unexplained cash over · ${box.name} · ${sheet.date} · to other income`,
-							source: { type: 'cashSuspenseRelease', id: sheet.id, number: null },
-							// A sheet that late entries changed can have been settled twice: each has its own.
-							key: `cashSuspenseRelease:${sheet.id}${sheet.explained ? `:${settlement.voucherId}` : ''}`,
-							kind: 'journal',
-							by: null,
-							context,
-						},
-					);
-					keep({ ...settlement, releaseVoucherId: voucher.id });
-				}
-				await this.repo.saveSheet(
-					{
-						...sheet,
-						settlement: kept.settlement,
-						...(sheet.earlierSettlements && { earlierSettlements: kept.earlierSettlements }),
-						updatedAt: now.toISOString(),
-					},
-					sheet.version,
-					context,
-				);
-			});
+			try {
+				if (await this.release(id, box, today, now)) answer.released += 1;
+			} catch (error) {
+				answer.failed.push(`${box.name}, ${date}: ${errorText(error)}`);
+			}
 		}
-		return due.length;
+		return answer;
+	}
+
+	/**
+	 * One sheet's excesses whose days are up go to other income, and the sheet keeps the entry of each. The sheet is read in
+	 * the step: false when another run has let them go meanwhile.
+	 */
+	private async release(id: string, box: CashBox, today: string, now: Date): Promise<boolean> {
+		return this.tx.withTransaction(async (context) => {
+			const sheet = await this.repo.sheet(id, context);
+			if (!sheet || !settlementsOf(sheet).some((settlement) => suspenseEnded(settlement, today))) return false;
+			/** The sheet's settlements again, the last one apart, as the sheet keeps them. */
+			let kept: Pick<CashSheet, 'settlement' | 'earlierSettlements'> = { settlement: null };
+			const keep = (settlement: CashSettlement) =>
+				(kept = { settlement, earlierSettlements: settlementsOf(kept) });
+			for (const settlement of settlementsOf(sheet)) {
+				if (!suspenseEnded(settlement, today)) {
+					keep(settlement);
+					continue;
+				}
+				const voucher = await this.post(
+					{ date: today, lines: suspenseRelease(settlementAnswers(sheet, settlement)) },
+					box,
+					{
+						narration: `Unexplained cash over · ${box.name} · ${sheet.date} · to other income`,
+						source: { type: 'cashSuspenseRelease', id: sheet.id, number: null },
+						// A sheet that late entries changed can have been settled twice: each has its own.
+						key: `cashSuspenseRelease:${sheet.id}${sheet.explained ? `:${settlement.voucherId}` : ''}`,
+						kind: 'journal',
+						by: null,
+						context,
+					},
+				);
+				keep({ ...settlement, releaseVoucherId: voucher.id });
+			}
+			await this.repo.saveSheet(
+				{
+					...sheet,
+					settlement: kept.settlement,
+					...(sheet.earlierSettlements && { earlierSettlements: kept.earlierSettlements }),
+					updatedAt: now.toISOString(),
+				},
+				sheet.version,
+				context,
+			);
+			return true;
+		});
 	}
 }

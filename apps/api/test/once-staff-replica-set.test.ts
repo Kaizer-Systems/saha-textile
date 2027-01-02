@@ -1,51 +1,92 @@
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { getMongoose, MongoAttendanceDayRepository } from '@saha-textile/adapters-db-mongo';
-import { EmployeeWrite, PayrollRulesWrite } from '@saha-textile/contracts';
+import { AdvanceGive, EmployeeWrite, PayrollRulesWrite, PayslipEditsInput } from '@saha-textile/contracts';
 import { addDays, leaveStartFor } from '@saha-textile/core-domain';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
+import { AttendanceDaysService } from '../src/payroll/attendance-days';
+import { PayrollAdvancesService } from '../src/payroll/payroll-advances.service';
 import { PayrollRulesService } from '../src/payroll/payroll-rules.service';
 import { PayrollService } from '../src/payroll/payroll.service';
+import { PayslipEditsService } from '../src/payroll/payslip-edits';
 import { canRun, owner, OWNER_ID, service, shutDown } from './accuracy/boot';
 import { oneStore } from './accuracy/one-store';
 import { ask, copiesOn, signIn, type SignedIn } from './accuracy/over-http';
-import { formKey, savesOnce } from './accuracy/saves-once';
+import { formKey, type Save, savesOnce } from './accuracy/saves-once';
 
 /**
- * Leave, penalty corrections, salary structures and commission rules: each save adds one record, however often its form
- * is sent and to whichever copy of the API (`savesOnce`).
+ * Leave, penalty corrections, employees, their pay and advances, salary structures and commission rules: each save adds
+ * one record, however often its form is sent and to whichever copy of the API (`savesOnce`).
  *
  *   node scripts/secrets/test-login.mjs run saha_textile_once_staff_test -- pnpm --filter @saha-textile/api exec vitest run test/once-staff-replica-set.test.ts
  */
 const DATABASE = 'saha_textile_once_staff_test';
 const TODAY = '2026-11-20';
 const MONTH = '2026-11';
+/** The month that is paid: some of its people turn out to have left in the middle, some payslips were edited. */
+const PAID = '2026-10';
 
-describe.skipIf(!canRun())('saves of the attendance, structure and commission pages', { timeout: 90_000 }, () => {
+describe.skipIf(!canRun())('saves of the attendance, payroll and commission pages', { timeout: 90_000 }, () => {
 	let copies: [NestFastifyApplication, NestFastifyApplication];
 	let person: SignedIn;
-	let storeId = '';
+	let [storeId, bankId] = ['', ''];
 	let made = 0;
 	let asks = 0;
 	const next = () => (made += 1);
+	const payroll = () => service(copies[0], PayrollService);
 
-	const employee = async (userId: string | null = null): Promise<string> => {
-		const write = EmployeeWrite.parse({
-			name: `Rina Das ${next()}`,
-			locationId: storeId,
-			joinedOn: '2026-04-01',
-			dateOfBirth: '1990-05-14',
-			ptState: '19',
-			structure: { basic: 15_000 },
-			userId,
-		});
-		return (await service(copies[0], PayrollService).createEmployee(write, new Date(), owner)).id;
+	const form = (over: Record<string, unknown> = {}) => ({
+		name: `Rina Das ${next()}`,
+		locationId: storeId,
+		joinedOn: '2026-04-01',
+		dateOfBirth: '1990-05-14',
+		ptState: '19',
+		structure: { basic: 15_000 },
+		...over,
+	});
+	const employee = async (userId: string | null = null, over: Record<string, unknown> = {}): Promise<string> =>
+		(await payroll().createEmployee(EmployeeWrite.parse(form({ userId, ...over })), new Date(), owner)).id;
+	const several = async (count: number): Promise<string[]> => {
+		const ids: string[] = [];
+		while (ids.length < count) ids.push(await employee(null, { joinedOn: `${PAID}-01` }));
+		return ids;
+	};
+	const version = async (id: string): Promise<number> =>
+		(await payroll().listEmployees(owner)).find((one) => one.id === id)?.version ?? 0;
+	/** They left on a day; what they were paid and owe stays. */
+	const left = (ids: readonly string[], leftOn: string) =>
+		getMongoose()
+			.connection.collection('employees')
+			.updateMany({ _id: { $in: ids as never[] } }, { $set: { leftOn } });
+	/** People paid for all of October who had left by its 20th, and people whose payslip of October was edited. */
+	let paidOver: string[] = [];
+	let edited: string[] = [];
+
+	/** October, paid in full to everybody of those two lists. */
+	const payOctober = async () => {
+		paidOver = await several(8);
+		edited = await several(8);
+		const attendance = service(copies[0], AttendanceDaysService);
+		for (let n = 1; n <= 31; n += 1)
+			await attendance.markEveryone(owner, storeId, `${PAID}-${String(n).padStart(2, '0')}`, {
+				status: 'present',
+				reason: 'Full attendance',
+			});
+		await attendance.lock(owner, PAID);
+		await payroll().prepare(PAID);
+		const edits = PayslipEditsInput.parse({ heads: { basic: 16_000_00 }, reasons: { basic: 'Agreed' } });
+		for (const id of edited) await service(copies[0], PayslipEditsService).edit(PAID, id, edits, owner);
+		for (const to of ['approved', 'posted'] as const) {
+			const run = (await payroll().getRun(PAID)) as { version: number };
+			await payroll().step(PAID, { to, bankLedgerId: null, paidOn: null, version: run.version }, owner);
+		}
+		await left(paidOver, `${PAID}-20`);
 	};
 
 	beforeAll(async () => {
 		copies = (await copiesOn(DATABASE, 2)) as typeof copies;
 		vi.useFakeTimers({ toFake: ['Date'], now: new Date(`${TODAY}T06:00:00.000Z`) });
-		({ storeId } = await oneStore(copies[0], '2026-04-01'));
+		({ storeId, bankId } = await oneStore(copies[0], '2026-04-01'));
 		const rules = service(copies[0], PayrollRulesService);
 		const [builtIn] = (await rules.list()).slice(-1);
 		await rules.add(
@@ -61,6 +102,7 @@ describe.skipIf(!canRun())('saves of the attendance, structure and commission pa
 			}),
 			owner,
 		);
+		await payOctober();
 		await employee(OWNER_ID);
 		person = await signIn(copies[0], OWNER_ID);
 	}, 300_000);
@@ -92,9 +134,81 @@ describe.skipIf(!canRun())('saves of the attendance, structure and commission pa
 		refused: (save: { url: string; body?: unknown }) => ({ ...save, body: { ...body(save), leaveKey: 'XX' } }),
 	};
 
+	/** The same form with other things typed in it. */
+	const typed = (more: Record<string, unknown>) => (save: Save) => ({ ...save, body: { ...body(save), ...more } });
+	const advance = async (id: string) =>
+		AdvanceGive.parse({
+			amountINR: 3_000,
+			perMonthINR: 500,
+			givenOn: TODAY,
+			ledgerId: bankId,
+			version: await version(id),
+		});
+
 	savesOnce(
 		() => ({ copies, person }),
 		[
+			{
+				route: 'POST /admin/payroll/employees',
+				make: () => ({ url: '/admin/payroll/employees', body: form() }),
+				changed: typed({ designation: 'Tailor' }),
+				refused: typed({ pan: 'ABCDE' }),
+			},
+			{
+				route: 'POST /admin/payroll/advances/:employeeId',
+				make: async () => {
+					const id = await employee();
+					return { url: `/admin/payroll/advances/${id}`, body: await advance(id) };
+				},
+				changed: typed({ amountINR: 2_000 }),
+				refused: typed({ ledgerId: 'led_gone' }),
+			},
+			{
+				route: 'POST /admin/payroll/overpayments/:month/:employeeId',
+				make: async () => {
+					const id = paidOver.shift() as string;
+					return {
+						url: `/admin/payroll/overpayments/${PAID}/${id}`,
+						body: {
+							amountINR: 2_000,
+							perMonthINR: 0,
+							note: 'Left on the 20th',
+							version: await version(id),
+						},
+					};
+				},
+				changed: typed({ amountINR: 1_000 }),
+				refused: typed({ amountINR: 90_000 }),
+			},
+			{
+				// An advance somebody still owed when they left, paid back.
+				route: 'POST /admin/payroll/overpayments/settle/:employeeId',
+				make: async () => {
+					const id = await employee();
+					await service(copies[0], PayrollAdvancesService).give(id, await advance(id), owner);
+					await left([id], '2026-11-19');
+					return {
+						url: `/admin/payroll/overpayments/settle/${id}`,
+						body: {
+							how: 'collected',
+							amountINR: 1_000,
+							on: TODAY,
+							ledgerId: bankId,
+							reason: 'Paid back on leaving',
+							version: await version(id),
+						},
+					};
+				},
+				changed: typed({ amountINR: 2_000 }),
+				refused: typed({ amountINR: 9_000 }),
+			},
+			{
+				route: 'POST /admin/payroll/runs/:month/keep-figures',
+				make: () => ({
+					url: `/admin/payroll/runs/${PAID}/keep-figures`,
+					body: { employeeIds: [edited.shift() as string] },
+				}),
+			},
 			{
 				route: 'POST /admin/attendance/me/leave',
 				make: () => ({ url: '/admin/attendance/me/leave', body: fromTo() }),

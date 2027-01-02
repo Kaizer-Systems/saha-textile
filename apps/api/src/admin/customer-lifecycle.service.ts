@@ -23,7 +23,7 @@ import {
 
 import { ContactChangeNotices } from '../auth/contact-change-notices';
 import { domainRefusal } from '../auth/domain-refusal';
-import { codedRefusal, namesInWords } from '../common/coded-refusal';
+import { codedRefusal, namesInWords, refuseOlderCopy } from '../common/coded-refusal';
 import { MarketingConsentService } from '../consent/marketing-consent.service';
 import { CountryOffer } from '../countries/country-offer';
 import {
@@ -51,6 +51,13 @@ interface EndedAccess {
 export interface LifecycleActor {
 	actorUserId: string;
 	requestId: string | null;
+}
+
+/** The rest of a saved customer form, which goes in the same step as the address it changes. */
+export interface CustomerFormRest {
+	/** `updatedAt` of the customer as the form was filled from them. */
+	expectedUpdatedAt: string | null;
+	save(): Promise<Customer>;
 }
 
 /**
@@ -120,12 +127,17 @@ export class CustomerLifecycleService {
 	 * details are warned by the same message a customer's own change sends, which shows only a recognisable part of the
 	 * new value; when this server stops first, another copy sends it.
 	 *
+	 * `form` is the rest of the form the change came with, the name and the status. It is saved in the same transaction, also
+	 * when no address changes: a refusal anywhere leaves the whole form unsaved. A form filled before somebody else's save is
+	 * refused, or the address that save took off the account would come back with it.
+	 *
 	 * Refused when the warning cannot be sent from this process at all (no notifier wired): never a silent change.
 	 */
 	async changeSignInAddress(
 		customerId: string,
 		wanted: { email?: string; phone?: string },
 		actor: LifecycleActor,
+		form?: CustomerFormRest,
 	): Promise<Customer> {
 		const before = await this.customers.findById(customerId);
 		if (!before || before.status === 'deleted')
@@ -139,7 +151,9 @@ export class CustomerLifecycleService {
 				? { phone: { from: before.phone, to: phone } }
 				: {}),
 		};
-		if (!change.email && !change.phone) return before;
+		if (!change.email && !change.phone) {
+			return form ? this.transactions.withTransaction(() => this.saveRest(customerId, form)) : before;
+		}
 		const notices = this.notices;
 		if (!notices) {
 			throw domainRefusal('customer_contact_change_unavailable', 'The sign-in address cannot be changed here');
@@ -163,6 +177,8 @@ export class CustomerLifecycleService {
 		let after: { customer: Customer; ended: EndedAccess; warning: WaitingMessage } | null;
 		try {
 			after = await this.transactions.withTransaction(async (context) => {
+				// Before the address moves, so the form's copy is compared with the customer as they were.
+				if (form) await this.saveRest(customerId, form);
 				const row = await this.customers.changeSignInAddress(customerId, change);
 				// Another save moved it in the same moment: that save wrote the row and sends the warning.
 				if (!row) return null;
@@ -208,6 +224,13 @@ export class CustomerLifecycleService {
 				`${revoked.codes} code(s) ended`,
 		);
 		return customer;
+	}
+
+	/** The rest of a form, in the step this is called in: refused when somebody saved the customer since it was filled. */
+	private async saveRest(customerId: string, form: CustomerFormRest): Promise<Customer> {
+		const now = await this.customers.findById(customerId);
+		refuseOlderCopy(form.expectedUpdatedAt, now?.updatedAt ?? null);
+		return form.save();
 	}
 
 	async softDelete(customerId: string, actor: LifecycleActor): Promise<Customer> {

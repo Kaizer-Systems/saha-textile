@@ -21,6 +21,7 @@ import {
 } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
+import { addingOnce } from '../common/once/adding-once';
 import { checkDay, type DayChecks } from '../date-rules/check-day';
 import { DateRulesService } from '../date-rules/date-rules.service';
 import { BANK_REPOSITORY, BANK_STATEMENT_REPOSITORY, TRANSACTION_MANAGER } from '../infra/tokens';
@@ -47,6 +48,13 @@ export class StatementsService {
 		return this.repo.layouts();
 	}
 
+	/** One layout as it is saved: the second answer to a layout that was added. */
+	async layout(id: string): Promise<BankLayout> {
+		const layout = (await this.repo.layouts()).find((one) => one.id === id);
+		if (!layout) throw new NotFoundException(accountsRefusal('bank_layout_unknown'));
+		return layout;
+	}
+
 	async saveLayout(write: BankLayoutWrite, now = new Date()): Promise<BankLayout> {
 		const columns = write.columns;
 		const money =
@@ -55,8 +63,15 @@ export class StatementsService {
 				: columns.amount !== null && columns.drcr !== null;
 		if (columns.date === null || columns.description === null || !money) throw refuse('bank_layout_incomplete');
 		const layout: BankLayout = { ...write, id: write.id ?? `lay_${randomUUID()}`, updatedAt: now.toISOString() };
-		await this.repo.saveLayout(layout);
-		return layout;
+		return addingOnce(
+			this.tx,
+			'bankLayout',
+			async (context) => {
+				await this.repo.saveLayout(layout, context);
+				return layout;
+			},
+			({ id }) => ({ id }),
+		);
 	}
 
 	private async account(id: string) {

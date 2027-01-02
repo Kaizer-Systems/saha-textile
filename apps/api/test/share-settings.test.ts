@@ -36,11 +36,12 @@ describe('ShareSettingsService', () => {
 			hashtags: false,
 			apps: ['x', 'email'],
 		});
-		expect(settings.set).toHaveBeenCalledWith('storefront.share', { ...saved, xHandle: '' });
+		expect(settings.set).toHaveBeenCalledWith('storefront.share', { ...saved, xHandle: '' }, {});
 		// The X account lives in the Brand Kit, as the profile address.
 		expect(settings.set).toHaveBeenCalledWith(
 			'brand',
 			expect.objectContaining({ socials: expect.objectContaining({ x: 'https://x.com/SahaTextile' }) }),
+			{},
 		);
 		expect(audit.append).toHaveBeenCalledWith(
 			expect.objectContaining({
@@ -48,6 +49,7 @@ describe('ShareSettingsService', () => {
 				actorUserId: 'a1',
 				entityId: 'storefront.share',
 			}),
+			{},
 		);
 		await new ShareSettingsService(settings as never).save(saved, null);
 		expect(audit.append).toHaveBeenCalledOnce();
@@ -68,15 +70,16 @@ describe('ShareSettingsService', () => {
 		const brand = { socials: { x: 'https://x.com/saha_textile' } };
 		const settings = {
 			get: vi.fn(async (key: string) => (key === 'brand' ? brand : null)),
-			set: vi.fn(async () => undefined),
+			set: vi.fn(async (_key: string, _value: unknown, _context: unknown) => undefined),
 		};
 		const service = new ShareSettingsService(settings as never);
 		await service.save({ onProductPages: true, xHandle: 'saha_textile', hashtags: true, apps: [] }, null);
-		expect(settings.set).not.toHaveBeenCalledWith('brand', expect.anything());
+		expect(settings.set.mock.calls.map(([key]) => key)).toEqual(['storefront.share']);
 		await service.save({ onProductPages: true, xHandle: '', hashtags: true, apps: [] }, null);
 		expect(settings.set).toHaveBeenCalledWith(
 			'brand',
 			expect.objectContaining({ socials: expect.objectContaining({ x: '' }) }),
+			{},
 		);
 	});
 

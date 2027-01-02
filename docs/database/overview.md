@@ -3,7 +3,7 @@ title: Database overview
 description: How MongoDB is used, what the adapter holds, and where to find database documentation.
 status: implemented
 audience: [beginner, backend, operator]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 source_of_truth:
     - packages/adapters-db-mongo/src
     - packages/contracts/src
@@ -35,7 +35,7 @@ The [MongoDB catalogue](/tools/database-catalogue) is the generated reference: f
 
 The adapter defines a model for every collection below. [Mongo adapter map](./current-adapter-map) lists each collection by name.
 
-- Catalogue: categories, placements, facets, attributes, products, product tags, variants, bundles and their price methods, relations, drafts, redirects, SEO routes and add-on templates.
+- Catalogue: categories, placements, facets, attributes, products, product tags, variants, bundles and their price methods, relations, drafts, redirects, SEO routes, add-on templates, and the changes of attributes that products have yet to follow.
 - Commerce: carts, orders, stock-out notes, promotions, coupons, price zones and currencies.
 - Payments and shipments: payments, payment requests and attempts, shipments, payment methods, payment disputes and PayPal refunds.
 - Wallet and gift cards: a balance per customer and every entry that moved it; gift cards with their lots, entries, occasions, designs and settings.

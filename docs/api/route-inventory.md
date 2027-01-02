@@ -4,7 +4,7 @@ wide: true
 description: Every API route with its access rule.
 status: implemented
 audience: [beginner, backend, frontend, operator]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 source_of_truth:
     - apps/api/src/main.ts
     - apps/api/src/bootstrap.ts
@@ -89,7 +89,7 @@ source_of_truth:
 
 # API route inventory
 
-This page lists every route the API exposes: 1396 routes in 57 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
+This page lists every route the API exposes: 1397 routes in 57 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
 
 The tables are generated from the controllers in `apps/api/src`: each route's method and path come from its `@Controller` and method decorators, its access from `@Public()`, `@Audience()`, `@RequirePermissions()`, `@RequireRoles()` and `@ResolvePermissions()`, and its purpose from the `@ApiOperation` summary. Every route comes from a controller; none is registered another way.
 
@@ -103,7 +103,7 @@ The **Access** column shows who may call a route:
 - **Admin session (permission-aware)** needs an admin session; the answer depends on the permissions the caller holds.
 - **Staff or admin session** needs an operator whose role is `staff` or `admin`.
 - **Any session** needs a signed-in customer or operator; the route then checks ownership.
-- **Ops key** needs the `OPS_TOKEN` bearer key instead of a session.
+- **Ops key** needs a bearer key instead of a session: the servers' `OPS_TOKEN` opens every such route, the Release Console's `OPS_CONSOLE_TOKEN` only the console's own.
 - **Shop server key** needs the `SHOP_SERVER_TOKEN` bearer key instead of a session; only the shop's server sends it, over the private network.
 - A code such as `product.index` needs an admin session holding that [permission](/backend/security-and-identity#role-versus-permission). Several codes mean the caller needs all of them; codes joined by “or” mean any one of them is enough.
 
@@ -111,7 +111,7 @@ Unsafe methods that carry a session cookie also need the CSRF header. See [CSRF 
 
 ## Runtime and operations routes
 
-The health probes need no session. The `/ops` routes use their own key instead of a session: send `Authorization: Bearer <OPS_TOKEN>`. They answer 404 when `OPS_TOKEN` is not set, and are limited to 60 a minute across every API copy for each server, or for each address when the caller is not one of the servers ([Operations counts](/backend/readiness-testing-and-observability#who-is-counted)). They only read, except `/ops/jobs-paused`, where the Release Console puts up the "background jobs paused" notice for 10 to 3600 seconds during a Redis move and takes it down when the queues resume. The notice ends by itself at its until time. `GET /admin/jobs-paused` is the admin's read of the same notice, for the banner on every admin page. The API also serves its OpenAPI document at `GET /openapi.json`.
+The health probes need no session. The `/ops` routes use a key of their own instead of a session, sent as `Authorization: Bearer <key>`: the servers' `OPS_TOKEN` opens all of them, and the Release Console's `OPS_CONSOLE_TOKEN` opens its reads and the jobs-paused notice. A route answers 404 while no key that opens it is set, and the routes are limited to 60 a minute across every API copy for each server, or for each address when the caller is not one of the servers ([Operations counts](/backend/readiness-testing-and-observability#who-is-counted)). The servers write their locks, the shared certificate and the watchers' reports there. The console only reads, except for `/ops/jobs-paused`, where it puts up the "background jobs paused" notice for 10 to 3600 seconds during a Redis move and takes it down when the queues resume. The notice ends by itself at its until time. `GET /admin/jobs-paused` is the admin's read of the same notice, for the banner on every admin page. The API also serves its OpenAPI document at `GET /openapi.json`.
 
 The `/internal/critical-css` routes are the shop's server only, over the private network: the edge answers 404 for `/internal/` on every public host. They use the shop's own key, `Authorization: Bearer <SHOP_SERVER_TOKEN>`, answer 404 when `SHOP_SERVER_TOKEN` is not set (each shop copy then keeps its own critical CSS), and each address is limited to 1200 requests a minute across every API copy. A shop copy reads a stored answer, offers a page the answer does not cover as a sample, and, when it holds the answer's lease, sends back the answer it worked out.
 
@@ -480,7 +480,8 @@ Products, bundles, taxonomy, add-on templates, redirects, search terms, FAQ and 
 | `DELETE` | `/admin/catalog/bundle-price-methods/:id`          | `product.edit`, `product.price`                                   | Remove a price method no bundle uses                                                                    |
 | `GET`    | `/admin/catalog/faq`                               | `faq.index`                                                       | Every FAQ entry, any status                                                                             |
 | `DELETE` | `/admin/catalog/faq/:id`                           | `faq.destroy`                                                     | Delete one FAQ entry                                                                                    |
-| `POST`   | `/admin/catalog/faq`                               | `faq.create` or `faq.edit`                                        | Create or update one FAQ entry                                                                          |
+| `POST`   | `/admin/catalog/faq`                               | `faq.create`                                                      | Add an FAQ entry                                                                                        |
+| `POST`   | `/admin/catalog/faq/:id`                           | `faq.edit`                                                        | Save one FAQ entry                                                                                      |
 | `GET`    | `/admin/catalog/questions`                         | `question_and_answer.index`                                       | Product questions, filtered and paged                                                                   |
 | `POST`   | `/admin/catalog/questions/:id/reject`              | `question_and_answer.edit`                                        | Reject a product question                                                                               |
 | `DELETE` | `/admin/catalog/questions/:id`                     | `question_and_answer.destroy`                                     | Delete a product question                                                                               |
@@ -1782,7 +1783,7 @@ The server enforces public visibility, not the caller. Public repository calls d
 | `GET`  | `/catalog/cards`                           | Public             | Live cards for a personal slug list                                            |
 | `GET`  | `/catalog/recent-purchases`                | Public             | Real sales from the last day, without buyer data                               |
 | `GET`  | `/catalog/seo-route`                       | Public             | Head data for one public address                                               |
-| `GET`  | `/catalog/sitemap`                         | Public             | Indexable addresses for the sitemap                                            |
+| `GET`  | `/catalog/sitemap`                         | Public             | One part of the addresses for the sitemap                                      |
 | `GET`  | `/catalog/share-settings`                  | Public             | The share menu's shop-wide choices                                             |
 | `GET`  | `/catalog/code/:code`                      | Public             | The product slug behind a short `/p/:code` address                             |
 | `GET`  | `/catalog/live-paths`                      | Public             | Live product slugs and category paths                                          |
@@ -1873,7 +1874,7 @@ Checkout holds the order's pieces for 15 minutes and hands the browser to the pa
 
 ## Order routes
 
-These routes need a session but not a particular audience; ownership decides the answer. Order creation validates cart ownership, then saves the order and removes the cart in one transaction. Reads return 404 for an order the caller does not own, unless the caller is an admin holding `order.index`.
+The signed-in shopper's own orders. They take only a storefront session and read by that shopper's own id, so another person's order number answers 404. An order is made by the checkout (`POST /storefront/checkout/place`) or in the admin, and the admin reads and moves orders through `/admin/orders`.
 
 | Method | Route                       | Access             | Purpose                                                    |
 | ------ | --------------------------- | ------------------ | ---------------------------------------------------------- |
@@ -1917,11 +1918,10 @@ The stop page and the newsletter. These routes are public: a personal link, sign
 - One error shape, `ApiErrorResponse`, for every failure.
 - Response compression with Brotli or gzip above 1 KB.
 
-Four global guards run in this order on every route: the cookie audience guard, the refresh-reuse guard, the CSRF guard and the session guard.
+Five global guards run in this order on every route: the cookie audience guard, the refresh-reuse guard, the CSRF guard, the session guard and the location reach guard. After them a route marked `@AddsOnce` or `@AddsEachOnce` answers a save that is done already with its record. See [Request path](/backend/request-lifecycle#request-path).
 
 ## Limitations
 
-- `POST /orders` has no idempotency key. A retried request can create a second order. The shop's checkout (`POST /storefront/checkout/place`) uses an idempotency key.
 - `POST /privacy/export` and `POST /privacy/erase` acknowledge the request with 202 and do not run an export or an erasure.
 - Health readiness answers 503 when MongoDB or Redis is down. Search is reported but not required, because the shop lists from MongoDB without it.
 - Page Builder write routes mostly show `theme_option.index` as their access because the guard asks for that code; the service then checks the page-level draft or go-live permission.

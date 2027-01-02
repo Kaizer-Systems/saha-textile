@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { formatList, languageName } from '../src/catalog/languages';
 import { placeholderFile } from '../src/catalog/media-placeholder';
 import { bytesReader, measureFromHeader } from '../src/catalog/photo-header';
-import { sweepKeptFiles } from '../src/media/replace-photo';
+import { sweepKeptFiles } from '../src/media/kept-files';
 import { adjustmentRefusal } from '../src/purchasing/stock-rules';
 import { resolveShippingBox } from '../src/shipping/charges';
 import { validateShippingRuleSet } from '../src/shipping/validate';

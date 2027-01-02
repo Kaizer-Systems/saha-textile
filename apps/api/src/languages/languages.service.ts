@@ -26,8 +26,7 @@ import {
 } from '@saha-textile/core-domain';
 
 import { domainRefusal } from '../auth/domain-refusal';
-import { BlogPublicService } from '../blog/blog-public.service';
-import { CatalogPublicService } from '../catalog/catalog-public.service';
+import { ShopAddresses } from '../catalog/shop-addresses.service';
 import { STEPS_BY_HAND } from '../infra/steps-by-hand';
 import {
 	AUDIT_LOG_REPOSITORY,
@@ -83,8 +82,7 @@ export class LanguagesService {
 		@Inject(AUDIT_LOG_REPOSITORY) private readonly audit: AuditLogRepository,
 		private readonly store: LanguageStore,
 		// Named outright: a `| null` type is recorded as Object, which Nest cannot resolve.
-		@Optional() @Inject(CatalogPublicService) private readonly catalog: CatalogPublicService | null = null,
-		@Optional() @Inject(BlogPublicService) private readonly blog: BlogPublicService | null = null,
+		@Optional() @Inject(ShopAddresses) private readonly addresses: ShopAddresses | null = null,
 		/** Not optional where the app wires it. */
 		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort = STEPS_BY_HAND,
 	) {}
@@ -145,7 +143,7 @@ export class LanguagesService {
 		await this.store.refresh();
 		const manifest = this.shipped();
 		const shipped = shippedFrom(manifest);
-		const sitemap = await this.sitemapPaths();
+		const addresses = await this.addresses?.counts();
 		const rows: LanguageSettingsRow[] = [];
 		for (const record of this.ordered(this.store.records())) {
 			const english = record.code === PRIMARY_LOCALE;
@@ -156,8 +154,7 @@ export class LanguagesService {
 				itemsWithText: english || erased ? 0 : await this.coverage.itemsWithText(record.code),
 				adminFileComplete: shipped.find((row) => row.code === record.code)?.adminComplete ?? false,
 				reminderDue: languageReminderDue(record, now),
-				addresses: sitemap.filter((path) => path === `/${record.code}` || path.startsWith(`/${record.code}/`))
-					.length,
+				addresses: addresses?.get(record.code) ?? 0,
 			});
 		}
 		return { default: PRIMARY_LOCALE, rows, shipped };
@@ -219,14 +216,6 @@ export class LanguagesService {
 				(a.addedAt ?? '').localeCompare(b.addedAt ?? '') ||
 				a.code.localeCompare(b.code),
 		);
-	}
-
-	private async sitemapPaths(): Promise<string[]> {
-		const [catalog, posts] = await Promise.all([
-			this.catalog?.sitemapPaths() ?? Promise.resolve([]),
-			this.blog?.sitemapPaths() ?? Promise.resolve([]),
-		]);
-		return [...catalog, ...posts];
 	}
 
 	private entry(

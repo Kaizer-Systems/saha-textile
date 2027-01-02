@@ -25,6 +25,7 @@ export class FaqService {
 					scope: FaqScope;
 					categoryIds: string[];
 					productIds: string[];
+					updatedAt?: string;
 				}>;
 				total: number;
 			}>(`${environment.apiUrl}/admin/catalog/faq`, { params: payload, withCredentials: true })
@@ -42,14 +43,17 @@ export class FaqService {
 						scope: row.scope,
 						categoryIds: row.categoryIds,
 						productIds: row.productIds,
+						updatedAt: row.updatedAt,
 					})),
 					total: page.total,
 				})),
 			);
 	}
 
+	/** Adds an entry, or saves one (`id`) over the copy it was made from (`updatedAt`). */
 	save(row: {
 		id?: string;
+		updatedAt?: string;
 		title: string;
 		description: string;
 		titleBn?: string;
@@ -59,10 +63,11 @@ export class FaqService {
 		categoryIds?: string[];
 		productIds?: string[];
 	}) {
+		const faqs = `${environment.apiUrl}/admin/catalog/faq`;
 		return this.http.post(
-			`${environment.apiUrl}/admin/catalog/faq`,
+			row.id ? `${faqs}/${encodeURIComponent(row.id)}` : faqs,
 			{
-				id: row.id,
+				...(row.id ? { expectedUpdatedAt: row.updatedAt ?? null } : {}),
 				question: { en: row.title, bn: row.titleBn || undefined },
 				answer: { en: row.description, bn: row.descriptionBn || undefined },
 				scope: row.scope ?? 'global',

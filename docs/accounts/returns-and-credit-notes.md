@@ -178,7 +178,7 @@ The next refund is a new round. Its entry keys, wallet move and gateway and wall
 
 ## An extra charge on an earlier invoice
 
-A debit note also bills money charged after an invoice (Section 34(3); a supplementary invoice is a debit note in law). It carries a split order's extra delivery when the parcel sent separately has no new pieces to invoice, because they went on the first parcel's invoice. When the parcel does have new pieces, the extra delivery goes on that parcel's own invoice instead ([tax invoices](./tax-invoices.md)).
+A debit note also bills money charged after an invoice (Section 34(3); a supplementary invoice is a debit note in law). It carries a split order's extra delivery when the pieces of the parcel sent separately are on a tax invoice already, as they are once a stock-out note is invoiced. A parcel whose pieces are invoiced as it leaves (an order packed before it had a stock-out note) carries the extra delivery on that invoice instead ([tax invoices](./tax-invoices.md)).
 
 - **Its line**: one delivery line, "Extra delivery charge", under the courier service code 996812, at the rate given (the parcel's goods' highest rate on that invoice; none on a bill of supply). The amount includes GST, as a delivery charge does, split CGST and SGST or IGST as the invoice is.
 - **Its posting**: as an invoice's, with no stock: the order's customer advance first, then Sundry debtors, against Sales and output GST. Its voucher (`debitNote:<id>`) counts in the order's advance, so a later invoice never uses the same money.

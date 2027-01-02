@@ -169,7 +169,8 @@ export class PayrollReturnsService {
 
 	/**
 	 * PS4: one person's payslip, or every payslip of the run each on its own page, in the active payslip format. The
-	 * year to date adds their earlier runs of the financial year.
+	 * year to date adds their earlier runs of the financial year that are posted or paid: a run still being worked on or
+	 * waiting to be posted is no pay yet.
 	 */
 	async payslipsPdf(month: string, employeeId: string | null): Promise<{ fileName: string; data: Uint8Array }> {
 		const run = await this.postedRun(month);
@@ -178,7 +179,7 @@ export class PayrollReturnsService {
 		if (!first) throw new NotFoundException(accountsRefusal('payslip_not_found'));
 		const year = financialYearOf(month);
 		const fyStart = `${year.slice(0, 4)}-04`;
-		const runs = await this.runs.list();
+		const runs = (await this.runs.list()).filter((r) => r.status === 'posted' || r.status === 'paid');
 		const earlier = runs.filter((r) => r.month >= fyStart && r.month < month);
 		const people = new Map((await this.employees.list()).map((e) => [e.id, e]));
 		// Owner lock (12 Dec 2026): the State its run saved, else its location's; never a fixed State.

@@ -51,6 +51,11 @@ export interface MediaWaitingWorkPort {
 	queuedAssets(before: string, limit: number): Promise<WaitingMediaAsset[]>;
 	/** Photos and cuts a worker took (`processing`) and never finished, unchanged since before `before`. */
 	processingAssets(before: string, limit: number): Promise<WaitingMediaAsset[]>;
+	/**
+	 * Photos and cuts that are ready but have a version waiting to be made (asked for on a photo that has others, or a cut
+	 * whose photo was replaced), unchanged since before `before`.
+	 */
+	versionsWaiting(before: string, limit: number): Promise<WaitingMediaAsset[]>;
 	/** Back to `queued`, if still `processing` and unchanged since `changedAt`. False when something moved it. */
 	requeueProcessing(assetId: string, changedAt: string): Promise<boolean>;
 	/**

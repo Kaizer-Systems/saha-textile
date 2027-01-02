@@ -66,6 +66,7 @@ import { PaymentDisputesService } from '../disputes/payment-disputes.service';
 import { ClaimsService } from '../cash/claims.service';
 import { TransfersService } from '../transfers/transfers.service';
 import { AttendanceDaysService } from './attendance-days';
+import { isOwnRecord } from './own-record';
 import { PayrollRulesService } from './payroll-rules.service';
 import { SetupChecksService } from './setup-checks';
 import { LedgerService } from '../ledger/ledger.service';
@@ -490,10 +491,18 @@ export class WorklistService {
 		const may = (code: PermissionCode) => !!principal?.permissions.includes(code);
 		const people = may('attendance.approve') || may('payroll.edit') ? await this.employees.list() : [];
 		const name = (id: string) => people.find((e) => e.id === id)?.name ?? id;
+		// What is asked about the reader's own days is for somebody else to answer.
+		const own = (id: string) =>
+			!!principal &&
+			isOwnRecord(
+				principal,
+				people.find((e) => e.id === id),
+			);
 		const out: WorklistRow[] = [];
 		if (may('attendance.approve'))
 			for (const a of asksOf(await this.attendance.pending(principal))) {
 				const d = a.first;
+				if (own(d.employeeId)) continue;
 				out.push({
 					id: `${a.leave ? 'leave_asked' : 'attendance_change'}:${d.id}`,
 					kind: a.leave ? 'leave_asked' : 'attendance_change',
@@ -517,6 +526,7 @@ export class WorklistService {
 		if (may('attendance.approve'))
 			for (const { record, correction } of await this.attendance.waitingPenalties(principal)) {
 				const c = correction.change;
+				if (own(record.employeeId)) continue;
 				out.push({
 					id: `penalty_correction:${record.employeeId}.${record.month}.${correction.id}`,
 					kind: 'penalty_correction',

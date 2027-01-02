@@ -70,7 +70,7 @@ export interface CashRepository {
 	settings(context?: TransactionContext): Promise<CashSettings | null>;
 	saveSettings(settings: CashSettings, context?: TransactionContext): Promise<void>;
 
-	boxes(): Promise<CashBox[]>;
+	boxes(context?: TransactionContext): Promise<CashBox[]>;
 	box(id: string, context?: TransactionContext): Promise<CashBox | null>;
 	/** Inserts or replaces; refused with `duplicate_cash_box_ledger` when another box already uses the ledger. */
 	saveBox(box: CashBox, context?: TransactionContext): Promise<void>;

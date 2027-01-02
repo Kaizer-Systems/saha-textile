@@ -15,6 +15,7 @@ source_of_truth:
     - docker/infisical/README.md
     - scripts/production-proof.sh
     - scripts/split-server/run.mjs
+    - scripts/docker-room.mjs
     - docs/engineering-live-context/production-deployment-plan.mdx
     - .github/workflows
 ---
@@ -80,6 +81,8 @@ The stack reads secrets the way a droplet does. The API and worker read `api.env
 `docker/production/` holds the staging and production stack: Compose, layouts and their parts, Nginx and the deploy, rollback, backup and restore scripts. An environment runs on one server unless its layout file (`docker/production/layouts/<env>.yaml`) places its parts on several; see [Layouts](./compose-and-kubernetes.md#layouts-one-server-or-several). See `docker/production/README.md`.
 
 `pnpm production:proof` builds the images and runs the whole stack on one machine with throwaway secrets. `pnpm pipeline:local` goes further and walks a change through the same stages as GitHub (see [Local development](/getting-started/local-development#the-local-pipeline)). It uses a local registry for GHCR, SeaweedFS for Spaces and a local CA for Cloudflare's certificates. `pnpm production:proof clean` removes it. `pnpm split-server:proof` runs the same images as three stand-in servers, for a layout with several servers.
+
+A build of these images takes several gigabytes, and a machine whose memory runs out ends programs of its own choice, a database beside the build among them. So every script here builds through `scripts/docker-room.mjs`: it starts a build only with 8,000 MB free in Docker, ends it when fewer than 3,000 MB are left, and says which of the two happened (exit code 75). Use it for a build by hand too: `node scripts/docker-room.mjs docker build …`.
 
 A deploy swaps each app side by side: the new container starts next to the old one, takes traffic once healthy, and the old one then stops gently, so visitors see no gap. Nginx reloads its config in place. On production the API and storefront run two copies each, so one copy crashing or hanging stops nothing. When an app is down, Nginx answers with that app's own back-in-a-moment page. See [Deploy and recovery](./deploy-and-recovery).
 

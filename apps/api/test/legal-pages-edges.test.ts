@@ -116,7 +116,8 @@ describe('legal pages: the remaining cases', () => {
 			metaDescription: {},
 			metaImageAssetId: null,
 			metaImageVersionId: null,
-		} as never);
+			expectedUpdatedAt: stored().updatedAt,
+		});
 		expect(audit.append).not.toHaveBeenCalled();
 	});
 });

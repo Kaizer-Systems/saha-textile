@@ -5,6 +5,7 @@ import { defaultChart } from '../src/ledger/chart';
 import {
 	bookPartOf,
 	booksMonthTurn,
+	ledgerRoleTurn,
 	ledgerClass,
 	ledgerStatement,
 	monthsBetween,
@@ -310,8 +311,9 @@ describe('general ledger rules (accounts brief Q, T)', () => {
 	});
 });
 
-describe('the turn of a month', () => {
-	it('is one for each month of the books', () => {
+describe('the turns of the books', () => {
+	it('are one for each month, and one for each role', () => {
 		expect(['2026-11', '2026-12'].map(booksMonthTurn)).toEqual(['books-month:2026-11', 'books-month:2026-12']);
+		expect(['bank_charges', 'cash'].map(ledgerRoleTurn)).toEqual(['ledger-role:bank_charges', 'ledger-role:cash']);
 	});
 });

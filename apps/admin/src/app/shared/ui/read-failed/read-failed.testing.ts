@@ -8,7 +8,7 @@ import { AuthStore } from '@core/state/auth.store';
 import { type OpenWith, ShopAnswers, openForm } from '@shared/ui/pick-box/saved-picks.testing';
 
 /** Someone who may do everything. */
-const EVERYTHING = Object.assign(['everything'], { includes: () => true, some: () => true, every: () => true });
+const EVERYTHING = Object.assign(['everything'], { includes: () => true });
 const everyRight = {
 	provide: AuthStore,
 	useValue: { permissions: () => EVERYTHING, principal: () => null, user: () => null, administrator: () => true },
@@ -168,7 +168,7 @@ export const valuesShown = {
 	provide: TRANSLOCO_MISSING_HANDLER,
 	useValue: {
 		handle: (key: string, _: unknown, values?: Record<string, unknown>) =>
-			[key, ...Object.values(values ?? {})].join(' '),
+			[key, ...Object.values({ ...values })].join(' '),
 	},
 };
 export const figure = <T>(one: Omit<UnreadFigure, 'openIt'> & Opening<T>): UnreadFigure => ({

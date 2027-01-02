@@ -57,7 +57,7 @@ The image pipeline makes three sizes for sharing. They are part of `SEEDED_MEDIA
 | `story`      | 1080 × 1920 | Status and Story cards. The photo sits above an empty band; the phone writes the product's name and facts into the band when it shares.                                       |
 | `site_share` | 1200 × 630  | The link preview of the home page, a category, a blog post or any page without its own picture. The picture keeps a 12% white margin (`inset`), because chat apps crop edges. |
 
-A product's first photo is marked as its lead photo when the product is saved, which queues a reprocess for the extra sizes. Saving another Brand Kit logo redraws the logo strip on existing link previews in the background.
+Saving a product queues a reprocess for its first photo, which marks it as the lead photo and makes the extra sizes. Saving another Brand Kit logo redraws the logo strip on existing link previews in the background.
 
 ## Link previews
 

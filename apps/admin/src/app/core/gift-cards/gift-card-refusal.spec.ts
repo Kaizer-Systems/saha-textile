@@ -64,6 +64,8 @@ describe('why a gift card step was refused', () => {
 		expect(page(refusedGiftCard('gift_card_kept_on_cancel'))).toBe(
 			GIFT_CARD_REFUSALS.en['ord_problem_gift_card_kept_on_cancel'],
 		);
+		const older = { error: { error: { issues: [{ path: 'expectedUpdatedAt', code: 'stale_revision' }] } } };
+		expect(page(older)).toBe('Someone else saved this first. Reload to see their changes.');
 		const locked = 'voucher_problem:period_locked';
 		expect(page(refusedGiftCard(locked, {}, locked))).toBe(GIFT_CARD_REFUSALS.en['accounts_problem_period_locked']);
 	});

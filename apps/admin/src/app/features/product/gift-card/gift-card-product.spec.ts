@@ -32,6 +32,7 @@ const occasion = (id: string, more: Partial<GiftCardOccasion> = {}): GiftCardOcc
 		kind: 'festival',
 		season: null,
 		live: true,
+		updatedAt: '2027-01-01T04:30:00.000Z',
 		...more,
 	}) as GiftCardOccasion;
 
@@ -146,12 +147,14 @@ describe('Products › Gift card', () => {
 	});
 
 	it('reads as empty before the list arrives', async () => {
-		const { page } = await render(undefined, null);
+		const { page, gateway } = await render(undefined, null);
 		const none = occasion('none');
 		expect([page.occasions(), page.occasionCount(), page.designCount()]).toEqual([[], 0, 0]);
 		expect(page.designsOf(none)).toEqual([]);
 		expect(page.sold(none)).toBe(0);
 		await page.dropOccasion(drop(0, 0));
+		await page.setLive(none, true);
+		expect(gateway.saveOccasion).toHaveBeenCalledWith('none', expect.objectContaining({ live: true }));
 		await page.editDesign(none, null);
 		await page.bulk();
 	});
@@ -162,12 +165,43 @@ describe('Products › Gift card', () => {
 		const dropped = page.dropOccasion(drop(2, 0));
 		expect(page.occasions().map((o) => o.id)).toEqual(['wedding', 'durga', 'birthday']);
 		await dropped;
-		expect(gateway.orderOccasions).toHaveBeenCalledWith(['wedding', 'durga', 'birthday']);
+		expect(gateway.orderOccasions).toHaveBeenCalledWith(
+			['wedding', 'durga', 'birthday'],
+			['durga', 'birthday', 'wedding'],
+		);
 		expect(queries.invalidateQueries).toHaveBeenCalledWith({ queryKey: GIFT_CARD_KEYS.designs });
 		// Read again, the list's own order shows (here the stand-in server kept the old one).
 		expect(page.occasions().map((o) => o.id)).toEqual(['durga', 'birthday', 'wedding']);
 		await page.dropDesign(page.occasions()[0] as GiftCardOccasion, drop(1, 0));
-		expect(gateway.orderDesigns).toHaveBeenCalledWith(['d2', 'd1']);
+		expect(gateway.orderDesigns).toHaveBeenCalledWith(['d2', 'd1'], ['d1', 'd2']);
+	});
+
+	it('saves two orders dragged at once one after the other, each over the one before it', async () => {
+		const { page, gateway } = await render();
+		const first = page.dropOccasion(drop(2, 0));
+		const second = page.dropOccasion(drop(0, 1));
+		expect(page.occasions().map((o) => o.id)).toEqual(['durga', 'wedding', 'birthday']);
+		await first;
+		expect(page.occasions().map((o) => o.id)).toEqual(['durga', 'wedding', 'birthday']);
+		await second;
+		expect(gateway.orderOccasions.mock.calls).toEqual([
+			[
+				['wedding', 'durga', 'birthday'],
+				['durga', 'birthday', 'wedding'],
+			],
+			[
+				['durga', 'wedding', 'birthday'],
+				['wedding', 'durga', 'birthday'],
+			],
+		]);
+	});
+
+	it('shows the list’s own order again when a dragged one is refused, and says why', async () => {
+		const { page, gateway, notifier } = await render();
+		gateway.orderOccasions.mockReturnValueOnce(throwError(() => refusedGiftCard('stale_revision')));
+		await page.dropOccasion(drop(2, 0));
+		expect(page.occasions().map((o) => o.id)).toEqual(['durga', 'birthday', 'wedding']);
+		expect(notifier.showError).toHaveBeenCalledWith('Someone else saved this first. Reload to see their changes.');
 	});
 
 	it('switches an occasion’s Live, and says why when that fails', async () => {
@@ -179,6 +213,7 @@ describe('Products › Gift card', () => {
 			kind: 'festival',
 			season: durga.season,
 			live: false,
+			expectedUpdatedAt: durga.updatedAt,
 		});
 		gateway.saveOccasion.mockReturnValueOnce(throwError(() => new Error('down')));
 		await page.setLive(durga, true);

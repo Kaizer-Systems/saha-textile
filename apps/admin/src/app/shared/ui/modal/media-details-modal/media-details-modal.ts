@@ -7,7 +7,7 @@ import { firstValueFrom } from 'rxjs';
 
 import { ActiveLanguages } from '@core/i18n/active-languages';
 import { gapsByLocale, LocalizedFields, type LanguageGap } from '@core/i18n/localized-fields';
-import { MediaGateway } from '@core/media/media.gateway';
+import { type EditedDetails, MediaGateway } from '@core/media/media.gateway';
 import { MediaUploads } from '@core/media-library/media-uploads';
 import { apiIssues } from '@core/purchasing/purchasing-format';
 import { codedRefusalKey } from '@data-access/services/error.service';
@@ -65,11 +65,14 @@ export class MediaDetailsModal {
 	readonly slug = signal('');
 	readonly renaming = computed(() => !!this.savedSlug() && this.slug() !== this.savedSlug());
 	readonly saving = signal(false);
-	private assetId: string | null = null;
+	/** The image the window was opened for, with its details as it read them: the save names them. */
+	private opened: { assetId: string; asRead: EditedDetails } | null = null;
 
 	async openModal(assetId: string): Promise<void> {
-		this.assetId = assetId;
+		this.opened = null;
 		const details = await firstValueFrom(this.media.details(assetId));
+		const { alt, caption } = details.text;
+		this.opened = { assetId, asRead: { slug: details.slug, alt, caption } };
 		this.form.reset({ slug: details.slug });
 		this.savedSlug.set(details.slug);
 		this.slug.set(details.slug);
@@ -101,9 +104,9 @@ export class MediaDetailsModal {
 	}
 
 	async save(modal: NgbModalRef): Promise<void> {
-		const assetId = this.assetId;
 		this.form.markAllAsTouched();
-		if (!assetId || this.form.controls.slug.invalid) return;
+		if (!this.opened || this.form.controls.slug.invalid) return;
+		const { assetId, asRead } = this.opened;
 		this.saving.set(true);
 		const renamed = this.renaming();
 		const slug = this.form.controls.slug.value;
@@ -113,6 +116,7 @@ export class MediaDetailsModal {
 					slug,
 					alt: this.fields.text('alt'),
 					caption: this.fields.text('caption'),
+					asRead,
 				}),
 			);
 			modal.close('saved');

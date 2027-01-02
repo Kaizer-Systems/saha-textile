@@ -1,7 +1,13 @@
 import type { ProductOptionGroup, ProductOptionTerm } from '@saha-textile/contracts';
 import { describe, expect, it } from 'vitest';
 
-import { attributesPickedAnew, optionGroupsAsSaved, valueCorrections } from '../src/catalog/attribute-values';
+import {
+	attributesPickedAnew,
+	optionGroupsAsSaved,
+	picturesOfForm,
+	valueCorrections,
+	withCorrections,
+} from '../src/catalog/attribute-values';
 
 describe('what a save of an attribute corrects in the products that offer its values', () => {
 	const red = { code: 'red', hex: '#b00020', swatchAssetId: 'med_1', swatchVersionId: 'cut_1' };
@@ -104,6 +110,81 @@ describe('the option groups a save of the product form writes', () => {
 		const { code, label, isBase, hex, ...rest } = full;
 		const stored = [options('colour', [{ code, label, subLabel: { en: 'Deep' }, isBase, hex, ...rest }], 'Shade')];
 		expect(JSON.stringify(optionGroupsAsSaved(stored, stored, [colour]).groups)).toBe(JSON.stringify(stored));
+	});
+
+	describe('from a form with a picture that is gone from Media', () => {
+		const old = { swatchAssetId: 'med_old', swatchVersionId: 'cut_old' };
+		const now = { swatchAssetId: 'med_new', swatchVersionId: 'cut_new' };
+		const shades = attribute('colour', 'Colour', [
+			{ code: 'red', label: { en: 'red' }, ...now },
+			{ code: 'blue', label: { en: 'blue' }, swatchAssetId: 'med_blue' },
+			{ code: 'green', label: { en: 'green' } },
+		]);
+		const saved = (asked: ProductOptionTerm[], stored: ProductOptionTerm[], ...gone: string[]) =>
+			optionGroupsAsSaved([options('colour', asked)], [options('colour', stored)], [shades], new Set(gone));
+
+		it('names the pictures to look for: those the product as stored does not have for that value', () => {
+			const form = [
+				options('colour', [value('red', old), value('blue', old), value('green', now), value('grey')]),
+			];
+			expect(picturesOfForm(form, [options('colour', [value('red', old), value('green', old)])])).toEqual([
+				'med_old',
+				'med_new',
+			]);
+			expect(picturesOfForm(form, form)).toEqual([]);
+		});
+
+		it('keep the picture and cut the product has, and take the attribute’s for a value picked now', () => {
+			const asked = [value('red', { ...old, priceDeltaINR: 50 }), value('blue', old), value('green', old)];
+			expect(saved(asked, [value('red', now)], 'med_old').groups[0]?.terms).toEqual([
+				value('red', { ...now, priceDeltaINR: 50 }),
+				value('blue', { swatchAssetId: 'med_blue' }),
+				value('green'),
+			]);
+			expect(saved([value('grey', old)], [], 'med_old').groups[0]?.terms).toEqual([value('grey')]);
+		});
+
+		it('take every other picture from the form, and one that was left as it was is no change by hand', () => {
+			expect(saved([value('red', old)], [value('red', now)]).groups[0]?.terms).toEqual([value('red', old)]);
+			const gone = { attribute: 'Colour', value: 'grey' };
+			expect(saved([value('grey', old)], [value('grey', now)], 'med_old').gone).toBeNull();
+			expect(saved([value('grey', old)], [value('grey', now)]).gone).toEqual(gone);
+		});
+	});
+
+	describe('before the product’s turn to follow a changed attribute has come', () => {
+		const red = { code: 'red', hex: '#b00020', swatchAssetId: 'med_1', swatchVersionId: 'cut_1' };
+		const ruby = { code: 'red', hex: '#9b111e', swatchAssetId: 'med_2', subLabel: { en: 'Deep', bn: 'গাঢ়' } };
+		const garnet = { ...ruby, hex: '#733635', subLabel: { bn: 'গাঢ়' } };
+		const of = (code: string, ...steps: { code: string }[]) =>
+			steps
+				.slice(1)
+				.flatMap((step, at) =>
+					valueCorrections([steps[at]!], [step]).map((correction) => ({ code, correction })),
+				);
+		const both = of('colour', red, ruby, garnet);
+		const { code: _code, ...was } = red;
+		const { code: _same, ...now } = garnet;
+
+		it('carry what was corrected, through every change that waits, as the product would get it in its turn', () => {
+			const groups = [options('colour', [value('red', { ...was, priceDeltaINR: 50 }), value('blue', was)])];
+			const corrected = [options('colour', [value('red', { ...now, priceDeltaINR: 50 }), value('blue', was)])];
+			expect(withCorrections(groups, both)).toEqual(corrected);
+			// A second time, in its turn, changes nothing more; another attribute's corrections change nothing.
+			expect(withCorrections(corrected, both)).toEqual(corrected);
+			expect(withCorrections(groups, of('weave', red, ruby))).toEqual(groups);
+			expect(withCorrections(groups, [])).toEqual(groups);
+		});
+
+		it('keep what the product chose itself, and lose what the attribute no longer has', () => {
+			const own = value('red', { ...was, swatchVersionId: 'cut_own' });
+			expect(withCorrections([options('colour', [own])], both)[0]?.terms).toEqual([
+				value('red', { ...now, swatchAssetId: 'med_1', swatchVersionId: 'cut_own' }),
+			]);
+			const bare = of('colour', { ...red, subLabel: { en: 'Soft' } } as never, { code: 'red' });
+			const soft = value('red', { ...was, subLabel: { en: 'Soft' } });
+			expect(withCorrections([options('colour', [soft])], bare)[0]?.terms).toEqual([value('red')]);
+		});
 	});
 
 	describe('with a value its attribute no longer has', () => {

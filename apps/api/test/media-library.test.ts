@@ -164,7 +164,8 @@ function harness() {
 		findById: async (id: string) => files.get(id) ?? null,
 		findManyByIds: async (ids: readonly string[]) =>
 			ids.flatMap((id) => (files.has(id) ? [files.get(id) as MediaAsset] : [])),
-		hardDelete: async (id: string) => void files.delete(id),
+		hardDelete: async (id: string, from?: readonly string[]) =>
+			(!from || from.includes(files.get(id)?.processing.state ?? '')) && files.delete(id),
 		hardDeleteTrashed: async (rows: ReadonlyArray<{ id: string; trashedAt: string }>) =>
 			rows.forEach((row) => files.get(row.id)?.trashedAt === row.trashedAt && files.delete(row.id)),
 		// Same rules as the Mongo write: new ones still missing, retried ones still failed, or nothing changes.
@@ -182,16 +183,30 @@ function harness() {
 			files.set(input.assetId, { ...asset, versions });
 			return files.get(input.assetId) ?? null;
 		},
-		removeVersion: async (assetId: string, versionId: string) => {
+		// As the Mongo write: what it takes off goes on the photo's list of files to delete, and the photo after is answered.
+		removeVersion: async (assetId: string, versionId: string, now: string) => {
 			const asset = files.get(assetId);
 			const version = asset?.versions?.find((row) => row.id === versionId);
 			if (!asset || !version || version.state === 'making') return null;
-			files.set(assetId, {
+			const gone = asset.derivatives.filter((row) => row.versionId === versionId);
+			const list = {
+				keys: gone.map((row) => row.storageKey),
+				bytes: 0,
+				deleteAfter: now,
+				reason: 'removed' as const,
+			};
+			const after = {
 				...asset,
 				versions: (asset.versions ?? []).filter((row) => row.id !== versionId),
 				derivatives: asset.derivatives.filter((row) => row.versionId !== versionId),
-			});
-			return asset;
+				keptFiles: [...(asset.keptFiles ?? []), ...(gone.length ? [list] : [])],
+			};
+			files.set(assetId, after);
+			return after;
+		},
+		dropKept: async (assetId: string, before: string) => {
+			const asset = files.get(assetId) as MediaAsset;
+			files.set(assetId, { ...asset, keptFiles: asset.keptFiles?.filter((row) => row.deleteAfter > before) });
 		},
 	};
 	const starRepo = {
@@ -221,7 +236,6 @@ function harness() {
 			headers: {},
 		}),
 		setVisibility: vi.fn(async () => undefined),
-		delete: vi.fn(async () => undefined),
 		startMultipartUpload: vi.fn(async () => ({ uploadId: 'up_1' })),
 		createSignedPartUrl: vi.fn(
 			async (input: { partNumber: number }) => `https://spaces.test/part/${input.partNumber}`,
@@ -246,6 +260,7 @@ function harness() {
 	const storageCheck = { admit: vi.fn(async () => undefined), release: vi.fn(async () => undefined) };
 	const auditRepo = {
 		append: async (entry: AuditLog) => (audit.unshift(entry), entry),
+		findById: async (id: string) => audit.find((row) => row.id === id) ?? null,
 		list: async (query: { entityType?: string; entityId?: string } = {}) => {
 			// One item's trail (A43) filters by its id and type; the page-wide list takes everything.
 			const items = query.entityId
@@ -916,7 +931,7 @@ describe('plain files', () => {
 		});
 		await h.service.cancelUpload('adm_1', mine.assetId);
 		expect(h.files.has(mine.assetId)).toBe(false);
-		expect(h.storage.delete).toHaveBeenCalledWith(`media/${mine.assetId}/original.pdf`);
+		expect(h.jobs).toEqual([{ type: 'delete-objects', keys: [`media/${mine.assetId}/original.pdf`], urls: [] }]);
 		expect(h.storageCheck.release).toHaveBeenCalledWith(`res_${mine.assetId}`);
 		// A finished file is not an upload to cancel.
 		h.file('med_done', { processing: { state: 'ready' }, uploadedBy: { type: 'admin', id: 'adm_1' } });
@@ -976,6 +991,25 @@ describe('plain files', () => {
 			uploadId: 'up_1',
 		});
 		expect(h.files.has(big.assetId)).toBe(false);
+	});
+
+	it('an upload that finishes in the second it is cancelled keeps its record and its hold', async () => {
+		const h = harness();
+		const big = await h.service.presignFile('adm_1', {
+			fileName: 'shoot.mp4',
+			contentType: 'video/mp4',
+			byteSize: 200 * 1024 * 1024,
+			folderId: null,
+		});
+		h.storageCheck.release.mockClear();
+		h.storage.abortMultipartUpload.mockImplementationOnce(async () => {
+			h.file(big.assetId, { processing: { state: 'ready' }, uploadedBy: { type: 'admin', id: 'adm_1' } });
+		});
+		await expect(h.service.cancelUpload('adm_1', big.assetId, 'up_1')).rejects.toMatchObject({
+			response: { issues: [{ code: 'media_upload_not_found' }] },
+		});
+		expect(h.files.get(big.assetId)?.processing.state).toBe('ready');
+		expect(h.storageCheck.release).not.toHaveBeenCalled();
 	});
 
 	it('refuses a folder in Trash, and nothing is held', async () => {

@@ -19,6 +19,8 @@ export const COLLECTION_NOTES: Readonly<Record<string, string>> = {
 	attendanceCalendar: 'One calendar day with its working or holiday status for a location.',
 	attendanceDays: 'The attendance of one employee for one day.',
 	attendancePenalties: 'The attendance penalties of one employee for a month, with corrections.',
+	attributeChanges:
+		'One saved change of an attribute that products have yet to follow, with how far it has come; taken away at the end.',
 	attributeDefinitions: 'Canonical attribute definitions and option display policy.',
 	auditLogs: 'Append-only operational and security audit evidence.',
 	authIdentities: 'External OAuth identity links for a subject (no provider secrets).',
@@ -228,7 +230,7 @@ export const COLLECTION_NOTES: Readonly<Record<string, string>> = {
 	sentStockAlerts:
 		'Back-in-stock requests whose email went: product, variant and when asked, not who, for the Insights demand score.',
 	seoRedirects: 'Old addresses that redirect to their new pages.',
-	seoRoutes: 'Shop addresses and the page each one serves.',
+	seoRoutes: 'What is stored about one shop address in one language, such as whether search engines may list it.',
 	sequences: 'One running counter used to number documents, for one series, scope and year.',
 	serverWatches:
 		'The servers’ health watchers: each watcher’s latest report of every server, and each server’s address in or out of Cloudflare’s rotation (R3-E d).',

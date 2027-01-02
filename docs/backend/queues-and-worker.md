@@ -65,7 +65,7 @@ What is saved is answered as saved, also while Redis is away. Where the saved re
 | a Replace, a focal point, a new web file name on a photo with versions, older versions brought up to date | the safety net: each runs as a Replace                          |
 | a .zip                                                                                                    | the safety net                                                  |
 | a swatch cut that took another one's place                                                                | the nightly sweep of the cuts nothing uses (`cut-sweep`)        |
-| files a photo no longer needs (`keptFiles`)                                                               | the daily sweep of kept files                                   |
+| files a photo has let go (`keptFiles`)                                                                    | the daily sweep of kept files                                   |
 | a gift card set for a moment                                                                              | the gift-card round, every 5 minutes from the card's moment     |
 
 Where nothing would say so, the save doesn't depend on that answer: the request is written down in the save's own transaction (`WaitingMediaJobs.keep`) and handed over after it (`send`), as the [messages that follow a change](notifications.md#messages-that-follow-a-change) are. One that Redis doesn't take stays on that list, and its round, every 20 seconds on one API copy, hands it over within about a minute of Redis being back. A row of this kind is kept for 30 days.

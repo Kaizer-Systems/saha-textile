@@ -11,6 +11,9 @@ describe('storage without Spaces settings', () => {
 		await expect(storage.listUploadedParts()).rejects.toThrow(refused);
 		await expect(storage.completeMultipartUpload()).rejects.toThrow(refused);
 		await expect(storage.abortMultipartUpload()).rejects.toThrow(refused);
+		await expect(storage.stopUploads()).rejects.toThrow(refused);
+		await expect(storage.look()).rejects.toThrow(refused);
+		expect(() => storage.readFrom()).toThrow(refused);
 		await expect(storage.uploadStream()).rejects.toThrow(refused);
 		expect(() => storage.readStream()).toThrow(refused);
 		await expect(storage.listKeys()[Symbol.asyncIterator]().next()).rejects.toThrow(refused);

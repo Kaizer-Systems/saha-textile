@@ -196,6 +196,7 @@
 			</div>
 			<!-- bz02: delivery addresses beside the billing address, the shared address popup and its country rules. -->
 			<a
+				*hasPermission="id() ? '' : 'business.edit'"
 				class="small fw-bold d-inline-block mt-2"
 				href="javascript:void(0)"
 				(click)="openAddress()"
@@ -222,18 +223,27 @@
 										<span class="text-title">{{ 'cust_card_address' | transloco }}:</span>
 										{{ addressLine(row) }}
 									</p>
+									@for (words of refusedOn(row, 'address'); track words) {
+									<div class="invalid-feedback d-block">{{ words }}</div>
+									}
 								</li>
 								<li>
 									<h6 class="text-content">
 										<span class="text-title">{{ postalLabelKey(row) | transloco }}:</span>
 										{{ row.postalCode }}
 									</h6>
+									@for (words of refusedOn(row, 'postalCode'); track words) {
+									<div class="invalid-feedback d-block">{{ words }}</div>
+									}
 								</li>
 								<li>
 									<h6 class="text-content mb-0">
 										<span class="text-title">{{ 'phone' | transloco }} :</span>
 										{{ phoneText(row) }}
 									</h6>
+									@for (words of refusedOn(row, 'phone'); track words) {
+									<div class="invalid-feedback d-block">{{ words }}</div>
+									}
 								</li>
 								<li class="d-flex mt-2 gap-3">
 									<a
@@ -265,7 +275,7 @@
 			[for]="'biz_contact_0'"
 		>
 			<div formArrayName="contacts">
-				@for (contact of contacts.controls; track $index; let i = $index) {
+				@for (contact of contacts.controls; track contact; let i = $index) {
 				<div
 					class="row g-2 align-items-center mb-2"
 					[formGroupName]="i"
@@ -430,6 +440,9 @@
 				}
 			</select2>
 			<p class="help-text">{{ (mayAssignZone() ? 'biz_zone_help' : 'biz_zone_needs_permission') | transloco }}</p>
+			@if (serverErrors()['customer.zoneId']; as problem) {
+			<div class="invalid-feedback d-block">{{ problem }}</div>
+			}
 		</app-form-fields>
 
 		<app-form-fields
@@ -441,9 +454,13 @@
 				id="biz_standing_select"
 				[title]="'biz_standing' | transloco"
 				[data]="standingOptions()"
-				formControlName="standing"
+				[value]="standing()"
+				[disabled]="!maySetStanding()"
+				(update)="form.controls.standing.setValue($any($event.value))"
 			/>
-			<p class="help-text">{{ 'biz_standing_help' | transloco }}</p>
+			<p class="help-text">
+				{{ (maySetStanding() ? 'biz_standing_help' : 'biz_standing_needs_permission') | transloco }}
+			</p>
 		</app-form-fields>
 		}
 
@@ -544,6 +561,8 @@
 				</div>
 				} @if (!setOffOn()) {
 				<p class="small text-muted mb-0">{{ 'biz_setoff_closed' | transloco }}</p>
+				} @if (serverErrors()['setOff.mode']; as problem) {
+				<div class="invalid-feedback d-block">{{ problem }}</div>
 				}
 			</app-form-fields>
 			@if (setOffMode() === 'agreement') {
@@ -582,6 +601,8 @@
 						/>
 						@if (setOffTried() && setOffLacks().signedOn) {
 						<div class="invalid-feedback d-block">{{ 'biz_setoff_signed_on_required' | transloco }}</div>
+						} @if (serverErrors()['setOff.signedOn']; as problem) {
+						<div class="invalid-feedback d-block">{{ problem }}</div>
 						}
 					</div>
 					<div
@@ -597,6 +618,9 @@
 							[value]="setOffValidUntil()"
 							(valueChange)="setOffValidUntil.set($event)"
 						/>
+						@if (serverErrors()['setOff.validUntil']; as problem) {
+						<div class="invalid-feedback d-block">{{ problem }}</div>
+						}
 					</div>
 				</div>
 				<div class="d-flex align-items-center mt-2 gap-2">

@@ -184,6 +184,8 @@ describe.skipIf(!canRun())('a shop’s days around a set-off', { timeout: 90_000
 				supplier: { paymentTermsDays: 15, usesItemCodes: false },
 				customer: { zoneId: 'zone_retail', creditLimitINR: 500_000, creditDays: 30 },
 				revision: was.revision,
+				// Its tax invoice carries the old name.
+				change: { kind: 'day', on: TODAY },
 			}),
 			OWNER_ID,
 			true,

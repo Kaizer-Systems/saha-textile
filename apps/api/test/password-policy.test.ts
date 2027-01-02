@@ -1,4 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
+import { LibphonenumberPhoneCodes } from '@saha-textile/adapters-geo';
 import type { AuditLog } from '@saha-textile/contracts';
 import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
@@ -57,6 +58,7 @@ function buildAuthService(consumed: unknown = { userId: 'user_1', audience: 'adm
 		pendingMessagesInMemory().repository,
 		{ withTransaction: async (work: (context: object) => Promise<unknown>) => work({}) } as never,
 		{ revokeAllForUser: vi.fn(async () => 0) } as never,
+		new LibphonenumberPhoneCodes(),
 	);
 
 	return { service, resets, customerAuth, adminAuth };

@@ -4,7 +4,7 @@ wide: true
 description: The shop checkout's server quote, addresses, shipping line, coupons, currency and gateway choice, Pay, and the popups after a payment that didn't go through.
 status: scaffolded
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 source_of_truth:
     - apps/storefront/src/app/features/shop/checkout
     - apps/api/src/shop-checkout
@@ -37,7 +37,7 @@ Checkout is the server-owned step between a cart and a payment attempt. The API 
 
 The page is built from the theme's checkout markup (`checkout-section-2`, `checkout-detail-box`, `delivery-address-box`, `pos-detail-card`, `summary-total`, the coupon box):
 
-1. **Delivery address**: a saved address (the default starts chosen) or a new one with the country rules. The country sets the State list, the phone code and what the postal code is called; in India the PIN code fills the city and State. The [countries we don't offer](../admin/countries-not-offered.md) are in neither list. **Save to my addresses** starts ticked, with **Name this address**.
+1. **Delivery address**: a saved address (the default starts chosen) or a new one with the country rules. The country sets the State list, the phone code and what the postal code is called; in India the PIN code fills the city and State. The [countries we don't offer](../admin/countries-not-offered.md) are in neither list. **Save to my addresses** starts ticked, with **Name this address**; the address is saved in the step that makes the order.
 2. **Billing address**: **Same as delivery address**, or a saved or new one.
 3. **Address in India (optional)**: only when both addresses are abroad and the shop sends orders abroad with an Indian invoice address. Every field is optional; only a complete address is used. The shop's words never mention invoices or GST.
 4. **Your gift cards and wallet**: the gift card balance first, then the wallet when it holds a balance, and a field to add a gift card code; see [Paying with the wallet](#paying-with-the-wallet).
@@ -268,7 +268,7 @@ A gift card lot that has expired, or whose card is blocked, is not offered again
 
 The shopper goes back from the payment page, changes something and presses Pay again. The new order needs the pieces, the coupon use or the balance that their first order still holds. Pay takes the pieces first, then the gift card and wallet shares, then the coupon, and whichever is short sends it to ask the shopper's own orders for it (`takingOver`). It asks how each of them stands (`ShopPaymentsService.earlier`): the gateway is asked about each of its payment attempts, and a payment the gateway has settles that order there and then.
 
-**Another currency ends the first order at once**, even when nothing is short (owner, 25 Dec 2026). The new order cancels every unpaid order the shopper made from the same bag (it shares a cart line) in another currency (`leftForAnotherCurrency`), in its own transaction, so pieces, coupon uses and balances are free at that moment. One thing differs from the table: a first order whose gateway gives no answer is left to the unpaid sweep, so a gateway that is down never stops a payment at the other one.
+**Another currency ends the first order at once**, even when nothing is short. The new order cancels every unpaid order the shopper made from the same bag (it shares a cart line) in another currency (`leftForAnotherCurrency`), in its own transaction, so pieces, coupon uses and balances are free at that moment. One thing differs from the table: a first order whose gateway gives no answer is left to the unpaid sweep, so a gateway that is down never stops a payment at the other one.
 
 | The first order                                                                                                                                                                                                                                                                                 | What Pay does                                                                                                                                                                                                                                                                                         |
 | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

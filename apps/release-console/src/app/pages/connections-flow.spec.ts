@@ -291,7 +291,7 @@ describe('Project settings › Connections', () => {
 		await c.save(form({ env0: 'DO_TOKEN' }));
 		expect(api.setSlotKeys).toHaveBeenLastCalledWith(
 			'proj_1',
-			expect.objectContaining({ slot: 'cloud', keyIds: ['do-read', 'do-read-2', 'gone', 'do-change'] }),
+			expect.objectContaining({ slot: 'cloud', keyIds: ['do-change'] }),
 			{},
 		);
 		expect(c.formMessage()).toBe('DO change: unchecked');

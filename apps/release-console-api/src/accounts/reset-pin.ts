@@ -20,12 +20,14 @@ export function resetPin(typed: string | undefined, store = new ConsoleStore()):
 					'or say whose it is: pnpm console:reset-pin <login ID or email>',
 				]
 			: [`No account uses “${typed}”.`];
-	const made = new AccountCodes(store).make('reset', one.id, one, null, consoleOrigin());
-	store.audit(
-		null,
-		'account-code',
-		`A code for ${one.name || 'the first account'} to choose a new PIN, made on this computer`,
-	);
+	const made = store.step(() => {
+		store.audit(
+			null,
+			'account-code',
+			`A code for ${one.name || 'the first account'} to choose a new PIN, made on this computer`,
+		);
+		return new AccountCodes(store).make('reset', one.id, one, null, consoleOrigin());
+	});
 	const page = new URL('/join', made.url).href;
 	return [
 		`Open ${page} and type ${made.code}, or open this link:`,

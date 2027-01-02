@@ -17,6 +17,7 @@ import { PurchaseInvoiceModel, StockAdjustmentModel, SupplierModel } from '../mo
 import { LocationModel } from '../models/locations.model';
 import { CreditNoteModel, DebitNoteModel, RefundVoucherModel } from '../models/returns.model';
 import { PaymentVoucherModel, SelfInvoiceModel } from '../models/self-invoices.model';
+import { LOCATION_NAME_FIELDS, type NamedLocation, nameOfLocation } from './location.repository';
 
 /**
  * Accounts › Vouchers and the Day book (accounts brief A1–A9, A3) over the documents' own collections. Each source is
@@ -855,8 +856,8 @@ export class MongoAccountsListsReader implements AccountsListsReader {
 				: [],
 			locationIds.length
 				? ((LocationModel as unknown as ReadModel).collection
-						.find({ _id: { $in: locationIds } }, { projection: { name: 1 } })
-						.toArray() as Promise<Doc[]>)
+						.find({ _id: { $in: locationIds } }, { projection: LOCATION_NAME_FIELDS })
+						.toArray() as unknown as Promise<NamedLocation[]>)
 				: [],
 		]);
 		const settledOrderIds = [...new Set(settledPayments.map((payment) => String(payment['orderId'])))];
@@ -880,7 +881,7 @@ export class MongoAccountsListsReader implements AccountsListsReader {
 				]),
 			),
 			businesses: new Map(businesses.map((business) => [String(business._id), String(business['legalName'])])),
-			locations: new Map(locations.map((location) => [String(location._id), String(location['name'])])),
+			locations: new Map(locations.map((location) => [String(location._id), nameOfLocation(location)])),
 			settled,
 		};
 	}

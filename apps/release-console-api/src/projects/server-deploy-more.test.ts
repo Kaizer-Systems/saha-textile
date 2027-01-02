@@ -41,7 +41,7 @@ function controller(options: { repo?: ReturnType<typeof repoOf>; key?: string | 
 		rotation: vi.fn(() => rotation),
 		setRotation: vi.fn((_p: string, _r: string, _e: string, next: RotationState) => (rotation = next)),
 	};
-	const store = { audit: vi.fn() };
+	const store = { audit: vi.fn(), step: (work: () => unknown) => work() };
 	const c = new ServerDeployController(projects as never, { confirm: vi.fn() } as never, store as never);
 	return { c, store, projects, rotation: () => rotation };
 }

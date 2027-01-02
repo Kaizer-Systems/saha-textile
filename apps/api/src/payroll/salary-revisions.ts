@@ -222,7 +222,12 @@ export class SalaryRevisionsService {
 		const location = (await this.locations.list()).find((l) => l.id === e.locationId);
 		return revisionLetterData({
 			// Locations brief §9b: the person's work location.
-			seller: await formats.sellerOf({ doc: 'revisionLetter', id: null, locationId: e.locationId ?? null }),
+			seller: await formats.sellerOf({
+				doc: 'revisionLetter',
+				id: null,
+				locationId: e.locationId ?? null,
+				issuedAt: null,
+			}),
 			employee: e,
 			locationName: location?.name ?? '',
 			before: before.structure,

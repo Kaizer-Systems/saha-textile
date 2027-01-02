@@ -185,6 +185,7 @@ import {
 	type RepositoryFileFound,
 	type RepositoryFileQuery,
 	type ServicesSnapshot,
+	type SetSshEmails,
 	type SlotKeys,
 	type KeySource,
 	type LinkKey,
@@ -565,9 +566,11 @@ export class ConsoleApi {
 	addRepository(projectId: string, repo: Repository, check: SettingCheck): Promise<Project> {
 		return this.call('POST', `/api/projects/${projectId}/repositories`, projectSchema, { ...repo, ...check });
 	}
-	updateRepository(projectId: string, repo: Repository, check: SettingCheck): Promise<Project> {
+	/** `was` is the repository as it was read: one that somebody else has changed since is refused. */
+	updateRepository(projectId: string, repo: Repository, was: Repository, check: SettingCheck): Promise<Project> {
 		return this.call('PUT', `/api/projects/${projectId}/repositories/${repo.id}`, projectSchema, {
 			...repo,
+			was,
 			...check,
 		});
 	}
@@ -870,7 +873,7 @@ export class ConsoleApi {
 		return this.call('GET', `/api/projects/${p}/repos/${r}/products/${screen}/jobs`, productJobsSchema);
 	}
 	/** Who may sign in over SSH to the project's servers; every server's Access rule follows. */
-	setSshEmails(p: string, body: { pin: string; emails: string[] }): Promise<{ emails: string[]; hosts: string[] }> {
+	setSshEmails(p: string, body: SetSshEmails): Promise<{ emails: string[]; hosts: string[] }> {
 		return this.call('PUT', `/api/projects/${p}/ssh-emails`, sshListAnswerSchema, body, 120_000);
 	}
 	/** Which environment each cloud resource is for (resource key → environment name). */

@@ -3,7 +3,7 @@ title: Keyed late
 description: Accounts › Keyed late, the entries keyed more days after they happened than the levels in Settings › Date rules and the parcels that left before their invoice, what Seen does, when a line leaves the list by itself, and where each line is written.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 search_keywords: keyed late backdated entries typed late days late accountant look at seen levels shipped before invoice parcel left undone audit log menu number export
 source_of_truth:
     - packages/contracts/src/keyed-late.ts
@@ -28,7 +28,7 @@ source_of_truth:
 | **Money**                 |              7 days | Money received, also for a sale entered from a [paper leaf](./counter.md), and refunded; payments to suppliers, staff and the government; bank transfers and cash deposits; PayPal disputes and claims paid by a courier or carrier |
 | **Stock**                 |              7 days | None: stock is adjusted, moved and counted on the day it is keyed, and goods bought are a supplier bill                                                                                                                             |
 | **Supplier bills**        |             30 days | Purchase entries by the day the goods came, purchase returns settled, expense bills, credit notes received, provider fee invoices, self-invoices and petty expenses                                                                 |
-| **Journals**              |              7 days | Vouchers typed by hand and their reversals, a business's set-off, and assets sold, scrapped or corrected                                                                                                                            |
+| **Journals**              |              7 days | Vouchers typed by hand and their reversals, a business's set-off and its undoing, and assets sold, scrapped or corrected                                                                                                            |
 
 - The levels are read each time the list is opened. A new level counts for what was keyed before it too.
 - **A parcel that left before its tax invoice was made is always listed**, whatever the level, with the invoice, its day and the GST of the parcel's pieces on it.

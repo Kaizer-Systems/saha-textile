@@ -156,6 +156,8 @@ export class Form16Service {
 				id: `${year}:${e.id}`,
 				locationId: null,
 				companyWide: true,
+				// Worked out again at each print, for the person as registered today: no copy of an earlier print is kept.
+				issuedAt: null,
 			}),
 			employee: e,
 			employer: { pan: profile.pan, tan: profile.tan },

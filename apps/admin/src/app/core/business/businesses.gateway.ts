@@ -1,17 +1,17 @@
-import { HttpClient, HttpContext } from '@angular/common/http';
+import { HttpClient } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 
 import { injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, Observable } from 'rxjs';
 
 import { runtimeConfig } from '@core/config/runtime-config';
-import { QUIET_ERRORS } from '@core/interceptors/request-flags';
 import { queryParams } from '@core/purchasing/purchasing.gateway';
 import { PAGE_EXPLAINS_ERRORS } from '@core/shipping/shipping.gateway';
 
 import type {
 	AdminZoneRow,
 	Business,
+	BusinessCreate,
 	BusinessListQuery,
 	BusinessListResponse,
 	BusinessAddressWrite,
@@ -25,7 +25,6 @@ import type {
 	ReceiptBounced,
 	ReceiptUndone,
 	SetOffChoices,
-	SetOffSettingWrite,
 	SetOffReverseWrite,
 	SetOffWrite,
 } from '@saha-textile/contracts';
@@ -51,11 +50,14 @@ export class BusinessesGateway {
 		return this.http.get<Business>(this.api(`/${this.id(id)}`));
 	}
 
-	/** `context`: what the form says of this save when it sends more than one (`once-saves.ts`). */
-	save(id: string | null, body: BusinessWrite, context = new HttpContext()): Observable<Business> {
-		return id
-			? this.http.put<Business>(this.api(`/${this.id(id)}`), body, PAGE_EXPLAINS_ERRORS)
-			: this.http.post<Business>(this.api(), body, { context: context.set(QUIET_ERRORS, true) });
+	/** With a new standing and a new set-off setting: all of it is saved, or nothing. */
+	save(id: string, body: BusinessWrite): Observable<Business> {
+		return this.http.put<Business>(this.api(`/${this.id(id)}`), body, PAGE_EXPLAINS_ERRORS);
+	}
+
+	/** As `save`, with the delivery addresses typed on its form. */
+	create(body: BusinessCreate): Observable<Business> {
+		return this.http.post<Business>(this.api(), body, PAGE_EXPLAINS_ERRORS);
 	}
 
 	setStanding(id: string, body: BusinessStandingWrite): Observable<Business> {
@@ -71,10 +73,8 @@ export class BusinessesGateway {
 	}
 
 	/** bz02: a business's delivery addresses, checked against the country rules on the server. */
-	addAddress(id: string, body: BusinessAddressWrite, context = new HttpContext()): Observable<Business> {
-		return this.http.post<Business>(this.api(`/${this.id(id)}/addresses`), body, {
-			context: context.set(QUIET_ERRORS, true),
-		});
+	addAddress(id: string, body: BusinessAddressWrite): Observable<Business> {
+		return this.http.post<Business>(this.api(`/${this.id(id)}/addresses`), body, PAGE_EXPLAINS_ERRORS);
 	}
 
 	replaceAddress(id: string, addressId: string, body: BusinessAddressWrite): Observable<Business> {
@@ -85,11 +85,12 @@ export class BusinessesGateway {
 		);
 	}
 
-	removeAddress(id: string, addressId: string): Observable<Business> {
-		return this.http.delete<Business>(
-			this.api(`/${this.id(id)}/addresses/${this.id(addressId)}`),
-			PAGE_EXPLAINS_ERRORS,
-		);
+	/** `revision`: the business as it was on the form; saved by somebody since, the removal is refused. */
+	removeAddress(id: string, addressId: string, revision: number): Observable<Business> {
+		return this.http.delete<Business>(this.api(`/${this.id(id)}/addresses/${this.id(addressId)}`), {
+			params: { revision },
+			...PAGE_EXPLAINS_ERRORS,
+		});
 	}
 
 	/** bz06: the orders on account that still owe money, oldest first (the receipt's Settles table). */
@@ -99,10 +100,6 @@ export class BusinessesGateway {
 
 	recordReceipt(id: string, body: BusinessReceiptWrite): Observable<unknown> {
 		return this.http.post(this.api(`/${this.id(id)}/receipts`), body, PAGE_EXPLAINS_ERRORS);
-	}
-
-	setSetOff(id: string, body: SetOffSettingWrite): Observable<Business> {
-		return this.http.post<Business>(this.api(`/${this.id(id)}/set-off-setting`), body, PAGE_EXPLAINS_ERRORS);
 	}
 
 	/** A receipt (RC) or journal voucher (JV) of the account, on its document format. */

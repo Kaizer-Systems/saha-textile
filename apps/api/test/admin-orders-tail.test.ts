@@ -25,13 +25,13 @@ describe('admin orders: the last small cases', () => {
 	it('refuses to remove an address the business does not have', async () => {
 		const service = new BusinessAddressesService(
 			{
-				findById: async () => ({ id: 'biz_1', addresses: [{ id: 'adr_home', isDefault: true }] }),
+				findById: async () => ({ id: 'biz_1', revision: 1, addresses: [{ id: 'adr_home', isDefault: true }] }),
 				save: vi.fn(),
 			} as never,
 			{} as never,
 			plainSteps,
 		);
-		await expect(service.remove('biz_1', 'adr_none')).rejects.toBeInstanceOf(NotFoundException);
+		await expect(service.remove('biz_1', 'adr_none', 1)).rejects.toBeInstanceOf(NotFoundException);
 	});
 
 	it('reads a person’s saved addresses for the checkout as well as a business’s', async () => {

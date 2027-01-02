@@ -507,7 +507,10 @@ test.describe('The whole business, end to end', () => {
 			revision: now.order.revision,
 		});
 		expect(now.order.paymentStatus).toBe('paid');
-		expect(now.order.history.at(-1)?.messages).toEqual([{ channel: 'email', template: 'payment_receipt' }]);
+		// One email and nothing else; this stack sends none, and the order says so.
+		expect(now.order.history.at(-1)?.messages).toMatchObject([
+			{ channel: 'email', template: 'payment_receipt', went: 'not_sent' },
+		]);
 	});
 
 	test('cancelling: a placed order puts its pieces back on sale; a delivered one can’t be cancelled', async () => {

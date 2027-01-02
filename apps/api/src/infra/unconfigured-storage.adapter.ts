@@ -82,12 +82,24 @@ export class UnconfiguredStorageAdapter implements StoragePort {
 		return Promise.reject(new StorageNotConfiguredError());
 	}
 
+	stopUploads(): Promise<void> {
+		return Promise.reject(new StorageNotConfiguredError());
+	}
+
 	// eslint-disable-next-line require-yield -- nothing is stored, so nothing is listed
 	async *listKeys(): AsyncIterable<{ key: string; bytes: number }> {
 		throw new StorageNotConfiguredError();
 	}
 
 	readStream(): AsyncIterable<Uint8Array> {
+		throw new StorageNotConfiguredError();
+	}
+
+	look(): Promise<{ bytes: number; etag: string } | null> {
+		return Promise.reject(new StorageNotConfiguredError());
+	}
+
+	readFrom(): AsyncIterable<Uint8Array> {
 		throw new StorageNotConfiguredError();
 	}
 

@@ -32,20 +32,21 @@ export function suppliersRefusingIncomplete(store: SupplierRepository): Supplier
 			throw error;
 		}
 	};
+	// Everything a caller sends goes on, the copy a save was made from too: an argument left out here is lost unseen.
 	return {
 		findById,
-		findByGstin: (gstin) => store.findByGstin(gstin),
-		findByPan: (pan) => store.findByPan(pan),
-		list: (filter, owed) => store.list(filter, owed),
-		listIncomplete: () => store.listIncomplete(),
-		registrations: (ids) => store.registrations(ids),
-		hasDocuments: (id) => store.hasDocuments(id),
-		hasDealings: (id, context) => store.hasDealings(id, context),
-		save: (supplier, context) => store.save(supplier, context),
-		claimPrepayments: (id, context) => store.claimPrepayments(id, context),
-		addPrepaidUse: (id, use, at, context) => store.addPrepaidUse(id, use, at, context),
-		removePrepaidUse: (id, useId, at, context) => store.removePrepaidUse(id, useId, at, context),
-		softDelete: (id, actorId, at) => store.softDelete(id, actorId, at),
-		countActive: () => store.countActive(),
+		findByGstin: (...sent) => store.findByGstin(...sent),
+		findByPan: (...sent) => store.findByPan(...sent),
+		list: (...sent) => store.list(...sent),
+		listIncomplete: (...sent) => store.listIncomplete(...sent),
+		registrations: (...sent) => store.registrations(...sent),
+		hasDocuments: (...sent) => store.hasDocuments(...sent),
+		hasDealings: (...sent) => store.hasDealings(...sent),
+		save: (...sent) => store.save(...sent),
+		claimPrepayments: (...sent) => store.claimPrepayments(...sent),
+		addPrepaidUse: (...sent) => store.addPrepaidUse(...sent),
+		removePrepaidUse: (...sent) => store.removePrepaidUse(...sent),
+		softDelete: (...sent) => store.softDelete(...sent),
+		countActive: (...sent) => store.countActive(...sent),
 	};
 }

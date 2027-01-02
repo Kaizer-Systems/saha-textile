@@ -12,7 +12,6 @@ import {
 	ImportBringIn,
 	JournalVoucherWrite,
 	LocationWrite,
-	ShopDetailsWrite,
 } from '@saha-textile/contracts';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
@@ -21,7 +20,6 @@ import { BooksImportService } from '../src/ledger/books-import';
 import { LedgerService } from '../src/ledger/ledger.service';
 import { YearCloseService } from '../src/ledger/year-close';
 import { LocationsService } from '../src/locations/locations.service';
-import { ShopDetailsService } from '../src/purchasing/shop-details.service';
 import { bootOn, Books, canRun, gstin, key, OWNER_ID, owner, refusal, rs, service, shutDown } from './accuracy/boot';
 import { meanwhile } from './accuracy/meanwhile';
 
@@ -86,11 +84,6 @@ describe.skipIf(!canRun())('entries of more lines than anybody types', { timeout
 			gstRegistrationId: 'gst_import',
 		});
 		storeId = (await service(app, LocationsService).create(store, OWNER_ID)).id;
-		await service(app, ShopDetailsService).update(
-			ShopDetailsWrite.parse({ ...place, legalName, gstin: gstin('19', PAN) }),
-			OWNER_ID,
-			{ canEdit: true },
-		);
 		await ledger().setUpBooks(OWNER_ID);
 		books = new Books(app);
 		await books.load();

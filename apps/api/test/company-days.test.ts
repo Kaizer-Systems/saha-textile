@@ -39,7 +39,7 @@ function setup(saved: Record<string, unknown> | null, posted: { kind: string; fi
 	const save = vi.fn(async (next: CompanyProfile) => void (profile = next));
 	const service = new CompanyService(
 		{ getProfile: async () => profile, saveProfile: save } as never,
-		{ get: async () => null, save: async () => undefined },
+		{ get: async () => null, save: async () => undefined, nameHome: async () => undefined },
 		{ booksSetUp: async () => false, ruleSetEntries: async () => [], installedRuleSet: async () => null },
 		{ append: async (row) => row },
 		{ postedDays: async () => posted.map((row) => ({ ...row, sourceType: null, last: row.first })) },
@@ -142,8 +142,15 @@ describe('a director’s first day', () => {
 
 it('gives its limits to whoever may open the company’s settings', async () => {
 	const { readers } = new CompanyDateRecords();
-	for (const reader of Object.values(readers)) {
-		expect(reader.ask).toEqual(['setting.index', 'company.edit']);
+	// The day a detail changed on is asked only of who may change that record.
+	const ofARecord: Record<string, string[]> = {
+		'company.detailsFrom': ['company.edit'],
+		'location.detailsFrom': ['location.edit'],
+		'business.detailsFrom': ['business.edit', 'supplier.edit'],
+		'employee.detailsFrom': ['payroll.edit'],
+	};
+	for (const [field, reader] of Object.entries(readers)) {
+		expect(reader.ask).toEqual(ofARecord[field] ?? ['setting.index', 'company.edit']);
 		expect(await reader.read({})).toEqual({});
 	}
 });

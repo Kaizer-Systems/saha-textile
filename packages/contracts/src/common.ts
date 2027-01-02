@@ -211,6 +211,13 @@ export const IsoDateTime = z
 	.describe('ISO 8601 datetime string');
 export type IsoDateTime = z.infer<typeof IsoDateTime>;
 
+/** A calendar date with no time, `YYYY-MM-DD` (bill dates, due dates, books-closed date). */
+export const IsoDate = z
+	.string()
+	.regex(/^\d{4}-\d{2}-\d{2}$/, { message: 'date_shape' })
+	.refine(isCalendarDate, { message: 'date_shape' });
+export type IsoDate = z.infer<typeof IsoDate>;
+
 /**
  * What a save over a record names: `updatedAt` of the copy its form was filled from, null when nobody had saved one yet.
  * The API refuses an older copy, so nobody writes over what somebody else has saved meanwhile.

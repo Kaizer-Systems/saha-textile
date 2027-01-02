@@ -262,6 +262,7 @@ const sidebars: SidebarsConfig = {
 					items: [
 						'admin/users-roles-and-audit',
 						'admin/date-rules',
+						'admin/detail-changes',
 						'admin/stores',
 						'admin/shipping',
 						'admin/currencies-and-payments',
@@ -399,6 +400,7 @@ const sidebars: SidebarsConfig = {
 				'backend/queues-and-worker',
 				'backend/many-copies',
 				'backend/adds-once',
+				'backend/file-imports',
 				'backend/search-index',
 				'backend/media-pipeline',
 				'backend/notifications',

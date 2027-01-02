@@ -20,7 +20,6 @@ import {
 	LocationWrite,
 	PartyOpeningWrite,
 	PeriodLockWrite,
-	ShopDetailsWrite,
 } from '@saha-textile/contracts';
 import { monthsBetween } from '@saha-textile/core-domain';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -34,7 +33,6 @@ import { LocationsService } from '../src/locations/locations.service';
 import { BusinessesService } from '../src/orders-setup/businesses.service';
 import { PartyOpeningsService } from '../src/party-openings/party-openings.service';
 import { OpeningStockService } from '../src/purchasing/opening-stock.service';
-import { ShopDetailsService } from '../src/purchasing/shop-details.service';
 import { bootOn, Books, canRun, gstin, key, OWNER_ID, owner, refusal, rs, service, shutDown } from './accuracy/boot';
 import { addCatalogue, CATALOGUE } from './accuracy/catalogue';
 import { meanwhile } from './accuracy/meanwhile';
@@ -105,11 +103,6 @@ describe.skipIf(!canRun())('the first year closed while what stood before it is 
 			gstRegistrationId: 'gst_first_year',
 		});
 		storeId = (await service(app, LocationsService).create(store, OWNER_ID)).id;
-		await service(app, ShopDetailsService).update(
-			ShopDetailsWrite.parse({ ...place, legalName, gstin: gstin('19', PAN) }),
-			OWNER_ID,
-			{ canEdit: true },
-		);
 		await service(app, LedgerService).setUpBooks(OWNER_ID);
 		await addCatalogue();
 		books = new Books(app);

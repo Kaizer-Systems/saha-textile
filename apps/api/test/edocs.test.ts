@@ -31,6 +31,7 @@ const BARASAT = {
 	city: 'Barasat',
 	pin: '700124',
 	phone: '',
+	email: '',
 };
 const IRN_RESULT: EInvoiceResult = {
 	irn: 'a'.repeat(64),
@@ -152,7 +153,11 @@ function setup(
 		read: async () => ({ settings: orderSettings, unreadable: [], reason: '' }),
 		save: async (s) => (orderSettings = { ...s, revision: s.revision + 1 }),
 	};
-	const shop: ShopDetailsRepository = { get: async () => ({ gstin: GSTIN }) as never, save: async () => undefined };
+	const shop: ShopDetailsRepository = {
+		get: async () => ({ gstin: GSTIN }) as never,
+		save: async () => undefined,
+		nameHome: async () => undefined,
+	};
 	const gateway: EInvoiceGateway = {
 		test: async () => {
 			if (options.testFails) throw new EDocUnavailableError('edoc_network');
@@ -186,8 +191,17 @@ function setup(
 	const bridge = new EDocsOrderBridge(
 		service,
 		{ listForOrder: async () => options.invoices ?? [] },
-		{ list: async () => [BARASAT] as never },
-		shop,
+		{
+			detailsOf: async () => ({
+				whole: true,
+				issuer: {
+					...BARASAT,
+					legalName: 'Ananya Sen',
+					tradeName: 'K.R. Marketing',
+					addressLines: [BARASAT.address],
+				} as never,
+			}),
+		},
 	);
 	return { service, repo, keys, bridge, sent, orderSettings: () => orderSettings };
 }

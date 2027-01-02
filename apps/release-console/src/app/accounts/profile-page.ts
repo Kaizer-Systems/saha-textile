@@ -1,5 +1,5 @@
 import { NgTemplateOutlet } from '@angular/common';
-import { ChangeDetectionStrategy, Component, effect, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, type WritableSignal, effect, inject, signal } from '@angular/core';
 
 import { DetailFields } from './detail-fields';
 import { type DetailErrors, type DetailsTyped, checkDetails } from './details';
@@ -175,6 +175,7 @@ const PIN = /^\d{6}$/;
 								<button
 									type="submit"
 									class="btn p"
+									[disabled]="busy()"
 								>
 									Save
 								</button>
@@ -186,6 +187,7 @@ const PIN = /^\d{6}$/;
 							type="submit"
 							class="btn p"
 							style="justify-content: center"
+							[disabled]="busy()"
 						>
 							Save
 						</button>
@@ -245,6 +247,7 @@ const PIN = /^\d{6}$/;
 								<button
 									type="submit"
 									class="btn p"
+									[disabled]="busy()"
 								>
 									Change PIN
 								</button>
@@ -256,6 +259,7 @@ const PIN = /^\d{6}$/;
 							type="submit"
 							class="btn"
 							style="justify-content: center"
+							[disabled]="busy()"
 						>
 							Change PIN
 						</button>
@@ -351,6 +355,7 @@ const PIN = /^\d{6}$/;
 								type="submit"
 								[class]="vp.phone() ? 'btn' : 'btn p'"
 								[style.justify-content]="vp.phone() ? 'center' : null"
+								[disabled]="busy()"
 							>
 								{{ l.passwordSet ? 'Change password' : 'Set password' }}
 							</button>
@@ -360,6 +365,7 @@ const PIN = /^\d{6}$/;
 									class="btn"
 									[style.justify-content]="vp.phone() ? 'center' : null"
 									[attr.aria-pressed]="l.preferred === 'pin'"
+									[disabled]="busy()"
 									(click)="choose('pin', signInPin())"
 								>
 									Open with the PIN
@@ -369,6 +375,7 @@ const PIN = /^\d{6}$/;
 									class="btn"
 									[style.justify-content]="vp.phone() ? 'center' : null"
 									[attr.aria-pressed]="l.preferred === 'password'"
+									[disabled]="busy()"
 									(click)="choose('password', signInPin())"
 								>
 									Open with the password
@@ -377,6 +384,7 @@ const PIN = /^\d{6}$/;
 									type="button"
 									class="btn d"
 									[style.justify-content]="vp.phone() ? 'center' : null"
+									[disabled]="busy()"
 									(click)="removePassword(signInPin())"
 								>
 									Remove password
@@ -418,6 +426,8 @@ export class ProfilePage {
 	protected readonly signInMessage = signal('');
 	/** The PIN typed on the sign-in card, for its buttons that are not the form's own submit. */
 	protected readonly signInPin = signal('');
+	/** One of the three cards is being saved: their buttons are off until it is answered. */
+	protected readonly busy = signal(false);
 	/** Whose details the boxes hold: they are filled once, so a later read never undoes what is being typed. */
 	private filled = '';
 
@@ -464,18 +474,29 @@ export class ProfilePage {
 		const checked = checkDetails(this.details());
 		if ('errors' in checked) return this.errors.set(checked.errors);
 		if (!PIN.test(pin)) return this.detailsMessage.set('Type your 6-digit PIN to confirm.');
-		try {
+		await this.save(this.detailsMessage, async () => {
 			const me = await this.api.saveProfile({ ...checked.details, pin });
 			this.details.set({ name: me.name, email: me.email, login: me.login });
 			// Only the PIN: resetting the form would empty the other boxes too.
 			(form.querySelector('input[name=pin]') as HTMLInputElement).value = '';
-			this.detailsMessage.set('Saved.');
 			// The sign-in fills in the login ID as it is now, not the one that opens nothing any more.
 			this.session.belongsTo({ id: me.id, typed: me.login });
 			this.session.keepId(me.login);
 			await this.mine.changed();
+			return 'Saved.';
+		});
+	}
+
+	/** Saves one card: a second press while a first is under way does nothing, and its answer is said on the card. */
+	private async save(message: WritableSignal<string>, work: () => Promise<string>): Promise<void> {
+		if (this.busy()) return;
+		this.busy.set(true);
+		try {
+			message.set(await work());
 		} catch (err) {
-			this.detailsMessage.set((err as Error).message);
+			message.set((err as Error).message);
+		} finally {
+			this.busy.set(false);
 		}
 	}
 
@@ -487,13 +508,12 @@ export class ProfilePage {
 			this.pinMessage.set('Both PINs are 6 digits.');
 			return;
 		}
-		try {
+		const form = e.target as HTMLFormElement;
+		await this.save(this.pinMessage, async () => {
 			await this.api.changePin(current, next);
-			this.pinMessage.set('PIN changed.');
-			(e.target as HTMLFormElement).reset();
-		} catch (err) {
-			this.pinMessage.set((err as Error).message);
-		}
+			form.reset();
+			return 'PIN changed.';
+		});
 	}
 
 	protected async savePassword(e: Event): Promise<void> {
@@ -514,14 +534,12 @@ export class ProfilePage {
 		);
 	}
 	private async signIn(work: () => Promise<unknown>, done: string, form?: HTMLFormElement): Promise<void> {
-		try {
+		await this.save(this.signInMessage, async () => {
 			await work();
-			this.signInMessage.set(done);
 			form?.reset();
 			if (form) this.signInPin.set('');
 			await this.mine.changed();
-		} catch (err) {
-			this.signInMessage.set((err as Error).message);
-		}
+			return done;
+		});
 	}
 }

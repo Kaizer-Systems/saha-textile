@@ -31,7 +31,6 @@ async function esi(people: Employee[]) {
 		{ list: async () => people } as never,
 		unused,
 		unused,
-		unused,
 		{
 			forMonth: async () => rulesOf(BUILT_IN_PAYROLL_RULES),
 			usedBy: async () => rulesOf(BUILT_IN_PAYROLL_RULES),

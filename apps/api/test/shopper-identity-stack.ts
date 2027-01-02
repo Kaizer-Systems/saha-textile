@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
+import { LibphonenumberPhoneCodes } from '@saha-textile/adapters-geo';
 import {
 	AuditLogModel,
 	AuthRateLimitModel,
@@ -157,6 +158,7 @@ export function identityCopy(options: IdentityCopyOptions = {}) {
 		new MongoPendingAccountMessageRepository(),
 		new MongoTransactionManager(),
 		new MongoAuthSessionRepository(),
+		new LibphonenumberPhoneCodes(),
 	);
 	const signup = new SignupService(
 		config,

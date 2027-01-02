@@ -319,6 +319,12 @@ describe('the adjustment print', () => {
 			locationId: null,
 			issuedAt: '2026-11-22T05:00:00.000Z',
 		});
+		// Waiting for approval, or refused: the stock hasn't changed, so it is no paper of its own yet.
+		for (const status of ['pending', 'rejected']) {
+			const waiting = setup({ rows: { adj_1: posted({ status, number: null }) } });
+			await waiting.pages.print('adj_1');
+			expect(waiting.formats.sellerOf).toHaveBeenLastCalledWith(expect.objectContaining({ issuedAt: null }));
+		}
 	});
 
 	it('draws before, change, after and the reason; an addition, an unapplied or unnamed one leaves blanks', () => {

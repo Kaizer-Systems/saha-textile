@@ -460,6 +460,24 @@ describe('the events the console pushes', () => {
 		expect(kept(t)).toEqual([]);
 	});
 
+	it('sends each push once when two rounds start together, and goes on after one that failed', async () => {
+		const t = world();
+		const note = (id: string) =>
+			t.events.note(
+				{ id, kind: 'deploy-failed', where: 'Production', body: 'A deploy failed.', url: '/' },
+				MONDAY,
+			);
+		note('deploy-9-failed');
+		await Promise.all([t.events.flush(MONDAY), t.events.flush(MONDAY)]);
+		expect(t.sent.map((m) => m.tag)).toEqual([eventTag('deploy-9-failed')]);
+		note('deploy-10-failed');
+		t.push.broadcast.mockRejectedValueOnce(new Error('offline'));
+		const [failed, next] = [t.events.flush(MONDAY), t.events.flush(MONDAY)];
+		await expect(failed).rejects.toThrow('offline');
+		await next;
+		expect(t.sent.map((m) => m.tag)).toEqual([eventTag('deploy-9-failed'), eventTag('deploy-10-failed')]);
+	});
+
 	it('reads nothing it cannot: no runs, a refused list, a layout not read, nothing accepted', async () => {
 		const t = world({
 			runsStatus: 404,

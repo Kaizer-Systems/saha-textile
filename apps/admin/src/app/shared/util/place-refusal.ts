@@ -27,6 +27,7 @@ const PLACED_RECORD_WORDS: Readonly<Record<string, string>> = {
 	expense_claim_not_found: 'location_problem_not_found',
 	fixed_asset_not_found: 'location_problem_not_found',
 	gov_correction_not_found: 'location_problem_not_found',
+	import_not_found: 'location_problem_not_found',
 	invoice_not_found: 'location_problem_not_found',
 	order_missing: 'location_problem_not_found',
 	paper_book_not_found: 'location_problem_not_found',

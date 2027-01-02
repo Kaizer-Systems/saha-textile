@@ -273,16 +273,18 @@ export class LocalController {
 		const on = this.lock.deviceOf(sessionOf(req));
 		const device = on === null ? null : (this.devices?.get(on) ?? null);
 		const now = Date.now();
-		// No device check runs for Acknowledge (D2.6: quick), so none is named: "acknowledged on iPhone".
-		const a = this.alerts.acknowledge(
-			alertId(id),
-			now,
-			device ? { device: { id: device.id, name: device.name }, method: null } : null,
-		);
-		// Recorded only when this press acknowledged it.
-		if (a.acknowledgedAt === new Date(now).toISOString())
-			this.store.audit(null, 'alert-acknowledged', `${a.id} · ${a.title}`);
-		return a;
+		return this.store.step(() => {
+			// No device check runs for Acknowledge (D2.6: quick), so none is named: "acknowledged on iPhone".
+			const a = this.alerts.acknowledge(
+				alertId(id),
+				now,
+				device ? { device: { id: device.id, name: device.name }, method: null } : null,
+			);
+			// Recorded only when this press acknowledged it.
+			if (a.acknowledgedAt === new Date(now).toISOString())
+				this.store.audit(null, 'alert-acknowledged', `${a.id} · ${a.title}`);
+			return a;
+		});
 	}
 
 	/** D2.6 Snooze 1 h: the alert stays out of Attention and the badges until then; recorded. */
@@ -291,11 +293,13 @@ export class LocalController {
 	snooze(@Param('id') id: string, @Body() body: unknown): Alert {
 		const { minutes } = parseBody(snoozeAlertSchema, body ?? {});
 		const now = Date.now();
-		const a = this.alerts.snooze(alertId(id), minutes, now);
-		// Recorded only when it snoozed it (an ended alert cannot be).
-		if (a.snoozedUntil === new Date(now + minutes * 60_000).toISOString())
-			this.store.audit(null, 'alert-snoozed', `${a.id} · ${a.title} · ${minutes} min`);
-		return a;
+		return this.store.step(() => {
+			const a = this.alerts.snooze(alertId(id), minutes, now);
+			// Recorded only when it snoozed it (an ended alert cannot be).
+			if (a.snoozedUntil === new Date(now + minutes * 60_000).toISOString())
+				this.store.audit(null, 'alert-snoozed', `${a.id} · ${a.title} · ${minutes} min`);
+			return a;
+		});
 	}
 
 	@Get('helper')
@@ -417,12 +421,14 @@ export class LocalController {
 			throw new HelperError(`Type ${env.name} to confirm saving into ${formatSecretsPlace(place)}.`, 400);
 		this.lock.confirm(sessionOf(req), pin, `save secrets in ${env.name}`);
 		const answer = await this.runner.call<SaveSecretsResult>('POST', '/secrets/save', { place, changes }, 190_000);
-		for (const r of answer.results)
-			this.store.audit(
-				projectId,
-				r.saved ? 'secrets-saved' : 'secrets-not-saved',
-				`${answer.project} · ${answer.environment} · /${r.folder}: ${r.names.join(', ')}`,
-			);
+		this.store.step(() => {
+			for (const r of answer.results)
+				this.store.audit(
+					projectId,
+					r.saved ? 'secrets-saved' : 'secrets-not-saved',
+					`${answer.project} · ${answer.environment} · /${r.folder}: ${r.names.join(', ')}`,
+				);
+		});
 		return answer;
 	}
 

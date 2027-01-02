@@ -40,7 +40,7 @@ const listOf = (rows: Json[] | { items: Json[] }): Json[] => (Array.isArray(rows
  * (₹) and PayPal (other currencies) taking payments into it.
  */
 export async function ensureSelling(api: AdminApi): Promise<void> {
-	await ensureShopDetails(api, gstinFor('19', 'AAPFS'));
+	await ensureShopDetails(api);
 	await ensureSahaTextileShipping(api, run);
 	const chart = await api.ok<{ groups: unknown[] }>('GET', '/admin/accounts/chart');
 	if (!chart.groups.length) {

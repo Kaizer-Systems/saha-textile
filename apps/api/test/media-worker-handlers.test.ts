@@ -180,6 +180,9 @@ vi.mock('@saha-textile/adapters-db-mongo', () => {
 			versions = async () => ({});
 		},
 		MongoMediaWaitingWorkRepository: plain,
+		MongoDatabaseRoom: plain,
+		MongoFileImportRepository: plain,
+		MongoFileImportRowRepository: plain,
 		MongoAuditLogRepository: class {
 			append = h.audit.append;
 		},

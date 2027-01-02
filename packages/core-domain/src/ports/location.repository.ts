@@ -1,5 +1,6 @@
 import type { Location, AdminUserLocations } from '@saha-textile/contracts';
 
+import type { DetailMoment } from '../details/dated-details';
 import type { TransactionContext } from './transaction-manager.port';
 
 /** Locations and who works where (accounts brief K, L). */
@@ -44,8 +45,10 @@ export interface LocationRepository {
 	/**
 	 * Locations brief §9b (9.2, approved 7 Dec 2026): the location as it was at a moment (each save keeps a version),
 	 * so a document prints its location's details as they were the day it was issued; null when no version is that old.
+	 * Its name, address and registration are read from its dated rows: for `at`'s own day, as written down by then, or as
+	 * `when` says (a leaf of a bill book typed in later knows what was written down after its day).
 	 */
-	versionAt?(id: string, at: string): Promise<Location | null>;
+	versionAt?(id: string, at: string, when?: DetailMoment): Promise<Location | null>;
 }
 
 /** A location whose save changed what the website may sell; `mark` names the latest such save. */

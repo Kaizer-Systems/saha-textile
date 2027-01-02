@@ -83,7 +83,7 @@ pnpm turbo run lint typecheck test
 | `check:steps-read-inside`   | A transaction that reads or saves outside itself, with no reason written down                          |
 | `check:saves-whole`         | An operation that saves in several places, each by itself, with no reason written down                 |
 | `check:refusal-words`       | A refusal of the API, or a request check, said as an English sentence, or with no words for its screen |
-| `check:date-boxes`          | A browser date, month or time box, which takes typing, in the admin, the shop or the Release Console   |
+| `check:date-boxes`          | A browser date, month or time box, which takes typing; a form's box that only its template greys       |
 | `check:day-rules`           | A day a writing route takes, with no date rule or refusal that holds it and no reason written down     |
 | `check:adds-once`           | A route that adds something and would add it twice when Save is pressed twice                          |
 | `check:forms-carry-copy`    | A save that writes over a record and doesn't say which copy of it the form was made from               |

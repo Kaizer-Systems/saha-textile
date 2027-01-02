@@ -439,6 +439,8 @@ export const ShopDetailsModel: Model<AggregateDoc> =
 export interface SequenceDoc {
 	_id: string;
 	seq: number;
+	/** How often a save met this counter (`NumberAllocatorPort.meet`): it only has to change, and nothing reads it. */
+	met?: number;
 	opening?: {
 		series: string;
 		scope: string;
@@ -454,6 +456,7 @@ const SequenceSchema = new Schema<SequenceDoc>(
 	{
 		_id: { type: String, required: true },
 		seq: { type: Number, required: true },
+		met: Number,
 		opening: {
 			type: new Schema(
 				{

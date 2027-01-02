@@ -108,3 +108,4 @@ export * from './stock-out-note.model';
 export * from './issued-number.model';
 export * from './paper-book.model';
 export * from './once-key.model';
+export * from './file-import.model';

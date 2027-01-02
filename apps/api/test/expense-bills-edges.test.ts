@@ -120,6 +120,7 @@ function build(o: { bill?: ExpenseBill; law?: (entry: TaxRuleEntry) => TaxRuleEn
 			undoHold: vi.fn(async (): Promise<string | null> => null),
 			undoByKeys: vi.fn(async (..._undo: unknown[]): Promise<{ id: string } | null> => ({ id: 'jv_undo' })),
 			chart: async () => CHART,
+			ledgerName: async (id: string | null) => (id ? `${id} by name` : null),
 		},
 		log: { append: vi.fn(async (..._entry: unknown[]) => undefined) },
 	};

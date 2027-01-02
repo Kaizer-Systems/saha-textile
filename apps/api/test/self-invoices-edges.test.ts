@@ -47,6 +47,7 @@ function build(over: { choices?: RcmChoice[]; heldINR?: number[]; reversal?: { i
 			post: vi.fn(async (_posting: object) => ({ id: 'jv_1' })),
 			reverseByKey: vi.fn(async () => (over.reversal === undefined ? { id: 'jv_back' } : over.reversal)),
 			isSuperAdmin: async () => true,
+			ledgerName: async (id: string | null) => (id ? `${id} by name` : null),
 			chart: async () => ({
 				groups: [{ id: 'g_bank', systemKey: 'bank_accounts', roles: [], parentId: null }],
 				ledgers: [{ id: 'led_hdfc', groupId: 'g_bank', active: true, systemKey: null, roles: [] }],

@@ -3,11 +3,13 @@ import { getMongoose } from '@saha-textile/adapters-db-mongo';
 import {
 	BankLineLink,
 	DayChangeWrite,
+	EmployeeEdit,
 	EmployeeWrite,
 	JournalVoucherWrite,
 	LocationUpdate,
 	LocationWrite,
 } from '@saha-textile/contracts';
+import type { EmployeeRepository, PayrollRunRepository } from '@saha-textile/core-domain';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
@@ -15,6 +17,7 @@ import { BanksService } from '../src/banks/banks.service';
 import { ReconcileService } from '../src/banks/reconcile.service';
 import { StatementsService } from '../src/banks/statements.service';
 import { CompanyService } from '../src/company/company.service';
+import { EMPLOYEE_REPOSITORY, PAYROLL_RUN_REPOSITORY } from '../src/infra/tokens';
 import { LedgerService } from '../src/ledger/ledger.service';
 import { TdsService } from '../src/ledger/tds.service';
 import { LocationsService } from '../src/locations/locations.service';
@@ -98,6 +101,8 @@ describe.skipIf(!canRun())('the days salaries are booked and paid on', { timeout
 	});
 
 	beforeAll(async () => {
+		// What a bank account is sealed with; without it none is kept.
+		process.env.PAYROLL_PII_KEY = Buffer.alloc(32, 7).toString('base64');
 		app = await bootOn(DATABASE);
 		vi.useFakeTimers({ toFake: ['Date'] });
 		clock('2027-01-01');
@@ -305,5 +310,60 @@ describe.skipIf(!canRun())('the days salaries are booked and paid on', { timeout
 			const [done] = (await reconcile.view(id, { ...period, tab: 'accepted' })).items;
 			expect(done?.match).toMatchObject({ voucherIds });
 		}
+	});
+
+	it('keeps on a payslip what was paid: once by two at the same moment, not at all when it stops, and not what is saved after it', async () => {
+		const edit = async (over: object) => {
+			const asha = await app.get<EmployeeRepository>(EMPLOYEE_REPOSITORY, { strict: false }).get(ids.asha);
+			return payroll().updateEmployee(ids.asha, EmployeeEdit.parse({ ...asha, ...over }), new Date(), owner);
+		};
+		const kept = async (month: string) =>
+			(await run(month)).rows.find(({ employeeId }) => employeeId === ids.asha)?.onPayslip;
+		await edit({ designation: 'Sales associate', bankAccount: '50100012345678', ifsc: 'HDFC0000123' });
+		clock('2027-05-03');
+		await present('2027-04', 30);
+		await attendance().lock(owner, '2027-04');
+		await payroll().prepare('2027-04');
+		await publish('2027-04');
+		const approved = await kept('2027-04');
+		expect(approved).toMatchObject({
+			designation: 'Sales associate',
+			ratesPaise: { basic: rs(20_000) },
+			workplace: 'One store',
+			leftOn: null,
+		});
+		// Another post, another name of the shop and a leaving date after the approval: the month approved keeps its own.
+		await edit({ designation: 'Store manager', leftOn: '2027-05-31' });
+		const locations = service(app, LocationsService);
+		const shop = (await locations.list(owner)).find(({ id }) => id === shops[0]);
+		await locations.update(
+			shop?.id ?? '',
+			LocationUpdate.parse({
+				...shop,
+				name: 'One store, Kolkata',
+				expectedUpdatedAt: shop?.updatedAt,
+				// Payslips of the earlier months carry it.
+				change: { kind: 'day', on: '2027-05-03' },
+			}),
+			OWNER_ID,
+		);
+
+		const write = { to: 'paid' as const, bankLedgerId: bank, paidOn: '2027-05-03' };
+		const { version } = await run('2027-04');
+		const before = [await run('2027-04'), await vouchers()];
+		const runs = app.get<PayrollRunRepository>(PAYROLL_RUN_REPOSITORY, { strict: false });
+		vi.spyOn(runs, 'save').mockRejectedValueOnce(new Error('the server stopped'));
+		await expect(payroll().step('2027-04', { ...write, version }, owner)).rejects.toThrow('the server stopped');
+		expect([await run('2027-04'), await vouchers()]).toEqual(before);
+
+		const ended = await raceAtOnce(2, () => payroll().step('2027-04', { ...write, version }, owner));
+		expect(ended.filter((one) => one.ok)).toHaveLength(1);
+		const paid = { ...approved, paidTo: { account: 'XXXXXXXXXX5678', ifsc: 'HDFC0000123' } };
+		expect(await kept('2027-04')).toEqual(paid);
+
+		await edit({ bankAccount: '30200099994821', ifsc: 'SBIN0000001' });
+		expect(await kept('2027-04')).toEqual(paid);
+		const slip = await service(app, PayrollReturnsService).payslip('2027-04', ids.asha);
+		expect(slip).toMatchObject({ paidTo: { bank: 'HDFC Bank', last4: '5678' }, location: 'One store' });
 	});
 });

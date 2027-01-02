@@ -1,4 +1,9 @@
 export * from './days/days';
+export * from './details/dated-details';
+export * from './details/former-names';
+export * from './details/names-over-time';
+export * from './details/party-details';
+export * from './details/shop-sources';
 export * from './auth/index';
 export * from './ports/index';
 export * from './pricing/index';
@@ -47,3 +52,4 @@ export * from './gov-corrections/index';
 export * from './sign-ins/index';
 export * from './balances/index';
 export * from './date-rules/index';
+export * from './file-imports/index';

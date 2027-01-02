@@ -3,7 +3,7 @@ title: Tax rule sets
 description: "Legal values kept as dated rule data: what a rule set and an entry are, the rule sets that ship, how an entry is looked up by a document's own date, how a law change becomes a data change, and the guard that keeps law values out of code."
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 search_keywords: tax rule set rule data law values dated entries from to source CA review RS-RCM RS-TDS RS-LIMITS RS-TDS-CHALLANS RS-TDS-FORMS RS-TDS-DUE RS-DUE RS-GST RS-HSN-RATES RS-STOCK RS-CARO RS-PARTNERS RS-YEARS RS-LABOUR RS-DOC-FIELDS RS-GSTR1-DOCS RS-GST-RETURNS RS-CASH-EXCEPTIONS RS-MSME entry in force testedOn time of supply invoice date scope kind deductor State overlap rule entry reference impact law change check law-values allowlist
 source_of_truth:
     - packages/contracts/src/accounts-templates.ts
@@ -200,7 +200,7 @@ The library ships these rule sets as starter templates (`starterTemplates` in `p
 | `RS-PARTNERS`        | Partners’ interest and remuneration    | partnership and LLP                    | Year close’s sharing, Settings › Company                                                                      |
 | `RS-MSME`            | Paying small suppliers in time         | every kind                             | Suppliers' bills, the worklist, Unpaid to small suppliers                                                     |
 | `RS-YEARS`           | Law years and dates                    | every kind                             | GST's financial year, document numbering, the company's books year, TDS's year, quarters and correction limit |
-| `RS-LABOUR`          | Labour law values                      | every kind                             | Kept as data; see Limitations                                                                                 |
+| `RS-LABOUR`          | Labour law values                      | every kind                             | Payroll's pension share, the working age in the date rules; the rest is kept as data, see Limitations         |
 | `RS-DOC-FIELDS`      | Document lines                         | every kind                             | Document formats and prints                                                                                   |
 | `RS-GSTR1-DOCS`      | GSTR-1 documents issued                | every kind                             | GSTR-1's table of documents issued                                                                            |
 | `RS-GST-RETURNS`     | GST return rules                       | every kind                             | GSTR-3B's tables 4(B) and 4(D), the input credit check, the return a self-invoice's tax counts in             |
@@ -356,6 +356,8 @@ The remuneration allowed is the higher of the least amount and the first share, 
 
 `RS-DOC-FIELDS` says which seller lines a GST document prints: `seller_legal_name`, `seller_address`, `seller_state` and `seller_gstin` are `locked` (the format builder cannot untick them) and `seller_pan` is `ticked` (on in the starter format).
 
+`former_name` (version 2) has the company's former name printed beside the new one, for private limited and one person companies: `papers` names the papers that carry it, `count` for how long after the change (two years, Companies Act s.12(3)). The GST documents and Form 16 are not among its papers. See [When a detail changes](../admin/detail-changes.md#which-detail-a-paper-reads).
+
 `RS-GSTR1-DOCS` has one key, `gstr1_documents_issued`, with an entry per numbered paper: `code` is the paper's document type and `tableRow` the row of GSTR-1's documents-issued table it is listed in. A paper with no entry is not listed.
 
 ### RS-GST-RETURNS: GST return rules
@@ -428,10 +430,10 @@ A published version does nothing until it is installed. A release installs a new
 
 An area reports its documents by registering a `RuleUseSource` and keeping a `RuleEntryRef` on each document: the set's code, the version, the entry's position in that version, and its key, code and first day (`ruleRef`).
 
-| Rule set    | Reported by                                                                                                                                                 | Documents                                                                                                                                                                                                                                                                  |
-| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `RS-TDS`    | `tdsRuleUseSource` (`apps/api/src/ledger/tds-rule-uses.ts`), registered by the TDS service in the API and by `releaseRuleUseSources()` for the release step | Every TDS deduction that stands, as the payment it was made on, with the entry it kept (`rule`). A deduction that kept none is read against the installed version's entry for its key, code and day in the company's deductor class; one a challan has paid counts as kept |
-| `RS-LABOUR` | `labourRuleUseSource` (`apps/api/src/payroll/pension-law.ts`), registered by the payroll rules service and by `releaseRuleUseSources()`                     | Every payroll that has left draft, by its month's last day, with each value of the pension scheme in the installed version: both ages and how the month of the birthday is worked. Its shares are kept as issued; a draft is worked out again before it is approved        |
+| Rule set    | Reported by                                                                                                                                                 | Documents                                                                                                                                                                                                                                                                                                     |
+| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `RS-TDS`    | `tdsRuleUseSource` (`apps/api/src/ledger/tds-rule-uses.ts`), registered by the TDS service in the API and by `releaseRuleUseSources()` for the release step | Every TDS deduction that stands, as the payment, the set-off or the year's close it was made with, with the entry it kept (`rule`). A deduction that kept none is read against the installed version's entry for its key, code and day in the company's deductor class; one a challan has paid counts as kept |
+| `RS-LABOUR` | `labourRuleUseSource` (`apps/api/src/payroll/pension-law.ts`), registered by the payroll rules service and by `releaseRuleUseSources()`                     | Every payroll that has left draft, by its month's last day, with each value of the pension scheme in the installed version: both ages and how the month of the birthday is worked. Its shares are kept as issued; a draft is worked out again before it is approved                                           |
 
 A source names the sets it reports in full (`sets`). A release installs a newer version that changes days already past only for a set a source names, so a set is named only when every area that records a figure from it reports through a source.
 

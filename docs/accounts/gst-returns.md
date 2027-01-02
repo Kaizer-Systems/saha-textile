@@ -3,7 +3,7 @@ title: GST returns
 description: How each GSTIN's returns are prepared from the books, approved, filed and locked, for monthly, quarterly (QRMP), composition and input service distributor registrations.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 search_keywords: gst returns gstr-1 gstr-3b gstr-2b gstr-9 iff pmt-06 qrmp quarterly composition cmp-08 gstr-4 bill of supply isd input service distributor gstr-6 gstr-6a due dates set-off challan cash ledger lock arn rule 37 rule 37a tds table 4b 4d reclaim amendment b2ba cdnra ims give back opening credit first gstr-3b table 5 exempt nil non-gst negative liability branch invoice location gstin
 source_of_truth:
     - packages/contracts/src/gst-returns.ts
@@ -24,7 +24,7 @@ The software makes the portal's JSON file; filing itself happens on the portal.
 One registration covers every place of business in its State. A location linked to a registration (Settings ›
 Locations) is that registration's. A location with no link falls under the home registration when it is in that
 registration's State, and under none otherwise. The home registration is the principal place of business: the
-registration whose GSTIN is on Settings › Shop details, the one invoices and printed documents name for a
+registration Settings › Shop details names, the one invoices and printed documents name for a
 location with no registration of its own. The rule is `registrationOfLocation` in `location-gstin.ts`; in the API,
 `GstLocations` holds it: `under(registrationId)` gives a GSTIN's locations to every return, and
 `registrationOf(locationId)` is the one resolver for which registration a location's business falls under. A store

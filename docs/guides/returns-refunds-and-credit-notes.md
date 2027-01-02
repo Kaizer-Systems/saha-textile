@@ -3,7 +3,7 @@ title: Returns, refunds and credit notes
 description: Take goods back on a delivered order, issue the credit note, give the money back the way it was paid, lower a price after the sale, and cancel an order with its refund.
 status: implemented
 audience: [beginner, operator]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 search_keywords: return goods back start a return return window check each piece back to stock damaged write off credit note issue refund now refund voucher price adjustment cancel order cancel and refund money held give back debit note reverse refund wallet bank transfer parcel came back commercial credit note late after deadline
 source_of_truth:
     - apps/admin/src/app/features/order/details/order-returns.html
@@ -105,7 +105,7 @@ Only one person edits a draft at a time. Anyone else sees a banner naming who ho
 A person who may give money back finishes the return.
 
 1. On the issued credit note, press **Refund ₹… now**. The button shows only while something can go back: a credit note first lowers what the buyer still owes on the order, and only money received above that is given back.
-2. The pop-up lists every payment of the order with what it **Paid** and what goes **Back**. Each goes back its own way: a gateway payment through the gateway, a card payment to the card machine, UPI from a bank account, cash from a cash ledger. Press **Change** on a row to send it by bank transfer, in cash, or to the buyer's shop wallet at the buyer's request. For a payment by hand, choose the ledger it is **Paid from** and type the reference.
+2. The pop-up lists every payment of the order with what it **Paid** and what goes **Back**. Each goes back its own way: a gateway payment through the gateway, a card payment to the card machine, UPI from a bank account, cash from a cash ledger. Press **Change** on a row to send it by bank transfer, in cash, or to the buyer's shop wallet at the buyer's request. For a payment by hand, choose the ledger it is **Paid from** and type the reference. Cash leaves only a cash box at a location you work at.
 3. Read **What this changes** and confirm.
 
 The return moves to **Refunded**. A payment made by PayPal, or from the wallet, always goes back to the buyer's shop wallet.
@@ -215,6 +215,7 @@ Both ways of undoing take the pieces out of the place the note put them back at.
 | "This order was paid by PayPal or from the wallet, so its refund goes to the customer's wallet."                          | PayPal and wallet money returns to the wallet.                                                                                    | Refund to the wallet.                                                                                      |
 | "Rupee money goes to the wallet only when the buyer asked: choose how they asked and type their words."                   | A rupee payment goes to the wallet only at the buyer's request.                                                                   | Fill in **How the buyer asked** and **Their words**, or choose another way.                                |
 | "Only a business buyer has an account to keep this on; give it back the way it was paid."                                 | "Kept on the customer account" is for a business.                                                                                 | Choose another way.                                                                                        |
+| "There is no cash box at your location yet. …"                                                                            | Cash is given back only from a cash box where you work.                                                                           | Choose another way, or ask a person who works at the box's location.                                       |
 | "Choose a cash or bank ledger to pay from."                                                                               | A refund by hand names where the money leaves from.                                                                               | Choose the ledger under **Paid from**.                                                                     |
 | "The gateway isn't answering; try again, it can't refund twice."                                                          | The gateway did not respond.                                                                                                      | Try again later.                                                                                           |
 | "The gateway refused the refund (…)."                                                                                     | The gateway turned the refund down.                                                                                               | Pay it by bank transfer.                                                                                   |

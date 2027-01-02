@@ -1,6 +1,6 @@
 import type { CountryUse, GeoCountry, ListedCountry, PhoneNumber } from '@saha-textile/contracts';
 
-import type { CountryUseRepository, NotOfferedCountry, PhoneCodePort, PhoneNumbersPort } from '../ports/index';
+import type { CountryUseRepository, NotOfferedCountry, PhoneCodePort, PhoneCountryPort } from '../ports/index';
 import { countryAbroad } from '../shipping/abroad';
 
 /**
@@ -23,7 +23,7 @@ const digitsOf = (mobile: string): string => mobile.replace(/\D/g, '');
 export function countryNotOfferedOf(
 	mobile: string,
 	listed: readonly NotOfferedCountry[],
-	phones: PhoneNumbersPort,
+	phones: PhoneCountryPort & PhoneCodePort,
 ): NotOfferedCountry | null {
 	if (!mobile.trim().startsWith('+')) return null;
 	const digits = digitsOf(mobile);
@@ -93,7 +93,7 @@ export function addressCountriesNotOffered(
 	address: AddressCountries,
 	kept: AddressCountries | null,
 	listed: readonly NotOfferedCountry[],
-	phones: PhoneNumbersPort,
+	phones: PhoneCountryPort & PhoneCodePort,
 ): AddressCountryRefusal[] {
 	const refusals: AddressCountryRefusal[] = [];
 	const country = listed.find((row) => isIn(address, row));
@@ -131,7 +131,7 @@ export function changedCopies(
 export async function countryUse(
 	listed: readonly NotOfferedCountry[],
 	records: CountryUseRepository,
-	phones: PhoneNumbersPort,
+	phones: PhoneCountryPort & PhoneCodePort,
 ): Promise<{ of(code: string): CountryUse; all: CountryUse }> {
 	const accounts = new Map<string, number>();
 	const saved = await records.inRecords(listed);

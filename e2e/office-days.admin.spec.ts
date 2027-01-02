@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 
 import { addDays, addMonths } from '../packages/core-domain/src/days/days';
 
-import { AdminApi, ensureShopDetails, gstinFor, type Json } from './business-setup';
+import { AdminApi, ensureShopDetails, type Json } from './business-setup';
 import { calendar, dayCell, dayInWords, indianDay, openCalendar, pickDay, tamper, turnTo } from './date-box';
 import { ADMIN, ADMIN_STATE } from './support';
 
@@ -229,7 +229,7 @@ test.describe('The days of cards, seasons and payroll rules', () => {
 
 	test('a script can’t declare tax for a year far ahead, nor for one long over', async ({ page }) => {
 		const api = new AdminApi(page.request);
-		await ensureShopDetails(api, gstinFor('19', 'AAPFS'));
+		await ensureShopDetails(api);
 		const [place] = listOf(await api.ok<Json[]>('GET', '/admin/locations'));
 		const people = async () => listOf(await api.ok<Json[]>('GET', '/admin/payroll/employees')).length;
 		const before = await people();

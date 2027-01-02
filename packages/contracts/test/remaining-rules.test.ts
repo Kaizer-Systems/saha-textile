@@ -120,6 +120,7 @@ describe('products, posts and the shop’s own details', () => {
 		);
 		expect(shopPan({ gstin: '19DBYPS6736R1ZZ' })).toBe('DBYPS6736R');
 		expect(shopPan({ gstin: null })).toBeNull();
+		expect(shopPan({ gstin: '19DBYPS6736R1ZZ', pan: 'AAPFS4821K' })).toBe('AAPFS4821K');
 	});
 
 	it('keeps supplier text and a bill’s own HSN when they are given', () => {

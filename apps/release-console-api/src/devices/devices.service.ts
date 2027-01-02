@@ -210,7 +210,10 @@ export class DevicesService {
 		};
 	}
 
-	/** Adds this device: with its new passkey, or with none (it uses the PIN). Confirmed with the device check. */
+	/**
+	 * Adds this device: with its new passkey, or with none (it uses the PIN). Confirmed with the device check. Pressed
+	 * twice it is listed once: a passkey request works once, and a browser without a passkey is the device it just added.
+	 */
 	add(session: string, input: AddDevice): Device {
 		let passkey: NewPasskey | null = null;
 		let rpId: string | null = null;
@@ -224,24 +227,29 @@ export class DevicesService {
 				throw new ConflictException('This passkey is listed already.');
 		}
 		const { id: account } = this.lock.confirm(session, input.pin, 'add a device');
+		const mine = this.devices.get(this.lock.deviceOf(session) ?? '');
+		if (!passkey && mine?.credentialId === null && mine.name === input.name && mine.platform === input.platform)
+			return DevicesStore.view(mine, mine.id);
 		const now = new Date().toISOString();
-		const row = this.devices.insert({
-			name: input.name,
-			proof: input.proof,
-			platform: input.platform,
-			credentialId: passkey?.credentialId ?? null,
-			publicKey: passkey?.publicKey ?? null,
-			alg: passkey?.alg ?? null,
-			signCount: passkey?.signCount ?? 0,
-			transports: passkey?.transports ?? [],
-			createdAt: now,
-			lastUsedAt: now,
-			rpId,
-			account,
+		const row = this.store.step(() => {
+			this.store.audit(null, 'device-added', `${input.name} · ${input.proof}`);
+			return this.devices.insert({
+				name: input.name,
+				proof: input.proof,
+				platform: input.platform,
+				credentialId: passkey?.credentialId ?? null,
+				publicKey: passkey?.publicKey ?? null,
+				alg: passkey?.alg ?? null,
+				signCount: passkey?.signCount ?? 0,
+				transports: passkey?.transports ?? [],
+				createdAt: now,
+				lastUsedAt: now,
+				rpId,
+				account,
+			});
 		});
 		// A passkey made here proves this browser is the device; one added with the PIN only says so (review R5 F12).
 		this.lock.bind(session, row.id, passkey !== null);
-		this.store.audit(null, 'device-added', `${row.name} · ${row.proof}`);
 		void this.push.deviceAdded(row);
 		return DevicesStore.view(row, row.id);
 	}
@@ -312,8 +320,10 @@ export class DevicesService {
 				signCount: d.signCount,
 			}),
 		);
-		this.devices.counted(d.id, signCount);
-		this.devices.touch(d.id, 'approved a change on another device');
+		this.store.step(() => {
+			this.devices.counted(d.id, signCount);
+			this.devices.touch(d.id, 'approved a change on another device');
+		});
 		return this.lock.grantCheck(session);
 	}
 
@@ -322,10 +332,12 @@ export class DevicesService {
 		const d = this.devices.get(id);
 		if (!d) throw new NotFoundException('No such device.');
 		this.lock.confirm(session, pin, `remove the device ${d.name}`);
-		this.devices.remove(id);
-		this.push.forget(id);
+		this.store.step(() => {
+			this.devices.remove(id);
+			this.push.forget(id);
+			this.store.audit(null, 'device-removed', `${d.name} · its passkey, sessions and push ended`);
+		});
 		this.lock.endDevice(id);
-		this.store.audit(null, 'device-removed', `${d.name} · its passkey, sessions and push ended`);
 	}
 
 	/**
@@ -337,13 +349,15 @@ export class DevicesService {
 		const d = this.devices.get(id);
 		if (!d || d.account !== this.person(session).id) throw new NotFoundException('No such device of yours.');
 		this.lock.confirm(session, pin, `say this browser is ${d.name}`);
+		this.store.step(() => {
+			this.devices.touch(id, null);
+			this.store.audit(
+				null,
+				'device-seen',
+				`A browser signed in with the PIN says it is ${d.name} (not proven by its passkey)`,
+			);
+		});
 		this.lock.bind(session, id);
-		this.devices.touch(id, null);
-		this.store.audit(
-			null,
-			'device-seen',
-			`A browser signed in with the PIN says it is ${d.name} (not proven by its passkey)`,
-		);
 	}
 
 	/**
@@ -387,9 +401,11 @@ export class DevicesService {
 			this.store.audit(null, 'unlock-failed', `A passkey sign-in on ${d.name} was refused`, whoOf(person));
 			throw new UnauthorizedException((err as Error).message);
 		}
-		this.devices.signedIn(d.id, signCount);
-		const session = this.lock.open('passkey', d.id, person.id);
-		this.store.audit(null, 'unlock', `Signed in with the passkey of ${d.name}`, whoOf(person));
+		const session = this.store.step(() => {
+			this.devices.signedIn(d.id, signCount);
+			this.store.audit(null, 'unlock', `Signed in with the passkey of ${d.name}`, whoOf(person));
+			return this.lock.open('passkey', d.id, person.id);
+		});
 		return { session, account: person.id, device: d.id, named: person.name !== '' };
 	}
 

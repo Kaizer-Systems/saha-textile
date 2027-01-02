@@ -504,8 +504,13 @@ export class PurchaseOrdersService {
 	 * vendor invoice template stays only for a server without document formats.
 	 */
 	async pdf(id: string): Promise<{ fileName: string; data: Uint8Array }> {
-		if (!this.renderer) throw refuse('pdf_unavailable', 'PDFs cannot be made on this server yet.');
 		const order = await this.load(id);
+		// Ticked to go out again when the supplier's details changed: the file shows what the next sending says.
+		return this.file(order.sendNewDetails ? { ...order, supplierOnPaper: null } : order);
+	}
+
+	private async file(order: PurchaseOrder): Promise<{ fileName: string; data: Uint8Array }> {
+		if (!this.renderer) throw refuse('pdf_unavailable', 'PDFs cannot be made on this server yet.');
 		const supplier = await this.suppliers.findById(order.supplierId);
 		const fileName = `${order.number.replace(/\//g, '-')}.pdf`;
 		if (this.formats) {
@@ -564,10 +569,15 @@ export class PurchaseOrdersService {
 			order.shopSnapshot = shopOnDocument(await this.support.shopDetails(), brand.shopName);
 		}
 		// C-04: the supplier as the order goes to them, kept the same way: a re-send and every later print show it.
-		// Copied value: kept as issued on purpose (never refreshed from the supplier record).
-		if (!order.supplierOnPaper) {
+		// Copied value: kept as issued on purpose (never refreshed from the supplier record). Ticked to go out again when
+		// their details changed, it takes the ones of today; a draft left out then already keeps the ones from before.
+		if (!order.supplierOnPaper || order.sendNewDetails) {
 			const supplier = await this.suppliers.findById(order.supplierId);
-			if (supplier) order.supplierOnPaper = supplierOnPaper(supplier, 'atIssue');
+			if (supplier) {
+				order.supplierOnPaper = supplierOnPaper(supplier, 'atIssue');
+				if (order.sendNewDetails) order.supplierName = supplier.legalName;
+			}
+			if (order.sendNewDetails) order.sendNewDetails = false;
 		}
 		const mail = body.via === 'email' ? await this.readyMail(order, body, actor) : null;
 		const now = new Date().toISOString();
@@ -618,7 +628,7 @@ export class PurchaseOrdersService {
 			throw refuse('mailbox_required', 'Pick the mailbox to send from.', 'mailboxId');
 		if (body.to.length === 0) throw refuse('recipient_required', "Add the supplier's email address.", 'to');
 		if (!actor) throw refuse('mail_needs_sign_in', 'Sign in again to send mail.');
-		const file = await this.pdf(order.id);
+		const file = await this.file(order);
 		const { item, drop } = await inbox.readyMail(actor, body.mailboxId, {
 			from: body.from,
 			to: body.to,

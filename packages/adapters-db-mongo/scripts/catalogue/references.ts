@@ -72,6 +72,7 @@ export const FIELD_LINKS: Readonly<Record<string, FieldLink>> = {
 	'emailVerificationTokens.userId': customers,
 	'expenseClaims.staffUserId': staff,
 	'feeInvoices.methodRowId': { to: ['paymentMethods'] },
+	'fileImportRows.importId': { to: ['fileImports'] },
 	'giftCardDesigns.occasionId': { to: ['giftCardOccasions'] },
 	'locationVersions.locationId': { to: ['locations'] },
 	'giftCardEntries.cardId': { to: ['giftCards'] },

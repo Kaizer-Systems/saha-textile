@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { HttpException } from '@nestjs/common';
+import { LibphonenumberPhoneCodes } from '@saha-textile/adapters-geo';
 import {
 	AdminUserModel,
 	AuthRateLimitModel,
@@ -84,6 +85,7 @@ const authCopy = (seen: Seen) =>
 		{} as never,
 		{} as never,
 		{} as never,
+		new LibphonenumberPhoneCodes(),
 		seen.audit as never,
 	);
 

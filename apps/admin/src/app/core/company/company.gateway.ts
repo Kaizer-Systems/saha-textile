@@ -9,8 +9,10 @@ import type {
 	AssetFirstMonthChoice,
 	AssetFirstMonthWrite,
 	BooksStartState,
+	CompanyNamesOverTime,
 	CompanyProfile,
 	CompanyProfileWrite,
+	DetailChange,
 	FeatureKey,
 	FeatureRow,
 	FeatureSwitches,
@@ -28,6 +30,7 @@ import type { Observable } from 'rxjs';
 /** Query keys: a save refreshes every screen that shows what it changed. */
 export const COMPANY_KEYS = {
 	profile: ['company', 'profile'] as const,
+	names: ['company', 'profile', 'names'] as const,
 	registrations: ['company', 'registrations'] as const,
 	registrationChecks: (asked: RegistrationChecksQuery | null) => ['company', 'registration-checks', asked] as const,
 	features: ['company', 'features'] as const,
@@ -47,12 +50,31 @@ export class CompanyGateway {
 	profile(): Observable<CompanyProfile> {
 		return this.http.get<CompanyProfile>(this.api(''));
 	}
-	saveProfile(profile: CompanyProfileWrite, expectedUpdatedAt: string | null): Observable<CompanyProfile> {
-		return this.http.put<CompanyProfile>(this.api(''), { profile, expectedUpdatedAt }, QUIET);
+	/** `change`: what kind of change a new name or PAN is, once papers carry the old one. */
+	saveProfile(
+		profile: CompanyProfileWrite,
+		expectedUpdatedAt: string | null,
+		change: DetailChange | null = null,
+	): Observable<CompanyProfile> {
+		const body = { profile, expectedUpdatedAt, ...(change ? { change } : {}) };
+		return this.http.put<CompanyProfile>(this.api(''), body, QUIET);
+	}
+	/** The earlier names, and one that holds from a day to come. */
+	names(): Observable<CompanyNamesOverTime> {
+		return this.http.get<CompanyNamesOverTime>(this.api('/names'));
+	}
+	undoNames(rowId: string, expectedUpdatedAt: string | null): Observable<CompanyProfile> {
+		const path = `/names/${encodeURIComponent(rowId)}/undo`;
+		return this.http.post<CompanyProfile>(this.api(path), { expectedUpdatedAt }, QUIET);
 	}
 	/** The first save, which sets up the books from the templates the kind unlocks: both in one step, or neither. */
-	saveWithBooks(profile: CompanyProfileWrite, expectedUpdatedAt: string | null): Observable<CompanyProfile> {
-		return this.http.put<CompanyProfile>(this.api('/with-books'), { profile, expectedUpdatedAt }, QUIET);
+	saveWithBooks(
+		profile: CompanyProfileWrite,
+		expectedUpdatedAt: string | null,
+		change: DetailChange | null = null,
+	): Observable<CompanyProfile> {
+		const body = { profile, expectedUpdatedAt, ...(change ? { change } : {}) };
+		return this.http.put<CompanyProfile>(this.api('/with-books'), body, QUIET);
 	}
 	/** The day the books start: as set, or the one the books themselves give, and whether a person confirmed it. */
 	booksStart(): Observable<BooksStartState> {

@@ -348,10 +348,12 @@
 			"bookOn": "free: offered"
 		},
 		"POST /admin/locations": {
-			"biometricColumns.day": "free: column"
+			"biometricColumns.day": "free: column",
+			"change.on": "free: unused"
 		},
 		"PUT /admin/locations/:id": {
-			"biometricColumns.day": "free: column"
+			"biometricColumns.day": "free: column",
+			"change.on": "location.detailsFrom"
 		},
 		"PUT /ops/watch/:watcher": {
 			"views[].since": "free: reported"
@@ -585,7 +587,8 @@
 			"dateOfBirth": "employee.dateOfBirth",
 			"taxDeclarations[].year": "employee.taxYear",
 			"taxDeclarations[].chosenOn": "employee.regimeChosenOn",
-			"openingLeave[].asOf": "employee.leaveAsOf"
+			"openingLeave[].asOf": "employee.leaveAsOf",
+			"change.on": "employee.detailsFrom"
 		},
 		"POST /admin/payroll/bonus/:year/pay": {
 			":year": "refused: bonus_nothing",
@@ -763,14 +766,16 @@
 			"profile.deedFrom": "company.deedFrom",
 			"profile.earlierDeeds[].from": "refused: deed_dates_out_of_order",
 			"profile.earlierDeeds[].to": "refused: deed_dates_out_of_order",
-			"profile.directors[].since": "company.directorSince"
+			"profile.directors[].since": "company.directorSince",
+			"change.on": "company.detailsFrom"
 		},
 		"PUT /admin/company/with-books": {
 			"profile.booksStartOn": "company.booksStartOn",
 			"profile.deedFrom": "company.deedFrom",
 			"profile.earlierDeeds[].from": "refused: deed_dates_out_of_order",
 			"profile.earlierDeeds[].to": "refused: deed_dates_out_of_order",
-			"profile.directors[].since": "company.directorSince"
+			"profile.directors[].since": "company.directorSince",
+			"change.on": "company.detailsFrom"
 		},
 		"PUT /admin/company/books-start": {
 			"booksStartOn": "company.booksStartOn"
@@ -915,11 +920,29 @@
 		},
 		"POST /admin/company/registrations": {
 			"terms.from": "gstRegistration.from",
-			"lut.validTill": "gstRegistration.lutValidTill"
+			"lut.validTill": "gstRegistration.lutValidTill",
+			"change.on": "free: unused"
+		},
+		"POST /admin/businesses": {
+			"change.on": "free: unused",
+			"setOff.signedOn": "businessAgreement.signedOn",
+			"setOff.validUntil": "businessAgreement.validUntil"
+		},
+		"POST /admin/suppliers": {
+			"change.on": "free: unused"
+		},
+		"PUT /admin/businesses/:id": {
+			"change.on": "business.detailsFrom",
+			"setOff.signedOn": "businessAgreement.signedOn",
+			"setOff.validUntil": "businessAgreement.validUntil"
+		},
+		"PUT /admin/suppliers/:id": {
+			"change.on": "business.detailsFrom"
 		},
 		"PUT /admin/company/registrations/:id": {
 			"terms.from": "gstRegistration.from",
-			"lut.validTill": "gstRegistration.lutValidTill"
+			"lut.validTill": "gstRegistration.lutValidTill",
+			"change.on": "company.detailsFrom"
 		},
 		"POST /admin/payments/routing": {
 			"paysInto.ccavenue[].from": "gatewayBank.from",

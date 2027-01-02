@@ -191,6 +191,9 @@ const env = {
 	CORS_ALLOWED_ORIGINS: corsOrigins(process.env.CORS_ALLOWED_ORIGINS),
 	OTP_LOCAL_FIXED_CODE: process.env.OTP_LOCAL_FIXED_CODE || '123456',
 	NOTIFICATION_PROVIDER: 'console',
+	// The settings file's key adds mail to the shop's real Inbox: no run ever gets it. The simulator brings its own.
+	GOOGLE_CONTACT_MAIL_KEY: '',
+	CONTACT_MAIL_ADDRESS: '',
 	// Every browser in the run shares one address, so the per-address limit would refuse real
 	// test traffic. Each limited action keeps its own budget, and those are what the tests hit.
 	RATE_LIMIT_MAX: '100000',

@@ -333,7 +333,7 @@ describe.skipIf(!canRun())('what one press changes on an order is one step', { t
 		});
 	});
 
-	it('an order staff make saves the address typed for it, with who added it, in the same step', async () => {
+	it('an order staff make saves the address typed for it once, with who added it, in the same step', async () => {
 		const typed = {
 			fullName: 'Priya Sharma',
 			line1: '22 Lake Road',
@@ -369,8 +369,18 @@ describe.skipIf(!canRun())('what one press changes on an order is one step', { t
 
 		expect(await book()).toMatchObject([{ label: 'Lake Road', line1: '22 Lake Road', isDefault: false }]);
 		expect(line).toMatchObject({ actorUserId: OWNER_ID, entityId: 'cus_1' });
+		expect(await book()).toHaveLength(1);
 		// The same press again finds the order made, and the customer has the address once.
 		expect((await create()).id).toBe(done.id);
+		expect(await book()).toHaveLength(1);
+		// Typed and ticked again for another order: it is in the book already.
+		const other = await at(AdminOrderCreateService).create(
+			{ ...asked, idempotencyKey: 'staff-order-second-0123456789abcdef' },
+			clerk,
+			{ belowCost: true, creditOverride: true, keepOpen: true },
+			NOW,
+		);
+		expect(other.id).not.toBe(done.id);
 		expect(await book()).toHaveLength(1);
 	});
 

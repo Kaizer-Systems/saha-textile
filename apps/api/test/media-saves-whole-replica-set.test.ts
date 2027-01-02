@@ -332,7 +332,7 @@ describe.skipIf(!canRun())('a save of the Media page is whole, and there once', 
 			() =>
 				library.addVersions(ACTOR, {
 					fileIds: ['med_1'],
-					versions: [{ profileKey: 'product_3x4', fill: 'white' }],
+					versions: [{ profileKey: 'square_1x1', fill: 'white' }],
 					many: false,
 				}),
 		],

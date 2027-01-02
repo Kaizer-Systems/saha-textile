@@ -459,7 +459,7 @@ describe('a reverse-charge supply (D2)', () => {
 			...{ supplierStateCode: '10', interState: true, cgstINR: 0, sgstINR: 0, igstINR: 10_800, totalINR: 70_800 },
 		});
 		expect(issued).not.toHaveProperty('supplierGstin');
-		expect(s.post.mock.calls).toMatchObject([[{ about: { party: 'Bose Estates' } }]]);
+		expect(s.post.mock.calls.map(([entry]) => entry)).toMatchObject([{ about: { party: 'Bose Estates' } }]);
 	});
 
 	it('issues it with an SI number, posts through roles, and flags one made after the 30 days', async () => {

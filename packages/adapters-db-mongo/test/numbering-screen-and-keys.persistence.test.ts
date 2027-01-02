@@ -118,13 +118,15 @@ describe.skipIf(!hasMongoEnv())('document numbering: the screen and the once-onl
 		it('leaves a series that hasn’t begun as it was, so its opening number can still be given', async () => {
 			const [fresh, opened] = [counter('fresh'), counter('opened')];
 			const opening = {
-				...{ ...opened, series: 'taxInvoice' as const, lastNumber: 0 },
+				...{ ...opened, series: 'taxInvoice' as const, lastNumber: 41 },
 				...{ note: 'from the bill book', setBy: null, setAt: '2026-12-23T06:00:00.000Z' },
 			};
 			expect((await allocator.setOpeningNumber(opening, null)).outcome).toBe('set');
 			await transactions.withTransaction((context) => allocator.meet([fresh, opened], context));
 			expect(await SequenceModel.exists({ _id: counterId(fresh) })).toBeNull();
-			expect((await allocator.stands([opened]))[0]?.opening).toMatchObject({ note: 'from the bill book' });
+			expect((await allocator.stands([opened]))[0]).toMatchObject({
+				...{ nextCount: 42, opening: { lastNumber: 41, note: 'from the bill book' } },
+			});
 			expect(
 				(await allocator.setOpeningNumber({ ...opening, ...fresh, lastNumber: 7 } as never, null)).outcome,
 			).toBe('set');

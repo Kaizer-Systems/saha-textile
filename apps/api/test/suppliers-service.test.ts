@@ -1,4 +1,4 @@
-import { gstinCheckCharacter } from '@saha-textile/contracts';
+import { gstinCheckCharacter, type Supplier } from '@saha-textile/contracts';
 import { GstinTakenError, StaleRevisionError } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -101,8 +101,9 @@ function setup(options: { hasDealings?: boolean; home?: string | null } = {}) {
 		],
 		// As the store does: a save over another revision than the one that stands is refused.
 		save: vi.fn(async (s: { id: string }, _context?: unknown, revision = 0): Promise<void> => {
-			const stands = (await repo.findById.mock.results.at(-1)?.value) as { revision?: number } | undefined;
-			if ((stands?.revision ?? 0) !== revision) throw new StaleRevisionError('supplier', s.id);
+			const read = (await repo.findById.mock.results.at(-1)?.value) as Partial<Supplier> | undefined;
+			const stands = read?.id === s.id ? (read.revision ?? 0) : 0;
+			if (stands !== revision) throw new StaleRevisionError('supplier', s.id);
 			saved.push(s);
 		}),
 		hasDealings: async () => options.hasDealings ?? false,

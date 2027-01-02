@@ -1,6 +1,7 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 
+import type { MessageWent } from '@saha-textile/contracts';
 import { Observable } from 'rxjs';
 
 import { IAdminQuestionListParams, IAdminQuestionPage } from '@data-access/interfaces/questions-answers.interface';
@@ -23,8 +24,9 @@ export class QuestionsAnswersService {
 		});
 	}
 
-	answer(questionId: string, answer: string) {
-		return this.http.post(
+	/** `emailStatus`: what became of the email to the customer; a corrected answer sends none. */
+	answer(questionId: string, answer: string): Observable<{ emailStatus: MessageWent }> {
+		return this.http.post<{ emailStatus: MessageWent }>(
 			`${environment.apiUrl}/admin/catalog/questions/${encodeURIComponent(questionId)}/answer`,
 			{ answer },
 			{ withCredentials: true },

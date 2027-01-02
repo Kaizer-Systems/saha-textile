@@ -24,6 +24,7 @@ import { giftCardBound, paidFromOf, rupeeChosen } from '@core/accounts/refund-ch
 import { refundToast } from '@core/accounts/refund-result';
 import { DateRulesGateway } from '@core/date-rules/date-rules.gateway';
 import { edocRefusal } from '@core/edocs/edoc-refusal';
+import { emailWords, WENT_WORDS } from '@core/messages/email-went';
 import { ORDER_STATUS_PILL, money, orderMoment, shippingReason } from '@core/orders/order-format';
 import { inOrderWords, orderProblem, orderRefusal, refusedAs } from '@core/orders/order-refusal';
 import { ORDERS_KEY, OrdersGateway, injectAdminOrderQuery, injectOrderMoneyQuery } from '@core/orders/orders.gateway';
@@ -51,7 +52,7 @@ import { OrderCreditReminders } from './order-credit-reminders';
 import { OrderDisputePopup, type DisputePopupMode } from './order-dispute-popup';
 import { OrderDisputes, type DisputeAction } from './order-disputes';
 import { OrderEDocPopup } from './order-edoc-popup';
-import { HISTORY_WORDS, flowHistoryLine } from './order-history-words';
+import { HISTORY_WORDS, emailWent, flowHistoryLine } from './order-history-words';
 import { INVOICE_CONFIRMED_HOW, OrderInvoiceAddressPopup } from './order-invoice-address-popup';
 import { OrderInvoicesCard } from './order-invoices';
 import { itemRows, leftOutWhy, swappedWords } from './order-line-trail';
@@ -73,6 +74,7 @@ import { OrderStockOutNotes } from './order-stock-out-notes';
 import type {
 	AdminOrderDetail,
 	DateFieldId,
+	MessageWent,
 	Order,
 	OrderAddress,
 	OrderHistoryEntry,
@@ -740,7 +742,15 @@ export class Details {
 		const by =
 			(entry.by ? this.staffNames().get(entry.by) : undefined) ??
 			(entry.byName ? firstName(entry.byName) : t(order?.channel === 'shop' ? 'ord_by_shop' : 'ord_by_system'));
-		return { at: entry.at, lead, text, comment, by, messages: entry.messages };
+		// One held back on purpose (switched off, no consent) told the customer nothing, so it is not listed.
+		const messages = entry.messages.filter((message) => message.went !== 'not_sent');
+		return { at: entry.at, lead, text, comment, by, messages };
+	}
+
+	/** "Email"; "Email: Waiting" while it is still to go; "Email: Failed" once the provider refused it. */
+	messageWords({ channel, went }: OrderHistoryEntry['messages'][number]): string {
+		const name = this.t(`ord_channel_msg_${channel}`);
+		return went === 'waiting' || went === 'failed' ? `${name}: ${this.t(WENT_WORDS[went])}` : name;
 	}
 
 	/** The order's lines named by their ids (a comma list kept in the history), in the order's own order. */
@@ -1683,17 +1693,32 @@ export class Details {
 			if (result.recorded && result.payment) {
 				// pl02: "Payment received: ₹15,800 through the INR gateway, reference 313012345678. …"
 				await this.queryClient.invalidateQueries({ queryKey: [...ORDERS_KEY] });
-				this.notifier.showSuccess(
-					this.t('ord_request_paid_detail_toast', {
-						amount: rupees(result.payment.amountINR),
-						gateway: this.requestGateway(request),
-						reference: result.payment.reference ?? '—',
-					}),
+				// "… the customer was emailed" only when the email went, as the order read again says.
+				const went = emailWent(
+					this.order()?.history ?? [],
+					({ kind, to }) => kind === 'payment' || to === 'placed',
 				);
+				if (went === 'sent')
+					this.notifier.showSuccess(
+						this.t('ord_request_paid_detail_toast', {
+							amount: rupees(result.payment.amountINR),
+							gateway: this.requestGateway(request),
+							reference: result.payment.reference ?? '—',
+						}),
+					);
+				else this.sayPaid(went);
 				return;
 			}
 			await this.refresh(result.recorded ? 'ord_request_paid_toast' : 'ord_request_not_paid');
 		});
+	}
+
+	/** The payment is recorded; of its email only what is known: waiting, refused, or nothing when none was to go. */
+	private sayPaid(went: Exclude<MessageWent, 'sent'> | null): void {
+		const paid = this.t('ord_request_paid_toast');
+		if (went === 'failed') this.notifier.showWarning(`${paid} · ${emailWords(this.transloco, went)}`);
+		else if (went === 'waiting') this.notifier.showSuccess(`${paid} · ${emailWords(this.transloco, went)}`);
+		else this.notifier.showSuccess(paid);
 	}
 
 	/** Send as SMS / Send as email (pr01, pr02): the exact message first, sent only when pressed. */

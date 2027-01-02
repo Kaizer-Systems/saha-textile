@@ -1,9 +1,10 @@
+import type { MessageOutboxStatus } from '@saha-textile/contracts';
 import type { WaitingMessage } from '@saha-textile/core-domain';
 import { Logger } from '@nestjs/common';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type JobDefinition, ScheduledJobs } from '../src/infra/cluster';
-import { WaitingMessages, type WaitingMessageOutcome } from '../src/infra/waiting-messages';
+import { sendAndTell, WaitingMessages, type WaitingMessageOutcome } from '../src/infra/waiting-messages';
 import { waitingMessagesInMemory, wholeRound } from './waiting-messages-copy';
 
 const message = (id: string, over: Partial<WaitingMessage> = {}): WaitingMessage => ({
@@ -54,6 +55,33 @@ describe('messages that follow a change', () => {
 		expect(made.rows.size).toBe(1);
 		await made.service.done('m1');
 		expect(made.rows.size).toBe(0);
+	});
+
+	describe('what became of one, for the person who pressed', () => {
+		const tell = async (answer: () => Promise<MessageOutboxStatus | null>) => {
+			await made.service.keep(message('m1'), step);
+			const went = await sendAndTell(made.service, message('m1'), answer);
+			const left = made.rows.size;
+			made.rows.clear();
+			return [went, left];
+		};
+
+		it('is said as it is, and nothing is left to send', async () => {
+			expect(await tell(async () => 'sent')).toEqual(['sent', 0]);
+			expect(await tell(async () => 'failed')).toEqual(['failed', 0]);
+			expect(await tell(async () => 'suppressed_use_disabled')).toEqual(['not_sent', 0]);
+			expect(await tell(async () => null)).toEqual(['not_sent', 0]);
+		});
+
+		it('is waiting, never failed, while another copy sends it or the round will', async () => {
+			expect(await tell(async () => 'queued')).toEqual(['waiting', 1]);
+			expect(await tell(() => Promise.reject(new Error('the database is away')))).toEqual(['waiting', 1]);
+		});
+
+		it('has failed when nobody keeps it for the round', async () => {
+			expect(await sendAndTell(null, message('m1'), async () => 'sent')).toBe('sent');
+			expect(await sendAndTell(null, message('m1'), () => Promise.reject(new Error('away')))).toBe('failed');
+		});
 	});
 
 	it('sends in its round what a stopped copy left, and says nothing when nothing was left', async () => {

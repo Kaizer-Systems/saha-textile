@@ -130,6 +130,7 @@ function build(
 	const soldOn: Array<string | undefined> = [];
 	const notices = {
 		plan: vi.fn(() => []),
+		withOutcomes: vi.fn(async ({ history }: Order) => history),
 		wait: vi.fn(async () => undefined),
 		send: vi.fn(async () => undefined),
 	};
@@ -1138,15 +1139,15 @@ describe('what the history says was sent for a split (OD11 Q4)', () => {
 			STAFF,
 			NOW,
 		);
-		expect(made.notices.plan).toHaveBeenLastCalledWith(expect.anything(), ['order_shipped'], true);
+		expect(made.notices.plan).toHaveBeenLastCalledWith(expect.anything(), ['order_shipped'], true, 'parcel:2');
 		await made.service.addParcel(
 			'ord_1',
 			{ shipped: { ...shipped(), lineIds: ['b', 'c'] }, comment: null, revision: made.stored().revision },
 			STAFF,
 			NOW,
 		);
-		expect(made.notices.plan).toHaveBeenLastCalledWith(expect.anything(), ['order_shipped'], false);
-		// Each parcel's message is written down in its own step, under the place it is sent by.
+		// Each parcel's message is written down in its own step, under the place the history names it by.
+		expect(made.notices.plan).toHaveBeenLastCalledWith(expect.anything(), ['order_shipped'], false, 'parcel:3');
 		const [, , third] = made.shipments;
 		expect(made.notices.wait).toHaveBeenLastCalledWith(
 			expect.anything(),
@@ -1157,7 +1158,12 @@ describe('what the history says was sent for a split (OD11 Q4)', () => {
 		);
 		const [first] = made.shipments;
 		await move(made.service, (first as Shipment).id, 'delivered', made.stored().revision);
-		expect(made.notices.plan).toHaveBeenLastCalledWith(expect.anything(), ['order_delivered'], true);
+		expect(made.notices.plan).toHaveBeenLastCalledWith(
+			expect.anything(),
+			['order_delivered'],
+			true,
+			`parcel:${first?.id}:delivered`,
+		);
 		const whole = build();
 		await toShipped(whole.service);
 		expect(whole.notices.plan).toHaveBeenLastCalledWith(expect.anything(), ['order_shipped'], false);

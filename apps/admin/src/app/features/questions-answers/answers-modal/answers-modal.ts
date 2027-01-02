@@ -3,7 +3,9 @@ import { FormControl, Validators, ReactiveFormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { ModalDismissReasons, NgbModal } from '@ng-bootstrap/ng-bootstrap';
+import type { MessageWent } from '@saha-textile/contracts';
 
+import { emailWords } from '@core/messages/email-went';
 import { IAdminQuestionRow } from '@data-access/interfaces/questions-answers.interface';
 import { NotificationService } from '@data-access/services/notification.service';
 import { QuestionsAnswersService } from '@data-access/services/questions-answers.service';
@@ -67,11 +69,22 @@ export class AnswersModal {
 		const answer = (this.answers.value ?? '').trim();
 		if (!this.answers.valid || !answer || !this.qna) return;
 		const first = this.qna.question.status !== 'answered';
-		this.api.answer(this.qna.question.id, answer).subscribe(() => {
+		this.api.answer(this.qna.question.id, answer).subscribe(({ emailStatus }) => {
 			this.modalService.dismissAll();
-			this.notifications.showSuccess(this.transloco.translate(first ? 'question_answered' : 'answer_updated'));
+			if (first) this.sayAnswered(emailStatus);
+			else this.notifications.showSuccess(this.transloco.translate('answer_updated'));
 			this.answered.emit();
 		});
+	}
+
+	/** A first answer emails the customer: "emailed" only when it went. The answer is published either way. */
+	private sayAnswered(emailStatus: MessageWent): void {
+		const title = this.transloco.translate('question_status_answered');
+		if (emailStatus === 'sent') this.notifications.showSuccess(this.transloco.translate('question_answered'));
+		else if (emailStatus === 'not_sent') this.notifications.showSuccess(title);
+		else if (emailStatus === 'waiting')
+			this.notifications.showSuccess(emailWords(this.transloco, emailStatus), { title });
+		else this.notifications.showWarning(emailWords(this.transloco, emailStatus), { title });
 	}
 
 	ngOnDestroy() {

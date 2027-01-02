@@ -153,7 +153,9 @@ const setup = ({
 		holds: vi.fn(async () => []),
 	};
 	const noticeService = {
-		plan: vi.fn((_o: unknown, templates: readonly string[]) => templates.map((template) => ({ template }))),
+		plan: vi.fn((_o: unknown, templates: readonly string[], _earlierParcel: boolean, place: string) =>
+			templates.map((template) => ({ template, place })),
+		),
 		wait: vi.fn(async (...args: unknown[]) => void calls.push(['wait', ...args])),
 		send: vi.fn(async (...args: unknown[]) => void calls.push(['send', ...args])),
 	};
@@ -252,7 +254,7 @@ describe('paying a link with the wallet ticked (delivery charges brief Q7)', () 
 		expect(calls[2]?.slice(1, 3)).toEqual([7, { id: null, name: 'System' }]);
 		expect(calls[2]?.[5]).toEqual({
 			kind: 'payment',
-			messages: [{ template: 'payment_receipt' }],
+			messages: [{ template: 'payment_receipt', place: 'pay_9' }],
 			detail: { method: 'wallet', amountINR: 150, request: 'ST-2611-482190/Q1' },
 		});
 		// The receipt is written down in the payment's own step, so a stop after it loses no receipt.

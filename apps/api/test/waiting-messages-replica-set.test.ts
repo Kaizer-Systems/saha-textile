@@ -4,6 +4,7 @@ import {
 	getMongoose,
 	MessageOutboxModel,
 	MongoAdminOrderRepository,
+	MongoMessageOutboxRepository,
 	MongoOrderPaymentRepository,
 	MongoPaymentAttemptRepository,
 	MongoRefundVoucherRepository,
@@ -12,7 +13,7 @@ import {
 	OrderModel,
 	WaitingMessageModel,
 } from '@saha-textile/adapters-db-mongo';
-import { Order } from '@saha-textile/contracts';
+import { Order, OrderHistoryEntry } from '@saha-textile/contracts';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
@@ -43,6 +44,8 @@ function copy(options: Parameters<typeof messagesOfACopy>[1] = {}) {
 		notifications,
 		{ media: { shopOrigin: 'https://shop.example' } } as never,
 		waiting,
+		null,
+		new MongoMessageOutboxRepository(),
 	);
 	new LateOrderNotices(
 		waiting,
@@ -95,6 +98,17 @@ async function placed(by = copy(), stop = false): Promise<Order> {
 }
 
 const waits = () => WaitingMessageModel.countDocuments({});
+/** What the order page says became of the confirmation, whichever copy is asked. */
+const shown = async (order: Order) => {
+	const { notices } = copy();
+	const entry = OrderHistoryEntry.parse({
+		at,
+		kind: 'created',
+		messages: notices.plan(order, ['order_confirmed'], false, '1'),
+	});
+	const [told] = await notices.withOutcomes({ id: order.id, history: [entry] });
+	return told?.messages.map(({ channel, went }) => [channel, went]);
+};
 /** The time the stopped copy holds its messages passes. */
 const holdsLapse = () =>
 	WaitingMessageModel.updateMany({}, { $set: { heldUntil: new Date(Date.now() - 1_000) } }).exec();
@@ -127,9 +141,15 @@ describe.runIf(hasMongoEnv())('a message that follows a change (rs0)', () => {
 
 	it('is sent at once by the copy that made the change, and is off the list', async () => {
 		const first = copy();
-		await first.notices.send(await placed(first), ['order_confirmed']);
+		const order = await placed(first);
+		expect(await shown(order)).toEqual([['email', 'waiting']]);
+		await first.notices.send(order, ['order_confirmed']);
 		expect(asked.map(({ template, to }) => [template, to])).toEqual([['order_confirmed', 'rina@example.test']]);
 		expect(await waits()).toBe(0);
+		expect(await shown(order)).toEqual([['email', 'sent']]);
+		// A delivery report that says it never arrived shows as well.
+		await MessageOutboxModel.updateOne({}, { $set: { status: 'undelivered' } }).exec();
+		expect(await shown(order)).toEqual([['email', 'failed']]);
 	});
 
 	it('is sent once by the copies left when that one stopped, with the same words', async () => {
@@ -162,31 +182,35 @@ describe.runIf(hasMongoEnv())('a message that follows a change (rs0)', () => {
 		// Another copy takes it over, sees it on its way and leaves it on the list.
 		expect(await copy().round()).toBeUndefined();
 		expect([asked.length, await waits()]).toEqual([1, 1]);
+		expect(await shown(order)).toEqual([['email', 'waiting']]);
 		answer(Response.json({ status: 'success', data: { unique_id: 'u1' } }));
 		await sending;
 		expect([asked.length, await waits()]).toEqual([1, 0]);
 	});
 
 	it('is left out when it is no longer true', async () => {
-		const { id } = await placed();
-		await OrderModel.updateOne({ _id: id }, { $set: { status: 'cancelled' } }).exec();
+		const order = await placed();
+		await OrderModel.updateOne({ _id: order.id }, { $set: { status: 'cancelled' } }).exec();
 		await holdsLapse();
 		await copy().round();
 		expect([asked, await waits(), await outcomes()]).toEqual([[], 0, []]);
+		expect(await shown(order)).toEqual([['email', 'not_sent']]);
 	});
 
 	it('ends where it ends today when it is switched off or MSG91 refuses it', async () => {
-		await placed();
+		const heldBack = await placed();
 		await holdsLapse();
 		await copy({ off: true }).round();
 		expect([asked, await waits(), await outcomes()]).toEqual([[], 0, ['suppressed_channel_disabled']]);
+		expect(await shown(heldBack)).toEqual([['email', 'not_sent']]);
 
-		await placed();
+		const order = await placed();
 		await holdsLapse();
 		const refused = copy({ answer: async () => Response.json({ type: 'error', message: 'no' }, { status: 400 }) });
 		await refused.round();
 		expect([asked.length, await waits()]).toEqual([1, 0]);
 		expect((await outcomes()).sort()).toEqual(['failed', 'suppressed_channel_disabled']);
+		expect(await shown(order)).toEqual([['email', 'failed']]);
 		// Never tried again by itself.
 		expect(await copy().round()).toBeUndefined();
 	});

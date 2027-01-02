@@ -186,9 +186,9 @@ export function enterState(file: FileImport, state: FileImportState, now: Date):
  * The worker's part of bringing in a file of any size: reading it, looking its rows up, writing them, checking all of it
  * against the file, and taking away what was given up.
  *
- * One batch is one step: its rows are written and the import's record moves past them, only if it still stands where the
- * batch began. So a worker that stops anywhere loses nothing, one that was overtaken writes nothing, and the next goes on
- * from the record alone. The storage is never called inside a step.
+ * One batch is one step: the import's record moves past its rows, only if it still stands where the batch began, and then
+ * the rows are written. So a worker that stops anywhere loses nothing, one that was overtaken writes nothing, and the next
+ * goes on from the record alone. The storage is never called inside a step.
  */
 export class FileImportEngine {
 	constructor(private readonly parts: ImportEngineParts) {}
@@ -227,6 +227,7 @@ class Round {
 				if (rows) this.keepPace(file.id, rows, this.parts.now().getTime() - before, before - looked);
 			} catch (error) {
 				await this.close(file.id);
+				await this.leaveNoPlace(file);
 				if (error instanceof Overtaken) continue;
 				if (error instanceof StorageAway) await this.wait(file, 'storage', null);
 				else if (error instanceof StoredFileChangedError) await this.stopIt(file, trouble('file_changed'));
@@ -278,6 +279,34 @@ class Round {
 		);
 		if (!moved) throw new Overtaken();
 		return moved;
+	}
+
+	/**
+	 * The step of a batch whose end shows only once it is done. It takes the record first all the same: who was overtaken, or
+	 * comes at the same moment as another, finds that out there, and not by rows that stand there already.
+	 */
+	private step<Done>(
+		file: FileImport,
+		work: (context: TransactionContext) => Promise<Done>,
+		to: (done: Done) => Partial<FileImport>,
+	): Promise<Done> {
+		return this.parts.transactions.withTransaction(async (context) => {
+			await this.move(file, {}, context);
+			const done = await work(context);
+			await this.move(file, to(done), context);
+			return done;
+		});
+	}
+
+	/**
+	 * Whoever was overtaken in the first batch may have made the place for the rows again after the import was over and its
+	 * own was gone: then nobody else would take it away. Its file may be gone by then too, so any failure may mean this.
+	 */
+	private async leaveNoPlace({ id, state, at }: FileImport): Promise<void> {
+		if (state !== 'reading' || at.row !== 1) return;
+		const now = await this.parts.imports.find(id);
+		if (!now || now.tidied || ['removing', 'given_up', 'undone'].includes(now.state))
+			await this.parts.rows.drop(id);
 	}
 
 	/** The change that follows from an event; a file that is right goes on, one that isn't stops and says why. */
@@ -468,8 +497,8 @@ class Round {
 			});
 		}
 		await this.parts.transactions.withTransaction(async (context) => {
-			if (rows.length) await this.parts.rows.insert(file.id, rows, context);
 			await this.move(file, to, context);
+			if (rows.length) await this.parts.rows.insert(file.id, rows, context);
 		});
 		return through;
 	}
@@ -512,8 +541,8 @@ class Round {
 		};
 		const to = last ? this.entering(file, 'ended_right', found) : { ...this.pastThem(file, rows), ...found };
 		await this.parts.transactions.withTransaction(async (context) => {
-			await this.parts.rows.match(file.id, matches, context);
 			await this.move(file, to, context);
+			await this.parts.rows.match(file.id, matches, context);
 		});
 		return rows.length;
 	}
@@ -522,8 +551,8 @@ class Round {
 		const { rows, last } = await this.nextRows(file);
 		const to = last ? this.entering(file, 'ended_right') : this.pastThem(file, rows);
 		await this.parts.transactions.withTransaction(async (context) => {
-			await work.write(rows, file, context);
 			await this.move(file, { ...to, written: true }, context);
+			await work.write(rows, file, context);
 		});
 		return rows.length;
 	}
@@ -608,13 +637,13 @@ class Round {
 	/** The rows with something marked in them stay with an import that counts, so they can be looked at later as well. */
 	private async keeping(file: FileImport, last: number): Promise<number> {
 		const most = { rows: this.size(file), bytes: this.mostBytes };
-		return this.parts.transactions.withTransaction(async (context) => {
-			const kept = await this.parts.rows.keep(file.id, file.at.row, most, context);
+		const kept = await this.step(
+			file,
+			(context) => this.parts.rows.keep(file.id, file.at.row, most, context),
 			// Past the last row of the file when there is none left to keep.
-			const row = (kept.at(-1) ?? last) + 1;
-			await this.move(file, { at: { ...file.at, row }, begun: 0 }, context);
-			return kept.length;
-		});
+			(numbers) => ({ at: { ...file.at, row: (numbers.at(-1) ?? last) + 1 }, begun: 0 }),
+		);
+		return kept.length;
 	}
 
 	/**
@@ -623,16 +652,19 @@ class Round {
 	 */
 	private async takingAway(file: FileImport, work: ImportWork): Promise<number> {
 		const most = Math.min(this.paceOf(file.id).rows, this.parts.most ?? MOST_ROWS);
-		return this.parts.transactions.withTransaction(async (context) => {
-			const written = await work.takeAway(file, most, context);
-			const marked = written < most ? await this.parts.rows.forget(file.id, most - written, context) : 0;
-			const gone = written + marked;
-			const all = gone < most;
-			const over = all && file.state === 'removing';
-			const to = over ? this.entering(file, 'ended_right') : { begun: 0 };
-			await this.move(file, { ...to, written: !all }, context);
-			return gone;
-		});
+		return this.step(
+			file,
+			async (context) => {
+				const written = await work.takeAway(file, most, context);
+				const marked = written < most ? await this.parts.rows.forget(file.id, most - written, context) : 0;
+				return written + marked;
+			},
+			(gone) => {
+				const all = gone < most;
+				const over = all && file.state === 'removing';
+				return { ...(over ? this.entering(file, 'ended_right') : { begun: 0 }), written: !all };
+			},
+		);
 	}
 
 	/** Its file and its waiting rows, once it is over. The storage is asked first, so a file is never forgotten. */

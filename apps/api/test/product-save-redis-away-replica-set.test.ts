@@ -17,6 +17,7 @@ import { CatalogService } from '../src/catalog/catalog.service';
 import { TaxonomyService } from '../src/catalog/taxonomy.service';
 import { WaitingMediaJobs } from '../src/infra/waiting-media-jobs';
 import { WaitingMessages } from '../src/infra/waiting-messages';
+import { rowsGoWithTheirJobs } from '../src/worker/waiting-rows';
 import { bootOn, canRun, OWNER_ID, service, shutDown } from './accuracy/boot';
 import { addCatalogue, CATALOGUE } from './accuracy/catalogue';
 import { photoWorker } from './photo-worker';
@@ -131,12 +132,12 @@ describe.skipIf(!canRun() || process.env.RUN_REDIS_IT !== '1')(
 			await Promise.all([mine.round(wholeRound), other.round(wholeRound)]);
 		};
 		let second: BullMqMediaJobQueue;
-		/** Rounds until nothing waits any more, as they go on by themselves every 20 seconds. */
+		/** Rounds until the queue has every job, as they go on by themselves every 20 seconds. */
 		const untilHandedOver = () =>
 			vi.waitFor(
 				async () => {
 					await rounds();
-					expect(await waits()).toEqual([]);
+					expect(await WaitingMessageModel.countDocuments({ seen: { $ne: true } })).toBe(0);
 				},
 				{ timeout: 60_000, interval: 500 },
 			);
@@ -144,16 +145,22 @@ describe.skipIf(!canRun() || process.env.RUN_REDIS_IT !== '1')(
 			worker = startMediaWorker({
 				connection: REDIS,
 				concurrency: 2,
-				handlers: {
-					reprocess: async ({ assetId }: { assetId: string }) => {
-						const { status } = await processMainPhoto(photoWorker(photos, queue), { assetId });
-						done.push([assetId, status]);
-					},
-					'drop-cut': async ({ assetId }: { assetId: string }) => {
-						const storage = { getUrl: (key: string) => key };
-						done.push([assetId, await dropUnusedCut({ assets: photos, storage, queue }, { assetId })]);
-					},
-				} as unknown as MediaJobHandlers,
+				// Each row goes once its work is done.
+				handlers: rowsGoWithTheirJobs(
+					{
+						reprocess: async ({ assetId }: { assetId: string }) => {
+							const outcome = await processMainPhoto(photoWorker(photos, queue), { assetId });
+							done.push([assetId, outcome.status]);
+							return outcome;
+						},
+						'drop-cut': async ({ assetId }: { assetId: string }) => {
+							const storage = { getUrl: (key: string) => key };
+							done.push([assetId, await dropUnusedCut({ assets: photos, storage, queue }, { assetId })]);
+						},
+					} as unknown as MediaJobHandlers,
+					new MongoWaitingMessageRepository(),
+					() => undefined,
+				),
 			});
 		};
 		const doneWith = (id: string) => done.filter(([photoId]) => photoId === id).map(([, outcome]) => outcome);
@@ -224,6 +231,11 @@ describe.skipIf(!canRun() || process.env.RUN_REDIS_IT !== '1')(
 			startWorker();
 			await workerIsIdle();
 			expect(doneWith(id)).toEqual(['ready']);
+			// The later save's row is looked at again an hour later, and the photo stays as it is.
+			const made = await photos.findById(id);
+			await rounds();
+			await vi.waitFor(async () => expect(await waits()).toEqual([]), { timeout: 60_000 });
+			expect((await photos.findById(id))?.derivatives).toEqual(made?.derivatives);
 		});
 
 		it('loses no photo when its copy stops right after the save', async () => {
@@ -256,8 +268,8 @@ describe.skipIf(!canRun() || process.env.RUN_REDIS_IT !== '1')(
 			const rows = await WaitingMessageModel.find({}).lean().exec();
 			await redis.openAgain();
 			await untilHandedOver();
-			// Its copy stopped before it took the row off: handed over a second time.
-			await WaitingMessageModel.create(rows);
+			// Asked for a second time before the worker came to it.
+			await WaitingMessageModel.create(rows.map((row) => ({ ...row, _id: `${row._id}:2`, request: 'second' })));
 			await untilHandedOver();
 			startWorker();
 			await workerIsIdle();

@@ -17,6 +17,7 @@ import {
 	deleteFiles,
 	LOST_JOB_GRACE_MS,
 	type MediaJob,
+	type MediaJobQueuePort,
 	processMediaAsset,
 	reconcileMediaJobs,
 	SEEDED_MEDIA_PROFILES,
@@ -25,7 +26,7 @@ import {
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { REDIS_ANSWER } from '../src/infra/redis-answer';
-import { STORAGE_PORT } from '../src/infra/tokens';
+import { MEDIA_JOB_QUEUE, STORAGE_PORT } from '../src/infra/tokens';
 import { WaitingMediaJobs } from '../src/infra/waiting-media-jobs';
 import { WaitingMessages } from '../src/infra/waiting-messages';
 import { MediaLibraryService } from '../src/media/media-library.service';
@@ -36,6 +37,7 @@ import { ReviewsService } from '../src/media/reviews.service';
 import { YouTubeService } from '../src/media/youtube.service';
 import { PageBuilderService } from '../src/page-builder/page-builder.service';
 import { PageGoLiveService } from '../src/page-builder/page-go-live.service';
+import { rowsGoWithTheirJobs } from '../src/worker/waiting-rows';
 import { bootOn, canRun, owner, OWNER_ID, service, shutDown } from './accuracy/boot';
 import { photoWorker } from './photo-worker';
 import { REDIS, redisGate } from './redis-gate';
@@ -44,7 +46,7 @@ import { wholeRound } from './waiting-messages-copy';
 /**
  * What is saved while Redis is away is answered as saved, on the whole API, the replica set and a real Redis, wherever a
  * media job follows a save. The worker learns of it once Redis is back, without a restart: from the record, which the
- * safety net reads, or from a row written in the save's own step.
+ * safety net reads, or from a row written in the save's own step. Such a row stays until the worker has done the work.
  *
  *   RUN_REDIS_IT=1 node scripts/secrets/test-login.mjs run saha_textile_after_saves_test -- pnpm --filter @saha-textile/api exec vitest run test/after-saves-redis-away-replica-set.test.ts
  */
@@ -126,7 +128,7 @@ describe.skipIf(!canRun() || process.env.RUN_REDIS_IT !== '1')(
 			return answer;
 		};
 
-		/** The rounds of two API copies at the same moment, until nothing waits any more. */
+		/** The rounds of two API copies at the same moment, each row's time having come, until the queue has every job. */
 		const untilHandedOver = () =>
 			vi.waitFor(
 				async () => {
@@ -134,10 +136,12 @@ describe.skipIf(!canRun() || process.env.RUN_REDIS_IT !== '1')(
 					const other = new WaitingMessages(new MongoWaitingMessageRepository());
 					new WaitingMediaJobs(other, second, photos);
 					await Promise.all([service(app, WaitingMessages).round(wholeRound), other.round(wholeRound)]);
-					expect(await waits()).toEqual([]);
+					expect(await WaitingMessageModel.countDocuments({ seen: { $ne: true } })).toBe(0);
 				},
 				{ timeout: 60_000, interval: 500 },
 			);
+		/** The worker takes each row off once its work is done. */
+		const nothingWaits = () => vi.waitFor(async () => expect(await waits()).toEqual([]), { timeout: 60_000 });
 		/** The worker's safety net, a little later than it looks at anything. */
 		const safetyNet = () =>
 			reconcileMediaJobs({
@@ -150,7 +154,9 @@ describe.skipIf(!canRun() || process.env.RUN_REDIS_IT !== '1')(
 			// What the other cases left in this Redis is not looked at here.
 			const note = (run: (job: never) => Promise<unknown>) => async (job: MediaJob) => {
 				if ('assetId' in job && !own.has(job.assetId)) return;
-				done.push([job.type, await run(job as never)]);
+				const outcome = await run(job as never);
+				done.push([job.type, outcome]);
+				return outcome;
 			};
 			const everything = {
 				reprocess: note(({ assetId }: { assetId: string }) =>
@@ -172,7 +178,12 @@ describe.skipIf(!canRun() || process.env.RUN_REDIS_IT !== '1')(
 					),
 				),
 			};
-			const handlers = new Proxy(everything as unknown as MediaJobHandlers, {
+			const withRows = rowsGoWithTheirJobs(
+				everything as unknown as MediaJobHandlers,
+				new MongoWaitingMessageRepository(),
+				() => undefined,
+			);
+			const handlers = new Proxy(withRows, {
 				get: (all, type: keyof MediaJobHandlers) => all[type] ?? (async () => undefined),
 			});
 			worker = startMediaWorker({ connection: REDIS, concurrency: 4, handlers });
@@ -372,6 +383,8 @@ describe.skipIf(!canRun() || process.env.RUN_REDIS_IT !== '1')(
 
 			await redis.openAgain();
 			await untilHandedOver();
+			// The queue has them, and they are not done yet.
+			expect(await waits()).toHaveLength(4);
 			startWorker();
 			expect((await workerDid('purge', 1))[0]).toEqual([`https://cdn.example.test/media/${list}/original.jpg`]);
 			expect((await workerDid('delete-objects', 1))[0]).toMatchObject({ deleted: files.length });
@@ -381,12 +394,35 @@ describe.skipIf(!canRun() || process.env.RUN_REDIS_IT !== '1')(
 			const after = await asset(named);
 			expect(after.derivatives.every((one) => one.storageKey.includes('/blue-'))).toBe(true);
 
-			// Every row once more, as if its copy had stopped before it took it off.
+			await nothingWaits();
+
+			// Every row once more, as if the worker had stopped before it took it off.
 			await WaitingMessageModel.create(rows);
 			await untilHandedOver();
 			await workerDid('delete-objects', 2);
+			await nothingWaits();
 			expect(done.filter(([type]) => type === 'reprocess')).toHaveLength(1);
 			expect(await asset(named)).toEqual(after);
+		});
+
+		it('does what Redis took and then lost, as when it comes back empty', async () => {
+			const list = await photo({ kind: 'file', originalFormat: 'application/pdf', derivatives: [] });
+			const named = await photo();
+			const lost = vi
+				.spyOn(app.get<MediaJobQueuePort>(MEDIA_JOB_QUEUE, { strict: false }), 'enqueue')
+				.mockResolvedValue(undefined);
+			await service(app, MediaLibraryService).setFileVisibility(OWNER_ID, list, 'private');
+			await service(app, MediaService).updateText(OWNER_ID, named, { slug: 'blue', asRead: { slug: 'red' } });
+			expect(lost).toHaveBeenCalledTimes(2);
+			lost.mockRestore();
+			expect(await WaitingMessageModel.countDocuments({ seen: true })).toBe(2);
+			startWorker();
+			// An hour later the round looks at both again.
+			await untilHandedOver();
+			expect((await workerDid('purge', 1))[0]).toEqual([`https://cdn.example.test/media/${list}/original.jpg`]);
+			expect((await workerDid('reprocess', 1))[0]).toMatchObject({ status: 'ready' });
+			await nothingWaits();
+			expect((await asset(named)).derivatives.every((one) => one.storageKey.includes('/blue-'))).toBe(true);
 		});
 	},
 );

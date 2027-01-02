@@ -12,6 +12,7 @@ import {
 	invoiceDues,
 	istDay,
 	type BusinessRepository,
+	type MessageOutcomes,
 	nextReminders,
 	type NotificationAttachment,
 	type NotificationKind,
@@ -28,18 +29,23 @@ import {
 	reminderDaysWords,
 	reminderToSend,
 	type TaxInvoiceRepository,
+	type TransactionManagerPort,
+	type WaitingMessage,
 } from '@saha-textile/core-domain';
 
 import { shopLink } from '../common/shop-link';
 import { APP_CONFIG, type AppConfig } from '../config/app-config';
 import {
 	BUSINESS_REPOSITORY,
+	MESSAGE_OUTBOX_REPOSITORY,
 	NOTIFICATION_PORT,
 	NOTIFICATION_TEMPLATE_REPOSITORY,
 	ORDER_SETTINGS_REPOSITORY,
 	PAYMENT_REQUEST_REPOSITORY,
 	TAX_INVOICE_REPOSITORY,
+	TRANSACTION_MANAGER,
 } from '../infra/tokens';
+import { type WaitingMessageOutcome, WaitingMessages } from '../infra/waiting-messages';
 import { InvoicePdfService } from '../invoicing/invoice-pdf.service';
 import { noticeMoney } from './order-notices.service';
 import { payLinkToSend, PayLinks } from './pay-links';
@@ -103,7 +109,8 @@ const isStop = (status: string): status is NotificationStop => Object.hasOwn(STO
  * a double press and a retry: the message is first claimed on the invoice by one guarded write (`claimReminder`: one
  * message per key and one a day for an invoice), and only the caller that got the claim sends; the send itself carries
  * the same key and day (`idempotencyKey`), so the outbox keeps one message. A message that did not go gives the claim
- * back, whatever stopped it. While the message is switched off nothing is claimed, so switching it on later still
+ * back, whatever stopped it: a server that stops in between leaves the claim on the waiting list, and another one gives
+ * it back (`settleLeft`). While the message is switched off nothing is claimed, so switching it on later still
  * sends the reminder whose days it is in.
  */
 @Injectable()
@@ -123,8 +130,13 @@ export class CreditRemindersService {
 		private readonly templates: Pick<NotificationTemplateRepository, 'findByKey'>,
 		/** Our pay links are worked out, never stored (`PayLinks`); the shop's address is for the link to the order. */
 		@Inject(APP_CONFIG) private readonly config: AppConfig,
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
+		@Inject(WaitingMessages) private readonly waiting: Pick<WaitingMessages, 'onSend' | 'keep' | 'done'>,
+		@Inject(MESSAGE_OUTBOX_REPOSITORY) private readonly outcomes: MessageOutcomes,
 		@Optional() @Inject(InvoicePdfService) private readonly pdf: Pick<InvoicePdfService, 'render'> | null = null,
-	) {}
+	) {
+		waiting.onSend('invoice', (message) => this.settleLeft(message));
+	}
 
 	/** Why a kind of message cannot go now; null when it would be tried. */
 	private async stopped(kind: NotificationKind): Promise<NotificationStop | null> {
@@ -238,17 +250,25 @@ export class CreditRemindersService {
 
 	/**
 	 * Claims one message on its invoice, then sends it; the claim is given back when the message did not go, whatever
-	 * stopped it. `variables` are worked out once the claim is held, so a second press works nothing out.
+	 * stopped it. The claim and its place on the waiting list are one step. `variables` are worked out once the claim is
+	 * held, so a second press works nothing out.
 	 */
 	private async sendClaimed(
 		kind: NotificationKind,
 		order: Order,
 		invoice: TaxInvoice,
-		message: InvoiceReminder & { to: string },
+		message: InvoiceReminder & { to: string; sentOn: string },
 		file: NotificationAttachment,
 		variables: () => Promise<Record<string, NotificationVariable>>,
 	): Promise<InvoiceSendOutcome> {
-		if (!(await this.invoices.claimReminder(invoice.id, message))) return 'already_sent';
+		const { key, sentOn } = message;
+		const id = `invoice:${invoice.id}:${kind.templateKey}:${key}:${sentOn}`;
+		const claimed = await this.transactions.withTransaction(async (context) => {
+			if (!(await this.invoices.claimReminder(invoice.id, message, context))) return false;
+			await this.waiting.keep({ id, kind: 'invoice', recordId: invoice.id, about: { key, sentOn } }, context);
+			return true;
+		});
+		if (!claimed) return 'already_sent';
 		let outcome: InvoiceSendOutcome = 'failed';
 		try {
 			const result = await this.notifications.send({
@@ -256,15 +276,31 @@ export class CreditRemindersService {
 				destination: message.to,
 				variables: await variables(),
 				...(order.userId ? { userId: order.userId } : {}),
-				idempotencyKey: `invoice:${invoice.id}:${kind.templateKey}:${message.key}:${message.sentOn}`,
+				idempotencyKey: id,
 				attachments: [file],
 			});
 			outcome = await this.outcomeOf(kind, result.status);
 		} catch (error) {
-			this.logger.warn(`${kind.templateKey} ${message.key} for ${invoice.number} not sent: ${wordsOf(error)}`);
+			this.logger.warn(`${kind.templateKey} ${key} for ${invoice.number} not sent: ${wordsOf(error)}`);
 		}
-		if (outcome !== 'sent') await this.invoices.releaseReminder(invoice.id, message.key);
+		if (outcome !== 'sent') await this.invoices.releaseReminder(invoice.id, { key, sentOn });
+		await this.waiting.done(id);
 		return outcome;
+	}
+
+	/**
+	 * A claim whose server stopped before it knew what became of the email. It stands only when the email went; else it is
+	 * given back, so the invoice says again that it was not sent, a reminder goes with the next round, and the button
+	 * sends it at once. Nothing is sent from here: what is due and the sending hours are the round's to look at again.
+	 */
+	private async settleLeft({ id, recordId, about }: WaitingMessage): Promise<WaitingMessageOutcome> {
+		const { [id]: status } = await this.outcomes.statusesOf([id]);
+		if (!status || messageWent(status) !== 'sent')
+			await this.invoices.releaseReminder(recordId, {
+				key: String(about['key']),
+				sentOn: String(about['sentOn']),
+			});
+		return 'done';
 	}
 
 	/**

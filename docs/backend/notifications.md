@@ -250,6 +250,9 @@ The round looks at the record first and sends only what is still true:
 | Warning of a new sign-in address | `contact_change`      | The change was cancelled, started again (which has a warning of its own) or has run out, or the account is closed |
 | Newsletter confirmation          | `newsletter_confirm`  | The guest confirmed, turned offers off or opened an account, or the request was removed                           |
 | Answer to a product question     | `question_answer`     | The question was hidden or deleted, or its product is gone                                                        |
+| Tax invoice, payment reminder    | `invoice`             | Never sent by the round; see below                                                                                |
+
+An email about a tax invoice is marked on the invoice before it goes (`claimReminder`), which is what keeps the invoice to one message a day. Its row is there for that mark: when the server stopped, the round asks the outbox what became of the email. One that went leaves the mark; any other takes it off, so the order page says again that the invoice was not sent, the button sends it, and a reminder goes with the next round of `credit-reminder-round`.
 
 A message is tried once, as before. One that a switch stops, or that MSG91 refuses, ends in the outbox with that status and its row is deleted. Only a fault on our own side (the database did not answer) is tried again, up to five times; a row is deleted after three days whatever happened.
 

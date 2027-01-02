@@ -31,6 +31,7 @@ import {
 	type PeriodLockRepository,
 	type PlaceSet,
 	type PostedDays,
+	type ReminderClaim,
 	StaleRevisionError,
 	type StatementLine,
 	type TaxInvoiceRepository,
@@ -790,7 +791,7 @@ export class MongoTaxInvoiceRepository implements TaxInvoiceRepository {
 	 * invoice on the same day, so of two API copies (or two runs, or two presses) asking at once exactly one is
 	 * answered true, and an invoice gets one message a day.
 	 */
-	async claimReminder(id: string, reminder: InvoiceReminder): Promise<boolean> {
+	async claimReminder(id: string, reminder: InvoiceReminder, context?: TransactionContext): Promise<boolean> {
 		const result = await TaxInvoiceModel.updateOne(
 			{
 				_id: id,
@@ -799,7 +800,7 @@ export class MongoTaxInvoiceRepository implements TaxInvoiceRepository {
 				...(reminder.sentOn ? { 'reminders.sentOn': { $ne: reminder.sentOn } } : {}),
 			},
 			{ $push: { reminders: reminder } },
-			{ strict: false },
+			{ strict: false, session: sessionFrom(context) },
 		)
 			.setOptions({ strictQuery: false })
 			.exec();
@@ -826,8 +827,8 @@ export class MongoTaxInvoiceRepository implements TaxInvoiceRepository {
 			.exec();
 	}
 
-	async releaseReminder(id: string, key: string): Promise<void> {
-		await TaxInvoiceModel.updateOne({ _id: id }, { $pull: { reminders: { key } } }, { strict: false })
+	async releaseReminder(id: string, { key, sentOn }: ReminderClaim): Promise<void> {
+		await TaxInvoiceModel.updateOne({ _id: id }, { $pull: { reminders: { key, sentOn } } }, { strict: false })
 			.setOptions({ strictQuery: false })
 			.exec();
 	}

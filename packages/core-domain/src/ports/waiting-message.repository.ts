@@ -8,7 +8,8 @@ export type WaitingMessageKind =
 	| 'customer_activation'
 	| 'contact_change'
 	| 'newsletter_confirm'
-	| 'question_answer';
+	| 'question_answer'
+	| 'invoice';
 
 /**
  * A message that follows a change, written down in the change's own step and taken off once it is sent. It names the

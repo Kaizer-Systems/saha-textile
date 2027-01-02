@@ -28,6 +28,7 @@ const KINDS: readonly WaitingMessageKind[] = [
 	'contact_change',
 	'newsletter_confirm',
 	'question_answer',
+	'invoice',
 ];
 
 const WaitingMessageSchema = new Schema<WaitingMessageDoc>(

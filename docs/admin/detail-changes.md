@@ -86,6 +86,8 @@ Each row says from which day it holds and when it was written down. A paper read
 
 A paper's own copy of the shop's details, kept at its first print, stands above all of this ([Kept as issued](./document-formats.md#each-documents-own-location)). Core decides it in `detailOn`; the repositories show today's row on every other read, so a change for a day to come takes over without a job.
 
+A value copied from such a detail can't change by itself. The timed job `details-on-their-day` ([Many copies of the API](../backend/many-copies.md#timed-jobs-in-the-api)) brings it along from midnight in India, or at its first round after a server was down. There is one such copy today: the ledger of a cash box is named after the box and its location. It takes the new name only while it still has the name its box gave it; one somebody typed on the chart of accounts stays. A name taken back before its day changes no copy. In the register of copied values such a copy names the job under `onItsDay`, and a test stops a new one that doesn't ([Engineering standards](../governance/engineering-standards.md)).
+
 A paper keeps its words, its figures and its signature. Its layout, its logo and its fonts are those of the day it is printed again.
 
 **Former name.** A private limited or one person company that changed its name prints "formerly …" under the new one for two years, on the papers the rule set `RS-DOC-FIELDS` names (`former_name`, [Tax rule sets](../accounts/tax-rule-sets.md#rs-doc-fields-and-rs-gstr1-docs)). A corrected typing mistake is not a change of name.

@@ -4,6 +4,7 @@ import { APP_CONFIG } from '../config/app-config';
 import { DetailChangesModule } from '../details/detail-changes.module';
 import { EMPLOYEE_REPOSITORY } from '../infra/tokens';
 import { employeeStoreFor } from '../payroll/employee-store';
+import { LaterDetailsJob } from './later-details.job';
 import { LocationsController, MyLocationController } from './locations.controller';
 import { LocationsService } from './locations.service';
 import { PlacesModule } from './places.module';
@@ -15,7 +16,11 @@ import { PlacesModule } from './places.module';
 @Module({
 	imports: [DetailChangesModule, PlacesModule],
 	controllers: [LocationsController, MyLocationController],
-	providers: [LocationsService, { provide: EMPLOYEE_REPOSITORY, inject: [APP_CONFIG], useFactory: employeeStoreFor }],
+	providers: [
+		LocationsService,
+		LaterDetailsJob,
+		{ provide: EMPLOYEE_REPOSITORY, inject: [APP_CONFIG], useFactory: employeeStoreFor },
+	],
 	exports: [LocationsService, PlacesModule],
 })
 export class LocationsModule {}

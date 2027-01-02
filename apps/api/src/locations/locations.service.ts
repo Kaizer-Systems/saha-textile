@@ -12,6 +12,7 @@ import {
 } from '@nestjs/common';
 import {
 	type DetailChange,
+	type Ledger,
 	Location,
 	type LocationChip,
 	type LocationPage,
@@ -59,7 +60,7 @@ import {
 import { codedRefusal, namesInWords, refuseOlderCopy } from '../common/coded-refusal';
 import { AccessService } from '../access/access.service';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
-import { boxLedgersBehind, placeNameTurn } from '../cash/box-ledgers';
+import { boxLedgersBehind, boxLedgersOnItsDay, placeNameTurn } from '../cash/box-ledgers';
 import {
 	ADMIN_USER_REPOSITORY,
 	ADMIN_USER_ROLE_ASSIGNMENT_REPOSITORY,
@@ -312,21 +313,73 @@ export class LocationsService {
 		context: TransactionContext | undefined,
 	): Promise<void> {
 		if (!this.cash || !this.books || !context) return;
-		const books = this.books;
 		await this.cash.takeTurns([placeNameTurn(location.id)], null, context);
 		const boxes = (await this.cash.boxes(context)).filter(({ locationId }) => locationId === location.id);
-		const ledgers = await books.ledgersOf(
+		const ledgers = await this.books.ledgersOf(
 			boxes.map(({ ledgerId }) => ledgerId),
 			context,
 		);
+		const behind = boxLedgersBehind(boxes, [location], ledgers);
+		await this.renameLedgers(this.books, behind, { by, at: location.updatedAt }, context);
+	}
+
+	private async renameLedgers(
+		books: Pick<GeneralLedgerRepository, 'changeLedger'>,
+		behind: readonly { ledger: Ledger; name: string }[],
+		{ by, at }: { by: string | null; at: string },
+		context: TransactionContext,
+	): Promise<void> {
 		const line = { action: 'accounts.ledger.update', entityType: 'ledger', retentionTier: 'books', by } as const;
-		for (const { ledger, name } of boxLedgersBehind(boxes, [location], ledgers)) {
-			const next = { ...ledger, name, updatedAt: location.updatedAt, updatedBy: by };
+		for (const { ledger, name } of behind) {
+			const next = { ...ledger, name, updatedAt: at, updatedBy: by };
 			await this.log.step(line, async () => {
 				await books.changeLedger(next, ledger.updatedAt, context);
 				return { result: undefined, entityId: ledger.id, diffs: changedFields(ledger, next) };
 			});
 		}
+	}
+
+	/**
+	 * Copied value, on its day: a name typed ahead holds by itself once its day has come in India, and the ledgers of the
+	 * location's cash boxes take it here, each location in one step. What is behind is read as it is now, so a round that
+	 * comes days late still finds it, a second one finds nothing, and a name taken back before its day changes nothing.
+	 * Of two rounds, or a round and a save, at one moment the second sees what the first saved (`place-name:<id>`). Says
+	 * which locations it followed; one that can't be followed doesn't stop the others.
+	 */
+	async followNamesOnTheirDay(): Promise<string | undefined> {
+		const { cash, books, transactions } = this;
+		if (!cash || !books || !transactions) return undefined;
+		const follow = (id: string) =>
+			transactions.withTransaction(async (context) => {
+				const place = await this.repo.get(id, context);
+				if (!place) return [];
+				const boxes = (await cash.boxes(context)).filter(({ locationId }) => locationId === id);
+				const ledgers = await books.ledgersOf(
+					boxes.map(({ ledgerId }) => ledgerId),
+					context,
+				);
+				const behind = boxLedgersOnItsDay(boxes, place, ledgers);
+				if (!behind.length) return [];
+				await cash.takeTurns([placeNameTurn(id)], null, context);
+				await this.renameLedgers(books, behind, { by: null, at: new Date().toISOString() }, context);
+				return [place.name];
+			});
+		const followed: string[] = [];
+		const failed: string[] = [];
+		for (const { id, name, places = [] } of await this.repo.list()) {
+			if (places.length < 2) continue;
+			try {
+				followed.push(...(await follow(id)));
+			} catch (error) {
+				failed.push(`${name} (${error instanceof Error ? error.message : String(error)})`);
+			}
+		}
+		const said = followed.length
+			? `The cash boxes’ ledgers carry the new name of ${followed.join(', ')}`
+			: undefined;
+		// The round counts as failed, and its line names each location still behind: the next round tries again.
+		if (failed.length) throw new Error([said, `not followed: ${failed.join('; ')}`].filter(Boolean).join('; '));
+		return said;
 	}
 
 	/**

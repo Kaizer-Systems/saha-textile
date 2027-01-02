@@ -330,6 +330,10 @@
 			"reason": "Each cash sheet moves its excess to other income in a step of its own, under a key of its own, so that one that can't go holds up no other. After a stop the next run finds the sheets that are left."
 		},
 		{
+			"in": ["LocationsService.followNamesOnTheirDay"],
+			"reason": "Each location whose new name begins that day takes the ledgers of its cash boxes along in a step of its own. After a stop the next run finds the locations that are left."
+		},
+		{
 			"in": ["LedgerService.runDueReversals"],
 			"reason": "Each entry that is due is turned round in one save of its own, so that one the books refuse holds up no other. After a stop the next run finds the entries that are left."
 		},

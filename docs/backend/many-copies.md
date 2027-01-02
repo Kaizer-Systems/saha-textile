@@ -143,6 +143,7 @@ item.
 | `held-offer-sms`              | every minute     | 2 min  | only when it did something  |
 | `notification-plan-round`     | every minute     | 2 min  | only when it did something  |
 | `countries-not-offered-names` | every 6 hours    | 5 min  | only when it did something  |
+| `details-on-their-day`        | every 15 min     | 5 min  | only when it did something  |
 | `sandbox-nightly-reset`       | 03:00 IST        | 30 min | every run                   |
 
 Other areas register their own jobs the same way (contact messages, recurring entries, payment requests, the event

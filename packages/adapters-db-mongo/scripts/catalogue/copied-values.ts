@@ -19,6 +19,11 @@ export interface CopiedValue {
 	/** For a queue: the call in that file that asks for it. */
 	asks?: string;
 	note?: string;
+	/**
+	 * The file that carries it over on the day a detail typed ahead begins: a company's, a registration's or a location's
+	 * name or address changes by itself that day (`core-domain/src/details`), and no save is there to take its copies along.
+	 */
+	onItsDay?: string;
 }
 
 const API = 'apps/api/src';
@@ -314,7 +319,10 @@ export const COPIED_VALUES: Readonly<Record<string, CopiedValue>> = {
 		`${API}/ledger/ledger.service.ts`,
 	),
 	ledgerEntries: asIssued('orders.orderNumber, expenseBills.number', `${API}/ledger/books-posting.ts`),
-	'ledgers.name': sameStep('bankAccounts.shortName, cashBoxes.name, locations.name', `${API}/cash/cash.service.ts`),
+	'ledgers.name': {
+		...sameStep('bankAccounts.shortName, cashBoxes.name, locations.name', `${API}/cash/cash.service.ts`),
+		onItsDay: `${API}/locations/later-details.job.ts`,
+	},
 	tdsDeductions: asIssued('suppliers.legalName', `${API}/ledger/tds.service.ts`),
 	tdsReceivables: asIssued('businesses.legalName', `${API}/ledger/tds.service.ts`),
 	'tdsFilings.returns': asIssued('adminUsers.displayName', `${API}/ledger/tds-filing.service.ts`),

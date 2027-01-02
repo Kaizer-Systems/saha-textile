@@ -270,6 +270,18 @@ describe('a PayPal payment on the simulator', () => {
 			state: 'partlyPaid',
 			payments: [{ amountMinor: 1000, currency: 'GBP' }],
 		});
+		// The buyer disputes what they paid on the request: for that payment's own amount.
+		const [part] = simulator.store.state.invoices[created.gatewayRequestId]?.payments ?? [];
+		const disputed = await control(simulator, '/simulator/paypal/disputes', { captureId: part?.reference });
+		expect(disputed).toMatchObject({
+			status: 201,
+			body: {
+				dispute: {
+					dispute_amount: { currency_code: 'GBP', value: '10.00' },
+					disputed_transactions: [{ seller_transaction_id: part?.reference }],
+				},
+			},
+		});
 		expect(await (await postForm(`${created.url}/paid`, {})).text()).toContain('is paid');
 		await expect(paypal.fetchPaymentRequestStatus(created.gatewayRequestId)).resolves.toMatchObject({
 			state: 'paid',

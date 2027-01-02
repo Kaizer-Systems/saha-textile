@@ -314,7 +314,7 @@ test.describe('Categories and attributes', () => {
 		await open(page, '/attribute/create');
 		await page.locator('#name').fill(name);
 		await page.locator('#style .select2-selection').click();
-		await page.locator('.select2-results__option', { hasText: 'Colour swatch' }).click();
+		await page.locator('.select2-results__option', { hasText: 'color_swatch' }).click();
 		await page.locator('#colour_0_0').fill('#1b1b1b');
 		await expect(page.locator('#value_0')).toHaveValue('Black');
 		await expect(circle).toHaveCount(0);

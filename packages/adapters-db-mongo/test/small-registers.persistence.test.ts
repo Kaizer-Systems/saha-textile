@@ -271,7 +271,6 @@ describe.skipIf(!hasMongoEnv())('queues and registers (integration, rs0)', () =>
 				const was = await row();
 				await messages.lookAgain(ONE, MINUTE);
 				await messages.stuck(ONE, 'failed', MINUTE);
-				await messages.putOff('m1', MINUTE, { request: 'one' });
 				expect(await messages.couldNot('m1', 'one')).toBe(0);
 				await messages.remove('m1', 'one');
 				expect(await row()).toEqual(was);
@@ -315,13 +314,10 @@ describe.skipIf(!hasMongoEnv())('queues and registers (integration, rs0)', () =>
 		it('gives one that waits for an answer its time to be sent anew, and never less than it had', async () => {
 			const endOf = async () => ((await stored(WaitingMessageModel, 'm1')) as { sendBy: Date }).sendBy.getTime();
 			await keep(message('m1'), { sendWithinMs: MINUTE, holdMs: 0 });
-			const first = await endOf();
-			await messages.putOff('m1', 5 * MINUTE);
-			expect(await endOf()).toBe(first);
-			await messages.putOff('m1', 5 * MINUTE, { sendWithinMs: 60 * MINUTE });
+			await messages.putOff('m1', 5 * MINUTE, 60 * MINUTE);
 			const moved = await endOf();
 			expect(Math.abs(moved - Date.now() - 60 * MINUTE)).toBeLessThan(MINUTE / 2);
-			await messages.putOff('m1', 5 * MINUTE, { sendWithinMs: MINUTE });
+			await messages.putOff('m1', 5 * MINUTE, MINUTE);
 			expect([await endOf(), await messages.stillWaiting(['m1'])]).toEqual([moved, ['m1']]);
 		});
 
@@ -344,7 +340,7 @@ describe.skipIf(!hasMongoEnv())('queues and registers (integration, rs0)', () =>
 
 		it('puts one off, counts how often it could not be finished, and takes it off', async () => {
 			await keep(message('m1'), { ...times, holdMs: 0 });
-			await messages.putOff('m1', 5 * MINUTE);
+			await messages.putOff('m1', 5 * MINUTE, 5 * MINUTE);
 			expect(await messages.claimNext(['order'], MINUTE)).toBeNull();
 			expect([await messages.couldNot('m1'), await messages.couldNot('m1')]).toEqual([1, 2]);
 			await messages.remove('m1');

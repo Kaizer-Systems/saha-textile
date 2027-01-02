@@ -33,9 +33,9 @@ export function waitingMessagesInMemory() {
 			until(row, holdMs);
 			return row ?? null;
 		},
-		putOff: async (id, ms, { sendWithinMs, request } = {}) => {
-			const row = rowOf(id, request);
-			until(row, ms, row && sendWithinMs ? { sendBy: Math.max(row.sendBy ?? 0, Date.now() + sendWithinMs) } : {});
+		putOff: async (id, ms, sendWithinMs) => {
+			const row = rowOf(id);
+			until(row, ms, { sendBy: Math.max(row?.sendBy ?? 0, Date.now() + sendWithinMs) });
 		},
 		couldNot: async (id, request) => {
 			const row = rowOf(id, request);

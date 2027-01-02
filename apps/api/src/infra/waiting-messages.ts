@@ -162,8 +162,7 @@ export class WaitingMessages implements OnModuleInit {
 		try {
 			const outcome = await this.senderOf(message.kind)(message);
 			// Its time to be sent starts once there is something to tell: a gateway may take a week over a refund.
-			if (outcome === 'later')
-				await this.messages.putOff(id, LATER_MS, request ? { request } : { sendWithinMs: SEND_WITHIN_MS });
+			if (outcome === 'later') await this.messages.putOff(id, LATER_MS, SEND_WITHIN_MS);
 			else if (outcome === 'done') await this.messages.remove(id, request);
 			else if (outcome !== 'held' && request) await this.messages.lookAgain({ id, request }, outcome.lookAgainMs);
 			return outcome;

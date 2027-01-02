@@ -41,6 +41,7 @@ const hoisted = vi.hoisted(() => ({
 	posters: vi.fn(async () => ({ copied: 1, kept: 0, removed: 0 })),
 	videoCheck: vi.fn(async () => ({ checked: 2, gone: 1, back: 0, products: 1 })),
 	weekly: vi.fn(async () => ({ insightSetId: 'w', relations: 2 })),
+	stuck: vi.fn(async () => undefined),
 	alerts: vi.fn(async () => ({ sent: 1, held: 0, waiting: 0 })),
 	roles: vi.fn(async () => [{ key: 'card', version: 2 }]),
 	photos: vi.fn(async (_ids: readonly string[]): Promise<unknown[]> => []),
@@ -191,7 +192,9 @@ vi.mock('@saha-textile/adapters-db-mongo', () => {
 		},
 		MongoStockMovement: plain,
 		MongoTransactionManager: plain,
-		MongoWaitingMessageRepository: plain,
+		MongoWaitingMessageRepository: class {
+			stuck = hoisted.stuck;
+		},
 		MongoShopEventRepository: plain,
 		MongoCategoryRepository: plain,
 		MongoProductBundleRepository: plain,
@@ -335,6 +338,15 @@ describe('composeMediaWorker', () => {
 		entry.onFailed({ ...over, name: 'cut', data: { type: 'cut', assetId: 'm1' } }, new Error('boom'));
 		await vi.waitFor(() =>
 			expect(warn).toHaveBeenLastCalledWith('Photo m1 not settled after its job failed: Error: database away'),
+		);
+		// A job that was written down says so in its row, and the log says when that fails.
+		const waits = { id: 'media_job:m1', request: 'r1' };
+		entry.onFailed({ ...over, name: 'replace', data: { type: 'replace', waits } }, new Error('boom'));
+		expect(hoisted.stuck).toHaveBeenCalledExactlyOnceWith(waits, 'boom', expect.any(Number));
+		hoisted.stuck.mockRejectedValueOnce(new Error('database away'));
+		entry.onFailed({ ...over, name: 'replace', data: { type: 'replace', waits } }, new Error('boom'));
+		await vi.waitFor(() =>
+			expect(warn).toHaveBeenLastCalledWith("replace: its row doesn't say that it failed: Error: database away"),
 		);
 		warn.mockRestore();
 	});

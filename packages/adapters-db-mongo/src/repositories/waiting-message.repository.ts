@@ -78,14 +78,9 @@ export class MongoWaitingMessageRepository implements WaitingMessageRepository {
 		return doc && messageOf(doc);
 	}
 
-	async putOff(
-		id: string,
-		ms: number,
-		{ sendWithinMs, request }: { sendWithinMs?: number; request?: string } = {},
-	): Promise<void> {
+	async putOff(id: string, ms: number, sendWithinMs: number): Promise<void> {
 		// Never earlier than it was: a row of an older release may have longer.
-		const later = sendWithinMs === undefined ? {} : { sendBy: { $max: ['$sendBy', inMs(sendWithinMs)] } };
-		await this.set(rowOf(id, request), ms, later);
+		await this.set(rowOf(id), ms, { sendBy: { $max: ['$sendBy', inMs(sendWithinMs)] } });
 	}
 
 	async couldNot(id: string, request?: string): Promise<number> {

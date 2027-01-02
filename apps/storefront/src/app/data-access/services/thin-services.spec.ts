@@ -411,6 +411,7 @@ describe('ReviewService', () => {
 		const edit = { rating: 4, title: null, body: 'Fine', imageAssetIds: [] };
 		reviews.update('r 1', edit).subscribe();
 		expect(http.patch).toHaveBeenLastCalledWith(expect.stringMatching(/\/storefront\/reviews\/r%201$/), edit, {
+			context: expect.anything(),
 			withCredentials: true,
 		});
 	});

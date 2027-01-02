@@ -246,13 +246,12 @@ export class GiftCardsService {
 		return lots.filter((lot) => !stopped.has(lot.cardId));
 	}
 
+	/** One line of a card's history. Its key is unique in the database: a second one undoes the whole step it is in. */
 	private async entry(
 		input: Omit<GiftCardEntry, 'id' | 'promotional' | 'note' | 'by' | 'voucherNumber' | 'until' | 'party'> &
 			Partial<Pick<GiftCardEntry, 'promotional' | 'note' | 'by' | 'voucherNumber' | 'until' | 'party'>>,
 		context?: TransactionContext,
 	): Promise<GiftCardEntry> {
-		const earlier = await this.cards.findEntryByKey(input.key, context);
-		if (earlier) return earlier;
 		const amount = Math.abs(input.amountINR);
 		return this.cards.insertEntry(
 			{

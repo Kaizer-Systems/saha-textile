@@ -42,6 +42,8 @@ Each row is a record of its own (`billParcelRows`), and the card shows 50 at a t
 
 Every change is versioned (`bill_parcels_changed` when someone saved first) and saved in one step with its line in the audit log, under the bill. The line says what was changed: how many parcels were picked and what they were charged, or the tracking number, the reason before and the new one with the number of rows that got it. It never counts all rows of the bill, so the step is as short on a long list as on a short one.
 
+When a save of the reason **Other** is refused or its answer is lost, the row keeps **Other** and the note as typed, and a message says what went wrong. Leaving the note's box, or Enter in it, saves it again.
+
 ## A partner's list
 
 1. **Choose the file.** It is sent in parts. The pop-up can be closed at any time; only the browser tab has to stay open until the file is sent. The bell then says when the import needs somebody. Opened again, by whoever works on the bill, the pop-up shows where the list stands.

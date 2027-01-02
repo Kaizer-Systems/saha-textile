@@ -18,7 +18,6 @@ import { BrowserAnimationsModule } from '@angular/platform-browser/animations';
 import { withInMemoryScrolling } from '@angular/router';
 
 import { provideFileRouter } from '@analogjs/router';
-import { provideToastr } from '@damjantonkli/ngx-toastr';
 import { provideTransloco } from '@jsverse/transloco';
 import { provideEffects } from '@ngrx/effects';
 import { provideState, provideStore } from '@ngrx/store';
@@ -30,6 +29,7 @@ import { cartPersistenceMetaReducer } from '@core/state/cart/cart.persistence';
 import { cartReducer } from '@core/state/cart/cart.reducer';
 import { ErrorService } from '@data-access/services/error.service';
 import { NotificationService } from '@data-access/services/notification.service';
+import { provideShopToasts } from '@shared/ui/toast/shop-toast';
 
 import { provideCarouselInert } from './core/a11y/carousel-inert';
 import { StorefrontAuthGateway } from './core/auth/auth-gateway';
@@ -159,9 +159,6 @@ export const appConfig: ApplicationConfig = {
 		provideAppUpdate(),
 		provideCarouselInert(),
 		provideInstallApp(),
-		provideToastr({
-			positionClass: 'toast-top-center',
-			preventDuplicates: true,
-		}),
+		provideShopToasts(),
 	],
 };

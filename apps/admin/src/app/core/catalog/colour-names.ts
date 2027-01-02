@@ -2,7 +2,8 @@ import type { AttributeDefinitionTerm } from '@saha-textile/contracts';
 
 /**
  * The colours people call by a name, white and black first, as "+" offers them. A colour picked beside one of them is
- * called by the nearest. Each has its word in every language file (`colour_name_black`).
+ * called by the nearest, and one without a hue only by white, silver, grey or black. Each has its word in every language
+ * file (`colour_name_black`).
  */
 export const NAMED_COLOURS: Readonly<Record<string, string>> = {
 	white: '#ffffff',
@@ -51,8 +52,28 @@ function apart(one: string, other: string): number {
 	return (2 + red / 256) * (r1 - r2) ** 2 + 4 * (g1 - g2) ** 2 + (2 + (255 - red) / 256) * (b1 - b2) ** 2;
 }
 
-const nearest = (hex: string): string =>
-	Object.entries(NAMED_COLOURS).reduce((best, one) => (apart(hex, one[1]) < apart(hex, best[1]) ? one : best))[0];
+/**
+ * Whether the eye sees no hue in a colour: a black, a grey or a white. Measured as CIELAB does, by how light the colour is
+ * and how far it stands from the grey of that lightness. On a light colour a tint is seen sooner than on a dark one, so a
+ * cream isn't a white, while a charcoal is still a black.
+ */
+function hueless(hex: string): boolean {
+	const [r, g, b] = parts(hex).map((part) =>
+		part > 10 ? ((part / 255 + 0.055) / 1.055) ** 2.4 : part / 255 / 12.92,
+	) as [number, number, number];
+	const seen = (light: number) => (light > 0.008856 ? Math.cbrt(light) : 7.787 * light + 16 / 116);
+	const x = seen((0.4124564 * r + 0.3575761 * g + 0.1804375 * b) / 0.95047);
+	const y = seen(0.2126729 * r + 0.7151522 * g + 0.072175 * b);
+	const z = seen((0.0193339 * r + 0.119192 * g + 0.9503041 * b) / 1.08883);
+	const lightness = 116 * y - 16;
+	return Math.hypot(500 * (x - y), 200 * (y - z)) <= (lightness > 70 ? 5 : 12.5);
+}
+
+/** A colour without a hue is called by the nearest name without one: plain distance puts #1b1b1b beside bottle green. */
+function nearest(hex: string): string {
+	const names = Object.entries(NAMED_COLOURS).filter((one) => !hueless(hex) || hueless(one[1]));
+	return names.reduce((best, one) => (apart(hex, one[1]) < apart(hex, best[1]) ? one : best))[0];
+}
 
 const alike = (one: string, other: string | undefined): boolean => one.toLowerCase() === other?.toLowerCase();
 

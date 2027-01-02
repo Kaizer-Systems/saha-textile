@@ -32,7 +32,11 @@ const h = vi.hoisted(() => ({
 	asked: null as AskedWords | null,
 }));
 /** What a reason window says, and the fewest letters it takes. */
-type AskedWords = { body?: string; params?: Record<string, unknown>; least?: number };
+interface AskedWords {
+	body?: string;
+	params?: Record<string, unknown>;
+	least?: number;
+}
 const data = signal<AdminOrderDetail | undefined>(undefined);
 const moneyRows = signal<
 	| {

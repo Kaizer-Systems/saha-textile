@@ -289,7 +289,7 @@ export class SelfInvoiceFormPage {
 	/** A draft opened again is saved, then issued. A new one is made and issued in one step: refused, it leaves no draft. */
 	issue(): Promise<void> {
 		return this.run(async () => {
-			const issued = this.id() ? await this.issueDraft() : await this.issueNew();
+			const issued = await (this.id() ? this.issueDraft() : this.issueNew());
 			if (!issued) return;
 			this.notifier.showSuccess(this.transloco.translate('si_issued', { number: issued.number }));
 			await this.router.navigate(['/accounts/self-invoices', issued.id]);

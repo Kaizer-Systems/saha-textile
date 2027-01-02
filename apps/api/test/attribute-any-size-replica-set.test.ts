@@ -61,7 +61,8 @@ describe.skipIf(!canRun())('an attribute that many products offer', { timeout: 1
 		return Object.fromEntries(rows.map((row) => [row._id, row.products]));
 	};
 	const waiting = () => AttributeChangeModel.find().sort({ order: 1 }).lean();
-	const asked = () => SearchOutboxModel.countDocuments({ doneAt: null });
+	/** The products asked for, also those the API's own search job has sent since: their rows stay. */
+	const asked = () => SearchOutboxModel.countDocuments({});
 
 	beforeAll(async () => {
 		app = await bootOn(DATABASE);

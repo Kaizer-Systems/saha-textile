@@ -20,6 +20,7 @@ source_of_truth:
     - apps/storefront/src/app/core/state/currency-switch.ts
     - apps/storefront/src/app/core/gift-cards/gift-cards.gateway.ts
     - apps/storefront/src/app/core/consent/offers.gateway.ts
+    - apps/storefront/src/app/shared/ui/toast/shop-toast.ts
 ---
 
 # Storefront state and data ownership
@@ -120,7 +121,7 @@ On a deployed host the app refuses to start when `apiUrl` or `siteUrl` is missin
 ## Session and HTTP behaviour
 
 - `OnceKeyInterceptor` stands before the others and gives every POST the once-only key of its form, so a form sent twice, or again after a lost answer, adds one record ([Saves that add something once](../backend/adds-once.md)).
-- `LostAnswerInterceptor` stands last, nearest the API. It puts a code beside the error of a call that got no answer, and the page says that code's sentence, never the browser's words ([When no answer comes](../backend/adds-once.md#when-no-answer-comes)). The error and its status stay as they came, for the code that waits for the connection or asks again.
+- `LostAnswerInterceptor` stands last, nearest the API. It puts a code beside the error of a call that got no answer, and the page says that code's sentence, never the browser's words ([When no answer comes](../backend/adds-once.md#when-no-answer-comes)). It is said in one place: a form with an alert of its own marks its calls with `lostAnswerOnPage()`, and the toast then leaves the missing answer to the page; every other failure keeps its toast. The error and its status stay as they came, for the code that waits for the connection or asks again.
 - The auth interceptor sends `withCredentials: true`, and sends the CSRF token as `x-csrf-token` on unsafe methods. The token comes from the API's reply and is held in memory.
 - Session state comes from `GET /auth/storefront/me`, resolved by an app initializer before routing. It is never stored in the browser.
 - A pending signup stays on the server. The registration route reads its safe projection after a reload, and discards it when the visitor leaves within the app.
@@ -137,6 +138,17 @@ Repeated templates track stable entity ids. Presentation-only lists with no uniq
 ## Errors: screen-owned refusals versus toasts
 
 `GlobalErrorHandlerInterceptor` shows a toast for unexpected failures, but not for a domain refusal. A domain refusal is an API error whose issues all have `path: ['request']` and a stable `code`, such as `otp_invalid`, `signup_identifier_taken` or `last_credential`. `isDomainRefusal` from `@saha-textile/http-transport` recognises it. Every other refusal is looked up in `shared/util/shop-refusals.ts` first (`saidRefusal`): a code with words of its own is said by them, in the toast, the cart's notice, the address pop-up and the checkout alike, and a code without keeps the general message. The screen that made the request shows the code as a translated sentence beside the control. Field validation issues and transport failures keep their toast.
+
+## Toasts
+
+Every toast in the shop is `ShopToast` (`shared/ui/toast/shop-toast.ts`), set once in `app.config.ts`. It looks and behaves as the admin's does ([Toasts in the admin](/admin/forms-tables-and-crud#toasts)). The two apps share no code, so a change to one is made in the other too.
+
+- Every toast has a visible × with a translated hover name. A click anywhere on the toast closes it too. The shop's toasts carry no link and no action.
+- A toast closes after 5 seconds. The clock stops while the pointer is on it and goes on from where it stopped.
+- Opening another page closes every toast on screen. A toast raised by the step that opens the page stays. A filter change in the address is not another page.
+- The same words are not shown twice: a repeated message restarts the clock of the one on screen.
+- Light mode draws a filled box per kind with its icon (`base/_reset.scss`): green `#096e5a`, amber with dark words, red `#b92323`, blue `#03679e`. Dark mode draws a white card with a coloured left edge (`shop-dark.scss`). The green is fixed and doesn't follow the shop's own colour, because a blue one would look like an information toast.
+- `src/scss/toast-colours.spec.ts` measures the words and the × of every kind in both modes (4.5 : 1 at least) and compares the icons and the box with the admin's stylesheet.
 
 ## Cache ownership rules
 

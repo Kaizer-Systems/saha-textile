@@ -195,31 +195,32 @@ export class BillParcels {
 		this.notifier.showSuccess(this.t('bp_saved'));
 	}
 
-	private async run(work: (view: BillParcelsView) => Observable<BillParcelsView>, anew = true): Promise<void> {
+	/** Saves one change of the bill's parcels. Answers whether the save went through; a refusal is said here. */
+	private async run(work: (view: BillParcelsView) => Observable<BillParcelsView>, anew = true): Promise<boolean> {
 		const view = this.view();
-		if (!view || this.busy()) return;
+		if (!view || this.busy()) return false;
 		this.busy.set(true);
+		let saved = false;
 		try {
 			await firstValueFrom(work(view));
+			saved = true;
 			await this.read(anew);
 		} catch (error) {
 			this.notifier.showError(deliveryProblem(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}
+		return saved;
 	}
 
 	/** Q4 A: a reason for a row that matches no parcel, or for a second charge; "Other" waits for its note. */
 	giveReason(row: BillParcelRow, reason: ParcelRowReason | ''): Promise<void> {
-		if (reason === 'other' && !this.noteOf(row).trim()) {
-			this.setNote(row, '');
-			this.pendingOther.update((all) => ({ ...all, [row.id]: true }));
-			return Promise.resolve();
-		}
-		return this.saveReason(row, reason || null);
+		if (reason !== 'other') return this.saveReason(row, reason || null);
+		this.pendingOther.update((all) => ({ ...all, [row.id]: true }));
+		return this.saveNote(row);
 	}
 
-	/** Rows where "Other" was picked and its note is still being typed. */
+	/** Rows where "Other" was picked and isn't saved yet: its note stays in sight until a save went through. */
 	readonly pendingOther = signal<Readonly<Record<string, boolean>>>({});
 
 	reasonOf(row: BillParcelRow): ParcelRowReason | '' {
@@ -230,8 +231,8 @@ export class BillParcels {
 		return this.noteOf(row).trim() ? this.saveReason(row, 'other') : Promise.resolve();
 	}
 
-	private saveReason(row: BillParcelRow, reason: ParcelRowReason | null): Promise<void> {
-		return this.run(
+	private async saveReason(row: BillParcelRow, reason: ParcelRowReason | null): Promise<void> {
+		const saved = await this.run(
 			(view) =>
 				this.gateway.reason(view.bill.id, {
 					row: row.id,
@@ -240,23 +241,23 @@ export class BillParcels {
 					version: view.match?.version ?? 0,
 				}),
 			false,
-		).then(() =>
-			this.pendingOther.update((all) => {
-				const next = { ...all };
-				delete next[row.id];
-				return next;
-			}),
 		);
+		if (!saved) return;
+		this.pendingOther.update((all) => {
+			const next = { ...all };
+			delete next[row.id];
+			return next;
+		});
 	}
 
-	keepOneSum(): Promise<void> {
-		return this.run((view) =>
+	async keepOneSum(): Promise<void> {
+		await this.run((view) =>
 			this.gateway.mode(view.bill.id, { mode: 'one_sum', version: view.match?.version ?? null }),
 		);
 	}
 
-	matchInstead(): Promise<void> {
-		return this.run((view) =>
+	async matchInstead(): Promise<void> {
+		await this.run((view) =>
 			this.gateway.mode(view.bill.id, { mode: 'itemised', version: view.match?.version ?? null }),
 		);
 	}

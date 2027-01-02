@@ -15,7 +15,7 @@ import { ErrorService } from '@data-access/services/error.service';
 import { LoggingService } from '@data-access/services/logging.service';
 import { NotificationService } from '@data-access/services/notification.service';
 
-import { BACKGROUND_REQUEST } from './background-request';
+import { BACKGROUND_REQUEST, LOST_ANSWER_ON_PAGE } from './background-request';
 import { environment } from '../../../../public/environments/environment';
 
 @Injectable()
@@ -56,7 +56,11 @@ export class GlobalErrorHandlerInterceptor implements HttpInterceptor {
 				if (isDomainRefusal(error)) return throwError(() => error);
 
 				// Ended by the page itself, or because the person is leaving it: nobody waits for its answer.
-				if (error.status === 0 && !lostCodeOf(error)) return throwError(() => error);
+				const lost = lostCodeOf(error);
+				if (error.status === 0 && !lost) return throwError(() => error);
+
+				// No answer came, and the page says so itself: once is enough.
+				if (lost && request.context.get(LOST_ANSWER_ON_PAGE)) return throwError(() => error);
 
 				// Background catalogue and banner reads have their own empty state. Toasting
 				// every one of them put a repeating box on each navigation. A shopper action

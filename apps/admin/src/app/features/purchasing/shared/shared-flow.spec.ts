@@ -191,6 +191,8 @@ describe('ReasonPopup', () => {
 
 	it('opens its button at the length the caller names, where the API asks for a longer reason', () => {
 		const { page } = render(ReasonPopup);
+		page.reason.set(' Nine chars ');
+		expect(page.canConfirm(), 'nothing is asked yet').toBe(false);
 		page.start({ title: 't', label: 'l', confirm: 'c', least: 10, act: vi.fn() });
 		page.reason.set(' Nine char ');
 		expect(page.canConfirm()).toBe(false);

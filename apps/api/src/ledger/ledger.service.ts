@@ -543,9 +543,9 @@ export class LedgerService {
 			const { profile, save } = await company();
 			const setUp = (await this.templates.booksSetUp()) ? null : await this.booksOf(profile, by);
 			return async (context) => {
-				await save();
+				const saved = await save();
 				await setUp?.(context);
-				return profile;
+				return saved;
 			};
 		});
 		if (!done) throw new ConflictException(accountsRefusal('company_profile_changed'));
@@ -634,9 +634,14 @@ export class LedgerService {
 		return this.books.chart();
 	}
 
-	/** A ledger by name, one switched off since included; null for none, or one the chart does not hold. */
-	async ledgerName(id: string | null | undefined): Promise<string | null> {
-		return id ? ((await this.chart()).ledgers.find((ledger) => ledger.id === id)?.name ?? null) : null;
+	/**
+	 * A ledger by name, one switched off since included; null for none, or one the chart does not hold. With `context`, as
+	 * that step sees it: for a paper that keeps the name as issued.
+	 */
+	async ledgerName(id: string | null | undefined, context?: TransactionContext): Promise<string | null> {
+		if (!id) return null;
+		const ledgers = context ? await this.books.ledgersOf([id], context) : (await this.chart()).ledgers;
+		return ledgers.find((ledger) => ledger.id === id)?.name ?? null;
 	}
 
 	/** The chart as a pay form reads it for a person who does not see the books: the ledgers money is paid from only. */

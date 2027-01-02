@@ -633,7 +633,7 @@ export const SCREENS = [
 	{ file: 'company/company.service.ts', by: ['saveAssetFirstMonth'], prefix: 'assets_problem_' },
 	{
 		file: 'company/company.service.ts',
-		by: ['saveRegistration'],
+		by: ['sameRegistration', 'saveRegistration'],
 		prefix: 'co_problem_',
 		also: 'gst_problem_',
 		listed: [`${ADMIN}/features/setting/company/gst-registrations.ts`, 'REGISTRATION_REFUSALS'],
@@ -664,6 +664,12 @@ export const SCREENS = [
 		file: 'delivery-bills/',
 		prefix: 'bp_problem_',
 		named: [`${ADMIN}/features/accounts/delivery-bills/delivery-words.ts`, 'DELIVERY_NAMED'],
+	},
+	// The window that asks what kind of change a new name, GSTIN or address is.
+	{
+		file: 'details/',
+		prefix: 'chg_problem_',
+		listed: [`${ADMIN}/shared/components/detail-change/detail-change-popup.ts`, 'ANSWER_REFUSALS'],
 	},
 	// Settings › E-invoice and e-way bills says a code by itself; the actions of an e-way bill say why one is closed by
 	// its reason, and anything else by its code.
@@ -811,7 +817,7 @@ export const ELSEWHERE = {
 	'ledger/tds.service.ts#markIn26as': { codes: ['tds_receivable_unknown'] },
 	'returns/refund-vouchers.service.ts#answer': { codes: ['refund_voucher_changed'] },
 	'returns/returns.service.ts#deleteDraft': { codes: ['credit_note_not_draft'] },
-	'self-invoices/self-invoices.service.ts#build': {
+	'self-invoices/self-invoices.service.ts#suppliedBy': {
 		from: [`${CORE}/invoicing/self-invoice-rules.ts#selfInvoiceProblems`],
 	},
 	'self-invoices/self-invoices.service.ts#pay': {

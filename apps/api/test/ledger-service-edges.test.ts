@@ -901,14 +901,20 @@ describe('month locks and filings', () => {
 			};
 			const { service } = ledgerBench({ parts: { templates, turns } });
 			const profile = { kind: 'private_limited' };
+			const asSaved = { ...profile, detailsFrom: '2027-01-02' };
 			const company = async () => {
 				order.push('judged');
-				return { profile, save: async () => void order.push('saved') };
+				// The profile as it is saved, with the day a new name holds from.
+				const save = async () => {
+					order.push('saved');
+					return asSaved;
+				};
+				return { profile, save };
 			};
-			return { save: () => service.saveWithBooks(company as never, 'adm_owner'), profile, order };
+			return { save: () => service.saveWithBooks(company as never, 'adm_owner'), asSaved, order };
 		};
 		const first = saving(false);
-		expect(await first.save()).toBe(first.profile);
+		expect(await first.save()).toBe(first.asSaved);
 		expect(first.order).toEqual([
 			'judged',
 			['chart of', 'private_limited'],
@@ -917,7 +923,7 @@ describe('month locks and filings', () => {
 			['installed by', 'adm_owner', 'private_limited', TX],
 		]);
 		const later = saving(true);
-		expect(await later.save()).toBe(later.profile);
+		expect(await later.save()).toBe(later.asSaved);
 		expect(later.order).toEqual(['judged', ['turn', 'companyKind'], 'saved']);
 		// The company is saved anew every time it is judged: nothing is saved, and the page asks to read again.
 		const always = saving(false, 99);

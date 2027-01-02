@@ -8,7 +8,18 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient } from '@tanstack/angular-query-experimental';
 import { Select2, Select2OptionDirective } from 'ng-select2-component';
-import { Subject, catchError, debounceTime, distinctUntilChanged, firstValueFrom, map, of, switchMap, tap } from 'rxjs';
+import {
+	type Observable,
+	Subject,
+	catchError,
+	debounceTime,
+	distinctUntilChanged,
+	firstValueFrom,
+	map,
+	of,
+	switchMap,
+	tap,
+} from 'rxjs';
 
 import { refusalCode } from '@core/accounts/books-refusal';
 import { SETUP_PAGES, pageProblem } from '@core/accounts/page-refusals';
@@ -23,6 +34,7 @@ import { orderProblem } from '@core/orders/order-refusal';
 import { apiIssues } from '@core/purchasing/purchasing-format';
 import { PURCHASING_KEYS, PurchasingGateway } from '@core/purchasing/purchasing.gateway';
 import { injectShopDetailsQuery } from '@core/purchasing/stock.gateway';
+import { staleSave } from '@core/shipping/shipping.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { OpenedRecord } from '@core/state/opened-record';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -34,9 +46,11 @@ import {
 	type CustomerAddressRow,
 } from '@features/customer/form-customer/customer-address-popup';
 import { FmPicker, type FmPicked } from '@features/media/file-manager/fm-picker';
+import { OrderSending } from '@features/purchasing/purchase-order/order-sending';
 import { askConfirm, askReason } from '@features/purchasing/shared/popups';
 import { cleanGstin, gstinVerdict } from '@features/purchasing/supplier/supplier-form';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { DetailChanges } from '@shared/components/detail-change/detail-changes';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { TitleCaseDirective } from '@shared/directives/title-case.directive';
@@ -119,6 +133,8 @@ export class BusinessForm {
 	private readonly queryClient = inject(QueryClient);
 	private readonly destroyRef = inject(DestroyRef);
 	private readonly modals = inject(NgbModal);
+	private readonly changes = inject(DetailChanges);
+	private readonly sending = inject(OrderSending);
 	private readonly auth = inject(AuthStore);
 
 	readonly id = signal<string | null>(this.route.snapshot.paramMap.get('id'));
@@ -402,6 +418,9 @@ export class BusinessForm {
 
 	/** Add a delivery address (bz02): the shared address popup, with the country rules. */
 	async openAddress(row: CustomerAddressRow | null = null): Promise<void> {
+		const id = this.id();
+		// Nothing is saved before the business is read.
+		if (id && !this.loaded) return;
 		const popup = this.modals.open(CustomerAddressPopup, {
 			centered: true,
 			size: 'lg',
@@ -413,10 +432,23 @@ export class BusinessForm {
 			customerName: this.form.controls.tradeName.value || this.form.controls.legalName.value,
 			...(row ? { row } : {}),
 			firstAddress: !this.addressRows().length,
+			// Saved from the window itself, which stays open with what was typed when the save is refused.
+			...(id
+				? {
+						own: {
+							save: (address: SavedAddressWrite) =>
+								this.keepAddress((revision) =>
+									row
+										? this.gateway.replaceAddress(id, row.id, { ...address, revision })
+										: this.gateway.addAddress(id, { ...address, revision }),
+								),
+							said: (error: unknown) => this.addressProblem(error),
+						},
+					}
+				: {}),
 		});
 		const body = (await popup.result.catch(() => null)) as SavedAddressWrite | null;
 		if (!body) return;
-		const id = this.id();
 		if (!id) {
 			const typed: DraftAddress = { id: row?.id ?? `draft_${crypto.randomUUID()}`, body };
 			this.draftAddresses.update((rows) => {
@@ -429,16 +461,24 @@ export class BusinessForm {
 			});
 			return;
 		}
-		try {
-			const saved = await firstValueFrom(
-				row ? this.gateway.replaceAddress(id, row.id, body) : this.gateway.addAddress(id, body),
-			);
-			this.addresses.set(saved.addresses as unknown as CustomerAddressRow[]);
-			if (this.loaded) this.loaded = { ...this.loaded, revision: saved.revision };
-			this.notifier.showSuccess(this.transloco.translate('cust_address_saved'));
-		} catch (error) {
-			this.notifier.showError(orderProblem(error, this.transloco));
-		}
+		this.notifier.showSuccess(this.transloco.translate('cust_address_saved'));
+	}
+
+	/**
+	 * An address saved, or taken off, on the business as this form opened it; refused when somebody saved it since. The
+	 * form goes on from its own save, never from a newer one: Save would write that one's old details back.
+	 */
+	private async keepAddress(send: (revision: number) => Observable<Business>): Promise<void> {
+		const held = this.loaded as Business;
+		const saved = await firstValueFrom(send(held.revision));
+		this.addresses.set(saved.addresses as unknown as CustomerAddressRow[]);
+		this.loaded = { ...held, revision: held.revision + 1 };
+	}
+
+	private addressProblem(error: unknown): string {
+		return staleSave(error)
+			? this.transloco.translate('ship_err_stale_revision')
+			: orderProblem(error, this.transloco);
 	}
 
 	async removeAddress(row: CustomerAddressRow): Promise<void> {
@@ -457,11 +497,9 @@ export class BusinessForm {
 		});
 		if (!yes) return;
 		try {
-			const saved = await firstValueFrom(this.gateway.removeAddress(id, row.id));
-			this.addresses.set(saved.addresses as unknown as CustomerAddressRow[]);
-			if (this.loaded) this.loaded = { ...this.loaded, revision: saved.revision };
+			await this.keepAddress((revision) => this.gateway.removeAddress(id, row.id, revision));
 		} catch (error) {
-			this.notifier.showError(orderProblem(error, this.transloco));
+			this.notifier.showError(this.addressProblem(error));
 		}
 	}
 
@@ -606,15 +644,33 @@ export class BusinessForm {
 		this.serverErrors.set({});
 		try {
 			// Pressed again after a later step failed, the business and the addresses that went are found, not added again.
-			let saved = await firstValueFrom(this.gateway.save(this.id(), this.body(), onceStep()));
+			const [id, body, held] = [this.id(), this.body(), this.loaded];
+			const done =
+				id && held
+					? await this.changes.save(
+							{
+								subject: { kind: 'business', id },
+								was: this.partsOf(held),
+								is: this.partsOf(body),
+								stateCode: body.stateCode,
+								registered: !!body.gstin,
+							},
+							(change) =>
+								firstValueFrom(this.gateway.save(id, { ...body, ...(change ? { change } : {}) })),
+						)
+					: { saved: await firstValueFrom(this.gateway.save(id, body, onceStep())), change: null };
+			// The window was left: the form stands as it was typed.
+			if (!done) return;
+			let { saved } = done;
+			const { change } = done;
 			this.standsOn(saved);
 			if (reason) {
 				saved = await firstValueFrom(this.gateway.setStanding(saved.id, { standing, reason }));
 				this.standsOn(saved);
 			}
 			if (newSetOff) {
-				const { id, revision } = saved;
-				saved = await firstValueFrom(this.gateway.setSetOff(id, { ...newSetOff, revision }));
+				const { revision } = saved;
+				saved = await firstValueFrom(this.gateway.setSetOff(saved.id, { ...newSetOff, revision }));
 			}
 			// A new business: the delivery addresses typed before it existed are saved now (bz02).
 			if (!this.id()) {
@@ -629,6 +685,7 @@ export class BusinessForm {
 			void this.queryClient.invalidateQueries({ queryKey: [...BUSINESSES_KEY] });
 			void this.queryClient.invalidateQueries({ queryKey: PURCHASING_KEYS.suppliers });
 			this.notifier.showSuccess(this.transloco.translate(this.id() ? 'biz_updated' : 'biz_created'));
+			await this.sending.again(change?.sendAgain ?? []);
 			if (this.inPopup()) this.saved.emit(saved);
 			else void this.router.navigate(['/businesses', saved.id]);
 		} catch (error) {
@@ -651,6 +708,20 @@ export class BusinessForm {
 		} finally {
 			this.saving.set(false);
 		}
+	}
+
+	/** What papers carry of a business. */
+	private partsOf(
+		business: Pick<Business | BusinessWrite, 'legalName' | 'gstin' | 'pan' | 'stateCode' | 'registeredAddress'>,
+	) {
+		const { line, city, pin } = business.registeredAddress;
+		return {
+			name: business.legalName,
+			gstin: business.gstin,
+			pan: business.pan,
+			address: `${line}, ${city} ${pin}`,
+			state: this.states().find(({ code }) => code === business.stateCode)?.name ?? business.stateCode,
+		};
 	}
 
 	cancel(): void {

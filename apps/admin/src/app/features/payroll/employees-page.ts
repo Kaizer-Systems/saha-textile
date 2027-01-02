@@ -31,6 +31,7 @@ import { saveBlob, shortDate } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
 import { rupees } from '@features/accounts/ledger-helpers';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
+import { DetailChanges } from '@shared/components/detail-change/detail-changes';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { TitleCaseDirective } from '@shared/directives/title-case.directive';
 import { DateBox } from '@shared/ui/date-box/date-box';
@@ -229,6 +230,7 @@ export class EmployeesPage {
 	private readonly locationsGateway = inject(LocationsGateway);
 	private readonly dateRules = inject(DateRulesGateway);
 	private readonly modals = inject(NgbModal);
+	private readonly changes = inject(DetailChanges);
 	private readonly transloco = inject(TranslocoService);
 	private readonly notifier = inject(NotificationService);
 	private readonly queries = inject(QueryClient);
@@ -873,11 +875,27 @@ export class EmployeesPage {
 		this.busy.set(true);
 		try {
 			const editing = this.editing();
-			if (editing)
-				await firstValueFrom(
-					this.gateway.updateEmployee(editing.id, { ...this.withOpening(), version: editing.version }),
-				);
-			else await firstValueFrom(this.gateway.createEmployee(this.withOpening()));
+			const write = this.withOpening();
+			const done = editing
+				? await this.changes.save(
+						{
+							subject: { kind: 'employee', id: editing.id },
+							was: { name: editing.name },
+							is: { name: write.name },
+						},
+						(change) =>
+							firstValueFrom(
+								this.gateway.updateEmployee(editing.id, {
+									...write,
+									version: editing.version,
+									...(change ? { change } : {}),
+								}),
+							),
+						// The window takes the form's place, and Cancel leads back to it.
+						this.modal ?? undefined,
+					)
+				: await firstValueFrom(this.gateway.createEmployee(write));
+			if (!done) return;
 			this.notifier.showSuccess(this.transloco.translate('payroll_employee_saved'));
 			await this.queries.invalidateQueries({ queryKey: PAYROLL_KEYS.all });
 			this.modal?.close();

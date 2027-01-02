@@ -25,12 +25,15 @@ import {
 	type SetOffSettingWrite,
 } from '@saha-textile/contracts';
 import {
+	accountsContact,
+	businessOnRecord,
 	GstinTakenError,
 	istDay,
 	partyGst,
 	payableSetOffRows,
 	supplierSide,
 	roundMoney,
+	StaleRevisionError,
 	lastMomentOf,
 	type AdminOrderRepository,
 	type AuditLogRepository,
@@ -51,7 +54,7 @@ import { addingOnce } from '../common/once/adding-once';
 import { stillThere } from '../common/once/still-there';
 import { CountryOffer } from '../countries/country-offer';
 import { changedFields } from '../infra/settings-log';
-import { TURNS_BY_HAND } from '../infra/steps-by-hand';
+import { NO_PAPERS_BY_HAND, TURNS_BY_HAND } from '../infra/steps-by-hand';
 import {
 	ADMIN_ORDER_REPOSITORY,
 	AUDIT_LOG_REPOSITORY,
@@ -68,6 +71,7 @@ import {
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { datePersonOf } from '../date-rules/date-person';
 import { DateRulesService } from '../date-rules/date-rules.service';
+import { DetailChangesService } from '../details/detail-changes.service';
 import { agreementEnd } from '../date-rules/records-business';
 import { DocumentNumbersService } from './document-numbers.service';
 import { auditOrdersChange, refuseStale } from './orders-audit';
@@ -121,6 +125,8 @@ export function tdsDeductedEntry(
 const typedGst = ({ kind, gstin, pan, stateCode }: BusinessWrite) => ({ kind, gstin, pan, stateCode });
 
 const SAVED_FIRST = 'Someone else saved this business first';
+/** What the orders of a business without a contact have on them. */
+const NO_CONTACT = { email: null, mobile: null };
 
 const zoneUnknown = () =>
 	new BadRequestException(codedRefusal('zone_unknown', 'That zone does not exist', 'customer.zoneId'));
@@ -139,7 +145,7 @@ export class BusinessesService {
 		/** Copy check 9: a renamed business's orders are found by the new name too. */
 		@Optional()
 		@Inject(ADMIN_ORDER_REPOSITORY)
-		private readonly orders: Pick<AdminOrderRepository, 'addBuyerSearchName'> | null = null,
+		private readonly orders: Pick<AdminOrderRepository, 'addBuyerSearchName' | 'moveBuyerContact'> | null = null,
 		/**
 		 * The record a business shares with the purchases module: who holds a GSTIN, and whether a business has
 		 * purchase documents. Without it (a unit test built by hand) a business that sells to us cannot be saved.
@@ -163,6 +169,9 @@ export class BusinessesService {
 		@Inject(DateRulesService) private readonly dates: Pick<DateRulesService, 'check'> | null = null,
 		/** The turn of the home State. Not optional where the app wires it. */
 		@Inject(CASH_REPOSITORY) private readonly turns: Pick<CashRepository, 'takeTurns'> = TURNS_BY_HAND,
+		/** What a changed name, GSTIN or address does to the papers that carry it. Not optional where the app wires it. */
+		@Inject(DetailChangesService)
+		private readonly details: Pick<DetailChangesService, 'keepParty'> = NO_PAPERS_BY_HAND,
 	) {}
 
 	/** Settings › Features: whether a set-off can be recorded at all. Off until an Administrator turns it on. */
@@ -263,8 +272,8 @@ export class BusinessesService {
 		};
 	}
 
-	async get(id: string): Promise<Business> {
-		const business = await this.businesses.findById(id);
+	async get(id: string, context?: TransactionContext): Promise<Business> {
+		const business = await this.businesses.findById(id, context);
 		if (!business) throw new NotFoundException(codedRefusal('business_not_found', 'That business does not exist'));
 		return business;
 	}
@@ -465,22 +474,44 @@ export class BusinessesService {
 		const revision = input.revision;
 		// Copy check 9: the business's orders keep the name they were placed under (as issued) and copy it into their
 		// search words; a new legal name joins those words in the rename's own transaction.
-		const orders = input.legalName !== current.legalName ? this.orders : null;
+		const renamed = input.legalName !== current.legalName;
+		const typed = businessOnRecord(build({ ...partyGst(typedGst(input)), supplier: null }));
 		const write = async (context: TransactionContext) => {
+			// Papers first: the step sees the database as it stood at its first read (`DetailSave.sameCopy`).
+			const { rows, said } = await this.details.keepParty(
+				{
+					subject: { kind: 'business', id },
+					rows: current.details,
+					was: businessOnRecord(current),
+					is: typed,
+					madeAt: current.updatedAt,
+					change: input.change,
+					by: actor,
+					now: new Date(),
+					sameCopy: async () => {
+						const stored = await this.businesses.findById(id, context);
+						if (stored?.revision !== revision) throw new StaleRevisionError('business', id);
+					},
+				},
+				context,
+			);
 			if (zoneId && zoneId !== was?.zoneId) await this.holdZone(zoneId);
 			const next = build(await this.gstSideOf(input, context));
-			const done = await this.businesses.save(next, revision, context);
-			if (orders) await orders.addBuyerSearchName({ businessId: id }, next.legalName, context);
+			const done = await this.businesses.save(rows ? { ...next, details: rows } : next, revision, context);
+			if (renamed) await this.orders?.addBuyerSearchName({ businessId: id }, next.legalName, context);
+			// Messages about orders still under way go to the contact the business has now.
+			const [then, now] = [accountsContact(current), accountsContact(done)];
+			if (now) await this.orders?.moveBuyerContact(id, then ?? NO_CONTACT, now, context);
 			await auditOrdersChange(
 				this.audit,
 				actor,
 				'business.update',
 				'business',
 				id,
-				{ roles: done.roles },
+				{ roles: done.roles, ...said },
 				context,
-				// The revision guard above: `current` is what this save replaced.
-				changedFields(current, done),
+				// The revision guard above: `current` is what this save replaced. The rows repeat the fields beside them.
+				changedFields({ ...current, details: undefined }, { ...done, details: undefined }),
 			);
 			return done;
 		};

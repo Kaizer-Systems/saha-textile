@@ -21,7 +21,7 @@ import {
 	MongoAdminUserRoleAssignmentRepository,
 	MongoRoleRepository,
 } from '../src/repositories/role.repository';
-import { MongoTransactionManager } from '../src/transaction-manager';
+import { MongoTransactionManager, sessionFrom } from '../src/transaction-manager';
 
 import { hasMongoEnv } from './mongo-test-env';
 import { allStored, type Doc, ownDatabase, put, stored } from './own-database';
@@ -389,6 +389,13 @@ describe.skipIf(!hasMongoEnv())('people, roles and permissions (integration, rs0
 				]),
 			);
 			expect(await people.namesOf([])).toEqual(new Map());
+			// Asked in a step, it says what the step has saved so far.
+			await transactions.withTransaction(async (step) => {
+				const session = sessionFrom(step);
+				await AdminUserModel.updateOne({ _id: 'n1' }, { $set: { displayName: 'Asha Roy' } }, { session });
+				expect((await people.namesOf(['n1'], step)).get('n1')).toBe('Asha Roy');
+				expect((await AdminUserModel.findById('n1').lean())?.displayName).toBe(' Asha ');
+			});
 		});
 
 		it('changes a name and a phone number, and gives a staff ID once', async () => {

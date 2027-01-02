@@ -75,11 +75,11 @@ const shownTime = (list: Element) => (getDebugNode(list)?.componentInstance as {
 
 /** What the range box whose button is `button` says: its days in words, its two times, and why they can't be used. */
 export const rangeSaid = (button: Element | null | undefined) => {
-	const box = button?.closest('app-range-box');
+	const box = button?.closest('app-range-box') as Element;
 	return {
 		days: button?.textContent?.replace(/\s+/g, ' ').trim(),
-		times: [...(box?.querySelectorAll('select2') ?? [])].map(shownTime),
-		why: box?.querySelector('.invalid-feedback')?.textContent?.trim(),
+		times: [...box.querySelectorAll('select2')].map(shownTime),
+		why: box.querySelector('.invalid-feedback')?.textContent?.trim(),
 	};
 };
 

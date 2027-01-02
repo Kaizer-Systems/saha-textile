@@ -356,6 +356,8 @@ The remuneration allowed is the higher of the least amount and the first share, 
 
 `RS-DOC-FIELDS` says which seller lines a GST document prints: `seller_legal_name`, `seller_address`, `seller_state` and `seller_gstin` are `locked` (the format builder cannot untick them) and `seller_pan` is `ticked` (on in the starter format).
 
+`former_name` (version 2) has the company's former name printed beside the new one, for private limited and one person companies: `papers` names the papers that carry it, `count` for how long after the change (two years, Companies Act s.12(3)). The GST documents and Form 16 are not among its papers. See [When a detail changes](../admin/detail-changes.md#which-detail-a-paper-reads).
+
 `RS-GSTR1-DOCS` has one key, `gstr1_documents_issued`, with an entry per numbered paper: `code` is the paper's document type and `tableRow` the row of GSTR-1's documents-issued table it is listed in. A paper with no entry is not listed.
 
 ### RS-GST-RETURNS: GST return rules

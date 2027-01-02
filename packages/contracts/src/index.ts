@@ -1,5 +1,7 @@
 export * from './common';
 export * from './values';
+export * from './dated-details';
+export * from './detail-changes';
 export * from './currency';
 export * from './fx';
 export * from './catalog';

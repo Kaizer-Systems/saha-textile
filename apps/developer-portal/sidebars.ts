@@ -262,6 +262,7 @@ const sidebars: SidebarsConfig = {
 					items: [
 						'admin/users-roles-and-audit',
 						'admin/date-rules',
+						'admin/detail-changes',
 						'admin/stores',
 						'admin/shipping',
 						'admin/currencies-and-payments',

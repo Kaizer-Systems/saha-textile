@@ -11,22 +11,16 @@ import {
 	MongoSupplierRepository,
 	OrderModel,
 } from '@saha-textile/adapters-db-mongo';
-import {
-	type BusinessWrite,
-	SavedAddressWrite,
-	ShopDetailsWrite,
-	SupplierWrite,
-	UpdateOwnProfileRequest,
-} from '@saha-textile/contracts';
+import { type BusinessWrite, SavedAddressWrite, SupplierWrite, UpdateOwnProfileRequest } from '@saha-textile/contracts';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AddressBookService } from '../src/addresses/address-book.service';
 import { AdminCustomersService } from '../src/admin/admin-customers.service';
 import { GEO_DATA_PORT } from '../src/infra/tokens';
-import { ShopDetailsService } from '../src/purchasing/shop-details.service';
 import { SuppliersService } from '../src/purchasing/suppliers.service';
 import { StorefrontProfileController } from '../src/storefront/storefront-profile.controller';
 import { bootOn, canRun, gstin, OWNER_ID, service, shutDown } from './accuracy/boot';
+import { homeStateTo } from './accuracy/home-state';
 import { nothingOfItStays, oneWithItsLine } from './accuracy/line-with-step';
 import { TwoAccounts } from './accuracy/two-accounts';
 
@@ -124,6 +118,7 @@ describe.skipIf(!canRun())('a party and its line in the edit log', { timeout: 12
 		);
 		const { id } = made.done;
 		const changed = supplierWrite({
+			revision: made.done.revision ?? 0,
 			...{ shortName: 'Tant', contactName: 'Mitali', phone: '9830055555', email: 'loom@example.test' },
 			address: { line: '5 Loom Lane', city: 'Phulia', pin: '741402' },
 		});
@@ -143,23 +138,11 @@ describe.skipIf(!canRun())('a party and its line in the edit log', { timeout: 12
 	});
 
 	/**
-	 * A party is saved while the shop's own GSTIN moves to another State: held at its own save until the other had the time
+	 * A party is saved while the home registration moves to another State: held at its own save until the other had the time
 	 * to be done. Whichever ends first, the tax type is the one of the new State.
 	 */
 	describe('the tax type of a party saved in the moment the home State changes', () => {
 		const suppliers = () => service(app, SuppliersService);
-		async function moveTo(state: '19' | '27') {
-			const details = service(app, ShopDetailsService);
-			const { updatedAt } = await details.view(true);
-			await details.update(
-				ShopDetailsWrite.parse({
-					...{ legalName: 'Sample Textile', gstin: gstin(state, 'AABCS1234K'), address: '1 Sample Road' },
-					...{ city: 'Kolkata', pin: '700001', expectedUpdatedAt: updatedAt },
-				}),
-				OWNER_ID,
-				{ canEdit: true },
-			);
-		}
 		async function meanwhile<T>(
 			store: typeof MongoSupplierRepository.prototype | typeof MongoBusinessRepository.prototype,
 			state: '19' | '27',
@@ -173,7 +156,7 @@ describe.skipIf(!canRun())('a party and its line in the edit log', { timeout: 12
 				...args
 			) {
 				if (!moving) {
-					moving = elsewhere(() => moveTo(state));
+					moving = elsewhere(() => homeStateTo(app, state));
 					await Promise.race([moving, new Promise((resolve) => setTimeout(resolve, 1_500))]);
 				}
 				return real.apply(this, args);
@@ -190,12 +173,16 @@ describe.skipIf(!canRun())('a party and its line in the edit log', { timeout: 12
 		it('is the new one, for a supplier changed, a supplier added, and a business that sells to us', async () => {
 			const { id } = await suppliers().create(supplierWrite({ gstin: null, kind: 'unregistered' }), OWNER_ID);
 			const regular = supplierWrite({ gstin: gstin('19', 'AABFT5002K'), pan: 'AABFT5002K' });
-			await suppliers().update(id, regular, OWNER_ID);
+			const update = async (more: object = {}) =>
+				suppliers().update(
+					id,
+					{ ...regular, revision: (await suppliers().get(id)).revision, ...more },
+					OWNER_ID,
+				);
+			await update();
 			expect((await suppliers().get(id)).taxType).toBe('intra_state');
 
-			await meanwhile(MongoSupplierRepository.prototype, '27', () =>
-				suppliers().update(id, { ...regular, paymentTermsDays: 30 }, OWNER_ID),
-			);
+			await meanwhile(MongoSupplierRepository.prototype, '27', () => update({ paymentTermsDays: 30 }));
 			expect(await suppliers().get(id)).toMatchObject({ taxType: 'inter_state', paymentTermsDays: 30 });
 
 			const added = await meanwhile(MongoSupplierRepository.prototype, '19', () =>

@@ -611,7 +611,7 @@ describe('the LUT on a GST registration', () => {
 		};
 		const service = new CompanyService(
 			repo as never,
-			{} as never,
+			{ get: async () => null, nameHome: async () => undefined } as never,
 			{ ruleSetEntries: async (code: string) => (code === 'RS-YEARS' ? LAW_YEARS.entries : []) } as never,
 			{
 				append: async (row: unknown) => row,

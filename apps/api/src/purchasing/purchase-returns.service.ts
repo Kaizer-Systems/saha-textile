@@ -372,7 +372,9 @@ export class PurchaseReturnsService {
 			purchaseEntryId: entry.id,
 			purchaseEntryNumber: entry.number,
 			supplierId: entry.supplierId,
-			supplierName: entry.supplierName,
+			// A change of their details may have left the draft their new name, or the details from before it.
+			supplierName: existing?.supplierName ?? entry.supplierName,
+			...(existing?.supplierOnPaper ? { supplierOnPaper: existing.supplierOnPaper } : {}),
 			locationId: place.id,
 			taxType: entry.taxType,
 			reason: write.kind === 'short_supply' ? 'short_supplied' : write.reason,
@@ -639,6 +641,7 @@ export class PurchaseReturnsService {
 					}
 					// C-04: the supplier as the return is sent, read in this transaction. Copied value: kept as issued on
 					// purpose; the note and the challan print it from now on, whatever the supplier record says later.
+					// A draft left out when their details changed already keeps the ones from before.
 					const supplier = await this.suppliers.findById(doc.supplierId, context);
 					const next: PurchaseReturn = {
 						...fresh,
@@ -646,7 +649,8 @@ export class PurchaseReturnsService {
 							const drawn = drawnBy.get(line.lineId);
 							return drawn ? { ...line, drawn } : line;
 						}),
-						supplierOnPaper: supplier ? supplierOnPaper(supplier, 'atIssue') : null,
+						supplierOnPaper:
+							fresh.supplierOnPaper ?? (supplier ? supplierOnPaper(supplier, 'atIssue') : null),
 						status: 'sent',
 						number,
 						// Copied values: the paper and the challan's registration are kept as issued on purpose.

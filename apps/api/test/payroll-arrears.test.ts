@@ -235,6 +235,7 @@ describe('arrears on the payslip (SR4)', () => {
 		);
 		const none = JSON.stringify(
 			payslipData({
+				month: '2026-11',
 				row: { ...row, arrearsPaise: undefined, arrearsFor: undefined },
 				earlier: [],
 				employee: PEOPLE[0],

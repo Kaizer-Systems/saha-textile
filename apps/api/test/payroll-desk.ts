@@ -229,8 +229,8 @@ export function payrollDesk({ stores, books, transactions, more = [], rules, ver
 			versions ?? { forMonth: async () => always, usedBy: async () => always },
 			{
 				list: async () => [
-					{ id: 'loc_bar', stateCode: '19' },
-					{ id: 'loc_shop', stateCode: '19' },
+					{ id: 'loc_bar', name: 'Barasat warehouse', stateCode: '19' },
+					{ id: 'loc_shop', name: 'Gariahat shop', stateCode: '19' },
 				],
 			},
 			{ issue: async (_kind: string, request: { holder: { id: string } }) => `PS/${request.holder.id}` },

@@ -192,6 +192,20 @@ describe('each list’s own values stay in it', () => {
 		const field = { documents: 'gst' as const, line: 'pan' as const, print: 'ticked' as const };
 		expect(check('documentFields', entry('a', { field }))).toEqual([]);
 		expect(check('lawValues', entry('a', { field }))).toEqual(['template_entry_field:a']);
+		// A former name needs its papers and its years; a value counted so stands nowhere else among the document lines.
+		const count = { value: 2, unit: 'years' as const };
+		const former = {
+			documents: 'named' as const,
+			papers: ['payslip' as const],
+			line: 'formerName' as const,
+			print: 'locked' as const,
+		};
+		expect(check('documentFields', entry('a', { field: former, count }))).toEqual([]);
+		expect(check('documentFields', entry('a', { field: former }))).toEqual(['template_entry_field:a']);
+		expect(check('documentFields', entry('a', { field: { ...former, papers: undefined }, count }))).toEqual([
+			'template_entry_field:a',
+		]);
+		expect(check('documentFields', entry('a', { field, count }))).toEqual(['template_entry_value:a']);
 		expect(check('hsnRates', entry('a', { code: '6x' }))).toEqual(['template_entry_hsn:a']);
 		expect(check('hsnRates', entry('a', { code: '61' }))).toEqual([]);
 		const band = { aboveINR: null, upToINR: 1, priceBasis: 'tax_included_unit_price' as const };

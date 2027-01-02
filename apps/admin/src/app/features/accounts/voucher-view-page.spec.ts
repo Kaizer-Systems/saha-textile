@@ -10,6 +10,7 @@ import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-exper
 import { of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
+import { documentLink } from '@core/accounts/document-pages';
 import { LedgerGateway } from '@core/accounts/ledger.gateway';
 import { pickDay } from '@core/date-rules/day-limits.testing';
 import { dayRules } from '@core/date-rules/day-rules.testing';
@@ -18,7 +19,7 @@ import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { rupees } from './ledger-helpers';
-import { VoucherViewPage, documentLink, inSentence, postedWordsOf } from './voucher-view';
+import { VoucherViewPage, inSentence, postedWordsOf } from './voucher-view';
 
 /** One voucher with its lines, and Reverse on a date with a reason (accounts brief Q3, Q5). */
 

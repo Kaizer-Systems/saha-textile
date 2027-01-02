@@ -472,7 +472,6 @@ export class PartyOpeningsService implements OnModuleInit {
 		const { booksStartOn } = await this.booksAtStart();
 		if (booksStartOn && write.paidOn < booksStartOn) throw refuse('opening_paid_before_books', { booksStartOn });
 		const stamp = await checkDay(this.dates, 'partyOpeningPayment.paidOn', write.paidOn, principal, { now });
-		const business = await this.businesses.get(businessId);
 		const from =
 			write.mode === 'cash'
 				? await this.cash.leaves(write.paidFromLedgerId, principal)
@@ -480,12 +479,16 @@ export class PartyOpeningsService implements OnModuleInit {
 		const by = principal?.userId ?? null;
 		const at = now.toISOString();
 		return this.transactions.withTransaction(async (context) => {
+			// The voucher is a paper of its own, with their name and address of the moment it is made, whatever the bill was
+			// entered with: read in this step, which a save of them meets.
+			const business = await this.businesses.get(businessId, context);
+			const payee = business.legalName;
 			const cashOverLimit =
 				write.mode === 'cash'
 					? await this.cash.answerFor(
 							{
 								day: write.paidOn,
-								to: { supplierId: businessId, name: opening.partyName, gstin: business.gstin },
+								to: { supplierId: businessId, name: payee, gstin: business.gstin },
 								cashINR: write.amountINR,
 								pick: write.cashOverLimit,
 								by,
@@ -509,7 +512,7 @@ export class PartyOpeningsService implements OnModuleInit {
 			const posted = await this.ledger.post(
 				{
 					date: write.paidOn,
-					narration: `${VOUCHER_TITLES[issued.paper]} ${number} · ${opening.partyName} · ${opening.number}`,
+					narration: `${VOUCHER_TITLES[issued.paper]} ${number} · ${payee} · ${opening.number}`,
 					lines: supplierPaymentPosting(write.amountINR, from, 0).map((line) => ({
 						...line,
 						locationId: opening.locationId,
@@ -517,7 +520,7 @@ export class PartyOpeningsService implements OnModuleInit {
 					source: { type: 'paymentVoucher', id: voucherId, number },
 					idempotencyKey: `paymentVoucher:${voucherId}`,
 					stamp,
-					about: { party: opening.partyName },
+					about: { party: payee },
 					mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
 					...(write.bookOn ? { late: { bookOn: write.bookOn } } : {}),
 				},
@@ -533,13 +536,15 @@ export class PartyOpeningsService implements OnModuleInit {
 				gstRegistrationId: issued.gstRegistrationId,
 				date: write.paidOn,
 				supplierId: businessId,
-				payeeName: opening.partyName,
+				payeeName: payee,
 				payeeAddress: [line, [city, pin].filter(Boolean).join(' ')].filter(Boolean).join(', '),
 				against: { kind: 'openingBill', id, number: opening.number, detail: opening.note ?? '' },
 				amountINR: write.amountINR,
 				mode: write.mode,
 				reference: write.reference,
 				paidFromLedgerId: 'id' in from ? from.id : null,
+				// Copied value: the ledger's name, kept as issued on purpose.
+				paidFromName: 'id' in from ? await this.ledger.ledgerName(from.id, context) : null,
 				reverseChargeTaxINR: null,
 				supplierPaymentId: null,
 				cashOverLimit,

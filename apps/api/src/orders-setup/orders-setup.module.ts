@@ -4,6 +4,7 @@ import { AccountsTemplatesModule } from '../accounts-templates/accounts-template
 import { AuthModule } from '../auth/auth.module';
 import { PickedCategories } from '../catalog/picked-categories';
 import { DateRulesModule } from '../date-rules/date-rules.module';
+import { DetailChangesModule } from '../details/detail-changes.module';
 import { DocumentsModule } from '../documents/documents.module';
 import { GstModule } from '../gst/gst.module';
 import { BusinessDocuments } from './business-documents';
@@ -31,7 +32,8 @@ import { ZonesService } from './zones.service';
 	// AccountsTemplatesModule: document numbers read GST's financial year from the rule set RS-YEARS.
 	// GstModule: a GST voucher is counted by the registration its place falls under (`GstLocations`).
 	// DateRulesModule: the days of a coupon, of a zone's rules and of the agreement a business's set-offs stand on.
-	imports: [AuthModule, DocumentsModule, AccountsTemplatesModule, GstModule, DateRulesModule],
+	// DetailChangesModule: what a business's new name, GSTIN or address does to the papers that carry it.
+	imports: [AuthModule, DocumentsModule, AccountsTemplatesModule, GstModule, DateRulesModule, DetailChangesModule],
 	controllers: [
 		AdminCouponsController,
 		AdminZonesController,

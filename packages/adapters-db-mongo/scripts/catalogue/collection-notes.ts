@@ -77,7 +77,8 @@ export const COLLECTION_NOTES: Readonly<Record<string, string>> = {
 	debitNotes: 'One debit note issued, with its GSTIN and number.',
 	deliveryListColumns: 'The columns chosen for the delivery list.',
 	documentFormats: 'One printable layout for a kind of document, with its paper, blocks and version.',
-	documentIssuers: 'One issued document’s seller details, kept from its first print and never changed.',
+	documentIssuers:
+		'One issued document’s seller details, kept from its first print and never changed, and how many corrected slips put it right before.',
 	documentLocks: 'One lock showing a person is editing an accounts document.',
 	documentSignatures: 'One saved signature placed on printed documents.',
 	edocCalls: 'One call made to the e-invoice or e-way bill service, with its time and GSTIN.',

@@ -139,7 +139,7 @@ notification, by the admin or the CA.
 | `lwfEmployeePaise`, `lwfEmployerPaise`, `lwfMonths`, `lwfDueDay` | The welfare fund's shares, the months it is due in, and its day                                                                                             |
 
 No State is assumed in code. A version that holds company-wide professional tax and welfare fund figures and no
-States reads them as the set of the company's home State: the State of the shop's GSTIN (Settings › Shop details). Until a GSTIN is saved such a version lists no States, and a run waits for each
+States reads them as the set of the company's home State: the State of the shop's GSTIN (Settings › GST registrations). Until a GSTIN is saved such a version lists no States, and a run waits for each
 person's State to be added. The built-in rules carry West Bengal's set as State-keyed data
 (`PAYROLL_STATES_2026`, beside the professional tax starting sets in `packages/core-domain/src/payroll/pt-starting-sets.ts`); a person working in any other State
 waits for that State's set. A field a version doesn't hold reads as absent: everyone on `ptSlabs`, no differing month,

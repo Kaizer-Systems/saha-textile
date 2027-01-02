@@ -102,6 +102,8 @@
 			"POST /admin/order-settings",
 			"POST /admin/order-settings/numbering",
 			"PUT /admin/businesses/:id",
+			"PUT /admin/businesses/:id/addresses/:addressId",
+			"PUT /admin/suppliers/:id",
 			"POST /admin/paper-books/:id",
 			"PUT /admin/settings/shop-details",
 			"PUT /admin/settings/order-routing",
@@ -113,10 +115,6 @@
 		"taken as the newest without its copy": [
 			"PUT /admin/purchases/entries/:id",
 			"POST /admin/purchases/entries/:id/goods-check"
-		],
-		"suppliers and business accounts": [
-			"PUT /admin/suppliers/:id",
-			"PUT /admin/businesses/:id/addresses/:addressId"
 		],
 		"products and sets, with the new way of adding products": [
 			"POST /admin/catalog/products/:idOrSlug",

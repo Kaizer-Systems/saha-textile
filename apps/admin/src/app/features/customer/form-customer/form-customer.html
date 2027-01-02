@@ -34,7 +34,19 @@
 	</li>
 	}
 </ul>
-} @if (type() === 'create' || tab() === 'details') {
+} @if (type() === 'create' || tab() === 'details') { @if (savedFirst(); as first) {
+<div
+	class="alert alert-warning d-flex align-items-start gap-2"
+	role="alert"
+	id="customer_saved_first"
+>
+	<i
+		class="ri-error-warning-line"
+		aria-hidden="true"
+	></i>
+	<span>{{ first }}</span>
+</div>
+}
 <form
 	class="theme-form theme-form-2 mega-form"
 	[formGroup]="form"

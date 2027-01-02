@@ -778,6 +778,7 @@ describe('refund voucher routes and print', () => {
 			id: 'rf_1',
 			locationId: 'loc_bar',
 			issuedAt: voucher.createdAt,
+			day: voucher.date,
 		});
 		const { locationId: _here, ...nowhere } = voucher;
 		const own = {

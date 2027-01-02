@@ -225,8 +225,8 @@ describe('businesses: the last cases', () => {
 		const added = setup({ goesMeanwhile: 'zone_w' });
 		await expect(added.service.create(buyer as never, 'adm', true, true)).rejects.toMatchObject(gone);
 		const stored = {
-			id: 'biz_1',
-			revision: 1,
+			...write,
+			...{ id: 'biz_1', revision: 1, createdAt: '2026-11-01T00:00:00.000Z' },
 			roles: { supplier: false, customer: { ...customerRole, zoneId: 'zone_retail' } },
 		};
 		const changed = setup({ goesMeanwhile: 'zone_w', stored });

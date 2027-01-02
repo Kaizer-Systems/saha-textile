@@ -79,6 +79,10 @@ export const TIMED_JOB_WORDS: Readonly<Record<string, TimedJobWords>> = {
 		title: 'Names of the countries we don’t offer',
 		about: 'Brings the names and calling codes on Settings › Countries we don’t offer up to date with the shop’s country data',
 	},
+	'details-on-their-day': {
+		title: 'Names that begin on a later day',
+		about: 'Gives the ledgers of a location’s cash boxes the location’s new name once the day it holds from has come',
+	},
 	'voucher-reversals': {
 		title: 'Planned reversals',
 		about: 'Posts the opposite entry of each voucher with a “Reverse on” day once that day has come',

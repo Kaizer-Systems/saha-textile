@@ -235,7 +235,7 @@ export class GstReturnsService {
 			this.transfers.branchInvoicesFrom(registration.gstin, from, to),
 			// Owner lock 12 Dec 2026: B2CL's floor is RS-GST rule data, read by each invoice's own date.
 			gstLaw(this.templates),
-			// A branch invoice's lines are rated again from RS-HSN-RATES on its date.
+			// For a branch invoice from before its lines' rates were kept: they are rated again on its date.
 			hsnRates(this.templates),
 		]);
 		const invoices = [

@@ -129,6 +129,10 @@ The papers:
 
 Each paper prints its own title (Payment voucher, or Supplier payment) and one date, the day it is issued; when the money moved on another day, that day prints beside it as "paid on" (`PAPER_KINDS`, `moneyMovedDay`).
 
+The voucher of an advance, of an expense bill, of a purchase entry and of a bill from before the books is made out to the supplier's legal name and address of the moment it is made, read in the same step. The bill it pays keeps the name it was entered with, and the voucher names that bill by its number. A voucher against a self-invoice takes the name and address from the self-invoice. A supplier's statement, a bill's payments and the cash limit for one person find a voucher by the ids of the supplier and the bill, never by a name.
+
+How it was paid names the bank or cash ledger the money left: "Bank transfer, from HDFC current account". The voucher keeps that name as it was when it was made (`paidFromName`, written in the same step), so a ledger renamed later changes no reprint. A voucher from before the name was kept prints the ledger's name of today.
+
 ### TDS on the voucher's print
 
 A ticked **Deduct TDS** holds the payment until its TDS is known ([Deducting TDS on a payment](./tds.md#deducting-tds-on-a-payment)).

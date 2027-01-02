@@ -26,6 +26,8 @@ import { BusinessForm } from './business-form';
 import { BusinessPage } from './business-page';
 import { BusinessStandingPopup } from './business-standing-popup';
 
+import type { OwnAddressBook } from '@features/customer/form-customer/customer-address-popup';
+
 vi.mock('@features/purchasing/shared/popups', () => ({ askConfirm: async () => true }));
 
 /** A refused step on the pages of price zones, coupons and businesses says why, in the page's language. */
@@ -128,10 +130,17 @@ describe.each(['en', 'bn'] as const)('a refused step on the order set-up pages, 
 				[ExpenseBillsGateway],
 				[PartyOpeningsGateway],
 			] as never;
-		const popup = { componentInstance: { start: () => undefined }, result: Promise.resolve({ isDefault: true }) };
-		const form = (refusal: object, id: string | null = 'biz_1') =>
+		const told: string[] = [];
+		const start = async ({ own }: { own: OwnAddressBook }) =>
+			told.push(await own.save({ isDefault: true } as never).then(() => '', own.said));
+		const popup = { componentInstance: { start }, result: Promise.resolve(null) };
+		const read = {
+			...{ id: 'biz_1', legalName: 'Roy', registeredAddress: { line: '1 Road', city: 'Kolkata', pin: '700001' } },
+			...{ roles: { supplier: false }, contacts: [], setOff: { mode: 'never' }, addresses: [], revision: 2 },
+		};
+		const form = (refusal: object, id: string | null = 'biz_1', answers: object = {}) =>
 			refusedScreen(BusinessForm, lang, refusal, {
-				gateways: gateways(),
+				gateways: gateways(answers),
 				providers: [{ provide: NgbModal, useValue: { open: () => popup } }],
 				id,
 			});
@@ -140,13 +149,14 @@ describe.each(['en', 'bn'] as const)('a refused step on the order set-up pages, 
 		expect(gone.notices).toEqual([setup('business_not_found')]);
 
 		// The address book of a business is an order's: its own words.
-		const abroad = form(refusedStep('country_not_offered', { country: 'France', countryCode: 'FR' }));
+		const refusal = refusedStep('country_not_offered', { country: 'France', countryCode: 'FR' });
+		const abroad = form(refusal, 'biz_1', { get: () => of(read) });
 		await settle();
-		abroad.notices.length = 0;
 		await abroad.page.openAddress();
 		await abroad.page.removeAddress({ id: 'adr_1', label: 'Shop' } as never);
-		expect(abroad.notices).toHaveLength(2);
-		expect(abroad.notices[0]).toBe(abroad.notices[1]);
+		// The window says it itself and stays open; a removal has no window.
+		expect(told).toEqual(abroad.notices);
+		expect(abroad.notices).toHaveLength(1);
 		expect(abroad.notices[0]).toContain(lang === 'en' ? 'France' : 'ফ্রান্স');
 
 		const taken = form(refusedStep('gstin_invalid', {}, 'In English', 'gstin'), null);

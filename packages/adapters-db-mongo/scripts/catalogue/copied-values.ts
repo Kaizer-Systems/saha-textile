@@ -19,6 +19,11 @@ export interface CopiedValue {
 	/** For a queue: the call in that file that asks for it. */
 	asks?: string;
 	note?: string;
+	/**
+	 * The file that carries it over on the day a detail typed ahead begins: a company's, a registration's or a location's
+	 * name or address changes by itself that day (`core-domain/src/details`), and no save is there to take its copies along.
+	 */
+	onItsDay?: string;
 }
 
 const API = 'apps/api/src';
@@ -111,7 +116,13 @@ export const COPIED_VALUES: Readonly<Record<string, CopiedValue>> = {
 	'orders.parcelState': sameStep('shipments', `${API}/admin-orders/parcel-end-states.service.ts`),
 	'orders.lines.categoryIds': asIssued('products.categoryIds', `${API}/admin-orders/admin-order-create.service.ts`),
 	'orders.addresses': asIssued('customers.addresses', `${API}/admin-orders/admin-order-create.service.ts`),
+	// An open order takes a business's new name, GSTIN and address only where somebody ticked it, in the step of that save.
 	'orders.buyer': asIssued('customers, businesses', `${API}/admin-orders/admin-order-create.service.ts`),
+	// Whom to write to, though: an unfinished order of a business follows its accounts contact.
+	'orders.buyer.email': sameStep('suppliers.contacts', `${STORE}/orders-build.repository.ts`),
+	'orders.buyer.mobile': sameStep('suppliers.contacts', `${STORE}/orders-build.repository.ts`),
+	// The buyer a receipt already printed for an order that has taken new details since.
+	'orders.buyerBefore': asIssued('orders.buyer', 'packages/core-domain/src/details/party-details.ts'),
 	'orders.searchKeys': open(
 		'customers.displayName',
 		`${API}/admin/admin-customers.service.ts`,
@@ -222,6 +233,11 @@ export const COPIED_VALUES: Readonly<Record<string, CopiedValue>> = {
 	'purchaseOrders.shopSnapshot': asIssued('shopDetails', `${API}/purchasing/purchase-orders.service.ts`),
 	'purchaseOrders.supplierName': asIssued('suppliers.legalName', `${API}/purchasing/purchase-orders.service.ts`),
 	'purchaseOrders.supplierOnPaper': asIssued('suppliers', `${API}/purchasing/purchase-orders.service.ts`),
+	// Its rows' `item`: what the posted paper calls each of them.
+	openingStocks: asIssued(
+		'products.title, productVariants.optionSelections, products.soldBy',
+		`${API}/purchasing/opening-stock.service.ts`,
+	),
 	'purchaseInvoices.lines': asIssued(
 		'products.title, productVariants.sku',
 		`${API}/purchasing/purchase-entry-builder.ts`,
@@ -258,13 +274,13 @@ export const COPIED_VALUES: Readonly<Record<string, CopiedValue>> = {
 	'stockCounts.zeroLinesConfirmed': asIssued('adminUsers.displayName', `${API}/purchasing/stock-counts.service.ts`),
 	stockHolds: asIssued('products.title, productVariants.sku', `${API}/admin-orders/piece-holds.ts`),
 	stockTransfers: asIssued('locations, products, orders', `${API}/transfers/transfers.service.ts`),
+	'stockTransfers.branchInvoice.lines': asIssued(
+		'accountsTemplates.versions',
+		`${API}/transfers/transfers.service.ts`,
+	),
 	'stockTransfers.ewayBillNumber': sameStep('eDocuments', `${API}/transfers/transfers.service.ts`),
 	'suppliers.stateName': sameStep('suppliers.stateCode', `${API}/purchasing/suppliers.service.ts`),
-	'suppliers.taxType': open(
-		'shopDetails.gstin',
-		`${API}/purchasing/shop-details.service.ts`,
-		'One supplier at a time.',
-	),
+	'suppliers.taxType': sameStep('gstRegistrations.stateCode', `${API}/purchasing/home-state-suppliers.ts`),
 
 	// Money, books, payroll
 	'employees.bonusPaid.cashOverLimit': asIssued('adminUsers.displayName', `${API}/cash/cash-payments.ts`),
@@ -301,6 +317,7 @@ export const COPIED_VALUES: Readonly<Record<string, CopiedValue>> = {
 	'partyOpenings.paymentVouchers': sameStep('paymentVouchers.number', `${API}/party-openings/opening-bills.ts`),
 	'partyOpenings.businessSetOffs': sameStep('businessSetOffs', `${API}/business-set-off/set-off-bills.ts`),
 	'paymentVouchers.against': asIssued('expenseBills.number', `${API}/expense-bills/expense-bills.ts`),
+	'paymentVouchers.paidFromName': asIssued('ledgers.name', `${API}/expense-bills/expense-bills.ts`),
 	'paymentVouchers.payeeName': asIssued('suppliers.legalName', `${API}/expense-bills/expense-bills.ts`),
 	'paymentVouchers.payeeAddress': asIssued('suppliers.address', `${API}/expense-bills/expense-bills.ts`),
 	'expenseClaims.headName': asIssued('ledgers.name', `${API}/cash/claims.service.ts`),
@@ -319,19 +336,26 @@ export const COPIED_VALUES: Readonly<Record<string, CopiedValue>> = {
 		`${API}/ledger/ledger.service.ts`,
 	),
 	ledgerEntries: asIssued('orders.orderNumber, expenseBills.number', `${API}/ledger/books-posting.ts`),
-	'ledgers.name': sameStep('bankAccounts.shortName, cashBoxes.name, locations.name', `${API}/cash/cash.service.ts`),
+	'ledgers.name': {
+		...sameStep('bankAccounts.shortName, cashBoxes.name, locations.name', `${API}/cash/cash.service.ts`),
+		onItsDay: `${API}/locations/later-details.job.ts`,
+	},
 	tdsDeductions: asIssued('suppliers.legalName', `${API}/ledger/tds.service.ts`),
 	tdsReceivables: asIssued('businesses.legalName', `${API}/ledger/tds.service.ts`),
 	'tdsFilings.returns': asIssued('adminUsers.displayName', `${API}/ledger/tds-filing.service.ts`),
 	'voucherDrafts.postedNumber': sameStep('journalVouchers.number', `${STORE}/ledger.repository.ts`),
 	'employees.advanceDueINR': sameStep('payrollAdvances', `${API}/payroll/payroll-advances.service.ts`),
 	'payrollRuns.rows': asIssued('employees, payrollAttendance, expenseClaims', `${API}/payroll/payroll.service.ts`),
+	// A month not paid yet takes an employee's new name in the step that saves it; a paid one keeps the name it was paid to.
+	'payrollRuns.rows.name': sameStep('employees.name', `${API}/payroll/payroll.service.ts`),
+	// The salary, the post and the account a month was paid with: an old payslip printed again says what was paid.
+	'payrollRuns.rows.onPayslip': asIssued('employees, locations.name', `${API}/payroll/payroll.service.ts`),
 
 	// The details a paper prints
-	documentIssuers: open(
+	// The details that held on the paper's own day, as they were recorded when it was issued, whenever it is printed first.
+	documentIssuers: asIssued(
 		'companyProfile, shopDetails, gstRegistrations, locations',
 		`${API}/documents/document-formats.service.ts`,
-		'Kept at the first print, not on the day of issue.',
 	),
 	issuedDocuments: asIssued('documentFormats', `${API}/payroll/salary-revisions.ts`),
 };
@@ -437,6 +461,8 @@ export const OWN_VALUES: Readonly<Record<string, readonly string[]>> = {
 		'directors',
 		'earlierDeeds',
 		'legalName',
+		// Its earlier names, by the day each held from.
+		'names',
 		'nomineeName',
 		'otherBusinesses',
 		'paidUpCapitalINR',
@@ -456,7 +482,7 @@ export const OWN_VALUES: Readonly<Record<string, readonly string[]>> = {
 	employees: ['esiNumber', 'openingPay'],
 	expenseBills: ['attachments', 'billNumber'],
 	expenseClaims: ['billName'],
-	gstRegistrations: ['gstin', 'legalName', 'tradeName'],
+	gstRegistrations: ['gstin', 'legalName', 'names', 'tradeName'],
 	gstReturns: ['acknowledgement'],
 	gstr2bImports: ['gstin', 'lines', 'notRead'],
 	insightSettings: ['seasons'],
@@ -468,8 +494,8 @@ export const OWN_VALUES: Readonly<Record<string, readonly string[]>> = {
 	ledgerSettings: ['paidByBank', 'paidInCash'],
 	legalPages: ['metaTitle', 'title'],
 	// Each version is the location as it was from a day on.
-	locationVersions: ['address', 'email', 'phone', 'shifts'],
-	locations: ['address', 'email', 'phone', 'shifts'],
+	locationVersions: ['address', 'email', 'phone', 'places', 'shifts'],
+	locations: ['address', 'email', 'phone', 'places', 'shifts'],
 	mailboxes: ['address', 'sendAs'],
 	marketingConsents: ['guestEmail'],
 	mediaAssets: ['displayName', 'text'],
@@ -505,7 +531,7 @@ export const OWN_VALUES: Readonly<Record<string, readonly string[]>> = {
 	shopDetails: ['address', 'email', 'gstin', 'legalName', 'phone', 'tradeName'],
 	shopEvents: ['title'],
 	storeLocations: ['address', 'phone'],
-	suppliers: ['address', 'contactName', 'email', 'gstin', 'legalName', 'phone', 'shortName', 'tradeName'],
+	suppliers: ['address', 'contactName', 'details', 'email', 'gstin', 'legalName', 'phone', 'shortName', 'tradeName'],
 	voucherDrafts: ['attachments'],
 };
 

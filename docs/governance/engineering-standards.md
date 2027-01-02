@@ -136,7 +136,8 @@ Every copied value stands in one register, `packages/adapters-db-mongo/scripts/c
 
 - a field whose name looks copied is in neither list of the register. Such names are another record's name, number, title, address, phone, email, GSTIN, SKU or picture, and amounts that move: `balance…`, `left…`, `used…`, `paid…`, `refunded…`, `held…`, `count`. Say in `COPIED_VALUES` how it follows, or put it in `OWN_VALUES` when it is the record's own fact;
 - an entry names a field that is not stored, or a file that is not there or never names the field;
-- a refresh is claimed and the file named never asks for one.
+- a refresh is claimed and the file named never asks for one;
+- its source is a name or an address that can be given ahead for a day to come (the company's, a GST registration's, a location's), and the entry doesn't name, under `onItsDay`, what brings the copy along on that day.
 
 A copy that follows nothing yet is marked `open` with what goes wrong, so the list of them is always at hand; its repair changes the line. A collection that is one paper made of copies, such as an invoice, has a single line for all its names, but an amount in it that moves afterwards needs its own. A name can't be recognised in every case (`hex`, `path`), so reviewers still ask it of every change.
 

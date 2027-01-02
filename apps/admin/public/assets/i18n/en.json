@@ -9907,6 +9907,7 @@
 	"co_problem_company_edit_needed": "Only someone who may change the company's settings can save this.",
 	"co_problem_company_profile_needed": "Fill in and save the company's details first.",
 	"co_problem_kind_locked_books_exist": "This company already has its books, so the kind of business can't change. Close these books and start the new company in a new system, with its own books.",
+	"co_problem_location_out_of_scope": "Setting up the books covers the whole company, so it needs someone who works at every location. Nothing was saved. Press Save to save the company by itself.",
 	"co_problem_gst_registration_not_found": "This GST registration is no longer there. Open this page again.",
 	"co_problem_gstin_already_registered": "This GSTIN is already in the list. Open that registration to change it.",
 	"co_kind_sets": "What the kind of business sets",

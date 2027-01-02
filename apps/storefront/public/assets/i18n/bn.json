@@ -41,6 +41,7 @@
 	"refused_once_still_saving": "এটি এখনও সেভ হচ্ছে। একটু অপেক্ষা করে আবার চেষ্টা করুন।",
 	"refused_product_not_found": "এই পণ্যটি আর দোকানে নেই।",
 	"refused_review_not_found": "এই রিভিউটি আর নেই। পেজটি রিফ্রেশ করুন।",
+	"refused_variant_not_found": "পণ্যটির এই বিকল্পটি আর দোকানে নেই।",
 	"review_already_written": "এই পণ্যের রিভিউ আপনি আগেই লিখেছেন। বদলাতে চাইলে পেজটি রিফ্রেশ করুন।",
 	"review_photo_not_usable": "একটি ছবি ব্যবহার করা গেল না। সেটি সরিয়ে আবার যোগ করুন।",
 	"review_photo_too_many_pixels": "ছবিটির মাপ খুব বড়। ছোট মাপের একটি ছবি বেছে নিন।",

@@ -41,6 +41,7 @@
 	"refused_once_still_saving": "This is still being saved. Wait a moment, then try again.",
 	"refused_product_not_found": "This product isn’t in the shop any more.",
 	"refused_review_not_found": "This review isn’t there any more. Refresh the page.",
+	"refused_variant_not_found": "This option of the product isn’t in the shop any more.",
 	"review_already_written": "You have already reviewed this product. Refresh the page to change your review.",
 	"review_photo_not_usable": "One of the photos can’t be used. Take it out and add it again.",
 	"review_photo_too_many_pixels": "That photo is too big. Choose a smaller one.",

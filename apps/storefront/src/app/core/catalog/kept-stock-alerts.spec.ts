@@ -134,7 +134,7 @@ describe('KeptStockAlerts', () => {
 		post.mockReturnValueOnce(fails(404, GONE));
 		await signIn('cus_1');
 		expect(asked()).toEqual(['gone/stock-alerts', 'red/stock-alerts', 'blue/stock-alerts']);
-		expect(toastr.error.mock.calls).toEqual([['[not_found]']]);
+		expect(toastr.error.mock.calls).toEqual([['[refused_variant_not_found]']]);
 		expect(toastr.success).toHaveBeenCalledOnce();
 		expect(waiting()).toEqual([]);
 	});

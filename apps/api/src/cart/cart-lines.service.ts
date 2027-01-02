@@ -17,6 +17,7 @@ import {
 import {
 	type AdminOrderRepository,
 	type CartRepository,
+	MAX_PIECES_PER_LINE,
 	type PricedCartLine,
 	cartLineTotalINR,
 	cartQuantityProblem,
@@ -107,11 +108,9 @@ export class CartLinesService {
 			choice.designId !== input.variationId ||
 			input.quantity !== 1
 		)
-			throw new BadRequestException({
-				issues: [
-					{ path: 'giftCard', message: 'That gift card is not complete', code: 'gift_card_line_invalid' },
-				],
-			});
+			throw new BadRequestException(
+				codedRefusal('gift_card_line_invalid', 'That gift card is not complete', 'giftCard'),
+			);
 		await this.giftCards.price(choice, catalogLocale());
 		const { cart, guestTokenRaw } = await this.findOrStart(owner);
 		cart.lines.push({
@@ -136,9 +135,9 @@ export class CartLinesService {
 		// A gift card line holds one card; it is changed by removing it and choosing again.
 		if (line.giftCard) {
 			if (input.quantity !== 1)
-				throw new BadRequestException({
-					issues: [{ path: 'quantity', message: 'One gift card a line', code: 'gift_card_one_per_line' }],
-				});
+				throw new BadRequestException(
+					codedRefusal('gift_card_one_per_line', 'One gift card a line', 'quantity'),
+				);
 			return this.view(cart, await this.reachOf(owner));
 		}
 		const next: CartLine = {
@@ -196,11 +195,11 @@ export class CartLinesService {
 		const read = await this.catalog.cartRead(line.productId, reach);
 		if (!read?.page) throw new NotFoundException(codedRefusal('product_not_found', 'Product not found', 'product'));
 		const priced = priceCartLine(read.page, line);
-		if (!priced.ok) {
-			throw new BadRequestException({
-				issues: [{ path: 'addons', message: 'That choice is not available', code: priced.reason }],
-			});
-		}
+		// The bag may hold several things, so the refusal names the one it is about.
+		if (!priced.ok)
+			throw new BadRequestException(
+				codedRefusal(priced.reason, 'That choice is not available', 'addons', { name: read.title }),
+			);
 		return priced.line;
 	}
 
@@ -376,9 +375,7 @@ function savedChoices(row: PricedCartLine): CartLine['addons'] {
 
 function assertStock({ available, buyable }: PricedCartLine, quantity: number): void {
 	if (buyable && (available === null || quantity <= available)) return;
-	throw new ConflictException({
-		issues: [{ path: 'quantity', message: 'Not enough stock', code: 'stock_limit' }],
-	});
+	throw new ConflictException(codedRefusal('stock_limit', 'Not enough stock', 'quantity'));
 }
 
 function lineProblem(row: PricedCartLine, quantity: number): CartViewLine['problem'] {
@@ -386,21 +383,14 @@ function lineProblem(row: PricedCartLine, quantity: number): CartViewLine['probl
 	return row.available !== null && quantity > row.available ? 'limited' : null;
 }
 
-/** Too many pieces, or a cut below the product's shortest (M04): refused before the cart changes. */
+/** Too many pieces, or a cut below the product's shortest (M04): refused before the cart changes, with the limit. */
 function assertQuantity(row: PricedCartLine, quantity: number): void {
 	const problem = cartQuantityProblem(row, quantity);
 	if (!problem) return;
-	throw new BadRequestException({
-		issues: [
-			{
-				path: 'quantity',
-				message:
-					problem === 'below_shortest_cut'
-						? // Only a product with a shortest cut refuses a length below it.
-							`The shortest cut is ${((row.shortestCutTenths as number) / 10).toFixed(1)} m`
-						: 'Up to 99 pieces on one line',
-				code: problem,
-			},
-		],
-	});
+	// Only a product with a shortest cut refuses a length below it.
+	const params: Record<string, number> =
+		problem === 'below_shortest_cut'
+			? { cutTenths: row.shortestCutTenths as number }
+			: { most: MAX_PIECES_PER_LINE };
+	throw new BadRequestException(codedRefusal(problem, 'That quantity is not sold', 'quantity', params));
 }

@@ -255,7 +255,8 @@ writeIn(shared, {
 		}
 		new ConflictException('Outside any function');`,
 	[SAID.admin[0]]: "export const SAID_REFUSALS = new Set(['shop_gone', 'web_address_shape', 'word_missing']);",
-	[SAID.shop[0]]: "export const SAID_REFUSALS = new Set(['shop_gone']);",
+	[SAID.shop[0]]:
+		"export const SAID_REFUSALS = new Set(['shop_gone']);\nexport const SAID_NAMED = { pin_gone: 'refused_shop_gone' };",
 	[WORDS[0]]: JSON.stringify({ ...SHARED_WORDS, refused_word_missing: 'words' }),
 	[WORDS[1]]: JSON.stringify(SHARED_WORDS),
 	[SHOP_WORDS[0]]: JSON.stringify({ refused_shop_gone: 'words', refused_word_missing: 'words' }),
@@ -384,6 +385,11 @@ describe('a refusal every page says the same way', () => {
 		assert.deepEqual(of(file, 'web_address_shape').map(answer), [
 			['refused_web_address_shape', null],
 			['refused_web_address_shape', 'no-words'],
+		]);
+		// The shop's words may stand under another key, which its second list names.
+		assert.deepEqual(of(file, 'pin_gone').map(answer), [
+			[null, 'no-screen'],
+			['refused_shop_gone', null],
 		]);
 	});
 

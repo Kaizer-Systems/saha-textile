@@ -85,8 +85,8 @@ const SHOPPER_TOO = [
 	'consent/marketing-consent.service.ts',
 	'media/reviews.service.ts',
 ];
-/** What the shop's one notice for a failed call says (`ErrorService`). */
-const SHOP_SAYS = { prefix: 'refused_', words: SHOP_WORDS, listed: SAID.shop };
+/** What the shop says on every page (`saidRefusal`): the cart, the address pop-up, the checkout, a failed call's notice. */
+const SHOP_SAYS = { prefix: 'refused_', words: SHOP_WORDS, listed: SAID.shop, named: [SAID.shop[0], 'SAID_NAMED'] };
 
 /**
  * Which screen shows a file's refusals, and the word key it builds. The first entry that fits is used. `by`: only what
@@ -379,6 +379,8 @@ export const SCREENS = [
 	// A new email or phone number, and a full wishlist, which the shop says by the code itself.
 	{ file: 'storefront/contact-change.service.ts', prefix: '', words: SHOP_WORDS },
 	{ file: 'wishlist/', prefix: '', also: 'refused_', words: SHOP_WORDS },
+	// A gift card that comes to the cart incomplete: the gift card page itself says so.
+	{ file: 'cart/cart-lines.service.ts', by: ['addGiftCard'], prefix: 'gc_refusal_', words: SHOP_WORDS },
 	...['cart/', 'storefront/'].map((file) => ({ file, ...SHOP_SAYS })),
 	// The save of a set (`setRefusalKey` in core/catalog/set-refusal.ts), said by the admin's one toast.
 	{ file: 'catalog/', prefix: 'prod_problem_', contracts: { files: ['product-bundle.ts'], start: /^bundle_/ } },
@@ -636,7 +638,7 @@ export const SCREENS = [
 		by: ['build', 'address', 'refusal'],
 		prefix: 'chk_',
 		words: SHOP_WORDS,
-		named: [`${SHOP}/features/shop/checkout/checkout.ts`, 'QUOTE_REFUSALS'],
+		named: SHOP_SAYS.named,
 		// Said beside the business details, by the rule they break (`buyerRefused`).
 		without: ['buyer_gstin_abroad', 'buyer_tax_id_in_home_country', 'buyer_gstin_state_mismatch'],
 	},
@@ -1247,6 +1249,7 @@ export function judge(refusals, { root = ROOT, screens = SCREENS, elsewhere = EL
 	if (forShoppers.length) {
 		ownWords.set(shop, wordsOf(shop.words));
 		lists.set(shop, listedCodes(shop.listed, root));
+		maps.set(shop, namedKeys(shop.named, root));
 		all.push(...forShoppers.map((refusal) => ({ ...refusal, screen: shop })));
 	}
 	return all.map((refusal) => {

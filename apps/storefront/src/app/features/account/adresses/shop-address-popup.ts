@@ -9,8 +9,7 @@ import { AccountStore } from '@core/state/account.store';
 import { splitPhone } from '@data-access/adapters/customer-to-account-user';
 import { ICustomerAddress } from '@data-access/interfaces/customer.interface';
 import { ShopAddressForm, type PostalAddressDraft } from '@shared/ui/shop-address-form/shop-address-form';
-import { refusedCountry } from '@shared/util/country-rows';
-import { saidRefusalKey } from '@shared/util/said-refusals';
+import { saidRefusal, type SaidRefusal } from '@shared/util/said-refusals';
 
 import type { PostalAddressInput } from '@saha-textile/contracts';
 
@@ -100,7 +99,7 @@ export function draftOfSaved(row: ICustomerAddress): Partial<PostalAddressDraft>
 				</label>
 			</div>
 			@if (refusal(); as why) {
-				<p class="small text-danger mt-2 mb-0">{{ why.key | transloco: why }}</p>
+				<p class="small text-danger mt-2 mb-0">{{ why.key | transloco: why.params }}</p>
 			}
 		</div>
 		<div class="modal-footer">
@@ -136,8 +135,8 @@ export class ShopAddressPopup {
 	readonly isDefault = signal(false);
 	readonly address = signal<PostalAddressInput | null>(null);
 	readonly busy = signal(false);
-	/** Why the address was not saved: the country we don't offer, by its name; saved already; else only that it was not. */
-	readonly refusal = signal<{ key: string; country?: string } | null>(null);
+	/** Why the address was not saved: what to correct in it, or that it was saved already; else only that it was not. */
+	readonly refusal = signal<SaidRefusal | null>(null);
 	readonly ready = computed(() => !!this.address() && !!this.label().trim());
 
 	start(
@@ -166,9 +165,7 @@ export class ShopAddressPopup {
 			this.account.loadUser();
 			this.modal.close(true);
 		} catch (error) {
-			const named = refusedCountry(error, this.transloco.getActiveLang());
-			const failed = saidRefusalKey(error) ?? 'adr_not_saved';
-			this.refusal.set({ key: named.country ? 'country_not_offered' : failed, ...named });
+			this.refusal.set(saidRefusal(error, this.transloco) ?? { key: 'adr_not_saved', params: {} });
 		} finally {
 			this.busy.set(false);
 		}

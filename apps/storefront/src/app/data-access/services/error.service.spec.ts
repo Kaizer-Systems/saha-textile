@@ -5,6 +5,8 @@ import { TestBed } from '@angular/core/testing';
 import { TranslocoService } from '@jsverse/transloco';
 import { describe, expect, it, vi } from 'vitest';
 
+import { spoken } from '@shared/util/said-refusals.testing';
+
 import { ErrorService } from './error.service';
 import bn from '../../../../public/assets/i18n/bn.json';
 
@@ -115,6 +117,15 @@ describe('ErrorService, in the reader’s language', () => {
 
 	it('says what is not there any more by its own words', () => {
 		expect(inBengali().getClientErrorMessage(gone)).toBe(words['refused_address_not_found']);
+	});
+
+	it('puts the values a refusal carries into its sentence', () => {
+		const issues = [{ path: ['quantity'], code: 'too_many_pieces', message: 'm', params: { most: 99 } }];
+		const error = httpError({ code: 'bad_request', message: 'x', issues });
+		const { translate } = spoken('bn');
+		expect(inBengali(translate).getClientErrorMessage(error)).toBe(
+			'একটি জিনিস কার্টে সর্বোচ্চ 99টি রাখা যায়। সংখ্যা কমান।',
+		);
 	});
 
 	it.each(['bad_request', 'conflict', 'forbidden', 'internal', 'not_found', 'rate_limited'])(

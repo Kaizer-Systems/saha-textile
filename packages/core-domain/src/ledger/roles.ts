@@ -60,9 +60,6 @@ export const ROLE_REGISTRY: readonly RoleDefinition[] = [
 	ledger('gateway_dispute_held', 'paymentDispute'),
 	ledger('chargeback_receivable', 'paymentDispute', 'chargebackRecovery', 'chargebackWriteOff'),
 	ledger('bad_debts', 'chargebackWriteOff'),
-	// A-11: payout rows matched to no payment, until their payment is found. Its own document type, so books without the
-	// ledger yet still post every other payout (the ledger is made at first use).
-	ledger('payouts_not_matched', 'settlementMatch'),
 	ledger('upi_card_clearing', 'receipt'),
 	ledger('cod_receivable', 'receipt'),
 	ledger(

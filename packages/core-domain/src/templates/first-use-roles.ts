@@ -41,7 +41,8 @@ export const FIRST_USE_ROLES: ReadonlySet<string> = new Set([
 	'customer_wallet',
 	'gateway_dispute_held',
 	'chargeback_receivable',
-	// A-11: payout rows matched to no payment (PAYOUTS_NOT_MATCHED), made when the first one is booked.
+	// A-11: payout rows matched to no payment (PAYOUTS_NOT_MATCHED), made when the first one is booked. No chart holds it,
+	// so it isn't in ROLE_REGISTRY: a role there must have a ledger in every chart a person publishes.
 	'payouts_not_matched',
 	// The PayPal mark-up refunded into the wallet on our fault (CA A2.10), made at the first such refund.
 	'paypal_markup_refunded',

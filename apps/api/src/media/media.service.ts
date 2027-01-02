@@ -28,6 +28,7 @@ import {
 	type StoragePort,
 	type TransactionContext,
 	type TransactionManagerPort,
+	type WaitingMessage,
 	checkIngest,
 	cleanMediaName,
 	freeName,
@@ -54,6 +55,7 @@ import {
 	STORAGE_PORT,
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
+import { WaitingMediaJobs, askWorker } from '../infra/waiting-media-jobs';
 
 /** A photo's own words, each in every language. */
 const PHOTO_TEXTS = ['alt', 'title', 'caption'] as const;
@@ -113,6 +115,8 @@ export class MediaService implements OnModuleInit {
 		@Optional() @Inject(StartupTasks) private readonly startup: StartupTasks | null = null,
 		/** Not optional where the app wires it. */
 		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort | null = null,
+		/** Not optional where the app wires it. */
+		@Inject(WaitingMediaJobs) private readonly follows: WaitingMediaJobs | null = null,
 	) {}
 
 	/** The seeded roles are reconciled at every start in every copy: the same result twice (safeTwice keyed). */
@@ -225,7 +229,7 @@ export class MediaService implements OnModuleInit {
 			asset.processing.state === 'awaiting_upload' &&
 			(await this.assets.change(assetId, { processing: { state: 'queued' } }, ['awaiting_upload']))
 		) {
-			await this.queue.enqueue({ type: 'process', assetId });
+			await askWorker(this.queue, { type: 'process', assetId });
 			if (uploader.type === 'admin') await this.storageCheck.release(`res_${assetId}`);
 		}
 		return this.status(uploader, assetId);
@@ -300,7 +304,8 @@ export class MediaService implements OnModuleInit {
 	 * refused before anything is saved while that photo is busy. A photo without versions queues a reprocess, and is
 	 * refused the same way while the worker is making its files.
 	 *
-	 * The words, the new name or the run that gives it, and their lines are one step.
+	 * The words, the new name or the run that gives it, and their lines are one step. So is the request for files under
+	 * the new name: the photo's record doesn't say that they have the old one.
 	 */
 	async updateText(actorId: string, assetId: string, update: MediaAssetTextUpdate): Promise<MediaLibraryItem> {
 		const asset = await this.requireAsset(assetId);
@@ -309,7 +314,7 @@ export class MediaService implements OnModuleInit {
 		// Without versions the name changes here: only while the photo stands as it was read and isn't being made.
 		const renamed = slugChanged && !renames;
 		const standing = asset.processing.state === 'processing' ? [] : [asset.processing.state];
-		const save = async (context?: TransactionContext) => {
+		const save = async (context?: TransactionContext): Promise<readonly WaitingMessage[]> => {
 			// Read again in the step: of two saves at the same moment, the second reads what the first one wrote.
 			const now = await this.requireAsset(assetId);
 			if (update.slug !== undefined) refuseOlderCopy(update.asRead.slug ?? null, now.slug ?? null);
@@ -324,11 +329,12 @@ export class MediaService implements OnModuleInit {
 			);
 			if (renamed && !saved) throw renameWaits();
 			await this.record(actorId, 'media.asset.text.update', assetId, { slugChanged }, context);
+			if (!renamed || asset.processing.state !== 'ready' || !this.follows) return [];
+			return this.follows.keep([{ type: 'reprocess', assetId, reason: 'slug' }], context);
 		};
-		if (renames && update.slug && this.renamer) await this.renamer.rename(actorId, assetId, update.slug, save);
-		else await this.step(save);
-		if (renamed && asset.processing.state === 'ready')
-			await this.queue.enqueue({ type: 'reprocess', assetId, reason: 'slug' });
+		if (renames && update.slug && this.renamer)
+			await this.renamer.rename(actorId, assetId, update.slug, async (context) => void (await save(context)));
+		else await this.follows?.send(await this.step(save));
 		return this.get(assetId);
 	}
 

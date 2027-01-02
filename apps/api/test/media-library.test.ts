@@ -12,6 +12,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { LanguageStore } from '../src/languages/language-store';
 import { MediaLibraryService } from '../src/media/media-library.service';
 import { changeIn } from './media-asset-change';
+import { mediaJobsInMemory } from './waiting-messages-copy';
 
 /** In-memory stand-ins for the Media page's stores: enough behaviour to test the rules end to end. */
 function harness() {
@@ -294,6 +295,9 @@ function harness() {
 			missingIds: async (area: string, code: string) =>
 				area === 'photos' && code === 'bn' ? ['med_used', 'med_other'] : [],
 		} as never,
+		undefined,
+		null,
+		mediaJobsInMemory(queue, assetRepo).service,
 	);
 	const file = (id: string, overrides: Record<string, unknown> = {}) =>
 		files.set(

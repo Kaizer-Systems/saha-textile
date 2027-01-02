@@ -213,6 +213,7 @@ import { Argon2JwtAuth } from './argon2-jwt.auth';
 import { LogOnlyCdnPurgeAdapter } from './log-only-cdn-purge.adapter';
 import { buildInrPaymentGateway, payPalConfigOf } from './payment-gateway-factory';
 import { PAYPAL_SIGN_IN, ProviderSignIns } from './provider-sign-ins';
+import { REDIS_ANSWER } from './redis-answer';
 import { WaitingMediaJobs } from './waiting-media-jobs';
 import { WaitingMessages } from './waiting-messages';
 import { buildMailboxPort, buildMailboxTokenStore } from './mail-adapters-factory';
@@ -852,8 +853,7 @@ import { LanguageStore } from '../languages/language-store';
 		{ provide: ProviderSignIns, useFactory: () => new ProviderSignIns() },
 		{
 			provide: MEDIA_JOB_QUEUE,
-			// The one limit on how long a request waits for Redis. A healthy one takes a job within milliseconds.
-			useFactory: (config: AppConfig) => new BullMqMediaJobQueue(config.redis, { answerWithinMs: 2_000 }),
+			useFactory: (config: AppConfig) => new BullMqMediaJobQueue(config.redis, REDIS_ANSWER),
 			inject: [APP_CONFIG],
 		},
 		{

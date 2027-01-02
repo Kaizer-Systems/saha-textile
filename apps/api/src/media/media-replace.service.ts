@@ -42,6 +42,7 @@ import {
 	STORAGE_PORT,
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
+import { askWorker } from '../infra/waiting-media-jobs';
 import { fileName } from './media-library.service';
 import { LIMIT_VALUES, PHOTO_LIMIT_WORDS, tooManyPixels } from './media-refusal';
 import { MediaStorageService } from './media-storage.service';
@@ -176,7 +177,7 @@ export class MediaReplaceService {
 			if (!(await this.assets.startReplace(id, run))) throw refuse('focal_waits');
 			return true;
 		}).finally(() => (crops ? this.storageCheck.release(holdId(id)) : undefined));
-		if (remade) await this.queue.enqueue({ type: 'replace', assetId: id });
+		if (remade) await askWorker(this.queue, { type: 'replace', assetId: id });
 		return this.status(id);
 	}
 
@@ -231,7 +232,7 @@ export class MediaReplaceService {
 			await alongside(context);
 			await this.record(actor, 'media.rename', named, id, context);
 		}).finally(() => this.storageCheck.release(holdId(id)));
-		await this.queue.enqueue({ type: 'replace', assetId: id });
+		await askWorker(this.queue, { type: 'replace', assetId: id });
 		return this.status(id);
 	}
 
@@ -280,7 +281,7 @@ export class MediaReplaceService {
 					return;
 				}
 				started += 1;
-				await this.queue.enqueue({ type: 'replace', assetId: asset.id });
+				await askWorker(this.queue, { type: 'replace', assetId: asset.id });
 			});
 		} finally {
 			await this.storageCheck.release(hold);
@@ -327,7 +328,7 @@ export class MediaReplaceService {
 			const replaced = { name: fileName(asset), bytes, versions: (asset.versions ?? []).length };
 			await this.record(actor, 'media.replace', replaced, id, context);
 		});
-		await this.queue.enqueue({ type: 'replace', assetId: id });
+		await askWorker(this.queue, { type: 'replace', assetId: id });
 		await this.storageCheck.release(holdId(id));
 		return this.status(id);
 	}

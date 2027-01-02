@@ -110,6 +110,7 @@ import {
 	STORAGE_PORT,
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
+import { WaitingMediaJobs, askWorker } from '../infra/waiting-media-jobs';
 import { LanguageStore } from '../languages/language-store';
 import { missingFilter } from '../languages/missing-filter';
 import { everyPage } from '../common/every-page';
@@ -213,6 +214,8 @@ export class MediaLibraryService {
 		@Optional() @Inject(MEDIA_CUT_REPOSITORY) private readonly cuts?: MediaCutRepository,
 		/** Not optional where the app wires it. */
 		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort | null = null,
+		/** Not optional where the app wires it. */
+		@Inject(WaitingMediaJobs) private readonly follows: WaitingMediaJobs | null = null,
 	) {}
 
 	/**
@@ -229,7 +232,8 @@ export class MediaLibraryService {
 	): Promise<MediaCutResult> {
 		const made = await this.makeCut(actor, photoId, region, now);
 		// The cut the value held before goes once nothing uses it: a saved one stays until its form is saved.
-		if (replaces && replaces !== made.id) await this.queue.enqueue({ type: 'drop-cut', assetId: replaces });
+		// Asked for and lost, it is found by the nightly sweep of the cuts nothing uses.
+		if (replaces && replaces !== made.id) await askWorker(this.queue, { type: 'drop-cut', assetId: replaces });
 		return made;
 	}
 
@@ -257,7 +261,7 @@ export class MediaLibraryService {
 			await this.record(actor, 'media.cut', { photoId, region, px: check.px }, cut.id, context);
 		});
 		// A cut whose job is lost waits as `queued`, and the worker's safety net finds it.
-		await this.queue.enqueue({ type: 'cut', assetId: cut.id });
+		await askWorker(this.queue, { type: 'cut', assetId: cut.id });
 		return { id: cut.id, versionId, px: check.px, soft: check.soft, created: true };
 	}
 
@@ -944,7 +948,7 @@ export class MediaLibraryService {
 				return true;
 			});
 			if (!taken) return { assetId: asset.id, state: 'ready' };
-			await this.queue.enqueue({ type: 'process', assetId: asset.id });
+			await askWorker(this.queue, { type: 'process', assetId: asset.id });
 			await this.storageCheck.release(`res_${asset.id}`);
 		}
 		// The upload is done; the versions are being made (the Media page shows each one's state).
@@ -955,7 +959,8 @@ export class MediaLibraryService {
 	 * Public gives a plain file a permanent CDN address (A35C); private takes it away and asks the
 	 * CDN to forget it within a minute. Copies people already downloaded stay with them.
 	 *
-	 * Storage and the CDN come first: after a stop the record still says what it said, so the same press does it all again.
+	 * Storage comes first: after a stop the record still says what it said, so the same press does it all again. What the
+	 * CDN is to forget is kept with the change, as nothing else would remember that it still has the file.
 	 */
 	async setFileVisibility(
 		actor: string,
@@ -966,13 +971,14 @@ export class MediaLibraryService {
 		if (asset.kind !== 'file' || !asset.originalStorageKey) throw refuse('not_a_plain_file');
 		if (asset.visibility !== visibility) {
 			await this.storage.setVisibility(asset.originalStorageKey, visibility);
-			if (visibility === 'private') {
-				await this.queue.enqueue({ type: 'purge', urls: [this.storage.getUrl(asset.originalStorageKey)] });
-			}
-			await this.step(async (context) => {
+			const urls = [this.storage.getUrl(asset.originalStorageKey)];
+			const waiting = await this.step(async (context) => {
 				await this.assets.change(id, { visibility });
 				await this.record(actor, 'media.visibility', { name: fileName(asset), visibility }, id, context);
+				if (visibility === 'public' || !this.follows) return [];
+				return this.follows.keep([{ type: 'purge', assetId: id, urls }], context);
 			});
+			await this.follows?.send(waiting);
 		}
 		return { done: 1, inUse: [], undoId: null };
 	}
@@ -1576,7 +1582,8 @@ export class MediaLibraryService {
 			if (!made) continue;
 			photos += 1;
 			added += made.length;
-			await this.queue.enqueue({ type: 'reprocess', assetId: asset.id, reason: 'versions' });
+			// One Redis doesn't take is found by the worker's safety net, as its versions are still to be made.
+			await askWorker(this.queue, { type: 'reprocess', assetId: asset.id, reason: 'versions' });
 		}
 		return { photos, added, skipped };
 	}

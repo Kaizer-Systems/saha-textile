@@ -18,6 +18,7 @@ import {
 	MongoSiteSettingsRepository,
 	MongoStorageLedgerRepository,
 	MongoTransactionManager,
+	MongoWaitingMessageRepository,
 	StorageReservationModel,
 } from '@saha-textile/adapters-db-mongo';
 import {
@@ -46,6 +47,8 @@ import { Logger } from '@nestjs/common';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { SettingsLog } from '../src/infra/settings-log';
+import { WaitingMediaJobs } from '../src/infra/waiting-media-jobs';
+import { WaitingMessages } from '../src/infra/waiting-messages';
 import { LanguageStore } from '../src/languages/language-store';
 import { BrandService } from '../src/media/brand.service';
 import { EmailPicturesService } from '../src/media/email-pictures.service';
@@ -112,6 +115,7 @@ describe.skipIf(!canRun())('a save of the Media page is whole, and there once', 
 
 	let jobs: MediaJob[] = [];
 	const queue = { enqueue: async (job: MediaJob) => void jobs.push(job) };
+	const follows = new WaitingMediaJobs(new WaitingMessages(new MongoWaitingMessageRepository()), queue, assets);
 	const storage = {
 		getUrl: (key: string) => `https://cdn.example.test/${key}`,
 		setVisibility: async () => undefined,
@@ -152,6 +156,7 @@ describe.skipIf(!canRun())('a save of the Media page is whole, and there once', 
 		undefined,
 		assets,
 		transactions,
+		follows,
 	);
 	const replacing = new MediaReplaceService(
 		assets,
@@ -176,6 +181,7 @@ describe.skipIf(!canRun())('a save of the Media page is whole, and there once', 
 		replacing,
 		null,
 		transactions,
+		follows,
 	);
 	const profileRules = new MediaProfilesService(profiles, audit, null, transactions);
 	const passwords = { hashPassword: async () => 'hash', verifyPassword: async () => true };
@@ -217,6 +223,7 @@ describe.skipIf(!canRun())('a save of the Media page is whole, and there once', 
 		transactions,
 		null,
 		audit,
+		follows,
 	);
 
 	/** The line in the edit log, where a save is stopped; `after` so many lines that are still written. */
@@ -330,6 +337,18 @@ describe.skipIf(!canRun())('a save of the Media page is whole, and there once', 
 					derivatives: [],
 				}),
 			() => library.setFileVisibility(ACTOR, 'med_1', 'public'),
+		],
+		[
+			'a public file made private',
+			'media.visibility',
+			() => file('med_1', { kind: 'file', originalFormat: 'application/pdf', versions: [], derivatives: [] }),
+			() => library.setFileVisibility(ACTOR, 'med_1', 'private'),
+		],
+		[
+			'a new web file name on a photo without versions',
+			'media.asset.text.update',
+			() => file('med_1', { versions: [] }),
+			() => media.updateText(ACTOR, 'med_1', banarasi),
 		],
 		[
 			'new versions',
@@ -781,6 +800,24 @@ describe.skipIf(!canRun())('a save of the Media page is whole, and there once', 
 			);
 		};
 
+		const filesOf = (id: string) => ({
+			type: 'delete-objects',
+			keys: expect.arrayContaining([picture(id, null, 'review_full').storageKey]),
+		});
+
+		it('that its author drops go with the edit, or stay with the review as it was', async () => {
+			await review(['med_1', 'med_2']);
+			const was = await saved();
+			vi.spyOn(MongoReviewRepository.prototype, 'updateByAuthor').mockRejectedValueOnce(new Error('stopped'));
+			const edit = { rating: 4, title: null, body: 'Lovely still', imageAssetIds: ['med_2'] };
+			await expect(moderation.update('c1', 'rev_1', edit)).rejects.toThrow('stopped');
+			expect([await saved(), jobs]).toEqual([was, []]);
+			await moderation.update('c1', 'rev_1', edit);
+			expect(await reviews.findById('rev_1')).toMatchObject({ imageAssetIds: ['med_2'] });
+			expect((await assets.findManyByIds(['med_1', 'med_2'])).map(({ id }) => id)).toEqual(['med_2']);
+			expect(jobs).toMatchObject([filesOf('med_1')]);
+		});
+
 		it.each(['approve', 'reject'] as const)(
 			'are shown or go with the decision and its line: %s',
 			async (decision) => {
@@ -791,7 +828,10 @@ describe.skipIf(!canRun())('a save of the Media page is whole, and there once', 
 					'the server stopped',
 				);
 				expect(await saved()).toBe(was);
+				expect(jobs).toEqual([]);
 				await moderation.moderate(ACTOR, 'rev_1', { decision } as never);
+				// A rejected one's files are asked for once the records have gone, and not before.
+				expect(jobs).toMatchObject(decision === 'approve' ? [] : ['med_1', 'med_2'].map(filesOf));
 				expect(await reviews.findById('rev_1')).toMatchObject(
 					decision === 'approve'
 						? { status: 'approved', imageAssetIds: ['med_1', 'med_2'] }

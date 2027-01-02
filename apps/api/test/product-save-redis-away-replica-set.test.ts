@@ -196,10 +196,10 @@ describe.skipIf(!canRun() || process.env.RUN_REDIS_IT !== '1')(
 			await save(101);
 			expect(Date.now() - began).toBeLessThan(15_000);
 			expect(await addonPrice()).toBe(101);
-			expect(await waits()).toEqual([`media_job:reprocess:${id}`]);
+			expect(await waits()).toEqual([`media_job:primary:${id}`]);
 			// The round looks again and again meanwhile, and loses nothing.
 			await rounds();
-			expect(await waits()).toEqual([`media_job:reprocess:${id}`]);
+			expect(await waits()).toEqual([`media_job:primary:${id}`]);
 
 			await redis.openAgain();
 			await untilHandedOver();
@@ -231,7 +231,7 @@ describe.skipIf(!canRun() || process.env.RUN_REDIS_IT !== '1')(
 			await firstPhotoIs(id);
 			vi.spyOn(WaitingMediaJobs.prototype, 'send').mockResolvedValueOnce(undefined);
 			await save(105);
-			expect(await waits()).toEqual([`media_job:reprocess:${id}`]);
+			expect(await waits()).toEqual([`media_job:primary:${id}`]);
 			await untilHandedOver();
 			startWorker();
 			await workerIsIdle();

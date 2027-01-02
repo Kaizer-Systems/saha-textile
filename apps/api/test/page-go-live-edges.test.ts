@@ -619,8 +619,17 @@ describe('the page builder service: the remaining cases', () => {
 	it('warms nothing for a page with no schedule, and carries on when the queue fails', async () => {
 		const h = harness();
 		expect(await h.builder.warmSwitches('about', T0)).toBe(0);
+		const { id, draft } = await h.layout('Diwali', [letter]);
+		await h.store.repo.goLive({
+			pageType: 'home',
+			target: 'page',
+			entry: { revisionId: draft, layoutId: id, from: later(60).toISOString(), until: null, by: null },
+			at: T0.toISOString(),
+		});
 		h.queue.enqueue.mockRejectedValueOnce(new Error('queue down'));
-		expect(await h.builder.warmSwitches('home', T0, true)).toBe(1);
+		expect(await h.builder.warmSwitches('home', T0)).toBe(1);
+		// A builder made by hand keeps nothing for after the step.
+		expect(await h.builder.keepWarms('home', T0, true, undefined)).toEqual([]);
 	});
 
 	it('maps words over a small photo, a phone photo that cannot be measured, and skips a photo that cannot be read', async () => {

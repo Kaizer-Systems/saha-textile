@@ -72,6 +72,7 @@ import {
 	type StoragePort,
 	type TransactionContext,
 	type TransactionManagerPort,
+	type WaitingMessage,
 } from '@saha-textile/core-domain';
 
 import { withCatalogLocale } from '../catalog/catalog-locale';
@@ -88,6 +89,7 @@ import {
 	STORAGE_PORT,
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
+import { WaitingMediaJobs } from '../infra/waiting-media-jobs';
 import { LanguageStore } from '../languages/language-store';
 import { gone, movedOn, notYours } from './page-builder-refusals';
 import { PageRowNotes } from './page-row-notes';
@@ -164,6 +166,8 @@ export class PageBuilderService {
 		private readonly notes: Pick<PageRowNotes, 'of'> | null = null,
 		/** Not optional where the app wires it. */
 		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort | null = null,
+		/** Not optional where the app wires it. */
+		@Inject(WaitingMediaJobs) private readonly follows: WaitingMediaJobs | null = null,
 	) {}
 
 	/** One step for what one press saves, its line in the edit log with it. What the step decides on is read in it. */
@@ -491,21 +495,45 @@ export class PageBuilderService {
 		];
 	}
 
+	/** Every switch on this page in the next day. */
+	private async switchesOn(pageType: PageTypeKey, now: Date): Promise<Date[]> {
+		const page = await this.layouts.page(pageType, WHOLE_PAGE);
+		return switchesWithin(page?.schedule ?? [], now);
+	}
+
 	/**
-	 * FX-8: queues a warm just after each switch on this page in the next day (and one now, after a change that
-	 * shows at once). One job per page and moment, however often the schedule is saved; the nightly check queues the
-	 * next day's again, in case the queue lost one. Without a queue (tests, scripts) nothing is queued.
+	 * FX-8: the shop is asked for the page just after each switch in the next day, and now after a change that shows at
+	 * once. Kept in the step of that change, whose schedule it reads: nothing on the page says whether it was asked for.
+	 * `sendWarms` hands the rows over after the step.
 	 */
-	async warmSwitches(pageType: string, now = new Date(), includeNow = false): Promise<number> {
+	async keepWarms(
+		pageType: PageTypeKey,
+		now: Date,
+		showsNow: boolean,
+		context: TransactionContext | undefined,
+	): Promise<readonly WaitingMessage[]> {
+		if (!this.follows) return [];
+		const moments = [...(showsNow ? [now] : []), ...(await this.switchesOn(pageType, now))];
+		const warms = moments.map((at) => ({ type: 'page-warm' as const, pageType, at: at.toISOString() }));
+		return this.follows.keep(warms, context);
+	}
+
+	async sendWarms(rows: readonly WaitingMessage[]): Promise<void> {
+		await this.follows?.send(rows);
+	}
+
+	/**
+	 * The nightly check queues the next day's warms again, in case the queue lost one. One job per page and moment,
+	 * however often it is queued. Without a queue (tests, scripts) nothing is queued.
+	 */
+	async warmSwitches(pageType: PageTypeKey, now = new Date()): Promise<number> {
 		if (!this.queue) return 0;
-		const page = await this.layouts.page(pageType as PageTypeKey, WHOLE_PAGE);
-		const moments = switchesWithin(page?.schedule ?? [], now);
-		if (includeNow) moments.unshift(now);
+		const moments = await this.switchesOn(pageType, now);
 		for (const moment of moments) {
 			await this.queue
 				.enqueue(
 					{ type: 'page-warm', pageType, at: moment.toISOString() },
-					{ delayMs: Math.max(0, moment.getTime() - now.getTime()) + WARM_AFTER_MS },
+					{ delayMs: moment.getTime() - now.getTime() + WARM_AFTER_MS },
 				)
 				.catch(() => undefined);
 		}

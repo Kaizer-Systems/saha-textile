@@ -20,6 +20,7 @@ import {
 	MongoSeoRedirectRepository,
 	MongoSiteSettingsRepository,
 	MongoTransactionManager,
+	MongoWaitingMessageRepository,
 } from '@saha-textile/adapters-db-mongo';
 import {
 	type AdminBuilderPage,
@@ -42,6 +43,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 
 import { BlogAdminService } from '../src/blog/blog-admin.service';
 import { ProductTagsService } from '../src/catalog/product-tags.service';
+import { WaitingMediaJobs } from '../src/infra/waiting-media-jobs';
+import { WaitingMessages } from '../src/infra/waiting-messages';
 import { LanguageStore } from '../src/languages/language-store';
 import { LegalPagesService } from '../src/legal/legal-pages.service';
 import { PageBlocksService } from '../src/page-builder/page-blocks.service';
@@ -115,6 +118,7 @@ describe.skipIf(!canRun())('a save of the shop’s pages and blog is whole, and 
 		null,
 		null,
 		transactions,
+		new WaitingMediaJobs(new WaitingMessages(new MongoWaitingMessageRepository()), queue, assets),
 	);
 	/** One server's own copy of the service. */
 	const onServer = () =>

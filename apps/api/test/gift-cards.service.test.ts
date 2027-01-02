@@ -293,11 +293,32 @@ describe('issuing the cards a paid order bought', () => {
 			expect.anything(),
 			expect.objectContaining({ email: null }),
 		);
-		// A scheduled card with no queue: the round sends it when its moment comes.
-		const noQueue = giftCardHarness({ queue: false, orders: [giftOrder({ giftCards: [orderCard({ sendAt })] })] });
-		await noQueue.service.issueForOrder('ord_1', NOW);
-		expect(noQueue.notices.sendCard).not.toHaveBeenCalled();
-		expect((await noQueue.service.sweep(LATER(121))).sent).toBe(1);
+		// A scheduled card with no queue, or one that doesn't answer: the order is complete, and the round sends the card
+		// when its moment comes.
+		const orders = [giftOrder({ giftCards: [orderCard({ sendAt })] })];
+		const away = giftCardHarness({ orders });
+		away.queue.schedule.mockRejectedValueOnce(new Error('Redis did not answer within 2000 ms'));
+		for (const without of [giftCardHarness({ queue: false, orders }), away]) {
+			await without.service.issueForOrder('ord_1', NOW);
+			expect(without.notices.sendCard).not.toHaveBeenCalled();
+			expect((await without.service.sweep(LATER(121))).sent).toBe(1);
+		}
+	});
+
+	it('sends no card at its moment that was blocked or refunded since: its job finds it stopped', async () => {
+		const sendAt = LATER(120).toISOString();
+		const made = giftCardHarness({
+			orders: [
+				giftOrder({
+					giftCards: [orderCard({ lineId: 'a', sendAt }), orderCard({ lineId: 'b', sendAt })],
+				}),
+			],
+		});
+		const [blocked, refunded] = (await made.service.issueForOrder('ord_1', NOW)) as [GiftCard, GiftCard];
+		await made.service.block(blocked.id, 'Lost phone', { id: 'adm_1', name: null }, NOW);
+		await made.service.undoSale(refunded.id, { id: 'adm_1', name: null }, tx, LATER(60));
+		for (const { id } of [blocked, refunded]) expect(await made.service.sendScheduled(id, LATER(121))).toBe(false);
+		expect(made.notices.sendCard).not.toHaveBeenCalled();
 	});
 
 	it('leaves a card unsent when nothing can send it, or its code cannot be opened', async () => {
@@ -1379,7 +1400,6 @@ describe('the admin', () => {
 		);
 		const blocked = await made.service.block(held.id, 'Lost phone', { id: 'adm_1', name: null }, NOW);
 		expect(blocked.status).toBe('blocked');
-		expect(made.queue.cancel).toHaveBeenCalledWith(held.id);
 		expect(made.store.entries.at(-1)).toMatchObject({ kind: 'blocked', customerId: 'cus_1', note: 'Lost phone' });
 		await made.service.block(loose.id, 'Misused', { id: 'adm_1', name: null }, NOW);
 		expect(made.store.entries.at(-1)).toMatchObject({ customerId: null, balanceINR: 0 });
@@ -1411,7 +1431,6 @@ describe('the admin', () => {
 			voucherNumber: 'JV/26-27/000002',
 		});
 		expect(made.orders.get('ord_1')?.giftCards?.[0]?.refundedAt).toBe(LATER(60).toISOString());
-		expect(made.queue.cancel).toHaveBeenCalledWith(card.id);
 		await expect(made.service.undoSale(card.id, { id: null, name: null }, tx, LATER(60))).rejects.toMatchObject(
 			refusal('gift_card_refund_not_allowed'),
 		);

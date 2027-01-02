@@ -501,12 +501,14 @@ export class GiftCardsService {
 
 	/**
 	 * A card goes out now unless it waits for its moment (a delayed job then sends it; the round catches any the job
-	 * missed); "give it yourself" goes to the buyer at once.
+	 * missed, so an order is complete also when the queue doesn't take one); "give it yourself" goes to the buyer at once.
 	 */
 	private async sendIfDue(card: GiftCard, now: Date): Promise<void> {
 		if (card.sentAt || card.kind !== 'sold') return;
 		if (card.delivery === 'send' && card.sendAt && Date.parse(card.sendAt) > now.getTime()) {
-			await this.queue?.schedule(card.id, new Date(card.sendAt));
+			await this.queue?.schedule(card.id, new Date(card.sendAt)).catch((error: unknown) => {
+				this.logger.warn(`Gift card ${card.id} goes with the round: ${(error as Error).message}`);
+			});
 			return;
 		}
 		await this.send(card, now);
@@ -1521,7 +1523,6 @@ export class GiftCardsService {
 			);
 			return saved;
 		});
-		await this.queue?.cancel(id);
 		return blocked;
 	}
 
@@ -1562,7 +1563,6 @@ export class GiftCardsService {
 			);
 		const [lot] = await this.cards.lotsOfCard(id, context);
 		await this.cards.takeFromLot((lot as GiftCardLot).id, paise((lot as GiftCardLot).leftINR), context);
-		await this.queue?.cancel(id);
 		const saved = await this.refresh(id, istDay(now), context);
 		const voucher = await this.books.giftCardSaleUndone(
 			{ id, last4: card.last4, amountINR: card.amountINR, orderNumber: card.orderNumber ?? '' },

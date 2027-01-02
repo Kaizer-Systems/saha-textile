@@ -20,7 +20,7 @@ const HOLD_MS = MINUTE;
 /** A message is looked at again after this long when what it tells has no answer yet (a refund at its gateway). */
 const LATER_MS = 5 * MINUTE;
 
-/** Later than three days a message tells nobody anything they don't know: MongoDB takes it off. */
+/** Later than three days a message tells nobody anything they don't know: MongoDB takes it off. A job is of use longer. */
 const SEND_WITHIN_MS = 3 * 24 * 60 * MINUTE;
 
 /** A message this copy and others could not finish so often is taken off: something about it is wrong. */
@@ -74,8 +74,8 @@ export class WaitingMessages implements OnModuleInit {
 	}
 
 	/** Writes a message down in the step of the change it follows. */
-	keep(message: WaitingMessage, context: TransactionContext): Promise<void> {
-		return this.messages.add(message, { sendWithinMs: SEND_WITHIN_MS, holdMs: HOLD_MS }, context);
+	keep(message: WaitingMessage, context: TransactionContext, sendWithinMs = SEND_WITHIN_MS): Promise<void> {
+		return this.messages.add(message, { sendWithinMs, holdMs: HOLD_MS }, context);
 	}
 
 	/** Sends a message right after its step. The change stands whatever happens here, so this never throws. */

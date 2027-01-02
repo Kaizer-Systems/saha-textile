@@ -40,6 +40,7 @@ import {
 	STORAGE_PORT,
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
+import { askWorker } from '../infra/waiting-media-jobs';
 import { mediaRefusal } from './media-refusal';
 import { MediaStorageService } from './media-storage.service';
 import { addingOnce } from '../common/once/adding-once';
@@ -118,7 +119,7 @@ export class MediaZipsService {
 			await this.ledger.release(id);
 			throw error;
 		});
-		await this.queue.enqueue({ type: 'zip', zipId: id });
+		await askWorker(this.queue, { type: 'zip', zipId: id });
 		return publicZip(record);
 	}
 
@@ -129,7 +130,7 @@ export class MediaZipsService {
 	async startedZip(userId: string, id: string, { reservationId }: MediaZipRequest): Promise<MediaZip> {
 		const zip = await this.own(userId, id);
 		if (reservationId) await this.ledger.release(reservationId);
-		if (zip.state === 'adding') await this.queue.enqueue({ type: 'zip', zipId: id });
+		if (zip.state === 'adding') await askWorker(this.queue, { type: 'zip', zipId: id });
 		return publicZip(zip);
 	}
 

@@ -5,10 +5,11 @@ import { provideRouter } from '@angular/router';
 import { TranslocoService, TranslocoTestingModule } from '@jsverse/transloco';
 import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-experimental';
 import { of, throwError } from 'rxjs';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { speak } from '@core/accounts/cash-short.testing';
 import { AdminNotificationsGateway } from '@core/admin-notifications/admin-notifications.gateway';
+import { setDateLanguage } from '@core/i18n/date-language';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
@@ -132,6 +133,8 @@ async function drawn(lang: 'en' | 'bn') {
 }
 
 describe('how often a channel’s count starts again', () => {
+	afterEach(() => setDateLanguage('en'));
+
 	it.each([
 		['en', 'Count starts again sms marketing', ['Every day', 'Every Monday', 'Every month']],
 		['bn', 'গোনা আবার শুরু sms marketing', ['রোজ', 'প্রতি সোমবার', 'প্রতি মাসে']],

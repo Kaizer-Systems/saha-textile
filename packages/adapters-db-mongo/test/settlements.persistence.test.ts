@@ -153,6 +153,20 @@ describe.skipIf(!hasMongoEnv())('settlements (integration, rs0)', () => {
 		});
 		expect(await repo.lastPaidInto('paypal', 'bank_last')).toBe('2026-10-19');
 		expect(await repo.lastPaidInto('razorpay', 'bank_last')).toBeNull();
+		// Read in the step that decides on it: a payout booked there counts, and is gone with the step.
+		const stopped = tx.withTransaction(async (context) => {
+			const booked = {
+				gateway: 'paypal',
+				provider: 'PayPal',
+				bankAccountId: 'bank_last',
+				date: '2026-11-02',
+			} as const;
+			await repo.insert(settlement('stl_last_6', booked), context);
+			expect(await repo.lastPaidInto('paypal', 'bank_last')).toBe('2026-11-02');
+			throw new Error('stopped');
+		});
+		await expect(stopped).rejects.toThrow('stopped');
+		expect(await repo.lastPaidInto('paypal', 'bank_last')).toBe('2026-10-19');
 	});
 
 	it('finds the payout that paid each of some payments (brief 26 revision 8, E3)', async () => {

@@ -96,7 +96,7 @@ export class MongoGeneralLedgerRepository implements GeneralLedgerRepository {
 			return await new MongoTransactionManager().withTransaction(
 				async (context) => {
 					const session = sessionFrom(context);
-					if (await AccountGroupModel.exists({}).session(session ?? null)) return false;
+					if (await AccountGroupModel.findOne({}, { _id: 1 }, { session }).lean()) return false;
 					await AccountGroupModel.insertMany(
 						chart.groups.map(({ id, ...rest }) => ({ _id: id, ...rest })),
 						{ ordered: true, session },

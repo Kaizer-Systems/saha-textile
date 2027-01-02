@@ -723,6 +723,10 @@
 			"reason": "Each order is put right by itself, in one save that holds only while it still says that nothing was paid. After a stop the next run finds the orders that are left."
 		},
 		{
+			"in": ["markCustomersWhoFinished"],
+			"reason": "Each account gets the moment its customer finished, by itself and only while it has none. After a stop the next run finds the accounts that are left."
+		},
+		{
 			"in": ["listPhotosOfDrafts"],
 			"reason": "Each draft gets the list of its own photos, in one save that holds only while nobody has saved the draft since it was read. After a stop the next run finds the drafts that are left."
 		},

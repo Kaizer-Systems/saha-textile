@@ -78,7 +78,7 @@ export type CustomerOrdersResponse = z.infer<typeof CustomerOrdersResponse>;
 /**
  * Admin-created storefront account (`POST /admin/customers`).
  *
- * No password: the customer activates via a one-time token delivered on the
+ * No password and no status: the account waits until the customer activates it with a one-time link, sent on the
  * selected channels (`customer_activation` template through `NotificationPort`).
  */
 export const CreateCustomerRequest = z.object({
@@ -86,7 +86,6 @@ export const CreateCustomerRequest = z.object({
 	email: z.email(),
 	/** Required for CRM create (operator always collects a reachable phone). */
 	phone: z.string().min(1).max(32),
-	status: CustomerStatus.exclude(['deleted']).optional(),
 	activationChannels: z.array(NotificationChannel).min(1),
 	/**
 	 * The addresses typed on the form, saved with the customer or not at all. Each is checked as one added later is, and a
@@ -129,7 +128,8 @@ export const UpdateCustomerAddressRequest = AddressInput.partial().extend({
 export type UpdateCustomerAddressRequest = z.infer<typeof UpdateCustomerAddressRequest>;
 
 /**
- * Re-send activation (`POST /admin/customers/:customerId/activation/resend`).
+ * Re-send activation (`POST /admin/customers/:customerId/activation/resend`). Only for a customer who never finished
+ * signing up; one staff disabled or locked waits for activation again with it, or the link could never open.
  *
  * Channels are optional on resend: omit to reuse the last set the service remembered
  * is not persisted yet, so callers should restate them. Min 1 when provided.

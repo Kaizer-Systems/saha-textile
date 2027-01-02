@@ -559,6 +559,16 @@ export class MongoPasswordResetTokenRepository implements PasswordResetTokenRepo
 		return result.modifiedCount;
 	}
 
+	async expireAllForUser(userId: string, at: string): Promise<number> {
+		const when = new Date(at);
+		const result = await PasswordResetTokenModel.updateMany(
+			{ userId, consumedAt: null, ...usableAt(when) },
+			{ $set: { usableUntil: when } },
+			{ session: sessionFrom() },
+		).exec();
+		return result.modifiedCount;
+	}
+
 	/** Spent rather than deleted, so the row still shows what existed until its TTL removes it. */
 	async revokeAllForUser(userId: string, at: string): Promise<number> {
 		const result = await PasswordResetTokenModel.updateMany(
@@ -632,6 +642,16 @@ export class MongoEmailVerificationTokenRepository implements EmailVerificationT
 			.lean<VerificationTokenLean>()
 			.exec();
 		return doc ? toVerificationToken(doc) : null;
+	}
+
+	async expireAllForUser(userId: string, at: string): Promise<number> {
+		const when = new Date(at);
+		const result = await EmailVerificationTokenModel.updateMany(
+			{ userId, consumedAt: null, ...usableAt(when) },
+			{ $set: { usableUntil: when } },
+			{ session: sessionFrom() },
+		).exec();
+		return result.modifiedCount;
 	}
 
 	/** Spent rather than deleted, so the row still shows what existed until its TTL removes it. */
@@ -1117,10 +1137,10 @@ export class MongoCustomerAuthRepository implements CustomerAuthRepository {
 		return result.matchedCount === 1;
 	}
 
-	async activatePending(customerId: string): Promise<boolean> {
+	async activatePending(customerId: string, at: string): Promise<boolean> {
 		const result = await CustomerModel.updateOne(
 			{ _id: customerId, status: 'pending' },
-			{ $set: { status: 'active' } },
+			{ $set: { status: 'active', activatedAt: new Date(at) } },
 			{ session: sessionFrom() },
 		).exec();
 		return result.modifiedCount === 1;

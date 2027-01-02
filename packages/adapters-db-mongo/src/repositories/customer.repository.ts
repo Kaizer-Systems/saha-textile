@@ -194,6 +194,7 @@ export class MongoCustomerRepository implements CustomerRepository {
 		if (patch.email !== undefined) $set.email = patch.email;
 		if (patch.phone !== undefined) $set.phone = patch.phone;
 		if (patch.status !== undefined) $set.status = patch.status;
+		if (patch.activatedAt !== undefined) $set.activatedAt = new Date(patch.activatedAt);
 		if (Object.keys($set).length === 0) {
 			return this.findById(customerId);
 		}

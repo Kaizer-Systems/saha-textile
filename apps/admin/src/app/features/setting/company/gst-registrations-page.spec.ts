@@ -370,6 +370,23 @@ describe('adding and editing a registration (G1, G2)', () => {
 		expect([ask.mock.calls.length, calls.saveRegistration.mock.calls.length]).toEqual([2, 2]);
 	});
 
+	it('asks nothing about the shop’s GSTIN when somebody else saved the registration since it was opened', async () => {
+		const ask = h.askConfirm.mockClear();
+		const shopDetailsImpact = vi.fn();
+		const stock = { shopDetails: () => of({ gstin: BENGAL, registrationId: 'reg_1' }), shopDetailsImpact };
+		const { fixture, page, calls, notifier } = await opened({ stock, list: [IN_FORCE] });
+		page.edit(IN_FORCE);
+		await settle(fixture);
+		const another = gstin('19AAPFU0939F2Z');
+		await enter(fixture, el(fixture, '#gst_gstin'), another);
+		calls.registrations.mockReturnValue(of([{ ...IN_FORCE, updatedAt: '2026-12-01T00:00:00.000Z' }]));
+		await page.save();
+		expect(notifier.showError).toHaveBeenCalledWith('ship_err_stale_revision');
+		for (const call of [ask, shopDetailsImpact, calls.saveRegistration]) expect(call).not.toHaveBeenCalled();
+		expect(page.draft()?.gstin).toBe(another);
+		expect(page.saving()).toBe(false);
+	});
+
 	it('keeps what was typed and says so, when somebody else saved the registration since it was opened', async () => {
 		const issues = [
 			{ code: 'stale_revision', path: ['expectedUpdatedAt'], message: 'Someone else saved this first' },

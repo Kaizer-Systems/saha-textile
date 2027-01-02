@@ -60,9 +60,12 @@ async function guardedSave(
 	});
 }
 
+/** The step a read belongs to; without one it reads what is saved now. */
+const within = (context?: TransactionContext) => (context && sessionFrom(context)) ?? null;
+
 export class MongoCompanyRepository implements CompanyRepository {
-	async getProfile(): Promise<CompanyProfile | null> {
-		const doc = await CompanyProfileModel.findById('company').lean<AggregateDoc>().exec();
+	async getProfile(context?: TransactionContext): Promise<CompanyProfile | null> {
+		const doc = await CompanyProfileModel.findById('company').session(within(context)).lean<AggregateDoc>().exec();
 		return doc ? profileOf(doc) : null;
 	}
 
@@ -87,8 +90,8 @@ export class MongoCompanyRepository implements CompanyRepository {
 		return docs.map(registrationOf);
 	}
 
-	async getRegistration(id: string): Promise<GstRegistration | null> {
-		const doc = await GstRegistrationModel.findById(id).lean<AggregateDoc>().exec();
+	async getRegistration(id: string, context?: TransactionContext): Promise<GstRegistration | null> {
+		const doc = await GstRegistrationModel.findById(id).session(within(context)).lean<AggregateDoc>().exec();
 		return doc ? registrationOf(doc) : null;
 	}
 

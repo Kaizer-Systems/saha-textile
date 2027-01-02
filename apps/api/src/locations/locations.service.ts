@@ -56,7 +56,7 @@ import {
 	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
-import { codedRefusal, namesInWords } from '../common/coded-refusal';
+import { codedRefusal, namesInWords, refuseOlderCopy } from '../common/coded-refusal';
 import { AccessService } from '../access/access.service';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { boxLedgersBehind, placeNameTurn } from '../cash/box-ledgers';
@@ -252,6 +252,8 @@ export class LocationsService {
 		const recount = stockShowsOnWebsite(before) !== stockShowsOnWebsite(after);
 		const saved = await this.log
 			.step({ ...LOCATION_LINE, action: 'settings.location.update', by }, async (context) => {
+				// An older form is refused before anything is asked about papers: the answer could not be saved.
+				refuseOlderCopy(expectedUpdatedAt, (await this.repo.get(after.id, context))?.updatedAt ?? null);
 				const place = await this.placeKept(before, after, change, by, context);
 				const next = place
 					? { ...after, ...place.shown, ...(place.rows ? { places: place.rows } : {}) }

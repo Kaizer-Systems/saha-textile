@@ -996,10 +996,9 @@ export class TransfersService implements OnModuleInit {
 	private async registrations(all: readonly Location[], fromId: string, toId: string) {
 		const byId = new Map(all.map((l) => [l.id, l]));
 		const stateOf = new Map(all.map((l) => [l.id, l.stateCode]));
-		const [sender, receiver] = await Promise.all([
-			this.registrationOf(byId.get(fromId)),
-			this.registrationOf(byId.get(toId)),
-		]);
+		// One after the other: a dispatch asks in its own step, whose session takes one read at a time.
+		const sender = await this.registrationOf(byId.get(fromId));
+		const receiver = await this.registrationOf(byId.get(toId));
 		const problem = transferRegistrationProblem({
 			fromStateCode: stateOf.get(fromId),
 			toStateCode: stateOf.get(toId),

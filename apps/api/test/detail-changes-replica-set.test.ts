@@ -4,6 +4,8 @@ import {
 	CompanyProfileWrite,
 	DetailChange,
 	GstRegistrationWrite,
+	type Location,
+	LocationUpdate,
 	LocationWrite,
 } from '@saha-textile/contracts';
 import { getMongoose } from '@saha-textile/adapters-db-mongo';
@@ -243,6 +245,10 @@ describe.skipIf(!canRun())('a detail that papers carry', { timeout: 60_000 }, ()
 			...write,
 		});
 
+	/** A location's form, filled from the copy it was opened with. */
+	const over = ({ updatedAt: expectedUpdatedAt }: Location, write: object) =>
+		LocationUpdate.parse({ ...open({}), ...write, expectedUpdatedAt });
+
 	it('is kept with the registration, whose GSTIN stays once papers carry it', async () => {
 		await register(null, {});
 		const { id: locationId } = await locations().create(open({}), OWNER_ID);
@@ -270,9 +276,9 @@ describe.skipIf(!canRun())('a detail that papers carry', { timeout: 60_000 }, ()
 		const made = await locations().create(open({}), OWNER_ID);
 		await issue('INV-1', made.id);
 		at('2026-12-20T06:00:00.000Z');
-		const moved = { address: '9 Example Lane', pin: '700006', expectedUpdatedAt: made.updatedAt };
+		const moved = { address: '9 Example Lane', pin: '700006' };
 		const save = (change: object | null) =>
-			locations().update(made.id, open({ ...moved, phone: '9000000001', change }), OWNER_ID);
+			locations().update(made.id, over(made, { ...moved, phone: '9000000001', change }), OWNER_ID);
 		expect(await refusal(save(null))).toBe('detail_change_needed');
 		const twice = await both(() => save({ kind: 'day', on: '2026-12-20' }));
 		expect(twice).toEqual({ won: 1, lost: 'stale_revision' });
@@ -292,7 +298,7 @@ describe.skipIf(!canRun())('a detail that papers carry', { timeout: 60_000 }, ()
 		const made = await locations().create(open({}), OWNER_ID);
 		const log = app.get<AuditLogRepository>(AUDIT_LOG_REPOSITORY, { strict: false });
 		vi.spyOn(log, 'append').mockRejectedValueOnce(new Error('the server stopped'));
-		await expect(locations().update(made.id, open({ address: '9 Example Lane' }), OWNER_ID)).rejects.toThrow(
+		await expect(locations().update(made.id, over(made, { address: '9 Example Lane' }), OWNER_ID)).rejects.toThrow(
 			'the server stopped',
 		);
 		const store = app.get<LocationRepository>(LOCATION_REPOSITORY, { strict: false });
@@ -301,7 +307,48 @@ describe.skipIf(!canRun())('a detail that papers carry', { timeout: 60_000 }, ()
 			updatedAt: made.updatedAt,
 		});
 		// With no paper yet a new address replaces the old one.
-		const saved = await locations().update(made.id, open({ address: '9 Example Lane' }), OWNER_ID);
+		const saved = await locations().update(made.id, over(made, { address: '9 Example Lane' }), OWNER_ID);
 		expect([saved.address, saved.places]).toEqual(['9 Example Lane', undefined]);
+	});
+
+	describe('a form filled from an older copy', () => {
+		const LATER = '2026-12-20T06:00:00.000Z';
+		const shop = () => app.get<CompanyRepository>(COMPANY_REPOSITORY, { strict: false });
+
+		it('is refused before anything is asked, for the company, a registration and a location', async () => {
+			await register(null, {});
+			const made = await locations().create(open({}), OWNER_ID);
+			const registered = (await shop().getRegistration('gst_1'))?.updatedAt;
+			const { updatedAt } = await company().profile();
+			await issue('INV-1', made.id);
+			at('2026-12-10T06:00:00.000Z');
+			await saveName(OLD, null);
+			await register('gst_1', { active: true });
+			await locations().update(made.id, over(made, { phone: '9000000001' }), OWNER_ID);
+			at(LATER);
+			expect([
+				await refusal(saveName(NEW, null, updatedAt)),
+				await refusal(register('gst_1', { legalName: NEW }, registered)),
+				await refusal(locations().update(made.id, over(made, { address: '9 Example Lane' }), OWNER_ID)),
+			]).toEqual(['company_profile_changed', 'stale_revision', 'stale_revision']);
+		});
+
+		it('is refused the same when somebody saves between its reading and its step', async () => {
+			await register(null, {});
+			const made = await locations().create(open({}), OWNER_ID);
+			await issue('INV-1', made.id);
+			at(LATER);
+			const places = app.get<LocationRepository>(LOCATION_REPOSITORY, { strict: false });
+			const registered = (await shop().getRegistration('gst_1'))?.updatedAt;
+			const { updatedAt } = await company().profile();
+			const phone = over(made, { phone: '9000000001' });
+			meanwhile(shop(), 'getProfile', 'after', () => saveName(OLD, null));
+			expect(await refusal(saveName(NEW, null, updatedAt))).toBe('company_profile_changed');
+			meanwhile(shop(), 'getRegistration', 'after', () => register('gst_1', { active: true }));
+			expect(await refusal(register('gst_1', { legalName: NEW }, registered))).toBe('gst_registration_changed');
+			meanwhile(places, 'get', 'after', () => locations().update(made.id, phone, OWNER_ID));
+			const moved = over(made, { address: '9 Example Lane' });
+			expect(await refusal(locations().update(made.id, moved, OWNER_ID))).toBe('stale_revision');
+		});
 	});
 });

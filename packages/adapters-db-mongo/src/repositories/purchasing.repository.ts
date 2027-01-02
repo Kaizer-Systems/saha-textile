@@ -238,11 +238,10 @@ export async function supplierInvoiceYears(): Promise<(day: string) => Financial
  * Release steps read them here; the API reads the same through its accounts templates service.
  */
 export async function numberingYears(): Promise<NumberingYears> {
-	const [template, installs, profile] = await Promise.all([
-		new MongoAccountsTemplateRepository().findByCode(LAW_YEARS_SET),
-		new MongoTemplateInstallRepository().list(),
-		new MongoCompanyRepository().getProfile(),
-	]);
+	// One after the other: a bill's save asks in its own step, whose session takes one read at a time.
+	const template = await new MongoAccountsTemplateRepository().findByCode(LAW_YEARS_SET);
+	const installs = await new MongoTemplateInstallRepository().list();
+	const profile = await new MongoCompanyRepository().getProfile();
 	const installed = installs.find((install) => install.code === LAW_YEARS_SET)?.version;
 	const content = template?.versions.find((version) => version.version === installed)?.content;
 	return {

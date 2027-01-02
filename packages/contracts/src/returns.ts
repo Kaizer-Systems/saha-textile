@@ -211,6 +211,12 @@ export const CreditNoteRefundClaim = z.object({
 	paymentId: Id,
 	paise: z.number().int().positive(),
 	gatewayReference: z.string().nullable().default(null),
+	/**
+	 * What the gateway is asked for, in the payment's own currency (FX8, minor units); left out for a part that goes
+	 * through no gateway. Kept with the claim, so a refund gone on with asks for the same amount, and the next refund
+	 * of the payment knows what is left of it.
+	 */
+	amountMinor: z.number().int().positive().optional(),
 });
 export type CreditNoteRefundClaim = z.infer<typeof CreditNoteRefundClaim>;
 

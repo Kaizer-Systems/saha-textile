@@ -77,6 +77,18 @@ describe('the edit log rows (Q11)', () => {
 		]);
 	});
 
+	it('shows the amounts of a draft worked out again as money, with what they were', () => {
+		const diffs = [
+			{ field: 'taxable', before: 951.43, after: 951.42 },
+			{ field: 'total', before: 1_000, after: 999 },
+		];
+		const rows = editLogRows([entry('creditNote.save', { who: null, role: null, diffs })], t, inr);
+		expect(rows.map((r) => [r.who, r.field, r.before, r.after])).toEqual([
+			['log_system', 'log_field_taxable', '₹951.43', '₹951.42'],
+			['log_system', 'log_field_total', '₹1000', '₹999'],
+		]);
+	});
+
 	it('words drafts of each kind, issue, refusals, cancels, refunds, debit notes, locks and anything else', () => {
 		const rows = editLogRows(
 			[

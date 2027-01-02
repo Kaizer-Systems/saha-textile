@@ -1,5 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
-import type { Order, OrderPayment, RefundVoucher } from '@saha-textile/contracts';
+import type { CreditNote, Order, OrderPayment, RefundVoucher } from '@saha-textile/contracts';
 import { type MoneyNote, orderMoney } from '@saha-textile/core-domain';
 
 import { accountsRefusal } from '../src/ledger/accounts-refusal';
@@ -21,6 +21,8 @@ export class RefundMemory {
 	readonly vouchers: RefundVoucher[] = [];
 	/** Credit notes the order money rule counts (a test's own notes, and what a step made). */
 	readonly notes: MoneyNote[] = [];
+	/** The order's credit notes as they stand, with what their refunds claimed of each payment. */
+	readonly creditNotes: CreditNote[] = [];
 	/** Each payment as a refund left it, in order. */
 	readonly settled: OrderPayment[] = [];
 	/** The order steps asked for, with their arguments up to the callback. */
@@ -74,6 +76,7 @@ export class RefundMemory {
 		}),
 		payments: this.payments,
 		vouchers: this.vouchers,
+		creditNotes: this.creditNotes,
 	});
 
 	/** A step in its transaction: a callback that throws leaves the order, the vouchers and the caps as they were. */

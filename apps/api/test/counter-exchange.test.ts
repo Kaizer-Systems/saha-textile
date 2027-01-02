@@ -69,7 +69,7 @@ const ORDERS: Record<string, unknown> = {
 	ord_shop: { id: 'ord_shop', channel: 'shop', shipsFromLocationId: 'loc_gar' },
 };
 
-function setup(options: { scope?: { all: boolean; ids: string[] }; backINR?: number } = {}) {
+function setup(options: { scope?: { all: boolean; ids: string[] }; backINR?: number; roundOffINR?: number } = {}) {
 	const steps: string[] = [];
 	const returns = {
 		view: vi.fn(async () => ({
@@ -85,7 +85,12 @@ function setup(options: { scope?: { all: boolean; ids: string[] }; backINR?: num
 		issue: vi.fn(
 			async () => (
 				steps.push('issue'),
-				{ id: 'cn_1', number: 'CN/26-27/000014', totalINR: options.backINR ?? 1250 }
+				{
+					id: 'cn_1',
+					number: 'CN/26-27/000014',
+					totalINR: options.backINR ?? 1250,
+					roundOffINR: options.roundOffINR ?? 0,
+				}
 			),
 		),
 		refund: vi.fn(async () => void steps.push('refund')),
@@ -278,10 +283,15 @@ describe('an exchange at the counter (P3)', () => {
 		await expect(service.exchange('ord_c', write({ settle: 'upi' }), principal, NOW)).rejects.toThrow(
 			'counter_exchange_refund_in_cash',
 		);
-		// Within a rupee of round-off is the same money.
+		// What the pieces are worth counts, whatever the note's Round off puts right of the notes before it.
 		await expect(
-			service.exchange('ord_c', write({ expectedBackINR: 1249.5 }), principal, NOW),
-		).resolves.toBeTruthy();
+			setup({ backINR: 498, roundOffINR: -1.6 }).service.exchange(
+				'ord_c',
+				write({ expectedBackINR: 499.6, expectedOutINR: 400 }),
+				principal,
+				NOW,
+			),
+		).resolves.toMatchObject({ backINR: 498, differenceINR: -98 });
 		await expect(
 			setup({ scope: { all: true, ids: [] } }).service.exchange('ord_far', write(), principal, NOW),
 		).resolves.toBeTruthy();

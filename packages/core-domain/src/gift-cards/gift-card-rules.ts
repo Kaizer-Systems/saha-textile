@@ -313,11 +313,15 @@ export function promoShareOf(input: { leftPaise: number; carryingPaise: number; 
  * `promoShareOf`: what it paid of each line (`promoINR`), the pieces at that line's part per piece. An order placed
  * before its lines said so is measured by what they cost the buyer, which the money was spread by: each line's total
  * less its coupon share (the promotional share is part of it), or, with nothing left to pay, the lines' own totals.
+ *
+ * `gone`: pieces of these lines whose part went back before. A line's pieces are counted on from them, so its parts add up
+ * to the line whatever their number. `last`: no piece it paid anything of is left once these are gone too.
  */
 export function promoMeasure(
 	lines: readonly Pick<OrderLine, 'lineId' | 'quantity' | 'lineTotalINR' | 'couponINR' | 'promoINR'>[],
 	pieces: readonly { lineId: string; quantity: number }[],
-): { valuePaise: number; carryingPaise: number } {
+	gone: readonly { lineId: string; quantity: number }[] = [],
+): { valuePaise: number; carryingPaise: number; last: boolean } {
 	const paidOf = (line: (typeof lines)[number]) => Math.max(0, paise(line.lineTotalINR) - paise(line.couponINR));
 	const paid = lines.reduce((sum, line) => sum + paidOf(line), 0);
 	const measure = linesCarryPromo(lines)
@@ -325,49 +329,21 @@ export function promoMeasure(
 		: paid > 0
 			? paidOf
 			: (line: (typeof lines)[number]) => Math.max(0, paise(line.lineTotalINR));
-	let value = 0;
-	for (const piece of pieces) {
-		const line = lines.find((row) => row.lineId === piece.lineId);
-		if (line) value += Math.round((measure(line) * piece.quantity) / line.quantity);
+	const countOf = (some: typeof pieces, line: (typeof lines)[number]) =>
+		some.reduce((sum, piece) => sum + (piece.lineId === line.lineId ? piece.quantity : 0), 0);
+	let [value, carrying, taken, waiting] = [0, 0, 0, 0];
+	for (const line of lines) {
+		const whole = measure(line);
+		if (whole <= 0) continue;
+		const before = Math.min(line.quantity, countOf(gone, line));
+		const now = Math.min(line.quantity - before, countOf(pieces, line));
+		const upTo = (count: number) => Math.round((whole * count) / line.quantity);
+		value += upTo(before + now) - upTo(before);
+		carrying += whole - upTo(before);
+		taken += now;
+		waiting += line.quantity - before - now;
 	}
-	return { valuePaise: value, carryingPaise: lines.reduce((sum, line) => sum + measure(line), 0) };
-}
-
-/** Give-backs whose pieces stay on the order's lines: credited on a note, or left out by a stock-out note. */
-const STAYING: ReadonlySet<string> = new Set(['credit_note', 'pieces_left_out']);
-
-/**
- * What the order's lines still carry of its promotional money, for `promoShareOf`: what they carry now
- * (`promoMeasure`), less the pieces whose promotional share already came back while they stay on the lines (returned on
- * a refunded credit note, or left out by a stock-out note). Cancelled pieces leave the lines with their share; once their
- * credit note is undone that share is out again, for no piece on the lines, so what they carried counts again: the pieces
- * still on the order never get it.
- */
-export function promoCarryingPaise(order: Pick<Order, 'lines' | 'promoBacks'>): number {
-	const valueOf = (counts: (back: GiftCardPromoBack) => boolean) =>
-		(order.promoBacks ?? []).filter(counts).reduce((sum, back) => sum + paise(back.valueINR), 0);
-	const credited = valueOf((back) => !back.undoneAt && STAYING.has(back.reason));
-	const offTheLines = valueOf((back) => !!back.undoneAt && back.reason === 'pieces_cancelled');
-	return Math.max(0, promoMeasure(order.lines, []).carryingPaise + offTheLines - credited);
-}
-
-/**
- * The promotional share of pieces credited again after a debit note undid their first credit note. What the buyer had
- * spent by then stayed with them (`kept`), so it counts towards the pieces' share and only the rest goes back now. The
- * share is worked out as if none of it had gone back before.
- */
-export function promoShareAgain(
-	input: { leftPaise: number; carryingPaise: number; valuePaise: number },
-	kept: readonly Pick<GiftCardPromoBack, 'amountINR' | 'valueINR'>[],
-): { sharePaise: number; valuePaise: number } {
-	const had = kept.reduce((sum, back) => sum + paise(back.amountINR), 0);
-	const value = kept.reduce((sum, back) => sum + paise(back.valueINR), 0);
-	const all = promoShareOf({
-		...input,
-		leftPaise: input.leftPaise + had,
-		carryingPaise: input.carryingPaise + value,
-	});
-	return { sharePaise: Math.max(0, all - had), valuePaise: Math.max(0, input.valuePaise - value) };
+	return { valuePaise: value, carryingPaise: carrying, last: taken > 0 && waiting === 0 };
 }
 
 /**
@@ -397,17 +373,25 @@ export function leftOutPieces(
 /**
  * How a promotional give-back of `sharePaise` spreads over the order's promotional draws, the latest expiry first (the
  * same order a refund uses), each up to what it drew less what came back before. Each part goes back as a promotional
- * lot until its draw's own date, or is ended when that date has passed on `day`.
+ * lot until its draw's own date, or is ended when that date has passed on `day`. Each stands for its part of what the
+ * pieces carry (`valuePaise`), the last for what rounding leaves.
  */
 export function promoBackShares(
 	draws: readonly GiftCardDraw[],
 	sharePaise: number,
 	day: string,
-): { draw: GiftCardDraw; paise: number; ended: boolean }[] {
+	valuePaise = 0,
+): { draw: GiftCardDraw; paise: number; ended: boolean; valuePaise: number }[] {
+	let given = 0;
+	const valueUpTo = (count: number) => Math.round((valuePaise * count) / sharePaise);
 	return refundShares(
 		draws.filter((draw) => draw.lotKind === 'promotional'),
 		sharePaise,
-	).map((share) => ({ ...share, ended: promotionEnded(share.draw, day) }));
+	).map((share) => {
+		const value = valueUpTo(given + share.paise) - valueUpTo(given);
+		given += share.paise;
+		return { ...share, ended: promotionEnded(share.draw, day), valuePaise: value };
+	});
 }
 
 /**

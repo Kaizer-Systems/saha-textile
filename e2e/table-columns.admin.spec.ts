@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
 import { menu } from '../apps/admin/src/app/shared/data/menu';
+import type { AccountsListRow } from '../packages/contracts/src/accounts-lists';
 
 import { atRest, longData, tableFaults } from './table-columns';
 import { ADMIN, API_URL } from './support';
@@ -159,6 +160,44 @@ test.describe('Every table’s columns fit what they hold', () => {
 		});
 	}
 });
+
+/** A refund of a crore as Accounts' lists have it, in the state given: the longest statuses of both languages are its. */
+const refund = (status: string): AccountsListRow => ({
+	id: `refund_${status}`,
+	tab: 'refundVouchers',
+	number: 'RF/26-27/000001',
+	date: '2027-01-02',
+	party: 'Ananya Sen',
+	against: 'RCPT/26-27/000012',
+	detail: 'sold_out_before_payment',
+	reference: null,
+	amountINR: 1_00_00_000,
+	moneyInINR: null,
+	moneyOutINR: 1_00_00_000,
+	stock: null,
+	soldBy: null,
+	by: 'Dilip Kumar Sarkar',
+	approvedBy: null,
+	status,
+	extra: { orderNumber: 'ST-2701-057416', orderId: 'order_1', how: 'gateway' },
+});
+
+for (const language of ['en', 'bn'] as const)
+	test(`Accounts’ widest lists hold a refund in every state, whatever the shop’s own rows are (${language})`, async ({
+		page,
+	}) => {
+		const items = ['refunded', 'waiting_for_gateway', 'failed'].map(refund);
+		await page.addInitScript((code) => localStorage.setItem('language', JSON.stringify({ code })), language);
+		await page.route(/\/admin\/accounts\/(day-book|lists\/refundVouchers)\?/, (route) =>
+			route.fulfill({ json: { items, total: items.length, counts: {}, totals: {} } }),
+		);
+		for (const path of ['/accounts/day-book', '/accounts/vouchers/refundVouchers']) {
+			await openPage(page, path);
+			await expect(page.locator('#table_cards')).toContainText('RF/26-27/000001');
+			expect(await faultsOf(page), path).toEqual([]);
+			await page.setViewportSize({ width: 820, height: 900 });
+		}
+	});
 
 for (const language of ['en', 'bn'] as const) {
 	test.describe(`Every table holds the longest names and crores (${language})`, () => {

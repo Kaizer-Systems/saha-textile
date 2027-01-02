@@ -310,6 +310,21 @@ the place they arrive. Those layers keep the entry and the line the pieces were 
   from the transfer itself. Two layers of one transfer line with the same age, cost, GST rate and pieces that came from
   different entries can't be told apart: they stay without the link and the step names them.
 
+## What a purchase return gives back
+
+A return gives back what the supplier's bill charged for its pieces, in the bill's own figures (core `computeReturnTotals`):
+
+- **Value:** the line's value before GST with its share of the freight.
+- **GST:** what the bill charged on both, each at its own rate. It is the same for a buyer who can't claim the GST, such
+  as a company under composition: the supplier credits the GST it charged, and the books take it out of the cost the
+  goods went in at.
+- **In parts:** each part takes its share of what the returns in force left of the line, in every column, and the last
+  pieces take all of it. So a line that goes back piece by piece gives back exactly what the bill charged for it.
+- **When it is worked out:** on the form, and once more in the transaction that sends the return or writes it off
+  (`returnByItsBill`). Returns that were sent, settled or written off count; drafts and cancelled ones do not.
+
+The bill's own round off is not part of any return.
+
 ## One supplier credit note for several returns
 
 A supplier may send one credit note for several purchase returns. Settling a return with a credit note

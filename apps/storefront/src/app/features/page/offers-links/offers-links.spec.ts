@@ -135,6 +135,11 @@ describe('the stop page', () => {
 		expect(page.busy()).toBe(false);
 	});
 
+	it('says that the link did nothing when it is refused for a reason the page has no words for', async () => {
+		const { page } = await render({ gateway: { readLink: () => refused('some_newer_reason') } });
+		expect(page.view()).toEqual({ kind: 'problem', words: 'ofr_link_no_longer_works', newsletter: false });
+	});
+
 	it('Undo turns back on exactly what the stop turned off', async () => {
 		const { page, gateway } = await render();
 		await page.confirmStop();

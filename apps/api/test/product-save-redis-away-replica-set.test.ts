@@ -253,11 +253,11 @@ describe.skipIf(!canRun() || process.env.RUN_REDIS_IT !== '1')(
 			await redis.shut();
 			await service(app, TaxonomyService).saveAttribute(colour(next), OWNER_ID);
 			expect(await waits()).toEqual([`media_job:drop-cut:${old}`]);
-			const [row] = await WaitingMessageModel.find({}).lean().exec();
+			const rows = await WaitingMessageModel.find({}).lean().exec();
 			await redis.openAgain();
 			await untilHandedOver();
 			// Its copy stopped before it took the row off: handed over a second time.
-			await WaitingMessageModel.create([row]);
+			await WaitingMessageModel.create(rows);
 			await untilHandedOver();
 			startWorker();
 			await workerIsIdle();

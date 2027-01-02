@@ -80,6 +80,16 @@ describe('OptionSwatch, the four looks from the renders', () => {
 		expect(dots.map((dot) => dot.style.backgroundColor)).toEqual(['', 'rgb(170, 0, 0)', '']);
 	});
 
+	it('draws a colour swatch in the value’s own colour, grey only where it has none', () => {
+		const buttons = [...draw('color').host.querySelectorAll<HTMLElement>('.select-package.color button')];
+		expect(buttons.map((button) => button.getAttribute('aria-label'))).toEqual(['No Design', 'Boat Neck', 'M']);
+		expect(buttons.map((button) => button.style.backgroundColor)).toEqual([
+			'rgb(204, 204, 204)',
+			'rgb(170, 0, 0)',
+			'rgb(204, 204, 204)',
+		]);
+	});
+
 	it('draws Size V2 boxes with the second line and no picture', () => {
 		const { host } = draw('size_v2');
 		expect(host.querySelector('.st-look-list')?.classList.contains('st-look-sizes')).toBe(true);

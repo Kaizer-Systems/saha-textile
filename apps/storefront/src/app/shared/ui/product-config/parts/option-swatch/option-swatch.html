@@ -89,7 +89,7 @@
 				[attr.aria-label]="t.label"
 				[attr.aria-pressed]="t.code === selected()"
 				(click)="select(t.code)"
-				[style.background-color]="t.image || '#cccccc'"
+				[style.background-color]="t.hex || '#cccccc'"
 			></button>
 		</li>
 		}

@@ -386,6 +386,17 @@ export class PageGoLiveService {
 		return (await this.layouts.page(pageType, WHOLE_PAGE))?.schedule ?? [];
 	}
 
+	/**
+	 * The schedule as the step reads it, and the moment the step judges it by: `now`, or the page's last save when that is
+	 * later. Of two presses at one moment the one with the earlier clock can come second, here or from another server; by
+	 * its own clock the switch the first one made would still lie ahead, and it would be made again.
+	 */
+	private async scheduleNow(pageType: PageTypeKey, now: Date): Promise<{ schedule: ScheduleEntry[]; moment: Date }> {
+		const page = await this.layouts.page(pageType, WHOLE_PAGE);
+		const moment = page ? new Date(Math.max(now.getTime(), Date.parse(page.updatedAt))) : now;
+		return { schedule: page?.schedule ?? [], moment };
+	}
+
 	/** E5: this Go Live joins the page's waiting ones, read in the step, so that one asked for beside it stays. */
 	private async wait(
 		pageType: PageTypeKey,
@@ -421,8 +432,8 @@ export class PageGoLiveService {
 	): Promise<void> {
 		const back = handBackEntry(entry, handBack);
 		const also = back ? [back] : [];
-		const schedule = await this.scheduleOf(pageType);
-		if ([entry, ...also].every((row) => onSchedule(schedule, row, now))) return;
+		const { schedule, moment } = await this.scheduleNow(pageType, now);
+		if ([entry, ...also].every((row) => onSchedule(schedule, row, moment))) return;
 		await this.layouts.goLive({ pageType, target: WHOLE_PAGE, entry, also, at: now.toISOString() });
 		await this.layouts.setReviewRequest(entry.layoutId, null);
 		await this.builder.record(
@@ -578,20 +589,22 @@ export class PageGoLiveService {
 		now = new Date(),
 	): Promise<AdminBuilderPage> {
 		const pageType = this.requireType(type);
-		await this.builder.inOneStep(async (context) => {
-			const schedule = await this.scheduleOf(pageType);
-			const showing = liveEntry(schedule, now);
-			if (offered && showing?.revisionId === offered) return;
+		const shownAt = await this.builder.inOneStep(async (context) => {
+			const { schedule, moment } = await this.scheduleNow(pageType, now);
+			const showing = liveEntry(schedule, moment);
+			if (offered && showing?.revisionId === offered) return moment;
 			const previous = previousLiveEntry(schedule, showing);
 			if (!previous) throw gone('nothing_to_put_back');
 			if (offered && previous.revisionId !== offered) throw putBackChanged();
 			const { revisionId, layoutId } = previous;
-			const entry: ScheduleEntry = { revisionId, layoutId, from: now.toISOString(), until: null, by: actor };
-			await this.layouts.goLive({ pageType, target: WHOLE_PAGE, entry, at: now.toISOString() });
+			const at = moment.toISOString();
+			const entry: ScheduleEntry = { revisionId, layoutId, from: at, until: null, by: actor };
+			await this.layouts.goLive({ pageType, target: WHOLE_PAGE, entry, at });
 			await this.builder.record(actor, 'page_layout.put_back', layoutId, { revisionId }, context);
+			return moment;
 		});
-		await this.builder.warmSwitches(pageType, now, true);
-		return this.builder.page(pageType, now);
+		await this.builder.warmSwitches(pageType, shownAt, true);
+		return this.builder.page(pageType, shownAt);
 	}
 
 	/** A super admin holds the system Administrator role. */

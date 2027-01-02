@@ -440,6 +440,9 @@ describe('the same Go Live pressed again', () => {
 		const second = await h.goLive.goLive('adm_1', today.id, now, OWNER, later(1));
 		expect(second.state).toBe('live');
 		expect(second.page.schedule).toHaveLength(1);
+		// One that was pressed a moment before, and saved after it, is the same switch too.
+		await h.goLive.goLive('adm_1', today.id, now, OWNER, later(-1));
+		expect((await h.builder.page('home', later(1))).schedule).toEqual(second.page.schedule);
 		const puja = await h.layout('Puja', [row('new'), letter]);
 		const planned = {
 			...now,
@@ -561,6 +564,9 @@ describe('History, Put back and safe mode (E3, SG-15)', () => {
 		// Pressed again after a lost answer: it shows already, and the other one does not come back.
 		const again = await h.goLive.putBack('adm_1', 'home', offered, later(8));
 		expect(again.schedule).toEqual(after.schedule);
+		// So does one that was pressed a moment before the first and saved after it.
+		const crossed = await h.goLive.putBack('adm_1', 'home', offered, later(6));
+		expect([crossed.liveRevisionId, crossed.schedule]).toEqual([today.draft, after.schedule]);
 		const lines = h.audit.append.mock.calls as unknown as [{ action: string }][];
 		expect(lines.filter(([line]) => line.action === 'page_layout.put_back')).toHaveLength(1);
 		// What a page opened before this one offered is not what showed before any more.

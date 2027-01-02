@@ -220,7 +220,7 @@ A page's test gives its boxes the real rule of each field with `dayRules(today)`
 
 The apps share the rules, never a screen: `pnpm check:date-boxes` keeps `<input type="date">` and its kin out, and refuses an import of one app's code from another.
 
-A form's box is greyed by its control, `control.disable()`, and never by `[disabled]` or `[attr.disabled]` in the template: the control opens it again, so it would be closed only in the code. The same check refuses it. The theme's dropdown (`select2`) bound to its control is closed with it but not drawn grey, so one that can be greyed isn't bound: it shows the form's value with `[value]`, `[disabled]` and `(update)`, as the zone on the business form does.
+A form's box is greyed by its control, `control.disable()`, and never by `[disabled]` or `[attr.disabled]` in the template: the control opens it again, so it would be closed only in the code. The same check refuses it. The theme's dropdown (`select2`) is no exception: bound to its control, it is closed and drawn grey with it.
 
 ## Names
 

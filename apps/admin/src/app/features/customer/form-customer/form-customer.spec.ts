@@ -526,7 +526,11 @@ describe('Active for a customer who never finished signing up', () => {
 		const start = vi.fn();
 		const answers = (result: Promise<unknown>) =>
 			parts.modal.open.mockReturnValue({ componentInstance: { start }, result });
-		answers(Promise.reject(new Error('closed')));
+		// Cancelled, unless a case answers: refused only once the pop-up is opened, or nobody would be there to take it.
+		parts.modal.open.mockImplementation(() => ({
+			componentInstance: { start },
+			result: Promise.reject(new Error('closed')),
+		}));
 		return { ...parts, status, choose, start, answers };
 	};
 

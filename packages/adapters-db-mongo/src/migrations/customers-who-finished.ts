@@ -93,11 +93,11 @@ async function proofsOf(customers: readonly Waiting[]): Promise<Proved[]> {
 }
 
 /** The first day of each customer's. */
-function firstOf(rows: readonly (readonly [string, Date | undefined])[]): Map<string, Date> {
+function firstOf(rows: readonly (readonly [string, Date])[]): Map<string, Date> {
 	const first = new Map<string, Date>();
 	for (const [id, at] of rows) {
 		const earlier = first.get(id);
-		if (at && (!earlier || at < earlier)) first.set(id, at);
+		if (!earlier || at < earlier) first.set(id, at);
 	}
 	return first;
 }

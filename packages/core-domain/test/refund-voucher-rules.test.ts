@@ -172,6 +172,23 @@ describe('creditNotesTook (what credit notes’ refunds took of a payment)', () 
 		});
 	});
 
+	it('reads what a refund from before claims were kept says it gave back of the payment', () => {
+		const given = (paymentId: string | null, amount: number | null) => ({ paymentId, amount });
+		const notes = [
+			note({ status: 'paid', ...given('pay_1', 25) }),
+			note({ status: 'paid', ...given('pay_2', 10) }),
+			note({
+				status: 'paid',
+				...given('pay_1', 40),
+				parts: [given('pay_1', 40), given('pay_1', null), given('pay_2', 5)],
+			}),
+		];
+		expect(creditNotesTook(dollars, notes)).toEqual([
+			{ paymentId: 'pay_1', amountINR: 2_249.78, amount: 25 },
+			{ paymentId: 'pay_1', amountINR: 3_599.64, amount: 40 },
+		]);
+	});
+
 	it('counts nothing for a note with no refund, one that is due, and one whose refund was undone', () => {
 		const undone = { status: 'due', undone: [{ how: 'never_left' }] };
 		expect(creditNotesTook(dollars, [note(null), note({ status: 'due' }), note(undone)])).toEqual([]);

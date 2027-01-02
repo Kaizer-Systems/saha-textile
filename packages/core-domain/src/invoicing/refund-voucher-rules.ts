@@ -135,20 +135,30 @@ export function claimMinor(
 
 /**
  * What credit notes' refunds have taken of one payment, as `refundLeft` counts it. A refund made or being sent says in
- * its claims how much it took of each payment; a refund undone holds none, so it takes nothing.
+ * its claims how much it took of each payment; a refund undone holds none, so it takes nothing. A refund made before
+ * claims were kept says what it gave back in the payment's own currency: its rupees are the same share of the payment's.
  */
 export function creditNotesTook(
 	payment: Pick<OrderPayment, 'id' | 'currency' | 'amount' | 'amountINR'>,
 	notes: readonly Pick<CreditNote, 'refund'>[],
 ): RefundTaken[] {
-	return notes
-		.flatMap(({ refund }) => refund?.sending?.claims ?? refund?.claims ?? [])
-		.filter((claim) => claim.paymentId === payment.id)
-		.map((claim) => ({
-			paymentId: payment.id,
-			amountINR: claim.paise / 100,
-			amount: claimMinor(payment, claim) / 100,
-		}));
+	return notes.flatMap(({ refund }): RefundTaken[] => {
+		if (!refund) return [];
+		const claims = refund.sending?.claims ?? refund.claims;
+		if (claims)
+			return claims
+				.filter((claim) => claim.paymentId === payment.id)
+				.map((claim) => ({
+					paymentId: payment.id,
+					amountINR: claim.paise / 100,
+					amount: claimMinor(payment, claim) / 100,
+				}));
+		return (refund.parts ?? [refund]).flatMap(({ paymentId, amount }) =>
+			paymentId === payment.id && amount !== null
+				? [{ paymentId, amountINR: paise((amount / payment.amount) * payment.amountINR) / 100, amount }]
+				: [],
+		);
+	});
 }
 
 /**

@@ -440,10 +440,14 @@ const startWrite = (lines: { lineId: string; quantity: number }[]) => ({
 });
 
 /** A return asked, received and checked; then its credit note draft. */
-async function checkedDraft(made: ReturnType<typeof setup>, outcome: 'restock' | 'damaged' | 'write_off' = 'restock') {
-	const asked = await made.service.start('ord_1', startWrite([{ lineId: 'a', quantity: 1 }]), 'adm_1', NOW);
+async function checkedDraft(
+	made: ReturnType<typeof setup>,
+	outcome: 'restock' | 'damaged' | 'write_off' = 'restock',
+	lineId = 'a',
+) {
+	const asked = await made.service.start('ord_1', startWrite([{ lineId, quantity: 1 }]), 'adm_1', NOW);
 	await made.service.step(asked.id, { to: 'received' }, 'adm_1', NOW);
-	await made.service.check(asked.id, { lines: [{ lineId: 'a', outcome, note: 'Zari pulled' }] }, 'adm_1', NOW);
+	await made.service.check(asked.id, { lines: [{ lineId, outcome, note: 'Zari pulled' }] }, 'adm_1', NOW);
 	return { asked, draft: await made.service.fromReturn(asked.id, 'adm_1', NOW) };
 }
 
@@ -1869,8 +1873,8 @@ describe('Refund now (B5)', () => {
 			amountINR: 20_000,
 		},
 	];
-	const issuedFrom = async (made: ReturnType<typeof setup>) => {
-		const { asked, draft } = await checkedDraft(made);
+	const issuedFrom = async (made: ReturnType<typeof setup>, lineId = 'a') => {
+		const { asked, draft } = await checkedDraft(made, 'restock', lineId);
 		return { asked, note: await made.service.issue(draft.id, 0, null, NOW) };
 	};
 
@@ -2131,8 +2135,9 @@ describe('Refund now (B5)', () => {
 				amountINR: 4_680 * parts,
 			};
 			const made = setup({ payments: [dollars], refundCalls });
-			for (const minor of asked) {
-				const { note } = await issuedFrom(made);
+			for (const [index, minor] of asked.entries()) {
+				// Line a has two pieces, line b one, each at the same price.
+				const { note } = await issuedFrom(made, index < 2 ? 'a' : 'b');
 				const refunded = await made.service.refund(note.id, { how: 'gateway' }, null, NOW);
 				expect(refunded.refund).toMatchObject({
 					currency: 'USD',

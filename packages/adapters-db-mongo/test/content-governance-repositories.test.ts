@@ -567,7 +567,7 @@ describe.skipIf(!hasMongoEnv())('governance, content and media repositories (int
 				orderNumber: `${P}delivered`,
 				userId: `${P}ruser`,
 				status: 'delivered',
-				lines: [{ productId: `${P}rprod` }],
+				lines: [{ productId: `${P}rprod`, quantity: 1 }],
 			});
 			expect(await repo.hasVerifiedPurchase({ userId: `${P}ruser`, productId: `${P}rprod` })).toBe(true);
 			expect(await repo.hasVerifiedPurchase({ userId: `${P}ruser`, productId: `${P}other` })).toBe(false);
@@ -579,9 +579,30 @@ describe.skipIf(!hasMongoEnv())('governance, content and media repositories (int
 				orderNumber: `${P}shipped`,
 				userId: `${P}suser`,
 				status: 'shipped',
-				lines: [{ productId: `${P}rprod` }],
+				lines: [{ productId: `${P}rprod`, quantity: 1 }],
 			});
 			expect(await repo.hasVerifiedPurchase({ userId: `${P}suser`, productId: `${P}rprod` })).toBe(false);
+		});
+
+		it('passes over an order that left the product out whole, and takes one that left out a part', async () => {
+			const buyer = { userId: `${P}lbuyer`, productId: `${P}rprod` };
+			const delivered = (id: string, createdAt: string, out: number) =>
+				insertRaw(OrderModel, {
+					_id: `${P}${id}`,
+					orderNumber: `${P}${id}`,
+					userId: buyer.userId,
+					status: 'delivered',
+					createdAt: new Date(createdAt),
+					lines: [{ productId: buyer.productId, quantity: 2, leftOut: [{ quantity: out }] }],
+				});
+			await delivered('whole', '2026-12-20T06:00:00.000Z', 2);
+			expect(await repo.findReviewableOrderId(buyer)).toBeNull();
+			expect(await repo.hasVerifiedPurchase(buyer)).toBe(false);
+			// An older order brought one of its two pieces; the newest of the orders that did is the one named.
+			await delivered('older', '2026-12-01T06:00:00.000Z', 1);
+			await delivered('part', '2026-12-10T06:00:00.000Z', 1);
+			expect(await repo.findReviewableOrderId(buyer)).toBe(`${P}part`);
+			expect(await repo.hasVerifiedPurchase(buyer)).toBe(true);
 		});
 
 		it('moderates with and without a note or images, and misses a stranger', async () => {

@@ -22,6 +22,7 @@ import {
 	type Order,
 	ParcelStatusWrite,
 	ParcelWrite,
+	ReviewSubmitRequest,
 	ShippingSettings,
 	StatusChangeWrite,
 	type StockOutNote,
@@ -36,6 +37,7 @@ import { AdminOrdersService } from '../src/admin-orders/admin-orders.service';
 import { CompanyService } from '../src/company/company.service';
 import { NOTIFICATION_PORT } from '../src/infra/tokens';
 import { MoneyLandingService } from '../src/ledger/money-landing';
+import { ReviewsService } from '../src/media/reviews.service';
 import { OpeningStockService } from '../src/purchasing/opening-stock.service';
 import { RefundVouchersService } from '../src/returns/refund-vouchers.service';
 import { ReturnsService } from '../src/returns/returns.service';
@@ -304,6 +306,19 @@ describe.skipIf(!canRun())('an order with a line left out whole on its stock-out
 		// Only what went can come back.
 		const form = await service(app, ReturnsService).view(id);
 		expect(form.returnable.map((line) => line.sku)).toEqual([tant.sku]);
+		// And only what went can be reviewed: the product page doesn't offer the other, and the server refuses it.
+		const reviews = service(app, ReviewsService);
+		expect(await reviews.mine('cus_1', tant.productId)).toEqual({ state: 'can_review', orderId: id });
+		expect(await reviews.mine('cus_1', banarasi.productId)).toEqual({ state: 'needs_delivery' });
+		const review = (productId: string) =>
+			reviews.submit(
+				'cus_1',
+				ReviewSubmitRequest.parse({ orderId: id, productId, rating: 5, title: 'Lovely', body: 'Soft cotton' }),
+			);
+		await expect(review(banarasi.productId)).rejects.toMatchObject({
+			response: { issues: [{ code: 'not_a_verified_buyer' }] },
+		});
+		expect(await review(tant.productId)).toMatchObject({ productId: tant.productId, status: 'pending' });
 		expect((await invoices(id)).map((invoice) => invoice.totalINR)).toEqual([tant.priceINR]);
 
 		// Its money goes back once, however often it is pressed.

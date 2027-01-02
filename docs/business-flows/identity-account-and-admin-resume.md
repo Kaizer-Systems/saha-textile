@@ -4,7 +4,7 @@ wide: true
 description: Storefront sessions, OTP/OAuth, account boundaries, admin authorization, soft lock, and draft recovery.
 status: scaffolded
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 source_of_truth:
     - apps/storefront/src/app/pages/auth
     - apps/admin/src/app/features/auth
@@ -45,7 +45,7 @@ An account staff created is activated from its emailed link. `/auth/activate` is
 
 Guest browsing is always available, and public pages never return 401 to a guest. Login, registration, one-time-code and forgot-password are guest-only screens: a signed-in customer is redirected to `/account/dashboard`. `/account/*` routes redirect guests through the storefront `AuthGuard`.
 
-After sign-in, after each session refresh and when the bag is read, the API adopts a proven guest cart into the account's bag. A failed merge does not undo the sign-in. While the browser still holds a refresh cookie, the bag, the cookie choices, a product question and the newsletter box answer `session_expired` to a request whose access cookie has lapsed, so the browser refreshes first and the item goes into the account's bag, never a hidden guest bag.
+After sign-in, after each session refresh, when the bag is read and before a sign-out, the API adopts a proven guest cart into the account's bag. A failed merge does not undo the sign-in. While the browser still holds a refresh cookie, the bag, the cookie choices, a product question and the newsletter box answer `session_expired` to a request whose access cookie has lapsed, so the browser refreshes first and the item goes into the account's bag, never a hidden guest bag.
 
 Password recovery accepts an email or phone, but the phone only finds the account. The reset link always goes to the email on the account, and the answer is the same for a known or unknown identifier.
 
@@ -96,7 +96,7 @@ Angular stores sanitized user and session status, never access or refresh secret
 
 The account API owns the customer's profile name, addresses, sign-in methods, sessions and pending email or phone changes.
 
-Saved addresses are written through `POST` and `PUT /storefront/account/address-book`, which check each address against the country rules and refuse a country we don't offer; see [Addresses and country data](/business-flows/addresses-and-geo-data). Address add and update use one atomic MongoDB statement, so concurrent edits do not replace the whole array. The customer's wallet is read through `GET /storefront/wallet`; see [Customer wallet, refund rules and payment disputes](/business-flows/wallet-and-disputes). Contact confirmation spends the change only while it still holds the value the code proved, ends the links and codes sent before it, changes the identifier and writes the audit record in one transaction. A unique-index race returns `contact_in_use`. A new mobile of a country we don't offer is refused before a code goes. A mobile number change is announced (`contact_change_requested`) by SMS to the old number and by email to the account's address, each showing only the new number's last four digits. Staff may change a customer's sign-in email or mobile from the admin customer page; that change is audited, signs the customer out everywhere, marks the new value unverified and sends the same announcement to the old details (see [Security, sessions, and authorization](/backend/security-and-identity#sign-in-and-account-changes)).
+Saved addresses are written through `POST` and `PUT /storefront/account/address-book`, which check each address against the country rules and refuse a country we don't offer; see [Addresses and country data](/business-flows/addresses-and-geo-data). Address add and update use one atomic MongoDB statement, so concurrent edits do not replace the whole array. The customer's wallet is read through `GET /storefront/wallet`; see [Customer wallet, refund rules and payment disputes](/business-flows/wallet-and-disputes). Contact confirmation spends the change only while it still holds the value the code proved, ends the links and codes sent before it, signs the other devices out, changes the identifier and writes the audit record in one transaction. A unique-index race returns `contact_in_use`. A new mobile of a country we don't offer is refused before a code goes. A mobile number change is announced (`contact_change_requested`) by SMS to the old number and by email to the account's address, each showing only the new number's last four digits. Staff may change a customer's sign-in email or mobile from the admin customer page; that change is audited, signs the customer out everywhere, marks the new value unverified and sends the same announcement to the old details (see [Security, sessions, and authorization](/backend/security-and-identity#sign-in-and-account-changes)).
 
 Personal records are never public offline cache, and object lookups enforce ownership.
 
@@ -110,7 +110,7 @@ stateDiagram-v2
     Deleted --> Deleted: restore refused, email or phone now held by another customer
 ```
 
-Only an operator deletes a customer, from the CRM. The deleted customer is signed out everywhere, and their outstanding links and one-time codes stop working. Their email, phone and Google or Facebook account become free, so the same person can register again as a new customer.
+Only an operator deletes a customer, from the CRM. The delete is refused while the customer's wallet holds money (`customer_wallet_has_money`), or while an order of theirs isn't finished or has money held or still to go back (`customer_orders_open`, with the order numbers). The deleted customer is signed out everywhere, and their outstanding links and one-time codes stop working. Their email, phone and Google or Facebook account become free, so the same person can register again as a new customer.
 
 A restore brings back the original account with its previous status, email, phone and password. Google and Facebook sign-in must be reconnected from the account page. A restore is refused when someone else has registered the email or phone since the delete. The rules are in [Security, sessions, and authorization](../backend/security-and-identity#account-deletion-and-restore).
 
@@ -160,6 +160,6 @@ Complex product, order and invoice forms need enough draft metadata to rebuild c
 
 ## Limitations
 
-- A guest's wishlist moves into the account at sign-in. One guest action is finished after sign-in: a Notify me request kept for the sign-in page ([Notify me across sign-in](./cart-and-intent.md#notify-me-across-sign-in)). For anything else, a sign-in with a password or a one-time code returns the shopper to the page they were on, and the other ways don't ([Proceed to checkout](./cart-and-intent.md#proceed-to-checkout)).
+- A guest's wishlist moves into the account at sign-in. One guest action is finished after sign-in, on the next page of the shop: a Notify me request ([Notify me across sign-in](./cart-and-intent.md#notify-me-across-sign-in)). For anything else, a sign-in with a password or a one-time code returns the shopper to the page they were on, and the other ways don't ([Proceed to checkout](./cart-and-intent.md#proceed-to-checkout)).
 - Wishlist, reviews, orders (`GET /orders/mine`), saved addresses and the wallet use the API. In My account, refunds, notifications and points read JSON data files.
 - Reload and crash recovery for complex admin forms is not built.

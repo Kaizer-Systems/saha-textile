@@ -4,6 +4,7 @@ import { TranslocoService, TranslocoTestingModule } from '@jsverse/transloco';
 import { describe, expect, it } from 'vitest';
 
 import { ErrorService } from '@data-access/services/error.service';
+import { refusedAt } from '@shared/util/address-refusal.testing';
 
 import { ORDER_NAMED, ORDER_REASONS, inOrderWords, orderCallWords, orderProblem, orderWords } from './order-refusal';
 import { ORDER_REFUSALS, refusedOrder } from './order-refusals.testing';
@@ -158,6 +159,13 @@ describe('why a step on an order was refused', () => {
 		expect(sent('return_window_closed')).toBe(its['ret_problem_return_window_closed']);
 		expect(sent('payment_dispute_not_open')).toBe(its['ret_problem_payment_dispute_not_open']);
 		expect(sent('nothing_to_refund')).toBe(its['rf_problem_nothing_to_refund']);
+	});
+
+	it('says which box of the order’s address is wrong, and why', () => {
+		const { page } = words('en');
+		expect(page(refusedAt(['mobile', 'mobile_invalid'], ['subdivisionCode', 'state_required']))).toBe(
+			'Mobile number: Check this number and its country code. · State: Pick one from the list.',
+		);
 	});
 
 	it('shows the API’s sentence for a code it doesn’t know, and says that it didn’t work when there is none', () => {

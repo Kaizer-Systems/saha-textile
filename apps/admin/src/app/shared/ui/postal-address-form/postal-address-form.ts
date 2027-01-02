@@ -1,4 +1,4 @@
-import { Component, computed, effect, inject, input, output, signal } from '@angular/core';
+import { Component, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { countriesFor, countriesOfCodes } from '@saha-textile/core-domain/countries';
@@ -8,6 +8,7 @@ import { firstValueFrom } from 'rxjs';
 import { GeoGateway, injectCountryList, injectGeoCountryQuery } from '@core/geo/geo.gateway';
 import { TitleCaseDirective } from '@shared/directives/title-case.directive';
 import { translatedOptions } from '@shared/ui/select/translated-options';
+import { type AddressBox, addressProblem, addressReason, type RefusedBox } from '@shared/util/address-refusal';
 import { countryName } from '@shared/util/country-names';
 
 import type { ListedCountry, PinLookup, PostalAddressInput } from '@saha-textile/contracts';
@@ -73,6 +74,22 @@ export const EMPTY_ADDRESS: PostalAddressDraft = {
 	subdivisionCode: '',
 };
 
+/** What the words under a refused box are about: they go once one of these is changed. */
+const ABOUT: Readonly<Record<AddressBox, readonly (keyof PostalAddressDraft)[]>> = {
+	altMobile: ['altMobile', 'altCallingCode'],
+	city: ['city'],
+	countryCode: ['countryCode'],
+	fullName: ['fullName'],
+	label: [],
+	landmark: ['landmark'],
+	line1: ['line1'],
+	line2: ['line2'],
+	mobile: ['mobile', 'callingCode'],
+	postalCode: ['postalCode', 'countryCode'],
+	state: ['subdivisionCode', 'countryCode', 'postalCode'],
+	subdivisionCode: ['subdivisionCode', 'countryCode', 'postalCode'],
+};
+
 const digits = (text: string): string => text.replace(/\D/g, '').replace(/^0+/, '');
 
 /**
@@ -94,10 +111,14 @@ export class PostalAddressForm {
 	/** The admin checkout's new address (brief ad07): no second number, area or landmark. */
 	readonly compact = input(false);
 	readonly initial = input<Partial<PostalAddressDraft> | null>(null);
+	/** The boxes the API refused this address for: each says why under it, until what it is about is changed. */
+	readonly refused = input<readonly RefusedBox[]>([]);
 	/** Emits the address whenever it is complete enough to send, else null. */
 	readonly changed = output<PostalAddressInput | null>();
 
 	readonly draft = signal<PostalAddressDraft>({ ...EMPTY_ADDRESS });
+	/** The address as it was typed when it was refused. */
+	private readonly refusedDraft = signal<PostalAddressDraft | null>(null);
 	readonly pinNote = signal<'found' | 'unknown' | null>(null);
 	/** The PIN directory's answer, for the "Kolkata, West Bengal · couriers deliver here" line. */
 	readonly pinFound = signal<PinLookup | null>(null);
@@ -209,6 +230,28 @@ export class PostalAddressForm {
 		} as PostalAddressInput;
 	});
 
+	readonly said = computed<Readonly<Partial<Record<AddressBox, string>>>>(() => {
+		const [then, now] = [this.refusedDraft(), this.draft()];
+		const typed = {
+			countryCode: now.countryCode,
+			altMobile: { countryCallingCode: digits(now.altCallingCode) },
+		};
+		const standing = this.refused().filter(({ box }) => ABOUT[box].every((field) => then?.[field] === now[field]));
+		return Object.fromEntries(
+			standing.map((refused) => {
+				const isState = refused.box === 'state' || refused.box === 'subdivisionCode';
+				// With no list of States on the form, the country's box says it, and names the State.
+				if (isState && !this.states().length)
+					return ['countryCode', addressProblem(refused, typed, this.transloco)];
+				const why = addressReason(refused, typed, this.transloco);
+				return [
+					isState ? 'subdivisionCode' : refused.box,
+					why ?? this.transloco.translate('cust_address_not_saved'),
+				];
+			}),
+		);
+	});
+
 	constructor() {
 		effect(() => {
 			const start = this.initial();
@@ -221,6 +264,12 @@ export class PostalAddressForm {
 				altCallingCode: start.callingCode ?? EMPTY_ADDRESS.callingCode,
 				...start,
 			});
+		});
+		// After the one above, so an address opened with its refusal is compared with what the form was filled with.
+		effect(() => {
+			this.initial();
+			this.refused();
+			this.refusedDraft.set(untracked(this.draft));
 		});
 		effect(() => this.changed.emit(this.value()));
 	}

@@ -64,6 +64,8 @@
 								/>
 								@if (touched() && firstBad()) {
 								<div class="invalid-feedback d-block">{{ 'ur_first_name_needed' | transloco }}</div>
+								} @if (refusedAt()['name']; as words) {
+								<div class="invalid-feedback d-block">{{ words }}</div>
 								}
 							</div>
 						</div>
@@ -178,6 +180,8 @@
 								</div>
 								@if (ownAccount()) {
 								<small class="help-text d-block mt-1">{{ 'ur_refused_own_account' | transloco }}</small>
+								} @if (refusedAt()['status']; as words) {
+								<div class="invalid-feedback d-block">{{ words }}</div>
 								}
 							</div>
 						</div>
@@ -221,6 +225,8 @@
 								<small class="help-text d-block mt-1">{{ about }}</small>
 								} @if (touched() && roleBad()) {
 								<div class="invalid-feedback d-block">{{ 'role_is_required' | transloco }}</div>
+								} @if (refusedAt()['role']; as words) {
+								<div class="invalid-feedback d-block">{{ words }}</div>
 								} @if (!canGive()) {
 								<small class="help-text d-block mt-1">{{ 'ur_role_cannot_give' | transloco }}</small>
 								}
@@ -344,6 +350,7 @@
 				[userId]="mode() === 'edit' ? userId() : ''"
 				[giver]="giver()"
 				[name]="firstName().trim()"
+				[refused]="refusedAt()['places'] ?? ''"
 				(changed)="placesDraft.set($event)"
 			/>
 

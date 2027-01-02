@@ -360,10 +360,13 @@ export type AccountOffersResponse = z.infer<typeof AccountOffersResponse>;
 /**
  * `PUT /storefront/account/offers` (signed in, CSRF): one switch. The words saved are that row's
  * (`account_email` / `account_sms`); `wording.date` says which version the page showed (newest when left out).
+ * `address` is the email or mobile the row showed: a yes is for that one. When the account has another by now nothing is
+ * saved, and the answer shows the switches as they stand, for the address it has.
  */
 export const AccountOffersUpdateRequest = z.object({
 	channel: OfferChannel,
 	on: z.boolean(),
+	address: z.string().max(320).nullable().optional(),
 	wording: ShownWording.optional(),
 	requestKey: RequestKey.optional(),
 });
@@ -548,6 +551,8 @@ export const ConsentErrorCode = z.enum([
 	'offers_link_invalid',
 	/** An Undo for offers since changed again: nothing to undo. */
 	'offers_undo_stale',
+	/** Signed in, the newsletter box: the account's email was changed at that very moment. Trying again says yes for the new one. */
+	'offers_address_changed',
 	/** The newsletter confirm link ran out (7 days): "This link has run out". */
 	'newsletter_link_expired',
 	'newsletter_link_invalid',

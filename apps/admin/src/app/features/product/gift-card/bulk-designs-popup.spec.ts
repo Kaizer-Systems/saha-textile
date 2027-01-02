@@ -38,9 +38,7 @@ function render() {
 	const modal = { close: vi.fn(), dismiss: vi.fn() };
 	const gateway = {
 		addDesign: vi.fn(() => of({ id: 'd9' })),
-		artUpload: vi.fn(() => of({ url: 'https://storage.test/k', key: 'k', headers: {} })),
-		putFile: vi.fn(async () => undefined),
-		artSave: vi.fn(() => of({ id: 'd9' })),
+		storeArt: vi.fn(async (chosen: File) => `uploads/${chosen.name}`),
 	};
 	const reader = {
 		read: vi.fn(async (chosen: File) => (chosen.name.includes('birthday-9') ? small : good)),
@@ -78,7 +76,7 @@ describe('Add designs in bulk', () => {
 		const { popup, gateway, fixture, el } = render();
 		TestBed.inject(TranslocoService).setActiveLang('bn');
 		await popup.choose(files('saha-textile-gift-card-01-durga-puja-1.png'));
-		gateway.artSave.mockReturnValueOnce(
+		gateway.addDesign.mockReturnValueOnce(
 			throwError(() => refusedGiftCard('not_png_or_jpg', { width: 0, height: 0, needWidth: 2048 })),
 		);
 		await popup.add();
@@ -132,7 +130,7 @@ describe('Add designs in bulk', () => {
 		expect(popup.rows()[0]?.problem).toBe('gd_bulk_failed_checks');
 	});
 
-	it('adds each in turn with its suggested text colour; a failure stays on its row and the rest go on', async () => {
+	it('adds each in turn with its suggested text colour; one that failed is added by the next press', async () => {
 		const { popup, gateway, modal } = render();
 		await popup.choose(
 			files('saha-textile-gift-card-01-durga-puja-1.png', 'saha-textile-gift-card-02-durga-puja-2.png', 'x.png'),
@@ -141,17 +139,26 @@ describe('Add designs in bulk', () => {
 		await popup.add();
 		// A bulk add puts the words on the left (gift card face brief, 11 Dec 2026).
 		const written = { occasionId: 'o1', name: {}, textTone: 'dark', wordsSide: 'left', live: true };
-		expect(gateway.addDesign.mock.calls).toEqual([
-			[written, 'saha-textile-gift-card-01-durga-puja-1.png'],
-			[written, 'saha-textile-gift-card-02-durga-puja-2.png'],
-		]);
+		const sent = (name: string) => [{ ...written, artKey: `uploads/${name}` }, name];
+		const first = sent('saha-textile-gift-card-01-durga-puja-1.png');
+		const second = sent('saha-textile-gift-card-02-durga-puja-2.png');
+		expect(gateway.addDesign.mock.calls).toEqual([first, second]);
 		expect(popup.rows().map((row) => [row.state, row.problem])).toEqual([
 			['waiting', 'gd_bulk_bad_name'],
 			['failed', 'gd_save_failed'],
 			['added', null],
 		]);
 		expect(popup.done()).toBe(true);
-		expect(popup.ready()).toBe(false);
+		// Pressed again, only the one that failed is sent, under the name it had.
+		expect([popup.addable(), popup.ready()]).toEqual([1, true]);
+		await popup.add();
+		expect(gateway.addDesign.mock.calls).toEqual([first, second, first]);
+		expect(popup.rows().map((row) => [row.state, row.problem])).toEqual([
+			['waiting', 'gd_bulk_bad_name'],
+			['added', null],
+			['added', null],
+		]);
+		expect([popup.addable(), popup.ready()]).toEqual([0, false]);
 		popup.close();
 		expect(modal.close).toHaveBeenCalledWith(true);
 	});

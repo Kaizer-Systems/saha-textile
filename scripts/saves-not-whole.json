@@ -213,6 +213,10 @@
 			"reason": "The month is posted, or paid, in one save. The pay that Publish was told to keep follows person by person, and only then are their names taken off the run. After a stop the names still stand on it, and Mark paid keeps what is left."
 		},
 		{
+			"in": ["AdminUsersService.save"],
+			"reason": "All that Edit User saves is the one step. What is claimed before it is only a free number for a staff ID, for an account that has none: after a stop or a refusal it is given to nobody, and the next press claims another."
+		},
+		{
 			"in": ["MediaReplaceService.refresh", "MediaReplaceService.eachOlder"],
 			"reason": "The line is written first, then each photo is started by itself. After a stop the same press starts those that are left. Counting them for the preview saves nothing."
 		},
@@ -414,8 +418,6 @@
 		"api/admin": {
 			"several": {
 				"AdminCustomersService.create": 2,
-				"AdminUsersService.giveStaffId": 2,
-				"AdminUsersService.setName": 2,
 				"CustomerLifecycleService.changeSignInAddress": 3,
 				"CustomerLifecycleService.revokeAccess": 5
 			},
@@ -423,7 +425,7 @@
 		},
 		"api/admin-orders": {
 			"several": {
-				"AdminOrderCreateService.create": 3,
+				"AdminOrderCreateService.create": 2,
 				"AdminOrdersService.addParcel": 2,
 				"AdminOrdersService.cancelWaiting": 2,
 				"AdminOrdersService.changeStatus": 2,
@@ -449,7 +451,7 @@
 				"PaymentRequestsService.stopAtGateway": 2,
 				"RupeeOrderService.switch": 3
 			},
-			"each": ["AdminOrderCreateService.saveNewAddresses", "OrderNoticesService.deliver"]
+			"each": ["OrderNoticesService.deliver"]
 		},
 		"api/assets": {
 			"several": {},
@@ -653,7 +655,7 @@
 			"several": {
 				"PayPageWalletService.pay": 3,
 				"PayPageWalletService.payOnce": 5,
-				"ShopCheckoutService.create": 4,
+				"ShopCheckoutService.create": 3,
 				"ShopCheckoutService.firstFree": 2,
 				"ShopCheckoutService.place": 4,
 				"ShopCheckoutService.reuse": 2,

@@ -642,6 +642,11 @@ export class MongoGiftCardDesignRepository implements GiftCardDesignRepository {
 		return design;
 	}
 
+	async namesFile(key: string): Promise<boolean> {
+		const places = ['art', 'history'].flatMap((art) => [`${art}.assetId`, `${art}.masterKey`, `${art}.sizes.key`]);
+		return !!(await GiftCardDesignModel.exists({ $or: places.map((place) => ({ [place]: key })) }));
+	}
+
 	reorder(ids: readonly string[], context?: TransactionContext): Promise<void> {
 		return reorder(GiftCardDesignModel, ids, context);
 	}

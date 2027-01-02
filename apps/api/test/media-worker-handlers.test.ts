@@ -28,6 +28,7 @@ const h = vi.hoisted(() => ({
 		listStaleForRole: vi.fn(async () => []),
 		findById: vi.fn(async (): Promise<unknown> => null),
 	},
+	unusedUploads: vi.fn(async (_deps: object, _now: Date) => 0),
 	folders: { recount: vi.fn(async (_ids: string[]) => undefined), recountWrong: vi.fn(async () => 0) },
 	languagesList: vi.fn(async (): Promise<unknown[]> => []),
 	locales: null as null | (() => string[]),
@@ -208,6 +209,7 @@ vi.mock('@saha-textile/adapters-db-mongo', () => {
 		},
 		MongoMediaProfileRepository: plain,
 		MongoEmailPictureRepository: plain,
+		MongoGiftCardDesignRepository: plain,
 		MongoMediaRoleRepository: class {
 			list = async () => [];
 		},
@@ -289,6 +291,7 @@ vi.mock('../src/page-builder/page-go-live.worker', () => ({ composePageBuilderJo
 vi.mock('../src/fx/fx-fetch', () => ({ fetchRatesIfDue: h.fetchRatesIfDue }));
 vi.mock('../src/insights/insights-refresh', () => ({ runInsightsRefresh: h.runInsightsRefresh }));
 vi.mock('../src/page-builder/page-warm', () => ({ warmPage: h.warmPage }));
+vi.mock('../src/gift-cards/unused-uploads', () => ({ sweepUnusedUploads: h.unusedUploads }));
 vi.mock('../src/worker/website-stock-sync', () => ({ composeWebsiteStockSync: () => h.websiteStock }));
 vi.mock('../src/worker/attribute-follow', () => ({ composeAttributeFollow: () => h.attributes }));
 vi.mock('../src/worker/bundle-stock-sync', () => ({ composeBundleStockSync: () => h.setStock }));
@@ -506,7 +509,17 @@ describe('the media worker’s jobs', () => {
 		expect(await run(all, 'trash-purge')).toEqual({ files: 2, folders: 1 });
 		expect(await run(all, 'upload-sweep')).toEqual({ swept: 0 });
 		h.use.sweepUnfinishedUploads.mockResolvedValueOnce(3);
-		expect(await run(all, 'upload-sweep')).toEqual({ swept: 3 });
+		// The gift card pictures nobody saved go with them, over the same storage.
+		h.unusedUploads.mockResolvedValueOnce(2);
+		expect(await run(all, 'upload-sweep')).toEqual({ swept: 5 });
+		expect(h.unusedUploads).toHaveBeenLastCalledWith(
+			{
+				storage: expect.objectContaining({ listKeys: h.storage.listKeys }),
+				designs: {},
+				record: expect.any(Function),
+			},
+			expect.any(Date),
+		);
 		expect(h.audit.append).toHaveBeenCalled();
 	});
 

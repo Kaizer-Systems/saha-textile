@@ -614,6 +614,24 @@
 		{
 			"in": ["AdminOrdersService.raise"],
 			"reason": "The portal needs the tax invoice's number, so the invoice is issued first, in a step of its own that a second press finds. The portal keeps one IRN for an invoice: when the save after its answer is refused or the server stops, the next press is told it is registered already, and the same IRN is fetched and saved with its record. An e-way bill is typed by hand here."
+		},
+		{
+			"in": [
+				"GiftCardBuyerRefundService.refund",
+				"RefundVouchersService.cancelAndRefund",
+				"RefundVouchersService.cancelWaitingPieces",
+				"RefundVouchersService.giveBackLeft",
+				"RefundVouchersService.sendAll"
+			],
+			"reason": "The refund vouchers are saved \"to send\" in the step of what they are for, with each payment's cap. Each is then sent by itself: its gateway is asked with the voucher's own reference, and the answer moves the money, the books and the order in one step. What a stop leaves, `refund-reask-round` goes on with from the voucher's row, once."
+		},
+		{
+			"in": ["ReturnsService.refund", "ReturnsService.refundEach"],
+			"reason": "The refund takes its share of each payment and is marked as being sent in one step, before a gateway is asked with the refund's own reference. The answer posts it, moves the money, and marks the note, the order and the return in one step. After a stop in between the note says it is being sent, and the same refund pressed again goes on with it."
+		},
+		{
+			"in": ["ReturnsService.cancel"],
+			"reason": "A cancel that is refused leaves its line, saved by itself because nothing else is. One that may go ahead is one step with its own line."
 		}
 	],
 	"each": [
@@ -903,23 +921,6 @@
 			"several": {
 				"PurchaseOrdersService.remove": 2,
 				"PurchaseOrdersService.send": 2
-			},
-			"each": []
-		},
-		"api/returns": {
-			"several": {
-				"GiftCardBuyerRefundService.refund": 2,
-				"RefundVouchersService.cancelAndRefund": 2,
-				"RefundVouchersService.cancelWaitingPieces": 3,
-				"RefundVouchersService.giveBackLeft": 2,
-				"RefundVouchersService.sendAll": 2,
-				"ReturnsService.cancel": 2,
-				"ReturnsService.deleteDraft": 3,
-				"ReturnsService.refund": 2,
-				"ReturnsService.refundEach": 2,
-				"ReturnsService.saveDraft": 2,
-				"ReturnsService.saveReturn": 2,
-				"ReturnsService.withdraw": 2
 			},
 			"each": []
 		},

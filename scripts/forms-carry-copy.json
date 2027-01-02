@@ -129,7 +129,6 @@
 			"PUT /admin/page-builder/blocks/:id",
 			"PUT /admin/page-builder/pages/:type/settings",
 			"PUT /admin/content-blocks",
-			"PUT /admin/gift-card-designs/designs/:id",
 			"PUT /admin/gift-card-designs/designs/order",
 			"PUT /admin/gift-card-designs/occasions/:id",
 			"PUT /admin/gift-card-designs/occasions/order",

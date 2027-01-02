@@ -66,7 +66,8 @@ class MemoryDesigns implements GiftCardDesignRepository {
 	}
 }
 
-const art = { version: 3, assetId: 'a', masterKey: 'm', width: 2048, height: 1292, sizes: [], at: 'x', by: null };
+/** A picture as it was made; its version is given when it is saved. */
+const art = { assetId: 'a', masterKey: 'm', width: 2048, height: 1292, sizes: [], at: 'x', by: null };
 
 async function setup() {
 	const store = new MemoryDesigns();
@@ -108,14 +109,14 @@ async function setup() {
 		},
 		null,
 		NOW,
+		{ id: 'gcd_dhunuchi', art },
 	);
-	await service.saveArt(dhunuchi.id, art, null, NOW);
 	const bare = await service.addDesign(
 		{ occasionId: plain.id, name: {}, textTone: 'dark', wordsSide: 'left', live: true },
 		null,
 		NOW,
+		{ id: 'gcd_bare', art },
 	);
-	await service.saveArt(bare.id, { ...art, version: 1 }, null, NOW);
 	return {
 		planning,
 		store,
@@ -124,7 +125,7 @@ async function setup() {
 		service,
 		puja,
 		plain,
-		dhunuchi: (await store.get(dhunuchi.id)) as GiftCardDesign,
+		dhunuchi,
 		bare,
 	};
 }
@@ -251,6 +252,7 @@ describe('occasions and their designs', () => {
 		const moved = await service.updateDesign(
 			second.id,
 			{
+				expectedUpdatedAt: second.updatedAt,
 				occasionId: plain.id,
 				name: { en: 'Swirl' },
 				textTone: 'light',
@@ -264,6 +266,7 @@ describe('occasions and their designs', () => {
 			service.updateDesign(
 				'missing',
 				{
+					expectedUpdatedAt: null,
 					occasionId: plain.id,
 					name: {},
 					textTone: 'light',
@@ -280,6 +283,26 @@ describe('occasions and their designs', () => {
 			),
 		).rejects.toMatchObject(refusal('gift_card_occasion_not_found'));
 		expect(store.designs).toHaveLength(3);
+	});
+
+	it('gives a design’s picture the next version in the save that brings it, and refuses an older copy whole', async () => {
+		const { service, dhunuchi } = await setup();
+		expect(dhunuchi).toMatchObject({ id: 'gcd_dhunuchi', art: { ...art, version: 1 }, history: [] });
+		const { occasionId, name, textTone, wordsSide, live, updatedAt } = dhunuchi;
+		const write = { occasionId, name, textTone, wordsSide, live, expectedUpdatedAt: updatedAt };
+		const later = new Date(NOW.getTime() + 60_000);
+		const red = { ...art, masterKey: 'red' };
+		const changed = await service.updateDesign(dhunuchi.id, { ...write, name: { en: 'Red' } }, null, later, red);
+		expect(changed).toMatchObject({ name: { en: 'Red' }, art: { masterKey: 'red', version: 2 } });
+		expect(changed.history).toEqual([{ ...art, version: 1 }]);
+		expect(changed).not.toHaveProperty('expectedUpdatedAt');
+		await expect(
+			service.updateDesign(dhunuchi.id, { ...write, name: { en: 'Gold' } }, null, later, art),
+		).rejects.toMatchObject({ status: 409, ...refusal('stale_revision') });
+		expect(await service.design(dhunuchi.id)).toEqual(changed);
+		// Without a picture the art stays as it is.
+		const again = { ...write, expectedUpdatedAt: changed.updatedAt, live: false };
+		expect(await service.updateDesign(dhunuchi.id, again, null)).toMatchObject({ live: false, art: changed.art });
 	});
 });
 
@@ -469,7 +492,7 @@ describe('a gift card in the bag', () => {
 		const card = await service.orderCard('line_1', choice({ designId: dhunuchi.id, sendAt: later }));
 		expect(card).toMatchObject({
 			lineId: 'line_1',
-			designVersion: 3,
+			designVersion: 1,
 			designName: { en: 'Durga Puja · Dhunuchi', bn: 'দুর্গাপূজা · ধুনুচি' },
 			recipientEmail: 'riya@example.com',
 			// E.164, as the SMS takes it (owner, 23 Dec 2026, question h).

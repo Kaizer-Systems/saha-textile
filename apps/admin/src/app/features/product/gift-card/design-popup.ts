@@ -15,25 +15,20 @@ import { ActiveLanguages } from '@core/i18n/active-languages';
 import { saveBlob } from '@core/purchasing/purchasing-format';
 import { GiftCardPreview } from '@shared/ui/gift-card-preview/gift-card-preview';
 
-import type { GiftCardDesign, GiftCardOccasion, GiftCardTextTone, GiftCardWordsSide } from '@saha-textile/contracts';
-
-/** A design's picture saved: added (or changed), then put in storage and checked and made into its sizes. */
-export async function saveDesignArt(
-	gateway: GiftCardsGateway,
-	designId: string,
-	file: File,
-	type: 'image/png' | 'image/jpeg',
-): Promise<GiftCardDesign> {
-	const upload = await firstValueFrom(gateway.artUpload(designId, type));
-	await gateway.putFile(upload, file);
-	return firstValueFrom(gateway.artSave(designId, upload.key));
-}
+import type {
+	GiftCardDesign,
+	GiftCardDesignWrite,
+	GiftCardOccasion,
+	GiftCardTextTone,
+	GiftCardWordsSide,
+} from '@saha-textile/contracts';
 
 /**
  * Add a design (picture gd-add, approved 7 Dec 2026; without the season, which belongs to the occasion): the picture
  * with the words laid over it and the template's safe zones, the size and corner rule written under the picker, the
  * checks run the moment a file is chosen, its own name in each language (optional), its occasion, the text colour
- * (suggested from the picture) and Live. Changing a design keeps its art unless another file is chosen.
+ * (suggested from the picture) and Live. Changing a design keeps its art unless another file is chosen. Its picture goes to
+ * storage first; then one save takes the design and its picture, or refuses both.
  */
 @Component({
 	selector: 'app-design-popup',
@@ -155,8 +150,8 @@ export class DesignPopup {
 		saveBlob('saha-textile-gift-card-template.png', await this.reader.template());
 	}
 
-	async save(): Promise<void> {
-		const write = {
+	private write(artKey?: string): GiftCardDesignWrite {
+		return {
 			occasionId: this.occasionId(),
 			name: Object.fromEntries(
 				Object.entries(this.names())
@@ -166,17 +161,23 @@ export class DesignPopup {
 			textTone: this.tone(),
 			wordsSide: this.side(),
 			live: this.live(),
+			artKey,
 		};
+	}
+
+	async save(): Promise<void> {
 		this.busy.set(true);
 		this.problem.set('');
 		try {
-			const current = this.design();
-			const saved = await firstValueFrom(
-				current ? this.gateway.saveDesign(current.id, write) : this.gateway.addDesign(write),
-			);
 			const file = this.file();
-			const type = this.reading()?.facts.type as 'image/png' | 'image/jpeg';
-			this.modal.close(file ? await saveDesignArt(this.gateway, saved.id, file, type) : saved);
+			const write = this.write(
+				file ? await this.gateway.storeArt(file, (this.reading() as ArtReading).facts.type) : undefined,
+			);
+			const current = this.design();
+			const saved = current
+				? this.gateway.saveDesign(current.id, { ...write, expectedUpdatedAt: current.updatedAt })
+				: this.gateway.addDesign(write);
+			this.modal.close(await firstValueFrom(saved));
 		} catch (error) {
 			this.problem.set(giftCardRefusal(error, this.transloco) ?? this.transloco.translate('gd_save_failed'));
 		} finally {

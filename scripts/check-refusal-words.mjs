@@ -285,7 +285,7 @@ export const SCREENS = [
 	// `giftCardRefusal` (core/gift-cards/gift-card-refusal.ts) on the admin's gift card pages.
 	{
 		file: 'gift-cards/gift-card-pictures.service.ts',
-		by: ['artSave', 'refuse'],
+		by: ['refuse'],
 		prefix: 'gc_refusal_',
 		named: [`${ADMIN}/core/gift-cards/gift-card-refusal.ts`, 'PICTURE_NAMED'],
 	},

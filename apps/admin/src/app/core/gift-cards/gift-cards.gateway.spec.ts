@@ -35,7 +35,7 @@ describe('the gift cards gateway', () => {
 		expect(GIFT_CARD_KEYS.designs).toEqual(['gift-cards', 'designs']);
 	});
 
-	it('adds a design as a step before its picture, by its file’s name where several are added', () => {
+	it('adds a design by its file’s name where several are added', () => {
 		TestBed.resetTestingModule();
 		TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
 		const http = TestBed.inject(HttpTestingController);
@@ -44,7 +44,7 @@ describe('the gift cards gateway', () => {
 				.addDesign({ occasionId: 'o1' } as never, file)
 				.subscribe();
 			const { context } = http.expectOne(`${designs}/designs`).request;
-			expect([context.get(ONCE_STEP), context.get(ONCE_ITEM)]).toEqual([true, file ?? null]);
+			expect([context.get(ONCE_STEP), context.get(ONCE_ITEM)]).toEqual([false, file ?? null]);
 		}
 	});
 
@@ -69,13 +69,6 @@ describe('the gift cards gateway', () => {
 			[gateway.addDesign({ occasionId: 'o1' } as never), 'POST', `${designs}/designs`, { occasionId: 'o1' }],
 			[gateway.saveDesign('d1', { live: false } as never), 'PUT', `${designs}/designs/d1`, { live: false }],
 			[gateway.orderDesigns(['d2', 'd1']), 'PUT', `${designs}/designs/order`, { ids: ['d2', 'd1'] }],
-			[
-				gateway.artUpload('d1', 'image/png'),
-				'POST',
-				`${designs}/designs/d1/art/upload`,
-				{ contentType: 'image/png' },
-			],
-			[gateway.artSave('d1', 'k/1.png'), 'POST', `${designs}/designs/d1/art`, { key: 'k/1.png' }],
 		];
 		for (const [call, method, url, body] of cases) {
 			const done = firstValueFrom(call);
@@ -87,22 +80,34 @@ describe('the gift cards gateway', () => {
 		http.verify();
 	});
 
-	it('puts the picture at the signed address with only its signed headers', async () => {
+	it('puts a picture in storage once, at the signed address with only its signed headers', async () => {
 		TestBed.resetTestingModule();
 		TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
 		const gateway = TestBed.inject(GiftCardsGateway);
+		const http = TestBed.inject(HttpTestingController);
 		const fetched = vi.fn(async () => ({ ok: true }));
 		vi.stubGlobal('fetch', fetched);
-		const file = new Blob(['png']);
-		const upload = { url: 'https://storage.test/k', key: 'k', headers: { 'content-type': 'image/png' } };
-		await gateway.putFile(upload as never, file);
-		expect(fetched).toHaveBeenCalledWith('https://storage.test/k', {
+		/** The address asked for; the answer names where the file goes. */
+		const store = (file: File, key: string) => {
+			const stored = gateway.storeArt(file, 'image/png');
+			const asked = http.expectOne(`${designs}/art/upload`);
+			expect([asked.request.method, asked.request.body]).toEqual(['POST', { contentType: 'image/png' }]);
+			asked.flush({ url: `https://storage.test/${key}`, key, headers: { 'content-type': 'image/png' } });
+			return stored;
+		};
+		const file = new File(['png'], 'durga.png');
+		fetched.mockResolvedValueOnce({ ok: false });
+		await expect(store(file, 'k1')).rejects.toThrow('gift_card_art_upload_failed');
+		expect(await store(file, 'k2')).toBe('k2');
+		expect(fetched).toHaveBeenLastCalledWith('https://storage.test/k2', {
 			method: 'PUT',
 			headers: { 'content-type': 'image/png' },
 			body: file,
 		});
-		fetched.mockResolvedValueOnce({ ok: false });
-		await expect(gateway.putFile(upload as never, file)).rejects.toThrow('gift_card_art_upload_failed');
+		// Save pressed again: the same file is there already. Another file is another picture.
+		expect(await gateway.storeArt(file, 'image/png')).toBe('k2');
+		http.expectNone(`${designs}/art/upload`);
+		expect(await store(new File(['png'], 'durga.png'), 'k3')).toBe('k3');
 	});
 
 	it('reads the list, a card, the settings and the designs through the query cache', async () => {

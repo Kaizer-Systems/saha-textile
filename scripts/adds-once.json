@@ -157,7 +157,6 @@
 			"POST /admin/expense-bills/:id/parcels/upload",
 			"POST /admin/fx/currencies/:code",
 			"POST /admin/fx/settings",
-			"PUT /admin/gift-card-designs/designs/:id",
 			"PUT /admin/gift-card-designs/designs/order",
 			"PUT /admin/gift-card-designs/occasions/:id",
 			"PUT /admin/gift-card-designs/occasions/order",
@@ -276,6 +275,7 @@
 		],
 		"copy": [
 			"POST /admin/accounts/credit-notes/:id/refund",
+			"PUT /admin/gift-card-designs/designs/:id",
 			"POST /admin/orders/:id/cancel-waiting-pieces",
 			"POST /admin/orders/:id/requests"
 		],
@@ -363,7 +363,6 @@
 			"POST /admin/expense-bills/:id/pay",
 			"POST /admin/expense-bills/:id/post",
 			"POST /admin/expense-bills/:id/set-offs/:entryId/undo",
-			"POST /admin/gift-card-designs/designs/:id/art",
 			"POST /admin/gift-cards/:id/block",
 			"POST /admin/gift-cards/:id/refund-to-buyer",
 			"POST /admin/inbox/:mailboxId/outbox/:outboxId/cancel",
@@ -585,7 +584,7 @@
 			"POST /admin/inbox/:mailboxId/threads/:threadId/modify"
 		],
 		"upload": [
-			"POST /admin/gift-card-designs/designs/:id/art/upload",
+			"POST /admin/gift-card-designs/art/upload",
 			"POST /admin/media/:assetId/finalize",
 			"POST /admin/media/library/files/:id/cancel",
 			"POST /admin/media/library/files/:id/finalize",

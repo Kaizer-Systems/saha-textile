@@ -3,8 +3,8 @@ import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, provideRouter } from '@angular/router';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
-import { NEVER } from 'rxjs';
-import { describe, expect, it } from 'vitest';
+import { NEVER, of } from 'rxjs';
+import { describe, expect, it, vi } from 'vitest';
 
 import { AdminAuthGateway } from '@core/auth/auth-gateway';
 import { AuthStore } from '@core/state/auth.store';
@@ -19,12 +19,15 @@ const SAID = {
 	en: 'Password must be at least 12 characters.',
 	bn: 'পাসওয়ার্ডে অন্তত 12টি অক্ষর থাকতে হবে।',
 };
+const SAID_LONG = { en: 'Use at most 256 characters.', bn: 'সর্বোচ্চ 256টি অক্ষর দিন।' };
 
-describe.each(['en', 'bn'] as const)('a new password that is too short, in %s', (lang) => {
+describe.each(['en', 'bn'] as const)('a new password of a length the API refuses, in %s', (lang) => {
 	it.each([
 		['the invitation', AcceptInvite, '#newPassword'],
 		['the new-password page', UpdatePassword, '#email'],
-	] as const)('%s reads its line out with the box, while the line stands there', (_page, type, id) => {
+	] as const)('%s reads its line out with the box, while the line stands there', async (_page, type, id) => {
+		const acceptInvite = vi.fn(() => of({ staffId: 'A-1' }));
+		const resetPassword = vi.fn(() => Promise.resolve(false));
 		TestBed.resetTestingModule();
 		TestBed.configureTestingModule({
 			imports: [
@@ -36,14 +39,14 @@ describe.each(['en', 'bn'] as const)('a new password that is too short, in %s', 
 				}),
 			],
 			providers: [
-				provideRouter([]),
-				{ provide: AdminAuthGateway, useValue: {} },
-				{ provide: AuthStore, useValue: { error: signal(null), pending: signal(false) } },
-				{ provide: NotificationService, useValue: { alertSubject: NEVER } },
+				provideRouter([{ path: '**', children: [] }]),
+				{ provide: AdminAuthGateway, useValue: { acceptInvite } },
+				{ provide: AuthStore, useValue: { error: signal(null), pending: signal(false), resetPassword } },
+				{ provide: NotificationService, useValue: { alertSubject: NEVER, showSuccess: vi.fn() } },
 				{ provide: ActivatedRoute, useValue: { snapshot: { queryParamMap: { get: () => 'tok' } } } },
 			],
 		});
-		const fixture = TestBed.createComponent(type as Type<unknown>);
+		const fixture = TestBed.createComponent(type as Type<AcceptInvite | UpdatePassword>);
 		fixture.detectChanges();
 		const page = fixture.nativeElement as HTMLElement;
 		const box = page.querySelector(id) as HTMLInputElement;
@@ -60,5 +63,20 @@ describe.each(['en', 'bn'] as const)('a new password that is too short, in %s', 
 		typed('twelve chars');
 		expect(box.hasAttribute('aria-describedby')).toBe(false);
 		expect(page.querySelector('#new_password_short')).toBeNull();
+		// More than the API takes: said the same way, kept as typed, and nothing is sent until it is short enough.
+		const longest = 'x'.repeat(256);
+		const sent = () => acceptInvite.mock.calls.length + resetPassword.mock.calls.length;
+		const pressed = async (text: string) => {
+			fixture.componentInstance.form.setValue({ newPassword: text, confirmPassword: text });
+			await fixture.componentInstance.submit();
+			fixture.detectChanges();
+		};
+		await pressed(`${longest}x`);
+		const line = page.querySelector(`#${box.getAttribute('aria-describedby')}`);
+		expect([line?.textContent?.trim(), line?.className]).toEqual([SAID_LONG[lang], 'invalid-feedback d-block']);
+		expect([box.value.length, sent()]).toEqual([257, 0]);
+		await pressed(longest);
+		expect(box.hasAttribute('aria-describedby')).toBe(false);
+		expect([page.querySelector('#new_password_long'), sent()]).toEqual([null, 1]);
 	});
 });

@@ -332,7 +332,7 @@
 										id="password"
 										formControlName="password"
 										placeholder="{{ 'password' | transloco }}"
-										[attr.aria-describedby]="passwordTooShort ? 'password_short' : null"
+										[attr.aria-describedby]="passwordTooShort ? 'password_short' : passwordTooLong ? 'password_long' : null"
 									/>
 									<label for="password">
 										{{ (activation ? 'password_optional' : 'password') | transloco }}
@@ -346,6 +346,13 @@
 										id="password_short"
 									>
 										{{ 'password_must_be_at_least_12_characters' | transloco }}
+									</div>
+									} @if (passwordTooLong) {
+									<div
+										class="invalid-feedback"
+										id="password_long"
+									>
+										{{ 'password_too_long' | transloco }}
 									</div>
 									}
 								</div>

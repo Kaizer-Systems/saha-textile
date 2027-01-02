@@ -39,6 +39,8 @@ type SecurityView = 'credential_status' | 'pin' | 'password';
 
 /** Owner lock 2026-06-29. The server is the authority; this only spares a round-trip. */
 const PASSWORD_MIN_LENGTH = 12;
+/** The longest password the API takes, a new one and the one in use alike. */
+const PASSWORD_MAX_LENGTH = 256;
 
 @Component({
 	selector: 'app-account',
@@ -78,6 +80,7 @@ export class Account {
 	public securityForm: FormGroup;
 	public securityPasswordForm: FormGroup;
 	public isBrowser: boolean;
+	public readonly passwordMaxLength = PASSWORD_MAX_LENGTH;
 
 	constructor() {
 		const platformId = inject(PLATFORM_ID);
@@ -98,7 +101,11 @@ export class Account {
 		this.securityPasswordForm = this.formBuilder.group(
 			{
 				current_password: new FormControl('', [Validators.required]),
-				password: new FormControl('', [Validators.required, Validators.minLength(PASSWORD_MIN_LENGTH)]),
+				password: new FormControl('', [
+					Validators.required,
+					Validators.minLength(PASSWORD_MIN_LENGTH),
+					Validators.maxLength(PASSWORD_MAX_LENGTH),
+				]),
 				password_confirmation: new FormControl('', [Validators.required]),
 			},
 			{ validator: CustomValidators.MatchValidator('password', 'password_confirmation') },
@@ -233,6 +240,7 @@ export class Account {
 	savePin(): void {
 		this.securityForm.markAllAsTouched();
 		if (!this.securityForm.valid || !this.pinReady() || this.securityBusy()) return;
+		if (this.currentPasswordWrong(this.securityForm)) return;
 
 		this.securityError.set(null);
 		this.securityBusy.set(true);
@@ -260,6 +268,7 @@ export class Account {
 			this.securityForm.markAllAsTouched();
 			return;
 		}
+		if (this.currentPasswordWrong(this.securityForm)) return;
 
 		this.securityError.set(null);
 		this.securityBusy.set(true);
@@ -279,6 +288,7 @@ export class Account {
 	changeAdminPassword(): void {
 		this.securityPasswordForm.markAllAsTouched();
 		if (!this.securityPasswordForm.valid || this.securityBusy()) return;
+		if (this.currentPasswordWrong(this.securityPasswordForm)) return;
 
 		this.securityError.set(null);
 		this.securityBusy.set(true);
@@ -304,6 +314,19 @@ export class Account {
 	get newPasswordTooShort(): boolean {
 		const box = this.securityPasswordForm.controls['password'];
 		return box.touched && !!box.errors?.['minlength'];
+	}
+
+	/** And a password longer than the API takes: said, never cut short. */
+	get newPasswordTooLong(): boolean {
+		const box = this.securityPasswordForm.controls['password'];
+		return box.touched && !!box.errors?.['maxlength'];
+	}
+
+	/** No password is longer than the API takes, so a longer current one is simply wrong: said here and never sent. */
+	private currentPasswordWrong(form: FormGroup): boolean {
+		if (form.controls['current_password'].value.length <= PASSWORD_MAX_LENGTH) return false;
+		this.securityError.set(this.transloco.translate('current_password_is_incorrect'));
+		return true;
 	}
 
 	get securityPasswordMatchError() {

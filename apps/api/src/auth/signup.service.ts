@@ -87,7 +87,8 @@ export class SignupService {
 	 * another email than the open Google or Facebook sign-up is another sign-up too, never that identity with a
 	 * different address.
 	 *
-	 * A mobile of a country we don't offer is refused by the country's name before anything is written.
+	 * The phone is kept as the number read from what was typed. One that can't be read is refused, and a mobile of a
+	 * country we don't offer by the country's name, before anything is written.
 	 */
 	async start(input: {
 		sessionKey: string;
@@ -118,7 +119,13 @@ export class SignupService {
 				sends: 0,
 				lastSentAt: null,
 			},
-			phone: { value: input.phone?.trim() ?? null, verified: false, locked: false, sends: 0, lastSentAt: null },
+			phone: {
+				value: input.phone === undefined ? null : this.auth.phoneToSave(input.phone, 'phone'),
+				verified: false,
+				locked: false,
+				sends: 0,
+				lastSentAt: null,
+			},
 			displayName: input.displayName ?? null,
 			marketingOptIn: input.marketingOptIn,
 			guestCartId: input.guestCartId ?? null,
@@ -212,7 +219,7 @@ export class SignupService {
 		// A locked field is Google's asserted address. Refusing the edit protects a claim we did
 		// not make and cannot re-verify.
 		if (record[field].locked) return record;
-		const value = field === 'email' ? this.auth.normalizeEmail(rawValue) : rawValue.trim();
+		const value = field === 'email' ? this.auth.normalizeEmail(rawValue) : this.auth.phoneToSave(rawValue, 'phone');
 		if (field === 'phone') await this.refuseMobileNotOffered(value);
 		// Nothing written: it holds this value already, a provider locked the field meanwhile, or the record is gone. Read
 		// again, the answer is what the server holds now, or that the sign-up has ended.

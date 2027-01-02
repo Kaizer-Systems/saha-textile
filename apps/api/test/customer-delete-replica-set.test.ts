@@ -1,3 +1,4 @@
+import { LibphonenumberPhoneCodes } from '@saha-textile/adapters-geo';
 import {
 	AuditLogModel,
 	buildMongoConfig,
@@ -78,6 +79,7 @@ describe.skipIf(!hasMongoEnv())('deleting a customer who still has money or orde
 			new MongoOtpChallengeRepository(),
 			new MongoPendingContactChangeRepository(),
 			stop ? ({ append: () => Promise.reject(new Error('stopped')) } as never) : new MongoAuditLogRepository(),
+			new LibphonenumberPhoneCodes(),
 			null,
 			null,
 			null,

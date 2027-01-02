@@ -1,4 +1,5 @@
 import { BadRequestException, type ConflictException, NotFoundException } from '@nestjs/common';
+import { LibphonenumberPhoneCodes } from '@saha-textile/adapters-geo';
 import type { AuditLog, Customer } from '@saha-textile/contracts';
 import { type AuthIdentity, DuplicateIdentifierError } from '@saha-textile/core-domain';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -77,6 +78,7 @@ describe('CustomerLifecycleService', () => {
 			otps as never,
 			contactChanges as never,
 			audit as never,
+			new LibphonenumberPhoneCodes(),
 		);
 
 	beforeEach(() => {
@@ -123,6 +125,7 @@ describe('CustomerLifecycleService', () => {
 				otps as never,
 				contactChanges as never,
 				audit as never,
+				new LibphonenumberPhoneCodes(),
 				consents as never,
 			).softDelete('cus_life_1', ACTOR);
 			expect(consents.accountClosed).toHaveBeenCalledWith('cus_life_1');
@@ -142,6 +145,7 @@ describe('CustomerLifecycleService', () => {
 						otps,
 						contactChanges,
 						audit,
+						new LibphonenumberPhoneCodes(),
 						null,
 						null,
 						null,
@@ -264,6 +268,8 @@ describe('CustomerLifecycleService', () => {
 		});
 
 		it('refuses in words when the phone is taken', async () => {
+			// Asked for as the number read from it too: the other account may hold it in the other spelling.
+			customers.findById.mockResolvedValue(customerFixture({ status: 'deleted', phone: '+4407700900123' }));
 			customers.findByPhone.mockResolvedValue(customerFixture({ id: 'cus_other' }));
 			const error = await service()
 				.restore('cus_life_1', ACTOR)
@@ -271,6 +277,11 @@ describe('CustomerLifecycleService', () => {
 			expect(refusalMessage(error)).toMatch(
 				/^customer_restore_phone_taken: .*phone now belongs to another customer/,
 			);
+			expect(customers.findByPhone).toHaveBeenCalledWith('+447700900123', '+4407700900123');
+			// A text from before that can't be read as a number is asked for as it is.
+			customers.findById.mockResolvedValue(customerFixture({ status: 'deleted', phone: '98300' }));
+			await expect(service().restore('cus_life_1', ACTOR)).rejects.toThrow();
+			expect(customers.findByPhone).toHaveBeenLastCalledWith('98300', '98300');
 		});
 
 		it('turns a lost race on the unique index into the same refusal, not a 500', async () => {

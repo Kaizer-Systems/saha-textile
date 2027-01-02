@@ -121,12 +121,12 @@ export class StorefrontAuthController {
 	) {}
 
 	/**
-	 * Normalises whatever the person typed into the value the server looks up.
+	 * What the person typed to say who they are.
 	 *
 	 * Email and phone are both login credentials now, and both are verified before an account
-	 * exists — so either identifies its owner as well as the other. Emails are lowercased;
-	 * phone numbers are left as typed beyond trimming, because their normalisation belongs to
-	 * the E.164 rules the signup flow already applied when the number was proven.
+	 * exists — so either identifies its owner as well as the other. Emails are lowercased. A
+	 * phone goes on as it was typed: `AuthService` reads the number from it wherever it counts,
+	 * sends or looks for one, and needs the text as well, for an account saved with it.
 	 *
 	 * `email` is still accepted so an older client keeps working, and `identifier` wins when
 	 * both arrive — a caller must not be able to steer the lookup by claiming a value is one
@@ -946,11 +946,12 @@ export class StorefrontAuthController {
 
 		const user = await this.auth.findCustomerByIdentifier(identifier);
 		// Counted per ACCOUNT, not per name typed: an account has one budget whether its email or its mobile number is
-		// used. An address no account answers to is counted under what was typed. The attempt is reserved before the
+		// used. An address no account answers to is counted under its one name, a phone as the number read from it,
+		// so writing it in another way gives no more tries. The attempt is reserved before the
 		// password is looked at, in one atomic step, so guesses sent together get the limit between them on any number
 		// of API copies; a correct password gives the whole budget back below. A spent budget answers as a wrong
 		// password does, so the response never says when it resets.
-		const counted = user?.id ?? identifier.toLowerCase();
+		const counted = user?.id ?? this.auth.countedName(identifier);
 		const reserved = await this.auth.reserveRateLimitAttempt('storefront_login', counted);
 		// Spent or not, one password hash is computed, so the answer takes as long either way.
 		const valid = (await this.auth.verifyPassword(user, body.password)) && reserved;
@@ -1144,7 +1145,10 @@ export class StorefrontAuthController {
 			throw domainRefusal('email_not_sent', 'The email could not be sent');
 		// Refused or not, the answer is identical: this endpoint must never confirm that an
 		// address is known, and a rate-limit response would do exactly that.
-		const limit = await this.auth.consumeRateLimit('password_reset', { identifier, ip: request.ip });
+		const limit = await this.auth.consumeRateLimit('password_reset', {
+			identifier: this.auth.countedName(identifier),
+			ip: request.ip,
+		});
 		// The account is looked up, and the email sent, after this request is answered (audit N-1): the request does
 		// the same work for a known address and an unknown one, so its timing says nothing either.
 		if (limit.allowed) await this.auth.queuePasswordReset(identifier);

@@ -1,3 +1,4 @@
+import { LibphonenumberPhoneCodes } from '@saha-textile/adapters-geo';
 import { DuplicateIdentifierError } from '@saha-textile/core-domain';
 import { ConflictException } from '@nestjs/common';
 import type { Customer } from '@saha-textile/contracts';
@@ -46,7 +47,17 @@ describe('AdminCustomersService', () => {
 	const orders = { listByUser: vi.fn() };
 
 	const service = (log?: SettingsSteps) =>
-		new AdminCustomersService(customers as never, links, orders as never, plainSteps, null, null, null, log);
+		new AdminCustomersService(
+			customers as never,
+			links,
+			orders as never,
+			plainSteps,
+			new LibphonenumberPhoneCodes(),
+			null,
+			null,
+			null,
+			log,
+		);
 
 	beforeEach(() => {
 		vi.clearAllMocks();
@@ -255,7 +266,15 @@ describe('AdminCustomersService', () => {
 	describe('update follows offers and activation (consent brief)', () => {
 		const consents = { contactChanged: vi.fn(async () => {}), accountClosed: vi.fn(async () => {}) };
 		const withConsents = () =>
-			new AdminCustomersService(customers as never, links, orders as never, plainSteps, null, consents as never);
+			new AdminCustomersService(
+				customers as never,
+				links,
+				orders as never,
+				plainSteps,
+				new LibphonenumberPhoneCodes(),
+				null,
+				consents as never,
+			);
 
 		it('stops both offers when staff block the account, and never writes the sign-in address', async () => {
 			customers.findById.mockResolvedValue(customerFixture({ status: 'active' }));

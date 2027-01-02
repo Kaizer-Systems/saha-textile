@@ -1,4 +1,5 @@
 import { HttpException, UnauthorizedException } from '@nestjs/common';
+import { LibphonenumberPhoneCodes } from '@saha-textile/adapters-geo';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AuthService } from '../src/auth/auth.service';
@@ -29,7 +30,7 @@ const harness = (overrides: { csrfSecret?: string; csrfSecretPrevious?: string; 
 		reservePinAttempt: vi.fn(async () => 1 as number | null),
 	};
 	const customers = {
-		findById: vi.fn(async () => ({ id: 'cus_1', email: 'a@example.test', phone: '+91' }) as unknown),
+		findById: vi.fn(async () => ({ id: 'cus_1', email: 'a@example.test', phone: '+919830012345' }) as unknown),
 	};
 	const adminUsers = { findById: vi.fn(async () => ({ id: 'adm_1' }) as unknown) };
 	const otps = {
@@ -77,6 +78,7 @@ const harness = (overrides: { csrfSecret?: string; csrfSecretPrevious?: string; 
 		pendingMessages.repository,
 		transactions as never,
 		sessions as never,
+		new LibphonenumberPhoneCodes(),
 		audit as never,
 	);
 	return {
@@ -262,6 +264,55 @@ describe('one-time codes', () => {
 		expect(h.notifications.send).toHaveBeenLastCalledWith(
 			expect.objectContaining({ channel: 'sms', templateKey: 'otp_login' }),
 		);
+	});
+
+	/** What became of a sign-in code asked for with `typed`, by an active account that holds `phone`. */
+	const signInCode = async (typed: string, phone: string | null) => {
+		const asked = harness({ fixedCode: '123456' });
+		asked.customerAuth.findAuthStateByIdentifier.mockResolvedValue({ id: 'cus_1', status: 'active' });
+		asked.customers.findById.mockResolvedValue({ id: 'cus_1', email: 'a@example.test', phone });
+		await asked.service.queueSignInCode(typed);
+		await vi.waitFor(() => expect(asked.pendingMessages.rows.size).toBe(0));
+		const keptUnder = (asked.otps.upsertActive.mock.calls as unknown as [{ identifier: string }][])[0]?.[0];
+		const sent = (asked.notifications.send.mock.calls as unknown as [{ destination: string }][])[0]?.[0];
+		return { sentTo: sent?.destination ?? null, keptUnder: keptUnder?.identifier ?? null, asked };
+	};
+
+	it('sends a sign-in code to the number as the account holds it, and takes it however that number is typed', async () => {
+		const usual = await signInCode('+44 07700 900123', '+447700900123');
+		expect(usual.sentTo).toBe('+447700900123');
+		const savedAsTyped = await signInCode('+4407700900123', '+4407700900123');
+		expect(savedAsTyped.sentTo).toBe('+4407700900123');
+		const name = usual.asked.service.hash('+447700900123');
+		expect([usual.keptUnder, savedAsTyped.keptUnder]).toEqual([name, name]);
+		await savedAsTyped.asked.service.verifyOtp({
+			identifier: '+44 7700 900123',
+			purpose: 'login',
+			code: '123456',
+		});
+		expect(savedAsTyped.asked.otps.findActive).toHaveBeenLastCalledWith(name, 'login');
+		expect((await signInCode('a@example.test', null)).sentTo).toBe('a@example.test');
+	});
+
+	it('sends no sign-in code to a number the account left since it was found', async () => {
+		expect((await signInCode('+447700900123', '+447700900999')).sentTo).toBeNull();
+		expect((await signInCode('+447700900123', null)).sentTo).toBeNull();
+	});
+
+	it('counts one phone once, however it is typed', async () => {
+		const spellings = ['+447700900123', '+4407700900123', '+44 (0)7700 900-123', '+৪৪ ৭৭০০ ৯০০১২৩'];
+		expect(new Set(spellings.map((typed) => h.service.countedName(typed)))).toEqual(new Set(['447700900123']));
+		for (const destination of spellings) await h.service.reserveCodeSend({ destination, ip: '1.2.3.4' });
+		for (const identifier of spellings)
+			await h.service.tryOtp({ identifier, purpose: 'login', code: '111111', ip: '1.2.3.4' });
+		const keys = (h.rateLimits.take.mock.calls as unknown as [string][]).map(([key]) => key);
+		expect(new Set(keys.filter((key) => key.startsWith('identifier:')))).toEqual(
+			new Set(
+				['otp_request', 'otp_verify'].map((rule) => `identifier:${rule}:${h.service.hash('447700900123')}`),
+			),
+		);
+		// What can't be read as a number is counted as it was typed, and refused no earlier than one that can.
+		expect(h.service.countedName(' +12 ')).toBe('12');
 	});
 
 	it('uses the fixed local code and no user', async () => {
@@ -535,7 +586,11 @@ describe('lookups', () => {
 		expect(await h.service.findAuthUserByEmail(' A@Example.test ')).toBe('by-email');
 		expect(h.customerAuth.findAuthStateByEmail).toHaveBeenCalledWith('a@example.test');
 		await h.service.findCustomerByIdentifier(' +91 ');
-		expect(h.customerAuth.findAuthStateByIdentifier).toHaveBeenCalledWith('+91');
+		expect(h.customerAuth.findAuthStateByIdentifier).toHaveBeenCalledWith('+91', '+91');
+		await h.service.findCustomerByIdentifier(' +44 07700 900123 ');
+		expect(h.customerAuth.findAuthStateByIdentifier).toHaveBeenLastCalledWith('+447700900123', '+44 07700 900123');
+		await h.service.findCustomerByIdentifier(' A@Example.test ');
+		expect(h.customerAuth.findAuthStateByIdentifier).toHaveBeenLastCalledWith('a@example.test', 'A@Example.test');
 		await h.service.findAuthUserByIdentifier(' Admin ');
 		expect(h.adminAuth.findAuthStateByIdentifier).toHaveBeenCalledWith('admin');
 	});

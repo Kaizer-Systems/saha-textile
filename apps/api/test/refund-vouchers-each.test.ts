@@ -53,6 +53,10 @@ interface Options {
 	refused?: boolean;
 	/** One of the two pieces was left out by its stock-out note, and its money is held. */
 	held?: boolean;
+	/** The books refuse the first entry (its month is locked), so that refund stays to be sent. */
+	stopped?: boolean;
+	/** Where each person works, read each time. */
+	worksAt?: Record<string, string[]>;
 }
 
 function setup(options: Options = {}) {
@@ -79,6 +83,7 @@ function setup(options: Options = {}) {
 		[...(options.payments ?? [online, byHandPayment('pay_upi', 'upi', 1_000)])] as unknown as OrderPayment[],
 	);
 	const gateway = refundGateway(options.refused ? { answer: 'refused' } : {});
+	let locked = !!options.stopped;
 	const service = new RefundVouchersService(
 		memory.adminOrders as never,
 		{ findById: async () => memory.order } as never,
@@ -90,7 +95,13 @@ function setup(options: Options = {}) {
 		{ withTransaction: async <T>(work: (context: never) => Promise<T>) => work({} as never) } as never,
 		{ issue: async () => `RF/26-27/00000${++n}`, refundRegistration: async () => null } as never,
 		{
-			post: async (request: (typeof posted)[number]) => (posted.push(request), { id: `jv_${posted.length}` }),
+			post: async (request: (typeof posted)[number]) => {
+				if (locked) {
+					locked = false;
+					throw new Error('The month is locked');
+				}
+				return (posted.push(request), { id: `jv_${posted.length}` });
+			},
 			ensureRoleLedger: async () => 'led_wallet',
 			chart: async () => ({
 				ledgers: [
@@ -129,7 +140,11 @@ function setup(options: Options = {}) {
 					),
 				}) as never,
 		null,
-		cashPaymentsOver(async () => (options.box ? [{ ledgerId: 'led_cash', locationId: options.box }] : [])),
+		cashPaymentsOver(
+			async () => (options.box ? [{ ledgerId: 'led_cash', locationId: options.box }] : []),
+			'led_cash',
+			options.worksAt,
+		),
 	);
 	return {
 		service,
@@ -420,6 +435,45 @@ describe('one refund instruction per payment (brief "Refunds, fees and draft ent
 				status: 'refunded',
 				ledgerId: 'led_cash',
 			});
+			expect(made.posted).toHaveLength(1);
+		});
+
+		it('a cash refund still to send leaves the box only when one of its own people sends it', async () => {
+			const made = setup({ payments: [cash], box: 'loc_bar', stopped: true });
+			const by = { id: 'adm_bar', name: null };
+			const [voucher] = await made.service.cancelAndRefund('ord_1', step(inCash), by, NOW, person('adm_bar'));
+			expect(voucher).toMatchObject({ how: 'cash', ledgerId: 'led_cash', status: 'to_send' });
+			const send = (userId: string, rights?: ReturnType<typeof person>) =>
+				made.service.retry(voucher!.id, userId, NOW, rights);
+			for (const rights of [person('adm_gar'), undefined])
+				await expect(send('adm_gar', rights)).rejects.toThrow('location_out_of_scope');
+			expect(made.posted).toEqual([]);
+			expect((await made.service.get(voucher!.id)).status).toBe('to_send');
+			expect(await send('adm_bar', person('adm_bar'))).toMatchObject({ status: 'refunded' });
+			expect(made.posted).toHaveLength(1);
+			// Once it is paid, everybody is told so, whoever's box it is.
+			await expect(send('adm_gar', person('adm_gar'))).rejects.toThrow('refund_voucher_already_refunded');
+		});
+
+		it.each([
+			['an Administrator', 'adm_owner', person('adm_owner', true)],
+			['the system itself', null, undefined],
+		] as const)('a cash refund still to send is sent by %s', async (_who, userId, rights) => {
+			const made = setup({ payments: [cash], box: 'loc_bar', stopped: true });
+			const by = { id: 'adm_bar', name: null };
+			const [voucher] = await made.service.cancelAndRefund('ord_1', step(inCash), by, NOW, person('adm_bar'));
+			expect(await made.service.retry(voucher!.id, userId, NOW, rights)).toMatchObject({ status: 'refunded' });
+		});
+
+		it.each(steps)('%s: refused when the person was moved while their pop-up was open', async (name, refund) => {
+			const worksAt = { adm_bar: ['loc_bar'] };
+			const held = name === 'giving held money back';
+			const made = setup({ payments: [cash], box: 'loc_bar', held, worksAt });
+			worksAt.adm_bar = ['loc_gar'];
+			await expect(refund(made, 'adm_bar', person('adm_bar'))).rejects.toThrow('location_out_of_scope');
+			expect([made.changed, made.posted]).toEqual([[], []]);
+			worksAt.adm_bar = ['loc_gar', 'loc_bar'];
+			await refund(made, 'adm_bar', person('adm_bar'));
 			expect(made.posted).toHaveLength(1);
 		});
 

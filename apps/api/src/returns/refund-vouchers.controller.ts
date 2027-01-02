@@ -156,7 +156,7 @@ export class RefundVouchersController {
 		summary: 'Send a refund still to send, or ask its gateway again (same reference)',
 	})
 	retry(@Param('id') id: string, @Principal() principal?: AuthenticatedPrincipal) {
-		return this.refunds.retry(id, principal?.userId ?? null);
+		return this.refunds.retry(id, principal?.userId ?? null, new Date(), principal);
 	}
 
 	@AtPlace('refundVoucher', 'act')

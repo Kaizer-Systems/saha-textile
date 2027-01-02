@@ -717,6 +717,28 @@ describe.skipIf(!hasMongoEnv())('refunds, raced by two API copies on the replica
 				});
 			});
 
+			it('a refund still to send: refused to somebody of another location, sent once by two who may', async () => {
+				await orders.create(makeOrder(), null);
+				const [made] = await copy().refunds.cancelAndRefund(
+					'ord_1',
+					cancelInCash,
+					by('adm_bar'),
+					NOW,
+					baranagar,
+				);
+				// As it stands when the server stopped before the cash was booked.
+				const waiting = { ...(await vouchers.get(made!.id))!, status: 'to_send' as const, voucherId: null };
+				await vouchers.save(waiting, waiting.updatedAt);
+				books.clear();
+				const send = (who: ReturnType<typeof person>) => copy().refunds.retry(waiting.id, who.userId, NOW, who);
+				await expect(send(gariahat)).rejects.toMatchObject(elsewhere);
+				expect(await vouchers.get(waiting.id)).toMatchObject({ status: 'to_send' });
+				expect(books.size).toBe(0);
+				await raceAtOnce(2, (index) => send(index ? administrator : baranagar));
+				expect(await vouchers.get(waiting.id)).toMatchObject({ status: 'refunded' });
+				expect([...books.keys()]).toEqual([`refundVoucher:${waiting.id}`]);
+			});
+
 			it('the system’s own refund has no person and is not stopped', async () => {
 				await orders.create(makeOrder(), null);
 				const [voucher] = await copy().refunds.cancelAndRefund('ord_1', cancelInCash, by(null), NOW);

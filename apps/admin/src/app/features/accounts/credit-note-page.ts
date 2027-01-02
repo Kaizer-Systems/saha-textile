@@ -31,7 +31,13 @@ import { ActsAtDirective } from '@shared/directives/acts-at.directive';
 import { HasPermissionDirective } from '@shared/directives/has-permission.directive';
 import { NumberDirective } from '@shared/directives/numbers-only.directive';
 
-import { bankLedgers, cashAndBankLedgers, mayReadPayingLedgers, type NoLedgers } from './cash-bank-ledgers';
+import {
+	cashAndBankLedgers,
+	ledgersToPayFrom,
+	mayReadPayingLedgers,
+	type NoCash,
+	type NoLedgers,
+} from './cash-bank-ledgers';
 import { editLogHistory } from './edit-log-rows';
 import { HistoryList } from './history-list';
 import { rupees } from './ledger-helpers';
@@ -318,11 +324,14 @@ export class CreditNotePage {
 		if (!mayReadPayingLedgers(this.auth.permissions())) return 'not_allowed';
 		return this.chart.isError() ? 'failed' : this.chart.data() ? 'none' : null;
 	});
-	/** The ledgers money paid back by hand leaves from: cash ledgers for cash, our bank accounts for the others. */
-	readonly bankLedgers = computed(() => bankLedgers(this.chart.data()));
-	readonly cashLedgers = computed(() =>
-		cashAndBankLedgers(this.chart.data()).filter((l) => !this.bankLedgers().includes(l)),
-	);
+	/**
+	 * The ledgers money paid back by hand leaves from: cash ledgers for cash, our bank accounts for the others, and no cash
+	 * box of a location the person doesn't work at.
+	 */
+	private readonly payFrom = computed(() => ledgersToPayFrom(this.chart.data()));
+	readonly bankLedgers = computed(() => this.payFrom().bank);
+	readonly cashLedgers = computed(() => this.payFrom().cash);
+	readonly noCash = computed<NoCash | null>(() => (this.payFrom().cashElsewhere ? 'none_here' : this.noLedgers()));
 	readonly goodsKind = computed(() => this.note.data()?.kind !== 'price_adjustment');
 	/** B7: this person holds the draft (the lock banner says so); others only read it. */
 	readonly editable = signal(false);

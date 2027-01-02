@@ -104,7 +104,8 @@ because the buyer asked" with **How the buyer asked** and **Their words**.
   payment with what it paid and its share.
 - **Out of a cash box** a refund is paid only by somebody who works at the box's location (`location_out_of_scope`), by any
   of the ways above and for the rest of a set-off. It is asked before a gateway is, and before anything is saved. The
-  counter's exchange pays its difference from the till of the bill's own location in the same way.
+  counter's exchange pays its difference from the till of the bill's own location in the same way. **Refund now** lists only
+  the boxes the person may pay out of.
 
 - A return started to the wallet (`refundTo: 'wallet'`, with `buyerAsked`) keeps the request; the credit note made from it
   carries it (`CreditNote.buyerAsked`), and Refund now opens on the wallet with the request filled in. Without the request

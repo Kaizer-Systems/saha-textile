@@ -110,6 +110,8 @@ function setup(
 		setOff?: SetOffView | 'down';
 		/** The chart of accounts can't be read. */
 		chartDown?: boolean;
+		/** The books hold a cash ledger too, and it is the cash box of a location this person doesn't work at. */
+		cashElsewhere?: boolean;
 		/** B7-ED5: what the refund's entry reads, and what the Reverse this refund pop-up closes with. */
 		voucher?: unknown;
 		undone?: unknown;
@@ -193,13 +195,16 @@ function setup(
 			{ id: 'g_bank', systemKey: 'bank_accounts', parentId: 'g_ca' },
 			{ id: 'g_hdfc', systemKey: null, parentId: 'g_bank' },
 			{ id: 'g_exp', systemKey: null, parentId: null },
+			{ id: 'g_cash', systemKey: 'cash_in_hand', parentId: 'g_ca' },
 		],
 		ledgers: [
 			{ id: 'led_hdfc', name: 'HDFC', groupId: 'g_hdfc', active: true },
 			{ id: 'led_old', name: 'Old', groupId: 'g_bank', active: false },
 			{ id: 'led_rent', name: 'Rent', groupId: 'g_exp', active: true },
 			{ id: 'led_lost', name: 'Lost', groupId: 'g_gone', active: true },
+			...(options.cashElsewhere ? [{ id: 'led_till', name: 'Till', groupId: 'g_cash', active: true }] : []),
 		],
+		othersCashBoxes: options.cashElsewhere ? ['led_till'] : [],
 	};
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
@@ -298,6 +303,16 @@ describe('a credit note’s page (B4, B5, B8, B9)', () => {
 		const down = setup({ ...refunding, chartDown: true });
 		down.fixture.detectChanges();
 		await vi.waitFor(() => expect(down.page.noLedgers()).toBe('failed'));
+		expect(down.page.noCash()).toBe('failed');
+	});
+
+	it('pays no cash out of a box of a location the person doesn’t work at, and says so (R4-18)', async () => {
+		const refunding = { current: note({ status: 'issued', refund: { status: 'due' } as never, totalINR: 500 }) };
+		const { fixture, page } = setup({ ...refunding, cashElsewhere: true });
+		fixture.detectChanges();
+		await vi.waitFor(() => expect(page.noCash()).toBe('none_here'));
+		expect([page.cashLedgers(), page.bankLedgers().map((l) => l.id)]).toEqual([[], ['led_hdfc']]);
+		expect(page.noLedgers()).toBe('none');
 	});
 
 	it('loads the note and works out what the page shows', async () => {

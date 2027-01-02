@@ -63,9 +63,11 @@ Each value has:
 
 **Add Value** adds a row.
 
+The form is saved from the attribute it was filled from. When somebody else has saved that attribute since, the save answers "Someone else saved this first. Reload to see their changes." and changes neither the attribute nor a product; what was typed stays on the form. A new attribute whose name gives a code that is in use is refused the same way, so it never takes the place of the one there is.
+
 ### A value of several colours
 
-A value such as "Black and green" has up to four colours in one circle. The colour box of the first one is always there. **+** beside it adds another, and the cross beside a colour takes it off again. The circle beside the boxes shows the result:
+A value such as "Black and green" has up to four colours in one circle. The colour box of the first one is always there. **+** beside it adds another, and the cross beside a colour takes it off again. With several colours, the circle as the shop draws it stands beside the boxes:
 
 | Colours        | The circle                                                                                                         |
 | -------------- | ------------------------------------------------------------------------------------------------------------------ |
@@ -83,8 +85,6 @@ The colours propose the value's name in every language the admin has words in, a
 - A saved value of one colour keeps its name when that colour is corrected.
 
 The first colour is stored as `hex` and the others, in order, as `moreHex`. A value of one colour has no `moreHex`, so every value from before looks and is stored as it was. The shop and the admin each work the circle out themselves (`swatchFill`), and both are tested against the same drawings in `scripts/test-support/swatch-cases.json`.
-
-The form is saved from the attribute it was filled from. When somebody else has saved that attribute since, the save answers "Someone else saved this first. Reload to see their changes." and changes neither the attribute nor a product; what was typed stays on the form. A new attribute whose name gives a code that is in use is refused the same way, so it never takes the place of the one there is.
 
 ## What a save does to products
 

@@ -52,6 +52,10 @@ export interface ReconcileMediaJobsResult {
 const takeJob = (asset: WaitingMediaAsset): MediaJob =>
 	asset.cut ? { type: 'cut', assetId: asset.assetId } : { type: 'process', assetId: asset.assetId };
 
+/** The job that makes the versions waiting on a photo that is ready, and a cut's again after its photo was replaced. */
+const versionsJob = (asset: WaitingMediaAsset): MediaJob =>
+	asset.cut ? takeJob(asset) : { type: 'reprocess', assetId: asset.assetId, reason: 'versions' };
+
 /** Every job that may hold a photo in `processing`. */
 const holdingJobs = (asset: WaitingMediaAsset): MediaJob[] => [
 	takeJob(asset),
@@ -83,6 +87,7 @@ const anyLive = async (jobs: MediaJobPresencePort, candidates: readonly MediaJob
  * - Photos and cuts no worker took: queued again.
  * - Photos and cuts a worker took and never finished (it stopped, or its job was lost): put back to `queued` and
  *   queued again, up to `LOST_JOB_MAX_TAKES` takes; then ended as failed. Put back, they have the worker to themselves.
+ * - Versions waiting on a photo that is ready: queued again, unless a job that holds the photo is there, which makes them too.
  * - Replaces waiting: queued again. Replaces being made whose job is gone: queued again, as many takes as a photo has and
  *   for an hour after they were asked for, then ended as failed (the photo keeps its old pictures, and the person can press
  *   Replace again).
@@ -115,6 +120,14 @@ export async function reconcileMediaJobs(
 		if (!(await deps.waiting.requeueProcessing(asset.assetId, asset.changedAt))) continue;
 		await deps.jobs.remake(takeJob(asset));
 		result.requeued += 1;
+	}
+
+	for (const asset of await deps.waiting.versionsWaiting(before, limit)) {
+		if (await anyLive(deps.jobs, holdingJobs(asset))) continue;
+		const job = versionsJob(asset);
+		if (!needsJob(await deps.jobs.jobState(job), asset.changedAt)) continue;
+		await deps.jobs.remake(job);
+		result.remade += 1;
 	}
 
 	for (const replace of await deps.waiting.replacingAssets(before, limit)) {

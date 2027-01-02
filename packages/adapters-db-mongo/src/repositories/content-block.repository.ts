@@ -80,7 +80,7 @@ export class MongoContentBlockRepository implements ContentBlockRepository {
 
 	async save(block: ContentBlock, context?: TransactionContext): Promise<ContentBlock> {
 		const { id, createdAt: _createdAt, updatedAt: _updatedAt, startsAt, endsAt, ...rest } = block;
-		await ContentBlockModel.updateOne(
+		const saved = await ContentBlockModel.findOneAndUpdate(
 			{ _id: id },
 			{
 				$set: {
@@ -90,9 +90,11 @@ export class MongoContentBlockRepository implements ContentBlockRepository {
 					endsAt: endsAt ? new Date(endsAt) : null,
 				},
 			},
-			{ upsert: true, session: within(context) },
-		).exec();
-		return block;
+			{ upsert: true, returnDocument: 'after', session: within(context) },
+		)
+			.lean<ContentBlockDoc>()
+			.exec();
+		return toBlock(saved as ContentBlockDoc);
 	}
 
 	async deleteByKey(key: string, context?: TransactionContext): Promise<void> {

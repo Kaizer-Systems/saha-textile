@@ -25,7 +25,7 @@ An image profile tells the image worker what to make from a photo: its shape (or
 
 Built-in profiles come first, then the rest by name. Each row shows the name (a built-in one carries the **Built in** chip), the shape with a small box drawn at that shape, the sizes made across every family (`80 – 2000 px` for Product 3:4, whose image swatches start at 80 px), the smallest photo (`1600 px short side`, `2560 px wide` or —), the fills as a list in the reader's language, the upload limit, how many photos hold a version of it, a **Status** switch and the actions.
 
-- **Status** switches a profile on or off at once (`PUT /admin/media/profiles/:key` with `{ enabled }`). Off hides it from uploads and pickers; versions already made keep working.
+- **Status** switches a profile on or off at once (`PUT /admin/media/profiles/:key` with `{ enabled, expectedUpdatedAt }`). It is one choice, so it is taken on a list read earlier too. Off hides it from uploads and pickers; versions already made keep working.
 - **Edit** opens the form.
 - **Delete**: a built-in profile shows a lock instead (hover: “Built in, cannot be deleted”). A profile that photos use asks to **Turn it off** instead of deleting. An unused one asks once, then goes.
 
@@ -46,6 +46,8 @@ Changing anything needs `setting.edit`; seeing the list needs `attachment.index`
 | Status               | On or off.                                                                                                                                                                                         |
 
 A new profile's key is made from its name (`Saree 2:3` → `saree_2x3`, a number added when taken) and never changes. A change to its shape, sizes or quality raises the profile's `version`; versions record the version they were made under, so such an edit applies to versions made afterwards and no live picture changes. Other changes (name, fills offered, smallest photo, largest upload, accepted types, on or off) are saved without raising it, so **Bring older versions up to date** does not count photos for them. Reprocess remakes older versions on purpose.
+
+The form names the copy it was filled from (`expectedUpdatedAt`, `null` for a built-in profile nobody has saved yet). A form filled before somebody else saved the profile is refused (`409 stale_revision`): it says "Someone else saved this first. Reload to see their changes." and keeps what was typed.
 
 ## Rules the API keeps
 

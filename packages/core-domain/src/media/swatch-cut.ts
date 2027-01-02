@@ -8,7 +8,7 @@ import type { StoragePort } from '../ports/storage.port';
 import { FILES_WAIT_MS } from './delete-files';
 import { maxPhotoBytes } from './policy';
 import type { ProcessOutcome } from './process-asset';
-import { versionIdOf } from './profiles';
+import { toBeMade, versionIdOf } from './profiles';
 import { KEEP_REPLACED_DAYS } from './replace-photo';
 import { originalStorageKey } from './storage-keys';
 import { originalToOpen } from './stored-photo';
@@ -166,8 +166,17 @@ export type CutOutcome = { status: 'made'; px: number } | { status: 'gone' } | {
 export async function cutSwatch(deps: CutSwatchDeps, input: { assetId: string }): Promise<CutOutcome> {
 	const cut = await deps.assets.findById(input.assetId);
 	if (!cut?.cutFrom || !cut.originalStorageKey || cut.deletedAt) return { status: 'gone' };
+	const waits = (version: MediaVersion): boolean => version.state === 'making';
+	/** The pictures it has are what it shows, so its versions are no longer on their way. */
+	const keepsItsPictures = async (): Promise<void> => {
+		const versions = (cut.versions ?? []).map((row) => (waits(row) ? { ...row, state: 'ready' as const } : row));
+		if (cut.versions?.some(waits)) await deps.assets.change(cut.id, { versions });
+	};
 	const photo = await deps.assets.findById(cut.cutFrom.assetId);
-	if (!photo?.originalStorageKey) return { status: 'no_photo' };
+	if (!photo?.originalStorageKey) {
+		if (cut.derivatives.length) await keepsItsPictures();
+		return { status: 'no_photo' };
+	}
 	const original = await originalToOpen(deps.storage, {
 		key: photo.originalStorageKey,
 		contentType: photo.originalFormat,
@@ -177,7 +186,8 @@ export async function cutSwatch(deps: CutSwatchDeps, input: { assetId: string })
 	if ('refused' in original) {
 		const reason = original.refused;
 		deps.warn?.(`Cut ${cut.id} not made from photo ${photo.id} (${reason})`);
-		if (!cut.derivatives.length) {
+		if (cut.derivatives.length) await keepsItsPictures();
+		else {
 			const versions = (cut.versions ?? []).map((row) => ({ ...row, state: 'failed' as const, error: reason }));
 			await deps.assets.change(cut.id, { versions, processing: { state: 'failed', error: reason } });
 		}
@@ -209,7 +219,7 @@ export async function cutSwatch(deps: CutSwatchDeps, input: { assetId: string })
 		originalByteSize: square.bytes.byteLength,
 		derivatives: [],
 		...(kept ? { keptFiles: kept } : {}),
-		versions: (cut.versions ?? []).map((version) => ({ ...version, state: 'making' as const, error: null })),
+		versions: toBeMade(cut),
 		processing: { state: 'queued', error: null },
 	});
 	const outcome = await deps.process(cut.id);

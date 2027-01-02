@@ -782,20 +782,22 @@ export class AuthService {
 	 * promotes `pending` → `active` and marks email verified when an address is present. An account the shop
 	 * switched off, locked or deleted is refused: a link is no way round that.
 	 */
-	async activateCustomer(token: string, newPassword: string): Promise<{ userId: string } | null> {
-		const result = await this.completePasswordReset(token, newPassword, 'storefront');
-		if (!result) return null;
+	activateCustomer(token: string, newPassword: string): Promise<{ userId: string } | null> {
+		return this.transactions.withTransaction(async () => {
+			const result = await this.completePasswordReset(token, newPassword, 'storefront');
+			if (!result) return null;
 
-		const state = await this.customerAuth.findAuthStateById(result.userId);
-		if (!state || (state.status !== 'pending' && state.status !== 'active')) return null;
+			const state = await this.customerAuth.findAuthStateById(result.userId);
+			if (!state || (state.status !== 'pending' && state.status !== 'active')) return null;
 
-		if (state.status === 'pending') {
-			await this.customerAuth.setStatus(result.userId, 'active');
-		}
-		if (state.email) {
-			await this.customerAuth.markEmailVerified(result.userId, this.normalizeEmail(state.email));
-		}
-		return result;
+			if (state.status === 'pending') {
+				await this.customerAuth.setStatus(result.userId, 'active');
+			}
+			if (state.email) {
+				await this.customerAuth.markEmailVerified(result.userId, this.normalizeEmail(state.email));
+			}
+			return result;
+		});
 	}
 
 	async issueEmailVerification(userId: string, email: string): Promise<void> {

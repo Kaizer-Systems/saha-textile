@@ -29,6 +29,10 @@ beforeEach(() => {
 	registry.gained = [];
 });
 
+/** When each role was last saved, and somebody else's save after it. */
+const SAVED_AT = '2026-12-31T10:00:00.000Z';
+const SAVED_SINCE = '2026-12-31T10:05:00.000Z';
+
 const role = (id: string, over: object = {}) => ({
 	id,
 	key: id,
@@ -37,6 +41,7 @@ const role = (id: string, over: object = {}) => ({
 	baseRole: 'staff',
 	isSystem: false,
 	permissions: [] as string[],
+	updatedAt: SAVED_AT,
 	...over,
 });
 const ROLES = [
@@ -432,12 +437,76 @@ describe('saving a role', () => {
 			label: 'Manager',
 			description: 'Runs one shop',
 			permissions: ['tag.create', 'tag.index'],
+			expectedUpdatedAt: SAVED_AT,
 		});
 		const words = await open({ id: 'manager', holders: [holder('u1')] });
 		words.c.name.set('Shop manager');
 		words.c.submit();
 		await vi.waitFor(() => expect(words.gateway.update).toHaveBeenCalledTimes(1));
 		expect(words.modals.open).not.toHaveBeenCalled();
+	});
+
+	describe('when somebody else saves the role while the page is open', () => {
+		const since = (over: object = {}) => [
+			role('manager', {
+				label: 'Manager',
+				description: 'Runs one shop',
+				permissions: ['tag.index'],
+				updatedAt: SAVED_SINCE,
+				...over,
+			}),
+		];
+
+		it('shows their role while nothing was changed here, and names it as the copy', async () => {
+			const { c, client, gateway, router, settle } = await open({ id: 'manager' });
+			client.setQueryData(['admin-roles', 'with-permissions'], since());
+			await settle();
+			expect(c.ticked()).toEqual(['tag.index']);
+			c.name.set('Shop manager');
+			c.submit();
+			await vi.waitFor(() => expect(router.navigateByUrl).toHaveBeenCalled());
+			expect(gateway.update).toHaveBeenCalledWith(
+				'manager',
+				expect.objectContaining({ permissions: ['tag.index'], expectedUpdatedAt: SAVED_SINCE }),
+			);
+		});
+
+		it.each([
+			['a tick', (c: RolePage) => c.ticked.set(['tag.index', 'tag.create'])],
+			['the name', (c: RolePage) => c.name.set('Shop manager')],
+			['the words under it', (c: RolePage) => c.description.set('Runs two shops')],
+		])(
+			'keeps what was changed here, %s, names the copy it was made from, and stays when refused',
+			async (_what, change) => {
+				const { c, client, gateway, notifier, router, settle } = await open({
+					id: 'manager',
+					update: () => refusal('stale_revision'),
+				});
+				change(c);
+				const typed = [c.name(), c.description(), c.ticked()];
+				client.setQueryData(['admin-roles', 'with-permissions'], since());
+				await settle();
+				expect([c.name(), c.description(), c.ticked()]).toEqual(typed);
+				c.submit();
+				await vi.waitFor(() => expect(notifier.showError).toHaveBeenCalledWith('could not be reached'));
+				expect(gateway.update).toHaveBeenCalledWith(
+					'manager',
+					expect.objectContaining({ label: typed[0], expectedUpdatedAt: SAVED_AT }),
+				);
+				expect(router.navigateByUrl).not.toHaveBeenCalled();
+				expect([c.name(), c.description(), c.ticked()]).toEqual(typed);
+			},
+		);
+
+		it('a role with no words of its own is not taken for a changed one', async () => {
+			const { c, client, settle } = await open({ id: 'empty' });
+			client.setQueryData(
+				['admin-roles', 'with-permissions'],
+				[role('empty', { label: 'Empty no more', updatedAt: SAVED_SINCE })],
+			);
+			await settle();
+			expect(c.name()).toBe('Empty no more');
+		});
 	});
 
 	it('asks first when people hold the role: what is added and taken off, then saves and closes', async () => {

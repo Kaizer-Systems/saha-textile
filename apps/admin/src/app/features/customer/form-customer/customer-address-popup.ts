@@ -197,6 +197,8 @@ export class CustomerAddressPopup {
 	readonly customerId = signal<string | null>(null);
 	readonly customerName = signal('');
 	readonly addressId = signal<string | null>(null);
+	/** The customer's `updatedAt` when the popup opened: an address saved over goes with it. */
+	private expectedUpdatedAt: string | null = null;
 	readonly editing = computed(() => this.addressId() !== null);
 	readonly initial = signal<Partial<PostalAddressDraft> | null>(null);
 	readonly label = signal('');
@@ -210,11 +212,13 @@ export class CustomerAddressPopup {
 	start(options: {
 		customerId: string | null;
 		customerName: string;
+		customerUpdatedAt?: string;
 		row?: CustomerAddressRow;
 		firstAddress?: boolean;
 	}): void {
 		this.customerId.set(options.customerId);
 		this.customerName.set(options.customerName);
+		this.expectedUpdatedAt = options.customerUpdatedAt ?? null;
 		const row = options.row;
 		this.addressId.set(row && !row.id.startsWith('draft_') ? row.id : null);
 		this.label.set(row?.label ?? '');
@@ -234,7 +238,9 @@ export class CustomerAddressPopup {
 		this.busy.set(true);
 		this.error.set(null);
 		try {
-			await firstValueFrom(this.gateway.save(customerId, this.addressId(), body));
+			const addressId = this.addressId();
+			const saved = addressId ? { id: addressId, expectedUpdatedAt: this.expectedUpdatedAt } : null;
+			await firstValueFrom(this.gateway.save(customerId, saved, body));
 			this.modal.close(body);
 		} catch (error) {
 			this.error.set(this.errors.getClientErrorMessage(error, 'cust_address_not_saved'));

@@ -116,7 +116,10 @@ export class MongoAuditLogRepository implements AuditLogRepository {
 	}
 
 	async findById(id: string): Promise<AuditLog | null> {
-		const doc = await AuditLogModel.findById(id).lean<AuditLogDoc>().exec();
+		const doc = await AuditLogModel.findById(id)
+			.session(sessionFrom() ?? null)
+			.lean<AuditLogDoc>()
+			.exec();
 		return doc ? toAuditLog(doc) : null;
 	}
 

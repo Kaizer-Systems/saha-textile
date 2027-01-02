@@ -152,16 +152,16 @@ export class BrandService {
 				Object.entries(input.imageVersions).filter(([assetId]) => used.has(assetId)),
 			),
 		};
-		const before = await this.log.step(
+		await this.log.step(
 			{ action: 'settings.brand.update', entityType: 'brand_kit', by, retentionTier: 'catalog_admin' },
 			async (context) => {
 				const stored = await this.settingsValue(context);
 				await this.settings.set('brand', value, context);
-				return { result: stored, diffs: changedFields(stored, value) };
+				// The link-preview cards carry the logo on their strip: a new logo redraws them in the background.
+				if (stored.logoAssetId !== value.logoAssetId) await refreshBrandStrips(this.roles);
+				return { result: undefined, diffs: changedFields(stored, value) };
 			},
 		);
-		// The link-preview cards carry the logo on their strip: a new logo redraws them in the background.
-		if (before.logoAssetId !== value.logoAssetId) await refreshBrandStrips(this.roles);
 		this.kit.invalidate();
 		await this.signals?.bump(BRAND_TOPIC);
 		return value;

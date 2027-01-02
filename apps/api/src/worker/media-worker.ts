@@ -175,6 +175,7 @@ export const composeMediaWorker = async (config: AppConfig) => {
 	const emailPictures = new MongoEmailPictureRepository();
 	const settings = new MongoSiteSettingsRepository();
 	const audit = new MongoAuditLogRepository();
+	const transactions = new MongoTransactionManager();
 	const storage = new SpacesStorageAdapter({ key, secret, bucket, region, endpoint, cdnUrl });
 	const codec = new SharpImageCodec();
 	const queue = new BullMqMediaJobQueue(config.redis);
@@ -216,7 +217,28 @@ export const composeMediaWorker = async (config: AppConfig) => {
 	const scheduled = new ScheduledJobs(leases, runs, holder, cluster, draining);
 	const startupTasks = () => new StartupTasks(leases, new MongoChangeSignalRepository(), holder, cluster, draining);
 
+	/** A line in the edit log about what the worker did by itself (`by` null) or finished for a person. */
+	const mediaLine = (action: string, metadata: Record<string, unknown>, by: string | null = null) =>
+		audit.append({
+			id: `audit_${randomUUID()}`,
+			actorUserId: by,
+			targetUserId: null,
+			audience: by ? 'admin' : 'system',
+			action,
+			entityType: 'media',
+			entityId: null,
+			severity: action === 'media.delete_forever' ? 'warn' : 'info',
+			retentionTier: 'catalog_admin',
+			diffs: [],
+			metadata,
+			requestId: null,
+			ipHash: null,
+			userAgentHash: null,
+			createdAt: now().toISOString(),
+		});
+
 	const processDeps = {
+		transactions,
 		assets,
 		roles,
 		storage,
@@ -328,7 +350,7 @@ export const composeMediaWorker = async (config: AppConfig) => {
 				settings,
 				currencies: new MongoCurrencyRepository(),
 				fx: new ExchangeRateApiFxAdapter({ apiKey: config.fx.exchangeRateApiKey ?? null }),
-				transactions: new MongoTransactionManager(),
+				transactions,
 			});
 			if (result && !result.ok)
 				logger.warn(`Exchange rates: the daily fetch failed (${result.problem ?? 'no reason'})`);
@@ -422,6 +444,8 @@ export const composeMediaWorker = async (config: AppConfig) => {
 					emailPictures,
 					storage,
 					cdn,
+					transactions,
+					record: mediaLine,
 				},
 				job,
 			),
@@ -435,7 +459,16 @@ export const composeMediaWorker = async (config: AppConfig) => {
 		purge: (job) => cdn.purgeUrls(job.urls),
 		gc: async () => {
 			const report = await runMediaGarbageCollection(
-				{ assets, storage, queue, audit, now, newId: () => `audit_${randomUUID()}`, emailPictures },
+				{
+					assets,
+					storage,
+					queue,
+					audit,
+					now,
+					newId: () => `audit_${randomUUID()}`,
+					emailPictures,
+					transactions,
+				},
 				{ dryRun: !config.media.gcLive },
 			);
 			logger.log(
@@ -448,7 +481,7 @@ export const composeMediaWorker = async (config: AppConfig) => {
 				logger.warn('YouTube refresh skipped: YOUTUBE_API_KEY is not set');
 				return { skipped: 'not_configured' };
 			}
-			const refreshed = await refreshYouTubeFeed({ youtube, settings, now });
+			const refreshed = await refreshYouTubeFeed({ youtube, settings, now, transactions });
 			// Our CDN copies of the pictures; a failure here never undoes the refreshed list.
 			const posters = await copyYouTubePosters({ youtube, codec, storage, cdn, settings }).catch((error) => {
 				logger.warn(`YouTube posters not copied: ${String(error)}`);
@@ -550,24 +583,8 @@ export const composeMediaWorker = async (config: AppConfig) => {
 					links: new MongoShareLinkRepository(),
 					queue,
 					publicUrl: (key) => storage.getUrl(key),
-					record: (action, metadata) =>
-						audit.append({
-							id: `audit_${randomUUID()}`,
-							actorUserId: null,
-							targetUserId: null,
-							audience: 'system',
-							action,
-							entityType: 'media',
-							entityId: null,
-							severity: 'info',
-							retentionTier: 'catalog_admin',
-							diffs: [],
-							metadata,
-							requestId: null,
-							ipHash: null,
-							userAgentHash: null,
-							createdAt: now().toISOString(),
-						}),
+					transactions,
+					record: mediaLine,
 				},
 				now(),
 			);
@@ -584,24 +601,8 @@ export const composeMediaWorker = async (config: AppConfig) => {
 					assets,
 					queue,
 					release: (holdId) => ledger.release(holdId),
-					record: (action, metadata) =>
-						audit.append({
-							id: `audit_${randomUUID()}`,
-							actorUserId: null,
-							targetUserId: null,
-							audience: 'system',
-							action,
-							entityType: 'media',
-							entityId: null,
-							severity: 'info',
-							retentionTier: 'catalog_admin',
-							diffs: [],
-							metadata,
-							requestId: null,
-							ipHash: null,
-							userAgentHash: null,
-							createdAt: now().toISOString(),
-						}),
+					transactions,
+					record: mediaLine,
 				},
 				now(),
 			);

@@ -413,6 +413,7 @@ describe('businesses (bz02, bz05, so02; DEC-B2B-ZONES)', () => {
 			'adm',
 		);
 		expect(entry).toMatchObject({ side: 'receivable', amountINR: -5000, documentNumber: 'RC/26-27/000001' });
+		expect(entry).toMatchObject({ method: 'upi', reference: 'UTR1' });
 		expect(entries).toHaveLength(1);
 	});
 

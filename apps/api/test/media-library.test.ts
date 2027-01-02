@@ -183,16 +183,30 @@ function harness() {
 			files.set(input.assetId, { ...asset, versions });
 			return files.get(input.assetId) ?? null;
 		},
-		removeVersion: async (assetId: string, versionId: string) => {
+		// As the Mongo write: what it takes off goes on the photo's list of files to delete, and the photo after is answered.
+		removeVersion: async (assetId: string, versionId: string, now: string) => {
 			const asset = files.get(assetId);
 			const version = asset?.versions?.find((row) => row.id === versionId);
 			if (!asset || !version || version.state === 'making') return null;
-			files.set(assetId, {
+			const gone = asset.derivatives.filter((row) => row.versionId === versionId);
+			const list = {
+				keys: gone.map((row) => row.storageKey),
+				bytes: 0,
+				deleteAfter: now,
+				reason: 'removed' as const,
+			};
+			const after = {
 				...asset,
 				versions: (asset.versions ?? []).filter((row) => row.id !== versionId),
 				derivatives: asset.derivatives.filter((row) => row.versionId !== versionId),
-			});
-			return asset;
+				keptFiles: [...(asset.keptFiles ?? []), ...(gone.length ? [list] : [])],
+			};
+			files.set(assetId, after);
+			return after;
+		},
+		dropKept: async (assetId: string, before: string) => {
+			const asset = files.get(assetId) as MediaAsset;
+			files.set(assetId, { ...asset, keptFiles: asset.keptFiles?.filter((row) => row.deleteAfter > before) });
 		},
 	};
 	const starRepo = {
@@ -246,6 +260,7 @@ function harness() {
 	const storageCheck = { admit: vi.fn(async () => undefined), release: vi.fn(async () => undefined) };
 	const auditRepo = {
 		append: async (entry: AuditLog) => (audit.unshift(entry), entry),
+		findById: async (id: string) => audit.find((row) => row.id === id) ?? null,
 		list: async (query: { entityType?: string; entityId?: string } = {}) => {
 			// One item's trail (A43) filters by its id and type; the page-wide list takes everything.
 			const items = query.entityId

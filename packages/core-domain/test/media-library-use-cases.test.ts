@@ -134,6 +134,8 @@ describe('delete forever', () => {
 		expect(w.jobs).toEqual([
 			{
 				type: 'delete-media',
+				action: 'media.delete_forever',
+				by: null,
 				photos: [
 					{
 						id: 'med_alone',
@@ -152,7 +154,12 @@ describe('delete forever', () => {
 				],
 			},
 		]);
-		expect(w.audit[0]?.action).toBe('media.delete_forever');
+		expect(w.audit).toEqual([
+			{
+				action: 'media.delete_forever',
+				metadata: { files: ['med_alone', 'med_in'], folders: ['fld_a', 'fld_b'] },
+			},
+		]);
 		expect(w.removedStars.map(([type]) => type)).toEqual(['file', 'folder']);
 		expect(w.removedLinks.sort()).toEqual(['med_alone', 'med_in']);
 	});

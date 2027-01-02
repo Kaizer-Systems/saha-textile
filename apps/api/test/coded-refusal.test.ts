@@ -4,7 +4,7 @@ import { readOrderSettings } from '@saha-textile/contracts';
 import { DocumentRenderError, orderSettingsInUse } from '@saha-textile/core-domain';
 import { describe, expect, it } from 'vitest';
 
-import { codedRefusal, namesInWords, staleSaveRefusal } from '../src/common/coded-refusal';
+import { codedRefusal, namesInWords, refuseOlderCopy, staleSaveRefusal } from '../src/common/coded-refusal';
 import { HttpExceptionFilter } from '../src/common/http-exception.filter';
 
 /** What the filter actually puts on the wire. */
@@ -154,5 +154,32 @@ describe('names in a refusal’s sentence', () => {
 		expect(said).toBe(`${skus.slice(0, 10).join(', ')}, …`);
 		const sent = render(new ConflictException(codedRefusal('cart_problems', 'x', 'lines', { skus: said })));
 		expect(sent.error.issues).toMatchObject([{ params: { skus: said } }]);
+	});
+});
+
+describe('a form made from an older copy of its record', () => {
+	const COPY = '2026-12-31T10:00:00.000Z';
+
+	it('goes through with the copy that is stored, also when nobody has saved one yet', () => {
+		expect(() => refuseOlderCopy(COPY, COPY)).not.toThrow();
+		expect(() => refuseOlderCopy(null, null)).not.toThrow();
+	});
+
+	it.each([
+		['somebody saved it since', COPY, '2026-12-31T10:05:00.000Z'],
+		['somebody saved the first one', null, COPY],
+		['it is no longer there', COPY, null],
+	])('is refused when %s, and says nothing of what is stored', (_when, expected, stored) => {
+		let thrown: unknown;
+		try {
+			refuseOlderCopy(expected, stored);
+		} catch (error) {
+			thrown = error;
+		}
+		const answer = render(thrown);
+		expect(answer.status).toBe(409);
+		expect(answer.error.issues).toEqual([
+			{ path: ['expectedUpdatedAt'], message: 'Someone else saved this first', code: 'stale_revision' },
+		]);
 	});
 });

@@ -125,11 +125,8 @@ export const COPIED_VALUES: Readonly<Record<string, CopiedValue>> = {
 	),
 	'orders.lines.title': asIssued('products.title', `${API}/admin-orders/admin-order-create.service.ts`),
 	'orders.lines.sku': asIssued('productVariants.sku', `${API}/admin-orders/admin-order-create.service.ts`),
-	'orders.lines.imageUrl': open(
-		'mediaAssets.derivatives',
-		`${API}/shop-checkout/shop-checkout.service.ts`,
-		'The address of a replaced photo is gone after 7 days.',
-	),
+	// An order is shown with the address its photo has today (`OrderPictures`), looked up by the line's `imageAssetId`.
+	'orders.lines.imageUrl': asIssued('mediaAssets.derivatives', `${API}/shop-checkout/shop-checkout.service.ts`),
 	'orders.lines.pricing': asIssued('priceZones.rules', `${API}/admin-orders/admin-order-create.service.ts`),
 	'orders.lines.leftOut': asIssued('stockOutNotes', `${API}/stock-out-notes/stock-out-notes.service.ts`),
 	'orders.lines.swapped': asIssued('stockOutNotes', `${API}/stock-out-notes/stock-out-notes.service.ts`),

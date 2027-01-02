@@ -230,6 +230,8 @@ export const AdminCartLine = z.object({
 	quantity: z.number().int().positive(),
 	/** Fabric by the metre counts its quantity in tenths of a metre (P11). */
 	soldBy: z.enum(['piece', 'metre']).default('piece'),
+	/** The photo `imageUrl` shows; the order's line keeps its id, so its picture follows a replaced photo. */
+	imageAssetId: Id.nullable().optional(),
 	imageUrl: z.string().nullable(),
 	unitPriceINR: PriceINR,
 	/**

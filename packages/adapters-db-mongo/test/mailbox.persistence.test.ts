@@ -212,10 +212,24 @@ describe.runIf(hasMongoEnv())('mailbox persistence (rs0)', () => {
 		expect(await messages.findById(`${prefix}none`)).toBeNull();
 		expect((await messages.findRecentByHash(`${prefix}hash-q`, '2026-11-09T00:00:00.000Z'))?.id).toBe(queued.id);
 		expect(await messages.findRecentByHash(`${prefix}hash-q`, '2026-11-09T10:00:00.000Z')).toBeNull();
-		const waitingSince = async (at: string) =>
+		// One Gmail refuses is listed until its time is over; one that only waits for a mailbox always is, the oldest first.
+		const refused = await messages.save({
+			...message('r', '2026-11-01T09:00:00.000Z', 'failed'),
+			refusedSince: '2026-11-09T10:00:00.000Z',
+		});
+		expect(refused.refusedSince).toBe('2026-11-09T10:00:00.000Z');
+		const triedSince = async (at: string) =>
 			(await messages.listPending(at, 500)).map((row) => row.id).filter((id) => id.startsWith(prefix));
-		expect(await waitingSince('2026-11-09T09:00:00.000Z')).toEqual([`${prefix}q`, `${prefix}f`]);
-		expect(await waitingSince('2026-11-09T09:00:00.001Z')).toEqual([`${prefix}f`]);
+		const waiting = [`${prefix}q`, `${prefix}f`];
+		expect(await triedSince('2026-11-09T10:00:00.000Z')).toEqual([refused.id, ...waiting]);
+		expect(await triedSince('2026-11-09T10:00:00.001Z')).toEqual(waiting);
+		// One kept before the day was written down.
+		await ContactMessageModel.collection.updateOne(
+			{ _id: `${prefix}q` as never },
+			{ $unset: { refusedSince: '' } },
+		);
+		expect(await messages.findById(`${prefix}q`)).toMatchObject({ refusedSince: null });
+		expect(await triedSince('2026-11-09T10:00:00.001Z')).toEqual(waiting);
 		expect(await messages.listPending('2026-11-09T09:00:00.000Z', 1)).toHaveLength(1);
 	});
 

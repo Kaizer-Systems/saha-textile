@@ -35,11 +35,15 @@ import {
 const REPEAT_WINDOW_MS = 24 * 60 * 60 * 1000;
 /** How often waiting messages are tried again. */
 export const CONTACT_SWEEP_MS = 5 * 60 * 1000;
-/** How long a message that did not arrive is tried again, from the moment it came. */
+/**
+ * How long a message that Gmail itself refuses is tried again, from the first refusal (the developer, 2 Jan 2027). One that
+ * only waits for a connected mailbox has no last day: it goes as soon as there is one.
+ */
 export const CONTACT_RETRY_FOR_MS = 72 * 60 * 60 * 1000;
 /**
- * The rule of which waiting messages the round still tries: those that came at this moment or later. The round hands it
- * to the store's query, and nothing else decides it. An older one stays as it is, and never stands before a newer one.
+ * The rule of which refused messages the round still tries: those Gmail refuses since this moment or later. The round
+ * hands it to the store's query, and nothing else decides it. One past its time stays as it is, and never stands before
+ * another.
  */
 export const contactTriedSince = (now: Date): string => new Date(now.getTime() - CONTACT_RETRY_FOR_MS).toISOString();
 /**
@@ -61,6 +65,10 @@ export const fromAPerson = (form: Partial<ContactMessageParsed> | null): boolean
  * mailbox with Gmail import: it arrives in that Inbox unread, from the customer, Reply-To the
  * customer. Built-in spam checks only: a hidden field, time on the form, stored rate limits, a
  * link limit (in the contract) and a repeat check.
+ *
+ * While no mailbox is connected a message waits, however long that takes. Only what Gmail itself keeps refusing is given
+ * up, 72 hours after the first refusal (`refusedSince`); a mailbox that is switched off or needs reconnecting in between
+ * ends that count, because the message then waits for the mailbox again.
  *
  * Any number of API copies may run this. The retry round is a timed job (`contact-messages`): one copy runs it at a
  * time under a lease. Each attempt still claims its message first (`queued` → `sending`, one conditional write), so a
@@ -145,7 +153,7 @@ export class ContactMessagesService implements OnModuleInit {
 		);
 	}
 
-	/** Tries the waiting messages that are still within their time, oldest first, until the round is told to stop. */
+	/** Tries the waiting messages, and the refused ones still within their time, oldest first, until told to stop. */
 	async sweep(now = new Date(), signal?: AbortSignal): Promise<number> {
 		const pending = await this.messages.listPending(contactTriedSince(now), SWEEP_BATCH);
 		let delivered = 0;
@@ -174,7 +182,11 @@ export class ContactMessagesService implements OnModuleInit {
 		const mailbox = mailboxId ? await this.mailboxes.findById(mailboxId) : null;
 		const refreshToken = mailbox?.status === 'connected' ? await this.tokens.get(mailbox.id) : null;
 		if (!mailbox || !refreshToken) {
-			return settle({ status: waiting, lastError: 'No connected Contact Us mailbox is chosen.' });
+			return settle({
+				status: waiting,
+				lastError: 'No connected Contact Us mailbox is chosen.',
+				refusedSince: null,
+			});
 		}
 		const credentials = { address: mailbox.address, refreshToken };
 		const messageId = contactMailId(message.id);
@@ -207,6 +219,7 @@ export class ContactMessagesService implements OnModuleInit {
 					mailboxId: mailbox.id,
 					attempts: message.attempts + 1,
 					lastError: revoked ? 'Mailbox needs reconnecting.' : `Gmail ${String(status ?? 'error')}`,
+					refusedSince: revoked ? null : (message.refusedSince ?? new Date().toISOString()),
 				});
 			});
 		}

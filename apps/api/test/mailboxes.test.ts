@@ -195,9 +195,10 @@ const world = () => {
 			findRecentByHash: async (hash: string, since: string) =>
 				[...contacts.values()].find((message) => message.contentHash === hash && message.createdAt >= since) ??
 				null,
-			listPending: async (arrivedSince: string, limit: number) =>
+			listPending: async (refusedSince: string, limit: number) =>
 				[...contacts.values()]
-					.filter((message) => message.createdAt >= arrivedSince && contactDue(message, Date.now()))
+					.filter((message) => !message.refusedSince || message.refusedSince >= refusedSince)
+					.filter((message) => contactDue(message, Date.now()))
 					.slice(0, limit),
 			// One step with no await inside, so two callers at once cannot both pass the check.
 			claim: async (id: string, holder: string, forMs: number) => {
@@ -1053,21 +1054,43 @@ describe('ContactMessagesService', () => {
 		expect(gmail.importMessage.mock.calls[0]?.[1].text).toContain('Reply in: English');
 	});
 
-	it('records a failed attempt, marks a withdrawn mailbox, and stops retrying after three days', async () => {
+	it('records a failed attempt, marks a withdrawn mailbox, and stops three days after Gmail first refused it', async () => {
+		const stored = () => [...w.contacts.values()][0] as ContactMessage;
 		gmail.importMessage.mockRejectedValueOnce({ status: 503 });
 		await contact.submit(form(), '1.1.1.1');
 		await flush();
-		expect([...w.contacts.values()][0]).toMatchObject({ status: 'failed', lastError: 'Gmail 503', attempts: 1 });
+		expect(stored()).toMatchObject({ status: 'failed', lastError: 'Gmail 503', attempts: 1 });
+		expect(stored().refusedSince).not.toBeNull();
 		gmail.importMessage.mockRejectedValueOnce(new MailboxAccessRevoked('care@shop.test'));
 		expect(await contact.sweep()).toBe(0);
-		expect([...w.contacts.values()][0]).toMatchObject({ lastError: 'Mailbox needs reconnecting.', attempts: 2 });
+		// The mailbox is what it waits for now, so no days are counted.
+		expect(stored()).toMatchObject({ lastError: 'Mailbox needs reconnecting.', attempts: 2, refusedSince: null });
 		expect(w.boxes.get('care')?.status).toBe('needs_reconnect');
 		await w.mailboxes.save(mailbox('care'));
 		gmail.importMessage.mockRejectedValueOnce(new Error('odd'));
 		await contact.sweep();
-		expect([...w.contacts.values()][0]?.lastError).toBe('Gmail error');
-		const late = new Date(Date.now() + CONTACT_RETRY_FOR_MS + 60_000);
+		const { refusedSince } = stored();
+		expect(stored()).toMatchObject({ lastError: 'Gmail error', refusedSince: expect.any(String) });
+		// The day of the first refusal stays, however often Gmail refuses it again.
+		vi.useFakeTimers({ now: Date.now() + 60_000, toFake: ['Date'] });
+		gmail.importMessage.mockRejectedValueOnce({ status: 500 });
+		await contact.sweep();
+		vi.useRealTimers();
+		expect(stored()).toMatchObject({ lastError: 'Gmail 500', refusedSince });
+		const late = new Date(Date.parse(refusedSince as string) + CONTACT_RETRY_FOR_MS + 1);
 		expect(await contact.sweep(late)).toBe(0);
+		expect(stored().status).toBe('failed');
+	});
+
+	it('has no last day for a message that only waits for a mailbox', async () => {
+		w.settingMap.clear();
+		await contact.submit(form(), '1.1.1.1');
+		await flush();
+		const late = new Date(Date.now() + 300 * 24 * 60 * 60 * 1000);
+		expect(await contact.sweep(late)).toBe(0);
+		expect([...w.contacts.values()][0]).toMatchObject({ status: 'queued', attempts: 0, refusedSince: null });
+		await w.settings.set('mailboxes.contact', { mailboxId: 'care' });
+		expect(await contact.sweep(late)).toBe(1);
 	});
 
 	it('logs a delivery that throws outside Gmail, and hashes the address without a key', async () => {

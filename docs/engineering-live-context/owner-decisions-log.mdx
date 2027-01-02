@@ -4131,3 +4131,12 @@ way of maintaining consistency and avoiding such error scenarios." And on which 
 - **Not part of it:** a second piece put into the cart, which is meant as a second piece, and an email sent again.
 
 How it is built: [Saves that add something once](../backend/adds-once.md).
+
+## Developer decision (2027-01-02) — a Contact Us message that waits for a mailbox has no last day
+
+- **No limit on waiting.** A message that only waited for a connected mailbox goes as soon as there is one, however long that took. The 72 hours
+  stay for what Gmail itself keeps refusing, counted from its first refusal.
+- **Developer, on a mailbox that is not connected:** "if the Gmail is disconnected from this system, it doesn't mean that it shouldn't allow
+  the contact us messages to reach the actual Gmail ID". How a message is carried then is not decided yet.
+
+How it works: [Inbox and mailboxes](../admin/inbox-and-mailboxes.md#contact-us).

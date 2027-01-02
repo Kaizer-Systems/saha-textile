@@ -66,6 +66,8 @@ import { addressProblem, type RefusedBox } from '@shared/util/address-refusal';
 import { MadeFrom } from '@shared/util/made-from';
 import { numberedCountries } from '@shared/util/numbered-countries';
 import { phoneCodeOptions } from '@shared/util/phone-code-options';
+import { typedPhone } from '@shared/util/typed-phone';
+import { phoneDigits } from '@shared/validators/phone-digits';
 
 import {
 	addressCardLine,
@@ -360,7 +362,7 @@ export class FormCustomer {
 				displayName: new FormControl('', [Validators.required]),
 				email: new FormControl('', [Validators.required, Validators.email]),
 				country_code: new FormControl('91', [Validators.required]),
-				phone: new FormControl('', [Validators.required, Validators.pattern(/^[0-9]*$/)]),
+				phone: new FormControl('', [Validators.required, phoneDigits]),
 				status: new FormControl('pending', [Validators.required]),
 				channelEmail: new FormControl(true),
 				channelSms: new FormControl(false),
@@ -563,7 +565,7 @@ export class FormCustomer {
 
 		const displayName = String(this.form.get('displayName')?.value ?? '').trim();
 		const email = String(this.form.get('email')?.value ?? '').trim();
-		const phone = this.composePhone(
+		const phone = typedPhone(
 			String(this.form.get('country_code')?.value ?? '91'),
 			String(this.form.get('phone')?.value ?? ''),
 		);

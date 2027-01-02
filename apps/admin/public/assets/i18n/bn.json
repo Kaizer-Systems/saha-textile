@@ -2754,6 +2754,7 @@
 	"refused_option_two_base_values": "সেভ হয়নি। “{{option}}” বিকল্পের দুটো মূল মান আছে। একটাই রাখুন।",
 	"refused_parcel_change_needed": "সেভ হয়নি। আগে পার্সেলের পরের ধাপ বেছে নিন বা কুরিয়ারের বিবরণ বদলান।",
 	"refused_parcel_pieces_needed": "সেভ হয়নি। এই পার্সেলে কোন কোন পিস যাবে বেছে নিন।",
+	"refused_phone_number_is_invalid": "ফোন নম্বরটি ঠিক নয়",
 	"refused_play_store_address_wrong": "সেভ হয়নি। Google Play-তে অ্যাপের নিজের ঠিকানাটা দিন।",
 	"refused_product_draft_too_large": "ড্রাফটটা খুব বড়, তাই সেভ করা গেল না। লেখাগুলো ছোট করুন, বা পণ্যটাই সেভ করুন।",
 	"refused_replacement_address_wrong": "সেভ হয়নি। বদলি হতে হবে কোনো পণ্য বা কালেকশনের ঠিকানা, যেমন /product/red-saree বা /collections/sarees।",

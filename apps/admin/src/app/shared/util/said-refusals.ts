@@ -71,6 +71,7 @@ export const SAID_REFUSALS: ReadonlySet<string> = new Set([
 	'option_values_needed',
 	'parcel_change_needed',
 	'parcel_pieces_needed',
+	'phone_number_is_invalid',
 	'picked_blog_category_not_found',
 	'picked_blog_tag_not_found',
 	'picked_category_not_found',

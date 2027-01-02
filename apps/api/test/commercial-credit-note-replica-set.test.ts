@@ -192,7 +192,7 @@ describe.skipIf(!canRun())('a credit note after the last day to lower GST', { ti
 		const open = await StockHoldModel.find({ variantId: 'v_1', status: 'open' }).lean();
 		return {
 			pieces: [stock?.quantity, place?.onHand],
-			held: [stock?.held, place?.held, open.reduce((sum, hold) => sum + hold.quantity, 0)],
+			held: [stock?.held, place?.held, open.reduce((sum, hold) => sum + Number(hold.quantity), 0)],
 		};
 	};
 
@@ -560,16 +560,20 @@ describe.skipIf(!canRun())('a credit note after the last day to lower GST', { ti
 		};
 		for (const at of ['03', '04', '05', '06', '07', '08', '09', '10']) await filed(at);
 		// The note issued on the last day is in November's, as it always was.
-		const november = JSON.parse(await filed('11')) as { cdnr: { nt: { ntty: string; nt_num: string }[] }[] };
-		const papers = november.cdnr.flatMap(({ nt }) => nt).map((note) => `${note.ntty} ${note.nt_num}`);
-		// So are the notes of the piece credited again, each with the debit note that undid it; the cancelled one is not.
-		expect(papers.sort()).toEqual([
-			'C CN/26-27/000001',
-			'C CN/26-27/000002',
-			'C CN/26-27/000004',
-			'D DN/26-27/000001',
-			'D DN/26-27/000002',
+		const november = JSON.parse(await filed('11')) as {
+			b2cs: Record<string, unknown>[];
+			doc_issue: { doc_det: { doc_num: number; docs: Record<string, unknown>[] }[] };
+		};
+		const papers = (row: number) => november.doc_issue.doc_det.find(({ doc_num }) => doc_num === row)?.docs;
+		// So are the notes of the piece credited again, one of them cancelled, and the debit notes that undid the others.
+		expect(papers(5)).toMatchObject([
+			{ from: 'CN/26-27/000001', to: 'CN/26-27/000004', totnum: 4, cancel: 1, net_issue: 3 },
 		]);
+		expect(papers(4)).toMatchObject([
+			{ from: 'DN/26-27/000001', to: 'DN/26-27/000002', totnum: 2, cancel: 0, net_issue: 2 },
+		]);
+		// The buyers have no GSTIN, so table 7 has the money: each undone note and its debit note leave nothing in it.
+		expect(november.b2cs).toMatchObject([{ txval: -5_000, rt: 5, iamt: 0, camt: -125, samt: -125 }]);
 		const december = await filed('12');
 		expect(december).not.toMatch(/C[NCD]\/26-27/);
 		expect(december).not.toContain('520852');

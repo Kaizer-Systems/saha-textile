@@ -49,7 +49,7 @@ import { NoteInvoiceService } from '../../src/stock-out-notes/note-invoice.servi
 import { StockOutNotesService } from '../../src/stock-out-notes/stock-out-notes.service';
 import { WalletService } from '../../src/wallet/wallet.service';
 import { payAsShown } from '../pay-as-shown';
-import { gstin, key, owner, OWNER_ID, service } from './boot';
+import { bootOn, gstin, key, owner, OWNER_ID, service } from './boot';
 import { buy } from './buying';
 import { addPlace } from './moving';
 import { oneStore, supplierOf } from './one-store';
@@ -73,6 +73,15 @@ const address = {
 	countryCode: 'IN',
 	mobile: { countryCallingCode: '91', number: '9830012345' },
 };
+
+/**
+ * The API for a discount shop, on a test database emptied first. It is told at its start where the country files are: the
+ * browser tests' small ones, which hold the State used here. Without them it reads the bucket's.
+ */
+export function bootForDiscounts(database: string): Promise<NestFastifyApplication> {
+	process.env.GEO_DATA_DIR = resolve(__dirname, '../../../../e2e/fixtures/geo');
+	return bootOn(database);
+}
 
 /**
  * A shop whose goods are paid with a coupon (`ALLOFIT`, the whole price), promotional gift card money and the wallet, on
@@ -104,8 +113,6 @@ export async function discountShop(
 		);
 	};
 
-	// The browser tests' small country files, which hold the State used here: without them the API reads the bucket's.
-	process.env.GEO_DATA_DIR = resolve(__dirname, '../../../../e2e/fixtures/geo');
 	for (const step of ['0008', '0013']) await DATA_MIGRATIONS.find((row) => row.id.startsWith(step))?.up();
 	const shop = await oneStore(app, startsOn);
 	const barasat = await addPlace(app, 'Barasat warehouse', 'BAR');

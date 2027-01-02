@@ -218,7 +218,10 @@ describe('B10-PROMO: Cancel pieces gives back the promotional share of every pie
 			const made = setup({ order: order({ lines: [line] as never }), invoiced });
 			await made.service.cancelWaitingPieces('ord_1', cancelOf(['a', 1]), actor, NOW);
 			expect(made.current().promoBacks?.map((back) => back.amountINR)).toEqual([875]);
-			await made.service.cancelWaitingPieces('ord_1', cancelOf(['a', 1]), actor, NOW);
+			// The next press is made on the order as the first one left it.
+			const { revision } = made.current();
+			const again = { ...(cancelOf(['a', 1]) as object), revision } as never;
+			await made.service.cancelWaitingPieces('ord_1', again, actor, NOW);
 			expect(made.current().promoBacks?.map((back) => back.amountINR)).toEqual([875, 875]);
 			expect(made.current().giftCardDiscounts).toEqual([{ ...promo, refundedINR: 1_750 }]);
 		}

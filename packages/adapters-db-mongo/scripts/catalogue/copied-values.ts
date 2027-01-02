@@ -87,6 +87,8 @@ export const COPIED_VALUES: Readonly<Record<string, CopiedValue>> = {
 	'inventoryLedger.referenceNumber': asIssued('the paper that moved it', `${API}/purchasing/stock-writer.ts`),
 	'inventoryCostLayers.sourceNumber': asIssued('the paper that brought it', `${STORE}/purchasing.repository.ts`),
 	'emailPictures.photoName': asIssued('mediaAssets.displayName', `${API}/media/media-library.service.ts`),
+	// Files that go with a record: the record is gone, so nothing renames them, and the worker asks who names each before it goes.
+	'waitingMessages.files': asIssued('mediaAssets.derivatives', `${API}/infra/waiting-media-jobs.ts`),
 	'shopEvents.saleRecord': asIssued('orders.lines', `${API}/events/event-clock.ts`),
 	'shopEvents.launchReport': sameStep('shopEvents.launchList', `${STORE}/shop-event.repository.ts`),
 	'productVariants.stock.offWebsite': queue(

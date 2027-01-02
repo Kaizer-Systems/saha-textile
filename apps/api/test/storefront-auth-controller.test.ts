@@ -47,6 +47,8 @@ const harness = () => {
 	const giveBack = vi.fn(async () => {});
 	const auth = {
 		normalizeEmail: (value: string) => value.toLowerCase(),
+		/** The one name the limits count an address or number under, marked here so a test sees who was asked for it. */
+		countedName: (typed: string) => `counted:${typed.toLowerCase()}`,
 		customerAuthRepository: repo,
 		customerRepository: { save: vi.fn(async (row: { id: string }) => row) },
 		publicCustomer: vi.fn(
@@ -712,6 +714,11 @@ describe('password login', () => {
 			UnauthorizedException,
 		);
 		expect(h.auth.recordRateLimitFailure).toHaveBeenCalledTimes(1);
+		// Counted for the account once one is found, and under the address's one name while there is none.
+		expect(h.auth.reserveRateLimitAttempt).toHaveBeenCalledExactlyOnceWith(
+			'storefront_login',
+			user ? user.id : 'counted:a@example.test',
+		);
 	});
 
 	it('takes a phone number as typed, and honours remember me', async () => {
@@ -838,6 +845,8 @@ describe('session and password routes', () => {
 		const refused = await h.controller.forgotPassword({ identifier: 'a@example.test' } as never, request());
 		expect(sent).toEqual(refused);
 		expect(h.auth.queuePasswordReset).toHaveBeenCalledExactlyOnceWith('a@example.test');
+		for (const call of h.auth.consumeRateLimit.mock.calls as unknown[][])
+			expect(call).toEqual(['password_reset', expect.objectContaining({ identifier: 'counted:a@example.test' })]);
 	});
 
 	it('completes a reset and clears this browser’s cookies', async () => {

@@ -315,6 +315,14 @@ describe('one-time codes', () => {
 		expect(h.service.countedName(' +12 ')).toBe('12');
 	});
 
+	it('saves the number read, and refuses at its box what is no number', () => {
+		expect(h.service.phoneToSave('+44 (0)7700 900-123', 'phone')).toBe('+447700900123');
+		const issue = expect.objectContaining({ code: 'phone_number_is_invalid', path: 'newPhone' });
+		expect(() => h.service.phoneToSave('+12', 'newPhone')).toThrow(
+			expect.objectContaining({ response: expect.objectContaining({ issues: [issue] }) }),
+		);
+	});
+
 	it('uses the fixed local code and no user', async () => {
 		const local = harness({ fixedCode: '123456' });
 		await local.service.issueOtp({ identifier: 'a', purpose: 'login', channel: 'email' });

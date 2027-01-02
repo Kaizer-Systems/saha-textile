@@ -244,7 +244,7 @@ describe('EditProfileModal contact change', () => {
 		// Typed or pasted as people write it, with its own code or the 0 of home; what is no number is the server's to refuse.
 		for (const [phone, sent] of [
 			['+91 91111-11111', '+919111111111'],
-			['98300', '+6598300'],
+			['983', '+65983'],
 		] as const) {
 			modal.form.patchValue({ country_code: '65', phone });
 			expect(modal.form.controls['phone'].errors).toBeNull();

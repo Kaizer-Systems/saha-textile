@@ -1,4 +1,4 @@
-import { Component, TemplateRef, computed, effect, inject, signal, viewChild } from '@angular/core';
+import { Component, TemplateRef, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 
@@ -23,6 +23,7 @@ import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { FileSizePipe, PluralPipe } from '@shared/pipes/language.pipes';
 import { ReadFailed } from '@shared/ui/read-failed/read-failed';
 import { RecordMissing } from '@shared/ui/record-missing/record-missing';
+import { MadeFrom } from '@shared/util/made-from';
 
 import { IMAGE_TYPES, MB, fillKey, isIconProfile, profileNameKey } from '../profile-words';
 
@@ -34,6 +35,25 @@ type Fill = Exclude<MediaFill, 'as_is'>;
 export const FILL_SAMPLE = 'assets/images/sign-in-saree-basket-1280.webp';
 /** The family a new profile makes: one, of its own, named after the profile when it is saved. */
 const NEW_FAMILY = 'own';
+
+/** What the form shows for a saved profile: its own fields, its sizes, and the fills and types that are ticked. */
+const onTheForm = (profile: MediaProfile) => ({
+	fields: {
+		name: profile.name,
+		shapeWidth: profile.shape?.width ?? null,
+		shapeHeight: profile.shape?.height ?? null,
+		keepShape: !profile.shape,
+		quality: profile.quality,
+		minPx: profile.minSize?.px ?? null,
+		minEdge: profile.minSize?.edge ?? ('width' as const),
+		minMode: profile.minSize?.mode ?? ('warn' as const),
+		maxMb: Math.round(profile.maxBytes / MB),
+		enabled: profile.enabled,
+	},
+	widths: profile.widths,
+	fills: [...profile.fills].sort(),
+	accepts: [...profile.accepts].sort(),
+});
 
 /**
  * Settings › Image profiles › Add or Edit (media step 2c, Media brief F02). Edits apply to versions made from now
@@ -71,6 +91,8 @@ export class ImageProfileForm {
 	readonly key = signal<string | null>(this.route.snapshot.paramMap.get('key'));
 	readonly query = injectMediaProfileQuery(this.key);
 	readonly opened = openedByQuery(() => !!this.key(), this.query);
+	/** The saved profile the form was filled from, which its save names. */
+	private readonly madeFrom = new MadeFrom<ReturnType<typeof onTheForm>>();
 	readonly profile = computed<MediaProfile | null>(() => this.query.data()?.profile ?? null);
 	readonly photos = computed(() => this.query.data()?.photos ?? 0);
 	readonly builtIn = computed(() => this.profile()?.builtIn === true);
@@ -128,18 +150,17 @@ export class ImageProfileForm {
 		effect(() => {
 			const profile = this.profile();
 			if (!profile) return;
-			this.form.reset({
-				name: profile.name,
-				shapeWidth: profile.shape?.width ?? null,
-				shapeHeight: profile.shape?.height ?? null,
-				keepShape: !profile.shape,
-				quality: profile.quality,
-				minPx: profile.minSize?.px ?? null,
-				minEdge: profile.minSize?.edge ?? 'width',
-				minMode: profile.minSize?.mode ?? 'warn',
-				maxMb: Math.round(profile.maxBytes / MB),
-				enabled: profile.enabled,
-			});
+			const values = onTheForm(profile);
+			const copy = { id: profile.key, updatedAt: profile.updatedAt };
+			if (
+				!this.madeFrom.fillsWith(
+					copy,
+					values,
+					untracked(() => this.shown()),
+				)
+			)
+				return;
+			this.form.reset(values.fields);
 			if (profile.builtIn) this.form.controls.name.disable();
 			this.keepShape.set(!profile.shape);
 			this.widths.set(structuredClone(profile.widths));
@@ -208,6 +229,16 @@ export class ImageProfileForm {
 		});
 	}
 
+	/** The form as it stands, in the same shape as `onTheForm`. */
+	private shown(): ReturnType<typeof onTheForm> {
+		return {
+			fields: this.form.getRawValue(),
+			widths: this.widths(),
+			fills: [...this.fills()].sort(),
+			accepts: [...this.accepts()].sort(),
+		};
+	}
+
 	private write(): MediaProfileWrite {
 		const value = this.form.getRawValue();
 		const keep = value.keepShape;
@@ -240,7 +271,7 @@ export class ImageProfileForm {
 			const key = this.key();
 			const body = this.write();
 			if (key) {
-				const { name, ...rest } = body;
+				const { name, ...rest } = { ...body, expectedUpdatedAt: this.madeFrom.expectedUpdatedAt };
 				await lastValueFrom(this.gateway.update(key, this.builtIn() ? rest : { name, ...rest }));
 			} else {
 				await lastValueFrom(this.gateway.create(body));

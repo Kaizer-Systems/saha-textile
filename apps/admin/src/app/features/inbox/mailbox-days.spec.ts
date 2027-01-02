@@ -14,7 +14,7 @@ import { RangeBox } from '@shared/ui/range-box/range-box';
 import { MailboxSettingsPanel } from './mailbox-settings';
 import en from '../../../../public/assets/i18n/en.json';
 
-import type { MailboxVacation } from '@saha-textile/contracts';
+import type { MailboxVacation, MailboxVacationWrite } from '@saha-textile/contracts';
 
 /** The first and last day of a mailbox's automatic reply (date rules, Part 9). */
 
@@ -41,7 +41,7 @@ async function open(vacation: MailboxVacation) {
 		mailboxSettings: vi.fn(() =>
 			of({ filters: [], vacation, signature: { address: 'care@shop.test', html: '', editable: false } }),
 		),
-		saveVacation: vi.fn((_mailbox: string, reply: MailboxVacation) => of(reply)),
+		saveVacation: vi.fn((_mailbox: string, { asRead: _read, ...reply }: MailboxVacationWrite) => of(reply)),
 	};
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
@@ -118,6 +118,7 @@ it('a reply switched on has picked days that work: from today on, the last not b
 		enabled: true,
 		startTime: '2026-12-30T18:30:00.000Z',
 		endTime: '2026-12-31T18:30:00.000Z',
+		asRead: REPLY,
 	});
 });
 
@@ -125,7 +126,7 @@ it('one that is on keeps the days it is on with, and can always be switched off'
 	const { gateway, box, pick, turn, save } = await open(ON);
 	expect(rangeSaid(box())).toEqual({ days: '20 Dec – 28 Dec 2026', times: [], why: undefined });
 	await save();
-	expect(gateway.saveVacation).toHaveBeenLastCalledWith('mbx-care', ON);
+	expect(gateway.saveVacation).toHaveBeenLastCalledWith('mbx-care', { ...ON, asRead: ON });
 	await pick('2026-12-20', '2026-12-24');
 	expect(rangeSaid(box()).why).toContain('Last day 24 Dec 2026 has already passed.');
 	await save();
@@ -136,6 +137,7 @@ it('one that is on keeps the days it is on with, and can always be switched off'
 		...ON,
 		enabled: false,
 		endTime: '2026-12-24T18:30:00.000Z',
+		asRead: ON,
 	});
 });
 

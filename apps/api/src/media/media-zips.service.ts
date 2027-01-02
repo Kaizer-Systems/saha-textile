@@ -144,11 +144,18 @@ export class MediaZipsService {
 
 	/** Stops a .zip being made: the worker stops at the next file and keeps nothing. */
 	async cancel(userId: string, id: string): Promise<MediaZip> {
-		const zip = await this.own(userId, id);
-		if (zip.state !== 'adding') return publicZip(zip);
-		await this.zips.setState(id, 'cancelled');
-		await this.record(userId, 'media.zip.cancel', id, { name: zip.name });
-		return publicZip({ ...zip, state: 'cancelled' });
+		return this.step(async (context) => {
+			const zip = await this.own(userId, id);
+			if (zip.state !== 'adding') return publicZip(zip);
+			await this.zips.setState(id, 'cancelled');
+			await this.record(userId, 'media.zip.cancel', id, { name: zip.name }, context);
+			return publicZip({ ...zip, state: 'cancelled' });
+		});
+	}
+
+	/** What is saved and its line in the edit log are one step. A service made by hand has no steps; the app wires them. */
+	private step<T>(work: (context?: TransactionContext) => Promise<T>): Promise<T> {
+		return this.transactions ? this.transactions.withTransaction(work) : work();
 	}
 
 	/** A five-minute link that saves the .zip under its name, while it is kept. */

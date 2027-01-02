@@ -24,7 +24,6 @@ source_of_truth:
     - apps/api/src/infra/waiting-messages.ts
     - apps/api/src/admin-orders/late-order-notices.ts
     - apps/api/src/auth/contact-change-notices.ts
-    - apps/api/src/auth/message-secrets.ts
     - apps/api/src/infra/console-notification.adapter.ts
     - apps/api/src/infra/unavailable-notification.adapter.ts
     - apps/api/src/sandbox/sandbox-outbox.adapters.ts
@@ -154,7 +153,7 @@ The provider's id is always read from the row (`templateProviderId` in core) and
 
 Before a page promises a code or a link, the sender's `canGo` (`NotificationReadiness`) says whether that message can leave at all. The result of a send carries `providerAsked` with `failed` when MSG91 was asked, so a caller can tell a refusal that may have cost something from a message that never left.
 
-Settings › Notifications edits one message with all its channels in one transaction (`PUT /admin/notifications/messages`): the name and category go on every row of the message, a box left "Not used" adds nothing, a save writes only the ids and texts it was sent and leaves the rest of the row as it stands, and a row is stopped by setting it to `disabled`, never deleted. Every save writes an audit line per row (`notification.template.upsert`).
+Settings › Notifications edits one message with all its channels in one transaction (`PUT /admin/notifications/messages`): the name and category go on every row of the message, a box left "Not used" adds nothing, a save writes only the ids and texts it was sent and leaves the rest of the row as it stands, and a row is stopped by setting it to `disabled`, never deleted. The save names the copy its form was filled from: `expectedUpdatedAt`, the newest `updatedAt` of the message's rows (`messageSavedAt`), `null` for a new message. When somebody else saved the message since, or added one under the same key, it is refused with `409 stale_revision`. Every save writes an audit line per row (`notification.template.upsert`).
 
 ## Email
 
@@ -243,24 +242,24 @@ The round looks at the record first and sends only what is still true:
 | Shipped, delivered               | `order`               | The parcel isn't on its way any more, or doesn't stand as delivered                                               |
 | Cancelled                        | `order`               | The order isn't cancelled any more                                                                                |
 | Payment received                 | `order`               | The payment doesn't stand any more                                                                                |
+| Receipt of a business's account  | `business_receipt`    | The receipt was taken back                                                                                        |
 | Refund processed, sold out       | `order`               | The refund was refused or paid by hand. While the gateway has not answered, the row waits five more minutes       |
 | Payment not completed            | `order`               | The order is paid or cancelled, or the shopper has started another payment                                        |
 | Admin invitation                 | `admin_invite`        | The invitation was accepted, withdrawn or has run out, or its role is gone                                        |
+| Customer's activation link       | `customer_activation` | The link was used or has run out, a newer one was sent, or the account is active, closed or has another address   |
 | Warning of a new sign-in address | `contact_change`      | The change was cancelled, started again (which has a warning of its own) or has run out, or the account is closed |
 | Newsletter confirmation          | `newsletter_confirm`  | The guest confirmed, turned offers off or opened an account, or the request was removed                           |
+| Answer to a product question     | `question_answer`     | The question was hidden or deleted, or its product is gone                                                        |
 | Our message about a payment link | `payment_request`     | The payment request was paid, cancelled, replaced or has run out                                                  |
-| A customer's activation link     | `customer_activation` | The link was used, has run out or was ended by a newer one, or the customer was removed                           |
 | A gift card sent again           | `gift_card`           | The card was blocked or refunded                                                                                  |
 
 A message is tried once, as before. One that a switch stops, or that MSG91 refuses, ends in the outbox with that status and its row is deleted. Only a fault on our own side (the database did not answer) is tried again, up to five times; a row is deleted after three days whatever happened.
 
-An invitation's link and a customer's activation links are worked out from the message's id with the server's key (`messageSecrets` in `apps/api/src/auth/message-secrets.ts`) and only their hash is stored, so another copy sends the same link.
+The link of an invitation and of a customer's activation is worked out from its id with the server's key (`AuthService.messageSecrets`) and only its hash is stored, so another copy sends the same link.
 
 **A message a button sends again** (Send as SMS, Send as email, Resend to holder, a customer's activation) goes once for each press. The press keeps its once-only key with the row, and the row's id is the send key. The same press sent again finds that id, so it finishes the sending and never starts another ([Saves that add something once](./adds-once.md)).
 
 To add such a message: call `keep` inside the transaction, `send` after it, and register how the kind is sent with `onSend`. The sender reads the record, answers `done` when there is nothing left to say, and gives every send a key. `apps/api/test/whole-messages-replica-set.test.ts` stops the server before and after each change.
-
-These messages are not on the list yet: the shipped email of a new parcel, the receipt of a payment recorded by hand and of a business's account, and the answer to a product question.
 
 ### Delivery reports
 

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { Id, IsoDateTime } from './common';
+import { filledFrom, Id, IsoDateTime } from './common';
 import { NOTIFICATION_PLAN_PERIODS } from './values';
 
 /** Outbound customer-messaging channels (provider = MSG91 primary, adapter-swappable). */
@@ -239,6 +239,7 @@ export const NotificationTemplateUpsertRequest = z.object({
 	emailSubject: z.record(z.string(), z.string()).optional(),
 	emailBody: z.record(z.string(), z.string()).optional(),
 	status: NotificationTemplateStatus.optional(),
+	...filledFrom,
 });
 export type NotificationTemplateUpsertRequest = z.infer<typeof NotificationTemplateUpsertRequest>;
 
@@ -267,7 +268,8 @@ export type NotificationMessageEmail = z.infer<typeof NotificationMessageEmail>;
  * saved in one transaction. Name and category go on every channel row of the message. A box sent as null means
  * "Not used": nothing is added on that channel, and a row it already has stays as it is (a row is never deleted
  * here; set its status to disabled to stop it). WhatsApp is on hold and keeps its one field: it is saved on the
- * message's WhatsApp row, which is added only when an ID is given.
+ * message's WhatsApp row, which is added only when an ID is given. Its copy is the message's newest row
+ * (`messageSavedAt`), null for a message that has none.
  */
 export const NotificationMessageUpsertRequest = z
 	.object({
@@ -282,6 +284,7 @@ export const NotificationMessageUpsertRequest = z
 		sms: NotificationMessageSms.nullable(),
 		email: NotificationMessageEmail.nullable(),
 		whatsappTemplateId: z.string().trim().max(128).nullable(),
+		...filledFrom,
 	})
 	.strict();
 export type NotificationMessageUpsertRequest = z.infer<typeof NotificationMessageUpsertRequest>;

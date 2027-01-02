@@ -232,9 +232,28 @@ describe('the worker’s Replace (S7, C08)', () => {
 
 	it('has the photo’s swatch cuts cut again from the new original (brief P11), and only for a new original', async () => {
 		const run = harness(photo({ replacing: queued() }));
-		const findCutsOf = vi.fn(async () => [{ id: 'med_c1' }, { id: 'med_c2' }] as never);
-		await replaceMediaAsset({ ...run.deps, cuts: { findCutsOf } }, { assetId: 'med_r' });
+		const versions = [{ id: 'swatch_1x1.as_is', state: 'ready', error: 'x' }];
+		const findCutsOf = vi.fn(async () => [{ id: 'med_c1', versions }, { id: 'med_c2' }] as never);
+		const change = vi.fn(async () => null);
+		const inTheStep: number[] = [];
+		const transactions = {
+			withTransaction: async <T>(work: (context: never) => Promise<T>) => {
+				const done = await work({} as never);
+				inTheStep.push(change.mock.calls.length, run.jobs.length);
+				return done;
+			},
+		};
+		await replaceMediaAsset(
+			{ ...run.deps, assets: { ...run.deps.assets, change }, cuts: { findCutsOf }, transactions },
+			{ assetId: 'med_r' },
+		);
 		expect(findCutsOf).toHaveBeenCalledWith('med_r');
+		// Saved with the swap: a cut whose job a stop loses is found by what its record says. The jobs come after it.
+		expect(change.mock.calls).toEqual([
+			['med_c1', { versions: [{ id: 'swatch_1x1.as_is', state: 'making', error: null }] }],
+			['med_c2', { versions: [] }],
+		]);
+		expect(inTheStep).toEqual([2, 0]);
 		expect(run.jobs).toEqual(
 			expect.arrayContaining([
 				{ type: 'cut', assetId: 'med_c1' },

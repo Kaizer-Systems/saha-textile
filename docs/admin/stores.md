@@ -78,27 +78,28 @@ The Contact Us page lists the active stores in the order set in the list. Each c
 
 ## API
 
-| Method   | Path                                | Permission      | What it does                                               |
-| -------- | ----------------------------------- | --------------- | ---------------------------------------------------------- |
-| `GET`    | `/admin/store-locations`            | `setting.index` | Every store in display order, active or not, with its gaps |
-| `GET`    | `/admin/store-locations/:id`        | `setting.index` | One store with every language                              |
-| `POST`   | `/admin/store-locations`            | `setting.edit`  | Adds a store, last in the order                            |
-| `POST`   | `/admin/store-locations/:id`        | `setting.edit`  | Saves the form                                             |
-| `POST`   | `/admin/store-locations/order`      | `setting.edit`  | Saves the order: every store id, in order                  |
-| `POST`   | `/admin/store-locations/:id/active` | `setting.edit`  | The list's switch                                          |
-| `DELETE` | `/admin/store-locations/:id`        | `setting.edit`  | Deletes the store; its photos stay in the Media Library    |
-| `GET`    | `/catalog/store-locations`          | Public          | The active stores for one language                         |
+| Method   | Path                                | Permission      | What it does                                                                                   |
+| -------- | ----------------------------------- | --------------- | ---------------------------------------------------------------------------------------------- |
+| `GET`    | `/admin/store-locations`            | `setting.index` | Every store in display order, active or not, with its gaps                                     |
+| `GET`    | `/admin/store-locations/:id`        | `setting.index` | One store with every language                                                                  |
+| `POST`   | `/admin/store-locations`            | `setting.edit`  | Adds a store, last in the order                                                                |
+| `POST`   | `/admin/store-locations/:id`        | `setting.edit`  | Saves the form                                                                                 |
+| `POST`   | `/admin/store-locations/order`      | `setting.edit`  | Saves the order: every store id, in order, with the order they stood in before (`expectedIds`) |
+| `POST`   | `/admin/store-locations/:id/active` | `setting.edit`  | The list's switch                                                                              |
+| `DELETE` | `/admin/store-locations/:id`        | `setting.edit`  | Deletes the store; its photos stay in the Media Library                                        |
+| `GET`    | `/catalog/store-locations`          | Public          | The active stores for one language                                                             |
 
-A save and the switch both answer `id`, `active` and `gaps`. The shapes are `StoreLocation`, `StoreLocationWrite`, `StoreLocationSaveResult` and `PublicStoreLocation` in `packages/contracts/src/store-location.ts`.
+A save and the switch both answer `id`, `active` and `gaps`. The save of a stored one names the copy its form was filled from (`expectedUpdatedAt`). The shapes are `StoreLocation`, `StoreLocationWrite`, `StoreLocationUpdate`, `StoreLocationSaveResult` and `PublicStoreLocation` in `packages/contracts/src/store-location.ts`.
 
-| Refusal                        | Cause                                                        |
-| ------------------------------ | ------------------------------------------------------------ |
-| `400 english_name_needed`      | An empty English name                                        |
-| `400 english_address_needed`   | An empty English address                                     |
-| `400 picked_picture_not_found` | A photo that was deleted or is not an image                  |
-| `400`, in general              | The same store twice in a new order; the page never sends it |
-| `400 store_list_changed`       | An id that is not a store any more                           |
-| `404 store_not_found`          | An id that does not exist                                    |
+| Refusal                        | Cause                                                                                                |
+| ------------------------------ | ---------------------------------------------------------------------------------------------------- |
+| `400 english_name_needed`      | An empty English name                                                                                |
+| `400 english_address_needed`   | An empty English address                                                                             |
+| `400 picked_picture_not_found` | A photo that was deleted or is not an image                                                          |
+| `400`, in general              | The same store twice in a new order; the page never sends it                                         |
+| `400 store_list_changed`       | An id that is not a store any more                                                                   |
+| `404 store_not_found`          | An id that does not exist                                                                            |
+| `409 stale_revision`           | Somebody else saved the store since its form was filled, or moved the stores since the list was read |
 
 Stores the order request leaves out keep their relative order after the ones it names. A store's place is read in the step that saves it: two stores added at the same moment get a place each, and a store saved while the list is put in another order keeps its new place. Every change writes an audit line: `store_location.create`, `store_location.update`, `store_location.activate`, `store_location.deactivate`, `store_location.reorder` or `store_location.delete`.
 

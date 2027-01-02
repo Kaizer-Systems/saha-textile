@@ -110,12 +110,14 @@ export class AdminCustomersController {
 		@Principal() principal: AuthenticatedPrincipal | undefined,
 		@Req() request: FastifyRequest,
 	): Promise<Customer> {
-		const { email, phone, ...profile } = body;
+		const { email, phone, expectedUpdatedAt, ...profile } = body;
 		const actor = actorOf(principal, request);
-		// The sign-in address is its own audited step (`CustomerLifecycleService.changeSignInAddress`); the directory
-		// service never writes it. It goes first, so a refused address leaves the rest of the form unsaved too.
-		await this.lifecycle.changeSignInAddress(customerId, { email, phone }, actor);
-		return this.customers.update(customerId, profile, actor.actorUserId);
+		// The sign-in address has its own audited change, which the directory service never writes. The rest of the form
+		// goes in the same step: all of it is saved, or none.
+		return this.lifecycle.changeSignInAddress(customerId, { email, phone }, actor, {
+			expectedUpdatedAt,
+			save: () => this.customers.update(customerId, profile, actor.actorUserId),
+		});
 	}
 
 	@Delete(':customerId')

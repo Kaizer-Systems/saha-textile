@@ -3,6 +3,7 @@ import { DuplicateIdentifierError } from '@saha-textile/core-domain';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AdminCustomersService } from '../src/admin/admin-customers.service';
+import { activationLinksInMemory } from './activation-links-copy';
 import { AdminNotificationsService } from '../src/admin/admin-notifications.service';
 import { plainSteps } from './plain-steps';
 
@@ -27,7 +28,7 @@ const order = (overrides: Record<string, unknown> = {}) => ({
 	...overrides,
 });
 
-const customersHarness = (config: Record<string, unknown> = { csrfSecret: 'pepper' }) => {
+const customersHarness = () => {
 	const customers = {
 		list: vi.fn(async () => 'page'),
 		findById: vi.fn(async () => customer() as unknown),
@@ -38,24 +39,14 @@ const customersHarness = (config: Record<string, unknown> = { csrfSecret: 'peppe
 		updateAddress: vi.fn(async () => customer() as unknown),
 		deleteAddress: vi.fn(async () => customer() as unknown),
 	};
-	const links: { tokenHash: string }[] = [];
-	const resets = {
-		create: vi.fn(async (link: { tokenHash: string }) => void links.push(link)),
-		endActivations: vi.fn(async () => 0),
-		findByHash: vi.fn(async (hash: string) => links.find(({ tokenHash }) => tokenHash === hash) ?? null),
+	const notifications = {
+		send: vi.fn(async () => ({ status: 'sent' as const, providerMessageId: null, outboxEntryId: 'o1' })),
 	};
-	const notifications = { send: vi.fn(async () => ({})) };
+	// No shop address (a computer without SHOP_ORIGIN): the activation link keeps its path alone.
+	const { links } = activationLinksInMemory({ notifications, customers: customers as never });
 	const orders = { listByUser: vi.fn(async () => ({ items: [order()] as unknown[], total: 1 })) };
-	const service = new AdminCustomersService(
-		// No shop address (a computer without SHOP_ORIGIN): the activation link keeps its path alone.
-		{ cookies: config, jwt: { refreshSecret: 'refresh' }, media: {} } as never,
-		customers as never,
-		resets as never,
-		notifications as never,
-		orders as never,
-		plainSteps,
-	);
-	return { service, customers, resets, notifications, orders };
+	const service = new AdminCustomersService(customers as never, links, orders as never, plainSteps);
+	return { service, customers, notifications, orders };
 };
 
 describe('AdminCustomersService', () => {
@@ -135,6 +126,7 @@ describe('AdminCustomersService', () => {
 			}) as never;
 
 		it('creates pending and sends on each channel', async () => {
+			h.customers.findById.mockResolvedValue(customer({ phone: '+919876543210' }));
 			const created = await h.service.create(body());
 			expect(created).toMatchObject({
 				email: 'a@example.test',
@@ -187,12 +179,6 @@ describe('AdminCustomersService', () => {
 			await expect(h.service.create(body())).rejects.toBeInstanceOf(HttpException);
 			h.customers.create.mockRejectedValue(new Error('disk full'));
 			await expect(h.service.create(body())).rejects.toThrow('disk full');
-		});
-
-		it('falls back to the refresh secret as pepper', async () => {
-			const other = customersHarness({});
-			await other.service.create(body({ activationChannels: ['email'] }));
-			expect(other.resets.create).toHaveBeenCalledTimes(1);
 		});
 	});
 
@@ -424,7 +410,7 @@ describe('AdminNotificationsService', () => {
 		expect(await harness().service.listTemplates()).toEqual(['template']);
 	});
 
-	const body = { key: 'k', channel: 'email', category: 'transactional', name: 'N' };
+	const body = { key: 'k', channel: 'email', category: 'transactional', name: 'N', expectedUpdatedAt: null };
 
 	it('creates a template with defaults', async () => {
 		const saved = await harness().service.upsertTemplate('a1', body as never, null);
@@ -500,6 +486,18 @@ describe('AdminNotificationsService', () => {
 		expect(templates.findByKey).toHaveBeenCalledWith('k', 'sms', context);
 	});
 
+	it('refuses a row made from an older copy, and takes the one it was saved last with', async () => {
+		const { service, templates, audit } = harness();
+		const updatedAt = '2026-12-01T00:00:00.000Z';
+		templates.findByKey.mockResolvedValue({ id: 'ntpl_1', updatedAt });
+		const older = { status: 409, response: { issues: [{ code: 'stale_revision' }] } };
+		await expect(service.upsertTemplate('a1', body as never, null)).rejects.toMatchObject(older);
+		expect(templates.saveChanges).not.toHaveBeenCalled();
+		expect(audit.append).not.toHaveBeenCalled();
+		await service.upsertTemplate('a1', { ...body, expectedUpdatedAt: updatedAt } as never, null);
+		expect(templates.saveChanges).toHaveBeenCalledTimes(1);
+	});
+
 	describe('saving one message (Settings › Notifications edit form)', () => {
 		const message = (overrides: Record<string, unknown> = {}) =>
 			({
@@ -514,6 +512,7 @@ describe('AdminNotificationsService', () => {
 				},
 				email: { status: 'approved', emailTemplateId: 'saha_textile_email_order_shipped' },
 				whatsappTemplateId: '',
+				expectedUpdatedAt: null,
 				...overrides,
 			}) as never;
 
@@ -616,6 +615,27 @@ describe('AdminNotificationsService', () => {
 				);
 			// The WhatsApp field emptied: its row stays, without an ID.
 			expect(saved[2]).toMatchObject({ id: 'tpl_w', status: 'draft', whatsappTemplateId: null });
+		});
+
+		it('refuses a form made before any of its rows was saved again, and takes the newest copy', async () => {
+			const { service, templates, audit } = harness();
+			const [first, last] = ['2026-12-01T00:00:00.000Z', '2026-12-02T00:00:00.000Z'];
+			const rows: Record<string, unknown> = {
+				email: { id: 'e', updatedAt: last },
+				sms: { id: 's', updatedAt: first },
+			};
+			templates.findByKey.mockImplementation(
+				async (_key: unknown, channel: unknown) => rows[String(channel)] ?? null,
+			);
+			for (const expectedUpdatedAt of [null, first])
+				await expect(service.upsertMessage('a1', message({ expectedUpdatedAt }), null)).rejects.toMatchObject({
+					status: 409,
+					response: { issues: [{ code: 'stale_revision' }] },
+				});
+			expect(templates.saveChanges).not.toHaveBeenCalled();
+			expect(audit.append).not.toHaveBeenCalled();
+			await service.upsertMessage('a1', message({ expectedUpdatedAt: last }), null);
+			expect(templates.saveChanges).toHaveBeenCalledTimes(2);
 		});
 
 		it('adds a WhatsApp row, as a draft, only when an ID is given', async () => {

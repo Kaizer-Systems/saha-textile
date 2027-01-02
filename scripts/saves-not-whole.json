@@ -10,7 +10,7 @@
 			"reason": "The built-in ways of paying are written at the first reading of the list. After a stop the next reading writes them."
 		},
 		{
-			"in": ["LedgerService.ensureRoleLedger", "payrollLedger", "commissionLedger"],
+			"in": ["LedgerService.ensureRoleLedger"],
 			"reason": "A ledger is opened the first time it is needed. It stays empty after a stop, and the next save finds it."
 		},
 		{
@@ -92,6 +92,10 @@
 			"reason": "Search is asked at once, right after the step that put these products in the search queue. After a stop, or when search refuses, the worker finds them there."
 		},
 		{
+			"in": ["payrollLedger", "commissionLedger"],
+			"reason": "A ledger is opened the first time it is needed. It stays empty after a stop, and the next save finds it."
+		},
+		{
 			"in": ["MongoMediaAssetRepository.holdFiles", "MongoMediaAssetRepository.releaseFiles"],
 			"reason": "While a worker deletes files of a photo, no run makes pictures that could need them. The hold runs out by itself after two minutes."
 		},
@@ -114,16 +118,87 @@
 			"reason": "The second save is made only when the main category changed, and every such save hands its step on. Without one it is called for a set's photos and for a product back in stock, which change no category."
 		},
 		{
-			"in": ["TaxonomyService.saveAttribute"],
-			"reason": "The attribute, its line in the edit log and what its products have to follow are one step. What comes after it only hurries that on: the first part of the products is a step of its own with the request for their search entries, and the worker does all that is left after a stop."
-		},
-		{
 			"in": ["BundleStockService.refreshBundle"],
 			"reason": "One try, and another only when the first saved nothing because the set or a piece moved meanwhile. A stop leaves the set's request in the queue."
 		},
 		{
 			"in": ["processMainPhoto"],
 			"reason": "The mark alone changes nothing on the shop. After a stop the queue runs the same job again, which marks the photo again and makes the sizes."
+		},
+		{
+			"in": ["AdminAuthController.pinLogin", "AdminAuthController.resume"],
+			"reason": "The right PIN's count is given back first, or the lock comes off the screen. After a stop the person types it again, and nothing else has changed."
+		},
+		{
+			"in": ["StaffIdService.reserve"],
+			"reason": "Each try is one claim of a number, and the next is made only when somebody else had it."
+		},
+		{
+			"in": ["AdminInviteService.create", "AdminInviteService.resend"],
+			"reason": "The staff ID is claimed first, so that the email can show it: after a stop that number stays unused and the next try draws another. The invitation, its line in the edit log and its email are one step, and the round sends the email of a server that stopped."
+		},
+		{
+			"in": ["AuthService.issueOtp", "AuthService.issueEmailVerification", "SignupService.requestOtp"],
+			"reason": "The code or the link is kept before it is sent, so that what arrives always works. After a stop the person asks again, and the newer one counts."
+		},
+		{
+			"in": [
+				"AuthService.sendPendingMessages",
+				"AuthService.sendPending",
+				"AuthService.sendSignInCode",
+				"AuthService.issueResetToken"
+			],
+			"reason": "The message was written down when it was asked for and is held by one server at a time. After a stop another one makes the same code or link from the row, sends it under the row's own key, once, and takes the row off."
+		},
+		{
+			"in": [
+				"AuthService.assertStepUp",
+				"AuthService.stepUpCodeFits",
+				"SignupService.verifyOtp",
+				"StorefrontAuthController.connectIdentity",
+				"StorefrontAuthController.disconnectIdentity",
+				"StorefrontAuthController.setPassword"
+			],
+			"reason": "The code is spent before what it proves, so that it never proves anything twice. After a stop the change isn't made, and the person asks for a new code."
+		},
+		{
+			"in": ["SessionService.refresh"],
+			"reason": "A token used twice ends its sessions and is refused there. Another one is exchanged, and only when somebody was faster are the sessions ended. A stop before the answer leaves the browser with the exchanged one, and the person signs in again."
+		},
+		{
+			"in": ["SignupService.start"],
+			"reason": "Each box of the form is its own value, and the form sends both again when it is pressed again."
+		},
+		{
+			"in": [
+				"StorefrontAuthController.login",
+				"StorefrontAuthController.verifyOtp",
+				"StorefrontAuthController.refresh",
+				"StorefrontAuthController.signInFromSignup",
+				"StorefrontAuthController.completeOAuth",
+				"StorefrontAuthController.finaliseSignup"
+			],
+			"reason": "The bag of a guest joins the account's after the sign-in. After a stop the browser still has the bag, and the next sign-in or renewal of the session joins it, once."
+		},
+		{
+			"in": ["StorefrontAuthController.activate", "StorefrontAuthController.verifyEmail"],
+			"reason": "The account is turned on, or its email proved, in one step. The sign-in after it is a convenience: after a stop the person signs in by themselves."
+		},
+		{
+			"in": ["TokenHasher.find"],
+			"reason": "It saves nothing itself: what it is given is looked up, or spent, under the key of today, and under the one before it only when nothing was found."
+		},
+		{
+			"in": ["AdminCustomersService.resendActivation"],
+			"reason": "The links and their messages are one step. Sending them comes after it, each under its own key; a server that stops before or between them leaves them on the list, and the round sends them."
+		},
+		{
+			"in": ["ContentService.emailNow"],
+			"reason": "The answer and the request for its email are one step. The email goes after it under its own key (question-answer and the question's id) and is then taken off the list; a server that stops between the two leaves it on the list, and the round finds it sent and takes it off."
+		},
+		{
+			"in": ["TaxonomyService.saveAttribute"],
+			"reason": "The attribute, its line in the edit log and what its products have to follow are one step. What comes after it only hurries that on: the first part of the products is a step of its own with the request for their search entries, and the worker does all that is left after a stop."
 		},
 		{
 			"in": ["copyYouTubePosters"],
@@ -136,6 +211,78 @@
 		{
 			"in": ["PayrollService.step", "PayrollService.keepAnswered"],
 			"reason": "The month is posted, or paid, in one save. The pay that Publish was told to keep follows person by person, and only then are their names taken off the run. After a stop the names still stand on it, and Mark paid keeps what is left."
+		},
+		{
+			"in": ["MediaReplaceService.refresh", "MediaReplaceService.eachOlder"],
+			"reason": "The line is written first, then each photo is started by itself. After a stop the same press starts those that are left. Counting them for the preview saves nothing."
+		},
+		{
+			"in": ["MediaService.updateText"],
+			"reason": "One save, in the step of the new name where the photo has versions, and else in one of its own."
+		},
+		{
+			"in": ["refreshYouTubeFeed"],
+			"reason": "The channel that was found is kept by itself, so that it is asked for once. The videos are one save after it, and a fetch that fails saves only why."
+		},
+		{
+			"in": ["processMediaAsset", "replaceMediaAsset"],
+			"reason": "A worker takes the photo, makes its pictures, then saves them in one. After a stop the round finds a photo that was taken and never finished, and has it made again."
+		},
+		{
+			"in": ["buildZip"],
+			"reason": "A download says how far it is while it is being made. After a stop the round has it made again, and the hourly sweep removes the file of one that never was."
+		},
+		{
+			"in": ["reconcileMediaJobs"],
+			"reason": "Each record is put back by itself, and only while it stands as it was read. After a stop the next round finds the rest."
+		},
+		{
+			"in": ["runMediaGarbageCollection"],
+			"reason": "Twenty photos at a time are one step with their line. After a stop the next night goes on with the rest."
+		},
+		{
+			"in": ["checkProductVideos"],
+			"reason": "The videos YouTube no longer plays are marked in one save, those it plays again in another. The next check marks what a stop has left."
+		},
+		{
+			"in": ["reconcileSeededRoles"],
+			"reason": "Each built-in picture size is one save. After a stop the next start of the worker writes those that are missing."
+		},
+		{
+			"in": ["composeMediaWorker"],
+			"reason": "Each is a job of its own, with its own saves. The files in a folder are counted again after a photo, and the night corrects a count that a stop has left wrong."
+		},
+		{
+			"in": ["composeWebsiteStockSync"],
+			"reason": "The stock kept off the website is worked out first, then the request ends. After a stop the request is still there, and the next pass works it out again."
+		},
+		{
+			"in": ["MongoPageLayoutRepository.lock"],
+			"reason": "Each try is made only when the one before it found nothing to change, so one of the two writes."
+		},
+		{
+			"in": ["composePageBuilderJobs"],
+			"reason": "The night's checks, the old versions and the jobs that warm a page don't depend on each other. After a stop the next night does them again."
+		},
+		{
+			"in": ["ContactMessagesService.submit"],
+			"reason": "The message is saved first, whole. Its delivery begins after the answer, and the next round takes up what a stop leaves."
+		},
+		{
+			"in": ["ContactMessagesService.deliver"],
+			"reason": "The message is claimed, Gmail is asked, and its answer is saved in one step. After a stop the hold runs out, and the next try looks for the message in the mailbox first."
+		},
+		{
+			"in": ["InboxService.dispatchDue"],
+			"reason": "Each message is claimed, sent or looked up, and marked by itself. After a stop it reads as being sent, and the next rounds look it up in Sent before anything goes again."
+		},
+		{
+			"in": ["MailboxesAdminService.completeSignIn"],
+			"reason": "A sign-in at Google is used up by itself, whatever follows, so that it works once. The mailbox, its key and the line are one step. After a stop the person signs in again."
+		},
+		{
+			"in": ["MailboxesAdminService.disconnect"],
+			"reason": "The mailbox is switched off in one step, then Google is asked, then its answer is saved in another. Until then the withdrawal reads as failed and can be tried again."
 		},
 		{
 			"in": [
@@ -167,10 +314,6 @@
 			"reason": "Each wrong folder is counted again in a short step of its own, so that nobody who moves a file waits for all of them. After a stop the next night finds the folders that are left."
 		},
 		{
-			"in": ["followAttributeChanges"],
-			"reason": "Each part of an attribute's products is a step of its own, which also notes how far the change has come, so that a product somebody saves never waits for thousands of others. After a stop the next run goes on from there."
-		},
-		{
 			"in": [
 				"ProductBulkService.each",
 				"ProductBulkService.goLive",
@@ -184,6 +327,18 @@
 		{
 			"in": ["SearchTermsService.setStatus"],
 			"reason": "Each word is switched in a step of its own, with its line in the edit log and its products in the search queue. After a stop the words done show it, and pressing again leaves them alone."
+		},
+		{
+			"in": ["ContactChangeNotices.warn"],
+			"reason": "Each warning goes out under its own key, and the row stays until all of them have gone. After a stop another server sends those that are left."
+		},
+		{
+			"in": ["ActivationLinks.send"],
+			"reason": "Each activation link's message is its own row, written with the link in one step and sent under its own key. A server that stops between two of them leaves the rest on the list, and the round sends each of those once."
+		},
+		{
+			"in": ["followAttributeChanges"],
+			"reason": "Each part of an attribute's products is a step of its own, which also notes how far the change has come, so that a product somebody saves never waits for thousands of others. After a stop the next run goes on from there."
 		},
 		{
 			"in": ["ReconcileService.acceptSure", "ReconcileService.confirmMany"],
@@ -202,24 +357,54 @@
 			"reason": "Each person's pay is kept in one save of their own, and the answer says for each whether it was. Sent again, those who are done are found by the form's key. What Publish was told to keep stands on the run until all of it is done, and Mark paid does what a stop left."
 		},
 		{
-			"in": ["RecurringService.makeDue"],
-			"reason": "Each entry makes the draft of its day and moves to the next one in one save of its own, so that one the books refuse holds up no other. After a stop the next run finds the entries that are due."
+			"in": ["deleteMediaForever"],
+			"reason": "A hundred photos at a time, each in one step with their line, after the job that deletes their files is in the queue. A stop leaves a photo whole in Trash, or its job does the rest."
 		},
 		{
-			"in": ["AdminCustomersService.sendActivation"],
-			"reason": "The link goes by email and by text message, each under a key of its own. After a stop the round of waiting messages goes on with the one that is left."
+			"in": ["MediaLibraryService.addVersions"],
+			"reason": "Each photo gets its versions in one step with its line. After a stop the photos that are left have no such versions, and the same press makes them."
+		},
+		{
+			"in": ["buildZip", "sweepZips"],
+			"reason": "How far a download is, saved while it is being made, and the file of an older one deleted before its record says so. After a stop the next hour finds it."
+		},
+		{
+			"in": ["sweepUnusedCuts"],
+			"reason": "Each cut that nothing uses goes by itself, its files asked for before its record is removed. After a stop the next day finds the rest."
+		},
+		{
+			"in": ["drainStockMoved"],
+			"reason": "A set's stock is saved first, then the request of its piece ends. After a stop the request is still there, and the next pass does it again."
+		},
+		{
+			"in": ["MongoPageLayoutRepository.prune"],
+			"reason": "Each layout's old versions go by themselves, in one delete. After a stop the next night removes the rest."
+		},
+		{
+			"in": ["seedLegalPages"],
+			"reason": "Each page is written once, and only where it is missing. After a stop the next release writes the rest."
+		},
+		{
+			"in": ["PageGoLiveService.settleWaiting"],
+			"reason": "Each waiting Go Live leaves the list in a step of its own, with what becomes of it. After a stop the next minute takes the rest."
+		},
+		{
+			"in": ["ContactMessagesService.sweep"],
+			"reason": "Each message is delivered by itself, under its own hold. After a stop the next round takes the rest."
+		},
+		{
+			"in": ["InboxService.summary"],
+			"reason": "Each mailbox keeps by itself when its mail was last counted. After a stop the next count writes it."
+		},
+		{
+			"in": ["RecurringService.makeDue"],
+			"reason": "Each entry makes the draft of its day and moves to the next one in one save of its own, so that one the books refuse holds up no other. After a stop the next run finds the entries that are due."
 		}
 	],
 	"toDo": {
 		"adapters-notifications-msg91": {
 			"several": {
 				"Msg91NotificationAdapter.send": 3
-			},
-			"each": []
-		},
-		"api/access": {
-			"several": {
-				"StaffIdService.reserve": 2
 			},
 			"each": []
 		},
@@ -231,7 +416,6 @@
 		},
 		"api/admin": {
 			"several": {
-				"AdminCustomersController.update": 2,
 				"AdminUsersService.giveStaffId": 2,
 				"AdminUsersService.setName": 2,
 				"CustomerLifecycleService.changeSignInAddress": 3,
@@ -268,54 +452,9 @@
 			},
 			"each": ["AdminOrderCreateService.saveNewAddresses", "OrderNoticesService.deliver"]
 		},
-		"api/auth": {
-			"several": {
-				"AdminAuthController.pinLogin": 2,
-				"AdminAuthController.resume": 4,
-				"AdminInviteService.create": 3,
-				"AdminInviteService.resend": 2,
-				"AuthService.activateCustomer": 3,
-				"AuthService.assertStepUp": 2,
-				"AuthService.issueEmailVerification": 2,
-				"AuthService.issueOtp": 2,
-				"AuthService.issueResetToken": 2,
-				"AuthService.sendPending": 2,
-				"AuthService.sendPendingMessages": 2,
-				"AuthService.sendSignInCode": 3,
-				"AuthService.stepUpCodeFits": 2,
-				"SessionService.refresh": 3,
-				"SignupService.requestOtp": 3,
-				"SignupService.start": 2,
-				"SignupService.verifyOtp": 2,
-				"StorefrontAuthController.activate": 2,
-				"StorefrontAuthController.completeOAuth": 4,
-				"StorefrontAuthController.connectIdentity": 3,
-				"StorefrontAuthController.disconnectIdentity": 2,
-				"StorefrontAuthController.finaliseSignup": 4,
-				"StorefrontAuthController.login": 2,
-				"StorefrontAuthController.refresh": 2,
-				"StorefrontAuthController.setPassword": 2,
-				"StorefrontAuthController.signInFromSignup": 3,
-				"StorefrontAuthController.verifyEmail": 2,
-				"StorefrontAuthController.verifyOtp": 3,
-				"TokenHasher.find": 2
-			},
-			"each": ["ContactChangeNotices.warn", "SessionService.revokeOtherSessions"]
-		},
 		"api/banks": {
 			"several": {},
 			"each": ["SettlementsService.import"]
-		},
-		"api/blog": {
-			"several": {
-				"BlogAdminService.goLive": 2,
-				"BlogAdminService.remove": 2,
-				"BlogAdminService.removeTerm": 3,
-				"BlogAdminService.saveTerm": 2,
-				"BlogAdminService.takeDown": 2,
-				"BlogAdminService.update": 3
-			},
-			"each": []
 		},
 		"api/cart": {
 			"several": {
@@ -441,80 +580,15 @@
 			},
 			"each": ["BooksCatchUpService.releaseReceiptTdsLegs"]
 		},
-		"api/legal": {
-			"several": {
-				"LegalPagesService.save": 2
-			},
-			"each": []
-		},
 		"api/locations": {
 			"several": {
 				"LocationsService.keep": 2
 			},
 			"each": ["LocationsService.ensureSeeded"]
 		},
-		"api/mailboxes": {
-			"several": {
-				"ContactMessagesService.deliver": 3,
-				"ContactMessagesService.submit": 2,
-				"MailboxSettingsService.saveSignature": 2,
-				"MailboxesAdminService.completeSignIn": 2,
-				"MailboxesAdminService.disconnect": 2,
-				"MailboxesAdminService.setContactTarget": 2,
-				"SavedRepliesService.remove": 2,
-				"SavedRepliesService.update": 2
-			},
-			"each": ["ContactMessagesService.sweep", "InboxService.summary"]
-		},
-		"api/media": {
-			"several": {
-				"BrandService.save": 2,
-				"EmailPicturesService.remove": 2,
-				"MediaLibraryService.addVersions": 2,
-				"MediaLibraryService.makeCut": 2,
-				"MediaLibraryService.removeVersion": 2,
-				"MediaLibraryService.renameFile": 2,
-				"MediaLibraryService.renameFolder": 2,
-				"MediaLibraryService.setFileVisibility": 2,
-				"MediaLibraryService.writeVersions": 2,
-				"MediaProfilesService.remove": 2,
-				"MediaProfilesService.update": 2,
-				"MediaReplaceService.eachOlder": 2,
-				"MediaReplaceService.finish": 2,
-				"MediaReplaceService.refresh": 2,
-				"MediaReplaceService.rename": 2,
-				"MediaReplaceService.setFocal": 3,
-				"MediaService.remove": 2,
-				"MediaService.updateRole": 2,
-				"MediaService.updateText": 3,
-				"MediaSharingService.create": 2,
-				"MediaSharingService.update": 2,
-				"MediaStorageService.check": 2,
-				"MediaStorageService.saveSettings": 2,
-				"MediaZipsService.cancel": 2,
-				"ReviewsService.moderate": 2,
-				"ReviewsService.update": 2
-			},
-			"each": []
-		},
 		"api/page-builder": {
 			"several": {
-				"PageBlocksService.remove": 2,
-				"PageBlocksService.update": 2,
-				"PageBuilderService.rename": 2,
-				"PageBuilderService.saveDraft": 2,
-				"PageBuilderService.saveSettings": 2,
-				"PageGoLiveService.askReview": 2,
-				"PageGoLiveService.bringBack": 2,
-				"PageGoLiveService.cancelSwitch": 2,
-				"PageGoLiveService.cancelWaiting": 2,
-				"PageGoLiveService.closeReview": 2,
-				"PageGoLiveService.goLive": 4,
-				"PageGoLiveService.putBack": 2,
-				"PageGoLiveService.safeMode": 2,
-				"PageGoLiveService.settleWaiting": 6,
-				"PagePreviewService.exchange": 3,
-				"composePageBuilderJobs": 2
+				"PagePreviewService.exchange": 3
 			},
 			"each": []
 		},
@@ -608,44 +682,17 @@
 			},
 			"each": []
 		},
-		"api/worker": {
-			"several": {
-				"composeMediaWorker": 2,
-				"composeWebsiteStockSync": 2
-			},
-			"each": []
-		},
 		"core-domain": {
 			"several": {
-				"buildZip": 3,
-				"checkProductVideos": 2,
 				"checkSearchIndex": 3,
-				"deleteMediaForever": 3,
 				"deliverOne": 2,
 				"deliverStockAlerts": 3,
 				"drainSearchOutbox": 2,
 				"flushSearchChanges": 2,
-				"processMediaAsset": 2,
-				"purgeAsset": 2,
-				"reconcileMediaJobs": 4,
-				"reconcileSeededRoles": 2,
-				"refreshYouTubeFeed": 2,
-				"removeRecords": 4,
-				"replaceMediaAsset": 3,
 				"requestSearchSync": 2,
-				"runMediaGarbageCollection": 4,
 				"runWeeklyInsight": 3
 			},
-			"each": [
-				"buildZip",
-				"discardReviewPhotos",
-				"drainStockMoved",
-				"publishReviewPhotos",
-				"refreshBrandStrips",
-				"sweepUnfinishedUploads",
-				"sweepUnusedCuts",
-				"sweepZips"
-			]
+			"each": []
 		},
 		"store/migrations": {
 			"several": {
@@ -675,7 +722,6 @@
 				"printDocumentsAtTheirLocation": 2,
 				"refundVouchersPerEvent": 4,
 				"seedProfilesAndNameVersions": 3,
-				"seedTodaysHomePage": 3,
 				"settleOfferSmsHours": 3,
 				"splitMessageTemplatesByChannel": 4,
 				"stampLinesWithTheirRegistration": 2,
@@ -717,7 +763,6 @@
 				"reportChallansInNoReturn",
 				"seedBundlePriceMethods",
 				"seedDocumentFormatsStep",
-				"seedLegalPages",
 				"seedPremadeCommissionRuleSets",
 				"seedPremadeShippingRuleSets",
 				"seedRegistrationCounters",
@@ -750,7 +795,6 @@
 				"MongoInsightsRepository.refresh": 6,
 				"MongoInventoryRepository.applyDelta": 2,
 				"MongoLanguageCoverageRepository.erase": 3,
-				"MongoPageLayoutRepository.lock": 2,
 				"MongoPendingSignupRepository.open": 2,
 				"MongoPostalPlaceRepository.replaceCountry": 2,
 				"MongoProductRelationRepository.replaceFromInsightSet": 2,
@@ -772,8 +816,7 @@
 				"MongoCountryNotOfferedRepository.refreshCopies",
 				"MongoInsightsRepository.rewriteListed",
 				"MongoLanguageRepository.seedIfEmpty",
-				"MongoMailboxOutboxRepository.claimDue",
-				"MongoPageLayoutRepository.prune"
+				"MongoMailboxOutboxRepository.claimDue"
 			]
 		},
 		"store/seed": {

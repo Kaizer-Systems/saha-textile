@@ -35,7 +35,7 @@ export class MongoCategoryRepository implements CategoryRepository {
 	}
 
 	async save(category: Category): Promise<Category> {
-		const { id, ...rest } = category;
+		const { id, updatedAt: _updatedAt, ...rest } = category;
 		const doc = await CategoryModel.findByIdAndUpdate(
 			id,
 			{ $set: rest },

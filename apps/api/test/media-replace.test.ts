@@ -346,7 +346,9 @@ describe('a new web file name (R5-6, media step 3d)', () => {
 				},
 			],
 		});
-		const status = await h.service.rename('adm_1', 'med_w', 'red-banarasi-front', NOW);
+		const words = vi.fn(async () => undefined);
+		const status = await h.service.rename('adm_1', 'med_w', 'red-banarasi-front', words, NOW);
+		expect(words).toHaveBeenCalledOnce();
 		expect(h.files.get('med_w')?.replacing).toMatchObject({
 			reason: 'rename',
 			slug: 'red-banarasi-front',
@@ -378,7 +380,11 @@ describe('a new web file name (R5-6, media step 3d)', () => {
 			],
 		});
 		expect(() => h.service.renames(h.files.get('med_busy') as MediaAsset)).toThrow(BadRequestException);
-		expect((await refusal(h.service.rename('adm_1', 'med_busy', 'new-name', NOW)))?.code).toBe('rename_waits');
+		const words = vi.fn(async () => undefined);
+		const busy = h.service.rename('adm_1', 'med_busy', 'new-name', words, NOW);
+		expect((await refusal(busy))?.code).toBe('rename_waits');
+		// What the same press saves besides waits too.
+		expect(words).not.toHaveBeenCalled();
 		expect(h.jobs).toEqual([]);
 	});
 });

@@ -4,7 +4,7 @@ import { Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { HttpStatus } from '@nestjs/common';
 import {
 	type ContentBlock,
-	type ContentBlockInput,
+	type ContentBlockUpdate,
 	type ContentBlockListQuery,
 	type HomeHeroLayout,
 	type MediaAsset,
@@ -25,7 +25,7 @@ import {
 } from '@saha-textile/core-domain';
 import { languageName } from '@saha-textile/core-domain/languages';
 
-import { codedRefusal, namesInWords } from '../common/coded-refusal';
+import { codedRefusal, namesInWords, refuseOlderCopy } from '../common/coded-refusal';
 import { mediaRefusal } from './media-refusal';
 import { DateRulesService } from '../date-rules/date-rules.service';
 import { LanguageStore } from '../languages/language-store';
@@ -70,9 +70,9 @@ export class ContentBlocksService {
 	 * Creates or replaces the block at its position. Every image must be a processed banner
 	 * asset; an ACTIVE block needs alt text in every active locale, because a banner image is
 	 * meaningless to a screen reader or a crawler without it — and when the art carries text,
-	 * the alt must repeat it.
+	 * the alt must repeat it. A form filled from an older banner is refused, one filled when the slot had none too.
 	 */
-	async upsert(input: ContentBlockInput, by: string | null): Promise<ContentBlock> {
+	async upsert({ expectedUpdatedAt, ...input }: ContentBlockUpdate, by: string | null): Promise<ContentBlock> {
 		const key = contentBlockKey(input);
 		const ids = contentBlockAssetIds(input);
 		const found = await this.assets.findManyByIds(ids);
@@ -113,9 +113,10 @@ export class ContentBlocksService {
 		);
 		return this.log.step({ ...BANNER_LINE, action: 'settings.banner.save', by }, async (context) => {
 			const stored = await this.blocks.findByKey(key, context);
+			refuseOlderCopy(expectedUpdatedAt, stored?.updatedAt ?? null);
 			const block: ContentBlock = { ...input, imageVersions, id: stored?.id ?? `cbk_${randomUUID()}`, key };
-			await this.blocks.save(block, context);
-			return { result: block, entityId: key, diffs: changedFields(stored, block) };
+			const saved = await this.blocks.save(block, context);
+			return { result: saved, entityId: key, diffs: changedFields(stored, block) };
 		});
 	}
 

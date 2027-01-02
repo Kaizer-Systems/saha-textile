@@ -3,11 +3,13 @@ import type { TransactionContext } from './transaction-manager.port';
 /** What a waiting message is about. The service that writes a kind down also sends it. */
 export type WaitingMessageKind =
 	| 'order'
+	| 'business_receipt'
 	| 'admin_invite'
+	| 'customer_activation'
 	| 'contact_change'
 	| 'newsletter_confirm'
+	| 'question_answer'
 	| 'payment_request'
-	| 'customer_activation'
 	| 'gift_card';
 
 /**
@@ -19,7 +21,7 @@ export interface WaitingMessage {
 	/** The message's own place, the same from every server copy: `order:<id>:order_confirmed:2`. */
 	readonly id: string;
 	readonly kind: WaitingMessageKind;
-	/** The order, invitation or person it is about. */
+	/** The order, receipt, invitation, person or question it is about. */
 	readonly recordId: string;
 	/** What else finds the message again, by id or name: the template, the parcel, the payment. */
 	readonly about: Readonly<Record<string, string>>;

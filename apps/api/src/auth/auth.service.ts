@@ -1,4 +1,4 @@
-import { randomInt, randomUUID } from 'node:crypto';
+import { createHmac, randomInt, randomUUID } from 'node:crypto';
 
 import { Inject, Injectable, Logger, Optional, UnauthorizedException } from '@nestjs/common';
 import type {
@@ -42,10 +42,9 @@ import type {
 	TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
-import { seal, unseal } from '../common/sealing';
+import { purposeKeys, seal, unseal } from '../common/sealing';
 import { APP_CONFIG, type AppConfig } from '../config/app-config';
 import { accountLink, type AccountPage } from './account-links';
-import { messageKeys, messageSecrets } from './message-secrets';
 import { TokenHasher } from './token-hasher';
 import {
 	AUDIT_LOG_REPOSITORY,
@@ -555,6 +554,11 @@ export class AuthService {
 		return this.queue('admin_password_reset', identifier);
 	}
 
+	/** The keys of the messages still to send: one seals the address, the other makes the code or link. */
+	private messageKeys(use: 'address sealing' | 'codes and links'): readonly Buffer[] {
+		return purposeKeys(this.config, 'saha-textile-account-message', use);
+	}
+
 	/**
 	 * Writes down that a message was asked for, the same write for every address, and sends it once the request has been
 	 * answered. The row is what makes it safe to answer first: a copy that stops now leaves it for another
@@ -566,7 +570,7 @@ export class AuthService {
 			{
 				id: `pam_${randomUUID()}`,
 				kind,
-				sealedIdentifier: seal(messageKeys(this.config, 'address sealing'), identifier),
+				sealedIdentifier: seal(this.messageKeys('address sealing'), identifier),
 			},
 			{ sendWithinMs: lifeMs / 2, holdMs: ACCOUNT_MESSAGE_HOLD_MS },
 		);
@@ -594,7 +598,7 @@ export class AuthService {
 	 */
 	private async sendPending(message: PendingAccountMessage): Promise<boolean> {
 		try {
-			const identifier = unseal(messageKeys(this.config, 'address sealing'), message.sealedIdentifier);
+			const identifier = unseal(this.messageKeys('address sealing'), message.sealedIdentifier);
 			const result = identifier === null ? null : await this.sendAsked(message, identifier);
 			if (result?.status === 'queued') return false;
 			if (result?.status === 'failed') this.logger.warn(`A message (${message.kind}) could not be sent`);
@@ -650,9 +654,16 @@ export class AuthService {
 		return this.sendCode(input, code, message.id);
 	}
 
-	/** The code's or link's secret of a message, worked out from its id (`messageSecrets`). */
+	/**
+	 * What a message carries, made from its id with a key only the server holds: the same whenever and wherever it is
+	 * made, so a copy that takes a message over sends the very code or link the first one wrote down, and neither is
+	 * stored anywhere. Today's secret first; then, for the 30 days after a planned key change, the one made with the key
+	 * before it, for a link that was sent with that one.
+	 */
 	messageSecrets(messageId: string): readonly [string, ...string[]] {
-		return messageSecrets(this.config, messageId);
+		return this.messageKeys('codes and links').map((key) =>
+			createHmac('sha256', key).update(messageId).digest('hex'),
+		) as [string, ...string[]];
 	}
 
 	/**
@@ -771,20 +782,22 @@ export class AuthService {
 	 * promotes `pending` → `active` and marks email verified when an address is present. An account the shop
 	 * switched off, locked or deleted is refused: a link is no way round that.
 	 */
-	async activateCustomer(token: string, newPassword: string): Promise<{ userId: string } | null> {
-		const result = await this.completePasswordReset(token, newPassword, 'storefront');
-		if (!result) return null;
+	activateCustomer(token: string, newPassword: string): Promise<{ userId: string } | null> {
+		return this.transactions.withTransaction(async () => {
+			const result = await this.completePasswordReset(token, newPassword, 'storefront');
+			if (!result) return null;
 
-		const state = await this.customerAuth.findAuthStateById(result.userId);
-		if (!state || (state.status !== 'pending' && state.status !== 'active')) return null;
+			const state = await this.customerAuth.findAuthStateById(result.userId);
+			if (!state || (state.status !== 'pending' && state.status !== 'active')) return null;
 
-		if (state.status === 'pending') {
-			await this.customerAuth.setStatus(result.userId, 'active');
-		}
-		if (state.email) {
-			await this.customerAuth.markEmailVerified(result.userId, this.normalizeEmail(state.email));
-		}
-		return result;
+			if (state.status === 'pending') {
+				await this.customerAuth.setStatus(result.userId, 'active');
+			}
+			if (state.email) {
+				await this.customerAuth.markEmailVerified(result.userId, this.normalizeEmail(state.email));
+			}
+			return result;
+		});
 	}
 
 	async issueEmailVerification(userId: string, email: string): Promise<void> {

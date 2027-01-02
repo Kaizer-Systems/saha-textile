@@ -73,7 +73,7 @@
 						type="button"
 						class="btn btn-sm btn-outline"
 						id="pb_put_back"
-						(click)="ask('put_back')"
+						(click)="ask('put_back', back.revisionId)"
 					>
 						{{ 'pb_put_back' | transloco: { name: back.layoutName } }}
 					</button>

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { CatalogRupee, I18nString, Id, LocalizedText, Slug } from './common';
+import { CatalogRupee, filledFrom, I18nString, Id, LocalizedText, Slug } from './common';
 
 /**
  * Per-product business meaning of an option group (owner lock 2026-07-04).
@@ -191,12 +191,16 @@ export const AddonTemplateFieldWrite = z
 	});
 export type AddonTemplateFieldWrite = z.infer<typeof AddonTemplateFieldWrite>;
 
-/** A priced add-on and what it measures. Whole rupees. A product may override this amount. */
+/**
+ * A priced add-on and what it measures. Whole rupees. A product may override this amount. Its code names it, so the same
+ * route adds one and saves one: `expectedUpdatedAt` is null for a new one.
+ */
 export const AddonTemplateWrite = z.object({
 	code: z.string().min(1),
 	label: z.record(z.string(), z.string()),
 	priceINR: CatalogRupee,
 	fields: z.array(AddonTemplateFieldWrite).max(30).default([]),
 	sizeGuide: z.array(SizeGuideRow).max(20).default([]),
+	...filledFrom,
 });
 export type AddonTemplateWrite = z.infer<typeof AddonTemplateWrite>;

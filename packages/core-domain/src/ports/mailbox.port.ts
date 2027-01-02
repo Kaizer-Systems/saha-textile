@@ -200,12 +200,22 @@ export interface MailboxPort {
 	updateSignature(credentials: MailboxCredentials, address: string, html: string): Promise<void>;
 }
 
+/** What a call to Google can change of a mailbox's record. */
+export type MailboxNews = Partial<Pick<Mailbox, 'status' | 'lastSyncAt' | 'sendAs'>>;
+
 /** Mailboxes (`mailboxes`). The refresh token is not here: see `MailboxTokenStore`. */
 export interface MailboxRepository {
 	list(): Promise<Mailbox[]>;
 	findById(id: string): Promise<Mailbox | null>;
 	findByAddress(address: string): Promise<Mailbox | null>;
+	/** The whole mailbox, when it is connected or switched off. Joins the caller's step. */
 	save(mailbox: Mailbox): Promise<Mailbox>;
+	/**
+	 * Saves what Google said of a mailbox, and nothing else of it, only while it is still connected as `read` says: the
+	 * same sign-in, in the same state. Null when somebody switched it off or connected it again while Google was asked;
+	 * nothing is written then. Joins the caller's step.
+	 */
+	change(read: Mailbox, changes: MailboxNews): Promise<Mailbox | null>;
 }
 
 /** Who may open which mailbox (`mailboxAccess`). */
@@ -248,8 +258,11 @@ export interface ContactMessageRepository {
 	findById(id: string): Promise<ContactMessage | null>;
 	/** A message with the same content hash since `since`, to skip a repeat. */
 	findRecentByHash(contentHash: string, since: string): Promise<ContactMessage | null>;
-	/** Queued or failed messages, and held ones whose time ran out, due another attempt, oldest first. */
-	listPending(limit: number): Promise<ContactMessage[]>;
+	/**
+	 * Queued or failed messages, and held ones whose time ran out, due another attempt, oldest first. Only those that
+	 * arrived at `arrivedSince` or later: one that is no longer tried never takes the place of one that is.
+	 */
+	listPending(arrivedSince: string, limit: number): Promise<ContactMessage[]>;
 	/**
 	 * Takes the message for one delivery attempt, `queued`/`failed` (or `sending` past its
 	 * `claimUntil`) → `sending`, held by `holder` for `forMs` of database time. One conditional
@@ -258,7 +271,7 @@ export interface ContactMessageRepository {
 	claim(id: string, holder: string, forMs: number): Promise<ClaimedContactMessage | null>;
 	/**
 	 * Saves the attempt's outcome and lets go of the message, only while `holder` still holds it.
-	 * Null when the hold ran out and another copy took the message over.
+	 * Null when the hold ran out and another copy took the message over. Joins the caller's step.
 	 */
 	settle(message: ContactMessage, holder: string): Promise<ContactMessage | null>;
 }
@@ -277,7 +290,7 @@ export interface StoredSavedReply {
 	updatedAt: string;
 }
 
-/** Saved replies (`savedReplies`). Content typed by staff; never mail content. */
+/** Saved replies (`savedReplies`). Content typed by staff; never mail content. A change joins the caller's step. */
 export interface SavedReplyRepository {
 	listShared(mailboxId: string): Promise<StoredSavedReply[]>;
 	listPersonal(adminUserId: string): Promise<StoredSavedReply[]>;
@@ -336,13 +349,15 @@ export interface MailboxOutboxRepository {
 	claimDue(now: string, limit: number): Promise<OutboxItem[]>;
 	/** queued → cancelled; null when it already left the queue. */
 	cancel(id: string, context?: TransactionContext): Promise<OutboxItem | null>;
-	markSent(id: string, sent: { id: string; threadId: string }, context?: TransactionContext): Promise<void>;
+	/** It went, once: false when it was marked before, by whoever looked it up first. */
+	markSent(id: string, sent: { id: string; threadId: string }, context?: TransactionContext): Promise<boolean>;
+	/** Moves a message on from where `from` read it: false for one that somebody else moved meanwhile, which stays as it is. */
 	setStatus(
-		id: string,
+		from: OutboxItem,
 		status: Exclude<OutboxStatus, 'sent'>,
 		attemptsDelta?: number,
 		context?: TransactionContext,
-	): Promise<void>;
+	): Promise<boolean>;
 	listByStatus(status: OutboxStatus, limit: number): Promise<OutboxItem[]>;
 	/** A row of this draft still waiting or being sent, so one draft is never queued twice. */
 	findActiveForDraft(mailboxId: string, draftId: string): Promise<OutboxItem | null>;

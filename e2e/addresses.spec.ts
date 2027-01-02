@@ -43,6 +43,7 @@ const answered = [
 	['/en/collections/nope', 404],
 	['/bn/collections/nope', 404],
 	['/en/product/nope', 404],
+	['/product/nope', 404],
 	['/en/product/kurti-palazzo-set?s=blue', 200],
 	['/sitemap.xml', 200],
 	['/robots.txt', 200],

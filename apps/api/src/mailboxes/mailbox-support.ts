@@ -16,9 +16,11 @@ import {
 	type MailboxRepository,
 	MailboxAccessRevoked,
 	type TransactionContext,
+	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
-import { ADMIN_USER_REPOSITORY, AUDIT_LOG_REPOSITORY, MAILBOX_REPOSITORY } from '../infra/tokens';
+import { ADMIN_USER_REPOSITORY, AUDIT_LOG_REPOSITORY, MAILBOX_REPOSITORY, TRANSACTION_MANAGER } from '../infra/tokens';
+import { STEPS_BY_HAND } from '../infra/steps-by-hand';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 
 /** The audit action written for every message sent from the admin. */
@@ -114,7 +116,14 @@ export class MailboxBookkeeping {
 		@Inject(MAILBOX_REPOSITORY) private readonly mailboxes: MailboxRepository,
 		@Optional() @Inject(AUDIT_LOG_REPOSITORY) private readonly audit: AuditLogRepository | null = null,
 		@Optional() @Inject(ADMIN_USER_REPOSITORY) private readonly adminUsers: AdminUserRepository | null = null,
+		/** Not optional where the app wires it. */
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort = STEPS_BY_HAND,
 	) {}
+
+	/** What one press saves here, its line in the edit log with it, is one step. Google is asked before or after it. */
+	inOneStep<T>(work: (context: TransactionContext) => Promise<T>): Promise<T> {
+		return this.transactions.withTransaction(work);
+	}
 
 	/**
 	 * Messages sent from the admin through this mailbox since `since`, newest first, each with
@@ -164,7 +173,7 @@ export class MailboxBookkeeping {
 			return await call();
 		} catch (error) {
 			if (error instanceof MailboxAccessRevoked) {
-				await this.mailboxes.save({ ...mailbox, status: 'needs_reconnect' });
+				await this.mailboxes.change(mailbox, { status: 'needs_reconnect' });
 				throw needsReconnect(mailbox.address);
 			}
 			if (error instanceof HttpException) throw error;

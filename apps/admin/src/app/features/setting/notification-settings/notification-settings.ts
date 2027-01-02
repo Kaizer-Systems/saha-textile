@@ -2,7 +2,7 @@ import { Component, ElementRef, computed, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
-import { NOTIFICATION_PLAN_PERIODS } from '@saha-textile/contracts/values';
+import { messageSavedAt, NOTIFICATION_PLAN_PERIODS } from '@saha-textile/contracts/values';
 import { istDay } from '@saha-textile/core-domain/purchasing';
 import { injectMutation, injectQueryClient } from '@tanstack/angular-query-experimental';
 import { Select2 } from 'ng-select2-component';
@@ -168,6 +168,7 @@ export class NotificationSettings {
 	private readonly upsertMutation = injectMutation(() => ({
 		mutationFn: () => {
 			const value = this.templateForm.getRawValue();
+			const made = this.editing();
 			return lastValueFrom(
 				this.gateway.upsertMessage({
 					key: value.key,
@@ -185,6 +186,8 @@ export class NotificationSettings {
 						? { status: value.emailStatus, emailTemplateId: value.emailTemplateId || null }
 						: null,
 					whatsappTemplateId: value.whatsappTemplateId || null,
+					// The row the form was filled from stays as it was read, also when the table is read again.
+					expectedUpdatedAt: made && messageSavedAt([made.sms, made.email, made.whatsapp]),
 				}),
 			);
 		},

@@ -11,6 +11,7 @@ import {
 	type PendingSignupDoc,
 	type PendingSignupFieldState,
 } from '../models/pending-signup.model';
+import { sessionFrom } from '../transaction-manager';
 
 /**
  * Mongo-backed pending signups (`DEC-SIGNUP-VERIFICATION`).
@@ -66,7 +67,10 @@ export class MongoPendingSignupRepository implements PendingSignupRepository {
 	}
 
 	async findBySessionKey(sessionKey: string): Promise<PendingSignup | null> {
-		const doc = await PendingSignupModel.findOne({ sessionKey }).lean<PendingSignupDoc>().exec();
+		const doc = await PendingSignupModel.findOne({ sessionKey })
+			.session(sessionFrom() ?? null)
+			.lean<PendingSignupDoc>()
+			.exec();
 		return doc ? toDomain(doc) : null;
 	}
 
@@ -129,13 +133,18 @@ export class MongoPendingSignupRepository implements PendingSignupRepository {
 	 * read a live record and both mint an account; here the loser gets `null` and is told the
 	 * signup expired — which is the truth from its point of view. The proved values are part of the
 	 * match, so a value changed at the same moment leaves the record where it is.
+	 *
+	 * It joins the running step: the proof goes with the account or the session it makes, or stays.
 	 */
 	async consume(id: string, proven: ProvenSignupValues): Promise<PendingSignup | null> {
-		const doc = await PendingSignupModel.findOneAndDelete({
-			_id: id,
-			...(proven.email === undefined ? {} : { 'email.value': proven.email, 'email.verified': true }),
-			...(proven.phone === undefined ? {} : { 'phone.value': proven.phone, 'phone.verified': true }),
-		})
+		const doc = await PendingSignupModel.findOneAndDelete(
+			{
+				_id: id,
+				...(proven.email === undefined ? {} : { 'email.value': proven.email, 'email.verified': true }),
+				...(proven.phone === undefined ? {} : { 'phone.value': proven.phone, 'phone.verified': true }),
+			},
+			{ session: sessionFrom() },
+		)
 			.lean<PendingSignupDoc>()
 			.exec();
 		return doc ? toDomain(doc) : null;

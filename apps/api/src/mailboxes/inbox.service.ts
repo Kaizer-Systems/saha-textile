@@ -69,7 +69,6 @@ import {
 	MAILBOX_TOKEN_STORE,
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
-import { STEPS_BY_HAND } from '../infra/steps-by-hand';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { UnsentOrders } from '../purchasing/unsent-orders';
 import {
@@ -176,7 +175,7 @@ export class InboxService {
 					const now = Date.now();
 					const last = mailbox.lastSyncAt ? Date.parse(mailbox.lastSyncAt) : 0;
 					if (now - last >= SYNC_WRITE_MS) {
-						await this.mailboxes.save({ ...mailbox, lastSyncAt: new Date(now).toISOString() });
+						await this.mailboxes.change(mailbox, { lastSyncAt: new Date(now).toISOString() });
 					}
 					return { ...base, status: 'connected', unread };
 				} catch (error) {
@@ -491,7 +490,7 @@ export class InboxService {
 	/** Undo: stops a queued message; it stays in Drafts. 409 once it is on its way. Writer only. */
 	async cancelSend(adminUserId: string, mailboxId: string, outboxId: string): Promise<{ draftId: string }> {
 		await this.ownOutboxItem(adminUserId, mailboxId, outboxId);
-		return this.inStep(async (context) => {
+		return this.books.inOneStep(async (context) => {
 			const cancelled = await this.outbox.cancel(outboxId, context);
 			if (!cancelled) throw new ConflictException(accountsRefusal('already_sent'));
 			await this.takeBack(cancelled, context);
@@ -535,7 +534,7 @@ export class InboxService {
 		// A sender that stopped part way (the API restarted): what happened is looked up, not guessed.
 		for (const item of await this.outbox.listByStatus('sending', 50)) {
 			const claimed = Date.parse(item.claimedAt ?? item.sendAt);
-			if (now.getTime() - claimed > OUTBOX_STALE_MS) await this.outbox.setStatus(item.id, 'uncertain');
+			if (now.getTime() - claimed > OUTBOX_STALE_MS) await this.outbox.setStatus(item, 'uncertain');
 		}
 		for (const item of await this.outbox.listByStatus('uncertain', 20)) await this.reconcile(item, now);
 		return sent;
@@ -561,7 +560,7 @@ export class InboxService {
 			);
 			// The draft is gone: sent already, or deleted in Gmail. Looked up on the next round.
 			if (!result) return not('uncertain', 0);
-			await this.went(item, result);
+			await this.recordQueuedSent(item, result);
 			return { status: 'sent' };
 		} catch (error) {
 			const status = error instanceof HttpException ? error.getStatus() : 502;
@@ -573,20 +572,19 @@ export class InboxService {
 		}
 	}
 
-	private inStep<T>(work: (context: TransactionContext) => Promise<T>): Promise<T> {
-		return (this.transactions ?? STEPS_BY_HAND).withTransaction(work);
-	}
-
 	/** A mail that won't go: its purchase order no longer says it did. */
 	private async takeBack({ meta: { order } }: OutboxItem, context: TransactionContext): Promise<void> {
 		if (order) await this.unsentOrders?.takeBack(order, context);
 	}
 
-	/** Writes how a message stands; one that won't go is taken back from its purchase order in the same step. */
+	/**
+	 * Moves a message on from where it was read. One that won't go is taken back from its purchase order in the same step;
+	 * one that somebody else moved meanwhile is theirs to settle.
+	 */
 	private stands(item: OutboxItem, status: Exclude<OutboxStatus, 'sent'>, attempts = 0): Promise<void> {
-		return this.inStep(async (context) => {
-			await this.outbox.setStatus(item.id, status, attempts, context);
-			if (status === 'failed' || status === 'gone') await this.takeBack(item, context);
+		return this.books.inOneStep(async (context) => {
+			const moved = await this.outbox.setStatus(item, status, attempts, context);
+			if (moved && (status === 'failed' || status === 'gone')) await this.takeBack(item, context);
 		});
 	}
 
@@ -601,7 +599,7 @@ export class InboxService {
 				this.gmail.findByMessageId(credentials, item.messageId),
 			);
 			if (found) {
-				await this.went(item, found);
+				await this.recordQueuedSent(item, found);
 				return;
 			}
 			const draft = await this.books.guard(mailbox, () => this.gmail.getDraft(credentials, item.draftId));
@@ -625,8 +623,12 @@ export class InboxService {
 		return this.credentials(mailbox);
 	}
 
-	/** A kept message went: its row says so, and the log has its line. Only one that waited for Undo could be stopped. */
-	private went(item: OutboxItem, sent: { id: string; threadId: string }): Promise<void> {
+	/**
+	 * Gmail has sent it: the row says so in one step with the line that names who sent it. A stop before that leaves the
+	 * row `sending`, and the next rounds find the message in Sent. One that is marked already has its line. A purchase
+	 * order's mail never waited for Undo, so its line doesn't say so.
+	 */
+	private recordQueuedSent(item: OutboxItem, sent: { id: string; threadId: string }): Promise<void> {
 		const { order, ...counts } = item.meta;
 		const facts = {
 			...counts,
@@ -634,8 +636,8 @@ export class InboxService {
 			threadId: sent.threadId,
 			...(order ? {} : { undoable: true }),
 		};
-		return this.inStep(async (context) => {
-			await this.outbox.markSent(item.id, sent, context);
+		return this.books.inOneStep(async (context) => {
+			if (!(await this.outbox.markSent(item.id, sent, context))) return;
 			await this.books.record(item.adminUserId, MESSAGE_SENT, item.mailboxId, facts, context);
 		});
 	}
@@ -955,7 +957,7 @@ export class InboxService {
 		if (!(error instanceof HttpException) || error.getStatus() !== 502) return;
 		const sendAs = await this.gmail.listSendAs(credentials).catch(() => null);
 		if (!sendAs || sendAs.some((entry) => entry.address === address)) return;
-		await this.mailboxes.save({ ...mailbox, sendAs });
+		await this.mailboxes.change(mailbox, { sendAs });
 		throw new BadRequestException(accountsRefusal('from_not_allowed'));
 	}
 
@@ -982,7 +984,7 @@ export class InboxService {
 	private async credentials(mailbox: Mailbox): Promise<Opened> {
 		const refreshToken = await this.tokens.get(mailbox.id);
 		if (!refreshToken) {
-			await this.mailboxes.save({ ...mailbox, status: 'needs_reconnect' });
+			await this.mailboxes.change(mailbox, { status: 'needs_reconnect' });
 			throw needsReconnect(mailbox.address);
 		}
 		return { mailbox, credentials: { address: mailbox.address, refreshToken } };

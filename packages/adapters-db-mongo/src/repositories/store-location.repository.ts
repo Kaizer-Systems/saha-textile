@@ -71,7 +71,14 @@ export class MongoStoreLocationRepository implements StoreLocationRepository {
 	async setOrder(ids: readonly string[], context?: TransactionContext): Promise<void> {
 		if (!ids.length) return;
 		await StoreLocationModel.bulkWrite(
-			ids.map((id, index) => ({ updateOne: { filter: { _id: id }, update: { $set: { displayOrder: index } } } })),
+			ids.map((id, index) => ({
+				updateOne: {
+					filter: { _id: id },
+					update: { $set: { displayOrder: index } },
+					// The place is not on the store's form: one that is open stays good.
+					timestamps: false,
+				},
+			})),
 			{ session: sessionFrom(context) },
 		);
 	}

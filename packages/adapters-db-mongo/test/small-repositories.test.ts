@@ -227,6 +227,7 @@ describe.skipIf(!hasMongoEnv())('small repositories (integration, rs0)', () => {
 				priceINR: 1,
 				fields: [],
 				sizeGuide: [],
+				updatedAt: expect.any(String),
 			});
 			expect(row(list, 'full')?.label).toEqual({ en: 'Full', bn: 'Complet' });
 			expect(row(list, 'full')?.fields).toEqual([field]);

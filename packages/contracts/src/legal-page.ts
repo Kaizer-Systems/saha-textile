@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { Id, IsoDateTime, LocalizedText } from './common';
+import { filledFrom, Id, IsoDateTime, LocalizedText } from './common';
 
 /**
  * The four legal pages (Legal Pages brief, choice A, approved 15 Nov 2026): written in Admin › Pages in every shop
@@ -15,7 +15,7 @@ export type LegalPageSlug = z.infer<typeof LegalPageSlug>;
 export const LEGAL_PAGE_REQUIRED = ['title', 'content'] as const;
 export type LegalPageField = (typeof LEGAL_PAGE_REQUIRED)[number];
 
-/** `PATCH /admin/pages/:slug`: the page's words per language (content is cleaned on save) and its share picture. */
+/** A legal page's words per language (content is cleaned on save) and its share picture. */
 export const LegalPageWrite = z.object({
 	title: LocalizedText,
 	content: LocalizedText,
@@ -26,6 +26,10 @@ export const LegalPageWrite = z.object({
 	metaImageVersionId: Id.nullable().default(null),
 });
 export type LegalPageWrite = z.infer<typeof LegalPageWrite>;
+
+/** `PATCH /admin/pages/:slug`: the form, over the copy it was filled from. */
+export const LegalPageUpdate = LegalPageWrite.extend(filledFrom);
+export type LegalPageUpdate = z.infer<typeof LegalPageUpdate>;
 
 /** A legal page as stored. Every save writes a new version; earlier ones are kept (choice 3). */
 export const LegalPage = LegalPageWrite.extend({

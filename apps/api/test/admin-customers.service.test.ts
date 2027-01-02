@@ -1,11 +1,11 @@
 import { DuplicateIdentifierError } from '@saha-textile/core-domain';
 import { ConflictException } from '@nestjs/common';
-import type { Customer, PasswordResetToken } from '@saha-textile/contracts';
+import type { Customer } from '@saha-textile/contracts';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AdminCustomersService } from '../src/admin/admin-customers.service';
+import { activationLinksInMemory } from './activation-links-copy';
 import { plainSteps } from './plain-steps';
-import { waitingMessagesInMemory, wholeRound } from './waiting-messages-copy';
 
 const customerFixture = (overrides: Partial<Customer> = {}): Customer => ({
 	id: 'cus_test_1',
@@ -27,11 +27,6 @@ const customerFixture = (overrides: Partial<Customer> = {}): Customer => ({
 });
 
 describe('AdminCustomersService', () => {
-	const config = {
-		cookies: { csrfSecret: 'test-csrf-secret' },
-		jwt: { refreshSecret: 'test-refresh-secret' },
-		media: { shopOrigin: 'https://shop.example' },
-	};
 	const customers = {
 		list: vi.fn(),
 		findById: vi.fn(),
@@ -43,29 +38,13 @@ describe('AdminCustomersService', () => {
 		updateAddress: vi.fn(),
 		deleteAddress: vi.fn(),
 	};
-	let links: PasswordResetToken[] = [];
-	const resets = {
-		create: vi.fn(async (token: PasswordResetToken) => void links.push(token)),
-		endActivations: vi.fn(async (_userId: string, at: string) => {
-			for (const link of links) link.usableUntil = at;
-			return links.length;
-		}),
-		findByHash: vi.fn(async (hash: string) => links.find((link) => link.tokenHash === hash) ?? null),
-	};
 	const notifications = {
-		send: vi.fn(async () => ({ status: 'sent', providerMessageId: null, outboxEntryId: 'o1' })),
+		send: vi.fn(async () => ({ status: 'sent' as const, providerMessageId: null, outboxEntryId: 'o1' })),
 	};
+	const { links, resets, waiting } = activationLinksInMemory({ notifications, customers }, 'https://shop.example');
 	const orders = { listByUser: vi.fn() };
 
-	const service = () =>
-		new AdminCustomersService(
-			config as never,
-			customers as never,
-			resets as never,
-			notifications as never,
-			orders as never,
-			plainSteps,
-		);
+	const service = () => new AdminCustomersService(customers as never, links, orders as never, plainSteps);
 
 	beforeEach(() => {
 		vi.clearAllMocks();
@@ -75,7 +54,6 @@ describe('AdminCustomersService', () => {
 			customers.findById.mockResolvedValue(row);
 			return row;
 		});
-		links = [];
 		customers.list.mockResolvedValue({
 			items: [],
 			meta: { page: 1, pageSize: 24, total: 0, totalPages: 0, hasNext: false, hasPrev: false },
@@ -179,6 +157,8 @@ describe('AdminCustomersService', () => {
 			expect(first.variables).not.toHaveProperty('displayName');
 			expect(second.variables.token).not.toBe(first.variables.token);
 			expect(second.variables.name).toBe('New');
+			// Both are off the list again.
+			expect(waiting.rows.size).toBe(0);
 		});
 
 		it('always starts waiting for activation, whatever status staff send', async () => {
@@ -232,118 +212,10 @@ describe('AdminCustomersService', () => {
 		});
 	});
 
-	describe('the activation links of one press', () => {
-		let waiting: ReturnType<typeof waitingMessagesInMemory>;
-		const copy = (keys: object = config.cookies) =>
-			new AdminCustomersService(
-				{ ...config, cookies: keys } as never,
-				customers as never,
-				resets as never,
-				notifications as never,
-				orders as never,
-				plainSteps,
-				null,
-				null,
-				undefined,
-				undefined,
-				waiting.service,
-			);
-		const sent = () =>
-			(
-				notifications.send.mock.calls as unknown as [
-					{ channel: string; destination: string; idempotencyKey: string; variables: { token: string } },
-				][]
-			).map(([message]) => message);
-		const resend = (by = copy()) => by.resendActivation('cus_test_1', { activationChannels: ['email', 'sms'] });
-		/** The server stops right after the step; a minute later another copy's round looks. */
-		const stopped = async () => {
-			vi.spyOn(waiting.service, 'send').mockResolvedValueOnce(undefined);
-			await resend();
-			for (const row of waiting.rows.values()) row.heldUntil = 0;
-		};
-		const round = (by: () => unknown = copy) => {
-			by();
-			return waiting.service.round(wholeRound);
-		};
-
-		beforeEach(() => {
-			waiting = waitingMessagesInMemory();
-		});
-
-		it('end the older ones, go to the address each was made for, and wait for nothing once sent', async () => {
-			await resend();
-			const first = sent();
-			expect(first.map(({ channel, destination }) => [channel, destination])).toEqual([
-				['email', 'shopper@example.test'],
-				['sms', '+919876543210'],
-			]);
-			expect(waiting.rows.size).toBe(0);
-			await resend();
-			expect(new Set(sent().map(({ idempotencyKey }) => idempotencyKey)).size).toBe(4);
-			expect(links.map(({ usableUntil }) => Date.parse(String(usableUntil)) > Date.now())).toEqual([
-				false,
-				false,
-				true,
-				true,
-			]);
-		});
-
-		it('go from another copy when the server stopped after saving them, and say so in no row', async () => {
-			await stopped();
-			expect(sent()).toEqual([]);
-			expect([...waiting.rows.values()]).toMatchObject([
-				{ kind: 'customer_activation', recordId: 'cus_test_1', about: { channels: 'email,sms' } },
-			]);
-			expect(await round()).toBe('finished 1');
-			const [email] = sent();
-			// The token is made from the message's id each time it is needed, and kept nowhere.
-			expect(JSON.stringify([...links, ...waiting.rows.values()])).not.toContain(email?.variables.token);
-			expect([sent().length, waiting.rows.size]).toEqual([2, 0]);
-		});
-
-		it('are made again with the key before a planned key change', async () => {
-			await stopped();
-			await round(() => copy({ csrfSecret: 'a-new-secret', csrfSecretPrevious: config.cookies.csrfSecret }));
-			expect(sent().map(({ channel }) => channel)).toEqual(['email', 'sms']);
-		});
-
-		it('send nothing late for a link that was used, ended or ran out, or whose customer is gone', async () => {
-			await stopped();
-			const [email, sms] = links as [PasswordResetToken, PasswordResetToken];
-			email.consumedAt = new Date().toISOString();
-			sms.usableUntil = new Date().toISOString();
-			await round();
-			expect([sent(), waiting.rows.size]).toEqual([[], 0]);
-			await stopped();
-			customers.findById.mockResolvedValue(null);
-			await round();
-			expect([sent(), waiting.rows.size]).toEqual([[], 0]);
-		});
-
-		it('wait for the next round while another copy is sending them', async () => {
-			notifications.send.mockResolvedValueOnce({
-				status: 'queued',
-				providerMessageId: null,
-				outboxEntryId: 'o1',
-			});
-			await resend();
-			expect(waiting.rows.size).toBe(1);
-		});
-	});
-
 	describe('update follows offers and activation (consent brief)', () => {
 		const consents = { contactChanged: vi.fn(async () => {}), accountClosed: vi.fn(async () => {}) };
 		const withConsents = () =>
-			new AdminCustomersService(
-				config as never,
-				customers as never,
-				resets as never,
-				notifications as never,
-				orders as never,
-				plainSteps,
-				null,
-				consents as never,
-			);
+			new AdminCustomersService(customers as never, links, orders as never, plainSteps, null, consents as never);
 
 		it('stops both offers when staff block the account, and never writes the sign-in address', async () => {
 			customers.findById.mockResolvedValue(customerFixture({ status: 'active' }));

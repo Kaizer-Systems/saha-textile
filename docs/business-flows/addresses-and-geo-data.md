@@ -70,7 +70,7 @@ Both rules live in `packages/core-domain/src/catalog/title-case.ts`, a browser-s
 | `POST /storefront/account/addresses`                       | The signed-in customer       | Saves a named address, with the same checks.              |
 | `PATCH /storefront/account/addresses/:addressId`           | The signed-in customer       | Changes some fields; the whole address is checked again.  |
 | `POST /admin/customers/:customerId/address-book`           | Staff with `customer.update` | Adds an address to a customer, with the same checks.      |
-| `PUT /admin/customers/:customerId/address-book/:addressId` | Staff with `customer.update` | Replaces one of a customer's addresses.                   |
+| `PUT /admin/customers/:customerId/address-book/:addressId` | Staff with `customer.update` | Replaces one, unless that customer was saved since.       |
 | `POST /admin/customers/:customerId/addresses`              | Staff with `customer.update` | Adds an address to a customer, with the same checks.      |
 | `PATCH /admin/customers/:customerId/addresses/:addressId`  | Staff with `customer.update` | Changes some fields; the whole address is checked again.  |
 | `DELETE /admin/customers/:customerId/addresses/:addressId` | Staff with `customer.update` | Removes one of a customer's addresses.                    |

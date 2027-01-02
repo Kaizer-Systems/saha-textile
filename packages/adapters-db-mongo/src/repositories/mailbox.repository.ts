@@ -7,6 +7,7 @@ import {
 	type ClaimedContactMessage,
 	type ContactMessageRepository,
 	type MailboxAccessRepository,
+	type MailboxNews,
 	type MailboxOutboxRepository,
 	type MailboxRepository,
 	type OutboxItem,
@@ -88,6 +89,23 @@ export class MongoMailboxRepository implements MailboxRepository {
 			{ upsert: true, session: sessionFrom() },
 		).exec();
 		return (await this.findById(parsed.id)) as Mailbox;
+	}
+
+	async change(read: Mailbox, { status, lastSyncAt, sendAs }: MailboxNews): Promise<Mailbox | null> {
+		const doc = await MailboxModel.findOneAndUpdate(
+			{ _id: read.id, status: read.status, connectedAt: date(read.connectedAt) },
+			{
+				$set: {
+					...(status === undefined ? {} : { status }),
+					...(lastSyncAt === undefined ? {} : { lastSyncAt: date(lastSyncAt) }),
+					...(sendAs === undefined ? {} : { sendAs }),
+				},
+			},
+			{ new: true, session: sessionFrom() },
+		)
+			.lean<MailboxDoc>()
+			.exec();
+		return doc ? toMailbox(doc) : null;
 	}
 }
 
@@ -204,15 +222,19 @@ export class MongoMailboxTokenStore implements MailboxTokenStore {
 	}
 
 	async put(mailboxId: string, refreshToken: string): Promise<void> {
+		const token = this.locked(refreshToken);
+		await MailboxModel.updateOne({ _id: mailboxId }, { $set: { token } }, { session: sessionFrom() }).exec();
+	}
+
+	private locked(refreshToken: string) {
 		const iv = randomBytes(12);
 		const cipher = createCipheriv(ALGORITHM, this.key, iv);
 		const data = Buffer.concat([cipher.update(refreshToken, 'utf8'), cipher.final()]);
-		const token = {
+		return {
 			iv: iv.toString('base64'),
 			tag: cipher.getAuthTag().toString('base64'),
 			data: data.toString('base64'),
 		};
-		await MailboxModel.updateOne({ _id: mailboxId }, { $set: { token } }, { session: sessionFrom() }).exec();
 	}
 
 	async get(mailboxId: string): Promise<string | null> {
@@ -222,7 +244,13 @@ export class MongoMailboxTokenStore implements MailboxTokenStore {
 		const current = decrypt(this.key, token);
 		if (current !== null || !this.previousKey) return current;
 		const previous = decrypt(this.previousKey, token);
-		if (previous !== null) await this.put(mailboxId, previous);
+		// Only over the one just read: a token forgotten or replaced meanwhile stays so.
+		if (previous !== null)
+			await MailboxModel.updateOne(
+				{ _id: mailboxId, 'token.data': token.data },
+				{ $set: { token: this.locked(previous) } },
+				{ session: sessionFrom() },
+			).exec();
 		return previous;
 	}
 
@@ -300,7 +328,7 @@ export class MongoContactMessageRepository implements ContactMessageRepository {
 		const doc = await ContactMessageModel.findOneAndUpdate(
 			{ _id: id, status: 'sending', claimedBy: holder },
 			{ $set: fields },
-			{ returnDocument: 'after' },
+			{ returnDocument: 'after', session: sessionFrom() },
 		)
 			.lean<ContactMessageDoc>()
 			.exec();
@@ -323,8 +351,8 @@ export class MongoContactMessageRepository implements ContactMessageRepository {
 		return doc ? toContactMessage(doc) : null;
 	}
 
-	async listPending(limit: number): Promise<ContactMessage[]> {
-		const docs = await ContactMessageModel.find(CONTACT_DUE)
+	async listPending(arrivedSince: string, limit: number): Promise<ContactMessage[]> {
+		const docs = await ContactMessageModel.find({ ...CONTACT_DUE, createdAt: { $gte: new Date(arrivedSince) } })
 			.sort({ createdAt: 1 })
 			.limit(limit)
 			.lean<ContactMessageDoc[]>()
@@ -407,25 +435,27 @@ export class MongoMailboxOutboxRepository implements MailboxOutboxRepository {
 		return doc ? toOutbox(doc) : null;
 	}
 
-	async markSent(id: string, sent: { id: string; threadId: string }, context?: TransactionContext): Promise<void> {
-		await MailboxOutboxModel.updateOne(
-			{ _id: id },
+	async markSent(id: string, sent: { id: string; threadId: string }, context?: TransactionContext): Promise<boolean> {
+		const marked = await MailboxOutboxModel.updateOne(
+			{ _id: id, status: { $ne: 'sent' } },
 			{ $set: { status: 'sent', sentMessageId: sent.id, threadId: sent.threadId } },
 			{ session: sessionFrom(context) },
 		).exec();
+		return marked.modifiedCount > 0;
 	}
 
 	async setStatus(
-		id: string,
+		from: OutboxItem,
 		status: Exclude<OutboxStatus, 'sent'>,
 		attemptsDelta = 0,
 		context?: TransactionContext,
-	): Promise<void> {
-		await MailboxOutboxModel.updateOne(
-			{ _id: id },
+	): Promise<boolean> {
+		const moved = await MailboxOutboxModel.updateOne(
+			{ _id: from.id, status: from.status, claimedAt: date(from.claimedAt) },
 			{ $set: { status }, $inc: { attempts: attemptsDelta } },
 			{ session: sessionFrom(context) },
 		).exec();
+		return moved.matchedCount > 0;
 	}
 
 	async findActiveForDraft(mailboxId: string, draftId: string): Promise<OutboxItem | null> {
@@ -477,7 +507,10 @@ export class MongoSavedReplyRepository implements SavedReplyRepository {
 	}
 
 	async findById(id: string): Promise<StoredSavedReply | null> {
-		const doc = await SavedReplyModel.findById(id).lean<SavedReplyDoc>().exec();
+		const doc = await SavedReplyModel.findById(id)
+			.session(sessionFrom() ?? null)
+			.lean<SavedReplyDoc>()
+			.exec();
 		return doc ? toSavedReply(doc) : null;
 	}
 
@@ -509,7 +542,7 @@ export class MongoSavedReplyRepository implements SavedReplyRepository {
 		const doc = await SavedReplyModel.findOneAndUpdate(
 			{ _id: id },
 			{ $set: { ...change, updatedAt: new Date(change.updatedAt) } },
-			{ new: true },
+			{ new: true, session: sessionFrom() },
 		)
 			.lean<SavedReplyDoc>()
 			.exec();
@@ -517,7 +550,7 @@ export class MongoSavedReplyRepository implements SavedReplyRepository {
 	}
 
 	async delete(id: string): Promise<boolean> {
-		const result = await SavedReplyModel.deleteOne({ _id: id }).exec();
+		const result = await SavedReplyModel.deleteOne({ _id: id }, { session: sessionFrom() }).exec();
 		return result.deletedCount > 0;
 	}
 }

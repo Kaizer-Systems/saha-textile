@@ -1,7 +1,14 @@
 import { randomUUID } from 'node:crypto';
 
 import { ConflictException, Inject, Injectable, Optional } from '@nestjs/common';
-import type { AdminSavedBlockRow, AuditLog, PageTypeKey, SaveBlockRequest, SavedBlock } from '@saha-textile/contracts';
+import type {
+	AdminSavedBlockRow,
+	AuditLog,
+	PageTypeKey,
+	SaveBlockRequest,
+	SavedBlock,
+	UpdateBlockRequest,
+} from '@saha-textile/contracts';
 import {
 	type AdminUserRepository,
 	type AuditLogRepository,
@@ -10,10 +17,11 @@ import {
 	blockSection,
 	linkedBlockIds,
 	registeredPageTypes,
+	type TransactionContext,
 	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
-import { codedRefusal } from '../common/coded-refusal';
+import { codedRefusal, refuseOlderCopy } from '../common/coded-refusal';
 import {
 	ADMIN_USER_REPOSITORY,
 	AUDIT_LOG_REPOSITORY,
@@ -41,6 +49,10 @@ export class PageBlocksService {
 		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort | null = null,
 	) {}
 
+	private inOneStep<T>(work: (context?: TransactionContext) => Promise<T>): Promise<T> {
+		return this.transactions ? this.transactions.withTransaction(work) : work();
+	}
+
 	async list(): Promise<AdminSavedBlockRow[]> {
 		const [blocks, uses] = await Promise.all([this.blocks.list(), this.linkedUses()]);
 		return Promise.all(
@@ -66,9 +78,9 @@ export class PageBlocksService {
 		await addingOnce(
 			this.transactions,
 			'pageBlock',
-			async () => {
+			async (context) => {
 				await this.blocks.save(block);
-				await this.record(actor, 'page_block.create', id, { type: block.section.type });
+				await this.record(actor, 'page_block.create', id, { type: block.section.type }, context);
 			},
 			() => ({ id, number: block.name }),
 		);
@@ -82,41 +94,50 @@ export class PageBlocksService {
 		return { block, linkedUses, updatedByName: await this.adminName(block.updatedBy) };
 	}
 
-	/** A change to a block: linked layouts take it at their next Go Live. */
+	/** A change to a block, over the copy it was made from: linked layouts take it at their next Go Live. */
 	async update(
 		actor: string | null,
 		id: string,
-		request: SaveBlockRequest,
+		request: UpdateBlockRequest,
 		now = new Date(),
 	): Promise<AdminSavedBlockRow> {
-		const current = await this.blocks.find(id);
-		if (!current) throw gone('saved_block_not_found');
-		const block: SavedBlock = {
-			...current,
-			name: request.name,
-			section: blockSection(request.section, id),
-			updatedAt: now.toISOString(),
-			updatedBy: actor,
-		};
-		await this.blocks.save(block);
-		const uses = (await this.linkedUses()).get(id) ?? 0;
-		await this.record(actor, 'page_block.update', id, { linkedUses: uses });
-		return { block, linkedUses: uses, updatedByName: await this.adminName(actor) };
+		const { block, linkedUses } = await this.inOneStep(async (context) => {
+			const current = await this.blocks.find(id);
+			if (!current) throw gone('saved_block_not_found');
+			refuseOlderCopy(request.expectedUpdatedAt, current.updatedAt);
+			const changed: SavedBlock = {
+				...current,
+				name: request.name,
+				section: blockSection(request.section, id),
+				updatedAt: now.toISOString(),
+				updatedBy: actor,
+			};
+			await this.blocks.save(changed);
+			const uses = (await this.linkedUses()).get(id) ?? 0;
+			await this.record(actor, 'page_block.update', id, { linkedUses: uses }, context);
+			return { block: changed, linkedUses: uses };
+		});
+		return { block, linkedUses, updatedByName: await this.adminName(actor) };
 	}
 
 	async remove(actor: string | null, id: string): Promise<void> {
-		if (!(await this.blocks.find(id))) throw gone('saved_block_not_found');
-		const uses = (await this.linkedUses()).get(id) ?? 0;
-		if (uses > 0) {
-			throw new ConflictException(
-				codedRefusal('block_in_use', 'Layouts are linked to this block', 'block', { linkedUses: uses }),
-			);
-		}
-		await this.blocks.remove(id);
-		await this.record(actor, 'page_block.delete', id, {});
+		await this.inOneStep(async (context) => {
+			if (!(await this.blocks.find(id))) throw gone('saved_block_not_found');
+			const uses = (await this.linkedUses()).get(id) ?? 0;
+			if (uses > 0) {
+				throw new ConflictException(
+					codedRefusal('block_in_use', 'Layouts are linked to this block', 'block', { linkedUses: uses }),
+				);
+			}
+			await this.blocks.remove(id);
+			await this.record(actor, 'page_block.delete', id, {}, context);
+		});
 	}
 
-	/** How many layouts link each block, from their draft and their last live revision. */
+	/**
+	 * How many layouts link each block, from their draft and their last live revision. One read after the other: a change
+	 * and a delete ask in their step.
+	 */
 	private async linkedUses(): Promise<Map<string, number>> {
 		const counts = new Map<string, number>();
 		for (const rules of registeredPageTypes()) {
@@ -144,6 +165,7 @@ export class PageBlocksService {
 		action: string,
 		entityId: string,
 		metadata: Record<string, unknown>,
+		context?: TransactionContext,
 	): Promise<void> {
 		if (!this.audit) return;
 		const entry: AuditLog = {
@@ -163,6 +185,6 @@ export class PageBlocksService {
 			userAgentHash: null,
 			createdAt: new Date().toISOString(),
 		};
-		await this.audit.append(entry);
+		await this.audit.append(entry, context);
 	}
 }

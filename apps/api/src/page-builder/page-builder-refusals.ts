@@ -12,6 +12,10 @@ export const gone = (code: PageGone): NotFoundException =>
 export const notYours = (code: PageRight): ForbiddenException =>
 	new ForbiddenException(codedRefusal(code, NOT_YOURS[code], 'page'));
 
+/** What the page shows has changed since the person was offered this layout to put back. */
+export const putBackChanged = (): ConflictException =>
+	new ConflictException(codedRefusal('put_back_changed', 'Something else showed before by now', 'revisionId'));
+
 /** The layout was saved again since the person opened or checked it. */
 export const movedOn = (last: { savedBy: string | null; savedAt: string }): ConflictException =>
 	new ConflictException(

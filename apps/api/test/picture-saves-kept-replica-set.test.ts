@@ -165,7 +165,7 @@ describe.skipIf(!hasMongoEnv())('a picture saved while its sizes are being made,
 
 	it('keeps the texts typed during the run beside what it made', async () => {
 		await repo.create(waiting());
-		await run(() => service().updateText('usr_owner', ID, { alt: { en: 'A red Banarasi saree' } }));
+		await run(() => service().updateText('usr_owner', ID, { alt: { en: 'A red Banarasi saree' }, asRead: {} }));
 		const saved = await picture();
 		expect(saved).toMatchObject({
 			text: { alt: { en: 'A red Banarasi saree' } },
@@ -178,7 +178,8 @@ describe.skipIf(!hasMongoEnv())('a picture saved while its sizes are being made,
 
 	it('refuses a new web file name during the run, with nothing saved', async () => {
 		await repo.create(waiting());
-		const rename = () => service().updateText('usr_owner', ID, { slug: 'banarasi', alt: { en: 'Banarasi' } });
+		const write = { slug: 'banarasi', alt: { en: 'Banarasi' }, asRead: { slug: 'red-saree' } };
+		const rename = () => service().updateText('usr_owner', ID, write);
 		let answer = '';
 		await run(async () => {
 			answer = await rename().then(
@@ -228,7 +229,7 @@ describe.skipIf(!hasMongoEnv())('a picture saved while its sizes are being made,
 
 	it('leaves the sizes made when texts read before the run ended are saved after it', async () => {
 		await repo.create(waiting({ versions: [VERSION] }));
-		await service(run).updateText('usr_owner', ID, { alt: { en: 'A red saree' } });
+		await service(run).updateText('usr_owner', ID, { alt: { en: 'A red saree' }, asRead: {} });
 		const saved = await picture();
 		expect(saved).toMatchObject({
 			text: { alt: { en: 'A red saree' } },

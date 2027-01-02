@@ -128,6 +128,7 @@ import {
 	shipmentProgress,
 	type ShipmentRepository,
 	shipmentStatusOf,
+	statusNotices,
 	type ShippingRuleRepository,
 	shrinkLine,
 	STATUS_MESSAGES,
@@ -191,6 +192,7 @@ import {
 } from '../infra/tokens';
 import { APP_CONFIG } from '../config/app-config';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
+import { OrderPictures } from '../orders/order-pictures';
 import { homeCountryOf } from '../shipping/home-country';
 import { DEFAULT_SHIPPING_SETTINGS } from '../shipping/shipping-admin.service';
 import { orderMoved, parcelMoved, refuseIfMoved } from './order-moved';
@@ -584,6 +586,8 @@ export class AdminOrdersService implements OnModuleInit {
 		/** The date rules (Part 9): which days may be given. The app always wires them: a missing provider stops the start. */
 		@Inject(DateRulesService)
 		private readonly dates: Pick<DateRulesService, 'check' | 'checkRange' | 'problem'> | null = null,
+		/** The pictures of the lines by their photos; the app always wires it: a missing provider stops the start. */
+		@Inject(OrderPictures) private readonly pictures: Pick<OrderPictures, 'today'> | null = null,
 	) {}
 
 	/** What the status machine reads beside the order: its issued invoices, and whether tax invoices are on. */
@@ -720,6 +724,11 @@ export class AdminOrdersService implements OnModuleInit {
 	 */
 	async tell(before: Order, after: Order, facts: OrderNoticeFacts = {}): Promise<void> {
 		await this.notices?.afterChange(before, after, facts);
+	}
+
+	/** In the step of a change that `tell` follows: its messages are written down, so none is lost when the server stops in between. */
+	async keepTold(before: Order, after: Order, context: TransactionContext): Promise<void> {
+		await this.notices?.wait(after, statusNotices(before.status, after.status), {}, context);
 	}
 
 	/** The history's "Customer told" for these messages: only the ones that have somewhere to go. */
@@ -965,7 +974,7 @@ export class AdminOrdersService implements OnModuleInit {
 		return {
 			// "On the invoice" is what the issued tax invoices state, added here so no screen adds invoices up itself.
 			order: {
-				...order,
+				...((await this.pictures?.today(order)) ?? order),
 				...live,
 				balance: live.balance && invoicedINR !== null ? { ...live.balance, invoicedINR } : live.balance,
 			},
@@ -2096,6 +2105,7 @@ export class AdminOrdersService implements OnModuleInit {
 					...(abroad ? { currency: abroad.currency, amount: abroad.amountSent } : {}),
 				},
 			});
+			await this.notices?.wait(saved, receipt, { paymentId }, context, paymentId);
 			return { saved, payment };
 		};
 		const { saved, payment } = await addingOnce(this.transactions, 'orderPayment', record, (added) => ({
@@ -2606,6 +2616,7 @@ export class AdminOrdersService implements OnModuleInit {
 		this.refuseParcel(order, existing, pieces);
 		const stamp = await this.checkLeaving(order, input.shipped, actor, now);
 		const at = now.toISOString();
+		const place = `parcel:${existing.length + 1}`;
 		const leaving = async (context: TransactionContext) => {
 			const parcel = await this.shipParcel(
 				order,
@@ -2650,6 +2661,7 @@ export class AdminOrdersService implements OnModuleInit {
 			const { shipment } = parcel;
 			const saved =
 				shipment.extraDeliveryINR > 0 ? await this.chargeSplit(updated, parcel, actor, at, context) : updated;
+			await this.notices?.wait(saved, ['order_shipped'], { shipmentId: shipment.id }, context, place);
 			return { saved, shipment };
 		};
 		const { saved, shipment } = await addingOnce(
@@ -2658,12 +2670,7 @@ export class AdminOrdersService implements OnModuleInit {
 			leaving,
 			(added) => added.shipment,
 		);
-		await this.notices?.send(
-			saved,
-			['order_shipped'],
-			await this.parcelFacts(saved, shipment),
-			`parcel:${existing.length + 1}`,
-		);
+		await this.notices?.send(saved, ['order_shipped'], await this.parcelFacts(saved, shipment), place);
 		return this.detail(id, now);
 	}
 

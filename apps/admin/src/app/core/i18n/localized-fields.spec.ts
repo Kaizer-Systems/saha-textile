@@ -2,7 +2,7 @@ import { FormControl, FormGroup } from '@angular/forms';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { focusField, gapsByLocale, LocalizedFields } from './localized-fields';
+import { focusField, gapsByLocale, LocalizedFields, writtenIn } from './localized-fields';
 
 afterEach(() => {
 	document.body.innerHTML = '';
@@ -30,6 +30,17 @@ describe('language gaps', () => {
 			en: [{ key: 'en', label: 'x' }],
 			bn: [{ key: 'bn', label: 'x' }],
 		});
+	});
+});
+
+describe('the languages a text is written in', () => {
+	it('leaves the empty ones out and keeps one order', () => {
+		const typed = writtenIn({ en: 'Silk', hi: '  ', bn: 'রেশম' });
+		expect(Object.entries(typed)).toEqual([
+			['bn', 'রেশম'],
+			['en', 'Silk'],
+		]);
+		expect(writtenIn({})).toEqual({});
 	});
 });
 

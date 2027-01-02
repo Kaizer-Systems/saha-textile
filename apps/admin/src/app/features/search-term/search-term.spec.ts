@@ -300,7 +300,10 @@ describe('Storefront settings', () => {
 		settings.set(shopSettings({ share: { ...shopSettings().share, hashtags: false }, updatedAt: LATER }));
 		TestBed.tick();
 		expect([page.xHandle(), page.hashtags()]).toEqual(['Typed', true]);
-		save.mockReturnValueOnce(throwError(() => refusal('expectedUpdatedAt', 'stale_revision')));
+		const older = { path: ['expectedUpdatedAt'], code: 'stale_revision', message: 'Someone else saved this first' };
+		save.mockReturnValueOnce(
+			throwError(() => new HttpErrorResponse({ status: 409, error: { error: { issues: [older] } } })),
+		);
 		page.submit();
 		expect(save).toHaveBeenLastCalledWith(
 			expect.objectContaining({ expectedUpdatedAt: '2026-12-31T10:00:00.000Z' }),

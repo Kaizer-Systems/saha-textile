@@ -568,10 +568,12 @@ describe('categories and attributes', () => {
 			slug: 'silk',
 			parentId: null,
 			alsoUnder: [],
+			expectedUpdatedAt: null,
 			...over,
 		}) as never;
 	const attribute = (code: string) =>
 		({
+			expectedUpdatedAt: null,
 			code,
 			label: both,
 			defaultRole: 'filter_only',

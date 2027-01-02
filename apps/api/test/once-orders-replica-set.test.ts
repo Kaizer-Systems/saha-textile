@@ -322,6 +322,7 @@ describe.skipIf(!canRun())('saves of the order, cash, customer and business page
 				boxes: [box('Counter', 'day_sheet'), box('Petty', 'fixed_float')],
 				denominations: settings.denominations,
 				rules: settings.rules,
+				expectedUpdatedAt: settings.updatedAt,
 			}),
 			OWNER_ID,
 		);

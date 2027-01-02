@@ -103,6 +103,8 @@ export class FormAttribute {
 	readonly pictures = signal<ReadonlyMap<string, IAttachment>>(new Map());
 	/** Set when editing: the code stays, because products point at it. */
 	readonly code = signal<string | null>(null);
+	/** The attribute's `updatedAt` as the form was filled, which the save names; null for a new one. */
+	private expectedUpdatedAt: string | null = null;
 
 	readonly styleOptions = OPTION_LOOKS.map((value) => ({ value, label: value }));
 	private readonly translations = toSignal(this.transloco.selectTranslation());
@@ -281,6 +283,7 @@ export class FormAttribute {
 
 	private load(definition: AttributeDefinition) {
 		this.code.set(definition.code);
+		this.expectedUpdatedAt = definition.updatedAt ?? null;
 		this.fields.load({ name: definition.label });
 		this.terms.set(definition.terms);
 		for (const id of new Set(definition.terms.flatMap((term) => term.swatchAssetId ?? []))) {
@@ -390,6 +393,7 @@ export class FormAttribute {
 				return { ...term, slug, code: term.code || slug };
 			});
 		const body: AdminAttributeWrite = {
+			expectedUpdatedAt: this.expectedUpdatedAt,
 			code: this.code() ?? slugOf(english),
 			label: { ...label, en: english },
 			defaultRole: raw['default_role'] as AdminAttributeWrite['defaultRole'],

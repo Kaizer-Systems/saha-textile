@@ -25,7 +25,7 @@ import { revealOpened } from '@shared/utils/reveal-opened';
 
 import { locationProblemText } from './location-problems';
 
-import type { LocationHours, LocationWrite } from '@saha-textile/contracts';
+import type { Location, LocationHours, LocationWrite } from '@saha-textile/contracts';
 
 /** Brief 26 N4: the hours a location starts from: Monday to Saturday 10:00–20:00, Sunday closed. */
 export const DEFAULT_HOURS: LocationHours[] = [0, 1, 2, 3, 4, 5, 6].map((day) => ({
@@ -265,16 +265,19 @@ export class LocationFormPage {
 		this.form.update((f) => ({ ...f, shifts: (f.shifts ?? []).filter((_, i) => i !== index) }));
 	}
 
+	/** Save pressed again after the bank accounts failed goes on from the location as this answer has it. */
+	private async saveOver(body: LocationWrite): Promise<Location> {
+		const saved = await firstValueFrom(this.gateway.save(this.id()!, body));
+		this.set('expectedUpdatedAt', saved.updatedAt);
+		return saved;
+	}
+
 	async save(): Promise<void> {
 		if (!this.canEdit() || this.opened.waiting()) return;
 		this.saving.set(true);
 		try {
 			const body = { ...this.form(), pettyCashFloatINR: Math.max(0, Number(this.form().pettyCashFloatINR) || 0) };
-			const saved = this.isNew()
-				? await firstValueFrom(this.gateway.create(body))
-				: await firstValueFrom(this.gateway.save(this.id()!, body));
-			// Save pressed again after the bank accounts failed goes on from the location as it is saved now.
-			if (!this.isNew()) this.set('expectedUpdatedAt', saved.updatedAt);
+			const saved = this.isNew() ? await firstValueFrom(this.gateway.create(body)) : await this.saveOver(body);
 			// B7: the bank accounts ticked or unticked, once the location exists.
 			const ticks = Object.entries(this.bankTicks());
 			if (ticks.length && this.canLinkBanks()) {

@@ -7,7 +7,7 @@ import { firstValueFrom } from 'rxjs';
 
 import { ActiveLanguages } from '@core/i18n/active-languages';
 import { istInputKept, utcToIstInput } from '@core/i18n/ist-time';
-import { type ContentBlock, ContentBlocksGateway, type ContentBlockInput } from '@core/media/content-blocks.gateway';
+import { type ContentBlock, ContentBlocksGateway, type ContentBlockUpdate } from '@core/media/content-blocks.gateway';
 import { MediaGateway } from '@core/media/media.gateway';
 import { IAttachment } from '@data-access/interfaces/attachment.interface';
 import { ErrorService } from '@data-access/services/error.service';
@@ -76,6 +76,11 @@ export class BannerSlotForm implements OnInit {
 	/** The version each chosen picture shows (R4-1; media step 4d), by photo id. */
 	readonly imageVersions = signal<Record<string, string>>({});
 	readonly saving = signal(false);
+	/**
+	 * When the banner this form was filled from was saved. The page reads every banner again after one is saved, and this
+	 * form keeps what was typed in it: a newer banner of somebody else must not pass for the one it shows.
+	 */
+	private madeFrom: string | null = null;
 
 	/** Status as the theme dropdown lists it (brief "Dropdowns, alerts and screen polish", dd-p1_033). */
 	readonly statusOptions = translatedOptions(() =>
@@ -106,6 +111,7 @@ export class BannerSlotForm implements OnInit {
 	async ngOnInit(): Promise<void> {
 		const block = this.existing();
 		if (!block) return;
+		this.madeFrom = block.updatedAt ?? null;
 		this.form.patchValue({
 			desktop: block.images.desktop,
 			tablet: block.images.tablet,
@@ -167,7 +173,8 @@ export class BannerSlotForm implements OnInit {
 		if (!value.desktop) return this.notifications.showError(this.transloco.translate('banner_need_desktop'));
 		if (this.phoneRequired && !value.phone)
 			return this.notifications.showError(this.transloco.translate('banner_need_phone'));
-		const block: ContentBlockInput = {
+		const block: ContentBlockUpdate = {
+			expectedUpdatedAt: this.madeFrom,
 			ownerType: this.ownerType(),
 			ownerId: null,
 			position: this.position(),
@@ -187,7 +194,7 @@ export class BannerSlotForm implements OnInit {
 		};
 		this.saving.set(true);
 		try {
-			await firstValueFrom(this.gateway.save(block));
+			this.madeFrom = (await firstValueFrom(this.gateway.save(block))).updatedAt ?? null;
 			this.notifications.showSuccess(this.transloco.translate('banner_saved'));
 			this.saved.emit();
 		} catch (error) {
@@ -201,6 +208,7 @@ export class BannerSlotForm implements OnInit {
 		const block = this.existing();
 		if (!block) return;
 		await firstValueFrom(this.gateway.remove(block.key));
+		this.madeFrom = null;
 		this.notifications.showSuccess(this.transloco.translate('banner_removed'));
 		this.saved.emit();
 	}

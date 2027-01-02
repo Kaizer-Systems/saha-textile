@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
 	attributesPickedAnew,
 	optionGroupsAsSaved,
+	picturesOfForm,
 	valueCorrections,
 	withCorrections,
 } from '../src/catalog/attribute-values';
@@ -109,6 +110,46 @@ describe('the option groups a save of the product form writes', () => {
 		const { code, label, isBase, hex, ...rest } = full;
 		const stored = [options('colour', [{ code, label, subLabel: { en: 'Deep' }, isBase, hex, ...rest }], 'Shade')];
 		expect(JSON.stringify(optionGroupsAsSaved(stored, stored, [colour]).groups)).toBe(JSON.stringify(stored));
+	});
+
+	describe('from a form with a picture that is gone from Media', () => {
+		const old = { swatchAssetId: 'med_old', swatchVersionId: 'cut_old' };
+		const now = { swatchAssetId: 'med_new', swatchVersionId: 'cut_new' };
+		const shades = attribute('colour', 'Colour', [
+			{ code: 'red', label: { en: 'red' }, ...now },
+			{ code: 'blue', label: { en: 'blue' }, swatchAssetId: 'med_blue' },
+			{ code: 'green', label: { en: 'green' } },
+		]);
+		const saved = (asked: ProductOptionTerm[], stored: ProductOptionTerm[], ...gone: string[]) =>
+			optionGroupsAsSaved([options('colour', asked)], [options('colour', stored)], [shades], new Set(gone));
+
+		it('names the pictures to look for: those the product as stored does not have for that value', () => {
+			const form = [
+				options('colour', [value('red', old), value('blue', old), value('green', now), value('grey')]),
+			];
+			expect(picturesOfForm(form, [options('colour', [value('red', old), value('green', old)])])).toEqual([
+				'med_old',
+				'med_new',
+			]);
+			expect(picturesOfForm(form, form)).toEqual([]);
+		});
+
+		it('keep the picture and cut the product has, and take the attribute’s for a value picked now', () => {
+			const asked = [value('red', { ...old, priceDeltaINR: 50 }), value('blue', old), value('green', old)];
+			expect(saved(asked, [value('red', now)], 'med_old').groups[0]?.terms).toEqual([
+				value('red', { ...now, priceDeltaINR: 50 }),
+				value('blue', { swatchAssetId: 'med_blue' }),
+				value('green'),
+			]);
+			expect(saved([value('grey', old)], [], 'med_old').groups[0]?.terms).toEqual([value('grey')]);
+		});
+
+		it('take every other picture from the form, and one that was left as it was is no change by hand', () => {
+			expect(saved([value('red', old)], [value('red', now)]).groups[0]?.terms).toEqual([value('red', old)]);
+			const gone = { attribute: 'Colour', value: 'grey' };
+			expect(saved([value('grey', old)], [value('grey', now)], 'med_old').gone).toBeNull();
+			expect(saved([value('grey', old)], [value('grey', now)]).gone).toEqual(gone);
+		});
 	});
 
 	describe('before the product’s turn to follow a changed attribute has come', () => {

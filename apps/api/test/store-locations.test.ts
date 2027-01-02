@@ -91,12 +91,14 @@ function harness(withAudit = true) {
 		],
 	]);
 	const audit: { action: string; entityId: string | null }[] = [];
+	let saves = 0;
 	const repo = {
 		list: async () => [...stores.values()].sort(compareStoreLocations),
 		findById: async (id: string) => stores.get(id) ?? null,
 		save: async (store: StoreLocation) => {
-			stores.set(store.id, store);
-			return store;
+			const saved = { ...store, updatedAt: new Date(Date.UTC(2027, 0, 1) + ++saves).toISOString() };
+			stores.set(store.id, saved);
+			return saved;
 		},
 		remove: async (id: string) => void stores.delete(id),
 		setOrder: async (ids: readonly string[]) => {
@@ -121,7 +123,12 @@ function harness(withAudit = true) {
 		auditRepo as never,
 	);
 	const publicService = new StoreLocationsPublicService(repo as never, assetRepo as never, storage as never);
-	return { stores, assets, audit, admin, publicService };
+	/** The form of a store, filled from it as it stands. */
+	const edited = (id: string, overrides: Record<string, unknown> = {}) => ({
+		...body(overrides),
+		expectedUpdatedAt: stores.get(id)?.updatedAt ?? null,
+	});
+	return { stores, assets, audit, admin, edited, publicService };
 }
 
 describe('StoreLocationsAdminService', () => {
@@ -195,12 +202,24 @@ describe('StoreLocationsAdminService', () => {
 	it('updates a store in place, keeping its order', async () => {
 		const { id } = await h.admin.create(body(), null);
 		await h.admin.create(body(), null);
-		await h.admin.update(id, body({ landmark: {} }), 'admin_2');
+		await h.admin.update(id, h.edited(id, { landmark: {} }), 'admin_2');
 		expect(h.stores.get(id)).toMatchObject({ landmark: {}, displayOrder: 0 });
 		expect(h.audit.at(-1)).toMatchObject({ action: 'store_location.update', entityId: id });
-		await expect(h.admin.update('nope', body(), null)).rejects.toMatchObject({
+		await expect(h.admin.update('nope', h.edited('nope'), null)).rejects.toMatchObject({
 			response: { issues: [{ code: 'store_not_found' }] },
 		});
+	});
+
+	it('refuses a form filled from an older copy, and keeps what somebody else saved', async () => {
+		const { id } = await h.admin.create(body(), null);
+		const theirs = h.edited(id, { phone: '033 2552 1596' });
+		await h.admin.update(id, h.edited(id, { phone: '033 2552 1597' }), 'admin_1');
+		await expect(h.admin.update(id, theirs, 'admin_2')).rejects.toMatchObject({
+			status: 409,
+			response: { issues: [{ path: 'expectedUpdatedAt', code: 'stale_revision' }] },
+		});
+		expect(h.stores.get(id)?.phone).toBe('+913325521597');
+		expect(h.audit.map(({ action }) => action)).toEqual(['store_location.create', 'store_location.update']);
 	});
 
 	it('lists and details stores with photo previews and gaps', async () => {
@@ -245,10 +264,16 @@ describe('StoreLocationsAdminService', () => {
 		const a = await h.admin.create(body(), null);
 		const b = await h.admin.create(body(), null);
 		const c = await h.admin.create(body(), null);
-		await h.admin.reorder([c.id, a.id], null);
+		await h.admin.reorder({ ids: [c.id, a.id], expectedIds: [a.id, c.id] }, null);
 		expect((await h.admin.list()).map((row) => row.store.id)).toEqual([c.id, a.id, b.id]);
-		await expect(h.admin.reorder([a.id, a.id], null)).rejects.toBeInstanceOf(BadRequestException);
-		await expect(h.admin.reorder(['nope'], null)).rejects.toMatchObject({
+		// Somebody else has moved them since the page was read.
+		await expect(h.admin.reorder({ ids: [c.id, a.id], expectedIds: [a.id, c.id] }, null)).rejects.toMatchObject({
+			status: 409,
+			response: { issues: [{ code: 'stale_revision' }] },
+		});
+		const twice = { ids: [a.id, a.id], expectedIds: [a.id] };
+		await expect(h.admin.reorder(twice, null)).rejects.toBeInstanceOf(BadRequestException);
+		await expect(h.admin.reorder({ ids: ['nope'], expectedIds: ['nope'] }, null)).rejects.toMatchObject({
 			response: { issues: [{ code: 'store_list_changed' }] },
 		});
 	});
@@ -315,9 +340,9 @@ describe('store location controllers', () => {
 		const created = await admin.create(body(), principal);
 		expect((await admin.list()).length).toBe(1);
 		expect((await admin.detail(created.id)).store.id).toBe(created.id);
-		await admin.update(created.id, body({ active: false }), undefined);
+		await admin.update(created.id, h.edited(created.id, { active: false }), undefined);
 		expect((await admin.active(created.id, { active: true }, principal)).active).toBe(true);
-		expect(await admin.reorder({ ids: [created.id] }, principal)).toEqual({ ok: true });
+		expect(await admin.reorder({ ids: [created.id], expectedIds: [created.id] }, principal)).toEqual({ ok: true });
 		const publicController = new StoreLocationsPublicController(h.publicService);
 		expect((await publicController.list({ locale: 'en' })).length).toBe(1);
 		expect(await admin.remove(created.id, principal)).toEqual({ ok: true });

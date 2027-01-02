@@ -30,7 +30,8 @@ describe('an image’s details', () => {
 
 	it('saves the details and answers nothing', async () => {
 		const { gateway, http } = setup({});
-		const body = { slug: 'red-saree', alt: { en: 'Red saree' }, caption: {} };
+		const read = { slug: 'red-saree', alt: {}, caption: {} };
+		const body = { ...read, alt: { en: 'Red saree' }, asRead: read };
 		await expect(firstValueFrom(gateway.saveDetails('med_1', body))).resolves.toBeUndefined();
 		expect((http.patch.mock.lastCall as unknown[] | undefined)?.[1]).toEqual(body);
 	});

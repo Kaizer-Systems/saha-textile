@@ -75,6 +75,27 @@ describe.runIf(hasMongoEnv())('add-on template persistence (rs0)', () => {
 		]);
 	});
 
+	it('answers with the time it was saved, which a product that names it leaves as it is', async () => {
+		const before = (await repo.findByCode(code))!;
+		const saved = await repo.save({ ...before, priceINR: 950 });
+		expect(saved).toEqual({ ...before, priceINR: 950, updatedAt: expect.any(String) });
+		expect(Date.parse(saved.updatedAt!)).toBeGreaterThanOrEqual(Date.parse(before.updatedAt!));
+		await new Promise((done) => setTimeout(done, 5));
+		expect(await repo.claim(code)).toBe(true);
+		expect(await repo.findByCode(code)).toEqual(saved);
+	});
+
+	it('is read as its step has left it, and as it was when the step stops', async () => {
+		const before = (await repo.findByCode(code))!;
+		const step = new MongoTransactionManager().withTransaction(async () => {
+			await repo.save({ ...before, priceINR: 1 });
+			expect((await repo.findByCode(code))?.priceINR).toBe(1);
+			throw new Error('the line was not written');
+		});
+		await expect(step).rejects.toThrow('the line was not written');
+		expect(await repo.findByCode(code)).toEqual(before);
+	});
+
 	it('is deleted or named by a product, never both, when the two come at once (B-18)', async () => {
 		const products = new MongoProductRepository();
 		const transactions = new MongoTransactionManager();

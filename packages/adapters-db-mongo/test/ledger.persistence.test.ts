@@ -130,6 +130,7 @@ describe.skipIf(!hasMongoEnv())('general ledger persistence (integration, rs0)',
 				const inStep = await repo.ledgersIn(['g_cash'], context);
 				expect(inStep).toEqual(expect.arrayContaining(many));
 				expect(await repo.ledgersIn(['g_other'], context)).toEqual([]);
+				expect(await repo.ledgersOf(['van', 'tea', 'none'], context)).toEqual([many[0], many[2]]);
 				throw new Error('journal_refused');
 			}),
 		).rejects.toThrow('journal_refused');

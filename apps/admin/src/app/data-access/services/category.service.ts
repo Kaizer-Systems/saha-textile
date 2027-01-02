@@ -11,7 +11,7 @@ import { environment } from '../../../../public/environments/environment';
 import type {
 	AdminCategoryRow,
 	AdminCategorySaved,
-	AdminCategoryWrite,
+	AdminCategoryUpdate,
 	BlogCategory,
 	CategoryHsnImpact,
 } from '@saha-textile/contracts';
@@ -77,7 +77,8 @@ export class CategoryService {
 		return this.http.get<AdminCategoryRow[]>(this.base());
 	}
 
-	saveCategory(id: string | null, body: AdminCategoryWrite): Observable<AdminCategorySaved> {
+	/** Adds a category (no id), or saves one over the copy the form was filled from. */
+	saveCategory(id: string | null, body: AdminCategoryUpdate): Observable<AdminCategorySaved> {
 		return this.http.post<AdminCategorySaved>(id ? `${this.base()}/${encodeURIComponent(id)}` : this.base(), body);
 	}
 

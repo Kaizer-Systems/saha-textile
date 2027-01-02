@@ -511,7 +511,7 @@ export const SCREENS = [
 	},
 	{
 		file: 'media/reviews.service.ts',
-		by: ['presignPhoto', 'refuseSecond', 'submit', 'update'],
+		by: ['presignPhoto', 'refuseSecond', 'submit', 'update', 'save'],
 		prefix: 'refused_',
 		words: SHOP_WORDS,
 		named: [`${SHOP}/core/media/review-refusal.ts`, 'REVIEW_REFUSALS'],

@@ -262,6 +262,7 @@ describe.skipIf(!canRun())('the sale event on a sold line', { timeout: 120_000 }
 				],
 				denominations: settings.denominations,
 				rules: settings.rules,
+				expectedUpdatedAt: settings.updatedAt,
 			}),
 			OWNER_ID,
 		);

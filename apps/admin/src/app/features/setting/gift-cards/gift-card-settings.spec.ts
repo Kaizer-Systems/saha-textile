@@ -140,8 +140,10 @@ describe('Settings › Gift cards', () => {
 		page.maxINR.set(30_000);
 		// Somebody else's save is read while this form holds what was typed.
 		queries.setQueryData(GIFT_CARD_KEYS.settings, { ...saved, minINR: 900, updatedAt: '2026-12-31T10:06:00.000Z' });
-		fixture.detectChanges();
-		await fixture.whenStable();
+		await vi.waitFor(() => {
+			fixture.detectChanges();
+			expect(page.settings.data()?.minINR).toBe(900);
+		});
 		const older = { code: 'stale_revision', message: 'Someone else saved this first', path: ['expectedUpdatedAt'] };
 		gateway.saveSettings.mockReturnValueOnce(throwError(() => ({ error: { error: { issues: [older] } } })));
 		await page.save();
@@ -149,7 +151,7 @@ describe('Settings › Gift cards', () => {
 			expect.objectContaining({ maxINR: 30_000, minINR: 500, expectedUpdatedAt: LATER }),
 		);
 		expect([page.maxINR(), page.minINR()]).toEqual([30_000, 500]);
-		expect(page.problem()).toBe('ship_err_stale_revision');
+		expect(page.problem()).toBe('Someone else saved this first. Reload to see their changes.');
 	});
 
 	it('adds a typed amount as a chip once, in order, up to eight, and removes one by its ×', async () => {

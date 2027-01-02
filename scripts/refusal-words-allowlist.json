@@ -176,7 +176,7 @@
 		},
 		{
 			"file": "media/media.service.ts",
-			"by": "updateRole",
+			"by": "saveRole",
 			"text": "No such media role",
 			"reason": "No page changes these sizes: they are changed by a script."
 		},
@@ -200,7 +200,7 @@
 		},
 		{
 			"file": "catalog/content.service.ts",
-			"by": ["saveFaq", "removeFaq"],
+			"by": ["addFaq", "saveFaq", "removeFaq"],
 			"text": "FAQ is unavailable",
 			"reason": "The part it needs is left out only by scripts and tests; the running app always has it."
 		},

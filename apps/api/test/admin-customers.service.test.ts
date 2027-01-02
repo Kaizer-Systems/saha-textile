@@ -4,6 +4,7 @@ import type { Customer } from '@saha-textile/contracts';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AdminCustomersService } from '../src/admin/admin-customers.service';
+import { activationLinksInMemory } from './activation-links-copy';
 import { plainSteps } from './plain-steps';
 
 const customerFixture = (overrides: Partial<Customer> = {}): Customer => ({
@@ -26,11 +27,6 @@ const customerFixture = (overrides: Partial<Customer> = {}): Customer => ({
 });
 
 describe('AdminCustomersService', () => {
-	const config = {
-		cookies: { csrfSecret: 'test-csrf-secret' },
-		jwt: { refreshSecret: 'test-refresh-secret' },
-		media: { shopOrigin: 'https://shop.example' },
-	};
 	const customers = {
 		list: vi.fn(),
 		findById: vi.fn(),
@@ -42,27 +38,22 @@ describe('AdminCustomersService', () => {
 		updateAddress: vi.fn(),
 		deleteAddress: vi.fn(),
 	};
-	const resets = { create: vi.fn(async (token: unknown) => token), endActivations: vi.fn(async () => 0) };
 	const notifications = {
-		send: vi.fn(async () => ({ status: 'sent', providerMessageId: null, outboxEntryId: 'o1' })),
+		send: vi.fn(async () => ({ status: 'sent' as const, providerMessageId: null, outboxEntryId: 'o1' })),
 	};
+	const { links, resets, waiting } = activationLinksInMemory({ notifications, customers }, 'https://shop.example');
 	const orders = { listByUser: vi.fn() };
 
-	const service = () =>
-		new AdminCustomersService(
-			config as never,
-			customers as never,
-			resets as never,
-			notifications as never,
-			orders as never,
-			plainSteps,
-		);
+	const service = () => new AdminCustomersService(customers as never, links, orders as never, plainSteps);
 
 	beforeEach(() => {
 		vi.clearAllMocks();
 		customers.findByEmail.mockResolvedValue(null);
 		customers.findById.mockResolvedValue(customerFixture());
-		customers.create.mockImplementation(async (row: Customer) => row);
+		customers.create.mockImplementation(async (row: Customer) => {
+			customers.findById.mockResolvedValue(row);
+			return row;
+		});
 		customers.list.mockResolvedValue({
 			items: [],
 			meta: { page: 1, pageSize: 24, total: 0, totalPages: 0, hasNext: false, hasPrev: false },
@@ -166,6 +157,8 @@ describe('AdminCustomersService', () => {
 			expect(first.variables).not.toHaveProperty('displayName');
 			expect(second.variables.token).not.toBe(first.variables.token);
 			expect(second.variables.name).toBe('New');
+			// Both are off the list again.
+			expect(waiting.rows.size).toBe(0);
 		});
 
 		it('always starts waiting for activation, whatever status staff send', async () => {
@@ -222,16 +215,7 @@ describe('AdminCustomersService', () => {
 	describe('update follows offers and activation (consent brief)', () => {
 		const consents = { contactChanged: vi.fn(async () => {}), accountClosed: vi.fn(async () => {}) };
 		const withConsents = () =>
-			new AdminCustomersService(
-				config as never,
-				customers as never,
-				resets as never,
-				notifications as never,
-				orders as never,
-				plainSteps,
-				null,
-				consents as never,
-			);
+			new AdminCustomersService(customers as never, links, orders as never, plainSteps, null, consents as never);
 
 		it('stops both offers when staff block the account, and never writes the sign-in address', async () => {
 			customers.findById.mockResolvedValue(customerFixture({ status: 'active' }));

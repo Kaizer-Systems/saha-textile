@@ -209,7 +209,7 @@ export class PageBuilderHome {
 		const calls = {
 			cancel_switch: () => this.gateway.cancelSwitch(type, action.data as { revisionId: string; from: string }),
 			cancel_waiting: () => this.gateway.cancelWaiting(type, action.data as string),
-			put_back: () => this.gateway.putBack(type),
+			put_back: () => this.gateway.putBack(type, action.data as string),
 			safe_on: () => this.gateway.safeMode(type, true),
 			safe_off: () => this.gateway.safeMode(type, false),
 		} as const;

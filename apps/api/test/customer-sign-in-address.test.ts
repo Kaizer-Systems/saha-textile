@@ -167,6 +167,25 @@ describe('a customer’s sign-in address changed by staff', () => {
 		notifications.send.mockResolvedValue({ status: 'sent' });
 	});
 
+	it('names a customer nobody told, by what there is, with both changes as one row', async () => {
+		notifications.send.mockResolvedValue({ status: 'failed' });
+		await service().changeSignInAddress('cus_1', { email: 'new@example.test', phone: '+919000000001' }, ACTOR);
+		const names = async (over: Partial<Customer>) => {
+			customers.findById.mockResolvedValueOnce({ ...stored, ...over });
+			return (await notices.worklistRows()).map(({ params }) => [params['name'], params['what']]);
+		};
+		expect(await names({})).toEqual([]);
+		for (let tries = 1; tries < 5; tries += 1) {
+			waiting.rows.forEach((one) => (one.heldUntil = 0));
+			await waiting.service.round(wholeRound);
+		}
+		expect(await names({})).toEqual([['Asha', 'both']]);
+		expect(await names({ displayName: null })).toEqual([['new@example.test', 'both']]);
+		expect(await names({ displayName: null, email: null })).toEqual([['+919000000001', 'both']]);
+		expect(await names({ displayName: null, email: null, phone: null })).toEqual([['', 'both']]);
+		notifications.send.mockResolvedValue({ status: 'sent' });
+	});
+
 	it('does nothing for the same details written another way', async () => {
 		const same = { email: 'OLD@example.test', phone: '+919830012345' };
 		expect(await service().changeSignInAddress('cus_1', same, ACTOR)).toEqual(held());

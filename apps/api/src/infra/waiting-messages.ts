@@ -119,6 +119,11 @@ export class WaitingMessages implements OnModuleInit {
 		});
 	}
 
+	/** The messages of a kind that failed as often as they are tried, and since when. */
+	stuckMessages(kind: WaitingMessageKind, limit: number): Promise<{ message: WaitingMessage; since: string }[]> {
+		return this.messages.stuckMessages(kind, limit);
+	}
+
 	/** Which of these still wait to be sent: what the order page says of a message that has not gone. */
 	stillWaiting(ids: readonly string[]): Promise<string[]> {
 		return this.messages.stillWaiting(ids);

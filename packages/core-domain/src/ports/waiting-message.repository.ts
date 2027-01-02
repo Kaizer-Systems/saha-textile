@@ -101,6 +101,8 @@ export interface WaitingMessageRepository {
 	stuck(row: { readonly id: string; readonly request?: string }, reason: string, ms: number): Promise<void>;
 	/** What is stuck, each sort with its first `named` records; the sort that is stuck longest comes first. */
 	stuckWork(kind: WaitingMessageKind, named: number): Promise<StuckWork[]>;
+	/** The messages of this kind that are stuck, at most `limit`, the one stuck longest first. */
+	stuckMessages(kind: WaitingMessageKind, limit: number): Promise<{ message: WaitingMessage; since: string }[]>;
 	/** Sent, or nothing left to send. */
 	remove(id: string, request?: string): Promise<void>;
 	/** Which of these still wait to be sent. */

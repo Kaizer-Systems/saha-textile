@@ -67,6 +67,7 @@ interface Parts {
 	products?: unknown;
 	paperBooks?: unknown;
 	photoWork?: unknown;
+	contactNotices?: unknown;
 }
 
 const build = (parts: Parts) =>
@@ -97,6 +98,7 @@ const build = (parts: Parts) =>
 		null,
 		(parts.paperBooks ?? null) as never,
 		(parts.photoWork ?? null) as never,
+		(parts.contactNotices ?? null) as never,
 	);
 
 const may = (...permissions: string[]) => ({ userId: 'adm_1', permissions }) as never;
@@ -276,6 +278,20 @@ describe('work on photos that is tried again every day', () => {
 	});
 });
 
+describe('customers nobody told of a changed email or phone', () => {
+	it('are shown to those who may change a customer', async () => {
+		const row = {
+			id: 'customer_not_warned:x',
+			kind: 'customer_not_warned',
+			askedBy: null,
+			since: NOW.toISOString(),
+		};
+		const service = build({ contactNotices: { worklistRows: vi.fn(async () => [row]) } });
+		expect(await service.rows(may('customer.update'), NOW)).toEqual([row]);
+		expect(await service.rows(may('customer.index'), NOW)).toEqual([]);
+	});
+});
+
 describe('a part that can’t be read', () => {
 	it('leaves out its own rows with a line in the log, and never the rest or the bell’s count', async () => {
 		const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
@@ -288,8 +304,9 @@ describe('a part that can’t be read', () => {
 			hsnRates: { liveWithoutRate: vi.fn(async () => UNRATED) },
 			products: { listLiveWithoutAddonTemplate: unreadable() },
 			photoWork: { worklistRows: unreadable() },
+			contactNotices: { worklistRows: unreadable() },
 		});
-		const person = may('stock.adjust', 'accounts.post', 'product.edit', 'attachment.edit');
+		const person = may('stock.adjust', 'accounts.post', 'product.edit', 'attachment.edit', 'customer.update');
 		expect((await service.rows(person, NOW)).map((row) => row.id)).toEqual([
 			'hsn_no_rate:prd_2',
 			'hsn_no_rate:prd_1',
@@ -301,6 +318,7 @@ describe('a part that can’t be read', () => {
 			['Paper book rows left out of the worklist: Error: connection lost'],
 			['Measurement template rows left out of the worklist: Error: connection lost'],
 			['Photo work left out of the worklist: Error: connection lost'],
+			['Customer rows left out of the worklist: Error: connection lost'],
 		]);
 		await expect(service.count(person)).resolves.toEqual({ count: 2 });
 	});

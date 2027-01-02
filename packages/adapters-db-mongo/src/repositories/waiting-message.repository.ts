@@ -19,6 +19,15 @@ const MAY_STILL_GO = { $gt: [{ $ifNull: ['$sendBy', NO_END] }, '$$NOW'] };
 /** The row, while it stands for this request. */
 const rowOf = (id: string, request?: string) => ({ _id: id, ...(request ? { request } : {}) });
 
+const messageOf = ({ _id: id, kind, recordId, about, files, request }: WaitingMessageDoc): WaitingMessage => ({
+	id,
+	kind,
+	recordId,
+	about,
+	...(files ? { files } : {}),
+	...(request ? { request } : {}),
+});
+
 export class MongoWaitingMessageRepository implements WaitingMessageRepository {
 	/** Over a row of the same place, should there be one: the change it follows was made again. */
 	async add(
@@ -66,9 +75,7 @@ export class MongoWaitingMessageRepository implements WaitingMessageRepository {
 		)
 			.lean<WaitingMessageDoc>()
 			.exec();
-		if (!doc) return null;
-		const { _id: id, kind, recordId, about, files, request } = doc;
-		return { id, kind, recordId, about, ...(files ? { files } : {}), ...(request ? { request } : {}) };
+		return doc && messageOf(doc);
 	}
 
 	async putOff(
@@ -134,6 +141,18 @@ export class MongoWaitingMessageRepository implements WaitingMessageRepository {
 			since: since.toISOString(),
 			first: first.map((one) => ({ recordId: one.recordId, since: one.since.toISOString() })),
 		}));
+	}
+
+	async stuckMessages(
+		kind: WaitingMessageKind,
+		limit: number,
+	): Promise<{ message: WaitingMessage; since: string }[]> {
+		const docs = await WaitingMessageModel.find({ 'stuck.at': { $exists: true }, kind, $expr: MAY_STILL_GO })
+			.sort({ 'stuck.at': 1 })
+			.limit(limit)
+			.lean<(WaitingMessageDoc & { stuck: { at: Date } })[]>()
+			.exec();
+		return docs.map((doc) => ({ message: messageOf(doc), since: doc.stuck.at.toISOString() }));
 	}
 
 	async remove(id: string, request?: string): Promise<void> {

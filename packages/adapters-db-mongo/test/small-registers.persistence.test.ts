@@ -330,6 +330,16 @@ describe.skipIf(!hasMongoEnv())('queues and registers (integration, rs0)', () =>
 			await messages.stuck({ id: 'm1' }, 'refused', 0);
 			expect(await messages.claimNext(['order'], MINUTE)).toBeNull();
 			expect(await messages.claimNext(['order'], MINUTE, { seen: true })).toMatchObject({ id: 'm1' });
+			await keep(message('m2'), times);
+			await keep(message('m3'), times);
+			await messages.stuck({ id: 'm3' }, 'refused', 0);
+			expect((await messages.stuckMessages('order', 5)).map((one) => one.message)).toEqual([
+				message('m1'),
+				message('m3'),
+			]);
+			const [first] = await messages.stuckMessages('order', 1);
+			expect(Date.now() - Date.parse(first?.since ?? '')).toBeLessThan(MINUTE / 2);
+			expect(await messages.stuckMessages('contact_change', 5)).toEqual([]);
 		});
 
 		it('puts one off, counts how often it could not be finished, and takes it off', async () => {

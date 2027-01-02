@@ -836,6 +836,40 @@ describe('a warning the server stopped before sending', () => {
 			expect([h.notified.length, h.waiting.rows.size]).toEqual([7, 0]);
 		});
 
+		it('is on the Worklist for a change that was made, until it went or the change was taken back', async () => {
+			const h = await refused();
+			expect(await h.notices.worklistRows()).toEqual([
+				{
+					id: expect.stringMatching(/^customer_not_warned:contact_change:pcc_/) as string,
+					kind: 'customer_not_warned',
+					needs: 'check',
+					area: 'access',
+					params: { name: h.row.displayName ?? 'new@example.test', what: 'email' },
+					askedBy: null,
+					since: '2027-01-02T06:00:00.000Z',
+					open: { path: ['/customer/edit', CUSTOMER_ID], query: {} },
+					answerable: false,
+				},
+			]);
+			const now = h.row;
+			for (const row of [customer(), customer({ status: 'deleted' }), null as never]) {
+				h.row = row;
+				expect(await h.notices.worklistRows()).toEqual([]);
+			}
+			h.row = now;
+			h.answer = 'sent';
+			await round(h);
+			expect(await h.notices.worklistRows()).toEqual([]);
+		});
+
+		it('is not on it while the change is only asked for', async () => {
+			const h = harness();
+			h.answer = 'failed';
+			await startEmail(h);
+			for (let tries = 1; tries < 5; tries += 1) await round(h);
+			expect([[...h.waiting.rows.values()][0]?.stops, await h.notices.worklistRows()]).toEqual([5, []]);
+		});
+
 		it('is tried for two weeks', async () => {
 			const h = await refused();
 			const [row] = h.waiting.rows.values();

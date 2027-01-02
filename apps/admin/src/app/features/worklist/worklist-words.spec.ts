@@ -63,6 +63,16 @@ describe('work on a photo that is tried again every day', () => {
 	});
 });
 
+describe('a customer nobody told of a changed email or phone', () => {
+	it('says what was changed, and that it is tried every day', () => {
+		const words = (what: string) => page.what(row('customer_not_warned', { name: 'Maya Sen', what }));
+		expect(words('phone')).toContain('Maya Sen could not be told that their phone number was changed');
+		expect(words('email')).toContain('their email was changed');
+		expect(words('both')).toContain('their email and phone number were changed');
+		for (const what of ['phone', 'email', 'both']) expect(words(what)).toMatch(/Tried again every day$/);
+	});
+});
+
 describe('a row from the orders', () => {
 	it('names an invoice on credit nobody has sent, with the day its money is due', () => {
 		const words = page.what(

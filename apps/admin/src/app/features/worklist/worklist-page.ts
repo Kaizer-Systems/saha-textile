@@ -224,6 +224,9 @@ export class WorklistPage {
 			const name = r.params['name'] || this.transloco.translate('wl_a_deleted_photo');
 			return this.transloco.translate(words, { ...r.params, name });
 		}
+		// A customer nobody told of a change: of their email, their phone number, or both.
+		if (r.kind === 'customer_not_warned')
+			return this.transloco.translate(`wl_what_customer_not_warned_${String(r.params['what'])}`, r.params);
 		// Brief 26 N2: a page layout names its page, and a release names the kind of document, in the reader's words.
 		if (r.kind === 'layout_review' || r.kind === 'layout_waiting')
 			return this.transloco.translate(`wl_what_${r.kind}`, {

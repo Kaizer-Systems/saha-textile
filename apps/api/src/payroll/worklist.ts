@@ -42,6 +42,7 @@ import {
 } from '@saha-textile/core-domain';
 
 import { TemplateInstallsService } from '../accounts-templates/template-installs.service';
+import { ContactChangeNotices } from '../auth/contact-change-notices';
 import { Principal } from '../auth/ownership';
 import { Audience, ResolvePermissions, type AuthenticatedPrincipal } from '../auth/session.guard';
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
@@ -213,6 +214,9 @@ export class WorklistService {
 		@Inject(PaperBooksService) private readonly paperBooks: Pick<PaperBooksService, 'missing'> | null = null,
 		/** Work on photos that failed as often as it is tried (the Content tab). Not optional where the app wires it. */
 		@Inject(StuckPhotoWork) private readonly photoWork: Pick<StuckPhotoWork, 'worklistRows'> | null = null,
+		/** Customers nobody told of a changed email or phone (the Access tab). Not optional where the app wires it. */
+		@Inject(ContactChangeNotices)
+		private readonly contactNotices: Pick<ContactChangeNotices, 'worklistRows'> | null = null,
 	) {}
 
 	/**
@@ -654,6 +658,13 @@ export class WorklistService {
 			out.push(
 				...(await this.photoWork.worklistRows().catch((error: unknown) => {
 					this.logger.warn(`Photo work left out of the worklist: ${String(error)}`);
+					return [];
+				})),
+			);
+		if (may('customer.update') && this.contactNotices)
+			out.push(
+				...(await this.contactNotices.worklistRows().catch((error: unknown) => {
+					this.logger.warn(`Customer rows left out of the worklist: ${String(error)}`);
 					return [];
 				})),
 			);

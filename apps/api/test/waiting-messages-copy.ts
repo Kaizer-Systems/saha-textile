@@ -45,6 +45,14 @@ export function waitingMessagesInMemory() {
 		lookAgain: async ({ id, request }, ms) => until(rowOf(id, request), ms, { seen: true }),
 		stuck: async ({ id, request }, reason, ms) => until(rowOf(id, request), ms, { seen: true, stuck: reason }),
 		stuckWork: async () => [],
+		stuckMessages: async (kind, limit) =>
+			[...rows.values()]
+				.filter((row) => row.kind === kind && row.stuck && mayStillGo(row))
+				.slice(0, limit)
+				.map(({ id, recordId, about }) => ({
+					message: { id, kind, recordId, about },
+					since: '2027-01-02T06:00:00.000Z',
+				})),
 		remove: async (id, request) => void (rowOf(id, request) && rows.delete(id)),
 		stillWaiting: async (ids) => ids.filter((id) => rows.has(id) && mayStillGo(rows.get(id) as Row)),
 	};

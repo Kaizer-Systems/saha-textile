@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { type ContactField, type Customer, messageWent } from '@saha-textile/contracts';
+import { type ContactField, type Customer, messageWent, type WorklistRow } from '@saha-textile/contracts';
 import type {
 	AuditLogRepository,
 	CustomerRepository,
@@ -40,6 +40,9 @@ interface ContactMove {
  */
 /** Two weeks after a change its owner has noticed it, or asked us: a warning is of no use any more. */
 const WARNED_FOR_MS = 14 * 24 * 60 * 60_000;
+
+/** As many rows on the Worklist at most; a longer list says the same thing. */
+const MOST_ROWS = 50;
 
 @Injectable()
 export class ContactChangeNotices {
@@ -87,6 +90,39 @@ export class ContactChangeNotices {
 	/** Sends it now. The change stands whatever happens here; each send is kept in the outbox and goes once. */
 	send(message: WaitingMessage): Promise<void> {
 		return this.waiting.send(message);
+	}
+
+	/**
+	 * The Worklist's rows (Access): customers whom no message told of a change that was made, for those who may change a
+	 * customer. Each goes by itself: once a channel took the warning, the change was taken back, or after two weeks.
+	 */
+	async worklistRows(): Promise<WorklistRow[]> {
+		const stuck = await this.waiting.stuckMessages('contact_change', MOST_ROWS);
+		const rows = await Promise.all(
+			stuck.map(async ({ message, since }): Promise<WorklistRow[]> => {
+				const customer = await this.customers.findById(message.recordId);
+				if (!customer || customer.status === 'deleted') return [];
+				const [first, second] = (await this.movesOf(message, customer)) ?? [];
+				if (!first) return [];
+				return [
+					{
+						id: `customer_not_warned:${message.id}`,
+						kind: 'customer_not_warned',
+						needs: 'check',
+						area: 'access',
+						params: {
+							name: customer.displayName ?? customer.email ?? customer.phone ?? '',
+							what: second ? 'both' : first.field,
+						},
+						askedBy: null,
+						since,
+						open: { path: ['/customer/edit', customer.id], query: {} },
+						answerable: false,
+					},
+				];
+			}),
+		);
+		return rows.flat();
 	}
 
 	private async warn(message: WaitingMessage): Promise<WaitingMessageOutcome> {

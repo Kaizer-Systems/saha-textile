@@ -133,6 +133,7 @@ describe.skipIf(!canRun())('an old order and a replaced photo', { timeout: 120_0
 				originalByteSize: 5,
 				width: 3000,
 				height: 4000,
+				slug: 'red-tant',
 				visibility: 'public',
 				status: 'live',
 				derivatives: files('old'),

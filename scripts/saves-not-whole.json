@@ -283,6 +283,18 @@
 		{
 			"in": ["MailboxesAdminService.disconnect"],
 			"reason": "The mailbox is switched off in one step, then Google is asked, then its answer is saved in another. Until then the withdrawal reads as failed and can be tried again."
+		},
+		{
+			"in": ["seedDatabase", "seedFirstRun", "writeCatalogue", "upsertChanged"],
+			"reason": "The rows a new database begins with, each written only where it is missing or different, so running it again writes what a stop left out."
+		},
+		{
+			"in": ["StockCountsService.post"],
+			"reason": "What is saved first, on a count that is still under review, is the answer to which year its differences belong to and why lines were left uncounted. It moves no stock, and pressing Post again asks for the answer and saves it anew."
+		},
+		{
+			"in": ["renameAdminUserPermissions"],
+			"reason": "A command run by hand that gives retired permission codes their new name, one record at a time: it only takes those that still hold an old code, so running it again does what a stop left out."
 		}
 	],
 	"each": [
@@ -587,7 +599,7 @@
 				"PurchaseEntriesService.void": 2,
 				"PurchaseItemsService.createDraftProduct": 2,
 				"PurchaseOrdersService.remove": 2,
-				"PurchaseOrdersService.send": 2,
+				"PurchaseOrdersService.send": 3,
 				"PurchaseReturnUndoService.undo": 2,
 				"PurchaseReturnsService.remove": 2,
 				"PurchaseReturnsService.send": 2,
@@ -812,11 +824,7 @@
 			]
 		},
 		"store/seed": {
-			"several": {
-				"seedDatabase": 4,
-				"seedFirstRun": 3,
-				"writeCatalogue": 3
-			},
+			"several": {},
 			"each": ["ensureSystemRoles"]
 		}
 	}

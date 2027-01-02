@@ -325,6 +325,19 @@ describe('postings (posting rules)', () => {
 		]);
 	});
 
+	it('writes no row of ₹0: pieces that sold for nothing bring back only their cost, and nothing without one', () => {
+		const nothing = { taxableINR: 0, cgstINR: 0, sgstINR: 0, igstINR: 0, roundOffINR: 0, totalINR: 0 };
+		const cost = [
+			{ role: 'stock_in_hand', debitPaise: 312_000 },
+			{ role: 'cost_of_goods_sold', creditPaise: 312_000 },
+		];
+		for (const commercial of [false, true]) {
+			expect(creditNotePosting({ totals: nothing, restockCostINR: 3_120, commercial })).toEqual(cost);
+			expect(creditNotePosting({ totals: nothing, restockCostINR: 0, commercial })).toEqual([]);
+			expect(debitNotePosting({ totals: nothing, restockCostINR: 0, commercial })).toEqual([]);
+		}
+	});
+
 	it('costs restocked and damaged pieces back in, never written-off ones', () => {
 		expect(
 			restockCost([

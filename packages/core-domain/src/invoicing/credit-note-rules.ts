@@ -564,7 +564,8 @@ export const CREDIT_NOTE_GST_BORNE = {
 /**
  * A credit note's posting (posting rules, "Credit note for a return"): sales returns and the output tax back on the
  * debit side, the customer credited; pieces back in stock (to sell, or held as damaged) leave cost of goods sold.
- * `commercial`: the output tax stays as it was charged, and the same amount is the shop's cost instead.
+ * `commercial`: the output tax stays as it was charged, and the same amount is the shop's cost instead. A row of ₹0 is
+ * left out, as in the tax invoice's posting (`invoicePosting`).
  */
 export function creditNotePosting(input: {
 	totals: NoteTotals;
@@ -572,7 +573,9 @@ export function creditNotePosting(input: {
 	commercial: boolean;
 }): PostingRow[] {
 	const t = input.totals;
-	const rows: PostingRow[] = [{ role: 'sales_returns', debitPaise: paise(t.taxableINR) }];
+	const rows: PostingRow[] = [];
+	const returned = paise(t.taxableINR);
+	if (returned > 0) rows.push({ role: 'sales_returns', debitPaise: returned });
 	const taxes = [
 		['output_cgst', paise(t.cgstINR)],
 		['output_sgst', paise(t.sgstINR)],
@@ -581,7 +584,8 @@ export function creditNotePosting(input: {
 	const borne = taxes.reduce((sum, [, amount]) => sum + amount, 0);
 	for (const [role, amount] of input.commercial ? ([[CREDIT_NOTE_GST_BORNE.role, borne]] as const) : taxes)
 		if (amount) rows.push({ role, debitPaise: amount });
-	rows.push({ role: 'debtors_control', creditPaise: paise(t.totalINR) });
+	const credited = paise(t.totalINR);
+	if (credited > 0) rows.push({ role: 'debtors_control', creditPaise: credited });
 	const round = paise(t.roundOffINR);
 	if (round > 0) rows.push({ role: 'rounding_off', debitPaise: round });
 	if (round < 0) rows.push({ role: 'rounding_off', creditPaise: -round });

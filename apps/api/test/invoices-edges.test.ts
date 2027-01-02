@@ -586,6 +586,26 @@ describe('reading a tax invoice and its books view: every fallback (Q5)', () => 
 		expect((await unreadable.service.accounting(unreadable.id)).lines).toEqual([]);
 	});
 
+	it('makes no entry where nothing moves in the books, and finds nothing missing', async () => {
+		const free = (patch: Line = {}) =>
+			orderOf({ shipping: { chargeINR: 0 }, lines: [saree({ lineTotalINR: 0, ...patch })] });
+		// Goods a discount paid in full: only their cost is in the entry.
+		const costed = setup();
+		expect(await costed.ship(free())).toMatchObject({ totalINR: 0, voucherId: 'jv_1' });
+		expect(costed.posted.map((entry) => entry.lines.map((line) => line.role))).toEqual([
+			['cost_of_goods_sold', 'stock_in_hand'],
+		]);
+		const made = setup();
+		const invoice = await made.ship(free({ unitCostINR: null }));
+		expect(invoice).toMatchObject({ number: 'TI/26-27/000001', totalINR: 0, voucherId: null });
+		expect(made.posted).toEqual([]);
+		expect(await made.service.accounting(invoice?.id ?? '')).toMatchObject({
+			voucherId: null,
+			lines: [],
+			checks: expect.arrayContaining([{ key: 'period_open', ok: true, params: { month: '2026-11' } }]),
+		});
+	});
+
 	it('names ledgers and locations it knows, and shows the ids of ones it doesn’t', async () => {
 		const made = await base({
 			voucher: {

@@ -392,9 +392,15 @@ describe.skipIf(!canRun())('attendance and its line in the edit log', { timeout:
 		const reading = new Promise<void>((resolve) => (begun = resolve));
 		const asks = principal('adm_asks', ['attendance.index', 'accounts.post']);
 		await addStaff(app, 'adm_asks', 'Asha Dey', ['attendance.index', 'accounts.post'], [storeId]);
+		const leave = LeaveRequestWrite.parse({
+			leaveKey: 'CL',
+			days: [{ day: '2026-10-14', part: 'full' }],
+			reason: 'A wedding',
+		});
 		const beside = [
 			reading.then(() => attendance().change(owner, ids.amit, '2026-10-12', said('absent', 'Did not come'))),
 			reading.then(() => attendance().change(asks, ids.rina, '2026-10-13', said('absent', 'Did not come'))),
+			reading.then(() => service(app, LeaveRequestsService).askFor(asks, ids.rina, leave)),
 		];
 		const read = MongoAttendanceDayRepository.prototype.month;
 		vi.spyOn(MongoAttendanceDayRepository.prototype, 'month').mockImplementationOnce(async function (
@@ -406,10 +412,11 @@ describe.skipIf(!canRun())('attendance and its line in the edit log', { timeout:
 			await new Promise((resolve) => setTimeout(resolve, 300));
 			return found;
 		});
-		const [locked, changed, askedFor] = await Promise.allSettled([attendance().lock(owner, '2026-10'), ...beside]);
+		const [locked, changed, ...asked] = await Promise.allSettled([attendance().lock(owner, '2026-10'), ...beside]);
 		expect([locked.status, changed?.status]).toEqual(['fulfilled', 'fulfilled']);
-		expect(askedFor).toMatchObject({ status: 'rejected', reason: { response: { message: 'attendance_locked' } } });
-		expect((await days.get(ids.rina, '2026-10-13'))?.pending).toBeNull();
+		const refused = { status: 'rejected', reason: { response: { message: 'attendance_locked' } } };
+		expect(asked).toMatchObject([refused, refused]);
+		for (const day of ['2026-10-13', '2026-10-14']) expect((await days.get(ids.rina, day))?.pending).toBeNull();
 		const row = async (employeeId: string) =>
 			(await new MongoAttendanceRepository().get('2026-10'))?.rows.find((r) => r.employeeId === employeeId);
 		// Amit: the day he was absent, and the day's pay it costs him.

@@ -217,14 +217,19 @@ describe.skipIf(!canRun())('suppliers’ bills that go back whole', { timeout: 9
 	});
 
 	it('under composition, where the GST is part of the cost: the same bills go back whole too', async () => {
-		await service(app, CompanyService).saveRegistration(
+		const company = service(app, CompanyService);
+		const [registration] = await company.registrations();
+		await company.saveRegistration(
 			'gst_one',
 			GstRegistrationWrite.parse({
 				gstin: ONE_STORE_GSTIN,
 				legalName: 'Saha Textile (one store)',
-				terms: { from: '2026-12-20', kind: 'composition', scheme: 'quarterly', compositionRatePercent: 1 },
+				terms: { from: '2026-12-20', kind: 'composition', scheme: 'monthly', compositionRatePercent: 1 },
 			}),
 			true,
+			() => 'gst_one',
+			OWNER_ID,
+			registration?.updatedAt,
 		);
 		billDate = '2026-12-21';
 		for (const bill of BILLS) expect((await wholeOf(bill)).itcClaimable).toBe(false);

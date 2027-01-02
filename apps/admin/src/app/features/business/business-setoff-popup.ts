@@ -194,7 +194,7 @@ export function oldestFirst(rows: readonly SetOffShareRow[], totalINR: number): 
 							(input)="setTheirTds($any($event.target).value)"
 						/>
 						<select
-							class="form-select"
+							class="form-select w-100"
 							id="setoff_their_tds_section"
 							[attr.aria-label]="'tds_section' | transloco"
 							(change)="theirTdsUnder.pick($any($event.target).value)"

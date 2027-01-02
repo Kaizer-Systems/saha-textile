@@ -36,6 +36,8 @@ import type { ActivationReadResponse } from '@saha-textile/contracts';
 
 /** Owner lock: minimum 12 characters for storefront and admin alike. */
 const PASSWORD_MIN_LENGTH = 12;
+/** The longest password the API takes. */
+const PASSWORD_MAX_LENGTH = 256;
 
 /** The API's answer when it holds no sign-up for this browser any more. */
 const SIGNUP_ENDED = 'signup_expired';
@@ -276,7 +278,11 @@ export class Register {
 				country_code: new FormControl('91'),
 				// Mirrors the server policy so the failure is visible before a round trip. The
 				// server remains the authority — this validator is convenience only.
-				password: new FormControl('', [Validators.required, Validators.minLength(PASSWORD_MIN_LENGTH)]),
+				password: new FormControl('', [
+					Validators.required,
+					Validators.minLength(PASSWORD_MIN_LENGTH),
+					Validators.maxLength(PASSWORD_MAX_LENGTH),
+				]),
 				password_confirmation: new FormControl('', [Validators.required]),
 			},
 			{ validator: CustomValidators.MatchValidator('password', 'password_confirmation') },
@@ -305,7 +311,7 @@ export class Register {
 			this.form.get(field)?.disable({ emitEvent: false });
 		const password = this.form.get('password');
 		const confirmation = this.form.get('password_confirmation');
-		password?.setValidators([Validators.minLength(PASSWORD_MIN_LENGTH)]);
+		password?.setValidators([Validators.minLength(PASSWORD_MIN_LENGTH), Validators.maxLength(PASSWORD_MAX_LENGTH)]);
 		confirmation?.clearValidators();
 		password?.updateValueAndValidity({ emitEvent: false });
 		confirmation?.updateValueAndValidity({ emitEvent: false });
@@ -635,6 +641,12 @@ export class Register {
 	get passwordTooShort(): boolean {
 		const box = this.form.controls['password'];
 		return box.touched && !!box.errors?.['minlength'];
+	}
+
+	/** And a password longer than the API takes: said, never cut short. */
+	get passwordTooLong(): boolean {
+		const box = this.form.controls['password'];
+		return box.touched && !!box.errors?.['maxlength'];
 	}
 
 	get passwordMatchError() {

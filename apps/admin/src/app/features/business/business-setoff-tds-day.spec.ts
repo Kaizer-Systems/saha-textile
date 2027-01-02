@@ -219,6 +219,8 @@ describe('a set-off with TDS, and then another day', () => {
 		const section = page.querySelector('#setoff_their_tds_section') as HTMLSelectElement;
 		const offered = () => [...section.options].map((option) => option.textContent?.trim());
 		expect(offered()).toEqual(['393 · Goods', '393 · Fees']);
+		// Every name begins with the same number, so the list has the whole line: beside the amount, two names look alike.
+		expect(section.classList).toContain('w-100');
 		section.value = 'fees';
 		section.dispatchEvent(new Event('change'));
 		// A day before 1 April 2026: the same section, under the number it had then.

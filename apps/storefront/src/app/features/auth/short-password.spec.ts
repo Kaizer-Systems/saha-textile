@@ -22,12 +22,13 @@ import type { CountryListResponse } from '@saha-textile/contracts';
 const lists = signal<CountryListResponse>({ version: '', countries: [], notOffered: [] });
 vi.mock('@core/geo/geo.gateway', () => ({ injectCountryList: () => lists }));
 
-/** A password the form holds back for being short: the line under its box, on both of the shop's password pages. */
+/** A password the form holds back for its length: the line under its box, on both of the shop's password pages. */
 
 const SAID = {
 	en: 'Password must be at least 12 characters.',
 	bn: 'পাসওয়ার্ডে অন্তত 12টি অক্ষর থাকতে হবে।',
 };
+const SAID_LONG = { en: 'Use at most 256 characters.', bn: 'সর্বোচ্চ 256টি অক্ষর দিন।' };
 
 function draw<T>(type: Type<T>, lang: 'en' | 'bn', activation = false) {
 	TestBed.resetTestingModule();
@@ -65,7 +66,7 @@ function draw<T>(type: Type<T>, lang: 'en' | 'bn', activation = false) {
 	return fixture;
 }
 
-describe.each(['en', 'bn'] as const)('a password that is too short, in %s', (lang) => {
+describe.each(['en', 'bn'] as const)('a password of a length the API refuses, in %s', (lang) => {
 	it.each([
 		['the new-password page', UpdatePassword, '#newPassword', false],
 		['Register', Register, '#password', false],
@@ -90,6 +91,14 @@ describe.each(['en', 'bn'] as const)('a password that is too short, in %s', (lan
 		expect(lines()).toEqual([{ text: SAID[lang], read: true }]);
 		typed('twelve chars');
 		expect(lines()).toEqual([]);
+		expect(box.hasAttribute('aria-describedby')).toBe(false);
+		// More than the API takes: said the same way, kept as typed, and the form holds it back.
+		const control = (fixture.componentInstance as Register | UpdatePassword).form.controls[id.slice(1)];
+		typed(`${'x'.repeat(256)}x`);
+		expect(lines()).toEqual([{ text: SAID_LONG[lang], read: true }]);
+		expect([box.value.length, control?.valid]).toEqual([257, false]);
+		typed('x'.repeat(256));
+		expect([lines(), control?.valid]).toEqual([[], true]);
 		expect(box.hasAttribute('aria-describedby')).toBe(false);
 		// Emptied, the box says only that a password is needed, where one is.
 		typed('');

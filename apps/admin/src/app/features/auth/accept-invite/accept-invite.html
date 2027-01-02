@@ -40,7 +40,7 @@
 										class="form-control"
 										id="newPassword"
 										formControlName="newPassword"
-										[attr.aria-describedby]="newPasswordTooShort ? 'new_password_short' : null"
+										[attr.aria-describedby]="newPasswordTooShort ? 'new_password_short' : newPasswordTooLong ? 'new_password_long' : null"
 										autocomplete="new-password"
 										placeholder="{{ 'new_password' | transloco }}"
 									/>
@@ -56,6 +56,13 @@
 										id="new_password_short"
 									>
 										{{ 'password_must_be_at_least_12_characters' | transloco }}
+									</div>
+									} @if (newPasswordTooLong) {
+									<div
+										class="invalid-feedback d-block"
+										id="new_password_long"
+									>
+										{{ 'refused_password_too_long' | transloco: { most: passwordMaxLength } }}
 									</div>
 									}
 								</div>

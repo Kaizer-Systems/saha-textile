@@ -8,6 +8,7 @@ import { Injectable, type OnModuleDestroy } from '@nestjs/common';
 import { type AuditEntry, auditEntrySchema } from '@saha-textile/release-console-contracts';
 
 import { type ConsoleFile, consoleFileSchema, emptyConsoleFile, oldLockSchema } from './console-file.js';
+import { type Now, oneStep } from './one-step.js';
 import { type Who, THE_CONSOLE, whoNow } from './who.js';
 
 /** Where the console keeps its database: `CONSOLE_DATA_DIR`, or the Mac's Application Support folder. */
@@ -49,6 +50,15 @@ const MIGRATIONS = [
 	 ALTER TABLE audit ADD COLUMN who TEXT;`,
 ];
 
+/** One line of an older audit file; a damaged one is left out. */
+function legacyLine(line: string): AuditEntry[] {
+	try {
+		return [auditEntrySchema.parse(JSON.parse(line))];
+	} catch {
+		return [];
+	}
+}
+
 /** Notes an account or a device as removed, so a copy of the console made before that does not bring it back. */
 export const noteRemoved = (db: DatabaseSync, id: string): void => {
 	db.prepare('INSERT OR REPLACE INTO removed (id, at) VALUES (?, ?)').run(id, new Date().toISOString());
@@ -68,6 +78,8 @@ export class ConsoleStore implements OnModuleDestroy {
 	private readonly dir = dataDir();
 	private handle: DatabaseSync | null = null;
 	private cache: ConsoleFile | null = null;
+	/** The parts of the console whose own tables are there. */
+	private readonly made = new Set<string>();
 
 	/** The open database, created and brought up to date on first use. */
 	db(): DatabaseSync {
@@ -77,13 +89,17 @@ export class ConsoleStore implements OnModuleDestroy {
 		const db = new DatabaseSync(file);
 		chmodSync(file, 0o600);
 		db.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON;');
-		const version = Number((db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version);
-		for (let v = version; v < MIGRATIONS.length; v++) {
-			db.exec('BEGIN');
-			db.exec(MIGRATIONS[v] as string);
+		// One version at a time, each whole. The version is read inside its step: the command for a forgotten PIN can
+		// start at the same moment as the console's API.
+		const forward = (): boolean => {
+			const { user_version: v } = db.prepare('PRAGMA user_version').get() as { user_version: number };
+			const next = MIGRATIONS[v];
+			if (next === undefined) return false;
+			db.exec(next);
 			db.exec(`PRAGMA user_version = ${v + 1}`);
-			db.exec('COMMIT');
-		}
+			return true;
+		};
+		while (oneStep(db, forward));
 		this.handle = db;
 		this.importLegacy(db);
 		this.adoptOldLock(db);
@@ -93,13 +109,39 @@ export class ConsoleStore implements OnModuleDestroy {
 	onModuleDestroy(): void {
 		this.handle?.close();
 		this.handle = null;
+		this.made.clear();
 	}
 
+	/** Everything one press saves, as one step (one-step.ts): the change, its audit line, every table it touches. */
+	step<T>(work: () => Now<T>): Now<T> {
+		return oneStep(this.db(), work);
+	}
+
+	/**
+	 * Refuses to go on inside a step. A PIN is checked before one: a wrong try is counted also when nothing else is
+	 * saved, and the step would take the count back with it.
+	 */
+	apart(): void {
+		if (this.db().isTransaction) throw new Error('Check the PIN before the step, not in it.');
+	}
+
+	/** The database with a part's own tables in it, made on first use, and again after a step that made them failed. */
+	tables(part: string, make: (db: DatabaseSync) => void): DatabaseSync {
+		const db = this.db();
+		if (this.made.has(part)) return db;
+		oneStep(db, () => make(db));
+		if (!db.isTransaction) this.made.add(part);
+		return db;
+	}
+
+	/** The state; what a step has written of it is remembered only once the step is kept. */
 	read(): ConsoleFile {
 		if (this.cache) return this.cache;
-		const row = this.db().prepare('SELECT json FROM state WHERE id = 1').get() as { json: string } | undefined;
-		this.cache = row ? consoleFileSchema.parse(JSON.parse(row.json)) : emptyConsoleFile();
-		return this.cache;
+		const db = this.db();
+		const row = db.prepare('SELECT json FROM state WHERE id = 1').get() as { json: string } | undefined;
+		const file = row ? consoleFileSchema.parse(JSON.parse(row.json)) : emptyConsoleFile();
+		if (!db.isTransaction) this.cache = file;
+		return file;
 	}
 
 	write(next: ConsoleFile): void {
@@ -107,13 +149,15 @@ export class ConsoleStore implements OnModuleDestroy {
 		this.db()
 			.prepare('INSERT INTO state (id, json) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET json = excluded.json')
 			.run(JSON.stringify(parsed));
-		this.cache = parsed;
+		this.cache = null;
 	}
 
+	/** Changes the state as it is now: read and written in one step. */
 	update(change: (file: ConsoleFile) => ConsoleFile): ConsoleFile {
-		const next = change(structuredClone(this.read()));
-		this.write(next);
-		return this.read();
+		return this.step(() => {
+			this.write(change(structuredClone(this.read())));
+			return this.read();
+		});
 	}
 
 	/**
@@ -177,44 +221,45 @@ export class ConsoleStore implements OnModuleDestroy {
 			}
 		}
 		if (existsSync(auditFile)) {
+			const lines = readFileSync(auditFile, 'utf8').split('\n').flatMap(legacyLine);
+			const there = db.prepare('SELECT 1 FROM audit WHERE at = ? AND action = ? AND detail = ?');
 			const insert = db.prepare('INSERT INTO audit (at, project_id, action, detail) VALUES (?, ?, ?, ?)');
-			for (const line of readFileSync(auditFile, 'utf8').split('\n').filter(Boolean)) {
-				try {
-					const e = auditEntrySchema.parse(JSON.parse(line));
-					insert.run(e.at, e.projectId, e.action, e.detail);
-				} catch {
-					/* a damaged line is skipped */
-				}
-			}
+			oneStep(db, () => {
+				const [first] = lines;
+				// All of them came in at an earlier start, which stopped before the file had its new name.
+				if (first && there.get(first.at, first.action, first.detail)) return;
+				for (const e of lines) insert.run(e.at, e.projectId, e.action, e.detail);
+			});
 			renameSync(auditFile, `${auditFile}.imported`);
 		}
 	}
+
 	/**
 	 * Before accounts the console had one PIN for everybody, kept in its state. Once, that PIN, its password and its lock
 	 * become the console's first account, still without a name: the lock screen asks for it after the PIN ("One more
 	 * step: make this PIN yours."). They leave the state in the same transaction, so nothing keeps a second copy.
 	 */
 	private adoptOldLock(db: DatabaseSync): void {
-		const row = db.prepare('SELECT json FROM state WHERE id = 1').get() as { json: string } | undefined;
-		if (!row) return;
-		const state: unknown = JSON.parse(row.json);
-		const old = oldLockSchema.parse(state);
-		if (!old.pin) return;
-		db.exec('BEGIN');
-		if (!db.prepare('SELECT 1 FROM accounts').get())
-			db.prepare(
-				`INSERT INTO accounts (id, name, email, login, pin, password, preferred, failures, locked_until, created_at)
-				 VALUES (?, '', '', '', ?, ?, ?, ?, ?, ?)`,
-			).run(
-				newId(),
-				JSON.stringify(old.pin),
-				old.password && JSON.stringify(old.password),
-				old.preferred,
-				old.lock.failures,
-				old.lock.lockedUntil,
-				new Date().toISOString(),
-			);
-		db.prepare('UPDATE state SET json = ? WHERE id = 1').run(JSON.stringify(consoleFileSchema.parse(state)));
-		db.exec('COMMIT');
+		oneStep(db, () => {
+			const row = db.prepare('SELECT json FROM state WHERE id = 1').get() as { json: string } | undefined;
+			if (!row) return;
+			const state: unknown = JSON.parse(row.json);
+			const old = oldLockSchema.parse(state);
+			if (!old.pin) return;
+			if (!db.prepare('SELECT 1 FROM accounts').get())
+				db.prepare(
+					`INSERT INTO accounts (id, name, email, login, pin, password, preferred, failures, locked_until, created_at)
+					 VALUES (?, '', '', '', ?, ?, ?, ?, ?, ?)`,
+				).run(
+					newId(),
+					JSON.stringify(old.pin),
+					old.password && JSON.stringify(old.password),
+					old.preferred,
+					old.lock.failures,
+					old.lock.lockedUntil,
+					new Date().toISOString(),
+				);
+			db.prepare('UPDATE state SET json = ? WHERE id = 1').run(JSON.stringify(consoleFileSchema.parse(state)));
+		});
 	}
 }

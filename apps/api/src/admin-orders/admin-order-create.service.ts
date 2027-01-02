@@ -855,7 +855,8 @@ export class AdminOrderCreateService {
 							status === 'placed'
 								? order.history.map((entry) => ({
 										...entry,
-										messages: this.notices?.plan(order, ['order_confirmed']) ?? [],
+										// Placed is the first status of its life, hence the place.
+										messages: this.notices?.plan(order, ['order_confirmed'], false, '1') ?? [],
 									}))
 								: order.history,
 						lines: order.lines.map((line) => ({ ...line, held: keepsStock(line) })),

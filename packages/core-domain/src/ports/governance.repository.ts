@@ -182,6 +182,14 @@ export interface MessageOutboxRepository {
 	list(filter: MessageOutboxFilter): Promise<Paginated<MessageOutboxEntry>>;
 }
 
+/**
+ * Reads what became of messages by the keys they were sent under; a key nothing was sent under is left out. Its own
+ * port, apart from `MessageOutboxRepository`, as what sends messages does not have to know of it.
+ */
+export interface MessageOutcomes {
+	statusesOf(idempotencyKeys: readonly string[]): Promise<Record<string, MessageOutboxEntry['status']>>;
+}
+
 /** What one delivery report did: changed the message's row, found it already there, or named no message sent. */
 export type DeliveryRecordOutcome = 'recorded' | 'unchanged' | 'unknown';
 

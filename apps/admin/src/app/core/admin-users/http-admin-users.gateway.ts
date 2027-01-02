@@ -12,6 +12,8 @@ import {
 	AdminUsersGateway,
 	type AdminUserAuthority,
 	type Givable,
+	type InviteSent,
+	type InviteSentAgain,
 	type InviteToSend,
 	type PendingInvite,
 	type PeoplePage,
@@ -151,16 +153,12 @@ export class HttpAdminUsersGateway extends AdminUsersGateway {
 			.pipe(map((body) => body.items ?? []));
 	}
 
-	override invite(body: InviteToSend): Observable<{ id: string; staffId: string | null; expiresAt: string }> {
-		return this.http.post<{ id: string; staffId: string | null; expiresAt: string }>(
-			this.url(ADMIN_INVITE_ROUTES.invites),
-			body,
-			QUIET,
-		);
+	override invite(body: InviteToSend): Observable<InviteSent> {
+		return this.http.post<InviteSent>(this.url(ADMIN_INVITE_ROUTES.invites), body, QUIET);
 	}
 
-	override resendInvite(inviteId: string): Observable<{ sent: boolean }> {
-		return this.http.post<{ sent: boolean }>(this.url(ADMIN_INVITE_ROUTES.inviteResend(inviteId)), {}, QUIET);
+	override resendInvite(inviteId: string): Observable<InviteSentAgain> {
+		return this.http.post<InviteSentAgain>(this.url(ADMIN_INVITE_ROUTES.inviteResend(inviteId)), {}, QUIET);
 	}
 
 	override withdrawInvite(inviteId: string): Observable<void> {

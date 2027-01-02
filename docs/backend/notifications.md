@@ -255,7 +255,9 @@ A message is tried once, as before. One that a switch stops, or that MSG91 refus
 
 The link of an invitation and of a customer's activation is worked out from its id with the server's key (`AuthService.messageSecrets`) and only its hash is stored, so another copy sends the same link.
 
-To add such a message: call `keep` inside the transaction, `send` after it, and register how the kind is sent with `onSend`. The sender reads the record, answers `done` when there is nothing left to say, and gives every send a key. `apps/api/test/whole-messages-replica-set.test.ts` stops the server before and after each change.
+`sendAndTell` sends a message right after its step as `send` does, and answers what became of it for the person who pressed: `sent`, `waiting` (another copy is sending it, or the round will), `failed` (MSG91 refused it or could not deliver it) or `not_sent` (held back on purpose, or nothing to say). `messageWent` in `packages/contracts/src/notification.ts` is the one place that turns an outbox status into these four, and the admin says "sent" for `sent` alone. The order page's History and the result of **Cancel and refund** read the same four for the messages an order lists (`OrderNoticesService.withOutcomes`, see [History](../admin/orders-list-and-order-page.md#history)).
+
+To add such a message: call `keep` inside the transaction, `send` or `sendAndTell` after it, and register how the kind is sent with `onSend`. The sender reads the record, answers `done` when there is nothing left to say, and gives every send a key. `apps/api/test/whole-messages-replica-set.test.ts` stops the server before and after each change.
 
 ### Delivery reports
 

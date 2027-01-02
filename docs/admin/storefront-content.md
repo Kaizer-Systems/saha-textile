@@ -52,7 +52,7 @@ Reviews live in `reviews`, the aggregate in `ratingAggregates`.
 
 Row actions:
 
-- **Answer** (`question_and_answer.edit`) opens a box headed by **Write the answer the customer will see**. Saving publishes the question with its answer. The first answer also emails the asker (**Answer published. The customer has been emailed.**); correcting an answer later stays quiet (**Answer updated.**). The email names the product and the question and links to the product page in English; when the product has been deleted since the question was asked, no email goes.
+- **Answer** (`question_and_answer.edit`) opens a box headed by **Write the answer the customer will see**. Saving publishes the question with its answer. The first answer also emails the asker (**Answer published. The customer has been emailed.**); correcting an answer later stays quiet (**Answer updated.**). When the email did not go, the screen says **Answered** and, below it, **Email: Failed** (MSG91 refused it) or **Email: Waiting** (it goes by itself); one that a switch holds back shows **Answered** alone. The email names the product and the question and links to the product page in English; when the product has been deleted since the question was asked, no email goes.
 - **Reject** (`question_and_answer.edit`, with a confirmation) hides the question for good.
 - **Delete** (`question_and_answer.destroy`).
 

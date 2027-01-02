@@ -29,6 +29,7 @@ import {
 import { injectGiver } from '@core/admin-users/giver';
 import { refusalKey } from '@core/admin-users/refusals';
 import { AdminDatePipe } from '@core/i18n/admin-date.pipe';
+import { sayInvited } from '@core/messages/email-went';
 import { AuthStore } from '@core/state/auth.store';
 import { ErrorService } from '@data-access/services/error.service';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -425,12 +426,15 @@ export class PersonPage {
 				}),
 			);
 			await this.queryClient.invalidateQueries({ queryKey: ['admin-users'] });
-			this.notifier.showSuccess(
-				this.transloco.translate(sent.staffId ? 'ur_invite_sent_id' : 'ur_invite_sent', {
-					email: this.email().trim(),
+			const email = this.email().trim();
+			sayInvited(this.notifier, this.transloco, {
+				email,
+				went: sent.emailStatus,
+				sent: this.transloco.translate(sent.staffId ? 'ur_invite_sent_id' : 'ur_invite_sent', {
+					email,
 					staffId: sent.staffId ?? '',
 				}),
-			);
+			});
 			void this.router.navigateByUrl('/admin-user');
 		} catch (error) {
 			this.refused(error);

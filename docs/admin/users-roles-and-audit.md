@@ -167,6 +167,7 @@ Each person has a staff ID: the first two letters of the surname, the first two 
 - Accepting is one transaction: the link is used up and the account, password, role, extras, places and staff ID are written together. When the address got an account after the invitation was sent, nothing is written and the page says "Someone with that email already has an account." (`account_exists`); withdraw the invitation.
 - `GET /auth/admin/invites` lists waiting invitations with the names, staff ID, role and places.
 - `POST /auth/admin/invites/:id/resend` ends the old link and starts a new one in one step. Pressing it twice sends one email.
+- Both answer `emailStatus`: `sent`, `waiting`, `failed` or `not_sent`. The invitation stays on the Users list whatever it says, so the email can be sent again from there.
 - `DELETE /auth/admin/invites/:id` withdraws an invitation.
 - A second invitation for an address that already has a live one is refused in words.
 

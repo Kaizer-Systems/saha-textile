@@ -316,10 +316,22 @@ describe('product questions', () => {
 		expect(audit.append).toHaveBeenCalledTimes(1);
 	});
 
+	it('says "sent" only when the email went', async () => {
+		const went = async (status: string) => {
+			const { service, notifications, waiting } = build();
+			notifications.send.mockResolvedValue({ status });
+			return [(await service.answer('q1', 'Yes', 'a')).emailStatus, waiting.rows.size];
+		};
+		expect(await went('failed')).toEqual(['failed', 0]);
+		expect(await went('suppressed_use_disabled')).toEqual(['not_sent', 0]);
+		// Another copy is sending it: nobody knows yet.
+		expect(await went('queued')).toEqual(['waiting', 1]);
+	});
+
 	it('still answers when the email fails, the asker is a guest, or the product is gone', async () => {
 		const failing = build();
 		failing.notifications.send.mockRejectedValue(new Error('no template'));
-		expect((await failing.service.answer('q1', 'Yes', 'a')).emailStatus).toBe('not_sent');
+		expect((await failing.service.answer('q1', 'Yes', 'a')).emailStatus).toBe('waiting');
 		// Ours could not: the next round tries it again.
 		expect([...failing.waiting.rows.keys()]).toEqual(['question_answer:q1']);
 		const guest = build({
@@ -373,10 +385,6 @@ describe('product questions', () => {
 			notifications.send.mockResolvedValue({ status: 'queued' });
 			expect(await round()).toEqual([1, 1]);
 			expect((await service.answer('q1', 'Yes', 'a')).emailStatus).toBe('not_sent');
-			const other = build();
-			other.notifications.send.mockResolvedValue({ status: 'queued' });
-			expect((await other.service.answer('q1', 'Yes', 'a')).emailStatus).toBe('sent');
-			expect(other.waiting.rows.size).toBe(1);
 		});
 
 		it('has nothing to send where no questions are kept', async () => {

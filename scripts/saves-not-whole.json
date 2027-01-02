@@ -193,8 +193,8 @@
 			"reason": "The links and their messages are one step. Sending them comes after it, each under its own key; a server that stops before or between them leaves them on the list, and the round sends them."
 		},
 		{
-			"in": ["ContentService.emailNow"],
-			"reason": "The answer and the request for its email are one step. The email goes after it under its own key (question-answer and the question's id) and is then taken off the list; a server that stops between the two leaves it on the list, and the round finds it sent and takes it off."
+			"in": ["sendAndTell"],
+			"reason": "The change and the request for its message are one step. The message goes after it under its own key and is then taken off the list; a server that stops between the two leaves it on the list, and the round finds it sent and takes it off."
 		},
 		{
 			"in": ["TaxonomyService.saveAttribute"],

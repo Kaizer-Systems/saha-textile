@@ -39,6 +39,7 @@ import {
 	isRequestActive,
 	istDay,
 	messageForm,
+	orderNoticeKey,
 	nextRequestAsk,
 	type NotificationPort,
 	type NotificationResult,
@@ -613,7 +614,7 @@ export class PaymentRequestsService {
 				context,
 				{
 					kind: 'payment',
-					messages: this.notices?.plan(order, receipt) ?? [],
+					messages: this.notices?.plan(order, receipt, false, last.id) ?? [],
 					detail: {
 						gateway: request.gateway,
 						reference: last.reference,
@@ -759,7 +760,7 @@ export class PaymentRequestsService {
 				const current = await this.orders.get(payment.orderId);
 				return this.orders.settle(current, current.revision, SYSTEM, now.toISOString(), context, {
 					kind: 'payment',
-					messages: this.orders.told(current, REFUNDED),
+					messages: this.orders.told(current, REFUNDED, refundPlace(payment)),
 					detail: {
 						refund: done.reference,
 						outcome: 'accepted',
@@ -1096,10 +1097,11 @@ export class PaymentRequestsService {
 		const { request, link } = await payLinkToSend(links, this.requests, found);
 		if (!isRequestActive(request, now)) throw ended();
 		const order = await this.orders.get(orderId);
+		const notice = { channel, template: 'order_payment_link', place: `${request.id}:${request.sends.length + 1}` };
 		const result = await this.notifications.send({
 			channel,
 			category: 'transactional',
-			templateKey: 'order_payment_link',
+			templateKey: notice.template,
 			destination,
 			variables: {
 				// "Hello Ananya": the first name, as the template's note asks.
@@ -1121,7 +1123,7 @@ export class PaymentRequestsService {
 					: {}),
 			},
 			...(order.userId ? { userId: order.userId } : {}),
-			idempotencyKey: `${request.id}:${channel}:${request.sends.length + 1}`,
+			idempotencyKey: orderNoticeKey(orderId, notice),
 		});
 		const at = now.toISOString();
 		const send = { channel, to: destination, at, by: actor.id ?? 'unknown' };
@@ -1130,7 +1132,7 @@ export class PaymentRequestsService {
 			const fresh = await this.orders.get(orderId);
 			await this.orders.settle(fresh, fresh.revision, actor, at, context, {
 				kind: 'message',
-				messages: [{ channel, template: 'order_payment_link' }],
+				messages: [notice],
 				detail: { number: request.number, status: result.status },
 			});
 		});

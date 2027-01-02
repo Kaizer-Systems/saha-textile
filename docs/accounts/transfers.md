@@ -3,7 +3,7 @@ title: Stock transfers
 description: Stock by location and requests from several stores at once, requests between locations, stock sent without being asked, approval that keeps the pieces, the stock-out checklist and dispatch with a delivery challan or a branch invoice, the stock-in checklist, transit losses, the claim on the carrier (paid, written off, undone), and the books at each step.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 search_keywords: cancel in transit return to sender transfer back undo stock transfer branch transfer location warehouse store request send stock approve pack dispatch receive delivery challan rule 55 branch invoice IGST CGST SGST another State GSTR-1 B2B e-way bill stock in transit transit loss carrier claim carrier paid write off the rest claim open input tax reversal seal checklist cost layer FIFO
 source_of_truth:
     - packages/contracts/src/transfers.ts
@@ -123,7 +123,7 @@ The Documents box names the challan or the branch invoice. A branch invoice also
 
 Print delivery challan (same GSTIN) or Print branch invoice (another GSTIN) on the transfer's page once it has left, from the document formats.
 
-Both papers carry the day the goods left, in India, and every reprint keeps it: after the goods are received, and after a claim on the carrier is paid or written off. The challan reads it from the transfer's In transit step (`transferLeftOn`), which is also the earliest day an undo can be dated; the branch invoice keeps the date it was issued on.
+Both papers carry the day the goods left, in India, and every reprint keeps it: after the goods are received, and after a claim on the carrier is paid or written off. The challan reads it from the transfer's In transit step (`transferLeftOn`), which is also the earliest day an undo can be dated; the branch invoice keeps the date it was issued on. Both also name the two locations, with their addresses and GSTINs, as they were when the goods left.
 
 ## API
 

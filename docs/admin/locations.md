@@ -3,7 +3,7 @@ title: Locations
 description: Warehouses, stores and offices as the software keeps them, the Settings › Locations screens, the default stock location, Works here and Can only look, the header pill, the place mark every admin route carries with its guard and test, and how the admin greys what a person can only look at.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 search_keywords: location warehouse store office short code ships online courier pickup stores page GST registration default stock location works here can only look header pill place mark place guard AtPlace PlaceNamed WithinReach EveryPlaceOnly NotPlaceBound location_out_of_scope location_needed appActsAt appRecordAt look only reach
 source_of_truth:
     - packages/contracts/src/locations.ts
@@ -200,24 +200,25 @@ A route may carry several marks, and every one must hold. A route cannot be mark
 
 `PLACE_KINDS` is a closed list. `PlaceResolvers` (`place-resolvers.ts`) holds one resolver for each, and it is the only code that knows which field holds a record's location. A kind added to the list without a resolver does not compile.
 
-| Kind                                                    | The record's locations                                                                             |
-| ------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| `order`                                                 | Every place the order goes from: its ships-from location and each line's own on a split order.     |
-| `stockOutNote`                                          | The note's location. A note of another order is not found.                                         |
-| `taxInvoice`, `creditNote`, `debitNote`                 | The document's location.                                                                           |
-| `orderReturn`                                           | Its tax invoice's location, else its order's locations.                                            |
-| `refundVoucher`, `paymentDispute`                       | The record's location.                                                                             |
-| `eDocument`                                             | Its document's location; a transfer's e-document belongs to both ends; else its order's locations. |
-| `purchaseOrder`                                         | The deliver-to location.                                                                           |
-| `purchaseEntry`, `purchaseReturn`, `adjustmentRequest`  | The record's location.                                                                             |
-| `stockCount`                                            | Its location; a count with none counts every location and belongs to all active ones.              |
-| `transfer`                                              | The sending and the receiving location.                                                            |
-| `expenseBill`, `paymentVoucher`, `selfInvoice`          | The record's location.                                                                             |
-| `fixedAsset`, `govCorrection`, `employee`, `settlement` | The record's location.                                                                             |
-| `cashBox`, `cashSheet`, `cashClaim`                     | The record's location.                                                                             |
-| `cashMove`                                              | The location that sent the cash and the one that takes it in.                                      |
-| `bankAccount`                                           | The locations it is used at; an account linked to none is the whole company's.                     |
-| `voucher`                                               | Every location one of its lines is booked at.                                                      |
+| Kind                                                    | The record's locations                                                                                |
+| ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `order`                                                 | Every place the order goes from: its ships-from location and each line's own on a split order.        |
+| `stockOutNote`                                          | The note's location. A note of another order is not found.                                            |
+| `taxInvoice`, `creditNote`, `debitNote`                 | The document's location.                                                                              |
+| `orderReturn`                                           | Its tax invoice's location, else its order's locations; and the location its pieces were received at. |
+| `refundVoucher`, `paymentDispute`                       | The record's location.                                                                                |
+| `eDocument`                                             | Its document's location; a transfer's e-document belongs to both ends; else its order's locations.    |
+| `purchaseOrder`                                         | The deliver-to location.                                                                              |
+| `purchaseEntry`, `purchaseReturn`, `adjustmentRequest`  | The record's location.                                                                                |
+| `stockCount`                                            | Its location; a count with none counts every location and belongs to all active ones.                 |
+| `transfer`                                              | The sending and the receiving location.                                                               |
+| `expenseBill`, `paymentVoucher`, `selfInvoice`          | The record's location.                                                                                |
+| `fixedAsset`, `govCorrection`, `employee`, `settlement` | The record's location.                                                                                |
+| `cashBox`, `cashSheet`, `cashClaim`                     | The record's location.                                                                                |
+| `cashMove`                                              | The location that sent the cash and the one that takes it in.                                         |
+| `bankAccount`                                           | The locations it is used at; an account linked to none is the whole company's.                        |
+| `voucher`                                               | Every location one of its lines is booked at.                                                         |
+| `fileImport`                                            | The location of the record the file is brought in for, such as the expense bill of a list of parcels. |
 
 ### How the guard answers
 
@@ -309,7 +310,7 @@ A form that makes a record at a location offers only the locations the person wo
 | `PUT /admin/locations/:id`           | `location.edit`                                                       | Within reach, `see`       | Save a location over the copy read, with the bank accounts turned (`banks`).                                                               |
 | `POST /admin/locations/:id/active`   | `location.edit`                                                       | Not place-bound           | Switch it off or on.                                                                                                                       |
 | `GET /admin/locations/users/:userId` | `setting.index`                                                       | Not place-bound           | Where an admin user works.                                                                                                                 |
-| `PUT /admin/locations/users/:userId` | `location.edit`                                                       | Not place-bound (a grant) | Set where an admin user works and where they can only look; audited.                                                                       |
+| `PUT /admin/locations/users/:userId` | `location.edit`                                                       | Not place-bound (a grant) | Set where an admin user works and where they can only look; audited. It carries the copy it was filled from, and an older one is refused.  |
 | `GET /admin/me/location`             | Signed in                                                             | Not place-bound           | The header pill.                                                                                                                           |
 | `PUT /admin/me/location`             | Signed in                                                             | Not place-bound           | Move the pill.                                                                                                                             |
 

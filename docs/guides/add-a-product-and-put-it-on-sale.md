@@ -3,7 +3,7 @@ title: Add a product and put it on sale
 description: Create a product, describe it in English and Bengali, set its type, variants, prices, HSN code and photos, bring in its stock, pass the Go Live checks and take it off the shop again.
 status: implemented
 audience: [beginner, operator]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 search_keywords: add product new product product form general inventory setup images seo faq shipping status simple variable variants options colour design mrp selling price hsn category sold by metre photos primary image alt text language bengali save as draft go live show on shop take off shop discontinue
 source_of_truth:
     - apps/admin/src/app/features/product/form-product
@@ -48,7 +48,7 @@ Photos come from the Media Library, which needs Media › See media and Upload (
 ## Step 1: Start the product
 
 1. Open **Products › Add Product**.
-2. The form has a tab for each part of the product: **General**, **Inventory**, **Setup**, **Images**, **SEO**, **FAQ's**, **Shipping** and **Status**. Work through them in order.
+2. The form has a tab for each part of the product: **General**, **Inventory**, **Setup**, **Images**, **SEO**, **FAQ's**, **Shipping & Tax** and **Status**. Work through them in order.
 3. The **Language** switch at the top chooses the language you are writing in. Fields marked by the language change with it; everything else is shared. Each language shows **Done**, or a count of what is still to write.
 
 Press **Save as draft** at any time to keep unfinished work. It is listed under **Products › Drafts** and nobody else's view of the product changes.
@@ -110,7 +110,7 @@ A picture that is not 3:4 is flagged, because the shop may crop it.
 
 - **SEO**: check the **URL slug** (lowercase letters, numbers and hyphens; the same in every language). If a slug is changed later, the old address forwards to the new one. Write the **Meta Title** and **Meta Description** in each language, and choose a **Meta Image**.
 - **FAQ's**: press **Add question** for each question shoppers ask about this product, and write it in every language. The product page shows these first, then the questions written for its categories.
-- **Shipping**: choose the **Tax**: the form requires a choice and does not save it, because the GST on a sale comes from the **HSN**. Switch on **Free Shipping** to send this product free whatever the shipping rules say. Check the **Weight** and **Box (L × W × H)**, which set the chargeable weight. Write the **Estimated Delivery Text**, which a made-to-order product needs.
+- **Shipping & Tax**: leave **Tax** empty. It is not saved, because the GST on a sale comes from the **HSN**. Switch on **Free Shipping** to send this product free whatever the shipping rules say. Check the **Weight** and **Box (L × W × H)**, which set the chargeable weight. Write the **Estimated Delivery Text**, which a made-to-order product needs.
 
 ## Step 7: Save
 
@@ -176,7 +176,7 @@ When discontinuing, choose a **Replacement** product if there is one: the old ad
 | "An HSN has 4, 6 or 8 digits."                                                                                           | The HSN code typed has another length.                            | Correct it.                                                               |
 | "Use lowercase letters, numbers and hyphens only"                                                                        | The URL slug has other characters.                                | Correct it.                                                               |
 | "Not saved. Only a live product can be made to order."                                                                   | **Made to order** is switched on before the product is live.      | Put the product live first.                                               |
-| "Not saved. Enter the lead time for a made-to-order product."                                                            | A made-to-order product has no estimated delivery text.           | Write it on the Shipping tab.                                             |
+| "Not saved. Enter the lead time for a made-to-order product."                                                            | A made-to-order product has no estimated delivery text.           | Write it on the Shipping & Tax tab.                                       |
 | "Another admin has a draft of changes to this product from …"                                                            | Someone else is changing the product too. It does not stop you.   | Agree who changes what before you press **Update Product**.               |
 | "… needs a name in this language"                                                                                        | An option value has no name in the language chosen.               | Type its name.                                                            |
 | "No swatch picture yet. Go Live needs one."                                                                              | A colour or design value has no swatch.                           | Pick or cut a swatch for it.                                              |

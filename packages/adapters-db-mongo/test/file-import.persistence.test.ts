@@ -639,12 +639,12 @@ describe.skipIf(!hasMongoEnv())('files brought in (integration, rs0)', { timeout
 			expect((await rows.listed(id, { page: 1, pageSize: 1 })).map((one) => one.row)).toEqual([2]);
 			expect((await rows.listed(id, { page: 2, pageSize: 1 })).map((one) => one.row)).toEqual([1]);
 			expect(await rows.listed(id, { page: 3, pageSize: 1 })).toEqual([]);
-			const shown = async (show: 'open' | 'answered' | 'marked') =>
+			const rowsOf = async (show: 'open' | 'answered' | 'marked') =>
 				(await rows.listed(id, { page: 1, pageSize: 9, show })).map((one) => one.row);
 			const byKind = async () => ({
-				open: await shown('open'),
-				answered: await shown('answered'),
-				marked: await shown('marked'),
+				open: await rowsOf('open'),
+				answered: await rowsOf('answered'),
+				marked: await rowsOf('marked'),
 				count: await rows.needed(id),
 			});
 			expect(await byKind()).toEqual({ open: [2], answered: [], marked: [1], count: 1 });

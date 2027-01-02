@@ -162,7 +162,7 @@ describe.skipIf(!hasMongoEnv())('a file brought in through two copies (integrati
 		expect(faults).toEqual([]);
 		const standing = (await imports.find(id)) as FileImport;
 		expect(standing).toMatchObject({ state: 'placing', rows: shown(file).length });
-		const { rows } = await one.service.listed(id, 1, MAY);
+		const { rows } = await one.service.listed(id, { page: 1, show: 'all' }, MAY);
 		for (const row of rows.filter(({ needs }) => needs)) {
 			const says = row.values.amount === null ? { leaveOut: true } : { name: 'Gopal' };
 			// Of those who answer one row at one moment, somebody may be told that it changed; the answer counts once.
@@ -224,14 +224,14 @@ describe.skipIf(!hasMongoEnv())('a file brought in through two copies (integrati
 		const { comesIn } = madeKind({ written });
 		/** What the answers change, added up anew from every row somebody may answer. */
 		const rightNow = async () => {
-			const { rows, total } = await one.service.listed(id, 1, MAY);
+			const { rows, total } = await one.service.listed(id, { page: 1, show: 'all' }, MAY);
 			expect(rows).toHaveLength(total);
 			const changed = rows.map((row) => (comesIn(row).amount ?? 0n) - BigInt(row.sums.amount ?? 0));
 			const file = (await imports.find(id)) as FileImport;
 			expect(BigInt(file.answered.amount ?? 0)).toBe(changed.reduce((sum, paise) => sum + paise, 0n));
 			return file;
 		};
-		const { rows } = await one.service.listed(id, 1, MAY);
+		const { rows } = await one.service.listed(id, { page: 1, show: 'all' }, MAY);
 		expect(rows.length).toBeGreaterThan(3);
 		for (const [place, { row }] of rows.entries()) {
 			const ends = await raceAtOnce(4, (at) =>

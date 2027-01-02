@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { giveParcelRowsRecords } from '../src/migrations/parcel-rows-of-their-own';
@@ -45,7 +46,9 @@ const link = (bill: number, rows: Doc[], over: Doc = {}): Doc => ({
 });
 /** As the release before saves a change: all it knows of a link, one version on. */
 const savedByTheOldOne = (bill: number, set: Doc) =>
-	BillParcelsModel.collection.updateOne({ _id: `bpl_${bill}` }, { $set: set });
+	mongoose.connection
+		.collection<Doc & { _id: string }>(BillParcelsModel.collection.collectionName)
+		.updateOne({ _id: `bpl_${bill}` }, { $set: set });
 
 describe.skipIf(!hasMongoEnv())('the rows of couriers’ bills as records of their own (integration, rs0)', () => {
 	ownDatabase('parcel_rows');

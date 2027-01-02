@@ -337,7 +337,7 @@ describe('a delivery partner’s bill linked to parcels (DB1, DB2)', () => {
 		expect(made.links.get('eb_1')).toMatchObject({ version: 0, listId: null });
 		expect(made.audit).toHaveLength(1);
 		// One that counts isn't taken back by itself: another list, or "Keep as one sum", takes its place.
-		expect(await made.kind.uncount(listImport(), STEP)).toMatchObject({ code: 'bill_parcels_bring_another' });
+		expect(await made.kind.uncount(listImport(), null, STEP)).toMatchObject({ code: 'bill_parcels_bring_another' });
 		expect(made.kind).toMatchObject({ kind: 'parcels', permission: 'expense_bill.create' });
 	});
 

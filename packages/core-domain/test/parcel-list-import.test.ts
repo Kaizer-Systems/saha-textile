@@ -305,7 +305,7 @@ describe('what a partner’s list is read by', () => {
 		const heading = ['Charge', 'AWB', 'Zone'];
 		const fits = (picked: Record<string, number>) => PARCEL_LIST.columnsFit(picked, heading);
 		expect(fits({ tracking: 1, amount: 0 })).toBe(true);
-		for (const picked of [
+		const wrong: Record<string, number>[] = [
 			{},
 			{ tracking: 1 },
 			{ amount: 1 },
@@ -313,8 +313,8 @@ describe('what a partner’s list is read by', () => {
 			{ tracking: 1, amount: 3 },
 			{ tracking: -1, amount: 0 },
 			{ tracking: 1, amount: 0, zone: 2 },
-		])
-			expect(fits(picked), JSON.stringify(picked)).toBe(false);
+		];
+		for (const picked of wrong) expect(fits(picked), JSON.stringify(picked)).toBe(false);
 	});
 
 	it('takes an amount of rupees with two decimals at most as an answer, and nothing else', () => {

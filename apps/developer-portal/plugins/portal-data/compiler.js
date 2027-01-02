@@ -24,8 +24,8 @@ const VALID_SCHEMA_COLLECTION_STATES = new Set(['existing', 'planned']);
 const VALID_SCHEMA_TARGET_ACTIONS = new Set(['refactor', 'add']);
 const VALID_COMMAND_TARGET_SOURCES = new Set(['journey-pages', 'decision-gates', 'document-status']);
 const SCHEMA_NEBULA_ROUTE = '/database/schema-nebula';
-const SCHEMA_NEBULA_NODE_COUNT = 244;
-const SCHEMA_NEBULA_EXISTING_MODEL_COUNT = 228;
+const SCHEMA_NEBULA_NODE_COUNT = 245;
+const SCHEMA_NEBULA_EXISTING_MODEL_COUNT = 229;
 const SCHEMA_NEBULA_GROUPED_MODEL_FILES = new Map([
 	['govCorrections', 'gov-corrections.model.ts'],
 	['categoryPlacements', 'catalog-structure.model.ts'],

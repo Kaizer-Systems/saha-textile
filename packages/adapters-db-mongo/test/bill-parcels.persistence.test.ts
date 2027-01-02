@@ -1,5 +1,6 @@
 import type { BillParcels, KeptParcelRow } from '@saha-textile/contracts';
 import type { PlainParcelRow, TransactionContext } from '@saha-textile/core-domain';
+import mongoose from 'mongoose';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { keptRow, ParcelRows } from '../../../apps/api/test/parcel-rows';
@@ -85,9 +86,12 @@ describe.skipIf(!hasMongoEnv())('delivery partners’ bills and parcels (integra
 	it('never saves over a link whose rows the release before left inside it (steps 0152 and 0153)', async () => {
 		const { id: _id, listId, ...rest } = link('old');
 		const inside = [{ trackingNumber: 'AWB-1', amountINR: 168 }];
+		const stored = mongoose.connection.collection<Record<string, unknown> & { _id: string }>(
+			BillParcelsModel.collection.collectionName,
+		);
 		const left = async (over: object) => {
-			await BillParcelsModel.collection.deleteOne({ _id });
-			await BillParcelsModel.collection.insertOne({ _id, ...rest, rows: inside, version: 4, ...over });
+			await stored.deleteOne({ _id });
+			await stored.insertOne({ _id, ...rest, rows: inside, version: 4, ...over });
 		};
 		const next = { ...link('old'), version: 5 };
 		// No step has looked at it, and: changed once more after a step had moved its rows at version 3.
@@ -97,7 +101,7 @@ describe.skipIf(!hasMongoEnv())('delivery partners’ bills and parcels (integra
 		}
 		await left({ listId, rowsAt: 4 });
 		await save(next, 4);
-		expect(await BillParcelsModel.collection.findOne({ _id })).toEqual({
+		expect(await stored.findOne({ _id })).toEqual({
 			_id,
 			...rest,
 			listId,

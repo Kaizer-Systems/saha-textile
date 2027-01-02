@@ -147,7 +147,7 @@ describe.skipIf(!hasMongoEnv())('a courier’s list on its bill (integration, rs
 	});
 	beforeEach(async () => {
 		for (const model of [...ours, FileImportModel, FileImportRowModel, ExpenseBillModel])
-			await model.deleteMany({});
+			await model.collection.deleteMany({});
 		await bills.save(BILL, null);
 		faults.length = 0;
 	});
@@ -288,7 +288,7 @@ describe.skipIf(!hasMongoEnv())('a courier’s list on its bill (integration, rs
 	/** Everything a step of this bill writes, as it stands. */
 	const everything = async () => {
 		const all = [];
-		for (const model of ours) all.push(await model.find({}).sort({ _id: 1 }).lean().exec());
+		for (const model of ours) all.push(await model.collection.find({}).sort({ _id: 1 }).toArray());
 		return JSON.stringify(all);
 	};
 	const changedFirst = (error: unknown) => (error as Error).message === 'bill_parcels_changed';
@@ -541,7 +541,7 @@ describe.skipIf(!hasMongoEnv())('a courier’s list on its bill (integration, rs
 	it('either counts or finds the bill changed, when its last step and a person’s change meet', async () => {
 		const ends = new Set<string>();
 		for (let time = 0; time < 6; time += 1) {
-			for (const model of [...ours, FileImportModel, FileImportRowModel]) await model.deleteMany({});
+			for (const model of [...ours, FileImportModel, FileImportRowModel]) await model.collection.deleteMany({});
 			const { id } = await checked(textOf(SECOND));
 			const [step, pressed] = await raceAtOnce<unknown>(2, (index) =>
 				index

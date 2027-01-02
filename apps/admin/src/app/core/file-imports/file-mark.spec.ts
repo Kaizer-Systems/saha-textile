@@ -1,6 +1,6 @@
-import { createHash } from 'node:crypto';
+import { createHash, webcrypto } from 'node:crypto';
 
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { fileMark } from './file-mark';
 
@@ -9,6 +9,10 @@ const sha = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest();
 
 /** The mark a file is known by, so that an upload goes on with the very same file only. */
 describe('the mark of a file', () => {
+	// The page of the tests has no digest of its own; every browser has one on a secure page, which the admin is.
+	beforeAll(() => void vi.stubGlobal('crypto', webcrypto));
+	afterAll(() => void vi.unstubAllGlobals());
+
 	it('is made from every byte of it, piece by piece', async () => {
 		const bytes = new Uint8Array(PIECE + 5).map((_, at) => at % 251);
 		const marks = new Set([await fileMark(new Blob([bytes]))]);

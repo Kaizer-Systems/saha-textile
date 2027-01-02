@@ -102,7 +102,7 @@ export class FileImportsService {
 	}
 
 	/** Whether somebody with these permissions may bring in files of its kind. */
-	private may(file: FileImport, permissions: readonly PermissionCode[]): boolean {
+	private may(file: FileImport, permissions: readonly string[]): boolean {
 		const needed = this.kinds.find(({ kind }) => kind === file.kind)?.permission;
 		return !!needed && permissions.includes(needed);
 	}

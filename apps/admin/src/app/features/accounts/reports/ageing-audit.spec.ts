@@ -223,6 +223,17 @@ describe('the audit report (U8)', () => {
 		expect(rows[0]?.querySelector('td:nth-child(3) .text-nowrap')?.textContent).toBe('INV/26-27/000041');
 	});
 
+	it('lets a long id of the system’s own go on a second line at its underscores, and nothing else of it', async () => {
+		const ledger = row('a3', { entityType: 'ledger', entityId: 'led_role_payment_method_clearing_pm_upi' });
+		const odd = row('a4', { entityType: 'ledger', entityId: '<b>x</b>' });
+		const { fixture } = mount(AuditPage, { audit: vi.fn(() => of({ ...AUDIT, rows: [ledger, odd] })) });
+		await settle(fixture);
+		const [cell, other] = all(fixture, 'tbody td:nth-child(3)');
+		expect(cell?.textContent).toBe('ledger led_role_payment_method_clearing_pm_upi');
+		expect(cell?.innerHTML).toBe('ledger led_<wbr>role_<wbr>payment_<wbr>method_<wbr>clearing_<wbr>pm_<wbr>upi');
+		expect(other?.textContent).toBe('ledger <b>x</b>');
+	});
+
 	it('goes back to page one on a new kind, period or search, and searches only for words typed', async () => {
 		const audit = vi.fn(() => of(AUDIT));
 		const { fixture, page } = mount(AuditPage, { audit });

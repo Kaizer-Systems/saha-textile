@@ -78,7 +78,7 @@ A value such as "Black and green" has up to four colours in one circle. The colo
 
 A thin white line stands between two colours. The order is the order of the boxes: to change it, take a colour off and add it again, and it stands last. A value has each colour once.
 
-The colours propose the value's name in every language the admin has words in, and a new value's **URL slug** with it: "Black and green", "কালো ও সবুজ", `black-green`. A colour is called what the attribute's own value of just that colour is called, otherwise by the nearest of 25 common colour names.
+The colours propose the value's name in every language the admin has words in, and a new value's **URL slug** with it: "Black and green", "কালো ও সবুজ", `black-green`. A colour is called what the attribute's own value of just that colour is called, otherwise by the nearest of 25 common colour names. A black, a grey or a white with no hue, or only a hint of one, is always called White, Silver, Grey or Black, never by the name of a hue.
 
 - The proposed name is filled in while the name is empty or still the one proposed before, in each language by itself. A name that somebody typed stays.
 - On a saved value, a second colour changes a name that was the colour's own word ("Black" becomes "Black and green"). Its slug and code stay, as products and links use them.

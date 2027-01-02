@@ -1,8 +1,9 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { WorklistRow } from '@saha-textile/contracts';
-import type { MediaAssetRepository, StuckWork, WaitingMessageRepository } from '@saha-textile/core-domain';
+import type { MediaAssetRepository, StuckWork } from '@saha-textile/core-domain';
 
-import { MEDIA_ASSET_REPOSITORY, WAITING_MESSAGE_REPOSITORY } from '../infra/tokens';
+import { MEDIA_ASSET_REPOSITORY } from '../infra/tokens';
+import { WaitingMessages } from '../infra/waiting-messages';
 
 /** Up to this many photos with the same trouble have a row each; more of them are one row with their number. */
 const A_ROW_EACH = 5;
@@ -27,7 +28,7 @@ const CALLED: Readonly<Record<string, string>> = {
 @Injectable()
 export class StuckPhotoWork {
 	constructor(
-		@Inject(WAITING_MESSAGE_REPOSITORY) private readonly waiting: Pick<WaitingMessageRepository, 'stuckWork'>,
+		@Inject(WaitingMessages) private readonly waiting: Pick<WaitingMessages, 'stuckWork'>,
 		@Inject(MEDIA_ASSET_REPOSITORY) private readonly photos: Pick<MediaAssetRepository, 'findById'>,
 	) {}
 

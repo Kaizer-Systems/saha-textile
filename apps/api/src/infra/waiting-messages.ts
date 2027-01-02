@@ -1,6 +1,7 @@
 import { Inject, Injectable, Logger, type OnModuleInit, Optional } from '@nestjs/common';
 import { type MessageOutboxStatus, type MessageWent, messageWent } from '@saha-textile/contracts';
 import type {
+	StuckWork,
 	TransactionContext,
 	WaitingMessage,
 	WaitingMessageKind,
@@ -127,6 +128,10 @@ export class WaitingMessages implements OnModuleInit {
 	/** Which of these still wait to be sent: what the order page says of a message that has not gone. */
 	stillWaiting(ids: readonly string[]): Promise<string[]> {
 		return this.messages.stillWaiting(ids);
+	}
+	/** Work of this kind that failed as often as it is tried, by what it is; `named`: how many records of each it names. */
+	stuckWork(kind: WaitingMessageKind, named: number): Promise<StuckWork[]> {
+		return this.messages.stuckWork(kind, named);
 	}
 
 	/**

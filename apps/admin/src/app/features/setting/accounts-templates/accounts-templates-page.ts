@@ -5,6 +5,7 @@ import { Router, RouterLink } from '@angular/router';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
 import { BUSINESS_KIND_LIST } from '@saha-textile/core-domain/company';
+import { lostCodeOf } from '@saha-textile/http-transport';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
@@ -42,13 +43,16 @@ export function templateWords(
 
 type Words = Pick<TranslocoService, 'translate'>;
 
-const dayWords = (error: unknown, words: Words): string | null =>
-	dateRefusal(error, (key, params) => words.translate(key, params));
+/** What says it all by itself: that no answer came, or a day that may not be used. */
+function firstWords(error: unknown, words: Words): string | null {
+	const lost = lostCodeOf(error);
+	return lost ? words.translate(lost) : dateRefusal(error, (key, params) => words.translate(key, params));
+}
 
-/** Everything a template's save or publishing was refused for, a sentence each; a day's own sentence says it all. */
+/** Everything a template's save or publishing was refused for, a sentence each. */
 export function templateRefusals(error: unknown, words: Words, nameOf?: (key: string) => string): string[] {
-	const day = dayWords(error, words);
-	if (day) return [day];
+	const first = firstWords(error, words);
+	if (first) return [first];
 	const codes = apiIssues(error).map((issue) => issue.message);
 	const say = (key: string, params?: { name: string }) => words.translate<string>(key, params);
 	return codes.length ? codes.map((code) => templateWords(code, say, nameOf)) : [say('at_action_failed')];
@@ -157,7 +161,7 @@ export class AccountsTemplatesPage {
 
 	private words(error: unknown): string {
 		return (
-			dayWords(error, this.transloco) ??
+			firstWords(error, this.transloco) ??
 			templateWords(apiProblem(error, ''), (key, params) => this.transloco.translate(key, params))
 		);
 	}

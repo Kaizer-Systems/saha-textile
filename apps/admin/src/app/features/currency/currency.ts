@@ -4,6 +4,7 @@ import { RouterModule } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
+import { lostCodeOf } from '@saha-textile/http-transport';
 import { QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
@@ -251,9 +252,9 @@ const FX_REFUSALS: readonly string[] = [
 	'home_currency',
 ];
 
-/** The server's refusal as words: `fx_err_<code>`, else the shipping pages' general line. */
+/** The server's refusal as words: `fx_err_<code>`, else as the shipping pages say it (that no answer came, or a general line). */
 export function fxProblemKey(error: unknown): string {
-	const code = refusalCodes(error).find((candidate) => FX_REFUSALS.includes(candidate));
+	const code = lostCodeOf(error) ? null : refusalCodes(error).find((candidate) => FX_REFUSALS.includes(candidate));
 	return code ? `fx_err_${code}` : shippingProblemKey(error);
 }
 
@@ -262,7 +263,7 @@ export function fxProblemText(
 	error: unknown,
 	transloco: { translate: (key: string, params?: Record<string, string>) => string },
 ): string {
-	const stale = staleSave(error);
+	const stale = lostCodeOf(error) ? null : staleSave(error);
 	return stale
 		? staleSaveText(stale, 'fx_err', (key, params) => transloco.translate(key, params))
 		: transloco.translate(fxProblemKey(error));

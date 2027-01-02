@@ -9,17 +9,11 @@ import { injectQuery } from '@tanstack/angular-query-experimental';
 import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom, map } from 'rxjs';
 
-import { counterProblemKey, unpricedReason } from '@core/counter/counter-refusal';
+import { lostWords, refusalCode } from '@core/accounts/books-refusal';
+import { counterProblem, counterProblemKey, unpricedReason } from '@core/counter/counter-refusal';
 import { COUNTER_KEYS, CounterGateway } from '@core/counter/counter.gateway';
 import { money } from '@core/orders/order-format';
-import {
-	apiIssueParams,
-	apiProblem,
-	openPdf,
-	requestKey,
-	shortDate,
-	StockQuantityPipe,
-} from '@core/purchasing/purchasing-format';
+import { apiProblem, openPdf, requestKey, shortDate, StockQuantityPipe } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { CounterSoldBy } from '@features/order/create-order/counter-sold-by';
@@ -218,7 +212,7 @@ export class CounterExchangePage {
 			const { orderId } = await firstValueFrom(this.gateway.find(typed));
 			await this.router.navigate(['/cash/exchange', orderId]);
 		} catch (error) {
-			this.problem.set(counterProblemKey(apiProblem(error, 'cash_failed'), apiIssueParams(error)));
+			this.problem.set(this.refused(error));
 		}
 	}
 
@@ -278,7 +272,7 @@ export class CounterExchangePage {
 				]);
 			this.code.set('');
 		} catch (error) {
-			this.problem.set(counterProblemKey(apiProblem(error, 'counter_code_unknown')));
+			this.problem.set(lostWords(error) ?? counterProblemKey(apiProblem(error, 'counter_code_unknown')));
 		}
 	}
 
@@ -346,16 +340,18 @@ export class CounterExchangePage {
 			this.pickedSalesman.set(undefined);
 			await this.router.navigate(['/cash/exchange']);
 		} catch (error) {
-			const code = apiProblem(error, 'cash_failed');
 			// Told that an earlier press went through with other pieces: what is exchanged next is another exchange, from
 			// the bill as it stands now.
-			if (code === 'counter_exchange_already_made') {
+			if (refusalCode(error) === 'counter_exchange_already_made') {
 				this.exchangeKey = requestKey('counter-exchange');
 				void this.bill.refetch();
 			}
-			this.problem.set(counterProblemKey(code, apiIssueParams(error)));
+			this.problem.set(this.refused(error));
 		} finally {
 			this.busy.set(false);
 		}
 	}
+
+	private readonly refused = (error: unknown) =>
+		counterProblem(error, (key, params) => this.transloco.translate(key, params));
 }

@@ -7,10 +7,9 @@ import { firstValueFrom } from 'rxjs';
 
 import { DeliveryBillsGateway } from '@core/accounts/delivery-bills.gateway';
 import { type DeliveryListColumnPick, pickDeliveryColumns, readDeliveryList } from '@core/accounts/delivery-list';
-import { apiProblem } from '@core/purchasing/purchasing-format';
 import { parseCsv } from '@features/purchasing/shared/sheet-rows';
 
-import { counted, deliveryProblemKey } from './delivery-words';
+import { counted, deliveryProblem } from './delivery-words';
 
 import type { BillParcelsView } from '@saha-textile/contracts';
 
@@ -88,9 +87,7 @@ export class BillParcelsUploadPopup {
 			);
 			this.modal.close(saved);
 		} catch (error) {
-			const message = apiProblem(error, this.transloco.translate('ord_action_failed'));
-			const key = deliveryProblemKey(message);
-			this.error.set(key ? this.transloco.translate(key) : message);
+			this.error.set(deliveryProblem(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}

@@ -1,3 +1,5 @@
+import { lostCodeOf } from '@saha-textile/http-transport';
+
 import { booksRefusalKey, refusalCode } from '@core/accounts/books-refusal';
 import { apiIssueParams, refusalValues } from '@core/purchasing/purchasing-format';
 import { monthLabel } from '@features/payroll/payroll-format';
@@ -31,8 +33,10 @@ function figures(transloco: TranslocoService, values: Record<string, string | nu
 	};
 }
 
-/** An undo's refusal in words: its own, else the books' (a ledger no longer there), else the general ones. */
+/** A failed undo in words: that no answer came, its own, else the books' (a ledger no longer there), else the general ones. */
 function undoRefusal(transloco: TranslocoService, error: unknown): string {
+	const lost = lostCodeOf(error);
+	if (lost) return transloco.translate(lost);
 	const code = refusalCode(error);
 	const values = apiIssueParams(error);
 	const key = undoProblemKey(code);

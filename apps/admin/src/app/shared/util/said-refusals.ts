@@ -1,3 +1,5 @@
+import { lostCodeOf } from '@saha-textile/http-transport';
+
 import { apiIssueParams, apiIssues } from '@core/purchasing/purchasing-format';
 
 import type { TranslocoService } from '@jsverse/transloco';
@@ -194,8 +196,13 @@ export const refusedField = (error: unknown): string => refusedParts(error)[0]?.
  */
 const namesItsCopy = (error: unknown): boolean => refusedField(error) === 'expectedUpdatedAt';
 
-/** The word key of a refusal every page says the same way, by the code of its first issue; null for any other failure. */
+/**
+ * The word key of a refusal every page says the same way, by the code of its first issue, and of a call that got no answer;
+ * null for any other failure.
+ */
 export function saidRefusalKey(error: unknown): string | null {
+	const lost = lostCodeOf(error);
+	if (lost) return lost;
 	const [issue] = apiIssues(error);
 	if (issue?.code === 'stale_revision' && namesItsCopy(error)) return 'ship_err_stale_revision';
 	const code = [issue?.code, issue?.message].find(

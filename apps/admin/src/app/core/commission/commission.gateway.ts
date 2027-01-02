@@ -1,6 +1,7 @@
 import { HttpClient, HttpContext } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 
+import { lostCodeOf } from '@saha-textile/http-transport';
 import { injectQuery } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, Observable } from 'rxjs';
 
@@ -227,8 +228,10 @@ const COMMISSION_PROBLEMS: Readonly<Record<string, string>> = {
 
 type Translate = (key: string, params?: Record<string, string>) => string;
 
-/** The translation key of a refused commission call, or null when the server gave no code this screen knows. */
+/** The translation key of a failed commission call, or null when the server gave no code this screen knows. */
 export function commissionProblemKey(error: unknown): string | null {
+	const lost = lostCodeOf(error);
+	if (lost) return lost;
 	// The rule pages' refusals carry their code in `issues[].code`; the counter's and payroll's send it as the message.
 	const codes = [...refusalCodes(error), apiProblem(error, '')];
 	const known = codes.find((code) => code in COMMISSION_PROBLEMS);
@@ -241,7 +244,7 @@ export function commissionProblemKey(error: unknown): string | null {
  */
 export function commissionProblemText(error: unknown, transloco: { translate: Translate }): string {
 	const translate: Translate = (key, params) => transloco.translate(key, params);
-	const stale = staleSave(error);
+	const stale = lostCodeOf(error) ? null : staleSave(error);
 	if (stale) return staleSaveText(stale, 'ship_err', translate);
 	return dateRefusal(error, translate) ?? translate(commissionProblemKey(error) ?? 'ship_err_general');
 }

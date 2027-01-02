@@ -9,7 +9,7 @@ import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom, map } from 'rxjs';
 
 import { BANK_KEYS, BanksGateway } from '@core/accounts/banks.gateway';
-import { booksRefusalKey, refusalCode, type RefusalWords } from '@core/accounts/books-refusal';
+import { booksRefusalKey, lostWords, refusalCode, type RefusalWords } from '@core/accounts/books-refusal';
 import { dateSaid } from '@core/date-rules/date-refusal';
 import { LocationsGateway, worksAtRows } from '@core/locations/locations.gateway';
 import { apiIssueParams } from '@core/purchasing/purchasing-format';
@@ -78,8 +78,9 @@ export function bankRefusal(code: string, values: Readonly<Record<string, string
 	return (key === 'bank_problem_failed' ? booksRefusalKey(code, values) : null) ?? { key, params: {} };
 }
 
-/** A failed bank call in words: a day that may not be used says which days work; else as `bankRefusal`. */
+/** A failed bank call in words: that no answer came; a day that may not be used says which days work; else as `bankRefusal`. */
 export const bankProblem = (error: unknown, transloco: Pick<TranslocoService, 'translate'>): RefusalWords =>
+	lostWords(error) ??
 	dateSaid(error, (key, params) => transloco.translate(key, params)) ??
 	bankRefusal(refusalCode(error), apiIssueParams(error));
 

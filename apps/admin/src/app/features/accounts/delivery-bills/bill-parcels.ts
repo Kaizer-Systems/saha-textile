@@ -9,14 +9,14 @@ import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom, type Observable } from 'rxjs';
 
 import { DELIVERY_BILL_KEYS, DeliveryBillsGateway } from '@core/accounts/delivery-bills.gateway';
-import { apiProblem, rupees } from '@core/purchasing/purchasing-format';
+import { rupees } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { BillParcelsPickPopup } from './bill-parcels-pick';
 import { BillParcelsUploadPopup } from './bill-parcels-upload';
 import { monthName } from '../accounts-overview';
-import { counted, dayMonth, deliveryProblemKey } from './delivery-words';
+import { counted, dayMonth, deliveryProblem } from './delivery-words';
 
 import type { BillParcelRepeat, BillParcelRow, BillParcelsView, ParcelRowReason } from '@saha-textile/contracts';
 
@@ -178,9 +178,7 @@ export class BillParcels {
 			this.queryClient.setQueryData(DELIVERY_BILL_KEYS.parcels(this.billId()), await firstValueFrom(work(view)));
 			this.notifier.showSuccess(this.t('bp_saved'));
 		} catch (error) {
-			const message = apiProblem(error, this.t('ord_action_failed'));
-			const key = deliveryProblemKey(message);
-			this.notifier.showError(key ? this.t(key) : message);
+			this.notifier.showError(deliveryProblem(error, this.transloco));
 		} finally {
 			this.busy.set(false);
 		}

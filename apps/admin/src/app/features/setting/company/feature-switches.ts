@@ -1,6 +1,7 @@
 import { Component, computed, inject, signal } from '@angular/core';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { lostCodeOf } from '@saha-textile/http-transport';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
@@ -85,10 +86,9 @@ export class FeatureSwitchesSettings {
 			// `feature_needs:<switch>:<the one it needs>`: the switches behind the code are named in the sentence.
 			const [code = '', feature, needs] = apiProblem(error, '').split(':');
 			const named = (key?: string) => (key ? this.transloco.translate(`feature_${key}`) : '');
+			const own = FEATURE_REFUSALS.includes(code) ? `co_problem_${code}` : 'features_save_failed';
 			this.notifier.showError(
-				FEATURE_REFUSALS.includes(code)
-					? this.transloco.translate(`co_problem_${code}`, { feature: named(feature), needs: named(needs) })
-					: this.transloco.translate('features_save_failed'),
+				this.transloco.translate(lostCodeOf(error) ?? own, { feature: named(feature), needs: named(needs) }),
 			);
 		} finally {
 			this.saving.set(false);

@@ -3,7 +3,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Injectable, PLATFORM_ID, inject } from '@angular/core';
 
 import { TranslocoService } from '@jsverse/transloco';
-import { type ApiErrorCode, readApiErrorCode, readApiErrorMessage } from '@saha-textile/http-transport';
+import { type ApiErrorCode, lostCodeOf, readApiErrorCode, readApiErrorMessage } from '@saha-textile/http-transport';
 
 import { booksWords } from '@core/accounts/books-refusal';
 import { pageCallWords } from '@core/accounts/page-refusals';
@@ -73,11 +73,11 @@ const GENERAL_WORDS: Readonly<Partial<Record<ApiErrorCode, string>>> = {
 	unsupported_media_type: 'answer_unsupported_media_type',
 };
 
-/** The words that come before those of an area: the place guard's, and the ones in `CODED_WORDS`. */
+/** The words that come before those of an area: that no answer came, the place guard's, and the ones in `CODED_WORDS`. */
 const firstWordsKey = (error: unknown): string | null =>
-	placeRefusalKey(error) ?? CODED_WORDS[apiIssues(error)[0]?.code ?? ''] ?? null;
+	lostCodeOf(error) ?? placeRefusalKey(error) ?? CODED_WORDS[apiIssues(error)[0]?.code ?? ''] ?? null;
 
-/** The word key of a refusal that has the same words on every screen; null for any other failure. */
+/** The word key of a failure that has the same words on every screen; null for any other. */
 export function codedRefusalKey(error: unknown): string | null {
 	return firstWordsKey(error) ?? saidRefusalKey(error);
 }
@@ -113,8 +113,10 @@ export class ErrorService {
 	/** The reason of a failed call in the reader's language; `failed` names the words of one that gave no reason at all. */
 	getClientErrorMessage(error: unknown, failed = 'something_went_wrong_please_try_again'): string {
 		const transloco = this.transloco;
+		// A form says what to do with what was typed; to a page that only reads, the lost connection is the whole story.
+		const ofForm = (lostCodeOf(error) ?? 'no_answer_again') !== 'no_answer_again';
 		// `navigator` does not exist during SSR, so it is reached only in a browser.
-		if (isPlatformBrowser(this.platformId) && navigator.onLine === false) {
+		if (isPlatformBrowser(this.platformId) && navigator.onLine === false && !ofForm) {
 			return transloco?.translate('no_internet_connection') ?? 'No internet connection.';
 		}
 

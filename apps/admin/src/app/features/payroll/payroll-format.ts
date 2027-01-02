@@ -1,4 +1,5 @@
 import { isRealDay } from '@saha-textile/core-domain/days';
+import { lostCodeOf } from '@saha-textile/http-transport';
 
 import { booksRefusalKey, refusalCode } from '@core/accounts/books-refusal';
 import { dateRefusal } from '@core/date-rules/date-refusal';
@@ -64,6 +65,8 @@ export function payrollRefusal(
 ): string {
 	// "Book it on <day>?" answered with no: nothing is posted, and it says why its own month couldn't take it.
 	if (error instanceof BookOnDeclined) return transloco.translate(error.message);
+	const lost = lostCodeOf(error);
+	if (lost) return transloco.translate(lost);
 	const dated = dateRefusal(error, (key, params) => transloco.translate(key, params));
 	if (dated) return dated;
 	const refused = typeof error === 'string' ? error : refusalCode(error);

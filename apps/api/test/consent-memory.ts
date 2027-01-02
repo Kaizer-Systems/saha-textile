@@ -158,6 +158,11 @@ export class MemoryCustomers {
 		return this.rows.get(id) ?? null;
 	}
 
+	async hold(id: string) {
+		const found = this.rows.get(id);
+		return found && found.status !== 'deleted' ? found : null;
+	}
+
 	async findByEmail(email: string) {
 		return [...this.rows.values()].find((row) => row.email === email && row.status !== 'deleted') ?? null;
 	}

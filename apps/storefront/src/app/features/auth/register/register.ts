@@ -625,6 +625,12 @@ export class Register {
 		this.form.patchValue(split);
 	}
 
+	/** Sign Up stays off while the password is short, so the line under its box says why. */
+	get passwordTooShort(): boolean {
+		const box = this.form.controls['password'];
+		return box.touched && !!box.errors?.['minlength'];
+	}
+
 	get passwordMatchError() {
 		return this.form.getError('mismatch') && this.form.get('password_confirmation')?.touched;
 	}

@@ -1,4 +1,4 @@
-import { expect, test as base, type Locator, type Page } from '@playwright/test';
+import { expect, test as base, type Page } from '@playwright/test';
 
 import {
 	AdminApi,
@@ -15,7 +15,7 @@ import { calendar, dayCell, dayInWords, indianDay, openCalendar, pickDay, pickMo
 import { moveOrder, packFromNotes, paidByCheque, placeOrder } from './order-steps';
 import { pastTheScreen } from './phone-width';
 import { copyProduct } from './product-copy';
-import { ADMIN, openDropdown } from './support';
+import { ADMIN, openDropdown, pickFrom } from './support';
 import { wordKeysOn } from './word-keys';
 
 /**
@@ -78,12 +78,6 @@ async function readsRight(page: Page): Promise<void> {
 	await page.setViewportSize({ width: 390, height: 844 });
 	await expect.poll(() => pastTheScreen(page), 'what is out of reach at 390 wide').toEqual([]);
 	if (wide) await page.setViewportSize(wide);
-}
-
-/** Picks one choice of a theme dropdown. */
-async function choose(page: Page, field: Locator, choice: string | RegExp): Promise<void> {
-	await openDropdown(field);
-	await page.locator('.select2-results__option', { hasText: choice }).click();
 }
 
 /** The reason pop-up every undo asks through. */
@@ -427,7 +421,7 @@ test.describe('Money screens', () => {
 		const bonus = page.locator('#run_bonus');
 		await expect(bonus.locator('h6')).toHaveText(/^Bonus · \d{4}-\d{2} · 8\.33%$/);
 		await readsRight(page);
-		await bonus.locator('#run_bonus_bank').selectOption({ label: 'Gateway bank e2e' });
+		await pickFrom(bonus.locator('#run_bonus_bank'), 'Gateway bank e2e');
 		// A payment is dated today unless a day before it is picked: tomorrow is grey, and a changed page changes nothing.
 		const bonusDay = bonus.locator('#run_bonus_day');
 		await expect(bonusDay).toHaveValue(dayInWords(today));
@@ -673,22 +667,22 @@ test.describe('Money screens', () => {
 		await readsRight(page);
 		const give = page.getByRole('button', { name: 'Give an advance' });
 		await give.click();
-		await choose(page, page.locator('#adv_emp'), /Ratan Pal/);
+		await pickFrom(page.locator('#adv_emp'), /Ratan Pal/);
 		await page.locator('#adv_amount').fill('15000');
-		await choose(page, page.locator('#adv_from'), /^\s*Cash\s*$/);
+		await pickFrom(page.locator('#adv_from'), /^\s*Cash\s*$/);
 		await page.locator('#adv_month').fill('5000');
 		await readsRight(page);
 		await page.locator('.modal-content').getByRole('button', { name: 'Give an advance' }).click();
 		// ₹15,000 in one day to one person: the law counts it only as an exception, so staff say what it is.
 		await expect(page.locator('#cash_over_limit_title')).toBeVisible();
 		await readsRight(page);
-		await choose(page, page.locator('#cash_over_limit_pick'), 'Paid anyway, not deductible');
+		await pickFrom(page.locator('#cash_over_limit_pick'), 'Paid anyway, not deductible');
 		await page.locator('#cash_over_limit_confirm').click();
 		await expect(page.locator('tbody tr', { hasText: 'Ratan Pal' })).toContainText('₹15,000');
 
 		await page.goto(`${ADMIN}/accounts/reports/cash-paid-over-limit`);
 		// It opens on the last year ended, the one the CA audits.
-		await choose(page, page.locator('#cash_paid_year'), booksYear(today));
+		await pickFrom(page.locator('#cash_paid_year'), booksYear(today));
 		const row = page.locator('tbody tr', { hasText: 'Ratan Pal' });
 		await expect(row).toContainText('₹15,000');
 		await expect(row).toContainText('Paid anyway, not deductible');
@@ -1040,16 +1034,11 @@ test.describe('Money screens', () => {
 			),
 		);
 
-		const pick = async (field: Locator, name: string) => {
-			const option = field.locator('option', { hasText: name });
-			await expect(option).toHaveCount(1);
-			await field.selectOption(String(await option.getAttribute('value')));
-		};
 		const moved = async (from: string, to: string, amount: string, why: string) => {
 			await page.goto(`${ADMIN}/accounts/vouchers/new`);
 			await page.locator('#voucher_kind_contra').click();
-			await pick(page.locator('#contra_from'), from);
-			await pick(page.locator('#contra_to'), to);
+			await pickFrom(page.locator('#contra_from'), from);
+			await pickFrom(page.locator('#contra_to'), to);
 			await pickDay(page, page.locator('#voucher_date'), yesterday);
 			await page.locator('#contra_amount').fill(amount);
 			await page.locator('#contra_narration').fill(why);
@@ -1134,7 +1123,7 @@ test.describe('Money screens', () => {
 		await popup.locator('#counter_customer_phone').fill(phone);
 		await popup.getByRole('button', { name: 'Submit' }).click();
 		await expect(popup).toHaveCount(0);
-		await choose(page, page.locator('#counter_sold_by'), `Sohini ${run}`);
+		await pickFrom(page.locator('#counter_sold_by'), `Sohini ${run}`);
 		await page.locator('#order_search').fill(sku);
 		await page.locator('#order_search').press('Enter');
 		await page.locator('#counter_take_payment').click();
@@ -1178,7 +1167,7 @@ test.describe('Money screens', () => {
 		await expect(page.locator('#cp_leaf')).toHaveValue('1');
 		await expect(page.locator('#cp_card')).toContainText(`Invoice ${prefix}0001`);
 		await pickDay(page, page.locator('#cp_day'), day);
-		await choose(page, page.locator('#counter_sold_by'), salesman);
+		await pickFrom(page.locator('#counter_sold_by'), salesman);
 		await page.locator('#order_search').fill(sku);
 		await page.locator('#order_search').press('Enter');
 		const take = page.locator('#counter_take_payment');
@@ -1226,7 +1215,7 @@ test.describe('Money screens', () => {
 
 		await page.goto(`${ADMIN}/order/create?paperBook=${book.id}&leaf=1`);
 		await expect(page.locator('#cp_leaf')).toHaveValue('1');
-		await choose(page, page.locator('#counter_sold_by'), salesman);
+		await pickFrom(page.locator('#counter_sold_by'), salesman);
 		// The cards show what is on sale only: the SKU is typed or scanned. Nothing is said of it before the leaf's day.
 		await page.locator('#order_search').fill(item.sku);
 		await page.locator('#order_search').press('Enter');
@@ -1291,9 +1280,15 @@ test.describe('Money screens', () => {
 		await readsRight(page);
 		await page.getByRole('button', { name: 'Import payout file' }).click();
 		const popup = page.locator('.modal-content');
-		await popup.locator('#stl_which').selectOption({ label: 'Another provider: type its name' });
+		await pickFrom(popup.locator('#stl_which'), 'Another provider: type its name');
 		await popup.locator('#stl_provider').fill('Payout test');
-		await popup.locator('#stl_bank').selectOption({ label: 'Gateway bank e2e' });
+		// Esc shuts an open list alone: the pop-up stays, with what was typed.
+		const bank = popup.locator('#stl_bank');
+		await openDropdown(bank);
+		await page.keyboard.press('Escape');
+		await expect(bank.locator('.select2-container--open')).toHaveCount(0);
+		await pickFrom(bank, 'Gateway bank e2e');
+		await expect(popup.locator('#stl_provider')).toHaveValue('Payout test');
 		await popup.locator('#stl_file').setInputFiles({
 			name: 'payout.csv',
 			mimeType: 'text/csv',
@@ -1400,9 +1395,9 @@ test.describe('Money screens', () => {
 		const employeeId = await employed(api, name, `${today.slice(0, 7)}-01`);
 		await page.goto(`${ADMIN}/payroll/advances`);
 		await page.getByRole('button', { name: 'Give an advance' }).click();
-		await choose(page, page.locator('#adv_emp'), name);
+		await pickFrom(page.locator('#adv_emp'), name);
 		await page.locator('#adv_amount').fill('6000');
-		await choose(page, page.locator('#adv_from'), /Gateway bank e2e/);
+		await pickFrom(page.locator('#adv_from'), /Gateway bank e2e/);
 		await page.locator('#adv_month').fill('2000');
 		const [bank = 0, owed = 0] = await standsOn(api, 'Gateway bank e2e', 'staff_advance');
 		await page.locator('.modal-content').getByRole('button', { name: 'Give an advance' }).click();

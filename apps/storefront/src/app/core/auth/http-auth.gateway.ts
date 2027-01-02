@@ -151,13 +151,9 @@ export class HttpStorefrontAuthGateway extends StorefrontAuthGateway {
 	}
 
 	override currentUser(): Observable<AuthUser | null> {
-		return this.http.get<MeResponse>(this.url(ROUTES.me)).pipe(
-			map((response) => response.user ?? null),
-			// A 401 here is a presented session the API refused (expired access that may still
-			// rotate). A true guest is 200 with `user: null`. Anything else is also treated as
-			// "not signed in" because a session we cannot confirm must never be rendered as one.
-			catchError(() => of(null)),
-		);
+		// A true guest is 200 with `user: null`. A 401 is a presented session the API refused and the
+		// interceptor could not renew; it stays an error, like an API that does not answer.
+		return this.http.get<MeResponse>(this.url(ROUTES.me)).pipe(map((response) => response.user ?? null));
 	}
 
 	override ensureCsrfToken(): Observable<void> {

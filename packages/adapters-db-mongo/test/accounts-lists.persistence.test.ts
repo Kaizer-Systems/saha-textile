@@ -652,15 +652,18 @@ describe.skipIf(!hasMongoEnv())('accounts lists and the Day book (integration, r
 			waits('cn_owed', 'ord_paid'),
 			waits('cn_before', 'ord_before'),
 			waits('cn_undone', 'ord_paid', { debitNoteId: 'dn_9' }),
+			// Pieces a discount paid in full: there is no money on this one, though the order's other note waits for some.
+			waits('cn_nothing', 'ord_paid', { totalINR: 0 }),
 		]);
 		const august = nov({ from: '2026-08-01', to: '2026-08-31' });
 		const all = await reader.list('creditNotes', august, null);
-		expect(all.counts).toMatchObject({ all: 4, waiting_for_buyer: 2, issued: 4 });
+		expect(all.counts).toMatchObject({ all: 5, waiting_for_buyer: 2, issued: 5 });
 		expect(Object.fromEntries(all.items.map((row) => [row.id, row.status]))).toEqual({
 			cn_lowered: 'issued',
 			cn_owed: 'waiting_for_buyer',
 			cn_before: 'waiting_for_buyer',
 			cn_undone: 'issued',
+			cn_nothing: 'issued',
 		});
 		const waiting = await reader.list('creditNotes', { ...august, chip: 'waiting_for_buyer' }, null);
 		expect(waiting.items.map((row) => row.id).sort()).toEqual(['cn_before', 'cn_owed']);

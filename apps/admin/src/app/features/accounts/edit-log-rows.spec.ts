@@ -133,6 +133,33 @@ describe('the edit log rows (Q11)', () => {
 		]);
 	});
 
+	it('says what an undone credit note took off the gift card again, and what was no longer there', () => {
+		const rows = editLogRows(
+			[
+				entry('debitNote.issue', {
+					metadata: { number: 'DN/1', reason: 'Filed', promoTakenBackINR: 500, promoNotTakenBackINR: 375 },
+				}),
+				entry('debitNote.issue', { metadata: { number: 'DN/2', reason: 'Filed', promoNotTakenBackINR: 875 } }),
+				entry('creditNote.cancel', { metadata: { reason: 'Wrong', promoTakenBackINR: 875 } }),
+			],
+			t,
+			inr,
+		);
+		expect(rows.map((r) => [r.what, r.field, r.after, r.why])).toEqual([
+			['log_debit_note', 'log_field_number', 'DN/1', 'Filed'],
+			[
+				'log_debit_note',
+				'log_field_promo',
+				'log_promoTakenBackINR{"amount":"₹500"} · log_promoNotTakenBackINR{"amount":"₹375"}',
+				'—',
+			],
+			['log_debit_note', 'log_field_number', 'DN/2', 'Filed'],
+			['log_debit_note', 'log_field_promo', 'log_promoNotTakenBackINR{"amount":"₹875"}', '—'],
+			['log_cancelled', '—', '—', 'Wrong'],
+			['log_cancelled', 'log_field_promo', 'log_promoTakenBackINR{"amount":"₹875"}', '—'],
+		]);
+	});
+
 	it('words a refund voucher’s issue, the gateway’s answer, retries, payment by hand and prints', () => {
 		const rows = editLogRows(
 			[

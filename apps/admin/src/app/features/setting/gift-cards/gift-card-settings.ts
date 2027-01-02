@@ -6,6 +6,7 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { QueryClient } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { giftCardRefusal } from '@core/gift-cards/gift-card-refusal';
@@ -50,7 +51,16 @@ export function amountOf(typed: string): number | null {
 @Component({
 	selector: 'app-gift-card-settings',
 	templateUrl: './gift-card-settings.html',
-	imports: [TranslocoModule, FormsModule, RouterLink, NgTemplateOutlet, PageWrapper, FormFields],
+	imports: [
+		TranslocoModule,
+		FormsModule,
+		RouterLink,
+		NgTemplateOutlet,
+		PageWrapper,
+		FormFields,
+		Select2,
+		Select2OptionDirective,
+	],
 })
 export class GiftCardSettingsPage {
 	private readonly gateway = inject(GiftCardsGateway);

@@ -7,6 +7,7 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom, map } from 'rxjs';
 
 import { DOCUMENT_FORMATS_PAGES, pageProblem, pageWords } from '@core/accounts/page-refusals';
@@ -103,6 +104,8 @@ function nextTextId(blocks: readonly DocumentBlock[]): string {
 		CdkDragHandle,
 		SignaturePanel,
 		HasPermissionDirective,
+		Select2,
+		Select2OptionDirective,
 	],
 })
 export class FormatBuilder {

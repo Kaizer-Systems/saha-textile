@@ -7,6 +7,7 @@ import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { CompanyGateway } from '@core/company/company.gateway';
+import { choose, optionsOf } from '@shared/ui/select/select.testing';
 
 import { GST_REPORTS, GstReportsPage, forYou } from './gst-reports-page';
 
@@ -158,10 +159,9 @@ describe('the GST reports page (G7)', () => {
 	it('follows the GSTIN picked: a quarterly filer’s reports read quarterly, and PMT-06 is theirs', async () => {
 		const { fixture, page } = mount();
 		await settle(fixture);
-		const select = fixture.nativeElement.querySelector('#gst_reports_registration') as HTMLSelectElement;
-		expect([...select.options].map((o) => o.value)).toEqual(['r1', 'r2', 'r3']);
-		select.value = 'r2';
-		select.dispatchEvent(new Event('change'));
+		const select = fixture.nativeElement.querySelector('#gst_reports_registration') as HTMLElement;
+		expect(optionsOf(select).map((o) => o.value)).toEqual(['r1', 'r2', 'r3']);
+		choose(select, 'r2');
 		await settle(fixture);
 		expect(page.forYou(GST_REPORTS[0] as never)).toBe('gst_report_for_quarterly');
 		expect(cells(fixture)[6]?.[2]?.textContent?.trim()).toBe('gst_report_for_monthly');

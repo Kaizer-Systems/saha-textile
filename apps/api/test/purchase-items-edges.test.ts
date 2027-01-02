@@ -270,7 +270,6 @@ describe('purchase items: draft product from a bill line (p05)', () => {
 			skus: ['ST-0009'],
 			takenSkus: new Set(['ST-0010']),
 			takenSlugs: new Set(['peacock-baluchari', 'peacock-baluchari-2']),
-			outbox: async () => Promise.reject(new Error('queue down')),
 		});
 		const option = await service.createDraftProduct(
 			body({ mrpINR: 1200, supplierId: 'sup_1', supplierItemCode: 'BL-1' }) as never,
@@ -318,6 +317,9 @@ describe('purchase items: draft product from a bill line (p05)', () => {
 		await expect(service.createDraftProduct(body() as never, null)).rejects.toThrow('Category not found');
 		expect(products.save).not.toHaveBeenCalled();
 		expect(support.record).not.toHaveBeenCalled();
+		// Asked in the same step: without its request to the search the draft isn't saved either.
+		const unasked = build({ skus: ['ST-0001'], outbox: async () => Promise.reject(new Error('queue down')) });
+		await expect(unasked.service.createDraftProduct(body() as never, null)).rejects.toThrow('queue down');
 	});
 
 	it('gives up after fifty taken SKUs, and says the product is missing if it can’t be read back', async () => {

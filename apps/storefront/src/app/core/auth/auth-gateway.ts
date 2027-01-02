@@ -178,7 +178,10 @@ export abstract class StorefrontAuthGateway {
 		return of(null);
 	}
 
-	/** Resolves the signed-in customer from session cookies, or `null` when the visitor is a guest. */
+	/**
+	 * Resolves the signed-in customer from session cookies, or `null` when the API says that the visitor is a guest. An
+	 * API that refuses the session or does not answer is an error.
+	 */
 	abstract currentUser(): Observable<AuthUser | null>;
 
 	/**

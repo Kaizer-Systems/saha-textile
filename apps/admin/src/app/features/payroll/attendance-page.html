@@ -95,36 +95,42 @@ every width, the toolbar's parts folding into More in the drawn order (K2v2-01 t
 			[anchorClass]="'form-control d-flex align-items-center justify-content-between gap-2 text-nowrap'"
 			(month)="month.set($event)"
 		/>
-		<select
+		<select2
+			class="custom-select min-w-cls keep-case"
+			id="att_store"
+			[title]="'location' | transloco"
+			[value]="locationId()"
 			toolItem="store"
 			toolHeading="location"
-			class="form-select w-auto"
-			id="att_store"
 			[toolFold]="5"
 			[toolEntries]="storeEntries()"
-			[attr.aria-label]="'location' | transloco"
-			[ngModel]="locationId()"
-			(ngModelChange)="locationId.set($event)"
+			(update)="locationId.set($any($event.value))"
 		>
 			@for (s of stores.data() ?? []; track s.id) {
-			<option [value]="s.id">{{ s.name }}</option>
+			<ng-option
+				[value]="s.id"
+				[label]="s.name"
+			/>
 			}
-		</select>
-		<select
+		</select2>
+		<select2
+			class="custom-select min-w-cls keep-case"
+			id="att_report"
+			[title]="'att_report' | transloco"
+			[value]="report()"
 			toolItem="report"
 			toolHeading="att_report"
-			class="form-select w-auto"
-			id="att_report"
 			[toolFold]="3"
 			[toolEntries]="reportEntries()"
-			[attr.aria-label]="'att_report' | transloco"
-			[ngModel]="report()"
-			(ngModelChange)="report.set($event)"
+			(update)="report.set($any($event.value))"
 		>
 			@for (r of reports; track r) {
-			<option [value]="r">{{ reportWords(r) | transloco }}</option>
+			<ng-option
+				[value]="r"
+				[label]="reportWords(r) | transloco"
+			/>
 			}
-		</select>
+		</select2>
 		<!-- Brief 26 PN3: the month's days, its calendar, or its penalties, as one segmented switch; short of room, one
 		button showing the current choice. -->
 		<div
@@ -462,38 +468,48 @@ every width, the toolbar's parts folding into More in the drawn order (K2v2-01 t
 					<label
 						class="form-label-title"
 						for="att_day_status"
+						id="att_day_status_label"
 					>
 						{{ 'att_make_it' | transloco }}
 					</label>
-					<select
-						class="form-select"
+					<select2
+						class="custom-select keep-case"
 						id="att_day_status"
-						[ngModel]="f.status"
-						(ngModelChange)="setForm({ status: $event })"
+						ariaLabelledby="att_day_status_label"
+						[value]="f.status"
+						(update)="setForm({ status: $any($event.value) })"
 					>
 						@for (s of statusesOf(f.day); track s) {
-						<option [value]="s">{{ 'att_status_' + s | transloco }}</option>
+						<ng-option
+							[value]="s"
+							[label]="'att_status_' + s | transloco"
+						/>
 						}
-					</select>
+					</select2>
 				</div>
 				@if (needsLeave(f.status)) {
 				<div class="col-6">
 					<label
 						class="form-label-title"
 						for="att_day_leave"
+						id="att_day_leave_label"
 					>
 						{{ 'att_leave_type' | transloco }}
 					</label>
-					<select
-						class="form-select"
+					<select2
+						class="custom-select keep-case"
 						id="att_day_leave"
-						[ngModel]="f.leaveKey"
-						(ngModelChange)="setForm({ leaveKey: $event })"
+						ariaLabelledby="att_day_leave_label"
+						[value]="f.leaveKey"
+						(update)="setForm({ leaveKey: $any($event.value) })"
 					>
 						@for (l of g?.leaveTypes ?? []; track l.key) {
-						<option [value]="l.key">{{ l.name }} ({{ l.key }})</option>
+						<ng-option
+							[value]="l.key"
+							[label]="l.name + ' (' + l.key + ')'"
+						/>
 						}
-					</select>
+					</select2>
 				</div>
 				} @if (worked(f)) {
 				<div class="col-sm-6 col-12">
@@ -667,18 +683,26 @@ every width, the toolbar's parts folding into More in the drawn order (K2v2-01 t
 				<label
 					class="form-label-title"
 					for="att_closure_paid"
+					id="att_closure_paid_label"
 				>
 					{{ 'att_closure_paid' | transloco }}
 				</label>
-				<select
-					class="form-select"
+				<select2
+					class="custom-select keep-case"
 					id="att_closure_paid"
-					[ngModel]="c.paid ? 'paid' : 'unpaid'"
-					(ngModelChange)="setClosure({ paid: $event === 'paid' })"
+					ariaLabelledby="att_closure_paid_label"
+					[value]="c.paid ? 'paid' : 'unpaid'"
+					(update)="setClosure({ paid: $any($event.value) === 'paid' })"
 				>
-					<option value="paid">{{ 'att_closure_paid_yes' | transloco }}</option>
-					<option value="unpaid">{{ 'att_closure_paid_no' | transloco }}</option>
-				</select>
+					<ng-option
+						value="paid"
+						[label]="'att_closure_paid_yes' | transloco"
+					/>
+					<ng-option
+						value="unpaid"
+						[label]="'att_closure_paid_no' | transloco"
+					/>
+				</select2>
 			</div>
 			<span class="form-label-title d-block">{{ 'att_closure_where' | transloco }}</span>
 			@for (st of stores.data() ?? []; track st.id) {
@@ -776,19 +800,24 @@ every width, the toolbar's parts folding into More in the drawn order (K2v2-01 t
 							<label
 								class="form-label-title"
 								[for]="'att_extra_kind_' + i"
+								[id]="'att_extra_kind_' + i + '_label'"
 							>
 								{{ 'att_extra_pay' | transloco }}
 							</label>
-							<select
-								class="form-select"
+							<select2
+								class="custom-select keep-case"
 								[id]="'att_extra_kind_' + i"
-								[ngModel]="r.kind"
-								(ngModelChange)="setExtraRule(i, { kind: $event })"
+								[ariaLabelledby]="'att_extra_kind_' + i + '_label'"
+								[value]="r.kind"
+								(update)="setExtraRule(i, { kind: $any($event.value) })"
 							>
 								@for (k of payKinds; track k) {
-								<option [value]="k">{{ 'att_extra_pay_' + k | transloco }}</option>
+								<ng-option
+									[value]="k"
+									[label]="'att_extra_pay_' + k | transloco"
+								/>
 								}
-							</select>
+							</select2>
 						</div>
 						<div class="col-md-3">
 							<label
@@ -812,19 +841,24 @@ every width, the toolbar's parts folding into More in the drawn order (K2v2-01 t
 							<label
 								class="form-label-title"
 								[for]="'att_extra_leave_' + i"
+								[id]="'att_extra_leave_' + i + '_label'"
 							>
 								{{ 'pn_leave_type' | transloco }}
 							</label>
-							<select
-								class="form-select"
+							<select2
+								class="custom-select keep-case"
 								[id]="'att_extra_leave_' + i"
-								[ngModel]="r.leaveKey"
-								(ngModelChange)="setExtraRule(i, { leaveKey: $event })"
+								[ariaLabelledby]="'att_extra_leave_' + i + '_label'"
+								[value]="r.leaveKey"
+								(update)="setExtraRule(i, { leaveKey: $any($event.value) })"
 							>
 								@for (t of grid.data()?.leaveTypes ?? []; track t.key) {
-								<option [value]="t.key">{{ t.name }}</option>
+								<ng-option
+									[value]="t.key"
+									[label]="t.name"
+								/>
 								}
-							</select>
+							</select2>
 						</div>
 						}
 					</div>
@@ -928,39 +962,52 @@ every width, the toolbar's parts folding into More in the drawn order (K2v2-01 t
 					<label
 						class="small text-muted"
 						[for]="'att_bio_col_' + key"
+						[id]="'att_bio_col_' + key + '_label'"
 					>
 						{{ 'att_bio_col_' + key | transloco }}
 					</label>
-					<select
-						class="form-select"
+					<select2
+						class="custom-select keep-case"
 						[id]="'att_bio_col_' + key"
-						[ngModel]="b.columns?.[key] ?? ''"
-						(ngModelChange)="setColumn(key, $event)"
+						[ariaLabelledby]="'att_bio_col_' + key + '_label'"
+						[value]="b.columns?.[key] ?? ''"
+						(update)="setColumn(key, $any($event.value))"
 					>
-						<option value="">—</option>
+						<ng-option
+							value=""
+							label="—"
+						/>
 						@for (h of p.headings; track $index) {
-						<option [value]="h">{{ h }}</option>
+						<ng-option
+							[value]="h"
+							[label]="h"
+						/>
 						}
-					</select>
+					</select2>
 				</div>
 				}
 				<div class="col-md-6">
 					<label
 						class="small text-muted"
 						for="att_bio_order"
+						id="att_bio_order_label"
 					>
 						{{ 'att_bio_date_order' | transloco }}
 					</label>
-					<select
-						class="form-select"
+					<select2
+						class="custom-select keep-case"
 						id="att_bio_order"
-						[ngModel]="b.columns?.dateOrder ?? 'dmy'"
-						(ngModelChange)="setColumn('dateOrder', $event)"
+						ariaLabelledby="att_bio_order_label"
+						[value]="b.columns?.dateOrder ?? 'dmy'"
+						(update)="setColumn('dateOrder', $any($event.value))"
 					>
 						@for (o of dateOrders; track o) {
-						<option [value]="o">{{ 'att_bio_order_' + o | transloco }}</option>
+						<ng-option
+							[value]="o"
+							[label]="'att_bio_order_' + o | transloco"
+						/>
 						}
-					</select>
+					</select2>
 				</div>
 				<div class="col-md-6 d-flex align-items-end">
 					<button
@@ -1038,18 +1085,26 @@ every width, the toolbar's parts folding into More in the drawn order (K2v2-01 t
 			<label
 				class="form-label-title d-block mt-3"
 				for="att_bio_hand"
+				id="att_bio_hand_label"
 			>
 				{{ 'att_bio_hand' | transloco }}
 			</label>
-			<select
-				class="form-select"
+			<select2
+				class="custom-select keep-case"
 				id="att_bio_hand"
-				[ngModel]="b.replaceHand ? 'replace' : 'keep'"
-				(ngModelChange)="setReplaceHand($event === 'replace')"
+				ariaLabelledby="att_bio_hand_label"
+				[value]="b.replaceHand ? 'replace' : 'keep'"
+				(update)="setReplaceHand($any($event.value) === 'replace')"
 			>
-				<option value="keep">{{ 'att_bio_keep' | transloco }}</option>
-				<option value="replace">{{ 'att_bio_replace' | transloco }}</option>
-			</select>
+				<ng-option
+					value="keep"
+					[label]="'att_bio_keep' | transloco"
+				/>
+				<ng-option
+					value="replace"
+					[label]="'att_bio_replace' | transloco"
+				/>
+			</select2>
 			} }
 			<small class="help-text d-block mt-2">{{ 'att_bio_help' | transloco }}</small>
 		</div>

@@ -170,6 +170,29 @@ describe('refresh', () => {
 		await expect(run({})).rejects.toThrow('No refresh token');
 	});
 
+	it('takes the guest’s bag along with a shop session that is over, never when it is not known to be', async () => {
+		const cleared = async (audience: 'storefront' | 'admin', cookies: Record<string, string>) => {
+			const answer = { ...reply(), request: { cookieAudience: audience } };
+			const asked = h.service.refresh({ request: request(cookies), reply: answer as never, audience });
+			await expect(asked).rejects.toThrow();
+			return answer.setCookie.mock.calls.map(([name, value]) => [name, value]);
+		};
+		const theirs = { [names.refresh]: 'r', [names.guest]: 'bag' };
+		h.sessions.findByRefreshTokenHash.mockResolvedValueOnce(null);
+		expect(await cleared('storefront', theirs)).toContainEqual([names.guest, '']);
+		h.sessions.findByPreviousRefreshTokenHash.mockResolvedValueOnce(session());
+		expect(await cleared('storefront', theirs)).toContainEqual([names.guest, '']);
+
+		// The store did not answer, nobody was signed in here, or it was the admin's session.
+		h.sessions.findByRefreshTokenHash.mockRejectedValueOnce(new Error('the database did not answer'));
+		expect(await cleared('storefront', theirs)).toEqual([]);
+		expect(await cleared('storefront', { [names.guest]: 'bag' })).toEqual([]);
+		h.sessions.findByRefreshTokenHash.mockResolvedValueOnce(null);
+		const admin = await cleared('admin', { [cookieNames(config, 'admin').refresh]: 'r', [names.guest]: 'bag' });
+		expect(admin.map(([name]) => name)).not.toContain(names.guest);
+		expect(admin).toHaveLength(3);
+	});
+
 	it('refuses a reused token', async () => {
 		h.sessions.findByPreviousRefreshTokenHash.mockResolvedValue(session());
 		await expect(run()).rejects.toThrow('Session revoked');

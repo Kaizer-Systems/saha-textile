@@ -13,7 +13,12 @@ import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import type { FeatureKey } from '@saha-textile/contracts';
 
 /** The refusals of a save with words of their own. */
-const FEATURE_REFUSALS: readonly string[] = ['features_changed', 'company_edit_needed'];
+const FEATURE_REFUSALS: readonly string[] = [
+	'features_changed',
+	'company_edit_needed',
+	'feature_in_use',
+	'feature_needs',
+];
 
 /** A line under a switch's name while it waits on someone (wallet brief W24: PayPal set-off waits for the CA). */
 const NOTES: Partial<Record<FeatureKey, string>> = { paypal_set_off: 'feature_note_paypal_set_off' };
@@ -77,11 +82,13 @@ export class FeatureSwitchesSettings {
 			await this.queryClient.invalidateQueries({ queryKey: COMPANY_KEYS.features });
 			this.notifier.showSuccess(this.transloco.translate('features_saved'));
 		} catch (error) {
-			const code = apiProblem(error, '');
+			// `feature_needs:<switch>:<the one it needs>`: the switches behind the code are named in the sentence.
+			const [code = '', feature, needs] = apiProblem(error, '').split(':');
+			const named = (key?: string) => (key ? this.transloco.translate(`feature_${key}`) : '');
 			this.notifier.showError(
-				this.transloco.translate(
-					FEATURE_REFUSALS.includes(code) ? `co_problem_${code}` : 'features_save_failed',
-				),
+				FEATURE_REFUSALS.includes(code)
+					? this.transloco.translate(`co_problem_${code}`, { feature: named(feature), needs: named(needs) })
+					: this.transloco.translate('features_save_failed'),
 			);
 		} finally {
 			this.saving.set(false);

@@ -21,6 +21,7 @@ import {
 	ActivateCustomerRequest,
 	ActivationReadRequest,
 	type ActivationReadResponse,
+	type AuthSession,
 	type AuthSessionResponse,
 	type CustomerAuthState,
 	type EmailVerificationResult,
@@ -86,7 +87,7 @@ import { SignupError, SignupService } from './signup.service';
 import { tooManyRequests } from './rate-limit-response';
 import { RotatesSession } from './refresh-reuse.guard';
 import { type AuthenticatedPrincipal, Audience, IdentityProbe, Public } from './session.guard';
-import { SessionService } from './session.service';
+import { SessionService, sessionCookieSeconds } from './session.service';
 
 /**
  * The one response every enumeration-sensitive endpoint returns.
@@ -184,8 +185,9 @@ export class StorefrontAuthController {
 	 * Merge a proven guest cart into the account's, then drop `st_guest`.
 	 *
 	 * The cookie is the only way to the guest's cart, so it goes only once the store has answered: after a merge that
-	 * failed the browser keeps it, and the next renewal of the session tries again. A token that opens no cart any
-	 * more (unknown, or merged before) is an answer too, and loses its cookie.
+	 * failed the browser keeps it, and the next read of the bag or renewal of the session tries again. It lives no longer
+	 * than the session's own cookies then, so a bag that waits for this person never outlives their session in this
+	 * browser. A token that opens no cart any more (unknown, or merged before) is an answer too, and loses its cookie.
 	 *
 	 * Never fatal. Every call site reaches this AFTER the session has been established and its
 	 * cookies written, so a failing merge would answer 500 to somebody who is, in fact, signed
@@ -195,18 +197,51 @@ export class StorefrontAuthController {
 	 * Handled here rather than at each call site so a future one inherits it, and logged rather
 	 * than swallowed so a systematic failure is still visible.
 	 */
-	private async adoptGuestCart(userId: string, request: FastifyRequest, reply: FastifyReply): Promise<void> {
-		const names = cookieNames(this.config);
-		const guestToken = request.cookies?.[names.guest] ?? null;
+	private async adoptGuestCart(session: AuthSession, request: FastifyRequest, reply: FastifyReply): Promise<void> {
+		const name = cookieNames(this.config).guest;
+		const guestToken = request.cookies?.[name] ?? null;
 		try {
-			await this.carts.mergeGuestCartForUser(userId, guestToken);
+			await this.carts.mergeGuestCartForUser(session.userId, guestToken);
 		} catch (error) {
-			this.logger.warn(`Guest cart merge failed for ${userId}: ${(error as Error).message}`);
+			this.logger.warn(`Guest cart merge failed for ${session.userId}: ${(error as Error).message}`);
+			if (guestToken)
+				void reply.setCookie(
+					name,
+					guestToken,
+					sessionCookieOptions(this.config, sessionCookieSeconds(session)),
+				);
 			return;
 		}
-		if (guestToken) {
-			void reply.setCookie(names.guest, '', sessionCookieOptions(this.config, 0));
+		if (guestToken) this.dropGuestCart(reply);
+	}
+
+	/**
+	 * The same at a sign-in, where the browser may still hold the cookies of an earlier session that ended without its
+	 * renewal: a bag left beside them belongs to that session's person. It joins when the same person signs in again, and
+	 * goes out of reach for anybody else.
+	 */
+	private async adoptGuestCartAtSignIn(
+		session: AuthSession,
+		request: FastifyRequest,
+		reply: FastifyReply,
+	): Promise<void> {
+		const names = cookieNames(this.config);
+		if (request.cookies?.[names.guest] && request.cookies[names.refresh]) {
+			const before = await this.sessions.findByRefreshCookie(request).catch(() => null);
+			if (before?.userId !== session.userId) return this.dropGuestCart(reply);
 		}
+		return this.adoptGuestCart(session, request, reply);
+	}
+
+	private dropGuestCart(reply: FastifyReply): void {
+		void reply.setCookie(cookieNames(this.config).guest, '', sessionCookieOptions(this.config, 0));
+	}
+
+	/** The guest cart of a browser that is signed in. A guest who was never signed in keeps theirs, so it answers none. */
+	private leftGuestCart(request: FastifyRequest): string | undefined {
+		const names = cookieNames(this.config);
+		const signedIn = request.cookies?.[names.refresh] ?? request.cookies?.[names.access];
+		return signedIn ? request.cookies?.[names.guest] : undefined;
 	}
 
 	/**
@@ -426,7 +461,7 @@ export class StorefrontAuthController {
 				},
 			});
 			this.signupIsOver(reply);
-			await this.adoptGuestCart(user.id, request, reply);
+			await this.adoptGuestCartAtSignIn(session, request, reply);
 
 			return {
 				user: await this.auth.publicCustomer(user.id),
@@ -590,7 +625,7 @@ export class StorefrontAuthController {
 				// than defaulted, so adding the control later is a deliberate edit here.
 				persistent: true,
 			});
-			await this.adoptGuestCart(customer.id, request, reply);
+			await this.adoptGuestCartAtSignIn(session, request, reply);
 
 			return {
 				user: await this.auth.publicCustomer(customer.id),
@@ -689,7 +724,7 @@ export class StorefrontAuthController {
 					// quietly shortening them as a side effect of adding the control elsewhere.
 					persistent: true,
 				});
-				await this.adoptGuestCart(customerId, request, reply);
+				await this.adoptGuestCartAtSignIn(session, request, reply);
 				return {
 					outcome: 'signed_in',
 					customer: await this.auth.publicCustomer(customerId),
@@ -985,7 +1020,7 @@ export class StorefrontAuthController {
 			persistent: body.rememberMe === true,
 			alongside: () => this.auth.customerAuthRepository.recordSuccessfulLogin(user.id, new Date().toISOString()),
 		});
-		await this.adoptGuestCart(user.id, request, reply);
+		await this.adoptGuestCartAtSignIn(session, request, reply);
 
 		return {
 			user: await this.auth.publicCustomer(user.id),
@@ -1060,7 +1095,7 @@ export class StorefrontAuthController {
 			// The login screen shows one checkbox for both proofs, so a code login honours it too.
 			persistent: body.rememberMe === true,
 		});
-		await this.adoptGuestCart(user.id, request, reply);
+		await this.adoptGuestCartAtSignIn(session, request, reply);
 
 		return {
 			user: await this.auth.publicCustomer(user.id),
@@ -1088,7 +1123,7 @@ export class StorefrontAuthController {
 		// A guest bag this browser still carries joins the account's bag as it does at sign-in: whatever was added
 		// while the browser was not known as the person is never left in a bag they cannot see. The join is claimed
 		// in the store, so two tabs or two API copies rotating together add its lines once.
-		await this.adoptGuestCart(session.userId, request, reply);
+		await this.adoptGuestCart(session, request, reply);
 		return {
 			user: await this.auth.publicCustomer(session.userId),
 			session: {
@@ -1104,27 +1139,24 @@ export class StorefrontAuthController {
 	@HttpCode(HttpStatus.NO_CONTENT)
 	@ApiOperation({ operationId: 'logoutCustomer', summary: 'Revoke the current session and clear cookies' })
 	async logout(@Req() request: FastifyRequest, @Res({ passthrough: true }) reply: FastifyReply): Promise<void> {
-		const names = cookieNames(this.config);
-		const signedIn = request.cookies?.[names.refresh] ?? request.cookies?.[names.access];
-		// Only the bag of somebody who leaves: a guest who was never signed in keeps theirs.
-		const guestToken = signedIn ? request.cookies?.[names.guest] : undefined;
+		const guestToken = this.leftGuestCart(request);
 		if (guestToken) await this.joinBeforeLeaving(request, guestToken);
 		await this.sessions.revoke(request, reply, 'logout');
-		if (guestToken) void reply.setCookie(names.guest, '', sessionCookieOptions(this.config, 0));
+		if (guestToken) this.dropGuestCart(reply);
 	}
 
 	/**
 	 * A guest cart this browser still holds, because it could not join at the sign-in, joins the account before its
-	 * session ends, so that the next person here never finds it, or a gift card's recipient in it. Signing out is never
-	 * held up by that: a cart that cannot join now goes out of reach with its cookie. Known rest: a session ended from
-	 * another device before the cart has joined leaves it in this browser, for whoever signs in next.
+	 * session ends, so that the next person here never finds it, or a gift card's recipient in it. Leaving is never held
+	 * up by that: a cart that cannot join now goes out of reach with its cookie. A session ended from elsewhere joins
+	 * nothing: its renewal, or the next sign-in here, drops the cookie (`SessionService`, `adoptGuestCartAtSignIn`).
 	 */
 	private async joinBeforeLeaving(request: FastifyRequest, guestToken: string): Promise<void> {
 		try {
 			const session = await this.sessions.resolveLiveSessionFromRequest(request);
 			if (session) await this.carts.mergeGuestCartForUser(session.userId, guestToken);
 		} catch (error) {
-			this.logger.warn(`Guest cart merge failed at a sign-out: ${(error as Error).message}`);
+			this.logger.warn(`Guest cart merge failed at the end of a session: ${(error as Error).message}`);
 		}
 	}
 
@@ -1164,13 +1196,18 @@ export class StorefrontAuthController {
 	})
 	async resetPassword(
 		@Body(new ZodValidationPipe(PasswordResetRequest)) body: PasswordResetRequest,
+		@Req() request: FastifyRequest,
 		@Res({ passthrough: true }) reply: FastifyReply,
 	): Promise<void> {
+		const guestToken = this.leftGuestCart(request);
+		if (guestToken) await this.joinBeforeLeaving(request, guestToken);
 		const result = await this.auth.completePasswordReset(body.token, body.newPassword, 'storefront');
 		if (!result) throw new UnauthorizedException('Invalid or expired reset token');
 
-		// Every signed-in device was signed out with it; this browser keeps no cookies of a session that is gone.
+		// Every signed-in device was signed out with it; this browser keeps no cookies of a session that is gone. A guest
+		// who was not signed in here keeps their bag for the sign-in that follows.
 		this.sessions.clearCookies(reply);
+		if (guestToken) this.dropGuestCart(reply);
 	}
 
 	/**
@@ -1240,6 +1277,7 @@ export class StorefrontAuthController {
 			reply,
 			persistent: true,
 		});
+		await this.adoptGuestCartAtSignIn(session, request, reply);
 		return {
 			user: await this.auth.publicCustomer(userId),
 			session: {
@@ -1336,12 +1374,16 @@ export class StorefrontAuthController {
 	async revokeSession(
 		@Param('id') id: string,
 		@Principal() principal: AuthenticatedPrincipal | undefined,
+		@Req() request: FastifyRequest,
 		@Res({ passthrough: true }) reply: FastifyReply,
 	): Promise<void> {
 		if (!principal) throw new UnauthorizedException('Authentication required');
 
+		const guestToken = id === principal.sessionId ? this.leftGuestCart(request) : undefined;
+		if (guestToken) await this.joinBeforeLeaving(request, guestToken);
 		const { wasCurrent } = await this.sessions.revokeOwnSession(principal, id);
 		if (wasCurrent) this.sessions.clearCookies(reply);
+		if (guestToken) this.dropGuestCart(reply);
 	}
 
 	/**

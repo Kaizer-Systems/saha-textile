@@ -417,6 +417,18 @@ describe.runIf(hasMongoEnv())('orders build persistence (rs0)', () => {
 		expect(await zones.findById(`${P}z`)).not.toBeNull();
 	});
 
+	it('holds a zone for the business it is given to, unless it is archived or gone, and changes nothing of it', async () => {
+		const zones = new MongoPriceZoneRepository();
+		const zone = PriceZone.parse({ id: `${P}zh`, code: `H${Date.now() % 100000}`, name: 'Wholesale' });
+		const saved = await zones.save(zone, null);
+		expect(await zones.hold(zone.id)).toBe(true);
+		expect(await zones.findById(zone.id)).toEqual(saved);
+		await zones.save({ ...saved, status: 'archived' }, saved.revision);
+		expect(await zones.hold(zone.id)).toBe(false);
+		await zones.delete(zone.id);
+		expect(await zones.hold(zone.id)).toBe(false);
+	});
+
 	it('counts coupon uses and refuses past the total', async () => {
 		const coupons = new MongoCouponRepository();
 		const coupon = Coupon.parse({

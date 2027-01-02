@@ -113,28 +113,22 @@ export class StockAdjustmentBooks {
 	/** E3 Reverse, inside its transaction: the opposite adjustment's SA number and the voucher reversing the original's. */
 	async reversed(
 		original: { id: string; number: string },
-		reversalId: string,
+		reversal: { id: string; number: string },
 		context: TransactionContext,
 		actor: string | null,
 		at = new Date(),
-	): Promise<{ number: string; journalNumber: string | null }> {
-		const number = await this.numbers.issue(
-			'stockAdjustment',
-			{ date: at, holder: { kind: 'stockAdjustment', id: reversalId }, by: actor },
-			context,
-		);
-		const journalNumber = await this.books.stockAdjustmentReversed(
+	): Promise<string | null> {
+		return this.books.stockAdjustmentReversed(
 			{
 				id: original.id,
 				number: original.number,
-				reversalId,
-				reversalNumber: number,
+				reversalId: reversal.id,
+				reversalNumber: reversal.number,
 				at: at.toISOString(),
 			},
 			context,
 			actor,
 		);
-		return { number, journalNumber };
 	}
 
 	/** The next SA number, not taken (E3's Reverse note). */

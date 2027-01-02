@@ -4,6 +4,7 @@ import { Router } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { injectQuery, keepPreviousData, QueryClient } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { ChartTokensStore, inkOn } from '@core/insights/chart-tokens';
@@ -84,7 +85,7 @@ export function pivotRows(cube: Cube, columns: ReadonlyArray<string | null>, rat
  */
 @Component({
 	selector: 'app-ins-reports',
-	imports: [TranslocoModule, ExportMenu],
+	imports: [TranslocoModule, ExportMenu, Select2, Select2OptionDirective],
 	templateUrl: './reports.html',
 })
 export class InsReports {

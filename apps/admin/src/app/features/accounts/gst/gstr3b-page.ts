@@ -7,7 +7,7 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
 import { monthPlus } from '@saha-textile/core-domain/days';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
-import { Select2, type Select2Data, type Select2UpdateEvent } from 'ng-select2-component';
+import { Select2, type Select2Data, Select2OptionDirective, type Select2UpdateEvent } from 'ng-select2-component';
 import { firstValueFrom, map } from 'rxjs';
 
 import { BANK_KEYS, BanksGateway } from '@core/accounts/banks.gateway';
@@ -172,6 +172,7 @@ const asTyped = (t: GstTaxHeads | null | undefined): typeof NO_HEADS =>
 		NumberDirective,
 		RouterLink,
 		Select2,
+		Select2OptionDirective,
 	],
 	templateUrl: './gstr3b-page.html',
 })

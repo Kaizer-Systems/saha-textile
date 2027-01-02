@@ -12,6 +12,7 @@ import { PayrollGateway } from '@core/accounts/payroll.gateway';
 import { dayLimits } from '@core/date-rules/day-limits.testing';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { choose, chosenIn, isList } from '@shared/ui/select/select.testing';
 
 import { PayrollRulesPage, WAGE_HEAD_CHOICES, ruleRows, sameHeads, toForm, toWrite } from './payroll-rules-page';
 
@@ -148,8 +149,9 @@ const modal = <T extends HTMLElement = HTMLElement>(selector: string) =>
 	document.querySelector(`.bn-test-modal ${selector}`) as T | null;
 const enter = (control: Element | null, value: string) => {
 	const box = control as HTMLInputElement;
+	if (isList(box)) return choose(box, value);
 	box.value = value;
-	box.dispatchEvent(new Event(box instanceof HTMLSelectElement ? 'change' : 'input'));
+	box.dispatchEvent(new Event('input'));
 };
 
 describe('the bonus rules as a form and back (BN1)', () => {
@@ -191,7 +193,7 @@ describe('the bonus section of the add-a-version pop-up (BN1)', () => {
 		const { page, calls, redraw } = await editing(WITH_BONUS);
 		expect(document.querySelector('.bn-test-modal')?.textContent).toContain('payroll_bonus_rules_title');
 		expect(modal<HTMLInputElement>('#pr_bonus_rate')?.value).toBe('20');
-		expect(modal<HTMLSelectElement>('#pr_bonus_book')?.value).toBe('monthly');
+		expect(chosenIn(modal('#pr_bonus_book'))).toBe('monthly');
 		enter(modal('#pr_bonus_rate'), '12');
 		enter(modal('#pr_bonus_ceiling'), '8000');
 		enter(modal('#pr_bonus_limit'), '25000');

@@ -785,6 +785,14 @@ describe.skipIf(!hasMongoEnv())(
 					states.rows.map((row) => [row.state, [row.orders, row.pieces, row.returned, row.undelivered]]),
 				),
 			).toEqual({ WB: [2, 3, 1, 0], DL: [1, 2, 0, 0], MH: [1, 1, 0, 0], AS: [1, 1, 0, 1] });
+			expect(states).toMatchObject({
+				country: 'IN',
+				homeCountry: 'IN',
+				countries: [
+					{ country: 'IN', orders: 5 },
+					{ country: 'US', orders: 1 },
+				],
+			});
 			expect((await sales.returnReasons(OWNER, ask())).rows).toEqual([
 				{ key: 'changed_mind', label: 'changed_mind', count: 1, share: 100 },
 			]);

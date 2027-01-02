@@ -805,6 +805,27 @@ describe('where commission rules apply (b2)', () => {
 			);
 		expect(memory.settings).toBeNull();
 	});
+
+	it('refuses a rule set that went after it was picked, for a shop and for an exception, and keeps nothing', async () => {
+		const { memory, service, audited } = setup();
+		memory.settings = null;
+		memory.holdRuleSet = async () => false;
+		await expect(
+			service.saveShops(
+				{ revision: 0, shops: [{ locationId: 'loc_mad', enabled: true, ruleSetId: 'crs_1' }] },
+				'adm_1',
+			),
+		).rejects.toMatchObject(coded('rule_set_not_active', 'shops.0.ruleSetId'));
+		const { target, locationId, note } = exception();
+		await expect(
+			service.saveException(
+				null,
+				{ target, locationId, choice: { kind: 'ruleSet', ruleSetId: 'crs_1' }, note },
+				'adm_1',
+			),
+		).rejects.toMatchObject(coded('rule_set_not_active', 'choice.ruleSetId'));
+		expect([memory.settings, audited]).toEqual([null, []]);
+	});
 });
 
 describe('exceptions', () => {

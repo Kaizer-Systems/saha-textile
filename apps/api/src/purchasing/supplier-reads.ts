@@ -40,6 +40,7 @@ export function suppliersRefusingIncomplete(store: SupplierRepository): Supplier
 		listIncomplete: () => store.listIncomplete(),
 		registrations: (ids) => store.registrations(ids),
 		hasDocuments: (id) => store.hasDocuments(id),
+		hasDealings: (id, context) => store.hasDealings(id, context),
 		save: (supplier, context) => store.save(supplier, context),
 		claimPrepayments: (id, context) => store.claimPrepayments(id, context),
 		addPrepaidUse: (id, use, at, context) => store.addPrepaidUse(id, use, at, context),

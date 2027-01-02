@@ -8,6 +8,7 @@ import { NgbRatingConfig } from '@ng-bootstrap/ng-bootstrap';
 import { Subject } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { KeptStockAlerts } from '@core/catalog/kept-stock-alerts';
 import { ConsentStore } from '@core/consent/consent.store';
 import { ShopEvents } from '@core/events/shop-events';
 import { LocaleSeo } from '@core/i18n/locale-seo';
@@ -47,6 +48,7 @@ const render = (url = '/') => {
 			{ provide: SettingStore, useValue: { loadSettings: stores.loadSettings } },
 			{ provide: SiteConfigStore, useValue: { siteConfig, loadSiteConfig: stores.loadSiteConfig } },
 			{ provide: ConsentStore, useValue: { allows: () => true } },
+			{ provide: KeptStockAlerts, useValue: {} },
 			{ provide: TranslocoService, useValue: { translate: (key: string) => WORDS[key] ?? key } },
 			{
 				provide: ShopEvents,

@@ -5,6 +5,7 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom, map } from 'rxjs';
 
 import { BANK_KEYS, BanksGateway } from '@core/accounts/banks.gateway';
@@ -49,7 +50,16 @@ export function statementProblem(code: string): RefusalWords {
  */
 @Component({
 	selector: 'app-statement-import',
-	imports: [DateBox, NumberDirective, PageWrapper, TranslocoModule, FormsModule, RouterLink],
+	imports: [
+		DateBox,
+		NumberDirective,
+		PageWrapper,
+		TranslocoModule,
+		FormsModule,
+		RouterLink,
+		Select2,
+		Select2OptionDirective,
+	],
 	templateUrl: './statement-import.html',
 })
 export class StatementImportPage {

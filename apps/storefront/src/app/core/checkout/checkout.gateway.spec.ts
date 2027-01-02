@@ -6,6 +6,7 @@ import { firstValueFrom } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { runtimeConfig } from '@core/config/runtime-config';
+import { BACKGROUND_REQUEST } from '@core/interceptors/background-request';
 
 import { CheckoutGateway, followHandoff } from './checkout.gateway';
 
@@ -38,7 +39,18 @@ describe('CheckoutGateway: the shop checkout’s calls to the API', () => {
 			[firstValueFrom(gateway.payPageWallet('t/1')), 'GET', '/storefront/pay/t%2F1/wallet'],
 			[firstValueFrom(gateway.payWithWallet('t/1', body)), 'POST', '/storefront/pay/t%2F1/wallet'],
 		];
-		for (const [, method, path] of calls) http.expectOne({ method, url: api(path) }).flush({});
+		const saidByThePage: string[] = [];
+		for (const [, method, path] of calls) {
+			const call = http.expectOne({ method, url: api(path) });
+			if (call.request.context.get(BACKGROUND_REQUEST)) saidByThePage.push(path);
+			call.flush({});
+		}
+		// The page or the pop-up says why these were refused; a notice beside it would say the same a second time.
+		expect(saidByThePage).toEqual([
+			'/storefront/checkout/quote',
+			'/storefront/account/address-book',
+			'/storefront/account/address-book/adr%201',
+		]);
 		await Promise.all(calls.map(([done]) => done));
 		http.verify();
 	});

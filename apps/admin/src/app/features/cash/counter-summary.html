@@ -24,19 +24,24 @@
 				<label
 					class="form-label-title"
 					for="summary_store"
+					id="summary_store_label"
 				>
 					{{ 'counter_store' | transloco }}
 				</label>
-				<select
-					class="form-select"
+				<select2
+					class="custom-select min-w-cls keep-case"
 					id="summary_store"
-					[ngModel]="locationId()"
-					(ngModelChange)="picked.set($event)"
+					ariaLabelledby="summary_store_label"
+					[value]="locationId()"
+					(update)="picked.set($any($event.value))"
 				>
 					@for (s of here.data()?.stores ?? []; track s.locationId) {
-					<option [value]="s.locationId">{{ s.name }}</option>
+					<ng-option
+						[value]="s.locationId"
+						[label]="s.name"
+					/>
 					}
-				</select>
+				</select2>
 			</div>
 			}
 		</div>

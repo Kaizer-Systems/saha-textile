@@ -396,7 +396,7 @@ describe('the Media page', () => {
 			'into_itself',
 		);
 		await h.service.undo('adm_1', moved.undoId as string);
-		expect(h.files.get('med_1')?.folderId).toBeNull();
+		expect(h.files.get('med_1')).toMatchObject({ folderId: null, displayName: 'red.jpg' });
 		expect(await refusalCode(h.service.undo('adm_1', moved.undoId as string))).toBe('nothing_to_undo');
 		expect(await refusalCode(h.service.undo('adm_2', 'audit_other'))).toBe('nothing_to_undo');
 	});

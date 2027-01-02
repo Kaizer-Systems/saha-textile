@@ -118,20 +118,28 @@
 			<label
 				class="form-label-title"
 				for="pnc_leave"
+				id="pnc_leave_label"
 			>
 				{{ 'pn_leave_type' | transloco }}
 			</label>
-			<select
-				class="form-select"
+			<select2
+				class="custom-select keep-case"
 				id="pnc_leave"
-				[ngModel]="f.leaveKey"
-				(ngModelChange)="setForm({ leaveKey: $event })"
+				ariaLabelledby="pnc_leave_label"
+				[value]="f.leaveKey"
+				(update)="setForm({ leaveKey: $any($event.value) })"
 			>
 				@for (t of view.data()?.leaveTypes ?? []; track t.key) {
-				<option [value]="t.key">{{ t.name }}</option>
+				<ng-option
+					[value]="t.key"
+					[label]="t.name"
+				/>
 				}
-				<option value="">{{ 'pnc_without_pay' | transloco }}</option>
-			</select>
+				<ng-option
+					value=""
+					[label]="'pnc_without_pay' | transloco"
+				/>
+			</select2>
 		</div>
 		} @if (f.kind !== 'cancel') {
 		<div class="mb-3">

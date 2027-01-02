@@ -83,6 +83,7 @@ export class MongoSettlementRepository implements SettlementRepository {
 			{ date: 1 },
 		)
 			.sort({ date: -1 })
+			.session(sessionFrom() ?? null)
 			.lean<{ date: string }>()
 			.exec();
 		return last && last.date;

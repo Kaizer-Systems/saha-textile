@@ -96,6 +96,7 @@
 			"POST /admin/attendance/calendar/:day",
 			"PUT /admin/attendance/days/:employeeId/:day",
 			"POST /admin/attendance/everyone/:locationId/:day",
+			"POST /admin/bell/read",
 			"POST /admin/blog/categories/:id",
 			"POST /admin/blog/posts/:id",
 			"POST /admin/blog/posts/:id/status",

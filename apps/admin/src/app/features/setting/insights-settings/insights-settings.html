@@ -102,24 +102,28 @@
 				<label
 					class="form-label"
 					[for]="'ins_role_' + role"
+					[id]="'ins_role_' + role + '_label'"
 				>
 					{{ 'ins_dim_' + role | transloco }}
 				</label>
-				<select
-					class="form-select"
+				<select2
+					class="custom-select keep-case"
 					[id]="'ins_role_' + role"
-					(change)="setRole($any(role), $any($event.target).value)"
+					[ariaLabelledby]="'ins_role_' + role + '_label'"
+					[value]="$any(settings.attributeRoles)[role]"
+					(update)="setRole($any(role), $any($event.value))"
 				>
-					<option value="">{{ 'ins_not_set' | transloco }}</option>
+					<ng-option
+						value=""
+						[label]="'ins_not_set' | transloco"
+					/>
 					@for (attribute of attributes(); track attribute.code) {
-					<option
+					<ng-option
 						[value]="attribute.code"
-						[selected]="$any(settings.attributeRoles)[role] === attribute.code"
-					>
-						{{ attribute.name }}
-					</option>
+						[label]="attribute.name"
+					/>
 					}
-				</select>
+				</select2>
 			</div>
 			}
 		</div>
@@ -130,23 +134,24 @@
 				<label
 					class="form-label"
 					for="ins_kind_level"
+					id="ins_kind_level_label"
 				>
 					{{ 'ins_kind_level' | transloco }}
 				</label>
-				<select
-					class="form-select"
+				<select2
+					class="custom-select keep-case"
 					id="ins_kind_level"
-					(change)="setNumber('kindLevel', $any($event.target).value)"
+					ariaLabelledby="ins_kind_level_label"
+					[value]="settings.kindLevel"
+					(update)="setNumber('kindLevel', $any($event.value))"
 				>
 					@for (level of levels; track level) {
-					<option
+					<ng-option
 						[value]="level"
-						[selected]="settings.kindLevel === level"
-					>
-						{{ 'ins_kind_level_' + level | transloco }}
-					</option>
+						[label]="'ins_kind_level_' + level | transloco"
+					/>
 					}
-				</select>
+				</select2>
 			</div>
 			<div class="col-md-4">
 				<label

@@ -1,6 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import { LibphonenumberPhoneCodes } from '@saha-textile/adapters-geo';
 import type { AuditLog } from '@saha-textile/contracts';
+import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from '@saha-textile/core-domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { AdminSecurityService } from '../src/auth/admin-security.service';
@@ -122,6 +123,19 @@ describe('Password reset — completePasswordReset', () => {
 		const error = await service.completePasswordReset('tok', WEAK, 'admin').catch((e) => e);
 		expect(issuesOf(error)).toEqual([{ path: 'password', message: expect.any(String), code: 'password_common' }]);
 		expect(JSON.stringify(issuesOf(error))).not.toContain(WEAK);
+	});
+
+	it('sends the length a too short and a too long password breaks, for the sentence that names it', async () => {
+		const { service } = buildAuthService();
+		const refused = async (password: string) =>
+			issuesOf(await service.completePasswordReset('tok', password, 'admin').catch((e) => e));
+
+		expect(await refused('a'.repeat(PASSWORD_MIN_LENGTH - 1))).toEqual([
+			expect.objectContaining({ code: 'password_too_short', params: { least: PASSWORD_MIN_LENGTH } }),
+		]);
+		expect(await refused('ab1-'.repeat(PASSWORD_MAX_LENGTH))).toEqual([
+			expect.objectContaining({ code: 'password_too_long', params: { most: PASSWORD_MAX_LENGTH } }),
+		]);
 	});
 
 	it('consumes the token for a password the policy accepts', async () => {

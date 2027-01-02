@@ -535,6 +535,9 @@ describe('folders and moves: the remaining cases', () => {
 			inUse: [],
 			undoId: null,
 		});
+		await h.service.undo('adm_1', moved.undoId as string);
+		expect(h.files.get('med_x')).toMatchObject({ folderId: 'fld_b', displayName: 'x.jpg' });
+		expect(h.files.get('med_root')?.folderId ?? null).toBeNull();
 	});
 
 	it('refuses moving files into a folder in Trash', async () => {
@@ -555,6 +558,52 @@ describe('folders and moves: the remaining cases', () => {
 		expect(h.folders.get('fld_a')?.name).toBe('Old');
 	});
 
+	it('undoes only what is still where the move left it, a name given since kept', async () => {
+		const h = harness();
+		for (const id of ['fld_to', 'fld_on', 'fld_moved', 'fld_gone', 'fld_binned', 'fld_elsewhere']) folder(h, id);
+		for (const id of ['med_named', 'med_moved', 'med_binned', 'med_gone']) h.file(id, { displayName: 'red.jpg' });
+		const moved = await h.service.move('adm_1', {
+			fileIds: ['med_named', 'med_moved', 'med_binned', 'med_gone'],
+			folderIds: ['fld_moved', 'fld_gone', 'fld_binned', 'fld_elsewhere'],
+			toFolderId: 'fld_to',
+		});
+		expect(h.files.get('med_moved')?.displayName).toBe('red (1).jpg');
+		// What somebody else does before the Undo is pressed.
+		await h.service.renameFile('adm_2', 'med_named', 'front');
+		await h.service.move('adm_2', { fileIds: ['med_moved'], folderIds: ['fld_elsewhere'], toFolderId: 'fld_on' });
+		h.files.set('med_binned', { ...h.files.get('med_binned')!, trashedAt: TRASHED });
+		h.files.delete('med_gone');
+		h.folders.set('fld_binned', { ...h.folders.get('fld_binned')!, trashedAt: TRASHED });
+		h.folders.delete('fld_gone');
+		await h.service.undo('adm_1', moved.undoId as string);
+		expect(h.files.get('med_named')).toMatchObject({ folderId: null, displayName: 'front.jpg' });
+		expect(h.files.get('med_moved')?.folderId).toBe('fld_on');
+		expect(h.files.get('med_binned')?.folderId).toBe('fld_to');
+		expect(h.folders.get('fld_moved')?.parentId).toBeNull();
+		expect(h.folders.get('fld_elsewhere')?.parentId).toBe('fld_on');
+		expect(h.folders.get('fld_binned')?.parentId).toBe('fld_to');
+	});
+
+	it('leaves a name somebody else gave since, and then says that there is nothing to undo', async () => {
+		const h = harness();
+		folder(h, 'fld_a', { name: 'Old' });
+		h.file('med_a', { displayName: 'old.jpg' });
+		h.file('med_b', { displayName: 'old-b.jpg' });
+		const names = [
+			await h.service.renameFolder('adm_1', 'fld_a', 'New'),
+			await h.service.renameFile('adm_1', 'med_a', 'new'),
+			await h.service.renameFile('adm_1', 'med_b', 'new-b'),
+		];
+		await h.service.renameFolder('adm_2', 'fld_a', 'Newer');
+		await h.service.renameFile('adm_2', 'med_a', 'newer');
+		h.files.delete('med_b');
+		for (const { undoId } of names)
+			expect(await refusalCode(h.service.undo('adm_1', undoId as string))).toBe('nothing_to_undo');
+		expect(h.folders.get('fld_a')?.name).toBe('Newer');
+		expect(h.files.get('med_a')?.displayName).toBe('newer.jpg');
+		expect(h.audit.some((row) => row.action === 'media.undo')).toBe(false);
+	});
+
 	it('undoes one line once, also for the press that read the list before the other one was saved', async () => {
 		const h = harness();
 		folder(h, 'fld_a', { name: 'Old' });
@@ -570,7 +619,7 @@ describe('folders and moves: the remaining cases', () => {
 		expect(h.folders.get('fld_a')?.name).toBe('New');
 	});
 
-	it('undoes older entries that recorded nothing, and refuses an entry that is not a move, rename or Trash', async () => {
+	it('refuses an entry that recorded nothing, and one that is not a move, rename or Trash', async () => {
 		const h = harness();
 		const entry = (id: string, action: string) =>
 			h.audit.unshift({
@@ -585,10 +634,8 @@ describe('folders and moves: the remaining cases', () => {
 		entry('aud_rename', 'media.rename');
 		entry('aud_trash', 'media.trash');
 		entry('aud_made', 'media.folder.create');
-		for (const id of ['aud_move', 'aud_rename', 'aud_trash']) {
-			expect((await h.service.undo('adm_1', id)).done).toBe(1);
-		}
-		expect(await refusalCode(h.service.undo('adm_1', 'aud_made'))).toBe('nothing_to_undo');
+		for (const id of ['aud_move', 'aud_rename', 'aud_trash', 'aud_made'])
+			expect(await refusalCode(h.service.undo('adm_1', id))).toBe('nothing_to_undo');
 	});
 });
 

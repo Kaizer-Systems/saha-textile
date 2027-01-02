@@ -11,6 +11,7 @@ import { PaymentMethodsGateway } from '@core/accounts/payment-methods.gateway';
 import { DateRulesGateway } from '@core/date-rules/date-rules.gateway';
 import { LocationsGateway } from '@core/locations/locations.gateway';
 import { OrdersGateway } from '@core/orders/orders.gateway';
+import { choose } from '@shared/ui/select/select.testing';
 
 import { OrderPaymentPopup } from './order-payment-popup';
 
@@ -381,9 +382,8 @@ describe('Record payment from Settings › Payment methods (brief 26 revision 9,
 		expect([popup.choices(), popup.fixedList(), popup.place()]).toEqual([undefined, false, undefined]);
 		expect(element.querySelector('#pay_place')).not.toBeNull();
 		expect(element.querySelector('#pay_method')).toBeNull();
-		const select = element.querySelector('#pay_place') as HTMLSelectElement;
-		select.value = 'online';
-		select.dispatchEvent(new Event('change'));
+		const select = element.querySelector('#pay_place') as HTMLElement;
+		choose(select, 'online');
 		await settle();
 		expect([popup.choices(), popup.fixedList(), popup.place()]).toEqual([null, true, null]);
 		localStorage.clear();

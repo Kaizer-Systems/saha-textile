@@ -18,19 +18,24 @@
 			<label
 				class="form-label-title"
 				for="bank_import_into"
+				id="bank_import_into_label"
 			>
 				{{ 'bank_import_into' | transloco }}
 			</label>
-			<select
-				class="form-select"
+			<select2
+				class="custom-select keep-case"
 				id="bank_import_into"
-				[ngModel]="into()"
-				(ngModelChange)="into.set($event)"
+				ariaLabelledby="bank_import_into_label"
+				[value]="into()"
+				(update)="into.set($any($event.value))"
 			>
 				@for (a of accounts(); track a.id) {
-				<option [value]="a.id">{{ a.shortName }}</option>
+				<ng-option
+					[value]="a.id"
+					[label]="a.shortName"
+				/>
 				}
-			</select>
+			</select2>
 		</div>
 		<div class="col-md-6">
 			<label
@@ -55,22 +60,28 @@
 			<label
 				class="form-label-title"
 				for="bank_import_layout"
+				id="bank_import_layout_label"
 			>
 				{{ 'bank_import_layout' | transloco }}
 			</label>
-			<select
-				class="form-select"
+			<select2
+				class="custom-select keep-case"
 				id="bank_import_layout"
-				[ngModel]="layoutId()"
-				(ngModelChange)="layoutId.set($event)"
+				ariaLabelledby="bank_import_layout_label"
+				[value]="layoutId()"
+				(update)="layoutId.set($any($event.value))"
 			>
 				@for (l of layouts(); track l.id) {
-				<option [value]="l.id">
-					{{ 'bank_import_layout_saved' | transloco: { name: l.name, date: (l.updatedAt | shortDate) } }}
-				</option>
+				<ng-option
+					[value]="l.id"
+					[label]="'bank_import_layout_saved' | transloco: { name: l.name, date: (l.updatedAt | shortDate) }"
+				/>
 				}
-				<option value="">{{ 'bank_import_layout_new' | transloco }}</option>
-			</select>
+				<ng-option
+					value=""
+					[label]="'bank_import_layout_new' | transloco"
+				/>
+			</select2>
 			<small class="text-muted d-block mt-1">{{ 'bank_import_layout_help' | transloco }}</small>
 		</div>
 		<div class="col-md-6">

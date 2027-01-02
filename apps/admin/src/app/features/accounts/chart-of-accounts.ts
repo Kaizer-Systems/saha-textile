@@ -6,6 +6,7 @@ import { RouterLink } from '@angular/router';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { todayInIndia } from '@saha-textile/core-domain/days';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { ledgerRefusal } from '@core/accounts/books-refusal';
@@ -41,7 +42,17 @@ type Editing =
  */
 @Component({
 	selector: 'app-chart-of-accounts',
-	imports: [PageWrapper, TranslocoModule, FormsModule, RouterLink, NgTemplateOutlet, MoneyLandingCard, ReadFailed],
+	imports: [
+		PageWrapper,
+		TranslocoModule,
+		FormsModule,
+		RouterLink,
+		NgTemplateOutlet,
+		MoneyLandingCard,
+		ReadFailed,
+		Select2,
+		Select2OptionDirective,
+	],
 	templateUrl: './chart-of-accounts.html',
 })
 export class ChartOfAccountsPage {

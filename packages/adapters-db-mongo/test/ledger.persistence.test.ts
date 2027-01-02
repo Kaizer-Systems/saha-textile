@@ -105,8 +105,21 @@ describe.skipIf(!hasMongoEnv())('general ledger persistence (integration, rs0)',
 			],
 			ledgers: [ledger('cash', 'cash'), ledger('rent', null)],
 		};
-		expect(await repo.seedChart(chart)).toBe(true);
+		// A server that stops between the groups and their ledgers leaves neither: the next start seeds both.
+		vi.spyOn(LedgerModel, 'insertMany').mockRejectedValueOnce(new Error('the server stopped') as never);
+		await expect(repo.seedChart(chart)).rejects.toThrow('the server stopped');
+		expect(await repo.chart()).toEqual({ groups: [], ledgers: [] });
+		// Two servers that start together write it once.
+		const wrote = await Promise.all([repo.seedChart(chart), repo.seedChart(chart)]);
+		expect(wrote.sort()).toEqual([false, true]);
 		expect(await repo.seedChart(chart)).toBe(false);
+		// Asked for in a step that is undone, it stays: the service asks once.
+		await Promise.all([AccountGroupModel.deleteMany({}), LedgerModel.deleteMany({})]);
+		const undone = inStep(async () => {
+			expect(await repo.seedChart(chart)).toBe(true);
+			throw new Error('refused');
+		});
+		await expect(undone).rejects.toThrow('refused');
 		expect((await repo.chart()).ledgers.map((l) => l.id).sort()).toEqual(['cash', 'rent']);
 		// Roles (accounts templates T1) are kept with the books.
 		expect((await repo.chart()).groups[0]?.roles).toEqual(['cash_in_hand']);

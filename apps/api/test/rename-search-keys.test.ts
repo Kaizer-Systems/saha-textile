@@ -50,7 +50,10 @@ async function businesses(options: { orders?: boolean; stale?: boolean } = {}) {
 			findById: async () => saved.at(-1) ?? null,
 		} as never,
 		{} as never,
-		{ findById: async () => ({ id: 'zone_w', code: 'W', name: 'Wholesale', status: 'live' }) } as never,
+		{
+			findById: async () => ({ id: 'zone_w', code: 'W', name: 'Wholesale', status: 'live' }),
+			hold: async () => true,
+		} as never,
 		{ withTransaction: (work: (context: object) => Promise<unknown>) => work({ tx: 1 }) } as never,
 		{} as never,
 		null,

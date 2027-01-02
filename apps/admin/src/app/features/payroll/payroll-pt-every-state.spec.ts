@@ -12,6 +12,7 @@ import { PayrollGateway } from '@core/accounts/payroll.gateway';
 import { dayLimits } from '@core/date-rules/day-limits.testing';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { choose, isList, optionsOf } from '@shared/ui/select/select.testing';
 
 import {
 	PayrollRulesPage,
@@ -159,8 +160,11 @@ const modal = <T extends HTMLElement = HTMLElement>(selector: string) =>
 const modalAll = <T extends HTMLElement = HTMLElement>(selector: string) =>
 	[...document.querySelectorAll(`.pt-test-modal ${selector}`)] as T[];
 const enter = async (redraw: () => Promise<void>, box: Element | null | undefined, value: string) => {
-	(box as HTMLInputElement).value = value;
-	box?.dispatchEvent(new Event(box instanceof HTMLSelectElement ? 'change' : 'input'));
+	if (isList(box)) choose(box, value);
+	else {
+		(box as HTMLInputElement).value = value;
+		box?.dispatchEvent(new Event('input'));
+	}
 	await redraw();
 };
 /** A slab table's rows, by its place: 0 everyone's, 1 the women's. */
@@ -332,12 +336,7 @@ describe('the State tax section of the pop-up (PT1–PT4)', () => {
 		const { page, redraw } = await editing();
 		await enter(redraw, modal('#pr_state_pick'), '27');
 		expect([page.stateToAdd(), page.startFrom()]).toEqual(['27', 'Maharashtra']);
-		expect(
-			[...(modal<HTMLSelectElement>('#pr_state_start')?.options ?? [])].map((o) => [
-				o.value,
-				o.textContent?.trim(),
-			]),
-		).toEqual([
+		expect(optionsOf(modal('#pr_state_start')).map((o) => [o.value, o.textContent?.trim()])).toEqual([
 			['Maharashtra', 'payroll_state_start_set'],
 			['', 'payroll_state_start_blank'],
 		]);

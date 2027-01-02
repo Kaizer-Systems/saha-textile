@@ -53,17 +53,20 @@
 			}
 		</div>
 		<div class="d-flex align-items-center flex-wrap gap-2">
-			<select
-				class="form-select w-auto"
+			<select2
+				class="custom-select min-w-cls keep-case"
 				id="yc_year"
-				[attr.aria-label]="'accounts_year' | transloco"
-				[ngModel]="year()"
-				(ngModelChange)="pick($event)"
+				[title]="'accounts_year' | transloco"
+				[value]="year()"
+				(update)="pick($any($event.value))"
 			>
 				@for (y of years(); track y) {
-				<option [value]="y">{{ y }}</option>
+				<ng-option
+					[value]="y"
+					[label]="y"
+				/>
 				}
-			</select>
+			</select2>
 			<button
 				*hasPermission="'accounts.post'"
 				type="button"
@@ -123,7 +126,7 @@
 									class="row g-2 mt-0"
 								>
 									@if (bank.state === 'open') {
-									<div class="col-sm-4">
+									<div class="col-sm-5">
 										<input
 											numbersOnly="2"
 											class="form-control form-control-sm"
@@ -135,18 +138,24 @@
 											(ngModelChange)="type('bank:' + bank.bankAccountId, $event)"
 										/>
 									</div>
-									<div class="col-sm-4">
-										<select
-											class="form-select form-select-sm"
-											[attr.aria-label]="'year_close_bank_side' | transloco"
-											[ngModel]="sideOf(bank.bankAccountId)"
-											(ngModelChange)="setSide(bank.bankAccountId, $event)"
+									<div class="col-sm-7">
+										<select2
+											class="custom-select keep-case"
+											[title]="'year_close_bank_side' | transloco"
+											[value]="sideOf(bank.bankAccountId)"
+											(update)="setSide(bank.bankAccountId, $any($event.value))"
 										>
-											<option value="in">{{ 'year_close_bank_side_in' | transloco }}</option>
-											<option value="owed">{{ 'year_close_bank_side_owed' | transloco }}</option>
-										</select>
+											<ng-option
+												value="in"
+												[label]="'year_close_bank_side_in' | transloco"
+											/>
+											<ng-option
+												value="owed"
+												[label]="'year_close_bank_side_owed' | transloco"
+											/>
+										</select2>
 									</div>
-									<div class="col-sm-4">
+									<div class="col-12">
 										<button
 											type="button"
 											class="btn btn-sm btn-outline text-nowrap"

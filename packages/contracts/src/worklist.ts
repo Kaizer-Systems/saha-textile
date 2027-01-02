@@ -58,6 +58,8 @@ export const WorklistKind = z.enum([
 	'hsn_no_rate',
 	// A live product whose measurement template was deleted: its made-to-measure options are off the shop.
 	'addon_template_gone',
+	// Work on a photo or its files that failed as often as it is tried; it is tried again every day.
+	'photo_work_stuck',
 	// A bill of a micro or small supplier whose last day to be paid by law (MSMED Act 2006, s.15) is near or past.
 	'pay_by_law',
 	// Date page, round 4 (approved 31 Dec 2026): a paper invoice book with a leaf that nobody entered or marked cancelled.

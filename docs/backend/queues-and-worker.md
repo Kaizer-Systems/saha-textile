@@ -75,7 +75,7 @@ Where nothing would say so, the save doesn't depend on that answer: the request 
 - An hour after a job was handed over, the round looks at its row again. For a job planned for a later moment (`page-warm`, files that may still be uploading) the hour begins at that moment. A queue that still has the job keeps it as it is, because one request is one job there; otherwise the job goes in again.
 - Every request has a name of its own. When a save asks for the same work once more, the worker that did the earlier request leaves the later one's row alone.
 - While a photo is being made, files that wait for it and a new web file name are looked at again after five minutes.
-- A job that failed as often as it is tried keeps its row, marked `stuck` with the day it began and the last error. It is tried again a day later, and the mark goes with the row once the work is done.
+- A job that failed as often as it is tried keeps its row, marked `stuck` with the day it began and the last error. It is tried again a day later, and the mark goes with the row once the work is done. Until then the admin's Worklist shows it ([`photo_work_stuck`](../admin/worklist.md)).
 - While two releases run beside each other, a worker of the older one does the work and leaves the row: the repeat does nothing and takes it off. A new worker whose row is gone already takes off nothing.
 
 A large import can leave many thousands of rows. In one round the messages go first, then work nobody has handed over, and only then at most 200 rows that are looked at again (`LOOKED_AT_A_ROUND`), each time the one that waited longest, by the index `{ seen, heldUntil }`. When Redis refuses a job, the round hands over no more.

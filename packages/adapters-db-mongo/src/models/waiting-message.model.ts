@@ -65,6 +65,8 @@ const WaitingMessageSchema = new Schema<WaitingMessageDoc>(
 
 /** The timed job's walk: of the new rows, then of those looked at again, the one that waited longest and no copy holds. */
 WaitingMessageSchema.index({ seen: 1, heldUntil: 1 });
+/** What is stuck, for the Worklist. Hardly a row ever is, and only those are in the index. */
+WaitingMessageSchema.index({ 'stuck.at': 1 }, { sparse: true });
 /** Too late to be of use after this moment, so MongoDB removes it. A row without one stays. */
 WaitingMessageSchema.index({ sendBy: 1 }, { expireAfterSeconds: 0 });
 

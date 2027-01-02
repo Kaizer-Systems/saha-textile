@@ -217,6 +217,13 @@ export class WorklistPage {
 				...(r.params['day'] ? { day: shortDate(String(r.params['day'])) } : {}),
 				...(r.params['cap'] ? { cap: Number(r.params['cap']).toLocaleString('en-IN') } : {}),
 			});
+		// Work on a photo that is tried again every day: which one, or how many when it is more than a few.
+		if (r.kind === 'photo_work_stuck') {
+			const words = `wl_what_photo_work_stuck_${String(r.params['what'])}`;
+			if (Number(r.params['count']) > 1) return this.transloco.translate(`${words}_many`, r.params);
+			const name = r.params['name'] || this.transloco.translate('wl_a_deleted_photo');
+			return this.transloco.translate(words, { ...r.params, name });
+		}
 		// Brief 26 N2: a page layout names its page, and a release names the kind of document, in the reader's words.
 		if (r.kind === 'layout_review' || r.kind === 'layout_waiting')
 			return this.transloco.translate(`wl_what_${r.kind}`, {

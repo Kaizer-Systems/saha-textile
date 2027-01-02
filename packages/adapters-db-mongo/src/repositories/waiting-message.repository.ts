@@ -1,5 +1,6 @@
 import type {
 	JobRow,
+	StuckWork,
 	TransactionContext,
 	WaitingMessage,
 	WaitingMessageKind,
@@ -99,6 +100,40 @@ export class MongoWaitingMessageRepository implements WaitingMessageRepository {
 	async stuck({ id, request }: JobRow, reason: string, ms: number): Promise<void> {
 		const at = { $ifNull: ['$stuck.at', '$$NOW'] };
 		await this.set(rowOf(id, request), ms, { seen: true, stuck: { at, reason: { $literal: reason } } });
+	}
+
+	async stuckWork(kind: WaitingMessageKind, named: number): Promise<StuckWork[]> {
+		const sorts = await WaitingMessageModel.aggregate<{
+			_id: { type: string; reason?: string };
+			records: number;
+			since: Date;
+			first: { recordId: string; since: Date }[];
+		}>([
+			{ $match: { 'stuck.at': { $exists: true }, kind } },
+			{
+				$group: {
+					_id: { type: '$about.type', reason: '$about.reason', recordId: '$recordId' },
+					since: { $min: '$stuck.at' },
+				},
+			},
+			{ $sort: { since: 1, _id: 1 } },
+			{
+				$group: {
+					_id: { type: '$_id.type', reason: '$_id.reason' },
+					records: { $sum: 1 },
+					since: { $first: '$since' },
+					first: { $firstN: { n: named, input: { recordId: '$_id.recordId', since: '$since' } } },
+				},
+			},
+			{ $sort: { since: 1, _id: 1 } },
+		]).exec();
+		return sorts.map(({ _id: { type, reason }, records, since, first }) => ({
+			type,
+			reason: reason ?? null,
+			records,
+			since: since.toISOString(),
+			first: first.map((one) => ({ recordId: one.recordId, since: one.since.toISOString() })),
+		}));
 	}
 
 	async remove(id: string, request?: string): Promise<void> {

@@ -44,6 +44,7 @@ export function waitingMessagesInMemory() {
 		},
 		lookAgain: async ({ id, request }, ms) => until(rowOf(id, request), ms, { seen: true }),
 		stuck: async ({ id, request }, reason, ms) => until(rowOf(id, request), ms, { seen: true, stuck: reason }),
+		stuckWork: async () => [],
 		remove: async (id, request) => void (rowOf(id, request) && rows.delete(id)),
 		stillWaiting: async (ids) => ids.filter((id) => rows.has(id) && mayStillGo(rows.get(id) as Row)),
 	};

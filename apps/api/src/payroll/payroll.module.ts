@@ -31,6 +31,7 @@ import {
 import { CashModule } from '../cash/cash.module';
 import { CatalogModule } from '../catalog/catalog.module';
 import { CommissionModule } from '../commission/commission.module';
+import { StuckPhotoWork } from '../media/stuck-photo-work';
 import { MoneyHeldModule } from '../admin-orders/money-held.module';
 import { DateRulesModule } from '../date-rules/date-rules.module';
 import { DisputesModule } from '../disputes/disputes.module';
@@ -135,6 +136,8 @@ export { employeeStoreFor };
 		EmployeeLoginsService,
 		PayrollDraftsService,
 		WorklistService,
+		// The worklist's work on photos that failed as often as it is tried.
+		StuckPhotoWork,
 		SetupChecksService,
 		StatutoryPaymentsService,
 		StatutoryDuesService,

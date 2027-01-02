@@ -53,6 +53,18 @@ export interface JobRow {
 	readonly request: string;
 }
 
+/** Work of one sort that failed as often as it is tried, all of it together. */
+export interface StuckWork {
+	/** What its rows say in `about`: the type of the work, and for a run over a photo why it is asked for. */
+	readonly type: string;
+	readonly reason: string | null;
+	/** How many records it is about, each counted once, and since when the first of them. */
+	readonly records: number;
+	readonly since: string;
+	/** The ones that are stuck longest, the longest first. */
+	readonly first: readonly { readonly recordId: string; readonly since: string }[];
+}
+
 /**
  * The messages still to send. Every time is the database's own clock, and one server copy at a time holds a message.
  * With a `request`, a row that stands for another one by now is left as it is.
@@ -87,6 +99,8 @@ export interface WaitingMessageRepository {
 	lookAgain(row: JobRow, ms: number): Promise<void>;
 	/** The work failed as often as it is tried. The row stays, says why, and is looked at again after `ms`. */
 	stuck(row: JobRow, reason: string, ms: number): Promise<void>;
+	/** What is stuck, each sort with its first `named` records; the sort that is stuck longest comes first. */
+	stuckWork(kind: WaitingMessageKind, named: number): Promise<StuckWork[]>;
 	/** Sent, or nothing left to send. */
 	remove(id: string, request?: string): Promise<void>;
 	/** Which of these still wait to be sent. */

@@ -201,6 +201,71 @@ describe.skipIf(!hasMongoEnv())('queues and registers (integration, rs0)', () =>
 				expect([anew['stuck'], anew['seen']]).toEqual([undefined, undefined]);
 			});
 
+			it('tells what is stuck: each sort once, each record once, the one stuck longest first', async () => {
+				const stuck = (id: string, recordId: string, day: number, about: Record<string, string>): Doc => ({
+					_id: id,
+					kind: 'media_job',
+					recordId,
+					about,
+					heldUntil: new Date(),
+					stops: 0,
+					seen: true,
+					stuck: { at: new Date(Date.UTC(2027, 0, day)), reason: 'away' },
+				});
+				const primary = { type: 'reprocess', reason: 'primary' };
+				await keep(work('waits'), forGood);
+				await put(
+					WaitingMessageModel,
+					stuck('p3', 'med_3', 5, primary),
+					stuck('p1', 'med_1', 3, primary),
+					stuck('p2', 'med_2', 4, primary),
+					stuck('g2', 'med_9', 6, { type: 'purge' }),
+					stuck('g1', 'med_9', 2, { type: 'purge' }),
+					{ ...stuck('o1', 'ord_1', 1, { template: 'x' }), kind: 'order' },
+				);
+				const day = (number: number) => new Date(Date.UTC(2027, 0, number)).toISOString();
+				expect(await messages.stuckWork('media_job', 2)).toEqual([
+					{
+						type: 'purge',
+						reason: null,
+						records: 1,
+						since: day(2),
+						first: [{ recordId: 'med_9', since: day(2) }],
+					},
+					{
+						type: 'reprocess',
+						reason: 'primary',
+						records: 3,
+						since: day(3),
+						first: [
+							{ recordId: 'med_1', since: day(3) },
+							{ recordId: 'med_2', since: day(4) },
+						],
+					},
+				]);
+			});
+
+			it('reads what is stuck by its index, however many rows wait', async () => {
+				await WaitingMessageModel.syncIndexes();
+				await put(
+					WaitingMessageModel,
+					...Array.from({ length: 300 }, (_, n) => ({
+						_id: `import_${n}`,
+						kind: 'media_job',
+						recordId: `med_${n}`,
+						about: { type: 'reprocess', reason: 'primary' },
+						heldUntil: new Date(),
+						stops: 0,
+						...(n < 2 ? { stuck: { at: new Date(), reason: 'away' } } : {}),
+					})),
+				);
+				const { executionStats } = (await WaitingMessageModel.find({ 'stuck.at': { $exists: true } }).explain(
+					'executionStats',
+				)) as unknown as { executionStats: { totalDocsExamined: number } };
+				expect(executionStats.totalDocsExamined).toBe(2);
+				expect((await messages.stuckWork('media_job', 5)).map(({ records }) => records)).toEqual([2]);
+			});
+
 			it('leaves the row of a later request as it is', async () => {
 				await keep(work('two'), forGood);
 				const was = await row();

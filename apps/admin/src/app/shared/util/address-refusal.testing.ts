@@ -9,7 +9,7 @@ export const refusedAt = (...boxes: [path: string, code: string, params?: object
 				path: path.split('.'),
 				code,
 				message: 'In English',
-				...(params ? { params } : {}),
+				params,
 			})),
 		},
 	},

@@ -359,6 +359,14 @@ describe('AdminUsersService', () => {
 			expect(o.actions()).toEqual(['admin.user.staff_id.give']);
 		});
 
+		it('writes nothing for a one-word name sent as it stands', async () => {
+			const o = office();
+			o.hire('asha', 'r_packer', { displayName: 'Asha', firstName: 'Asha', staffId: 'asha1234' });
+			const name = { firstName: 'Asha', surname: '' };
+			await o.users.save('boss', 'asha', { expectedUpdatedAt: AT, name }, null);
+			expect([o.rows, o.people.get('asha')?.updatedAt]).toEqual([[], AT]);
+		});
+
 		it('writes no row for an ID another request gave first, and none for names in no English letter', async () => {
 			const o = office();
 			o.adminUsersRepo.setStaffId.mockResolvedValueOnce(false);

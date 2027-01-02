@@ -246,6 +246,8 @@ export const COPIED_VALUES: Readonly<Record<string, CopiedValue>> = {
 	),
 	'stockCounts.posting': sameStep('stockAdjustments.number', `${API}/purchasing/stock-counts.service.ts`),
 	'stockCounts.reversal': sameStep('stockAdjustments.number', `${API}/purchasing/stock-count-undo.service.ts`),
+	'stockCounts.uncountedGiven': asIssued('adminUsers.displayName', `${API}/purchasing/stock-counts.service.ts`),
+	'stockCounts.yearEnd': asIssued('adminUsers.displayName', `${API}/purchasing/stock-counts.service.ts`),
 	'stockCounts.zeroLinesConfirmed': asIssued('adminUsers.displayName', `${API}/purchasing/stock-counts.service.ts`),
 	stockHolds: asIssued('products.title, productVariants.sku', `${API}/admin-orders/piece-holds.ts`),
 	stockTransfers: asIssued('locations, products, orders', `${API}/transfers/transfers.service.ts`),

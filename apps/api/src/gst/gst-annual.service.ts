@@ -1,5 +1,13 @@
 import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
-import type { GstAnnual, GstAnnualNoteWrite, GstAnnualQuery, GstReturnDraft, GstYears } from '@saha-textile/contracts';
+import type {
+	GstAnnual,
+	GstAnnualNoteWrite,
+	GstAnnualQuery,
+	GstRegistration,
+	GstReturnDraft,
+	GstReturnFiling,
+	GstYears,
+} from '@saha-textile/contracts';
 import {
 	GSTR1_EXPORT_TABLES,
 	GSTR1_SUPPLY_TABLES,
@@ -7,6 +15,7 @@ import {
 	addDays,
 	annualRows,
 	coveredMonths,
+	filingHeldBy,
 	fyMonths,
 	gstPeriodProblem,
 	gstYearOf,
@@ -103,7 +112,7 @@ export class GstAnnualService {
 		return { registration, months };
 	}
 
-	async view(query: GstAnnualQuery): Promise<GstAnnual> {
+	async view(query: GstAnnualQuery, now = new Date()): Promise<GstAnnual> {
 		const { registration, months } = await this.asked(query);
 		const from = `${months[0]}-01`;
 		const to = monthEnd(months[11] as string);
@@ -115,13 +124,9 @@ export class GstAnnualService {
 			this.inputs.reversedFor(registration.id, from, to),
 			this.returns.gstr1Between(registration, from, to, months[11] as string, undefined, 'day'),
 		]);
+		const own = filings.filter((f) => f.gstRegistrationId === registration.id);
 		const filed = (draft: GstReturnDraft) =>
-			filings.some(
-				(f) =>
-					f.gstRegistrationId === registration.id &&
-					f.returnType === draft.returnType &&
-					f.month === draft.month,
-			);
+			own.some((f) => f.returnType === draft.returnType && f.month === draft.month);
 		const ofYear = drafts.filter((d) => months.includes(d.month) && filed(d));
 		const gstr1 = ofYear.filter((d) => d.returnType === 'GSTR-1');
 		const gstr3b = ofYear.filter((d) => d.returnType === 'GSTR-3B');
@@ -176,7 +181,30 @@ export class GstAnnualService {
 			year: query.year,
 			rows: rows.map((row) => ({ ...row, note: saved?.notes[row.table] ?? '' })),
 			months: monthChecks,
+			filing: this.filingOf(registration, months, own, istDay(now)),
 			version: saved?.version ?? 0,
+		};
+	}
+
+	/** SB-16: the year's GSTR-9 as marked filed, and whether it can be marked, or taken back, today. */
+	private filingOf(
+		registration: GstRegistration,
+		months: readonly string[],
+		own: readonly GstReturnFiling[],
+		today: string,
+	): GstAnnual['filing'] {
+		const month = months[11] as string;
+		const filing = own.find((f) => f.returnType === 'GSTR-9' && f.month === month);
+		return {
+			month,
+			arn: filing?.arn ?? null,
+			filedOn: filing?.filedOn ?? null,
+			// Only a regular GSTIN files it: one that was composition all year files the yearly GSTR-4 instead.
+			canMark:
+				!filing &&
+				today > monthEnd(month) &&
+				months.some((one) => termsOn(registration, monthEnd(one))?.kind === 'regular'),
+			canTakeBack: !!filing && !filingHeldBy(filing, own),
 		};
 	}
 

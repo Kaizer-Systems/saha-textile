@@ -85,9 +85,15 @@ export class YearEndStockService {
 	 * days away, whether within the distance, and whether that year is closed. Null when that year ended before the
 	 * books start.
 	 */
-	async nearestYearEnd(
-		day: string,
-	): Promise<{ year: string; yearEnd: string; days: number; within: boolean; closed: boolean } | null> {
+	async nearestYearEnd(day: string): Promise<{
+		year: string;
+		yearEnd: string;
+		/** The year after it, by name. */
+		newYear: string;
+		days: number;
+		within: boolean;
+		closed: boolean;
+	} | null> {
 		const profile = await this.company.getProfile();
 		const start = profile?.financialYearStartMonth ?? YEAR_START_DEFAULT;
 		const own = financialYearOfDay(day, start);
@@ -99,6 +105,7 @@ export class YearEndStockService {
 		return {
 			year: year.label,
 			yearEnd: year.to,
+			newYear: financialYearOfDay(addDays(year.to, 1), start).label,
 			days,
 			within: days === 0 || (rollDays !== null && Math.abs(days) <= rollDays),
 			closed: !!(await this.years.get(year.label))?.closedAt,

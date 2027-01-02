@@ -683,7 +683,11 @@ export const GstReturnFiling = z.object({
 	gstin: z.string(),
 	returnType: GstReturnType,
 	month: YearMonth,
-	arn: GstArn,
+	/**
+	 * As kept. Its shape is asked where it is typed (`GstReturnFilingWrite`): a return kept with a wrong one still shuts
+	 * its months, and never keeps the other returns from being read. The GST returns page names it (`wrongArns`).
+	 */
+	arn: z.string(),
 	filedOn: SavedDate,
 	acknowledgement: VoucherAttachment.nullable().default(null),
 	by: Id.nullable().default(null),
@@ -701,9 +705,8 @@ export const GstReturnFilingWrite = GstReturnFiling.pick({
 	gstRegistrationId: true,
 	returnType: true,
 	month: true,
-	arn: true,
 	acknowledgement: true,
-}).extend({ filedOn: IsoDate });
+}).extend({ arn: GstArn, filedOn: IsoDate });
 export type GstReturnFilingWrite = z.infer<typeof GstReturnFilingWrite>;
 
 /**

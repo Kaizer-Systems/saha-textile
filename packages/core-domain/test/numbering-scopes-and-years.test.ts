@@ -1,9 +1,4 @@
-import {
-	DEFAULT_DOCUMENT_NUMBERING,
-	type DocumentNumberingSettings,
-	type OrderNumberFormat,
-	type SeriesFormat,
-} from '@saha-textile/contracts';
+import type { DocumentNumberingSettings, OrderNumberFormat, SeriesFormat } from '@saha-textile/contracts';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -59,7 +54,9 @@ describe('a paper’s day', () => {
 });
 
 describe('the counters of the papers that go out of the house', () => {
-	const { series } = DEFAULT_DOCUMENT_NUMBERING;
+	const series = Object.fromEntries(
+		HANDED_SERIES.map((type) => [type, format]),
+	) as DocumentNumberingSettings['series'];
 	const named = (of: string, registrations: string[] = [], formats = series) =>
 		handedCounters(formats, registrations, '2026-11-20', { ...years, booksStartMonth: 4 })
 			.filter((key) => key.series === of)

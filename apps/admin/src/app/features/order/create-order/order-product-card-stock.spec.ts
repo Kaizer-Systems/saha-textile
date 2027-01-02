@@ -148,7 +148,9 @@ describe('placeWords (§8)', () => {
 			'ord_card_here(0) · ord_card_elsewhere(36) · ord_card_on_the_way(2)',
 		);
 		expect(placeWords(card({ stock: null, elsewhere: 0, onTheWay: 0 }), true, t)).toBe('ord_card_here(0)');
-		expect(placeWords(card({ stock: 25, soldBy: 'metre', elsewhere: 0 }), true, t)).toBe('ord_card_here(2.5 m)');
+		expect(placeWords(card({ stock: 25, soldBy: 'metre', elsewhere: 0 }), true, t)).toBe(
+			'ord_card_here(unit_metres(2.5))',
+		);
 	});
 
 	it('says an online card’s stock and where it ships from, or the plain words when none is online', () => {
@@ -662,7 +664,7 @@ describe('Stock in every location (§8)', () => {
 		expect(metres.page.shown(row)).toBe('1.3');
 		metres.page.step(row, 1);
 		expect(metres.page.ask()['bar']).toBe(23);
-		expect(metres.page.text(25)).toBe('2.5 m');
+		expect(metres.page.text(25)).toBe('unit_metres(2.5)');
 		const none = metres.page.rows()[4];
 		if (!none) throw new Error('row');
 		expect(metres.page.shown(none)).toBe('0');

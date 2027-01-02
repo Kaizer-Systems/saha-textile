@@ -105,7 +105,7 @@ export class TransferBackPopup {
 	}
 
 	text(quantity: number, soldBy: 'piece' | 'metre'): string {
-		return quantityText(quantity, soldBy);
+		return quantityText(quantity, soldBy, (key, params) => this.transloco.translate(key, params));
 	}
 
 	rupees(amount: number | null): string {

@@ -11,6 +11,7 @@ import { QueryClient, provideTanStackQuery } from '@tanstack/angular-query-exper
 import { of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { shippedWords } from '@core/accounts/shipped-words.testing';
 import { runtimeConfig } from '@core/config/runtime-config';
 import { DateRulesGateway } from '@core/date-rules/date-rules.gateway';
 import { dayLimits, pickDay } from '@core/date-rules/day-limits.testing';
@@ -74,7 +75,7 @@ function mount<T>(
 		imports: [
 			component,
 			TranslocoTestingModule.forRoot({
-				langs: { en: {} },
+				langs: { en: shippedWords('en', /^unit_metres$/) },
 				translocoConfig: { availableLangs: ['en'], defaultLang: 'en' },
 				preloadLangs: true,
 			}),
@@ -1029,7 +1030,16 @@ describe('the transfers gateway, words and routes', () => {
 
 	it('keeps the chips equal to the contract’s, words quantities, and lazy-loads every page', async () => {
 		expect([...TRANSFER_CHIPS]).toEqual([...CONTRACT_CHIPS]);
-		expect([quantityText(25, 'metre'), quantityText(3, 'piece')]).toEqual(['2.5 m', '3']);
+		const inWords = (lang: 'en' | 'bn') => {
+			const t = (key: string, params: object) =>
+				String(shippedWords(lang, /^unit_metres$/)[key]).replace(
+					'{{value}}',
+					(params as { value: string }).value,
+				);
+			return [quantityText(25, 'metre', t), quantityText(123_450, 'metre', t), quantityText(3, 'piece', t)];
+		};
+		expect(inWords('en')).toEqual(['2.5 m', '12,345 m', '3']);
+		expect(inWords('bn')).toEqual(['2.5 মি.', '12,345 মি.', '3']);
 		const pages = await Promise.all(transferRoutes.map((route) => route.loadComponent()));
 		expect(pages).toHaveLength(3);
 	});

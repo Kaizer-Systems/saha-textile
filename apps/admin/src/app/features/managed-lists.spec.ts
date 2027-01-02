@@ -532,7 +532,8 @@ describe('Product list', () => {
 			status_switch: '1',
 			status_label: 'product_state_live',
 		});
-		expect(page.tableConfig().data![0]?.stock).toContain('in stock');
+		// The stock pill names the list's own word, so it follows the admin's language.
+		expect(page.tableConfig().data![0]?.stock).toBe('<div class="status-in_stock"><span>in_stock</span></div>');
 		// Q4 = A: a product never live reads "Not live yet"; your draft of changes shows as a chip.
 		expect(page.tableConfig().data![1]).toMatchObject({
 			product_thumbnail: null,
@@ -540,7 +541,9 @@ describe('Product list', () => {
 			status_label: 'product_state_not_live_yet',
 		});
 		expect(page.tableConfig().data![1]?.name).toContain('product_draft_of_changes');
-		expect(page.tableConfig().data![1]?.stock).toContain('out of stock');
+		expect(page.tableConfig().data![1]?.stock).toBe(
+			'<div class="status-out_of_stock"><span>out_of_stock</span></div>',
+		);
 		// Q3 = B: no Approve or Store column.
 		expect(page.tableConfig().columns?.map((column) => column.dataField)).not.toContain('store_name');
 		expect(page.tableConfig().columns?.map((column) => column.dataField)).not.toContain('is_approved');

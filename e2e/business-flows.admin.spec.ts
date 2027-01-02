@@ -251,8 +251,10 @@ test.describe('The whole business, end to end', () => {
 			notes: '',
 			active: true,
 		});
-		// §1 (7 Dec 2026): Deliver to is one of the business's locations that hold stock.
-		const [place] = await api.ok<Array<{ id: string; isDefault: boolean }>>('GET', '/admin/purchases/places');
+		// §1 (7 Dec 2026): Deliver to is one of the business's locations that hold stock. The pieces go to the one the
+		// website sells from: another spec's place may come first in the list, and its stock is for no online order.
+		const places = await api.ok<Array<{ id: string; isDefault: boolean }>>('GET', '/admin/purchases/places');
+		const place = places.find((row) => row.isDefault);
 		const order = await api.ok('POST', '/admin/purchase-orders', {
 			supplierId: supplier.id,
 			expectedBy: today,

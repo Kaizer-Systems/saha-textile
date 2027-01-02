@@ -44,8 +44,8 @@ describe.skipIf(!canRun() || process.env.RUN_REDIS_IT !== '1')(
 		let app: NestFastifyApplication;
 		let redis: Awaited<ReturnType<typeof redisGate>>;
 		let worker: ReturnType<typeof startMediaWorker> | null = null;
-		/** What the image worker did, by photo. */
-		let done: Array<[string, DropCutOutcome | ProcessOutcome['status']]>;
+		/** What the image worker did, by photo; `nothing` when a photo was asked for again and had its sizes. */
+		let done: Array<[string, DropCutOutcome | ProcessOutcome['status'] | 'nothing']>;
 		const photos = new MongoMediaAssetRepository();
 		const queue = { enqueue: async () => undefined };
 
@@ -114,8 +114,9 @@ describe.skipIf(!canRun() || process.env.RUN_REDIS_IT !== '1')(
 				}),
 				OWNER_ID,
 			);
-		const colour = (swatchAssetId: string) =>
+		const colour = (swatchAssetId: string, read: string | null) =>
 			AdminAttributeWrite.parse({
+				expectedUpdatedAt: read,
 				code: 'color',
 				label: { en: 'Colour' },
 				terms: [{ code: 'red', slug: 'red', label: { en: 'Red' }, swatchAssetId }],
@@ -150,7 +151,8 @@ describe.skipIf(!canRun() || process.env.RUN_REDIS_IT !== '1')(
 					{
 						reprocess: async ({ assetId }: { assetId: string }) => {
 							const outcome = await processMainPhoto(photoWorker(photos, queue), { assetId });
-							done.push([assetId, outcome.status]);
+							const nothing = outcome.status === 'ready' && !outcome.rendered;
+							done.push([assetId, nothing ? 'nothing' : outcome.status]);
 							return outcome;
 						},
 						'drop-cut': async ({ assetId }: { assetId: string }) => {
@@ -212,7 +214,10 @@ describe.skipIf(!canRun() || process.env.RUN_REDIS_IT !== '1')(
 			await untilHandedOver();
 			startWorker();
 			await workerIsIdle();
-			expect(doneWith(id)).toEqual(['ready']);
+			// What was refused while Redis was away may still arrive once it is back: that makes nothing more.
+			const [first, ...later] = doneWith(id);
+			expect(first).toBe('ready');
+			expect(later.filter((outcome) => outcome !== 'nothing')).toEqual([]);
 			expect(await photos.findById(id)).toMatchObject({ servesAsPrimary: true });
 			expect(await rolesOf(id)).toContain('share');
 
@@ -220,7 +225,7 @@ describe.skipIf(!canRun() || process.env.RUN_REDIS_IT !== '1')(
 			await save(102);
 			expect(await waits()).toEqual([]);
 			await workerIsIdle();
-			expect(doneWith(id)).toEqual(['ready']);
+			expect(doneWith(id).filter((outcome) => outcome !== 'nothing')).toEqual(['ready']);
 		});
 
 		it('asks once for a photo that two people save at the same moment', async () => {
@@ -261,9 +266,9 @@ describe.skipIf(!canRun() || process.env.RUN_REDIS_IT !== '1')(
 		it('deletes a swatch cut that a value replaced meanwhile, and a second request for it finds it gone', async () => {
 			const cutFrom = { assetId: await photo(), region: { x: 0, y: 0, width: 0.1, height: 0.1 } };
 			const [old, next] = [await photo({ cutFrom }), await photo({ cutFrom })];
-			await service(app, TaxonomyService).saveAttribute(colour(old), OWNER_ID);
+			const { updatedAt } = await service(app, TaxonomyService).saveAttribute(colour(old, null), OWNER_ID);
 			await redis.shut();
-			await service(app, TaxonomyService).saveAttribute(colour(next), OWNER_ID);
+			await service(app, TaxonomyService).saveAttribute(colour(next, updatedAt as string), OWNER_ID);
 			expect(await waits()).toEqual([`media_job:drop-cut:${old}`]);
 			const rows = await WaitingMessageModel.find({}).lean().exec();
 			await redis.openAgain();

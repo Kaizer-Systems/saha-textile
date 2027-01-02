@@ -455,8 +455,7 @@ export class PurchaseOrdersService {
 			updatedAt: now,
 			updatedBy: actor,
 		};
-		const version = await this.support.guardStale(() => this.orders.save(next, order.version));
-		await this.support.record({
+		const version = await this.support.savedWithLine((context) => this.orders.save(next, order.version, context), {
 			actor,
 			action: 'purchase.order.close_short',
 			entityType: 'purchase_order',
@@ -488,8 +487,7 @@ export class PurchaseOrdersService {
 			updatedAt: now,
 			updatedBy: actor,
 		};
-		const version = await this.support.guardStale(() => this.orders.save(next, order.version));
-		await this.support.record({
+		const version = await this.support.savedWithLine((context) => this.orders.save(next, order.version, context), {
 			actor,
 			action: 'purchase.order.cancel',
 			entityType: 'purchase_order',

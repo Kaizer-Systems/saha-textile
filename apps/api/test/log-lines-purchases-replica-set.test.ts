@@ -3,6 +3,7 @@ import { AuditLogModel, MongoSupplierRepository, SupplierModel } from '@saha-tex
 import {
 	PurchaseEntryWrite,
 	PurchaseGoodsCheck,
+	PurchaseOrderSend,
 	PurchaseOrderWrite,
 	ShopDetailsWrite,
 	StockCountStart,
@@ -10,6 +11,7 @@ import {
 } from '@saha-textile/contracts';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
 import { PurchaseEntriesService } from '../src/purchasing/purchase-entries.service';
 import { PurchaseOrdersService } from '../src/purchasing/purchase-orders.service';
 import { ShopDetailsService } from '../src/purchasing/shop-details.service';
@@ -23,7 +25,8 @@ import { TwoAccounts } from './accuracy/two-accounts';
 
 /**
  * A purchase draft, a purchase order, a stock count, a supplier and the shop's own details are saved together with their
- * line in the edit log, on the whole API and the replica set (`oneWithItsLine`): the bill register's keys and the paper's number go with them.
+ * line in the edit log, on the whole API and the replica set (`oneWithItsLine`): the bill register's keys and the paper's
+ * number go with them. An order closed or cancelled is saved the same way.
  *
  *   MONGODB_URI=... MONGODB_DB_NAME=saha_textile_log_lines_purchases_test RUN_DB_IT=1 pnpm --filter @saha-textile/api exec vitest run test/log-lines-purchases-replica-set.test.ts
  */
@@ -129,6 +132,46 @@ describe.skipIf(!canRun())('a purchases step and its line in the edit log', { ti
 			entityId: done.id,
 			metadata: { text: expect.stringContaining(` made purchase order ${done.number} for `) },
 		});
+	});
+
+	it('an order closed short and another cancelled, by two at once too', async () => {
+		const orders = service(app, PurchaseOrdersService);
+		const sent = async () => {
+			const write = PurchaseOrderWrite.parse({
+				supplierId,
+				expectedBy: '2026-12-01',
+				deliverToLocationId: shop.storeId,
+				lines: [{ variantId: CATALOGUE.tant.variantId, quantity: 6, agreedPriceINR: 100, gstRatePct: 5 }],
+			});
+			const { id } = await orders.create(write, OWNER_ID, owner);
+			return orders.send(id, PurchaseOrderSend.parse({ via: 'pdf' }), OWNER_ID);
+		};
+		const short = await sent();
+		const closed = await oneWithItsLine('purchase.order.close_short', () =>
+			orders.closeShort(short.id, 'Nothing more will come', OWNER_ID),
+		);
+		expect(closed.done).toMatchObject({ status: 'closed_short', version: short.version + 1 });
+		expect(closed.line).toMatchObject({
+			entityId: short.id,
+			metadata: {
+				text: expect.stringContaining(` closed ${short.number} with 6 short: "Nothing more will come"`),
+			},
+		});
+		const wrong = await sent();
+		const gone = await oneWithItsLine('purchase.order.cancel', () =>
+			orders.cancel(wrong.id, 'Ordered by mistake', OWNER_ID),
+		);
+		expect(gone.done).toMatchObject({ status: 'cancelled', version: wrong.version + 1 });
+		expect(gone.line).toMatchObject({
+			entityId: wrong.id,
+			metadata: { text: expect.stringContaining(` cancelled ${wrong.number}: "Ordered by mistake"`) },
+		});
+		// Pressed by two people at once: one of them cancels it, and there is one line.
+		const twice = await sent();
+		const lines = () => AuditLogModel.countDocuments({ action: 'purchase.order.cancel', entityId: twice.id });
+		const runs = await raceAtOnce(2, () => orders.cancel(twice.id, 'Ordered by mistake', OWNER_ID));
+		expect(runs.filter((run) => run.ok)).toHaveLength(1);
+		expect(await lines()).toBe(1);
 	});
 
 	it('a stock count with its number', async () => {

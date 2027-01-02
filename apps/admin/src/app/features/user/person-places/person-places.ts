@@ -9,6 +9,7 @@ import { LOCATION_KEYS, LocationsGateway } from '@core/locations/locations.gatew
 import { AuthStore } from '@core/state/auth.store';
 import { unreadOf } from '@core/state/opened-record';
 import { ReadFailed } from '@shared/ui/read-failed/read-failed';
+import { MadeFrom } from '@shared/util/made-from';
 
 import type { SignedInGiver } from '@core/admin-users/giver';
 import type { AdminUserLocationsWrite } from '@saha-textile/contracts';
@@ -86,6 +87,8 @@ export class PersonPlaces {
 	readonly looksAt = signal<string[]>([]);
 	readonly homeLocationId = signal<string | null>(null);
 	readonly everyPlace = signal<EveryPlaceAnswer>('none');
+	/** The person's locations the marks were filled from: the save names that copy. */
+	private readonly madeFrom = new MadeFrom<PlacesDraft>();
 
 	/** The active locations the giver's list holds, in its order. */
 	readonly active = computed(() => (this.locations.data() ?? []).filter((l) => l.active));
@@ -141,14 +144,28 @@ export class PersonPlaces {
 	constructor() {
 		effect(() => {
 			const b = this.before();
+			const values = { ...b, homeLocationId: b.homeLocationId ?? b.worksAt[0] ?? null };
+			const record = { id: this.userId(), updatedAt: this.saved.data()?.updatedAt };
 			untracked(() => {
-				this.worksAt.set([...b.worksAt]);
-				this.looksAt.set([...b.looksAt]);
-				this.homeLocationId.set(b.homeLocationId ?? b.worksAt[0] ?? null);
-				this.everyPlace.set(b.everyPlace);
+				// Read again with something marked and not saved: the marks stay, and the save names the copy they came from.
+				if (!this.madeFrom.fillsWith(record, values, this.shown())) return;
+				this.worksAt.set([...values.worksAt]);
+				this.looksAt.set([...values.looksAt]);
+				this.homeLocationId.set(values.homeLocationId);
+				this.everyPlace.set(values.everyPlace);
 			});
 		});
 		effect(() => this.changed.emit(this.draft()));
+	}
+
+	/** The marks as they stand, a look-only mark covered by "looks at every location" included. */
+	private shown(): PlacesDraft {
+		return {
+			worksAt: this.worksAt(),
+			looksAt: this.looksAt(),
+			homeLocationId: this.homeLocationId(),
+			everyPlace: this.everyPlace(),
+		};
 	}
 
 	markOf(id: string): PlaceMark {
@@ -218,7 +235,12 @@ export class PersonPlaces {
 	 */
 	async save(): Promise<boolean> {
 		if (!this.canEdit() || !this.userId() || !this.dirty()) return false;
-		await firstValueFrom(this.gateway.saveAdminUserLocations(this.userId(), this.write()));
+		const sent = this.shown();
+		const { expectedUpdatedAt } = this.madeFrom;
+		const now = await firstValueFrom(
+			this.gateway.saveAdminUserLocations(this.userId(), { ...this.write(), expectedUpdatedAt }),
+		);
+		this.madeFrom.saved({ id: this.userId(), updatedAt: now.updatedAt }, sent);
 		await this.queryClient.invalidateQueries({ queryKey: ['locations'] });
 		return true;
 	}

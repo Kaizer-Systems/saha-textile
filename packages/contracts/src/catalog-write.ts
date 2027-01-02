@@ -517,5 +517,11 @@ export const CategoryUseKind = z.enum([
 ]);
 export type CategoryUseKind = z.infer<typeof CategoryUseKind>;
 
-export const AdminAttributeWrite = AttributeDefinition.omit({ createdAt: true, updatedAt: true, id: true });
+/**
+ * An attribute as its form saves it, found by its code. `expectedUpdatedAt` is the `updatedAt` of the attribute the form
+ * was filled from, null for a new one: refused when somebody saved it since, and when a new one's code is in use.
+ */
+export const AdminAttributeWrite = AttributeDefinition.omit({ createdAt: true, updatedAt: true, id: true }).extend({
+	expectedUpdatedAt: IsoDateTime.nullable(),
+});
 export type AdminAttributeWrite = z.infer<typeof AdminAttributeWrite>;

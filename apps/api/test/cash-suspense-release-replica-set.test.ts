@@ -29,7 +29,7 @@ describe.skipIf(!canRun())('unexplained cash let go to other income', () => {
 		const { storeId } = await oneStore(app, '2026-04-01');
 		cash().onModuleInit();
 		const { settings } = await cash().settingsView();
-		const { denominations, rules } = settings;
+		const { denominations, rules, updatedAt: expectedUpdatedAt } = settings;
 		const boxes = ['Till one', 'Till two'].map((name) => ({
 			name,
 			locationId: storeId,
@@ -38,7 +38,8 @@ describe.skipIf(!canRun())('unexplained cash let go to other income', () => {
 			countedBy: 'cashier',
 			reviewedBy: 'location_manager',
 		}));
-		await cash().saveSettings(CashSettingsWrite.parse({ boxes, denominations, rules }), OWNER_ID);
+		const write = CashSettingsWrite.parse({ boxes, denominations, rules, expectedUpdatedAt });
+		await cash().saveSettings(write, OWNER_ID);
 	}, 180_000);
 	/** Each case has a month of its own: the excess is found on its first day, and its days are up a good month later. */
 	beforeEach(async () => {

@@ -4,8 +4,8 @@ import {
 	AdminSearchTermListQuery,
 	SearchTermStatusWrite,
 	SearchTermWrite,
-	StorefrontSearchSettings,
-	StorefrontShareSettings,
+	type StorefrontSettingsView,
+	StorefrontSettingsWrite,
 } from '@saha-textile/contracts';
 
 import { Principal } from '../auth/ownership';
@@ -13,7 +13,7 @@ import { Audience, RequirePermissions, type AuthenticatedPrincipal } from '../au
 import { ZodValidationPipe } from '../common/zod-validation.pipe';
 import { API_TAGS } from '../openapi-tags';
 import { SearchTermsService } from './search-terms.service';
-import { ShareSettingsService } from './share-settings.service';
+import { StorefrontSettingsService } from './storefront-settings.service';
 import { NotPlaceBound } from '../locations/place.decorator';
 
 const actor = (principal: AuthenticatedPrincipal | undefined) => principal?.userId ?? null;
@@ -85,55 +85,33 @@ export class AdminSearchTermsController {
 	}
 }
 
-/** Store front › Storefront settings. One route per group; Search is the first. */
+/** Store Front › Storefront settings: its tabs are read together and saved in one. */
 @ApiTags(API_TAGS.settings)
 @Audience('admin')
 @NotPlaceBound('shop front settings are one for the whole company')
 @Controller('admin/storefront-settings')
 export class AdminStorefrontSettingsController {
-	constructor(
-		private readonly terms: SearchTermsService,
-		private readonly share: ShareSettingsService,
-	) {}
+	constructor(private readonly settings: StorefrontSettingsService) {}
 
-	@Get('search')
+	@Get()
 	@Header('Cache-Control', 'no-store')
 	@RequirePermissions('theme_option.index')
-	@ApiOperation({ operationId: 'getStorefrontSearchSettings', summary: 'Which categories show first in search' })
-	search() {
-		return this.terms.getSearchSettings();
+	@ApiOperation({ operationId: 'getStorefrontSettings', summary: 'The Search, YouTube and Sharing tabs' })
+	view(): Promise<StorefrontSettingsView> {
+		return this.settings.view();
 	}
 
-	@Put('search')
+	@Put()
 	@HttpCode(200)
 	@RequirePermissions('theme_option.edit')
 	@ApiOperation({
-		operationId: 'saveStorefrontSearchSettings',
-		summary: 'Save Search; the shop is re-indexed in the background',
+		operationId: 'saveStorefrontSettings',
+		summary: 'Save the three tabs in one; a new Show first list re-indexes the shop in the background',
 	})
-	saveSearch(
-		@Body(new ZodValidationPipe(StorefrontSearchSettings)) body: StorefrontSearchSettings,
+	save(
+		@Body(new ZodValidationPipe(StorefrontSettingsWrite)) body: StorefrontSettingsWrite,
 		@Principal() principal: AuthenticatedPrincipal | undefined,
-	) {
-		return this.terms.saveSearchSettings(body, actor(principal));
-	}
-
-	@Get('share')
-	@Header('Cache-Control', 'no-store')
-	@RequirePermissions('theme_option.index')
-	@ApiOperation({ operationId: 'getStorefrontShareSettings', summary: "The share menu's shop-wide choices" })
-	sharing() {
-		return this.share.get();
-	}
-
-	@Put('share')
-	@HttpCode(200)
-	@RequirePermissions('theme_option.edit')
-	@ApiOperation({ operationId: 'saveStorefrontShareSettings', summary: 'Save Sharing' })
-	saveSharing(
-		@Body(new ZodValidationPipe(StorefrontShareSettings)) body: StorefrontShareSettings,
-		@Principal() principal: AuthenticatedPrincipal | undefined,
-	) {
-		return this.share.save(body, actor(principal));
+	): Promise<StorefrontSettingsView> {
+		return this.settings.save(body, actor(principal));
 	}
 }

@@ -11,6 +11,7 @@ import {
 import {
 	GST_FIGURES_NEEDED,
 	type GstRegistration,
+	GstArn,
 	GstCalendar,
 	GstCalendarQuery,
 	GstCalendarRow,
@@ -974,6 +975,10 @@ export class GstReturnsService {
 			gstin: registration.gstin,
 			rows: query.chip === 'all' ? rows : query.chip === 'filed' ? filedRows : dueRows,
 			counts: { due: dueRows.length, filed: filedRows.length, all: rows.length },
+			// SA-28: whichever returns are shown, one kept with an ARN the portal never gives is named, not left to be found.
+			wrongArns: filings
+				.filter((f) => f.gstRegistrationId === registration.id && !GstArn.safeParse(f.arn).success)
+				.map(({ returnType, month, arn }) => ({ returnType, month, arn })),
 		};
 	}
 }

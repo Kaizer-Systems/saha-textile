@@ -50,6 +50,7 @@
 			"POST /admin/reviews/:reviewId/moderation"
 		],
 		"named": [
+			"PUT /admin/accounts/banks/location/:locationId",
 			"POST /admin/users/:userId/roles",
 			"POST /admin/users/:userId/extras",
 			"POST /admin/catalog/products/bulk/tags",
@@ -92,7 +93,6 @@
 		"both": [
 			"POST /admin/catalog/tags/:id",
 			"POST /admin/search-terms/:id",
-			"PUT /admin/settings/date-rules",
 			"POST /admin/payments/routing",
 			"PUT /admin/accounts/gov-corrections/:id",
 			"PUT /admin/insights/charts/:id",
@@ -111,35 +111,13 @@
 		]
 	},
 	"toDo": {
-		"people, money and settings": [
-			"PUT /admin/locations/users/:userId",
-			"PUT /admin/cash/settings",
-			"PUT /admin/company/registrations/:id",
-			"PUT /admin/edocs/keys",
-			"PUT /admin/accounts/banks/location/:locationId",
-			"PUT /admin/accounts/banks/matching-rules",
-			"PUT /admin/accounts/banks/layouts",
-			"PUT /admin/commission/exceptions/:id",
-			"POST /admin/shipping/exceptions/:id",
-			"PUT /admin/gift-cards/settings",
-			"PUT /admin/settings/brand",
-			"PUT /admin/storefront-settings/search",
-			"PUT /admin/storefront-settings/share",
-			"PUT /admin/youtube/settings"
-		],
 		"taken as the newest without its copy": [
-			"PUT /admin/accounts/chart/ledgers/:id",
-			"PUT /admin/locations/:id",
-			"PUT /admin/purchase-orders/:id",
-			"PUT /admin/purchase-returns/:id",
 			"PUT /admin/purchases/entries/:id",
-			"POST /admin/purchases/entries/:id/goods-check",
-			"PUT /admin/inbox/:mailboxId/drafts/:draftId"
+			"POST /admin/purchases/entries/:id/goods-check"
 		],
 		"suppliers and business accounts": [
 			"PUT /admin/suppliers/:id",
-			"PUT /admin/businesses/:id/addresses/:addressId",
-			"POST /admin/businesses/:id/set-off-setting"
+			"PUT /admin/businesses/:id/addresses/:addressId"
 		],
 		"products and sets, with the new way of adding products": [
 			"POST /admin/catalog/products/:idOrSlug",
@@ -148,14 +126,6 @@
 			"PUT /admin/catalog/products/:idOrSlug/bundle/details",
 			"PUT /admin/catalog/bundle-price-methods/:id",
 			"POST /admin/catalog/product-drafts/:id"
-		],
-		"pay, attendance and the year's end": [
-			"PUT /admin/attendance/days/:employeeId/:day",
-			"PUT /admin/payroll/increment-plans",
-			"PUT /admin/payroll/runs/:month/rows/:employeeId/edits",
-			"PUT /admin/accounts/money-landing",
-			"POST /admin/accounts/gst/opening",
-			"POST /admin/accounts/year-close/:year/confirm"
 		]
 	}
 }

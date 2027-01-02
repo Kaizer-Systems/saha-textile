@@ -40,6 +40,10 @@ export const MatchRuleWrite = z.object({
 });
 export type MatchRuleWrite = z.infer<typeof MatchRuleWrite>;
 
+/** `PUT .../matching-rules`: with the `updatedAt` of the rule it was filled from; null for a rule being added. */
+export const MatchRuleSave = MatchRuleWrite.extend({ expectedUpdatedAt: IsoDateTime.nullable() });
+export type MatchRuleSave = z.infer<typeof MatchRuleSave>;
+
 export const MatchRule = MatchRuleWrite.extend({
 	id: Id,
 	/** Rules are tried in this order; the app's own rules come first and can be turned off, not removed. */

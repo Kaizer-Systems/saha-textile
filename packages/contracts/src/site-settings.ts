@@ -292,9 +292,19 @@ export const BrandSettings = z.object({
 });
 export type BrandSettings = z.infer<typeof BrandSettings>;
 
-/** The Brand Kit as the admin reads it: the stored value, plus each loader file's CDN address for its preview. */
-export const BrandKitView = BrandSettings.extend({ loaderUrls: z.record(z.string(), z.string()).default({}) });
+/**
+ * The Brand Kit as the admin reads it: the stored value, plus each loader file's CDN address for its preview, and when it
+ * was last saved (null before the first save).
+ */
+export const BrandKitView = BrandSettings.extend({
+	loaderUrls: z.record(z.string(), z.string()).default({}),
+	updatedAt: IsoDateTime.nullable().default(null),
+});
 export type BrandKitView = z.infer<typeof BrandKitView>;
+
+/** `PUT /admin/settings/brand`: the whole kit, and the `updatedAt` of the one the form was filled from. An older one is refused. */
+export const BrandSettingsWrite = BrandSettings.extend({ expectedUpdatedAt: IsoDateTime.nullable() });
+export type BrandSettingsWrite = z.infer<typeof BrandSettingsWrite>;
 
 const BrandImage = z.object({
 	url: z.string(),
@@ -531,7 +541,7 @@ export const normalizeYouTubeVideoId = (input: string): string | null => {
 	return candidate && YOUTUBE_ID.test(candidate) ? candidate : null;
 };
 
-/** `PUT /admin/youtube/settings` — the operator-editable part of the rail. */
+/** The part of the YouTube settings that Store Front › Storefront settings edits; a field left out stays as it is. */
 export const YouTubeSettingsUpdate = z.object({
 	channelHandle: z
 		.string()
@@ -542,6 +552,21 @@ export const YouTubeSettingsUpdate = z.object({
 	railPlacements: z.array(z.string().regex(/^[a-z][a-z0-9_]*$/)).optional(),
 });
 export type YouTubeSettingsUpdate = z.infer<typeof YouTubeSettingsUpdate>;
+
+/** What the three tabs of Store Front › Storefront settings hold. */
+const StorefrontSettingsTabs = z.object({
+	search: StorefrontSearchSettings,
+	youtube: YouTubeSettingsUpdate.required(),
+	share: StorefrontShareSettings,
+});
+
+/** `GET /admin/storefront-settings`: the three tabs, and when their page was last saved (null before the first save). */
+export const StorefrontSettingsView = StorefrontSettingsTabs.extend({ updatedAt: IsoDateTime.nullable() });
+export type StorefrontSettingsView = z.infer<typeof StorefrontSettingsView>;
+
+/** `PUT /admin/storefront-settings`: one Save for the three tabs, from the page the form was filled from. */
+export const StorefrontSettingsWrite = StorefrontSettingsTabs.extend({ expectedUpdatedAt: IsoDateTime.nullable() });
+export type StorefrontSettingsWrite = z.infer<typeof StorefrontSettingsWrite>;
 
 /** `GET /storefront/youtube/rail?placement=home`. */
 export const YouTubeRailQuery = z.object({

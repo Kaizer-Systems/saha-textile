@@ -136,6 +136,12 @@ describe('a row from the go-live check', () => {
 		expect(page.what(row('setup', { check: 'messages_not_set_up' }))).toBe(en['wl_setup_messages_not_set_up']);
 	});
 
+	it('names the year whose turnover nobody has confirmed', () => {
+		expect(page.what(row('setup', { check: 'turnover_not_confirmed', year: '2025-26' }))).toBe(
+			'Turnover: confirm 2025-26’s turnover for your PAN. It decides whether you must deduct TDS this year, and whether e-invoices are needed.',
+		);
+	});
+
 	it('names who a new PF wage ceiling brings in, its day and amount in words', () => {
 		const joins = { day: '2026-09-17', cap: 25_000, count: 2, names: 'Asha Das, Rafiq Ali' };
 		expect(page.what(row('setup', { check: 'pf_must_join', ...joins }))).toBe(

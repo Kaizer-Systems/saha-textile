@@ -5,6 +5,8 @@ import type {
 	ShippingSettings,
 } from '@saha-textile/contracts';
 
+import type { TransactionContext } from './transaction-manager.port';
+
 /**
  * Shipping rule sets, their versions, where they apply, and the zone settings
  * (`shippingRuleSets`, `shippingRuleSetVersions`, `shippingExceptions`, `shippingProviderConfigs`).
@@ -35,7 +37,7 @@ export interface ShippingRuleRepository {
 	/** Writes the settings when the stored revision is `expectedRevision` (0 for none yet); false otherwise. */
 	saveSettings(settings: ShippingSettings, expectedRevision: number): Promise<boolean>;
 
-	listExceptions(): Promise<ShippingException[]>;
+	listExceptions(context?: TransactionContext): Promise<ShippingException[]>;
 	saveException(exception: ShippingException): Promise<void>;
 	deleteException(id: string): Promise<boolean>;
 

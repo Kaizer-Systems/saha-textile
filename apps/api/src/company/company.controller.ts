@@ -7,7 +7,9 @@ import {
 	BooksStartConfirm,
 	CompanyProfileSave,
 	FeatureSwitchesSave,
+	GstRegistrationUpdate,
 	GstRegistrationWrite,
+	RegistrationChecksQuery,
 	TurnoverQuery,
 	YearTurnoverWrite,
 } from '@saha-textile/contracts';
@@ -144,6 +146,17 @@ export class CompanyController {
 		return this.company.registrations();
 	}
 
+	@Get('registration-checks')
+	@Header('Cache-Control', 'no-store')
+	@RequirePermissions('setting.index')
+	@ApiOperation({
+		operationId: 'getRegistrationChecks',
+		summary: 'What a turnover sets for a GST registration on a day, by the installed limits',
+	})
+	registrationChecks(@Query(new ZodValidationPipe(RegistrationChecksQuery)) query: RegistrationChecksQuery) {
+		return this.company.registrationChecks(query);
+	}
+
 	@Post('registrations')
 	@RequirePermissions('setting.index')
 	@ApiOperation({ operationId: 'addGstRegistration', summary: 'Add a GSTIN' })
@@ -162,10 +175,12 @@ export class CompanyController {
 	})
 	saveRegistration(
 		@Param('id') id: string,
-		@Body(new ZodValidationPipe(GstRegistrationWrite)) body: GstRegistrationWrite,
+		@Body(new ZodValidationPipe(GstRegistrationUpdate)) body: GstRegistrationUpdate,
 		@Principal() principal: AuthenticatedPrincipal | undefined,
 	) {
-		return this.company.saveRegistration(id, body, canEdit(principal), () => id, actor(principal));
+		const { expectedUpdatedAt, ...write } = body;
+		const by = actor(principal);
+		return this.company.saveRegistration(id, write, canEdit(principal), () => id, by, expectedUpdatedAt);
 	}
 
 	@Get('features')

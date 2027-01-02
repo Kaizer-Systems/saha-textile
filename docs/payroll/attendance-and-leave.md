@@ -142,6 +142,7 @@ On Payroll › Attendance and leave, a click on a day opens its pop-up: **Make i
 
 - With `attendance.edit` the day changes at once, unless it is one's own. The old and new values and the reason go to the audit trail (`attendance.day.change`).
 - Otherwise the change is a request (`attendance.day.ask`). The day shows **?** until someone with `attendance.approve` answers it on the worklist or on the day.
+- The save names the `version` of the day as it was opened (null for a day not kept yet). When somebody else has saved that day since, it is refused (`attendance_day_changed`) and the pop-up keeps what was typed.
 
 A person asks for a change to one of their **own past days** from My calendar (`POST /admin/attendance/me/days/:day/ask`). The day must be before today and on their roll (`attendance_change_not_past`), in an unlocked month, with nothing already waiting on it (`attendance_already_asked`). They withdraw it while it waits (`DELETE` on the same address).
 

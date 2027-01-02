@@ -151,6 +151,10 @@ function build(
 		booksStartOn?: string | null;
 		/** The rule entries read (RS-GST and RS-YEARS by default). */
 		law?: unknown[];
+		/** More returns marked filed. */
+		filings?: unknown[];
+		/** The GSTIN's kind, regular by default. */
+		terms?: unknown[];
 	} = {},
 ) {
 	let saved = options.saved === undefined ? null : options.saved;
@@ -189,12 +193,19 @@ function build(
 		inputs as never,
 		{
 			getRegistration: async (id: string) =>
-				id === 'reg_wb' ? { id, gstin: GSTIN, stateCode: '19', terms: [{ from: '2024-07-01' }] } : null,
+				id === 'reg_wb'
+					? {
+							id,
+							gstin: GSTIN,
+							stateCode: '19',
+							terms: options.terms ?? [{ from: '2024-07-01', kind: 'regular' }],
+						}
+					: null,
 			getProfile: async () =>
 				options.booksStartOn === undefined ? null : { booksStartOn: options.booksStartOn },
 		} as never,
 		{ listForRegistration: async () => DRAFTS } as never,
-		{ list: async () => FILINGS } as never,
+		{ list: async () => [...FILINGS, ...(options.filings ?? [])] } as never,
 		notes as never,
 		selfInvoices as never,
 		{ ruleSetEntries: async () => options.law ?? [...GST_LAW.entries, ...LAW_YEARS.entries] } as never,
@@ -287,6 +298,40 @@ describe('GSTR-9 against the books (G9)', () => {
 		const unknown = build().service.view({ gstRegistrationId: 'reg_gone', year: YEAR } as never);
 		await expect(unknown).rejects.toBeInstanceOf(NotFoundException);
 		await expect(unknown).rejects.toMatchObject(refusal('gst_registration_unknown'));
+	});
+});
+
+describe('the year’s GSTR-9 marked filed (SB-16)', () => {
+	const after = new Date('2027-03-31T18:31:00.000Z');
+	const filed = (options: Parameters<typeof build>[0], now = after) =>
+		build(options)
+			.service.view(query, now)
+			.then((annual) => annual.filing);
+
+	it('can be marked from the day after the year ends, under its last month', async () => {
+		const open = { month: '2027-03', arn: null, filedOn: null, canTakeBack: false };
+		expect(await filed({}, new Date('2027-03-31T18:00:00.000Z'))).toEqual({ ...open, canMark: false });
+		expect(await filed({})).toEqual({ ...open, canMark: true });
+	});
+
+	it('is offered to a GSTIN that was a regular one in the year, never to one that was composition all through', async () => {
+		const composition = { from: '2024-07-01', kind: 'composition' };
+		expect((await filed({ terms: [composition] })).canMark).toBe(false);
+		const changed = [composition, { from: '2027-03-15', kind: 'regular' }];
+		expect((await filed({ terms: changed })).canMark).toBe(true);
+	});
+
+	it('shows its ARN and day once, and is the last of the GSTIN’s returns to be taken back', async () => {
+		const annual = { ...filing('reg_wb', 'GSTR-9', '2027-03'), filedOn: '2027-10-16' };
+		const shown = { month: '2027-03', arn: 'AA1912261234567', filedOn: '2027-10-16', canMark: false };
+		expect(await filed({ filings: [annual, filing('reg_tr', 'GSTR-9', '2028-03')] })).toEqual({
+			...shown,
+			canTakeBack: true,
+		});
+		expect(await filed({ filings: [annual, filing('reg_wb', 'GSTR-9', '2028-03')] })).toEqual({
+			...shown,
+			canTakeBack: false,
+		});
 	});
 });
 

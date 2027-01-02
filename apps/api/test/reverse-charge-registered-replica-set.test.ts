@@ -262,6 +262,7 @@ describe.skipIf(!canRun())('a supplier with a GSTIN bills a service we pay the G
 					lastPeriod: null,
 					credit: { igst: 0, cgst: 0, sgst: 0 },
 					toReclaim: { igst: 0, cgst: 0, sgst: 0 },
+					expectedUpdatedAt: null,
 				}),
 				owner,
 			);

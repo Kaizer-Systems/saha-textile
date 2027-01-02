@@ -8,12 +8,15 @@ import { firstValueFrom } from 'rxjs';
 import { refusalCode, refusalWords } from '@core/accounts/books-refusal';
 import { MONEY_LANDING_KEY, MoneyLandingGateway } from '@core/accounts/money-landing.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
+import { MadeFrom } from '@shared/util/made-from';
 
 import { bankLedgers, cashAndBankLedgers } from './cash-bank-ledgers';
 
 import type { ChartOfAccounts, Ledger, MoneyLandingWrite } from '@saha-textile/contracts';
 
-type Field = keyof MoneyLandingWrite;
+/** What the card shows, and its save sends beside the copy it was filled from. */
+type Choices = Omit<MoneyLandingWrite, 'expectedUpdatedAt'>;
+type Field = keyof Choices;
 
 /** Each choice, and which ledgers it offers: banks only, cash only, or any active ledger. */
 export const LANDING_FIELDS: readonly { field: Field; offers: 'bank' | 'cash' | 'any' }[] = [
@@ -56,8 +59,10 @@ export class MoneyLandingCard {
 	readonly shown = LANDING_FIELDS.filter(
 		(item) => item.field !== 'receivedByBank' && item.field !== 'cashOnDelivery',
 	);
-	readonly form = signal<MoneyLandingWrite | null>(null);
+	readonly form = signal<Choices | null>(null);
 	readonly busy = signal(false);
+	/** The setting the card was filled from: its save names it, so somebody else's newer one is never written over. */
+	private readonly made = new MadeFrom<Choices | null>();
 
 	readonly landing = injectQuery(() => ({
 		queryKey: MONEY_LANDING_KEY,
@@ -68,10 +73,11 @@ export class MoneyLandingCard {
 		effect(() => {
 			const data = this.landing.data();
 			if (!data) return;
-			const { updatedAt, updatedBy, ...write } = data;
-			void updatedAt;
+			const { updatedAt, updatedBy, ...choices } = data;
 			void updatedBy;
-			untracked(() => this.form.set(write));
+			untracked(() => {
+				if (this.made.fillsWith({ id: 'landing', updatedAt }, choices, this.form())) this.form.set(choices);
+			});
 		});
 	}
 
@@ -99,7 +105,10 @@ export class MoneyLandingCard {
 		if (!form) return;
 		this.busy.set(true);
 		try {
-			await firstValueFrom(this.gateway.save(form));
+			const { updatedAt } = await firstValueFrom(
+				this.gateway.save({ ...form, expectedUpdatedAt: this.made.expectedUpdatedAt }),
+			);
+			this.made.saved({ id: 'landing', updatedAt }, form);
 			await this.queryClient.invalidateQueries({ queryKey: MONEY_LANDING_KEY });
 			this.notifier.showSuccess(this.transloco.translate('ml_saved'));
 		} catch (error) {

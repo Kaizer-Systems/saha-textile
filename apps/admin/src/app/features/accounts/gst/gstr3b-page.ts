@@ -392,6 +392,8 @@ export class Gstr3bPage {
 		})),
 	);
 	private openingModal: NgbModalRef | null = null;
+	/** When the record the pop-up was filled from was made, null for none: its save goes over that one only. */
+	private openingAt: string | null = null;
 
 	/** "IGST ₹0.00 · CGST ₹7,000.00 · SGST ₹6,500.00". */
 	headsText(t: GstTaxHeads): string {
@@ -428,6 +430,7 @@ export class Gstr3bPage {
 		this.openingPeriod.set(view?.record?.lastPeriod ?? '');
 		this.openingCredit.set(asTyped(view?.record?.credit ?? view?.books));
 		this.openingReclaim.set(asTyped(view?.record?.toReclaim));
+		this.openingAt = view?.record?.at ?? null;
 		this.openingModal = this.modals.open(template, { centered: true });
 	}
 
@@ -465,6 +468,7 @@ export class Gstr3bPage {
 						lastPeriod: last ? this.openingPeriod() : null,
 						credit: last ? typedPaise(this.openingCredit()) : nil,
 						toReclaim: last ? typedPaise(this.openingReclaim()) : nil,
+						expectedUpdatedAt: this.openingAt,
 					}),
 				),
 			'gstr3b_opening_saved',

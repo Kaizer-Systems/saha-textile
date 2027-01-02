@@ -306,6 +306,10 @@ export class LocationsService {
 	 * Copied value: the ledger of a cash box is named after the box and its location, so a renamed location renames the
 	 * ledgers of its boxes in its own step, each with its line in the edit log. Papers printed before keep the name of
 	 * their day.
+	 *
+	 * Two ways on purpose: here somebody is saving the name, as on Settings › Cash boxes, so its ledgers take it, also
+	 * one that somebody had named otherwise. The timed job (`followNamesOnTheirDay`) names them while nobody is looking,
+	 * so it never goes over a name a person typed.
 	 */
 	private async nameBoxLedgers(
 		location: Location,
@@ -343,7 +347,8 @@ export class LocationsService {
 	 * Copied value, on its day: a name typed ahead holds by itself once its day has come in India, and the ledgers of the
 	 * location's cash boxes take it here, each location in one step. What is behind is read as it is now, so a round that
 	 * comes days late still finds it, a second one finds nothing, and a name taken back before its day changes nothing.
-	 * Of two rounds, or a round and a save, at one moment the second sees what the first saved (`place-name:<id>`). Says
+	 * Of two rounds, or a round and a save, at one moment the second sees what the first saved (`place-name:<id>`). A
+	 * ledger somebody named themselves stays, on purpose: only a save by a person goes over it (`nameBoxLedgers`). Says
 	 * which locations it followed; one that can't be followed doesn't stop the others.
 	 */
 	async followNamesOnTheirDay(): Promise<string | undefined> {

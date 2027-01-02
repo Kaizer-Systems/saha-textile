@@ -12,6 +12,7 @@ import {
 	redisMain,
 	redisRole,
 	sentinelMain,
+	sentinelWords,
 	serverNamed,
 	serversToTake,
 } from './drills.mjs';
@@ -204,9 +205,9 @@ const standbys = (overrides = {}) => ({
 
 /**
  * A scripted Redis: `main()` is the host the Sentinels name (or throws for one that does not answer), `role(server)`
- * a copy's role. Containers: redis on a and b, a Sentinel on every server.
+ * a copy's role, `words(server)` a Sentinel's log. Containers: redis on a and b, a Sentinel on every server.
  */
-function redisMachine({ main, role = () => 'slave' }) {
+function redisMachine({ main, role = () => 'slave', words = () => '' }) {
 	const box = scripted({
 		containers: {
 			'split-a': { redis: ['r1'], 'redis-sentinel': ['s1'] },
@@ -218,6 +219,10 @@ function redisMachine({ main, role = () => 'slave' }) {
 		const server = servers.find((item) => item.container === args[1])?.name ?? '';
 		if (args.includes('SENTINEL')) return `${main(server, box.calls)}\n6380\n`;
 		if (args.includes('ROLE')) return `${role(server, box.calls)}\nsplit-b.redis.staging.internal\n`;
+		if (args[3] === 'logs') {
+			box.calls.push(args);
+			return words(server);
+		}
 		return box.docker(args);
 	};
 	return { calls: box.calls, docker };
@@ -311,6 +316,90 @@ test('redis-main fails when no Sentinel names a main, when none is promoted, or 
 	});
 	const acted = await drill('redis-main').act(context(unsettled.docker, { redis: standbys() }));
 	await assert.rejects(acted.recover(), /split-a's Redis did not settle as a standby of split-b within 60 s/);
+});
+
+/** A Sentinel's log as Redis 8.8 writes it, with lines that have no business in the run's output. */
+const SENTINEL_LOG = `
+11:X 01 Jan 2027 21:54:36.020 # WARNING: requirepass sentinel-pw was read from /data/sentinel.conf
+11:X 01 Jan 2027 21:54:40.611 # +tilt #tilt mode entered
+11:X 01 Jan 2027 21:55:10.613 # -tilt #tilt mode exited
+11:X 01 Jan 2027 21:55:10.613 # +sdown master saha-textile split-a.redis.staging.internal 6379
+11:X 01 Jan 2027 21:55:10.715 * Sentinel new configuration saved on disk
+11:X 01 Jan 2027 21:55:10.718 # +vote-for-leader 8c41f8521a5df31b0b30445cb1a5fca69b6e5111 1
+11:X 01 Jan 2027 21:55:11.761 # +odown master saha-textile split-a.redis.staging.internal 6379 #quorum 3/2
+11:X 01 Jan 2027 21:55:11.761 # +try-failover master saha-textile split-a.redis.staging.internal 6379
+11:X 01 Jan 2027 21:55:21.800 # -failover-abort-not-elected master saha-textile split-a.redis.staging.internal 6379
+11:X 01 Jan 2027 21:56:11.796 # +switch-master saha-textile split-a.redis.staging.internal 6379 split-b.redis.staging.internal 6380
+AUTH redis-pw refused +sdown
+`;
+
+test("the Sentinels' words about a move: only its own lines, with their times, and never a password", () => {
+	const { calls, docker } = redisMachine({
+		main: () => '',
+		words: (server) => {
+			if (server === 'split-b') throw new Error('sentinel-pw');
+			return server === 'split-a'
+				? SENTINEL_LOG
+				: '11:X 01 Jan 2027 21:55:10.715 * Sentinel new configuration saved on disk';
+		},
+	});
+	const ctx = context(docker, { redis: standbys() });
+	const said = sentinelWords(ctx, '2027-01-01T21:54:35.000Z');
+	assert.deepEqual(said, [
+		'split-a: 21:54:40.611 +tilt #tilt mode entered',
+		'split-a: 21:55:10.613 -tilt #tilt mode exited',
+		'split-a: 21:55:10.613 +sdown master saha-textile split-a.redis.staging.internal 6379',
+		'split-a: 21:55:11.761 +odown master saha-textile split-a.redis.staging.internal 6379 #quorum 3/2',
+		'split-a: 21:55:11.761 +try-failover master saha-textile split-a.redis.staging.internal 6379',
+		'split-a: 21:55:21.800 -failover-abort-not-elected master saha-textile split-a.redis.staging.internal 6379',
+		'split-a: 21:56:11.796 +switch-master saha-textile split-a.redis.staging.internal 6379 split-b.redis.staging.internal 6380',
+		'split-b: its log could not be read',
+		'split-c: nothing about the move',
+	]);
+	assert.ok(calls.some((args) => args.join(' ').endsWith('docker logs --since 2027-01-01T21:54:35.000Z s1')));
+	assert.deepEqual(sentinelWords(context(scripted().docker, { redis: standbys() }), ''), [
+		'split-a: has no Sentinel',
+		'split-b: has no Sentinel',
+		'split-c: has no Sentinel',
+	]);
+});
+
+test('redis-main prints what the Sentinels wrote only for a move that was slow, never came, or did not settle', async () => {
+	/** What the drill prints when the main moves after `seconds`, and the old main comes back as `role`. */
+	const printed = async (seconds, role = 'slave') => {
+		let asked = 0;
+		const { docker } = redisMachine({
+			main: (server, recorded) =>
+				recorded.some((args) => args.includes('stop')) && ++asked > seconds
+					? 'split-b.redis.staging.internal'
+					: 'split-a.redis.staging.internal',
+			role: () => role,
+			words: () => SENTINEL_LOG,
+		});
+		const lines = [];
+		const ctx = context(docker, { redis: standbys(), log: (line) => lines.push(line) });
+		const failed = await drill('redis-main')
+			.act(ctx)
+			.then((acted) => acted.recover())
+			.then(
+				() => '',
+				(error) => error.message,
+			);
+		assert.doesNotMatch(lines.join('\n'), /redis-pw|sentinel-pw/);
+		return { failed, lines, words: lines.filter((line) => line.includes('split-c: 21:55:10.613 +sdown')).length };
+	};
+	const normal = await printed(15);
+	assert.deepEqual(normal, { failed: '', lines: ["Redis's main moved to split-b in about 15 s"], words: 0 });
+	const slow = await printed(16);
+	assert.deepEqual([slow.failed, slow.words], ['', 1]);
+	assert.match(slow.lines[0], /moved to split-b in about 16 s/);
+	assert.match(slow.lines[1], /What the Sentinels wrote/);
+	const never = await printed(1_000);
+	assert.match(never.failed, /No standby became Redis's main within 45 s/);
+	assert.equal(never.words, 1);
+	const unsettled = await printed(6, 'master');
+	assert.match(unsettled.failed, /did not settle as a standby/);
+	assert.equal(unsettled.words, 1);
 });
 
 test('whole-server, freeze and cut-off act on a server that is not the Redis main, and put it right', async () => {

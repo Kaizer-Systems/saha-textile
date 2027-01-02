@@ -284,6 +284,8 @@ export class AttendancePage {
 	readonly days = computed(() => (/^\d{4}-\d{2}$/.test(this.month()) ? daysOfMonth(this.month()) : []));
 	readonly locked = computed(() => !!this.grid.data()?.lockedAt);
 	readonly mayEdit = computed(() => this.auth.permissions().includes('attendance.edit'));
+	/** Whether a change to this person's day applies at once; one's own waits for somebody else. */
+	readonly atOnce = (person: Person) => this.mayEdit() && !person.own;
 	/** Older than whoever reads it may change (Settings › Date rules): the day only shows. */
 	private readonly changeFrom = computed(() => this.grid.data()?.changeFrom ?? '');
 	readonly tooOld = (day: string) => day < this.changeFrom();
@@ -872,9 +874,9 @@ export class AttendancePage {
 
 	readonly form = signal<DayForm | null>(null);
 
-	/** AT3: open a day; a locked month opens only for someone who may edit. */
+	/** AT3: open a day; a locked month opens only for a change that applies at once. */
 	openDay(template: TemplateRef<unknown>, person: Person, day: string): void {
-		if (!this.mayAsk() || (this.locked() && !this.mayEdit())) return;
+		if (!this.mayAsk() || (this.locked() && !this.atOnce(person))) return;
 		const c = this.cell(person, day);
 		if (!c.open || this.tooOld(day)) return;
 		const r = c.record;
@@ -925,7 +927,9 @@ export class AttendancePage {
 					reason: f.reason.trim(),
 				}),
 			);
-			this.notifier.showSuccess(this.transloco.translate(this.mayEdit() ? 'att_day_saved' : 'att_change_asked'));
+			this.notifier.showSuccess(
+				this.transloco.translate(this.atOnce(f.person) ? 'att_day_saved' : 'att_change_asked'),
+			);
 			await this.queries.invalidateQueries({ queryKey: ATTENDANCE_KEYS.all });
 			this.modal?.close();
 		} catch (error) {

@@ -53,6 +53,7 @@ export const CASH_CODES: ReadonlySet<string> = new Set([
 	'cash_sheet_not_found',
 	'cash_sheet_not_open',
 	'cash_sheet_still_open',
+	'claim_filed_approval',
 	'claim_for_another',
 	'claim_late_reason_required',
 	'claim_needs_a_box',

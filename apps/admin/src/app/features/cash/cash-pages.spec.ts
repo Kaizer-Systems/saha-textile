@@ -437,6 +437,11 @@ describe('an expense claim (O12)', () => {
 		own.fixture.detectChanges();
 		await vi.waitFor(() => expect(own.page.claim.data()).toBeTruthy());
 		expect(own.page.canDecide()).toBe(false);
+		// Entered by this manager for somebody else: another person decides it.
+		const filed = setup(CashClaimPage, gateway({ createdBy: 'adm_meera' }));
+		filed.fixture.detectChanges();
+		await vi.waitFor(() => expect(filed.page.claim.data()).toBeTruthy());
+		expect(filed.page.canDecide()).toBe(false);
 		const owner = setup(CashClaimPage, gateway({ staffUserId: 'adm_meera' }, { superAdmin: true }));
 		owner.fixture.detectChanges();
 		await vi.waitFor(() => expect(owner.page.canDecide()).toBe(true));

@@ -3,7 +3,7 @@ title: Sales commission
 description: Every counter bill names its salesman. While Sales commission is on for the business and the shop, the bill earns that salesman commission by a rule set, held until its pay date, paid by payroll once, taken back on a return, and booked on the sale day.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2027-01-02'
+last_verified: '2026-12-31'
 search_keywords: salesman sold by sales commission commission rule set rule builder where commission rules apply switch shop exception designation on hold pay date return window take back credit note payroll payslip statement my commission full and final settlement written off commission payable on hold try it on a sale test sale
 source_of_truth:
     - packages/contracts/src/commission.ts
@@ -120,8 +120,9 @@ Every counter bill names its salesman, so sales can be read by salesman whether 
 ## Limitations
 
 - Only counter sales earn commission.
-- A person whose leaving date is entered after their leaving month's run was approved has no later run to pay what is on hold: there is no final-settlement run. The same holds for a paper leaf of theirs entered after that approval.
-- The salesman's sales of the month, which a rule can read, count sales made while commission was on, and two bills made for one salesman at the same moment may each read the month's sales without the other.
+- A person whose leaving date is entered after their leaving month's run was approved has no later run to pay what is on hold: there is no final-settlement run. The same holds for commission that reaches them after that approval: from a paper leaf entered late, a bill whose salesman is changed to them, or a credit note undone.
+- The salesman's sales of the month, which a rule can read, are the sales as they stand when it is read (`standingSalesINR`): pieces that came back are left out from the credit note on, and a bill given to another salesman counts for the one who has it. A sale keeps the figure it was worked out with.
+- They count sales made while commission was on, and two bills made for one salesman at the same moment may each read the month's sales without the other.
 - A price-adjustment credit note does not change commission.
 - With no change of salesman, a credit note undone gives back what that note took. Where the rate depends on the bill's value and another credit note stands on the same bill, the rest is not worked out again.
 

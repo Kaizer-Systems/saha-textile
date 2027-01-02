@@ -1,6 +1,6 @@
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { DATA_MIGRATIONS, getMongoose } from '@saha-textile/adapters-db-mongo';
-import { PurchaseOrderWrite } from '@saha-textile/contracts';
+import { PurchaseOrderUpdate } from '@saha-textile/contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { PurchaseItemsService } from '../src/purchasing/purchase-items.service';
@@ -99,7 +99,7 @@ describe.skipIf(!canRun())('the last price paid', () => {
 		// Typed on the draft: the estimate then takes the garment's own rate at that price.
 		const priced = await orders.update(
 			made?.id as string,
-			PurchaseOrderWrite.parse({
+			PurchaseOrderUpdate.parse({
 				supplierId,
 				expectedBy: made?.expectedBy,
 				deliverToLocationId: warehouse,

@@ -32,6 +32,7 @@ import {
 	attributesPickedAnew,
 	isShownOnShop,
 	optionGroupsAsSaved,
+	picturesOfForm,
 	quoteBundle,
 	withCorrections,
 	type ProductBundleRepository,
@@ -820,11 +821,19 @@ export class CatalogService {
 		const stored = (await this.products.storedOptionGroups?.(product.id, context)) ?? product.optionGroups;
 		await this.attributes.hold(held(stored), context);
 		const codes = asked.map((group) => group.attributeCode);
-		const named = optionGroupsAsSaved(asked, stored, await this.attributes.listByCodes(codes, context));
+		const gone = await this.picturesGone(picturesOfForm(asked, stored));
+		const named = optionGroupsAsSaved(asked, stored, await this.attributes.listByCodes(codes, context), gone);
 		// A changed attribute's products follow it part by part. One that is saved before its turn has come takes the new
 		// names here, so it takes the corrected shades, pictures and second lines too: never one without the other.
 		const waiting = (await this.attributeChanges?.corrections(codes, context)) ?? [];
 		return { ...named, groups: withCorrections(named.groups, waiting) };
+	}
+
+	/** Those of these pictures that Media no longer has, in the running step. */
+	private async picturesGone(ids: readonly string[]): Promise<Set<string>> {
+		if (!ids.length || !this.media) return new Set();
+		const there = (await this.media.findManyByIds(ids)).filter((asset) => !asset.deletedAt).map(({ id }) => id);
+		return new Set(ids.filter((id) => !there.includes(id)));
 	}
 
 	/**

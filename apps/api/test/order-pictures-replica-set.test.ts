@@ -1,9 +1,14 @@
+import { resolve } from 'node:path';
+
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import {
 	CustomerModel,
+	DATA_MIGRATIONS,
+	LocationModel,
 	MediaAssetModel,
 	MongoAdminOrderRepository,
 	MongoMediaAssetRepository,
+	MongoShippingRuleRepository,
 	OrderModel,
 	ProductModel,
 } from '@saha-textile/adapters-db-mongo';
@@ -16,6 +21,7 @@ import {
 	MoneyLandingWrite,
 	OpenOrderAddLines,
 	type Order,
+	ShippingSettings,
 } from '@saha-textile/contracts';
 import { istDay, type NotificationMessage, type NotificationPort, type StoragePort } from '@saha-textile/core-domain';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -73,13 +79,36 @@ describe.skipIf(!canRun())('an old order and a replaced photo', { timeout: 120_0
 	const photos = new MongoMediaAssetRepository();
 	const stored = async (id: string) => (await new MongoAdminOrderRepository().findById(id)) as Order;
 	const addresses = (order: Order) => order.lines.map((line) => line.imageUrl);
+	/** The saree's photo, with its files under these names. */
+	const photo = (name: string) =>
+		MediaAsset.parse({
+			id: PHOTO,
+			kind: 'image',
+			purpose: 'product',
+			originalStorageKey: `originals/${PHOTO}.jpg`,
+			originalFormat: 'image/jpeg',
+			originalByteSize: 5,
+			width: 3000,
+			height: 4000,
+			slug: 'red-tant',
+			visibility: 'public',
+			status: 'live',
+			derivatives: files(name),
+			processing: { state: 'ready' },
+			uploadedBy: { type: 'admin', id: OWNER_ID },
+		});
 	/** Somebody replaces the photo: the same record, its files under new names. */
 	const replaced = () => photos.change(PHOTO, { derivatives: files('new') });
 
 	beforeAll(async () => {
+		// The browser tests' small country files, which hold the State used here: without them the API reads the bucket's.
+		process.env.GEO_DATA_DIR = resolve(__dirname, '../../../e2e/fixtures/geo');
 		app = await bootOn(DATABASE);
+		for (const step of ['0008', '0013']) await DATA_MIGRATIONS.find((row) => row.id.startsWith(step))?.up();
 		const store = await oneStore(app, '2026-04-01');
 		storeId = store.storeId;
+		// It ships what the website sells, so a staff order finds its stock.
+		await LocationModel.updateOne({ _id: storeId }, { $set: { shipsOnline: true } });
 		await service(app, MoneyLandingService).save(
 			MoneyLandingWrite.parse({ receivedByBank: store.bankId }),
 			OWNER_ID,
@@ -110,6 +139,16 @@ describe.skipIf(!canRun())('an old order and a replaced photo', { timeout: 120_0
 			}),
 		);
 		salesmanId = salesman.id;
+		// The shop's own pre-made delivery rule, at no charge, so a staff order can be priced.
+		await new MongoShippingRuleRepository().saveSettings(
+			ShippingSettings.parse({
+				domestic: { kind: 'ruleSet', ruleSetId: 'premade-add-per-unit' },
+				international: { kind: 'ruleSet', ruleSetId: 'premade-add-per-unit' },
+				defaultCharges: { domestic: 0, internationalFirst: 2_000, internationalFurther: 900 },
+				revision: 1,
+			}),
+			0,
+		);
 		await CustomerModel.create({
 			_id: 'cus_1',
 			email: 'rina@example.test',
@@ -123,24 +162,7 @@ describe.skipIf(!canRun())('an old order and a replaced photo', { timeout: 120_0
 			(name) => `${CDN}${name}`,
 		);
 		await MediaAssetModel.deleteMany({}).exec();
-		await photos.create(
-			MediaAsset.parse({
-				id: PHOTO,
-				kind: 'image',
-				purpose: 'product',
-				originalStorageKey: `originals/${PHOTO}.jpg`,
-				originalFormat: 'image/jpeg',
-				originalByteSize: 5,
-				width: 3000,
-				height: 4000,
-				slug: 'red-tant',
-				visibility: 'public',
-				status: 'live',
-				derivatives: files('old'),
-				processing: { state: 'ready' },
-				uploadedBy: { type: 'admin', id: OWNER_ID },
-			}),
-		);
+		await photos.create(photo('old'));
 	});
 	afterAll(() => shutDown(app));
 
@@ -270,20 +292,7 @@ describe.skipIf(!canRun())('an old order and a replaced photo', { timeout: 120_0
 		await MediaAssetModel.deleteMany({}).exec();
 		expect(addresses(await detail(id))).toEqual([OLD]);
 
-		await photos.create(
-			MediaAsset.parse({
-				id: PHOTO,
-				kind: 'image',
-				purpose: 'product',
-				originalStorageKey: `originals/${PHOTO}.jpg`,
-				originalFormat: 'image/jpeg',
-				originalByteSize: 5,
-				width: 3000,
-				height: 4000,
-				derivatives: files('new'),
-				uploadedBy: { type: 'admin', id: OWNER_ID },
-			}),
-		);
+		await photos.create(photo('new'));
 		await OrderModel.updateOne({ _id: id }, { $set: { 'lines.0.imageAssetId': null } }).exec();
 		expect(addresses(await detail(id))).toEqual([OLD]);
 	});

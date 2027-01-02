@@ -4,7 +4,6 @@ import { describe, expect, it } from 'vitest';
 
 import { AdminOrderCreateService } from '../src/admin-orders/admin-order-create.service';
 import { AdminOrdersService } from '../src/admin-orders/admin-orders.service';
-import { BusinessReceiptsService } from '../src/admin-orders/business-receipts.service';
 import { noticeMoney, OrderNoticesService, shippingNote } from '../src/admin-orders/order-notices.service';
 import { PaymentRequestsService } from '../src/admin-orders/payment-requests.service';
 import { ShopPaymentsService } from '../src/shop-checkout/shop-payments.service';

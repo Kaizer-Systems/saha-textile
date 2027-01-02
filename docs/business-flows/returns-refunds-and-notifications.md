@@ -4,7 +4,7 @@ wide: true
 description: Item return, financial reversal, shipment consequences, and multi-channel communication boundaries.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 source_of_truth:
     - apps/storefront/src/app/shared/ui/modal/refund-modal
     - apps/admin/src/app/features/refund
@@ -134,9 +134,10 @@ Money goes back in the currency and amount the buyer paid, through the gateway t
 So the parts of one payment together give back exactly what was paid, to the cent, whether refund vouchers or credit
 notes gave them back. A credit note refund records the payment, the currency and the amount it sent. The amount is
 worked out in the step that claims the payment and is kept with the claim (`claims[].amountMinor`), so a refund asked
-again asks for the same amount, and two parts refunded at the same moment are never both counted as the first. It is
-refused with `credit_note_refund_more_than_payment` when it is more than is left on that payment after earlier refunds;
-the rest is paid by hand. A refund through the gateway in a foreign currency is not posted with an exchange difference.
+again asks for the same amount, and two parts refunded at the same moment are never both counted as the first. What one
+payment has no room left for goes to the order's other payments (`creditNoteRefundShares`). A part that is still more than
+is left on its payment after earlier refunds is refused with `credit_note_refund_more_than_payment`, and is paid by hand.
+A refund through the gateway in a foreign currency is not posted with an exchange difference.
 
 ## Notifications
 

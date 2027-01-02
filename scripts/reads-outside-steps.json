@@ -158,11 +158,6 @@
 			"reason": "Only the first month Books closed up to counts from, for books with no start day; the locks themselves are read and written in the step, in the months' turns."
 		},
 		{
-			"store": "MongoGeneralLedgerRepository.seedChart",
-			"in": ["LedgerService.ensureChart"],
-			"reason": "First use: the starting chart, template library or first location is put in once; it is right whether the step stays or not."
-		},
-		{
 			"store": "MongoGeneralLedgerRepository.versionsOf",
 			"in": ["LedgerService.standing", "LedgerService.voucher"],
 			"reason": "A voucher is turned round only while nobody has done it (reversedById is empty)."

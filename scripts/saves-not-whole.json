@@ -442,10 +442,6 @@
 			"reason": "The code is used up with the session it opens, in one step. A bundle's code opens nothing that is stored."
 		},
 		{
-			"in": ["couponCountsStep"],
-			"reason": "Each coupon's count and its line are one step, one coupon after the other. What a stop left is corrected by the next release."
-		},
-		{
 			"in": ["dataMigrationsStep"],
 			"reason": "A migration is claimed before it begins and marked done after it. A release that finds one left running stops and says what to check, and a failed one runs again at the next release."
 		},
@@ -611,8 +607,8 @@
 			"reason": "Only lines in the edit log, one for each order or line a person has to look at. Nothing else is saved, and every release lists them again."
 		},
 		{
-			"in": ["openingStockDayStep"],
-			"reason": "Each load moves with its rows and its line in one step, and one that has moved is left out of the next run."
+			"in": ["couponCountsStep", "openingStockDayStep"],
+			"reason": "Each opening load or coupon is put right with its line in one step, and one that is right is left out of the next run."
 		},
 		{
 			"in": ["ensureSystemRoles"],

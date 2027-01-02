@@ -86,22 +86,28 @@ export class MongoGeneralLedgerRepository implements GeneralLedgerRepository {
 		};
 	}
 
-	/** The groups and their ledgers in one transaction: a chart whose groups are there is never seeded again. */
+	/**
+	 * The groups and their ledgers in one transaction: a chart whose groups are there is never seeded again. Apart from
+	 * any step that asks for it, which may be undone while the chart stays.
+	 */
 	async seedChart(chart: ChartOfAccounts): Promise<boolean> {
 		try {
-			return await new MongoTransactionManager().withTransaction(async (context) => {
-				const session = sessionFrom(context);
-				if (await AccountGroupModel.exists({}).session(session ?? null)) return false;
-				await AccountGroupModel.insertMany(
-					chart.groups.map(({ id, ...rest }) => ({ _id: id, ...rest })),
-					{ ordered: true, session },
-				);
-				await LedgerModel.insertMany(
-					chart.ledgers.map(({ id, ...rest }) => ({ _id: id, ...rest })),
-					{ ordered: true, session },
-				);
-				return true;
-			});
+			return await new MongoTransactionManager().withTransaction(
+				async (context) => {
+					const session = sessionFrom(context);
+					if (await AccountGroupModel.exists({}).session(session ?? null)) return false;
+					await AccountGroupModel.insertMany(
+						chart.groups.map(({ id, ...rest }) => ({ _id: id, ...rest })),
+						{ ordered: true, session },
+					);
+					await LedgerModel.insertMany(
+						chart.ledgers.map(({ id, ...rest }) => ({ _id: id, ...rest })),
+						{ ordered: true, session },
+					);
+					return true;
+				},
+				{ apart: true },
+			);
 		} catch (error) {
 			// Another request seeded first (unique system keys): theirs stands.
 			if ((error as { code?: number }).code === 11000) return false;

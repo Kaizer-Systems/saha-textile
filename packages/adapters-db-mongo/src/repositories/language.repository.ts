@@ -64,18 +64,22 @@ export class MongoLanguageRepository implements LanguageRepository {
 	/**
 	 * All of them in one transaction, so a server that stops at its first start leaves no list with a language missing:
 	 * one that holds rows (deleted ones included) is never touched again. Two API processes starting together may both
-	 * find it empty: the database runs the later one again, which then finds the rows.
+	 * find it empty: the database runs the later one again, which then finds the rows. Apart from any step that asks for
+	 * the list, which may be undone while the rows stay.
 	 */
 	async seedIfEmpty(records: readonly LanguageRecord[]): Promise<boolean> {
-		return new MongoTransactionManager().withTransaction(async () => {
-			const session = sessionFrom();
-			if (await LanguageModel.exists({}).session(session ?? null)) return false;
-			const rows = records.map((record) => LanguageRecord.parse(record));
-			await LanguageModel.insertMany(
-				rows.map((row) => ({ _id: row.code, ...toDoc(row) })),
-				{ session },
-			);
-			return rows.length > 0;
-		});
+		return new MongoTransactionManager().withTransaction(
+			async (context) => {
+				const session = sessionFrom(context);
+				if (await LanguageModel.exists({}).session(session ?? null)) return false;
+				const rows = records.map((record) => LanguageRecord.parse(record));
+				await LanguageModel.insertMany(
+					rows.map((row) => ({ _id: row.code, ...toDoc(row) })),
+					{ session },
+				);
+				return rows.length > 0;
+			},
+			{ apart: true },
+		);
 	}
 }

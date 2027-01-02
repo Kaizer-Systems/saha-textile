@@ -480,7 +480,10 @@ describe.skipIf(!canRun())('a stored file is deleted only while nothing names it
 		/** The 20-second round of a copy, later than every hold. */
 		const round = async () => {
 			await WaitingMessageModel.updateMany({}, { $set: { heldUntil: new Date(0) } });
-			await new WaitingMessages(new MongoWaitingMessageRepository()).round(wholeRound);
+			const copy = new WaitingMessages(new MongoWaitingMessageRepository());
+			// What a copy makes at its start: it tells the round how a job is handed over.
+			new WaitingMediaJobs(copy, queue, assets);
+			await copy.round(wholeRound);
 		};
 		beforeEach(async () => {
 			await forgetNames();

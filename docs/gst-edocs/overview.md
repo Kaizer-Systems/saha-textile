@@ -3,7 +3,7 @@ title: E-invoice and e-way bill
 description: The five paths for e-invoices (IRN and signed QR) and e-way bills, the settings that choose them, and how the order page uses them.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 search_keywords: e-invoice IRN signed QR e-way bill EWB IRP IRIS NIC GSP Masters India by hand portal Part B update vehicle extend validity cancel
 source_of_truth:
     - packages/contracts/src/edocs.ts
@@ -59,6 +59,8 @@ An e-invoice-enabled supplier's B2B or export tax invoice gets its e-way bill on
 | Ship to (`ShipDtls`, `shipTo`) | The parcel's own address when it is another place in India (`shippedTo`). Left out for the same place, or abroad. |
 
 With a Ship to, an e-way bill is a bill-to and ship-to movement (`transactionType` 2): it names the State billed to, and moves to the parcel's. Whoever receives the parcel is sent as `URP`, because an order asks for no GST number of theirs. The tax and the place of supply come from the invoice and are the same with and without a Ship to.
+
+The seller's own block is what the printed invoice shows: the name, GSTIN and address kept for the invoice (`DocumentFormatsService.detailsOf`). When those can't be read whole, nothing is sent and the refusal is `documents_unavailable` (`503`), because what a portal holds can't be changed there.
 
 An invoice from before it kept its addresses takes them from its order, by the invoice's own rule, and only when the address found is in the State the invoice was made for. Otherwise nothing is sent and the refusal is `billed_address_unknown`. An address without a six-digit PIN or a State is refused before sending, by its own name: `billed_address_pin`, `billed_address_state`, `delivery_address_pin`, `delivery_address_state`.
 

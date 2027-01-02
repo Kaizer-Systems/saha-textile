@@ -440,6 +440,30 @@
 		{
 			"in": ["PagePreviewService.exchange"],
 			"reason": "The code is used up with the session it opens, in one step. A bundle's code opens nothing that is stored."
+		},
+		{
+			"in": ["couponCountsStep"],
+			"reason": "Each coupon's count and its line are one step, one coupon after the other. What a stop left is corrected by the next release."
+		},
+		{
+			"in": ["dataMigrationsStep"],
+			"reason": "A migration is claimed before it begins and marked done after it. A release that finds one left running stops and says what to check, and a failed one runs again at the next release."
+		},
+		{
+			"in": ["seedDatabase", "seedFirstRun", "writeCatalogue"],
+			"reason": "The rows a new database begins with, each written only where it is missing or different, so running it again writes what a stop left out."
+		},
+		{
+			"in": ["LocationsService.keep"],
+			"reason": "The location is saved with the request to count the website's stock again. The count here only makes the shop right at once; the worker's ends the request."
+		},
+		{
+			"in": ["main", "upload"],
+			"reason": "A developer's tool for the local or the browser-test database, never a shop's. It is run again, and what is there already is left as it is."
+		},
+		{
+			"in": ["catchUpSearch", "drainSearchQueue", "prepareSearchIndex"],
+			"reason": "The worker's work on the search index, which is made from the database. A change is marked done after search took it, so what a stop left goes again."
 		}
 	],
 	"each": [
@@ -581,6 +605,38 @@
 		{
 			"in": ["SandboxService.signOutEverywhere"],
 			"reason": "The browser's two sessions, admin and shop, each ended by itself."
+		},
+		{
+			"in": ["logTwice", "refundMoneyCheckStep"],
+			"reason": "Only lines in the edit log, one for each order or line a person has to look at. Nothing else is saved, and every release lists them again."
+		},
+		{
+			"in": ["openingStockDayStep"],
+			"reason": "Each load moves with its rows and its line in one step, and one that has moved is left out of the next run."
+		},
+		{
+			"in": ["ensureSystemRoles"],
+			"reason": "The rows a new database begins with, each written only where it is missing or different, so running it again writes what a stop left out."
+		},
+		{
+			"in": ["TemplateInstallsService.applyRelease"],
+			"reason": "Each change of the plan is one step with its line. The plan is made again from the books at every release, so the next one does what a stop left."
+		},
+		{
+			"in": ["NotificationPlanRound.run"],
+			"reason": "Each channel's count is one conditional write, and turning a channel off is one step with its line. The next round goes on with the channels that are left."
+		},
+		{
+			"in": ["LocationsService.ensureSeeded"],
+			"reason": "The first location is one record, once by its short code, which is unique, and every first read asks for it again."
+		},
+		{
+			"in": ["main", "clean"],
+			"reason": "A developer's tool for the local or the browser-test database, never a shop's. It is run again, and what is there already is left as it is."
+		},
+		{
+			"in": ["nightlySearchCheck"],
+			"reason": "The nightly check asks for each difference it finds, and the next night finds what is left."
 		}
 	],
 	"toDo": {
@@ -590,10 +646,6 @@
 			},
 			"each": []
 		},
-		"api/accounts-templates": {
-			"several": {},
-			"each": ["TemplateInstallsService.applyRelease"]
-		},
 		"api/admin": {
 			"several": {
 				"AdminCustomersService.create": 2,
@@ -602,7 +654,7 @@
 				"CustomerLifecycleService.changeSignInAddress": 3,
 				"CustomerLifecycleService.revokeAccess": 5
 			},
-			"each": ["NotificationPlanRound.run"]
+			"each": []
 		},
 		"api/admin-orders": {
 			"several": {
@@ -637,13 +689,6 @@
 		"api/banks": {
 			"several": {},
 			"each": ["SettlementsService.import"]
-		},
-		"api/commands": {
-			"several": {
-				"main": 7,
-				"upload": 2
-			},
-			"each": ["clean", "main"]
 		},
 		"api/counter": {
 			"several": {
@@ -690,12 +735,6 @@
 			},
 			"each": ["BooksCatchUpService.releaseReceiptTdsLegs"]
 		},
-		"api/locations": {
-			"several": {
-				"LocationsService.keep": 2
-			},
-			"each": ["LocationsService.ensureSeeded"]
-		},
 		"api/payroll": {
 			"several": {},
 			"each": ["IncrementsService.accept", "WorklistService.answer"]
@@ -731,14 +770,6 @@
 				"ReturnsService.withdraw": 2
 			},
 			"each": []
-		},
-		"api/search": {
-			"several": {
-				"catchUpSearch": 2,
-				"drainSearchQueue": 3,
-				"prepareSearchIndex": 2
-			},
-			"each": ["nightlySearchCheck"]
 		},
 		"api/shop-checkout": {
 			"several": {
@@ -857,26 +888,11 @@
 				"writeLaunchCurrencySymbols"
 			]
 		},
-		"store/release": {
-			"several": {
-				"couponCountsStep": 2,
-				"dataMigrationsStep": 4
-			},
-			"each": ["logTwice", "openingStockDayStep", "refundMoneyCheckStep"]
-		},
 		"store/repositories": {
 			"several": {
 				"MongoInventoryRepository.applyDelta": 2
 			},
 			"each": []
-		},
-		"store/seed": {
-			"several": {
-				"seedDatabase": 4,
-				"seedFirstRun": 3,
-				"writeCatalogue": 3
-			},
-			"each": ["ensureSystemRoles"]
 		}
 	}
 }

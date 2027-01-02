@@ -6,8 +6,8 @@ import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 import { of, Subject, throwError, type Observable } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
-import { shippedWords } from '@core/accounts/shipped-words.testing';
 import { DeliveryBillsGateway } from '@core/accounts/delivery-bills.gateway';
+import { shippedWords } from '@core/accounts/shipped-words.testing';
 import { FileImportsGateway } from '@core/file-imports/file-imports.gateway';
 import { ImportRuns, type ImportRun } from '@core/file-imports/import-runs';
 import { madeHead, madeImport, shippedBarWords } from '@core/file-imports/made-import.testing';

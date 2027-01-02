@@ -10,8 +10,8 @@ import { firstValueFrom, type Observable } from 'rxjs';
 import { refusalCode, refusalSentence } from '@core/accounts/books-refusal';
 import { MediaUploads, type MediaOperation } from '@core/media-library/media-uploads';
 
-import { fileMark } from './file-mark';
 import { FILE_IMPORT_KEYS, FileImportsGateway } from './file-imports.gateway';
+import { fileMark } from './file-mark';
 import { type BarWords, type ImportBar, barAtHand, goesOn, importBars, waitsForPerson } from './import-bars';
 import { importKind, OPEN_IMPORT } from './import-kinds';
 import { importTells } from './import-tells';
@@ -336,7 +336,7 @@ export class ImportRuns {
 	 */
 	private show({ file, sent, paused, problem }: ImportRun, moved: boolean): void {
 		const id = trayId(file.id);
-		const { title, page } = importKind(file);
+		const { title } = importKind(file);
 		const kept: MediaOperation = {
 			id,
 			label: `${this.transloco.translate(title)} · ${file.file.name}`,

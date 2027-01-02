@@ -1,5 +1,5 @@
 import type { BillParcels, KeptParcelRow } from '@saha-textile/contracts';
-import type { PlainParcelRow, TransactionContext } from '@saha-textile/core-domain';
+import { inOneOrder, type PlainParcelRow, type TransactionContext } from '@saha-textile/core-domain';
 import mongoose from 'mongoose';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -158,7 +158,7 @@ describe.skipIf(!hasMongoEnv())('delivery partners’ bills and parcels (integra
 			const parcels = [1, 2, 3].map((number) => id(`shp_${start}_${number}`));
 			const byId = <T extends { id: string }>(some: readonly T[]) =>
 				[...some].sort((a, b) => (a.id < b.id ? -1 : 1));
-			const inText = (some: readonly object[]) => some.map((each) => JSON.stringify(each)).sort();
+			const inText = (some: readonly object[]) => some.map(inOneOrder).sort();
 
 			const same = async (when: string) => {
 				const place = `${at}, ${when}`;

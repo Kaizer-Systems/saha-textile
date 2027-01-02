@@ -23,7 +23,7 @@ const FileImportSchema = new Schema<AggregateDoc>(
 		underWay: { type: Boolean, required: true },
 		state: { type: String, required: true },
 		tidied: { type: Boolean, required: true },
-		startedBy: { type: String },
+		startedBy: { type: String, default: null },
 		movedAt: { type: String, required: true },
 	},
 	{

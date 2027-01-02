@@ -11,8 +11,8 @@ import { shippedWords } from '@core/accounts/shipped-words.testing';
 import { MediaLibraryGateway } from '@core/media-library/media-library.gateway';
 import { MediaUploads } from '@core/media-library/media-uploads';
 
-import { fileMark } from './file-mark';
 import { FILE_IMPORT_KEYS, FileImportsGateway } from './file-imports.gateway';
+import { fileMark } from './file-mark';
 import { ImportRuns, LOOK_EVERY_MS, pauseAfter } from './import-runs';
 import { at, madeHead, madeImport } from './made-import.testing';
 

@@ -84,8 +84,7 @@ export async function giveParcelRowsRecords(): Promise<string> {
 	for (const { _id } of await links.exec()) {
 		const rowsMoved = await new MongoTransactionManager().withTransaction(async (context) => {
 			const session = sessionFrom(context);
-			const doc = await BillParcelsModel.findOne({ _id, ...IN_LINKS })
-				.session(session ?? null)
+			const doc = await BillParcelsModel.findOne({ _id, ...IN_LINKS }, null, { session })
 				.lean()
 				.exec();
 			if (!doc) return 0;

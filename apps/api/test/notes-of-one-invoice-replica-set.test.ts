@@ -9,12 +9,13 @@ import {
 	OrderModel,
 	ProductVariantModel,
 } from '@saha-textile/adapters-db-mongo';
-import type { CreditNote, Order } from '@saha-textile/contracts';
+import { CouponWrite, type CreditNote, type Order } from '@saha-textile/contracts';
 import { financialYearOfDay, istDay } from '@saha-textile/core-domain';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
 import { AdminOrdersService } from '../src/admin-orders/admin-orders.service';
+import { CouponsService } from '../src/orders-setup/coupons.service';
 import { ReturnsService } from '../src/returns/returns.service';
 import { canRun, owner, OWNER_ID, service, shutDown } from './accuracy/boot';
 import { bootForDiscounts, discountShop, type DiscountShop } from './accuracy/discount-shop';
@@ -31,7 +32,7 @@ import { nothingOfItStays } from './accuracy/line-with-step';
 const DATABASE = 'saha_textile_notes_of_one_invoice_test';
 const GOODS = {
 	p_odd: { priceINR: 999, stands: { in: 'store', costINR: 400 } },
-	p_paise: { priceINR: 499.4, stands: { in: 'store', costINR: 200 } },
+	p_even: { priceINR: 500, stands: { in: 'store', costINR: 200 } },
 } as const;
 const TO_WALLET = { how: 'wallet', buyerAsked: null } as const;
 const paise = (rupees: number) => Math.round(rupees * 100);
@@ -55,9 +56,9 @@ describe.skipIf(!canRun())('the credit notes of one invoice', { timeout: 120_000
 	});
 
 	/** Pieces of one product paid from the wallet and on their tax invoice. */
-	const invoiced = async (product: keyof typeof GOODS, quantity: number) => {
-		await shop.inWallet(Math.ceil(GOODS[product].priceINR * quantity));
-		const { id, lines } = await shop.bought({ [product]: quantity }, { useWallet: true });
+	const invoiced = async (product: keyof typeof GOODS, quantity: number, couponCodes: string[] = []) => {
+		await shop.inWallet(GOODS[product].priceINR * quantity);
+		const { id, lines } = await shop.bought({ [product]: quantity }, { useWallet: true, couponCodes });
 		await shop.invoiced(id, [shop.store]);
 		return { id, lineId: lines[0]?.lineId as string };
 	};
@@ -132,24 +133,35 @@ describe.skipIf(!canRun())('the credit notes of one invoice', { timeout: 120_000
 	});
 
 	it('the draft for cancelled pieces and what the order owes back agree after every other note, and after its undo', async () => {
-		const quantity = 4;
-		const { id, lineId } = await invoiced('p_paise', quantity);
+		// ₹3 off: ₹499.40 a piece, and the rupee falls on a note or off it with what the others took before it.
+		await service(app, CouponsService).create(
+			CouponWrite.parse({
+				code: 'THREEOFF',
+				title: '₹3 off',
+				kind: 'amountOff',
+				value: 3,
+				usesPerCustomer: null,
+			}),
+			OWNER_ID,
+		);
+		const quantity = 5;
+		const { id, lineId } = await invoiced('p_even', quantity, ['THREEOFF']);
 		// An order from before stock-out notes: its invoice billed the pieces while they were still kept for it.
 		await OrderModel.updateOne({ _id: id }, { $set: { 'lines.$[].held': true } });
 		const kept = { onHand: quantity, reserved: quantity };
-		await LocationStockModel.updateOne({ _id: `v_p_paise:${shop.store}` }, { $inc: kept });
+		await LocationStockModel.updateOne({ _id: `v_p_even:${shop.store}` }, { $inc: kept });
 		await ProductVariantModel.updateOne(
-			{ _id: 'v_p_paise' },
+			{ _id: 'v_p_even' },
 			{ $inc: { 'stock.quantity': quantity, 'stock.reserved': quantity } },
 		);
-		await shop.sent(id, { pieces: [{ lineId, quantity: 3 }] });
+		await shop.sent(id, { pieces: [{ lineId, quantity: 4 }] });
 		await shop.cancelled(id, piece(lineId));
 		await shop.delivered(id);
 		const [cancelled, ...others] = await notes.listForOrder(id);
 		expect(others).toEqual([]);
 		expect(cancelled).toMatchObject({ kind: 'price_adjustment', status: 'draft', totalINR: 499 });
 		const [invoice] = await new MongoTaxInvoiceRepository().listForOrder(id);
-		expect(invoice?.totalINR).toBe(1_998);
+		expect(invoice?.totalINR).toBe(2_497);
 
 		/** What the order owes back is what its notes in force and the draft for its cancelled piece say, and nothing else. */
 		const agree = async () => {
@@ -162,7 +174,7 @@ describe.skipIf(!canRun())('the credit notes of one invoice', { timeout: 120_000
 			);
 			const said = sum(inForce.map(({ totalINR }) => totalINR));
 			expect(money).toMatchObject({ owedBackINR: said, toRefundINR: 0, dueINR: 0 });
-			expect(order.balance).toMatchObject({ totalINR: 1_998 - said, dueINR: 0, paidAheadINR: 0 });
+			expect(order.balance).toMatchObject({ totalINR: 2_497 - said, dueINR: 0, paidAheadINR: 0 });
 			return (await now(cancelled?.id as string)).totalINR;
 		};
 		const steps = [await agree()];
@@ -178,7 +190,6 @@ describe.skipIf(!canRun())('the credit notes of one invoice', { timeout: 120_000
 		steps.push(await agree());
 		await returns().cancel((issued[0] as CreditNote).id, { reason }, owner);
 		steps.push(await agree());
-		// ₹499.40 a piece: the rupee falls on the draft or off it with what the others took before it.
 		expect(steps).toEqual([499, 499, 500, 499, 500, 499]);
 		expect(await followed(cancelled?.id as string)).toBe(4);
 
@@ -186,11 +197,11 @@ describe.skipIf(!canRun())('the credit notes of one invoice', { timeout: 120_000
 		for (const note of await notes.listForOrder(id)) if (note.status === 'draft') await issue(await now(note.id));
 		for (const entry of (await returns().view(id, istDay(new Date()))).returns)
 			if (entry.status === 'checked') await issue(await returns().fromReturn(entry.id, OWNER_ID));
-		await issue(await drafted(id, lineId));
+		for (const last of [await drafted(id, lineId), await drafted(id, lineId)]) await issue(await now(last.id));
 		const standing = (await notes.listForOrder(id)).filter((note) => note.status === 'issued' && !note.debitNoteId);
 		expect(standing).toHaveLength(quantity);
 		standing.forEach(addsUp);
-		expect(sum(standing.map(({ totalINR }) => totalINR))).toBe(1_998);
+		expect(sum(standing.map(({ totalINR }) => totalINR))).toBe(2_497);
 		for (const note of standing) await returns().refund(note.id, TO_WALLET, OWNER_ID);
 		expect((await shop.stored(id)).balance).toMatchObject({ totalINR: 0, dueINR: 0, paidAheadINR: 0 });
 	});

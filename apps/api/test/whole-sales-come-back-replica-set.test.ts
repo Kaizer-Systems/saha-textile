@@ -30,16 +30,19 @@ import { bootForDiscounts, discountShop, type DiscountShop } from './accuracy/di
  */
 const DATABASE = 'saha_textile_whole_sales_come_back_test';
 const stands = { in: 'store', costINR: 300 } as const;
-/** The dress is a garment above the price its lower rate ends at, so its GST is at the higher one. */
+/**
+ * Prices are whole rupees; a coupon makes paise of them. The dress is a garment above the price its lower rate ends at,
+ * so its GST is at the higher one.
+ */
 const GOODS = {
 	p_999: { priceINR: 999, stands },
 	p_1650: { priceINR: 1_650, stands },
 	p_2500: { priceINR: 2_500, stands },
 	p_3300: { priceINR: 3_300, stands },
-	p_999_50: { priceINR: 999.5, stands },
-	p_499_60: { priceINR: 499.6, stands },
-	p_49_50: { priceINR: 49.5, stands: { in: 'store', costINR: 20 } },
-	p_43_54: { priceINR: 43.54, stands: { in: 'store', costINR: 20 } },
+	p_1000: { priceINR: 1_000, stands },
+	p_500: { priceINR: 500, stands },
+	p_50: { priceINR: 50, stands: { in: 'store', costINR: 20 } },
+	p_47: { priceINR: 47, stands: { in: 'store', costINR: 20 } },
 	p_dress: { priceINR: 3_333, hsnCode: '620442', stands },
 } as const;
 type Product = keyof typeof GOODS;
@@ -88,25 +91,29 @@ const SALES: Sale[] = [
 		issued: [2, 1, 0],
 	},
 	{
-		of: '4 × ₹499.60, whose rupee falls differently on each note',
-		bought: { p_499_60: 4 },
-		back: [{ p_499_60: 1 }, { p_499_60: 1 }, { p_499_60: 1 }, { p_499_60: 1 }],
+		of: '5 pieces at ₹499.60 after a coupon, whose rupee falls differently on each note',
+		bought: { p_500: 5 },
+		back: Array.from({ length: 5 }, () => ({ p_500: 1 })),
+		coupon: 'TWOOFF',
 	},
 	{
-		of: '6 × ₹49.50, one by one',
-		bought: { p_49_50: 6 },
-		back: Array.from({ length: 6 }, () => ({ p_49_50: 1 })),
+		of: '6 pieces at ₹49.50 after a coupon, one by one',
+		bought: { p_50: 6 },
+		back: Array.from({ length: 6 }, () => ({ p_50: 1 })),
+		coupon: 'THREEOFF',
 	},
 	{
-		of: '4 × ₹43.54, drafted together',
-		bought: { p_43_54: 4 },
-		back: Array.from({ length: 4 }, () => ({ p_43_54: 1 })),
+		of: '7% off 4 × ₹47, drafted together',
+		bought: { p_47: 4 },
+		back: Array.from({ length: 4 }, () => ({ p_47: 1 })),
 		issued: [3, 0, 2, 1],
+		coupon: 'SEVENOFF',
 	},
 	{
-		of: '4 × ₹999.50, two and then one by one, every button pressed twice',
-		bought: { p_999_50: 4 },
-		back: [{ p_999_50: 2 }, { p_999_50: 1 }, { p_999_50: 1 }],
+		of: '4 pieces at ₹999.50 after a coupon, two and then one by one, every button pressed twice',
+		bought: { p_1000: 4 },
+		back: [{ p_1000: 2 }, { p_1000: 1 }, { p_1000: 1 }],
+		coupon: 'TWOOFF',
 		twice: true,
 	},
 	{
@@ -122,28 +129,30 @@ const SALES: Sale[] = [
 		abroadOfState: true,
 	},
 	{
-		of: 'goods of two rates to another State, mixed in each return',
-		bought: { p_dress: 2, p_43_54: 3 },
+		of: '7% off goods of two rates to another State, mixed in each return',
+		bought: { p_dress: 2, p_47: 3 },
 		back: [
-			{ p_dress: 1, p_43_54: 1 },
-			{ p_43_54: 2, p_dress: 1 },
+			{ p_dress: 1, p_47: 1 },
+			{ p_47: 2, p_dress: 1 },
 		],
+		coupon: 'SEVENOFF',
 		abroadOfState: true,
 	},
 	{
-		of: 'four lines, each return with some of each',
-		bought: { p_999: 2, p_499_60: 3, p_49_50: 3, p_dress: 1 },
+		of: '₹2 off four lines, each return with some of each',
+		bought: { p_999: 2, p_500: 3, p_50: 3, p_dress: 1 },
 		back: [
-			{ p_999: 1, p_49_50: 1 },
-			{ p_499_60: 2, p_dress: 1 },
-			{ p_49_50: 2, p_999: 1, p_499_60: 1 },
+			{ p_999: 1, p_50: 1 },
+			{ p_500: 2, p_dress: 1 },
+			{ p_50: 2, p_999: 1, p_500: 1 },
 		],
 		issued: [1, 0, 2],
+		coupon: 'TWOOFF',
 	},
 	{
 		of: '7% off three lines',
-		bought: { p_999: 2, p_1650: 1, p_43_54: 3 },
-		back: [{ p_999: 1 }, { p_43_54: 2, p_1650: 1 }, { p_43_54: 1 }, { p_999: 1 }],
+		bought: { p_999: 2, p_1650: 1, p_47: 3 },
+		back: [{ p_999: 1 }, { p_47: 2, p_1650: 1 }, { p_47: 1 }, { p_999: 1 }],
 		coupon: 'SEVENOFF',
 	},
 	{
@@ -161,8 +170,8 @@ const SALES: Sale[] = [
 	},
 	{
 		of: '₹500 of promotional money and 7% off two lines, a refund undone and made again',
-		bought: { p_999: 3, p_499_60: 2 },
-		back: [{ p_999: 1 }, { p_499_60: 1, p_999: 1 }, { p_999: 1 }, { p_499_60: 1 }],
+		bought: { p_999: 3, p_500: 2 },
+		back: [{ p_999: 1 }, { p_500: 1, p_999: 1 }, { p_999: 1 }, { p_500: 1 }],
 		coupon: 'SEVENOFF',
 		promotionalINR: 500,
 		undone: { note: 1, how: 'refund' },
@@ -199,28 +208,31 @@ const SALES: Sale[] = [
 		undone: { note: 1, how: 'debit note' },
 	},
 	{
-		of: '3 × ₹499.60, the first note cancelled and made again',
-		bought: { p_499_60: 3 },
-		back: [{ p_499_60: 1 }, { p_499_60: 1 }, { p_499_60: 1 }],
+		of: '₹2 off 3 × ₹500, the first note cancelled and made again',
+		bought: { p_500: 3 },
+		back: [{ p_500: 1 }, { p_500: 1 }, { p_500: 1 }],
+		coupon: 'TWOOFF',
 		undone: { note: 0, how: 'cancel' },
 	},
 	{
-		of: '3 × ₹49.50, the last note undone after its refund: the money stands and is not given twice',
-		bought: { p_49_50: 3 },
-		back: [{ p_49_50: 1 }, { p_49_50: 1 }, { p_49_50: 1 }],
+		of: '₹2 off 3 × ₹50, the last note undone after its refund: the money stands and is not given twice',
+		bought: { p_50: 3 },
+		back: [{ p_50: 1 }, { p_50: 1 }, { p_50: 1 }],
+		coupon: 'TWOOFF',
 		undone: { note: 2, how: 'debit note after its refund' },
 	},
 	{
-		of: '4 × ₹499.60, one cancelled before it left',
-		bought: { p_499_60: 4 },
-		cancelled: { p_499_60: 1 },
-		back: [{ p_499_60: 1 }, { p_499_60: 2 }],
+		of: '₹3 off 4 × ₹500, one cancelled before it left',
+		bought: { p_500: 4 },
+		cancelled: { p_500: 1 },
+		back: [{ p_500: 1 }, { p_500: 2 }],
+		coupon: 'THREEOFF',
 	},
 	{
 		of: 'two lines with promotional money, pieces of each cancelled before they left',
-		bought: { p_999: 3, p_43_54: 4 },
-		cancelled: { p_999: 1, p_43_54: 1 },
-		back: [{ p_43_54: 2 }, { p_999: 1, p_43_54: 1 }, { p_999: 1 }],
+		bought: { p_999: 3, p_47: 4 },
+		cancelled: { p_999: 1, p_47: 1 },
+		back: [{ p_47: 2 }, { p_999: 1, p_47: 1 }, { p_999: 1 }],
 		promotionalINR: 250,
 		issued: [2, 1, 0],
 	},
@@ -238,6 +250,8 @@ describe.skipIf(!canRun())('whole sales that come back', { timeout: 120_000 }, (
 		for (const [code, kind, value] of [
 			['SEVENOFF', 'percentOff', 7],
 			['HUNDREDOFF', 'amountOff', 100],
+			['THREEOFF', 'amountOff', 3],
+			['TWOOFF', 'amountOff', 2],
 		] as const)
 			await service(app, CouponsService).create(
 				CouponWrite.parse({ code, title: code, kind, value, usesPerCustomer: null }),

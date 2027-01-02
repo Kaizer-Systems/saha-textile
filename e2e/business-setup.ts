@@ -217,11 +217,14 @@ export async function ensureShopMakesTaxInvoices(api: AdminApi): Promise<void> {
 	await ensureShopTakesUpi(api);
 	const registration = listOf(await api.ok<Json[] | { items: Json[] }>('GET', '/admin/company/registrations'))[0];
 	expect(registration?.id, 'the shop’s GST registration').toBeTruthy();
-	const warehouse = listOf(await api.ok<Json[] | { items: Json[] }>('GET', '/admin/locations')).find(
-		(row) => row['warehouse'] && row['shipsOnline'],
-	);
-	if (!warehouse) throw new Error('No warehouse that ships online orders');
-	if (!warehouse['gstRegistrationId']) {
+	// Another worker may link the warehouse or switch the feature on at this very moment: a save over its own is refused,
+	// and what it saved is read again.
+	await expect(async () => {
+		const warehouse = listOf(await api.ok<Json[] | { items: Json[] }>('GET', '/admin/locations')).find(
+			(row) => row['warehouse'] && row['shipsOnline'],
+		);
+		if (!warehouse) throw new Error('No warehouse that ships online orders');
+		if (warehouse['gstRegistrationId']) return;
 		// The list's row carries figures of its own beside the location's fields; the save takes the fields.
 		const {
 			id,
@@ -240,12 +243,14 @@ export async function ensureShopMakesTaxInvoices(api: AdminApi): Promise<void> {
 			gstRegistrationId: registration?.id,
 			expectedUpdatedAt: updatedAt,
 		});
-	}
+	}).toPass({ timeout: 10_000 });
 	type Features = { rows: Array<{ key: string; on: boolean }>; updatedAt: string | null };
-	const features = await api.ok<Features>('GET', '/admin/company/features');
-	if (features.rows.find((row) => row.key === 'tax_invoices')?.on) return;
-	const on = Object.fromEntries(features.rows.map((row) => [row.key, row.on || row.key === 'tax_invoices']));
-	await api.ok('PUT', '/admin/company/features', { on, expectedUpdatedAt: features.updatedAt });
+	await expect(async () => {
+		const features = await api.ok<Features>('GET', '/admin/company/features');
+		if (features.rows.find((row) => row.key === 'tax_invoices')?.on) return;
+		const on = Object.fromEntries(features.rows.map((row) => [row.key, row.on || row.key === 'tax_invoices']));
+		await api.ok('PUT', '/admin/company/features', { on, expectedUpdatedAt: features.updatedAt });
+	}).toPass({ timeout: 10_000 });
 }
 
 /**

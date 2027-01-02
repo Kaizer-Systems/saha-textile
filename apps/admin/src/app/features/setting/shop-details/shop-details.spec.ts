@@ -236,5 +236,6 @@ describe('the page as others see it', () => {
 			false,
 			0,
 		]);
+		expect([page.facts(), page.missingText()]).toEqual([[], '']);
 	});
 });

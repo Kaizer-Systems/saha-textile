@@ -31,7 +31,7 @@ const EARLIER = {
 	...{ to: '2025-08-14', next: false, by: 'Anita Sen', at: '2025-08-15T05:50:00.000Z' },
 };
 const FIRST = { ...EARLIER, id: 'first', names: ['Saha Textile Traders'], from: null, to: '2024-04-01', by: null };
-const profile = (updatedAt = '2026-12-31T10:40:00.000Z') =>
+const profile = (updatedAt: string | null = '2026-12-31T10:40:00.000Z') =>
 	CompanyProfile.parse({
 		...{ kind: 'proprietorship', legalName: 'Saha Textile Private Limited', tradeName: 'Saha Textile' },
 		...{ booksStartOn: '2026-04-01', proprietor: { name: 'Meera Dey', pan: 'DBYPS6736R' }, updatedAt },
@@ -39,9 +39,13 @@ const profile = (updatedAt = '2026-12-31T10:40:00.000Z') =>
 
 async function opened(
 	listed: CompanyNamesOverTime,
-	{ permissions = ['setting.index', 'company.edit'], refused }: { permissions?: string[]; refused?: unknown } = {},
+	{
+		permissions = ['setting.index', 'company.edit'],
+		refused,
+		company = profile(),
+	}: { permissions?: string[]; refused?: unknown; company?: CompanyProfile } = {},
 ) {
-	let saved = profile();
+	let saved = company;
 	const gateway = {
 		profile: vi.fn(() => of(saved)),
 		names: vi.fn(() => of(listed)),
@@ -153,5 +157,11 @@ describe('the company’s names over time', () => {
 		await page.undoNames('next');
 		expect(notifier.showError).toHaveBeenCalledWith(expect.stringContaining('already in use'));
 		expect(page.saving()).toBe(false);
+	});
+
+	it('asks without a copy where the company was never saved', async () => {
+		const { page, gateway } = await opened({ since: null, rows: [] }, { company: profile(null) });
+		await page.undoNames('next');
+		expect(gateway.undoNames).toHaveBeenCalledExactlyOnceWith('next', null);
 	});
 });

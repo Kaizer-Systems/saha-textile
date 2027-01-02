@@ -124,6 +124,9 @@ describe.runIf(hasMongoEnv())('a renamed buyer’s orders in the orders list (rs
 		await orders.moveBuyerContact(`${P}nila`, is, is);
 		await orders.moveBuyerContact(`${P}nila`, { ...is, email: 'x' }, { ...is, email: null });
 		expect(await orders.findById(`${P}n1`)).toEqual(before);
+		// A phone taken away goes from the order; the address keeps the one its parcel may need.
+		await orders.moveBuyerContact(`${P}nila`, is, { ...is, mobile: null });
+		expect(await contact('n1')).toEqual(['new@example.com', undefined, '9000000002']);
 	});
 
 	it('still finds an order by the name and GSTIN it was placed under', async () => {

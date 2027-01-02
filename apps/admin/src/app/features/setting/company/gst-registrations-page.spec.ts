@@ -73,6 +73,12 @@ const LATER = registration('reg_2', {
 	active: false,
 });
 const NO_TERMS = registration('reg_3', { terms: [] as never });
+/** What another GSTIN of the same State moves: nothing. */
+const SAME_STATE = {
+	...{ problem: null, expectedLastCharacter: null, pan: 'AAPFU0939F', stateChanges: false },
+	...{ stateFrom: { code: '19', name: 'West Bengal' }, stateTo: { code: '19', name: 'West Bengal' } },
+	...{ toIntraState: [], toInterState: [] },
+};
 
 function mount(
 	options: {
@@ -340,13 +346,7 @@ describe('adding and editing a registration (G1, G2)', () => {
 
 	it('asks before the home registration gets another GSTIN (X04B), and keeps the form when it stays', async () => {
 		const ask = h.askConfirm.mockClear().mockResolvedValueOnce(false);
-		const shopDetailsImpact = vi.fn(() =>
-			of({
-				...{ problem: null, expectedLastCharacter: null, pan: 'AAPFU0939F', stateChanges: false },
-				...{ stateFrom: { code: '19', name: 'West Bengal' }, stateTo: { code: '19', name: 'West Bengal' } },
-				...{ toIntraState: [], toInterState: [] },
-			}),
-		);
+		const shopDetailsImpact = vi.fn(() => of(SAME_STATE));
 		const stock = { shopDetails: () => of({ gstin: BENGAL, registrationId: 'reg_1' }), shopDetailsImpact };
 		const other = registration('reg_2', { gstin: gstin('29AAPFU0939F1Z'), stateCode: '29' });
 		const { fixture, page, calls } = await opened({ stock, list: [IN_FORCE, other] });
@@ -368,6 +368,24 @@ describe('adding and editing a registration (G1, G2)', () => {
 		await settle(fixture);
 		await page.save();
 		expect([ask.mock.calls.length, calls.saveRegistration.mock.calls.length]).toEqual([2, 2]);
+	});
+
+	it('asks as well when the first registration says another GSTIN than the shop has had', async () => {
+		const ask = h.askConfirm.mockClear().mockResolvedValueOnce(false);
+		const stock = {
+			shopDetails: () => of({ gstin: BENGAL, registrationId: null }),
+			shopDetailsImpact: () => of(SAME_STATE),
+		};
+		const { page, calls } = await opened({ stock, list: [] });
+		page.add();
+		page.patch({ gstin: gstin('19AAPFU0939F2Z'), from: '2026-12-01' });
+		calls.registrations.mockClear();
+		await page.save();
+		expect([ask.mock.calls.length, calls.addRegistration.mock.calls.length]).toEqual([1, 0]);
+		// It is in no list yet, so there is no older copy to look for.
+		expect(calls.registrations).not.toHaveBeenCalled();
+		await page.save();
+		expect([ask.mock.calls.length, calls.addRegistration.mock.calls.length]).toEqual([2, 1]);
 	});
 
 	it('asks nothing about the shop’s GSTIN when somebody else saved the registration since it was opened', async () => {

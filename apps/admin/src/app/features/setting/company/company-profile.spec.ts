@@ -12,12 +12,13 @@ import { refused, speak } from '@core/accounts/cash-short.testing';
 import { CompanyGateway } from '@core/company/company.gateway';
 import { dayLimits } from '@core/date-rules/day-limits.testing';
 import { setDateLanguage } from '@core/i18n/date-language';
+import { LocationsGateway } from '@core/locations/locations.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { CompanyProfileSettings } from './company-profile';
 
-import type { BooksStartState, CompanyProfile, TemplatesOpen } from '@saha-textile/contracts';
+import type { BooksStartState, CompanyProfile, LocationChip, TemplatesOpen } from '@saha-textile/contracts';
 
 const profile = (patch: Partial<CompanyProfile> = {}): CompanyProfile => ({
 	kind: 'proprietorship',
@@ -63,6 +64,19 @@ const started: BooksStartState = {
 /** The same day, set before anything stands in the books. */
 const empty: BooksStartState = { ...started, earliestEntryOn: null, openingBalancesOn: null };
 
+const GARIAHAT = { id: 'loc_gar', name: 'Gariahat', shortCode: 'GAR' };
+const BARASAT = { id: 'loc_bar', name: 'Barasat', shortCode: 'BAR' };
+/** Somebody who works at every location. */
+const everywhere: LocationChip = {
+	current: null,
+	allLocations: true,
+	choices: [GARIAHAT, BARASAT],
+	elsewhere: [],
+	lookOnly: [],
+	maySwitch: true,
+	maySeeAll: true,
+};
+
 function setup(
 	current: CompanyProfile | null,
 	permissions = ['setting.index', 'company.edit'],
@@ -73,6 +87,7 @@ function setup(
 		start?: BooksStartState;
 		confirmError?: unknown;
 		partnerPay?: TemplatesOpen['partnerPay'];
+		places?: LocationChip;
 	} = {},
 ) {
 	const gateway = {
@@ -82,7 +97,7 @@ function setup(
 		saveProfile: vi.fn(() => (options.failSave ? throwError(() => new Error('down')) : of(current))),
 		saveWithBooks: vi.fn(() =>
 			options.saveError
-				? throwError(() => ({ error: { issues: [{ message: options.saveError }] } }))
+				? throwError(() => ({ error: { issues: [{ code: options.saveError, message: options.saveError }] } }))
 				: of(current),
 		),
 	};
@@ -98,6 +113,7 @@ function setup(
 		partnerPay: options.partnerPay ?? null,
 	};
 	const templates = { opens: vi.fn(() => of(opens)) };
+	const locations = { chip: vi.fn(() => of(options.places ?? everywhere)) };
 	const notifier = { showSuccess: vi.fn(), showError: vi.fn() };
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
@@ -114,13 +130,14 @@ function setup(
 			provideTanStackQuery(new QueryClient()),
 			{ provide: CompanyGateway, useValue: gateway },
 			{ provide: AccountsTemplatesGateway, useValue: templates },
+			{ provide: LocationsGateway, useValue: locations },
 			dayLimits('2026-12-26').provider,
 			{ provide: AuthStore, useValue: { permissions: signal(permissions), administrator: signal(false) } },
 			{ provide: NotificationService, useValue: notifier },
 		],
 	});
 	const fixture = TestBed.createComponent(CompanyProfileSettings);
-	return { fixture, page: fixture.componentInstance, gateway, templates, notifier };
+	return { fixture, page: fixture.componentInstance, gateway, templates, locations, notifier };
 }
 const settle = async (fixture: ReturnType<typeof setup>['fixture']) => {
 	for (let i = 0; i < 4; i++) {
@@ -211,6 +228,51 @@ describe('Settings › Company (accounts brief J1, CT1–CT6)', () => {
 		await refused.page.save();
 		expect(refused.notifier.showError).toHaveBeenCalled();
 		expect(refused.page.saving()).toBe(false);
+	});
+
+	describe('the books belong to the whole company', () => {
+		const owned = profile({ proprietor: { name: 'Owner', pan: 'ABCPS1234D', openingCapitalINR: 0 } });
+		const rights = ['setting.index', 'company.edit', 'accounts_template.edit'];
+		const atOne: LocationChip = { ...everywhere, choices: [GARIAHAT], elsewhere: [BARASAT], maySeeAll: false };
+		const button = (fixture: ReturnType<typeof setup>['fixture']) =>
+			(fixture.nativeElement.querySelector('#co_save') as HTMLElement).textContent?.trim();
+
+		it('sets them up for somebody who works at every location, and saves the company by itself for anyone else', async () => {
+			for (const [places, says, asked] of [
+				[everywhere, 'co_save_set_up', [1, 0]],
+				// Every location by name, and a company that has none open yet.
+				[{ ...everywhere, maySeeAll: false }, 'co_save_set_up', [1, 0]],
+				[{ ...everywhere, choices: [], maySeeAll: false }, 'co_save_set_up', [1, 0]],
+				[atOne, 'save', [0, 1]],
+				[{ ...atOne, elsewhere: [], lookOnly: [BARASAT] }, 'save', [0, 1]],
+			] as const) {
+				const { fixture, page, gateway, notifier } = setup(owned, rights, { places: places as LocationChip });
+				await settle(fixture);
+				expect(button(fixture)).toBe(says);
+				await page.save();
+				expect([gateway.saveWithBooks.mock.calls.length, gateway.saveProfile.mock.calls.length]).toEqual(asked);
+				expect(notifier.showSuccess).toHaveBeenCalledWith('company_saved');
+			}
+		});
+
+		it('refused because a location was taken away meanwhile, it keeps what was typed and saves the company on the next press', async () => {
+			const { fixture, page, gateway, locations, notifier } = setup(owned, rights, {
+				saveError: 'location_out_of_scope',
+			});
+			await settle(fixture);
+			page.set('tradeName', 'Typed here');
+			locations.chip.mockReturnValue(of(atOne));
+			await page.save();
+			expect(notifier.showError).toHaveBeenCalledTimes(1);
+			await settle(fixture);
+			expect([page.form()?.tradeName, page.saving(), button(fixture)]).toEqual(['Typed here', false, 'save']);
+			await page.save();
+			expect(gateway.saveWithBooks).toHaveBeenCalledTimes(1);
+			expect(gateway.saveProfile).toHaveBeenCalledExactlyOnceWith(
+				expect.objectContaining({ tradeName: 'Typed here' }),
+				'2026-11-23T10:00:00.000Z',
+			);
+		});
 	});
 
 	it('keeps the kind once the books are set up or an entry stands in them, and says what to do instead', async () => {

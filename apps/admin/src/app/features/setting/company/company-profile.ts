@@ -16,14 +16,17 @@ import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
 import { firstValueFrom } from 'rxjs';
 
 import { ACCOUNTS_TEMPLATE_KEYS, AccountsTemplatesGateway } from '@core/accounts/accounts-templates.gateway';
+import { refusalCode } from '@core/admin-users/refusals';
 import { COMPANY_KEYS, CompanyGateway } from '@core/company/company.gateway';
 import { dateRefusal } from '@core/date-rules/date-refusal';
+import { LOCATION_KEYS } from '@core/locations/locations.gateway';
 import { apiIssueParams, apiProblem, shortDate } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { PageWrapper } from '@layout/page-wrapper/page-wrapper';
 import { TitleCaseDirective } from '@shared/directives/title-case.directive';
 import { DateBox } from '@shared/ui/date-box/date-box';
+import { injectLocationReach } from '@shared/util/location-reach';
 
 import type {
 	BusinessKind,
@@ -72,6 +75,7 @@ export class CompanyProfileSettings {
 	private readonly transloco = inject(TranslocoService);
 	private readonly auth = inject(AuthStore);
 	private readonly templates = inject(AccountsTemplatesGateway);
+	private readonly reach = injectLocationReach();
 
 	readonly kinds = BUSINESS_KIND_LIST;
 	readonly canEdit = computed(() => this.auth.permissions().includes('company.edit'));
@@ -86,6 +90,16 @@ export class CompanyProfileSettings {
 		queryFn: () => firstValueFrom(this.templates.opens(this.form()?.kind ?? 'proprietorship')),
 	}));
 	readonly booksSetUp = computed(() => this.opens.data()?.booksSetUp ?? false);
+	/**
+	 * AT1: whether Save sets up the books as well. They belong to the whole company, so the API lets only a person who works
+	 * at every open location set them up. Anyone else who may change the company saves it by itself.
+	 */
+	readonly setsUpBooks = computed(
+		() =>
+			!this.booksSetUp() &&
+			this.auth.permissions().includes('accounts_template.edit') &&
+			this.reach.everyOpen().every((id) => !this.reach.lookOnly(id)),
+	);
 	readonly saving = signal(false);
 	readonly effects = computed(() => (this.form() ? kindEffects(this.form()!.kind) : null));
 	/** The day the books start as the books themselves stand, and whether a person confirmed the one set. */
@@ -364,7 +378,7 @@ export class CompanyProfileSettings {
 			const write = { ...rest, directors: rest.directors.filter(({ since }) => since) };
 			const copy = this.query.data()?.updatedAt ?? updatedAt ?? null;
 			// AT1: the first save sets up the books from the templates the kind unlocks, in the same step.
-			const withBooks = !this.booksSetUp() && this.auth.permissions().includes('accounts_template.edit');
+			const withBooks = this.setsUpBooks();
 			await firstValueFrom(
 				withBooks ? this.gateway.saveWithBooks(write, copy) : this.gateway.saveProfile(write, copy),
 			);
@@ -373,6 +387,9 @@ export class CompanyProfileSettings {
 			this.notifier.showSuccess(this.transloco.translate('company_saved'));
 		} catch (error) {
 			this.notifier.showError(this.refused(error));
+			// Their locations changed since the page read them: read again, so the next press saves the company by itself.
+			if (refusalCode(error) === 'location_out_of_scope')
+				await this.queryClient.invalidateQueries({ queryKey: LOCATION_KEYS.chip });
 		} finally {
 			this.saving.set(false);
 		}

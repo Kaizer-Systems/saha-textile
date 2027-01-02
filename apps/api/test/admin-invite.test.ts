@@ -1,7 +1,7 @@
 import { BadRequestException, UnauthorizedException } from '@nestjs/common';
 import type { AdminInvite } from '@saha-textile/contracts';
 import { AccountAlreadyExistsError } from '@saha-textile/core-domain';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { invitations, INVITED_PASSWORD, roleOf } from './office-memory';
 import { wholeRound } from './waiting-messages-copy';
@@ -383,7 +383,7 @@ describe('what became of an invitation’s email', () => {
 	])('is told as it is (%s)', async (status, emailStatus, left) => {
 		const h = invitations();
 		h.notifications.send.mockResolvedValue({ status } as never);
-		const invite = await h.create();
+		const invite = await h.invite();
 		expect([invite.emailStatus, h.waiting.rows.size]).toEqual([emailStatus, left]);
 		h.waiting.rows.clear();
 		expect(await h.service.resend(invite.id, 'boss')).toMatchObject({ emailStatus });
@@ -396,7 +396,7 @@ describe('an invitation whose email a stopped server did not send', () => {
 	const left = async () => {
 		const h = invitations();
 		h.notifications.send.mockRejectedValueOnce(new Error('the server stopped'));
-		expect(await h.create()).toMatchObject({ emailStatus: 'waiting' });
+		expect(await h.invite()).toMatchObject({ emailStatus: 'waiting' });
 		const [invite] = h.invites as [AdminInvite];
 		expect([h.sent, [...h.waiting.rows.keys()]]).toEqual([[], [`admin_invite:${invite.id}`]]);
 		const round = () => {

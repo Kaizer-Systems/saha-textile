@@ -1694,10 +1694,7 @@ export class Details {
 				// pl02: "Payment received: ₹15,800 through the INR gateway, reference 313012345678. …"
 				await this.queryClient.invalidateQueries({ queryKey: [...ORDERS_KEY] });
 				// "… the customer was emailed" only when the email went, as the order read again says.
-				const went = emailWent(
-					this.order()?.history ?? [],
-					({ kind, to }) => kind === 'payment' || to === 'placed',
-				);
+				const went = emailWent(this.order(), ({ kind, to }) => kind === 'payment' || to === 'placed');
 				if (went === 'sent')
 					this.notifier.showSuccess(
 						this.t('ord_request_paid_detail_toast', {

@@ -99,7 +99,7 @@ function harness(fail = false) {
 
 describe('what became of the messages the history lists', () => {
 	const history = (...messages: unknown[]) => [
-		OrderHistoryEntry.parse({ at: '2026-11-18T06:00:00.000Z', kind: 'status', messages }),
+		OrderHistoryEntry.parse({ at: '2026-11-18T06:00:00.000Z', by: null, kind: 'status', messages }),
 	];
 	const waiting = waitingMessagesInMemory();
 	const notices = (statuses: Record<string, MessageOutboxStatus> | null) =>

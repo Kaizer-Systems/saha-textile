@@ -1259,9 +1259,18 @@ describe('the order page: actions', () => {
 	});
 
 	it('ship on or after: saved as it is picked or cleared, and back to the order’s own day when refused', async () => {
-		const set = { kind: 'shipOnOrAfter', at: '2026-05-08T05:00:00.000Z', by: 'adm_1', to: '2026-05-12' };
+		const set = {
+			kind: 'shipOnOrAfter',
+			at: '2026-05-08T05:00:00.000Z',
+			by: 'adm_1',
+			to: '2026-05-12',
+			messages: [],
+		};
 		const planned = detail(
-			{ shipOnOrAfter: '2026-05-12', history: [set, { kind: 'comment', at: '2026-05-08T05:01:00.000Z' }] },
+			{
+				shipOnOrAfter: '2026-05-12',
+				history: [set, { kind: 'comment', at: '2026-05-08T05:01:00.000Z', messages: [] }],
+			},
 			{ shipAfter: { day: '2026-05-12', ahead: true }, staff: { adm_1: 'Moulik Patra' } },
 		);
 		const { page, gateway, notifier } = render({ permissions: ['order.edit'] });
@@ -1298,7 +1307,7 @@ describe('the order page: actions', () => {
 		data.set(detail());
 		const { page } = render();
 		const line = (to: string | null) =>
-			page.historyLine({ kind: 'shipOnOrAfter', at: '2026-05-08T05:00:00.000Z', to } as never);
+			page.historyLine({ kind: 'shipOnOrAfter', at: '2026-05-08T05:00:00.000Z', to, messages: [] } as never);
 		expect(line('2026-05-12')).toMatchObject({ lead: 'ord_ship_after', text: '12 May 2026' });
 		expect(line(null)).toMatchObject({ lead: 'ord_ship_after', text: 'ord_hist_ship_after_cleared' });
 	});

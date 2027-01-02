@@ -1,6 +1,6 @@
 import { shortDate } from '@core/purchasing/purchasing-format';
 
-import type { MessageWent, OrderHistoryEntry } from '@saha-textile/contracts';
+import type { MessageWent, Order, OrderHistoryEntry } from '@saha-textile/contracts';
 
 type Kind = OrderHistoryEntry['kind'];
 type Translate = (key: string, params?: Record<string, unknown>) => string;
@@ -34,11 +34,12 @@ export const HISTORY_WORDS: Record<Kind, string> = {
 	shipOnOrAfter: 'ord_ship_after',
 };
 
-/** What became of the email of the newest entry asked for; null when it had none. */
+/** What became of the email of the newest entry asked for; null when it had none, or the order could not be read. */
 export const emailWent = (
-	history: readonly OrderHistoryEntry[],
+	order: Pick<Order, 'history'> | null | undefined,
 	asked: (entry: OrderHistoryEntry) => boolean,
-): MessageWent | null => history.findLast(asked)?.messages.find(({ channel }) => channel === 'email')?.went ?? null;
+): MessageWent | null =>
+	order?.history.findLast(asked)?.messages.find(({ channel }) => channel === 'email')?.went ?? null;
 
 /** What the order page gives the words below: its language, its money and a line's name by its id. */
 export interface FlowHistoryTools {

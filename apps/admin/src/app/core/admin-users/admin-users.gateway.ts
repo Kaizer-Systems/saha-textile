@@ -24,8 +24,16 @@ export type InviteToSend = Pick<AdminInviteRequest, 'email' | 'firstName' | 'sur
 	places?: AdminUserLocationsWrite;
 };
 export type PendingInvite = AdminInviteView;
-export type InviteSent = { id: string; staffId: string | null; expiresAt: string; emailStatus: MessageWent };
-export type InviteSentAgain = { sent: boolean; emailStatus: MessageWent };
+export interface InviteSent {
+	id: string;
+	staffId: string | null;
+	expiresAt: string;
+	emailStatus: MessageWent;
+}
+export interface InviteSentAgain {
+	sent: boolean;
+	emailStatus: MessageWent;
+}
 export type RoleWithPermissions = Role;
 /** The roles and extra permissions the signed-in person may give, as the server's own grant rules work them out. */
 export type Givable = AdminGivableResponse;

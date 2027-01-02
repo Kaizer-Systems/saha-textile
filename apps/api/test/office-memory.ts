@@ -442,9 +442,15 @@ export function invitations() {
 			roleId: 'r_packer',
 			...over,
 		}) as never;
-	const create = (over: object = {}, invitedByUserId = 'boss', requestId?: string) =>
+	/** The service's own answer, with what became of the email. */
+	const invite = (over: object = {}, invitedByUserId = 'boss', requestId?: string) =>
 		service.create({ request: ask(over), invitedByUserId, requestId });
+	/** The invitation as it is stored, which a test may change. */
+	const create = async (...asked: Parameters<typeof invite>) => {
+		const { id } = await invite(...asked);
+		return o.invites.find((row) => row.id === id) as AdminInvite;
+	};
 	const accept = (over: object = {}) =>
 		service.accept({ token: sent.at(-1)?.variables.token, password: INVITED_PASSWORD, ...over } as never);
-	return { ...o, service, auth, sent, create, accept, waiting, notifications };
+	return { ...o, service, auth, sent, invite, create, accept, waiting, notifications };
 }

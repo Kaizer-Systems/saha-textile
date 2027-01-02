@@ -102,8 +102,9 @@ describe.runIf(hasMongoEnv())('notification send claims and plan reservations (r
 	it('answers what became of the sends under these keys, and leaves out a key nothing was sent under', async () => {
 		const [going, gone] = [`${P}key_going`, `${P}key_gone`];
 		await outbox.claimSend(entry('going'), going, 60_000);
-		await outbox.claimSend(entry('gone'), gone, 60_000);
-		await outbox.updateStatus({ entryId: entry('gone').id, status: 'sent' });
+		const sent = entry('gone');
+		await outbox.claimSend(sent, gone, 60_000);
+		await outbox.updateStatus({ entryId: sent.id, status: 'sent' });
 		expect(await outbox.statusesOf([going, gone, `${P}key_never`])).toEqual({ [going]: 'queued', [gone]: 'sent' });
 	});
 

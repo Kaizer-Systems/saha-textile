@@ -814,7 +814,7 @@ export class OrderStatusPopup {
 	private async readEmailed(orderId: string): Promise<void> {
 		const after = await firstValueFrom(this.gateway.detail(orderId)).catch(() => null);
 		const cancelled = (entry: OrderHistoryEntry) => entry.kind === 'status' && entry.to === 'cancelled';
-		this.emailed.set(emailWent(after?.order.history ?? [], cancelled) === 'sent');
+		this.emailed.set(emailWent(after?.order, cancelled) === 'sent');
 	}
 
 	/** A voucher back from Try again or Pay by bank transfer; once every refund went through, the popup closes. */

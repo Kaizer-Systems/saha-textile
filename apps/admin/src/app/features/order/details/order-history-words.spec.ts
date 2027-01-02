@@ -29,10 +29,11 @@ describe('what became of an entry’s email', () => {
 			});
 		const cancelled = (entry: OrderHistoryEntry) => entry.to === 'cancelled';
 		const history = [told('cancelled', 'failed'), told('cancelled', 'sent'), told('placed', 'waiting')];
-		expect(emailWent(history, cancelled)).toBe('sent');
-		expect(emailWent([told('cancelled')], cancelled)).toBeNull();
-		expect(emailWent([row('status', { to: 'cancelled' })], cancelled)).toBeNull();
-		expect(emailWent([], cancelled)).toBeNull();
+		expect(emailWent({ history }, cancelled)).toBe('sent');
+		expect(emailWent({ history: [told('cancelled')] }, cancelled)).toBeNull();
+		expect(emailWent({ history: [row('status', { to: 'cancelled' })] }, cancelled)).toBeNull();
+		expect(emailWent({ history: [] }, cancelled)).toBeNull();
+		expect(emailWent(null, cancelled)).toBeNull();
 	});
 });
 

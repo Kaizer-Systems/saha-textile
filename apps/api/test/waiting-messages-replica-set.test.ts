@@ -103,6 +103,7 @@ const shown = async (order: Order) => {
 	const { notices } = copy();
 	const entry = OrderHistoryEntry.parse({
 		at,
+		by: null,
 		kind: 'created',
 		messages: notices.plan(order, ['order_confirmed'], false, '1'),
 	});

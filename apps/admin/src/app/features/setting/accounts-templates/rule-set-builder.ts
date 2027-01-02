@@ -20,7 +20,7 @@ import { revealOpened } from '@shared/utils/reveal-opened';
 
 import { templateRefusals } from './accounts-templates-page';
 import {
-	COLUMN_CLASS,
+	COLUMN_HOLDS,
 	LIMIT_PERS,
 	bandWords,
 	columnsOf,
@@ -168,7 +168,7 @@ export class RuleSetBuilderPage {
 	readonly columns = computed(() => columnsOf(this.list()));
 	/** The name comes first in every table; the rest of a row follows it. */
 	readonly afterName = computed(() => this.columns().slice(1));
-	readonly columnClass = COLUMN_CLASS;
+	readonly columnHolds = COLUMN_HOLDS;
 	private readonly words: RuleWords = {
 		say: (key, params) => this.transloco.translate(key, params ?? {}),
 		count: (key, count) => translateCount(this.transloco, key, count),

@@ -69,7 +69,7 @@
 					<thead>
 						<tr>
 							@for (column of columns(); track column) {
-							<th [class]="columnClass[column]">{{ headOf(column) | transloco }}</th>
+							<th [class]="'holds-' + columnHolds[column]">{{ headOf(column) | transloco }}</th>
 							}
 						</tr>
 					</thead>

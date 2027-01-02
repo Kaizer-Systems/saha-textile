@@ -88,7 +88,7 @@ describe.skipIf(!canRun())('a bag two people change at once', { timeout: 120_000
 		shopper = { principal: { ...shopper.principal, userId: `cus_${randomUUID()}` } };
 		const guest = await add('prod_guest', {});
 		const join = () => service(app, CartService).mergeGuestCartForUser(userId(), guest.guestTokenRaw);
-		went(await raceAtOnce(2, (index) => (index ? join() : add('prod_first'))));
+		went(await raceAtOnce<unknown>(2, (index) => (index ? join() : add('prod_first'))));
 		expect(await stored()).toEqual([{ prod_first: 1, prod_guest: 1 }]);
 	});
 
@@ -128,7 +128,7 @@ describe.skipIf(!canRun())('a bag two people change at once', { timeout: 120_000
 
 	it('keeps a piece added while another is taken out', async () => {
 		await filled(lineOf('prod_a'), lineOf('prod_b'));
-		went(await raceAtOnce(2, (index) => (index ? bags().remove('line_prod_a', shopper) : add('prod_c'))));
+		went(await raceAtOnce<unknown>(2, (index) => (index ? bags().remove('line_prod_a', shopper) : add('prod_c'))));
 		expect(await stored()).toEqual([{ prod_b: 1, prod_c: 1 }]);
 	});
 });

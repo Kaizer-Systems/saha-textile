@@ -4,7 +4,7 @@ import {
 	MongoAdminOrderRepository,
 	MongoBalanceComparison,
 	MongoGiftCardRepository,
-	MongoLedgerRepository,
+	MongoGeneralLedgerRepository,
 	MongoOrderPaymentRepository,
 	MongoTransactionManager,
 } from '@saha-textile/adapters-db-mongo';
@@ -141,7 +141,7 @@ describe.skipIf(!canRun())('a refund to two balances of one gift card', { timeou
 		const second = await pay(both.map((lot) => [lot, lot.leftINR]));
 		await allSay(0);
 		// Stopped at its voucher, the refund puts nothing back; asked twice at one moment, it is made once.
-		await nothingOfItStays([MongoLedgerRepository.prototype, 'insertVoucher'], () => giveBack(second));
+		await nothingOfItStays([MongoGeneralLedgerRepository.prototype, 'insertVoucher'], () => giveBack(second));
 		await raceAtOnce(2, () => giveBack(second));
 		const voucher = await giveBack(second);
 		expect(await lines(voucher?.id as string)).toEqual([

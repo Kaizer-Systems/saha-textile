@@ -5,7 +5,7 @@ import {
 	GiftCardModel,
 	MongoAdminOrderRepository,
 	MongoGiftCardRepository,
-	MongoLedgerRepository,
+	MongoGeneralLedgerRepository,
 	MongoTransactionManager,
 } from '@saha-textile/adapters-db-mongo';
 import { type GiftCardLot, type Order, PeriodLockWrite } from '@saha-textile/contracts';
@@ -131,7 +131,7 @@ describe.skipIf(!canRun())('gift card money past its last day', { timeout: 240_0
 		expect([await left(all), await left(some), await owed()]).toEqual([2_000, 500, rs(2_500)]);
 
 		// Stopped at the journal, the cards keep their money.
-		await nothingOfItStays([MongoLedgerRepository.prototype, 'insertVoucher'], () => round(day));
+		await nothingOfItStays([MongoGeneralLedgerRepository.prototype, 'insertVoucher'], () => round(day));
 		expect((await round(day)).lapsed).toBe(2);
 		const second = { ...first, key: `giftCardLapse:${day}:2`, paise: rs(2_500) };
 		expect([await journals(day), await owed()]).toEqual([[first, second], 0]);

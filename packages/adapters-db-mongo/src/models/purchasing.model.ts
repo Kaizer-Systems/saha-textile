@@ -2,6 +2,7 @@ import { type Model, Schema, model, models } from 'mongoose';
 
 import { COLLECTION_NAMES } from '../collection-names';
 import { IS_TEXT } from './is-text';
+import { photoKey } from './photo-key';
 
 /**
  * Purchases and stock (purchases and stock brief, revision 2).
@@ -65,6 +66,7 @@ export const isGstinClash = (error: unknown): boolean => {
 SupplierSchema.index({ pan: 1 });
 SupplierSchema.index({ deletedAt: 1, active: 1, legalName: 1 });
 
+photoKey(SupplierSchema, 'setOff.mediaId');
 export const SupplierModel: Model<AggregateDoc> =
 	(models.Supplier as Model<AggregateDoc>) ?? model<AggregateDoc>('Supplier', SupplierSchema);
 
@@ -195,6 +197,7 @@ PurchaseInvoiceSchema.index(
 	{ partialFilterExpression: { purchaseOrderId: IS_TEXT } },
 );
 
+photoKey(PurchaseInvoiceSchema, 'billAttachment.assetId', 'lines.damagePhotoAssetIds');
 export const PurchaseInvoiceModel: Model<AggregateDoc> =
 	(models.PurchaseInvoice as Model<AggregateDoc>) ?? model<AggregateDoc>('PurchaseInvoice', PurchaseInvoiceSchema);
 
@@ -215,6 +218,7 @@ SupplierPaymentSchema.index({ supplierId: 1, paidOn: 1 });
 // The cash paid on a day, for the limit on cash to one person (A-70).
 SupplierPaymentSchema.index({ mode: 1, paidOn: 1 });
 
+photoKey(SupplierPaymentSchema, 'proofAssetId');
 export const SupplierPaymentModel: Model<AggregateDoc> =
 	(models.SupplierPayment as Model<AggregateDoc>) ?? model<AggregateDoc>('SupplierPayment', SupplierPaymentSchema);
 
@@ -244,6 +248,7 @@ PurchaseReturnSchema.index({ supplierId: 1, createdAt: -1 });
 PurchaseReturnSchema.index({ createdAt: -1, _id: -1 });
 PurchaseReturnSchema.index({ status: 1, createdAt: -1, _id: -1 });
 
+photoKey(PurchaseReturnSchema, 'photoAssetIds', 'settlements.attachmentAssetId');
 export const PurchaseReturnModel: Model<AggregateDoc> =
 	(models.PurchaseReturn as Model<AggregateDoc>) ?? model<AggregateDoc>('PurchaseReturn', PurchaseReturnSchema);
 
@@ -363,6 +368,7 @@ StockAdjustmentSchema.index({ status: 1, requestedAt: -1, _id: -1 });
 StockAdjustmentSchema.index({ requestKey: 1 }, { unique: true, partialFilterExpression: { requestKey: IS_TEXT } });
 StockAdjustmentSchema.index({ variantId: 1, requestedAt: -1 });
 
+photoKey(StockAdjustmentSchema, 'photoAssetIds');
 export const StockAdjustmentModel: Model<AggregateDoc> =
 	(models.StockAdjustment as Model<AggregateDoc>) ?? model<AggregateDoc>('StockAdjustment', StockAdjustmentSchema);
 

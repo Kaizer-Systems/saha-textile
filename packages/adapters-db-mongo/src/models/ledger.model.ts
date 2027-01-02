@@ -3,6 +3,7 @@ import { type Model, Schema, model, models } from 'mongoose';
 import { COLLECTION_NAMES } from '../collection-names';
 import type { AggregateDoc } from './purchasing.model';
 import { IS_TEXT } from './is-text';
+import { photoKey } from './photo-key';
 
 // strictQuery off: filters name fields these loose schemas don't declare (reverseOn, holderId…), which Mongoose
 // would otherwise drop from the query and match every row.
@@ -54,6 +55,7 @@ JournalVoucherSchema.index({ reverseOn: 1, reversedById: 1 });
 JournalVoucherSchema.index({ 'source.type': 1, 'source.id': 1 });
 // E1: a voucher's later versions, found by its first version.
 JournalVoucherSchema.index({ firstVersionId: 1 }, { partialFilterExpression: { firstVersionId: IS_TEXT } });
+photoKey(JournalVoucherSchema, 'attachments.assetId');
 export const JournalVoucherModel: Model<AggregateDoc> =
 	(models.JournalVoucher as Model<AggregateDoc>) ?? model<AggregateDoc>('JournalVoucher', JournalVoucherSchema);
 
@@ -101,6 +103,7 @@ const VoucherDraftSchema = new Schema<AggregateDoc>(
 VoucherDraftSchema.index({ updatedAt: -1 });
 /** Once per key: one recurring entry's draft per day (`recurring:<entryId>:<day>`); drafts by hand carry none. */
 VoucherDraftSchema.index({ key: 1 }, { unique: true, partialFilterExpression: { key: IS_TEXT } });
+photoKey(VoucherDraftSchema, 'attachments.assetId');
 export const VoucherDraftModel: Model<AggregateDoc> =
 	(models.VoucherDraft as Model<AggregateDoc>) ?? model<AggregateDoc>('VoucherDraft', VoucherDraftSchema);
 
@@ -109,6 +112,7 @@ const GstReturnSchema = new Schema<AggregateDoc>(
 	{ _id: { type: String, required: true }, at: { type: String, required: true } },
 	{ ...loose, collection: COLLECTION_NAMES.GstReturn },
 );
+photoKey(GstReturnSchema, 'acknowledgement.assetId');
 export const GstReturnModel: Model<AggregateDoc> =
 	(models.GstReturn as Model<AggregateDoc>) ?? model<AggregateDoc>('GstReturn', GstReturnSchema);
 

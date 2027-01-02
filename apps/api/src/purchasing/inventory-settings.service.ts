@@ -175,9 +175,10 @@ export class InventorySettingsService {
 		if (booksChanged)
 			changes.push(`books closed up to from ${closedNow ?? 'none'} to ${booksClosedUpTo ?? 'none'}`);
 		for (const [key, label] of Object.entries(LABELS)) {
+			// Each of these has a default, so there is always a value on both sides.
 			const from = (before as unknown as Record<string, unknown>)[key];
 			const to = (next as unknown as Record<string, unknown>)[key];
-			if (from !== to) changes.push(`${label} from ${String(from ?? 'none')} to ${String(to ?? 'none')}`);
+			if (from !== to) changes.push(`${label} from ${String(from)} to ${String(to)}`);
 		}
 		for (const [key, label] of Object.entries(STEP_LABELS)) {
 			const from = (before.stepRules as Record<string, unknown>)[key];

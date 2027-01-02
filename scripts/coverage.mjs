@@ -15,7 +15,8 @@
  * then deletes it.
  * Any file Vitest still refuses to parse fails the run, so the count cannot shrink quietly.
  *
- * The Mongo adapter suite needs the replica set: `pnpm mongo:up`. It runs on `saha_textile_it`.
+ * The Mongo adapter suite needs the replica set: `pnpm mongo:up`. It runs on `saha_textile_it`. In a working copy
+ * (git worktree) the server has to be named, with MONGODB_HOST and MONGODB_PORT.
  */
 import { spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -24,7 +25,7 @@ import { join } from 'node:path';
 import { AREAS, ROOT, WORKSPACES } from './test-report/areas.mjs';
 import { failures } from './test-report/failures.mjs';
 import { coverageMeta } from './test-report/meta.mjs';
-import { localMongoTarget, testDatabaseUri } from './secrets/test-login.mjs';
+import { localMongoTarget, takesMainServerUnasked, testDatabaseUri } from './secrets/test-login.mjs';
 
 const METRICS = ['statements', 'branches', 'functions', 'lines'];
 /**
@@ -179,6 +180,13 @@ const names = wanted.length ? wanted : Object.keys(WORKSPACES);
 const unknown = names.filter((name) => !WORKSPACES[name]);
 if (unknown.length) {
 	console.error(`Unknown workspace: ${unknown.join(', ')}`);
+	process.exit(2);
+}
+const databaseSuites = names.filter((name) => WORKSPACES[name].mongo);
+if (databaseSuites.length && takesMainServerUnasked()) {
+	console.error(
+		`The tests of ${databaseSuites.join(' and ')} need a MongoDB, and this working copy names none. They would run on the main folder's own server, which its shop uses. Name a test server: MONGODB_HOST=127.0.0.1 MONGODB_PORT=<port> pnpm coverage -- ${names.join(' ')}`,
+	);
 	process.exit(2);
 }
 

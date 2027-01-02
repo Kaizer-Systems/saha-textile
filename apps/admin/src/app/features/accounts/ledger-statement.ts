@@ -6,6 +6,7 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { todayInIndia } from '@saha-textile/core-domain/days';
 import { injectQuery } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom, map } from 'rxjs';
 
 import { LEDGER_KEYS, LedgerGateway } from '@core/accounts/ledger.gateway';
@@ -38,6 +39,8 @@ const PAGE = 25;
 		RouterLink,
 		ExportMenu,
 		ShortDatePipe,
+		Select2,
+		Select2OptionDirective,
 	],
 	templateUrl: './ledger-statement.html',
 })

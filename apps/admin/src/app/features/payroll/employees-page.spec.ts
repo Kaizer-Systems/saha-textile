@@ -13,6 +13,7 @@ import { dayLimits, pickDay } from '@core/date-rules/day-limits.testing';
 import { LocationsGateway } from '@core/locations/locations.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { choose, isList } from '@shared/ui/select/select.testing';
 
 import { EmployeesPage, STRUCTURE_HEADS, employeeWrite, structureCheck } from './employees-page';
 import { PAYROLL_REFUSALS } from './payroll-refusals.testing';
@@ -157,8 +158,9 @@ const all = (fixture: { nativeElement: HTMLElement }, selector: string) =>
 const modal = (selector: string) => document.querySelector(`.emp-test-modal ${selector}`) as HTMLElement | null;
 const enter = (control: Element | null | undefined, value: string) => {
 	const box = control as HTMLInputElement;
+	if (isList(box)) return choose(box, value);
 	box.value = value;
-	box.dispatchEvent(new Event(box instanceof HTMLSelectElement ? 'change' : 'input'));
+	box.dispatchEvent(new Event('input'));
 };
 
 describe('the half-the-pay wage rule (S4)', () => {

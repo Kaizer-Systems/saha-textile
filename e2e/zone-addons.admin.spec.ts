@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-import { ADMIN, typeInPicker } from './support';
+import { ADMIN, pickFrom, typeInPicker } from './support';
 
 /**
  * A zone rule's "Also apply to stitching and add-ons" switch (owner, DEC-B2B-ZONES 20 Nov: "Rule
@@ -41,7 +41,7 @@ test('a zone rule carries its % off to stitching and add-ons only when switched 
 	);
 
 	// A flat price prices the piece only: the switch greys and says why.
-	await page.locator('app-zone-formula select').first().selectOption('flatPrice');
+	await pickFrom(page.locator('app-zone-formula select2').first(), 'A flat price');
 	await expect(toggle).toBeDisabled();
 	await expect(page.locator('body')).toContainText(
 		'prices the piece only; stitching and add-ons keep their listed price',

@@ -285,6 +285,13 @@ describe('the upload flow: the last cases', () => {
 		]);
 		flow.togglePick('a.jpg', 'square_1x1');
 		expect(picks('a.jpg')).toEqual([{ profileKey: 'product_3x4', fills: ['as_is'] }]);
+		// A fill ticked under a profile not chosen yet chooses the profile, with that fill alone.
+		flow.toggleFill('a.jpg', 'square_1x1', 'blur');
+		expect(picks('a.jpg')).toEqual([
+			{ profileKey: 'product_3x4', fills: ['as_is'] },
+			{ profileKey: 'square_1x1', fills: ['blur'] },
+		]);
+		flow.togglePick('a.jpg', 'square_1x1');
 
 		flow.bulkProfile.set('product_3x4');
 		flow.bulk('add');

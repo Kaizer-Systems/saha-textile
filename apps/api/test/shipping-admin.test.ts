@@ -111,6 +111,7 @@ function memoryRepository(
 		versions,
 		listRuleSets: async () => [...sets.values()],
 		findRuleSet: async (id) => sets.get(id) ?? null,
+		holdRuleSet: async (id) => (sets.get(id)?.activeVersion ?? null) !== null,
 		createRuleSet: async (r) => (sets.has(r.id) ? false : (sets.set(r.id, r), true)),
 		saveRuleSet: async (r, expected) => (sets.get(r.id)?.revision === expected ? (sets.set(r.id, r), true) : false),
 		deleteRuleSet: async (id, expected) => (sets.get(id)?.revision === expected ? sets.delete(id) : false),

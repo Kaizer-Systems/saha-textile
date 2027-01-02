@@ -170,7 +170,7 @@ export class MongoCreditNoteRepository implements CreditNoteRepository {
 	}
 
 	async deleteDraft(id: string): Promise<void> {
-		const result = await CreditNoteModel.deleteOne({ _id: id, status: 'draft' }).exec();
+		const result = await CreditNoteModel.deleteOne({ _id: id, status: 'draft' }, { session: sessionFrom() }).exec();
 		if (result.deletedCount !== 1) throw new Error('credit_note_not_draft');
 	}
 }

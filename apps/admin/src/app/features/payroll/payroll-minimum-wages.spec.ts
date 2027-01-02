@@ -13,6 +13,7 @@ import { dayLimits, pickDay } from '@core/date-rules/day-limits.testing';
 import { LocationsGateway } from '@core/locations/locations.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { choose, isList } from '@shared/ui/select/select.testing';
 
 import { PayrollRulesPage, SKILL_LEVELS, startingForm, stateToForm, stateToWrite } from './payroll-rules-page';
 
@@ -155,8 +156,11 @@ async function editing(options: { version?: PayrollRulesVersion; locations?: unk
 const modal = <T extends HTMLElement = HTMLInputElement>(selector: string) =>
 	document.querySelector(`.mw-test-modal ${selector}`) as T | null;
 const enter = async (redraw: () => Promise<void>, box: Element | null | undefined, value: string) => {
-	(box as HTMLInputElement).value = value;
-	box?.dispatchEvent(new Event(box instanceof HTMLSelectElement ? 'change' : 'input'));
+	if (isList(box)) choose(box, value);
+	else {
+		(box as HTMLInputElement).value = value;
+		box?.dispatchEvent(new Event('input'));
+	}
 	await redraw();
 };
 const click = async (redraw: () => Promise<void>, target: Element | null | undefined) => {

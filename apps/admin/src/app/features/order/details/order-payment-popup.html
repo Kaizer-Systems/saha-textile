@@ -38,21 +38,26 @@
 			<label
 				class="form-label-title col-sm-4 mb-0"
 				for="pay_currency"
+				id="pay_currency_label"
 			>
 				{{ 'ord_abroad_currency' | transloco }}
 				<span class="theme-color required-dot ms-2">*</span>
 			</label>
 			<div class="col-sm-8">
-				<select
-					class="form-select"
+				<select2
+					class="custom-select keep-case"
 					id="pay_currency"
-					[ngModel]="currency()"
-					(ngModelChange)="currency.set($event)"
+					ariaLabelledby="pay_currency_label"
+					[value]="currency()"
+					(update)="currency.set($any($event.value))"
 				>
 					@for (code of currencies; track code) {
-					<option [value]="code">{{ currencyLabel(code) }}</option>
+					<ng-option
+						[value]="code"
+						[label]="currencyLabel(code)"
+					/>
 					}
-				</select>
+				</select2>
 			</div>
 		</div>
 		<div class="row align-items-center mb-3">
@@ -246,19 +251,24 @@
 			<label
 				class="form-label"
 				for="pay_method"
+				id="pay_method_label"
 			>
 				{{ 'ord_col_method' | transloco }}
 			</label>
-			<select
-				class="form-select"
+			<select2
+				class="custom-select keep-case"
 				id="pay_method"
-				[ngModel]="method()"
-				(ngModelChange)="method.set($event)"
+				ariaLabelledby="pay_method_label"
+				[value]="method()"
+				(update)="method.set($any($event.value))"
 			>
 				@for (item of methods; track item) {
-				<option [value]="item">{{ 'ord_method_' + item | transloco }}</option>
+				<ng-option
+					[value]="item"
+					[label]="'ord_method_' + item | transloco"
+				/>
 				}
-			</select>
+			</select2>
 		</div>
 		}
 		<div class="col-md-6">

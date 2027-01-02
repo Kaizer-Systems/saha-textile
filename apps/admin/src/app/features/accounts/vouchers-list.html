@@ -126,17 +126,24 @@
 				[ngModel]="search()"
 				(ngModelChange)="search.set($event); page.set(1)"
 			/>
-			<select
-				class="form-select w-auto"
+			<select2
+				class="custom-select min-w-cls keep-case"
 				id="vouchers_kind"
-				[ngModel]="kind()"
-				(ngModelChange)="kind.set($event); page.set(1)"
+				[title]="'accounts_every_kind' | transloco"
+				[value]="kind()"
+				(update)="kind.set($any($event.value)); page.set(1)"
 			>
-				<option value="">{{ 'accounts_every_kind' | transloco }}</option>
+				<ng-option
+					value=""
+					[label]="'accounts_every_kind' | transloco"
+				/>
 				@for (k of kinds; track k) {
-				<option [value]="k">{{ 'accounts_kind_' + k | transloco }}</option>
+				<ng-option
+					[value]="k"
+					[label]="'accounts_kind_' + k | transloco"
+				/>
 				}
-			</select>
+			</select2>
 			<app-period-picker (changed)="setPeriod($event)" />
 		</div>
 		@if (canPost()) {

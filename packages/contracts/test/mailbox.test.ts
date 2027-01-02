@@ -8,6 +8,7 @@ import {
 	MailboxAccessWrite,
 	MailboxOAuthCallbackQuery,
 } from '../src/mailbox';
+import { CONTACT_MAX } from '../src/values';
 
 const message = {
 	name: 'Ananya',
@@ -26,6 +27,14 @@ describe('ContactMessageRequest', () => {
 			website: '',
 		});
 		expect(CONTACT_MIN_ELAPSED_MS).toBe(3_000);
+	});
+
+	it('takes each box up to the length the form is told, and no character more', () => {
+		for (const box of ['name', 'phone', 'subject', 'message'] as const) {
+			const filled = (length: number) =>
+				ContactMessageRequest.safeParse({ ...message, [box]: 'a'.repeat(length) }).success;
+			expect([box, filled(CONTACT_MAX[box]), filled(CONTACT_MAX[box] + 1)]).toEqual([box, true, false]);
+		}
 	});
 
 	it('refuses short fields, a bad email and more than three links', () => {

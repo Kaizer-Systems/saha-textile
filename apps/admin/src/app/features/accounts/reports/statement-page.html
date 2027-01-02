@@ -75,31 +75,43 @@
 		</div>
 		<div class="d-flex flex-column">
 			<small class="text-muted">{{ 'stmt_compare_with' | transloco }}</small>
-			<select
-				class="form-select w-auto"
+			<select2
+				class="custom-select min-w-cls keep-case"
 				id="statement_compare"
-				[attr.aria-label]="'stmt_compare_with' | transloco"
-				[ngModel]="compare()"
-				(ngModelChange)="compare.set($event)"
+				[title]="'stmt_compare_with' | transloco"
+				[value]="compare()"
+				(update)="compare.set($any($event.value))"
 			>
-				<option value="yearBefore">{{ (sheet() && lastYearEnd()) || ('stmt_year_before' | transloco) }}</option>
-				<option value="none">{{ 'stmt_compare_nothing' | transloco }}</option>
-			</select>
+				<ng-option
+					value="yearBefore"
+					[label]="(sheet() && lastYearEnd()) || ('stmt_year_before' | transloco)"
+				/>
+				<ng-option
+					value="none"
+					[label]="'stmt_compare_nothing' | transloco"
+				/>
+			</select2>
 		</div>
 		<div class="d-flex flex-column">
 			<small class="text-muted">{{ 'statement_location' | transloco }}</small>
-			<select
-				class="form-select w-auto"
+			<select2
+				class="custom-select min-w-cls keep-case"
 				id="statement_location"
-				[attr.aria-label]="'statement_location' | transloco"
-				[ngModel]="locationId()"
-				(ngModelChange)="locationId.set($event)"
+				[title]="'statement_location' | transloco"
+				[value]="locationId()"
+				(update)="locationId.set($any($event.value))"
 			>
-				<option value="">{{ 'stmt_whole_business' | transloco }}</option>
+				<ng-option
+					value=""
+					[label]="'stmt_whole_business' | transloco"
+				/>
 				@for (l of active(); track l.id) {
-				<option [value]="l.id">{{ l.name }}</option>
+				<ng-option
+					[value]="l.id"
+					[label]="l.name"
+				/>
 				}
-			</select>
+			</select2>
 		</div>
 		<div class="d-flex align-items-center gap-2 pb-1">
 			<label class="switch mb-0">

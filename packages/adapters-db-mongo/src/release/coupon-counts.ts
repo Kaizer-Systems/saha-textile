@@ -75,7 +75,8 @@ const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout
 /**
  * MC-12 (owner, 12 Dec 2026): a coupon's stored use count is set back to the number of its use rows (one per order that
  * used it) wherever the two differ, as a coupon counted twice for one order left them. Each correction is a
- * conditional write (it changes nothing if a use was counted meanwhile) and a warning row in Governance › Audit.
+ * conditional write (it changes nothing if a use was counted meanwhile) in one transaction with a warning row in
+ * Governance › Audit; a run that stopped leaves the rest to the next release.
  */
 export function couponCountsStep(
 	options: { settleMs?: number; sleep?: (ms: number) => Promise<void>; clock?: () => Date } = {},
@@ -99,30 +100,35 @@ export function couponCountsStep(
 		},
 		run: async () => {
 			const audit = new MongoAuditLogRepository();
+			const transactions = new MongoTransactionManager();
+			const correct = (coupon: CouponCountDrift) =>
+				transactions.withTransaction(async (context) => {
+					const result = await CouponModel.updateOne(
+						{ _id: coupon.couponId, usedCount: coupon.stored },
+						{ $set: { usedCount: coupon.rows } },
+						{ session: sessionFrom(context) },
+					).exec();
+					// Counted again meanwhile: left for the next release to read afresh.
+					if (result.matchedCount === 0) return false;
+					await audit.append(
+						AuditLog.parse({
+							id: `aud_${randomUUID()}`,
+							audience: 'system',
+							action: 'coupon.count_corrected',
+							entityType: 'coupon',
+							entityId: coupon.couponId,
+							severity: 'warn',
+							retentionTier: 'books',
+							diffs: [{ field: 'usedCount', before: coupon.stored, after: coupon.rows }],
+							metadata: { code: coupon.code, useRows: coupon.rows },
+							createdAt: clock().toISOString(),
+						}),
+						context,
+					);
+					return true;
+				});
 			const corrected: CouponCountDrift[] = [];
-			for (const coupon of found) {
-				const result = await CouponModel.updateOne(
-					{ _id: coupon.couponId, usedCount: coupon.stored },
-					{ $set: { usedCount: coupon.rows } },
-				).exec();
-				// Counted again meanwhile: left for the next release to read afresh.
-				if (result.matchedCount === 0) continue;
-				corrected.push(coupon);
-				await audit.append(
-					AuditLog.parse({
-						id: `aud_${randomUUID()}`,
-						audience: 'system',
-						action: 'coupon.count_corrected',
-						entityType: 'coupon',
-						entityId: coupon.couponId,
-						severity: 'warn',
-						retentionTier: 'books',
-						diffs: [{ field: 'usedCount', before: coupon.stored, after: coupon.rows }],
-						metadata: { code: coupon.code, useRows: coupon.rows },
-						createdAt: clock().toISOString(),
-					}),
-				);
-			}
+			for (const coupon of found) if (await correct(coupon)) corrected.push(coupon);
 			const skipped = found.length - corrected.length;
 			return `corrected ${plural(corrected.length, 'coupon', 'coupons')} from the use rows${
 				corrected.length ? `: ${describeDrift(corrected)}` : ''

@@ -5,7 +5,13 @@ import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbNavModule } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient } from '@tanstack/angular-query-experimental';
-import { Select2, Select2Data, Select2SearchEvent, Select2UpdateEvent } from 'ng-select2-component';
+import {
+	Select2,
+	Select2Data,
+	Select2OptionDirective,
+	Select2SearchEvent,
+	Select2UpdateEvent,
+} from 'ng-select2-component';
 import { Subject, debounceTime, firstValueFrom, switchMap } from 'rxjs';
 
 import { SETUP_PAGES, pageProblem } from '@core/accounts/page-refusals';
@@ -185,6 +191,7 @@ function flatten(rows: readonly ICategory[] = [], depth = 0): Array<{ id: string
 		RecordMissing,
 		RouterModule,
 		Select2,
+		Select2OptionDirective,
 		TagBox,
 		TranslocoModule,
 	],

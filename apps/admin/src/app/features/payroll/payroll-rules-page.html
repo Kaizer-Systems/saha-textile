@@ -388,35 +388,46 @@
 					{{ stateName(st.stateCode) }}
 				</button>
 				}
-				<select
-					class="form-select form-select-sm w-auto"
+				<select2
+					class="custom-select min-w-cls keep-case"
 					id="pr_state_pick"
-					[attr.aria-label]="'payroll_state_add_pick' | transloco"
-					[ngModel]="stateToAdd()"
-					(ngModelChange)="pickStateToAdd($event)"
+					[title]="'payroll_state_add_pick' | transloco"
+					[value]="stateToAdd()"
+					[minCountForSearch]="0"
+					(update)="pickStateToAdd($any($event.value))"
 				>
-					<option value="">{{ 'payroll_state_add_pick' | transloco }}</option>
+					<ng-option
+						value=""
+						[label]="'payroll_state_add_pick' | transloco"
+					/>
 					@for (c of stateChoices; track c.code) { @if (!hasState(c.code)) {
-					<option [value]="c.code">{{ c.name }}</option>
+					<ng-option
+						[value]="c.code"
+						[label]="c.name"
+					/>
 					} }
-				</select>
+				</select2>
 				@if (startingSets().length) {
-				<select
-					class="form-select form-select-sm w-auto"
+				<select2
+					class="custom-select min-w-cls keep-case"
 					id="pr_state_start"
 					[attr.aria-label]="'payroll_state_start_from' | transloco"
+					ariaLabelledby="pr_state_start"
 					[title]="'payroll_pt_start_check_' + stateToAdd() | transloco"
-					[ngModel]="startFrom()"
-					(ngModelChange)="startFrom.set($event)"
+					[value]="startFrom()"
+					(update)="startFrom.set($any($event.value))"
 				>
 					@for (x of startingSets(); track x.label) {
-					<option [value]="x.label">
-						{{ 'payroll_state_start_set' | transloco: { state: stateName(x.stateCode), from: day(x.from) }
-						}}
-					</option>
+					<ng-option
+						[value]="x.label"
+						[label]="'payroll_state_start_set' | transloco: { state: stateName(x.stateCode), from: day(x.from) }"
+					/>
 					}
-					<option value="">{{ 'payroll_state_start_blank' | transloco }}</option>
-				</select>
+					<ng-option
+						value=""
+						[label]="'payroll_state_start_blank' | transloco"
+					/>
+				</select2>
 				}
 				<button
 					type="button"
@@ -672,23 +683,28 @@
 							<label
 								class="form-label fs-6 fw-semibold"
 								for="pr_leave_year_start"
+								id="pr_leave_year_start_label"
 							>
 								{{ 'payroll_leave_year' | transloco }}
 							</label>
-							<select
-								class="form-select"
+							<select2
+								class="custom-select keep-case"
 								id="pr_leave_year_start"
-								[ngModel]="yearStartOf(r)"
-								(ngModelChange)="setYearStart(r, +$event)"
+								ariaLabelledby="pr_leave_year_start_label"
+								[value]="yearStartOf(r)"
+								(update)="setYearStart(r, +$any($event.value))"
 							>
 								@for (m of monthNumbers; track m) {
-								<option [ngValue]="m">
-									{{ 'payroll_leave_year_from' | transloco: { month: ('payroll_month_' + m |
-									transloco) } }}
-								</option>
+								<ng-option
+									[value]="m"
+									[label]="'payroll_leave_year_from' | transloco: { month: ('payroll_month_' + m | transloco) }"
+								/>
 								}
-								<option [ngValue]="0">{{ 'payroll_leave_year_joining' | transloco }}</option>
-							</select>
+								<ng-option
+									[value]="0"
+									[label]="'payroll_leave_year_joining' | transloco"
+								/>
+							</select2>
 						</div>
 						@if (yearStartOf(r)) {
 						<div class="col-md-2">
@@ -713,20 +729,25 @@
 							<label
 								class="form-label fs-6 fw-semibold"
 								for="pr_leave_valid"
+								id="pr_leave_valid_label"
 							>
 								{{ 'payroll_leave_valid' | transloco }}
 							</label>
 							<div class="d-flex gap-2">
-								<select
-									class="form-select"
+								<select2
+									class="custom-select keep-case w-100"
 									id="pr_leave_valid"
-									[ngModel]="r.validity.kind"
-									(ngModelChange)="setValidity($event, r)"
+									ariaLabelledby="pr_leave_valid_label"
+									[value]="r.validity.kind"
+									(update)="setValidity($any($event.value), r)"
 								>
 									@for (k of validityKinds; track k) {
-									<option [value]="k">{{ 'payroll_leave_valid_' + k | transloco }}</option>
+									<ng-option
+										[value]="k"
+										[label]="'payroll_leave_valid_' + k | transloco"
+									/>
 									}
-								</select>
+								</select2>
 								@if (r.validity.kind === 'days' || r.validity.kind === 'months') {
 								<input
 									class="form-control w-auto"
@@ -743,19 +764,24 @@
 							<label
 								class="form-label fs-6 fw-semibold"
 								for="pr_leave_credit"
+								id="pr_leave_credit_label"
 							>
 								{{ 'payroll_leave_credit' | transloco }}
 							</label>
-							<select
-								class="form-select"
+							<select2
+								class="custom-select keep-case"
 								id="pr_leave_credit"
-								[ngModel]="r.credit.kind"
-								(ngModelChange)="setCreditKind($event)"
+								ariaLabelledby="pr_leave_credit_label"
+								[value]="r.credit.kind"
+								(update)="setCreditKind($any($event.value))"
 							>
 								@for (k of creditKinds; track k) {
-								<option [value]="k">{{ 'payroll_leave_credit_' + k | transloco }}</option>
+								<ng-option
+									[value]="k"
+									[label]="'payroll_leave_credit_' + k | transloco"
+								/>
 								}
-							</select>
+							</select2>
 						</div>
 						<div class="col-md-6">
 							@if (r.credit.kind === 'per_days_worked') {
@@ -821,37 +847,47 @@
 							<label
 								class="form-label fs-6 fw-semibold"
 								for="pr_leave_joiners"
+								id="pr_leave_joiners_label"
 							>
 								{{ 'payroll_leave_joiners' | transloco }}
 							</label>
-							<select
-								class="form-select"
+							<select2
+								class="custom-select keep-case"
 								id="pr_leave_joiners"
-								[ngModel]="r.joiners"
-								(ngModelChange)="setRule({ joiners: $event })"
+								ariaLabelledby="pr_leave_joiners_label"
+								[value]="r.joiners"
+								(update)="setRule({ joiners: $any($event.value) })"
 							>
 								@for (k of joinerKinds; track k) {
-								<option [value]="k">{{ 'payroll_leave_joiners_' + k | transloco }}</option>
+								<ng-option
+									[value]="k"
+									[label]="'payroll_leave_joiners_' + k | transloco"
+								/>
 								}
-							</select>
+							</select2>
 						</div>
 						<div class="col-md-4">
 							<label
 								class="form-label fs-6 fw-semibold"
 								for="pr_leave_rounding"
+								id="pr_leave_rounding_label"
 							>
 								{{ 'payroll_leave_rounding' | transloco }}
 							</label>
-							<select
-								class="form-select"
+							<select2
+								class="custom-select keep-case"
 								id="pr_leave_rounding"
-								[ngModel]="r.rounding"
-								(ngModelChange)="setRule({ rounding: $event })"
+								ariaLabelledby="pr_leave_rounding_label"
+								[value]="r.rounding"
+								(update)="setRule({ rounding: $any($event.value) })"
 							>
 								@for (k of roundingKinds; track k) {
-								<option [value]="k">{{ 'payroll_leave_rounding_' + k | transloco }}</option>
+								<ng-option
+									[value]="k"
+									[label]="'payroll_leave_rounding_' + k | transloco"
+								/>
 								}
-							</select>
+							</select2>
 						</div>
 						<div class="col-md-4">
 							<label
@@ -874,36 +910,49 @@
 							<label
 								class="form-label fs-6 fw-semibold"
 								for="pr_leave_above"
+								id="pr_leave_above_label"
 							>
 								{{ 'payroll_leave_above' | transloco }}
 							</label>
-							<select
-								class="form-select"
+							<select2
+								class="custom-select keep-case"
 								id="pr_leave_above"
-								[ngModel]="r.aboveCap"
-								(ngModelChange)="setRule({ aboveCap: $event })"
+								ariaLabelledby="pr_leave_above_label"
+								[value]="r.aboveCap"
+								(update)="setRule({ aboveCap: $any($event.value) })"
 							>
-								<option value="encash">{{ 'payroll_leave_above_encash' | transloco }}</option>
-								<option value="lapse">{{ 'payroll_leave_above_lapse' | transloco }}</option>
-							</select>
+								<ng-option
+									value="encash"
+									[label]="'payroll_leave_above_encash' | transloco"
+								/>
+								<ng-option
+									value="lapse"
+									[label]="'payroll_leave_above_lapse' | transloco"
+								/>
+							</select2>
 						</div>
 						<div class="col-md-4">
 							<label
 								class="form-label fs-6 fw-semibold"
 								for="pr_leave_day_pay"
+								id="pr_leave_day_pay_label"
 							>
 								{{ 'payroll_leave_day_pay' | transloco }}
 							</label>
-							<select
-								class="form-select"
+							<select2
+								class="custom-select keep-case"
 								id="pr_leave_day_pay"
-								[ngModel]="r.encash.dayPay"
-								(ngModelChange)="setRule({ encash: { ...r.encash, dayPay: $event } })"
+								ariaLabelledby="pr_leave_day_pay_label"
+								[value]="r.encash.dayPay"
+								(update)="setRule({ encash: { ...r.encash, dayPay: $any($event.value) } })"
 							>
 								@for (k of dayPayKinds; track k) {
-								<option [value]="k">{{ 'payroll_leave_day_pay_' + k | transloco }}</option>
+								<ng-option
+									[value]="k"
+									[label]="'payroll_leave_day_pay_' + k | transloco"
+								/>
 								}
-							</select>
+							</select2>
 						</div>
 						<div class="d-flex col-12 flex-wrap gap-3">
 							@for (flag of takingFlags; track flag.key) {
@@ -1348,17 +1397,20 @@
 														(ngModelChange)="setPenaltyStep(i, j, { count: $event })"
 													/>
 													<span>{{ 'pn_such_days' | transloco }}</span>
-													<select
-														class="form-select"
+													<select2
+														class="custom-select min-w-cls keep-case"
 														[id]="'pr_pn_window_' + i + '_' + j"
-														[attr.aria-label]="'pn_window' | transloco"
-														[ngModel]="step.window.kind"
-														(ngModelChange)="setPenaltyStep(i, j, { window: $event })"
+														[title]="'pn_window' | transloco"
+														[value]="step.window.kind"
+														(update)="setPenaltyStep(i, j, { window: $any($event.value) })"
 													>
 														@for (w of penaltyWindows; track w) {
-														<option [value]="w">{{ 'pn_window_' + w | transloco }}</option>
+														<ng-option
+															[value]="w"
+															[label]="'pn_window_' + w | transloco"
+														/>
 														}
-													</select>
+													</select2>
 													@if (step.window.kind === 'days') {
 													<input
 														class="form-control"
@@ -1371,23 +1423,26 @@
 													/>
 													}
 													<span>{{ 'pn_then' | transloco }}</span>
-													<select
-														class="form-select"
+													<select2
+														class="custom-select min-w-cls keep-case"
 														[id]="'pr_pn_action_' + i + '_' + j"
-														[attr.aria-label]="'pn_then' | transloco"
-														[ngModel]="step.action.kind"
-														(ngModelChange)="setPenaltyStep(i, j, { action: $event })"
+														[title]="'pn_then' | transloco"
+														[value]="step.action.kind"
+														(update)="setPenaltyStep(i, j, { action: $any($event.value) })"
 													>
-														<option value="leave">
-															{{ 'pn_action_leave' | transloco }}
-														</option>
-														<option value="without_pay">
-															{{ 'pn_action_without_pay' | transloco }}
-														</option>
-														<option value="warning">
-															{{ 'pn_action_warning' | transloco }}
-														</option>
-													</select>
+														<ng-option
+															value="leave"
+															[label]="'pn_action_leave' | transloco"
+														/>
+														<ng-option
+															value="without_pay"
+															[label]="'pn_action_without_pay' | transloco"
+														/>
+														<ng-option
+															value="warning"
+															[label]="'pn_action_warning' | transloco"
+														/>
+													</select2>
 													@if (step.action.kind !== 'warning') {
 													<input
 														class="form-control"
@@ -1461,19 +1516,20 @@
 											<td>
 												@for (c of rule.when; track $index; let k = $index) {
 												<div class="d-flex mb-2 flex-wrap gap-2">
-													<select
-														class="form-select"
+													<select2
+														class="custom-select min-w-cls keep-case"
 														[id]="'pr_pn_cond_field_' + i + '_' + k"
-														[attr.aria-label]="'pn_and' | transloco"
-														[ngModel]="c.field"
-														(ngModelChange)="setPenaltyCondition(i, k, { field: $event })"
+														[title]="'pn_and' | transloco"
+														[value]="c.field"
+														(update)="setPenaltyCondition(i, k, { field: $any($event.value) })"
 													>
 														@for (fld of penaltyFields; track fld) {
-														<option [value]="fld">
-															{{ 'pn_field_' + fld | transloco }}
-														</option>
+														<ng-option
+															[value]="fld"
+															[label]="'pn_field_' + fld | transloco"
+														/>
 														}
-													</select>
+													</select2>
 													<input
 														class="form-control flex-grow-1"
 														[id]="'pr_pn_cond_values_' + i + '_' + k"
@@ -1593,19 +1649,24 @@
 					<label
 						class="form-label fs-6 fw-semibold"
 						for="pr_pt_freq"
+						id="pr_pt_freq_label"
 					>
 						{{ 'payroll_f_pt_frequency' | transloco }}
 					</label>
-					<select
-						class="form-select"
+					<select2
+						class="custom-select keep-case"
 						id="pr_pt_freq"
-						[ngModel]="st.ptFrequency"
-						(ngModelChange)="patchState({ ptFrequency: $event })"
+						ariaLabelledby="pr_pt_freq_label"
+						[value]="st.ptFrequency"
+						(update)="patchState({ ptFrequency: $any($event.value) })"
 					>
 						@for (q of frequencies; track q) {
-						<option [value]="q">{{ 'payroll_pt_freq_' + q | transloco }}</option>
+						<ng-option
+							[value]="q"
+							[label]="'payroll_pt_freq_' + q | transloco"
+						/>
 						}
-					</select>
+					</select2>
 				</div>
 				@if (st.ptFrequency === 'half_yearly' || st.ptFrequency === 'yearly') {
 				<div class="col-md-4">
@@ -2219,19 +2280,24 @@
 					<label
 						class="form-label fs-6 fw-semibold mt-2"
 						for="pr_tax_rounding"
+						id="pr_tax_rounding_label"
 					>
 						{{ 'payroll_tax_rounding' | transloco }}
 					</label>
-					<select
-						class="form-select"
+					<select2
+						class="custom-select keep-case"
 						id="pr_tax_rounding"
-						[ngModel]="t.rounding"
-						(ngModelChange)="patchTax({ rounding: $event })"
+						ariaLabelledby="pr_tax_rounding_label"
+						[value]="t.rounding"
+						(update)="patchTax({ rounding: $any($event.value) })"
 					>
 						@for (r of roundings; track r) {
-						<option [value]="r">{{ 'payroll_tax_rounding_' + r | transloco }}</option>
+						<ng-option
+							[value]="r"
+							[label]="'payroll_tax_rounding_' + r | transloco"
+						/>
 						}
-					</select>
+					</select2>
 				</div>
 				<div class="col-md-6">
 					<h6 class="small mb-1">{{ 'payroll_tax_cities_title' | transloco }}</h6>
@@ -2473,18 +2539,26 @@
 					<label
 						class="form-label fs-6 fw-semibold"
 						for="pr_bonus_book"
+						id="pr_bonus_book_label"
 					>
 						{{ 'payroll_bonus_f_provision' | transloco }}
 					</label>
-					<select
-						class="form-select"
+					<select2
+						class="custom-select keep-case"
 						id="pr_bonus_book"
-						[ngModel]="b.provision"
-						(ngModelChange)="patchBonus({ provision: $event })"
+						ariaLabelledby="pr_bonus_book_label"
+						[value]="b.provision"
+						(update)="patchBonus({ provision: $any($event.value) })"
 					>
-						<option value="monthly">{{ 'payroll_bonus_provision_monthly' | transloco }}</option>
-						<option value="year_end">{{ 'payroll_bonus_provision_year_end' | transloco }}</option>
-					</select>
+						<ng-option
+							value="monthly"
+							[label]="'payroll_bonus_provision_monthly' | transloco"
+						/>
+						<ng-option
+							value="year_end"
+							[label]="'payroll_bonus_provision_year_end' | transloco"
+						/>
+					</select2>
 				</div>
 			</div>
 			<!-- Brief 26 BN2: the law, the wage basis, the days worked to qualify. -->
@@ -2493,35 +2567,51 @@
 					<label
 						class="form-label fs-6 fw-semibold"
 						for="pr_bonus_law"
+						id="pr_bonus_law_label"
 					>
 						{{ 'payroll_bonus_f_law' | transloco }}
 					</label>
-					<select
-						class="form-select"
+					<select2
+						class="custom-select keep-case"
 						id="pr_bonus_law"
-						[ngModel]="b.law"
-						(ngModelChange)="patchBonus({ law: $event })"
+						ariaLabelledby="pr_bonus_law_label"
+						[value]="b.law"
+						(update)="patchBonus({ law: $any($event.value) })"
 					>
-						<option value="code_on_wages">{{ 'payroll_bonus_law_code_on_wages' | transloco }}</option>
-						<option value="bonus_act">{{ 'payroll_bonus_law_bonus_act' | transloco }}</option>
-					</select>
+						<ng-option
+							value="code_on_wages"
+							[label]="'payroll_bonus_law_code_on_wages' | transloco"
+						/>
+						<ng-option
+							value="bonus_act"
+							[label]="'payroll_bonus_law_bonus_act' | transloco"
+						/>
+					</select2>
 				</div>
 				<div class="col-md-4">
 					<label
 						class="form-label fs-6 fw-semibold"
 						for="pr_bonus_basis"
+						id="pr_bonus_basis_label"
 					>
 						{{ 'payroll_bonus_f_basis' | transloco }}
 					</label>
-					<select
-						class="form-select"
+					<select2
+						class="custom-select keep-case"
 						id="pr_bonus_basis"
-						[ngModel]="b.wageBasis"
-						(ngModelChange)="patchBonus({ wageBasis: $event })"
+						ariaLabelledby="pr_bonus_basis_label"
+						[value]="b.wageBasis"
+						(update)="patchBonus({ wageBasis: $any($event.value) })"
 					>
-						<option value="code">{{ 'payroll_bonus_basis_code' | transloco }}</option>
-						<option value="basic_da">{{ 'payroll_bonus_basis_basic_da' | transloco }}</option>
-					</select>
+						<ng-option
+							value="code"
+							[label]="'payroll_bonus_basis_code' | transloco"
+						/>
+						<ng-option
+							value="basic_da"
+							[label]="'payroll_bonus_basis_basic_da' | transloco"
+						/>
+					</select2>
 				</div>
 				<div class="col-md-4">
 					<label

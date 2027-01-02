@@ -83,6 +83,16 @@ describe.runIf(hasMongoEnv())('shipping rule persistence (rs0)', () => {
 		expect(await repository.findRuleSet(`${prefix}a`)).toBeNull();
 	});
 
+	it('is held only while it is active, and nothing of it changes by that', async () => {
+		await repository.createRuleSet(ruleSet('held', { activeVersion: 1 }));
+		await repository.createRuleSet(ruleSet('unused'));
+		const before = await repository.findRuleSet(`${prefix}held`);
+		expect(await repository.holdRuleSet(`${prefix}held`)).toBe(true);
+		expect(await repository.findRuleSet(`${prefix}held`)).toEqual(before);
+		expect(await repository.holdRuleSet(`${prefix}unused`)).toBe(false);
+		expect(await repository.holdRuleSet(`${prefix}none`)).toBe(false);
+	});
+
 	it('activates: the version and the rule set are written together, and only on the right revision', async () => {
 		await repository.createRuleSet(ruleSet('b'));
 		const version = {

@@ -15,6 +15,7 @@ import { LocationsGateway } from '@core/locations/locations.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { ExportMenu } from '@shared/ui/export-menu/export-menu';
+import { choose, isList, optionsOf } from '@shared/ui/select/select.testing';
 
 import { ExtraDayArrearsPopup } from './extra-day-arrears-popup';
 import { IncrementsPage, STARTING_BANDS, nextCycleStart } from './increments-page';
@@ -184,8 +185,11 @@ async function increments(options: Options = {}) {
 	const find = <T extends HTMLElement = HTMLInputElement>(selector: string) =>
 		fixture.nativeElement.querySelector(selector) as T | null;
 	const enter = async (box: Element | null, value: string) => {
-		(box as HTMLInputElement).value = value;
-		box?.dispatchEvent(new Event(box instanceof HTMLSelectElement ? 'change' : 'input'));
+		if (isList(box)) choose(box, value);
+		else {
+			(box as HTMLInputElement).value = value;
+			box?.dispatchEvent(new Event(box instanceof HTMLSelectElement ? 'change' : 'input'));
+		}
 		await wait();
 	};
 	const start = async (box: string, day: string) => {
@@ -208,7 +212,8 @@ async function increments(options: Options = {}) {
 }
 
 const text = (node: Element | null | undefined) => node?.textContent?.replace(/\s+/g, ' ').trim();
-const values = (select: HTMLSelectElement | null) => [...(select?.options ?? [])].map((o) => o.value);
+const values = (list: Element | null) =>
+	(isList(list) ? optionsOf(list) : [...((list as HTMLSelectElement | null)?.options ?? [])]).map((o) => o.value);
 
 describe('the start of the next cycle', () => {
 	it('is 1 April of the coming financial year', () => {

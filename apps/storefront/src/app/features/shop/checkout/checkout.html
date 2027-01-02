@@ -796,7 +796,9 @@
 							{{ payWords() }}
 						</button>
 						} @else if (quote.isError()) {
-						<p class="small text-danger mb-0">{{ quoteProblem() | transloco: quoteWords() }}</p>
+						<p class="small text-danger mb-0">
+							{{ quoteProblem().key | transloco: quoteProblem().params }}
+						</p>
 						} @else {
 						<app-no-data
 							[class]="'no-data-added'"

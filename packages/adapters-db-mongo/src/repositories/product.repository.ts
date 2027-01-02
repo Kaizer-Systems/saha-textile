@@ -195,11 +195,11 @@ export class MongoProductRepository implements ProductRepository {
 	}
 
 	async addReceived(id: string, units: number, context?: TransactionContext): Promise<void> {
-		await ProductModel.updateOne(
-			{ _id: id },
-			{ $inc: { lifetimeUnitsReceived: units } },
-			{ session: sessionFrom(context) },
-		).exec();
+		const received = { $add: [{ $ifNull: ['$lifetimeUnitsReceived', 0] }, units] };
+		await ProductModel.updateOne({ _id: id }, [{ $set: { lifetimeUnitsReceived: { $max: [0, received] } } }], {
+			session: sessionFrom(context),
+			updatePipeline: true,
+		}).exec();
 	}
 
 	async leaveCollection(ids: readonly string[], context?: TransactionContext): Promise<void> {
@@ -431,15 +431,18 @@ export class MongoProductRepository implements ProductRepository {
 	}
 
 	async setInsightBadges(input: { bestseller: readonly string[]; trending: readonly string[] }): Promise<void> {
-		await ProductModel.updateMany(
-			{ insightBadges: { $in: ['bestseller', 'trending'] } },
-			{ $set: { insightBadges: [] } },
-		).exec();
+		const session = sessionFrom();
+		// A product that keeps its badge is left as it is.
 		for (const badge of ['bestseller', 'trending'] as const) {
-			if (input[badge].length === 0) continue;
 			await ProductModel.updateMany(
-				{ _id: { $in: input[badge] } },
+				{ insightBadges: badge, _id: { $nin: input[badge] } },
+				{ $pull: { insightBadges: badge } },
+				{ session },
+			).exec();
+			await ProductModel.updateMany(
+				{ insightBadges: { $ne: badge }, _id: { $in: input[badge] } },
 				{ $addToSet: { insightBadges: badge } },
+				{ session },
 			).exec();
 		}
 	}

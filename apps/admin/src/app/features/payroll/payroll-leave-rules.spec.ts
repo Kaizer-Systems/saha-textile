@@ -13,6 +13,7 @@ import { PayrollGateway } from '@core/accounts/payroll.gateway';
 import { dayLimits, pickDay } from '@core/date-rules/day-limits.testing';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
+import { choose, isList, optionsOf } from '@shared/ui/select/select.testing';
 
 import { PayrollRulesPage, startingForm, stateToForm, stateToWrite, type StateForm } from './payroll-rules-page';
 
@@ -162,13 +163,15 @@ async function editing(words: Record<string, string> = {}) {
 const modal = <T extends HTMLElement = HTMLElement>(selector: string) =>
 	document.querySelector(`.lv-test-modal ${selector}`) as T | null;
 const enter = async (redraw: () => Promise<void>, box: Element | null | undefined, value: string) => {
-	(box as HTMLInputElement).value = value;
-	box?.dispatchEvent(new Event(box instanceof HTMLSelectElement ? 'change' : 'input'));
+	if (isList(box)) choose(box, value);
+	else {
+		(box as HTMLInputElement).value = value;
+		box?.dispatchEvent(new Event(box instanceof HTMLSelectElement ? 'change' : 'input'));
+	}
 	await redraw();
 };
 const pickAt = async (redraw: () => Promise<void>, box: Element | null, index: number) => {
-	(box as HTMLSelectElement).selectedIndex = index;
-	box?.dispatchEvent(new Event('change'));
+	choose(box, optionsOf(box)[index]?.value ?? null);
 	await redraw();
 };
 const click = async (redraw: () => Promise<void>, target: Element | null | undefined) => {
@@ -406,7 +409,8 @@ describe('leave in a State’s set (LV1, LV2)', () => {
 		page.stateSection.set('leave');
 		await redraw();
 		await click(redraw, modal('#pr_leave_rules_T3'));
-		const number = () => modal('#pr_leave_valid')?.parentElement?.querySelector('input') as HTMLInputElement | null;
+		const number = () =>
+			modal('#pr_leave_valid')?.parentElement?.querySelector('input.form-control') as HTMLInputElement | null;
 		expect(number()).toBeNull();
 		await enter(redraw, modal('#pr_leave_valid'), 'days');
 		expect(page.openRule()?.validity).toEqual({ kind: 'days', n: 90 });

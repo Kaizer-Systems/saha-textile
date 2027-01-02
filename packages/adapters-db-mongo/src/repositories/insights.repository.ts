@@ -510,7 +510,9 @@ export class MongoInsightsRepository implements InsightsRepository {
 	 *   rows at all: the net under a write that did not list its order.
 	 * - `all` first lists every order.
 	 *
-	 * The nightly run and `all` also remove the rows of orders that no longer exist.
+	 * The nightly run and `all` also remove the rows of orders that no longer exist. A change of the settings the rows are
+	 * written with asks for every order in the step that saves it (`saveSettings`): whichever refresh runs next lists
+	 * them, so a server that stops after the save leaves no row written the old way.
 	 */
 	async refresh(input: {
 		mode: InsightRefreshMode;
@@ -522,7 +524,14 @@ export class MongoInsightsRepository implements InsightsRepository {
 			await this.listOrders({ $or: [{ createdAt: { $gte: since } }, { updatedAt: { $gte: since } }] });
 			await this.listMissing();
 		}
-		if (input.mode === 'all') await this.listOrders({});
+		const { everyOrderFor } = await this.refreshRecord();
+		if (input.mode === 'all' || everyOrderFor) await this.listOrders({});
+		// Listed now. Settings saved meanwhile ask again, under their own revision.
+		if (everyOrderFor)
+			await InsightSettingModel.updateOne(
+				{ _id: 'refresh', everyOrderFor },
+				{ $unset: { everyOrderFor: '' } },
+			).exec();
 		if (input.mode !== 'changed') await this.dropGone();
 		const done = await this.rewriteListed(input.settings);
 		await InsightSettingModel.updateOne(
@@ -544,7 +553,7 @@ export class MongoInsightsRepository implements InsightsRepository {
 	 * meanwhile, for a change the reading may have missed, was not among those read and stays for the next round. A
 	 * refresh that stops half-way has saved whole batches only, and the rest are still listed.
 	 */
-	private async rewriteListed(settings: InsightSettings): Promise<{ orders: number; rows: number }> {
+	private async rewriteListed(given: InsightSettings): Promise<{ orders: number; rows: number }> {
 		let orders = 0;
 		let rows = 0;
 		for (;;) {
@@ -561,7 +570,10 @@ export class MongoInsightsRepository implements InsightsRepository {
 			)
 				.lean<InsightOrderChangeRow[]>()
 				.exec();
-			const written = await this.rewrite(listed, settings);
+			// Read after the list: an order listed because the settings changed is rewritten with the changed ones, also by a
+			// refresh that began before the change.
+			const stored = await this.settings();
+			const written = await this.rewrite(listed, stored.revision > given.revision ? stored : given);
 			if (!written) continue;
 			orders += written.orders;
 			rows += written.rows;
@@ -640,10 +652,16 @@ export class MongoInsightsRepository implements InsightsRepository {
 	}
 
 	async refreshState(): Promise<InsightRefreshState> {
+		const { watermark, refreshedAt } = await this.refreshRecord();
+		return { watermark: watermark ?? null, refreshedAt: refreshedAt ?? null };
+	}
+
+	/** What the refreshes keep about themselves; `everyOrderFor` is the settings' revision every order is still to follow. */
+	private async refreshRecord(): Promise<Partial<InsightRefreshState> & { everyOrderFor?: number }> {
 		const doc = await InsightSettingModel.findById('refresh')
-			.lean<{ watermark?: string | null; refreshedAt?: string | null }>()
+			.lean<Partial<InsightRefreshState> & { everyOrderFor?: number }>()
 			.exec();
-		return { watermark: doc?.watermark ?? null, refreshedAt: doc?.refreshedAt ?? null };
+		return doc ?? {};
 	}
 
 	private async categoryPaths(): Promise<Map<string, string[]>> {
@@ -2265,6 +2283,15 @@ export class MongoInsightsRepository implements InsightsRepository {
 			{ $set: next },
 			{ upsert: true, session: within(context) },
 		).exec();
+		// Kinds and fabric, colour and occasion are written into every row: asked for here, done by the next refresh.
+		const written = ({ kindLevel, attributeRoles }: Pick<InsightSettings, 'kindLevel' | 'attributeRoles'>) =>
+			JSON.stringify([kindLevel, attributeRoles.fabric, attributeRoles.colour, attributeRoles.occasion]);
+		if (written(next) !== written(current))
+			await InsightSettingModel.updateOne(
+				{ _id: 'refresh' },
+				{ $set: { everyOrderFor: next.revision } },
+				{ upsert: true, session: within(context) },
+			).exec();
 		return InsightSettings.parse(next);
 	}
 

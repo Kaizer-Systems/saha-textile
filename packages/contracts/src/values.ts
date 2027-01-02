@@ -58,6 +58,9 @@ export const BUNDLE_TAKE_MAX = 20;
 /** The most products a level of a set offers when it is filled from a category. */
 export const BUNDLE_CATEGORY_MAX = 50;
 
+/** The most characters each box of the shop's Contact us form takes; the API checks a message against the same. */
+export const CONTACT_MAX = { name: 80, email: 254, phone: 20, subject: 120, message: 2_000 } as const;
+
 /** How often a message plan's count starts again: each day, each Monday or each month, by India's calendar. */
 export const NOTIFICATION_PLAN_PERIODS = ['day', 'week', 'month'] as const;
 

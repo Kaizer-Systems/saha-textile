@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { speak } from '@core/accounts/cash-short.testing';
 import { setDateLanguage } from '@core/i18n/date-language';
+import { choose, chosenIn, isList, isOff, nameOf, optionsOf } from '@shared/ui/select/select.testing';
 
 import { RuleValueFields, valueKindOf, type ValueKind } from './rule-value-fields';
 
@@ -54,20 +55,28 @@ async function open(list: TaxRuleList, own: TaxRuleEntry, options: { disabled?: 
 	};
 	await settle();
 	const at = <T extends HTMLElement>(id: string) => page.querySelector<T>(`#${id}`) as T;
+	/** The boxes and lists of the form, without the search box a theme list has of its own. */
+	const fields = () =>
+		[...page.querySelectorAll<HTMLInputElement>('input, select, select2')].filter(
+			(box) => !box.parentElement?.closest('select2'),
+		);
 	const send = (event: string) => async (id: string, value: string) => {
-		at<HTMLInputElement>(id).value = value;
-		at(id).dispatchEvent(new Event(event));
+		if (isList(at(id))) choose(at(id), value);
+		else {
+			at<HTMLInputElement>(id).value = value;
+			at(id).dispatchEvent(new Event(event));
+		}
 		await settle();
 	};
 	return {
 		at,
-		page,
+		fields,
 		/** The entry as it is kept: what the API would read from it. */
 		kept: () => TaxRuleEntry.parse(JSON.parse(JSON.stringify(now))),
 		now: () => now,
-		shown: (id: string) => at<HTMLInputElement>(id).value,
+		shown: (id: string) => (isList(at(id)) ? chosenIn(at(id)) : at<HTMLInputElement>(id).value),
 		options: (id: string) => [...at<HTMLSelectElement>(id).options].map((option) => option.text.trim()),
-		ids: () => [...page.querySelectorAll('input, select')].map((box) => box.id),
+		ids: () => fields().map((box) => box.id),
 		pick: send('change'),
 		type: send('input'),
 	};
@@ -152,6 +161,8 @@ describe('a law value', () => {
 		expect(at('rs_value_per')).toBeNull();
 		await pick('rs_value_kind', 'amount');
 		await pick('rs_value_amount', '250000');
+		expect(nameOf(at('rs_value_per'))).toBe('Counts');
+		expect(optionsOf(at('rs_value_per'))[0]).toMatchObject({ value: '', disabled: false });
 		await pick('rs_value_per', 'year');
 		expect([kept().limitINR, kept().limitPer]).toEqual([250_000, 'year']);
 		for (const wrong of ['', '-5']) {
@@ -236,8 +247,8 @@ it('is only read by who can’t change it', async () => {
 		['hsnRates', {}],
 		['documentFields', {}],
 	] as const) {
-		const { page } = await open(list, entry(over), { disabled: true });
-		const boxes = [...page.querySelectorAll<HTMLInputElement>('input, select')];
-		expect(boxes.length > 2 && boxes.every((box) => box.disabled)).toBe(true);
+		const { fields } = await open(list, entry(over), { disabled: true });
+		const off = fields().map((box) => (isList(box) ? isOff(box) : box.disabled));
+		expect(off.length > 2 && off.every(Boolean)).toBe(true);
 	}
 });

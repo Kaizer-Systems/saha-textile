@@ -6,6 +6,7 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
 import { dayAfter, monthEnd, monthPlus } from '@saha-textile/core-domain/days';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { LEDGER_KEYS, LedgerGateway } from '@core/accounts/ledger.gateway';
@@ -63,7 +64,17 @@ export function columnState(locks: readonly PeriodLock[], month: string, parts: 
  */
 @Component({
 	selector: 'app-periods',
-	imports: [DateBox, PageWrapper, TranslocoModule, FormsModule, CatchUpCard, RouterLink, AdminDatePipe],
+	imports: [
+		DateBox,
+		PageWrapper,
+		TranslocoModule,
+		FormsModule,
+		CatchUpCard,
+		RouterLink,
+		AdminDatePipe,
+		Select2,
+		Select2OptionDirective,
+	],
 	templateUrl: './periods.html',
 })
 export class PeriodsPage {

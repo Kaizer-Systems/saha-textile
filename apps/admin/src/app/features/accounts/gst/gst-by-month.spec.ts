@@ -14,6 +14,7 @@ import { GST_KEYS, GstReturnsGateway } from '@core/accounts/gst-returns.gateway'
 import { CompanyGateway } from '@core/company/company.gateway';
 import { runtimeConfig } from '@core/config/runtime-config';
 import { dayLimits, pickDay } from '@core/date-rules/day-limits.testing';
+import { choose, optionsOf } from '@shared/ui/select/select.testing';
 
 import routes from '../edocs.routes';
 import { GstByMonthPage, financialYearMonths } from './gst-by-month-page';
@@ -116,9 +117,8 @@ async function byMonth(
 			[...tr.querySelectorAll('td')].map((td) => text(td)),
 		);
 	const enter = async (id: string, value: string) => {
-		const box = el.querySelector(`#${id}`) as HTMLSelectElement;
-		box.value = value;
-		box.dispatchEvent(new Event('change'));
+		const box = el.querySelector(`#${id}`) as HTMLElement;
+		choose(box, value);
 		await settle();
 	};
 	const pick = async (id: string, month: string) => {
@@ -152,7 +152,7 @@ describe('Input and output tax by month (B11)', () => {
 		const { page, gateway, el } = await byMonth();
 		expect([page.from(), page.to(), page.registrationId()]).toEqual(['2026-04', '2026-11', 'reg_wb']);
 		expect(gateway.byMonth.mock.calls).toEqual([[{ gstRegistrationId: 'reg_wb', from: '2026-04', to: '2026-11' }]]);
-		const options = [...(el.querySelector('#gst_month_registration') as HTMLSelectElement).options];
+		const options = optionsOf(el.querySelector('#gst_month_registration'));
 		expect(options.map((o) => [o.value, o.textContent?.trim()])).toEqual([
 			['reg_wb', 'GSTIN: 19DBYPS6736R1ZZ'],
 			['reg_od', 'GSTIN: 21DBYPS6736R1ZQ'],

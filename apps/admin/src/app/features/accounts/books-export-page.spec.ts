@@ -15,6 +15,7 @@ import { dayLimits, pickRange, refusedDay } from '@core/date-rules/day-limits.te
 import { LocationsGateway } from '@core/locations/locations.gateway';
 import { saveBlob } from '@core/purchasing/purchasing-format';
 import { NotificationService } from '@data-access/services/notification.service';
+import { choose, isList } from '@shared/ui/select/select.testing';
 
 import { BooksExportPage, EXPORT_FORMATS, yearToDate } from './books-export-page';
 
@@ -72,8 +73,9 @@ const el = (fixture: { nativeElement: HTMLElement }, selector: string) =>
 	fixture.nativeElement.querySelector(selector) as HTMLElement | null;
 const enter = (control: HTMLElement | null, value: string) => {
 	const box = control as HTMLInputElement;
+	if (isList(box)) return choose(box, value);
 	box.value = value;
-	box.dispatchEvent(new Event(box instanceof HTMLSelectElement ? 'change' : 'input'));
+	box.dispatchEvent(new Event('input'));
 };
 describe('this year so far', () => {
 	it('runs from 1 April of the year in India to today', () => {

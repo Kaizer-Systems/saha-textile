@@ -3,6 +3,7 @@ import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { injectQuery } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { ACCOUNTS_TEMPLATE_KEYS, AccountsTemplatesGateway } from '@core/accounts/accounts-templates.gateway';
@@ -30,7 +31,7 @@ const together = (keys: readonly string[]): string => [...keys].sort().join(',')
 @Component({
 	selector: 'app-rule-tds-terms',
 	templateUrl: './rule-tds-terms.html',
-	imports: [FormsModule, TranslocoModule],
+	imports: [FormsModule, Select2, Select2OptionDirective, TranslocoModule],
 })
 export class RuleTdsTerms {
 	private readonly gateway = inject(AccountsTemplatesGateway);

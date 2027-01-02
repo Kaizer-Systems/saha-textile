@@ -95,15 +95,25 @@
 			/>
 		</div>
 		<div class="col-md-2">
-			<select
-				class="form-select"
-				[ngModel]="input.kind"
-				(ngModelChange)="setInput(at, { kind: $event })"
+			<select2
+				class="custom-select keep-case"
+				[title]="'type' | transloco"
+				[value]="input.kind"
+				(update)="setInput(at, { kind: $any($event.value) })"
 			>
-				<option value="money">₹</option>
-				<option value="percent">%</option>
-				<option value="number">#</option>
-			</select>
+				<ng-option
+					value="money"
+					label="₹"
+				/>
+				<ng-option
+					value="percent"
+					label="%"
+				/>
+				<ng-option
+					value="number"
+					label="#"
+				/>
+			</select2>
 		</div>
 		<div class="col-md-2">
 			<input
@@ -137,40 +147,76 @@
 
 	<div class="row g-3 mb-3">
 		<div class="col-md-4">
-			<label class="form-label-title">{{ 'bundle_method_starts' | transloco }}</label>
-			<select
-				class="form-select"
-				[ngModel]="m.base.kind"
-				(ngModelChange)="setBase($event)"
+			<label
+				class="form-label-title"
+				id="method_base_label"
 			>
-				<option value="pieces">{{ 'bundle_base_pieces' | transloco }}</option>
-				<option value="fixed">{{ 'bundle_base_fixed' | transloco }}</option>
-			</select>
+				{{ 'bundle_method_starts' | transloco }}
+			</label>
+			<select2
+				class="custom-select keep-case"
+				id="method_base"
+				ariaLabelledby="method_base_label"
+				[value]="m.base.kind"
+				(update)="setBase($any($event.value))"
+			>
+				<ng-option
+					value="pieces"
+					[label]="'bundle_base_pieces' | transloco"
+				/>
+				<ng-option
+					value="fixed"
+					[label]="'bundle_base_fixed' | transloco"
+				/>
+			</select2>
 		</div>
 		@if (m.base.kind === 'fixed') {
 		<div class="col-md-3">
-			<label class="form-label-title">{{ 'bundle_base_number' | transloco }}</label>
-			<select
-				class="form-select"
-				[ngModel]="m.base.input"
-				(ngModelChange)="set({ base: { kind: 'fixed', input: $event } })"
+			<label
+				class="form-label-title"
+				id="method_base_number_label"
+			>
+				{{ 'bundle_base_number' | transloco }}
+			</label>
+			<select2
+				class="custom-select keep-case"
+				id="method_base_number"
+				ariaLabelledby="method_base_number_label"
+				[value]="m.base.input"
+				(update)="set({ base: { kind: 'fixed', input: $any($event.value) } })"
 			>
 				@for (input of m.inputs; track input.code) {
-				<option [value]="input.code">{{ input.label[lang()] || input.code }}</option>
+				<ng-option
+					[value]="input.code"
+					[label]="input.label[lang()] || input.code"
+				/>
 				}
-			</select>
+			</select2>
 		</div>
 		}
 		<div class="col-md-4">
-			<label class="form-label-title">{{ 'bundle_rules_combine' | transloco }}</label>
-			<select
-				class="form-select"
-				[ngModel]="m.combine"
-				(ngModelChange)="set({ combine: $event })"
+			<label
+				class="form-label-title"
+				id="method_combine_label"
 			>
-				<option value="all">{{ 'bundle_combine_all' | transloco }}</option>
-				<option value="first">{{ 'bundle_combine_first' | transloco }}</option>
-			</select>
+				{{ 'bundle_rules_combine' | transloco }}
+			</label>
+			<select2
+				class="custom-select keep-case"
+				id="method_combine"
+				ariaLabelledby="method_combine_label"
+				[value]="m.combine"
+				(update)="set({ combine: $any($event.value) })"
+			>
+				<ng-option
+					value="all"
+					[label]="'bundle_combine_all' | transloco"
+				/>
+				<ng-option
+					value="first"
+					[label]="'bundle_combine_first' | transloco"
+				/>
+			</select2>
 		</div>
 	</div>
 

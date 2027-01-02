@@ -1,3 +1,4 @@
+import { StockMovementRefusedError } from '@saha-textile/core-domain';
 import { describe, expect, it } from 'vitest';
 
 import { StockWriter, type StockChange } from '../src/purchasing/stock-writer';
@@ -31,7 +32,7 @@ const open = [
 	layer('lay_old', '2026-04-01T00:00:00.000Z', 1, 310, 'OS/26-27/000001'),
 ];
 
-function setup(options: { known?: unknown[]; hold?: unknown; item?: boolean } = {}) {
+function setup(options: { known?: unknown[]; hold?: unknown; item?: boolean; open?: unknown[] } = {}) {
 	const moves: Record<string, unknown>[] = [];
 	const savedHolds: Record<string, unknown>[] = [];
 	const created: Record<string, unknown>[] = [];
@@ -39,7 +40,7 @@ function setup(options: { known?: unknown[]; hold?: unknown; item?: boolean } = 
 	const writer = new StockWriter(
 		{
 			items: async () => new Map(options.item === false ? [] : [['var_1', fact]]),
-			openLayers: async () => open,
+			openLayers: async () => options.open ?? open,
 			layersOf: async () => options.known ?? open,
 		} as never,
 		{
@@ -114,6 +115,25 @@ describe('the stock writer', () => {
 				{ quantity: 1, unitCostINR: 330, source: 'PE/26-27/000009' },
 			],
 		});
+	});
+
+	it('takes pieces an adjustment added from the layer it made, and none when that layer no longer holds them all', async () => {
+		const sourceType = 'manual_adjustment';
+		const made = { ...layer('lay_made', '2026-11-20T00:00:00.000Z', 2, 350, 'SA/26-27/0003'), sourceType };
+		// Another paper with the same number, and another adjustment: neither made these pieces.
+		const others = [
+			layer('lay_bill', '2026-01-01T00:00:00.000Z', 9, 90, 'SA/26-27/0003'),
+			{ ...layer('lay_other', '2026-01-01T00:00:00.000Z', 9, 90, 'SA/26-27/0002'), sourceType },
+		];
+		const { writer, consumed, moves } = setup({ open: [...open, ...others, made] });
+		const back = change({ madeBy: 'SA/26-27/0003' });
+		expect(await writer.apply(back, ctx)).toMatchObject({ valueINR: 700, breakdown: '2 at ₹350' });
+		expect(consumed).toEqual([['lay_made', 2]]);
+		expect(moves).toHaveLength(1);
+
+		const gone = setup({ open: [...open, ...others, { ...made, quantityRemaining: 1 }] });
+		await expect(gone.writer.apply(back, ctx)).rejects.toBeInstanceOf(StockMovementRefusedError);
+		expect([gone.consumed, gone.moves]).toEqual([[], []]);
 	});
 
 	it('writes pieces off: the layers drawn, the movement with its reason and note', async () => {

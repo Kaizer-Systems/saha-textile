@@ -52,28 +52,32 @@
 							[labelClass]="'form-label-title col-sm-3 mb-0'"
 							[gridClass]="'col-sm-9'"
 						>
-							<select
-								class="form-select"
+							<select2
+								class="custom-select keep-case"
 								[id]="'ship_price_with_' + zone"
+								[title]="'ship_price_with' | transloco"
+								[value]="priceWith(zone)"
 								[disabled]="!canEdit()"
-								[ngModel]="priceWith(zone)"
-								(ngModelChange)="setPriceWith(zone, $event)"
+								(update)="setPriceWith(zone, $any($event.value))"
 							>
 								@if (!current[zone].kind || priceWith(zone) === 'ruleSet:') {
-								<option value="ruleSet:">{{ 'ship_zone_unset' | transloco }}</option>
+								<ng-option
+									value="ruleSet:"
+									[label]="'ship_zone_unset' | transloco"
+								/>
 								} @for (ruleSet of ruleSetsFor(zone); track ruleSet.id) {
-								<option [value]="'ruleSet:' + ruleSet.id">
-									{{ 'ship_zone_uses' | transloco: { name: ruleSet.name } }}
-								</option>
+								<ng-option
+									[value]="'ruleSet:' + ruleSet.id"
+									[label]="'ship_zone_uses' | transloco: { name: ruleSet.name }"
+								/>
 								} @for (option of couriers; track option.key) {
-								<option
-									disabled
+								<ng-option
 									[value]="'courier:' + option.key"
-								>
-									{{ 'ship_courier_quote_from' | transloco: { name: option.name } }}
-								</option>
+									[label]="'ship_courier_quote_from' | transloco: { name: option.name }"
+									disabled
+								/>
 								}
-							</select>
+							</select2>
 						</app-form-fields>
 						<app-form-fields
 							[label]="'ship_if_quote_fails'"
@@ -81,18 +85,20 @@
 							[labelClass]="'form-label-title col-sm-3 mb-0'"
 							[gridClass]="'col-sm-9'"
 						>
-							<select
-								class="form-select"
+							<select2
+								class="custom-select keep-case"
 								[id]="'ship_fallback_' + zone"
+								[title]="'ship_if_quote_fails' | transloco"
+								[value]="fallbackId(zone)"
 								[disabled]="!courier"
-								[ngModel]="fallbackId(zone)"
 							>
 								@for (ruleSet of ruleSetsFor(zone); track ruleSet.id) {
-								<option [value]="ruleSet.id">
-									{{ 'ship_use_rule_set' | transloco: { name: ruleSet.name } }}
-								</option>
+								<ng-option
+									[value]="ruleSet.id"
+									[label]="'ship_use_rule_set' | transloco: { name: ruleSet.name }"
+								/>
 								}
-							</select>
+							</select2>
 							<p class="help-text">{{ 'ship_if_quote_fails_help' | transloco }}</p>
 						</app-form-fields>
 						<app-form-fields

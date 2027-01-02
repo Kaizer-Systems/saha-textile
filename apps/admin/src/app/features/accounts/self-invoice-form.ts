@@ -9,7 +9,7 @@ import { gstStateName } from '@saha-textile/core-domain/company';
 import { todayInIndia } from '@saha-textile/core-domain/days';
 import { selfInvoiceTax } from '@saha-textile/core-domain/self-invoice';
 import { injectQuery } from '@tanstack/angular-query-experimental';
-import { Select2, type Select2Data, type Select2UpdateEvent } from 'ng-select2-component';
+import { Select2, type Select2Data, Select2OptionDirective, type Select2UpdateEvent } from 'ng-select2-component';
 import { firstValueFrom, map, type Observable } from 'rxjs';
 
 import { SELF_INVOICE_KEYS, SelfInvoicesGateway } from '@core/accounts/self-invoices.gateway';
@@ -57,6 +57,7 @@ const daysFrom = (from: string, to: string) =>
 		ReadFailed,
 		RecordMissing,
 		Select2,
+		Select2OptionDirective,
 		TranslocoModule,
 		FormsModule,
 	],

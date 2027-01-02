@@ -32,6 +32,7 @@ import {
 	restockCost,
 	returnTaken,
 	returnWindow,
+	samePieces,
 } from '../src/invoicing/credit-note-rules';
 import { missingRoles } from '../src/ledger/roles';
 import { PAPER_KINDS } from '../src/orders/numbering';
@@ -259,6 +260,30 @@ describe('what a credit note may give back', () => {
 		expect(
 			creditNoteProblems({ ...base, lines: [{ lineId: 'gone', quantity: 1, totalINR: 1, delivery: false }] }),
 		).toEqual(['too_many_pieces']);
+	});
+
+	it('takes pieces a discount paid in full for ₹0, and none whose price was given back', () => {
+		const free = { ...base, invoice: { totalINR: 0, lines: [line({ totalINR: 0 })] } };
+		const nothing = { ...goods(1, 0), delivery: true };
+		expect(creditNoteProblems({ ...free, lines: [goods(1, 0), nothing] })).toEqual([]);
+		for (const kind of ['undelivered', 'lost_in_transit', 'not_sent'] as const)
+			expect(creditNoteProblems({ ...free, kind, lines: [goods(1, 0)] })).toEqual([]);
+		// Their amount can't tell that they were credited before: their number does.
+		const before = { creditedPieces: new Map([['a', 3]]) };
+		expect(creditNoteProblems({ ...free, ...before, lines: [goods(1, 0)] })).toEqual(['too_many_pieces']);
+		// A price can't be agreed lower than ₹0, and the delivery alone is no goods.
+		expect(creditNoteProblems({ ...free, kind: 'price_adjustment', lines: [goods(1, 0)] })).toEqual([
+			'nothing_to_credit',
+		]);
+		expect(creditNoteProblems({ ...free, lines: [nothing] })).toEqual(['nothing_to_credit']);
+		// On the invoice it cost money, and earlier notes gave all of it back.
+		expect(creditNoteProblems({ ...base, creditedINR: 14_040, lines: [goods(1, 0)] })).toEqual([
+			'nothing_to_credit',
+		]);
+		expect(creditNoteProblems({ ...free, lines: [{ ...goods(1, 0), lineId: 'gone' }] })).toEqual([
+			'nothing_to_credit',
+			'too_many_pieces',
+		]);
 	});
 
 	it('counts money, not pieces, for a price adjustment', () => {
@@ -540,6 +565,21 @@ describe('what still stands and what may come back', () => {
 		expect(creditNoteStands({ status: 'issued', debitNoteId: null })).toBe(true);
 		expect(creditNoteStands({ status: 'cancelled' })).toBe(false);
 		expect(creditNoteStands({ status: 'issued', debitNoteId: 'dn_1' })).toBe(false);
+	});
+
+	it('two notes are for the same pieces by their return, their parcel, or a line they share', () => {
+		const note = (patch: Record<string, unknown> = {}) =>
+			({ returnId: null, shipmentId: null, lines: [{ lineId: 'l1' }], ...patch }) as never;
+		expect(samePieces(note({ returnId: 'ret_1' }), note({ returnId: 'ret_1' }))).toBe(true);
+		// Two returns of one line never hold the same pieces.
+		expect(samePieces(note({ returnId: 'ret_1' }), note({ returnId: 'ret_2' }))).toBe(false);
+		expect(samePieces(note({ shipmentId: 'shp_1' }), note({ shipmentId: 'shp_1' }))).toBe(true);
+		expect(samePieces(note({ shipmentId: 'shp_1' }), note({ shipmentId: 'shp_2' }))).toBe(false);
+		expect(samePieces(note({ shipmentId: 'shp_1' }), note({ returnId: 'ret_1' }))).toBe(true);
+		expect(samePieces(note(), note({ lines: [{ lineId: 'l2' }] }))).toBe(false);
+		// The delivery line of a note is no piece.
+		const delivery = { lines: [{ lineId: '', delivery: true }] };
+		expect(samePieces(note(delivery), note(delivery))).toBe(false);
 	});
 
 	it('a piece sold as not returnable comes back for a fault, never for a change of mind', () => {

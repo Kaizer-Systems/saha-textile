@@ -5,6 +5,7 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
 import { addDays, todayInIndia } from '@saha-textile/core-domain/days';
 import { QueryClient, injectQuery } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { ASSET_KEYS, AssetsGateway } from '@core/accounts/assets.gateway';
@@ -40,7 +41,17 @@ const blank = (): JournalRow => ({ ledgerId: '', locationId: '', debit: '', cred
  */
 @Component({
 	selector: 'app-recurring-page',
-	imports: [RangeBox, NumberDirective, PageWrapper, TranslocoModule, FormsModule, HasPermissionDirective, ReadFailed],
+	imports: [
+		RangeBox,
+		NumberDirective,
+		PageWrapper,
+		TranslocoModule,
+		FormsModule,
+		HasPermissionDirective,
+		ReadFailed,
+		Select2,
+		Select2OptionDirective,
+	],
 	templateUrl: './recurring-page.html',
 })
 export class RecurringPage {

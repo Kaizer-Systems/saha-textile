@@ -5,6 +5,7 @@ import type {
 	GiftCardDraw,
 	GiftCardLot,
 	GiftCardLotWhy,
+	GiftCardPromoBack,
 	GiftCardRefundLot,
 	GiftCardStatus,
 	OrderGiftCard,
@@ -19,6 +20,7 @@ import { rolesOf } from '../ledger/roles';
 import { wholeRupeesDown } from '../orders/whole-rupees';
 import type { ReportBooks } from '../templates/report-rules';
 import { addDays, daysBetween, istDay } from '../days/days';
+import { linesCarryPromo } from './gift-card-basics';
 
 /**
  * Gift card rules (brief "Gift cards", approved 7 Dec 2026; owner, REQUEST.md messages 9–11): pure. The API asks them
@@ -293,30 +295,36 @@ export function promoLeftPaise(draws: readonly Pick<GiftCardDraw, 'amountINR' | 
 }
 
 /**
- * The promotional share of pieces the buyer paid `valuePaise` for. Checkout spread the promotional money over the goods in
- * proportion to what each line cost after its coupons (`spreadDiscount`), and a cancel shrinks a line's price and coupon
- * share alike, so what is still out stands to what the lines still cost (`carryingPaise`, after their coupon share) in
- * the same proportion as it did at checkout: the pieces' share is that proportion of what they cost, to the paisa, never
- * more than is out; the last pieces take all of it.
+ * The promotional share of pieces that carry `valuePaise` of it, as `promoMeasure` measures them. Checkout spread the
+ * promotional money over the goods in proportion to what each line cost after its coupons (`spreadDiscount`), and a cancel
+ * shrinks a line's money alike, so what is still out stands to what the lines still carry (`carryingPaise`) in the same
+ * proportion as it did at checkout: the pieces' share is that proportion of theirs, to the paisa, never more than is out;
+ * the last pieces take all of it. Pieces it paid nothing of give nothing.
  */
 export function promoShareOf(input: { leftPaise: number; carryingPaise: number; valuePaise: number }): number {
 	const left = Math.max(0, input.leftPaise);
+	if (input.valuePaise <= 0) return 0;
 	if (input.valuePaise >= input.carryingPaise) return left;
-	return Math.min(left, Math.round((left * Math.max(0, input.valuePaise)) / input.carryingPaise));
+	return Math.min(left, Math.round((left * input.valuePaise) / input.carryingPaise));
 }
 
 /**
- * What pieces of an order's lines cost the buyer, and what all its lines still cost, for `promoShareOf`: each line's
- * total less its coupon share (the promotional share is part of it), the pieces at that line's price per piece. When the
- * promotional money paid for every line (nothing left to pay), the lines' own totals measure them instead.
+ * What pieces of an order's lines carry of its promotional money, and what all its lines still carry, for
+ * `promoShareOf`: what it paid of each line (`promoINR`), the pieces at that line's part per piece. An order placed
+ * before its lines said so is measured by what they cost the buyer, which the money was spread by: each line's total
+ * less its coupon share (the promotional share is part of it), or, with nothing left to pay, the lines' own totals.
  */
 export function promoMeasure(
-	lines: readonly Pick<OrderLine, 'lineId' | 'quantity' | 'lineTotalINR' | 'couponINR'>[],
+	lines: readonly Pick<OrderLine, 'lineId' | 'quantity' | 'lineTotalINR' | 'couponINR' | 'promoINR'>[],
 	pieces: readonly { lineId: string; quantity: number }[],
 ): { valuePaise: number; carryingPaise: number } {
 	const paidOf = (line: (typeof lines)[number]) => Math.max(0, paise(line.lineTotalINR) - paise(line.couponINR));
 	const paid = lines.reduce((sum, line) => sum + paidOf(line), 0);
-	const measure = paid > 0 ? paidOf : (line: (typeof lines)[number]) => Math.max(0, paise(line.lineTotalINR));
+	const measure = linesCarryPromo(lines)
+		? (line: (typeof lines)[number]) => paise(line.promoINR ?? 0)
+		: paid > 0
+			? paidOf
+			: (line: (typeof lines)[number]) => Math.max(0, paise(line.lineTotalINR));
 	let value = 0;
 	for (const piece of pieces) {
 		const line = lines.find((row) => row.lineId === piece.lineId);
@@ -329,15 +337,52 @@ export function promoMeasure(
 const STAYING: ReadonlySet<string> = new Set(['credit_note', 'pieces_left_out']);
 
 /**
- * What the order's lines still cost that carries promotional money, for `promoShareOf`: what they cost now
+ * What the order's lines still carry of its promotional money, for `promoShareOf`: what they carry now
  * (`promoMeasure`), less the pieces whose promotional share already came back while they stay on the lines (returned on
- * a refunded credit note, or left out by a stock-out note); cancelled pieces leave the lines.
+ * a refunded credit note, or left out by a stock-out note). Cancelled pieces leave the lines with their share; once their
+ * credit note is undone that share is out again, for no piece on the lines, so what they carried counts again: the pieces
+ * still on the order never get it.
  */
 export function promoCarryingPaise(order: Pick<Order, 'lines' | 'promoBacks'>): number {
-	const credited = (order.promoBacks ?? [])
-		.filter((back) => STAYING.has(back.reason) && !back.undoneAt)
-		.reduce((sum, back) => sum + paise(back.valueINR), 0);
-	return Math.max(0, promoMeasure(order.lines, []).carryingPaise - credited);
+	const valueOf = (counts: (back: GiftCardPromoBack) => boolean) =>
+		(order.promoBacks ?? []).filter(counts).reduce((sum, back) => sum + paise(back.valueINR), 0);
+	const credited = valueOf((back) => !back.undoneAt && STAYING.has(back.reason));
+	const offTheLines = valueOf((back) => !!back.undoneAt && back.reason === 'pieces_cancelled');
+	return Math.max(0, promoMeasure(order.lines, []).carryingPaise + offTheLines - credited);
+}
+
+/**
+ * The promotional share of pieces credited again after a debit note undid their first credit note. What the buyer had
+ * spent by then stayed with them (`kept`), so it counts towards the pieces' share and only the rest goes back now. The
+ * share is worked out as if none of it had gone back before.
+ */
+export function promoShareAgain(
+	input: { leftPaise: number; carryingPaise: number; valuePaise: number },
+	kept: readonly Pick<GiftCardPromoBack, 'amountINR' | 'valueINR'>[],
+): { sharePaise: number; valuePaise: number } {
+	const had = kept.reduce((sum, back) => sum + paise(back.amountINR), 0);
+	const value = kept.reduce((sum, back) => sum + paise(back.valueINR), 0);
+	const all = promoShareOf({
+		...input,
+		leftPaise: input.leftPaise + had,
+		carryingPaise: input.carryingPaise + value,
+	});
+	return { sharePaise: Math.max(0, all - had), valuePaise: Math.max(0, input.valuePaise - value) };
+}
+
+/**
+ * A give-back once `takenPaise` of it went off its card again: that part undone on `at`, the rest still standing with the
+ * holder who had spent it, each with its part of what the pieces cost.
+ */
+export function promoBackTaken(back: GiftCardPromoBack, takenPaise: number, at: string): GiftCardPromoBack[] {
+	const all = paise(back.amountINR);
+	if (takenPaise >= all) return [{ ...back, undoneAt: at }];
+	if (takenPaise <= 0) return [back];
+	const value = Math.round((paise(back.valueINR) * takenPaise) / all);
+	return [
+		{ ...back, amountINR: rupees(takenPaise), valueINR: rupees(value), undoneAt: at },
+		{ ...back, amountINR: rupees(all - takenPaise), valueINR: rupees(paise(back.valueINR) - value) },
+	];
 }
 
 /** B10-PROMO: the pieces stock-out notes left out of an order's lines (never supplied), for `promoMeasure`. */

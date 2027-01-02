@@ -13,6 +13,7 @@ import { ReportsGateway } from '@core/accounts/reports.gateway';
 import { LocationsGateway } from '@core/locations/locations.gateway';
 import { openPdf, saveBlob } from '@core/purchasing/purchasing-format';
 import { accountsRange } from '@features/accounts/accounts-period';
+import { choose, optionsOf } from '@shared/ui/select/select.testing';
 
 import { PlByLocationPage } from './pl-by-location-page';
 import { StatementPage, longDate, periodText, statementAmount } from './statement-page';
@@ -113,8 +114,7 @@ const cells = (row: HTMLElement) =>
 		.join(' ')
 		.trim();
 const pick = (control: HTMLElement | null, value: string) => {
-	(control as HTMLSelectElement).value = value;
-	(control as HTMLSelectElement).dispatchEvent(new Event('change'));
+	choose(control, value);
 };
 
 const COMPANY = {
@@ -365,11 +365,11 @@ describe('the profit and loss account (statements brief v2)', () => {
 			location: { id: 'l1', name: 'Barasat warehouse' },
 		});
 		await settle(fixture);
-		expect(all(fixture, '#statement_location option').map(text)).toEqual([
+		expect(optionsOf(el(fixture, '#statement_location')).map((o) => o.textContent)).toEqual([
 			'stmt_whole_business',
 			'Barasat warehouse',
 		]);
-		expect(all(fixture, '#statement_compare option').map(text)).toEqual([
+		expect(optionsOf(el(fixture, '#statement_compare')).map((o) => o.textContent)).toEqual([
 			'stmt_year_before',
 			'stmt_compare_nothing',
 		]);
@@ -471,7 +471,7 @@ describe('the balance sheet (statements brief v2)', () => {
 		);
 		// The company's last year-end, from the year the API sent (owner lock, 12 Dec 2026).
 		expect(page.lastYearEnd()).toBe(page.dayText('2025-03-31'));
-		expect(text(el(fixture, '#statement_compare option'))).toBe(page.dayText('2025-03-31'));
+		expect(optionsOf(el(fixture, '#statement_compare'))[0]?.textContent).toBe(page.dayText('2025-03-31'));
 		expect(all(fixture, '#statement_checks .alert').map(text)).toEqual([
 			'Balanced: 17,52,369.27 on both sides.',
 			'Not balanced: the two sides are 1 apart.',
@@ -564,7 +564,7 @@ describe('the balance sheet (statements brief v2)', () => {
 		const { fixture, page } = open({ ...BALANCE_SHEET, financialYear: undefined });
 		await settle(fixture);
 		expect(page.lastYearEnd()).toBeNull();
-		expect(text(el(fixture, '#statement_compare option'))).toBe('stmt_year_before');
+		expect(optionsOf(el(fixture, '#statement_compare'))[0]?.textContent).toBe('stmt_year_before');
 	});
 
 	it('says when the day compared with lies before the books start', async () => {

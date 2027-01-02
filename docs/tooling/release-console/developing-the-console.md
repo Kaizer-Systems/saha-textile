@@ -72,25 +72,26 @@ The package exports three entry points: the whole package, `./push-message` and 
 | `accounts`                               | Profile, the Accounts card and its dialogs, the page a joining code opens, the audit list                                 |
 | `devices`, `push`, `pwa`, `console-move` | Devices and passkeys, push handling, installing, moving the console                                                       |
 
-`src/service-worker` holds the service worker and its push handlers. `src/kit.css` is the only stylesheet.
+`src/service-worker` holds the service worker and its push handlers. The app loads one stylesheet, `src/kit.css`, which brings in `fonts.css` and `loaders.css`.
 
 ### The API
 
 `apps/release-console-api/src/app.module.ts` lists every controller and provider in one module. The session guard is global: a route is open only when it is marked `@Open()`.
 
-| Folder under `src`                                     | Holds                                                                           |
-| ------------------------------------------------------ | ------------------------------------------------------------------------------- |
-| `lock`, `devices`, `push`                              | The lock, sessions, the device check, cloud-change confirmation; passkeys; push |
-| `accounts`                                             | People, their photos, joining and reset codes, `reset-pin`                      |
-| `projects`, `keys`, `store`                            | Projects and repositories, vendor reads, the key file, the database             |
-| `vendors`                                              | One adapter per vendor behind one shape per slot                                |
-| `products`                                             | The product screens: each screen's tabs and forms                               |
-| `families`                                             | The shared pieces of the screen families, and the console's own checks          |
-| `local`, `local-stack`, `runner`                       | This Mac: figures, alerts, the request log, traces, the helper's client         |
-| `agents`, `servers`, `layouts`, `balancing`, `scaling` | Servers: agents, create and destroy, layouts, traffic, scaling                  |
-| `code`, `pulls`, `code-coverage`                       | The GitHub screens                                                              |
-| `server-mode`, `console-move`                          | Server mode and moving the console                                              |
-| `shop-ops`                                             | Calls to the shop API's operations address                                      |
+| Folder under `src`                                     | Holds                                                                               |
+| ------------------------------------------------------ | ----------------------------------------------------------------------------------- |
+| `lock`, `devices`, `push`                              | The lock, sessions, the device check, cloud-change confirmation; passkeys; push     |
+| `accounts`                                             | People, their photos, joining and reset codes, `reset-pin`                          |
+| `projects`, `keys`, `store`                            | Projects and repositories, vendor reads, the key file, the database                 |
+| `vendors`                                              | One adapter per vendor behind one shape per slot                                    |
+| `products`                                             | The product screens: each screen's tabs and forms                                   |
+| `families`                                             | The shared pieces of the screen families, and the console's own checks              |
+| `app-files`, `health`, `common`                        | The app's own files, whether the console answers, and the reading of a request body |
+| `local`, `local-stack`, `runner`                       | This Mac: figures, alerts, the request log, traces, the helper's client             |
+| `agents`, `servers`, `layouts`, `balancing`, `scaling` | Servers: agents, create and destroy, layouts, traffic, scaling                      |
+| `code`, `pulls`, `code-coverage`                       | The GitHub screens                                                                  |
+| `server-mode`, `console-move`                          | Server mode and moving the console                                                  |
+| `shop-ops`                                             | Calls to the shop API's operations address                                          |
 
 ## Run it for development
 
@@ -100,7 +101,7 @@ pnpm console
 
 `pnpm console` runs the app (Vite, port 4400) and the API (port 4410) without Docker. The app finds its API at its own port plus 10. The development server serves no build fingerprint, so no reload banner shows; Vite reloads the page itself. The service worker is built in production builds only.
 
-To see a change in the container, run `pnpm console:up` again: it rebuilds the image. The image is built from the console's packages only. `Dockerfile.dockerignore` beside the Dockerfile sends Docker the workspace files and those packages, never the shop's `node_modules`.
+To see a change in the container, run `pnpm console:up` again: it rebuilds the image. The image holds the app and the API; the agent has an image of its own. `Dockerfile.dockerignore` beside the Dockerfile sends Docker the workspace files, the app, the API, the contracts, and the layout code with the lists it reads, never the shop's `node_modules`.
 
 The API loads the layout code from this checkout on the Mac and from `/app/layout-code` in the image (`CONSOLE_LAYOUT_CODE`). Rebuild the image after a change under `scripts/deploy/layout/` or to `scripts/release-console/layout-screen.mjs`.
 
@@ -200,18 +201,25 @@ The helper runs a fixed list of commands (`commandFor` in `scripts/release-conso
 
 ### CI
 
-The shop's CI skips the console. A separate job, **Release Console (only when it or shared setup changes)**, runs `pnpm check:console` only when a pull request changes `apps/release-console/`, `apps/release-console-api/`, `packages/release-console-contracts/`, `.release-console.json`, or shared setup files: the lock file, `pnpm-workspace.yaml`, the root `package.json`, `turbo.json`, `tsconfig.base.json`, `eslint.config.mjs` or the CI file.
+Two jobs cover the console, and the shop's lint, type check and builds leave it out. **Release Console tests** runs its tests at 100% coverage when the code of its area changed, as every test area does. **Release Console (only when it or shared setup changes)** runs `pnpm check:console` only when a change touches `apps/release-console/`, `apps/release-console-api/`, `apps/release-console-agent/`, `packages/release-console-contracts/`, `.release-console.json`, or shared setup files: the lock file, `pnpm-workspace.yaml`, the root `package.json`, `turbo.json`, `tsconfig.base.json`, `eslint.config.mjs` or the CI file.
 
 ### Browser tests
 
-`pnpm e2e:console` runs from the repository root. It starts the console's API and app on ports 4412 and 4402 with an empty data folder, figure collection off and no Mac helper, and checks, on a desktop and a phone screen:
+`pnpm e2e:console` runs from the repository root. It starts the console's API and app on ports 4412 and 4402 with an empty data folder, figure collection off and no Mac helper. What a vendor, the helper or an agent would answer is given by the test. On a desktop and a phone screen it checks, among others:
 
 - signing in: an unknown ID, the PIN typed into the boxes, a wrong PIN refused, **Lock now**, and a session that ends in the middle of the work and comes back at the picture and PIN;
 - accounts: a second person added with a code, named in Audit and removed, and a photo on Profile;
 - the Add a project wizard;
 - key states on Connections;
-- Live deploy without the helper;
-- the alert rules.
+- Live deploy: without the helper, a server deploy with blank values, and the two steps on the console's own server;
+- the alert rules, an alert acknowledged, and what happened to it on each device;
+- Create droplet, from its plans to the steps that follow, and a DigitalOcean product screen's form;
+- Code, Pull requests and Coverage;
+- Fleet, the Live map, Live logs, a restart on this Mac and on a server, and pinning an agent's key;
+- Layout, a data move and its undo, Load balancing, Scaling and Server rotation;
+- secrets, rotation, traces and the tracing switch;
+- Job queues, Messages, Client versions and Search engines;
+- moving the console, another device joining by its code, and what is **On the Mac only**.
 
 ### Unit tests
 

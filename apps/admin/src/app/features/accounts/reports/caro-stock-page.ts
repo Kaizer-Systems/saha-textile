@@ -1,10 +1,10 @@
 import { Component, inject, signal } from '@angular/core';
-import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { istDay } from '@saha-textile/core-domain/purchasing';
 import { injectQuery } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { REPORT_KEYS, ReportsGateway } from '@core/accounts/reports.gateway';
@@ -29,7 +29,7 @@ export function caroQty(row: Pick<CaroClassRow, 'soldBy'>, qty: number): string 
 /** CARO 2020 3(ii)(a): stock counts posted in a period, each class's discrepancy against the 10% line. */
 @Component({
 	selector: 'app-caro-stock-page',
-	imports: [RangeBox, PageWrapper, TranslocoModule, FormsModule, RouterLink, ExportMenu],
+	imports: [RangeBox, PageWrapper, TranslocoModule, RouterLink, ExportMenu, Select2, Select2OptionDirective],
 	templateUrl: './caro-stock-page.html',
 })
 export class CaroStockPage {

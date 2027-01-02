@@ -6,6 +6,7 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { partOfInvoiceLine, returnTaken } from '@saha-textile/core-domain/order-rules';
 import { injectQuery } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom, map } from 'rxjs';
 
 import { counterProblemKey, unpricedReason } from '@core/counter/counter-refusal';
@@ -97,6 +98,8 @@ let counter = 0;
 		PageWrapper,
 		StockQuantityPipe,
 		ReadFailed,
+		Select2,
+		Select2OptionDirective,
 	],
 })
 export class CounterExchangePage {

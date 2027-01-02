@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import type {
 	EntryAgainstCount,
+	Product,
 	PurchaseEntry,
 	PurchaseEntryBooked,
 	PurchaseEntryRead,
@@ -21,6 +22,7 @@ import type {
 	TdsOnPayment,
 	PurchaseDifference,
 	PurchaseDifferenceQuery,
+	ProductVariant,
 } from '@saha-textile/contracts';
 import {
 	EITHER_RATE_NOTE,
@@ -155,11 +157,18 @@ function receivedItems(
 	return [...items.values()];
 }
 
-/** What a posting brings in of one product: its units, and whether the shop had none of it to sell before. */
+/** What a posting brings in of one product: its units, and the product as it was when they can bring it back in stock. */
 interface Arriving {
 	productId: string;
 	units: number;
-	soldOut: boolean;
+	back: Product | null;
+}
+
+/** The good pieces of a bill, product by product: what its posting counts as received, and its void takes off again. */
+function acceptedByProduct(lines: readonly Pick<PurchaseEntry['lines'][number], 'productId' | 'accepted'>[]) {
+	const units = new Map<string, number>();
+	for (const { productId, accepted } of lines) units.set(productId, (units.get(productId) ?? 0) + (accepted ?? 0));
+	return units;
 }
 
 /**
@@ -242,12 +251,22 @@ export class PurchaseEntriesService {
 		private readonly late: Pick<LateReceipts, 'met' | 'take' | 'post' | 'standing' | 'giveBack'> | null = null,
 		/** What the shop can sell of a product, for its back-in-stock day. A service built by hand without it writes none. */
 		@Inject(PRODUCT_VARIANT_REPOSITORY)
-		private readonly variants: Pick<ProductVariantRepository, 'listForProduct'> | null = null,
+		private readonly variants: Pick<ProductVariantRepository, 'listForProduct' | 'listInStep'> | null = null,
 	) {}
 
-	/** What the shop can sell of a product now: the figure `BackInStockMovement` judges a stock move by. */
-	private async onTheShop(productId: string): Promise<number> {
-		return sellable((await this.variants?.listForProduct(productId, 'admin')) ?? []);
+	/** What the shop can sell of a product: the figure `BackInStockMovement` judges a stock move by. */
+	private async onTheShop(variants: Promise<ProductVariant[]> | undefined): Promise<number> {
+		return sellable((await variants) ?? []);
+	}
+
+	/**
+	 * The product before goods come in, when they can bring it back in stock: the shop has none of it to sell, it isn't
+	 * made to order, and these aren't the first units it ever received (those aren't "back").
+	 */
+	private async mayComeBack(productId: string): Promise<Product | null> {
+		if ((await this.onTheShop(this.variants?.listForProduct(productId, 'admin'))) > 0) return null;
+		const product = await this.products.findById(productId, 'admin');
+		return product && !product.madeToOrder && product.lifetimeUnitsReceived > 0 ? product : null;
 	}
 
 	private get dues(): Pick<SupplierDues, 'open'> {
@@ -298,8 +317,8 @@ export class PurchaseEntriesService {
 		if (issues.length) throw refuseAll(issues);
 	}
 
-	private async load(id: string): Promise<PurchaseEntry> {
-		const entry = await this.entries.findById(id);
+	private async load(id: string, context?: TransactionContext): Promise<PurchaseEntry> {
+		const entry = await this.entries.findById(id, context);
 		if (!entry) throw missing('Purchase entry');
 		return entry;
 	}
@@ -484,13 +503,17 @@ export class PurchaseEntriesService {
 	}
 
 	async remove(id: string, actor: string | null): Promise<void> {
-		const entry = await this.load(id);
-		if (entry.status !== 'draft' && entry.status !== 'checked') {
-			throw refuse('entry_delete_draft_only', 'Only a draft can be deleted. A posted entry is voided instead.');
-		}
-		const text = `${await this.support.nameOf(actor)} deleted the draft for ${entry.supplierName}, bill ${entry.billNumber}.`;
-		// The draft and its keys in the bill register go together, so the bill can be entered again.
+		const name = await this.support.nameOf(actor);
+		// The draft and its keys in the bill register go together, so the bill can be entered again. Read in the step: one
+		// posted at this moment keeps both, or its bill could be entered twice.
 		await this.support.inTransaction(async (context) => {
+			const entry = await this.load(id, context);
+			if (entry.status !== 'draft' && entry.status !== 'checked')
+				throw refuse(
+					'entry_delete_draft_only',
+					'Only a draft can be deleted. A posted entry is voided instead.',
+				);
+			const text = `${name} deleted the draft for ${entry.supplierName}, bill ${entry.billNumber}.`;
 			await this.entries.remove(id, context);
 			await this.register.release({ kind: 'purchaseEntry', id }, context);
 			await this.support.record(
@@ -778,16 +801,10 @@ export class PurchaseEntriesService {
 				'Give the reason on each line whose HSN or rate differs from our product.',
 			);
 
-		// One row per product on the entry: the units that come in, and whether the shop had none of it to sell before.
-		// Such a product's back-in-stock badge starts (14-day rule).
-		const readAt = new Date().toISOString();
+		// One row per product on the entry. The back-in-stock badge of one that was sold out starts (14-day rule).
 		const arriving: Arriving[] = [];
-		for (const productId of new Set(lines.map((line) => line.productId)))
-			arriving.push({
-				productId,
-				units: lines.reduce((sum, line) => sum + (line.productId === productId ? line.accepted : 0), 0),
-				soldOut: (await this.onTheShop(productId)) === 0,
-			});
+		for (const [productId, units] of acceptedByProduct(lines))
+			arriving.push({ productId, units, back: await this.mayComeBack(productId) });
 
 		const today = this.support.today();
 		const now = new Date().toISOString();
@@ -983,6 +1000,7 @@ export class PurchaseEntriesService {
 					stamp,
 				});
 				await this.late?.post(taken, { id: entry.id, number }, acting, context);
+				await this.cameBack(arriving, now, context);
 
 				const intoStock = describeUnits(
 					postedLines.map((line) => ({ units: line.accepted, soldBy: line.soldBy })),
@@ -1021,30 +1039,22 @@ export class PurchaseEntriesService {
 				throw error;
 			});
 
-		await this.afterStockIn(arriving, readAt);
 		return entryView(posted, canSeeCost(principal));
 	}
 
 	/**
-	 * Back-in-stock dates, then the shop's search entries. A date is judged as `BackInStockMovement` judges it: goods at a
-	 * place whose stock stays off the website, a made-to-order product and a product's first stock start none, and one
-	 * started since the entry was read (`since`), by the entry's own moves, stays.
+	 * Back-in-stock dates and the request to read the products for the search again, in the step that brings the goods in.
+	 * A date is judged as `BackInStockMovement` judges it: goods at a place whose stock stays off the website start none.
+	 * `at` is the moment the entry's own moves are made, so a date one of them started is the same.
 	 */
-	private async afterStockIn(arriving: readonly Arriving[], since: string): Promise<void> {
-		for (const { productId, units, soldOut } of arriving) {
-			const product = soldOut ? await this.products.findById(productId, 'admin') : null;
-			// A product's first stock is not "back": it must have received units before these.
-			if (!product || product.madeToOrder || product.lifetimeUnitsReceived <= units) continue;
-			if (product.backInStockAt && product.backInStockAt >= since) continue;
-			if ((await this.onTheShop(productId)) > 0)
-				await this.products.change(product, { ...product, backInStockAt: new Date().toISOString() });
-		}
-		await this.searchOutbox
-			?.request(
-				arriving.map((row) => row.productId),
-				new Date(),
-			)
-			.catch(() => undefined);
+	private async cameBack(arriving: readonly Arriving[], at: string, context: TransactionContext): Promise<void> {
+		for (const { productId, back } of arriving)
+			if (back && (await this.onTheShop(this.variants?.listInStep(productId, context))) > 0)
+				await this.products.change(back, { ...back, backInStockAt: at }, { context });
+		await this.searchOutbox?.request(
+			arriving.map((row) => row.productId),
+			new Date(),
+		);
 	}
 
 	/**
@@ -1160,7 +1170,7 @@ export class PurchaseEntriesService {
 		}
 
 		const now = new Date().toISOString();
-		const voided = await this.support
+		return this.support
 			.inTransaction(async (context) => {
 				await this.late?.giveBack(tookOff, entry, { actor, at: now }, context);
 				for (const layer of layerRows) {
@@ -1241,6 +1251,9 @@ export class PurchaseEntriesService {
 				// A voided entry frees its bill in the register, in the void's own transaction: the bill can be entered again.
 				await this.register.release({ kind: 'purchaseEntry', id: entry.id }, context);
 				await this.books.purchaseEntryVoided(next, context, actor);
+				// The bill entered again counts them anew: without this, one piece would pass for the second it ever received.
+				for (const [productId, units] of acceptedByProduct(entry.lines))
+					await this.products.addReceived(productId, -units, context);
 				const skus = new Set(layerRows.map((layer) => layer.variantId)).size;
 				const units = describeUnits(
 					layerRows.map((layer) => ({
@@ -1258,6 +1271,7 @@ export class PurchaseEntriesService {
 					},
 					context,
 				);
+				await this.searchOutbox?.request([...new Set(entry.lines.map((line) => line.productId))], new Date());
 				return { ...next, version };
 			})
 			.catch(async (error: unknown) => {
@@ -1274,10 +1288,6 @@ export class PurchaseEntriesService {
 				}
 				throw error;
 			});
-		await this.searchOutbox
-			?.request([...new Set(entry.lines.map((line) => line.productId))], new Date())
-			.catch(() => undefined);
-		return voided;
 	}
 
 	/* ------------------------------------------------------------------ payments (p11) */

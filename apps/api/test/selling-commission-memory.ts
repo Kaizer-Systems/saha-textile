@@ -34,6 +34,7 @@ export class CommissionMemory implements CommissionRepository {
 
 	listRuleSets = async () => [...this.ruleSets.values()];
 	findRuleSet = async (id: string) => this.ruleSets.get(id) ?? null;
+	holdRuleSet = async (id: string) => (this.ruleSets.get(id)?.activeVersion ?? null) !== null;
 	createRuleSet = async (ruleSet: CommissionRuleSet) => {
 		if (this.ruleSets.has(ruleSet.id)) return false;
 		this.ruleSets.set(ruleSet.id, ruleSet);

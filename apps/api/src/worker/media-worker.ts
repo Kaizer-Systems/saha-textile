@@ -521,6 +521,7 @@ export const composeMediaWorker = async (config: AppConfig) => {
 				products: new MongoProductRepository(),
 				relations: new MongoProductRelationRepository(),
 				insightSets: new MongoProductInsightSetRepository(),
+				transactions,
 				now,
 			});
 			logger.log(`Weekly insight ${result.insightSetId}: ${result.relations} relations`);

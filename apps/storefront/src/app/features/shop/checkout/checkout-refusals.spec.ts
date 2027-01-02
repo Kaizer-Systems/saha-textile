@@ -12,6 +12,7 @@ import { CheckoutGateway } from '@core/checkout/checkout.gateway';
 import { AccountStore } from '@core/state/account.store';
 import { CartFacade } from '@core/state/cart/cart.facade';
 import { SettingStore } from '@core/state/setting.store';
+import { ADDRESS_SENTENCES, refusedCall, spoken } from '@shared/util/shop-refusals.testing';
 
 import { Checkout } from './checkout';
 
@@ -285,20 +286,37 @@ describe('Pay refused: the page reads the bag and the price again and says why',
 		expect(seen()).toEqual({ pay: PAY, on: true, above: null, marks: [] });
 	});
 
+	it.each(ADDRESS_SENTENCES)(
+		'what is wrong in a typed address (%s) is said above Pay, in both languages',
+		(code, en, bn) => {
+			const { seen } = render(failed(400));
+			const translate = vi.mocked(TestBed.inject(TranslocoService).translate);
+			const said = (['en', 'bn'] as const).map((lang) => {
+				translate.mockImplementation(spoken(lang).translate as never);
+				quoteError.set(refusedCall(code));
+				return seen();
+			});
+			expect(said.map(({ on, above }) => [on, above])).toEqual([
+				[false, en],
+				[false, bn],
+			]);
+		},
+	);
+
 	it('a typed address the server can’t use says what to check in it, for delivery or billing', () => {
 		quoteError.set(failed(400, 'pinState'));
 		const { page } = render(failed(400));
-		expect(page.quoteProblem()).toBe('chk_quote_failed');
+		expect(page.quoteProblem().key).toBe('chk_quote_failed');
 		page.pickDelivery('new');
-		expect(page.quoteProblem()).toBe('chk_address_refused');
+		expect(page.quoteProblem().key).toBe('chk_address_refused');
 		page.pickDelivery('adr_home');
 		page.billingSame.set(false);
-		expect(page.quoteProblem()).toBe('chk_quote_failed');
+		expect(page.quoteProblem().key).toBe('chk_quote_failed');
 		page.pickBilling('new');
-		expect(page.quoteProblem()).toBe('chk_address_refused');
+		expect(page.quoteProblem().key).toBe('chk_address_refused');
 		// The connection, not the address.
 		quoteError.set(new HttpErrorResponse({ status: 0 }));
-		expect(page.quoteProblem()).toBe('chk_quote_failed');
+		expect(page.quoteProblem().key).toBe('chk_quote_failed');
 	});
 
 	it('a delivery State only Pay can refuse: said above Pay, which is off until another address is chosen', async () => {

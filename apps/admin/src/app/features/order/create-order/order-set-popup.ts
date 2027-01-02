@@ -1,9 +1,9 @@
 import { Component, computed, inject, signal } from '@angular/core';
-import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule } from '@jsverse/transloco';
 import { NgbActiveModal } from '@ng-bootstrap/ng-bootstrap';
 import { quoteBundle, type QuoteBundle } from '@saha-textile/core-domain/bundle';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom } from 'rxjs';
 
 import { rupees } from '@core/purchasing/purchasing-format';
@@ -49,7 +49,7 @@ function quoteOf(bundle: CatalogPageBundle): QuoteBundle {
  */
 @Component({
 	selector: 'app-order-set-popup',
-	imports: [FormsModule, ReadFailed, RecordMissing, TranslocoModule],
+	imports: [ReadFailed, RecordMissing, Select2, Select2OptionDirective, TranslocoModule],
 	template: `
 		<div class="modal-header">
 			<h2 id="order_set_popup_title">{{ 'ord_set_configure_title' | transloco: { name: title() } }}</h2>
@@ -66,7 +66,10 @@ function quoteOf(bundle: CatalogPageBundle): QuoteBundle {
 			@if (bundle(); as b) {
 				@for (level of b.levels; track level.code; let at = $index) {
 					<div class="align-items-center g-2 row mb-3">
-						<label class="col-sm-4 form-label-title mb-0">
+						<label
+							class="col-sm-4 form-label-title mb-0"
+							[id]="'set_level_' + level.code + '_label'"
+						>
 							{{ at + 1 }}. {{ level.label }}
 							@if (level.items.length > level.take) {
 								· {{ 'ord_set_pick_of' | transloco: { take: level.take, count: level.items.length } }}
@@ -74,25 +77,26 @@ function quoteOf(bundle: CatalogPageBundle): QuoteBundle {
 						</label>
 						<div class="col-sm-8">
 							@if (level.items.length > level.take && level.take === 1) {
-								<select
-									class="form-select"
-									[ngModel]="picked(level.code)[0]"
-									(ngModelChange)="pick(level.code, [$event])"
+								<select2
+									class="custom-select keep-case"
+									[ariaLabelledby]="'set_level_' + level.code + '_label'"
+									[value]="picked(level.code)[0]"
+									(update)="pick(level.code, [$any($event.value)])"
 								>
 									@for (item of level.items; track item.key) {
-										<option
+										<ng-option
 											[value]="item.key"
+											[label]="
+												item.title +
+												' · ' +
+												money(item.priceInSetINR) +
+												' · ' +
+												((item.inStock ? 'ord_set_in_stock' : 'out_of_stock') | transloco)
+											"
 											[disabled]="!item.inStock"
-										>
-											{{ item.title }} · {{ money(item.priceInSetINR) }} ·
-											{{
-												item.inStock
-													? ('ord_set_in_stock' | transloco)
-													: ('out_of_stock' | transloco)
-											}}
-										</option>
+										/>
 									}
-								</select>
+								</select2>
 							} @else if (level.items.length > level.take) {
 								@for (item of level.items; track item.key) {
 									<label class="d-flex align-items-center gap-2">
@@ -117,22 +121,24 @@ function quoteOf(bundle: CatalogPageBundle): QuoteBundle {
 								</div>
 							}
 							@for (item of sizesNeeded(level.code); track item.key) {
-								<select
-									class="form-select mt-2"
-									[ngModel]="variants()[item.key] ?? ''"
-									(ngModelChange)="setVariant(item.key, $event)"
-									[attr.aria-label]="'ord_set_size_for' | transloco: { name: item.title }"
+								<select2
+									class="custom-select keep-case d-block mt-2"
+									[title]="'ord_set_size_for' | transloco: { name: item.title }"
+									[value]="variants()[item.key] ?? ''"
+									(update)="setVariant(item.key, $any($event.value))"
 								>
-									<option value="">{{ 'ord_set_size_for' | transloco: { name: item.title } }}</option>
+									<ng-option
+										value=""
+										[label]="'ord_set_size_for' | transloco: { name: item.title }"
+									/>
 									@for (v of item.variants; track v.id) {
-										<option
+										<ng-option
 											[value]="v.id"
+											[label]="v.label"
 											[disabled]="!v.inStock"
-										>
-											{{ v.label }}
-										</option>
+										/>
 									}
-								</select>
+								</select2>
 							}
 						</div>
 					</div>

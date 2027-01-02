@@ -5,6 +5,7 @@ import { RouterLink } from '@angular/router';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 
 import {
 	injectShippingOverviewQuery,
@@ -36,7 +37,16 @@ import type {
 @Component({
 	selector: 'app-shipping-overview',
 	templateUrl: './shipping-overview.html',
-	imports: [PageWrapper, FormFields, FormsModule, ReadFailed, RouterLink, TranslocoModule],
+	imports: [
+		PageWrapper,
+		FormFields,
+		FormsModule,
+		ReadFailed,
+		RouterLink,
+		TranslocoModule,
+		Select2,
+		Select2OptionDirective,
+	],
 })
 export class ShippingOverview {
 	private readonly gateway = inject(ShippingGateway);

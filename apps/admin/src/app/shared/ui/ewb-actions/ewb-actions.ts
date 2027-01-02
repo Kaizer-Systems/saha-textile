@@ -6,6 +6,7 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { NgbModal, type NgbModalRef } from '@ng-bootstrap/ng-bootstrap';
 import { GST_STATES } from '@saha-textile/core-domain/company';
 import { injectQuery, QueryClient } from '@tanstack/angular-query-experimental';
+import { Select2, Select2OptionDirective } from 'ng-select2-component';
 import { firstValueFrom, type Observable } from 'rxjs';
 
 import { dateRefusal } from '@core/date-rules/date-refusal';
@@ -68,7 +69,16 @@ export function istLocal(iso: string | null | undefined): string {
  */
 @Component({
 	selector: 'app-ewb-actions',
-	imports: [ActsAtDirective, DateBox, NumberDirective, TranslocoModule, FormsModule, NgTemplateOutlet],
+	imports: [
+		ActsAtDirective,
+		DateBox,
+		NumberDirective,
+		TranslocoModule,
+		FormsModule,
+		NgTemplateOutlet,
+		Select2,
+		Select2OptionDirective,
+	],
 	templateUrl: './ewb-actions.html',
 })
 export class EWayBillActionsView {

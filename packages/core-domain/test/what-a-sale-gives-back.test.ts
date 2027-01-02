@@ -80,7 +80,7 @@ describe('what was sold and came back, whatever the price, the rate and the orde
 		function* cases(): Generator<readonly [Sale, Act[]]> {
 			for (let at = 0; at < 20_000; at += 1) {
 				const { sale, acts } = anySale(draw);
-				yield [{ ...sale, promoPaise: 0 }, acts];
+				yield [sale, acts];
 			}
 		}
 		const { played, wrong } = failures(cases());
@@ -97,7 +97,6 @@ describe('what was sold and came back, whatever the price, the rate and the orde
 						{
 							lines: [{ unitPaise, quantity, rate: draw(RATES.length) }],
 							...termsOf(unitPaise * quantity, draw),
-							promoPaise: 0,
 						},
 						oneByOne(someWay(quantity, draw)),
 					];

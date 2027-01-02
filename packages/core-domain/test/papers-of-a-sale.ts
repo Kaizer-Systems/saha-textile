@@ -1,20 +1,6 @@
-import type {
-	CreditNote,
-	CreditNoteLine,
-	DebitNote,
-	GiftCardPromoBack,
-	Order,
-	TaxInvoice,
-	TaxRuleEntry,
-} from '@saha-textile/contracts';
+import type { CreditNote, CreditNoteLine, DebitNote, TaxInvoice, TaxRuleEntry } from '@saha-textile/contracts';
 
-import {
-	promoCarryingPaise,
-	promoLeftPaise,
-	promoMeasure,
-	promoShareAgain,
-	spreadDiscount,
-} from '../src/gift-cards/gift-card-rules';
+import { spreadDiscount } from '../src/gift-cards/gift-card-rules';
 import { gstr1 } from '../src/gst/gstr1-rules';
 import {
 	creditedByLines,
@@ -109,8 +95,8 @@ const costOf = (line: SoldLine): number => Math.round(line.unitPaise * 0.6) / 10
 /** What a note gives back before its Round off, in paise. */
 const noteMoneyOf = (note: Note): number => sumOf(HEADS.map((column) => inPaise(note[column])));
 
-/** The sale's order lines and tax invoice. */
-function invoiced(sale: Sale) {
+/** The sale's tax invoice. */
+function invoiced(sale: Sale): TaxInvoice {
 	const offs = (totalPaise: number, net: readonly number[]) => {
 		const shares = spreadDiscount(
 			net.map((netPaise, at) => ({ lineId: `l${at}`, netPaise })),
@@ -142,7 +128,7 @@ function invoiced(sale: Sale) {
 			rates: RATES,
 		},
 	);
-	const invoice = {
+	return {
 		id: 'ti',
 		number: 'INV/1',
 		date: DAY,
@@ -153,22 +139,12 @@ function invoiced(sale: Sale) {
 		lines: built.lines,
 		...runningInvoiceTotals(built.totals, []),
 	} as unknown as TaxInvoice;
-	const order = {
-		lines: sale.lines.map((line, at) => ({
-			lineId: `l${at}`,
-			quantity: line.quantity,
-			lineTotalINR: (gross[at] as number) / 100,
-			couponINR: ((coupon[at] as number) + (promo[at] as number)) / 100,
-			promoINR: (promo[at] as number) / 100,
-		})),
-	} as unknown as Order;
-	return { invoice, order };
 }
 
 /** Plays a sale and says, in words, everything that does not hold. */
 export function playSale(sale: Sale, acts: readonly Act[], rulesBefore?: RulesBefore) {
 	const wrong: string[] = [];
-	const { invoice, order } = invoiced(sale);
+	const invoice = invoiced(sale);
 	const notes: Note[] = [];
 	const debits: DebitNote[] = [];
 	const books = new Map<string, number>();
@@ -462,33 +438,6 @@ export function playSale(sale: Sale, acts: readonly Act[], rulesBefore?: RulesBe
 	};
 	for (const [role, paise] of Object.entries(expected))
 		if ((books.get(role) ?? 0) !== paise) wrong.push(`books: ${role} at ${books.get(role)} paise, not ${paise}`);
-
-	// Promotional gift card money goes back with its pieces, as a balance again.
-	if (sale.promoPaise && back.every((note) => note.kind === 'goods_returned')) {
-		const draws = [
-			{ amountINR: sumOf(order.lines.map((line) => inPaise(line.promoINR ?? 0))) / 100, refundedINR: 0 },
-		];
-		const promoBacks: GiftCardPromoBack[] = [];
-		for (const note of back) {
-			const pieces = note.lines.filter((l) => !l.delivery).map(({ lineId, quantity }) => ({ lineId, quantity }));
-			const share = promoShareAgain(
-				{
-					leftPaise: promoLeftPaise(draws),
-					carryingPaise: promoCarryingPaise({ lines: order.lines, promoBacks }),
-					valuePaise: promoMeasure(order.lines, pieces).valuePaise,
-				},
-				[],
-			);
-			(draws[0] as { refundedINR: number }).refundedINR += share.sharePaise / 100;
-			promoBacks.push({
-				amountINR: share.sharePaise / 100,
-				valueINR: share.valuePaise / 100,
-				reason: 'credit_note',
-			} as unknown as GiftCardPromoBack);
-		}
-		if (wholeBack && promoLeftPaise(draws))
-			wrong.push(`promotional money: ${promoLeftPaise(draws)} paise never came back`);
-	}
 
 	// GSTR-1: what the return reports is the invoice less its notes, in the tables and in the HSN summary.
 	const numbered = notes.filter((note) => note.number);

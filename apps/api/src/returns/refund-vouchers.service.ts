@@ -41,10 +41,8 @@ import {
 	type OrderPaymentRepository,
 	payByBankRefusal,
 	PIECES_CANCELLED_REASON,
-	promoCarryingPaise,
-	promoLeftPaise,
-	promoMeasure,
-	promoShareOf,
+	promoBefore,
+	promoSharePaise,
 	proRataParts,
 	refundablePayments,
 	refundEvent,
@@ -917,15 +915,13 @@ export class RefundVouchersService {
 				})),
 			];
 			let promo: Pick<Order, 'giftCardDiscounts' | 'promoBacks'> = {};
-			let carryingPaise = promoCarryingPaise(before);
+			let settled = promoBefore(before, worked.creditNotes);
 			for (const { pieces, input } of shares) {
 				const order = { ...before, ...promo };
-				const { valuePaise } = promoMeasure(before.lines, pieces);
-				const leftPaise = promoLeftPaise(order.giftCardDiscounts);
-				const sharePaise = promoShareOf({ leftPaise, carryingPaise, valuePaise });
+				const { sharePaise, valuePaise } = promoSharePaise(order, pieces, settled);
 				const given = { ...input, reason: 'pieces_cancelled' as const, valuePaise };
 				promo = (await this.promoBack(order, sharePaise, given, actor, now, context)) ?? promo;
-				carryingPaise -= valuePaise;
+				settled = { ...settled, pieces: [...settled.pieces, ...pieces] };
 			}
 			return promo;
 		});
@@ -995,14 +991,15 @@ export class RefundVouchersService {
 				// that (no give-back on record for left-out pieces) still gets it here, once.
 				if ((fresh.promoBacks ?? []).some((back) => back.reason === 'pieces_left_out' && !back.undoneAt))
 					return undefined;
-				const { valuePaise } = promoMeasure(fresh.lines, leftOutPieces(fresh.lines));
+				const waiting = { ...fresh, lines: fresh.lines.map((line) => ({ ...line, leftOut: undefined })) };
+				const { sharePaise, valuePaise } = promoSharePaise(
+					fresh,
+					leftOutPieces(fresh.lines),
+					promoBefore(waiting, worked.creditNotes),
+				);
 				return this.promoBack(
 					fresh,
-					promoShareOf({
-						leftPaise: promoLeftPaise(fresh.giftCardDiscounts),
-						carryingPaise: promoCarryingPaise(fresh),
-						valuePaise,
-					}),
+					sharePaise,
 					{ key: `order:${orderId}:promo:left`, reason: 'pieces_left_out', valuePaise },
 					actor,
 					now,

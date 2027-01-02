@@ -71,6 +71,7 @@ import {
 	creditNoteRefundShares,
 	creditNotePosting,
 	creditNoteProblems,
+	creditedAgain,
 	creditNoteStands,
 	creditNotesTook,
 	CREDIT_NOTE_GST_BORNE,
@@ -103,7 +104,6 @@ import {
 	noteMovedINR,
 	noteRefundableINR,
 	piecesGoneBefore,
-	samePieces,
 	cancelsPieces,
 	keepsPieces,
 	keptPieceLines,
@@ -128,9 +128,11 @@ import {
 	promoCarryingPaise,
 	promoLeftPaise,
 	linesCarryPromo,
-	promoMeasure,
+	promoBefore,
+	promoKept,
 	promoBackTaken,
-	promoShareAgain,
+	promoShareOf,
+	promoSharePaise,
 	refundLeft,
 	refundPart,
 	refundLedgerRefusal,
@@ -2129,20 +2131,16 @@ export class ReturnsService {
 		// A note for cancelled pieces credits what was paid for them; a goods note names its pieces.
 		const offOrder = takesPiecesOffOrder(note);
 		if (offOrder && linesCarryPromo(order.lines)) return;
-		const pieces = offOrder
-			? goods.reduce((sum, line) => sum + Math.round(line.totalINR * 100), 0)
-			: promoMeasure(
-					order.lines,
-					goods.map((line) => ({ lineId: line.lineId, quantity: line.quantity })),
-				).valuePaise;
-		const { sharePaise, valuePaise } = promoShareAgain(
-			{
-				leftPaise,
-				carryingPaise: promoCarryingPaise(order) + (offOrder ? pieces : 0),
-				valuePaise: pieces,
-			},
-			(await this.promoOfUndone(note, order)).filter((back) => !back.undoneAt),
-		);
+		const notes = await this.notes.listForOrder(order.id);
+		const before = promoBefore(order, notes, note.id);
+		const share = () => {
+			const pieces = goods.map((line) => ({ lineId: line.lineId, quantity: line.quantity }));
+			if (!offOrder) return promoSharePaise(order, pieces, before, promoKept(order, note, notes));
+			const valuePaise = goods.reduce((sum, line) => sum + Math.round(line.totalINR * 100), 0);
+			const carryingPaise = promoCarryingPaise(order, before) + valuePaise;
+			return { valuePaise, sharePaise: promoShareOf({ leftPaise, carryingPaise, valuePaise }) };
+		};
+		const { sharePaise, valuePaise } = share();
 		if (sharePaise <= 0) return;
 		const round = refundUndos(note);
 		const given = await this.giftCards.givePromoBack(
@@ -2171,20 +2169,6 @@ export class ReturnsService {
 	}
 
 	/**
-	 * B10-PROMO: what the order's earlier notes for these same pieces, undone by a debit note since, had given back. Pieces
-	 * cancelled before they left are off the order for good: no other note is for the same ones, though it may name their
-	 * line.
-	 */
-	private async promoOfUndone(note: CreditNote, order: Order): Promise<GiftCardPromoBack[]> {
-		const backs = (order.promoBacks ?? []).filter((back) => back.document?.type === 'creditNote');
-		if (!backs.length || takesPiecesOffOrder(note)) return [];
-		const undone = (await this.notes.listForOrder(order.id)).filter(
-			(other) => other.debitNoteId && !takesPiecesOffOrder(other) && samePieces(other, note),
-		);
-		return backs.filter((back) => undone.some((other) => other.id === back.document?.id));
-	}
-
-	/**
 	 * B10-PROMO: the promotional share of a note no refund will follow goes back with the note itself, in the note's
 	 * transaction. That is a note of ₹0, whose pieces a discount paid in full; and one for pieces credited again after a
 	 * debit note undid their first note, when the money that went back with that one stands and nothing is left to refund.
@@ -2199,7 +2183,7 @@ export class ReturnsService {
 		if (takesPiecesOffOrder(note)) return;
 		const noRefundFollows =
 			note.totalINR === 0 ||
-			((await this.promoOfUndone(note, await this.order(note.orderId))).length > 0 &&
+			(creditedAgain(note, await this.notes.listForOrder(note.orderId)) &&
 				toPaise(await this.refundableINR(note)) <= 0);
 		if (noRefundFollows) await this.promoBack(note, actorId, now, context);
 	}

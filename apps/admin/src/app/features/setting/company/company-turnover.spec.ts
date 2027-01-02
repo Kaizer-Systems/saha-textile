@@ -4,7 +4,7 @@ import { ActivatedRoute, convertToParamMap } from '@angular/router';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { provideTanStackQuery, QueryClient } from '@tanstack/angular-query-experimental';
-import { of, throwError } from 'rxjs';
+import { NEVER, of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { speak } from '@core/accounts/cash-short.testing';
@@ -113,6 +113,28 @@ beforeEach(() => h.reveal.mockClear());
 afterEach(() => setDateLanguage('en'));
 
 describe('Turnover by year', () => {
+	it('adds no year before GST’s first, however often the button is pressed before it goes away', async () => {
+		const { c, years, settle } = await open();
+		for (let press = 0; press < 3; press += 1) c.addEarlier();
+		await settle();
+		expect(years()).toEqual(['2025-26', '2024-25', '2023-24', '2022-23']);
+		expect(c.nextEarlier()).toBeNull();
+	});
+
+	it('has no year to show, add or send while the card is still being read', async () => {
+		const { c, fixture, gateway, page } = await open();
+		gateway.turnover.mockReturnValue(NEVER);
+		TestBed.inject(QueryClient).clear();
+		const unread = TestBed.createComponent(CompanyTurnover);
+		unread.detectChanges();
+		expect([unread.componentInstance.rows(), unread.componentInstance.nextEarlier()]).toEqual([[], null]);
+		const [row] = c.rows() as [TurnoverRow];
+		expect(unread.componentInstance.of(row).openedOn.updatedAt).toBeNull();
+		expect((unread.nativeElement as HTMLElement).querySelector('tbody')).toBeNull();
+		expect(page.querySelector('tbody')).not.toBeNull();
+		fixture.destroy();
+	});
+
 	it('shows a row a year with who confirmed it, and which year this year’s TDS reads', async () => {
 		const { words, cells, page } = await open();
 		expect(cells('2024-25')).toEqual(['2024-25', '₹48,75,000', '₹0', 'Mita · 5 Apr 2025']);

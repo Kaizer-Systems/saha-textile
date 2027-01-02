@@ -4,7 +4,7 @@ wide: true
 description: How staff moderate product reviews and questions, write FAQ entries, and set the home page hero layout, promo banners and newsletter popup image.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 source_of_truth:
     - apps/admin/src/app/features/review
     - apps/admin/src/app/features/faq

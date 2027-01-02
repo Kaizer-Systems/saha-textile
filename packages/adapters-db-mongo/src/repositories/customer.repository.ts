@@ -14,6 +14,7 @@ import {
 	AuthIdentityModel,
 	type CustomerDoc,
 	CustomerModel,
+	heldAs,
 	loadPasswordHash,
 	loadPublicIdentities,
 	UNIQUENESS_HOLDING_STATUSES,
@@ -107,13 +108,14 @@ export class MongoCustomerRepository implements CustomerRepository {
 		return mapCustomers(docs);
 	}
 
-	async findByPhone(phone: string): Promise<Customer | null> {
+	async findByPhone(phone: string, typed = phone): Promise<Customer | null> {
 		// Excludes tombstones so a reclaimed number resolves to whoever holds it NOW, matching
 		// the partial unique index that released it.
-		const doc = await CustomerModel.findOne({ phone, ...HOLDS_ADDRESS })
+		const docs = await CustomerModel.find({ phone: { $in: [phone, typed] }, ...HOLDS_ADDRESS })
 			.session(sessionFrom() ?? null)
-			.lean<CustomerDoc>()
+			.lean<CustomerDoc[]>()
 			.exec();
+		const doc = heldAs(phone, docs);
 		return doc ? mapCustomer(doc) : null;
 	}
 

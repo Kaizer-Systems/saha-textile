@@ -121,6 +121,7 @@ function build(
 		undoHold: async () => null,
 		ensureRoleLedger: async (role: string) => `led_${role}`,
 		chart: async () => CHART,
+		ledgerName: async (id: string | null) => (id ? `${id} by name` : null),
 	};
 	const numbers = {
 		registrationAt: async (locationId: string) =>

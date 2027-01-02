@@ -21,6 +21,8 @@ export function buildIssuer(input: {
 	profile: CompanyProfile | null;
 	brandName: string;
 	signature: { id: string; name: string; title: string } | null;
+	/** What the law has printed beside the company's name that day: the names it had before. */
+	formerNames?: readonly string[];
 	asOf: string;
 }): DocumentIssuer {
 	const { location, registration, shop, profile } = input;
@@ -38,6 +40,7 @@ export function buildIssuer(input: {
 		locationName: location?.name ?? '',
 		nameOnDocuments: location?.invoiceIdentity ?? 'company',
 		legalName,
+		...(input.formerNames?.length ? { formerNames: [...input.formerNames] } : {}),
 		tradeName,
 		addressLines: lines(location ? location.address : (shop?.address ?? '')),
 		city: location ? location.city : (shop?.city ?? ''),
@@ -76,8 +79,12 @@ export function issuerName(issuer: DocumentIssuer, from: DocumentBlock['nameFrom
 		: issuer.tradeName;
 }
 
+/** The line under the legal name that says what the company was called before; none when it prints none that day. */
+const formerly = ({ formerNames }: DocumentIssuer): string[] =>
+	formerNames?.length ? [`formerly ${formerNames.join(', ')}`] : [];
+
 /**
- * The seller block's printed lines as its ticks ask: the legal name (bold), the name, the address with the city,
+ * The seller block's printed lines as its ticks ask: the legal name (bold) and the one it had before, the name, the address with the city,
  * State and PIN, the GSTIN (with the registered name when it differs), the Shops & Establishment number and the PAN.
  * Phone and email are drawn by the block's contact line.
  */
@@ -95,7 +102,7 @@ export function issuerLines(block: DocumentBlock, issuer: DocumentIssuer): { bol
 			? ` · ${issuer.registeredName}`
 			: '';
 	const lines = [
-		has('legalName') ? nameLine : '',
+		...(has('legalName') ? [...formerly(issuer), nameLine] : []),
 		...(has('address') ? issuer.addressLines : []),
 		place,
 		has('gstin') && issuer.gstin ? `GSTIN ${issuer.gstin}${registered}` : '',
@@ -119,6 +126,7 @@ export function issuerSeller(issuer: DocumentIssuer): {
 	return {
 		name: issuer.legalName,
 		lines: [
+			...formerly(issuer),
 			...(issuer.tradeName.toLowerCase() !== issuer.legalName.toLowerCase() ? [issuer.tradeName] : []),
 			...issuer.addressLines,
 			place,

@@ -12,12 +12,13 @@ import { LocationsGateway } from './locations.gateway';
 import type { LocationWrite } from '@saha-textile/contracts';
 
 describe('a new location', () => {
-	it('is the first step of its form’s save, and the form says a refusal itself', () => {
+	it('is one save with the bank accounts ticked on its form, and the form says a refusal itself', () => {
 		TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
-		const location = { name: 'Barasat store', shortCode: 'BST' } as LocationWrite;
+		const banks = { ticked: ['bank_1'], unticked: [] };
+		const location = { name: 'Barasat store', shortCode: 'BST', banks } as Partial<LocationWrite> as LocationWrite;
 		TestBed.inject(LocationsGateway).create(location).subscribe();
 		const { request } = TestBed.inject(HttpTestingController).expectOne(`${runtimeConfig.apiUrl}/admin/locations`);
 		expect(request).toMatchObject({ method: 'POST', body: location });
-		expect([request.context.get(ONCE_STEP), request.context.get(QUIET_ERRORS)]).toEqual([true, true]);
+		expect([request.context.get(ONCE_STEP), request.context.get(QUIET_ERRORS)]).toEqual([false, true]);
 	});
 });

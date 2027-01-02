@@ -6,6 +6,7 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbModal, NgbNavModule } from '@ng-bootstrap/ng-bootstrap';
 import { QueryClient } from '@tanstack/angular-query-experimental';
+import { NgxEditorModule } from 'ngx-editor';
 import { of } from 'rxjs';
 import { expect, it, vi } from 'vitest';
 
@@ -94,6 +95,7 @@ async function open(event: ShopEvent) {
 				NgbNavModule,
 				DateBox,
 				FormFields,
+				NgxEditorModule,
 				PluralPipe,
 				RangeBox,
 			],
@@ -113,7 +115,11 @@ async function open(event: ShopEvent) {
 		pickRange(at('event_days'), from, to);
 		await shown();
 	};
-	return { form: fixture.componentInstance, events, at, pick, shown };
+	const openTab = async (name: string) => {
+		(fixture.nativeElement as HTMLElement).querySelector<HTMLElement>(`[ngbNavItem="${name}"] a`)?.click();
+		await shown();
+	};
+	return { form: fixture.componentInstance, events, at, pick, shown, openTab };
 }
 
 it('a sale has its start and its end in one box, and sends them as they were saved', async () => {
@@ -183,4 +189,17 @@ it('a sale that is over opens nothing, and a launch has its start alone', async 
 	await launch.shown();
 	launch.form.submit();
 	expect(launch.events.save).not.toHaveBeenCalled();
+});
+
+it('the message can be typed on an event still to come; one that is over closes it, and its toolbar', async () => {
+	const closed = async (status: string) => {
+		const { at, openTab } = await open(sale({ status } as Partial<ShopEvent>));
+		await openTab('message');
+		return {
+			text: at('message').querySelector('.ProseMirror')?.getAttribute('contenteditable') === 'false',
+			toolbar: at('message').querySelector('[role="toolbar"]')?.getAttribute('aria-disabled') === 'true',
+		};
+	};
+	expect(await closed('scheduled')).toEqual({ text: false, toolbar: false });
+	expect(await closed('ended')).toEqual({ text: true, toolbar: true });
 });

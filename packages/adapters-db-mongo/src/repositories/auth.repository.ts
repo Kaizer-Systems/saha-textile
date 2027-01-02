@@ -39,6 +39,7 @@ import {
 	type AuthSessionDoc,
 	CustomerModel,
 	EmailVerificationTokenModel,
+	heldAs,
 	loadPasswordHash,
 	OAuthStateModel,
 	type OAuthStateDoc,
@@ -932,6 +933,7 @@ export class MongoAuthRateLimitRepository implements AuthRateLimitRepository {
 type CustomerAuthLean = {
 	_id: string;
 	email: string | null;
+	phone: string | null;
 	emailVerified: boolean;
 	status: string;
 	tokenVersion: number;
@@ -1037,14 +1039,17 @@ export class MongoCustomerAuthRepository implements CustomerAuthRepository {
 	 *
 	 * An `@` decides it. Querying BOTH columns for every attempt would let somebody discover
 	 * that a string is a registered phone by typing it into the email box — a small leak, and
-	 * an entirely avoidable one.
+	 * an entirely avoidable one. A phone's two spellings are in that one query too, never in a
+	 * second one that only some numbers need.
 	 */
-	async findAuthStateByIdentifier(identifier: string): Promise<CustomerAuthState | null> {
+	async findAuthStateByIdentifier(identifier: string, typed = identifier): Promise<CustomerAuthState | null> {
 		const trimmed = identifier.trim();
-		const address = trimmed.includes('@') ? { email: trimmed.toLowerCase() } : { phone: trimmed };
+		const address = trimmed.includes('@')
+			? { email: trimmed.toLowerCase() }
+			: { phone: { $in: [trimmed, typed.trim()] } };
 		const filter = { ...address, status: { $in: UNIQUENESS_HOLDING_STATUSES } };
 
-		const doc = await CustomerModel.findOne(filter).lean<CustomerAuthLean>().exec();
+		const doc = heldAs(trimmed, await CustomerModel.find(filter).lean<CustomerAuthLean[]>().exec());
 		if (!doc) return null;
 		return toCustomerAuthState(doc, await loadPasswordHash('customer', doc._id));
 	}

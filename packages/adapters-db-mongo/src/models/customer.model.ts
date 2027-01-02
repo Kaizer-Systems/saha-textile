@@ -106,3 +106,10 @@ CustomerSchema.index({ status: 1, createdAt: -1, _id: -1 });
 
 export const CustomerModel: Model<CustomerDoc> =
 	(models.Customer as Model<CustomerDoc>) ?? model<CustomerDoc>('Customer', CustomerSchema);
+
+/**
+ * Of the accounts a look-up by phone found, the one that counts: the account saved under the number as it was read, else
+ * the one an older save kept as it was typed. The unique index compares texts, so it lets both stand for one phone.
+ */
+export const heldAs = <Row extends Pick<CustomerDoc, 'phone'>>(phone: string, rows: readonly Row[]): Row | undefined =>
+	rows.find((row) => row.phone === phone) ?? rows[0];

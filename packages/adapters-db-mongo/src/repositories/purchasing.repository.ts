@@ -5,6 +5,7 @@ import {
 	CompanyProfile,
 	InventorySettings,
 	IssuedNumber,
+	type Location,
 	LocationStock,
 	type NumberSeries,
 	type NumberSeriesKey,
@@ -25,6 +26,7 @@ import {
 	type DocumentListFilter,
 	type InventorySettingsRepository,
 	type ShopDetailsRepository,
+	type ShopSources,
 	type LastPurchaseFact,
 	type ListPage,
 	type NumberAllocatorPort,
@@ -41,6 +43,7 @@ import {
 	CreditNoteUsedMeanwhileError,
 	type ReturnCreditNote,
 	SHOP_LOW_STOCK_THRESHOLD,
+	StaleRevisionError,
 	StaleVersionError,
 	StockMovementRefusedError,
 	type StockCountRepository,
@@ -76,6 +79,8 @@ import {
 	normalizeBillNumber,
 	openingReceivedAt,
 	sameBillByYear,
+	shopDetailsNow,
+	withDetailsOf,
 } from '@saha-textile/core-domain';
 import type { Model, PipelineStage, QueryFilter } from 'mongoose';
 
@@ -85,7 +90,9 @@ import {
 	type AggregateDoc,
 	AttributeDefinitionModel,
 	CategoryModel,
+	CompanyProfileModel,
 	ExpenseBillModel,
+	GstRegistrationModel,
 	type InventoryCostLayerDoc,
 	type InventoryLedgerDoc,
 	InventoryCostLayerModel,
@@ -93,6 +100,7 @@ import {
 	InventorySettingsModel,
 	LedgerEntryModel,
 	LIVE_PURCHASE_ENTRY_STATUSES,
+	LocationModel,
 	LocationStockModel,
 	ShopDetailsModel,
 	OpeningStockModel,
@@ -233,11 +241,10 @@ export async function supplierInvoiceYears(): Promise<(day: string) => Financial
  * Release steps read them here; the API reads the same through its accounts templates service.
  */
 export async function numberingYears(): Promise<NumberingYears> {
-	const [template, installs, profile] = await Promise.all([
-		new MongoAccountsTemplateRepository().findByCode(LAW_YEARS_SET),
-		new MongoTemplateInstallRepository().list(),
-		new MongoCompanyRepository().getProfile(),
-	]);
+	// One after the other: a bill's save asks in its own step, whose session takes one read at a time.
+	const template = await new MongoAccountsTemplateRepository().findByCode(LAW_YEARS_SET);
+	const installs = await new MongoTemplateInstallRepository().list();
+	const profile = await new MongoCompanyRepository().getProfile();
 	const installed = installs.find((install) => install.code === LAW_YEARS_SET)?.version;
 	const content = template?.versions.find((version) => version.version === installed)?.content;
 	return {
@@ -261,7 +268,7 @@ function toSupplier(doc: AggregateDoc): Supplier {
 	const { _id, __v, ...rest } = doc as AggregateDoc & { __v?: unknown };
 	void __v;
 	// The contract asks for every supplier-side field, so a party that lacks one never parses.
-	const parsed = Supplier.safeParse({ id: _id, ...rest });
+	const parsed = Supplier.safeParse({ id: _id, ...rest, revision: rest.businessRevision ?? 0 });
 	if (parsed.success) return parsed.data;
 	const wrong = parsed.error.issues.map((issue) => issue.path.join('.'));
 	const missing = [...new Set([...supplierSideMissing(rest), ...wrong])];
@@ -376,14 +383,25 @@ export class MongoSupplierRepository implements SupplierRepository {
 		return Boolean(entries || orders || expenseBills || selfInvoices);
 	}
 
-	async save(supplier: Supplier, context?: TransactionContext): Promise<void> {
-		const { _id, prepaidUses: _uses, ...rest } = toDoc(supplier) as AggregateDoc & { prepaidUses?: unknown };
+	async save(supplier: Supplier, context?: TransactionContext, expectedRevision?: number): Promise<void> {
+		const { _id, prepaidUses: _uses, revision: _revision, ...rest } = toDoc(supplier) as AggregateDoc;
+		const session = sessionFrom(context);
 		try {
-			await SupplierModel.updateOne(
-				{ _id },
-				{ $set: { ...rest, deletedAt: null } },
-				{ upsert: true, session: sessionFrom(context) },
+			if (expectedRevision === undefined) {
+				await SupplierModel.updateOne(
+					{ _id },
+					{ $set: { ...rest, deletedAt: null } },
+					{ upsert: true, session },
+				).exec();
+				return;
+			}
+			// The party's one counter: the Businesses form raises and checks the same.
+			const saved = await SupplierModel.updateOne(
+				{ _id, businessRevision: expectedRevision || { $in: [0, null] } },
+				{ $set: { ...rest, deletedAt: null, businessRevision: expectedRevision + 1 } },
+				{ session },
 			).exec();
+			if (!saved.matchedCount) throw new StaleRevisionError('supplier', supplier.id);
 		} catch (error) {
 			// Two saves of one GSTIN at once: the index lets one through and the other is told so in words.
 			if (isGstinClash(error)) throw new GstinTakenError(supplier.gstin);
@@ -1452,6 +1470,24 @@ export class MongoNumberAllocator implements NumberAllocatorPort {
 		await SequenceModel.updateOne({ _id: counterId(key) }, { $max: { seq: from + 1 } }, { upsert: true }).exec();
 	}
 
+	async meet(keys: readonly NumberSeriesKey[], context: TransactionContext): Promise<void> {
+		const session = sessionFrom(context);
+		if (!session?.inTransaction()) throw new Error('number_outside_transaction');
+		const ids = keys.map(counterId);
+		// Counted, because a write that changes nothing is no write to the database, and the other step would not meet it.
+		await SequenceModel.bulkWrite(
+			ids.map((_id) => ({
+				updateOne: { filter: { _id }, update: { $inc: { met: 1 }, $setOnInsert: { seq: 0 } }, upsert: true },
+			})),
+			{ session },
+		);
+		// Those made just now go again in the same step: a series that hasn't begun can still be given its opening number.
+		await SequenceModel.deleteMany(
+			{ _id: { $in: ids }, seq: 0, 'opening.setAt': { $exists: false } },
+			{ session },
+		).exec();
+	}
+
 	async peek(key: NumberSeriesKey): Promise<number> {
 		const counter = await SequenceModel.findById(counterId(key)).lean().exec();
 		const highest = await this.highestIssued(key);
@@ -1687,21 +1723,78 @@ export class MongoInventorySettingsRepository implements InventorySettingsReposi
 	}
 }
 
+/** The fields of a registration and of a location the shop's details are read from, each with the days they hold from. */
+const HOME_FIELDS = { gstin: 1, stateCode: 1, active: 1, createdAt: 1 } as const;
+const PLACE_FIELDS = {
+	address: 1,
+	city: 1,
+	pin: 1,
+	stateCode: 1,
+	gstRegistrationId: 1,
+	active: 1,
+	createdAt: 1,
+	places: 1,
+} as const;
+type Stored<Row> = Omit<Row, 'id'> & { _id: string };
+/** What a record saved before a field was there reads as, as its contract has it. */
+const UNSAID_HOME = { active: true, createdAt: '' };
+const UNSAID_PLACE = { ...UNSAID_HOME, address: '', city: '', pin: '', gstRegistrationId: null };
+
 export class MongoShopDetailsRepository implements ShopDetailsRepository {
+	/** The records the details are typed in, one read after the other: a step takes one at a time. */
+	private async sources(context?: TransactionContext): Promise<ShopSources> {
+		const session = sessionFrom(context) ?? null;
+		const now = new Date();
+		const company = await CompanyProfileModel.findById('company', { legalName: 1, tradeName: 1, pan: 1, names: 1 })
+			.session(session)
+			.lean<Pick<CompanyProfile, 'legalName' | 'tradeName' | 'pan' | 'names'>>()
+			.exec();
+		const registrations = await GstRegistrationModel.find({}, HOME_FIELDS)
+			.session(session)
+			.lean<Stored<ShopSources['registrations'][number]>[]>()
+			.exec();
+		const locations = await LocationModel.find({}, PLACE_FIELDS)
+			.session(session)
+			.lean<Array<Stored<ShopSources['locations'][number]> & Pick<Location, 'places'>>>()
+			.exec();
+		return {
+			company: company && withDetailsOf(company, company.names, now),
+			registrations: registrations.map(({ _id, ...one }) => ({ ...UNSAID_HOME, ...one, id: _id })),
+			locations: locations.map(({ _id, places, ...one }) => ({
+				...UNSAID_PLACE,
+				...withDetailsOf(one, places, now),
+				id: _id,
+			})),
+		};
+	}
+
 	async get(context?: TransactionContext): Promise<ShopDetails | null> {
 		const doc = await ShopDetailsModel.findById('shop')
 			.session(sessionFrom(context) ?? null)
 			.lean<AggregateDoc>()
 			.exec();
-		if (!doc) return null;
-		const { _id, ...rest } = doc;
+		const sources = await this.sources(context);
+		if (!doc && !sources.company?.legalName && !sources.registrations.length) return null;
+		const { _id, ...rest } = doc ?? { _id: 'shop' };
 		void _id;
-		return ShopDetails.parse(rest);
+		return shopDetailsNow(ShopDetails.parse(rest), sources);
 	}
 
-	async save(details: ShopDetails, expectedUpdatedAt: string | null, context?: TransactionContext): Promise<void> {
+	async save(
+		details: Parameters<ShopDetailsRepository['save']>[0],
+		expectedUpdatedAt: string | null,
+		context?: TransactionContext,
+	): Promise<void> {
 		if (await savedOverRead(ShopDetailsModel, 'shop', details, expectedUpdatedAt, context)) return;
 		throw changedSince('shop_details', 'shop', await this.get(context));
+	}
+
+	async nameHome(registrationId: string, context?: TransactionContext): Promise<void> {
+		await ShopDetailsModel.updateOne(
+			{ _id: 'shop' },
+			{ $set: { registrationId } },
+			{ upsert: true, session: sessionFrom(context) },
+		).exec();
 	}
 }
 

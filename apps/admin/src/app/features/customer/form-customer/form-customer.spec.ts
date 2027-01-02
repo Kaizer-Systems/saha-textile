@@ -8,6 +8,7 @@ import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
 import { firstValueFrom, type Observable, of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { refusedStep } from '@core/accounts/refused-screen.testing';
 import { AdminCustomersGateway } from '@core/admin-customers/admin-customers.gateway';
 import { ONCE_ITEM, ONCE_STEP, QUIET_ERRORS } from '@core/interceptors/request-flags';
 import { NotificationService } from '@data-access/services/notification.service';
@@ -53,16 +54,20 @@ vi.mock('@tanstack/angular-query-experimental', async (original) => ({
 	injectMutation: (
 		build: () => {
 			mutationFn: (vars: unknown) => Promise<unknown>;
+			onMutate?: () => void;
 			onSuccess?: (result: never, vars: never) => void;
+			onError?: (error: unknown) => void;
 		},
 	) => {
 		const options = build();
 		return {
-			mutate: (vars: unknown) =>
+			mutate: (vars: unknown) => {
+				options.onMutate?.();
 				void options.mutationFn(vars).then(
 					(result) => options.onSuccess?.(result as never, vars as never),
-					() => undefined,
-				),
+					(error) => options.onError?.(error),
+				);
+			},
 		};
 	},
 }));
@@ -385,6 +390,26 @@ describe('FormCustomer.submit', () => {
 		expect(router.navigateByUrl).toHaveBeenCalledWith('/customer/edit/c9');
 	});
 
+	it('sends the phone as it was typed or pasted, with its code, and a saved one as the account holds it', async () => {
+		const { page, gateway } = setup('edit', 'c1');
+		// Saved as it was typed, with the 0 dialled at home: a changed name sends the same number back.
+		customer.set(saved({ phone: '+6507700900123' }));
+		TestBed.tick();
+		page.form.patchValue({ displayName: 'Asha Roy' });
+		page.submit();
+		await settle();
+		expect(gateway.update.mock.lastCall).toMatchObject(['c1', { phone: '+6507700900123' }]);
+		page.form.patchValue({ country_code: '91', phone: '+44 7700 900123' });
+		page.submit();
+		await settle();
+		expect(gateway.update.mock.lastCall).toMatchObject(['c1', { phone: '+447700900123' }]);
+		gateway.update.mockClear();
+		page.form.patchValue({ phone: 'call me' });
+		page.submit();
+		expect(page.form.controls['phone']?.errors).toMatchObject({ pattern: {} });
+		expect(gateway.update).not.toHaveBeenCalled();
+	});
+
 	it('updates an existing customer, and needs an id', async () => {
 		const { page, gateway } = setup('edit', 'c1');
 		customer.set(saved());
@@ -430,8 +455,14 @@ describe('FormCustomer.submit', () => {
 		// Their new mobile does: the save names the copy of before, so it is refused, and what was typed stays.
 		arrives({ updatedAt: AT[1], displayName: 'Asha Roy', phone: '+919111111111' });
 		expect([page.form.value.displayName, page.form.value.phone]).toEqual(['Asha Sen', '9000000000']);
+		gateway.update.mockReturnValueOnce(throwError(() => refusedStep('stale_revision')) as never);
+		expect(await named()).toBe(AT[2]);
+		// Said above the form, and gone with the next save.
+		expect(page.savedFirst()).toBe('ship_err_stale_revision');
+		expect(page.form.value.displayName).toBe('Asha Sen');
 		gateway.update.mockReturnValueOnce(of({ updatedAt: AT[0] }) as never);
 		expect(await named()).toBe(AT[2]);
+		expect(page.savedFirst()).toBeNull();
 		// Saved: the next save of the same page names the answer's copy.
 		expect(await named()).toBe(AT[0]);
 	});

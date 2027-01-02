@@ -14,6 +14,7 @@ import {
 	type OtpChallengeRepository,
 	type PasswordResetTokenRepository,
 	type PendingContactChangeRepository,
+	type PhoneReadingPort,
 	type SignInAddressChange,
 	type TransactionContext,
 	type TransactionManagerPort,
@@ -21,6 +22,7 @@ import {
 	type WalletRepository,
 } from '@saha-textile/core-domain';
 
+import { phoneToSave } from '../auth/account-phone';
 import { ContactChangeNotices } from '../auth/contact-change-notices';
 import { domainRefusal } from '../auth/domain-refusal';
 import { codedRefusal, namesInWords, refuseOlderCopy } from '../common/coded-refusal';
@@ -36,6 +38,7 @@ import {
 	OTP_CHALLENGE_REPOSITORY,
 	PASSWORD_RESET_TOKEN_REPOSITORY,
 	PENDING_CONTACT_CHANGE_REPOSITORY,
+	PHONE_NUMBERS_PORT,
 	TRANSACTION_MANAGER,
 	WALLET_REPOSITORY,
 } from '../infra/tokens';
@@ -91,6 +94,7 @@ export class CustomerLifecycleService {
 		@Inject(OTP_CHALLENGE_REPOSITORY) private readonly otps: OtpChallengeRepository,
 		@Inject(PENDING_CONTACT_CHANGE_REPOSITORY) private readonly contactChanges: PendingContactChangeRepository,
 		@Inject(AUDIT_LOG_REPOSITORY) private readonly audit: AuditLogRepository,
+		@Inject(PHONE_NUMBERS_PORT) private readonly phones: PhoneReadingPort,
 		/** A closed account's offers stop, by email and SMS (consent brief, 23 Dec 2026). */
 		@Optional() @Inject(MarketingConsentService) private readonly consents: MarketingConsentService | null = null,
 		/**
@@ -144,12 +148,13 @@ export class CustomerLifecycleService {
 			throw new NotFoundException(codedRefusal('customer_not_found', 'Customer not found', 'customer'));
 
 		const email = wanted.email?.trim().toLowerCase();
-		const phone = wanted.phone?.trim();
+		const phone =
+			wanted.phone === undefined || this.sameNumber(wanted.phone, before.phone)
+				? undefined
+				: phoneToSave(this.phones, wanted.phone, 'phone');
 		const change: SignInAddressChange = {
 			...(email !== undefined && email !== before.email ? { email: { from: before.email, to: email } } : {}),
-			...(phone !== undefined && !sameNumber(phone, before.phone)
-				? { phone: { from: before.phone, to: phone } }
-				: {}),
+			...(phone !== undefined ? { phone: { from: before.phone, to: phone } } : {}),
 		};
 		if (!change.email && !change.phone) {
 			return form ? this.transactions.withTransaction(() => this.saveRest(customerId, form)) : before;
@@ -224,6 +229,19 @@ export class CustomerLifecycleService {
 				`${revoked.codes} code(s) ended`,
 		);
 		return customer;
+	}
+
+	/**
+	 * Whether a mobile number sent with the customer form is the one the account holds, written another way. The form
+	 * sends the number on every save, built from its own country code and digits, so a stored `+91 98300 12345` and a
+	 * sent `+919830012345` are the same number, and so are a stored `+4407700900123` and a sent `+447700900123`: treating
+	 * them as a change would sign the customer out and warn them on every save of their name.
+	 */
+	private sameNumber(sent: string, held: string | null): boolean {
+		if (held === null) return false;
+		if (sent.replace(/\D/g, '') === held.replace(/\D/g, '')) return true;
+		const number = this.phones.numberOf(sent);
+		return number !== null && number === this.phones.numberOf(held);
 	}
 
 	/** The rest of a form, in the step this is called in: refused when somebody saved the customer since it was filled. */
@@ -316,7 +334,10 @@ export class CustomerLifecycleService {
 		// The courtesy check: a clear answer before any write. The unique index below is still the
 		// arbiter, because somebody can sign up with the address between this read and the write.
 		if (before.email && (await this.customers.findByEmail(before.email))) throw identifierTaken('email');
-		if (before.phone && (await this.customers.findByPhone(before.phone))) throw identifierTaken('phone');
+		// A mobile is asked for as the number read from it too: the index compares the texts alone.
+		const phone = before.phone;
+		if (phone && (await this.customers.findByPhone(this.phones.numberOf(phone) ?? phone, phone)))
+			throw identifierTaken('phone');
 
 		const at = new Date().toISOString();
 		try {
@@ -397,16 +418,6 @@ export class CustomerLifecycleService {
  */
 function releasedIdentity(link: AuthIdentity): Record<string, string> {
 	return { provider: link.provider, providerSubject: link.providerSubject, linkedAt: link.linkedAt };
-}
-
-/**
- * Whether a mobile number sent with the customer form is the one the account holds, written another way. The form
- * sends the number on every save, built from its own country code and digits, so a stored `+91 98300 12345` and a
- * sent `+919830012345` are the same number: treating them as a change would sign the customer out and warn them on
- * every save of their name.
- */
-function sameNumber(sent: string, held: string | null): boolean {
-	return held !== null && sent.replace(/\D/g, '') === held.replace(/\D/g, '');
 }
 
 function identifierTaken(field: 'email' | 'phone') {

@@ -31,6 +31,8 @@ import { ShippingRuleSets } from '@features/shipping/rule-sets/rule-sets';
 
 import { ADDRESS_SENTENCES } from './said-refusals.testing';
 
+import type { OwnAddressBook } from '@features/customer/form-customer/customer-address-popup';
+
 vi.mock('@features/purchasing/shared/popups', () => ({ askConfirm: async () => true }));
 
 /**
@@ -108,14 +110,28 @@ describe.each(['en', 'bn'] as const)('a refusal said the same way on every page,
 		await popup.save();
 		expect(popup.error()).toBe(its(en, bn));
 
-		const typed = { componentInstance: { start: () => undefined }, result: Promise.resolve({ label: 'Shop' }) };
+		// A business keeps the address from the same window, which says it itself and stays open.
+		const told: string[] = [];
+		const start = async ({ own }: { own: OwnAddressBook }) =>
+			told.push(await own.save({ label: 'Shop' } as never).then(() => '', own.said));
+		const read = {
+			...{ id: 'biz_1', legalName: 'Roy', registeredAddress: { line: '1 Road', city: 'Kolkata', pin: '700001' } },
+			...{ roles: { supplier: false }, contacts: [], setOff: { mode: 'never' }, addresses: [], revision: 2 },
+		};
 		const { page: form, notices } = refusedScreen(BusinessForm, lang, refusedByCode(code), {
-			gateways: [[BusinessesGateway, { get: () => NEVER }], [PurchasingGateway]],
-			providers: [{ provide: NgbModal, useValue: { open: () => typed } }],
-			inputs: { id: 'biz_1' },
+			gateways: [[BusinessesGateway, { get: () => of(read) }], [PurchasingGateway]],
+			providers: [
+				{
+					provide: NgbModal,
+					useValue: { open: () => ({ componentInstance: { start }, result: Promise.resolve(null) }) },
+				},
+			],
+			id: 'biz_1',
 		});
+		await settle();
 		await form.openAddress();
-		expect(notices).toEqual([its(en, bn)]);
+		await settle();
+		expect([told, notices]).toEqual([[its(en, bn)], []]);
 	});
 
 	it.each(TRY_IT)('a test cart of the shipping rules: %s', async (code, en, bn) => {

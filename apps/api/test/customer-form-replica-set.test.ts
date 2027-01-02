@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
+import { LibphonenumberPhoneCodes } from '@saha-textile/adapters-geo';
 import {
 	AuditLogModel,
 	buildMongoConfig,
@@ -88,7 +89,17 @@ function copy(sent: NotificationMessage[] = []) {
 		customers,
 		new MongoEmailVerificationTokenRepository(),
 	);
-	const directory = new AdminCustomersService(customers, links, {} as never, transactions, null, null, null, log);
+	const directory = new AdminCustomersService(
+		customers,
+		links,
+		{} as never,
+		transactions,
+		new LibphonenumberPhoneCodes(),
+		null,
+		null,
+		null,
+		log,
+	);
 	const lifecycle = new CustomerLifecycleService(
 		transactions,
 		customers,
@@ -99,6 +110,7 @@ function copy(sent: NotificationMessage[] = []) {
 		new MongoOtpChallengeRepository(),
 		new MongoPendingContactChangeRepository(),
 		audit,
+		new LibphonenumberPhoneCodes(),
 		null,
 		new ContactChangeNotices(waiting, notifications, customers, new MongoPendingContactChangeRepository(), audit),
 	);

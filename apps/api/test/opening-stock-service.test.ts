@@ -26,6 +26,7 @@ const factOf = (o: Row = {}): Row => ({
 	productId: 'p1',
 	sku: 'SAR-1',
 	title: { en: 'Tant saree' },
+	optionsLabel: '',
 	productType: 'simple',
 	soldBy: 'piece',
 	tracked: true,
@@ -36,7 +37,7 @@ const FACTS: Row[] = [
 	factOf(),
 	factOf({ variantId: 'v2', sku: 'SAR-2', title: { bn: 'তাঁত' } }),
 	factOf({ variantId: 'v3', productId: 'p2', sku: 'FAB-1', soldBy: 'metre', title: { en: 'Mul cotton' } }),
-	factOf({ variantId: 'v4', productId: 'p3', sku: 'GONE-1' }),
+	factOf({ variantId: 'v4', productId: 'p3', sku: 'GONE-1', title: {}, optionsLabel: 'Maroon' }),
 	factOf({ variantId: 'v5', productId: 'p4', sku: 'BUN-1', productType: 'bundle' }),
 	factOf({ variantId: 'v6', productId: 'p5', sku: 'MTO-1', tracked: false }),
 	factOf({ variantId: 'v7', sku: 'OLD-1' }),
@@ -262,6 +263,13 @@ describe('opening stock (o01)', () => {
 			['SAR-2', 2, 900, '2026-03-14', 'Shelf B'],
 			['FAB-1', 125, 15, null, ''],
 			['GONE-1', 1, 500, null, ''],
+		]);
+		// What its paper calls each item stays with the load.
+		expect(load.rows.map((row) => row.item)).toEqual([
+			{ title: 'Tant saree', optionsLabel: '', soldBy: 'piece' },
+			{ title: 'তাঁত', optionsLabel: '', soldBy: 'piece' },
+			{ title: 'Mul cotton', optionsLabel: '', soldBy: 'metre' },
+			{ title: 'GONE-1', optionsLabel: 'Maroon', soldBy: 'piece' },
 		]);
 		expect(load.totalValueINR).toBe(3_000 + 1_800 + 1_875 + 500);
 		expect(layers.map((layer) => [layer['sourceType'], layer['quantityReceived'], layer['receivedAt']])).toEqual([

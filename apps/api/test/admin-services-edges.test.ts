@@ -1,4 +1,5 @@
 import { ConflictException, HttpException, NotFoundException } from '@nestjs/common';
+import { LibphonenumberPhoneCodes } from '@saha-textile/adapters-geo';
 import { DuplicateIdentifierError } from '@saha-textile/core-domain';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -46,7 +47,13 @@ const customersHarness = () => {
 	// No shop address (a computer without SHOP_ORIGIN): the activation link keeps its path alone.
 	const { links } = activationLinksInMemory({ notifications, customers: customers as never });
 	const orders = { listByUser: vi.fn(async () => ({ items: [order()] as unknown[], total: 1 })) };
-	const service = new AdminCustomersService(customers as never, links, orders as never, plainSteps);
+	const service = new AdminCustomersService(
+		customers as never,
+		links,
+		orders as never,
+		plainSteps,
+		new LibphonenumberPhoneCodes(),
+	);
 	return { service, customers, notifications, orders };
 };
 
@@ -126,6 +133,17 @@ describe('AdminCustomersService', () => {
 				...overrides,
 			}) as never;
 
+		it('saves the mobile as the number read from it, and refuses one that can’t be read', async () => {
+			expect(await h.service.create(body({ phone: '+44 07700 900123' }))).toMatchObject({
+				phone: '+447700900123',
+			});
+			h.customers.create.mockClear();
+			await expect(h.service.create(body({ phone: '+12' }))).rejects.toMatchObject({
+				response: { issues: [{ code: 'phone_number_is_invalid', path: 'phone' }] },
+			});
+			expect(h.customers.create).not.toHaveBeenCalled();
+		});
+
 		it('creates pending and sends on each channel', async () => {
 			h.customers.findById.mockResolvedValue(customer({ phone: '+919876543210' }));
 			const created = await h.service.create(body());
@@ -146,7 +164,7 @@ describe('AdminCustomersService', () => {
 
 		it('always starts waiting for activation, and stores an empty phone as none', async () => {
 			const created = await h.service.create(
-				body({ phone: '', status: 'active', activationChannels: ['email'] }),
+				body({ phone: ' ', status: 'active', activationChannels: ['email'] }),
 			);
 			expect(created).toMatchObject({ phone: null, status: 'pending' });
 		});

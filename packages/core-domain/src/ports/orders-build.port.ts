@@ -13,6 +13,7 @@ import type {
 	LedgerEntry,
 	LedgerSide,
 	Order,
+	OrderBuyer,
 	OrderListQuery,
 	OrderPayment,
 	OrderSettings,
@@ -33,6 +34,9 @@ import type { TransactionContext } from './transaction-manager.port';
  * the records; the e-invoice and e-way bill ports have no adapter yet, so the admin falls back to
  * typing the details by hand; `InvoiceDocumentPolicy` is a seam with no implementation chosen (D8.6).
  */
+
+/** Where the messages about an order go. */
+export type BuyerContact = Pick<OrderBuyer, 'email' | 'mobile'>;
 
 /** Refused because another save changed the record first (revision check). */
 export class StaleRevisionError extends Error {
@@ -200,6 +204,16 @@ export interface AdminOrderRepository {
 	addBuyerSearchName(
 		buyer: { customerId: string } | { businessId: string },
 		name: string,
+		context?: TransactionContext,
+	): Promise<void>;
+	/**
+	 * A business's new email and phone on its orders that aren't finished, where the order still had the old ones: the
+	 * messages about them go there from now on. Joins the step that saves the business.
+	 */
+	moveBuyerContact(
+		businessId: string,
+		was: BuyerContact,
+		is: BuyerContact,
 		context?: TransactionContext,
 	): Promise<void>;
 }
@@ -377,7 +391,8 @@ export interface ShipmentRepository {
 
 /** Businesses: the supplier record of the purchases module with the customer side added. */
 export interface BusinessRepository {
-	findById(id: string): Promise<Business | null>;
+	/** Read in the step it is called from, handed in or running. */
+	findById(id: string, context?: TransactionContext): Promise<Business | null>;
 	list(query: BusinessListQuery): Promise<{ items: Business[]; total: number; counts: Record<string, number> }>;
 	/** Name, trade name, phone or GSTIN (the Create order picker). */
 	searchBuyers(q: string, limit: number): Promise<Business[]>;

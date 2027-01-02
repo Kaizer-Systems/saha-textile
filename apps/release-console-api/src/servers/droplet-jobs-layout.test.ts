@@ -61,7 +61,11 @@ function setup(
 		valueOf: async (ref: { id: string }) => `example-${ref.id}-key`,
 		setSshEmails: () => project,
 	} as unknown as ProjectsService;
-	const jobs = new DropletJobs(projects, { audit } as unknown as ConsoleStore, {} as RunnerClient);
+	const jobs = new DropletJobs(
+		projects,
+		{ audit, step: (work: () => unknown) => work() } as unknown as ConsoleStore,
+		{} as RunnerClient,
+	);
 	const calls = {
 		helper: [] as Array<[string, Record<string, unknown>]>,
 		layout: [] as unknown[][],
@@ -356,6 +360,14 @@ describe('Create droplet › one of a layout’s servers', () => {
 		expect(a.steps.find((s) => s.key === 'keys')?.state).toBe('failed');
 		expect(away.calls.created).toEqual([]);
 		expect(away.calls.volumes).toEqual([]);
+	});
+
+	it('makes one server when Create is pressed twice', async () => {
+		const { jobs, calls } = setup();
+		const [first, second] = await Promise.all([go(jobs), go(jobs)]);
+		expect(second.id).toBe(first.id);
+		await done(jobs, first.id);
+		expect(calls.created).toHaveLength(1);
 	});
 
 	it('refuses before anything is made', async () => {

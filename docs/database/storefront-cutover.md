@@ -3,7 +3,7 @@ title: Storefront data and search
 description: How the storefront's catalogue data, search, old addresses, stock alerts and product relations fit together.
 status: implemented
 audience: [beginner, backend, operator]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 source_of_truth:
     - packages/adapters-db-mongo/src/seed/seed-demo-catalogue.ts
     - packages/adapters-db-mongo/src/seed/legacy-addresses.ts
@@ -37,7 +37,7 @@ The storefront resolves an old address in one hop, with the rules in `packages/c
 
 ## Stock alerts
 
-**Notify me** is a signed-in request for one variant. A guest's click is held in the tab's session storage for up to 30 minutes and sent by the sign-in page once the guest has signed in ([Notify me across sign-in](../business-flows/cart-and-intent.md#notify-me-across-sign-in)).
+**Notify me** is a signed-in request for one variant. A guest's click is held in the tab's session storage for up to 30 minutes and sent by the first shop page that opens once the guest has signed in ([Notify me across sign-in](../business-flows/cart-and-intent.md#notify-me-across-sign-in)).
 
 - **Only waiting requests are kept.** `stockAlerts` holds the requests still waiting. A tap adds one with an id of its own (`ntf_<uuid>`). A second tap for the same variant while one waits changes nothing: a unique index allows one waiting request per customer and variant.
 - **The check.** The worker reads the waiting requests every 15 minutes (the `stock-alerts` job) and emails `back_in_stock` when the variant can be bought on the website.

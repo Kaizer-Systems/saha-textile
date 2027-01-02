@@ -1,3 +1,4 @@
+import { LibphonenumberPhoneCodes } from '@saha-textile/adapters-geo';
 import {
 	AdminCartLine,
 	CommissionRuleSetBody,
@@ -257,6 +258,7 @@ function shop(cartOf?: (items: readonly Item[]) => AdminCartLine[]) {
 		locations as never,
 		cash as never,
 		context as never,
+		new LibphonenumberPhoneCodes(),
 		null,
 		earning,
 	);

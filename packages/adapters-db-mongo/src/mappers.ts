@@ -278,6 +278,8 @@ export function toOrder(doc: OrderDoc): Order {
 		// at a counter, and counter bills from before salesmen were kept, have none.
 		...(row.salesman ? { salesman: row.salesman as Order['salesman'] } : {}),
 		// The exchanges made on a counter bill, each under the key its page sent.
+		// The buyer as it was before a change of its details the order took: receipts made before still name it so.
+		...(row.buyerBefore ? { buyerBefore: row.buyerBefore as Order['buyerBefore'] } : {}),
 		...(row.counterExchanges ? { counterExchanges: row.counterExchanges as Order['counterExchanges'] } : {}),
 		revision: (row.revision ?? 0) as number,
 		createdAt: iso(doc.createdAt),

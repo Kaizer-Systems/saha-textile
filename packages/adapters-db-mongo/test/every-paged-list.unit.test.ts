@@ -30,6 +30,8 @@ const ALONE = new Set([
 	'Product.slug',
 	'ProductVariant.sku',
 	'PettyExpense.number',
+	// The papers that print a detail: the paper's own record, after its day and its number.
+	'IssuedNumber.record',
 ]);
 
 /** Reads that money, stock or a choice is worked out from: all of it, never the first so many rows without a word. */

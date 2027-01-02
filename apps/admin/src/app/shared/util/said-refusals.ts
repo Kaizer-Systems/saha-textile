@@ -87,6 +87,7 @@ export const SAID_REFUSALS: ReadonlySet<string> = new Set([
 	'password_too_short',
 	'pay_bank_needed',
 	'pay_bank_unknown',
+	'phone_number_is_invalid',
 	'picked_blog_category_not_found',
 	'picked_blog_tag_not_found',
 	'picked_category_not_found',

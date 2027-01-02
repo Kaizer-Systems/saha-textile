@@ -126,6 +126,8 @@ export class OrderDocumentsController {
 			doc: 'packingSlip',
 			id: order.id,
 			locationId: order.shipsFromLocationId ?? null,
+			// It goes with the parcel being packed now, under today's number and date: no issued paper to keep as it was.
+			issuedAt: null,
 		});
 		const data = packingSlipData(order, seller, { parcelNo, date: longDate(istDay(new Date())) });
 		const pdf = await this.formats.renderActive('packingSlip', data);

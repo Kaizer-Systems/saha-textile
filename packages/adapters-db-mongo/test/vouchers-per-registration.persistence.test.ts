@@ -129,10 +129,11 @@ describe.skipIf(!hasMongoEnv())('vouchers per GST registration (integration, rs0
 			{ number: 1 },
 			{ unique: true, partialFilterExpression: { number: { $type: 'string' } } },
 		);
-		// Two registrations of this run's own (a GSTIN is unique among registrations).
+		// Two registrations of this run's own (a GSTIN is unique among registrations), switched off: the oldest one in use
+		// would be the home registration.
 		await GstRegistrationModel.collection.insertMany([
-			{ _id: regA as never, gstin: `${scope}A` },
-			{ _id: regB as never, gstin: `${scope}B` },
+			{ _id: regA as never, gstin: `${scope}A`, active: false },
+			{ _id: regB as never, gstin: `${scope}B`, active: false },
 		]);
 		await insertRaw(RefundVoucherModel, {
 			_id: `${scope}rf_old`,

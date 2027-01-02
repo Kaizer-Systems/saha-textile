@@ -3,8 +3,8 @@ import { RouterLink } from '@angular/router';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 
+import { documentLink } from '@core/accounts/document-pages';
 import { shortDate } from '@core/purchasing/purchasing-format';
-import { documentLink } from '@features/accounts/voucher-view';
 import { PluralPipe } from '@shared/pipes/language.pipes';
 
 import type { RuleEntryRef, RuleImpactAnswer } from '@saha-textile/contracts';

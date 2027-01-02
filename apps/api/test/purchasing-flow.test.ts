@@ -3,12 +3,15 @@ import { randomUUID } from 'node:crypto';
 import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
 import {
 	AdminUser,
+	CompanyProfile,
 	DEFAULT_DOCUMENT_NUMBERING,
+	GstRegistration,
 	type InventorySettingsWrite,
+	Location,
 	PERMISSION_CODES,
 	type PurchaseEntry,
 	PurchaseEntryWrite,
-	type ShopDetailsWrite,
+	ShopDetailsWrite,
 	type StockAdjustmentWrite,
 	type SupplierWrite,
 } from '@saha-textile/contracts';
@@ -25,6 +28,7 @@ import {
 	MongoAuditLogRepository,
 	MongoCashRepository,
 	MongoCategoryRepository,
+	MongoCompanyRepository,
 	MongoInventoryCostLayerRepository,
 	MongoInventoryRepository,
 	MongoInventorySettingsRepository,
@@ -77,6 +81,7 @@ import { PurchaseOrderDocument } from '../src/purchasing/purchase-order-document
 import { PurchaseOrdersService } from '../src/purchasing/purchase-orders.service';
 import { PurchaseReturnsService } from '../src/purchasing/purchase-returns.service';
 import { PurchasingSupport } from '../src/purchasing/purchasing-support';
+import { HomeStateSuppliers } from '../src/purchasing/home-state-suppliers';
 import { ShopDetailsService } from '../src/purchasing/shop-details.service';
 import { StockApprovalsService } from '../src/purchasing/stock-approvals.service';
 import { StockCountsService } from '../src/purchasing/stock-counts.service';
@@ -390,9 +395,15 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 		const write = { ...read, booksClosedUpTo: null, ...over, expectedUpdatedAt: read.updatedAt };
 		return settingsService.update(write, actor, options);
 	};
+	const homeSuppliers = new HomeStateSuppliers(
+		repos.suppliers,
+		new MongoCashRepository(),
+		new MongoAuditLogRepository(),
+		new MongoAdminUserRepository(),
+	);
 	const shop = new ShopDetailsService(
 		new MongoShopDetailsRepository(),
-		repos.suppliers,
+		homeSuppliers,
 		new PurchaseOrderDocument(null),
 		support,
 	);
@@ -1724,21 +1735,20 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 	});
 
 	describe('shop details (R3-1)', () => {
-		const shopWrite = (overrides: Partial<ShopDetailsWrite> = {}): ShopDetailsWrite => ({
-			legalName: 'Saha Textile',
-			tradeName: '',
-			gstin: gstin('19', 'AAPFS4821K'),
-			address: '14 Hazra Road, Kalighat',
-			city: 'Kolkata',
-			pin: '700026',
-			phone: '+91 33 4000 0000',
-			email: 'accounts@shop.example.test',
-			expectedUpdatedAt: null,
-			...overrides,
-		});
-		let saved = '';
+		const company = new MongoCompanyRepository();
+		const wb = gstin('19', 'AAPFS4821K');
+		const day = '2026-04-01T05:00:00.000Z';
+		const registration = (id: string, value: string, over: object = {}) =>
+			GstRegistration.parse({
+				...{ id, gstin: value, stateCode: value.slice(0, 2), createdAt: day, updatedAt: day },
+				terms: [{ from: '2026-04-01', kind: 'regular', scheme: 'monthly' }],
+				...over,
+			});
+		const typed = (over: object = {}) =>
+			ShopDetailsWrite.parse({ phone: '+91 33 4000 0000', email: 'accounts@shop.example.test', ...over });
+		const ofShop = async () => (await support.activity('shop_details', ['shop'])).map((row) => row.text).join('\n');
 
-		it('reads home State 19 from the kept GSTIN and lists what is missing until the details are saved', async () => {
+		it('reads home State 19 from the kept GSTIN and lists what is missing while nothing is typed anywhere', async () => {
 			const view = await shop.view(true);
 			expect(view.gstin).toBe(keptGstin);
 			expect(view.homeStateCode).toBe('19');
@@ -1748,46 +1758,46 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 		});
 
 		it('refuses a change without Edit shop details and logs the attempt', async () => {
-			expect(await refusalCode(shop.update(shopWrite(), STAFF, { canEdit: false }))).toBe(
-				'shop_details_edit_only',
-			);
-			const trail = await support.activity('shop_details', ['shop']);
-			expect(trail.map((row) => row.text).join('\n')).toMatch(/tried to change the shop details/);
+			expect(await refusalCode(shop.update(typed(), STAFF, { canEdit: false }))).toBe('shop_details_edit_only');
+			expect(await ofShop()).toMatch(/tried to change the shop details/);
 		});
 
-		it('refuses a GSTIN with a wrong check digit, naming the right last character', async () => {
-			const right = gstin('19', 'AAPFS4821K');
-			const wrong = right.slice(0, 14) + (right.endsWith('A') ? 'B' : 'A');
-			expect(await refusalCode(shop.update(shopWrite({ gstin: wrong }), OWNER, { canEdit: true }))).toBe(
-				'gstin_check_digit',
-			);
+		it('names the right last character of a GSTIN with a wrong check digit', async () => {
+			const wrong = wb.slice(0, 14) + (wb.endsWith('A') ? 'B' : 'A');
 			expect(await shop.impact(wrong)).toMatchObject({
 				problem: 'check_digit',
-				expectedLastCharacter: right.slice(-1),
+				expectedLastCharacter: wb.slice(-1),
 				stateTo: null,
 			});
 			expect((await shop.impact('19AAPF')).problem).toBe('shape');
 		});
 
-		it('saves with old and new values in the audit log, then refuses a save over a newer copy', async () => {
-			const first = await shop.update(shopWrite(), OWNER, { canEdit: true });
-			saved = first.updatedAt ?? '';
-			expect(saved).not.toBe('');
-			const trail = (await support.activity('shop_details', ['shop'])).map((row) => row.text).join('\n');
-			expect(trail).toMatch(
-				new RegExp(
-					`Moulik changed the shop's GSTIN from "${keptGstin}" to "19AAPFS4821K1Z."; the shop's legal name`,
-				),
+		it('shows each detail from its own place, and saves the phone and the email over the copy read', async () => {
+			await company.saveProfile(
+				CompanyProfile.parse({ legalName: 'Saha Textile', tradeName: '', updatedAt: day }),
+				null,
 			);
-			expect(trail).toMatch(/PIN code from empty to "700026".*State unchanged \(West Bengal\)\./);
+			await company.saveRegistration(registration('gst_wb', wb), null);
+			await new MongoLocationRepository().save(
+				Location.parse({
+					...{ id: 'loc_hazra', name: 'Hazra', shortCode: 'HAZ', warehouse: true, stateCode: '19' },
+					...{ address: '14 Hazra Road, Kalighat', city: 'Kolkata', pin: '700026' },
+					...{ gstRegistrationId: 'gst_wb', createdAt: day, updatedAt: day },
+				}),
+				null,
+			);
+			await shop.update(typed(), OWNER, { canEdit: true });
+			expect(await ofShop()).toMatch(
+				/Moulik changed the shop's phone on documents from empty to "\+91 33 4000 0000"; the shop's email/,
+			);
 			// A second editor still holding the empty page saves late: refused, naming who saved first.
-			expect(await refusalCode(shop.update(shopWrite({ city: 'Howrah' }), STAFF, { canEdit: true }))).toBe(
+			expect(await refusalCode(shop.update(typed({ phone: '' }), STAFF, { canEdit: true }))).toBe(
 				'stale_version',
 			);
-			const view = await shop.view(true);
-			expect(view.city).toBe('Kolkata');
-			expect(view.missing).toEqual([]);
-			expect(view.pan).toBe('AAPFS4821K');
+			expect(await shop.view(true)).toMatchObject({
+				...{ legalName: 'Saha Textile', gstin: wb, pan: 'AAPFS4821K', city: 'Kolkata', missing: [] },
+				...{ phone: '+91 33 4000 0000', registrationId: 'gst_wb', locationId: 'loc_hazra' },
+			});
 		});
 
 		it('keeps the letterhead a purchase order was sent with when the details change', async () => {
@@ -1815,14 +1825,9 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 			expect(order.shopSnapshot).toBeNull();
 			const sent = await orders.send(order.id, { via: 'pdf', to: [], subject: '', message: '' }, OWNER);
 			expect(sent.shopSnapshot?.legalName).toBe('Saha Textile');
-			const next = await shop.update(
-				shopWrite({ legalName: 'Saha Textile Private Limited', expectedUpdatedAt: saved }),
-				OWNER,
-				{
-					canEdit: true,
-				},
-			);
-			saved = next.updatedAt ?? '';
+			const profile = CompanyProfile.parse({ legalName: 'Saha Textile Private Limited', updatedAt: day });
+			await company.saveProfile(profile, day);
+			expect((await shop.view(true)).legalName).toBe('Saha Textile Private Limited');
 			const reread = await orders.get(order.id);
 			expect(reread.shopSnapshot?.legalName).toBe('Saha Textile');
 			expect(reread.shopSnapshot?.addressLines).toEqual([
@@ -1838,29 +1843,29 @@ describe.skipIf(!hasMongoEnv())('purchases and stock, end to end (rs0)', () => {
 			expect(html).not.toContain('Private Limited');
 		});
 
-		it('moves suppliers between CGST + SGST and IGST when the GSTIN moves the State, and back', async () => {
+		it('moves suppliers between CGST + SGST and IGST when the home registration moves the State, and back', async () => {
 			const maharashtra = gstin('27', 'AAPFS4821K');
 			const impact = await shop.impact(maharashtra);
 			expect(impact.stateChanges).toBe(true);
 			expect(impact.stateTo).toEqual({ code: '27', name: 'Maharashtra' });
 			expect(impact.toInterState.map((row) => row.id)).toContain(shantipur);
 			expect(impact.toInterState.map((row) => row.id)).not.toContain(banaras);
-			const moved = await shop.update(shopWrite({ gstin: maharashtra, expectedUpdatedAt: saved }), OWNER, {
-				canEdit: true,
-			});
+			const move = (from: string, to: string, value: string) =>
+				new MongoTransactionManager().withTransaction(async (context) => {
+					await company.saveRegistration(registration('gst_wb', value), day, context);
+					await new MongoShopDetailsRepository().nameHome('gst_wb', context);
+					await homeSuppliers.follow(from, to, OWNER, context);
+				});
+			await move('19', '27', maharashtra);
 			expect((await repos.suppliers.findById(shantipur))?.taxType).toBe('inter_state');
 			expect((await repos.suppliers.findById(banaras))?.taxType).toBe('inter_state');
 			expect(await support.homeState()).toBe('27');
-			const trail = (await support.activity('shop_details', ['shop'])).map((row) => row.text).join('\n');
-			expect(trail).toMatch(/State West Bengal → Maharashtra\./);
-			expect(trail).toMatch(/now charge IGST|now charges IGST/);
+			expect(await ofShop()).toMatch(/moved the home State from West Bengal to Maharashtra: .* IGST\./);
 			// Back to West Bengal: the same suppliers return to CGST + SGST.
-			expect((await shop.impact(gstin('19', 'AAPFS4821K'))).toIntraState.map((row) => row.id)).toContain(
-				shantipur,
-			);
-			await shop.update(shopWrite({ expectedUpdatedAt: moved.updatedAt }), OWNER, { canEdit: true });
+			expect((await shop.impact(wb)).toIntraState.map((row) => row.id)).toContain(shantipur);
+			await move('27', '19', wb);
 			expect((await repos.suppliers.findById(shantipur))?.taxType).toBe('intra_state');
-			expect((await shop.impact(gstin('19', 'AAPFS4821K'))).stateChanges).toBe(false);
+			expect((await shop.impact(wb)).stateChanges).toBe(false);
 		});
 	});
 });

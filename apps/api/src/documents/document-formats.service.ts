@@ -12,6 +12,7 @@ import {
 	DocumentGroup,
 	shopOnDocument,
 	DocumentKind,
+	type CompanyProfile,
 	type DocumentBlock,
 	type DocumentFormatCreate,
 	type DocumentFormatPreview,
@@ -23,6 +24,7 @@ import {
 	type DocumentPaper,
 	type Location,
 	type NumberedDocumentType,
+	type NumberSeries,
 } from '@saha-textile/contracts';
 import {
 	type CompanyRepository,
@@ -44,8 +46,12 @@ import {
 	DOCUMENT_SPECS,
 	documentSpec,
 	type DocumentFieldRules,
+	type DetailMoment,
+	formerNameMonths,
+	formerNamesOn,
 	GST_YEAR_SET,
 	istDay,
+	lastMomentOf,
 	type NumberAllocatorPort,
 	numberingExamples,
 	orderYearOf,
@@ -55,8 +61,10 @@ import {
 	seedDocumentFormats,
 	deleteRefusal,
 	isStatementDoc,
+	signaturesOnSwitch,
 	switchOffRefusal,
 	type TransactionManagerPort,
+	withDetailsOn,
 } from '@saha-textile/core-domain';
 import { ModuleRef } from '@nestjs/core';
 import { randomUUID } from 'node:crypto';
@@ -108,17 +116,37 @@ export function keepSignatures(stored: readonly DocumentBlock[], sent: readonly 
 /**
  * Locations brief §9b (9.2, approved 7 Dec 2026): which document is printing and where it belongs: its own location
  * (and GST registration), never the location of the person printing it. `id` keys the copy of its details kept from
- * its first print on; `issuedAt` picks the location's details as they were that day. `companyWide` (Form 16, under the
- * TAN) prints the company's own details.
+ * its first print on; `issuedAt` and `day` pick the location's details as they were then. `companyWide` (Form 16, under
+ * the TAN) prints the company's own details.
  */
 export interface DocumentRef {
 	doc: DocumentKind;
 	id: string | null;
 	locationId: string | null;
 	registrationId?: string | null;
-	issuedAt?: string | null;
+	/** The moment it was issued. Null for a draft and a working paper: they print today's details, and no copy is kept. */
+	issuedAt: string | null;
+	/** The day it carries, where that can be earlier than its issue: a leaf of a bill book that is typed in later. */
+	day?: string | null;
 	companyWide?: boolean;
 }
+
+/** The moment whose details a paper carries: its issue, or the end of the earlier day it is dated. */
+const detailsAt = ({ issuedAt, day }: DocumentRef): string => {
+	if (!issuedAt) return new Date().toISOString();
+	const dayEnds = day ? lastMomentOf(day) : issuedAt;
+	return dayEnds < issuedAt ? dayEnds : issuedAt;
+};
+
+/** What the kept copy of a paper's details, and a detail put right on it, name it by. */
+export const paperKey = (doc: DocumentKind, id: string): string => `${doc}:${id}`;
+
+/** When a numbered paper was issued: null while it has no number, so a draft's print is never taken for the paper. */
+export const issuedMoment = (paper: {
+	number?: string | null;
+	issuedAt?: string | null;
+	createdAt: string;
+}): string | null => (paper.number ? (paper.issuedAt ?? paper.createdAt) : null);
 
 /** One page of a file: a document's data on the format it prints with. */
 type PrintPage = { format: PrintFormat; data: DocumentData };
@@ -197,12 +225,21 @@ export class DocumentFormatsService {
 	 * receipt voucher. `holderId` picks the record's own line when the number was copied onto several.
 	 */
 	async issuedReceipt(number: string | null | undefined, holderId?: string): Promise<IssuedReceipt | null> {
-		if (!number || !this.register) return null;
-		const lines = await this.register.findIssued(['receipt', 'moneyReceipt'], number);
-		const line = lines.find((row) => row.holder?.id === holderId) ?? lines[0];
+		const line = await this.registered(['receipt', 'moneyReceipt'], number, holderId);
 		return line
 			? { paper: line.series === 'moneyReceipt' ? 'moneyReceipt' : 'receipt', issuedOn: istDay(line.issuedAt) }
 			: null;
+	}
+
+	/** When a paper got its number: what was recorded until then is what it prints. Null from before the register. */
+	async issuedAt(series: readonly NumberSeries[], number: string | null, holderId: string): Promise<string | null> {
+		return (await this.registered(series, number, holderId))?.issuedAt ?? null;
+	}
+
+	/** A number's line in the register: the record's own when it stands on several. */
+	private async registered(series: readonly NumberSeries[], number: string | null | undefined, holderId?: string) {
+		const lines = number && this.register ? await this.register.findIssued(series, number) : [];
+		return lines.find((row) => row.holder?.id === holderId) ?? lines[0] ?? null;
 	}
 
 	/**
@@ -226,18 +263,44 @@ export class DocumentFormatsService {
 	 * Kept as issued on purpose, so only when each of those records could be read: the next print keeps them otherwise.
 	 */
 	async sellerOf(ref: DocumentRef): Promise<DocumentData['seller']> {
-		const key = ref.id ? `${ref.doc}:${ref.id}` : null;
-		const kept = key && this.kept ? await this.kept.find(key).catch(() => null) : null;
-		if (kept) return issuerSeller(kept.issuer);
+		return issuerSeller((await this.detailsOf(ref)).issuer);
+	}
+
+	/** The same details by name, for a paper that is sent and not printed; not `whole` when one of the records could not be read. */
+	async detailsOf(ref: DocumentRef): Promise<{ issuer: DocumentIssuer; whole: boolean }> {
+		const { id, issuedAt } = ref;
+		const { kept, slips } = await this.keptOf(ref);
+		if (kept) return { issuer: kept, whole: true };
 		const { issuer, whole } = await this.issuerOf(ref);
-		if (!key || !this.kept || !whole) return issuerSeller(issuer);
-		const saved = await this.kept.keep(key, issuer, new Date().toISOString()).catch(() => null);
-		return issuerSeller(saved?.issuer ?? issuer);
+		if (!id || !issuedAt || !this.kept || !whole || slips === null) return { issuer, whole };
+		const when = { at: new Date().toISOString(), issuedAt, slips };
+		const saved = await this.kept.keep(paperKey(ref.doc, id), issuer, when).catch(() => ({ issuer }));
+		// A slip put this paper right while its details were being read: they are read again.
+		return saved ? { issuer: saved.issuer, whole } : this.detailsOf(ref);
+	}
+
+	/** The same for a screen that shows the paper: looking at it is not printing it, so nothing is kept. */
+	async shownOf(ref: DocumentRef): Promise<DocumentIssuer> {
+		return (await this.keptOf(ref)).kept ?? (await this.issuerOf(ref)).issuer;
+	}
+
+	/** The copy kept at the paper's first print, and the slips that put it right until now; null when that can't be read. */
+	private async keptOf(ref: DocumentRef): Promise<{ kept: DocumentIssuer | null; slips: number | null }> {
+		const { doc, id, issuedAt } = ref;
+		if (!id || !issuedAt || !this.kept) return { kept: null, slips: null };
+		const { kept, slips } = await this.kept.find(paperKey(doc, id)).catch(() => ({ kept: null, slips: null }));
+		// A copy from before the issue came from a draft's print: it is not the paper's, and its next print replaces it.
+		return { kept: kept && kept.keptAt >= issuedAt ? kept.issuer : null, slips };
 	}
 
 	/** A document's details from what can be read now; not `whole` when one of the records could not be. */
 	private async issuerOf(ref: DocumentRef): Promise<{ issuer: DocumentIssuer; whole: boolean }> {
-		const at = ref.issuedAt ?? new Date().toISOString();
+		const at = detailsAt(ref);
+		const when = {
+			day: istDay(at),
+			known: ref.issuedAt ?? at,
+			...(ref.id ? { paper: paperKey(ref.doc, ref.id) } : {}),
+		};
 		let whole = true;
 		const read = async <T>(record: Promise<T> | null | undefined, without: T): Promise<T> => {
 			try {
@@ -256,22 +319,36 @@ export class DocumentFormatsService {
 		// A document that records no location prints the default stock location's, as before §9b.
 		const id = ref.companyWide ? null : (ref.locationId ?? defaultStockLocation(all));
 		const live = all.find((row) => row.id === id) ?? null;
-		const location = live ? await read<Location | null>(this.places?.versionAt?.(live.id, at), live) : null;
+		const location = live ? await read<Location | null>(this.places?.versionAt?.(live.id, at, when), live) : null;
 		const registrationId = ref.registrationId ?? location?.gstRegistrationId ?? null;
 		let registration = registrationId ? await read(this.company?.getRegistration(registrationId), null) : null;
 		if (!registration && (!location || !location.gstRegistrationId) && shop?.gstin)
 			registration = await read(this.company?.findRegistrationByGstin(shop.gstin), null);
 		const signed = location?.signatureId ? await read(this.signatures?.findById(location.signatureId), null) : null;
+		const formerNames = profile ? await read(this.formerNames(ref.doc, profile, when), []) : [];
 		const issuer = buildIssuer({
 			location,
-			registration,
+			registration: registration && withDetailsOn(registration, registration.names, when),
 			shop,
-			profile,
+			profile: profile && withDetailsOn(profile, profile.names, when),
 			brandName: brand.shopName,
 			signature: signed ? { id: signed.id, name: signed.name, title: signed.title } : null,
+			formerNames,
 			asOf: at,
 		});
 		return { issuer, whole };
+	}
+
+	/** "When a detail changes" (approved 31 Dec 2026): the names a company had before, where the rules print them that day. */
+	private async formerNames(
+		doc: DocumentKind,
+		{ kind, names }: CompanyProfile,
+		when: DetailMoment,
+	): Promise<string[]> {
+		if (!names?.length || !this.documentLines) return [];
+		const entries = await this.documentLines.ruleSetEntries(DOCUMENT_FIELDS_RULE_SET);
+		const months = formerNameMonths(entries, { doc, day: when.day, kind });
+		return months === null ? [] : formerNamesOn(names, when, months);
 	}
 
 	/** §9b: a format saved before the seller lines reads with them (the release step saves them too). */
@@ -308,7 +385,7 @@ export class DocumentFormatsService {
 		]);
 		if (!details || (!details.legalName && !details.address)) return fallback;
 		// §9b: with the locations known, the company's details are the default stock location's, as documents print.
-		if (this.places) return this.sellerOf({ doc: 'taxInvoice', id: null, locationId: null });
+		if (this.places) return this.sellerOf({ doc: 'taxInvoice', id: null, locationId: null, issuedAt: null });
 		const shop = shopOnDocument(details, brand.shopName);
 		return {
 			name: shop.legalName,
@@ -497,7 +574,13 @@ export class DocumentFormatsService {
 			const wasOn = (await this.formats.findById(id, context))?.active;
 			const result = await this.formats.switchOn(id, by, context);
 			if (!result) throw new NotFoundException(accountsRefusal('document_format_not_found'));
-			const { on, off } = result;
+			const { off } = result;
+			// The papers issued on the other format keep their signature when they are printed again on this one.
+			const blocks = off && signaturesOnSwitch(off.blocks, result.on.blocks, new Date().toISOString());
+			const on = blocks
+				? await this.formats.update({ ...result.on, blocks }, result.on.version, context)
+				: result.on;
+			if (!on) throw new ConflictException(accountsRefusal('document_format_changed'));
 			return {
 				...loggedFormat(on),
 				result: { active: on, switchedOff: off },
@@ -545,7 +628,12 @@ export class DocumentFormatsService {
 		};
 		const example = previewDocument(format.doc);
 		// §9b: "Preview as" a location: its details fill the seller lines (none chosen: the default stock location).
-		const seller = await this.sellerOf({ doc: format.doc, id: null, locationId: draft?.as ?? null });
+		const seller = await this.sellerOf({
+			doc: format.doc,
+			id: null,
+			locationId: draft?.as ?? null,
+			issuedAt: null,
+		});
 		brand.signatureSrc = await this.signatureOf(format.blocks, undefined, seller.issuer?.signature?.id ?? null);
 		return documentHtml(format, { ...example, seller }, brand, { outline: draft?.selected });
 	}
@@ -564,7 +652,12 @@ export class DocumentFormatsService {
 		const example = previewDocument(format.doc);
 		const data = {
 			...example,
-			seller: await this.sellerOf({ doc: format.doc, id: null, locationId: draft?.as ?? null }),
+			seller: await this.sellerOf({
+				doc: format.doc,
+				id: null,
+				locationId: draft?.as ?? null,
+				issuedAt: null,
+			}),
 		};
 		return {
 			fileName: `${format.name} - example.pdf`,
@@ -637,14 +730,19 @@ export class DocumentFormatsService {
 		const drawn = async ({ format, data }: PrintPage): Promise<DocumentPages> => {
 			// Owner lock (12 Dec 2026): the seller lines the law locks on the document's own date print, whatever the format
 			// was saved with (a document never issued prints by today's rules).
-			const day = istDay(data.issuedAt ?? new Date());
+			const day = istDay(data.issuedAt ?? data.seller.issuer?.asOf ?? new Date());
 			const blocks = rules ? printedBlocks(data.doc, format.blocks, { ...rules, day }) : format.blocks;
 			const band = eInvoiceBand({ blocks }, data);
 			const brand = {
 				logoSrc: logo.asset ? 'logo' : null,
 				themeColor: logo.themeColor,
 				fontFaces: DOCUMENT_FONT_FACES,
-				signatureSrc: await this.signatureOf(blocks, data.issuedAt, data.seller.issuer?.signature?.id ?? null),
+				// A paper that names no moment of its own signs as on the day its seller's details are from.
+				signatureSrc: await this.signatureOf(
+					blocks,
+					data.issuedAt ?? data.seller.issuer?.asOf,
+					data.seller.issuer?.signature?.id ?? null,
+				),
 			};
 			return {
 				html: documentHtml({ ...format, blocks }, data, brand, { band: !!band }),

@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, describe, test } from 'node:test';
 
-import { compare, line, LIST, main, readSaves, tidied } from './check-saves-whole.mjs';
+import { compare, CONSOLE_LIST, line, LIST, main, readSaves, tidied } from './check-saves-whole.mjs';
+import { CONSOLE } from './code-calls.mjs';
 
 /**
  * The guard that an operation is saved whole: which places it finds, which it leaves, and what it says. The services and
@@ -70,7 +71,7 @@ const HANDED_ON = `
 		async rank(id: string, context?: TransactionContext) { await ranked(TagModel, id, context); }
 	}`;
 
-/** A repository of the test's own, with this service in its API. */
+/** A repository of the test's own, with this service in its API, and with what else is given. */
 function repository(service, list, more = {}) {
 	const root = mkdtempSync(join(tmpdir(), 'saves-whole-'));
 	folders.push(root);
@@ -542,5 +543,121 @@ describe('what it says', () => {
 			JSON.parse(said).map(({ kind, by }) => `${kind} ${by}`),
 			['each BoxService.all', 'several BoxService.take', 'several MongoBoxRepository.move'],
 		);
+	});
+});
+
+describe('the Release Console', () => {
+	const DATABASE = `
+		export class DatabaseSync { exec(sql: string): void {} prepare(sql: string): Statement { return new Statement(); } }
+		export class Statement { run(...values: unknown[]): void {} get(...values: unknown[]): unknown { return null; } all(): unknown[] { return []; } }
+		export function oneStep<T>(db: DatabaseSync, work: () => T): T { return work(); }
+		export class ConsoleStore {
+			private readonly handle = new DatabaseSync();
+			db(): DatabaseSync { return this.handle; }
+			step<T>(work: () => T): T { return oneStep(this.db(), work); }
+			audit(line: string): void { this.db().prepare('INSERT INTO audit (line) VALUES (?)').run(line); }
+		}`;
+	const places = (body) => ({
+		'apps/release-console-api/tsconfig.json':
+			'{ "compilerOptions": { "strict": true, "target": "es2022", "module": "esnext", "experimentalDecorators": true } }',
+		'apps/release-console-api/src/store.ts': DATABASE,
+		'apps/release-console-api/src/places.ts': `
+			import { ConsoleStore, DatabaseSync, oneStep } from './store';
+			const SQL = { move: 'UPDATE places SET at = ? WHERE id = ?' };
+			const TABLE = 'CREATE TABLE IF NOT EXISTS places (id TEXT); CREATE INDEX IF NOT EXISTS by_id ON places (id)';
+			export class Places {
+				constructor(private readonly store: ConsoleStore) {}
+				${body}
+			}`,
+		// What only the tests use is nobody's operation.
+		'apps/release-console-api/src/places.fixture.ts':
+			"import { Places } from './places'; export const both = (places: any) => { places.one('a'); places.one('b'); };",
+	});
+	const found = (body, byItself = []) =>
+		readSaves(repository('', undefined, places(body)), byItself, CONSOLE).places.map(
+			({ kind, by, saves }) =>
+				`${kind} ${by}: ${saves.map(({ what, many }) => what + (many ? ' *' : '')).join(' + ')}`,
+		);
+	const MOVED = 'Places.move (its query)';
+	const AUDIT = 'ConsoleStore.audit';
+
+	test('a change and its audit line, each by itself, however its SQL is written', () => {
+		assert.deepEqual(
+			found(`move(id: string) { this.store.db().prepare(SQL.move).run('b', id); this.store.audit(id); }`),
+			[`several Places.move: ${MOVED} + ${AUDIT}`],
+		);
+		assert.deepEqual(
+			found(`move(id: string) {
+				const change = this.store.db().prepare(\`\${SQL.move} AND at IS NOT NULL\`);
+				this.store.db().exec("DELETE FROM places WHERE id = 'old'");
+				change.run('b', id);
+			}`),
+			[`several Places.move: ${MOVED} + ${MOVED}`],
+		);
+	});
+
+	test('one change for each row', () => {
+		assert.deepEqual(found(`move(ids: string[]) { for (const id of ids) this.store.audit(id); }`), [
+			`each Places.move: ${AUDIT} *`,
+		]);
+	});
+
+	test('leaves a step of the store, one of its database, a table that is made, and what is only read', () => {
+		assert.deepEqual(
+			found(`move(id: string) {
+				this.store.step(() => { this.store.db().prepare(SQL.move).run('b', id); this.store.audit(id); });
+			}
+			moved(db: DatabaseSync, id: string) {
+				oneStep(db, () => { db.prepare(SQL.move).run('b', id); db.prepare(SQL.move).run('c', id); });
+			}
+			made(id: string) {
+				this.store.db().exec(TABLE);
+				this.store.db().prepare('SELECT at FROM places WHERE id = ?').get(id);
+				this.store.audit(id);
+			}`),
+			[],
+		);
+	});
+
+	test('a step of another class is none', () => {
+		assert.deepEqual(
+			found(`move(id: string) { this.step(() => { this.store.audit(id); this.store.audit('b'); }); }
+				private step(work: () => void) { work(); }`),
+			[`several Places.move: ${AUDIT} + ${AUDIT}`],
+		);
+	});
+
+	test("is held against a list of its own, beside the shop's", () => {
+		const reason = 'Pressing it again finds what is there and does the rest: nothing is lost by a stop.';
+		const shop = { several: [{ in: ['MongoBoxRepository.move'], reason }] };
+		const body = `move(id: string) { this.store.db().prepare(SQL.move).run('b', id); this.store.audit(id); }`;
+		const run = (list, argv = []) => {
+			const said = [];
+			const root = repository('', shop, { ...places(body), [CONSOLE_LIST]: JSON.stringify(list) });
+			return { code: main(argv, root, (text) => said.push(text)), said: said.join('\n'), root };
+		};
+		const refused = run({});
+		assert.equal(refused.code, 1);
+		assert.match(refused.said, /^Saves whole: /m);
+		assert.match(refused.said, /Places\.move saves 2 times/);
+		assert.match(refused.said, /`ConsoleStore\.step`/);
+		assert.match(refused.said, /name the place in scripts\/console-saves-not-whole\.json/);
+
+		const held = { several: [{ in: ['Places.move'], reason }] };
+		const { code, said } = run(held);
+		assert.equal(code, 0);
+		assert.match(
+			said,
+			/Saves whole in the Release Console: 0 operations save one record, 0 everything in one step; 1 functions/,
+		);
+		assert.deepEqual(
+			JSON.parse(run(held, ['--all']).said).map(({ kind, by }) => `${kind} ${by}`),
+			['several MongoBoxRepository.move', 'several Places.move'],
+		);
+
+		const tidy = run({ ...held, toDo: { places: { several: { 'Places.gone': 2 } } } }, ['--tidy']);
+		assert.equal(tidy.code, 0);
+		assert.match(tidy.said, /console-saves-not-whole\.json: 1 repaired places taken off/);
+		assert.deepEqual(JSON.parse(readFileSync(join(tidy.root, CONSOLE_LIST), 'utf8')), { ...held, toDo: {} });
 	});
 });

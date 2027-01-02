@@ -21,16 +21,20 @@ import {
 	type BuyerName,
 	type LedgerQuery,
 	type LedgerStatement,
+	type SavedAddressRow,
 	type SetOffSetting,
 	type SetOffSettingWrite,
 } from '@saha-textile/contracts';
 import {
+	accountsContact,
+	businessOnRecord,
 	GstinTakenError,
 	istDay,
 	partyGst,
 	payableSetOffRows,
 	supplierSide,
 	roundMoney,
+	StaleRevisionError,
 	lastMomentOf,
 	type AdminOrderRepository,
 	type AuditLogRepository,
@@ -46,12 +50,13 @@ import {
 	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
+import { withDefault } from '../admin-orders/business-addresses.service';
 import { codedRefusal } from '../common/coded-refusal';
 import { addingOnce } from '../common/once/adding-once';
 import { stillThere } from '../common/once/still-there';
 import { CountryOffer } from '../countries/country-offer';
 import { changedFields } from '../infra/settings-log';
-import { TURNS_BY_HAND } from '../infra/steps-by-hand';
+import { NO_PAPERS_BY_HAND, TURNS_BY_HAND } from '../infra/steps-by-hand';
 import {
 	ADMIN_ORDER_REPOSITORY,
 	AUDIT_LOG_REPOSITORY,
@@ -68,6 +73,7 @@ import {
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { datePersonOf } from '../date-rules/date-person';
 import { DateRulesService } from '../date-rules/date-rules.service';
+import { DetailChangesService } from '../details/detail-changes.service';
 import { agreementEnd } from '../date-rules/records-business';
 import { DocumentNumbersService } from './document-numbers.service';
 import { auditOrdersChange, refuseStale } from './orders-audit';
@@ -120,7 +126,48 @@ export function tdsDeductedEntry(
 /** What the form says of the party's GST standing. */
 const typedGst = ({ kind, gstin, pan, stateCode }: BusinessWrite) => ({ kind, gstin, pan, stateCode });
 
+/** One part of a business that changes on its own (its standing, zone or set-off), and the line its change leaves. */
+interface PartChange {
+	values: Partial<Business>;
+	action: string;
+	metadata: Record<string, unknown>;
+}
+
+/** What else the form sends, beside what `BusinessWrite` holds. */
+export interface SentWithBusiness {
+	/** Who saves it, for the days of a set-off agreement. */
+	principal?: AuthenticatedPrincipal;
+	/** The delivery addresses typed with a new business, after the address book's checks. */
+	addresses?: readonly SavedAddressRow[];
+}
+
 const SAVED_FIRST = 'Someone else saved this business first';
+
+/** The customer side of a business that buys from us; any other has no zone and no standing. `at`: the box that is refused. */
+function customerSide({ roles }: Business, at: string): NonNullable<Business['roles']['customer']> {
+	if (!roles.customer)
+		throw new ConflictException(codedRefusal('not_a_customer', 'This business does not buy from us', at));
+	return roles.customer;
+}
+
+function standingChange(
+	current: Business,
+	{ standing, reason }: BusinessStandingWrite,
+	actor: string | null,
+): PartChange {
+	const stamped = { standing, standingReason: reason, standingBy: actor, standingAt: new Date().toISOString() };
+	const roles = { ...current.roles, customer: { ...customerSide(current, 'standing'), ...stamped } };
+	return { values: { roles }, action: 'business.standing', metadata: { standing, reason } };
+}
+
+const setOffChange = (setOff: SetOffSetting): PartChange => ({
+	values: { setOff },
+	action: 'business.setoff_setting',
+	metadata: { mode: setOff.mode },
+});
+
+/** What the orders of a business without a contact have on them. */
+const NO_CONTACT = { email: null, mobile: null };
 
 const zoneUnknown = () =>
 	new BadRequestException(codedRefusal('zone_unknown', 'That zone does not exist', 'customer.zoneId'));
@@ -139,7 +186,7 @@ export class BusinessesService {
 		/** Copy check 9: a renamed business's orders are found by the new name too. */
 		@Optional()
 		@Inject(ADMIN_ORDER_REPOSITORY)
-		private readonly orders: Pick<AdminOrderRepository, 'addBuyerSearchName'> | null = null,
+		private readonly orders: Pick<AdminOrderRepository, 'addBuyerSearchName' | 'moveBuyerContact'> | null = null,
 		/**
 		 * The record a business shares with the purchases module: who holds a GSTIN, and whether a business has
 		 * purchase documents. Without it (a unit test built by hand) a business that sells to us cannot be saved.
@@ -163,6 +210,9 @@ export class BusinessesService {
 		@Inject(DateRulesService) private readonly dates: Pick<DateRulesService, 'check'> | null = null,
 		/** The turn of the home State. Not optional where the app wires it. */
 		@Inject(CASH_REPOSITORY) private readonly turns: Pick<CashRepository, 'takeTurns'> = TURNS_BY_HAND,
+		/** What a changed name, GSTIN or address does to the papers that carry it. Not optional where the app wires it. */
+		@Inject(DetailChangesService)
+		private readonly details: Pick<DetailChangesService, 'keepParty'> = NO_PAPERS_BY_HAND,
 	) {}
 
 	/** Settings › Features: whether a set-off can be recorded at all. Off until an Administrator turns it on. */
@@ -263,8 +313,8 @@ export class BusinessesService {
 		};
 	}
 
-	async get(id: string): Promise<Business> {
-		const business = await this.businesses.findById(id);
+	async get(id: string, context?: TransactionContext): Promise<Business> {
+		const business = await this.businesses.findById(id, context);
 		if (!business) throw new NotFoundException(codedRefusal('business_not_found', 'That business does not exist'));
 		return business;
 	}
@@ -317,17 +367,20 @@ export class BusinessesService {
 		);
 	}
 
+	/** A new business, with the addresses, the standing and the set-off setting of its form: all of it is saved, or nothing. */
 	async create(
 		input: BusinessWrite,
 		actor: string | null,
 		mayAssignZone: boolean,
 		maySetCredit: boolean,
+		{ principal, addresses = [] }: SentWithBusiness = {},
 	): Promise<Business> {
 		await this.countries?.refuseCountry(input.abroad?.countryCode, 'abroad.countryCode');
 		const now = new Date().toISOString();
 		const zoneId = await this.zoneFor(input.customer?.zoneId ?? RETAIL_ZONE_ID, mayAssignZone);
 		const { gstin } = partyGst(typedGst(input));
 		await this.refuseGstinHeld(gstin, null);
+		if (input.setOff) await this.judgeSetOff(input.setOff, { mode: 'never' }, principal, 'setOff.');
 		const build = (side: Awaited<ReturnType<BusinessesService['gstSideOf']>>) =>
 			Business.parse({
 				id: `biz_${randomUUID()}`,
@@ -342,7 +395,7 @@ export class BusinessesService {
 				supplier: side.supplier,
 				registeredAddress: input.registeredAddress,
 				abroad: input.abroad,
-				addresses: [],
+				addresses: withDefault([...addresses], '', false),
 				contacts: input.contacts.map((contact) => ({ ...contact, id: contact.id ?? `bct_${randomUUID()}` })),
 				roles: {
 					supplier: input.sellsToUs,
@@ -386,25 +439,52 @@ export class BusinessesService {
 						{ legalName: saved.legalName, roles: saved.roles },
 						context,
 					);
-					return saved;
+					await this.addressLines(saved, actor, context);
+					return this.keepParts(saved, input, actor, context);
 				},
 				(added) => ({ id: added.id }),
 			),
 		);
 	}
 
+	/** Each address typed with a new business leaves the line in the edit log that one added later leaves. */
+	private async addressLines(
+		{ id, addresses }: Business,
+		actor: string | null,
+		context: TransactionContext,
+	): Promise<void> {
+		for (const at of addresses.keys())
+			await auditOrdersChange(
+				this.audit,
+				actor,
+				'business.update',
+				'business',
+				id,
+				{},
+				context,
+				changedFields({ addresses: addresses.slice(0, at) }, { addresses: addresses.slice(0, at + 1) }),
+			);
+	}
+
+	/** Over the business of `input.revision`, with the standing and the set-off setting of its form, in one step. */
 	async update(
 		id: string,
 		input: BusinessWrite,
 		actor: string | null,
 		mayAssignZone: boolean,
 		maySetCredit: boolean,
+		{ principal }: SentWithBusiness = {},
 	): Promise<Business> {
 		const current = await this.get(id);
 		if (input.revision === undefined)
 			throw new BadRequestException(
 				codedRefusal('revision_required', 'Send the revision you edited', 'revision'),
 			);
+		const revision = input.revision;
+		// Before anything is judged, or asked about papers: what was edited is no longer what is there.
+		await refuseStale(async () => {
+			if (current.revision !== revision) throw new StaleRevisionError('business', id);
+		}, SAVED_FIRST);
 		await this.countries?.refuseCountry(
 			input.abroad?.countryCode,
 			'abroad.countryCode',
@@ -426,6 +506,7 @@ export class BusinessesService {
 			);
 		const { gstin } = partyGst(typedGst(input));
 		await this.refuseGstinHeld(gstin, id);
+		if (input.setOff) await this.judgeSetOff(input.setOff, current.setOff, principal, 'setOff.');
 		const build = (side: Awaited<ReturnType<BusinessesService['gstSideOf']>>) =>
 			Business.parse({
 				...current,
@@ -462,60 +543,102 @@ export class BusinessesService {
 				notes: input.notes,
 				updatedAt: new Date().toISOString(),
 			});
-		const revision = input.revision;
 		// Copy check 9: the business's orders keep the name they were placed under (as issued) and copy it into their
 		// search words; a new legal name joins those words in the rename's own transaction.
-		const orders = input.legalName !== current.legalName ? this.orders : null;
+		const renamed = input.legalName !== current.legalName;
+		const typed = businessOnRecord(build({ ...partyGst(typedGst(input)), supplier: null }));
 		const write = async (context: TransactionContext) => {
+			// Papers first: the step sees the database as it stood at its first read (`DetailSave.sameCopy`).
+			const { rows, said } = await this.details.keepParty(
+				{
+					subject: { kind: 'business', id },
+					rows: current.details,
+					was: businessOnRecord(current),
+					is: typed,
+					madeAt: current.updatedAt,
+					change: input.change,
+					by: actor,
+					now: new Date(),
+					sameCopy: async () => {
+						const stored = await this.businesses.findById(id, context);
+						if (stored?.revision !== revision) throw new StaleRevisionError('business', id);
+					},
+				},
+				context,
+			);
 			if (zoneId && zoneId !== was?.zoneId) await this.holdZone(zoneId);
 			const next = build(await this.gstSideOf(input, context));
-			const done = await this.businesses.save(next, revision, context);
-			if (orders) await orders.addBuyerSearchName({ businessId: id }, next.legalName, context);
+			const done = await this.businesses.save(rows ? { ...next, details: rows } : next, revision, context);
+			if (renamed) await this.orders?.addBuyerSearchName({ businessId: id }, next.legalName, context);
+			// Messages about orders still under way go to the contact the business has now.
+			const [then, now] = [accountsContact(current), accountsContact(done)];
+			if (now) await this.orders?.moveBuyerContact(id, then ?? NO_CONTACT, now, context);
 			await auditOrdersChange(
 				this.audit,
 				actor,
 				'business.update',
 				'business',
 				id,
-				{ roles: done.roles },
+				{ roles: done.roles, ...said },
 				context,
-				// The revision guard above: `current` is what this save replaced.
-				changedFields(current, done),
+				// The revision guard above: `current` is what this save replaced. The rows repeat the fields beside them.
+				changedFields({ ...current, details: undefined }, { ...done, details: undefined }),
 			);
-			return done;
+			return this.keepParts(done, input, actor, context);
 		};
 		return this.gstinClash(gstin, () => refuseStale(() => this.transactions.withTransaction(write), SAVED_FIRST));
 	}
 
+	/** The parts its form changed beside the business itself, in the save's own step: each leaves the line its own route leaves. */
+	private async keepParts(
+		saved: Business,
+		{ standing, setOff }: Pick<BusinessWrite, 'standing' | 'setOff'>,
+		actor: string | null,
+		context: TransactionContext,
+	): Promise<Business> {
+		let kept = saved;
+		if (standing) kept = await this.keepPart(kept, standingChange(kept, standing, actor), actor, context);
+		if (setOff) kept = await this.keepPart(kept, setOffChange(setOff), actor, context);
+		return kept;
+	}
+
+	private async keepPart(
+		current: Business,
+		{ values, action, metadata }: PartChange,
+		actor: string | null,
+		context: TransactionContext,
+		revision = current.revision,
+	): Promise<Business> {
+		const next = { ...current, ...values, updatedAt: new Date().toISOString() };
+		const saved = await this.businesses.save(next, revision, context);
+		await auditOrdersChange(
+			this.audit,
+			actor,
+			action,
+			'business',
+			current.id,
+			metadata,
+			context,
+			changedFields(current, saved),
+		);
+		return saved;
+	}
+
 	/**
-	 * One part of a business changed on its own (its standing, zone or set-off), with its line, in one step: over the
-	 * business as read here, or over the `revision` the form was filled from.
+	 * One part changed on its own, with its line, in one step: over the business as read here, or over the `revision` the
+	 * form was filled from.
 	 */
 	private changePart(
 		current: Business,
-		part: Partial<Business>,
+		change: PartChange,
 		actor: string | null,
-		action: string,
-		metadata: Record<string, unknown>,
-		revision = current.revision,
+		revision?: number,
 	): Promise<Business> {
-		const next = { ...current, ...part, updatedAt: new Date().toISOString() };
 		return refuseStale(
 			() =>
-				this.transactions.withTransaction(async (context) => {
-					const saved = await this.businesses.save(next, revision, context);
-					await auditOrdersChange(
-						this.audit,
-						actor,
-						action,
-						'business',
-						current.id,
-						metadata,
-						context,
-						changedFields(current, saved),
-					);
-					return saved;
-				}),
+				this.transactions.withTransaction((context) =>
+					this.keepPart(current, change, actor, context, revision),
+				),
 			SAVED_FIRST,
 		);
 	}
@@ -523,27 +646,18 @@ export class BusinessesService {
 	/** Active · Credit on hold · Blocked, with a reason, who and when (bz05). */
 	async setStanding(id: string, input: BusinessStandingWrite, actor: string | null): Promise<Business> {
 		const current = await this.get(id);
-		const customer = current.roles.customer;
-		if (!customer)
-			throw new ConflictException(
-				codedRefusal('not_a_customer', 'This business does not buy from us', 'standing'),
-			);
-		const { standing, reason } = input;
-		const stamped = { standing, standingReason: reason, standingBy: actor, standingAt: new Date().toISOString() };
-		const roles = { ...current.roles, customer: { ...customer, ...stamped } };
-		return this.changePart(current, { roles }, actor, 'business.standing', { standing, reason });
+		return this.changePart(current, standingChange(current, input, actor), actor);
 	}
 
 	async setZone(id: string, zoneId: string, actor: string | null): Promise<Business> {
 		const current = await this.get(id);
-		const customer = current.roles.customer;
-		if (!customer)
-			throw new ConflictException(codedRefusal('not_a_customer', 'This business does not buy from us', 'zoneId'));
+		const customer = customerSide(current, 'zoneId');
 		await this.zoneFor(zoneId, true);
 		const roles = { ...current.roles, customer: { ...customer, zoneId } };
+		const metadata = { from: customer.zoneId, to: zoneId };
 		return this.transactions.withTransaction(async () => {
 			await this.holdZone(zoneId);
-			return this.changePart(current, { roles }, actor, 'business.zone', { from: customer.zoneId, to: zoneId });
+			return this.changePart(current, { values: { roles }, action: 'business.zone', metadata }, actor);
 		});
 	}
 
@@ -658,10 +772,7 @@ export class BusinessesService {
 		return outer ? write(outer) : this.transactions.withTransaction(write);
 	}
 
-	/**
-	 * Set-off for one business (so01): never, or under its written agreement. An agreement can be recorded only while the
-	 * company's switch is on; "never" always can, so an agreement withdrawn is always taken off.
-	 */
+	/** Set-off for one business (so01): never, or under its written agreement. */
 	async setSetOff(
 		id: string,
 		{ revision, ...input }: SetOffSettingWrite,
@@ -669,43 +780,44 @@ export class BusinessesService {
 		principal?: AuthenticatedPrincipal,
 	): Promise<Business> {
 		const current = await this.get(id);
-		if (input.mode === 'agreement' && !(await this.setOffOpen()))
-			throw new ConflictException(
-				codedRefusal('setoff_switched_off', 'Set-off is switched off. Settle each side by a payment.', 'mode'),
-			);
-		if (input.mode === 'agreement') await this.judgeAgreement(input, current.setOff, principal);
-		return this.changePart(
-			current,
-			{ setOff: input },
-			actor,
-			'business.setoff_setting',
-			{ mode: input.mode },
-			revision,
-		);
+		await this.judgeSetOff(input, current.setOff, principal);
+		return this.changePart(current, setOffChange(input), actor, revision);
 	}
 
 	/**
-	 * The days of an agreement, by the rules its two calendars show. A saved day stays as it is; the last day it holds is
-	 * judged again when the signing day moves, since it may lie before the new one.
+	 * Whether a set-off setting can be recorded. An agreement can only while the company's switch is on; "never" always
+	 * can, so an agreement withdrawn is always taken off. Its days go by the rules its two calendars show. A saved day stays
+	 * as it is; the last day it holds is judged again when the signing day moves, since it may lie before the new one.
+	 * `at`: where the request keeps the setting, for the box a refusal names.
 	 */
-	private async judgeAgreement(
-		next: Extract<SetOffSetting, { mode: 'agreement' }>,
+	private async judgeSetOff(
+		next: SetOffSetting,
 		current: SetOffSetting,
 		principal: AuthenticatedPrincipal | undefined,
+		at = '',
 	): Promise<void> {
+		if (next.mode !== 'agreement') return;
+		if (!(await this.setOffOpen()))
+			throw new ConflictException(
+				codedRefusal(
+					'setoff_switched_off',
+					'Set-off is switched off. Settle each side by a payment.',
+					`${at}mode`,
+				),
+			);
 		const saved = current.mode === 'agreement' ? current : null;
 		const person = datePersonOf(principal);
 		await this.dates?.check('businessAgreement.signedOn', next.signedOn, {
 			person,
 			saved: saved?.signedOn,
-			path: 'signedOn',
+			path: `${at}signedOn`,
 		});
 		if (!next.validUntil) return;
 		await this.dates?.check('businessAgreement.validUntil', next.validUntil, {
 			person,
 			record: agreementEnd(next.signedOn),
 			saved: saved?.signedOn === next.signedOn ? saved.validUntil : null,
-			path: 'validUntil',
+			path: `${at}validUntil`,
 		});
 	}
 

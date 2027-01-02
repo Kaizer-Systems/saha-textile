@@ -16,6 +16,7 @@ import {
 	gstPlaceName,
 	istDay,
 	moneyMovedDay,
+	orderAt,
 	paperDay,
 	placeOfSupplyCode,
 	rupeesInWords,
@@ -123,13 +124,15 @@ export function orderReceiptData(
 ): DocumentData {
 	const number = payment.receiptNumber ?? '';
 	const recordedOn = dayOf(payment.recordedAt);
+	// The buyer as the order had it then: a business's later name and GSTIN are on what is issued after them.
+	const { addresses, buyer } = orderAt(order, payment.recordedAt);
 	const head = receiptHead(issued, payment.receivedOn ?? recordedOn, recordedOn);
-	const billing = order.addresses?.billing ?? order.addresses?.delivery ?? null;
-	const payer = order.buyer?.gstin
-		? [...addressLines(billing), `GSTIN ${order.buyer.gstin}`]
+	const billing = addresses?.billing ?? addresses?.delivery ?? null;
+	const payer = buyer?.gstin
+		? [...addressLines(billing), `GSTIN ${buyer.gstin}`]
 		: addressLines(billing).length
 			? addressLines(billing)
-			: [order.buyer?.name ?? ''].filter(Boolean);
+			: [buyer?.name ?? ''].filter(Boolean);
 	return {
 		doc: 'receipt',
 		title: head.title,

@@ -4,7 +4,7 @@ wide: true
 description: How the shop installs as an app, the web manifest built from the Brand Kit, what the service worker does and does not do, how open pages move to a new build, Get the App, and what the shop does without a connection.
 status: scaffolded
 audience: [beginner, frontend, operator]
-last_verified: '2026-12-25'
+last_verified: '2027-01-02'
 search_keywords: pwa installable app install add to home screen manifest webmanifest service worker sw.js cache offline update new build get the app beforeinstallprompt standalone display-mode icons brand kit theme colour start_url offline cart
 source_of_truth:
     - apps/storefront/src/service-worker/sw.ts
@@ -114,7 +114,7 @@ The worker caches nothing, so the shop needs the network for every page.
 | The connection drops on the cart page            | The saved bag, read-only, under "You are offline. This is your saved cart. You can change it when you are back online." The bag is read again from the API when the connection returns. |
 | Pressing play on a shop video with no connection | "You're offline. Connect to the internet to play this video."                                                                                                                           |
 
-The saved bag is the browser's copy of the cart (`ngrx_cart` in `localStorage`, written by `cartPersistenceMetaReducer`). It exists to draw the bag before the API answers; its prices are never sent back, and the API prices the cart again on every read. `OnlineStatus` (`core/state/online-status.ts`) reports the browser's connection to any component that needs it.
+The saved bag is the browser's copy of the cart (`ngrx_cart` in `localStorage`, written by `cartPersistenceMetaReducer`). It also keeps whether the bag is a signed-in customer's. Such a copy is emptied once the API has said that the session is over, so the next person at the browser does not find it; a guest's bag stays. The copy exists to draw the bag before the API answers; its prices are never sent back, and the API prices the cart again on every read. `OnlineStatus` (`core/state/online-status.ts`) reports the browser's connection to any component that needs it.
 
 ## Which build a shopper runs
 

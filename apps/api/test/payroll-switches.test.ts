@@ -141,7 +141,6 @@ describe('payroll follows the Feature switches (owner, 2 Dec 2026)', () => {
 			{ list: async () => PEOPLE } as never,
 			{} as never,
 			{} as never,
-			{} as never,
 			{ forMonth: async () => RULES, usedBy: async () => RULES } as never,
 			{} as never,
 			{} as never,

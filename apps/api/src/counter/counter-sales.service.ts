@@ -13,7 +13,6 @@ import {
 	type CounterSale,
 	type CounterSaleWrite,
 	type Customer,
-	normalisePhone,
 	type Order,
 	type OrderAddress,
 	type OrderLine,
@@ -22,7 +21,6 @@ import {
 	type TaxInvoice,
 } from '@saha-textile/contracts';
 import {
-	buyerPhoneFrom,
 	cashBuyerOf,
 	firstMomentOf,
 	GST_LAW_SET,
@@ -35,6 +33,7 @@ import {
 	type CustomerRepository,
 	type LocationRepository,
 	type OrderPaymentRepository,
+	type PhoneReadingPort,
 	roundMoney,
 	type TransactionContext,
 	type TransactionManagerPort,
@@ -58,6 +57,7 @@ import {
 	CUSTOMER_REPOSITORY,
 	LOCATION_REPOSITORY,
 	ORDER_PAYMENT_REPOSITORY,
+	PHONE_NUMBERS_PORT,
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
 import { stamped } from '../date-rules/date-stamp';
@@ -73,7 +73,7 @@ import { childLines, setLine, type TreeLine } from '../orders/order-tree';
 import { ReturnableAtSale } from '../orders/returnable-at-sale';
 import { saleOnLine } from '../orders/sale-on-line';
 import { CounterPaperService, type SaleLeaf } from './counter-paper.service';
-import { counterSaleKey, isSameSale } from './counter-repeat';
+import { buyerPhoneOf, counterSaleKey, isSameSale } from './counter-repeat';
 import { atLeafPrices } from './leaf-prices';
 
 const refuse = (code: string) => new BadRequestException(accountsRefusal(code));
@@ -219,6 +219,7 @@ export class CounterSalesService {
 		@Inject(LOCATION_REPOSITORY) private readonly locations: Pick<LocationRepository, 'list'>,
 		@Inject(CASH_REPOSITORY) private readonly cashRepo: Pick<CashRepository, 'boxes' | 'openSheet'>,
 		@Inject(TRANSACTION_MANAGER) private readonly tx: TransactionManagerPort,
+		@Inject(PHONE_NUMBERS_PORT) private readonly phones: PhoneReadingPort,
 		/** Brief 26 revision 9 (F3): the counter's methods and machines from Settings › Payment methods. */
 		@Optional()
 		@Inject(PaymentMethodsService)
@@ -322,7 +323,7 @@ export class CounterSalesService {
 		// One after the other: a counter sale inside an exchange runs in the exchange's transaction.
 		const payments = await this.payments.listByOrder(order.id);
 		const invoice = (await this.invoices.listForOrder(order.id))[0] as TaxInvoice;
-		if (!isSameSale(write, order, payments))
+		if (!isSameSale(write, order, payments, this.phones))
 			throw new ConflictException(
 				accountsRefusal('counter_sale_already_made', { number: order.orderNumber, invoice: invoice.number }),
 			);
@@ -441,7 +442,7 @@ export class CounterSalesService {
 					addressLimit === null ? undefined : { limitINR: addressLimit },
 				),
 			);
-		const phone = buyerPhoneFrom(write.buyer.phone, normalisePhone);
+		const phone = buyerPhoneOf(this.phones, write.buyer.phone);
 		// A phone typed at the till is a number or it is refused. One that was not typed here stops no sale and is kept as
 		// it stands: a business's, from its own record, and an exchange's, from the first bill.
 		if (phone.mobileAsTyped && !write.buyer.gstin && !exchangeOf)

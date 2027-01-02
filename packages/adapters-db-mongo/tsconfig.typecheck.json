@@ -2,7 +2,8 @@
 	"extends": "./tsconfig.json",
 	"compilerOptions": {
 		"noEmit": true,
-		"rootDir": "."
+		// The made files and the rules of an import are core's own tests' (`packages/core-domain/test/file-import-*.ts`).
+		"rootDir": "../.."
 	},
 	// The base config excludes `**/*.test.ts` so `build` emits src only. `exclude` wins over
 	// `include`, so without this override the test files listed below were silently skipped

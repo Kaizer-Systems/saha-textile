@@ -648,11 +648,12 @@ export class SecretsScreen {
 		this.filling.set(true);
 		this.fillError.set('');
 		try {
-			await this.api.updateRepository(projectId, next, check);
-			await this.ctx.projects.refetch();
+			await this.api.updateRepository(projectId, next, repo, check);
 		} catch (err) {
 			this.fillError.set((err as Error).message);
 		} finally {
+			// Read again after a refusal too: it may be that somebody else changed the project.
+			await this.ctx.projects.refetch();
 			this.filling.set(false);
 		}
 	}

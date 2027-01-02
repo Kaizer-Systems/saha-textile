@@ -55,7 +55,7 @@ function make() {
 	const c = new RotationController(
 		projects,
 		{ confirm: vi.fn() } as unknown as LockService,
-		{ audit } as unknown as ConsoleStore,
+		{ audit, step: (work: () => unknown) => work() } as unknown as ConsoleStore,
 	);
 	const call = vi.fn(async (_m: string, path: string): Promise<unknown> =>
 		path === '/secrets/places'

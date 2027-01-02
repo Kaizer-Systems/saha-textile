@@ -12,7 +12,6 @@ import {
 	DraftConfirm,
 	DraftsConfirm,
 	IfscQuery,
-	LocationBanksWrite,
 	MatchRuleSave,
 	ReconcilePeriod,
 	ReconcileQuery,
@@ -318,20 +317,5 @@ export class BanksController {
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
 		return this.banks.transfer(body, principal);
-	}
-
-	@PlaceNamed('act', 'params', 'locationId')
-	@Put('location/:locationId')
-	@RequirePermissions('accounts.edit')
-	@ApiOperation({
-		operationId: 'bankLocationLinks',
-		summary: 'The bank accounts used at a location, from its form',
-	})
-	linkLocation(
-		@Param('locationId') locationId: string,
-		@Body(new ZodValidationPipe(LocationBanksWrite)) body: LocationBanksWrite,
-		@Principal() principal?: AuthenticatedPrincipal,
-	) {
-		return this.banks.linkLocation(locationId, body, principal);
 	}
 }

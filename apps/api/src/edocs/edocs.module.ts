@@ -10,6 +10,7 @@ import { type JobLeasePort, LeasedEDocSessions } from '@saha-textile/core-domain
 import { AccountsTemplatesModule } from '../accounts-templates/accounts-templates.module';
 import { APP_CONFIG, type AppConfig } from '../config/app-config';
 import { DateRulesModule } from '../date-rules/date-rules.module';
+import { DocumentsModule } from '../documents/documents.module';
 import { pause } from '../infra/cluster/cluster-config';
 import { CLUSTER_HOLDER, JOB_LEASES } from '../infra/cluster/cluster-tokens';
 import { EDOC_KEY_STORE, EDOC_REPOSITORY } from '../infra/tokens';
@@ -61,7 +62,7 @@ export function edocSessionsFor(
 
 /** E-invoice and e-way bill: five paths, one set of buttons (accounts brief addendum 2). */
 @Module({
-	imports: [AccountsTemplatesModule, DateRulesModule],
+	imports: [AccountsTemplatesModule, DateRulesModule, DocumentsModule],
 	controllers: [EDocsController, EWayBillActionsController],
 	providers: [
 		EDocsService,

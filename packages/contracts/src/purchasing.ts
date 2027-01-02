@@ -5,12 +5,13 @@ import {
 	EnteredINR,
 	hasAtMostTwoDecimals,
 	Id,
+	IsoDate,
 	IsoDateTime,
-	isCalendarDate,
 	LINE_UNITS_MAX,
 	PriceINR,
 	UNIT_PRICE_INR_MAX,
 } from './common';
+import { DetailChange, DetailRow } from './dated-details';
 import { Gstin, GstStateCode, HsnCode, OUTSIDE_INDIA_STATE, Pan, UdyamNumber } from './gst';
 import { ShopOnDocument } from './shop-details';
 
@@ -23,12 +24,7 @@ import { ShopOnDocument } from './shop-details';
  * sold by the metre (P11). Money is rupees with two decimals; the server works it out.
  */
 
-/** A calendar date with no time, `YYYY-MM-DD` (bill dates, due dates, books-closed date). */
-export const IsoDate = z
-	.string()
-	.regex(/^\d{4}-\d{2}-\d{2}$/, { message: 'date_shape' })
-	.refine(isCalendarDate, { message: 'date_shape' });
-export type IsoDate = z.infer<typeof IsoDate>;
+export { IsoDate };
 
 /**
  * A day as a saved record holds it. A day is judged when it is written (`IsoDate`, the date rules), never when it is
@@ -128,6 +124,19 @@ export const SupplierMsme = z.object({
 });
 export type SupplierMsme = z.infer<typeof SupplierMsme>;
 
+/**
+ * What papers print of a business or a supplier, from a day on ("When a detail changes", approved 31 Dec 2026). One
+ * record is both, so both forms write these rows.
+ */
+export const PartyDetails = DetailRow.extend({
+	legalName: z.string(),
+	gstin: z.string().nullable(),
+	pan: z.string().nullable(),
+	stateCode: z.string(),
+	address: SupplierAddress,
+});
+export type PartyDetails = z.infer<typeof PartyDetails>;
+
 export const Supplier = z.object({
 	id: Id,
 	legalName: z.string(),
@@ -169,6 +178,10 @@ export const Supplier = z.object({
 	notes: z.string().nullable(),
 	active: z.boolean(),
 	taxType: PurchaseTaxType,
+	/** Every earlier name, GSTIN and address with the day it held from; absent before the first change. */
+	details: z.array(PartyDetails).optional(),
+	/** Raised by every save of either form: a save over somebody else's newer one is refused. */
+	revision: z.number().int().nonnegative().optional(),
 	createdAt: IsoDateTime,
 	updatedAt: IsoDateTime,
 });
@@ -206,6 +219,10 @@ export const SupplierWrite = z
 		msme: SupplierMsme.nullable().optional(),
 		notes: OptionalText(1000),
 		active: z.boolean().default(true),
+		/** The copy that was edited; asked when a saved supplier is changed. */
+		revision: z.number().int().nonnegative().optional(),
+		/** What kind of change a new name, GSTIN or address is; asked when papers carry the old one. */
+		change: DetailChange.nullable().optional(),
 	})
 	.superRefine((value, ctx) => {
 		if (value.kind !== 'unregistered' && !value.gstin) {
@@ -460,7 +477,8 @@ export const SupplierOnPaper = z.object({
 	address: z.object({ line: z.string(), city: z.string(), pin: z.string() }),
 	phone: z.string().nullable(),
 	email: z.string().nullable(),
-	copied: z.enum(['atIssue', 'atMigration']),
+	/** `beforeChange`: a draft that was left out when the supplier's details changed goes out with the ones from before. */
+	copied: z.enum(['atIssue', 'atMigration', 'beforeChange']),
 });
 export type SupplierOnPaper = z.infer<typeof SupplierOnPaper>;
 
@@ -491,6 +509,8 @@ export const PurchaseOrder = z.object({
 	shopSnapshot: ShopOnDocument.nullable().default(null),
 	/** C-04: the supplier as the order was first sent to them; a re-send and every later print show it. */
 	supplierOnPaper: SupplierOnPaper.nullable().optional(),
+	/** Ticked when the supplier's details changed: the next sending carries the ones of its day. */
+	sendNewDetails: z.boolean().optional(),
 	closedAt: IsoDateTime.nullable(),
 	closedReason: z.string().nullable(),
 	linkedEntryIds: z.array(Id),

@@ -46,6 +46,7 @@ class MemoryCompany implements CompanyRepository {
 const shop = (gstin: string | null): ShopDetailsRepository => ({
 	get: async () => ({ legalName: 'Shop Legal', tradeName: 'Shop', gstin }) as never,
 	save: async () => undefined,
+	nameHome: async () => undefined,
 });
 /** Whether the books are set up. */
 const books = (setUp: boolean) => ({ booksSetUp: async () => setUp, ruleSetEntries: async () => [] }) as never;

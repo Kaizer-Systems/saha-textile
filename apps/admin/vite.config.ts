@@ -96,6 +96,9 @@ export default defineConfig(() => ({
 		setupFiles: ['src/test-setup.ts'],
 		include: ['**/*.spec.ts'],
 		reporters: ['default'],
+		// A worker that holds more is started anew. Without a limit each may take its share of the whole computer's memory (2 Jan
+		// 2027: 6 GB after half a minute), and the Mac once restarted for it.
+		vmMemoryLimit: '1GB',
 		// As in the API's and the database's tests: GitHub's four cores, counting coverage, draw a form of many lists four to
 		// five times slower than a desk computer, and a case of one second here ran out of the usual five there.
 		testTimeout: 15_000,

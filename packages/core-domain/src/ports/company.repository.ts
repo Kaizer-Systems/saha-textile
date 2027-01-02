@@ -8,11 +8,13 @@ import type { TransactionContext } from './transaction-manager.port';
  * Saves are refused with StaleVersionError when someone else saved since the editor read.
  */
 export interface CompanyRepository {
-	getProfile(): Promise<CompanyProfile | null>;
+	/** With a step's context: as that step reads it. */
+	getProfile(context?: TransactionContext): Promise<CompanyProfile | null>;
 	/** Joins the caller's transaction when given: what follows the books' start is moved with it. */
 	saveProfile(profile: CompanyProfile, expectedUpdatedAt: string | null, context?: TransactionContext): Promise<void>;
 	listRegistrations(): Promise<GstRegistration[]>;
-	getRegistration(id: string): Promise<GstRegistration | null>;
+	/** With a step's context: as that step reads it. */
+	getRegistration(id: string, context?: TransactionContext): Promise<GstRegistration | null>;
 	findRegistrationByGstin(gstin: string): Promise<GstRegistration | null>;
 	saveRegistration(
 		registration: GstRegistration,

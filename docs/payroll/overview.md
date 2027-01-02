@@ -3,7 +3,7 @@ title: Payroll and attendance
 description: The payroll area end to end - who does what, the month's cycle from the first mark in to the paid payslip and the filed return, the menu, and where each part is built.
 status: implemented
 audience: [beginner, backend, frontend, operator]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 search_keywords: payroll attendance overview employees salary month cycle lock prepare approve post pay payslip statutory returns permissions roles staff accountant store manager menu collections timed job payroll-drafts audit trail worklist
 source_of_truth:
     - packages/contracts/src/payroll.ts
@@ -176,11 +176,15 @@ Changes are written to the audit trail with who, when and why:
 | -------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
 | `payroll.employee.view_full`                                                     | Aadhaar or bank numbers were shown whole                            |
 | `payroll.employee.login`                                                         | An employee's login is linked, changed or unlinked                  |
+| `payroll.employee.pay`                                                           | A head or the yearly CTC is changed on the employee form            |
+| `payroll.employee.details`                                                       | Any other field of the employee form is changed                     |
 | `payroll.salary.revise`                                                          | A pay revision is accepted                                          |
 | `payroll.payslip.edit`                                                           | A payslip is edited on a draft                                      |
 | `payroll.run.posting_undone`                                                     | A posted run's posting is undone                                    |
 | `payroll.rules.add`                                                              | A rules version is saved, or added by a release                     |
 | `payroll.rules.pf_ceiling`, `.pf_ceiling_to_check`                               | A release puts a version's PF ceiling right, or names one to check  |
+| `payroll.wage_notice.save`                                                       | A State's minimum-wage notice is saved                              |
+| `payroll.statutory.filed`                                                        | A statutory return is marked filed                                  |
 | `payroll.structure.add`, `.change`                                               | A salary structure is added or changed                              |
 | `payroll.opening_pay.saved`                                                      | Pay from before the books start is saved for a person               |
 | `payroll.opening_leave.accept`                                                   | Opening leave above a type's cap is accepted on the worklist        |

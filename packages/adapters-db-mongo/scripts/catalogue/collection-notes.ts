@@ -36,6 +36,9 @@ export const COLLECTION_NOTES: Readonly<Record<string, string>> = {
 	blogPosts: 'Blog posts per language, with cover, categories, tags, publish date and Go Live state.',
 	blogTags: 'Blog tags, per language, with their own live or draft status.',
 	booksImports: 'One import of books from another accounts program.',
+	fileImports:
+		'One file brought in, and how far that is. Its rows wait in a collection of their own until it is over.',
+	fileImportRows: 'One row with something marked in it, of a file that counts, with the answer somebody gave it.',
 	builderPages: 'One page the builder controls, with its schedule, settings and pending change.',
 	bundlePriceMethods: 'One way of pricing a bundle, with its inputs, rules and version.',
 	carts: 'Current guest or user cart and line scaffold.',
@@ -77,7 +80,8 @@ export const COLLECTION_NOTES: Readonly<Record<string, string>> = {
 	debitNotes: 'One debit note issued, with its GSTIN and number.',
 	deliveryListColumns: 'The columns chosen for the delivery list.',
 	documentFormats: 'One printable layout for a kind of document, with its paper, blocks and version.',
-	documentIssuers: 'One issued document’s seller details, kept from its first print and never changed.',
+	documentIssuers:
+		'One issued document’s seller details, kept from its first print and never changed, and how many corrected slips put it right before.',
 	documentLocks: 'One lock showing a person is editing an accounts document.',
 	documentSignatures: 'One saved signature placed on printed documents.',
 	edocCalls: 'One call made to the e-invoice or e-way bill service, with its time and GSTIN.',

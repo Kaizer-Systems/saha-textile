@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
+import { LibphonenumberPhoneCodes } from '@saha-textile/adapters-geo';
 import {
 	AdminInviteModel,
 	AdminUserExtraPermissionModel,
@@ -661,6 +662,7 @@ describe.runIf(hasMongoEnv())('Users and Roles: a change made twice at once happ
 				{} as never,
 				{} as never,
 				{} as never,
+				new LibphonenumberPhoneCodes(),
 			);
 		const state = (await new MongoAdminUserAuthRepository().findAuthStateById(target)) as AdminUserAuthState;
 
@@ -693,6 +695,7 @@ describe.runIf(hasMongoEnv())('Users and Roles: a change made twice at once happ
 				{} as never,
 				{} as never,
 				{} as never,
+				new LibphonenumberPhoneCodes(),
 			);
 		const identifier = `${fresh('reset')}@example.test`;
 

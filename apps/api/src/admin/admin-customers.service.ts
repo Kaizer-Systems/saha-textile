@@ -28,10 +28,12 @@ import {
 	DuplicateIdentifierError,
 	finishedSigningUp,
 	type OrderRepository,
+	type PhoneReadingPort,
 	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
 import { customerChanges, customerLine } from '../addresses/address-book.service';
+import { phoneToSave } from '../auth/account-phone';
 import { ActivationLinks } from '../auth/activation-links';
 import { codedRefusal, refuseOlderCopy } from '../common/coded-refusal';
 import { addingOnce } from '../common/once/adding-once';
@@ -39,7 +41,13 @@ import { MarketingConsentService } from '../consent/marketing-consent.service';
 import { domainRefusal } from '../auth/domain-refusal';
 import { CountryOffer } from '../countries/country-offer';
 import { NO_SETTINGS_LOG, SettingsLog, type SettingsSteps } from '../infra/settings-log';
-import { ADMIN_ORDER_REPOSITORY, CUSTOMER_REPOSITORY, ORDER_REPOSITORY, TRANSACTION_MANAGER } from '../infra/tokens';
+import {
+	ADMIN_ORDER_REPOSITORY,
+	CUSTOMER_REPOSITORY,
+	ORDER_REPOSITORY,
+	PHONE_NUMBERS_PORT,
+	TRANSACTION_MANAGER,
+} from '../infra/tokens';
 
 /** The addresses typed with a new customer, after the address book's checks, and who typed them. */
 export interface TypedAddresses {
@@ -54,6 +62,7 @@ export class AdminCustomersService {
 		@Inject(ActivationLinks) private readonly links: Pick<ActivationLinks, 'end' | 'make' | 'send'>,
 		@Inject(ORDER_REPOSITORY) private readonly orders: OrderRepository,
 		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
+		@Inject(PHONE_NUMBERS_PORT) private readonly phones: PhoneReadingPort,
 		/** Copy check 9: a renamed customer's orders are found by the new name too. */
 		@Optional()
 		@Inject(ADMIN_ORDER_REPOSITORY)
@@ -117,9 +126,9 @@ export class AdminCustomersService {
 	 */
 	async create(body: CreateCustomerRequest, typed: TypedAddresses | null = null): Promise<Customer> {
 		const email = this.normalizeEmail(body.email);
-		const phone = body.phone.trim();
+		const phone = body.phone.trim() ? phoneToSave(this.phones, body.phone, 'phone') : null;
 		this.assertActivationDestinations(body.activationChannels, email, phone);
-		await this.countries?.refuseMobile(phone, 'phone');
+		if (phone) await this.countries?.refuseMobile(phone, 'phone');
 
 		const existing = await this.customers.findByEmail(email);
 		if (existing)
@@ -131,7 +140,7 @@ export class AdminCustomersService {
 			id: `cus_${randomUUID()}`,
 			email,
 			emailVerified: false,
-			phone: phone || null,
+			phone,
 			phoneVerified: false,
 			displayName: body.displayName.trim(),
 			// Always waiting for activation (consent brief, 23 Dec 2026): the customer gives the terms and offers answers

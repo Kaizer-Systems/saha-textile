@@ -115,6 +115,7 @@ const NOT_A_PLACE: Readonly<Record<string, readonly string[]>> = {
 		'BrandSettingsWrite.faviconAssetId',
 		'BrandSettingsWrite.shareImageAssetId',
 		'ShopEventCreate.popupAssetIds',
+		'BusinessWrite.setOff.mediaId',
 		'SetOffSettingWrite.mediaId',
 		'SetOffWrite.basis.mediaId',
 		'ManualPaymentWrite.proofMediaId',

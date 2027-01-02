@@ -4,7 +4,7 @@ wide: true
 description: How back-office users are invited, enabled and given roles, how a role's permission codes are chosen and resolved, and how Settings › Audit trail reads what every user changed.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 source_of_truth:
     - apps/admin/src/app/features/user
     - apps/admin/src/app/features/role
@@ -275,7 +275,7 @@ The answer leaves out the hashed IP address and user agent. Entries live in `aud
 ## Limitations
 
 - The three plain lists on the order page (what is wrong and what happens on a stock-out note, "goes from" in Assign location) are not theme dropdowns. They sit inside scrolling tables, where a theme dropdown's list is cut off; the library's overlay mode needs the CDK overlay style sheet, which the admin does not load, and would open behind a pop-up.
-- A whole-company page opened by its address by a person without every location is refused by the server (`403 location_out_of_scope` with `every: 1`), and the page shows the refusal's words; only the menu entry is hidden. The admin search still lists such pages by permission.
+- A whole-company page opened by its address by a person without every location is refused by the server (`403 location_out_of_scope` with `every: 1`), and the page shows the refusal's words; only its menu entry and its line in the admin search are hidden.
 - Product, customer, blog post and event pages have no read-only view: each opens only with its Edit permission. Someone who holds Add products without Edit products can make a product and is refused when the form saves the rest onto it.
 - The Held card on a customer's or a business account's page links each order the held money was used on, also when that order is at a location the reader may not see; the link then leads to "not found".
 - The named order settings (which payment methods the admin checkout offers, open orders and their reminder, payment link days) have server routes and no admin page.

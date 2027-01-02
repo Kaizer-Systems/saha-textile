@@ -8,6 +8,7 @@ import { CompanyGateway } from '@core/company/company.gateway';
 import { limitSaid } from '@core/company/limit-said';
 import { dayRules } from '@core/date-rules/day-rules.testing';
 import { LocationsGateway } from '@core/locations/locations.gateway';
+import { StockGateway } from '@core/purchasing/stock.gateway';
 
 import { CompanyProfileSettings } from './company-profile';
 import { FeatureSwitchesSettings } from './feature-switches';
@@ -46,6 +47,7 @@ describe.each(['en', 'bn'] as const)('a refused save of the company’s settings
 	const setup = {
 		gateways: [
 			[CompanyGateway, answers],
+			[StockGateway, { shopDetails: () => of({ gstin: null, registrationId: null }) }],
 			[AccountsTemplatesGateway, {}],
 			[LocationsGateway, {}],
 		] as [never, never][],

@@ -357,6 +357,18 @@ describe('AddCustomerModal', () => {
 		expect(page.form.value.name).toBe('');
 	});
 
+	it('takes a phone with spaces, or with a code of its own', () => {
+		const { page, gateway } = create();
+		for (const [phone, sent] of [
+			['98300 12345', '+919830012345'],
+			['+44 7700 900123', '+447700900123'],
+		]) {
+			page.form.patchValue({ ...valid, country_code: '91', phone });
+			page.submit();
+			expect(gateway.create.mock.lastCall).toMatchObject([{ phone: sent }]);
+		}
+	});
+
 	it('falls back for an unknown dial code and blank text', () => {
 		const { page, gateway } = create();
 		page.form.patchValue({ ...valid, country_code: '0000', channelEmail: false, channelSms: true });

@@ -12,6 +12,7 @@ import {
 	eWayBillProblems,
 	eWayBillValidUntil,
 	fromGovDateTime,
+	irnCancelOpenSince,
 	irnCancelOpenUntil,
 	readSignedEInvoiceFile,
 	uqcFor,
@@ -106,6 +107,7 @@ describe('government dates and windows', () => {
 	it('gives over-dimension cargo a day per 20 km, and opens cancelling for 24 hours', () => {
 		expect(eWayBillValidUntil('2026-11-22T05:00:00Z', 40, true)).toBe('2026-11-24T18:29:59.000Z');
 		expect(irnCancelOpenUntil('2026-11-22T05:00:00.000Z')).toBe('2026-11-23T05:00:00.000Z');
+		expect(irnCancelOpenSince('2026-11-23T05:00:00.000Z')).toBe('2026-11-22T05:00:00.000Z');
 		expect(eWayBillCancelOpenUntil('2026-11-22T05:00:00.000Z')).toBe('2026-11-23T05:00:00.000Z');
 		expect(uqcFor('  Bale ')).toBe('OTH');
 	});

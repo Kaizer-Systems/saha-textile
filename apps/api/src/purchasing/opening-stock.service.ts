@@ -4,11 +4,13 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { OpeningStockCheckResult, OpeningStockRow } from '@saha-textile/contracts';
 import {
 	type InventoryCostLayerRepository,
+	type OpeningStockItem,
 	type OpeningStockRecord,
 	type OpeningStockRepository,
 	type ProductRepository,
 	type StockMovementPort,
 	StockMovementRefusedError,
+	type StockItemFacts,
 	type StockReadRepository,
 	type TransactionContext,
 	booksEve,
@@ -33,6 +35,13 @@ import { DocumentNumbersService } from '../orders-setup/document-numbers.service
 import { OpeningStockDays } from './opening-stock-days';
 import { PurchasingSupport, refuse } from './purchasing-support';
 import { StockWriter } from './stock-writer';
+
+/** What a load's paper says of an item, in English or else the first language its title has; without one, its SKU. */
+export const openingItemOf = ({ sku, title, optionsLabel, soldBy }: StockItemFacts): OpeningStockItem => ({
+	title: title['en'] ?? Object.values(title)[0] ?? sku,
+	optionsLabel,
+	soldBy,
+});
 
 /**
  * Opening stock (o01): the one-time load of what is already in the shop, with its cost, so value
@@ -216,6 +225,7 @@ export class OpeningStockService {
 						receivedOn: row.receivedOn,
 						layerId,
 						note: row.note,
+						item: openingItemOf(fact),
 					});
 					kinds.push({ units, soldBy: fact.soldBy });
 				}

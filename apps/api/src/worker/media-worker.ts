@@ -12,6 +12,9 @@ import {
 	MongoCurrencyRepository,
 	MongoTransactionManager,
 	MongoCustomerRepository,
+	MongoDatabaseRoom,
+	MongoFileImportRepository,
+	MongoFileImportRowRepository,
 	MongoLanguageRepository,
 	MongoMarketingConsentRepository,
 	MongoMediaAssetRepository,
@@ -120,11 +123,18 @@ import { warmPage } from '../page-builder/page-warm';
 
 import { composeAttributeFollow } from './attribute-follow';
 import { composeBundleStockSync } from './bundle-stock-sync';
+import { fileImportRound } from './file-import-round';
 import { leaseScheduledHandlers } from './leased-schedules';
 import { lostDocument } from './lost-document';
 import { photosThatFit } from './room-for-photos';
 import { stockAlertRunWords } from './stock-alert-run';
-import { SAFETY_NET, SAFETY_NET_EVERY_MS } from './timed-jobs';
+import {
+	FILE_IMPORTS,
+	FILE_IMPORTS_EVERY_MS,
+	FILE_IMPORTS_LEASE_MS,
+	SAFETY_NET,
+	SAFETY_NET_EVERY_MS,
+} from './timed-jobs';
 import { composeWebsiteStockSync } from './website-stock-sync';
 
 /** Batch size for the 15-minute stale sweep: bounded work per tick, never one giant job. */
@@ -691,6 +701,29 @@ export const composeMediaWorker = async (config: AppConfig) => {
 	await queue.registerSchedules({ speed: config.cluster.jobSpeed });
 	const memory = containerMemory();
 	const media = photosThatFit(handlers, assets, storage, memory);
+	// Files that are brought in, of any size: a batch after the other, beside the photos as it fits.
+	const bringIn = fileImportRound(
+		{
+			imports: new MongoFileImportRepository(),
+			rows: new MongoFileImportRowRepository(),
+			files: storage,
+			transactions,
+			database: new MongoDatabaseRoom(),
+			// Each kind of file brings how its rows are read, matched and written.
+			works: [],
+			onFault: (error, file) => logger.warn(`File ${file.id}, at row ${file.at.row}: ${String(error)}`),
+		},
+		media.beside,
+	);
+	scheduled.register(
+		defineJob({
+			name: FILE_IMPORTS,
+			every: FILE_IMPORTS_EVERY_MS,
+			leaseMs: FILE_IMPORTS_LEASE_MS,
+			record: 'work-only',
+			run: ({ signal }) => bringIn(signal),
+		}),
+	);
 	const worker = startMediaWorker({
 		connection: config.redis,
 		handlers: media.handlers,

@@ -277,9 +277,13 @@ export interface CustomerAuthRepository {
 	 *
 	 * Both are login credentials under `DEC-SIGNUP-VERIFICATION`, and both are verified before
 	 * an account exists — so either identifies its owner exactly as well as the other. The
-	 * caller passes what the person typed; the shape of the value decides which column is read.
+	 * shape of the value decides which column is read.
+	 *
+	 * A phone is passed as it was read (`PhoneReadingPort`), and `typed` as the person typed it, for an account saved
+	 * before numbers were read. With both there, the account of `identifier` is the one. It is one look-up whichever of
+	 * them exists, so its time says nothing.
 	 */
-	findAuthStateByIdentifier(identifier: string): Promise<CustomerAuthState | null>;
+	findAuthStateByIdentifier(identifier: string, typed?: string): Promise<CustomerAuthState | null>;
 	setPasswordHash(customerId: string, passwordHash: string): Promise<void>;
 	/**
 	 * Marks the account's email as proved, only while the account still holds exactly the address that

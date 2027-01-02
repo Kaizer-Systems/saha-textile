@@ -134,10 +134,21 @@ function fromRaw(r: RawRow): DeviceRow {
 /** The default quiet hours (D2.8): 23:00 to 07:00 in Kolkata, the business's own time. */
 export const DEFAULT_QUIET: QuietHours = { from: '23:00', to: '07:00', timeZone: 'Asia/Kolkata' };
 
+/** Makes the tables, and brings ones from an older console up to date. */
+function make(db: DatabaseSync): void {
+	db.exec(TABLES);
+	// A table made before the passkey's address was kept, or before accounts, gains the column.
+	const columns = db.prepare('PRAGMA table_info(devices)').all() as { name: string }[];
+	for (const added of ['rp_id', 'account_id'])
+		if (!columns.some((c) => c.name === added)) db.exec(`ALTER TABLE devices ADD COLUMN ${added} TEXT`);
+	// The devices from before accounts are the first account's, whose PIN was the console's (console-store.ts).
+	db.exec(
+		'UPDATE devices SET account_id = (SELECT id FROM accounts ORDER BY created_at, rowid LIMIT 1) WHERE account_id IS NULL',
+	);
+}
+
 @Injectable()
 export class DevicesStore implements OnModuleInit {
-	private ready: DatabaseSync | null = null;
-
 	constructor(private readonly store: ConsoleStore) {}
 
 	/**
@@ -149,20 +160,7 @@ export class DevicesStore implements OnModuleInit {
 	}
 
 	private db(): DatabaseSync {
-		const db = this.store.db();
-		if (this.ready !== db) {
-			db.exec(TABLES);
-			// A table made before the passkey's address was kept, or before accounts, gains the column.
-			const columns = db.prepare('PRAGMA table_info(devices)').all() as { name: string }[];
-			for (const added of ['rp_id', 'account_id'])
-				if (!columns.some((c) => c.name === added)) db.exec(`ALTER TABLE devices ADD COLUMN ${added} TEXT`);
-			// The devices from before accounts are the first account's, whose PIN was the console's (console-store.ts).
-			db.exec(
-				'UPDATE devices SET account_id = (SELECT id FROM accounts ORDER BY created_at, rowid LIMIT 1) WHERE account_id IS NULL',
-			);
-			this.ready = db;
-		}
-		return db;
+		return this.store.tables('devices', make);
 	}
 
 	all(): DeviceRow[] {
@@ -213,8 +211,11 @@ export class DevicesStore implements OnModuleInit {
 	}
 
 	remove(id: string): void {
-		this.db().prepare('DELETE FROM devices WHERE id = ?').run(id);
-		noteRemoved(this.db(), id);
+		const db = this.db();
+		this.store.step(() => {
+			db.prepare('DELETE FROM devices WHERE id = ?').run(id);
+			noteRemoved(db, id);
+		});
 	}
 
 	/** Marks a device used: when, and what it did (null for a plain sign-in). */

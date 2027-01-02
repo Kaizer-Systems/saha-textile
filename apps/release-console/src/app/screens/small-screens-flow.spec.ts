@@ -69,6 +69,7 @@ describe('the SSH sign-in list', () => {
 		expect(c.draft()).toEqual(['a@b.test', 'new@b.test']);
 		await c.save();
 		expect(c.message()).toBe('Saved; Access updated on ssh.example.test.');
+		expect(setSshEmails).toHaveBeenCalledWith('proj_1', expect.objectContaining({ was: ['a@b.test'] }));
 		setSshEmails.mockResolvedValueOnce({ hosts: [] });
 		await c.save();
 		expect(c.message()).toBe('Saved; no server has SSH yet.');

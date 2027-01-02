@@ -7,8 +7,6 @@
 				"MongoCommissionRepository.findRuleSet",
 				"MongoCompanyRepository.findRegistrationByGstin",
 				"MongoCompanyRepository.getFeatures",
-				"MongoCompanyRepository.getProfile",
-				"MongoCompanyRepository.getRegistration",
 				"MongoCompanyRepository.listRegistrations",
 				"MongoCurrencyRepository.findByCode",
 				"MongoDateRulesRepository.get",
@@ -52,18 +50,6 @@
 			"reason": "The balances brought in have their turn first (BROUGHT_IN_TURN)."
 		},
 		{
-			"store": "MongoBusinessRepository.findById",
-			"in": [
-				"AccountHoldService.creditInTurn",
-				"AccountHoldService.invoiced",
-				"AdminCartService.buyerZone",
-				"BusinessesService.get",
-				"InvoicesService.creditOf",
-				"OpenOrdersService.accountFor"
-			],
-			"reason": "The customer's terms (limit, days, price zone) as they stand; what the account owes is read in the step, after its turn."
-		},
-		{
 			"store": "MongoCashMoveRepository.list",
 			"in": ["CashService.takeFromBox"],
 			"reason": "The box has its turn first, so a second payment out of it waits."
@@ -81,16 +67,6 @@
 		{
 			"store": "MongoCompanyRepository.saveFeatures",
 			"in": ["CompanyService.saveFeatures"],
-			"reason": "Read only after the save is refused, for the words of the refusal: who saved last, and when."
-		},
-		{
-			"store": "MongoCompanyRepository.saveProfile",
-			"in": ["CompanyService.saveProfileWithLine", "CompanyService.setBooksStart"],
-			"reason": "Read only after the save is refused, for the words of the refusal: who saved last, and when."
-		},
-		{
-			"store": "MongoCompanyRepository.saveRegistration",
-			"in": ["CompanyService.saveRegistration", "GstOpeningService.record"],
 			"reason": "Read only after the save is refused, for the words of the refusal: who saved last, and when."
 		},
 		{

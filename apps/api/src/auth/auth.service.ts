@@ -39,12 +39,14 @@ import type {
 	PendingAccountMessage,
 	PendingAccountMessageKind,
 	PendingAccountMessageRepository,
+	PhoneReadingPort,
 	TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
 import { purposeKeys, seal, unseal } from '../common/sealing';
 import { APP_CONFIG, type AppConfig } from '../config/app-config';
 import { accountLink, type AccountPage } from './account-links';
+import { phoneToSave } from './account-phone';
 import { TokenHasher } from './token-hasher';
 import {
 	AUDIT_LOG_REPOSITORY,
@@ -60,6 +62,7 @@ import {
 	OTP_CHALLENGE_REPOSITORY,
 	PASSWORD_RESET_TOKEN_REPOSITORY,
 	PENDING_ACCOUNT_MESSAGE_REPOSITORY,
+	PHONE_NUMBERS_PORT,
 	TRANSACTION_MANAGER,
 } from '../infra/tokens';
 import { domainRefusal } from './domain-refusal';
@@ -102,7 +105,7 @@ export interface RateLimitScopes {
 
 /** What one code is counted against before it is sent (`AuthService.reserveCodeSend`). */
 export interface CodeSendRequest {
-	/** The address or number the code goes to, as typed: it is counted under one name however it is written. */
+	/** The address or number the code goes to, as typed: it is counted under one name however it is written (`countedName`). */
 	destination: string;
 	ip: string;
 	/** The signed-in account that asks, which then has a budget of its own as well. */
@@ -149,6 +152,7 @@ export class AuthService {
 		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
 		/** Ended by a password reset, in its step. Sessions live in the database only: no copy keeps one of its own. */
 		@Inject(AUTH_SESSION_REPOSITORY) private readonly sessions: AuthSessionRepository,
+		@Inject(PHONE_NUMBERS_PORT) private readonly phones: PhoneReadingPort,
 		/** Refused proofs of a signed-in shopper (optional for setups that keep no audit log). */
 		@Optional() @Inject(AUDIT_LOG_REPOSITORY) private readonly audit: AuditLogRepository | null = null,
 	) {}
@@ -156,6 +160,26 @@ export class AuthService {
 	/** Emails match case-insensitively; storing the normalized form keeps lookups exact. */
 	normalizeEmail(email: string): string {
 		return email.trim().toLowerCase();
+	}
+
+	/** The phone of an account, read from what was typed; refused at the box it was typed in when it can't be read. */
+	phoneToSave(typed: string, path: string): string {
+		return phoneToSave(this.phones, typed, path);
+	}
+
+	/**
+	 * The one name a customer's address or number goes by, however it was typed: an email in small letters, a phone as
+	 * the number read from it. Codes are kept, sent and tried under it, accounts are looked for by it, and it is what the
+	 * limits count (`countedName`), so writing a phone in another way gives nobody more tries, codes or links. A text
+	 * that can't be read as a number stays as it was typed and takes the same steps: the answer never says which it was.
+	 */
+	private nameOf(typed: string): string {
+		return typed.includes('@') ? this.normalizeEmail(typed) : (this.phones.numberOf(typed) ?? typed.trim());
+	}
+
+	/** What a limit counts for an address or number that no account was found for, or that may have none. */
+	countedName(typed: string): string {
+		return codeDestinationKey(this.nameOf(typed));
 	}
 
 	private tokenHasher?: TokenHasher;
@@ -297,7 +321,7 @@ export class AuthService {
 			{
 				scope: 'identifier',
 				rule: identifier,
-				key: this.rateLimitKey('identifier', 'otp_request', codeDestinationKey(input.destination)),
+				key: this.rateLimitKey('identifier', 'otp_request', this.countedName(input.destination)),
 			},
 		];
 		if (input.accountId)
@@ -411,7 +435,11 @@ export class AuthService {
 		return providerAsked ? 'refused' : 'notTried';
 	}
 
-	/** Makes `code` the one open code of an address and purpose, asked for at `askedAt`. Only its keyed hash is kept. */
+	/**
+	 * Makes `code` the one open code of an address and purpose, asked for at `askedAt`. Only its keyed hash is kept, and it
+	 * is kept under the address's one name (`nameOf`), where a try of it looks. The message itself goes to the address as
+	 * the caller has it.
+	 */
 	private async keepCode(
 		input: { identifier: string; purpose: OtpPurpose; channel: OtpChannel; userId?: string | null },
 		code: string,
@@ -420,7 +448,7 @@ export class AuthService {
 		const nowMs = Date.now();
 		await this.otps.upsertActive({
 			id: `otp_${randomUUID()}`,
-			identifier: this.hash(input.identifier),
+			identifier: this.hash(this.nameOf(input.identifier)),
 			purpose: input.purpose,
 			channel: input.channel,
 			codeHash: this.hash(code),
@@ -476,7 +504,7 @@ export class AuthService {
 		code: string;
 		ip: string;
 	}): Promise<{ userId: string | null } | null> {
-		const counted = codeDestinationKey(input.identifier);
+		const counted = this.countedName(input.identifier);
 		const reserved = await this.reserveRateLimitAttempt('otp_verify', counted);
 		const result = reserved ? await this.verifyOtp(input) : null;
 		if (!result) {
@@ -497,7 +525,8 @@ export class AuthService {
 		purpose: OtpPurpose;
 		code: string;
 	}): Promise<{ userId: string | null } | null> {
-		const challenge = await this.findByHash(input.identifier, (hash) => this.otps.findActive(hash, input.purpose));
+		const name = this.nameOf(input.identifier);
+		const challenge = await this.findByHash(name, (hash) => this.otps.findActive(hash, input.purpose));
 		if (!challenge || challenge.attempts >= challenge.maxAttempts) return null;
 
 		const attempts = await this.otps.incrementAttempts(challenge.id);
@@ -616,13 +645,15 @@ export class AuthService {
 	/** Looks the account up, then sends; null when there is nothing to send. */
 	private async sendAsked(message: PendingAccountMessage, identifier: string): Promise<NotificationResult | null> {
 		if (message.kind === 'signin_code') {
-			const user = await this.customerAuth.findAuthStateByIdentifier(identifier.trim());
-			return user?.status === 'active' ? this.sendSignInCode(message, identifier, user.id) : null;
+			const user = await this.findCustomerByIdentifier(identifier);
+			if (user?.status !== 'active') return null;
+			const sentTo = await this.signInCodeGoesTo(identifier, user.id);
+			return sentTo ? this.sendSignInCode(message, sentTo, user.id) : null;
 		}
 		const admin = message.kind === 'admin_password_reset';
 		const user = admin
 			? await this.adminAuth.findAuthStateByIdentifier(identifier.trim().toLowerCase())
-			: await this.customerAuth.findAuthStateByIdentifier(identifier.trim());
+			: await this.findCustomerByIdentifier(identifier);
 		// The link travels by email. An account without a recorded address has no recovery channel, and inventing one is
 		// not something an unauthenticated request may do.
 		if (user?.status !== 'active' || !user.email) return null;
@@ -633,6 +664,17 @@ export class AuthService {
 		});
 	}
 
+	/**
+	 * Where a sign-in code goes: the email that was typed, or the mobile as the account holds it, which is the one its
+	 * owner proved (an account saved before numbers were read may hold it as it was typed then). Null when the account
+	 * moved to another number since it was found.
+	 */
+	private async signInCodeGoesTo(typed: string, userId: string): Promise<string | null> {
+		if (codeChannelOf(typed) === 'email') return typed;
+		const { phone } = await this.publicCustomer(userId);
+		return phone && this.nameOf(phone) === this.nameOf(typed) ? phone : null;
+	}
+
 	private async sendSignInCode(
 		message: PendingAccountMessage,
 		identifier: string,
@@ -641,7 +683,7 @@ export class AuthService {
 		const digits = BigInt(`0x${this.messageSecrets(message.id)[0].slice(0, 16)}`) % 1_000_000n;
 		const code = this.config.otp.localFixedCode ?? String(digits).padStart(6, '0');
 		const input = { identifier, purpose: 'login', channel: codeChannelOf(identifier), userId } as const;
-		const open = await this.findByHash(identifier, (hash) => this.otps.findActive(hash, 'login'));
+		const open = await this.findByHash(this.nameOf(identifier), (hash) => this.otps.findActive(hash, 'login'));
 		if (message.preparedAt) {
 			// A copy got as far as sending: the code still counts unless it was used, or a newer one replaced it.
 			if (!open || !this.hashMatches(code, open.codeHash)) return null;
@@ -955,12 +997,16 @@ export class AuthService {
 	 * Both are login credentials under `DEC-SIGNUP-VERIFICATION`, so the storefront login paths
 	 * take whatever the person typed rather than insisting on an address.
 	 *
+	 * A phone is looked for as the number read from it and, in the same look-up, as it was typed: an account saved
+	 * before numbers were read may hold the text. That account is found and left as it is; when another account holds
+	 * the number itself, that one is opened.
+	 *
 	 * Named for its population rather than sharing `findAuthUserByIdentifier` with the operator
 	 * lookup below. One name serving two populations is precisely the ambiguity
 	 * `DEC-ACCOUNT-SEPARATION` existed to remove, and the two return different shapes.
 	 */
 	findCustomerByIdentifier(identifier: string): Promise<CustomerAuthState | null> {
-		return this.customerAuth.findAuthStateByIdentifier(identifier.trim());
+		return this.customerAuth.findAuthStateByIdentifier(this.nameOf(identifier), identifier.trim());
 	}
 
 	/** Resolves an OPERATOR by email, staff ID or an older username. */

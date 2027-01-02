@@ -40,12 +40,14 @@ source_of_truth:
     - apps/api/src/date-rules
     - apps/api/src/delivery-bills
     - apps/api/src/delivery-reports
+    - apps/api/src/details
     - apps/api/src/disputes
     - apps/api/src/documents
     - apps/api/src/edocs
     - apps/api/src/events
     - apps/api/src/expense-bills
     - apps/api/src/exports
+    - apps/api/src/file-imports
     - apps/api/src/fx
     - apps/api/src/geo
     - apps/api/src/gift-cards
@@ -89,7 +91,7 @@ source_of_truth:
 
 # API route inventory
 
-This page lists every route the API exposes: 1396 routes in 57 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
+This page lists every route the API exposes: 1409 routes in 58 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
 
 The tables are generated from the controllers in `apps/api/src`: each route's method and path come from its `@Controller` and method decorators, its access from `@Public()`, `@Audience()`, `@RequirePermissions()`, `@RequireRoles()` and `@ResolvePermissions()`, and its purpose from the `@ApiOperation` summary. Every route comes from a controller; none is registered another way.
 
@@ -700,8 +702,8 @@ The guard on most builder routes asks for `theme_option.index`; a few ask for `t
 | `GET`  | `/admin/locations`               | `setting.index` or `accounts.index` or `payroll.index` or `cash.settings` | Locations with their kinds, GSTIN and people (staff see only theirs)                                                |
 | `GET`  | `/admin/locations/:id/page`      | `setting.index`                                                           | A location's page: its figures, people, open orders and transfers                                                   |
 | `GET`  | `/admin/locations/:id/stock`     | `setting.index`                                                           | The items held at a location, with their cost                                                                       |
-| `POST` | `/admin/locations`               | `location.edit`                                                           | Add a warehouse, store or office                                                                                    |
-| `PUT`  | `/admin/locations/:id`           | `location.edit`                                                           | Save a location over the copy read                                                                                  |
+| `POST` | `/admin/locations`               | `location.edit`                                                           | Add a warehouse, store or office, with the bank accounts ticked                                                     |
+| `PUT`  | `/admin/locations/:id`           | `location.edit`                                                           | Save a location over the copy read, with the bank accounts turned                                                   |
 | `POST` | `/admin/locations/:id/active`    | `location.edit`                                                           | Switch a location off or on (never deleted once used)                                                               |
 | `GET`  | `/admin/locations/users/:userId` | `setting.index`                                                           | Where an admin user works                                                                                           |
 | `PUT`  | `/admin/locations/users/:userId` | `location.edit`                                                           | Set where an admin user works and where they can only look, their home, and "every location" (grant rules; audited) |
@@ -883,7 +885,7 @@ The bell's two routes need only an admin session: each operator reads and clears
 | `GET`    | `/admin/settings/inventory`                                | `setting.index` or `purchase.index` or `purchase_order.index` or `supplier.index`                                                                                    | Purchases and stock settings                                                                          |
 | `POST`   | `/admin/settings/inventory`                                | `setting.edit`                                                                                                                                                       | Save; every change is audited                                                                         |
 | `GET`    | `/admin/settings/shop-details`                             | `setting.index` or `supplier.index` or `business.index`                                                                                                              | The shop's name, GSTIN and address on documents                                                       |
-| `GET`    | `/admin/settings/shop-details/impact`                      | `shop_details.edit`                                                                                                                                                  | What a new GSTIN changes: State and suppliers                                                         |
+| `GET`    | `/admin/settings/shop-details/impact`                      | `company.edit`                                                                                                                                                       | What a new GSTIN changes: State and suppliers                                                         |
 | `PUT`    | `/admin/settings/shop-details`                             | `setting.index`                                                                                                                                                      | Save; every change is audited with old and new values                                                 |
 | `GET`    | `/admin/suppliers`                                         | `supplier.index`                                                                                                                                                     | Suppliers with what is owed, filters All / Owed money / Inactive                                      |
 | `GET`    | `/admin/suppliers/:id/pay-by-law`                          | `supplier.index` or `purchase.index` or `accounts.index`                                                                                                             | The last day the law gives to pay each unpaid bill of a micro or small supplier                       |
@@ -1013,8 +1015,8 @@ Coupons, price zones, order settings, business accounts, and the opening balance
 | `GET`    | `/admin/businesses`                                         | `business.index`                                    | Businesses with roles, zone, both balances and standing                                                                                               |
 | `GET`    | `/admin/businesses/buyers`                                  | `order.create`                                      | Businesses that buy from us, by name, phone or GSTIN, or the names of saved ones by ids                                                               |
 | `GET`    | `/admin/businesses/:id`                                     | `business.index`                                    | One business                                                                                                                                          |
-| `POST`   | `/admin/businesses`                                         | `business.create`                                   | Add a business (zone and credit need their own permissions)                                                                                           |
-| `PUT`    | `/admin/businesses/:id`                                     | `business.edit`                                     | Save a business (names the revision it was edited from)                                                                                               |
+| `POST`   | `/admin/businesses`                                         | `business.create`                                   | Add a business with the addresses typed (zone, credit, standing and set-off need their own permissions)                                               |
+| `PUT`    | `/admin/businesses/:id`                                     | `business.edit`                                     | Save a business, its standing and its set-off setting (names the revision it was edited from)                                                         |
 | `POST`   | `/admin/businesses/:id/standing`                            | `business.hold`                                     | Active, credit on hold or blocked, with a reason                                                                                                      |
 | `POST`   | `/admin/businesses/:id/zone`                                | `business.assign`                                   | Put a business in a zone                                                                                                                              |
 | `GET`    | `/admin/businesses/:id/ledger`                              | `business.index`                                    | One account (receivable or payable) with a running balance                                                                                            |
@@ -1192,7 +1194,7 @@ Edit locks on a document, so two people do not change one document at once.
 
 ## Admin accounts: books, journals and settings routes
 
-The books: accounts, journals, periods, imports, year close, account templates and the company page.
+The books: accounts, journals, periods, imports, year close, account templates and the company page, with the papers that carry a detail somebody is about to change.
 
 | Method   | Route                                                           | Access                                                                                                   | Purpose                                                                                            |
 | -------- | --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
@@ -1211,6 +1213,8 @@ The books: accounts, journals, periods, imports, year close, account templates a
 | `POST`   | `/admin/accounts/templates/:code/publish`                       | `accounts_template.edit`                                                                                 | Publish the draft as the next version                                                              |
 | `GET`    | `/admin/company`                                                | `setting.index` or `accounts.index` or `accounts_template.edit`                                          | The kind of business, its numbers and its owners                                                   |
 | `PUT`    | `/admin/company`                                                | `setting.index`                                                                                          | Save the company profile over the copy read                                                        |
+| `GET`    | `/admin/company/names`                                          | `setting.index`                                                                                          | The earlier names, and one that holds from a day to come                                           |
+| `POST`   | `/admin/company/names/:rowId/undo`                              | `setting.index`                                                                                          | Take back names whose day hasn’t come                                                              |
 | `GET`    | `/admin/company/books-start`                                    | `setting.index`                                                                                          | The books start day, or the one proposed from the books                                            |
 | `PUT`    | `/admin/company/books-start`                                    | `setting.index`                                                                                          | Confirm or change the books start day; earlier needs the super admin                               |
 | `GET`    | `/admin/company/turnover`                                       | `setting.index`                                                                                          | The preceding year's confirmed turnover a day's TDS duty reads, and every year confirmed           |
@@ -1222,6 +1226,8 @@ The books: accounts, journals, periods, imports, year close, account templates a
 | `PUT`    | `/admin/company/registrations/:id`                              | `setting.index`                                                                                          | Add dated terms or change names; earlier terms stay                                                |
 | `GET`    | `/admin/company/features`                                       | `setting.index`                                                                                          | Each feature switch with what uses it                                                              |
 | `PUT`    | `/admin/company/features`                                       | `setting.index`                                                                                          | Switch features on or off                                                                          |
+| `GET`    | `/admin/detail-changes/:kind/:id`                               |                                                                                                          | The papers that carry a name, an address or a number                                               |
+| `GET`    | `/admin/detail-changes/:kind/:id/papers`                        |                                                                                                          | Those papers, the ones that can be put right first                                                 |
 | `GET`    | `/admin/accounts/lists/:tab`                                    | `accounts.index`                                                                                         | One tab of Accounts › Vouchers: a page of documents, the count behind each chip, the period totals |
 | `GET`    | `/admin/accounts/day-book`                                      | `accounts.index`                                                                                         | The Day book: every voucher made in a period, by date                                              |
 | `POST`   | `/admin/accounts/lists/:tab/pdf`                                | `accounts.index`                                                                                         | The picked documents of one tab as one PDF                                                         |
@@ -1310,7 +1316,6 @@ The books: accounts, journals, periods, imports, year close, account templates a
 | `POST`   | `/admin/accounts/banks`                              | `accounts.edit`                                       | Add a bank account: its ledger and opening balance                                        |
 | `PUT`    | `/admin/accounts/banks/:id`                          | `accounts.edit`                                       | Change a bank account’s details                                                           |
 | `POST`   | `/admin/accounts/banks/transfer`                     | `accounts.edit`                                       | Move money between two bank accounts: one contra                                          |
-| `PUT`    | `/admin/accounts/banks/location/:locationId`         | `accounts.edit`                                       | The bank accounts used at a location, from its form                                       |
 | `GET`    | `/admin/accounts/settlements`                        | `accounts.index`                                      | Payouts and COD remittances in a period                                                   |
 | `POST`   | `/admin/accounts/settlements/preview`                | `accounts.edit`                                       | A payout file’s payouts, matched, before saving                                           |
 | `POST`   | `/admin/accounts/settlements`                        | `accounts.edit`                                       | Import a payout file and post each payout                                                 |
@@ -1452,6 +1457,23 @@ The books: accounts, journals, periods, imports, year close, account templates a
 | `GET`    | `/admin/accounts/payment-vouchers/:id/pdf`           | `accounts.index`                                                | A payment voucher as a PDF                                                                      |
 | `POST`   | `/admin/purchases/entries/:id/pay-with-voucher`      | `purchase.payment`                                              | Record a payment and issue its voucher                                                          |
 | `GET`    | `/admin/purchases/entries/:id/payment-vouchers`      | `purchase.index`                                                | The payment vouchers of a purchase entry                                                        |
+
+## Admin accounts: files brought in routes
+
+[Files of any size](/backend/file-imports): the record a file is for begins its import on a route of its own, and these routes serve every kind from then on.
+
+| Method | Route                                      | Access                | Purpose                                               |
+| ------ | ------------------------------------------ | --------------------- | ----------------------------------------------------- |
+| `GET`  | `/admin/file-imports/:id`                  | `expense_bill.create` | How a file that is brought in stands                  |
+| `GET`  | `/admin/file-imports/:id/rows`             | `expense_bill.create` | Its rows with a mark, those that need an answer first |
+| `POST` | `/admin/file-imports/:id/parts`            | `expense_bill.create` | Signed addresses for the next parts of the file       |
+| `POST` | `/admin/file-imports/:id/file-finished`    | `expense_bill.create` | All of the file has arrived: read it                  |
+| `POST` | `/admin/file-imports/:id/columns`          | `expense_bill.create` | Which heading holds what                              |
+| `POST` | `/admin/file-imports/:id/rows/:row/answer` | `expense_bill.create` | What a row that needs an answer is to be              |
+| `POST` | `/admin/file-imports/:id/bring-in`         | `expense_bill.create` | Bring its rows in, or try the last step again         |
+| `POST` | `/admin/file-imports/:id/choose-again`     | `expense_bill.create` | Back to the choices after a refused last step         |
+| `POST` | `/admin/file-imports/:id/give-up`          | `expense_bill.create` | Give it up: everything it wrote is taken away         |
+| `POST` | `/admin/file-imports/:id/undo`             | `expense_bill.create` | Take back a file that was brought in                  |
 
 ## Admin accounts: GST and TDS routes
 

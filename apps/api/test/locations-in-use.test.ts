@@ -217,10 +217,10 @@ describe('switching a location off (B8)', () => {
 		h.repo.rows.set('loc_1', place('loc_1', 'GRH'));
 		expect((await h.service.setActive('loc_1', false, 'usr_owner')).active).toBe(false);
 		expect(h.usage).toHaveBeenCalledTimes(1);
-		expect((await h.service.setActive('loc_1', true, 'usr_owner')).active).toBe(true);
-		expect((await h.service.update('loc_1', over({ name: 'Gariahat main' }), 'usr_owner')).name).toBe(
-			'Gariahat main',
-		);
+		const back = await h.service.setActive('loc_1', true, 'usr_owner');
+		expect(back.active).toBe(true);
+		const renamed = over({ name: 'Gariahat main' }, back.updatedAt);
+		expect((await h.service.update('loc_1', renamed, 'usr_owner')).name).toBe('Gariahat main');
 		expect(h.usage).toHaveBeenCalledTimes(1);
 	});
 

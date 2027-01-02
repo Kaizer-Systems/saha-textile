@@ -23,3 +23,22 @@ export function boxLedgersBehind(
 		return ledger.name === name && ledger.active === box.active ? [] : [{ ledger, name, active: box.active }];
 	});
 }
+
+/**
+ * The same on the day a location's name typed ahead begins, when nobody is saving: only the ledgers still called what
+ * their box called them under an earlier name of the location. One that somebody named themselves stays:
+ * a save by a person names every ledger of the box (`boxLedgersBehind`), a timed job never goes over what a person typed.
+ * The two differ on purpose.
+ */
+export function boxLedgersOnItsDay(
+	boxes: readonly Pick<CashBox, 'ledgerId' | 'locationId' | 'name' | 'active'>[],
+	place: Pick<Location, 'id' | 'name' | 'places'>,
+	ledgers: readonly Ledger[],
+): { ledger: Ledger; name: string }[] {
+	const earlier = (place.places ?? []).map(({ name }) => name).filter((name) => name !== place.name);
+	return boxes.flatMap((box) =>
+		boxLedgersBehind([box], [place], ledgers).filter(({ ledger }) =>
+			earlier.some((name) => ledger.name === boxLedgerName(box.name, name)),
+		),
+	);
+}

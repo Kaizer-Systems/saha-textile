@@ -130,7 +130,12 @@ function build(options: { rules?: readonly TaxRuleEntry[]; filed?: string[]; sta
 					gstRegistrationId: 'reg_wb',
 				}),
 			} as never,
-			{ post, reverseByKey: async () => ({ id: 'jv_back' }), isSuperAdmin: async () => true } as never,
+			{
+				post,
+				reverseByKey: async () => ({ id: 'jv_back' }),
+				isSuperAdmin: async () => true,
+				ledgerName: async () => null,
+			} as never,
 			{} as never,
 			{
 				ruleSetEntries: async (set: string) =>

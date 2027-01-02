@@ -3,7 +3,7 @@ title: Payroll runs and payslips
 description: A month's payroll run from the locked attendance to the paid payslip - how each person's pay is worked out, editing payslips and their checks, Approve, Post, Mark paid, what posts to the books, Sales commission in a run, and the payslip documents.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 search_keywords: payroll run prepare draft approve publish post mark paid payslip edit payslip checks blocking gross net pf esi professional tax tds advance recovery arrears extra day pay journal salary payable payroll voucher payslip number PS series sales commission take back keep figures payroll-drafts
 source_of_truth:
     - packages/contracts/src/payroll.ts
@@ -353,6 +353,7 @@ The run page shows a **Sales commission** column, and **Sales commission taken b
 - **Deductions**: Provident fund (with the wages it was worked on), ESI, Professional tax, Income tax (TDS), Labour welfare fund, Advance recovery (with which recovery of how many), Sales commission taken back, and each deduction added on the edit page.
 - **Reimbursements**, paid beside the pay: those added on the edit page, and each staff claim paid back, by its head and number.
 - **Net pay**, in figures and words, the bank and the account's last four digits, and the day paid.
+- **The person beside the figures**: the salary by head, the designation, the department, the workplace's name on the month's last day and the leaving date when it is not after the month, kept on the row when the run is approved, and the account's last four digits when it is paid (`onPayslip`). A payslip printed again says these, whatever the employee's or the location's record says today; PAN, UAN, the ESI number and the birth and joining dates are today's. A row without them takes the salary of its month and the rest from the records ([When a detail changes](../admin/detail-changes.md#which-detail-a-paper-reads)).
 - **Rules used**: the first day of the pay rules and scheme rules the run used. A reprint always shows these.
 - Under **Sales commission**, a small line naming the sales it was earned on: each sale day, how many days after its sale each fell due, and what was taken back from the month's commission and why ("Sales of 2 Feb and 14 Mar (paid after 90 and 60 days), less ₹20.00 taken back for a return"). Up to three sale days are each named; more read as the first to the last. The line is read from the commission entries the row names; a paid entry's sale day and pay date never change, so a reprint reads the same.
 - A note of Sales commission still on hold for later months, by the month each part falls due, and how the commission counts: whether TDS is worked on it, and whether it is counted in PF wages and bonus wages. That sentence is said from the reading the run kept on the row (`commission.counts`, from the payroll rules version of the month), so a payslip of a month under other rules says what those rules said.
@@ -421,7 +422,7 @@ Every route is under `/admin/payroll`, admin audience, not tied to a location.
 
 - A run covers the whole company for the month. There is no run for one location, no second run in a month and no final-settlement run.
 - A run that has left `draft` is never worked out again: undoing a posting takes it back to `approved`, not to `draft`. A mistake found later is put right in a later month, as arrears, as an advance, or as money paid over.
-- An added **Exempt allowance** is salary for the year's tax like any other earning, and a **Deduction before tax** does not lower it: the two kinds decide only where the line is listed and which ledger it posts to.
+- A **Deduction before tax** does not lower the year's tax: the kind decides only where the line is listed and which ledger it posts to.
 
 ## Related pages
 

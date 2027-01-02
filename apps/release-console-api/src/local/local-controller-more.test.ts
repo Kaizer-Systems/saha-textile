@@ -15,7 +15,7 @@ function make(
 		call: vi.fn(over.call ?? (async (_m: string, path: string) => ({ path, label: 'job', kind: 'github' }))),
 	};
 	const stats = { latest: over.latest ?? { mac: null, docker: null, at: 0 }, history: vi.fn(() => []) };
-	const store = { audit: vi.fn() };
+	const store = { audit: vi.fn(), step: (work: () => unknown) => work() };
 	const alerts = { view: vi.fn(() => ({ rules: [{ rule: 'server-clock', state: 'ok', note: null }] })) };
 	const requests = { view: vi.fn(() => ({})), clientBuilds: vi.fn(() => ({})), notFound: vi.fn(() => ({})) };
 	const lock = { confirm: vi.fn() };

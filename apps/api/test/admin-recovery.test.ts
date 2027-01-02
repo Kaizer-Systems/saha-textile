@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { LibphonenumberPhoneCodes } from '@saha-textile/adapters-geo';
 import { AuthService } from '../src/auth/auth.service';
 import { pendingMessagesInMemory } from './pending-messages-copy';
 
@@ -57,6 +58,7 @@ function buildService(authState: unknown, consumed: unknown = null) {
 		pendingMessagesInMemory().repository,
 		{ withTransaction: async (work: (context: object) => Promise<unknown>) => work(STEP) } as never,
 		sessions as never,
+		new LibphonenumberPhoneCodes(),
 	);
 
 	/** Asks for a reset and waits for what follows the answer: the account is looked up after the request is answered. */

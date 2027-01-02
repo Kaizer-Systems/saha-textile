@@ -308,6 +308,9 @@ vi.mock('../src/migrations/open-dispute-key', () => ({
 vi.mock('../src/migrations/counter-sales-say-paid', () => ({
 	counterSalesSayPaid: step('counterSalesSayPaid'),
 }));
+vi.mock('../src/migrations/shop-details-from-their-places', () => ({
+	nameShopDetailsPlaces: step('nameShopDetailsPlaces'),
+}));
 vi.mock('../src/migrations/photos-of-product-drafts', () => ({
 	listPhotosOfDrafts: step('listPhotosOfDrafts'),
 }));
@@ -431,6 +434,7 @@ describe('the release data migrations list', () => {
 			'closedDayToMonthLocks',
 			'counterSalesSayPaid',
 			'keepOneOpenDisputePerPayment',
+			'nameShopDetailsPlaces',
 			'listPhotosOfDrafts',
 			'markCustomersWhoFinished',
 		]);

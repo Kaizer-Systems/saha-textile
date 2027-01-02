@@ -1,5 +1,7 @@
 export * from './common';
 export * from './values';
+export * from './dated-details';
+export * from './detail-changes';
 export * from './currency';
 export * from './fx';
 export * from './catalog';
@@ -80,6 +82,7 @@ export * from './document-formats';
 export * from './document-issuer';
 export * from './exports';
 export * from './delivery-bills';
+export * from './file-imports';
 export * from './expense-bills';
 export * from './price-zone';
 export * from './business';

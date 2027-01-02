@@ -34,6 +34,7 @@ export const PLACE_KINDS = [
 	'adjustmentRequest',
 	'transfer',
 	'expenseBill',
+	'fileImport',
 	'paymentVoucher',
 	'selfInvoice',
 	'fixedAsset',

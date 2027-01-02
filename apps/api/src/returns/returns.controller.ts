@@ -32,7 +32,7 @@ import {
 	debitNoteFormat,
 	returnNoteData,
 } from '../documents/credit-note-print';
-import { DocumentFormatsService } from '../documents/document-formats.service';
+import { DocumentFormatsService, issuedMoment } from '../documents/document-formats.service';
 import { EditLogService } from '../ledger/edit-log';
 import { API_TAGS } from '../openapi-tags';
 import { ReturnsService } from './returns.service';
@@ -146,6 +146,7 @@ export class ReturnsController {
 			id: entry.id,
 			locationId: invoice.locationId,
 			registrationId: invoice.gstRegistrationId,
+			issuedAt: entry.createdAt,
 		});
 		const data = returnNoteData(entry, invoice, seller);
 		const pdf = await this.formats.renderActive('returnNote', data);
@@ -231,7 +232,8 @@ export class CreditNotesController {
 			id: note.id,
 			locationId: note.locationId,
 			registrationId: note.gstRegistrationId,
-			issuedAt: note.createdAt,
+			issuedAt: issuedMoment(note),
+			day: note.date,
 		});
 		const data = creditNoteData(note, seller);
 		const pdf = await this.formats.renderActive(creditNoteFormat(note), data);
@@ -270,6 +272,7 @@ export class CreditNotesController {
 			locationId: note.locationId,
 			registrationId: note.gstRegistrationId,
 			issuedAt: note.createdAt,
+			day: note.date,
 		});
 		const data = debitNoteData(note, seller, await this.returns.paymentLineOf(note));
 		// An extra charge prints as a supplementary invoice (picture 24), one undoing a commercial note as a commercial note.

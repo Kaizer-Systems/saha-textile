@@ -254,6 +254,17 @@ describe('the seller block’s lines (§9b)', () => {
 		]);
 	});
 
+	it('says under the legal name what the company was called before, where that day’s rules print it', () => {
+		const renamed = issuer({ formerNames: ['New Looms Pvt Ltd', 'Old Looms Pvt Ltd'] });
+		expect(renamed.formerNames).toEqual(['New Looms Pvt Ltd', 'Old Looms Pvt Ltd']);
+		const line = 'formerly New Looms Pvt Ltd, Old Looms Pvt Ltd';
+		expect(issuerLines(block(['legalName', 'name']), renamed).lines).toEqual([line, 'Agartala store']);
+		// Beside another name than the company's it would say something untrue.
+		expect(issuerLines(block(['name']), renamed)).toEqual({ bold: 'Agartala store', lines: [] });
+		expect(issuerSeller(renamed).lines[0]).toBe(line);
+		expect(issuer({ formerNames: [] })).not.toHaveProperty('formerNames');
+	});
+
 	it('gives the renderer the legal name, the lines formats made before §9b print, and the details', () => {
 		expect(issuerSeller(own)).toEqual({
 			name: 'Ananya Sen',

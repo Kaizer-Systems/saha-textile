@@ -41,6 +41,8 @@ export type StartDropletDestroy = z.infer<typeof startDropletDestroySchema>;
 export const setSshEmailsSchema = z.object({
 	pin,
 	emails: z.array(z.string().email().max(254)).min(1).max(50),
+	/** The list as it was opened: one changed since then is refused, so nobody taken off it comes back. */
+	was: z.array(z.string()).max(50),
 });
 export type SetSshEmails = z.infer<typeof setSshEmailsSchema>;
 export const sshListAnswerSchema = z.object({ emails: z.array(z.string()), hosts: z.array(z.string()) });

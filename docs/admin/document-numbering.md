@@ -4,7 +4,7 @@ wide: true
 description: Every number series on one screen — who counts it, the year its count follows, its format with an example, the last number issued and the next — with opening numbers for a go-live in the middle of a year, the go-live question the worklist asks until it is answered, and the paper invoice books a shop writes in while the system is down.
 status: implemented
 audience: [beginner, frontend, backend, operator]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 source_of_truth:
     - packages/contracts/src/document-numbering.ts
     - packages/contracts/src/paper-book.ts

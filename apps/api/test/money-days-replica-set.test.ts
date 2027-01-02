@@ -855,12 +855,12 @@ describe.skipIf(!canRun())('the day of a payment, a refund and a dispute', { tim
 	});
 
 	it('is checked again when a dispute PayPal reported is confirmed with its figures', async () => {
-		const id = await paidInPaypal();
-		const reported = (openedOn: string, caseId: string) =>
+		// Each of a payment of its own: a payment has one case to decide at a time.
+		const reported = async (openedOn: string, caseId: string) =>
 			at(PaymentDisputesService).draft({
 				gateway: 'paypal',
 				caseId,
-				paymentReference: `CAP${id}`,
+				paymentReference: `CAP${await paidInPaypal()}`,
 				amount: 20,
 				currency: 'GBP',
 				reason: 'Not received',

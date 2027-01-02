@@ -540,6 +540,8 @@ export class PartyOpeningsService implements OnModuleInit {
 				mode: write.mode,
 				reference: write.reference,
 				paidFromLedgerId: 'id' in from ? from.id : null,
+				// Copied value: the ledger's name, kept as issued on purpose.
+				paidFromName: 'id' in from ? await this.ledger.ledgerName(from.id, context) : null,
 				reverseChargeTaxINR: null,
 				supplierPaymentId: null,
 				cashOverLimit,

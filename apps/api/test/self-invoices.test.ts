@@ -119,6 +119,7 @@ function setup(
 	const ledger = {
 		post,
 		reverseByKey,
+		ledgerName: async (id: string | null) => (id ? `${id} by name` : null),
 		chart: async () => ({
 			groups: [{ id: 'grp_bank_accounts', systemKey: 'bank_accounts', roles: [], parentId: null }],
 			ledgers: [...banks, { id: 'led_rent', groupId: 'grp_x', active: true, systemKey: 'rent', roles: [] }],
@@ -753,18 +754,20 @@ describe('prints and routes', () => {
 		);
 		expect(paymentVoucherData(voucher, seller).values).toMatchObject({
 			against: 'SI/26-27/000001',
-			method: 'Bank transfer',
+			method: 'Bank transfer, from led_bank0 by name',
 			rcmTax: '₹10,800.00 paid by us under reverse charge',
 		});
 		const plain = paymentVoucherData(
-			{ ...voucher, reverseChargeTaxINR: null, reference: null, mode: 'cheque' },
+			{ ...voucher, reverseChargeTaxINR: null, reference: null, mode: 'cheque', paidFromName: null },
 			seller,
 		);
 		expect([plain.values['rcmTax'], plain.values['reference'], plain.values['method']]).toEqual(['', '', 'Cheque']);
 		// The bank it left from prints beside the way it was paid.
-		expect(paymentVoucherData(voucher, seller, null, 'SBI current').values['method']).toBe(
-			'Bank transfer, from SBI current',
-		);
+		const from = (paidFromName: string | undefined, today: string) =>
+			paymentVoucherData({ ...voucher, paidFromName }, seller, null, today).values['method'];
+		expect(from(undefined, 'SBI current')).toBe('Bank transfer, from SBI current');
+		// By the name it was issued with, whatever the ledger is called since.
+		expect(from('HDFC current', 'HDFC main account')).toBe('Bank transfer, from HDFC current');
 		expect([plain.values['billAmount'], plain.values['tdsDeducted']]).toEqual(['', '']);
 		// Revision 6, C4: with TDS, the bill it settles and the TDS with its section, rate and base.
 		const tds = paymentVoucherData({ ...voucher, amountINR: 41_200, tdsINR: 800 }, seller, {

@@ -305,6 +305,7 @@ export const COPIED_VALUES: Readonly<Record<string, CopiedValue>> = {
 	'partyOpenings.paymentVouchers': sameStep('paymentVouchers.number', `${API}/party-openings/opening-bills.ts`),
 	'partyOpenings.businessSetOffs': sameStep('businessSetOffs', `${API}/business-set-off/set-off-bills.ts`),
 	'paymentVouchers.against': asIssued('expenseBills.number', `${API}/expense-bills/expense-bills.ts`),
+	'paymentVouchers.paidFromName': asIssued('ledgers.name', `${API}/expense-bills/expense-bills.ts`),
 	'paymentVouchers.payeeName': asIssued('suppliers.legalName', `${API}/expense-bills/expense-bills.ts`),
 	'paymentVouchers.payeeAddress': asIssued('suppliers.address', `${API}/expense-bills/expense-bills.ts`),
 	'expenseClaims.headName': asIssued('ledgers.name', `${API}/cash/claims.service.ts`),

@@ -22,6 +22,9 @@ function build(options: { ledgers?: unknown[]; groups?: unknown[] } = {}) {
 		seedChart: vi.fn(async () => undefined),
 		chart: vi.fn(async () => ({ groups: options.groups ?? GROUPS, ledgers: options.ledgers ?? [] })),
 		addLedger: vi.fn(async (_ledger: unknown, _context: unknown) => undefined),
+		ledgersOf: vi.fn(async (ids: readonly string[], _context: unknown) =>
+			((options.ledgers ?? []) as { id: string }[]).filter(({ id }) => ids.includes(id)),
+		),
 	};
 	const audit = { append: vi.fn(async (_line: unknown, _context: unknown) => undefined) };
 	const withTransaction = vi.fn(async (work: (context: object) => Promise<unknown>, _options?: { apart?: boolean }) =>
@@ -302,8 +305,14 @@ describe('the months a filing locks', () => {
 
 describe('a ledger’s name on a paper', () => {
 	it('is read for a ledger switched off since too, and is nothing for none or one not in the chart', async () => {
-		const { service } = build({ ledgers: [{ id: 'led_sbi', name: 'SBI current', active: false }] });
+		const { service, books } = build({ ledgers: [{ id: 'led_sbi', name: 'SBI current', active: false }] });
 		expect(await service.ledgerName('led_sbi')).toBe('SBI current');
 		expect([await service.ledgerName(null), await service.ledgerName('led_gone')]).toEqual([null, null]);
+		// For a voucher that keeps it, as the step that makes the voucher sees it.
+		expect([await service.ledgerName('led_sbi', STEP), await service.ledgerName('led_gone', STEP)]).toEqual([
+			'SBI current',
+			null,
+		]);
+		expect(books.ledgersOf).toHaveBeenCalledWith(['led_sbi'], STEP);
 	});
 });

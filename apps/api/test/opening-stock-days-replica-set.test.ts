@@ -122,8 +122,8 @@ describe.skipIf(!canRun())('opening stock and the day the books start', () => {
 		const asPosted = await printed();
 		const cells = (paper: typeof asPosted) => paper?.rows?.map((row) => [row.cells['item'], row.cells['qty']]);
 		expect(cells(asPosted)).toEqual([
-			['Shantipur Tant Cotton Saree', '10'],
-			['Banarasi Katan Silk Saree', '10'],
+			['Shantipur Tant Cotton Saree · base', '10'],
+			['Banarasi Katan Silk Saree · base', '10'],
 		]);
 
 		const product = ProductModel.collection;
@@ -137,8 +137,8 @@ describe.skipIf(!canRun())('opening stock and the day the books start', () => {
 		const kept = await loads.findOne({ 'rows.variantId': tant.variantId });
 		await loads.updateOne({ _id: kept?._id }, { $unset: { 'rows.$[].item': '' } });
 		expect(cells(await printed())).toEqual([
-			['Tant saree, new name', '1 m'],
-			['Banarasi Katan Silk Saree', '10'],
+			['Tant saree, new name · base', '1 m'],
+			['Banarasi Katan Silk Saree · base', '10'],
 		]);
 		await loads.replaceOne({ _id: kept?._id }, kept ?? {});
 		await product.replaceOne(which, before ?? {});

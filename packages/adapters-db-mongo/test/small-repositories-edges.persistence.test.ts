@@ -334,7 +334,7 @@ describe.runIf(hasMongoEnv())('small repositories: the remaining reads and write
 	it('reads missing company records as none, refuses an unwritable save, and a stale one with nothing stored', async () => {
 		const company = new MongoCompanyRepository();
 		vi.spyOn(CompanyProfileModel, 'findById').mockReturnValueOnce({
-			lean: () => ({ exec: async () => null }),
+			session: () => ({ lean: () => ({ exec: async () => null }) }),
 		} as never);
 		expect(await company.getProfile()).toBeNull();
 		vi.spyOn(FeatureSwitchesModel, 'findById').mockReturnValueOnce({

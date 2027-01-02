@@ -124,9 +124,10 @@ describe('the company’s names over time', () => {
 		page.set('tan', 'CALS12345A');
 		(el.querySelector('#co_names a') as HTMLElement).click();
 		await page.undoNames('next');
+		// Said once the page has read the company again.
+		await vi.waitFor(() => expect(notifier.showSuccess).toHaveBeenCalledWith('Saved'));
 		await settle();
 		expect(gateway.undoNames).toHaveBeenCalledExactlyOnceWith('next', '2026-12-31T10:40:00.000Z');
-		expect(notifier.showSuccess).toHaveBeenCalledWith('Saved');
 		expect(gateway.names).toHaveBeenCalledTimes(2);
 		expect(page.form()?.tan).toBe('CALS12345A');
 		// What is typed is saved over the copy the undo left.

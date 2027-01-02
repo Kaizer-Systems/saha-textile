@@ -48,7 +48,7 @@ Every tool has a Docusaurus bridge page. The Tools menu opens that page, and its
 corepack pnpm docs:routes
 ```
 
-`scripts/portal/route-inventory.mjs` reads every controller in `apps/api/src` through `scripts/api-controllers.mjs`, the reader that `check:route-authorization` and `check:route-contracts` also use, and formats the page with the repository's Prettier settings. The words around the tables, the rule that puts each route in its group, and the purposes that replace a route's summary are in `scripts/portal/route-inventory-text.md`; the comment at the top of the script explains that file. A route that no group's rule takes, or a purpose for a route that was removed, stops the command and leaves the page as it was.
+`scripts/portal/route-inventory.mjs` reads every controller in `apps/api/src` through `scripts/api-controllers.mjs`, the reader that `check:route-authorization`, `check:route-contracts`, `check:adds-once` and `check:day-rules` also use, and formats the page with the repository's Prettier settings. The words around the tables, the rule that puts each route in its group, and the purposes that replace a route's summary are in `scripts/portal/route-inventory-text.md`; the comment at the top of the script explains that file. A route that no group's rule takes, or a purpose for a route that was removed, stops the command and leaves the page as it was.
 
 `pnpm check:route-inventory`, part of `pnpm lint` and `pnpm lint:shop`, fails when the page differs from what `docs:routes` would write. It names each route added, removed or changed, or the first line whose words differ, and asks you to run `docs:routes`. The page's `last_verified` date stays while nothing else on it changes, and becomes the day of the rewrite when something does.
 
@@ -82,7 +82,7 @@ The tools open dark, like the portal. Storybook's `managerHead` and `previewHead
 
 ## Storybook coverage
 
-Stories render real Angular classes. `scripts/check-component-coverage.mjs` scans both applications and runs before Storybook development, the Storybook build, its type check and its lint, and again in the persistent portal's build:
+Stories render real Angular classes. `apps/developer-portal-storybook/scripts/check-component-coverage.mjs` scans both applications and runs before Storybook development, the Storybook build, its type check and its lint, and again in the persistent portal's build:
 
 ```bash
 corepack pnpm --filter @saha-textile/developer-portal-storybook check:coverage
@@ -194,6 +194,6 @@ A successful sign-in sets the session-only cookie `st_portal_session` as `HttpOn
 
 ## Limitations
 
-- The local server is for one user on one machine. It has no user store and no connection to the Saha Textile API.
+- The local server is for one user on one machine. Its logins are those of `pnpm portal:logins`, and it has no connection to the Saha Textile API.
 - Most answers in the OpenAPI document have no schema. See [OpenAPI and Scalar](/api/openapi-and-scalar#limitations) and [Transactions and generated catalogue](/database/transactions-and-generation#limitations).
 - A sandbox that blocks local listening can make Storybook report `expected options to have a port`, even though its configuration is valid.

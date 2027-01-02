@@ -556,6 +556,15 @@ describe('the order page service', () => {
 		expect(detail.staff).toEqual({ adm_7: 'Mita Pal' });
 		// The order itself keeps no copy of it.
 		expect(order.history.map(({ kind }) => kind)).toEqual(['created', 'invoice']);
+		// What became of each message is said on the same rows, the printed ones among them.
+		const withOutcomes = vi.fn(async ({ history }: { history: readonly object[] }) =>
+			history.map((row) => ({ ...row, comment: 'said' })),
+		);
+		Object.assign(made.service, { notices: { withOutcomes } });
+		const said = (await made.service.detail('ord_1', NOW)).order.history;
+		expect(said.map(({ kind, comment }) => [kind, comment])).toEqual(
+			['created', 'notePrinted', 'invoice', 'notePrinted'].map((kind) => [kind, 'said']),
+		);
 	});
 
 	it('names who made the order’s wallet entries, PayPal refunds and disputes (W12–W18)', async () => {

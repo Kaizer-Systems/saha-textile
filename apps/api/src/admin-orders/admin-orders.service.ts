@@ -979,7 +979,8 @@ export class AdminOrdersService implements OnModuleInit {
 		const held = disputeHoldReason({ ...order, ...live });
 		const invoicedINR = await this.invoicedTotal(id);
 		const payLinks = this.payLinkConfig ? new PayLinks(this.payLinkConfig) : null;
-		const history = await this.historyWithPrints(order);
+		const rows = await this.historyWithPrints(order);
+		const history = (await this.notices?.withOutcomes({ id, history: rows })) ?? rows;
 		return {
 			// "On the invoice" is what the issued tax invoices state, added here so no screen adds invoices up itself.
 			order: {
@@ -987,7 +988,6 @@ export class AdminOrdersService implements OnModuleInit {
 				...live,
 				history,
 				balance: live.balance && invoicedINR !== null ? { ...live.balance, invoicedINR } : live.balance,
-				history: (await this.notices?.withOutcomes(order)) ?? order.history,
 			},
 			payments,
 			// Each request with our link built again for the page's copy box; the stored request holds none.

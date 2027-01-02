@@ -40,7 +40,10 @@ export const emailWent = (
 	order: Pick<Order, 'history'> | null | undefined,
 	asked: (entry: OrderHistoryEntry) => boolean,
 ): MessageWent | null =>
-	order?.history.findLast(asked)?.messages.find(({ channel }) => channel === 'email')?.went ?? null;
+	order?.history
+		.filter(asked)
+		.at(-1)
+		?.messages.find(({ channel }) => channel === 'email')?.went ?? null;
 
 /** What the order page gives the words below: its language, its money and a line's name by its id. */
 export interface FlowHistoryTools {

@@ -312,6 +312,39 @@ describe('B10-PROMO: a credit note’s refund gives the promotional share of its
 		]);
 	});
 
+	it('the last piece takes all that is left, to the paisa, once the others’ notes are refunded', async () => {
+		const [draw] = orderOf().giftCardDiscounts ?? [];
+		const order = orderOf({
+			lines: [{ lineId: 'l1', quantity: 3, lineTotalINR: 5_000, couponINR: 100, promoINR: 100 }] as never,
+			giftCardDiscounts: [{ ...(draw as NonNullable<typeof draw>), amountINR: 100, refundedINR: 66.66 }],
+		});
+		const two = {
+			id: 'cn_3',
+			number: 'CN/26-27/000003',
+			returnId: 'ret_1',
+			lines: [{ ...noteOf().lines[0], quantity: 2 }] as never,
+		};
+		// The two pieces before it had ₹66.66, as each was given its own rounded part: ₹33.34 is left.
+		const last = setup({
+			earlier: noteOf({ ...two, refund: { status: 'paid' } }),
+			note: noteOf({ returnId: 'ret_2' }),
+			order,
+		});
+		await last.service.refund('cn_4', byHand, 'adm_1', NOW);
+		expect(last.gift.givePromoBack.mock.calls[0]?.slice(1, 3)).toEqual([
+			3_334,
+			expect.objectContaining({ valuePaise: 3_333 }),
+		]);
+		// While the two still wait for their refund it takes its own part only.
+		const first = setup({
+			earlier: noteOf(two),
+			note: noteOf({ returnId: 'ret_2' }),
+			order: { ...order, giftCardDiscounts: [{ ...(draw as NonNullable<typeof draw>), amountINR: 100 }] },
+		});
+		await first.service.refund('cn_4', byHand, 'adm_1', NOW);
+		expect(first.gift.givePromoBack.mock.calls[0]?.[1]).toBe(3_333);
+	});
+
 	it('a note for cancelled pieces with no share on record, on lines that say their part: it paid nothing of them', async () => {
 		const lines = [{ lineId: 'l1', quantity: 1, lineTotalINR: 2_500, couponINR: 1_750, promoINR: 1_750 }] as never;
 		const made = setup({

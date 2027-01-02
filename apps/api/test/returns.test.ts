@@ -1289,16 +1289,55 @@ describe('issuing a credit note (B4 → B5)', () => {
 	it.each([999, 1_650, 2_500, 3_300])(
 		'issues both of two drafts at ₹%d a piece that were written before either was issued',
 		async (priceINR) => {
-			const { made } = twoAt(priceINR);
+			const { sold, made } = twoAt(priceINR);
 			const { draft: first } = await checkedDraft(made);
 			const { draft: second } = await checkedDraft(made);
-			for (const { id } of [first, second])
-				expect(await made.service.issue(id, 0, null, NOW)).toMatchObject({
-					status: 'issued',
-					totalINR: priceINR,
-				});
+			expect(await made.service.issue(first.id, 0, null, NOW)).toMatchObject({
+				status: 'issued',
+				totalINR: priceINR,
+			});
+			// The other draft follows in the same step: both pieces together are the line, in every column.
+			const { version } = await made.service.creditNote(second.id);
+			expect(await made.service.issue(second.id, version, null, NOW)).toMatchObject({
+				status: 'issued',
+				totalINR: priceINR,
+			});
+			for (const column of ['taxableINR', 'cgstINR', 'sgstINR', 'totalINR'] as const)
+				expect(
+					made.notes.reduce((sum, note) => sum + Math.round((note.lines[0]?.[column] ?? 0) * 100), 0),
+				).toBe(Math.round(sold[column] * 100));
 		},
 	);
+
+	it('works the other drafts of an invoice out again when a note is issued or undone, and says so in their log', async () => {
+		const { made } = twoAt(999);
+		const { draft: first } = await checkedDraft(made);
+		const { draft: second } = await checkedDraft(made);
+		expect([first.taxableINR, second.taxableINR]).toEqual([951.44, 951.44]);
+		const issued = await made.service.issue(first.id, 0, null, NOW);
+		const followed = await made.service.creditNote(second.id);
+		expect(followed).toMatchObject({ status: 'draft', version: 1, taxableINR: 951.42, totalINR: 999 });
+		const lines = () => made.logged.filter((row) => row.action === 'creditNote.save');
+		expect(lines().at(-1)).toMatchObject({
+			diffs: [{ field: 'taxable', before: 951.44, after: 951.42 }],
+		});
+		// Whoever had the older figures open is told, and can issue it once it is opened again.
+		await expect(made.service.issue(second.id, 0, null, NOW)).rejects.toThrow('credit_note_changed');
+		// The issued note undone: the draft is for the first piece again, as it was written.
+		await made.service.cancel(
+			issued.id,
+			{ reason: 'Wrong piece' },
+			{ userId: 'adm_super', permissions: [] } as never,
+			NOW,
+		);
+		expect(await made.service.creditNote(second.id)).toMatchObject({
+			version: 2,
+			taxableINR: 951.44,
+			cgstINR: 23.78,
+		});
+		expect(lines()).toHaveLength(2);
+		expect(await made.service.issue(second.id, 2, null, NOW)).toMatchObject({ totalINR: 999 });
+	});
 
 	it('refuses an issued note, a stale version, a lost note, more than the invoice, and a piece with no stock record', async () => {
 		const made = setup();
@@ -1316,7 +1355,7 @@ describe('issuing a credit note (B4 → B5)', () => {
 		const second = await made.service.priceAdjustment('ord_1', discount, null, NOW);
 		await made.service.issue(first.id, 0, null, NOW);
 		await expect(made.service.issue(second.id, 0, null, NOW)).rejects.toThrow(
-			'credit_note_problem:more_than_invoiced',
+			'credit_note_problem:more_than_the_line:BAN-3 ₹360',
 		);
 		const lost = setup({ noVariant: true, delivered: null });
 		const parcel = await lost.service.undelivered('ord_1', 'shp_1', null, NOW);

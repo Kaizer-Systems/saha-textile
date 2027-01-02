@@ -244,6 +244,8 @@ describe('what a page says when no answer came', () => {
 	test('a long list has a line for each route', () => {
 		const many = new Map(['a', 'b', 'c', 'd'].map((one) => [`POST /admin/${one.repeat(30)}`, 'thing']));
 		assert.match(callLists({}, many)[0].text, /\tonce: \[\n\t\t'POST \/admin\/a+',\n\t\t'POST \/admin\/b+',\n/);
+		// A reason that isn't there is the check's to say; the list does without it.
+		assert.deepEqual(callLists({ noAnswer: { again: ['gone'] } }, many), callLists({}, many));
 	});
 
 	test('a reason, or a route, that is not there, and one that its mark already speaks for', () => {

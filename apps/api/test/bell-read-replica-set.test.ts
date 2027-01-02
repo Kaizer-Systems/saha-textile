@@ -1,6 +1,6 @@
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
 import { AdminUserModel, getMongoose, SYSTEM_ROLE_IDS } from '@saha-textile/adapters-db-mongo';
-import type { BellLine } from '@saha-textile/contracts';
+import type { AdminUserLocations, BellLine, EveryPlace } from '@saha-textile/contracts';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { refuseOlderCopy } from '../src/common/coded-refusal';
@@ -101,16 +101,22 @@ describe.skipIf(!canRun())('what was read in the bell, over HTTP', { timeout: 90
 		expect(() =>
 			refuseOlderCopy(opened.account.updatedAt.toISOString(), now.account.updatedAt.toISOString()),
 		).not.toThrow();
-		const saves = [
-			{ url: `/admin/users/${RINA}/role`, body: { roleId: SYSTEM_ROLE_IDS.staff } },
-			{ url: `/admin/locations/users/${RINA}`, body: { worksAt: [], everyPlace: 'look' } },
-		];
-		for (const save of saves)
-			expect(await ask(on(0), owner as SignedIn, { method: 'PUT', ...save })).toMatchObject({ status: 200 });
+		const role = { url: `/admin/users/${RINA}/role`, body: { roleId: SYSTEM_ROLE_IDS.staff } };
+		const { updatedAt: expectedUpdatedAt } = opened.page[1]?.body as AdminUserLocations;
+		const places = (everyPlace: EveryPlace) => ({
+			url: `/admin/locations/users/${RINA}`,
+			body: { worksAt: [], everyPlace, expectedUpdatedAt },
+		});
+		const save = (sent: { url: string; body: unknown }) =>
+			ask(on(0), owner as SignedIn, { method: 'PUT', ...sent });
+		expect((await save(role)).status).toBe(200);
+		expect((await save(places('look'))).status).toBe(200);
 		expect((await page()).map(({ body }) => body)).toMatchObject([
 			{ roles: [{ roleId: SYSTEM_ROLE_IDS.staff }] },
 			{ everyPlace: 'look' },
 		]);
+		// Somebody else's save does make the opened page an older copy.
+		expect(await save(places('none'))).toMatchObject({ status: 409, refusal: { code: 'stale_revision' } });
 		// And the save left what was read as it was.
 		expect(await reads()).toMatchObject({ body: { lines: [line('worklist', 18), line('storage', 91)] } });
 	});

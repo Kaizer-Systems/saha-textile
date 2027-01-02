@@ -22,9 +22,11 @@ function build(rows: Supplier[], name: string | null = 'Rina') {
 	const suppliers = { list, save: vi.fn(done('save')) };
 	const turns = { takeTurns: vi.fn(done('turn')) };
 	const log = { append: vi.fn(done('line')) };
-	const admins = { namesOf: async (ids: readonly string[]) => new Map(name ? ids.map((id) => [id, name]) : []) };
+	const admins = {
+		namesOf: vi.fn(async (ids: readonly string[]) => new Map(name ? ids.map((id) => [id, name]) : [])),
+	};
 	const service = new HomeStateSuppliers(suppliers as never, turns, log as never, admins);
-	return { service, suppliers, turns, log, order };
+	return { service, suppliers, turns, log, admins, order };
 }
 
 describe('the suppliers under a new home State', () => {
@@ -33,7 +35,7 @@ describe('the suppliers under a new home State', () => {
 	const none = supplier('sup_up', '09', 'none', 'composition');
 
 	it('change to the tax the two States give, after the turn was taken, with one line that names them', async () => {
-		const { service, suppliers, turns, log, order } = build([wb, mh, none]);
+		const { service, suppliers, turns, log, admins, order } = build([wb, mh, none]);
 		await service.follow('19', '27', 'adm_1', STEP as never);
 		expect(order).toEqual(['turn', 'list', 'save', 'save', 'line']);
 		expect(turns.takeTurns).toHaveBeenCalledWith([HOME_STATE_TURN], null, STEP);
@@ -46,6 +48,7 @@ describe('the suppliers under a new home State', () => {
 			expect.objectContaining({ id: 'sup_wb', taxType: 'inter_state' }),
 			STEP,
 		);
+		expect(admins.namesOf).toHaveBeenCalledWith(['adm_1'], STEP);
 		expect(log.append).toHaveBeenCalledWith(
 			expect.objectContaining({
 				...{ action: 'shop_details.suppliers_retaxed', actorUserId: 'adm_1', entityId: 'shop' },

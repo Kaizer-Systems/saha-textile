@@ -56,7 +56,7 @@ export class HomeStateSuppliers {
 			await this.suppliers.save({ ...supplier, taxType, updatedAt: now }, context);
 		}
 		if (!moves.toIntraState.length && !moves.toInterState.length) return;
-		const name = (await this.admins.namesOf(actor ? [actor] : [])).get(actor ?? '') ?? 'Someone';
+		const name = (await this.admins.namesOf(actor ? [actor] : [], context)).get(actor ?? '') ?? 'Someone';
 		await this.log.append(
 			AuditLog.parse({
 				id: `audit_${randomUUID()}`,

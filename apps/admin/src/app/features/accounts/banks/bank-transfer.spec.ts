@@ -301,8 +301,8 @@ describe('Transfer on the bank accounts list (B6)', () => {
 	});
 });
 
-describe('the bank gateway’s transfer and location links (B6, B7)', () => {
-	it('posts a transfer, and puts exactly the accounts used at a location', () => {
+describe('the bank gateway’s transfer (B6)', () => {
+	it('posts it as it was typed', () => {
 		TestBed.resetTestingModule();
 		TestBed.configureTestingModule({
 			providers: [provideHttpClient(), provideHttpClientTesting()],
@@ -323,11 +323,6 @@ describe('the bank gateway’s transfer and location links (B6, B7)', () => {
 		const post = http.expectOne((req) => req.method === 'POST' && req.urlWithParams === `${api}/transfer`);
 		expect(post.request.body).toEqual(write);
 		post.flush({});
-		const turned = { ticked: ['b1'], unticked: ['b2'] };
-		gateway.linkLocation('loc/b', turned).subscribe();
-		const put = http.expectOne((req) => req.method === 'PUT' && req.urlWithParams === `${api}/location/loc%2Fb`);
-		expect(put.request.body).toEqual(turned);
-		put.flush([]);
 		http.verify();
 	});
 });

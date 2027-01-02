@@ -90,7 +90,7 @@ source_of_truth:
 
 # API route inventory
 
-This page lists every route the API exposes: 1396 routes in 57 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
+This page lists every route the API exposes: 1395 routes in 57 groups, plus `GET /openapi.json`. Use it to find a route and its access rule. For request and response detail, use the [Scalar reference](/tools/scalar).
 
 The tables are generated from the controllers in `apps/api/src`: each route's method and path come from its `@Controller` and method decorators, its access from `@Public()`, `@Audience()`, `@RequirePermissions()`, `@RequireRoles()` and `@ResolvePermissions()`, and its purpose from the `@ApiOperation` summary. Every route comes from a controller; none is registered another way.
 
@@ -699,8 +699,8 @@ The guard on most builder routes asks for `theme_option.index`; a few ask for `t
 | `GET`  | `/admin/locations`               | `setting.index` or `accounts.index` or `payroll.index` or `cash.settings` | Locations with their kinds, GSTIN and people (staff see only theirs)                                                |
 | `GET`  | `/admin/locations/:id/page`      | `setting.index`                                                           | A location's page: its figures, people, open orders and transfers                                                   |
 | `GET`  | `/admin/locations/:id/stock`     | `setting.index`                                                           | The items held at a location, with their cost                                                                       |
-| `POST` | `/admin/locations`               | `location.edit`                                                           | Add a warehouse, store or office                                                                                    |
-| `PUT`  | `/admin/locations/:id`           | `location.edit`                                                           | Save a location over the copy read                                                                                  |
+| `POST` | `/admin/locations`               | `location.edit`                                                           | Add a warehouse, store or office, with the bank accounts ticked                                                     |
+| `PUT`  | `/admin/locations/:id`           | `location.edit`                                                           | Save a location over the copy read, with the bank accounts turned                                                   |
 | `POST` | `/admin/locations/:id/active`    | `location.edit`                                                           | Switch a location off or on (never deleted once used)                                                               |
 | `GET`  | `/admin/locations/users/:userId` | `setting.index`                                                           | Where an admin user works                                                                                           |
 | `PUT`  | `/admin/locations/users/:userId` | `location.edit`                                                           | Set where an admin user works and where they can only look, their home, and "every location" (grant rules; audited) |
@@ -1312,7 +1312,6 @@ The books: accounts, journals, periods, imports, year close, account templates a
 | `POST`   | `/admin/accounts/banks`                              | `accounts.edit`                                       | Add a bank account: its ledger and opening balance                                        |
 | `PUT`    | `/admin/accounts/banks/:id`                          | `accounts.edit`                                       | Change a bank account’s details                                                           |
 | `POST`   | `/admin/accounts/banks/transfer`                     | `accounts.edit`                                       | Move money between two bank accounts: one contra                                          |
-| `PUT`    | `/admin/accounts/banks/location/:locationId`         | `accounts.edit`                                       | The bank accounts used at a location, from its form                                       |
 | `GET`    | `/admin/accounts/settlements`                        | `accounts.index`                                      | Payouts and COD remittances in a period                                                   |
 | `POST`   | `/admin/accounts/settlements/preview`                | `accounts.edit`                                       | A payout file’s payouts, matched, before saving                                           |
 | `POST`   | `/admin/accounts/settlements`                        | `accounts.edit`                                       | Import a payout file and post each payout                                                 |

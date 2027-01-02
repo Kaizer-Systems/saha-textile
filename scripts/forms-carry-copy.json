@@ -48,7 +48,6 @@
 			"POST /admin/reviews/:reviewId/moderation"
 		],
 		"named": [
-			"PUT /admin/accounts/banks/location/:locationId",
 			"POST /admin/users/:userId/roles",
 			"POST /admin/users/:userId/extras",
 			"POST /admin/catalog/products/bulk/tags",

@@ -27,8 +27,6 @@ import {
 import { istDay } from '@saha-textile/core-domain';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
-import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
-import { BanksService } from '../src/banks/banks.service';
 import { ReconcileService } from '../src/banks/reconcile.service';
 import { StatementsService } from '../src/banks/statements.service';
 import { CommissionRulesService } from '../src/commission/commission-rules.service';
@@ -42,15 +40,13 @@ import { ShippingAdminService } from '../src/shipping/shipping-admin.service';
 import { bootOn, canRun, OWNER_ID, owner, service, shutDown } from './accuracy/boot';
 import { buy } from './accuracy/buying';
 import { addCatalogue, CATALOGUE } from './accuracy/catalogue';
-import { oneWithItsLine } from './accuracy/line-with-step';
 import { eachKeepsTheFirstSave, type Form, form } from './accuracy/one-form';
 import { oneStore, supplierOf } from './accuracy/one-store';
 
 /**
  * Two people have one form open: a GST registration, a path's keys, a bank matching rule, a statement layout, an exception
  * of commission or of delivery, a ledger, a location, a purchase order and a purchase return. A save goes through only over
- * the copy its form was filled from, on the whole API and the replica set. A location's bank accounts are ticks of their
- * own, so both people's stand.
+ * the copy its form was filled from, on the whole API and the replica set.
  *
  *   RUN_DB_IT=1 with a MONGODB_URI, then pnpm --filter @saha-textile/api exec vitest run test/forms-with-their-copy-replica-set.test.ts
  */
@@ -66,7 +62,6 @@ describe.skipIf(!canRun())('a form two people have open', { timeout: 120_000 }, 
 	const edocs = () => service(app, EDocsService);
 	const rules = () => service(app, ReconcileService);
 	const statements = () => service(app, StatementsService);
-	const banks = () => service(app, BanksService);
 	const commission = () => service(app, CommissionRulesService);
 	const delivery = () => service(app, ShippingAdminService);
 	const ledger = () => service(app, LedgerService);
@@ -343,45 +338,5 @@ describe.skipIf(!canRun())('a form two people have open', { timeout: 120_000 }, 
 		const written = JSON.stringify(await AuditLogModel.find({ entityType: 'edoc_keys' }).lean());
 		expect(written).toContain('password');
 		for (const value of Object.values(KEYS).slice(3)) expect(written).not.toContain(value);
-	});
-
-	it('keeps both people’s ticks when they change a location’s bank accounts at the same moment', async () => {
-		const place = (await locations().list(owner)).find(({ id }) => id === storeId) as Location;
-		const second = await locations().create(
-			LocationUpdate.parse({
-				...place,
-				name: 'Second store',
-				shortCode: 'TWO',
-				expectedUpdatedAt: place.updatedAt,
-			}),
-			OWNER_ID,
-		);
-		const accounts = async () => (await banks().list(owner)).items;
-		const [bank] = await accounts();
-		if (!bank) throw new Error('the store has a bank account');
-		const used = async () => (await found(accounts(), bank.id)).locationIds.toSorted();
-		const both = [storeId, second.id].toSorted();
-		for (let round = 0; round < 5; round += 1) {
-			await banks().linkLocation(second.id, { ticked: [], unticked: [bank.id] }, owner);
-			await banks().linkLocation(storeId, { ticked: [], unticked: [bank.id] }, owner);
-			expect(await used()).toEqual([]);
-			const ticks = await raceAtOnce(2, (index) =>
-				banks().linkLocation(both[index] as string, { ticked: [bank.id], unticked: [] }, owner),
-			);
-			expect(ticks.map(({ ok }) => ok)).toEqual([true, true]);
-			expect(await used()).toEqual(both);
-		}
-		// Ticked twice at the same moment, it is used there once, with one line in the edit log.
-		await banks().linkLocation(storeId, { ticked: [], unticked: [bank.id] }, owner);
-		const action = 'bank.account.locations';
-		const had = await AuditLogModel.countDocuments({ action });
-		await raceAtOnce(2, () => banks().linkLocation(storeId, { ticked: [bank.id], unticked: [] }, owner));
-		expect([await used(), await AuditLogModel.countDocuments({ action })]).toEqual([both, had + 1]);
-		// Taken off again, the account and its line are saved together or not at all.
-		const { line } = await oneWithItsLine(action, () =>
-			banks().linkLocation(storeId, { ticked: [], unticked: [bank.id] }, owner),
-		);
-		expect(await used()).toEqual([second.id]);
-		expect([line.entityId, line.metadata]).toEqual([bank.id, { name: bank.shortName, locationId: storeId }]);
 	});
 });

@@ -520,9 +520,9 @@
 					></i>
 					<div>
 						{{ 'my_order_you_paid' | transloco }}
-						<b>{{ money(o.paid, o.currency) }}</b>
+						<b class="text-nowrap">{{ money(o.paid, o.currency) }}</b>
 						{{ 'my_order_your_invoice_is' | transloco }}
-						<b>{{ money(o.invoicedINR, 'INR') }}</b>
+						<b class="text-nowrap">{{ money(o.invoicedINR, 'INR') }}</b>
 					</div>
 				</li>
 				} @for (use of gone.usedOn; track $index) {
@@ -533,7 +533,7 @@
 					></i>
 					<div>
 						{{ 'my_order_left_went_the' | transloco }}
-						<b>{{ money(use.amount, o.currency) }}</b>
+						<b class="text-nowrap">{{ money(use.amount, o.currency) }}</b>
 						{{ 'my_order_left_went_to' | transloco }}
 						<a
 							class="text-nowrap"
@@ -551,7 +551,7 @@
 						aria-hidden="true"
 					></i>
 					<div>
-						<b>{{ money(back.amount, o.currency) }}</b>
+						<b class="text-nowrap">{{ money(back.amount, o.currency) }}</b>
 						{{ 'my_order_left_back_' + back.how | transloco: { date: (back.at | date: 'd MMM' : '+0530') }
 						}}
 					</div>
@@ -563,7 +563,7 @@
 						aria-hidden="true"
 					></i>
 					<div>
-						<b>{{ money(gone.held, o.currency) }}</b>
+						<b class="text-nowrap">{{ money(gone.held, o.currency) }}</b>
 						{{ 'my_order_left_held' | transloco }}
 					</div>
 				</li>

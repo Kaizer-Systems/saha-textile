@@ -18,7 +18,10 @@ const picture = (key: string, goneBy: string | null = 'adm_1'): EmailPicture => 
 	lastSentAt: null,
 });
 
-const setup = (rows: EmailPicture[]) => {
+const setup = (
+	rows: EmailPicture[],
+	transactions?: { withTransaction: (work: (step: object) => unknown) => unknown },
+) => {
 	const store = new Map(rows.map((row) => [row.key, row]));
 	const pictures = {
 		keep: vi.fn(),
@@ -38,6 +41,7 @@ const setup = (rows: EmailPicture[]) => {
 		mediaJobsInMemory({ enqueue: async (job: object) => void jobs.push(job) }, {}).service,
 		audit as never,
 		{ findById: async (id: string) => (id === 'adm_1' ? { displayName: 'Moulik' } : null) } as never,
+		transactions as never,
 	);
 	return { service, pictures, jobs, audit, store };
 };
@@ -79,5 +83,20 @@ describe('EmailPicturesService', () => {
 			undefined,
 		);
 		expect(await service.remove('adm_1', ['media/email/med_live/b-300w-9.jpg'])).toEqual({ deleted: 0, bytes: 0 });
+	});
+
+	it('writes Activity in the step of the removal, and asks for the files only once that step is over', async () => {
+		const STEP = { step: 'one' };
+		const askedInside: number[] = [];
+		const made = setup([picture('media/email/med_gone/a-300w-1.jpg')], {
+			withTransaction: async (work) => {
+				const answer = await work(STEP);
+				askedInside.push(made.jobs.length);
+				return answer;
+			},
+		});
+		await made.service.remove('adm_1', ['media/email/med_gone/a-300w-1.jpg']);
+		expect(made.audit.append).toHaveBeenCalledExactlyOnceWith(expect.anything(), STEP);
+		expect([askedInside, made.jobs.length, made.store.size]).toEqual([[0], 1, 0]);
 	});
 });

@@ -1056,13 +1056,25 @@ describe('the Media page: the last cases', () => {
 				expect(await says({ done: 1, inUse: [] }, press)).toEqual([['fm_deleted_for_good'], []]);
 				expect(await says({ done: 0, inUse: [used('med_1')] }, press)).toEqual([
 					[],
-					[expect.stringContaining('fm_kept_in_use_one')],
+					['fm_kept_in_use_other {"count":"1"}'],
 				]);
 				expect(await says({ done: 2, inUse: [used('med_1'), used('med_2')] }, press)).toEqual([
 					['fm_deleted_for_good'],
-					[expect.stringContaining('fm_kept_in_use_other')],
+					['fm_kept_in_use_other {"count":"2"}'],
 				]);
 			}
+		});
+
+		it('says only that it failed when a delete is refused', async () => {
+			const { page, notifications } = setup({
+				params: { view: 'trash' },
+				answers: [true],
+				gateway: { deleteForever: vi.fn(() => throwError(() => new Error('down'))) },
+			});
+			await loaded(page);
+			await page.deleteItem({ type: 'file', id: 'med_1' } as never);
+			expect(notifications.showSuccess).not.toHaveBeenCalled();
+			expect(notifications.showError).toHaveBeenCalledTimes(1);
 		});
 
 		it('asks nothing without its popup, so nothing is deleted', async () => {

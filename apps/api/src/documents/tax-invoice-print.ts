@@ -26,8 +26,8 @@ export interface InvoiceEDocs {
 }
 
 /**
- * The Payment line of a tax invoice on credit that was not paid when it was made (picture 22). The days and the due day
- * are the invoice's own, kept as issued.
+ * The Payment line of a tax invoice on credit while money is still due on its order (picture 22). The days and the due
+ * day are the invoice's own, kept as issued.
  */
 export function creditPaymentLine(credit: NonNullable<TaxInvoice['credit']>): string {
 	const days = credit.days === 1 ? '1 day’s credit' : `${credit.days} days’ credit`;
@@ -57,8 +57,8 @@ export function taxInvoiceData(
 	 */
 	salesman: string | null = null,
 	/**
-	 * The Payment line of an invoice on credit, not paid when it was made (Order to Invoice brief, picture 22): "Not paid yet
-	 * · on 30 days’ credit · payment due by 21 Jan 2027" (`creditPaymentLine`). Null: no Payment line, as on every other
+	 * The Payment line of an invoice on credit that is not paid yet (Order to Invoice brief, picture 22): "Not paid yet
+	 * · on 30 days’ credit · payment due by 21 Jan 2027" (`creditPaymentLine`). Null: no Payment line, as on every paid
 	 * invoice.
 	 */
 	payment: string | null = null,

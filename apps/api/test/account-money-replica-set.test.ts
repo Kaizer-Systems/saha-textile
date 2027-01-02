@@ -25,8 +25,6 @@ import { AdminOrdersService } from '../src/admin-orders/admin-orders.service';
 import { OpenOrdersService } from '../src/admin-orders/open-orders.service';
 import { ReceiptUndoService } from '../src/admin-orders/receipt-undo.service';
 import { CompanyService } from '../src/company/company.service';
-import { DocumentFormatsService } from '../src/documents/document-formats.service';
-import { InvoicePdfService } from '../src/invoicing/invoice-pdf.service';
 import { InvoicesService } from '../src/invoicing/invoices.service';
 import { MoneyLandingService } from '../src/ledger/money-landing';
 import { BusinessesService } from '../src/orders-setup/businesses.service';
@@ -205,17 +203,6 @@ describe.skipIf(!canRun())('a business’s account and its orders’ money', { t
 		await OrderModel.updateOne({ _id: id }, { $set: { status: 'packed' } });
 		await service(app, InvoicesService).issueBeforeDispatch(await order(id), OWNER_ID);
 	};
-	/** The Payment line of the order's invoice, printed now. */
-	const paymentLine = async (id: string) => {
-		const pdf = vi
-			.spyOn(service(app, DocumentFormatsService), 'renderActiveCopies')
-			.mockResolvedValueOnce(Buffer.from(''));
-		const made = await service(app, InvoicesService).currentFor(id);
-		await service(app, InvoicePdfService).render(made as NonNullable<typeof made>, ['original']);
-		const line = pdf.mock.lastCall?.[1][0]?.values['payment'];
-		pdf.mockRestore();
-		return line;
-	};
 	const account = (businessId: string) => ledger.balance(businessId, 'receivable');
 	const due = async (id: string) => (await order(id)).balance?.dueINR;
 
@@ -232,12 +219,8 @@ describe.skipIf(!canRun())('a business’s account and its orders’ money', { t
 		await recorded('first', { method: 'wallet', amountINR: 1_000 });
 		expect([await due('first'), await account(biz)]).toEqual([6_000, 6_000]);
 
-		const words = 'Not paid yet · on 30 days’ credit · payment due by 10 Dec 2026';
-		expect(await paymentLine('first')).toBe(words);
 		const cheque = await pay('first', 6_000);
 		expect([await due('first'), await account(biz)]).toEqual([0, 0]);
-		// The invoice was made while money was due, and a payment never rewrites it.
-		expect(await paymentLine('first')).toBe(words);
 		minute();
 		await service(app, ReceiptUndoService).paymentBounced(
 			'first',

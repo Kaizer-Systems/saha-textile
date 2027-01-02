@@ -146,7 +146,7 @@ describe('invoices controller (D1)', () => {
 		expect(plain.rendered[0]?.copies[0]?.values['ewayBill']).toBeUndefined();
 	});
 
-	it('says an invoice on credit is not paid yet as it was when it was made, also once its order is paid', async () => {
+	it('says an invoice on credit is not paid yet only while its order still has money due', async () => {
 		const printed = async (dueINR: number | null, credit: TaxInvoice['credit']) => {
 			const copies: { values: Record<string, string> }[] = [];
 			const prints = new InvoicePdfService(
@@ -165,14 +165,8 @@ describe('invoices controller (D1)', () => {
 			await prints.render({ ...invoice, credit }, ['original']);
 			return copies[0]?.values['payment'];
 		};
-		const credit = { days: 30, dueOn: '2027-01-21' };
-		const words = 'Not paid yet · on 30 days’ credit · payment due by 21 Jan 2027';
-		const unpaid = { ...credit, unpaidOnIssue: true };
-		expect([await printed(5_000, unpaid), await printed(0, unpaid)]).toEqual([words, words]);
-		// Paid ahead when it was made: it never says so, whatever became of the order since.
-		expect(await printed(5_000, { ...credit, unpaidOnIssue: false })).toBeUndefined();
-		// Made before that was kept: by what its order owes on the day it is printed.
-		expect(await printed(5_000, credit)).toBe(words);
+		const credit = { days: 30, dueOn: '2027-01-21' } as TaxInvoice['credit'];
+		expect(await printed(5_000, credit)).toBe('Not paid yet · on 30 days’ credit · payment due by 21 Jan 2027');
 		expect(await printed(0, credit)).toBeUndefined();
 		expect(await printed(null, credit)).toBeUndefined();
 		expect(await printed(5_000, null)).toBeUndefined();

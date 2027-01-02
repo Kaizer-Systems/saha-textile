@@ -57,12 +57,9 @@ export class InvoicePdfService {
 		// Printed as the bill keeps it: the salesman's name of the day the bill was made (kept as issued on purpose).
 		const order = await this.orders?.findById(orderId);
 		const salesman = order?.salesman?.name ?? null;
-		// Picture 22: an invoice on credit says "Not paid yet" with its due day when money was due as it was made, and says
-		// so again at every print: a payment never rewrites it. One made before that was kept goes by what its order owes
-		// now (the order's own summary, kept in step with every payment).
-		const { credit } = invoice;
-		const unpaid = credit?.unpaidOnIssue ?? (order?.balance?.dueINR ?? 0) > 0;
-		const payment = credit && unpaid ? creditPaymentLine(credit) : null;
+		// Picture 22: an invoice on credit says "Not paid yet" with its due day while its order still has money due
+		// (the order's own summary, kept in step with every payment); once nothing is due the line is left out.
+		const payment = invoice.credit && (order?.balance?.dueINR ?? 0) > 0 ? creditPaymentLine(invoice.credit) : null;
 		const print = (copy: InvoiceCopy) => taxInvoiceData(invoice, seller, copy, band, salesman, payment);
 		const pdf = await this.formats.renderActiveCopies('taxInvoice', [print(first), ...others.map(print)]);
 		const copy = others.length ? 'all copies' : first;

@@ -257,8 +257,7 @@ export class NoteInvoiceService {
 				const invoice =
 					how === 'invoice'
 						? await this.invoices.issueFromNote(
-								// With what it owes once the left-out pieces are off: the invoice keeps whether it was paid.
-								{ ...decided, ...(await this.money.summary(decided, now)) },
+								decided,
 								{
 									locationId: note.locationId,
 									quantities: new Map(

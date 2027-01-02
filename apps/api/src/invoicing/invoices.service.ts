@@ -464,14 +464,13 @@ export class InvoicesService {
 
 	/**
 	 * Order to Invoice brief, picture 18 ("Credit days count from the invoice date"): the invoice of an order on account
-	 * keeps the business's credit days of today, the day its money is due, and whether any was due when it was made (the
-	 * order as its caller hands it on, from the same step). Null for every other order.
+	 * keeps the business's credit days of today and the day its money is due. Null for every other order.
 	 */
 	private async creditOf(order: Order, date: string): Promise<NonNullable<TaxInvoice['credit']> | null> {
 		const businessId = onAccountBusiness(order);
 		if (!businessId || !this.businesses) return null;
 		const days = (await this.businesses.findById(businessId))?.roles.customer?.creditDays ?? 0;
-		return { days, dueOn: invoiceDueOn(date, days), unpaidOnIssue: (order.balance?.dueINR ?? 0) > 0 };
+		return { days, dueOn: invoiceDueOn(date, days) };
 	}
 
 	private async issue(
@@ -629,7 +628,7 @@ export class InvoicesService {
 			ratesPendingCa: true,
 			billOfSupply: composition,
 			...(exported ? { export: exported } : {}),
-			// Copied values, kept as issued on purpose: the credit days, the due day and what was owed when it is made.
+			// Copied values, kept as issued on purpose: the credit days and the due day of the day the invoice is made.
 			...(credit ? { credit } : {}),
 			// Copied values, kept as issued on purpose: a filing taken back afterwards never moves the invoice.
 			...paper?.months,

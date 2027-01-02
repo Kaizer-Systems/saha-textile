@@ -1,4 +1,4 @@
-import { Component, computed, effect, inject, signal, untracked, viewChildren } from '@angular/core';
+import { Component, computed, effect, inject, type Signal, signal, untracked, viewChildren } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
@@ -52,6 +52,10 @@ const COMPANY_REFUSALS: readonly string[] = [
 /** The book profit of the note's example ("on ₹10 lakh of book profit"), as its words write it. */
 const EXAMPLE_BOOK_PROFIT_INR = 1_000_000;
 
+/** A read that has answered, or has failed once: nothing waits for its further tries. */
+const settled = (read: { data: Signal<unknown>; failureCount: Signal<number> }): boolean =>
+	read.data() !== undefined || read.failureCount() > 0;
+
 const newId = (prefix: string): string => `${prefix}_${Math.random().toString(36).slice(2, 10)}`;
 
 /**
@@ -90,21 +94,22 @@ export class CompanyProfileSettings {
 		queryFn: () => firstValueFrom(this.templates.opens(this.form()?.kind ?? 'proprietorship')),
 	}));
 	readonly booksSetUp = computed(() => this.opens.data()?.booksSetUp ?? false);
-	/** The API would not set the books up for this person: where they work changed since the page read it. */
-	private readonly booksRefused = signal(false);
 	/**
-	 * AT1: whether Save sets up the books as well. They belong to the whole company, so the API lets only an Administrator,
-	 * or a person who works at every open location, set them up. Anyone else who may change the company saves it by itself,
-	 * and so does a person whose locations are not read: the button offers only what is known to be allowed.
+	 * Whether this person may set up the books; null while that hangs on where they work and it isn't read yet. The books
+	 * belong to the whole company, so the API lets only an Administrator, or a person who works at every open location.
 	 */
-	readonly setsUpBooks = computed(
-		() =>
-			!this.booksSetUp() &&
-			!this.booksRefused() &&
-			this.auth.permissions().includes('accounts_template.edit') &&
-			(this.auth.administrator() ||
-				(this.reach.ready() && this.reach.everyOpen().every((id) => !this.reach.lookOnly(id)))),
-	);
+	private readonly maySetUpBooks = computed<boolean | null>(() => {
+		if (!this.auth.permissions().includes('accounts_template.edit')) return false;
+		if (this.auth.administrator()) return true;
+		return this.reach.ready() ? this.reach.everyOpen().every((id) => !this.reach.lookOnly(id)) : null;
+	});
+	/** The first reading is in: the page shows, with the button it keeps. */
+	private readonly opened = signal(false);
+	/**
+	 * AT1: whether Save sets up the books as well; otherwise it saves the company by itself. Said once, as the page opens,
+	 * from what is known then, so the button doesn't change under the hand: after that only its own press changes it.
+	 */
+	readonly setsUpBooks = signal(false);
 	readonly saving = signal(false);
 	readonly effects = computed(() => (this.form() ? kindEffects(this.form()!.kind) : null));
 	/** The day the books start as the books themselves stand, and whether a person confirmed the one set. */
@@ -172,9 +177,18 @@ export class CompanyProfileSettings {
 	});
 
 	constructor() {
+		// The page opens once the company, what its kind opens and where the person works are read. Their locations are
+		// waited for no longer than the page's own reads: without them it opens all the same, and Save saves the company.
+		effect(() => {
+			if (this.opened() || !this.query.data() || !settled(this.opens)) return;
+			const maySetUp = this.maySetUpBooks();
+			if (maySetUp === null && !settled(this.booksStart)) return;
+			this.setsUpBooks.set(maySetUp === true && this.opens.data()?.booksSetUp === false);
+			this.opened.set(true);
+		});
 		effect(() => {
 			const data = this.query.data();
-			if (data) untracked(() => this.form.set(structuredClone(data)));
+			if (data && this.opened()) untracked(() => this.form.set(structuredClone(data)));
 		});
 	}
 
@@ -388,12 +402,15 @@ export class CompanyProfileSettings {
 				withBooks ? this.gateway.saveWithBooks(write, copy) : this.gateway.saveProfile(write, copy),
 			);
 			await this.queryClient.invalidateQueries({ queryKey: COMPANY_KEYS.profile });
-			if (withBooks) await this.queryClient.invalidateQueries({ queryKey: ['accounts-templates'] });
+			if (withBooks) {
+				this.setsUpBooks.set(false);
+				await this.queryClient.invalidateQueries({ queryKey: ['accounts-templates'] });
+			}
 			this.notifier.showSuccess(this.transloco.translate('company_saved'));
 		} catch (error) {
 			this.notifier.showError(this.refused(error));
 			// From now on the button saves the company by itself, as the refusal says.
-			if (refusalCode(error) === 'location_out_of_scope') this.booksRefused.set(true);
+			if (refusalCode(error) === 'location_out_of_scope') this.setsUpBooks.set(false);
 		} finally {
 			this.saving.set(false);
 		}

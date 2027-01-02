@@ -4,7 +4,7 @@ import { provideRouter } from '@angular/router';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { provideTanStackQuery, QueryClient } from '@tanstack/angular-query-experimental';
-import { NEVER, type Observable, of, throwError } from 'rxjs';
+import { NEVER, type Observable, Subject, map, of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { AccountsTemplatesGateway } from '@core/accounts/accounts-templates.gateway';
@@ -90,12 +90,15 @@ function setup(
 		partnerPay?: TemplatesOpen['partnerPay'];
 		/** The header's answer about locations; one still on its way, or that couldn't be read. */
 		places?: Observable<LocationChip>;
+		/** The page's other reads, when they come later than the company or fail. */
+		opensRead?: (opens: TemplatesOpen) => Observable<TemplatesOpen>;
+		startRead?: Observable<BooksStartState>;
 		administrator?: boolean;
 	} = {},
 ) {
 	const gateway = {
 		profile: vi.fn(() => (current ? of(current) : NEVER)),
-		booksStart: vi.fn(() => of(options.start ?? started)),
+		booksStart: vi.fn(() => options.startRead ?? of(options.start ?? started)),
 		confirmBooksStart: vi.fn(() => (options.confirmError ? throwError(() => options.confirmError) : of(started))),
 		saveProfile: vi.fn(() => (options.failSave ? throwError(() => new Error('down')) : of(current))),
 		saveWithBooks: vi.fn(() =>
@@ -104,7 +107,7 @@ function setup(
 				: of(current),
 		),
 	};
-	const opens = {
+	const opens: TemplatesOpen = {
 		charts: [
 			{ code: 'CH-COMMON', name: 'Shared chart', version: 2 },
 			{ code: 'CH-PROP', name: 'Proprietor', version: 1 },
@@ -115,7 +118,7 @@ function setup(
 		booksSetUp: options.booksSetUp ?? false,
 		partnerPay: options.partnerPay ?? null,
 	};
-	const templates = { opens: vi.fn(() => of(opens)) };
+	const templates = { opens: vi.fn(() => options.opensRead?.(opens) ?? of(opens)) };
 	const notifier = { showSuccess: vi.fn(), showError: vi.fn() };
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
@@ -273,6 +276,74 @@ describe('Settings › Company (accounts brief J1, CT1–CT6)', () => {
 			// A location they can only look at is not one they work at.
 			const looksAt = { ...atOne, elsewhere: [], lookOnly: [BARASAT] };
 			expect(await pressed(rights, { places: of(looksAt) })).toEqual(alone);
+		});
+
+		/** Every text the button shows from now on, each once, in order; what the page shows before it has opened is null. */
+		const watched = async (fixture: ReturnType<typeof setup>['fixture'], ...steps: (() => void)[]) => {
+			const seen: (string | null)[] = [];
+			for (const step of [() => undefined, ...steps]) {
+				step();
+				for (let i = 0; i < 6; i++) {
+					await new Promise((r) => setTimeout(r, 0));
+					fixture.detectChanges();
+					const says = button(fixture)?.textContent?.trim() ?? null;
+					expect(!!fixture.nativeElement.querySelector('#co_legal')).toBe(says !== null);
+					if (!seen.length || seen.at(-1) !== says) seen.push(says);
+				}
+			}
+			return seen;
+		};
+
+		it('opens with the right button when where the person works is read after the company', async () => {
+			for (const [answer, says] of [
+				[everywhere, 'co_save_set_up'],
+				[atOne, 'save'],
+			] as const) {
+				const places = new Subject<LocationChip>();
+				const startRead = new Subject<BooksStartState>();
+				const { fixture, gateway } = setup(owned, rights, { places, startRead });
+				const seen = await watched(
+					fixture,
+					() => places.next(answer),
+					() => startRead.next(started),
+				);
+				expect(seen).toEqual([null, says]);
+				expect(gateway.profile).toHaveBeenCalledTimes(1);
+			}
+		});
+
+		it('waits for it no longer than for the page’s other reads, and keeps Save until the page is opened again', async () => {
+			const places = new Subject<LocationChip>();
+			const startRead = new Subject<BooksStartState>();
+			const { fixture, page, gateway } = setup(owned, rights, { places, startRead });
+			const seen = await watched(
+				fixture,
+				() => startRead.next(started),
+				() => places.next(everywhere),
+			);
+			expect(seen).toEqual([null, 'save']);
+			await page.save();
+			expect([gateway.saveWithBooks.mock.calls.length, gateway.saveProfile.mock.calls.length]).toEqual([0, 1]);
+		});
+
+		it('never offers books that are set up, and doesn’t know it while what the kind opens is unread', async () => {
+			const answered = new Subject<void>();
+			const late = setup(owned, rights, {
+				booksSetUp: true,
+				opensRead: (opens) => answered.pipe(map(() => opens)),
+			});
+			expect(await watched(late.fixture, () => answered.next())).toEqual([null, 'save']);
+			const failed = setup(owned, rights, { opensRead: () => throwError(() => new Error('down')) });
+			expect((await watched(failed.fixture)).filter(Boolean)).toEqual(['save']);
+		});
+
+		it('says Save once the books are set up with the company', async () => {
+			const { fixture, page, gateway } = setup(owned, rights);
+			expect((await watched(fixture)).at(-1)).toBe('co_save_set_up');
+			await page.save();
+			expect(await watched(fixture)).toEqual(['save']);
+			await page.save();
+			expect([gateway.saveWithBooks.mock.calls.length, gateway.saveProfile.mock.calls.length]).toEqual([1, 1]);
 		});
 
 		it('says Save while where the person works is not known, unless they are an Administrator', async () => {

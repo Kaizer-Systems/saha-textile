@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
-import { AdminApi, ensureBooksTakeLastMonth, ensureShopTakesUpi, type Json } from './business-setup';
+import { AdminApi, ensureBooksTakeLastMonth, ensureMoneyLands, ensureShopTakesUpi, type Json } from './business-setup';
 import { withDatabase } from './database';
 import { calendar, dayCell, dayInWords, indianDay, openCalendar, pickDay, tamper } from './date-box';
 import { checkoutByUpi, paidByUpi, placeOrder, takeByUpi } from './order-steps';
@@ -171,13 +171,15 @@ async function cannotBeChosen(page: Page, day: string, why: string): Promise<voi
 
 test.describe('The day money came in', () => {
 	// Three of the forms take UPI, which needs its bank first. The money of each came in yesterday, or three days ago is
-	// too early for it: days the books must take, also on the first of a month.
+	// too early for it: days the books must take, also on the first of a month. Once the books are set up, a bank transfer
+	// needs the account it lands in.
 	test.beforeAll(async ({ browser }) => {
 		const context = await browser.newContext({ storageState: ADMIN_STATE });
 		try {
 			const api = new AdminApi(context.request);
 			await ensureShopTakesUpi(api);
 			await ensureBooksTakeLastMonth(api);
+			await ensureMoneyLands(api);
 		} finally {
 			await context.close();
 		}

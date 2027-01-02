@@ -2,6 +2,7 @@ import ExcelJS from 'exceljs';
 import { describe, expect, it } from 'vitest';
 
 import { cellValue, csvRows, readReport } from '../src/payroll/biometric-report';
+import { madeCell, madeWorkbook } from './made-workbook';
 
 /**
  * Brief 26 B1: a biometric machine's report read on the server as rows of cells: a CSV (or .txt) as text, an Excel
@@ -122,5 +123,28 @@ describe('a blank cell in a workbook row (B1)', () => {
 			['', '', '02/11/2026'],
 		]);
 		expect((rows as unknown[][]).every((row) => row.every((_, i) => i in row))).toBe(true);
+	});
+});
+
+describe('a cell left out of a workbook’s row (B1)', () => {
+	const HEADING = `<row r="1">${madeCell('A1', 'Emp No')}${madeCell('B1', 'Name')}${madeCell('C1', 'Hours')}</row>`;
+	const read = (rows: string) => readReport('November.xlsx', madeWorkbook(rows).toString('base64'));
+
+	it('leaves every other cell under its own heading, since each says where it stands', async () => {
+		const heading = ['Emp No', 'Name', 'Hours'];
+		// The name was left out of the file's second row: 9 is still the hours, and never the name.
+		const left = `<row r="2">${madeCell('A2', 101)}${madeCell('C2', 9)}</row>`;
+		expect(await read(HEADING + left)).toEqual([heading, [101, '', 9]]);
+		// Also the first one, and in whatever order the cells come.
+		const first = `<row r="2">${madeCell('C2', 9)}${madeCell('B2', 'Priya')}</row>`;
+		expect(await read(HEADING + first)).toEqual([heading, ['', 'Priya', 9]]);
+	});
+
+	it('refuses a workbook that says of none of its cells, or of a row, where it stands', async () => {
+		const row = (number: string, ...cells: (string | number)[]) =>
+			`<row${number}>${cells.map((value) => madeCell(null, value)).join('')}</row>`;
+		const none = `${row(' r="1"', 'Emp No', 'Name', 'Hours')}${row(' r="2"', 101, 9)}`;
+		expect(await read(none)).toBe('biometric_file_kind');
+		expect(await read(`${HEADING}<row>${madeCell('A2', 101)}</row>`)).toBe('biometric_file_kind');
 	});
 });

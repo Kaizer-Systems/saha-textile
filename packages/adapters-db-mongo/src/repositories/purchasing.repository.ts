@@ -91,10 +91,13 @@ import {
 	InventoryCostLayerModel,
 	InventoryLedgerModel,
 	InventorySettingsModel,
+	LedgerEntryModel,
 	LIVE_PURCHASE_ENTRY_STATUSES,
 	LocationStockModel,
 	ShopDetailsModel,
 	OpeningStockModel,
+	OrderModel,
+	PartyOpeningModel,
 	ProductModel,
 	ProductVariantModel,
 	PurchaseInvoiceModel,
@@ -415,6 +418,21 @@ export class MongoSupplierRepository implements SupplierRepository {
 			{ $pull: { prepaidUses: { id: useId } }, $set: { updatedAt: at } },
 			{ session: sessionFrom(context) },
 		).exec();
+	}
+
+	async hasDealings(id: string, context?: TransactionContext): Promise<boolean> {
+		// One after the other: the delete asks inside its step, whose session takes one read at a time.
+		const session = sessionFrom(context) ?? null;
+		const named =
+			(await PurchaseInvoiceModel.exists({ supplierId: id }).session(session)) ??
+			(await PurchaseOrderModel.exists({ supplierId: id }).session(session)) ??
+			(await ExpenseBillModel.exists({ supplierId: id }).session(session)) ??
+			(await SelfInvoiceModel.exists({ supplierId: id }).session(session)) ??
+			(await SupplierPaymentModel.exists({ supplierId: id }).session(session)) ??
+			(await PartyOpeningModel.exists({ businessId: id }).session(session)) ??
+			(await LedgerEntryModel.exists({ businessId: id }).session(session)) ??
+			(await OrderModel.exists({ 'buyer.businessId': id }).session(session));
+		return named !== null;
 	}
 
 	async softDelete(id: string, actorId: string | null, at: string): Promise<void> {

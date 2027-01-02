@@ -175,6 +175,8 @@ A set-off recorded before set-offs entered the books has two rows and no voucher
 
 A business holds at least one of the two roles; a save with neither is refused (**A business must buy from us, sell to us, or both.**). The credit limit and days are saved only with `business.credit`: a business created by someone without it starts at 0 and 0, and an edit by them keeps the saved ones. The zone is read only without `business.assign`. A save names the revision it was edited from and is refused when someone else saved first.
 
+**Deleting a supplier** (Purchases › Suppliers) hides the whole business, since one record is the supplier and the customer. It is refused while anything names the business: a purchase paper, a payment, an opening balance, money of its account or an order it placed (`supplier_has_documents`). Such a business is marked inactive instead.
+
 The country list of a delivery address leaves out the [countries we don't offer](./countries-not-offered.md), and the API refuses an address in one, a new one or an edited one. The country of a business abroad is picked on the supplier form and only kept by this one: a business there is saved as before, and a new one in a listed country is refused.
 
 ### API

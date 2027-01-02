@@ -1,5 +1,5 @@
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
-import { AuditLogModel, MongoSupplierRepository, SupplierModel } from '@saha-textile/adapters-db-mongo';
+import { AuditLogModel, MongoSupplierRepository, OrderModel, SupplierModel } from '@saha-textile/adapters-db-mongo';
 import {
 	PurchaseEntryWrite,
 	PurchaseGoodsCheck,
@@ -253,6 +253,15 @@ describe.skipIf(!canRun())('a purchases step and its line in the edit log', { ti
 		const unused = await shop.business({}, null);
 		await oneWithItsLine('purchase.supplier.delete', () => suppliers.remove(unused, OWNER_ID));
 		await expect(suppliers.get(unused)).rejects.toMatchObject({ status: 404 });
+		// One record is the supplier and the customer: with an order it placed it stays, and what it owes with it.
+		const buyer = await shop.business({}, null);
+		await OrderModel.collection.insertOne({
+			_id: 'ord_of_a_supplier',
+			orderNumber: 'ST-SUPPLIER',
+			buyer: { kind: 'business', businessId: buyer },
+		} as never);
+		expect(await refusal(suppliers.remove(buyer, OWNER_ID))).toBe('supplier_has_documents');
+		expect(await suppliers.get(buyer)).toMatchObject({ id: buyer, active: true });
 		// Another party's GSTIN is told in words, and nothing of the save stays.
 		const other = await suppliers.get(await shop.business({}, null));
 		const { gstin: theirs, pan } = other;

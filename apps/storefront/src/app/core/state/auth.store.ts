@@ -44,9 +44,15 @@ interface AuthStateModel {
 	/** Transloco key for the last failure, cleared on the next attempt. Never a raw sentence. */
 	error: string | null;
 	pending: boolean;
+	/**
+	 * Known, not only assumed: the person signed out here, or the API answered that nobody is signed in. An API that gave
+	 * no answer leaves it as it was, although nobody is shown as signed in then. What this browser holds of a customer
+	 * (the copy of their bag) goes only on this.
+	 */
+	sessionGone: boolean;
 }
 
-const INITIAL: AuthStateModel = { status: 'unknown', user: null, error: null, pending: false };
+const INITIAL: AuthStateModel = { status: 'unknown', user: null, error: null, pending: false, sessionGone: false };
 
 /**
  * Failure states are Transloco KEYS, not sentences.
@@ -91,11 +97,16 @@ export const AuthStore = signalStore(
 			router = inject(Router),
 		) => {
 			function applySession(user: AuthUser): void {
-				patchState(store, { status: 'authenticated', user, error: null, pending: false });
+				patchState(store, { status: 'authenticated', user, error: null, pending: false, sessionGone: false });
 			}
 
 			function applyAnonymous(error: string | null = null): void {
 				patchState(store, { status: 'anonymous', user: null, error, pending: false });
+			}
+
+			function applyGone(): void {
+				applyAnonymous();
+				patchState(store, { sessionGone: true });
 			}
 
 			return {
@@ -104,11 +115,17 @@ export const AuthStore = signalStore(
 				 * token, because every later state-changing request has to echo it.
 				 */
 				async bootstrap(): Promise<void> {
-					const user = await firstValueFrom(gateway.currentUser());
-					if (user) {
-						applySession(user);
-						accountStore.loadUser();
-					} else {
+					try {
+						const user = await firstValueFrom(gateway.currentUser());
+						if (user) {
+							applySession(user);
+							accountStore.loadUser();
+						} else {
+							applyGone();
+						}
+					} catch {
+						// Refused, and then the interceptor has said what became of the session, or not answered:
+						// one that cannot be confirmed is never shown as signed in.
 						applyAnonymous();
 					}
 					try {
@@ -249,7 +266,7 @@ export const AuthStore = signalStore(
 						await firstValueFrom(gateway.resetPassword(input));
 						// The API revoked every session for this account, including any this
 						// browser held, so the local state must follow rather than linger.
-						applyAnonymous();
+						applyGone();
 						return true;
 					} catch {
 						patchState(store, { pending: false, error: ERROR_KEYS.resetToken });
@@ -303,15 +320,19 @@ export const AuthStore = signalStore(
 					} finally {
 						// Clear locally even if the call failed: leaving the UI signed-in after
 						// the user asked to leave is the worse outcome on a shared device.
-						applyAnonymous();
+						applyGone();
 						accountStore.clear();
 						void router.navigate(['/auth/login']);
 					}
 				},
 
-				/** Drops local session state after the API reports the session is gone (401). */
-				authClear(): void {
-					applyAnonymous();
+				/**
+				 * Drops local session state after a 401 that could not be recovered. `gone` says that the API
+				 * refused the session itself; a renewal it did not answer leaves that open.
+				 */
+				authClear(gone: boolean): void {
+					if (gone) applyGone();
+					else applyAnonymous();
 					accountStore.clear();
 				},
 

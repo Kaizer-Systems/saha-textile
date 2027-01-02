@@ -1,20 +1,26 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
+import { toObservable } from '@angular/core/rxjs-interop';
 
 import { TranslocoService } from '@jsverse/transloco';
 import { Actions, createEffect, ofType } from '@ngrx/effects';
 import { Action, Store } from '@ngrx/store';
-import { concatMap, delay, EMPTY, filter, map, Observable, switchMap, take } from 'rxjs';
+import { combineLatest, concatMap, delay, EMPTY, filter, map, Observable, switchMap, take } from 'rxjs';
 import { catchError } from 'rxjs/operators';
 
+import { AuthStore } from '@core/state/auth.store';
 import { CartService } from '@data-access/services/cart.service';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { ApiCartView, cartItem, lineChoice } from './cart-view';
 import { CartActions } from './cart.actions';
-import { selectCartItems } from './cart.selectors';
+import { selectCartItems, selectCartOfAccount } from './cart.selectors';
 
-const loaded = (view: ApiCartView) => ({ items: view.lines.map(cartItem), total: view.subtotalINR });
+const loaded = (view: ApiCartView) => ({
+	items: view.lines.map(cartItem),
+	total: view.subtotalINR,
+	ofAccount: view.ofAccount,
+});
 
 /** What goes to the server's cart: a read, or one of the shopper's changes. */
 type CartCall = ReturnType<
@@ -39,6 +45,7 @@ export class CartEffects {
 	private cartService = inject(CartService);
 	private notificationService = inject(NotificationService);
 	private transloco = inject(TranslocoService);
+	private authStore = inject(AuthStore);
 
 	/** Says why, then leaves the cart as the server last described it. */
 	private refused = (error: HttpErrorResponse): Observable<never> => {
@@ -128,6 +135,18 @@ export class CartEffects {
 			ofType(CartActions.addToCart),
 			filter(({ payload }) => payload.quantity < 0),
 			map(({ payload }) => CartActions.updateCart({ payload })),
+		),
+	);
+
+	/**
+	 * A customer's bag, on screen and in the browser's copy, goes once their session is known to be over, whichever comes
+	 * first: that answer, or a late one of the cart. A guest's own bag stays, and so does any bag while the API does not
+	 * answer.
+	 */
+	leaveAccountBag$ = createEffect(() =>
+		combineLatest([toObservable(this.authStore.sessionGone), this.store.select(selectCartOfAccount)]).pipe(
+			filter(([gone, ofAccount]) => gone && ofAccount),
+			map(() => CartActions.accountBagLeft()),
 		),
 	);
 

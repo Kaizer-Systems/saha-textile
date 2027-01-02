@@ -12,12 +12,15 @@ export const cartAdapter = createEntityAdapter<ICart>();
 
 export interface CartStateModel extends EntityState<ICart> {
 	total: number;
+	/** The lines are a signed-in customer's: they leave this browser with their session, its saved copy included. */
+	ofAccount: boolean;
 	stickyCartOpen: boolean;
 	sidebarCartOpen: boolean;
 }
 
 export const initialCartState: CartStateModel = cartAdapter.getInitialState({
 	total: 0,
+	ofAccount: false,
 	stickyCartOpen: false,
 	sidebarCartOpen: false,
 });

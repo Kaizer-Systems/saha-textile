@@ -18,13 +18,13 @@ import { dayRules } from '@core/date-rules/day-rules.testing';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { menu } from '@shared/data/menu';
+import { choose, isList, nameOf, optionsOf } from '@shared/ui/select/select.testing';
 
 import routes from './edocs.routes';
 import { TdsFiledPopup } from './tds-filed-popup';
 import { TdsPayablePage, quarterDays, quarterOf } from './tds-payable-page';
 
 import type { ReasonAsk } from '@features/purchasing/shared/reason-popup';
-import { choose, isList, nameOf, optionsOf } from '@shared/ui/select/select.testing';
 import type { TdsFiledChange, TdsFilingState, TdsPayableRow, TdsQuarter, TdsQuarterRow } from '@saha-textile/contracts';
 
 /**

@@ -12,13 +12,13 @@ import { AccountStore } from '@core/state/account.store';
 import { toAccountUser } from '@data-access/adapters/customer-to-account-user';
 import { ICustomer, ICustomerAddress } from '@data-access/interfaces/customer.interface';
 import { TitleCasePipe } from '@shared/pipes/title-case.pipe';
-import { ADDRESS_SENTENCES, refusedCall, spoken } from '@shared/util/said-refusals.testing';
+import { ADDRESS_SENTENCES, refusedCall, spoken } from '@shared/util/shop-refusals.testing';
 
 import { Adresses } from './adresses';
 import { draftOfSaved, ShopAddressPopup } from './shop-address-popup';
 
 import type { PostalAddressInput } from '@saha-textile/contracts';
-import type { SaidRefusal } from '@shared/util/said-refusals';
+import type { SaidRefusal } from '@shared/util/shop-refusals';
 
 // The server's list only names a country in a browser that can't.
 vi.mock('@core/geo/geo.gateway', async (original) => ({

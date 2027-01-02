@@ -36,7 +36,7 @@ import { GiftCardPreview } from '@shared/ui/gift-card-preview/gift-card-preview'
 import { NoData } from '@shared/ui/no-data/no-data';
 import { ShopAddressForm } from '@shared/ui/shop-address-form/shop-address-form';
 import { translatedBreadcrumb } from '@shared/util/breadcrumb-i18n';
-import { saidRefusal, type SaidRefusal } from '@shared/util/said-refusals';
+import { saidRefusal, type SaidRefusal } from '@shared/util/shop-refusals';
 
 import { CheckoutGiftCards } from './checkout-gift-cards/checkout-gift-cards';
 import { PaymentCurrencyPopup, popupCurrencies } from './payment-currency-popup/payment-currency-popup';

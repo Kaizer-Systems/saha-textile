@@ -23,7 +23,7 @@ import { Breadcrumb } from '@shared/ui/breadcrumb/breadcrumb';
 import { Button } from '@shared/ui/button/button';
 import { ContactSentModal } from '@shared/ui/modal/contact-sent-modal/contact-sent-modal';
 import { translatedBreadcrumb } from '@shared/util/breadcrumb-i18n';
-import { saidRefusal } from '@shared/util/said-refusals';
+import { saidRefusal } from '@shared/util/shop-refusals';
 
 import type { PublicStoreLocation, StoreDayHours } from '@data-access/interfaces/store-location.interface';
 

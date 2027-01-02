@@ -11,7 +11,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AuthStore } from '@core/state/auth.store';
 import { CartService } from '@data-access/services/cart.service';
 import { NotificationService } from '@data-access/services/notification.service';
-import { refusedCall, spoken } from '@shared/util/said-refusals.testing';
+import { refusedCall, spoken } from '@shared/util/shop-refusals.testing';
 
 import { ApiCartView } from './cart-view';
 import { CartActions } from './cart.actions';

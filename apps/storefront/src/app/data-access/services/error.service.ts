@@ -5,7 +5,7 @@ import { Injectable, PLATFORM_ID, inject } from '@angular/core';
 import { TranslocoService } from '@jsverse/transloco';
 import { type ApiErrorCode, readApiErrorCode, readApiErrorMessage } from '@saha-textile/http-transport';
 
-import { saidRefusal, type SaidRefusal } from '@shared/util/said-refusals';
+import { saidRefusal, type SaidRefusal } from '@shared/util/shop-refusals';
 
 /** The kinds of failure the shop's words are keyed by. A sign-in that ran out belongs to the auth interceptor. */
 const GENERAL_WORDS: ReadonlySet<ApiErrorCode> = new Set([

@@ -49,7 +49,7 @@
 		"./src/**/*.d.ts",
 		"../storefront/src/app/core/state/auth.store.ts",
 		"../storefront/src/app/data-access/services/error.service.ts",
-		"../storefront/src/app/shared/util/said-refusals.ts",
+		"../storefront/src/app/shared/util/shop-refusals.ts",
 		"../admin/src/app/core/state/auth.store.ts",
 		"../admin/src/app/core/state/cart/**/*.ts",
 		"../admin/src/app/shared/directives/out-side-directive.ts",

@@ -3,7 +3,7 @@ title: Expense bills
 description: Bills from registered suppliers for services and expenses (rent, software, fees) booked with their GST credit, paid by payment voucher, and counted in supplier statements, rule 37, GSTR-2B and GSTR-6.
 status: implemented
 audience: [backend, frontend, operator]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 search_keywords: credit note debit note fixed asset equipment laptop advance recharge prepaid expenses used this month set against advance Shiprocket MSG91 expense bill service bill rent software CA fees courier SAC reverse charge registered supplier goods transporter GTA advocate import of services supplier abroad foreign currency USD exchange rate input tax credit ITC blocked 17(5) composition reverse charge self-invoice payment voucher supplier statement rule 37 180 days GSTR-2B IMS GSTR-6 ISD
 source_of_truth:
     - packages/contracts/src/expense-bills.ts
@@ -140,7 +140,7 @@ they work at, and no other expense bill. A ticked **Deduct TDS** holds the payme
 ([Deducting TDS on a payment](./tds.md#deducting-tds-on-a-payment)). The paper is a **Supplier payment** (`SP/…`,
 counted for the whole company) for a bill from India, and a **Payment voucher** (`PV/…`, counted by the bill
 location's GST registration) for a bill under reverse charge (`MONEY_PAPERS` in
-`packages/core-domain/src/orders/numbering.ts`); both are kept as payment vouchers (`paper` says which). The bill keeps `paidINR` and its vouchers
+`packages/core-domain/src/orders/numbering.ts`); both are kept as payment vouchers (`paper` says which). The paper is made out to the supplier's legal name and address of the moment it is made ([The paper's print](./self-invoices.md#the-papers-print)). The bill keeps `paidINR` and its vouchers
 (`GET /admin/expense-bills/:id/payment-vouchers`). Cancelling such a voucher in Accounts › Payment vouchers reverses its
 posting and the bill is owed all it settled again: the money that left, the TDS kept, and for a bill abroad the exchange
 difference (`voucherSettledINR`). Those vouchers sit under the "Supplier bills" chip.
@@ -191,8 +191,7 @@ one after the other, so the same money is never used twice: the second is refuse
 
 **One form, one payment.** **Pay in advance** and **Used this month** send the key their pop-up made when it opened
 (`requestKey`). A double press, or a retry after an answer that never came, is answered with the first one's result; the
-same key with other details is refused, naming what is already booked (`supplier_advance_already_booked`,
-`supplier_prepaid_already_used`).
+same key with other details is refused, naming what is already booked (`supplier_advance_already_booked`, `supplier_prepaid_already_used`). A new bill, a credit note and a set-off are added once in the same way ([Saves that add something once](../backend/adds-once.md)).
 
 **Undoing one of them.** The bill's page lists each amount set against the advance under **Payment vouchers**, and the
 supplier's page each use of a recharge, with **Undo** beside it (`accounts.edit`, a reason asked):

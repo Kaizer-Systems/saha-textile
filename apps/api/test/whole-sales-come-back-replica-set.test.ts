@@ -274,8 +274,8 @@ describe.skipIf(!canRun())('whole sales that come back', { timeout: 120_000 }, (
 		(await notes.listForOrder(orderId)).filter((note) => note.status === 'issued' && !note.debitNoteId);
 
 	/** A button pressed once, or twice at the same moment: then one press does it and the other is refused. */
-	const press = async (sale: Sale, step: () => Promise<unknown>) => {
-		if (!sale.twice) return step();
+	const press = async (sale: Sale, step: () => Promise<unknown>): Promise<void> => {
+		if (!sale.twice) return void (await step());
 		const pressed = await raceAtOnce(2, step);
 		expect(pressed.map(({ ok }) => ok).sort()).toEqual([false, true]);
 	};
@@ -373,7 +373,8 @@ describe.skipIf(!canRun())('whole sales that come back', { timeout: 120_000 }, (
 			expect(Number.isInteger(note.totalINR)).toBe(true);
 		}
 		const deliveryINR = sale.deliveryINR ?? 0;
-		const goods = invoice?.lines.filter((line) => !line.delivery) ?? [];
+		// An invoice's lines are its goods; the delivery charge stands beside them.
+		const goods = invoice?.lines ?? [];
 		for (const column of COLUMNS) {
 			const said = made.flatMap(({ lines }) => lines.map((line) => line[column]));
 			expect([column, sum(said)]).toEqual([column, sum(goods.map((line) => line[column]))]);

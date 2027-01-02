@@ -239,6 +239,14 @@ describe('writing it off', () => {
 		});
 	});
 
+	it('leaves one that was sent and cancelled with the figures of its paper, whatever went back since', async () => {
+		const doc = kept({ status: 'cancelled', taxableINR: 980, totalINR: 1030 });
+		expect(await build({ doc }).service.checks('pr_1')).toMatchObject({ valueINR: 980, inputTaxINR: 50 });
+		const { service, saved } = build({ doc });
+		await service.writeOff('pr_1', REASON, by);
+		expect(saved.returns[0]).toMatchObject({ taxableINR: 980, writeOff: { valueINR: 980, inputTaxINR: 50 } });
+	});
+
 	it('of a bill without credit, or one not numbered, says so in plain words', async () => {
 		const { service, texts } = build({
 			doc: kept({ purchaseEntryNumber: null }),

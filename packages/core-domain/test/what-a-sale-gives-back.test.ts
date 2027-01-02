@@ -34,7 +34,10 @@ const NAMED = [99_900, 165_000, 250_000, 330_000, 49_960, 4_950, 49_940, 99_950,
 const PAISE = [...Array.from({ length: 100 }, (_, at) => at + 1), 101, 149, 199, 9_901, 9_905, 9_949, 9_950, 9_999];
 const RUPEES = Array.from({ length: 200 }, (_, at) => 100 * (1 + at * 100 + (at % 100)));
 
-describe('what was sold and came back, whatever the price, the rate and the order', () => {
+/** Tens of thousands of sales in one test: with coverage on, a busy machine takes longer than a test's usual 5 seconds. */
+const MANY = { timeout: 120_000 };
+
+describe('what was sold and came back, whatever the price, the rate and the order', MANY, () => {
 	it('reads its rates from the dated rule data', () => {
 		expect(RATES.length).toBeGreaterThan(1);
 	});

@@ -1346,8 +1346,9 @@ describe('issuing a credit note (B4 → B5)', () => {
 		await expect(made.service.issue(draft.id, 5, null, NOW)).rejects.toThrow('credit_note_changed');
 		await made.service.issue(draft.id, 0, null, NOW);
 		await expect(made.service.issue(draft.id, 1, null, NOW)).rejects.toThrow('credit_note_not_draft');
+		// One of the two pieces came back with its ₹4,680: as much is left on the line for a price cut.
 		const discount = {
-			lines: [{ lineId: 'a', lowerByINR: 9_000 }],
+			lines: [{ lineId: 'a', lowerByINR: 4_500 }],
 			reason: 'x',
 			refundTo: 'original_payment' as const,
 		};
@@ -1355,7 +1356,7 @@ describe('issuing a credit note (B4 → B5)', () => {
 		const second = await made.service.priceAdjustment('ord_1', discount, null, NOW);
 		await made.service.issue(first.id, 0, null, NOW);
 		await expect(made.service.issue(second.id, 0, null, NOW)).rejects.toThrow(
-			'credit_note_problem:more_than_the_line:BAN-3 ₹360',
+			'credit_note_problem:more_than_the_line:BAN-3 ₹180',
 		);
 		const lost = setup({ noVariant: true, delivered: null });
 		const parcel = await lost.service.undelivered('ord_1', 'shp_1', null, NOW);
@@ -1730,14 +1731,13 @@ describe('a credit note after the last day to lower GST: a commercial one', () =
 		});
 		expect(made.numbered).toEqual([{ type: 'commercialCreditNote' }]);
 		expect(made.ensured).toEqual(['gst_borne_on_credit_notes']);
-		// One of two sarees invoiced at 8,914.29 + 222.85 + 222.86 = ₹9,360. Its half: 4,457.15 (from .145, half up) +
-		// 111.43 (from .425) + 111.43 = 4,680.01, so 0.01 of rounding comes off. The GST inside it is the shop's cost.
+		// One of two sarees invoiced at 8,914.29 + 222.85 + 222.86 = ₹9,360. The piece that stays keeps its half of the
+		// GST, 111.43 + 111.43, so 111.42 + 111.43 goes back, and 4,457.15 of the price: ₹4,680. The GST is the shop's cost.
 		const posted = rows(made.posted[0]);
 		expect(posted).toEqual([
 			['sales_returns', 445_715],
-			['gst_borne_on_credit_notes', 22_286],
+			['gst_borne_on_credit_notes', 22_285],
 			['debtors_control', -468_000],
-			['rounding_off', -1],
 			['stock_in_hand', 312_000],
 			['cost_of_goods_sold', -312_000],
 		]);
@@ -1747,7 +1747,7 @@ describe('a credit note after the last day to lower GST: a commercial one', () =
 			expect.objectContaining({ quantityDelta: 1, reasonCode: 'restock', on: '2027-12-01' }),
 		]);
 		expect(made.returns.find((r) => r.id === asked.id)?.status).toBe('credit_note');
-		expect(made.logged.at(-1)?.metadata).toMatchObject({ outputTaxINR: 0, gstBorneINR: 222.86 });
+		expect(made.logged.at(-1)?.metadata).toMatchObject({ outputTaxINR: 0, gstBorneINR: 222.85 });
 	});
 
 	it('says what a draft would be today, and never issues a kind the person has not seen', async () => {

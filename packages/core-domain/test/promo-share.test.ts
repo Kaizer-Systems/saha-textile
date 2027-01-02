@@ -143,7 +143,8 @@ describe('the part that goes back with some pieces', () => {
 	});
 });
 
-describe('an order’s promotional money, whatever becomes of its pieces', () => {
+/** Tens of thousands of orders in one test: with coverage on, a busy machine takes longer than a test's usual 5 seconds. */
+describe('an order’s promotional money, whatever becomes of its pieces', { timeout: 120_000 }, () => {
 	it('is all back on its cards once every piece is: returned, cancelled, left out, undone, lapsed, spent', () => {
 		const draw = seeded(20_270_107);
 		const wrong: string[] = [];

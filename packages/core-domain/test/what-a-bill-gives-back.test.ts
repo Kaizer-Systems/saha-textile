@@ -26,7 +26,10 @@ const oneByOne = (way: readonly number[]): BillAct[] =>
 		{ do: 'send', doc: as },
 	]);
 
-describe('a supplier’s bill that goes back, whatever its rates, its freight and the order', () => {
+/** Tens of thousands of bills in one test: with coverage on, a busy machine takes longer than a test's usual 5 seconds. */
+const MANY = { timeout: 120_000 };
+
+describe('a supplier’s bill that goes back, whatever its rates, its freight and the order', MANY, () => {
 	it('one to five pieces in every way, with freight at a rate of its own, claimed or in the cost', () => {
 		const draw = seeded(20_270_105);
 		function* cases(): Generator<readonly [Bill, BillAct[]]> {

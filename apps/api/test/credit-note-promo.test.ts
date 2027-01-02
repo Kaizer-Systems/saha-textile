@@ -210,7 +210,7 @@ function setup(o: Options = {}) {
 			claimRefund: async () => true,
 		} as never,
 		{ append: async (row: unknown) => row } as never,
-		{} as never,
+		{ listForOrder: async () => [] } as never,
 		null,
 		null,
 		null,

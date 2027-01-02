@@ -111,7 +111,7 @@ function harness(options: Options = {}) {
 				const state = input.state ?? '';
 				return { ...input, country: input.countryCode, state, gstStateCode: gstStateCodeOf(state) };
 			},
-			add: async () => undefined,
+			keepFromOrder: async () => undefined,
 		} as never,
 		{
 			tryCart: async () => ({

@@ -15,6 +15,7 @@ import { AccountsTemplatesService } from '../accounts-templates/accounts-templat
 import { AdminCartService } from '../admin-orders/admin-cart.service';
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { DocumentFormatsService } from '../documents/document-formats.service';
+import { invoicePaymentLine } from '../documents/payment-line';
 import { taxInvoiceData } from '../documents/tax-invoice-print';
 import { ADMIN_ORDER_REPOSITORY, CASH_REPOSITORY, LOCATION_REPOSITORY, STOCK_READ_REPOSITORY } from '../infra/tokens';
 import { InvoicesService } from '../invoicing/invoices.service';
@@ -169,7 +170,16 @@ export class CounterDeskService {
 		const bytes = await this.formats.renderActiveCopies(
 			'taxInvoice',
 			// Every counter bill prints its salesman's name, as kept on the bill (none on bills made before salesmen were kept).
-			[taxInvoiceData(invoice, seller, 'original', null, order.salesman?.name ?? null)],
+			[
+				taxInvoiceData(
+					invoice,
+					seller,
+					'original',
+					null,
+					order.salesman?.name ?? null,
+					invoicePaymentLine(invoice, order.balance?.dueINR ?? 0),
+				),
+			],
 			paper,
 		);
 		return { bytes, fileName: `${invoice.number.replace(/\//g, '-')}.pdf` };

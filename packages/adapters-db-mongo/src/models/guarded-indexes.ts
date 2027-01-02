@@ -111,6 +111,18 @@ export const CHECKOUT_ORDER_KEY: GuardedIndex = {
 	partialFilterExpression: { checkoutKey: { $type: 'string' }, status: { $in: STANDING_ORDER_STATUSES } },
 };
 
+/**
+ * A-44 (audit): one payment has one payment dispute still to be decided, a draft or an open one, since each takes its
+ * money out of the gateway's in the books. A case won or lost no longer counts, so a later one for the rest of the
+ * payment can be recorded. Release step 0156 names the payments with two and builds the key once there are none.
+ */
+export const OPEN_DISPUTE_KEY: GuardedIndex = {
+	collection: COLLECTION_NAMES.PaymentDispute,
+	name: 'open_dispute_per_payment',
+	key: { paymentId: 1 },
+	partialFilterExpression: { status: { $in: ['draft', 'open'] } },
+};
+
 export const GUARDED_INDEXES: readonly GuardedIndex[] = [
 	SOLD_CARD_LINE_KEY,
 	INVOICED_LINE_KEY,
@@ -119,6 +131,7 @@ export const GUARDED_INDEXES: readonly GuardedIndex[] = [
 	TDS_CHALLAN_KEY,
 	EMPLOYEE_LOGIN_KEY,
 	CHECKOUT_ORDER_KEY,
+	OPEN_DISPUTE_KEY,
 ];
 
 /** The guarded index names of one collection. */

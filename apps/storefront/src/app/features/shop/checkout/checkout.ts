@@ -120,7 +120,6 @@ type PayOff = NonNullable<CheckoutQuote['payBlocked']> | 'refused';
 /** "new" or a saved address's server id. */
 type Choice = 'new' | string;
 
-/** An amount in the order's currency, the way the shop writes money. */
 /**
  * The words after the amount in "You pay the rest, ₹3,500, by card…" (checkout and pay page). They start with the
  * comma, so the templates keep them in their own element right after the amount: a space before them would read
@@ -130,6 +129,7 @@ export function payRestTail(currency: string): string {
 	return currency === 'INR' ? 'chk_pay_rest_inr' : 'chk_pay_rest_paypal';
 }
 
+/** An amount in the order's currency, the way the shop writes money. */
 export function shopMoney(amount: number, currency: string): string {
 	if (currency === 'INR') return `₹${Math.round(amount).toLocaleString('en-IN')}`;
 	try {
@@ -470,8 +470,10 @@ export class Checkout {
 		return amount ? `${amount < 0 ? '−' : '+'}${this.rupees(Math.abs(amount))}` : null;
 	});
 
+	/** An amount in the order's currency; rupees keep their paise, so a piece's share of a coupon reads as its row does. */
 	money(amount: number): string {
-		return shopMoney(amount, this.q()?.currency ?? this.currency());
+		const currency = this.q()?.currency ?? this.currency();
+		return currency === 'INR' ? this.rupees(amount) : shopMoney(amount, currency);
 	}
 
 	/** A coupon's rupees in the order's currency (the quote converts at the same rate as the total). */
@@ -482,8 +484,9 @@ export class Checkout {
 		return this.money(amountINR * rate);
 	}
 
+	/** Whole rupees as the shop writes them ("₹500"), and the paise a coupon leaves ("₹89.75"), so the rows add up. */
 	rupees(amount: number): string {
-		return shopMoney(amount, 'INR');
+		return Number.isInteger(amount) ? shopMoney(amount, 'INR') : rupees2(amount);
 	}
 
 	/** "₹500.00": a balance with paise, as the gift cards and wallet step writes it (brief S3). */
@@ -559,7 +562,8 @@ export class Checkout {
 		if (abroad) return t('chk_ship_abroad', { count: abroad.furtherUnits ?? 0 });
 		const charged = entries.filter((entry) => entry.result === 'productCharge' && entry.amountINR > 0);
 		const [first] = charged;
-		if (!first) return entries.length ? t('chk_ship_all_free') : '';
+		// A rule that charges one amount for the whole order has no piece to name: the amount beside it says it all.
+		if (!first) return entries.length && !q.shipping.charge ? t('chk_ship_all_free') : '';
 		const units = charged.reduce((sum, entry) => sum + (entry.units ?? 1), 0);
 		const unit = first.unitAmountINR ?? first.amountINR;
 		const free = entries.some((entry) => entry.result === 'free');

@@ -356,7 +356,7 @@ export const SCREENS = [
 	// `giftCardRefusal` (core/gift-cards/gift-card-refusal.ts) on the admin's gift card pages.
 	{
 		file: 'gift-cards/gift-card-pictures.service.ts',
-		by: ['artSave', 'refuse'],
+		by: ['refuse'],
 		prefix: 'gc_refusal_',
 		named: [`${ADMIN}/core/gift-cards/gift-card-refusal.ts`, 'PICTURE_NAMED'],
 	},
@@ -548,7 +548,7 @@ export const SCREENS = [
 	// says so beside it), and the words and terms a sign-up shows.
 	{
 		file: 'consent/marketing-consent.service.ts',
-		by: ['invalid', 'oneClick', 'stale', 'undo'],
+		by: ['invalid', 'oneClick', 'resume', 'stale', 'undo'],
 		prefix: '',
 		words: SHOP_WORDS,
 		named: [`${SHOP}/features/page/offers-links/offers-links.ts`, 'PROBLEM_WORDS'],

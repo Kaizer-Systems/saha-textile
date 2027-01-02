@@ -3,6 +3,7 @@ import { type Model, Schema, model, models } from 'mongoose';
 import { COLLECTION_NAMES } from '../collection-names';
 import type { AggregateDoc } from './purchasing.model';
 import { IS_TEXT } from './is-text';
+import { photoKey } from './photo-key';
 
 const loose = { strict: false, strictQuery: false, versionKey: false, timestamps: false } as const;
 
@@ -34,6 +35,7 @@ const SelfInvoiceSchema = new Schema<AggregateDoc>(
 );
 SelfInvoiceSchema.index(REGISTRATION_NUMBER_KEY, { unique: true, partialFilterExpression: HAS_NUMBER });
 SelfInvoiceSchema.index({ supplierId: 1, createdAt: 1 });
+photoKey(SelfInvoiceSchema, 'attachments.assetId');
 export const SelfInvoiceModel: Model<AggregateDoc> =
 	(models.SelfInvoice as Model<AggregateDoc>) ?? model<AggregateDoc>('SelfInvoice', SelfInvoiceSchema);
 
@@ -59,5 +61,6 @@ PaymentVoucherSchema.index({ 'against.kind': 1, 'against.id': 1 });
 PaymentVoucherSchema.index({ supplierId: 1, date: 1 });
 // The cash paid on a day, for the limit on cash to one person (A-70).
 PaymentVoucherSchema.index({ mode: 1, date: 1 });
+photoKey(PaymentVoucherSchema, 'remittance.form15cbMediaId');
 export const PaymentVoucherModel: Model<AggregateDoc> =
 	(models.PaymentVoucher as Model<AggregateDoc>) ?? model<AggregateDoc>('PaymentVoucher', PaymentVoucherSchema);

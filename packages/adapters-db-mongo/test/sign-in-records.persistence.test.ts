@@ -193,7 +193,14 @@ describe.skipIf(!hasMongoEnv())('sign-in records under their guards (integration
 		it('reads who a person is, with an empty name as none', async () => {
 			await put(
 				AdminUserModel,
-				person('u1', { email: 'asha@example.test', staffId: 'stas0001', displayName: ' Asha ' }),
+				person('u1', {
+					email: 'asha@example.test',
+					staffId: 'stas0001',
+					displayName: ' Asha ',
+					firstName: 'Asha',
+					surname: 'Das',
+					updatedAt: new Date('2026-12-30T06:00:00.000Z'),
+				}),
 				person('u2', { status: 'disabled', displayName: '  ' }),
 			);
 			expect(await accounts.findStanding('u1')).toEqual({
@@ -203,6 +210,9 @@ describe.skipIf(!hasMongoEnv())('sign-in records under their guards (integration
 				email: 'asha@example.test',
 				staffId: 'stas0001',
 				displayName: 'Asha',
+				firstName: 'Asha',
+				surname: 'Das',
+				updatedAt: '2026-12-30T06:00:00.000Z',
 			});
 			expect(await transactions.withTransaction((context) => accounts.findStanding('u2', context))).toEqual({
 				id: 'u2',
@@ -211,6 +221,9 @@ describe.skipIf(!hasMongoEnv())('sign-in records under their guards (integration
 				email: null,
 				staffId: null,
 				displayName: null,
+				firstName: null,
+				surname: null,
+				updatedAt: null,
 			});
 			expect(await accounts.findStanding('gone')).toBeNull();
 			expect(await accounts.activeAmong(['u1', 'u2', 'gone'])).toEqual(['u1']);

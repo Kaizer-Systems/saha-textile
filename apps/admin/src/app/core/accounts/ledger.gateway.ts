@@ -9,7 +9,6 @@ import type {
 	AccountGroup,
 	AccountGroupWrite,
 	AccountStatement,
-	ChartOfAccounts,
 	GstReturnFiling,
 	GstReturnFilingTakeBack,
 	GstReturnFilingWrite,
@@ -23,6 +22,7 @@ import type {
 	PeriodGrid,
 	PeriodLock,
 	PeriodLockWrite,
+	PersonChart,
 	TrialBalanceView,
 	VoucherKind,
 	VoucherDetail,
@@ -60,8 +60,8 @@ export class LedgerGateway {
 	private readonly http = inject(HttpClient);
 	private readonly api = (path: string) => `${runtimeConfig.apiUrl}/admin/accounts${path}`;
 
-	chart(): Observable<ChartOfAccounts> {
-		return this.http.get<ChartOfAccounts>(this.api('/chart'));
+	chart(): Observable<PersonChart> {
+		return this.http.get<PersonChart>(this.api('/chart'));
 	}
 	balances(on: string): Observable<Record<string, number>> {
 		return this.http.get<Record<string, number>>(this.api('/balances'), { params: { on } });

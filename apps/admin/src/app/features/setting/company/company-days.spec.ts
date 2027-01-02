@@ -11,6 +11,7 @@ import { expect, it, vi } from 'vitest';
 import { AccountsTemplatesGateway } from '@core/accounts/accounts-templates.gateway';
 import { CompanyGateway } from '@core/company/company.gateway';
 import { dayLimits, pickDay, refusedDay, saidBy, writeInto } from '@core/date-rules/day-limits.testing';
+import { LocationsGateway } from '@core/locations/locations.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
@@ -84,6 +85,7 @@ async function open(
 			dayLimits(TODAY, how.limits).provider,
 			{ provide: CompanyGateway, useValue: gateway },
 			{ provide: AccountsTemplatesGateway, useValue: { opens: () => of(opens) } },
+			{ provide: LocationsGateway, useValue: { chip: () => NEVER } },
 			{ provide: AuthStore, useValue: rights },
 			{ provide: NotificationService, useValue: notifier },
 		],

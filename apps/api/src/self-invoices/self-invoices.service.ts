@@ -17,6 +17,7 @@ import {
 	type PaymentVoucherListQuery,
 	type SelfInvoiceCancel,
 	type SelfInvoiceForm,
+	type SelfInvoiceIssueNew,
 	type SelfInvoiceListQuery,
 	type SelfInvoicePayWrite,
 	type SelfInvoiceWrite,
@@ -380,17 +381,34 @@ export class SelfInvoicesService {
 
 	async create(write: SelfInvoiceWrite, principal: AuthenticatedPrincipal | undefined, now = new Date()) {
 		const draft = await this.build(write, null, principal, now);
-		const by = actorOf(principal);
+		return addingOnce(
+			this.tx,
+			'selfInvoice',
+			(context) => this.keepDraft(draft, context),
+			({ id }) => ({ id }),
+		);
+	}
+
+	/** A new draft, with its line in the edit log. */
+	private async keepDraft(draft: SelfInvoice, context: TransactionContext): Promise<SelfInvoice> {
+		await this.invoices.insert(draft, context);
 		const said = { supplier: draft.supplierName, what: draft.rule.name };
+		await this.log.append(draft.createdBy, 'selfInvoice.create', 'selfInvoice', draft.id, [], said, context);
+		return draft;
+	}
+
+	/** "Issue" on a new one: made and issued in one step, so one that can't be issued leaves no draft and takes no number. */
+	async createIssued(write: SelfInvoiceIssueNew, principal: AuthenticatedPrincipal | undefined, now = new Date()) {
+		const draft = await this.build(write, null, principal, now);
+		const issue = await this.readyToIssue(draft, principal, now, write.sameMonthReason ?? null);
 		return addingOnce(
 			this.tx,
 			'selfInvoice',
 			async (context) => {
-				await this.invoices.insert(draft, context);
-				await this.log.append(by, 'selfInvoice.create', 'selfInvoice', draft.id, [], said, context);
-				return draft;
+				await this.keepDraft(draft, context);
+				return this.issueIn(draft, issue, context);
 			},
-			({ id }) => ({ id }),
+			({ id, number }) => ({ id, number }),
 		);
 	}
 
@@ -452,8 +470,17 @@ export class SelfInvoicesService {
 		sameMonthReason: string | null = null,
 	) {
 		const draft = await this.draft(id, version);
-		const actor = actorOf(principal);
-		const date = istDay(now);
+		const issue = await this.readyToIssue(draft, principal, now, sameMonthReason);
+		return this.tx.withTransaction((context) => this.issueIn(draft, issue, context));
+	}
+
+	/** What a draft is issued with: its days checked by their rules, and its last day by rule 47A. */
+	private async readyToIssue(
+		draft: SelfInvoice,
+		principal: AuthenticatedPrincipal | undefined,
+		now: Date,
+		sameMonthReason: string | null,
+	) {
 		const stamp = await checkDay(this.dates, 'selfInvoice.receivedOn', draft.receivedOn, principal, { now });
 		await checkDay(this.dates, 'selfInvoice.forMonth', draft.forMonth, principal, {
 			now,
@@ -461,77 +488,88 @@ export class SelfInvoicesService {
 		});
 		// Rule 47A by the day the supply was received (RS-GST); no limit in force: never late.
 		const dueBy = selfInvoiceDeadline(draft.receivedOn, (await this.rule47A())(draft.receivedOn)?.days ?? null);
-		return this.tx.withTransaction(async (context) => {
-			// Read in this step: of two issued at once, the journal's next number is taken by one, and the other runs
-			// again and finds the first.
-			const same = sameSupplySelfInvoice(draft, await this.invoices.forSupplier(draft.supplierId, context));
-			if (same && !sameMonthReason)
-				throw new ConflictException(
-					accountsRefusal('self_invoice_same_month', {
-						number: String(selfInvoiceName(same)),
-						month: draft.forMonth,
-					}),
-				);
-			// s.31(3)(f): counted by the GST registration the self-invoice is made under (kept on the draft).
-			const number = await this.numbers.issue(
-				'selfInvoice',
-				{
-					date: now,
-					gstRegistrationId: draft.gstRegistrationId,
-					holder: { kind: 'selfInvoice', id },
-					by: actor,
-				},
-				context,
+		return { principal, now, sameMonthReason, stamp, dueBy };
+	}
+
+	/** Issues a draft in the step given: refused by any part of it, nothing of the step is kept. */
+	private async issueIn(
+		draft: SelfInvoice,
+		issue: Awaited<ReturnType<SelfInvoicesService['readyToIssue']>>,
+		context: TransactionContext,
+	): Promise<SelfInvoice> {
+		const { principal, now, sameMonthReason, stamp, dueBy } = issue;
+		const { id } = draft;
+		const actor = actorOf(principal);
+		const date = istDay(now);
+		// Read in this step: of two issued at once, the journal's next number is taken by one, and the other runs
+		// again and finds the first.
+		const same = sameSupplySelfInvoice(draft, await this.invoices.forSupplier(draft.supplierId, context));
+		if (same && !sameMonthReason)
+			throw new ConflictException(
+				accountsRefusal('self_invoice_same_month', {
+					number: String(selfInvoiceName(same)),
+					month: draft.forMonth,
+				}),
 			);
-			const posted = await this.ledger.post(
-				{
-					date,
-					narration: `Self-invoice ${number} · ${draft.supplierName} · ${draft.rule.name}`,
-					lines: selfInvoicePosting(draft).map((row) => ({
-						ledger: { role: row.role },
-						locationId: draft.locationId,
-						debitPaise: row.debitPaise,
-						creditPaise: row.creditPaise,
-					})),
-					source: { type: 'selfInvoice', id, number },
-					idempotencyKey: `selfInvoice:${id}`,
-					mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
-					stamp,
-					about: { party: draft.supplierName },
-				},
-				context,
-				actor,
-			);
-			const next: SelfInvoice = {
-				...draft,
-				number,
-				status: 'issued',
+		// s.31(3)(f): counted by the GST registration the self-invoice is made under (kept on the draft).
+		const number = await this.numbers.issue(
+			'selfInvoice',
+			{
+				date: now,
+				gstRegistrationId: draft.gstRegistrationId,
+				holder: { kind: 'selfInvoice', id },
+				by: actor,
+			},
+			context,
+		);
+		const posted = await this.ledger.post(
+			{
 				date,
-				// Audit C4-1.11: its tax counts in the return of its own day, until a payment made before it says otherwise.
-				taxOn: date,
-				late: dueBy !== null && date > dueBy,
-				journalVoucherId: posted.id,
-				updatedAt: now.toISOString(),
-				updatedBy: actor,
-				issuedAt: now.toISOString(),
-				issuedBy: actor,
-			};
-			const issued = await this.saveOrConflict(next, draft.version, context);
-			await this.log.append(
-				actor,
-				'selfInvoice.issue',
-				'selfInvoice',
-				id,
-				[],
-				{
-					number: issued.number,
-					late: issued.late,
-					...(same ? { besides: selfInvoiceName(same), reason: sameMonthReason } : {}),
-				},
-				context,
-			);
-			return issued;
-		});
+				narration: `Self-invoice ${number} · ${draft.supplierName} · ${draft.rule.name}`,
+				lines: selfInvoicePosting(draft).map((row) => ({
+					ledger: { role: row.role },
+					locationId: draft.locationId,
+					debitPaise: row.debitPaise,
+					creditPaise: row.creditPaise,
+				})),
+				source: { type: 'selfInvoice', id, number },
+				idempotencyKey: `selfInvoice:${id}`,
+				mayPostWhenClosed: !!principal?.permissions.includes('accounts.lock'),
+				stamp,
+				about: { party: draft.supplierName },
+			},
+			context,
+			actor,
+		);
+		const next: SelfInvoice = {
+			...draft,
+			number,
+			status: 'issued',
+			date,
+			// Audit C4-1.11: its tax counts in the return of its own day, until a payment made before it says otherwise.
+			taxOn: date,
+			late: dueBy !== null && date > dueBy,
+			journalVoucherId: posted.id,
+			updatedAt: now.toISOString(),
+			updatedBy: actor,
+			issuedAt: now.toISOString(),
+			issuedBy: actor,
+		};
+		const issued = await this.saveOrConflict(next, draft.version, context);
+		await this.log.append(
+			actor,
+			'selfInvoice.issue',
+			'selfInvoice',
+			id,
+			[],
+			{
+				number: issued.number,
+				late: issued.late,
+				...(same ? { besides: selfInvoiceName(same), reason: sameMonthReason } : {}),
+			},
+			context,
+		);
+		return issued;
 	}
 
 	/** Paid from: the cash named, or the cash ledger, for cash; else the bank ledger chosen, or the only one the books have. */

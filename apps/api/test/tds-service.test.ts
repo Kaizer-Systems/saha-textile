@@ -646,6 +646,140 @@ describe('a payment’s deduction kept and dropped (B2)', () => {
 	});
 });
 
+describe('the TDS a year’s closing took from a firm’s partners (R2-14)', () => {
+	const SECTION = { key: 'partner_payments', code: '194T', name: 'Payments to partners', ratePercent: 10 };
+	const PARTNER = { id: 'prt_1', name: 'Rina Das', pan: 'ABCPA1111A', baseINR: 120_000, amountINR: 12_000 };
+	const undone = { reason: 'Posted again', at: '2027-04-20T06:00:00.000Z', by: 'adm_owner' };
+	const taken = (over: Record<string, unknown> = {}) => ({
+		year: '2026-27',
+		run: 2,
+		day: '2027-03-31',
+		section: SECTION,
+		partners: [PARTNER],
+		...over,
+	});
+	const kept = (id: string, over: Partial<TdsDeduction> = {}) =>
+		deduction(id, '2027-03-31', {
+			supplierId: 'prt_1',
+			partyName: 'Rina Das',
+			partyPan: 'ABCPA1111A',
+			key: 'partner_payments',
+			code: '194T',
+			name: 'Payments to partners',
+			baseINR: 120_000,
+			ratePercent: 10,
+			amountINR: 12_000,
+			source: { type: 'partnerShare', id: '2026-27:1:prt_1', number: '2026-27' },
+			...over,
+		});
+	const context = { session: 'tx' } as never;
+
+	it('is kept as one deduction for each partner, dated the day the amounts were credited', async () => {
+		const { service, store, templates } = build({ deductions: [] });
+		const ref = {
+			setCode: 'RS-TDS',
+			version: 3,
+			entry: 1,
+			key: 'partner_payments',
+			code: '194T',
+			from: '2025-04-01',
+		};
+		templates.tdsSectionsOn.mockResolvedValue([
+			{ entry: { ...SECTION, code: '393' }, duty: { liable: true, basis: 'always' }, ref: null },
+			{ entry: SECTION, duty: { liable: true, basis: 'always' }, ref },
+		] as never);
+		await service.keepForPartners(taken(), undone, context);
+		expect(store.deductions).toHaveBeenCalledWith('2027-03-31', '2027-03-31', context);
+		expect(store.insertDeduction.mock.calls).toEqual([
+			[
+				{
+					id: expect.stringMatching(/^tds_[0-9a-f-]{36}$/),
+					date: '2027-03-31',
+					supplierId: 'prt_1',
+					partyName: 'Rina Das',
+					partyPan: 'ABCPA1111A',
+					...SECTION,
+					baseINR: 120_000,
+					amountINR: 12_000,
+					noPan: false,
+					source: { type: 'partnerShare', id: '2026-27:2:prt_1', number: '2026-27' },
+					challanId: null,
+					reversed: false,
+					rule: ref,
+					createdAt: undone.at,
+					createdBy: 'adm_owner',
+				},
+				context,
+			],
+		]);
+		expect(store.claimMonth).toHaveBeenCalledExactlyOnceWith('2027-03', '194T', context);
+		expect(store.markReversed).not.toHaveBeenCalled();
+	});
+
+	it('is left as it stands, challan and all, when the year is posted again with the same figures', async () => {
+		const { service, store } = build({
+			deductions: [
+				kept('tds_same', { challanId: 'tdc_1' }),
+				// A supplier's of the same day, and one taken back before, are none of its business.
+				deduction('tds_supplier', '2027-03-31'),
+				kept('tds_gone', { amountINR: 9_000, reversed: true }),
+			],
+		});
+		await service.keepForPartners(taken(), undone, context);
+		expect(store.markReversed).not.toHaveBeenCalled();
+		expect(store.insertDeduction).not.toHaveBeenCalled();
+		expect(store.claimMonth).not.toHaveBeenCalled();
+	});
+
+	it('takes back what reads otherwise now, keeps the new one, and matches the month’s challans again', async () => {
+		const { service, store } = build({
+			deductions: [
+				kept('tds_old', { amountINR: 9_000, baseINR: 90_000 }),
+				kept('tds_left', { supplierId: 'prt_2' }),
+			],
+		});
+		await service.keepForPartners(taken(), undone, context);
+		expect(store.markReversed.mock.calls).toEqual([
+			['tds_old', undone, context],
+			['tds_left', undone, context],
+		]);
+		expect(store.insertDeduction.mock.calls.map(([d]) => [d.supplierId, d.amountINR, d.source.id])).toEqual([
+			['prt_1', 12_000, '2026-27:2:prt_1'],
+		]);
+		// No entry to name: the deduction stands without one, and is listed as such.
+		expect(store.insertDeduction.mock.calls[0]?.[0]).not.toHaveProperty('rule');
+		expect(store.claimMonth).toHaveBeenCalledExactlyOnceWith('2027-03', '194T', context);
+		// The profit kept in the business instead: nothing is taken from a partner any more.
+		const none = build({ deductions: [kept('tds_old')] });
+		await none.service.keepForPartners(taken({ section: null }), undone, context);
+		expect(none.store.markReversed).toHaveBeenCalledExactlyOnceWith('tds_old', undone, context);
+		expect(none.store.insertDeduction).not.toHaveBeenCalled();
+	});
+
+	it('is paid by its own challan, from the ledger the closing holds it on', async () => {
+		const { service, ledger, store } = build({ deductions: [kept('tds_1')] });
+		const challan = await service.challan(
+			{
+				month: '2027-03',
+				code: '194T',
+				amountINR: 12_000,
+				paidOn: '2027-04-25',
+				cin: '0510308-25042027-00007',
+				paidFromLedgerId: 'led_hdfc',
+			},
+			owner,
+			new Date('2027-04-25T06:00:00.000Z'),
+		);
+		expect(ledger.post.mock.calls[0]?.[0]).toMatchObject({
+			lines: [
+				{ ledger: { role: 'tds_payable_partners' }, debitPaise: 1_200_000, locationId: 'loc_bar' },
+				{ ledger: { id: 'led_hdfc' }, creditPaise: 1_200_000, locationId: 'loc_bar' },
+			],
+		});
+		expect(store.tieChallan).toHaveBeenCalledWith(['tds_1'], challan.id, { session: 'tx' });
+	});
+});
+
 describe('the deduction a payment voucher prints (revision 6, C4)', () => {
 	it('finds it under the voucher, or under the supplier payment of a purchase entry, and none without TDS', async () => {
 		const found = deduction('tds_1', '2026-11-05');

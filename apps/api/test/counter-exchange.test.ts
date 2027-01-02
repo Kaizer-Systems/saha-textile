@@ -162,6 +162,7 @@ describe('an exchange at the counter (P3)', () => {
 			{ how: 'by_hand', method: 'cash', ledgerId: 'led_till', reference: 'CASH CN/26-27/000014' },
 			'adm_priya',
 			NOW,
+			principal,
 		);
 		expect(sales.sell).toHaveBeenCalledWith(
 			expect.objectContaining({

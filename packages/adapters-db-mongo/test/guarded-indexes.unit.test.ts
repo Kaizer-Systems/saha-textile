@@ -33,6 +33,7 @@ describe('guarded indexes', () => {
 			['tdsChallans', 'tds_challan_month_section_line_cin', ['month', 'code', 'line', 'payee', 'cinKey']],
 			['employees', 'employee_login', ['userId']],
 			['orders', 'shop_order_per_checkout', ['checkoutKey']],
+			['paymentDisputes', 'open_dispute_per_payment', ['paymentId']],
 		]);
 	});
 

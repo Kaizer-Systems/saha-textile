@@ -10,6 +10,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { AccountsTemplatesGateway } from '@core/accounts/accounts-templates.gateway';
 import { CompanyGateway } from '@core/company/company.gateway';
 import { dayLimits, pickDay } from '@core/date-rules/day-limits.testing';
+import { LocationsGateway } from '@core/locations/locations.gateway';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
@@ -128,7 +129,6 @@ function setup(current: CompanyProfile | null, permissions = ['setting.index', '
 	};
 	const templates = {
 		opens: vi.fn(() => of({ charts: [], taxRules: [], reports: [], locked: 0, booksSetUp: true })),
-		setUpBooks: vi.fn(() => of([])),
 	};
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
@@ -145,6 +145,7 @@ function setup(current: CompanyProfile | null, permissions = ['setting.index', '
 			provideTanStackQuery(new QueryClient()),
 			{ provide: CompanyGateway, useValue: gateway },
 			{ provide: AccountsTemplatesGateway, useValue: templates },
+			{ provide: LocationsGateway, useValue: { chip: () => NEVER } },
 			dayLimits('2026-12-26').provider,
 			{ provide: AuthStore, useValue: { permissions: signal(permissions), administrator: signal(false) } },
 			{ provide: NotificationService, useValue: { showSuccess: vi.fn(), showError: vi.fn() } },

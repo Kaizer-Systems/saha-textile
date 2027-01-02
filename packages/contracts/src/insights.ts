@@ -586,6 +586,7 @@ export const InsightRestockRow = z.object({
 	sku: z.string(),
 	/** `inStock`, `perWeek`, `reorderPoint` and `suggestQty` are pieces, or metres of fabric sold by the metre. */
 	soldBy: z.enum(['piece', 'metre']),
+	/** What is free to sell: on hand, less held, less kept for orders, which are counted as sold already. */
 	inStock: z.number(),
 	perWeek: z.number(),
 	daysLeft: z.number().nullable(),

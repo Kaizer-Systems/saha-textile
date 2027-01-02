@@ -166,6 +166,8 @@ export interface GiftCardDesignRepository {
 	get(id: string, context?: TransactionContext): Promise<GiftCardDesign | null>;
 	insert(design: GiftCardDesign, context?: TransactionContext): Promise<GiftCardDesign>;
 	save(design: GiftCardDesign, context?: TransactionContext): Promise<GiftCardDesign>;
+	/** Whether a design names this stored file, in its picture of now or in an earlier one. */
+	namesFile(key: string): Promise<boolean>;
 	/** Sets each design's position to its place in `ids`. */
 	reorder(ids: readonly string[], context?: TransactionContext): Promise<void>;
 	settings(context?: TransactionContext): Promise<GiftCardSettings | null>;

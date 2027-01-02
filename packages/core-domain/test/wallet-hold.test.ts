@@ -82,7 +82,8 @@ describe('what each open case of an order holds', () => {
 		{ id: 'pay_pp', amount: 60, amountINR: 6_300 },
 		{ id: 'pay_two', amount: 30, amountINR: 3_150 },
 	];
-	const holds = (cases: { paymentId: string; amount: number }[], leftOf: Record<string, number>, freeINR: number) =>
+	type Case = { paymentId: string; amount: number; otherCases?: never };
+	const holds = (cases: Case[], leftOf: Record<string, number>, freeINR: number) =>
 		disputeWalletHolds({
 			cases: cases.map((each, index) => ({ id: `pdp_${index}`, ...each })),
 			payments,
@@ -96,6 +97,13 @@ describe('what each open case of an order holds', () => {
 		expect(holds([{ paymentId: 'pay_pp', amount: 60 }], { pay_pp: 500 }, 200)).toEqual([200]);
 		expect(holds([{ paymentId: 'pay_pp', amount: 60 }], { pay_pp: 500 }, -10)).toEqual([0]);
 		expect(holds([{ paymentId: 'pay_gone', amount: 60 }], { pay_gone: 500 }, 900)).toEqual([0]);
+	});
+
+	it('holds for a case of another part that waits for this one to close too, up to the whole payment', () => {
+		const waits = (amount: number) => ({ paymentId: 'pay_pp', amount: 3, otherCases: [{ amount }] as never });
+		expect(holds([waits(2)], { pay_pp: 900 }, 900)).toEqual([525]);
+		expect(holds([waits(60)], { pay_pp: 900 }, 900)).toEqual([900]);
+		expect(holds([waits(3)], { pay_pp: 900 }, 900)).toEqual([315]);
 	});
 
 	it('holds a rupee once: the older case first, then the next one what is left', () => {

@@ -8,7 +8,6 @@ import { of, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { AdminCustomersGateway } from '@core/admin-customers/admin-customers.gateway';
-import { CustomerAddressBookGateway } from '@core/admin-customers/customer-address-book.gateway';
 import { NotificationService } from '@data-access/services/notification.service';
 
 import { FormCustomer } from './form-customer';
@@ -82,14 +81,12 @@ const setup = (type = 'create', id: string | null = null, template = '') => {
 	const router = { navigateByUrl: vi.fn() };
 	const modal = { open: vi.fn(), dismissAll: vi.fn() };
 	const notification = { showSuccess: vi.fn(), showError: vi.fn() };
-	const addressBook = { save: vi.fn(() => of({})) };
 	TestBed.resetTestingModule();
 	TestBed.configureTestingModule({
 		providers: [
 			{ provide: AdminCustomersGateway, useValue: gateway },
 			{ provide: Router, useValue: router },
 			{ provide: NgbModal, useValue: modal },
-			{ provide: CustomerAddressBookGateway, useValue: addressBook },
 			{ provide: NotificationService, useValue: notification },
 			{
 				provide: TranslocoService,
@@ -107,7 +104,7 @@ const setup = (type = 'create', id: string | null = null, template = '') => {
 	fixture.componentRef.setInput('type', type);
 	fixture.detectChanges();
 	TestBed.tick();
-	return { fixture, page: fixture.componentInstance, gateway, router, modal, notification, addressBook };
+	return { fixture, page: fixture.componentInstance, gateway, router, modal, notification };
 };
 const settle = async () => {
 	for (let i = 0; i < 12; i += 1) await Promise.resolve();
@@ -202,7 +199,7 @@ describe('FormCustomer: the last cases', () => {
 	});
 
 	it('keeps several new addresses in order, edits one in place, and moves the default between them', async () => {
-		const { page, modal } = setup();
+		const { page, modal, gateway } = setup();
 		page.form.get('displayName')?.setValue(null);
 		const start = opened(modal, Promise.resolve({ ...popupAddress, line2: 'Flat 2' }));
 		page.openAddressModal();
@@ -221,8 +218,19 @@ describe('FormCustomer: the last cases', () => {
 			['Home', false],
 			['Shop now default', true],
 		]);
-		page.makeDefaultAddress(page.addresses()[0] as never);
-		expect(page.addresses().map((row) => row.isDefault)).toEqual([true, false]);
+		// The first one made the default in the popup again: what is sent says what the cards show.
+		opened(modal, Promise.resolve({ ...popupAddress, isDefault: true }));
+		page.openAddressModal(page.addresses()[0] as never);
+		await settle();
+		page.form.patchValue({ displayName: 'Kavita Iyer', email: 'k@b.co', phone: '9831122334' });
+		page.submit();
+		const [sent] = gateway.create.mock.lastCall as unknown as [{ addresses: { isDefault: boolean }[] }];
+		expect([page.addresses(), sent.addresses].map((rows) => rows.map((row) => row.isDefault))).toEqual([
+			[true, false],
+			[true, false],
+		]);
+		page.makeDefaultAddress(page.addresses()[1] as never);
+		expect(page.addresses().map((row) => row.isDefault)).toEqual([false, true]);
 	});
 
 	it('the radio does nothing without a saved customer, and says so when the change fails', async () => {

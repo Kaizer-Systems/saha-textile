@@ -11,12 +11,13 @@ import {
 	mayActOnPerson,
 	placesRefusal,
 	type PlacesWrite,
+	type TransactionContext,
 	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
 import { codedRefusal, refuseOlderCopy } from '../common/coded-refusal';
 import { AUDIT_LOG_REPOSITORY, LOCATION_REPOSITORY, TRANSACTION_MANAGER } from '../infra/tokens';
-import { AccessService, refuseGrant } from './access.service';
+import { AccessService, type PersonAccess, refuseGrant } from './access.service';
 
 const sameList = (a: readonly string[], b: readonly string[]): boolean =>
 	a.length === b.length && [...a].sort().join('\n') === [...b].sort().join('\n');
@@ -64,83 +65,96 @@ export class PeoplePlacesService {
 				administrator: person.roles.some(isAdministratorRole),
 			});
 			if (above) refuseGrant(above);
-
-			const { reach, activeIds } = await this.access.reach(actor, context);
-			const before = await this.locations.adminUserLocations(userId, context);
-			const after: PlacesWrite = {
-				worksAt: write.worksAt,
-				// A card that does not send look-only locations (the one drawn before round 3) leaves them as they are; a
-				// location it now marks Works here stops being look-only.
-				looksAt: write.looksAt ?? (before?.looksAt ?? []).filter((id) => !write.worksAt.includes(id)),
-				homeLocationId: homeOf(write),
-				// The Works at card drawn before round 3 sends "may see all": true reads as "works at every location". A
-				// card that sends neither leaves the answer as it is.
-				everyPlace:
-					write.everyPlace ??
-					(write.maySeeAll === undefined ? everyPlaceOf(before) : write.maySeeAll ? 'work' : 'none'),
-			};
-			const was: PlacesWrite = {
-				worksAt: before?.worksAt ?? [],
-				looksAt: before?.looksAt ?? [],
-				homeLocationId: before?.homeLocationId ?? null,
-				everyPlace: everyPlaceOf(before),
-			};
-			const unchanged =
-				!!before &&
-				sameList(was.worksAt, after.worksAt) &&
-				sameList(was.looksAt, after.looksAt) &&
-				was.homeLocationId === after.homeLocationId &&
-				was.everyPlace === after.everyPlace;
-			// A card filled from older places is refused, so what somebody else gave or took away meanwhile stands.
-			if (!unchanged) refuseOlderCopy(write.expectedUpdatedAt, before?.updatedAt ?? null);
-			const refused = placesRefusal({ administrator: actor.administrator, reach }, before, after, activeIds);
-			if (refused) refuseGrant(refused);
-			// Saving the same card twice writes nothing the second time: one change, one audit row.
-			if (unchanged) return;
-
-			const pillOn = before?.currentLocationId ?? null;
-			await this.locations.saveAdminUserPlaces(
-				userId,
-				{
-					worksAt: [...after.worksAt],
-					looksAt: [...after.looksAt],
-					homeLocationId: after.homeLocationId,
-					everyPlace: after.everyPlace,
-					// The older spelling, written with the new one so an older API copy reads the same reach.
-					maySeeAll: after.everyPlace === 'work',
-					// No longer a rule; kept as stored, or as the card sent it, for older readers of the record.
-					maySwitch: write.maySwitch ?? before?.maySwitch ?? after.worksAt.length + after.looksAt.length > 1,
-					updatedAt: new Date().toISOString(),
-				},
-				{ resetChip: pillOn !== null && after.everyPlace !== 'work' && !after.worksAt.includes(pillOn) },
-				context,
-			);
-			await this.audit.append(
-				{
-					id: `audit_${randomUUID()}`,
-					actorUserId,
-					targetUserId: userId,
-					audience: 'admin',
-					action: 'admin.user.places.change',
-					entityType: 'adminUserLocations',
-					entityId: userId,
-					severity: 'warn',
-					retentionTier: 'financial_security',
-					diffs: [
-						{ field: 'worksAt', before: was.worksAt, after: after.worksAt },
-						{ field: 'looksAt', before: was.looksAt, after: after.looksAt },
-						{ field: 'homeLocationId', before: was.homeLocationId, after: after.homeLocationId },
-						{ field: 'everyPlace', before: was.everyPlace, after: after.everyPlace },
-					],
-					metadata: {},
-					requestId,
-					ipHash: null,
-					userAgentHash: null,
-					createdAt: new Date().toISOString(),
-				},
-				context,
-			);
+			await this.saveWith(actor, userId, write, requestId, context);
 		});
 		return this.of(userId);
+	}
+
+	/**
+	 * The places as one part of a step that holds more (Edit user's Save): `actor` is the giver as that step read them,
+	 * and it has made sure they may change this person.
+	 */
+	async saveWith(
+		actor: PersonAccess,
+		userId: string,
+		write: AdminUserLocationsUpdate,
+		requestId: string | null,
+		context: TransactionContext,
+	): Promise<void> {
+		const { reach, activeIds } = await this.access.reach(actor, context);
+		const before = await this.locations.adminUserLocations(userId, context);
+		const after: PlacesWrite = {
+			worksAt: write.worksAt,
+			// A card that does not send look-only locations (the one drawn before round 3) leaves them as they are; a
+			// location it now marks Works here stops being look-only.
+			looksAt: write.looksAt ?? (before?.looksAt ?? []).filter((id) => !write.worksAt.includes(id)),
+			homeLocationId: homeOf(write),
+			// The Works at card drawn before round 3 sends "may see all": true reads as "works at every location". A
+			// card that sends neither leaves the answer as it is.
+			everyPlace:
+				write.everyPlace ??
+				(write.maySeeAll === undefined ? everyPlaceOf(before) : write.maySeeAll ? 'work' : 'none'),
+		};
+		const was: PlacesWrite = {
+			worksAt: before?.worksAt ?? [],
+			looksAt: before?.looksAt ?? [],
+			homeLocationId: before?.homeLocationId ?? null,
+			everyPlace: everyPlaceOf(before),
+		};
+		const unchanged =
+			!!before &&
+			sameList(was.worksAt, after.worksAt) &&
+			sameList(was.looksAt, after.looksAt) &&
+			was.homeLocationId === after.homeLocationId &&
+			was.everyPlace === after.everyPlace;
+		// A card filled from older places is refused, so what somebody else gave or took away meanwhile stands.
+		if (!unchanged) refuseOlderCopy(write.expectedUpdatedAt, before?.updatedAt ?? null);
+		const refused = placesRefusal({ administrator: actor.administrator, reach }, before, after, activeIds);
+		if (refused) refuseGrant(refused, 'places');
+		// Saving the same card twice writes nothing the second time: one change, one audit row.
+		if (unchanged) return;
+
+		const pillOn = before?.currentLocationId ?? null;
+		await this.locations.saveAdminUserPlaces(
+			userId,
+			{
+				worksAt: [...after.worksAt],
+				looksAt: [...after.looksAt],
+				homeLocationId: after.homeLocationId,
+				everyPlace: after.everyPlace,
+				// The older spelling, written with the new one so an older API copy reads the same reach.
+				maySeeAll: after.everyPlace === 'work',
+				// No longer a rule; kept as stored, or as the card sent it, for older readers of the record.
+				maySwitch: write.maySwitch ?? before?.maySwitch ?? after.worksAt.length + after.looksAt.length > 1,
+				updatedAt: new Date().toISOString(),
+			},
+			{ resetChip: pillOn !== null && after.everyPlace !== 'work' && !after.worksAt.includes(pillOn) },
+			context,
+		);
+		await this.audit.append(
+			{
+				id: `audit_${randomUUID()}`,
+				actorUserId: actor.userId,
+				targetUserId: userId,
+				audience: 'admin',
+				action: 'admin.user.places.change',
+				entityType: 'adminUserLocations',
+				entityId: userId,
+				severity: 'warn',
+				retentionTier: 'financial_security',
+				diffs: [
+					{ field: 'worksAt', before: was.worksAt, after: after.worksAt },
+					{ field: 'looksAt', before: was.looksAt, after: after.looksAt },
+					{ field: 'homeLocationId', before: was.homeLocationId, after: after.homeLocationId },
+					{ field: 'everyPlace', before: was.everyPlace, after: after.everyPlace },
+				],
+				metadata: {},
+				requestId,
+				ipHash: null,
+				userAgentHash: null,
+				createdAt: new Date().toISOString(),
+			},
+			context,
+		);
 	}
 }

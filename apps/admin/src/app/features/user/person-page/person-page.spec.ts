@@ -17,6 +17,8 @@ import { NotificationService } from '@data-access/services/notification.service'
 import { PersonPage } from './person-page';
 import { PersonPlaces } from '../person-places/person-places';
 
+import type { AdminUserUpdate } from '@saha-textile/contracts';
+
 /** Add user and Edit user (Users and Roles brief, pictures 2, 3 and 4): names, one role, extras and locations. */
 
 const role = (id: string, over: object = {}) => ({
@@ -33,6 +35,10 @@ const MANAGER = role('manager', { label: 'Manager', permissions: ['tag.index', '
 const HELPER = role('helper', { label: 'Helper', permissions: ['tag.index'] });
 const OWNER = role('owner', { label: 'Owner', permissions: ['tag.index', 'cash.manage'] });
 
+/** When the account was last saved as the page opens, and by the page's own save. */
+const OPENED = '2026-12-30T06:00:00.000Z';
+const SAVED = '2026-12-30T07:00:00.000Z';
+
 const person = (over: object = {}) => ({
 	userId: 'u1',
 	email: 'test@example.test',
@@ -47,6 +53,7 @@ const person = (over: object = {}) => ({
 	extras: [{ code: 'faq.create', givenByName: 'Second Person', givenAt: '2026-11-20T10:00:00.000Z' }],
 	places: null,
 	effectivePermissions: [],
+	updatedAt: OPENED,
 	...over,
 });
 const EVERYTHING = [
@@ -59,7 +66,19 @@ const EVERYTHING = [
 	'setting.index',
 	'location.edit',
 ];
-const refusal = (code: string) => throwError(() => ({ error: { error: { issues: [{ code }] } } }));
+/** A refusal as the browser gets it: its code, and the part of the person it is about. */
+const refusal = (code: string, part = 'request') =>
+	throwError(() => ({ error: { error: { issues: [{ code, path: [part] }] } } }));
+
+/** The person as the server answers a save: the parts sent are theirs, in a newer copy. */
+const saved = (held: object, { name, roleId, places, status }: AdminUserUpdate) => ({
+	...held,
+	...name,
+	...(roleId ? { roles: [{ roleId, key: roleId, label: roleId, baseRole: 'staff' }] } : {}),
+	...(places ? { places: { ...places, updatedAt: SAVED } } : {}),
+	...(status ? { status } : {}),
+	updatedAt: SAVED,
+});
 
 interface Options {
 	/** The person's id; none is Add user. */
@@ -74,10 +93,7 @@ interface Options {
 	noPlaces?: boolean;
 	/** The pop-up of the extras is not on the page yet. */
 	noPopup?: boolean;
-	answers?: Partial<
-		Record<'setName' | 'setRole' | 'switchPerson' | 'giveExtras' | 'takeExtraAway' | 'invite', () => unknown>
-	>;
-	savePlaces?: () => unknown;
+	answers?: Partial<Record<'savePerson' | 'giveExtras' | 'takeExtraAway' | 'invite', () => unknown>>;
 }
 async function open(options: Options = {}) {
 	const permissions = options.permissions ?? EVERYTHING;
@@ -90,14 +106,14 @@ async function open(options: Options = {}) {
 		),
 		roles: vi.fn(() => of(options.roles ?? [MANAGER, HELPER, OWNER])),
 		person: vi.fn((_id: string) => of(held) as never),
-		setName: vi.fn((_id: string, name: object) => answer('setName', { ...(held as object), ...name })),
-		setRole: vi.fn((_id: string, _roleId: string) => answer('setRole', held)),
-		switchPerson: vi.fn((_id: string, status: string) => answer('switchPerson', { ...(held as object), status })),
+		savePerson: vi.fn((_id: string, change: AdminUserUpdate) =>
+			answer('savePerson', saved(held as object, change)),
+		),
 		giveExtras: vi.fn((_id: string, _codes: string[]) => answer('giveExtras', held)),
 		takeExtraAway: vi.fn((_id: string, _code: string) =>
 			answer('takeExtraAway', { ...(held as object), extras: [] }),
 		),
-		invite: vi.fn((_invite: unknown) => answer('invite', { staffId: 'pete1234' })),
+		invite: vi.fn((_invite: unknown) => answer('invite', { staffId: 'pete1234', emailStatus: 'sent' })),
 	};
 	const locations = {
 		list: vi.fn(() =>
@@ -108,9 +124,6 @@ async function open(options: Options = {}) {
 		),
 		adminUserLocations: vi.fn((_id: string) =>
 			of(options.places ?? { worksAt: ['bar'], looksAt: [], homeLocationId: 'bar', everyPlace: 'none' }),
-		),
-		saveAdminUserLocations: vi.fn(
-			(_id: string, _write: unknown) => (options.savePlaces ?? (() => of({})))() as never,
 		),
 	};
 	const payroll = { employeeLogins: vi.fn(() => of(options.logins ?? [])) };
@@ -151,7 +164,8 @@ async function open(options: Options = {}) {
 	});
 	TestBed.overrideComponent(PersonPlaces, { set: { imports: [], template: '' } });
 	const card = `<app-person-places
-		[userId]="mode() === 'edit' ? userId() : ''" [giver]="giver()" (changed)="placesDraft.set($event)" />`;
+		[userId]="mode() === 'edit' ? userId() : ''" [giver]="giver()" [refused]="refusedAt()['places'] ?? ''"
+		(changed)="placesDraft.set($event)" />`;
 	TestBed.overrideComponent(PersonPage, {
 		set: {
 			imports: options.noPlaces ? [] : [PersonPlaces],
@@ -469,8 +483,19 @@ describe('Add user', () => {
 		expect([c.person(), c.employeeOf()]).toEqual([null, null]);
 	});
 
+	it('says when the email did not go; the invitation waits on the Users list all the same', async () => {
+		const { c, notifier, router } = await open({
+			answers: { invite: () => of({ staffId: 'pete1234', emailStatus: 'failed' }) },
+		});
+		fill(c);
+		await c.send();
+		expect(notifier.showSuccess).not.toHaveBeenCalled();
+		expect(notifier.showError).toHaveBeenCalledWith('email_not_sent', { title: 'new@example.test' });
+		expect(router.navigateByUrl).toHaveBeenCalledWith('/admin-user');
+	});
+
 	it('sends no locations when none is marked or they are not the reader’s to set, any kind otherwise', async () => {
-		const none = await open({ answers: { invite: () => of({ staffId: null }) } });
+		const none = await open({ answers: { invite: () => of({ staffId: null, emailStatus: 'sent' }) } });
 		fill(none.c, { surname: '' });
 		await none.c.send();
 		expect(none.gateway.invite).toHaveBeenCalledWith({
@@ -530,29 +555,50 @@ describe('Add user', () => {
 });
 
 describe('saving Edit user', () => {
-	it('saves each changed part in order: names, role, locations, then on or off', async () => {
-		const { c, gateway, locations, notifier, places } = await open({ id: 'u1' });
+	it('sends what was changed in one request, and goes on from the copy it made', async () => {
+		const { c, gateway, locations, notifier, places, settle } = await open({ id: 'u1' });
 		c.firstName.set(' Changed ');
 		c.surname.set('');
 		c.roleId.set('helper');
 		c.active.set(false);
 		places().mark('mad', 'look');
+		const marks = { worksAt: ['bar'], looksAt: ['mad'], homeLocationId: 'bar', everyPlace: 'none' };
+		locations.adminUserLocations.mockReturnValue(of({ ...marks, updatedAt: SAVED }));
 		await c.save();
-		expect(gateway.setName).toHaveBeenCalledWith('u1', { firstName: 'Changed', surname: '' });
-		expect(gateway.setRole).toHaveBeenCalledWith('u1', 'helper');
-		expect(locations.saveAdminUserLocations).toHaveBeenCalledWith('u1', {
-			worksAt: ['bar'],
-			looksAt: ['mad'],
-			homeLocationId: 'bar',
-			everyPlace: 'none',
-			expectedUpdatedAt: null,
+		expect(gateway.savePerson).toHaveBeenCalledExactlyOnceWith('u1', {
+			expectedUpdatedAt: OPENED,
+			name: { firstName: 'Changed', surname: '' },
+			roleId: 'helper',
+			places: { ...marks, expectedUpdatedAt: null },
+			status: 'disabled',
 		});
-		expect(gateway.switchPerson).toHaveBeenCalledWith('u1', 'disabled');
-		const order = [gateway.setName, gateway.setRole, locations.saveAdminUserLocations, gateway.switchPerson].map(
-			(step) => step.mock.invocationCallOrder[0] ?? 0,
-		);
-		expect(order).toEqual([...order].sort((a, b) => a - b));
 		expect(notifier.showSuccess).toHaveBeenCalledExactlyOnceWith('ur_saved');
+		await settle();
+		// The name reads as it was saved, and nothing is left to save.
+		expect([c.firstName(), c.roleId(), c.active()]).toEqual(['Changed', 'helper', false]);
+		await c.save();
+		expect(notifier.showSuccess).toHaveBeenLastCalledWith('ur_nothing_to_save');
+		c.active.set(true);
+		places().mark('mad', 'none');
+		await c.save();
+		expect(gateway.savePerson).toHaveBeenLastCalledWith('u1', {
+			expectedUpdatedAt: SAVED,
+			places: { ...marks, looksAt: [], expectedUpdatedAt: SAVED },
+			status: 'active',
+		});
+	});
+
+	it('names no copy of the locations next time when none are left of them', async () => {
+		const { c, gateway, places } = await open({
+			id: 'u1',
+			answers: { savePerson: () => of(person({ places: null, updatedAt: SAVED })) },
+		});
+		for (const marked of ['look', 'work'] as const) {
+			places().mark('mad', marked);
+			await c.save();
+		}
+		const copies = gateway.savePerson.mock.calls.map(([, { places }]) => places?.expectedUpdatedAt);
+		expect(copies).toEqual([null, null]);
 	});
 
 	it('says there is nothing to save, and needs a first name', async () => {
@@ -561,7 +607,7 @@ describe('saving Edit user', () => {
 		expect(notifier.showSuccess).toHaveBeenCalledWith('ur_nothing_to_save');
 		c.firstName.set(' ');
 		await c.save();
-		expect(gateway.setName).not.toHaveBeenCalled();
+		expect(gateway.savePerson).not.toHaveBeenCalled();
 		expect(c.touched()).toBe(true);
 		const nobody = await open();
 		await nobody.c.save();
@@ -574,9 +620,7 @@ describe('saving Edit user', () => {
 		reader.c.roleId.set('helper');
 		reader.c.active.set(false);
 		await reader.c.save();
-		expect(reader.gateway.setName).not.toHaveBeenCalled();
-		expect(reader.gateway.setRole).not.toHaveBeenCalled();
-		expect(reader.gateway.switchPerson).not.toHaveBeenCalled();
+		expect(reader.gateway.savePerson).not.toHaveBeenCalled();
 		expect(reader.notifier.showSuccess).toHaveBeenCalledWith('ur_nothing_to_save');
 		const invited = await open({
 			id: 'u1',
@@ -584,46 +628,110 @@ describe('saving Edit user', () => {
 		});
 		// Emptied names are the names they have: none.
 		await invited.c.save();
-		expect(invited.gateway.setName).not.toHaveBeenCalled();
-		expect(invited.gateway.setRole).not.toHaveBeenCalled();
-		expect(invited.gateway.switchPerson).not.toHaveBeenCalled();
+		expect(invited.gateway.savePerson).not.toHaveBeenCalled();
 	});
 
-	it('switches someone back on', async () => {
+	it('switches someone back on, and sends that alone', async () => {
 		const { c, gateway } = await open({ id: 'u1', person: person({ status: 'disabled' }) });
 		c.active.set(true);
 		await c.save();
-		expect(gateway.switchPerson).toHaveBeenCalledWith('u1', 'active');
+		expect(gateway.savePerson).toHaveBeenCalledExactlyOnceWith('u1', {
+			expectedUpdatedAt: OPENED,
+			status: 'active',
+		});
 	});
 
-	it('stops at the first refusal, says why, and shows what the server holds', async () => {
-		const { c, gateway, notifier } = await open({
+	it('shows a refusal at the part it is about until something is changed, and keeps what was typed', async () => {
+		const { c, gateway, notifier, places } = await open({
 			id: 'u1',
-			answers: { setRole: () => refusal('last_administrator') },
+			answers: { savePerson: () => refusal('last_administrator', 'role') },
 		});
 		c.roleId.set('helper');
 		c.active.set(false);
 		await c.save();
-		expect(notifier.showError).toHaveBeenCalledWith('ur_refused_last_administrator');
-		expect(gateway.switchPerson).not.toHaveBeenCalled();
+		expect(notifier.showError).toHaveBeenCalledExactlyOnceWith('ur_refused_last_administrator');
 		expect(notifier.showSuccess).not.toHaveBeenCalled();
-		expect([c.roleId(), c.active(), c.busy()]).toEqual(['manager', true, false]);
+		expect([c.refusedAt(), places().refused()]).toEqual([{ role: 'ur_refused_last_administrator' }, '']);
+		expect([c.roleId(), c.active(), c.busy()]).toEqual(['helper', false, false]);
+		c.active.set(true);
+		expect(c.refusedAt()).toEqual({});
+
+		gateway.savePerson.mockReturnValue(refusal('places_beyond_own', 'places') as never);
+		places().mark('mad', 'look');
+		await vi.waitFor(() => expect(c.placesDraft()?.looksAt).toEqual(['mad']));
+		await c.save();
+		expect(c.refusedAt()).toEqual({ places: 'ur_refused_places_beyond_own' });
 	});
 
-	it('leaves the boxes alone when the page has gone on to someone who cannot be read', async () => {
-		const waiting = new Subject<unknown>();
-		const { c, gateway, notifier, params, settle } = await open({
+	it('keeps what was typed when somebody else saved the person meanwhile, and names the copy it came from', async () => {
+		const { c, gateway, settle } = await open({ id: 'u1' });
+		// Nothing typed yet: the boxes follow.
+		gateway.person.mockReturnValue(of(person({ firstName: 'Second', updatedAt: SAVED })) as never);
+		await c.personQuery.refetch();
+		await settle();
+		expect(c.firstName()).toBe('Second');
+		c.surname.set('Typed');
+		const theirs = { roles: [], updatedAt: '2026-12-30T08:00:00.000Z' };
+		gateway.person.mockReturnValue(of(person({ firstName: 'Second', ...theirs })) as never);
+		await c.personQuery.refetch();
+		await settle();
+		expect([c.surname(), c.roleId()]).toEqual(['Typed', 'manager']);
+		await c.save();
+		expect(gateway.savePerson).toHaveBeenCalledExactlyOnceWith('u1', {
+			expectedUpdatedAt: SAVED,
+			name: { firstName: 'Second', surname: 'Typed' },
+			roleId: 'manager',
+		});
+	});
+
+	it('keeps a name being typed while an extra is given, and then names the copy that made', async () => {
+		const { c, gateway, settle } = await open({
 			id: 'u1',
-			answers: { setName: () => waiting },
+			answers: { giveExtras: () => of(person({ updatedAt: SAVED })) },
 		});
 		c.firstName.set('Changed');
+		c.openExtras();
+		c.picked.set(['tag.destroy']);
+		await c.addPicked();
+		await settle();
+		expect(c.firstName()).toBe('Changed');
+		await c.save();
+		expect(gateway.savePerson.mock.lastCall?.[1].expectedUpdatedAt).toBe(SAVED);
+	});
+
+	it('puts an answer with the person it is about when the page has gone on to another', async () => {
+		const waiting = new Subject<unknown>();
+		const { c, gateway, params, settle } = await open({ id: 'u1', answers: { savePerson: () => waiting } });
+		c.firstName.set('Changed');
 		const saving = c.save();
-		gateway.person.mockImplementation(() => throwError(() => new Error('down')) as never);
+		gateway.person.mockReturnValue(of(person({ userId: 'u2', firstName: 'Second' })) as never);
 		params.next(convertToParamMap({ id: 'u2' }));
 		await settle();
-		waiting.error(new Error('down'));
+		waiting.next(person({ firstName: 'Changed', updatedAt: SAVED }));
+		waiting.complete();
 		await saving;
-		expect(notifier.showError).toHaveBeenCalledWith('could not be reached');
-		expect([c.person(), c.firstName()]).toEqual([null, 'Changed']);
+		await settle();
+		expect([c.person()?.userId, c.firstName()]).toEqual(['u2', 'Second']);
+		// The second person's own copy is named.
+		c.surname.set('Typed');
+		gateway.savePerson.mockReturnValue(of(person({ userId: 'u2' })) as never);
+		await c.save();
+		expect(gateway.savePerson).toHaveBeenLastCalledWith(
+			'u2',
+			expect.objectContaining({ expectedUpdatedAt: OPENED }),
+		);
+	});
+
+	it('leaves the boxes alone when the save was never answered, so the same press can go again', async () => {
+		const { c, gateway, notifier } = await open({
+			id: 'u1',
+			answers: { savePerson: () => throwError(() => new Error('down')) },
+		});
+		c.firstName.set('Changed');
+		await c.save();
+		await c.save();
+		expect(notifier.showError).toHaveBeenLastCalledWith('could not be reached');
+		const [first, second] = gateway.savePerson.mock.calls;
+		expect(second).toEqual(first);
 	});
 });

@@ -16,7 +16,7 @@ import { apiIssues, rupees } from '@core/purchasing/purchasing-format';
 import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 
-import { readPayingLedgers, type NoLedgers } from '../../accounts/cash-bank-ledgers';
+import { readPayingLedgers, type NoCash, type NoLedgers } from '../../accounts/cash-bank-ledgers';
 import { RefundWaysTable } from '../../accounts/refund-ways-table';
 
 import type { AdminOrderDetail, Ledger, MoneyLeftRefundWrite } from '@saha-textile/contracts';
@@ -55,6 +55,7 @@ export class OrderGiveBack {
 	readonly bankLedgers = signal<Ledger[]>([]);
 	/** Why a way back has no account to pay from, once they were read. */
 	readonly noLedgers = signal<NoLedgers | null>(null);
+	readonly noCash = signal<NoCash | null>(null);
 	readonly saving = signal(false);
 	readonly error = signal<string | null>(null);
 	readonly rupees = rupees;
@@ -111,10 +112,11 @@ export class OrderGiveBack {
 		// The rows take the pressed way before the first paint; the ledgers for a bank transfer follow (OA-20).
 		this.detail.set(detail);
 		this.seed();
-		const { cash, bank, why } = await readPayingLedgers(this.ledgerGateway, this.auth.permissions());
+		const { cash, bank, why, whyCash } = await readPayingLedgers(this.ledgerGateway, this.auth.permissions());
 		this.bankLedgers.set(bank);
 		this.cashLedgers.set(cash);
 		this.noLedgers.set(why);
+		this.noCash.set(whyCash);
 	}
 
 	/**

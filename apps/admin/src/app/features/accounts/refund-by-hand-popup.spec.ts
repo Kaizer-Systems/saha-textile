@@ -68,6 +68,28 @@ describe('Pay by bank transfer (C2, B7-RF3)', () => {
 		expect(down.popup.noLedgers()).toBe('failed');
 	});
 
+	it('lists no cash box of a location the person doesn’t work at, and picks the only account left (R4-18)', async () => {
+		const groups = [
+			{ id: 'g_cash', systemKey: 'cash_in_hand', parentId: null },
+			{ id: 'g_bank', systemKey: 'bank_accounts', parentId: null },
+		];
+		const ledger = (id: string, groupId: string) => ({ id, name: id, groupId, active: true });
+		const books = (othersCashBoxes: string[]) =>
+			of({
+				groups,
+				ledgers: [ledger('led_bar', 'g_cash'), ledger('led_gar', 'g_cash'), ledger('led_hdfc', 'g_bank')],
+				othersCashBoxes,
+			});
+		const some = setup();
+		some.chart.mockReturnValueOnce(books(['led_gar']));
+		expect((await some.popup.start('rf_18')).map((l) => l.id)).toEqual(['led_bar', 'led_hdfc']);
+		expect(some.popup.ledgerId()).toBe('');
+		const one = setup();
+		one.chart.mockReturnValueOnce(books(['led_bar', 'led_gar']));
+		expect((await one.popup.start('rf_18')).map((l) => l.id)).toEqual(['led_hdfc']);
+		expect(one.popup.ledgerId()).toBe('led_hdfc');
+	});
+
 	it('pays it from the ledger with the UTR typed and closes with the voucher', async () => {
 		const { popup, modal, byHand } = setup();
 		await popup.start('rf_18', [{ id: 'led_hdfc', name: 'HDFC' }] as never);

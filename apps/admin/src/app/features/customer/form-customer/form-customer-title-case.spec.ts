@@ -4,11 +4,10 @@ import { ActivatedRoute, Router } from '@angular/router';
 
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
-import { of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { AdminCustomersGateway } from '@core/admin-customers/admin-customers.gateway';
-import { CustomerAddressBookGateway } from '@core/admin-customers/customer-address-book.gateway';
+import { AuthStore } from '@core/state/auth.store';
 import { NotificationService } from '@data-access/services/notification.service';
 import { Button } from '@shared/ui/button/button';
 import { DeleteModal } from '@shared/ui/modal/delete-modal/delete-modal';
@@ -53,7 +52,7 @@ function customerForm() {
 		],
 		providers: [
 			{ provide: AdminCustomersGateway, useValue: {} },
-			{ provide: CustomerAddressBookGateway, useValue: { save: vi.fn(() => of({})) } },
+			{ provide: AuthStore, useValue: { permissions: () => ['customer.update'] } },
 			{ provide: Router, useValue: { navigateByUrl: vi.fn() } },
 			{ provide: NotificationService, useValue: { showSuccess: vi.fn() } },
 			{ provide: ActivatedRoute, useValue: { snapshot: { paramMap: { get: () => null } } } },

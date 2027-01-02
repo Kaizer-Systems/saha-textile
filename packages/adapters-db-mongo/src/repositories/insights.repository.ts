@@ -411,7 +411,7 @@ interface VariantRow {
 	sku: string;
 	optionSelections?: Array<{ attributeCode: string; termCode: string }>;
 	taxProfile?: { hsnCode?: string | null } | null;
-	stock?: { quantity?: number };
+	stock?: { quantity?: number; held?: number; reserved?: number };
 }
 interface CostLayerRow {
 	variantId: string;
@@ -1556,6 +1556,9 @@ export class MongoInsightsRepository implements InsightsRepository {
 			const main = product.categoryIds?.[0];
 			const leads = lead.get(variant._id);
 			const soldBy = product.soldBy ?? 'piece';
+			// Only tracked variants are read above, so each one has its stock.
+			const stock = variant.stock as NonNullable<VariantRow['stock']>;
+			const onHand = stock.quantity ?? 0;
 			return [
 				{
 					productId: variant.productId,
@@ -1565,7 +1568,8 @@ export class MongoInsightsRepository implements InsightsRepository {
 					soldBy,
 					onSale: variant.status === 'live' && product.status === 'live',
 					categoryPath: main ? (categories.get(main) ?? [main]) : [],
-					inStock: billedUnits(Number(variant.stock?.quantity ?? 0), soldBy),
+					inStock: billedUnits(onHand, soldBy),
+					freeToSell: billedUnits(onHand - (stock.held ?? 0) - (stock.reserved ?? 0), soldBy),
 					onOrder: billedUnits(onOrder.get(variant._id) ?? 0, soldBy),
 					leadDays: leads ? leads.reduce((a, b) => a + b, 0) / leads.length : null,
 					supplier: supplierOf.get(variant._id) ?? null,

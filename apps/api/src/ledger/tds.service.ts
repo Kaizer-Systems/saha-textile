@@ -51,6 +51,7 @@ import {
 	monthsOfYear,
 	onTdsLines,
 	panOf,
+	partnersPartPaise,
 	salaryTdsCode,
 	salaryTdsDeductions,
 	sameTdsRow,
@@ -147,6 +148,18 @@ export interface TdsWorked {
 	partyPan: string;
 	baseINR: number;
 	amountINR: number;
+}
+
+/** R2-14: the TDS a year's sharing took from a firm's partners, as its entry was posted. */
+export interface PartnersTdsTaken {
+	/** The books year, and the run of its closing entries that posted the sharing. */
+	year: string;
+	run: number;
+	/** The day the interest and remuneration were credited: the year's last. */
+	day: string;
+	/** The RS-TDS entry it was worked out under; null where none is in force (nothing was taken then). */
+	section: Pick<TaxRuleEntry, 'key' | 'code' | 'name' | 'ratePercent'> | null;
+	partners: readonly { id: string; name: string; pan: string; baseINR: number; amountINR: number }[];
 }
 
 /**
@@ -606,6 +619,87 @@ export class TdsService {
 	}
 
 	/**
+	 * R2-14: a firm's TDS on what its partners were credited, one deduction for each partner, kept in the step that
+	 * posts the year's sharing: it then has its due day, its challan and its line in the quarter's return, as a
+	 * supplier's has. Posted again, a deduction that reads as it did is left as it stands, with its challan (a quarter
+	 * already filed needs no correction for it); any other of the year is marked undone and the new one kept.
+	 *
+	 * The name and PAN are kept as issued, as a supplier's are. A partner who left is known here by an earlier deed only,
+	 * which holds no PAN: the line stands without one, for the person filing to fill in.
+	 */
+	async keepForPartners(
+		taken: PartnersTdsTaken,
+		undone: { reason: string; at: string; by: string | null },
+		context: TransactionContext,
+	): Promise<void> {
+		const standing = (await this.store.deductions(taken.day, taken.day, context)).filter(
+			(d) => d.source.type === 'partnerShare' && !d.reversed,
+		);
+		const { section } = taken;
+		const rule = section
+			? (await this.sections(taken.day)).find(
+					({ entry }) => entry.key === section.key && entry.code === section.code,
+				)?.ref
+			: null;
+		const wanted = section
+			? taken.partners.map((partner) => ({
+					supplierId: partner.id,
+					partyName: partner.name,
+					partyPan: partner.pan,
+					key: section.key,
+					code: section.code,
+					name: section.name,
+					baseINR: partner.baseINR,
+					ratePercent: section.ratePercent,
+					amountINR: partner.amountINR,
+				}))
+			: [];
+		const said = (d: (typeof wanted)[number]) =>
+			JSON.stringify([
+				d.supplierId,
+				d.partyName,
+				d.partyPan,
+				d.key,
+				d.code,
+				d.baseINR,
+				d.ratePercent,
+				d.amountINR,
+			]);
+		const before = new Set(standing.map(said));
+		const now = new Set(wanted.map(said));
+		const changed = new Set<string>();
+		for (const old of standing.filter((d) => !now.has(said(d)))) {
+			await this.store.markReversed(old.id, undone, context);
+			changed.add(old.code);
+		}
+		for (const fresh of wanted.filter((d) => !before.has(said(d)))) {
+			await this.store.insertDeduction(
+				{
+					...fresh,
+					id: `tds_${randomUUID()}`,
+					date: taken.day,
+					noPan: false,
+					source: {
+						type: 'partnerShare',
+						id: `${taken.year}:${taken.run}:${fresh.supplierId}`,
+						number: taken.year,
+					},
+					challanId: null,
+					reversed: false,
+					// Kept as issued on purpose, as a payment's is.
+					...(rule ? { rule } : {}),
+					createdAt: undone.at,
+					createdBy: undone.by,
+				},
+				context,
+			);
+			changed.add(fresh.code);
+		}
+		// C-12: what a challan held for one undone pays the month's next, in the same step.
+		for (const code of changed) await this.tieMonth(taken.day.slice(0, 7), code, context);
+	}
+
+	/**
 	 * B3: each month and section, line by line and company payees apart where the law asks for it, with its due date
 	 * and challans; salary TDS as its own section, the one the TDS sections rule set names for each month (RS-TDS
 	 * `salary`).
@@ -739,14 +833,25 @@ export class TdsService {
 			: null;
 		const record = () =>
 			this.tx.withTransaction(async (context) => {
+				// R2-14: the partners' TDS stands on a ledger of its own, so how much of this pays it is read here.
+				const seen = await this.store.claimMonth(write.month, write.code, context);
+				const partnersPaise = partnersPartPaise(
+					onTdsLines(lines, seen.deductions),
+					seen.challans,
+					row,
+					Math.round(write.amountINR * 100),
+				);
 				const voucher = await this.ledger.post(
 					{
 						kind: 'payment',
 						date: write.paidOn,
 						narration: `TDS ${write.code}${row.line ? ` (${row.line})` : ''} for ${write.month} · challan ${write.cin}`,
-						lines: tdsChallanPosting(write.amountINR, { id: write.paidFromLedgerId }, interest).map(
-							(line) => ({ ...line, locationId }),
-						),
+						lines: tdsChallanPosting(
+							write.amountINR,
+							{ id: write.paidFromLedgerId },
+							interest,
+							partnersPaise,
+						).map((line) => ({ ...line, locationId })),
 						source: { type: 'tdsChallan', id, number: write.cin },
 						idempotencyKey: `tdsChallan:${id}`,
 						stamp,

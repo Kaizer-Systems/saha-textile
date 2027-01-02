@@ -475,7 +475,10 @@ describe('the statutory returns (S7)', () => {
 		const before = await build().service.returns(new Date('2026-12-31T06:00:00.000Z'));
 		expect(before.find((r) => r.kind === 'tds' && r.period === '2026-10')?.status).toBe('later');
 		// It carries the name its rules give it for the quarter, and none where they give none.
-		expect(before.filter((r) => r.form).map((r) => [r.kind, r.form])).toEqual([['tds', '138']]);
+		expect(before.filter((r) => r.form).map((r) => [r.kind, r.period, r.form])).toEqual([
+			['tds', '2026-07', '138'],
+			['tds', '2026-10', '138'],
+		]);
 		const unnamed = await build({ forms: [] }).service.returns(new Date('2026-12-31T06:00:00.000Z'));
 		expect(unnamed.find((r) => r.kind === 'tds')).not.toHaveProperty('form');
 		expect((await build().service.returns()).length).toBeGreaterThan(0);

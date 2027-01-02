@@ -255,7 +255,7 @@ The API then:
 3. answers with the challan already recorded when one stands for the same row and CIN ([A challan is recorded once](#a-challan-is-recorded-once));
 4. refuses an amount above what the row still owes (`tds_challan_over_due`, with the amount owed): its deductions that stand, salary TDS included, less the challans that stand (`tdsOwedPaise`);
 5. refuses a challan while Settings › Company has no TAN (`tds_tan_missing`), unless every deduction it pays is under an entry paid by the deductor's PAN (`tds.tanNeeded` is false). Salary TDS always needs the TAN;
-6. posts a payment voucher on the day paid: TDS payable Dr, the bank Cr, with source `tdsChallan` and the CIN as its number, at the default stock location. When that day's month is shut, the first open day is [offered for the entry](./periods-and-locks.md#who-accepts-the-first-open-day) and the challan keeps the day it was paid;
+6. posts a payment voucher on the day paid: TDS payable Dr (the partners' own ledger for what pays their TDS; `partnersPartPaise`), the bank Cr, with source `tdsChallan` and the CIN as its number, at the default stock location. When that day's month is shut, the first open day is [offered for the entry](./periods-and-locks.md#who-accepts-the-first-open-day) and the challan keeps the day it was paid;
 7. saves the challan (`tdsChallans`) with its line and payees in the same transaction and works out again which challan pays each of the month's deductions of the section ([the challan of a deduction](#the-challan-of-a-deduction)); what is owed is checked once more on the figures the transaction itself reads;
 8. writes `tds.challan.record` to the edit log in that transaction as well, so a challan never stands without the line that says who recorded it.
 
@@ -414,7 +414,7 @@ An import writes one edit log entry (`tds.receivable.import`) with the format an
 ## TDS elsewhere in the books
 
 - **Salary.** Payroll works out TDS on salary from its own rule versions and posts it to TDS payable with the run. See [Payroll rules](./payroll-rules.md#income-tax-on-salary).
-- **Partners.** The year close deducts TDS on what a firm credits to its partners, at the rate of the `partner_payments` entry, and posts it to its own ledger. See [Year close](./year-close.md#sharing-a-firms-or-llps-profit).
+- **Partners.** The year close deducts TDS on the interest and remuneration a firm credits to its partners, at the rate of the `partner_payments` entry, and posts it to its own ledger (role `tds_payable_partners`). Each partner's is kept as a deduction (`partnerShare`) dated the year's last day, so it has a row in TDS payable, a due day and a line in the 26Q working. Its challan is recorded like any other and is posted against that ledger. See [Year close](./year-close.md#sharing-a-firms-or-llps-profit).
 - **Corrections.** A demand, interest or late fee for an earlier period is entered as a [government correction](./government-corrections.md).
 - **The switch.** Settings › Features lists **TDS on payments**. It cannot be switched off while a deduction that is not reversed exists ([Accounts templates](./accounts-templates.md#feature-switches)).
 

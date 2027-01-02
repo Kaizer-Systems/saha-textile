@@ -31,6 +31,7 @@ import {
 	AdminSelfProfileUpdateRequest,
 	type AdminUserAuthState,
 	type GenericAcceptedResponse,
+	type MessageWent,
 	AdminPasswordChangeRequest,
 	AdminPinRemovalRequest,
 	type AdminInviteListResponse,
@@ -57,7 +58,7 @@ import { APP_CONFIG, type AppConfig } from '../config/app-config';
 import { AUDIT_LOG_REPOSITORY, COMPANY_REPOSITORY, TRANSACTION_MANAGER } from '../infra/tokens';
 import { isStaffDevice, knownDevice, passwordBudget, passwordTryOf, rememberDevice } from './known-device';
 import { SignInAuditService, type SignInEvent } from './sign-in-audit';
-import { AdminInviteService } from './admin-invite.service';
+import { AdminInviteService, type SentInvite } from './admin-invite.service';
 import { AdminSecurityService } from './admin-security.service';
 import { AuthService } from './auth.service';
 import { domainRefusal } from './domain-refusal';
@@ -753,7 +754,9 @@ export class AdminAuthController {
 		@Body(new ZodValidationPipe(AdminInviteRequest)) body: AdminInviteRequest,
 		@Principal() principal: AuthenticatedPrincipal | undefined,
 		@Req() request: FastifyRequest,
-	): Promise<{ id: string; emailNormalized: string; role: string; staffId: string | null; expiresAt: string }> {
+	): Promise<
+		Pick<SentInvite, 'id' | 'emailNormalized' | 'role' | 'expiresAt' | 'emailStatus'> & { staffId: string | null }
+	> {
 		if (!principal) throw new UnauthorizedException('Authentication required');
 
 		const invite = await this.adminInvites.create({
@@ -769,6 +772,7 @@ export class AdminAuthController {
 			role: invite.role,
 			staffId: invite.staffId,
 			expiresAt: invite.expiresAt,
+			emailStatus: invite.emailStatus,
 		};
 	}
 
@@ -793,7 +797,11 @@ export class AdminAuthController {
 		@Param('id') inviteId: string,
 		@Principal() principal: AuthenticatedPrincipal | undefined,
 		@Req() request: FastifyRequest,
-	): Promise<{ sent: boolean; invite: Pick<AdminInviteView, 'id' | 'emailNormalized' | 'expiresAt'> | null }> {
+	): Promise<{
+		sent: boolean;
+		emailStatus: MessageWent;
+		invite: Pick<AdminInviteView, 'id' | 'emailNormalized' | 'expiresAt'> | null;
+	}> {
 		if (!principal) throw new UnauthorizedException('Authentication required');
 		const invite = await this.adminInvites.resend(
 			inviteId,
@@ -802,6 +810,7 @@ export class AdminAuthController {
 		);
 		return {
 			sent: invite !== null,
+			emailStatus: invite?.emailStatus ?? 'not_sent',
 			invite: invite
 				? { id: invite.id, emailNormalized: invite.emailNormalized, expiresAt: invite.expiresAt }
 				: null,

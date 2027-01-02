@@ -7,6 +7,7 @@ import { refusedByCode, refusedScreen, said } from '@core/accounts/refused-scree
 import { CompanyGateway } from '@core/company/company.gateway';
 import { limitSaid } from '@core/company/limit-said';
 import { dayRules } from '@core/date-rules/day-rules.testing';
+import { LocationsGateway } from '@core/locations/locations.gateway';
 
 import { CompanyProfileSettings } from './company-profile';
 import { FeatureSwitchesSettings } from './feature-switches';
@@ -46,6 +47,7 @@ describe.each(['en', 'bn'] as const)('a refused save of the company’s settings
 		gateways: [
 			[CompanyGateway, answers],
 			[AccountsTemplatesGateway, {}],
+			[LocationsGateway, {}],
 		] as [never, never][],
 		providers: [dayRules(DAY).provider],
 		permissions: ['setting.index', 'company.edit'],

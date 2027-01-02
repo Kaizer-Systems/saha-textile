@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, HttpException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import {
 	formatPhoneNumber,
 	SavedAddressWrite,
@@ -19,7 +19,7 @@ import {
 	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
-import { codedRefusal, refuseOlderCopy } from '../common/coded-refusal';
+import { codedRefusal, type CodedRefusalIssue, refuseOlderCopy } from '../common/coded-refusal';
 import { addingOnce } from '../common/once/adding-once';
 import { stillThere } from '../common/once/still-there';
 import { CountryOffer } from '../countries/country-offer';
@@ -41,6 +41,20 @@ export function addressRefusal(problems: ReadonlyArray<{ field: string; problem:
 		message: 'Validation failed',
 		issues: problems.map((row) => ({ path: row.field, message: row.problem, code: row.problem })),
 	});
+}
+
+/** One address of an order: what the checkout's form says about it, and the address as the order keeps it. */
+export interface OrderedAddress {
+	/** `saveAs`: the name to save it by, when the form asks for that. A saved address has none. */
+	choice: { kind: string; saveAs?: string | null } | null;
+	address: CheckedPostalAddress & { savedAddressId?: string | null };
+}
+
+/** What a refused address is refused for, field by field; any other failure is passed on. */
+function issuesOf(error: unknown): CodedRefusalIssue[] {
+	const body = error instanceof HttpException ? error.getResponse() : null;
+	if (!body || typeof body !== 'object' || !('issues' in body)) throw error;
+	return body.issues as CodedRefusalIssue[];
 }
 
 /** The form staff replace an address with: who they are, and the customer's `updatedAt` as the form was filled. */
@@ -111,27 +125,71 @@ export class AddressBookService {
 		};
 	}
 
+	/**
+	 * The addresses typed with a customer who isn't saved yet, each checked as `add` checks one, ready to be written in the
+	 * customer's own step. What is wrong is refused together, each field under its address's place in the list
+	 * (`addresses.1.postalCode`), so the form can say it at that address.
+	 */
+	async checkedList(typed: readonly SavedAddressWrite[]): Promise<Address[]> {
+		const defaultAt = typed.findLastIndex(({ isDefault }) => isDefault);
+		const addresses: Address[] = [];
+		const issues: CodedRefusalIssue[] = [];
+		for (const [at, input] of typed.entries()) {
+			try {
+				const checked = await this.check(input);
+				const isDefault = at === defaultAt;
+				addresses.push({ ...checked, id: `adr_${randomUUID()}`, label: input.label, isDefault });
+			} catch (error) {
+				issues.push(...issuesOf(error).map((issue) => ({ ...issue, path: `addresses.${at}.${issue.path}` })));
+			}
+		}
+		if (issues.length) throw new BadRequestException({ message: 'Validation failed', issues });
+		return addresses;
+	}
+
 	/** `staff`: who adds it for the customer; null for the customer's own save. */
 	async add(customerId: string, input: SavedAddressWrite, staff: string | null = null): Promise<Customer> {
 		const checked = await this.check(input);
-		const id = `adr_${randomUUID()}`;
-		const save = async () => {
-			const updated = await this.customers.addAddress(customerId, {
-				...checked,
-				id,
-				label: input.label,
-				isDefault: input.isDefault,
-			});
-			if (!updated)
-				throw new NotFoundException(codedRefusal('customer_not_found', 'Customer not found', 'customer'));
-			return updated;
-		};
+		const row = { ...checked, id: `adr_${randomUUID()}`, label: input.label, isDefault: input.isDefault };
 		return addingOnce(
 			this.transactions,
 			'customerAddress',
-			() => this.saved(customerId, 'customer.address.add', staff, save),
-			() => ({ id }),
+			() => this.append(customerId, row, staff),
+			() => ({ id: row.id }),
 		);
+	}
+
+	/**
+	 * Saves the addresses typed for an order when the form asked for it ("Save to my addresses"), in that order's own step:
+	 * the order and its addresses are both there, or neither. They passed the order's check, so nothing checks them again,
+	 * and the book never stops an order: an address it has already, whatever its name, is left out, and so is one of a
+	 * customer who is gone. `staff`: who places the order for the customer; null when they do it themselves.
+	 *
+	 * Two copies on purpose: the order keeps its address as issued, and the book's follows what is changed there later.
+	 */
+	async keepFromOrder(
+		customerId: string,
+		ordered: readonly OrderedAddress[],
+		staff: string | null = null,
+	): Promise<void> {
+		for (const { choice, address } of ordered) {
+			if (!choice?.saveAs) continue;
+			const customer = await this.customers.findById(customerId);
+			if (!customer || customer.status === 'deleted') return;
+			if (customer.addresses.some((row) => asOneLine(row) === asOneLine(address))) continue;
+			const { savedAddressId: _none, ...typed } = address;
+			const row = { ...typed, id: `adr_${randomUUID()}`, label: choice.saveAs, isDefault: false };
+			await this.append(customerId, row, staff);
+		}
+	}
+
+	private append(customerId: string, row: Address, staff: string | null): Promise<Customer> {
+		return this.saved(customerId, 'customer.address.add', staff, async () => {
+			const updated = await this.customers.addAddress(customerId, row);
+			if (!updated)
+				throw new NotFoundException(codedRefusal('customer_not_found', 'Customer not found', 'customer'));
+			return updated;
+		});
 	}
 
 	/** The customer whose saved address this is, as they are now: the second answer to a save of it. */
@@ -222,6 +280,14 @@ export class AddressBookService {
 			return updated;
 		});
 	}
+}
+
+/** What makes two addresses the same: who receives there, the place and the numbers, in capitals or not. Not the name it is saved by. */
+function asOneLine(address: Omit<CheckedPostalAddress, 'country'>): string {
+	const { fullName, line1, line2, landmark, city, state, subdivisionCode, postalCode, countryCode } = address;
+	const place = [fullName, line1, line2, landmark, city, state, subdivisionCode, postalCode, countryCode];
+	const numbers = [address.mobile, address.altMobile].map((phone) => phone && formatPhoneNumber(phone));
+	return JSON.stringify([...place, ...numbers].map((part) => part?.trim().toLowerCase() ?? ''));
 }
 
 /** A change staff made to a customer, as the audit trail names it. */

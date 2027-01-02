@@ -96,6 +96,7 @@ export type TdsQuote = z.infer<typeof TdsQuote>;
 export const TdsDeduction = z.object({
 	id: Id,
 	date: IsoDate,
+	/** Who it was deducted from: the supplier's record, or the partner's in Settings › Company (`partnerShare`). */
 	supplierId: Id,
 	partyName: z.string(),
 	/** Empty when the payee gave none (20% under 206AA). */
@@ -113,8 +114,12 @@ export const TdsDeduction = z.object({
 	amountINR: PriceINR,
 	noPan: z.boolean(),
 	source: z.object({
-		/** `businessSetOff`: kept under the set-off's id (what we owe settled against what the business owes us). */
-		type: z.enum(['supplierPayment', 'selfInvoicePayment', 'expenseBillPayment', 'businessSetOff']),
+		/**
+		 * `businessSetOff`: kept under the set-off's id (what we owe settled against what the business owes us).
+		 * `partnerShare`: a firm's partner, kept under the year, the run of its closing entries and the partner
+		 * (`2026-27:1:prt_1`), with the year as its number.
+		 */
+		type: z.enum(['supplierPayment', 'selfInvoicePayment', 'expenseBillPayment', 'businessSetOff', 'partnerShare']),
 		id: Id,
 		number: z.string(),
 	}),

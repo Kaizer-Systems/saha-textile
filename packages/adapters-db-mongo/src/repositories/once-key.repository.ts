@@ -59,4 +59,8 @@ export class MongoOnceKeyRepository implements OnceKeyRepository {
 			{ session: sessionFrom(context) },
 		).exec();
 	}
+
+	async forget({ person, route, key }: OnceKeyOf, context: TransactionContext): Promise<void> {
+		await OnceKeyModel.deleteOne({ person, route, key }, { session: sessionFrom(context) }).exec();
+	}
 }

@@ -49,6 +49,11 @@ export type ReachNeed = 'act' | 'actEvery';
 export interface SignedInReach {
 	/** False until the pill's answer has come back. Nothing is greyed before it is known; the server still decides. */
 	ready: Signal<boolean>;
+	/**
+	 * True when the pill's answer could not be read, its further tries included. For a page that waits for it before it
+	 * shows what hangs on it: neither `ready` nor `failed` means it is still on its way.
+	 */
+	failed: Signal<boolean>;
 	/** The locations the person works at: where a new record may be made. */
 	worksAt: Signal<readonly ReachLocation[]>;
 	/** The locations the person can only look at. */
@@ -104,6 +109,7 @@ export function injectLocationReach(): SignedInReach {
 	const ready = computed(() => !!chip.data());
 	return {
 		ready,
+		failed: computed(() => chip.isLoadingError()),
 		worksAt,
 		looksAt,
 		current,

@@ -248,6 +248,14 @@ describe('a payment reminder', () => {
 		expect(await back({ answer: 'failed', template: { emailTemplateId: null } })).toBe('template_off');
 		expect(await back({ answer: 'suppressed_no_consent' })).toBe('template_off');
 		expect(await back({ answer: new Error('MSG91 did not answer') })).toBe('failed');
+		// An earlier try has no answer yet, or came back from the buyer's mail server: it is never said to be sent.
+		const template = { emailTemplateId: 'saha_textile_email_payment_reminder' };
+		expect(await back({ answer: 'queued', template })).toBe('failed');
+		expect(await back({ answer: 'undelivered', template })).toBe('failed');
+	});
+
+	it('is sent when an earlier try under the same key had gone', async () => {
+		await expect(remind({ answer: 'delivered' }).outcome).resolves.toBe('sent');
 	});
 
 	it('sends nothing when another message took the invoice’s day', async () => {

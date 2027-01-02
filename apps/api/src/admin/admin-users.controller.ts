@@ -20,12 +20,11 @@ import {
 	type AdminUserListResponse,
 	type AdminUserRolesAboveTierResponse,
 	AdminUserListQuery,
-	AdminUserNameRequest,
 	AdminUserStatusRequest,
+	AdminUserUpdate,
 	AssignRoleRequest,
 	GiveExtraPermissionsRequest,
 	PermissionCode,
-	SetAdminUserRoleRequest,
 } from '@saha-textile/contracts';
 import type { FastifyRequest } from 'fastify';
 
@@ -103,25 +102,30 @@ export class AdminUsersController {
 		return this.users.authority(userId);
 	}
 
-	@Put(':userId/role')
-	@RequirePermissions('admin_user_role.assign')
+	/**
+	 * Edit user's Save. Somebody may hold only one of the three permissions, so any of them opens the route, and the service
+	 * asks for each part's own.
+	 */
+	@Put(':userId')
+	@RequirePermissions(['admin_user.update', 'admin_user_role.assign', 'location.edit'])
 	@ApiOperation({
-		operationId: 'setAdminUserRole',
-		summary: 'Give a person their one role; the level follows it, in one step (audited)',
+		operationId: 'saveAdminUser',
+		summary:
+			'Save what was changed of a person’s names, role, locations and on or off, in one step; each part by its own permission and the grant rules (audited)',
 	})
-	setRole(
+	save(
 		@Param('userId') userId: string,
-		@Body(new ZodValidationPipe(SetAdminUserRoleRequest)) body: SetAdminUserRoleRequest,
+		@Body(new ZodValidationPipe(AdminUserUpdate)) body: AdminUserUpdate,
 		@Principal() principal: AuthenticatedPrincipal | undefined,
 		@Req() request: FastifyRequest,
 	): Promise<AdminUserAuthorityResponse> {
 		if (!principal) throw new UnauthorizedException('Authentication required');
-		return this.users.setRole(principal.userId, userId, body.roleId, requestIdOf(request));
+		return this.users.save(principal.userId, userId, body, requestIdOf(request));
 	}
 
 	/**
-	 * The route the Edit user screen drawn before the build calls. A person holds one role now, so it does what
-	 * `PUT :userId/role` does: the role given replaces the one held.
+	 * The route the Edit user screen drawn before the build calls. A person holds one role now: the role given replaces the
+	 * one held, and the level follows it, in one step.
 	 */
 	@Post(':userId/roles')
 	@RequirePermissions('admin_user_role.assign')
@@ -182,22 +186,6 @@ export class AdminUsersController {
 	): Promise<AdminUserAuthorityResponse> {
 		if (!principal) throw new UnauthorizedException('Authentication required');
 		return this.users.takeExtraAway(principal.userId, userId, code, requestIdOf(request));
-	}
-
-	@Patch(':userId/name')
-	@RequirePermissions('admin_user.update')
-	@ApiOperation({
-		operationId: 'setAdminUserName',
-		summary: 'Set a person’s first name and surname; an account with no staff ID gets one (audited)',
-	})
-	setName(
-		@Param('userId') userId: string,
-		@Body(new ZodValidationPipe(AdminUserNameRequest)) body: AdminUserNameRequest,
-		@Principal() principal: AuthenticatedPrincipal | undefined,
-		@Req() request: FastifyRequest,
-	): Promise<AdminUserAuthorityResponse> {
-		if (!principal) throw new UnauthorizedException('Authentication required');
-		return this.users.setName(principal.userId, userId, body, requestIdOf(request));
 	}
 
 	@Patch(':userId/status')

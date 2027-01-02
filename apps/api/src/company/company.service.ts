@@ -110,6 +110,12 @@ const refuse = (codes: readonly string[], params: Record<string, number> = {}) =
 
 const profileChanged = savedMeanwhile('company_profile_changed');
 
+/** A save of Settings › Company that may go through: the profile, and its write, part of the step that is running. */
+export interface CompanyToSave {
+	readonly profile: CompanyProfile;
+	readonly save: () => Promise<void>;
+}
+
 /** The kind of business as the books read it (`AccountsTemplatesService.kind`): a proprietorship until one is saved. */
 const kindOf = (profile: CompanyProfile | null): CompanyProfile['kind'] => profile?.kind ?? 'proprietorship';
 const kindLocked = () => new ConflictException(accountsRefusal('kind_locked_books_exist'));
@@ -318,7 +324,8 @@ export class CompanyService implements OnModuleInit {
 	/**
 	 * Saves a profile, and with a books start that moves also the day opening stock stands on, in the same transaction
 	 * with the change's line in the edit log. A first start moves nothing: no load is posted before there is one. Another
-	 * kind is saved in its turn, where the books are asked for once more: they may have been set up since.
+	 * kind is saved in its turn, where the books are asked for once more: they may have been set up since. Called in a
+	 * step, all of it is part of that one.
 	 */
 	private async saveWithStart(
 		action: string,
@@ -494,6 +501,18 @@ export class CompanyService implements OnModuleInit {
 		canEdit: boolean,
 		expectedUpdatedAt: string | null,
 	): Promise<CompanyProfile> {
+		const { profile, save } = await this.profileToSave(write, actorId, canEdit, expectedUpdatedAt);
+		await save();
+		return profile;
+	}
+
+	/** `saveProfile` up to its write: everything it may be refused for but another save meanwhile, which the write finds. */
+	async profileToSave(
+		write: CompanyProfileWrite,
+		actorId: string | null,
+		canEdit: boolean,
+		expectedUpdatedAt: string | null,
+	): Promise<CompanyToSave> {
 		if (!canEdit) throw new ForbiddenException(accountsRefusal('company_edit_needed'));
 		const before = await this.repository.getProfile();
 		const now = new Date();
@@ -544,8 +563,8 @@ export class CompanyService implements OnModuleInit {
 		for (const { field, value, ...how } of companyDaysChanged(before, next))
 			await checkDay(this.dates, field, value, undefined, { now, ...how });
 		// F1: the company's own record keeps an edit log, as the books do (8 years).
-		await this.saveWithStart('company.profile.save', before, next, expectedUpdatedAt, actorId);
-		return next;
+		const save = () => this.saveWithStart('company.profile.save', before, next, expectedUpdatedAt, actorId);
+		return { profile: next, save };
 	}
 
 	registrations(): Promise<GstRegistration[]> {

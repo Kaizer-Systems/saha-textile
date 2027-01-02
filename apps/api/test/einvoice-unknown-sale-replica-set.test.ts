@@ -1,6 +1,14 @@
 import type { NestFastifyApplication } from '@nestjs/platform-fastify';
-import { MongoTaxInvoiceRepository } from '@saha-textile/adapters-db-mongo';
-import { EWayBillWrite, StatusChangeWrite, YearTurnoverWrite } from '@saha-textile/contracts';
+import {
+	InventoryCostLayerModel,
+	LocationStockModel,
+	MongoProductRepository,
+	MongoProductVariantRepository,
+	MongoTaxInvoiceRepository,
+	OrderModel,
+	ProductVariantModel,
+} from '@saha-textile/adapters-db-mongo';
+import { EWayBillWrite, Product, ProductVariant, StatusChangeWrite, YearTurnoverWrite } from '@saha-textile/contracts';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { AdminOrdersController } from '../src/admin-orders/admin-orders.controller';
@@ -36,7 +44,53 @@ describe.skipIf(!canRun())('a sale while the e-invoice answer is not known', { t
 		app = await bootOn(DATABASE);
 		shop = new TwoAccounts(app);
 		await shop.setUp('2026-04-01', TODAY);
-		businessId = await shop.business();
+		businessId = await shop.business({}, null);
+		await new MongoProductRepository().save(
+			Product.parse({
+				id: 'p_1',
+				type: 'simple',
+				sku: 'ST-1',
+				title: { en: 'Tant Saree' },
+				slug: 'tant-saree',
+				basePriceINR: 2_100,
+				status: 'live',
+				hsnCode: '520852',
+			}),
+		);
+		await new MongoProductVariantRepository().save(
+			ProductVariant.parse({
+				id: 'v_1',
+				productId: 'p_1',
+				sku: 'ST-1',
+				status: 'live',
+				optionSelections: [{ attributeCode: 'base', termCode: 'base' }],
+				optionSelectionHash: 'base',
+				isBaseVariant: true,
+				priceINR: 2_100,
+				stock: { tracked: true, quantity: 20, held: 0 },
+			}),
+		);
+		// Twenty on the shelf, each kept for one of the orders below (saving a variant never writes what is kept).
+		await ProductVariantModel.updateOne({ _id: 'v_1' }, { $set: { 'stock.reserved': 20 } });
+		await LocationStockModel.create({
+			_id: `v_1:${shop.storeId}`,
+			variantId: 'v_1',
+			productId: 'p_1',
+			locationId: shop.storeId,
+			onHand: 20,
+			held: 0,
+			reserved: 20,
+			updatedAt: new Date().toISOString(),
+		} as never);
+		await InventoryCostLayerModel.create({
+			_id: 'layer_1',
+			variantId: 'v_1',
+			locationId: shop.storeId,
+			unitCostINR: 1_200,
+			quantityReceived: 20,
+			quantityRemaining: 20,
+			receivedAt: new Date(),
+		} as never);
 	}, 240_000);
 	afterEach(() => portal.mockClear());
 	afterAll(async () => {
@@ -69,6 +123,10 @@ describe.skipIf(!canRun())('a sale while the e-invoice answer is not known', { t
 	const packed = async (priceINR: number) => {
 		const id = `ord_${(made += 1)}`;
 		await shop.order(id, businessId, priceINR, false);
+		await OrderModel.updateOne(
+			{ _id: id },
+			{ $set: { 'buyer.gstin': (await shop.businesses.get(businessId)).gstin } },
+		);
 		await shop.packed(id);
 		return id;
 	};

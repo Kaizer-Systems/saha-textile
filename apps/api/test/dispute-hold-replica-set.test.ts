@@ -12,10 +12,17 @@ import {
 	connectMongo,
 	disconnectMongo,
 	getMongoose,
+	OPEN_DISPUTE_KEY,
 } from '@saha-textile/adapters-db-mongo';
-import { Order, type OrderPayment, OrderSettings, type StockOutNote } from '@saha-textile/contracts';
+import {
+	Order,
+	type OrderPayment,
+	OrderSettings,
+	type PaymentDispute,
+	type StockOutNote,
+} from '@saha-textile/contracts';
 import { NOT_CONNECTED_EINVOICE, NOT_CONNECTED_EWAYBILL } from '@saha-textile/core-domain';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { raceAtOnce } from '../../../scripts/test-support/race.mjs';
 import { AdminOrdersService } from '../src/admin-orders/admin-orders.service';
@@ -317,6 +324,123 @@ describe.skipIf(!hasMongoEnv())('an order under a chargeback, on the replica set
 		expect((await stored()).history.filter((entry) => entry.to === 'letGo')).toHaveLength(1);
 		expect(await said(invoice())).toBe('done');
 		expect(invoiced).toEqual(['ti_1']);
+	});
+
+	describe('one case to decide for each payment (audit A-44)', () => {
+		const byHand = (caseId: string) => ({
+			...FIGURES,
+			paymentId: 'pay_gw',
+			caseId,
+			kind: 'chargeback' as const,
+			gatewayReason: '',
+			openedOn: '2026-12-24',
+			amount: 2_100,
+		});
+		const cases = async () =>
+			(await disputes.listForOrder('ord_1')).map((one) => [one.status, one.otherCases?.length ?? 0]);
+
+		beforeEach(async () => {
+			const { key, name, partialFilterExpression } = OPEN_DISPUTE_KEY;
+			await PaymentDisputeModel.collection.createIndex(key, { name, unique: true, partialFilterExpression });
+			await orders.create(makeOrder(), null);
+		});
+		afterEach(() => PaymentDisputeModel.collection.dropIndex(OPEN_DISPUTE_KEY.name));
+
+		it('two people record two cases of one payment at the same moment: one is open, and the money is taken once', async () => {
+			const pressed = await raceAtOnce(2, (at: number) =>
+				copy().disputes.open('ord_1', byHand(`CB-${at}`), 'adm_1', NOW),
+			);
+			expect(pressed.filter((press) => press.ok)).toHaveLength(1);
+			expect(await cases()).toEqual([['open', 0]]);
+			expect(await said(copy().disputes.open('ord_1', byHand('CB-9'), 'adm_1', NOW))).toContain(
+				'payment_dispute_payment_open',
+			);
+		});
+
+		it('the two notices of one chargeback at the same moment end as one draft, once the gateway tells them again', async () => {
+			const notices = [CHARGEBACK, { ...CHARGEBACK, caseId: 'REV-1027' }];
+			await raceAtOnce(2, (at: number) => copy().disputes.draft(notices[at] as typeof CHARGEBACK, NOW));
+			// A notice that failed beside the other is sent again by its gateway.
+			for (const notice of notices) await copy().disputes.draft(notice, NOW);
+			expect(await cases()).toEqual([['draft', 1]]);
+		});
+
+		it('the key itself refuses a second one, whatever was read before it, and lets a decided one be', async () => {
+			const first = (await copy().disputes.draft(CHARGEBACK, NOW)) as PaymentDispute;
+			const second = { ...first, id: 'pdp_2', caseId: 'CB-2' };
+			await expect(disputes.insert(second)).rejects.toThrow('duplicate_payment_dispute');
+			await disputes.save({ ...first, status: 'won' }, first.version);
+			expect((await disputes.insert(second)).id).toBe('pdp_2');
+		});
+
+		describe('a case about another part waits for the one before it', () => {
+			const won = {
+				outcome: 'won' as const,
+				version: 2,
+				on: '2026-12-24',
+				backINR: 700,
+				feeBackINR: 0,
+				feeGstBackINR: 0,
+				note: '',
+			};
+			const part = (caseId: string, amount: number) => ({ ...CHARGEBACK, caseId, amount });
+			const holding = async () => (await stored()).disputeHolds?.map((hold) => [hold.caseId, hold.state]);
+			const later = new Date(NOW.getTime() + 60_000);
+			let id: string;
+
+			beforeEach(async () => {
+				const api = copy().disputes;
+				id = (await api.draft(part('CB-1', 700), NOW))?.id as string;
+				await api.draft(part('CB-2', 1_400), NOW);
+				await api.confirm(id, { ...FIGURES, version: 1, heldINR: 700 }, 'adm_1', NOW);
+			});
+
+			it('the first pressed won twice at once gives it its turn once, and the order is held for it', async () => {
+				const pressed = await raceAtOnce(2, () => copy().disputes.close(id, won, 'adm_1', later));
+				expect(pressed.filter((press) => press.ok)).toHaveLength(1);
+				expect(await cases()).toEqual([
+					['won', 1],
+					['draft', 0],
+				]);
+				expect(await holding()).toEqual([['CB-2', 'open']]);
+			});
+
+			it('stopped while its draft is made, the first is still open and nothing is made', async () => {
+				const api = copy();
+				Object.assign(api.disputes, { log: { append: () => Promise.reject(new Error('stopped')) } });
+				expect(await said(api.disputes.close(id, won, 'adm_1', later))).toContain('stopped');
+				expect(await cases()).toEqual([['open', 1]]);
+				expect(await holding()).toEqual([['CB-1', 'open']]);
+				expect(await said(copy().disputes.close(id, won, 'adm_1', later))).toBe('done');
+				expect(await cases()).toHaveLength(2);
+			});
+
+			it('a third notice at the same moment is kept once, and one case stands', async () => {
+				await raceAtOnce(2, (at: number): Promise<unknown> =>
+					at ? copy().disputes.draft(part('CB-3', 100), NOW) : copy().disputes.close(id, won, 'adm_1', later),
+				);
+				// Whoever was refused beside the other asks again: the gateway its notice, the person their press.
+				await copy().disputes.draft(part('CB-3', 100), NOW);
+				const first = (await disputes.get(id)) as PaymentDispute;
+				if (first.status === 'open')
+					await copy().disputes.close(id, { ...won, version: first.version }, 'adm_1', later);
+				const all = await disputes.listForOrder('ord_1');
+				expect(all.map((one) => [one.caseId, one.status])).toEqual([
+					['CB-1', 'won'],
+					['CB-2', 'draft'],
+				]);
+				expect(all[1]?.otherCases?.map(({ caseId }) => caseId)).toEqual(['CB-3']);
+			});
+		});
+
+		it('stopped before its entry, a case leaves nothing behind, and can be recorded again', async () => {
+			const api = copy();
+			Object.assign(api.disputes, { log: { append: () => Promise.reject(new Error('stopped')) } });
+			expect(await said(api.disputes.open('ord_1', byHand('CB-1'), 'adm_1', NOW))).toContain('stopped');
+			expect(await cases()).toEqual([]);
+			expect((await stored()).disputeHolds ?? []).toEqual([]);
+			expect(await said(copy().disputes.open('ord_1', byHand('CB-1'), 'adm_1', NOW))).toBe('done');
+		});
 	});
 
 	it('does not ship a packed order, and reads as not paid once the case is lost, until it is paid again', async () => {

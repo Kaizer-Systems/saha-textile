@@ -88,8 +88,11 @@ export class MongoSelfInvoiceRepository implements SelfInvoiceRepository {
 		return next;
 	}
 
-	async removeDraft(id: string): Promise<boolean> {
-		const result = await SelfInvoiceModel.deleteOne({ _id: id, status: 'draft' }).exec();
+	async removeDraft(id: string, context?: TransactionContext): Promise<boolean> {
+		const result = await SelfInvoiceModel.deleteOne(
+			{ _id: id, status: 'draft' },
+			{ session: sessionFrom(context) },
+		).exec();
 		return result.deletedCount === 1;
 	}
 

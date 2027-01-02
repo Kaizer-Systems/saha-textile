@@ -50,6 +50,9 @@ export interface CommissionRepository {
 	entriesForOrder(orderId: string, context?: TransactionContext): Promise<CommissionEntry[]>;
 	/** Every entry of these people, or of everyone when `employeeIds` is null. */
 	entriesFor(employeeIds: readonly string[] | null, context?: TransactionContext): Promise<CommissionEntry[]>;
-	/** The salesman's taxable sales worked out while Sales commission was on, between two days (targets read it). */
+	/**
+	 * The salesman's taxable sales made while Sales commission was on, between two days, as they stand now
+	 * (`standingSalesINR`): without the pieces that came back and the bills given to another salesman. Targets read it.
+	 */
 	salesBetween(employeeId: string, from: string, to: string, context?: TransactionContext): Promise<number>;
 }

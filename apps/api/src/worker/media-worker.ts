@@ -64,7 +64,9 @@ import {
 	deliverStockAlerts,
 	describeBalances,
 	cutSwatch,
+	deleteFiles,
 	dropUnusedCut,
+	processMainPhoto,
 	processMediaAsset,
 	sweepUnusedCuts,
 	replaceMediaAsset,
@@ -114,6 +116,7 @@ import { fetchRatesIfDue } from '../fx/fx-fetch';
 import { runInsightsRefresh } from '../insights/insights-refresh';
 import { warmPage } from '../page-builder/page-warm';
 
+import { composeAttributeFollow } from './attribute-follow';
 import { composeBundleStockSync } from './bundle-stock-sync';
 import { leaseScheduledHandlers } from './leased-schedules';
 import { lostDocument } from './lost-document';
@@ -162,6 +165,7 @@ export const composeMediaWorker = async (config: AppConfig) => {
 	const emailPictures = new MongoEmailPictureRepository();
 	const settings = new MongoSiteSettingsRepository();
 	const audit = new MongoAuditLogRepository();
+	const transactions = new MongoTransactionManager();
 	const storage = new SpacesStorageAdapter({ key, secret, bucket, region, endpoint, cdnUrl });
 	const codec = new SharpImageCodec();
 	const queue = new BullMqMediaJobQueue(config.redis);
@@ -203,7 +207,28 @@ export const composeMediaWorker = async (config: AppConfig) => {
 	const scheduled = new ScheduledJobs(leases, runs, holder, cluster, draining);
 	const startupTasks = () => new StartupTasks(leases, new MongoChangeSignalRepository(), holder, cluster, draining);
 
+	/** A line in the edit log about what the worker did by itself (`by` null) or finished for a person. */
+	const mediaLine = (action: string, metadata: Record<string, unknown>, by: string | null = null) =>
+		audit.append({
+			id: `audit_${randomUUID()}`,
+			actorUserId: by,
+			targetUserId: null,
+			audience: by ? 'admin' : 'system',
+			action,
+			entityType: 'media',
+			entityId: null,
+			severity: action === 'media.delete_forever' ? 'warn' : 'info',
+			retentionTier: 'catalog_admin',
+			diffs: [],
+			metadata,
+			requestId: null,
+			ipHash: null,
+			userAgentHash: null,
+			createdAt: now().toISOString(),
+		});
+
 	const processDeps = {
+		transactions,
 		assets,
 		roles,
 		storage,
@@ -250,6 +275,7 @@ export const composeMediaWorker = async (config: AppConfig) => {
 
 	const syncWebsiteStock = composeWebsiteStockSync();
 	const syncBundleStock = composeBundleStockSync();
+	const followAttributes = composeAttributeFollow(now);
 
 	// Folder downloads as .zip (media step 5).
 	const zipRecords = new MongoMediaZipRepository();
@@ -314,7 +340,7 @@ export const composeMediaWorker = async (config: AppConfig) => {
 				settings,
 				currencies: new MongoCurrencyRepository(),
 				fx: new ExchangeRateApiFxAdapter({ apiKey: config.fx.exchangeRateApiKey ?? null }),
-				transactions: new MongoTransactionManager(),
+				transactions,
 			});
 			if (result && !result.ok)
 				logger.warn(`Exchange rates: the daily fetch failed (${result.problem ?? 'no reason'})`);
@@ -329,7 +355,13 @@ export const composeMediaWorker = async (config: AppConfig) => {
 			return result;
 		},
 		process: ({ assetId }) => andCount(assetId, processMediaAsset(processDeps, { assetId, reprocess: false })),
-		reprocess: ({ assetId }) => andCount(assetId, processMediaAsset(processDeps, { assetId, reprocess: true })),
+		reprocess: ({ assetId, reason }) =>
+			andCount(
+				assetId,
+				reason === 'primary'
+					? processMainPhoto(processDeps, { assetId })
+					: processMediaAsset(processDeps, { assetId, reprocess: true }),
+			),
 		replace: ({ assetId }) => andCount(assetId, replaceMediaAsset(processDeps, { assetId })),
 		// A cut replaced on a value (owner, 22 Nov 2026): deleted for good, with its files, once nothing uses it.
 		'drop-cut': async (job) => {
@@ -402,17 +434,31 @@ export const composeMediaWorker = async (config: AppConfig) => {
 					emailPictures,
 					storage,
 					cdn,
+					transactions,
+					record: mediaLine,
 				},
 				job,
 			),
 		'delete-objects': async (job) => {
-			await storage.deleteMany(job.keys);
-			if (job.urls.length > 0) await cdn.purgeUrls(job.urls);
+			const files = await deleteFiles({ assets, emailPictures, storage, cdn, queue, now }, job);
+			if (files.kept) logger.log(`Files: ${files.kept} not deleted, a photo or Clean up names them`);
+			if (files.unknown.length)
+				logger.warn(`Files not deleted, they belong to no photo: ${files.unknown.slice(0, 20).join(', ')}`);
+			return files;
 		},
 		purge: (job) => cdn.purgeUrls(job.urls),
 		gc: async () => {
 			const report = await runMediaGarbageCollection(
-				{ assets, storage, queue, audit, now, newId: () => `audit_${randomUUID()}`, emailPictures },
+				{
+					assets,
+					storage,
+					queue,
+					audit,
+					now,
+					newId: () => `audit_${randomUUID()}`,
+					emailPictures,
+					transactions,
+				},
 				{ dryRun: !config.media.gcLive },
 			);
 			logger.log(
@@ -425,9 +471,9 @@ export const composeMediaWorker = async (config: AppConfig) => {
 				logger.warn('YouTube refresh skipped: YOUTUBE_API_KEY is not set');
 				return { skipped: 'not_configured' };
 			}
-			const refreshed = await refreshYouTubeFeed({ youtube, settings, now });
+			const refreshed = await refreshYouTubeFeed({ youtube, settings, now, transactions });
 			// Our CDN copies of the pictures; a failure here never undoes the refreshed list.
-			const posters = await copyYouTubePosters({ youtube, codec, storage, queue, settings }).catch((error) => {
+			const posters = await copyYouTubePosters({ youtube, codec, storage, cdn, settings }).catch((error) => {
 				logger.warn(`YouTube posters not copied: ${String(error)}`);
 				return null;
 			});
@@ -489,6 +535,14 @@ export const composeMediaWorker = async (config: AppConfig) => {
 			}
 			return result;
 		},
+		// An attribute that fails keeps its place for the next pass and fails this run, once the others have followed.
+		'attribute-changes': async () => {
+			const result = await followAttributes();
+			if (result.products) logger.log(`Changed attributes: ${result.products} products follow them`);
+			if (result.failed.length)
+				throw new Error(result.failed.map(({ code, error }) => `attribute ${code}: ${error}`).join('; '));
+			return result;
+		},
 		'search-check': async () => {
 			const result = await nightlySearchCheck(search);
 			logger.log(
@@ -519,24 +573,8 @@ export const composeMediaWorker = async (config: AppConfig) => {
 					links: new MongoShareLinkRepository(),
 					queue,
 					publicUrl: (key) => storage.getUrl(key),
-					record: (action, metadata) =>
-						audit.append({
-							id: `audit_${randomUUID()}`,
-							actorUserId: null,
-							targetUserId: null,
-							audience: 'system',
-							action,
-							entityType: 'media',
-							entityId: null,
-							severity: 'info',
-							retentionTier: 'catalog_admin',
-							diffs: [],
-							metadata,
-							requestId: null,
-							ipHash: null,
-							userAgentHash: null,
-							createdAt: now().toISOString(),
-						}),
+					transactions,
+					record: mediaLine,
 				},
 				now(),
 			);
@@ -553,24 +591,8 @@ export const composeMediaWorker = async (config: AppConfig) => {
 					assets,
 					queue,
 					release: (holdId) => ledger.release(holdId),
-					record: (action, metadata) =>
-						audit.append({
-							id: `audit_${randomUUID()}`,
-							actorUserId: null,
-							targetUserId: null,
-							audience: 'system',
-							action,
-							entityType: 'media',
-							entityId: null,
-							severity: 'info',
-							retentionTier: 'catalog_admin',
-							diffs: [],
-							metadata,
-							requestId: null,
-							ipHash: null,
-							userAgentHash: null,
-							createdAt: now().toISOString(),
-						}),
+					transactions,
+					record: mediaLine,
 				},
 				now(),
 			);

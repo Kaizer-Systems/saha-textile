@@ -4,7 +4,6 @@ import { describe, expect, it } from 'vitest';
 
 import { AdminOrderCreateService } from '../src/admin-orders/admin-order-create.service';
 import { AdminOrdersService } from '../src/admin-orders/admin-orders.service';
-import { BusinessReceiptsService } from '../src/admin-orders/business-receipts.service';
 import { noticeMoney, OrderNoticesService, shippingNote } from '../src/admin-orders/order-notices.service';
 import { PaymentRequestsService } from '../src/admin-orders/payment-requests.service';
 import { ShopPaymentsService } from '../src/shop-checkout/shop-payments.service';
@@ -346,8 +345,14 @@ describe('order messages: what the customer gets (orders brief, emails section)'
 		});
 		await svc.sendBusinessReceipt(
 			business,
-			{ id: 'led_1', documentNumber: 'RC/26-27/000457' },
-			{ method: 'bankTransfer', amountINR: 18_400, reference: 'SBIN52026112000981', receivedOn: '2026-11-20' },
+			{
+				id: 'led_1',
+				method: 'bankTransfer',
+				// Its row takes the money off the account, at the end of the day it came in.
+				amountINR: -18_400,
+				reference: 'SBIN52026112000981',
+				at: '2026-11-20T18:29:59.999Z',
+			},
 			['ST-2611-210940'],
 			0,
 		);
@@ -369,13 +374,7 @@ describe('order messages: what the customer gets (orders brief, emails section)'
 		});
 		await svc.sendBusinessReceipt(
 			{ ...business, contacts: [] },
-			{ id: 'led_2', documentNumber: null },
-			{
-				method: 'cash',
-				amountINR: 1,
-				reference: 'x',
-				receivedOn: '2026-11-20',
-			},
+			{ id: 'led_2', method: 'cash', amountINR: -1, reference: 'x', at: '2026-11-20T18:29:59.999Z' },
 			[],
 			0,
 		);
@@ -402,7 +401,6 @@ describe('order messages: what the customer gets (orders brief, emails section)'
 			AdminOrdersService,
 			AdminOrderCreateService,
 			PaymentRequestsService,
-			BusinessReceiptsService,
 			ShopPaymentsService,
 		]) {
 			const named = (Reflect.getMetadata('self:paramtypes', service) ?? []) as Array<{ param: unknown }>;

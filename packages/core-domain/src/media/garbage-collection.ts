@@ -4,12 +4,14 @@ import type { EmailPictureRepository } from '../ports/email-picture.repository';
 import type { AuditLogRepository } from '../ports/governance.repository';
 import type { MediaJobQueuePort } from '../ports/media-job-queue.port';
 import type { MediaAssetRepository } from '../ports/media.repository';
+import { type OneStepDeps, inOneStep } from '../ports/one-step';
 import type { StoragePort } from '../ports/storage.port';
+import { FILES_WAIT_MS } from './delete-files';
 import { emailPicturesLeaving } from './email-pictures';
+import { publicKeys, storedKeys } from './library-use-cases';
 import { MEDIA_INGEST_POLICY } from './policy';
-import { isEmailPictureKey } from './storage-keys';
 
-export interface MediaGcDeps {
+export interface MediaGcDeps extends OneStepDeps {
 	assets: MediaAssetRepository;
 	storage: StoragePort;
 	queue: MediaJobQueuePort;
@@ -33,6 +35,8 @@ const HOUR = 3_600_000;
 export const keptOnMediaPage = (asset: MediaAsset): boolean =>
 	asset.kind === 'file' || !!asset.folderId || !!asset.displayName || !!asset.trashedAt;
 const PAGE = 200;
+/** So many photos are saved in one step with the line about them: few, as each was asked about just before. */
+export const COLLECT_TOGETHER = 20;
 
 /**
  * Orphan collection (owner lock: soft delete, 30-day grace, then hard delete).
@@ -41,17 +45,59 @@ const PAGE = 200;
  * recency guard, because an admin may have uploaded it a minute ago and not attached it yet.
  * Pass 2 takes soft-deleted assets past their grace: one that gained an owner meanwhile is
  * restored; the rest have their objects deleted and CDN URLs purged (as a queued job) and
- * their record removed. Reference counts are re-checked immediately before every write.
+ * their record removed.
  *
- * `dryRun` reports what would happen and writes nothing but the audit record, which every
- * run leaves either way.
+ * Twenty photos at a time are saved in one step with their audit line, and each one's references are
+ * counted just before. A run that stops has a line for all it did, and the next one goes on.
+ *
+ * `dryRun` reports what would happen and writes nothing but one audit line. Every run leaves a line,
+ * also one that found nothing.
  */
 export const runMediaGarbageCollection = async (
 	deps: MediaGcDeps,
 	options: { dryRun: boolean },
 ): Promise<MediaGcReport> => {
 	const now = deps.now();
-	const report: MediaGcReport = { dryRun: options.dryRun, softDeleted: [], restored: [], hardDeleted: [] };
+	const { dryRun } = options;
+	const report: MediaGcReport = { dryRun, softDeleted: [], restored: [], hardDeleted: [] };
+	const found = { softDeleted: [] as MediaAsset[], restored: [] as MediaAsset[], hardDeleted: [] as MediaAsset[] };
+	const waiting = () => found.softDeleted.length + found.restored.length + found.hardDeleted.length;
+	const seen = new Set<string>();
+	let lines = 0;
+
+	/** What was found since the last step, with its line. */
+	const save = async (): Promise<void> => {
+		const [softDeleted, restored, hardDeleted] = [found.softDeleted, found.restored, found.hardDeleted].map(
+			(assets) => assets.splice(0),
+		) as [MediaAsset[], MediaAsset[], MediaAsset[]];
+		if (!dryRun) for (const asset of hardDeleted) await askForFiles(deps, asset);
+		const ids = (assets: readonly MediaAsset[]) => assets.map((asset) => asset.id);
+		await inOneStep(deps, async (context) => {
+			if (!dryRun) {
+				for (const id of ids(softDeleted)) await deps.assets.softDelete(id, now.toISOString());
+				for (const id of ids(restored)) await deps.assets.restore(id);
+				for (const asset of hardDeleted) await forget(deps, asset);
+			}
+			const metadata = {
+				dryRun,
+				softDeleted: softDeleted.length,
+				restored: restored.length,
+				hardDeleted: hardDeleted.length,
+				hardDeletedIds: ids(hardDeleted).slice(0, 500),
+			};
+			await deps.audit.append(runLine(deps.newId(), metadata, now), context);
+		});
+		report.softDeleted.push(...ids(softDeleted));
+		report.restored.push(...ids(restored));
+		report.hardDeleted.push(...ids(hardDeleted));
+		lines += 1;
+	};
+	const add = async (what: keyof typeof found, asset: MediaAsset): Promise<void> => {
+		found[what].push(asset);
+		seen.add(asset.id);
+		// A dry run saves nothing but its one line.
+		if (!dryRun && waiting() >= COLLECT_TOGETHER) await save();
+	};
 
 	const createdBefore = new Date(now.getTime() - MEDIA_INGEST_POLICY.gcRecencyGuardHours * HOUR).toISOString();
 	let afterId: string | null = null;
@@ -62,8 +108,7 @@ export const runMediaGarbageCollection = async (
 			// days. Only an upload abandoned on a form (no name, no folder) is collected here.
 			if (keptOnMediaPage(asset)) continue;
 			if ((await deps.assets.countReferences(asset.id)) > 0) continue;
-			report.softDeleted.push(asset.id);
-			if (!options.dryRun) await deps.assets.softDelete(asset.id, now.toISOString());
+			await add('softDeleted', asset);
 		}
 		if (page.length < PAGE) break;
 		afterId = (page[page.length - 1] as MediaAsset).id;
@@ -72,64 +117,59 @@ export const runMediaGarbageCollection = async (
 	const deletedBefore = new Date(now.getTime() - MEDIA_INGEST_POLICY.gcGraceDays * 24 * HOUR).toISOString();
 	for (;;) {
 		const orphans = await deps.assets.listOrphans({ deletedBefore, limit: PAGE });
-		const work = orphans.filter(
-			(asset) => !report.restored.includes(asset.id) && !report.hardDeleted.includes(asset.id),
-		);
+		const work = orphans.filter((asset) => !seen.has(asset.id));
 		if (work.length === 0) break;
-		for (const asset of work) {
-			if ((await deps.assets.countReferences(asset.id)) > 0) {
-				report.restored.push(asset.id);
-				if (!options.dryRun) await deps.assets.restore(asset.id);
-				continue;
-			}
-			report.hardDeleted.push(asset.id);
-			if (!options.dryRun) await purgeAsset(deps, asset);
-		}
-		if (options.dryRun || orphans.length < PAGE) break;
+		for (const asset of work)
+			await add((await deps.assets.countReferences(asset.id)) > 0 ? 'restored' : 'hardDeleted', asset);
+		if (dryRun || orphans.length < PAGE) break;
 	}
 
-	const entry: AuditLog = {
-		id: deps.newId(),
-		actorUserId: null,
-		targetUserId: null,
-		audience: 'system',
-		action: 'media.gc.run',
-		entityType: 'mediaAsset',
-		entityId: null,
-		severity: 'info',
-		retentionTier: 'catalog_admin',
-		diffs: [],
-		metadata: {
-			dryRun: options.dryRun,
-			softDeleted: report.softDeleted.length,
-			restored: report.restored.length,
-			hardDeleted: report.hardDeleted.length,
-			hardDeletedIds: report.hardDeleted.slice(0, 500),
-		},
-		requestId: null,
-		ipHash: null,
-		userAgentHash: null,
-		createdAt: now.toISOString(),
-	};
-	await deps.audit.append(entry);
+	if (waiting() || !lines) await save();
 	return report;
 };
 
+const runLine = (id: string, metadata: AuditLog['metadata'], now: Date): AuditLog => ({
+	id,
+	actorUserId: null,
+	targetUserId: null,
+	audience: 'system',
+	action: 'media.gc.run',
+	entityType: 'mediaAsset',
+	entityId: null,
+	severity: 'info',
+	retentionTier: 'catalog_admin',
+	diffs: [],
+	metadata,
+	requestId: null,
+	ipHash: null,
+	userAgentHash: null,
+	createdAt: now.toISOString(),
+});
+
+type PurgeDeps = Pick<MediaGcDeps, 'assets' | 'storage' | 'queue' | 'emailPictures' | 'transactions'>;
+
 /**
- * Every object an asset owns goes, public URLs are purged, then the record. Its email pictures stay (R6-1): an email
- * already sent shows them, so they are recorded for Clean up › Email pictures, which alone deletes them.
+ * Asks for every stored file of a photo that is about to go, so that a stop leaves none behind. The job waits, then asks
+ * the record: one that is still there, because the step that removes it was given up, keeps its files.
  */
-export const purgeAsset = async (
-	deps: Pick<MediaGcDeps, 'assets' | 'storage' | 'queue' | 'emailPictures'>,
-	asset: MediaAsset,
-): Promise<void> => {
-	const files = asset.derivatives.filter((derivative) => !isEmailPictureKey(derivative.storageKey));
-	const keys = files.map((derivative) => derivative.storageKey);
-	if (asset.originalStorageKey) keys.push(asset.originalStorageKey);
-	const urls =
-		asset.visibility === 'public' ? files.map((derivative) => deps.storage.getUrl(derivative.storageKey)) : [];
+const askForFiles = async (deps: PurgeDeps, asset: MediaAsset): Promise<void> => {
+	const keys = storedKeys(asset);
+	const urls = publicKeys(asset).map((key) => deps.storage.getUrl(key));
+	if (keys.length) await deps.queue.enqueue({ type: 'delete-objects', keys, urls }, { delayMs: FILES_WAIT_MS });
+};
+
+/**
+ * The record goes, in its caller's step. Its email pictures stay (R6-1): an email already sent shows them, so they are
+ * recorded for Clean up › Email pictures, which alone deletes them.
+ */
+const forget = async (deps: PurgeDeps, asset: MediaAsset): Promise<void> => {
 	const leaving = emailPicturesLeaving(asset, new Set(), 'deleted', new Date(), null);
 	if (leaving.length) await deps.emailPictures?.keep(leaving);
-	if (keys.length > 0) await deps.queue.enqueue({ type: 'delete-objects', keys, urls });
 	await deps.assets.hardDelete(asset.id);
+};
+
+/** A photo goes for good with every file it has, those a Replace left too; public addresses are cleared from the CDN. */
+export const purgeAsset = async (deps: PurgeDeps, asset: MediaAsset): Promise<void> => {
+	await askForFiles(deps, asset);
+	await inOneStep(deps, () => forget(deps, asset));
 };

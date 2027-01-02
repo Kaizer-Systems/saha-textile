@@ -89,6 +89,7 @@ function scriptedAdmin(overrides: Record<string, Handler> = {}) {
 				slug: 's',
 				parentId: null,
 				alsoUnder: [],
+				updatedAt: '2025-04-01T04:00:00.000Z',
 			},
 			{ id: 'cat_done', name: { en: 'Cotton' }, productCount: 4, hsnCode: '5208' },
 			{ id: 'cat_empty', name: { en: 'Empty' }, productCount: 0, hsnCode: null },
@@ -241,6 +242,7 @@ describe('the demo orders run: setting the shop up', () => {
 		expect(api.calls.find((call) => call.path === '/admin/catalog/categories/cat_silk')?.body).toMatchObject({
 			hsnCode: '5007',
 			updateProductsHsn: true,
+			expectedUpdatedAt: '2025-04-01T04:00:00.000Z',
 		});
 		expect(said).toEqual(['The demo shop is set up.']);
 	});

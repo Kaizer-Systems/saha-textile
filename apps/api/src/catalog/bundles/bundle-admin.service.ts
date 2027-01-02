@@ -28,7 +28,6 @@ import {
 	productGallery,
 	type BundlePriceMethodRepository,
 	type ProductBundleRepository,
-	type ProductRepository,
 	type ShopEventRepository,
 } from '@saha-textile/core-domain';
 
@@ -39,11 +38,11 @@ import {
 	BUNDLE_PRICE_METHOD_REPOSITORY,
 	BUNDLE_READER,
 	PRODUCT_BUNDLE_REPOSITORY,
-	PRODUCT_REPOSITORY,
 	SHOP_EVENT_REPOSITORY,
 } from '../../infra/tokens';
 import { CatalogService } from '../catalog.service';
 import { tagsAfter } from '../product-content';
+import { bundlePhotos } from './bundle-photos';
 import type { BundleReader, ResolvedBundle, ResolvedItem } from './bundle-reader';
 
 /**
@@ -55,7 +54,6 @@ import type { BundleReader, ResolvedBundle, ResolvedItem } from './bundle-reader
 export class BundleAdminService {
 	constructor(
 		private readonly catalog: CatalogService,
-		@Inject(PRODUCT_REPOSITORY) private readonly products: ProductRepository,
 		@Inject(PRODUCT_BUNDLE_REPOSITORY) private readonly bundles: ProductBundleRepository,
 		@Inject(BUNDLE_PRICE_METHOD_REPOSITORY) private readonly methods: BundlePriceMethodRepository,
 		@Inject(BUNDLE_READER) private readonly reader: BundleReader,
@@ -177,7 +175,7 @@ export class BundleAdminService {
 			checks: await this.checks(resolved, bundle),
 			page,
 			stock,
-			photos: this.photosOf(resolved, thumbnails),
+			photos: bundlePhotos(resolved).map((photo) => ({ ...photo, url: thumbnails.get(photo.assetId) ?? '' })),
 		};
 	}
 
@@ -235,35 +233,6 @@ export class BundleAdminService {
 		return out;
 	}
 
-	/** The styled photo first, then each level's included pieces' main photos, in level order (A5). */
-	private photosOf(resolved: ResolvedBundle, thumbnails: ReadonlyMap<string, string | null>) {
-		const out: Array<{ assetId: string; url: string; fromKey: string | null }> = [];
-		const styled = resolved.bundle.styledPhoto?.assetId;
-		if (styled) out.push({ assetId: styled, url: thumbnails.get(styled) ?? '', fromKey: null });
-		for (const level of resolved.levels) {
-			for (const item of level.items.slice(0, level.take)) {
-				if (!item.imageAssetId || out.some((row) => row.assetId === item.imageAssetId)) continue;
-				out.push({
-					assetId: item.imageAssetId,
-					url: thumbnails.get(item.imageAssetId) ?? '',
-					fromKey: item.key,
-				});
-			}
-		}
-		return out;
-	}
-
-	/** The gallery a saved bundle's product shows: its photos, linked from the pieces (A5, A08). */
-	async syncPhotos(productId: string): Promise<void> {
-		const product = await this.products.findById(productId, 'admin');
-		const bundle = await this.bundles.findByProductId(productId, 'admin');
-		if (!product || !bundle) return;
-		const resolved = await this.reader.resolve(bundle);
-		const gallery = this.photosOf(resolved, new Map()).map((row) => row.assetId);
-		if (gallery.join() === productGallery(product).join()) return;
-		await this.products.change(product, { ...product, imageMode: 'simple', media: { ...product.media, gallery } });
-	}
-
 	private async saleNames(items: readonly ResolvedItem[]): Promise<Map<string, string>> {
 		const ids = [...new Set(items.flatMap((item) => item.saleEventId ?? []))];
 		const out = new Map<string, string>();
@@ -298,6 +267,7 @@ export class BundleAdminService {
 			await this.catalog.holdNewCategories(product, next, context);
 			const saved = await this.catalog.changeProduct(product, next, context);
 			if (body.tagChange) await this.catalog.changeTags(product.id, body.tagChange);
+			await this.catalog.saveProductFaq(product.id, body.faq);
 			// Its low-stock line decides when the set reads as low.
 			await this.catalog.askForSets(product.id);
 			await this.catalog.record(
@@ -310,7 +280,6 @@ export class BundleAdminService {
 			);
 			return { ...saved, tags: next.tags };
 		});
-		await this.catalog.saveProductFaq(product.id, body.faq);
 		await this.catalog.syncSaved(product, stored);
 		return { id: product.id, slug: stored.slug };
 	}

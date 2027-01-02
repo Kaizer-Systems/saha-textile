@@ -89,7 +89,11 @@ function world(options: { holders?: string[]; late?: boolean } = {}) {
 		{ withTransaction: <T>(work: (context: TransactionContext) => Promise<T>) => work({} as TransactionContext) },
 		admins as never,
 		{ list: async () => [{ id: 'loc_gar', name: 'Gariahat store', active: true }] } as never,
-		{ balanceBefore: async (id: string) => ledger.balance(id), ledgerInUse: async () => false },
+		{
+			balanceBefore: async (id: string) => ledger.balance(id),
+			ledgersIn: (groupIds: readonly string[]) => ledger.ledgersIn(groupIds),
+			ledgerInUse: async () => false,
+		},
 		ledger as never,
 		{ scope: async () => ({ all: true, ids: [] }) } as never,
 		log as never,
@@ -456,9 +460,9 @@ describe('a difference a manager had settled', () => {
 		const s = world();
 		const sheet = await s.closeDay(22, 12_000, 17_000);
 		await s.settle(sheet, { how: 'excess_suspense' });
-		expect(await s.cash.releaseSuspense(on(29))).toBe(0);
+		expect(await s.cash.releaseSuspense(on(29))).toEqual({ released: 0, failed: [] });
 		s.ledger.at = at(30);
-		expect(await s.cash.releaseSuspense(on(30))).toBe(1);
+		expect(await s.cash.releaseSuspense(on(30))).toEqual({ released: 1, failed: [] });
 		await s.enter(5_000, 22, 30);
 		const [back] = turnedBack(s);
 		expect([back?.date, linesOf(back)]).toEqual([
@@ -504,10 +508,10 @@ describe('a difference a manager had settled', () => {
 		expect(twice.settlement?.answersPaise).toBe(rs(400));
 		expect(s.ledger.balance('led_susp')).toBe(rs(-1_400));
 		// The first goes on the 30th, the second two days later.
-		expect(await s.cash.releaseSuspense(on(30))).toBe(1);
+		expect(await s.cash.releaseSuspense(on(30))).toEqual({ released: 1, failed: [] });
 		expect([s.ledger.balance('led_susp'), s.ledger.balance('led_other')]).toEqual([rs(-400), rs(-1_000)]);
 		expect((await s.sheetNow(sheet)).settlement?.releaseVoucherId).toBeNull();
-		expect(await s.cash.releaseSuspense(new Date('2026-12-02T05:00:00.000Z'))).toBe(1);
+		expect(await s.cash.releaseSuspense(new Date('2026-12-02T05:00:00.000Z'))).toEqual({ released: 1, failed: [] });
 		expect([s.ledger.balance('led_susp'), s.ledger.balance('led_other')]).toEqual([0, rs(-1_400)]);
 		const keys = s.ledger.vouchers.map((v) => v.idempotencyKey);
 		expect(new Set(keys).size).toBe(keys.length);

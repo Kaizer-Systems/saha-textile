@@ -617,6 +617,8 @@ export const AttendanceMonthGrid = z.object({
 		z.object({
 			employeeId: Id,
 			name: z.string(),
+			/** The reader's own row: what they change in it waits for somebody else, whatever they may change for others. */
+			own: z.boolean().optional(),
 			days: z.array(AttendanceDay),
 			paidDays: z.number(),
 			leaveByType: z.record(z.string(), z.number()),
@@ -2365,6 +2367,8 @@ export const PenaltyMonthView = z.object({
 		z.object({
 			employeeId: Id,
 			name: z.string(),
+			/** The reader's own row: a correction to it waits for somebody else. */
+			own: z.boolean().optional(),
 			setName: z.string().nullable(),
 			fired: z.array(PenaltyFired),
 			corrections: z.array(PenaltyCorrection),

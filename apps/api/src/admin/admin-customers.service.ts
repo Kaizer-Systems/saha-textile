@@ -5,7 +5,6 @@ import {
 	ConflictException,
 	Inject,
 	Injectable,
-	Logger,
 	NotFoundException,
 	Optional,
 } from '@nestjs/common';
@@ -26,45 +25,25 @@ import {
 	type AdminOrderRepository,
 	type CustomerRepository,
 	DuplicateIdentifierError,
-	greetingName,
-	type NotificationPort,
 	type OrderRepository,
-	type PasswordResetTokenRepository,
 	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
 import { customerChanges, customerLine } from '../addresses/address-book.service';
-import { accountLink } from '../auth/account-links';
-import { LINK_ROW_KEPT_MS } from '../auth/auth.service';
+import { ActivationLinks } from '../auth/activation-links';
 import { codedRefusal } from '../common/coded-refusal';
 import { addingOnce } from '../common/once/adding-once';
 import { MarketingConsentService } from '../consent/marketing-consent.service';
 import { domainRefusal } from '../auth/domain-refusal';
-import { APP_CONFIG, type AppConfig } from '../config/app-config';
-import { TokenHasher } from '../auth/token-hasher';
 import { CountryOffer } from '../countries/country-offer';
 import { NO_SETTINGS_LOG, SettingsLog, type SettingsSteps } from '../infra/settings-log';
-import {
-	ADMIN_ORDER_REPOSITORY,
-	CUSTOMER_REPOSITORY,
-	NOTIFICATION_PORT,
-	ORDER_REPOSITORY,
-	PASSWORD_RESET_TOKEN_REPOSITORY,
-	TRANSACTION_MANAGER,
-} from '../infra/tokens';
-
-const ACTIVATION_TEMPLATE = 'customer_activation';
-const ACTIVATION_TTL_MS = 48 * 60 * 60 * 1000;
+import { ADMIN_ORDER_REPOSITORY, CUSTOMER_REPOSITORY, ORDER_REPOSITORY, TRANSACTION_MANAGER } from '../infra/tokens';
 
 @Injectable()
 export class AdminCustomersService {
-	private readonly logger = new Logger('AdminCustomersService');
-
 	constructor(
-		@Inject(APP_CONFIG) private readonly config: AppConfig,
 		@Inject(CUSTOMER_REPOSITORY) private readonly customers: CustomerRepository,
-		@Inject(PASSWORD_RESET_TOKEN_REPOSITORY) private readonly resets: PasswordResetTokenRepository,
-		@Inject(NOTIFICATION_PORT) private readonly notifications: NotificationPort,
+		@Inject(ActivationLinks) private readonly links: Pick<ActivationLinks, 'make' | 'send'>,
 		@Inject(ORDER_REPOSITORY) private readonly orders: OrderRepository,
 		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort,
 		/** Copy check 9: a renamed customer's orders are found by the new name too. */
@@ -125,9 +104,8 @@ export class AdminCustomersService {
 	}
 
 	/**
-	 * Creates a storefront customer without a password and mints an activation token
-	 * delivered once per selected channel (`NotificationPort`, console adapter OK). The messages go out after the step
-	 * that adds the customer: one that did not leave is sent again from the customer's page.
+	 * Creates a storefront customer without a password, with an activation link for each selected channel. One step: the
+	 * customer, the links and their messages, which go out right after it.
 	 */
 	async create(body: CreateCustomerRequest): Promise<Customer> {
 		const email = this.normalizeEmail(body.email);
@@ -158,16 +136,19 @@ export class AdminCustomersService {
 			measurementProfiles: [],
 			guestCartId: null,
 		};
-		const customer = await this.withIdentifierGuard(() =>
+		const { customer, messages } = await this.withIdentifierGuard(() =>
 			addingOnce(
 				this.transactions,
 				'customer',
-				() => this.customers.create(added),
+				async (context) => {
+					const customer = await this.customers.create(added);
+					return { customer, messages: await this.links.make(customer, body.activationChannels, context) };
+				},
 				() => ({ id: added.id }),
 			),
 		);
 
-		await this.mintAndSendActivation(customer, body.activationChannels);
+		await this.links.send(messages);
 		return customer;
 	}
 
@@ -233,14 +214,17 @@ export class AdminCustomersService {
 	}
 
 	async resendActivation(customerId: string, body: ResendCustomerActivationRequest): Promise<Customer> {
-		const customer = await this.get(customerId);
-		if (customer.status === 'active') {
-			throw new BadRequestException(
-				codedRefusal('customer_already_active', 'Customer is already active', 'customer'),
-			);
-		}
-		this.assertActivationDestinations(body.activationChannels, customer.email, customer.phone);
-		await this.mintAndSendActivation(customer, body.activationChannels);
+		const { customer, messages } = await this.transactions.withTransaction(async (context) => {
+			const customer = await this.get(customerId);
+			if (customer.status === 'active') {
+				throw new BadRequestException(
+					codedRefusal('customer_already_active', 'Customer is already active', 'customer'),
+				);
+			}
+			this.assertActivationDestinations(body.activationChannels, customer.email, customer.phone);
+			return { customer, messages: await this.links.make(customer, body.activationChannels, context) };
+		});
+		await this.links.send(messages);
 		return customer;
 	}
 
@@ -278,11 +262,6 @@ export class AdminCustomersService {
 		return email.trim().toLowerCase();
 	}
 
-	/** New tokens are stored under the current token key only (see `TokenHasher`). */
-	private hash(value: string): string {
-		return new TokenHasher(this.config).hash(value);
-	}
-
 	private assertActivationDestinations(
 		channels: NotificationChannel[],
 		email: string | null,
@@ -304,55 +283,5 @@ export class AdminCustomersService {
 				);
 			}
 		}
-	}
-
-	/**
-	 * One activation link per channel (consent brief, 23 Dec 2026), in the `passwordResetTokens` store as `activation`
-	 * rows (hash only, single use), so the link used proves only its own address. A new send ends the older links (they
-	 * read "expired"). The SMS goes to the customer's mobile in any country (owner, 24 Dec 2026: "Activation SMS again to
-	 * both to Indian as well as international numbers", ending the 23 Dec "for now indian only").
-	 */
-	private async mintAndSendActivation(customer: Customer, channels: NotificationChannel[]): Promise<void> {
-		const nowMs = Date.now();
-		const usableUntil = nowMs + ACTIVATION_TTL_MS;
-		await this.resets.endActivations(customer.id, new Date(nowMs).toISOString(), 'expired');
-
-		for (const channel of channels) {
-			const token = `${randomUUID()}${randomUUID()}`.replace(/-/g, '');
-			const destination = channel === 'email' ? (customer.email as string) : (customer.phone as string);
-			await this.resets.create({
-				id: `prt_${randomUUID()}`,
-				userId: customer.id,
-				tokenHash: this.hash(token),
-				audience: 'storefront',
-				ipHash: null,
-				userAgentHash: null,
-				createdAt: new Date(nowMs).toISOString(),
-				expiresAt: new Date(usableUntil + LINK_ROW_KEPT_MS).toISOString(),
-				consumedAt: null,
-				purpose: 'activation',
-				channel: channel === 'email' ? 'email' : 'sms',
-				sentTo: destination,
-				usableUntil: new Date(usableUntil).toISOString(),
-			});
-			// The shop's activation page on this deployment, with this channel's own token. `token` alone is for the MSG91
-			// version that built the link itself, until the one with `activate_url` is approved. `name` is what the email's
-			// "Welcome, {{name}}" reads: the first name. Copied value, kept as issued on purpose: a sent message keeps the
-			// name of its day.
-			await this.notifications.send({
-				channel,
-				category: 'transactional',
-				templateKey: ACTIVATION_TEMPLATE,
-				destination,
-				userId: customer.id,
-				variables: {
-					activate_url: accountLink(this.config, 'storefront', '/auth/activate', token),
-					token,
-					name: greetingName(customer.displayName),
-				},
-			});
-		}
-
-		this.logger.log(`Activation links minted for ${customer.id} on ${channels.join(',')}`);
 	}
 }

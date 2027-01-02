@@ -31,6 +31,7 @@ import {
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { CashPayments, overLimitFacts } from '../cash/cash-payments';
+import { addingOnce } from '../common/once/adding-once';
 import { checkDay, type DayChecks } from '../date-rules/check-day';
 import { DateRulesService } from '../date-rules/date-rules.service';
 import { prepaidUseFacts, setOffFacts } from '../date-rules/records-books';
@@ -320,7 +321,7 @@ export class SupplierPrepaymentsService {
 		const { billTaxDay } = this;
 		if (bill.selfInvoiceId && !billTaxDay) throw refuse('self_invoices_unavailable');
 		const at = now.toISOString();
-		return this.transactions.withTransaction(async (context) => {
+		const settling = async (context: TransactionContext): Promise<ExpenseBill> => {
 			const { advanceHeldINR } = await this.held(bill.supplierId, context);
 			if (write.amountINR > advanceHeldINR + 0.005) throw refuse('expense_bill_advance_short');
 			const posted = await this.ledger.post(
@@ -364,7 +365,8 @@ export class SupplierPrepaymentsService {
 				context,
 			);
 			return kept;
-		});
+		};
+		return addingOnce(this.transactions, 'expenseBillSetOff', settling, ({ id }) => ({ id }));
 	}
 
 	/** The bill saved at the version it was read with: refused in words when someone else changed it meanwhile. */

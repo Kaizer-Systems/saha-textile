@@ -592,6 +592,25 @@ describe('correcting a month’s penalties (PN3, PN-D2)', () => {
 		expect(code(await cancel('late_2026-11-02').catch((e: unknown) => e))).toBe('penalty_not_found');
 	});
 
+	it('waits when it is one’s own month, though they may change days, and is refused there once locked', async () => {
+		const priya = { userId: 'adm_priya', permissions: ['attendance.index', 'attendance.edit'] } as never;
+		const write = { kind: 'cancel' as const, penaltyId: 'absent_2026-11-05', reason };
+		const { service, audit } = build();
+		const asked = await service.correctPenalty(priya, 'priya', '2026-11', write, now);
+		expect(asked.corrections).toMatchObject([{ status: 'waiting', askedBy: 'adm_priya', decidedBy: null }]);
+		expect(auditOf(audit).action).toBe('attendance.penalty.ask');
+		const own = async (who: never) =>
+			(await service.penaltyView(who, '2026-11', 'loc_gariahat', now)).people.map((p) => p.own);
+		expect([await own(priya), await own(accountant)]).toEqual([
+			[true, false, false],
+			[false, false, false],
+		]);
+		const locked = await build({ month: NOV_LOCKED() })
+			.service.correctPenalty(priya, 'priya', '2026-11', write, now)
+			.catch((e: unknown) => e);
+		expect([status(locked), code(locked)]).toEqual([400, 'attendance_locked']);
+	});
+
 	it('in a locked month: refused without the right to change days; applied at once and the row counted again with it', async () => {
 		const locked = await build({ month: NOV_LOCKED() })
 			.service.correctPenalty(manager, 'priya', '2026-11', {
@@ -694,6 +713,12 @@ describe('approving a penalty correction (PN3, PN-D2)', () => {
 			.service.decidePenalty(approver, 'priya', '2026-11', 'pc_1', true)
 			.catch((e: unknown) => e);
 		expect([status(own), code(own)]).toEqual([403, 'attendance_own_request']);
+		// Asked for by the manager about the approver's own month.
+		const theirs = { userId: 'adm_priya', permissions: ['attendance.index', 'attendance.approve'] } as never;
+		const about = await build({ kept: kept() })
+			.service.decidePenalty(theirs, 'priya', '2026-11', 'pc_1', false)
+			.catch((e: unknown) => e);
+		expect([status(about), code(about)]).toEqual([403, 'attendance_own_record']);
 	});
 
 	it('finds nothing to decide without a record, a correction by that id, or one still waiting', async () => {
@@ -874,6 +899,9 @@ describe('penalty corrections on the worklist (PN3, WL)', () => {
 				query: { month: '2026-11', locationId: 'loc_gariahat', employeeId: 'priya', tab: 'penalties' },
 			},
 		});
+		// About Priya's own month: somebody else's to answer, so it isn't on Priya's list.
+		const priya = { userId: 'adm_priya', permissions: ['attendance.approve'] } as never;
+		expect(await worklist().service.rows(priya, now)).toEqual([]);
 		const { service: other, attendance: none } = worklist();
 		await other.rows(manager, now);
 		expect(none.waitingPenalties).not.toHaveBeenCalled();

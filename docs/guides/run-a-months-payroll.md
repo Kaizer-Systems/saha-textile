@@ -61,7 +61,7 @@ Attendance is kept day by day for each location. A day must have an answer for e
 2. Read the banner. While days are open it says how many "need an answer before the month can be locked" and lists them:
     - **Nobody marked** on a day: press **Closed by the company** if the location was shut (say why, and choose **Paid, as a holiday** or **Unpaid**), or **Mark everyone present** if it was an ordinary day that nobody recorded.
     - **Not marked**, with names: press **Open the day** and mark each person.
-3. To mark or correct one day, click its cell. Under **Make it** choose the status; choose the **Leave type** for leave, or type **In** and **Out** for a day worked; say **Why**; press **Save**. A person who holds **Change days and lock the month** changes the day at once. Anyone else presses **Ask for the change**, and the day shows "?" until an approver answers it on the worklist.
+3. To mark or correct one day, click its cell. Under **Make it** choose the status; choose the **Leave type** for leave, or type **In** and **Out** for a day worked; say **Why**; press **Save**. A person who holds **Change days and lock the month** changes somebody else's day at once. Anyone else presses **Ask for the change**, and so does everyone but an Administrator for a day of their own; the day shows "?" until an approver answers it on the worklist.
 4. Where a location has a biometric machine, press **Upload from the biometric machine**, choose the machine's Excel or CSV report, match its columns once, and press the button that marks the days. Nothing is marked until you confirm, and a day already marked by hand is kept or replaced as you choose.
 5. Open the **Penalties** view to see the late marks and what they cost, and the **Calendar** view to mark a closure or **Open as an extra working day** with its pay rule.
 
@@ -69,12 +69,12 @@ Changes waiting for approval and days with a mark in and no mark out also hold t
 
 ## Step 2: lock the month's attendance
 
-Locking freezes the month for the payroll run. The month locks for every location at once, so it waits until every location has answered every day, and until the month's last day has passed.
+Locking freezes the month for the payroll run. The month locks for every location at once, so it waits until every location has answered every day. A day still to come counts as answered when it is a weekly off, a holiday, a closed day or leave already given.
 
 1. On **Payroll › Attendance and leave**, press **Lock the month**. The button is greyed while something holds the lock, and its hover says what: this location's open days, other locations' open days (the banner names each one, with **Open its month** for those in your charge), or days still to come.
 2. Confirm **Lock the month?**
 
-The page then reads **Locked for the payroll run**. A person who holds **Change days and lock the month** can still correct a day while the run is a draft; that person's row is counted again. Once the run is approved, the month's attendance cannot change.
+The page then reads **Locked for the payroll run**. A person who holds **Change days and lock the month** can still correct somebody else's day while the run is a draft; that person's row is counted again. Once the run is approved, the month's attendance cannot change.
 
 ## Step 3: prepare the run
 

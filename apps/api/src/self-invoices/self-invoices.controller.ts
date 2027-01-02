@@ -87,6 +87,7 @@ export class SelfInvoicesController {
 
 	@PlaceNamed('act', 'body', 'locationId')
 	@Post()
+	@AddsOnce<SelfInvoicesController>('selfInvoice', ({ selfInvoices }, { id }) => selfInvoices.get(id))
 	@RequirePermissions('accounts.post')
 	@ApiOperation({ operationId: 'createSelfInvoice', summary: 'Save a reverse-charge supply as a draft' })
 	create(

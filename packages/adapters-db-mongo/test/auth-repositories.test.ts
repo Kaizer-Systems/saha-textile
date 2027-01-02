@@ -177,6 +177,32 @@ describe.skipIf(!hasMongoEnv())('auth repositories (integration, rs0)', () => {
 			expect(await repo.revokeFamily(`${P}family`, 'reuse_detected', at)).toBe(1);
 			expect(await repo.revokeAllForUser(`${P}user`, 'password_changed', at)).toBe(1);
 		});
+
+		it('ends every other session of the person in the same app, and never the one that is kept', async () => {
+			const own = { userId: `${P}keeper` };
+			for (const [name, over] of [
+				['k1', own],
+				['k2', own],
+				['k3', own],
+				['k_admin', { ...own, audience: 'admin' }],
+				['k_gone', { ...own, revokedAt: at, revokeReason: 'logout' }],
+				['k_other', { userId: `${P}neighbour` }],
+			] as const)
+				await repo.create(session(name, { ...over, refreshFamilyId: `${P}${name}` }));
+			const keep = { id: `${P}k1`, userId: own.userId, audience: 'storefront' } as const;
+			const reasonOf = async (name: string) => (await repo.findById(`${P}${name}`))?.revokeReason ?? null;
+
+			expect(await repo.revokeOthers(keep, 'logout_all', at)).toBe(2);
+			expect(await repo.revokeOthers(keep, 'logout_all', at)).toBe(0);
+			expect(await Promise.all(['k1', 'k2', 'k3', 'k_admin', 'k_gone', 'k_other'].map(reasonOf))).toEqual([
+				null,
+				'logout_all',
+				'logout_all',
+				null,
+				'logout',
+				null,
+			]);
+		});
 	});
 
 	describe('OTP challenges', () => {

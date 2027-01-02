@@ -47,10 +47,12 @@ import {
 	type ReportDefinitionRepository,
 	type ReportRow,
 	type TaxInvoiceRepository,
+	type TransactionManagerPort,
 } from '@saha-textile/core-domain';
 
 import type { AuthenticatedPrincipal } from '../auth/session.guard';
 import { yearStartMonthOf } from '../common/company-year';
+import { addingOnce } from '../common/once/adding-once';
 import {
 	ADMIN_USER_REPOSITORY,
 	ADMIN_USER_ROLE_ASSIGNMENT_REPOSITORY,
@@ -61,6 +63,7 @@ import {
 	ORDER_PAYMENT_REPOSITORY,
 	REPORT_DEFINITION_REPOSITORY,
 	TAX_INVOICE_REPOSITORY,
+	TRANSACTION_MANAGER,
 } from '../infra/tokens';
 import { InsightsReportSources } from '../insights/insights-report-sources';
 import { accountsRefusal } from '../ledger/accounts-refusal';
@@ -192,6 +195,7 @@ export class ReportBuilderService {
 		@Optional()
 		@Inject(ORDER_PAYMENT_REPOSITORY)
 		private readonly payments: Pick<OrderPaymentRepository, 'listMarkedReceived'> | null = null,
+		@Inject(TRANSACTION_MANAGER) private readonly transactions: TransactionManagerPort | null = null,
 	) {}
 
 	/** V1 "Report on" and "Columns": each kind of data and its fields. */
@@ -571,8 +575,15 @@ export class ReportBuilderService {
 			updatedAt: now.toISOString(),
 			version: 0,
 		};
-		await this.definitions.insert(definition);
-		return definition;
+		return addingOnce(
+			this.transactions,
+			'savedReport',
+			async (context) => {
+				await this.definitions.insert(definition, context);
+				return definition;
+			},
+			({ id }) => ({ id }),
+		);
 	}
 
 	/** Only its maker changes or deletes a saved report. */

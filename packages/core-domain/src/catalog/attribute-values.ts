@@ -18,11 +18,14 @@ export interface ValueCorrection {
 
 type ValueLooks = Pick<AttributeDefinitionTerm, 'code' | 'hex' | 'swatchAssetId' | 'swatchVersionId' | 'subLabel'>;
 
+/** Before the language of a second line, in the name of its field. */
+const SECOND_LINE = 'subLabel.';
+
 const looksOf = ({ hex, swatchAssetId, swatchVersionId, subLabel = {} }: ValueLooks): ValueCorrection['was'] => ({
 	hex,
 	swatchAssetId,
 	swatchVersionId,
-	...Object.fromEntries(Object.entries(subLabel).map(([language, text]) => [`subLabel.${language}`, text])),
+	...Object.fromEntries(Object.entries(subLabel).map(([language, text]) => [`${SECOND_LINE}${language}`, text])),
 });
 
 const only = (looks: ValueCorrection['was'], fields: readonly string[]) =>
@@ -39,11 +42,51 @@ export function valueCorrections(before: readonly ValueLooks[], after: readonly 
 		if (!old) return [];
 		const was = looksOf(old);
 		const becomes = looksOf(value);
-		const secondLines = Object.keys({ ...was, ...becomes }).filter((field) => field.startsWith('subLabel.'));
+		const secondLines = Object.keys({ ...was, ...becomes }).filter((field) => field.startsWith(SECOND_LINE));
 		return [['hex'], ['swatchAssetId', 'swatchVersionId'], ...secondLines.map((field) => [field])]
 			.filter((fields) => fields.some((field) => was[field] !== becomes[field]))
 			.map((fields) => ({ termCode: value.code, was: only(was, fields), becomes: only(becomes, fields) }));
 	});
+}
+
+/** A value with these of its looks changed; undefined takes one away. */
+function withLooks(value: ProductOptionTerm, looks: ValueCorrection['becomes']): ProductOptionTerm {
+	const all = Object.entries({ ...looksOf(value), ...looks }).filter(([, look]) => look !== undefined);
+	const secondLine = all.filter(([field]) => field.startsWith(SECOND_LINE));
+	const { hex: _hex, swatchAssetId: _asset, swatchVersionId: _version, subLabel: _subLabel, ...rest } = value;
+	return {
+		...rest,
+		...Object.fromEntries(all.filter(([field]) => !field.startsWith(SECOND_LINE))),
+		...(secondLine.length
+			? {
+					subLabel: Object.fromEntries(
+						secondLine.map(([field, text]) => [field.slice(SECOND_LINE.length), text]),
+					),
+				}
+			: {}),
+	} as ProductOptionTerm;
+}
+
+/**
+ * Options with these corrections made, in their order, each where the value still has what it corrects: what a product
+ * that follows the attribute gets (`ProductRepository.followAttribute`), for one that is saved before its turn comes.
+ */
+export function withCorrections(
+	groups: readonly ProductOptionGroup[],
+	corrections: readonly { code: string; correction: ValueCorrection }[],
+): ProductOptionGroup[] {
+	return groups.map((group) => ({
+		...group,
+		terms: group.terms.map((term) =>
+			corrections.reduce((value, { code, correction: { termCode, was, becomes } }) => {
+				const has = looksOf(value);
+				const still = Object.entries(was).every(([field, look]) => has[field] === look);
+				return code === group.attributeCode && termCode === value.code && still
+					? withLooks(value, becomes)
+					: value;
+			}, term),
+		),
+	}));
 }
 
 /** An option's value that its attribute no longer has, as people know both. */
@@ -83,10 +126,39 @@ const saidOf = (term: Partial<ProductOptionTerm>): string =>
 const changedByHand = (asked: ProductOptionTerm, stored: ProductOptionTerm): boolean =>
 	saidOf(asked) !== saidOf(stored) || (asked.isBase && !stored.isBase);
 
+/** The pictures a form holds for its values that the product as stored doesn't: picked now, or there when it was opened. */
+export const picturesOfForm = (asked: Options, stored: Options): string[] => [
+	...new Set(
+		asked.flatMap(({ attributeCode, terms }) =>
+			terms.flatMap(({ code, swatchAssetId }) => {
+				const had = valuesOf(stored, attributeCode).find((one) => one.code === code)?.swatchAssetId;
+				return swatchAssetId && swatchAssetId !== had ? [swatchAssetId] : [];
+			}),
+		),
+	),
+];
+
+/** A value of a form, with the picture and its cut it would have without the form where the form's own is gone. */
+function withPictureThere(
+	asked: ProductOptionTerm,
+	otherwise: Pick<ProductOptionTerm, 'swatchAssetId' | 'swatchVersionId'> | undefined,
+	gone: ReadonlySet<string>,
+): ProductOptionTerm {
+	if (!asked.swatchAssetId || !gone.has(asked.swatchAssetId)) return asked;
+	const { swatchAssetId: _picture, swatchVersionId: _cut, ...rest } = asked;
+	return {
+		...rest,
+		...(otherwise?.swatchAssetId ? { swatchAssetId: otherwise.swatchAssetId } : {}),
+		...(otherwise?.swatchVersionId ? { swatchVersionId: otherwise.swatchVersionId } : {}),
+	};
+}
+
 /**
  * The option groups as a save of a product's form writes them. The form carries its own copy of every name, as old as
  * the moment it was opened, so the names come from the attributes instead, and the shade and second line of a value,
- * which the form can't change, from the product as stored or, for a value picked now, from its attribute.
+ * which the form can't change, from the product as stored or, for a value picked now, from its attribute. So does a
+ * picture of the form that is gone from Media (`gonePictures`): the attribute's default picture was replaced while the
+ * form was open, and nothing used the old cut any more.
  *
  * `gone` is the first value that its attribute no longer has and that this save brings in or changes by hand. One the
  * product carried before, left as it was, is written as stored: nobody who only corrects a price is stopped by it.
@@ -95,15 +167,17 @@ export function optionGroupsAsSaved(
 	asked: Options,
 	stored: Options,
 	attributes: readonly Pick<AttributeDefinition, 'code' | 'label' | 'terms'>[],
+	gonePictures: ReadonlySet<string> = new Set(),
 ): { groups: ProductOptionGroup[]; gone: ValueGone | null } {
 	const gone: ValueGone[] = [];
 	const groups = asked.map((group) => {
 		const attribute = attributes.find((one) => one.code === group.attributeCode);
 		const label = attribute?.label ?? group.label;
 		const had = valuesOf(stored, group.attributeCode);
-		const terms = group.terms.map((term) => {
-			const before = had.find((one) => one.code === term.code);
-			const known = attribute?.terms.find((one) => one.code === term.code);
+		const terms = group.terms.map((sent) => {
+			const before = had.find((one) => one.code === sent.code);
+			const known = attribute?.terms.find((one) => one.code === sent.code);
+			const term = withPictureThere(sent, before ?? known, gonePictures);
 			if (!known && (!before || changedByHand(term, before)))
 				gone.push({
 					attribute: label.en || group.attributeCode,

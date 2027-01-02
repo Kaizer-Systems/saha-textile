@@ -105,6 +105,8 @@ export class Tag {
 			description: tag.description,
 			slug: tag.slug,
 			status: Number(data.status) === 1 ? ('live' as const) : ('draft' as const),
+			// The switch sends the row's words with it, so it names the row it read them from.
+			expectedUpdatedAt: tag.updatedAt ?? null,
 		};
 		this.blogs.saveTerm('tags', tag.id, body).subscribe({
 			next: () => this.refresh(),

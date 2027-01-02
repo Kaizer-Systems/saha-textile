@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { I18nString, Id, LocalizedText, SeoMeta, Slug } from './common';
+import { I18nString, Id, IsoDateTime, LocalizedText, SeoMeta, Slug } from './common';
 import { CategoryShipping } from './shipping-rules';
 
 /**
@@ -44,5 +44,7 @@ export const Category = z.object({
 			versions: z.record(z.string(), z.string()).optional(),
 		})
 		.optional(),
+	/** When it was last saved, as the store keeps it: the form of the admin names it. */
+	updatedAt: IsoDateTime.optional(),
 });
 export type Category = z.infer<typeof Category>;

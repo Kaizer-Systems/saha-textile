@@ -98,6 +98,7 @@ export class MongoCustomerRepository implements CustomerRepository {
 		// Excludes tombstones so a reclaimed number resolves to whoever holds it NOW, matching
 		// the partial unique index that released it.
 		const doc = await CustomerModel.findOne({ phone, ...HOLDS_ADDRESS })
+			.session(sessionFrom() ?? null)
 			.lean<CustomerDoc>()
 			.exec();
 		return doc ? mapCustomer(doc) : null;

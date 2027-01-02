@@ -193,9 +193,7 @@ describe('renaming a customer (copy check 9)', () => {
 		};
 		const orders = { addBuyerSearchName: vi.fn(async () => undefined) };
 		const service = new AdminCustomersService(
-			{} as never,
 			customers as never,
-			{} as never,
 			{} as never,
 			{} as never,
 			plainSteps,

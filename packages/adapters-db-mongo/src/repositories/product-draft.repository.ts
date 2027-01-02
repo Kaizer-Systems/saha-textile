@@ -80,11 +80,11 @@ export class MongoProductDraftRepository implements ProductDraftRepository {
 	}
 
 	async remove(id: string): Promise<void> {
-		await ProductDraftModel.deleteOne({ _id: id }).exec();
+		await ProductDraftModel.deleteOne({ _id: id }, { session: sessionFrom() }).exec();
 	}
 
 	async removeForProduct(productId: string): Promise<number> {
-		const result = await ProductDraftModel.deleteMany({ productId }).exec();
+		const result = await ProductDraftModel.deleteMany({ productId }, { session: sessionFrom() }).exec();
 		// Never-run line removed: the driver always reports how many it deleted.
 		return result.deletedCount;
 	}

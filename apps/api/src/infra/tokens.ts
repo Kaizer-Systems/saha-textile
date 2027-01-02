@@ -22,6 +22,7 @@ export const ADDON_TEMPLATE_REPOSITORY = Symbol('AddonTemplateRepository');
 export const CATEGORY_REPOSITORY = Symbol('CategoryRepository');
 export const CATEGORY_PLACEMENT_REPOSITORY = Symbol('CategoryPlacementRepository');
 export const ATTRIBUTE_DEFINITION_REPOSITORY = Symbol('AttributeDefinitionRepository');
+export const ATTRIBUTE_CHANGE_REPOSITORY = Symbol('AttributeChangeRepository');
 export const CURRENCY_REPOSITORY = Symbol('CurrencyRepository');
 export const PROMOTION_REPOSITORY = Symbol('PromotionRepository');
 export const CART_REPOSITORY = Symbol('CartRepository');

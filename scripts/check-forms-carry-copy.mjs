@@ -35,7 +35,15 @@ const ts = createRequire(join(ROOT, 'package.json'))('typescript');
 export const REGISTER = 'scripts/forms-carry-copy.json';
 const CONTRACTS = 'packages/contracts/src';
 /** What a save calls the copy it was made from. */
-const COPY = new Set(['revision', 'expectedRevision', 'version', 'expectedVersion', 'expectedUpdatedAt']);
+const COPY = new Set([
+	'revision',
+	'expectedRevision',
+	'version',
+	'expectedVersion',
+	'expectedUpdatedAt',
+	'expectedIds',
+	'asRead',
+]);
 /** What makes a field one that may be left out. */
 const LEFT_OUT = new Set(['optional', 'nullish', 'default', 'prefault', 'catch']);
 
@@ -122,15 +130,16 @@ function linesOf({ reasons = {}, routes = {}, toDo = {} }) {
 
 /**
  * The admin's routes that write over a record, each with the copy it takes: `{ field, asked }`, or null. `over` is what
- * `scripts/adds-once.json` says writes over its record; a PUT or a PATCH that adds something (`@AddsOnce`) is none.
+ * `scripts/adds-once.json` says writes over its record. A PUT or a PATCH writes over one also where it adds as well
+ * (`@AddsOnce`, a list whose rows are new or old).
  */
 export function savesIn(root, over) {
 	const { routes, problems } = readRoutes(root);
 	const schemas = schemasIn(root);
 	const saves = new Map();
-	for (const { method, path, takes, addsOnce } of routes) {
+	for (const { method, path, takes } of routes) {
 		const route = `${method} ${path}`;
-		if (!path.startsWith('/admin/') || addsOnce) continue;
+		if (!path.startsWith('/admin/')) continue;
 		if (method !== 'PUT' && method !== 'PATCH' && !over.has(route)) continue;
 		const bodies = takes.filter(({ from, contract }) => from === 'Body' && schemas.has(contract));
 		saves.set(route, bodies.map(({ contract }) => copyIn(schemas.get(contract), schemas)).find(Boolean) ?? null);

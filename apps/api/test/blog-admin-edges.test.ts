@@ -98,6 +98,7 @@ function harness() {
 		findById: async (id: string) => store.get(id) ?? null,
 		findBySlug: async (slug: string) => [...store.values()].find((term) => term.slug === slug) ?? null,
 		findManyByIds: async (ids: readonly string[]) => ids.flatMap((id) => store.get(id) ?? []),
+		hold: async (ids: readonly string[]) => ids.filter((id) => store.has(id)),
 		save: async (term: T) => {
 			store.set(term.id, term);
 			return term;
@@ -165,6 +166,10 @@ const write = (overrides: Record<string, unknown> = {}) =>
 		...overrides,
 	}) as never;
 
+/** When a post of this store was last saved: the copy its form was filled from. */
+const SAVED = '2026-11-08T00:00:00.000Z';
+const edit = (overrides: Record<string, unknown> = {}) => write({ expectedUpdatedAt: SAVED, ...overrides });
+
 type Harness = ReturnType<typeof harness>;
 
 /** A live category and a draft post in it, ready to go live. */
@@ -195,7 +200,7 @@ describe('blog admin: the remaining cases', () => {
 		const { post, categoryId } = await ready(h);
 		expect((await h.admin.goLive(post.id, 'adm_1')).live).toBe(true);
 		const issues = await issuesOf(
-			h.admin.update(post.id, write({ categoryIds: [categoryId], coverAssetId: null }), null),
+			h.admin.update(post.id, edit({ categoryIds: [categoryId], coverAssetId: null }), null),
 		);
 		expect(issues).toContainEqual(expect.objectContaining({ path: ['cover', ''] }));
 	});
@@ -206,7 +211,7 @@ describe('blog admin: the remaining cases', () => {
 		await h.admin.goLive(post.id, 'adm_1');
 		const saved = await h.admin.update(
 			post.id,
-			write({ categoryIds: [categoryId], publishedAt: '2026-11-01T00:00:00.000Z' }),
+			edit({ categoryIds: [categoryId], publishedAt: '2026-11-01T00:00:00.000Z' }),
 			'adm_1',
 		);
 		expect(saved.post).toMatchObject({ status: 'live', publishedAt: '2026-11-01T00:00:00.000Z' });
@@ -215,10 +220,10 @@ describe('blog admin: the remaining cases', () => {
 	it('refuses a save without an English title, and an unknown post', async () => {
 		const h = harness();
 		const { post } = await ready(h);
-		await expect(h.admin.update(post.id, write({ title: { en: '  ' } }), null)).rejects.toMatchObject({
+		await expect(h.admin.update(post.id, edit({ title: { en: '  ' } }), null)).rejects.toMatchObject({
 			response: { issues: [{ code: 'english_title_needed' }] },
 		});
-		await expect(h.admin.update('post_none', write(), null)).rejects.toMatchObject({
+		await expect(h.admin.update('post_none', edit(), null)).rejects.toMatchObject({
 			response: { issues: [{ code: 'blog_post_not_found' }] },
 		});
 	});
@@ -311,7 +316,7 @@ describe('blog admin: the remaining cases', () => {
 			h.admin.saveTerm(
 				'tag',
 				'btag_none',
-				{ name: { en: 'Silk' }, description: {}, slug: 'silk-2', status: 'draft' },
+				{ name: { en: 'Silk' }, description: {}, slug: 'silk-2', status: 'draft', expectedUpdatedAt: null },
 				null,
 			),
 		).rejects.toMatchObject({ response: { issues: [{ code: 'blog_tag_not_found' }] } });
@@ -321,13 +326,56 @@ describe('blog admin: the remaining cases', () => {
 			{ name: { en: 'Guides' }, description: {}, slug: 'guides', status: 'draft', displayOrder: 4 } as never,
 			null,
 		);
-		await h.admin.saveTerm(
-			'category',
-			made.id,
-			{ name: { en: 'Guides' }, description: {}, slug: 'guides', status: 'draft' },
-			null,
-		);
+		const again = { name: { en: 'Guides' }, description: {}, slug: 'guides', status: 'draft' } as const;
+		await h.admin.saveTerm('category', made.id, { ...again, expectedUpdatedAt: null }, null);
 		expect(h.categories.get(made.id)?.displayOrder).toBe(4);
+	});
+
+	it('refuses a form filled from an older copy, and leaves what somebody else saved', async () => {
+		const h = harness();
+		const { post, categoryId } = await ready(h);
+		h.posts.set(post.id, { ...post, slug: 'theirs', updatedAt: '2026-11-09T00:00:00.000Z' });
+		const older = { status: 409, response: { issues: [{ code: 'stale_revision', path: 'expectedUpdatedAt' }] } };
+		await expect(h.admin.update(post.id, edit({ slug: 'mine' }), null)).rejects.toMatchObject(older);
+		expect(h.posts.get(post.id)?.slug).toBe('theirs');
+		const category = h.categories.get(categoryId) as BlogCategory;
+		h.categories.set(categoryId, { ...category, updatedAt: SAVED });
+		const mine = { name: { en: 'Mine' }, description: {}, slug: 'mine', status: 'draft' } as const;
+		for (const expectedUpdatedAt of [null, '2026-11-07T00:00:00.000Z'])
+			await expect(
+				h.admin.saveTerm('category', categoryId, { ...mine, expectedUpdatedAt }, null),
+			).rejects.toMatchObject(older);
+		expect(h.categories.get(categoryId)?.slug).toBe('saree-guides');
+		await h.admin.saveTerm('category', categoryId, { ...mine, expectedUpdatedAt: SAVED }, null);
+		expect(h.categories.get(categoryId)?.slug).toBe('mine');
+	});
+
+	it('writes the cover’s words that were changed, and only over the ones the form read', async () => {
+		const h = harness();
+		const { post } = await ready(h);
+		const read = { alt: { en: 'A red Banarasi', bn: 'লাল বেনারসি' }, title: {}, caption: {} };
+		const words = (alt: Record<string, string>, title: Record<string, string> = {}) => ({
+			coverText: { alt, title, caption: {} },
+			coverTextRead: read,
+		});
+		// Nothing was changed on the form, so the photo is left alone.
+		await h.admin.update(post.id, edit(words({})), null);
+		expect(h.assetRepo.change).not.toHaveBeenCalled();
+		// Somebody gave the photo a Bengali text meanwhile: the English one written here leaves it.
+		const photo = h.assets.get('med_cover') as MediaAsset;
+		h.assets.set('med_cover', { ...photo, text: { ...photo.text, alt: { en: 'A red Banarasi', bn: 'লাল' } } });
+		await h.admin.update(post.id, edit(words({ en: 'Red, with gold' }, { en: 'Banarasi' })), null);
+		expect(h.assets.get('med_cover')?.text).toMatchObject({
+			alt: { en: 'Red, with gold', bn: 'লাল' },
+			title: { en: 'Banarasi' },
+		});
+		// The text that is to be written is another one now: the save is refused.
+		for (const older of [words({ en: 'Mine' }), words({ bn: 'আমার' }), words({}, { en: 'Mine' })])
+			await expect(h.admin.update(post.id, edit(older), null)).rejects.toMatchObject({
+				status: 409,
+				response: { issues: [{ code: 'stale_revision' }] },
+			});
+		expect(h.assetRepo.change).toHaveBeenCalledTimes(1);
 	});
 
 	it('records nothing when there is no audit store', async () => {
@@ -397,7 +445,7 @@ describe('the shop’s blog: the remaining cases', () => {
 		for (let index = 0; index < 100; index += 1) {
 			h.posts.set(`post_${index}`, { ...first, id: `post_${index}`, slug: `post-${index}` });
 		}
-		expect(await h.shop.sitemapPaths()).toHaveLength(101 * 2);
+		expect(await h.shop.sitemapPaths()).toHaveLength(101);
 	});
 
 	it('lists posts without pictures without reading the library', async () => {

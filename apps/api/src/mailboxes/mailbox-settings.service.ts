@@ -5,6 +5,7 @@ import type {
 	MailboxFilterWrite,
 	MailboxSettings,
 	MailboxSignature,
+	MailboxSignatureWrite,
 	MailboxVacation,
 	MailboxVacationWrite,
 } from '@saha-textile/contracts';
@@ -14,10 +15,12 @@ import {
 	type MailboxPort,
 	type MailboxRepository,
 	type MailboxTokenStore,
+	type TransactionContext,
 	mailboxRights,
 } from '@saha-textile/core-domain';
 import { istDay, lastDayOf } from '@saha-textile/core-domain/days';
 
+import { refuseOlderCopy } from '../common/coded-refusal';
 import { DateRulesService } from '../date-rules/date-rules.service';
 import { MAILBOX_ACCESS_REPOSITORY, MAILBOX_PORT, MAILBOX_REPOSITORY, MAILBOX_TOKEN_STORE } from '../infra/tokens';
 import { accountsRefusal } from '../ledger/accounts-refusal';
@@ -34,6 +37,12 @@ const replyDays = ({ startTime, endTime }: Pick<MailboxVacation, 'startTime' | '
 	from: startTime && istDay(startTime),
 	to: endTime && lastDayOf(endTime),
 });
+
+/** An automatic reply as one value, to compare the one a form read with the one Gmail has now. */
+const replyAsOne = (reply: MailboxVacation): string => {
+	const { enabled, subject, message, contactsOnly, domainOnly, startTime, endTime } = reply;
+	return JSON.stringify([enabled, subject, message, contactsOnly, domainOnly, startTime, endTime]);
+};
 
 interface Opened {
 	mailbox: Mailbox;
@@ -112,35 +121,51 @@ export class MailboxSettingsService {
 	}
 
 	/**
-	 * Saves the automatic reply. Its days are judged while it is on: those it is on with already may stay, so an end that
-	 * has passed since is refused only when the reply is switched on again.
+	 * Saves the automatic reply, unless it has changed since the form read it, here or in Gmail. Gmail takes no condition
+	 * with a change, so of two saves in the same second, before the first has reached Gmail, the later one still stands.
+	 *
+	 * Its days are judged while it is on: those it is on with already may stay, so an end that has passed since is refused
+	 * only when the reply is switched on again.
 	 */
 	async saveVacation(adminUserId: string, mailboxId: string, write: MailboxVacationWrite): Promise<MailboxVacation> {
 		const { mailbox, credentials } = await this.open(adminUserId, mailboxId);
-		if (write.enabled) {
-			const current = await this.books.guard(mailbox, () => this.gmail.getVacation(credentials));
-			await this.dates?.checkRange({ from: 'vacation.startTime', to: 'vacation.endTime' }, replyDays(write), {
+		const { asRead, ...reply } = write;
+		const current = await this.books.guard(mailbox, () => this.gmail.getVacation(credentials));
+		refuseOlderCopy(replyAsOne(asRead), replyAsOne(current));
+		if (reply.enabled) {
+			await this.dates?.checkRange({ from: 'vacation.startTime', to: 'vacation.endTime' }, replyDays(reply), {
 				person: null,
 				saved: current.enabled ? replyDays(current) : undefined,
 				paths: { from: 'startTime', to: 'endTime' },
 			});
 		}
-		const saved = await this.books.guard(mailbox, () => this.gmail.updateVacation(credentials, write));
+		const saved = await this.books.guard(mailbox, () => this.gmail.updateVacation(credentials, reply));
 		await this.audit(adminUserId, mailboxId, 'vacation', { enabled: saved.enabled });
 		return saved;
 	}
 
-	/** The main address's signature; the compose box shows the new one straight away. */
-	async saveSignature(adminUserId: string, mailboxId: string, html: string): Promise<MailboxSignature> {
+	/**
+	 * The main address's signature, unless it has changed since the form read it (as for the automatic reply). Gmail keeps
+	 * it; the mailbox's own list of addresses is read from Gmail again after it, so the compose box shows the new one
+	 * straight away. After a stop in between, the next **Refresh aliases** or save of the signature brings it.
+	 */
+	async saveSignature(
+		adminUserId: string,
+		mailboxId: string,
+		{ html, asRead }: MailboxSignatureWrite,
+	): Promise<MailboxSignature> {
 		const { mailbox, credentials } = await this.open(adminUserId, mailboxId);
 		const sendAs = await this.books.guard(mailbox, () => this.gmail.listSendAs(credentials));
 		const main = sendAs.find((entry) => entry.isPrimary) ?? sendAs[0];
 		if (!main) throw new NotFoundException(accountsRefusal('mailbox_address_not_found'));
 		if (HAS_PICTURES.test(main.signature)) throw new ConflictException(accountsRefusal('signature_has_pictures'));
+		refuseOlderCopy(asRead, main.signature);
 		await this.books.guard(mailbox, () => this.gmail.updateSignature(credentials, main.address, html));
 		const fresh = await this.books.guard(mailbox, () => this.gmail.listSendAs(credentials));
-		await this.mailboxes.save({ ...mailbox, sendAs: fresh });
-		await this.audit(adminUserId, mailboxId, 'signature', { address: main.address });
+		await this.books.inOneStep(async (context) => {
+			await this.mailboxes.change(mailbox, { sendAs: fresh });
+			await this.audit(adminUserId, mailboxId, 'signature', { address: main.address }, context);
+		});
 		const now = fresh.find((entry) => entry.address === main.address);
 		return { address: main.address, html: now?.signature ?? '', editable: true };
 	}
@@ -158,13 +183,19 @@ export class MailboxSettingsService {
 		}
 		const refreshToken = await this.tokens.get(mailbox.id);
 		if (!refreshToken) {
-			await this.mailboxes.save({ ...mailbox, status: 'needs_reconnect' });
+			await this.mailboxes.change(mailbox, { status: 'needs_reconnect' });
 			throw needsReconnect(mailbox.address);
 		}
 		return { mailbox, credentials: { address: mailbox.address, refreshToken } };
 	}
 
-	private audit(adminUserId: string, mailboxId: string, what: string, details: Record<string, unknown>) {
-		return this.books.record(adminUserId, SETTINGS_CHANGED, mailboxId, { what, ...details });
+	private audit(
+		adminUserId: string,
+		mailboxId: string,
+		what: string,
+		details: Record<string, unknown>,
+		context?: TransactionContext,
+	) {
+		return this.books.record(adminUserId, SETTINGS_CHANGED, mailboxId, { what, ...details }, context);
 	}
 }

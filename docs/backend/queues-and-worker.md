@@ -10,6 +10,8 @@ source_of_truth:
     - packages/core-domain/src/ports/lost-jobs.port.ts
     - packages/core-domain/src/media/reconcile-media-jobs.ts
     - packages/core-domain/src/balances/compare-balances.ts
+    - packages/core-domain/src/catalog/attribute-changes.ts
+    - apps/api/src/worker/attribute-follow.ts
     - packages/adapters-db-mongo/src/repositories/balance-comparison.ts
     - packages/adapters-db-mongo/src/repositories/media-waiting-work.repository.ts
     - apps/api/src/worker.ts
@@ -44,7 +46,7 @@ Background work runs in the worker process (`node --expose-gc dist/worker.js`, t
 | `saha-textile-long-documents` | the API (PDFs too long for one go)                                                       | the worker (Chromium)           | none: the same with a wait of 55 s; the paper is drawn in parts                                                                                                                                                                         |
 | `saha-textile-gift-cards`     | the API (cards sent at a moment)                                                         | the API's gift-card send worker | `send-<card>`                                                                                                                                                                                                                           |
 
-A keyed job folds a second request into the one still waiting or running. A finished job keeps its key for a day of history, so a request a person can make again on the same record (Reprocess, Replace, a swatch cut, Delete for good) clears a finished or failed job first. A cut asked for while its earlier cut is running is queued after it under its own id, so it reads the new original. Versions asked for while a `reprocess` job is making the ones asked for before are queued the same way, because that job took its list when it began.
+A keyed job folds a second request into the one still waiting or running. A finished job keeps its key for a day of history, so a request a person can make again on the same record (Reprocess, Replace, a swatch cut, Delete for good) clears a finished or failed job first. A cut asked for while its earlier cut is running is queued after it under its own id, so it reads the new original. Versions asked for while a `reprocess` job is making the ones asked for before are queued the same way, because that job took its list when it began, and so are the sizes of a product's first photo, because its job only marks a photo that another job has taken.
 
 A job carries only what names its work, and a handler answers with counts and ids, never with a file. BullMQ writes a job's data into its record and its answer into the record and into the queue's list of events, which holds about 10,000 of them, and a server's Redis has 192 MB and refuses writes once it is full (`noeviction`). What is larger waits under a key of its own that ends by itself, as a document does.
 
@@ -135,7 +137,7 @@ An opening stock of 20,000 rows takes about a minute and is refused. An invoice 
 
 Every queue, worker and count takes its connection from `redisConnectionOptions(config)` in `redis-connection.ts`; work outside BullMQ (the shared request limits) opens a plain client with `createRedisClient(config, purpose, overrides)` on the same connection, named `saha-textile-<purpose>` in Redis's client list. The config is checked with zod.
 
-With Sentinels, a connection that owes an answer and stays silent for 15 seconds is closed and opened again (`REDIS_SILENT_MS`), and a Sentinel that does not answer within 2 seconds is passed over. A frozen server or a cut network keeps connections open without a word, so without these limits a server waited minutes for Redis after the network was back. A short read that closes its queue at once (`BullMqQueueStats`) does not listen to the Sentinels: closing a queue leaves those listeners open.
+With Sentinels, a connection that owes an answer and stays silent for 15 seconds is closed and opened again (`REDIS_SILENT_MS`), a connection to the main Redis that does not open within 3 seconds is given up and the Sentinels are asked again, and a Sentinel that does not answer within 2 seconds is passed over. A frozen server or a cut network keeps connections open without a word, so without these limits a server waited minutes for Redis after the network was back. A short read that closes its queue at once (`BullMqQueueStats`) does not listen to the Sentinels: closing a queue leaves those listeners open.
 
 The Sentinels' word that another Redis is the main one closes a client's connection, so that it asks again. A client that is already asking doesn't listen for it (`MainRedisConnector`): it would take that word for a wish to close and never connect again, and the copy would stay not ready until somebody started it again.
 
@@ -146,7 +148,7 @@ A shared-limit client passes `{ enableOfflineQueue: false, maxRetriesPerRequest:
 
 ## Recurring jobs under a lease
 
-The media queue's 20 recurring jobs are listed once in `MEDIA_SCHEDULES` (scheduler name, job, and a cron time in India time or an interval). The worker registers them at start with `upsertJobScheduler`, which is idempotent.
+The media queue's 21 recurring jobs are listed once in `MEDIA_SCHEDULES` (scheduler name, job, and a cron time in India time or an interval). The worker registers them at start with `upsertJobScheduler`, which is idempotent.
 
 A job at a clock time whose hour passes while every worker is off, or busy with other work, runs as soon as one is free, once, however many nights it missed. `registerSchedules` leaves such a waiting run in the queue: BullMQ drops it when the same schedule is put in again, and names the next night, or the next Monday for a weekly job. A job with a changed time starts from its new time.
 
@@ -163,6 +165,12 @@ BullMQ queues a scheduler's next run the moment the current one starts, and a wo
 The operations address lists these jobs beside the API's own (`GET /ops/timed-jobs`): how the last run ended, on which copy, and when each is next due, the worker's read from its queue.
 
 `JOB_SPEED` (development-only, the two-copy test stack) divides every interval; clock times stay as they are, as the API's timed jobs do.
+
+## Products that follow a changed attribute
+
+Products hold copies of the names and looks of the values they offer. A save of an attribute writes down what they have to follow as a row of `attributeChanges`, in its own transaction, and the API lets the first 500 products follow right after it. The job `attribute-changes` takes up the rest every 30 seconds (`followAttributeChanges`), for up to 20 seconds a run.
+
+Each part is one transaction (`followAttributePart`): it reads the attribute's first waiting change and the attribute as it is now, writes the next 500 products in id order, asks search for them, and notes the last product in the row, or takes the row away after the last part. Two runs at once write the same row, so MongoDB runs one of them again and it goes on behind the other. A run that is cut short leaves the row at the part before. An attribute that fails keeps its row and holds no other back; the run then fails and names it. What a product shows in between is on [Attributes](../admin/attributes.md#when-the-products-follow).
 
 ## The nightly balances check
 
@@ -203,11 +211,12 @@ Redis can lose jobs: a failover drops the last moment of writes, a wiped Redis d
 | photo or cut `queued`              | nothing, or a run that ended before it was queued | queues `process` (a photo) or `cut` (a cut) again                                                                                                                                                                    |
 | photo or cut `queued`              | a run that ended after it was queued              | leaves it: that run saw it                                                                                                                                                                                           |
 | photo or cut `processing`          | no live job under any key that may hold it        | puts it back to `queued` and queues it again, up to 5 takes, from the second on alone in the worker's room for photos; then ends it as `failed` with `worker_stopped`, or as `ready` when it had its pictures before |
+| version `making` on a ready photo  | no live job under any key that may hold it        | queues `reprocess` for its versions, or `cut` for a cut whose photo was replaced                                                                                                                                     |
 | Replace `queued`                   | nothing, or an earlier run                        | queues `replace` again                                                                                                                                                                                               |
 | Replace `making`                   | no live job                                       | back to `queued` and queued again, alone as well, up to 5 takes and within an hour of the request; after that `failed` with `worker_stopped` (the photo keeps its old pictures; the person can press Replace again)  |
 | .zip `adding`, within its 24 hours | nothing                                           | queues `zip` again                                                                                                                                                                                                   |
 
-Every reset is one conditional update that matches only while the record's state and `updatedAt` are what was read, so a worker finishing at that moment always wins, and of several safety nets at once exactly one moves a record. The reads use two partial indexes on `mediaAssets` (`processing.state` + `updatedAt`, `replacing.phase` + `updatedAt`) and the .zip sweep's index, so they stay small at any catalogue size.
+Every reset is one conditional update that matches only while the record's state and `updatedAt` are what was read, so a worker finishing at that moment always wins, and of several safety nets at once exactly one moves a record. The reads use three partial indexes on `mediaAssets` (`processing.state`, `versions.state` and `replacing.phase`, each + `updatedAt`) and the .zip sweep's index, so they stay small at any catalogue size.
 
 Work the safety net does not need to cover:
 

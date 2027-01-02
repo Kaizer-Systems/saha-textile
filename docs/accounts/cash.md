@@ -63,6 +63,8 @@ A cashier closes only a sheet they opened; a manager may close anyone's. Locking
 
 A box reviewed by the Administrator role is settled only by the Administrator role.
 
+The timed job `cash-suspense` takes each sheet by itself. One that can't be released, for example because the month is shut for the books or a ledger is missing, is named on the job's run and tried again every hour, while the others go.
+
 When the day in the last column is in a month shut for the books, the first open day is [offered for the entry](./periods-and-locks.md#who-accepts-the-first-open-day). The sheet and the deposit keep their own days.
 
 **Recover from a staff member** keeps the shortage with that person's advances, in the settlement's own transaction and on its one entry (`StaffOwed`, `apps/api/src/cash/staff-owed.ts`). The login chosen must be linked to an employee (`staff_has_no_employee`).
@@ -170,7 +172,7 @@ A fixed float is refilled from a bank back to its float: the refill shows what w
 
 ## Expense claims
 
-An expense claim is a staff member's own-pocket spend with its bill, numbered `EC/26-27/000001`. A manager may claim for another ([a claim made late](#a-claim-made-late)). The bill's photo is held in the register of supplier papers from the claim to its rejection, so the same photo cannot be claimed twice or also be paid from petty cash. A manager approves (never their own claim, unless the Administrator role) and chooses how it is paid back:
+An expense claim is a staff member's own-pocket spend with its bill, numbered `EC/26-27/000001`. A manager may claim for another ([a claim made late](#a-claim-made-late)). The bill's photo is held in the register of supplier papers from the claim to its rejection, so the same photo cannot be claimed twice or also be paid from petty cash. A manager approves and chooses how it is paid back. Nobody decides their own claim (`claim_own_approval`) or one they entered for somebody else (`claim_filed_approval`), unless they have the Administrator role:
 
 | How                                    | Posts                                                        |
 | -------------------------------------- | ------------------------------------------------------------ |
@@ -214,6 +216,8 @@ Version 3 of the shared chart (`CH-COMMON`) adds the Petty expenses group with e
 
 Cash follows the person's locations through [the place guard](../backend/security-and-identity.md). The lists, today's sheet and the petty check cover the locations the person works at, and are refused (`403 location_out_of_scope`) for someone who works at none. A sheet, a box's refill and a claim open at a location the person may see, and every step on them (opening a sheet on a box, counting, submitting, settling, a move and receiving it, a refill, deciding a claim) needs the person to work at the record's location. A new claim names its location (`location_needed` without one). Saving the settings, and releasing the suspense amounts that are due (every location's at once), need every location.
 
+A count, a cash move typed on the sheet, a petty expense, a refill and a claim each carry a one-time key. Pressed twice, or sent again after a lost answer, they count once and answer as the first time ([Saves that add something once](../backend/adds-once.md)).
+
 ## Collections
 
-`cashSettings` (one document), `cashBoxes` (one ledger each), `cashSheets` (one per box and day, at most one open per box), `cashSheetLines` (one per voucher and box), `cashMoveRequests` (deposit and move requests), `pettyExpenses` (PC numbers unique), `expenseClaims` (EC numbers unique), `cashTurns` (one short row per box, person's day (paid or paying) and order, so two cash payments at once are judged in turn; a day's rows remove themselves a week later).
+`cashSettings` (one document), `cashBoxes` (one ledger each), `cashSheets` (one per box and day, at most one open per box), `cashSheetLines` (one per voucher and box), `cashMoveRequests` (deposit and move requests), `pettyExpenses` (PC numbers unique), `expenseClaims` (EC numbers unique), `cashTurns` (one short row per [turn](../maintenance/any-number-of-copies.md#turns): a box, a person's day (paid or paying) and an order here, so two cash payments at once are judged one after the other; a day's rows remove themselves a week later). The books and other parts of the admin keep their turns there as well, such as a month's, a ledger role's and a business account's.

@@ -81,7 +81,6 @@
 			"POST /admin/page-builder/layouts/:id/lock",
 			"POST /admin/page-builder/layouts/:id/bring-back",
 			"POST /admin/page-builder/pages/:type/cancel-switch",
-			"POST /admin/page-builder/pages/:type/put-back",
 			"POST /admin/payroll/runs/:month",
 			"POST /admin/stock/alerts/seen",
 			"POST /admin/returns/:id/check",
@@ -139,33 +138,7 @@
 			"POST /admin/purchases/entries/:id/goods-check",
 			"PUT /admin/inbox/:mailboxId/drafts/:draftId"
 		],
-		"suppliers and business accounts": [
-			"POST /admin/businesses/:id/set-off-setting"
-		],
-		"pages, blog, messages and media": [
-			"POST /admin/catalog/categories/:id",
-			"POST /admin/blog/posts/:id",
-			"POST /admin/blog/categories/:id",
-			"POST /admin/blog/tags/:id",
-			"PATCH /admin/pages/:slug",
-			"PUT /admin/page-builder/blocks/:id",
-			"PUT /admin/page-builder/pages/:type/settings",
-			"PUT /admin/content-blocks",
-			"PUT /admin/gift-card-designs/designs/:id",
-			"PUT /admin/gift-card-designs/designs/order",
-			"PUT /admin/gift-card-designs/occasions/:id",
-			"PUT /admin/gift-card-designs/occasions/order",
-			"POST /admin/store-locations/:id",
-			"POST /admin/store-locations/order",
-			"PUT /admin/notifications/messages",
-			"PUT /admin/notifications/templates",
-			"PATCH /admin/media/:assetId",
-			"PUT /admin/media/profiles/:key",
-			"PUT /admin/media/roles/:key",
-			"PATCH /admin/inbox/:mailboxId/saved-replies/:replyId",
-			"PUT /admin/inbox/:mailboxId/settings/signature",
-			"PUT /admin/inbox/:mailboxId/settings/vacation"
-		],
+		"suppliers and business accounts": ["POST /admin/businesses/:id/set-off-setting"],
 		"products and sets, with the new way of adding products": [
 			"POST /admin/catalog/products/:idOrSlug",
 			"POST /admin/catalog/products/:idOrSlug/bundle",

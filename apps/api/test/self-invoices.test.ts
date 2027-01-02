@@ -369,10 +369,8 @@ describe('a reverse-charge supply (D2)', () => {
 		await expect(s.service.create(write({ receivedOn: '2024-10-01' }) as never, owner, NOW)).rejects.toThrow(
 			'not_on_reverse_charge_list',
 		);
-		expect(s.log).toHaveBeenCalledWith('adm_owner', 'selfInvoice.create', 'selfInvoice', draft.id, [], {
-			supplier: 'Bose Properties',
-			what: 'Rent of the shop (commercial property)',
-		});
+		const said = { supplier: 'Bose Properties', what: 'Rent of the shop (commercial property)' };
+		expect(s.log).toHaveBeenCalledWith('adm_owner', 'selfInvoice.create', 'selfInvoice', draft.id, [], said, {});
 	});
 
 	it('saves changes to a draft with what changed, and refuses a stale page or an issued one', async () => {
@@ -385,10 +383,12 @@ describe('a reverse-charge supply (D2)', () => {
 			NOW,
 		);
 		expect([saved.version, saved.taxINR, saved.createdAt]).toEqual([1, 2_500, NOW.toISOString()]);
-		expect(s.log).toHaveBeenLastCalledWith('adm_owner', 'selfInvoice.save', 'selfInvoice', draft.id, [
+		const changes = [
 			{ field: 'what', before: 'Rent of the shop (commercial property)', after: 'Goods transport agency' },
 			{ field: 'taxable', before: 60_000, after: 50_000 },
-		]);
+		];
+		const line = ['adm_owner', 'selfInvoice.save', 'selfInvoice', draft.id, changes, {}, {}];
+		expect(s.log).toHaveBeenLastCalledWith(...line);
 		await expect(s.service.save(draft.id, write({ version: 0 }) as never, owner, NOW)).rejects.toThrow(
 			'self_invoice_changed',
 		);
@@ -1086,9 +1086,9 @@ describe('a self-invoice’s files (brief 26 revision 10, H6)', () => {
 		const issued = await issueOne(s);
 		const saved = await s.service.attach(issued.id, { attachments: files, version: issued.version }, owner);
 		expect(saved).toMatchObject({ attachments: files, updatedBy: 'adm_owner' });
-		expect(s.log).toHaveBeenCalledWith('adm_owner', 'selfInvoice.attachments', 'selfInvoice', issued.id, [], {
-			files: ['rent-receipt.pdf'],
-		});
+		const said = { files: ['rent-receipt.pdf'] };
+		const line = ['adm_owner', 'selfInvoice.attachments', 'selfInvoice', issued.id, [], said, {}];
+		expect(s.log).toHaveBeenCalledWith(...line);
 		expect(await s.service.attachmentLinks(issued.id)).toEqual([{ ...files[0], url: 'https://cdn/ma_1' }]);
 		const other = await s.service.create(write() as never, owner, NOW);
 		expect(await s.service.attachmentLinks(other.id)).toEqual([]);

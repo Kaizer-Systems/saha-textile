@@ -4,6 +4,7 @@ export * from './engine';
 export * from './which-wins';
 export * from './take-back';
 export * from './give-back';
+export * from './standing-sales';
 export * from './run';
 export * from './statement';
 export * from './validate';

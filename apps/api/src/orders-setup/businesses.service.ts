@@ -642,6 +642,7 @@ export class BusinessesService {
 					documentId: receiptId,
 					documentNumber: number,
 					method: input.method,
+					reference: input.reference,
 					// Copied values, kept as recorded on purpose: where the money landed, for an entry of it made later.
 					...(input.methodId
 						? { landsBy: { methodId: input.methodId, instrumentId: input.instrumentId ?? null } }

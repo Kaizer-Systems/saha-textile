@@ -39,7 +39,7 @@ Coins are not built yet; we want these rules settled first. Coins will be earned
 
 **A1.1** When a customer spends coins at checkout, how is that treated for GST?
 
-- **(a) A discount.** GST is charged on the reduced price. For: lower tax on loyalty orders, and it matches how coins feel to customers. Against: it holds only if the coins are shown as a discount on the invoice at the time of sale (Section 15(3)(a)); if they count as a discount given after the sale, Section 15(3)(b) also needs terms agreed before it, so the coin terms would have to be published.
+- **(a) A discount.** GST is charged on the reduced price. For: lower tax on loyalty orders, and it matches how coins feel to customers. Against: it holds only if the coins are shown as a discount on the invoice at the time of sale (Section 15(3)(a)). If they count as a discount given after the sale, we need a GST credit note for it, and a business buyer must give back the credit it claimed on that part (Section 15(3)(b)). Since 1 November 2026 that section no longer asks for terms agreed before the sale.
 - **(b) A payment, like gift cards (Recommended).** GST is charged on the full price; coins pay part of it. For: the same rule as gift cards (CBIC Circular 243/37/2024-GST), one rule for both in our system, and the safest position in an audit. Against: we pay GST on money we never received, so it costs us more.
 - **(c) Something else.** Please state it and the authority.
 - **(d) Custom.**
@@ -72,11 +72,11 @@ Coins are not built yet; we want these rules settled first. Coins will be earned
 - **(e) Custom.**
 - Please also say when, if ever, the liability may be released.
 
-**A1.6** Only if A1.1 is (a): must the coin terms be published on the site, and who writes them?
+**A1.6** Only if A1.1 is (a): must the coin terms be published on the site, and who writes them? As we read Section 15(3), GST doesn't ask for it: a discount at the time of sale must be on the invoice, and since 1 November 2026 a discount given after the sale no longer needs terms agreed before it.
 
-- **(a) Publish; we draft and you review (Recommended).** For: the safest way to keep the discount claim valid. Against: waits on your time.
-- **(b) Publish; we write alone.** For: fast. Against: wording that misses a Section 15(3) condition could fail in an audit.
-- **(c) Not needed for GST, because the coin discount is shown on the invoice.** For: nothing to publish. Against: only if your answer to A1.1 rests on Section 15(3)(a).
+- **(a) Publish; we draft and you review (Recommended).** For: customers can read how they earn and spend coins, and the same rule holds for everyone. Against: waits on your time.
+- **(b) Publish; we write alone.** For: fast. Against: nobody checks the wording against the tax rules.
+- **(c) Not needed for GST, because the coin discount is shown on the invoice.** For: nothing to publish. Against: customers can't read the terms before they spend their coins.
 - **(d) Custom.**
 
 **A1.7** Only if A1.1 is (b): confirm the sale stays at ₹5,000 plus ₹250 GST (₹5,250 in all), the customer pays ₹4,750 by card, and the ₹500 paid in coins only reduces the coin balance we owe (A1.5), with no separate income or expense line.
@@ -970,11 +970,14 @@ Example. A saree at ₹1,050 with 5% GST in the price. Ordinary delivery would c
 - **(c) Not confirmed.** Please explain.
 - **(d) Custom.**
 
-**D1.4** A goodwill credit given after delivery. Example: a delivery arrives a week late, the customer complains, and we give back ₹300 on an order we invoiced in full. Nothing about this was agreed before the sale.
+{/* 2 Jan 2027: A1.1, A1.6, D1.4, D4.1 and D11.1 follow the law of that day. Sections 15 and 34 of the CGST Act read on taxinformation.cbic.gov.in (sections 153 and 154 of the Finance Act, 2026, in force on 1 November 2026 by Notification 03/2026-Central Tax); Notification 04/2026-Central Tax read in the e-invoice portal's copy. */}
 
-- **(a) A commercial credit note with no GST reduction (Recommended).** For: no agreement needed. Against: we bear the tax.
-- **(b) A GST credit note (how our system works today).** Against: only if agreed before the sale.
+**D1.4** A goodwill credit given after delivery. Example: a delivery arrives a week late, the customer complains, and we give back ₹300 on an order we invoiced in full. Nothing about this was agreed before the sale. Until 31 October 2026 such a credit could lower the GST only if it had been agreed before the sale. Since 1 November 2026 that is no longer asked: a discount given after the sale lowers the GST when we issue a credit note for it and a business buyer gives back the credit it claimed on that part (Sections 15(3)(b) and 34(1), as changed by the Finance Act, 2026).
+
+- **(a) A commercial credit note with no GST reduction.** For: no credit for a business buyer to give back. Against: we bear the tax, ₹14.29 of the ₹300 at 5%.
+- **(b) A GST credit note (Recommended, if true: our reading of the changed law; how our system works today).** In the example: ₹285.71 plus ₹14.29 GST at 5%. For: the GST comes down with the price. Against: it must be declared by 30 November after the end of the year of the sale, and our GST doesn't come down if a business buyer keeps its credit.
 - **(c) Custom.**
+- Please also say whether ₹300 given back for a late delivery is a "discount" in this sense, or a payment for our delay, and whether the GST then stays as it was.
 
 {/* Rewritten in fuller words on 23 Dec 2026 after the owner's first answers (the filled PDF of 18 Dec); the answer is cleared on the live page. */}
 
@@ -1081,9 +1084,9 @@ Example. A saree at ₹5,250 and blouse stitching at ₹525, both with 5% GST in
 
 ### D4. E-invoicing
 
-**D4.1** E-invoicing applies from ₹5 crore aggregate turnover, to B2B and export invoices only.
+**D4.1** E-invoicing applies from ₹5 crore aggregate turnover. Until 31 December 2026 it covered sales to GST-registered buyers (B2B) and exports only. From 1 January 2027 it also covers what we buy from a supplier without a GST number when we pay the GST on it ourselves (reverse charge), and services from abroad (Notification 04/2026-Central Tax of 26 October 2026). As we read it, a sale to a buyer without a GST number still needs none.
 
-- **(a) Confirmed (Recommended, if true).** Our system works this way today for orders our staff make for a business. A website order or a shop bill with a GST number isn't asked for an e-invoice yet; we would add that before e-invoicing applies to us.
+- **(a) Confirmed (Recommended, if true).** Our system asks for an e-invoice today only on orders our staff make for a business. A website order or a shop bill with a GST number isn't asked for one yet, and neither are the two new kinds of purchase; we would add all of them before e-invoicing applies to us. Round 4 Q1.15 asks which paper is registered for the two purchases.
 - **(b) Not correct.** Please write the right limit, or the right documents, in the box.
 - **(c) Custom.**
 
@@ -1497,7 +1500,7 @@ Example. With monthly filing, April's sales go in GSTR-1 by 11 May, and April's 
 | Threshold                        | Value                                                                        | What changes                                    |
 | -------------------------------- | ---------------------------------------------------------------------------- | ----------------------------------------------- |
 | HSN digits on invoices           | ₹5 crore                                                                     | 4 digits up to it, 6 above                      |
-| E-invoicing                      | ₹5 crore                                                                     | IRN and signed QR on B2B documents (D4.3)       |
+| E-invoicing                      | ₹5 crore                                                                     | IRN and signed QR on the papers in D4.1 (D4.3)  |
 | E-invoice reporting time limit   | ₹10 crore                                                                    | Report within 30 days                           |
 | GSTR-9 annual return             | ₹2 crore                                                                     | Required above it                               |
 | GSTR-9C reconciliation statement | ₹5 crore                                                                     | Required above it                               |

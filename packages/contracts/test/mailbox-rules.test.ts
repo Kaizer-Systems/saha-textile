@@ -6,6 +6,7 @@ import {
 	InboxLabelWrite,
 	InboxModifyRequest,
 	MailboxFilterWrite,
+	MailboxSignatureWrite,
 	MailboxVacationWrite,
 } from '../src/mailbox';
 
@@ -51,7 +52,7 @@ describe('the mailbox rules', () => {
 	});
 
 	it('a switched-on vacation answer has words, and ends after it starts', () => {
-		const vacation = {
+		const reply = {
 			enabled: true,
 			subject: 'Away',
 			message: 'Back on Monday.',
@@ -60,6 +61,7 @@ describe('the mailbox rules', () => {
 			startTime: '2026-12-01T00:00:00.000Z',
 			endTime: '2026-12-08T00:00:00.000Z',
 		};
+		const vacation = { ...reply, asRead: { ...reply, enabled: false } };
 		expect(problems(MailboxVacationWrite, vacation)).toEqual([]);
 		expect(problems(MailboxVacationWrite, { ...vacation, enabled: false, message: '' })).toEqual([]);
 		expect(problems(MailboxVacationWrite, { ...vacation, startTime: null })).toEqual([]);
@@ -72,5 +74,19 @@ describe('the mailbox rules', () => {
 			'end_before_start',
 		]);
 		expect(problems(MailboxVacationWrite, { ...vacation, endTime: '2026-12-01T05:31:00+05:30' })).toEqual([]);
+	});
+
+	it('a save of the vacation answer or the signature names what its form read, however long Gmail’s is', () => {
+		const reply = {
+			...{ enabled: false, subject: '', message: '', contactsOnly: false, domainOnly: false },
+			...{ startTime: null, endTime: null },
+		};
+		const long = 'Away '.repeat(3_000);
+		expect(MailboxVacationWrite.safeParse(reply).success).toBe(false);
+		const asRead = { ...reply, subject: long, message: long };
+		expect(problems(MailboxVacationWrite, { ...reply, asRead })).toEqual([]);
+		expect(MailboxVacationWrite.safeParse({ ...asRead, asRead }).success).toBe(false);
+		expect(MailboxSignatureWrite.safeParse({ html: '' }).success).toBe(false);
+		expect(problems(MailboxSignatureWrite, { html: '', asRead: long })).toEqual([]);
 	});
 });

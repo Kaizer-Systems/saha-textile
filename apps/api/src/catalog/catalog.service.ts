@@ -32,7 +32,9 @@ import {
 	attributesPickedAnew,
 	isShownOnShop,
 	optionGroupsAsSaved,
+	picturesOfForm,
 	quoteBundle,
+	withCorrections,
 	type ProductBundleRepository,
 	swatchesLeftBehind,
 	normaliseSourcePath,
@@ -43,6 +45,7 @@ import {
 	sellingPriceINR,
 	skusWithoutPrice,
 	type AddonTemplateRepository,
+	type AttributeChangeRepository,
 	type AttributeDefinitionRepository,
 	requestSearchSync,
 	SEARCH_AT_ONCE,
@@ -93,6 +96,7 @@ import {
 	PRODUCT_REPOSITORY,
 	PRODUCT_RELATION_REPOSITORY,
 	PRODUCT_VARIANT_REPOSITORY,
+	ATTRIBUTE_CHANGE_REPOSITORY,
 	ATTRIBUTE_DEFINITION_REPOSITORY,
 	SEARCH_OUTBOX,
 	SEARCH_PORT,
@@ -109,7 +113,7 @@ import {
 } from '../infra/tokens';
 import type { SalePriceBook } from '../events/sale-price-book';
 import type { LanguageCoverageRepository } from '@saha-textile/core-domain';
-import { codedRefusal } from '../common/coded-refusal';
+import { codedRefusal, refuseOlderCopy } from '../common/coded-refusal';
 import { TRENDING_TOPIC } from '../common/change-topics';
 import { ChangeSignals } from '../infra/cluster/change-signals';
 import { missingFilter } from '../languages/missing-filter';
@@ -181,6 +185,9 @@ export class CatalogService {
 		@Inject(PRODUCT_TAG_REPOSITORY)
 		private readonly tags: Pick<ProductTagRepository, 'hold' | 'idsNamed' | 'changeOnProduct'> | null = null,
 		@Inject(SALE_PRICE_BOOK) private readonly sales: Pick<SalePriceBook, 'changed'> | null = null,
+		/** The changes of attributes that products have yet to follow. Not optional where the app wires it. */
+		@Inject(ATTRIBUTE_CHANGE_REPOSITORY)
+		private readonly attributeChanges: Pick<AttributeChangeRepository, 'corrections'> | null = null,
 	) {}
 
 	/**
@@ -291,30 +298,40 @@ export class CatalogService {
 	}
 
 	/**
-	 * Deletes a product that never went live, was never stocked and is on no order, with its rows,
-	 * its own questions and the links it offers. The caller has checked that it may.
+	 * Deletes a product that never went live, was never stocked and is on no order, in one step with all that is its
+	 * own: its rows, its set, its questions and the links it offers. They are listed in the step, so that one a save
+	 * adds at the same moment goes with it. The caller has checked that it may, and only the product it checked goes: one
+	 * that somebody put live, or stocked, since it was read stays.
 	 */
 	async removeNeverLive(product: Product, actorUserId: string | null): Promise<void> {
-		const variants = await this.variants.listForProduct(product.id, 'admin');
-		const faq = this.faqs ? await this.faqs.listForProduct(product.id) : [];
-		const relations: ProductRelation[] = [];
-		if (this.relations) {
-			for (const relationType of RELATION_TYPES) {
-				relations.push(
-					...(await this.relations.listForProduct({
+		const { bundleRepo, faqs, relations } = this;
+		await this.inTransaction(async (context) => {
+			const { updatedAt } = product;
+			if (!(await this.products.change(product, product, { while: { updatedAt }, context })))
+				throw new ConflictException(
+					codedRefusal('stale_revision', 'Someone else changed this product first', 'product'),
+				);
+			await this.variants.deleteForProduct(product.id, context);
+			if (bundleRepo && product.type === 'bundle') {
+				const set = await bundleRepo.findByProductId(product.id, 'admin');
+				if (set) await bundleRepo.deleteById(set.id, context);
+			}
+			if (faqs)
+				for (const { id, productIds } of await faqs.listForProduct(product.id))
+					if (productIds.length === 1) await faqs.deleteById(id);
+			if (relations) {
+				for (const relationType of RELATION_TYPES) {
+					const offered = await relations.listForProduct({
 						sourceProductId: product.id,
 						relationType,
 						audience: 'admin',
 						pageSize: 100,
-					})),
-				);
+					});
+					for (const row of offered) await relations.deleteById(row.id);
+				}
+				// Others stop offering it as related, upsell or cross-sell.
+				await relations.disableForTarget(product.id);
 			}
-		}
-		await this.inTransaction(async (context) => {
-			for (const row of variants) await this.variants.deleteById(row.id);
-			for (const row of relations) await this.relations?.deleteById(row.id);
-			// Others stop offering it as related, upsell or cross-sell.
-			await this.relations?.disableForTarget(product.id);
 			await this.products.deleteById(product.id);
 			await this.record(
 				actorUserId,
@@ -325,7 +342,6 @@ export class CatalogService {
 				context,
 			);
 		});
-		for (const entry of faq) if (entry.productIds.length === 1) await this.faqs?.deleteById(entry.id);
 	}
 
 	/** A copy gets the original's own questions and the products it offers (related, upsell, cross-sell). */
@@ -430,14 +446,20 @@ export class CatalogService {
 	}
 
 	/**
-	 * Saves by source path, so editing a row updates it. Rows that pointed at this source
-	 * are repointed, which keeps every old address one hop from its page.
+	 * Saves by source path, so editing a row updates it: over the copy its form was filled from, an older one is refused,
+	 * and so is a new row for an address that has one. Rows that pointed at this source are repointed, which keeps every
+	 * old address one hop from its page.
 	 */
-	async saveRedirect(input: SeoRedirectWrite, actorUserId: string | null = null): Promise<SeoRedirect> {
+	async saveRedirect(
+		{ expectedUpdatedAt, ...input }: SeoRedirectWrite,
+		actorUserId: string | null = null,
+	): Promise<SeoRedirect> {
 		const sourcePath = normaliseSourcePath(input.sourcePath);
 		let saved: SeoRedirect | undefined;
 		try {
 			await this.inTransaction(async (context) => {
+				const stored = await this.redirects.findBySource(sourcePath, context);
+				refuseOlderCopy(expectedUpdatedAt, stored?.updatedAt ?? null);
 				const row = await saveOldAddress(this.redirects, { ...input, sourcePath }, context);
 				await this.record(
 					actorUserId,
@@ -462,7 +484,8 @@ export class CatalogService {
 
 	/**
 	 * The old addresses follow pages that moved or came onto the shop (`followAddresses`), in the step that saves the
-	 * page. A row somebody typed that goes for it is named in the edit log, with where it led.
+	 * page, and so does the page a discontinued product sends its visitors to. A row somebody typed that goes for it is
+	 * named in the edit log, with where it led.
 	 */
 	async followAddresses(
 		change: AddressChange,
@@ -471,6 +494,7 @@ export class CatalogService {
 	): Promise<void> {
 		for (const row of typedRowsGone(await followAddresses(this.redirects, change, context)))
 			await this.record(actorUserId, 'catalog.redirect.remove', row.sourcePath, row, undefined, context);
+		if (change.moves.length) await this.products.followReplacements(change.moves, context);
 	}
 
 	/**
@@ -550,17 +574,18 @@ export class CatalogService {
 	}
 
 	/**
-	 * Discontinued products whose visitors were sent to one of these collections, about to be deleted, stand as if none
-	 * had been chosen: their old addresses say that the product is gone, instead of leading to a page that is not there.
+	 * Old addresses that lead to one of these collections, about to be deleted, say that the page is gone, instead of
+	 * leading to one that is not there: the address a category had before it was renamed, one somebody typed, and that of
+	 * a discontinued product, which stands as if no collection had been chosen.
 	 */
 	async leaveCollections(paths: readonly string[], context?: TransactionContext): Promise<void> {
 		const sentThere = (await this.redirects.list(context)).filter(
-			({ entityType, targetPath }) => entityType === 'product' && targetPath && paths.includes(targetPath),
+			({ targetPath }) => targetPath && paths.includes(targetPath),
 		);
 		for (const { targetPath: _gone, ...row } of sentThere)
 			await this.redirects.save({ ...row, statusCode: 410 }, context);
 		await this.products.leaveCollection(
-			sentThere.flatMap(({ entityId }) => entityId ?? []),
+			sentThere.flatMap(({ entityType, entityId }) => (entityType === 'product' && entityId ? [entityId] : [])),
 			context,
 		);
 	}
@@ -796,7 +821,19 @@ export class CatalogService {
 		const stored = (await this.products.storedOptionGroups?.(product.id, context)) ?? product.optionGroups;
 		await this.attributes.hold(held(stored), context);
 		const codes = asked.map((group) => group.attributeCode);
-		return optionGroupsAsSaved(asked, stored, await this.attributes.listByCodes(codes, context));
+		const gone = await this.picturesGone(picturesOfForm(asked, stored));
+		const named = optionGroupsAsSaved(asked, stored, await this.attributes.listByCodes(codes, context), gone);
+		// A changed attribute's products follow it part by part. One that is saved before its turn has come takes the new
+		// names here, so it takes the corrected shades, pictures and second lines too: never one without the other.
+		const waiting = (await this.attributeChanges?.corrections(codes, context)) ?? [];
+		return { ...named, groups: withCorrections(named.groups, waiting) };
+	}
+
+	/** Those of these pictures that Media no longer has, in the running step. */
+	private async picturesGone(ids: readonly string[]): Promise<Set<string>> {
+		if (!ids.length || !this.media) return new Set();
+		const there = (await this.media.findManyByIds(ids)).filter((asset) => !asset.deletedAt).map(({ id }) => id);
+		return new Set(ids.filter((id) => !there.includes(id)));
 	}
 
 	/**
@@ -1034,6 +1071,7 @@ export class CatalogService {
 					categoryHsn: (await this.mainCategoryOf(next))?.hsnCode ?? null,
 				},
 			);
+		await this.promotePrimaryImage(next);
 		const stored = await this.inTransaction(async (context) => {
 			// A template named now is held first, so it can't be deleted in the same moment. One already gone stays savable.
 			const template = next.addonTemplateCode;
@@ -1063,6 +1101,11 @@ export class CatalogService {
 			if (body.tagChange) await this.changeTags(product.id, body.tagChange);
 			for (const row of nextRows) await this.variants.save(row);
 			for (const row of synced) await this.variants.save(row);
+			// With the product or not at all: its own questions, and the products it offers.
+			if (body.content) await this.syncProductFaq(product.id, body.content.faq);
+			await this.replaceManualRelations(product.id, 'related', body.relatedProductIds);
+			await this.replaceManualRelations(product.id, 'upsell', body.upsellProductIds);
+			await this.replaceManualRelations(product.id, 'cross_sell', body.crossSellProductIds);
 			// One locale-free row: the resolver gives each language its own target.
 			if (renamed || (isShownOnShop(next) && !isShownOnShop(product)))
 				await this.followAddresses(
@@ -1103,12 +1146,7 @@ export class CatalogService {
 		// It went live, was taken off, was discontinued or was given another address since it was read: the save is judged
 		// again as it stands now.
 		if (!stored) return this.updateMerchandising(product.id, body, actorUserId, rights);
-		if (body.content) await this.syncProductFaq(product.id, body.content.faq);
-		await this.promotePrimaryImage(stored);
 		await this.syncSaved(product, stored);
-		await this.replaceManualRelations(product.id, 'related', body.relatedProductIds);
-		await this.replaceManualRelations(product.id, 'upsell', body.upsellProductIds);
-		await this.replaceManualRelations(product.id, 'cross_sell', body.crossSellProductIds);
 		await this.dropLeftBehindSwatches(swatchIdsOf(product), swatchIdsOf(stored));
 		return { id: product.id, slug: stored.slug };
 	}
@@ -1252,20 +1290,18 @@ export class CatalogService {
 
 	/**
 	 * The product's first photo gets the sizes only a main photo needs: the 1200×630 link-preview
-	 * card, the shopping-feed square and the email thumbnail. Marking it queues a background
-	 * reprocess (a photo whose files are being made asks for it itself, at the end of that run); a
-	 * photo already marked is left alone. A photo that stops being first keeps its extra sizes,
-	 * which cost a few files and keep any link already shared working.
+	 * card, the shopping-feed square and the email thumbnail. The worker marks the photo and makes
+	 * them (`processMainPhoto`); a photo already marked is left alone. Call it before the save: a server
+	 * that stops in between leaves a photo with a few files more, never a first photo without them. For
+	 * the same reason a photo that stops being first keeps its extra sizes, which also keeps any link
+	 * already shared working.
 	 */
 	private async promotePrimaryImage(product: Product): Promise<void> {
 		const assetId = productGallery(product)[0];
 		if (!assetId || !this.media || !this.mediaJobs) return;
 		const asset = await this.media.findById(assetId);
-		if (!asset || asset.servesAsPrimary) return;
-		const marked = await this.media.change(assetId, { servesAsPrimary: true });
-		if (marked?.processing.state === 'ready') {
+		if (asset && !asset.servesAsPrimary)
 			await this.mediaJobs.enqueue({ type: 'reprocess', assetId, reason: 'primary' });
-		}
 	}
 
 	private async imageTiles(product: Product, variantImages: readonly string[] = []) {
@@ -1375,10 +1411,12 @@ export class CatalogService {
 		return this.addons?.list() ?? Promise.resolve([]);
 	}
 
-	async saveAddonTemplate(input: AddonTemplateWrite, actorUserId: string | null = null) {
+	/** Adds a template or saves one, by its code: over the copy its form was filled from, an older one is refused. */
+	async saveAddonTemplate({ expectedUpdatedAt, ...input }: AddonTemplateWrite, actorUserId: string | null = null) {
 		if (!this.addons) throw new NotFoundException('Add-on templates are unavailable');
 		const addons = this.addons;
 		return this.inTransaction(async (context) => {
+			refuseOlderCopy(expectedUpdatedAt, (await addons.findByCode(input.code))?.updatedAt ?? null);
 			const saved = await addons.save(input);
 			await this.record(
 				actorUserId,

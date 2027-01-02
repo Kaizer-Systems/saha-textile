@@ -1,6 +1,6 @@
 import { expect, type APIRequestContext } from '@playwright/test';
 
-import { todayInIndia } from '../packages/core-domain/src/days/days';
+import { addMonths, todayInIndia } from '../packages/core-domain/src/days/days';
 
 import { withDatabase } from './database';
 import { formKey } from './form-key';
@@ -253,11 +253,13 @@ export function billedAt(form: { locations: { id: string; gstin: string | null }
  * up, and with no day set they start in their first entry's month. A chart that is only read is no set-up yet.
  */
 export async function ensureBooksFrom(api: AdminApi, from: string): Promise<void> {
-	const company = await api.ok<Json & { pan: string; booksStartOn: string | null; updatedAt: string | null }>(
-		'GET',
-		'/admin/company',
-	);
-	if (!company.booksStartOn || company.booksStartOn > from)
+	// Another spec may date them at this very moment: a save over its own is refused, and the day it set is read again.
+	await expect(async () => {
+		const company = await api.ok<Json & { pan: string; booksStartOn: string | null; updatedAt: string | null }>(
+			'GET',
+			'/admin/company',
+		);
+		if (company.booksStartOn && company.booksStartOn <= from) return;
 		await api.ok('PUT', '/admin/company', {
 			profile: {
 				...company,
@@ -267,9 +269,17 @@ export async function ensureBooksFrom(api: AdminApi, from: string): Promise<void
 			},
 			expectedUpdatedAt: company.updatedAt,
 		});
+	}).toPass({ timeout: 10_000 });
 	// Refused when they are set up already, which is as good.
 	expect([200, 409]).toContain((await api.try('POST', '/admin/accounts/templates/set-up-books')).status);
 }
+
+/**
+ * Books that take the days just gone by, whatever today is: they start on the first of last month, unless earlier. Books
+ * nobody gave a first day start in the month of their first entry, so on the first of a month yesterday was before them.
+ */
+export const ensureBooksTakeLastMonth = (api: AdminApi): Promise<void> =>
+	ensureBooksFrom(api, addMonths(`${indianToday().slice(0, 7)}-01`, -1));
 
 /** The bank account the shop's money comes to and is paid from, where nobody has set one: the first of its accounts. */
 export async function ensureMoneyLands(api: AdminApi): Promise<void> {

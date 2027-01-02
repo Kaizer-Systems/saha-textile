@@ -88,10 +88,30 @@ export const MAX_SAMPLES = 16;
 export const WARM_PRODUCTS = 40;
 export const WARM_COLLECTIONS = 16;
 
+/** The path of each address a sitemap lists; an empty one for an address that cannot be read. */
+function listedPaths(sitemap: string): string[] {
+	return [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => {
+		try {
+			return new URL(String(match[1])).pathname;
+		} catch {
+			return '';
+		}
+	});
+}
+
 /** Up to `count` of `list`, evenly spread from its start to its end. */
 function spread<T>(list: readonly T[], count: number): T[] {
 	const step = Math.max(1, Math.floor(list.length / count));
 	return list.filter((_, index) => index % step === 0).slice(0, count);
+}
+
+/** Files of a long sitemap the warm-up reads, spread over its index: enough to find every kind of page. */
+export const WARM_SITEMAP_FILES = 4;
+
+/** The files of a sitemap index to read the pages from: the first, which has Home and the categories, and some others. */
+export function warmSitemapFiles(sitemap: string, count = WARM_SITEMAP_FILES): string[] {
+	if (!sitemap.includes('<sitemapindex')) return [];
+	return spread(listedPaths(sitemap), count);
 }
 
 /** What a started shop opens: every language's Home first, then its category and saree pages. */
@@ -106,13 +126,7 @@ export interface WarmPlan {
  * the sitemap's order of languages.
  */
 export function warmPaths(sitemap: string, products = WARM_PRODUCTS, collections = WARM_COLLECTIONS): WarmPlan {
-	const paths = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => {
-		try {
-			return new URL(String(match[1])).pathname;
-		} catch {
-			return '';
-		}
-	});
+	const paths = listedPaths(sitemap);
 	const languages = [...new Set(paths.map((path) => /^\/([a-z]{2})\//.exec(path)?.[1]).filter(Boolean))];
 	const plan: WarmPlan = { homes: [], rest: [] };
 	for (const language of languages) {

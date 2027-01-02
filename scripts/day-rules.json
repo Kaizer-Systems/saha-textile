@@ -3,6 +3,7 @@
 		"offered": "The first open day of the books, offered by the API and sent back by the person who accepts it. Only that very day is taken.",
 		"try": "It works something out and saves nothing.",
 		"version": "It says which version or which saved thing is meant, and is only compared with it.",
+		"read": "The day the form read from Gmail, sent back to be compared with what Gmail holds now. Nobody picks it, and it is never saved.",
 		"file": "A moment inside a file this system wrote itself, or written by the system and sent back by the page. Nobody picks it.",
 		"reported": "Another system says when something happened there. Its word is kept.",
 		"view": "A range somebody looks at, or picks rows by. A day with no rows brings none.",
@@ -656,7 +657,9 @@
 		},
 		"PUT /admin/inbox/:mailboxId/settings/vacation": {
 			"startTime": "vacation.startTime",
-			"endTime": "vacation.endTime"
+			"endTime": "vacation.endTime",
+			"asRead.startTime": "free: read",
+			"asRead.endTime": "free: read"
 		},
 		"PUT /admin/content-blocks": {
 			"startsAt": "banner.startsAt",

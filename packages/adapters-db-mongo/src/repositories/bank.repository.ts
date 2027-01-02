@@ -18,8 +18,12 @@ const docOf = (account: BankAccount) => {
 
 /** Bank accounts in MongoDB (`bankAccounts`). */
 export class MongoBankRepository implements BankRepository {
-	async list(): Promise<BankAccount[]> {
-		const docs = await BankAccountModel.find({}).sort({ shortName: 1 }).lean<AggregateDoc[]>().exec();
+	async list(context?: TransactionContext): Promise<BankAccount[]> {
+		const docs = await BankAccountModel.find({})
+			.sort({ shortName: 1 })
+			.session(sessionFrom(context) ?? null)
+			.lean<AggregateDoc[]>()
+			.exec();
 		return docs.map(accountOf);
 	}
 

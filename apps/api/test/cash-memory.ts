@@ -352,10 +352,14 @@ export class MemoryLedger {
 	async isSuperAdmin(principal: { userId: string } | undefined) {
 		return !!principal && this.superAdmins.has(principal.userId);
 	}
-	async addLedger(write: { name: string; groupId: string }) {
-		const id = `led_box${this.chartNow.ledgers.length}`;
-		this.chartNow.ledgers.push({ ...ledger(id, write.groupId), name: write.name } as never);
-		return { id, name: write.name };
+	async addLedgerIn(_context: TransactionContext, { name, group }: { name: string; group: { id: string } }) {
+		const made = { ...ledger(`led_box${this.chartNow.ledgers.length}`, group.id), name };
+		this.chartNow.ledgers.push(made as never);
+		return made;
+	}
+	/** As the books answer inside a step. */
+	async ledgersIn(groupIds: readonly string[]) {
+		return this.chartNow.ledgers.filter((one) => groupIds.includes(one.groupId)) as never[];
 	}
 	async saveLedger(id: string, write: { name: string; active: boolean }) {
 		this.saved.push([id, write.name, write.active]);

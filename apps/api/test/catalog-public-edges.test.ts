@@ -1,5 +1,5 @@
 import { NotFoundException } from '@nestjs/common';
-import { CatalogPlacementQuery, Product, ProductVariant } from '@saha-textile/contracts';
+import { CatalogPlacementQuery, Product, ProductVariant, SeoRoute } from '@saha-textile/contracts';
 import { describe, expect, it, vi } from 'vitest';
 import type { z } from 'zod';
 
@@ -69,7 +69,6 @@ interface Options {
 	category?: unknown;
 	bundle?: unknown;
 	template?: unknown;
-	routes?: unknown[];
 	route?: unknown;
 	relations?: unknown[];
 	retired?: string[];
@@ -125,7 +124,6 @@ const build = (options: Options = {}) => {
 	};
 	const seo = {
 		find: vi.fn(async () => options.route ?? null),
-		listIndexable: vi.fn(async () => options.routes ?? []),
 	};
 	const service =
 		options.withAll === false
@@ -1310,47 +1308,100 @@ describe('addresses', () => {
 		expect(await build({ withAll: false }).service.retiredCollectionRows()).toEqual([]);
 	});
 
-	it('returns a route with a plain description', async () => {
+	it('returns what is stored for any other address, with a plain description', async () => {
 		const route = { path: '/x', description: `<p>Soft   <b>silk</b></p>${'x'.repeat(200)}` };
 		const found = await build({ route }).service.seoRoute('/x', 'en');
 		expect(found?.description.startsWith('Soft silk')).toBe(true);
 		expect(found?.description).toHaveLength(160);
+		expect(await build({ route }).service.seoRoute('/collections', 'en')).toMatchObject({ path: '/x' });
 		expect(await build().service.seoRoute('/x', 'en')).toBeNull();
 		expect(await build({ withAll: false }).service.seoRoute('/x', 'en')).toBeNull();
 	});
 
-	const routes = [
-		{ path: '/', locale: 'en', entityType: 'page', canonicalPath: '/en' },
-		{ path: '/about', locale: 'en', entityType: 'page', canonicalPath: '/en/about' },
-		{ path: '/product/red-saree', locale: 'bn', entityType: 'product', canonicalPath: '/bn/product/red-saree' },
-		{ path: '/collections/sarees', locale: 'en', entityType: 'category', canonicalPath: '/en/collections/sarees' },
-		{ path: '/product/gone', locale: 'en', entityType: 'product', canonicalPath: '/en/product/gone' },
-	];
-
-	it('lists only addresses that are still live, with a slash on language homes', async () => {
-		expect(await build({ routes, live: ['sarees'], languages: ['en', 'bn'] }).service.sitemapPaths()).toEqual([
-			'/bn/',
-			'/bn/about',
-			'/bn/collections/sarees',
-			'/bn/product/red-saree',
-			'/en/',
-			'/en/about',
-			'/en/collections/sarees',
-		]);
-		expect(await build({ withAll: false }).service.sitemapPaths()).toEqual([]);
+	it('reads a product’s head from the product, in the language asked for, else in English', async () => {
+		const rows = [
+			product({
+				title: { en: 'Red saree', bn: 'লাল শাড়ি' },
+				description: { en: '<p>Soft <b>silk</b></p>' },
+				seo: { title: { en: 'Red silk saree | Saha Textile' }, description: { bn: 'নরম সিল্ক' } },
+			}),
+		];
+		const { service } = build({ rows });
+		expect(SeoRoute.parse(await service.seoRoute('/product/red-saree', 'en'))).toEqual({
+			id: 'seo_en_product_red-saree',
+			path: '/product/red-saree',
+			locale: 'en',
+			title: 'Red silk saree | Saha Textile',
+			description: 'Soft silk',
+			canonicalPath: '/en/product/red-saree',
+			robots: 'index,follow',
+			indexable: true,
+			entityType: 'product',
+			entityId: 'prd_1',
+		});
+		expect(await service.seoRoute('/product/red-saree', 'bn')).toMatchObject({
+			title: 'Red silk saree | Saha Textile',
+			description: 'নরম সিল্ক',
+			canonicalPath: '/bn/product/red-saree',
+		});
+		const plain = build({ rows: [product({ title: { en: 'Red saree', bn: 'লাল শাড়ি' } })] });
+		expect(await plain.service.seoRoute('/product/red-saree', 'bn')).toMatchObject({
+			title: 'লাল শাড়ি',
+			description: '',
+		});
 	});
 
-	it('follows the shop’s languages: one switched on joins, one switched off leaves', async () => {
-		const paths = await build({ routes, live: ['sarees'], languages: ['en', 'hi'] }).service.sitemapPaths();
-		expect(paths).toEqual([
-			'/en/',
-			'/en/about',
-			'/en/collections/sarees',
-			'/hi/',
-			'/hi/about',
-			'/hi/collections/sarees',
-		]);
-		expect(paths.some((path) => path.startsWith('/bn'))).toBe(false);
+	it('keeps what is stored about listing, and has no head for a product that is not on the shop', async () => {
+		const route = { title: 'Old name', description: 'Old words', robots: 'noindex,follow', indexable: false };
+		const { service } = build({ rows: [product({ title: { en: 'Red saree' } })], route });
+		expect(await service.seoRoute('/product/red-saree', 'en')).toMatchObject({
+			title: 'Red saree',
+			robots: 'noindex,follow',
+			indexable: false,
+		});
+		// The address it had before it was renamed still has its row.
+		expect(await service.seoRoute('/product/crimson-saree', 'en')).toBeNull();
+	});
+
+	it('reads a category’s head from the category, and names its home address', async () => {
+		const placement = {
+			id: 'plc_1',
+			categoryId: 'cat_silk',
+			pathSlugs: ['sarees', 'silk'],
+			pathLabel: 'Sarees / Silk',
+			isCanonical: true,
+		};
+		const category = {
+			name: { en: 'Silk', bn: 'সিল্ক' },
+			description: { en: 'Body text' },
+			seo: { title: { en: 'Silk sarees' }, description: { en: 'Woven in <i>Bengal</i>' } },
+		};
+		const silk = build({ placement, category });
+		expect(SeoRoute.parse(await silk.service.seoRoute('/collections/sarees/silk', 'en'))).toMatchObject({
+			title: 'Silk sarees',
+			description: 'Woven in Bengal',
+			canonicalPath: '/en/collections/sarees/silk',
+			entityType: 'category',
+			entityId: 'plc_1',
+		});
+		expect(silk.placements.findByPath).toHaveBeenCalledWith(['sarees', 'silk'], 'public');
+		expect(silk.placements.findCanonical).not.toHaveBeenCalled();
+
+		// Standing in a second place: the page there names the first.
+		const second = { ...placement, pathSlugs: ['wedding', 'silk'], isCanonical: false };
+		const twice = build({ placement: second, canonical: placement, category: { name: category.name } });
+		expect(await twice.service.seoRoute('/collections/wedding/silk', 'bn')).toMatchObject({
+			title: 'সিল্ক',
+			description: '',
+			canonicalPath: '/bn/collections/sarees/silk',
+		});
+		// Neither a category to read nor a home address: what the place itself says.
+		expect(await build({ placement: second }).service.seoRoute('/collections/wedding/silk', 'en')).toMatchObject({
+			title: 'Sarees / Silk',
+			canonicalPath: '/en/collections/wedding/silk',
+		});
+		expect(await build().service.seoRoute('/collections/sarees', 'en')).toBeNull();
+		expect(await build({ withAll: false }).service.seoRoute('/collections/sarees', 'en')).toBeNull();
 	});
 });
 

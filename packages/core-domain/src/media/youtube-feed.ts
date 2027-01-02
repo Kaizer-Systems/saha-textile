@@ -1,5 +1,6 @@
 import type { YouTubeSettings, YouTubeVideoSummary } from '@saha-textile/contracts';
 
+import { type OneStepDeps, inOneStep } from '../ports/one-step';
 import type { SiteSettingsRepository } from '../ports/site-settings.repository';
 import type { YouTubePort, YouTubeVideo } from '../ports/youtube.port';
 
@@ -37,11 +38,9 @@ const summary = (video: YouTubeVideo, before: ReadonlyMap<string, YouTubeVideoSu
  * left out. A failed fetch leaves yesterday's cache in place: pages show slightly old videos
  * rather than none.
  */
-export const refreshYouTubeFeed = async (deps: {
-	youtube: YouTubePort;
-	settings: SiteSettingsRepository;
-	now: () => Date;
-}): Promise<{ videos: number; shorts: number } | { skipped: 'channel_not_found' }> => {
+export const refreshYouTubeFeed = async (
+	deps: OneStepDeps & { youtube: YouTubePort; settings: SiteSettingsRepository; now: () => Date },
+): Promise<{ videos: number; shorts: number } | { skipped: 'channel_not_found' }> => {
 	const attemptAt = deps.now().toISOString();
 	const previous = await deps.settings.get('youtube.feed');
 	const keep = {
@@ -64,7 +63,13 @@ export const refreshYouTubeFeed = async (deps: {
 				return { skipped: 'channel_not_found' };
 			}
 			uploadsPlaylistId = channel.uploadsPlaylistId;
-			await deps.settings.set('youtube', { ...settings, channelId: channel.channelId, uploadsPlaylistId });
+			const found = { channelId: channel.channelId, uploadsPlaylistId };
+			// Read again while YouTube answered: what somebody saved on the YouTube page stays, another channel above all.
+			await inOneStep(deps, async (context) => {
+				const current = (await deps.settings.get('youtube', context)) ?? DEFAULT_SETTINGS;
+				if (current.channelHandle === settings.channelHandle)
+					await deps.settings.set('youtube', { ...current, ...found }, context);
+			});
 		}
 		const uploads = await deps.youtube.listPlaylistVideos({
 			playlistId: uploadsPlaylistId,

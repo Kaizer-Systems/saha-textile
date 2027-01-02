@@ -189,6 +189,13 @@ describe('giving an advance (S9)', () => {
 		const nobody = build();
 		await nobody.service.give('emp_priya', give(), undefined);
 		expect(nobody.ledger.post.mock.calls[0]?.[2]).toBeNull();
+		expect(nobody.ledger.post.mock.calls[0]?.[0]).not.toHaveProperty('late');
+	});
+
+	it('hands the books the later day it is to be booked on, when its own month is closed', async () => {
+		const { service, ledger } = build();
+		await service.give('emp_priya', give({ bookOn: '2026-12-02' }), clerk, now);
+		expect(ledger.post.mock.calls[0]?.[0]).toMatchObject({ date: '2026-12-01', late: { bookOn: '2026-12-02' } });
 	});
 
 	it('refuses a stale employee, someone who has left, and books without a staff advance ledger', async () => {

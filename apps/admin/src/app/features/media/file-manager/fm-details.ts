@@ -132,10 +132,11 @@ export class FmDetails {
 		const file = this.details();
 		if (!file || this.saving()) return;
 		const text: MediaPhotoText = { alt: cleanText(this.alt()), caption: cleanText(this.caption()) };
+		const asRead: MediaPhotoText = { alt: file.text?.alt ?? {}, caption: file.text?.caption ?? {} };
 		this.saving.set(true);
 		const slow = setTimeout(() => this.savingSlow.set(true), TEXT_BAR_AFTER_MS);
 		try {
-			await lastValueFrom(this.gateway.saveText(file.id, text));
+			await lastValueFrom(this.gateway.saveText(file.id, text, asRead));
 			this.details.set({ ...file, text });
 			this.toastr.success(this.transloco.translate('fm_text_saved'));
 		} catch (error) {
@@ -162,7 +163,7 @@ export class FmDetails {
 			);
 		if (!slug || slug === file.slug) return;
 		try {
-			await lastValueFrom(this.gateway.saveWebName(file.id, slug));
+			await lastValueFrom(this.gateway.saveWebName(file.id, slug, file.slug));
 			this.toastr.success(this.transloco.translate('fm_web_name_saved'));
 			void this.uploads.followRename(file.id, file.name);
 			await this.start(file.id, this.tab());

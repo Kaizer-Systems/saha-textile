@@ -17,6 +17,8 @@ export interface IFaq {
 	scope?: FaqScope;
 	categoryIds?: string[];
 	productIds?: string[];
+	/** When it was last saved: a save of it names this copy. */
+	updatedAt?: string;
 	created_at?: string;
 	updated_at?: string;
 	deleted_at?: string;

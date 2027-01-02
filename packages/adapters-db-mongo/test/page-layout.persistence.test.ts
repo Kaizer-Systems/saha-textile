@@ -8,6 +8,7 @@ import {
 	PageLayoutModel,
 	PageLayoutRevisionModel,
 	PreviewCodeModel,
+	ProductTagModel,
 	SavedBlockModel,
 } from '../src/models/index';
 import {
@@ -15,6 +16,7 @@ import {
 	MongoSavedBlockRepository,
 	sectionAssetIds,
 } from '../src/repositories/page-layout.repository';
+import { MongoTransactionManager } from '../src/transaction-manager';
 import { hasMongoEnv } from './mongo-test-env';
 
 const common = {
@@ -80,6 +82,7 @@ describe.runIf(hasMongoEnv())('Page Builder persistence (rs0)', () => {
 		await BuilderPageModel.deleteMany({ _id: { $in: ['home:pb_test_target', 'pb_test:page'] } }).exec();
 		await SavedBlockModel.deleteMany({ _id: /^blk_pb_test/ }).exec();
 		await CategoryModel.deleteMany({ _id: /^cat_pb_test/ }).exec();
+		await ProductTagModel.deleteMany({ _id: /^tag_pb_test/ }).exec();
 		await PreviewCodeModel.deleteMany({ _id: /^h_pb_test/ }).exec();
 	};
 
@@ -277,11 +280,22 @@ describe.runIf(hasMongoEnv())('Page Builder persistence (rs0)', () => {
 		expect(page?.settings).toEqual(settings);
 		expect(page?.schedule).toEqual([]);
 		expect(page?.updatedAt).toBe(at(2));
+		expect(page?.settingsUpdatedAt).toBe(at(2));
+		// The schedule moves the page on, and leaves its settings' own time.
+		await layouts.setSchedule('home', 'pb_test_target', [], at(3));
+		expect(await layouts.page('home', 'pb_test_target')).toMatchObject({
+			settingsUpdatedAt: at(2),
+			updatedAt: at(3),
+		});
 	});
 
 	it('keeps safe mode and the Go Lives waiting for pictures on the page, and drops a waiting row that no longer reads (SG-15, E5)', async () => {
 		await layouts.setSchedule('home', 'pb_test_target', [], at(1));
-		expect(await layouts.page('home', 'pb_test_target')).toMatchObject({ safeMode: null, pending: [] });
+		expect(await layouts.page('home', 'pb_test_target')).toMatchObject({
+			safeMode: null,
+			pending: [],
+			settingsUpdatedAt: null,
+		});
 		await layouts.setSafeMode('home', 'pb_test_target', { by: 'adm_1', at: at(2) }, at(2));
 		const waiting = {
 			entry: { revisionId: 'rev_1', layoutId: LAYOUT, from: at(5), until: null, by: 'adm_1' },
@@ -461,5 +475,104 @@ describe.runIf(hasMongoEnv())('Page Builder persistence (rs0)', () => {
 		const entry = { revisionId: first?.id ?? '', layoutId: LAYOUT, from: at(5), until: null, by: null };
 		await layouts.goLive({ pageType: 'home', target: 'pb_test_target', entry, at: at(4) });
 		expect(await held()).toEqual([2, 3]);
+	});
+
+	it('holds each product tag whose products a draft, a Go Live or a block shows, as it does a category', async () => {
+		const tag = 'tag_pb_test_puja';
+		await ProductTagModel.create({ _id: tag, name: tag, nameKey: tag, description: '', revision: 1 });
+		const held = async () => (await ProductTagModel.findById(tag).lean<{ claims?: number }>().exec())?.claims ?? 0;
+		const row: PageSection = {
+			...common,
+			id: 'row',
+			type: 'product_row',
+			title: {},
+			source: 'tag',
+			sourceIds: [tag, 'tag_pb_test_gone'],
+			cards: 8,
+			leaveOutSoldOut: true,
+		};
+		await blocks.save({
+			id: 'blk_pb_test_tag',
+			name: 'Puja',
+			section: row,
+			createdAt: at(1),
+			updatedAt: at(1),
+			updatedBy: null,
+		});
+		expect(await held()).toBe(1);
+		await create();
+		const draft = await layouts.saveDraft({
+			layoutId: LAYOUT,
+			sections: [row],
+			expectedDraftId: null,
+			by: null,
+			at: at(2),
+		});
+		expect(await held()).toBe(2);
+		const entry = { revisionId: draft?.id ?? '', layoutId: LAYOUT, from: at(5), until: null, by: null };
+		await layouts.goLive({ pageType: 'home', target: 'pb_test_target', entry, at: at(4) });
+		expect(await held()).toBe(3);
+	});
+
+	it('joins the step that is running: a page, its layout and a block are read and saved in it, or not at all', async () => {
+		await create();
+		const block = {
+			id: 'blk_pb_test_1',
+			name: 'Join us',
+			section: letter,
+			createdAt: at(1),
+			updatedAt: at(1),
+			updatedBy: null,
+		};
+		await blocks.save(block);
+		const settings = {
+			title: {},
+			description: {},
+			heading: { en: 'Winter' },
+			headingShown: true,
+			shareImage: null,
+		};
+		const asked = { by: 'adm_2', at: at(3), note: 'Please look' };
+		const stopped = new MongoTransactionManager().withTransaction(async () => {
+			const draft = await layouts.saveDraft({
+				layoutId: LAYOUT,
+				sections: [letter],
+				expectedDraftId: null,
+				by: null,
+				at: at(2),
+			});
+			const entry = { revisionId: draft?.id ?? '', layoutId: LAYOUT, from: at(3), until: null, by: null };
+			await layouts.goLive({ pageType: 'home', target: 'pb_test_target', entry, at: at(3) });
+			await layouts.setPending('home', 'pb_test_target', [{ entry, handBack: null, requestedAt: at(3) }], at(3));
+			await layouts.saveSettings('home', 'pb_test_target', settings, at(3));
+			await layouts.setSafeMode('home', 'pb_test_target', { by: 'adm_1', at: at(3) }, at(3));
+			await layouts.setReviewRequest(LAYOUT, asked);
+			await layouts.renameLayout(LAYOUT, 'Winter', null, 'adm_1', at(3));
+			expect(await layouts.revision(draft?.id ?? '')).toMatchObject({ number: 1, wentLiveAt: at(3) });
+			expect(await layouts.layout(LAYOUT)).toMatchObject({ name: 'Winter', reviewRequest: asked });
+			expect(await layouts.layouts('home', 'pb_test_target')).toHaveLength(1);
+			expect(await layouts.currentLock(LAYOUT, at(0))).toBeNull();
+			expect(await layouts.page('home', 'pb_test_target')).toMatchObject({
+				schedule: [{ revisionId: draft?.id }],
+				pending: [{ requestedAt: at(3) }],
+				settings,
+				safeMode: { by: 'adm_1' },
+			});
+			await layouts.setSchedule('home', 'pb_test_target', [], at(4));
+			await blocks.save({ ...block, name: 'Join the list' });
+			expect((await blocks.find(block.id))?.name).toBe('Join the list');
+			await blocks.remove(block.id);
+			throw new Error('the step did not finish');
+		});
+		await expect(stopped).rejects.toThrow('the step did not finish');
+		expect(await layouts.page('home', 'pb_test_target')).toBeNull();
+		expect(await layouts.revisions(LAYOUT, 10)).toEqual([]);
+		expect(await layouts.layout(LAYOUT)).toMatchObject({
+			name: 'Winter weddings',
+			draftRevisionId: null,
+			lastLiveRevisionId: null,
+			reviewRequest: null,
+		});
+		expect((await blocks.find(block.id))?.name).toBe('Join us');
 	});
 });

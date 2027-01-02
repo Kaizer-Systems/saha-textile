@@ -3,7 +3,7 @@ title: Saves that add something once
 description: How Save pressed twice, or again after a lost answer, adds one record - the form's once-only key, the step that keeps it, and what a new route needs.
 status: implemented
 audience: [backend, frontend]
-last_verified: '2026-12-31'
+last_verified: '2027-01-02'
 source_of_truth:
     - packages/contracts/src/once.ts
     - packages/http-transport/src/once-keys.ts
@@ -50,9 +50,10 @@ signed in is never told a number either.
 
 ## How it works
 
-1. **The page makes the key.** `OnceKeyInterceptor` in the admin and in the shop puts it on every POST. A form is the page
-   until the person goes to another one, or a popup until it closes. The key stays the same until an answer "done"; a
-   refusal or no answer keeps it. The same contents sent again within 3 seconds of "done" are still the same press.
+1. **The page makes the key.** `OnceKeyInterceptor` in the shop puts it on every POST, in the admin on every POST and PUT:
+   there a few forms save a new record and a changed one to the same address with PUT. A form is the page until the person
+   goes to another one, or a popup until it closes. The key stays the same until an answer "done"; a refusal or no answer
+   keeps it. The same contents sent again within 3 seconds of "done" are still the same press.
 2. **`OnceInterceptor` reads it.** For a route marked `@AddsOnce` it looks for a save that is done under this person, route
    and key. If there is one, it answers with the record as it is now, by the rights the person has now. If not, it lays the
    key ready.
@@ -104,7 +105,7 @@ return addingOnce(
 
 | Need                                                 | Say                                                        | Example                                          |
 | ---------------------------------------------------- | ---------------------------------------------------------- | ------------------------------------------------ |
-| Some saves of the route write over what is there     | `{ when: (body) => … }`: true for the ones that add        | A draft of changes writes over the one there is  |
+| Some saves of the route write over what is there     | `{ when: (body) => … }`: true for the ones that add        | A bank matching rule that carries its id         |
 | The page puts a new value in the body at every press | `{ apart: ['reservationId'] }`                             | The hold on storage a .zip gets                  |
 | An answer can say that nothing was added             | `{ nothing: (answer) => … }`                               | None of the products picked can join a sale      |
 | One request adds many, each for itself               | `@AddsEachOnce(kind)` and `addingEachOnce(…, { name }, …)` | Copies of twenty products, a cycle of increments |
@@ -143,6 +144,7 @@ allows one, or what it books has a key of its own that is kept for good. The rea
 the route's name. The check fails on:
 
 - a route with neither a mark nor a reason, or with both;
+- a route set aside for later: there is no such list;
 - a line for a route that is gone;
 - a mark whose kind no service adds, and a kind added that no route is marked with;
 - a marked route that no test saves twice;
@@ -164,8 +166,12 @@ it was made from, and the API refuses an older one:
 
 1. **The contract asks for the copy**: `expectedUpdatedAt`, the record's `updatedAt` as the form read it, or null when
    nobody has saved one yet. It can't be left out. A record that counts its saves sends its `revision` or `version` instead.
+   A list put in another order sends `expectedIds`: its rows as they stood before one was moved. A photo's words and web
+   file name send `asRead`, the words as the form read them: the photo's `updatedAt` also moves while its sizes are made.
+   So do a mailbox's vacation reply and signature: Gmail keeps them and doesn't say when they were changed.
 2. **The service compares it in its step**, with the record as that step reads it:
-   `refuseOlderCopy(write.expectedUpdatedAt, stored.updatedAt)`. Of two saves at the same moment, the second reads what the
+   `refuseOlderCopy(write.expectedUpdatedAt, stored.updatedAt)`, or `refuseOlderOrder` for a list's order and
+   `refuseOlderText` for words. Of two saves at the same moment, the second reads what the
    first one wrote. It answers 409 `stale_revision` and says nothing of what the record holds.
 3. **The form remembers what it was filled from.** A newer copy that arrives fills it again only while nothing was changed.
    After that what was typed stays, and the save is refused with "Someone else saved this first. Reload to see their

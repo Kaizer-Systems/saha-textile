@@ -8,15 +8,17 @@ import type { MediaJobQueuePort } from '../ports/media-job-queue.port';
 import type { MediaAssetChange, MediaCutRepository, MediaAssetRepository } from '../ports/media.repository';
 import type { MediaProfileRepository } from '../ports/media-profile.repository';
 import type { MediaRoleRepository } from '../ports/media-role.repository';
+import type { OneStepDeps } from '../ports/one-step';
 import type { StoragePort } from '../ports/storage.port';
 import { planDerivatives } from './derivative-plan';
+import { deleteKeptDue, keptNow } from './kept-files';
 import { IMMUTABLE_CACHE_CONTROL, checkCaps, checkIngest, maxPhotoBytes } from './policy';
 import { PER_PHOTO_ROLES, assignExistingVersions } from './profiles';
 import { derivativeStorageKey, isEmailPictureKey, versionStorageKey } from './storage-keys';
 import { originalToOpen } from './stored-photo';
 import { checkProfileMinSize, checkVersionRequest, planVersion } from './version-plan';
 
-export interface ProcessMediaAssetDeps {
+export interface ProcessMediaAssetDeps extends OneStepDeps {
 	assets: MediaAssetRepository;
 	roles: MediaRoleRepository;
 	storage: StoragePort;
@@ -64,9 +66,9 @@ export type ProcessOutcome =
  * length → download it → check its first bytes, before anything unpacks it → DECODE it, which
  * is the real trust boundary (a renamed MP4 or a PDF fails here and its object is deleted) →
  * re-check the ingest policy against the decoded size → compute the placeholder → render the
- * plan → write each file under its content-hashed key → record the result. Files the new set no longer contains are deleted and purged through a queued
- * job, never inline. Review photos then drop their original (named exception to "retain
- * original").
+ * plan → write each file under its content-hashed key → record the result. Files the new set no longer contains are put on
+ * the photo's list of files to delete in that same write, then deleted and purged through a queued job, never inline: after
+ * a stop the daily sweep finds them there. Review photos then drop their original (named exception to "retain original").
  *
  * A thrown error leaves the asset `failed` and propagates, so the queue retries it.
  */
@@ -425,6 +427,19 @@ const makeVersions = async (
 };
 
 /**
+ * A product's first photo, with the sizes only such a photo needs (`primaryOnly` roles). The job is queued before the
+ * product is saved, so the photo is marked here, by the run that makes them. While another run has the photo, this one
+ * only marks it: that run finds the mark at its end and asks for one more.
+ */
+export const processMainPhoto = async (
+	deps: ProcessMediaAssetDeps,
+	input: { assetId: string },
+): Promise<ProcessOutcome> => {
+	await deps.assets.change(input.assetId, { servesAsPrimary: true });
+	return processMediaAsset(deps, { assetId: input.assetId, reprocess: true });
+};
+
+/**
  * One more run when something it makes files for was asked while this one ran, when no other job could claim the photo:
  * a version, or the main photo's sizes of a photo that became a product's first one.
  */
@@ -437,6 +452,17 @@ const runAgain = async (deps: ProcessMediaAssetDeps, asset: MediaAsset, stored: 
 			: null;
 	if (reason) await deps.queue.enqueue({ type: 'reprocess', assetId: asset.id, reason });
 };
+
+/**
+ * Asks for the files that the photo's record lists as no longer needed. The photo is done without it: with the queue away
+ * they stay on that list, where the daily sweep finds them.
+ */
+const deleteListed = (deps: ProcessMediaAssetDeps, asset: MediaAsset, now: Date): Promise<void> =>
+	deleteKeptDue(deps, asset, now).catch((error: unknown) =>
+		deps.warn?.(
+			`Photo ${asset.id}: files it no longer needs wait for the daily sweep (${withoutAddresses(error)})`,
+		),
+	);
 
 /** Records a successful run and retires every object the new derivative set dropped. */
 const settle = async (
@@ -451,25 +477,16 @@ const settle = async (
 		(derivative) => !kept.has(derivative.storageKey) && !isEmailPictureKey(derivative.storageKey),
 	);
 	const discardOriginal = asset.purpose === 'review' && asset.originalStorageKey !== null;
+	const now = deps.now();
+	const gone = keptNow(dropped, discardOriginal ? asset.originalStorageKey : null, now);
 
 	const stored = await deps.assets.change(asset.id, {
 		...made,
 		...(discardOriginal ? { originalStorageKey: null } : {}),
-		processing: { state: 'ready', error: null, processedAt: deps.now().toISOString() },
+		...(gone ? { keptFiles: [...(asset.keptFiles ?? []), gone] } : {}),
+		processing: { state: 'ready', error: null, processedAt: now.toISOString() },
 	});
-
-	const keys = dropped.map((derivative) => derivative.storageKey);
-	if (discardOriginal && asset.originalStorageKey) keys.push(asset.originalStorageKey);
-	if (keys.length > 0) {
-		await deps.queue.enqueue({
-			type: 'delete-objects',
-			keys,
-			urls:
-				asset.visibility === 'public'
-					? dropped.map((derivative) => deps.storage.getUrl(derivative.storageKey))
-					: [],
-		});
-	}
+	if (gone && stored) await deleteListed(deps, stored, now);
 	await runAgain(deps, asset, stored);
 	return outcome;
 };
@@ -486,11 +503,13 @@ const reject = async (
 	reason: string,
 ): Promise<ProcessOutcome> => {
 	const kept = wasReady(asset);
+	const now = deps.now();
+	const gone = kept ? null : keptNow([], originalKey, now);
 	const asked = (asset.versions ?? []).filter((version) => version.state === 'making');
 	const stored = await deps.assets.settleVersions({
 		assetId: asset.id,
 		set: {
-			...(kept ? {} : { originalStorageKey: null }),
+			...(gone ? { originalStorageKey: null, keptFiles: [...(asset.keptFiles ?? []), gone] } : {}),
 			processing: { ...asset.processing, state: kept ? 'ready' : 'failed', error: kept ? null : reason },
 		},
 		addDerivatives: [],
@@ -500,6 +519,6 @@ const reject = async (
 		const what = asked.map((version) => version.id).join(', ') || 'its pictures again';
 		deps.warn?.(`Photo ${asset.id} stays as it was: ${what} can't be made (${reason})`);
 		await runAgain(deps, asset, stored);
-	} else await deps.queue.enqueue({ type: 'delete-objects', keys: [originalKey], urls: [] });
+	} else if (stored) await deleteListed(deps, stored, now);
 	return { status: 'rejected', reason };
 };

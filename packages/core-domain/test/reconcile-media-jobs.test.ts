@@ -37,6 +37,7 @@ const asset = (over: Partial<WaitingMediaAsset> = {}): WaitingMediaAsset => ({
 function setup(input: {
 	queued?: WaitingMediaAsset[];
 	processing?: WaitingMediaAsset[];
+	versions?: WaitingMediaAsset[];
 	replacing?: WaitingMediaReplace[];
 	zips?: string[];
 	jobs?: Record<string, QueuedJobState>;
@@ -45,6 +46,7 @@ function setup(input: {
 	const waiting = {
 		queuedAssets: vi.fn(async () => input.queued ?? []),
 		processingAssets: vi.fn(async () => input.processing ?? []),
+		versionsWaiting: vi.fn(async () => input.versions ?? []),
 		requeueProcessing: vi.fn(async () => input.moved ?? true),
 		failProcessing: vi.fn(async () => input.moved ?? true),
 		replacingAssets: vi.fn(async () => input.replacing ?? []),
@@ -75,6 +77,7 @@ describe('reconcileMediaJobs', () => {
 		const before = ago(LOST_JOB_GRACE_MS);
 		expect(t.waiting.queuedAssets).toHaveBeenCalledWith(before, 100);
 		expect(t.waiting.processingAssets).toHaveBeenCalledWith(before, 100);
+		expect(t.waiting.versionsWaiting).toHaveBeenCalledWith(before, 100);
 		expect(t.waiting.replacingAssets).toHaveBeenCalledWith(before, 100);
 		expect(t.waiting.zipsBeingMade).toHaveBeenCalledWith(ago(ZIP_KEEP_HOURS * 3_600_000), before, 100);
 		await t.run(7);
@@ -159,6 +162,29 @@ describe('reconcileMediaJobs', () => {
 			expect(t.waiting.requeueProcessing).not.toHaveBeenCalled();
 			const moved = setup({ processing: [asset({ attempts: LOST_JOB_MAX_TAKES + 1 })], moved: false });
 			expect((await moved.run()).failed).toBe(0);
+		});
+	});
+
+	describe('versions waiting on a photo that is ready', () => {
+		it('queues the job that makes them again, and the cut of a photo that was replaced', async () => {
+			const t = setup({ versions: [asset(), asset({ assetId: 'c1', cut: true })] });
+			expect(await t.run()).toEqual({ remade: 2, requeued: 0, failed: 0 });
+			expect(t.jobs.remake.mock.calls).toEqual([
+				[{ type: 'reprocess', assetId: 'a1', reason: 'versions' }],
+				[{ type: 'cut', assetId: 'c1' }],
+			]);
+		});
+
+		it('leaves them to any job that holds the photo, and after a run that saw them and left them', async () => {
+			const t = setup({
+				versions: [asset(), asset({ assetId: 'a2' })],
+				jobs: {
+					'reprocess-a1-slug': { state: 'live' },
+					'reprocess-a2-versions': { state: 'finished', finishedAt: ago(9 * 60_000) },
+				},
+			});
+			expect(await t.run()).toEqual({ remade: 0, requeued: 0, failed: 0 });
+			expect(t.jobs.remake).not.toHaveBeenCalled();
 		});
 	});
 

@@ -482,6 +482,18 @@ describe('payslips as a PDF (PS4)', () => {
 		expect(gross?.['yearToDate']).toBe('₹64,000.00');
 	});
 
+	it('leaves an earlier month that is not posted yet out of the year to date', async () => {
+		const earlier = [
+			runOf('2026-08', [row('emp_meera', { grossPaise: 5_000_00 })], { status: 'draft' }),
+			runOf('2026-09', [row('emp_meera', { grossPaise: 6_000_00 })], { status: 'approved' }),
+		];
+		const { service, formats } = returns(PEOPLE, [...earlier, ...RUNS]);
+		await service.payslipsPdf('2026-11', 'emp_meera');
+		const gross = pages(formats)[0]?.payTables?.earnings?.rows.at(-1)?.cells;
+		// October, which is paid, and November: neither August's draft nor September's approved run.
+		expect(gross?.['yearToDate']).toBe('₹64,000.00');
+	});
+
 	it('counts the pay brought in from before the books started in the year to date, up to the payslip’s month', async () => {
 		const month = (at: string, basic: number) => ({
 			month: at,

@@ -58,6 +58,7 @@ import {
 import { InvoicesService, partOf } from '../invoicing/invoices.service';
 import { accountsRefusal } from '../ledger/accounts-refusal';
 import { LocationsService } from '../locations/locations.service';
+import { OrderPictures } from '../orders/order-pictures';
 import { DocumentNumbersService } from '../orders-setup/document-numbers.service';
 import { stockOutNoteData } from './stock-out-note-print';
 
@@ -97,6 +98,8 @@ export class StockOutNotesService {
 		@Optional()
 		@Inject(ADMIN_USER_REPOSITORY)
 		private readonly adminUsers: Pick<AdminUserRepository, 'findById'> | null = null,
+		/** The pictures of the rows by their photos; the app always wires it: a missing provider stops the start. */
+		@Inject(OrderPictures) private readonly pictures: Pick<OrderPictures, 'today'> | null = null,
 	) {}
 
 	/** A staff member's name as the order page shows it; an unknown or removed account has none. */
@@ -296,6 +299,7 @@ export class StockOutNotesService {
 				latest ? { byName: await this.nameOf(latest.checkedBy), at: latest.checkedAt as string } : null,
 			);
 		}
+		const shown = (await this.pictures?.today(order)) ?? order;
 		return notes.map((note) => ({
 			...note,
 			// Users and Roles round 3: whether the reader works at this note's location (else they can only look).
@@ -305,7 +309,7 @@ export class StockOutNotesService {
 			lastCheck: lastChecks.get(note.id) ?? null,
 			locationName: all.find((l) => l.id === note.locationId)?.name ?? note.locationId,
 			rows: note.rows.map((row) => {
-				const line = order.lines.find((l) => l.lineId === row.lineId);
+				const line = shown.lines.find((l) => l.lineId === row.lineId);
 				const madeToOrder = line?.madeToOrder ?? false;
 				return {
 					...row,

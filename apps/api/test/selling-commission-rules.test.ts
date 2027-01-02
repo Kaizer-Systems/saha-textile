@@ -17,8 +17,10 @@ import {
 import { istDay } from '@saha-textile/core-domain';
 import { describe, expect, it } from 'vitest';
 
+import { PickedCategories } from '../src/catalog/picked-categories';
 import { CommissionRulesService, byListOrder, usageOf } from '../src/commission/commission-rules.service';
 import { BY_VALUE, CommissionMemory, ONE_PERCENT, person, place, ruleSet, version } from './selling-commission-memory';
+import { inSteps } from './steps';
 
 /**
  * Settings › Commission rules (Salesman and commission brief, pictures b1, b2, c1, c2, f1): rule sets and their
@@ -83,6 +85,8 @@ function setup(
 		cart?: AdminCartLine[];
 		scope?: { all: boolean; ids: string[] };
 		withoutRecords?: boolean;
+		/** Every category was deleted meanwhile. */
+		categoriesGone?: boolean;
 		/** The saved `accounts.returns`; none: the built-in 7 days. */
 		returns?: { windowDays: number };
 	} = {},
@@ -137,6 +141,8 @@ function setup(
 					findById: async (id: string) =>
 						({ adm_owner: { displayName: 'Shop Owner' }, adm_1: { displayName: 'Manager' } })[id] ?? null,
 				} as never),
+		null,
+		over.categoriesGone ? new PickedCategories({ hold: async () => [] }, inSteps) : undefined,
 	);
 	return { memory, service, audited, askedAt };
 }
@@ -163,6 +169,41 @@ const testSale = (over: Partial<CommissionRuleSet['testSales'][number]> = {}) =>
 	expectedINR: 10,
 	...over,
 });
+
+/** One percent on the lines of one category, nothing on the others. */
+const FOR_ZARI: CommissionRuleSet['draft'] = {
+	...ONE_PERCENT,
+	steps: [
+		{
+			id: 'step-1',
+			scope: 'eachLine',
+			node: {
+				kind: 'if',
+				id: 'zari',
+				when: {
+					kind: 'group',
+					id: 'zari-when',
+					join: 'all',
+					items: [
+						{
+							kind: 'condition',
+							id: 'zari-cat',
+							field: 'line.category',
+							op: 'isOneOf',
+							value: ['cat_zari'],
+						},
+					],
+				},
+				then: {
+					kind: 'result',
+					id: 'r-1',
+					result: { kind: 'percent', percent: 1, pay: { after: 'saleMonth' } },
+				},
+				otherwise: { kind: 'result', id: 'r-2', result: { kind: 'nothing' } },
+			},
+		},
+	],
+};
 
 describe('the rule sets (b1)', () => {
 	it('lists the business’s own by name, then the pre-made ones as designed, with where each is used and who saved it', async () => {
@@ -263,6 +304,15 @@ describe('the rule sets (b1)', () => {
 		await expect(service.create({ ...input, copyFromId: 'crs_none' }, null)).rejects.toMatchObject({
 			response: { issues: [{ code: 'rule_set_not_found' }] },
 		});
+	});
+
+	it('copies one that still names a category which is gone', async () => {
+		const { memory, service } = setup({ categoriesGone: true });
+		memory.ruleSets.set('crs_old', ruleSet({ id: 'crs_old', draft: FOR_ZARI }));
+		const input = { name: 'Zari again', description: '', use: 'counter' as const, copyFromId: 'crs_old' };
+		const copy = await service.create(input, 'adm_1');
+		expect(copy.ruleSet).toMatchObject({ copiedFromId: 'crs_old', draft: FOR_ZARI });
+		expect(memory.ruleSets.get(copy.ruleSet.id)).toMatchObject({ draft: FOR_ZARI });
 	});
 });
 

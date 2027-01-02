@@ -95,7 +95,7 @@ import {
 	orderSettingToShow,
 	orderBalance,
 	orderGiftCardsINR,
-	type OrderNotice,
+	type PlacedOrderNotice,
 	type OrderPaymentRepository,
 	type OrderSettingsRepository,
 	packLines,
@@ -732,8 +732,8 @@ export class AdminOrdersService implements OnModuleInit {
 	}
 
 	/** The history's "Customer told" for these messages: only the ones that have somewhere to go. */
-	told(order: Order, templates: readonly string[]): OrderNotice[] {
-		return this.notices?.plan(order, templates) ?? [];
+	told(order: Order, templates: readonly string[], place?: string): PlacedOrderNotice[] {
+		return this.notices?.plan(order, templates, false, place) ?? [];
 	}
 
 	/** Staff names by id for the order page; an unknown or removed account is simply left out. */
@@ -977,6 +977,7 @@ export class AdminOrdersService implements OnModuleInit {
 				...((await this.pictures?.today(order)) ?? order),
 				...live,
 				balance: live.balance && invoicedINR !== null ? { ...live.balance, invoicedINR } : live.balance,
+				history: (await this.notices?.withOutcomes(order)) ?? order.history,
 			},
 			payments,
 			// Each request with our link built again for the page's copy box; the stored request holds none.
@@ -2096,7 +2097,7 @@ export class AdminOrdersService implements OnModuleInit {
 			const saved = await this.settle(order, input.revision, actor, at, context, {
 				kind: 'payment',
 				comment: input.note,
-				messages: this.notices?.plan(order, receipt) ?? [],
+				messages: this.told(order, receipt, paymentId),
 				detail: {
 					method: input.method,
 					amountINR: input.amountINR,
@@ -2222,7 +2223,7 @@ export class AdminOrdersService implements OnModuleInit {
 			});
 			const saved = await this.settle(order, input.revision, actor, at, context, {
 				kind: 'payment',
-				messages: this.notices?.plan(order, receipt) ?? [],
+				messages: this.told(order, receipt, paymentId),
 				detail: { paymentId, received: true, reference: input.reference },
 			});
 			await this.notices?.wait(saved, receipt, { paymentId }, context, paymentId);
@@ -2644,6 +2645,7 @@ export class AdminOrdersService implements OnModuleInit {
 								order,
 								['order_shipped'],
 								!shipmentProgress(order.lines, [...existing, parcel.shipment]).allShipped,
+								place,
 							) ?? [],
 						detail: {
 							parcel: parcel.shipment.number,
@@ -2791,7 +2793,8 @@ export class AdminOrdersService implements OnModuleInit {
 			const entry = historyEntry(actor, at, 'shipment', {
 				comment: input.comment,
 				// OD11 Q4: a parcel delivered before the last sends email only.
-				messages: this.notices?.plan(order, tells, !shipmentProgress(order.lines, after).allDelivered) ?? [],
+				messages:
+					this.notices?.plan(order, tells, !shipmentProgress(order.lines, after).allDelivered, place) ?? [],
 				detail: {
 					parcel: shipment.number,
 					to: input.to,
@@ -3081,7 +3084,7 @@ export class AdminOrdersService implements OnModuleInit {
 							historyEntry(actor, at, 'status', {
 								from: order.status,
 								to: 'placed',
-								messages: this.notices?.plan(order, ['order_confirmed']) ?? [],
+								messages: this.told(order, ['order_confirmed']),
 							}),
 						]
 					: []),

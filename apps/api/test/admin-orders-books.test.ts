@@ -167,6 +167,7 @@ function harness(options: Options = {}) {
 		plan: vi.fn((_order: Order, templates: readonly string[]) =>
 			templates.map((template) => ({ template, channel: 'email' })),
 		),
+		withOutcomes: vi.fn(async ({ history }: Order) => history),
 		afterChange: vi.fn(async () => undefined),
 		wait: vi.fn(async () => undefined),
 		send: vi.fn(async () => undefined),

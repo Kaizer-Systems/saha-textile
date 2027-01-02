@@ -167,6 +167,14 @@ describe.skipIf(!hasMongoEnv())('queues and registers (integration, rs0)', () =>
 			expect(await allStored(WaitingMessageModel)).toEqual([]);
 			expect(await messages.couldNot('m1')).toBe(0);
 		});
+
+		it('names the ones asked for that still wait, held or not, and none that is off the list or too late', async () => {
+			await keep(message('held'));
+			await keep(message('due'), { ...times, holdMs: 0 });
+			await keep(message('late'), { ...times, sendWithinMs: 0 });
+			await keep(message('other'));
+			expect((await messages.stillWaiting(['held', 'due', 'late', 'sent'])).sort()).toEqual(['due', 'held']);
+		});
 	});
 
 	describe('products whose stock moved', () => {

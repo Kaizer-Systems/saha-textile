@@ -88,6 +88,11 @@ export class WaitingMessages implements OnModuleInit {
 		});
 	}
 
+	/** Which of these still wait to be sent: what the order page says of a message that has not gone. */
+	stillWaiting(ids: readonly string[]): Promise<string[]> {
+		return this.messages.stillWaiting(ids);
+	}
+
 	/** One round; what it did, for the run record, or nothing when no message was waiting. */
 	async round(context: Pick<JobContext, 'signal'>): Promise<string | void> {
 		const kinds = [...this.senders.keys()];

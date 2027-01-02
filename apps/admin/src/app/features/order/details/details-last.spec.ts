@@ -1426,9 +1426,34 @@ describe('the order page: actions', () => {
 			of({ recorded: true, payment: { amountINR: 900, reference: null } }) as never,
 		);
 		await page.checkRequest(request());
+		// No email went with it, so the toast does not say that the customer was emailed.
+		expect(notifier.showSuccess).toHaveBeenLastCalledWith('ord_request_paid_toast');
+		const placed = (went: string) =>
+			detail({
+				history: [
+					{ kind: 'payment', to: null, messages: [] },
+					{
+						kind: 'status',
+						to: 'placed',
+						messages: [{ channel: 'email', template: 'order_confirmed', went }],
+					},
+				],
+			});
+		const paid = async (went: string) => {
+			data.set(placed(went));
+			gateway.checkRequest.mockReturnValueOnce(
+				of({ recorded: true, payment: { amountINR: 900, reference: null } }) as never,
+			);
+			await page.checkRequest(request());
+		};
+		await paid('sent');
 		expect(notifier.showSuccess).toHaveBeenLastCalledWith(
 			'ord_request_paid_detail_toast(₹900|ord_req_gateway_ccavenue|—)',
 		);
+		await paid('waiting');
+		expect(notifier.showSuccess).toHaveBeenLastCalledWith('ord_request_paid_toast · email: cofr_state_waiting');
+		await paid('failed');
+		expect(notifier.showWarning).toHaveBeenLastCalledWith('ord_request_paid_toast · email: ord_request_failed');
 		gateway.checkRequest.mockReturnValueOnce(of({ recorded: true, payment: null }) as never);
 		await page.checkRequest(request());
 		expect(notifier.showSuccess).toHaveBeenLastCalledWith('ord_request_paid_toast');

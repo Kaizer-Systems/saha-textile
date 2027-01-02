@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { flowHistoryLine, HISTORY_WORDS, type FlowHistoryTools } from './order-history-words';
+import { emailWent, flowHistoryLine, HISTORY_WORDS, type FlowHistoryTools } from './order-history-words';
 
 import type { OrderHistoryEntry } from '@saha-textile/contracts';
 
@@ -16,6 +16,25 @@ const tools: FlowHistoryTools = {
 const row = (kind: string, patch: Record<string, unknown> = {}) =>
 	({ id: 'h1', kind, from: null, to: null, detail: {}, messages: [], ...patch }) as unknown as OrderHistoryEntry;
 const words = (kind: string, patch: Record<string, unknown> = {}) => flowHistoryLine(row(kind, patch), tools);
+
+describe('what became of an entry’s email', () => {
+	it('is read from the newest entry asked for, and is not known without one', () => {
+		const told = (to: string, went?: string) =>
+			row('status', {
+				to,
+				messages: [
+					{ channel: 'sms', went: 'failed' },
+					{ channel: 'email', went },
+				],
+			});
+		const cancelled = (entry: OrderHistoryEntry) => entry.to === 'cancelled';
+		const history = [told('cancelled', 'failed'), told('cancelled', 'sent'), told('placed', 'waiting')];
+		expect(emailWent(history, cancelled)).toBe('sent');
+		expect(emailWent([told('cancelled')], cancelled)).toBeNull();
+		expect(emailWent([row('status', { to: 'cancelled' })], cancelled)).toBeNull();
+		expect(emailWent([], cancelled)).toBeNull();
+	});
+});
 
 describe('the words of the order’s steps in History', () => {
 	it('says where the order goes from, both places when both are known', () => {

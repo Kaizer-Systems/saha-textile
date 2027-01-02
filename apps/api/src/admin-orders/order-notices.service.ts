@@ -1,25 +1,38 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import type { Business, LedgerEntry, Order, OrderAddress, OrderPayment, Shipment } from '@saha-textile/contracts';
+import {
+	type Business,
+	type LedgerEntry,
+	type MessageWent,
+	messageWent,
+	type Order,
+	type OrderAddress,
+	type OrderPayment,
+	type Shipment,
+} from '@saha-textile/contracts';
 import {
 	businessLine,
 	documentQuantityText,
 	itemsIn,
 	messageForm,
+	nextStatusPlace,
+	orderNoticeKey,
 	plannedNotices,
 	roundMoney,
 	shipmentProgress,
 	statusNoticePlace,
 	statusNotices,
+	type MessageOutcomes,
 	type NotificationListRow,
 	type NotificationPort,
 	type NotificationVariable,
 	type OrderNotice,
 	type OrderNoticeContact,
+	type PlacedOrderNotice,
 	type TransactionContext,
 } from '@saha-textile/core-domain';
 
 import { APP_CONFIG, type AppConfig } from '../config/app-config';
-import { NOTIFICATION_PORT } from '../infra/tokens';
+import { MESSAGE_OUTBOX_REPOSITORY, NOTIFICATION_PORT } from '../infra/tokens';
 import { WaitingMessages } from '../infra/waiting-messages';
 import { OrderPictures } from '../orders/order-pictures';
 
@@ -247,6 +260,10 @@ export function noticeItems(
 
 const waitingId = (orderId: string, template: string, place: string): string => `order:${orderId}:${template}:${place}`;
 
+type HistoryMessage = Order['history'][number]['messages'][number];
+const isPlaced = (message: HistoryMessage): message is HistoryMessage & PlacedOrderNotice =>
+	message.place !== undefined;
+
 /**
  * Sends the customer messages an order change tells (orders brief 2026-11-20). Runs only after the
  * change is saved, so a message never goes out for a change that didn't happen; a message that
@@ -266,6 +283,8 @@ export class OrderNoticesService {
 		private readonly waiting: WaitingMessages,
 		/** The pictures of the lines by their photos; the app always wires it: a missing provider stops the start. */
 		@Inject(OrderPictures) private readonly pictures: Pick<OrderPictures, 'today'> | null = null,
+		/** What became of each message; the app always wires it, as above. */
+		@Inject(MESSAGE_OUTBOX_REPOSITORY) private readonly outcomes: MessageOutcomes | null = null,
 	) {}
 
 	/** The billing contact: email from the buyer, mobile from the billing address (owner, message 16). */
@@ -277,9 +296,50 @@ export class OrderNoticesService {
 		};
 	}
 
-	/** What the history records as "Customer told": only messages that have somewhere to go. */
-	plan(order: Order, templates: readonly string[], earlierParcel = false): OrderNotice[] {
+	/**
+	 * What the history records as "Customer told": only messages that have somewhere to go, each with the `place` it is
+	 * sent under (the one `wait` and `send` are given), so that `withOutcomes` finds what became of it. By default the
+	 * place of the status the order is about to take.
+	 */
+	plan(
+		order: Order,
+		templates: readonly string[],
+		earlierParcel = false,
+		place = nextStatusPlace(order),
+	): PlacedOrderNotice[] {
+		return this.going(order, templates, earlierParcel).map((notice) => ({ ...notice, place }));
+	}
+
+	private going(order: Order, templates: readonly string[], earlierParcel = false): OrderNotice[] {
 		return plannedNotices(templates, this.contactOf(order), earlierParcel);
+	}
+
+	/**
+	 * The order's history with what became of each message: sent, still waiting, refused, or held back. Read from the
+	 * outbox each time and never stored, so a delivery report that comes later shows as well. A message that is in
+	 * neither list was dropped, as it was not true any more when its turn came. An entry from before the places were
+	 * kept is shown as it is.
+	 */
+	async withOutcomes({ id, history }: Pick<Order, 'id' | 'history'>): Promise<Order['history']> {
+		const placed = history.flatMap(({ messages }) => messages).filter(isPlaced);
+		if (!this.outcomes || !placed.length) return history;
+		// The waiting ones are read first: a message leaves that list only once the outbox has it, so one sent between
+		// the two reads is found in the outbox.
+		const waiting = await this.waiting.stillWaiting(
+			placed.map(({ template, place }) => waitingId(id, template, place)),
+		);
+		const statuses = await this.outcomes.statusesOf(placed.map((message) => orderNoticeKey(id, message)));
+		const wentOf = (message: PlacedOrderNotice): MessageWent => {
+			const status = statuses[orderNoticeKey(id, message)];
+			if (status) return messageWent(status);
+			return waiting.includes(waitingId(id, message.template, message.place)) ? 'waiting' : 'not_sent';
+		};
+		return history.map((entry) => ({
+			...entry,
+			messages: entry.messages.map((message) =>
+				isPlaced(message) ? { ...message, went: wentOf(message) } : message,
+			),
+		}));
 	}
 
 	/** OD11 Q4: this parcel is part of a split order and not its last for this message. */
@@ -308,7 +368,7 @@ export class OrderNoticesService {
 		place?: string,
 	): Promise<void> {
 		for (const template of templates) {
-			if (!this.plan(order, [template]).length) continue;
+			if (!this.going(order, [template]).length) continue;
 			const at = place ?? statusNoticePlace(order, template);
 			await this.waiting.keep(
 				{
@@ -351,7 +411,7 @@ export class OrderNoticesService {
 	): Promise<'done' | 'held' | 'stopped'> {
 		const contact = this.contactOf(order);
 		let outcome: 'done' | 'held' | 'stopped' = 'done';
-		for (const notice of this.plan(order, [template], this.earlierParcel(facts, template))) {
+		for (const notice of this.going(order, [template], this.earlierParcel(facts, template))) {
 			// The plan keeps only messages with somewhere to go.
 			const destination = (notice.channel === 'email' ? contact.email : contact.mobile) as string;
 			try {
@@ -362,7 +422,7 @@ export class OrderNoticesService {
 					destination,
 					variables: this.variables((await this.pictures?.today(order)) ?? order, notice, facts),
 					...(order.userId ? { userId: order.userId } : {}),
-					idempotencyKey: `order:${order.id}:${notice.template}:${notice.channel}:${place}`,
+					idempotencyKey: orderNoticeKey(order.id, { ...notice, place }),
 				});
 				if (result.status === 'failed') {
 					this.logger.warn(`${notice.template} by ${notice.channel} for ${order.orderNumber} failed`);

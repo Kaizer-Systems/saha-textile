@@ -43,4 +43,6 @@ export interface WaitingMessageRepository {
 	couldNot(id: string): Promise<number>;
 	/** Sent, or nothing left to send. */
 	remove(id: string): Promise<void>;
+	/** Which of these still wait to be sent. */
+	stillWaiting(ids: readonly string[]): Promise<string[]>;
 }

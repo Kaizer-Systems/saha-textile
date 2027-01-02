@@ -34,6 +34,7 @@ import { NumberDirective } from '@shared/directives/numbers-only.directive';
 import { TitleCaseDirective } from '@shared/directives/title-case.directive';
 import { DateBox } from '@shared/ui/date-box/date-box';
 
+import { emailWent } from './order-history-words';
 import { OrderShipEarly } from './order-ship-early';
 import { readPayingLedgers, type NoLedgers } from '../../accounts/cash-bank-ledgers';
 import { RefundByHandPopup } from '../../accounts/refund-by-hand-popup';
@@ -44,6 +45,7 @@ import type {
 	AdminOrderDetail,
 	AllowedNextStatus,
 	Ledger,
+	OrderHistoryEntry,
 	ParcelPiece,
 	RefundHowWrite,
 	RefundVoucher,
@@ -811,10 +813,8 @@ export class OrderStatusPopup {
 	/** Reads the order once its cancel is saved: did the cancellation email go? Unknown reads as not sent. */
 	private async readEmailed(orderId: string): Promise<void> {
 		const after = await firstValueFrom(this.gateway.detail(orderId)).catch(() => null);
-		const cancelled = [...(after?.order.history ?? [])]
-			.reverse()
-			.find((entry) => entry.kind === 'status' && entry.to === 'cancelled');
-		this.emailed.set(!!cancelled?.messages.some((message) => message.channel === 'email'));
+		const cancelled = (entry: OrderHistoryEntry) => entry.kind === 'status' && entry.to === 'cancelled';
+		this.emailed.set(emailWent(after?.order.history ?? [], cancelled) === 'sent');
 	}
 
 	/** A voucher back from Try again or Pay by bank transfer; once every refund went through, the popup closes. */

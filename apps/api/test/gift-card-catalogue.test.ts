@@ -55,6 +55,9 @@ class MemoryDesigns implements GiftCardDesignRepository {
 		this.designs = this.designs.map((d) => (d.id === design.id ? design : d));
 		return design;
 	}
+	async namesFile(key: string) {
+		return JSON.stringify(this.designs).includes(key);
+	}
 	async reorder(ids: readonly string[]) {
 		for (const d of this.designs) d.position = ids.indexOf(d.id);
 	}

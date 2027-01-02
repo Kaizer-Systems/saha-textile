@@ -13357,7 +13357,7 @@
 	"bank_rule_only_in": "Only on money coming in",
 	"bank_rule_saved": "Rule saved",
 	"bank_link_title": "Link {{line}} · {{amount}} · {{date}}",
-	"bank_link_removed": "Suggested match removed: {{match}}. The line is free to link elsewhere.",
+	"bank_link_removed": "Suggested match: {{match}}. If you link this line to something else, the suggestion is dropped. Closing this changes nothing.",
 	"bank_link_find": "Find what it pays",
 	"bank_link_placeholder": "Words, number or amount",
 	"bank_link_results": "Entries on this account not matched yet",

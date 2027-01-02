@@ -321,14 +321,14 @@ describe.runIf(hasMongoEnv())('a customer two members of staff have open (rs0)',
 				const opened = await waits();
 				const sent: NotificationMessage[] = [];
 				await copy(sent).sendLink(opened.id);
-				const [link, save] = await raceAtOnce(2, (index) =>
+				const [link, save] = await raceAtOnce<unknown>(2, (index) =>
 					index
 						? copy().save(opened.id, form(opened, { status: 'disabled' }))
 						: copy().openLink(sent[0] as NotificationMessage),
 				);
 				const on = link?.ok && link.value === 'on';
 				expect(await standing(opened.id)).toEqual(on ? ['active', true, 0] : ['disabled', false, 0]);
-				if (on) expect(save?.error).toMatchObject(OLDER);
+				if (on) expect(save && !save.ok && save.error).toMatchObject(OLDER);
 				else expect(save?.ok).toBe(true);
 			}
 		});

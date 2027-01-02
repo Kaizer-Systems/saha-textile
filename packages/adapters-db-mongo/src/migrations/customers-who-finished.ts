@@ -8,6 +8,7 @@ const AT_ONCE = 500;
 
 type Waiting = Pick<CustomerDoc, '_id' | 'status' | 'statusBeforeDelete' | 'lastLoginAt' | 'createdAt'>;
 type Proof = 'terms' | 'password' | 'provider' | 'signIn' | 'active';
+type Proved = { id: string; at: Date; proof: Proof };
 
 const SAID: Record<Proof, string> = {
 	terms: 'accepted the terms',
@@ -32,34 +33,20 @@ const SAID: Record<Proof, string> = {
  * staff change it.
  */
 export async function markCustomersWhoFinished(): Promise<string> {
-	const without = CustomerModel.find({ activatedAt: null }, WHAT_IT_READS)
-		.sort({ _id: 1 })
-		.lean<Waiting[]>()
-		.cursor();
 	const found: Record<Proof, number> = { terms: 0, password: 0, provider: 0, signIn: 0, active: 0 };
 	let never = 0;
-	const write = async (customers: readonly Waiting[]): Promise<void> => {
+	let after: string | null = '';
+	while (after !== null) {
+		const customers: Waiting[] = await CustomerModel.find({ activatedAt: null, _id: { $gt: after } }, WHAT_IT_READS)
+			.sort({ _id: 1 })
+			.limit(AT_ONCE)
+			.lean<Waiting[]>();
 		const proved = await proofsOf(customers);
-		never += customers.length - proved.length;
-		const writes: AnyBulkWriteOperation<CustomerDoc>[] = proved.map(({ id, at }) => ({
-			updateOne: {
-				filter: { _id: id, activatedAt: null },
-				update: { $set: { activatedAt: at } },
-				timestamps: false,
-			},
-		}));
-		if (writes.length) await CustomerModel.bulkWrite(writes, { ordered: false });
+		await CustomerModel.bulkWrite(proved.map(moment), { ordered: false });
 		for (const { proof } of proved) found[proof] += 1;
-	};
-
-	let batch: Waiting[] = [];
-	for await (const customer of without as AsyncIterable<Waiting>) {
-		batch.push(customer);
-		if (batch.length < AT_ONCE) continue;
-		await write(batch);
-		batch = [];
+		never += customers.length - proved.length;
+		after = customers.at(-1)?._id ?? null;
 	}
-	await write(batch);
 
 	const kinds = (Object.keys(SAID) as Proof[]).filter((kind) => found[kind]);
 	const finished = kinds.reduce((sum, kind) => sum + found[kind], 0);
@@ -67,12 +54,18 @@ export async function markCustomersWhoFinished(): Promise<string> {
 	return `Customers whose sign-up is marked as finished now: ${finished}${how}. Never finished: ${never}`;
 }
 
+/** Written only while the account has no moment; the day it was last saved stays. */
+function moment({ id, at }: Proved): AnyBulkWriteOperation<CustomerDoc> {
+	const filter = { _id: id, activatedAt: null };
+	return { updateOne: { filter, update: { $set: { activatedAt: at } }, timestamps: false } };
+}
+
 const WHAT_IT_READS = { status: 1, statusBeforeDelete: 1, lastLoginAt: 1, createdAt: 1 } as const;
 
 /** What proves that each of these finished, and when. Who is not named here never did. */
-async function proofsOf(customers: readonly Waiting[]): Promise<{ id: string; at: Date; proof: Proof }[]> {
+async function proofsOf(customers: readonly Waiting[]): Promise<Proved[]> {
 	const ids = customers.map(({ _id }) => _id);
-	const ofCustomers = { subjectType: 'customer', subjectId: { $in: ids } };
+	const ofCustomers = { subjectType: 'customer' as const, subjectId: { $in: ids } };
 	const terms = await TermsAcceptanceModel.find({ customerId: { $in: ids } }, { customerId: 1, at: 1 }).lean();
 	const passwords = await PasswordCredentialModel.find(ofCustomers, { subjectId: 1, createdAt: 1 }).lean();
 	const providers = await AuthIdentityModel.find(

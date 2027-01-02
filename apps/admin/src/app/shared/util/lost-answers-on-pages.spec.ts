@@ -85,9 +85,12 @@ const answers = (page: object, name: string, value: unknown) =>
 const gatewayOf = (...all: [gateway: unknown, answers?: Record<string, unknown>][]) => all as [never, never][];
 const PARCELS = {
 	bill: { id: 'bill_1', deliversParcels: true, billDate: '2026-11-20', supplierName: 'Delhivery' },
-	match: { mode: 'itemised', rows: [], source: null, version: 4 },
-	columns: null,
+	match: { mode: 'itemised', listId: null, source: null, version: 4 },
+	rows: [],
 	totals: {},
+	repeats: [],
+	columns: null,
+	importing: null,
 };
 const COMPANY = {
 	kind: 'proprietorship',

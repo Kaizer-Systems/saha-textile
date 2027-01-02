@@ -758,7 +758,7 @@ export class AdminOrdersService implements OnModuleInit {
 
 	/**
 	 * Wallet brief W12–W18: the staff behind the order's wallet entries, PayPal refunds and disputes (opened, confirmed,
-	 * closed, each payment back, a write-off asked and approved). The page reads these from their own lists, so without
+	 * discarded, closed, each payment back, a write-off asked and approved). The page reads these from their own lists, so without
 	 * them here it showed "—" for whoever made one and did nothing else on the order.
 	 */
 	private async moneyStaff(orderId: string): Promise<Array<string | null>> {
@@ -773,6 +773,7 @@ export class AdminOrdersService implements OnModuleInit {
 			...disputes.flatMap((dispute) => [
 				dispute.createdBy,
 				dispute.confirmedBy,
+				...(dispute.discards ?? []).map((discard) => discard.by),
 				dispute.close?.by ?? null,
 				...dispute.recoveries.map((recovery) => recovery.by),
 				dispute.writeOff?.requestedBy ?? null,

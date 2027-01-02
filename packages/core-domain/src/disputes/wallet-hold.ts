@@ -59,7 +59,7 @@ export function paymentMoneyLeftINR(
 }
 
 /** An open case as its hold is worked out. */
-export type HoldingDispute = Pick<PaymentDispute, 'id' | 'paymentId' | 'amount' | 'otherCases'>;
+export type HoldingDispute = Pick<PaymentDispute, 'id' | 'paymentId' | 'amount' | 'reportedAmount' | 'otherCases'>;
 
 /**
  * What each open case of an order holds, in rupees, the oldest case first: the money of its payment still in the wallet

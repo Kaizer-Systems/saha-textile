@@ -17,7 +17,8 @@ export type PaymentDisputeKind = z.infer<typeof PaymentDisputeKind>;
 export const PaymentDisputeSource = z.enum(['staff', 'webhook', 'scheduled']);
 export type PaymentDisputeSource = z.infer<typeof PaymentDisputeSource>;
 
-export const PaymentDisputeStatus = z.enum(['draft', 'open', 'won', 'lost']);
+/** `discarded`: a draft staff found to be no dispute of ours; it holds nothing and was never in the books. */
+export const PaymentDisputeStatus = z.enum(['draft', 'open', 'won', 'lost', 'discarded']);
 export type PaymentDisputeStatus = z.infer<typeof PaymentDisputeStatus>;
 
 /** Where the gateway took the money from: its own balance (usual), or our bank. */
@@ -94,6 +95,24 @@ export const ChargebackWriteOff = z.object({
 });
 export type ChargebackWriteOff = z.infer<typeof ChargebackWriteOff>;
 
+/**
+ * A case discarded by staff while it was a draft: who, when and why, with what the gateway had said of it then. The same
+ * said again (a repeated notice, the hourly check) brings nothing back; something else said of it does (core
+ * `caseAnswered`). Another number of the same chargeback, told for the same amount, is discarded with it, as a row of its
+ * own. Copied value: the gateway's words are kept as it gave them, on purpose.
+ */
+export const PaymentDisputeDiscard = z.object({
+	at: IsoDateTime,
+	by: Id.nullable(),
+	reason: z.string().trim().min(3).max(500),
+	caseId: z.string().trim().min(3).max(64),
+	kind: PaymentDisputeKind,
+	currency: z.string().length(3),
+	amount: z.number().positive(),
+	gatewayReason: z.string().max(120),
+});
+export type PaymentDisputeDiscard = z.infer<typeof PaymentDisputeDiscard>;
+
 export const PaymentDispute = z.object({
 	id: Id,
 	orderId: Id,
@@ -131,6 +150,13 @@ export const PaymentDispute = z.object({
 	/** What the buyer disputes, in the payment's currency. */
 	currency: z.string().length(3),
 	amount: z.number().positive(),
+	/**
+	 * The amount the gateway named, kept when the draft is for less: lost cases had taken part of the payment. Copied
+	 * value: kept as the gateway gave it, on purpose.
+	 */
+	reportedAmount: z.number().positive().optional(),
+	/** What staff discarded on this record, the latest last; a case that came back with news keeps it. */
+	discards: z.array(PaymentDisputeDiscard).optional(),
 	/** The rupees the gateway took (its own figures); null on a draft until staff confirm them. */
 	heldINR: z.number().positive().nullable().default(null),
 	feeINR: Rupees.default(0),
@@ -202,6 +228,13 @@ export const PaymentDisputeConfirmWrite = moneyRefine(
 	}),
 );
 export type PaymentDisputeConfirmWrite = z.infer<typeof PaymentDisputeConfirmWrite>;
+
+/** A draft that is no dispute of ours, discarded with why: kept in the order's History and the edit log. */
+export const PaymentDisputeDiscardWrite = z.object({
+	version: z.number().int().nonnegative(),
+	reason: PaymentDisputeDiscard.shape.reason,
+});
+export type PaymentDisputeDiscardWrite = z.infer<typeof PaymentDisputeDiscardWrite>;
 
 /** Stage 3: won (what came back) or lost (and, when the goods came back, the issued credit note it settles). */
 export const PaymentDisputeCloseWrite = z.discriminatedUnion('outcome', [

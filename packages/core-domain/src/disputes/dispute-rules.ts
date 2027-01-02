@@ -34,24 +34,66 @@ export function disputableLeft(
 	return Math.max(0, rupees(lost.reduce((left, one) => left - paise(one.amount), paise(payment.amount))));
 }
 
+type CaseWithOthers = Pick<PaymentDispute, 'amount' | 'reportedAmount' | 'otherCases'>;
+type OtherCase = NonNullable<PaymentDispute['otherCases']>[number];
+
+/** Whether another case is told for the amount this one was told for, also when its draft is for less. */
+const ofSameAmount = ({ amount, reportedAmount = amount }: CaseWithOthers, other: OtherCase): boolean =>
+	paise(other.amount) === paise(reportedAmount);
+
 /**
  * The cases kept on a payment's case that are about another part of the payment: they wait for it to close. One
  * chargeback told twice, as a dispute and as a reversed payment, names one amount both times, so it waits once, and not
  * at all when that is the amount of the case itself.
  */
-export function casesWaiting({
-	amount,
-	otherCases = [],
-}: Pick<PaymentDispute, 'amount' | 'otherCases'>): NonNullable<PaymentDispute['otherCases']> {
+export function casesWaiting(dispute: CaseWithOthers): OtherCase[] {
+	const { otherCases = [] } = dispute;
 	return otherCases.filter(
 		(other, index) =>
-			paise(other.amount) !== paise(amount) &&
+			!ofSameAmount(dispute, other) &&
 			otherCases.findIndex((one) => paise(one.amount) === paise(other.amount)) === index,
 	);
 }
 
+/** The cases kept on a payment's case that are the same chargeback under another number: they end with it. */
+export function casesToldTwice(dispute: CaseWithOthers): OtherCase[] {
+	return (dispute.otherCases ?? []).filter((other) => ofSameAmount(dispute, other));
+}
+
+type CaseTold = Pick<PaymentDispute, 'caseId' | 'kind' | 'currency' | 'amount' | 'gatewayReason'>;
+
+const saysTheSame = (before: CaseTold, now: CaseTold): boolean =>
+	before.caseId === now.caseId &&
+	before.kind === now.kind &&
+	before.currency === now.currency &&
+	paise(before.amount) === paise(now.amount) &&
+	before.gatewayReason === now.gatewayReason;
+
+/**
+ * The record of a payment that already answers what its gateway says of a case; undefined when the case is new to us, or
+ * staff discarded it and the gateway now says something else of it: another amount, kind or reason. So a notice sent
+ * twice, and the check that reads the same list every hour, never bring a discarded case back, and news does. The day is
+ * not news: a reversal that names none gets today's.
+ */
+export function caseAnswered<T extends Pick<PaymentDispute, 'caseId' | 'status' | 'otherCases' | 'discards'>>(
+	cases: readonly T[],
+	told: CaseTold,
+): T | undefined {
+	const named = (one: { caseId: string }) => one.caseId === told.caseId;
+	const notedOn = cases.filter(({ otherCases = [] }) => otherCases.some(named));
+	const answered =
+		cases.find((one) => named(one) && one.status !== 'discarded') ??
+		notedOn.find(({ status }) => status === 'draft' || status === 'open') ??
+		cases.find(({ discards = [], otherCases = [] }) =>
+			[...discards, ...otherCases].some((before) => saysTheSame(before, told)),
+		);
+	if (answered) return answered;
+	const discarded = cases.some(({ discards = [] }) => discards.some(named));
+	return discarded ? undefined : notedOn.find(({ status }) => status !== 'discarded');
+}
+
 /** What a payment is disputed for in all while a case stands: the case's own amount, and of those that wait for it. */
-export function disputedWithWaiting(dispute: Pick<PaymentDispute, 'amount' | 'otherCases'>): number {
+export function disputedWithWaiting(dispute: CaseWithOthers): number {
 	return rupees(casesWaiting(dispute).reduce((sum, one) => sum + paise(one.amount), paise(dispute.amount)));
 }
 

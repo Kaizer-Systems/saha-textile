@@ -8,6 +8,7 @@ import {
 	DisputeLostPreviewQuery,
 	PaymentDisputeCloseWrite,
 	PaymentDisputeConfirmWrite,
+	PaymentDisputeDiscardWrite,
 	PaymentDisputeOpenWrite,
 } from '@saha-textile/contracts';
 import type { FastifyReply } from 'fastify';
@@ -116,6 +117,22 @@ export class PaymentDisputesController {
 		@Principal() principal?: AuthenticatedPrincipal,
 	) {
 		return this.disputes.confirm(id, body, principal?.userId ?? null);
+	}
+
+	@AtPlace('paymentDispute', 'act')
+	@Post('disputes/:id/discard')
+	@HttpCode(200)
+	@RequirePermissions('accounts.post')
+	@ApiOperation({
+		operationId: 'discardDispute',
+		summary: 'Discard a draft dispute, with why: the order and the wallet money it held are let go',
+	})
+	discard(
+		@Param('id') id: string,
+		@Body(new ZodValidationPipe(PaymentDisputeDiscardWrite)) body: PaymentDisputeDiscardWrite,
+		@Principal() principal?: AuthenticatedPrincipal,
+	) {
+		return this.disputes.discard(id, body, principal?.userId ?? null);
 	}
 
 	@AtPlace('paymentDispute', 'act')

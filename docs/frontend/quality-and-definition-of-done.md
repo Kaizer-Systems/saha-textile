@@ -20,6 +20,8 @@ source_of_truth:
     - e2e/phone-width.ts
     - e2e/phone-width.spec.ts
     - e2e/phone-width.admin.spec.ts
+    - e2e/table-columns.ts
+    - e2e/table-columns.admin.spec.ts
     - scripts/speed-gate.mjs
 ---
 
@@ -39,13 +41,15 @@ Both applications have unit tests beside their source (`vitest run`, run with `p
 | Developer portal                          | The portal's pages checked and the whole portal built                                                                                                                                                          |
 | Browser tests on production builds        | `pnpm e2e:stack`: the Playwright suite against built apps; then `e2e/stack/dev-servers.mjs`: the pages that can stay blank on a development server only; then every kind of PDF, read back word by word        |
 | Business flows with two of every part     | `pnpm e2e:stack -- --two-copies`: the same suite with two copies of the API, the storefront and the worker, then the races between the API copies and the duplicate checks                                     |
-| Speed gate                                | Lighthouse on the shop's Home, in parts                                                                                                                                                                        |
+| Layouts                                   | Every layout file planned, and each server's link settings read by Nginx                                                                                                                                       |
+| Release Console                           | `pnpm check:console`: the console's lint, types, tests and builds, only when it or the shared set-up changed                                                                                                   |
+| Speed gate                                | Lighthouse on the shop's Home, in parts, on pull requests only                                                                                                                                                 |
 
 ## Coverage
 
 Every change keeps its own code at 100% coverage: statements, branches, functions and lines of every file you add or change. Before you commit, run `pnpm coverage -- <workspace>` for each workspace you touched (for example `pnpm coverage -- storefront admin`) and check that none of your files is in its list of files with missed lines. Do not exclude files or add coverage-ignore comments to get there: restructure a branch that can never run.
 
-`pnpm coverage` writes a temporary spec that imports every source file of an Angular app, because Vitest drops files that no spec imports, so a plain run reads high. CI fails a workspace whose tests fail or that is below `COVERAGE_FLOOR` in `scripts/coverage.mjs`.
+`pnpm coverage` writes a temporary spec that imports every source file of an Angular app, because Vitest drops files that no spec imports, so a plain run reads high. It deletes the spec after the run. It leaves out type declarations, the test set-up, the entry points, the shop's server code and service worker, and `interfaces/`: of those, a run counts only what a spec imports itself. CI fails a workspace whose tests fail or that is below `COVERAGE_FLOOR` in `scripts/coverage.mjs`.
 
 ## Risk-based test pyramid
 
@@ -78,14 +82,16 @@ Use Playwright for a small number of business-critical paths rather than duplica
 
 ### Light and dark mode
 
-`e2e/dark-mode.spec.ts` runs on every pull request with the rest of the suite. On the home, category, sign-in, blog list, contact, FAQ and cart pages, at desktop and phone size, it checks two things:
+`e2e/dark-mode.spec.ts` runs on every pull request with the rest of the suite. On the home, category, sign-in, blog list, contact, FAQ and cart pages, at desktop and phone size, it checks:
 
 - **Contrast.** Every visible piece of text reaches WCAG AA against the colour behind it (4.5 : 1, or 3 : 1 for large text) in light and in dark mode. A gradient is measured against each of its colour stops. Text over a photograph and the decorative rating stars are skipped.
 - **Layout parity.** Every element on the first screen has the same position, size, font, padding and margin in both modes. Dark mode may only change colours.
 
+It also checks that the main button of a product page and of the sign-in page keeps its colours in both modes, and wears a ring when it is reached with Tab.
+
 A new shop screen passes both when it uses the shop's named colours (`--st-*`, see [Styles, dark mode and fonts](../storefront/styles-and-fonts.md)) instead of typed colour values.
 
-`e2e/dark-mode.admin.spec.ts` does the same for the admin: layout parity and contrast on every admin screen and on sign-in, contrast at phone size and in the menus and popups people open, plus checks that light pages never download the dark stylesheet, that the header's switch is remembered, and that a reload is dark before the app starts (see [Admin styles and dark mode](../admin/styles-and-dark-mode.md)). Both specs share their page functions from `e2e/colour-checks.ts`. A new admin screen passes when it uses the admin's named colours (`--theme-ink`, `--admin-muted` and the rest) instead of typed colour values.
+`e2e/dark-mode.admin.spec.ts` does the same for the admin: layout parity and contrast on the 43 screens its list names and on sign-in, contrast on eight screens at phone size and in the menus and popups people open, the ring on a button reached with Tab, plus checks that light pages never download the dark stylesheet, that the header's switch is remembered, and that a reload is dark before the app starts (see [Admin styles and dark mode](../admin/styles-and-dark-mode.md)). Both specs share their page functions from `e2e/colour-checks.ts`. The list leaves out the orders, stock, accounts and payroll screens, and a new screen is checked only once it is added to it. A screen passes when it uses the admin's named colours (`--theme-ink`, `--admin-muted` and the rest) instead of typed colour values.
 
 ### Every page fits a phone
 
@@ -93,7 +99,7 @@ A new shop screen passes both when it uses the shop's named colours (`--st-*`, s
 
 ### Every admin table's columns fit what they hold
 
-`e2e/table-columns.admin.spec.ts` opens every page of the admin's menu at 820, 1440 and 390 pixels, first with the shop's records and then with a 90-letter product name, long business names and amounts of a crore, in English and in Bengali. The failure names the table, the cell and what is wrong with it (`tableFaults` in `e2e/table-columns.ts`). The column kinds are in [Forms, tables and CRUD](../admin/forms-tables-and-crud.md#column-widths).
+`e2e/table-columns.admin.spec.ts` opens every page of the admin's menu at 820, 1440 and 390 pixels, and the reports and lists behind its tabs, first with the shop's records and then with very long product and business names (over 90 characters for a product in English) and amounts of a crore, in English and in Bengali. The failure names the table, the cell and what is wrong with it (`tableFaults` in `e2e/table-columns.ts`). The column kinds are in [Forms, tables and CRUD](../admin/forms-tables-and-crud.md#column-widths).
 
 ## Definition of done
 

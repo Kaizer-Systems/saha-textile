@@ -1607,6 +1607,26 @@
 			"acceptedBy": "lead, 22 Dec 2026 (reason checked in the code)"
 		},
 		{
+			"file": "packages/adapters-queue-bullmq/src/answer-limit.ts",
+			"line": 12,
+			"rule": "timer",
+			"symbol": "within",
+			"text": "timer = setTimeout(() => refuse(new NoAnswer(`Redis did not answer within ${ms} ms`)), ms);",
+			"fix": "F-LEASE",
+			"reason": "time limit of one request’s wait for Redis, cleared when Redis answers",
+			"acceptedBy": "developer, 2 Jan 2027"
+		},
+		{
+			"file": "packages/adapters-queue-bullmq/src/answer-limit.ts",
+			"line": 28,
+			"rule": "service-state",
+			"symbol": "AnswerLimit.away",
+			"text": "private away = false;",
+			"fix": "F-SIGNAL",
+			"reason": "whether this copy’s own connection to Redis answers now, so that its requests don’t each wait for it; per copy by nature, and over with Redis’s next answer",
+			"acceptedBy": "developer, 2 Jan 2027"
+		},
+		{
 			"file": "packages/adapters-queue-bullmq/src/bullmq-document-queue.ts",
 			"line": 94,
 			"rule": "service-state",

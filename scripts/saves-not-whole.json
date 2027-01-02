@@ -979,6 +979,10 @@
 		{
 			"in": ["ShopPaymentsService.judge"],
 			"reason": "Each attempt's answer from its gateway is saved whole by itself: it is true whatever becomes of the order that is judged."
+		},
+		{
+			"in": ["WaitingMediaJobs.keep"],
+			"reason": "Every save that asks for work hands in the context of its own step, so its rows are written down all together or not at all. Only a service made by hand in a test has no step to hand in."
 		}
 	],
 	"toDo": {

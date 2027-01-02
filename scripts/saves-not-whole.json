@@ -593,6 +593,10 @@
 		{
 			"in": ["PayPageWalletService.pay", "PayPageWalletService.payOnce"],
 			"reason": "The link is claimed on the database's clock and the claim runs out by itself. The rest to pay is saved as being made before its gateway is asked; the wallet's money, the link's end and the order are one step; the receipt waits on its list and the round stops the old link. Pressed again, a payment already made is answered as made."
+		},
+		{
+			"in": ["AdminOrderCreateService.create"],
+			"reason": "The order, its payment, the address saved with it and the row of its message are one step. The message goes after it, and the 5-minute round sends what a stop leaves. Before the step is tried again for a number that is taken, the counter is moved past that number: a step by itself, and harmless alone."
 		}
 	],
 	"each": [
@@ -854,7 +858,6 @@
 	"toDo": {
 		"api/admin-orders": {
 			"several": {
-				"AdminOrderCreateService.create": 3,
 				"AdminOrdersService.addParcel": 2,
 				"AdminOrdersService.cancelWaiting": 2,
 				"AdminOrdersService.changeStatus": 2,
@@ -866,7 +869,7 @@
 				"OpenOrdersService.close": 2,
 				"PaymentRequestsService.sendMessage": 3
 			},
-			"each": ["AdminOrderCreateService.saveNewAddresses"]
+			"each": []
 		},
 		"api/delivery-bills": {
 			"several": {
@@ -914,7 +917,7 @@
 		},
 		"api/shop-checkout": {
 			"several": {
-				"ShopCheckoutService.create": 4,
+				"ShopCheckoutService.create": 3,
 				"ShopCheckoutService.firstFree": 2,
 				"ShopCheckoutService.place": 4,
 				"ShopCheckoutService.reuse": 2,

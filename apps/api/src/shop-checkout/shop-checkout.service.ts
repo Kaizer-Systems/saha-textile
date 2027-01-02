@@ -692,6 +692,18 @@ export class ShopCheckoutService {
 					}
 					if (quote.wallet && quote.wallet.takesINR > 0)
 						tenders.push(await this.payments.spendWallet(created, quote.wallet, context, now));
+					// "Save to my addresses" with "Name this address" (shop17): saved with the order Pay makes, so a press
+					// that finds the order already made saves nothing a second time. The order keeps its own copy as issued
+					// on purpose: the saved address may change afterwards.
+					for (const choice of [input.delivery, input.billing]) {
+						if (choice?.kind === 'new' && choice.saveAs) {
+							await this.addressBook.add(built.customer.id, {
+								...choice.address,
+								label: choice.saveAs,
+								isDefault: false,
+							});
+						}
+					}
 					// Its coupon uses are held from now until it is paid (B-11): two shoppers taking a coupon's last use at
 					// the same moment end with one order at the coupon's price. Near the end of the step on purpose: every
 					// use writes the coupon, which another Pay with the same coupon waits for.
@@ -724,19 +736,7 @@ export class ShopCheckoutService {
 						throw error;
 					}
 				};
-				const made = await this.takingOver(step, input, principal, now, null, left);
-				// "Save to my addresses" with "Name this address" (shop17): saved when Pay made the order, so a press
-				// that found the order already made saves nothing a second time.
-				for (const choice of [input.delivery, input.billing]) {
-					if (choice?.kind === 'new' && choice.saveAs) {
-						await this.addressBook.add(built.customer.id, {
-							...choice.address,
-							label: choice.saveAs,
-							isDefault: false,
-						});
-					}
-				}
-				return made;
+				return await this.takingOver(step, input, principal, now, null, left);
 			} catch (error) {
 				if (isOrderNumberClash(error) && retry < 4) {
 					// B-24: the next try takes another number (a counting format's counter is moved past this one).

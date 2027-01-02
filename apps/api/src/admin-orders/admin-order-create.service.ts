@@ -911,10 +911,10 @@ export class AdminOrderCreateService {
 							context,
 						);
 					else await this.accountHold?.moneyFollows(saved, actor.id, at, context);
+					await this.saveNewAddresses(input, built.buyer, actor.id);
 					if (saved.status === 'placed') await this.notices?.wait(saved, ['order_confirmed'], {}, context);
 					return saved;
 				});
-				await this.saveNewAddresses(input, built.buyer);
 				if (placed.status === 'placed') await this.notices?.send(placed, ['order_confirmed']);
 				return placed;
 			} catch (error) {
@@ -1549,18 +1549,19 @@ export class AdminOrderCreateService {
 	}
 
 	/**
-	 * "Save to the customer's addresses" (ad07) saves once the order is placed, never while the
-	 * checkout is only being priced (a quote runs on every change).
+	 * "Save to the customer's addresses" (ad07) saves in the step that makes the order, never while the
+	 * checkout is only being priced (a quote runs on every change). The order keeps its own copy as issued on purpose:
+	 * the customer's saved address may change afterwards.
 	 */
-	private async saveNewAddresses(input: AdminOrderCreate, buyer: Built['buyer']): Promise<void> {
+	private async saveNewAddresses(input: AdminOrderCreate, buyer: Built['buyer'], staff: string): Promise<void> {
 		if (buyer.kind !== 'person') return;
 		for (const choice of [input.delivery, input.billing]) {
 			if (choice?.kind !== 'new' || !choice.saveAs) continue;
-			await this.addressBook.add(buyer.customer.id, {
-				...choice.address,
-				label: choice.saveAs,
-				isDefault: false,
-			});
+			await this.addressBook.add(
+				buyer.customer.id,
+				{ ...choice.address, label: choice.saveAs, isDefault: false },
+				staff,
+			);
 		}
 	}
 }

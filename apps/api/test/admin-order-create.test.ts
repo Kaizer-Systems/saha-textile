@@ -167,7 +167,7 @@ function harness(
 		{
 			refuseNotOffered: async () => undefined,
 			check: async () => checked,
-			add: async (id: string, address: unknown) => void saved.push([id, address]),
+			add: async (...added: [string, unknown, string]) => void saved.push(added),
 		} as never,
 		{
 			tryCart: async () => ({
@@ -286,7 +286,7 @@ describe('create order (oc01–oc03, ck01–ck08)', () => {
 		});
 	});
 
-	it('saves a new address to the customer only when the order is placed, never on a quote', async () => {
+	it('saves a new address to the customer with the order, never on a quote, and says who added it', async () => {
 		const { svc, saved } = harness();
 		const body: AdminOrderCreate = {
 			...input({ method: 'paymentLink' }),
@@ -297,7 +297,7 @@ describe('create order (oc01–oc03, ck01–ck08)', () => {
 		await svc.quote(body, rights);
 		expect(saved).toHaveLength(0);
 		await svc.create(body, actor, rights);
-		expect(saved).toEqual([['cus_1', expect.objectContaining({ label: 'Home', isDefault: false })]]);
+		expect(saved).toEqual([['cus_1', expect.objectContaining({ label: 'Home', isDefault: false }), 'adm_1']]);
 	});
 
 	it('tries an unsaved coupon on a real cart, line by line', async () => {
